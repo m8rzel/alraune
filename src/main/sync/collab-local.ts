@@ -12,6 +12,7 @@ import type { StoreRecord } from '@shared/api/runtime'
 import type { StoreVerdict } from './store-sig'
 import type { CollabContent, DesignContent, DesignItem, DocContent, PageContent, StoreContent } from './collab-model'
 import { assetRefsFor, assetStamp, designVersionDir, pdfVersionDir, recordAssets, stageAssets } from './design-assets'
+import { t } from '@shared/i18n'
 
 /** doc:<hub_docs.id>, design:<artifacts.id> oder Speicher einer Live-Seite: store:<artifacts.id> / storeadmin:<artifacts.id> */
 export type DocKey = `doc:${string}` | `design:${string}` | `store:${string}` | `storeadmin:${string}`
@@ -365,7 +366,7 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
   const author = opts.author ?? 'Abgleich'
   if (key.startsWith('doc:')) {
     if (c.kind !== 'doc') return false
-    const title = c.title.trim().slice(0, MAX_TITLE) || 'Neues Doc'
+    const title = c.title.trim().slice(0, MAX_TITLE) || t('New doc')
     const cur = db.prepare('SELECT project_id, title, content, version FROM hub_docs WHERE id = ?').get(id) as { project_id: string; title: string; content: string; version: number } | undefined
     if (cur && cur.project_id !== projectId) return false
     if (cur && cur.title === title && cur.content === c.text) return true
@@ -407,7 +408,7 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
     stageAssets(repo, dataDir, projectId, id, cur ? designDir(dataDir, cur) : null, staged, d.assets ?? {})
     // Ein vorhandener (verwaister) Ordner dieser Nummer weicht; Verknüpfungen werden nie verfolgt
     if (existsSync(target)) {
-      if (lstatSync(target).isSymbolicLink()) throw new Error('Versionsordner ist eine Verknüpfung')
+      if (lstatSync(target).isSymbolicLink()) throw new Error(t('Version folder is a symbolic link'))
       rmSync(target, { recursive: true, force: true })
     }
     renameSync(staged, target)
@@ -460,7 +461,7 @@ function dirBytes(dir: string, limit: number): number {
 /** Dateien neben der Hauptdatei einer HTML-Seite in die neue Version kopieren (ohne Verknüpfungen, ohne die Hauptdatei) */
 function carrySideFiles(fromDir: string, toDir: string, mainFile: string): void {
   if (dirBytes(fromDir, MAX_SIDE_BYTES) > MAX_SIDE_BYTES) {
-    console.warn('[abgleich] Nebendateien der Seite zu groß – neue Version ohne sie')
+    console.warn('[sync] Supporting files of the page too large – new version without them')
     return
   }
   cpSync(fromDir, toDir, {
@@ -527,7 +528,7 @@ function writePage(repo: Repo, dataDir: string, id: string, projectId: string, c
       main = pdfName!
     }
     if (existsSync(target)) {
-      if (lstatSync(target).isSymbolicLink()) throw new Error('Versionsordner ist eine Verknüpfung')
+      if (lstatSync(target).isSymbolicLink()) throw new Error(t('Version folder is a symbolic link'))
       rmSync(target, { recursive: true, force: true })
     }
     renameSync(staged, target)

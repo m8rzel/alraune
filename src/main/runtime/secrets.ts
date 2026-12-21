@@ -9,6 +9,7 @@ import { getRepo } from '../context'
 import { secretCipher } from '../hub/connectors'
 import { hostAllowed } from '../sync/artifact-policy'
 import { SECRET_NAME_RE, type SecretSource } from './fetch'
+import { t } from '@shared/i18n'
 
 export const SECRETS_KEY = 'runtime.secrets'
 const MAX_SECRETS = 50
@@ -33,26 +34,26 @@ export function listSecrets(): RuntimeSecretView[] {
 
 /** Host-Liste aus der Oberfläche: exakt oder *.domain, Kleinbuchstaben, ohne Schema */
 function cleanHosts(hosts: unknown): string[] {
-  if (!Array.isArray(hosts) || hosts.length < 1 || hosts.length > 20) throw new Error('Mindestens einen Host angeben (höchstens 20), z. B. api.github.com')
+  if (!Array.isArray(hosts) || hosts.length < 1 || hosts.length > 20) throw new Error(t('Enter at least one host (at most 20), e.g. api.github.com'))
   const out = hosts.map((h) => (typeof h === 'string' ? h.trim().toLowerCase() : ''))
   for (const h of out)
     if (h.length > 253 || !ARTIFACT_HOST_RE.test(h) || (h.startsWith('*.') && h.split('.').length < 3))
-      throw new Error(`„${h || '(leer)'}“ ist kein gültiger Host – nur den Namen, z. B. api.github.com oder *.example.com`)
+      throw new Error(t('“{host}” isn’t a valid host. Only the name, e.g. api.github.com or *.example.com', { host: h || t('(empty)') }))
   return [...new Set(out)]
 }
 
 export function saveSecret(input: { name: unknown; value?: unknown; hosts: unknown }): RuntimeSecretView[] {
   const name = typeof input.name === 'string' ? input.name.trim() : ''
-  if (!SECRET_NAME_RE.test(name)) throw new Error('Name: Großbuchstaben, Ziffern und _, beginnt mit einem Buchstaben (z. B. GITHUB_TOKEN)')
+  if (!SECRET_NAME_RE.test(name)) throw new Error(t('Name: uppercase letters, digits and _, starting with a letter (e.g. GITHUB_TOKEN)'))
   const hosts = cleanHosts(input.hosts)
   const all = readAll()
   const prev = all[name]
   const value = typeof input.value === 'string' ? input.value : ''
-  if (!prev && !value) throw new Error('Wert fehlt')
-  if (value.length > MAX_VALUE) throw new Error('Wert ist zu lang (höchstens 8192 Zeichen)')
-  if (value && value.length < 4) throw new Error('Wert ist zu kurz (mindestens 4 Zeichen – sonst lässt er sich nicht sicher schwärzen)')
-  if (/[\r\n\0]/.test(value)) throw new Error('Wert darf keine Zeilenumbrüche enthalten')
-  if (!prev && Object.keys(all).length >= MAX_SECRETS) throw new Error(`Höchstens ${MAX_SECRETS} Geheimnisse`)
+  if (!prev && !value) throw new Error(t('Value missing'))
+  if (value.length > MAX_VALUE) throw new Error(t('Value is too long (at most 8192 characters)'))
+  if (value && value.length < 4) throw new Error(t('Value is too short (at least 4 characters, otherwise it can’t be redacted safely)'))
+  if (/[\r\n\0]/.test(value)) throw new Error(t('Value may not contain line breaks'))
+  if (!prev && Object.keys(all).length >= MAX_SECRETS) throw new Error(t('At most {count} secrets', { count: MAX_SECRETS }))
   all[name] = { value: value ? secretCipher().encrypt(value) : prev.value, hosts, updatedAt: new Date().toISOString() }
   getRepo().setSetting(SECRETS_KEY, all)
   return listSecrets()

@@ -91,7 +91,7 @@ function sessionFor(offline: boolean): { s: Session; ready: Promise<void> } {
     ? s.setProxy({ proxyRules: DEAD_PROXY, proxyBypassRules: '' }).catch((err: unknown) => {
         // nicht dauerhaft merken: nächster Versuch richtet die Sitzung neu ein
         sessions.delete(offline)
-        throw new Error(`Offline-Sitzung für „Netzwerk: ablehnen“ nicht einrichtbar (Proxy): ${err instanceof Error ? err.message : String(err)}`)
+        throw new Error(`Could not set up the offline session for "Network: deny" (proxy): ${err instanceof Error ? err.message : String(err)}`)
       })
     : Promise.resolve()
   const entry = { s, ready }
@@ -139,7 +139,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string, onTimeout?: () 
     new Promise<T>((_, reject) => {
       timer = setTimeout(() => {
         onTimeout?.()
-        reject(new Error(`${what}: Zeitüberschreitung nach ${Math.round(ms / 1000)} s`))
+        reject(new Error(`${what}: timeout after ${Math.round(ms / 1000)} s`))
       }, ms)
     })
   ]).finally(() => clearTimeout(timer))
@@ -152,7 +152,7 @@ function stateOf(e: Entry): PageState {
 
 function getEntry(key: string): Entry {
   const e = windows.get(key)
-  if (!e || e.win.isDestroyed()) throw new Error('Kein Browser-Fenster offen. Zuerst browser_open aufrufen.')
+  if (!e || e.win.isDestroyed()) throw new Error('No browser window open. Call browser_open first.')
   return e
 }
 
@@ -250,7 +250,7 @@ async function load(e: Entry, url: string, timeoutMs: number): Promise<PageState
     // Blockierte Weiterleitung (keine Erlaubnis): Fehler, den Hinweis ergänzt service.ts. ERR_ABORTED: Seite hat selbst weiternavigiert.
     // Zeitüberschreitung mit schon sichtbarer Seite: gilt als geladen (langsame Werbung o. Ä.).
     const committed = wc.getURL() && wc.getURL() !== 'about:blank'
-    if (e.blocked) throw new Error('Weiterleitung blockiert')
+    if (e.blocked) throw new Error('Redirect blocked')
     if (/ERR_ABORTED|\(-3\)/.test(msg) && committed) {
       // weiter
     } else if (/Zeitüberschreitung/.test(msg) && committed) {
@@ -345,7 +345,7 @@ export const electronBrowserDriver: BrowserDriver = {
   async capture(key): Promise<CaptureResult> {
     const e = getEntry(key)
     const img = await captureWithFallback(e)
-    if (img.isEmpty()) throw new Error('Bildschirmfoto ist leer (Fenster minimiert?)')
+    if (img.isEmpty()) throw new Error('Screenshot is empty (window minimized?)')
     const size = img.getSize()
     const big = size.width > SCREENSHOT_WIDTH ? img.resize({ width: SCREENSHOT_WIDTH, quality: 'good' }) : img
     const thumb = img.resize({ width: THUMB_WIDTH, quality: 'good' })

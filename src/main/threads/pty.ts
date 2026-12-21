@@ -11,6 +11,7 @@ import { workLocationFor } from '../harness/types'
 import { childPathEnv } from '../harness/util'
 import { terminalCommand } from '../locations/remote'
 import { spawnWithoutLeak } from './pty-leak'
+import { t as tr } from '@shared/i18n'
 
 const BACKLOG_MAX = 200 * 1024
 
@@ -45,7 +46,7 @@ export async function openPty(threadId: string): Promise<{ ptyId: string; backlo
   }
   const repo = getRepo()
   const t = repo.getThread(threadId)
-  if (!t) throw new Error('Thread nicht gefunden')
+  if (!t) throw new Error(tr('Thread not found'))
   const project = repo.getProject(t.projectId)
   const cwd = t.worktreePath ?? project?.path ?? homedir()
   const { spawn } = await import('node-pty')

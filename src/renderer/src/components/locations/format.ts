@@ -1,5 +1,6 @@
 // Anzeige von Project.location ('local' | 'docker:<container>' | 'ssh:<host>').
 import type { LocationKind } from '@shared/api/locations'
+import { t } from '@shared/i18n'
 
 export function splitLocation(location: string): { kind: LocationKind; target: string } {
   const [k, ...rest] = (location || 'local').split(':')
@@ -15,5 +16,5 @@ export function describeLocation(location: string): string {
   const { kind, target } = splitLocation(location)
   if (kind === 'docker') return `Docker · ${target}`
   if (kind === 'ssh') return `SSH · ${target}`
-  return 'Lokal auf diesem Mac'
+  return t('Local on this Mac')
 }

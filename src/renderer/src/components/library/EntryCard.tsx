@@ -8,6 +8,7 @@ import { isImported, timeLabel, typeOf, type LibraryEntry, type LibraryFolder, t
 import { HarnessLogo, harnessName } from '../HarnessLogo'
 import { Highlight, LibraryPreview } from '../hub/LibraryCard'
 import { TypeIcon } from './types'
+import { t, tn } from '@shared/i18n'
 
 export interface EntryProps {
   item: LibraryEntry
@@ -27,7 +28,7 @@ export interface EntryProps {
 
 const ago = (iso: string) => {
   const a = agoShort(iso)
-  return a === 'jetzt' ? 'gerade eben' : a
+  return a === t('now') ? t('just now') : a
 }
 
 /** Graue Zeile: Zeit · Harness-Logo Projekt · Quelle bei Importen · vN. */
@@ -40,7 +41,7 @@ function MetaLine({ item, openedAt, sort, className }: { item: LibraryEntry; ope
         <span className="truncate">{item.projectName}</span>
       </span>
     )
-  if (isImported(item)) parts.push(<span key="s">{ARTIFACT_SOURCE_LABELS[item.source]}</span>)
+  if (isImported(item)) parts.push(<span key="s">{t(ARTIFACT_SOURCE_LABELS[item.source])}</span>)
   if (item.version > 1) parts.push(<span key="v">v{item.version}</span>)
   return (
     <span className={cx('flex min-w-0 items-center gap-1.5 overflow-hidden text-[12.5px] whitespace-nowrap text-muted', className)}>
@@ -60,8 +61,8 @@ function MetaLine({ item, openedAt, sort, className }: { item: LibraryEntry; ope
 function MoreButton({ title, visible, onMenu, className }: { title: string; visible: boolean; onMenu: EntryProps['onMenu']; className?: string }) {
   return (
     <button
-      aria-label={`Aktionen für ${title}`}
-      title="Weitere Optionen"
+      aria-label={t('Actions for {title}', { title })}
+      title={t('More options')}
       aria-haspopup="menu"
       onClick={(e) => {
         e.stopPropagation()
@@ -92,7 +93,7 @@ export const EntryCard = forwardRef<HTMLDivElement, EntryProps>(function EntryCa
         role="button"
         tabIndex={0}
         data-lib-index={index}
-        aria-label={`${item.title} öffnen`}
+        aria-label={t('Open {title}', { title: item.title })}
         onClick={onOpen}
         onFocus={() => onHover(true)}
         onBlur={() => onHover(false)}
@@ -109,7 +110,7 @@ export const EntryCard = forwardRef<HTMLDivElement, EntryProps>(function EntryCa
             <LibraryPreview item={item} />
           </div>
           {pinned && (
-            <span title="An die Seitenleiste angepinnt" className="absolute top-2.5 left-2.5 flex h-6 w-6 items-center justify-center rounded-md bg-pop text-text2 shadow-[0_1px_2px_rgba(0,0,0,0.12)]">
+            <span title={t('Pinned to the sidebar')} className="absolute top-2.5 left-2.5 flex h-6 w-6 items-center justify-center rounded-md bg-pop text-text2 shadow-[0_1px_2px_rgba(0,0,0,0.12)]">
               <Pin size={12} />
             </span>
           )}
@@ -149,7 +150,7 @@ export const EntryRow = forwardRef<HTMLDivElement, EntryProps>(function EntryRow
         role="button"
         tabIndex={0}
         data-lib-index={index}
-        aria-label={`${item.title} öffnen`}
+        aria-label={t('Open {title}', { title: item.title })}
         onClick={onOpen}
         onFocus={() => onHover(true)}
         onBlur={() => onHover(false)}
@@ -162,7 +163,7 @@ export const EntryRow = forwardRef<HTMLDivElement, EntryProps>(function EntryRow
             <span className="truncate text-[14px] text-ink">
               <Highlight text={item.title} q={q} />
             </span>
-            {pinned && <Pin size={11} className="flex-none text-faint" aria-label="angepinnt" />}
+            {pinned && <Pin size={11} className="flex-none text-faint" aria-label={t('pinned')} />}
           </span>
           {snippet && (
             <span className="truncate text-xs text-text2">
@@ -186,7 +187,7 @@ interface FolderProps {
   onMenu: (anchor: HTMLElement | { x: number; y: number }) => void
 }
 
-const countLabel = (n: number) => (n === 1 ? '1 Element' : `${n} Elemente`)
+const countLabel = (n: number) => tn(n, '{count} item', '{count} items')
 
 export function FolderCard({ folder, count, q, menuOpen, onOpen, onMenu }: FolderProps) {
   return (
@@ -200,7 +201,7 @@ export function FolderCard({ folder, count, q, menuOpen, onOpen, onMenu }: Folde
       <div
         role="button"
         tabIndex={0}
-        aria-label={`Ordner ${folder.name} öffnen`}
+        aria-label={t('Open folder {name}', { name: folder.name })}
         onClick={onOpen}
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen())}
         className="flex cursor-pointer flex-col rounded-[14px] text-left outline-none focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
@@ -211,7 +212,7 @@ export function FolderCard({ folder, count, q, menuOpen, onOpen, onMenu }: Folde
         <span className="mt-2.5 truncate px-0.5 text-[14px] font-medium text-ink">
           <Highlight text={folder.name} q={q} />
         </span>
-        <span className="mt-0.5 px-0.5 text-[12.5px] text-muted">Ordner · {countLabel(count)}</span>
+        <span className="mt-0.5 px-0.5 text-[12.5px] text-muted">{t('Folder · {count}', { count: countLabel(count) })}</span>
       </div>
       <MoreButton title={folder.name} visible={menuOpen} onMenu={onMenu} className="absolute top-2 right-2 bg-pop shadow-[0_1px_3px_rgba(0,0,0,0.14)]" />
     </div>
@@ -230,7 +231,7 @@ export function FolderRow({ folder, count, q, menuOpen, onOpen, onMenu }: Folder
       <div
         role="button"
         tabIndex={0}
-        aria-label={`Ordner ${folder.name} öffnen`}
+        aria-label={t('Open folder {name}', { name: folder.name })}
         onClick={onOpen}
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen())}
         className="flex min-h-[34px] min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg py-1.5 pr-10 pl-2.5 outline-none focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"

@@ -9,6 +9,7 @@
 // MutationObserver), nur nicht hineinschauen. Das ist hingenommen: Es verrät nur, dass Alraune gerade steuert.
 // browser_snapshot lässt das Host-Element aus, für Bildschirmfotos des Agenten wird es vorher ausgeblendet.
 import { MARK_HALO_WIDTH, MARK_INK_WIDTH, MARK_OVER_INK, MARK_PATHS, MARK_VIEWBOX, PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 /** Erkennungszeichen der Overlay-Skripte (für Ersatz-Treiber in Tests). */
 export const OVERLAY_MARKER = '__alrauneOverlay'
@@ -40,25 +41,25 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…'
 export function overlayStepText(step: OverlayStep): string {
   switch (step.action) {
     case 'open':
-      return 'Öffnet die Seite'
+      return t('Opening the page')
     case 'snapshot':
-      return 'Liest die Seite'
+      return t('Reading the page')
     case 'click':
-      return `Klickt auf ${clip(step.label, 70)}`
+      return t('Clicking {target}', { target: clip(step.label, 70) })
     case 'type':
-      return `Tippt in ${clip(step.label, 70)}`
+      return t('Typing into {target}', { target: clip(step.label, 70) })
     case 'select':
-      return `Wählt in ${clip(step.label, 70)} aus`
+      return t('Selecting in {target}', { target: clip(step.label, 70) })
     case 'screenshot':
-      return 'Macht ein Bildschirmfoto'
+      return t('Taking a screenshot')
     case 'back':
-      return 'Geht zurück'
+      return t('Going back')
   }
 }
 
 /** Kopfzeile der Statusleiste. */
 export function overlayTitle(who: string | null): string {
-  return who ? `${PRODUCT_NAME} steuert diesen Tab – ${clip(who, 60)}` : `${PRODUCT_NAME} steuert diesen Tab`
+  return who ? t('{product} is controlling this tab – {who}', { product: PRODUCT_NAME, who: clip(who, 60) }) : t('{product} is controlling this tab', { product: PRODUCT_NAME })
 }
 
 /** Was der Cursor gerade vorhat: Klick (Puls), Tippen („tippt …“) oder Auswahl. */
@@ -180,6 +181,7 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   const S = window.__leitstand || (window.__leitstand = { next: 1, byRef: new Map(), byEl: new WeakMap() });
   const TAG = ${JSON.stringify(OVERLAY_TAG)};
   const NAME = ${JSON.stringify(PRODUCT_NAME)};
+  const TYPING = ${JSON.stringify(t('typing'))}, SELECTING = ${JSON.stringify(t('selecting'))};
   const TX = ${TIP_X}, TY = ${TIP_Y};
   const raf2 = () => Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 120))]);
   const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
@@ -237,7 +239,7 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
     const pill = q('.pill'), name = q('.name');
     pill.classList.toggle('typing', mode === 'type');
     q('.frame').classList.toggle('typing', mode === 'type');
-    name.textContent = mode === 'type' ? 'tippt' : mode === 'select' ? 'wählt aus' : NAME;
+    name.textContent = mode === 'type' ? TYPING : mode === 'select' ? SELECTING : NAME;
   };
   if (cmd.op === 'hide') { o.host.style.setProperty('display', 'none', 'important'); await raf2(); return true; }
   if (cmd.op === 'show') { o.host.style.setProperty('display', 'block', 'important'); return true; }

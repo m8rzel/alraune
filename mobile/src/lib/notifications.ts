@@ -9,6 +9,7 @@ import type { Project, Thread, ThreadStatus } from '@/api/contract'
 import type { Transport } from '@/api/transport'
 import { useSettings } from '@/state/settings'
 import type { MacEvent } from '@/state/remote'
+import { t } from '@/i18n'
 
 export type NotificationPermission = 'granted' | 'denied' | 'undetermined'
 
@@ -60,11 +61,12 @@ function openTarget(data: Record<string, unknown> | undefined) {
   else if (projectId) router.push({ pathname: '/project/[id]', params: { id: projectId, mac: macId } })
 }
 
+/** Notification title per new thread status, English source text for t(). */
 const THREAD_NOTIFY: Partial<Record<ThreadStatus, string>> = {
-  done: 'ist fertig',
-  review: 'ist bereit zum Review',
-  needs_you: 'braucht dich',
-  failed: 'ist fehlgeschlagen',
+  done: '{title} is done',
+  review: '{title} is ready for review',
+  needs_you: '{title} needs you',
+  failed: '{title} failed',
 }
 
 interface Conn {
@@ -110,7 +112,7 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
         remember(c.mac.id, projects)
         const lists = await Promise.all(projects.filter((p) => !p.archived).map((p) => c.transport.call('threads.list', p.id).catch(() => [] as Thread[])))
         const m = statusMap(c.mac.id)
-        for (const list of lists) for (const t of list) m.set(t.id, t.status)
+        for (const list of lists) for (const th of list) m.set(th.id, th.status)
       } catch {
         // Mac gerade nicht erreichbar: beim nächsten reset erneut
       }
@@ -124,21 +126,21 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
       if (!d || d.status !== 'open') return
       seenDecisions.current.add(key)
       const where = projectName(c.mac.id, projectId)
-      await presentNotification(`Entscheidung${where ? ` in ${where}` : ''}${suffix(c)}`, d.question, { macId: c.mac.id, projectId, threadId: d.threadId })
+      await presentNotification(`${where ? t('Decision in {project}', { project: where }) : t('Decision')}${suffix(c)}`, d.question, { macId: c.mac.id, projectId, threadId: d.threadId })
     }
 
     const onThread = async (c: Conn, projectId: string, threadId: string) => {
       const list = await c.transport.call('threads.list', projectId)
-      const t = list.find((x) => x.id === threadId)
-      if (!t) return
+      const th = list.find((x) => x.id === threadId)
+      if (!th) return
       const m = statusMap(c.mac.id)
-      const prev = m.get(t.id)
-      m.set(t.id, t.status)
-      if (prev === t.status) return
-      const what = THREAD_NOTIFY[t.status]
+      const prev = m.get(th.id)
+      m.set(th.id, th.status)
+      if (prev === th.status) return
+      const what = THREAD_NOTIFY[th.status]
       if (!what) return
       const where = projectName(c.mac.id, projectId)
-      await presentNotification(`${t.title} ${what}`, [where, t.stepText].filter(Boolean).join(' · ') + suffix(c), { macId: c.mac.id, projectId, threadId: t.id })
+      await presentNotification(t(what, { title: th.title }), [where, th.stepText].filter(Boolean).join(' · ') + suffix(c), { macId: c.mac.id, projectId, threadId: th.id })
     }
 
     // Beim Start bzw. neuen Macs sofort aufnehmen (das erste reset kann vor dem Abo fallen)

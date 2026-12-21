@@ -6,6 +6,7 @@ import type { DictationEvent } from '@shared/api/dictation'
 import { LineSplitter, dictationErrorText, parseHelperLine } from './protocol'
 import { DictationTranscript } from './transcript'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 export interface HelperCommand {
   cmd: string
@@ -52,7 +53,7 @@ export class DictationController {
   /** Startet eine neue Sitzung; eine laufende wird vorher hart beendet. */
   start(): string {
     const c = this.opts.command()
-    if (!c) throw new Error('Diktat-Helfer fehlt in dieser Installation.')
+    if (!c) throw new Error(t('The dictation helper is missing from this installation.'))
     if (this.current) this.kill()
     const id = randomUUID()
     const child = spawn(c.cmd, c.args ?? [], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...c.env } })
@@ -97,15 +98,15 @@ export class DictationController {
       ended = true
       lines.flush().forEach((l) => handle(l))
       if (!session.done && spawnError)
-        emit({ kind: 'error', code: 'crashed', message: dictationErrorText('crashed', `Diktat-Helfer ließ sich nicht starten: ${spawnError.message}`) })
+        emit({ kind: 'error', code: 'crashed', message: dictationErrorText('crashed', t('The dictation helper could not be started: {error}', { error: spawnError.message })) })
       else if (!session.done && !session.stopping && (code !== 0 || signal)) {
         // SIGABRT ohne Ausgabe: meist der Datenschutz-Abbruch von macOS (Begründung fehlt in der Info.plist der startenden App)
-        const why = signal === 'SIGABRT' || code === 134 ? ` macOS hat den Zugriff abgebrochen – läuft ${PRODUCT_NAME} als gepackte App?` : ''
+        const why = signal === 'SIGABRT' || code === 134 ? ` ${t('macOS cancelled access – is {product} running as a packaged app?', { product: PRODUCT_NAME })}` : ''
         const tail = stderr.trim().split('\n').pop()
         emit({
           kind: 'error',
           code: 'crashed',
-          message: dictationErrorText('crashed', `Diktat-Helfer beendet (${signal ?? `Code ${code}`}).${why}${tail ? ` ${tail}` : ''}`)
+          message: dictationErrorText('crashed', `${t('Dictation helper quit ({reason}).', { reason: signal ?? t('code {code}', { code: String(code) }) })}${why}${tail ? ` ${tail}` : ''}`)
         })
       } else if (!session.done) emit({ kind: 'final', text: transcript.text() }) // hartes Ende: bisher Erkanntes bleibt
       this.opts.onEvent(id, { kind: 'end' })

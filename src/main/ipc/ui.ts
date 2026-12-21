@@ -12,6 +12,7 @@ import { removeToolImages } from '../threads/tool-images'
 import { isCoordinatorBusy } from '../coordinator/coordinator'
 import { handle } from './handle'
 import { saveLocale } from '../locale'
+import { t, tn } from '@shared/i18n'
 
 const THEMES: ThemeSource[] = ['system', 'light', 'dark']
 /** Übliche Ordner für Repos; nur eine Ebene tief, nur gelesen. */
@@ -102,9 +103,9 @@ export function registerUiIpc(): void {
   handle('ui.pickFiles', async (kind) => {
     const win = BrowserWindow.getFocusedWindow()
     const opts: Electron.OpenDialogOptions = {
-      title: kind === 'images' ? 'Bilder anhängen' : 'Dateien anhängen',
+      title: kind === 'images' ? t('Attach images') : t('Attach files'),
       properties: ['openFile', 'multiSelections'],
-      filters: kind === 'images' ? [{ name: 'Bilder', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg'] }] : undefined
+      filters: kind === 'images' ? [{ name: t('Images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg'] }] : undefined
     }
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     return res.canceled ? [] : res.filePaths
@@ -133,12 +134,12 @@ export function registerUiIpc(): void {
   handle('projects.delete', (projectId) => {
     const repo = getRepo()
     const project = repo.getProject(projectId)
-    if (!project) throw new Error('Projekt nicht gefunden')
-    if (project.lockedByDevice) throw new Error(`Das Projekt läuft gerade auf ${project.lockedByDevice}. Erst zurückholen, dann löschen.`)
+    if (!project) throw new Error(t('Project not found'))
+    if (project.lockedByDevice) throw new Error(t('The project is running on {device} right now. Bring it back first, then delete it.', { device: project.lockedByDevice }))
     // Auch Threads, die auf eine Karte warten (needs_you), haben einen lebenden Harness-Prozess
     const active = new Set([...runningThreadIds(projectId, true), ...repo.listThreads(projectId).filter((t) => t.status === 'running' || t.status === 'queued').map((t) => t.id)])
-    if (isCoordinatorBusy(projectId)) throw new Error('Der Koordinator arbeitet gerade in diesem Projekt. Erst warten oder stoppen, dann löschen.')
-    if (active.size) throw new Error(`Im Projekt laufen noch ${active.size} Thread(s). Erst stoppen, dann löschen.`)
+    if (isCoordinatorBusy(projectId)) throw new Error(t('The coordinator is working in this project right now. Wait or stop it first, then delete.'))
+    if (active.size) throw new Error(tn(active.size, '{count} thread is still running in this project. Stop it first, then delete.', '{count} threads are still running in this project. Stop them first, then delete.'))
     // Vorgewärmte Harness-Prozesse der Threads gleich beenden statt erst nach Ablauf
     for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
     void discardWarmRuns(`coordinator:${projectId}`)
@@ -156,7 +157,7 @@ export function registerUiIpc(): void {
     try {
       removeToolImages(getCtx().dataDir, projectId, threadIds)
     } catch (err) {
-      console.warn('[projekte] Werkzeug-Bilder nicht entfernt:', err instanceof Error ? err.message : err)
+      console.warn('[projects] tool images not removed:', err instanceof Error ? err.message : err)
     }
     emitUi({ type: 'projects.changed' })
   })

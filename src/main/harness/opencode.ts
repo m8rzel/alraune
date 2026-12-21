@@ -21,6 +21,7 @@ import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage } from './types'
 import { AsyncQueue, TOOL_IMAGES_MAX, childPathEnv, extractVersion, findBinary, guardHarnessCmd, imageFromDataUrl, launchable, runQuiet, summarizeToolUse, withImages } from './util'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t as tr } from '@shared/i18n'
 
 export interface OpenCodeConfigExtras {
   /** Projekt-Rechte als OpenCode-„permission“-Block (Rückfragen kommen per permission.asked zum Leitstand). */
@@ -43,7 +44,7 @@ export interface OpenCodeConfigExtras {
  * Einen anderen Weg für das Passwort gibt es in 1.19.6 nicht (nur die Umgebungsvariable; kein Konfig-Feld, keine
  * Option für `serve`; BUN_OPTIONS/bunfig-Preload ignoriert das kompilierte Binary). Steht unter „nicht durchgesetzt“.
  */
-export const OPENCODE_ENV_SCRUB_PLUGIN = `// ${PRODUCT_NAME}: Server-Passwort nicht an Shell-Befehle vererben
+export const OPENCODE_ENV_SCRUB_PLUGIN = `// ${PRODUCT_NAME}: do not pass the server password on to shell commands
 export const LeitstandEnvScrub = async () => {
   delete process.env.OPENCODE_SERVER_PASSWORD
   return {}
@@ -192,7 +193,7 @@ export class OpenCodeEventParser {
         if (info.role === 'assistant') {
           this.assistantMessages.add(info.id)
           if (info.error) {
-            const msg = String(info.error.data?.message ?? info.error.name ?? 'Fehler')
+            const msg = String(info.error.data?.message ?? info.error.name ?? tr('Error'))
             out.push(/rate limit|quota|429/i.test(msg) ? { type: 'limit', message: msg } : { type: 'error', message: msg })
           }
         }
@@ -226,18 +227,18 @@ export class OpenCodeEventParser {
             this.toolsDone.add(id)
             // Bilder (z. B. von MCP-Werkzeugen) liefert OpenCode als Datei-Anhänge mit data:-URL
             const images = Array.isArray(st.attachments) ? st.attachments.map((a: any) => imageFromDataUrl(a?.url)).filter((x: ToolImage | null): x is ToolImage => !!x).slice(0, TOOL_IMAGES_MAX) : []
-            out.push(withImages({ type: 'tool_result', id, output: String(st.status === 'error' ? (st.error ?? 'Fehler') : (st.output ?? '')), isError: st.status === 'error' }, images))
+            out.push(withImages({ type: 'tool_result', id, output: String(st.status === 'error' ? (st.error ?? 'Error') : (st.output ?? '')), isError: st.status === 'error' }, images))
           }
         }
         break
       }
       case 'todo.updated':
         if (p.sessionID === this.sessionId && Array.isArray(p.todos))
-          out.push({ type: 'tool_use', id: `todo-${Date.now()}`, name: 'todowrite', input: { todos: p.todos }, summary: 'Aktualisiert die Checkliste' })
+          out.push({ type: 'tool_use', id: `todo-${Date.now()}`, name: 'todowrite', input: { todos: p.todos }, summary: tr('Updates the checklist') })
         break
       case 'session.error': {
         if (p.sessionID && p.sessionID !== this.sessionId) break
-        const msg = String(p.error?.data?.message ?? p.error?.name ?? 'OpenCode-Fehler')
+        const msg = String(p.error?.data?.message ?? p.error?.name ?? tr('OpenCode error'))
         out.push(/rate limit|quota|429/i.test(msg) ? { type: 'limit', message: msg } : { type: 'error', message: msg })
         break
       }
@@ -316,7 +317,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       loggedIn: null,
       plan: null,
       status: 'not_installed',
-      detail: 'opencode nicht gefunden (z. B. `brew install sst/tap/opencode`)',
+      detail: tr('opencode not found (e.g. `brew install sst/tap/opencode`)'),
       models: ['openrouter/anthropic/claude-sonnet-4']
     }
     // Lokale Modelle über Ollama (nur wenn der Server läuft; nichts installieren)
@@ -342,9 +343,9 @@ export class OpenCodeAdapter implements HarnessAdapter {
       /* keine Datei */
     }
     info.loggedIn = creds > 0 || key ? true : null // Ollama/Umgebungs-Keys brauchen keinen Login → unbekannt statt falsch
-    info.plan = creds > 0 ? `Zugänge in OpenCode (${creds})` : key ? 'API-Key' : null
+    info.plan = creds > 0 ? tr('Credentials in OpenCode ({count})', { count: creds }) : key ? tr('API key') : null
     info.status = 'connected'
-    info.detail = info.loggedIn ? null : 'Keine Zugänge hinterlegt – im Terminal `opencode auth login` ausführen (lokale Modelle über Ollama gehen auch ohne)'
+    info.detail = info.loggedIn ? null : tr('No credentials stored – run `opencode auth login` in the terminal (local models via Ollama work without)')
     return info
   }
 
@@ -399,7 +400,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       let message: string | undefined
       if (coordinator) {
         // Der Koordinator ändert nichts selbst; eine Rückfrage heißt: Schreiben oder Shell → ablehnen, ohne Karte
-        await api(`/permission/${encodeURIComponent(id)}/reply`, { reply, message: 'Der Koordinator arbeitet nur lesend. Starte für Änderungen einen Thread (thread_start).' }).catch(() => undefined)
+        await api(`/permission/${encodeURIComponent(id)}/reply`, { reply, message: 'The coordinator works read-only. Start a thread for changes (thread_start).' }).catch(() => undefined)
         return
       }
       try {
@@ -408,18 +409,18 @@ export class OpenCodeAdapter implements HarnessAdapter {
         else message = ans.message
       } catch (err) {
         if (finished) return
-        message = `Rechte-Prüfung fehlgeschlagen: ${(err as Error).message}`
+        message = `Permission check failed: ${(err as Error).message}`
       }
       try {
         await api(`/permission/${encodeURIComponent(id)}/reply`, { reply, ...(message ? { message } : {}) })
       } catch (err) {
-        if (!finished) q.push({ type: 'error', message: `OpenCode-Rückfrage nicht beantwortet: ${(err as Error).message}` })
+        if (!finished) q.push({ type: 'error', message: tr('OpenCode permission request not answered: {error}', { error: (err as Error).message }) })
       }
     }
 
     const run = async () => {
       // `opencode serve` startet der Adapter selbst (nicht über spawnJsonlRun) → entfernte Orte gehen noch nicht
-      if (input.location.kind !== 'local') return fail(`OpenCode läuft bisher nur lokal (Arbeitsort „${input.location.kind}${input.location.host ? ':' + input.location.host : ''}“).`)
+      if (input.location.kind !== 'local') return fail(tr('OpenCode only runs locally so far (work location “{location}”).', { location: `${input.location.kind}${input.location.host ? ':' + input.location.host : ''}` }))
       const port = await freePort()
       base = `http://127.0.0.1:${port}`
       const perms = coordinator ? null : permissionsForRun(input.projectId)
@@ -442,10 +443,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
       let stderr = ''
       child.stderr?.on('data', (d) => (stderr = (stderr + String(d)).slice(-2000)))
       child.on('error', (err) =>
-        fail((err as NodeJS.ErrnoException).code === 'ENOENT' ? 'OpenCode ist nicht installiert (opencode nicht gefunden)' : `OpenCode: ${err.message}`)
+        fail((err as NodeJS.ErrnoException).code === 'ENOENT' ? tr('OpenCode is not installed (opencode not found)') : `OpenCode: ${err.message}`)
       )
       child.on('close', (code) => {
-        if (!finished) fail(`OpenCode-Server beendet (Code ${code})${stderr ? `:\n${stderr.trim()}` : ''}`)
+        if (!finished) fail(stderr ? tr('OpenCode server exited (code {code}):\n{stderr}', { code, stderr: stderr.trim() }) : tr('OpenCode server exited (code {code})', { code }))
       })
       // Warten, bis der Server antwortet
       let up = false
@@ -458,7 +459,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
           await sleep(250)
         }
       }
-      if (!up) return fail('OpenCode-Server startet nicht')
+      if (!up) return fail(tr('OpenCode server does not start'))
 
       if (!sessionId) {
         const s = await api('/session', { title: input.prompt.slice(0, 60) })

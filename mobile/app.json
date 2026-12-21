@@ -7,6 +7,9 @@
     "icon": "./assets/images/icon.png",
     "scheme": "alraune",
     "userInterfaceStyle": "automatic",
+    "locales": {
+      "de": "./locales/de.json"
+    },
     "platforms": [
       "ios"
     ],
@@ -27,8 +30,9 @@
             }
           }
         },
-        "NSLocalNetworkUsageDescription": "Alraune verbindet sich über dein Netzwerk und Tailscale mit Alraune auf deinen Macs.",
-        "ITSAppUsesNonExemptEncryption": false
+        "NSLocalNetworkUsageDescription": "Alraune connects to Alraune on your Macs over your network and Tailscale.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleAllowMixedLocalizations": true
       }
     },
     "plugins": [
@@ -45,23 +49,23 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Alraune fragt Face ID, bevor du vom iPhone aus Threads stoppst, startest oder Entscheidungen triffst."
+          "faceIDPermission": "Alraune asks for Face ID before you stop or start threads or make decisions from your iPhone."
         }
       ],
       "expo-font",
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Alraune nutzt das Mikrofon, damit du Nachrichten an deine Macs diktieren kannst.",
-          "speechRecognitionPermission": "Alraune wandelt dein Diktat in Text um, damit du Nachrichten an deine Macs sprechen kannst."
+          "microphonePermission": "Alraune uses the microphone so you can dictate messages to your Macs.",
+          "speechRecognitionPermission": "Alraune turns your dictation into text so you can speak messages to your Macs."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Alraune greift auf deine Fotos zu, wenn du ein Bild an eine Nachricht an deinen Mac anhängst.",
-          "cameraPermission": "Alraune nutzt die Kamera, wenn du ein Foto aufnimmst und an eine Nachricht an deinen Mac anhängst.",
-          "microphonePermission": "Alraune nutzt das Mikrofon, damit du Nachrichten an deine Macs diktieren kannst."
+          "photosPermission": "Alraune accesses your photos when you attach a picture to a message to your Mac.",
+          "cameraPermission": "Alraune uses the camera when you take a photo and attach it to a message to your Mac.",
+          "microphonePermission": "Alraune uses the microphone so you can dictate messages to your Macs."
         }
       ]
     ],

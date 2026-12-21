@@ -8,14 +8,15 @@ import { Header, Screen } from '@/components/Screen'
 import { Chip, Display, Empty, Loading } from '@/components/ui'
 import { relTime } from '@/lib/format'
 import { useMacsData } from '@/state/data'
+import { t } from '@/i18n'
 
 type Filter = 'all' | 'html' | 'markdown' | 'image' | 'file'
 const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'Alle' },
-  { id: 'html', label: 'Artefakte' },
-  { id: 'markdown', label: 'Dokumente' },
-  { id: 'image', label: 'Bilder' },
-  { id: 'file', label: 'Dateien' },
+  { id: 'all', label: 'All' },
+  { id: 'html', label: 'Artifacts' },
+  { id: 'markdown', label: 'Documents' },
+  { id: 'image', label: 'Images' },
+  { id: 'file', label: 'Files' },
 ]
 interface Item {
   a: Artifact
@@ -27,9 +28,9 @@ export default function Library() {
   const [filter, setFilter] = useState<Filter>('all')
   const data = useMacsData<Item[]>(
     'library',
-    async (t, conn) => {
-      const ps = (await t.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
-      const lists = await Promise.all(ps.map(async (p) => (await t.call('artifacts.list', p.id)).map((a) => ({ a, project: p.name, macId: conn.mac.id }))))
+    async (tp, conn) => {
+      const ps = (await tp.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
+      const lists = await Promise.all(ps.map(async (p) => (await tp.call('artifacts.list', p.id)).map((a) => ({ a, project: p.name, macId: conn.mac.id }))))
       return lists.flat()
     },
     (e) => e.type === 'projects.changed' || e.type === 'message.created'
@@ -43,12 +44,12 @@ export default function Library() {
   return (
     <Screen gap={14} header={<Header nav="menu" />}>
       <Display size={28} style={{ paddingTop: 4 }}>
-        Bibliothek
+        {t('Library')}
       </Display>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginHorizontal: -18 }} contentContainerStyle={{ paddingHorizontal: 18, gap: 8 }}>
         {FILTERS.map((f) => (
           <Chip key={f.id} variant={filter === f.id ? 'on' : 'default'} onPress={() => setFilter(f.id)}>
-            {f.label}
+            {t(f.label)}
           </Chip>
         ))}
       </ScrollView>
@@ -66,7 +67,7 @@ export default function Library() {
           onPress={() => router.push({ pathname: '/artifact/[id]', params: { id: a.id, mac: macId, project: a.projectId } })}
         />
       ))}
-      {!data.loading && !items.length ? <Empty text={err ?? 'Noch nichts in der Bibliothek.'} /> : null}
+      {!data.loading && !items.length ? <Empty text={err ?? t('Nothing in the library yet.')} /> : null}
     </Screen>
   )
 }

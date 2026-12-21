@@ -82,7 +82,7 @@ function lineDecoder(onMessage) {
 /** Nur mit einem Socket in einem eigenen Ordner sprechen (kein Symlink, gehört uns) – sonst bekäme ein Fremder das Token. */
 function ownDir(socket) {
   // Windows: benannte Pipe (\\.\pipe\…), kein Ordner zum Prüfen. Wer sie vorher anlegt, bekommt trotzdem kein Token:
-  // die Anmeldung läuft über HMAC-Nachweise (siehe oben und docs/ERWEITERUNG-VERTEILEN.md)
+  // die Anmeldung läuft über HMAC-Nachweise (siehe oben und docs/DISTRIBUTING-EXTENSIONS.md)
   if (socket.startsWith('\\\\.\\pipe\\')) return true
   try {
     const st = fs.lstatSync(require('node:path').dirname(socket))

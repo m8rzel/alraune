@@ -1,5 +1,5 @@
 // Gleichzeitiges Bearbeiten: Abbildung von Docs und Designs auf ein Yjs-Dokument (CRDT) und zurück. Reine Logik ohne
-// Datenbank und Netz. Aufbau des Yjs-Dokuments und Grenzen: docs/KRYPTO.md, Abschnitt „Gleichzeitiges Bearbeiten“.
+// Datenbank und Netz. Aufbau des Yjs-Dokuments und Grenzen: docs/CRYPTO.md, Abschnitt „Gleichzeitiges Bearbeiten“.
 //
 //   meta   Y.Map   kind ('doc' | 'design' | 'page'), title, mode, format (Seite: 'markdown' | 'html' | 'pdf')
 //   text   Y.Text  Doc: der Markdown-Text; Seite: Markdown bzw. HTML der Seite (zeichengenau zusammengeführt)

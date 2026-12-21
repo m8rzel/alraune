@@ -4,7 +4,7 @@
 // scrubText – auch Fehlertexte von Abhängigkeiten (SMTP, Postgres, S3), die gern Adressen zitieren.
 
 /** Ersatz für entfernte Werte */
-export const REDACTED = '[entfernt]'
+export const REDACTED = '[redacted]'
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 const BEARER_RE = /\b(Bearer|Basic)\s+[^\s,;"']+/gi
@@ -16,7 +16,7 @@ const URL_CRED_RE = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi
 export function scrubText(s: string): string {
   return s
     .replace(URL_CRED_RE, `$1${REDACTED}@`)
-    .replace(EMAIL_RE, '[E-Mail]')
+    .replace(EMAIL_RE, '[email]')
     .replace(BEARER_RE, `$1 ${REDACTED}`)
     .replace(SECRET_RE, REDACTED)
 }

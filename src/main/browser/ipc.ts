@@ -33,6 +33,7 @@ import { createBridgeHandlers, hostInstalled, installNativeHost, readBridgeConfi
 import { browserHostTargets } from './native-host-targets'
 import { listLive, onLiveChange, setLiveField } from './live'
 import { sendToThread, stopThread } from '../threads/manager'
+import { t } from '@shared/i18n'
 
 const readEngine = (): BrowserEngine => normalizeBrowserEngine(getRepo().getSetting<unknown>(BROWSER_ENGINE_SETTING_KEY, null))
 const readWindowPerThread = (): boolean => getRepo().getSetting<unknown>(CHROME_WINDOW_PER_THREAD_SETTING_KEY, false) === true
@@ -207,7 +208,7 @@ function registerExtensionBridge(): void {
         handlers: createBridgeHandlers({
           listLive,
           getThread: (id) => getRepo().getThread(id),
-          stopThread: (id) => stopThread(id, { reason: 'In der Chrome-Erweiterung gestoppt' }),
+          stopThread: (id) => stopThread(id, { reason: t('Stopped in the Chrome extension') }),
           sendToThread: (id, text) => sendToThread(id, text, { from: 'user' }),
           closeWindow: (key) => {
             if (hasBrowserDriver() && getBrowserDriver().has(key)) getBrowserDriver().close(key)
@@ -216,7 +217,7 @@ function registerExtensionBridge(): void {
         })
       })
     } catch (err) {
-      console.warn('[extension-bridge] Start fehlgeschlagen:', err instanceof Error ? err.message : err)
+      console.warn('[extension-bridge] Start failed:', err instanceof Error ? err.message : err)
     }
   }
   onLiveChange(broadcastSoon)

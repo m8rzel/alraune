@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
 import type { ExportedBundle, MissingBlob } from './bundle'
 import { CHUNK_SIZE } from './types'
+import { t, tn } from '@shared/i18n'
 
 export class PeerHttpError extends Error {
   constructor(
@@ -118,7 +119,7 @@ export async function sendBundle(o: SendOptions): Promise<SendResult> {
   const sentPaths: string[] = []
   const pid = encodeURIComponent(data.projectId)
   const report = (detail: string) => o.onProgress?.(sent, total, detail)
-  report(`${offer.missing.length} Dateien zu übertragen`)
+  report(tn(offer.missing.length, '{count} file to transfer', '{count} files to transfer'))
 
   // Kleine Dateien stapeln
   const small = offer.missing.filter((m) => m.size <= chunkSize)
@@ -134,14 +135,14 @@ export async function sendBundle(o: SendOptions): Promise<SendResult> {
     payload += batchSize
     for (const b of batch) sentPaths.push(...(pathsBySha.get(b.sha256) ?? []))
     o.onSent?.({ sha256s: batch.map((b) => b.sha256), bytes: batchSize })
-    report(`${sentPaths.length} Dateien übertragen`)
+    report(tn(sentPaths.length, '{count} file transferred', '{count} files transferred'))
     batch = []
     batchSize = 0
   }
   for (const m of small) {
     const content = readFileSync(sourceOf(m.sha256))
     if (content.length !== m.size || createHash('sha256').update(content).digest('hex') !== m.sha256)
-      throw new Error(`Datei hat sich während des Wechsels geändert: ${pathsBySha.get(m.sha256)![0]}`)
+      throw new Error(t('File changed during the handoff: {path}', { path: pathsBySha.get(m.sha256)![0] }))
     if (batchSize + m.size > batchBytes || batch.length >= 500) await flush()
     batch.push({ sha256: m.sha256, size: m.size, content })
     batchSize += m.size
@@ -159,7 +160,7 @@ export async function sendBundle(o: SendOptions): Promise<SendResult> {
         const len = Math.min(chunkSize, m.size - offset)
         const buf = Buffer.alloc(len)
         const n = readSync(fd, buf, 0, len, offset)
-        if (n !== len) throw new Error(`Datei hat sich während des Wechsels geändert: ${pathsBySha.get(m.sha256)![0]}`)
+        if (n !== len) throw new Error(t('File changed during the handoff: {path}', { path: pathsBySha.get(m.sha256)![0] }))
         try {
           await call(o.baseUrl, 'PUT', `/leitstand/handoff/blob?projectId=${pid}&sha256=${m.sha256}&offset=${offset}`, buf, {
             signal: o.signal,
@@ -178,7 +179,7 @@ export async function sendBundle(o: SendOptions): Promise<SendResult> {
         sent += len
         payload += len
         o.onSent?.({ sha256s: [m.sha256], bytes: len })
-        report(`Große Datei: ${Math.round((offset / m.size) * 100)} %`)
+        report(t('Large file: {percent} %', { percent: Math.round((offset / m.size) * 100) }))
       }
       sentPaths.push(...(pathsBySha.get(m.sha256) ?? []))
     } finally {

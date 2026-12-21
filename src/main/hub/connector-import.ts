@@ -17,6 +17,7 @@ import { getRepo } from '../context'
 import { listConnectors, saveConnector } from './connectors'
 import { ConfigSyntaxError, parseJson, parseJsonc, parseTomlLite } from './toml-lite'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t, tn } from '@shared/i18n'
 import { HARNESS_LABELS, type HarnessId } from '@shared/types'
 
 type Source = ConnectorImportCandidate['source']
@@ -115,17 +116,20 @@ export function secretArgIndexes(args: string[]): number[] {
 export function urlSecretReason(url: string): string | null {
   try {
     const u = new URL(url)
-    if (u.username || u.password) return 'Zugangsdaten in der URL'
-    for (const k of u.searchParams.keys()) if (SECRET_NAME.test(k) || k.toLowerCase() === 'key') return `Parameter „${k}“ in der URL`
+    if (u.username || u.password) return t('Credentials in the URL')
+    for (const k of u.searchParams.keys()) if (SECRET_NAME.test(k) || k.toLowerCase() === 'key') return t('Parameter “{name}” in the URL', { name: k })
   } catch {
-    return 'Ungültige URL'
+    return t('Invalid URL')
   }
   return null
 }
 
 export function maskValue(v: Val): string {
-  if (v.refs.length) return `aus ${v.refs.map((r) => '$' + r).join(', ')}${v.value === null ? ' (nicht gesetzt)' : ''}`
-  return v.value ? `•••••• (${v.value.length} Zeichen)` : 'leer'
+  if (v.refs.length) {
+    const vars = v.refs.map((r) => '$' + r).join(', ')
+    return v.value === null ? t('from {vars} (not set)', { vars }) : t('from {vars}', { vars })
+  }
+  return v.value ? `•••••• (${tn(v.value.length, '{count} character', '{count} characters')})` : t('empty')
 }
 
 const maskUrl = (url: string) => {
@@ -158,13 +162,13 @@ function parseFile<T>(path: string, home: string, parse: (txt: string) => T): T 
   try {
     txt = readFileSync(path, 'utf8')
   } catch {
-    throw new ConfigFileError(`${tilde(path, home)}: nicht lesbar`)
+    throw new ConfigFileError(t('{path}: not readable', { path: tilde(path, home) }))
   }
   try {
     return parse(txt)
   } catch (err) {
-    if (err instanceof ConfigSyntaxError) throw new ConfigFileError(`${tilde(path, home)}: Syntaxfehler in Zeile ${err.line}, Spalte ${err.column}`)
-    throw new ConfigFileError(`${tilde(path, home)}: Syntaxfehler`)
+    if (err instanceof ConfigSyntaxError) throw new ConfigFileError(t('{path}: syntax error in line {line}, column {column}', { path: tilde(path, home), line: err.line, column: err.column }))
+    throw new ConfigFileError(t('{path}: syntax error', { path: tilde(path, home) }))
   }
 }
 
@@ -186,14 +190,14 @@ function fromMcpServers(source: Source, origin: string, servers: unknown, ctx: I
       if (def.httpUrl) (transport = 'http'), (url = String(def.httpUrl))
       else if (def.url) (transport = 'sse'), (url = String(def.url))
       else if (def.command) transport = 'stdio'
-      if (def.cwd) warnings.push('Eigener Arbeitsordner (cwd) wird nicht übernommen')
+      if (def.cwd) warnings.push(t('Custom working folder (cwd) is not imported'))
     } else {
-      const t = String(def.type ?? (def.command ? 'stdio' : def.url ? 'http' : ''))
-      if (t === 'stdio' && def.command) transport = 'stdio'
-      else if (t === 'http' || t === 'streamable-http') (transport = 'http'), (url = String(def.url ?? ''))
-      else if (t === 'sse') (transport = 'sse'), (url = String(def.url ?? ''))
-      if (def.headersHelper) warnings.push('headersHelper (Kopfzeilen per Skript) wird nicht übernommen')
-      if (def.oauth) warnings.push('OAuth-Einstellungen der Quelle werden nicht übernommen – bei Bedarf „Anmeldung: OAuth“ wählen')
+      const type = String(def.type ?? (def.command ? 'stdio' : def.url ? 'http' : ''))
+      if (type === 'stdio' && def.command) transport = 'stdio'
+      else if (type === 'http' || type === 'streamable-http') (transport = 'http'), (url = String(def.url ?? ''))
+      else if (type === 'sse') (transport = 'sse'), (url = String(def.url ?? ''))
+      if (def.headersHelper) warnings.push(t('headersHelper (headers from a script) is not imported'))
+      if (def.oauth) warnings.push(t('OAuth settings of the source are not imported. If needed, choose “Sign-in: OAuth”'))
     }
     out.push({
       source,
@@ -218,7 +222,7 @@ function readClaude(ctx: ImportContext): RawServer[] {
   const j = readJson(cfgPath, ctx.home) as Record<string, any> | null
   if (j) {
     out.push(...fromMcpServers('claude-code', '~/.claude.json (global)', j.mcpServers, ctx))
-    for (const [p, v] of Object.entries((j.projects ?? {}) as Record<string, any>)) out.push(...fromMcpServers('claude-code', `~/.claude.json (Projekt ${tilde(p, ctx.home)})`, v?.mcpServers, ctx))
+    for (const [p, v] of Object.entries((j.projects ?? {}) as Record<string, any>)) out.push(...fromMcpServers('claude-code', `~/.claude.json (${t('Project {path}', { path: tilde(p, ctx.home) })})`, v?.mcpServers, ctx))
   }
   for (const p of ctx.projectPaths) {
     const f = join(p, '.mcp.json')
@@ -231,10 +235,10 @@ function readClaude(ctx: ImportContext): RawServer[] {
 function readCodex(ctx: ImportContext): RawServer[] {
   const f = join(ctx.codexHome || join(ctx.home, '.codex'), 'config.toml')
   if (!existsSync(f)) return []
-  const t = parseFile(f, ctx.home, parseTomlLite) as Record<string, any>
+  const toml = parseFile(f, ctx.home, parseTomlLite) as Record<string, any>
   const origin = tilde(f, ctx.home)
   const out: RawServer[] = []
-  for (const [name, def] of Object.entries((t.mcp_servers ?? {}) as Record<string, any>)) {
+  for (const [name, def] of Object.entries((toml.mcp_servers ?? {}) as Record<string, any>)) {
     if (!def || typeof def !== 'object') continue
     const warnings: string[] = []
     const env = vals(def.env, ctx.env, 'codex')
@@ -246,8 +250,8 @@ function readCodex(ctx: ImportContext): RawServer[] {
       const v = envRef(String(def.bearer_token_env_var), ctx.env)
       headers.Authorization = { ...v, raw: `Bearer $${def.bearer_token_env_var}`, value: v.value === null ? null : `Bearer ${v.value}` }
     }
-    if (def.cwd) warnings.push('Eigener Arbeitsordner (cwd) wird nicht übernommen')
-    if (def.enabled_tools || def.disabled_tools || def.tools) warnings.push(`Werkzeug-Auswahl/-Freigaben der Quelle werden nicht übernommen (Rechte je Projekt in ${PRODUCT_NAME})`)
+    if (def.cwd) warnings.push(t('Custom working folder (cwd) is not imported'))
+    if (def.enabled_tools || def.disabled_tools || def.tools) warnings.push(t('Tool selection/approvals of the source are not imported (permissions per project in {product})', { product: PRODUCT_NAME }))
     out.push({
       source: 'codex',
       origin,
@@ -270,9 +274,9 @@ function readGrok(ctx: ImportContext): RawServer[] {
   const files = [join(ctx.grokHome || join(ctx.home, '.grok'), 'config.toml'), ...ctx.projectPaths.map((p) => join(p, '.grok', 'config.toml'))]
   for (const f of files) {
     if (!existsSync(f)) continue
-    const t = parseFile(f, ctx.home, parseTomlLite) as Record<string, any>
+    const toml = parseFile(f, ctx.home, parseTomlLite) as Record<string, any>
     const origin = tilde(f, ctx.home)
-    for (const [name, def] of Object.entries((t.mcp_servers ?? {}) as Record<string, any>)) {
+    for (const [name, def] of Object.entries((toml.mcp_servers ?? {}) as Record<string, any>)) {
       if (!def || typeof def !== 'object') continue
       const warnings: string[] = []
       const headers = vals(def.headers, ctx.env, 'grok')
@@ -280,9 +284,9 @@ function readGrok(ctx: ImportContext): RawServer[] {
         const v = envRef(String(def.bearer_token_env_var), ctx.env)
         headers.Authorization = { ...v, raw: `Bearer $${def.bearer_token_env_var}`, value: v.value === null ? null : `Bearer ${v.value}` }
       }
-      if (def.bearer_token_file) warnings.push('bearer_token_file (Token aus Datei) wird nicht übernommen')
-      if (def.cwd) warnings.push('Eigener Arbeitsordner (cwd) wird nicht übernommen')
-      if (def.tool_timeouts || def.tools) warnings.push(`Werkzeug-Einstellungen der Quelle werden nicht übernommen (Rechte je Projekt in ${PRODUCT_NAME})`)
+      if (def.bearer_token_file) warnings.push(t('bearer_token_file (token from a file) is not imported'))
+      if (def.cwd) warnings.push(t('Custom working folder (cwd) is not imported'))
+      if (def.tool_timeouts || def.tools) warnings.push(t('Tool settings of the source are not imported (permissions per project in {product})', { product: PRODUCT_NAME }))
       out.push({
         source: 'grok',
         origin,
@@ -327,7 +331,7 @@ function readOpenCode(ctx: ImportContext): RawServer[] {
       if (!def || typeof def !== 'object') continue
       const cmd = strs(def.command)
       const warnings: string[] = []
-      if (def.oauth) warnings.push('OAuth-Einstellungen der Quelle werden nicht übernommen – bei Bedarf „Anmeldung: OAuth“ wählen')
+      if (def.oauth) warnings.push(t('OAuth settings of the source are not imported. If needed, choose “Sign-in: OAuth”'))
       out.push({
         source: 'opencode',
         origin: tilde(f, ctx.home),
@@ -394,7 +398,7 @@ function readAll(ctx: ImportContext): { raws: RawServer[]; errors: string[] } {
       raws.push(...fn(ctx))
     } catch (err) {
       // Nur Datei, Zeile und Spalte – nie Ausschnitte oder sonstige Fehlertexte (könnten Geheimnisse enthalten)
-      errors.push(err instanceof ConfigFileError ? `${label}: ${err.message}` : `${label}: Konfiguration nicht lesbar`)
+      errors.push(err instanceof ConfigFileError ? `${label}: ${err.message}` : `${label}: ${t('Configuration not readable')}`)
     }
   }
   return { raws, errors }
@@ -419,7 +423,7 @@ export function listHarnessUserMcp(ctx: ImportContext = defaultImportContext()):
       const servers = READERS[harness](ctx).map((r) => ({ name: r.originalName, transport: r.transport, origin: r.origin, disabled: r.disabled === true }))
       return { harness, servers, errors: [] }
     } catch (err) {
-      return { harness, servers: [], errors: [err instanceof ConfigFileError ? err.message : 'Konfiguration nicht lesbar'] }
+      return { harness, servers: [], errors: [err instanceof ConfigFileError ? err.message : t('Configuration not readable')] }
     }
   })
 }
@@ -435,43 +439,43 @@ function prepare(ctx: ImportContext, existing: ConnectorView[]): { items: Prepar
     const warnings = [...r.warnings]
     let status: ConnectorImportCandidate['status'] = 'new'
     let duplicateOf: string | null = null
-    if (r.disabled) warnings.push('In der Quelle ausgeschaltet')
+    if (r.disabled) warnings.push(t('Turned off in the source'))
     if (r.transport === 'unknown' || ((r.transport === 'http' || r.transport === 'sse') && !r.url) || (r.transport === 'stdio' && !r.command)) {
       status = 'unsupported'
-      warnings.push('Unvollständiger Eintrag (weder Befehl noch URL)')
+      warnings.push(t('Incomplete entry (neither command nor URL)'))
     }
     if (r.command && !r.command.startsWith('/') && r.command.includes('/')) {
       status = 'unsupported'
-      warnings.push('Relativer Befehlspfad – ohne Arbeitsordner nicht ausführbar')
+      warnings.push(t('Relative command path: cannot run without a working folder'))
     }
     const secretArgs = secretArgIndexes(r.args)
     if (secretArgs.length) {
       status = 'unsupported'
-      warnings.push('Ein Argument sieht nach einem Geheimnis aus und stünde im Klartext in der Datenbank – bitte als Umgebungsvariable eintragen')
+      warnings.push(t('An argument looks like a secret and would be stored in plain text in the database. Please enter it as an environment variable'))
     }
     const refRe = r.source === 'gemini' ? /\$\{?[A-Za-z_]/ : r.source === 'claude-code' || r.source === 'grok' ? /\$\{[A-Za-z_]/ : r.source === 'opencode' ? /\{env:/ : null
     if (refRe && r.args.some((a) => refRe.test(a))) {
       status = 'unsupported'
-      warnings.push('Ein Argument verweist auf eine Umgebungsvariable – wird beim Start nicht aufgelöst')
+      warnings.push(t('An argument refers to an environment variable, which is not resolved at startup'))
     }
     if (r.url) {
       const why = urlSecretReason(r.url)
       if (why) {
         status = 'unsupported'
-        warnings.push(`${why} – stünde im Klartext in der Datenbank`)
+        warnings.push(t('{reason}: would be stored in plain text in the database', { reason: why }))
       }
       if (refRe?.test(r.url)) {
         status = 'unsupported'
-        warnings.push('Die URL verweist auf eine Umgebungsvariable')
+        warnings.push(t('The URL refers to an environment variable'))
       }
     }
     const missing = [...Object.entries(r.headers), ...Object.entries(r.env)].filter(([, v]) => v.value === null).map(([k]) => k)
-    if (missing.length) warnings.push(`Ohne Wert (Variable nicht gesetzt), wird ausgelassen: ${missing.join(', ')}`)
+    if (missing.length) warnings.push(t('No value (variable not set), left out: {names}', { names: missing.join(', ') }))
     const fp = fingerprint(r)
     if (status !== 'unsupported' && byPrint.has(fp)) {
       status = 'duplicate'
       duplicateOf = byPrint.get(fp)!
-      if (!existingPrints.has(fp)) warnings.push(`Gleicher Server wie „${duplicateOf}“ aus einer anderen Quelle`)
+      if (!existingPrints.has(fp)) warnings.push(t('Same server as “{name}” from another source', { name: duplicateOf }))
     }
     let name = normalizeName(r.originalName)
     if (status === 'new') {
@@ -537,7 +541,7 @@ export function applyImport(ids: string[], ctx: ImportContext = defaultImportCon
   const want = new Set(ids)
   const imported: ConnectorView[] = []
   const skipped: ConnectorImportResult['skipped'] = []
-  for (const id of ids) if (!items.some((x) => x.candidate.id === id)) skipped.push({ id, reason: 'Nicht mehr in der Quelle gefunden' })
+  for (const id of ids) if (!items.some((x) => x.candidate.id === id)) skipped.push({ id, reason: t('No longer found in the source') })
   // Server, die in diesem Durchgang wirklich gespeichert wurden (Fingerabdruck → Name)
   const importedPrints = new Map<string, string>()
   const taken = new Set(listConnectors().map((x) => x.name))
@@ -549,13 +553,13 @@ export function applyImport(ids: string[], ctx: ImportContext = defaultImportCon
       // (das Original abgewählt oder beim Speichern gescheitert)
       const done = importedPrints.get(fingerprint(raw))
       if (done) {
-        skipped.push({ id: c.id, reason: `Schon übernommen als „${done}“` })
+        skipped.push({ id: c.id, reason: t('Already imported as “{name}”', { name: done }) })
         continue
       }
       name = normalizeName(raw.originalName)
       for (let k = 2; taken.has(name); k++) name = `${normalizeName(raw.originalName).slice(0, 36)}-${k}`
     } else if (c.status !== 'new') {
-      skipped.push({ id: c.id, reason: c.status === 'duplicate' ? `Schon vorhanden als „${c.duplicateOf}“` : c.warnings[0] ?? 'Nicht übernehmbar' })
+      skipped.push({ id: c.id, reason: c.status === 'duplicate' ? t('Already exists as “{name}”', { name: c.duplicateOf }) : c.warnings[0] ?? t('Cannot be imported') })
       continue
     }
     // Ein ersatzweise übernommener Server kann den vorgeschlagenen Namen eines späteren Kandidaten belegt haben

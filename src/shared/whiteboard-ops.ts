@@ -78,7 +78,7 @@ function sizeOf(it: WhiteboardItemInput): { w: number; h: number } {
 
 function checkColor(c: unknown, id: string): NoteColor | undefined {
   if (c === undefined || c === null) return undefined
-  if (typeof c !== 'string' || !NOTE_COLORS.includes(c as NoteColor)) throw new WhiteboardError(`${id}: Farbe ${String(c)} gibt es nicht (${NOTE_COLORS.join(', ')})`)
+  if (typeof c !== 'string' || !NOTE_COLORS.includes(c as NoteColor)) throw new WhiteboardError(`${id}: color ${String(c)} does not exist (${NOTE_COLORS.join(', ')})`)
   return c as NoteColor
 }
 
@@ -131,7 +131,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   // Entfernen (mit Verbindern, die auf Entferntes zeigen)
   if (ops.remove?.length) {
     const map = byId()
-    for (const id of ops.remove) if (!map.has(id)) throw new WhiteboardError(`Element ${id} gibt es nicht`)
+    for (const id of ops.remove) if (!map.has(id)) throw new WhiteboardError(`Element ${id} does not exist`)
     const gone = new Set(ops.remove)
     for (let i = notes.length - 1; i >= 0; i--) {
       const n = notes[i]
@@ -142,15 +142,15 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   // Ändern
   for (const u of ops.update ?? []) {
     const n = byId().get(u.id)
-    if (!n) throw new WhiteboardError(`Element ${u.id} gibt es nicht`)
+    if (!n) throw new WhiteboardError(`Element ${u.id} does not exist`)
     if (u.text !== undefined) n.text = String(u.text).slice(0, 2000)
     if (u.color !== undefined) {
-      if (n.kind !== 'note' && n.kind !== 'frame') throw new WhiteboardError(`${u.id}: Farbe nur bei Notizen und Bereichen`)
+      if (n.kind !== 'note' && n.kind !== 'frame') throw new WhiteboardError(`${u.id}: color only for notes and frames`)
       n.color = checkColor(u.color, u.id)
     }
     if (u.width !== undefined) n.width = Math.round(u.width)
     if (u.height !== undefined) n.height = Math.round(u.height)
-    if ((u.x === undefined) !== (u.y === undefined)) throw new WhiteboardError(`${u.id}: x und y nur zusammen`)
+    if ((u.x === undefined) !== (u.y === undefined)) throw new WhiteboardError(`${u.id}: x and y only together`)
     if (u.x !== undefined && u.y !== undefined) {
       // Bereich: Inhalt wandert mit
       if (n.kind === 'frame') {
@@ -166,19 +166,19 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
       n.y = Math.round(u.y)
     }
     if (u.from !== undefined || u.to !== undefined) {
-      if (n.kind !== 'connector') throw new WhiteboardError(`${u.id}: from/to nur bei Verbindern`)
+      if (n.kind !== 'connector') throw new WhiteboardError(`${u.id}: from/to only for connectors`)
       if (u.from !== undefined) n.from = u.from
       if (u.to !== undefined) n.to = u.to
     }
     if (u.frame !== undefined) {
-      if (n.kind === 'connector' || n.kind === 'frame') throw new WhiteboardError(`${u.id}: nur Notizen, Texte und Formen kommen in einen Bereich`)
+      if (n.kind === 'connector' || n.kind === 'frame') throw new WhiteboardError(`${u.id}: only notes, texts and shapes go into a frame`)
       if (u.frame === null) {
         const b = boundsOf(notes.filter((x) => x.id !== n.id))
         n.x = b ? b.x : 0
         n.y = b ? b.y + b.h + LAYOUT_GAP * 2 : 0
       } else {
         const f = byId().get(u.frame)
-        if (!f || f.kind !== 'frame') throw new WhiteboardError(`Bereich ${u.frame} gibt es nicht`)
+        if (!f || f.kind !== 'frame') throw new WhiteboardError(`Frame ${u.frame} does not exist`)
         n.x = f.x + FRAME_PAD.x
         n.y = frameContentBottom(f, notes.filter((x) => x.id !== n.id))
         growFrame(f, [...insideFrame(f, notes).map((id) => byId().get(id)!), n])
@@ -191,8 +191,8 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   const inputs = ops.add ?? []
   const created = new Map<string, { note: DesignNote; input: WhiteboardItemInput }>()
   for (const it of inputs) {
-    if (!it || !['note', 'heading', 'frame', 'shape', 'connector'].includes(it.kind)) throw new WhiteboardError(`kind muss note, heading, frame, shape oder connector sein`)
-    if (it.id !== undefined && (!DESIGN_BOARD_ID_RE.test(it.id) || taken.has(it.id))) throw new WhiteboardError(`ID ${it.id} ist ungültig oder schon vergeben (a-z, 0-9, -)`)
+    if (!it || !['note', 'heading', 'frame', 'shape', 'connector'].includes(it.kind)) throw new WhiteboardError(`kind must be note, heading, frame, shape or connector`)
+    if (it.id !== undefined && (!DESIGN_BOARD_ID_RE.test(it.id) || taken.has(it.id))) throw new WhiteboardError(`ID ${it.id} is invalid or already taken (a-z, 0-9, -)`)
     const id = it.id ?? freshId(it.kind, it.text ?? '', taken)
     taken.add(id)
     const { w, h } = sizeOf(it)
@@ -202,11 +202,11 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     if (it.kind === 'shape') note.shape = it.shape === 'ellipse' ? 'ellipse' : 'rect'
     const color = checkColor(it.color, id)
     if (color) {
-      if (it.kind !== 'note' && it.kind !== 'frame') throw new WhiteboardError(`${id}: Farbe nur bei Notizen und Bereichen`)
+      if (it.kind !== 'note' && it.kind !== 'frame') throw new WhiteboardError(`${id}: color only for notes and frames`)
       note.color = color
     }
     if (it.kind === 'connector') {
-      if (!it.from || !it.to) throw new WhiteboardError(`Verbinder ${id}: from und to angeben`)
+      if (!it.from || !it.to) throw new WhiteboardError(`Connector ${id}: specify from and to`)
       note.from = it.from
       note.to = it.to
     }
@@ -224,9 +224,9 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   const childrenOf = new Map<string, DesignNote[]>()
   for (const e of created.values()) {
     if (!e.input.frame) continue
-    if (e.note.kind === 'frame' || e.note.kind === 'connector') throw new WhiteboardError(`${e.note.id}: nur Notizen, Texte und Formen kommen in einen Bereich`)
+    if (e.note.kind === 'frame' || e.note.kind === 'connector') throw new WhiteboardError(`${e.note.id}: only notes, texts and shapes go into a frame`)
     const f = created.get(e.input.frame)?.note ?? byId().get(e.input.frame)
-    if (!f || f.kind !== 'frame') throw new WhiteboardError(`Bereich ${e.input.frame} gibt es nicht`)
+    if (!f || f.kind !== 'frame') throw new WhiteboardError(`Frame ${e.input.frame} does not exist`)
     if (!isPlaced(e)) childrenOf.set(f.id, [...(childrenOf.get(f.id) ?? []), e.note])
   }
   for (const [fid, kids] of childrenOf) {
@@ -278,12 +278,12 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     let frame: DesignNote | undefined
     if (a.frame) {
       frame = map.get(a.frame)
-      if (!frame || frame.kind !== 'frame') throw new WhiteboardError(`Bereich ${a.frame} gibt es nicht`)
+      if (!frame || frame.kind !== 'frame') throw new WhiteboardError(`Frame ${a.frame} does not exist`)
       target = insideFrame(frame, notes).map((id) => map.get(id)!)
       origin = { x: frame.x + FRAME_PAD.x, y: frame.y + FRAME_PAD.top }
     } else {
       const ids = a.ids ?? []
-      for (const id of ids) if (!map.has(id)) throw new WhiteboardError(`Element ${id} gibt es nicht`)
+      for (const id of ids) if (!map.has(id)) throw new WhiteboardError(`Element ${id} does not exist`)
       target = ids.map((id) => map.get(id)!).filter((n) => n.kind !== 'connector')
       const b = boundsOf(target)
       origin = b ? { x: b.x, y: b.y } : { x: 0, y: 0 }
@@ -296,8 +296,8 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   const ids = new Set(notes.filter((n) => n.kind !== 'connector').map((n) => n.id))
   for (const n of notes) {
     if (n.kind !== 'connector') continue
-    if (!ids.has(n.from!) || !ids.has(n.to!)) throw new WhiteboardError(`Verbinder ${n.id}: ${!ids.has(n.from!) ? n.from : n.to} gibt es nicht`)
-    if (n.from === n.to) throw new WhiteboardError(`Verbinder ${n.id}: Start und Ziel sind dasselbe Element`)
+    if (!ids.has(n.from!) || !ids.has(n.to!)) throw new WhiteboardError(`Connector ${n.id}: ${!ids.has(n.from!) ? n.from : n.to} does not exist`)
+    if (n.from === n.to) throw new WhiteboardError(`Connector ${n.id}: start and end are the same element`)
   }
   return { notes, added }
 }
@@ -308,12 +308,12 @@ export const READ_MAX_ITEMS = 1500
 /** Lesbare Liste für die Harness: Bereiche mit Inhalt, freie Elemente, Verbinder – mit IDs zum Weiterarbeiten. */
 export function whiteboardReadText(title: string, artifactId: string, version: number, notes: DesignNote[]): string {
   const lines = [`# ${title} (${artifactId}) – Whiteboard, Version ${version}`, '']
-  if (!notes.length) return [...lines, 'Leer. Elemente mit whiteboard_edit (add) anlegen.'].join('\n')
-  const kindLabel: Record<DesignNote['kind'], string> = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung', frame: 'Bereich', connector: 'Verbinder' }
+  if (!notes.length) return [...lines, 'Empty. Create elements with whiteboard_edit (add).'].join('\n')
+  const kindLabel: Record<DesignNote['kind'], string> = { note: 'Note', heading: 'Heading', shape: 'Shape', drawing: 'Drawing', frame: 'Frame', connector: 'Connector' }
   const colorLabel = (c?: NoteColor) => (c ? ` · ${NOTE_PALETTE[c].label.toLowerCase()} (${c})` : '')
   const line = (n: DesignNote, indent = '') => {
     const r = noteRect(n)
-    return `${indent}- ${n.id} · ${kindLabel[n.kind]}${n.shape ? ` (${n.shape})` : ''}${colorLabel(n.color)} · „${n.text.replace(/\s+/g, ' ').slice(0, 200)}“${r ? ` · ${r.x},${r.y} ${r.w}×${r.h}` : ''}`
+    return `${indent}- ${n.id} · ${kindLabel[n.kind]}${n.shape ? ` (${n.shape})` : ''}${colorLabel(n.color)} · “${n.text.replace(/\s+/g, ' ').slice(0, 200)}”${r ? ` · ${r.x},${r.y} ${r.w}×${r.h}` : ''}`
   }
   const byId = new Map(notes.map((n) => [n.id, n]))
   // Große Boards: die Ausgabe an die Harness wird gekürzt (mit Hinweis) – gespeichert bleibt immer alles
@@ -333,13 +333,13 @@ export function whiteboardReadText(title: string, artifactId: string, version: n
     }
   }
   const rest = notes.filter((n) => n.kind !== 'frame' && n.kind !== 'connector' && !inFrame.has(n.id))
-  if (rest.length && listed < READ_MAX_ITEMS) lines.push('', 'Ohne Bereich:')
+  if (rest.length && listed < READ_MAX_ITEMS) lines.push('', 'Outside frames:')
   for (const n of rest) push(line(n))
   const conns = notes.filter((n) => n.kind === 'connector')
-  if (conns.length && listed < READ_MAX_ITEMS) lines.push('', 'Verbinder:')
-  for (const c of conns) push(`- ${c.id} · ${c.from} → ${c.to}${c.text ? ` · „${c.text}“` : ''}`)
+  if (conns.length && listed < READ_MAX_ITEMS) lines.push('', 'Connectors:')
+  for (const c of conns) push(`- ${c.id} · ${c.from} → ${c.to}${c.text ? ` · “${c.text}”` : ''}`)
   if (listed > READ_MAX_ITEMS)
-    lines.push('', `Gekürzt: ${listed - READ_MAX_ITEMS} von ${listed} Einträgen nicht aufgeführt. Das Whiteboard selbst ist vollständig; whiteboard_edit ändert nur, was du nennst, und lässt den Rest unverändert.`)
-  lines.push('', 'Ändern mit whiteboard_edit: add, update (nur genannte Felder), remove, arrange. Lage weglassen = automatisch angeordnet.')
+    lines.push('', `Truncated: ${listed - READ_MAX_ITEMS} of ${listed} entries not listed. The whiteboard itself is complete; whiteboard_edit changes only what you name and leaves the rest unchanged.`)
+  lines.push('', 'Change with whiteboard_edit: add, update (only the named fields), remove, arrange. Omit the position = arranged automatically.')
   return lines.join('\n')
 }

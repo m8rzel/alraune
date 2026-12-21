@@ -61,7 +61,7 @@ async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<
     return await fn()
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    if (!(err instanceof ToolError)) console.error('[mcp] Werkzeugfehler:', err)
+    if (!(err instanceof ToolError)) console.error('[mcp] Tool error:', err)
     return fail(msg)
   }
 }
@@ -97,7 +97,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   if (scope.role === 'coordinator') return buildCoordinatorMcpServer(scope.projectId)
   const server = newLeitstandMcpServer()
   const needThread = (): string => {
-    if (!scope.threadId) throw new ToolError('Dieses Werkzeug braucht einen Thread-Bezug (?thread=… in der MCP-URL).')
+    if (!scope.threadId) throw new ToolError('This tool needs a thread scope (?thread=… in the MCP URL).')
     return scope.threadId
   }
   const author = scope.threadId ? `thread:${scope.threadId}` : 'mcp'
@@ -106,53 +106,53 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     MCP_TOOL_NAMES.checklistSet,
     {
       description:
-        'Setzt die ganze Checkliste dieses Threads (ersetzt die bisherige). Halte genau einen Punkt auf "doing" – er wird als aktueller Schritt angezeigt.',
+        'Sets the whole checklist of this thread (replaces the previous one). Keep exactly one item on "doing": it is shown as the current step.',
       inputSchema: {
-        items: z.array(z.object({ text: z.string().min(1), state: z.enum(['todo', 'doing', 'done']) })).describe('Alle Punkte in Reihenfolge')
+        items: z.array(z.object({ text: z.string().min(1), state: z.enum(['todo', 'doing', 'done']) })).describe('All items in order')
       }
     },
     async ({ items }) =>
       run(() => {
         const list = setThreadChecklist(needThread(), items)
-        return text(`Checkliste gespeichert (${list.length} Punkte).`)
+        return text(`Checklist saved (${list.length} items).`)
       })
   )
 
   server.registerTool(
     MCP_TOOL_NAMES.messageReact,
     {
-      description: 'Reagiert mit einem Emoji auf eine Nachricht im Verlauf (ohne message_id: die letzte Nachricht des Nutzers), z. B. 👀 für „gesehen, arbeite daran“ (danach mit message_unreact zurücknehmen) oder 👍 auf eine Nachricht, die keine Antwort braucht. Sparsam einsetzen; ersetzt keine Antwort auf eine Frage.',
+      description: 'Reacts with an emoji to a message in the conversation (without message_id: the user\'s latest message), e.g. 👀 for "seen, working on it" (remove it afterwards with message_unreact) or 👍 on a message that needs no reply. Use sparingly; it does not replace answering a question.',
       inputSchema: { emoji: z.string().min(1).max(16), message_id: z.string().optional() }
     },
     async ({ emoji, message_id }) =>
       run(() => {
         const t = getRepo().getThread(needThread())
-        if (!t) throw new ToolError('Thread nicht gefunden')
+        if (!t) throw new ToolError('Thread not found')
         addAgentReaction({ projectId: scope.projectId, threadId: t.id }, emoji, HARNESS_LABELS[t.harness], message_id || undefined)
-        return text(`Reaktion ${emoji} gesetzt.`)
+        return text(`Reaction ${emoji} added.`)
       })
   )
 
   server.registerTool(
     MCP_TOOL_NAMES.messageUnreact,
     {
-      description: 'Nimmt eine eigene Reaktion zurück (ohne message_id: an der jüngsten Nachricht, die sie trägt), z. B. 👀, sobald die Antwort da ist.',
+      description: 'Removes one of your own reactions (without message_id: from the most recent message that has it), e.g. 👀 once the reply is there.',
       inputSchema: { emoji: z.string().min(1).max(16), message_id: z.string().optional() }
     },
     async ({ emoji, message_id }) =>
       run(() => {
         const t = getRepo().getThread(needThread())
-        if (!t) throw new ToolError('Thread nicht gefunden')
+        if (!t) throw new ToolError('Thread not found')
         const m = removeAgentReaction({ projectId: scope.projectId, threadId: t.id }, emoji, HARNESS_LABELS[t.harness], message_id || undefined)
-        return text(m ? `Reaktion ${emoji} entfernt.` : `Keine Reaktion ${emoji} von dir gefunden.`)
+        return text(m ? `Reaction ${emoji} removed.` : `No reaction ${emoji} from you found.`)
       })
   )
 
   server.registerTool(
     MCP_TOOL_NAMES.memoryRead,
     {
-      description: 'Liest Projekt-Memory. Ohne slug: Anweisungen, Zielbild, alle Memory-Dokumente und eine Liste der slugs. Mit slug: genau dieses Dokument.',
-      inputSchema: { slug: z.string().optional().describe('z. B. "memory", "zielbild", "routing"') }
+      description: 'Reads project memory. Without slug: instructions, goal, all memory documents and a list of slugs. With slug: exactly that document.',
+      inputSchema: { slug: z.string().optional().describe('e.g. "memory", "zielbild" (goal), "routing"') }
     },
     async ({ slug }) => run(() => text(readMemory(scope.projectId, slug || undefined)))
   )
@@ -160,17 +160,17 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   server.registerTool(
     MCP_TOOL_NAMES.memoryWrite,
     {
-      description: 'Schreibt ein Memory-Dokument des Projekts (ganzer neuer Inhalt, Markdown). Jede Änderung wird als neue Version gespeichert. Legt das Dokument an, wenn es fehlt.',
+      description: 'Writes a project memory document (whole new content, Markdown). Every change is saved as a new version. Creates the document if it does not exist.',
       inputSchema: {
         slug: z.string().min(1),
         content: z.string(),
-        title: z.string().optional().describe('Titel, nur beim Anlegen')
+        title: z.string().optional().describe('Title, only when creating')
       }
     },
     async ({ slug, content, title }) =>
       run(() => {
         const doc = writeMemory(scope.projectId, slug, content, author, title)
-        return text(`Gespeichert: ${doc.slug}, Version ${doc.version}.`)
+        return text(`Saved: ${doc.slug}, version ${doc.version}.`)
       })
   )
 
@@ -178,30 +178,30 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     MCP_TOOL_NAMES.decisionRequest,
     {
       description:
-        'Fragt den Nutzer nach einer Entscheidung (Karte in der App) und wartet auf die Antwort. Nutze das, wenn du ohne seine Wahl nicht sinnvoll weiterkommst.',
+        'Asks the user for a decision (a card in the app) and waits for the answer. Use it when you cannot reasonably continue without their choice.',
       inputSchema: {
         question: z.string().min(1),
-        options: z.array(z.string().min(1)).min(1).describe('Antwortmöglichkeiten'),
-        recommendation: z.string().optional().describe('Deine Empfehlung (Text einer Option)')
+        options: z.array(z.string().min(1)).min(1).describe('Answer options'),
+        recommendation: z.string().optional().describe('Your recommendation (text of one option)')
       }
     },
     async ({ question, options, recommendation }, extra) =>
       run(async () => {
         const r = await requestDecisionAndWait({ projectId: scope.projectId, threadId: scope.threadId, question, options, recommendation }, extra.signal)
-        return text(`Antwort des Nutzers: ${r.label}`)
+        return text(`User's answer: ${r.label}`)
       })
   )
 
   server.registerTool(
     MCP_TOOL_NAMES.messageCoordinator,
     {
-      description: 'Schickt eine kurze Nachricht in den Projekt-Chat an den Koordinator (z. B. Zwischenstand, Frage an andere Threads, Ergebnis).',
+      description: 'Sends a short message to the coordinator in the project chat (e.g. progress, a question for other threads, a result).',
       inputSchema: { text: z.string().min(1) }
     },
     async ({ text: t }) =>
       run(() => {
         messageCoordinator(scope.projectId, needThread(), t)
-        return text('Nachricht an den Koordinator geschickt.')
+        return text('Message sent to the coordinator.')
       })
   )
 
@@ -209,17 +209,17 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     MCP_TOOL_NAMES.artifactPublish,
     {
       description:
-        'Veröffentlicht ein NEUES Ergebnis zum Ansehen (eigenständige HTML-Seite oder Markdown) als Artefakt im Projekt. Für Änderungen an einem bestehenden Artefakt artifact_update nehmen.',
+        'Publishes a NEW result to view (self-contained HTML page or Markdown) as an artifact in the project. To change an existing artifact, use artifact_update.',
       inputSchema: {
         title: z.string().min(1),
-        html: z.string().optional().describe('Vollständiges HTML-Dokument'),
+        html: z.string().optional().describe('Complete HTML document'),
         markdown: z.string().optional()
       }
     },
     async ({ title, html, markdown }) =>
       run(() => {
         const art = publishArtifact(scope, { title, html, markdown })
-        return text(`Artefakt veröffentlicht: ${art.title} (${art.id}). ${linkHint(art)}`)
+        return text(`Artifact published: ${art.title} (${art.id}). ${linkHint(art)}`)
       })
   )
 
@@ -227,17 +227,17 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     MCP_TOOL_NAMES.resultAttach,
     {
       description:
-        'Hängt Dateien, die du erzeugt hast (Bilder, Renderings, PDFs, Exporte, 3D-Modelle, Tabellen …), als Ergebnis an den Chat: Sie erscheinen dort als Kacheln mit Vorschau, Öffnen und Im Finder zeigen. Nutze das statt Pfade aufzulisten. Die Dateien bleiben, wo sie sind (nur ein Verweis).',
+        'Attaches files you produced (images, renderings, PDFs, exports, 3D models, spreadsheets …) to the chat as a result: they show up there as tiles with preview, Open and Show in Finder. Use this instead of listing paths. The files stay where they are (only a reference).',
       inputSchema: {
-        paths: z.array(z.string().min(1)).min(1).max(200).describe('Pfade: absolut oder relativ zum Arbeitsordner'),
-        note: z.string().max(500).optional().describe('Optional: ein Satz dazu, was die Dateien sind')
+        paths: z.array(z.string().min(1)).min(1).max(200).describe('Paths: absolute or relative to the working folder'),
+        note: z.string().max(500).optional().describe('Optional: one sentence on what the files are')
       }
     },
     async ({ paths, note }) =>
       run(() => {
         const res = attachToThread(needThread(), paths, note)
-        const parts = [res.files.length ? `${res.files.length} Datei(en) angehängt` : 'Nichts angehängt']
-        if (res.missing.length) parts.push(`nicht gefunden: ${res.missing.join(', ')}`)
+        const parts = [res.files.length ? `${res.files.length} file(s) attached` : 'Nothing attached']
+        if (res.missing.length) parts.push(`not found: ${res.missing.join(', ')}`)
         return text(parts.join(' – '))
       })
   )
@@ -255,14 +255,14 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
 
   server.registerTool(
     MCP_TOOL_NAMES.artifactList,
-    { description: 'Listet die Artefakte des Projekts (id, Titel, Art, Version) – unabhängig davon, welche Harness sie erstellt hat.', inputSchema: {} },
+    { description: 'Lists the project\'s artifacts (id, title, kind, version), regardless of which harness created them.', inputSchema: {} },
     async () => run(() => text(listArtifactsText(scope.projectId)))
   )
 
   server.registerTool(
     MCP_TOOL_NAMES.artifactRead,
     {
-      description: 'Liest den Inhalt eines Artefakts (HTML oder Markdown-Quelle), standardmäßig die aktuelle Version.',
+      description: 'Reads the content of an artifact (HTML or Markdown source), by default the current version.',
       inputSchema: { artifact_id: z.string().min(1), version: z.number().int().positive().optional() }
     },
     async ({ artifact_id, version }) => run(() => text(readArtifactForTool(scope.projectId, artifact_id, version)))
@@ -271,18 +271,18 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   server.registerTool(
     MCP_TOOL_NAMES.artifactUpdate,
     {
-      description: 'Speichert eine neue Version eines bestehenden Artefakts (vollständiger neuer Inhalt als HTML oder Markdown). Ältere Versionen bleiben erhalten.',
+      description: 'Saves a new version of an existing artifact (complete new content as HTML or Markdown). Older versions are kept.',
       inputSchema: {
         artifact_id: z.string().min(1),
-        html: z.string().optional().describe('Vollständiges HTML-Dokument'),
+        html: z.string().optional().describe('Complete HTML document'),
         markdown: z.string().optional(),
-        note: z.string().optional().describe('Kurz: was sich geändert hat')
+        note: z.string().optional().describe('Briefly: what changed')
       }
     },
     async ({ artifact_id, html, markdown, note }) =>
       run(() => {
         const a = updateArtifactForTool(scope, artifact_id, { html, markdown, note })
-        return text(`Gespeichert: ${a.title} (${a.id}) ist jetzt Version ${a.version}. ${linkHint(a)}`)
+        return text(`Saved: ${a.title} (${a.id}) is now version ${a.version}. ${linkHint(a)}`)
       })
   )
 
@@ -293,7 +293,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   server.registerTool(
     MCP_TOOL_NAMES.artifactExport,
     {
-      description: 'Legt ein Artefakt als Datei im Ordner „Exporte“ des Projektordners ab: html (eine eigenständige Datei), zip (alles mit index.html und README), pdf, png (1×), png2x (doppelte Auflösung), md (Markdown-Quelle) oder original. Ohne format das Vollständigste. Antwortet mit dem Pfad.',
+      description: 'Saves an artifact as a file in the "Exporte" folder of the project folder: html (one self-contained file), zip (everything with index.html and README), pdf, png (1×), png2x (double resolution), md (Markdown source) or original. Without format, the most complete one. Replies with the path.',
       inputSchema: {
         artifact_id: z.string().min(1),
         format: z.enum(DOWNLOAD_FORMATS as [DownloadFormat, ...DownloadFormat[]]).optional(),
@@ -306,7 +306,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   server.registerTool(
     MCP_TOOL_NAMES.permissionRequest,
     {
-      description: 'Rechte-Abfrage für claude --permission-prompt-tool. Fragt den Nutzer, ob ein Werkzeug ausgeführt werden darf.',
+      description: 'Permission prompt for claude --permission-prompt-tool. Asks the user whether a tool may run.',
       inputSchema: {
         tool_name: z.string(),
         input: z.record(z.string(), z.unknown()),
@@ -332,7 +332,7 @@ function readBody(req: IncomingMessage): Promise<unknown> {
     req.on('data', (c: Buffer) => {
       size += c.length
       if (size > 20 * 1024 * 1024) {
-        reject(new Error('Anfrage zu groß'))
+        reject(new Error('Request too large'))
         req.destroy()
         return
       }
@@ -405,23 +405,23 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
       const proxied = /^\/connector\/([A-Za-z0-9_-]{1,80})$/.exec(url.pathname)
       if (proxied) {
         if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'), url.searchParams.get('role'))))
-          return sendJson(res, 401, { error: 'Nicht berechtigt' })
+          return sendJson(res, 401, { error: 'Unauthorized' })
         const scope = scopeFromUrl(url)
-        if (!scope) return sendJson(res, 400, { error: 'Unbekanntes Projekt oder unbekannter Thread' })
+        if (!scope) return sendJson(res, 400, { error: 'Unknown project or thread' })
         // Koordinator: nur ausdrücklich eingeschaltete Connectors und dort nur lesende Werkzeuge (prüft der Proxy)
         return await proxyConnectorRequest(req, res, proxied[1], scope.projectId, scope.threadId, scope.role === 'coordinator')
       }
-      if (url.pathname !== '/mcp') return sendJson(res, 404, { error: 'Nicht gefunden' })
+      if (url.pathname !== '/mcp') return sendJson(res, 404, { error: 'Not found' })
       // Token ist an Projekt+Thread gebunden: ein Thread kann sich nicht als anderer ausgeben
       if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'), url.searchParams.get('role'))))
-        return sendJson(res, 401, { error: 'Nicht berechtigt' })
+        return sendJson(res, 401, { error: 'Unauthorized' })
       if (req.method !== 'POST') {
         // Zustandslos: kein SSE-Kanal per GET, keine Sitzungen zum Löschen
         res.writeHead(405, { Allow: 'POST' }).end()
         return
       }
       const scope = scopeFromUrl(url)
-      if (!scope) return sendJson(res, 400, { error: 'Unbekanntes Projekt oder unbekannter Thread' })
+      if (!scope) return sendJson(res, 400, { error: 'Unknown project or thread' })
       const body = await readBody(req)
       const server = buildThreadMcpServer(scope)
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
@@ -432,8 +432,8 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
       await server.connect(transport)
       await transport.handleRequest(req, res, body)
     } catch (err) {
-      console.error('[mcp] Anfrage fehlgeschlagen:', err)
-      sendJson(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: 'Interner Fehler' }, id: null })
+      console.error('[mcp] Request failed:', err)
+      sendJson(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null })
     }
   })
   // Lange Werkzeugaufrufe (Entscheidungen) nicht durch Server-Zeitlimits kappen
@@ -476,7 +476,7 @@ export async function startAppMcpServer(): Promise<RunningMcpServer> {
   if (running) return running
   running = await startMcpServer()
   setMcpEndpointResolver(running.endpoint)
-  console.log(`[mcp] ${PRODUCT_NAME}-MCP-Server läuft auf 127.0.0.1:${running.port}`)
+  console.log(`[mcp] ${PRODUCT_NAME} MCP server running on 127.0.0.1:${running.port}`)
   return running
 }
 

@@ -1,5 +1,6 @@
 // Kleiner ZIP-Schreiber (Deflate, ohne Zip64) für Exporte – reicht für Design-Ordner mit wenigen MB.
 import { deflateRawSync } from 'node:zlib'
+import { t } from '@shared/i18n'
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256)
@@ -32,7 +33,7 @@ export function buildZip(entries: { name: string; data: Buffer }[], when = new D
   const centrals: Buffer[] = []
   let offset = 0
   for (const e of entries) {
-    if (!e.name || e.name.startsWith('/') || e.name.split('/').includes('..')) throw new Error(`Ungültiger Pfad im ZIP: ${e.name}`)
+    if (!e.name || e.name.startsWith('/') || e.name.split('/').includes('..')) throw new Error(t('Invalid path in ZIP: {name}', { name: e.name }))
     const name = Buffer.from(e.name, 'utf8')
     const packed = deflateRawSync(e.data)
     const stored = packed.length >= e.data.length
@@ -66,7 +67,7 @@ export function buildZip(entries: { name: string; data: Buffer }[], when = new D
     locals.push(local, name, body)
     centrals.push(central, name)
     offset += 30 + name.length + body.length
-    if (offset > 0xffffffff) throw new Error('Export zu groß für ZIP')
+    if (offset > 0xffffffff) throw new Error(t('Export too large for ZIP'))
   }
   const cd = Buffer.concat(centrals)
   const end = Buffer.alloc(22)

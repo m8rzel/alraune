@@ -2,7 +2,7 @@
 // Jedes Gerät hängt seine Änderungen als verschlüsselte, signierte Segmente an sein eigenes Log (store.ts, format.ts)
 // und liest die Logs der anderen eigenen Geräte. Inhalt der Segmente: dieselben verschlossenen Einträge wie beim Server
 // (Projekte, Threads, Nachrichten, Yjs-Änderungen; Inhalts-Schlüssel je Projekt) – zusammengeführt wird mit dem
-// vorhandenen Verfahren der SyncEngine (applyEntry, adoptObject, Yjs). Aufbau und Grenzen: docs/KRYPTO.md.
+// vorhandenen Verfahren der SyncEngine (applyEntry, adoptObject, Yjs). Aufbau und Grenzen: docs/CRYPTO.md.
 import { randomBytes } from 'node:crypto'
 import {
   b64, certifyDevice, createDeviceKeys, privateSpaceOf, sealJson, unb64, wipe,
@@ -27,6 +27,7 @@ import {
 import { isAbsolute, normalize } from 'node:path'
 import { statSync } from 'node:fs'
 import type { SyncProgressTracker } from '../progress'
+import { t } from '@shared/i18n'
 
 const STATE_KEY = 'sync.store'
 /** Einträge, deren Projekt/Thread noch fehlt (anderes Gerät noch nicht gelesen): später erneut anwenden */
@@ -123,25 +124,25 @@ export function describeTarget(t: StoreTarget | null): string | null {
  */
 export function storeConnectError(kind: StoreTarget['kind'], e: unknown): string {
   const code = typeof (e as { code?: unknown })?.code === 'string' ? (e as { code: string }).code : ''
-  if (code === 'ENOSPC') return 'Im Speicher ist kein Platz mehr – Platz freigeben und erneut verbinden'
-  if (code) return kind === 'folder' ? `In diesen Ordner kann ${PRODUCT_NAME} nicht schreiben – Schreibrechte des Ordners prüfen` : `Verbinden mit dem Speicher klappt nicht – Einstellungen prüfen`
+  if (code === 'ENOSPC') return t('There is no space left in the storage – free up space and connect again')
+  if (code) return kind === 'folder' ? t("{product} can't write to this folder – check the folder's write permissions", { product: PRODUCT_NAME }) : t("Couldn't connect to the storage – check the settings")
   const msg = e instanceof Error ? e.message : ''
-  if (msg === 'nicht lesbar') return 'Der Speicher nimmt Dateien an, gibt sie aber nicht zurück – Leserechte prüfen'
+  if (msg === 'not readable') return t('The storage accepts files but doesn\'t return them – check the read permissions')
   if (kind === 's3' && msg) return msg
-  return `In diesen Speicher kann ${PRODUCT_NAME} nicht schreiben – Ort und Rechte prüfen`
+  return t("{product} can't write to this storage – check the location and permissions", { product: PRODUCT_NAME })
 }
 
 /** Ordner-Ziel prüfen: absoluter Pfad, existiert, ist ein Ordner */
 function normalizeFolder(path: string): string {
   const p = normalize(path.trim()).replace(/\/+$/, '')
-  if (!p || !isAbsolute(p)) throw new Error('Bitte einen vollständigen Ordnerpfad wählen')
+  if (!p || !isAbsolute(p)) throw new Error(t('Please choose a complete folder path'))
   let st
   try {
     st = statSync(p)
   } catch {
-    throw new Error('Diesen Ordner gibt es nicht')
+    throw new Error(t('This folder doesn\'t exist'))
   }
-  if (!st.isDirectory()) throw new Error('Das ist kein Ordner')
+  if (!st.isDirectory()) throw new Error(t('This is not a folder'))
   return p
 }
 
@@ -204,7 +205,7 @@ export class StoreSync {
   }
 
   setInterval(sec: number): void {
-    if (!Number.isFinite(sec)) throw new Error('Ungültiger Abstand')
+    if (!Number.isFinite(sec)) throw new Error(t('Invalid interval'))
     this.patch({ intervalSec: Math.round(Math.min(3600, Math.max(10, sec))) })
   }
 
@@ -226,15 +227,15 @@ export class StoreSync {
 
   // ---------- Ziel ----------
 
-  private backendFor(t: StoreTarget, secret?: string): StoreBackend {
-    if (t.kind === 'folder') return folderBackend(t.path)
-    if (!secret) throw new Error('Zugangsdaten für den Speicher fehlen – bitte neu verbinden')
-    return s3Backend(t, secret)
+  private backendFor(target: StoreTarget, secret?: string): StoreBackend {
+    if (target.kind === 'folder') return folderBackend(target.path)
+    if (!secret) throw new Error(t('Storage credentials are missing – please connect again'))
+    return s3Backend(target, secret)
   }
 
   backend(): StoreBackend {
     const st = this.state()
-    if (!st.target) throw new Error('Kein Speicher verbunden')
+    if (!st.target) throw new Error(t('No storage connected'))
     return this.backendFor(st.target, this.secrets().secret)
   }
 
@@ -246,17 +247,17 @@ export class StoreSync {
     else {
       target = { kind: 's3', ...normalizeS3Target(input) }
       secret = 'secretAccessKey' in input && input.secretAccessKey ? input.secretAccessKey : this.secrets().secret
-      if (!secret) throw new Error('Bitte den geheimen Zugangsschlüssel eintragen')
+      if (!secret) throw new Error(t('Please enter the secret access key'))
     }
     const b = this.backendFor(target, secret)
     // Schreiben, lesen, löschen: erst dann gilt der Ort als brauchbar
     const probe = `${STORE_DIR}/probe-${randomBytes(6).toString('hex')}`
     try {
       await b.put(probe, new Uint8Array([1]))
-      if (!(await b.get(probe))) throw new Error('nicht lesbar')
+      if (!(await b.get(probe))) throw new Error('not readable')
       await b.delete(probe)
     } catch (e) {
-      console.warn('[sync] Speicher beim Verbinden nicht nutzbar:', e instanceof Error ? e.message : e)
+      console.warn('[sync] Storage not usable when connecting:', e instanceof Error ? e.message : e)
       throw new Error(storeConnectError(target.kind, e))
     }
     const info = await DeviceStore.info(b)
@@ -273,11 +274,11 @@ export class StoreSync {
     const listed = await b.list(STORE_DIR)
     const have = await DeviceStore.info(b)
     if (!have && listed.some((e) => e.name === 'store.json' || e.name === 'devices/'))
-      throw new Error('Der Speicher ist noch nicht vollständig im Ordner angekommen – bitte gleich noch einmal versuchen')
+      throw new Error(t('The storage hasn\'t fully arrived in the folder yet – please try again in a moment'))
     const info = await DeviceStore.create(b, space.key)
     if (info.check !== (await storeCheckOf(space.key, info.store))) {
       this.patch({ storeId: info.store })
-      throw new Error('Hier liegt inzwischen schon ein Speicher – bitte dieses Gerät mit dem anderen koppeln')
+      throw new Error(t('There is already a storage here – please pair this device with the other one'))
     }
     this.patch({ storeId: info.store })
     await this.host.storeIdentity(id)
@@ -288,9 +289,9 @@ export class StoreSync {
   async restore(id: Identity): Promise<void> {
     const b = this.backend()
     const info = await DeviceStore.info(b)
-    if (!info) throw new Error('Im Speicher liegt (noch) nichts – Ordner prüfen')
+    if (!info) throw new Error(t('There\'s nothing in the storage (yet) – check the folder'))
     const space = await privateSpaceOf(id)
-    if (info.check !== (await storeCheckOf(space.key, info.store))) throw new Error('Diese Wörter gehören nicht zu diesem Speicher')
+    if (info.check !== (await storeCheckOf(space.key, info.store))) throw new Error(t("These words don't belong to this storage"))
     this.patch({ storeId: info.store })
     await this.host.storeIdentity(id)
     await this.registerDevice(id, b, info.store)
@@ -316,7 +317,7 @@ export class StoreSync {
   private async ctx(): Promise<{ b: StoreBackend; store: DeviceStore; me: LocalDevice; id: Identity }> {
     const st = this.state()
     const dev = this.secrets().device
-    if (!st.storeId || !dev || dev.id !== st.deviceId) throw new Error('Dieses Gerät ist noch nicht im Speicher eingetragen')
+    if (!st.storeId || !dev || dev.id !== st.deviceId) throw new Error(t('This device isn\'t registered in the storage yet'))
     const id = await this.host.loadIdentity()
     const b = this.backend()
     return { b, id, store: new DeviceStore(b, await this.storeKey(id, st.storeId), id.signPublic), me: { id: dev.id, signPublic: unb64(dev.signPublic), signSecret: unb64(dev.signSecret) } }
@@ -326,7 +327,7 @@ export class StoreSync {
 
   async pairStart(): Promise<string> {
     const st = this.state()
-    if (!st.storeId) throw new Error('Im Speicher liegt (noch) nichts – erst auf dem anderen Gerät einrichten')
+    if (!st.storeId) throw new Error(t('There\'s nothing in the storage (yet) – set it up on the other device first'))
     this.pairCancel()
     const p = await storePairStart(st.storeId)
     this.pairing = p.state
@@ -334,7 +335,7 @@ export class StoreSync {
   }
 
   pairConfirm(): boolean {
-    if (!this.pairing?.code) throw new Error('Noch kein Code zum Vergleichen')
+    if (!this.pairing?.code) throw new Error(t('No code to compare yet'))
     this.pairing.confirmed = true
     return true
   }
@@ -351,21 +352,21 @@ export class StoreSync {
     if (!r.identity) return { done: false, code: r.code }
     this.pairCancel()
     await this.restore(r.identity).catch((e) => {
-      throw new Error(e instanceof Error && /gehören nicht/.test(e.message) ? 'Das andere Gerät nutzt einen anderen Speicher' : e instanceof Error ? e.message : String(e))
+      throw new Error(e instanceof Error && e.message === t("These words don't belong to this storage") ? t('The other device uses a different storage') : e instanceof Error ? e.message : String(e))
     })
     return { done: true, code: null }
   }
 
   async pairInspect(text: string): Promise<{ code: string | null; server: string }> {
     const st = this.state()
-    if (!st.storeId) throw new Error('Kein Speicher verbunden')
+    if (!st.storeId) throw new Error(t('No storage connected'))
     this.inspecting = await storePairInspect(this.backend(), st.storeId, text, this.inspecting)
     return { code: this.inspecting.code, server: describeTarget(st.target) ?? '' }
   }
 
   async pairApprove(text: string): Promise<boolean> {
     const st = this.state()
-    if (!st.storeId) throw new Error('Kein Speicher verbunden')
+    if (!st.storeId) throw new Error(t('No storage connected'))
     const ins = this.inspecting
     this.inspecting = null
     await storePairApprove(this.backend(), st.storeId, text, ins, await this.host.loadIdentity())
@@ -383,7 +384,7 @@ export class StoreSync {
   /** Gerät aus dem Speicher entfernen (sein Ordner wird gelöscht; ein noch laufendes Gerät kann ohne Server nicht ausgesperrt werden) */
   async removeDevice(dev: string): Promise<void> {
     const c = await this.ctx()
-    if (dev === c.me.id) throw new Error('Dieses Gerät trennst du über „Trennen“')
+    if (dev === c.me.id) throw new Error(t('Disconnect this device with “Disconnect”'))
     await c.store.removeDevice(dev)
     const st = this.state()
     delete st.read[dev]
@@ -400,7 +401,7 @@ export class StoreSync {
   /** Ein Durchgang: eigene Konfliktkopien weg, andere lesen, eigenes schreiben, verdichten, Lesestand ablegen */
   async sync(): Promise<{ wrote: boolean }> {
     let c = await this.ctx()
-    await c.store.cleanupConflicts(c.me).catch((e) => console.warn('[sync] Konfliktkopien nicht entfernt:', e instanceof Error ? e.message : e))
+    await c.store.cleanupConflicts(c.me).catch((e) => console.warn('[sync] Conflict copies not removed:', e instanceof Error ? e.message : e))
     await pairCleanup(c.b).catch(() => undefined)
     let st = this.state()
     const own = await c.store.ownManifest(c.me)
@@ -414,7 +415,7 @@ export class StoreSync {
     // Eigene Kennung schreibt anderswo weiter (Datenordner kopiert) oder eigener Ordner ist verschwunden: als neues
     // Gerät mit dem vollen Stand weiterschreiben – nie zwei Ketten unter einer Kennung
     if ((own && (own.head > st.head.seq || own.hash !== st.head.hash)) || (!own && st.head.seq > 0)) {
-      console.warn('[sync] Eigenes Log im Speicher passt nicht zu diesem Gerät – schreibe als neues Gerät weiter')
+      console.warn('[sync] Own log in the storage does not match this device – continuing as a new device')
       await this.registerDevice(c.id, c.b, st.storeId!)
       c = await this.ctx()
       full = true
@@ -434,7 +435,7 @@ export class StoreSync {
       const snap = await c.store.snapshot(c.me, st.head, await this.fullState(priv))
       st = this.patch({ snap, sinceSnap: 0 })
     }
-    await c.store.prune(c.me, st.snap, peers).catch((e) => console.warn('[sync] Aufräumen übersprungen:', e instanceof Error ? e.message : e))
+    await c.store.prune(c.me, st.snap, peers).catch((e) => console.warn('[sync] Cleanup skipped:', e instanceof Error ? e.message : e))
     const read = Object.fromEntries(Object.entries(this.state().read).map(([k, v]) => [k, v.seq]))
     if (JSON.stringify(read) !== readBefore || !peers.find((p) => p.dev === c.me.id)?.read) await c.store.writeRead(c.me, read)
     this.patch({ lastSyncAt: new Date().toISOString(), otherDevices: peers.filter((p) => p.dev !== c.me.id).length })
@@ -531,17 +532,17 @@ export class StoreSync {
       st.pendingSince[p.dev] = new Date().toISOString()
       this.save(st)
     }
-    const name = `„${peerLabel(p, peers)}“`
+    const name = peerLabel(p, peers)
     switch (status) {
       case 'ok':
         return null
       case 'pending':
-        return since && Date.now() - Date.parse(since) > PENDING_WARN_MS ? `${name}: Daten sind noch nicht vollständig im Speicher angekommen – wird weiter versucht` : null
+        return since && Date.now() - Date.parse(since) > PENDING_WARN_MS ? t('“{name}”: data hasn’t fully arrived in the storage yet – still trying', { name }) : null
       case 'rollback':
-        return `${name}: Der Stand im Speicher ist älter als schon gelesen (zurückgespielt?) – wird ignoriert`
+        return t('“{name}”: the state in the storage is older than what was already read (rolled back?) – ignored', { name })
       case 'fork':
       case 'invalid':
-        return `${name}: Daten im Speicher sind verändert oder beschädigt – werden nicht übernommen`
+        return t('“{name}”: data in the storage has been modified or damaged – not applied', { name })
     }
   }
 
@@ -591,7 +592,7 @@ export class StoreSync {
     }
     try {
       for (const o of this.activeRows(priv)) {
-        await this.host.uploadFiles(o.object_id, o.local_id).catch((e) => console.warn('[sync] Anhänge nicht abgelegt:', e instanceof Error ? e.message : e))
+        await this.host.uploadFiles(o.object_id, o.local_id).catch((e) => console.warn('[sync] Attachments not stored:', e instanceof Error ? e.message : e))
         if (!this.state().announced.includes(o.object_id)) objects.push(await this.announce(o))
         const known = new Map((db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash]))
         const records = this.host.collectRecords(o.local_id).filter((r) => known.get(recordId(r)) !== recordHash(r))
@@ -612,7 +613,7 @@ export class StoreSync {
         progress?.grow(pkey, outbox.length)
         for (const p of outbox) {
           if (p.update.length > MAX_UPDATE_BYTES) {
-            console.warn(`[sync] Änderung an ${p.doc} ist zu groß für einen Eintrag (${p.update.length} Byte) – nicht abgelegt`)
+            console.warn(`[sync] Change to ${p.doc} is too large for one entry (${p.update.length} bytes) – not stored`)
             this.host.collab.drop(p.rowid)
             continue
           }
@@ -681,11 +682,11 @@ export class StoreSync {
           return { id: b.id, object: '', size: b.size, parts: b.parts, complete: s.complete, uploaded: s.uploaded, createdAt: '' } as T
         }
         const m = blobPath.exec(path)
-        if (!m) throw new SyncHttpError('Im Speicher nicht verfügbar', 404)
+        if (!m) throw new SyncHttpError(t('Not available in the storage'), 404)
         const id = m[1]
         if (method === 'POST' && m[2] === 'complete') {
           const sz = self.blobSizes.get(id)
-          if (!sz) throw new SyncHttpError('Datei nicht angekündigt', 409)
+          if (!sz) throw new SyncHttpError(t('File not announced'), 409)
           await c.store.blobComplete(c.me, id, sz.size, sz.parts)
           return { id, object: '', size: sz.size, parts: sz.parts, complete: true, uploaded: [], createdAt: '' } as T
         }
@@ -693,7 +694,7 @@ export class StoreSync {
           if (!self.peers.length) self.peers = await c.store.peers()
           const found = await c.store.blobFind(id, self.peers)
           // noch nicht (vollständig) im Speicher: später erneut, ohne die übrigen Anhänge aufzuhalten
-          if (!found) throw new SyncHttpError('Datei ist noch nicht im Speicher', 409)
+          if (!found) throw new SyncHttpError(t('File is not in the storage yet'), 409)
           self.blobHomes.set(id, found.dev)
           return { id, object: '', size: found.size, parts: found.parts, complete: true, uploaded: [], createdAt: '' } as T
         }
@@ -701,21 +702,21 @@ export class StoreSync {
           await c.store.blobDelete(c.me, id)
           return undefined as T
         }
-        throw new SyncHttpError('Im Speicher nicht verfügbar', 404)
+        throw new SyncHttpError(t('Not available in the storage'), 404)
       },
       async putBytes(path: string, data: Uint8Array): Promise<void> {
         const m = blobPath.exec(path)
-        if (!m || m[3] === undefined) throw new SyncHttpError('Ungültiger Pfad', 400)
+        if (!m || m[3] === undefined) throw new SyncHttpError(t('Invalid path'), 400)
         const c = await self.ctx()
         await c.store.blobPut(c.me, m[1], Number(m[3]), data)
       },
       async getBytes(path: string): Promise<Uint8Array> {
         const m = blobPath.exec(path)
-        if (!m || m[3] === undefined) throw new SyncHttpError('Ungültiger Pfad', 400)
+        if (!m || m[3] === undefined) throw new SyncHttpError(t('Invalid path'), 400)
         const dev = self.blobHomes.get(m[1])
         const c = await self.ctx()
         const got = dev ? await c.store.blobGet(dev, m[1], Number(m[3])) : null
-        if (!got) throw new SyncHttpError('Teil ist noch nicht im Speicher', 409)
+        if (!got) throw new SyncHttpError(t('Part is not in the storage yet'), 409)
         return got
       }
     }
@@ -738,9 +739,9 @@ export class StoreSync {
   /** Alten Speicher leeren (nur auf ausdrücklichen Wunsch); nie den gerade benutzten */
   async clearOld(current: StorageMode): Promise<void> {
     const old = this.secrets().old
-    if (!old) throw new Error('Es gibt keinen alten Speicher zum Leeren')
+    if (!old) throw new Error(t('There\'s no old storage to empty'))
     const st = this.state()
-    if (current === 'storage' && st.target && JSON.stringify(st.target) === JSON.stringify(old.target)) throw new Error('Das ist der Speicher, den dieses Gerät gerade benutzt')
+    if (current === 'storage' && st.target && JSON.stringify(st.target) === JSON.stringify(old.target)) throw new Error(t('This is the storage this device is currently using'))
     await this.backendFor(old.target, old.secret).deleteTree(STORE_DIR)
     this.dropOld()
   }

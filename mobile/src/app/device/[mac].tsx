@@ -12,6 +12,7 @@ import { useAction } from '@/lib/useAction'
 import { useMacData, useMacEvents } from '@/state/data'
 import { useRemote } from '@/state/remote'
 import { fonts, term, useTheme } from '@/theme'
+import { t } from '@/i18n'
 
 const TAIL = 1400
 
@@ -20,7 +21,7 @@ export default function DeviceScreen() {
   const { mac } = useLocalSearchParams<{ mac: string }>()
   const { conn } = useRemote()
   const cn = conn(mac)
-  const t = cn?.transport
+  const tp = cn?.transport
   const act = useAction()
 
   const status = useMacData<RemoteStatus>(mac, 'status', (tr) => tr.call('remote.status'), (e) => e.type === 'thread.updated')
@@ -43,11 +44,11 @@ export default function DeviceScreen() {
   })
 
   const projectName = (id: string) => projects.data?.find((p) => p.id === id)?.name ?? ''
-  const stopOne = (id: string) => t && void act(() => t.call('threads.stop', id), { confirm: 'Thread stoppen' })
+  const stopOne = (id: string) => tp && void act(() => tp.call('threads.stop', id), { confirm: t('Stop thread') })
   const stopAll = () => {
     const running = active.filter((x) => x.status === 'running' || x.status === 'queued')
-    if (!t || !running.length) return
-    void act(() => Promise.all(running.map((x) => t.call('threads.stop', x.id))), { confirm: `Alle ${running.length} Läufe stoppen` })
+    if (!tp || !running.length) return
+    void act(() => Promise.all(running.map((x) => tp.call('threads.stop', x.id))), { confirm: t('Stop all {count} runs', { count: running.length }) })
   }
 
   const memPct = s && s.memTotalGb > 0 ? s.memUsedGb / s.memTotalGb : 0
@@ -59,14 +60,14 @@ export default function DeviceScreen() {
         <Header
           nav="back"
           onNav={() => (router.canGoBack() ? router.back() : router.replace('/devices'))}
-          title={cn?.mac.name ?? 'Gerät'}
-          subtitle={cn?.state === 'online' ? `online${s ? ` · Alraune ${s.appVersion}` : ''}` : cn?.state === 'connecting' ? 'verbinde …' : 'nicht erreichbar'}
+          title={cn?.mac.name ?? t('Device')}
+          subtitle={cn?.state === 'online' ? `online${s ? ` · Alraune ${s.appVersion}` : ''}` : cn?.state === 'connecting' ? t('connecting …') : t('unreachable')}
           onNew={() => router.push({ pathname: '/new-thread', params: { mac } })}
         />
       }
     >
-      {!cn ? <Notice tone="error" text="Dieser Mac ist nicht eingetragen." /> : null}
-      {cn?.state === 'offline' ? <Notice tone="error" text={cn.error ?? 'Mac nicht erreichbar.'} /> : null}
+      {!cn ? <Notice tone="error" text={t('This Mac has not been added.')} /> : null}
+      {cn?.state === 'offline' ? <Notice tone="error" text={cn.error ?? t('Mac unreachable.')} /> : null}
 
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Card style={{ flex: 1, padding: 12, gap: 8 }}>
@@ -81,7 +82,7 @@ export default function DeviceScreen() {
         <Card style={{ flex: 1, padding: 12, gap: 8 }}>
           <View style={{ flexDirection: 'row' }}>
             <Txt size={12.5} color={c.muted} style={{ flex: 1 }}>
-              Speicher
+              {t('Memory')}
             </Txt>
             <Text style={{ fontFamily: fonts.mono, fontSize: 12.5, color: c.ink }}>{s ? `${Math.round(s.memUsedGb)} / ${Math.round(s.memTotalGb)} GB` : '–'}</Text>
           </View>
@@ -90,7 +91,7 @@ export default function DeviceScreen() {
       </View>
 
       <View style={{ gap: 8 }}>
-        <Label>Läuft hier</Label>
+        <Label>{t('Running here')}</Label>
         {active.length ? (
           <Group>
             {active.map((th, i) => (
@@ -99,34 +100,34 @@ export default function DeviceScreen() {
                 first={i === 0}
                 left={<HarnessBadge harness={th.harness} />}
                 title={th.title}
-                subtitle={[projectName(th.projectId), needsYou(th.status) ? (th.stepText ?? 'wartet auf dich') : relTime(th.createdAt)].filter(Boolean).join(' · ')}
+                subtitle={[projectName(th.projectId), needsYou(th.status) ? (th.stepText ?? t('waiting for you')) : relTime(th.createdAt)].filter(Boolean).join(' · ')}
                 onPress={() => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac } })}
                 right={
                   needsYou(th.status) ? (
-                    <Button title="Prüfen" variant="sec" height={36} onPress={() => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac } })} />
+                    <Button title={t('Review')} variant="sec" height={36} onPress={() => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac } })} />
                   ) : th.status === 'running' || th.status === 'queued' ? (
-                    <IconButton filled size={36} label={`${th.title} stoppen`} onPress={() => stopOne(th.id)} icon={<Square size={14} color={c.ink} fill={c.ink} strokeWidth={1.8} />} />
+                    <IconButton filled size={36} label={t('Stop {title}', { title: th.title })} onPress={() => stopOne(th.id)} icon={<Square size={14} color={c.ink} fill={c.ink} strokeWidth={1.8} />} />
                   ) : null
                 }
               />
             ))}
           </Group>
         ) : (
-          <Empty text={status.loading ? 'Lade …' : 'Auf diesem Mac läuft gerade nichts.'} />
+          <Empty text={status.loading ? t('Loading …') : t('Nothing is running on this Mac right now.')} />
         )}
       </View>
 
       {liveThread ? (
         <View style={{ gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Label style={{ flex: 1 }}>Live-Ausgabe</Label>
+            <Label style={{ flex: 1 }}>{t('Live output')}</Label>
             <Txt size={12} color={c.muted} lines={1} style={{ maxWidth: '60%' }}>
               {liveThread.title}
             </Txt>
           </View>
           <View style={{ backgroundColor: term.bg, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14 }}>
             <Text style={{ fontFamily: fonts.mono, fontSize: 12, lineHeight: 19, color: term.text }} selectable>
-              {live.trim() || 'Warte auf Ausgabe …'}
+              {live.trim() || t('Waiting for output …')}
               <Text style={{ color: term.prompt }}> ▍</Text>
             </Text>
           </View>
@@ -134,7 +135,7 @@ export default function DeviceScreen() {
       ) : null}
 
       <View style={{ gap: 8 }}>
-        <SectionHeader title="Steuern" />
+        <SectionHeader title={t('Control')} />
         <Group>
           <Row
             first
@@ -143,7 +144,7 @@ export default function DeviceScreen() {
                 <CirclePlus size={17} color="#ffffff" strokeWidth={1.8} />
               </IconTile>
             }
-            title="Neuen Thread hier starten"
+            title={t('Start a new thread here')}
             chevron
             onPress={() => router.push({ pathname: '/new-thread', params: { mac } })}
           />
@@ -153,7 +154,7 @@ export default function DeviceScreen() {
                 <OctagonX size={17} color="#ffffff" strokeWidth={1.8} />
               </IconTile>
             }
-            title="Alle Läufe stoppen"
+            title={t('Stop all runs')}
             danger
             onPress={active.some((x) => x.status === 'running' || x.status === 'queued') ? stopAll : undefined}
           />

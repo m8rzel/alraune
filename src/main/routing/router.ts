@@ -4,6 +4,7 @@
 import type { HarnessId, HarnessInfo, RoutingResolution, RoutingRule } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { containsKeyword } from './classify'
+import { t } from '@shared/i18n'
 
 export const DEFAULT_HARNESS: HarnessId = 'claude-code'
 /** Ausweich-Reihenfolge, wenn eine Regel keine eigene hat oder alle Kandidaten ausfallen. */
@@ -34,11 +35,11 @@ export interface RouterInput {
 }
 
 const REASON_TEXT: Record<UnavailableReason, string> = {
-  not_installed: 'nicht installiert',
-  not_logged_in: 'nicht angemeldet',
-  limit: 'im Limit',
+  not_installed: 'not installed',
+  not_logged_in: 'not signed in',
+  limit: 'at its limit',
   offline: 'offline',
-  error: 'nicht erreichbar'
+  error: 'unreachable'
 }
 
 /** Leitet die Verfügbarkeit aus den HarnessInfos ab (Limits kommen getrennt dazu). */
@@ -60,18 +61,18 @@ export function isAvailable(av: HarnessAvailability, h: HarnessId): boolean {
 
 export function unavailableText(av: HarnessAvailability, h: HarnessId): string {
   const r = av[h]?.reason
-  return r ? REASON_TEXT[r] : 'nicht verfügbar'
+  return r ? t(REASON_TEXT[r], undefined, 'harness-state') : t('unavailable', undefined, 'harness-state')
 }
 
 export function ruleLabel(rule: Pick<RoutingRule, 'label' | 'taskKind'>): string {
-  return rule.label?.trim() || TASK_KIND_LABELS[rule.taskKind] || rule.taskKind
+  return rule.label?.trim() || t(TASK_KIND_LABELS[rule.taskKind] || rule.taskKind)
 }
 
 /** „von dir, 14× angewendet“ bzw. „erkannt, Sicherheit 70 %, neu“. */
 export function ruleProvenance(rule: RoutingRule): string {
-  const parts: string[] = [rule.source === 'user' ? 'von dir' : `erkannt, Sicherheit ${Math.round(rule.confidence * 100)} %`]
-  if (!rule.projectId) parts.push('alle Projekte')
-  parts.push(rule.appliedCount > 0 ? `${rule.appliedCount}× angewendet` : 'neu')
+  const parts: string[] = [rule.source === 'user' ? t('from you') : t('detected, confidence {percent} %', { percent: Math.round(rule.confidence * 100) })]
+  if (!rule.projectId) parts.push(t('all projects'))
+  parts.push(rule.appliedCount > 0 ? t('applied {count}×', { count: rule.appliedCount }) : t('new', undefined, 'rule'))
   return parts.join(', ')
 }
 
@@ -131,7 +132,7 @@ function firstAvailable(chain: HarnessId[], av: HarnessAvailability): HarnessId 
 
 export function resolve(rules: RoutingRule[], input: RouterInput, availability: HarnessAvailability = {}): RoutingResolution {
   const L = (h: HarnessId) => HARNESS_LABELS[h] ?? h
-  const kindLabel = TASK_KIND_LABELS[input.taskKind] ?? input.taskKind
+  const kindLabel = t(TASK_KIND_LABELS[input.taskKind] ?? input.taskKind)
 
   // 1. Ausdrückliche Vorgabe in genau diesem Auftrag
   if (input.explicitHarness) {
@@ -149,7 +150,7 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
         fallback,
         ruleId: null,
         taskKind: input.taskKind,
-        reason: `${L(want)} gewählt, weil ausdrücklich in diesem Auftrag vorgegeben`,
+        reason: t('{harness} chosen because it was explicitly specified in this task', { harness: L(want) }),
         fallbackUsed: false
       }
     }
@@ -163,7 +164,7 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
         fallback,
         ruleId: null,
         taskKind: input.taskKind,
-        reason: `${L(want)} gewählt, weil ausdrücklich in diesem Auftrag vorgegeben – laut letzter Meldung im Limit, bei erneutem Limit übernimmt der Ausweich`,
+        reason: t('{harness} chosen because it was explicitly specified in this task – at its limit according to the last report, if the limit hits again the fallback takes over', { harness: L(want) }),
         fallbackUsed: false
       }
     }
@@ -176,11 +177,11 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
         fallback: fallback.filter((h) => h !== alt),
         ruleId: null,
         taskKind: input.taskKind,
-        reason: `${L(alt)} gewählt, weil das vorgegebene ${L(want)} ${unavailableText(availability, want)} ist`,
+        reason: t('{harness} chosen because the specified {wanted} is {state}', { harness: L(alt), wanted: L(want), state: unavailableText(availability, want) }),
         fallbackUsed: true
       }
     }
-    return noneAvailable(want, input, availability, `ausdrücklich vorgegeben`)
+    return noneAvailable(want, input, availability, t('explicitly specified'))
   }
 
   // 2. Regeln dieses Projekts, 3. globale Regeln
@@ -190,7 +191,7 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
 
   if (rule) {
     const chain = uniq([rule.harness, ...rule.fallback])
-    const ruleText = `Regel ‚${ruleLabel(rule)}‘ (${ruleProvenance(rule)})`
+    const ruleText = t('rule ‚{rule}‘ ({provenance})', { rule: ruleLabel(rule), provenance: ruleProvenance(rule) })
     if (isAvailable(availability, rule.harness)) {
       return {
         harness: rule.harness,
@@ -199,7 +200,7 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
         fallback: chain.slice(1),
         ruleId: rule.id,
         taskKind: input.taskKind,
-        reason: `${L(rule.harness)} gewählt, weil ${ruleText}`,
+        reason: t('{harness} chosen because of {rule}', { harness: L(rule.harness), rule: ruleText }),
         fallbackUsed: false
       }
     }
@@ -215,7 +216,9 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
         fallback: ext.filter((h) => h !== alt && h !== rule.harness),
         ruleId: rule.id,
         taskKind: input.taskKind,
-        reason: `${L(alt)} gewählt, weil ${L(rule.harness)} ${unavailableText(availability, rule.harness)} ist – ${fromRule ? 'Ausweich laut' : 'Standard-Ausweich zu'} ${ruleText}`,
+        reason: fromRule
+          ? t('{harness} chosen because {wanted} is {state} – fallback according to {rule}', { harness: L(alt), wanted: L(rule.harness), state: unavailableText(availability, rule.harness), rule: ruleText })
+          : t('{harness} chosen because {wanted} is {state} – default fallback for {rule}', { harness: L(alt), wanted: L(rule.harness), state: unavailableText(availability, rule.harness), rule: ruleText }),
         fallbackUsed: true
       }
     }
@@ -231,7 +234,7 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
       fallback: DEFAULT_ORDER.slice(1),
       ruleId: null,
       taskKind: input.taskKind,
-      reason: `${L(DEFAULT_HARNESS)} gewählt (Standard, keine Regel für ${kindLabel})`,
+      reason: t('{harness} chosen (default, no rule for {kind})', { harness: L(DEFAULT_HARNESS), kind: kindLabel }),
       fallbackUsed: false
     }
   }
@@ -244,11 +247,11 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
       fallback: DEFAULT_ORDER.filter((h) => h !== alt && h !== DEFAULT_HARNESS),
       ruleId: null,
       taskKind: input.taskKind,
-      reason: `${L(alt)} gewählt, weil der Standard ${L(DEFAULT_HARNESS)} ${unavailableText(availability, DEFAULT_HARNESS)} ist (keine Regel für ${kindLabel})`,
+      reason: t('{harness} chosen because the default {wanted} is {state} (no rule for {kind})', { harness: L(alt), wanted: L(DEFAULT_HARNESS), state: unavailableText(availability, DEFAULT_HARNESS), kind: kindLabel }),
       fallbackUsed: true
     }
   }
-  return noneAvailable(DEFAULT_HARNESS, input, availability, 'Standard')
+  return noneAvailable(DEFAULT_HARNESS, input, availability, t('default', undefined, 'routing'))
 }
 
 /** Warum die übrigen Harnesses ausfallen, z. B. „ (Claude Code im Limit, Gemini CLI nicht installiert)“. */
@@ -266,7 +269,7 @@ function noneAvailable(h: HarnessId, input: RouterInput, av: HarnessAvailability
     fallback: [],
     ruleId: rule?.id ?? null,
     taskKind: input.taskKind,
-    reason: `${HARNESS_LABELS[h]} gewählt (${why}), obwohl ${unavailableText(av, h)} – keine andere Harness verfügbar${othersText(av, h)}`,
+    reason: t('{harness} chosen ({why}), although {state} – no other harness available{others}', { harness: HARNESS_LABELS[h], why, state: unavailableText(av, h), others: othersText(av, h) }),
     fallbackUsed: false
   }
 }

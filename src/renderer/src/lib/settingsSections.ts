@@ -1,33 +1,45 @@
 // Bereiche des Einstellungsdialogs (components/settings/SettingsDialog.tsx) und wohin ein Sprung führt.
 // Ohne React, damit testbar: Reihenfolge der Navigation, Titel, Zuordnung eines Sprungziels zum Bereich.
+import { t } from '@shared/i18n'
 
-export const SETTINGS_SECTIONS = [
-  { id: 'general', label: 'Allgemein', group: 'Du' },
-  { id: 'account', label: 'Konto', group: 'Du' },
-  { id: 'billing', label: 'Abo', group: 'Du' },
-  { id: 'org', label: 'Organisation', group: 'Du' },
-  { id: 'usage', label: 'Nutzung', group: 'Du' },
-  { id: 'harness', label: 'Harnesses', group: 'Agenten' },
-  { id: 'routing', label: 'Routing', group: 'Agenten' },
-  { id: 'permissions', label: 'Rechte', group: 'Agenten' },
-  { id: 'connectors', label: 'Connectors', group: 'Erweiterungen' },
-  { id: 'skills', label: 'Skills', group: 'Erweiterungen' },
-  { id: 'plugins', label: 'Plugins', group: 'Erweiterungen' },
-  { id: 'secrets', label: 'Live-Seiten', group: 'Erweiterungen' },
-  { id: 'devices', label: 'Geräte', group: 'Diese App' },
-  { id: 'sync', label: 'Speicherort & Schlüssel', group: 'Diese App' },
-  { id: 'data', label: 'Daten', group: 'Diese App' },
-  { id: 'shortcuts', label: 'Tastaturkürzel', group: 'Diese App' }
+// English source; label and group are translated on every read (getters), never at import time.
+const SECTION_TABLE = [
+  { id: 'general', label: 'General', group: 'You' },
+  { id: 'account', label: 'Account', group: 'You' },
+  { id: 'billing', label: 'Plan', group: 'You' },
+  { id: 'org', label: 'Organization', group: 'You' },
+  { id: 'usage', label: 'Usage', group: 'You' },
+  { id: 'harness', label: 'Harnesses', group: 'Agents' },
+  { id: 'routing', label: 'Routing', group: 'Agents' },
+  { id: 'permissions', label: 'Permissions', group: 'Agents' },
+  { id: 'connectors', label: 'Connectors', group: 'Extensions' },
+  { id: 'skills', label: 'Skills', group: 'Extensions' },
+  { id: 'plugins', label: 'Plugins', group: 'Extensions' },
+  { id: 'secrets', label: 'Live pages', group: 'Extensions' },
+  { id: 'devices', label: 'Devices', group: 'This app' },
+  { id: 'sync', label: 'Storage & key', group: 'This app' },
+  { id: 'data', label: 'Data', group: 'This app' },
+  { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'This app' }
 ] as const
 
-export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id']
+export const SETTINGS_SECTIONS = SECTION_TABLE.map((s) => ({
+  id: s.id,
+  get label(): string {
+    return t(s.label)
+  },
+  get group(): string {
+    return t(s.group)
+  }
+}))
+
+export type SettingsSection = (typeof SECTION_TABLE)[number]['id']
 
 export function isSettingsSection(x: unknown): x is SettingsSection {
   return typeof x === 'string' && SETTINGS_SECTIONS.some((s) => s.id === x)
 }
 
 export function settingsLabel(id: SettingsSection): string {
-  return SETTINGS_SECTIONS.find((s) => s.id === id)?.label ?? 'Einstellungen'
+  return SETTINGS_SECTIONS.find((s) => s.id === id)?.label ?? t('Settings')
 }
 
 /**

@@ -32,7 +32,7 @@ export const migrations: FeatureMigration[] = [
   {
     name: 'sync-2-files',
     sql: `
-      -- Ausdrücklich angehängte Dateien abgeglichener Projekte: verschlüsselt in Teilen beim Server (docs/KRYPTO.md).
+      -- Ausdrücklich angehängte Dateien abgeglichener Projekte: verschlüsselt in Teilen beim Server (docs/CRYPTO.md).
       -- up: eigene Datei wird hochgeladen; down: Datei eines anderen Geräts bzw. einer anderen Person wird geholt.
       -- file_key ist der Schlüssel der Datei (steht genauso verschlossen in der Nachricht, die mit dem Projekt abgeglichen wird).
       CREATE TABLE IF NOT EXISTS sync_files (

@@ -10,18 +10,19 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Select, confirmDialog } from '../controls'
 import { Button, Field, Spinner, Switch, inputCls } from '../ui'
+import { t, tn } from '@shared/i18n'
 
 /** Was „Nur Speicher“ kann und was nicht – steht bei der Auswahl und im eingerichteten Zustand */
 export function StoreLimits() {
   return (
     <div className="flex flex-col gap-1 rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
       <span>
-        <strong className="font-medium text-ink2">Kann:</strong> deine eigenen Geräte abgleichen – Projekte, Chats, Docs, Designs und angehängte Dateien, Ende-zu-Ende
-        verschlüsselt. Kein Server, kein Konto, kostenlos.
+        <strong className="font-medium text-ink2">{t('Can:')}</strong>{' '}
+        {t('sync your own devices – projects, chats, docs, designs and attached files, end-to-end encrypted. No server, no account, free.')}
       </span>
       <span>
-        <strong className="font-medium text-ink2">Kann nicht:</strong> mit anderen Personen teilen, Rechte vergeben, Organisationen, Links oder gleichzeitiges Bearbeiten
-        live. Änderungen kommen an, sobald sie im Speicher liegen und das andere Gerät nachschaut – bei einem Cloud-Ordner erst, wenn der Dienst sie übertragen hat.
+        <strong className="font-medium text-ink2">{t('Can’t:')}</strong>{' '}
+        {t('share with other people, grant rights, organizations, links or simultaneous live editing. Changes arrive as soon as they are in the storage and the other device checks – with a cloud folder only once the service has transferred them.')}
       </span>
     </div>
   )
@@ -53,11 +54,11 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
   // Fehler beim Verbinden bleibt am Formular stehen (ein Toast verdeckte die Felder und war nach Sekunden weg)
   const [error, setError] = useState<string | null>(null)
 
-  const connect = async (t: StoreTargetInput) => {
+  const connect = async (target: StoreTargetInput) => {
     setBusy(true)
     setError(null)
     try {
-      await invoke('sync.storeConnect', t)
+      await invoke('sync.storeConnect', target)
       setSecret('')
       onChange()
     } catch (e) {
@@ -78,9 +79,9 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
     <div className="flex flex-col gap-3">
       <StoreLimits />
       <div className="flex items-center gap-2">
-        <span className="text-[13px] font-medium text-ink2">Ort</span>
+        <span className="text-[13px] font-medium text-ink2">{t('Location', undefined, 'storage')}</span>
         <Select<Kind>
-          label="Art des Speichers"
+          label={t('Type of storage')}
           value={kind}
           onChange={(k) => {
             setKind(k)
@@ -88,8 +89,8 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
           }}
           size="sm"
           options={[
-            { value: 'folder', label: 'Ordner', description: 'Lokal, iCloud Drive, Dropbox, OneDrive, Netzlaufwerk' },
-            { value: 's3', label: 'S3-Bucket', description: 'AWS, Hetzner, MinIO, Wasabi, R2 …' }
+            { value: 'folder', label: t('Folder'), description: t('Local, iCloud Drive, Dropbox, OneDrive, network drive') },
+            { value: 's3', label: t('S3 bucket'), description: 'AWS, Hetzner, MinIO, Wasabi, R2 …' }
           ]}
         />
       </div>
@@ -101,19 +102,18 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
             void connect({ kind: 'folder', path })
           }}
         >
-          <span className="text-[13px] font-medium text-ink2">Ordner</span>
+          <span className="text-[13px] font-medium text-ink2">{t('Folder')}</span>
           <div className="flex gap-2">
             <Button type="button" variant="primary" disabled={busy} onClick={() => void choose()}>
-              <FolderOpen size={14} /> Ordner wählen …
+              <FolderOpen size={14} /> {t('Choose folder …')}
             </Button>
-            <input className={inputCls} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/name/Library/Mobile Documents/…" spellCheck={false} aria-label="Pfad des Ordners" />
+            <input className={inputCls} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/name/Library/Mobile Documents/…" spellCheck={false} aria-label={t('Folder path')} />
             <Button type="submit" disabled={busy || !path.trim()}>
-              {busy ? <Spinner /> : null} Verbinden
+              {busy ? <Spinner /> : null} {t('Connect')}
             </Button>
           </div>
           <span className="text-xs text-muted">
-            Am besten ein Ordner, den dein Cloud-Dienst auf alle Geräte bringt. {PRODUCT_NAME} legt darin den Unterordner „alraune-store-v1“ an – nur verschlüsselte Dateien mit
-            Zufallsnamen.
+            {t('Ideally a folder your cloud service brings to all devices. {product} creates the subfolder “alraune-store-v1” in it – only encrypted files with random names.', { product: PRODUCT_NAME })}
           </span>
           {error && <ConnectError text={error} />}
         </form>
@@ -126,39 +126,39 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
           }}
         >
           <div className="flex flex-col gap-2.5 @[560px]:flex-row">
-            <Field label="Adresse">
+            <Field label={t('Address')}>
               <input className={inputCls} value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="https://s3.example.com" spellCheck={false} />
             </Field>
-            <Field label="Region">
+            <Field label={t('Region')}>
               <input className={inputCls} value={region} onChange={(e) => setRegion(e.target.value)} placeholder="us-east-1" spellCheck={false} />
             </Field>
           </div>
           <div className="flex flex-col gap-2.5 @[560px]:flex-row">
             <Field label="Bucket">
-              <input className={inputCls} value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder="mein-bucket" spellCheck={false} />
+              <input className={inputCls} value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder={t('my-bucket')} spellCheck={false} />
             </Field>
-            <Field label="Ordner im Bucket (optional)">
+            <Field label={t('Folder in the bucket (optional)')}>
               <input className={inputCls} value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="alraune" spellCheck={false} />
             </Field>
           </div>
           <div className="flex flex-col gap-2.5 @[560px]:flex-row">
-            <Field label="Zugangs-Kennung">
+            <Field label={t('Access key ID')}>
               <input className={inputCls} value={accessKeyId} onChange={(e) => setAccessKeyId(e.target.value)} spellCheck={false} autoComplete="off" />
             </Field>
-            <Field label="Geheimer Schlüssel" hint={cur?.kind === 's3' ? 'Leer lassen, um den gespeicherten zu behalten' : 'Liegt verschlüsselt im Schlüsselbund dieses Geräts'}>
+            <Field label={t('Secret key')} hint={cur?.kind === 's3' ? t('Leave empty to keep the saved one') : t('Stored encrypted in this device’s keychain')}>
               <input className={inputCls} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
             </Field>
           </div>
           <div className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-2 text-[13px] text-text2">
-              <Switch checked={pathStyle} onChange={setPathStyle} label="Pfad-Stil" /> Pfad-Stil (MinIO und die meisten Anbieter)
+              <Switch checked={pathStyle} onChange={setPathStyle} label={t('Path style')} /> {t('Path style (MinIO and most providers)')}
             </span>
             <Button type="submit" variant="primary" disabled={busy || !endpoint.trim() || !bucket.trim() || !accessKeyId.trim() || (!secret && cur?.kind !== 's3')}>
-              {busy ? <Spinner /> : null} Verbinden
+              {busy ? <Spinner /> : null} {t('Connect')}
             </Button>
           </div>
           {error && <ConnectError text={error} />}
-          <span className="text-xs text-muted">Der Schlüssel braucht nur Lesen, Schreiben, Auflisten und Löschen in diesem Bucket bzw. Ordner.</span>
+          <span className="text-xs text-muted">{t('The key only needs read, write, list and delete in this bucket or folder.')}</span>
         </form>
       )}
     </div>
@@ -166,37 +166,37 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
 }
 
 const INTERVALS = [
-  { value: '15', label: 'alle 15 Sekunden' },
-  { value: '60', label: 'jede Minute' },
-  { value: '300', label: 'alle 5 Minuten' },
-  { value: '900', label: 'alle 15 Minuten' }
+  { value: '15', label: 'every 15 seconds' },
+  { value: '60', label: 'every minute' },
+  { value: '300', label: 'every 5 minutes' },
+  { value: '900', label: 'every 15 minutes' }
 ]
 
 /** Eingerichtet: wohin, wie oft gelesen wird, Hinweise, Trennen */
 export function StoreAccount({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const s = st.store
-  const t = s?.target
-  const label = !t ? '' : t.kind === 'folder' ? t.path : `${t.bucket}${t.prefix ? '/' + t.prefix : ''} · ${t.endpoint}`
+  const target = s?.target
+  const label = !target ? '' : target.kind === 'folder' ? target.path : `${target.bucket}${target.prefix ? '/' + target.prefix : ''} · ${target.endpoint}`
   const iv = String(s?.intervalSec ?? 60)
   return (
     <div className="flex flex-col gap-2 text-[14px]">
       <span className="break-all">{label}</span>
       <span className="text-[12.5px] text-muted">
-        {s?.otherDevices ? `${s.otherDevices} weitere${s.otherDevices === 1 ? 's' : ''} Gerät${s.otherDevices === 1 ? '' : 'e'} im Speicher` : 'Noch kein weiteres Gerät im Speicher'}
+        {s?.otherDevices ? tn(s.otherDevices, '1 more device in the storage', '{count} more devices in the storage') : t('No other device in the storage yet')}
       </span>
       {/* umbrechen statt quetschen: Beschriftung und Auswahl bleiben je eine Zeile */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text2">
-        <span className="whitespace-nowrap">Nach Änderungen schauen</span>
+        <span className="whitespace-nowrap">{t('Check for changes')}</span>
         <span className="w-[170px] flex-none">
           <Select
-            label="Abstand zwischen zwei Lesedurchgängen"
+            label={t('Interval between two read passes')}
             value={INTERVALS.some((o) => o.value === iv) ? iv : '60'}
             onChange={(v) => void act('sync.storeInterval', Number(v)).then((r) => r && onChange())}
             size="sm"
-            options={INTERVALS}
+            options={INTERVALS.map((o) => ({ ...o, label: t(o.label) }))}
           />
         </span>
-        <span className="text-xs whitespace-nowrap text-muted">und sofort, wenn du die App öffnest</span>
+        <span className="text-xs whitespace-nowrap text-muted">{t('and immediately when you open the app')}</span>
       </div>
       {!!s?.warnings.length && (
         <div className="flex flex-col gap-1 rounded-lg border border-line2 px-3 py-2 text-[12.5px] text-text2">
@@ -209,8 +209,7 @@ export function StoreAccount({ st, onChange }: { st: SyncStatus; onChange: () =>
         </div>
       )}
       <span className="text-xs text-muted">
-        Anderer Ort (Ordner ↔ S3, eigener Server)? Erst „Nur lokal“ wählen, dann den neuen Ort – abgeglichene Projekte ziehen mit, der alte Speicher bleibt, bis du ihn
-        leerst.
+        {t('Different location (folder ↔ S3, own server)? First choose “Local only”, then the new location – synced projects move along, the old storage stays until you empty it.')}
       </span>
       <Button
         size="sm"
@@ -218,13 +217,13 @@ export function StoreAccount({ st, onChange }: { st: SyncStatus; onChange: () =>
         className="mt-1 self-start"
         onClick={async () => {
           const ok = await confirmDialog(
-            'Dieses Gerät löst sich vom Speicher und vergisst seinen Schlüssel. Alles auf diesem Gerät bleibt erhalten, der Speicher und deine anderen Geräte auch. Zum erneuten Verbinden brauchst du ein anderes Gerät oder die 24 Wörter.',
-            { title: 'Vom Speicher trennen?', confirmLabel: 'Trennen' }
+            t('This device detaches from the storage and forgets its key. Everything on this device is kept, and so are the storage and your other devices. To reconnect you need another device or the 24 words.'),
+            { title: t('Disconnect from the storage?'), confirmLabel: t('Disconnect') }
           )
           if (ok && (await act('sync.signOut'))) onChange()
         }}
       >
-        Trennen
+        {t('Disconnect')}
       </Button>
     </div>
   )
@@ -238,14 +237,16 @@ export function MigrationNotice({ st, onChange }: { st: SyncStatus; onChange: ()
   const waiting = st.phase !== 'ready' && m.projects > 0
   return (
     <div className={cx('flex flex-col gap-2 rounded-xl border border-line2 p-3 text-[13px] leading-relaxed text-text2')}>
-      <span className="font-medium text-ink2">Umzug</span>
+      <span className="font-medium text-ink2">{t('Migration')}</span>
       <span>
-        Alle Daten sind weiter auf diesem Gerät.
+        {t('All data is still on this device.')}
         {m.projects > 0 &&
-          (waiting
-            ? ` ${m.projects} abgeglichene${m.projects === 1 ? 's Projekt schaltet' : ' Projekte schalten'} sich am neuen Ort ein, sobald er eingerichtet ist.`
-            : ` ${m.projects === 1 ? 'Das abgeglichene Projekt liegt' : `Die ${m.projects} abgeglichenen Projekte liegen`} jetzt auch am neuen Ort.`)}
-        {m.oldLabel ? ` Der alte Speicher (${m.oldLabel}) bleibt unverändert, bis du ihn leerst.` : ' Am alten Ort bleibt alles, wie es ist.'}
+          ' ' +
+            (waiting
+              ? tn(m.projects, '1 synced project switches on at the new location as soon as it is set up.', '{count} synced projects switch on at the new location as soon as it is set up.')
+              : tn(m.projects, 'The synced project is now at the new location too.', 'The {count} synced projects are now at the new location too.'))}
+        {' '}
+        {m.oldLabel ? t('The old storage ({name}) stays unchanged until you empty it.', { name: m.oldLabel }) : t('Everything stays as it is at the old location.')}
       </span>
       <div className="flex flex-wrap gap-2">
         {m.canClearOld && (
@@ -255,24 +256,24 @@ export function MigrationNotice({ st, onChange }: { st: SyncStatus; onChange: ()
             disabled={busy || waiting}
             onClick={async () => {
               const ok = await confirmDialog(
-                'Löscht den alten Speicher-Ordner „alraune-store-v1“ mit allen verschlüsselten Daten deiner Geräte. Auf deinen Geräten selbst bleibt alles. Geräte, die noch den alten Speicher nutzen, gleichen danach nicht mehr ab.',
-                { title: 'Alten Speicher leeren?', confirmLabel: 'Leeren', danger: true }
+                t('Deletes the old storage folder “alraune-store-v1” with all encrypted data of your devices. Everything stays on your devices themselves. Devices still using the old storage will no longer sync afterwards.'),
+                { title: t('Empty old storage?'), confirmLabel: t('Empty', undefined, 'verb'), danger: true }
               )
               if (!ok) return
               setBusy(true)
               const r = await act('sync.migrationClearOld')
               setBusy(false)
               if (r) {
-                toast.success('Alter Speicher geleert')
+                toast.success(t('Old storage emptied'))
                 onChange()
               }
             }}
           >
-            Alten Speicher leeren
+            {t('Empty old storage')}
           </Button>
         )}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act('sync.migrationDismiss').then((r) => r && onChange())}>
-          {m.canClearOld ? 'Alten Speicher behalten' : 'Ausblenden'}
+          {m.canClearOld ? t('Keep old storage') : t('Hide')}
         </Button>
       </div>
     </div>

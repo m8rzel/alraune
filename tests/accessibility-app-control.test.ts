@@ -146,7 +146,7 @@ describe('App-Steuerung ohne Berechtigung', () => {
     setTrustCheck(() => false, 'darwin')
     const s = { projectId, threadId }
     await expect(listApps(s)).rejects.toThrow(/Berechtigung fehlt/)
-    await expect(axTree(s, 'Notizen')).rejects.toThrow(/Nicht erneut versuchen/)
+    await expect(axTree(s, 'Notizen')).rejects.toThrow(/Do not retry/)
     await expect(axPress(s, 'Notizen', '0/0')).rejects.toThrow(/Berechtigung fehlt/)
     await expect(axType(s, 'Notizen', 'x')).rejects.toThrow(/Berechtigung fehlt/)
     await expect(focusApp(s, 'Notizen')).rejects.toThrow(/Berechtigung fehlt/)
@@ -173,18 +173,18 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
   it('Rechte-Karte je App: ablehnen, dann für den Thread erlauben (keine zweite Karte)', async () => {
     const s = { projectId, threadId }
     answers = ['o4']
-    await expect(axPress(s, 'Notizen', '0/0')).rejects.toThrow(/abgelehnt/)
+    await expect(axPress(s, 'Notizen', '0/0')).rejects.toThrow(/Denied by the user/)
     expect(questions.at(-1)).toBe('Thread „Mail sortieren“ will die App „Notizen“ steuern: Element 0/0 drücken')
     expect(calls.some((c) => c.op === 'press')).toBe(false)
 
     answers = ['o2']
     const tree = await axTree(s, 'Notizen')
-    expect(tree).toContain('[0/0] AXButton „Neue Notiz“')
-    expect(tree).toContain('[0/1] AXTextField = "Einkauf" (fokussiert)')
-    expect(tree).toContain('[0/2] AXTextField/AXSecureTextField (Passwortfeld)')
+    expect(tree).toContain('[0/0] AXButton “Neue Notiz”')
+    expect(tree).toContain('[0/1] AXTextField = "Einkauf" (focused)')
+    expect(tree).toContain('[0/2] AXTextField/AXSecureTextField (password field)')
     const n = questions.length
-    expect(await axPress(s, 'Notizen', '0/0')).toMatch(/Gedrückt: \[0\/0\] AXButton „Neue Notiz“/)
-    expect(await axType(s, 'notizen', 'Milch', { path: '0/1', submit: true })).toMatch(/Eingetippt in Notizen .*Enter gedrückt/)
+    expect(await axPress(s, 'Notizen', '0/0')).toMatch(/Pressed: \[0\/0\] AXButton “Neue Notiz”/)
+    expect(await axType(s, 'notizen', 'Milch', { path: '0/1', submit: true })).toMatch(/Typed into Notizen .*pressed Enter/)
     expect(questions.length).toBe(n) // für diesen Thread gemerkt
     expect(calls.find((c) => c.op === 'type')).toMatchObject({ pid: 501, path: '0/1', text: 'Milch', submit: true })
   })
@@ -193,8 +193,8 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
     const s = { projectId, threadId }
     await expect(axType(s, 'Notizen', 'geheim', { path: '0/2' })).rejects.toThrow('In Passwortfelder wird nie getippt')
     await expect(axPress(s, 'Notizen', '0/9')).rejects.toThrow(/nicht gefunden/)
-    await expect(axPress(s, 'Notizen', '../etc')).rejects.toThrow(/Ungültiger Pfad/)
-    await expect(axTree(s, 'Mail')).rejects.toThrow(/„Mail“ läuft nicht.*Notizen, Finder/)
+    await expect(axPress(s, 'Notizen', '../etc')).rejects.toThrow(/Invalid path/)
+    await expect(axTree(s, 'Mail')).rejects.toThrow(/“Mail” is not running.*Notizen, Finder/)
   })
 
   it('Helfer sagt "nicht vertraut" → Ablehnung wie ohne Berechtigung', async () => {
@@ -211,7 +211,7 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
     const other = getRepo().createThread({ projectId, title: 'Zweiter', harness: 'codex', status: 'running' }).id
     const s = { projectId, threadId: other }
     answers = ['o3']
-    expect(await focusApp(s, 'Finder')).toBe('Finder ist jetzt im Vordergrund.')
+    expect(await focusApp(s, 'Finder')).toBe('Finder is now frontmost.')
     expect(listAppGrants(projectId)).toMatchObject([{ app: 'com.apple.finder', label: 'Finder', createdBy: `thread:${other}` }])
     const n = questions.length
     await focusApp({ projectId, threadId: null }, 'Finder') // auch ohne Thread: Projekt-Erlaubnis greift
@@ -236,7 +236,7 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
   })
 
   it('formatTree zeigt Hinweise für leere und gekürzte Bäume', () => {
-    expect(formatTree('X', [], true)).toMatch(/keine Fenster[\s\S]*gekürzt/)
+    expect(formatTree('X', [], true)).toMatch(/no windows[\s\S]*truncated/)
   })
 })
 
@@ -286,15 +286,15 @@ describe('Harte Sperren', () => {
     const n = questions.length
     calls.length = 0
     await expect(axType(s, 'Terminal', 'rm -rf ~', { submit: true })).rejects.toThrow(BLOCKED_MESSAGE)
-    await expect(axTree(s, 'Electron')).rejects.toThrow(/Alraune selbst/)
+    await expect(axTree(s, 'Electron')).rejects.toThrow(/Alraune itself/)
     await expect(focusApp(s, String(SELF_PID))).rejects.toThrow(BLOCKED_MESSAGE)
-    await expect(axPress(s, 'Spielwiese', '0/0')).rejects.toThrow(/Alraune selbst/) // Kindprozess
+    await expect(axPress(s, 'Spielwiese', '0/0')).rejects.toThrow(/Alraune itself/) // Kindprozess
     await expect(ensureAppControlAllowed(s, 'Claude', 'lesen')).rejects.toThrow(BLOCKED_MESSAGE)
     expect(questions.length).toBe(n)
     expect(calls.map((c) => c.op)).toEqual(['list', 'list', 'list', 'list'])
     const last = activities().at(-1)
     expect(last).toMatchObject({ action: 'blocked' })
-    expect(last?.steps?.at(-1)?.detail).toBe(BLOCKED_MESSAGE)
+    expect(last?.steps?.at(-1)?.detail).toBe('Diese App steuert Alraune grundsätzlich nicht.')
   })
 })
 
@@ -320,7 +320,7 @@ describe('MCP-Werkzeuge der App-Steuerung', () => {
     const list = await client.callTool({ name: MCP_TOOL_NAMES.appList, arguments: {} })
     expect(text(list)).toContain('Notizen · com.apple.Notes · 501')
     const tree = await client.callTool({ name: MCP_TOOL_NAMES.appUiTree, arguments: { app: 'Notizen' } })
-    expect(text(tree)).toContain('[0/0] AXButton „Neue Notiz“')
+    expect(text(tree)).toContain('[0/0] AXButton “Neue Notiz”')
 
     setTrustCheck(() => false, 'darwin')
     const denied = await client.callTool({ name: MCP_TOOL_NAMES.appClick, arguments: { app: 'Notizen', path: '0/0' } })

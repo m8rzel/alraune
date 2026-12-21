@@ -1,5 +1,6 @@
 // Kleine Grundbausteine im Stil der Design-Boards.
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { t } from '@shared/i18n'
 import { X } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import type { HarnessId, ThreadStatus } from '@shared/types'
@@ -235,7 +236,7 @@ export function Modal({
           <>
         <div className="flex items-center gap-2 px-5 pt-4 pb-2">
           <h2 className="m-0 text-[15px] font-medium">{title}</h2>
-          <IconButton label="Schließen" className="ml-auto -mr-2 h-7 w-7" onClick={onClose}>
+          <IconButton label={t('Close')} className="ml-auto -mr-2 h-7 w-7" onClick={onClose}>
             <X size={15} />
           </IconButton>
         </div>

@@ -15,6 +15,7 @@ import { dayLabel } from '../../lib/format'
 import { ChatMessage } from './ChatCards'
 import { withoutRoutedThreadCards } from '@shared/thread-routing'
 import { useProjectData } from './ProjectData'
+import { t } from '@shared/i18n'
 
 const SEEN_KEY = (pid: string) => `leitstand.seen.${pid}`
 
@@ -26,7 +27,7 @@ function NewDivider() {
   )
   return (
     <div className="flex items-center gap-2.5 text-xs text-[#C9543F]">
-      {wave}Neu{wave}
+      {wave}{t('New')}{wave}
     </div>
   )
 }
@@ -126,9 +127,9 @@ export function ChatPane() {
   const locked = !!project.lockedByDevice
   const chips: { label: string; onClick: () => void }[] = [
     // Vorschläge erscheinen nur im leeren Projekt-Chat: dort gibt es noch keine „letzte Arbeit“, aber einen Ordner zum Kennenlernen
-    { label: 'Projekt kennenlernen', onClick: () => void send('Schau dir den Arbeitsordner an: Worum geht es, wie ist er aufgebaut, was steht offen? Schlag danach die nächsten Schritte vor.') },
-    { label: 'Plan erstellen', onClick: () => void send('Erstell einen Plan für dieses Projekt: Ziel, Meilensteine und erste Threads.') },
-    { label: 'Abos und Harnesses verbinden', onClick: () => s.openSettings('harness') }
+    { label: t('Get to know the project'), onClick: () => void send(t('Look at the working folder: what is it about, how is it structured, what is open? Then suggest the next steps.')) },
+    { label: t('Create a plan'), onClick: () => void send(t('Create a plan for this project: goal, milestones and first threads.')) },
+    { label: t('Connect subscriptions and harnesses'), onClick: () => s.openSettings('harness') }
   ]
 
   return (
@@ -147,7 +148,7 @@ export function ChatPane() {
           {(chat.data || chat.missing) && messages.length === 0 && (
             <div className="flex flex-col gap-3 animate-fade-in">
               <BrandMark size={26} className="text-ink" />
-              <div className="text-[15px] leading-[1.6]">Hi, ich freue mich darauf, mit {project.name} loszulegen. Hier sind ein paar Möglichkeiten für den Einstieg.</div>
+              <div className="text-[15px] leading-[1.6]">{t('Hi, I’m looking forward to getting started with {project}. Here are a few ways to begin.', { project: project.name })}</div>
               <div className="flex flex-wrap gap-2">
                 {chips.map((c) => (
                   <button key={c.label} disabled={locked} onClick={c.onClick} className="rounded-full border border-[#E8E6E1] px-3 py-[7px] text-[13px] text-[#33322F] transition-colors hover:border-[#D6D3CC] hover:bg-hover disabled:opacity-50">
@@ -155,7 +156,7 @@ export function ChatPane() {
                   </button>
                 ))}
               </div>
-              {chat.missing && <div className="text-xs text-faint">Der Koordinator ist noch nicht verbunden – Nachrichten werden später zugestellt.</div>}
+              {chat.missing && <div className="text-xs text-faint">{t('The coordinator isn’t connected yet – messages will be delivered later.')}</div>}
             </div>
           )}
           {messages.length > 0 && (
@@ -196,14 +197,14 @@ export function ChatPane() {
           )}
           {busy && Object.keys(live).length === 0 && (
             <div className="flex items-center gap-2 text-[13px] text-muted animate-fade-in">
-              <BrandMark size={18} className="animate-pulse text-ink" /> Koordinator denkt nach …
+              <BrandMark size={18} className="animate-pulse text-ink" /> {t('Coordinator is thinking …')}
             </div>
           )}
         </div>
       </div>
       {showJump && (
         <button
-          aria-label="Zum Ende"
+          aria-label={t('Jump to end')}
           className="absolute bottom-[130px] left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-hover"
           onClick={() => {
             list.current?.scrollToEnd()
@@ -215,7 +216,7 @@ export function ChatPane() {
       )}
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-1.5 px-11 pb-[18px]">
         <Composer
-          placeholder={locked ? `Läuft gerade auf ${project.lockedByDevice}` : 'Stelle dem Koordinator eine Frage oder starte eine Aufgabe …'}
+          placeholder={locked ? t('Currently running on {device}', { device: project.lockedByDevice }) : t('Ask the coordinator a question or start a task …')}
           onSend={send}
           busy={busy}
           onStop={() => void run('chat.stop', pid)}

@@ -1,5 +1,6 @@
-// App-Einstellungen (Darstellung, Face ID, Demo-Modus, Name, Mitteilungen), gespeichert im SecureStore.
+// App-Einstellungen (Sprache, Darstellung, Face ID, Demo-Modus, Name, Mitteilungen), gespeichert im SecureStore.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { DEFAULT_LOCALE, setLocale, type Locale } from '@/i18n'
 import { readJson, writeJson } from '@/lib/storage'
 
 export type Appearance = 'system' | 'light' | 'dark'
@@ -16,10 +17,12 @@ export interface Settings {
   notifyDecisions: boolean
   /** Lokale Mitteilung, wenn ein Thread fertig ist, fehlschlägt oder dich braucht. */
   notifyThreads: boolean
+  /** UI language; English by default. */
+  language: Locale
 }
 
 const KEY = 'alraune.settings'
-const DEFAULTS: Settings = { appearance: 'system', faceId: true, demoMode: true, userName: '', notifyDecisions: true, notifyThreads: true }
+const DEFAULTS: Settings = { appearance: 'system', faceId: true, demoMode: true, userName: '', notifyDecisions: true, notifyThreads: true, language: DEFAULT_LOCALE }
 
 interface SettingsCtx {
   settings: Settings
@@ -35,7 +38,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void readJson<Settings>(KEY, DEFAULTS).then((s) => {
-      setSettings(s)
+      setSettings({ ...s, language: setLocale(s.language) })
       setLoaded(true)
     })
   }, [])
@@ -43,6 +46,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const update = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch }
+      if (patch.language !== undefined) next.language = setLocale(patch.language)
       void writeJson(KEY, next)
       return next
     })

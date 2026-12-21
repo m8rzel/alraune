@@ -10,6 +10,7 @@ import { ATTACHMENT_DATA_CHUNK, splitAttachments } from '@shared/attachments'
 import { getCtx, getRepo } from '../context'
 import { handle } from './handle'
 import { isOpenable } from '@shared/result-files'
+import { t } from '@shared/i18n'
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.svg', '.bmp', '.tif', '.tiff'])
 const TEXT_EXT = new Set(['.txt', '.md', '.csv', '.tsv', '.json', '.yaml', '.yml', '.xml', '.log', '.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rs', '.java', '.css', '.html', '.sql', '.toml', '.ini', '.sh'])
@@ -100,16 +101,16 @@ export function isKnownAttachment(path: string): boolean {
 export async function importOne(source: string, projectId?: string | null): Promise<AttachmentImport> {
   const name = basename(source)
   try {
-    if (!isAbsolute(source) || !existsSync(source)) return { source, name, error: 'Datei nicht gefunden' }
+    if (!isAbsolute(source) || !existsSync(source)) return { source, name, error: t('File not found') }
     const st = await stat(source)
-    if (!st.isFile()) return { source, name, error: 'Ordner lassen sich nicht anhängen' }
+    if (!st.isFile()) return { source, name, error: t('Folders cannot be attached') }
     // keine Größengrenze: copyFile kopiert im Betriebssystem (APFS: Klon), nichts davon landet im Speicher der App
     const dest = storedPath(name, projectId)
     try {
       await copyFile(source, dest)
     } catch (err) {
       await rm(dirname(dest), { recursive: true, force: true })
-      if ((err as NodeJS.ErrnoException).code === 'ENOSPC') return { source, name, size: st.size, error: 'Nicht genug Platz auf dem Gerät' }
+      if ((err as NodeJS.ErrnoException).code === 'ENOSPC') return { source, name, size: st.size, error: t('Not enough space on the device') }
       throw err
     }
     return { source, name, path: dest, size: st.size }
@@ -151,7 +152,7 @@ async function sweepUploads(): Promise<void> {
 
 export async function dataStart(name: unknown, projectId: unknown): Promise<{ id: string } | { error: string }> {
   await sweepUploads()
-  if (dataUploads.size >= DATA_UPLOADS_MAX) return { error: 'Zu viele Dateien gleichzeitig – bitte nacheinander einfügen' }
+  if (dataUploads.size >= DATA_UPLOADS_MAX) return { error: t('Too many files at once – please paste them one after another') }
   const n = basename(String(name || 'eingefuegt.png'))
   const path = storedPath(n, typeof projectId === 'string' ? projectId : null)
   let fh: FileHandle
@@ -190,7 +191,7 @@ export async function dataAppend(id: unknown, chunk: unknown): Promise<boolean> 
     await u.fh.write(chunk, 0, chunk.length, u.size)
   } catch (err) {
     await dropUpload(id as string, true)
-    throw (err as NodeJS.ErrnoException).code === 'ENOSPC' ? new Error('Nicht genug Platz auf dem Gerät') : err
+    throw (err as NodeJS.ErrnoException).code === 'ENOSPC' ? new Error(t('Not enough space on the device')) : err
   }
   u.size += chunk.length
   u.touched = Date.now()
@@ -199,7 +200,7 @@ export async function dataAppend(id: unknown, chunk: unknown): Promise<boolean> 
 
 export async function dataFinish(id: unknown): Promise<AttachmentImport> {
   const u = typeof id === 'string' ? dataUploads.get(id) : undefined
-  if (!u) return { source: '', name: '', error: 'Übertragung nicht gefunden' }
+  if (!u) return { source: '', name: '', error: t('Transfer not found') }
   dataUploads.delete(id as string)
   await u.fh.close()
   return { source: u.name, name: u.name, path: u.path, size: u.size }
@@ -243,7 +244,7 @@ export function registerAttachmentsIpc(): void {
   handle('attachments.import', async (paths, projectId) => {
     const pid = typeof projectId === 'string' ? projectId : null
     const out: AttachmentImport[] = []
-    for (const p of Array.isArray(paths) ? paths.slice(0, 20) : []) out.push(typeof p === 'string' ? await importOne(p, pid) : { source: '', name: '', error: 'Ungültig' })
+    for (const p of Array.isArray(paths) ? paths.slice(0, 20) : []) out.push(typeof p === 'string' ? await importOne(p, pid) : { source: '', name: '', error: t('Invalid') })
     return out
   })
 

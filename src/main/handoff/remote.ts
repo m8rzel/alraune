@@ -8,6 +8,7 @@ import type { ApiChannel } from '@shared/ipc'
 import { pluginRunsCommands, type PluginView } from '@shared/api/hub'
 import { HARNESS_IDS, type Thread, type UiEvent } from '@shared/types'
 import type { PeerIdentity } from './types'
+import { t } from '@shared/i18n'
 
 /** Kanäle, die die App aufrufen darf. Alles andere (Terminal, Einstellungen, Dateien …) bleibt dem Mac vorbehalten. */
 export const REMOTE_CHANNELS = [
@@ -183,24 +184,24 @@ const PREVIEW_CSP_EXTRA = "; form-action 'none'; frame-ancestors 'none'; base-ur
 const MAX_TEXT = 200_000
 
 const str = (v: unknown, name: string, max = 200): string => {
-  if (typeof v !== 'string' || !v || v.length > max) throw new RemoteError(400, `Ungültiger Wert für ${name}`)
+  if (typeof v !== 'string' || !v || v.length > max) throw new RemoteError(400, t('Invalid value for {name}', { name }))
   return v
 }
 const text = (v: unknown): string => {
-  if (typeof v !== 'string' || !v.trim()) throw new RemoteError(400, 'Text fehlt')
-  if (v.length > MAX_TEXT) throw new RemoteError(413, 'Text ist zu lang')
+  if (typeof v !== 'string' || !v.trim()) throw new RemoteError(400, t('Text missing'))
+  if (v.length > MAX_TEXT) throw new RemoteError(413, t('Text is too long'))
   return v
 }
 /** Modell und Aufwand landen als CLI-Argument bei der Harness: nur schlichte Namen, nichts, was wie ein Schalter aussieht. */
 const OPTION_RE = /^[A-Za-z0-9][\w.:\[\]-]{0,79}$/
 const option = (v: unknown, name: string): string | undefined => {
   if (v === undefined || v === null || v === '') return undefined
-  if (typeof v !== 'string' || !OPTION_RE.test(v)) throw new RemoteError(400, `Ungültiger Wert für ${name}`)
+  if (typeof v !== 'string' || !OPTION_RE.test(v)) throw new RemoteError(400, t('Invalid value for {name}', { name }))
   return v
 }
 const HARNESSES = new Set<string>(HARNESS_IDS)
 const bool = (v: unknown): boolean => {
-  if (typeof v !== 'boolean') throw new RemoteError(400, 'Schalter muss an oder aus sein')
+  if (typeof v !== 'boolean') throw new RemoteError(400, t('Switch must be on or off'))
   return v
 }
 /** Rohgröße eines Anhang-Stücks; als Base64 samt JSON-Hülle bleibt es sicher unter der Rumpf-Grenze von 256 KiB. */
@@ -260,7 +261,7 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       return [str(args[0], 'artifactId')]
     case 'hub.artifacts.thumbnail': {
       const v = args[1]
-      if (v !== undefined && v !== null && (!Number.isInteger(v) || (v as number) < 1)) throw new RemoteError(400, 'Ungültige Version')
+      if (v !== undefined && v !== null && (!Number.isInteger(v) || (v as number) < 1)) throw new RemoteError(400, t('Invalid version'))
       return v === undefined || v === null ? [str(args[0], 'artifactId')] : [str(args[0], 'artifactId'), v]
     }
     case 'hub.artifacts.comment':
@@ -274,12 +275,12 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
     case 'attachments.dataStart': {
       const name = str(args[0], 'name', 200)
       // keine Pfade, keine versteckten Dateien, keine Steuer-, Richtungs- oder unsichtbaren Zeichen (…exe.pdf-Tarnung)
-      if (/[/\\\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) || name.startsWith('.')) throw new RemoteError(400, 'Ungültiger Dateiname')
+      if (/[/\\\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) || name.startsWith('.')) throw new RemoteError(400, t('Invalid file name'))
       return [name, args[1] === undefined || args[1] === null ? null : str(args[1], 'projectId')]
     }
     case 'attachments.dataAppend': {
       // Binärdaten kommen als Base64 (JSON kennt keine Bytes); höchstens ein Stück je Aufruf
-      if (typeof args[1] !== 'string' || args[1].length > MAX_CHUNK_B64 || args[1].length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(args[1])) throw new RemoteError(400, 'Ungültiges Datenstück')
+      if (typeof args[1] !== 'string' || args[1].length > MAX_CHUNK_B64 || args[1].length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(args[1])) throw new RemoteError(400, t('Invalid data chunk'))
       return [str(args[0], 'id'), new Uint8Array(Buffer.from(args[1], 'base64'))]
     }
     case 'attachments.dataFinish':
@@ -307,11 +308,11 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       return [str(args[0], 'projectId'), str(args[1], 'deviceId')]
     case 'threads.start': {
       const i = args[0]
-      if (!i || typeof i !== 'object' || Array.isArray(i)) throw new RemoteError(400, 'Angaben für den neuen Thread fehlen')
+      if (!i || typeof i !== 'object' || Array.isArray(i)) throw new RemoteError(400, t('Details for the new thread are missing'))
       const o = i as Record<string, unknown>
       const input: Record<string, unknown> = { projectId: str(o.projectId, 'projectId'), title: str(o.title, 'title', 300), prompt: text(o.prompt) }
       if (o.harness !== undefined && o.harness !== null) {
-        if (typeof o.harness !== 'string' || !HARNESSES.has(o.harness)) throw new RemoteError(400, 'Unbekannte Harness')
+        if (typeof o.harness !== 'string' || !HARNESSES.has(o.harness)) throw new RemoteError(400, t('Unknown harness'))
         input.harness = o.harness
       }
       for (const k of ['model', 'effort'] as const) {
@@ -379,17 +380,17 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   }
 
   async function call(channel: string, args: unknown, who: PeerIdentity): Promise<unknown> {
-    if (!allowed.has(channel)) throw new RemoteError(403, `Vom iPhone aus nicht erlaubt: ${channel}`)
-    if (!Array.isArray(args)) throw new RemoteError(400, 'args muss eine Liste sein')
+    if (!allowed.has(channel)) throw new RemoteError(403, t('Not allowed from the iPhone: {channel}', { channel }))
+    if (!Array.isArray(args)) throw new RemoteError(400, t('args must be a list'))
     const clean = sanitizeArgs(channel as RemoteChannel, args)
     if (channel === 'remote.status') return deps.status()
     const fn = deps.handler(channel)
-    if (!fn) throw new RemoteError(503, `${channel} ist auf diesem Mac gerade nicht verfügbar`)
+    if (!fn) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
     // Plugins mit Hooks, MCP oder LSP führen Befehle aus: einschalten nur am Mac mit dessen Warnung, ausschalten geht
     if (channel === 'hub.plugins.setEnabled' && clean[1] === true) {
       const list = deps.handler('hub.plugins.list')
       const p = list ? ((await list()) as PluginView[]).find((x) => x.id === clean[0]) : undefined
-      if (!p || pluginRunsCommands(p.components)) throw new RemoteError(403, 'Plugins, die Befehle ausführen (Hooks, MCP, LSP), schaltest du am Mac ein.')
+      if (!p || pluginRunsCommands(p.components)) throw new RemoteError(403, t('Turn on plugins that run commands (hooks, MCP, LSP) on the Mac.'))
     }
     if (WRITE_CHANNELS.has(channel as RemoteChannel)) deps.audit?.(channel, who)
     return trimResult(channel as RemoteChannel, await fn(...clean))
@@ -398,19 +399,19 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   return {
     async handle(method, path, query, readJson, who) {
       try {
-        if (deps.enabled && !deps.enabled()) throw new RemoteError(404, 'Die Fernsteuerung ist auf diesem Mac ausgeschaltet (Einstellungen → Geräte).')
+        if (deps.enabled && !deps.enabled()) throw new RemoteError(404, t('Remote control is turned off on this Mac (Settings → Devices).'))
         if (method === 'POST' && path === '/leitstand/remote/call') {
           const body = (await readJson()) as { channel?: unknown; args?: unknown }
-          if (typeof body?.channel !== 'string') throw new RemoteError(400, 'channel fehlt')
+          if (typeof body?.channel !== 'string') throw new RemoteError(400, t('channel missing'))
           const result = await call(body.channel, body.args ?? [], who)
           return { status: 200, body: { result: result ?? null } }
         }
         if (method === 'POST' && path === '/leitstand/remote/artifact-token') {
-          if (!deps.artifactFile) throw new RemoteError(503, 'Die Vorschau ist auf diesem Mac nicht verfügbar')
+          if (!deps.artifactFile) throw new RemoteError(503, t('Preview isn’t available on this Mac'))
           const body = (await readJson()) as { artifactId?: unknown }
           const artifactId = str(body?.artifactId, 'artifactId')
           // Ohne Knoten-Kennung ließe sich das Token nicht an ein Gerät binden
-          if (!who.nodeId) throw new RemoteError(403, 'Gerät im Tailnet nicht eindeutig erkannt')
+          if (!who.nodeId) throw new RemoteError(403, t('Device not clearly identified in the tailnet'))
           pruneTokens()
           // höchstens MAX_TOKENS gleichzeitig; das älteste fällt zuerst (Map behält die Einfügereihenfolge)
           while (tokens.size >= MAX_TOKENS) tokens.delete(tokens.keys().next().value as string)
@@ -426,19 +427,19 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
           const body = (await readJson()) as { token?: unknown; req?: unknown }
           const token = str(body?.token, 'token')
           pruneTokens()
-          const t = tokens.get(token)
-          if (!t || !who.nodeId || t.node !== who.nodeId) throw new RemoteError(403, 'Vorschau abgelaufen')
-          if (!deps.artifactRuntime || t.version === null) throw new RemoteError(403, 'Diese Seite hat keine Live-Teile')
-          return { status: 200, body: { result: await deps.artifactRuntime.call(t.artifactId, t.version, body?.req) } }
+          const tok = tokens.get(token)
+          if (!tok || !who.nodeId || tok.node !== who.nodeId) throw new RemoteError(403, t('Preview expired'))
+          if (!deps.artifactRuntime || tok.version === null) throw new RemoteError(403, t('This page has no live parts'))
+          return { status: 200, body: { result: await deps.artifactRuntime.call(tok.artifactId, tok.version, body?.req) } }
         }
         if (method === 'GET' && path === '/leitstand/remote/events') {
           const after = Number(query.get('after') ?? 0)
           const wait = Number(query.get('wait') ?? 0)
-          if (!Number.isInteger(after) || after < 0) throw new RemoteError(400, 'Ungültiger Wert für after')
+          if (!Number.isInteger(after) || after < 0) throw new RemoteError(400, t('Invalid value for {name}', { name: 'after' }))
           const waitMs = Number.isFinite(wait) && wait > 0 ? Math.min(wait * 1000, MAX_WAIT_MS) : 0
           return { status: 200, body: await poll(after, query.get('boot'), waitMs) }
         }
-        return { status: 404, body: { error: 'Unbekannter Endpunkt' } }
+        return { status: 404, body: { error: t('Unknown endpoint') } }
       } catch (err) {
         if (err instanceof RemoteError) return { status: err.status, body: { error: err.message } }
         // Fehler der Handler (Sperre, Validierung) als 400; Fehler mit eigenem Status (z. B. 413 vom Server) behalten
@@ -448,23 +449,23 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
       }
     },
     async artifact(path, who) {
-      const notFound: RemoteRawResult = { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: 'Nicht gefunden' }
-      if (deps.enabled && !deps.enabled()) return { ...notFound, body: 'Die Fernsteuerung ist auf diesem Mac ausgeschaltet' }
+      const notFound: RemoteRawResult = { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: t('Not found') }
+      if (deps.enabled && !deps.enabled()) return { ...notFound, body: t('Remote control is turned off on this Mac') }
       if (!deps.artifactFile || !path.startsWith(ARTIFACT_PREVIEW_PREFIX)) return notFound
       const rest = path.slice(ARTIFACT_PREVIEW_PREFIX.length)
       const slash = rest.indexOf('/')
       const token = slash < 0 ? rest : rest.slice(0, slash)
       pruneTokens()
-      const t = tokens.get(token)
+      const tok = tokens.get(token)
       // Token gilt nur für den Knoten, der es geholt hat
-      if (!t || !who.nodeId || t.node !== who.nodeId) return { ...notFound, status: 403, body: 'Vorschau abgelaufen' }
+      if (!tok || !who.nodeId || tok.node !== who.nodeId) return { ...notFound, status: 403, body: t('Preview expired') }
       let rel: string
       try {
         rel = slash < 0 ? '' : decodeURIComponent(rest.slice(slash + 1))
       } catch {
         return notFound
       }
-      const file = await deps.artifactFile(t.artifactId, rel, t.version)
+      const file = await deps.artifactFile(tok.artifactId, rel, tok.version)
       if (!file) return notFound
       return {
         status: 200,

@@ -4,7 +4,7 @@
 //   + "\n" + (deleted ? "1" : "0") + "\n" + BLAKE2b-256(kanonisches JSON von data)
 // Mit Bereich (store/storeadmin), damit eine Signatur nicht zwischen den Dokumenten wandern kann.
 // Ehrlich: Das schützt vor Fälschen und vor dem Überschreiben fremder owner-Einträge durch andere Mitglieder; der Server
-// sieht davon nichts (Inhalte sind verschlüsselt) – Empfänger prüfen (docs/KRYPTO.md).
+// sieht davon nichts (Inhalte sind verschlüsselt) – Empfänger prüfen (docs/CRYPTO.md).
 import type { Sodium } from '@protocol'
 import { b64, unb64, utf8 } from '@protocol'
 import type { StoreRecord } from '@shared/api/runtime'

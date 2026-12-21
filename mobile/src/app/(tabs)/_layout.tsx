@@ -1,16 +1,17 @@
 // Vier Tabs unten (Start, Projekte, Geräte, Bibliothek) mit eigener Leiste im Claude-Stil.
 import { Tabs } from 'expo-router/js-tabs'
 import { TabBar } from '@/components/TabBar'
+import { t } from '@/i18n'
 import { useTheme } from '@/theme'
 
 export default function TabsLayout() {
   const { c } = useTheme()
   return (
     <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: c.bg } }}>
-      <Tabs.Screen name="index" options={{ title: 'Start' }} />
-      <Tabs.Screen name="projects" options={{ title: 'Projekte' }} />
-      <Tabs.Screen name="devices" options={{ title: 'Geräte' }} />
-      <Tabs.Screen name="library" options={{ title: 'Bibliothek' }} />
+      <Tabs.Screen name="index" options={{ title: t('Home') }} />
+      <Tabs.Screen name="projects" options={{ title: t('Projects') }} />
+      <Tabs.Screen name="devices" options={{ title: t('Devices') }} />
+      <Tabs.Screen name="library" options={{ title: t('Library') }} />
     </Tabs>
   )
 }

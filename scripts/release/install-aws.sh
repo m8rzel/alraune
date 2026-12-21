@@ -1,5 +1,5 @@
 #!/bin/sh
-# AWS CLI v2 (für den S3-kompatiblen Hetzner-Bucket) nach ~/.local/aws-cli, falls aws noch fehlt (Bau-Image auf dem Linux-Runner).
+# Installs AWS CLI v2 (for the S3-compatible Hetzner bucket) to ~/.local/aws-cli if aws is missing (build image on the Linux runner).
 set -e
 command -v aws >/dev/null 2>&1 && exit 0
 [ -x "$HOME/.local/aws-cli/bin/aws" ] && exit 0

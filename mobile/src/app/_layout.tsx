@@ -1,8 +1,8 @@
 // Wurzel: Schriften laden, Splash halten, Provider (Einstellungen → Macs → Seitenleiste). Stack ohne Kopfzeile:
 // unten die Tabs, darüber Detail-Screens, Sheets und das Artefakt als Vollbild-Modal.
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { View } from 'react-native'
-import { Stack } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
@@ -55,16 +55,35 @@ export default function RootLayout() {
 
 function Shell({ ready }: { ready: boolean }) {
   const { c, isDark } = useTheme()
-  const { loaded } = useSettings()
+  const { loaded, settings } = useSettings()
   const show = ready && loaded
+  const language = settings.language
+  // Language at the last effect with the app shown; null while settings are still loading
+  const shownLanguage = useRef<string | null>(null)
 
   useEffect(() => {
     if (show) void SplashScreen.hideAsync()
   }, [show])
 
+  // Language change: the tree below is rebuilt via key (so every text is translated again), then we go back to
+  // Settings, where the change was made.
+  useEffect(() => {
+    const before = shownLanguage.current
+    shownLanguage.current = show ? language : null
+    if (!show || before === null || before === language) return
+    const id = setTimeout(() => {
+      try {
+        router.navigate('/settings')
+      } catch {
+        /* navigation not ready yet */
+      }
+    }, 0)
+    return () => clearTimeout(id)
+  }, [language, show])
+
   if (!show) return null
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <View key={language} style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
         <Stack.Screen name="(tabs)" />

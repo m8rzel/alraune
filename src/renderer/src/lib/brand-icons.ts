@@ -1,4 +1,4 @@
-// Marken-Symbole der Anbieter (viewBox 0 0 24 24), erzeugt aus den Icon-Paketen, siehe docs/MARKEN.md:
+// Marken-Symbole der Anbieter (viewBox 0 0 24 24), erzeugt aus den Icon-Paketen, siehe docs/BRANDING.md:
 // @lobehub/icons-static-svg 1.107.0 (MIT) für KI-Anbieter, simple-icons 16.41.0 (CC0 1.0) für GitHub, Docker,
 // Tailscale, OpenRouter. Marken bleiben Eigentum der Anbieter – vor einer Weitergabe der App die
 // Markenrichtlinien prüfen. Nicht von Hand ändern, sondern neu erzeugen.

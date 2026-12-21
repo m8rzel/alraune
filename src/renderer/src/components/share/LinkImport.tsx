@@ -10,6 +10,7 @@ import { toast } from '../../lib/toast'
 import { Button, IconButton, Spinner, inputCls } from '../ui'
 import { useShareAct } from './shareApi'
 import { importedParts } from './shareModel'
+import { t } from '@shared/i18n'
 
 export function LinkImport() {
   const s = useStore()
@@ -45,7 +46,7 @@ export function LinkImport() {
       return
     }
     clearIncomingLink()
-    toast.success(`Als eigenes Projekt „${r.title}“ übernommen${importedParts(r)}. Es hängt nicht am Original.`)
+    toast.success(t('Imported as your own project “{title}”{parts}. It is not linked to the original.', { title: r.title, parts: importedParts(r) }))
     setUrl('')
     setPassword('')
     setNeedsPassword(false)
@@ -61,20 +62,18 @@ export function LinkImport() {
         void submit()
       }}
     >
-      <h2 className="m-0 text-[13px] font-medium text-muted">Aus Link übernehmen</h2>
+      <h2 className="m-0 text-[13px] font-medium text-muted">{t('Import from link')}</h2>
       <span className="text-[12.5px] leading-relaxed text-muted">
-        Hat dir jemand einen Link geschickt, kannst du ihn als eigenes Projekt in {PRODUCT_NAME} übernehmen. Das ist eine Kopie: Sie hängt nicht am Original, und du brauchst
-        dafür kein Konto.
+        {t('If someone sent you a link, you can import it as your own project in {product}. It is a copy: it is not linked to the original, and you need no account for it.', { product: PRODUCT_NAME })}
       </span>
       {fromApp && (
         <div role="status" className="flex items-start gap-2 rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
           <Link2 size={14} className="mt-0.5 flex-none" />
           <span className="min-w-0 flex-1">
-            Diese Adresse kam über „In {PRODUCT_NAME} öffnen“ aus dem Browser (Server <span className="font-mono">{hostOf(url)}</span>). Prüfe sie und klick auf „Übernehmen“ –
-            vorher wird nichts geladen oder angelegt.
+            {t('This address came from the browser via “Open in {product}” (server {host}). Check it and click “Import” – nothing is loaded or created before that.', { product: PRODUCT_NAME, host: hostOf(url) })}
           </span>
           <IconButton
-            label="Verwerfen"
+            label={t('Discard')}
             onClick={() => {
               clearIncomingLink()
               setUrl('')
@@ -89,7 +88,7 @@ export function LinkImport() {
           ref={inputRef}
           className={cx(inputCls, 'h-8 min-w-0 flex-1 font-mono text-[12px]')}
           placeholder="https://…/l/…#…"
-          aria-label="Adresse des Links"
+          aria-label={t('Link address')}
           spellCheck={false}
           value={url}
           onChange={(e) => {
@@ -100,7 +99,7 @@ export function LinkImport() {
         />
         {!needsPassword && (
           <Button type="submit" disabled={busy || !url.trim()} className="self-start @[520px]:self-auto">
-            {busy ? <Spinner /> : <Download size={14} />} Übernehmen
+            {busy ? <Spinner /> : <Download size={14} />} {t('Import')}
           </Button>
         )}
       </div>
@@ -112,17 +111,17 @@ export function LinkImport() {
               autoFocus
               autoComplete="off"
               className={cx(inputCls, 'h-8 @[520px]:max-w-[320px]')}
-              placeholder="Passwort des Links"
-              aria-label="Passwort des Links"
+              placeholder={t('Link password')}
+              aria-label={t('Link password')}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
             <Button type="submit" disabled={busy || !password} className="self-start @[520px]:self-auto">
-              {busy ? <Spinner /> : <Download size={14} />} Entsperren und übernehmen
+              {busy ? <Spinner /> : <Download size={14} />} {t('Unlock and import')}
             </Button>
           </div>
           <span className={cx('text-[12px]', wrong ? 'text-danger' : 'text-muted')}>
-            {wrong ? 'Das Passwort ist falsch.' : 'Dieser Link ist mit einem Passwort geschützt. Du bekommst es getrennt von der Adresse.'}
+            {wrong ? t('The password is wrong.') : t('This link is protected with a password. You get it separately from the address.')}
           </span>
         </div>
       )}

@@ -12,8 +12,9 @@ import mainSync from './main-sync'
 import mainRuntime from './main-runtime'
 import mainMisc from './main-misc'
 import shared from './shared'
+import server from './server'
 
-const parts: Record<string, string>[] = [common, appMenu, rendererViews, rendererHub, rendererComponents, rendererPanels, mainAgents, mainHub, mainSync, mainRuntime, mainMisc, shared]
+const parts: Record<string, string>[] = [common, appMenu, rendererViews, rendererHub, rendererComponents, rendererPanels, mainAgents, mainHub, mainSync, mainRuntime, mainMisc, shared, server]
 
 const de: Record<string, string> = Object.assign({}, ...parts)
 export default de

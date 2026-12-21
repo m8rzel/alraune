@@ -10,6 +10,7 @@ import { ABORTED, errorText, UnreachableError, type Transport, type TransportKin
 import { useLocalNotifications } from '@/lib/notifications'
 import { readList, writeJson } from '@/lib/storage'
 import { useSettings } from './settings'
+import { t } from '@/i18n'
 
 export interface SavedMac {
   id: string
@@ -121,6 +122,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
   // Demo, solange eingeschaltet – Standard, solange kein Mac eingetragen ist
   const demo = settings.demoMode || (loaded && savedMacs.length === 0)
+  const language = settings.language
 
   // Transporte je Adresse wiederverwenden: Ein neuer Name soll keine Verbindung neu aufbauen
   const [transportCache] = useState(() => new Map<string, Transport>())
@@ -128,7 +130,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     const list: { mac: SavedMac; transport: Transport }[] = demo
       ? DEMO_MACS.map((m) => {
           // Demo-Transporte tragen Zustand (Welt, Warteschlange): je Demo-Mac nur einmal anlegen
-          const key = `demo:${m.id}`
+          // (per language: the sample data is written in the app language)
+          const key = `demo:${m.id}:${language}`
           let transport = transportCache.get(key)
           if (!transport) transportCache.set(key, (transport = new DemoTransport(m.name)))
           return { mac: { ...m }, transport }
@@ -139,9 +142,9 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
           return { mac: m, transport }
         })
     return list
-  }, [demo, savedMacs, transportCache])
+  }, [demo, savedMacs, transportCache, language])
   // Die Poll-Schleifen hängen nur an Mac-IDs und Adressen, nicht an Namen
-  const loopKey = `${demo ? 'demo' : 'real'}:${transports.map((x) => `${x.mac.id}@${x.mac.address}`).join(',')}`
+  const loopKey = `${demo ? `demo-${language}` : 'real'}:${transports.map((x) => `${x.mac.id}@${x.mac.address}`).join(',')}`
   const transportsRef = useRef(transports)
   useEffect(() => {
     transportsRef.current = transports
@@ -259,7 +262,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   const addMac = useCallback(
     async (address: string) => {
       const a = address.trim()
-      if (!a) throw new Error('Bitte eine Adresse eingeben.')
+      if (!a) throw new Error(t('Please enter an address.'))
       const hello: Hello = await transportForAddress(a).hello()
       const mac: SavedMac = { id: macIdFor(a), address: a, name: hello.deviceName || a }
       setDismissed((prev) => {
@@ -319,6 +322,6 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
 export function useRemote(): RemoteCtx {
   const v = useContext(Ctx)
-  if (!v) throw new Error('useRemote außerhalb von RemoteProvider')
+  if (!v) throw new Error('useRemote outside of RemoteProvider')
   return v
 }

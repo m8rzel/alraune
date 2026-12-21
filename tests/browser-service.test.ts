@@ -142,8 +142,8 @@ describe('Browser-Dienst', () => {
 
   it('"ablehnen" lädt nichts und fragt in diesem Fenster nicht erneut', async () => {
     nextAnswers = ['o3']
-    await expect(browserOpen(scope(), 'https://nein.de')).rejects.toThrow(/abgelehnt/)
-    await expect(browserOpen(scope(), 'https://nein.de/anders')).rejects.toThrow(/abgelehnt/)
+    await expect(browserOpen(scope(), 'https://nein.de')).rejects.toThrow(/denied/)
+    await expect(browserOpen(scope(), 'https://nein.de/anders')).rejects.toThrow(/denied/)
     expect(questions).toHaveLength(1)
     expect(calls.filter((c) => c.startsWith('open'))).toHaveLength(0)
   })
@@ -160,25 +160,25 @@ describe('Browser-Dienst', () => {
 
   it('Seitenauszug, Klick, Tippen', async () => {
     await browserOpen(scope(), 'https://example.com')
-    expect(await browserSnapshot(scope())).toContain('[e1] link „Mehr“')
-    expect(await browserClick(scope(), 'e1')).toContain('Geklickt: „Mehr“')
+    expect(await browserSnapshot(scope())).toContain('[e1] link "Mehr"')
+    expect(await browserClick(scope(), 'e1')).toContain('Clicked: „Mehr“')
     expect(calls).toContain('click e1')
     await browserType(scope(), 'e2', 'Leitstand')
     expect(calls.slice(-2)).toEqual(['focus e2', 'insert Leitstand'])
     expect(questions).toHaveLength(0)
     await expect(browserClick(scope(), 'e99')).rejects.toThrow(/browser_snapshot/)
-    await expect(browserClick(scope(), 'bla')).rejects.toThrow(/keine gültige ref/)
+    await expect(browserClick(scope(), 'bla')).rejects.toThrow(/not a valid ref/)
   })
 
   it('tippt nie in Passwortfelder, auch nicht nach Karte', async () => {
-    await expect(browserType(scope(), 'e3', 'geheim')).rejects.toThrow(/Passwort- oder Zahlungsfeld/)
+    await expect(browserType(scope(), 'e3', 'geheim')).rejects.toThrow(/password or payment field/)
     expect(calls).not.toContain('insert geheim')
     expect(questions).toHaveLength(0)
   })
 
   it('Formular absenden und Anmeldeformular nur nach Extra-Karte', async () => {
     nextAnswers = ['o2']
-    await expect(browserClick(scope(), 'e4')).rejects.toThrow(/abgelehnt/)
+    await expect(browserClick(scope(), 'e4')).rejects.toThrow(/Denied by the user/)
     expect(calls).not.toContain('click e4')
     expect(questions[0]).toContain('ein Anmeldeformular absenden')
     nextAnswers = ['o1']
@@ -249,7 +249,7 @@ describe('Browser-Dienst', () => {
     await browserOpen(scope(), 'https://example.com')
     stealFocus = true
     try {
-      await expect(browserType(scope(), 'e2', 'abgelenkt')).rejects.toThrow(/Fokus liegt nicht/)
+      await expect(browserType(scope(), 'e2', 'abgelenkt')).rejects.toThrow(/Focus is not on/)
     } finally {
       stealFocus = false
     }
@@ -259,11 +259,11 @@ describe('Browser-Dienst', () => {
   it('„Netzwerk: ablehnen“ sperrt Websites (auch erlaubte), lokale Adressen bleiben', async () => {
     savePermissions(projectId, { network: 'deny' })
     try {
-      await expect(browserOpen(scope(), 'https://example.com')).rejects.toThrow(/Netzwerkzugriffe sind in diesem Projekt abgelehnt/)
-      await expect(browserOpen(scope(), 'https://neu.de')).rejects.toThrow(/Netzwerk „ablehnen“/)
+      await expect(browserOpen(scope(), 'https://example.com')).rejects.toThrow(/Network access is denied in this project/)
+      await expect(browserOpen(scope(), 'https://neu.de')).rejects.toThrow(/network "deny"/)
       expect(questions).toHaveLength(0) // keine Karte
       // offenes Fenster einer erlaubten Website: Werkzeuge und Seitenwechsel gesperrt
-      await expect(browserSnapshot(scope())).rejects.toThrow(/abgelehnt/)
+      await expect(browserSnapshot(scope())).rejects.toThrow(/denied/)
       expect(windows.get(threadId)!.opts.isUrlAllowed('https://example.com/x')).toBe(false)
       nextAnswers = ['o1', 'o1', 'o1']
       await browserOpen(scope(), 'http://localhost:5173/')
@@ -300,7 +300,7 @@ describe('Browser-Dienst', () => {
 
   it('ohne Fenster: verständlicher Fehler', async () => {
     browserClose(scope())
-    await expect(browserSnapshot(scope())).rejects.toThrow(/Zuerst browser_open/)
+    await expect(browserSnapshot(scope())).rejects.toThrow(/Call browser_open/)
   })
 })
 

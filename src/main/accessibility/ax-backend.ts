@@ -111,7 +111,7 @@ async function build(): Promise<Helper | null> {
     writeFileSync(`${bin}.sha256`, sha256, { mode: 0o400 })
     return { dir, bin, sha256 }
   } catch (err) {
-    console.error('[ax] Swift-Helfer ließ sich nicht kompilieren:', (err as Error).message)
+    console.error('[ax] Swift helper could not be compiled:', (err as Error).message)
     discard({ dir, bin, sha256: '' })
     return null
   }
@@ -132,7 +132,7 @@ function verify(h: Helper): boolean {
 export async function ensureHelper(): Promise<string | null> {
   if (helper && verify(helper)) return helper.bin
   if (helper) {
-    console.error('[ax] Swift-Helfer wurde verändert – wird gelöscht und neu kompiliert.')
+    console.error('[ax] Swift helper was modified – deleting and recompiling.')
     discard(helper)
     helper = null
   }
@@ -151,7 +151,7 @@ function runProcess(cmd: string, args: string[], stdin: string, timeoutMs: numbe
     let err = ''
     const t = setTimeout(() => {
       child.kill('SIGKILL')
-      reject(new AxBackendError('Zeitüberschreitung bei der App-Steuerung'))
+      reject(new AxBackendError('App control timed out'))
     }, timeoutMs)
     child.stdout.setEncoding('utf8').on('data', (d: string) => {
       out += d
@@ -165,7 +165,7 @@ function runProcess(cmd: string, args: string[], stdin: string, timeoutMs: numbe
     child.on('close', (code) => {
       clearTimeout(t)
       if (out.trim()) resolve(out)
-      else reject(new AxBackendError(`App-Steuerung beendet mit Code ${code}${err.trim() ? `: ${err.trim().split('\n').pop()}` : ''}`))
+      else reject(new AxBackendError(`App control exited with code ${code}${err.trim() ? `: ${err.trim().split('\n').pop()}` : ''}`))
     })
     child.stdin.on('error', () => {})
     child.stdin.end(stdin)
@@ -191,16 +191,16 @@ function run(argv) {
   }
   if (req.op === 'focus') {
     var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(req.pid);
-    if (!app || app.isNil()) return JSON.stringify({ error: 'no_app', message: 'App läuft nicht (mehr)' });
+    if (!app || app.isNil()) return JSON.stringify({ error: 'no_app', message: 'App is not running (anymore)' });
     if (app.hidden) app.unhide;
     return JSON.stringify({ ok: !!app.activateWithOptions(1) });
   }
-  return JSON.stringify({ error: 'no_helper', message: 'nicht im Rückfallweg' });
+  return JSON.stringify({ error: 'no_helper', message: 'not available in the fallback' });
 }
 `
 
 const realBackend: AxBackend = async (req, timeoutMs) => {
-  if (process.platform !== 'darwin') return { error: 'unsupported', message: 'App-Steuerung gibt es nur auf macOS.' }
+  if (process.platform !== 'darwin') return { error: 'unsupported', message: 'App control is only available on macOS.' }
   const bin = await ensureHelper()
   let raw: string
   if (bin) raw = await runProcess(bin, [], JSON.stringify(req), timeoutMs)
@@ -208,11 +208,11 @@ const realBackend: AxBackend = async (req, timeoutMs) => {
   else
     return {
       error: 'no_helper',
-      message: 'Bedienbaum, Klicken und Tippen brauchen den kleinen Swift-Helfer, und swiftc (Xcode-Befehlszeilenwerkzeuge) fehlt auf diesem Mac.'
+      message: 'The UI tree, clicking and typing need the small Swift helper, and swiftc (Xcode command line tools) is missing on this Mac.'
     }
   try {
     return JSON.parse(raw) as AxResponse
   } catch {
-    throw new AxBackendError('Antwort der App-Steuerung nicht lesbar')
+    throw new AxBackendError('App control response not readable')
   }
 }

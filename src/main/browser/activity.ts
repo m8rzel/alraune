@@ -4,16 +4,17 @@ import type { BrowserAction, BrowserActivityMeta, BrowserActivityStep } from '@s
 import type { Message } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
+import { t, tn } from '@shared/i18n'
 
 export const ACTION_LABELS: Record<BrowserAction, string> = {
-  open: 'Seite geöffnet',
-  snapshot: 'Seite gelesen',
-  click: 'Geklickt',
-  type: 'Eingetippt',
-  screenshot: 'Bildschirmfoto',
-  back: 'Zurück',
-  close: 'Browser geschlossen',
-  blocked: 'Blockiert'
+  open: 'Page opened',
+  snapshot: 'Page read',
+  click: 'Clicked',
+  type: 'Typed',
+  screenshot: 'Screenshot',
+  back: 'Back',
+  close: 'Browser closed',
+  blocked: 'Blocked'
 }
 
 /** Höchstens so viele Schritte pro Karte, danach beginnt eine neue. */
@@ -37,8 +38,9 @@ export function isBrowserActivity(m: Pick<Message, 'kind' | 'meta'> | null | und
 export function activityContent(meta: BrowserActivityMeta): string {
   const last = meta.steps[meta.steps.length - 1]
   const where = meta.title || meta.url || ''
-  const head = `${ACTION_LABELS[meta.action]}${where ? `: ${where}` : ''}`
-  return meta.steps.length > 1 ? `${head} (${meta.steps.length} Schritte)` : last?.detail ? `${head} – ${last.detail}` : head
+  const label = ACTION_LABELS[meta.action] ? t(ACTION_LABELS[meta.action], undefined, 'browser') : meta.action
+  const head = where ? t('{action}: {where}', { action: label, where }) : label
+  return meta.steps.length > 1 ? tn(meta.steps.length, '{head} ({count} step)', '{head} ({count} steps)', { head }) : last?.detail ? t('{head} – {detail}', { head, detail: last.detail }) : head
 }
 
 /**

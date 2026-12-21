@@ -5,15 +5,16 @@ import type { Message } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { formatAppControlStatus } from './app-control'
+import { t, tn } from '@shared/i18n'
 
 export const APP_ACTION_LABELS: Record<AppControlAction, string> = {
-  status: 'Status geprüft',
-  list: 'Apps aufgelistet',
-  focus: 'Nach vorn geholt',
-  tree: 'Bedienelemente gelesen',
-  click: 'Gedrückt',
-  type: 'Eingetippt',
-  blocked: 'Abgelehnt'
+  status: 'Checked status',
+  list: 'Listed apps',
+  focus: 'Brought to front',
+  tree: 'Read UI elements',
+  click: 'Pressed',
+  type: 'Typed',
+  blocked: 'Denied'
 }
 
 export const MAX_APP_STEPS = 12
@@ -82,8 +83,9 @@ export function mergeAppActivity(
 export function appActivityContent(meta: AppControlActivityMeta): string {
   const steps = meta.steps ?? []
   const last = steps[steps.length - 1]
-  const head = `${APP_ACTION_LABELS[meta.action] ?? meta.action}${meta.app ? `: ${meta.app}` : ''}`
-  return steps.length > 1 ? `${head} (${steps.length} Schritte)` : last?.detail ? `${head} – ${last.detail}` : head
+  const label = APP_ACTION_LABELS[meta.action] ? t(APP_ACTION_LABELS[meta.action]) : meta.action
+  const head = `${label}${meta.app ? `: ${meta.app}` : ''}`
+  return steps.length > 1 ? `${head} (${tn(steps.length, '{count} step', '{count} steps')})` : last?.detail ? `${head} – ${last.detail}` : head
 }
 
 /** Aktion als Aktivitätskarte im Thread (zusammengefasst je App). */

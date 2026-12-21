@@ -11,6 +11,7 @@ import { withoutLocalPaths } from '@shared/attachments'
 import { newId } from '../db/db'
 import type { Repo } from '../db/repo'
 import { parseManifest, writeDesignFiles } from '../hub/design'
+import { t } from '@shared/i18n'
 
 /** Obergrenze für den Rumpf (eine Momentaufnahme besteht nur aus Texten) */
 const MAX_BODY = 32 * 1024 * 1024
@@ -28,14 +29,14 @@ export function parseLinkUrl(raw: string): ParsedLink {
   try {
     u = new URL(raw.trim())
   } catch {
-    throw new Error('Das ist keine gültige Adresse')
+    throw new Error(t('This is not a valid address'))
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Nur Links mit http(s) lassen sich übernehmen')
-  if (u.username || u.password) throw new Error('Das ist keine gültige Link-Adresse')
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error(t('Only http(s) links can be imported'))
+  if (u.username || u.password) throw new Error(t('This is not a valid link address'))
   const m = /^(.*)\/l\/([A-Za-z0-9_-]{16,64})\/?$/.exec(u.pathname)
-  if (!m) throw new Error('Das ist keine Link-Adresse (erwartet …/l/<id>#<schlüssel>)')
+  if (!m) throw new Error(t('This is not a link address (expected …/l/<id>#<key>)'))
   const key = u.hash.slice(1)
-  if (!/^[A-Za-z0-9_-]{43}$/.test(key)) throw new Error('Der Schlüssel fehlt in der Adresse (Teil hinter „#“) – bitte den vollständigen Link einfügen')
+  if (!/^[A-Za-z0-9_-]{43}$/.test(key)) throw new Error(t('The key is missing from the address (the part after “#”) – please paste the complete link'))
   return { origin: u.origin + m[1], id: m[2], key }
 }
 
@@ -51,25 +52,25 @@ export async function fetchLinkBody(link: ParsedLink, fetcher: typeof fetch = fe
       signal: AbortSignal.timeout(TIMEOUT_MS)
     })
   } catch {
-    throw new Error('Der Server des Links ist nicht erreichbar')
+    throw new Error(t('The link\'s server is not reachable'))
   }
-  if (res.status === 410) throw new Error('Dieser Link ist abgelaufen')
-  if (res.status === 404) throw new Error('Dieser Link wurde gelöscht oder existiert nicht')
-  if (res.status === 429) throw new Error('Zu viele Abrufe – bitte kurz warten')
-  if (!res.ok) throw new Error(`Der Link ließ sich nicht laden (${res.status})`)
+  if (res.status === 410) throw new Error(t('This link has expired'))
+  if (res.status === 404) throw new Error(t('This link was deleted or doesn\'t exist'))
+  if (res.status === 429) throw new Error(t('Too many requests – please wait a moment'))
+  if (!res.ok) throw new Error(t('The link could not be loaded ({status})', { status: res.status }))
   // begrenzt lesen: ein fremder Server darf den Hauptprozess nicht mit einer endlosen Antwort füllen
-  if (Number(res.headers.get('content-length') ?? 0) > MAX_BODY) throw new Error('Der Link ist zu groß')
+  if (Number(res.headers.get('content-length') ?? 0) > MAX_BODY) throw new Error(t('The link is too large'))
   const chunks: Uint8Array[] = []
   let total = 0
   const reader = res.body?.getReader()
-  if (!reader) throw new Error('Der Link ließ sich nicht laden')
+  if (!reader) throw new Error(t('The link could not be loaded'))
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
     total += value.length
     if (total > MAX_BODY) {
       await reader.cancel().catch(() => undefined)
-      throw new Error('Der Link ist zu groß')
+      throw new Error(t('The link is too large'))
     }
     chunks.push(value)
   }
@@ -80,7 +81,7 @@ export async function fetchLinkBody(link: ParsedLink, fetcher: typeof fetch = fe
   } catch {
     body = undefined
   }
-  if (typeof body !== 'string' || !body) throw new Error('Der Link ließ sich nicht laden')
+  if (typeof body !== 'string' || !body) throw new Error(t('The link could not be loaded'))
   return body
 }
 
@@ -129,7 +130,7 @@ export function importSnapshot(
   snap: LinkSnapshot,
   origin: string | null = null
 ): { projectId: string; name: string; threads: number; messages: number; docs: number; designs: number } {
-  const name = copyName((snap.title || 'Übernommener Link').slice(0, 200), new Set(repo.listProjects(true).map((p) => p.name)))
+  const name = copyName((snap.title || t('Imported link')).slice(0, 200), new Set(repo.listProjects(true).map((p) => p.name)))
   let projectId = ''
   let count = 0
   let docCount = 0
@@ -144,11 +145,11 @@ export function importSnapshot(
     const now = new Date().toISOString()
     const setAt = repo.db.prepare('UPDATE messages SET created_at = ? WHERE id = ?')
     const threadAt = repo.db.prepare('UPDATE threads SET created_at = ?, updated_at = ? WHERE id = ?')
-    for (const t of snap.threads) {
-      const th = repo.createThread({ projectId: p.id, title: (t.title || 'Unterhaltung').slice(0, 200), harness: 'claude-code', status: 'done' })
+    for (const src of snap.threads) {
+      const th = repo.createThread({ projectId: p.id, title: (src.title || t('Conversation')).slice(0, 200), harness: 'claude-code', status: 'done' })
       let first = ''
       let last = ''
-      for (const m of t.messages) {
+      for (const m of src.messages) {
         const msg = repo.addMessage({
           projectId: p.id,
           threadId: th.id,
@@ -194,7 +195,7 @@ export function importSnapshot(
       const path = join(rel, 'index.html')
       repo.addArtifact({ id: artId, projectId: p.id, threadId: null, title: (d.title || 'Design').slice(0, 200), kind: 'html', path })
       addMeta.run(artId, 'link', origin)
-      addArtVersion.run(newId('arv'), artId, 'html', path, 'Aus Link übernommen (fremder Inhalt)', LINK_AUTHOR, now)
+      addArtVersion.run(newId('arv'), artId, 'html', path, t('Imported from a link (external content)'), LINK_AUTHOR, now)
       designCount++
     }
     repo.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(now, p.id)
@@ -231,10 +232,10 @@ export async function importLink(
     snap = await openLink(link.key, link.id, body, password ?? undefined)
   } catch (e) {
     if (e instanceof LinkPasswordError) return { status: 'password', wrong: e.reason === 'wrong' }
-    throw new Error('Entschlüsseln fehlgeschlagen – ist der Link vollständig und unverändert?')
+    throw new Error(t('Decryption failed – is the link complete and unchanged?'))
   }
   if (snap.scope === 'artifact' && snap.artifact?.type !== 'markdown')
-    throw new Error('Seiten, PDFs, Bilder und Dateien aus einem Lese-Link lassen sich nicht übernehmen – öffne den Link im Browser. Nur Markdown wird zum Doc.')
+    throw new Error(t('Pages, PDFs, images and files from a read link can\'t be imported – open the link in your browser. Only Markdown becomes a doc.'))
   const r = importSnapshot(repo, dataDir, snap, `${link.origin}/l/${link.id}`)
   return { status: 'imported', projectId: r.projectId, title: r.name, threads: r.threads, messages: r.messages, docs: r.docs, designs: r.designs }
 }

@@ -83,7 +83,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       const old = await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s, { 'x-client-protocol': '1', 'x-client-version': '0.1.9' }) })
       expect(old.statusCode).toBe(426)
       expect(old.json()).toMatchObject({ code: 'upgrade' })
-      expect(old.json().error).toContain('mindestens Version 0.2.0')
+      expect(old.json().error).toContain('at least version 0.2.0')
       expect((await h.app.inject({ method: 'GET', url: '/v1/info', headers: { 'x-client-version': '0.1.9' } })).statusCode).toBe(200)
       expect((await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s, { 'x-client-version': '0.2.0' }) })).statusCode).toBe(200)
       expect((await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s, { 'x-client-version': '1.0.0-beta.1' }) })).statusCode).toBe(200)
@@ -162,7 +162,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       const r = await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, announce(100 * MB + 1))
       expect(r.statusCode).toBe(402)
       expect(r.json()).toMatchObject({ code: 'limit' })
-      expect(r.json().error).toBe('Free erlaubt Dateien bis 100 MB – Upgrade unter Abo')
+      expect(r.json().error).toBe('Free allows files up to 100 MB – upgrade under Billing')
       expect((await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, announce(250 * MB))).statusCode).toBe(402)
       // genau 100 MB Datei: die Stufe zählt die Datei selbst, nicht die Verschlüsselung obendrauf
       expect((await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, announce(100 * MB))).statusCode).toBe(201)
@@ -196,7 +196,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       const s2 = await sharedSpace(req2, ben)
       const over = await req2(ben.s, 'POST', `/v1/objects/${s2.object}/blobs`, { id: rid(), size: 500 * MB + 1, parts: 126 })
       expect(over.statusCode).toBe(413)
-      expect(over.json().error).toBe('Datei ist zu groß (höchstens 500 MB)')
+      expect(over.json().error).toBe('File is too large (at most 500 MB)')
       expect((await req2(ben.s, 'POST', `/v1/objects/${s2.object}/blobs`, { id: rid(), size: 500 * MB, parts: 125 })).statusCode).toBe(201)
     })
 
@@ -231,7 +231,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       expect(lines.length).toBeGreaterThan(4)
       for (const l of lines) expect(() => JSON.parse(l)).not.toThrow()
       const all = lines.join('\n')
-      expect(all).toContain('Anmeldecode konnte nicht verschickt werden')
+      expect(all).toContain('Could not send the sign-in code')
       expect(all).not.toContain('example.invalid')
       expect(all).not.toContain(s.token)
       expect(all).not.toContain(linkId)
@@ -241,7 +241,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
 
     it('scrubText und safeUrl entfernen Adressen, Tokens und Zugangsdaten', () => {
       const tok = 'A'.repeat(43)
-      expect(scrubText(`an x.y@example.invalid mit Bearer ${tok}`)).toBe(`an [E-Mail] mit Bearer ${REDACTED}`)
+      expect(scrubText(`an x.y@example.invalid mit Bearer ${tok}`)).toBe(`an [email] mit Bearer ${REDACTED}`)
       expect(scrubText('postgres://alraune:supergeheim@db:5432/alraune')).toBe(`postgres://${REDACTED}@db:5432/alraune`)
       expect(scrubText(`Hash ${'f'.repeat(64)}`)).toBe(`Hash ${REDACTED}`)
       // UUIDs bleiben lesbar (Fehlersuche)
@@ -261,12 +261,12 @@ function suite(kind: 'sqlite' | 'postgres'): void {
         },
       })
       h = await harness(kind, {}, { logger: { level: 'info', stream } })
-      h.app.log.info({ devMail: true }, 'Anmeldecode für dev@example.invalid: 12345678')
+      h.app.log.info({ devMail: true }, 'Sign-in code for dev@example.invalid: 12345678')
       h.app.log.info('ohne Kennzeichen dev@example.invalid')
       const all = lines.join('')
-      expect(all).toContain('Anmeldecode für dev@example.invalid: 12345678')
+      expect(all).toContain('Sign-in code for dev@example.invalid: 12345678')
       expect(all).not.toContain('"devMail"')
-      expect(all).toContain('ohne Kennzeichen [E-Mail]')
+      expect(all).toContain('ohne Kennzeichen [email]')
     })
   })
 }
@@ -284,16 +284,16 @@ describe('Versionsvergleich (rein)', () => {
     expect(checkCompatibility({ protocol: 3, protocolMin: 2 }, { protocol: 1, protocolMin: 1, product: 'Produkt' })).toMatchObject({
       ok: false,
       reason: 'app_outdated',
-      message: expect.stringContaining('Bitte Produkt aktualisieren'),
+      message: expect.stringContaining('Please update Produkt'),
     })
     // Server zu alt: Server kann nur 1, App spricht 2..3
-    expect(checkCompatibility({ protocol: 1 }, { protocol: 3, protocolMin: 2 })).toMatchObject({ ok: false, reason: 'server_outdated', message: expect.stringContaining('Server ist älter') })
+    expect(checkCompatibility({ protocol: 1 }, { protocol: 3, protocolMin: 2 })).toMatchObject({ ok: false, reason: 'server_outdated', message: expect.stringContaining('server is older') })
     // Überschneidung reicht
     expect(checkCompatibility({ protocol: 2, protocolMin: 1 }, { protocol: 3, protocolMin: 2 })).toEqual({ ok: true })
     // älterer Server ohne protocolMin
     expect(checkCompatibility({ protocol: 1 }, { protocol: 1, protocolMin: 1 })).toEqual({ ok: true })
     // Mindest-App-Version
-    expect(checkCompatibility({ protocol: 1, minApp: '0.3.0' }, { protocol: 1, protocolMin: 1, appVersion: '0.2.5' })).toMatchObject({ ok: false, reason: 'app_outdated' })
+    expect(checkCompatibility({ protocol: 1, minApp: '0.3.0' }, { protocol: 1, protocolMin: 1, appVersion: '0.2.5' })).toMatchObject({ ok: false, reason: 'app_outdated', minApp: '0.3.0', message: expect.stringContaining('the server requires at least version 0.3.0') })
     expect(checkCompatibility({ protocol: 1, minApp: '0.3.0' }, { protocol: 1, protocolMin: 1, appVersion: '0.3.0' })).toEqual({ ok: true })
   })
 

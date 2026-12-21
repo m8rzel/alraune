@@ -1,0 +1,10 @@
+{
+  "ios": {
+    "NSLocalNetworkUsageDescription": "Alraune verbindet sich über dein Netzwerk und Tailscale mit Alraune auf deinen Macs.",
+    "NSFaceIDUsageDescription": "Alraune fragt Face ID, bevor du vom iPhone aus Threads stoppst, startest oder Entscheidungen triffst.",
+    "NSMicrophoneUsageDescription": "Alraune nutzt das Mikrofon, damit du Nachrichten an deine Macs diktieren kannst.",
+    "NSSpeechRecognitionUsageDescription": "Alraune wandelt dein Diktat in Text um, damit du Nachrichten an deine Macs sprechen kannst.",
+    "NSPhotoLibraryUsageDescription": "Alraune greift auf deine Fotos zu, wenn du ein Bild an eine Nachricht an deinen Mac anhängst.",
+    "NSCameraUsageDescription": "Alraune nutzt die Kamera, wenn du ein Foto aufnimmst und an eine Nachricht an deinen Mac anhängst."
+  }
+}

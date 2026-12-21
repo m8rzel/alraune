@@ -4,7 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "desktopName": "alraune.desktop",
-  "description": "Leitstand – Orchestrator-Desktop-App für mehrere Agent-Harnesses",
+  "description": "Alraune – desktop app that orchestrates multiple coding-agent harnesses",
   "main": "out/main/index.js",
   "type": "module",
   "scripts": {

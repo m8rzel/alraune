@@ -2,6 +2,7 @@
 // Zurück und Vor, dann Projekt (Symbol, Name, ···). Eingeklappt ist die Seitenleiste ganz weg; Maus an den Umschalter
 // oder an den linken Fensterrand lässt sie als Überlagerung aufgleiten (SidebarPeek).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
 import { ArrowLeft, ArrowRight, Laptop, MoreHorizontal, PanelLeft, Plus } from 'lucide-react'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { SymbolColorPicker } from './appDialogs'
@@ -63,14 +64,14 @@ export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boole
     <div
       ref={ref}
       role="toolbar"
-      aria-label="Titelleiste"
+      aria-label={t('Title bar')}
       className="drag fixed top-0 z-[35] flex h-12 items-center gap-0.5"
       style={{ left: fullscreen ? TITLEBAR_LEFT.fullscreen : TITLEBAR_LEFT.traffic }}
     >
       <button
         type="button"
-        aria-label={withKeys(s.sidebarCollapsed ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden', 'toggleSidebar')}
-        title={withKeys(s.sidebarCollapsed ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden', 'toggleSidebar')}
+        aria-label={withKeys(s.sidebarCollapsed ? t('Show sidebar') : t('Hide sidebar'), 'toggleSidebar')}
+        title={withKeys(s.sidebarCollapsed ? t('Show sidebar') : t('Hide sidebar'), 'toggleSidebar')}
         aria-expanded={!s.sidebarCollapsed}
         className={btn}
         onClick={() => {
@@ -93,10 +94,10 @@ export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boole
       >
         <PanelLeft size={17} strokeWidth={1.8} />
       </button>
-      <button type="button" aria-label={withKeys('Zurück', 'navBack')} title={withKeys('Zurück', 'navBack')} className={btn} disabled={!s.canGoBack} onClick={s.goBack}>
+      <button type="button" aria-label={withKeys(t('Back'), 'navBack')} title={withKeys(t('Back'), 'navBack')} className={btn} disabled={!s.canGoBack} onClick={s.goBack}>
         <ArrowLeft size={17} strokeWidth={1.8} />
       </button>
-      <button type="button" aria-label={withKeys('Vor', 'navForward')} title={withKeys('Vor', 'navForward')} className={btn} disabled={!s.canGoForward} onClick={s.goForward}>
+      <button type="button" aria-label={withKeys(t('Forward'), 'navForward')} title={withKeys(t('Forward'), 'navForward')} className={btn} disabled={!s.canGoForward} onClick={s.goForward}>
         <ArrowRight size={17} strokeWidth={1.8} />
       </button>
     </div>
@@ -151,35 +152,35 @@ function ProjectTitle({ projectId }: { projectId: string }) {
   const iconBtn = useRef<HTMLButtonElement>(null)
   const [iconOpen, setIconOpen] = useState(false)
   const items = (): MenuEntry[] => [
-    { label: 'Neuer Thread', icon: <Plus size={15} />, shortcut: keysOf('new'), onSelect: () => s.setDialog({ kind: 'newThread', projectId: project.id }) },
+    { label: t('New thread'), icon: <Plus size={15} />, shortcut: keysOf('new'), onSelect: () => s.setDialog({ kind: 'newThread', projectId: project.id }) },
     {
-      label: 'Auf anderem Gerät weitermachen',
+      label: t('Continue on another device'),
       icon: <Laptop size={15} />,
-      disabled: project.lockedByDevice ? `Läuft gerade auf ${project.lockedByDevice}` : false,
+      disabled: project.lockedByDevice ? t('Currently running on {device}', { device: project.lockedByDevice }) : false,
       onSelect: () => s.setDialog({ kind: 'handoff', projectId: project.id })
     },
     { kind: 'separator' },
-    ...projectMenuItems(project, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: (threads.data ?? []).some((t) => t.unread) })
+    ...projectMenuItems(project, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: (threads.data ?? []).some((th) => th.unread) })
   ]
   return (
     <span className="flex min-w-0 items-center gap-0.5">
-      <button ref={iconBtn} type="button" aria-label="Projektsymbol und -farbe anpassen" title="Projektsymbol und -farbe anpassen" className={cx(btn, 'h-8 w-8')} onClick={() => setIconOpen((v) => !v)}>
+      <button ref={iconBtn} type="button" aria-label={t('Customize project icon and color')} title={t('Customize project icon and color')} className={cx(btn, 'h-8 w-8')} onClick={() => setIconOpen((v) => !v)}>
         <ProjectIcon id={project.id} name={project.name} color={project.color} size={20} />
       </button>
       {iconOpen && iconBtn.current && (
-        <Popover anchor={{ rect: iconBtn.current.getBoundingClientRect() }} onClose={() => setIconOpen(false)} ignoreRefs={[iconBtn]} label="Projektsymbol und -farbe" className="w-[300px] p-3">
+        <Popover anchor={{ rect: iconBtn.current.getBoundingClientRect() }} onClose={() => setIconOpen(false)} ignoreRefs={[iconBtn]} label={t('Project icon and color')} className="w-[300px] p-3">
           <SymbolColorPicker project={project} />
         </Popover>
       )}
       <button
         type="button"
-        title="Umbenennen"
+        title={t('Rename')}
         onClick={() => s.setDialog({ kind: 'renameProject', projectId: project.id })}
         className="no-drag max-w-[260px] min-w-0 truncate rounded-md px-1.5 py-1 text-[13.5px] font-medium text-ink outline-none hover:bg-hover focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
       >
         {project.name}
       </button>
-      <MenuButton label="Projektoptionen" items={items} width={260} className={btn}>
+      <MenuButton label={t('Project options')} items={items} width={260} className={btn}>
         <MoreHorizontal size={16} />
       </MenuButton>
     </span>
@@ -224,7 +225,7 @@ export function usePeek() {
       // Offenes Menü oder Fokus in der Überlagerung: noch nicht wegfahren, gleich wieder prüfen
       const busy = peekBusy({
         // offenes Menü oder Dialog (Suchen, Neues Projekt …) aus der Seitenleiste
-        popoverOpen: !!document.querySelector('[data-popover-layer], [role="dialog"]:not([aria-label="Abspielen"])'),
+        popoverOpen: !!document.querySelector(`[data-popover-layer], [role="dialog"]:not([aria-label="${t('Play')}"])`),
         // nur Tastaturfokus hält (ein Mausklick fokussiert den Eintrag auch)
         focusInside: !!document.querySelector('[data-sidebar-peek]')?.contains(document.activeElement) && !!document.activeElement?.matches(':focus-visible'),
         pointerHeld: held.current

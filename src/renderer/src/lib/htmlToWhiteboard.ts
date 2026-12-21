@@ -4,6 +4,7 @@
 import { DRAFT_BOARD_ID, type DesignView, type NoteColor } from '@shared/api/hub'
 import { applyWhiteboardOps, type WhiteboardItemInput } from '@shared/whiteboard-ops'
 import { invoke } from './api'
+import { t } from '@shared/i18n'
 
 const CONTROL = /toolbar|zoom|legend|legende|controls?\b|hint|help|hilfe|minimap|search|suche|tools?\b|menu|header-actions/i
 const CARD = /(^|[\s_-])(card|karte|note|notiz|sticky|post-?it|item|node|knoten|box|tile|idea|idee|chip|entry)([\s_-]|$)/i
@@ -127,7 +128,7 @@ export async function convertToWhiteboard(view: DesignView): Promise<{ view: Des
       const html = await invoke('hub.design.boardHtml', view.artifactId, b.id)
       items.push(...prefixed(boards.length > 1 ? i + 1 : 0, extractWhiteboard(html).items))
     }
-    if (!items.some((x) => x.kind === 'note')) return { view: null, reason: 'Auf der Seite sind keine Karten oder Notizen zu erkennen – sie bleibt eine Seite.' }
+    if (!items.some((x) => x.kind === 'note')) return { view: null, reason: t('No cards or notes found on the page – it stays a page.') }
     // Vorhandene Elemente bleiben; im Whiteboard gibt es keine Leinwand-Gruppen, sonst wären sie unsichtbar
     const kept = (view.manifest.notes ?? []).filter((n) => n.kind !== 'connector').map((n) => ({ ...n, group: null }))
     const notes = applyWhiteboardOps(kept, { add: items }).notes
@@ -137,12 +138,12 @@ export async function convertToWhiteboard(view: DesignView): Promise<{ view: Des
       converted = true
       ids = (await invoke('hub.design.get', view.artifactId))?.manifest.boards.map((b) => b.id) ?? []
     }
-    const next = await invoke('hub.design.change', view.artifactId, { notes, mode: 'whiteboard', remove: ids }, 'In Whiteboard umgewandelt')
+    const next = await invoke('hub.design.change', view.artifactId, { notes, mode: 'whiteboard', remove: ids }, t('Converted to whiteboard'))
     return { view: next }
   } catch (e) {
     // Halb fertig (Entwurf schon zum Design gemacht): den neuen Stand zeigen statt des alten Entwurfs
     const now = converted ? await invoke('hub.design.get', view.artifactId).catch(() => null) : null
-    return { view: null, failed: true, current: now ?? undefined, reason: `Umwandeln fehlgeschlagen: ${(e as Error).message}` }
+    return { view: null, failed: true, current: now ?? undefined, reason: t('Conversion failed: {error}', { error: (e as Error).message }) }
   }
 }
 

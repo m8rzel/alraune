@@ -8,11 +8,12 @@ import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
 import { Button, Card, Display, Dot, IconTile, Tag, Txt } from '@/components/ui'
 import { errorText } from '@/api/transport'
-import { harnessMeta, needsYou, relTime, statusDot } from '@/lib/format'
+import { harnessMeta, needsYou, relAgo, statusDot } from '@/lib/format'
 import { deviceMatches } from '@/state/aggregate'
 import { useMacsData } from '@/state/data'
 import { useRemote, type MacConn } from '@/state/remote'
 import { useTheme } from '@/theme'
+import { t, tn } from '@/i18n'
 
 const deviceIcon = (name: string, os?: string | null) => (os === 'linux' ? Server : /book|air/i.test(name) ? Laptop : Monitor)
 
@@ -25,13 +26,13 @@ export default function Devices() {
   const [adding, setAdding] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
 
-  const status = useMacsData<RemoteStatus>('devices-status', (t) => t.call('remote.status'), (e) => e.type === 'thread.updated')
-  const devices = useMacsData<Device[]>('devices-list', (t) => t.call('devices.list'), (e) => e.type === 'devices.updated')
+  const status = useMacsData<RemoteStatus>('devices-status', (tp) => tp.call('remote.status'), (e) => e.type === 'thread.updated')
+  const devices = useMacsData<Device[]>('devices-list', (tp) => tp.call('devices.list'), (e) => e.type === 'devices.updated')
 
   const st = (id: string) => status.results.find((r) => r.conn.mac.id === id)?.data
   const allActive = status.results.flatMap((r) => r.data?.activeThreads ?? [])
   const runningCount = status.results.reduce((n, r) => n + (r.data?.runningThreads ?? 0), 0)
-  const waitingCount = allActive.filter((t) => needsYou(t.status)).length
+  const waitingCount = allActive.filter((th) => needsYou(th.status)).length
   const offlineCount = conns.filter((x) => x.state === 'offline').length
 
   // Weitere Geräte aus devices.list aller Macs, ohne die schon eingetragenen
@@ -45,14 +46,14 @@ export default function Devices() {
 
   const add = async (d: Device) => {
     if (demo) {
-      Alert.alert('Demo-Modus', 'Im Demo-Modus lassen sich keine Geräte hinzufügen. Trag zuerst einen echten Mac ein.')
+      Alert.alert(t('Demo mode'), t('Devices can’t be added in demo mode. Add a real Mac first.'))
       return
     }
     setAdding(d.id)
     try {
       await addMac(d.tailscaleIp ?? d.hostname)
     } catch (err) {
-      Alert.alert(`${d.name} hinzufügen`, errorText(err))
+      Alert.alert(t('Add {name}', { name: d.name }), errorText(err))
     }
     setAdding(null)
   }
@@ -62,16 +63,16 @@ export default function Devices() {
   return (
     <Screen gap={12} header={<Header nav="menu" onMore={() => setMenu(true)} />}>
       <View style={{ paddingTop: 4, paddingBottom: 6, gap: 2 }}>
-        <Display size={28}>Geräte</Display>
+        <Display size={28}>{t('Devices')}</Display>
         <Txt size={13} color={c.muted}>
-          {demo ? 'Demo-Modus · Beispieldaten' : `${conns.length} ${conns.length === 1 ? 'Mac' : 'Macs'} eingetragen`}
+          {demo ? t('Demo mode · sample data') : tn(conns.length, '{count} Mac added', '{count} Macs added')}
         </Txt>
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {[
-          [runningCount, runningCount === 1 ? 'Thread läuft' : 'Threads laufen'],
-          [waitingCount, 'warten auf dich'],
-          [offlineCount, 'nicht erreichbar'],
+          [runningCount, runningCount === 1 ? t('thread running') : t('threads running')],
+          [waitingCount, t('waiting for you', undefined, 'plural')],
+          [offlineCount, t('unreachable')],
         ].map(([n, l]) => (
           <Card key={String(l)} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 12 }}>
             <Display size={24}>{String(n)}</Display>
@@ -86,7 +87,7 @@ export default function Devices() {
         const s = st(cn.mac.id)
         const Icon = deviceIcon(cn.mac.name)
         return (
-          <Card key={cn.mac.id} onPress={() => router.push({ pathname: '/device/[mac]', params: { mac: cn.mac.id } })} label={`${cn.mac.name} öffnen`} style={{ gap: 10 }}>
+          <Card key={cn.mac.id} onPress={() => router.push({ pathname: '/device/[mac]', params: { mac: cn.mac.id } })} label={t('Open {name}', { name: cn.mac.name })} style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <IconTile color={c.ink}>
                 <Icon size={17} color={c.bg} strokeWidth={1.8} />
@@ -101,12 +102,12 @@ export default function Devices() {
               </View>
               {cn.state === 'online' ? (
                 <Tag variant="ok" dot>
-                  Alraune läuft
+                  {t('Alraune running')}
                 </Tag>
               ) : cn.state === 'connecting' ? (
-                <Tag>verbinde …</Tag>
+                <Tag>{t('connecting …')}</Tag>
               ) : (
-                <Tag variant="danger">nicht erreichbar</Tag>
+                <Tag variant="danger">{t('unreachable')}</Tag>
               )}
             </View>
             {cn.state === 'offline' && cn.error ? (
@@ -116,14 +117,14 @@ export default function Devices() {
             ) : null}
             {s?.activeThreads.length ? (
               <View style={{ gap: 6, paddingLeft: 42 }}>
-                {s.activeThreads.slice(0, 4).map((t) => (
-                  <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Dot kind={statusDot(t.status)} />
+                {s.activeThreads.slice(0, 4).map((th) => (
+                  <View key={th.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Dot kind={statusDot(th.status)} />
                     <Txt size={13.5} lines={1} style={{ flex: 1 }}>
-                      {t.title}
+                      {th.title}
                     </Txt>
                     <Txt size={12} color={c.muted}>
-                      {needsYou(t.status) ? 'prüfen' : harnessMeta(t.harness).label}
+                      {needsYou(th.status) ? t('review') : harnessMeta(th.harness).label}
                     </Txt>
                   </View>
                 ))}
@@ -161,33 +162,33 @@ export default function Devices() {
                 {d.name}
               </Txt>
               <Txt size={12.5} color={c.muted} lines={1}>
-                {!d.online ? `offline · zuletzt vor ${relTime(d.lastSeen)}` : d.leitstandRunning ? 'Alraune läuft · noch nicht eingetragen' : `online · ohne Alraune`}
+                {!d.online ? t('offline · last seen {time}', { time: relAgo(d.lastSeen) }) : d.leitstandRunning ? t('Alraune running · not added yet') : t('online · without Alraune')}
               </Txt>
             </View>
-            {canAdd ? <Button title="Hinzufügen" variant="ghost" height={36} busy={adding === d.id} onPress={() => void add(d)} /> : null}
+            {canAdd ? <Button title={t('Add')} variant="ghost" height={36} busy={adding === d.id} onPress={() => void add(d)} /> : null}
           </Card>
         )
       })}
 
-      <Button title="Mac per Adresse eintragen" variant="sec" icon={<Plus size={18} color={c.ink} strokeWidth={1.8} />} onPress={() => router.push('/add-mac')} />
+      <Button title={t('Add Mac by address')} variant="sec" icon={<Plus size={18} color={c.ink} strokeWidth={1.8} />} onPress={() => router.push('/add-mac')} />
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4, paddingVertical: 4 }}>
         <Wifi size={16} color={c.muted} strokeWidth={1.8} />
         <Txt size={12.5} color={c.muted} style={{ flex: 1 }}>
           {demo
-            ? 'Demo-Modus – keine echte Verbindung.'
+            ? t('Demo mode – no real connection.')
             : firstOnline
-              ? `Verbunden über Tailscale · ${firstOnline.via === 'tailnet' ? 'direkt' : 'Sync'}, ${firstOnline.latencyMs} ms zum ${firstOnline.mac.name}`
-              : 'Kein Mac erreichbar. Läuft Tailscale auf dem iPhone?'}
+              ? t('Connected via Tailscale · {route}, {ms} ms to {mac}', { route: firstOnline.via === 'tailnet' ? t('direct') : 'Sync', ms: firstOnline.latencyMs, mac: firstOnline.mac.name })
+              : t('No Mac reachable. Is Tailscale running on the iPhone?')}
         </Txt>
       </View>
 
-      <BottomSheet visible={menu} onClose={() => setMenu(false)} title="Geräte">
+      <BottomSheet visible={menu} onClose={() => setMenu(false)} title={t('Devices')}>
         <SheetList
           items={[
-            { id: 'refresh', label: 'Neu suchen', subtitle: 'Geräte im Tailnet aktualisieren' },
-            { id: 'add', label: 'Mac per Adresse eintragen' },
-            { id: 'settings', label: 'Einstellungen' },
+            { id: 'refresh', label: t('Search again'), subtitle: t('Refresh devices in the tailnet') },
+            { id: 'add', label: t('Add Mac by address') },
+            { id: 'settings', label: t('Settings') },
           ]}
           onSelect={(k) => {
             setMenu(false)

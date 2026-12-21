@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Ersatz-Harness für Test-Instanzen (LEITSTAND_FAKE_HARNESS_DIR=<dieser Ordner>): spricht streaming-json von Grok Build,
-// ruft aber kein Modell auf. Antwortet mit den MCP-Servern, die die echte CLI laden würde (siehe mcp-view.cjs).
+// Fake harness for test instances (LEITSTAND_FAKE_HARNESS_DIR=<this folder>): speaks Grok Build's streaming-json,
+// but does not call a model. Answers with the MCP servers the real CLI would load (see mcp-view.cjs).
 import { createRequire } from 'node:module'
 const { report, summary } = createRequire(import.meta.url)('./mcp-view.cjs')
 const argv = process.argv.slice(2)

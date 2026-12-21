@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { HarnessLogo } from '../../components/HarnessLogo'
 import { PinnedFilesSection } from './ContextExtras'
+import { t, tn } from '@shared/i18n'
 
 const HINT_KEY = 'leitstand.hint.files'
 
@@ -47,12 +48,12 @@ export function ContextTab() {
     if (res) {
       setEditInstr(null)
       s.reloadProjects()
-      toast.success('Anweisungen gespeichert')
+      toast.success(t('Instructions saved'))
     }
   }
   const openGoal = async () => {
     if (goal) return setOpenDoc(goal)
-    const d = await act('memory.create', project.id, 'Zielbild', 'goal')
+    const d = await act('memory.create', project.id, t('Target picture'), 'goal')
     if (d) {
       memory.reload()
       setOpenDoc(d)
@@ -71,16 +72,16 @@ export function ContextTab() {
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-fade-in">
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3.5">
-        <div className="text-[14px] font-medium">Alle Dateien</div>
+        <div className="text-[14px] font-medium">{t('All files')}</div>
         <div className="grid grid-cols-2 gap-2.5">
           {editInstr === null ? (
             <button onClick={() => setEditInstr(project.instructions)} className="flex flex-col gap-1 rounded-xl border border-line p-3.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:border-[#DEDBD4]">
-              <span className="text-[14px] font-medium">Anweisungen</span>
-              <span className="line-clamp-3 text-[13px] leading-normal text-muted">{project.instructions.trim() || 'Noch keine. Sag dem Koordinator, wie er arbeiten soll, z. B. „E-Mails nur nach Freigabe“.'}</span>
+              <span className="text-[14px] font-medium">{t('Instructions')}</span>
+              <span className="line-clamp-3 text-[13px] leading-normal text-muted">{project.instructions.trim() || t('None yet. Tell the coordinator how to work, e.g. “Emails only after approval”.')}</span>
             </button>
           ) : (
             <div className="col-span-2 flex flex-col gap-2 rounded-xl border border-[#DEDBD4] p-3">
-              <span className="text-[14px] font-medium">Anweisungen</span>
+              <span className="text-[14px] font-medium">{t('Instructions')}</span>
               <textarea
                 autoFocus
                 rows={6}
@@ -94,42 +95,42 @@ export function ContextTab() {
                   }
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void saveInstr()
                 }}
-                placeholder="Antworte auf Deutsch. E-Mails nur nach Freigabe. Bei Code immer ein PR."
+                placeholder={t('Reply in English. Emails only after approval. Always a PR for code.')}
               />
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="ghost" onClick={() => setEditInstr(null)}>
-                  Abbrechen
+                  {t('Cancel')}
                 </Button>
                 <Button size="sm" variant="primary" onClick={saveInstr}>
-                  Speichern
+                  {t('Save')}
                 </Button>
               </div>
             </div>
           )}
           <button onClick={openGoal} className="flex flex-col gap-1 rounded-xl border border-line bg-[#FCFBF9] p-3.5 text-left transition-colors hover:border-[#DEDBD4]">
             <span className="flex text-[14px] font-medium">
-              Zielbild
+              {t('Target picture')}
               {goalLines.length > 0 && (
                 <span className="ml-auto text-xs font-normal text-muted">
-                  {goalDone} von {goalLines.length}
+                  {t('{done} of {total}', { done: goalDone, total: goalLines.length })}
                 </span>
               )}
             </span>
-            <span className="line-clamp-3 text-[13px] leading-normal text-muted">{goalSummary ?? (goal ? 'Leer' : 'Noch kein Zielbild. Klick, um eins mit Meilensteinen anzulegen.')}</span>
+            <span className="line-clamp-3 text-[13px] leading-normal text-muted">{goalSummary ?? (goal ? t('Empty') : t('No target picture yet. Click to create one with milestones.'))}</span>
           </button>
         </div>
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center text-[13px] text-muted">
-            Memory · {memDocs.length} {memDocs.length === 1 ? 'Dokument' : 'Dokumente'}
-            <span className="ml-auto text-xs">alle Harnesses lesen mit</span>
+            Memory · {tn(memDocs.length, '{count} document', '{count} documents')}
+            <span className="ml-auto text-xs">{t('all harnesses read along')}</span>
           </div>
-          {memory.missing && <span className="text-xs text-muted">Memory ist noch nicht verfügbar.</span>}
+          {memory.missing && <span className="text-xs text-muted">{t('Memory is not available yet.')}</span>}
           <div className="flex flex-wrap gap-1.5">
             {memDocs.map((m) => (
-              <button key={m.id} onClick={() => setOpenDoc(m)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[13px] transition-colors hover:border-[#DEDBD4] hover:bg-hover" title={m.projectId ? m.title : `${m.title} (konto-weit)`}>
+              <button key={m.id} onClick={() => setOpenDoc(m)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[13px] transition-colors hover:border-[#DEDBD4] hover:bg-hover" title={m.projectId ? m.title : t('{title} (account-wide)', { title: m.title })}>
                 <span className="font-mono text-xs">
-                  {m.projectId ? '' : 'konto/'}
+                  {m.projectId ? '' : t('account/')}
                   {m.slug}.md
                 </span>
                 <span className="text-[11px] text-faint">{m.kind === 'routing' ? 'Routing' : agoShort(m.updatedAt)}</span>
@@ -137,7 +138,7 @@ export function ContextTab() {
             ))}
             {newDoc === null ? (
               <button onClick={() => setNewDoc('')} className="flex items-center gap-1 rounded-lg border border-dashed border-[#D6D3CC] px-2.5 py-1.5 text-[13px] text-muted hover:text-ink">
-                <Plus size={12} /> Dokument
+                <Plus size={12} /> {t('Document')}
               </button>
             ) : (
               <form
@@ -147,7 +148,7 @@ export function ContextTab() {
                   void createDoc()
                 }}
               >
-                <input autoFocus onBlur={createDoc} value={newDoc} onChange={(e) => setNewDoc(e.target.value)} placeholder="Titel, z. B. Präferenzen" className="h-[30px] w-[180px] rounded-lg border border-[#DEDBD4] px-2.5 text-[13px] outline-none" />
+                <input autoFocus onBlur={createDoc} value={newDoc} onChange={(e) => setNewDoc(e.target.value)} placeholder={t('Title, e.g. Preferences')} className="h-[30px] w-[180px] rounded-lg border border-[#DEDBD4] px-2.5 text-[13px] outline-none" />
               </form>
             )}
           </div>
@@ -161,8 +162,8 @@ export function ContextTab() {
           <table className="w-full border-separate border-spacing-0 text-[14px]">
             <thead>
               <tr>
-                <th className="w-[74%] border-b border-line px-1 py-2 text-left text-[13px] font-normal text-muted">Name</th>
-                <th className="w-[26%] border-b border-line px-1 py-2 text-left text-[13px] font-normal text-muted">Bearbeitet ↓</th>
+                <th className="w-[74%] border-b border-line px-1 py-2 text-left text-[13px] font-normal text-muted">{t('Name')}</th>
+                <th className="w-[26%] border-b border-line px-1 py-2 text-left text-[13px] font-normal text-muted">{t('Edited ↓')}</th>
               </tr>
             </thead>
             <tbody>
@@ -177,7 +178,7 @@ export function ContextTab() {
                           <span className="truncate font-medium">{a.title}</span>
                           <span className="flex items-center gap-1 text-xs text-muted">
                             {KIND_TINT[a.kind].label} ·{th && <HarnessLogo harness={th.harness} size={14} plain />}
-                            {th ? HARNESS_LABELS[th.harness] : 'importiert'}
+                            {th ? HARNESS_LABELS[th.harness] : t('imported')}
                           </span>
                         </div>
                       </div>
@@ -189,17 +190,17 @@ export function ContextTab() {
             </tbody>
           </table>
         ) : (
-          !hint && <Empty title="Noch keine Dateien">Artefakte aus den Threads landen hier.</Empty>
+          !hint && <Empty title={t('No files yet')}>{t('Artifacts from the threads end up here.')}</Empty>
         )}
 
         {hint && (
           <div className="flex gap-3 rounded-xl border border-line p-3.5">
             <span className="flex flex-1 flex-col gap-[3px] text-[13px]">
-              <b className="font-medium">Jeder Harness kann Dateien erstellen</b>
-              <span className="leading-normal text-muted">Bitte in einem Thread um Dokumente, Artefakte oder Ordner. Sie landen hier, egal ob Claude Code, Codex oder Gemini sie gebaut hat.</span>
+              <b className="font-medium">{t('Every harness can create files')}</b>
+              <span className="leading-normal text-muted">{t('Ask a thread for documents, artifacts or folders. They end up here, whether Claude Code, Codex or Gemini built them.')}</span>
             </span>
             <button
-              aria-label="Hinweis schließen"
+              aria-label={t('Close hint')}
               className="self-start text-faint hover:text-ink"
               onClick={() => {
                 localStorage.setItem(HINT_KEY, '0')
@@ -213,13 +214,13 @@ export function ContextTab() {
       </div>
       <div className="flex items-center gap-2.5 border-t border-[#F0EEEA] px-4 py-2.5 text-[13px]">
         <FolderOpen size={14} className="flex-none text-muted" />
-        <b className="flex-none font-medium">Arbeitsordner</b>
+        <b className="flex-none font-medium">{t('Working folder')}</b>
         <span className="selectable min-w-0 truncate font-mono text-xs text-muted" title={project.path}>
           {project.path.replace(/^\/Users\/[^/]+/, '~')}
         </span>
         {/* Rechte, Kosten, Speicher, Arbeitsort und Routing liegen in den Projekteinstellungen */}
         <Button size="sm" variant="ghost" className="ml-auto flex-none" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
-          <Settings2 size={13} /> Projekteinstellungen
+          <Settings2 size={13} /> {t('Project settings')}
         </Button>
       </div>
       {openDoc && <MemoryEditor doc={openDoc} onClose={() => setOpenDoc(null)} onSaved={() => memory.reload()} />}
@@ -236,8 +237,8 @@ function ProjectResultFiles({ projectId, root }: { projectId: string; root: stri
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center text-[13px] text-muted">
-        Dateien · {list.length}
-        <span className="ml-auto text-xs">aus den Threads</span>
+        {t('Files · {count}', { count: list.length })}
+        <span className="ml-auto text-xs">{t('from the threads')}</span>
       </div>
       <ResultFilesBlock files={list} root={root} />
     </div>

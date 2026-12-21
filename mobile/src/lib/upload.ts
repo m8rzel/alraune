@@ -8,9 +8,10 @@ import * as ImagePicker from 'expo-image-picker'
 import { ATTACHMENT_CHUNK_BYTES } from '@/api/contract'
 import type { Transport } from '@/api/transport'
 import { isImagePath } from './attachments'
+import { t } from '@/i18n'
 
 /** Fehlermeldung, wenn der Nutzer den Anhang vor dem Abschluss entfernt hat. */
-export const UPLOAD_CANCELLED = 'Hochladen abgebrochen'
+export const UPLOAD_CANCELLED = 'Upload cancelled'
 
 export type PickSource = 'camera' | 'photos' | 'file'
 
@@ -39,7 +40,7 @@ export async function pickFile(source: PickSource): Promise<PickedFile | null> {
   if (source === 'camera') {
     const perm = await ImagePicker.requestCameraPermissionsAsync()
     if (!perm.granted) {
-      Alert.alert('Kamera nicht erlaubt', 'Erlaube Alraune den Kamerazugriff in den iOS-Einstellungen.')
+      Alert.alert(t('Camera not allowed'), t('Allow Alraune to access the camera in iOS Settings.'))
       return null
     }
   }
@@ -82,13 +83,13 @@ export async function uploadFile(
       const length = Math.min(ATTACHMENT_CHUNK_BYTES, size - pos)
       const chunk = await readAsStringAsync(file.uri, { encoding: 'base64', position: pos, length })
       const ok = await transport.call('attachments.dataAppend', start.id, chunk)
-      if (!ok) throw new Error('Der Mac hat ein Stück des Anhangs abgelehnt.')
+      if (!ok) throw new Error(t('The Mac rejected part of the attachment.'))
       pos += length
       onProgress(size ? pos / size : 1)
     }
     if (isCancelled()) throw new Error(UPLOAD_CANCELLED)
     const done = await transport.call('attachments.dataFinish', start.id)
-    if (done.error || !done.path) throw new Error(done.error ?? 'Der Mac hat den Anhang nicht gespeichert.')
+    if (done.error || !done.path) throw new Error(done.error ?? t('The Mac did not save the attachment.'))
     onProgress(1)
     return { path: done.path, name: done.name || file.name, image: file.image }
   } catch (err) {

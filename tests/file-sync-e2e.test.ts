@@ -88,7 +88,7 @@ function scenario(mode: 'dir' | 's3'): void {
 
   async function codeFor(email: string, after: number): Promise<string> {
     for (let i = 0; i < 50; i++) {
-      const m = [...log.slice(after).matchAll(new RegExp(`Anmeldecode für ${email.replace(/\./g, '\\.')}: (\\d{6,10})`, 'g'))].pop()
+      const m = [...log.slice(after).matchAll(new RegExp(`Sign-in code for ${email.replace(/\./g, '\\.')}: (\\d{6,10})`, 'g'))].pop()
       if (m) return m[1]
       await new Promise((r) => setTimeout(r, 100))
     }
@@ -156,7 +156,7 @@ function scenario(mode: 'dir' | 's3'): void {
     proc.stderr!.on('data', (b) => (log += b))
     for (let i = 0; i < 100; i++) {
       if (await fetch(`${url}/v1/info`).then((r) => r.ok).catch(() => false)) {
-        expect(log).toContain(mode === 's3' ? 'Dateispeicher: S3' : 'Dateispeicher: Ordner')
+        expect(log).toContain(mode === 's3' ? 'File storage: S3' : 'File storage: Directory')
         return
       }
       await new Promise((r) => setTimeout(r, 100))

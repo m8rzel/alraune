@@ -3,14 +3,15 @@
 // Reine Funktionen ohne Electron, testbar.
 import type { HarnessLoginHint } from '@shared/api/harness-login'
 import type { HarnessId, HarnessInfo } from '@shared/types'
+import { t as tr } from '@shared/i18n'
 
-/** Befehl, den der Nutzer selbst im Terminal ausführt, je Harness. */
+/** Befehl, den der Nutzer selbst im Terminal ausführt, je Harness. after: englischer Quelltext, angezeigt mit t(). */
 export const LOGIN_COMMANDS: Record<HarnessId, { command: string; after: string }> = {
-  'claude-code': { command: 'claude', after: 'Im Programm „/login“ eingeben und im Browser bestätigen.' },
-  codex: { command: 'codex login', after: 'Im Browser mit deinem ChatGPT-Konto bestätigen.' },
-  gemini: { command: 'gemini', after: 'Beim ersten Start „Login with Google“ wählen und im Browser bestätigen.' },
-  opencode: { command: 'opencode auth login', after: 'Anbieter wählen und den Anweisungen folgen.' },
-  grok: { command: 'grok login', after: 'Im Browser mit deinem xAI-Konto bestätigen (ohne Browser: `grok login --device-auth`).' }
+  'claude-code': { command: 'claude', after: 'Type “/login” in the program and confirm in the browser.' },
+  codex: { command: 'codex login', after: 'Confirm in the browser with your ChatGPT account.' },
+  gemini: { command: 'gemini', after: 'On first start choose “Login with Google” and confirm in the browser.' },
+  opencode: { command: 'opencode auth login', after: 'Choose a provider and follow the instructions.' },
+  grok: { command: 'grok login', after: 'Confirm in the browser with your xAI account (without a browser: `grok login --device-auth`).' }
 }
 
 /**
@@ -20,9 +21,9 @@ export const LOGIN_COMMANDS: Record<HarnessId, { command: string; after: string 
 export function loginHintFor(h: Pick<HarnessInfo, 'id' | 'label' | 'installed' | 'loggedIn' | 'status' | 'detail'>): HarnessLoginHint | null {
   const cmd = LOGIN_COMMANDS[h.id]
   if (!cmd || !h.installed) return null
-  if (h.status === 'not_logged_in') return { harness: h.id, label: h.label, command: cmd.command, after: cmd.after, optional: false }
+  if (h.status === 'not_logged_in') return { harness: h.id, label: h.label, command: cmd.command, after: tr(cmd.after), optional: false }
   if (h.id === 'opencode' && h.status === 'connected' && h.loggedIn !== true)
-    return { harness: h.id, label: h.label, command: cmd.command, after: cmd.after, optional: true }
+    return { harness: h.id, label: h.label, command: cmd.command, after: tr(cmd.after), optional: true }
   return null
 }
 

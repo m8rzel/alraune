@@ -1,12 +1,12 @@
 #!/bin/sh
-# Wegwerf-sshd im Docker für tests/ssh-live-container.test.ts – mit eigenem Test-Schlüssel und eigener ssh-Konfiguration,
-# nie ~/.ssh oder Schlüssel des Nutzers. Lauscht nur auf 127.0.0.1:2222.
-#   sh scripts/ssh-test-rig.sh <ordner>      (z. B. ein Scratch-Ordner; wird angelegt)
-#   LEITSTAND_LIVE_SSH_RIG=<ordner> npm test -- tests/ssh-live-container.test.ts
-#   docker rm -f alraune-ssh-test             (danach aufräumen)
-# Braucht ein lokal vorhandenes Alpine-basiertes Image (Standard redis:7-alpine) und Netz für „apk add openssh“ im Container.
+# Throwaway sshd in Docker for tests/ssh-live-container.test.ts – with its own test key and its own ssh config,
+# never ~/.ssh or the user's keys. Listens on 127.0.0.1:2222 only.
+#   sh scripts/ssh-test-rig.sh <folder>      (e.g. a scratch folder; created if missing)
+#   LEITSTAND_LIVE_SSH_RIG=<folder> npm test -- tests/ssh-live-container.test.ts
+#   docker rm -f alraune-ssh-test             (clean up afterwards)
+# Needs a locally available Alpine-based image (default redis:7-alpine) and network access for "apk add openssh" in the container.
 set -eu
-DIR=${1:?Ordner angeben}
+DIR=${1:?specify a folder}
 IMAGE=${RIG_IMAGE:-redis:7-alpine}
 mkdir -p "$DIR"
 DIR=$(cd "$DIR" && pwd)
@@ -29,8 +29,8 @@ CFG
 printf '#!/bin/sh\nexec /usr/bin/ssh -F %s/config "$@"\n' "$DIR" > "$DIR/ssh"
 chmod +x "$DIR/ssh"
 for i in $(seq 1 30); do
-  if "$DIR/ssh" -o BatchMode=yes alraune-test true 2>/dev/null; then echo "Bereit: LEITSTAND_LIVE_SSH_RIG=$DIR"; exit 0; fi
+  if "$DIR/ssh" -o BatchMode=yes alraune-test true 2>/dev/null; then echo "Ready: LEITSTAND_LIVE_SSH_RIG=$DIR"; exit 0; fi
   sleep 1
 done
-echo "sshd antwortet nicht" >&2
+echo "sshd is not responding" >&2
 exit 1

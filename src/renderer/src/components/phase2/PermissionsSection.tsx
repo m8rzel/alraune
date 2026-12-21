@@ -11,27 +11,29 @@ import { ConnectorPermissions } from './ConnectorPermissions'
 import { LevelPicker } from './GlobalPermissions'
 import { AppGrants } from '../browser/AppGrants'
 import { HarnessLogo } from '../HarnessLogo'
+import { t } from '@shared/i18n'
 
 type ListKey = 'allowedDirs' | 'autoAllow' | 'alwaysAsk' | 'deny' | 'allowTools'
 
+// title, hint, placeholder: English source, translated where shown
 const LISTS: { key: ListKey; title: string; hint: string; placeholder: string; tone: string }[] = [
-  { key: 'autoAllow', title: 'Ohne Rückfrage', hint: 'Befehle, die beginnen wie das Muster. „*“ = beliebig.', placeholder: 'z. B. npm run build', tone: 'bg-[#E3F1EA] text-[#2E6B4C]' },
-  { key: 'alwaysAsk', title: 'Immer fragen', hint: 'Geht vor „ohne Rückfrage“, auch mitten im Befehl.', placeholder: 'z. B. git push', tone: 'bg-[#F6EBCF] text-[#7A5B12]' },
-  { key: 'deny', title: 'Abgelehnt', hint: 'Wird ohne Karte abgelehnt.', placeholder: 'z. B. rm -rf /', tone: 'bg-[#FBE3E1] text-[#A33A31]' },
-  { key: 'allowedDirs', title: 'Erlaubte Ordner', hint: 'Projekt- und Thread-Ordner sind immer erlaubt; außerhalb wird gefragt.', placeholder: '/Users/…/anderer-ordner', tone: 'bg-[#F3F1EC] text-[#4A4945]' },
-  { key: 'allowTools', title: 'Werkzeuge ohne Rückfrage', hint: 'Werkzeugnamen außer Shell, z. B. WebFetch.', placeholder: 'z. B. WebFetch', tone: 'bg-[#E5ECFB] text-[#3559B8]' }
+  { key: 'autoAllow', title: 'Without asking', hint: 'Commands that start like the pattern. “*” = anything.', placeholder: 'e.g. npm run build', tone: 'bg-[#E3F1EA] text-[#2E6B4C]' },
+  { key: 'alwaysAsk', title: 'Always ask', hint: 'Takes precedence over “without asking”, even in the middle of a command.', placeholder: 'e.g. git push', tone: 'bg-[#F6EBCF] text-[#7A5B12]' },
+  { key: 'deny', title: 'Denied', hint: 'Denied without a card.', placeholder: 'e.g. rm -rf /', tone: 'bg-[#FBE3E1] text-[#A33A31]' },
+  { key: 'allowedDirs', title: 'Allowed folders', hint: 'Project and thread folders are always allowed; outside of them it asks.', placeholder: '/Users/…/other-folder', tone: 'bg-[#F3F1EC] text-[#4A4945]' },
+  { key: 'allowTools', title: 'Tools without asking', hint: 'Tool names other than the shell, e.g. WebFetch.', placeholder: 'e.g. WebFetch', tone: 'bg-[#E5ECFB] text-[#3559B8]' }
 ]
 
 const NETWORK: { id: NetworkPolicy; label: string }[] = [
-  { id: 'ask', label: 'Fragen' },
-  { id: 'allow', label: 'Erlauben' },
-  { id: 'deny', label: 'Ablehnen' }
+  { id: 'ask', label: 'Ask' },
+  { id: 'allow', label: 'Allow' },
+  { id: 'deny', label: 'Deny' }
 ]
 
 const VERDICT: Record<PermissionCheck['verdict'], { label: string; cls: string }> = {
-  allow: { label: 'Ohne Rückfrage', cls: 'bg-[#E3F1EA] text-[#2E6B4C]' },
-  ask: { label: 'Rückfrage', cls: 'bg-[#F6EBCF] text-[#7A5B12]' },
-  deny: { label: 'Abgelehnt', cls: 'bg-[#FBE3E1] text-[#A33A31]' }
+  allow: { label: 'Without asking', cls: 'bg-[#E3F1EA] text-[#2E6B4C]' },
+  ask: { label: 'Asks', cls: 'bg-[#F6EBCF] text-[#7A5B12]' },
+  deny: { label: 'Denied', cls: 'bg-[#FBE3E1] text-[#A33A31]' }
 }
 
 function ListEditor({ perms, def, onSave }: { perms: ProjectPermissions; def: (typeof LISTS)[number]; onSave: (key: ListKey, list: string[]) => void }) {
@@ -45,23 +47,23 @@ function ListEditor({ perms, def, onSave }: { perms: ProjectPermissions; def: (t
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline gap-2 text-[13px]">
-        <span className="font-medium">{def.title}</span>
-        <span className="min-w-0 truncate text-xs text-muted">{def.hint}</span>
+        <span className="font-medium">{t(def.title)}</span>
+        <span className="min-w-0 truncate text-xs text-muted">{t(def.hint)}</span>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {list.map((v) => (
           <span key={v} className={cx('flex items-center gap-1 rounded-md px-2 py-[3px] font-mono text-[11.5px]', def.tone)}>
             {v}
-            <button aria-label={`${v} entfernen`} className="opacity-60 hover:opacity-100" onClick={() => onSave(def.key, list.filter((x) => x !== v))}>
+            <button aria-label={t('Remove {name}', { name: v })} className="opacity-60 hover:opacity-100" onClick={() => onSave(def.key, list.filter((x) => x !== v))}>
               <X size={11} />
             </button>
           </span>
         ))}
-        {list.length === 0 && draft === null && <span className="text-xs text-faint">keine</span>}
+        {list.length === 0 && draft === null && <span className="text-xs text-faint">{t('none')}</span>}
         {draft === null ? (
           <span className="flex gap-1">
             <button onClick={() => setDraft('')} className="flex items-center gap-1 rounded-md border border-dashed border-[#D6D3CC] px-2 py-[2px] text-xs text-muted hover:text-ink">
-              <Plus size={11} /> Muster
+              <Plus size={11} /> {t('Pattern')}
             </button>
             {def.key === 'allowedDirs' && (
               <button
@@ -71,7 +73,7 @@ function ListEditor({ perms, def, onSave }: { perms: ProjectPermissions; def: (t
                 }}
                 className="flex items-center gap-1 rounded-md border border-dashed border-[#D6D3CC] px-2 py-[2px] text-xs text-muted hover:text-ink"
               >
-                <FolderPlus size={11} /> Ordner wählen
+                <FolderPlus size={11} /> {t('Choose folder')}
               </button>
             )}
           </span>
@@ -88,7 +90,7 @@ function ListEditor({ perms, def, onSave }: { perms: ProjectPermissions; def: (t
               onBlur={add}
               onKeyDown={(e) => e.key === 'Escape' && setDraft(null)}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={def.placeholder}
+              placeholder={t(def.placeholder)}
               className="h-[24px] w-[220px] rounded-md border border-[#DEDBD4] px-2 font-mono text-[11.5px] outline-none"
             />
           </form>
@@ -126,13 +128,14 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
     }
   }
   const level = p?.levelOverride ?? global.data?.level ?? null
-  const levelLabel = PERMISSION_LEVELS.find((l) => l.id === level)?.label
+  const levelEn = PERMISSION_LEVELS.find((l) => l.id === level)?.label
+  const levelLabel = levelEn ? t(levelEn) : undefined
   const test = async () => {
     if (!probe.trim()) return setProbeRes(null)
     try {
       setProbeRes(await invoke('permissions.check', projectId, 'Bash', { command: probe.trim() }))
     } catch {
-      toast.error('Prüfung nicht möglich')
+      toast.error(t('Check not possible'))
     }
   }
 
@@ -140,26 +143,31 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
     <div className="flex flex-col gap-2.5 rounded-xl border border-line p-3.5">
       <button className="flex items-center gap-2 text-left" onClick={() => setOpen((v) => !v)}>
         <ShieldCheck size={15} className="flex-none text-muted" />
-        <span className="text-[14px] font-medium">Rechte</span>
+        <span className="text-[14px] font-medium">{t('Permissions')}</span>
         {p && (
           <span className="min-w-0 truncate text-xs text-muted">
-            {levelLabel ? `${levelLabel}${p.levelOverride ? '' : ' (global)'} · ` : ''}
-            {p.autoAllow.length} ohne Rückfrage · {p.alwaysAsk.length} immer fragen · {p.deny.length} abgelehnt · Netzwerk {NETWORK.find((n) => n.id === p.network)?.label.toLowerCase()}
+            {levelLabel ? `${p.levelOverride ? levelLabel : t('{level} (global)', { level: levelLabel })} · ` : ''}
+            {t('{auto} without asking · {ask} always ask · {deny} denied · network {network}', {
+              auto: p.autoAllow.length,
+              ask: p.alwaysAsk.length,
+              deny: p.deny.length,
+              network: t(NETWORK.find((n) => n.id === p.network)?.label ?? '').toLowerCase()
+            })}
           </span>
         )}
         <span className="ml-auto text-muted">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
       </button>
-      {perms.missing && <span className="text-xs text-muted">Rechte sind noch nicht verfügbar.</span>}
+      {perms.missing && <span className="text-xs text-muted">{t('Permissions are not available yet.')}</span>}
       {open && p && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium">Stufe für dieses Projekt</span>
+            <span className="text-[13px] font-medium">{t('Level for this project')}</span>
             <LevelPicker value={p.levelOverride ?? null} inherit={global.data?.level} onPick={(l) => void setLevel(l)} />
             {level && level !== 'ask' && (
               <span className="text-xs text-muted">
                 {level === 'free'
-                  ? 'In „Frei“ gelten nur noch „Abgelehnt“ und Netzwerk „Ablehnen“.'
-                  : 'In „Frei im Arbeitsordner“ fragt nur noch die Heikel-Liste (Einstellungen → Rechte), „Abgelehnt“, eigene „Immer fragen“-Muster und ausführungsrelevante Dateien.'}
+                  ? t('In “Unrestricted” only “Denied” and network “Deny” still apply.')
+                  : t('In “Unrestricted in the working folder” only the sensitive list (Settings → Permissions), “Denied”, your own “Always ask” patterns and execution-relevant files still ask.')}
               </span>
             )}
           </div>
@@ -167,7 +175,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
             <ListEditor key={def.key} perms={p} def={def} onSave={(key, list) => void save({ [key]: list })} />
           ))}
           <div className="flex items-center gap-2 text-[13px]">
-            <span className="font-medium">Netzwerk</span>
+            <span className="font-medium">{t('Network')}</span>
             <span className="text-xs text-muted">curl, git push, npm install, WebFetch …</span>
             <span className="ml-auto flex rounded-lg bg-[#F3F1EC] p-0.5">
               {NETWORK.map((n) => (
@@ -176,7 +184,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
                   onClick={() => n.id !== p.network && void save({ network: n.id })}
                   className={cx('h-[24px] rounded-md px-2.5 text-xs', p.network === n.id ? 'bg-white font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-muted hover:text-ink')}
                 >
-                  {n.label}
+                  {t(n.label)}
                 </button>
               ))}
             </span>
@@ -191,31 +199,31 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
             <input
               value={probe}
               onChange={(e) => setProbe(e.target.value)}
-              placeholder="Befehl testen, z. B. git push origin main"
+              placeholder={t('Test a command, e.g. git push origin main')}
               className="h-[28px] min-w-0 flex-1 rounded-lg border border-[#E3E1DB] px-2.5 font-mono text-xs outline-none focus:border-[#C9C7C1]"
             />
             <button type="submit" className="h-[28px] rounded-lg border border-[#DEDBD4] px-2.5 text-xs hover:bg-hover">
-              Prüfen
+              {t('Check')}
             </button>
           </form>
           {probeRes && (
             <div className="flex items-center gap-2 text-xs">
-              <span className={cx('rounded-md px-2 py-[2px] font-medium', VERDICT[probeRes.verdict].cls)}>{VERDICT[probeRes.verdict].label}</span>
+              <span className={cx('rounded-md px-2 py-[2px] font-medium', VERDICT[probeRes.verdict].cls)}>{t(VERDICT[probeRes.verdict].label)}</span>
               <span className="text-muted">{probeRes.reason}</span>
             </div>
           )}
           <ConnectorPermissions perms={p} onSave={(patch) => void save(patch)} />
           <div className="flex flex-col gap-1.5 border-t border-[#F0EEEA] pt-2.5">
-            <span className="text-[13px] font-medium">Websites im Browser</span>
-            <span className="text-xs text-muted">Dauerhaft erlaubt für dieses Projekt. Entziehen wirkt ab dem nächsten Browser-Fenster.</span>
-            {(grants.data ?? []).length === 0 && <span className="text-xs text-faint">Noch keine Website dauerhaft erlaubt.</span>}
+            <span className="text-[13px] font-medium">{t('Websites in the browser')}</span>
+            <span className="text-xs text-muted">{t('Always allowed for this project. Revoking applies from the next browser window.')}</span>
+            {(grants.data ?? []).length === 0 && <span className="text-xs text-faint">{t('No website always allowed yet.')}</span>}
             {(grants.data ?? []).map((g) => (
               <span key={g.site} className="flex items-center gap-2 text-xs">
                 <span className="rounded-md bg-[#F3F1EC] px-1.5 py-[1px] font-mono text-[#4A4945]">{g.site}</span>
                 <button
                   className="ml-auto text-muted hover:text-[#A33A31]"
-                  title={`${g.site} entziehen`}
-                  aria-label={`${g.site} entziehen`}
+                  title={t('Revoke {app}', { app: g.site })}
+                  aria-label={t('Revoke {app}', { app: g.site })}
                   onClick={async () => {
                     await act('browser.revokeGrant', projectId, g.site)
                     grants.reload()
@@ -229,7 +237,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
           <AppGrants projectId={projectId} />
           <div className="flex flex-col gap-1.5 border-t border-[#F0EEEA] pt-2.5">
             <button className="flex items-center gap-1.5 self-start text-[13px] font-medium" onClick={() => setShowHarness((v) => !v)}>
-              Was jede Harness davon durchsetzt
+              {t('What each harness enforces of this')}
               {showHarness ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             </button>
             {showHarness &&
@@ -239,7 +247,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
                     <HarnessLogo harness={e.harness} size={18} className="mr-1 inline-flex align-[-4px]" />
                     <b className="font-medium text-ink">{HARNESS_LABELS[e.harness]}</b>
                     <span className={cx('rounded-md px-1.5 py-[1px]', e.level === 'full' ? 'bg-[#E3F1EA] text-[#2E6B4C]' : e.level === 'partial' ? 'bg-[#F6EBCF] text-[#7A5B12]' : 'bg-[#FBE3E1] text-[#A33A31]')}>
-                      {e.level === 'full' ? 'mit Rückfrage' : e.level === 'partial' ? 'teilweise' : 'nicht durchsetzbar'}
+                      {e.level === 'full' ? t('with asking') : e.level === 'partial' ? t('partially') : t('not enforceable')}
                     </span>
                   </span>
                   {e.enforced.map((x) => (

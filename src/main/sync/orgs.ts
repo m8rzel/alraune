@@ -18,6 +18,7 @@ import { SyncHttpError } from './client'
 import { canManage } from './keyring'
 import { combineRecovery, splitRecovery, type RecoveryPart } from './org-shares'
 import { LOCAL_CODE_POLICY, newSpaceId, type ShareService } from './share'
+import { t } from '@shared/i18n'
 
 /** Rolle in der Organisation → Rolle in ihren Bereichen */
 export function spaceRoleFor(role: OrgRole): SpaceRole {
@@ -32,14 +33,14 @@ export function approverOf<M extends { role: OrgRole; identity: unknown; awaitin
 
 const orgMetaAad = (orgId: string): string => `${orgId}/meta`
 const spaceMetaAad = (spaceId: string): string => `${spaceId}/meta`
-const LOCKED_NAME = 'Organisation (wartet auf Schlüssel)'
+const LOCKED_NAME = 'Organization (waiting for key)'
 const recoveryAccountOf = (orgId: string): string => `org-recovery:${orgId}`
 
 /** Fehler rund um die Signatur des Besitzers über die Notfall-Identität (Oberfläche zeigt den Text) */
-export const RECOVERY_UNSIGNED = 'Der Notfall-Zugang ist nicht vom Besitzer signiert – dieses Gerät gibt ihm keine Schlüssel. Bitte den Besitzer, ihn neu einzurichten.'
-export const RECOVERY_BAD_SIG = 'Der Server liefert eine Notfall-Identität ohne gültige Signatur des Besitzers – abgelehnt, dieses Gerät gibt ihr keine Schlüssel.'
-export const RECOVERY_REVOKED = 'Der Server liefert eine Notfall-Identität, die inzwischen ersetzt wurde – abgelehnt, dieses Gerät gibt ihr keine Schlüssel.'
-export const RECOVERY_UNTRUSTED = 'Die Notfall-Identität ist von einem Schlüssel signiert, der hier nicht als Besitzer bestätigt ist – erst den Sicherheitscode des Besitzers vergleichen.'
+export const RECOVERY_UNSIGNED = 'The emergency access is not signed by the owner – this device won\'t give it any keys. Ask the owner to set it up again.'
+export const RECOVERY_BAD_SIG = 'The server returned an emergency identity without a valid signature from the owner – rejected, this device won\'t give it any keys.'
+export const RECOVERY_REVOKED = 'The server returned an emergency identity that has since been replaced – rejected, this device won\'t give it any keys.'
+export const RECOVERY_UNTRUSTED = 'The emergency identity is signed by a key that isn\'t confirmed as the owner here – compare the owner\'s safety code first.'
 
 /** Wörter der Kontrolle prüfen (wie SyncEngine.confirmKey) */
 export function checkWords(words: string[], check: Record<number, string>): boolean {
@@ -61,7 +62,7 @@ export class OrgService {
     // Code bestätigt: wer nur darauf gewartet hat, bekommt die Schlüssel jetzt – nicht erst bei der nächsten Wartung (bis zu 1 Minute)
     share.onVerified(() => {
       this.dirty = true
-      void this.maintain().catch((e) => console.warn('[orgs] Freigabe nach Code-Bestätigung fehlgeschlagen:', e instanceof Error ? e.message : e))
+      void this.maintain().catch((e) => console.warn('[orgs] Granting access after code confirmation failed:', e instanceof Error ? e.message : e))
     })
   }
 
@@ -79,7 +80,7 @@ export class OrgService {
   }
 
   private summary(o: OrgWire, name: string | null): OrgSummary {
-    return { id: o.id, name: name ?? LOCKED_NAME, role: o.role, tier: o.tier, memberCount: this.engine.space(o.space)?.memberCount ?? 0, locked: name === null }
+    return { id: o.id, name: name ?? t(LOCKED_NAME), role: o.role, tier: o.tier, memberCount: this.engine.space(o.space)?.memberCount ?? 0, locked: name === null }
   }
 
   async list(): Promise<OrgSummary[]> {
@@ -155,7 +156,7 @@ export class OrgService {
 
   async create(name: string): Promise<OrgSummary> {
     const n = name.trim()
-    if (!n) throw new Error('Bitte einen Namen eintragen')
+    if (!n) throw new Error(t('Please enter a name'))
     const me = await this.engine.me()
     const id = 'org_' + b64(randomBytes(12))
     const spaceId = newSpaceId()
@@ -170,7 +171,7 @@ export class OrgService {
 
   async rename(orgId: string, name: string): Promise<OrgSummary> {
     const n = name.trim()
-    if (!n) throw new Error('Bitte einen Namen eintragen')
+    if (!n) throw new Error(t('Please enter a name'))
     const d = await this.detailWire(orgId)
     const meta = await sealJson(await this.engine.spaceKey(d.space), { name: n }, orgMetaAad(orgId))
     const o = await this.api().req<OrgWire>('PATCH', `/v1/orgs/${encodeURIComponent(orgId)}`, { meta })
@@ -192,7 +193,7 @@ export class OrgService {
 
   async setPolicies(orgId: string, p: AppOrgPolicies): Promise<OrgDetail> {
     let allowedHarnesses: string[] | null = normalizeAllowed(p.allowedHarnesses)
-    if (allowedHarnesses && allowedHarnesses.length === 0) throw new Error('Mindestens eine Harness muss erlaubt bleiben')
+    if (allowedHarnesses && allowedHarnesses.length === 0) throw new Error(t('At least one harness must stay allowed'))
     // Kennungen, die diese App-Version nicht kennt (neuere Harnesses), bleiben erhalten statt still zu verschwinden
     if (allowedHarnesses) {
       const raw = (await this.detailWire(orgId)).policies.allowedHarnesses ?? []
@@ -200,14 +201,14 @@ export class OrgService {
       allowedHarnesses = [...allowedHarnesses, ...raw.filter((h) => !known.has(h))]
     }
     const artifactConnectors = parseLivePolicy(p.artifactConnectors)
-    if (!artifactConnectors) throw new Error('Ungültige Angabe zu den Connectors in Live-Seiten (Hosts wie mcp.example.com oder *.example.com)')
+    if (!artifactConnectors) throw new Error(t('Invalid connector setting for live pages (hosts like mcp.example.com or *.example.com)'))
     const policies = { requireSafetyCode: !!p.requireSafetyCode, allowLinks: !!p.allowLinks, allowExternalSharing: !!p.allowExternalSharing, allowedHarnesses, artifactConnectors }
     try {
       await this.api().req('PATCH', `/v1/orgs/${encodeURIComponent(orgId)}`, { policies })
     } catch (e) {
       // Server ohne die Stufe „ohne Nachfrage“ (älter als die App): verständlich melden statt seiner Fehlermeldung
       if (artifactConnectors.mode === 'auto' && e instanceof SyncHttpError && e.status === 400)
-        throw new Error('Der Server kennt „Lesen und ändern ohne Nachfrage“ noch nicht – bitte nach dem nächsten Server-Update erneut wählen')
+        throw new Error(t('The server doesn\'t support “Read and change without asking” yet – please choose it again after the next server update'))
       throw e
     }
     await this.list().catch(() => undefined)
@@ -218,7 +219,7 @@ export class OrgService {
 
   async invite(orgId: string, email: string, role: OrgRole): Promise<OrgDetail> {
     const e = email.trim()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error('Bitte eine gültige E-Mail-Adresse eintragen')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error(t('Please enter a valid email address'))
     await this.api().req('POST', `/v1/orgs/${encodeURIComponent(orgId)}/invites`, { email: e, role })
     this.emit()
     return this.get(orgId)
@@ -251,7 +252,7 @@ export class OrgService {
     const m = d.members.find((x) => x.account === account)
     const codeOk = !!m?.identity && (!this.requireCode(orgId, d.policies) || this.engine.verified()[account]?.signPublic === m.identity.signPublic)
     if (m?.identity && codeOk && !m.awaitingKeys && canManage(this.engine.space(d.space)?.role)) {
-      await this.share.grant(d.space, account, spaceRoleFor(role), m.identity).catch((e) => console.warn('[orgs] Rolle im Bereich nicht nachgezogen:', e instanceof Error ? e.message : e))
+      await this.share.grant(d.space, account, spaceRoleFor(role), m.identity).catch((e) => console.warn('[orgs] Role in space not updated:', e instanceof Error ? e.message : e))
     }
     this.emit()
     return this.get(orgId)
@@ -264,7 +265,7 @@ export class OrgService {
     await this.engine.refreshSpaces()
     for (const sid of [d.space, ...d.teams.map((t) => t.space)]) {
       if (!canManage(this.engine.space(sid)?.role)) continue
-      await this.engine.run(() => this.share.rotate(sid)).catch((e) => console.warn('[orgs] Schlüsselwechsel verschoben:', e instanceof Error ? e.message : e))
+      await this.engine.run(() => this.share.rotate(sid)).catch((e) => console.warn('[orgs] Key rotation postponed:', e instanceof Error ? e.message : e))
     }
     this.emit()
     return this.get(orgId)
@@ -293,7 +294,7 @@ export class OrgService {
   async leave(orgId: string): Promise<boolean> {
     const me = await this.engine.me()
     const d = await this.detailWire(orgId)
-    if (d.role === 'owner' && d.members.filter((m) => m.role === 'owner').length <= 1) throw new Error('Als einziger Besitzer bitte erst jemand anderem die Rolle Besitzer geben')
+    if (d.role === 'owner' && d.members.filter((m) => m.role === 'owner').length <= 1) throw new Error(t('As the only owner, please make someone else an owner first'))
     await this.api().req('DELETE', `/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(me.account)}`)
     // Projekte bleiben lokal als Kopie
     for (const sid of [d.space, ...d.teams.map((t) => t.space)]) for (const r of this.engine.objectRowsIn(sid)) this.engine.forgetObject(r.object_id)
@@ -304,7 +305,7 @@ export class OrgService {
 
   async createTeam(orgId: string, name: string): Promise<OrgDetail> {
     const n = name.trim()
-    if (!n) throw new Error('Bitte einen Namen eintragen')
+    if (!n) throw new Error(t('Please enter a name'))
     const me = await this.engine.me()
     const id = newSpaceId()
     const key = await newKey()
@@ -313,7 +314,7 @@ export class OrgService {
     await this.api().req('POST', `/v1/orgs/${encodeURIComponent(orgId)}/teams`, { space: { id, sealedKey, meta } })
     await this.share.adoptOwnSpace(id, key, sealedKey)
     // Notfall-Zugang ist Mitglied aller Bereiche der Organisation
-    await this.grantRecovery(orgId, [id]).catch((e) => console.warn('[orgs] Notfall-Zugang nicht ins Team aufgenommen:', e instanceof Error ? e.message : e))
+    await this.grantRecovery(orgId, [id]).catch((e) => console.warn('[orgs] Emergency access not added to the team:', e instanceof Error ? e.message : e))
     this.emit()
     return this.get(orgId)
   }
@@ -327,18 +328,18 @@ export class OrgService {
 
   async setTeamMember(orgId: string, teamId: string, account: string, on: boolean): Promise<OrgDetail> {
     const d = await this.detailWire(orgId)
-    if (!d.teams.some((t) => t.space === teamId)) throw new Error('Team nicht gefunden')
+    if (!d.teams.some((t) => t.space === teamId)) throw new Error(t('Team not found'))
     const m = d.members.find((x) => x.account === account)
-    if (!m) throw new Error('Nur Mitglieder der Organisation können in ein Team')
+    if (!m) throw new Error(t('Only members of the organization can join a team'))
     if (on) {
-      if (!m.identity) throw new Error('Diese Person hat noch keinen Schlüssel')
+      if (!m.identity) throw new Error(t('This person doesn\'t have a key yet'))
       if (this.requireCode(orgId, d.policies) && this.engine.verified()[account]?.signPublic !== m.identity.signPublic) {
-        throw new Error('Die Organisation verlangt, vorher den Sicherheitscode zu vergleichen')
+        throw new Error(t('The organization requires comparing the safety code first'))
       }
       await this.share.grant(teamId, account, spaceRoleFor(m.role), m.identity)
     } else {
       await this.api().req('DELETE', `/v1/spaces/${encodeURIComponent(teamId)}/members/${encodeURIComponent(account)}`)
-      await this.engine.run(() => this.share.rotate(teamId)).catch((e) => console.warn('[orgs] Schlüsselwechsel verschoben:', e instanceof Error ? e.message : e))
+      await this.engine.run(() => this.share.rotate(teamId)).catch((e) => console.warn('[orgs] Key rotation postponed:', e instanceof Error ? e.message : e))
     }
     this.emit()
     return this.get(orgId)
@@ -350,7 +351,7 @@ export class OrgService {
     if (orgId === null) target = await this.engine.privateSpaceId()
     else {
       const d = await this.detailWire(orgId)
-      if (teamId && !d.teams.some((t) => t.space === teamId)) throw new Error('Team nicht gefunden')
+      if (teamId && !d.teams.some((t) => t.space === teamId)) throw new Error(t('Team not found'))
       target = teamId ?? d.space
     }
     await this.engine.ensureObject(projectId)
@@ -358,8 +359,8 @@ export class OrgService {
       await this.engine.refreshSpaces()
       const row = this.engine.objectRow(projectId)!
       const from = this.engine.space(row.space_id)
-      if (from && from.kind !== 'private' && !canManage(from.role)) throw new Error('Nur Besitzer und Admins können das Projekt verschieben')
-      if (!canManage(this.engine.space(target)?.role) && this.engine.space(target)?.kind !== 'private') throw new Error('Dafür fehlen in der Organisation die Rechte')
+      if (from && from.kind !== 'private' && !canManage(from.role)) throw new Error(t('Only owners and admins can move the project'))
+      if (!canManage(this.engine.space(target)?.role) && this.engine.space(target)?.kind !== 'private') throw new Error(t('You don\'t have the rights for this in the organization'))
       await this.share.moveObject(row, target)
     })
     await this.list().catch(() => undefined)
@@ -371,7 +372,7 @@ export class OrgService {
 
   async createRecovery(orgId: string): Promise<{ words: string[] }> {
     const d = await this.detailWire(orgId)
-    if (d.role !== 'owner') throw new Error('Nur Besitzer richten den Notfall-Zugang ein')
+    if (d.role !== 'owner') throw new Error(t('Only owners can set up emergency access'))
     this.cancelRecovery()
     const r = await createRecovery()
     this.recovery = { orgId, entropy: r.entropy, words: r.words, parts: null }
@@ -396,7 +397,7 @@ export class OrgService {
   /** Während des Einrichtens: die Wörter in 3 Teile aufteilen (2 genügen), z. B. für drei Admins */
   async splitRecovery(orgId: string): Promise<{ parts: RecoveryPart[] }> {
     const r = this.recovery
-    if (!r || r.orgId !== orgId) throw new Error('Bitte den Notfall-Zugang neu erzeugen')
+    if (!r || r.orgId !== orgId) throw new Error(t('Please create the emergency access again'))
     r.parts ??= await splitRecovery(r.entropy)
     return { parts: r.parts }
   }
@@ -404,10 +405,10 @@ export class OrgService {
   /** Kontrolle: ohne `part` gegen die 24 Wörter, sonst gegen die Wörter dieses Teils */
   async confirmRecovery(orgId: string, check: Record<number, string>, part?: number): Promise<OrgDetail> {
     const r = this.recovery
-    if (!r || r.orgId !== orgId) throw new Error('Bitte den Notfall-Zugang neu erzeugen')
+    if (!r || r.orgId !== orgId) throw new Error(t('Please create the emergency access again'))
     const expected = part === undefined ? r.words.split(' ') : r.parts?.[part]?.words
-    if (!expected) throw new Error('Diesen Teil gibt es nicht')
-    if (!checkWords(expected, check)) throw new Error('Die Wörter stimmen nicht – bitte noch einmal vergleichen')
+    if (!expected) throw new Error(t('This part doesn\'t exist'))
+    if (!checkWords(expected, check)) throw new Error(t('The words don\'t match – please compare again'))
     const id = await deriveIdentity(r.entropy)
     try {
       const pub = { id: await identityId(id.signPublic), boxPublic: b64(id.boxPublic), signPublic: b64(id.signPublic) }
@@ -435,7 +436,7 @@ export class OrgService {
    * Der Server sieht dabei nur versiegelte Schlüssel und Signaturen.
    */
   async restoreRecovery(orgId: string, parts: { tag: number; words: string }[]): Promise<{ words: string[]; regained: { spaces: number; projects: number } }> {
-    return this.restoreWith(orgId, () => combineRecovery(parts), 'Die Teile passen nicht zum Notfall-Zugang dieser Organisation – andere Teile oder Kennziffern prüfen')
+    return this.restoreWith(orgId, () => combineRecovery(parts), t('The parts don\'t match this organization\'s emergency access – check other parts or code numbers'))
   }
 
   /** Wie restoreRecovery, aber mit den 24 Notfall-Wörtern am Stück (Notfall-Zugang ohne Aufteilen verwahrt) */
@@ -446,18 +447,18 @@ export class OrgService {
         try {
           return recoveryToEntropy(words)
         } catch {
-          throw new Error('Die Wörter passen nicht zusammen – bitte Tippfehler prüfen')
+          throw new Error(t('The words don\'t fit together – please check for typos'))
         }
       },
-      'Diese Wörter gehören nicht zum Notfall-Zugang dieser Organisation – vielleicht ein älterer Stand oder die Wörter eines Teils?'
+      t('These words don\'t belong to this organization\'s emergency access – maybe an older version or the words of a part?')
     )
   }
 
   private async restoreWith(orgId: string, entropyOf: () => Promise<Uint8Array>, mismatch: string): Promise<{ words: string[]; regained: { spaces: number; projects: number } }> {
     const d = await this.detailWire(orgId)
     const registered = d.recovery?.identity
-    if (!d.hasRecovery || !registered) throw new Error('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
-    if (d.role === 'member') throw new Error('Den Notfall-Zugang nutzen nur Besitzer und Admins der Organisation')
+    if (!d.hasRecovery || !registered) throw new Error(t('No emergency access is set up for this organization'))
+    if (d.role === 'member') throw new Error(t('Only the organization\'s owners and admins can use the emergency access'))
     const entropy = await entropyOf()
     let id: Identity | null = null
     try {
@@ -508,13 +509,13 @@ export class OrgService {
       grants.push({ space: s.space, grant: await signGrant(me.identity, { space: s.space, account: me.account, role: spaceRoleFor(d.role), keyVersion: s.keyVersion, sealedKey }) })
       keys.push({ space: s.space, version: s.keyVersion, key })
     }
-    if (!grants.length && !kept.length) throw new Error('Mit dem Notfall-Zugang ließ sich kein Bereich der Organisation öffnen – die Notfall-Identität hat dort noch keine Schlüssel')
+    if (!grants.length && !kept.length) throw new Error(t('The emergency access couldn\'t open any space of the organization – the emergency identity doesn\'t have keys there yet'))
     if (grants.length) await this.api().req('POST', `${path}/claim`, { ...(await proof()), grants })
     for (const k of keys) this.engine.rememberSpaceKey(k.space, k.version, k.key)
     // Selbst aus den Wörtern abgeleitet: ab jetzt auf diesem Gerät bekannt (Schlüsselwechsel, neue Teams)
     this.share.replaceRecoveryIdentity(account, recPub)
     await this.engine.refreshSpaces()
-    await this.engine.syncNow().catch((e) => console.warn('[orgs] Abgleich nach dem Notfall-Zugang:', e instanceof Error ? e.message : e))
+    await this.engine.syncNow().catch((e) => console.warn('[orgs] Sync after emergency access:', e instanceof Error ? e.message : e))
     this.dirty = true
     this.emit()
     const spaces = [...keys.map((k) => k.space), ...kept]
@@ -529,20 +530,20 @@ export class OrgService {
    */
   async trustedRecovery(d: OrgDetailWire): Promise<PublicIdentityWire> {
     const rec = d.recovery
-    if (!d.hasRecovery || !rec) throw new Error('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
+    if (!d.hasRecovery || !rec) throw new Error(t('No emergency access is set up for this organization'))
     const account = recoveryAccountOf(d.id)
-    if ((await identityId(unb64(rec.identity.signPublic)).catch(() => '')) !== rec.identity.id) throw new Error(RECOVERY_BAD_SIG)
+    if ((await identityId(unb64(rec.identity.signPublic)).catch(() => '')) !== rec.identity.id) throw new Error(t(RECOVERY_BAD_SIG))
     const kn = this.share.knownKey(account)
     if (kn && kn.signPublic === rec.identity.signPublic && kn.boxPublic === rec.identity.boxPublic) return rec.identity
     // Eine hier schon ersetzte Identität kommt nie zurück (alte Bestätigung des Besitzers aus einem Server-Stand von früher)
-    if (this.share.recoveryRevoked(account).includes(rec.identity.signPublic)) throw new Error(RECOVERY_REVOKED)
-    if (!rec.endorsement) throw new Error(RECOVERY_UNSIGNED)
-    if (!(await verifyRecoveryEndorsement(rec.endorsement, d.id, rec.identity))) throw new Error(RECOVERY_BAD_SIG)
+    if (this.share.recoveryRevoked(account).includes(rec.identity.signPublic)) throw new Error(t(RECOVERY_REVOKED))
+    if (!rec.endorsement) throw new Error(t(RECOVERY_UNSIGNED))
+    if (!(await verifyRecoveryEndorsement(rec.endorsement, d.id, rec.identity))) throw new Error(t(RECOVERY_BAD_SIG))
     const by = rec.endorsement.bySign
     const me = await this.engine.me()
     const self = b64(me.identity.signPublic) === by
     const owner = d.members.find((m) => m.role === 'owner' && m.identity?.signPublic === by && m.identity.id === rec.endorsement!.by)
-    if (!self && !(owner && this.share.trustsSigner(owner.account, by, d.space))) throw new Error(RECOVERY_UNTRUSTED)
+    if (!self && !(owner && this.share.trustsSigner(owner.account, by, d.space))) throw new Error(t(RECOVERY_UNTRUSTED))
     this.share.replaceRecoveryIdentity(account, rec.identity)
     return rec.identity
   }
@@ -584,7 +585,7 @@ export class OrgService {
           await this.share.grant(d.space, m.account, spaceRoleFor(m.role), m.identity)
           changed = true
         } catch (e) {
-          console.warn('[orgs] Freigabe an wartendes Mitglied fehlgeschlagen:', e instanceof Error ? e.message : e)
+          console.warn('[orgs] Granting access to a waiting member failed:', e instanceof Error ? e.message : e)
         }
       }
     }

@@ -9,6 +9,7 @@ import { SKILL_NAME_RE, type ConnectorPick, type SkillCandidate, type SkillInput
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { nowIso } from '../db/db'
+import { t } from '@shared/i18n'
 
 const db = () => getRepo().db
 export { SKILL_NAME_RE }
@@ -93,7 +94,7 @@ export function buildSkillMd(name: string, description: string, body: string, ex
 
 function row(name: string): Row {
   const r = db().prepare('SELECT * FROM hub_skills WHERE name = ?').get(name) as Row | undefined
-  if (!r) throw new Error('Skill nicht gefunden')
+  if (!r) throw new Error(t('Skill not found'))
   return r
 }
 
@@ -167,9 +168,9 @@ export function getSkill(name: string): SkillView & { body: string } {
 }
 
 function validate(input: SkillInput): void {
-  if (!SKILL_NAME_RE.test(input.name)) throw new Error('Name: nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen')
-  if (!input.description.trim()) throw new Error('Beschreibung fehlt – sie entscheidet, wann die Harness den Skill benutzt')
-  if (input.description.length > MAX_DESCRIPTION) throw new Error(`Beschreibung höchstens ${MAX_DESCRIPTION} Zeichen`)
+  if (!SKILL_NAME_RE.test(input.name)) throw new Error(t('Name: only lowercase letters, digits and hyphens, at most 64 characters'))
+  if (!input.description.trim()) throw new Error(t('Description missing: it decides when the harness uses the skill'))
+  if (input.description.length > MAX_DESCRIPTION) throw new Error(t('Description at most {max} characters', { max: MAX_DESCRIPTION }))
 }
 
 /** Abwahl in Threads, Entwürfen und beim Koordinator folgt dem neuen Namen. */
@@ -186,8 +187,8 @@ export function saveSkill(input: SkillInput): SkillView {
   validate(input)
   const now = nowIso()
   const prev = input.originalName ? (db().prepare('SELECT * FROM hub_skills WHERE name = ?').get(input.originalName) as Row | undefined) : undefined
-  if (input.originalName && !prev) throw new Error('Skill nicht gefunden')
-  if ((!prev || input.name !== prev.name) && db().prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(input.name)) throw new Error(`Es gibt schon einen Skill „${input.name}“`)
+  if (input.originalName && !prev) throw new Error(t('Skill not found'))
+  if ((!prev || input.name !== prev.name) && db().prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(input.name)) throw new Error(t('A skill “{name}” already exists', { name: input.name }))
   mkdirSync(skillsRoot(), { recursive: true })
   if (prev && input.name !== prev.name) {
     if (existsSync(skillDir(prev.name))) renameSync(skillDir(prev.name), skillDir(input.name))
@@ -240,7 +241,7 @@ export function deleteSkill(name: string): void {
 export function skillSourceDirs(home = homedir()): { label: string; dir: string }[] {
   return [
     { label: 'Claude Code', dir: join(home, '.claude', 'skills') },
-    { label: 'Agent Skills (Codex u. a.)', dir: join(home, '.agents', 'skills') },
+    { label: t('Agent Skills (Codex and others)'), dir: join(home, '.agents', 'skills') },
     { label: 'Codex', dir: join(home, '.codex', 'skills') },
     { label: 'Gemini CLI', dir: join(home, '.gemini', 'skills') },
     { label: 'OpenCode', dir: join(home, '.config', 'opencode', 'skills') },
@@ -289,13 +290,13 @@ export function scanSkillSources(home = homedir()): SkillCandidate[] {
         description: p.description.replace(/\s+/g, ' ').trim().slice(0, MAX_DESCRIPTION),
         exists: have.has(name),
         problem: !SKILL_NAME_RE.test(name)
-          ? 'Name entspricht nicht dem Skill-Format'
+          ? t('Name does not match the skill format')
           : !p.description
-            ? 'SKILL.md ohne Beschreibung'
+            ? t('SKILL.md without description')
             : dupe
-              ? `gleicher Name wie in ${dupe.source}`
+              ? t('same name as in {source}', { source: dupe.source })
               : dirSize(dir) > MAX_SKILL_BYTES
-                ? 'größer als 64 MB'
+                ? t('larger than 64 MB')
                 : null
       })
     }
@@ -340,8 +341,8 @@ export function importSkills(paths: string[], home = homedir()): { imported: Ski
 
 /** Skill aus einem fertigen Ordner übernehmen (z. B. aus einer Quelle). Verknüpfungen und .git bleiben draußen. */
 export function addSkillFromDir(from: string, name: string, description: string, source: string, copy: (from: string, to: string) => void): SkillView {
-  if (!SKILL_NAME_RE.test(name)) throw new Error(`„${name}“ ist kein gültiger Skill-Name`)
-  if (db().prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(name) || existsSync(skillDir(name))) throw new Error(`Es gibt schon einen Skill „${name}“`)
+  if (!SKILL_NAME_RE.test(name)) throw new Error(t('“{name}” is not a valid skill name', { name }))
+  if (db().prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(name) || existsSync(skillDir(name))) throw new Error(t('A skill “{name}” already exists', { name }))
   mkdirSync(skillsRoot(), { recursive: true })
   try {
     copy(from, skillDir(name))
@@ -378,7 +379,7 @@ export function setSkillsCoordinatorHarnessResolver(fn: (projectId: string) => s
 }
 
 export function skillsForPick(pick: ConnectorPick): SkillPickItem[] {
-  if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error('Thread nicht gefunden')
+  if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error(t('Thread not found'))
   const off = offList(pick)
   const harness = pickHarness(pick)
   return (db().prepare('SELECT * FROM hub_skills WHERE enabled = 1 ORDER BY name').all() as Row[]).map((r) => {
@@ -388,11 +389,11 @@ export function skillsForPick(pick: ConnectorPick): SkillPickItem[] {
       description: r.description,
       on: !off.includes(r.name),
       unavailable: v.missing
-        ? 'SKILL.md fehlt'
+        ? t('SKILL.md missing')
         : pick.kind === 'coordinator' && harness && COORDINATOR_NO_SKILLS.has(harness)
-          ? 'Der OpenCode-Koordinator liest keine Dateien außerhalb des Projekts'
+          ? t('The OpenCode coordinator does not read files outside the project')
           : harness && v.offHarnesses.includes(harness)
-            ? 'Für diese Harness abgeschaltet'
+            ? t('Turned off for this harness')
             : null,
       tokens: v.tokens
     }
@@ -401,8 +402,8 @@ export function skillsForPick(pick: ConnectorPick): SkillPickItem[] {
 
 export function setSkillInPick(pick: ConnectorPick, name: string, on: boolean): SkillPickItem[] {
   row(name)
-  if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error('Thread nicht gefunden')
-  if (pick.kind !== 'thread' && !getRepo().getProject(pick.projectId) && pick.projectId !== INBOX_PROJECT_ID) throw new Error('Projekt nicht gefunden')
+  if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error(t('Thread not found'))
+  if (pick.kind !== 'thread' && !getRepo().getProject(pick.projectId) && pick.projectId !== INBOX_PROJECT_ID) throw new Error(t('Project not found'))
   const s = new Set(offList(pick))
   if (on) s.delete(name)
   else s.add(name)
@@ -431,10 +432,10 @@ export function activeSkills(pick: ConnectorPick, harness: string): SkillRef[] {
 /** Übersicht für Harnesses ohne native Skill-Unterstützung in Leitstand (alles außer Claude Code). */
 export function skillsContextNote(skills: SkillRef[]): string {
   if (!skills.length) return ''
-  const lines = skills.map((s) => `- ${s.name}: ${s.description.replace(/\s+/g, ' ')} (Anleitung: ${join(s.dir, 'SKILL.md')})`)
+  const lines = skills.map((s) => `- ${s.name}: ${s.description.replace(/\s+/g, ' ')} (instructions: ${join(s.dir, 'SKILL.md')})`)
   return [
     '## Skills',
-    'Für diese Aufgaben gibt es Anleitungen. Passt eine Aufgabe zu einem Skill, lies zuerst seine SKILL.md (vollständig) und folge ihr; weitere Dateien im selben Ordner nur bei Bedarf.',
+    'There are instructions for these tasks. If a task matches a skill, first read its SKILL.md (in full) and follow it; read other files in the same folder only when needed.',
     ...lines
   ].join('\n')
 }

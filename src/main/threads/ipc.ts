@@ -13,6 +13,7 @@ import { deleteThread } from './delete-thread'
 import { dismissInterrupted, interruptedNotice, resumeInterrupted } from './interrupted'
 import { prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
 import { closePty, openPty, resizePty, writePty } from './pty'
+import { t as tr } from '@shared/i18n'
 
 /** Titel nur zur Anzeige ohne Markdown – ältere Threads tragen ihn noch so in der Datenbank, die bleibt unverändert */
 const shown = (t: Thread): Thread => ({ ...t, title: displayTitle(t.title) })
@@ -29,7 +30,7 @@ export function registerThreadIpc(): void {
   handle('threads.get', (threadId): ThreadDetail => {
     const repo = getRepo()
     const thread = repo.getThread(threadId)
-    if (!thread) throw new Error('Thread nicht gefunden')
+    if (!thread) throw new Error(tr('Thread not found'))
     return {
       thread: shown(thread),
       messages: repo.listMessages(thread.projectId, threadId, 5000),
@@ -64,7 +65,7 @@ export function registerThreadIpc(): void {
   handle('threads.setReminder', (threadId, at) => {
     const repo = getRepo()
     const cur = repo.getThread(threadId)
-    if (!cur) throw new Error('Thread nicht gefunden')
+    if (!cur) throw new Error(tr('Thread not found'))
     assertThreadUnlocked(threadId)
     const t = repo.updateThread(threadId, at ? { reminderAt: at, status: 'reminder' } : { reminderAt: null, status: cur.status === 'reminder' ? 'review' : cur.status })
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })

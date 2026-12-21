@@ -1,6 +1,7 @@
 // Harness, Modell und Aufwand zusammen wählen – Koordinator (Projekt, globaler Standard) und neuer Thread.
 // Wählbar ist jede installierte Harness; nicht angemeldete zeigen den Login-Befehl, Einschränkungen stehen als Hinweis.
 import { EFFORT_LABELS, HARNESS_EFFORTS } from '@shared/api/phase2'
+import { t } from '@shared/i18n'
 import type { HarnessId } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
 import { useApi } from '../lib/api'
@@ -46,14 +47,14 @@ export function HarnessModelEffortFields({
         <div className="flex gap-2">
           <div className="min-w-0 flex-1">
             <Select
-              label="Modell"
+              label={t('Model')}
               value={models.includes(value.model) ? value.model : ''}
               onChange={(m) => onChange({ ...value, model: m })}
-              options={[{ value: '', label: 'Standard der CLI' }, ...models.map((m) => ({ value: m, label: m, icon: modelBrand(m, h) ? <BrandSvg id={modelBrand(m, h)!} size={13} /> : undefined }))]}
+              options={[{ value: '', label: t('CLI default') }, ...models.map((m) => ({ value: m, label: m, icon: modelBrand(m, h) ? <BrandSvg id={modelBrand(m, h)!} size={13} /> : undefined }))]}
             />
           </div>
           <div className="w-[170px] flex-none">
-            <input aria-label="Anderes Modell" className={cx(inputCls, 'font-mono text-xs')} placeholder="eigenes Modell" value={models.includes(value.model) ? '' : value.model} onChange={(e) => onChange({ ...value, model: e.target.value })} />
+            <input aria-label={t('Other model')} className={cx(inputCls, 'font-mono text-xs')} placeholder={t('custom model')} value={models.includes(value.model) ? '' : value.model} onChange={(e) => onChange({ ...value, model: e.target.value })} />
           </div>
         </div>
       )}
@@ -68,12 +69,12 @@ export function HarnessModelEffortFields({
                 onClick={() => onChange({ ...value, effort: e })}
                 className={cx('h-[26px] flex-1 rounded-md text-xs', value.effort === e ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-muted hover:text-ink')}
               >
-                {e ? (EFFORT_LABELS[e] ?? e) : 'Standard'}
+                {e ? (EFFORT_LABELS[e] ? t(EFFORT_LABELS[e]) : e) : t('Default')}
               </button>
             ))}
           </div>
         ) : (
-          <div className="text-xs text-faint">Diese Harness kennt keine Aufwand-Option.</div>
+          <div className="text-xs text-faint">{t('This harness has no effort option.')}</div>
         ))}
     </div>
   )

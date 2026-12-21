@@ -7,6 +7,7 @@
 import type { RemoteHarnessStatus } from '@shared/api/locations'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { availabilityFromInfos, type HarnessAvailability } from './router'
+import { t } from '@shared/i18n'
 
 declare global {
   interface ImportMeta {
@@ -37,11 +38,11 @@ export function availabilityForLocation(av: HarnessAvailability, location: strin
   // SSH: zuletzt am Ziel geprüfter Stand (installiert/angemeldet) ersetzt den lokalen; Limits bleiben (gelten je Konto)
   for (const r of remote ?? []) {
     if (av[r.harness]?.reason === 'limit') continue
-    if (!r.installed) out[r.harness] = { available: false, reason: 'not_installed', detail: r.detail ?? 'am Ziel nicht installiert' }
-    else if (r.loggedIn === false) out[r.harness] = { available: false, reason: 'not_logged_in', detail: r.detail ?? 'am Ziel nicht angemeldet' }
+    if (!r.installed) out[r.harness] = { available: false, reason: 'not_installed', detail: r.detail ?? t('not installed on the target') }
+    else if (r.loggedIn === false) out[r.harness] = { available: false, reason: 'not_logged_in', detail: r.detail ?? t('not signed in on the target') }
     else out[r.harness] = { available: true }
   }
-  for (const h of LOCAL_ONLY_HARNESSES) out[h] = { available: false, reason: 'error', detail: 'läuft bisher nur lokal' }
+  for (const h of LOCAL_ONLY_HARNESSES) out[h] = { available: false, reason: 'error', detail: t('only runs locally so far') }
   return out
 }
 
@@ -92,7 +93,7 @@ export async function getHarnessAvailability(): Promise<HarnessAvailability> {
   try {
     infos = provider ? await provider() : await fromRegistry()
   } catch (err) {
-    console.warn('[routing] Harness-Verfügbarkeit nicht lesbar, nehme alle als verfügbar an:', err)
+    console.warn('[routing] Harness availability not readable, assuming all are available:', err)
   }
   return availabilityFromInfos(infos ?? [], limitedNow())
 }

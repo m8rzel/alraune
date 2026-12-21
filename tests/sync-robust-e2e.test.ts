@@ -11,7 +11,7 @@ import { joinAttachments } from '@shared/attachments'
 import { openDatabase } from '../src/main/db/db'
 import { Repo } from '../src/main/db/repo'
 import { SyncEngine } from '../src/main/sync/engine'
-import { NO_SPACE_MESSAGE } from '../src/main/sync/disk'
+import { noSpaceMessage } from '../src/main/sync/disk'
 import { s3Backend } from '../src/main/sync/storage/s3'
 import { DeviceStore } from '../src/main/sync/storage/store'
 import { setVaultCipher, testVaultCipher, vaultSet } from '../src/main/sync/vault'
@@ -318,7 +318,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     const pages = (B.repo.db.pragma('page_count', { simple: true }) as number) + 8
     B.repo.db.pragma(`max_page_count = ${pages}`)
     await b.syncNow()
-    expect(b.status().error).toBe(NO_SPACE_MESSAGE)
+    expect(b.status().error).toBe(noSpaceMessage())
     expect(B.repo.db.pragma('integrity_check', { simple: true })).toBe('ok')
     expect(count(B, 'SELECT COUNT(*) AS n FROM messages')).toBeLessThan(total)
 
@@ -329,7 +329,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     vi.stubEnv('LEITSTAND_TEST_DISK_FULL', flag)
     try {
       await b.syncNow()
-      expect(b.status().error).toBe(NO_SPACE_MESSAGE)
+      expect(b.status().error).toBe(noSpaceMessage())
       expect(count(B, 'SELECT COUNT(*) AS n FROM messages')).toBe(total)
       expect(filesLocal(B, fm.id)).toEqual([])
       // wartet weiter (nicht „fehlgeschlagen“), keine fertige Datei am Ziel
@@ -473,7 +473,7 @@ describe('Robustheit „Nur Speicher“ (Ordner)', () => {
     try {
       const m = a.d.repo.addMessage({ projectId: p, threadId: t, role: 'user', content: 'Während die Platte voll ist' })
       await a.e.syncNow()
-      expect(a.e.status().error).toBe(NO_SPACE_MESSAGE)
+      expect(a.e.status().error).toBe(noSpaceMessage())
       // Schreiben ist atomar: keine liegengebliebenen Temp-Dateien (sie belegten den knappen Platz)
       expect(walk(folder).filter((f) => /\/\.tmp-/.test(f))).toEqual([])
       rmSync(flag)

@@ -2,6 +2,7 @@
 // Pfade wie Firestore/Claudes db: <sammlung>/<id>[/<sammlung>/<id>…]. Regeln stehen im Manifest je Sammlungspfad, in dem
 // jede Dokument-ID durch * ersetzt ist (z. B. "raeume/*/nachrichten"); fehlt eine Regel, gilt "*" bzw. der Standard.
 import type { StoreLevel, StoreQuery, StoreRecord, StoreRule } from '@shared/api/runtime'
+import { t } from '@shared/i18n'
 
 export const STORE_LIMITS = {
   maxRecordBytes: 64 * 1024,
@@ -27,19 +28,19 @@ export class StoreError extends Error {
 
 /** Sammlungspfad (ungerade Anzahl Segmente) prüfen. */
 export function checkCollection(path: unknown): string {
-  if (typeof path !== 'string') throw new StoreError('invalid_request', 'Sammlung fehlt')
+  if (typeof path !== 'string') throw new StoreError('invalid_request', t('Collection missing'))
   const segs = path.split('/')
   if (segs.length % 2 !== 1 || segs.length > STORE_LIMITS.maxDepth * 2 - 1 || !segs.every((s) => SEG_RE.test(s)))
-    throw new StoreError('invalid_request', `Ungültige Sammlung „${path.slice(0, 80)}“ (Buchstaben, Ziffern, - und _, höchstens 64 Zeichen je Teil)`)
+    throw new StoreError('invalid_request', t('Invalid collection “{path}” (letters, digits, - and _, at most 64 characters per part)', { path: path.slice(0, 80) }))
   return path
 }
 
 /** Dokumentpfad (gerade Anzahl Segmente) prüfen. */
 export function checkDocPath(path: unknown): string {
-  if (typeof path !== 'string') throw new StoreError('invalid_request', 'Pfad fehlt')
+  if (typeof path !== 'string') throw new StoreError('invalid_request', t('Path missing'))
   const segs = path.split('/')
   if (segs.length % 2 !== 0 || segs.length > STORE_LIMITS.maxDepth * 2 || !segs.every((s) => SEG_RE.test(s)))
-    throw new StoreError('invalid_request', `Ungültiger Pfad „${path.slice(0, 80)}“`)
+    throw new StoreError('invalid_request', t('Invalid path “{path}”', { path: path.slice(0, 80) }))
   return path
 }
 
@@ -85,15 +86,15 @@ function hasBadKey(v: unknown, depth = 0): boolean {
 
 /** Daten eines Datensatzes: JSON-Objekt bis 64 KB, keine Funktionen, keine Zyklen, keine Prototyp-Schlüssel. */
 export function checkData(data: unknown): Record<string, unknown> {
-  if (!isPlain(data)) throw new StoreError('invalid_request', 'Daten müssen ein Objekt sein')
-  if (hasBadKey(data)) throw new StoreError('invalid_request', 'Feldnamen __proto__, constructor und prototype sind nicht erlaubt')
+  if (!isPlain(data)) throw new StoreError('invalid_request', t('Data must be an object'))
+  if (hasBadKey(data)) throw new StoreError('invalid_request', t('Field names __proto__, constructor and prototype aren’t allowed'))
   let text: string
   try {
     text = JSON.stringify(data)
   } catch {
-    throw new StoreError('invalid_request', 'Daten lassen sich nicht speichern (Zyklus?)')
+    throw new StoreError('invalid_request', t('Data can’t be saved (cycle?)'))
   }
-  if (Buffer.byteLength(text) > STORE_LIMITS.maxRecordBytes) throw new StoreError('too_large', 'Datensatz zu groß (höchstens 64 KB)')
+  if (Buffer.byteLength(text) > STORE_LIMITS.maxRecordBytes) throw new StoreError('too_large', t('Record too large (at most 64 KB)'))
   return JSON.parse(text) as Record<string, unknown>
 }
 
@@ -121,14 +122,14 @@ const OPS = new Set(['==', '!=', '<', '<=', '>', '>=', 'in', 'array-contains'])
 export function checkQuery(q: unknown): StoreQuery {
   const o = isPlain(q) ? q : {}
   const where = Array.isArray(o.where) ? o.where : []
-  if (where.length > 10) throw new StoreError('invalid_request', 'Höchstens 10 Bedingungen')
+  if (where.length > 10) throw new StoreError('invalid_request', t('At most 10 conditions'))
   const w = where.map((c) => {
-    if (!Array.isArray(c) || c.length !== 3 || typeof c[0] !== 'string' || !OPS.has(c[1] as string)) throw new StoreError('invalid_request', 'Bedingung: [feld, op, wert]')
+    if (!Array.isArray(c) || c.length !== 3 || typeof c[0] !== 'string' || !OPS.has(c[1] as string)) throw new StoreError('invalid_request', t('Condition: [field, op, value]'))
     return [String(c[0]).slice(0, 100), c[1] as string, c[2]] as [string, string, unknown]
   })
   const ob = Array.isArray(o.orderBy) ? o.orderBy : []
   const orderBy = ob.slice(0, 3).map((x) => {
-    if (!Array.isArray(x) || typeof x[0] !== 'string') throw new StoreError('invalid_request', 'Sortierung: [feld, "asc"|"desc"]')
+    if (!Array.isArray(x) || typeof x[0] !== 'string') throw new StoreError('invalid_request', t('Sort order: [field, "asc"|"desc"]'))
     return [String(x[0]).slice(0, 100), x[1] === 'desc' ? 'desc' : 'asc'] as [string, 'asc' | 'desc']
   })
   const limit = typeof o.limit === 'number' && o.limit > 0 ? Math.min(Math.floor(o.limit), STORE_LIMITS.maxResults) : STORE_LIMITS.maxResults
@@ -179,7 +180,7 @@ export function mergePatch(base: Record<string, unknown>, patch: Record<string, 
   const out = structuredClone(base)
   for (const [k, v] of Object.entries(patch)) {
     const keys = k.split('.')
-    if (keys.some((p) => BAD_KEYS.has(p))) throw new StoreError('invalid_request', 'Feldnamen __proto__, constructor und prototype sind nicht erlaubt')
+    if (keys.some((p) => BAD_KEYS.has(p))) throw new StoreError('invalid_request', t('Field names __proto__, constructor and prototype aren’t allowed'))
     let cur: Record<string, unknown> = out
     for (const part of keys.slice(0, -1)) {
       if (!Object.hasOwn(cur, part) || !isPlain(cur[part])) cur[part] = {}

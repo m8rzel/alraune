@@ -8,6 +8,7 @@ import type { RenderedPage } from '@shared/api/share'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
 import { framed } from '../hub/thumbnail-render'
 import { SERIALIZE_PAGE } from '../runtime/page-snapshot'
+import { t } from '@shared/i18n'
 
 const LIMIT_MS = 15_000
 /** Nach dem Laden kurz warten: Skripte zeichnen oft erst danach (Diagramme, nachgeladene Teile) */
@@ -27,7 +28,7 @@ export async function renderArtifactPage(artifactId: string, version: number): P
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.webContents.setAudioMuted(true)
-    const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error('Seite lädt nicht rechtzeitig')), LIMIT_MS)))
+    const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error(t('Page didn\'t load in time'))), LIMIT_MS)))
     const ready = new Promise<void>((resolve) => win.webContents.on('page-title-updated', (_e, t) => t === '__ready' && resolve()))
     const loading = win.loadURL(framed(`${ARTIFACT_SCHEME}://${encodeURIComponent(artifactId)}/@v${version}/`, SETTLE_MS))
     loading.catch(() => undefined)
@@ -38,7 +39,7 @@ export async function renderArtifactPage(artifactId: string, version: number): P
     const html = (await Promise.race([frame.executeJavaScript(SERIALIZE_PAGE), limit])) as unknown
     return typeof html === 'string' && html.trim() ? { html, at: new Date().toISOString() } : null
   } catch (e) {
-    console.warn('[links] Seite nicht erfasst', artifactId, e instanceof Error ? e.message : e)
+    console.warn('[links] Page not captured', artifactId, e instanceof Error ? e.message : e)
     return null
   } finally {
     clearTimeout(timer)

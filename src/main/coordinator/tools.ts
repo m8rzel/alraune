@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { HarnessId } from '@shared/types'
-import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
+import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
 import { resolveDevice } from '../handoff/devices'
@@ -23,17 +23,18 @@ import { addAgentReaction, COORDINATOR_REACTOR, removeAgentReaction } from '../m
 import { designToolDefs } from '../mcp/design-tools'
 import { coordinatorScheduleToolDefs } from '../hub/schedule-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
+import { t } from '@shared/i18n'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
 
 /** Antwort von thread_message je Zustellstand (threads/manager sendToThread). */
 const SEND_RESULT_TEXT: Record<'started' | 'step' | 'end', string> = {
-  started: 'Nachricht zugestellt.',
-  step: 'Nachricht kommt nach dem laufenden Schritt an (der Thread arbeitet gerade).',
-  end: 'Nachricht kommt nach dem Ende des Laufs an (der Thread arbeitet gerade und kann sie vorher nicht annehmen).'
+  started: 'Message delivered.',
+  step: 'Message arrives after the current step (the thread is working right now).',
+  end: 'Message arrives after the run ends (the thread is working right now and cannot accept it before then).'
 }
 
-const USER_WORDS_HINT = 'Gibst du eine Nachricht des Nutzers weiter: seine Worte aus dieser Nachricht, wörtlich (der Thread zeigt sie zum Aufklappen)'
+const USER_WORDS_HINT = 'When you pass on a message from the user: their words from this message, verbatim (the thread shows them in an expandable section)'
 
 /** Ein Werkzeug in neutraler Form: Name, Beschreibung, zod-Felder, Handler. */
 export interface CoordinatorToolDef {
@@ -57,14 +58,14 @@ async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<
   try {
     return await fn()
   } catch (err) {
-    if (!(err instanceof ToolError)) console.error('[koordinator] Werkzeugfehler:', err)
+    if (!(err instanceof ToolError)) console.error('[koordinator] Tool error:', err)
     return { content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true }
   }
 }
 
 function threadOfProject(projectId: string, threadId: string) {
   const t = getRepo().getThread(threadId)
-  if (!t || t.projectId !== projectId) throw new ToolError(`Thread ${threadId} gehört nicht zu diesem Projekt. thread_list zeigt alle.`)
+  if (!t || t.projectId !== projectId) throw new ToolError(`Thread ${threadId} does not belong to this project. thread_list shows all of them.`)
   return t
 }
 
@@ -76,7 +77,7 @@ export function coordinatorToolsSignature(): string {
     const defs = coordinatorToolDefs('prj_signatur').map((d) => [d.name, d.description, z.toJSONSchema(z.object(d.inputSchema), { unrepresentable: 'any' })])
     toolsSig = createHash('sha1').update(JSON.stringify(defs)).digest('hex').slice(0, 16)
   } catch {
-    toolsSig = 'unbekannt'
+    toolsSig = 'unknown'
   }
   return toolsSig
 }
@@ -86,14 +87,14 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
   return [
     tool(
       'thread_start',
-      'Startet einen Thread (eine Aufgabe für eine Harness). Der Router wählt die Harness nach den Routing-Regeln, außer du gibst harness ausdrücklich vor (nur wenn der Nutzer es in dieser Nachricht verlangt). Der prompt muss für sich allein verständlich sein.',
+      'Starts a thread (a task for a harness). The router picks the harness according to the routing rules, unless you specify harness explicitly (only if the user asks for it in this message). The prompt must be understandable on its own.',
       {
-        title: z.string().min(1).describe('Kurzer Titel, z. B. "Login-Bug beheben"'),
-        prompt: z.string().min(1).describe('Vollständiger Auftrag an den Thread'),
-        task_kind: z.string().optional().describe(`Aufgabenart: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
+        title: z.string().min(1).describe('Short title, e.g. "Fix login bug"'),
+        prompt: z.string().min(1).describe('Complete brief for the thread'),
+        task_kind: z.string().optional().describe(`Task kind: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
         harness: z.enum(HARNESS_IDS).optional(),
         model: z.string().optional(),
-        effort: z.string().optional().describe('Nur, wenn der Nutzer einen Aufwand nennt (low, medium, high …)'),
+        effort: z.string().optional().describe('Only if the user names an effort (low, medium, high …)'),
         user_words: z.string().optional().describe(USER_WORDS_HINT)
       },
       async (a) =>
@@ -122,16 +123,16 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
             meta: { threadId: thread.id, harness: thread.harness, reason: res.reason }
           })
           const where = thread.branch
-            ? ` Arbeitet in eigenem Git-Worktree auf Branch ${thread.branch} – getrennt von anderen Threads, bis zusammengeführt wird.`
+            ? ` Works in its own Git worktree on branch ${thread.branch} – separate from other threads until merged.`
             : thread.worktreePath
-              ? ` Arbeitet direkt im Projektordner ${thread.worktreePath} (kein Git-Worktree) – gleichzeitige Threads können sich dort in die Quere kommen.`
+              ? ` Works directly in the project folder ${thread.worktreePath} (no Git worktree) – concurrent threads can get in each other's way there.`
               : ''
-          return text(`Thread gestartet: ${thread.id} „${thread.title}“ mit ${HARNESS_LABELS[thread.harness]}${thread.model ? ` (${thread.model})` : ''}. ${res.reason}.${where}`)
+          return text(`Thread started: ${thread.id} "${thread.title}" with ${HARNESS_LABELS[thread.harness]}${thread.model ? ` (${thread.model})` : ''}. ${res.reason}.${where}`)
         })
     ),
     tool(
       'thread_message',
-      'Schickt eine Nachricht an einen laufenden oder fertigen Thread (Folgeauftrag, Antwort, Korrektur). Mit harness wechselt der Thread ab dieser Nachricht die Harness (Verlauf und Arbeitsstand ziehen mit) – nur, wenn der Nutzer das verlangt.',
+      'Sends a message to a running or finished thread (follow-up task, answer, correction). With harness, the thread switches harness from this message on (history and work state come along) – only if the user asks for it.',
       { thread_id: z.string(), text: z.string().min(1), harness: z.enum(HARNESS_IDS).optional(), user_words: z.string().optional().describe(USER_WORDS_HINT) },
       async (a) =>
         run(async () => {
@@ -139,52 +140,52 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           const sw = a.harness && a.harness !== t.harness ? a.harness : undefined
           const r = await sendToThread(a.thread_id, a.text, { from: 'coordinator', userWords: a.user_words, ...(sw ? { harness: sw, switchMode: 'once' as const } : {}) })
           noteRoutedThread(projectId, { threadId: t.id, title: t.title, action: 'messaged' })
-          if (sw) return text(`Nachricht zugestellt, Thread läuft ab jetzt mit ${HARNESS_LABELS[sw]}.`)
+          if (sw) return text(`Message delivered, the thread now runs on ${HARNESS_LABELS[sw]}.`)
           return text(SEND_RESULT_TEXT[r.delivery])
         })
     ),
     tool(
       'thread_stop',
-      'Hält einen laufenden Thread an (z. B. weil er in die falsche Richtung läuft oder der Nutzer es verlangt). Mit reason nennst du den Grund in einem kurzen Satz; er steht im Projekt-Chat. Fortsetzen mit thread_resume.',
-      { thread_id: z.string(), reason: z.string().optional().describe('Kurzer Grund, z. B. "läuft in die falsche Richtung"') },
+      'Stops a running thread (e.g. because it is heading in the wrong direction or the user asks for it). With reason, you give the reason in one short sentence; it is shown in the project chat. Continue with thread_resume.',
+      { thread_id: z.string(), reason: z.string().optional().describe('Short reason, e.g. "heading in the wrong direction"') },
       async (a) =>
         run(async () => {
-          const t = threadOfProject(projectId, a.thread_id)
+          const th = threadOfProject(projectId, a.thread_id)
           assertProjectUnlocked(projectId)
-          assertThreadUnlocked(t.id)
-          if (!isThreadActive(t.id) && !['running', 'queued', 'needs_you'].includes(t.status))
-            throw new ToolError(`Thread „${plainTitle(t.title)}“ läuft nicht (Status ${THREAD_STATUS_LABELS[t.status]}).`)
+          assertThreadUnlocked(th.id)
+          if (!isThreadActive(th.id) && !['running', 'queued', 'needs_you'].includes(th.status))
+            throw new ToolError(`Thread "${plainTitle(th.title)}" is not running (status ${th.status}).`)
           const reason = plainInline(a.reason ?? '').slice(0, 200)
-          await stopThread(t.id, { reason: reason ? `vom Koordinator: ${reason}` : 'vom Koordinator' })
+          await stopThread(th.id, { reason: reason ? t('by the coordinator: {reason}', { reason }) : t('by the coordinator') })
           // Ruhige Zeile im Projekt-Chat, damit der Nutzer sieht, wer warum angehalten hat
-          postMessage({ projectId, role: 'system', kind: 'status', content: `Thread „${plainTitle(t.title)}“ angehalten${reason ? ` – ${reason}` : ''}`, meta: { threadId: t.id, stoppedBy: 'coordinator' } })
-          return text(`Thread „${plainTitle(t.title)}“ angehalten. Fortsetzen mit thread_resume.`)
+          postMessage({ projectId, role: 'system', kind: 'status', content: reason ? t('Thread “{title}” stopped – {reason}', { title: plainTitle(th.title), reason }) : t('Thread “{title}” stopped', { title: plainTitle(th.title) }), meta: { threadId: th.id, stoppedBy: 'coordinator' } })
+          return text(`Thread "${plainTitle(th.title)}" stopped. Continue with thread_resume.`)
         })
     ),
     tool(
       'thread_resume',
-      'Setzt einen angehaltenen oder fehlgeschlagenen Thread fort. Mit note gibst du ihm einen Hinweis mit (z. B. die Korrektur); ohne note macht er dort weiter, wo er aufgehört hat.',
+      'Resumes a stopped or failed thread. With note, you give it a hint (e.g. the correction); without note, it continues where it left off.',
       { thread_id: z.string(), note: z.string().optional() },
       async (a) =>
         run(async () => {
-          const t = threadOfProject(projectId, a.thread_id)
+          const th = threadOfProject(projectId, a.thread_id)
           assertProjectUnlocked(projectId)
-          assertThreadUnlocked(t.id)
-          if (isThreadActive(t.id) || ['running', 'queued'].includes(t.status)) throw new ToolError(`Thread „${plainTitle(t.title)}“ läuft schon – für eine Korrektur thread_message.`)
+          assertThreadUnlocked(th.id)
+          if (isThreadActive(th.id) || ['running', 'queued'].includes(th.status)) throw new ToolError(`Thread "${plainTitle(th.title)}" is already running – use thread_message for a correction.`)
           // Nur angehaltene oder fehlgeschlagene Threads; fertige oder wartende bekommen eine Nachricht (thread_message)
-          if (!['stopped', 'failed'].includes(t.status))
-            throw new ToolError(`Thread „${plainTitle(t.title)}“ ist nicht angehalten (Status ${THREAD_STATUS_LABELS[t.status]}) – für einen Folgeauftrag thread_message.`)
+          if (!['stopped', 'failed'].includes(th.status))
+            throw new ToolError(`Thread "${plainTitle(th.title)}" is not stopped (status ${th.status}) – use thread_message for a follow-up task.`)
           const note = a.note?.trim() || undefined
-          await resumeThread(t.id, note, undefined, { by: 'coordinator' })
+          await resumeThread(th.id, note, undefined, { by: 'coordinator' })
           // Ruhige Zeile im Projekt-Chat wie beim Anhalten; mit Hinweis außerdem der Weitergabe-Vermerk unter der Nutzer-Nachricht
-          postMessage({ projectId, role: 'system', kind: 'status', content: `Thread „${plainTitle(t.title)}“ fortgesetzt`, meta: { threadId: t.id, resumedBy: 'coordinator' } })
-          if (note) noteRoutedThread(projectId, { threadId: t.id, title: t.title, action: 'messaged' })
-          return text(`Thread „${plainTitle(t.title)}“ läuft wieder.`)
+          postMessage({ projectId, role: 'system', kind: 'status', content: t('Thread “{title}” resumed', { title: plainTitle(th.title) }), meta: { threadId: th.id, resumedBy: 'coordinator' } })
+          if (note) noteRoutedThread(projectId, { threadId: th.id, title: th.title, action: 'messaged' })
+          return text(`Thread "${plainTitle(th.title)}" is running again.`)
         })
     ),
     tool(
       'thread_rename',
-      'Gibt einem Thread einen neuen, kurzen Titel (reiner Text, ohne Markdown).',
+      'Gives a thread a new, short title (plain text, no Markdown).',
       { thread_id: z.string(), title: z.string().min(1) },
       async (a) =>
         run(() => {
@@ -193,28 +194,28 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           assertThreadUnlocked(t.id)
           // Wie beim Anlegen: Markdown fällt weg, Leerraum wird zusammengezogen
           const title = plainInline(a.title).trim().slice(0, 120)
-          if (!title) throw new ToolError('Der neue Titel ist leer.')
-          if (title === t.title) return text(`Titel bleibt „${title}“.`)
+          if (!title) throw new ToolError('The new title is empty.')
+          if (title === t.title) return text(`Title stays "${title}".`)
           const repo = getRepo()
           repo.updateThread(t.id, { title })
           repo.addEvent('thread.renamed', { from: t.title, to: title, by: 'coordinator' }, projectId, t.id)
           emitUi({ type: 'thread.updated', projectId, threadId: t.id })
-          return text(`Thread umbenannt in „${title}“.`)
+          return text(`Thread renamed to "${title}".`)
         })
     ),
     tool(
       'thread_list',
-      'Listet alle Threads dieses Projekts mit Status, Harness, Modell, aktuellem Schritt und Arbeitsort (Branch, Worktree-Pfad). Die Dateien eines Threads liegen in seinem Worktree – oft noch nicht committet; mit Read/Glob/Grep auf den Pfad lesen.',
+      'Lists all threads of this project with status, harness, model, current step and work location (branch, worktree path). A thread\'s files are in its worktree – often not yet committed; read them with Read/Glob/Grep on the path.',
       {},
       async () =>
         run(() => {
           const list = getRepo().listThreads(projectId)
-          if (!list.length) return text('Noch keine Threads.')
+          if (!list.length) return text('No threads yet.')
           return text(
             list
               .map((t) => {
-                const where = [t.branch ? `Branch ${t.branch}` : '', t.worktreePath ? `Ordner ${t.worktreePath}` : ''].filter(Boolean).join(', ')
-                return `- ${t.id} „${t.title}“ · ${THREAD_STATUS_LABELS[t.status]} · ${HARNESS_LABELS[t.harness]}${t.model ? ` (${t.model})` : ''}${t.stepText ? ` · Schritt: ${t.stepText}` : ''}${where ? ` · ${where}` : ''}`
+                const where = [t.branch ? `branch ${t.branch}` : '', t.worktreePath ? `folder ${t.worktreePath}` : ''].filter(Boolean).join(', ')
+                return `- ${t.id} "${t.title}" · ${t.status} · ${HARNESS_LABELS[t.harness]}${t.model ? ` (${t.model})` : ''}${t.stepText ? ` · step: ${t.stepText}` : ''}${where ? ` · ${where}` : ''}`
               })
               .join('\n')
           )
@@ -222,83 +223,83 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'decision_request',
-      'Fragt den Nutzer mit einer Entscheidungs-Karte im Projekt-Chat und wartet auf die Antwort. Nur für echte Weichenstellungen; einfache Rückfragen stellst du direkt im Text.',
+      'Asks the user with a decision card in the project chat and waits for the answer. Only for real forks in the road; ask simple questions directly in the text.',
       { question: z.string().min(1), options: z.array(z.string().min(1)).min(1), recommendation: z.string().optional() },
       async (a, extra) =>
         run(async () => {
           const r = await requestDecisionAndWait({ projectId, question: a.question, options: a.options, recommendation: a.recommendation }, extra.signal ?? signal())
-          return text(`Antwort des Nutzers: ${r.label}`)
+          return text(`User's answer: ${r.label}`)
         })
     ),
     tool(
       'memory_read',
-      'Liest Projekt-Memory. Ohne slug: Kontext und Liste aller Dokumente; mit slug: genau dieses Dokument.',
+      'Reads project memory. Without slug: context and list of all documents; with slug: exactly this document.',
       { slug: z.string().optional() },
       async (a) => run(() => text(readMemory(projectId, a.slug || undefined)))
     ),
     tool(
       'memory_write',
-      'Schreibt ein Memory-Dokument (ganzer neuer Inhalt, Markdown, versioniert). Für Zielbild slug "zielbild", für allgemeines Wissen "memory".',
+      'Writes a memory document (entire new content, Markdown, versioned). For the vision use slug "zielbild", for general knowledge "memory".',
       { slug: z.string().min(1), content: z.string(), title: z.string().optional() },
       async (a) =>
         run(() => {
           const d = writeMemory(projectId, a.slug, a.content, 'coordinator', a.title)
-          return text(`Gespeichert: ${d.slug}, Version ${d.version}.`)
+          return text(`Saved: ${d.slug}, version ${d.version}.`)
         })
     ),
     tool(
       'message_react',
-      'Reagiert mit einem Emoji auf eine Nachricht im Verlauf (ohne message_id: die letzte Nachricht des Nutzers). Für Nachrichten, die keine Antwort brauchen (Danke, ok, reine Info), z. B. 👍 statt einer Textantwort. 👀/✅ an weitergegebenen Nachrichten setzt die App selbst.',
+      'Reacts with an emoji to a message in the history (without message_id: the user\'s latest message). For messages that need no answer (thanks, ok, pure info), e.g. 👍 instead of a text reply. The app itself sets 👀/✅ on messages that were passed on.',
       { emoji: z.string().min(1).max(16), message_id: z.string().optional() },
       async (a) =>
         run(() => {
           addAgentReaction({ projectId, threadId: null }, a.emoji, COORDINATOR_REACTOR, a.message_id || undefined)
-          return text(`Reaktion ${a.emoji} gesetzt.`)
+          return text(`Reaction ${a.emoji} added.`)
         })
     ),
     tool(
       'message_unreact',
-      'Nimmt eine eigene Reaktion zurück (ohne message_id: an der jüngsten Nachricht, die sie trägt).',
+      'Removes one of your own reactions (without message_id: from the most recent message that carries it).',
       { emoji: z.string().min(1).max(16), message_id: z.string().optional() },
       async (a) =>
         run(() => {
           const m = removeAgentReaction({ projectId, threadId: null }, a.emoji, COORDINATOR_REACTOR, a.message_id || undefined)
-          return text(m ? `Reaktion ${a.emoji} entfernt.` : `Keine Reaktion ${a.emoji} von dir gefunden.`)
+          return text(m ? `Reaction ${a.emoji} removed.` : `No reaction ${a.emoji} from you found.`)
         })
     ),
-    tool('artifact_list', 'Listet die Artefakte des Projekts (id, Titel, Art, Version) – egal, welche Harness sie erstellt hat.', {}, async () =>
+    tool('artifact_list', 'Lists the project\'s artifacts (id, title, kind, version) – no matter which harness created them.', {}, async () =>
       run(() => text(listArtifactsText(projectId)))
     ),
     tool(
       'artifact_read',
-      'Liest den Inhalt eines Artefakts (HTML oder Markdown-Quelle), standardmäßig die aktuelle Version.',
+      'Reads the content of an artifact (HTML or Markdown source), the current version by default.',
       { artifact_id: z.string().min(1), version: z.number().int().positive().optional() },
       async (a) => run(() => text(readArtifactForTool(projectId, a.artifact_id, a.version)))
     ),
     tool(
       'artifact_publish',
-      'Veröffentlicht ein NEUES Artefakt (eigenständige HTML-Seite oder Markdown) im Projekt. Für Änderungen artifact_update.',
+      'Publishes a NEW artifact (standalone HTML page or Markdown) in the project. For changes use artifact_update.',
       { title: z.string().min(1), html: z.string().optional(), markdown: z.string().optional() },
       async (a) =>
         run(() => {
           const art = publishArtifact({ projectId, threadId: null }, a)
-          return text(`Artefakt veröffentlicht: ${art.title} (${art.id}). ${linkHint(art)}`)
+          return text(`Artifact published: ${art.title} (${art.id}). ${linkHint(art)}`)
         })
     ),
     tool(
       'artifact_update',
-      'Speichert eine neue Version eines bestehenden Artefakts (vollständiger neuer Inhalt). Ältere Versionen bleiben erhalten.',
+      'Saves a new version of an existing artifact (complete new content). Older versions are kept.',
       { artifact_id: z.string().min(1), html: z.string().optional(), markdown: z.string().optional(), note: z.string().optional() },
       async (a) =>
         run(() => {
           const art = updateArtifactForTool({ projectId, threadId: null }, a.artifact_id, a)
-          return text(`Gespeichert: ${art.title} (${art.id}) ist jetzt Version ${art.version}. ${linkHint(art)}`)
+          return text(`Saved: ${art.title} (${art.id}) is now version ${art.version}. ${linkHint(art)}`)
         })
     ),
     tool('artifact_declare', ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, async (a) => run(() => text(runArtifactDeclare({ projectId, threadId: null }, a)))),
     tool(
       'artifact_export',
-      'Legt ein Artefakt als Datei im Ordner „Exporte“ des Projektordners ab: html (eine eigenständige Datei), zip (alles mit index.html und README), pdf, png (1×), png2x (doppelte Auflösung), md (Markdown-Quelle) oder original. Ohne format das Vollständigste. Antwortet mit dem Pfad.',
+      'Saves an artifact as a file in the "Exporte" folder of the project folder: html (one standalone file), zip (everything with index.html and README), pdf, png (1×), png2x (double resolution), md (Markdown source) or original. Without format, the most complete one. Replies with the path.',
       { artifact_id: z.string().min(1), format: z.enum(DOWNLOAD_FORMATS as [DownloadFormat, ...DownloadFormat[]]).optional(), version: z.number().int().positive().optional() },
       async (a) => run(async () => text(await exportArtifactForTool(projectId, a.artifact_id, a.format, a.version)))
     ),
@@ -306,18 +307,18 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ...coordinatorScheduleToolDefs(projectId),
     tool(
       'checklist_set',
-      'Setzt die Checkliste eines Threads (ersetzt sie ganz).',
+      'Sets a thread\'s checklist (replaces it entirely).',
       { thread_id: z.string(), items: z.array(z.object({ text: z.string().min(1), state: z.enum(['todo', 'doing', 'done']) })) },
       async (a) =>
         run(() => {
           threadOfProject(projectId, a.thread_id)
           const l = setThreadChecklist(a.thread_id, a.items)
-          return text(`Checkliste gespeichert (${l.length} Punkte).`)
+          return text(`Checklist saved (${l.length} items).`)
         })
     ),
     tool(
       'routing_resolve',
-      'Zeigt, welche Harness der Router für einen Auftrag wählen würde (Harness, Modell, Ausweich-Reihenfolge, Begründung). Speichert nichts.',
+      'Shows which harness the router would pick for a task (harness, model, fallback order, reasoning). Saves nothing.',
       { prompt: z.string().min(1), task_kind: z.string().optional() },
       async (a) =>
         run(async () => {
@@ -327,22 +328,22 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'routing_rule_save',
-      'Speichert eine Routing-Regel „Von dir“, wenn der Nutzer sagt, welche Harness wofür genommen werden soll (z. B. „Nimm für Recherche immer Gemini“). Gilt ab dem nächsten Thread.',
+      'Saves a routing rule "From you" when the user says which harness to use for what (e.g. "Always use Gemini for research"). Applies from the next thread on.',
       {
-        task_kind: z.string().min(1).describe(`Aufgabenart: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
+        task_kind: z.string().min(1).describe(`Task kind: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
         harness: z.enum(HARNESS_IDS),
-        model: z.string().optional().describe('Nur, wenn der Nutzer ein Modell nennt (z. B. "haiku", "gpt-5.5")'),
-        effort: z.string().optional().describe('Nur, wenn der Nutzer einen Aufwand nennt (low, medium, high …)'),
-        fallback: z.array(z.enum(HARNESS_IDS)).optional().describe('Ausweich-Reihenfolge'),
+        model: z.string().optional().describe('Only if the user names a model (e.g. "haiku", "gpt-5.5")'),
+        effort: z.string().optional().describe('Only if the user names an effort (low, medium, high …)'),
+        fallback: z.array(z.enum(HARNESS_IDS)).optional().describe('Fallback order'),
         scope: z.enum(['project', 'global']).default('project'),
-        keywords: z.array(z.string()).optional().describe('Nur, wenn der Nutzer die Regel auf bestimmte Stichwörter einschränkt'),
-        label: z.string().optional().describe('Nur bei eingeschränkten Regeln ein kurzer Name, z. B. "Daten auf dem MacBook"; sonst weglassen')
+        keywords: z.array(z.string()).optional().describe('Only if the user restricts the rule to certain keywords'),
+        label: z.string().optional().describe('Only for restricted rules, a short name, e.g. "Data on the MacBook"; otherwise omit')
       },
       async (a) =>
         run(() => {
           const effort = a.effort?.trim() || null
           if (effort && !HARNESS_EFFORTS[a.harness as HarnessId].includes(effort))
-            throw new ToolError(`Aufwand „${effort}“ gibt es bei ${HARNESS_LABELS[a.harness as HarnessId]} nicht (möglich: ${HARNESS_EFFORTS[a.harness as HarnessId].join(', ') || 'keiner'})`)
+            throw new ToolError(`Effort "${effort}" is not available for ${HARNESS_LABELS[a.harness as HarnessId]} (possible: ${HARNESS_EFFORTS[a.harness as HarnessId].join(', ') || 'none'})`)
           const rule = saveRule(
             {
               projectId: a.scope === 'global' ? null : projectId,
@@ -352,7 +353,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
               effort,
               fallback: (a.fallback ?? []) as HarnessId[],
               match: a.keywords?.length ? { keywords: a.keywords } : {},
-              label: a.label ?? TASK_KIND_LABELS[a.task_kind] ?? a.task_kind,
+              label: a.label ?? t(TASK_KIND_LABELS[a.task_kind] ?? a.task_kind),
               source: 'user',
               confidence: 1,
               enabled: true,
@@ -364,15 +365,15 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
             projectId,
             role: 'coordinator',
             kind: 'routing_card',
-            content: `Routing gemerkt: ${TASK_KIND_LABELS[rule.taskKind] ?? rule.taskKind}${rule.match.keywords?.length ? ` (${rule.match.keywords.join(', ')})` : ''} → ${HARNESS_LABELS[rule.harness]}${rule.model ? ` · ${rule.model}` : ''}`,
+            content: t('Routing saved: {rule}', { rule: `${t(TASK_KIND_LABELS[rule.taskKind] ?? rule.taskKind)}${rule.match.keywords?.length ? ` (${rule.match.keywords.join(', ')})` : ''} → ${HARNESS_LABELS[rule.harness]}${rule.model ? ` · ${rule.model}` : ''}` }),
             meta: { ruleId: rule.id, variant: 'saved' }
           })
-          return text(`Regel gespeichert (${rule.id}): ${ruleLabel(rule)} → ${HARNESS_LABELS[rule.harness]}${rule.model ? ` (Modell ${rule.model})` : ''}, ${rule.projectId ? 'dieses Projekt' : 'alle Projekte'}.`)
+          return text(`Rule saved (${rule.id}): ${ruleLabel(rule)} → ${HARNESS_LABELS[rule.harness]}${rule.model ? ` (model ${rule.model})` : ''}, ${rule.projectId ? 'this project' : 'all projects'}.`)
         })
     ),
     tool(
       'routing_suggest',
-      'Schlägt eine Routing-Regel vor, wenn dir ein Muster auffällt (z. B. Recherchen mit Gemini werden seltener nachgebessert). Der Nutzer muss zustimmen; ein Vorschlag wird nie still zur Regel.',
+      'Suggests a routing rule when you notice a pattern (e.g. research with Gemini needs rework less often). The user must agree; a suggestion never silently becomes a rule.',
       {
         rule: z.object({
           task_kind: z.string().min(1),
@@ -381,17 +382,17 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           scope: z.enum(['project', 'global']).default('project'),
           keywords: z.array(z.string()).optional(),
           label: z.string().optional(),
-          model: z.string().optional().describe('Nur, wenn der Nutzer ein Modell nennt oder das Muster an einem Modell hängt'),
-          effort: z.string().optional().describe('Nur, wenn der Nutzer einen Aufwand nennt (low, medium, high …)')
+          model: z.string().optional().describe('Only if the user names a model or the pattern depends on a model'),
+          effort: z.string().optional().describe('Only if the user names an effort (low, medium, high …)')
         }),
-        evidence: z.string().min(1).describe('Belege in einem Satz, z. B. "Die letzten 4 Recherchen mit Gemini wurden ohne Nachbesserung übernommen."')
+        evidence: z.string().min(1).describe('Evidence in one sentence, e.g. "The last 4 research tasks with Gemini were accepted without rework."')
       },
       async (a) =>
         run(() => {
           const pid = a.rule.scope === 'global' ? null : projectId
           const effort = a.rule.effort?.trim() || null
           if (effort && !HARNESS_EFFORTS[a.rule.harness as HarnessId].includes(effort))
-            throw new ToolError(`Aufwand „${effort}“ gibt es bei ${HARNESS_LABELS[a.rule.harness as HarnessId]} nicht (möglich: ${HARNESS_EFFORTS[a.rule.harness as HarnessId].join(', ') || 'keiner'})`)
+            throw new ToolError(`Effort "${effort}" is not available for ${HARNESS_LABELS[a.rule.harness as HarnessId]} (possible: ${HARNESS_EFFORTS[a.rule.harness as HarnessId].join(', ') || 'none'})`)
           const s = suggestRule(
             pid,
             {
@@ -402,17 +403,17 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
               model: a.rule.model?.trim() || null,
               effort,
               projectId: pid,
-              label: a.rule.label ?? TASK_KIND_LABELS[a.rule.task_kind] ?? a.rule.task_kind
+              label: a.rule.label ?? t(TASK_KIND_LABELS[a.rule.task_kind] ?? a.rule.task_kind)
             },
             a.evidence,
             projectId
           )
-          return text(`Vorschlag angelegt (${s.id}); er wartet auf das Ja des Nutzers.`)
+          return text(`Suggestion created (${s.id}); it is waiting for the user's yes.`)
         })
     ),
     tool(
       'routing_feedback',
-      'Meldet ein Signal zu einem Thread: success (Ergebnis ohne Nachbesserung übernommen), rework (musste nachgebessert werden), limit (Harness im Limit), switch (auf andere Harness gewechselt, harness angeben).',
+      'Reports a signal for a thread: success (result accepted without rework), rework (needed rework), limit (harness hit its limit), switch (switched to another harness, give harness).',
       { thread_id: z.string(), signal: z.enum(['success', 'rework', 'limit', 'switch']), harness: z.enum(HARNESS_IDS).optional(), note: z.string().optional() },
       async (a) =>
         run(() => {
@@ -422,14 +423,14 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'handoff_start',
-      'Zieht dieses Projekt auf ein anderes Gerät um (Gerätewechsel). device = Name, Teil des Namens (z. B. „Mac mini“) oder ID des Geräts; ist die Angabe unklar, nennt die Antwort die bekannten Geräte. Nur auf ausdrücklichen Wunsch des Nutzers.',
+      'Moves this project to another device (device switch). device = name, part of the name (e.g. "Mac mini") or ID of the device; if the input is ambiguous, the reply lists the known devices. Only when the user explicitly asks for it.',
       { device: z.string().min(1) },
       async (a) =>
         run(async () => {
           const m = resolveDevice(getRepo().listDevices(), a.device)
           if ('error' in m) throw new ToolError(m.error)
           await startHandoff(projectId, m.device.id)
-          return text(`Gerätewechsel zu ${m.device.name} abgeschlossen – das Projekt läuft jetzt dort und ist hier gesperrt.`)
+          return text(`Device switch to ${m.device.name} complete – the project now runs there and is locked here.`)
         })
     )
   ]

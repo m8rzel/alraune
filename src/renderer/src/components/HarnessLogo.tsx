@@ -1,6 +1,7 @@
 // Harness- und Anbieter-Logos in einheitlicher Kachel, mit Name und Status.
-// Symbole aus den Icon-Paketen (siehe lib/brand-icons.ts und docs/MARKEN.md); ohne Symbol: Initialen-Kachel.
+// Symbole aus den Icon-Paketen (siehe lib/brand-icons.ts und docs/BRANDING.md); ohne Symbol: Initialen-Kachel.
 import type React from 'react'
+import { t } from '@shared/i18n'
 import { useId } from 'react'
 import { Sparkles } from 'lucide-react'
 import type { HarnessQuota } from '@shared/api/phase2'
@@ -97,18 +98,19 @@ export function harnessState(info: HarnessInfo | undefined, quota?: HarnessQuota
   return info.status
 }
 
+/** English source text; translate with t() where shown. */
 export const HARNESS_STATE_LABEL: Record<HarnessState, string> = {
-  connected: 'Angemeldet',
-  limited: 'Limit erreicht',
-  not_logged_in: 'Nicht angemeldet',
-  not_installed: 'Nicht installiert',
-  error: 'Fehler',
-  unknown: 'Status unbekannt'
+  connected: 'Signed in',
+  limited: 'Limit reached',
+  not_logged_in: 'Not signed in',
+  not_installed: 'Not installed',
+  error: 'Error',
+  unknown: 'Status unknown'
 }
 
 /** „Angemeldet“ nur, wenn die CLI einen Login meldet; ohne Login-Pflicht (z. B. OpenCode mit lokalen Modellen) heißt es „Bereit“. */
 export function harnessStateLabel(info: HarnessInfo | undefined, state: HarnessState): string {
-  return state === 'connected' && info?.loggedIn === null ? 'Bereit' : HARNESS_STATE_LABEL[state]
+  return state === 'connected' && info?.loggedIn === null ? t('Ready') : t(HARNESS_STATE_LABEL[state])
 }
 
 const STATE_DOT: Record<HarnessState, string> = {
@@ -121,7 +123,7 @@ const STATE_DOT: Record<HarnessState, string> = {
 }
 
 export function HarnessStateDot({ state, className }: { state: HarnessState; className?: string }) {
-  return <span title={HARNESS_STATE_LABEL[state]} className={cx('inline-block h-[7px] w-[7px] flex-none rounded-full', STATE_DOT[state], className)} />
+  return <span title={t(HARNESS_STATE_LABEL[state])} className={cx('inline-block h-[7px] w-[7px] flex-none rounded-full', STATE_DOT[state], className)} />
 }
 
 /** Logo + Name (+ optional Status) in einer Zeile. */

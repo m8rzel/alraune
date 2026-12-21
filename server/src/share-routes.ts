@@ -123,11 +123,11 @@ const linkWire = (l: LinkRow): LinkWire => ({
 })
 
 function accountParam(v: unknown): string {
-  if (typeof v !== 'string' || !ACCOUNT.test(v)) throw invalid('Ungültige Konto-ID')
+  if (typeof v !== 'string' || !ACCOUNT.test(v)) throw invalid('Invalid account ID')
   return v
 }
 function positiveInt(v: unknown, what: string): number {
-  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1) throw invalid(`Ungültige ${what}`)
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1) throw invalid(`Invalid ${what}`)
   return v
 }
 
@@ -137,7 +137,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
 
   async function signer(accountId: string): Promise<AccountRow> {
     const a = await store.getAccount(accountId)
-    if (!a?.sign_public || !a.identity_id) throw conflict('Erst die Identität des Kontos hinterlegen')
+    if (!a?.sign_public || !a.identity_id) throw conflict('Set up the account identity first')
     return a
   }
 
@@ -145,36 +145,36 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   async function readGrant(b: Body, spaceId: string, by: AccountRow): Promise<MemberGrant> {
     const g: MemberGrant = {
       account: accountParam(b.account),
-      role: oneOf(b.role, ROLES, 'Rolle'),
-      keyVersion: positiveInt(b.keyVersion, 'Schlüssel-Version'),
+      role: oneOf(b.role, ROLES, 'role'),
+      keyVersion: positiveInt(b.keyVersion, 'key version'),
       sealedKey: rc.opaque(b, 'sealedKey'),
       grantedBy: str(b, 'grantedBy', 64),
       grantedBySign: str(b, 'grantedBySign', 64),
       sig: str(b, 'sig', 128),
     }
-    if (g.grantedBySign !== by.sign_public || g.grantedBy !== by.identity_id) throw forbidden('Die Freigabe muss mit der eigenen Identität signiert sein')
-    if (!(await verifyGrant(g, spaceId))) throw invalid('Signatur der Freigabe ist ungültig')
+    if (g.grantedBySign !== by.sign_public || g.grantedBy !== by.identity_id) throw forbidden('The grant must be signed with your own identity')
+    if (!(await verifyGrant(g, spaceId))) throw invalid('The grant signature is invalid')
     return g
   }
 
   /** Org-/Team-Bereiche: wer darf dort Mitglied werden? */
   async function checkOrgTarget(space: Pick<SpaceRow, 'kind' | 'org_id'>, account: string): Promise<void> {
     if (!space.org_id) {
-      if (account.startsWith(RECOVERY_PREFIX)) throw forbidden('Die Notfall-Identität gehört nur in Bereiche ihrer Organisation')
+      if (account.startsWith(RECOVERY_PREFIX)) throw forbidden('The recovery identity only belongs in spaces of its organization')
       return
     }
     if (account === recoveryAccount(space.org_id)) return
-    if (account.startsWith(RECOVERY_PREFIX)) throw forbidden('Die Notfall-Identität gehört nur in Bereiche ihrer Organisation')
+    if (account.startsWith(RECOVERY_PREFIX)) throw forbidden('The recovery identity only belongs in spaces of its organization')
     if (await store.getOrgRole(space.org_id, account)) return
-    if (space.kind === 'team') throw forbidden('In Teams sind nur Mitglieder der Organisation zulässig')
+    if (space.kind === 'team') throw forbidden('Only members of the organization are allowed in teams')
     const org = await store.getOrg(space.org_id)
-    if (!policiesOf(org?.policies).allowExternalSharing) throw forbidden('Die Organisation erlaubt kein Teilen mit Personen außerhalb')
+    if (!policiesOf(org?.policies).allowExternalSharing) throw forbidden('The organization does not allow sharing with people outside it')
   }
 
   /** rc.membership liefert schon die wirksame Rolle (in Org-Bereichen durch die Org-Rolle gedeckelt, S-2) */
   async function requireManager(spaceId: string, accountId: string): Promise<MembershipRow> {
     const m = await rc.membership(spaceId, accountId)
-    if (rank(m.role) < ROLE_RANK.admin) throw forbidden('Nur owner und admin verwalten Mitglieder und Schlüssel')
+    if (rank(m.role) < ROLE_RANK.admin) throw forbidden('Only owner and admin manage members and keys')
     return m
   }
 
@@ -184,17 +184,17 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     rc.rate(`lookup-ip:${rc.ip(req)}`, 30, LOOKUP_WINDOW_MS)
     rc.rate(`lookup-acct:${c.accountId}`, 30, LOOKUP_WINDOW_MS)
     const email = (typeof req.query.email === 'string' ? req.query.email : '').trim().toLowerCase()
-    if (!EMAIL.test(email) || email.length > 254) throw invalid('Ungültige E-Mail-Adresse')
+    if (!EMAIL.test(email) || email.length > 254) throw invalid('Invalid email address')
     const a = await store.findAccountByEmail(email)
     const identity = a ? identityOf(a) : null
-    if (!a || !identity) throw notFound('Kein Konto mit dieser Adresse (oder noch ohne Schlüssel)')
+    if (!a || !identity) throw notFound('No account with this address (or it has no keys yet)')
     return { account: a.id, email: a.email, identity } satisfies AccountLookup
   })
 
   // ---------- Mitglieder ----------
   app.get<{ Params: { space: string } }>('/v1/spaces/:space/members', auth, async (req) => {
     const accountId = rc.ctx(req).accountId
-    const m = await rc.membership(id(req.params.space, 'Bereichs-ID'), accountId)
+    const m = await rc.membership(id(req.params.space, 'space ID'), accountId)
     const due = Boolean(Number(m.rotation_due))
     const rows = await store.listMembers(m.id)
     // Gäste sehen keine Mitgliederliste mit E-Mail-Adressen – nur die Besitzer (Ansprechpartner) und sich selbst
@@ -204,7 +204,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
 
   // Signaturschlüssel und Rollen ohne E-Mail-Adressen – auch für Gäste (Prüfen signierter Kommentare anderer Mitglieder)
   app.get<{ Params: { space: string } }>('/v1/spaces/:space/signers', auth, async (req) => {
-    const m = await rc.membership(id(req.params.space, 'Bereichs-ID'), rc.ctx(req).accountId)
+    const m = await rc.membership(id(req.params.space, 'space ID'), rc.ctx(req).accountId)
     const rows = await store.listMembers(m.id)
     // Nur, was zum Prüfen von Signaturen nötig ist: kein Schlüssel zum Verschlüsseln, keine Adresse
     return rows.map((r): SignerWire => {
@@ -215,25 +215,25 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
 
   app.post<{ Params: { space: string } }>('/v1/spaces/:space/members', auth, async (req, reply) => {
     const c = rc.ctx(req)
-    const m = await requireManager(id(req.params.space, 'Bereichs-ID'), c.accountId)
-    if (m.kind === 'private') throw forbidden('Private Bereiche lassen sich nicht teilen')
+    const m = await requireManager(id(req.params.space, 'space ID'), c.accountId)
+    if (m.kind === 'private') throw forbidden('Private spaces cannot be shared')
     const g = await readGrant(bodyOf(req), m.id, await signer(c.accountId))
-    if (rank(g.role) > rank(m.role)) throw forbidden('Niemand vergibt eine Rolle über seiner eigenen')
+    if (rank(g.role) > rank(m.role)) throw forbidden('Nobody can assign a role above their own')
     if (g.role === 'guest') {
-      if (m.kind !== 'shared') throw forbidden('Gäste gibt es nur in einzeln geteilten Projekten, nicht in Organisations- oder Team-Bereichen')
-      if ((await store.listObjects(m.id)).filter((o) => !Number(o.deleted)).length > 1) throw conflict('Ein Gast sieht genau ein Projekt – dieser Bereich enthält mehrere')
+      if (m.kind !== 'shared') throw forbidden('Guests only exist in individually shared projects, not in organization or team spaces')
+      if ((await store.listObjects(m.id)).filter((o) => !Number(o.deleted)).length > 1) throw conflict('A guest sees exactly one project – this space contains several')
     }
     const target = await store.getAccount(g.account)
-    if (!target || !identityOf(target)) throw notFound('Konto nicht gefunden oder noch ohne Schlüssel')
+    if (!target || !identityOf(target)) throw notFound('Account not found or it has no keys yet')
     const before = await store.listMembers(m.id)
     const existing = before.find((x) => x.account_id === g.account)
-    if (existing && rank(await rc.effectiveRole(m, existing.role, existing.account_id)) > rank(m.role)) throw forbidden('Die Rolle eines höher gestellten Mitglieds lässt sich nicht ändern')
+    if (existing && rank(await rc.effectiveRole(m, existing.role, existing.account_id)) > rank(m.role)) throw forbidden('The role of a higher-ranked member cannot be changed')
     await checkOrgTarget(m, g.account)
     if (!existing) await rc.limits?.check(c.accountId, 'shareMembers', m.id)
     const r = await store.grantMember({ spaceId: m.id, accountId: g.account, role: g.role, sealedKey: g.sealedKey, keyVersion: g.keyVersion, grantJson: JSON.stringify(g) })
-    if (r === 'not_found') throw notFound('Bereich nicht gefunden')
-    if (r === 'version') throw conflict('Die Schlüssel-Version ist nicht die aktuelle – bitte neu laden')
-    if (r === 'last_owner') throw conflict('Der letzte owner kann seine Rolle nicht abgeben')
+    if (r === 'not_found') throw notFound('Space not found')
+    if (r === 'version') throw conflict('The key version is not the current one – please reload')
+    if (r === 'last_owner') throw conflict('The last owner cannot give up their role')
     const after = await store.listMembers(m.id)
     hub.push([...after.map((x) => x.account_id)], { type: 'spaces', reason: 'member' })
     const space = await store.getSpace(m.id)
@@ -243,20 +243,20 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
 
   app.delete<{ Params: { space: string; account: string } }>('/v1/spaces/:space/members/:account', auth, async (req, reply) => {
     const c = rc.ctx(req)
-    const spaceId = id(req.params.space, 'Bereichs-ID')
+    const spaceId = id(req.params.space, 'space ID')
     const target = accountParam(req.params.account)
     const m = await rc.membership(spaceId, c.accountId)
     const members = await store.listMembers(spaceId)
     const t = members.find((x) => x.account_id === target)
-    if (!t) throw notFound('Kein Mitglied dieses Bereichs')
+    if (!t) throw notFound('Not a member of this space')
     // Verlassen darf jeder; andere entfernen nur owner/admin, und nur Gleich- oder Niedrigergestellte
     if (target !== c.accountId) {
-      if (rank(m.role) < ROLE_RANK.admin) throw forbidden('Nur owner und admin entfernen Mitglieder')
-      if (rank(await rc.effectiveRole(m, t.role, t.account_id)) > rank(m.role)) throw forbidden('Ein höher gestelltes Mitglied lässt sich nicht entfernen')
+      if (rank(m.role) < ROLE_RANK.admin) throw forbidden('Only owner and admin remove members')
+      if (rank(await rc.effectiveRole(m, t.role, t.account_id)) > rank(m.role)) throw forbidden('A higher-ranked member cannot be removed')
     }
     const r = await store.removeMember(spaceId, target)
-    if (r === 'not_found') throw notFound('Kein Mitglied dieses Bereichs')
-    if (r === 'last_owner') throw conflict('Der letzte owner kann den Bereich nicht verlassen – erst einen anderen owner bestimmen')
+    if (r === 'not_found') throw notFound('Not a member of this space')
+    if (r === 'last_owner') throw conflict('The last owner cannot leave the space – appoint another owner first')
     hub.push(members.map((x) => x.account_id), { type: 'spaces', reason: 'member' })
     return reply.status(204).send()
   })
@@ -264,23 +264,23 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   // ---------- Schlüsselwechsel ----------
   app.post<{ Params: { space: string } }>('/v1/spaces/:space/rotate', auth, async (req) => {
     const c = rc.ctx(req)
-    const m = await requireManager(id(req.params.space, 'Bereichs-ID'), c.accountId)
+    const m = await requireManager(id(req.params.space, 'space ID'), c.accountId)
     const by = await signer(c.accountId)
     const b = bodyOf(req)
-    const keyVersion = positiveInt(b.keyVersion, 'Schlüssel-Version')
-    if (!Array.isArray(b.members) || b.members.length === 0) throw invalid('„members“ muss eine nicht-leere Liste sein')
-    if (!Array.isArray(b.objects)) throw invalid('„objects“ muss eine Liste sein')
+    const keyVersion = positiveInt(b.keyVersion, 'key version')
+    if (!Array.isArray(b.members) || b.members.length === 0) throw invalid('"members" must be a non-empty list')
+    if (!Array.isArray(b.objects)) throw invalid('"objects" must be a list')
     const members: MemberGrant[] = []
     for (const raw of b.members) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('Ungültige Freigabe')
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('Invalid grant')
       const g = await readGrant(raw as Body, m.id, by)
-      if (g.keyVersion !== keyVersion) throw invalid('Alle Freigaben müssen die neue Schlüssel-Version tragen')
+      if (g.keyVersion !== keyVersion) throw invalid('All grants must carry the new key version')
       members.push(g)
     }
     const objects = b.objects.map((raw: unknown) => {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('Ungültiger Objekt-Schlüssel')
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('Invalid object key')
       const o = raw as Body
-      return { id: id(o.id, 'Objekt-ID'), wrappedKey: rc.opaque(o, 'wrappedKey') }
+      return { id: id(o.id, 'object ID'), wrappedKey: rc.opaque(o, 'wrappedKey') }
     })
     const r = await store.rotateSpace({
       spaceId: m.id,
@@ -288,41 +288,41 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
       members: members.map((g) => ({ accountId: g.account, role: g.role, sealedKey: g.sealedKey, grantJson: JSON.stringify(g) })),
       objects,
     })
-    if (r === 'version') throw conflict('Die neue Schlüssel-Version muss die bisherige + 1 sein')
-    if (r === 'members') throw conflict('Die Freigaben passen nicht zu den aktuellen Mitgliedern (fehlt jemand oder stimmt eine Rolle nicht?)')
-    if (r === 'objects') throw conflict('Jedes Objekt des Bereichs braucht genau einen neuen Inhalts-Schlüssel')
+    if (r === 'version') throw conflict('The new key version must be the previous one + 1')
+    if (r === 'members') throw conflict('The grants do not match the current members (is someone missing or is a role wrong?)')
+    if (r === 'objects') throw conflict('Every object in the space needs exactly one new content key')
     hub.push(await store.memberAccounts(m.id), { type: 'spaces', reason: 'rotate' })
     return { keyVersion }
   })
 
   // ---------- Objekt-Schlüssel und Verschieben ----------
   app.get<{ Params: { id: string } }>('/v1/objects/:id/keys', auth, async (req) => {
-    const { o } = await rc.objectFor(id(req.params.id, 'Objekt-ID'), rc.ctx(req).accountId)
+    const { o } = await rc.objectFor(id(req.params.id, 'object ID'), rc.ctx(req).accountId)
     return (await store.getObjectKeys(o.id)).map((k) => ({ object: k.object_id, keyVersion: Number(k.key_version), wrappedKey: k.wrapped_key }) satisfies ObjectKeyWire)
   })
 
   app.post<{ Params: { id: string } }>('/v1/objects/:id/move', auth, async (req) => {
     const c = rc.ctx(req)
-    const { o, m: from } = await rc.objectFor(id(req.params.id, 'Objekt-ID'), c.accountId)
+    const { o, m: from } = await rc.objectFor(id(req.params.id, 'object ID'), c.accountId)
     const b = bodyOf(req)
-    const toId = id(b.space, 'Bereichs-ID')
+    const toId = id(b.space, 'space ID')
     const wrappedKey = rc.opaque(b, 'wrappedKey')
-    const keyVersion = positiveInt(b.keyVersion, 'Schlüssel-Version')
-    if (toId === o.space_id) throw invalid('Das Objekt liegt schon in diesem Bereich')
+    const keyVersion = positiveInt(b.keyVersion, 'key version')
+    if (toId === o.space_id) throw invalid('The object is already in this space')
     const to = await rc.membership(toId, c.accountId)
-    if (rank(from.role) < ROLE_RANK.admin || rank(to.role) < ROLE_RANK.admin) throw forbidden('Verschieben dürfen nur owner und admin beider Bereiche')
+    if (rank(from.role) < ROLE_RANK.admin || rank(to.role) < ROLE_RANK.admin) throw forbidden('Only owner and admin of both spaces may move it')
     if (from.org_id && from.org_id !== to.org_id && !policiesOf((await store.getOrg(from.org_id))?.policies).allowExternalSharing)
-      throw forbidden('Die Organisation erlaubt nicht, Projekte nach außen zu geben')
-    if (await guestBlocksObject(store, to.id, o.id)) throw conflict('Im Zielbereich ist ein Gast – er darf nur das eine geteilte Projekt sehen')
+      throw forbidden('The organization does not allow moving projects outside it')
+    if (await guestBlocksObject(store, to.id, o.id)) throw conflict('There is a guest in the target space – they may only see the one shared project')
     const before = await store.memberAccounts(from.id)
     // Aus dem privaten Bereich auf Wunsch des Clients: bisherige Einträge löschen (private Fassungen mit lokalen Pfaden);
     // der Client sendet danach den ganzen Stand neu. Ohne die Angabe (ältere Clients) bleibt das Log, wie es war.
     const purgeLog = b.purgeHistory === true && from.kind === 'private' ? { accountId: c.accountId } : undefined
     const r = await store.moveObject({ objectId: o.id, toSpace: to.id, wrappedKey, keyVersion, purgeLog })
-    if (r === 'not_found') throw notFound('Objekt nicht gefunden')
-    if (r === 'version') throw conflict('Die Schlüssel-Version des Zielbereichs ist nicht die aktuelle – bitte neu laden')
+    if (r === 'not_found') throw notFound('Object not found')
+    if (r === 'version') throw conflict('The key version of the target space is not the current one – please reload')
     if (r === 'history')
-      throw conflict('Das Objekt hat Einträge unter älteren Schlüsseln (vor einem Schlüsselwechsel) und lässt sich deshalb nicht verschieben')
+      throw conflict('The object has entries under older keys (from before a key rotation) and therefore cannot be moved')
     hub.push([...before, ...(await store.memberAccounts(to.id))], { type: 'spaces', reason: 'move' })
     return objectWire((await store.getObject(o.id))!)
   })
@@ -331,19 +331,19 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   function expiry(v: unknown): number | null {
     if (v === null || v === undefined) return null
     const t = typeof v === 'string' ? Date.parse(v) : NaN
-    if (!Number.isFinite(t)) throw invalid('„expiresAt“ muss ein Zeitpunkt (ISO) oder null sein')
-    if (t <= now()) throw invalid('„expiresAt“ liegt in der Vergangenheit')
+    if (!Number.isFinite(t)) throw invalid('"expiresAt" must be a timestamp (ISO) or null')
+    if (t <= now()) throw invalid('"expiresAt" is in the past')
     return t
   }
   /** Links nur für Schreibberechtigte und nur, wenn eine Organisation sie erlaubt */
   async function checkLinkAllowed(m: MembershipRow): Promise<void> {
     // Gäste ausdrücklich: sie sollen genau ein Projekt sehen, nicht es nach außen weitergeben
-    if (m.role === 'guest') throw forbidden('Gäste können keine Links anlegen')
-    if (rank(m.role) < ROLE_RANK.editor) throw forbidden('Links dürfen nur Mitglieder mit Schreibrecht anlegen')
-    if (m.org_id && !policiesOf((await store.getOrg(m.org_id))?.policies).allowLinks) throw forbidden('Die Organisation erlaubt keine Links nach außen')
+    if (m.role === 'guest') throw forbidden('Guests cannot create links')
+    if (rank(m.role) < ROLE_RANK.editor) throw forbidden('Only members with write access may create links')
+    if (m.org_id && !policiesOf((await store.getOrg(m.org_id))?.policies).allowLinks) throw forbidden('The organization does not allow external links')
   }
   const linkId = (v: unknown): string => {
-    if (typeof v !== 'string' || !LINK_ID.test(v)) throw invalid('Ungültige Link-ID (16–64 Zeichen base64url)')
+    if (typeof v !== 'string' || !LINK_ID.test(v)) throw invalid('Invalid link ID (16–64 characters base64url)')
     return v
   }
 
@@ -351,7 +351,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     const c = rc.ctx(req)
     const b = bodyOf(req)
     const lid = linkId(b.id)
-    const { o, m } = await rc.objectFor(id(b.object, 'Objekt-ID'), c.accountId)
+    const { o, m } = await rc.objectFor(id(b.object, 'object ID'), c.accountId)
     await checkLinkAllowed(m)
     const body = rc.opaque(b, 'body')
     const expiresAt = expiry(b.expiresAt)
@@ -359,35 +359,35 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     await rc.limits?.check(c.accountId, 'links', o.space_id)
     const t = now()
     const row: LinkRow = { id: lid, account_id: c.accountId, object_id: o.id, body, size: Buffer.byteLength(body, 'utf8'), created_at: t, updated_at: t, expires_at: expiresAt }
-    if ((await store.createLink(row)) === 'conflict') throw conflict('Link-ID ist schon vergeben')
+    if ((await store.createLink(row)) === 'conflict') throw conflict('Link ID is already taken')
     return reply.status(201).send(linkWire(row))
   })
 
   app.put<{ Params: { id: string } }>('/v1/links/:id', auth, async (req) => {
     const c = rc.ctx(req)
     const l = await store.getLink(linkId(req.params.id))
-    if (!l || l.account_id !== c.accountId) throw notFound('Link nicht gefunden')
+    if (!l || l.account_id !== c.accountId) throw notFound('Link not found')
     const { m } = await rc.objectFor(l.object_id, c.accountId)
     await checkLinkAllowed(m)
     // Abgelaufen: Inhalt ist (spätestens beim Aufräumen) weg – weder aktualisieren noch verlängern, neu anlegen
-    if (l.expires_at !== null && Number(l.expires_at) <= now()) throw expired('Der Link ist abgelaufen – lege einen neuen an')
+    if (l.expires_at !== null && Number(l.expires_at) <= now()) throw expired('The link has expired – create a new one')
     const b = bodyOf(req)
     const expiresAt = 'expiresAt' in b ? expiry(b.expiresAt) : undefined
     if (!('body' in b)) {
       // nur den Ablauf ändern (verlängern, verkürzen, aufheben)
-      if (expiresAt === undefined) throw invalid('„body“ oder „expiresAt“ fehlt')
-      if (!(await store.setLinkExpiry(l.id, c.accountId, expiresAt))) throw notFound('Link nicht gefunden')
+      if (expiresAt === undefined) throw invalid('"body" or "expiresAt" is missing')
+      if (!(await store.setLinkExpiry(l.id, c.accountId, expiresAt))) throw notFound('Link not found')
       return linkWire((await store.getLink(l.id))!)
     }
     const body = rc.opaque(b, 'body')
-    if (!(await store.updateLink(l.id, c.accountId, body, Buffer.byteLength(body, 'utf8'), expiresAt, now()))) throw notFound('Link nicht gefunden')
+    if (!(await store.updateLink(l.id, c.accountId, body, Buffer.byteLength(body, 'utf8'), expiresAt, now()))) throw notFound('Link not found')
     return linkWire((await store.getLink(l.id))!)
   })
 
   app.get('/v1/links', auth, async (req) => (await store.listLinks(rc.ctx(req).accountId)).map(linkWire))
 
   app.delete<{ Params: { id: string } }>('/v1/links/:id', auth, async (req, reply) => {
-    if (!(await store.deleteLink(linkId(req.params.id), rc.ctx(req).accountId))) throw notFound('Link nicht gefunden')
+    if (!(await store.deleteLink(linkId(req.params.id), rc.ctx(req).accountId))) throw notFound('Link not found')
     return reply.status(204).send()
   })
 
@@ -398,7 +398,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     rc.strikes.check(`link-miss:${addr}`, LINK_MISS_MAX)
     rc.rate(`link-ip:${addr}`, 120, LINK_BODY_WINDOW_MS)
     reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').header('X-Robots-Tag', 'noindex')
-    const gone = notFound('Link nicht gefunden oder gelöscht')
+    const gone = notFound('Link not found or deleted')
     const miss = (): HttpError => {
       rc.strikes.hit(`link-miss:${addr}`, LINK_MISS_MAX, LINK_MISS_WINDOW_MS)
       return gone
@@ -441,7 +441,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   const serve = (name: string, type: string, cache: string) => async (_req: unknown, reply: FastifyReply) => {
     strict(reply)
     const data = await webFile(name)
-    if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Web-Ansicht ist nicht gebaut (npm run build)')
+    if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Web view is not built (npm run build)')
     return reply.type(type).header('Cache-Control', cache).send(data)
   }
   app.get('/l/assets/link.js', serve('dist/link.js', 'text/javascript; charset=utf-8', 'public, max-age=300'))
@@ -449,7 +449,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   // Rahmen für Seiten mit Skripten: eigene, strengere CSP und einbettbar nur von der eigenen Web-Ansicht
   app.get('/l/assets/frame.html', async (_req, reply) => {
     const data = await webFile('frame.html')
-    if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Web-Ansicht ist nicht gebaut')
+    if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Web view is not built')
     return reply
       .header('Content-Security-Policy', FRAME_CSP)
       .header('Referrer-Policy', 'no-referrer')
@@ -463,7 +463,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   app.get<{ Params: { id: string } }>('/l/:id', async (req, reply) => {
     if (!ID.test(req.params.id)) {
       strict(reply)
-      return reply.status(404).type('text/plain; charset=utf-8').send('Link nicht gefunden')
+      return reply.status(404).type('text/plain; charset=utf-8').send('Link not found')
     }
     return serve('link.html', 'text/html; charset=utf-8', 'no-store')(req, reply)
   })

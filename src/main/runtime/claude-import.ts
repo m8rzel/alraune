@@ -35,17 +35,17 @@ function dbRules(v: unknown, warn: (w: string) => void): Record<string, StoreRul
     if (path === 'data/users' || path.startsWith('data/users/')) continue // private Daten: hier immer privat
     const key = ruleKey(path)
     if (!key) {
-      if (!/\{self\}$/.test(path)) warn(`db-Regel „${path}“ lässt sich nicht abbilden und entfällt`)
+      if (!/\{self\}$/.test(path)) warn(`db rule "${path}" can't be mapped and is dropped`)
       continue
     }
     const read = LEVEL[String(r.read ?? 'view')]
     const write = LEVEL[String(r.write ?? 'interact')]
     if (!read || !write) {
-      warn(`db-Regel „${path}“: unbekannte Stufe – vorsichtig als „alle lesen, nur Admins schreiben“ übernommen`)
+      warn(`db rule "${path}": unknown level, carried over cautiously as "everyone reads, only admins write"`)
       rules[key] = { read: 'view', write: 'admin' }
       continue
     }
-    if (r.read === 'self' || r.write === 'self') warn(`db-Regel „${path}“: „self“ gibt es hier nicht – übernommen als „owner“ (wer den Eintrag angelegt hat, und Admins)`)
+    if (r.read === 'self' || r.write === 'self') warn(`db rule "${path}": "self" doesn't exist here, carried over as "owner" (whoever created the record, and admins)`)
     rules[key] = { read, write }
   }
   return rules
@@ -59,7 +59,7 @@ function mcpServers(v: unknown, kinds: ToolKinds, warn: (w: string) => void): Ru
     let raw = s.server
     if (raw.startsWith('host:')) {
       raw = raw.slice(5)
-      warn(`Connector „${s.server}“ ist bei Claude ein lokaler Server – hier wird der Connector „${raw}“ im Projekt verwendet`)
+      warn(`Connector "${s.server}" is a local server in Claude; here the project's connector "${raw}" is used`)
     }
     const server = raw
       .toLowerCase()
@@ -67,7 +67,7 @@ function mcpServers(v: unknown, kinds: ToolKinds, warn: (w: string) => void): Ru
       .replace(/[^a-z0-9_-]/g, '')
       .slice(0, 40)
     if (!server || out.some((x) => x.server === server)) {
-      warn(`Connector „${s.server}“ lässt sich nicht abbilden und entfällt`)
+      warn(`Connector "${s.server}" can't be mapped and is dropped`)
       continue
     }
     const tools = (Array.isArray(s.tools) ? s.tools : []).filter((t): t is string => typeof t === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(t))
@@ -76,12 +76,12 @@ function mcpServers(v: unknown, kinds: ToolKinds, warn: (w: string) => void): Ru
     const known = kinds(server)
     const read = known ? tools.filter((t) => known[t] === true) : tools
     const write = known ? tools.filter((t) => known[t] !== true) : []
-    if (!known) warn(`Connector „${server}“ ist hier nicht bekannt: alle Werkzeuge als lesend übernommen – ändernde gehören unter „write“, sonst lehnt ${PRODUCT_NAME} sie ab`)
-    else if (write.length) warn(`Connector „${server}“: ${write.join(', ')} ändern Daten und werden bei jedem Aufruf bestätigt (außer mit „ohne Nachfrage“)`)
+    if (!known) warn(`Connector "${server}" isn't known here: all tools carried over as read-only. Tools that change data belong under "write", otherwise ${PRODUCT_NAME} rejects them`)
+    else if (write.length) warn(`Connector "${server}": ${write.join(', ')} change data and are confirmed on every call (unless "don't ask" is on)`)
     if (!read.length && !write.length) continue
     // Mindestens ein Werkzeug unter tools (Manifest-Regel): sonst das erste ändernde dort lassen geht nicht – dann nur write
     if (!read.length) {
-      warn(`Connector „${server}“ hat nur ändernde Werkzeuge – Seiten mit nur ändernden Werkzeugen gibt es hier nicht; er entfällt`)
+      warn(`Connector "${server}" only has tools that change data. Pages with only such tools aren't supported here; it is dropped`)
       continue
     }
     out.push({ server, tools: read, ...(write.length ? { write } : {}) })
@@ -103,21 +103,21 @@ export function manifestFromClaude(caps: unknown, kinds: ToolKinds = () => null)
     const t = isPlain(c.room) && isPlain(c.room.topics) ? c.room.topics : {}
     for (const [k, l] of Object.entries(t)) {
       if (l === 'interact' || l === 'admin') topics[k] = l
-      else warn(`Raum-Thema „${k}“: „${String(l)}“ gibt es hier nicht – senden dürfen Bearbeitende`)
+      else warn(`Room topic "${k}": "${String(l)}" doesn't exist here; editors may send`)
     }
     out.room = { topics }
   }
   if (on(c.sample)) {
     out.ask = {}
-    if (isPlain(c.sample) && c.sample.images) warn('sample: Bilder werden hier nicht unterstützt')
-    if (isPlain(c.sample) && c.sample.webSearch) warn('sample: Websuche wird hier nicht unterstützt – Antworten kommen ohne Suche')
-    warn('sample: Antworten kommen von Claude Code auf dem Mac der Person, die die Seite ansieht (ohne Werkzeuge); die Optionen tools, images, modelTier und model gelten hier nicht')
+    if (isPlain(c.sample) && c.sample.images) warn('sample: images are not supported here')
+    if (isPlain(c.sample) && c.sample.webSearch) warn('sample: web search is not supported here; answers come without search')
+    warn('sample: answers come from Claude Code on the Mac of the person viewing the page (without tools); the options tools, images, modelTier and model do not apply here')
   }
   if (on(c.downloads)) out.downloads = {}
   const servers = mcpServers(c.mcp, kinds, warn)
   if (servers.length) out.mcp = { servers }
-  for (const k of Object.keys(c)) if (UNSUPPORTED.includes(k) && on(c[k])) warn(`„${k}“ gibt es hier nicht – die Seite bekommt dafür null`)
+  for (const k of Object.keys(c)) if (UNSUPPORTED.includes(k) && on(c[k])) warn(`"${k}" doesn't exist here; the page gets null for it`)
   const unknown = Object.keys(c).filter((k) => !['db', 'room', 'sample', 'downloads', 'mcp', 'user', ...UNSUPPORTED].includes(k))
-  for (const k of unknown) warn(`„${k}“ ist unbekannt und entfällt`)
+  for (const k of unknown) warn(`"${k}" is unknown and is dropped`)
   return { manifest: validateManifest({ runtime: 1, capabilities: out }), warnings }
 }

@@ -22,6 +22,7 @@ import { HeaderLead } from '../../components/HeaderLead'
 import { MenuButton, type MenuEntry } from '../../components/Menu'
 import { useArtifactMenu } from '../../components/hub/artifactMenu'
 import { useStore } from '../../lib/store'
+import { t, tn } from '@shared/i18n'
 
 const TAB_DRAG_TYPE = 'application/x-leitstand-tab'
 
@@ -72,12 +73,12 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
       .catch((e) => setErr(friendlyError(e)))
     // neue Version → neu laden
   }, [a?.id, a?.version, a?.kind, a?.path]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!a) return <div className="m-auto text-[13px] text-muted">{artifactsLoaded ? 'Dieses Artefakt gibt es nicht mehr.' : <Spinner />}</div>
+  if (!a) return <div className="m-auto text-[13px] text-muted">{artifactsLoaded ? t('This artifact no longer exists.') : <Spinner />}</div>
   const openDetail = async () => {
     const list = await invoke('hub.artifacts.list', project.id).catch(() => [] as HubArtifact[])
     const h = list.find((x) => x.id === a.id)
     if (h) setDetail(h)
-    else toast.error('Versionen und Kommentare gibt es für dieses Artefakt nicht.')
+    else toast.error(t('This artifact has no versions or comments.'))
   }
   const btn = 'flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink'
   return (
@@ -87,10 +88,10 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
           {KIND_TINT[a.kind].label} · v{a.version}
         </span>
         <button type="button" className={btn} onClick={() => void openDetail()}>
-          <History size={13} /> Versionen und Kommentare
+          <History size={13} /> {t('Versions and comments')}
         </button>
         <button type="button" className={btn} onClick={() => setNonce((n) => n + 1)}>
-          <RotateCw size={13} /> Neu laden
+          <RotateCw size={13} /> {t('Reload')}
         </button>
         <PanelArtifactMenu artifact={a} version={a.version} onGone={() => closeContent(scope, tabId)} />
       </div>
@@ -121,10 +122,10 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
 function PanelArtifactMenu({ artifact, version, onGone }: { artifact: Parameters<typeof useArtifactMenu>[0]; version: number; onGone: () => void }) {
   const s = useStore()
   const menu = useArtifactMenu(artifact, { version, onMoved: onGone, onDeleted: onGone })
-  const items: MenuEntry[] = [{ label: 'Als Seite öffnen', icon: <Maximize2 size={14} />, onSelect: () => s.openArtifact(artifact.id) }, ...menu.entries]
+  const items: MenuEntry[] = [{ label: t('Open as page'), icon: <Maximize2 size={14} />, onSelect: () => s.openArtifact(artifact.id) }, ...menu.entries]
   return (
     <>
-      <MenuButton items={items} label={`Menü für ${artifact.title}`} width={260} placement="bottom-end" className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink">
+      <MenuButton items={items} label={t('Menu for {title}', { title: artifact.title })} width={260} placement="bottom-end" className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink">
         <MoreHorizontal size={15} />
       </MenuButton>
       {menu.dialogs}
@@ -134,11 +135,11 @@ function PanelArtifactMenu({ artifact, version, onGone }: { artifact: Parameters
 
 function ChangesContent({ threadId }: { threadId: string }) {
   const { threads } = useProjectData()
-  const t = threads.find((x) => x.id === threadId)
-  if (!t) return <div className="m-auto text-[13px] text-muted">Thread nicht gefunden.</div>
+  const th = threads.find((x) => x.id === threadId)
+  if (!th) return <div className="m-auto text-[13px] text-muted">{t('Thread not found.')}</div>
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <ThreadChanges thread={t} />
+      <ThreadChanges thread={th} />
     </div>
   )
 }
@@ -165,30 +166,30 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
   }, [scope, active])
   if (!active) return null
   return (
-    <section ref={ref} aria-label="Inhalt" className="flex min-w-0 flex-1 flex-col border-l border-line bg-surface">
+    <section ref={ref} aria-label={t('Content')} className="flex min-w-0 flex-1 flex-col border-l border-line bg-surface">
       <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2">
         {chatHidden && <HeaderLead />}
         {chatHidden && (
           <button type="button" onClick={onShowChat} className="mr-1 flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink">
-            <PanelRightClose size={14} className="rotate-180" /> Chat anzeigen
+            <PanelRightClose size={14} className="rotate-180" /> {t('Show chat')}
           </button>
         )}
-        <div role="tablist" aria-label="Offene Inhalte" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {st.tabs.map((t, i) => {
-            const on = t.id === active.id
+        <div role="tablist" aria-label={t('Open content')} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          {st.tabs.map((tab, i) => {
+            const on = tab.id === active.id
             return (
               <div
-                key={t.id}
+                key={tab.id}
                 role="tab"
                 aria-selected={on}
                 tabIndex={0}
-                title={t.title}
+                title={tab.title}
                 draggable
-                data-dragging={dragId === t.id || undefined}
+                data-dragging={dragId === tab.id || undefined}
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = 'move'
-                  e.dataTransfer.setData(TAB_DRAG_TYPE, t.id)
-                  setDragId(t.id)
+                  e.dataTransfer.setData(TAB_DRAG_TYPE, tab.id)
+                  setDragId(tab.id)
                 }}
                 onDragEnd={() => {
                   setDragId(null)
@@ -209,9 +210,9 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
                   setDragId(null)
                   setDropAt(null)
                 }}
-                onClick={() => selectContent(scope, t.id)}
-                onKeyDown={(e) => e.key === 'Enter' && selectContent(scope, t.id)}
-                onAuxClick={(e) => e.button === 1 && closeContent(scope, t.id)}
+                onClick={() => selectContent(scope, tab.id)}
+                onKeyDown={(e) => e.key === 'Enter' && selectContent(scope, tab.id)}
+                onAuxClick={(e) => e.button === 1 && closeContent(scope, tab.id)}
                 className={cx(
                   'no-drag group/tab relative flex h-8 max-w-[220px] min-w-0 flex-none items-center gap-1.5 rounded-lg pr-1 pl-2.5 text-[13px] data-[dragging]:opacity-40',
                   on ? 'bg-active text-ink' : 'text-muted hover:bg-hover hover:text-ink',
@@ -219,14 +220,14 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
                   dragId && dropAt === i + 1 && i === st.tabs.length - 1 && 'after:absolute after:top-1 after:-right-[3px] after:bottom-1 after:w-[2px] after:rounded after:bg-accent'
                 )}
               >
-                <span className="flex-none">{tabIcon(t)}</span>
-                <span className="min-w-0 truncate">{t.title}</span>
+                <span className="flex-none">{tabIcon(tab)}</span>
+                <span className="min-w-0 truncate">{tab.title}</span>
                 <button
                   type="button"
-                  aria-label={`${t.title} schließen`}
+                  aria-label={t('Close {title}', { title: tab.title })}
                   onClick={(e) => {
                     e.stopPropagation()
-                    closeContent(scope, t.id)
+                    closeContent(scope, tab.id)
                   }}
                   className={cx('flex h-5 w-5 flex-none items-center justify-center rounded text-muted hover:bg-hover hover:text-ink', on ? 'opacity-100' : 'opacity-0 group-hover/tab:opacity-100 focus:opacity-100')}
                 >
@@ -237,15 +238,15 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
           })}
         </div>
         <span className="flex flex-none items-center gap-0.5">
-          <IconButton label={st.expanded ? 'Verkleinern' : 'Erweitern'} className="h-7 w-7 text-muted" onClick={() => setContentExpanded(scope, !st.expanded)}>
+          <IconButton label={st.expanded ? t('Shrink') : t('Expand')} className="h-7 w-7 text-muted" onClick={() => setContentExpanded(scope, !st.expanded)}>
             {st.expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </IconButton>
-          <IconButton label="Panel ausblenden" className="h-7 w-7 text-muted" onClick={() => setContentHidden(scope, true)}>
+          <IconButton label={t('Hide panel')} className="h-7 w-7 text-muted" onClick={() => setContentHidden(scope, true)}>
             <PanelRightClose size={16} />
           </IconButton>
         </span>
       </div>
-      <ErrorBoundary label="Der Inhalt">
+      <ErrorBoundary label={t('The content')}>
         {active.kind === 'artifact' ? (
           <ArtifactContent key={active.id} scope={scope} tabId={active.id} title={active.title} artifactId={active.artifactId} board={active.boardId ? { id: active.boardId, n: active.boardNonce ?? 0 } : undefined} />
         ) : active.kind === 'attachment' ? (
@@ -264,7 +265,7 @@ export function ShowContentButton({ scope }: { scope: string }) {
   if (!st.tabs.length || !st.hidden) return null
   return (
     <button type="button" onClick={() => setContentHidden(scope, false)} className="no-drag flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink">
-      <FileText size={13} /> {st.tabs.length === 1 ? '1 Inhalt' : `${st.tabs.length} Inhalte`}
+      <FileText size={13} /> {tn(st.tabs.length, '{count} item', '{count} items', undefined, 'content')}
     </button>
   )
 }

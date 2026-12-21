@@ -12,10 +12,11 @@ import { CheckResult } from './CheckResult'
 import { DockerPanel } from './DockerPanel'
 import { joinLocation, splitLocation } from './format'
 import { SshPanel } from './SshPanel'
+import { t } from '@shared/i18n'
 
 const DockerIcon = ({ size }: { size?: number }) => <BrandSvg id="docker" size={size ?? 14} />
 const KINDS: { id: LocationKind; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
-  { id: 'local', label: 'Lokal', icon: Laptop },
+  { id: 'local', label: 'Local', icon: Laptop },
   { id: 'docker', label: 'Docker', icon: DockerIcon },
   { id: 'ssh', label: 'SSH', icon: Server }
 ]
@@ -52,33 +53,33 @@ export function LocationDialog({ project, onClose }: { project: Project; onClose
     const p = await act('locations.set', project.id, location)
     setBusy(null)
     if (p) {
-      toast.success('Arbeitsort gespeichert')
+      toast.success(t('Work location saved'))
       onClose()
     }
   }
 
   return (
     <Modal
-      title="Arbeitsort"
+      title={t('Work location')}
       onClose={onClose}
       width={520}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button onClick={runCheck} disabled={!complete || busy !== null}>
-            {busy === 'check' && <Spinner />} Prüfen
+            {busy === 'check' && <Spinner />} {t('Check')}
           </Button>
           <Button variant="primary" onClick={save} disabled={!complete || busy !== null || location === project.location}>
-            Speichern
+            {t('Save')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
         <p className="m-0 text-[13px] leading-normal text-muted">
-          Wo die Threads dieses Projekts laufen. Docker und SSH führen die CLI dort aus; der Projektordner muss dort unter demselben Pfad liegen.
+          {t('Where this project’s threads run. Docker and SSH run the CLI there; the project folder must be at the same path there.')}
         </p>
         <div className="flex gap-1 rounded-[10px] bg-[#F3F1EC] p-1" role="tablist">
           {KINDS.map((k) => (
@@ -92,17 +93,17 @@ export function LocationDialog({ project, onClose }: { project: Project; onClose
                 setCheck(null)
               }}
             >
-              <k.icon size={14} /> {k.label}
+              <k.icon size={14} /> {t(k.label)}
             </button>
           ))}
         </div>
-        {kind === 'local' && <p className="m-0 text-[13px] text-muted">Threads laufen auf diesem Mac, jeder in einem eigenen Git-Worktree.</p>}
+        {kind === 'local' && <p className="m-0 text-[13px] text-muted">{t('Threads run on this Mac, each in its own Git worktree.')}</p>}
         {kind === 'docker' && <DockerPanel projectId={project.id} value={target} onChange={setTarget} />}
         {kind === 'ssh' && <SshPanel value={target} onChange={setTarget} />}
         {check && <CheckResult check={check} />}
         {check && kind === 'ssh' && check.reachable && check.folder === 'missing' && (
           <Button size="sm" className="self-start" onClick={createFolder} disabled={busy !== null}>
-            {busy === 'folder' && <Spinner />} Ordner am Ziel anlegen
+            {busy === 'folder' && <Spinner />} {t('Create folder on target')}
           </Button>
         )}
       </div>

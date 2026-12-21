@@ -1,5 +1,6 @@
 // Anzeige-Helfer: Zeiten, Status, Harness-Kürzel.
 import type { HarnessId, ThreadStatus } from '@/api/contract'
+import { t, tn } from '@/i18n'
 
 export const HARNESS_META: Record<HarnessId, { label: string; short: string; color: string }> = {
   'claude-code': { label: 'Claude Code', short: 'C', color: '#c96442' },
@@ -20,9 +21,10 @@ export const HARNESS_EFFORTS: Record<HarnessId, string[]> = {
   grok: ['low', 'medium', 'high'],
 }
 
-export const EFFORT_LABELS: Record<string, string> = { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximum' }
+/** English source text; shown through effortLabel(). */
+export const EFFORT_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum' }
 
-export const effortLabel = (e: string | null | undefined) => (e ? (EFFORT_LABELS[e] ?? e) : 'Standard')
+export const effortLabel = (e: string | null | undefined) => (e ? (EFFORT_LABELS[e] ? t(EFFORT_LABELS[e]) : e) : t('Default'))
 
 export const harnessMeta = (id: string) => HARNESS_META[id as HarnessId] ?? { label: id, short: id.slice(0, 2).toUpperCase(), color: '#5f5f67' }
 
@@ -37,25 +39,33 @@ export function statusDot(s: ThreadStatus): DotKind {
 
 export const needsYou = (s: ThreadStatus) => s === 'needs_you' || s === 'review'
 
-/** „gerade“, „12 Min.“, „3 Std.“, „gestern“, „4 Tage“. */
-export function relTime(iso: string | null | undefined): string {
-  if (!iso) return ''
+function relParts(iso: string): { text: string; absolute: boolean } {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000))
-  if (min < 1) return 'gerade'
-  if (min < 60) return `${min} Min.`
+  if (min < 1) return { text: t('just now'), absolute: true }
+  if (min < 60) return { text: t('{count} min', { count: min }), absolute: false }
   const h = Math.round(min / 60)
-  if (h < 24) return `${h} Std.`
+  if (h < 24) return { text: t('{count} h', { count: h }), absolute: false }
   const d = Math.round(h / 24)
-  if (d === 1) return 'gestern'
-  if (d < 7) return `${d} Tage`
+  if (d === 1) return { text: t('yesterday'), absolute: true }
+  if (d < 7) return { text: tn(d, '{count} day', '{count} days'), absolute: false }
   const w = Math.round(d / 7)
-  return w === 1 ? '1 Woche' : `${w} Wochen`
+  return { text: tn(w, '{count} week', '{count} weeks'), absolute: false }
+}
+
+/** "just now", "12 min", "3 h", "yesterday", "4 days" (German: „gerade“, „12 Min.“, „3 Std.“, „gestern“, „4 Tage“). */
+export function relTime(iso: string | null | undefined): string {
+  return iso ? relParts(iso).text : ''
+}
+
+/** Like relTime, as a point in the past: "12 min ago", but "just now" and "yesterday" alone. */
+export function relAgo(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const r = relParts(iso)
+  return r.absolute ? r.text : t('{time} ago', { time: r.text })
 }
 
 export function greeting(name: string): string {
   const h = new Date().getHours()
-  const base = h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend'
-  return name.trim() ? `${base}, ${name.trim()}.` : `${base}.`
+  const base = h < 5 ? t('Good night') : h < 11 ? t('Good morning') : h < 18 ? t('Good afternoon') : t('Good evening')
+  return name.trim() ? t('{greeting}, {name}.', { greeting: base, name: name.trim() }) : t('{greeting}.', { greeting: base })
 }
-
-export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

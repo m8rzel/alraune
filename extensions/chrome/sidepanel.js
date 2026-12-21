@@ -1,9 +1,10 @@
 // Seitenleiste: je Thread, der gerade den Browser nutzt, eine Karte mit aktuellem Schritt, Vorschaubildern, Verlauf,
 // Stopp-Knopf und einem Feld für eine Nachricht an den Thread.
-import { connectUi, el, logo, syncToolbarIcon } from './client.js'
-import { metaLine, orderSessions, relTime, shortUrl, statusPill } from './lib.js'
+import { connectUi, el, localizePage, logo, syncToolbarIcon } from './client.js'
+import { metaLine, msg, orderSessions, relTime, shortUrl, statusPill } from './lib.js'
 
 const main = document.getElementById('main')
+localizePage()
 document.getElementById('logo').replaceWith(logo())
 syncToolbarIcon()
 let current = { app: null, reason: 'connecting', sessions: [] }
@@ -41,7 +42,7 @@ function makeCard(key) {
   c.nowUrl = el('div', { class: 'now-url' })
   c.now = el('div', { class: 'now' }, svg(CURSOR_SVG), el('div', { style: 'min-width:0;flex:1' }, c.nowText, c.nowUrl))
   c.thumbs = el('div', { class: 'thumbs' })
-  c.steps = el('ol', { class: 'steps', 'aria-label': 'Letzte Schritte' })
+  c.steps = el('ol', { class: 'steps', 'aria-label': msg('recentSteps') })
   c.note = el('div', { class: 'note', hidden: true, role: 'status' })
   const say = (text, error = false) => {
     c.note.hidden = !text
@@ -52,23 +53,23 @@ function makeCard(key) {
     class: 'btn stop',
     onclick: async () => {
       c.stop.disabled = true
-      say('Stoppe …')
+      say(msg('stopping'))
       const r = await api.request({ type: 'stop', key })
-      say(r.ok ? 'Gestoppt. Der Thread wartet auf dich in Alraune.' : r.error || 'Stoppen ging nicht', !r.ok)
+      say(r.ok ? msg('stoppedWaiting') : r.error || msg('stopFailed'), !r.ok)
       c.stop.disabled = false
     }
   })
-  c.stop.append(svg('<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>'), 'Stopp')
+  c.stop.append(svg('<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>'), msg('stopButton'))
   c.focus = el('button', {
     class: 'btn',
-    text: 'Fenster zeigen',
+    text: msg('showWindow'),
     onclick: async () => {
       const r = await api.request({ type: 'focus', key })
-      if (!r.ok) say(r.error || 'Fenster nicht gefunden', true)
+      if (!r.ok) say(r.error || msg('windowNotFound'), true)
     }
   })
-  c.input = el('textarea', { rows: 1, placeholder: 'Nachricht an den Thread …', 'aria-label': 'Nachricht an den Thread' })
-  c.send = el('button', { class: 'btn primary', text: 'Senden' })
+  c.input = el('textarea', { rows: 1, placeholder: msg('messagePlaceholder'), 'aria-label': msg('messageLabel') })
+  c.send = el('button', { class: 'btn primary', text: msg('send') })
   const send = async () => {
     const text = c.input.value.trim()
     if (!text || !c.threadId) return
@@ -78,8 +79,8 @@ function makeCard(key) {
     if (r.ok) {
       c.input.value = ''
       autosize()
-      say('An den Thread übergeben 👀')
-    } else say(r.error || 'Senden ging nicht', true)
+      say(msg('sentToThread'))
+    } else say(r.error || msg('sendFailed'), true)
   }
   const autosize = () => {
     c.input.style.height = 'auto'
@@ -115,15 +116,15 @@ function updateCard(c, s) {
   c.root.dataset.here = String(windowId !== null && s.chromeWindowId === windowId)
   c.title.textContent = s.threadTitle
   c.chip.dataset.running = String(!!s.running)
-  c.chipText.textContent = s.running ? 'arbeitet' : 'pausiert'
+  c.chipText.textContent = s.running ? msg('chipWorking') : msg('chipPaused')
   c.meta.textContent = metaLine(s)
-  c.nowText.textContent = s.step || 'Wartet auf den nächsten Schritt'
+  c.nowText.textContent = s.step || msg('waitingNextStep')
   c.nowUrl.textContent = shortUrl(s.url)
   c.nowUrl.title = s.url || ''
   const tk = s.thumbnails.join('|').length + ':' + s.thumbnails.length
   if (tk !== c.thumbKey) {
     c.thumbKey = tk
-    c.thumbs.replaceChildren(...s.thumbnails.slice(-4).map((src) => el('img', { src, alt: 'Bildschirmfoto des Agenten' })))
+    c.thumbs.replaceChildren(...s.thumbnails.slice(-4).map((src) => el('img', { src, alt: msg('agentScreenshot') })))
   }
   c.thumbs.hidden = !s.thumbnails.length
   c.steps.replaceChildren(
@@ -145,8 +146,8 @@ function emptyView() {
       'div',
       { class: 'empty' },
       img,
-      el('h2', { text: 'Gerade arbeitet kein Agent im Browser' }),
-      el('p', { text: 'Sobald ein Thread den Browser nutzt, erscheint er hier – mit jedem Schritt live, Bildschirmfotos und einem Stopp-Knopf.' })
+      el('h2', { text: msg('panelIdleTitle') }),
+      el('p', { text: msg('panelIdleText') })
     )
   }
   if (pill.state === 'setup') {
@@ -154,14 +155,14 @@ function emptyView() {
       'div',
       { class: 'empty' },
       img,
-      el('h2', { text: 'Verbindung einrichten' }),
-      el('p', { text: 'Die Erweiterung braucht einmalig die Verbindung zu Alraune:' }),
+      el('h2', { text: msg('panelSetupTitle') }),
+      el('p', { text: msg('panelSetupText') }),
       el(
         'ol',
         {},
-        el('li', { text: 'Alraune öffnen' }),
-        el('li', { text: 'Einstellungen → Browser für Tests → Chrome-Erweiterung' }),
-        el('li', { text: '„Verbindung einrichten“ klicken, dann Chrome neu starten' })
+        el('li', { text: msg('openApp') }),
+        el('li', { text: msg('panelSetupSettings') }),
+        el('li', { text: msg('panelSetupClick') })
       )
     )
   }
@@ -169,8 +170,8 @@ function emptyView() {
     'div',
     { class: 'empty' },
     img,
-    el('h2', { text: 'Alraune ist nicht geöffnet' }),
-    el('p', { text: 'Starte Alraune – die Erweiterung verbindet sich dann von selbst.' })
+    el('h2', { text: msg('offTitle') }),
+    el('p', { text: msg('panelOffText') })
   )
 }
 

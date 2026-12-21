@@ -1,5 +1,6 @@
 // Website-Rechte für den eingebauten Browser: Adressen prüfen, Website-Schlüssel bilden, Erlaubnisse nachsehen.
 // Ohne Electron, testbar.
+import { t } from '@shared/i18n'
 
 export class BrowserToolError extends Error {}
 
@@ -23,18 +24,18 @@ export function siteKey(url: URL): string {
 /** Prüft und normalisiert eine Adresse. Nur http(s); "example.com" wird zu https://example.com/. */
 export function parseTarget(raw: string): BrowserTarget {
   const input = String(raw ?? '').trim()
-  if (!input) throw new BrowserToolError('Keine Adresse angegeben.')
+  if (!input) throw new BrowserToolError('No address given.')
   const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(input) && !/^[^/:]+:\d+(\/|$)/.test(input) ? input : `https://${input}`
   let url: URL
   try {
     url = new URL(withScheme)
   } catch {
-    throw new BrowserToolError(`„${input}“ ist keine gültige Adresse.`)
+    throw new BrowserToolError(`"${input}" is not a valid address.`)
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:')
-    throw new BrowserToolError(`Nur http- und https-Adressen sind erlaubt, nicht „${url.protocol}“.`)
-  if (!url.hostname) throw new BrowserToolError(`„${input}“ hat keinen Host.`)
-  if (url.username || url.password) throw new BrowserToolError('Adressen mit Zugangsdaten (user:pass@…) sind nicht erlaubt.')
+    throw new BrowserToolError(`Only http and https addresses are allowed, not "${url.protocol}".`)
+  if (!url.hostname) throw new BrowserToolError(`"${input}" has no host.`)
+  if (url.username || url.password) throw new BrowserToolError('Addresses with credentials (user:pass@…) are not allowed.')
   return { url: url.toString(), site: siteKey(url) }
 }
 
@@ -100,14 +101,19 @@ export class SiteAccess {
   }
 }
 
-/** Antwortmöglichkeiten der Website-Karte; Reihenfolge = Options-IDs o1..o3 von openDecision. */
-export const SITE_OPTIONS = ['Einmal erlauben', 'Immer für dieses Projekt erlauben', 'Ablehnen'] as const
+/** Antwortmöglichkeiten der Website-Karte (englische Quelltexte); Reihenfolge = Options-IDs o1..o3 von openDecision. */
+export const SITE_OPTIONS = ['Allow once', 'Always allow for this project', 'Deny'] as const
 export type SiteChoice = 'once' | 'always' | 'deny'
+
+/** Options of the site card in the app language (call when the card is built, not at module level). */
+export function siteOptions(): string[] {
+  return SITE_OPTIONS.map((o) => t(o))
+}
 
 /** Übersetzt die Antwort (Options-ID o1..o3 oder Freitext) in eine Wahl. Freitext gilt als Ablehnung. */
 export function siteChoiceFromAnswer(answer: string): SiteChoice {
   const a = answer.trim()
-  if (a === 'o1' || a === SITE_OPTIONS[0]) return 'once'
-  if (a === 'o2' || a === SITE_OPTIONS[1]) return 'always'
+  if (a === 'o1' || a === SITE_OPTIONS[0] || a === t(SITE_OPTIONS[0])) return 'once'
+  if (a === 'o2' || a === SITE_OPTIONS[1] || a === t(SITE_OPTIONS[1])) return 'always'
   return 'deny'
 }

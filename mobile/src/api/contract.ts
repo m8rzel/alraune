@@ -18,21 +18,25 @@ export const DEFAULT_PEER_PORT = 47821
 
 /** Kennung des eingebauten Projekts für Chats ohne Projekt (wie INBOX_PROJECT_ID im Desktop). */
 export const INBOX_PROJECT_ID = 'prj_inbox'
+/** Stored name of the built-in project (same value as the desktop's INBOX_NAME, do not translate). */
 export const INBOX_NAME = 'Ohne Projekt'
+/** Display name (English source text, show through t()). */
+export const INBOX_LABEL = 'No project'
 
 export type HarnessId = 'claude-code' | 'codex' | 'gemini' | 'opencode' | 'grok'
 
 export type ThreadStatus = 'queued' | 'running' | 'needs_you' | 'review' | 'reminder' | 'done' | 'failed' | 'stopped'
 
+/** English source text; show through t(). */
 export const THREAD_STATUS_LABELS: Record<ThreadStatus, string> = {
-  queued: 'Wartet auf Start',
-  running: 'In Bearbeitung',
-  needs_you: 'Braucht dich',
-  review: 'Review bereit',
-  reminder: 'Erinnerung gesetzt',
-  done: 'Gelöst',
-  failed: 'Fehlgeschlagen',
-  stopped: 'Gestoppt'
+  queued: 'Waiting to start',
+  running: 'In progress',
+  needs_you: 'Needs you',
+  review: 'Ready for review',
+  reminder: 'Reminder set',
+  done: 'Resolved',
+  failed: 'Failed',
+  stopped: 'Stopped'
 }
 
 export interface Hello {

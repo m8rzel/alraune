@@ -99,11 +99,11 @@ describe('Werkzeuge', () => {
     const create = defs.find((d) => d.name === 'schedule_create')!
     const r = await create.handler({ title: 'heydyno.de erreichbar?', prompt: 'Prüfe, ob https://heydyno.de erreichbar ist; melde nur Ausfälle.', every_minutes: 10 } as never)
     expect(r.isError).toBeFalsy()
-    expect(toolText(r)).toMatch(/Bibliothek › Geplante Aufgaben/)
+    expect(toolText(r)).toMatch(/Library › Scheduled tasks/)
     const [t] = listSchedules(projectId)
     expect(t).toMatchObject({ frequency: 'interval', intervalMinutes: 10, mode: 'followup', targetThreadId: thread.id, createdBy: `thread:${thread.id}`, enabled: true })
     const list = await defs.find((d) => d.name === 'schedule_list')!.handler({} as never)
-    expect(toolText(list)).toContain('alle 10 Minuten')
+    expect(toolText(list)).toContain('every 10 minutes')
     const del = await defs.find((d) => d.name === 'schedule_delete')!.handler({ id: t.id } as never)
     expect(del.isError).toBeFalsy()
     expect(listSchedules(projectId)).toHaveLength(0)

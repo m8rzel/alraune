@@ -90,7 +90,7 @@ export function listQuotas(): HarnessQuota[] {
     const codex = readCodexQuota()
     if (codex) storeSnapshot('codex', codex)
   } catch (err) {
-    console.warn('[kontingent] Codex-Logs nicht lesbar:', (err as Error).message)
+    console.warn('[quota] Codex logs not readable:', (err as Error).message)
   }
   return HARNESS_IDS.map((h) => {
     const snap = loadSnapshot(h)

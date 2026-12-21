@@ -154,8 +154,8 @@ describe('ThreadManager', () => {
     expect(finished).toEqual([{ projectId: p.id, threadId: t.id, status: 'review', summary: 'fertig', origin: 'user' }])
     expect(repo.listMessages(p.id, null)[0].meta).toMatchObject({ threadId: t.id, harness: 'claude-code' })
     // System-Kontext enthält Projekt und Thread-Regeln
-    expect(claude.inputs[0].systemContext).toContain('# Projekt: Demo')
-    expect(claude.inputs[0].systemContext).toContain('Regeln für diesen Thread')
+    expect(claude.inputs[0].systemContext).toContain('# Project: Demo')
+    expect(claude.inputs[0].systemContext).toContain('Rules for this thread')
     expect(claude.inputs[0].location.cwd).toBe(t.worktreePath)
     expect(claude.inputs[0].resumeSessionId).toBeNull()
   })
@@ -205,7 +205,7 @@ describe('ThreadManager', () => {
     const after = repo.getThread(t.id)!
     expect(after).toMatchObject({ harness: 'codex', sessionId: 'cx-1', status: 'review' })
     expect(codex.inputs[0].resumeSessionId).toBeNull()
-    expect(codex.inputs[0].systemContext).toContain('Bisheriger Verlauf')
+    expect(codex.inputs[0].systemContext).toContain('Previous history')
     expect(codex.inputs[0].systemContext).toContain('mach was')
     expect(repo.listMessages(p.id, t.id).some((m) => m.kind === 'status' && m.content.includes('Wechsel von Claude Code zu Codex'))).toBe(true)
     expect(after.model).toBeNull() // Codex: kein Claude-Modell übernehmen
@@ -234,7 +234,7 @@ describe('ThreadManager', () => {
 
     await resumeThread(t.id)
     await waitForThreadIdle(t.id)
-    expect(claude.inputs[1]).toMatchObject({ resumeSessionId: 'sess-h', prompt: 'Mach dort weiter, wo du aufgehört hast.' })
+    expect(claude.inputs[1]).toMatchObject({ resumeSessionId: 'sess-h', prompt: 'Continue where you left off.' })
     expect(threadsPausedForHandoff(p.id)).toEqual([])
     expect(repo.getThread(t.id)!.status).toBe('review')
 
@@ -406,8 +406,8 @@ describe('ThreadManager', () => {
     const p = repo.createProject({ name: 'Demo', path: gitProject() })
     const def = coordinatorToolDefs(p.id, () => undefined).find((x) => x.name === 'thread_start')!
     const res = (await def.handler({ title: 'Login fixen', prompt: 'Behebe den Login', harness: 'claude-code' } as never, {})) as { content: Array<{ text: string }> }
-    expect(res.content[0].text).toMatch(/^Thread gestartet: thr_\w+ „Login fixen“ mit Claude Code\./)
-    expect(res.content[0].text).toMatch(/Arbeitet in eigenem Git-Worktree auf Branch leitstand\/login-fixen-\w+ – getrennt von anderen Threads/)
+    expect(res.content[0].text).toMatch(/^Thread started: thr_\w+ "Login fixen" with Claude Code\./)
+    expect(res.content[0].text).toMatch(/Works in its own Git worktree on branch leitstand\/login-fixen-\w+ – separate from other threads/)
     const t = repo.listThreads(p.id).find((x) => x.title === 'Login fixen')!
     await waitForThreadIdle(t.id)
   })

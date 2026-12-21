@@ -80,11 +80,11 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   /** Organisation samt eigener Rolle; Nicht-Mitglieder erfahren nicht, ob es sie gibt */
   async function orgOf(orgId: string, accountId: string): Promise<{ org: OrgRow; role: OrgRole }> {
     const [org, role] = await Promise.all([store.getOrg(orgId), store.getOrgRole(orgId, accountId)])
-    if (!org || !role) throw notFound('Organisation nicht gefunden')
+    if (!org || !role) throw notFound('Organization not found')
     return { org, role }
   }
   function requireAdmin(role: OrgRole): void {
-    if (ORG_RANK[role] < ORG_RANK.admin) throw forbidden('Nur owner und admin verwalten die Organisation')
+    if (ORG_RANK[role] < ORG_RANK.admin) throw forbidden('Only owner and admin manage the organization')
   }
   async function orgAccounts(orgId: string): Promise<string[]> {
     return (await store.listOrgMembers(orgId)).map((m) => m.account_id)
@@ -103,7 +103,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     return { identity: { id: a.identity_id, boxPublic: a.box_public, signPublic: a.sign_public }, endorsement }
   }
   const accountParam = (v: string): string => {
-    if (!ACCOUNT.test(v)) throw invalid('Ungültige Konto-ID')
+    if (!ACCOUNT.test(v)) throw invalid('Invalid account ID')
     return v
   }
 
@@ -111,16 +111,16 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   app.post('/v1/orgs', auth, async (req, reply) => {
     const c = rc.ctx(req)
     const b = bodyOf(req)
-    const orgId = id(b.id, 'Organisations-ID')
+    const orgId = id(b.id, 'organization ID')
     const meta = rc.opaque(b, 'meta')
     const sp = b.space
-    if (!sp || typeof sp !== 'object' || Array.isArray(sp)) throw invalid('„space“ fehlt')
-    const spaceId = id((sp as Record<string, unknown>).id, 'Bereichs-ID')
+    if (!sp || typeof sp !== 'object' || Array.isArray(sp)) throw invalid('"space" is missing')
+    const spaceId = id((sp as Record<string, unknown>).id, 'space ID')
     const sealedKey = rc.opaque(sp as Record<string, unknown>, 'sealedKey')
     rc.rate(`org-create:${c.accountId}`, 20, 60 * 60_000)
     await rc.limits?.check(c.accountId, 'orgs', orgId)
     const r = await store.createOrg({ id: orgId, meta, spaceId, sealedKey, accountId: c.accountId, policies: JSON.stringify(DEFAULT_POLICIES), now: now() })
-    if (r === 'exists') throw conflict('Organisations- oder Bereichs-ID ist schon vergeben')
+    if (r === 'exists') throw conflict('Organization or space ID is already taken')
     hub.push([c.accountId], { type: 'orgs' })
     return reply.status(201).send(await orgWire((await store.getOrg(orgId))!, 'owner'))
   })
@@ -128,7 +128,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   app.get('/v1/orgs', auth, async (req) => Promise.all((await store.listOrgs(rc.ctx(req).accountId)).map((o) => orgWire(o, o.role))))
 
   app.get<{ Params: { org: string } }>('/v1/orgs/:org', auth, async (req) => {
-    const { org, role } = await orgOf(id(req.params.org, 'Organisations-ID'), rc.ctx(req).accountId)
+    const { org, role } = await orgOf(id(req.params.org, 'organization ID'), rc.ctx(req).accountId)
     const [members, teams, invites] = await Promise.all([
       store.listOrgMembers(org.id),
       store.listTeams(org.id),
@@ -154,30 +154,30 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   })
 
   app.patch<{ Params: { org: string } }>('/v1/orgs/:org', auth, async (req) => {
-    const { org, role } = await orgOf(id(req.params.org, 'Organisations-ID'), rc.ctx(req).accountId)
+    const { org, role } = await orgOf(id(req.params.org, 'organization ID'), rc.ctx(req).accountId)
     requireAdmin(role)
     const b = bodyOf(req)
     const patch: { meta?: string; policies?: string } = {}
     if (b.meta !== undefined) patch.meta = rc.opaque(b, 'meta')
     if (b.policies !== undefined) {
-      if (!b.policies || typeof b.policies !== 'object' || Array.isArray(b.policies)) throw invalid('„policies“ muss ein Objekt sein')
+      if (!b.policies || typeof b.policies !== 'object' || Array.isArray(b.policies)) throw invalid('"policies" must be an object')
       const p = b.policies as Record<string, unknown>
       const next: OrgPolicies = policiesOf(org.policies)
       for (const k of ['requireSafetyCode', 'allowLinks', 'allowExternalSharing'] as const) {
         if (p[k] === undefined) continue
-        if (typeof p[k] !== 'boolean') throw invalid(`Richtlinie „${k}“ muss wahr oder falsch sein`)
+        if (typeof p[k] !== 'boolean') throw invalid(`Policy "${k}" must be true or false`)
         next[k] = p[k]
       }
       if (p.allowedHarnesses !== undefined) {
         const list = p.allowedHarnesses
         if (list === null) next.allowedHarnesses = null
         else if (!Array.isArray(list) || list.length === 0 || list.length > 32 || !list.every((x) => typeof x === 'string' && HARNESS_ID.test(x)))
-          throw invalid('„allowedHarnesses“ muss null (alle) oder eine nicht-leere Liste von Harness-Kennungen sein')
+          throw invalid('"allowedHarnesses" must be null (all) or a non-empty list of harness IDs')
         else next.allowedHarnesses = [...new Set(list as string[])]
       }
       if (p.artifactConnectors !== undefined) {
         const ac = parseArtifactConnectors(p.artifactConnectors)
-        if (!ac) throw invalid('„artifactConnectors“ braucht mode off, read, on oder auto und hosts null oder eine Liste von 1–50 Hosts')
+        if (!ac) throw invalid('"artifactConnectors" needs mode off, read, on or auto and hosts null or a list of 1–50 hosts')
         next.artifactConnectors = ac
       }
       patch.policies = JSON.stringify(next)
@@ -190,17 +190,17 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   // ---------- Einladungen ----------
   app.post<{ Params: { org: string } }>('/v1/orgs/:org/invites', auth, async (req, reply) => {
     const c = rc.ctx(req)
-    const { org, role } = await orgOf(id(req.params.org, 'Organisations-ID'), c.accountId)
+    const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
     requireAdmin(role)
     const b = bodyOf(req)
     const email = str(b, 'email', 254).trim().toLowerCase()
-    if (!EMAIL.test(email)) throw invalid('Ungültige E-Mail-Adresse')
-    const inviteRole = oneOf(b.role, ORG_ROLES, 'Rolle')
-    if (ORG_RANK[inviteRole] > ORG_RANK[role]) throw forbidden('Niemand vergibt eine Rolle über seiner eigenen')
+    if (!EMAIL.test(email)) throw invalid('Invalid email address')
+    const inviteRole = oneOf(b.role, ORG_ROLES, 'role')
+    if (ORG_RANK[inviteRole] > ORG_RANK[role]) throw forbidden('Nobody can assign a role above their own')
     rc.rate(`invite-acct:${c.accountId}`, 50, 60 * 60_000)
     const existing = await store.findAccountByEmail(email)
-    if (existing && (await store.getOrgRole(org.id, existing.id))) throw conflict('Diese Person ist schon Mitglied der Organisation')
-    if ((await store.listOrgInvites(org.id, now())).some((i) => i.email === email)) throw conflict('Für diese Adresse gibt es schon eine offene Einladung')
+    if (existing && (await store.getOrgRole(org.id, existing.id))) throw conflict('This person is already a member of the organization')
+    if ((await store.listOrgInvites(org.id, now())).some((i) => i.email === email)) throw conflict('There is already a pending invitation for this address')
     // je Organisation und Zieladresse (erst nach den Prüfungen gezählt): keine Mail-Flut, und keine fremde Organisation
     // kann das Kontingent einer Adresse für alle anderen aufbrauchen
     rc.rate(`invite-addr:${org.id}:${email}`, INVITE_ADDR_MAX, INVITE_ADDR_WINDOW_MS)
@@ -213,8 +213,8 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
       await rc.mailer.sendInvite(email, inviter?.email ?? '')
     } catch (e) {
       await store.deleteInvite(inviteId)
-      req.log.error({ err: { message: (e as Error).message } }, 'Einladung konnte nicht verschickt werden')
-      return reply.status(503).send({ error: 'Einladung konnte nicht verschickt werden' })
+      req.log.error({ err: { message: (e as Error).message } }, 'Could not send the invitation')
+      return reply.status(503).send({ error: 'Could not send the invitation' })
     }
     hub.push([...(existing ? [existing.id] : []), ...(await orgAccounts(org.id))], { type: 'orgs' })
     const view = (await store.listOrgInvites(org.id, now())).find((i) => i.id === inviteId)!
@@ -223,13 +223,13 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
 
   app.delete<{ Params: { org: string; id: string } }>('/v1/orgs/:org/invites/:id', auth, async (req, reply) => {
     const c = rc.ctx(req)
-    const orgId = id(req.params.org, 'Organisations-ID')
-    const inv = await store.getInvite(id(req.params.id, 'Einladungs-ID'))
+    const orgId = id(req.params.org, 'organization ID')
+    const inv = await store.getInvite(id(req.params.id, 'invitation ID'))
     const me = await store.getAccount(c.accountId)
     const role = await store.getOrgRole(orgId, c.accountId)
     // zurückziehen (admin+) oder ablehnen (die eingeladene Person selbst)
     const allowed = inv && inv.org_id === orgId && ((role && ORG_RANK[role] >= ORG_RANK.admin) || inv.email === me?.email)
-    if (!inv || !allowed) throw notFound('Einladung nicht gefunden')
+    if (!inv || !allowed) throw notFound('Invitation not found')
     await store.deleteInvite(inv.id)
     hub.push(await orgAccounts(orgId), { type: 'orgs' })
     return reply.status(204).send()
@@ -244,11 +244,11 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   app.post<{ Params: { id: string } }>('/v1/invites/:id/accept', auth, async (req) => {
     const c = rc.ctx(req)
     const me = await store.getAccount(c.accountId)
-    const inv = await store.getInvite(id(req.params.id, 'Einladungs-ID'))
-    if (!me || !inv || inv.email !== me.email || Number(inv.expires_at) <= now()) throw notFound('Einladung nicht gefunden oder abgelaufen')
-    if (!me.identity_id) throw conflict('Erst die Identität des Kontos hinterlegen')
+    const inv = await store.getInvite(id(req.params.id, 'invitation ID'))
+    if (!me || !inv || inv.email !== me.email || Number(inv.expires_at) <= now()) throw notFound('Invitation not found or expired')
+    if (!me.identity_id) throw conflict('Set up the account identity first')
     if (!(await store.getOrgRole(inv.org_id, c.accountId))) await rc.limits?.check(c.accountId, 'seats', inv.org_id)
-    if (!(await store.acceptInvite(inv.id, c.accountId, now()))) throw notFound('Einladung nicht gefunden oder abgelaufen')
+    if (!(await store.acceptInvite(inv.id, c.accountId, now()))) throw notFound('Invitation not found or expired')
     // Admin-Geräte geben dem neuen Mitglied danach die Bereichs-Schlüssel (awaitingKeys)
     hub.push(await orgAccounts(inv.org_id), { type: 'orgs' })
     const { org, role } = await orgOf(inv.org_id, c.accountId)
@@ -258,34 +258,34 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   // ---------- Mitglieder ----------
   app.patch<{ Params: { org: string; account: string } }>('/v1/orgs/:org/members/:account', auth, async (req) => {
     const c = rc.ctx(req)
-    const { org, role } = await orgOf(id(req.params.org, 'Organisations-ID'), c.accountId)
+    const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
     requireAdmin(role)
     const target = accountParam(req.params.account)
-    const next = oneOf(bodyOf(req).role, ORG_ROLES, 'Rolle')
+    const next = oneOf(bodyOf(req).role, ORG_ROLES, 'role')
     const current = await store.getOrgRole(org.id, target)
-    if (!current) throw notFound('Kein Mitglied der Organisation')
-    if (ORG_RANK[current] > ORG_RANK[role] || ORG_RANK[next] > ORG_RANK[role]) throw forbidden('owner kann nur ein owner vergeben oder ändern')
+    if (!current) throw notFound('Not a member of the organization')
+    if (ORG_RANK[current] > ORG_RANK[role] || ORG_RANK[next] > ORG_RANK[role]) throw forbidden('Only an owner can assign or change owner')
     const r = await store.setOrgMemberRole(org.id, target, next)
-    if (r === 'not_found') throw notFound('Kein Mitglied der Organisation')
-    if (r === 'last_owner') throw conflict('Der letzte owner kann seine Rolle nicht abgeben')
+    if (r === 'not_found') throw notFound('Not a member of the organization')
+    if (r === 'last_owner') throw conflict('The last owner cannot give up their role')
     hub.push(await orgAccounts(org.id), { type: 'orgs' })
     return { account: target, role: next }
   })
 
   app.delete<{ Params: { org: string; account: string } }>('/v1/orgs/:org/members/:account', auth, async (req, reply) => {
     const c = rc.ctx(req)
-    const { org, role } = await orgOf(id(req.params.org, 'Organisations-ID'), c.accountId)
+    const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
     const target = accountParam(req.params.account)
     const current = await store.getOrgRole(org.id, target)
-    if (!current) throw notFound('Kein Mitglied der Organisation')
+    if (!current) throw notFound('Not a member of the organization')
     if (target !== c.accountId) {
       requireAdmin(role)
-      if (ORG_RANK[current] > ORG_RANK[role]) throw forbidden('Ein owner lässt sich nur von einem owner entfernen')
+      if (ORG_RANK[current] > ORG_RANK[role]) throw forbidden('An owner can only be removed by an owner')
     }
     const before = await orgAccounts(org.id)
     const r = await store.removeOrgMember(org.id, target)
-    if (r === 'not_found') throw notFound('Kein Mitglied der Organisation')
-    if (r === 'last_owner') throw conflict('Der letzte owner kann die Organisation nicht verlassen – erst einen anderen owner bestimmen')
+    if (r === 'not_found') throw notFound('Not a member of the organization')
+    if (r === 'last_owner') throw conflict('The last owner cannot leave the organization – appoint another owner first')
     // betroffene Bereiche stehen jetzt auf rotationDue; ein Admin-Gerät wechselt die Schlüssel
     const affected = new Set<string>([target])
     for (const s of r) for (const a of await store.memberAccounts(s)) affected.add(a)
@@ -297,14 +297,14 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   // ---------- Teams ----------
   app.post<{ Params: { org: string } }>('/v1/orgs/:org/teams', auth, async (req, reply) => {
     const c = rc.ctx(req)
-    const { org, role } = await orgOf(id(req.params.org, 'Organisations-ID'), c.accountId)
+    const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
     requireAdmin(role)
     const sp = bodyOf(req).space
-    if (!sp || typeof sp !== 'object' || Array.isArray(sp)) throw invalid('„space“ fehlt')
+    if (!sp || typeof sp !== 'object' || Array.isArray(sp)) throw invalid('"space" is missing')
     const s = sp as Record<string, unknown>
-    const spaceId = id(s.id, 'Bereichs-ID')
+    const spaceId = id(s.id, 'space ID')
     const r = await store.createTeam({ orgId: org.id, spaceId, sealedKey: rc.opaque(s, 'sealedKey'), meta: rc.opaque(s, 'meta'), accountId: c.accountId, now: now() })
-    if (r === 'exists') throw conflict('Bereichs-ID ist schon vergeben')
+    if (r === 'exists') throw conflict('Space ID is already taken')
     hub.push(await orgAccounts(org.id), { type: 'orgs' })
     const team = (await store.listTeams(org.id)).find((t) => t.id === spaceId)!
     return reply.status(201).send(teamWire(team))
@@ -312,13 +312,13 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
 
   app.delete<{ Params: { org: string; space: string } }>('/v1/orgs/:org/teams/:space', auth, async (req, reply) => {
     const c = rc.ctx(req)
-    const { org, role } = await orgOf(id(req.params.org, 'Organisations-ID'), c.accountId)
+    const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
     requireAdmin(role)
-    const spaceId = id(req.params.space, 'Bereichs-ID')
+    const spaceId = id(req.params.space, 'space ID')
     const members = await store.memberAccounts(spaceId)
     const r = await store.deleteTeam(org.id, spaceId)
-    if (r === 'not_found') throw notFound('Team nicht gefunden')
-    if (r === 'not_empty') throw conflict('Das Team enthält noch Projekte – erst verschieben')
+    if (r === 'not_found') throw notFound('Team not found')
+    if (r === 'not_empty') throw conflict('The team still contains projects – move them first')
     hub.push(members, { type: 'spaces', reason: 'member' })
     hub.push(await orgAccounts(org.id), { type: 'orgs' })
     return reply.status(204).send()
@@ -327,23 +327,23 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   // ---------- Notfall-Zugang ----------
   app.put<{ Params: { org: string } }>('/v1/orgs/:org/recovery', auth, async (req) => {
     const c = rc.ctx(req)
-    const { org, role } = await orgOf(id(req.params.org, 'Organisations-ID'), c.accountId)
-    if (role !== 'owner') throw forbidden('Den Notfall-Zugang richtet nur ein owner ein')
+    const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
+    if (role !== 'owner') throw forbidden('Only an owner can set up recovery access')
     const raw = bodyOf(req).identity
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('„identity“ fehlt')
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('"identity" is missing')
     const i = raw as Record<string, unknown>
     const identity = { id: str(i, 'id', 64), boxPublic: str(i, 'boxPublic', 64), signPublic: str(i, 'signPublic', 64) }
     key32(identity.boxPublic, 'boxPublic')
     key32(identity.signPublic, 'signPublic')
-    if ((await identityId(unb64(identity.signPublic))) !== identity.id) throw invalid('Identitäts-ID passt nicht zum Signatur-Schlüssel')
+    if ((await identityId(unb64(identity.signPublic))) !== identity.id) throw invalid('Identity ID does not match the signing key')
     // Signatur des Besitzers über die Notfall-Identität: von der eigenen Identität, gültig für genau diese Organisation
     const e = bodyOf(req).endorsement
-    if (!e || typeof e !== 'object' || Array.isArray(e)) throw invalid('„endorsement“ fehlt – die Notfall-Identität muss vom Besitzer signiert sein')
+    if (!e || typeof e !== 'object' || Array.isArray(e)) throw invalid('"endorsement" is missing – the recovery identity must be signed by the owner')
     const er = e as Record<string, unknown>
     const endorsement: RecoveryEndorsement = { by: str(er, 'by', 64), bySign: str(er, 'bySign', 64), sig: str(er, 'sig', 128) }
     const me = await store.getAccount(c.accountId)
-    if (!me?.sign_public || endorsement.bySign !== me.sign_public || endorsement.by !== me.identity_id) throw forbidden('Die Notfall-Identität muss mit der eigenen Identität signiert sein')
-    if (!(await verifyRecoveryEndorsement(endorsement, org.id, identity))) throw invalid('Signatur über die Notfall-Identität ist ungültig')
+    if (!me?.sign_public || endorsement.bySign !== me.sign_public || endorsement.by !== me.identity_id) throw forbidden('The recovery identity must be signed with your own identity')
+    if (!(await verifyRecoveryEndorsement(endorsement, org.id, identity))) throw invalid('The signature over the recovery identity is invalid')
     const r = await store.setRecovery(org.id, identity, JSON.stringify(endorsement), now())
     const affected = new Set<string>()
     for (const s of r.removedFrom) for (const a of await store.memberAccounts(s)) affected.add(a)
@@ -360,14 +360,14 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     const { org, role } = await orgOf(orgId, accountId)
     requireAdmin(role)
     rc.rate(`org-recovery:${accountId}`, 20, 60 * 60_000)
-    if (!org.recovery_account) throw notFound('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
+    if (!org.recovery_account) throw notFound('No recovery access is set up for this organization')
     const rec = await store.getAccount(org.recovery_account)
-    if (!rec?.sign_public) throw notFound('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
+    if (!rec?.sign_public) throw notFound('No recovery access is set up for this organization')
     const b = bodyOf(req)
     const at = b.at
     const sig = str(b, 'sig', 128)
-    if (typeof at !== 'number' || !Number.isSafeInteger(at) || Math.abs(now() - at) > RECOVERY_PROOF_MS) throw invalid('Der Nachweis ist abgelaufen – bitte erneut versuchen')
-    if (!(await verifyRecoveryClaim(rec.sign_public, org.id, accountId, at, sig))) throw forbidden('Der Nachweis passt nicht zum Notfall-Zugang dieser Organisation')
+    if (typeof at !== 'number' || !Number.isSafeInteger(at) || Math.abs(now() - at) > RECOVERY_PROOF_MS) throw invalid('The proof has expired – please try again')
+    if (!(await verifyRecoveryClaim(rec.sign_public, org.id, accountId, at, sig))) throw forbidden('The proof does not match this organization\'s recovery access')
     return { org, role, recovery: org.recovery_account }
   }
 
@@ -379,7 +379,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   // Freigaben an die Notfall-Identität abholen (sie sind an deren Schlüssel versiegelt; öffnen kann nur, wer die Wörter hat)
   app.post<{ Params: { org: string } }>('/v1/orgs/:org/recovery/keys', auth, async (req) => {
     const c = rc.ctx(req)
-    const { org, recovery } = await recoveryProof(req, id(req.params.org, 'Organisations-ID'), c.accountId)
+    const { org, recovery } = await recoveryProof(req, id(req.params.org, 'organization ID'), c.accountId)
     const spaces: RecoveryKeysWire['spaces'] = []
     for (const s of await orgSpaces(org)) {
       const sp = await store.getSpace(s)
@@ -399,39 +399,39 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   // Sich selbst mit eigenen, signierten Freigaben wieder in die Bereiche eintragen (nach dem Öffnen der Notfall-Freigaben)
   app.post<{ Params: { org: string } }>('/v1/orgs/:org/recovery/claim', auth, async (req) => {
     const c = rc.ctx(req)
-    const { org, role } = await recoveryProof(req, id(req.params.org, 'Organisations-ID'), c.accountId)
+    const { org, role } = await recoveryProof(req, id(req.params.org, 'organization ID'), c.accountId)
     const me = await store.getAccount(c.accountId)
-    if (!me?.sign_public || !me.identity_id || !me.box_public) throw conflict('Erst die Identität des Kontos hinterlegen')
+    if (!me?.sign_public || !me.identity_id || !me.box_public) throw conflict('Set up the account identity first')
     const raw = bodyOf(req).grants
-    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 200) throw invalid('„grants“ fehlt')
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 200) throw invalid('"grants" is missing')
     const allowed = new Set(await orgSpaces(org))
     const cap = spaceRoleFor(role)
     const checked: { space: string; g: MemberGrant }[] = []
     for (const x of raw) {
-      if (!x || typeof x !== 'object' || Array.isArray(x)) throw invalid('Ungültige Freigabe')
+      if (!x || typeof x !== 'object' || Array.isArray(x)) throw invalid('Invalid grant')
       const r = x as Record<string, unknown>
-      const space = id(r.space, 'Bereichs-ID')
-      if (!allowed.has(space)) throw forbidden('Nur Bereiche dieser Organisation')
+      const space = id(r.space, 'space ID')
+      if (!allowed.has(space)) throw forbidden('Only spaces of this organization')
       const g = r.grant as MemberGrant
-      if (!g || typeof g !== 'object') throw invalid('Ungültige Freigabe')
-      if (g.account !== c.accountId) throw forbidden('Eintragen lässt sich nur das eigene Konto')
-      if (g.grantedBy !== me.identity_id || g.grantedBySign !== me.sign_public) throw forbidden('Die Freigabe muss mit der eigenen Identität signiert sein')
-      if (!(await verifyGrant(g, space))) throw invalid('Signatur der Freigabe ist ungültig')
-      if (g.role === 'guest' || ROLE_RANK[g.role] > ROLE_RANK[cap]) throw forbidden('Rolle über der eigenen Rolle in der Organisation')
+      if (!g || typeof g !== 'object') throw invalid('Invalid grant')
+      if (g.account !== c.accountId) throw forbidden('You can only add your own account')
+      if (g.grantedBy !== me.identity_id || g.grantedBySign !== me.sign_public) throw forbidden('The grant must be signed with your own identity')
+      if (!(await verifyGrant(g, space))) throw invalid('The grant signature is invalid')
+      if (g.role === 'guest' || ROLE_RANK[g.role] > ROLE_RANK[cap]) throw forbidden('Role above your own role in the organization')
       rc.opaque(g as unknown as Record<string, unknown>, 'sealedKey')
       // schon Mitglied mit mindestens dieser Rolle und dem aktuellen Schlüssel (z. B. owner eines selbst angelegten Teams):
       // nichts schreiben – sonst würde die Rolle gesenkt oder der letzte owner abgelehnt
       const cur = await store.getMembership(space, c.accountId)
       if (cur && ROLE_RANK[cur.role] >= ROLE_RANK[g.role] && cur.member_key_version === cur.key_version) continue
-      if (cur && ROLE_RANK[cur.role] > ROLE_RANK[g.role]) throw conflict('Die Freigabe würde die eigene Rolle in einem Bereich senken')
+      if (cur && ROLE_RANK[cur.role] > ROLE_RANK[g.role]) throw conflict('The grant would lower your own role in a space')
       checked.push({ space, g })
     }
     const done: string[] = []
     for (const { space, g } of checked) {
       const r = await store.grantMember({ spaceId: space, accountId: c.accountId, role: g.role, sealedKey: g.sealedKey, keyVersion: g.keyVersion, grantJson: JSON.stringify(g) })
-      if (r === 'not_found') throw notFound('Bereich nicht gefunden')
-      if (r === 'version') throw conflict('Die Schlüssel-Version ist nicht die aktuelle – bitte neu laden')
-      if (r === 'last_owner') throw conflict('Der letzte owner kann seine Rolle nicht abgeben')
+      if (r === 'not_found') throw notFound('Space not found')
+      if (r === 'version') throw conflict('The key version is not the current one – please reload')
+      if (r === 'last_owner') throw conflict('The last owner cannot give up their role')
       done.push(space)
       hub.push(await store.memberAccounts(space), { type: 'spaces', reason: 'member' })
     }

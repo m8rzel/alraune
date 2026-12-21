@@ -52,6 +52,7 @@ import {
   type TableName,
   type TargetRoots
 } from './types'
+import { t } from '@shared/i18n'
 
 export interface ExportOptions {
   repo: Repo
@@ -84,25 +85,25 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
   // „Ohne Projekt“ teilt sich den Scratch-Ordner mit allen Chats: es wandern nur einzelne Chats (threadScope),
   // nie das versteckte Projekt als Ganzes
   const scope = opts.projectId === INBOX_PROJECT_ID ? [...new Set(opts.threadIds ?? [])] : null
-  if (scope && !scope.length) throw new Error('Keine Chats ohne Projekt ausgewählt')
-  if (!scope && opts.threadIds) throw new Error('Einzelne Threads wandern nur bei Chats ohne Projekt')
+  if (scope && !scope.length) throw new Error(t('No chats without a project selected'))
+  if (!scope && opts.threadIds) throw new Error(t('Only chats without a project move as single threads'))
   // Hülle eines einzeln geteilten Stücks: kommt über den Abgleich (share_pieces geht nicht mit), nie per Übergabe –
   // sonst stünde sie auf dem Zielgerät als gewöhnliches Projekt
-  if (isHull(opts.repo, opts.projectId)) throw new Error('Einzeln geteilte Stücke kommen über den Abgleich auf deine anderen Geräte')
+  if (isHull(opts.repo, opts.projectId)) throw new Error(t('Individually shared pieces reach your other devices through sync'))
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(opts.projectId) as Row | undefined
-  if (!project) throw new Error('Projekt nicht gefunden')
+  if (!project) throw new Error(t('Project not found'))
   const location = String(project.location ?? 'local')
-  if (location !== 'local') throw new Error(`Gerätewechsel für Arbeitsort „${location}“ wird noch nicht unterstützt`)
+  if (location !== 'local') throw new Error(t('Device handoff is not supported yet for the location “{location}”', { location }))
   const projectPath = normalizeDir(String(project.path))
-  if (!existsSync(projectPath)) throw new Error(`Projektordner fehlt: ${projectPath}`)
+  if (!existsSync(projectPath)) throw new Error(t('Project folder missing: {path}', { path: projectPath }))
   const excludeDirs = opts.excludeDirs ?? DEFAULT_EXCLUDE_DIRS
   const tables = scope ? readThreadTables(opts.repo, scope) : readTables(opts.repo, opts.projectId)
   if (scope) {
     const found = new Map(tables.threads.map((t) => [String(t.id), t]))
     const missing = scope.filter((id) => !found.has(id))
-    if (missing.length) throw new Error(`Chat nicht gefunden: ${missing.join(', ')}`)
+    if (missing.length) throw new Error(t('Chat not found: {ids}', { ids: missing.join(', ') }))
     const locked = tables.threads.find((t) => t.locked_by_device)
-    if (locked) throw new Error(`„${String(locked.title)}“ läuft gerade auf ${String(locked.locked_by_device)} – erst zurückholen`)
+    if (locked) throw new Error(t('“{title}” is running on {device} right now. Bring it back first', { title: String(locked.title), device: String(locked.locked_by_device) }))
   }
 
   // Wurzeln (ohne Projekt: kein Projektordner, jeder Chat bringt seinen eigenen Ordner als Wurzel mit)
@@ -205,7 +206,7 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
     totalBytes: manifest.reduce((s, e) => s + e.size, 0),
     sourcePathOf(path) {
       const abs = sourceByPath.get(path)
-      if (!abs) throw new Error(`Nicht im Manifest: ${path}`)
+      if (!abs) throw new Error(t('Not in the manifest: {path}', { path }))
       return abs
     }
   }
@@ -414,7 +415,7 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
     else if (r.kind === 'skill' || r.kind === 'plugin') rootTargets[r.key] = libraryRootTarget(data, r, dataDir)
     else if (r.kind === 'worktree' && data.threadScope) {
       // Ohne Projekt: nur Ordner gewählter Chats, Ziel immer scratch/<id> (nie der ganze Scratch-Ordner)
-      if (!r.threadId || !data.threadScope.includes(r.threadId)) throw new Error(`Unerwarteter Ordner im Arbeitsstand: ${r.key}`)
+      if (!r.threadId || !data.threadScope.includes(r.threadId)) throw new Error(t('Unexpected folder in the bundle: {key}', { key: r.key }))
       rootTargets[r.key] = join(dataDir, 'scratch', r.threadId)
     } else if (r.kind === 'worktree') {
       const known = r.threadId ? repo.getThread(r.threadId)?.worktreePath : null
@@ -446,7 +447,7 @@ function libraryRootTarget(data: BundleData, r: BundleRoot, dataDir: string): st
     const p = data.library?.plugins.find((x) => x.rootKey === r.key)
     if (p) return join(dataDir, 'plugins', p.marketplace, p.name)
   }
-  throw new Error(`Ungültige Bibliotheks-Wurzel: ${r.key}`)
+  throw new Error(t('Invalid library root: {key}', { key: r.key }))
 }
 
 const isSkipped = (plan: ImportPlan, path: string): boolean => !!plan.skipRoots?.length && plan.skipRoots.includes(splitManifestPath(path).key)
@@ -456,12 +457,12 @@ function freeDir(p: string): string {
   const isFree = (x: string) => !existsSync(x) || (lstatSync(x).isDirectory() && readdirSync(x).length === 0)
   if (isFree(p)) return p
   for (let i = 2; i < 1000; i++) if (isFree(`${p}-${i}`)) return `${p}-${i}`
-  throw new Error(`Kein freier Zielordner für ${p}`)
+  throw new Error(t('No free target folder for {path}', { path: p }))
 }
 
 /** Ohne Projekt: jede Zeile muss zu einem der gewählten Chats gehören, Einstellungen nur deren eigene Schlüssel. */
 function validateScopedRows(data: BundleData, scope: Set<string>): void {
-  const bad = (t: string) => new Error(`Arbeitsstand enthält fremde Zeilen (${t})`)
+  const bad = (table: string) => new Error(t('Bundle contains rows that don’t belong to it ({table})', { table }))
   const artifactIds = new Set<string>()
   for (const [t, rows] of Object.entries(data.tables) as [string, Row[] | undefined][]) {
     if (!Array.isArray(rows) || !rows.length) continue
@@ -484,35 +485,38 @@ function validateScopedRows(data: BundleData, scope: Set<string>): void {
     for (const r of data.tables[t as TableName] ?? []) if (!artifactIds.has(String(r.artifact_id))) throw bad(t)
 }
 
+/** Built outside the import loop, whose loop variable `t` shadows the translation function. */
+const overwriteError = (table: string): Error => new Error(t('Bundle would overwrite data that doesn’t belong to it ({table}). Handoff canceled', { table }))
+
 function validateData(data: BundleData): void {
-  if (data?.format !== 1) throw new Error('Unbekanntes Format des Arbeitsstands')
-  if (!data.projectId || !Array.isArray(data.roots) || !data.tables) throw new Error('Arbeitsstand unvollständig')
+  if (data?.format !== 1) throw new Error(t('Unknown bundle format'))
+  if (!data.projectId || !Array.isArray(data.roots) || !data.tables) throw new Error(t('Bundle incomplete'))
   if (data.threadScope !== undefined) {
-    if (data.projectId !== INBOX_PROJECT_ID) throw new Error('Einzelne Chats wandern nur ohne Projekt')
+    if (data.projectId !== INBOX_PROJECT_ID) throw new Error(t('Single chats only move without a project'))
     if (!Array.isArray(data.threadScope) || !data.threadScope.length || !data.threadScope.every((id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id)))
-      throw new Error('Ungültige Auswahl an Chats')
+      throw new Error(t('Invalid chat selection'))
     const scope = new Set(data.threadScope)
     const rows = data.tables.threads ?? []
-    if (rows.some((r) => !scope.has(String(r.id)) || r.project_id !== INBOX_PROJECT_ID)) throw new Error('Arbeitsstand enthält fremde Threads')
-    if (rows.length !== scope.size) throw new Error('Arbeitsstand passt nicht zur Auswahl an Chats')
+    if (rows.some((r) => !scope.has(String(r.id)) || r.project_id !== INBOX_PROJECT_ID)) throw new Error(t('Bundle contains threads that don’t belong to it'))
+    if (rows.length !== scope.size) throw new Error(t('Bundle doesn’t match the chat selection'))
     validateScopedRows(data, scope)
-  } else if (data.projectId === INBOX_PROJECT_ID) throw new Error('„Ohne Projekt“ wandert nur als einzelne Chats')
+  } else if (data.projectId === INBOX_PROJECT_ID) throw new Error(t('“No project” only moves as single chats'))
   validateLibrary(data.library)
   const keys = new Set<string>()
   for (const r of data.roots) {
-    if (!/^[A-Za-z0-9_-]{1,120}$/.test(r.key) || keys.has(r.key)) throw new Error(`Ungültige Wurzel: ${r.key}`)
-    if (!BUNDLE_ROOT_KINDS.includes(r.kind)) throw new Error(`Ungültige Wurzelart: ${r.kind}`)
+    if (!/^[A-Za-z0-9_-]{1,120}$/.test(r.key) || keys.has(r.key)) throw new Error(t('Invalid root: {key}', { key: r.key }))
+    if (!BUNDLE_ROOT_KINDS.includes(r.kind)) throw new Error(t('Invalid root kind: {kind}', { kind: r.kind }))
     keys.add(r.key)
   }
   const projectRoots = data.roots.filter((r) => r.kind === 'project').length
-  if (data.threadScope ? projectRoots !== 0 || data.roots.some((r) => r.kind === 'artifacts') : projectRoots !== 1) throw new Error('Arbeitsstand ohne Projektordner')
+  if (data.threadScope ? projectRoots !== 0 || data.roots.some((r) => r.kind === 'artifacts') : projectRoots !== 1) throw new Error(t('Bundle without a project folder'))
 }
 
 /** Zielpfad eines Manifest-Eintrags. */
 export function targetPathOf(plan: ImportPlan, path: string): string {
   const { key, rel } = splitManifestPath(path)
   const root = plan.rootTargets[key]
-  if (!root) throw new Error(`Unbekannte Wurzel im Manifest: ${key}`)
+  if (!root) throw new Error(t('Unknown root in the manifest: {key}', { key }))
   return safeJoin(root, rel)
 }
 
@@ -528,7 +532,7 @@ export async function computeMissing(manifest: ManifestEntry[], plan: ImportPlan
   const bySha = new Map<string, ManifestEntry[]>()
   for (const e of manifest) {
     if (e.type !== 'file' || isSkipped(plan, e.path)) continue
-    if (!/^[0-9a-f]{64}$/.test(e.sha256)) throw new Error(`Ungültige Prüfsumme: ${e.path}`)
+    if (!/^[0-9a-f]{64}$/.test(e.sha256)) throw new Error(t('Invalid checksum: {path}', { path: e.path }))
     const list = bySha.get(e.sha256) ?? []
     list.push(e)
     bySha.set(e.sha256, list)
@@ -690,7 +694,7 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
       // computeMissing fordert einen Inhalt nicht an, wenn er am Ziel schon unter einem anderen Pfad liegt
       // (z. B. zwei git-Refs auf denselben Commit). Dann von dort kopieren.
       const local = await findLocalCopy(plan, bySha.get(e.sha256) ?? [], e)
-      if (!local) throw new Error(`Inhalt fehlt für ${e.path}`)
+      if (!local) throw new Error(t('Content missing for {path}', { path: e.path }))
       blob = local
     }
     const cur = safeLstat(dest)
@@ -755,11 +759,11 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
   if (lib) {
     warnings.push(...lib.warnings)
     if (lib.addedConnectors.length)
-      warnings.push(`Connectors übernommen, hier noch ausgeschaltet – Zugangsdaten neu eintragen bzw. neu verbinden: ${lib.addedConnectors.join(', ')}`)
+      warnings.push(t('Connectors carried over but still turned off here. Enter the credentials again or reconnect: {names}', { names: lib.addedConnectors.join(', ') }))
   }
   if (data.notes?.sensitiveFiles?.length)
-    warnings.push(`Im Projektordner mitübertragen (Projektinhalt, keine Logins): ${data.notes.sensitiveFiles.join(', ')}`)
-  if (data.notes?.missingTranscripts?.length) warnings.push(`Claude-Transkripte nicht gefunden: ${data.notes.missingTranscripts.join(', ')}`)
+    warnings.push(t('Transferred with the project folder (project content, no logins): {files}', { files: data.notes.sensitiveFiles.join(', ') }))
+  if (data.notes?.missingTranscripts?.length) warnings.push(t('Claude transcripts not found: {ids}', { ids: data.notes.missingTranscripts.join(', ') }))
 
   return { projectId: data.projectId, projectPath: plan.projectPath, plan, resumeThreadIds: data.resumeThreadIds ?? [], written, kept, deleted, warnings }
 }
@@ -860,12 +864,12 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
     if (scope) {
       // Eine gewählte ID, die hier zu einem echten Projekt gehört, darf nie überschrieben werden
       const clash = db.prepare('SELECT id FROM threads WHERE project_id <> ? AND id IN (SELECT value FROM json_each(?))').get(pid, JSON.stringify(scope))
-      if (clash) throw new Error('Ein gewählter Chat gehört hier zu einem Projekt – Wechsel abgebrochen')
+      if (clash) throw new Error(t('A selected chat belongs to a project here. Handoff canceled'))
       // Chats ohne Projekt: das versteckte Projekt hier nur anlegen, wenn es fehlt – nie mit der Zeile der Quelle überschreiben
       if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(pid)) repo.createProject({ id: pid, name: INBOX_NAME, path: plan.projectPath, color: INBOX_COLOR })
     } else {
       const [projectRow] = data.tables.projects
-      if (!projectRow || projectRow.id !== pid) throw new Error('Projektzeile fehlt im Arbeitsstand')
+      if (!projectRow || projectRow.id !== pid) throw new Error(t('Project row missing in the bundle'))
       upsert('projects', { ...projectRow, path: plan.projectPath, locked_by_device: null, locked_at: null })
     }
     for (const t of TABLE_ORDER) {
@@ -886,7 +890,7 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
       const outside = scope && where ? db.prepare(`SELECT 1 FROM ${t} WHERE ${keyColumnsOf(t).map((k) => `${k} = @k_${k}`).join(' AND ')} AND NOT (${where})`) : null
       for (const raw of rows) {
         if (outside && outside.get({ ids: JSON.stringify(scope), inbox: INBOX_PROJECT_ID, ...Object.fromEntries(keyColumnsOf(t).map((k) => [`k_${k}`, raw[k] ?? null])) }))
-          throw new Error(`Arbeitsstand überschreibt fremde Daten (${t}) – Wechsel abgebrochen`)
+          throw overwriteError(t)
         const row = transformRow(t, raw, plan)
         if (t === 'memory_docs' && !mergeDocSlug(row)) continue
         if (t === 'memory_versions' && !db.prepare('SELECT 1 FROM memory_docs WHERE id = ?').get(row.doc_id)) continue

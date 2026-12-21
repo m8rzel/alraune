@@ -28,6 +28,7 @@ import { listConnectors } from '../hub/connectors'
 import { inlineLocalAssets, missingAssetsMessage } from './inline-assets'
 import { noteArtifactWork } from '../threads/artifact-activity'
 import { markdownPage } from '../hub/markdown-page'
+import { t } from '@shared/i18n'
 
 export class ToolError extends Error {}
 
@@ -35,13 +36,13 @@ export class ToolError extends Error {}
 export function setThreadChecklist(threadId: string, items: Array<{ text: string; state?: ChecklistState }>): ChecklistItem[] {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
-  if (!thread) throw new ToolError(`Thread ${threadId} gibt es nicht`)
+  if (!thread) throw new ToolError(`Thread ${threadId} does not exist`)
   const clean = items
     .map((i) => ({ text: String(i.text ?? '').trim(), state: (['todo', 'doing', 'done'].includes(i.state as string) ? i.state : 'todo') as ChecklistState }))
     .filter((i) => i.text)
   const list = repo.setChecklist(threadId, clean)
   const doing = list.find((i) => i.state === 'doing')
-  const stepText = doing?.text ?? (list.length && list.every((i) => i.state === 'done') ? 'Alle Schritte erledigt' : (list.find((i) => i.state === 'todo')?.text ?? null))
+  const stepText = doing?.text ?? (list.length && list.every((i) => i.state === 'done') ? t('All steps done') : (list.find((i) => i.state === 'todo')?.text ?? null))
   repo.updateThread(threadId, { stepText })
   emitUi({ type: 'checklist.updated', projectId: thread.projectId, threadId })
   emitUi({ type: 'thread.updated', projectId: thread.projectId, threadId })
@@ -53,18 +54,18 @@ export function readMemory(projectId: string, slug?: string): string {
   const repo = getRepo()
   if (!slug) {
     const docs = repo.listDocs(projectId, true)
-    const index = docs.map((d) => `- ${d.slug}: ${d.title}${d.projectId ? '' : ' (konto-weit)'} · v${d.version}`).join('\n')
-    return `${buildProjectContext(projectId)}\n\n## Dokumente (slug: Titel)\n${index}`
+    const index = docs.map((d) => `- ${d.slug}: ${d.title}${d.projectId ? '' : ' (account-wide)'} · v${d.version}`).join('\n')
+    return `${buildProjectContext(projectId)}\n\n## Documents (slug: title)\n${index}`
   }
   const doc = repo.getDocBySlug(projectId, slug) ?? repo.getDocBySlug(null, slug)
-  if (!doc) throw new ToolError(`Kein Memory-Dokument „${slug}“. Ohne slug aufrufen, um alle zu sehen.`)
+  if (!doc) throw new ToolError(`No memory document "${slug}". Call without slug to see all of them.`)
   return `# ${doc.title} (slug: ${doc.slug}, Version ${doc.version})\n\n${doc.content}`
 }
 
 export function writeMemory(projectId: string, slug: string, content: string, author: string, title?: string): MemoryDoc {
   const repo = getRepo()
   const s = slugify(slug)
-  if (s === 'routing') throw new ToolError('Das Dokument „Routing“ wird aus den Regeln erzeugt. Regeln über routing_rule_save ändern.')
+  if (s === 'routing') throw new ToolError('The "Routing" document is generated from the rules. Change rules with routing_rule_save.')
   const existing = repo.getDocBySlug(projectId, s)
   if (existing) return saveMemoryDoc(existing.id, content, author)
   const kind: MemoryDoc['kind'] = s === 'zielbild' ? 'goal' : 'memory'
@@ -141,23 +142,29 @@ export async function requestDecisionAndWait(input: DecisionInput, signal?: Abor
 // Erst gegen die Projekt-Rechte prüfen (src/main/permissions): erlaubt → ohne Karte, abgelehnt → ohne Karte,
 // sonst Entscheidungskarte. „Immer erlauben“ schreibt in die Projekt-Rechte.
 export const PERMISSION_OPTIONS: DecisionOption[] = [
-  { id: 'allow', label: 'Erlauben' },
-  { id: 'allow_always', label: 'Immer erlauben in diesem Projekt' },
-  { id: 'deny', label: 'Ablehnen' },
-  { id: 'allow_always_global', label: 'Immer erlauben – überall' }
+  { id: 'allow', label: 'Allow' },
+  { id: 'allow_always', label: 'Always allow in this project' },
+  { id: 'deny', label: 'Deny' },
+  { id: 'allow_always_global', label: 'Always allow everywhere' }
 ]
+
+/** PERMISSION_OPTIONS keeps the English source; this is what goes on a card (current language). */
+function permissionOption(i: number): DecisionOption {
+  const o = PERMISSION_OPTIONS[i]
+  return { ...o, label: t(o.label) }
+}
 
 /** Beschriftung der „Immer“-Option: sagt genau, was in die Projekt-Rechte geschrieben wird. */
 export function rememberLabel(remember: NonNullable<PermissionCheck['remember']>): string {
   switch (remember.kind) {
     case 'command':
-      return `„${remember.value}“ in diesem Projekt immer erlauben`
+      return t('Always allow “{value}” in this project', { value: remember.value })
     case 'dir':
-      return `Ordner ${remember.value} in diesem Projekt erlauben`
+      return t('Allow folder {value} in this project', { value: remember.value })
     case 'tool':
-      return `„${remember.value}“ in diesem Projekt immer erlauben`
+      return t('Always allow “{value}” in this project', { value: remember.value })
     case 'network':
-      return 'Netzwerk in diesem Projekt erlauben'
+      return t('Allow network access in this project')
   }
 }
 
@@ -165,20 +172,20 @@ export function rememberLabel(remember: NonNullable<PermissionCheck['remember']>
 export function rememberGlobalLabel(remember: NonNullable<PermissionCheck['remember']>): string {
   switch (remember.kind) {
     case 'dir':
-      return `Ordner ${remember.value} überall erlauben`
+      return t('Allow folder {value} everywhere', { value: remember.value })
     default:
-      return `„${remember.value}“ überall immer erlauben`
+      return t('Always allow “{value}” everywhere', { value: remember.value })
   }
 }
 
 /** Optionen der Rechtekarte: ohne „Immer“, wenn die Regel „immer fragen“ greift oder nichts Eindeutiges zu merken ist. */
 export function permissionCardOptions(check: PermissionCheck): DecisionOption[] {
-  const out: DecisionOption[] = [PERMISSION_OPTIONS[0]]
+  const out: DecisionOption[] = [permissionOption(0)]
   if (check.canRemember && check.remember) {
     out.push({ id: 'allow_always', label: rememberLabel(check.remember) })
     if (check.remember.kind !== 'network') out.push({ id: 'allow_always_global', label: rememberGlobalLabel(check.remember) })
   }
-  out.push(PERMISSION_OPTIONS[2])
+  out.push(permissionOption(2))
   return out
 }
 
@@ -224,7 +231,7 @@ export async function requestPermission(
   }
   if (check.verdict === 'deny') {
     repo.addEvent('permission.auto', { toolName, verdict: 'deny', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
-    return { behavior: 'deny', message: `${check.reason}. (Projekt-Rechte in ${PRODUCT_NAME})` }
+    return { behavior: 'deny', message: `${check.reason}. (Project permissions in ${PRODUCT_NAME})` }
   }
   // Nur exakt gleiche Anfragen teilen sich eine Karte (gleicher Thread, gleiches Werkzeug, gleicher Input) – sonst gäbe
   // ein „Erlauben“ einen Befehl frei, den der Nutzer nie gesehen hat (z. B. „git push --force“ hinter „git push“).
@@ -244,7 +251,7 @@ export async function requestPermission(
   // Wer sich an eine offene Karte hängt, bricht mit seinem eigenen Signal ab, nicht die Karte
   const { chosen, label } = own ? await card : await raceAbort(card, signal)
   if (chosen === 'allow' || chosen === 'allow_always' || chosen === 'allow_always_global') return { behavior: 'allow', updatedInput: input }
-  return { behavior: 'deny', message: chosen === 'deny' ? 'Vom Nutzer abgelehnt.' : `Vom Nutzer abgelehnt: ${label}` }
+  return { behavior: 'deny', message: chosen === 'deny' ? 'Denied by the user.' : `Denied by the user: ${label}` }
 }
 
 /**
@@ -269,10 +276,10 @@ export function recheckOpenPermissionCards(projectId?: string): number {
       if (check.verdict !== 'allow') continue
       // „Erlauben“ ist immer die erste Option (o1), siehe permissionCardOptions
       answerDecision(d.id, d.options[0]?.id ?? 'o1')
-      repo.addEvent('permission.auto', { toolName, verdict: 'allow', reason: `Nach Rechte-Änderung: ${check.reason}`, what: summarizeToolInput(toolName, input).slice(0, 300) }, d.projectId, d.threadId)
+      repo.addEvent('permission.auto', { toolName, verdict: 'allow', reason: t('After a permissions change: {reason}', { reason: check.reason }), what: summarizeToolInput(toolName, input).slice(0, 300) }, d.projectId, d.threadId)
       n++
     } catch (err) {
-      console.error('[rechte] Offene Karte nicht neu geprüft:', (err as Error).message)
+      console.error('[rechte] Could not recheck open card:', (err as Error).message)
     }
   }
   return n
@@ -280,9 +287,9 @@ export function recheckOpenPermissionCards(projectId?: string): number {
 
 function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return p
-  if (signal.aborted) return Promise.reject(new Error('Abgebrochen'))
+  if (signal.aborted) return Promise.reject(new Error('Aborted'))
   return new Promise<T>((res, rej) => {
-    const onAbort = () => rej(new Error('Abgebrochen'))
+    const onAbort = () => rej(new Error('Aborted'))
     signal.addEventListener('abort', onAbort, { once: true })
     p.then(
       (v) => (signal.removeEventListener('abort', onAbort), res(v)),
@@ -302,13 +309,12 @@ async function askPermissionCard(
 ): Promise<{ chosen: string | null; label: string }> {
   const repo = getRepo()
   const thread = scope.threadId ? repo.getThread(scope.threadId) : null
-  const who = thread ? `Thread „${thread.title}“` : 'Der Agent'
   const options = permissionCardOptions(check)
   const d = openDecision({
     projectId: scope.projectId,
     threadId: scope.threadId,
     kind: 'permission',
-    question: `${who} möchte „${toolName}“ ausführen: ${what}`,
+    question: thread ? t('Thread “{title}” wants to run “{tool}”: {what}', { title: thread.title, tool: toolName, what }) : t('The agent wants to run “{tool}”: {what}', { tool: toolName, what }),
     options: options.map((o) => o.label),
     recommendation: null,
     meta: { toolName, input, reason: check.reason, remember: check.remember, sensitive: check.sensitive ?? null }
@@ -324,7 +330,7 @@ async function askPermissionCard(
       if (chosen === 'allow_always_global') rememberPermissionGlobal(check.remember)
       else rememberPermission(scope.projectId, check.remember)
     } catch (err) {
-      console.error('[rechte] Konnte „immer erlauben“ nicht speichern:', err)
+      console.error('[rechte] Could not save "always allow":', err)
     }
   }
   return { chosen: chosen ?? null, label: answerLabel(fresh, answer) }
@@ -332,12 +338,12 @@ async function askPermissionCard(
 
 // ---------- Nachricht an den Koordinator ----------
 export function messageCoordinator(projectId: string, threadId: string, text: string): void {
-  if (projectId === INBOX_PROJECT_ID) throw new Error('Dieser Chat gehört zu keinem Projekt und hat keinen Koordinator – antworte direkt im Chat.')
+  if (projectId === INBOX_PROJECT_ID) throw new Error('This chat belongs to no project and has no coordinator. Reply directly in the chat.')
   const repo = getRepo()
   const thread = repo.getThread(threadId)
   const title = thread?.title ?? threadId
   postMessage({ projectId, threadId: null, role: 'thread', kind: 'text', content: text, meta: { threadId, threadTitle: title } })
-  pushCoordinatorNote(projectId, `Nachricht von Thread „${title}“ (${threadId}): ${text}`)
+  pushCoordinatorNote(projectId, `Message from thread "${title}" (${threadId}): ${text}`)
 }
 
 // ---------- Artefakte ----------
@@ -366,9 +372,9 @@ function rememberAssetWarnings(artifactId: string, warnings: string[]): void {
 }
 
 export function publishArtifact(scope: { projectId: string; threadId: string | null }, input: { title: string; html?: string; markdown?: string }): Artifact {
-  if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
+  if (!input.html && !input.markdown) throw new ToolError('Pass html or markdown.')
   const warnings: string[] = []
-  if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'Das HTML', warnings) }
+  if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'The HTML', warnings) }
   const repo = getRepo()
   const id = newId('art')
   rememberAssetWarnings(id, warnings)
@@ -438,13 +444,13 @@ function upsertArtifactCard(
 /** Artefakte des Projekts als kurze Liste für Harnesses (id, Titel, Art, Version). */
 export function listArtifactsText(projectId: string): string {
   const arts = getRepo().listArtifacts(projectId)
-  if (!arts.length) return 'Noch keine Artefakte in diesem Projekt.'
+  if (!arts.length) return 'No artifacts in this project yet.'
   return arts.map((a) => `${a.id} · ${a.title} · ${a.kind} · Version ${a.version}`).join('\n')
 }
 
 export function artifactOfProject(projectId: string, artifactId: string): void {
   const a = getRepo().getArtifact(artifactId)
-  if (!a || a.projectId !== projectId) throw new ToolError(`Artefakt ${artifactId} gibt es in diesem Projekt nicht (artifact_list zeigt alle).`)
+  if (!a || a.projectId !== projectId) throw new ToolError(`Artifact ${artifactId} does not exist in this project (artifact_list shows all of them).`)
 }
 
 /** Exportiert ein Artefakt in den Ordner „Exporte“ des Projekts; Antwort mit dem absoluten Pfad (Threads arbeiten oft im Worktree). */
@@ -453,7 +459,7 @@ export async function exportArtifactForTool(projectId: string, artifactId: strin
   const { downloadToProjectFolder } = await import('../hub/download')
   const dest = await downloadToProjectFolder(artifactId, format, version)
   // Absoluter Pfad: Threads arbeiten oft in einem eigenen Worktree, der Ordner „Exporte“ liegt im Projektordner
-  return `Exportiert nach ${dest} (Ordner „Exporte“ im Projektordner, nicht im Worktree)`
+  return `Exported to ${dest} (the "Exporte" folder in the project folder, not in the worktree)`
 }
 
 /** Quelltext einer Version (Markdown-Quelle bzw. HTML) – Grundlage für artifact_update. */
@@ -462,14 +468,14 @@ export function readArtifactForTool(projectId: string, artifactId: string, versi
   const a = getRepo().getArtifact(artifactId)!
   if (version === undefined && designDirOf(a.kind, a.path)) return designSummaryText(readDesign(artifactId))
   const t = readArtifactText(artifactId, version)
-  return `# ${t.title} (${t.id}, Version ${t.version}, ${t.format})${t.truncated ? ' – gekürzt auf 1 MB' : ''}\n\n${t.text}`
+  return `# ${t.title} (${t.id}, Version ${t.version}, ${t.format})${t.truncated ? ' (truncated to 1 MB)' : ''}\n\n${t.text}`
 }
 
 /** Wer über ein Werkzeug eine Version anlegt: die Harness des Threads bzw. der Koordinator. */
 function authorOf(scope: { threadId: string | null }): string {
-  if (!scope.threadId) return 'Koordinator'
-  const t = getRepo().getThread(scope.threadId)
-  return t ? HARNESS_LABELS[t.harness] : 'Thread'
+  if (!scope.threadId) return t('Coordinator')
+  const th = getRepo().getThread(scope.threadId)
+  return th ? HARNESS_LABELS[th.harness] : 'Thread'
 }
 
 /** Neue Version eines bestehenden Artefakts aus HTML oder Markdown. */
@@ -479,9 +485,9 @@ export function updateArtifactForTool(
   input: { html?: string; markdown?: string; note?: string }
 ): Artifact {
   artifactOfProject(scope.projectId, artifactId)
-  if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
+  if (!input.html && !input.markdown) throw new ToolError('Pass html or markdown.')
   const warnings: string[] = []
-  if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'Das HTML', warnings) }
+  if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'The HTML', warnings) }
   rememberAssetWarnings(artifactId, warnings)
   // Live-Seite: neues HTML behält die erklärten Fähigkeiten (gleiches Manifest, die Zustimmung gilt weiter)
   const live = input.html ? currentManifestText(artifactId) : null
@@ -522,14 +528,14 @@ export function declareArtifactForTool(
 ): { artifact: Artifact; summary: string } {
   artifactOfProject(scope.projectId, artifactId)
   const a = getRepo().getArtifact(artifactId)!
-  if (designDirOf(a.kind, a.path)) throw new ToolError(`„${a.title}“ ist ein Design mit mehreren Boards – Live-Fähigkeiten gibt es nur für einzelne HTML-Seiten.`)
-  if (a.kind !== 'html') throw new ToolError(`„${a.title}“ ist keine HTML-Seite – Live-Fähigkeiten gibt es nur für HTML.`)
+  if (designDirOf(a.kind, a.path)) throw new ToolError(`"${a.title}" is a design with several boards. Live capabilities are only available for single HTML pages.`)
+  if (a.kind !== 'html') throw new ToolError(`"${a.title}" is not an HTML page. Live capabilities are only available for HTML.`)
   let manifestText: string | null = null
-  let summary = 'Fähigkeiten entfernt'
+  let summary = 'Capabilities removed'
   let warnings: string[] = []
   if (!input.remove) {
     let m
-    if (input.claude_capabilities !== undefined && input.capabilities !== undefined) throw new ToolError('Entweder capabilities oder claude_capabilities angeben, nicht beides.')
+    if (input.claude_capabilities !== undefined && input.capabilities !== undefined) throw new ToolError('Pass either capabilities or claude_capabilities, not both.')
     try {
       // downloads: false heißt „nicht erklärt“
       if (input.claude_capabilities !== undefined) {
@@ -541,28 +547,28 @@ export function declareArtifactForTool(
       if (caps && typeof caps === 'object' && (caps as Record<string, unknown>).downloads === false) delete (caps as Record<string, unknown>).downloads
       if (!m) m = validateManifest({ runtime: 1, capabilities: caps })
     } catch (e) {
-      if (e instanceof ManifestError) throw new ToolError(`Manifest ungültig: ${e.message}`)
+      if (e instanceof ManifestError) throw new ToolError(`Invalid manifest: ${e.message}`)
       throw e
     }
     manifestText = JSON.stringify(m, null, 2)
     summary = [
-      ...(m.capabilities.mcp?.servers ?? []).map((x) => `${x.server}: ${x.tools.join(', ')}${x.write?.length ? ` (ändernd, mit Bestätigung: ${x.write.join(', ')})` : ''}`),
-      ...(m.capabilities.store ? [`Speicher${Object.keys(m.capabilities.store.rules ?? {}).length ? ` mit Regeln für ${Object.keys(m.capabilities.store.rules ?? {}).join(', ')}` : ''}`] : []),
-      ...(m.capabilities.downloads ? ['Dateien speichern'] : []),
-      ...(m.capabilities.room ? ['Raum (Anwesenheit und Ereignisse)'] : []),
-      ...(m.capabilities.ask ? ['kurze Antworten über die Harness der Person'] : [])
+      ...(m.capabilities.mcp?.servers ?? []).map((x) => `${x.server}: ${x.tools.join(', ')}${x.write?.length ? ` (writes, with confirmation: ${x.write.join(', ')})` : ''}`),
+      ...(m.capabilities.store ? [`Store${Object.keys(m.capabilities.store.rules ?? {}).length ? ` with rules for ${Object.keys(m.capabilities.store.rules ?? {}).join(', ')}` : ''}`] : []),
+      ...(m.capabilities.downloads ? ['Save files'] : []),
+      ...(m.capabilities.room ? ['Room (presence and events)'] : []),
+      ...(m.capabilities.ask ? ["short answers through the person's harness"] : [])
     ].join('; ')
-    if (warnings.length) summary += `. Hinweise zur Übernahme: ${warnings.join(' · ')}`
+    if (warnings.length) summary += `. Notes on the import: ${warnings.join(' · ')}`
   }
   let html = input.html
   if (!html) {
     const t = readArtifactText(artifactId)
-    if (t.format !== 'html') throw new ToolError('Die aktuelle Version ist kein HTML – html mitgeben.')
-    if (t.truncated) throw new ToolError('Die aktuelle Version ist größer als 1 MB – html vollständig mitgeben.')
+    if (t.format !== 'html') throw new ToolError('The current version is not HTML. Pass html.')
+    if (t.truncated) throw new ToolError('The current version is larger than 1 MB. Pass the complete html.')
     html = t.text
   }
   const art = asTool(() =>
-    addVersionFromText(artifactId, { html }, input.note ?? (manifestText ? 'Live-Fähigkeiten erklärt' : 'Live-Fähigkeiten entfernt'), authorOf(scope), manifestText ? { [RUNTIME_MANIFEST_FILE]: manifestText } : {})
+    addVersionFromText(artifactId, { html }, input.note ?? (manifestText ? t('Live capabilities declared') : t('Live capabilities removed')), authorOf(scope), manifestText ? { [RUNTIME_MANIFEST_FILE]: manifestText } : {})
   )
   artifactCard(scope, art, `${art.title} · Version ${art.version}`)
   return { artifact: art, summary }
@@ -574,7 +580,7 @@ export function declareArtifactForTool(
 export function linkHint(a: { id: string; title: string }): string {
   const warn = assetWarnings.get(a.id)
   assetWarnings.delete(a.id)
-  return `${warn ? `Achtung: ${warn.join(' ')} ` : ''}Verlinke das Ergebnis am Anfang deiner Antwort als Markdown-Link, genau so: [${a.title.replace(/[[\]]/g, '')}](${artifactLink(a.id)}) – der Nutzer öffnet es damit in ${PRODUCT_NAME}. Zeig ihm keine Kennungen.`
+  return `${warn ? `Warning: ${warn.join(' ')} ` : ''}Link the result at the start of your reply as a Markdown link, exactly like this: [${a.title.replace(/[[\]]/g, '')}](${artifactLink(a.id)}). The user opens it in ${PRODUCT_NAME} with it. Do not show them any IDs.`
 }
 
 const asTool = <T>(fn: () => T): T => {
@@ -589,7 +595,7 @@ const asTool = <T>(fn: () => T): T => {
 /** Neues Design; Version 1 liegt wie alle späteren in einem eigenen v1-Ordner (Gerätewechsel nimmt ihn so mit). */
 export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[]; mode?: DesignMode; notes?: DesignNote[] }): Artifact {
   const warnings: string[] = []
-  const boards = input.boards.map((b) => ({ ...b, html: selfContainedHtml(scope, b.html, `Board „${b.name}“`, warnings) }))
+  const boards = input.boards.map((b) => ({ ...b, html: selfContainedHtml(scope, b.html, `Board "${b.name}"`, warnings) }))
   return asTool(() => {
     const { manifest, html } = designFilesFor(input.title, boards, input.mode, input.notes)
     const repo = getRepo()
@@ -611,7 +617,7 @@ export function readDesignForTool(projectId: string, artifactId: string, boardId
     if (!boardId) return designSummaryText(readDesign(artifactId, version))
     const html = readBoardHtml(artifactId, boardId, version)
     const cut = Buffer.byteLength(html) > 1024 * 1024
-    return `# Board ${boardId} (Design ${artifactId})${cut ? ' – gekürzt auf 1 MB' : ''}\n\n${cut ? Buffer.from(html).subarray(0, 1024 * 1024).toString('utf8') : html}`
+    return `# Board ${boardId} (Design ${artifactId})${cut ? ' (truncated to 1 MB)' : ''}\n\n${cut ? Buffer.from(html).subarray(0, 1024 * 1024).toString('utf8') : html}`
   })
 }
 
@@ -624,10 +630,10 @@ export function resolveDesignCommentForTool(projectId: string, artifactId: strin
   artifactOfProject(projectId, artifactId)
   return asTool(() => {
     const c = listComments(artifactId).find((x) => x.id === commentId && !x.parentId)
-    if (!c) throw new ToolError(`Kommentar ${commentId} gehört nicht zu diesem Design (design_comments zeigt die offenen).`)
-    if (!note.trim()) throw new ToolError('Bitte kurz notieren, was du geändert hast.')
+    if (!c) throw new ToolError(`Comment ${commentId} does not belong to this design (design_comments shows the open ones).`)
+    if (!note.trim()) throw new ToolError('Briefly note what you changed.')
     resolveComment(commentId, true, note)
-    return `Kommentar ${commentId} ist erledigt.`
+    return `Comment ${commentId} is resolved.`
   })
 }
 
@@ -635,14 +641,14 @@ export function resolveDesignCommentForTool(projectId: string, artifactId: strin
 export async function replyDesignCommentForTool(projectId: string, artifactId: string, commentId: string, body: string): Promise<string> {
   artifactOfProject(projectId, artifactId)
   const c = listComments(artifactId).find((x) => x.id === commentId && !x.parentId && !x.draft)
-  if (!c) throw new ToolError(`Kommentar ${commentId} gehört nicht zu diesem Design (design_comments zeigt die offenen).`)
-  if (!body.trim()) throw new ToolError('Antwort ist leer.')
+  if (!c) throw new ToolError(`Comment ${commentId} does not belong to this design (design_comments shows the open ones).`)
+  if (!body.trim()) throw new ToolError('Reply is empty.')
   try {
     await replyComment(commentId, body.slice(0, 4000), 'harness')
   } catch (err) {
     throw new ToolError(err instanceof Error ? err.message : String(err))
   }
-  return `Antwort an Kommentar ${commentId} gespeichert – der Nutzer sieht sie am Pin.`
+  return `Reply to comment ${commentId} saved. The user sees it at the pin.`
 }
 
 export function changeDesignForTool(scope: { projectId: string; threadId: string | null }, artifactId: string, change: DesignChange, note?: string): { text: string } {
@@ -651,7 +657,7 @@ export function changeDesignForTool(scope: { projectId: string; threadId: string
   change = {
     ...change,
     ...(change.setHtml ? { setHtml: change.setHtml.map((x) => ({ ...x, html: selfContainedHtml(scope, x.html, `Board ${x.id}`, warnings) })) } : {}),
-    ...(change.add ? { add: change.add.map((b) => ({ ...b, html: selfContainedHtml(scope, b.html, `Board „${b.name}“`, warnings) })) } : {})
+    ...(change.add ? { add: change.add.map((b) => ({ ...b, html: selfContainedHtml(scope, b.html, `Board "${b.name}"`, warnings) })) } : {})
   }
   rememberAssetWarnings(artifactId, warnings)
   return asTool(() => {
@@ -667,11 +673,11 @@ export function changeDesignForTool(scope: { projectId: string; threadId: string
     ].filter((id) => locked.has(id))
     if (touched.length)
       throw new ToolError(
-        `Board ${[...new Set(touched)].join(', ')} ist gesperrt: der Nutzer hat es in der App gesperrt, damit es so bleibt. Nicht ändern, nicht löschen – bei Bedarf eine Kopie anlegen (duplicate) oder den Nutzer bitten, es zu entsperren.`
+        `Board ${[...new Set(touched)].join(', ')} is locked: the user locked it in the app so it stays as it is. Do not change or delete it. If needed, make a copy (duplicate) or ask the user to unlock it.`
       )
     const { view, added } = changeDesign(artifactId, change, note, authorOf(scope))
     const a = getRepo().getArtifact(artifactId)!
     artifactCard(scope, a, `${a.title} · Version ${view.version}`)
-    return { text: `Gespeichert: ${view.title} (${artifactId}) ist jetzt Version ${view.version}.${added.length ? ` Neue Boards: ${added.join(', ')}.` : ''} ${linkHint(a)}` }
+    return { text: `Saved: ${view.title} (${artifactId}) is now version ${view.version}.${added.length ? ` New boards: ${added.join(', ')}.` : ''} ${linkHint(a)}` }
   })
 }

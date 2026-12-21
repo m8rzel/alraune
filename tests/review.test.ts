@@ -179,7 +179,7 @@ describe('Übernehmen', () => {
     expect(g(repoDir, 'status', '--porcelain')).toBe('')
     expect(g(repoDir, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
     expect(g(wt, 'status', '--porcelain')).toBe('') // im Thread-Branch committet
-    expect(g(wt, 'log', '-1', '--format=%s')).toMatch(/^Alraune: offene Änderungen/)
+    expect(g(wt, 'log', '-1', '--format=%s')).toMatch(/^Alraune: open changes/)
     // Thread erledigt, Ereignis im Projekt-Chat
     expect(getRepo().getThread(thread.id)!.status).toBe('done')
     const chat = getRepo().listMessages(project.id, null)

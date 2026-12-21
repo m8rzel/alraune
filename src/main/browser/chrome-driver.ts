@@ -96,7 +96,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([
     p,
     new Promise<T>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${what}: Zeitüberschreitung nach ${Math.round(ms / 1000)} s`)), ms)
+      timer = setTimeout(() => reject(new Error(`${what}: timeout after ${Math.round(ms / 1000)} s`)), ms)
     })
   ]).finally(() => clearTimeout(timer))
 }
@@ -172,15 +172,15 @@ export class ChromeDriver implements BrowserDriver {
       if (this.closing) await this.closing
       if (this.o.mode === 'profile') {
         const path = this.o.chromePath ? await this.o.chromePath() : null
-        if (!path) throw new Error('Das eigene Test-Chrome (Chrome for Testing) ist nicht eingerichtet. In den Einstellungen unter Rechte › Browser für Tests laden.')
-        if (!this.o.profileDir) throw new Error('Kein Profilordner für Chrome festgelegt.')
+        if (!path) throw new Error('The test Chrome (Chrome for Testing) is not set up. Download it in Settings under Permissions › Browser for tests.')
+        if (!this.o.profileDir) throw new Error('No profile folder set for Chrome.')
         const launched = await launchProfileChrome(path, this.o.profileDir, this.o.extraArgs ?? [])
         if (gen !== this.generation) {
           // Während des Starts beendet (Leerlauf, Einstellung gewechselt, App endet): nicht stehen lassen
           await launched.conn.send('Browser.close', {}, undefined, 3_000).catch(() => {})
           launched.conn.close()
           if (launched.proc.exitCode === null) launched.proc.kill()
-          throw new Error('Das Test-Chrome wurde während des Starts beendet. browser_open erneut aufrufen.')
+          throw new Error('The test Chrome was closed while starting. Call browser_open again.')
         }
         conn = launched.conn
         this.proc = launched.proc
@@ -390,7 +390,7 @@ export class ChromeDriver implements BrowserDriver {
 
   private getTab(key: string): Tab {
     const t = this.tabs.get(key)
-    if (!t || t.closed || !this.conn || this.conn.closed) throw new Error('Kein Browser-Fenster offen. Zuerst browser_open aufrufen.')
+    if (!t || t.closed || !this.conn || this.conn.closed) throw new Error('No browser window open. Call browser_open first.')
     this.touch()
     return t
   }
@@ -426,11 +426,11 @@ export class ChromeDriver implements BrowserDriver {
       timeoutMs,
       'Laden'
     )
-    if (tab.blocked) throw new Error('Weiterleitung blockiert')
+    if (tab.blocked) throw new Error('Redirect blocked')
     if (nav.errorText && !/ERR_ABORTED/.test(nav.errorText)) throw new Error(nav.errorText)
     tab.loading = true
     await this.waitStopped(tab, timeoutMs)
-    if (tab.blocked && (!tab.url || tab.url === 'about:blank')) throw new Error('Weiterleitung blockiert')
+    if (tab.blocked && (!tab.url || tab.url === 'about:blank')) throw new Error('Redirect blocked')
     await this.refreshInfo(tab)
     return { url: tab.url, title: tab.title }
   }
@@ -454,7 +454,7 @@ export class ChromeDriver implements BrowserDriver {
       tab.sessionId,
       timeoutMs
     )
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? 'Skriptfehler')
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? 'Script error')
     return r.result.value as T
   }
 
@@ -558,7 +558,7 @@ export class ChromeDriver implements BrowserDriver {
       ).then((r) => ({ data: r.data, width: Math.round(w * scale), height: Math.round(h * scale) }))
     }
     const big = await shot('png', SCREENSHOT_WIDTH)
-    if (!big.data) throw new Error('Bildschirmfoto ist leer (Fenster minimiert?)')
+    if (!big.data) throw new Error('Screenshot is empty (window minimized?)')
     const thumb = await shot('jpeg', THUMB_WIDTH)
     return { pngBase64: big.data, thumbnailDataUrl: `data:image/jpeg;base64,${thumb.data}`, width: big.width, height: big.height }
   }

@@ -1,30 +1,31 @@
 // Kopie von src/shared/tool-labels.ts (Metro löst Pfade außerhalb von mobile/ nicht auf). Nur dort ändern und hierher
 // übernehmen – tests/mobile-tool-labels.test.ts hält beide gleich.
 // Lesbare Namen für Werkzeugaufrufe im Verlauf („Dateien auflisten“ statt „$ ls -la …“). Details erst beim Aufklappen.
+import { t } from '@/i18n'
 import { PRODUCT_NAME } from './brand'
 
 const SHELL: [RegExp, string][] = [
-  [/^(ls|tree|eza|exa)\b/, 'Dateien auflisten'],
-  [/^(cat|head|tail|less|bat|sed -n|nl)\b/, 'Datei lesen'],
-  [/^(grep|rg|ag|ack)\b/, 'Im Code suchen'],
-  [/^(find|fd|mdfind|locate)\b/, 'Dateien suchen'],
-  [/^(which|type|command -v|whereis)\b/, 'Programme prüfen'],
-  [/^git (status|diff|log|show|branch|rev-parse|blame)\b/, 'Git-Stand ansehen'],
-  [/^git (add|commit)\b/, 'Änderungen sichern'],
-  [/^git (checkout|switch|merge|rebase|stash|reset|restore)\b/, 'Git-Arbeitsstand ändern'],
-  [/^git (push|pull|fetch|clone)\b/, 'Mit dem Remote abgleichen'],
-  [/^(npm|pnpm|yarn|bun) (install|i|ci|add)\b/, 'Abhängigkeiten installieren'],
-  [/^(npm|pnpm|yarn|bun) (run )?(test|vitest)\b|^(npx )?(vitest|jest|pytest|go test|cargo test)\b/, 'Tests ausführen'],
-  [/^(npm|pnpm|yarn|bun) (run )?(build|typecheck|lint)\b|^(npx )?(tsc|eslint|vite build)\b|^(cargo|go) build\b|^make\b/, 'Bauen und prüfen'],
-  [/^(npm|pnpm|yarn|bun) (run )?(dev|start)\b/, 'Server starten'],
-  [/^(mkdir|touch)\b/, 'Ordner oder Datei anlegen'],
-  [/^(cp|mv|rsync)\b/, 'Dateien kopieren oder verschieben'],
-  [/^(rm|trash|rmdir)\b/, 'Dateien löschen'],
-  [/^(curl|wget|http)\b/, 'Webabruf'],
-  [/^(python3?|node|ruby|deno|bun|tsx|ts-node)\b/, 'Skript ausführen'],
-  [/^(pdftotext|pdfinfo|mdls|file|stat|wc|du|df)\b/, 'Dateien untersuchen'],
-  [/^(open|osascript)\b/, 'Programm öffnen'],
-  [/^(cd|pwd|echo|printf|date|env)\b/, 'Umgebung prüfen']
+  [/^(ls|tree|eza|exa)\b/, 'List files'],
+  [/^(cat|head|tail|less|bat|sed -n|nl)\b/, 'Read file'],
+  [/^(grep|rg|ag|ack)\b/, 'Search code'],
+  [/^(find|fd|mdfind|locate)\b/, 'Find files'],
+  [/^(which|type|command -v|whereis)\b/, 'Check programs'],
+  [/^git (status|diff|log|show|branch|rev-parse|blame)\b/, 'View Git status'],
+  [/^git (add|commit)\b/, 'Commit changes'],
+  [/^git (checkout|switch|merge|rebase|stash|reset|restore)\b/, 'Change Git working state'],
+  [/^git (push|pull|fetch|clone)\b/, 'Sync with remote'],
+  [/^(npm|pnpm|yarn|bun) (install|i|ci|add)\b/, 'Install dependencies'],
+  [/^(npm|pnpm|yarn|bun) (run )?(test|vitest)\b|^(npx )?(vitest|jest|pytest|go test|cargo test)\b/, 'Run tests'],
+  [/^(npm|pnpm|yarn|bun) (run )?(build|typecheck|lint)\b|^(npx )?(tsc|eslint|vite build)\b|^(cargo|go) build\b|^make\b/, 'Build and check'],
+  [/^(npm|pnpm|yarn|bun) (run )?(dev|start)\b/, 'Start server'],
+  [/^(mkdir|touch)\b/, 'Create folder or file'],
+  [/^(cp|mv|rsync)\b/, 'Copy or move files'],
+  [/^(rm|trash|rmdir)\b/, 'Delete files'],
+  [/^(curl|wget|http)\b/, 'Web request'],
+  [/^(python3?|node|ruby|deno|bun|tsx|ts-node)\b/, 'Run script'],
+  [/^(pdftotext|pdfinfo|mdls|file|stat|wc|du|df)\b/, 'Inspect files'],
+  [/^(open|osascript)\b/, 'Open app'],
+  [/^(cd|pwd|echo|printf|date|env)\b/, 'Check environment']
 ]
 
 /** Lesbarer Name eines Shell-Befehls; erster erkannter Teil einer Kette zählt. */
@@ -34,34 +35,34 @@ export function describeShell(command: string): string {
     .split(/&&|\|\||;|\n|\|/)
     .map((p) => p.trim().replace(/^(sudo|env [A-Z_]+=\S+|[A-Z_]+=\S+)\s+/, '').replace(/^cd \S+\s*$/, ''))
     .filter(Boolean)
-  for (const p of parts) for (const [re, label] of SHELL) if (re.test(p) && label !== 'Umgebung prüfen') return label
-  for (const p of parts) for (const [re, label] of SHELL) if (re.test(p)) return label
-  return 'Befehl ausführen'
+  for (const p of parts) for (const [re, label] of SHELL) if (re.test(p) && label !== 'Check environment') return t(label)
+  for (const p of parts) for (const [re, label] of SHELL) if (re.test(p)) return t(label)
+  return t('Run command')
 }
 
 const NAMED: Record<string, string> = {
-  read: 'Datei lesen', read_file: 'Datei lesen', read_many_files: 'Dateien lesen', view: 'Datei lesen',
-  write: 'Datei schreiben', write_file: 'Datei schreiben', create: 'Datei schreiben',
-  edit: 'Datei ändern', multiedit: 'Datei ändern', replace: 'Datei ändern', edit_file: 'Datei ändern', apply_patch: 'Datei ändern', notebookedit: 'Notebook ändern',
-  grep: 'Im Code suchen', search_file_content: 'Im Code suchen', glob: 'Dateien suchen', list: 'Dateien auflisten', ls: 'Dateien auflisten', list_directory: 'Dateien auflisten',
-  webfetch: 'Webseite lesen', web_fetch: 'Webseite lesen', websearch: 'Im Web suchen', web_search: 'Im Web suchen', google_web_search: 'Im Web suchen',
-  task: 'Teilaufgabe', agent: 'Teilaufgabe', todowrite: 'Checkliste', write_todos: 'Checkliste'
+  read: 'Read file', read_file: 'Read file', read_many_files: 'Read files', view: 'Read file',
+  write: 'Write file', write_file: 'Write file', create: 'Write file',
+  edit: 'Edit file', multiedit: 'Edit file', replace: 'Edit file', edit_file: 'Edit file', apply_patch: 'Edit file', notebookedit: 'Edit notebook',
+  grep: 'Search code', search_file_content: 'Search code', glob: 'Find files', list: 'List files', ls: 'List files', list_directory: 'List files',
+  webfetch: 'Read web page', web_fetch: 'Read web page', websearch: 'Search the web', web_search: 'Search the web', google_web_search: 'Search the web',
+  task: 'Subtask', agent: 'Subtask', todowrite: 'Checklist', write_todos: 'Checklist'
 }
 
 /** Eigene Werkzeuge der App (MCP-Server „leitstand“): deutsche Namen statt Kennungen */
 const OWN: Record<string, string> = {
-  artifact_publish: 'Artefakt anlegen', artifact_update: 'Artefakt ändern', artifact_read: 'Artefakt lesen', artifact_list: 'Artefakte auflisten',
-  artifact_export: 'Artefakt exportieren', artifact_declare: 'Live-Daten erklären', result_attach: 'Ergebnis-Dateien zeigen', checklist_set: 'Checkliste', decision_request: 'Rückfrage',
-  design_create: 'Design anlegen', design_update: 'Design ändern', design_read: 'Design lesen', design_add_board: 'Board hinzufügen',
-  design_set_board: 'Board ändern', design_comments: 'Kommentare lesen', design_reply_comment: 'Kommentar beantworten',
-  design_resolve_comment: 'Kommentar erledigen', whiteboard_create: 'Whiteboard anlegen', whiteboard_edit: 'Whiteboard ändern',
-  whiteboard_read: 'Whiteboard lesen', memory_read: 'Gedächtnis lesen', memory_write: 'Gedächtnis speichern', message_react: 'Reagieren', message_unreact: 'Reaktion zurücknehmen',
-  thread_start: 'Thread starten', thread_message: 'An Thread schreiben', thread_list: 'Threads auflisten', thread_stop: 'Thread anhalten', thread_resume: 'Thread fortsetzen', thread_rename: 'Thread umbenennen', message_coordinator: 'An Koordinator schreiben', handoff_start: 'Gerätewechsel',
-  routing_resolve: 'Routing wählen', routing_suggest: 'Routing vorschlagen', routing_rule_save: 'Routing-Regel speichern',
-  routing_feedback: 'Routing-Rückmeldung', permission_request: 'Freigabe anfragen', browser_open: 'Webseite öffnen',
-  browser_click: 'Im Browser klicken', browser_type: 'Im Browser tippen', browser_snapshot: 'Webseite lesen', browser_screenshot: 'Bildschirmfoto',
-  browser_back: 'Im Browser zurück', browser_close: 'Browser schließen', app_list: 'Apps auflisten', app_focus: 'App nach vorn holen',
-  app_click: 'In App klicken', app_type: 'In App tippen', app_ui_tree: 'App-Oberfläche lesen', app_control_status: 'App-Steuerung prüfen'
+  artifact_publish: 'Create artifact', artifact_update: 'Edit artifact', artifact_read: 'Read artifact', artifact_list: 'List artifacts',
+  artifact_export: 'Export artifact', artifact_declare: 'Declare live data', result_attach: 'Show result files', checklist_set: 'Checklist', decision_request: 'Question',
+  design_create: 'Create design', design_update: 'Edit design', design_read: 'Read design', design_add_board: 'Add board',
+  design_set_board: 'Edit board', design_comments: 'Read comments', design_reply_comment: 'Reply to comment',
+  design_resolve_comment: 'Resolve comment', whiteboard_create: 'Create whiteboard', whiteboard_edit: 'Edit whiteboard',
+  whiteboard_read: 'Read whiteboard', memory_read: 'Read memory', memory_write: 'Save memory', message_react: 'React', message_unreact: 'Remove reaction',
+  thread_start: 'Start thread', thread_message: 'Write to thread', thread_list: 'List threads', thread_stop: 'Pause thread', thread_resume: 'Resume thread', thread_rename: 'Rename thread', message_coordinator: 'Write to coordinator', handoff_start: 'Device handoff', schedule_create: 'Schedule task', schedule_list: 'View scheduled tasks', schedule_delete: 'Delete scheduled task',
+  routing_resolve: 'Choose routing', routing_suggest: 'Suggest routing', routing_rule_save: 'Save routing rule',
+  routing_feedback: 'Routing feedback', permission_request: 'Request approval', browser_open: 'Open web page',
+  browser_click: 'Click in browser', browser_type: 'Type in browser', browser_snapshot: 'Read web page', browser_screenshot: 'Screenshot',
+  browser_back: 'Go back in browser', browser_close: 'Close browser', app_list: 'List apps', app_focus: 'Bring app to front',
+  app_click: 'Click in app', app_type: 'Type in app', app_ui_tree: 'Read app UI', app_control_status: 'Check app control'
 }
 
 /** Lesbarer Name eines Werkzeugaufrufs aus Name und Eingabe (Eingabe als JSON-Text oder Objekt). */
@@ -77,8 +78,11 @@ export function toolLabel(name: string, input?: unknown): string {
     const cmd = i.command ?? i.cmd
     return describeShell(Array.isArray(cmd) ? cmd.join(' ') : String(cmd ?? ''))
   }
-  if (NAMED[n]) return NAMED[n]
-  if (n.startsWith('mcp__leitstand__')) return OWN[n.slice(16)] ?? `${PRODUCT_NAME}: ${n.slice(16).replace(/_/g, ' ')}`
+  if (NAMED[n]) return t(NAMED[n])
+  if (n.startsWith('mcp__leitstand__')) {
+    const own = OWN[n.slice(16)]
+    return own ? t(own) : `${PRODUCT_NAME}: ${n.slice(16).replace(/_/g, ' ')}`
+  }
   if (n.startsWith('mcp__')) {
     const [server, tool] = name.slice(5).split('__')
     return `${server}: ${(tool ?? '').replace(/_/g, ' ')}`

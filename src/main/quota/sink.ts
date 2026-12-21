@@ -18,7 +18,7 @@ export function reportQuota(harness: HarnessId, snap: QuotaSnapshot): void {
   try {
     sink?.snapshot(harness, snap)
   } catch (err) {
-    console.warn('[kontingent] Füllstand nicht gespeichert:', err)
+    console.warn('[quota] fill level not saved:', err)
   }
 }
 
@@ -26,6 +26,6 @@ export function reportUsage(harness: HarnessId, u: { inputTokens?: number; outpu
   try {
     sink?.usage(harness, u)
   } catch (err) {
-    console.warn('[kontingent] Verbrauch nicht gespeichert:', err)
+    console.warn('[quota] usage not saved:', err)
   }
 }

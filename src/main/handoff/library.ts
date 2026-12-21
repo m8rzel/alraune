@@ -10,6 +10,7 @@ import { connectorHandoffNoteKey, pluginRunsCommands, SKILL_NAME_RE, type Connec
 import { newId, nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { componentsOf, PLUGIN_NAME_RE } from '../hub/plugins'
+import { t } from '@shared/i18n'
 
 export interface LibrarySkill {
   name: string
@@ -80,8 +81,8 @@ export function validateLibrary(lib: BundleLibrary | undefined): void {
     !lib.connectorPicks ||
     typeof lib.connectorPicks !== 'object'
   )
-    throw new Error('Bibliothek im Arbeitsstand unvollständig')
-  if (!Object.values(lib.connectorPicks).every(strings)) throw new Error('Connector-Auswahl im Arbeitsstand ungültig')
+    throw new Error(t('Library in the bundle is incomplete'))
+  if (!Object.values(lib.connectorPicks).every(strings)) throw new Error(t('Connector selection in the bundle is invalid'))
   for (const c of lib.connectors)
     if (
       typeof c.name !== 'string' ||
@@ -91,11 +92,11 @@ export function validateLibrary(lib: BundleLibrary | undefined): void {
       !['all', 'only'].includes(c.scope) ||
       !['none', 'oauth'].includes(c.auth)
     )
-      throw new Error(`Ungültiger Connector im Arbeitsstand: ${String(c.name)}`)
-  for (const s of lib.skills) if (!SKILL_NAME_RE.test(String(s.name))) throw new Error(`Ungültiger Skill-Name: ${s.name}`)
+      throw new Error(t('Invalid connector in the bundle: {name}', { name: String(c.name) }))
+  for (const s of lib.skills) if (!SKILL_NAME_RE.test(String(s.name))) throw new Error(t('Invalid skill name: {name}', { name: s.name }))
   for (const p of lib.plugins)
     if (!pluginNameOk(String(p.name)) || !pluginNameOk(String(p.marketplace)) || p.id !== `${p.name}@${p.marketplace}`)
-      throw new Error(`Ungültiges Plugin: ${p.id}`)
+      throw new Error(t('Invalid plugin: {id}', { id: p.id }))
 }
 
 // Werte, die wie Zugangsdaten aussehen, in Adresse und Argumenten leeren (Pfad-Geheimnisse wie /s/<token>/ erkennt das nicht)
@@ -116,7 +117,7 @@ function maskUrl(url: string | null, masked: string[]): string | null {
       // https://<token>@host trägt das Geheimnis oft im Benutzernamen
       u.password = ''
       u.username = ''
-      masked.push('Zugang in der Adresse')
+      masked.push('credentials in the URL')
       hit = true
     }
     return hit ? u.toString() : url
@@ -311,9 +312,9 @@ export function importLibrary(
       for (const s of lib.skills) {
         if (db.prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(s.name)) continue
         // Ordner lag schon da (verwaist oder aus einem abgebrochenen Versuch): dessen Inhalt gilt, Eintrag wird angelegt
-        if (o.skipRoots?.includes(s.rootKey)) res.warnings.push(`Skill „${s.name}“: Ordner gab es hier schon – dessen Inhalt gilt`)
+        if (o.skipRoots?.includes(s.rootKey)) res.warnings.push(t('Skill “{name}”: the folder already existed here. Its content applies', { name: s.name }))
         if (!existsSync(join(o.dataDir, 'skills', s.name, 'SKILL.md'))) {
-          res.warnings.push(`Skill „${s.name}“: Dateien fehlen am Ziel`)
+          res.warnings.push(t('Skill “{name}”: files missing on the target', { name: s.name }))
           continue
         }
         db.prepare('INSERT INTO hub_skills (name, description, source, enabled, off_harnesses, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)').run(
@@ -329,10 +330,10 @@ export function importLibrary(
     if (hasTable(repo, 'hub_plugins'))
       for (const p of lib.plugins) {
         if (db.prepare('SELECT 1 FROM hub_plugins WHERE id = ?').get(p.id)) continue
-        if (o.skipRoots?.includes(p.rootKey)) res.warnings.push(`Plugin „${p.id}“: Ordner gab es hier schon – dessen Inhalt gilt`)
+        if (o.skipRoots?.includes(p.rootKey)) res.warnings.push(t('Plugin “{name}”: the folder already existed here. Its content applies', { name: p.id }))
         const dir = join(o.dataDir, 'plugins', p.marketplace, p.name)
         if (!existsSync(join(dir, '.claude-plugin', 'plugin.json'))) {
-          res.warnings.push(`Plugin „${p.id}“: Dateien fehlen am Ziel`)
+          res.warnings.push(t('Plugin “{name}”: files missing on the target', { name: p.id }))
           continue
         }
         // Hooks, MCP- und LSP-Server starten Befehle: am Ziel erst nach ausdrücklichem Einschalten (wie beim Übernehmen)
@@ -341,7 +342,7 @@ export function importLibrary(
           'INSERT INTO hub_plugins (id, name, marketplace, version, description, source, enabled, off_harnesses, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         ).run(p.id, p.name, p.marketplace, p.version, p.description, JSON.stringify({ origin, source: null }), runs ? 0 : 1, '[]', now, now)
         res.addedPlugins.push(p.id)
-        if (runs) res.warnings.push(`Plugin „${p.id}“ startet Befehle und ist hier noch ausgeschaltet`)
+        if (runs) res.warnings.push(t('Plugin “{name}” runs commands and is still turned off here', { name: p.id }))
       }
     if (!hasTable(repo, 'hub_connectors')) return
     const idByName = new Map((db.prepare('SELECT id, name FROM hub_connectors').all() as Row[]).map((r) => [String(r.name), String(r.id)]))

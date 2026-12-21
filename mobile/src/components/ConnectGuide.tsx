@@ -5,26 +5,29 @@ import { Linking, View } from 'react-native'
 import { router } from 'expo-router'
 import { useTheme } from '@/theme'
 import { Button, Card, Txt } from './ui'
+import { t } from '@/i18n'
 
 const TAILSCALE_APP_STORE = 'https://apps.apple.com/app/tailscale/id1470499037'
 
 const STEPS: { title: string; text: string }[] = [
-  { title: 'Tailscale installieren', text: 'Die kostenlose Tailscale-App aus dem App Store auf dieses iPhone laden.' },
-  { title: 'Mit demselben Konto anmelden', text: 'In Tailscale mit dem Konto anmelden, mit dem auch dein Mac verbunden ist.' },
-  { title: 'Verbindung einschalten', text: 'In Tailscale den Schalter auf „Verbunden“ stellen. iOS fragt einmal, ob Tailscale ein VPN anlegen darf: erlauben.' },
-  { title: 'Alraune auf dem Mac öffnen', text: 'Der Mac muss wach sein, Alraune laufen und unter Einstellungen → Geräte die Steuerung vom iPhone erlaubt sein. Dann verbindet sich die App von selbst.' },
+  { title: 'Install Tailscale', text: 'Get the free Tailscale app from the App Store on this iPhone.' },
+  { title: 'Sign in with the same account', text: 'In Tailscale, sign in with the account your Mac is connected to.' },
+  { title: 'Turn on the connection', text: 'In Tailscale, set the switch to “Connected”. iOS asks once whether Tailscale may add a VPN: allow it.' },
+  { title: 'Open Alraune on the Mac', text: 'The Mac must be awake, Alraune running, and control from the iPhone allowed under Settings → Devices. The app then connects on its own.' },
 ]
 
 export function ConnectGuide({ macNames, error }: { macNames: string[]; error?: string | null }) {
   const { c } = useTheme()
   return (
-    <Card label="Anleitung: iPhone mit dem Mac verbinden" style={{ marginTop: 20, padding: 18, gap: 14 }}>
+    <Card label={t('Guide: connect the iPhone to the Mac')} style={{ marginTop: 20, padding: 18, gap: 14 }}>
       <View style={{ gap: 4 }}>
         <Txt size={17} weight="semibold">
-          So verbindest du dein iPhone
+          {t('How to connect your iPhone')}
         </Txt>
         <Txt size={14} color={c.muted} style={{ lineHeight: 20 }}>
-          {`${macNames.join(', ')} ${macNames.length > 1 ? 'antworten' : 'antwortet'} nicht. Die App erreicht deine Macs über Tailscale – das fehlt hier wohl noch oder ist aus.`}
+          {macNames.length > 1
+            ? t('{names} are not responding. The app reaches your Macs via Tailscale – it is probably missing here or turned off.', { names: macNames.join(', ') })
+            : t('{names} is not responding. The app reaches your Macs via Tailscale – it is probably missing here or turned off.', { names: macNames.join(', ') })}
         </Txt>
       </View>
       {STEPS.map((s, i) => (
@@ -36,21 +39,21 @@ export function ConnectGuide({ macNames, error }: { macNames: string[]; error?: 
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Txt size={15} weight="semibold">
-              {s.title}
+              {t(s.title)}
             </Txt>
             <Txt size={14} color={c.muted} style={{ lineHeight: 20 }}>
-              {s.text}
+              {t(s.text)}
             </Txt>
           </View>
         </View>
       ))}
       <View style={{ gap: 8, paddingTop: 2 }}>
-        <Button title="Tailscale im App Store" onPress={() => void Linking.openURL(TAILSCALE_APP_STORE).catch(() => {})} />
-        <Button title="Mac-Adresse prüfen" variant="sec" onPress={() => router.push('/settings')} />
+        <Button title={t('Tailscale in the App Store')} onPress={() => void Linking.openURL(TAILSCALE_APP_STORE).catch(() => {})} />
+        <Button title={t('Check Mac address')} variant="sec" onPress={() => router.push('/settings')} />
       </View>
       {error ? (
         <Txt size={12} color={c.muted} style={{ lineHeight: 17 }}>
-          {`Meldung: ${error}`}
+          {t('Message: {error}', { error })}
         </Txt>
       ) : null}
     </Card>

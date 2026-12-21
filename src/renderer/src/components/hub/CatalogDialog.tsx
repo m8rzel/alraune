@@ -9,6 +9,7 @@ import { act, friendlyError, invoke } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)
 /** Angezeigter Befehl; Docker bekommt -e NAME wie beim Installieren nur für Variablen mit Wert. */
@@ -24,12 +25,12 @@ function Avatar({ title }: { title: string }) {
 }
 
 function Kinds({ e }: { e: CatalogEntry }) {
-  const kinds = [...new Set(e.options.map((o) => (o.kind === 'remote' ? 'Remote' : (o.registryType ?? 'Paket'))))]
+  const kinds = [...new Set(e.options.map((o) => (o.kind === 'remote' ? 'Remote' : (o.registryType ?? 'package'))))]
   return (
     <>
       {kinds.map((k) => (
         <span key={k} className="rounded-md bg-hover px-1.5 text-[11px] text-text2">
-          {k === 'oci' ? 'Docker' : k}
+          {k === 'oci' ? 'Docker' : k === 'package' ? t('Package') : k}
         </span>
       ))}
     </>
@@ -38,7 +39,7 @@ function Kinds({ e }: { e: CatalogEntry }) {
 
 function Publisher({ e }: { e: CatalogEntry }) {
   return (
-    <span className="inline-flex items-center gap-1 text-xs text-muted" title={e.publisherKind === 'domain' ? 'Domain von der MCP-Registry geprüft' : e.publisherKind === 'github' ? 'GitHub-Konto von der MCP-Registry geprüft' : undefined}>
+    <span className="inline-flex items-center gap-1 text-xs text-muted" title={e.publisherKind === 'domain' ? t('Domain verified by the MCP Registry') : e.publisherKind === 'github' ? t('GitHub account verified by the MCP Registry') : undefined}>
       {e.publisherKind !== 'other' && <BadgeCheck size={12} className="text-ok" />}
       {e.publisher}
     </span>
@@ -66,7 +67,7 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
   return (
     <div className="flex flex-col gap-4">
       <button type="button" className="flex w-fit items-center gap-1 text-xs text-muted hover:text-ink" onClick={onBack}>
-        <ArrowLeft size={13} /> Zurück zur Suche
+        <ArrowLeft size={13} /> {t('Back to search')}
       </button>
       <div className="flex items-start gap-3">
         <Avatar title={entry.title} />
@@ -81,12 +82,12 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
             <span className="font-mono text-muted">{entry.name}</span>
             {entry.repository && (
               <a href={entry.repository} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
-                Quellcode <ExternalLink size={11} />
+                {t('Source code')} <ExternalLink size={11} />
               </a>
             )}
             {entry.website && (
               <a href={entry.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
-                Website <ExternalLink size={11} />
+                {t('Website')} <ExternalLink size={11} />
               </a>
             )}
           </div>
@@ -94,15 +95,15 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
       </div>
 
       {entry.options.length > 1 && (
-        <Field label="Art der Einrichtung">
-          <RadioGroup label="Art der Einrichtung" className="flex flex-col gap-1.5">
+        <Field label={t('Setup type')}>
+          <RadioGroup label={t('Setup type')} className="flex flex-col gap-1.5">
             {entry.options.map((o) => (
               <label key={o.id} className={cx('flex items-start gap-2 text-[13px]', o.unsupported && 'opacity-60')}>
                 <Radio className="mt-0.5" label={o.label} checked={o.id === opt.id} onSelect={() => !o.unsupported && setOptId(o.id)} />
                 <span className="flex min-w-0 flex-col">
                   <span>
                     {o.label}
-                    {o.fromPublisher && <span className="text-muted"> · vom Herausgeber betrieben</span>}
+                    {o.fromPublisher && <span className="text-muted"> · {t('run by the publisher')}</span>}
                   </span>
                   <span className="truncate font-mono text-[11px] text-muted">{o.kind === 'remote' ? o.url : o.identifier}</span>
                 </span>
@@ -115,13 +116,18 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
       <div className="flex flex-col gap-1.5 rounded-[10px] border border-line2 bg-raised p-3">
         <span className="flex items-center gap-1.5 text-xs font-medium text-text2">
           {opt.kind === 'remote' ? <Globe size={13} /> : <Package size={13} />}
-          {opt.kind === 'remote' ? `${PRODUCT_NAME} verbindet sich mit` : `${PRODUCT_NAME} startet beim Prüfen und in Threads`}
+          {opt.kind === 'remote' ? t('{product} connects to', { product: PRODUCT_NAME }) : t('{product} starts this when checking and in threads', { product: PRODUCT_NAME })}
         </span>
         <code className="block break-all font-mono text-[12px] text-ink">{commandLine(opt, values)}</code>
         <span className="text-[11px] leading-normal text-muted">
           {opt.kind === 'remote'
-            ? `Zugangsdaten und Anmeldung bleiben in ${PRODUCT_NAME}; Threads erreichen den Server über ${PRODUCT_NAME}.`
-            : `Lädt Code aus ${opt.registryType === 'npm' ? 'npm' : opt.registryType === 'pypi' ? 'PyPI' : opt.registryType === 'oci' ? 'der Container-Registry' : 'der Paketquelle'}${opt.version ? ` in Version ${opt.version}` : ''} – erst beim Prüfen oder wenn ein Thread den Connector nutzt, nicht jetzt.`}
+            ? t('Credentials and sign-in stay in {product}; threads reach the server through {product}.', { product: PRODUCT_NAME })
+            : (() => {
+                const from = opt.registryType === 'npm' ? 'npm' : opt.registryType === 'pypi' ? 'PyPI' : opt.registryType === 'oci' ? t('the container registry') : t('the package source')
+                return opt.version
+                  ? t('Loads code from {source} at version {version}, only when checking or when a thread uses the connector, not now.', { source: from, version: opt.version })
+                  : t('Loads code from {source}, only when checking or when a thread uses the connector, not now.', { source: from })
+              })()}
         </span>
       </div>
 
@@ -134,13 +140,13 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
       {editable.length > 0 && (
         <div className="flex flex-col gap-3">
           {shown.map((i) => (
-            <Field key={i.name} label={`${i.name}${i.required ? '' : ' (optional)'}`} hint={[i.template ? `Wird eingesetzt als „${i.template}“.` : '', i.description].filter(Boolean).join(' ') || undefined}>
+            <Field key={i.name} label={i.required ? i.name : t('{name} (optional)', { name: i.name })} hint={[i.template ? t('Inserted as “{template}”.', { template: i.template }) : '', i.description].filter(Boolean).join(' ') || undefined}>
               <input
                 className={cx(inputCls, 'font-mono')}
                 type={i.secret ? 'password' : 'text'}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder={i.default ?? (i.template ? (i.template.match(/\{([^{}]+)\}/)?.[1] ?? 'Wert') : i.target === 'header' ? 'Wert der Kopfzeile' : 'Wert')}
+                placeholder={i.default ?? (i.template ? (i.template.match(/\{([^{}]+)\}/)?.[1] ?? t('Value')) : i.target === 'header' ? t('Header value') : t('Value'))}
                 value={values[i.name] ?? ''}
                 onChange={(ev) => setValues({ ...values, [i.name]: ev.target.value })}
               />
@@ -148,19 +154,19 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
           ))}
           {optional.length > 0 && !showOptional && (
             <button type="button" className="w-fit text-xs text-muted underline-offset-2 hover:text-ink hover:underline" onClick={() => setShowOptional(true)}>
-              Weitere Angaben ({optional.length}, optional)
+              {t('More fields ({count}, optional)', { count: optional.length })}
             </button>
           )}
-          <span className="text-[11px] text-muted">Werte werden verschlüsselt auf diesem Gerät gespeichert und nie in Harness-Konfigurationen geschrieben, wo es sich vermeiden lässt.</span>
+          <span className="text-[11px] text-muted">{t('Values are stored encrypted on this device and never written to harness configurations where it can be avoided.')}</span>
         </div>
       )}
 
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="ghost" onClick={onBack}>
-          Abbrechen
+          {t('Cancel')}
         </Button>
         <Button variant="primary" disabled={busy || !!opt.unsupported || missing.length > 0} onClick={() => void install()}>
-          {busy && <Spinner />} Hinzufügen
+          {busy && <Spinner />} {t('Add')}
         </Button>
       </div>
     </div>
@@ -177,8 +183,8 @@ export function CatalogDialog({ onClose, onInstalled }: { onClose: () => void; o
   const [picked, setPicked] = useState<CatalogEntry | null>(null)
 
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(query.trim()), 300)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setDebounced(query.trim()), 300)
+    return () => clearTimeout(timer)
   }, [query])
   useEffect(() => {
     let live = true
@@ -202,13 +208,13 @@ export function CatalogDialog({ onClose, onInstalled }: { onClose: () => void; o
   const entries = useMemo(() => page?.entries ?? [], [page])
 
   return (
-    <Modal title={picked ? 'Connector hinzufügen' : 'Katalog'} onClose={onClose} width={680}>
+    <Modal title={picked ? t('Add connector') : t('Catalog')} onClose={onClose} width={680}>
       {picked ? (
         <Install
           entry={picked}
           onBack={() => setPicked(null)}
           onInstalled={(c, needsSignIn) => {
-            toast.success(`„${c.name}“ hinzugefügt`)
+            toast.success(t('“{name}” added', { name: c.name }))
             onInstalled(c, needsSignIn)
           }}
         />
@@ -216,16 +222,16 @@ export function CatalogDialog({ onClose, onInstalled }: { onClose: () => void; o
         <div className="flex flex-col gap-3">
           <div className="relative">
             <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-            <input autoFocus className={cx(inputCls, 'pl-8')} placeholder="MCP-Server suchen, z. B. GitHub, Notion, Postgres …" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input autoFocus className={cx(inputCls, 'pl-8')} placeholder={t('Search MCP servers, e.g. GitHub, Notion, Postgres …')} value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           <p className="m-0 text-xs text-muted">
-            Aus der offiziellen MCP-Registry. Ein Häkchen heißt: Domain bzw. GitHub-Konto des Herausgebers ist geprüft – über die Qualität des Servers sagt das nichts.
-            {!debounced && ' Ohne Suche: Server der Dienste selbst.'}
+            {t('From the official MCP Registry. A check mark means the publisher’s domain or GitHub account is verified; it says nothing about the quality of the server.')}
+            {!debounced && ` ${t('Without a search: servers from the services themselves.')}`}
           </p>
           <div className="flex max-h-[56vh] min-h-[200px] flex-col overflow-y-auto">
             {loading && !page && <Spinner />}
             {error && <span className="text-[13px] text-danger">{error}</span>}
-            {!loading && !error && entries.length === 0 && <span className="text-[13px] text-muted">Nichts gefunden.</span>}
+            {!loading && !error && entries.length === 0 && <span className="text-[13px] text-muted">{t('Nothing found.')}</span>}
             {entries.map((e) => {
               const ok = e.options.some((o) => !o.unsupported)
               return (
@@ -235,7 +241,7 @@ export function CatalogDialog({ onClose, onInstalled }: { onClose: () => void; o
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-[14px] font-medium">{e.title}</span>
                       <Kinds e={e} />
-                      {!ok && <span className="text-[11px] text-warn">nur von Hand</span>}
+                      {!ok && <span className="text-[11px] text-warn">{t('manual only')}</span>}
                     </span>
                     <Publisher e={e} />
                     {e.description && <span className="line-clamp-2 text-xs text-text2">{e.description}</span>}
@@ -245,7 +251,7 @@ export function CatalogDialog({ onClose, onInstalled }: { onClose: () => void; o
             })}
             {page?.nextCursor && (
               <Button className="mt-2 self-center" size="sm" disabled={more} onClick={() => void loadMore()}>
-                {more && <Spinner />} Mehr laden
+                {more && <Spinner />} {t('Load more')}
               </Button>
             )}
           </div>

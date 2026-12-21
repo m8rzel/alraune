@@ -41,11 +41,11 @@ export class LiveHub {
 
   /** Verbindungen eines widerrufenen Geräts schließen */
   closeDevice(deviceId: string): void {
-    for (const set of this.byAccount.values()) for (const c of set) if (c.deviceId === deviceId) c.socket.close(4401, 'Gerät widerrufen')
+    for (const set of this.byAccount.values()) for (const c of set) if (c.deviceId === deviceId) c.socket.close(4401, 'Device revoked')
   }
 
   /** Verbindungen beendeter Sitzungen schließen (Abmelden, Widerruf des ausstellenden Geräts) */
-  closeSessions(tokenHashes: Iterable<string>, reason = 'Sitzung beendet'): void {
+  closeSessions(tokenHashes: Iterable<string>, reason = 'Session ended'): void {
     const set = new Set(tokenHashes)
     if (set.size === 0) return
     for (const conns of this.byAccount.values()) for (const c of conns) if (set.has(c.tokenHash)) c.socket.close(4401, reason)
@@ -57,7 +57,7 @@ export class LiveHub {
   }
 
   closeAll(): void {
-    for (const set of this.byAccount.values()) for (const c of set) c.socket.close(1001, 'Server fährt herunter')
+    for (const set of this.byAccount.values()) for (const c of set) c.socket.close(1001, 'Server shutting down')
   }
 
   get size(): number {

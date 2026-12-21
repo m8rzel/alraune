@@ -24,6 +24,7 @@ import type {
   ThreadStatus
 } from '@shared/types'
 import { type DB, newId, nowIso } from './db'
+import { t } from '@shared/i18n'
 
 type Row = Record<string, any>
 const json = <T>(s: unknown, fallback: T): T => {
@@ -199,13 +200,10 @@ const mapEvent = (r: Row): AppEventRecord => ({
 
 const PROJECT_COLORS = ['#C96A4A', '#4A7FC9', '#5A9E6F', '#9B6AC9', '#C9A04A', '#4AAFC9', '#C94A7F']
 
-export const DEFAULT_GOAL = `# Zielbild
-
-Was am Ende stehen soll, in zwei, drei Sätzen.
-
-## Meilensteine
-- [ ] …
-`
+/** Starting content of the goal document, in the app language. */
+export function defaultGoal(): string {
+  return `# ${t('Goal', undefined, 'doc')}\n\n${t('What should exist in the end, in two or three sentences.')}\n\n## ${t('Milestones')}\n- [ ] …\n`
+}
 
 /** Thread-Felder, deren Änderung als Aktivität zählt (sortiert „zuletzt“-Listen). */
 // (stepText nicht: er ändert sich bei jedem Werkzeugschritt eines Laufs und würde die Listen dauernd bewegen)
@@ -236,8 +234,8 @@ export class Repo {
       )
       .run(id, input.name, input.path, color, input.instructions ?? '', now, now)
     // Standard-Dokumente: Zielbild und Memory-Index
-    this.createDoc(id, 'Zielbild', 'goal', DEFAULT_GOAL, 'system', 'zielbild')
-    this.createDoc(id, 'Memory', 'memory', '# Memory\n\nWas der Koordinator und die Threads über dieses Projekt wissen sollen.\n', 'system', 'memory')
+    this.createDoc(id, t('Goal', undefined, 'doc'), 'goal', defaultGoal(), 'system', 'zielbild')
+    this.createDoc(id, 'Memory', 'memory', `# Memory\n\n${t('What the coordinator and the threads should know about this project.')}\n`, 'system', 'memory')
     return this.getProject(id)!
   }
   updateProject(id: string, patch: Partial<Project>): Project {
@@ -509,7 +507,7 @@ export class Repo {
   /** Speichert eine neue Version (nur wenn sich der Inhalt geändert hat). */
   saveDoc(id: string, content: string, author: string): MemoryDoc {
     const doc = this.getDoc(id)
-    if (!doc) throw new Error(`Memory-Dokument ${id} gibt es nicht`)
+    if (!doc) throw new Error(`Memory document ${id} does not exist`)
     if (doc.content === content) return doc
     const v = doc.version + 1
     const now = nowIso()

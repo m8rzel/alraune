@@ -17,7 +17,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Decision, HarnessId } from '@shared/types'
-import { HARNESS_LABELS, INBOX_PROJECT_ID, THREAD_STATUS_LABELS } from '@shared/types'
+import { HARNESS_LABELS, INBOX_PROJECT_ID } from '@shared/types'
 import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { PRODUCT_NAME } from '@shared/brand'
 import { harnessPickability } from '@shared/harness-pick'
@@ -35,6 +35,7 @@ import { harnessPolicyBlock } from '../sync/harness-policy'
 import { threadRunOrigin } from '../threads/manager'
 import { type CoordinatorNote, onCoordinatorNotesTaken, postMessage } from './chat'
 import { coordinatorChoiceFor, isCoordinatorBusy, type ThreadFinishedEvent } from './coordinator'
+import { userLanguageRule } from '@shared/i18n'
 
 export type AutoEventKind = 'finished' | 'failed' | 'question'
 
@@ -173,7 +174,7 @@ export class AutoReplyScheduler {
     try {
       return await this.deps.run(projectId, events)
     } catch (err) {
-      console.warn('[koordinator] Eigene Rückmeldung fehlgeschlagen:', (err as Error).message)
+      console.warn('[koordinator] Auto reply failed:', (err as Error).message)
       return false
     } finally {
       s.running = false
@@ -195,7 +196,7 @@ export function pickSmallModel(models: readonly string[]): string | undefined {
 /** Fester Rückfall, wenn die Erkennung keine Modelle liefert (Alias, den die CLI selbst auflöst). */
 const SMALL_MODEL_FALLBACK: Partial<Record<HarnessId, string>> = { 'claude-code': 'haiku', gemini: 'gemini-2.5-flash' }
 /** Eine Routing-Regel „Kurze Rückmeldung“ (Name oder Stichwort) legt Modell und Aufwand ausdrücklich fest. */
-const AUTO_RULE_RE = /rückmeldung|kurzmeldung/i
+const AUTO_RULE_RE = /rückmeldung|kurzmeldung|auto[- ]?repl|short (reply|update)|status update/i
 
 export function autoReplyModel(projectId: string, harness: HarnessId): { model: string | null; effort: string | null; source: 'rule' | 'detected' | 'fallback' | 'default' } {
   const lowest = HARNESS_EFFORTS[harness][0] ?? null
@@ -217,25 +218,28 @@ export function autoReplyModel(projectId: string, harness: HarnessId): { model: 
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-const KIND_TEXT: Record<AutoEventKind, string> = { finished: 'ist fertig', failed: 'ist fehlgeschlagen', question: 'braucht eine Entscheidung' }
+const KIND_TEXT: Record<AutoEventKind, string> = { finished: 'is done', failed: 'has failed', question: 'needs a decision' }
 
-export const AUTO_REPLY_ROLE = `Du bist der Koordinator dieses Projekts in ${PRODUCT_NAME} und meldest dich von selbst im Projekt-Chat, weil Threads fertig sind, eine Frage haben oder gescheitert sind. Du sprichst Deutsch.
-- Schreib eine kurze Nachricht: je Ereignis ein, höchstens zwei Sätze – was herausgekommen ist bzw. was gebraucht wird – und, wenn naheliegend, den nächsten Schritt als Vorschlag.
-- Nenne Threads beim Titel in Anführungszeichen, ohne Kennungen. Die Verweise auf die Threads hängt ${PRODUCT_NAME} selbst an.
-- Keine Überschriften, keine Listen bei nur einem Ereignis, keine Rückfragen an dich selbst, keine Werkzeuge. Erfinde nichts, was nicht in den Ereignissen steht.`
+/** Role of the auto reply. A function: the language rule depends on the app language at the time of the run. */
+export function autoReplyRole(): string {
+  return `You are the coordinator of this project in ${PRODUCT_NAME} and report on your own in the project chat because threads are done, have a question or have failed. ${userLanguageRule()}
+- Write a short message: one, at most two sentences per event – what came out of it or what is needed – and, if obvious, the next step as a suggestion.
+- Refer to threads by their title in quotation marks, without IDs. ${PRODUCT_NAME} adds the links to the threads itself.
+- No headings, no lists for a single event, no questions to yourself, no tools. Do not make up anything that is not in the events.`
+}
 
 /** Prompt des Zugs: nur die gebündelten Ereignisse und ein knapper Projektstand (keine Historie). */
 export function buildAutoReplyPrompt(projectId: string, events: AutoEvent[]): string {
   const repo = getRepo()
   const project = repo.getProject(projectId)
-  const lines = events.map((e) => `- Thread „${plainTitle(e.title)}“ ${KIND_TEXT[e.kind]}${e.text.trim() ? `: ${clip(plainInline(stripArtifactLinks(e.text)), 700)}` : ''}`)
+  const lines = events.map((e) => `- Thread "${plainTitle(e.title)}" ${KIND_TEXT[e.kind]}${e.text.trim() ? `: ${clip(plainInline(stripArtifactLinks(e.text)), 700)}` : ''}`)
   const open = repo
     .listThreads(projectId)
     .filter((t) => ['running', 'queued', 'needs_you'].includes(t.status) && !events.some((e) => e.threadId === t.id))
     .slice(0, 5)
-    .map((t) => `„${plainTitle(t.title)}“ (${THREAD_STATUS_LABELS[t.status]})`)
-  const state = [`Projekt: ${project?.name ?? projectId}`, open.length ? `Noch offen: ${open.join(', ')}` : 'Sonst läuft gerade nichts.'].join('\n')
-  return `<ereignisse>\n${lines.join('\n')}\n</ereignisse>\n\n<projektstand>\n${state}\n</projektstand>\n\nSchreib jetzt die kurze Rückmeldung für den Projekt-Chat.`
+    .map((t) => `"${plainTitle(t.title)}" (${t.status.replace(/_/g, ' ')})`)
+  const state = [`Project: ${project?.name ?? projectId}`, open.length ? `Still open: ${open.join(', ')}` : 'Nothing else is running right now.'].join('\n')
+  return `<events>\n${lines.join('\n')}\n</events>\n\n<project_state>\n${state}\n</project_state>\n\nNow write the short update for the project chat.`
 }
 
 /** Lauf-Eingabe: eigene Wegwerf-Sitzung, nur lesend, ohne Leitstand-Werkzeuge und ohne Connectors (Schleifenschutz). */
@@ -247,7 +251,7 @@ export function autoReplyRunInput(projectId: string, cwd: string, harness: Harne
     role: 'coordinator',
     location: { kind: 'local', cwd },
     prompt,
-    systemContext: AUTO_REPLY_ROLE,
+    systemContext: autoReplyRole(),
     skills: [],
     model: m.model,
     effort: m.effort,
@@ -298,7 +302,7 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
   const res = result as typeof result
   const text = (res && !res.isError ? res.text : '').trim() || last.trim()
   if (!text || res?.isError || (failed && !res)) {
-    console.warn(`[koordinator] Eigene Rückmeldung ausgefallen (${HARNESS_LABELS[harness]}); es bleibt bei der Fertig-Meldung.`)
+    console.warn(`[koordinator] Auto reply failed (${HARNESS_LABELS[harness]}); keeping the done notice.`)
     return false
   }
   // Ein Thread, der inzwischen verschwunden ist, bekommt keinen Verweis
@@ -375,7 +379,7 @@ export function initAutoReply(opts: Partial<AutoReplyOptions> = {}, deps: Partia
       const ev = autoEventFromFinished(e)
       if (ev) s.push(e.projectId, ev)
     } catch (err) {
-      console.warn('[koordinator] Ereignis für die eigene Rückmeldung nicht verarbeitet:', err)
+      console.warn('[koordinator] Event for the auto reply not handled:', err)
     }
   }
   internal.on('thread.finished', onFinished)

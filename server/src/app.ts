@@ -17,7 +17,6 @@ import {
   SERVER_FEATURE_ROOM_RELAY,
   SERVER_FEATURE_ARTIFACT_LINKS,
   SERVER_FEATURE_LINK_SCRIPTS,
-  appOutdatedMessage,
   compareVersions,
   identityId,
   unb64,
@@ -181,7 +180,7 @@ const READY_TIMEOUT_MS = 3_000
 export const EMAIL_ADDR_PER_DAY = 20
 
 const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
-  Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('Zeitüberschreitung')), ms).unref())])
+  Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('Timeout')), ms).unref())])
 
 /** vertraut den ersten n Stationen (Gegenstelle und n−1 Einträge aus X-Forwarded-For von hinten) */
 const trustHops =
@@ -232,8 +231,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const proto = req.headers[CLIENT_PROTOCOL_HEADER]
     if (typeof proto === 'string' && proto !== '') {
       const n = Number(proto)
-      if (!Number.isSafeInteger(n) || n < 1) return reply.status(400).send({ error: 'Ungültige Protokollversion', code: 'invalid' } satisfies ErrorWire)
-      if (n < protocolMin) return reply.status(426).send({ error: appOutdatedMessage(), code: 'upgrade' } satisfies ErrorWire)
+      if (!Number.isSafeInteger(n) || n < 1) return reply.status(400).send({ error: 'Invalid protocol version', code: 'invalid' } satisfies ErrorWire)
+      if (n < protocolMin) return reply.status(426).send({ error: 'Please update the app – this version is no longer supported by the server', code: 'upgrade' } satisfies ErrorWire)
     }
     const ver = req.headers[CLIENT_VERSION_HEADER]
     if (config.minAppVersion && typeof ver === 'string' && ver !== '') {
@@ -241,7 +240,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (c !== null && c < 0)
         return reply
           .status(426)
-          .send({ error: appOutdatedMessage(undefined, `der Server verlangt mindestens Version ${config.minAppVersion}`), code: 'upgrade' } satisfies ErrorWire)
+          .send({ error: `Please update the app – the server requires at least version ${config.minAppVersion}`, code: 'upgrade' } satisfies ErrorWire)
     }
   })
 
@@ -258,11 +257,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           await withTimeout(fn(), READY_TIMEOUT_MS)
           return 'ok'
         } catch (e) {
-          req.log.error({ err: { message: (e as Error).message } }, `Bereitschaft: ${what} antwortet nicht`)
+          req.log.error({ err: { message: (e as Error).message } }, `Readiness: ${what} is not responding`)
           return 'fail'
         }
       }
-      const [database, storage] = await Promise.all([check('Datenbank', () => store.ping()), check('Dateispeicher', async () => blobStore.ping?.())])
+      const [database, storage] = await Promise.all([check('database', () => store.ping()), check('file storage', async () => blobStore.ping?.())])
       ready = { at: t, ok: database === 'ok' && storage === 'ok', checks: { database, storage } }
     }
     return reply
@@ -272,27 +271,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   })
 
   app.setErrorHandler((err: Error & { statusCode?: number; code?: string; validation?: unknown }, req, reply) => {
-    if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message, code: err.code } satisfies ErrorWire)
-    if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.status(413).send({ error: 'Anfrage ist zu groß', code: 'limit' } satisfies ErrorWire)
+    if (err instanceof HttpError) return reply.status(err.status).send({ ...err.extra, error: err.message, code: err.code } satisfies ErrorWire)
+    if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.status(413).send({ error: 'Request is too large', code: 'limit' } satisfies ErrorWire)
     if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500)
-      return reply.status(err.statusCode).send({ error: 'Ungültige Anfrage', code: 'invalid' } satisfies ErrorWire)
-    req.log.error({ err: { message: err.message, stack: err.stack } }, 'Interner Fehler')
-    return reply.status(500).send({ error: 'Interner Fehler' } satisfies ErrorWire)
+      return reply.status(err.statusCode).send({ error: 'Invalid request', code: 'invalid' } satisfies ErrorWire)
+    req.log.error({ err: { message: err.message, stack: err.stack } }, 'Internal error')
+    return reply.status(500).send({ error: 'Internal error' } satisfies ErrorWire)
   })
-  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: 'Unbekannter Pfad', code: 'not_found' } satisfies ErrorWire))
+  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: 'Unknown path', code: 'not_found' } satisfies ErrorWire))
 
   // ---------- Anmeldung prüfen ----------
   async function resolveSession(token: string, deviceHeader: string | null): Promise<Ctx> {
     const tokenHash = sha256(token)
     const s = await store.getSession(tokenHash)
     const t = now()
-    if (!s || Number(s.expires_at) <= t) throw unauth('Anmeldung ungültig oder abgelaufen')
+    if (!s || Number(s.expires_at) <= t) throw unauth('Sign-in invalid or expired')
     // gebundene Sitzung: das Gerät muss noch zum Konto gehören und darf nicht widerrufen sein
-    if (s.device_id && (s.device_account_id !== s.account_id || s.device_revoked_at !== null)) throw unauth('Gerät widerrufen – bitte neu anmelden')
+    if (s.device_id && (s.device_account_id !== s.account_id || s.device_revoked_at !== null)) throw unauth('Device revoked – please sign in again')
     const deviceId = s.device_id
     // X-Device prüft nur gegen eine schon gebundene Sitzung – binden kann allein POST /v1/devices mit Gerätenachweis.
     // Bei ungebundener Sitzung wird der Kopf ignoriert: Geräte-IDs sind für jede Sitzung des Kontos sichtbar.
-    if (deviceHeader && deviceId && deviceHeader !== deviceId) throw forbidden('Diese Anmeldung gehört zu einem anderen Gerät')
+    if (deviceHeader && deviceId && deviceHeader !== deviceId) throw forbidden('This sign-in belongs to a different device')
     // Konto zum Löschen vorgemerkt: gesperrt bis zum Ablauf oder Zurücknehmen auf den Konto-Seiten (kein Lesen, kein Schreiben)
     if (s.account_delete_after !== null && s.account_delete_after !== undefined) throw deletionPendingError(Number(s.account_delete_after), config.billing.publicUrl)
     // last_seen nur alle 60 s schreiben
@@ -322,7 +321,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const token = bearerToken(req)
     const dev = req.headers['x-device']
     const devHeader = typeof dev === 'string' && dev ? dev : null
-    if (devHeader && !ID.test(devHeader)) throw invalid('Ungültiger X-Device-Kopf')
+    if (devHeader && !ID.test(devHeader)) throw invalid('Invalid X-Device header')
     req.ctx = await resolveSession(token, devHeader)
   }
   const ctx = (req: FastifyRequest): Ctx => {
@@ -344,8 +343,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
   const opaque = (b: Body, key: string): string => {
     const v = b[key]
-    if (typeof v !== 'string' || v.length === 0) throw invalid(`Feld „${key}“ fehlt oder ist leer`)
-    if (Buffer.byteLength(v, 'utf8') > config.maxEntryBytes) throw new HttpError(413, 'limit', `Feld „${key}“ ist zu groß`)
+    if (typeof v !== 'string' || v.length === 0) throw invalid(`Field "${key}" is missing or empty`)
+    if (Buffer.byteLength(v, 'utf8') > config.maxEntryBytes) throw new HttpError(413, 'limit', `Field "${key}" is too large`)
     return v
   }
   /** wirksame Rolle (S-2): in Org-Bereichen gedeckelt durch die aktuelle Org-Rolle */
@@ -359,7 +358,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
   async function membership(spaceId: string, accountId: string): Promise<MembershipRow> {
     const m = await store.getMembership(spaceId, accountId)
-    if (!m) throw notFound('Bereich nicht gefunden') // Nicht-Mitglieder erfahren nicht, ob es ihn gibt
+    if (!m) throw notFound('Space not found') // Nicht-Mitglieder erfahren nicht, ob es ihn gibt
     return withEffectiveRole(m, accountId)
   }
   /** neue, noch ungebundene Sitzung (15 Minuten bis zur Geräte-Registrierung) */
@@ -388,7 +387,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/v1/auth/email', async (req, reply) => {
     const b = bodyOf(req)
     const email = str(b, 'email', 254).trim().toLowerCase()
-    if (!EMAIL.test(email)) throw invalid('Ungültige E-Mail-Adresse')
+    if (!EMAIL.test(email)) throw invalid('Invalid email address')
     rate(`email-ip:${ip(req)}`, 10, 15 * 60_000)
     rate(`email-addr:${email}`, 5, 15 * 60_000)
     rate(`email-addr-day:${email}`, EMAIL_ADDR_PER_DAY, 24 * 60 * 60_000)
@@ -406,8 +405,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       await mailer.sendLoginCode(email, code)
     } catch (e) {
       await store.deletePending(pending)
-      req.log.error({ err: { message: (e as Error).message } }, 'Anmeldecode konnte nicht verschickt werden')
-      return reply.status(503).send({ error: 'Anmeldecode konnte nicht verschickt werden' } satisfies ErrorWire)
+      req.log.error({ err: { message: (e as Error).message } }, 'Could not send the sign-in code')
+      return reply.status(503).send({ error: 'Could not send the sign-in code' } satisfies ErrorWire)
     }
     return { pending, expiresAt: isoReq(expiresAt) } satisfies AuthPending
   })
@@ -418,10 +417,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const code = str(b, 'code', 32).replace(/\s+/g, '')
     rate(`verify-ip:${ip(req)}`, 30, 15 * 60_000)
     const p = await store.getPending(pending)
-    if (!p || Number(p.expires_at) <= now()) throw unauth('Code abgelaufen – bitte neu anfordern')
+    if (!p || Number(p.expires_at) <= now()) throw unauth('Code expired – please request a new one')
     if (Number(p.attempts) >= CODE_MAX_ATTEMPTS) {
       await store.deletePending(pending)
-      throw new HttpError(429, 'limit', 'Zu viele Versuche – bitte neuen Code anfordern')
+      throw new HttpError(429, 'limit', 'Too many attempts – please request a new code')
     }
     const want = Buffer.from(p.code_hash, 'hex')
     const got = Buffer.from(sha256(`${config.pepper}:${pending}:${code}`), 'hex')
@@ -429,9 +428,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const n = await store.bumpPendingAttempts(pending)
       if (n >= CODE_MAX_ATTEMPTS) {
         await store.deletePending(pending)
-        throw new HttpError(429, 'limit', 'Zu viele Versuche – bitte neuen Code anfordern')
+        throw new HttpError(429, 'limit', 'Too many attempts – please request a new code')
       }
-      throw unauth('Code stimmt nicht')
+      throw unauth('Incorrect code')
     }
     await store.deletePending(pending)
     const account = await store.ensureAccount(p.email, randomUUID(), now())
@@ -460,7 +459,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/v1/auth/session', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
     // nur registrierte Geräte stellen aus: so endet die neue Sitzung, wenn das ausstellende Gerät entfernt wird
-    if (!c.deviceId) throw forbidden('Weitere Anmeldungen kann nur ein registriertes Gerät ausstellen')
+    if (!c.deviceId) throw forbidden('Only a registered device can issue further sign-ins')
     rate(`session-acct:${c.accountId}`, 30, 60 * 60_000)
     const account = await store.getAccount(c.accountId)
     if (!account) throw unauth()
@@ -487,8 +486,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const identity = { id: str(b, 'id', 64), boxPublic: str(b, 'boxPublic', 64), signPublic: str(b, 'signPublic', 64) }
     key32(identity.boxPublic, 'boxPublic')
     key32(identity.signPublic, 'signPublic')
-    if ((await identityId(unb64(identity.signPublic))) !== identity.id) throw invalid('Identitäts-ID passt nicht zum Signatur-Schlüssel')
-    if ((await store.setIdentity(ctx(req).accountId, identity)) === 'conflict') throw conflict('Für dieses Konto ist bereits eine andere Identität hinterlegt')
+    if ((await identityId(unb64(identity.signPublic))) !== identity.id) throw invalid('Identity ID does not match the signing key')
+    if ((await store.setIdentity(ctx(req).accountId, identity)) === 'conflict') throw conflict('A different identity is already set up for this account')
     const a = await store.getAccount(ctx(req).accountId)
     return accountWire(a!)
   })
@@ -505,34 +504,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       for (const k of ['person', 'device', 'name', 'createdAt', 'sig']) if (typeof r[k] !== 'string') throw new Error()
       cert = { v: r.v as 1, person: r.person as string, device: r.device as string, name: r.name as string, createdAt: r.createdAt as string, sig: r.sig as string }
     } catch {
-      throw invalid('Gerätezertifikat fehlt oder ist beschädigt')
+      throw invalid('Device certificate missing or corrupted')
     }
-    if (cert.name.length === 0 || cert.name.length > 100) throw invalid('Gerätename muss 1–100 Zeichen lang sein')
-    if (CONTROL_CHARS.test(cert.name)) throw invalid('Gerätename darf keine Steuerzeichen enthalten')
-    key32(cert.device, 'Geräteschlüssel')
+    if (cert.name.length === 0 || cert.name.length > 100) throw invalid('Device name must be 1–100 characters long')
+    if (CONTROL_CHARS.test(cert.name)) throw invalid('Device name must not contain control characters')
+    key32(cert.device, 'Device key')
     const account = await store.getAccount(c.accountId)
-    if (!account?.sign_public) throw conflict('Erst die Identität des Kontos hinterlegen')
-    if (cert.person !== account.sign_public) throw forbidden('Zertifikat stammt nicht von der Identität dieses Kontos')
-    if (!(await verifyDeviceCertificate(cert))) throw invalid('Signatur des Gerätezertifikats ist ungültig')
+    if (!account?.sign_public) throw conflict('Set up the account identity first')
+    if (cert.person !== account.sign_public) throw forbidden('Certificate does not come from this account\'s identity')
+    if (!(await verifyDeviceCertificate(cert))) throw invalid('Device certificate signature is invalid')
     // Gerätenachweis: nur wer den privaten Geräteschlüssel hat, kann diese Anmeldung an das Gerät binden
     if (typeof b.proof !== 'string' || b.proof.length === 0 || b.proof.length > 200 || !(await verifyDeviceBindProof(cert.device, bearerToken(req), b.proof)))
-      throw forbidden('Gerätenachweis fehlt oder ist ungültig')
-    if (c.deviceId && c.deviceId !== cert.device) throw forbidden('Diese Anmeldung gehört schon zu einem anderen Gerät')
+      throw forbidden('Device proof missing or invalid')
+    if (c.deviceId && c.deviceId !== cert.device) throw forbidden('This sign-in already belongs to a different device')
     // neues Gerät: Grenze der Stufe (bekannte Geräte dürfen sich immer wieder anmelden)
     if (!(await store.getDevice(cert.device))) await limits.check(c.accountId, 'devices')
     const t = now()
     const certificate = JSON.stringify(cert)
     const row: DeviceRow = { id: cert.device, account_id: c.accountId, name: cert.name, certificate, created_at: t, last_seen_at: t, revoked_at: null }
     const r = await store.insertDevice(row)
-    if (r === 'conflict') throw conflict('Dieses Gerät ist schon vergeben oder wurde widerrufen')
+    if (r === 'conflict') throw conflict('This device is already taken or has been revoked')
     // Wiederanmeldung eines bekannten Geräts: nur mit genau dem hinterlegten Zertifikat
     if (r === 'exists' && (await store.getDevice(cert.device))?.certificate !== certificate)
-      throw conflict('Dieses Gerät ist mit einem anderen Zertifikat registriert')
+      throw conflict('This device is registered with a different certificate')
     // Anmeldung an das Gerät binden: gilt ab jetzt 180 Tage. Hat eine gleichzeitige Anfrage sie schon an ein anderes
     // Gerät gebunden, wird ein eben angelegtes Gerät gleich wieder zurückgezogen
     if (!c.deviceId && !(await store.bindSession(c.tokenHash, cert.device, t + BOUND_SESSION_MS))) {
       if (r === 'created') await store.revokeDevice(c.accountId, cert.device, t)
-      throw conflict('Diese Anmeldung wurde gerade an ein anderes Gerät gebunden')
+      throw conflict('This sign-in was just bound to a different device')
     }
     await store.touchDevice(cert.device, t)
     const d = await store.getDevice(cert.device)
@@ -542,11 +541,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/v1/devices', { preHandler: requireAuth }, async (req) => (await store.listDevices(ctx(req).accountId)).map(deviceWire))
 
   app.delete<{ Params: { id: string } }>('/v1/devices/:id', { preHandler: requireAuth }, async (req, reply) => {
-    const deviceId = id(req.params.id, 'Geräte-ID')
+    const deviceId = id(req.params.id, 'device ID')
     const ended = await store.revokeDevice(ctx(req).accountId, deviceId, now())
-    if (!ended) throw notFound('Gerät nicht gefunden')
+    if (!ended) throw notFound('Device not found')
     hub.closeDevice(deviceId)
-    hub.closeSessions(ended, 'Gerät widerrufen')
+    hub.closeSessions(ended, 'Device revoked')
     return reply.status(204).send()
   })
 
@@ -561,41 +560,41 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/v1/spaces', { preHandler: requireAuth }, async (req, reply) => {
     const c = ctx(req)
     const b = bodyOf(req)
-    const spaceId = id(b.id, 'Bereichs-ID')
-    const kind = oneOf(b.kind, SPACE_KINDS, 'Bereichstyp')
+    const spaceId = id(b.id, 'space ID')
+    const kind = oneOf(b.kind, SPACE_KINDS, 'space type')
     const sealedKey = opaque(b, 'sealedKey')
     // verschlossener Name: bei geteilten Bereichen Pflicht, bei privaten leer
     const meta = kind === 'shared' ? opaque(b, 'meta') : ''
     const r = await store.createSpace({ id: spaceId, kind, accountId: c.accountId, sealedKey, now: now(), meta })
     const m = await store.getMembership(spaceId, c.accountId)
-    if (r === 'exists' && !m) throw conflict('Bereichs-ID ist schon vergeben')
+    if (r === 'exists' && !m) throw conflict('Space ID is already taken')
     return reply.status(r === 'created' ? 201 : 200).send(spaceWire(await withEffectiveRole(m!, c.accountId)))
   })
 
   app.get<{ Params: { space: string } }>('/v1/spaces/:space', { preHandler: requireAuth }, async (req) =>
-    spaceWire(await membership(id(req.params.space, 'Bereichs-ID'), ctx(req).accountId)),
+    spaceWire(await membership(id(req.params.space, 'space ID'), ctx(req).accountId)),
   )
 
   app.get<{ Params: { space: string } }>('/v1/spaces/:space/objects', { preHandler: requireAuth }, async (req) => {
-    const m = await membership(id(req.params.space, 'Bereichs-ID'), ctx(req).accountId)
+    const m = await membership(id(req.params.space, 'space ID'), ctx(req).accountId)
     return (await store.listObjects(m.id)).map(objectWire)
   })
 
   app.post<{ Params: { space: string } }>('/v1/spaces/:space/objects', { preHandler: requireAuth }, async (req, reply) => {
-    const m = await membership(id(req.params.space, 'Bereichs-ID'), ctx(req).accountId)
-    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
+    const m = await membership(id(req.params.space, 'space ID'), ctx(req).accountId)
+    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Read-only access in this space')
     const b = bodyOf(req)
     const row = {
-      id: id(b.id, 'Objekt-ID'),
+      id: id(b.id, 'object ID'),
       space_id: m.id,
-      kind: oneOf(b.kind, OBJECT_KINDS, 'Objekttyp'),
+      kind: oneOf(b.kind, OBJECT_KINDS, 'object type'),
       wrapped_key: opaque(b, 'wrappedKey'),
       meta: opaque(b, 'meta'),
       created_at: now(),
     }
-    if (await guestBlocksObject(store, m.id, row.id)) throw conflict('In diesem Bereich ist ein Gast – er darf nur das eine geteilte Projekt sehen')
+    if (await guestBlocksObject(store, m.id, row.id)) throw conflict('There is a guest in this space – they may only see the one shared project')
     const r = await store.createObject(row)
-    if (r === 'conflict') throw conflict('Objekt-ID ist schon vergeben')
+    if (r === 'conflict') throw conflict('Object ID is already taken')
     return reply.status(r === 'created' ? 201 : 200).send(objectWire((await store.getObject(row.id))!))
   })
 
@@ -603,28 +602,28 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   async function objectFor(objectId: string, accountId: string): Promise<{ o: ObjectRow; m: MembershipRow }> {
     const o = await store.getObject(objectId)
     const m = o ? await store.getMembership(o.space_id, accountId) : null
-    if (!o || !m) throw notFound('Objekt nicht gefunden')
+    if (!o || !m) throw notFound('Object not found')
     return { o, m: await withEffectiveRole(m, accountId) }
   }
 
   app.post<{ Params: { id: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
-    const { o, m } = await objectFor(id(req.params.id, 'Objekt-ID'), c.accountId)
+    const { o, m } = await objectFor(id(req.params.id, 'object ID'), c.accountId)
     // commenter/guest: nur Kommentar-Einträge (geprüft, sobald die Kennungen gelesen sind); viewer gar nichts
     if (!WRITE_ROLES.includes(m.role)) checkSpaceWrite(m.role, [])
     const b = bodyOf(req)
-    if (!Array.isArray(b.entries) || b.entries.length === 0) throw invalid('„entries“ muss eine nicht-leere Liste sein')
-    if (b.entries.length > APPEND_MAX_ENTRIES) throw new HttpError(413, 'limit', `Höchstens ${APPEND_MAX_ENTRIES} Einträge je Anfrage`)
+    if (!Array.isArray(b.entries) || b.entries.length === 0) throw invalid('"entries" must be a non-empty list')
+    if (b.entries.length > APPEND_MAX_ENTRIES) throw new HttpError(413, 'limit', `At most ${APPEND_MAX_ENTRIES} entries per request`)
     const entries = b.entries.map((e: unknown) => {
-      if (!e || typeof e !== 'object') throw invalid('Ungültiger Eintrag')
+      if (!e || typeof e !== 'object') throw invalid('Invalid entry')
       const eb = e as Body
       const body = opaque(eb, 'body')
-      return { id: id(eb.id, 'Eintrags-ID'), body, size: Buffer.byteLength(body, 'utf8') }
+      return { id: id(eb.id, 'entry ID'), body, size: Buffer.byteLength(body, 'utf8') }
     })
     // ohne keyVersion (Phase-1-Clients) gilt die aktuelle Version des Bereichs
     let keyVersion: number | null = null
     if (b.keyVersion !== undefined && b.keyVersion !== null) {
-      if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Ungültige Schlüssel-Version')
+      if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Invalid key version')
       keyVersion = b.keyVersion as number
     }
     checkSpaceWrite(m.role, entries.map((e) => e.id))
@@ -633,8 +632,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
     const seqs = await store.appendLog(o.id, c.deviceId, entries, now(), quota.bytes, keyVersion)
     if (seqs === 'quota' && quota.error) throw quota.error
-    if (seqs === 'quota') throw new HttpError(413, 'limit', 'Speicherkontingent ist erschöpft – der Bereich kann nicht weiter wachsen')
-    if (seqs === 'version') throw conflict('Der Schlüssel des Bereichs wurde gewechselt – bitte neu abgleichen und mit der aktuellen Version verschließen')
+    if (seqs === 'quota') throw new HttpError(413, 'limit', 'Storage quota exhausted – the space cannot grow any further')
+    if (seqs === 'version') throw conflict('The space key has been rotated – please sync again and encrypt with the current version')
     hub.notify(await store.memberAccounts(o.space_id), Math.max(...seqs))
     return { seqs }
   })
@@ -643,23 +642,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // nur Einträge mit dem verdichtbaren Präfix, die das Gerät ausdrücklich nennt. Rechte wie beim Anhängen.
   app.post<{ Params: { id: string } }>('/v1/objects/:id/compact', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
-    const { o, m } = await objectFor(id(req.params.id, 'Objekt-ID'), c.accountId)
-    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
+    const { o, m } = await objectFor(id(req.params.id, 'object ID'), c.accountId)
+    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Read-only access in this space')
     const b = bodyOf(req)
-    if (!b.entry || typeof b.entry !== 'object') throw invalid('„entry“ fehlt')
+    if (!b.entry || typeof b.entry !== 'object') throw invalid('"entry" is missing')
     const eb = b.entry as Body
-    const entryId = id(eb.id, 'Eintrags-ID')
-    if (!entryId.startsWith(COMPACTABLE_PREFIX)) throw invalid('Nur verdichtbare Einträge')
+    const entryId = id(eb.id, 'entry ID')
+    if (!entryId.startsWith(COMPACTABLE_PREFIX)) throw invalid('Only compactable entries')
     const body = opaque(eb, 'body')
-    if (!Array.isArray(b.remove) || b.remove.length > COMPACT_MAX_REMOVE) throw invalid(`„remove“ muss eine Liste mit höchstens ${COMPACT_MAX_REMOVE} Einträgen sein`)
+    if (!Array.isArray(b.remove) || b.remove.length > COMPACT_MAX_REMOVE) throw invalid(`"remove" must be a list with at most ${COMPACT_MAX_REMOVE} entries`)
     const remove = b.remove.map((x: unknown) => {
-      const r = id(x, 'Eintrags-ID')
-      if (!r.startsWith(COMPACTABLE_PREFIX)) throw invalid('Nur verdichtbare Einträge')
+      const r = id(x, 'entry ID')
+      if (!r.startsWith(COMPACTABLE_PREFIX)) throw invalid('Only compactable entries')
       return r
     })
     let keyVersion: number | null = null
     if (b.keyVersion !== undefined && b.keyVersion !== null) {
-      if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Ungültige Schlüssel-Version')
+      if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Invalid key version')
       keyVersion = b.keyVersion as number
     }
     // Momentaufnahme und gelöschte Einträge: nur an Artefakten, an denen das Konto schreiben darf
@@ -668,15 +667,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
     const r = await store.compactLog(o.id, c.deviceId, { id: entryId, body, size: Buffer.byteLength(body, 'utf8') }, remove, now(), quota.bytes, keyVersion)
     if (r === 'quota' && quota.error) throw quota.error
-    if (r === 'quota') throw new HttpError(413, 'limit', 'Speicherkontingent ist erschöpft – der Bereich kann nicht weiter wachsen')
-    if (r === 'version') throw conflict('Der Schlüssel des Bereichs wurde gewechselt – bitte neu abgleichen und mit der aktuellen Version verschließen')
+    if (r === 'quota') throw new HttpError(413, 'limit', 'Storage quota exhausted – the space cannot grow any further')
+    if (r === 'version') throw conflict('The space key has been rotated – please sync again and encrypt with the current version')
     hub.notify(await store.memberAccounts(o.space_id), r.seq)
     return r
   })
 
   // count=1: Gesamtzahl nur, wenn es mehr als eine Seite gibt (sonst ist sie die Seitenlänge – kein zweiter Zugriff)
   app.get<{ Params: { id: string }; Querystring: { after?: string; limit?: string; count?: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
-    const { o } = await objectFor(id(req.params.id, 'Objekt-ID'), ctx(req).accountId)
+    const { o } = await objectFor(id(req.params.id, 'object ID'), ctx(req).accountId)
     const after = intParam(req.query.after, 0, 0, Number.MAX_SAFE_INTEGER)
     const limit = intParam(req.query.limit, FEED_DEFAULT, 1, FEED_MAX)
     const rows = await store.readLog(o.id, after, limit + 1)
@@ -737,20 +736,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Alle Aufrufe angemeldet und nur für das Konto, das die Kopplung angelegt hat. Fremde Konten bekommen 404 –
   // sie erfahren nicht, ob es die Kopplung gibt. Ablauf siehe packages/protocol/src/wire.ts (Abschnitt Kopplung).
   const pairingId = (v: string): string => {
-    if (!PAIRING_ID.test(v)) throw invalid('Ungültige Kopplungs-ID')
+    if (!PAIRING_ID.test(v)) throw invalid('Invalid pairing ID')
     return v
   }
-  const pairingGone = (): HttpError => notFound('Kopplung nicht gefunden oder abgelaufen')
+  const pairingGone = (): HttpError => notFound('Pairing not found or expired')
 
   app.post('/v1/pairing', { preHandler: requireAuth }, async (req, reply) => {
     const c = ctx(req)
     rate(`pair-ip:${ip(req)}`, 30, 10 * 60_000)
     rate(`pair-acct:${c.accountId}`, 30, 10 * 60_000)
     const raw = bodyOf(req).pairingId
-    if (typeof raw !== 'string') throw invalid('Ungültige Kopplungs-ID')
+    if (typeof raw !== 'string') throw invalid('Invalid pairing ID')
     const t = now()
     if (!(await store.createPairing({ id: pairingId(raw), accountId: c.accountId, createdAt: t, expiresAt: t + PAIRING_TTL_MS })))
-      throw conflict('Kopplungs-ID ist schon vergeben')
+      throw conflict('Pairing ID is already taken')
     return reply.status(201).send({ expiresAt: isoReq(t + PAIRING_TTL_MS) })
   })
 
@@ -764,12 +763,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (field === 'answer') value = opaque(b, 'sealed')
       else {
         value = str(b, 'nonce', 64)
-        if (!NONCE.test(value)) throw invalid('nonce muss 32 Byte base64url sein (43 Zeichen)')
+        if (!NONCE.test(value)) throw invalid('nonce must be 32 bytes base64url (43 characters)')
       }
       const r = await store.setPairingField(pid, c.accountId, field, value, now())
       if (r === 'not_found') throw pairingGone()
-      if (r === 'conflict') throw conflict('Dieser Schritt der Kopplung ist schon erledigt')
-      if (r === 'order') throw conflict('Der vorherige Schritt der Kopplung fehlt noch')
+      if (r === 'conflict') throw conflict('This pairing step is already done')
+      if (r === 'order') throw conflict('The previous pairing step is still missing')
       return reply.status(204).send()
     }
   const getNonce = (field: 'challenge' | 'reveal') =>
@@ -779,7 +778,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const p = await store.getPairing(pairingId(req.params.id))
       if (!p || p.account_id !== c.accountId || Number(p.expires_at) <= now()) throw pairingGone()
       const nonce = p[field]
-      if (!nonce) throw notFound('Noch nicht gesetzt')
+      if (!nonce) throw notFound('Not set yet')
       return { nonce }
     }
 
@@ -793,7 +792,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const c = ctx(req)
     rate(`pair-poll:${c.accountId}`, 600, 10 * 60_000)
     const sealed = await store.takePairingAnswer(pairingId(req.params.id), c.accountId, now())
-    if (!sealed) throw notFound('Noch keine Antwort, abgelaufen oder schon abgeholt')
+    if (!sealed) throw notFound('No answer yet, expired or already picked up')
     return { sealed } satisfies PairingAnswer
   })
 
@@ -816,12 +815,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/v1/live', { websocket: true }, (socket, req) => {
     const addr = ip(req)
     if (limiter.blocked(`live-fail:${addr}`, LIVE_FAIL_MAX)) {
-      socket.close(4429, 'Zu viele Fehlversuche – bitte kurz warten')
+      socket.close(4429, 'Too many failed attempts – please wait a moment')
       return
     }
     const open = pendingLive.get(addr) ?? 0
     if (open >= config.liveMaxPendingPerIp) {
-      socket.close(4429, 'Zu viele offene Verbindungen')
+      socket.close(4429, 'Too many open connections')
       return
     }
     pendingLive.set(addr, open + 1)
@@ -865,7 +864,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     const timer = setTimeout(() => {
       release()
-      socket.close(4401, 'Keine Anmeldung')
+      socket.close(4401, 'Not signed in')
     }, config.liveAuthTimeoutMs)
     // der Reihe nach: ein hello direkt nach room.join darf nicht vor dem Betreten ankommen
     let chain: Promise<void> = Promise.resolve()
@@ -880,7 +879,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (authing) return // während der Anmeldung erwartet der Server nichts
       if (raw.length > 4096) {
         limiter.hit(`live-fail:${addr}`, LIVE_FAIL_MAX, LIVE_FAIL_WINDOW_MS)
-        return socket.close(4401, 'Anmeldung ungültig')
+        return socket.close(4401, 'Invalid sign-in')
       }
       authing = true
       try {
@@ -898,11 +897,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         release()
         // vorgemerktes Konto: gültige Anmeldung, aber gesperrt – eigener Code, kein Fehlversuch
         if (e instanceof HttpError && e.code === 'deletion_pending') {
-          socket.close(LIVE_CLOSE_DELETION_PENDING, 'Konto zum Löschen vorgemerkt')
+          socket.close(LIVE_CLOSE_DELETION_PENDING, 'Account scheduled for deletion')
           return
         }
         limiter.hit(`live-fail:${addr}`, LIVE_FAIL_MAX, LIVE_FAIL_WINDOW_MS)
-        socket.close(4401, 'Anmeldung ungültig')
+        socket.close(4401, 'Invalid sign-in')
       }
     })
     socket.on('close', () => {
@@ -917,13 +916,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------- Aufräumen ----------
   const sweep = setInterval(() => {
     limiter.sweep()
-    store.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen fehlgeschlagen'))
-    store.web.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen der Web-Sitzungen fehlgeschlagen'))
-    blobRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen der Uploads fehlgeschlagen'))
-    accountRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Endgültiges Löschen vorgemerkter Konten fehlgeschlagen'))
+    store.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Cleanup failed'))
+    store.web.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Cleanup of web sessions failed'))
+    blobRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Cleanup of uploads failed'))
+    accountRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Final deletion of scheduled accounts failed'))
   }, 60_000)
   // Räume: Zuhörer regelmäßig neu prüfen – wer aus dem Bereich entfernt wurde, hört nicht weiter mit
-  const roomSweep = setInterval(() => void recheckRooms().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Prüfung der Räume fehlgeschlagen')), 30_000)
+  const roomSweep = setInterval(() => void recheckRooms().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Room check failed')), 30_000)
   roomSweep.unref()
   // nie zwei Läufe zugleich; ein Fehler bricht den Lauf ab – sicher, ungeprüfte Zuhörer werden nach deafMs taub
   let rechecking = false

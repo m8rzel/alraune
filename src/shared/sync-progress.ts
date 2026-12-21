@@ -1,12 +1,13 @@
 // Anzeige des Abgleich-Fortschritts (Seitenleiste am Projekt, Sync-Status): Läufe zusammenfassen und in Klartext fassen.
 // Gemeldet werden nur Läufe über der Schwelle (src/main/sync/progress.ts) – hier wird nichts mehr gefiltert.
 import type { SyncProgress } from './api/sync'
+import { getLocale, t, tn } from './i18n'
 
 /** Zahl mit schmalem Leerzeichen als Tausender-Trenner („1 200“), wie in Texten der App */
 export function countText(n: number): string {
   return Math.max(0, Math.round(n))
     .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f')
+    .replace(/\B(?=(\d{3})+(?!\d))/g, getLocale() === 'de' ? '\u202f' : ',')
 }
 
 export interface ProgressSummary {
@@ -36,7 +37,13 @@ export function summarize(items: readonly SyncProgress[], projectId?: string): P
 
 /** „Wird abgeglichen – 1 200 von 3 000 Einträgen“ */
 export function progressText(s: ProgressSummary): string {
-  const verb = s.direction === 'up' ? 'Wird hochgeladen' : 'Wird abgeglichen'
-  if (s.total !== null) return `${verb} – ${countText(s.done)} von ${countText(s.total)} ${s.total === 1 ? 'Eintrag' : 'Einträgen'}`
-  return `${verb} – ${countText(s.done)} ${s.done === 1 ? 'Eintrag' : 'Einträge'} übernommen`
+  const up = s.direction === 'up'
+  if (s.total !== null) {
+    const vars = { done: countText(s.done), total: countText(s.total) }
+    return up
+      ? tn(s.total, 'Uploading – {done} of {total} item', 'Uploading – {done} of {total} items', vars)
+      : tn(s.total, 'Syncing – {done} of {total} item', 'Syncing – {done} of {total} items', vars)
+  }
+  const vars = { done: countText(s.done) }
+  return up ? tn(s.done, 'Uploading – {done} item received', 'Uploading – {done} items received', vars) : tn(s.done, 'Syncing – {done} item received', 'Syncing – {done} items received', vars)
 }

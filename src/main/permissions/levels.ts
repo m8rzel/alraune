@@ -37,6 +37,7 @@ import {
   type PartInfo,
   type PermissionContext
 } from './rules'
+import { t as tr } from '@shared/i18n'
 
 export const levelOf = (perms: ProjectPermissions): PermissionLevel => perms.level ?? 'ask'
 
@@ -63,12 +64,12 @@ export function evaluateWithLevel(perms: ProjectPermissions, ctx: PermissionCont
   if (mcp?.tool) {
     // Connector-Werkzeuge folgen ihrer eigenen Regel; „fragen“ ist nur in „Frei“ frei
     const { policy, source } = connectorPolicy(perms, mcp.server, mcp.tool)
-    if (policy === 'allow' || level === 'free') return allow('Connector-Werkzeug ist erlaubt')
+    if (policy === 'allow' || level === 'free') return allow(tr('Connector tool is allowed'))
     // „Frei im Arbeitsordner“: Lesendes ohne Karte – auch bei Connectors, solange keine eigene Regel gesetzt ist
-    if (source === 'default' && connectorToolReadOnly(mcp.server, mcp.tool)) return allow('Connector-Werkzeug liest nur')
+    if (source === 'default' && connectorToolReadOnly(mcp.server, mcp.tool)) return allow(tr('Connector tool only reads'))
     return evaluatePermission(perms, ctx, toolName, input)
   }
-  if (level === 'free') return allow('Stufe „Frei“: alles ohne Nachfrage')
+  if (level === 'free') return allow(tr('Level “Unrestricted”: everything without asking'))
   const cat = toolCategory(toolName)
   if (cat === 'shell') {
     const raw = input.command
@@ -76,8 +77,8 @@ export function evaluateWithLevel(perms: ProjectPermissions, ctx: PermissionCont
     return checkCommandWorkspace(perms, ctx, cmd)
   }
   if (cat === 'file') return checkFileWorkspace(perms, ctx, toolName, input)
-  if (cat === 'web') return allow('Netzwerk ist in der Stufe „Frei im Arbeitsordner“ frei')
-  return allow('Werkzeug läuft in der Stufe „Frei im Arbeitsordner“ ohne Nachfrage')
+  if (cat === 'web') return allow(tr('Network is free in the level “Unrestricted in the working folder”'))
+  return allow(tr('Tool runs without asking in the level “Unrestricted in the working folder”'))
 }
 
 // ---------- Pfade ----------
@@ -167,14 +168,14 @@ export function credentialReason(abs: string, roots: string[], home = homedir())
     const dir = abs.slice(0, -2) || sep
     for (const rel of CREDENTIAL_HOME) {
       const d = resolve(home, rel)
-      if (d.startsWith(dir === sep ? sep : dir + sep)) return `Muster unter ${dir} kann ~/${rel} treffen (Schlüssel oder Anmeldedaten)`
+      if (d.startsWith(dir === sep ? sep : dir + sep)) return tr('Pattern under {dir} can match ~/{path} (keys or credentials)', { dir, path: rel })
     }
   }
   for (const rel of CREDENTIAL_HOME) {
     const d = resolve(home, rel)
-    if (abs === d || abs.startsWith(d + sep)) return `~/${rel} enthält Schlüssel oder Anmeldedaten`
+    if (abs === d || abs.startsWith(d + sep)) return tr('~/{path} contains keys or credentials', { path: rel })
   }
-  if (/^\.env(\..+)?$/.test(basename(abs)) && !within(abs, roots, false)) return `${basename(abs)} außerhalb des Arbeitsordners kann Geheimnisse enthalten`
+  if (/^\.env(\..+)?$/.test(basename(abs)) && !within(abs, roots, false)) return tr('{file} outside the working folder can contain secrets', { file: basename(abs) })
   return null
 }
 
@@ -308,39 +309,39 @@ const SYSTEM_PROGS: Record<string, (args: string[]) => boolean> = {
 function publishReason(prog: string, args: string[], alt: string[] | null): string | null {
   const sub = (alt ?? [prog, ...args]).slice(1).find((x) => !x.startsWith('-')) ?? ''
   const words = nonOptions(args)
-  if (prog === 'git' && sub === 'push') return 'git push lädt Änderungen hoch'
+  if (prog === 'git' && sub === 'push') return tr('git push uploads changes')
   if (['npm', 'pnpm', 'bun', 'cargo', 'poetry', 'flit', 'vsce', 'ovsx', 'hatch', 'uv', 'dotnet', 'swift'].includes(prog) && (words[0] === 'publish' || (prog === 'dotnet' && words[0] === 'nuget' && words[1] === 'push')))
-    return `${prog} ${words[0]} veröffentlicht ein Paket`
-  if (prog === 'yarn' && (words[0] === 'publish' || (words[0] === 'npm' && words[1] === 'publish'))) return 'yarn publish veröffentlicht ein Paket'
-  if (prog === 'gem' && words[0] === 'push') return 'gem push veröffentlicht ein Paket'
-  if (prog === 'twine' && words[0] === 'upload') return 'twine upload veröffentlicht ein Paket'
+    return tr('{command} publishes a package', { command: `${prog} ${words[0]}` })
+  if (prog === 'yarn' && (words[0] === 'publish' || (words[0] === 'npm' && words[1] === 'publish'))) return tr('{command} publishes a package', { command: 'yarn publish' })
+  if (prog === 'gem' && words[0] === 'push') return tr('{command} publishes a package', { command: 'gem push' })
+  if (prog === 'twine' && words[0] === 'upload') return tr('{command} publishes a package', { command: 'twine upload' })
   if ((prog === 'docker' || prog === 'podman') && (words[0] === 'push' || (words[0] === 'image' && words[1] === 'push') || (words[0] === 'buildx' && args.includes('--push'))))
-    return `${prog} push lädt ein Image hoch`
+    return tr('{program} push uploads an image', { program: prog })
   if (prog === 'gh') {
     const [a, b] = words
-    if (a === 'release' && !['list', 'view', 'download'].includes(b ?? '')) return `gh release ${b ?? ''}: veröffentlicht`.trim()
-    if (a === 'pr' && ['create', 'merge', 'close', 'ready', 'comment', 'review', 'edit'].includes(b ?? '')) return `gh pr ${b}: ändert einen Pull Request`
-    if (a === 'repo' && ['create', 'delete', 'edit', 'rename', 'archive', 'fork', 'sync'].includes(b ?? '')) return `gh repo ${b}: ändert ein Repository`
-    if (a === 'issue' && ['create', 'close', 'comment', 'edit', 'delete', 'reopen', 'transfer'].includes(b ?? '')) return `gh issue ${b}: veröffentlicht`
-    if (a === 'gist' && ['create', 'edit', 'delete'].includes(b ?? '')) return `gh gist ${b}: veröffentlicht`
-    if (a === 'api' && args.some((x) => /^(-X|--method)$/.test(x) || /^-(f|F)$/.test(x) || /^--(field|raw-field|input)/.test(x))) return 'gh api mit Schreibzugriff'
+    if (a === 'release' && !['list', 'view', 'download'].includes(b ?? '')) return tr('{command}: publishes', { command: `gh release ${b ?? ''}`.trim() })
+    if (a === 'pr' && ['create', 'merge', 'close', 'ready', 'comment', 'review', 'edit'].includes(b ?? '')) return tr('gh pr {sub}: changes a pull request', { sub: b })
+    if (a === 'repo' && ['create', 'delete', 'edit', 'rename', 'archive', 'fork', 'sync'].includes(b ?? '')) return tr('gh repo {sub}: changes a repository', { sub: b })
+    if (a === 'issue' && ['create', 'close', 'comment', 'edit', 'delete', 'reopen', 'transfer'].includes(b ?? '')) return tr('{command}: publishes', { command: `gh issue ${b}` })
+    if (a === 'gist' && ['create', 'edit', 'delete'].includes(b ?? '')) return tr('{command}: publishes', { command: `gh gist ${b}` })
+    if (a === 'api' && args.some((x) => /^(-X|--method)$/.test(x) || /^-(f|F)$/.test(x) || /^--(field|raw-field|input)/.test(x))) return tr('gh api with write access')
   }
   return null
 }
 
 // Grobe Wortsuche in nicht prüfbarem Inhalt (python -c, node -e, Skript-Argumente …)
 const OPAQUE_MARKERS: { id: SensitiveId; re: RegExp; reason: string }[] = [
-  { id: 'sudo', re: /(^|[^\w-])(sudo|doas|pkexec)([^\w-]|$)/, reason: 'enthält sudo' },
-  { id: 'publish', re: /\bgit\b[^|;&]{0,40}\bpush\b|\b(npm|pnpm|yarn|cargo|poetry|vsce)\s+publish\b|\btwine\s+upload\b|\bdocker\s+push\b/, reason: 'enthält git push/publish' },
+  { id: 'sudo', re: /(^|[^\w-])(sudo|doas|pkexec)([^\w-]|$)/, reason: 'Command that cannot be checked contains sudo' },
+  { id: 'publish', re: /\bgit\b[^|;&]{0,40}\bpush\b|\b(npm|pnpm|yarn|cargo|poetry|vsce)\s+publish\b|\btwine\s+upload\b|\bdocker\s+push\b/, reason: 'Command that cannot be checked contains git push/publish' },
   {
     id: 'system',
     re: /\bdefaults\s+(write|delete|import|rename)\b|\blaunchctl\s+(load|unload|bootstrap|bootout|enable|disable|submit|kickstart|kill|setenv|config)\b|\b(systemsetup|networksetup|tccutil|csrutil|kextload|nvram)\b|\bcrontab\s+(-[re]\b|[^-\s])/,
-    reason: 'enthält Systemeinstellungen'
+    reason: 'Command that cannot be checked contains system settings'
   },
-  { id: 'credentials', re: CREDENTIAL_MARKER, reason: 'greift auf Schlüssel oder Anmeldedaten zu' },
-  { id: 'outsideWrite', re: /(^|[^\w-])(rm|rmdir|shred|unlink|srm|trash|dd|truncate)\s|\bfind\b[^|;&]*\s-delete\b|>\s*[~/]/, reason: 'löscht oder überschreibt möglicherweise außerhalb des Arbeitsordners' },
-  { id: 'remote', re: /(^|[^\w-])(ssh|scp|sftp|mosh|telnet)\s|\brsync\b[^|;&]*\s[\w.@-]+:/, reason: 'greift auf einen anderen Rechner zu' },
-  { id: 'credentials', re: /\bsecurity\s+(find|dump|export|unlock|add|delete|set)-/, reason: 'greift auf den Schlüsselbund zu' }
+  { id: 'credentials', re: CREDENTIAL_MARKER, reason: 'Command that cannot be checked accesses keys or credentials' },
+  { id: 'outsideWrite', re: /(^|[^\w-])(rm|rmdir|shred|unlink|srm|trash|dd|truncate)\s|\bfind\b[^|;&]*\s-delete\b|>\s*[~/]/, reason: 'Command that cannot be checked may delete or overwrite outside the working folder' },
+  { id: 'remote', re: /(^|[^\w-])(ssh|scp|sftp|mosh|telnet)\s|\brsync\b[^|;&]*\s[\w.@-]+:/, reason: 'Command that cannot be checked accesses another machine' },
+  { id: 'credentials', re: /\bsecurity\s+(find|dump|export|unlock|add|delete|set)-/, reason: 'Command that cannot be checked accesses the keychain' }
 ]
 
 interface State {
@@ -373,15 +374,15 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
     // sonst bräche gitRisk schon dort ab und sähe --upload-pack & Co. hinter dem Unterbefehl nicht
     let gi = 0
     while (gi < args.length && args[gi].startsWith('-')) gi += /^(-c|-C|--config-env|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--attr-source)$/.test(args[gi]) ? 2 : 1
-    if (args.slice(0, gi).some((o) => /^--(exec-path|super-prefix|attr-source)/.test(o))) hits.push({ id: 'protected', reason: 'git --exec-path/--super-prefix/--attr-source: biegt um, was git ausführt', remember: null })
+    if (args.slice(0, gi).some((o) => /^--(exec-path|super-prefix|attr-source)/.test(o))) hits.push({ id: 'protected', reason: tr('git --exec-path/--super-prefix/--attr-source: redirects what git runs'), remember: null })
     const gr = gitRisk(args.slice(gi).map((t) => ({ text: t, dyn: /[$`]/.test(t) })))
-    if (gr && !/^git (branch|config)\b|--output|Variablen oder Platzhalter/.test(gr)) hits.push({ id: 'protected', reason: gr, remember: null })
+    if (gr && !/^git (branch|config)\b|--output|Variablen oder Platzhalter|variables or placeholders/.test(gr)) hits.push({ id: 'protected', reason: gr, remember: null })
     // git -c key=val / --config-env key=ENV vor dem Unterbefehl: dieselben ausführungsrelevanten Schlüssel
     for (let i = 0; i < args.length && args[i].startsWith('-'); i++) {
       const o = args[i]
       const val = o === '-c' || o === '--config-env' ? args[++i] : o.startsWith('--config-env=') ? o.slice(13) : o.startsWith('-c') && o.length > 2 ? o.slice(2) : null
       if (val && GIT_EXEC_KEY.test(val.split('=')[0] + '=')) {
-        hits.push({ id: 'protected', reason: `git ${o.startsWith('--config-env') ? '--config-env' : '-c'} ${val.split('=')[0]}: legt fest, was git ausführt`, remember: null })
+        hits.push({ id: 'protected', reason: tr('{option}: determines what git runs', { option: `git ${o.startsWith('--config-env') ? '--config-env' : '-c'} ${val.split('=')[0]}` }), remember: null })
         break
       }
       if (/^(-C|--git-dir|--work-tree|--namespace|--exec-path)$/.test(o)) i++
@@ -391,20 +392,20 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
   // gemerkte Freigaben („immer erlauben“) gehen bei git push/Veröffentlichen/Fernzugriff vor
   const remembered = perms.autoAllow.some((p) => autoAllowMatches(p, canon, false))
 
-  if (a.elevated && on('sudo')) hits.push({ id: 'sudo', reason: `${a.elevated}: Befehl mit erhöhten Rechten`, remember: null })
+  if (a.elevated && on('sudo')) hits.push({ id: 'sudo', reason: tr('{program}: command with elevated privileges', { program: a.elevated }), remember: null })
 
   // Anmeldedaten: jedes Argument als Pfad (auch Optionswerte --file=…) und grobe Merkmale im Text
   if (on('credentials')) {
-    if (prog === 'security') hits.push({ id: 'credentials', reason: 'security: Zugriff auf den Schlüsselbund', remember: null })
+    if (prog === 'security') hits.push({ id: 'credentials', reason: tr('security: access to the keychain'), remember: null })
     for (const raw of args) {
       const val = raw.startsWith('-') && raw.includes('=') ? raw.slice(raw.indexOf('=') + 1) : raw
       if (val.startsWith('-')) continue
       const abs = resolveArg(val, st.cwd, home)
       const r =
         (abs ? credentialReason(abs, roots, home) : null) ??
-        (CREDENTIAL_MARKER.test(val) ? 'Pfad zu Schlüsseln oder Anmeldedaten' : null) ??
+        (CREDENTIAL_MARKER.test(val) ? tr('Path to keys or credentials') : null) ??
         // Glob, dessen Ziel sich nicht festlegen lässt (…/../.s?h …): kann Schlüssel treffen
-        (!abs && /[*?[]/.test(val) && /(^|\/)\.\.?([*?[/]|$)|(^|\/)\.[^/]*[*?[]/.test(val) ? `Muster ${val} kann außerhalb liegende Schlüssel treffen` : null)
+        (!abs && /[*?[]/.test(val) && /(^|\/)\.\.?([*?[/]|$)|(^|\/)\.[^/]*[*?[]/.test(val) ? tr('Pattern {pattern} can match keys outside', { pattern: val }) : null)
       if (r) {
         hits.push({ id: 'credentials', reason: r, remember: null })
         break
@@ -413,7 +414,7 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
   }
 
   const sysCheck = SYSTEM_PROGS[prog]
-  if (sysCheck && prog !== 'security' && !sysCheck(args) && on('system')) hits.push({ id: 'system', reason: `${prog}: ändert Systemeinstellungen`, remember: null })
+  if (sysCheck && prog !== 'security' && !sysCheck(args) && on('system')) hits.push({ id: 'system', reason: tr('{program}: changes system settings', { program: prog }), remember: null })
 
   const pub = publishReason(prog, args, a.alt)
   if (pub && on('publish') && !remembered) {
@@ -424,7 +425,7 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
   const remoteRsync = (prog === 'rsync' || prog === 'scp') && nonOptions(args).some(isRemoteSpec)
   if ((REMOTE_PROGS.has(prog) || remoteRsync) && on('remote') && !remembered) {
     const pat = rememberPatternFor(part)
-    hits.push({ id: 'remote', reason: `${prog}: Zugriff auf einen anderen Rechner`, remember: pat ? { kind: 'command', value: pat } : null })
+    hits.push({ id: 'remote', reason: tr('{program}: access to another machine', { program: prog }), remember: pat ? { kind: 'command', value: pat } : null })
   }
 
   // Symlink auf einen Ordner außerhalb: danach ließe sich dort über einen Pfad „im Arbeitsordner“ löschen oder lesen
@@ -433,7 +434,7 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
     for (const src of ops.slice(0, Math.max(1, ops.length - 1))) {
       const abs = resolveArg(src, st.cwd, home)
       if (abs && within(abs, roots, false)) continue
-      hits.push({ id: 'outsideWrite', reason: abs ? `ln verweist auf einen Pfad außerhalb des Arbeitsordners: ${abs}` : `ln verweist auf einen Pfad, der erst zur Laufzeit feststeht: ${src}`, remember: null })
+      hits.push({ id: 'outsideWrite', reason: abs ? tr('ln points to a path outside the working folder: {path}', { path: abs }) : tr('ln points to a path that is only known at runtime: {path}', { path: src }), remember: null })
       break
     }
   }
@@ -441,7 +442,7 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
   // Löschen/Überschreiben außerhalb der Arbeitsordner
   if (on('outsideWrite')) {
     if (a.repeater && PATH_WRITERS.has(prog)) {
-      hits.push({ id: 'outsideWrite', reason: `${a.repeater} ${prog}: Ziele stehen erst zur Laufzeit fest`, remember: null })
+      hits.push({ id: 'outsideWrite', reason: tr('{program}: targets are only known at run time', { program: `${a.repeater} ${prog}` }), remember: null })
     } else {
       const targets = writeTargets(prog, args)
       // find -delete bzw. -exec rm …: betroffen ist alles unter den Startordnern
@@ -455,7 +456,7 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
       }
       if (prog === 'fd' || prog === 'fdfind') {
         const i = args.findIndex((x) => /^(-x|-X|--exec|--exec-batch)$/.test(x))
-        if (i >= 0 && execWrites(args.slice(i + 1).join(' '))) hits.push({ id: 'outsideWrite', reason: `${prog} --exec: Ziele stehen erst zur Laufzeit fest`, remember: null })
+        if (i >= 0 && execWrites(args.slice(i + 1).join(' '))) hits.push({ id: 'outsideWrite', reason: tr('{program}: targets are only known at run time', { program: `${prog} --exec` }), remember: null })
       }
       if (prog === 'git') {
         // git -C/--work-tree/--git-dir auf einen fremden Ordner mit schreibendem Unterbefehl
@@ -473,10 +474,16 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
         if (DEV_OK.test(tg.path)) continue
         const abs = resolveArg(tg.path, st.cwd, home)
         if (abs && within(abs, roots, tg.strict)) continue
-        const what = DELETE_PROGS.has(prog) || tg.strict ? 'löscht' : 'schreibt'
+        const deletes = DELETE_PROGS.has(prog) || tg.strict
         hits.push({
           id: 'outsideWrite',
-          reason: abs ? `${prog} ${what} außerhalb des Arbeitsordners: ${abs}` : `${prog} ${what} in einen Pfad, der erst zur Laufzeit feststeht: ${tg.path}`,
+          reason: abs
+            ? deletes
+              ? tr('{program} deletes outside the working folder: {path}', { program: prog, path: abs })
+              : tr('{program} writes outside the working folder: {path}', { program: prog, path: abs })
+            : deletes
+              ? tr('{program} deletes in a path that is only known at runtime: {path}', { program: prog, path: tg.path })
+              : tr('{program} writes to a path that is only known at runtime: {path}', { program: prog, path: tg.path }),
           remember: abs ? rememberDir(abs, home) : null
         })
         break
@@ -500,10 +507,10 @@ export function gitConfigRisk(args: string[]): string | null {
     return null
   const keys = rest.filter((x) => !x.startsWith('-'))
   if (keys.length < 2 && !rest.some((x) => /^(--unset|--unset-all|--remove-section|--rename-section|-e|--edit)$/.test(x))) return null // nur ein Schlüssel = Lesen
-  if (rest.some((x) => /^(--global|--system|--file|-f|--blob)$/.test(x) || x.startsWith('--file='))) return 'git config schreibt außerhalb des Projekts (--global/--system/--file)'
+  if (rest.some((x) => /^(--global|--system|--file|-f|--blob)$/.test(x) || x.startsWith('--file='))) return tr('git config writes outside the project (--global/--system/--file)')
   const key = (keys[0] === 'set' || keys[0] === 'unset' ? keys[1] : keys[0]) ?? ''
   if (GIT_EXEC_KEY.test(key) || /^(filter\.|gpg\.)/i.test(key))
-    return `git config ${key}: legt fest, was git ausführt`
+    return tr('{option}: determines what git runs', { option: `git config ${key}` })
   return null
 }
 
@@ -540,7 +547,7 @@ export function checkCommandWorkspace(perms: ProjectPermissions, ctx: Permission
   const original = command
   const hd = stripHeredocs(command)
   // Heredoc, den der Scanner nicht eindeutig lesen kann: nachfragen statt raten (fail-closed)
-  if (hd.unsure) return { verdict: 'ask', reason: 'Heredoc nicht eindeutig lesbar', canRemember: false, remember: null }
+  if (hd.unsure) return { verdict: 'ask', reason: tr('Heredoc cannot be read unambiguously'), canRemember: false, remember: null }
   command = hd.command
   // Variablen, über die Programme Befehle starten (GIT_SSH_COMMAND='rm -rf ~' git fetch …): Inhalt ist nicht zerlegbar
   // (auch per export/declare/typeset; GIT_* umfasst GIT_CONFIG_COUNT/KEY_n/VALUE_n, GIT_PROXY_COMMAND …)
@@ -554,10 +561,10 @@ export function checkCommandWorkspace(perms: ProjectPermissions, ctx: Permission
       const text = m.id === 'outsideWrite' ? withoutCheckedRedirects(original, opaque.okRedirects ?? []) : original
       if (!sensitiveOn(perms, m.id) || hits.some((h) => h.id === m.id) || !m.re.test(text)) continue
       if (m.id === 'publish' && remembered) continue
-      hits.push({ id: m.id, reason: `Nicht prüfbarer Befehl ${m.reason}`, remember: null })
+      hits.push({ id: m.id, reason: tr(m.reason), remember: null })
     }
   }
-  if (!hits.length) return allow('Stufe „Frei im Arbeitsordner“: nichts Heikles im Befehl')
+  if (!hits.length) return allow(tr('Level “Unrestricted in the working folder”: nothing sensitive in the command'))
   const first = hits.find((h) => h.id !== 'outsideWrite' && h.id !== 'publish' && h.id !== 'remote') ?? hits[0]
   const kinds = new Set(hits.map((h) => `${h.id}:${h.remember?.value ?? ''}`))
   const remember = kinds.size === 1 && first.remember ? first.remember : null
@@ -567,7 +574,7 @@ export function checkCommandWorkspace(perms: ProjectPermissions, ctx: Permission
 
 function walk(perms: ProjectPermissions, roots: string[], command: string, st: State, home: string, hits: Hit[], depth: number): void {
   if (depth > 4) {
-    hits.push({ id: 'unknown', reason: 'Zu tief verschachtelter Befehl', remember: null })
+    hits.push({ id: 'unknown', reason: tr('Command nested too deeply'), remember: null })
     return
   }
   const { parts } = splitCommand(command)
@@ -599,21 +606,21 @@ function redirectHits(perms: ProjectPermissions, roots: string[], part: string, 
     }
     const r = protectedPathReason(target)
     if (r) {
-      hits.push({ id: 'protected', reason: `Umleitung in ausführungsrelevante Datei: ${r}`, remember: null })
+      hits.push({ id: 'protected', reason: tr('Redirect into an execution-relevant file: {file}', { file: r }), remember: null })
       continue
     }
     const abs = resolveArg(target, st.cwd, home)
     const pr = abs ? protectedPathReason(abs) : null
     if (pr) {
-      hits.push({ id: 'protected', reason: `Umleitung in ausführungsrelevante Datei: ${pr}`, remember: null })
+      hits.push({ id: 'protected', reason: tr('Redirect into an execution-relevant file: {file}', { file: pr }), remember: null })
       continue
     }
     if (sensitiveOn(perms, 'credentials') && abs && credentialReason(abs, roots, home))
-      hits.push({ id: 'credentials', reason: `Umleitung: ${credentialReason(abs, roots, home)}`, remember: null })
+      hits.push({ id: 'credentials', reason: tr('Redirect: {reason}', { reason: credentialReason(abs, roots, home) }), remember: null })
     else if (sensitiveOn(perms, 'outsideWrite') && !(abs && within(abs, roots, false)))
       hits.push({
         id: 'outsideWrite',
-        reason: abs ? `Umleitung schreibt außerhalb des Arbeitsordners: ${abs}` : `Umleitung in einen Pfad, der erst zur Laufzeit feststeht: ${target}`,
+        reason: abs ? tr('Redirect writes outside the working folder: {path}', { path: abs }) : tr('Redirect into a path that is only known at runtime: {path}', { path: target }),
         remember: abs ? rememberDir(abs, home) : null
       })
     else st.opaque.okRedirects?.push(target)
@@ -623,8 +630,8 @@ function redirectHits(perms: ProjectPermissions, roots: string[], part: string, 
     for (const m of part.matchAll(/(?<![<0-9])<(?![<(&])\s*([^\s<>|&;()]+)/g)) {
       const src = lexWords(m[1])[0]?.text ?? ''
       const abs = resolveArg(src, st.cwd, home)
-      const r = abs ? credentialReason(abs, roots, home) : CREDENTIAL_MARKER.test(src) ? 'Pfad zu Schlüsseln oder Anmeldedaten' : null
-      if (r) hits.push({ id: 'credentials', reason: `Eingabe-Umleitung: ${r}`, remember: null })
+      const r = abs ? credentialReason(abs, roots, home) : CREDENTIAL_MARKER.test(src) ? tr('Path to keys or credentials') : null
+      if (r) hits.push({ id: 'credentials', reason: tr('Input redirect: {reason}', { reason: r }), remember: null })
     }
   }
 }
@@ -638,7 +645,7 @@ function partWalk(perms: ProjectPermissions, roots: string[], part: string, st: 
   const alt = a.alt ? joinWords(a.alt) : null
   const lc = (x: string) => x.toLowerCase()
   const al = ask.find((p) => matchesAnywhere(lc(p), lc(part)) || matchesAnywhere(lc(p), lc(canon)) || (alt !== null && matchesAnywhere(lc(p), lc(alt))))
-  if (al) hits.push({ id: 'rule', reason: `‚${al}‘ wird immer gefragt`, remember: null })
+  if (al) hits.push({ id: 'rule', reason: tr('‚{pattern}‘ is always asked', { pattern: al }), remember: null })
   const prog = a.tokens[0] ? resolveProgram(a.tokens[0]).name : ''
   if (CD.has(prog) && !a.elevated) {
     const next = nextCwd(a.tokens, st, home)
@@ -648,30 +655,30 @@ function partWalk(perms: ProjectPermissions, roots: string[], part: string, st: 
   }
   // bash -c '…', eval '…', find -exec …, watch …: Inhalt rekursiv (eigener Zustand, cd darin wirkt nicht nach außen)
   for (const n of a.nested) walk(perms, roots, n, { ...st }, home, hits, depth + 1)
-  if (a.protectedWrite) hits.push({ id: 'protected', reason: a.hard ?? 'Schreibt in eine ausführungsrelevante Datei', remember: null })
-  if (a.dynProgram) hits.push({ id: 'unknown', reason: a.hard ?? 'Befehl steht erst zur Laufzeit fest', remember: null })
+  if (a.protectedWrite) hits.push({ id: 'protected', reason: a.hard ?? tr('Writes to an execution-relevant file'), remember: null })
+  if (a.dynProgram) hits.push({ id: 'unknown', reason: a.hard ?? tr('Command is only known at runtime'), remember: null })
   // Shell ohne -c und ohne Skriptdatei liest Befehle aus der Eingabe (echo … | bash, curl … | sh): nicht prüfbar.
   // Ausnahme Heredoc an die Shell – dessen Zeilen prüft der Aufrufer einzeln.
   if (STDIN_SHELLS.has(prog) && !a.nested.length && !part.includes('<<') && a.tokens.slice(1).every((t) => t.startsWith('-')))
-    hits.push({ id: 'unknown', reason: `${prog} liest Befehle aus der Eingabe – nicht prüfbar`, remember: null })
+    hits.push({ id: 'unknown', reason: tr('{program} reads commands from input – cannot be checked', { program: prog }), remember: null })
   if (a.repeater && a.tokens[0] && (['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'busybox', 'eval'].includes(prog) || isBlanketProgram(prog)))
-    hits.push({ id: 'unknown', reason: `${a.repeater} startet eine Shell mit Argumenten, die erst zur Laufzeit feststehen`, remember: null })
+    hits.push({ id: 'unknown', reason: tr('{program} starts a shell with arguments that are only known at runtime', { program: a.repeater }), remember: null })
   hits.push(...partHits(perms, roots, a, part, st, home, canon))
 }
 
 /** Datei-Werkzeuge (Read, Write, Edit, Glob, Grep …) in der Stufe „Frei im Arbeitsordner“. */
 export function checkFileWorkspace(perms: ProjectPermissions, ctx: PermissionContext, toolName: string, input: Record<string, unknown>, home = homedir()): PermissionCheck {
   const p = pathOf(input)
-  if (!p) return allow('Ohne Pfad: im Arbeitsordner')
+  if (!p) return allow(tr('No path: in the working folder'))
   const abs = resolveArg(p, resolve(ctx.cwd), home) ?? resolve(ctx.cwd, p)
   const roots = writableRoots(perms, ctx)
   const cred = credentialReason(abs, roots, home)
   if (cred && sensitiveOn(perms, 'credentials')) return { verdict: 'ask', reason: cred, canRemember: false, remember: null, sensitive: 'credentials' }
-  if (!WRITE_TOOLS.has(toolName.toLowerCase())) return allow('Lesen ist überall frei')
+  if (!WRITE_TOOLS.has(toolName.toLowerCase())) return allow(tr('Reading is free everywhere'))
   const r = protectedPathReason(abs)
-  if (r) return { verdict: 'ask', reason: `Ausführungsrelevante Datei: ${r}`, canRemember: false, remember: null }
-  if (within(abs, roots, false)) return allow('Schreiben im Arbeitsordner')
-  if (!sensitiveOn(perms, 'outsideWrite')) return allow('Schreiben außerhalb ist in der Heikel-Liste abgeschaltet')
+  if (r) return { verdict: 'ask', reason: tr('Execution-relevant file: {file}', { file: r }), canRemember: false, remember: null }
+  if (within(abs, roots, false)) return allow(tr('Writing in the working folder'))
+  if (!sensitiveOn(perms, 'outsideWrite')) return allow(tr('Writing outside is turned off in the sensitive list'))
   const remember = rememberDir(abs, home)
-  return { verdict: 'ask', reason: `Schreibt außerhalb des Arbeitsordners: ${abs}`, canRemember: !!remember, remember, sensitive: 'outsideWrite' }
+  return { verdict: 'ask', reason: tr('Writes outside the working folder: {path}', { path: abs }), canRemember: !!remember, remember, sensitive: 'outsideWrite' }
 }

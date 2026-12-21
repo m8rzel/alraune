@@ -17,6 +17,7 @@ import { ArtifactLockChip, ArtifactRightsButton, useArtifactLock } from '../comp
 import { ShareButton } from '../components/share/ShareDialog'
 import { ArtifactLinkButton } from '../components/share/ArtifactLink'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { t } from '@shared/i18n'
 
 type Side = 'comments' | 'versions'
 type Mode = 'split' | 'edit' | 'preview'
@@ -30,22 +31,22 @@ function NewComment({ quote, threads, onCancel, onSave }: { quote: string; threa
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-white p-3 shadow-[0_6px_18px_rgba(0,0,0,0.07)]">
       {quote && <blockquote className="m-0 line-clamp-3 border-l-2 border-[#C96A4A] pl-2 text-xs text-muted">{quote}</blockquote>}
-      <textarea aria-label="Kommentar" autoFocus rows={3} className={textareaCls} placeholder="Kommentar" value={body} onChange={(e) => setBody(e.target.value)} />
+      <textarea aria-label={t('Comment', undefined, 'noun')} autoFocus rows={3} className={textareaCls} placeholder={t('Comment', undefined, 'noun')} value={body} onChange={(e) => setBody(e.target.value)} />
       <Select
-        label="An Thread schicken"
+        label={t('Send to thread')}
         size="sm"
         className="h-8"
         width={240}
         value={threadId}
         onChange={setThreadId}
-        options={[{ value: '', label: 'Nur hier speichern' }, ...threads.map((t) => ({ value: t.id, label: `An Thread: ${t.title}` }))]}
+        options={[{ value: '', label: t('Save here only') }, ...threads.map((th) => ({ value: th.id, label: t('To thread: {title}', { title: th.title }) }))]}
       />
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onCancel}>
-          Abbrechen
+          {t('Cancel')}
         </Button>
         <Button size="sm" variant="primary" disabled={!body.trim()} onClick={() => onSave(body, threadId || null)}>
-          {threadId ? 'Speichern und senden' : 'Speichern'}
+          {threadId ? t('Save and send') : t('Save')}
         </Button>
       </div>
     </div>
@@ -53,7 +54,7 @@ function NewComment({ quote, threads, onCancel, onSave }: { quote: string; threa
 }
 
 /** Wer schrieb: du oder (geteiltes Projekt) ein anderes Mitglied */
-const authorOf = (c: HubDocComment): string => (c.own ? 'Du' : (c.by?.email ?? 'Mitglied'))
+const authorOf = (c: HubDocComment): string => (c.own ? t('You') : (c.by?.email ?? t('Member')))
 
 /** Ändern (nur eigene) und Löschen (eigene; Besitzer/Admin auch fremde) an einem Kommentar oder einer Antwort */
 function CommentActions({ c, readOnly, onEdit, onChanged }: { c: HubDocComment; readOnly: boolean; onEdit: () => void; onChanged: () => void }) {
@@ -61,18 +62,18 @@ function CommentActions({ c, readOnly, onEdit, onChanged }: { c: HubDocComment; 
   return (
     <>
       {c.own && (
-        <IconButton label="Ändern" className="h-5 w-5 text-muted" onClick={onEdit}>
+        <IconButton label={t('Edit', undefined, 'change')} className="h-5 w-5 text-muted" onClick={onEdit}>
           <Pencil size={11} />
         </IconButton>
       )}
       {c.canDelete && (
         <IconButton
-          label="Löschen"
+          label={t('Delete')}
           className="h-5 w-5 text-muted"
           onClick={async () => {
-            const ok = await confirmDialog(c.parentId ? 'Die Antwort wird für alle im Projekt gelöscht.' : 'Der Kommentar und seine Antworten werden für alle im Projekt gelöscht.', {
-              title: c.parentId ? 'Antwort löschen?' : 'Kommentar löschen?',
-              confirmLabel: 'Löschen',
+            const ok = await confirmDialog(c.parentId ? t('The reply will be deleted for everyone in the project.') : t('The comment and its replies will be deleted for everyone in the project.'), {
+              title: c.parentId ? t('Delete reply?') : t('Delete comment?'),
+              confirmLabel: t('Delete'),
               danger: true
             })
             if (!ok) return
@@ -95,13 +96,13 @@ function EditBox({ initial, onCancel, onSave }: { initial: string; onCancel: () 
   const [text, setText] = useState(initial)
   return (
     <div className="flex flex-col gap-1.5">
-      <textarea aria-label="Kommentar ändern" autoFocus rows={2} className={textareaCls} value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea aria-label={t('Edit comment')} autoFocus rows={2} className={textareaCls} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="flex justify-end gap-1.5">
         <Button size="sm" variant="ghost" onClick={onCancel}>
-          Abbrechen
+          {t('Cancel')}
         </Button>
         <Button size="sm" variant="primary" disabled={!text.trim()} onClick={() => onSave(text)}>
-          Speichern
+          {t('Save')}
         </Button>
       </div>
     </div>
@@ -141,24 +142,24 @@ function CommentItem({
   return (
     <div className={cx('flex flex-col gap-1.5 border-b border-[#F0EEEA] py-2.5 text-[13px]', c.resolved && 'opacity-60')}>
       {c.quote && (
-        <button onClick={onSelect} className="text-left" title="Stelle im Editor markieren">
+        <button onClick={onSelect} className="text-left" title={t('Highlight the passage in the editor')}>
           <blockquote className={cx('m-0 line-clamp-2 border-l-2 pl-2 text-xs text-muted', lost ? 'border-[#D6D3CC] line-through' : 'border-[#C96A4A]')}>{c.quote}</blockquote>
         </button>
       )}
-      {lost && <span className="text-[11px] text-[#B5611E]">Stelle steht nicht mehr im Text</span>}
+      {lost && <span className="text-[11px] text-[#B5611E]">{t('Passage is no longer in the text')}</span>}
       {editing === c.id ? <EditBox initial={c.body} onCancel={() => setEditing(null)} onSave={(t) => saveEdit(c.id, t)} /> : <span className="whitespace-pre-wrap">{c.body}</span>}
       {/* Schmale Spalte: Kopfzeile darf umbrechen, „Erledigt“/„Wieder öffnen“ bleibt in einer Zeile */}
       <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
         <span className="font-medium text-text2">{authorOf(c)}</span> · v{c.version} · {agoShort(c.createdAt)}
-        {c.editedAt && ' · geändert'}
-        {c.sentAt && <> · an „{sentTo ?? 'Thread'}“ geschickt</>}
+        {c.editedAt && ` · ${t('edited')}`}
+        {c.sentAt && <> · {t('sent to “{title}”', { title: sentTo ?? 'Thread' })}</>}
         <CommentActions c={c} readOnly={readOnly} onEdit={() => setEditing(c.id)} onChanged={onChanged} />
         {!readOnly && (
           <button
             className="ml-auto flex items-center gap-1 rounded px-1 whitespace-nowrap hover:bg-hover hover:text-ink"
             onClick={() => void act('hub.docs.resolveComment', c.id, !c.resolved).then(onChanged)}
           >
-            <Check size={12} /> {c.resolved ? 'Wieder öffnen' : 'Erledigt'}
+            <Check size={12} /> {c.resolved ? t('Reopen') : t('Done')}
           </button>
         )}
       </span>
@@ -170,7 +171,7 @@ function CommentItem({
                 <span className="font-medium text-ink">{authorOf(r)}</span>
                 <span className="text-muted">
                   · {agoShort(r.createdAt)}
-                  {r.editedAt ? ' · geändert' : ''}
+                  {r.editedAt ? ` · ${t('edited')}` : ''}
                 </span>
                 <CommentActions c={r} readOnly={readOnly} onEdit={() => setEditing(r.id)} onChanged={onChanged} />
               </span>
@@ -181,10 +182,10 @@ function CommentItem({
       )}
       {!readOnly && (
         <textarea
-          aria-label="Antworten"
+          aria-label={t('Reply')}
           rows={1}
           className={cx(textareaCls, 'min-h-8 text-[12.5px]')}
-          placeholder={c.resolved ? 'Antworten öffnet wieder …' : 'Antworten …'}
+          placeholder={c.resolved ? t('Replying reopens …') : t('Reply …')}
           value={reply}
           onChange={(e) => setReply(e.target.value)}
           onKeyDown={(e) => {
@@ -209,8 +210,8 @@ function CommentItem({
             width={240}
             value={target}
             onChange={setTarget}
-            placeholder="An Thread schicken …"
-            options={[{ value: '', label: 'An Thread schicken …' }, ...threads.map((t) => ({ value: t.id, label: t.title }))]}
+            placeholder={t('Send to thread …')}
+            options={[{ value: '', label: t('Send to thread …') }, ...threads.map((t) => ({ value: t.id, label: t.title }))]}
           />
           <Button
             size="sm"
@@ -219,7 +220,7 @@ function CommentItem({
             onClick={() =>
               void act('hub.docs.sendComment', c.id, target).then((r) => {
                 if (r) {
-                  toast.success('An den Thread geschickt')
+                  toast.success(t('Sent to the thread'))
                   onChanged()
                 }
               })
@@ -256,7 +257,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   const behind = dirty && doc.version > base.version
   const shownVersion = viewVersion !== null ? versions.data?.find((v) => v.version === viewVersion) : undefined
   const activity = useApi('sync.collabActivity', [doc.projectId], (e) => e.type === 'project.updated' && e.projectId === doc.projectId)
-  const others = [...new Set((activity.data ?? []).filter((a) => a.doc === `doc:${doc.id}`).map((a) => a.by ?? 'einem anderen Gerät'))]
+  const others = [...new Set((activity.data ?? []).filter((a) => a.doc === `doc:${doc.id}`).map((a) => a.by ?? t('another device')))]
 
   // Geteiltes Projekt, Rechte je Artefakt: nur lesen/kommentieren → Editor schreibgeschützt (Speichern sperrt auch der Hauptprozess)
   const locked = useArtifactLock(doc.projectId, `doc:${doc.id}`)
@@ -292,7 +293,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
       // Liste danach auffrischen, sonst zeigt das Doc beim Zurückkehren den alten Stand
       invoke('hub.docs.save', p.id, { content: p.draft, title: p.title, baseVersion: p.baseVersion })
         .then((d) => p.onSaved(d))
-        .catch((e) => toast.error(`„${p.title}“ nicht gespeichert: ${friendlyError(e)}`))
+        .catch((e) => toast.error(t('“{title}” not saved: {error}', { title: p.title, error: friendlyError(e) })))
     }
     window.addEventListener('beforeunload', flush)
     return () => {
@@ -322,7 +323,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   }
   const startComment = () => {
     if (dirty) {
-      toast.info('Bitte erst speichern – Kommentare beziehen sich auf eine gespeicherte Version.')
+      toast.info(t('Please save first – comments refer to a saved version.'))
       return
     }
     setSide('comments')
@@ -334,7 +335,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
     setPendingQuote(null)
     comments.reload()
     onSaved({ ...doc, openComments: doc.openComments + 1 })
-    if (threadId) toast.success('Kommentar an den Thread geschickt')
+    if (threadId) toast.success(t('Comment sent to the thread'))
   }
   const selectQuote = (quote: string) => {
     const ta = editorRef.current
@@ -351,15 +352,15 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 @[960px]:flex-row">
       <section className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <input aria-label="Titel" className={cx(inputCls, 'h-10 min-w-[200px] flex-1 basis-[240px] border-transparent font-display text-[20px] font-medium tracking-[-0.02em] hover:border-[#E3E1DB]')} value={title} readOnly={!!locked} onChange={(e) => setTitle(e.target.value)} />
-          <div role="group" aria-label="Ansicht" className="flex flex-none gap-1">
+          <input aria-label={t('Title')} className={cx(inputCls, 'h-10 min-w-[200px] flex-1 basis-[240px] border-transparent font-display text-[20px] font-medium tracking-[-0.02em] hover:border-[#E3E1DB]')} value={title} readOnly={!!locked} onChange={(e) => setTitle(e.target.value)} />
+          <div role="group" aria-label={t('View', undefined, 'layout')} className="flex flex-none gap-1">
             {(['edit', 'split', 'preview'] as Mode[]).map((m) => (
               <button
                 key={m}
                 onClick={() => setMode(m)}
                 className={cx('h-[30px] rounded-full border px-3 text-xs font-medium', m === mode ? 'border-ink bg-ink text-white' : 'border-[#E3E1DB] bg-white text-[#33322F] hover:bg-hover')}
               >
-                {m === 'edit' ? 'Editor' : m === 'split' ? 'Beides' : 'Vorschau'}
+                {m === 'edit' ? t('Editor', undefined, 'mode') : m === 'split' ? t('Both') : t('Preview')}
               </button>
             ))}
           </div>
@@ -368,15 +369,15 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
             onMouseDown={(e) => e.preventDefault()}
             onClick={startComment}
             disabled={locked === 'viewer'}
-            title={locked === 'viewer' ? 'Nur lesen – Kommentieren ist hier nicht erlaubt' : 'Markierte Stelle kommentieren'}
+            title={locked === 'viewer' ? t('Read only – commenting is not allowed here') : t('Comment on the selected passage')}
           >
-            <MessageSquareText size={13} /> Kommentieren
+            <MessageSquareText size={13} /> {t('Comment')}
           </Button>
           {locked ? (
             <ArtifactLockChip role={locked} kind="doc" />
           ) : (
             <Button size="sm" variant="primary" disabled={!dirty} onClick={() => void save()}>
-              Speichern
+              {t('Save')}
             </Button>
           )}
           {/* Teilen und Rechte wie im Kopf von Designs und Artefakten: das ganze Projekt oder nur dieses Doc (ohne Projekt immer nur dieses) */}
@@ -388,18 +389,18 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
           </span>
         </div>
         <div className="text-xs text-muted">
-          Version {doc.version} · {agoShort(doc.updatedAt)}
-          {dirty && ` · ungespeichert (${keysOf('saveDoc')})`}
-          {behind && ' · inzwischen neuere Fassung von anderswo – Speichern führt beide zusammen'}
-          {others.length > 0 && <span className="ml-1 rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">Gerade auch bearbeitet von {others.join(', ')}</span>}
+          {t('Version {v}', { v: doc.version })} · {agoShort(doc.updatedAt)}
+          {dirty && ` · ${t('unsaved ({keys})', { keys: keysOf('saveDoc') })}`}
+          {behind && ` · ${t('a newer version arrived from elsewhere in the meantime – saving merges both')}`}
+          {others.length > 0 && <span className="ml-1 rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">{t('Also being edited right now by {names}', { names: others.join(', ') })}</span>}
         </div>
         {shownVersion ? (
           <div className="flex min-h-0 flex-1 flex-col gap-2 rounded-xl border border-line bg-[#FCFBF9] p-4">
             <div className="flex items-center gap-2 text-[13px]">
-              <span className="font-medium">Version {shownVersion.version}</span>
+              <span className="font-medium">{t('Version {v}', { v: shownVersion.version })}</span>
               <span className="text-muted">{shownVersion.title}</span>
               <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setViewVersion(null)}>
-                Zurück zum aktuellen Stand
+                {t('Back to the current state')}
               </Button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
@@ -416,12 +417,12 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                 value={draft}
                 readOnly={!!locked}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="# Überschrift&#10;&#10;Text in Markdown …"
+                placeholder={t('# Heading\n\nText in Markdown …')}
               />
             )}
             {mode !== 'edit' && (
               <div ref={previewRef} className="min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-[#F0EEEA] px-4 py-3">
-                {draft.trim() ? <Markdown text={draft} /> : <span className="text-[13px] text-faint">Noch leer</span>}
+                {draft.trim() ? <Markdown text={draft} /> : <span className="text-[13px] text-faint">{t('Still empty')}</span>}
               </div>
             )}
           </div>
@@ -430,17 +431,17 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
 
       <aside className="flex max-h-[40%] min-h-0 w-full flex-none flex-col gap-3 @[960px]:max-h-none @[960px]:w-[290px]">
         <div className="flex gap-[18px] border-b border-[#F0EEEA]">
-          {(['comments', 'versions'] as Side[]).map((t) => (
-            <button key={t} onClick={() => setSide(t)} className={cx('-mb-px pb-2 text-[13px]', side === t ? 'border-b-2 border-ink font-medium' : 'text-muted hover:text-ink')}>
-              {t === 'comments' ? `Kommentare${roots.length ? ` (${roots.filter((c) => !c.resolved).length})` : ''}` : 'Versionen'}
+          {(['comments', 'versions'] as Side[]).map((tab) => (
+            <button key={tab} onClick={() => setSide(tab)} className={cx('-mb-px pb-2 text-[13px]', side === tab ? 'border-b-2 border-ink font-medium' : 'text-muted hover:text-ink')}>
+              {tab === 'comments' ? (roots.length ? t('Comments ({count})', { count: roots.filter((c) => !c.resolved).length }) : t('Comments')) : t('Versions')}
             </button>
           ))}
         </div>
         {side === 'comments' && (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            {pendingQuote !== null && <NewComment quote={pendingQuote} threads={threads} onCancel={() => setPendingQuote(null)} onSave={(b, t) => void saveComment(b, t)} />}
+            {pendingQuote !== null && <NewComment quote={pendingQuote} threads={threads} onCancel={() => setPendingQuote(null)} onSave={(b, th) => void saveComment(b, th)} />}
             {pendingQuote === null && roots.length === 0 && (
-              <div className="py-2 text-[13px] leading-normal text-muted">Text im Editor oder in der Vorschau markieren und auf „Kommentieren“ klicken.</div>
+              <div className="py-2 text-[13px] leading-normal text-muted">{t('Select text in the editor or the preview and click “Comment”.')}</div>
             )}
             {roots.map((c) => (
               <CommentItem
@@ -464,17 +465,17 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                 <div key={v.id} className={cx('flex flex-col gap-1 rounded-lg px-2.5 py-2', viewVersion === v.version && 'bg-[#F3F1EC]')}>
                   <div className="flex items-center gap-2 text-[13px]">
                     <button className="font-medium hover:underline" onClick={() => setViewVersion(current ? null : v.version)}>
-                      Version {v.version}
+                      {t('Version {v}', { v: v.version })}
                     </button>
-                    {current && <span className="rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">aktuell</span>}
+                    {current && <span className="rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">{t('current')}</span>}
                     <span className="label-mono ml-auto text-xs text-muted">{agoShort(v.createdAt)}</span>
                   </div>
-                  {v.author.startsWith('restore:') && <span className="text-xs text-muted">Wiederhergestellt aus {v.author.replace('restore:v', 'Version ')}</span>}
-                  {v.author === 'link' && <span className="text-xs text-muted">Aus Link übernommen – fremder Inhalt</span>}
+                  {v.author.startsWith('restore:') && <span className="text-xs text-muted">{t('Restored from version {v}', { v: v.author.replace('restore:v', '') })}</span>}
+                  {v.author === 'link' && <span className="text-xs text-muted">{t('Taken from a link – external content')}</span>}
                   {!current && (
                     <div className="flex gap-1.5">
                       <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setViewVersion(v.version)}>
-                        Ansehen
+                        {t('View', undefined, 'verb')}
                       </Button>
                       <Button
                         size="sm"
@@ -482,9 +483,9 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                         className="h-6 px-2 text-xs"
                         disabled={!!locked}
                         onClick={async () => {
-                          const ok = await confirmDialog(`Der Inhalt von Version ${v.version} wird als neue Version gespeichert. Die aktuelle bleibt im Verlauf erhalten.`, {
-                            title: `Version ${v.version} wiederherstellen?`,
-                            confirmLabel: 'Wiederherstellen'
+                          const ok = await confirmDialog(t('The content of version {v} will be saved as a new version. The current one stays in the history.', { v: v.version }), {
+                            title: t('Restore version {v}?', { v: v.version }),
+                            confirmLabel: t('Restore')
                           })
                           if (!ok) return
                           void act('hub.docs.restore', doc.id, v.version).then((d) => {
@@ -496,7 +497,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                           })
                         }}
                       >
-                        <RotateCcw size={12} /> Wiederherstellen
+                        <RotateCcw size={12} /> {t('Restore')}
                       </Button>
                     </div>
                   )}
@@ -561,7 +562,7 @@ export function DocsView() {
   }, [list, docId])
 
   const create = async () => {
-    const d = await act('hub.docs.create', projectId, 'Neues Doc')
+    const d = await act('hub.docs.create', projectId, t('New doc'))
     if (d) {
       docs.reload()
       setDocId(d.id)
@@ -579,7 +580,7 @@ export function DocsView() {
           <h1 className="title-28">Docs</h1>
           {projects.length > 0 && <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} />}
           <Button size="sm" onClick={() => void create()} disabled={!projectId}>
-            <Plus size={13} /> Neues Doc
+            <Plus size={13} /> {t('New doc')}
           </Button>
           <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
             {docs.loading && !docs.data && <Spinner />}
@@ -602,7 +603,7 @@ export function DocsView() {
         {/* Ein einzeln geteiltes Doc (z. B. „Mit mir geteilt“) geht auch ganz ohne eigene Projekte auf */}
         {projects.length === 0 && !doc ? (
           <div className="flex-1 pt-14">
-            <Empty title="Noch keine Projekte">Docs gehören zu einem Projekt. Lege zuerst ein Projekt an.</Empty>
+            <Empty title={t('No projects yet')}>{t('Docs belong to a project. Create a project first.')}</Empty>
           </div>
         ) : doc ? (
           <DocEditor
@@ -615,7 +616,7 @@ export function DocsView() {
           />
         ) : (
           <div className="flex-1 pt-14">
-            <Empty title="Noch keine Docs in diesem Projekt">Specs, Konzepte, Notizen in Markdown – mit Versionen und Kommentaren, die du an Threads schicken kannst.</Empty>
+            <Empty title={t('No docs in this project yet')}>{t('Specs, concepts, notes in Markdown – with versions and comments you can send to threads.')}</Empty>
           </div>
         )}
       </div>

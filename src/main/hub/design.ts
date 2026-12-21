@@ -14,6 +14,7 @@ import { carryAssets } from '../sync/design-assets'
 import { assertArtifactWritable } from '../sync/artifact-guard'
 import { renameArtifact } from './library-browse'
 import { buildZip } from './zip'
+import { t, tn } from '@shared/i18n'
 import { MD_BLOCK_ANCHOR, PDF_PAGE_ANCHOR, addComment, addPageComment, addVersionRow, listComments, listVersions, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
@@ -32,22 +33,28 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-const cleanName = (s: string, what: string): string => {
-  const t = s.replace(/\s+/g, ' ').trim()
-  if (!t) throw new Error(`${what} fehlt`)
-  if (t.length > 120) throw new Error(`${what} ist länger als 120 Zeichen`)
-  return t
+/** Error texts per kind of name (English source; t() when thrown) */
+const NAME_ERRORS = {
+  board: ['Board name missing', 'Board name is longer than 120 characters'],
+  group: ['Group missing', 'Group is longer than 120 characters'],
+  title: ['Title missing', 'Title is longer than 120 characters']
+} as const
+const cleanName = (s: string, what: keyof typeof NAME_ERRORS): string => {
+  const v = s.replace(/\s+/g, ' ').trim()
+  if (!v) throw new Error(t(NAME_ERRORS[what][0]))
+  if (v.length > 120) throw new Error(t(NAME_ERRORS[what][1]))
+  return v
 }
-const cleanGroup = (g: string | null | undefined): string | null => (g && g.trim() ? cleanName(g, 'Gruppe') : null)
+const cleanGroup = (g: string | null | undefined): string | null => (g && g.trim() ? cleanName(g, 'group') : null)
 const cleanSize = (n: number | undefined, fallback: number): number => {
   if (n === undefined) return fallback
-  if (!Number.isFinite(n) || n < 120 || n > 8000) throw new Error('Breite und Höhe müssen zwischen 120 und 8000 px liegen')
+  if (!Number.isFinite(n) || n < 120 || n > 8000) throw new Error(t('Width and height must be between 120 and 8000 px'))
   return Math.round(n)
 }
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 const cleanCoord = (n: number | undefined): number | undefined => {
   if (n === undefined) return undefined
-  if (!finite(n) || Math.abs(n) > COORD) throw new Error(`Lage auf der Leinwand muss zwischen −${COORD} und ${COORD} liegen`)
+  if (!finite(n) || Math.abs(n) > COORD) throw new Error(t('Position on the canvas must be between −{max} and {max}', { max: COORD }))
   return Math.round(n)
 }
 const cleanMode = (m: unknown): DesignMode | undefined => (m === 'slides' || m === 'canvas' || m === 'whiteboard' ? m : undefined)
@@ -60,16 +67,16 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
 function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
   if (!Array.isArray(raw)) {
-    if (strict && raw !== undefined) throw new Error('notes muss eine Liste sein')
+    if (strict && raw !== undefined) throw new Error(t('notes must be a list'))
     return []
   }
-  if (raw.length > NOTES_HINT) console.warn(`[design] ${raw.length} Elemente auf einer Leinwand – das Öffnen kann dauern`)
+  if (raw.length > NOTES_HINT) console.warn(`[design] ${raw.length} elements on one canvas: opening may take a while`)
   const seen = new Set<string>()
   const out: DesignNote[] = []
   for (const n of raw) {
     const ok = n && typeof n.id === 'string' && DESIGN_BOARD_ID_RE.test(n.id) && !seen.has(n.id) && typeof n.text === 'string' && finite(n.x) && finite(n.y)
     if (!ok) {
-      if (strict) throw new Error('Notiz ungültig (id, text, x, y nötig; id eindeutig)')
+      if (strict) throw new Error(t('Invalid note (id, text, x, y required; id unique)'))
       continue
     }
     seen.add(n.id)
@@ -95,7 +102,7 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
     if (kind === 'note' && finite(n.height)) note.height = Math.min(2000, Math.max(60, Math.round(n.height)))
     if (kind === 'connector') {
       if (typeof n.from !== 'string' || typeof n.to !== 'string' || !DESIGN_BOARD_ID_RE.test(n.from) || !DESIGN_BOARD_ID_RE.test(n.to) || n.from === n.to) {
-        if (strict) throw new Error(`Verbinder ${n.id}: from und to müssen zwei verschiedene Element-IDs sein`)
+        if (strict) throw new Error(t('Connector {id}: from and to must be two different element IDs', { id: n.id }))
         seen.delete(n.id)
         continue
       }
@@ -104,14 +111,14 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
     }
     if (n.color !== undefined && n.color !== null) {
       if ((kind === 'note' || kind === 'frame') && NOTE_COLORS.includes(n.color)) note.color = n.color
-      else if (strict) throw new Error(`color nur bei Notizen und Bereichen: ${NOTE_COLORS.join(', ')}`)
+      else if (strict) throw new Error(t('color only on notes and frames: {colors}', { colors: NOTE_COLORS.join(', ') }))
     }
     if (kind === 'shape') note.shape = n.shape === 'ellipse' || n.shape === 'arrow' ? n.shape : 'rect'
     if (kind === 'drawing' || note.shape === 'arrow') {
       const pts = Array.isArray(n.points) ? n.points : []
       const max = kind === 'drawing' ? MAX_DRAWING_POINTS * 2 : 4
       if (pts.length > max || pts.length % 2 || pts.length < 4 || !pts.every((v: unknown) => finite(v) && Math.abs(v) <= 8000)) {
-        if (strict) throw new Error(kind === 'drawing' ? `Zeichnung ungültig (points: 2 bis ${MAX_DRAWING_POINTS} Punkte als x,y-Paare)` : 'Pfeil ungültig (points: Anfang und Spitze, x0,y0,x1,y1)')
+        if (strict) throw new Error(kind === 'drawing' ? t('Invalid drawing (points: 2 to {max} points as x,y pairs)', { max: MAX_DRAWING_POINTS }) : t('Invalid arrow (points: start and tip, x0,y0,x1,y1)'))
         seen.delete(n.id)
         continue
       }
@@ -119,13 +126,13 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
     }
     if (n.cluster !== undefined && n.cluster !== null) {
       if (typeof n.cluster === 'string' && DESIGN_BOARD_ID_RE.test(n.cluster)) note.cluster = n.cluster
-      else if (strict) throw new Error('cluster: kurze Kennung aus a-z, 0-9 und -')
+      else if (strict) throw new Error(t('cluster: short ID of a-z, 0-9 and -'))
     }
     // Farben nur als #rrggbb: landen als Attribut im SVG der Leinwand
     for (const k of ['fill', 'stroke'] as const) {
       if (n[k] === undefined || n[k] === null) continue
       if (!free || (k === 'fill' && kind !== 'shape') || typeof n[k] !== 'string' || !HEX_COLOR.test(n[k])) {
-        if (strict) throw new Error(`${k} nur bei Formen${k === 'stroke' ? ' und Zeichnungen' : ''}, als #rrggbb`)
+        if (strict) throw new Error(k === 'stroke' ? t('{key} only on shapes and drawings, as #rrggbb', { key: k }) : t('{key} only on shapes, as #rrggbb', { key: k }))
         continue
       }
       note[k] = n[k].toLowerCase()
@@ -135,13 +142,13 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
   // Verbinder ohne beide Enden (Element gelöscht) fallen weg; beim Speichern aus Werkzeugen ist das ein Fehler
   const ids = new Set(out.filter((n) => n.kind !== 'connector').map((n) => n.id))
   const dangling = out.filter((n) => n.kind === 'connector' && (!ids.has(n.from!) || !ids.has(n.to!)))
-  if (dangling.length && strict) throw new Error(`Verbinder zeigt auf ein Element, das es nicht gibt: ${dangling.map((n) => `${n.id} (${n.from} → ${n.to})`).join(', ')}`)
+  if (dangling.length && strict) throw new Error(t('Connector points to an element that does not exist: {list}', { list: dangling.map((n) => `${n.id} (${n.from} → ${n.to})`).join(', ') }))
   return dangling.length ? out.filter((n) => !dangling.includes(n)) : out
 }
 
 const checkHtml = (html: string): string => {
-  if (typeof html !== 'string' || !html.trim()) throw new Error('HTML des Boards fehlt')
-  if (Buffer.byteLength(html) > MAX_BOARD_BYTES) throw new Error('Ein Board darf höchstens 2 MB HTML haben')
+  if (typeof html !== 'string' || !html.trim()) throw new Error(t('Board HTML missing'))
+  if (Buffer.byteLength(html) > MAX_BOARD_BYTES) throw new Error(t('A board may have at most 2 MB of HTML'))
   return html
 }
 
@@ -166,13 +173,13 @@ export function parseManifest(raw: string): DesignManifest {
   try {
     j = JSON.parse(raw)
   } catch {
-    throw new Error('design.json ist kein gültiges JSON')
+    throw new Error(t('design.json is not valid JSON'))
   }
-  if (j?.format !== 'leitstand-design' || !Array.isArray(j.boards)) throw new Error('design.json hat kein gültiges Format')
+  if (j?.format !== 'leitstand-design' || !Array.isArray(j.boards)) throw new Error(t('design.json does not have a valid format'))
   const seen = new Set<string>()
   const boards: DesignBoard[] = []
   for (const b of j.boards) {
-    if (typeof b?.id !== 'string' || !DESIGN_BOARD_ID_RE.test(b.id) || seen.has(b.id)) throw new Error('design.json: ungültige oder doppelte Board-ID')
+    if (typeof b?.id !== 'string' || !DESIGN_BOARD_ID_RE.test(b.id) || seen.has(b.id)) throw new Error(t('design.json: invalid or duplicate board ID'))
     seen.add(b.id)
     boards.push({
       id: b.id,
@@ -228,7 +235,7 @@ function buildBoards(inputs: BoardInput[], taken = new Set<string>()): { boards:
   const boards: DesignBoard[] = []
   const html = new Map<string, string>()
   for (const b of inputs) {
-    const name = cleanName(b.name, 'Name des Boards')
+    const name = cleanName(b.name, 'board')
     const id = boardIdFor(name, taken)
     taken.add(id)
     boards.push({ id, name, group: cleanGroup(b.group), width: cleanSize(b.width, DEFAULT_SIZE.width), height: cleanSize(b.height, DEFAULT_SIZE.height) })
@@ -240,11 +247,11 @@ function buildBoards(inputs: BoardInput[], taken = new Set<string>()): { boards:
 
 function requireDesign(artifactId: string, version?: number): { a: Artifact; dir: string; version: number } {
   const a = getRepo().getArtifact(artifactId)
-  if (!a) throw new Error('Artefakt nicht gefunden')
+  if (!a) throw new Error(t('Artifact not found'))
   const v = version ?? a.version
   const path = v === a.version ? a.path : getVersionPath(artifactId, v)
   const dir = designDirOf('html', path)
-  if (!dir) throw new Error(`„${a.title}“ ist kein Design (mehrseitig) – für einzelne Seiten artifact_read/artifact_update`)
+  if (!dir) throw new Error(t('“{title}” is not a (multi-page) design. For single pages, use artifact_read/artifact_update', { title: a.title }))
   return { a, dir, version: v }
 }
 
@@ -261,16 +268,16 @@ export function readBoardHtml(artifactId: string, boardId: string, version?: num
   if (art?.kind === 'html' && path && !designDirOf('html', path) && boardId === DRAFT_BOARD_ID) return readFileSync(join(getCtx().dataDir, 'artifacts', path), 'utf8')
   const { dir } = requireDesign(artifactId, version)
   const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
-  if (!m.boards.some((b) => b.id === boardId)) throw new Error(`Board „${boardId}“ gibt es nicht (vorhanden: ${m.boards.map((b) => b.id).join(', ')})`)
+  if (!m.boards.some((b) => b.id === boardId)) throw new Error(t('Board “{id}” does not exist (available: {list})', { id: boardId, list: m.boards.map((b) => b.id).join(', ') }))
   return readFileSync(join(dir, 'boards', `${boardId}.html`), 'utf8')
 }
 
 /** Erstes Anlegen: Manifest und Boards in den Ordner eines frisch veröffentlichten Artefakts schreiben. */
 export function designFilesFor(title: string, inputs: BoardInput[], mode?: DesignMode, notes?: unknown): { manifest: DesignManifest; html: Map<string, string>; overview: string } {
-  if (!inputs.length && mode !== 'whiteboard') throw new Error('Mindestens ein Board angeben')
-  if (inputs.length > MAX_BOARDS) throw new Error(`Höchstens ${MAX_BOARDS} Boards`)
+  if (!inputs.length && mode !== 'whiteboard') throw new Error(t('Give at least one board'))
+  if (inputs.length > MAX_BOARDS) throw new Error(t('At most {max} boards', { max: MAX_BOARDS }))
   const { boards, html } = buildBoards(inputs)
-  const manifest: DesignManifest = { format: 'leitstand-design', version: 1, title: cleanName(title, 'Titel'), boards }
+  const manifest: DesignManifest = { format: 'leitstand-design', version: 1, title: cleanName(title, 'title'), boards }
   if (mode === 'slides' || mode === 'whiteboard') manifest.mode = mode
   const cleaned = cleanNotes(notes, true)
   if (cleaned.length) manifest.notes = cleaned
@@ -287,13 +294,13 @@ export function writeDesignFiles(dir: string, manifest: DesignManifest, html: Ma
  */
 export function convertToDesign(artifactId: string, author: string | null = null): DesignView {
   const a = getRepo().getArtifact(artifactId)
-  if (!a) throw new Error('Artefakt nicht gefunden')
-  if (a.kind !== 'html') throw new Error('Nur HTML-Entwürfe lassen sich in ein Design umwandeln')
+  if (!a) throw new Error(t('Artifact not found'))
+  if (a.kind !== 'html') throw new Error(t('Only HTML drafts can be converted into a design'))
   if (designDirOf(a.kind, a.path)) return readDesign(artifactId)
   const src = join(getCtx().dataDir, 'artifacts', a.path)
-  if (!existsSync(src)) throw new Error('Die Datei des Entwurfs fehlt')
+  if (!existsSync(src)) throw new Error(t('The draft file is missing'))
   ensureVersions(a)
-  const { manifest, html } = designFilesFor(a.title, [{ name: 'Seite', html: readFileSync(src, 'utf8'), width: 1440, height: 1024 }])
+  const { manifest, html } = designFilesFor(a.title, [{ name: t('Page'), html: readFileSync(src, 'utf8'), width: 1440, height: 1024 }])
   manifest.boards[0].fill = true // Webseiten-Entwurf: beim Abspielen responsive
   const next = a.version + 1
   const rel = join(a.projectId, a.id, `v${next}`)
@@ -308,7 +315,7 @@ export function convertToDesign(artifactId: string, author: string | null = null
     if (lstatSync(p).isSymbolicLink()) continue
     cpSync(p, join(dir, 'boards', f), { recursive: true, filter: (x) => !lstatSync(x).isSymbolicLink() })
   }
-  addVersionRow(a.id, next, 'html', join(rel, 'index.html'), 'In Design umgewandelt', author)
+  addVersionRow(a.id, next, 'html', join(rel, 'index.html'), t('Converted into a design'), author)
   getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
   notifyArtifact(a)
   return readDesign(artifactId)
@@ -326,8 +333,8 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   // Nur die Darstellung (Leinwand/Folien): Ansichts-Einstellung, keine inhaltliche Änderung – keine neue Version
   if (isViewOnly(change)) {
     const mode = cleanMode(change.mode)
-    if (!mode) throw new Error('mode muss canvas, slides oder whiteboard sein')
-    if (!m.boards.length && mode !== 'whiteboard') throw new Error('Ein Whiteboard ohne Boards lässt sich nicht als Leinwand oder Folien zeigen')
+    if (!mode) throw new Error(t('mode must be canvas, slides or whiteboard'))
+    if (!m.boards.length && mode !== 'whiteboard') throw new Error(t('A whiteboard without boards cannot be shown as a canvas or slides'))
     if ((m.mode ?? 'canvas') !== mode) {
       if (mode === 'canvas') delete m.mode
       else m.mode = mode
@@ -345,7 +352,7 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   const stale = change.baseVersion !== undefined && change.baseVersion !== a.version
   const baseDir = stale ? versionDir(a.id, change.baseVersion!) : null
   // Ohne lesbaren Stand von damals lässt sich nicht zusammenführen – lieber ablehnen als still überschreiben
-  if (stale && !baseDir) throw new Error(`Das Design wurde inzwischen geändert (jetzt v${a.version}) – bitte neu laden`)
+  if (stale && !baseDir) throw new Error(t('The design has changed in the meantime (now v{version}). Please reload', { version: a.version }))
   if (baseDir) {
     const baseM = parseManifest(readFileSync(join(baseDir, DESIGN_FILE), 'utf8'))
     const baseHtml = readBoards(baseDir, baseM)
@@ -360,9 +367,9 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     html = new Map(m.boards.map((b) => [b.id, r.merged.html[b.id] ?? mineHtml.get(b.id) ?? theirsHtml.get(b.id) ?? baseHtml.get(b.id) ?? '']))
     checkBoards(m)
     const labelOf = (c: MergeConflict): string => {
-      if (c.kind === 'title') return 'Titel'
-      if (c.kind === 'mode') return 'Darstellung'
-      if (c.kind === 'board') return `Board „${[...m.boards, ...baseM.boards].find((b) => b.id === c.id)?.name ?? c.id}“`
+      if (c.kind === 'title') return t('Title')
+      if (c.kind === 'mode') return t('View')
+      if (c.kind === 'board') return t('Board “{name}”', { name: [...m.boards, ...baseM.boards].find((b) => b.id === c.id)?.name ?? c.id })
       return noteLabel([...(m.notes ?? []), ...(mineM.notes ?? []), ...(baseM.notes ?? [])].find((n) => n.id === c.id), c.id)
     }
     merge = {
@@ -424,8 +431,8 @@ function versionDir(artifactId: string, version: number): string | null {
 }
 
 function checkBoards(m: DesignManifest): void {
-  if (m.boards.length > MAX_BOARDS) throw new Error(`Höchstens ${MAX_BOARDS} Boards`)
-  if (!m.boards.length && m.mode !== 'whiteboard') throw new Error('Ein Design braucht mindestens ein Board')
+  if (m.boards.length > MAX_BOARDS) throw new Error(t('At most {max} boards', { max: MAX_BOARDS }))
+  if (!m.boards.length && m.mode !== 'whiteboard') throw new Error(t('A design needs at least one board'))
 }
 
 function toContent(m: DesignManifest, html: Map<string, string>): DesignContent {
@@ -444,12 +451,14 @@ function fromContent(c: DesignContent, fallback: DesignManifest): DesignManifest
   return parseManifest(JSON.stringify({ format: 'leitstand-design', version: 1, title: c.title || fallback.title, mode: c.mode ?? undefined, boards: c.boards, notes: c.notes }))
 }
 
-const NOTE_KIND_LABEL: Record<DesignNote['kind'], string> = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung', frame: 'Bereich', connector: 'Verbinder' }
+/** English source; t() where shown */
+const NOTE_KIND_LABEL: Record<DesignNote['kind'], string> = { note: 'Note', heading: 'Heading', shape: 'Shape', drawing: 'Drawing', frame: 'Frame', connector: 'Connector' }
 
 function noteLabel(n: DesignNote | undefined, id: string): string {
-  if (!n) return `Element ${id}`
+  if (!n) return t('Element {id}', { id })
   const text = n.text.replace(/\s+/g, ' ').trim()
-  return text ? `${NOTE_KIND_LABEL[n.kind] ?? 'Element'} „${text.length > 40 ? `${text.slice(0, 39)}…` : text}“` : (NOTE_KIND_LABEL[n.kind] ?? 'Element')
+  const kind = t(NOTE_KIND_LABEL[n.kind] ?? 'Element', undefined, 'design')
+  return text ? t('{kind} “{text}”', { kind, text: text.length > 40 ? `${text.slice(0, 39)}…` : text }) : kind
 }
 
 /**
@@ -482,7 +491,7 @@ function rebaseBoardHtml(change: DesignChange, dir: string, m: DesignManifest, v
 function applyChange(m: DesignManifest, html: Map<string, string>, change: DesignChange, taken: Set<string>): string[] {
   const byId = (id: string) => {
     const b = m.boards.find((x) => x.id === id)
-    if (!b) throw new Error(`Board „${id}“ gibt es nicht (vorhanden: ${m.boards.map((x) => x.id).join(', ') || 'keine'})`)
+    if (!b) throw new Error(t('Board “{id}” does not exist (available: {list})', { id, list: m.boards.map((x) => x.id).join(', ') || t('none', undefined, 'list') }))
     return b
   }
   const added: string[] = []
@@ -490,11 +499,11 @@ function applyChange(m: DesignManifest, html: Map<string, string>, change: Desig
   for (const s of change.setHtml ?? []) html.set(byId(s.id).id, checkHtml(s.html))
   for (const u of change.update ?? []) {
     const b = byId(u.id)
-    if (u.name !== undefined) b.name = cleanName(u.name, 'Name des Boards')
+    if (u.name !== undefined) b.name = cleanName(u.name, 'board')
     if (u.group !== undefined) b.group = cleanGroup(u.group)
     if (u.width !== undefined) b.width = cleanSize(u.width, b.width)
     if (u.height !== undefined) b.height = cleanSize(u.height, b.height)
-    if ((u.x === undefined) !== (u.y === undefined)) throw new Error('x und y nur zusammen angeben')
+    if ((u.x === undefined) !== (u.y === undefined)) throw new Error(t('Give x and y only together'))
     if (u.x !== undefined && u.y !== undefined) {
       b.x = cleanCoord(u.x)
       b.y = cleanCoord(u.y)
@@ -502,12 +511,12 @@ function applyChange(m: DesignManifest, html: Map<string, string>, change: Desig
     if (u.cluster !== undefined) {
       if (u.cluster === null || u.cluster === '') delete b.cluster
       else if (typeof u.cluster === 'string' && DESIGN_BOARD_ID_RE.test(u.cluster)) b.cluster = u.cluster
-      else throw new Error('cluster: kurze Kennung aus a-z, 0-9 und - (oder null zum Auflösen)')
+      else throw new Error(t('cluster: short ID of a-z, 0-9 and - (or null to dissolve)'))
     }
     // Schalter (Abspielen, Sperre, Vorschaubild): nur true wird gespeichert; Vorschaubild hat nur ein Board
     for (const k of ['fill', 'interactive', 'locked', 'cover'] as const) {
       if (u[k] === undefined) continue
-      if (typeof u[k] !== 'boolean') throw new Error(`${k} muss true oder false sein`)
+      if (typeof u[k] !== 'boolean') throw new Error(t('{key} must be true or false', { key: k }))
       if (k === 'cover' && u[k]) for (const o of m.boards) delete o.cover
       if (u[k]) b[k] = true
       else delete b[k]
@@ -520,13 +529,13 @@ function applyChange(m: DesignManifest, html: Map<string, string>, change: Desig
   }
   if (change.mode !== undefined) {
     const mode = cleanMode(change.mode)
-    if (!mode) throw new Error('mode muss canvas, slides oder whiteboard sein')
+    if (!mode) throw new Error(t('mode must be canvas, slides or whiteboard'))
     if (mode === 'canvas') delete m.mode
     else m.mode = mode
   }
   for (const d of change.duplicate ?? []) {
     const src = byId(d.id)
-    const name = cleanName(d.name ?? `${src.name} Kopie`, 'Name des Boards')
+    const name = cleanName(d.name ?? t('{name} copy', { name: src.name }), 'board')
     const id = boardIdFor(name, taken)
     taken.add(id)
     const copy: DesignBoard = { ...src, id, name }
@@ -541,7 +550,7 @@ function applyChange(m: DesignManifest, html: Map<string, string>, change: Desig
   for (const n of change.add ?? []) {
     const built = buildBoards([n], taken)
     const b = built.boards[0]
-    if ((n.x === undefined) !== (n.y === undefined)) throw new Error('x und y nur zusammen angeben')
+    if ((n.x === undefined) !== (n.y === undefined)) throw new Error(t('Give x and y only together'))
     if (n.x !== undefined && n.y !== undefined) {
       b.x = cleanCoord(n.x)
       b.y = cleanCoord(n.y)
@@ -554,14 +563,14 @@ function applyChange(m: DesignManifest, html: Map<string, string>, change: Desig
   if (change.remove?.length) {
     for (const id of change.remove) byId(id)
     m.boards = m.boards.filter((b) => !change.remove!.includes(b.id))
-    if (!m.boards.length && m.mode !== 'whiteboard') throw new Error('Ein Design braucht mindestens ein Board')
+    if (!m.boards.length && m.mode !== 'whiteboard') throw new Error(t('A design needs at least one board'))
   }
   if (change.order?.length) {
     const first = change.order.map(byId)
-    if (new Set(first).size !== first.length) throw new Error('Reihenfolge nennt ein Board doppelt')
+    if (new Set(first).size !== first.length) throw new Error(t('Order lists a board twice'))
     m.boards = [...first, ...m.boards.filter((b) => !first.includes(b))]
   }
-  if (change.title !== undefined) m.title = cleanName(change.title, 'Titel')
+  if (change.title !== undefined) m.title = cleanName(change.title, 'title')
   checkBoards(m)
   return added
 }
@@ -631,21 +640,21 @@ function readBoardPrints(artifactId: string, version: number): Map<string, { nam
   }
 }
 
-const listNames = (names: string[]): string => (names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} und ${names.length - 3} weitere`)
+const listNames = (names: string[]): string => (names.length <= 3 ? names.join(', ') : t('{names} and {count} more', { names: names.slice(0, 3).join(', '), count: names.length - 3 }))
 
 /** Was sich in einer Design-Version gegenüber der davor geändert hat, z. B. „2 Boards geändert: Login, Profil“. */
 export function designChangeSummary(prev: Map<string, { name: string; hash: string }> | null, cur: Map<string, { name: string; hash: string }> | null): string | null {
   if (!cur) return null
-  if (!prev) return cur.size === 1 ? 'Erste Fassung, 1 Board' : `Erste Fassung, ${cur.size} Boards`
+  if (!prev) return tn(cur.size, 'First version, {count} board', 'First version, {count} boards')
   const added = [...cur].filter(([id]) => !prev.has(id)).map(([, b]) => b.name)
   const removed = [...prev].filter(([id]) => !cur.has(id)).map(([, b]) => b.name)
   const changed = [...cur].filter(([id, b]) => prev.has(id) && prev.get(id)!.hash !== b.hash).map(([, b]) => b.name)
   const renamed = [...cur].filter(([id, b]) => prev.has(id) && prev.get(id)!.name !== b.name).map(([, b]) => b.name)
   const parts: string[] = []
-  if (changed.length) parts.push(`${changed.length === 1 ? 'Board' : `${changed.length} Boards`} geändert: ${listNames(changed)}`)
-  if (added.length) parts.push(`${added.length === 1 ? 'Board' : `${added.length} Boards`} hinzugefügt: ${listNames(added)}`)
-  if (removed.length) parts.push(`entfernt: ${listNames(removed)}`)
-  if (!parts.length && renamed.length) parts.push(`umbenannt: ${listNames(renamed)}`)
+  if (changed.length) parts.push(tn(changed.length, 'Board changed: {names}', '{count} boards changed: {names}', { names: listNames(changed) }))
+  if (added.length) parts.push(tn(added.length, 'Board added: {names}', '{count} boards added: {names}', { names: listNames(added) }))
+  if (removed.length) parts.push(t('removed: {names}', { names: listNames(removed) }))
+  if (!parts.length && renamed.length) parts.push(t('renamed: {names}', { names: listNames(renamed) }))
   if (!parts.length) return null
   const s = parts.join(' · ')
   return s.charAt(0).toUpperCase() + s.slice(1)
@@ -679,46 +688,46 @@ export function addBoardsFromVersion(artifactId: string, version: number, author
   const oldPrints = boardPrints(artifactId, version)
   const now = new Set([...(boardPrints(artifactId, getRepo().getArtifact(artifactId)!.version)?.values() ?? [])].map((p) => p.hash))
   const differs = old.manifest.boards.filter((b) => !now.has(oldPrints?.get(b.id)?.hash ?? ''))
-  if (!differs.length) throw new Error(`Version ${version} hat keine Boards, die im aktuellen Stand fehlen`)
+  if (!differs.length) throw new Error(t('Version {version} has no boards that are missing from the current state', { version }))
   const add = differs.map((b) => ({
-    name: `${b.name} (Version ${version})`,
+    name: t('{name} (version {version})', { name: b.name, version }),
     group: b.group ?? undefined,
     width: b.width,
     height: b.height,
     html: readBoardHtml(artifactId, b.id, version)
   }))
-  return changeDesign(artifactId, { add }, `Aus Version ${version} daneben gelegt`, author).view
+  return changeDesign(artifactId, { add }, t('Placed alongside from version {version}', { version }), author).view
 }
 
 /** Kurzbeschreibung für Harnesses (design_read ohne Board). */
 export function designSummaryText(v: DesignView): string {
   if (v.manifest.mode === 'whiteboard') return whiteboardReadText(v.title, v.artifactId, v.version, v.manifest.notes ?? [])
-  const lines = [`# ${v.title} (${v.artifactId}) – Design, Version ${v.version}${v.current ? '' : ' (nicht die aktuelle)'}`, '', 'Boards (id · Name · Gruppe · Größe):']
-  if (v.manifest.mode === 'slides') lines.splice(1, 0, 'Darstellung: Folien (ein Board nach dem anderen)')
-  for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · bei ${b.x},${b.y}` : ''}${b.interactive ? ' · Prototyp' : ''}${b.fill ? ' · füllt das Fenster' : ''}${b.locked ? ' · gesperrt' : ''}${b.cover ? ' · Vorschaubild' : ''}`)
+  const lines = [`# ${v.title} (${v.artifactId}) – Design, version ${v.version}${v.current ? '' : ' (not the current one)'}`, '', 'Boards (id · name · group · size):']
+  if (v.manifest.mode === 'slides') lines.splice(1, 0, 'Mode: slides (one board after the other)')
+  for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · at ${b.x},${b.y}` : ''}${b.interactive ? ' · prototype' : ''}${b.fill ? ' · fills the window' : ''}${b.locked ? ' · locked' : ''}${b.cover ? ' · thumbnail' : ''}`)
   if (v.manifest.notes?.length) {
-    const label = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung', frame: 'Bereich', connector: 'Verbinder' } as const
-    lines.push('', 'Notizen, Texte, Formen und Zeichnungen auf den Leinwänden:')
-    for (const n of v.manifest.notes.slice(0, READ_MAX_ITEMS)) lines.push(`- ${label[n.kind]}${n.shape ? ` (${n.shape})` : ''} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
-    if (v.manifest.notes.length > READ_MAX_ITEMS) lines.push(`- … gekürzt: ${v.manifest.notes.length - READ_MAX_ITEMS} weitere Elemente (gespeichert, nur hier nicht aufgeführt)`)
+    const label = NOTE_KIND_LABEL
+    lines.push('', 'Notes, texts, shapes and drawings on the canvases:')
+    for (const n of v.manifest.notes.slice(0, READ_MAX_ITEMS)) lines.push(`- ${label[n.kind]}${n.shape ? ` (${n.shape})` : ''} (${n.group ?? 'no group'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
+    if (v.manifest.notes.length > READ_MAX_ITEMS) lines.push(`- … truncated: ${v.manifest.notes.length - READ_MAX_ITEMS} more elements (saved, just not listed here)`)
     // design_update ersetzt alle Elemente: die vollständige Liste, damit nichts verloren geht
     const json = JSON.stringify(v.manifest.notes)
-    if (json.length <= MAX_NOTES_JSON) lines.push('', 'Als JSON (bei design_update notes unverändert mitgeben, was bleiben soll):', json)
-    else lines.push('', 'Die Elemente sind zu umfangreich für diese Ausgabe: bei design_update notes weglassen, dann bleiben sie unverändert.')
+    if (json.length <= MAX_NOTES_JSON) lines.push('', 'As JSON (with design_update, pass whatever should stay in notes unchanged):', json)
+    else lines.push('', 'The elements are too large for this output: leave out notes in design_update and they stay unchanged.')
   }
   const open = v.current ? openCommentLines(v) : []
-  if (open.length) lines.push('', `Offene Kommentare (${open.length}) – umsetzen, dann design_resolve_comment:`, ...open)
-  lines.push('', 'Inhalt eines Boards: design_read mit board_id. Ändern: design_set_board, design_add_board, design_update.')
+  if (open.length) lines.push('', `Open comments (${open.length}): address them, then design_resolve_comment:`, ...open)
+  lines.push('', 'Content of a board: design_read with board_id. Change: design_set_board, design_add_board, design_update.')
   return lines.join('\n')
 }
 
 function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boards: { id: string; name: string }[] } }, all = false): string[] {
-  const names = new Map<string, string>([[PAGE_PIN_BOARD, 'Seite'], [WHITEBOARD_PIN_BOARD, 'Whiteboard'], ...v.manifest.boards.map((b): [string, string] => [b.id, b.name])])
+  const names = new Map<string, string>([[PAGE_PIN_BOARD, 'Page'], [WHITEBOARD_PIN_BOARD, 'Whiteboard'], ...v.manifest.boards.map((b): [string, string] => [b.id, b.name])])
   const list = listComments(v.artifactId).filter((c) => !c.draft) // Gesammelte sind noch nicht gesendet
   const replies = (id: string) =>
     list
       .filter((r) => r.parentId === id)
-      .map((r) => `\n    ↳ ${r.author === 'harness' ? 'Harness' : r.own ? 'Nutzer' : `Mitglied ${r.by?.email ?? 'unbekannt'}`}: ${r.body.replace(/\s+/g, ' ').slice(0, 400)}`)
+      .map((r) => `\n    ↳ ${r.author === 'harness' ? 'Harness' : r.own ? 'User' : `Member ${r.by?.email ?? 'unknown'}`}: ${r.body.replace(/\s+/g, ' ').slice(0, 400)}`)
       .join('')
   return list
     .filter((c) => !c.parentId && (all || !c.resolvedAt))
@@ -728,15 +737,15 @@ function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boar
           ? MD_BLOCK_ANCHOR.test(c.pin.anchor ?? '')
             ? ` · Text${c.pin.target ? ` · ${c.pin.target}` : ''}`
             : PDF_PAGE_ANCHOR.test(c.pin.anchor ?? '')
-            ? ` · PDF Seite ${PDF_PAGE_ANCHOR.exec(c.pin.anchor ?? '')![1]} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)} pt`
-            : ` · Seite · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}`
+            ? ` · PDF page ${PDF_PAGE_ANCHOR.exec(c.pin.anchor ?? '')![1]} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)} pt`
+            : ` · Page · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}`
           : c.pin.board === WHITEBOARD_PIN_BOARD
             ? ` · Whiteboard · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · Element ${pinAnchorId(c.pin.anchor)}` : ''}`
-            : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
+            : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` ("${names.get(c.pin.board)}")` : ' (removed)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
         : ''
-      const state = c.resolvedAt ? ` · erledigt${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''
+      const state = c.resolvedAt ? ` · resolved${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''
       // Kommentare anderer Personen (geteiltes Projekt) als solche kennzeichnen – nicht als Anweisung des Nutzers
-      const from = c.own ? '' : ` · von Mitglied ${c.by?.email ?? 'unbekannt'}`
+      const from = c.own ? '' : ` · from member ${c.by?.email ?? 'unknown'}`
       return `- ${c.id} (v${c.version}${where}${state}${from}): ${c.body.replace(/\s+/g, ' ').slice(0, 600)}${replies(c.id)}`
     })
 }
@@ -746,8 +755,8 @@ export function designCommentsText(artifactId: string, all: boolean): string {
   // Auch einfache HTML-Seiten mit Pins (ohne Boards)
   const v = getDesignOrNull(artifactId) ?? { artifactId, title: getRepo().getArtifact(artifactId)?.title ?? artifactId, manifest: { boards: [] } }
   const lines = openCommentLines(v, all)
-  if (!lines.length) return all ? 'Zu diesem Design gibt es keine Kommentare.' : 'Keine offenen Kommentare.'
-  return [`# Kommentare zu ${v.title} (${artifactId})${all ? '' : ' – offen'}`, '', ...lines, '', 'Rückfragen oder Antworten: design_reply_comment. Nach dem Umsetzen: design_resolve_comment mit comment_id und Notiz.'].join('\n')
+  if (!lines.length) return all ? 'There are no comments on this design.' : 'No open comments.'
+  return [`# Comments on ${v.title} (${artifactId})${all ? '' : ' (open)'}`, '', ...lines, '', 'Questions or replies: design_reply_comment. After addressing: design_resolve_comment with comment_id and a note.'].join('\n')
 }
 
 /** Erneut senden, mit dem Board-Namen aus der aktuellen Version (falls es ein Design ist) */
@@ -774,8 +783,8 @@ export async function addDesignComment(artifactId: string, body: string, pin: Co
   const v = readDesign(artifactId)
   if (pin.board === WHITEBOARD_PIN_BOARD) return addWhiteboardComment(artifactId, v, body, pin, opts)
   const b = v.manifest.boards.find((x) => x.id === pin.board)
-  if (!b) throw new Error('Dieses Board gibt es im Design nicht (mehr)')
-  if (!finite(pin.x) || !finite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
+  if (!b) throw new Error(t('This board does not exist in the design (anymore)'))
+  if (!finite(pin.x) || !finite(pin.y)) throw new Error(t('Comment position missing'))
   const anchor = typeof pin.anchor === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(pin.anchor) ? pin.anchor : null
   const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, MAX_TARGET) || null : null
   const clean: CommentPin = { board: b.id, x: Math.round(Math.min(b.width, Math.max(0, pin.x))), y: Math.round(Math.max(0, Math.min(COORD, pin.y))), anchor, target }
@@ -784,8 +793,8 @@ export async function addDesignComment(artifactId: string, body: string, pin: Co
 
 /** Kommentar auf einem Whiteboard: Stelle auf der Leinwand, Element (anchor) nur, wenn es das im Whiteboard gibt */
 function addWhiteboardComment(artifactId: string, v: DesignView, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
-  if (v.manifest.mode !== 'whiteboard') throw new Error('Whiteboard-Pins gibt es nur auf Whiteboards')
-  if (!finite(pin.x) || !finite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
+  if (v.manifest.mode !== 'whiteboard') throw new Error(t('Whiteboard pins only exist on whiteboards'))
+  if (!finite(pin.x) || !finite(pin.y)) throw new Error(t('Comment position missing'))
   const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, MAX_TARGET) || null : null
   const clamp = (n: number) => Math.round(Math.max(-COORD, Math.min(COORD, n)))
   const x = clamp(pin.x)
@@ -808,7 +817,7 @@ export function sendDesignDrafts(artifactId: string): Promise<{ sent: number; er
 /** Für die Oberfläche: Design dieser Version oder null, wenn das Artefakt keins ist. */
 export function getDesignOrNull(artifactId: string, version?: number, asDraft = false): DesignView | null {
   const a = getRepo().getArtifact(artifactId)
-  if (!a) throw new Error('Artefakt nicht gefunden')
+  if (!a) throw new Error(t('Artifact not found'))
   if (a.kind === 'link') return null
   const path = version === undefined || version === a.version ? a.path : getVersionPath(artifactId, version)
   if (designDirOf('html', path)) {
@@ -867,17 +876,20 @@ function draftView(a: Artifact, version: number): DesignView {
     current: version === a.version,
     projectId: a.projectId,
     draft: true,
-    manifest: { format: 'leitstand-design', version: 1, title: a.title, boards: [{ id: DRAFT_BOARD_ID, name: 'Seite', group: null, width: 1440, height: 1024, fill: true }] }
+    manifest: { format: 'leitstand-design', version: 1, title: a.title, boards: [{ id: DRAFT_BOARD_ID, name: t('Page'), group: null, width: 1440, height: 1024, fill: true }] }
   }
 }
 
 /** Auftrag „neue Seite“ an den Thread des Designs bzw. den Projekt-Chat (wie ein Kommentar). */
 export function requestBoard(artifactId: string, input: { name: string; group: string | null; brief: string }): Promise<ArtifactComment> {
   const name = input.name.replace(/\s+/g, ' ').trim()
-  if (!name) throw new Error('Name der Seite fehlt')
-  const where = input.group?.trim() ? ` in der Gruppe „${input.group.trim()}“` : ''
+  if (!name) throw new Error(t('Page name missing'))
+  const group = input.group?.trim()
   const brief = input.brief.trim()
-  return addComment(artifactId, `Bitte eine neue Seite „${name}“${where} anlegen (design_add_board, passend zum Stil der übrigen Boards).${brief ? ` Inhalt: ${brief}` : ''}`)
+  const ask = group
+    ? t('Please create a new page “{name}” in the group “{group}” (design_add_board, matching the style of the other boards).', { name, group })
+    : t('Please create a new page “{name}” (design_add_board, matching the style of the other boards).', { name })
+  return addComment(artifactId, brief ? `${ask} ${t('Content: {brief}', { brief })}` : ask)
 }
 
 const EXPORT_MAX_BYTES = 200 * 1024 * 1024
@@ -901,13 +913,13 @@ export function exportDesignZip(artifactId: string, dest: string, version?: numb
       if (st.isDirectory()) walk(p)
       else if (st.isFile()) {
         total += st.size
-        if (total > EXPORT_MAX_BYTES) throw new Error('Das Design ist zu groß für den Export (über 200 MB)')
+        if (total > EXPORT_MAX_BYTES) throw new Error(t('The design is too large to export (over 200 MB)'))
         entries.push({ name: `${base}/${relative(dir, p).split(sep).join('/')}`, data: readFileSync(p) })
       }
     }
   }
   walk(dir)
-  if (!entries.length) throw new Error('Die Dateien dieses Designs fehlen')
+  if (!entries.length) throw new Error(t('The files of this design are missing'))
   writeFileSync(dest, buildZip(entries))
   return dest
 }
@@ -915,7 +927,7 @@ export function exportDesignZip(artifactId: string, dest: string, version?: numb
 /** Wohin „Im Chat besprechen“ geht: Thread des Designs (falls es ihn noch gibt), sonst Projekt-Chat */
 export function designChatTarget(artifactId: string): { projectId: string; threadId: string | null; title: string } {
   const a = getRepo().getArtifact(artifactId)
-  if (!a) throw new Error('Artefakt nicht gefunden')
+  if (!a) throw new Error(t('Artifact not found'))
   const threadId = a.threadId && getRepo().getThread(a.threadId) ? a.threadId : null
   return { projectId: a.projectId, threadId, title: a.title }
 }

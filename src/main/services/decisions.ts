@@ -36,7 +36,7 @@ export function answerDecision(decisionId: string, answer: string): Decision {
   const repo = getRepo()
   // Nur offene Karten: eine abgebrochene oder schon beantwortete Karte bleibt, wie sie ist (kein Event, keine Hooks)
   const before = repo.getDecision(decisionId)
-  if (!before) throw new Error(`Entscheidung ${decisionId} nicht gefunden`)
+  if (!before) throw new Error(`Decision ${decisionId} not found`)
   if (before.status !== 'open') return before
   const d = repo.answerDecision(decisionId, answer)
   repo.addEvent('decision.answered', { decisionId, answer }, d.projectId, d.threadId)

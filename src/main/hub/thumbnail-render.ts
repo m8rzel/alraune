@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
+import { t } from '@shared/i18n'
 import { getRepo } from '../context'
 import { changedBoard, readDesign } from './design'
 import { designDirOf, readArtifactText } from './library'
@@ -133,7 +134,7 @@ async function capture(url: string, width: number, height: number, dest: string,
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.webContents.setAudioMuted(true)
     let timer: ReturnType<typeof setTimeout> | undefined
-    const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error('Vorschau lädt nicht rechtzeitig')), 15_000)))
+    const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error(t('Preview does not load in time'))), 15_000)))
     try {
       // Hülle: warten, bis die Seite im iframe geladen hat (Titel „__ready“); sonst wäre das Bild leer
       const ready = javascript

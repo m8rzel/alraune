@@ -67,7 +67,7 @@ export class RoutingBrowserDriver implements BrowserDriver {
 
   private need(key: string): ShutdownableDriver {
     const c = this.current(key)
-    if (!c) throw new Error('Kein Browser-Fenster offen. Zuerst browser_open aufrufen.')
+    if (!c) throw new Error('No browser window open. Call browser_open first.')
     return c.d
   }
 

@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import type { RuntimeConsent, RuntimeLogEntry } from '@shared/api/runtime'
 import { getCtx } from '../context'
 import { secretCipher } from '../hub/connectors'
+import { t } from '@shared/i18n'
 
 const ID_RE = /^[\w-]{1,80}$/
 const MAX_LOG_BYTES = 256 * 1024
@@ -18,7 +19,7 @@ export const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 const root = () => join(getCtx().dataDir, 'runtime')
 function safeId(id: string): string {
-  if (!ID_RE.test(id)) throw new Error('Ungültige Artefakt-Kennung')
+  if (!ID_RE.test(id)) throw new Error(t('Invalid artifact ID'))
   return id
 }
 

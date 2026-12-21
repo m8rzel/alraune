@@ -22,7 +22,7 @@ export function initContext(opts: { dataDir: string; deviceName: string }): AppC
 }
 
 export function getCtx(): AppContext {
-  if (!ctx) throw new Error('Kontext nicht initialisiert')
+  if (!ctx) throw new Error('Context not initialized')
   return ctx
 }
 export const getRepo = () => getCtx().repo

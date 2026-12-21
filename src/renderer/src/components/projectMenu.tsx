@@ -1,5 +1,6 @@
 // Gemeinsames Projektmenü (Rechtsklick, „···“ in Seitenleiste, Karten und Projektkopf) mit Kürzeln wie claude.ai.
 import { Archive, ArchiveRestore, Download, Eye, EyeOff, FolderOpen, ListOrdered, Pencil, Pin, PinOff, Settings, Trash2 } from 'lucide-react'
+import { t } from '@shared/i18n'
 import type { Project } from '@shared/types'
 import { act, invoke } from '../lib/api'
 import { getPref, PREF, setPref } from '../lib/prefs'
@@ -30,58 +31,58 @@ export async function setArchived(p: Project, archived: boolean, reload: () => v
   if (!res) return
   reload()
   if (archived)
-    toast.withAction(`„${p.name}“ archiviert`, 'Rückgängig', () => {
+    toast.withAction(t('“{name}” archived', { name: p.name }), t('Undo'), () => {
       void act('projects.update', p.id, { archived: false }).then(() => reload())
     })
-  else toast.success(`„${p.name}“ wiederhergestellt`)
+  else toast.success(t('“{name}” restored', { name: p.name }))
 }
 
 export function projectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
   const unread = isProjectMarkedUnread(p.id) || !!ctx.threadsUnread
   return [
     {
-      label: p.pinned ? 'Loslösen' : 'Anheften',
+      label: p.pinned ? t('Unpin') : t('Pin'),
       icon: p.pinned ? <PinOff size={15} /> : <Pin size={15} />,
       shortcut: 'P',
       onSelect: () => void act('projects.update', p.id, { pinned: !p.pinned }).then((r) => r && ctx.reloadProjects())
     },
     {
-      label: unread ? 'Als gelesen markieren' : 'Als ungelesen markieren',
+      label: unread ? t('Mark as read') : t('Mark as unread'),
       icon: unread ? <Eye size={15} /> : <EyeOff size={15} />,
       shortcut: 'U',
       onSelect: () => {
         if (unread) {
           setUnread(p.id, false)
           if (ctx.threadsUnread)
-            void invoke('threads.list', p.id).then((list) => Promise.all(list.filter((t) => t.unread).map((t) => invoke('threads.markRead', t.id))))
+            void invoke('threads.list', p.id).then((list) => Promise.all(list.filter((th) => th.unread).map((th) => invoke('threads.markRead', th.id))))
         } else setUnread(p.id, true)
       }
     },
-    { label: 'Umbenennen', icon: <Pencil size={15} />, shortcut: 'R', onSelect: () => ctx.setDialog({ kind: 'renameProject', projectId: p.id }) },
+    { label: t('Rename'), icon: <Pencil size={15} />, shortcut: 'R', onSelect: () => ctx.setDialog({ kind: 'renameProject', projectId: p.id }) },
     {
-      label: 'Neu anordnen',
+      label: t('Reorder'),
       icon: <ListOrdered size={15} />,
-      disabled: p.pinned ? false : 'Nur angepinnte Projekte haben eine eigene Reihenfolge',
+      disabled: p.pinned ? false : t('Only pinned projects have their own order'),
       onSelect: () => ctx.setDialog({ kind: 'reorderProjects' })
     },
-    { label: 'Einstellungen', icon: <Settings size={15} />, shortcut: 'S', onSelect: () => ctx.setDialog({ kind: 'projectSettings', projectId: p.id }) },
+    { label: t('Settings'), icon: <Settings size={15} />, shortcut: 'S', onSelect: () => ctx.setDialog({ kind: 'projectSettings', projectId: p.id }) },
     {
-      label: 'Im Finder zeigen',
+      label: t('Show in Finder'),
       icon: <FolderOpen size={15} />,
-      onSelect: () => void invoke('ui.openFolder', p.path).then((ok) => !ok && toast.error('Ordner nicht gefunden: ' + p.path))
+      onSelect: () => void invoke('ui.openFolder', p.path).then((ok) => !ok && toast.error(t('Folder not found: {path}', { path: p.path })))
     },
     {
-      label: 'Als ZIP herunterladen',
+      label: t('Download as ZIP'),
       icon: <Download size={15} />,
-      onSelect: () => void act('hub.projects.downloadZip', p.id).then((path) => path && toast.success('Alle Artefakte des Projekts als ZIP gespeichert'))
+      onSelect: () => void act('hub.projects.downloadZip', p.id).then((path) => path && toast.success(t('All of the project’s artifacts saved as a ZIP')))
     },
     {
-      label: p.archived ? 'Wiederherstellen' : 'Archivieren',
+      label: p.archived ? t('Restore') : t('Archive'),
       icon: p.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />,
       shortcut: 'A',
       onSelect: () => void setArchived(p, !p.archived, ctx.reloadProjects)
     },
     { kind: 'separator' },
-    { label: 'Löschen', icon: <Trash2 size={15} />, danger: true, onSelect: () => ctx.setDialog({ kind: 'deleteProject', projectId: p.id }) }
+    { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => ctx.setDialog({ kind: 'deleteProject', projectId: p.id }) }
   ]
 }

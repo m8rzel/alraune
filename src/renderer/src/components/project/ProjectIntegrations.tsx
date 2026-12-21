@@ -9,6 +9,7 @@ import { cx } from '../../lib/format'
 import { RepoPicker } from '../github/RepoPicker'
 import { BrandSvg } from '../HarnessLogo'
 import { Button, Spinner, Switch } from '../ui'
+import { t, tn } from '@shared/i18n'
 
 export function ProjectGithub({ project }: { project: Project }) {
   const local = project.location === 'local'
@@ -16,11 +17,11 @@ export function ProjectGithub({ project }: { project: Project }) {
   const [choosing, setChoosing] = useState(false)
   const [repo, setRepo] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  if (!local) return <p className="m-0 text-[13px] text-muted">GitHub-Anbindung geht bisher nur für Projekte auf diesem Mac.</p>
+  if (!local) return <p className="m-0 text-[13px] text-muted">{t('Connecting GitHub only works for projects on this Mac so far.')}</p>
   if (binding.loading && !binding.data)
     return (
       <div className="flex items-center gap-2 text-[13px] text-muted">
-        <Spinner /> Prüfe …
+        <Spinner /> {t('Checking …')}
       </div>
     )
   const b = binding.data
@@ -34,19 +35,19 @@ export function ProjectGithub({ project }: { project: Project }) {
         </span>
         {b.remote.nameWithOwner && (
           <a className="flex items-center gap-1 text-xs text-muted hover:text-ink" href={`https://github.com/${b.remote.nameWithOwner}`} target="_blank" rel="noreferrer">
-            Öffnen <ExternalLink size={12} />
+            {t('Open')} <ExternalLink size={12} />
           </a>
         )}
       </div>
     )
   }
-  if (!b?.isRepo) return <p className="m-0 text-[13px] text-muted">Der Arbeitsordner ist kein Git-Repo. Neue Projekte lassen sich unter „Neues Projekt → Von GitHub“ direkt klonen.</p>
+  if (!b?.isRepo) return <p className="m-0 text-[13px] text-muted">{t('The working folder is not a Git repo. New projects can be cloned directly under “New project → From GitHub”.')}</p>
   if (!choosing)
     return (
       <div className="flex items-center gap-3">
-        <span className="flex-1 text-[13px] text-text2">Noch nicht mit GitHub verbunden. Pull Requests der Threads brauchen ein GitHub-Repo.</span>
+        <span className="flex-1 text-[13px] text-text2">{t('Not connected to GitHub yet. Pull requests from threads need a GitHub repo.')}</span>
         <Button type="button" onClick={() => setChoosing(true)}>
-          <BrandSvg id="github" size={14} /> Verbinden
+          <BrandSvg id="github" size={14} /> {t('Connect')}
         </Button>
       </div>
     )
@@ -56,7 +57,7 @@ export function ProjectGithub({ project }: { project: Project }) {
     const res = await act('github.bind', project.id, repo)
     setBusy(false)
     if (res) {
-      toast.success(`Mit ${repo} verbunden – nichts wurde gepusht`)
+      toast.success(t('Connected to {repo} – nothing was pushed', { repo }))
       setChoosing(false)
       binding.reload()
     }
@@ -65,12 +66,12 @@ export function ProjectGithub({ project }: { project: Project }) {
     <div className="flex flex-col gap-2">
       <RepoPicker selected={repo} onSelect={(r) => setRepo(r.nameWithOwner)} maxHeight={220} />
       <div className="flex items-center gap-2">
-        <span className="flex-1 text-xs text-muted">Trägt das Repo nur lokal als Remote ein und prüft, dass die Geschichte zusammenpasst. Es wird nichts gepusht.</span>
+        <span className="flex-1 text-xs text-muted">{t('Only adds the repo as a local remote and checks that the history matches. Nothing is pushed.')}</span>
         <Button type="button" variant="ghost" onClick={() => setChoosing(false)}>
-          Abbrechen
+          {t('Cancel')}
         </Button>
         <Button type="button" variant="primary" disabled={!repo || busy} onClick={bind}>
-          {busy ? 'Verbinde …' : 'Verbinden'}
+          {busy ? t('Connecting …') : t('Connect')}
         </Button>
       </div>
     </div>
@@ -91,16 +92,16 @@ export function ProjectConnectors({ projectId, onManage, hideManage, onChanged }
   if (list.loading && !list.data)
     return (
       <div className="flex items-center gap-2 text-[13px] text-muted">
-        <Spinner /> Lade Connectors …
+        <Spinner /> {t('Loading connectors …')}
       </div>
     )
   const rows = list.data ?? []
   if (!rows.length)
     return (
       <div className="flex items-center gap-3 text-[13px] text-text2">
-        <span className="flex-1">Noch keine Connectors (MCP-Server) eingerichtet.</span>
+        <span className="flex-1">{t('No connectors (MCP servers) set up yet.')}</span>
         <Button type="button" onClick={manage}>
-          <Plug size={14} /> Connectors einrichten
+          <Plug size={14} /> {t('Set up connectors')}
         </Button>
       </div>
     )
@@ -119,29 +120,31 @@ export function ProjectConnectors({ projectId, onManage, hideManage, onChanged }
         {rows.map(({ connector: c, inProject }) => (
           <div key={c.id} className="flex items-center gap-2.5 border-b border-line-soft px-3 py-2 last:border-b-0">
             <span
-              title={c.status === 'ok' ? 'Verbunden' : c.status === 'error' ? (c.statusDetail ?? 'Fehler') : 'Noch nicht geprüft'}
+              title={c.status === 'ok' ? t('Connected') : c.status === 'error' ? (c.statusDetail ?? t('Error')) : t('Not checked yet')}
               className={cx('h-[7px] w-[7px] flex-none rounded-full', c.status === 'ok' ? 'bg-[#2E7D57]' : c.status === 'error' ? 'bg-danger' : 'bg-faint')}
             />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate font-mono text-[13px]">{c.name}</span>
               <span className="truncate text-xs text-muted">
-                {!c.enabled ? 'Global ausgeschaltet' : c.scope === 'only' ? 'Nur in ausgewählten Projekten' : 'In allen Projekten'}
-                {c.tools.length ? ` · ${c.tools.length} Werkzeuge` : ''}
+                {!c.enabled ? t('Turned off globally') : c.scope === 'only' ? t('Only in selected projects') : t('In all projects')}
+                {c.tools.length ? ` · ${tn(c.tools.length, '{count} tool', '{count} tools')}` : ''}
               </span>
             </span>
             {c.enabled ? (
-              <Switch checked={inProject} onChange={(v) => void (busy ? undefined : toggle(c.id, v))} label={`${c.name} in diesem Projekt`} />
+              <Switch checked={inProject} onChange={(v) => void (busy ? undefined : toggle(c.id, v))} label={t('{name} in this project', { name: c.name })} />
             ) : (
-              <span className="text-xs text-muted" title="Unter „Connectors“ einschalten">aus</span>
+              <span className="text-xs text-muted" title={t('Turn on under “Connectors”')}>
+                {t('off')}
+              </span>
             )}
           </div>
         ))}
       </div>
       <div className="flex items-center gap-2 text-xs text-muted">
-        <span className="flex-1">Gilt ab dem nächsten Lauf eines Threads. MCP-Server aus den eigenen CLI-Konfigurationen (z. B. ~/.claude.json) laden die Harnesses weiterhin selbst.</span>
+        <span className="flex-1">{t('Applies from a thread’s next run. MCP servers from your own CLI configurations (e.g. ~/.claude.json) are still loaded by the harnesses themselves.')}</span>
         {!hideManage && (
           <button type="button" className="underline hover:text-ink" onClick={manage}>
-            Verwalten
+            {t('Manage')}
           </button>
         )}
       </div>

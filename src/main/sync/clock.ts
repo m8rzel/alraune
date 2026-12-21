@@ -5,6 +5,7 @@
 //
 // Testschalter: in Test-Instanzen (LEITSTAND_TEST=1) verschiebt LEITSTAND_TEST_CLOCK_OFFSET_MS die Uhr des Abgleichs
 // (Gerät geht vor/nach), ohne die Systemuhr anzufassen.
+import { t, tn } from '@shared/i18n'
 
 /** Zeitpunkte, die weiter als das in der Zukunft liegen, sind Unsinn (kaputte Uhr, Fälschung) und zählen als jetzt */
 export const FUTURE_LIMIT_MS = 400 * 86_400_000
@@ -58,6 +59,8 @@ export function skewFromDateHeader(header: string | null, sentAt: number, receiv
 export function clockHint(skewMs: number | null): string {
   if (skewMs === null || Math.abs(skewMs) < CLOCK_SKEW_WARN_MS) return ''
   const h = Math.abs(skewMs) / 3_600_000
-  const amount = h >= 48 ? `${Math.round(h / 24)} Tage` : h >= 1.5 ? `${Math.round(h)} Stunden` : `${Math.max(5, Math.round(h * 60))} Minuten`
-  return ` – die Uhr dieses Geräts geht etwa ${amount} ${skewMs > 0 ? 'vor' : 'nach'}; bitte Datum und Uhrzeit prüfen`
+  const amount = h >= 48 ? tn(Math.round(h / 24), '{count} day', '{count} days') : h >= 1.5 ? tn(Math.round(h), '{count} hour', '{count} hours') : tn(Math.max(5, Math.round(h * 60)), '{count} minute', '{count} minutes')
+  return skewMs > 0
+    ? t(" – this device's clock is about {amount} fast; please check the date and time", { amount })
+    : t(" – this device's clock is about {amount} slow; please check the date and time", { amount })
 }

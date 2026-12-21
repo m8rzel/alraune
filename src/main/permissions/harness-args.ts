@@ -8,6 +8,7 @@ import { serverPolicy, splitMcpToolName, type ServerPolicy } from '@shared/conne
 import { levelOf } from './levels'
 import { isBlanketProgram, isNetworkCommand, isSimpleCommand, lexWords, normCmd, resolveProgram } from './rules'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t as tr } from '@shared/i18n'
 
 /** Stufe „Frei“ ohne jede Sperre (keine abgelehnten Muster/Werkzeuge, Netzwerk nicht „ablehnen“)? Dann darf die CLI alles selbst. */
 export function isUnrestrictedFree(perms: ProjectPermissions): boolean {
@@ -263,9 +264,9 @@ export function geminiReadonlyPolicy(perms: ProjectPermissions | null): string |
   const rule = (regex: string, decision: string, priority: number, msg?: string) =>
     ['[[rule]]', 'toolName = "run_shell_command"', `commandRegex = ${JSON.stringify(regex)}`, `decision = "${decision}"`, `priority = ${priority}`, ...(msg ? [`denyMessage = ${JSON.stringify(msg)}`] : []), ''].join('\n')
   return [
-    `# ${PRODUCT_NAME}: lesende Befehle ohne Rückfrage (Stufe „Frei im Arbeitsordner“); Inhalte nur im Arbeitsordner`,
+    `# ${PRODUCT_NAME}: read-only commands without asking (level "Unrestricted in the working folder"); contents only in the working folder`,
     rule(geminiReadonlyAllowRegex(), 'allow', 500),
-    rule(geminiReadonlyDenyRegex(), 'deny', 600, `${PRODUCT_NAME}: In dieser Stufe nur Pfade relativ zum Arbeitsordner verwenden (kein /…, ~ oder ..). Absolute Pfade, auch innerhalb des Arbeitsordners, werden abgelehnt.`)
+    rule(geminiReadonlyDenyRegex(), 'deny', 600, `${PRODUCT_NAME}: At this level, only use paths relative to the working folder (no /…, ~ or ..). Absolute paths, even inside the working folder, are rejected.`)
   ].join('\n')
 }
 
@@ -410,14 +411,14 @@ export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): H
   const runners = projectCodeRunners(perms)
   if (runners.length)
     e.notEnforced.push(
-      `${runners.map((r) => `„${r}“`).join(', ')} läuft ohne Rückfrage und führt dabei beliebigen Projektcode aus (Skripte in package.json, Tests, Makefile) – Änderungen an diesen Dateien im Arbeitsordner werden nicht eigens gefragt (außer Skript-Änderungen in package.json bei Claude Code/OpenCode)`
+      tr('{commands} runs without asking and executes arbitrary project code (scripts in package.json, tests, Makefile) – changes to these files in the working folder are not asked separately (except script changes in package.json for Claude Code/OpenCode)', { commands: runners.map((r) => tr('“{command}”', { command: r })).join(', ') })
     )
   const anyPath = perms.autoAllow.filter((p) =>
     ['mkdir', 'touch'].includes(resolveProgram(normCmd(p).split(/\s+/)[0].replace(/:.*$/, '')).name)
   )
   if (anyPath.length)
     e.notEnforced.push(
-      `${anyPath.map((r) => `„${r}“`).join(', ')} ist ohne Rückfrage erlaubt – für jeden Pfad, auch außerhalb des Projekts und der erlaubten Ordner`
+      tr('{commands} is allowed without asking – for every path, also outside the project and the allowed folders', { commands: anyPath.map((r) => tr('“{command}”', { command: r })).join(', ') })
     )
   return e
 }
@@ -425,48 +426,48 @@ export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): H
 /** Was die Stufe „Frei“ bzw. „Frei im Arbeitsordner“ je Harness bedeutet (für die Rechte-Übersicht). */
 function levelNotes(harness: HarnessId, perms: ProjectPermissions): { enforced: string[]; notEnforced: string[] } {
   const free = levelOf(perms) === 'free'
-  const opaque = `Inhalt von python -c, node -e, Skripten u. ä. wird nur grob nach Heikel-Wörtern durchsucht – was ein Skript selbst tut, prüft ${PRODUCT_NAME} nicht. Rekursives Lesen über einem Elternordner (grep -r … ~, tar … ~) erfasst auch ~/.ssh ohne Karte`
+  const opaque = tr('The content of python -c, node -e, scripts and the like is only roughly searched for sensitive words – {product} does not check what a script itself does. Recursive reading above a parent folder (grep -r … ~, tar … ~) also covers ~/.ssh without a card', { product: PRODUCT_NAME })
   switch (harness) {
     case 'claude-code':
       if (free)
         return isUnrestrictedFree(perms)
-          ? { enforced: ['Stufe „Frei“: Claude Code läuft mit --permission-mode bypassPermissions'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem (sudo, git push, Schlüssel …)'] }
-          : { enforced: [`Stufe „Frei“ mit Sperren: jede Anfrage geht über ${PRODUCT_NAME}, das alles außer Abgelehntem ohne Karte erlaubt`], notEnforced: [] }
+          ? { enforced: [tr('Level “Unrestricted”: Claude Code runs with --permission-mode bypassPermissions')], notEnforced: [tr('No asking, not even for sensitive actions (sudo, git push, keys …)')] }
+          : { enforced: [tr('Level “Unrestricted” with blocks: every request goes through {product}, which allows everything except denied things without a card', { product: PRODUCT_NAME })], notEnforced: [] }
       return {
         enforced: [
-          `Stufe „Frei im Arbeitsordner“: Anfragen gehen über ${PRODUCT_NAME} und laufen ohne Karte – eine Karte kommt nur bei Heiklem`,
-          ...(perms.sensitive?.credentials !== false ? [`Lesen außerhalb des Arbeitsordners geht über ${PRODUCT_NAME} (Schlüssel und Anmeldedaten werden gefragt)`] : [])
+          tr('Level “Unrestricted in the working folder”: requests go through {product} and run without a card – a card only comes for sensitive actions', { product: PRODUCT_NAME }),
+          ...(perms.sensitive?.credentials !== false ? [tr('Reading outside the working folder goes through {product} (keys and credentials are asked)', { product: PRODUCT_NAME })] : [])
         ],
         notEnforced: [opaque]
       }
     case 'opencode':
-      if (free) return { enforced: ['Stufe „Frei“: OpenCode darf Shell, Schreiben, fremde Ordner und Netzwerk selbst (abgelehnte Muster bleiben gesperrt)'], notEnforced: [] }
-      return { enforced: [`Stufe „Frei im Arbeitsordner“: Anfragen laufen ohne Karte über ${PRODUCT_NAME}, Karte nur bei Heiklem`], notEnforced: [opaque] }
+      if (free) return { enforced: [tr('Level “Unrestricted”: OpenCode may use the shell, write, access other folders and the network on its own (denied patterns stay blocked)')], notEnforced: [] }
+      return { enforced: [tr('Level “Unrestricted in the working folder”: requests run through {product} without a card, a card only for sensitive actions', { product: PRODUCT_NAME })], notEnforced: [opaque] }
     case 'codex':
-      if (free) return { enforced: ['Stufe „Frei“: ohne Sandbox (danger-full-access)'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }
+      if (free) return { enforced: [tr('Level “Unrestricted”: without sandbox (danger-full-access)')], notEnforced: [tr('No asking, not even for sensitive actions')] }
       return {
-        enforced: ['Stufe „Frei im Arbeitsordner“: Sandbox „workspace-write“ – Schreiben außerhalb blockiert die Sandbox, sudo scheitert darin', networkOn(perms) ? 'Netzwerk an' : 'Netzwerk aus'],
-        notEnforced: ['Codex kann nicht nachfragen: git push/Veröffentlichen, Fernzugriff und Lesen von Schlüsseln (~/.ssh …) laufen ohne Rückfrage, solange das Netzwerk an ist']
+        enforced: [tr('Level “Unrestricted in the working folder”: sandbox “workspace-write” – the sandbox blocks writing outside, sudo fails inside it'), networkOn(perms) ? tr('Network on') : tr('Network off')],
+        notEnforced: [tr('Codex cannot ask: git push/publishing, remote access and reading keys (~/.ssh …) run without asking as long as the network is on')]
       }
     case 'gemini':
-      if (free) return { enforced: ['Stufe „Frei“: --approval-mode yolo'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }
+      if (free) return { enforced: [tr('Level “Unrestricted”: --approval-mode yolo')], notEnforced: [tr('No asking, not even for sensitive actions')] }
       return {
         enforced: [
-          `Stufe „Frei im Arbeitsordner“: lesende Befehle über eine Gemini-Richtlinie frei, auch in Pipes (ls | grep …) – Namen überall (${GEMINI_METADATA_COMMANDS.slice(0, 3).join(', ')} …), Inhalte (cat, grep, head …) nur im Arbeitsordner`,
-          'Dateiänderungen automatisch'
+          tr('Level “Unrestricted in the working folder”: read-only commands free via a Gemini policy, also in pipes (ls | grep …) – names everywhere ({commands} …), contents (cat, grep, head …) only in the working folder', { commands: GEMINI_METADATA_COMMANDS.slice(0, 3).join(', ') }),
+          tr('File changes automatic')
         ],
         notEnforced: [
-          'Gemini kann nicht nachfragen: andere Shell-Befehle (Build, Tests …) und Umleitungen (>) lehnt Gemini ab – zum Ausführen ohne Nachfrage die Stufe „Frei“ wählen',
-          'Symbolische Links im Arbeitsordner, die nach außen zeigen, erkennt die Richtlinie nicht'
+          tr('Gemini cannot ask: Gemini rejects other shell commands (build, tests …) and redirects (>) – choose the level “Unrestricted” to run them without asking'),
+          tr('The policy does not detect symbolic links in the working folder that point outside')
         ]
       }
     case 'grok':
-      if (free) return { enforced: ['Stufe „Frei“: --permission-mode bypassPermissions (abgelehnte Muster als --deny)'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }
+      if (free) return { enforced: [tr('Level “Unrestricted”: --permission-mode bypassPermissions (denied patterns as --deny)')], notEnforced: [tr('No asking, not even for sensitive actions')] }
       return {
-        enforced: ['Stufe „Frei im Arbeitsordner“: lesende Befehle frei, Heikles (sudo, git push, security, launchctl …) und Schlüssel-Ordner als --deny'],
+        enforced: [tr('Level “Unrestricted in the working folder”: read-only commands free, sensitive actions (sudo, git push, security, launchctl …) and key folders as --deny')],
         notEnforced: [
-          'Grok kann nicht nachfragen: Heikles wird abgelehnt statt gefragt; die Sperren vergleichen nur den Befehlsanfang (bash -c „sudo …“ fällt nicht darunter)',
-          'Build- und Testbefehle laufen nur mit Muster „ohne Rückfrage“'
+          tr('Grok cannot ask: sensitive actions are rejected instead of asked; the blocks only compare the start of the command (bash -c “sudo …” is not covered)'),
+          tr('Build and test commands only run with a pattern “without asking”')
         ]
       }
   }
@@ -480,16 +481,16 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         harness,
         level: 'full',
         enforced: [
-          `Jeder Shell-Befehl und jeder Schreibzugriff geht über die Rückfrage bei ${PRODUCT_NAME} (Muster „ohne Rückfrage“ ohne Karte)`,
-          'Abgelehnte Muster zusätzlich als --disallowedTools',
-          'Erlaubte Ordner als --add-dir, andere Ordner mit Rückfrage',
-          'Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) immer mit Rückfrage',
-          'Netzwerk-Regel für WebFetch/WebSearch und Shell',
-          'Connector-Werkzeuge: „fragen“ über die Rückfrage-Karte, „immer erlauben“ als --allowedTools, „ablehnen“ als --disallowedTools'
+          tr('Every shell command and every write goes through asking in {product} (patterns “without asking” without a card)', { product: PRODUCT_NAME }),
+          tr('Denied patterns additionally as --disallowedTools'),
+          tr('Allowed folders as --add-dir, other folders with asking'),
+          tr('Execution-relevant files (.git/, hooks, .envrc …) always with asking'),
+          tr('Network rule for WebFetch/WebSearch and shell'),
+          tr('Connector tools: “ask” via the permission card, “always allow” as --allowedTools, “deny” as --disallowedTools')
         ],
         notEnforced: [
           // Echt geprüft: permissions.allow aus .claude/settings.local.json des Projektordners greift im Worktree-Thread
-          `Freigaben („permissions.allow“) aus ~/.claude/settings.json sowie aus .claude/settings.json und .claude/settings.local.json des Projekts gelten in Claude Code weiter und laufen ohne Karte an ${PRODUCT_NAME} vorbei`
+          tr('Approvals (“permissions.allow”) from ~/.claude/settings.json and from the project\'s .claude/settings.json and .claude/settings.local.json still apply in Claude Code and bypass {product} without a card', { product: PRODUCT_NAME })
         ]
       }
     case 'opencode':
@@ -498,15 +499,15 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         // nicht „full“: ein erlaubter Shell-Befehl kann das Server-Passwort lesen (siehe notEnforced)
         level: 'partial',
         enforced: [
-          `Rückfrage je Shell-Befehl, Schreibzugriff, Netzwerk und Ordner außerhalb über ${PRODUCT_NAME} (permission.asked)`,
-          'Abgelehnte Muster direkt in der OpenCode-Konfiguration gesperrt',
-          'Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) immer mit Rückfrage',
-          `Connector-Werkzeuge über die permission-Konfiguration (<connector>_*: fragen/erlauben/ablehnen), Rückfrage bei ${PRODUCT_NAME}`
+          tr('Asking for each shell command, write, network access and outside folder via {product} (permission.asked)', { product: PRODUCT_NAME }),
+          tr('Denied patterns blocked directly in the OpenCode configuration'),
+          tr('Execution-relevant files (.git/, hooks, .envrc …) always with asking'),
+          tr('Connector tools via the permission configuration (<connector>_*: ask/allow/deny), asking in {product}', { product: PRODUCT_NAME })
         ],
         notEnforced: [
           // Live geprüft (OpenCode 1.19.6): `ps -E -ww -p $PPID` aus einem Shell-Befehl zeigt die Start-Umgebung des Servers
-          `Server-Passwort von „opencode serve“: OpenCode nimmt es nur per Umgebungsvariable; ${PRODUCT_NAME} entfernt es zwar aus der Umgebung der Shell-Befehle, ein erlaubter Shell-Befehl kann es aber per „ps -E“ lesen und damit die OpenCode-API steuern (z. B. eigene Rückfragen selbst beantworten)`,
-          `Geheimnisse der Connectors und das ${PRODUCT_NAME}-Token liegen während des Laufs in 0600-Dateien, deren Pfade in OPENCODE_CONFIG_CONTENT stehen – ein erlaubter Shell-Befehl kann sie lesen`
+          tr('Server password of “opencode serve”: OpenCode only accepts it via an environment variable; {product} removes it from the environment of shell commands, but an allowed shell command can read it via “ps -E” and use it to control the OpenCode API (e.g. answer its own permission requests)', { product: PRODUCT_NAME }),
+          tr('Connector secrets and the {product} token are stored during the run in 0600 files whose paths are in OPENCODE_CONFIG_CONTENT – an allowed shell command can read them', { product: PRODUCT_NAME })
         ]
       }
     case 'codex':
@@ -514,17 +515,17 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         harness,
         level: 'partial',
         enforced: [
-          'Sandbox „workspace-write“: Schreiben nur im Arbeitsordner' + (perms.allowedDirs.length ? ' und in den erlaubten Ordnern' : ''),
-          perms.network === 'allow' ? 'Netzwerk in der Sandbox an' : 'Netzwerk in der Sandbox aus',
-          'Connector-Werkzeuge: „ablehnen“ bindet den Connector nicht ein (bzw. disabled_tools), „immer erlauben“ = approval_mode approve'
+          perms.allowedDirs.length ? tr('Sandbox “workspace-write”: writing only in the working folder and in the allowed folders') : tr('Sandbox “workspace-write”: writing only in the working folder'),
+          perms.network === 'allow' ? tr('Network in the sandbox on') : tr('Network in the sandbox off'),
+          tr('Connector tools: “deny” does not include the connector (or disabled_tools), “always allow” = approval_mode approve')
         ],
         notEnforced: [
-          'Connector-Werkzeuge mit „fragen“: keine Rückfrage möglich – lesende Werkzeuge (readOnlyHint) laufen ohne Karte, schreibende blockiert Codex',
-          'Arbeitsort Docker: Codex läuft dort ohne eigene Sandbox (danger-full-access) – die Grenze ist der Container (Schreiben überall im Container, Netzwerk wie der Container)',
-          'Keine Rückfrage möglich (Codex läuft ohne Freigabe-Dialog): Befehle laufen in der Sandbox ohne Karte',
-          ...(hasCmdRules ? ['Befehlsmuster („ohne Rückfrage“, „immer fragen“, „abgelehnt“) prüft Codex nicht'] : []),
-          'Schreiben in ausführungsrelevante Dateien (.envrc, .npmrc, Hooks …) wird nicht eigens gefragt',
-          ...(perms.network === 'ask' && levelOf(perms) === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
+          tr('Connector tools with “ask”: asking is not possible – read-only tools (readOnlyHint) run without a card, Codex blocks writing ones'),
+          tr('Work location Docker: Codex runs there without its own sandbox (danger-full-access) – the boundary is the container (writing anywhere in the container, network like the container)'),
+          tr('Asking is not possible (Codex runs without an approval dialog): commands run in the sandbox without a card'),
+          ...(hasCmdRules ? [tr('Codex does not check command patterns (“without asking”, “always ask”, “denied”)')] : []),
+          tr('Writing to execution-relevant files (.envrc, .npmrc, hooks …) is not asked separately'),
+          ...(perms.network === 'ask' && levelOf(perms) === 'ask' ? [tr('“Network: ask” becomes “off”')] : [])
         ]
       }
     case 'gemini':
@@ -532,17 +533,17 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         harness,
         level: 'partial',
         enforced: [
-          'Keine Shell-Freigabe an Gemini: Präfix-Freigaben ließen beliebige Zusatzargumente zu',
-          'Erlaubte Ordner als --include-directories',
-          'Dateiänderungen automatisch (auto_edit)',
-          'Connector-Werkzeuge: „ablehnen“ lässt den Connector weg (bzw. excludeTools), „immer erlauben“ = trust'
+          tr('No shell approval for Gemini: prefix approvals would allow arbitrary extra arguments'),
+          tr('Allowed folders as --include-directories'),
+          tr('File changes automatic (auto_edit)'),
+          tr('Connector tools: “deny” leaves out the connector (or excludeTools), “always allow” = trust')
         ],
         notEnforced: [
-          'Connector-Werkzeuge mit „fragen“: keine Rückfrage möglich – Gemini führt nicht vertrauenswürdige MCP-Werkzeuge im Hintergrundbetrieb nicht aus (nicht live geprüft)',
-          'Keine Rückfrage möglich: Shell-Befehle (auch Muster „ohne Rückfrage“) lehnt Gemini im Hintergrundbetrieb ab, statt zu fragen (nicht live geprüft)',
-          '„Immer fragen“ wirkt dadurch wie „abgelehnt“',
-          'Dateiänderungen laufen automatisch (auto_edit), auch an ausführungsrelevanten Dateien (.git/, Hooks, .envrc …)',
-          'Eigene MCP-Server aus deinen Gemini-Einstellungen: nur ganz sperren wirkt (mcp.excluded), einzelne Werkzeuge daran nicht'
+          tr('Connector tools with “ask”: asking is not possible – Gemini does not run untrusted MCP tools in background mode (not verified live)'),
+          tr('Asking is not possible: in background mode Gemini rejects shell commands (including patterns “without asking”) instead of asking (not verified live)'),
+          tr('“Always ask” therefore acts like “denied”'),
+          tr('File changes run automatically (auto_edit), including on execution-relevant files (.git/, hooks, .envrc …)'),
+          tr('Your own MCP servers from your Gemini settings: only blocking them entirely works (mcp.excluded), not individual tools on them')
         ]
       }
     case 'grok':
@@ -550,18 +551,18 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         harness,
         level: 'partial',
         enforced: [
-          'Modus dontAsk: nur Freigegebenes läuft, alles andere lehnt Grok ab (nicht live geprüft)',
-          'Schreiben im Arbeitsordner' + (perms.allowedDirs.length ? ' und in den erlaubten Ordnern' : '') + ' als --allow Edit/Write',
-          'Ausführungsrelevante Dateien (.git/, Hooks, .envrc, .grok/ …) als --deny Edit/Write, gilt auch für Pfade in Shell-Befehlen',
-          'Muster „ohne Rückfrage“ (nur sichere Präfixe) als --allow Bash(<präfix> *), „abgelehnt“ als --deny',
-          perms.network === 'allow' ? 'WebFetch/WebSearch erlaubt' : 'WebFetch/WebSearch gesperrt'
+          tr('Mode dontAsk: only approved things run, Grok rejects everything else (not verified live)'),
+          perms.allowedDirs.length ? tr('Writing in the working folder and in the allowed folders as --allow Edit/Write') : tr('Writing in the working folder as --allow Edit/Write'),
+          tr('Execution-relevant files (.git/, hooks, .envrc, .grok/ …) as --deny Edit/Write, also applies to paths in shell commands'),
+          tr('Patterns “without asking” (only safe prefixes) as --allow Bash(<prefix> *), “denied” as --deny'),
+          perms.network === 'allow' ? tr('WebFetch/WebSearch allowed') : tr('WebFetch/WebSearch blocked')
         ],
         notEnforced: [
-          'Keine Rückfrage möglich (Ausgabe ist nur lesend): „Immer fragen“ wirkt wie „abgelehnt“',
-          'Ein Muster „ohne Rückfrage“ ohne Argumente (z. B. nur „npm test“) greift nur mit Zusatzargumenten – sonst lehnt Grok ab',
-          'Lesen geht überall: Grok führt Nur-lese-Werkzeuge und Nur-lese-Shell-Befehle (ls, cat, git log …) in jedem Modus ohne Freigabe aus, auch außerhalb des Projekts',
-          `Connectors aus ${PRODUCT_NAME} bindet der Grok-Adapter nicht an (nur die ${PRODUCT_NAME}-Werkzeuge per --plugin-dir, nur lokal); MCP-Server aus der eigenen Grok-Konfiguration bleiben aktiv, ihre Werkzeuge laufen aber nur mit „immer erlauben“ oder einer Freigabe in der eigenen Grok-Konfiguration`,
-          ...(perms.network === 'ask' && levelOf(perms) === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
+          tr('Asking is not possible (output is read-only): “Always ask” acts like “denied”'),
+          tr('A pattern “without asking” without arguments (e.g. just “npm test”) only applies with extra arguments – otherwise Grok rejects it'),
+          tr('Reading works everywhere: Grok runs read-only tools and read-only shell commands (ls, cat, git log …) in every mode without approval, also outside the project'),
+          tr('The Grok adapter does not connect connectors from {product} (only the {product} tools via --plugin-dir, only locally); MCP servers from your own Grok configuration stay active, but their tools only run with “always allow” or an approval in your own Grok configuration', { product: PRODUCT_NAME }),
+          ...(perms.network === 'ask' && levelOf(perms) === 'ask' ? [tr('“Network: ask” becomes “off”')] : [])
         ]
       }
   }

@@ -25,7 +25,7 @@ export function emitThreadAttention(a: ThreadAttention): void {
     try {
       h(a)
     } catch (err) {
-      console.error('[threads] Hook fehlgeschlagen:', err)
+      console.error('[threads] Hook failed:', err)
     }
   }
 }

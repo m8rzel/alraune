@@ -1,6 +1,6 @@
 // Inhalt eines Lese-Links neben den Threads: Markdown-Docs und Designs (Manifest-Auszug + Board-HTML).
 // Eigene Bilder eines Boards (relative Adressen neben dem Board) werden bis zu festen Grenzen als data:-Adresse
-// eingebettet, alles darüber hinaus wird ein Platzhalter. Grenzen und Begründung: docs/KRYPTO.md („Lese-Links“).
+// eingebettet, alles darüber hinaus wird ein Platzhalter. Grenzen und Begründung: docs/CRYPTO.md („Lese-Links“).
 // Die Web-Ansicht zeigt Board-HTML nur in <iframe sandbox> ohne Skripte (server/web/board-frame.js).
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -10,6 +10,7 @@ import { neutralizePaths } from '@shared/attachments'
 import { whiteboardHtml } from '@shared/whiteboard'
 import type { Repo } from '../db/repo'
 import { parseManifest } from '../hub/design'
+import { t } from '@shared/i18n'
 
 /**
  * Obergrenze der Momentaufnahme als JSON (vor dem Verschließen). Verschlossen wird sie base64 (×4/3) und muss unter der
@@ -22,12 +23,16 @@ export const LINK_IMAGE_MAX_BYTES = 256 * 1024
 export const LINK_IMAGES_TOTAL_BYTES = 1024 * 1024
 
 /** Platzhalter für nicht eingebettete Bilder: graue Fläche mit „Bild nicht im Link“ (data:, kein Nachladen) */
-export const IMAGE_PLACEHOLDER =
-  'data:image/svg+xml,' +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"><rect width="320" height="200" fill="#e4e4e8"/>' +
-      '<text x="160" y="105" font-family="sans-serif" font-size="14" fill="#6e6e73" text-anchor="middle">Bild nicht im Link</text></svg>'
+export function imagePlaceholder(): string {
+  const label = t('Image not in link').replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  return (
+    'data:image/svg+xml,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"><rect width="320" height="200" fill="#e4e4e8"/>' +
+        `<text x="160" y="105" font-family="sans-serif" font-size="14" fill="#6e6e73" text-anchor="middle">${label}</text></svg>`
+    )
   )
+}
 
 const IMAGE_TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -98,6 +103,7 @@ export function inside(root: string, file: string): boolean {
  */
 export function inlineBoardImages(html: string, boardsDir: string, root: string, budget: ImageBudget): { html: string; omitted: number } {
   let omitted = 0
+  const placeholder = imagePlaceholder()
   const cache = new Map<string, string>()
   let realRoot: string
   try {
@@ -119,7 +125,7 @@ export function inlineBoardImages(html: string, boardsDir: string, root: string,
     const type = IMAGE_TYPES[extname(clean).toLowerCase()]
     // nur Bilder: Skripte, Stile, Rahmen bleiben stehen (laufen in der Web-Ansicht ohnehin nicht, sandbox + CSP)
     if (!type) return raw
-    let out = IMAGE_PLACEHOLDER
+    let out = placeholder
     try {
       const file = isAbsolute(clean) ? null : resolve(boardsDir, clean)
       const rel = file ? relative(realRoot, realpathSync(file)) : '..'
@@ -132,9 +138,9 @@ export function inlineBoardImages(html: string, boardsDir: string, root: string,
         }
       }
     } catch {
-      out = IMAGE_PLACEHOLDER
+      out = placeholder
     }
-    if (out === IMAGE_PLACEHOLDER) omitted++
+    if (out === placeholder) omitted++
     cache.set(ref, out)
     return out
   }
@@ -155,7 +161,7 @@ export function docsFor(repo: Repo, projectId: string, docId: string | null = nu
       ? repo.db.prepare('SELECT id, title, content, updated_at FROM hub_docs WHERE project_id = ? AND id = ?').all(projectId, docId)
       : repo.db.prepare('SELECT id, title, content, updated_at FROM hub_docs WHERE project_id = ? ORDER BY created_at').all(projectId)
   ) as { id: string; title: string; content: string; updated_at: string }[]
-  if (docId && !rows.length) throw new Error('Doc nicht gefunden')
+  if (docId && !rows.length) throw new Error(t('Doc not found'))
   return rows.map((r) => ({ id: r.id, title: r.title, markdown: neutralizePaths(r.content), updatedAt: r.updated_at }))
 }
 
@@ -187,7 +193,7 @@ function designRows(repo: Repo, dataDir: string, projectId: string, artifactId: 
 /** scripts: Option „Skripte ausführen“ – Boards mit Skripten laufen in der Web-Ansicht im abgeschotteten Rahmen (Bibliotheken übers Netz wie in der App) */
 export function designsFor(repo: Repo, dataDir: string, projectId: string, artifactId: string | null, budget: ImageBudget, scripts = false): LinkDesign[] {
   const rows = designRows(repo, dataDir, projectId, artifactId)
-  if (artifactId && !rows.length) throw new Error('Design nicht gefunden')
+  if (artifactId && !rows.length) throw new Error(t('Design not found'))
   return rows.map((a) => {
     const dir = designDir(dataDir, a)!
     const m = parseManifest(readFileSync(join(dir, 'design.json'), 'utf8'))

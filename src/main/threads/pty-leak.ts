@@ -59,7 +59,7 @@ export function spawnWithoutLeak<T>(spawnFn: () => T, platform: NodeJS.Platform 
   const leaked = leakedFds(before, charDeviceFds(), masterFd)
   // Bekannt ist genau ein Leck je Start; bei mehr Kandidaten lieber nichts schließen als einen fremden Deskriptor
   if (leaked.length > 1) {
-    console.warn(`[pty] ${leaked.length} neue PTY-Deskriptoren beim Start, keiner geschlossen`)
+    console.warn(`[pty] ${leaked.length} new PTY descriptors at start, none closed`)
     return proc
   }
   for (const fd of leaked) {

@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
 import { getRepo, initContext } from '../src/main/context'
-import { COORDINATOR_ROLE } from '../src/main/coordinator/prompt'
+import { coordinatorRole } from '../src/main/coordinator/prompt'
 import { coordinatorChoiceFor, coordinatorSessions, getCoordinatorDefault, sendChat, setCoordinatorDefault, setProjectCoordinator, waitForCoordinatorIdle } from '../src/main/coordinator/coordinator'
 import { buildClaudeCoordinatorArgs } from '../src/main/harness/claude-code'
 import { buildCodexArgs, CodexAdapter } from '../src/main/harness/codex'
@@ -252,7 +252,7 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     const run = JSON.parse(readFileSync(log, 'utf8')) as { args: string[]; stdin: string; hasToken: boolean }
     expect(run.args).toEqual(expect.arrayContaining(['-m', 'gpt-5.6-luna', '-c', 'sandbox_mode="read-only"', '-c', 'model_reasoning_effort="low"']))
     expect(run.hasToken).toBe(true)
-    expect(run.stdin).toContain(COORDINATOR_ROLE.slice(0, 60))
+    expect(run.stdin).toContain(coordinatorRole().slice(0, 60))
     expect(run.stdin).toContain('Starte einen Thread für den Login')
 
     const threads = getRepo().listThreads(p.id)
@@ -283,12 +283,12 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     await waitForCoordinatorIdle(p.id)
     const oc = adapters.opencode!.inputs[0]
     expect(oc).toMatchObject({ role: 'coordinator', resumeSessionId: null, model: 'ollama/qwen' })
-    expect(oc.systemContext).toContain('Bisheriger Verlauf im Projekt-Chat (Übergabe)')
-    expect(oc.systemContext).toContain('Nutzer: Wir bauen einen Rechnungsexport.')
-    expect(oc.systemContext).toContain('Koordinator: Zielbild notiert.')
+    expect(oc.systemContext).toContain('Previous history in the project chat (handover)')
+    expect(oc.systemContext).toContain('User: Wir bauen einen Rechnungsexport.')
+    expect(oc.systemContext).toContain('Coordinator: Zielbild notiert.')
     expect(oc.systemContext).not.toContain('Wie ist der Stand?')
     expect(oc.prompt).toContain('Wie ist der Stand?')
-    expect(oc.prompt).toContain('<kontext>')
+    expect(oc.prompt).toContain('<context>')
 
     // Zurück zu Codex: alte Sitzung fortsetzen, mit Kurzfassung dessen, was OpenCode inzwischen gemacht hat
     setProjectCoordinator(p.id, { harness: 'codex' })
@@ -296,9 +296,9 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     await waitForCoordinatorIdle(p.id)
     const cx = adapters.codex!.inputs[1]
     expect(cx.resumeSessionId).toBe('cx-1')
-    expect(cx.prompt).toContain('Inzwischen hat OpenCode im Projekt-Chat gearbeitet')
+    expect(cx.prompt).toContain('In the meantime, OpenCode has worked in the project chat')
     expect(cx.prompt).toContain('Ich übernehme.')
-    expect(cx.systemContext).not.toContain('Bisheriger Verlauf')
+    expect(cx.systemContext).not.toContain('Previous history')
     expect(getRepo().listMessages(p.id, null).filter((m) => m.role === 'coordinator').map((m) => m.meta.harness)).toEqual(['codex', 'opencode', 'codex'])
   })
 
@@ -339,7 +339,7 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     const [, second, third] = adapters.grok!.inputs
     expect(second.resumeSessionId).toBe('g-1')
     expect(third.resumeSessionId).toBeNull()
-    expect(third.systemContext).toContain('Nutzer: Erste Nachricht')
+    expect(third.systemContext).toContain('User: Erste Nachricht')
     expect(coordinatorSessions(p.id).grok?.sessionId).toBe('g-2')
     expect(getRepo().listMessages(p.id, null).some((m) => m.kind === 'error')).toBe(false)
   })

@@ -17,11 +17,15 @@ import { getCtx } from '../context'
 import { getAdapter, listHarnesses } from '../harness/registry'
 import type { HarnessEvent, HarnessRun } from '../harness/types'
 import { incognitoRoot, isIncognitoCwd, removeIncognitoLeftovers, type CleanupEnv, type IncognitoLeftover } from './session-files'
+import { t, userLanguageRule } from '@shared/i18n'
 
-const RULES = `# Inkognito-Chat (${PRODUCT_NAME})
-- Dies ist ein Inkognito-Chat: Er wird nicht gespeichert und nach dem Verlassen gelöscht. Es gibt kein Projekt, kein Gedächtnis und keine ${PRODUCT_NAME}-Werkzeuge.
-- Antworte direkt im Chat. Du kannst lesen und im Web suchen, aber keine Dateien anlegen oder Befehle ausführen.
-- Antworte auf Deutsch, sofern der Nutzer nicht in einer anderen Sprache schreibt.`
+/** Rules for the incognito chat. A function: the language rule depends on the app language at the time of the run. */
+function incognitoRules(): string {
+  return `# Incognito chat (${PRODUCT_NAME})
+- This is an incognito chat: it is not saved and is deleted after leaving. There is no project, no memory and no ${PRODUCT_NAME} tools.
+- Reply directly in the chat. You can read and search the web, but not create files or run commands.
+- ${userLanguageRule()}`
+}
 
 interface Chat {
   id: string
@@ -88,7 +92,7 @@ function forgetPending(chatId: string): void {
 /** Aufräumen; gelingt es nicht ganz, bleibt der Eintrag für den nächsten Start stehen. */
 function cleanup(entry: IncognitoLeftover): boolean {
   const { failed } = removeIncognitoLeftovers(entry, cleanupEnv)
-  if (failed.length) console.warn(`[incognito] ${failed.length} Datei(en) nicht gelöscht, nächster Versuch beim Start`)
+  if (failed.length) console.warn(`[incognito] ${failed.length} file(s) not deleted, next attempt at startup`)
   return failed.length === 0
 }
 
@@ -138,19 +142,19 @@ async function pickHarness(wanted: HarnessId | null | undefined): Promise<Harnes
     return !!h && h.installed && h.status === 'connected'
   }
   if (wanted) {
-    if (!INCOGNITO_HARNESSES.includes(wanted)) throw new Error(`${HARNESS_LABELS[wanted]} ist im Inkognito-Chat noch nicht verfügbar`)
-    if (!ok(wanted)) throw new Error(`${HARNESS_LABELS[wanted]} ist nicht angemeldet`)
+    if (!INCOGNITO_HARNESSES.includes(wanted)) throw new Error(t('{harness} is not available in the incognito chat yet', { harness: HARNESS_LABELS[wanted] }))
+    if (!ok(wanted)) throw new Error(t('{harness} is not signed in', { harness: HARNESS_LABELS[wanted] }))
     return wanted
   }
   const first = INCOGNITO_HARNESSES.find(ok)
-  if (!first) throw new Error('Für den Inkognito-Chat ist Claude Code oder Codex nötig – keine davon ist angemeldet')
+  if (!first) throw new Error(t('The incognito chat needs Claude Code or Codex – neither is signed in'))
   return first
 }
 
 async function runOnce(c: Chat, prompt: string): Promise<void> {
   const adapter = getAdapter(c.harness)
   c.status = 'running'
-  c.step = 'Denkt nach …'
+  c.step = t('Thinking …')
   emit(c, true)
   let stream: IncognitoMessage | null = null
   let failed = false
@@ -159,7 +163,7 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
     projectId: `incognito:${c.id}`,
     location: { kind: 'local', cwd: c.cwd },
     prompt,
-    systemContext: RULES,
+    systemContext: incognitoRules(),
     model: c.model,
     resumeSessionId: c.sessionIds.at(-1) ?? null,
     mcp: { url: '', token: '' },
@@ -182,7 +186,7 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
         if (e.partial) {
           if (!stream) stream = push(c, 'assistant', '', true)
           stream.text += e.text
-          c.step = 'Schreibt …'
+          c.step = t('Writing …')
         } else if (stream) {
           stream.text = e.text || stream.text
           delete stream.streaming
@@ -218,7 +222,7 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
         failed = true
         break
       case 'retry':
-        c.step = 'Verbindung wird erneut versucht …'
+        c.step = t('Retrying the connection …')
         break
       default:
         break
@@ -231,7 +235,7 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
       handle(e)
     }
   } catch (err) {
-    push(c, 'error', `Lauf abgebrochen: ${(err as Error).message}`)
+    push(c, 'error', t('Run cancelled: {error}', { error: (err as Error).message }))
     failed = true
   } finally {
     const open = stream as IncognitoMessage | null
@@ -255,7 +259,7 @@ function launch(c: Chat, prompt: string): void {
         next = waiting.length ? waiting.join('\n\n') : null
       }
     } catch (err) {
-      console.error('[incognito] Lauf fehlgeschlagen:', (err as Error).message)
+      console.error('[incognito] Run failed:', (err as Error).message)
     } finally {
       done()
     }
@@ -267,13 +271,13 @@ function launch(c: Chat, prompt: string): void {
 
 export async function startIncognito(input: { prompt: string; harness?: HarnessId | null; model?: string | null }): Promise<IncognitoChat> {
   const prompt = String(input?.prompt ?? '').trim()
-  if (!prompt) throw new Error('Leere Nachricht')
+  if (!prompt) throw new Error(t('Empty message'))
   const harness = await pickHarness(input.harness ?? null)
   const root = incognitoRoot(rootBase ?? tmpdir())
   mkdirSync(root, { recursive: true, mode: 0o700 })
   // Kanonischer Pfad (macOS: /var → /private/var), so wie die CLI ihn sieht und ihre Ablage danach benennt
   const cwd = realpathSync(mkdtempSync(join(realpathSync(root), 'ink_')))
-  if (!isIncognitoCwd(cwd)) throw new Error('Arbeitsordner für den Inkognito-Chat konnte nicht angelegt werden')
+  if (!isIncognitoCwd(cwd)) throw new Error(t('The working folder for the incognito chat could not be created'))
   const c: Chat = {
     id: cwd.split('/').pop()!,
     harness,
@@ -297,7 +301,7 @@ export async function startIncognito(input: { prompt: string; harness?: HarnessI
 
 export function sendIncognito(chatId: string, text: string): void {
   const c = chats.get(chatId)
-  if (!c || c.ended) throw new Error('Inkognito-Chat ist beendet')
+  if (!c || c.ended) throw new Error(t('The incognito chat has ended'))
   const prompt = String(text ?? '').trim()
   if (!prompt) return
   push(c, 'user', prompt)

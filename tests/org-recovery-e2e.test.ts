@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { deriveIdentity, endorseRecovery, entropyToWords, publicIdentity, recoveryToEntropy } from '@protocol'
 import { SyncEngine } from '../src/main/sync/engine'
+import { t } from '@shared/i18n'
 import { OrgService, RECOVERY_BAD_SIG, RECOVERY_REVOKED, RECOVERY_UNTRUSTED } from '../src/main/sync/orgs'
 import { ShareService } from '../src/main/sync/share'
 import { setVaultCipher, testVaultCipher } from '../src/main/sync/vault'
@@ -26,7 +27,7 @@ const root = tempRoot()
 
 async function codeFor(email: string, after: number): Promise<string> {
   for (let i = 0; i < 50; i++) {
-    const m = [...log.slice(after).matchAll(new RegExp(`Anmeldecode für ${email.replace(/\./g, '\\.')}: (\\d{6,10})`, 'g'))].pop()
+    const m = [...log.slice(after).matchAll(new RegExp(`Sign-in code for ${email.replace(/\./g, '\\.')}: (\\d{6,10})`, 'g'))].pop()
     if (m) return m[1]
     await new Promise((r) => setTimeout(r, 100))
   }
@@ -292,14 +293,14 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
         db.prepare('UPDATE orgs SET recovery_endorsement = ? WHERE id = ?').run(e, orgId)
       })
     await swap(evil, endorsed)
-    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(RECOVERY_BAD_SIG)
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(t(RECOVERY_BAD_SIG))
     const t1 = (await admin.orgs.createTeam(orgId, 'Team Eins')).teams.find((x) => x.name === 'Team Eins')!
     expect((await admin.share.members(t1.id)).map((x) => x.account)).not.toContain(account)
 
     // 2) fremde Identität, gültig signiert – aber von einem Schlüssel, der nicht der Inhaber ist
     const mallory = await deriveIdentity(randomBytes(32))
     await swap(evil, JSON.stringify(await endorseRecovery(mallory, orgId, evil)))
-    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(RECOVERY_UNTRUSTED)
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(t(RECOVERY_UNTRUSTED))
     const t2 = (await admin.orgs.createTeam(orgId, 'Team Zwei')).teams.find((x) => x.name === 'Team Zwei')!
     expect((await admin.share.members(t2.id)).map((x) => x.account)).not.toContain(account)
 
@@ -315,7 +316,7 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     expect(rec?.identity?.signPublic).toBe(original.sign_public)
     // Danach gemerkt: ein späteres Unterschieben fällt weiter auf
     await swap(evil, endorsed)
-    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(RECOVERY_BAD_SIG)
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(t(RECOVERY_BAD_SIG))
 
     // Inhaber richtet neu ein (neue Wörter): das Admin-Gerät nimmt die neue an – und danach nie wieder die alte,
     // auch nicht mit ihrer alten, gültigen Signatur des Inhabers
@@ -324,6 +325,6 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     await owner.orgs.confirmRecovery(orgId, { 3: w2[3], 4: w2[4], 5: w2[5] })
     expect((await admin.orgs.get(orgId)).recoveryProblem).toBeNull()
     await swap({ id: original.identity_id, boxPublic: original.box_public, signPublic: original.sign_public }, endorsed)
-    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(RECOVERY_REVOKED)
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(t(RECOVERY_REVOKED))
   })
 })

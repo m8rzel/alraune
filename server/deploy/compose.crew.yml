@@ -1,21 +1,21 @@
-# Betrieb der Alraune Cloud auf crew: ergänzt compose.cloud.yml (Image aus ghcr.io statt lokalem Bau, Caddy öffentlich
-# auf 80/443 mit echtem Zertifikat). Auf crew unter /opt/alraune-cloud:
+# Running Alraune Cloud on crew: extends compose.cloud.yml (image from ghcr.io instead of a local build, Caddy public
+# on 80/443 with a real certificate). On crew under /opt/alraune-cloud:
 #   docker compose -f compose.cloud.yml -f compose.crew.yml --env-file .env.cloud up -d --wait
-# Ausrollen übernimmt .github/workflows/sync-deploy.yml über deploy-crew.sh.
-# STAGING: Bezahlen bleibt die Attrappe (BILLING_MOCK_UNSAFE aus compose.cloud.yml) und Mails gehen standardmäßig an
-# Mailpit (nur per SSH-Tunnel lesbar: ssh -L 8025:127.0.0.1:8025 crew). Damit kann sich nur anmelden, wer Mailpit liest.
-# Für echten Betrieb in .env.cloud SMTP_URL, MAIL_FROM sowie BILLING_PROVIDER=stripe mit Stripe-Schlüsseln setzen
-# und BILLING_MOCK_UNSAFE=false.
+# Rollout is handled by .github/workflows/sync-deploy.yml via deploy-crew.sh.
+# STAGING: payments stay on the mock provider (BILLING_MOCK_UNSAFE from compose.cloud.yml) and mail goes to Mailpit by
+# default (only readable via SSH tunnel: ssh -L 8025:127.0.0.1:8025 crew). So only someone who reads Mailpit can sign in.
+# For real operation set SMTP_URL, MAIL_FROM and BILLING_PROVIDER=stripe with Stripe keys in .env.cloud,
+# and BILLING_MOCK_UNSAFE=false.
 services:
   sync:
     build: !reset null
     image: ghcr.io/m8rzel/alraune-sync:${SYNC_TAG:-latest}
     environment:
-      PUBLIC_URL: https://${CLOUD_HOST:?CLOUD_HOST fehlt}
+      PUBLIC_URL: https://${CLOUD_HOST:?CLOUD_HOST is missing}
       SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
 
   caddy:
-    # BIND_IP: öffentliche Adresse von crew; 0.0.0.0 scheitert dort, weil tailscaled 443 auf der Tailnet-Adresse belegt
+    # BIND_IP: public address of crew; 0.0.0.0 fails there because tailscaled holds 443 on the tailnet address
     ports: !override
       - "${BIND_IP:-0.0.0.0}:80:80"
       - "${BIND_IP:-0.0.0.0}:443:443"

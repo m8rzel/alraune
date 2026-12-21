@@ -7,6 +7,7 @@ import { emitUi } from '../bus'
 import { handle } from '../ipc/handle'
 import { DictationController } from './controller'
 import { PRODUCT_NAME } from '@shared/brand'
+import { localeTag, t } from '@shared/i18n'
 
 const HELPER_NAME = 'leitstand-dictation'
 
@@ -19,8 +20,8 @@ export function dictationHelperPath(): string {
 }
 
 function availability(): DictationAvailability {
-  if (process.platform !== 'darwin') return { available: false, reason: 'Diktat gibt es nur unter macOS.' }
-  if (!existsSync(dictationHelperPath())) return { available: false, reason: app.isPackaged ? `Diktat-Helfer fehlt in dieser Installation – bitte ${PRODUCT_NAME} neu installieren.` : 'Diktat-Helfer fehlt (npm run build:native).' }
+  if (process.platform !== 'darwin') return { available: false, reason: t('Dictation is only available on macOS.') }
+  if (!existsSync(dictationHelperPath())) return { available: false, reason: app.isPackaged ? t('The dictation helper is missing from this installation – please reinstall {product}.', { product: PRODUCT_NAME }) : t('The dictation helper is missing (npm run build:native).') }
   return { available: true }
 }
 
@@ -30,7 +31,8 @@ const detachers = new Map<string, () => void>()
 
 export function registerDictationIpc(): void {
   controller = new DictationController({
-    command: () => (availability().available ? { cmd: dictationHelperPath() } : null),
+    // The recognition language follows the app language.
+    command: () => (availability().available ? { cmd: dictationHelperPath(), args: ['--locale', localeTag()] } : null),
     onEvent: (sessionId, event) => {
       if (event.kind === 'end') {
         detachers.get(sessionId)?.()

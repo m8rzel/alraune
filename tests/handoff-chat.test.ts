@@ -27,11 +27,11 @@ describe('resolveDevice', () => {
     expect(resolveDevice(LIST, 'mini')).toEqual(resolveDevice(LIST, 'MINI'))
   })
   it('eigenes Gerät, Unbekanntes und Mehrdeutiges: Fehler mit Geräteliste', () => {
-    expect(resolveDevice(LIST, 'MacBook Pro von Test')).toEqual({ error: 'Das ist dieses Gerät.' })
+    expect(resolveDevice(LIST, 'MacBook Pro von Test')).toEqual({ error: 'That is this device.' })
     const none = resolveDevice(LIST, 'iMac')
-    expect('error' in none && none.error).toMatch(/nicht gefunden\. Bekannte Geräte: „Mac mini von Test“ \(Alraune läuft\)/)
+    expect('error' in none && none.error).toMatch(/not found\. Known devices: "Mac mini von Test" \(Alraune running\)/)
     const amb = resolveDevice(LIST, 'macbook')
-    expect('error' in amb && amb.error).toMatch(/nicht eindeutig/)
+    expect('error' in amb && amb.error).toMatch(/ambiguous/)
   })
 })
 
@@ -65,12 +65,12 @@ describe('Koordinator-Werkzeug handoff_start', () => {
     const def = coordinatorToolDefs(projectId, () => undefined).find((t) => t.name === 'handoff_start')!
     const res = (await def.handler({ device: 'Mac mini' } as never, {})) as { content: { text: string }[]; isError?: boolean }
     expect(res.isError).toBeFalsy()
-    expect(res.content[0].text).toMatch(/Mac mini von Test abgeschlossen/)
+    expect(res.content[0].text).toMatch(/Mac mini von Test complete/)
     expect(getRepo().getProject(projectId)!.lockedByDevice).toBe('Mac mini von Test')
     expect(B.repo.getProject(projectId)).not.toBeNull()
 
     const bad = (await def.handler({ device: 'iMac' } as never, {})) as { content: { text: string }[]; isError?: boolean }
     expect(bad.isError).toBe(true)
-    expect(bad.content[0].text).toMatch(/Bekannte Geräte/)
+    expect(bad.content[0].text).toMatch(/Known devices/)
   })
 })

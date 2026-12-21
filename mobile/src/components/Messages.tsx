@@ -14,8 +14,16 @@ import type { Transport } from '@/api/transport'
 import { fonts, useTheme } from '@/theme'
 import { ArtifactCard } from './ArtifactThumb'
 import { Button, Dot, HarnessBadge, Radio, Txt } from './ui'
+import { t } from '@/i18n'
 
 const ARTIFACT_KINDS: Artifact['kind'][] = ['html', 'markdown', 'image', 'file', 'link']
+
+/** Line above an answered or cancelled decision, per kind (English source text for t()). */
+const CLOSED_TEXT = {
+  choice: { made: 'Decision made', cancelled: 'Decision cancelled' },
+  permission: { made: 'Approval given', cancelled: 'Approval cancelled' },
+  harness_switch: { made: 'Harness switch decided', cancelled: 'Harness switch cancelled' },
+} as const
 
 export function MessageList({
   messages,
@@ -66,26 +74,26 @@ export function MessageList({
     }
     switch (m.kind) {
       case 'thread_card': {
-        const t = threads?.find((x) => x.id === meta.threadId)
+        const th = threads?.find((x) => x.id === meta.threadId)
         return (
           <Pressable
             key={m.id}
             accessibilityRole="button"
-            accessibilityLabel={`Thread ${t?.title ?? m.content} öffnen`}
+            accessibilityLabel={t('Open thread {title}', { title: th?.title ?? m.content })}
             disabled={typeof meta.threadId !== 'string'}
             onPress={() => router.push({ pathname: '/thread/[id]', params: { id: String(meta.threadId), mac: macId } })}
             style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: c.line, backgroundColor: pressed ? c.hover : c.pop })}
           >
-            <HarnessBadge harness={t?.harness ?? 'claude-code'} size={28} />
+            <HarnessBadge harness={th?.harness ?? 'claude-code'} size={28} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Txt size={15} weight="semibold" lines={1}>
-                {t?.title ?? m.content}
+                {th?.title ?? m.content}
               </Txt>
               <Txt size={13} color={c.muted} lines={1}>
-                {t ? [harnessMeta(t.harness).label, t.stepText].filter(Boolean).join(' · ') : 'Thread'}
+                {th ? [harnessMeta(th.harness).label, th.stepText].filter(Boolean).join(' · ') : 'Thread'}
               </Txt>
             </View>
-            {t ? <Dot kind={statusDot(t.status)} /> : <ChevronRight size={18} color={c.muted} strokeWidth={1.8} />}
+            {th ? <Dot kind={statusDot(th.status)} /> : <ChevronRight size={18} color={c.muted} strokeWidth={1.8} />}
           </Pressable>
         )
       }
@@ -108,7 +116,7 @@ export function MessageList({
             key={m.id}
             title={a?.title ?? m.content}
             kind={a?.kind ?? metaKind ?? 'html'}
-            meta={a ? `Version ${a.version}` : null}
+            meta={a ? t('Version {version}', { version: a.version }) : null}
             macId={macId}
             artifactId={typeof meta.artifactId === 'string' ? meta.artifactId : undefined}
             version={a?.version}
@@ -194,15 +202,15 @@ function ToolRun({ list }: { list: Message[] }) {
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${names.join(', ') || 'Werkzeuge'}, ${uses.length || list.length} Schritte`}
+        accessibilityLabel={t('{tools}, {count} steps', { tools: names.join(', ') || t('Tools'), count: uses.length || list.length })}
         onPress={() => setOpen((o) => !o)}
         hitSlop={6}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '100%', opacity: pressed ? 0.6 : 1 })}
       >
         <Wrench size={13} color={c.muted} strokeWidth={1.8} />
         <Txt size={13} color={c.muted} lines={1} style={{ flexShrink: 1 }}>
-          {shown.join(', ') || 'Werkzeuge'}
-          {names.length > shown.length ? ` und ${names.length - shown.length} weitere` : ''}
+          {shown.join(', ') || t('Tools')}
+          {names.length > shown.length ? t(' and {count} more', { count: names.length - shown.length }) : ''}
         </Txt>
         <Txt size={13} color={c.muted}>
           · {uses.length || list.length}×
@@ -236,7 +244,7 @@ function AttachmentTile({ attachment }: { attachment: MessageAttachment }) {
   const Icon = attachment.kind === 'image' ? ImageIcon : attachment.kind === 'doc' ? FileText : FileIcon
   return (
     <View
-      accessibilityLabel={`${attachment.kind === 'image' ? 'Bild' : 'Datei'}: ${name}`}
+      accessibilityLabel={attachment.kind === 'image' ? t('Image: {name}', { name }) : t('File: {name}', { name })}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 220, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.pop }}
     >
       <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: c.raised2, alignItems: 'center', justifyContent: 'center' }}>
@@ -259,16 +267,17 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
   /** null = keine eigene Antwort; sonst Freitext statt Option (wie DecisionCard.tsx im Desktop). */
   const [free, setFree] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const from = decision.threadId ? threads?.find((t) => t.id === decision.threadId)?.title : null
+  const from = decision.threadId ? threads?.find((x) => x.id === decision.threadId)?.title : null
   const open = decision.status === 'open'
-  const kindLabel = decision.kind === 'permission' ? 'Freigabe' : decision.kind === 'harness_switch' ? 'Harness-Wechsel' : 'Entscheidung'
+  const kindLabel = decision.kind === 'permission' ? t('Approval') : decision.kind === 'harness_switch' ? t('Harness switch') : t('Decision')
 
   if (!open) {
+    const closedKind = decision.kind === 'permission' || decision.kind === 'harness_switch' ? decision.kind : 'choice'
     const label = decision.options.find((o) => o.id === decision.answer)?.label ?? decision.answer
     return (
       <View style={{ gap: 2, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: c.line2 }}>
         <Txt size={12} color={c.muted}>
-          {decision.status === 'cancelled' ? `${kindLabel} abgebrochen` : `${kindLabel} getroffen`}
+          {decision.status === 'cancelled' ? t(CLOSED_TEXT[closedKind].cancelled) : t(CLOSED_TEXT[closedKind].made)}
         </Txt>
         <Txt size={14.5} weight="medium">
           {decision.question}
@@ -287,7 +296,7 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
       <Pressable
         onPress={() => setLater(false)}
         accessibilityRole="button"
-        accessibilityLabel={`Entscheidung öffnen: ${decision.question}`}
+        accessibilityLabel={t('Open decision: {question}', { question: decision.question })}
         style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}
       >
         <Dot kind="wait" />
@@ -295,7 +304,7 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
           {decision.question}
         </Txt>
         <Txt size={13} color={c.link}>
-          Öffnen
+          {t('Open')}
         </Txt>
       </Pressable>
     )
@@ -305,7 +314,7 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
   const submit = async () => {
     if (!answer) return
     setBusy(true)
-    const ok = await act(() => transport.call('decisions.answer', decision.id, answer), { confirm: 'Entscheidung übernehmen' })
+    const ok = await act(() => transport.call('decisions.answer', decision.id, answer), { confirm: t('Submit decision') })
     setBusy(false)
     if (ok) onDecided?.()
   }
@@ -315,7 +324,7 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Dot kind="wait" size={7} />
         <Txt size={12.5} color={c.muted} lines={1} style={{ flex: 1 }}>
-          {from ? `${kindLabel} · aus „${from}“` : kindLabel}
+          {from ? t('{kind} · from “{thread}”', { kind: kindLabel, thread: from }) : kindLabel}
         </Txt>
       </View>
       <Txt size={16} weight="semibold" style={{ lineHeight: 22 }}>
@@ -332,14 +341,14 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
                 setChoice(o.id)
               }}
               accessibilityRole="radio"
-              accessibilityLabel={o.id === recommended ? `${o.label}, empfohlen` : o.label}
+              accessibilityLabel={o.id === recommended ? t('{label}, recommended', { label: o.label }) : o.label}
               accessibilityState={{ checked: on }}
               style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 8, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: c.line, opacity: pressed ? 0.7 : 1 })}
             >
               <Radio on={on} />
               <View style={{ flex: 1 }}>
                 <Txt size={15} weight={on ? 'semibold' : 'regular'}>
-                  {o.id === recommended ? `${o.label} · empfohlen` : o.label}
+                  {o.id === recommended ? t('{label} · recommended', { label: o.label }) : o.label}
                 </Txt>
                 {o.description ? (
                   <Txt size={13} color={c.muted}>
@@ -352,9 +361,9 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
         })}
       </View>
       {free === null ? (
-        <Pressable onPress={() => setFree('')} accessibilityRole="button" accessibilityLabel="Eigene Antwort schreiben" style={{ minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start' }}>
+        <Pressable onPress={() => setFree('')} accessibilityRole="button" accessibilityLabel={t('Write your own answer')} style={{ minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start' }}>
           <Txt size={14} color={c.link}>
-            Eigene Antwort
+            {t('Your own answer')}
           </Txt>
         </Pressable>
       ) : (
@@ -362,16 +371,16 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
           autoFocus
           value={free}
           onChangeText={setFree}
-          placeholder="Antwort in eigenen Worten"
+          placeholder={t('Answer in your own words')}
           placeholderTextColor={c.muted}
-          accessibilityLabel="Eigene Antwort"
+          accessibilityLabel={t('Your own answer')}
           multiline
           style={{ minHeight: 44, borderWidth: 1, borderColor: c.line2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, fontFamily: fonts.regular, color: c.ink, backgroundColor: c.bg }}
         />
       )}
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Button title="Übernehmen" onPress={() => void submit()} busy={busy} disabled={!answer} style={{ flex: 1, borderRadius: 22 }} />
-        <Button title="Später" variant="sec" onPress={() => setLater(true)} style={{ borderRadius: 22 }} />
+        <Button title={t('Submit')} onPress={() => void submit()} busy={busy} disabled={!answer} style={{ flex: 1, borderRadius: 22 }} />
+        <Button title={t('Later')} variant="sec" onPress={() => setLater(true)} style={{ borderRadius: 22 }} />
       </View>
     </View>
   )

@@ -1,5 +1,5 @@
 // Gemeinsamer Bereich „Quellen“ für Plugins, Skills und Connectors: Quelle hinzufügen (mit Vorschau des Inhalts)
-// und Skills bzw. Connectors daraus übernehmen. Format: docs/QUELLEN.md.
+// und Skills bzw. Connectors daraus übernehmen. Format: docs/SOURCES.md.
 
 import { useEffect, useRef, useState } from 'react'
 import { Check, FolderGit2, Plus } from 'lucide-react'
@@ -7,12 +7,15 @@ import type { MarketplaceView, SourcePreview } from '@shared/api/hub'
 import { Button, Field, inputCls, Modal, Spinner } from '../ui'
 import { act, useApi } from '../../lib/api'
 import { toast } from '../../lib/toast'
+import { t, tn } from '@shared/i18n'
 
 const chip = 'rounded-md bg-hover px-1.5 text-[11px] text-text2'
 
 /** „5 Plugins · 19 Skills“ – leere Teile weglassen. */
 export const sourceCounts = (m: MarketplaceView) =>
-  [m.plugins ? `${m.plugins} Plugins` : '', m.skills ? `${m.skills} Skills` : '', m.connectors ? `${m.connectors} Connectors` : ''].filter(Boolean).join(' · ') || 'leer'
+  [m.plugins ? tn(m.plugins, '{count} plugin', '{count} plugins') : '', m.skills ? tn(m.skills, '{count} skill', '{count} skills') : '', m.connectors ? tn(m.connectors, '{count} connector', '{count} connectors') : '']
+    .filter(Boolean)
+    .join(' · ') || t('empty')
 
 function PreviewList({ title, items }: { title: string; items: { name: string; detail: string }[] }) {
   if (items.length === 0) return null
@@ -73,21 +76,21 @@ export function AddSourceDialog({ onClose, onDone }: { onClose: () => void; onDo
   }
   return (
     <Modal
-      title="Quelle hinzufügen"
+      title={t('Add source')}
       onClose={onClose}
       width={560}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           {preview ? (
             <Button variant="primary" disabled={busy} onClick={() => void add()}>
-              {busy ? <Spinner /> : null} „{preview.name}“ hinzufügen
+              {busy ? <Spinner /> : null} {t('Add “{name}”', { name: preview.name })}
             </Button>
           ) : (
             <Button variant="primary" disabled={busy || !input.trim()} onClick={() => void look()}>
-              {busy ? <Spinner /> : null} Inhalt ansehen
+              {busy ? <Spinner /> : null} {t('View contents')}
             </Button>
           )}
         </>
@@ -95,8 +98,8 @@ export function AddSourceDialog({ onClose, onDone }: { onClose: () => void; onDo
     >
       <div className="flex flex-col gap-3">
         <Field
-          label="GitHub-Repo oder Git-Adresse"
-          hint="Ein Repo mit Plugins (.claude-plugin/marketplace.json), Skills (skills/<name>/SKILL.md) oder einer Connector-Liste (.mcp.json). Private Repos gehen über deine Git-Anmeldung."
+          label={t('GitHub repo or Git address')}
+          hint={t('A repo with plugins (.claude-plugin/marketplace.json), skills (skills/<name>/SKILL.md) or a connector list (.mcp.json). Private repos use your Git sign-in.')}
         >
           <input
             autoFocus
@@ -108,7 +111,7 @@ export function AddSourceDialog({ onClose, onDone }: { onClose: () => void; onDo
               setPreview(null)
             }}
             onKeyDown={(e) => e.key === 'Enter' && input.trim() && !preview && void look()}
-            placeholder="besitzer/repo"
+            placeholder={t('owner/repo')}
           />
         </Field>
         {preview && (
@@ -126,7 +129,7 @@ export function AddSourceDialog({ onClose, onDone }: { onClose: () => void; onDo
               title="Connectors"
               items={preview.connectors.map((c) => ({ name: c.name, detail: c.transport === 'stdio' ? `${c.command} ${c.args.join(' ')}` : (c.url ?? '') }))}
             />
-            <p className="m-0 text-xs text-muted">Hinzufügen installiert noch nichts – Plugins, Skills und Connectors übernimmst du danach einzeln.</p>
+            <p className="m-0 text-xs text-muted">{t('Adding installs nothing yet. You take over plugins, skills and connectors one by one afterwards.')}</p>
           </div>
         )}
       </div>
@@ -156,15 +159,15 @@ export function SourcesSection({ kind, onInstalled }: { kind: 'skills' | 'connec
     setBusy(`${source}/${name}`)
     if (kind === 'skills') {
       const r = await act('hub.sources.installSkill', source, name)
-      if (r) toast.success(`Skill „${r.name}“ übernommen`)
+      if (r) toast.success(t('Skill “{name}” added', { name: r.name }))
       skills.reload()
     } else {
       const r = await act('hub.sources.installConnector', source, name)
       if (r)
         toast.success(
           r.missing.length
-            ? `„${r.connector.name}“ angelegt, ausgeschaltet · bitte noch eintragen: ${r.missing.join(', ')}`
-            : `„${r.connector.name}“ angelegt, ausgeschaltet · vor dem Einschalten ansehen`
+            ? t('“{name}” created, turned off · still needs: {missing}', { name: r.connector.name, missing: r.missing.join(', ') })
+            : t('“{name}” created, turned off · review before turning it on', { name: r.connector.name })
         )
       connectors.reload()
     }
@@ -175,16 +178,16 @@ export function SourcesSection({ kind, onInstalled }: { kind: 'skills' | 'connec
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2 border-b border-line pb-2">
-        <h2 className="m-0 text-[15px] font-medium">Aus Quellen</h2>
+        <h2 className="m-0 text-[15px] font-medium">{t('From sources')}</h2>
         <Button size="sm" className="ml-auto" onClick={() => setAdding(true)}>
-          <Plus size={12} /> Quelle hinzufügen
+          <Plus size={12} /> {t('Add source')}
         </Button>
       </div>
       {items.length === 0 ? (
         <p className="m-0 text-xs text-muted">
           {kind === 'skills'
-            ? 'Noch keine Skills aus Quellen. Eine Quelle ist ein Git-Repo mit skills/<name>/SKILL.md – auch ohne Plugins.'
-            : 'Noch keine Connectors aus Quellen. Eine Quelle ist ein Git-Repo mit einer .mcp.json (Format von Claude Code) – auch ohne Plugins.'}
+            ? t('No skills from sources yet. A source is a Git repo with skills/<name>/SKILL.md, even without plugins.')
+            : t('No connectors from sources yet. A source is a Git repo with a .mcp.json (Claude Code format), even without plugins.')}
         </p>
       ) : (
         items.map((i) => (
@@ -199,11 +202,11 @@ export function SourcesSection({ kind, onInstalled }: { kind: 'skills' | 'connec
             </div>
             {i.installed ? (
               <span className="inline-flex flex-none items-center gap-1 pt-1 text-xs text-muted">
-                <Check size={12} /> Vorhanden
+                <Check size={12} /> {t('Installed', undefined, 'source')}
               </span>
             ) : (
               <Button size="sm" disabled={busy !== null} onClick={() => void take(i.source, i.name)}>
-                {busy === i.key ? <Spinner /> : <Plus size={12} />} Übernehmen
+                {busy === i.key ? <Spinner /> : <Plus size={12} />} {t('Add')}
               </Button>
             )}
           </div>
@@ -214,7 +217,7 @@ export function SourcesSection({ kind, onInstalled }: { kind: 'skills' | 'connec
           onClose={() => setAdding(false)}
           onDone={(m) => {
             setAdding(false)
-            toast.success(`Quelle „${m.name}“ hinzugefügt · ${sourceCounts(m)}`)
+            toast.success(t('Source “{name}” added · {counts}', { name: m.name, counts: sourceCounts(m) }))
           }}
         />
       )}

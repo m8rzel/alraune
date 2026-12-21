@@ -22,7 +22,8 @@ import type {
   RoutingRule,
   SkillView,
 } from './contract'
-import { INBOX_NAME, INBOX_PROJECT_ID } from './contract'
+import { INBOX_LABEL, INBOX_PROJECT_ID } from './contract'
+import { t } from '@/i18n'
 import { RemoteCallError, type Args, type PollOptions, type Result, type Transport } from './transport'
 
 export const DEMO_MACS = [
@@ -46,7 +47,7 @@ interface World {
   live: { threadId: string; messageId: string; chunks: string[] } | null
 }
 
-const thread = (t: Partial<Thread> & Pick<Thread, 'id' | 'projectId' | 'title' | 'status' | 'harness'>): Thread => ({
+const thread = (th: Partial<Thread> & Pick<Thread, 'id' | 'projectId' | 'title' | 'status' | 'harness'>): Thread => ({
   model: null,
   effort: null,
   branch: null,
@@ -54,7 +55,7 @@ const thread = (t: Partial<Thread> & Pick<Thread, 'id' | 'projectId' | 'title' |
   unread: false,
   createdAt: ago(60),
   updatedAt: ago(5),
-  ...t,
+  ...th,
 })
 
 const msg = (m: Partial<Message> & Pick<Message, 'id' | 'projectId' | 'role' | 'content'>): Message => ({
@@ -75,34 +76,34 @@ function macMiniWorld(): World {
       { id: S, name: 'website', color: '#2fbf71', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(60 * 26) },
     ],
     threads: [
-      thread({ id: 't-mobile', projectId: P, title: 'Mobile-Version entwerfen', status: 'running', harness: 'claude-code', model: 'opus', effort: 'high', branch: 'claude/mobile', stepText: 'liest DevicesSettings.tsx', createdAt: ago(12), updatedAt: ago(1) }),
-      thread({ id: 't-share', projectId: P, title: 'Teilen-Dialog überarbeitet', status: 'review', harness: 'claude-code', model: 'sonnet', effort: 'medium', branch: 'claude/teilen', stepText: '+184 −62 · 7 Dateien', unread: true, createdAt: ago(80), updatedAt: ago(20) }),
-      thread({ id: 't-onboard', projectId: P, title: 'Erst-Start-Check prüft Harnesses', status: 'done', harness: 'codex', model: 'gpt-5.5', effort: 'medium', createdAt: ago(60 * 5), updatedAt: ago(60 * 4) }),
-      thread({ id: 't-art', projectId: P, title: 'Artefakte je Dokumenttyp', status: 'done', harness: 'claude-code', model: 'opus', createdAt: ago(60 * 30), updatedAt: ago(60 * 28) }),
-      thread({ id: 't-coord', projectId: P, title: 'Koordinator ohne Thread-Kennungen', status: 'done', harness: 'gemini', createdAt: ago(60 * 50), updatedAt: ago(60 * 49) }),
-      thread({ id: 't-landing', projectId: S, title: 'Landingpage: Preise aktualisieren', status: 'done', harness: 'claude-code', model: 'sonnet', createdAt: ago(60 * 27), updatedAt: ago(60 * 26) }),
-      thread({ id: 't-blog', projectId: S, title: 'Blogartikel Tailscale', status: 'stopped', harness: 'opencode', createdAt: ago(60 * 28), updatedAt: ago(60 * 27) }),
+      thread({ id: 't-mobile', projectId: P, title: t('Design mobile version'), status: 'running', harness: 'claude-code', model: 'opus', effort: 'high', branch: 'claude/mobile', stepText: t('reading DevicesSettings.tsx'), createdAt: ago(12), updatedAt: ago(1) }),
+      thread({ id: 't-share', projectId: P, title: t('Reworked share dialog'), status: 'review', harness: 'claude-code', model: 'sonnet', effort: 'medium', branch: 'claude/teilen', stepText: t('+184 −62 · 7 files'), unread: true, createdAt: ago(80), updatedAt: ago(20) }),
+      thread({ id: 't-onboard', projectId: P, title: t('First-launch check tests harnesses'), status: 'done', harness: 'codex', model: 'gpt-5.5', effort: 'medium', createdAt: ago(60 * 5), updatedAt: ago(60 * 4) }),
+      thread({ id: 't-art', projectId: P, title: t('Artifacts per document type'), status: 'done', harness: 'claude-code', model: 'opus', createdAt: ago(60 * 30), updatedAt: ago(60 * 28) }),
+      thread({ id: 't-coord', projectId: P, title: t('Coordinator without thread IDs'), status: 'done', harness: 'gemini', createdAt: ago(60 * 50), updatedAt: ago(60 * 49) }),
+      thread({ id: 't-landing', projectId: S, title: t('Landing page: update prices'), status: 'done', harness: 'claude-code', model: 'sonnet', createdAt: ago(60 * 27), updatedAt: ago(60 * 26) }),
+      thread({ id: 't-blog', projectId: S, title: t('Tailscale blog post'), status: 'stopped', harness: 'opencode', createdAt: ago(60 * 28), updatedAt: ago(60 * 27) }),
     ],
     messages: [
-      msg({ id: 'm1', projectId: P, role: 'user', content: 'Kannst du parallel eine Mobile-Version entwerfen? Ich will meine Macs vom Handy aus steuern.', createdAt: ago(14) }),
-      msg({ id: 'm2', projectId: P, role: 'coordinator', content: 'Mach ich. Ich habe einen Thread gestartet, der läuft auf dem Mac mini.', createdAt: ago(13) }),
-      msg({ id: 'm3', projectId: P, role: 'coordinator', kind: 'thread_card', content: 'Mobile-Version entwerfen', meta: { threadId: 't-mobile' }, createdAt: ago(13) }),
-      msg({ id: 'm4', projectId: P, role: 'coordinator', kind: 'decision_card', content: 'Wie spricht die iPhone-App mit deinen Macs?', meta: { decisionId: 'd-sync' }, createdAt: ago(4) }),
-      msg({ id: 'tm1', projectId: P, threadId: 't-mobile', role: 'user', content: 'Entwirf die Screens für die iPhone-App: Start, Seitenleiste, Projekt, Thread, Geräte.', createdAt: ago(12) }),
-      msg({ id: 'tm2', projectId: P, threadId: 't-mobile', role: 'thread', kind: 'activity', content: '14 Werkzeugaufrufe · 6 Dateien gelesen', createdAt: ago(9) }),
-      msg({ id: 'tm3', projectId: P, threadId: 't-mobile', role: 'thread', kind: 'artifact', content: 'Alraune Mobile – Screens', meta: { artifactId: 'a-screens' }, createdAt: ago(6) }),
-      msg({ id: 'tm4', projectId: P, threadId: 't-mobile', role: 'user', content: 'Bitte auch den Zustand „Mac schläft“ zeigen.', createdAt: ago(3) }),
-      msg({ id: 'tm5', projectId: P, threadId: 't-mobile', role: 'thread', content: 'Die Screens stehen. Ich schreibe jetzt auf, wie die App über den Sync-Server und Tailscale angebunden wird.', createdAt: ago(2) }),
-      msg({ id: 'ts1', projectId: P, threadId: 't-share', role: 'thread', content: 'Der Teilen-Dialog zeigt oben jetzt klar, ob und mit wem das Projekt geteilt ist. Bereit zum Prüfen.', createdAt: ago(20) }),
-      msg({ id: 's1', projectId: S, role: 'user', content: 'Preise auf der Landingpage auf 2027 umstellen.', createdAt: ago(60 * 27) }),
-      msg({ id: 's2', projectId: S, role: 'coordinator', content: 'Erledigt, die neuen Preise sind auf main.', createdAt: ago(60 * 26) }),
+      msg({ id: 'm1', projectId: P, role: 'user', content: t('Can you design a mobile version in parallel? I want to control my Macs from my phone.'), createdAt: ago(14) }),
+      msg({ id: 'm2', projectId: P, role: 'coordinator', content: t('On it. I started a thread, it’s running on the Mac mini.'), createdAt: ago(13) }),
+      msg({ id: 'm3', projectId: P, role: 'coordinator', kind: 'thread_card', content: t('Design mobile version'), meta: { threadId: 't-mobile' }, createdAt: ago(13) }),
+      msg({ id: 'm4', projectId: P, role: 'coordinator', kind: 'decision_card', content: t('How does the iPhone app talk to your Macs?'), meta: { decisionId: 'd-sync' }, createdAt: ago(4) }),
+      msg({ id: 'tm1', projectId: P, threadId: 't-mobile', role: 'user', content: t('Design the screens for the iPhone app: home, sidebar, project, thread, devices.'), createdAt: ago(12) }),
+      msg({ id: 'tm2', projectId: P, threadId: 't-mobile', role: 'thread', kind: 'activity', content: t('14 tool calls · 6 files read'), createdAt: ago(9) }),
+      msg({ id: 'tm3', projectId: P, threadId: 't-mobile', role: 'thread', kind: 'artifact', content: t('Alraune Mobile – screens'), meta: { artifactId: 'a-screens' }, createdAt: ago(6) }),
+      msg({ id: 'tm4', projectId: P, threadId: 't-mobile', role: 'user', content: t('Please also show the “Mac asleep” state.'), createdAt: ago(3) }),
+      msg({ id: 'tm5', projectId: P, threadId: 't-mobile', role: 'thread', content: t('The screens are done. Now I’m writing down how the app connects via the sync server and Tailscale.'), createdAt: ago(2) }),
+      msg({ id: 'ts1', projectId: P, threadId: 't-share', role: 'thread', content: t('The share dialog now clearly shows at the top whether and with whom the project is shared. Ready for review.'), createdAt: ago(20) }),
+      msg({ id: 's1', projectId: S, role: 'user', content: t('Switch the prices on the landing page to 2027.'), createdAt: ago(60 * 27) }),
+      msg({ id: 's2', projectId: S, role: 'coordinator', content: t('Done, the new prices are on main.'), createdAt: ago(60 * 26) }),
     ],
     checklist: [
-      { id: 'c1', threadId: 't-mobile', position: 1, text: 'Funktionsumfang erfasst', state: 'done' },
-      { id: 'c2', threadId: 't-mobile', position: 2, text: 'Screens hell und dunkel', state: 'done' },
-      { id: 'c3', threadId: 't-mobile', position: 3, text: 'Geräte-Steuerung', state: 'done' },
-      { id: 'c4', threadId: 't-mobile', position: 4, text: 'Technische Anbindung', state: 'doing' },
-      { id: 'c5', threadId: 't-mobile', position: 5, text: 'Als Artefakt ablegen', state: 'todo' },
+      { id: 'c1', threadId: 't-mobile', position: 1, text: t('Feature scope captured'), state: 'done' },
+      { id: 'c2', threadId: 't-mobile', position: 2, text: t('Screens light and dark'), state: 'done' },
+      { id: 'c3', threadId: 't-mobile', position: 3, text: t('Device control'), state: 'done' },
+      { id: 'c4', threadId: 't-mobile', position: 4, text: t('Technical integration'), state: 'doing' },
+      { id: 'c5', threadId: 't-mobile', position: 5, text: t('Save as artifact'), state: 'todo' },
     ],
     decisions: [
       {
@@ -110,10 +111,10 @@ function macMiniWorld(): World {
         projectId: P,
         threadId: 't-mobile',
         kind: 'choice',
-        question: 'Wie spricht die iPhone-App mit deinen Macs?',
+        question: t('How does the iPhone app talk to your Macs?'),
         options: [
-          { id: 'o1', label: 'Sync-Server + Tailscale', description: 'Status über den Server, Steuerung direkt im Tailnet', recommended: true },
-          { id: 'o2', label: 'Nur Sync-Server', description: 'Geht überall, Befehle etwas langsamer' },
+          { id: 'o1', label: t('Sync server + Tailscale'), description: t('Status via the server, control directly in the tailnet'), recommended: true },
+          { id: 'o2', label: t('Sync server only'), description: t('Works everywhere, commands a bit slower') },
         ],
         recommendation: 'o1',
         status: 'open',
@@ -123,20 +124,20 @@ function macMiniWorld(): World {
     ],
     artifacts: [
       { id: 'a-quota', projectId: P, threadId: null, title: 'Kontingent-Dashboard', kind: 'html', version: 4, createdAt: ago(60 * 3) },
-      { id: 'a-screens', projectId: P, threadId: 't-mobile', title: 'Alraune Mobile – Screens', kind: 'html', version: 3, createdAt: ago(6) },
-      { id: 'a-sync', projectId: P, threadId: null, title: 'Architektur Sync', kind: 'markdown', version: 2, createdAt: ago(60 * 48) },
-      { id: 'a-press', projectId: S, threadId: null, title: 'Pressetext 2027', kind: 'markdown', version: 1, createdAt: ago(60 * 27) },
+      { id: 'a-screens', projectId: P, threadId: 't-mobile', title: t('Alraune Mobile – screens'), kind: 'html', version: 3, createdAt: ago(6) },
+      { id: 'a-sync', projectId: P, threadId: null, title: t('Sync architecture'), kind: 'markdown', version: 2, createdAt: ago(60 * 48) },
+      { id: 'a-press', projectId: S, threadId: null, title: t('Press release 2027'), kind: 'markdown', version: 1, createdAt: ago(60 * 27) },
     ],
     live: {
       threadId: 't-mobile',
       messageId: 'tm5',
       chunks: [
-        '\n\nIch lese src/main/handoff/devices.ts',
-        ' und suche den Peer-Server …',
-        '\n3 Treffer in src/main.',
-        '\n\nSchreibe docs/mobile/anbindung.md',
-        ' – 212 Zeilen.',
-        '\n\nAls Nächstes: Zustand „Mac schläft“ in der Geräteliste.',
+        t('\n\nReading src/main/handoff/devices.ts'),
+        t(' and looking for the peer server …'),
+        t('\n3 matches in src/main.'),
+        t('\n\nWriting docs/mobile/anbindung.md'),
+        t(' – 212 lines.'),
+        t('\n\nNext: “Mac asleep” state in the device list.'),
       ],
     },
   }
@@ -154,22 +155,22 @@ function macBookWorld(): World {
       { id: 'p-alraune', name: 'alraune', color: '#3e63ff', pinned: true, archived: false, lockedByDevice: 'Mac mini', updatedAt: ago(60 * 6) },
     ],
     threads: [
-      thread({ id: 't-cart', projectId: D, title: 'Warenkorb: Tests reparieren', status: 'running', harness: 'codex', model: 'gpt-5.5', effort: 'high', branch: 'codex/warenkorb', stepText: 'npm test – 3 von 41 rot', createdAt: ago(3), updatedAt: ago(1) }),
-      thread({ id: 't-migr', projectId: D, title: 'Migration Kundenfelder', status: 'needs_you', harness: 'claude-code', model: 'opus', effort: 'high', stepText: 'Frage zur Prod-Datenbank', unread: true, createdAt: ago(50), updatedAt: ago(9) }),
-      thread({ id: 't-expose', projectId: N, title: 'Bildstrecke für Exposé', status: 'done', harness: 'gemini', createdAt: ago(41 + 60), updatedAt: ago(41) }),
+      thread({ id: 't-cart', projectId: D, title: t('Cart: fix tests'), status: 'running', harness: 'codex', model: 'gpt-5.5', effort: 'high', branch: 'codex/warenkorb', stepText: t('npm test – 3 of 41 red'), createdAt: ago(3), updatedAt: ago(1) }),
+      thread({ id: 't-migr', projectId: D, title: t('Customer fields migration'), status: 'needs_you', harness: 'claude-code', model: 'opus', effort: 'high', stepText: t('Question about the prod database'), unread: true, createdAt: ago(50), updatedAt: ago(9) }),
+      thread({ id: 't-expose', projectId: N, title: t('Photo series for the exposé'), status: 'done', harness: 'gemini', createdAt: ago(41 + 60), updatedAt: ago(41) }),
     ],
     messages: [
-      msg({ id: 'dm1', projectId: D, role: 'user', content: 'Die Tests im Warenkorb sind rot, bitte reparieren.', createdAt: ago(4) }),
-      msg({ id: 'dm2', projectId: D, role: 'coordinator', kind: 'thread_card', content: 'Warenkorb: Tests reparieren', meta: { threadId: 't-cart' }, createdAt: ago(3) }),
-      msg({ id: 'dm3', projectId: D, role: 'coordinator', kind: 'decision_card', content: 'Migration auf der Dev-Datenbank ausführen?', meta: { decisionId: 'd-migr' }, createdAt: ago(9) }),
-      msg({ id: 'rm1', projectId: D, threadId: 't-cart', role: 'thread', content: 'Drei Tests scheitern am neuen Rundungsmodus. Ich passe die Erwartungen an.', createdAt: ago(2) }),
-      msg({ id: 'mm1', projectId: D, threadId: 't-migr', role: 'thread', content: 'Die Migration ist geschrieben. Soll ich sie gegen die Dev-Datenbank laufen lassen?', createdAt: ago(9) }),
-      msg({ id: 'nm1', projectId: N, role: 'coordinator', content: 'Die Bildstrecke liegt in der Mediathek.', createdAt: ago(41) }),
+      msg({ id: 'dm1', projectId: D, role: 'user', content: t('The cart tests are red, please fix them.'), createdAt: ago(4) }),
+      msg({ id: 'dm2', projectId: D, role: 'coordinator', kind: 'thread_card', content: t('Cart: fix tests'), meta: { threadId: 't-cart' }, createdAt: ago(3) }),
+      msg({ id: 'dm3', projectId: D, role: 'coordinator', kind: 'decision_card', content: t('Run the migration on the dev database?'), meta: { decisionId: 'd-migr' }, createdAt: ago(9) }),
+      msg({ id: 'rm1', projectId: D, threadId: 't-cart', role: 'thread', content: t('Three tests fail on the new rounding mode. I’m adjusting the expectations.'), createdAt: ago(2) }),
+      msg({ id: 'mm1', projectId: D, threadId: 't-migr', role: 'thread', content: t('The migration is written. Should I run it against the dev database?'), createdAt: ago(9) }),
+      msg({ id: 'nm1', projectId: N, role: 'coordinator', content: t('The photo series is in the media library.'), createdAt: ago(41) }),
     ],
     checklist: [
-      { id: 'r1', threadId: 't-cart', position: 1, text: 'Fehler eingegrenzt', state: 'done' },
-      { id: 'r2', threadId: 't-cart', position: 2, text: 'Rundung angepasst', state: 'doing' },
-      { id: 'r3', threadId: 't-cart', position: 3, text: 'Testlauf grün', state: 'todo' },
+      { id: 'r1', threadId: 't-cart', position: 1, text: t('Narrowed down the bug'), state: 'done' },
+      { id: 'r2', threadId: 't-cart', position: 2, text: t('Adjusted rounding'), state: 'doing' },
+      { id: 'r3', threadId: 't-cart', position: 3, text: t('Test run green'), state: 'todo' },
     ],
     decisions: [
       {
@@ -177,10 +178,10 @@ function macBookWorld(): World {
         projectId: D,
         threadId: 't-migr',
         kind: 'permission',
-        question: 'Migration auf der Dev-Datenbank ausführen?',
+        question: t('Run the migration on the dev database?'),
         options: [
-          { id: 'o1', label: 'Ja, auf Dev ausführen', recommended: true },
-          { id: 'o2', label: 'Nein, nur den Plan zeigen' },
+          { id: 'o1', label: t('Yes, run on dev'), recommended: true },
+          { id: 'o2', label: t('No, just show the plan') },
         ],
         recommendation: 'o1',
         status: 'open',
@@ -192,7 +193,7 @@ function macBookWorld(): World {
     live: {
       threadId: 't-cart',
       messageId: 'rm1',
-      chunks: ['\n\n› npm test', '\n  38 bestanden, 3 rot', '\n› Edit src/cart/rundung.ts', '\n› npm test', '\n  40 bestanden, 1 rot'],
+      chunks: ['\n\n› npm test', t('\n  38 passed, 3 red'), '\n› Edit src/cart/rundung.ts', '\n› npm test', t('\n  40 passed, 1 red')],
     },
   }
 }
@@ -215,21 +216,20 @@ function devicesFor(selfName: string): Device[] {
   return list.map((d) => ({ ...d, isSelf: d.name === selfName }))
 }
 
-const COORDINATOR_REPLY = 'Verstanden. Ich schaue, welcher Thread dafür passt, und melde mich, sobald ich etwas von dir brauche.'
+const coordinatorReply = () => t('Got it. I’ll see which thread fits and get back to you as soon as I need something from you.')
 
-const DEMO_CHAT_REPLY =
-  'Das ist eine Beispielantwort: Die App läuft im Demo-Modus und ist noch mit keinem Mac verbunden. ' +
-  'Trag unter Einstellungen → Macs deinen Mac ein (Tailscale auf dem iPhone an), dann antwortet hier Claude von deinem Mac.'
+const demoChatReply = () =>
+  t('This is a sample reply: the app is running in demo mode and is not connected to a Mac yet. Add your Mac under Settings → Macs (with Tailscale on the iPhone turned on), and Claude on your Mac will answer here.')
 
-const DEMO_RULES: RoutingRule[] = [
-  { id: 'r1', projectId: null, taskKind: 'frontend', harness: 'claude-code', model: 'sonnet', effort: 'medium', enabled: true, appliedCount: 42, label: 'Oberflächen-Arbeit' },
+const demoRules = (): RoutingRule[] => [
+  { id: 'r1', projectId: null, taskKind: 'frontend', harness: 'claude-code', model: 'sonnet', effort: 'medium', enabled: true, appliedCount: 42, label: t('UI work') },
   { id: 'r2', projectId: null, taskKind: 'review', harness: 'codex', model: 'gpt-5.5', effort: 'high', enabled: true, appliedCount: 17, label: 'Reviews' },
   { id: 'r3', projectId: null, taskKind: 'research', harness: 'gemini', model: null, effort: null, enabled: false, appliedCount: 3, label: null },
 ]
 
-const DEMO_QUOTA: HarnessQuota[] = [
-  { harness: 'claude-code', status: 'ok', limitedUntil: null, plan: 'Max', windows: [{ label: '5 Stunden', usedPercent: 38, resetsAt: new Date(Date.now() + 2 * 3600_000).toISOString() }, { label: '7 Tage', usedPercent: 61, resetsAt: new Date(Date.now() + 3 * 86400_000).toISOString() }], week: { runs: 184, costUsd: 212.4, inputTokens: 41_200_000, outputTokens: 2_900_000 } },
-  { harness: 'codex', status: 'limited', limitedUntil: new Date(Date.now() + 40 * 60_000).toISOString(), plan: 'Pro', windows: [{ label: '5 Stunden', usedPercent: 100, resetsAt: new Date(Date.now() + 40 * 60_000).toISOString() }], week: { runs: 63, costUsd: null, inputTokens: null, outputTokens: null } },
+const demoQuota = (): HarnessQuota[] => [
+  { harness: 'claude-code', status: 'ok', limitedUntil: null, plan: 'Max', windows: [{ label: t('5 hours'), usedPercent: 38, resetsAt: new Date(Date.now() + 2 * 3600_000).toISOString() }, { label: t('7 days'), usedPercent: 61, resetsAt: new Date(Date.now() + 3 * 86400_000).toISOString() }], week: { runs: 184, costUsd: 212.4, inputTokens: 41_200_000, outputTokens: 2_900_000 } },
+  { harness: 'codex', status: 'limited', limitedUntil: new Date(Date.now() + 40 * 60_000).toISOString(), plan: 'Pro', windows: [{ label: t('5 hours'), usedPercent: 100, resetsAt: new Date(Date.now() + 40 * 60_000).toISOString() }], week: { runs: 63, costUsd: null, inputTokens: null, outputTokens: null } },
   { harness: 'gemini', status: 'unknown', limitedUntil: null, plan: null, windows: [], week: { runs: 9, costUsd: null, inputTokens: null, outputTokens: null } },
 ]
 
@@ -239,7 +239,7 @@ function demoArtifactHtml(title: string): string {
 body{font-family:-apple-system,system-ui;margin:0;padding:24px;background:#f6f7f9;color:#111}
 h1{font-size:22px;margin:0 0 6px}p{color:#5b5f6a;margin:0 0 20px}
 .bars{display:flex;gap:10px;align-items:flex-end;height:160px}.bars div{flex:1;background:#3e63ff;border-radius:6px}
-</style></head><body><h1>${esc}</h1><p>Beispielvorschau im Demo-Modus</p>
+</style></head><body><h1>${esc}</h1><p>${t('Sample preview in demo mode')}</p>
 <div class="bars"><div style="height:40%"></div><div style="height:72%"></div><div style="height:58%"></div><div style="height:95%"></div></div></body></html>`
 }
 
@@ -257,16 +257,16 @@ export class DemoTransport implements Transport {
     { id: 'c-github', name: 'GitHub', enabled: true, status: 'ok', statusDetail: null, toolCount: 26 },
     { id: 'c-notion', name: 'Notion', enabled: true, status: 'ok', statusDetail: null, toolCount: 14 },
     { id: 'c-figma', name: 'Figma', enabled: false, status: 'unknown', statusDetail: null, toolCount: 9 },
-    { id: 'c-mongo', name: 'MongoDB (Dev)', enabled: true, status: 'error', statusDetail: 'Verbindung abgelehnt', toolCount: 0 },
+    { id: 'c-mongo', name: 'MongoDB (Dev)', enabled: true, status: 'error', statusDetail: t('Connection refused'), toolCount: 0 },
   ]
   private skills: SkillView[] = [
-    { name: 'graphify', description: 'Beliebige Eingaben in einen Wissensgraphen verwandeln', source: '~/.claude/skills', enabled: true, missing: false },
-    { name: 'deploy', description: 'Deploy über GitHub Actions und docker compose auf dem VPS', source: '~/.claude/skills', enabled: true, missing: false },
-    { name: 'pdf', description: 'PDFs lesen, zusammenführen und ausfüllen', source: 'Plugin anthropic-skills', enabled: false, missing: false },
+    { name: 'graphify', description: t('Turn any input into a knowledge graph'), source: '~/.claude/skills', enabled: true, missing: false },
+    { name: 'deploy', description: t('Deploy via GitHub Actions and docker compose on the VPS'), source: '~/.claude/skills', enabled: true, missing: false },
+    { name: 'pdf', description: t('Read, merge and fill in PDFs'), source: 'Plugin anthropic-skills', enabled: false, missing: false },
   ]
   private plugins: PluginView[] = [
-    { id: 'pl-ui', name: 'ui-ux-pro-max', marketplace: 'claude-plugins', version: '2.4.0', description: 'UI/UX-Wissen für Web und Mobile', enabled: true, missing: false },
-    { id: 'pl-game', name: 'gamedev', marketplace: 'claude-plugins', version: '1.1.0', description: 'Skills für Spieleentwicklung', enabled: false, missing: false },
+    { id: 'pl-ui', name: 'ui-ux-pro-max', marketplace: 'claude-plugins', version: '2.4.0', description: t('UI/UX know-how for web and mobile'), enabled: true, missing: false },
+    { id: 'pl-game', name: 'gamedev', marketplace: 'claude-plugins', version: '1.1.0', description: t('Skills for game development'), enabled: false, missing: false },
   ]
 
   constructor(readonly name: string) {
@@ -274,7 +274,7 @@ export class DemoTransport implements Transport {
   }
 
   async artifactCall(): Promise<unknown> {
-    return { ok: false, code: 'unavailable', message: 'Im Demo-Modus gibt es keine Live-Daten' }
+    return { ok: false, code: 'unavailable', message: t('There is no live data in demo mode') }
   }
 
   async artifactPreview(artifactId: string): Promise<{ html: string } | null> {
@@ -300,28 +300,28 @@ export class DemoTransport implements Transport {
         if (this.liveTimer) clearInterval(this.liveTimer)
         return
       }
-      const t = this.world.threads.find((x) => x.id === live.threadId)
-      if (!t || t.status !== 'running') return
+      const th = this.world.threads.find((x) => x.id === live.threadId)
+      if (!th || th.status !== 'running') return
       const m = this.world.messages.find((x) => x.id === live.messageId)
       if (m) m.content += chunk
-      this.emit({ type: 'message.delta', projectId: t.projectId, threadId: t.id, messageId: live.messageId, text: chunk })
+      this.emit({ type: 'message.delta', projectId: th.projectId, threadId: th.id, messageId: live.messageId, text: chunk })
     }, 3500)
   }
 
   private thread(id: string): Thread {
-    const t = this.world.threads.find((x) => x.id === id)
-    if (!t) throw new RemoteCallError('Thread nicht gefunden', 400)
-    return t
+    const th = this.world.threads.find((x) => x.id === id)
+    if (!th) throw new RemoteCallError(t('Thread not found'), 400)
+    return th
   }
 
-  private touchThread(t: Thread, patch: Partial<Thread>) {
-    Object.assign(t, patch, { updatedAt: new Date().toISOString() })
-    this.emit({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
+  private touchThread(th: Thread, patch: Partial<Thread>) {
+    Object.assign(th, patch, { updatedAt: new Date().toISOString() })
+    this.emit({ type: 'thread.updated', projectId: th.projectId, threadId: th.id })
   }
 
   private assertUnlocked(projectId: string) {
     const p = this.world.projects.find((x) => x.id === projectId)
-    if (p?.lockedByDevice) throw new RemoteCallError(`Das Projekt läuft gerade auf ${p.lockedByDevice}.`, 400)
+    if (p?.lockedByDevice) throw new RemoteCallError(t('The project is currently running on {device}.', { device: p.lockedByDevice }), 400)
   }
 
   private addMessage(m: Message) {
@@ -358,15 +358,15 @@ export class DemoTransport implements Transport {
     const s = (i: number) => String(a[i])
     switch (channel) {
       case 'remote.status': {
-        const active = w.threads.filter((t) => ['running', 'queued', 'needs_you', 'review'].includes(t.status))
-        return { ...w.status, runningThreads: active.filter((t) => t.status === 'running').length, activeThreads: active } satisfies RemoteStatus
+        const active = w.threads.filter((th) => ['running', 'queued', 'needs_you', 'review'].includes(th.status))
+        return { ...w.status, runningThreads: active.filter((th) => th.status === 'running').length, activeThreads: active } satisfies RemoteStatus
       }
       case 'projects.list':
         return w.projects
       case 'inbox.ensure': {
         let inbox = w.projects.find((p) => p.id === INBOX_PROJECT_ID)
         if (!inbox) {
-          inbox = { id: INBOX_PROJECT_ID, name: INBOX_NAME, color: '#8B8B93', pinned: false, archived: false, lockedByDevice: null, updatedAt: new Date().toISOString() }
+          inbox = { id: INBOX_PROJECT_ID, name: t(INBOX_LABEL), color: '#8B8B93', pinned: false, archived: false, lockedByDevice: null, updatedAt: new Date().toISOString() }
           w.projects.push(inbox)
         }
         return inbox
@@ -381,7 +381,7 @@ export class DemoTransport implements Transport {
         setTimeout(() => {
           const reply = msg({ id: newId('m'), projectId, role: 'coordinator', content: '', createdAt: new Date().toISOString() })
           this.addMessage(reply)
-          this.stream(reply, COORDINATOR_REPLY, () => this.emit({ type: 'coordinator.busy', projectId, busy: false }))
+          this.stream(reply, coordinatorReply(), () => this.emit({ type: 'coordinator.busy', projectId, busy: false }))
         }, 900)
         return null
       }
@@ -389,20 +389,20 @@ export class DemoTransport implements Transport {
         this.emit({ type: 'coordinator.busy', projectId: s(0), busy: false })
         return null
       case 'threads.list':
-        return w.threads.filter((t) => t.projectId === s(0))
+        return w.threads.filter((th) => th.projectId === s(0))
       case 'threads.get': {
-        const t = this.thread(s(0))
+        const th = this.thread(s(0))
         return {
-          thread: t,
-          messages: w.messages.filter((m) => m.threadId === t.id),
-          checklist: w.checklist.filter((c) => c.threadId === t.id).sort((x, y) => x.position - y.position),
-          decisions: w.decisions.filter((d) => d.threadId === t.id),
+          thread: th,
+          messages: w.messages.filter((m) => m.threadId === th.id),
+          checklist: w.checklist.filter((c) => c.threadId === th.id).sort((x, y) => x.position - y.position),
+          decisions: w.decisions.filter((d) => d.threadId === th.id),
         }
       }
       case 'threads.start': {
         const input = a[0] as StartThreadInput
         this.assertUnlocked(input.projectId)
-        const t = thread({
+        const th = thread({
           id: newId('t'),
           projectId: input.projectId,
           title: input.title,
@@ -410,54 +410,54 @@ export class DemoTransport implements Transport {
           harness: input.harness ?? 'claude-code',
           model: input.model ?? null,
           effort: input.effort ?? null,
-          stepText: 'startet …',
+          stepText: t('starting …'),
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         })
-        w.threads.push(t)
-        this.addMessage(msg({ id: newId('m'), projectId: t.projectId, threadId: t.id, role: 'user', content: input.prompt, createdAt: t.createdAt }))
-        this.addMessage(msg({ id: newId('m'), projectId: t.projectId, role: 'coordinator', kind: 'thread_card', content: t.title, meta: { threadId: t.id }, createdAt: t.createdAt }))
+        w.threads.push(th)
+        this.addMessage(msg({ id: newId('m'), projectId: th.projectId, threadId: th.id, role: 'user', content: input.prompt, createdAt: th.createdAt }))
+        this.addMessage(msg({ id: newId('m'), projectId: th.projectId, role: 'coordinator', kind: 'thread_card', content: th.title, meta: { threadId: th.id }, createdAt: th.createdAt }))
         setTimeout(() => {
-          const reply = msg({ id: newId('m'), projectId: t.projectId, threadId: t.id, role: 'thread', content: '', createdAt: new Date().toISOString() })
+          const reply = msg({ id: newId('m'), projectId: th.projectId, threadId: th.id, role: 'thread', content: '', createdAt: new Date().toISOString() })
           this.addMessage(reply)
           // Ein Chat ohne Projekt hat kein Repo: dort antwortet die Demo wie ein normaler Chat und wird fertig
-          if (t.projectId === INBOX_PROJECT_ID)
-            this.stream(reply, DEMO_CHAT_REPLY, () => this.touchThread(t, { status: 'done', stepText: null }))
-          else this.stream(reply, 'Ich sehe mir das Repo an und lege einen Plan an.', () => this.touchThread(t, { stepText: 'plant die Schritte' }))
+          if (th.projectId === INBOX_PROJECT_ID)
+            this.stream(reply, demoChatReply(), () => this.touchThread(th, { status: 'done', stepText: null }))
+          else this.stream(reply, t('I’m looking at the repo and drafting a plan.'), () => this.touchThread(th, { stepText: t('planning the steps') }))
         }, 1200)
-        return t
+        return th
       }
       case 'threads.send': {
-        const t = this.thread(s(0))
-        this.assertUnlocked(t.projectId)
-        this.addMessage(msg({ id: newId('m'), projectId: t.projectId, threadId: t.id, role: 'user', content: s(1), createdAt: new Date().toISOString() }))
-        this.touchThread(t, { status: 'running', stepText: 'liest deine Nachricht' })
+        const th = this.thread(s(0))
+        this.assertUnlocked(th.projectId)
+        this.addMessage(msg({ id: newId('m'), projectId: th.projectId, threadId: th.id, role: 'user', content: s(1), createdAt: new Date().toISOString() }))
+        this.touchThread(th, { status: 'running', stepText: t('reading your message') })
         return null
       }
       case 'threads.stop': {
-        const t = this.thread(s(0))
-        this.touchThread(t, { status: 'stopped', stepText: null })
+        const th = this.thread(s(0))
+        this.touchThread(th, { status: 'stopped', stepText: null })
         return null
       }
       case 'threads.markRead': {
-        const t = this.thread(s(0))
-        if (t.unread) this.touchThread(t, { unread: false })
+        const th = this.thread(s(0))
+        if (th.unread) this.touchThread(th, { unread: false })
         return null
       }
       case 'decisions.list':
         return w.decisions.filter((d) => d.projectId === s(0))
       case 'decisions.answer': {
         const d = w.decisions.find((x) => x.id === s(0))
-        if (!d) throw new RemoteCallError('Entscheidung nicht gefunden', 400)
-        if (d.status !== 'open') throw new RemoteCallError('Die Entscheidung ist schon getroffen.', 400)
+        if (!d) throw new RemoteCallError(t('Decision not found'), 400)
+        if (d.status !== 'open') throw new RemoteCallError(t('The decision has already been made.'), 400)
         d.status = 'answered'
         d.answer = s(1)
         this.emit({ type: 'decision.updated', projectId: d.projectId, threadId: d.threadId, decisionId: d.id })
         const label = d.options.find((o) => o.id === d.answer)?.label ?? d.answer
-        this.addMessage(msg({ id: newId('m'), projectId: d.projectId, role: 'coordinator', content: `Übernommen: ${label}. Ich gebe es an den Thread weiter.`, createdAt: new Date().toISOString() }))
+        this.addMessage(msg({ id: newId('m'), projectId: d.projectId, role: 'coordinator', content: t('Accepted: {label}. I’ll pass it on to the thread.', { label }), createdAt: new Date().toISOString() }))
         if (d.threadId) {
-          const t = w.threads.find((x) => x.id === d.threadId)
-          if (t && t.status === 'needs_you') this.touchThread(t, { status: 'running', stepText: 'macht weiter' })
+          const th = w.threads.find((x) => x.id === d.threadId)
+          if (th && th.status === 'needs_you') this.touchThread(th, { status: 'running', stepText: t('continuing') })
         }
         return null
       }
@@ -471,9 +471,9 @@ export class DemoTransport implements Transport {
       case 'handoff.start': {
         const projectId = s(0)
         const target = devicesFor(this.name).find((d) => d.id === s(1))
-        if (!target?.leitstandRunning) throw new RemoteCallError('Auf dem Zielgerät läuft Alraune nicht.', 400)
+        if (!target?.leitstandRunning) throw new RemoteCallError(t('Alraune is not running on the target device.'), 400)
         this.assertUnlocked(projectId)
-        const phases = ['Arbeitsstand sichern', 'Worktrees packen', 'Übertragen', 'Auf dem Zielgerät öffnen']
+        const phases = [t('Saving working state'), t('Packing worktrees'), t('Transferring'), t('Opening on the target device')]
         phases.forEach((phase, i) =>
           setTimeout(() => {
             this.emit({ type: 'handoff.progress', projectId, phase, percent: Math.round(((i + 1) / phases.length) * 100) })
@@ -487,34 +487,34 @@ export class DemoTransport implements Transport {
         return null
       }
       case 'threads.setModel': {
-        const t = this.thread(s(0))
-        this.touchThread(t, { model: (a[1] as string | null) ?? null, effort: (a[2] as string | null) ?? null })
-        return t
+        const th = this.thread(s(0))
+        this.touchThread(th, { model: (a[1] as string | null) ?? null, effort: (a[2] as string | null) ?? null })
+        return th
       }
       case 'threads.moveTargets': {
-        const t = this.thread(s(0))
+        const th = this.thread(s(0))
         return w.projects
-          .filter((p) => p.id !== t.projectId)
-          .map((p) => ({ projectId: p.id, name: p.name, color: p.color, blocked: p.lockedByDevice ? `läuft auf ${p.lockedByDevice}` : null, mode: 'copy', note: null }))
+          .filter((p) => p.id !== th.projectId)
+          .map((p) => ({ projectId: p.id, name: p.name, color: p.color, blocked: p.lockedByDevice ? t('running on {device}', { device: p.lockedByDevice }) : null, mode: 'copy', note: null }))
       }
       case 'threads.move': {
-        const t = this.thread(s(0))
-        const from = t.projectId
-        t.projectId = s(1)
-        for (const m of w.messages) if (m.threadId === t.id) m.projectId = s(1)
-        this.emit({ type: 'thread.updated', projectId: from, threadId: t.id })
-        this.touchThread(t, {})
-        return { thread: t, mode: 'copy', notes: [] }
+        const th = this.thread(s(0))
+        const from = th.projectId
+        th.projectId = s(1)
+        for (const m of w.messages) if (m.threadId === th.id) m.projectId = s(1)
+        this.emit({ type: 'thread.updated', projectId: from, threadId: th.id })
+        this.touchThread(th, {})
+        return { thread: th, mode: 'copy', notes: [] }
       }
       case 'hub.artifacts.versions': {
         const art = w.artifacts.find((x) => x.id === s(0))
-        if (!art) throw new RemoteCallError('Artefakt nicht gefunden', 400)
+        if (!art) throw new RemoteCallError(t('Artifact not found'), 400)
         return Array.from({ length: art.version }, (_, i) => ({
           id: `${art.id}-v${art.version - i}`,
           artifactId: art.id,
           version: art.version - i,
-          note: i === 0 ? 'Aktueller Stand' : null,
-          summary: i === 0 ? 'Dunkler Modus ergänzt' : i === 1 ? 'Geräte-Seite überarbeitet' : 'Erste Fassung',
+          note: i === 0 ? t('Current state') : null,
+          summary: i === 0 ? t('Added dark mode') : i === 1 ? t('Reworked devices page') : t('First draft'),
           author: 'Claude Code',
           createdAt: ago(10 + i * 90),
         }))
@@ -523,14 +523,14 @@ export class DemoTransport implements Transport {
         return this.comments.filter((x) => x.artifactId === s(0))
       case 'hub.artifacts.comment': {
         const art = w.artifacts.find((x) => x.id === s(0))
-        if (!art) throw new RemoteCallError('Artefakt nicht gefunden', 400)
+        if (!art) throw new RemoteCallError(t('Artifact not found'), 400)
         const c = {
           id: newId('c'), artifactId: art.id, version: art.version, body: s(1), deliveredTo: art.threadId ? ('thread' as const) : ('chat' as const),
           threadId: art.threadId, error: null, createdAt: new Date().toISOString(), resolvedAt: null, resolution: null, parentId: null,
           author: 'user' as const, draft: false,
         }
         this.comments.push(c)
-        if (art.threadId) this.addMessage(msg({ id: newId('m'), projectId: art.projectId, threadId: art.threadId, role: 'user', content: `Kommentar zu „${art.title}“: ${c.body}`, createdAt: c.createdAt }))
+        if (art.threadId) this.addMessage(msg({ id: newId('m'), projectId: art.projectId, threadId: art.threadId, role: 'user', content: t('Comment on “{title}”: {body}', { title: art.title, body: c.body }), createdAt: c.createdAt }))
         return c
       }
       case 'hub.artifacts.thumbnail':
@@ -539,7 +539,7 @@ export class DemoTransport implements Transport {
         return this.connectors
       case 'hub.connectors.setEnabled': {
         const c = this.connectors.find((x) => x.id === s(0))
-        if (!c) throw new RemoteCallError('Connector nicht gefunden', 400)
+        if (!c) throw new RemoteCallError(t('Connector not found'), 400)
         c.enabled = a[1] === true
         return c
       }
@@ -547,7 +547,7 @@ export class DemoTransport implements Transport {
         return this.skills
       case 'hub.skills.setEnabled': {
         const k = this.skills.find((x) => x.name === s(0))
-        if (!k) throw new RemoteCallError('Skill nicht gefunden', 400)
+        if (!k) throw new RemoteCallError(t('Skill not found'), 400)
         k.enabled = a[1] === true
         return k
       }
@@ -555,14 +555,14 @@ export class DemoTransport implements Transport {
         return this.plugins
       case 'hub.plugins.setEnabled': {
         const pl = this.plugins.find((x) => x.id === s(0))
-        if (!pl) throw new RemoteCallError('Plugin nicht gefunden', 400)
+        if (!pl) throw new RemoteCallError(t('Plugin not found'), 400)
         pl.enabled = a[1] === true
         return pl
       }
       case 'routing.rules':
-        return DEMO_RULES
+        return demoRules()
       case 'quota.list':
-        return DEMO_QUOTA
+        return demoQuota()
       case 'permissions.global.get':
         return { level: 'workspace', sensitive: { outsideWrite: false, sudo: false, publish: false, credentials: false, system: false, remote: true }, updatedAt: ago(60 * 24) }
       case 'attachments.dataStart':
@@ -574,7 +574,7 @@ export class DemoTransport implements Transport {
       case 'attachments.dataFinish':
         return { source: s(0), name: 'foto.jpg', path: `/Users/demo/Library/Application Support/Alraune/attachments/${s(0)}.jpg` }
     }
-    throw new RemoteCallError(`Unbekannter Kanal: ${String(channel)}`, 400)
+    throw new RemoteCallError(t('Unknown channel: {channel}', { channel: String(channel) }), 400)
   }
 
   async poll(after: number, wait: number, opts?: PollOptions): Promise<EventsResponse> {

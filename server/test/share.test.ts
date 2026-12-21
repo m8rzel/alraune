@@ -389,7 +389,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await add(gina, space, await person(h, 'x@example.org'), 'guest', key)).statusCode).toBe(403)
     const guestLink = await req(gina.s, 'POST', '/v1/links', { id: rid(16), object, body: 'a1.x' })
     expect(guestLink.statusCode).toBe(403)
-    expect(guestLink.json().error).toMatch(/Gäste können keine Links/)
+    expect(guestLink.json().error).toMatch(/Guests cannot create links/)
     // genau ein Projekt: kein zweites Objekt in einen Bereich mit Gast
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/objects`, { id: rid(), kind: 'project', wrappedKey: 'a1.w', meta: 'a1.m' })).statusCode).toBe(409)
     const other = await sharedSpace(req, anna)

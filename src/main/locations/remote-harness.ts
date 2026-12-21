@@ -7,6 +7,7 @@ import { getRepo } from '../context'
 import { dirname } from 'node:path'
 import { testHarnessBinary } from '../harness/util'
 import { REMOTE_PATH_EXPORT, runRemoteScript, shq, type RemoteTarget } from './remote'
+import { t } from '@shared/i18n'
 
 type Hid = RemoteHarnessStatus['harness']
 const ORDER: { id: Hid; bin: string }[] = [
@@ -63,7 +64,7 @@ export function parseRemoteHarnesses(out: string, now = Date.now()): RemoteHarne
   }
   return ORDER.map(({ id, bin }) => {
     const m = kv.get(id)
-    if (!m?.path) return { harness: id, installed: false, path: null, version: null, loggedIn: false, detail: `${bin} ist am Ziel nicht installiert` }
+    if (!m?.path) return { harness: id, installed: false, path: null, version: null, loggedIn: false, detail: t('{bin} is not installed on the target', { bin }) }
     const st: RemoteHarnessStatus = { harness: id, installed: true, path: m.path, version: version(m.version), loggedIn: null, detail: null }
     if (id === 'claude-code') {
       try {
@@ -72,24 +73,24 @@ export function parseRemoteHarnesses(out: string, now = Date.now()): RemoteHarne
       } catch {
         /* unbekannt */
       }
-      if (st.loggedIn === false) st.detail = 'Am Ziel nicht angemeldet – dort im Terminal `claude` starten und anmelden'
-      else if (st.loggedIn === null) st.detail = 'Anmeldung am Ziel nicht prüfbar'
+      if (st.loggedIn === false) st.detail = t('Not signed in on the target – start `claude` in a terminal there and sign in')
+      else if (st.loggedIn === null) st.detail = t('Cannot check the sign-in on the target')
     } else if (id === 'codex') {
       const [code, ...txt] = (m.login ?? '').split(':')
       const said = txt.join(':')
       if (code === '0' && /logged in/i.test(said) && !/not logged in/i.test(said)) st.loggedIn = true
       else if (m.login !== undefined) st.loggedIn = false
-      if (st.loggedIn === false) st.detail = 'Am Ziel nicht angemeldet – dort im Terminal `codex login` ausführen'
+      if (st.loggedIn === false) st.detail = t('Not signed in on the target – run `codex login` in a terminal there')
       else if (st.loggedIn && m.mode === 'chatgpt' && m.refreshed) {
-        const t = Date.parse(m.refreshed)
-        const days = Number.isFinite(t) ? Math.floor((now - t) / 86_400_000) : null
+        const at = Date.parse(m.refreshed)
+        const days = Number.isFinite(at) ? Math.floor((now - at) / 86_400_000) : null
         if (days !== null && days > CODEX_STALE_DAYS) {
           st.loggedIn = false
-          st.detail = `Login vermutlich abgelaufen (zuletzt vor ${days} Tagen erneuert; \`codex login status\` meldet trotzdem angemeldet) – am Ziel \`codex login\` ausführen`
+          st.detail = t('Sign-in probably expired (last renewed {days} days ago; `codex login status` still reports signed in) – run `codex login` on the target', { days })
         }
       }
     } else if (m.creds === 'yes') st.loggedIn = true
-    else st.detail = 'Anmeldung am Ziel nicht prüfbar (keine Login-Datei gefunden, ggf. API-Key)'
+    else st.detail = t('Cannot check the sign-in on the target (no login file found, maybe an API key)')
     return st
   })
 }
@@ -131,6 +132,6 @@ export function noteRemoteLoginFailure(projectId: string, location: string, harn
     j.harnesses = (j.harnesses as RemoteHarnessStatus[]).map((h) => (h.harness === harness ? { ...h, loggedIn: false, detail } : h))
     db.prepare('UPDATE location_checks SET result_json = ? WHERE project_id = ? AND location = ?').run(JSON.stringify(j), projectId, location)
   } catch (err) {
-    console.error('[locations] Login-Fehler nicht vermerkt:', err)
+    console.error('[locations] login failure not recorded:', err)
   }
 }

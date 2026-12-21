@@ -4,6 +4,7 @@
 // connectors.ts), die Loopback-Rückleitung und das Auffrischen vor Ablauf. Die Anmeldung macht der Nutzer im Browser.
 // Token/Client-Daten nie loggen, nie an die Oberfläche geben.
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -67,10 +68,10 @@ export function setClientMetadataUrl(raw: string): string {
     try {
       u = new URL(url)
     } catch {
-      throw new Error('Bitte eine gültige https-Adresse angeben')
+      throw new Error(t('Please enter a valid https address'))
     }
     // Vorgabe der Spezifikation: https und ein Pfad (die Adresse ist zugleich die Client-ID)
-    if (u.protocol !== 'https:' || u.pathname === '/' || u.username || u.password || u.hash) throw new Error('Die Adresse muss https sein und einen Pfad haben, z. B. https://example.com/alraune/client.json')
+    if (u.protocol !== 'https:' || u.pathname === '/' || u.username || u.password || u.hash) throw new Error(t('The address must be https and have a path, e.g. https://example.com/alraune/client.json'))
   }
   getRepo().setSetting(CONNECTOR_CLIENT_METADATA_URL_KEY, url)
   return url
@@ -87,7 +88,7 @@ function ownClient(id: string): OAuthClientInformationMixed | undefined {
 /** Öffnet die Anmeldeseite (im Hauptprozess shell.openExternal, in Tests ein fetch). */
 export type OpenUrl = (url: string) => void | Promise<void>
 let defaultOpenUrl: OpenUrl = () => {
-  throw new Error('Kein Browser verfügbar')
+  throw new Error(t('No browser available'))
 }
 export function setOAuthUrlOpener(fn: OpenUrl): void {
   defaultOpenUrl = fn
@@ -215,9 +216,16 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
     // Absicherung: doSignIn/doRefresh nehmen diese Methode bei fester Client-ID heraus; falls ein künftiger Aufrufer das
     // vergisst, wird eine eigene bzw. veröffentlichte ID trotzdem nie still durch eine Registrierung ersetzt
     if (own && info.client_id !== own)
-      throw new Error(`Die eigene Client-ID gilt für ${(this.clientInformation() as { issuer?: string } | undefined)?.issuer ?? 'einen anderen Anbieter'} – der Server nutzt jetzt einen anderen Aussteller. Client-ID beim neuen Anbieter anlegen und eintragen.`)
+      {
+        const issuer = (this.clientInformation() as { issuer?: string } | undefined)?.issuer
+        throw new Error(
+          issuer
+            ? t('Your own client ID is for {issuer}, but the server now uses a different issuer. Create a client ID with the new provider and enter it.', { issuer })
+            : t('Your own client ID is for a different provider, but the server now uses a different issuer. Create a client ID with the new provider and enter it.')
+        )
+      }
     if (m.clientMode === 'published' && info.client_id !== getClientMetadataUrl())
-      throw new Error('Der Anbieter nimmt keine veröffentlichte Identität an – unter „OAuth-Client“ eine andere Art wählen')
+      throw new Error(t('The provider does not accept a published identity. Choose another type under “OAuth client”'))
     // Beim eigenen Client nur die Bindung merken, das Secret liegt schon verschlüsselt beim Connector
     if (own) info = { client_id: info.client_id, ...((info as { issuer?: string }).issuer ? { issuer: (info as { issuer?: string }).issuer } : {}) } as OAuthClientInformationMixed
     if (this.staged) this.staged.client = info
@@ -248,7 +256,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
   }
 
   codeVerifier(): string {
-    if (!this.verifier) throw new Error('PKCE-Prüfwert fehlt')
+    if (!this.verifier) throw new Error(t('PKCE verifier missing'))
     return this.verifier
   }
 
@@ -268,7 +276,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 
 export class NeedsSignInError extends Error {
   constructor() {
-    super('Anmeldung abgelaufen – bitte beim Connector neu anmelden')
+    super(t('Sign-in expired. Please sign in again on the connector'))
   }
 }
 
@@ -301,17 +309,17 @@ async function startLoopback(
     if (u.searchParams.get('state') !== expectedState || (!err && !code)) {
       rejected++
       res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(page('Ungültige Rückleitung', `Diese Antwort gehört nicht zur laufenden Anmeldung. ${PRODUCT_NAME} wartet weiter.`))
+      res.end(page(t('Invalid redirect'), t('This response does not belong to the sign-in in progress. {product} keeps waiting.', { product: PRODUCT_NAME })))
       return
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     if (err) {
-      res.end(page('Anmeldung abgebrochen', 'Der Anbieter hat die Anmeldung abgelehnt. Du kannst dieses Fenster schließen.'))
+      res.end(page(t('Sign-in canceled'), t('The provider rejected the sign-in. You can close this window.')))
       // Fehlertext des Anbieters gekürzt, ohne Query (kann Werte enthalten)
-      reject(new Error(`Anmeldung abgelehnt: ${err.slice(0, 80)}`))
+      reject(new Error(t('Sign-in rejected: {error}', { error: err.slice(0, 80) })))
       return
     }
-    res.end(page('Anmeldung abgeschlossen', `${PRODUCT_NAME} ist jetzt angemeldet. Du kannst dieses Fenster schließen.`))
+    res.end(page(t('Sign-in complete'), t('{product} is now signed in. You can close this window.', { product: PRODUCT_NAME })))
     resolve({ code: code!, state: u.searchParams.get('state') })
   })
   await new Promise<void>((res, rej) => {
@@ -338,10 +346,10 @@ export function signInConnector(id: string, opts: { open?: OpenUrl; timeoutMs?: 
 
 async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }): Promise<ConnectorView> {
   const r = connectorRow(id)
-  if (r.transport !== 'http' || r.auth !== 'oauth') throw new Error('OAuth-Anmeldung gibt es nur für HTTP-Connectors mit „Anmeldung: OAuth“')
+  if (r.transport !== 'http' || r.auth !== 'oauth') throw new Error(t('OAuth sign-in is only available for HTTP connectors with “Sign-in: OAuth”'))
   const meta = getAuthMeta(id)
   if (!meta.clientId && meta.clientMode === 'published' && !getClientMetadataUrl())
-    throw new Error('Für „Veröffentlichte Identität“ ist noch keine Adresse eingestellt – im Connector unter „OAuth-Client“ eintragen oder eine andere Art wählen')
+    throw new Error(t('No address is set for “Published identity” yet. Enter one in the connector under “OAuth client” or choose another type'))
   // Feste Weiterleitung, wo sie beim Anbieter eingetragen sein muss (eigener Client, veröffentlichtes Dokument)
   const own = !!meta.clientId || (meta.clientMode !== 'dynamic' && !!getClientMetadataUrl())
   const state = randomBytes(16).toString('base64url')
@@ -349,8 +357,8 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
   try {
     lb = await startLoopback(own ? OAUTH_FIXED_REDIRECT_PORT : 0, state)
   } catch (err) {
-    if (own) throw new Error(`Port ${OAUTH_FIXED_REDIRECT_PORT} für die Rückleitung ist belegt – andere Anmeldung abschließen und erneut versuchen`)
-    throw new Error(`Rückleitung konnte nicht gestartet werden: ${(err as Error).message.slice(0, 120)}`)
+    if (own) throw new Error(t('Port {port} for the redirect is in use. Finish the other sign-in and try again', { port: OAUTH_FIXED_REDIRECT_PORT }))
+    throw new Error(t('Could not start the redirect: {error}', { error: (err as Error).message.slice(0, 120) }))
   }
   // vorgemerkt: alte Token bleiben gültig, bis die neue Anmeldung gelungen ist
   const provider = new ConnectorOAuthProvider(id, lb.url, true, opts.open ?? defaultOpenUrl, true, state)
@@ -368,13 +376,13 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
       const timeout = new Promise<never>((_, rej) => {
         timer = setTimeout(() => {
           const n = lb.rejectedCount()
-          rej(new Error(`Anmeldung nicht abgeschlossen (Zeitlimit 5 min)${n ? ` – ${n} Rückleitung(en) mit falschem state abgewiesen` : ''}`))
+          rej(new Error(n ? t('Sign-in not completed (5 min time limit). {count} redirect(s) with the wrong state rejected', { count: n }) : t('Sign-in not completed (5 min time limit)')))
         }, opts.timeoutMs ?? SIGN_IN_TIMEOUT_MS)
       })
       const cb = await Promise.race([lb.wait, timeout])
-      if (cb.state !== provider.expectedState) throw new Error('Anmeldung abgelehnt: state passt nicht (möglicher Fremdaufruf)')
+      if (cb.state !== provider.expectedState) throw new Error(t('Sign-in rejected: state does not match (possible forged request)'))
       const second = await auth(provider, { serverUrl: r.url, authorizationCode: cb.code, ...challenge })
-      if (second !== 'AUTHORIZED') throw new Error('Anmeldung nicht abgeschlossen')
+      if (second !== 'AUTHORIZED') throw new Error(t('Sign-in not completed'))
     }
     provider.commit()
     getRepo().addEvent('connector.oauth', { connectorId: id, name: r.name, action: 'signed_in' })
@@ -383,12 +391,12 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
     // Weder eigene Client-Daten noch veröffentlichte Identität, und der Anbieter registriert nicht selbst: nachfragen
     if (fixed !== undefined && /is bound to authorization server/i.test(msg))
       msg = meta.clientId
-        ? 'Die eigene Client-ID gilt für einen anderen Anmeldedienst – der Server nutzt jetzt einen anderen. Client-ID beim neuen Anbieter anlegen und eintragen, oder – falls sie dort weiter gilt – abmelden und neu anmelden.'
-        : 'Die veröffentlichte Identität war an einen anderen Anmeldedienst gebunden – bitte neu anmelden'
+        ? t('Your own client ID is for a different authorization server, and the server now uses another one. Create a client ID with the new provider and enter it, or, if it is still valid there, sign out and sign in again.')
+        : t('The published identity was bound to a different authorization server. Please sign in again')
     else if (meta.clientMode === 'published' && !meta.clientId && /must be saveable/i.test(msg))
-      msg = 'Der Anbieter nimmt keine veröffentlichte Identität an – unter „OAuth-Client“ eine andere Art wählen'
+      msg = t('The provider does not accept a published identity. Choose another type under “OAuth client”')
     else if (fixed === undefined && /does not support dynamic client registration/i.test(msg))
-      msg = 'Der Anbieter kennt keine automatische Registrierung – unter „Erweiterte Einstellungen → OAuth-Client“ einen eigenen Client mit Client-ID eintragen'
+      msg = t('The provider does not support automatic registration. Enter your own client with a client ID under “Advanced settings → OAuth client”')
     setAuthMeta(id, { error: msg })
     throw new Error(msg)
   } finally {
@@ -470,8 +478,8 @@ async function doRefresh(id: string): Promise<void> {
       err instanceof NeedsSignInError
         ? err.message
         : moved
-          ? 'Der Server nutzt jetzt einen anderen Anmeldedienst – bitte neu anmelden'
-          : `Auffrischen fehlgeschlagen: ${safeMessage(err, id)}`
+          ? t('The server now uses a different authorization server. Please sign in again')
+          : t('Refresh failed: {error}', { error: safeMessage(err, id) })
     setAuthMeta(id, { error: msg })
     throw err instanceof NeedsSignInError ? err : new Error(msg)
   }

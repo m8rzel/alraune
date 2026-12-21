@@ -5,6 +5,7 @@
 // Die Bibliothek prüft das Ergebnis nicht: Wer zusammensetzt, vergleicht die abgeleitete Identität mit der hinterlegten.
 import { combine, split } from 'shamir-secret-sharing'
 import { entropyToWords, recoveryToEntropy, wipe } from '@protocol'
+import { t } from '@shared/i18n'
 
 export const SHARE_COUNT = 3
 export const SHARE_THRESHOLD = 2
@@ -17,11 +18,11 @@ export interface RecoveryPart {
 
 /** 32 Byte Wiederherstellungs-Schlüssel → 3 Teile */
 export async function splitRecovery(entropy: Uint8Array): Promise<RecoveryPart[]> {
-  if (entropy.length !== 32) throw new Error('Wiederherstellungs-Schlüssel hat die falsche Länge')
+  if (entropy.length !== 32) throw new Error(t('Recovery key has the wrong length'))
   const shares = await split(entropy, SHARE_COUNT, SHARE_THRESHOLD)
   try {
     return shares.map((s) => {
-      if (s.length !== 33) throw new Error('Unerwartetes Format der Teile')
+      if (s.length !== 33) throw new Error(t('Unexpected format of the parts'))
       return { tag: s[32], words: entropyToWords(s.subarray(0, 32)).split(' ') }
     })
   } finally {
@@ -31,19 +32,19 @@ export async function splitRecovery(entropy: Uint8Array): Promise<RecoveryPart[]
 
 /** Mindestens 2 Teile → 32 Byte. Wirft bei Tippfehlern; ein falscher Teil liefert unbemerkt einen anderen Schlüssel. */
 export async function combineRecovery(parts: { tag: number; words: string }[]): Promise<Uint8Array> {
-  if (parts.length < SHARE_THRESHOLD) throw new Error(`Es braucht mindestens ${SHARE_THRESHOLD} Teile`)
+  if (parts.length < SHARE_THRESHOLD) throw new Error(t('At least {count} parts are needed', { count: SHARE_THRESHOLD }))
   const tags = new Set<number>()
   const shares: Uint8Array[] = []
   try {
     parts.forEach((p, i) => {
-      if (!Number.isInteger(p.tag) || p.tag < 1 || p.tag > 255) throw new Error(`Teil ${i + 1}: Die Kennziffer ist eine Zahl von 1 bis 255`)
-      if (tags.has(p.tag)) throw new Error('Derselbe Teil ist zweimal eingetragen – bitte zwei verschiedene Teile verwenden')
+      if (!Number.isInteger(p.tag) || p.tag < 1 || p.tag > 255) throw new Error(t('Part {number}: the code number is a number from 1 to 255', { number: i + 1 }))
+      if (tags.has(p.tag)) throw new Error(t('The same part was entered twice – please use two different parts'))
       tags.add(p.tag)
       let y: Uint8Array
       try {
         y = recoveryToEntropy(p.words)
       } catch {
-        throw new Error(`Teil ${i + 1}: Die Wörter passen nicht zusammen – bitte Tippfehler prüfen`)
+        throw new Error(t("Part {number}: the words don't fit together – please check for typos", { number: i + 1 }))
       }
       const s = new Uint8Array(33)
       s.set(y)

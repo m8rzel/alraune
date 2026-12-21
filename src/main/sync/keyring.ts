@@ -4,6 +4,7 @@ import {
   b64, fromUtf8, newKey, open, openForPerson, ROLE_RANK, seal, sealForPerson, signGrant, unb64, utf8, verifyGrant,
   type Identity, type MemberGrant, type SpaceRole, type SpaceRotation
 } from '@protocol'
+import { t } from '@shared/i18n'
 
 /**
  * Inhalts-Schlüssel in der Hülle `<objekt>/key`. Ohne Vorgänger: die rohen 32 Byte (wie Phase 1). Nach einem
@@ -23,9 +24,9 @@ export function encodeContentKey(b: ContentKeyBundle): Uint8Array {
 export function decodeContentKey(raw: Uint8Array): ContentKeyBundle {
   if (raw.length === 32) return { key: raw, prev: {} }
   const o = JSON.parse(fromUtf8(raw)) as { v: number; k: string; prev?: Record<string, string> }
-  if (o.v !== 1) throw new Error('Unbekanntes Schlüsselformat')
+  if (o.v !== 1) throw new Error(t('Unknown key format'))
   const key = unb64(o.k)
-  if (key.length !== 32) throw new Error('Schlüssel hat die falsche Länge')
+  if (key.length !== 32) throw new Error(t('Key has the wrong length'))
   const prev: Record<number, Uint8Array> = {}
   for (const [v, k] of Object.entries(o.prev ?? {})) {
     const n = Number(v)

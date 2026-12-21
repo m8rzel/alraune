@@ -16,6 +16,7 @@ import { registerShareIpc } from './share-ipc'
 import { startRoomRelay } from './room-relay'
 import { overviewHtml, parseManifest } from '../hub/design'
 import { setVaultCipher, testVaultCipher } from './vault'
+import { t } from '@shared/i18n'
 
 let engine: SyncEngine | null = null
 
@@ -29,11 +30,11 @@ function installVaultCipher(): void {
   if (process.env.LEITSTAND_TEST === '1' && !app.isPackaged) return void setVaultCipher(testVaultCipher)
   setVaultCipher({
     encrypt(plain) {
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('Der Schlüsselbund ist nicht verfügbar – Schlüssel können nicht sicher gespeichert werden')
+      if (!safeStorage.isEncryptionAvailable()) throw new Error(t('The keychain is not available – keys cannot be stored securely'))
       return 'ss:' + safeStorage.encryptString(plain).toString('base64')
     },
     decrypt(stored) {
-      if (!stored.startsWith('ss:')) throw new Error('Unbekanntes Speicherformat')
+      if (!stored.startsWith('ss:')) throw new Error(t('Unknown storage format'))
       return safeStorage.decryptString(Buffer.from(stored.slice(3), 'base64'))
     }
   })
@@ -116,9 +117,9 @@ export function registerSyncIpc(): void {
   handle('sync.cancelKey', async () => e.cancelKey())
   handle('sync.saveRecoveryPdf', async () => {
     const words = e.recoveryWords()
-    if (!words) throw new Error('Das Kit gibt es nur während des Einrichtens')
+    if (!words) throw new Error(t('The kit is only available during setup'))
     const st = e.status()
-    return saveKitPdf(recoveryKitHtml(words, st.email ?? '', e.serverUrl() ?? ''), 'Wiederherstellungs-Kit sichern', 'Wiederherstellungs-Kit.pdf')
+    return saveKitPdf(recoveryKitHtml(words, st.email ?? '', e.serverUrl() ?? ''), t('Save recovery kit'), t('Recovery-Kit.pdf'))
   })
   handle('sync.restore', async (words) => e.restore(words))
   handle('sync.pairStart', async () => {
@@ -171,11 +172,11 @@ export function registerSyncIpc(): void {
   handle('sync.storeChooseFolder', async () => {
     if (process.env.LEITSTAND_TEST === '1') {
       const dir = process.env.LEITSTAND_TEST_STORE_DIR
-      if (!dir) throw new Error('Test-Instanz: Ordner bitte als Pfad eintragen (oder LEITSTAND_TEST_STORE_DIR setzen)')
+      if (!dir) throw new Error(t('Test instance: please enter the folder as a path (or set LEITSTAND_TEST_STORE_DIR)'))
       return dir
     }
     const win = BrowserWindow.getFocusedWindow()
-    const opts: Electron.OpenDialogOptions = { title: 'Ordner für den Speicher wählen', properties: ['openDirectory', 'createDirectory'] }
+    const opts: Electron.OpenDialogOptions = { title: t('Choose a folder for the storage'), properties: ['openDirectory', 'createDirectory'] }
     const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
   })

@@ -41,42 +41,42 @@ export function formatBytes(n: number): string {
   if (n >= GB) return `${Number.isInteger(n / GB) ? n / GB : (n / GB).toFixed(1)} GB`
   if (n >= MB) return `${Math.round(n / MB)} MB`
   if (n >= 1024) return `${Math.round(n / 1024)} KB`
-  return `${n} Byte`
+  return `${n} bytes`
 }
 
-const UPGRADE = ' – Upgrade unter Abo'
+const UPGRADE = ' – upgrade under Billing'
 export function limitMessage(planName: string, kind: LimitKind, limit: number | boolean): string {
   const n = typeof limit === 'number' ? limit : 0
   const none = n === 0
   switch (kind) {
     case 'devices':
-      return `${planName} erlaubt ${none ? 'keine Geräte' : n === 1 ? '1 Gerät' : `${n} Geräte`}${UPGRADE}`
+      return `${planName} allows ${none ? 'no devices' : n === 1 ? '1 device' : `${n} devices`}${UPGRADE}`
     case 'storage':
-      return `${planName} erlaubt ${formatBytes(n)} Speicher${UPGRADE}`
+      return `${planName} allows ${formatBytes(n)} of storage${UPGRADE}`
     case 'shareMembers':
-      return `${planName} erlaubt ${none ? 'kein Teilen' : n === 1 ? 'Teilen mit 1 Person' : `Teilen mit ${n} Personen`} je Bereich${UPGRADE}`
+      return `${planName} allows ${none ? 'no sharing' : n === 1 ? 'sharing with 1 person' : `sharing with ${n} people`} per space${UPGRADE}`
     case 'links':
-      return `${planName} erlaubt ${none ? 'keine Links' : n === 1 ? '1 Link' : `${n} Links`}${UPGRADE}`
+      return `${planName} allows ${none ? 'no links' : n === 1 ? '1 link' : `${n} links`}${UPGRADE}`
     case 'orgs':
-      return `${planName} erlaubt keine Organisationen${UPGRADE}`
+      return `${planName} does not include organizations${UPGRADE}`
     case 'seats':
-      return `${planName} erlaubt ${n === 1 ? '1 Platz' : `${n} Plätze`} je Organisation${UPGRADE}`
+      return `${planName} allows ${n === 1 ? '1 seat' : `${n} seats`} per organization${UPGRADE}`
   }
 }
 
 /** Stufe je Platz, Grenze kommt von den gebuchten Plätzen (nicht von der Stufe): mehr Plätze statt Upgrade */
 export function bookedSeatsMessage(booked: number): string {
-  return `Dein Abo umfasst ${booked === 1 ? '1 Platz' : `${booked} Plätze`} und alle sind belegt – weitere Plätze buchst du unter Abo`
+  return `Your plan includes ${booked === 1 ? '1 seat' : `${booked} seats`} and all are taken – add more seats under Billing`
 }
 
 /** Konto liegt über der Speichergrenze: Lesen und Export gehen, Neues wird abgelehnt */
 export function readOnlyMessage(planName: string, used: number, limit: number): string {
-  return `Nur lesen: ${formatBytes(used)} belegt, ${planName} erlaubt ${formatBytes(limit)} – Lesen und Export gehen weiter. Platz freigeben oder Upgrade unter Abo`
+  return `Read-only: ${formatBytes(used)} used, ${planName} allows ${formatBytes(limit)} – reading and export still work. Free up space or upgrade under Billing`
 }
 
 const ENTERPRISE_SELF_HOSTED: Plan = {
   tier: 'enterprise',
-  name: 'Selbst gehostet',
+  name: 'Self-hosted',
   priceMonthly: null,
   priceYearly: null,
   currency: 'EUR',
@@ -94,7 +94,7 @@ export class LimitChecker implements Limits {
     this.counters.set('devices', (a) => store.billing.countDevices(a))
     this.counters.set('storage', (a) => store.usageBytes(a))
     this.counters.set('shareMembers', (a, space) => {
-      if (!space) throw new Error('shareMembers braucht die Bereichs-ID als scopeId')
+      if (!space) throw new Error('shareMembers requires the space ID as scopeId')
       return store.billing.countSpaceMembers(space, a)
     })
   }
@@ -160,7 +160,7 @@ export class LimitChecker implements Limits {
     const limit = kind === 'storage' ? plan.limits.storageBytes : plan.limits[kind]
     if (limit === null) return
     const count = this.counters.get(kind)
-    if (!count) throw new Error(`Kein Zähler für die Grenze „${kind}“ hinterlegt (LimitChecker.setCounter)`)
+    if (!count) throw new Error(`No counter registered for the limit "${kind}" (LimitChecker.setCounter)`)
     if ((await count(accountId, scopeId)) < limit) return
     // Plätze je Person: liegt die Grenze unter der der Stufe, fehlen gebuchte Plätze – kein Upgrade nötig
     if (kind === 'seats' && plan.perSeat) {
@@ -199,7 +199,7 @@ export class LimitChecker implements Limits {
       if (b !== null && (!best || b < best.bytes)) best = { bytes: b, name: plan.name }
     }
     if (!best) return { bytes: null, error: null }
-    return { bytes: best.bytes, error: new LimitError(`${best.name} erlaubt Dateien bis ${formatBytes(best.bytes)}${UPGRADE}`) }
+    return { bytes: best.bytes, error: new LimitError(`${best.name} allows files up to ${formatBytes(best.bytes)}${UPGRADE}`) }
   }
 
   /** Belegter Speicher des Kontos (nur eigene Bereiche), gesamt und aufgeteilt */

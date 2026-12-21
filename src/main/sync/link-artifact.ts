@@ -13,6 +13,7 @@ import type { ArtifactLinkInfo, RenderedPage } from '@shared/api/share'
 import type { Repo } from '../db/repo'
 import { readManifestFor } from '../runtime/manifest'
 import { designDir, inlineBoardImages, inlineScripts, inside, LINK_SNAPSHOT_MAX_BYTES, type ImageBudget } from './link-content'
+import { localeTag, t } from '@shared/i18n'
 
 /**
  * Größte Datei (PDF, Bild), die in einen Link passt: base64 macht ein Drittel mehr, dazu kommen Titel und JSON-Rahmen.
@@ -55,7 +56,7 @@ export function artifactFile(dataDir: string, path: string): string | null {
   return f.startsWith(root + sep) ? f : null
 }
 
-const mb = (n: number): string => (n / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })
+const mb = (n: number): string => (n / 1_000_000).toLocaleString(localeTag(), { maximumFractionDigits: 1 })
 
 /** Hat die Seite Skripte (script-Elemente oder on…-Handler)? Dann zeigt nur ein erfasster Stand, was man in der App sieht. */
 export function hasScripts(html: string): boolean {
@@ -109,7 +110,7 @@ function markdownSource(file: string): string {
   if (/\.(md|markdown)$/i.test(file)) return readFileSync(file, 'utf8')
   const dir = dirname(file)
   const md = readdirSync(dir).find((f) => /\.(md|markdown)$/i.test(f) && lstatSync(join(dir, f)).isFile())
-  if (!md) throw new Error('Die Markdown-Datei dieses Artefakts fehlt')
+  if (!md) throw new Error(t('This artifact\'s Markdown file is missing'))
   return readFileSync(join(dir, md), 'utf8')
 }
 
@@ -125,15 +126,15 @@ function isLive(file: string): boolean {
 /** Was ein Link von diesem Artefakt zeigen würde; type null mit Begründung, wenn die Art nicht geht */
 export function artifactLinkInfo(repo: Repo, dataDir: string, id: string): ArtifactLinkInfo {
   const a = artifactRow(repo, id)
-  if (!a) return { type: null, reason: 'Artefakt nicht gefunden', live: false, runtime: false }
+  if (!a) return { type: null, reason: t('Artifact not found'), live: false, runtime: false }
   return infoFor(a, dataDir)
 }
 
 function infoFor(a: ArtifactRow, dataDir: string): ArtifactLinkInfo {
-  if (a.kind === 'link') return { type: null, reason: 'Ein verlinktes Artefakt ist schon eine Adresse – teile sie direkt.', live: false, runtime: false }
+  if (a.kind === 'link') return { type: null, reason: t('A linked artifact is already an address – share it directly.'), live: false, runtime: false }
   if (a.kind === 'html' && designDir(dataDir, a)) return { type: 'design', reason: null, live: false, runtime: false }
   const file = artifactFile(dataDir, a.path)
-  if (!file || !existsSync(file)) return { type: null, reason: 'Die Datei dieses Artefakts fehlt auf diesem Gerät', live: false, runtime: false }
+  if (!file || !existsSync(file)) return { type: null, reason: t('This artifact\'s file is missing on this device'), live: false, runtime: false }
   const ext = extname(file).toLowerCase()
   if (a.kind === 'html') {
     let scripts = false
@@ -147,24 +148,31 @@ function infoFor(a: ArtifactRow, dataDir: string): ArtifactLinkInfo {
   }
   if (a.kind === 'markdown') return { type: 'markdown', reason: null, live: false, runtime: false }
   if (a.kind === 'image' || IMAGE_MIME[ext]) {
-    return IMAGE_MIME[ext] ? { type: 'image', reason: null, live: false, runtime: false } : { type: null, reason: `Bilder im Format ${ext || 'ohne Endung'} gehen in Lese-Links nicht`, live: false, runtime: false }
+    return IMAGE_MIME[ext] ? { type: 'image', reason: null, live: false, runtime: false } : { type: null, reason: ext ? t('Images in {ext} format cannot be used in read links', { ext }) : t('Images without a file extension cannot be used in read links'), live: false, runtime: false }
   }
   if (ext === '.pdf') return { type: 'pdf', reason: null, live: false, runtime: false }
   if (ext === '.md' || ext === '.markdown') return { type: 'markdown', reason: null, live: false, runtime: false }
   if (TEXT_EXT.has(ext)) return { type: 'text', reason: null, live: false, runtime: false }
   return {
     type: null,
-    reason: `Dateien wie „${basename(file)}“ lassen sich nicht als Lese-Link teilen – nur Seiten, Designs, Markdown, PDF, Bilder und Textdateien.`,
+    reason: t('Files like “{name}” cannot be shared as a read link – only pages, designs, Markdown, PDF, images and text files.', { name: basename(file) }),
     live: false,
     runtime: false
   }
 }
 
 /** Größe einer Datei prüfen, bevor sie gelesen wird (klare Meldung statt eines zu großen Links) */
-function readLimited(file: string, what: string): Buffer {
+function readLimited(file: string, what: 'file' | 'image' | 'pdf'): Buffer {
   const size = statSync(file).size
-  if (size > LINK_FILE_MAX_BYTES)
-    throw new Error(`${what} ist zu groß für einen Lese-Link (${mb(size)} MB, höchstens ${mb(LINK_FILE_MAX_BYTES)} MB). Bitte verkleinern oder anders teilen.`)
+  if (size > LINK_FILE_MAX_BYTES) {
+    const vars = { size: mb(size), max: mb(LINK_FILE_MAX_BYTES) }
+    const text = {
+      file: t('The file is too large for a read link ({size} MB, at most {max} MB). Please make it smaller or share it another way.', vars),
+      image: t('The image is too large for a read link ({size} MB, at most {max} MB). Please make it smaller or share it another way.', vars),
+      pdf: t('The PDF is too large for a read link ({size} MB, at most {max} MB). Please make it smaller or share it another way.', vars)
+    }
+    throw new Error(text[what])
+  }
   return readFileSync(file)
 }
 
@@ -183,19 +191,19 @@ export function artifactFor(
   scripts = false
 ): LinkArtifact {
   const a = artifactRow(repo, id)
-  if (!a || a.project_id !== projectId) throw new Error('Artefakt nicht gefunden')
+  if (!a || a.project_id !== projectId) throw new Error(t('Artifact not found'))
   const info = infoFor(a, dataDir)
-  if (!info.type) throw new Error(info.reason ?? 'Dieses Artefakt lässt sich nicht als Lese-Link teilen')
-  if (info.type === 'design') throw new Error('Designs laufen über das Ziel „design“')
+  if (!info.type) throw new Error(info.reason ?? t('This artifact cannot be shared as a read link'))
+  if (info.type === 'design') throw new Error(t('Designs go through the “design” target'))
   const file = artifactFile(dataDir, a.path)!
   const title = a.title || basename(file)
   const base = { id: a.id, title, fileName: basename(file) }
   if (info.type === 'markdown') return { ...base, type: 'markdown', text: markdownSource(file) }
-  if (info.type === 'text') return { ...base, type: 'text', text: readLimited(file, 'Die Datei').toString('utf8') }
-  if (info.type === 'image') return { ...base, type: 'image', mime: IMAGE_MIME[extname(file).toLowerCase()], data: readLimited(file, 'Das Bild').toString('base64') }
+  if (info.type === 'text') return { ...base, type: 'text', text: readLimited(file, 'file').toString('utf8') }
+  if (info.type === 'image') return { ...base, type: 'image', mime: IMAGE_MIME[extname(file).toLowerCase()], data: readLimited(file, 'image').toString('base64') }
   if (info.type === 'pdf') {
-    const data = readLimited(file, 'Das PDF')
-    if (data.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('Die Datei ist kein gültiges PDF')
+    const data = readLimited(file, 'pdf')
+    if (data.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error(t('The file is not a valid PDF'))
     return { ...base, type: 'pdf', mime: 'application/pdf', data: data.toString('base64') }
   }
   // HTML-Seite
@@ -215,7 +223,7 @@ export function artifactFor(
     return out
   }
   if (rendered && typeof rendered.html === 'string' && rendered.html.trim()) {
-    if (rendered.html.length > RENDERED_MAX_CHARS) throw new Error(`Der erfasste Stand der Seite ist zu groß (${mb(rendered.html.length)} MB, höchstens ${mb(LINK_SNAPSHOT_MAX_BYTES)} MB).`)
+    if (rendered.html.length > RENDERED_MAX_CHARS) throw new Error(t('The captured page is too large ({size} MB, at most {max} MB).', { size: mb(rendered.html.length), max: mb(LINK_SNAPSHOT_MAX_BYTES) }))
     html = rendered.html
     source = 'rendered'
     renderedAt = isIso(rendered.at) ? rendered.at : new Date().toISOString()

@@ -32,8 +32,9 @@ import { buildCoordinatorSystemContext } from './prompt'
 import { beginTurnOrigin, clearQueuedOrigins, endTurnOrigin, queueTurnOrigin } from './turn-origin'
 import { coordinatorToolsSignature } from './tools'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
-export { COORDINATOR_ROLE } from './prompt'
+export { coordinatorRole } from './prompt'
 
 /** Sitzungen des Koordinators je Harness (für Anzeige und Tests). */
 export function coordinatorSessions(projectId: string): SessionMap {
@@ -55,13 +56,13 @@ function validEffort(h: HarnessId, e: string | null | undefined): string | null 
 }
 
 function assertChoice(c: CoordinatorChoice): CoordinatorChoice {
-  if (!HARNESS_IDS.includes(c.harness)) throw new Error(`Unbekannte Harness: ${c.harness}`)
+  if (!HARNESS_IDS.includes(c.harness)) throw new Error(t('Unknown harness: {harness}', { harness: c.harness }))
   // Gesperrt ist nur, was wirklich nicht geht (laut letzter Erkennung nicht installiert oder nicht angemeldet)
   const pick = harnessPickability(c.harness, cachedHarness(c.harness))
   if (!pick.pickable) throw new Error(`${pick.reason}. ${pick.hint ?? ''}`.trim())
   const effort = c.effort?.trim() || null
   if (effort && !validEffort(c.harness, effort))
-    throw new Error(`Aufwand „${effort}“ gibt es bei ${HARNESS_LABELS[c.harness]} nicht (möglich: ${HARNESS_EFFORTS[c.harness].join(', ') || 'keiner'})`)
+    throw new Error(t('Effort “{effort}” is not available for {harness} (possible: {options})', { effort, harness: HARNESS_LABELS[c.harness], options: HARNESS_EFFORTS[c.harness].join(', ') || t('none', undefined, 'effort') }))
   return { harness: c.harness, model: c.model?.trim() || null, effort }
 }
 
@@ -94,7 +95,7 @@ export function coordinatorChoiceFor(project: Pick<Project, 'coordinatorHarness'
 export function setProjectCoordinator(projectId: string, choice: { harness: HarnessId | null; model?: string | null; effort?: string | null }): Project {
   const repo = getRepo()
   const project = repo.getProject(projectId)
-  if (!project) throw new Error('Projekt nicht gefunden')
+  if (!project) throw new Error(t('Project not found'))
   const before = coordinatorChoiceFor(project)
   let patch: Partial<Project>
   if (choice.harness === null) patch = { coordinatorHarness: null, coordinatorModel: null, coordinatorEffort: null }
@@ -115,7 +116,9 @@ export function setProjectCoordinator(projectId: string, choice: { harness: Harn
       projectId,
       role: 'system',
       kind: 'status',
-      content: `Koordinator wechselt von ${HARNESS_LABELS[before.harness]} zu ${HARNESS_LABELS[after.harness]}. ${known ? 'Die frühere Sitzung wird mit einer Kurzfassung des Zwischenstands fortgesetzt.' : 'Der Verlauf dieses Chats geht beim nächsten Zug als Übergabe mit.'}`,
+      content: known
+        ? t('Coordinator switches from {from} to {to}. The earlier session continues with a summary of what happened in between.', { from: HARNESS_LABELS[before.harness], to: HARNESS_LABELS[after.harness] })
+        : t('Coordinator switches from {from} to {to}. The history of this chat is handed over with the next turn.', { from: HARNESS_LABELS[before.harness], to: HARNESS_LABELS[after.harness] }),
       meta: { coordinatorSwitch: true, from: before.harness, to: after.harness }
     })
   }
@@ -171,15 +174,15 @@ export function buildCoordinatorHistory(messages: Message[], maxChars = 9000): s
   for (const m of messages) {
     if (!m.content.trim()) continue
     if (m.kind === 'text') {
-      const who = m.role === 'user' ? 'Nutzer' : m.role === 'coordinator' ? 'Koordinator' : m.role === 'thread' ? 'Thread' : PRODUCT_NAME
+      const who = m.role === 'user' ? 'User' : m.role === 'coordinator' ? 'Coordinator' : m.role === 'thread' ? 'Thread' : PRODUCT_NAME
       lines.push(`${who}: ${clip(m.content.trim(), 900)}`)
-    } else if (m.kind === 'thread_card') lines.push(`(Thread gestartet) ${clip(m.content, 200)}${m.meta.threadId ? ` [${String(m.meta.threadId)}]` : ''}`)
-    else if (m.kind === 'decision_card') lines.push(`(Entscheidung) ${clip(m.content, 300)}`)
-    else if (m.kind === 'routing_card') lines.push(`(Routing) ${clip(m.content, 200)}`)
-    else if (m.kind === 'error') lines.push(`(Fehler) ${clip(m.content, 300)}`)
+    } else if (m.kind === 'thread_card') lines.push(`(thread started) ${clip(m.content, 200)}${m.meta.threadId ? ` [${String(m.meta.threadId)}]` : ''}`)
+    else if (m.kind === 'decision_card') lines.push(`(decision) ${clip(m.content, 300)}`)
+    else if (m.kind === 'routing_card') lines.push(`(routing) ${clip(m.content, 200)}`)
+    else if (m.kind === 'error') lines.push(`(error) ${clip(m.content, 300)}`)
   }
   let text = lines.join('\n')
-  if (text.length > maxChars) text = '[… ältere Einträge gekürzt]\n' + text.slice(text.length - maxChars)
+  if (text.length > maxChars) text = '[… older entries cut]\n' + text.slice(text.length - maxChars)
   return text
 }
 
@@ -226,14 +229,14 @@ function setBusy(projectId: string, busy: boolean): void {
 export function sendChat(projectId: string, text: string): void {
   const repo = getRepo()
   const project = repo.getProject(projectId)
-  if (!project) throw new Error('Projekt nicht gefunden')
+  if (!project) throw new Error(t('Project not found'))
   assertProjectUnlocked(projectId)
-  const t = text.trim()
-  if (!t) return
-  const m = postMessage({ projectId, role: 'user', content: t })
+  const body = text.trim()
+  if (!body) return
+  const m = postMessage({ projectId, role: 'user', content: body })
   queueTurnOrigin(projectId, m.id)
   const run = getRun(projectId)
-  run.queue.push(t)
+  run.queue.push(body)
   if (!run.busy) void drain(projectId)
 }
 
@@ -261,8 +264,8 @@ async function drain(projectId: string): Promise<void> {
       try {
         await runTurn(projectId, texts)
       } catch (err) {
-        console.error('[koordinator] Zug fehlgeschlagen:', err)
-        postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator konnte nicht antworten: ${(err as Error).message}` })
+        console.error('[koordinator] Turn failed:', err)
+        postMessage({ projectId, role: 'system', kind: 'error', content: t('The coordinator could not reply: {error}', { error: (err as Error).message }) })
       } finally {
         endTurnOrigin(projectId)
       }
@@ -274,7 +277,7 @@ async function drain(projectId: string): Promise<void> {
   try {
     prewarmChat(projectId)
   } catch (err) {
-    console.warn('[koordinator] Vorwärmen fehlgeschlagen:', (err as Error).message)
+    console.warn('[koordinator] Prewarming failed:', (err as Error).message)
   }
 }
 
@@ -282,10 +285,10 @@ async function drain(projectId: string): Promise<void> {
 export function buildTurnPrompt(projectId: string, texts: string[], run: Pick<ProjectRun, 'contextHash'>): { prompt: string; contextHash: string | null } {
   const parts: string[] = []
   const notes = [...takeCoordinatorNotes(projectId), ...takeReactionHints(projectId, null)]
-  if (notes.length) parts.push(`<hinweise>\n${notes.map((n) => `- ${n}`).join('\n')}\n</hinweise>`)
+  if (notes.length) parts.push(`<notes>\n${notes.map((n) => `- ${n}`).join('\n')}\n</notes>`)
   const ctx = buildProjectContext(projectId)
   const hash = createHash('sha1').update(ctx).digest('hex')
-  if (hash !== run.contextHash) parts.push(`<kontext>\n${ctx}\n</kontext>`)
+  if (hash !== run.contextHash) parts.push(`<context>\n${ctx}\n</context>`)
   parts.push(texts.join('\n\n'))
   return { prompt: parts.join('\n\n'), contextHash: hash }
 }
@@ -322,7 +325,7 @@ function planTurn(projectId: string, harness: HarnessId, pending: string[]): Tur
   if (prev) {
     // Alles, was diese Sitzung noch nicht gesehen hat: Züge einer anderen Harness oder auf einem anderen Gerät
     const since = history.filter((m) => m.createdAt > prev.updatedAt)
-    if (since.length) return { resumeSessionId: prev.sessionId, catchUp: buildCatchUpNote(last && last !== harness ? last : harness, since, 12).replace('in diesem Thread', 'im Projekt-Chat') || null, history: null }
+    if (since.length) return { resumeSessionId: prev.sessionId, catchUp: buildCatchUpNote(last && last !== harness ? last : harness, since, 12).replace('in this thread', 'in the project chat') || null, history: null }
     return { resumeSessionId: prev.sessionId, catchUp: null, history: null }
   }
   const text = buildCoordinatorHistory(history)
@@ -394,13 +397,13 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   // Nur was wirklich nicht geht, hält den Zug auf: nicht installiert oder nicht angemeldet
   const pick = harnessPickability(harness, cachedHarness(harness))
   if (!pick.pickable) {
-    postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator kann nicht antworten: ${pick.reason}. ${pick.hint ?? ''}`.trim(), meta: { harness } })
+    postMessage({ projectId, role: 'system', kind: 'error', content: t('The coordinator cannot reply: {reason}. {hint}', { reason: pick.reason, hint: pick.hint ?? '' }).trim(), meta: { harness } })
     return
   }
   // Organisations-Richtlinie „Erlaubte Harnesses“
   const policyBlock = harnessPolicyBlock(repo, projectId, harness)
   if (policyBlock) {
-    postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator kann nicht antworten: ${HARNESS_LABELS[harness]} ist gesperrt. ${policyBlock}. Bitte für dieses Projekt eine erlaubte Harness wählen.`, meta: { harness } })
+    postMessage({ projectId, role: 'system', kind: 'error', content: t('The coordinator cannot reply: {harness} is blocked. {policy}. Please choose an allowed harness for this project.', { harness: HARNESS_LABELS[harness], policy: policyBlock }), meta: { harness } })
     return
   }
 
@@ -408,7 +411,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   try {
     mcp = getMcpEndpoint({ projectId, role: 'coordinator' })
   } catch {
-    postMessage({ projectId, role: 'system', kind: 'error', content: `Die ${PRODUCT_NAME}-Werkzeuge (MCP) sind gerade nicht erreichbar – ohne sie kann der Koordinator keine Threads starten. Bitte gleich noch einmal versuchen.` })
+    postMessage({ projectId, role: 'system', kind: 'error', content: t('The {product} tools (MCP) are currently unreachable – without them the coordinator cannot start threads. Please try again in a moment.', { product: PRODUCT_NAME }) })
     return
   }
 
@@ -466,7 +469,9 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
               projectId,
               role: 'system',
               kind: 'status',
-              content: `Der Koordinator erreicht die API gerade nicht und versucht es erneut${e.maxRetries ? ` (bis zu ${e.maxRetries}×)` : ''}. Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.`,
+              content: e.maxRetries
+                ? t('The coordinator cannot reach the API right now and is retrying (up to {count}×). Check your network, VPN or proxy – Stop cancels.', { count: e.maxRetries })
+                : t('The coordinator cannot reach the API right now and is retrying. Check your network, VPN or proxy – Stop cancels.'),
               meta: { retry: true }
             })
           }
@@ -483,7 +488,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
               projectId,
               role: 'system',
               kind: 'error',
-              content: `${HARNESS_LABELS[harness]} ist im Limit: ${e.message}. Wähle unten eine andere Harness für den Koordinator – der Verlauf geht mit.`,
+              content: t('{harness} has hit its limit: {message}. Choose another harness for the coordinator below – the history comes along.', { harness: HARNESS_LABELS[harness], message: e.message }),
               meta: { limit: true, harness, resetsAt: e.resetsAt ?? null }
             })
           }
@@ -506,7 +511,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
         try {
           onEvent(e)
         } catch (err) {
-          console.error('[koordinator] Event nicht verarbeitet:', e.type, err)
+          console.error('[koordinator] Event not handled:', e.type, err)
         }
       }
     } finally {
@@ -522,7 +527,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     const failed = res ? res.isError : exitCode !== 0 || errors.length > 0
     if (failed) {
       if (limitNoted) return { ok: true } // Limit ist schon gemeldet
-      const error = [res?.isError ? res.text : '', ...errors].filter((x) => x?.trim()).join('; ') || `${HARNESS_LABELS[harness]} beendet mit Code ${exitCode}`
+      const error = [res?.isError ? res.text : '', ...errors].filter((x) => x?.trim()).join('; ') || t('{harness} exited with code {code}', { harness: HARNESS_LABELS[harness], code: exitCode })
       return { ok: false, error, sessionLost: !!plan.resumeSessionId && /session|resume|conversation|thread .*not found|no rollout/i.test(error) }
     }
     run.contextHash = contextHash
@@ -530,12 +535,12 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     return { ok: true }
   }
 
-  let plan = planTurn(projectId, harness, texts.map((t) => t.trim()))
+  let plan = planTurn(projectId, harness, texts.map((x) => x.trim()))
   let res = await attempt(plan)
   // Sitzung nicht mehr fortsetzbar (z. B. nach Gerätewechsel) → einmal frisch starten, mit dem Verlauf als Übergabe
   if (!res.ok && res.sessionLost && !run.stopped) {
     dropSession(projectId, harness)
-    plan = planTurn(projectId, harness, texts.map((t) => t.trim()))
+    plan = planTurn(projectId, harness, texts.map((x) => x.trim()))
     res = await attempt(plan)
   }
   repo.setSetting(lastHarnessKey(projectId), harness)
@@ -543,12 +548,12 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   const seen = loadSessions(projectId)[harness]
   if (seen) saveSession(projectId, harness, seen.sessionId)
   if (run.stopped) {
-    postMessage({ projectId, role: 'system', kind: 'status', content: 'Gestoppt.' })
+    postMessage({ projectId, role: 'system', kind: 'status', content: t('Stopped.') })
     return
   }
   if (!res.ok) {
-    console.error('[koordinator] Zug fehlgeschlagen:', res.error)
-    postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator (${HARNESS_LABELS[harness]}) konnte nicht antworten: ${res.error ?? 'unbekannter Fehler'}`, meta: { harness } })
+    console.error('[koordinator] Turn failed:', res.error)
+    postMessage({ projectId, role: 'system', kind: 'error', content: t('The coordinator ({harness}) could not reply: {error}', { harness: HARNESS_LABELS[harness], error: res.error ?? t('unknown error') }), meta: { harness } })
   }
 }
 
@@ -564,7 +569,7 @@ export interface ThreadFinishedEvent {
 }
 
 let initialized = false
-/** Abonniert interne Events (siehe docs/ARCHITEKTUR.md, „Interne Events“). */
+/** Abonniert interne Events (siehe docs/ARCHITECTURE.md, „Interne Events“). */
 export function initCoordinator(): void {
   const harnessOf = (projectId: string) => {
     const p = getRepo().getProject(projectId)
@@ -580,15 +585,15 @@ export function initCoordinator(): void {
       const title = t?.title ?? e.threadId
       const summary = e.summary?.trim() ? `: ${e.summary.trim().slice(0, 4000)}` : ''
       // threadId + finished: nimmt ein Zug des Nutzers diesen Hinweis mit, entfällt die eigene Rückmeldung zu diesem Thread
-      pushCoordinatorNote(e.projectId, `Thread „${title}“ (${e.threadId}) ist beendet, Status ${e.status}${summary}`, { threadId: e.threadId, finished: true })
+      pushCoordinatorNote(e.projectId, `Thread "${title}" (${e.threadId}) has ended, status ${e.status}${summary}`, { threadId: e.threadId, finished: true })
     } catch (err) {
-      console.warn('[koordinator] thread.finished nicht verarbeitet:', err)
+      console.warn('[koordinator] thread.finished not handled:', err)
     }
     try {
       settleRoutedReactions(e.projectId, e.threadId, e.status)
       clearThreadWorking(e.projectId, e.threadId)
     } catch (err) {
-      console.warn('[koordinator] Status-Reaktion nicht aktualisiert:', err)
+      console.warn('[koordinator] Status reaction not updated:', err)
     }
   })
 }

@@ -5,13 +5,14 @@
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
+import { t } from '@shared/i18n'
 
 export function deleteUserMessage(messageId: string): void {
   const repo = getRepo()
   const m = repo.getMessage(messageId)
-  if (!m) throw new Error('Nachricht nicht gefunden')
-  if (m.role !== 'user') throw new Error('Löschen geht nur bei eigenen Nachrichten.')
-  if (m.meta.streaming === true) throw new Error('Die Nachricht wird gerade noch geschrieben.')
+  if (!m) throw new Error(t('Message not found'))
+  if (m.role !== 'user') throw new Error(t('You can only delete your own messages.'))
+  if (m.meta.streaming === true) throw new Error(t('The message is still being written.'))
   assertProjectUnlocked(m.projectId)
   if (m.threadId) assertThreadUnlocked(m.threadId)
   repo.db.transaction(() => {

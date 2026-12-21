@@ -67,7 +67,7 @@ describe('Designs', () => {
     ])
     expect(readDesignForTool(projectId, a.id)).toContain('login · Login · Onboarding · 390×844')
     expect(readDesignForTool(projectId, a.id, 'login')).toContain('LOGIN')
-    expect(readArtifactForTool(projectId, a.id)).toContain('Design, Version 1')
+    expect(readArtifactForTool(projectId, a.id)).toContain('Design, version 1')
   })
 
   it('Abspielen: Prototyp und „füllt das Fenster“ je Board, nur true wird gespeichert; Link-Skript nur für Boards', () => {
@@ -96,9 +96,9 @@ describe('Designs', () => {
     expect(bs.filter((b) => b.cover).map((b) => b.id)).toEqual(['startseite'])
     expect(bs.find((b) => b.id === 'login')?.locked).toBe(true)
     // Harnesses dürfen gesperrte Boards nicht ändern oder löschen, wohl aber kopieren
-    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('X') }] })).toThrow(/gesperrt/)
-    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { update: [{ id: 'login', locked: false }] })).toThrow(/gesperrt/)
-    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { remove: ['login'] })).toThrow(/gesperrt/)
+    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('X') }] })).toThrow(/locked/)
+    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { update: [{ id: 'login', locked: false }] })).toThrow(/locked/)
+    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { remove: ['login'] })).toThrow(/locked/)
     changeDesignForTool({ projectId, threadId: null }, a.id, { duplicate: [{ id: 'login' }] })
     expect(readDesign(a.id).manifest.boards.filter((b) => b.locked).map((b) => b.id)).toEqual(['login'])
     const draft = publishArtifact({ projectId, threadId: null }, { title: 'Alter Entwurf', html: '<!DOCTYPE html><html><body><h1>ENTWURF</h1><img src="logo.png"></body></html>' })
@@ -151,7 +151,7 @@ describe('Designs', () => {
     expect(() => changeDesign(a.id, { notes: [{ id: 'd2', group: null, kind: 'drawing', text: '', x: 0, y: 0, points: [1, 2, 3] }] })).toThrow(/Zeichnung ungültig/)
     expect(() => changeDesign(a.id, { notes: [{ id: 'p2', group: null, kind: 'shape', shape: 'arrow', text: '', x: 0, y: 0, points: [0, 0, 1, 1, 2, 2] }] })).toThrow(/Pfeil ungültig/)
     const text = designSummaryText(readDesign(a.id))
-    expect(text).toContain('- Form (ellipse)')
+    expect(text).toContain('- Shape (ellipse)')
     expect(text).toContain('"points":[0,0,11,10,30,30]')
   })
 
@@ -321,16 +321,16 @@ describe('Designs', () => {
     // unsauberer Anker wird verworfen
     expect((await addDesignComment(a.id, 'Abstand', { board: 'login', x: 1, y: 1, anchor: '"><x' })).pin?.anchor).toBeNull()
     expect(getHubArtifact(a.id).commentCount).toBe(2)
-    expect(readDesignForTool(projectId, a.id)).toContain(`Offene Kommentare (2)`)
+    expect(readDesignForTool(projectId, a.id)).toContain(`Open comments (2)`)
     expect(designCommentsForTool(projectId, a.id, false)).toContain(c.id)
-    expect(() => resolveDesignCommentForTool(projectId, a.id, 'acm_fremd', 'x')).toThrow(/gehört nicht/)
-    expect(resolveDesignCommentForTool(projectId, a.id, c.id, 'Auf 48 px vergrößert')).toContain('erledigt')
+    expect(() => resolveDesignCommentForTool(projectId, a.id, 'acm_fremd', 'x')).toThrow(/does not belong/)
+    expect(resolveDesignCommentForTool(projectId, a.id, c.id, 'Auf 48 px vergrößert')).toContain('resolved')
     const done = listComments(a.id).find((x) => x.id === c.id)!
     expect(done.resolvedAt).not.toBeNull()
     expect(done.resolution).toBe('Auf 48 px vergrößert')
     expect(getHubArtifact(a.id).commentCount).toBe(1)
     expect(designCommentsForTool(projectId, a.id, false)).not.toContain(c.id)
-    expect(designCommentsForTool(projectId, a.id, true)).toContain('erledigt: Auf 48 px vergrößert')
+    expect(designCommentsForTool(projectId, a.id, true)).toContain('resolved: Auf 48 px vergrößert')
     // wieder öffnen löscht die Notiz
     expect(resolveComment(c.id, false).resolution).toBeNull()
     expect(getHubArtifact(a.id).commentCount).toBe(2)
@@ -353,7 +353,7 @@ describe('Designs', () => {
     expect(m.notes).toEqual([{ id: 'n1', group: 'Onboarding', kind: 'note', text: 'Passkey zuerst', x: 0, y: -300, width: 240 }])
     // Freie Boards rücken rechts neben die festen
     expect(designLayout(m.boards).get('registrierung')).toEqual({ x: 800 + 390 + 120, y: 0 })
-    expect(readDesignForTool(projectId, a.id)).toMatch(/Folien[\s\S]*Passkey zuerst/)
+    expect(readDesignForTool(projectId, a.id)).toMatch(/slides[\s\S]*Passkey zuerst/)
     expect(() => changeDesign(a.id, { update: [{ id: 'login', x: 5 }] })).toThrow(/zusammen/)
     expect(() => changeDesign(a.id, { notes: [{ id: 'BAD ID', group: null, kind: 'note', text: '', x: 0, y: 0 }] })).toThrow(/Notiz ungültig/)
     changeDesign(a.id, { mode: 'canvas', notes: [] })
@@ -505,7 +505,7 @@ describe('Designs', () => {
     expect(() => discardDraft(d1.id)).toThrow(/Nur gesammelte/)
 
     // Faden: Harness fragt nach, Nutzer antwortet (geht an die Harness), Antwort öffnet Erledigtes wieder
-    expect(await replyDesignCommentForTool(projectId, a.id, d1.id, 'Wie groß genau?')).toMatch(/gespeichert/)
+    expect(await replyDesignCommentForTool(projectId, a.id, d1.id, 'Wie groß genau?')).toMatch(/saved/)
     expect(sent.length).toBe(n0 + 1)
     const r = await replyComment(d1.id, 'Doppelt so groß')
     expect(r.parentId).toBe(d1.id)
@@ -514,7 +514,7 @@ describe('Designs', () => {
     await expect(replyComment(r.id, 'x')).rejects.toThrow(/auf den Kommentar selbst/)
     const txt = designCommentsForTool(projectId, a.id, false)
     expect(txt).toContain('↳ Harness: Wie groß genau?')
-    expect(txt).toContain('↳ Nutzer: Doppelt so groß')
+    expect(txt).toContain('↳ User: Doppelt so groß')
     expect(getHubArtifact(a.id).commentCount).toBe(2) // Antworten zählen nicht
     resolveComment(d1.id, true, 'erledigt')
     await replyComment(d1.id, 'Noch etwas größer bitte')
@@ -541,7 +541,7 @@ describe('Designs', () => {
     const c = await addPageComment(pdf.id, 'Zahl prüfen', { board: '_page', x: 72.4, y: 100, anchor: 'page:3', target: 'Seite 3' })
     expect(c.pin?.anchor).toBe('page:3')
     expect(sent.at(-1)).toContain('Seite 3 des PDFs, Stelle x 72 / y 100 pt')
-    expect(designCommentsForTool(projectId, pdf.id, false)).toContain('PDF Seite 3 · x 72 / y 100 pt')
+    expect(designCommentsForTool(projectId, pdf.id, false)).toContain('PDF page 3 · x 72 / y 100 pt')
     expect(Buffer.from(pdfData(pdf.id)).toString()).toContain('%PDF')
     expect(() => pdfData(md.id)).toThrow(/Kein PDF/)
   })
@@ -555,8 +555,8 @@ describe('Designs', () => {
     expect(sent.at(-1)).toContain('auf der Seite')
     expect(sent.at(-1)).toContain('artifact_update')
     expect(sent.at(-1)).not.toContain('board_id')
-    expect(designCommentsForTool(projectId, page.id, false)).toContain('Seite · x 120 / y 0')
-    expect(resolveDesignCommentForTool(projectId, page.id, c.id, 'größer gemacht')).toMatch(/erledigt/)
+    expect(designCommentsForTool(projectId, page.id, false)).toContain('Page · x 120 / y 0')
+    expect(resolveDesignCommentForTool(projectId, page.id, c.id, 'größer gemacht')).toMatch(/resolved/)
     const d = make()
     await expect(addPageComment(d.id, 'x', { board: '_page', x: 1, y: 1 })).rejects.toThrow(/nur auf HTML-Seiten/)
     await expect(addPageComment(make().id, 'x', { board: '_page', x: 1, y: 1 })).rejects.toThrow(/Markdown, PDFs/)

@@ -24,15 +24,16 @@ export const HARNESS_LABELS: Record<HarnessId, string> = {
 export const TASK_KINDS = ['code', 'research', 'review', 'writing', 'data', 'design', 'ops', 'other'] as const
 export type TaskKind = (typeof TASK_KINDS)[number] | (string & {})
 
+/** English labels; show them with t(TASK_KIND_LABELS[kind]). */
 export const TASK_KIND_LABELS: Record<string, string> = {
-  code: 'Code und PRs',
-  research: 'Recherche',
+  code: 'Code and PRs',
+  research: 'Research',
   review: 'Review',
-  writing: 'Texte',
-  data: 'Daten auf dem Gerät',
+  writing: 'Writing',
+  data: 'Data on the device',
   design: 'Design',
-  ops: 'Betrieb und Deploy',
-  other: 'Sonstiges'
+  ops: 'Ops and deploy',
+  other: 'Miscellaneous'
 }
 
 export interface Project {
@@ -69,15 +70,16 @@ export type ThreadStatus =
   | 'failed'
   | 'stopped'
 
+/** English labels; show them with t(THREAD_STATUS_LABELS[status]). */
 export const THREAD_STATUS_LABELS: Record<ThreadStatus, string> = {
-  queued: 'Wartet auf Start',
-  running: 'In Bearbeitung',
-  needs_you: 'Braucht dich',
-  review: 'Review bereit',
-  reminder: 'Erinnerung gesetzt',
-  done: 'Gelöst',
-  failed: 'Fehlgeschlagen',
-  stopped: 'Gestoppt'
+  queued: 'Waiting to start',
+  running: 'In progress',
+  needs_you: 'Needs you',
+  review: 'Ready for review',
+  reminder: 'Reminder set',
+  done: 'Resolved',
+  failed: 'Failed',
+  stopped: 'Stopped'
 }
 
 export interface Thread {

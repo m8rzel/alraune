@@ -1,7 +1,7 @@
-// Gemeinsamer Teil der Ersatz-Harnesses gemini/opencode/grok: zeigt, welche MCP-Server die echte CLI mit genau diesen
-// Argumenten, dieser Umgebung und diesen Konfigurationsdateien laden würde. Die Ladereihenfolge ist der echten CLI
-// nachgebaut (Gemini 0.74.1: Bundle gelesen; OpenCode 1.19.6: Binary-Strings gelesen; Grok 1.0.100: user-guide 07 +
-// `grok inspect`). Gibt nur Namen, Art und Fundort aus – nie Befehle, URLs, Kopfzeilen oder Umgebungswerte.
+// Shared part of the fake harnesses gemini/opencode/grok: shows which MCP servers the real CLI would load with exactly these
+// arguments, this environment and these config files. The load order mirrors the real CLI
+// (Gemini 0.74.1: bundle read; OpenCode 1.19.6: binary strings read; Grok 1.0.100: user-guide 07 +
+// `grok inspect`). Outputs only name, kind and origin – never commands, URLs, headers or environment values.
 'use strict'
 const fs = require('node:fs')
 const path = require('node:path')
@@ -36,7 +36,7 @@ function stripJsonc(s) {
   }
   return out.replace(/,(\s*[}\]])/g, '$1')
 }
-/** JSON(C) lesen; fehlt → null, kaputt → { __broken: true } */
+/** Read JSON(C); missing → null, broken → { __broken: true } */
 function readJson(p) {
   const t = readText(p)
   if (t === null) return null
@@ -68,7 +68,7 @@ function geminiView(argv) {
   const gHome = process.env.GEMINI_CLI_HOME || home()
   const sys = process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH || '/Library/Application Support/GeminiCli/settings.json'
   const sysDefaults = process.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH || path.join(path.dirname(sys), 'system-defaults.json')
-  // Reihenfolge wie computeMergedSettings: systemDefaults < user < workspace < system; mcpServers: shallow_merge
+  // Order as in computeMergedSettings: systemDefaults < user < workspace < system; mcpServers: shallow_merge
   const scopes = [
     ['system-defaults', sysDefaults],
     ['user', path.join(gHome, '.gemini', 'settings.json')],
@@ -84,7 +84,7 @@ function geminiView(argv) {
     if (isObj(j.mcpServers)) for (const [n, d] of Object.entries(j.mcpServers)) servers[n] = { def: d, origin: `${scope}:${tilde(f)}` }
     if (Array.isArray(j.mcp?.excluded)) excluded.push(...j.mcp.excluded)
   }
-  // Erweiterungen (~/.gemini/extensions/<name>/gemini-extension.json)
+  // Extensions (~/.gemini/extensions/<name>/gemini-extension.json)
   const extDir = path.join(gHome, '.gemini', 'extensions')
   for (const e of fs.existsSync(extDir) ? fs.readdirSync(extDir) : []) {
     const j = readJson(path.join(extDir, e, 'gemini-extension.json'))
@@ -93,7 +93,7 @@ function geminiView(argv) {
   const allowed = argValues(argv, '--allowed-mcp-server-names')
   const visible = []
   for (const [name, { def, origin }] of Object.entries(servers)) {
-    // wie config.ts: --allowed-mcp-server-names ersetzt die Erlaubnisliste und schaltet mcp.excluded ab
+    // as in config.ts: --allowed-mcp-server-names replaces the allowlist and disables mcp.excluded
     if (allowed && !allowed.includes(name)) continue
     if (!allowed && excluded.includes(name)) continue
     visible.push({ name, transport: def.httpUrl ? 'http' : def.url ? 'sse' : def.command ? 'stdio' : 'unknown', origin })
@@ -163,7 +163,7 @@ function grokView(argv) {
   const files = []
   const gHome = process.env.GROK_HOME || path.join(home(), '.grok')
   const visible = []
-  // Projekt-Konfiguration (.grok/config.toml) lädt Grok nur mit --trust (ARCHITEKTUR.md, Grok-Adapter)
+  // Grok only loads the project config (.grok/config.toml) with --trust (ARCHITECTURE.md, Grok adapter)
   for (const [scope, f] of [
     ['user', path.join(gHome, 'config.toml')],
     ...(argv.includes('--trust') ? [['project', path.join(process.cwd(), '.grok', 'config.toml')]] : [])
@@ -188,7 +188,7 @@ function grokView(argv) {
 
 const ENV_KEYS = ['HOME', 'XDG_CONFIG_HOME', 'GEMINI_CLI_HOME', 'GEMINI_CLI_SYSTEM_SETTINGS_PATH', 'GEMINI_CLI_SYSTEM_DEFAULTS_PATH', 'OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR', 'OPENCODE_DISABLE_PROJECT_CONFIG', 'GROK_HOME']
 
-/** Bericht über einen Lauf; Argumente gekürzt (Auftrag/Regeln), Umgebung nur die Konfigurations-Schlüssel. */
+/** Report about a run; arguments shortened (task/rules), environment only the config keys. */
 function report(harness, argv) {
   const view = harness === 'gemini' ? geminiView(argv) : harness === 'opencode' ? opencodeView() : grokView(argv)
   const env = {}
@@ -200,7 +200,7 @@ function report(harness, argv) {
     try {
       fs.writeFileSync(path.join(process.env.FAKE_HARNESS_DUMP_DIR, `${harness}-${process.pid}.json`), JSON.stringify(r, null, 2))
     } catch {
-      /* egal */
+      /* ignore */
     }
   }
   return r

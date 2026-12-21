@@ -6,6 +6,7 @@ import type { LibraryPin, LibraryPrefs } from '@shared/api/hub'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { displayTitle } from '@shared/notice-text'
+import { t } from '@shared/i18n'
 
 type Row = Record<string, any>
 const db = () => getRepo().db
@@ -58,7 +59,7 @@ export function getLibraryPrefs(): LibraryPrefs {
 }
 
 function requireTarget(key: string): void {
-  if (typeof key !== 'string' || !key || !targetOf(key)) throw new Error('Eintrag nicht gefunden')
+  if (typeof key !== 'string' || !key || !targetOf(key)) throw new Error(t('Entry not found'))
 }
 
 function changed(): void {
@@ -83,7 +84,7 @@ export function setLibraryFolder(key: string, folder: string | null, notify = tr
   if (!name) db().prepare('DELETE FROM settings WHERE key = ?').run(LIBRARY_FOLDER_PREFIX + key)
   else {
     requireTarget(key)
-    if (name.length > MAX_FOLDER_NAME) throw new Error(`Der Ordnername ist länger als ${MAX_FOLDER_NAME} Zeichen`)
+    if (name.length > MAX_FOLDER_NAME) throw new Error(t('The folder name is longer than {max} characters', { max: MAX_FOLDER_NAME }))
     getRepo().setSetting(LIBRARY_FOLDER_PREFIX + key, name)
   }
   if (notify) changed()

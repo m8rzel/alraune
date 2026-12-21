@@ -16,12 +16,12 @@ function checker(seats: number | null, tier = 'team') {
 
 describe('Platzgrenze der Organisation', () => {
   it('1 gebuchter Platz belegt: Hinweis auf weitere Plätze, nicht auf ein Upgrade', async () => {
-    await expect(checker(1)(1)).rejects.toThrow('Dein Abo umfasst 1 Platz und alle sind belegt – weitere Plätze buchst du unter Abo')
-    await expect(checker(3)(3)).rejects.toThrow(/umfasst 3 Plätze/)
+    await expect(checker(1)(1)).rejects.toThrow('Your plan includes 1 seat and all are taken – add more seats under Billing')
+    await expect(checker(3)(3)).rejects.toThrow(/includes 3 seats/)
     await expect(checker(3)(2)).resolves.toBeUndefined()
   })
   it('an der Grenze der Stufe selbst bleibt es beim Upgrade-Hinweis', async () => {
     const cap = DEFAULT_PLANS.find((p) => p.tier === 'team')!.limits.seats!
-    await expect(checker(cap)(cap)).rejects.toThrow(`Team erlaubt ${cap} Plätze je Organisation – Upgrade unter Abo`)
+    await expect(checker(cap)(cap)).rejects.toThrow(`Team allows ${cap} seats per organization – upgrade under Billing`)
   })
 })

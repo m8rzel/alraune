@@ -2,23 +2,31 @@
 import type { ConnectorSummary } from '@/api/contract'
 import { DataState, DetailRow, MacSwitch, SettingsPage, useRemoteToggles, useSelectedMacData } from '@/components/SettingsPage'
 import { Dot, Group, Toggle, Txt } from '@/components/ui'
-import { plural } from '@/lib/format'
+import { t, tn } from '@/i18n'
 import { useTheme } from '@/theme'
 
 const statusText = (x: ConnectorSummary) =>
-  x.status === 'ok' ? `verbunden · ${plural(x.toolCount, 'Werkzeug', 'Werkzeuge')}` : x.status === 'error' ? `Fehler${x.statusDetail ? `: ${x.statusDetail}` : ''}` : x.enabled ? 'Status unbekannt' : 'aus'
+  x.status === 'ok'
+    ? `${t('connected')} · ${tn(x.toolCount, '{count} tool', '{count} tools')}`
+    : x.status === 'error'
+      ? x.statusDetail
+        ? t('Error: {detail}', { detail: x.statusDetail })
+        : t('Error')
+      : x.enabled
+        ? t('Status unknown')
+        : t('off')
 
 export default function ConnectorsScreen() {
   const { c } = useTheme()
-  const d = useSelectedMacData<ConnectorSummary[]>('connectors', (t) => t.call('hub.connectors.list'))
+  const d = useSelectedMacData<ConnectorSummary[]>('connectors', (tp) => tp.call('hub.connectors.list'))
   const sw = useRemoteToggles(d.reload)
   const list = d.data ?? []
-  const t = d.conn?.transport
+  const tp = d.conn?.transport
 
   return (
     <SettingsPage title="Connectors" subtitle={d.conn?.mac.name}>
       <MacSwitch conns={d.conns} value={d.macId} onChange={d.setMacId} />
-      <DataState loading={d.loading} error={d.error} hasData={!!d.data} empty={!list.length} emptyText="Auf diesem Mac sind keine Connectors eingerichtet." onRetry={() => void d.reload()} offline={d.conn?.state === 'offline'} />
+      <DataState loading={d.loading} error={d.error} hasData={!!d.data} empty={!list.length} emptyText={t('No connectors are set up on this Mac.')} onRetry={() => void d.reload()} offline={d.conn?.state === 'offline'} />
       {list.length ? (
         <Group>
           {list.map((x, i) => {
@@ -30,14 +38,14 @@ export default function ConnectorsScreen() {
                 left={<Dot kind={!on ? 'off' : x.status === 'ok' ? 'run' : x.status === 'error' ? 'err' : 'wait'} />}
                 title={x.name}
                 meta={statusText(x)}
-                right={t ? <Toggle value={on} label={`${x.name} ${on ? 'ausschalten' : 'einschalten'}`} onChange={(v) => void sw.toggle(x.id, v, () => t.call('hub.connectors.setEnabled', x.id, v))} /> : null}
+                right={tp ? <Toggle value={on} label={on ? t('Turn off {name}', { name: x.name }) : t('Turn on {name}', { name: x.name })} onChange={(v) => void sw.toggle(x.id, v, () => tp.call('hub.connectors.setEnabled', x.id, v))} /> : null}
               />
             )
           })}
         </Group>
       ) : null}
       <Txt size={12.5} color={c.muted}>
-        Neue Connectors richtest du am Mac ein. Ausgeschaltete Connectors stehen neuen Threads nicht zur Verfügung.
+        {t('You set up new connectors on the Mac. Connectors that are off are not available to new threads.')}
       </Txt>
     </SettingsPage>
   )

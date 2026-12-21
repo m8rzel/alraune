@@ -1,5 +1,5 @@
-# Selbsthosten: Einstellungen in server/.env (Vorlage im README), dann `docker compose up -d --build` im Ordner server/.
-# Mit Postgres: COMPOSE_PROFILES=postgres, POSTGRES_PASSWORD und DATABASE_URL in der .env (siehe README).
+# Self-hosting: settings in server/.env (template in the README), then `docker compose up -d --build` in the server/ folder.
+# With Postgres: COMPOSE_PROFILES=postgres, POSTGRES_PASSWORD and DATABASE_URL in the .env (see README).
 services:
   sync:
     build:
@@ -7,37 +7,37 @@ services:
       dockerfile: server/Dockerfile
     image: alraune-sync:local
     restart: unless-stopped
-    # wartet auf Postgres, wenn das Profil aktiv ist; beim reinen SQLite-Start wird es übergangen
+    # waits for Postgres when the profile is active; skipped for a plain SQLite start
     depends_on:
       postgres:
         condition: service_healthy
         required: false
     ports:
       - "127.0.0.1:${SYNC_PORT:-8787}:8787"
-    # alle Zeilen der .env in den Container (PUBLIC_URL, BLOB_*, OIDC_*, MIN_APP_VERSION …);
-    # die Einträge unter environment gewinnen bei gleichem Namen und lesen dieselbe .env
+    # all lines of the .env go into the container (PUBLIC_URL, BLOB_*, OIDC_*, MIN_APP_VERSION …);
+    # entries under environment win for the same name and read the same .env
     env_file:
       - path: .env
         required: false
     environment:
       SERVER_NAME: ${SERVER_NAME:-Alraune Sync}
-      # smtp = Versand über SMTP_URL; log = Anmeldecodes im Server-Log (nur Entwicklung/Einzelbetrieb).
-      # Ungesetzt und ohne SMTP_URL ist der Versand im Container (NODE_ENV=production) AUS.
+      # smtp = send via SMTP_URL; log = sign-in codes in the server log (development/single-user only).
+      # Unset and without SMTP_URL, sending mail is OFF in the container (NODE_ENV=production).
       MAIL_MODE: ${MAIL_MODE:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-Alraune <alraune@localhost>}
-      # fester Pepper, damit offene Anmeldecodes einen Neustart überleben (z. B. openssl rand -hex 32)
+      # fixed pepper so pending sign-in codes survive a restart (e.g. openssl rand -hex 32)
       AUTH_PEPPER: ${AUTH_PEPPER:-}
-      # nur diese Adressen dürfen sich anmelden (name@domain oder @domain, kommagetrennt); leer = alle
+      # only these addresses may sign in (name@domain or @domain, comma-separated); empty = everyone
       ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
-      # Speicher je Konto in Byte (Standard: keine Grenze; öffentlich erreichbar mit offener Anmeldung bitte setzen)
+      # storage per account in bytes (default: no limit; please set it if publicly reachable with open sign-up)
       QUOTA_BYTES: ${QUOTA_BYTES:-}
-      # leer = SQLite im Volume; für Postgres: postgres://alraune:<POSTGRES_PASSWORD>@postgres:5432/alraune
+      # empty = SQLite in the volume; for Postgres: postgres://alraune:<POSTGRES_PASSWORD>@postgres:5432/alraune
       DATABASE_URL: ${DATABASE_URL:-}
-      # hinter nginx/Caddy: 1 (Zahl der Proxy-Stufen) oder die Adressen des Proxys; leer = kein Proxy
+      # behind nginx/Caddy: 1 (number of proxy hops) or the proxy addresses; empty = no proxy
       TRUST_PROXY: ${TRUST_PROXY:-}
       HOSTED: "false"
-      # fest wie im Image, damit eine Zeile in der .env Port, Datenpfad oder Modus nicht verstellt
+      # fixed as in the image so a line in the .env cannot change port, data path or mode
       PORT: "8787"
       HOST: 0.0.0.0
       SQLITE_PATH: /data/alraune.db
@@ -47,17 +47,17 @@ services:
 
   postgres:
     profiles: ["postgres"]
-    # per Digest gepinnt (postgres:17-alpine); beim Aktualisieren den Digest bewusst neu setzen
+    # pinned by digest (postgres:17-alpine); update the digest deliberately when upgrading
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     environment:
       POSTGRES_USER: alraune
-      # kein fester Standard: ohne POSTGRES_PASSWORD verweigert das Postgres-Image die Einrichtung.
-      # (Nicht als ${…:?} erzwungen, weil Compose das auch ohne Profil prüft und sonst der SQLite-Start scheitert.)
+      # no fixed default: without POSTGRES_PASSWORD the Postgres image refuses to initialize.
+      # (Not enforced as ${…:?} because Compose checks that even without the profile, which would break the SQLite start.)
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       POSTGRES_DB: alraune
     ports:
-      # nur für lokale Tests erreichbar; im Betrieb weglassen
+      # only reachable for local tests; leave out in production
       - "127.0.0.1:${POSTGRES_PORT:-55439}:5432"
     volumes:
       - pg-data:/var/lib/postgresql/data

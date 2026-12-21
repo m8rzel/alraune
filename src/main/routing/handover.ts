@@ -34,8 +34,8 @@ const clip = (s: string, n: number) => {
 }
 
 function who(m: HandoverInput['messages'][number]): string {
-  if (m.role === 'user') return 'Nutzer'
-  if (m.role === 'coordinator') return 'Koordinator'
+  if (m.role === 'user') return 'User'
+  if (m.role === 'coordinator') return 'Coordinator'
   if (m.role === 'thread') {
     const h = typeof m.meta?.harness === 'string' ? (HARNESS_LABELS as Record<string, string>)[m.meta.harness] : null
     return h ? `Agent (${h})` : 'Agent'
@@ -53,7 +53,7 @@ export function resultFileLines(messages: HandoverInput['messages'], max = 30): 
     if (m.kind !== 'result_files') continue
     const meta = m.meta as { files?: { path: string; size?: number }[]; root?: string | null; location?: string } | undefined
     const root = meta?.root ? meta.root.replace(/\/+$/, '') + '/' : null
-    const where = meta?.location && meta.location !== 'local' ? ` (auf ${meta.location.replace(/^ssh:/, '')})` : ''
+    const where = meta?.location && meta.location !== 'local' ? ` (on ${meta.location.replace(/^ssh:/, '')})` : ''
     for (const f of meta?.files ?? []) {
       const shown = root && f.path.startsWith(root) ? f.path.slice(root.length) : f.path
       seen.delete(f.path)
@@ -61,7 +61,7 @@ export function resultFileLines(messages: HandoverInput['messages'], max = 30): 
     }
   }
   const all = [...seen.values()]
-  return all.length > max ? [...all.slice(-max), `- … und ${all.length - max} ältere`] : all
+  return all.length > max ? [...all.slice(-max), `- … and ${all.length - max} older`] : all
 }
 
 /** Baut den Übergabe-Text (Markdown). */
@@ -69,38 +69,38 @@ export function buildHandoverContext(input: HandoverInput, opts: HandoverOptions
   const maxMessages = opts.maxMessages ?? 12
   const per = opts.perMessageChars ?? 700
   const maxChars = opts.maxChars ?? 9000
-  const out: string[] = [`### Übergabe von ${HARNESS_LABELS[input.from]} an ${HARNESS_LABELS[input.to]}`, `Thread: ${input.title}`, `Grund: ${input.reason}`]
+  const out: string[] = [`### Handover from ${HARNESS_LABELS[input.from]} to ${HARNESS_LABELS[input.to]}`, `Thread: ${input.title}`, `Reason: ${input.reason}`]
 
-  if (input.goal?.trim()) out.push(`### Zielbild\n${clip(input.goal, 1500)}`)
-  if (input.memoryTitles.length) out.push(`### Projekt-Memory\nSteht vollständig im Projekt-Kontext oben: ${input.memoryTitles.join(', ')}.`)
+  if (input.goal?.trim()) out.push(`### Vision\n${clip(input.goal, 1500)}`)
+  if (input.memoryTitles.length) out.push(`### Project memory\nFully included in the project context above: ${input.memoryTitles.join(', ')}.`)
   if (input.checklist.length)
-    out.push('### Checkliste\n' + input.checklist.map((c) => `- [${c.state === 'done' ? 'x' : c.state === 'doing' ? '~' : ' '}] ${c.text}`).join('\n'))
+    out.push('### Checklist\n' + input.checklist.map((c) => `- [${c.state === 'done' ? 'x' : c.state === 'doing' ? '~' : ' '}] ${c.text}`).join('\n'))
 
   const texts = input.messages.filter((m) => (m.kind === 'text' || m.kind === 'error') && m.content.trim())
   const firstUser = texts.find((m) => m.role === 'user')
-  if (firstUser) out.push(`### Ursprünglicher Auftrag\n${clip(firstUser.content, 1200)}`)
+  if (firstUser) out.push(`### Original task\n${clip(firstUser.content, 1200)}`)
   const recent = texts.filter((m) => m !== firstUser).slice(-maxMessages)
   if (recent.length) {
     const skipped = texts.length - (firstUser ? 1 : 0) - recent.length
-    const lines = recent.map((m) => `${m.kind === 'error' ? '(Fehler) ' : ''}${who(m)}: ${clip(m.content, per)}`)
-    out.push(`### Verlauf (letzte ${recent.length}${skipped > 0 ? `, ${skipped} ältere ausgelassen` : ''})\n${lines.join('\n\n')}`)
+    const lines = recent.map((m) => `${m.kind === 'error' ? '(error) ' : ''}${who(m)}: ${clip(m.content, per)}`)
+    out.push(`### History (last ${recent.length}${skipped > 0 ? `, ${skipped} older skipped` : ''})\n${lines.join('\n\n')}`)
   }
   const tools = input.messages.filter((m) => m.kind === 'tool_use')
   if (tools.length) {
-    const changed = [...new Set(tools.map((m) => /^Ändert (.+)$/.exec(m.content)?.[1]).filter((x): x is string => !!x))]
-    out.push(`### Werkzeuge bisher\n${tools.length} Aufrufe${changed.length ? `; geändert: ${changed.slice(0, 20).join(', ')}` : ''}`)
+    const changed = [...new Set(tools.map((m) => /^(?:Ändert|Edits) (.+)$/.exec(m.content)?.[1]).filter((x): x is string => !!x))]
+    out.push(`### Tools so far\n${tools.length} calls${changed.length ? `; changed: ${changed.slice(0, 20).join(', ')}` : ''}`)
   }
   if (input.git) {
     const st = input.git.status.trim()
     const ds = input.git.diffStat.trim()
-    out.push(`### Geänderte Dateien im Arbeitsordner\n${st || ds ? '```\n' + clip([st && `$ git status --short\n${st}`, ds && `$ git diff --stat\n${ds}`].filter(Boolean).join('\n\n'), 2500) + '\n```' : 'Keine uncommitteten Änderungen.'}`)
+    out.push(`### Changed files in the working folder\n${st || ds ? '```\n' + clip([st && `$ git status --short\n${st}`, ds && `$ git diff --stat\n${ds}`].filter(Boolean).join('\n\n'), 2500) + '\n```' : 'No uncommitted changes.'}`)
   }
   const files = resultFileLines(input.messages)
-  if (files.length) out.push(`### Ergebnis-Dateien dieses Threads\nSchon erzeugt (Pfade relativ zum Arbeitsordner):\n${files.join('\n')}`)
-  out.push('### Hinweis\nDu übernimmst diesen Thread. Prüfe zuerst den Stand im Arbeitsordner und mach dann dort weiter, wo aufgehört wurde. Wiederhole keine erledigten Schritte.')
+  if (files.length) out.push(`### Result files of this thread\nAlready produced (paths relative to the working folder):\n${files.join('\n')}`)
+  out.push('### Note\nYou are taking over this thread. First check the state in the working folder, then continue where it left off. Do not repeat completed steps.')
 
   let text = out.join('\n\n')
-  if (text.length > maxChars) text = text.slice(0, maxChars) + '\n\n[… gekürzt]'
+  if (text.length > maxChars) text = text.slice(0, maxChars) + '\n\n[… cut]'
   return text
 }
 
@@ -109,8 +109,8 @@ export function buildCatchUpNote(from: HarnessId, messages: HandoverInput['messa
   const texts = messages.filter((m) => (m.kind === 'text' || m.kind === 'error') && m.content.trim()).slice(-max)
   const files = resultFileLines(messages, 15)
   if (!texts.length && !files.length) return ''
-  const filePart = files.length ? `\nNeue Ergebnis-Dateien:\n${files.join('\n')}` : ''
-  return `[${PRODUCT_NAME}: Inzwischen hat ${HARNESS_LABELS[from]} in diesem Thread gearbeitet. Kurzfassung:]\n${texts.map((m) => `${who(m)}: ${clip(m.content, 500)}`).join('\n')}${filePart}\n[Ende der Kurzfassung]`
+  const filePart = files.length ? `\nNew result files:\n${files.join('\n')}` : ''
+  return `[${PRODUCT_NAME}: In the meantime, ${HARNESS_LABELS[from]} has worked in this thread. Summary:]\n${texts.map((m) => `${who(m)}: ${clip(m.content, 500)}`).join('\n')}${filePart}\n[End of summary]`
 }
 
 function git(cwd: string, args: string[]): Promise<string | null> {

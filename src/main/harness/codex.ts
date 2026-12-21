@@ -18,6 +18,7 @@ import { reportUsage } from '../quota/sink'
 import { noteRemoteLoginFailure } from '../locations/remote-harness'
 import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
+import { t as tr } from '@shared/i18n'
 
 const TOKEN_ENV = 'LEITSTAND_MCP_TOKEN'
 const tomlStr = (s: string) => JSON.stringify(s) // TOML-Basic-Strings sind mit JSON-Strings kompatibel
@@ -131,7 +132,7 @@ const CODEX_AUTH_RE = /access token could not be refreshed|please log out and si
 
 export function codexAuthHint(msg: string): string {
   if (!CODEX_AUTH_RE.test(msg)) return msg
-  return `${msg}\nCodex ist am Arbeitsort nicht (mehr) angemeldet – dort im Terminal \`codex login\` ausführen (bei SSH auf dem Zielrechner).`
+  return `${msg}\n${tr('Codex is no longer signed in at the work location – run `codex login` in the terminal there (for SSH on the target machine).')}`
 }
 
 /** Namen der MCP-Server aus der Codex-Konfiguration (nur lesend; [mcp_servers.<name>] bzw. [mcp_servers."<name>"] – Inline-Tabellen und '…'-Namen erkennt das nicht). */
@@ -237,13 +238,13 @@ export class CodexJsonParser {
         break
       }
       case 'turn.failed': {
-        const msg = codexAuthHint(String(o.error?.message ?? 'Codex-Lauf fehlgeschlagen'))
+        const msg = codexAuthHint(String(o.error?.message ?? tr('Codex run failed')))
         if (/usage limit|rate limit/i.test(msg)) out.push({ type: 'limit', message: msg })
         out.push({ type: 'result', text: msg, isError: true })
         break
       }
       case 'error': {
-        const msg = codexAuthHint(String(o.message ?? o.error?.message ?? 'Fehler'))
+        const msg = codexAuthHint(String(o.message ?? o.error?.message ?? tr('Error')))
         if (/usage limit|rate limit/i.test(msg)) out.push({ type: 'limit', message: msg })
         else if (!isCodexNotice(msg)) out.push({ type: 'error', message: msg })
         break
@@ -277,7 +278,7 @@ export class CodexJsonParser {
         const changes: Array<{ path: string; kind?: string }> = Array.isArray(it.changes) ? it.changes : []
         if (done) {
           const names = changes.map((c) => c.path.split('/').pop()).join(', ')
-          useOnce('apply_patch', { changes }, `Ändert ${names || 'Dateien'}`)
+          useOnce('apply_patch', { changes }, names ? tr('Edits {file}', { file: names }) : tr('Edits files'))
           for (const c of changes) out.push({ type: 'file_changed', path: c.path })
           out.push({ type: 'tool_result', id, output: changes.map((c) => `${c.kind ?? 'update'} ${c.path}`).join('\n'), isError: it.status === 'failed' })
         }
@@ -300,7 +301,7 @@ export class CodexJsonParser {
         break
       case 'todo_list':
         // Laufend aktualisierte Liste → als Checklisten-Werkzeug melden (der ThreadManager übernimmt sie)
-        out.push({ type: 'tool_use', id: `${id}:${phase}`, name: 'todo_list', input: { items: it.items ?? [] }, summary: 'Aktualisiert die Checkliste' })
+        out.push({ type: 'tool_use', id: `${id}:${phase}`, name: 'todo_list', input: { items: it.items ?? [] }, summary: tr('Updates the checklist') })
         break
       case 'error':
         if (typeof it.message === 'string' && !isCodexNotice(it.message)) out.push({ type: 'error', message: it.message })
@@ -333,7 +334,7 @@ export class CodexAdapter implements HarnessAdapter {
       loggedIn: null,
       plan: null,
       status: 'not_installed',
-      detail: 'codex nicht gefunden (z. B. `npm i -g @openai/codex`)',
+      detail: tr('codex not found (e.g. `npm i -g @openai/codex`)'),
       models: ['gpt-5-codex', 'gpt-5']
     }
     const bin = this.bin()
@@ -347,7 +348,7 @@ export class CodexAdapter implements HarnessAdapter {
     info.loggedIn = existsSync(join(codexHome, 'auth.json')) || !!process.env.OPENAI_API_KEY
     info.plan = existsSync(join(codexHome, 'auth.json')) ? 'ChatGPT' : process.env.OPENAI_API_KEY ? 'API-Key' : null
     info.status = info.loggedIn ? 'connected' : 'not_logged_in'
-    info.detail = info.loggedIn ? null : 'Nicht angemeldet – im Terminal `codex login` ausführen'
+    info.detail = info.loggedIn ? null : tr('Not signed in – run `codex login` in the terminal')
     const cached = codexListedModels(codexHome)
     if (cached.length) info.models = cached
     return info
@@ -373,7 +374,7 @@ export class CodexAdapter implements HarnessAdapter {
         const evs = parser.parse(o)
         // SSH: abgelaufener Login am Ziel → im Prüfergebnis vermerken, damit das Routing Codex dort nicht mehr wählt
         if (input.location.kind === 'ssh' && input.location.host && evs.some((e) => (e.type === 'error' && CODEX_AUTH_RE.test(e.message)) || (e.type === 'result' && e.isError && CODEX_AUTH_RE.test(e.text))))
-          noteRemoteLoginFailure(input.projectId, `ssh:${input.location.host}`, 'codex', 'Letzter Lauf am Ziel: Login abgelaufen – dort im Terminal `codex login` ausführen')
+          noteRemoteLoginFailure(input.projectId, `ssh:${input.location.host}`, 'codex', tr('Last run on the target: login expired – run `codex login` in the terminal there'))
         return evs
       }
     })

@@ -13,6 +13,7 @@ import { cx } from '../../lib/format'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
 import { BrandSvg, HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, modelBrand } from '../HarnessLogo'
 import { Popover } from '../Menu'
+import { t } from '@shared/i18n'
 
 export interface HarnessPickerProps {
   harness: HarnessId
@@ -47,13 +48,13 @@ export function HarnessPicker(p: HarnessPickerProps) {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const info = p.list?.find((h) => h.id === p.harness)
-  const label = [HARNESS_LABELS[p.harness], p.model ?? 'Standard', p.effort ? (EFFORT_LABELS[p.effort] ?? p.effort) : null].filter(Boolean).join(' · ')
+  const label = [HARNESS_LABELS[p.harness], p.model ?? t('Default'), p.effort ? (EFFORT_LABELS[p.effort] ? t(EFFORT_LABELS[p.effort]) : p.effort) : null].filter(Boolean).join(' · ')
   return (
     <>
       <button
         ref={btn}
-        aria-label={`Harness, Modell und Aufwand: ${label}`}
-        title="Harness, Modell und Aufwand"
+        aria-label={t('Harness, model and effort: {label}', { label })}
+        title={t('Harness, model and effort')}
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={p.disabled}
@@ -66,7 +67,7 @@ export function HarnessPicker(p: HarnessPickerProps) {
         <ChevronDown size={13} className="flex-none text-muted" />
       </button>
       {open && btn.current && (
-        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label="Harness, Modell und Aufwand" className="w-[330px] p-1.5">
+        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label={t('Harness, model and effort')} className="w-[330px] p-1.5">
           <PickerBody {...p} close={() => setOpen(false)} />
         </Popover>
       )}
@@ -102,7 +103,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
       <div className="flex flex-col gap-2 p-1">
         <HarnessLoginCard hint={loginHint} compact className="border-0" />
         <button className="self-end px-1 text-xs text-muted hover:text-ink" onClick={() => setLogin(null)}>
-          Zurück
+          {t('Back')}
         </button>
       </div>
     )
@@ -111,7 +112,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
       <div className="flex flex-col gap-1.5 p-1.5">
         <span className="flex items-center gap-2 px-1 pb-1 text-[13px] text-muted">
           <HarnessLogo harness={ask} size={18} />
-          Auf <b className="font-medium text-ink">{HARNESS_LABELS[ask]}</b> umstellen – wie merken?
+          {t('Switch to {harness} – how to remember?', { harness: HARNESS_LABELS[ask] })}
         </span>
         <button
           className="flex items-center gap-2 rounded-lg bg-hover px-2.5 py-2 text-left text-[13px] font-medium hover:bg-active"
@@ -120,7 +121,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
             setAsk(null)
           }}
         >
-          Nur diesmal<span className="ml-auto font-normal text-muted">zählt als Signal</span>
+          {t('Just this once')}<span className="ml-auto font-normal text-muted">{t('counts as a signal')}</span>
         </button>
         <button
           className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium hover:bg-hover"
@@ -129,10 +130,10 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
             setAsk(null)
           }}
         >
-          Als Regel merken<span className="ml-auto font-normal text-muted">für diese Aufgabenart</span>
+          {t('Remember as a rule')}<span className="ml-auto font-normal text-muted">{t('for this kind of task')}</span>
         </button>
         <button className="self-end px-1 text-xs text-muted hover:text-ink" onClick={() => setAsk(null)}>
-          Abbrechen
+          {t('Cancel')}
         </button>
       </div>
     )
@@ -147,9 +148,9 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         const st = harnessState(hi, q)
         const selected = id === p.harness
         const pick = harnessPickability(id, hi, { limited: st === 'limited' })
-        const away = unavailable[id] ?? (p.warnings?.[id] ? `${p.warnings[id]} · trotzdem versuchen` : undefined) ?? (pick.pickable && st !== 'limited' ? (pick.warning ?? undefined) : undefined)
+        const away = unavailable[id] ?? (p.warnings?.[id] ? t('{warning} · try anyway', { warning: p.warnings[id] }) : undefined) ?? (pick.pickable && st !== 'limited' ? (pick.warning ?? undefined) : undefined)
         // Nicht angemeldet bleibt anklickbar: es öffnet die Login-Karte mit dem Befehl
-        const reason = unavailable[id] ? unavailable[id] : st === 'not_installed' ? `${pick.reason ?? 'Nicht installiert'}. ${pick.hint ?? ''}`.trim() : undefined
+        const reason = unavailable[id] ? unavailable[id] : st === 'not_installed' ? `${pick.reason ?? t('Not installed')}. ${pick.hint ?? ''}`.trim() : undefined
         const disabled = !!reason && !(id === p.currentHarness)
         return (
           <button
@@ -174,7 +175,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
                 ) : (
                   <>
                     {hi && <HarnessStateDot state={st} />}
-                    {hi ? harnessStateLabel(hi, st) : 'Status unbekannt'}
+                    {hi ? harnessStateLabel(hi, st) : t('Status unknown')}
                     {hi?.plan && st === 'connected' ? ` · ${hi.plan}` : ''}
                   </>
                 )}
@@ -185,10 +186,10 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         )
       })}
       <div className="mx-1.5 my-1 h-px bg-line" />
-      <div className="px-2.5 pt-1 pb-1 text-xs text-muted">Modell · gilt ab der nächsten Nachricht</div>
+      <div className="px-2.5 pt-1 pb-1 text-xs text-muted">{t('Model · applies from the next message')}</div>
       <div className="flex max-h-[170px] flex-col overflow-y-auto">
         <button className="flex items-center rounded-lg px-2.5 py-[6px] text-left text-[14px] hover:bg-hover" onClick={() => p.onModel(null)}>
-          <span className="flex-1">Standard der CLI</span>
+          <span className="flex-1">{t('CLI default')}</span>
           {!p.model && <Check size={15} />}
         </button>
         {models.map((m) => (
@@ -210,14 +211,14 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
             }
           }}
         >
-          <input aria-label="Anderes Modell" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Anderes Modell eintragen" className="h-[28px] min-w-0 flex-1 rounded-lg border border-line2 bg-surface px-2 text-[12.5px] outline-none placeholder:text-faint focus:border-line3" />
+          <input aria-label={t('Other model')} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={t('Enter another model')} className="h-[28px] min-w-0 flex-1 rounded-lg border border-line2 bg-surface px-2 text-[12.5px] outline-none placeholder:text-faint focus:border-line3" />
           <button type="submit" className="h-[28px] flex-none rounded-lg border border-line3 px-2.5 text-[12.5px] hover:bg-hover">
-            Setzen
+            {t('Set')}
           </button>
         </form>
       )}
       <div className="mx-1.5 my-1 h-px bg-line" />
-      <div className="px-2.5 pt-1 pb-1 text-xs text-muted">Aufwand</div>
+      <div className="px-2.5 pt-1 pb-1 text-xs text-muted">{t('Effort')}</div>
       {p.onEffort && efforts.length ? (
         // Bis vier Stufen in einer Reihe, sonst umbrechend zu je drei (die letzte Reihe füllt die Breite) – nie Umbruch im Wort
         <div className={cx('mx-1.5 mb-1 flex gap-0.5 rounded-lg bg-hover p-0.5', efforts.length + 1 > 4 && 'flex-wrap')}>
@@ -228,13 +229,13 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
               onClick={() => p.onEffort?.(e)}
               className={cx('h-[26px] flex-1 rounded-md px-2 text-xs whitespace-nowrap', efforts.length + 1 > 4 && 'basis-[calc(33.333%-2px)]', p.effort === e ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-muted hover:text-ink')}
             >
-              {e ? (EFFORT_LABELS[e] ?? e) : 'Standard'}
+              {e ? (EFFORT_LABELS[e] ? t(EFFORT_LABELS[e]) : e) : t('Default')}
             </button>
           ))}
         </div>
       ) : (
         <div className="px-2.5 pb-2 text-xs text-faint" title={p.effortReason}>
-          {p.effortReason ?? `${HARNESS_LABELS[p.harness]} kennt keine Aufwand-Option.`}
+          {p.effortReason ?? t('{harness} has no effort option.', { harness: HARNESS_LABELS[p.harness] })}
         </div>
       )}
     </div>

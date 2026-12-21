@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
 import { childPathEnv } from '../harness/util'
 import { dockerBin } from './remote'
+import { t } from '@shared/i18n'
 
 export interface DockerStatusInfo {
   available: boolean
@@ -38,7 +39,7 @@ function docker(args: string[], timeoutMs = 15000): Promise<{ code: number; stdo
   return new Promise((resolve) => {
     execFile(dockerBin(), args, { timeout: timeoutMs, env: { ...process.env, PATH: childPathEnv() }, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') return resolve(null)
-      if (err && err.killed) return resolve({ code: 124, stdout: String(stdout), stderr: 'Zeitüberschreitung' })
+      if (err && err.killed) return resolve({ code: 124, stdout: String(stdout), stderr: t('timed out') })
       const code = err ? (typeof (err as any).code === 'number' ? (err as any).code : 1) : 0
       resolve({ code, stdout: String(stdout), stderr: String(stderr) })
     })
@@ -53,8 +54,8 @@ export const CONTAINER_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 
 export async function dockerStatus(): Promise<DockerStatusInfo> {
   const r = await docker(['info', '--format', '{{.ServerVersion}}\t{{.Name}}'], 10000)
-  if (!r) return { available: false, version: null, context: null, detail: 'Docker ist nicht installiert' }
-  if (r.code !== 0) return { available: false, version: null, context: null, detail: lastLine(r.stderr) || 'Docker läuft nicht' }
+  if (!r) return { available: false, version: null, context: null, detail: t('Docker is not installed') }
+  if (r.code !== 0) return { available: false, version: null, context: null, detail: lastLine(r.stderr) || t('Docker is not running') }
   const ctx = await docker(['context', 'show'], 5000)
   const [version] = r.stdout.trim().split('\t')
   return { available: true, version: version || null, context: ctx && ctx.code === 0 ? ctx.stdout.trim() || null : null, detail: null }
@@ -89,9 +90,9 @@ export async function listContainers(): Promise<DockerContainerInfo[]> {
 
 /** Image laden (nur auf ausdrücklichen Wunsch). Kann Minuten dauern. */
 export async function pullImage(image: string): Promise<{ ok: boolean; detail: string }> {
-  if (!IMAGE_RE.test(image)) return { ok: false, detail: 'Ungültiger Image-Name' }
+  if (!IMAGE_RE.test(image)) return { ok: false, detail: t('Invalid image name') }
   const r = await docker(['pull', image], 15 * 60 * 1000)
-  if (!r) return { ok: false, detail: 'Docker ist nicht installiert' }
+  if (!r) return { ok: false, detail: t('Docker is not installed') }
   return r.code === 0 ? { ok: true, detail: lastLine(r.stdout) || 'geladen' } : { ok: false, detail: lastLine(r.stderr) || `Code ${r.code}` }
 }
 
@@ -142,15 +143,15 @@ export function loginMountCandidates(env: NodeJS.ProcessEnv = process.env, home 
   const claudeHome = env.CLAUDE_CONFIG_DIR || join(home, '.claude')
   const xdg = env.XDG_DATA_HOME || join(home, '.local/share')
   const list: Array<Omit<LoginMount, 'exists' | 'note'> & { missingNote: string }> = [
-    { cli: 'codex', hostPath: join(codexHome, 'auth.json'), containerPath: `${LOGIN_MOUNT_ROOT}/codex/auth.json`, missingNote: 'Codex ist nicht angemeldet (`codex login`).' },
+    { cli: 'codex', hostPath: join(codexHome, 'auth.json'), containerPath: `${LOGIN_MOUNT_ROOT}/codex/auth.json`, missingNote: t('Codex is not signed in (`codex login`).') },
     {
       cli: 'claude',
       hostPath: join(claudeHome, '.credentials.json'),
       containerPath: `${LOGIN_MOUNT_ROOT}/claude/.credentials.json`,
-      missingNote: 'Claude Code speichert den Login auf macOS im Schlüsselbund – keine Datei zum Einhängen.'
+      missingNote: t('On macOS, Claude Code stores the login in the Keychain – no file to mount.')
     },
-    { cli: 'gemini', hostPath: join(home, '.gemini', 'oauth_creds.json'), containerPath: `${LOGIN_MOUNT_ROOT}/gemini/oauth_creds.json`, missingNote: 'Gemini CLI ist nicht angemeldet.' },
-    { cli: 'opencode', hostPath: join(xdg, 'opencode', 'auth.json'), containerPath: `${LOGIN_MOUNT_ROOT}/opencode/auth.json`, missingNote: 'OpenCode hat keine Zugänge.' }
+    { cli: 'gemini', hostPath: join(home, '.gemini', 'oauth_creds.json'), containerPath: `${LOGIN_MOUNT_ROOT}/gemini/oauth_creds.json`, missingNote: t('Gemini CLI is not signed in.') },
+    { cli: 'opencode', hostPath: join(xdg, 'opencode', 'auth.json'), containerPath: `${LOGIN_MOUNT_ROOT}/opencode/auth.json`, missingNote: t('OpenCode has no credentials.') }
   ]
   return list.map(({ missingNote, ...m }) => {
     let exists = false
@@ -182,8 +183,8 @@ export async function createProjectContainer(opts: {
   /** Nur auf ausdrücklichen Haken des Nutzers: Login-Dateien read-only einhängen (Standard aus). */
   mountLogins?: boolean
 }): Promise<DockerContainerInfo> {
-  if (!IMAGE_RE.test(opts.image)) throw new Error('Ungültiger Image-Name')
-  if (!CONTAINER_RE.test(opts.name)) throw new Error('Ungültiger Container-Name')
+  if (!IMAGE_RE.test(opts.image)) throw new Error(t('Invalid image name'))
+  if (!CONTAINER_RE.test(opts.name)) throw new Error(t('Invalid container name'))
   mkdirSync(opts.worktreesDir, { recursive: true })
   const args = [
     'create',
@@ -209,11 +210,11 @@ export async function createProjectContainer(opts: {
     '/dev/null'
   ]
   const c = await docker(args, 60000)
-  if (!c) throw new Error('Docker ist nicht installiert')
+  if (!c) throw new Error(t('Docker is not installed'))
   if (c.code !== 0) {
     const msg = lastLine(c.stderr)
-    if (/No such image|Unable to find image|pull access denied/i.test(msg)) throw new Error(`Image ${opts.image} liegt nicht lokal vor – erst „Image laden“.`)
-    throw new Error(msg || `docker create beendet mit Code ${c.code}`)
+    if (/No such image|Unable to find image|pull access denied/i.test(msg)) throw new Error(t('Image {image} is not available locally – use “Pull image” first.', { image: opts.image }))
+    throw new Error(msg || t('docker create exited with code {code}', { code: c.code }))
   }
   await startContainer(opts.name)
   return { name: opts.name, image: opts.image, running: true, status: 'Up', leitstandProject: opts.projectId }
@@ -224,19 +225,19 @@ export async function createProjectContainer(opts: {
  * Eingebundene Ordner bleiben, sie liegen auf dem Mac; verloren geht nur, was im Container selbst geändert wurde.
  */
 export async function removeContainer(name: string): Promise<void> {
-  if (!CONTAINER_RE.test(name)) throw new Error('Ungültiger Container-Name')
+  if (!CONTAINER_RE.test(name)) throw new Error(t('Invalid container name'))
   const own = await docker(['inspect', '--type', 'container', '--format', '{{index .Config.Labels "leitstand.project"}}', name], 10000)
-  if (!own) throw new Error('Docker ist nicht installiert')
-  if (own.code !== 0) throw new Error(lastLine(own.stderr) || 'Container nicht gefunden')
-  if (!own.stdout.trim() || own.stdout.trim() === '<no value>') throw new Error('Diesen Container hat die App nicht angelegt – er bleibt')
+  if (!own) throw new Error(t('Docker is not installed'))
+  if (own.code !== 0) throw new Error(lastLine(own.stderr) || t('Container not found'))
+  if (!own.stdout.trim() || own.stdout.trim() === '<no value>') throw new Error(t('This container was not created by the app – it stays'))
   const r = await docker(['rm', '-f', name], 60000)
-  if (!r) throw new Error('Docker ist nicht installiert')
-  if (r.code !== 0) throw new Error(lastLine(r.stderr) || `docker rm beendet mit Code ${r.code}`)
+  if (!r) throw new Error(t('Docker is not installed'))
+  if (r.code !== 0) throw new Error(lastLine(r.stderr) || t('docker rm exited with code {code}', { code: r.code }))
 }
 
 export async function startContainer(name: string): Promise<void> {
-  if (!CONTAINER_RE.test(name)) throw new Error('Ungültiger Container-Name')
+  if (!CONTAINER_RE.test(name)) throw new Error(t('Invalid container name'))
   const r = await docker(['start', name], 60000)
-  if (!r) throw new Error('Docker ist nicht installiert')
-  if (r.code !== 0) throw new Error(lastLine(r.stderr) || `docker start beendet mit Code ${r.code}`)
+  if (!r) throw new Error(t('Docker is not installed'))
+  if (r.code !== 0) throw new Error(lastLine(r.stderr) || t('docker start exited with code {code}', { code: r.code }))
 }

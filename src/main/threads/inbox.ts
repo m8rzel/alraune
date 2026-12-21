@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { INBOX_COLOR, INBOX_NAME, INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
+import { t } from '@shared/i18n'
 
 export { INBOX_NAME }
 
@@ -32,7 +33,7 @@ export function scratchRoot(): string {
 /** Ordner eines Chats ohne Projekt. Nur [A-Za-z0-9_-] aus der Thread-ID, damit der Pfad den Scratch-Ordner nie verlässt. */
 export function scratchDirIn(dataDir: string, threadId: string): string {
   const safe = threadId.replace(/[^A-Za-z0-9_-]/g, '')
-  if (!safe) throw new Error('Ungültige Thread-ID für den Chat-Ordner')
+  if (!safe) throw new Error(t('Invalid thread ID for the chat folder'))
   return join(dataDir, 'scratch', safe)
 }
 

@@ -109,7 +109,7 @@ async function roundTrip(store: BlobStore): Promise<void> {
   await store.delete('blob_Abc-123')
   expect(await store.get('blob_Abc-123')).toBeNull()
   await store.delete('blob_Abc-123') // zweimal löschen ist kein Fehler
-  await expect(store.put('../ausbruch', data)).rejects.toThrow(/Blob-Schlüssel/)
+  await expect(store.put('../ausbruch', data)).rejects.toThrow(/blob key/)
 }
 
 describe('S3-Blob-Speicher gegen Fake-S3', () => {
@@ -130,7 +130,7 @@ describe('S3-Blob-Speicher gegen Fake-S3', () => {
 
   it('falsches Geheimnis → klare Meldung ohne Geheimnis', async () => {
     const bad = s3BlobStore({ ...cfg, secretAccessKey: 'falsch' })
-    await expect(bad.put('x1', new Uint8Array([1]))).rejects.toThrow('S3 PUT fehlgeschlagen: HTTP 403 SignatureDoesNotMatch')
+    await expect(bad.put('x1', new Uint8Array([1]))).rejects.toThrow('S3 PUT failed: HTTP 403 SignatureDoesNotMatch')
     await expect(bad.get('x1')).rejects.not.toThrow(/falsch/)
   })
 
@@ -170,7 +170,7 @@ describe('Konfiguration BLOB_STORE', () => {
   it('Endpunkt nur https; http allein für localhost, 127.0.0.1 und [::1]', () => {
     for (const bad of ['http://minio:9000', 'http://s3.example.invalid', 'http://10.0.0.5:9000', 'http://localhost.example.invalid', 'ftp://s3.example.invalid'])
       expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: bad })), bad).toThrow(/https/)
-    expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'https://user:pw@s3.example.invalid' }))).toThrow(/Zugangsdaten/)
+    expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'https://user:pw@s3.example.invalid' }))).toThrow(/credentials/)
     for (const ok of ['http://localhost:9000', 'http://127.0.0.1:9000', 'http://[::1]:9000', 'https://s3.example.invalid'])
       expect(parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: ok })).kind, ok).toBe('s3')
   })
@@ -193,8 +193,8 @@ describe('Konfiguration BLOB_STORE', () => {
   it('fehlende Angaben und Unsinn werden abgelehnt', () => {
     expect(() => parseBlobConfig({ BLOB_STORE: 's3' })).toThrow(/BLOB_S3_BUCKET/)
     expect(() => parseBlobConfig({ BLOB_STORE: 's3', BLOB_S3_BUCKET: 'alraune' })).toThrow(/BLOB_S3_ACCESS_KEY_ID/)
-    expect(() => parseBlobConfig({ BLOB_STORE: 'ftp' })).toThrow(/dir oder s3/)
-    expect(() => parseBlobConfig({ BLOB_STORE: 's3', BLOB_S3_BUCKET: 'A_B', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b' })).toThrow(/Bucket/)
+    expect(() => parseBlobConfig({ BLOB_STORE: 'ftp' })).toThrow(/dir or s3/)
+    expect(() => parseBlobConfig({ BLOB_STORE: 's3', BLOB_S3_BUCKET: 'A_B', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b' })).toThrow(/bucket name/)
   })
 })
 

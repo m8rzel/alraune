@@ -12,6 +12,7 @@ import { childPathEnv } from '../harness/util'
 import { containerMountsPath } from '../locations/docker'
 import { prepareRemoteWorktree } from '../locations/remote'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 export interface Workdir {
   /** Arbeitsordner (cwd) des Threads. */
@@ -20,6 +21,8 @@ export interface Workdir {
   kind: 'worktree' | 'project'
   /** Erklärung für die Statuszeile im Thread. */
   note: string
+  /** Bestehender Worktree wird weiter genutzt. */
+  reused?: boolean
 }
 
 function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: string; err: string }> {
@@ -59,7 +62,7 @@ export async function prepareWorkdir(opts: {
   if (isInbox(opts.projectId)) {
     const dir = scratchDirIn(opts.dataDir, opts.threadId)
     mkdirSync(dir, { recursive: true })
-    return { path: dir, branch: null, kind: 'project', note: `Chat ohne Projekt – arbeitet im eigenen Ordner ${dir}.` }
+    return { path: dir, branch: null, kind: 'project', note: t('Chat without a project – works in its own folder {dir}.', { dir }) }
   }
   const loc = workLocationFor(opts.location ?? projectLocation(opts.projectId), opts.projectPath)
   if (loc.kind === 'ssh' && loc.host) {
@@ -67,19 +70,19 @@ export async function prepareWorkdir(opts: {
     if (r.kind === 'worktree') workLocationFor(`ssh:${loc.host}`, r.path) // Ort für den Lauf im Worktree merken
     return { path: r.path, branch: r.branch, kind: r.kind, note: r.note }
   }
-  if (loc.kind === 'cloud') return plain('Arbeitsort „cloud“ wird noch nicht unterstützt.')
-  if (!existsSync(opts.projectPath)) return plain(`Projektordner ${opts.projectPath} fehlt – Thread arbeitet ohne eigenen Worktree.`)
+  if (loc.kind === 'cloud') return plain(t('Work location “cloud” is not supported yet.'))
+  if (!existsSync(opts.projectPath)) return plain(t('Project folder {path} is missing – the thread works without its own worktree.', { path: opts.projectPath }))
 
   const top = await git(opts.projectPath, ['rev-parse', '--show-toplevel'])
-  if (!top.ok) return plain('Projektordner ist kein Git-Repo – Thread arbeitet direkt im Projektordner.')
+  if (!top.ok) return plain(t('The project folder is not a Git repo – the thread works directly in the project folder.'))
   // Ablage .leitstand/ nie mitcommitten – auch wenn der Thread ohne Worktree im Projektordner arbeitet
   await excludeLeitstandDir(opts.projectPath)
   const head = await git(opts.projectPath, ['rev-parse', '--verify', '--quiet', 'HEAD'])
-  if (!head.ok) return plain('Git-Repo hat noch keinen Commit – Thread arbeitet direkt im Projektordner.')
+  if (!head.ok) return plain(t('The Git repo has no commit yet – the thread works directly in the project folder.'))
 
   const wtRoot = join(opts.dataDir, 'worktrees', opts.projectId, opts.threadId)
   if (loc.kind === 'docker' && loc.host && !(await containerMountsPath(loc.host, wtRoot)))
-    return plain(`Container ${loc.host} sieht den Worktree-Ordner nicht (kein Bind-Mount) – Thread arbeitet direkt im Projektordner.`)
+    return plain(t('Container {container} cannot see the worktree folder (no bind mount) – the thread works directly in the project folder.', { container: loc.host }))
   // Projektordner kann ein Unterordner des Repos sein → derselbe Unterordner im Worktree
   const sub = relative(realpathSync(top.out), realpathSync(opts.projectPath))
   const cwd = sub ? join(wtRoot, sub) : wtRoot
@@ -88,16 +91,16 @@ export async function prepareWorkdir(opts: {
   if (existsSync(join(wtRoot, '.git'))) {
     await excludeLeitstandDir(wtRoot)
     const b = await git(wtRoot, ['rev-parse', '--abbrev-ref', 'HEAD'])
-    return { path: cwd, branch: b.ok ? b.out : branch, kind: 'worktree', note: `Worktree ${wtRoot} wird weiter genutzt.` }
+    return { path: cwd, branch: b.ok ? b.out : branch, kind: 'worktree', note: t('Worktree {path} is reused.', { path: wtRoot }), reused: true }
   }
   mkdirSync(join(opts.dataDir, 'worktrees', opts.projectId), { recursive: true })
   const exists = await git(top.out, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
   const add = exists.ok
     ? await git(top.out, ['worktree', 'add', wtRoot, branch])
     : await git(top.out, ['worktree', 'add', wtRoot, '-b', branch])
-  if (!add.ok) return plain(`Worktree konnte nicht angelegt werden (${add.err.split('\n')[0]}) – Thread arbeitet direkt im Projektordner.`)
+  if (!add.ok) return plain(t('The worktree could not be created ({error}) – the thread works directly in the project folder.', { error: add.err.split('\n')[0] }))
   await excludeLeitstandDir(wtRoot)
-  return { path: cwd, branch, kind: 'worktree', note: `Eigener Worktree auf Branch ${branch}.` }
+  return { path: cwd, branch, kind: 'worktree', note: t('Own worktree on branch {branch}.', { branch }) }
 }
 
 /**
@@ -112,7 +115,7 @@ async function excludeLeitstandDir(wtRoot: string): Promise<void> {
     const cur = existsSync(file) ? readFileSync(file, 'utf8') : ''
     if (cur.split('\n').some((l) => l.trim() === '.leitstand/')) return
     mkdirSync(join(common.out, 'info'), { recursive: true })
-    appendFileSync(file, `${cur && !cur.endsWith('\n') ? '\n' : ''}# ${PRODUCT_NAME}: Ablage der Threads\n.leitstand/\n`)
+    appendFileSync(file, `${cur && !cur.endsWith('\n') ? '\n' : ''}# ${PRODUCT_NAME}: thread storage\n.leitstand/\n`)
   } catch {
     // nicht schlimm: dann zeigt git status die Ablage als neue Dateien
   }

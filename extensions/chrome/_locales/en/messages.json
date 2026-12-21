@@ -1,0 +1,257 @@
+{
+  "extDescription": {
+    "message": "Watch and step in when Alraune agents work in Chrome: history per thread, stop button, tab group."
+  },
+  "badgeNotConnected": {
+    "message": "Alraune – not connected"
+  },
+  "badgeIdle": {
+    "message": "Alraune – no agent in the browser"
+  },
+  "badgeOne": {
+    "message": "Alraune – 1 agent working"
+  },
+  "badgeMany": {
+    "message": "Alraune – $COUNT$ agents working",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "reasonConnecting": {
+    "message": "Connecting …"
+  },
+  "reasonSetup": {
+    "message": "Not set up"
+  },
+  "reasonUnreachable": {
+    "message": "Alraune not reachable"
+  },
+  "reasonClosed": {
+    "message": "Alraune is closed"
+  },
+  "pillConnected": {
+    "message": "Connected"
+  },
+  "pillNotConnected": {
+    "message": "Not connected"
+  },
+  "pillWorkingOne": {
+    "message": "1 working"
+  },
+  "pillWorkingMany": {
+    "message": "$COUNT$ working",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "engineBuiltin": {
+    "message": "built-in"
+  },
+  "engineChromeProfile": {
+    "message": "Chrome profile"
+  },
+  "engineChromeUser": {
+    "message": "My Chrome"
+  },
+  "timeNow": {
+    "message": "now"
+  },
+  "timeSeconds": {
+    "message": "$COUNT$ s ago",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "timeMinutes": {
+    "message": "$COUNT$ min ago",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "timeHours": {
+    "message": "$COUNT$ h ago",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "rowPaused": {
+    "message": "Paused"
+  },
+  "rowPausedIn": {
+    "message": "Paused · $PROJECT$",
+    "placeholders": {
+      "project": {
+        "content": "$1"
+      }
+    }
+  },
+  "rowOnPage": {
+    "message": "On “$TITLE$”",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "rowWorking": {
+    "message": "Working …"
+  },
+  "showInSidePanel": {
+    "message": "Show in the side panel"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "stopFailed": {
+    "message": "Could not stop"
+  },
+  "untitled": {
+    "message": "Untitled"
+  },
+  "agent": {
+    "message": "Agent"
+  },
+  "stopNamed": {
+    "message": "Stop “$TITLE$”",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "openSidePanel": {
+    "message": "Open side panel"
+  },
+  "setupTitle": {
+    "message": "Not connected yet"
+  },
+  "setupText": {
+    "message": "The extension needs a one-time connection to the Alraune app."
+  },
+  "setupStepSettingsInApp": {
+    "message": "In Alraune: Settings → Permissions → Browser for tests → Chrome extension"
+  },
+  "setupStepClick": {
+    "message": "Click “Set up connection”"
+  },
+  "setupStepRestart": {
+    "message": "Restart Chrome once"
+  },
+  "openApp": {
+    "message": "Open Alraune"
+  },
+  "offTitle": {
+    "message": "Alraune is not open"
+  },
+  "offText": {
+    "message": "As soon as the app is running, the extension connects by itself."
+  },
+  "recent": {
+    "message": "Recent"
+  },
+  "workingNow": {
+    "message": "Working now"
+  },
+  "idleTitle": {
+    "message": "All quiet"
+  },
+  "idleText": {
+    "message": "No agent is working in the browser right now. When a thread starts the browser, you will see it here."
+  },
+  "versionExtension": {
+    "message": "Extension $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "stopping": {
+    "message": "Stopping …"
+  },
+  "stoppedWaiting": {
+    "message": "Stopped. The thread is waiting for you in Alraune."
+  },
+  "stopButton": {
+    "message": "Stop"
+  },
+  "showWindow": {
+    "message": "Show window"
+  },
+  "windowNotFound": {
+    "message": "Window not found"
+  },
+  "messagePlaceholder": {
+    "message": "Message to the thread …"
+  },
+  "messageLabel": {
+    "message": "Message to the thread"
+  },
+  "send": {
+    "message": "Send"
+  },
+  "sentToThread": {
+    "message": "Passed to the thread 👀"
+  },
+  "sendFailed": {
+    "message": "Could not send"
+  },
+  "recentSteps": {
+    "message": "Recent steps"
+  },
+  "chipWorking": {
+    "message": "working"
+  },
+  "chipPaused": {
+    "message": "paused"
+  },
+  "waitingNextStep": {
+    "message": "Waiting for the next step"
+  },
+  "agentScreenshot": {
+    "message": "Screenshot of the agent"
+  },
+  "panelIdleTitle": {
+    "message": "No agent is working in the browser right now"
+  },
+  "panelIdleText": {
+    "message": "As soon as a thread uses the browser, it shows up here – every step live, with screenshots and a stop button."
+  },
+  "panelSetupTitle": {
+    "message": "Set up connection"
+  },
+  "panelSetupText": {
+    "message": "The extension needs a one-time connection to Alraune:"
+  },
+  "panelSetupSettings": {
+    "message": "Settings → Permissions → Browser for tests → Chrome extension"
+  },
+  "panelSetupClick": {
+    "message": "Click “Set up connection”, then restart Chrome"
+  },
+  "panelOffText": {
+    "message": "Start Alraune – the extension then connects by itself."
+  },
+  "connectionLost": {
+    "message": "Connection to Alraune interrupted"
+  },
+  "notConnected": {
+    "message": "Alraune is not connected"
+  },
+  "noAnswer": {
+    "message": "No answer from Alraune"
+  },
+  "extensionConnectionLost": {
+    "message": "Connection to the extension interrupted"
+  }
+}

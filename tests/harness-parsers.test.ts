@@ -224,7 +224,7 @@ describe('Gemini CLI', () => {
     const a = buildGeminiArgs({ ...baseInput, resumeSessionId: 'abc', model: 'gemini-2.5-pro' })
     expect(a[0]).toBe('--prompt=-Auftrag mit Minus') // bei resume ohne Kontext-Vorspann
     expect(a).toEqual(expect.arrayContaining(['--output-format', 'stream-json', '--resume', 'abc', '-m', 'gemini-2.5-pro']))
-    expect(buildGeminiArgs(baseInput)[0]).toContain('<leitstand-kontext>')
+    expect(buildGeminiArgs(baseInput)[0]).toContain('<leitstand-context>')
     expect(geminiSettings(baseInput)).toEqual({
       mcpServers: { leitstand: { httpUrl: baseInput.mcp.url, headers: { Authorization: 'Bearer geheim' }, trust: true } }
     })

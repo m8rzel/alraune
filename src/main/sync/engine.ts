@@ -1,5 +1,5 @@
 // Sync-Kern: Speicherort, Anmeldung, Schlüssel, Kopplung und Abgleich der Projekte mit dem eigenen Server.
-// „Nur lokal“ (Standard): keine Verbindung, kein Timer, kein Schlüssel-Dialog. Aufbau: docs/KRYPTO.md.
+// „Nur lokal“ (Standard): keine Verbindung, kein Timer, kein Schlüssel-Dialog. Aufbau: docs/CRYPTO.md.
 import { randomBytes } from 'node:crypto'
 import {
   b64, certifyDevice, createDeviceKeys, createRecovery, decodeOffer, deriveIdentity, exportIdentity, identityId, importIdentity,
@@ -18,7 +18,7 @@ import { sharedContent } from '@shared/attachments'
 import type { Repo } from '../db/repo'
 import type { StorageMode, StorageSetting, StoreTargetInput, SyncDevice, SyncPhase, SyncProgress, SyncStatus, SyncTransfer } from '@shared/api/sync'
 import { SyncProgressTracker } from './progress'
-import { SERVER_UNREACHABLE, SyncClient, SyncHttpError, normalizeServerUrl } from './client'
+import { serverUnreachable, SyncClient, SyncHttpError, normalizeServerUrl } from './client'
 import { authorSigner, verifyAuthorSig, type AuthorSigner } from './author-sig'
 import { acceptGrant, canWrite, unwrapContentKey } from './keyring'
 import { FileSync } from './files'
@@ -31,7 +31,8 @@ import { listLocal, type DocKey, type StoreIncomingCheck } from './collab-local'
 import { checkIncomingStore, stampStoreRecords } from './store-sig'
 import { StoreSync, migrationView, readMigration, writeMigration } from './storage/sync'
 import { clockHint, defaultClock, normalizeAt, stampAfter, type Clock } from './clock'
-import { isNoSpace, NO_SPACE_MESSAGE } from './disk'
+import { isNoSpace, noSpaceMessage } from './disk'
+import { t } from '@shared/i18n'
 
 const STORAGE_KEY = 'sync.storage'
 export const ACCOUNT_KEY = 'sync.account'
@@ -199,7 +200,7 @@ export class SyncEngine {
         await this.designAssets
           .prepare(projectId)
           .then(() => this.designAssets.upload(objectId, projectId))
-          .catch((e) => console.warn('[sync] Dateien von Designs nicht abgelegt:', e instanceof Error ? e.message : e))
+          .catch((e) => console.warn('[sync] Design files not stored:', e instanceof Error ? e.message : e))
       }
     })
   }
@@ -282,13 +283,13 @@ export class SyncEngine {
   }
 
   private fail(e: unknown): never {
-    const msg = e instanceof SyncHttpError || e instanceof Error ? e.message : 'Unbekannter Fehler'
+    const msg = e instanceof SyncHttpError || e instanceof Error ? e.message : t('Unknown error')
     throw new Error(msg)
   }
 
   private api(): SyncClient {
     const url = this.serverUrl()
-    if (!url) throw new Error('Kein Server eingestellt')
+    if (!url) throw new Error(t('No server configured'))
     if (!this.client || this.client.base !== url) {
       this.client = new SyncClient(url)
       this.client.setClock(this.now)
@@ -312,15 +313,15 @@ export class SyncEngine {
       await new SyncClient(normalizeServerUrl(raw), null, null, 8000).info()
       return null
     } catch (e) {
-      return e instanceof Error ? e.message : SERVER_UNREACHABLE
+      return e instanceof Error ? e.message : serverUnreachable()
     }
   }
 
   async setStorage(next: StorageSetting): Promise<SyncStatus> {
     const mode: StorageMode = (['local', 'storage', 'server', 'cloud'] as const).includes(next.mode) ? next.mode : 'local'
     const s: StorageSetting = mode === 'server' ? { mode: 'server', url: next.url ? normalizeServerUrl(next.url) : null } : { mode, url: null }
-    if (s.mode === 'server' && !s.url) throw new Error('Bitte die Adresse des Servers eintragen')
-    if (s.mode === 'cloud' && !this.deps.cloudUrl) throw new Error(`${PRODUCT_NAME} Cloud ist noch nicht verfügbar`)
+    if (s.mode === 'server' && !s.url) throw new Error(t('Please enter the server\'s address'))
+    if (s.mode === 'cloud' && !this.deps.cloudUrl) throw new Error(t('{product} Cloud is not available yet', { product: PRODUCT_NAME }))
     if (s.mode === 'server') await new SyncClient(s.url!, null, null, 8000).info().catch((e) => this.fail(e))
     const before = this.serverUrl()
     const prevMode = this.storage().mode
@@ -356,7 +357,7 @@ export class SyncEngine {
     writeMigration(this.deps.repo, { ...m, enabled: true })
     for (const id of m.projects) {
       if (!this.deps.repo.db.prepare('SELECT 1 FROM projects WHERE id = ?').get(id)) continue
-      await this.setProject(id, true).catch((e) => console.warn('[sync] Umzug: Projekt nicht eingeschaltet:', e instanceof Error ? e.message : e))
+      await this.setProject(id, true).catch((e) => console.warn('[sync] Move: project not turned on:', e instanceof Error ? e.message : e))
     }
   }
 
@@ -380,10 +381,10 @@ export class SyncEngine {
   // ---------- Nur Speicher ----------
 
   /** Ordner oder Bucket verbinden (stellt dabei auf „Nur Speicher“ um) */
-  async storeConnect(t: StoreTargetInput): Promise<SyncStatus> {
-    if (this.storeMode() && this.store.phase() === 'ready') throw new Error('Dieses Gerät ist schon mit einem Speicher verbunden – erst trennen')
+  async storeConnect(target: StoreTargetInput): Promise<SyncStatus> {
+    if (this.storeMode() && this.store.phase() === 'ready') throw new Error(t('This device is already connected to a storage – disconnect first'))
     if (!this.storeMode()) await this.setStorage({ mode: 'storage', url: null })
-    await this.store.connect(t)
+    await this.store.connect(target)
     this.error = null
     this.changed()
     return this.status()
@@ -410,14 +411,14 @@ export class SyncEngine {
 
   async requestCode(email: string): Promise<void> {
     const e = email.trim()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error('Bitte eine gültige E-Mail-Adresse eintragen')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error(t('Please enter a valid email address'))
     const p = await this.api().req<AuthPending>('POST', '/v1/auth/email', { email: e }).catch((x) => this.fail(x))
     this.pending = { pending: p.pending, email: e }
     this.changed()
   }
 
   async verifyCode(code: string): Promise<SyncStatus> {
-    if (!this.pending) throw new Error('Bitte zuerst einen Code anfordern')
+    if (!this.pending) throw new Error(t('Please request a code first'))
     const s = await this.api()
       .req<AuthSession>('POST', '/v1/auth/verify', { pending: this.pending.pending, code: code.replace(/\s+/g, '') })
       .catch((x) => this.fail(x))
@@ -436,17 +437,17 @@ export class SyncEngine {
    *  Anmeldung beim Anbieter auf der Seite des Servers ein – nur dann gibt der Server die Sitzung an dieses Gerät. */
   async oidcStart(): Promise<{ url: string; userCode: string }> {
     const base = this.serverUrl()
-    if (!base) throw new Error('Kein Server eingestellt')
+    if (!base) throw new Error(t('No server configured'))
     const b = await this.api().req<OidcBegin>('POST', '/v1/auth/oidc/begin').catch((x) => this.fail(x))
     // nur Adressen des eingestellten Servers öffnen – nie ein beliebiges Ziel, das ein Server vorgibt
     let target: URL
     try {
       target = new URL(b.url)
     } catch {
-      throw new Error('Der Server liefert keine gültige Anmeldeadresse')
+      throw new Error(t('The server didn\'t return a valid sign-in address'))
     }
     if (target.origin !== new URL(base).origin || !target.pathname.endsWith('/v1/auth/oidc/start'))
-      throw new Error('Die Anmeldeadresse des Servers passt nicht zur eingestellten Adresse (PUBLIC_URL prüfen)')
+      throw new Error(t('The server\'s sign-in address doesn\'t match the configured address (check PUBLIC_URL)'))
     // Ablauf nach der Uhr des Servers, umgerechnet auf die eigene: eine vorgehende Geräte-Uhr bricht sonst sofort ab
     const exp = Date.parse(b.expiresAt)
     this.oidc = { poll: b.poll, expiresAt: Number.isFinite(exp) ? exp + (this.client?.skewMs ?? 0) : this.now() + 10 * 60_000 }
@@ -457,10 +458,10 @@ export class SyncEngine {
   /** Abholen (die Oberfläche ruft das alle 2 s): done = angemeldet; Fehler beenden den Vorgang */
   async oidcPoll(): Promise<{ done: boolean }> {
     const o = this.oidc
-    if (!o) throw new Error('Keine Anmeldung über das Firmenkonto offen')
+    if (!o) throw new Error(t('No sign-in with a company account in progress'))
     if (this.now() > o.expiresAt) {
       this.oidc = null
-      throw new Error(`Anmeldung abgelaufen – bitte neu starten${clockHint(this.clockSkew())}`)
+      throw new Error(t('Sign-in expired – please start again{hint}', { hint: clockHint(this.clockSkew()) }))
     }
     let r: OidcPollResult
     try {
@@ -487,7 +488,7 @@ export class SyncEngine {
     if (!o || !this.serverUrl()) return
     await this.api()
       .req('POST', '/v1/auth/oidc/cancel', { poll: o.poll })
-      .catch((x: unknown) => console.warn('[sync] Abbruch der Firmenkonto-Anmeldung nicht beim Server angekommen:', x instanceof Error ? x.message : x))
+      .catch((x: unknown) => console.warn('[sync] Cancelling the company account sign-in did not reach the server:', x instanceof Error ? x.message : x))
   }
 
   private async adoptSession(s: AuthSession): Promise<void> {
@@ -524,7 +525,7 @@ export class SyncEngine {
   // ---------- Schlüssel einrichten ----------
 
   async createKey(): Promise<{ words: string[] }> {
-    if (this.phase() !== 'needs_setup') throw new Error('Für dieses Konto gibt es schon einen Schlüssel')
+    if (this.phase() !== 'needs_setup') throw new Error(t('This account already has a key'))
     if (this.recovery) wipe(this.recovery.entropy)
     const r = await createRecovery()
     this.recovery = { entropy: r.entropy, words: r.words }
@@ -543,10 +544,10 @@ export class SyncEngine {
 
   async confirmKey(check: Record<number, string>): Promise<SyncStatus> {
     const r = this.recovery
-    if (!r) throw new Error('Bitte den Schlüssel neu erzeugen')
+    if (!r) throw new Error(t('Please create the key again'))
     const words = r.words.split(' ')
     const idx = Object.keys(check).map(Number)
-    if (idx.length < 3 || idx.some((i) => !(i >= 0 && i < 24) || normalizeWords(check[i] ?? '') !== words[i])) throw new Error('Die Wörter stimmen nicht – bitte noch einmal vergleichen')
+    if (idx.length < 3 || idx.some((i) => !(i >= 0 && i < 24) || normalizeWords(check[i] ?? '') !== words[i])) throw new Error(t('The words don\'t match – please compare again'))
     return this.serial(async () => {
       try {
         const id = await deriveIdentity(r.entropy)
@@ -575,7 +576,7 @@ export class SyncEngine {
   }
 
   async restore(words: string): Promise<SyncStatus> {
-    if (this.phase() !== 'needs_key') throw new Error('Dieses Gerät braucht gerade keinen Schlüssel')
+    if (this.phase() !== 'needs_key') throw new Error(t('This device doesn\'t need a key right now'))
     const entropy = recoveryToEntropy(words)
     return this.serial(async () => {
       const id = await deriveIdentity(entropy)
@@ -588,7 +589,7 @@ export class SyncEngine {
       }
       const pid = await identityId(id.signPublic)
       const me = await this.api().req<Account>('GET', '/v1/me').catch((x) => this.fail(x))
-      if (!me.identity || me.identity.id !== pid) throw new Error('Diese Wörter gehören nicht zu diesem Konto')
+      if (!me.identity || me.identity.id !== pid) throw new Error(t('These words don\'t belong to this account'))
       this.storeIdentity(id, pid)
       await this.registerDevice(id)
       this.changed()
@@ -607,7 +608,7 @@ export class SyncEngine {
   private async loadIdentity(): Promise<Identity> {
     if (this.identity) return this.identity
     const raw = vaultGet(this.deps.repo, 'identity')
-    if (!raw) throw new Error('Auf diesem Gerät liegt kein Schlüssel')
+    if (!raw) throw new Error(t('There is no key on this device'))
     this.identity = await importIdentity(raw)
     return this.identity
   }
@@ -649,7 +650,7 @@ export class SyncEngine {
   // ---------- Kopplung ----------
 
   async pairStart(): Promise<{ text: string }> {
-    if (this.phase() !== 'needs_key') throw new Error('Dieses Gerät ist schon eingerichtet')
+    if (this.phase() !== 'needs_key') throw new Error(t('This device is already set up'))
     if (this.storeMode()) return { text: await this.store.pairStart() }
     const p = await startPairing(this.serverUrl()!)
     await this.api().req('POST', '/v1/pairing', { pairingId: p.offer.pairingId }).catch((x) => this.fail(x))
@@ -661,7 +662,7 @@ export class SyncEngine {
   /** Neues Gerät: Mensch hat den Code auf beiden Geräten verglichen */
   pairConfirm(): boolean {
     if (this.storeMode()) return this.store.pairConfirm()
-    if (!this.pairing?.code) throw new Error('Noch kein Code zum Vergleichen')
+    if (!this.pairing?.code) throw new Error(t('No code to compare yet'))
     this.pairing.confirmed = true
     return true
   }
@@ -708,12 +709,12 @@ export class SyncEngine {
       if (notYet(e)) return { done: false, code: p.code }
       this.fail(e)
     }
-    const payload = await openPairing(p.secret, ans.sealed).catch(() => this.fail(new Error('Antwort des anderen Geräts ließ sich nicht öffnen')))
+    const payload = await openPairing(p.secret, ans.sealed).catch(() => this.fail(new Error(t('The other device\'s answer could not be opened'))))
     this.pairCancel()
-    const id = await importIdentity(payload.identity).catch(() => this.fail(new Error('Der Schlüssel vom anderen Gerät ist beschädigt')))
+    const id = await importIdentity(payload.identity).catch(() => this.fail(new Error(t('The key from the other device is damaged'))))
     const pid = await identityId(id.signPublic)
     const a = this.account()
-    if (a && (a.id !== payload.account.id || (a.identityId && a.identityId !== pid))) throw new Error('Das andere Gerät gehört zu einem anderen Konto')
+    if (a && (a.id !== payload.account.id || (a.identityId && a.identityId !== pid))) throw new Error(t('The other device belongs to a different account'))
     vaultSet(this.deps.repo, 'token', payload.token)
     this.setAccount({ id: payload.account.id, email: payload.account.email, server: this.serverUrl()!, identityId: pid, deviceId: null, lastSyncAt: null })
     this.storeIdentity(id, pid)
@@ -725,16 +726,16 @@ export class SyncEngine {
 
   /** Altes Gerät: Zufallszahl schicken, dann auf das Aufdecken warten; Code erst danach (null = noch nicht) */
   async pairInspect(text: string): Promise<{ code: string | null; server: string }> {
-    if (this.phase() !== 'ready') throw new Error('Dieses Gerät ist noch nicht eingerichtet')
+    if (this.phase() !== 'ready') throw new Error(t('This device isn\'t set up yet'))
     if (this.storeMode()) return this.store.pairInspect(text)
     const o = decodeOffer(text)
-    if (o.server !== this.serverUrl()) throw new Error('Das andere Gerät nutzt einen anderen Server')
+    if (o.server !== this.serverUrl()) throw new Error(t('The other device uses a different server'))
     let ins = this.inspecting
     if (!ins || ins.offer.pairingId !== o.pairingId || ins.offer.commit !== o.commit) {
       const nonce = await pairingNonce()
       await this.api()
         .req('PUT', `/v1/pairing/${o.pairingId}/challenge`, { nonce })
-        .catch((e) => this.fail(e instanceof SyncHttpError && e.status === 409 ? new Error('Diese Kopplung wurde schon begonnen – auf dem neuen Gerät bitte neu starten') : e))
+        .catch((e) => this.fail(e instanceof SyncHttpError && e.status === 409 ? new Error(t('This pairing has already been started – please start again on the new device')) : e))
       ins = this.inspecting = { offer: o, nonce, code: null }
     }
     if (ins.code) return { code: ins.code, server: o.server }
@@ -747,19 +748,19 @@ export class SyncEngine {
     }
     if (!(await verifyReveal(o, rev.nonce))) {
       this.inspecting = null
-      throw new Error('Die Kopplung wurde unterwegs verändert – bitte nicht freigeben und auf dem neuen Gerät neu starten')
+      throw new Error(t('The pairing was modified on the way – please don\'t approve it and start again on the new device'))
     }
     ins.code = await pairingCode(o, rev.nonce, ins.nonce)
     return { code: ins.code, server: o.server }
   }
 
   async pairApprove(text: string): Promise<boolean> {
-    if (this.phase() !== 'ready') throw new Error('Dieses Gerät ist noch nicht eingerichtet')
+    if (this.phase() !== 'ready') throw new Error(t('This device isn\'t set up yet'))
     if (this.storeMode()) return this.store.pairApprove(text)
     const o = decodeOffer(text)
-    if (o.server !== this.serverUrl()) throw new Error('Das andere Gerät nutzt einen anderen Server')
+    if (o.server !== this.serverUrl()) throw new Error(t('The other device uses a different server'))
     const ins = this.inspecting
-    if (!ins || ins.offer.pairingId !== o.pairingId || ins.offer.commit !== o.commit || !ins.code) throw new Error('Erst die Codes auf beiden Geräten vergleichen')
+    if (!ins || ins.offer.pairingId !== o.pairingId || ins.offer.commit !== o.commit || !ins.code) throw new Error(t('Compare the codes on both devices first'))
     this.inspecting = null
     const id = await this.loadIdentity()
     const s = await this.api().req<AuthSession>('POST', '/v1/auth/session', {}).catch((x) => this.fail(x))
@@ -783,7 +784,7 @@ export class SyncEngine {
       this.changed()
       return true
     }
-    if (id === this.account()?.deviceId) throw new Error('Dieses Gerät meldest du über „Abmelden“ ab')
+    if (id === this.account()?.deviceId) throw new Error(t('Sign this device out with “Sign out”'))
     await this.api().req('DELETE', `/v1/devices/${encodeURIComponent(id)}`).catch((x) => this.fail(x))
     this.changed()
     return true
@@ -925,17 +926,17 @@ export class SyncEngine {
     const p = await this.privateSpace()
     if (p.id === spaceId) return p.key
     // Nur Speicher kennt nur den eigenen privaten Bereich (Teilen gibt es dort nicht)
-    if (this.storeMode()) throw new Error('Unbekannter Bereich')
+    if (this.storeMode()) throw new Error(t('Unknown space'))
     let st = this.spaceStates.get(spaceId)
     if (!st) st = (await this.refreshSpaces()).find((x) => x.id === spaceId)
     const v = version ?? st?.keyVersion
-    if (v === undefined) throw new Error('Unbekannter Bereich')
+    if (v === undefined) throw new Error(t('Unknown space'))
     const hit = this.spaceKeys.get(`${spaceId}:${v}`) ?? this.storedSpaceKey(spaceId, v)
     if (hit) {
       this.spaceKeys.set(`${spaceId}:${v}`, hit)
       return hit
     }
-    if (!st || v !== st.keyVersion || !st.grant) throw new Error('Für diesen Bereich liegt hier kein Schlüssel')
+    if (!st || v !== st.keyVersion || !st.grant) throw new Error(t('There is no key for this space here'))
     const me = await this.loadIdentity()
     const a = this.account()!
     const verified = new Map(Object.values(this.verified()).map((x) => [x.identity, x.signPublic]))
@@ -945,8 +946,8 @@ export class SyncEngine {
     if (!key) {
       throw new Error(
         pinned
-          ? 'Neuer Schlüssel von einer Person, die hier nicht bestätigt ist – erst ihren Sicherheitscode vergleichen'
-          : 'Die Freigabe für diesen Bereich ist nicht gültig signiert'
+          ? t('New key from a person who isn\'t confirmed here – compare their safety code first')
+          : t('The access grant for this space is not validly signed')
       )
     }
     // Aussteller festhalten: künftige Schlüsselwechsel nur von ihm oder bestätigten Personen
@@ -1021,7 +1022,7 @@ export class SyncEngine {
         }
       }
     }
-    if (!m.size) throw new Error('Kein Inhalts-Schlüssel für dieses Objekt')
+    if (!m.size) throw new Error(t('No content key for this object'))
     return m
   }
 
@@ -1029,7 +1030,7 @@ export class SyncEngine {
   async currentContentKey(row: ObjectRow): Promise<{ key: Uint8Array; version: number }> {
     const version = this.spaceVersion(row.space_id)
     const k = (await this.contentKeys(row, version)).get(version)
-    if (!k) throw new Error('Der aktuelle Inhalts-Schlüssel fehlt')
+    if (!k) throw new Error(t('The current content key is missing'))
     return { key: k, version }
   }
 
@@ -1090,14 +1091,14 @@ export class SyncEngine {
 
   /** Für Teilen/Organisationen: angemeldetes Konto mit Personen-Schlüssel */
   async me(): Promise<{ account: string; email: string; identityId: string; identity: Identity }> {
-    if (this.phase() !== 'ready') throw new Error('Erst Speicherort und Schlüssel einrichten')
+    if (this.phase() !== 'ready') throw new Error(t('Set up storage and key first'))
     const a = this.account()!
     return { account: a.id, email: a.email, identityId: a.identityId ?? '', identity: await this.loadIdentity() }
   }
 
   /** HTTP-Zugang für die Dienste (nur wenn eingerichtet) */
   http(): SyncClient {
-    if (this.phase() !== 'ready') throw new Error('Erst Speicherort und Schlüssel einrichten')
+    if (this.phase() !== 'ready') throw new Error(t('Set up storage and key first'))
     return this.api()
   }
 
@@ -1168,12 +1169,12 @@ export class SyncEngine {
     const row = this.objectRow(projectId)
     if (!row || !row.active) await this.setProject(projectId, true)
     const r = this.objectRow(projectId)
-    if (!r) throw new Error('Projekt konnte nicht abgeglichen werden')
+    if (!r) throw new Error(t('Project couldn\'t be synced'))
     return r
   }
 
   async setProject(projectId: string, on: boolean): Promise<SyncStatus> {
-    if (this.phase() !== 'ready') throw new Error('Erst den Speicherort einrichten')
+    if (this.phase() !== 'ready') throw new Error(t('Set up the storage location first'))
     const db = this.deps.repo.db
     const row = db.prepare("SELECT * FROM sync_objects WHERE local_kind = 'project' AND local_id = ?").get(projectId) as ObjectRow | undefined
     if (!on) {
@@ -1188,7 +1189,7 @@ export class SyncEngine {
       db.prepare('UPDATE sync_objects SET active = 1 WHERE object_id = ?').run(row.object_id)
     } else {
       const p = db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined
-      if (!p) throw new Error('Projekt nicht gefunden')
+      if (!p) throw new Error(t('Project not found'))
       await this.serial(async () => {
         // Doppelklick: der zweite Aufruf findet die Zeile des ersten
         if (db.prepare("SELECT 1 FROM sync_objects WHERE local_kind = 'project' AND local_id = ?").get(projectId)) return
@@ -1266,16 +1267,19 @@ export class SyncEngine {
         // Nur Meldungen des Servers zeigen; Rohtexte aus Krypto oder Datenbank gehen ins Log
         if (isNoSpace(e)) {
           // Platte voll (Datenbank, Anhänge, Speicher-Ordner): nichts ist halb übernommen, der nächste Abgleich macht weiter
-          console.warn('[sync] Kein Platz:', e instanceof Error ? e.message : e)
-          this.error = NO_SPACE_MESSAGE
-        } else if (e instanceof SyncHttpError) this.error = e.status === 401 ? `Anmeldung abgelaufen – bitte neu anmelden${clockHint(this.clockSkew())}` : e.message
+          console.warn('[sync] No space:', e instanceof Error ? e.message : e)
+          this.error = noSpaceMessage()
+        } else if (e instanceof SyncHttpError) this.error = e.status === 401 ? t('Sign-in expired – please sign in again{hint}', { hint: clockHint(this.clockSkew()) }) : e.message
         else if (this.storeMode()) {
-          console.warn('[sync] Abgleich über den Speicher fehlgeschlagen:', e instanceof Error ? e.message : e)
+          console.warn('[sync] Sync via storage failed:', e instanceof Error ? e.message : e)
           // Eigene Klartext-Meldungen des Speichers (Zugangsdaten, Bucket, Rechte, Uhr) zeigen, sonst der allgemeine Fall
-          this.error = e instanceof Error && /Zugriff|Bucket|Zugangsdaten|Ordner|Uhr/.test(e.message) ? `Abgleich fehlgeschlagen – ${e.message}` : 'Abgleich fehlgeschlagen – der Speicher ist gerade nicht erreichbar'
+          this.error =
+            e instanceof Error && (/Zugriff|Bucket|Zugangsdaten|Ordner|Uhr/.test(e.message) || /\b(access|bucket|credentials|folder|clock)\b/i.test(e.message))
+              ? t('Sync failed – {reason}', { reason: e.message })
+              : t('Sync failed – the storage is not reachable right now')
         } else {
-          console.warn('[sync] Abgleich fehlgeschlagen:', e instanceof Error ? e.message : e)
-          this.error = 'Abgleich fehlgeschlagen – der Server ist nicht erreichbar oder die Daten passen nicht'
+          console.warn('[sync] Sync failed:', e instanceof Error ? e.message : e)
+          this.error = t('Sync failed – the server is not reachable or the data doesn\'t match')
         }
       }
     })
@@ -1314,11 +1318,11 @@ export class SyncEngine {
     for (const r of rows) {
       await this.files.downloadFor(r.local_id).catch((e) => {
         if ((e instanceof SyncHttpError && e.status === 401) || isNoSpace(e)) throw e
-        console.warn('[sync] Anhänge nicht geholt:', e instanceof Error ? e.message : e)
+        console.warn('[sync] Attachments not fetched:', e instanceof Error ? e.message : e)
       })
       await this.designAssets.download(r.local_id).catch((e) => {
         if ((e instanceof SyncHttpError && e.status === 401) || isNoSpace(e)) throw e
-        console.warn('[sync] Dateien von Designs nicht geholt:', e instanceof Error ? e.message : e)
+        console.warn('[sync] Design files not fetched:', e instanceof Error ? e.message : e)
       })
     }
   }
@@ -1329,7 +1333,7 @@ export class SyncEngine {
     const hash = b64(s.crypto_generichash(16, recordKey(r), key))
     // Kommentare: eigene Kennung mit der Marke ihres Docs/Designs (der Server setzt „Nur kommentieren“/„Nur lesen“ daran durch)
     if (isCommentType(r.t)) {
-      if (!objectId) throw new Error('Kommentar ohne Objekt')
+      if (!objectId) throw new Error('Comment without object')
       return commentEntryId(await this.tagFor(objectId, (r as CommentSyncRecord).v.doc), hash)
     }
     return hash
@@ -1379,7 +1383,7 @@ export class SyncEngine {
       // Angehängte Dateien zuerst hochladen: erst danach trägt die Nachricht die Verweise (meta.files) und geht damit hinaus
       await this.files.uploadFor(o.object_id, o.local_id).catch((e) => {
         if (e instanceof SyncHttpError && e.status === 401) throw e
-        console.warn('[sync] Anhänge nicht hochgeladen:', e instanceof Error ? e.message : e)
+        console.warn('[sync] Attachments not uploaded:', e instanceof Error ? e.message : e)
       })
       const known = new Map(
         (db.prepare('SELECT record_id, hash, at FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string; at: string }[]).map((r) => [r.record_id, r])
@@ -1410,7 +1414,7 @@ export class SyncEngine {
           .then(() => this.designAssets.upload(o.object_id, o.local_id))
           .catch((e) => {
             if (e instanceof SyncHttpError && e.status === 401) throw e
-            console.warn('[sync] Dateien von Designs nicht hochgeladen:', e instanceof Error ? e.message : e)
+            console.warn('[sync] Design files not uploaded:', e instanceof Error ? e.message : e)
           })
         // Docs und Designs: neue lokale Änderungen als Yjs-Updates, danach ggf. verdichten
         this.collab.ingestProject(o.object_id, o.local_id, false, this.lockedDocs(o.local_id))
@@ -1502,7 +1506,7 @@ export class SyncEngine {
       if (locked.has(p.doc)) continue
       if (p.update.length <= MAX_UPDATE_BYTES) items.push(p)
       else {
-        console.warn(`[sync] Änderung an ${p.doc} ist zu groß für einen Eintrag (${p.update.length} Byte) – nicht hochgeladen`)
+        console.warn(`[sync] Change to ${p.doc} is too large for one entry (${p.update.length} bytes) – not uploaded`)
         this.collab.drop(p.rowid)
       }
     }
@@ -1551,7 +1555,7 @@ export class SyncEngine {
         }
       } catch (e) {
         // Älterer Server ohne Verdichten (404) oder Grenze erreicht: das Log wächst weiter, der Abgleich läuft
-        console.warn('[sync] Verdichten übersprungen:', e instanceof Error ? e.message : e)
+        console.warn('[sync] Compaction skipped:', e instanceof Error ? e.message : e)
         return
       }
     }
@@ -1814,7 +1818,7 @@ export class SyncEngine {
       return
     }
     if (res.rejected) {
-      console.warn(`[sync] Kommentar verworfen (${res.rejected})`)
+      console.warn(`[sync] Comment discarded (${res.rejected})`)
       return
     }
     this.markKnown(row.object_id, c)
@@ -1900,7 +1904,7 @@ export class SyncEngine {
     }
     if (me) dir.set(me.id, { key: (await this.loadIdentity()).signPublic, role: this.spaceStates.get(spaceId)?.role ?? dir.get(me.id)?.role ?? '' })
     // Auch unvollständig merken – sonst fragte jeder geparkte Eintrag neu; members.clear() zu Beginn jedes Abgleichs fragt wieder
-    if (!complete) console.warn('[sync] Mitgliederliste unvollständig – Kommentare unbekannter Signierer warten')
+    if (!complete) console.warn('[sync] Member list incomplete – comments from unknown signers are waiting')
     if (complete) this.incompleteDirs.delete(spaceId)
     else this.incompleteDirs.add(spaceId)
     this.members.set(spaceId, dir)

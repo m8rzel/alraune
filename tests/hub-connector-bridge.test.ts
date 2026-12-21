@@ -156,7 +156,7 @@ describe('Connector-Brücke (stdio und SSE)', () => {
     expect((await c.listTools()).tools.map((x) => x.name)).toEqual(['whoami'])
     const r = await c.callTool({ name: 'delete_all', arguments: {} })
     expect(r.isError).toBe(true)
-    expect(text(r)).toMatch(/gesperrt/)
+    expect(text(r)).toMatch(/blocked/)
     expect(existsSync(ranFile)).toBe(false)
     await c.close()
     setConnectorDisabledTools(stdioId, [])

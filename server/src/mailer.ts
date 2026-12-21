@@ -17,41 +17,41 @@ export interface Mailer {
   sendAccountDeleted(email: string): Promise<void>
 }
 
-/** Zeitpunkt für Mails und Meldungen: „1. Januar 2027, 11:00 Uhr“ (deutsche Zeit) */
+/** Point in time for mails and messages: "January 1, 2027, 11:00 CET" (Berlin time, zone named) */
 export function formatDeleteAt(t: number): string {
   const d = new Date(t)
-  const date = d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' })
-  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
-  return `${date}, ${time} Uhr`
+  const date = d.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' })
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin', timeZoneName: 'short' })
+  return `${date}, ${time}`
 }
 
 export const deletionScheduledText = (server: string, deleteAt: string, url: string | null): string =>
-  `Dein Konto bei ${server} ist zum Löschen vorgemerkt. Am ${deleteAt} wird es endgültig gelöscht – ` +
-  `samt allen Daten, die der Server zu deinem Konto speichert.\n\n` +
-  `Bis dahin ist das Konto gesperrt: Die App gleicht nichts mehr ab, die Daten auf deinen Geräten bleiben unberührt.\n\n` +
-  `So nimmst du es zurück: Melde dich auf den Konto-Seiten an${url ? ` (${url})` : ''} und klicke auf „Löschen zurücknehmen“.\n\n` +
-  `Wenn du das nicht warst, nimm das Löschen zurück und melde dich bei uns.\n`
+  `Your account at ${server} is scheduled for deletion. On ${deleteAt} it will be deleted permanently – ` +
+  `along with all data the server stores for your account.\n\n` +
+  `Until then the account is locked: the app no longer syncs, and the data on your devices stays untouched.\n\n` +
+  `To undo this: sign in on the account pages${url ? ` (${url})` : ''} and click "Cancel deletion".\n\n` +
+  `If this wasn't you, cancel the deletion and get in touch with us.\n`
 export const deletionCanceledText = (server: string): string =>
-  `Das Löschen deines Kontos bei ${server} ist zurückgenommen. Dein Konto ist wieder freigegeben, die App gleicht wieder ab.\n\n` +
-  `Wenn du das nicht warst, melde dich auf den Konto-Seiten an und prüfe deine Passkeys und Geräte.\n`
+  `The deletion of your account at ${server} has been canceled. Your account is unlocked again and the app syncs again.\n\n` +
+  `If this wasn't you, sign in on the account pages and check your passkeys and devices.\n`
 export const accountDeletedText = (server: string): string =>
-  `Dein Konto bei ${server} ist gelöscht, ebenso alle Daten, die der Server zu deinem Konto gespeichert hat. ` +
-  `Die Daten auf deinen Geräten bleiben unberührt. Sicherungen des Servers rotieren; dort verschwindet das Konto nach Ablauf ihrer Aufbewahrung.\n\n` +
-  `Mit derselben Adresse kannst du jederzeit ein neues, leeres Konto anlegen.\n`
+  `Your account at ${server} has been deleted, along with all data the server stored for your account. ` +
+  `The data on your devices stays untouched. Server backups rotate; the account disappears from them once their retention period ends.\n\n` +
+  `You can create a new, empty account with the same address at any time.\n`
 
 const magicText = (server: string, url: string): string =>
-  `Mit diesem Link meldest du dich auf den Konto-Seiten von ${server} an:\n\n${url}\n\n` +
-  `Er gilt 15 Minuten und nur ein einziges Mal. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.\n`
+  `Use this link to sign in to the account pages of ${server}:\n\n${url}\n\n` +
+  `It is valid for 15 minutes and can only be used once. If you didn't want to sign in, ignore this message.\n`
 
 const inviteText = (server: string, invitedBy: string): string =>
-  `${invitedBy || 'Jemand'} hat dich in eine Organisation auf ${server} eingeladen.\n\n` +
-  `So nimmst du an:\n` +
-  `1. Alraune öffnen (Download: https://alraune.work).\n` +
-  `2. Einstellungen → Speicherort & Schlüssel → denselben Dienst wählen (${server}) und mit dieser Adresse anmelden.\n` +
-  `3. Beim ersten Mal „Schlüssel erzeugen“: 24 Wörter sichern. Hast du schon ein Konto, reicht das Anmelden.\n` +
-  `4. Einstellungen → Organisation → Einladung annehmen.\n` +
-  `5. Den Sicherheitscode, den die App dann zeigt, mit ${invitedBy || 'der einladenden Person'} vergleichen. Danach erscheinen die freigegebenen Projekte.\n\n` +
-  `Die Einladung gilt 7 Tage. Wenn du niemanden dieses Namens kennst, ignoriere diese Nachricht.\n`
+  `${invitedBy || 'Someone'} has invited you to an organization on ${server}.\n\n` +
+  `How to accept:\n` +
+  `1. Open Alraune (download: https://alraune.work).\n` +
+  `2. Settings → Storage & keys → choose the same service (${server}) and sign in with this address.\n` +
+  `3. The first time, "Create keys": back up the 24 words. If you already have an account, signing in is enough.\n` +
+  `4. Settings → Organization → accept the invitation.\n` +
+  `5. Compare the security code the app then shows with ${invitedBy || 'the person who invited you'}. After that, the shared projects appear.\n\n` +
+  `The invitation is valid for 7 days. If you don't know anyone by this name, ignore this message.\n`
 
 export interface LogSink {
   info(msg: string): void
@@ -61,22 +61,22 @@ export function createMailer(config: Config, log: LogSink): Mailer {
   if (config.mailMode === 'log') {
     return {
       async sendLoginCode(email, code) {
-        log.info(`Anmeldecode für ${email}: ${code}`)
+        log.info(`Sign-in code for ${email}: ${code}`)
       },
       async sendInvite(email, invitedBy) {
-        log.info(`Einladung für ${email} von ${invitedBy || 'unbekannt'}`)
+        log.info(`Invitation for ${email} from ${invitedBy || 'unknown'}`)
       },
       async sendMagicLink(email, url) {
-        log.info(`Anmeldelink für ${email}: ${url}`)
+        log.info(`Sign-in link for ${email}: ${url}`)
       },
       async sendDeletionScheduled(email, deleteAt, url) {
-        log.info(`Mail an ${email}: Konto zum Löschen vorgemerkt bis ${deleteAt}${url ? ` (zurücknehmen: ${url})` : ''}`)
+        log.info(`Mail to ${email}: account scheduled for deletion on ${deleteAt}${url ? ` (undo: ${url})` : ''}`)
       },
       async sendDeletionCanceled(email) {
-        log.info(`Mail an ${email}: Löschen zurückgenommen`)
+        log.info(`Mail to ${email}: deletion canceled`)
       },
       async sendAccountDeleted(email) {
-        log.info(`Mail an ${email}: Konto gelöscht`)
+        log.info(`Mail to ${email}: account deleted`)
       },
     }
   }
@@ -87,45 +87,45 @@ export function createMailer(config: Config, log: LogSink): Mailer {
         await transport.sendMail({
           from: config.mailFrom,
           to: email,
-          subject: `Dein Anmeldecode für ${config.name}`,
-          text: `Dein Anmeldecode: ${code}\n\nEr gilt 15 Minuten. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.\n`,
+          subject: `Your sign-in code for ${config.name}`,
+          text: `Your sign-in code: ${code}\n\nIt is valid for 15 minutes. If you didn't want to sign in, ignore this message.\n`,
         })
       },
       async sendInvite(email, invitedBy) {
-        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Einladung zu ${config.name}`, text: inviteText(config.name, invitedBy) })
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Invitation to ${config.name}`, text: inviteText(config.name, invitedBy) })
       },
       async sendMagicLink(email, url) {
-        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Anmelden bei ${config.name}`, text: magicText(config.name, url) })
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Sign in to ${config.name}`, text: magicText(config.name, url) })
       },
       async sendDeletionScheduled(email, deleteAt, url) {
-        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Dein Konto wird am ${deleteAt} gelöscht`, text: deletionScheduledText(config.name, deleteAt, url) })
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Your account will be deleted on ${deleteAt}`, text: deletionScheduledText(config.name, deleteAt, url) })
       },
       async sendDeletionCanceled(email) {
-        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Löschen zurückgenommen – ${config.name}`, text: deletionCanceledText(config.name) })
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Deletion canceled – ${config.name}`, text: deletionCanceledText(config.name) })
       },
       async sendAccountDeleted(email) {
-        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Dein Konto bei ${config.name} ist gelöscht`, text: accountDeletedText(config.name) })
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Your account at ${config.name} has been deleted`, text: accountDeletedText(config.name) })
       },
     }
   }
   return {
     async sendLoginCode() {
-      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+      throw new Error('Sending mail is disabled (MAIL_MODE=off)')
     },
     async sendInvite() {
-      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+      throw new Error('Sending mail is disabled (MAIL_MODE=off)')
     },
     async sendMagicLink() {
-      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+      throw new Error('Sending mail is disabled (MAIL_MODE=off)')
     },
     async sendDeletionScheduled() {
-      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+      throw new Error('Sending mail is disabled (MAIL_MODE=off)')
     },
     async sendDeletionCanceled() {
-      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+      throw new Error('Sending mail is disabled (MAIL_MODE=off)')
     },
     async sendAccountDeleted() {
-      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+      throw new Error('Sending mail is disabled (MAIL_MODE=off)')
     },
   }
 }

@@ -53,7 +53,8 @@ export class RemoteCallError extends Error {
   }
 }
 
-export const ABORTED = 'Abgebrochen'
+/** Internal marker for an aborted request (compared, never shown). */
+export const ABORTED = 'Aborted'
 
 export function errorText(err: unknown): string {
   if (err instanceof Error) return err.message

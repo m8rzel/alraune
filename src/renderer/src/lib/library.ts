@@ -1,5 +1,7 @@
 // Bibliothek: Typen, Filter, Sortierung, Ordner, Angepinntes, Quellen-Schlüssel und Hervorhebung – ohne DOM, damit testbar.
 import type { ArtifactSource, HubDoc, LibraryItem } from '@shared/api/hub'
+import { translatedLabels } from './format'
+import { getLocale, t } from '@shared/i18n'
 
 export type LibraryTab = 'recent' | 'artifacts' | 'chats' | 'schedules'
 export type LibrarySort = 'opened' | 'edited' | 'title'
@@ -38,26 +40,26 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
 }
 
 export const LIBRARY_TABS: LibraryTab[] = ['recent', 'artifacts', 'chats', 'schedules']
-export const TAB_LABELS: Record<LibraryTab, string> = {
-  recent: 'Neueste',
-  artifacts: 'Artefakte',
+export const TAB_LABELS: Record<LibraryTab, string> = translatedLabels({
+  recent: 'Recent',
+  artifacts: 'Artifacts',
   chats: 'Chats',
-  schedules: 'Geplante Aufgaben'
-}
+  schedules: 'Scheduled tasks'
+})
 export const LIBRARY_TYPES: LibraryType[] = ['document', 'slides', 'table', 'design', 'data', 'image', 'link', 'other']
-export const TYPE_LABELS: Record<LibraryType, string> = {
-  document: 'Dokumente',
-  slides: 'Folien',
-  table: 'Tabelle',
+export const TYPE_LABELS: Record<LibraryType, string> = translatedLabels({
+  document: 'Documents',
+  slides: 'Slides',
+  table: 'Table',
   design: 'Design',
-  data: 'Daten',
-  image: 'Bilder',
+  data: 'Data',
+  image: 'Images',
   link: 'Links',
-  other: 'Sonstige'
-}
-export const SORT_LABELS: Record<LibrarySort, string> = { opened: 'Zuletzt geöffnet', edited: 'Zuletzt bearbeitet', title: 'Titel A–Z' }
-export const OPENED_LABELS: Record<OpenedWithin, string> = { any: 'Beliebiger Zeitpunkt', today: 'Heute', '7d': 'Letzte 7 Tage', '30d': 'Letzte 30 Tage' }
-export const STATUS_LABELS: Record<LibraryStatus, string> = { all: 'Alle', active: 'Aktive', archived: 'Archiviert' }
+  other: 'Other'
+})
+export const SORT_LABELS: Record<LibrarySort, string> = translatedLabels({ opened: 'Last opened', edited: 'Last edited', title: 'Title A–Z' })
+export const OPENED_LABELS: Record<OpenedWithin, string> = translatedLabels({ any: 'Any time', today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days' })
+export const STATUS_LABELS: Record<LibraryStatus, string> = translatedLabels({ all: 'All', active: 'Active', archived: 'Archived' })
 
 /** Eintrag der Bibliothek: Artefakt oder Doc. Docs tragen die id „doc:<docId>“ und docId. */
 export type LibraryEntry = LibraryItem & { docId?: string; updatedAt?: string }
@@ -171,7 +173,7 @@ export function moveToFolder(folders: LibraryFolder[], key: string, folderId: st
 }
 
 export function addFolder(folders: LibraryFolder[], name: string, id: string, now: string): LibraryFolder[] {
-  const n = name.trim() || 'Neuer Ordner'
+  const n = name.trim() || t('New folder')
   return [...folders, { id, name: n, itemIds: [], createdAt: now }]
 }
 
@@ -287,7 +289,7 @@ export function filterItems(items: LibraryEntry[], f: LibraryFilters, q: string,
 export function sortEntries<T extends { id: string; title: string; createdAt: string; updatedAt?: string }>(items: T[], sort: LibrarySort, opened: ReadonlyMap<string, string> = new Map()): T[] {
   const copy = [...items]
   const edited = (x: T) => x.updatedAt ?? x.createdAt
-  if (sort === 'title') copy.sort((a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base' }) || edited(b).localeCompare(edited(a)))
+  if (sort === 'title') copy.sort((a, b) => a.title.localeCompare(b.title, getLocale(), { sensitivity: 'base' }) || edited(b).localeCompare(edited(a)))
   else if (sort === 'edited') copy.sort((a, b) => edited(b).localeCompare(edited(a)))
   else {
     const t = (x: T) => {
@@ -306,8 +308,8 @@ export const sortItems = <T extends { id: string; title: string; createdAt: stri
 /** Graue Zeile unter dem Titel: „Geöffnet: vor 18 Min.“ bzw. „Bearbeitet: …“. ago formatiert relativ. */
 export function timeLabel(i: Pick<LibraryEntry, 'createdAt' | 'updatedAt'>, openedIso: string | undefined, sort: LibrarySort, ago: (iso: string) => string): string {
   const edited = editedAt(i)
-  if (sort !== 'edited' && openedIso) return `Geöffnet: ${ago(openedIso)}`
-  return `Bearbeitet: ${ago(edited)}`
+  if (sort !== 'edited' && openedIso) return t('Opened: {time}', { time: ago(openedIso) })
+  return t('Edited: {time}', { time: ago(edited) })
 }
 
 /** Liest gemerkte Filter, auch alte Stände (Reiter „Importiert“, Einzel-Typ, Sortierung „newest“). */

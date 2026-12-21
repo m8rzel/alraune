@@ -26,6 +26,7 @@ import { moveDoc } from '../hub/docs'
 import { moveLooseThread } from '../projects/move-thread'
 import { ensureInbox } from '../threads/inbox'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { t } from '@shared/i18n'
 
 export function registerShareIpc(e: SyncEngine): void {
   const repo = getRepo()
@@ -86,15 +87,15 @@ export function registerShareIpc(e: SyncEngine): void {
   }
   // Liegen gebliebene, nie geteilte Hüllen vom letzten Lauf auflösen
   const stale = e.phase() === 'ready' ? releaseStale(pieces) : 0
-  if (stale) console.info(`[pieces] ${stale} nie geteilte Hülle(n) aufgelöst`)
+  if (stale) console.info(`[pieces] removed ${stale} never-shared wrapper project(s)`)
   const kindOf = (k: unknown) => {
-    if (!isPieceKind(k)) throw new Error('Unbekannte Art')
+    if (!isPieceKind(k)) throw new Error(t('Unknown kind'))
     return k
   }
   handle('share.pieces', async () => listPieces(repo))
   handle('share.pieceOption', async (kind, itemId) => pieceOption(pieces, kindOf(kind), String(itemId)))
   handle('share.pieceStart', async (kind, itemId) => {
-    if (e.phase() !== 'ready') throw new Error('Erst Speicherort und Schlüssel einrichten')
+    if (e.phase() !== 'ready') throw new Error(t('Set up storage and key first'))
     return pieceStart(pieces, kindOf(kind), String(itemId))
   })
   handle('share.pieceRelease', async (projectId) => pieceRelease(pieces, String(projectId)))
@@ -141,7 +142,7 @@ export function registerShareIpc(e: SyncEngine): void {
   // ohne Konto/Speicherort möglich: legt nur lokal ein Projekt an
   handle('share.takeIncomingLink', async () => takeIncomingLink())
   handle('share.linkImport', async (url, password) => {
-    if (typeof url !== 'string') throw new Error('Adresse fehlt')
+    if (typeof url !== 'string') throw new Error(t('Address missing'))
     const r = await importLink(repo, getCtx().dataDir, url, typeof password === 'string' && password ? password : null)
     if (r.status === 'imported') {
       repo.addEvent('project.created', { name: r.title, importedFrom: 'link' }, r.projectId)
@@ -183,10 +184,10 @@ export function registerShareIpc(e: SyncEngine): void {
   // Kit nur während des Einrichtens: part null = die 24 Wörter, sonst Teil 0–2
   handle('org.saveRecoveryPdf', async (orgId, part) => {
     const words = part === null ? orgs.recoveryWords(orgId) : orgs.recoveryPart(orgId, part)?.words
-    if (!words) throw new Error('Das Kit gibt es nur während des Einrichtens')
+    if (!words) throw new Error(t('The kit is only available during setup'))
     const name = (await orgs.get(orgId)).name
     const p = part === null ? null : { number: part + 1, of: SHARE_COUNT, needed: SHARE_THRESHOLD, tag: orgs.recoveryPart(orgId, part)!.tag }
-    const file = p ? `Notfall-Zugang-Teil-${p.number}.pdf` : 'Notfall-Zugang.pdf'
-    return saveKitPdf(orgKitHtml(name, words, p), 'Notfall-Zugang sichern', file)
+    const file = p ? t('Emergency-Access-Part-{number}.pdf', { number: p.number }) : t('Emergency-Access.pdf')
+    return saveKitPdf(orgKitHtml(name, words, p), t('Save emergency access'), file)
   })
 }

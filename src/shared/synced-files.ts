@@ -1,4 +1,4 @@
-// Abgeglichene Anhänge: Verweise auf verschlüsselte Dateien beim Sync-Server (src/main/sync/files.ts, docs/KRYPTO.md).
+// Abgeglichene Anhänge: Verweise auf verschlüsselte Dateien beim Sync-Server (src/main/sync/files.ts, docs/CRYPTO.md).
 // Eine Nachricht trägt sie in meta.files (geht mit dem Projekt mit, liegt also verschlossen im Log); das empfangende Gerät
 // legt die geholte Datei ab und vermerkt sie nur lokal in meta.files_local (geht nicht mit, zählt nicht zur Prüfsumme).
 

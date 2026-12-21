@@ -1,11 +1,12 @@
 // Richtlinie „Erlaubte Harnesses“ einer Organisation (OrgPolicies.allowedHarnesses). Der Server speichert und verteilt
 // sie nur – Läufe passieren auf den Geräten. Diese App hält sich daran beim Start eines Laufs (Thread, Koordinator) und
 // in der Harness-Auswahl. Das ist eine Regel für kooperative Clients, keine Sperre: eine veränderte App kann sie
-// übergehen, und der Server kann das nicht erkennen (siehe docs/KRYPTO.md).
+// übergehen, und der Server kann das nicht erkennen (siehe docs/CRYPTO.md).
 // Zwischenspeicher in den Einstellungen, damit die Regel auch offline und direkt nach dem App-Start gilt:
 // Organisation → erlaubte Harnesses, Projekt → Organisation. Unbekannt = keine Einschränkung.
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
 import type { HarnessAvailability } from '../routing/router'
+import { t } from '@shared/i18n'
 
 export const HARNESS_POLICY_KEY = 'sync.harnessPolicy'
 
@@ -52,8 +53,8 @@ export function harnessPolicyBlock(repo: SettingsRepo, projectId: string, harnes
   if (!allowed || allowed.includes(harness)) return null
   const names = allowed.map((h) => HARNESS_LABELS[h]).join(', ')
   return names
-    ? `Die Organisation erlaubt in diesem Projekt nur: ${names}`
-    : 'Die Organisation erlaubt in diesem Projekt keine der hier verfügbaren Harnesses'
+    ? t('The organization only allows in this project: {names}', { names })
+    : t('The organization allows none of the harnesses available here in this project')
 }
 
 /** Gesperrte Harnesses eines Projekts mit Grund (für die Auswahl in der Oberfläche) */
@@ -72,6 +73,6 @@ export function applyHarnessPolicy(av: HarnessAvailability, repo: SettingsRepo, 
   const allowed = allowedHarnessesFor(repo, projectId)
   if (!allowed) return av
   const out: HarnessAvailability = { ...av }
-  for (const h of HARNESS_IDS) if (!allowed.includes(h)) out[h] = { available: false, reason: 'error', detail: 'von der Organisation nicht erlaubt' }
+  for (const h of HARNESS_IDS) if (!allowed.includes(h)) out[h] = { available: false, reason: 'error', detail: t('not allowed by the organization') }
   return out
 }

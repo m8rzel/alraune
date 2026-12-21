@@ -8,6 +8,7 @@ import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import type { Device } from '@shared/types'
 import type { PeerIdentity, PeerVerifier } from './types'
+import { t } from '@shared/i18n'
 
 const APP_BUNDLE_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 
@@ -81,7 +82,7 @@ function mapNode(n: RawNode): TailnetNode {
   const lastSeen = n.LastSeen && !n.LastSeen.startsWith('0001-') ? n.LastSeen : null
   return {
     id: String(n.ID ?? ''),
-    name: n.HostName || dns?.split('.')[0] || 'Unbekannt',
+    name: n.HostName || dns?.split('.')[0] || t('Unknown'),
     hostname: dns?.split('.')[0] || n.HostName || '',
     dnsName: dns,
     os: n.OS || null,
@@ -103,7 +104,7 @@ export function parseStatus(json: unknown): TailnetStatus {
 }
 
 export async function readStatus(cli = findTailscaleCli()): Promise<TailnetStatus> {
-  if (!cli) throw new Error('Tailscale ist nicht installiert')
+  if (!cli) throw new Error(t('Tailscale isn’t installed'))
   return parseStatus(JSON.parse(await run(cli, ['status', '--json'])))
 }
 
@@ -185,10 +186,10 @@ export async function refreshDevices(opts: {
   try {
     status = await (opts.readStatusImpl ?? (() => readStatus()))()
   } catch (err) {
-    return { devices: [], hint: `Tailscale nicht verfügbar: ${(err as Error).message}. Gerätewechsel braucht Tailscale auf beiden Geräten.`, status: null }
+    return { devices: [], hint: t('Tailscale unavailable: {error}. Device handoff needs Tailscale on both devices.', { error: (err as Error).message }), status: null }
   }
   if (status.backendState !== 'Running' || !status.self) {
-    return { devices: [], hint: `Tailscale ist nicht verbunden (Zustand: ${status.backendState}).`, status }
+    return { devices: [], hint: t('Tailscale isn’t connected (state: {state}).', { state: status.backendState }), status }
   }
   const probe = opts.probe ?? probeLeitstand
   const now = nowIso()

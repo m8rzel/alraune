@@ -5,6 +5,7 @@ import type { DesignBoard } from '@shared/api/hub'
 import { Button } from '../ui'
 import { DesignPlayer } from './DesignPlayer'
 import { useSize } from '../../lib/useSize'
+import { t } from '@shared/i18n'
 
 function Slide({ board, src, w, h, pad = 0 }: { board: DesignBoard; src: string; w: number; h: number; pad?: number }) {
   const scale = Math.max(0.02, Math.min((w - pad * 2) / board.width, (h - pad * 2) / board.height))
@@ -80,28 +81,28 @@ export function DesignSlides({
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">
         {leading}
         <div className="mx-1 h-4 w-px bg-line-soft" />
-        <button type="button" className={btn} disabled={idx === 0} onClick={() => go(-1)} aria-label="Vorherige Folie">
+        <button type="button" className={btn} disabled={idx === 0} onClick={() => go(-1)} aria-label={t('Previous slide')}>
           <ChevronLeft size={14} />
         </button>
         <span className="text-[12.5px] text-muted tabular-nums">
           {idx + 1} / {boards.length}
         </span>
-        <button type="button" className={btn} disabled={idx >= boards.length - 1} onClick={() => go(1)} aria-label="Nächste Folie">
+        <button type="button" className={btn} disabled={idx >= boards.length - 1} onClick={() => go(1)} aria-label={t('Next slide')}>
           <ChevronRight size={14} />
         </button>
         <span className="ml-auto" />
         <button type="button" className={btn} onClick={() => onOpen(board.id)}>
-          <Maximize2 size={13} /> Bearbeiten
+          <Maximize2 size={13} /> {t('Edit', undefined, 'open editor')}
         </button>
         <Button size="sm" variant="primary" onClick={() => setPresenting(true)}>
-          <Play size={13} /> Präsentieren
+          <Play size={13} /> {t('Present')}
         </Button>
         {trailing}
       </div>
       <div ref={stage} className="flex min-h-0 flex-1 items-center justify-center bg-raised" onDoubleClick={() => onOpen(board.id)}>
         {size.w > 0 && <Slide board={board} src={srcOf(board)} w={size.w} h={size.h} pad={28} />}
       </div>
-      <div ref={strip} className="flex h-[104px] flex-none gap-2.5 overflow-x-auto border-t border-line-soft bg-surface px-3 py-2.5" role="listbox" aria-label="Folien">
+      <div ref={strip} className="flex h-[104px] flex-none gap-2.5 overflow-x-auto border-t border-line-soft bg-surface px-3 py-2.5" role="listbox" aria-label={t('Slides')}>
         {boards.map((b, i) => (
           <button
             key={b.id}
@@ -109,7 +110,7 @@ export function DesignSlides({
             role="option"
             aria-selected={i === idx}
             aria-current={i === idx}
-            aria-label={`Folie ${i + 1}: ${b.name}`}
+            aria-label={t('Slide {n}: {name}', { n: i + 1, name: b.name })}
             onClick={() => onCurrent(b.id)}
             onDoubleClick={() => onOpen(b.id)}
             className={`flex flex-none flex-col items-start gap-1 rounded-md p-0.5 ${i === idx ? 'outline-2 outline-info' : 'hover:outline-1 hover:outline-line3'}`}

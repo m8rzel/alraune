@@ -246,8 +246,8 @@ describe('Antworten (ask) mit Fake-Harness', () => {
     const texts = pushes.filter((p) => p.instance === I1 && p.push.topic === 'ask.text').map((p) => (p.push as { text: string }).text.length)
     expect(texts).toEqual([1000, 2000, 2500])
     // Verlauf wird zu einem Auftrag, Systemanweisung fest davor
-    expect(runs.at(-1)!.prompt).toContain('Bisheriger Verlauf')
-    expect(runs.at(-1)!.system).toMatch(/keine Werkzeuge/)
+    expect(runs.at(-1)!.prompt).toContain('Conversation so far')
+    expect(runs.at(-1)!.system).toMatch(/no tools/)
   })
   it('Grenzen: Eingabe, Ausgabe (truncated), eine zugleich, pro Minute', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], ask: true })
@@ -439,10 +439,10 @@ describe('Import von Claude-Fähigkeiten', () => {
     const w = r.warnings.join('\n')
     expect(w).toMatch(/self/)
     expect(w).toMatch(/boss/)
-    expect(w).toMatch(/Websuche/)
+    expect(w).toMatch(/web search/)
     expect(w).toMatch(/assets/)
     expect(w).toMatch(/create_issue/)
-    expect(w).toMatch(/lokaler Server/)
+    expect(w).toMatch(/local server/)
     expect(w).not.toMatch(/user/)
   })
   it('false heißt nicht erklärt', () => {
@@ -453,10 +453,10 @@ describe('Import von Claude-Fähigkeiten', () => {
   it('artifact_declare nimmt claude_capabilities, aber nicht zusammen mit capabilities', () => {
     const s = { projectId, threadId: null }
     const { summary } = declareArtifactForTool(s, artifactId, { claude_capabilities: { db: {}, room: {}, sample: {} } })
-    expect(summary).toMatch(/Raum/)
-    expect(summary).toMatch(/Hinweise zur Übernahme/)
+    expect(summary).toMatch(/Room/)
+    expect(summary).toMatch(/Notes on the import/)
     expect(runtimeInfo(artifactId, v())!.store).toEqual({ rules: {} })
-    expect(() => declareArtifactForTool(s, artifactId, { capabilities: { store: {} }, claude_capabilities: { db: {} } })).toThrow(/nicht beides/)
+    expect(() => declareArtifactForTool(s, artifactId, { capabilities: { store: {} }, claude_capabilities: { db: {} } })).toThrow(/not both/)
     // zurück auf das Test-Manifest
     declareArtifactForTool(s, artifactId, { capabilities: { room: { topics: { chef: 'admin' } }, ask: {}, store: {} } })
   })

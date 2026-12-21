@@ -6,7 +6,7 @@ import { getPermissions } from '../permissions/store'
 import { recordBrowserActivity } from './activity'
 import { getBrowserDriver, type PageState } from './driver'
 import { revokeGrant, sqliteGrantStore } from './grants-repo'
-import { BrowserToolError, parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf, SITE_OPTIONS } from './origins'
+import { BrowserToolError, parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf, siteOptions } from './origins'
 import { buildElementScript, buildSnapshotScript, formatSnapshot, sanitizeRawSnapshot, type ElementInfo } from './snapshot'
 import { PRODUCT_NAME } from '@shared/brand'
 import { BROWSER_OVERLAY_SETTING_KEY, normalizeOverlaySetting } from '@shared/browser-engine'
@@ -14,6 +14,7 @@ import type { LiveBrowserSession } from '@shared/extension-bridge'
 import { HARNESS_LABELS } from '@shared/types'
 import { endLive, getLive, setLiveField, updateLive } from './live'
 import { buildOverlayScript, overlayStepText, overlayTitle, type OverlayCommand, type OverlayStep } from './overlay'
+import { t } from '@shared/i18n'
 
 export interface BrowserScope {
   projectId: string
@@ -38,15 +39,37 @@ export function getSiteAccess(): SiteAccess {
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-function who(scope: BrowserScope): string {
-  const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
-  return t ? `Thread „${t.title}“` : 'Der Koordinator'
+/** Who wants something, for the user's decision cards: one whole sentence per case, so no fragments get translated. */
+function threadTitleOf(scope: BrowserScope): string | null {
+  return scope.threadId ? (getRepo().getThread(scope.threadId)?.title ?? null) : null
 }
 
+type Vars = Record<string, string>
+/** Thread or coordinator: two whole sentences, picked by who is asking. */
+function byWho(scope: BrowserScope, forThread: (v: Vars) => string, forCoordinator: (v: Vars) => string, vars: Vars): string {
+  const title = threadTitleOf(scope)
+  return title !== null ? forThread({ ...vars, title }) : forCoordinator(vars)
+}
+
+const askOpen = (scope: BrowserScope, site: string, url: string): string =>
+  byWho(scope, (v) => t('Thread “{title}” wants to open {site} ({url}).', v), (v) => t('The coordinator wants to open {site} ({url}).', v), { site, url })
+
+const askSubmit = (scope: BrowserScope, site: string, label: string, login: boolean): string =>
+  login
+    ? byWho(scope, (v) => t('Thread “{title}” wants to submit a sign-in form on {site} (button {label}).', v), (v) => t('The coordinator wants to submit a sign-in form on {site} (button {label}).', v), { site, label })
+    : byWho(scope, (v) => t('Thread “{title}” wants to submit a form on {site} (button {label}).', v), (v) => t('The coordinator wants to submit a form on {site} (button {label}).', v), { site, label })
+
+const askType = (scope: BrowserScope, site: string, label: string, kind: 'login-submit' | 'login' | 'submit', text: string): string =>
+  kind === 'login-submit'
+    ? byWho(scope, (v) => t('Thread “{title}” wants to fill in and submit a sign-in form on {site} (field {label}).', v), (v) => t('The coordinator wants to fill in and submit a sign-in form on {site} (field {label}).', v), { site, label })
+    : kind === 'login'
+      ? byWho(scope, (v) => t('Thread “{title}” wants to type into a sign-in form on {site} (field {label}).', v), (v) => t('The coordinator wants to type into a sign-in form on {site} (field {label}).', v), { site, label })
+      : byWho(scope, (v) => t('Thread “{title}” wants to submit a form on {site} (field {label}, text “{text}”).', v), (v) => t('The coordinator wants to submit a form on {site} (field {label}, text “{text}”).', v), { site, label, text })
+
 function windowTitle(scope: BrowserScope): string {
-  const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
+  const title = threadTitleOf(scope)
   const p = getRepo().getProject(scope.projectId)
-  return `${PRODUCT_NAME}-Browser – ${t?.title ?? p?.name ?? 'Projekt'}`
+  return t('{product} browser – {title}', { product: PRODUCT_NAME, title: title ?? p?.name ?? t('Project') })
 }
 
 // ── Zuschauen: Cursor und Statusleiste in der Seite (overlay.ts) ──────────────────────────────────────────────
@@ -63,8 +86,7 @@ export function overlayEnabled(): boolean {
 }
 
 function overlayHeading(scope: BrowserScope): string {
-  const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
-  return overlayTitle(t?.title ?? getRepo().getProject(scope.projectId)?.name ?? null)
+  return overlayTitle(threadTitleOf(scope) ?? getRepo().getProject(scope.projectId)?.name ?? null)
 }
 
 /** Overlay-Befehl ausführen. Scheitert nie nach außen: das Zuschauen darf die Arbeit des Agenten nicht stören. */
@@ -86,16 +108,16 @@ function liveStep(scope: BrowserScope, key: string, step: OverlayStep, fresh = t
   try {
     const d = getBrowserDriver()
     const page = d.state(key)
-    const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
+    const th = scope.threadId ? getRepo().getThread(scope.threadId) : null
     const isNew = !getLive(key)
     updateLive(
       key,
       () => ({
         threadId: scope.threadId,
         projectId: scope.projectId,
-        threadTitle: t?.title ?? getRepo().getProject(scope.projectId)?.name ?? 'Projekt',
+        threadTitle: th?.title ?? getRepo().getProject(scope.projectId)?.name ?? t('Project'),
         projectName: getRepo().getProject(scope.projectId)?.name ?? '',
-        harness: t?.harness ? (HARNESS_LABELS[t.harness] ?? t.harness) : null,
+        harness: th?.harness ? (HARNESS_LABELS[th.harness] ?? th.harness) : null,
         running: true,
         engine: (d.engineOf?.(key) as LiveBrowserSession['engine'] | null) ?? 'builtin',
         chromeWindowId: null,
@@ -106,7 +128,7 @@ function liveStep(scope: BrowserScope, key: string, step: OverlayStep, fresh = t
       {
         url: page?.url ?? null,
         title: page?.title ?? null,
-        running: t ? t.status === 'running' : true,
+        running: th ? th.status === 'running' : true,
         ...(fresh ? { addStep: { action: step.action, text: overlayStepText(step) } } : {})
       }
     )
@@ -191,8 +213,8 @@ function networkDenied(projectId: string, site: string): boolean {
 }
 
 const networkDeniedMessage = (site: string) =>
-  `Netzwerkzugriffe sind in diesem Projekt abgelehnt (Projekt-Rechte: Netzwerk „ablehnen“), deshalb wird ${site} nicht geöffnet. ` +
-  'Nur lokale Adressen (localhost, 127.0.0.1) gehen. Nicht erneut versuchen, außer der Nutzer ändert die Projekt-Rechte.'
+  `Network access is denied in this project (project permissions: network "deny"), so ${site} is not opened. ` +
+  'Only local addresses (localhost, 127.0.0.1) work. Do not retry unless the user changes the project permissions.'
 
 /** Fragt (einmal gleichzeitig je Fenster und Website) per Entscheidungskarte, ob die Website geöffnet werden darf. */
 export async function ensureSiteAllowed(scope: BrowserScope, site: string, url: string, signal?: AbortSignal): Promise<void> {
@@ -201,7 +223,7 @@ export async function ensureSiteAllowed(scope: BrowserScope, site: string, url: 
   const key = windowKeyOf(scope)
   const state = access.check(scope.projectId, key, site)
   if (state === 'allow') return
-  if (state === 'deny') throw new BrowserToolError(`Der Nutzer hat ${site} abgelehnt. Nicht erneut versuchen, außer er bittet darum.`)
+  if (state === 'deny') throw new BrowserToolError(`The user denied ${site}. Do not retry unless they ask for it.`)
   const askKey = `${key}|${site}`
   let p = pendingAsks.get(askKey)
   if (!p) {
@@ -211,8 +233,8 @@ export async function ensureSiteAllowed(scope: BrowserScope, site: string, url: 
           projectId: scope.projectId,
           threadId: scope.threadId,
           kind: 'permission',
-          question: `${who(scope)} will ${site} öffnen (${clip(url, 120)}).`,
-          options: [...SITE_OPTIONS],
+          question: askOpen(scope, site, clip(url, 120)),
+          options: siteOptions(),
           meta: { browserSite: site, url }
         },
         signal
@@ -225,27 +247,27 @@ export async function ensureSiteAllowed(scope: BrowserScope, site: string, url: 
     pendingAsks.set(askKey, p)
   }
   await p
-  if (!access.isAllowed(scope.projectId, key, site)) throw new BrowserToolError(`Der Nutzer hat ${site} abgelehnt.`)
+  if (!access.isAllowed(scope.projectId, key, site)) throw new BrowserToolError(`The user denied ${site}.`)
 }
 
 /** Extra-Karte (Formular absenden, Anmeldeformular ausfüllen). Wirft, wenn abgelehnt. */
 async function confirmExtra(scope: BrowserScope, question: string, allowLabel: string, meta: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
   const r = await requestDecisionAndWait(
-    { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question, options: [allowLabel, 'Ablehnen'], meta: { browserConfirm: true, ...meta } },
+    { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question, options: [allowLabel, t('Deny')], meta: { browserConfirm: true, ...meta } },
     signal
   )
-  if (r.answer !== 'o1' && r.label !== allowLabel) throw new BrowserToolError('Vom Nutzer abgelehnt.')
+  if (r.answer !== 'o1' && r.label !== allowLabel) throw new BrowserToolError('Denied by the user.')
 }
 
 function requireWindow(scope: BrowserScope): { key: string; page: PageState } {
   const key = windowKeyOf(scope)
   const d = getBrowserDriver()
   const page = d.has(key) ? d.state(key) : null
-  if (!page) throw new BrowserToolError('Kein Browser-Fenster offen. Zuerst browser_open mit einer Adresse aufrufen.')
+  if (!page) throw new BrowserToolError('No browser window open. Call browser_open with an address first.')
   const site = siteOf(page.url)
   if (site && networkDenied(scope.projectId, site)) throw new BrowserToolError(networkDeniedMessage(site))
   if (site && !access.isAllowed(scope.projectId, key, site))
-    throw new BrowserToolError(`Für ${site} gibt es keine Erlaubnis. browser_open mit der Adresse aufrufen, um zu fragen.`)
+    throw new BrowserToolError(`There is no permission for ${site}. Call browser_open with the address to ask.`)
   return { key, page }
 }
 
@@ -253,10 +275,10 @@ function blockedNote(key: string): string {
   const b = getBrowserDriver().takeBlocked(key)
   if (!b) return ''
   const site = siteOf(b)
-  return `\nHinweis: Die Seite wollte zu ${b} wechseln${site ? ` (${site})` : ''}. Das wurde blockiert, weil für diese Website keine Erlaubnis da ist. Bei Bedarf browser_open mit dieser Adresse aufrufen – dann wird der Nutzer gefragt.`
+  return `\nNote: the page tried to navigate to ${b}${site ? ` (${site})` : ''}. That was blocked because there is no permission for this website. If needed, call browser_open with this address; the user will then be asked.`
 }
 
-const pageLine = (p: PageState) => `Seite: ${p.title || '(ohne Titel)'}\nAdresse: ${p.url}`
+const pageLine = (p: PageState) => `Page: ${p.title || '(untitled)'}\nAddress: ${p.url}`
 
 export async function browserOpen(scope: BrowserScope, rawUrl: string, signal?: AbortSignal): Promise<string> {
   const target = parseTarget(rawUrl)
@@ -290,12 +312,12 @@ export async function browserOpen(scope: BrowserScope, rawUrl: string, signal?: 
     )
   } catch (err) {
     const note = blockedNote(key)
-    throw new BrowserToolError(`Seite konnte nicht geladen werden: ${err instanceof Error ? err.message : String(err)}${note}`)
+    throw new BrowserToolError(`The page could not be loaded: ${err instanceof Error ? err.message : String(err)}${note}`)
   }
   const note = blockedNote(key)
   await overlayStatus(scope, key, { action: 'open' })
   recordBrowserActivity(scope, key, { action: 'open', url: page.url, title: page.title })
-  return `${pageLine(page)}${note}\nMit browser_snapshot den Inhalt und die Bedienelemente lesen.`
+  return `${pageLine(page)}${note}\nUse browser_snapshot to read the content and controls.`
 }
 
 export async function browserSnapshot(scope: BrowserScope): Promise<string> {
@@ -307,23 +329,23 @@ export async function browserSnapshot(scope: BrowserScope): Promise<string> {
 }
 
 async function inspect(key: string, ref: string): Promise<ElementInfo> {
-  if (!/^e\d+$/.test(ref)) throw new BrowserToolError(`„${ref}“ ist keine gültige ref (z. B. e12). Refs stehen im browser_snapshot.`)
+  if (!/^e\d+$/.test(ref)) throw new BrowserToolError(`"${ref}" is not a valid ref (e.g. e12). Refs are listed in browser_snapshot.`)
   const info = await getBrowserDriver().evaluate<ElementInfo>(key, buildElementScript(ref, 'inspect'), TIMEOUTS.script)
-  if (!info?.found) throw new BrowserToolError(`Element ${ref} gibt es (nicht mehr). browser_snapshot erneut aufrufen.`)
-  if (info.disabled) throw new BrowserToolError(`Element ${ref} („${info.name ?? ''}“) ist deaktiviert.`)
+  if (!info?.found) throw new BrowserToolError(`Element ${ref} does not exist (anymore). Call browser_snapshot again.`)
+  if (info.disabled) throw new BrowserToolError(`Element ${ref} ("${info.name ?? ''}") is disabled.`)
   return info
 }
 
 export async function browserClick(scope: BrowserScope, ref: string, signal?: AbortSignal): Promise<string> {
   const { key, page } = requireWindow(scope)
   const info = await inspect(key, ref)
-  const label = info.name ? `„${clip(info.name, 60)}“` : ref
+  const label = info.name ? t('“{text}”', { text: clip(info.name, 60) }) : ref
   if (info.submits) {
     const site = siteOf(page.url) ?? page.url
     await confirmExtra(
       scope,
-      `${who(scope)} möchte auf ${site} ${info.inLoginForm ? 'ein Anmeldeformular' : 'ein Formular'} absenden (Knopf ${label}).`,
-      'Absenden erlauben',
+      askSubmit(scope, site, label, !!info.inLoginForm),
+      t('Allow submitting'),
       { browserSite: site, url: page.url, ref },
       signal
     )
@@ -342,33 +364,32 @@ export async function browserClick(scope: BrowserScope, ref: string, signal?: Ab
   await overlayStatus(scope, key, step, false)
   const note = blockedNote(key)
   recordBrowserActivity(scope, key, { action: 'click', url: after.url, title: after.title, detail: label })
-  return `Geklickt: ${label}\n${pageLine(after)}${note}`
+  return `Clicked: ${label}\n${pageLine(after)}${note}`
 }
 
 export async function browserType(scope: BrowserScope, ref: string, text: string, opts: { submit?: boolean } = {}, signal?: AbortSignal): Promise<string> {
   const { key, page } = requireWindow(scope)
   const info = await inspect(key, ref)
-  const label = info.name ? `„${clip(info.name, 60)}“` : ref
+  const label = info.name ? t('“{text}”', { text: clip(info.name, 60) }) : ref
   if (info.sensitive)
     throw new BrowserToolError(
-      `${label} ist ein Passwort- oder Zahlungsfeld. Dort tippt ${PRODUCT_NAME} nie. Bitte den Nutzer, das selbst im Browser-Fenster einzugeben.`
+      `${label} is a password or payment field. ${PRODUCT_NAME} never types there. Ask the user to enter it themselves in the browser window.`
     )
   const d = getBrowserDriver()
   if (info.isSelect) {
     await overlayPoint(scope, key, ref, { action: 'select', label })
     const r = await d.evaluate<ElementInfo & { error?: string; selected?: string }>(key, buildElementScript(ref, 'select', text), TIMEOUTS.script)
     if (r?.error) throw new BrowserToolError(r.error)
-    recordBrowserActivity(scope, key, { action: 'type', url: page.url, title: page.title, detail: `${label} = „${clip(r?.selected ?? text, 40)}“` })
-    return `Ausgewählt in ${label}: ${r?.selected ?? text}`
+    recordBrowserActivity(scope, key, { action: 'type', url: page.url, title: page.title, detail: `${label} = ${t('“{text}”', { text: clip(r?.selected ?? text, 40) })}` })
+    return `Selected in ${label}: ${r?.selected ?? text}`
   }
-  if (!info.editable) throw new BrowserToolError(`${label} ist kein Eingabefeld. Für Knöpfe und Links browser_click nutzen.`)
+  if (!info.editable) throw new BrowserToolError(`${label} is not an input field. Use browser_click for buttons and links.`)
   const site = siteOf(page.url) ?? page.url
   if (info.inLoginForm || opts.submit) {
-    const what = info.inLoginForm && opts.submit ? 'ein Anmeldeformular ausfüllen und absenden' : info.inLoginForm ? 'in ein Anmeldeformular tippen' : 'ein Formular absenden'
     await confirmExtra(
       scope,
-      `${who(scope)} möchte auf ${site} ${what} (Feld ${label}${info.inLoginForm ? '' : `, Text „${clip(text, 60)}“`}).`,
-      opts.submit ? 'Absenden erlauben' : 'Tippen erlauben',
+      askType(scope, site, label, info.inLoginForm ? (opts.submit ? 'login-submit' : 'login') : 'submit', clip(text, 60)),
+      opts.submit ? t('Allow submitting') : t('Allow typing'),
       { browserSite: site, url: page.url, ref },
       signal
     )
@@ -377,9 +398,9 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
   // Fokussieren, prüfen (Fokus noch auf dem Ziel, kein Passwort-/Zahlungsfeld) und einfügen in einem Skript
   const typed = await d.evaluate<ElementInfo>(key, buildElementScript(ref, 'type', text), TIMEOUTS.script)
   const guard = (r: ElementInfo | null | undefined) => {
-    if (!r?.found) throw new BrowserToolError(`Element ${ref} gibt es (nicht mehr). browser_snapshot erneut aufrufen.`)
-    if (r.sensitive) throw new BrowserToolError(`${label} ist (jetzt) ein Passwort- oder Zahlungsfeld. Dort tippt ${PRODUCT_NAME} nie.`)
-    if (!r.focused) throw new BrowserToolError(`Der Fokus liegt nicht auf ${label} (die Seite hat ihn umgelenkt). Nichts eingetippt; browser_snapshot erneut aufrufen.`)
+    if (!r?.found) throw new BrowserToolError(`Element ${ref} does not exist (anymore). Call browser_snapshot again.`)
+    if (r.sensitive) throw new BrowserToolError(`${label} is (now) a password or payment field. ${PRODUCT_NAME} never types there.`)
+    if (!r.focused) throw new BrowserToolError(`Focus is not on ${label} (the page moved it). Nothing was typed; call browser_snapshot again.`)
   }
   guard(typed)
   if (!typed.inserted) {
@@ -394,9 +415,9 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
     await overlayStatus(scope, key, { action: 'type', label }, false)
   }
   const note = blockedNote(key)
-  const detail = info.inLoginForm ? label : `${label} ← „${clip(text, 40)}“`
-  recordBrowserActivity(scope, key, { action: 'type', url: after.url, title: after.title, detail: opts.submit ? `${detail}, abgeschickt` : detail })
-  return `Eingetippt in ${label}${opts.submit ? ' und abgeschickt' : ''}.\n${pageLine(after)}${note}`
+  const detail = info.inLoginForm ? label : `${label} ← ${t('“{text}”', { text: clip(text, 40) })}`
+  recordBrowserActivity(scope, key, { action: 'type', url: after.url, title: after.title, detail: opts.submit ? t('{detail}, submitted', { detail }) : detail })
+  return `Typed into ${label}${opts.submit ? ' and submitted' : ''}.\n${pageLine(after)}${note}`
 }
 
 export async function browserScreenshot(scope: BrowserScope): Promise<{ text: string; pngBase64: string }> {
@@ -412,34 +433,34 @@ export async function browserScreenshot(scope: BrowserScope): Promise<{ text: st
   }
   recordBrowserActivity(scope, key, { action: 'screenshot', url: page.url, title: page.title, thumbnail: shot.thumbnailDataUrl })
   if (getLive(key)) updateLive(key, () => getLive(key)!, { addThumbnail: shot.thumbnailDataUrl })
-  return { text: `Bildschirmfoto (${shot.width}×${shot.height}) von ${page.url}`, pngBase64: shot.pngBase64 }
+  return { text: `Screenshot (${shot.width}×${shot.height}) of ${page.url}`, pngBase64: shot.pngBase64 }
 }
 
 export async function browserBack(scope: BrowserScope): Promise<string> {
   const { key } = requireWindow(scope)
   const page = await getBrowserDriver().goBack(key, TIMEOUTS.load)
-  if (!page) return 'Kein vorheriger Eintrag im Verlauf.'
+  if (!page) return 'No previous entry in the history.'
   const site = siteOf(page.url)
   if (site && !access.isAllowed(scope.projectId, key, site)) {
     getBrowserDriver().close(key)
-    throw new BrowserToolError(`Zurück führte zu ${site} ohne Erlaubnis; das Fenster wurde geschlossen.`)
+    throw new BrowserToolError(`Going back led to ${site} without permission; the window was closed.`)
   }
   await overlayStatus(scope, key, { action: 'back' })
   recordBrowserActivity(scope, key, { action: 'back', url: page.url, title: page.title })
-  return `Zurück.\n${pageLine(page)}`
+  return `Back.\n${pageLine(page)}`
 }
 
 export function browserClose(scope: BrowserScope): string {
   const key = windowKeyOf(scope)
   const d = getBrowserDriver()
-  if (!d.has(key)) return 'Es war kein Browser-Fenster offen.'
+  if (!d.has(key)) return 'No browser window was open.'
   const page = d.state(key)
   d.close(key)
   overlayKeys.delete(key)
   endLive(key)
   access.endSession(key)
   recordBrowserActivity(scope, key, { action: 'close', url: page?.url ?? null, title: page?.title ?? null })
-  return 'Browser-Fenster geschlossen. Einmal-Erlaubnisse sind damit verfallen.'
+  return 'Browser window closed. One-time permissions have expired.'
 }
 
 /** Dauerhafte Erlaubnis entziehen (gilt ab dem nächsten Fenster; offene Fenster behalten ihre Sitzung). */

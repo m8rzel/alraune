@@ -263,7 +263,7 @@ export const migrations: FeatureMigration[] = [
     name: 'hub-12-artifact-store',
     sql: `
   -- Speicher von Live-Artefakten (src/main/runtime/datastore.ts): ein Datensatz je Pfad <sammlung>/<id>[/<sammlung>/<id>…].
-  -- value ist JSON {data, owner, by, at}; scope: 'store' oder 'storeadmin' (getrennte Yjs-Dokumente, docs/KRYPTO.md).
+  -- value ist JSON {data, owner, by, at}; scope: 'store' oder 'storeadmin' (getrennte Yjs-Dokumente, docs/CRYPTO.md).
   CREATE TABLE artifact_store (
     artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
     path TEXT NOT NULL,

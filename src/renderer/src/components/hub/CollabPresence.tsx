@@ -4,22 +4,23 @@
 import { useEffect } from 'react'
 import { Users } from 'lucide-react'
 import { useApi } from '../../lib/api'
+import { t } from '@shared/i18n'
 
 export function useCollabOthers(projectId: string | null | undefined, docKey: string): string[] {
   const activity = useApi('sync.collabActivity', projectId ? [projectId] : null, (e) => e.type === 'project.updated' && e.projectId === projectId)
   const reload = activity.reload
   useEffect(() => {
     if (!projectId) return
-    const t = setInterval(() => reload(), 30_000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => reload(), 30_000)
+    return () => clearInterval(timer)
   }, [projectId, reload])
-  return [...new Set((activity.data ?? []).filter((a) => a.doc === docKey).map((a) => a.by ?? 'einem anderen Gerät'))]
+  return [...new Set((activity.data ?? []).filter((a) => a.doc === docKey).map((a) => a.by ?? t('another device')))]
 }
 
 export function CollabPresence({ projectId, docKey }: { projectId: string | null | undefined; docKey: string }) {
   const others = useCollabOthers(projectId, docKey)
   if (!others.length) return null
-  const text = `Gerade auch bearbeitet von ${others.join(', ')}`
+  const text = t('Also being edited by {names}', { names: others.join(', ') })
   return (
     <span className="flex h-6 max-w-[260px] min-w-0 items-center gap-1 rounded-md bg-ok-bg px-1.5 text-[11.5px] text-ok" data-tip={text} role="status">
       <Users size={12} className="flex-none" />

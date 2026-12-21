@@ -16,23 +16,24 @@ import { DesignCanvas, type CanvasSel } from './DesignCanvas'
 import { DesignSlides } from './DesignSlides'
 import { DesignPlayer } from './DesignPlayer'
 import { BoardCode, BoardTweaks, LayerSearch, layerName, matches, NoteLayers, ShapeProps, SideTabs, type SideTab } from './DesignSidePanel'
-import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
+import { DraftsBar, sendPinComment, useDesignComments, type SendTo } from './DesignComments'
 import { PageWithPins } from './PageComments'
 import { CollabPresence } from './CollabPresence'
 import { ArtifactLockChip, useArtifactLock } from '../share/ArtifactRights'
+import { getLocale, t } from '@shared/i18n'
 
 /**
  * Hinweis nach dem Zusammenführen mit einer gleichzeitigen Änderung: still, solange nichts kollidiert; sonst, welches
- * Element betroffen ist und welche Fassung gilt (Regeln: docs/KRYPTO.md, „Gleichzeitiges Bearbeiten“).
+ * Element betroffen ist und welche Fassung gilt (Regeln: docs/CRYPTO.md, „Gleichzeitiges Bearbeiten“).
  */
 export function mergeMessage(m: DesignMergeInfo): string | null {
-  const list = (xs: string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} und ${xs.length - 3} weitere` : xs.join(', '))
+  const list = (xs: string[]) => (xs.length > 3 ? t('{items} and {count} more', { items: xs.slice(0, 3).join(', '), count: xs.length - 3 }) : xs.join(', '))
   const mine = m.conflicts.filter((c) => c.kept === 'mine').map((c) => c.label)
   const theirs = m.conflicts.filter((c) => c.kept === 'theirs').map((c) => c.label)
   const parts: string[] = []
-  if (mine.length) parts.push(`${list(mine)} wurde gleichzeitig auch anderswo geändert – deine Fassung gilt`)
-  if (theirs.length) parts.push(`${list(theirs)} wurde anderswo geändert, während du es gelöscht hast – es bleibt erhalten`)
-  if (!parts.length && m.mergedHtml.length) parts.push('Gleichzeitige Änderungen am selben Board wurden zusammengeführt')
+  if (mine.length) parts.push(t('{items} was also changed elsewhere at the same time; your version wins', { items: list(mine) }))
+  if (theirs.length) parts.push(t('{items} was changed elsewhere while you deleted it; it is kept', { items: list(theirs) }))
+  if (!parts.length && m.mergedHtml.length) parts.push(t('Simultaneous changes to the same board were merged'))
   return parts.length ? `${parts.join('. ')}.` : null
 }
 function reportMerge(m: DesignMergeInfo): void {
@@ -43,7 +44,7 @@ function reportMerge(m: DesignMergeInfo): void {
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
 const pageKey = (g: string | null) => g ?? ''
 
-const pageName = (g: string | null) => g ?? 'Allgemein'
+const pageName = (g: string | null) => g ?? t('General')
 /** Zuletzt gewählte Ansicht je Artefakt (Seite oder Leinwand), solange die App läuft */
 const viewChoice = new Map<string, 'page' | 'canvas'>()
 /** „Eigenschaften kopieren“ gilt über Designs hinweg, bis die App neu startet */
@@ -123,7 +124,7 @@ export function DesignViewer({
   const comments = useDesignComments(artifactId)
   const [showResolved, setShowResolved] = useState(false)
   const store = useStore()
-  const SEND_TO = hasThread ? 'an den Thread des Designs' : 'in den Projekt-Chat'
+  const SEND_TO: SendTo = hasThread ? 'designThread' : 'chat'
   const onComment = async (board: string, x: number, y: number, text: string, anchor?: string | null, target?: string | null, draft = false) => {
     const c = await sendPinComment(artifactId, text, { board, x, y, anchor, target }, draft)
     if (c) comments.reload()
@@ -159,7 +160,7 @@ export function DesignViewer({
     invoke('hub.design.get', artifactId, atVersion, asDraft)
       .then((v) => {
         if (!live) return
-        if (!v) return setErr('Dieses Artefakt ist kein Design.')
+        if (!v) return setErr(t('This artifact is not a design.'))
         if (held()) {
           deferred.current = true
           return
@@ -282,7 +283,7 @@ export function DesignViewer({
       setSidebar(true)
       setSideTab('layers')
       requestAnimationFrame(() => {
-        const el = document.querySelector<HTMLInputElement>('input[aria-label="Ebenen durchsuchen"]')
+        const el = document.querySelector<HTMLInputElement>(`input[aria-label="${CSS.escape(t('Search layers'))}"]`)
         el?.focus()
         el?.select()
       })
@@ -339,7 +340,7 @@ export function DesignViewer({
     const ids = flat.map((x) => x.id)
     const i = ids.indexOf(b.id)
     ;[ids[i], ids[i + dir]] = [ids[i + dir], ids[i]]
-    void change({ order: ids }, `Board „${b.name}“ verschoben`)
+    void change({ order: ids }, t('Board “{name}” moved', { name: b.name }))
   }
 
   /** Lage auf der Leinwand: beim ersten Ziehen bekommen alle Boards der Gruppe feste Positionen, sonst springen die übrigen. */
@@ -350,7 +351,7 @@ export function DesignViewer({
     const all = nextNotes && notesWithPage(nextNotes)
     // Sofort zeigen, gespeichert wird im Hintergrund
     setView((v) => v && { ...v, manifest: { ...v.manifest, ...(all ? { notes: all } : {}), boards: v.manifest.boards.map((b) => (update.has(b.id) ? { ...b, x: update.get(b.id)!.x, y: update.get(b.id)!.y } : b)) } })
-    void change({ update: [...update.values()], ...(all ? { notes: all } : {}), amend: true }, 'Anordnung geändert')
+    void change({ update: [...update.values()], ...(all ? { notes: all } : {}), amend: true }, t('Arrangement changed'))
   }
   /** Elemente dieser Leinwand ersetzen, die der anderen Leinwände bleiben */
   const notesWithPage = (next: DesignNote[]) => {
@@ -361,14 +362,14 @@ export function DesignViewer({
   const drawBoard = (box: { x: number; y: number; width: number; height: number }) => {
     const taken = new Set(boards.map((b) => b.name))
     let i = 1
-    while (taken.has(`Zeichenfläche ${i}`)) i++
-    const name = `Zeichenfläche ${i}`
+    while (taken.has(t('Artboard {n}', { n: i }))) i++
+    const name = t('Artboard {n}', { n: i })
     const group = pageGroup?.group ?? null
     const pin = pageBoards.filter((b) => b.x === undefined).map((b) => ({ id: b.id, ...layout.get(b.id)! }))
     const last = pageBoards[pageBoards.length - 1]
     void change(
       { add: [{ name, group, html: blankBoard(name), ...box, after: last?.id }], ...(pin.length ? { update: pin } : {}) },
-      `Zeichenfläche „${name}“ aufgezogen`,
+      t('Artboard “{name}” drawn', { name }),
       (v) => v.manifest.boards.find((b) => b.name === name)?.id ?? null
     )
   }
@@ -388,13 +389,13 @@ export function DesignViewer({
     }) } })
     void change(
       { ...(ns.size ? { notes: all } : {}), ...(bs.size ? { update: items.boards.map((b) => ({ id: b, cluster: id })) } : {}), amend: true },
-      id ? 'Gruppiert' : 'Gruppe aufgelöst'
+      id ? t('Grouped') : t('Group dissolved')
     )
   }
   const setNotes = (next: DesignNote[]) => {
     const all = notesWithPage(next)
     setView((v) => v && { ...v, manifest: { ...v.manifest, notes: all } })
-    void change({ notes: all, amend: true }, 'Notizen geändert')
+    void change({ notes: all, amend: true }, t('Notes changed'))
   }
 
   const showBoard = (b: DesignBoard) => {
@@ -415,20 +416,20 @@ export function DesignViewer({
 
   const askChat = (ctx: ChatContext) =>
     void chatAboutDesign(store, artifactId, ctx).then(
-      (to) => toast.success(to === 'thread' ? 'Im Thread des Designs angehängt – schreib dazu, was du willst' : 'Im Projekt-Chat angehängt – schreib dazu, was du willst'),
+      (to) => toast.success(to === 'thread' ? t('Attached in the design’s thread. Add what you want.') : t('Attached in the project chat. Add what you want.')),
       (e) => toast.error(friendlyError(e))
     )
   const boardRef = (b: DesignBoard) =>
-    `Design „${(view?.title ?? '')}“ (artifact_id ${artifactId}, Version ${(view?.version ?? 0)}${view?.current ? '' : ', ältere Version'}), Board „${b.name}“ (board_id ${b.id}, ${b.width}×${b.height} px)`
+    `Design "${(view?.title ?? '')}" (artifact_id ${artifactId}, version ${(view?.version ?? 0)}${view?.current ? '' : ', older version'}), board "${b.name}" (board_id ${b.id}, ${b.width}×${b.height} px)`
   const askBoard = (b: DesignBoard) =>
-    askChat({ label: `${(view?.title ?? '')} · ${b.name}`, content: `${boardRef(b)}.\nInhalt mit design_read (board_id ${b.id}) lesen; ändern mit design_set_board.` })
+    askChat({ label: `${(view?.title ?? '')} · ${b.name}`, content: `${boardRef(b)}.\nRead the content with design_read (board_id ${b.id}); change it with design_set_board.` })
   const askElement = (b: DesignBoard, el: { id: string; label: string; html: string | null }) => {
     const html = el.html ?? ''
     askChat({
       label: `${(view?.title ?? '')} · ${b.name} · ${el.label}`,
-      content: `${boardRef(b)}.\n${el.id.includes(',') ? `Ausgewählte Elemente (data-ls-id): ${el.id}` : `Ausgewähltes Element: ${el.label} (data-ls-id="${el.id}")`}.\n${
-        html ? `HTML ${el.id.includes(',') ? 'der Elemente' : 'des Elements'}${html.length > 8000 ? ' (gekürzt)' : ''}:\n${html.slice(0, 8000)}\n` : ''
-      }Ändern mit design_set_board – vorher design_read lesen, damit nichts anderes verloren geht.`
+      content: `${boardRef(b)}.\n${el.id.includes(',') ? `Selected elements (data-ls-id): ${el.id}` : `Selected element: ${el.label} (data-ls-id="${el.id}")`}.\n${
+        html ? `HTML of the ${el.id.includes(',') ? 'elements' : 'element'}${html.length > 8000 ? ' (truncated)' : ''}:\n${html.slice(0, 8000)}\n` : ''
+      }Change it with design_set_board; read design_read first so nothing else gets lost.`
     })
   }
 
@@ -436,103 +437,105 @@ export function DesignViewer({
   const boardMenuFor = (b: DesignBoard): MenuEntry[] =>
     view?.current ? boardMenu(b) : boardMenu(b).filter((e) => 'id' in e && (e.id === 'open' || e.id === 'chat' || e.id === 'png'))
   const boardMenu = (b: DesignBoard): MenuEntry[] => [
-    { id: 'open', label: 'Öffnen', icon: <Maximize2 size={14} />, onSelect: () => leaveEditor(() => setOpen(b.id)) },
-    { id: 'chat', label: 'Im Chat besprechen', icon: <MessagesSquare size={14} />, onSelect: () => askBoard(b) },
+    { id: 'open', label: t('Open'), icon: <Maximize2 size={14} />, onSelect: () => leaveEditor(() => setOpen(b.id)) },
+    { id: 'chat', label: t('Discuss in chat'), icon: <MessagesSquare size={14} />, onSelect: () => askBoard(b) },
     {
       id: 'png',
-      label: 'Als PNG exportieren',
+      label: t('Export as PNG'),
       icon: <FileImage size={14} />,
       onSelect: () =>
         void invoke('hub.design.exportBoard', artifactId, b.id, view?.version).then(
-          (p) => p && toast.success(`„${b.name}“ als PNG exportiert`),
+          (p) => p && toast.success(t('“{name}” exported as PNG', { name: b.name })),
           (e) => toast.error(friendlyError(e))
         )
     },
-    { kind: 'label', label: 'Abspielen' },
+    { kind: 'label', label: t('Play') },
     {
       id: 'interactive',
-      label: 'Prototyp (klickbar)',
-      description: 'Klicks gehen an die Seite, Links auf andere Boards springen dorthin',
+      label: t('Prototype (clickable)'),
+      description: t('Clicks go to the page, links to other boards jump there'),
       icon: <MousePointerClick size={14} />,
       checked: !!b.interactive,
-      onSelect: () => void change({ update: [{ id: b.id, interactive: !b.interactive }] }, b.interactive ? `„${b.name}“ kein Prototyp mehr` : `„${b.name}“ als Prototyp`)
+      onSelect: () => void change({ update: [{ id: b.id, interactive: !b.interactive }] }, b.interactive ? t('“{name}” no longer a prototype', { name: b.name }) : t('“{name}” as a prototype', { name: b.name }))
     },
     {
       id: 'fill',
-      label: 'Füllt das Fenster',
-      description: 'Für responsive Seiten: volle Fenstergröße statt eingepasst',
+      label: t('Fills the window'),
+      description: t('For responsive pages: full window size instead of fitted'),
       icon: <Expand size={14} />,
       checked: !!b.fill,
-      onSelect: () => void change({ update: [{ id: b.id, fill: !b.fill }] }, b.fill ? `„${b.name}“ eingepasst` : `„${b.name}“ füllt das Fenster`)
+      onSelect: () => void change({ update: [{ id: b.id, fill: !b.fill }] }, b.fill ? t('“{name}” fitted', { name: b.name }) : t('“{name}” fills the window', { name: b.name }))
     },
     { kind: 'separator' },
-    { id: 'rename', label: 'Umbenennen', icon: <Pencil size={14} />, onSelect: () => setRenaming(b.id) },
-    { id: 'group', label: slides ? 'In Abschnitt verschieben …' : 'Auf Leinwand verschieben …', icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
+    { id: 'rename', label: t('Rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(b.id) },
+    { id: 'group', label: slides ? t('Move to section …') : t('Move to canvas …'), icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
     {
       id: 'dup',
-      label: 'Duplizieren',
+      label: t('Duplicate'),
       icon: <Copy size={14} />,
-      onSelect: () => void change({ duplicate: [{ id: b.id }] }, `Board „${b.name}“ dupliziert`, (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === b.id) + 1]?.id ?? null)
+      onSelect: () => void change({ duplicate: [{ id: b.id }] }, t('Board “{name}” duplicated', { name: b.name }), (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === b.id) + 1]?.id ?? null)
     },
     {
       id: 'variant',
-      label: 'Als Variante duplizieren',
-      description: 'Der Entwurf bleibt, die Kopie liegt daneben zum Weiterentwickeln',
+      label: t('Duplicate as variant'),
+      description: t('The draft stays, the copy sits next to it for further work'),
       icon: <CopyPlus size={14} />,
       onSelect: () => {
-        const base = b.name.replace(/ – Variante \d+$/, '')
-        const n = (view?.manifest.boards ?? []).filter((x) => x.name === base || x.name.startsWith(`${base} – Variante `)).length + 1
-        void change({ duplicate: [{ id: b.id, name: `${base} – Variante ${n}` }] }, `Variante ${n} von „${base}“ angelegt`, (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === b.id) + 1]?.id ?? null)
+        // Variant suffix in either language (names are stored as created)
+        const variant = / – (?:Variante|Variant) \d+$/
+        const base = b.name.replace(variant, '')
+        const n = (view?.manifest.boards ?? []).filter((x) => x.name === base || (variant.test(x.name) && x.name.replace(variant, '') === base)).length + 1
+        void change({ duplicate: [{ id: b.id, name: t('{base} – Variant {n}', { base, n }) }] }, t('Variant {n} of “{base}” created', { n, base }), (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === b.id) + 1]?.id ?? null)
       }
     },
     { kind: 'separator' },
     {
       id: 'copyProps',
-      label: 'Eigenschaften kopieren',
-      description: 'Größe, Prototyp und „Füllt das Fenster“',
+      label: t('Copy properties'),
+      description: t('Size, prototype and “Fills the window”'),
       icon: <ClipboardCopy size={14} />,
       onSelect: () => {
         copiedProps = { width: b.width, height: b.height, fill: !!b.fill, interactive: !!b.interactive }
-        toast.success(`Eigenschaften von „${b.name}“ kopiert`)
+        toast.success(t('Properties of “{name}” copied', { name: b.name }))
       }
     },
     {
       id: 'pasteProps',
-      label: 'Eigenschaften einfügen',
+      label: t('Paste properties'),
       icon: <ClipboardPaste size={14} />,
-      disabled: copiedProps ? false : 'Erst bei einem Board „Eigenschaften kopieren“',
-      onSelect: () => copiedProps && void change({ update: [{ id: b.id, ...copiedProps }] }, `Eigenschaften auf „${b.name}“ übertragen`)
+      disabled: copiedProps ? false : t('First use “Copy properties” on a board'),
+      onSelect: () => copiedProps && void change({ update: [{ id: b.id, ...copiedProps }] }, t('Properties applied to “{name}”', { name: b.name }))
     },
     {
       id: 'lock',
-      label: 'Gesperrt',
-      description: 'Auf der Leinwand nicht ziehen und nicht löschen',
+      label: t('Locked'),
+      description: t('Can’t be dragged or deleted on the canvas'),
       icon: <Lock size={14} />,
       checked: !!b.locked,
-      onSelect: () => void change({ update: [{ id: b.id, locked: !b.locked }] }, b.locked ? `„${b.name}“ entsperrt` : `„${b.name}“ gesperrt`)
+      onSelect: () => void change({ update: [{ id: b.id, locked: !b.locked }] }, b.locked ? t('“{name}” unlocked', { name: b.name }) : t('“{name}” locked', { name: b.name }))
     },
     {
       id: 'cover',
-      label: 'Als Vorschaubild',
-      description: 'Dieses Board zeigt die Miniatur in der Bibliothek',
+      label: t('Use as thumbnail'),
+      description: t('This board shows the thumbnail in the library'),
       icon: <ImageIcon size={14} />,
       checked: !!b.cover,
-      onSelect: () => void change({ update: [{ id: b.id, cover: !b.cover }] }, b.cover ? 'Vorschaubild zurückgesetzt' : `„${b.name}“ als Vorschaubild`)
+      onSelect: () => void change({ update: [{ id: b.id, cover: !b.cover }] }, b.cover ? t('Thumbnail reset') : t('“{name}” as thumbnail', { name: b.name }))
     },
     { kind: 'separator' },
-    { id: 'up', label: 'Nach oben', icon: <ArrowUp size={14} />, disabled: !neighbour(b, -1), onSelect: () => move(b, -1) },
-    { id: 'down', label: 'Nach unten', icon: <ArrowDown size={14} />, disabled: !neighbour(b, 1), onSelect: () => move(b, 1) },
+    { id: 'up', label: t('Move up'), icon: <ArrowUp size={14} />, disabled: !neighbour(b, -1), onSelect: () => move(b, -1) },
+    { id: 'down', label: t('Move down'), icon: <ArrowDown size={14} />, disabled: !neighbour(b, 1), onSelect: () => move(b, 1) },
     { kind: 'separator' },
     {
       id: 'del',
-      label: 'Löschen',
+      label: t('Delete'),
       icon: <Trash2 size={14} />,
       danger: true,
-      disabled: b.locked ? 'Gesperrt – erst entsperren' : boards.length < 2 ? 'Das letzte Board bleibt' : false,
+      disabled: b.locked ? t('Locked, unlock it first') : boards.length < 2 ? t('The last board stays') : false,
       onSelect: async () => {
-        if (!(await confirmDialog(`„${b.name}“ aus dem Design entfernen? Ältere Versionen behalten das Board.`, { title: 'Board löschen', confirmLabel: 'Löschen', danger: true }))) return
+        if (!(await confirmDialog(t('Remove “{name}” from the design? Older versions keep the board.', { name: b.name }), { title: t('Delete board'), confirmLabel: t('Delete'), danger: true }))) return
         if (open === b.id) setOpen(null)
-        void change({ remove: [b.id] }, `Board „${b.name}“ gelöscht`)
+        void change({ remove: [b.id] }, t('Board “{name}” deleted', { name: b.name }))
       }
     }
   ]
@@ -607,8 +610,8 @@ export function DesignViewer({
     .filter((g) => g.boards.length || g.notes.some((n) => matches(q, n.text, layerName(n))))
   const boardsList = (
     <div ref={layersScroll} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-      {whiteboard && !pageNotes.length && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Noch keine Elemente.</p>}
-      {visibleGroups.length === 0 && !(whiteboard && !pageNotes.length) && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Keine Ebene passt zu „{q.trim()}“.</p>}
+      {whiteboard && !pageNotes.length && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">{t('No elements yet.')}</p>}
+      {visibleGroups.length === 0 && !(whiteboard && !pageNotes.length) && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">{t('No layer matches “{query}”.', { query: q.trim() })}</p>}
       {visibleGroups.map((g) => (
         <div key={pageKey(g.group)} className="mb-1.5">
           {g.group && <div className="truncate px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase">{g.group}</div>}
@@ -619,7 +622,7 @@ export function DesignViewer({
                 <input
                   autoFocus
                   defaultValue={b.name}
-                  aria-label="Neuer Name"
+                  aria-label={t('New name')}
                   className="h-6 min-w-0 flex-1 rounded border border-line2 bg-surface px-1.5 text-[13px] outline-none"
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') setRenaming(null)
@@ -628,7 +631,7 @@ export function DesignViewer({
                   onBlur={(e) => {
                     const name = e.currentTarget.value.trim()
                     setRenaming(null)
-                    if (name && name !== b.name) void change({ update: [{ id: b.id, name }] }, `Board „${b.name}“ in „${name}“ umbenannt`)
+                    if (name && name !== b.name) void change({ update: [{ id: b.id, name }] }, t('Board “{old}” renamed to “{name}”', { old: b.name, name }))
                   }}
                 />
               ) : (
@@ -646,9 +649,9 @@ export function DesignViewer({
                   {b.name}
                 </button>
               )}
-              {b.cluster && <Group size={12} className="mr-1 flex-none text-faint" aria-label="In einer Gruppe" />}
+              {b.cluster && <Group size={12} className="mr-1 flex-none text-faint" aria-label={t('In a group')} />}
               <MenuButton
-                label={`Aktionen für ${b.name}`}
+                label={t('Actions for {title}', { title: b.name })}
                 placement="bottom-end"
                 width={210}
                 items={() => boardMenuFor(b)}
@@ -677,7 +680,7 @@ export function DesignViewer({
     <BoardTweaks board={activeBoard} editable={view.current} onChange={(update, note) => activeBoard && void change({ update: [{ id: activeBoard.id, ...update }] }, note)} />
   )
   const sidebarToggle = (
-    <IconButton label={sidebar ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'} onClick={() => setSidebar((s) => !s)}>
+    <IconButton label={sidebar ? t('Hide sidebar') : t('Show sidebar')} onClick={() => setSidebar((s) => !s)}>
       <PanelLeft size={15} />
     </IconButton>
   )
@@ -686,48 +689,48 @@ export function DesignViewer({
     {view.current && <CollabPresence projectId={view.projectId} docKey={`design:${artifactId}`} />}
     {view.locked && <ArtifactLockChip role={view.locked} kind="design" />}
     {!slides && !whiteboard && (
-      <IconButton label="Abspielen (⌘↩)" onClick={playFrom}>
+      <IconButton label={t('Play (⌘↩)')} onClick={playFrom}>
         <Play size={15} />
       </IconButton>
     )}
     <MenuButton
-      label="Darstellung"
+      label={t('View', undefined, 'display')}
       placement="bottom-end"
       width={230}
       className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
       items={
         whiteboard
           ? [
-              { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
+              { id: 'resolved', label: t('Show resolved comments'), icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
               { kind: 'separator' },
               downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!
             ]
           : [
-              { kind: 'label', label: 'Darstellung' },
+              { kind: 'label', label: t('View', undefined, 'display') },
               ...(pageLike
-                ? [{ id: 'page', label: 'Seite', description: 'Volle Breite und scrollbar, wie bei Claude', icon: <FileText size={14} />, checked: false, onSelect: () => leaveEditor(() => { setOpen(null); setOpenAt(null); setChoice('page') }) }]
+                ? [{ id: 'page', label: t('Page'), description: t('Full width and scrollable, like in Claude'), icon: <FileText size={14} />, checked: false, onSelect: () => leaveEditor(() => { setOpen(null); setOpenAt(null); setChoice('page') }) }]
                 : []),
-              { id: 'canvas', label: 'Leinwand', description: 'Boards einer Gruppe nebeneinander', icon: <LayoutGrid size={14} />, checked: !slides, disabled: !view.current, onSelect: () => slides && void change({ mode: 'canvas' }, 'Als Leinwand') },
-              { id: 'slides', label: 'Folien', description: 'Eins nach dem anderen, präsentierbar', icon: <Presentation size={14} />, checked: slides, disabled: !view.current, onSelect: () => !slides && void change({ mode: 'slides' }, 'Als Folien') },
+              { id: 'canvas', label: t('Canvas'), description: t('Boards of a group side by side'), icon: <LayoutGrid size={14} />, checked: !slides, disabled: !view.current, onSelect: () => slides && void change({ mode: 'canvas' }, t('As canvas')) },
+              { id: 'slides', label: t('Slides'), description: t('One after another, ready to present'), icon: <Presentation size={14} />, checked: slides, disabled: !view.current, onSelect: () => !slides && void change({ mode: 'slides' }, t('As slides')) },
               { kind: 'separator' },
-              { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
+              { id: 'resolved', label: t('Show resolved comments'), icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
               { kind: 'separator' },
               downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!,
               { kind: 'separator' },
-              { id: 'add', label: 'Board hinzufügen …', icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) },
+              { id: 'add', label: t('Add board …'), icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) },
               // Nur für eine einzelne Seite (z. B. ein als HTML gebautes Whiteboard), nicht für mehrseitige App-Designs
               ...(view.draft || view.manifest.boards.length === 1 ? [{
                 id: 'to-whiteboard',
-                label: 'In Whiteboard umwandeln',
-                description: 'Karten und Abschnitte der Seite als Notizen und Bereiche; die Seite bleibt in den früheren Versionen',
+                label: t('Convert to whiteboard'),
+                description: t('Cards and sections of the page become notes and sections; the page stays in earlier versions'),
                 icon: <Shapes size={14} />,
                 disabled: !view.current,
                 onSelect: () =>
                   void convertToWhiteboard(view).then((r) => {
                     if (r.current) setView(r.current)
-                    if (!r.view) return r.failed ? toast.error(r.reason ?? 'Umwandeln fehlgeschlagen') : toast.info(r.reason ?? 'Nicht umgewandelt')
+                    if (!r.view) return r.failed ? toast.error(r.reason ?? t('Conversion failed')) : toast.info(r.reason ?? t('Not converted'))
                     setView(r.view)
-                    toast.success('In ein Whiteboard umgewandelt')
+                    toast.success(t('Converted to a whiteboard'))
                   })
               }] : [])
             ]
@@ -741,7 +744,7 @@ export function DesignViewer({
     <span className="truncate px-1 text-[13px] font-medium text-ink">{view.title}</span>
   ) : (
     <MenuButton
-      label="Leinwand wählen"
+      label={t('Choose canvas')}
       width={240}
       items={() =>
         groups.map((g) => ({ id: pageKey(g.group), label: pageName(g.group), hint: String(g.boards.length), checked: g === pageGroup, onSelect: () => { setPage(pageKey(g.group)); setSel(null) } }))
@@ -772,19 +775,19 @@ export function DesignViewer({
         </div>
       )}
       {sidebar && (!openBoard || inPlace) && (
-        <aside className="flex w-[288px] flex-none flex-col border-r border-line-soft" aria-label="Boards">
+        <aside className="flex w-[288px] flex-none flex-col border-r border-line-soft" aria-label={t('Boards')}>
           <SideTabs
             tab={sideTab}
             onTab={setSideTab}
           />
           <div className="flex h-8 flex-none items-center pr-1.5 pl-3 text-[11.5px] text-faint">
             <span className="flex-1 truncate">
-              {whiteboard ? `Elemente · ${pageNotes.length}` : `${slides ? 'Folien' : 'Boards'} · ${boards.length}`}
-              {busy && ' · speichert …'}
-              {!view.current && ` · v${view.version}, nur ansehen`}
+              {whiteboard ? `${t('Elements')} · ${pageNotes.length}` : `${slides ? t('Slides') : t('Boards')} · ${boards.length}`}
+              {busy && ` · ${t('saving …')}`}
+              {!view.current && ` · ${t('v{version}, view only', { version: view.version })}`}
             </span>
             {view.current && !whiteboard && (
-              <IconButton label="Board hinzufügen" onClick={() => setDialog({ kind: 'add' })}>
+              <IconButton label={t('Add board')} onClick={() => setDialog({ kind: 'add' })}>
                 <Plus size={14} />
               </IconButton>
             )}
@@ -801,7 +804,7 @@ export function DesignViewer({
               ))}
               {sideTab === 'code' && <BoardCode key={`${activeBoard?.id}@${view.version}`} artifactId={artifactId} board={activeBoard} version={view.current ? undefined : view.version} />}
               {sideTab === 'tweaks' && (
-                <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Doppelklicke ein Board, um seine Anpassungen (Farben, Abstände und Schriften als Variablen) zu ändern.</p>
+                <p className="m-0 px-3 py-3 text-[12.5px] text-muted">{t('Double-click a board to change its tweaks (colors, spacing and fonts as variables).')}</p>
               )}
             </>
           )}
@@ -816,7 +819,7 @@ export function DesignViewer({
           boardsPanel={boardsList}
           leading={sidebarToggle}
           trailing={trailing}
-          backLabel={slides ? 'Folien' : pageName(openBoard.group)}
+          backLabel={slides ? t('Slides') : pageName(openBoard.group)}
           allBoards={boards}
           guard={leaveGuard}
           comments={comments.all}
@@ -951,7 +954,7 @@ export function DesignViewer({
               {
                 add: [{ name, group, html: blankBoard(name), width: addRef.width, height: addRef.height, after: (last ?? addRef).id }]
               },
-              `Leeres Board „${name}“ angelegt`,
+              t('Empty board “{name}” created', { name }),
               (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === (last ?? addRef).id) + 1]?.id ?? null
             )
           }}
@@ -962,7 +965,7 @@ export function DesignViewer({
           board={dialog.board}
           groups={groupNames}
           onClose={() => setDialog(null)}
-          onSave={(group) => void change({ update: [{ id: dialog.board.id, group }] }, group ? `Board „${dialog.board.name}“ nach „${group}“` : `Board „${dialog.board.name}“ nach „Allgemein“`)}
+          onSave={(group) => void change({ update: [{ id: dialog.board.id, group }] }, t('Board “{name}” moved to “{group}”', { name: dialog.board.name, group: group ?? t('General') }))}
         />
       )}
     </div>
@@ -970,19 +973,19 @@ export function DesignViewer({
 }
 
 function GroupField({ value, onChange, groups }: { value: string; onChange: (v: string) => void; groups: string[] }) {
-  return <Combobox value={value} onChange={onChange} suggestions={groups.map((g) => ({ value: g, label: g }))} label="Gruppe" placeholder="Ohne Gruppe" />
+  return <Combobox value={value} onChange={onChange} suggestions={groups.map((g) => ({ value: g, label: g }))} label={t('Group')} placeholder={t('No group')} />
 }
 
 function GroupDialog({ board, groups, onClose, onSave }: { board: DesignBoard; groups: string[]; onClose: () => void; onSave: (group: string | null) => void }) {
   const [group, setGroup] = useState(board.group ?? '')
   return (
     <Modal
-      title={`Gruppe für „${board.name}“`}
+      title={t('Group for “{name}”', { name: board.name })}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button
             variant="primary"
@@ -991,12 +994,12 @@ function GroupDialog({ board, groups, onClose, onSave }: { board: DesignBoard; g
               onClose()
             }}
           >
-            Speichern
+            {t('Save')}
           </Button>
         </>
       }
     >
-      <Field label="Gruppe" hint="Leer lassen für „ohne Gruppe“. Gruppen ordnen Seiten nach Themen, z. B. Onboarding oder Einstellungen.">
+      <Field label={t('Group')} hint={t('Leave empty for “no group”. Groups sort pages by topic, e.g. onboarding or settings.')}>
         <GroupField value={group} onChange={setGroup} groups={groups} />
       </Field>
     </Modal>
@@ -1005,7 +1008,7 @@ function GroupDialog({ board, groups, onClose, onSave }: { board: DesignBoard; g
 
 /** Neue Seite: geht als Auftrag an den Thread des Designs bzw. den Projekt-Chat – die Harness baut sie im Stil der übrigen. */
 const blankBoard = (name: string) =>
-  `<!DOCTYPE html>\n<html lang="de"><head><meta charset="utf-8"><title>${name.replace(/[<&]/g, '')}</title><style>body{margin:0;font:16px/1.5 -apple-system,system-ui,sans-serif}</style></head><body></body></html>\n`
+  `<!DOCTYPE html>\n<html lang="${getLocale()}"><head><meta charset="utf-8"><title>${name.replace(/[<&]/g, '')}</title><style>body{margin:0;font:16px/1.5 -apple-system,system-ui,sans-serif}</style></head><body></body></html>\n`
 
 function AddBoardDialog({
   artifactId,
@@ -1029,7 +1032,7 @@ function AddBoardDialog({
     try {
       const c = await invoke('hub.design.requestBoard', artifactId, { name, group: group.trim() || null, brief })
       if (c.error) toast.error(c.error)
-      else toast.success(`Auftrag für „${name.trim()}“ ist unterwegs`)
+      else toast.success(t('Request for “{name}” is on its way', { name: name.trim() }))
       onClose()
     } catch (e) {
       toast.error(friendlyError(e))
@@ -1039,13 +1042,13 @@ function AddBoardDialog({
   }
   return (
     <Modal
-      title="Seite hinzufügen"
+      title={t('Add page')}
       onClose={onClose}
       width={520}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button
             disabled={!name.trim() || busy}
@@ -1054,24 +1057,24 @@ function AddBoardDialog({
               onClose()
             }}
           >
-            Leer anlegen
+            {t('Create empty')}
           </Button>
           <Button variant="primary" disabled={!name.trim() || !brief.trim() || busy} onClick={() => void send()}>
-            Von der Harness bauen lassen
+            {t('Let the harness build it')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        <p className="text-[13px] text-muted">„Leer anlegen“ legt die Seite sofort an. „Von der Harness bauen lassen“ schickt den Auftrag an den Thread, der das Design gebaut hat (sonst in den Projekt-Chat) – die Seite entsteht im selben Stil.</p>
-        <Field label="Name">
-          <input autoFocus className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Registrierung" />
+        <p className="text-[13px] text-muted">{t('“Create empty” creates the page right away. “Let the harness build it” sends the request to the thread that built the design (otherwise to the project chat); the page is made in the same style.')}</p>
+        <Field label={t('Name')}>
+          <input autoFocus className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. Sign-up')} />
         </Field>
-        <Field label="Gruppe">
+        <Field label={t('Group')}>
           <GroupField value={group} onChange={setGroup} groups={groups} />
         </Field>
-        <Field label="Was soll drauf?">
-          <textarea className={textareaCls} rows={4} maxLength={3500} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Inhalt, Zweck, Besonderheiten …" />
+        <Field label={t('What should be on it?')}>
+          <textarea className={textareaCls} rows={4} maxLength={3500} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={t('Content, purpose, specifics …')} />
         </Field>
       </div>
     </Modal>

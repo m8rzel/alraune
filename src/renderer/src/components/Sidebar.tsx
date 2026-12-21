@@ -2,6 +2,7 @@
 // „Chats“ (ohne Projekt) und „Letzte Elemente“ (Projekte und zuletzt geöffnete Artefakte gemischt, einklappbar), Kontozeile mit Kontomenü.
 // Docs und geplante Aufgaben stehen nicht mehr hier: beide sind Teil der Bibliothek.
 import { useRef, useState, type ReactNode } from 'react'
+import { t, tn } from '@shared/i18n'
 import {
   Download,
   ChevronDown,
@@ -80,7 +81,7 @@ function SharedCount() {
   const n = sync.ready ? (list.data?.length ?? 0) + (waiting.data?.length ?? 0) : 0
   if (!n) return null
   return (
-    <span className="ml-auto text-[12px] text-muted tabular-nums" aria-label={`${n} mit dir geteilt`}>
+    <span className="ml-auto text-[12px] text-muted tabular-nums" aria-label={t('{count} shared with you', { count: n })}>
       {n > 99 ? '99+' : n}
     </span>
   )
@@ -90,18 +91,18 @@ function SharedCount() {
 function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
   if (a.needsYou)
     return (
-      <span title={`${a.needsYou} Thread(s) brauchen dich`} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-wait px-1 text-[11px] leading-none font-semibold text-wait-fg tabular-nums">
+      <span title={tn(a.needsYou, '{count} thread needs you', '{count} threads need you')} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-wait px-1 text-[11px] leading-none font-semibold text-wait-fg tabular-nums">
         {a.needsYou > 99 ? '99+' : a.needsYou}
       </span>
     )
   if (a.running || a.coordinatorBusy)
     return (
-      <span title={a.running ? `Läuft · ${a.running} Thread(s)` : 'Koordinator arbeitet'} className="relative flex h-[7px] w-[7px] flex-none">
+      <span title={a.running ? tn(a.running, 'Running · {count} thread', 'Running · {count} threads') : t('Coordinator is working')} className="relative flex h-[7px] w-[7px] flex-none">
         <span className="absolute inset-0 animate-ping rounded-full bg-[#2F6FEB] opacity-40" />
         <span className="relative h-[7px] w-[7px] rounded-full bg-[#2F6FEB]" />
       </span>
     )
-  if (p.lockedByDevice) return <span title={`Läuft auf ${p.lockedByDevice}`} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />
+  if (p.lockedByDevice) return <span title={t('Running on {device}', { device: p.lockedByDevice })} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />
   return null
 }
 
@@ -118,7 +119,7 @@ function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; h
       className={cx(row, active && rowActive, (menuOpen || ctx.open) && 'bg-hover')}
       role="button"
       tabIndex={0}
-      aria-label={`Projekt ${p.name}`}
+      aria-label={t('Project {name}', { name: p.name })}
       title={hotkey ? `${p.name} (${hotkey})` : undefined}
       onClick={() => s.openProject(p.id)}
       onKeyDown={(e) => e.key === 'Enter' && s.openProject(p.id)}
@@ -132,11 +133,11 @@ function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; h
       {/* Abgleich-Fortschritt bleibt beim Überfahren stehen (sein Tooltip nennt die Zahlen) */}
       <ProjectSyncProgress projectId={p.id} />
       <span className={cx('flex items-center', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
-        {unread && !a.needsYou && !a.running ? <span title="Ungelesen" className="h-2 w-2 rounded-full bg-info" /> : <StatusDot p={p} a={a} />}
+        {unread && !a.needsYou && !a.running ? <span title={t('Unread')} className="h-2 w-2 rounded-full bg-info" /> : <StatusDot p={p} a={a} />}
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
         <MenuButton
-          label="Weitere Optionen"
+          label={t('More options')}
           items={items}
           width={250}
           onOpenChange={setMenuOpen}
@@ -162,13 +163,13 @@ function ArtifactRow({ r, pinned }: { r: LibraryRef; pinned: boolean }) {
     else s.openArtifact(r.key)
   }
   const items = (): MenuEntry[] => [
-    { label: 'Öffnen', icon: <Shapes size={15} />, onSelect: open },
+    { label: t('Open'), icon: <Shapes size={15} />, onSelect: open },
     {
-      label: pinned ? 'Von der Seitenleiste lösen' : 'An die Seitenleiste anpinnen',
+      label: pinned ? t('Unpin from sidebar') : t('Pin to sidebar'),
       icon: pinned ? <PinOff size={15} /> : <Pin size={15} />,
       onSelect: () => setPins(togglePinned(pins, { key: r.key, title: r.title, projectId: r.projectId, type: r.type }, new Date().toISOString()))
     },
-    { label: 'In der Bibliothek zeigen', icon: <Library size={15} />, onSelect: () => s.go('library') }
+    { label: t('Show in library'), icon: <Library size={15} />, onSelect: () => s.go('library') }
   ]
   const ctx = useContextMenu(items, 240)
   return (
@@ -176,7 +177,7 @@ function ArtifactRow({ r, pinned }: { r: LibraryRef; pinned: boolean }) {
       className={cx(row, (menuOpen || ctx.open) && 'bg-hover')}
       role="button"
       tabIndex={0}
-      aria-label={`Artefakt ${r.title}`}
+      aria-label={t('Artifact {title}', { title: r.title })}
       title={r.title}
       onClick={open}
       onKeyDown={(e) => e.key === 'Enter' && open()}
@@ -190,7 +191,7 @@ function ArtifactRow({ r, pinned }: { r: LibraryRef; pinned: boolean }) {
         <Shapes size={13} />
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
-        <MenuButton label="Weitere Optionen" items={items} width={240} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
+        <MenuButton label={t('More options')} items={items} width={240} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
           <MoreHorizontal size={15} />
         </MenuButton>
       </span>
@@ -219,16 +220,16 @@ function Group({ id, label, children, count }: { id: string; label: string; chil
 }
 
 /** Chat ohne Projekt: Klick öffnet, „···“ bei Hover (und Rechtsklick) mit Verschieben und Löschen wie bei claude.ai. */
-function ChatRow({ t, active, rowRef }: { t: Thread; active: boolean; rowRef: (el: HTMLElement | null) => void }) {
+function ChatRow({ t: thread, active, rowRef }: { t: Thread; active: boolean; rowRef: (el: HTMLElement | null) => void }) {
   const s = useStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [moving, setMoving] = useState(false)
-  // Einzeln geteilte Chats liegen in ihrer eigenen Hülle (t.projectId), erscheinen aber hier
-  const open = () => s.openThread(t.projectId, t.id, t.title)
+  // Einzeln geteilte Chats liegen in ihrer eigenen Hülle (thread.projectId), erscheinen aber hier
+  const open = () => s.openThread(thread.projectId, thread.id, thread.title)
   const items = (): MenuEntry[] => [
-    { label: 'In ein Projekt verschieben', icon: <FolderInput size={15} />, onSelect: () => setMoving(true) },
+    { label: t('Move to a project'), icon: <FolderInput size={15} />, onSelect: () => setMoving(true) },
     { kind: 'separator' },
-    { label: 'Löschen', icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteThread(t, s) }
+    { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteThread(thread, s) }
   ]
   const ctx = useContextMenu(items, 240)
   return (
@@ -237,28 +238,28 @@ function ChatRow({ t, active, rowRef }: { t: Thread; active: boolean; rowRef: (e
       className={cx(row, active && rowActive, (menuOpen || ctx.open) && !active && 'bg-hover')}
       role="button"
       tabIndex={0}
-      aria-label={`Chat ${t.title}`}
-      title={t.title}
+      aria-label={t('Chat {title}', { title: thread.title })}
+      title={thread.title}
       onClick={open}
       onKeyDown={(e) => e.key === 'Enter' && open()}
       onContextMenu={ctx.onContextMenu}
     >
-      <HarnessLogo harness={t.harness} size={18} />
-      <span className="min-w-0 flex-1 truncate">{t.title}</span>
+      <HarnessLogo harness={thread.harness} size={18} />
+      <span className="min-w-0 flex-1 truncate">{thread.title}</span>
       <span className={cx('flex items-center gap-1.5', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
-        {t.status === 'running' && <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-accent" aria-label="läuft" />}
-        {t.status === 'needs_you' && <span className="h-1.5 w-1.5 flex-none rounded-full bg-[#D97706]" aria-label="wartet auf dich" />}
-        {t.lockedByDevice && <span title={`Läuft auf ${t.lockedByDevice}`} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />}
+        {thread.status === 'running' && <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-accent" aria-label={t('running')} />}
+        {thread.status === 'needs_you' && <span className="h-1.5 w-1.5 flex-none rounded-full bg-[#D97706]" aria-label={t('waiting for you')} />}
+        {thread.lockedByDevice && <span title={t('Running on {device}', { device: thread.lockedByDevice })} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />}
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
-        <MenuButton label="Weitere Optionen" items={items} width={240} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
+        <MenuButton label={t('More options')} items={items} width={240} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
           <MoreHorizontal size={15} />
         </MenuButton>
       </span>
       {ctx.element}
       {moving && (
         <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-          <MoveThreadDialog thread={t} onClose={() => setMoving(false)} />
+          <MoveThreadDialog thread={thread} onClose={() => setMoving(false)} />
         </span>
       )}
     </div>
@@ -275,13 +276,13 @@ function ChatsGroup() {
   )
   // Reihenfolge = letzte echte Aktivität (Nachricht, Lauf); Öffnen sortiert nicht um, unter der Maus wird nicht umsortiert
   const list = [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
-  const { ordered, listProps, itemRef } = useStableOrder(list, (t) => t.id)
+  const { ordered, listProps, itemRef } = useStableOrder(list, (th) => th.id)
   return (
-    <Group id="chats" label="Chats" count={threads.data?.length ?? 0}>
+    <Group id="chats" label={t('Chats')} count={threads.data?.length ?? 0}>
       <div className="flex flex-col gap-px" {...listProps}>
-      {ordered.map((t) => {
-        const active = s.view === 'project' && s.projectId === t.projectId && s.threadId === t.id
-        return <ChatRow key={t.id} t={t} active={active} rowRef={itemRef(t.id)} />
+      {ordered.map((th) => {
+        const active = s.view === 'project' && s.projectId === th.projectId && s.threadId === th.id
+        return <ChatRow key={th.id} t={th} active={active} rowRef={itemRef(th.id)} />
       })}
       </div>
     </Group>
@@ -291,8 +292,8 @@ function ChatsGroup() {
 /** Menü am Plus neben „Deine Bibliothek“: die Arten aus „Etwas Neues erstellen“ – Klick setzt die Pille ins Eingabefeld der
  * Startseite (mit dem aktuellen Projekt vorgewählt), wie die Kachel in der Bibliothek. Doc-Vorlagen: unter der Pille „Dokumente“. */
 function createItems(s: ReturnType<typeof useStore>): MenuEntry[] {
-  return createTileEntries((t) => {
-    setPref(PREF.homeDraftTag, t.id)
+  return createTileEntries((tile) => {
+    setPref(PREF.homeDraftTag, tile.id)
     s.go('home')
   })
 }
@@ -304,50 +305,50 @@ function AccountRow() {
   const connected = (harness.data ?? []).filter((h) => h.status === 'connected')
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const name = account.data?.fullName ?? account.data?.userName ?? s.info?.deviceName ?? 'Du'
+  const name = account.data?.fullName ?? account.data?.userName ?? s.info?.deviceName ?? t('You')
   // Nichts angemeldet: Hinweis statt „0 Abos“, Klick führt zu Einstellungen → Harnesses (dort „Verbinden“)
   const none = !!harness.data && connected.length === 0
-  const plan = none ? 'Kein Abo verbunden – verbinden' : connected.length === 1 ? (connected[0].plan ?? connected[0].label) : `${connected.length} Abos`
+  const plan = none ? t('No subscription connected – connect') : connected.length === 1 ? (connected[0].plan ?? connected[0].label) : t('{count} subscriptions', { count: connected.length })
   const update = useUpdateState()
   const items: MenuEntry[] = [
     { kind: 'label', label: account.data ? `${name} · ${s.info?.deviceName ?? ''}` : name },
-    ...(none ? [{ label: 'Abos verbinden', description: 'Claude, Codex, Gemini … anmelden', icon: <Plug size={15} />, onSelect: () => s.openSettings('harness') } as MenuEntry] : []),
-    { label: 'Einstellungen', icon: <Settings size={15} />, shortcut: keysOf('settings'), onSelect: () => s.openSettings('general') },
-    { label: 'Nutzung', description: 'Abos und Füllstände', icon: <Gauge size={15} />, onSelect: () => s.openSettings('usage') },
+    ...(none ? [{ label: t('Connect subscriptions'), description: t('Sign in to Claude, Codex, Gemini …'), icon: <Plug size={15} />, onSelect: () => s.openSettings('harness') } as MenuEntry] : []),
+    { label: t('Settings'), icon: <Settings size={15} />, shortcut: keysOf('settings'), onSelect: () => s.openSettings('general') },
+    { label: t('Usage'), description: t('Subscriptions and usage levels'), icon: <Gauge size={15} />, onSelect: () => s.openSettings('usage') },
     update?.status === 'ready'
-      ? { label: `Neu starten für ${update.version}`, description: 'Update ist geladen', icon: <Download size={15} />, onSelect: () => void act('update.install') }
+      ? { label: t('Restart for {version}', { version: update.version }), description: t('Update is downloaded'), icon: <Download size={15} />, onSelect: () => void act('update.install') }
       : {
-          label: 'Nach Updates suchen',
-          description: update ? `Version ${update.current}` : undefined,
+          label: t('Check for updates'),
+          description: update ? t('Version {version}', { version: update.current }) : undefined,
           icon: <Download size={15} />,
           onSelect: () => {
             s.openSettings('general')
-            toast.info('Suche nach Updates …')
+            toast.info(t('Checking for updates …'))
             void act('update.check').then((r) => r && toastUpdateResult(r))
           }
         },
     {
-      label: 'Hilfe',
+      label: t('Help'),
       icon: <CircleHelp size={15} />,
       submenu: [
-        { label: 'Tastaturkürzel', icon: <Keyboard size={15} />, shortcut: keysOf('help'), onSelect: () => s.setDialog({ kind: 'shortcuts' }) },
+        { label: t('Keyboard shortcuts'), icon: <Keyboard size={15} />, shortcut: keysOf('help'), onSelect: () => s.setDialog({ kind: 'shortcuts' }) },
         {
-          label: 'Datenordner im Finder',
+          label: t('Data folder in Finder'),
           icon: <FolderOpen size={15} />,
-          onSelect: () => s.info && void invoke('ui.openFolder', s.info.dataDir).then((ok) => !ok && toast.error('Datenordner nicht gefunden'))
+          onSelect: () => s.info && void invoke('ui.openFolder', s.info.dataDir).then((ok) => !ok && toast.error(t('Data folder not found')))
         },
-        { label: `Über ${PRODUCT_NAME}`, icon: <Info size={15} />, onSelect: () => s.setDialog({ kind: 'about' }) }
+        { label: t('About {product}', { product: PRODUCT_NAME }), icon: <Info size={15} />, onSelect: () => s.setDialog({ kind: 'about' }) }
       ]
     },
     { kind: 'separator' },
-    { label: 'Geräte', icon: <Monitor size={15} />, onSelect: () => s.openSettings('devices') }
+    { label: t('Devices'), icon: <Monitor size={15} />, onSelect: () => s.openSettings('devices') }
   ]
   const close = () => setOpen(false)
   return (
     <div className="flex flex-none items-center gap-1 border-t border-line px-2 py-2">
       <button
         ref={btn}
-        aria-label="Kontomenü"
+        aria-label={t('Account menu')}
         aria-haspopup="menu"
         aria-expanded={open}
         className={cx('flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-hover', open && 'bg-hover')}
@@ -360,10 +361,10 @@ function AccountRow() {
         </span>
         <ChevronDown size={14} className="flex-none text-muted" />
       </button>
-      <button aria-label="Geräte" title="Geräte" className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink" onClick={() => s.openSettings('devices')}>
+      <button aria-label={t('Devices')} title={t('Devices')} className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink" onClick={() => s.openSettings('devices')}>
         <Monitor size={16} strokeWidth={1.8} />
       </button>
-      {open && btn.current && <Menu items={withClose(items, close)} anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={close} placement="top-start" width={260} label="Kontomenü" />}
+      {open && btn.current && <Menu items={withClose(items, close)} anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={close} placement="top-start" width={260} label={t('Account menu')} />}
     </div>
   )
 }
@@ -376,7 +377,7 @@ function OfflineNotice() {
       <div className="flex items-start gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-2 text-xs leading-snug text-muted">
         <WifiOff size={14} className="mt-[1px] flex-none text-ink" />
         <span>
-          <b className="font-medium text-ink">Offline</b> – Chats mit Harnesses brauchen Netz. Bibliothek, Docs und Dateien gehen weiter.
+          <b className="font-medium text-ink">{t('Offline')}</b> {t('– Chats with harnesses need a network. Library, docs and files keep working.')}
         </span>
       </div>
     </div>
@@ -394,19 +395,19 @@ function SubscriptionsToday() {
     <div className="flex-none px-3 pt-2 pb-1">
       <button
         onClick={() => s.openSettings('usage')}
-        aria-label="Abos heute – Nutzung öffnen"
+        aria-label={t('Subscriptions today – open usage')}
         data-testid="subscriptions-today"
         className="flex w-full flex-col gap-1.5 rounded-[10px] border border-line bg-surface px-2.5 py-2 text-left hover:bg-hover"
       >
         <span className="flex text-xs font-semibold text-ink">
-          Abos heute<span className="ml-auto font-normal text-muted">{connected.length} aktiv</span>
+          {t('Subscriptions today')}<span className="ml-auto font-normal text-muted">{t('{count} active', { count: connected.length })}</span>
         </span>
         {connected.slice(0, 4).map((h) => {
           const q = quotas.data?.find((x) => x.harness === h.id)
           const pct = quotaPercent(q)
           const color = quotaColor(pct, 'var(--c-line3)')
           return (
-            <span key={h.id} className="flex items-center gap-1.5 text-xs text-text2" title={pct === null ? 'Füllstand unbekannt' : `${Math.round(pct)} % genutzt`}>
+            <span key={h.id} className="flex items-center gap-1.5 text-xs text-text2" title={pct === null ? t('Usage level unknown') : t('{percent} % used', { percent: Math.round(pct) })}>
               <span className="w-[86px] truncate">{h.plan ?? h.label}</span>
               <span className="h-1 flex-1 overflow-hidden rounded-sm bg-line">
                 <span className="block h-full rounded-sm" style={{ width: pct === null ? '0%' : `${Math.max(3, Math.round(pct))}%`, background: color }} />
@@ -453,7 +454,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
 
   return (
     <nav
-      aria-label="Navigation"
+      aria-label={t('Navigation')}
       data-sidebar-peek={overlay || undefined}
       className={cx(
         'flex h-full flex-none flex-col border-r border-line bg-sidebar',
@@ -466,7 +467,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
     >
       {!overlay && <ResizeHandle
         panel="left"
-        label="Breite der Seitenleiste"
+        label={t('Sidebar width')}
         width={width}
         min={SIDEBAR_WIDTH.min}
         max={SIDEBAR_WIDTH.max}
@@ -481,19 +482,19 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
           Ziehfläche oben und Kontozeile unten */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         <div className="flex flex-col gap-px px-2 py-1">
-          <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label="Neu" active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
-          <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
-          <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label="Projekte" active={s.view === 'projects'} onClick={() => s.go('projects')} />
+          <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label={t('New')} active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
+          <NavItem icon={<Search size={16} strokeWidth={1.8} />} label={t('Search')} onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
+          <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label={t('Projects')} active={s.view === 'projects'} onClick={() => s.go('projects')} />
           {/* immer da: „Aus Link übernehmen“ geht auch ohne Konto; die Liste selbst erst mit Speicherort und Schlüssel */}
-          <NavItem icon={<Users size={16} strokeWidth={1.8} />} label="Mit mir geteilt" active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
+          <NavItem icon={<Users size={16} strokeWidth={1.8} />} label={t('Shared with me')} active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
           <NavItem
             icon={<Library size={16} strokeWidth={1.8} />}
-            label="Deine Bibliothek"
+            label={t('Your library')}
             active={s.view === 'library'}
             onClick={() => s.go('library')}
             extra={
               <span className="-my-1 ml-auto hidden group-hover:flex" onClick={(e) => e.stopPropagation()}>
-                <MenuButton label="Etwas Neues erstellen" items={libItems} width={240} className="flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
+                <MenuButton label={t('Create something new')} items={libItems} width={240} className="flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
                   <Plus size={14} />
                 </MenuButton>
               </span>
@@ -502,7 +503,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         </div>
 
         <InterruptedNotice />
-        <Group id="pinned" label="Angepinnt" count={pinned.length + pinnedArts.length}>
+        <Group id="pinned" label={t('Pinned')} count={pinned.length + pinnedArts.length}>
           {pinned.map((p, i) => (
             <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} />
           ))}
@@ -511,7 +512,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
           ))}
         </Group>
         <ChatsGroup />
-        <Group id="recent" label="Letzte Elemente" count={recentMixed.length}>
+        <Group id="recent" label={t('Recent items')} count={recentMixed.length}>
           <div className="flex flex-col gap-px" {...recentStable.listProps}>
             {recentStable.ordered.map((m) =>
               m.kind === 'project' ? (
@@ -528,15 +529,15 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
           {recent.length > 12 && (
             <button className={cx(row, 'text-muted')} onClick={() => s.go('projects')}>
               <span className="w-[18px]" />
-              Alle Projekte
+              {t('All projects')}
             </button>
           )}
         </Group>
         {s.projects.length === 0 && (
           <div className="px-4 pt-4 text-[13px] leading-normal text-muted">
-            Noch keine Projekte.{' '}
+            {t('No projects yet.')}{' '}
             <button className="text-ink underline decoration-line3 underline-offset-2 hover:decoration-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
-              Erstes Projekt anlegen
+              {t('Create first project')}
             </button>
           </div>
         )}

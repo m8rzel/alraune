@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '@shared/i18n'
 import { Check, ShieldQuestion } from 'lucide-react'
 import { SENSITIVE_ITEMS } from '@shared/api/phase2'
 import type { Decision } from '@shared/types'
@@ -48,7 +49,7 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
             )}
           >
             {o.label}
-            {o.recommended ? ' · empfohlen' : ''}
+            {o.recommended ? t(' · recommended') : ''}
           </button>
         ))}
       </div>
@@ -62,17 +63,17 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
       <div className="flex items-start gap-2 text-[14px] font-medium">
         {decision.kind === 'permission' && <ShieldQuestion size={16} className="mt-0.5 flex-none text-[#7A5B12]" />}
         <span className="flex-1">
-          {decision.kind === 'permission' && <span className="mr-1 text-[#7A5B12]">Rechte-Anfrage:</span>}
+          {decision.kind === 'permission' && <span className="mr-1 text-[#7A5B12]">{t('Permission request:')}</span>}
           {decision.question}
         </span>
-        {!open && <span className="flex-none text-xs font-normal text-muted">{decision.status === 'cancelled' ? 'Abgebrochen' : 'Beantwortet'}</span>}
+        {!open && <span className="flex-none text-xs font-normal text-muted">{decision.status === 'cancelled' ? t('Cancelled') : t('Answered')}</span>}
       </div>
       {decision.recommendation && open && <span className="text-[13px] leading-normal text-muted">{decision.recommendation}</span>}
       {sensitive && open && (
         <span className="text-[12.5px] text-muted">
-          Heikel: {sensitive.label} ·{' '}
+          {t('Sensitive: {item}', { item: t(sensitive.label) })} ·{' '}
           <button className="underline decoration-line3 underline-offset-2 hover:text-ink" onClick={() => s.openSettings('permissions')}>
-            in den Einstellungen abschaltbar
+            {t('can be turned off in Settings')}
           </button>
         </span>
       )}
@@ -97,9 +98,9 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex w-full items-center">
                 <b className="font-medium">{o.label}</b>
-                {o.recommended && open && <span className="ml-auto text-[11px] text-muted">Empfohlen</span>}
-                {sending === o.id && <span className="ml-auto text-[11px] text-muted">Sende …</span>}
-                {isChosen && <span className="ml-auto text-[11px] text-muted">Gewählt</span>}
+                {o.recommended && open && <span className="ml-auto text-[11px] text-muted">{t('Recommended')}</span>}
+                {sending === o.id && <span className="ml-auto text-[11px] text-muted">{t('Sending …')}</span>}
+                {isChosen && <span className="ml-auto text-[11px] text-muted">{t('Chosen')}</span>}
               </span>
               {o.description && <span className="text-[13px] text-muted">{o.description}</span>}
             </span>
@@ -109,7 +110,7 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
       {open ? (
         free === null ? (
           <button className="self-start text-xs text-muted underline decoration-line3 underline-offset-2 hover:text-ink" onClick={() => setFree('')}>
-            Eigene Antwort
+            {t('Your own answer')}
           </button>
         ) : (
           <form
@@ -119,15 +120,15 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
               if (free.trim()) void answer(free.trim())
             }}
           >
-            <input autoFocus className="h-8 flex-1 rounded-lg border border-line2 bg-surface px-2.5 text-[13px] outline-none focus:border-line3" value={free} onChange={(e) => setFree(e.target.value)} placeholder="Antwort in eigenen Worten" />
-            <button className="h-8 rounded-lg bg-ink px-3 text-xs font-medium text-surface">Antworten</button>
+            <input autoFocus className="h-8 flex-1 rounded-lg border border-line2 bg-surface px-2.5 text-[13px] outline-none focus:border-line3" value={free} onChange={(e) => setFree(e.target.value)} placeholder={t('Answer in your own words')} />
+            <button className="h-8 rounded-lg bg-ink px-3 text-xs font-medium text-surface">{t('Answer')}</button>
           </form>
         )
       ) : decision.status === 'cancelled' ? (
-        <span className="text-[13px] text-muted">Ohne Antwort geschlossen – der Lauf, der darauf wartete, ist beendet.</span>
+        <span className="text-[13px] text-muted">{t('Closed without an answer – the run that was waiting for it has ended.')}</span>
       ) : chosenIdx === -1 ? (
         <span className="text-[13px] text-text2">
-          Eigene Antwort: <b className="font-medium">{decision.answer ?? '–'}</b>
+          {t('Your own answer:')} <b className="font-medium">{decision.answer ?? '–'}</b>
         </span>
       ) : null}
     </div>

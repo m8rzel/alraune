@@ -214,7 +214,7 @@ describe('OIDC-Anmeldung', () => {
     expect((await callback(h, r.callbackPath, null)).statusCode).toBe(400)
     const p = await poll(h, r.poll)
     expect(p.statusCode).toBe(401)
-    expect(p.json().error).toMatch(/anderen Browser/)
+    expect(p.json().error).toMatch(/different browser/)
   })
 
   it('Bestätigen ohne Cookie oder mit falschem Bestätigungswert klappt nicht; Abbrechen beendet', async () => {
@@ -227,7 +227,7 @@ describe('OIDC-Anmeldung', () => {
     expect((await confirm(h, cb.body, r.browser.cookie, null, 'no')).statusCode).toBe(200)
     const p = await poll(h, r.poll)
     expect(p.statusCode).toBe(401)
-    expect(p.json().error).toMatch(/abgebrochen/)
+    expect(p.json().error).toMatch(/canceled/)
   })
 
   it('untergeschobener Link: nur „App anmelden“ klicken (ohne Code) gibt nichts frei', async () => {
@@ -236,7 +236,7 @@ describe('OIDC-Anmeldung', () => {
     const cb = await callback(h, attacker.callbackPath, attacker.browser.cookie)
     const click = await confirm(h, cb.body, attacker.browser.cookie, null)
     expect(click.statusCode).toBe(400)
-    expect(click.body).toMatch(/Code stimmt nicht/)
+    expect(click.body).toMatch(/Incorrect code/)
     expect((await poll(h, attacker.poll)).json()).toEqual({ status: 'pending' })
     expect(await h.store.findAccountByEmail('opfer@firma.de')).toBeNull()
   })
@@ -247,17 +247,17 @@ describe('OIDC-Anmeldung', () => {
     for (let i = 1; i < OIDC_MAX_CODE_ATTEMPTS; i++) {
       const res = await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))
       expect(res.statusCode).toBe(400)
-      expect(res.body).toContain(`Noch ${OIDC_MAX_CODE_ATTEMPTS - i}`)
+      expect(res.body).toContain(`${OIDC_MAX_CODE_ATTEMPTS - i} attempt`)
       expect((await poll(h, r.poll)).json()).toEqual({ status: 'pending' })
     }
     const last = await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))
     expect(last.statusCode).toBe(400)
-    expect(last.body).toMatch(/zu oft/)
+    expect(last.body).toMatch(/too many times/)
     // auch der richtige Code hilft jetzt nicht mehr
     expect((await confirm(h, cb.body, r.browser.cookie, r.userCode)).statusCode).toBe(400)
     const p = await poll(h, r.poll)
     expect(p.statusCode).toBe(401)
-    expect(p.json().error).toMatch(/zu oft/)
+    expect(p.json().error).toMatch(/too many times/)
   })
 
   it('Code-Eingabe ist unempfindlich gegen Klein­schreibung, Leerzeichen und fehlenden Bindestrich', async () => {
@@ -284,18 +284,18 @@ describe('OIDC-Anmeldung', () => {
   })
 
   const rejected: [string, () => void, RegExp][] = [
-    ['gefälschte Signatur', () => void (idp.tamper = true), /ungültig/],
-    ['fremder Schlüssel', () => void (idp.signWith = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey), /ungültig/],
-    ['alg none', () => void (idp.header = { alg: 'none' }), /ungültig/],
-    ['HS256', () => void (idp.header = { alg: 'HS256' }), /ungültig/],
-    ['falscher Aussteller', () => void (idp.claims = { iss: 'https://evil.example' }), /ungültig/],
-    ['falsche Zielgruppe', () => void (idp.claims = { aud: 'anderer-client' }), /ungültig/],
-    ['mehrere Zielgruppen ohne azp', () => void (idp.claims = { aud: [CLIENT_ID, 'x'] }), /ungültig/],
-    ['abgelaufen', () => void (idp.claims = { exp: Math.floor(clock.t / 1000) - 120 }), /ungültig/],
-    ['falsche nonce', () => void (idp.claims = { nonce: 'fremd' }), /ungültig/],
-    ['unbekannte kid', () => void (idp.header = { kid: 'k2' }), /ungültig/],
-    ['E-Mail nicht bestätigt', () => void (idp.claims = { email_verified: false }), /nicht bestätigt/],
-    ['ohne E-Mail', () => void (idp.claims = { email: undefined }), /keine E-Mail/],
+    ['gefälschte Signatur', () => void (idp.tamper = true), /invalid/],
+    ['fremder Schlüssel', () => void (idp.signWith = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey), /invalid/],
+    ['alg none', () => void (idp.header = { alg: 'none' }), /invalid/],
+    ['HS256', () => void (idp.header = { alg: 'HS256' }), /invalid/],
+    ['falscher Aussteller', () => void (idp.claims = { iss: 'https://evil.example' }), /invalid/],
+    ['falsche Zielgruppe', () => void (idp.claims = { aud: 'anderer-client' }), /invalid/],
+    ['mehrere Zielgruppen ohne azp', () => void (idp.claims = { aud: [CLIENT_ID, 'x'] }), /invalid/],
+    ['abgelaufen', () => void (idp.claims = { exp: Math.floor(clock.t / 1000) - 120 }), /invalid/],
+    ['falsche nonce', () => void (idp.claims = { nonce: 'fremd' }), /invalid/],
+    ['unbekannte kid', () => void (idp.header = { kid: 'k2' }), /invalid/],
+    ['E-Mail nicht bestätigt', () => void (idp.claims = { email_verified: false }), /not verified/],
+    ['ohne E-Mail', () => void (idp.claims = { email: undefined }), /does not provide an email/],
   ]
   for (const [name, setup, msg] of rejected) {
     it(`abgelehnt: ${name}`, async () => {
@@ -314,7 +314,7 @@ describe('OIDC-Anmeldung', () => {
     const r = await throughProvider(h, idp, 'eve@andere.de')
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     expect(cb.statusCode).toBe(400)
-    expect((await poll(h, r.poll)).json().error).toMatch(/nicht zugelassen/)
+    expect((await poll(h, r.poll)).json().error).toMatch(/not allowed/)
     expect(await h.store.findAccountByEmail('eve@andere.de')).toBeNull()
   })
 
@@ -350,7 +350,7 @@ describe('OIDC-Konfiguration', () => {
     expect(() => parseOidcConfig({ ...base, OIDC_ALLOWED_DOMAINS: ' , ' }, 'https://s')).toThrow(/OIDC_ALLOWED_DOMAINS/)
     expect(parseOidcConfig({ ...base, OIDC_ALLOWED_DOMAINS: 'firma.de' }, 'https://s')).toMatchObject({ trustUnverifiedEmail: true, allowedDomains: ['firma.de'] })
     // der Serverstart bricht mit dieser Meldung ab (loadConfig wirft)
-    expect(() => loadConfig({ ...base, PUBLIC_URL: 'https://s.example' })).toThrow(/OIDC_TRUST_UNVERIFIED_EMAIL=true braucht OIDC_ALLOWED_DOMAINS/)
+    expect(() => loadConfig({ ...base, PUBLIC_URL: 'https://s.example' })).toThrow(/OIDC_TRUST_UNVERIFIED_EMAIL=true requires OIDC_ALLOWED_DOMAINS/)
   })
 
   it('verlangt https, Client-ID und PUBLIC_URL', () => {
@@ -411,7 +411,7 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     for (let i = 0; i < OIDC_MAX_CODE_ATTEMPTS - 1; i++) await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))
     await restart()
-    expect((await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))).body).toMatch(/zu oft/)
+    expect((await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))).body).toMatch(/too many times/)
     expect((await poll(h, r.poll)).statusCode).toBe(401)
   })
 
@@ -425,7 +425,7 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     expect(await h.store.countOidcFlows(0)).toBe(0)
     const start = await h.app.inject({ method: 'GET', url: b.url.slice(PUBLIC_URL.length) })
     expect(start.statusCode).toBe(400)
-    expect(start.body).toMatch(/abgelaufen oder unbekannt/)
+    expect(start.body).toMatch(/expired or is unknown/)
     expect((await poll(h, b.poll)).statusCode).toBe(401)
 
     // b) Browser war schon beim Anbieter: Rücksprung danach gibt keine Bestätigungsseite mehr

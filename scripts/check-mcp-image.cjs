@@ -1,7 +1,7 @@
-// Prüflauf „Bilder aus MCP-Werkzeugen im Verlauf“: Test-Instanz mit Ersatz-Harness (Szene mcp-image) und dem
-// Test-MCP-Server als stdio-Connector „test“. Startet einen Chat, wartet auf das Ende und speichert einen Screenshot.
-// Aufruf: PLAYWRIGHT_PATH=<playwright> CHECK_OUT=<ordner> node scripts/check-mcp-image.cjs   (vorher: npx electron-vite build)
-// Ruft kein Modell und keinen Dienst auf (nur die Ersatz-Harness aus scripts/fake-harness).
+// Check run "Images from MCP tools in the transcript": test instance with the fake harness (scene mcp-image) and the
+// test MCP server as stdio connector "test". Starts a chat, waits for it to finish and saves a screenshot.
+// Usage: PLAYWRIGHT_PATH=<playwright> CHECK_OUT=<folder> node scripts/check-mcp-image.cjs   (first: npx electron-vite build)
+// Calls no model and no service (only the fake harness from scripts/fake-harness).
 const { join } = require('path')
 const { mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const repo = join(__dirname, '..')
@@ -31,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     const w = await app.firstWindow()
     await w.setViewportSize?.({ width: 1280, height: 860 }).catch(() => {})
     await sleep(1500)
-    // Einrichtung überspringen (eigener Datenordner, frische Oberfläche)
+    // Skip setup (own data folder, fresh UI)
     await w.evaluate(() => localStorage.setItem('leitstand.onboardingDone', 'true'))
     await w.reload()
     await sleep(2500)
@@ -49,22 +49,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     const msgs = d.messages.map((m) => ({ kind: m.kind, role: m.role, content: String(m.content).slice(0, 160), meta: m.meta }))
     writeFileSync(join(out, 'messages.json'), JSON.stringify(msgs, null, 2))
     await w.keyboard.press('Escape').catch(() => {})
-    await w.getByTitle(title).first().click({ timeout: 5000 }).catch((e) => console.log('Thread nicht angeklickt:', e.message))
+    await w.getByTitle(title).first().click({ timeout: 5000 }).catch((e) => console.log('Thread not clicked:', e.message))
     await sleep(2500)
     await w.screenshot({ path: join(out, 'verlauf.png') })
-    // Großansicht: erstes Bild im Verlauf anklicken
-    const tile = w.locator('button[aria-label$=" ansehen"]').first()
+    // Large view: click the first image in the transcript
+    const tile = w.locator('button[aria-label^="View "]').first()
     if (await tile.count()) {
       await tile.click()
       await sleep(1500)
       await w.screenshot({ path: join(out, 'gross.png') })
-    } else console.log('Keine Bild-Kachel im Verlauf')
+    } else console.log('No image tile in the transcript')
     console.log(JSON.stringify({ status: d.thread.status, kinds: msgs.map((m) => m.kind), out }, null, 1))
   } finally {
     writeFileSync(join(out, 'app.log'), log.join(''))
     await app.close()
   }
 })().catch((e) => {
-  console.error('Prüflauf abgebrochen:', e.message)
+  console.error('Check run aborted:', e.message)
   process.exit(1)
 })

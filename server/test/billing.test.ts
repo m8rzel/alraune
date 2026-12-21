@@ -48,10 +48,10 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const pageRes = await h!.app.inject({ method: 'GET', url: path })
     expect(pageRes.statusCode).toBe(200)
     expect(pageRes.headers['content-type']).toMatch(/text\/html/)
-    expect(pageRes.body).toContain('Testzahlung – es fließt kein Geld')
+    expect(pageRes.body).toContain('Test payment – no money is charged')
     const paid = await h!.app.inject({ method: 'POST', url: path, payload: 'action=pay', headers: { 'content-type': 'application/x-www-form-urlencoded' } })
     expect(paid.statusCode).toBe(200)
-    expect(paid.body).toContain('Zahlung erfolgreich')
+    expect(paid.body).toContain('Payment successful')
     return path
   }
   const mockWebhook = (event: object, opts: { secret?: string; at?: number } = {}) => {
@@ -104,7 +104,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await a.device('Zwei')).statusCode).toBe(201)
     const third = await a.device('Drei')
     expect(third.statusCode).toBe(402)
-    expect(third.json()).toEqual({ code: 'limit', error: 'Free erlaubt 2 Geräte – Upgrade unter Abo' })
+    expect(third.json()).toEqual({ code: 'limit', error: 'Free allows 2 devices – upgrade under Billing' })
     expect((await req(a.s, 'GET', '/v1/devices')).json()).toHaveLength(2)
     expect((await req(a.s, 'GET', '/v1/billing')).json().usage.devices).toBe(2)
     // Ungültige Checkouts
@@ -157,7 +157,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const r = await req(other.s, 'POST', '/v1/billing/checkout', { tier: 'team', interval: 'month' })
     const path = new URL(r.json().url).pathname
     const cancel = await h!.app.inject({ method: 'POST', url: path, payload: 'action=cancel', headers: { 'content-type': 'application/x-www-form-urlencoded' } })
-    expect(cancel.body).toContain('Abgebrochen')
+    expect(cancel.body).toContain('Canceled')
     expect(await tierOf(a.s)).toBe('pro')
     expect(await tierOf(other.s)).toBe('free')
     expect((await h!.app.inject({ method: 'GET', url: path })).statusCode).toBe(404)
@@ -169,11 +169,11 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const evt = { id: 'evt_sig', type: 'checkout.completed', accountId: a.s.accountId, tier: 'pro', status: 'active' }
     const wrong = await mockWebhook(evt, { secret: 'falsch' })
     expect(wrong.statusCode).toBe(400)
-    expect(wrong.json()).toEqual({ code: 'invalid', error: 'Webhook-Signatur stimmt nicht' })
+    expect(wrong.json()).toEqual({ code: 'invalid', error: 'Webhook signature does not match' })
     expect((await h!.app.inject({ method: 'POST', url: '/v1/billing/webhook', payload: JSON.stringify(evt), headers: { 'content-type': 'application/json' } })).statusCode).toBe(400)
     const old = await mockWebhook(evt, { at: h!.clock.t - 10 * 60_000 })
     expect(old.statusCode).toBe(400)
-    expect(old.json().error).toMatch(/abgelaufen/)
+    expect(old.json().error).toMatch(/expired/)
     // manipulierter Body bei gültiger Signatur des Originals
     const body = JSON.stringify(evt)
     const sig = signPayload(MOCK_SECRET, body, Math.floor(h!.clock.t / 1000))
@@ -224,25 +224,25 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const portal = await req(a.s, 'POST', '/v1/billing/portal')
     expect(portal.statusCode).toBe(200)
     const path = new URL(portal.json().url).pathname
-    expect((await h!.app.inject({ method: 'GET', url: path })).body).toContain('Zum Periodenende kündigen')
+    expect((await h!.app.inject({ method: 'GET', url: path })).body).toContain('Cancel at period end')
     const done = await h!.app.inject({ method: 'POST', url: path, payload: 'action=cancel', headers: { 'content-type': 'application/x-www-form-urlencoded' } })
-    expect(done.body).toContain('Abo gekündigt zum Periodenende')
+    expect(done.body).toContain('Subscription canceled at period end')
     // bis zum Periodenende gilt Pro weiter
     expect((await req(a.s, 'GET', '/v1/billing')).json()).toMatchObject({ tier: 'pro', status: 'active', cancelAtPeriodEnd: true })
     h!.clock.t += 31 * 24 * 60 * 60_000
     a.s = await login(h!, 'cancel@example.org') // Anmeldung ist inzwischen abgelaufen
     const b = (await req(a.s, 'GET', '/v1/billing')).json()
     expect(b).toMatchObject({ tier: 'free', status: 'canceled', renewsAt: null, usage: { devices: 3, storageBytes: 300 }, downgraded: { from: 'pro', reason: 'period_ended' } })
-    expect(b.readOnly).toEqual({ storage: true, message: 'Nur lesen: 300 Byte belegt, Free erlaubt 100 Byte – Lesen und Export gehen weiter. Platz freigeben oder Upgrade unter Abo' })
+    expect(b.readOnly).toEqual({ storage: true, message: 'Read-only: 300 bytes used, Free allows 100 bytes – reading and export still work. Free up space or upgrade under Billing' })
 
     // Vorhandenes bleibt lesbar
     expect((await req(a.s, 'GET', '/v1/devices')).json()).toHaveLength(3)
     expect((await req(a.s, 'GET', `/v1/objects/${object}/log`)).json().entries).toHaveLength(1)
     // Neues ist begrenzt: Gerät und Speicher, mit Klartext
-    expect((await a.device('Vier')).json()).toEqual({ code: 'limit', error: 'Free erlaubt 2 Geräte – Upgrade unter Abo' })
+    expect((await a.device('Vier')).json()).toEqual({ code: 'limit', error: 'Free allows 2 devices – upgrade under Billing' })
     const over = await req(a.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e2', body: 'y' }] })
     expect(over.statusCode).toBe(402)
-    expect(over.json()).toEqual({ code: 'limit', error: 'Nur lesen: 300 Byte belegt, Free erlaubt 100 Byte – Lesen und Export gehen weiter. Platz freigeben oder Upgrade unter Abo' })
+    expect(over.json()).toEqual({ code: 'limit', error: 'Read-only: 300 bytes used, Free allows 100 bytes – reading and export still work. Free up space or upgrade under Billing' })
     // idempotente Wiederholung eines vorhandenen Eintrags kostet nichts
     expect((await req(a.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e1', body: 'x'.repeat(300) }] })).statusCode).toBe(200)
 
@@ -251,11 +251,11 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     await expect(limits.check(a.s.accountId, 'shareMembers', space)).resolves.toBeUndefined()
     const other = await login(h!, 'other@example.org')
     await h!.store.putMember({ spaceId: space, accountId: other.accountId, role: 'editor', sealedKey: 'a1.k', keyVersion: 1 })
-    await expect(limits.check(a.s.accountId, 'shareMembers', space)).rejects.toThrow('Free erlaubt Teilen mit 1 Person je Bereich – Upgrade unter Abo')
+    await expect(limits.check(a.s.accountId, 'shareMembers', space)).rejects.toThrow('Free allows sharing with 1 person per space – upgrade under Billing')
     await expect(limits.check(a.s.accountId, 'orgs')).rejects.toBeInstanceOf(LimitError)
-    await expect(limits.check(a.s.accountId, 'links')).rejects.toThrow(/Kein Zähler/)
+    await expect(limits.check(a.s.accountId, 'links')).rejects.toThrow(/No counter/)
     limits.setCounter('links', async () => 3)
-    await expect(limits.check(a.s.accountId, 'links')).rejects.toThrow('Free erlaubt 3 Links – Upgrade unter Abo')
+    await expect(limits.check(a.s.accountId, 'links')).rejects.toThrow('Free allows 3 links – upgrade under Billing')
     // Speicher des Besitzers gilt auch für schreibende Mitglieder
     const o = await login(h!, 'other@example.org')
     expect((await h!.app.inject({ method: 'POST', url: `/v1/objects/${object}/log`, payload: { entries: [{ id: 'e3', body: 'z' }] }, headers: bearer(o) })).statusCode).toBe(402)
@@ -301,7 +301,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(a.s, 'GET', '/v1/billing')).json().provider).toBe('stripe')
     const co = await req(a.s, 'POST', '/v1/billing/checkout', { tier: 'pro', interval: 'month' })
     expect(co.statusCode).toBe(503)
-    expect(co.json().error).toMatch(/nicht konfiguriert/)
+    expect(co.json().error).toMatch(/not configured/)
     const evt = {
       id: 'evt_stripe_1',
       type: 'customer.subscription.updated',
@@ -344,20 +344,20 @@ describe('Stripe-Signaturprüfung (Testvektor)', () => {
     expect(() => verifySignature(secret, body, `t=${t},v1=${'0'.repeat(64)},v1=${v1}`, t * 1000)).not.toThrow()
   })
   it('abgelaufen außerhalb der Toleranz (300 s)', () => {
-    expect(() => verifySignature(secret, body, header, (t + 301) * 1000)).toThrow(/abgelaufen/)
-    expect(() => verifySignature(secret, body, header, (t - 301) * 1000)).toThrow(/abgelaufen/)
+    expect(() => verifySignature(secret, body, header, (t + 301) * 1000)).toThrow(/expired/)
+    expect(() => verifySignature(secret, body, header, (t - 301) * 1000)).toThrow(/expired/)
   })
   it('falsch bei anderem Geheimnis, anderem Body, anderem Zeitstempel oder kaputtem Kopf', () => {
-    expect(() => verifySignature('whsec_anders', body, header, t * 1000)).toThrow(/stimmt nicht/)
-    expect(() => verifySignature(secret, Buffer.from('{"id":"evt_w"}'), header, t * 1000)).toThrow(/stimmt nicht/)
-    expect(() => verifySignature(secret, body, header.replace(`t=${t}`, `t=${t + 1}`), t * 1000)).toThrow(/stimmt nicht/)
-    expect(() => verifySignature(secret, body, 'v1=abc', t * 1000)).toThrow(/Format/)
-    expect(() => verifySignature(secret, body, null, t * 1000)).toThrow(/fehlt/)
+    expect(() => verifySignature('whsec_anders', body, header, t * 1000)).toThrow(/does not match/)
+    expect(() => verifySignature(secret, Buffer.from('{"id":"evt_w"}'), header, t * 1000)).toThrow(/does not match/)
+    expect(() => verifySignature(secret, body, header.replace(`t=${t}`, `t=${t + 1}`), t * 1000)).toThrow(/does not match/)
+    expect(() => verifySignature(secret, body, 'v1=abc', t * 1000)).toThrow(/invalid format/)
+    expect(() => verifySignature(secret, body, null, t * 1000)).toThrow(/missing/)
   })
   it('StripeProvider: ohne Webhook-Geheimnis abgelehnt; Ereignisse werden abgebildet', async () => {
     const so = { plans: DEFAULT_PLANS, automaticTax: false, proration: 'always_invoice' as const }
     await expect(new StripeProvider({ secretKey: null, webhookSecret: null, ...so }, () => t * 1000).parseWebhook(body, { 'stripe-signature': header })).rejects.toThrow(
-      /nicht konfiguriert/,
+      /not configured/,
     )
     await expect(new StripeProvider({ secretKey: null, webhookSecret: secret, ...so }, () => t * 1000).parseWebhook(body, { 'stripe-signature': header })).resolves.toBeNull()
     expect(
@@ -392,7 +392,7 @@ describe('Konfiguration der Stufen', () => {
   })
   it('Produktion: ohne Angabe kein Anbieter, Attrappe nur mit Notausgang', () => {
     expect(loadBillingConfig({}, { production: true }).provider).toBe('none')
-    expect(() => loadBillingConfig({ BILLING_PROVIDER: 'mock' }, { production: true })).toThrow(/gesperrt/)
+    expect(() => loadBillingConfig({ BILLING_PROVIDER: 'mock' }, { production: true })).toThrow(/blocked/)
     expect(loadBillingConfig({ BILLING_PROVIDER: 'mock', BILLING_MOCK_UNSAFE: 'true' }, { production: true }).provider).toBe('mock')
     expect(() => loadBillingConfig({ BILLING_PROVIDER: 'paypal' }, { production: false })).toThrow(/BILLING_PROVIDER/)
   })
@@ -405,8 +405,8 @@ describe('Konfiguration der Stufen', () => {
     expect(() => loadConfig({ NODE_ENV: 'production', MAIL_MODE: 'off', BILLING_PROVIDER: 'stripe' })).not.toThrow()
   })
   it('TIERS_JSON wird geprüft', () => {
-    expect(() => parsePlans('kein json')).toThrow(/kein gültiges JSON/)
-    expect(() => parsePlans('[]')).toThrow(/nicht-leere/)
+    expect(() => parsePlans('kein json')).toThrow(/not valid JSON/)
+    expect(() => parsePlans('[]')).toThrow(/non-empty/)
     expect(() => parsePlans('[{"tier":"pro","limits":{"orgs":false,"devices":null,"storageBytes":null,"shareMembers":null,"links":null,"seats":null}}]')).toThrow(/free/)
     expect(() => parsePlans('[{"tier":"free","limits":{"orgs":false,"devices":-1}}]')).toThrow(/devices/)
     expect(() => parsePlans('[{"tier":"free","limits":{"devices":1}}]')).toThrow(/orgs/)

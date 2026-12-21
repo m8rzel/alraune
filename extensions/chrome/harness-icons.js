@@ -1,5 +1,5 @@
 // Logos der Harnesses für das Popup – erzeugt mit scripts/make-extension-harness-icons.cjs aus
-// src/renderer/src/lib/brand-icons.ts (Quellen und Lizenzen dort und in docs/MARKEN.md). Nicht von Hand ändern.
+// src/renderer/src/lib/brand-icons.ts (Quellen und Lizenzen dort und in docs/BRANDING.md). Nicht von Hand ändern.
 // Fester Text, keine Daten von außen. Schlüssel: Anzeigename, wie Alraune ihn in den Sitzungen schickt.
 export const HARNESS_ICONS = {
   "Claude Code": { id: "claude-code", mono: false, hex: "#D97757", evenodd: true, inner: "<path clip-rule=\"evenodd\" d=\"M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z\" fill=\"#D97757\" fill-rule=\"evenodd\"></path>" },

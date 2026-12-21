@@ -161,8 +161,8 @@ export function inlineLocalAssets(html: string, root: string | null): InlineResu
 export function missingAssetsMessage(missing: string[], what: string): string {
   const list = missing.slice(0, 8).join(', ') + (missing.length > 8 ? ` (+${missing.length - 8})` : '')
   return (
-    `${what} verweist auf lokale Dateien, die sich nicht einbetten ließen: ${list}. Artefakte und Boards laufen ohne Zugriff ` +
-    `auf deinen Arbeitsordner – fehlt die Datei auch im Artefakt, erscheint die Seite ungestylt bzw. ohne Bilder. Gib die Pfade ` +
-    `relativ zum Arbeitsordner oder absolut an (CSS, JS, Bilder, Schriften bis 5 MB) oder schreib CSS/Bilder inline (<style>, data:-URL) und speichere erneut.`
+    `${what} refers to local files that could not be embedded: ${list}. Artifacts and boards run without access ` +
+    `to your working folder: if the file is not in the artifact either, the page shows up unstyled or without images. Give the paths ` +
+    `relative to the working folder or as absolute paths (CSS, JS, images, fonts up to 5 MB), or write CSS/images inline (<style>, data: URL), and save again.`
   )
 }

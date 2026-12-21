@@ -1,25 +1,25 @@
 #!/usr/bin/env node
-// Fester Prüflauf „frischer erster Start mit echten Anmeldungen“ – genau der Zustand eines neuen Nutzers:
-// gepackte App, echter Benutzerordner (echte CLI-Logins), frischer Datenordner (temporär, nie der echte), kein Projekt,
-// PATH wie beim Start aus dem Finder. Schickt keine Nachricht (kostet nichts), schreibt nichts in den echten Datenordner.
+// Fixed check run "fresh first start with real sign-ins" – exactly the state of a new user:
+// packaged app, real home folder (real CLI logins), fresh data folder (temporary, never the real one), no project,
+// PATH as when launched from the Finder. Sends no message (costs nothing), writes nothing to the real data folder.
 //
 //   npm run dist:dir && node scripts/check-first-start.cjs
-//   LEITSTAND_CHECK_SEND=1 …  zusätzlich ein Chat ohne Projekt mit Claude haiku (ein kurzer Lauf aufs Abo):
-//                             eigener Ordner, Antwort, Eintrag unter „Chats“, keine Projekt-Karte
+//   LEITSTAND_CHECK_SEND=1 …  additionally a chat without a project with Claude haiku (one short run on the subscription):
+//                             own folder, reply, entry under "Chats", no project card
 //
-// Playwright: PLAYWRIGHT_MODULE=/pfad/zu/node_modules/playwright (Alraune bringt es nicht selbst mit).
+// Playwright: PLAYWRIGHT_MODULE=/path/to/node_modules/playwright (Alraune does not ship it).
 //
-// Dazu die Stufe „wie mit echter Maus“ (scripts/lib/ui-audit.cjs): in allen Zuständen der Seitenleiste (offen, zu,
-// aufgleitend), im Vollbild (nur als Ereignis nachgestellt, das Fenster bleibt, wo es ist) und schmal darf kein klickbares
-// Element unter einem Ziehbereich der Titelleiste liegen oder von einem anderen Element überdeckt sein. Die Maus des
-// Nutzers bleibt frei: alles läuft über Playwright im Fenster der Testinstanz, keine macOS-Freigabe nötig.
+// Plus the "as with a real mouse" stage (scripts/lib/ui-audit.cjs): in every sidebar state (open, closed,
+// sliding over), in full screen (only simulated as an event, the window stays where it is) and narrow, no clickable
+// element may sit under a title bar drag region or be covered by another element. The user's mouse
+// stays free: everything runs via Playwright in the test instance's window, no macOS permission needed.
 const { mkdtempSync, rmSync, existsSync } = require('node:fs')
 const { auditUi } = require('./lib/ui-audit.cjs')
 const { tmpdir, homedir } = require('node:os')
 const { join, resolve } = require('node:path')
 
 const { _electron } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
-// LEITSTAND_APP=/pfad/Alraune.app prüft einen Bau in einem anderen dist-Ordner
+// LEITSTAND_APP=/path/Alraune.app checks a build in a different dist folder
 const APP = process.env.LEITSTAND_APP ? join(resolve(process.env.LEITSTAND_APP), 'Contents/MacOS/Alraune') : resolve(__dirname, '../dist/mac-arm64/Alraune.app/Contents/MacOS/Alraune')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const problems = []
@@ -28,12 +28,12 @@ const check = (ok, text) => {
   if (!ok) problems.push(text)
 }
 
-/** Stufe „wie mit echter Maus“: Ziehbereiche und Überdeckung in allen Zuständen. */
+/** "As with a real mouse" stage: drag regions and overlap in all states. */
 async function uiAudit(app, w, data) {
   const size = (wd, h) => app.evaluate(({ BrowserWindow }, [wd, h]) => BrowserWindow.getAllWindows()[0].setContentSize(wd, h), [wd, h])
   const fullscreen = (on) =>
     app.evaluate(({ BrowserWindow }, on) => BrowserWindow.getAllWindows()[0].webContents.send('leitstand:event', { type: 'window.fullscreen', on }), on)
-  const collapsed = () => w.evaluate(() => !document.querySelector('[role=toolbar][aria-label="Titelleiste"] [aria-label^="Seitenleiste ausblenden"]'))
+  const collapsed = () => w.evaluate(() => !document.querySelector('[role=toolbar][aria-label="Title bar"] [aria-label^="Hide sidebar"]'))
   const setCollapsed = async (want) => {
     if ((await collapsed()) !== want) {
       await w.keyboard.press('Meta+Backslash')
@@ -43,44 +43,44 @@ async function uiAudit(app, w, data) {
   const go = async (name) => {
     const was = await collapsed()
     await setCollapsed(false)
-    // Nur in der Seitenleiste klicken (Überschriften und Karten tragen dieselben Namen), dann den Wechsel prüfen
+    // Only click in the sidebar (headings and cards carry the same names), then check the switch
     const before = await w.evaluate(() => document.body.innerText.length)
     await w.locator('nav').getByText(name, { exact: true }).first().click()
     await sleep(800)
-    if ((await w.evaluate(() => document.body.innerText.length)) === before) console.log(`  Hinweis: Ansicht „${name}“ unverändert`)
+    if ((await w.evaluate(() => document.body.innerText.length)) === before) console.log(`  Note: view "${name}" unchanged`)
     await setCollapsed(was)
   }
   const found = []
   const run = async (state) => {
     const r = await auditUi(w, state)
-    for (const p of r.problems) found.push(`${state}: ${p.kind === 'drag' ? 'unter Ziehbereich' : `überdeckt von ${p.by}`} – „${p.label}“ bei ${p.at}`)
+    for (const p of r.problems) found.push(`${state}: ${p.kind === 'drag' ? 'under drag region' : `covered by ${p.by}`} – "${p.label}" at ${p.at}`)
   }
-  // Ein Projekt, damit Projektansicht und Kopfzeilen mitgeprüft werden (temporärer Ordner, gehört zum Testdatenordner)
+  // A project, so the project view and headers are checked too (temporary folder, belongs to the test data folder)
   const folder = mkdtempSync(join(data, 'projekt-'))
-  await w.evaluate((f) => window.leitstand.invoke('projects.create', { name: 'Prüfprojekt', path: f }), folder)
+  await w.evaluate((f) => window.leitstand.invoke('projects.create', { name: 'Check project', path: f }), folder)
   await sleep(800)
-  const VIEWS = ['Projekte', 'Deine Bibliothek', 'Prüfprojekt']
-  // Harnesses, Connectors, Skills, Plugins und Geräte liegen seit 961409e in den Einstellungen statt in der Seitenleiste
-  const SETTINGS = ['Harnesses', 'Routing', 'Connectors', 'Skills', 'Plugins', 'Geräte']
+  const VIEWS = ['Projects', 'Your library', 'Check project']
+  // Harnesses, connectors, skills, plugins and devices have been in Settings instead of the sidebar since 961409e
+  const SETTINGS = ['Harnesses', 'Routing', 'Connectors', 'Skills', 'Plugins', 'Devices']
   const inSettings = async (name, state) => {
-    const nav = w.locator('nav[aria-label="Einstellungsbereiche"]')
+    const nav = w.locator('nav[aria-label="Settings sections"]')
     if (!(await nav.count())) {
       await w.keyboard.press('Meta+Comma')
       await sleep(600)
-      check((await nav.count()) > 0, `Einstellungen öffnen sich mit ⌘, (${state})`)
+      check((await nav.count()) > 0, `Settings open with ⌘, (${state})`)
     }
     await nav.getByText(name, { exact: true }).first().click()
     await sleep(700)
-    await run(`${state}, Einstellungen → ${name}`)
+    await run(`${state}, Settings → ${name}`)
   }
-  for (const [wd, h, tag] of [[1440, 900, 'breit'], [760, 700, 'schmal']]) {
+  for (const [wd, h, tag] of [[1440, 900, 'wide'], [760, 700, 'narrow']]) {
     await size(wd, h)
     await sleep(600)
     for (const c of [false, true]) {
       await setCollapsed(c)
       for (const v of VIEWS) {
         await go(v)
-        await run(`${tag}, Seitenleiste ${c ? 'zu' : 'offen'}, ${v}`)
+        await run(`${tag}, sidebar ${c ? 'closed' : 'open'}, ${v}`)
       }
     }
     for (const n of SETTINGS) await inSettings(n, tag)
@@ -88,26 +88,26 @@ async function uiAudit(app, w, data) {
     await sleep(400)
     await w.mouse.move(3, Math.round(h / 2))
     await sleep(900)
-    await run(`${tag}, Seitenleiste aufgleitend`)
+    await run(`${tag}, sidebar sliding over`)
     await w.mouse.move(Math.round(wd / 2), Math.round(h / 2))
     await sleep(700)
     await fullscreen(true)
     await sleep(400)
-    await run(`${tag}, Vollbild, Seitenleiste zu`)
+    await run(`${tag}, full screen, sidebar closed`)
     await setCollapsed(false)
-    await run(`${tag}, Vollbild, Seitenleiste offen`)
+    await run(`${tag}, full screen, sidebar open`)
     await fullscreen(false)
     await sleep(300)
   }
   await size(1440, 900)
   for (const f of found) console.log('  ' + f)
-  check(found.length === 0, `wie mit echter Maus: nichts Klickbares unter Ziehbereichen oder überdeckt${found.length ? ` – ${found.length} Fund(e)` : ''}`)
+  check(found.length === 0, `as with a real mouse: nothing clickable under drag regions or covered${found.length ? ` – ${found.length} finding(s)` : ''}`)
 }
 
 ;(async () => {
-  if (!existsSync(APP)) throw new Error(`Gepackte App fehlt: ${APP} – erst npm run dist:dir`)
+  if (!existsSync(APP)) throw new Error(`Packaged app missing: ${APP} – run npm run dist:dir first`)
   const data = mkdtempSync(join(tmpdir(), 'leitstand-first-start-'))
-  // echter Datenordner (seit dem Umzug „Alraune“, davor „leitstand“): darf durch den Prüflauf nicht entstehen oder sich ändern
+  // real data folder ("Alraune" since the migration, "leitstand" before): must not be created or changed by the check run
   const real = join(homedir(), 'Library', 'Application Support', existsSync(join(homedir(), 'Library', 'Application Support', 'Alraune')) ? 'Alraune' : 'leitstand')
   const realBefore = existsSync(real)
   const app = await _electron.launch({
@@ -120,31 +120,31 @@ async function uiAudit(app, w, data) {
     const errors = []
     w.on('pageerror', (e) => errors.push(e.message))
     await sleep(4000)
-    check((await w.getByTestId('onboarding').count()) > 0, 'Einrichtung erscheint beim ersten Start')
-    const skip = w.getByRole('button', { name: /Überspringen|Später/ }).first()
+    check((await w.getByTestId('onboarding').count()) > 0, 'Setup appears on first start')
+    const skip = w.getByRole('button', { name: /Skip|Later/ }).first()
     if (await skip.count()) await skip.click()
     await sleep(1200)
 
     const harnesses = await w.evaluate(() => window.leitstand.invoke('harness.list'))
     console.log('  Harnesses:', harnesses.map((h) => `${h.id}=${h.status}`).join(', '))
-    check(harnesses.some((h) => h.status === 'connected'), 'mindestens eine Harness angemeldet (echte Logins werden gefunden)')
-    check(harnesses.filter((h) => h.status === 'not_installed').length < harnesses.length, 'CLIs werden mit Finder-PATH gefunden')
+    check(harnesses.some((h) => h.status === 'connected'), 'at least one harness signed in (real logins are found)')
+    check(harnesses.filter((h) => h.status === 'not_installed').length < harnesses.length, 'CLIs are found with the Finder PATH')
 
-    const picker = w.getByRole('button', { name: /Ziel der Nachricht/ })
-    check((await picker.count()) === 1 && !(await picker.isDisabled()), 'Harness-Auswahl auf der Startseite bedienbar (ohne Projekt)')
+    const picker = w.getByRole('button', { name: /Message target/ })
+    check((await picker.count()) === 1 && !(await picker.isDisabled()), 'Harness picker on the home screen is usable (without a project)')
     const placeholder = (await w.locator('textarea').first().getAttribute('placeholder')) ?? ''
-    check(!/zuerst ein Projekt/i.test(placeholder), `Eingabe ohne Projekt möglich („${placeholder}“)`)
+    check(!/project first/i.test(placeholder), `Input possible without a project ("${placeholder}")`)
     await picker.click()
     await sleep(400)
-    const dialog = w.getByRole('dialog', { name: 'Ziel der Nachricht' })
+    const dialog = w.getByRole('dialog', { name: 'Message target' })
     const enabled = await dialog.locator('button:not([disabled])').count()
-    check(enabled >= 2, `Auswahl zeigt wählbare Einträge (${enabled})`)
+    check(enabled >= 2, `Picker shows selectable entries (${enabled})`)
     const logos = await dialog.locator('[data-harness-logo]').evaluateAll((els) => els.map((e) => e.getAttribute('data-harness-logo')))
     const missing = harnesses.map((h) => h.id).filter((id) => !logos.includes(id))
-    check(missing.length === 0, `Logo für jede Harness in der Auswahl${missing.length ? ' – fehlt: ' + missing.join(', ') : ''}`)
+    check(missing.length === 0, `Logo for every harness in the picker${missing.length ? ' – missing: ' + missing.join(', ') : ''}`)
     await w.keyboard.press('Escape')
     const ring = await w.locator('svg circle[stroke-dasharray="2 3"]').count()
-    check(ring === 0, 'kein gestrichelter Ring, der wie ein Ladekreis aussieht')
+    check(ring === 0, 'no dashed ring that looks like a loading spinner')
     if (process.env.LEITSTAND_CHECK_SEND === '1') {
       await picker.click()
       await sleep(300)
@@ -152,7 +152,7 @@ async function uiAudit(app, w, data) {
       const haiku = dialog.getByRole('button', { name: /haiku/i }).first()
       if (await haiku.count()) await haiku.click()
       await w.keyboard.press('Escape')
-      await w.locator('textarea').first().fill('Antworte nur mit dem Wort OK. Keine Werkzeuge, keine Dateien.')
+      await w.locator('textarea').first().fill('Reply only with the word OK. No tools, no files.')
       await w.keyboard.press('Enter')
       const inv = (c, ...a) => w.evaluate(([c, a]) => window.leitstand.invoke(c, ...a), [c, a])
       let d
@@ -162,25 +162,25 @@ async function uiAudit(app, w, data) {
         d = ts[0] && (await inv('threads.get', ts[0].id))
         if (d && !['running', 'queued'].includes(d.thread.status)) break
       }
-      check(!!d && d.thread.status !== 'error', `Chat ohne Projekt gelaufen (${d?.thread.status ?? 'kein Thread'})`)
-      check(!!d?.thread.worktreePath && d.thread.worktreePath.startsWith(join(data, 'scratch')) && existsSync(d.thread.worktreePath), 'eigener Scratch-Ordner')
-      check(!!d?.messages.some((m) => m.role !== 'user' && /OK/.test(String(m.content))), 'Antwort angekommen')
-      check((await w.getByRole('navigation').getByText('Chats').count()) > 0, 'Chat in der Seitenleiste unter „Chats“')
-      check((await inv('projects.list')).length === 0, 'kein Projekt angelegt')
+      check(!!d && d.thread.status !== 'error', `Chat without a project ran (${d?.thread.status ?? 'no thread'})`)
+      check(!!d?.thread.worktreePath && d.thread.worktreePath.startsWith(join(data, 'scratch')) && existsSync(d.thread.worktreePath), 'own scratch folder')
+      check(!!d?.messages.some((m) => m.role !== 'user' && /OK/.test(String(m.content))), 'reply received')
+      check((await w.getByRole('navigation').getByText('Chats').count()) > 0, 'chat in the sidebar under "Chats"')
+      check((await inv('projects.list')).length === 0, 'no project created')
     }
     await uiAudit(app, w, data)
-    check(errors.length === 0, `keine Fehler in der Oberfläche${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`)
-    check(existsSync(real) === realBefore, 'echter Datenordner unberührt')
+    check(errors.length === 0, `no errors in the UI${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`)
+    check(existsSync(real) === realBefore, 'real data folder untouched')
   } finally {
     await app.close()
     rmSync(data, { recursive: true, force: true })
   }
   if (problems.length) {
-    console.error(`\n${problems.length} Problem(e).`)
+    console.error(`\n${problems.length} problem(s).`)
     process.exit(1)
   }
-  console.log('\nErster Start in Ordnung.')
+  console.log('\nFirst start OK.')
 })().catch((e) => {
-  console.error('Prüflauf abgebrochen:', e.message)
+  console.error('Check run aborted:', e.message)
   process.exit(1)
 })

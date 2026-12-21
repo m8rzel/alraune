@@ -9,6 +9,7 @@ import { KIND_TINT } from '../../lib/artifacts'
 import { agoShort, cx } from '../../lib/format'
 import { highlightParts } from '../../lib/library'
 import { HarnessLogo, harnessName } from '../HarnessLogo'
+import { t } from '@shared/i18n'
 
 function hostOf(url: string): string {
   try {
@@ -19,13 +20,13 @@ function hostOf(url: string): string {
 }
 
 function KindSymbol({ item }: { item: LibraryItem }) {
-  const t = KIND_TINT[item.kind]
+  const tint = KIND_TINT[item.kind]
   const ext = item.fileName?.split('.').pop()?.toUpperCase()
   const Icon = item.kind === 'link' ? Globe : item.kind === 'image' ? ImageIcon : item.kind === 'markdown' ? FileText : item.kind === 'html' ? FileCode2 : File
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-surface" style={{ color: t.ink }}>
+    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-surface" style={{ color: tint.ink }}>
       <Icon size={26} strokeWidth={1.6} />
-      <span className="max-w-[90%] truncate text-[11px] font-semibold tracking-wide">{item.kind === 'link' ? hostOf(item.path) : (ext ?? t.label)}</span>
+      <span className="max-w-[90%] truncate text-[11px] font-semibold tracking-wide">{item.kind === 'link' ? hostOf(item.path) : (ext ?? tint.label)}</span>
     </div>
   )
 }
@@ -35,7 +36,7 @@ export function LibraryPreview({ item }: { item: LibraryItem }) {
   if (item.missing)
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-surface text-[11px] text-muted">
-        <AlertTriangle size={18} /> Dateien fehlen
+        <AlertTriangle size={18} /> {t('Files missing')}
       </div>
     )
   if (item.kind === 'link') return <KindSymbol item={item} />
@@ -47,7 +48,7 @@ export function LibraryPreview({ item }: { item: LibraryItem }) {
 /** Quelle als Abzeichen: Harness mit Logo, Koordinator, Import-Quelle. */
 export function SourceBadge({ item, className }: { item: LibraryItem; className?: string }) {
   let icon: ReactNode = null
-  let label: string = ARTIFACT_SOURCE_LABELS[item.source]
+  let label: string = t(ARTIFACT_SOURCE_LABELS[item.source])
   if (item.source === 'thread' && item.threadHarness) {
     icon = <HarnessLogo harness={item.threadHarness} size={13} />
     label = harnessName(item.threadHarness)
@@ -103,7 +104,7 @@ export const LibraryCard = forwardRef<HTMLDivElement, CardProps>(function Librar
         role="button"
         tabIndex={0}
         data-lib-index={index}
-        aria-label={`${item.title} öffnen`}
+        aria-label={t('Open {title}', { title: item.title })}
         onClick={onOpen}
         onKeyDown={(e) => onKeyNav(e, index)}
         className="flex cursor-pointer flex-col gap-1.5 rounded-xl text-left outline-none focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
@@ -131,8 +132,8 @@ export const LibraryCard = forwardRef<HTMLDivElement, CardProps>(function Librar
       </div>
       <button
         ref={menuBtn}
-        aria-label={`Aktionen für ${item.title}`}
-        title="Aktionen"
+        aria-label={t('Actions for {title}', { title: item.title })}
+        title={t('Actions')}
         onClick={(e) => {
           e.stopPropagation()
           onMenu(e.currentTarget)
@@ -147,7 +148,7 @@ export const LibraryCard = forwardRef<HTMLDivElement, CardProps>(function Librar
 
 /** Zeile in der Listenansicht. */
 export const LibraryRow = forwardRef<HTMLDivElement, CardProps>(function LibraryRow({ item, q, snippet, index, onOpen, onMenu, onKeyNav }, ref) {
-  const t = KIND_TINT[item.kind]
+  const tint = KIND_TINT[item.kind]
   return (
     <div
       className="group relative flex items-center gap-3 border-b border-line-soft"
@@ -161,12 +162,12 @@ export const LibraryRow = forwardRef<HTMLDivElement, CardProps>(function Library
         role="button"
         tabIndex={0}
         data-lib-index={index}
-        aria-label={`${item.title} öffnen`}
+        aria-label={t('Open {title}', { title: item.title })}
         onClick={onOpen}
         onKeyDown={(e) => onKeyNav(e, index)}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 outline-none hover:bg-hover focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
       >
-        <span className="h-[44px] w-[64px] flex-none overflow-hidden rounded-md border border-line" style={{ background: t.tint }}>
+        <span className="h-[44px] w-[64px] flex-none overflow-hidden rounded-md border border-line" style={{ background: tint.tint }}>
           <LibraryPreview item={item} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
@@ -179,8 +180,8 @@ export const LibraryRow = forwardRef<HTMLDivElement, CardProps>(function Library
         <span className="label-mono w-[90px] flex-none text-right text-xs text-muted">{agoShort(item.createdAt)}</span>
       </div>
       <button
-        aria-label={`Aktionen für ${item.title}`}
-        title="Aktionen"
+        aria-label={t('Actions for {title}', { title: item.title })}
+        title={t('Actions')}
         onClick={(e) => {
           e.stopPropagation()
           onMenu(e.currentTarget)

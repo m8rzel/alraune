@@ -84,17 +84,17 @@ export const DEFAULT_PLANS: Plan[] = basePlans(DEFAULT_YEARLY_DISCOUNT_PERCENT)
 
 const nullableCount = (v: unknown, where: string): number | null => {
   if (v === null) return null
-  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error(`TIERS_JSON: ${where} muss eine ganze Zahl ≥ 0 oder null sein`)
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error(`TIERS_JSON: ${where} must be an integer ≥ 0 or null`)
   return v
 }
 const nullablePrice = (v: unknown, where: string): number | null => {
   if (v === null || v === undefined) return null
-  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new Error(`TIERS_JSON: ${where} muss eine Zahl ≥ 0 oder null sein`)
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new Error(`TIERS_JSON: ${where} must be a number ≥ 0 or null`)
   return v
 }
 const optString = (v: unknown, where: string): string | null => {
   if (v === null || v === undefined) return null
-  if (typeof v !== 'string' || !v) throw new Error(`TIERS_JSON: ${where} muss eine Zeichenkette sein`)
+  if (typeof v !== 'string' || !v) throw new Error(`TIERS_JSON: ${where} must be a string`)
   return v
 }
 
@@ -106,20 +106,20 @@ export function parsePlans(raw: string | undefined, discountPercent = DEFAULT_YE
   try {
     data = JSON.parse(raw)
   } catch {
-    throw new Error('TIERS_JSON ist kein gültiges JSON')
+    throw new Error('TIERS_JSON is not valid JSON')
   }
-  if (!Array.isArray(data) || data.length === 0) throw new Error('TIERS_JSON muss eine nicht-leere Liste von Stufen sein')
+  if (!Array.isArray(data) || data.length === 0) throw new Error('TIERS_JSON must be a non-empty list of tiers')
   const seen = new Set<Tier>()
   const plans = data.map((d: unknown, i): Plan => {
-    if (!d || typeof d !== 'object') throw new Error(`TIERS_JSON[${i}] ist kein Objekt`)
+    if (!d || typeof d !== 'object') throw new Error(`TIERS_JSON[${i}] is not an object`)
     const o = d as Record<string, unknown>
-    if (!TIERS.includes(o.tier as Tier)) throw new Error(`TIERS_JSON[${i}].tier muss free, pro, team oder enterprise sein`)
+    if (!TIERS.includes(o.tier as Tier)) throw new Error(`TIERS_JSON[${i}].tier must be free, pro, team or enterprise`)
     const tier = o.tier as Tier
-    if (seen.has(tier)) throw new Error(`TIERS_JSON: Stufe „${tier}“ doppelt`)
+    if (seen.has(tier)) throw new Error(`TIERS_JSON: tier "${tier}" appears twice`)
     seen.add(tier)
     const l = o.limits as Record<string, unknown> | undefined
-    if (!l || typeof l !== 'object') throw new Error(`TIERS_JSON[${i}].limits fehlt`)
-    if (typeof l.orgs !== 'boolean') throw new Error(`TIERS_JSON[${i}].limits.orgs muss true oder false sein`)
+    if (!l || typeof l !== 'object') throw new Error(`TIERS_JSON[${i}].limits is missing`)
+    if (typeof l.orgs !== 'boolean') throw new Error(`TIERS_JSON[${i}].limits.orgs must be true or false`)
     const priceMonthly = nullablePrice(o.priceMonthly, `[${i}].priceMonthly`)
     return {
       tier,
@@ -143,7 +143,7 @@ export function parsePlans(raw: string | undefined, discountPercent = DEFAULT_YE
       stripePriceYearly: optString(o.stripePriceYearly, `[${i}].stripePriceYearly`),
     }
   })
-  if (!seen.has('free')) throw new Error('TIERS_JSON braucht eine Stufe „free“ (gilt für Konten ohne Abo)')
+  if (!seen.has('free')) throw new Error('TIERS_JSON needs a "free" tier (applies to accounts without a subscription)')
   return plans
 }
 
@@ -156,22 +156,22 @@ const truthy = (v: string | undefined): boolean => /^(1|true|yes|ja)$/i.test(v ?
 export function loadBillingConfig(env: NodeJS.ProcessEnv, opts: { production: boolean; readFile?: (path: string) => string }): BillingConfig {
   const rawProvider = (env.BILLING_PROVIDER || (opts.production ? 'none' : 'mock')).toLowerCase()
   if (rawProvider !== 'mock' && rawProvider !== 'stripe' && rawProvider !== 'none')
-    throw new Error(`BILLING_PROVIDER muss mock, stripe oder none sein, nicht „${rawProvider}“`)
+    throw new Error(`BILLING_PROVIDER must be mock, stripe or none, not "${rawProvider}"`)
   // Die Attrappe schaltet Stufen ohne Zahlung frei – in Produktion nur mit ausdrücklichem Notausgang (z. B. Staging)
   if (rawProvider === 'mock' && opts.production && !truthy(env.BILLING_MOCK_UNSAFE))
-    throw new Error('BILLING_PROVIDER=mock schaltet Stufen ohne Zahlung frei und ist mit NODE_ENV=production gesperrt (Staging: BILLING_MOCK_UNSAFE=true)')
+    throw new Error('BILLING_PROVIDER=mock unlocks tiers without payment and is blocked with NODE_ENV=production (staging: BILLING_MOCK_UNSAFE=true)')
   const publicUrl = env.PUBLIC_URL?.trim() || null
-  if (publicUrl && !/^https?:\/\/[^/]+/.test(publicUrl)) throw new Error('PUBLIC_URL muss mit http:// oder https:// beginnen')
+  if (publicUrl && !/^https?:\/\/[^/]+/.test(publicUrl)) throw new Error('PUBLIC_URL must start with http:// or https://')
   const discountRaw = env.BILLING_YEARLY_DISCOUNT_PERCENT?.trim()
   const yearlyDiscountPercent = discountRaw ? Number(discountRaw) : DEFAULT_YEARLY_DISCOUNT_PERCENT
   if (!Number.isFinite(yearlyDiscountPercent) || yearlyDiscountPercent < 0 || yearlyDiscountPercent >= 100)
-    throw new Error('BILLING_YEARLY_DISCOUNT_PERCENT muss eine Zahl von 0 bis unter 100 sein')
+    throw new Error('BILLING_YEARLY_DISCOUNT_PERCENT must be a number from 0 to below 100')
   const graceRaw = env.BILLING_GRACE_DAYS?.trim()
   const graceDays = graceRaw ? Number(graceRaw) : 7
-  if (!Number.isInteger(graceDays) || graceDays < 0 || graceDays > 60) throw new Error('BILLING_GRACE_DAYS muss eine ganze Zahl von 0 bis 60 sein')
+  if (!Number.isInteger(graceDays) || graceDays < 0 || graceDays > 60) throw new Error('BILLING_GRACE_DAYS must be an integer from 0 to 60')
   const proration = (env.BILLING_PRORATION || 'always_invoice').toLowerCase()
   if (proration !== 'always_invoice' && proration !== 'create_prorations' && proration !== 'none')
-    throw new Error('BILLING_PRORATION muss always_invoice, create_prorations oder none sein')
+    throw new Error('BILLING_PRORATION must be always_invoice, create_prorations or none')
   // Stufen aus TIERS_JSON oder aus einer Datei (TIERS_FILE, z. B. als Docker-Secret/Volume eingehängt)
   let tiersRaw = env.TIERS_JSON
   if (!tiersRaw?.trim() && env.TIERS_FILE?.trim()) {
@@ -179,13 +179,13 @@ export function loadBillingConfig(env: NodeJS.ProcessEnv, opts: { production: bo
     try {
       tiersRaw = read(env.TIERS_FILE.trim())
     } catch {
-      throw new Error(`TIERS_FILE „${env.TIERS_FILE.trim()}“ lässt sich nicht lesen`)
+      throw new Error(`TIERS_FILE "${env.TIERS_FILE.trim()}" cannot be read`)
     }
   }
   const stripeSecretKey = env.STRIPE_SECRET_KEY || null
   // Schutz gegen versehentlich echte Abbuchungen: Live-Schlüssel nur mit ausdrücklicher Freigabe
   if (stripeSecretKey && !stripeSecretKey.startsWith('sk_test_') && !stripeSecretKey.startsWith('rk_test_') && !truthy(env.STRIPE_LIVE))
-    throw new Error('STRIPE_SECRET_KEY ist kein Testschlüssel (sk_test_…) – Live-Betrieb nur mit STRIPE_LIVE=true')
+    throw new Error('STRIPE_SECRET_KEY is not a test key (sk_test_…) – live mode only with STRIPE_LIVE=true')
   return {
     provider: rawProvider,
     plans: parsePlans(tiersRaw, yearlyDiscountPercent),

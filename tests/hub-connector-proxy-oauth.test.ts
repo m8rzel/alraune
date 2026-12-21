@@ -84,6 +84,6 @@ describe('Connector-Proxy mit OAuth', () => {
     const r = await fetch(connectorProxyUrl(mcp.url, connectorId), { method: 'POST', headers: { Authorization: `Bearer ${mcp.token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })
     expect(r.status).toBe(502)
     expect(r.headers.get('www-authenticate')).toBeNull()
-    expect(((await r.json()) as { error: string }).error).toMatch(/Neu verbinden/)
+    expect(((await r.json()) as { error: string }).error).toMatch(/Reconnect/)
   })
 })

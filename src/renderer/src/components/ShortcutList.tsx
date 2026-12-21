@@ -1,5 +1,6 @@
 // Anzeige der zentralen Kürzel-Tabelle, gruppiert (Hilfe-Dialog ⌘/ und Einstellungen › Tastaturkürzel).
 import { keyLabel, keysOf, SHORTCUT_GROUPS, SHORTCUTS } from '../lib/shortcuts'
+import { t } from '@shared/i18n'
 
 export function ShortcutList() {
   return (
@@ -15,7 +16,7 @@ export function ShortcutList() {
           ))}
         </section>
       ))}
-      <p className="m-0 text-xs text-muted">Hat das Terminal den Fokus, behält es {keysOf('escape')}, {keysOf('search')} und {keysOf('new')}. Strg-Kombinationen bleiben überall frei.</p>
+      <p className="m-0 text-xs text-muted">{t('When the terminal has focus, it keeps {escape}, {search} and {new}. Ctrl combinations stay free everywhere.', { escape: keysOf('escape'), search: keysOf('search'), new: keysOf('new') })}</p>
     </div>
   )
 }

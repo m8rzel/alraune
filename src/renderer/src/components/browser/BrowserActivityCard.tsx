@@ -2,19 +2,20 @@ import { useState } from 'react'
 import { ArrowLeft, Camera, ChevronDown, ChevronRight, Eye, Globe, Keyboard, MousePointerClick, ShieldAlert, X } from 'lucide-react'
 import type { BrowserAction, BrowserActivityMeta } from '@shared/api/browser'
 import { invoke } from '../../lib/api'
-import { cx } from '../../lib/format'
+import { cx, translatedLabels } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { localeTag, t, tn } from '@shared/i18n'
 
-const LABELS: Record<BrowserAction, string> = {
-  open: 'Seite geöffnet',
-  snapshot: 'Seite gelesen',
-  click: 'Geklickt',
-  type: 'Eingetippt',
-  screenshot: 'Bildschirmfoto',
-  back: 'Zurück',
-  close: 'Browser geschlossen',
-  blocked: 'Blockiert'
-}
+const LABELS: Record<BrowserAction, string> = translatedLabels({
+  open: 'Page opened',
+  snapshot: 'Page read',
+  click: 'Clicked',
+  type: 'Typed',
+  screenshot: 'Screenshot',
+  back: 'Back',
+  close: 'Browser closed',
+  blocked: 'Blocked'
+})
 
 const ICONS: Record<BrowserAction, typeof Globe> = {
   open: Globe,
@@ -62,28 +63,28 @@ export function BrowserActivityCard({ meta }: { meta: BrowserActivityMeta }) {
   const focus = async () => {
     try {
       const ok = await invoke('browser.focus', meta.windowKey)
-      if (!ok) toast.error('Das Browser-Fenster ist nicht mehr offen.')
+      if (!ok) toast.error(t('The browser window is no longer open.'))
     } catch {
-      toast.error('Das Browser-Fenster ist nicht verfügbar.')
+      toast.error(t('The browser window is not available.'))
     }
   }
 
   return (
     <div className="flex flex-col overflow-hidden rounded-[14px] border border-[#E9E7E1] bg-white">
-      <button type="button" onClick={() => void focus()} title="Browser-Fenster nach vorn holen" className="flex items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-hover">
+      <button type="button" onClick={() => void focus()} title={t('Bring browser window to front')} className="flex items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-hover">
         <SiteTile site={site} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
             <Icon size={13} className="flex-none text-muted" />
             {LABELS[meta.action] ?? meta.action}
-            {steps.length > 1 && <span className="font-normal text-muted">· {steps.length} Schritte</span>}
+            {steps.length > 1 && <span className="font-normal text-muted">· {tn(steps.length, '{count} step', '{count} steps')}</span>}
           </span>
           <span className="truncate text-xs text-muted" title={meta.url ?? undefined}>
             {meta.title ? `${meta.title} · ` : ''}
             {site ?? meta.url ?? 'Browser'}
           </span>
         </span>
-        {meta.thumbnail && <img src={meta.thumbnail} alt="Vorschau der Seite" className="h-[54px] w-[86px] flex-none rounded-md border border-[#EDEBE6] object-cover object-top" />}
+        {meta.thumbnail && <img src={meta.thumbnail} alt={t('Page preview')} className="h-[54px] w-[86px] flex-none rounded-md border border-[#EDEBE6] object-cover object-top" />}
       </button>
       {steps.length > 1 && (
         <>
@@ -93,7 +94,7 @@ export function BrowserActivityCard({ meta }: { meta: BrowserActivityMeta }) {
             className="flex items-center gap-1 border-t border-[#F0EEEA] px-3 py-1.5 text-left text-xs text-muted hover:text-ink"
           >
             {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            {open ? 'Schritte ausblenden' : 'Schritte anzeigen'}
+            {open ? t('Hide steps') : t('Show steps')}
           </button>
           {open && (
             <ol className="m-0 flex list-none flex-col gap-1 border-t border-[#F0EEEA] px-3 py-2">
@@ -106,7 +107,7 @@ export function BrowserActivityCard({ meta }: { meta: BrowserActivityMeta }) {
                     <span className="min-w-0 truncate text-muted" title={st.url ?? undefined}>
                       {st.detail ?? st.title ?? siteOf(st.url) ?? ''}
                     </span>
-                    <span className="ml-auto flex-none text-faint">{new Date(st.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span className="ml-auto flex-none text-faint">{new Date(st.at).toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' })}</span>
                   </li>
                 )
               })}

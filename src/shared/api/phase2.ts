@@ -43,14 +43,15 @@ export interface ProjectPermissions {
  */
 export type PermissionLevel = 'free' | 'workspace' | 'ask'
 
+/** label/hint: English, shown with t(). */
 export const PERMISSION_LEVELS: { id: PermissionLevel; label: string; hint: string }[] = [
-  { id: 'free', label: 'Frei', hint: 'Alles ohne Nachfrage. Nur ausdrücklich Abgelehntes bleibt gesperrt.' },
+  { id: 'free', label: 'Unrestricted', hint: 'Everything without asking. Only what is explicitly denied stays blocked.' },
   {
     id: 'workspace',
-    label: 'Frei im Arbeitsordner',
-    hint: 'Lesen überall, schreiben und ausführen im Arbeitsordner ohne Nachfrage. Gefragt wird nur bei Heiklem (Liste unten).'
+    label: 'Unrestricted in the working folder',
+    hint: 'Read anywhere, write and run in the working folder without asking. Asks only for sensitive actions (list below).'
   },
-  { id: 'ask', label: 'Nachfragen', hint: 'Jeder Befehl außer den Mustern „ohne Rückfrage“ braucht deine Freigabe.' }
+  { id: 'ask', label: 'Ask first', hint: 'Every command except the “no confirmation” patterns needs your approval.' }
 ]
 
 export const DEFAULT_PERMISSION_LEVEL: PermissionLevel = 'workspace'
@@ -58,13 +59,14 @@ export const DEFAULT_PERMISSION_LEVEL: PermissionLevel = 'workspace'
 /** Einträge der Heikel-Liste (Stufe „Frei im Arbeitsordner“). */
 export type SensitiveId = 'outsideWrite' | 'sudo' | 'publish' | 'credentials' | 'system' | 'remote'
 
+/** label/hint: English, shown with t(). */
 export const SENSITIVE_ITEMS: { id: SensitiveId; label: string; hint: string }[] = [
-  { id: 'outsideWrite', label: 'Löschen oder Überschreiben außerhalb des Arbeitsordners', hint: 'rm, mv, cp, tee, sed -i, Umleitungen > … auf Pfade außerhalb von Projekt, Worktree, erlaubten Ordnern und /tmp' },
-  { id: 'sudo', label: 'sudo und erhöhte Rechte', hint: 'sudo, doas, su, pkexec' },
-  { id: 'publish', label: 'git push und Veröffentlichen', hint: 'git push, npm/pnpm/yarn/cargo publish, docker push, gh release/pr merge …' },
-  { id: 'credentials', label: 'Schlüssel und Anmeldedaten', hint: '~/.ssh, ~/.aws, ~/.gnupg, Schlüsselbund (security), ~/.netrc, .env außerhalb des Arbeitsordners …' },
-  { id: 'system', label: 'Systemeinstellungen', hint: 'defaults write, launchctl, systemsetup, networksetup, pmset, crontab …' },
-  { id: 'remote', label: 'Befehle auf anderen Rechnern', hint: 'ssh, scp, sftp, rsync auf einen anderen Rechner' }
+  { id: 'outsideWrite', label: 'Deleting or overwriting outside the working folder', hint: 'rm, mv, cp, tee, sed -i, redirects > … to paths outside the project, worktree, allowed folders and /tmp' },
+  { id: 'sudo', label: 'sudo and elevated privileges', hint: 'sudo, doas, su, pkexec' },
+  { id: 'publish', label: 'git push and publishing', hint: 'git push, npm/pnpm/yarn/cargo publish, docker push, gh release/pr merge …' },
+  { id: 'credentials', label: 'Keys and credentials', hint: '~/.ssh, ~/.aws, ~/.gnupg, Keychain (security), ~/.netrc, .env outside the working folder …' },
+  { id: 'system', label: 'System settings', hint: 'defaults write, launchctl, systemsetup, networksetup, pmset, crontab …' },
+  { id: 'remote', label: 'Commands on other machines', hint: 'ssh, scp, sftp, rsync to another machine' }
 ]
 
 /** Rechte, die für alle Projekte und Chats ohne Projekt gelten (Einstellungen → Rechte). */
@@ -164,7 +166,8 @@ export const HARNESS_EFFORTS: Record<HarnessId, string[]> = {
   grok: ['low', 'medium', 'high']
 }
 
-export const EFFORT_LABELS: Record<string, string> = { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximum' }
+/** English labels; show them with t(EFFORT_LABELS[effort]). */
+export const EFFORT_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum' }
 
 export interface ThreadSessionInfo {
   harness: HarnessId

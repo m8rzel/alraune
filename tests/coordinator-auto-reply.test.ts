@@ -285,9 +285,9 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     expect(input.model).toBe('haiku')
     expect(input.effort).toBeNull()
     // Kurzer Kontext: nur die Ereignisse und ein knapper Stand
-    expect(input.prompt).toContain('<ereignisse>')
-    expect(input.prompt).toContain('Thread „Logo entwerfen“ ist fertig: Logo in drei Varianten angelegt.')
-    expect(input.prompt).toContain('Thread „Startseite“ ist fertig')
+    expect(input.prompt).toContain('<events>')
+    expect(input.prompt).toContain('Thread "Logo entwerfen" is done: Logo in drei Varianten angelegt.')
+    expect(input.prompt).toContain('Thread "Startseite" is done')
     expect(input.prompt.length).toBeLessThan(2000)
 
     const msgs = autoMessages(p.id)
@@ -346,7 +346,7 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     createDecision({ projectId: p.id, threadId: t.id, kind: 'permission', question: 'Bash ausführen?', options: [{ id: 'o1', label: 'Erlauben' }] })
     await until(() => autoMessages(p.id).length > 0)
     expect(autoRuns()).toHaveLength(1)
-    expect(autoRuns()[0].prompt).toContain('Thread „Farben“ braucht eine Entscheidung: Hell oder dunkel?')
+    expect(autoRuns()[0].prompt).toContain('Thread "Farben" needs a decision: Hell oder dunkel?')
     expect(autoRuns()[0].prompt).not.toContain('Bash')
   })
 
@@ -372,8 +372,8 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     takeCoordinatorNotes(p.id) // Zug des Nutzers: nimmt „Fertig … ist beendet“ mit, zur Frage gibt es keinen Hinweis
     await until(() => autoMessages(p.id).length > 0)
     expect(autoRuns()).toHaveLength(1)
-    expect(autoRuns()[0].prompt).toContain('Thread „Farben“ braucht eine Entscheidung')
-    expect(autoRuns()[0].prompt).not.toContain('Thread „Fertig“')
+    expect(autoRuns()[0].prompt).toContain('Thread "Farben" needs a decision')
+    expect(autoRuns()[0].prompt).not.toContain('Thread "Fertig"')
   })
 
   it('gescheiterter Thread → nach dem Fenster genau eine Rückmeldung mit Verweis', async () => {
@@ -392,7 +392,7 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     await until(() => autoMessages(p.id).length > 0)
     await sleep(150)
     expect(autoRuns()).toHaveLength(1)
-    expect(autoRuns()[0].prompt).toContain('Thread „Build“ ist fehlgeschlagen')
+    expect(autoRuns()[0].prompt).toContain('Thread "Build" has failed')
     const msgs = autoMessages(p.id)
     expect(msgs).toHaveLength(1)
     expect(msgs[0].meta.threadIds).toEqual([t.id])
@@ -420,7 +420,7 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     await sendToThread(u.id, 'Folgeauftrag', { from: 'coordinator' })
     await waitForThreadIdle(u.id)
     await until(() => autoRuns().length > before)
-    expect(autoRuns().at(-1)!.prompt).toContain('Thread „Selbst“ ist fertig')
+    expect(autoRuns().at(-1)!.prompt).toContain('Thread "Selbst" is done')
     expect(autoRuns().at(-1)!.prompt).not.toContain('Vom Koordinator')
   })
 })
@@ -472,7 +472,7 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     claude.scripts.push(finishScript('weiter gemacht'))
     const before = claude.inputs.length
     const res = await call(p.id, 'thread_resume', { thread_id: t.id, note: 'Nimm den anderen Ansatz' })
-    expect(res.content[0].text).toMatch(/läuft wieder/)
+    expect(res.content[0].text).toMatch(/is running again/)
     expect(claude.inputs.length).toBe(before + 1)
     expect(claude.inputs.at(-1)!.prompt).toContain('Nimm den anderen Ansatz')
     await waitForThreadIdle(t.id)
@@ -486,7 +486,7 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     expect(['done', 'review']).toContain(getRepo().getThread(done.id)!.status)
     const refused = await call(p.id, 'thread_resume', { thread_id: done.id, note: 'weiter' })
     expect(refused.isError).toBe(true)
-    expect(refused.content[0].text).toMatch(/nicht angehalten.*thread_message/)
+    expect(refused.content[0].text).toMatch(/not stopped.*thread_message/)
 
     claude.scripts.push([{ type: 'error', message: 'kaputt' }, { type: 'exit', code: 1 }])
     const t = await startThread({ projectId: p.id, title: '**Import**', prompt: 'x', harness: 'claude-code', startedBy: 'user' })
@@ -518,11 +518,11 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     await until(() => isThreadActive(t.id))
     await sleep(20)
     const r = await call(p.id, 'thread_message', { thread_id: t.id, text: 'noch was' })
-    expect(r.content[0].text).toMatch(/nach dem Ende des Laufs/)
+    expect(r.content[0].text).toMatch(/after the run ends/)
     await call(p.id, 'thread_stop', { thread_id: t.id })
     claude.scripts.push(finishScript('ok'))
     const r2 = await call(p.id, 'thread_message', { thread_id: t.id, text: 'neuer Auftrag' })
-    expect(r2.content[0].text).toBe('Nachricht zugestellt.')
+    expect(r2.content[0].text).toBe('Message delivered.')
     await waitForThreadIdle(t.id)
   })
 
@@ -531,9 +531,9 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     claude.scripts.push([{ type: 'text', text: 'arbeite …' }])
     const t = await startThread({ projectId: p.id, title: 'Alt', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
     await until(() => isThreadActive(t.id))
-    expect((await call(p.id, 'thread_resume', { thread_id: t.id })).content[0].text).toMatch(/läuft schon/)
+    expect((await call(p.id, 'thread_resume', { thread_id: t.id })).content[0].text).toMatch(/already running/)
     const r = await call(p.id, 'thread_rename', { thread_id: t.id, title: '  **Neuer** _Titel_ mit `Code` ' })
-    expect(r.content[0].text).toBe('Thread umbenannt in „Neuer Titel mit Code“.')
+    expect(r.content[0].text).toBe('Thread renamed to "Neuer Titel mit Code".')
     expect(getRepo().getThread(t.id)!.title).toBe('Neuer Titel mit Code')
     expect((await call(p.id, 'thread_rename', { thread_id: t.id, title: '**  **' })).isError).toBe(true)
     await call(p.id, 'thread_stop', { thread_id: t.id })
@@ -546,7 +546,7 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     for (const name of ['thread_stop', 'thread_resume', 'thread_rename']) {
       const r = await call(p.id, name, { thread_id: t.id, title: 'x' })
       expect(r.isError, name).toBe(true)
-      expect(r.content[0].text).toMatch(/gehört nicht zu diesem Projekt/)
+      expect(r.content[0].text).toMatch(/does not belong to this project/)
     }
     getRepo().updateProject(other.id, { lockedByDevice: 'Mac mini' })
     for (const name of ['thread_stop', 'thread_resume', 'thread_rename']) {

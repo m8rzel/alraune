@@ -14,6 +14,7 @@ import {
   LEAVE_ORG_BLOCKED, accessOptions, accessTarget, accessValue, isOrgAdmin, leavingOrgBlocked, moveAvailability, moveConsequences, moveErrorText,
   notOrgAdminText, projectTeam, type AccessOrg, type MoveTarget
 } from './shareModel'
+import { t } from '@shared/i18n'
 
 function SectionTitle({ children }: { children: string }) {
   return <h3 className="m-0 text-[13px] font-medium text-muted">{children}</h3>
@@ -63,15 +64,15 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
   if (availability !== 'ok')
     return (
       <div className="flex flex-col gap-2">
-        <SectionTitle>Wer Zugriff hat</SectionTitle>
+        <SectionTitle>{t('Who has access')}</SectionTitle>
         <span className="text-[12.5px] leading-relaxed text-muted">
           {availability === 'noOrgs'
-            ? 'Mit einer Organisation teilst du mit allen Mitgliedern oder einem Team auf einmal, statt jede Person einzeln einzuladen. Organisationen legst du in den Einstellungen an.'
+            ? t('With an organization you share with all members or a team at once instead of inviting each person. You create organizations in Settings.')
             : notOrgAdminText(orgs.data)}
         </span>
         {availability === 'noOrgs' && (
           <Button size="sm" variant="ghost" className="self-start" onClick={() => s.openSettings('org')}>
-            <Building2 size={13} /> Zu den Organisationen
+            <Building2 size={13} /> {t('Go to organizations')}
           </Button>
         )}
       </div>
@@ -82,14 +83,14 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
   const currentValue = accessValue(currentTarget)
   // Richtlinie unbekannt, weil die Organisation nicht lädt: Herausnehmen vorsichtshalber gesperrt (Server-Standard ist „aus“)
   const allowExternal = current ? current.policies.allowExternalSharing : fromOrg && failed.includes(fromOrg) ? false : undefined
-  const blocked = (orgId: string | null) => (leavingOrgBlocked(fromOrg, orgId, allowExternal) ? LEAVE_ORG_BLOCKED : undefined)
+  const blocked = (orgId: string | null) => (leavingOrgBlocked(fromOrg, orgId, allowExternal) ? t(LEAVE_ORG_BLOCKED) : undefined)
   const accessOrgs: AccessOrg[] = targets.map((o) => {
     const d = details[o.id]
     return {
       id: o.id,
       name: d?.name ?? o.name,
       memberCount: d?.members.length ?? o.memberCount,
-      teams: d ? d.teams.map((t) => ({ id: t.id, name: t.name, memberCount: t.members.length })) : null,
+      teams: d ? d.teams.map((team) => ({ id: team.id, name: team.name, memberCount: team.members.length })) : null,
       manage: isOrgAdmin(o.role)
     }
   })
@@ -101,12 +102,12 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
 
   const chosen = choice ? accessTarget(choice) : null
   const destOrg = chosen?.orgId ? details[chosen.orgId] : undefined
-  const teamName = chosen?.teamId ? (destOrg?.teams.find((t) => t.id === chosen.teamId)?.name ?? null) : null
-  const destName = !chosen ? '' : chosen.orgId === null ? 'Nur eingeladene Personen' : teamName ? `Team „${teamName}“` : `alle in „${destOrg?.name ?? 'Organisation'}“`
+  const teamName = chosen?.teamId ? (destOrg?.teams.find((team) => team.id === chosen.teamId)?.name ?? null) : null
+  const destName = !chosen ? '' : chosen.orgId === null ? t('Only invited people') : teamName ? t('Team “{team}”', { team: teamName }) : t('everyone in “{org}”', { org: destOrg?.name ?? t('Organization') })
   const others = share.members.filter((m) => !m.self).map((m) => m.email)
-  const targetMembers = !chosen?.orgId || !destOrg ? [] : chosen.teamId ? (destOrg.teams.find((t) => t.id === chosen.teamId)?.members.map((m) => m.email) ?? []) : destOrg.members.map((m) => m.email)
+  const targetMembers = !chosen?.orgId || !destOrg ? [] : chosen.teamId ? (destOrg.teams.find((team) => team.id === chosen.teamId)?.members.map((m) => m.email) ?? []) : destOrg.members.map((m) => m.email)
   const destFailed = !!chosen?.orgId && failed.includes(chosen.orgId)
-  const orgName = (id: string) => list.find((o) => o.id === id)?.name ?? 'Organisation'
+  const orgName = (id: string) => list.find((o) => o.id === id)?.name ?? t('Organization')
   const result = chosen ? moveConsequences(chosen, { orgName: destOrg?.name, teamName }, others, targetMembers) : null
 
   const reset = () => {
@@ -119,7 +120,7 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
     setError(null)
     try {
       await invoke('org.moveProject', share.projectId, chosen.orgId, chosen.teamId)
-      toast.success(chosen.orgId === null ? 'Projekt ist wieder privat' : `Geteilt mit ${destName}`)
+      toast.success(chosen.orgId === null ? t('Project is private again') : t('Shared with {where}', { where: destName }))
       reset()
       onMoved()
     } catch (err) {
@@ -131,10 +132,10 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
 
   return (
     <div className="flex flex-col gap-2">
-      <SectionTitle>Wer Zugriff hat</SectionTitle>
+      <SectionTitle>{t('Who has access')}</SectionTitle>
       <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
         <Select
-          label="Wer Zugriff hat"
+          label={t('Who has access')}
           value={value}
           onChange={(v) => {
             setError(null)
@@ -149,39 +150,51 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
       </div>
       {currentFailed && fromOrg && (
         <span className="text-[12.5px] leading-relaxed text-danger">
-          „{orgName(fromOrg)}“ ließ sich nicht laden – Teams, wer gerade Zugriff hat und ihre Richtlinien sind deshalb nicht zu sehen. Öffne den Dialog später noch einmal.
+          {t('“{org}” could not be loaded – so teams, who has access right now and their policies cannot be shown. Open the dialog again later.', { org: orgName(fromOrg) })}
         </span>
       )}
       {!chosen && (
         <span className="text-[12.5px] leading-relaxed text-muted">
           {fromOrg
-            ? 'Alle Mitglieder sehen das Projekt mit allen Threads, Docs und Designs, auch wer später dazukommt.'
-            : 'Mit „Alle in …“ teilst du das ganze Projekt mit der Organisation oder einem Team auf einmal, auch mit allen, die später dazukommen.'}
+            ? t('All members see the project with all threads, docs and designs, including anyone who joins later.')
+            : t('With “Everyone in …” you share the whole project with the organization or a team at once, including everyone who joins later.')}
         </span>
       )}
       {chosen && result && (
-        <div className="flex flex-col gap-2.5 rounded-xl border border-line2 p-3.5" role="group" aria-label="Zugriff ändern bestätigen">
-          <span className="text-[14px] font-medium">{chosen.orgId === null ? 'Nur noch eingeladene Personen?' : `Mit ${destName} teilen?`}</span>
-          <span className="text-[13px] leading-relaxed text-text2">{chosen.orgId === null ? `${result.access} Personen lädst du danach wieder einzeln ein.` : result.access}</span>
+        <div className="flex flex-col gap-2.5 rounded-xl border border-line2 p-3.5" role="group" aria-label={t('Confirm access change')}>
+          <span className="text-[14px] font-medium">{chosen.orgId === null ? t('Only invited people from now on?') : t('Share with {where}?', { where: destName })}</span>
+          <span className="text-[13px] leading-relaxed text-text2">{chosen.orgId === null ? t('{access} You then invite people individually again.', { access: result.access }) : result.access}</span>
           {result.losing.length > 0 && (
             <span className="rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] leading-relaxed text-text2">
-              {result.losing.length === 1 ? 'Diese Person verliert' : 'Diese Personen verlieren'} den Zugriff: <span className="text-ink">{result.losing.join(', ')}</span>.{' '}
-              {result.losing.length === 1 ? 'Was sie schon gesehen hat, bleibt bei ihr.' : 'Was sie schon gesehen haben, bleibt bei ihnen.'}
+              {(() => {
+                const [before, after] = (
+                  result.losing.length === 1
+                    ? t('This person loses access: {people}. What they have already seen stays with them.')
+                    : t('These people lose access: {people}. What they have already seen stays with them.')
+                ).split('{people}')
+                return (
+                  <>
+                    {before}
+                    <span className="text-ink">{result.losing.join(', ')}</span>
+                    {after}
+                  </>
+                )
+              })()}
             </span>
           )}
           {share.scope === 'shared' && others.length > 0 && chosen.orgId !== null && (
-            <span className="text-[12.5px] leading-relaxed text-muted">Einzelne Freigaben an diesem Projekt enden; Zugriff regelt danach die Organisation.</span>
+            <span className="text-[12.5px] leading-relaxed text-muted">{t('Individual shares of this project end; the organization controls access afterwards.')}</span>
           )}
           {destFailed && chosen.orgId && (
-            <span className="text-[12.5px] leading-relaxed text-danger">„{orgName(chosen.orgId)}“ ließ sich nicht laden – öffne den Dialog später noch einmal.</span>
+            <span className="text-[12.5px] leading-relaxed text-danger">{t('“{org}” could not be loaded – open the dialog again later.', { org: orgName(chosen.orgId) })}</span>
           )}
           {error && <span className="text-[12.5px] leading-relaxed text-danger">{error}</span>}
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" disabled={busy || (chosen.orgId !== null && !destOrg)} onClick={apply}>
-              {busy ? <Spinner /> : null} {chosen.orgId === null ? 'Privat machen' : 'Teilen'}
+              {busy ? <Spinner /> : null} {chosen.orgId === null ? t('Make private') : t('Share')}
             </Button>
             <Button variant="ghost" disabled={busy} onClick={reset}>
-              Abbrechen
+              {t('Cancel')}
             </Button>
           </div>
         </div>

@@ -67,6 +67,7 @@ import { ThreadDetails } from './ThreadDetails'
 import { PRODUCT_NAME } from '@shared/brand'
 import { HeaderLead } from '../../components/HeaderLead'
 import { ShareButton } from '../../components/share/ShareDialog'
+import { localeTag, t, tn } from '@shared/i18n'
 
 type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
 
@@ -94,8 +95,8 @@ function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; o
       <button onClick={onToggle} aria-expanded={open} title={names.join(', ')} className="flex max-w-full items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-left text-[13px] text-muted hover:bg-hover hover:text-ink">
         <Wrench size={13} className="flex-none" />
         <span className="min-w-0 truncate">
-          {shown.join(', ') || 'Werkzeuge'}
-          {names.length > shown.length ? ` und ${names.length - shown.length} weitere` : ''}
+          {shown.join(', ') || t('Tools')}
+          {names.length > shown.length ? ` ${t('and {count} more', { count: names.length - shown.length })}` : ''}
         </span>
         <span className="flex-none text-faint">· {uses.length || list.length}×</span>
         {open ? <ChevronDown size={12} className="flex-none" /> : <ChevronRight size={12} className="flex-none" />}
@@ -126,7 +127,7 @@ function StepIcon({ state, running }: { state: string; running: boolean }) {
       </span>
     )
   if (state === 'doing')
-    return <span title={running ? 'In Arbeit' : 'Angefangen, Lauf ruht'} className={cx('mt-[2px] box-border h-4 w-4 flex-none rounded-full border-2 border-accent border-r-transparent', running && 'animate-spin-slow')} />
+    return <span title={running ? t('In progress', undefined, 'step') : t('Started, run is paused')} className={cx('mt-[2px] box-border h-4 w-4 flex-none rounded-full border-2 border-accent border-r-transparent', running && 'animate-spin-slow')} />
   return <span className="mt-[2px] box-border h-4 w-4 flex-none rounded-full border-[1.5px] border-dashed border-line3" />
 }
 
@@ -144,7 +145,7 @@ function ChecklistDock({ items, running }: { items: ChecklistItem[]; running: bo
   return (
     <div className="relative z-0 mx-3 -mb-[9px] overflow-hidden rounded-t-[14px] border border-b-0 border-line2 bg-raised pb-[9px]">
       {open && (
-        <div className="flex max-h-[38vh] flex-col gap-2 overflow-y-auto border-b border-line-soft px-3.5 pt-3 pb-2.5" aria-label="Alle Schritte">
+        <div className="flex max-h-[38vh] flex-col gap-2 overflow-y-auto border-b border-line-soft px-3.5 pt-3 pb-2.5" aria-label={t('All steps')}>
           {items.map((c) => (
             <div key={c.id} className={cx('flex items-start gap-2.5 text-[13.5px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
               <StepIcon state={c.state} running={running} />
@@ -157,11 +158,11 @@ function ChecklistDock({ items, running }: { items: ChecklistItem[]; running: bo
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        title={open ? 'Schritte zuklappen' : 'Alle Schritte anzeigen'}
+        title={open ? t('Collapse steps') : t('Show all steps')}
         className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] hover:bg-hover"
       >
         {allDone ? <StepIcon state="done" running={false} /> : <StepIcon state={current.state === 'todo' && running ? 'doing' : current.state} running={running} />}
-        <span className={cx('min-w-0 flex-1 truncate', allDone ? 'text-muted' : 'text-ink')}>{allDone ? 'Alle Schritte erledigt' : current.text}</span>
+        <span className={cx('min-w-0 flex-1 truncate', allDone ? 'text-muted' : 'text-ink')}>{allDone ? t('All steps done') : current.text}</span>
         <span className="flex-none text-xs text-muted tabular-nums">
           {done}/{items.length}
         </span>
@@ -182,7 +183,7 @@ function Checklist({ items, running = true }: { items: ChecklistItem[]; running?
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line-soft bg-raised px-4 py-3">
       <span className="text-xs text-muted">
-        {done} von {items.length} erledigt
+        {t('{done} of {total} done', { done, total: items.length })}
       </span>
       {shown.map((c) => (
         <div key={c.id} className={cx('flex items-start gap-2.5 text-[14px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
@@ -193,7 +194,7 @@ function Checklist({ items, running = true }: { items: ChecklistItem[]; running?
       {rest > 0 && (
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-1 self-start text-[13px] text-muted hover:text-ink">
           {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          {open ? 'Weniger anzeigen' : `${rest} weitere ${rest === 1 ? 'Schritt' : 'Schritte'} anzeigen`}
+          {open ? t('Show less') : tn(rest, 'Show {count} more step', 'Show {count} more steps')}
         </button>
       )}
     </div>
@@ -228,17 +229,28 @@ export function ThreadView({ threadId }: { threadId: string }) {
     const warn: Partial<Record<HarnessId, string>> = {}
     const host = sshLoc?.slice(4)
     for (const h of remoteCheck.data?.harnesses ?? []) {
-      if (!h.installed) out[h.harness] = `Auf ${host} nicht installiert`
+      if (!h.installed) out[h.harness] = t('Not installed on {host}', { host })
       // Nur vermutlich abgelaufen: nicht automatisch wählen, aber von Hand „trotzdem versuchen“
-      else if (h.loggedIn === false && h.detail?.startsWith('Login vermutlich')) warn[h.harness] = `Auf ${host}: Login vermutlich abgelaufen`
-      else if (h.loggedIn === false) out[h.harness] = `Auf ${host} nicht angemeldet`
+      else if (h.loggedIn === false && (h.detail?.startsWith('Login vermutlich') || h.detail?.startsWith('Sign-in probably'))) warn[h.harness] = t('On {host}: sign-in probably expired', { host })
+      else if (h.loggedIn === false) out[h.harness] = t('Not signed in on {host}', { host })
     }
     // Technische Grenzen am entfernten Ort: wählbar lassen, aber klar benennen
     const loc = project?.location ?? 'local'
     if (loc !== 'local') {
-      const where = loc.startsWith('ssh:') ? `auf ${loc.slice(4)}` : loc.startsWith('docker:') ? `im Container ${loc.slice(7)}` : loc
-      if (!out.opencode && !warn.opencode) warn.opencode = `OpenCode läuft bisher nur lokal – ${where} bricht der Lauf ab`
-      if (!out.grok && !warn.grok) warn.grok = `Grok ${where} ohne ${PRODUCT_NAME}-Werkzeuge (Checkliste, Entscheidungen, Artefakte)`
+      const ssh = loc.startsWith('ssh:') ? loc.slice(4) : null
+      const container = loc.startsWith('docker:') ? loc.slice(7) : null
+      if (!out.opencode && !warn.opencode)
+        warn.opencode = ssh
+          ? t('OpenCode only runs locally so far – on {host} the run aborts', { host: ssh })
+          : container
+            ? t('OpenCode only runs locally so far – in container {name} the run aborts', { name: container })
+            : t('OpenCode only runs locally so far – at {location} the run aborts', { location: loc })
+      if (!out.grok && !warn.grok)
+        warn.grok = ssh
+          ? t('Grok on {host} without {product} tools (checklist, decisions, artifacts)', { host: ssh, product: PRODUCT_NAME })
+          : container
+            ? t('Grok in container {name} without {product} tools (checklist, decisions, artifacts)', { name: container, product: PRODUCT_NAME })
+            : t('Grok at {location} without {product} tools (checklist, decisions, artifacts)', { location: loc, product: PRODUCT_NAME })
     }
     return [out, warn]
   }, [remoteCheck.data, sshLoc, project?.location])
@@ -340,13 +352,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
     return (
       <div className="flex flex-col">
         <div className="flex items-center gap-2 border-b border-line-soft px-3.5 py-2.5">
-          <IconButton label={inbox ? 'Zur Startseite' : 'Zurück zu den Threads'} className="h-6 w-6" onClick={back}>
+          <IconButton label={inbox ? t('Go to home') : t('Back to threads')} className="h-6 w-6" onClick={back}>
             <ChevronLeft size={16} />
           </IconButton>
           <span className="text-[14px] font-medium">Thread</span>
         </div>
         <div className="p-4">
-          <Empty title={detail.missing ? 'Thread-Ansicht ist noch nicht verfügbar' : 'Thread konnte nicht geladen werden'}>{detail.error}</Empty>
+          <Empty title={detail.missing ? t('Thread view is not available yet') : t('Couldn’t load the thread')}>{detail.error}</Empty>
         </div>
       </div>
     )
@@ -357,14 +369,14 @@ export function ThreadView({ threadId }: { threadId: string }) {
       </div>
     )
 
-  const t = d.thread
-  const chip = STATUS_CHIP[t.status]
+  const th = d.thread
+  const chip = STATUS_CHIP[th.status]
   const usedDecisionIds = new Set(d.messages.filter((m) => m.kind === 'decision_card').map((m) => m.meta.decisionId as string))
   const firstCardFor = new Map<string, string>()
   for (const m of d.messages) if (m.kind === 'decision_card' && typeof m.meta.decisionId === 'string' && !firstCardFor.has(m.meta.decisionId)) firstCardFor.set(m.meta.decisionId, m.id)
   const looseDecisions = d.decisions.filter((x) => !usedDecisionIds.has(x.id) && x.status === 'open')
   const firstUserIdx = items.findIndex((i) => i.type === 'msg' && i.m.role === 'user')
-  const isRunning = t.status === 'running' || t.status === 'queued'
+  const isRunning = th.status === 'running' || th.status === 'queued'
   // Antworten der Harness – nicht die Aufträge des Koordinators
   const lastAnswerIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role !== 'user' && i.m.role !== 'coordinator' && i.m.kind === 'text')
   /** Text der Nutzernachricht vor einer Antwort (für „Erneut versuchen“). */
@@ -376,18 +388,18 @@ export function ThreadView({ threadId }: { threadId: string }) {
     return null
   }
   // Projekt umgezogen oder (ohne Projekt) nur dieser Chat
-  const lockedBy = project.lockedByDevice ?? t.lockedByDevice
-  const canResume = !lockedBy && (t.status === 'stopped' || t.status === 'failed')
-  const hl = HARNESS_LABELS[t.harness] ?? t.harness
-  const nextHarness = pendingSwitch?.harness ?? t.harness
+  const lockedBy = project.lockedByDevice ?? th.lockedByDevice
+  const canResume = !lockedBy && (th.status === 'stopped' || th.status === 'failed')
+  const hl = HARNESS_LABELS[th.harness] ?? th.harness
+  const nextHarness = pendingSwitch?.harness ?? th.harness
   const info = harness.data?.find((h) => h.id === nextHarness)
-  const switching = nextHarness !== t.harness
-  const model = switching ? (pendingModel?.model ?? null) : t.model
-  const effort = switching ? (pendingModel?.effort ?? null) : t.effort
+  const switching = nextHarness !== th.harness
+  const model = switching ? (pendingModel?.model ?? null) : th.model
+  const effort = switching ? (pendingModel?.effort ?? null) : th.effort
   const threadArtifacts = artifacts.filter((a) => a.threadId === threadId)
   const usesBrowser = d.messages.some((m) => m.kind === 'activity' && m.meta.activity === 'browser')
   const usesApps = d.messages.some((m) => m.kind === 'activity' && m.meta.activity === 'app')
-  const device = s.info?.deviceName ?? 'diesem Gerät'
+  const device = s.info?.deviceName ?? t('this device', undefined, 'on')
 
   const send = async (text: string) => {
     // Beim Absenden ans Ende springen und dem Strom folgen
@@ -395,7 +407,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     const opts = pendingSwitch ? { harness: pendingSwitch.harness, switchMode: pendingSwitch.mode } : undefined
     const ok = await run('threads.send', threadId, text, opts)
     if (ok) {
-      if (pendingSwitch?.mode === 'rule') toast.success(`Als Regel gemerkt: ${HARNESS_LABELS[pendingSwitch.harness]}`)
+      if (pendingSwitch?.mode === 'rule') toast.success(t('Remembered as a rule: {harness}', { harness: HARNESS_LABELS[pendingSwitch.harness] }))
       setPendingSwitch(null)
       setPendingModel(null)
       detail.reload()
@@ -403,67 +415,67 @@ export function ThreadView({ threadId }: { threadId: string }) {
     return ok
   }
   const applyModel = async (m: string | null, e: string | null) => {
-    const res = await act('threads.setModel', t.id, m, e, nextHarness)
+    const res = await act('threads.setModel', th.id, m, e, nextHarness)
     if (!res) return
     if (switching) setPendingModel({ model: m, effort: e })
     else detail.reload()
   }
-  const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => toast.success(`${what} kopiert`))
-  const setReminder = (iso: string | null) => void run('threads.setReminder', threadId, iso).then((ok) => ok && toast.success(iso ? 'Erinnerung gesetzt' : 'Erinnerung entfernt'))
+  const copy = (text: string, done: string) => void navigator.clipboard.writeText(text).then(() => toast.success(done))
+  const setReminder = (iso: string | null) => void run('threads.setReminder', threadId, iso).then((ok) => ok && toast.success(iso ? t('Reminder set') : t('Reminder removed')))
 
   const moreItems = (): MenuEntry[] => [
     isRunning
-      ? { label: 'Stoppen', icon: <Square size={14} />, onSelect: () => void run('threads.stop', threadId) }
-      : { label: 'Fortsetzen', icon: <Play size={14} />, disabled: canResume ? false : lockedBy ? `Läuft auf ${lockedBy}` : 'Nur bei gestoppten oder fehlgeschlagenen Threads', onSelect: () => void run('threads.resume', threadId) },
+      ? { label: t('Stop'), icon: <Square size={14} />, onSelect: () => void run('threads.stop', threadId) }
+      : { label: t('Resume'), icon: <Play size={14} />, disabled: canResume ? false : lockedBy ? t('Running on {device}', { device: lockedBy }) : t('Only for stopped or failed threads'), onSelect: () => void run('threads.resume', threadId) },
     {
-      label: 'Erinnerung',
+      label: t('Reminder'),
       icon: <Bell size={14} />,
-      hint: t.reminderAt ? new Date(t.reminderAt).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : undefined,
+      hint: th.reminderAt ? new Date(th.reminderAt).toLocaleString(localeTag(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : undefined,
       submenu: [
-        { label: 'In 1 Stunde', onSelect: () => setReminder(reminderAt('h1')) },
-        { label: 'In 3 Stunden', onSelect: () => setReminder(reminderAt('h3')) },
-        { label: 'Morgen um 9 Uhr', onSelect: () => setReminder(reminderAt('tomorrow')) },
-        { label: 'In einer Woche', onSelect: () => setReminder(reminderAt('week')) },
-        ...(t.reminderAt ? [{ kind: 'separator' } as MenuEntry, { label: 'Erinnerung entfernen', danger: true, onSelect: () => setReminder(null) } as MenuEntry] : [])
+        { label: t('In 1 hour'), onSelect: () => setReminder(reminderAt('h1')) },
+        { label: t('In 3 hours'), onSelect: () => setReminder(reminderAt('h3')) },
+        { label: t('Tomorrow at 9 am'), onSelect: () => setReminder(reminderAt('tomorrow')) },
+        { label: t('In a week'), onSelect: () => setReminder(reminderAt('week')) },
+        ...(th.reminderAt ? [{ kind: 'separator' } as MenuEntry, { label: t('Remove reminder'), danger: true, onSelect: () => setReminder(null) } as MenuEntry] : [])
       ]
     },
     {
-      label: 'Als erledigt markieren',
+      label: t('Mark as done'),
       icon: <CircleCheck size={14} />,
-      disabled: t.status === 'done' ? 'Schon erledigt' : false,
-      onSelect: () => void run('threads.setStatus', threadId, 'done').then((ok) => ok && toast.success('Als erledigt markiert'))
+      disabled: th.status === 'done' ? t('Already done') : false,
+      onSelect: () => void run('threads.setStatus', threadId, 'done').then((ok) => ok && toast.success(t('Marked as done')))
     },
-    { label: tab === 'terminal' ? 'Verlauf zeigen' : 'Terminal öffnen', icon: <TerminalSquare size={14} />, onSelect: () => setTab(tab === 'terminal' ? 'log' : 'terminal') },
+    { label: tab === 'terminal' ? t('Show history') : t('Open terminal'), icon: <TerminalSquare size={14} />, onSelect: () => setTab(tab === 'terminal' ? 'log' : 'terminal') },
     { kind: 'separator' },
-    { label: 'Dateien dieses Chats', icon: <Files size={14} />, hint: fileCount ? String(fileCount) : undefined, onSelect: () => setFilesOpen(true) },
+    { label: t('Files in this chat'), icon: <Files size={14} />, hint: fileCount ? String(fileCount) : undefined, onSelect: () => setFilesOpen(true) },
     {
-      label: 'Arbeitsordner im Finder',
+      label: t('Working folder in Finder'),
       icon: <FolderOpen size={14} />,
-      disabled: t.worktreePath ? false : 'Noch kein Arbeitsordner',
-      onSelect: () => t.worktreePath && void invoke('ui.revealPath', t.worktreePath).then((ok) => !ok && toast.error('Ordner nicht gefunden'))
+      disabled: th.worktreePath ? false : t('No working folder yet'),
+      onSelect: () => th.worktreePath && void invoke('ui.revealPath', th.worktreePath).then((ok) => !ok && toast.error(t('Folder not found')))
     },
-    { label: 'Branch kopieren', icon: <GitBranch size={14} />, disabled: t.branch ? false : 'Kein eigener Branch', onSelect: () => t.branch && copy(t.branch, 'Branch') },
-    { label: 'Thread-ID kopieren', icon: <Copy size={14} />, onSelect: () => copy(t.id, 'Thread-ID') },
-    { label: 'Routing-Regeln ansehen', icon: <Route size={14} />, onSelect: () => s.openSettings('routing') }
+    { label: t('Copy branch'), icon: <GitBranch size={14} />, disabled: th.branch ? false : t('No own branch'), onSelect: () => th.branch && copy(th.branch, t('Branch copied')) },
+    { label: t('Copy thread ID'), icon: <Copy size={14} />, onSelect: () => copy(th.id, t('Thread ID copied')) },
+    { label: t('View routing rules'), icon: <Route size={14} />, onSelect: () => s.openSettings('routing') }
   ]
   const moveItems = (): MenuEntry[] => [
     {
-      label: 'Auf ein anderes Gerät',
-      description: inbox ? 'zieht diesen Chat um' : 'zieht das ganze Projekt um',
+      label: t('To another device'),
+      description: inbox ? t('moves this chat') : t('moves the whole project'),
       icon: <Laptop size={14} />,
       // Einzeln geteilter Chat (eigene Hülle): wandert über den Abgleich auf die eigenen Geräte, nicht per Übergabe
       disabled: lockedBy
-        ? `Läuft gerade auf ${lockedBy}`
+        ? t('Currently running on {device}', { device: lockedBy })
         : inbox && project.id !== INBOX_PROJECT_ID
-          ? 'Einzeln geteilt – deine anderen Geräte bekommen den Chat über den Abgleich'
+          ? t('Shared individually – your other devices get the chat through sync')
           : false,
-      onSelect: () => s.setDialog(inbox ? { kind: 'handoff', projectId: INBOX_PROJECT_ID, threadIds: [t.id] } : { kind: 'handoff', projectId: project.id })
+      onSelect: () => s.setDialog(inbox ? { kind: 'handoff', projectId: INBOX_PROJECT_ID, threadIds: [th.id] } : { kind: 'handoff', projectId: project.id })
     } satisfies MenuEntry,
     {
-      label: inbox ? 'In ein Projekt' : 'In ein anderes Projekt',
-      description: 'samt Verlauf, Kosten und Artefakten',
+      label: inbox ? t('Into a project') : t('Into another project'),
+      description: t('with history, costs and artifacts'),
       icon: <FolderInput size={14} />,
-      disabled: isRunning ? 'Erst stoppen – der Thread arbeitet gerade' : lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
+      disabled: isRunning ? t('Stop first – the thread is working') : lockedBy ? t('Currently running on {device}', { device: lockedBy }) : false,
       onSelect: () => setMoving(true)
     }
   ]
@@ -471,7 +483,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const renderMsg = (m: Message, idx: number) => {
     // Live-Text nur, solange die Nachricht in der DB noch als „streaming“ gilt; danach zählt der fertige Text
     // (Thread-Nachrichten werden per updateMessage abgeschlossen, ohne neues message.created).
-    const streaming = m.meta.streaming === true && live[m.id] !== undefined && t.status === 'running'
+    const streaming = m.meta.streaming === true && live[m.id] !== undefined && th.status === 'running'
     const content = streaming ? live[m.id] : m.content || (live[m.id] ?? '')
     // Abgeschlossene Checkliste eines früheren Durchgangs, an ihrer Stelle im Verlauf
     if (m.kind === 'status' && m.meta.checklistSnapshot && Array.isArray(m.meta.items))
@@ -501,7 +513,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           <DeliveryNote meta={m.meta} />
           {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? (
             <span className="flex items-center gap-1 text-xs text-faint">
-              <CornerDownRight size={12} /> Aus dem Projektchat weitergeleitet
+              <CornerDownRight size={12} /> {t('Forwarded from the project chat')}
             </span>
           ) : null}
         </MessageShell>
@@ -551,7 +563,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         }
       >
         <Markdown text={content} linkTitles />
-        {retroFiles.get(m.id) && <ResultFilesBlock files={retroFiles.get(m.id)!} root={t.worktreePath ?? project.path ?? null} />}
+        {retroFiles.get(m.id) && <ResultFilesBlock files={retroFiles.get(m.id)!} root={th.worktreePath ?? project.path ?? null} />}
       </MessageShell>
     )
   }
@@ -559,15 +571,15 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const titleItems = (): MenuEntry[] => [
     ...moreItems(),
     { kind: 'separator' },
-    { label: 'Verschieben', icon: <ArrowRightLeft size={14} />, submenu: moveItems() },
+    { label: t('Move'), icon: <ArrowRightLeft size={14} />, submenu: moveItems() },
     { kind: 'separator' },
-    { label: 'Löschen', icon: <Trash2 size={14} />, danger: true, onSelect: () => void confirmDeleteThread(t, s) }
+    { label: t('Delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void confirmDeleteThread(th, s) }
   ]
   // Status-Pille nur, wenn sie etwas sagt: bei Chats ohne Projekt nie, bei laufenden Threads zeigt der Verlauf den Fortschritt
   const showChip = !inbox && !isRunning
   const details = (
     <ThreadDetails
-      thread={t}
+      thread={th}
       inbox={inbox}
       routing={d.routing}
       cost={costs.data}
@@ -590,50 +602,50 @@ export function ThreadView({ threadId }: { threadId: string }) {
     <div className="flex min-w-0 flex-1 flex-col">
       <div className={cx('flex items-center gap-1 px-2.5', inbox ? 'drag h-12 flex-none' : 'py-2')}>
         {inbox && <HeaderLead />}
-        <IconButton label={inbox ? 'Zur Startseite' : 'Zurück zu den Threads'} className="h-7 w-7" onClick={back}>
+        <IconButton label={inbox ? t('Go to home') : t('Back to threads')} className="h-7 w-7" onClick={back}>
           <ChevronLeft size={16} />
         </IconButton>
-        <MenuButton label="Thread-Optionen" items={titleItems} placement="bottom-start" width={260} className="flex min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-ink hover:bg-hover">
-          <h2 className="m-0 min-w-0 truncate text-[14px] font-medium" title={t.title}>
-            {t.title}
+        <MenuButton label={t('Thread options')} items={titleItems} placement="bottom-start" width={260} className="flex min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-ink hover:bg-hover">
+          <h2 className="m-0 min-w-0 truncate text-[14px] font-medium" title={th.title}>
+            {th.title}
           </h2>
           <ChevronDown size={13} className="flex-none text-muted" />
         </MenuButton>
         <span className="flex-1" />
         {showChip && (
           <Chip bg={chip.bg} fg={chip.fg}>
-            {THREAD_STATUS_LABELS[t.status]}
+            {t(THREAD_STATUS_LABELS[th.status])}
           </Chip>
         )}
-        {lockedBy && <span className="flex-none text-xs text-muted">Auf {lockedBy}</span>}
+        {lockedBy && <span className="flex-none text-xs text-muted">{t('On {device}', { device: lockedBy })}</span>}
         {/* Teilen: das ganze Projekt (dazu „Als Kopie teilen“); ein Chat ohne Projekt wird direkt einzeln geteilt (eigene Hülle) */}
-        <ShareButton projectId={project.id} threadId={t.id} compact piece={inbox ? { kind: 'thread', itemId: t.id, title: t.title } : undefined} />
+        <ShareButton projectId={project.id} threadId={th.id} compact piece={inbox ? { kind: 'thread', itemId: th.id, title: th.title } : undefined} />
         {inbox && fileCount > 0 && (
-          <IconButton label={`Dateien dieses Chats (${fileCount})`} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
+          <IconButton label={t('Files in this chat ({count})', { count: fileCount })} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
             <Files size={15} />
           </IconButton>
         )}
-        <IconButton label={showDetails ? 'Details ausblenden' : 'Details zeigen'} className={cx('h-7 w-7', showDetails && 'bg-hover text-ink')} aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>
+        <IconButton label={showDetails ? t('Hide details') : t('Show details')} className={cx('h-7 w-7', showDetails && 'bg-hover text-ink')} aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>
           <PanelRight size={15} />
         </IconButton>
       </div>
-      {inbox && t.lockedByDevice && (
+      {inbox && th.lockedByDevice && (
         <div className="flex items-center gap-3 border-y border-[#E6D3A8] bg-[#FFFBF0] px-4 py-2.5 text-[13px]">
           <span className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />
           <span className="flex-1">
-            <b className="font-medium">Läuft jetzt auf {t.lockedByDevice}.</b> <span className="text-muted">Hier ist der Chat gesperrt, damit nie zwei Geräte am selben Stand arbeiten.</span>
+            <b className="font-medium">{t('Now running on {device}.', { device: th.lockedByDevice })}</b> <span className="text-muted">{t('The chat is locked here so that two devices never work on the same state.')}</span>
           </span>
-          <Button size="sm" onClick={() => void run('handoff.reclaimThreads', [t.id]).then((ok) => ok && toast.info('Chat wird zurückgeholt …'))}>
-            Zurückholen
+          <Button size="sm" onClick={() => void run('handoff.reclaimThreads', [th.id]).then((ok) => ok && toast.info(t('Taking the chat back …')))}>
+            {t('Take back')}
           </Button>
         </div>
       )}
       {tab !== 'log' && (
         <div className="flex items-center gap-2 border-y border-line-soft bg-sidebar px-3 py-1 text-xs">
           <button type="button" onClick={() => setTab('log')} className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-text2 hover:bg-hover hover:text-ink">
-            <ChevronLeft size={13} /> Zurück zum Chat
+            <ChevronLeft size={13} /> {t('Back to chat')}
           </button>
-          <span className="text-muted">{tab === 'terminal' ? 'Terminal' : 'Änderungen'}</span>
+          <span className="text-muted">{tab === 'terminal' ? t('Terminal') : t('Changes')}</span>
         </div>
       )}
 
@@ -645,14 +657,14 @@ export function ThreadView({ threadId }: { threadId: string }) {
             <button
               type="button"
               onClick={() => {
-                if (openContent({ kind: 'changes', threadId, title: `Änderungen · ${t.title}` })) setTab('log')
+                if (openContent({ kind: 'changes', threadId, title: t('Changes · {title}', { title: th.title }) })) setTab('log')
               }}
               className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink"
             >
-              <Maximize2 size={13} /> Groß im Panel öffnen
+              <Maximize2 size={13} /> {t('Open large in the panel')}
             </button>
           </div>
-          <ThreadChanges thread={t} />
+          <ThreadChanges thread={th} />
         </div>
       ) : (
         <div
@@ -660,9 +672,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
           className="min-h-0 flex-1 overflow-y-auto"
           {...scrollProps}
         >
-          <FileMarksProvider files={markFiles} root={t.worktreePath ?? project.path ?? null}>
+          <FileMarksProvider files={markFiles} root={th.worktreePath ?? project.path ?? null}>
           <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-4 px-[22px] py-[18px]">
-            {items.length === 0 && <div className="text-[13px] text-muted">Noch kein Verlauf. Der Thread startet gleich.</div>}
+            {items.length === 0 && <div className="text-[13px] text-muted">{t('No history yet. The thread is about to start.')}</div>}
             {items.length > 0 && (
               <VirtualList
                 key={threadId}
@@ -698,20 +710,20 @@ export function ThreadView({ threadId }: { threadId: string }) {
               <DecisionCard key={x.id} decision={x} onAnswered={detail.reload} />
             ))}
             {Object.keys(live)
-              .filter((id) => t.status === 'running' && !d.messages.some((m) => m.id === id))
+              .filter((id) => th.status === 'running' && !d.messages.some((m) => m.id === id))
               .map((id) => (
                 <Markdown key={id} text={live[id]} className="caret" />
               ))}
-            {t.status === 'needs_you' && (
+            {th.status === 'needs_you' && (
               <div className="flex items-center gap-2 text-[13px] text-muted">
                 <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                {hl} wartet auf dich
+                {t('{harness} is waiting for you', { harness: hl })}
               </div>
             )}
-            {t.status === 'running' && Object.keys(live).length === 0 && (
+            {th.status === 'running' && Object.keys(live).length === 0 && (
               // Nur eine schlichte Zeile; was konkret läuft, steht in den Werkzeugaufrufen des Durchgangs
               <div className="flex items-center gap-2 text-[13px] text-muted">
-                <HarnessLogo harness={t.harness} size={16} className="animate-pulse" /> {hl} arbeitet …
+                <HarnessLogo harness={th.harness} size={16} className="animate-pulse" /> {t('{harness} is working …', { harness: hl })}
               </div>
             )}
           </div>
@@ -723,8 +735,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
       <div className="relative mx-auto flex w-full max-w-[48rem] flex-col gap-1.5 px-3 pt-2 pb-3">
         {showJump && tab === 'log' && (
           <button
-            aria-label="Zum Ende"
-            title="Zum Ende"
+            aria-label={t('Jump to end')}
+            title={t('Jump to end')}
             className="absolute -top-11 left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-colors duration-150 hover:bg-hover"
             onClick={jumpToEnd}
           >
@@ -734,9 +746,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
         <WorkdirArtifactsBar threadId={threadId} />
         {pendingSwitch && (
           <span className="flex items-center gap-1.5 self-start rounded-md bg-[#FFFBF0] px-2 py-0.5 text-xs text-[#7A5B12]">
-            Nächste Nachricht: {HARNESS_LABELS[pendingSwitch.harness]} · {pendingSwitch.mode === 'rule' ? 'als Regel' : 'nur diesmal'} ·{' '}
-            {sessions.data?.some((x) => x.harness === pendingSwitch.harness) ? 'setzt frühere Sitzung fort' : 'mit Übergabe'}
-            <button aria-label="Wechsel verwerfen" className="ml-1 hover:text-ink" onClick={() => (setPendingSwitch(null), setPendingModel(null))}>
+            {t('Next message: {harness}', { harness: HARNESS_LABELS[pendingSwitch.harness] })} · {pendingSwitch.mode === 'rule' ? t('as a rule') : t('just this once')} ·{' '}
+            {sessions.data?.some((x) => x.harness === pendingSwitch.harness) ? t('continues the earlier session') : t('with handoff')}
+            <button aria-label={t('Discard switch')} className="ml-1 hover:text-ink" onClick={() => (setPendingSwitch(null), setPendingModel(null))}>
               <X size={12} />
             </button>
           </span>
@@ -744,17 +756,17 @@ export function ThreadView({ threadId }: { threadId: string }) {
         {/* Fortschritt dockt oben am Eingabefeld an: -mb hebt den Spaltenabstand auf, die 9px des Docks laufen unter den Rand des Composers */}
         {tab !== 'terminal' && !(tab === 'changes' && !inbox) && d.checklist.length > 0 && (
           <div className="-mb-1.5">
-            <ChecklistDock key={threadId} items={d.checklist} running={t.status === 'running'} />
+            <ChecklistDock key={threadId} items={d.checklist} running={th.status === 'running'} />
           </div>
         )}
         <Composer
           size="sm"
-          placeholder={lockedBy ? `Läuft gerade auf ${lockedBy}` : 'Im Thread antworten'}
+          placeholder={lockedBy ? t('Currently running on {device}', { device: lockedBy }) : t('Reply in the thread')}
           disabled={!!lockedBy}
           quote={draft}
           onSend={send}
           onFocus={() => void invoke('threads.prewarm', threadId).catch(() => {})}
-          busy={t.status === 'running'}
+          busy={th.status === 'running'}
           onStop={() => void run('threads.stop', threadId)}
           projectId={project.id}
           connectorPick={{ kind: 'thread', threadId }}
@@ -762,7 +774,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
             <>
               <HarnessPicker
                 harness={nextHarness}
-                currentHarness={t.harness}
+                currentHarness={th.harness}
                 model={model}
                 effort={effort}
                 list={harness.data}
@@ -771,7 +783,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 unavailable={remoteUnavailable}
                 projectId={project.id}
                 warnings={remoteWarnings}
-                note={sshLoc ? (remoteCheck.data?.harnesses ? `Status am Ziel ${sshLoc.slice(4)} (geprüft ${new Date(remoteCheck.data.checkedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}).` : `Arbeitsort ${sshLoc.slice(4)}: Harness-Status am Ziel noch nicht geprüft (Projekt → Arbeitsort → Prüfen).`) : undefined}
+                note={sshLoc ? (remoteCheck.data?.harnesses ? t('Status at target {host} (checked {time}).', { host: sshLoc.slice(4), time: new Date(remoteCheck.data.checkedAt).toLocaleString(localeTag(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('Location {host}: harness status at the target not checked yet (Project → Location → Check).', { host: sshLoc.slice(4) })) : undefined}
                 allowCustomModel
                 onHarness={(h, mode) => {
                   setPendingModel(null)
@@ -788,7 +800,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     </div>
       {showDetails && details}
       {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
-      {moving && <MoveThreadDialog thread={t} onClose={() => setMoving(false)} />}
+      {moving && <MoveThreadDialog thread={th} onClose={() => setMoving(false)} />}
     </div>
   )
 }

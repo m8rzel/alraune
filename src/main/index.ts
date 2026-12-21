@@ -13,6 +13,7 @@ import { blockRuntimeNavigation } from './runtime/page-script'
 import { registerRuntimeIpc } from './runtime/ipc'
 import { installAppMenu } from './app-menu'
 import { loadLocale } from './locale'
+import { t, tn } from '@shared/i18n'
 import { appLinkFromArgv, isOpenAppLink, receiveAppLink } from './app-link'
 import { addUiSink, addWindowSink, emitUi } from './bus'
 import { initContext } from './context'
@@ -53,7 +54,7 @@ if (app.isPackaged) {
   app.setName(INTERNAL_NAME)
   if (!process.env.LEITSTAND_DATA_DIR) {
     dataMigration = migrateUserData({ appData: app.getPath('appData'), from: INTERNAL_NAME, to: DATA_FOLDER_NAME })
-    if (dataMigration.status === 'failed') console.error('[datenordner] Umzug fehlgeschlagen, alter Ordner bleibt in Gebrauch:', dataMigration.error)
+    if (dataMigration.status === 'failed') console.error('[data folder] move failed, the old folder stays in use:', dataMigration.error)
     app.setPath('userData', dataMigration.userData)
   } else app.setPath('userData', join(app.getPath('appData'), INTERNAL_NAME))
 } else if (!process.env.LEITSTAND_DATA_DIR && existsSync(join(app.getPath('appData'), DATA_FOLDER_NAME, MIGRATION_MARKER))) {
@@ -85,7 +86,7 @@ function adoptLoginShellPath(): void {
     const p = out.split('__PATH__').pop()?.trim()
     if (p) process.env.PATH = [...new Set([...p.split(':'), ...(process.env.PATH ?? '').split(':')])].filter(Boolean).join(':')
   } catch (err) {
-    console.warn('[start] PATH der Login-Shell nicht lesbar:', err)
+    console.warn('[start] login shell PATH not readable:', err)
   }
 }
 
@@ -206,10 +207,6 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
-  if (dataMigration?.status === 'failed' && !dataMigration.gaveUp) {
-    const detail = `${dataMigration.error ?? ''}\n\n${PRODUCT_NAME} nutzt weiter den bisherigen Ordner ${dataMigration.userData}. ${dataMigration.attemptsLeft ? `Der Umzug wird beim nächsten Start erneut versucht (noch ${dataMigration.attemptsLeft}-mal).` : 'Der Umzug wird nicht mehr automatisch versucht.'}`
-    void import('electron').then(({ dialog }) => dialog.showMessageBox({ type: 'warning', message: 'Datenordner konnte nicht umziehen', detail }))
-  }
   setSyncAppVersion(app.getVersion())
   // Ungepackt (Entwicklung) zeigt das Dock sonst das Electron-Symbol. Fehlt das Bild (z. B. nur out/ kopiert),
   // darf das den Start nie aufhalten – ein Fehler hier bräche sonst den ganzen whenReady-Block ab.
@@ -227,6 +224,14 @@ app.whenReady().then(async () => {
   initContext({ dataDir, deviceName: deviceName() })
   // Language before anything shows text (menus, notifications, agent prompts); the UI pushes changes via ui.setLocale
   loadLocale()
+  // After loadLocale so the dialog is in the app language
+  if (dataMigration?.status === 'failed' && !dataMigration.gaveUp) {
+    const retry = dataMigration.attemptsLeft
+      ? tn(dataMigration.attemptsLeft, 'The move will be tried again at the next start ({count} more time).', 'The move will be tried again at the next start ({count} more times).')
+      : t('The move will not be tried automatically anymore.')
+    const detail = `${dataMigration.error ?? ''}\n\n${t('{product} keeps using the previous folder {path}.', { product: PRODUCT_NAME, path: dataMigration.userData })} ${retry}`
+    void import('electron').then(({ dialog }) => dialog.showMessageBox({ type: 'warning', message: t('The data folder could not be moved'), detail }))
+  }
   handleArtifactProtocol()
   handleAttachmentProtocol()
   registerCoreIpc()

@@ -66,7 +66,7 @@ export function setBrowserDriver(d: BrowserDriver | null): void {
 }
 
 export function getBrowserDriver(): BrowserDriver {
-  if (!driver) throw new Error('Der eingebaute Browser ist in dieser Umgebung nicht verfügbar.')
+  if (!driver) throw new Error('The built-in browser is not available in this environment.')
   return driver
 }
 

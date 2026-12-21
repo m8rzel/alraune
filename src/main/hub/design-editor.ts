@@ -7,6 +7,7 @@
 // Vertrauensgrenze: Skripte des Boards laufen im selben Fenster und können Nachrichten fälschen. Mehr als das eigene,
 // gerade geöffnete Board ändern können sie damit nicht (der Renderer speichert nur dieses Board, prüft jede Nachricht
 // und drosselt Speicherungen) – genau so viel, wie ihnen als Inhalt des Boards ohnehin zusteht.
+import { t } from '@shared/i18n'
 
 /** Markiert alles, was nur der Editor einsetzt; beim Speichern wird es entfernt. */
 export const EDITOR_MARK = 'data-ls-editor'
@@ -50,6 +51,7 @@ const SCRIPT = String.raw`(function () {
   if (window.__lsEditor) return
   window.__lsEditor = true
   var MARK = 'data-ls-editor'
+  var L = __LS_LABELS__
 ${PIN_JS}
   var SKIP = 'script,style,link,meta,title,head,noscript,template,br,[' + MARK + ']'
   var parentWin = window.parent
@@ -159,7 +161,7 @@ ${PIN_JS}
   }
   function name(e) {
     var t = e.tagName.toLowerCase()
-    if (e === document.body) return 'Seite'
+    if (e === document.body) return L.page
     var txt = isLeaf(e) ? (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) : ''
     return txt ? t + ' · ' + txt : t + (e.classList.length ? '.' + e.classList[0] : '')
   }
@@ -281,7 +283,7 @@ ${PIN_JS}
   }
   // Formen zum Einfügen: Tag, Stil, Text
   var SHAPES = {
-    text: ['p', 'margin:0', 'Neuer Text'],
+    text: ['p', 'margin:0', L.newText],
     box: ['div', 'width:160px;height:96px;background:#e8e8eb;border-radius:8px'],
     ellipse: ['div', 'width:96px;height:96px;background:#e8e8eb;border-radius:50%'],
     line: ['hr', 'width:100%;height:0;border:0;border-top:1px solid #cfcfd4;margin:8px 0'],
@@ -581,7 +583,7 @@ ${PIN_JS}
         var tpl = srcDoc.createElement('template')
         tpl.innerHTML = html.trim()
         var one = tpl.content.children.length === 1 ? tpl.content.firstElementChild : null
-        if (!one) { post({ type: 'error', message: 'Der Code muss genau ein Element sein.' }); break }
+        if (!one) { post({ type: 'error', message: L.oneElement }); break }
         checkpoint()
         var keepId = e.getAttribute('data-ls-id')
         if (!one.getAttribute('data-ls-id') || taken(one.getAttribute('data-ls-id')) && one.getAttribute('data-ls-id') !== keepId) one.setAttribute('data-ls-id', keepId)
@@ -643,7 +645,9 @@ ${PIN_JS}
 /** Setzt das Editor-Skript in ein Board-Dokument (vor </body>, sonst ans Ende). */
 export function withEditor(html: string): string {
   const src = JSON.stringify(html).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
-  const tag = `<script type="application/json" ${EDITOR_MARK} ${EDITOR_MARK}-src>${src}</script><script ${EDITOR_MARK}>${SCRIPT}</script>`
+  // Texts the editor shows, in the app language (the script itself is a constant)
+  const labels = JSON.stringify({ newText: t('New text'), oneElement: t('The code must be exactly one element.'), page: t('Page') }).replace(/</g, '\\u003c')
+  const tag = `<script type="application/json" ${EDITOR_MARK} ${EDITOR_MARK}-src>${src}</script><script ${EDITOR_MARK}>${SCRIPT.replace('__LS_LABELS__', () => labels)}</script>`
   const i = html.toLowerCase().lastIndexOf('</body>')
   return i < 0 ? html + tag : html.slice(0, i) + tag + html.slice(i)
 }

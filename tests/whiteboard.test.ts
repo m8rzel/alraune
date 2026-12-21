@@ -55,9 +55,9 @@ describe('Whiteboard', () => {
 
   it('lehnt Verbinder ins Leere, falsche Farben und doppelte IDs ab', () => {
     expect(() => applyWhiteboardOps([], { add: [{ kind: 'connector', from: 'x', to: 'y' }] })).toThrow(WhiteboardError)
-    expect(() => applyWhiteboardOps([], { add: [{ kind: 'note', text: 'a', color: 'cyan' as never }] })).toThrow(/Farbe/)
+    expect(() => applyWhiteboardOps([], { add: [{ kind: 'note', text: 'a', color: 'cyan' as never }] })).toThrow(/color/)
     const { notes } = applyWhiteboardOps([], { add: [{ id: 'a', kind: 'note', text: 'a' }] })
-    expect(() => applyWhiteboardOps(notes, { add: [{ id: 'a', kind: 'note', text: 'b' }] })).toThrow(/vergeben/)
+    expect(() => applyWhiteboardOps(notes, { add: [{ id: 'a', kind: 'note', text: 'b' }] })).toThrow(/already taken/)
   })
 
   it('Entfernen nimmt Verbinder mit; Verschieben eines Bereichs nimmt den Inhalt mit', () => {
@@ -84,7 +84,7 @@ describe('Whiteboard', () => {
     expect(new Set(row.map((n) => n.y)).size).toBe(1)
     expect(searchNotes(row, 'punkt 3')).toEqual(['n3'])
     const text = whiteboardReadText('Test', 'art_x', 2, row)
-    expect(text).toContain('n3 · Notiz')
+    expect(text).toContain('n3 · Note')
     const html = whiteboardHtml('Test <b>', row)
     expect(html).not.toContain('<script')
     expect(html).toContain('Test &lt;b&gt;')

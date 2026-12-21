@@ -3,6 +3,7 @@
 // Seiten-Instanzen; zu anderen Geräten und Personen geht es über einen Transport (sync/room-relay.ts: verschlossen mit
 // dem Bereichsschlüssel über den Live-Kanal), sofern der Server Räume weiterreicht.
 import type { RoomLevel, RoomPeer, RuntimePush } from '@shared/api/runtime'
+import { t } from '@shared/i18n'
 
 export const ROOM_LIMITS = {
   eventBytes: 16 * 1024,
@@ -103,7 +104,7 @@ function take(instance: string, now: number): void {
   const b = buckets.get(instance) ?? { tokens: ROOM_LIMITS.burst, at: now }
   b.tokens = Math.min(ROOM_LIMITS.burst, b.tokens + ((now - b.at) / 1000) * ROOM_LIMITS.perSecond)
   b.at = now
-  if (b.tokens < 1) throw new RoomError('rate_limited', `Höchstens ${ROOM_LIMITS.perSecond} Nachrichten pro Sekunde`)
+  if (b.tokens < 1) throw new RoomError('rate_limited', t('At most {count} messages per second', { count: ROOM_LIMITS.perSecond }))
   b.tokens -= 1
   buckets.set(instance, b)
 }
@@ -136,7 +137,7 @@ export interface JoinInput extends RoomAddress {
 }
 
 export function joinRoom(j: JoinInput): void {
-  if (!ROOM_NAME_RE.test(j.room)) throw new RoomError('invalid_request', 'Raumname: Buchstaben, Ziffern, _ . : - (höchstens 64)')
+  if (!ROOM_NAME_RE.test(j.room)) throw new RoomError('invalid_request', t('Room name: letters, digits, _ . : - (at most 64)'))
   const mine = [...rooms.values()].filter((r) => r.local.has(j.instance) && r.addr.artifactId === j.artifactId).length
   const key = roomKey(j)
   let r = rooms.get(key)
@@ -144,7 +145,7 @@ export function joinRoom(j: JoinInput): void {
     announcePeers(r)
     return
   }
-  if (mine >= ROOM_LIMITS.roomsPerInstance) throw new RoomError('rate_limited', `Höchstens ${ROOM_LIMITS.roomsPerInstance} Räume je Seite`)
+  if (mine >= ROOM_LIMITS.roomsPerInstance) throw new RoomError('rate_limited', t('At most {count} rooms per page', { count: ROOM_LIMITS.roomsPerInstance }))
   const first = !r
   if (!r) {
     r = { addr: { projectId: j.projectId, artifactId: j.artifactId, room: j.room }, topics: j.topics, local: new Map(), remote: new Map() }
@@ -178,16 +179,16 @@ export function leaveAllRooms(instance: string): void {
 function joined(a: { artifactId: string; room: string }, instance: string): { r: Room; me: Instance } {
   const r = rooms.get(roomKey(a))
   const me = r?.local.get(instance)
-  if (!r || !me) throw new RoomError('invalid_request', 'Erst den Raum betreten')
+  if (!r || !me) throw new RoomError('invalid_request', t('Join the room first'))
   return { r, me }
 }
 
 export function emitRoom(a: { artifactId: string; room: string }, instance: string, event: string, data: unknown, now: number): void {
-  if (!ROOM_TOPIC_RE.test(event)) throw new RoomError('invalid_request', 'Thema: Buchstaben, Ziffern, _ . : - (1–64)')
+  if (!ROOM_TOPIC_RE.test(event)) throw new RoomError('invalid_request', t('Topic: letters, digits, _ . : - (1–64)'))
   const { r, me } = joined(a, instance)
   const need = r.topics[event] ?? 'interact'
-  if (RANK[me.level] < RANK[need]) throw new RoomError('forbidden', need === 'admin' ? 'Dieses Thema senden nur Besitzer und Admins' : 'Wer die Seite nur ansieht, sendet keine Ereignisse')
-  if (jsonSize(data) > ROOM_LIMITS.eventBytes) throw new RoomError('too_large', 'Ereignis zu groß (höchstens 16 KB)')
+  if (RANK[me.level] < RANK[need]) throw new RoomError('forbidden', need === 'admin' ? t('Only owners and admins send this topic') : t('Viewers who only look at the page don’t send events'))
+  if (jsonSize(data) > ROOM_LIMITS.eventBytes) throw new RoomError('too_large', t('Event too large (at most 16 KB)'))
   take(instance, now)
   const clean = JSON.parse(JSON.stringify(data ?? null)) as unknown
   for (const [id, i] of r.local) if (id !== instance) i.push({ topic: 'room.event', room: r.addr.room, event, data: clean, from: { id: instance, user: me.user } })
@@ -196,7 +197,7 @@ export function emitRoom(a: { artifactId: string; room: string }, instance: stri
 
 export function setPresence(a: { artifactId: string; room: string }, instance: string, state: Record<string, unknown>, now: number): void {
   const { r, me } = joined(a, instance)
-  if (jsonSize(state) > ROOM_LIMITS.presenceBytes) throw new RoomError('too_large', 'Anwesenheit zu groß (höchstens 4 KB)')
+  if (jsonSize(state) > ROOM_LIMITS.presenceBytes) throw new RoomError('too_large', t('Presence too large (at most 4 KB)'))
   take(instance, now)
   me.state = JSON.parse(JSON.stringify(state)) as Record<string, unknown>
   transport?.send(r.addr, { k: 'presence', inst: instance, state: me.state })

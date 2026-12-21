@@ -5,6 +5,7 @@ import { ChartColumn, File, FileText, Globe, Image as ImageIcon, Palette, Plus, 
 import type { LibraryType } from '../../lib/library'
 import { cx } from '../../lib/format'
 import { createKindSlots } from '../../lib/create-kinds'
+import { t } from '@shared/i18n'
 
 export interface TypeStyle {
   /** Kräftige Grundfarbe (Kachel, Symbol in Listen). */
@@ -38,51 +39,53 @@ export interface CreateTile {
   placeholder: string
 }
 
-export const CREATE_TILES: CreateTile[] = [
+// English source; label, hint and placeholder are translated on every read (getters). instruction goes to the
+// harness and stays English.
+const TILE_TABLE: CreateTile[] = [
   {
     id: 'document',
-    label: 'Dokumente',
+    label: 'Documents',
     color: TYPE_STYLE.document.color,
     icon: FileText,
-    instruction: 'Erstelle ein Dokument (Markdown) zu dem Thema in der Nachricht.',
-    hint: 'Schreibt ein Dokument als Markdown, das du in der Bibliothek öffnen und weiter bearbeiten kannst.',
-    placeholder: 'Worüber soll das Dokument sein?'
+    instruction: 'Create a document (Markdown) on the topic in the message.',
+    hint: 'Writes a document in Markdown that you can open in the library and keep editing.',
+    placeholder: 'What should the document be about?'
   },
   {
     id: 'slides',
-    label: 'Folien',
+    label: 'Slides',
     color: TYPE_STYLE.slides.color,
     icon: Presentation,
-    instruction: 'Erstelle eine Folien-Präsentation als Design mit design_create mit mode „slides“ (ein Board je Folie, 1920 × 1080, einheitlicher Stil) zu dem Thema in der Nachricht.',
-    hint: 'Baut eine Präsentation: eine Folie je Board im Format 16:9, alle im selben Stil.',
-    placeholder: 'Worum geht es in der Präsentation?'
+    instruction: 'Create a slide presentation as a design with design_create with mode "slides" (one board per slide, 1920 × 1080, consistent style) on the topic in the message.',
+    hint: 'Builds a presentation: one slide per board in 16:9, all in the same style.',
+    placeholder: 'What is the presentation about?'
   },
   {
     id: 'table',
-    label: 'Tabelle',
+    label: 'Table',
     color: TYPE_STYLE.table.color,
     icon: Sheet,
-    instruction: 'Erstelle eine Tabelle (CSV und als HTML-Ansicht) zu dem Thema in der Nachricht.',
-    hint: 'Legt eine Tabelle an: als CSV-Datei und als Ansicht zum Durchsehen.',
-    placeholder: 'Was soll in die Tabelle?'
+    instruction: 'Create a table (CSV and as an HTML view) on the topic in the message.',
+    hint: 'Creates a table: as a CSV file and as a view to look through.',
+    placeholder: 'What should go in the table?'
   },
   {
     id: 'design',
     label: 'Design',
     color: TYPE_STYLE.design.color,
     icon: Palette,
-    instruction: `Entwirf ein Oberflächen-Design mit mehreren Seiten mit design_create (ein Board je Seite, z. B. Startseite, Login, Unterseiten; Gruppen für Themenbereiche) für das, was in der Nachricht steht. Zoomen, Verschieben und Abspielen stellt ${PRODUCT_NAME} – keine eigene Leinwand-Bedienung in den Boards.`,
-    hint: 'Entwirft eine Oberfläche auf einer Leinwand: ein Board je Seite, z. B. Start, Login und Unterseiten, gruppiert nach Bereichen.',
-    placeholder: 'Was soll entworfen werden?'
+    instruction: `Design a multi-page user interface with design_create (one board per page, e.g. home page, login, subpages; groups for topic areas) for what the message describes. ${PRODUCT_NAME} provides zooming, panning and playback – no canvas controls of your own in the boards.`,
+    hint: 'Designs an interface on a canvas: one board per page, e.g. home, login and subpages, grouped by area.',
+    placeholder: 'What should be designed?'
   },
   {
     id: 'data',
-    label: 'Daten',
+    label: 'Data',
     color: TYPE_STYLE.data.color,
     icon: ChartColumn,
-    instruction: 'Werte die Daten aus der Nachricht (oder den Anhängen) aus und erstelle ein Dashboard als HTML-Seite.',
-    hint: 'Wertet Daten aus und baut daraus ein Dashboard mit Diagrammen.',
-    placeholder: 'Welche Daten sollen ausgewertet werden?'
+    instruction: 'Analyze the data from the message (or the attachments) and create a dashboard as an HTML page.',
+    hint: 'Analyzes data and builds a dashboard with charts from it.',
+    placeholder: 'Which data should be analyzed?'
   },
   {
     id: 'whiteboard',
@@ -91,19 +94,32 @@ export const CREATE_TILES: CreateTile[] = [
     icon: Shapes,
     beta: true,
     instruction:
-      `Lege mit whiteboard_create ein Whiteboard zu dem Thema in der Nachricht an: Bereiche mit Überschrift für die Themen, darin Notizzettel (Farben für Kategorien), Verbinder mit Beschriftung für Zusammenhänge; Lage weglassen, ${PRODUCT_NAME} ordnet an. Kein HTML und keine eigene Zoom-, Such- oder Werkzeugleiste – Zoomen, Suchen und Bearbeiten stellt ${PRODUCT_NAME}.`,
-    hint: 'Legt ein Whiteboard auf der Leinwand an: Notizzettel, Bereiche und Verbinder, die du selbst verschieben und bearbeiten kannst.',
-    placeholder: 'Was soll aufs Whiteboard?'
+      `Create a whiteboard with whiteboard_create on the topic in the message: areas with headings for the topics, sticky notes inside them (colors for categories), labeled connectors for relationships; leave out positions, ${PRODUCT_NAME} arranges them. No HTML and no zoom, search or toolbar of your own – ${PRODUCT_NAME} provides zooming, searching and editing.`,
+    hint: 'Creates a whiteboard on the canvas: sticky notes, areas and connectors that you can move and edit yourself.',
+    placeholder: 'What should go on the whiteboard?'
   },
-  { id: 'custom', label: 'Eigenes erstellen', color: '#6E6E76', icon: Plus, instruction: '', hint: '', placeholder: '' }
+  { id: 'custom', label: 'Create your own', color: '#6E6E76', icon: Plus, instruction: '', hint: '', placeholder: '' }
 ]
+
+export const CREATE_TILES: CreateTile[] = TILE_TABLE.map((tile) => ({
+  ...tile,
+  get label() {
+    return t(tile.label)
+  },
+  get hint() {
+    return tile.hint && t(tile.hint)
+  },
+  get placeholder() {
+    return tile.placeholder && t(tile.placeholder)
+  }
+}))
 
 /** Kleines Typ-Symbol in Typfarbe (Listen, Seitenleiste, Menüs). */
 export function TypeIcon({ type, size = 15, className }: { type: LibraryType; size?: number; className?: string }) {
   // Unbekannter Typ (z. B. Pin aus einer neueren Version, per Gerätewechsel gekommen): neutral statt Absturz
-  const t = TYPE_STYLE[type] ?? TYPE_STYLE.other
-  const Icon = t.icon
-  return <Icon size={size} strokeWidth={1.9} className={cx('flex-none', className)} style={{ color: t.color }} aria-hidden />
+  const style = TYPE_STYLE[type] ?? TYPE_STYLE.other
+  const Icon = style.icon
+  return <Icon size={size} strokeWidth={1.9} className={cx('flex-none', className)} style={{ color: style.color }} aria-hidden />
 }
 
 /** Gefülltes Quadrat mit weißem Symbol (Neu-Menü). */
@@ -120,12 +136,12 @@ export function TypeSwatch({ color, icon: Icon, size = 20 }: { color: string; ic
  * im Eingabefeld und die Schrägstrich-Liste. „Eigenes erstellen“ steht nach einer Trennlinie am Ende.
  */
 export function createTileEntries(onPick: (tile: CreateTile) => void): CreateTileEntry[] {
-  const item = (t: CreateTile): CreateTileEntry => ({
-    id: `create-${t.id}`,
-    label: t.label,
-    icon: <TypeSwatch color={t.color} icon={t.icon} size={22} />,
-    hint: t.beta ? <span className="rounded-[5px] bg-raised2 px-1.5 py-px text-[10px] font-semibold tracking-wide text-muted">Beta</span> : undefined,
-    onSelect: () => onPick(t)
+  const item = (tile: CreateTile): CreateTileEntry => ({
+    id: `create-${tile.id}`,
+    label: tile.label,
+    icon: <TypeSwatch color={tile.color} icon={tile.icon} size={22} />,
+    hint: tile.beta ? <span className="rounded-[5px] bg-raised2 px-1.5 py-px text-[10px] font-semibold tracking-wide text-muted">Beta</span> : undefined,
+    onSelect: () => onPick(tile)
   })
   return createKindSlots(CREATE_TILES).map((x) => (x.kind === 'separator' ? x : item(x.tile)))
 }

@@ -1,11 +1,11 @@
-// Prüflauf „Chrome-Erweiterung“: Test-Instanz (eigener Datenordner, nie der echte) im Modus „Chrome mit Alraune-Profil“,
-// aber mit Chrome for Testing aus Playwright und geladener Erweiterung (extensions/chrome) – nie Marcels Chrome-Profil.
-// Richtet die Verbindung über den Einstellungs-Kanal ein, fährt die Ersatz-Harness-Szene browser-tour, öffnet die
-// Seitenleiste und das Popup, prüft Tab-Gruppe, Abzeichen, Nachricht und Stopp und legt Bildschirmfotos ab.
-// Ruft kein Modell und keinen Dienst auf.
+// Check run "Chrome extension": test instance (own data folder, never the real one) in "Chrome with Alraune profile" mode,
+// but with Chrome for Testing from Playwright and the extension loaded (extensions/chrome) – never Marcel's Chrome profile.
+// Sets up the connection via the settings channel, runs the fake harness scene browser-tour, opens the
+// side panel and the popup, checks tab group, badge, message and stop, and saves screenshots.
+// Calls no model and no service.
 //
-//   npx electron-vite build && CHECK_OUT=<ordner> PLAYWRIGHT_PATH=<playwright> node scripts/check-chrome-extension.cjs
-// Fenster-Bilder per screencapture (braucht die macOS-Freigabe „Bildschirmaufnahme“), Seitenleiste/Popup per CDP.
+//   npx electron-vite build && CHECK_OUT=<folder> PLAYWRIGHT_PATH=<playwright> node scripts/check-chrome-extension.cjs
+// Window images via screencapture (needs the macOS "Screen Recording" permission), side panel/popup via CDP.
 const { join } = require('node:path')
 const { mkdirSync, mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync, chmodSync, readdirSync } = require('node:fs')
 const { createServer } = require('node:http')
@@ -24,7 +24,7 @@ function findChromeForTesting() {
     const p = join(base, d, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing')
     if (existsSync(p)) return p
   }
-  throw new Error('Chrome for Testing (Playwright) nicht gefunden')
+  throw new Error('Chrome for Testing (Playwright) not found')
 }
 
 const PAGE = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Testladen</title>
@@ -39,7 +39,7 @@ const PAGE2 = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title
 <style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;margin:0;background:#F6F7F9}main{max-width:720px;margin:60px auto;padding:0 24px}</style></head>
 <body><main><h1>Zweite Seite</h1><p>Hier ist der Agent nach dem Klick gelandet.</p></main></body></html>`
 
-/** Minimaler CDP-Client über WebSocket (Node 22+), flache Sitzungen. */
+/** Minimal CDP client over WebSocket (Node 22+), flat sessions. */
 async function cdp(wsUrl) {
   const ws = new WebSocket(wsUrl)
   await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)))
@@ -68,7 +68,7 @@ async function cdp(wsUrl) {
   return { send, attach, evaluate, close: () => ws.close() }
 }
 
-/** Fenster des Chrome-Prozesses mit unserem Profil (für screencapture -l). */
+/** Windows of the Chrome process with our profile (for screencapture -l). */
 function windowsOf(profileDir) {
   let pid
   try {
@@ -102,8 +102,8 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
   const data = mkdtempSync(join(tmpdir(), 'alraune-ext-data-'))
   const userData = join(data, 'electron')
   const profileDir = join(userData, 'chrome-profile')
-  // Start-Skript: Chrome for Testing mit Erweiterung und zusätzlichem Debug-Port (nur für diesen Prüflauf). Ohne
-  // --use-mock-keychain wartet ein frisches Profil auf den macOS-Schlüsselbund und lädt keine Seite.
+  // Launch script: Chrome for Testing with the extension and an extra debug port (only for this check run). Without
+  // --use-mock-keychain a fresh profile waits for the macOS keychain and loads no page.
   const wrapper = join(data, 'chrome-for-testing.sh')
   writeFileSync(wrapper, `#!/bin/sh\nexec '${findChromeForTesting()}' --load-extension='${join(repo, 'extensions/chrome')}' --remote-debugging-port=0 --use-mock-keychain --window-size=1400,900 "$@"\n`)
   chmodSync(wrapper, 0o755)
@@ -146,17 +146,17 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
     const inv = (ch, ...a) => w.evaluate(([ch, a]) => window.leitstand.invoke(ch, ...a), [ch, a])
     await inv('browser.setEngine', 'chrome-profile')
     const before = await inv('browser.extensionStatus')
-    check('Status vorher: nicht eingerichtet', !before.hostInstalled && !before.connected)
+    check('Status before: not set up', !before.hostInstalled && !before.connected)
     const installed = await inv('browser.installExtensionHost')
-    check('Verbindung eingerichtet', installed.hostInstalled, JSON.stringify(installed))
-    check('Host-Manifest im Profil', existsSync(join(profileDir, 'NativeMessagingHosts', 'work.alraune.bridge.json')))
+    check('Connection set up', installed.hostInstalled, JSON.stringify(installed))
+    check('Host manifest in profile', existsSync(join(profileDir, 'NativeMessagingHosts', 'work.alraune.bridge.json')))
 
     const inbox = await inv('inbox.ensure')
-    const t = await inv('threads.start', { projectId: inbox.id, title: 'Testladen prüfen', prompt: `Tour: ${url}`, harness: 'claude-code' })
+    const t = await inv('threads.start', { projectId: inbox.id, title: 'Check test shop', prompt: `Tour: ${url}`, harness: 'claude-code' })
     const answer = async () => {
       for (const d of await inv('decisions.list', inbox.id)) if (d.status === 'open') await inv('decisions.answer', d.id, 'o1')
     }
-    // warten, bis Chrome läuft und die Erweiterung verbunden ist
+    // wait until Chrome is running and the extension is connected
     let st = null
     for (let k = 0; k < 60; k++) {
       await answer()
@@ -164,14 +164,14 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
       if (st.connected && existsSync(join(profileDir, 'DevToolsActivePort'))) break
       await sleep(500)
     }
-    check('Erweiterung verbunden', st.connected, JSON.stringify(st))
+    check('Extension connected', st.connected, JSON.stringify(st))
     const [port, path] = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8').trim().split('\n')
     c = await cdp(`ws://127.0.0.1:${port}${path}`)
     const targets = async () => (await c.send('Target.getTargets')).targetInfos
     const sw = (await targets()).find((x) => x.type === 'service_worker' && x.url.startsWith(`chrome-extension://${EXT_ID}/`))
-    check('Erweiterung geladen (Service-Worker)', !!sw)
+    check('Extension loaded (service worker)', !!sw)
     const swS = await c.attach(sw.targetId)
-    // Gegenprobe direkt am Socket (wie das Host-Programm): meldet Alraune die laufende Sitzung?
+    // Cross-check directly on the socket (like the host program): does Alraune report the running session?
     const bridgeSessions = async () => {
       const cfg = JSON.parse(readFileSync(join(userData, 'extension-bridge.json'), 'utf8'))
       return await new Promise((resolve) => {
@@ -194,7 +194,7 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
       })
     }
 
-    // bis zum Tippen warten (Schritt 3), dann Seitenleiste öffnen
+    // wait until typing (step 3), then open the side panel
     for (let k = 0; k < 40; k++) {
       await answer()
       const s = await c.evaluate(swS, `chrome.action.getBadgeText({})`)
@@ -206,7 +206,7 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
       await sleep(500)
     }
     const bs = await bridgeSessions()
-    check('Alraune meldet die Sitzung am Socket', Array.isArray(bs) && bs.length === 1, JSON.stringify(bs?.map((x) => ({ ...x, thumbnails: x.thumbnails.length, steps: x.steps.length }))))
+    check('Alraune reports the session on the socket', Array.isArray(bs) && bs.length === 1, JSON.stringify(bs?.map((x) => ({ ...x, thumbnails: x.thumbnails.length, steps: x.steps.length }))))
     const info = await c.evaluate(
       swS,
       `(async () => { const ws = await chrome.windows.getAll({ populate: true }); const g = await chrome.tabGroups.query({});
@@ -215,8 +215,8 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
     )
     const agentWin = info.windows.find((x) => x.tabs.some((tb) => tb.url.startsWith(url)))
     const group = info.groups.find((g) => g.title === 'Alraune')
-    check('Tab-Gruppe „Alraune“ blau im Agenten-Fenster', !!group && group.color === 'blue' && agentWin && group.windowId === agentWin.id, JSON.stringify(info.groups))
-    check('Abzeichen zeigt 1', info.badge === '1', `${info.badge} ${JSON.stringify(info.badgeColor)}`)
+    check('Tab group "Alraune" blue in the agent window', !!group && group.color === 'blue' && agentWin && group.windowId === agentWin.id, JSON.stringify(info.groups))
+    check('Badge shows 1', info.badge === '1', `${info.badge} ${JSON.stringify(info.badgeColor)}`)
     const shot = async (sessionId, name) => {
       const r = await c.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, sessionId)
       writeFileSync(join(out, name), Buffer.from(r.data, 'base64'))
@@ -224,7 +224,7 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
     }
     const winShot = async (name) => {
       const wins = windowsOf(profileDir).filter((x) => x.layer === 0).sort((a, b) => b.w * b.h - a.w * a.h)
-      if (!wins.length) return console.log('kein Fenster für', name)
+      if (!wins.length) return console.log('no window for', name)
       try {
         execFileSync('screencapture', ['-x', '-o', `-l${wins[0].id}`, join(out, name)])
         result.shots.push(name)
@@ -232,12 +232,12 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
         console.log('screencapture:', e.message.split('\n')[0])
       }
     }
-    // Popup: am Symbol nur, wenn Chrome vorn ist – das erzwinge ich auf Marcels Rechner nicht. Sonst dieselbe Seite in
-    // einem kleinen eigenen Fenster der Erweiterung (gleiche Daten, gleiche Verbindung).
-    let popupWhere = 'Symbolleiste'
+    // Popup: from the toolbar icon only when Chrome is in front – I don't force that on Marcel's machine. Otherwise the same page in
+    // a small separate window of the extension (same data, same connection).
+    let popupWhere = 'toolbar'
     const opened = await c.evaluate(swS, `chrome.action.openPopup({ windowId: ${agentWin.id} }).then(() => true, () => false)`)
     if (!opened) {
-      popupWhere = 'eigenes Fenster'
+      popupWhere = 'own window'
       await c.evaluate(swS, `chrome.windows.create({ url: 'popup.html', type: 'popup', width: 340, height: 420, focused: false }).then(() => true)`)
     }
     let popup = null
@@ -245,19 +245,19 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
       await sleep(300)
       popup = (await targets()).find((x) => x.url.startsWith(`chrome-extension://${EXT_ID}/popup.html`))
     }
-    check(`Popup offen (${popupWhere})`, !!popup)
+    check(`Popup open (${popupWhere})`, !!popup)
     const ppS = await c.attach(popup.targetId)
     await c.send('Page.enable', {}, ppS)
     if (!opened) await c.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 380, deviceScaleFactor: 2, mobile: false }, ppS)
     await sleep(600)
     const popupText = await c.evaluate(ppS, 'document.body.innerText')
-    check('Popup zeigt den arbeitenden Agenten', /1 arbeitet/.test(popupText) && /Arbeitet gerade/i.test(popupText) && !/\bnull\b/.test(popupText), popupText.slice(0, 200))
+    check('Popup shows the working agent', /1 working|1 arbeitet/.test(popupText) && /Working now|Arbeitet gerade/i.test(popupText) && !/\bnull\b/.test(popupText), popupText.slice(0, 200))
     await shot(ppS, '06-popup-hell.png')
     await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, ppS)
     await sleep(300)
     await shot(ppS, '07-popup-dunkel.png')
     await c.send('Emulation.setEmulatedMedia', { features: [] }, ppS)
-    // Seitenleiste im Agenten-Fenster öffnen – als Klick des Nutzers (sidePanel.open verlangt eine Geste)
+    // Open the side panel in the agent window – as a user click (sidePanel.open requires a gesture)
     await c.evaluate(ppS, `chrome.sidePanel.open({ windowId: ${agentWin.id} })`)
     if (!opened) await c.evaluate(ppS, 'window.close()').catch(() => {})
     let panel = null
@@ -265,22 +265,22 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
       await sleep(300)
       panel = (await targets()).find((x) => x.url === `chrome-extension://${EXT_ID}/sidepanel.html`)
     }
-    check('Seitenleiste offen', !!panel)
+    check('Side panel open', !!panel)
     const pS = await c.attach(panel.targetId)
     await c.send('Page.enable', {}, pS)
     await sleep(800)
     const panelText = await c.evaluate(pS, 'document.body.innerText')
-    check('Seitenleiste zeigt Thread und Schritt', /Testladen prüfen/.test(panelText) && /Tippt|Klickt|Liest|Öffnet/.test(panelText), panelText.slice(0, 200))
+    check('Side panel shows thread and step', /Check test shop/.test(panelText) && /Typing|Clicking|Reading|Opening|Tippt|Klickt|Liest|Öffnet/.test(panelText), panelText.slice(0, 200))
 
     await shot(pS, '01-seitenleiste-hell.png')
     await winShot('02-fenster-seitenleiste-tabgruppe-overlay.png')
-    // nach dem Klick (Schritt 4) noch einmal, dann mit Vorschaubild nach dem Bildschirmfoto (Schritt 5)
+    // once more after the click (step 4), then with a thumbnail after the screenshot (step 5)
     for (let k = 0; k < 40; k++) {
       await answer()
-      if (/Bildschirmfoto/.test(await c.evaluate(pS, 'document.body.innerText'))) break
+      if (/Screenshot|Bildschirmfoto/.test(await c.evaluate(pS, 'document.body.innerText'))) break
       await sleep(500)
     }
-    // kein Fensterbild direkt nach dem Bildschirmfoto des Agenten: Chrome zeigt die Seite währenddessen kurz verkleinert
+    // no window image right after the agent's screenshot: Chrome briefly shows the page scaled down meanwhile
     await sleep(2500)
     await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, pS)
     await sleep(400)
@@ -288,14 +288,14 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
     await winShot('05-fenster-seitenleiste-dunkel.png')
     await c.send('Emulation.setEmulatedMedia', { features: [] }, pS)
 
-    // Nachricht an den Thread über das Eingabefeld
-    await c.evaluate(pS, `(() => { const t = document.querySelector('.reply textarea'); t.value = 'Bitte danach noch die zweite Seite prüfen'; t.dispatchEvent(new Event('input')); document.querySelector('.reply .btn.primary').click() })()`)
+    // Message to the thread via the input field
+    await c.evaluate(pS, `(() => { const t = document.querySelector('.reply textarea'); t.value = 'Please check the second page afterwards too'; t.dispatchEvent(new Event('input')); document.querySelector('.reply .btn.primary').click() })()`)
     await sleep(1500)
     const note = await c.evaluate(pS, `document.querySelector('.note')?.textContent || ''`)
     const det1 = await inv('threads.get', t.id)
-    check('Nachricht kommt im Thread an', JSON.stringify(det1.messages).includes('Bitte danach noch die zweite Seite prüfen'), note)
+    check('Message arrives in the thread', JSON.stringify(det1.messages).includes('Please check the second page afterwards too'), note)
 
-    // Stopp in der Seitenleiste
+    // Stop in the side panel
     await c.evaluate(pS, `document.querySelector('.btn.stop').click()`)
     let stopped = null
     for (let k = 0; k < 20; k++) {
@@ -303,13 +303,13 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
       stopped = (await inv('threads.get', t.id)).thread.status
       if (!['running', 'queued'].includes(stopped)) break
     }
-    check('Stopp hält den Thread an', ['stopped', 'needs_you', 'review', 'done'].includes(stopped), stopped)
+    check('Stop halts the thread', ['stopped', 'needs_you', 'review', 'done'].includes(stopped), stopped)
     await sleep(1000)
-    // Das Agenten-Fenster schließt mit dem Stopp – mit ihm meist auch seine Seitenleiste
-    const after = await c.evaluate(pS, 'document.body.innerText').catch(() => '(Fenster zu)')
-    check('Fenster geschlossen bzw. Seitenleiste ohne laufenden Agenten', !/arbeitet/.test(after), after.slice(0, 160))
+    // The agent window closes on stop – usually its side panel with it
+    const after = await c.evaluate(pS, 'document.body.innerText').catch(() => '(window closed)')
+    check('Window closed or side panel without a running agent', !/\bworking\b|arbeitet/.test(after), after.slice(0, 160))
   } catch (e) {
-    console.error('Fehler:', e.message)
+    console.error('Error:', e.message)
     result.error = e.message
   } finally {
     c?.close()
@@ -321,6 +321,6 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
   console.log(JSON.stringify(result, null, 1))
   if (result.error || Object.values(result.checks).some((v) => v !== 'ok')) process.exit(1)
 })().catch((e) => {
-  console.error('Prüflauf abgebrochen:', e.message)
+  console.error('Check run aborted:', e.message)
   process.exit(1)
 })

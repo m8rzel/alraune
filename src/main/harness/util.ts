@@ -8,6 +8,7 @@ import { basename, delimiter, dirname, isAbsolute, join, sep } from 'node:path'
 import { planRemoteRun, type RemoteRunPlan, targetOf } from '../locations/remote'
 import type { HarnessEvent, HarnessRun, ToolImage, WorkLocation } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t as tr } from '@shared/i18n'
 
 /** Zerlegt einen Byte-/Text-Strom in vollständige Zeilen; unvollständige Reste bleiben bis zum nächsten Stück liegen. */
 export class LineSplitter {
@@ -173,7 +174,7 @@ export function testHarnessBinary(name: string, env: NodeJS.ProcessEnv = process
 export function guardHarnessCmd(cmd: string, env: NodeJS.ProcessEnv = process.env): string {
   const t = testHarnessBinary(basename(cmd), env)
   if (t === undefined || isTempFake(cmd)) return cmd
-  if (t === null) throw new Error(`Test-Instanz: echte Harness gesperrt (${basename(cmd)}); Ersatz-Harness über LEITSTAND_FAKE_HARNESS_DIR`)
+  if (t === null) throw new Error(`Test instance: real harness blocked (${basename(cmd)}); fake harness via LEITSTAND_FAKE_HARNESS_DIR`)
   return t
 }
 
@@ -252,26 +253,26 @@ export function summarizeToolUse(name: string, input: unknown): string {
     const cmd = Array.isArray(i.command) ? i.command.join(' ') : String(i.command ?? i.cmd ?? '')
     return clip(`$ ${cmd.replace(/\s+/g, ' ').trim()}`, 140)
   }
-  if (n === 'read' || n === 'read_file' || n === 'read_many_files') return file ? `Liest ${basename(file)}` : 'Liest Dateien'
-  if (n === 'write' || n === 'write_file') return file ? `Schreibt ${basename(file)}` : 'Schreibt Datei'
+  if (n === 'read' || n === 'read_file' || n === 'read_many_files') return file ? tr('Reads {file}', { file: basename(file) }) : tr('Reads files')
+  if (n === 'write' || n === 'write_file') return file ? tr('Writes {file}', { file: basename(file) }) : tr('Writes file')
   if (n === 'edit' || n === 'multiedit' || n === 'replace' || n === 'notebookedit' || n === 'apply_patch' || n === 'patch')
-    return file ? `Ändert ${basename(file)}` : 'Ändert Dateien'
-  if (n === 'grep' || n === 'search_file_content') return clip(`Sucht „${String(i.pattern ?? i.query ?? '')}“`, 120)
-  if (n === 'glob' || n === 'list' || n === 'list_directory' || n === 'ls') return clip(`Listet ${String(i.pattern ?? i.path ?? '')}`.trim(), 120)
-  if (n === 'webfetch' || n === 'web_fetch') return clip(`Ruft ${String(i.url ?? i.prompt ?? '')} ab`, 140)
-  if (n === 'websearch' || n === 'google_web_search' || n === 'web_search') return clip(`Sucht im Web: ${String(i.query ?? '')}`, 140)
-  if (n === 'todowrite' || n === 'todo_list' || n === 'todowrite_tool' || n === 'write_todos') return 'Aktualisiert die Checkliste'
-  if (n === 'task' || n === 'agent') return clip(`Teilaufgabe: ${String(i.description ?? i.prompt ?? '')}`, 120)
+    return file ? tr('Edits {file}', { file: basename(file) }) : tr('Edits files')
+  if (n === 'grep' || n === 'search_file_content') return clip(tr('Searches “{pattern}”', { pattern: String(i.pattern ?? i.query ?? '') }), 120)
+  if (n === 'glob' || n === 'list' || n === 'list_directory' || n === 'ls') return clip(tr('Lists {pattern}', { pattern: String(i.pattern ?? i.path ?? '') }).trim(), 120)
+  if (n === 'webfetch' || n === 'web_fetch') return clip(tr('Fetches {url}', { url: String(i.url ?? i.prompt ?? '') }), 140)
+  if (n === 'websearch' || n === 'google_web_search' || n === 'web_search') return clip(tr('Searches the web: {query}', { query: String(i.query ?? '') }), 140)
+  if (n === 'todowrite' || n === 'todo_list' || n === 'todowrite_tool' || n === 'write_todos') return tr('Updates the checklist')
+  if (n === 'task' || n === 'agent') return clip(tr('Subtask: {task}', { task: String(i.description ?? i.prompt ?? '') }), 120)
   return name
 }
 
 const INTERPRETER_LABELS: [RegExp, string][] = [
-  [/^python[\d.]*$/, 'ein Python-Skript'],
-  [/^(node|bun|deno|tsx|ts-node)$/, 'ein JavaScript-Skript'],
-  [/^ruby$/, 'ein Ruby-Skript'],
-  [/^perl$/, 'ein Perl-Skript'],
-  [/^(bash|sh|zsh)$/, 'ein Shell-Skript'],
-  [/^osascript$/, 'ein AppleScript']
+  [/^python[\d.]*$/, 'Runs a Python script'],
+  [/^(node|bun|deno|tsx|ts-node)$/, 'Runs a JavaScript script'],
+  [/^ruby$/, 'Runs a Ruby script'],
+  [/^perl$/, 'Runs a Perl script'],
+  [/^(bash|sh|zsh)$/, 'Runs a shell script'],
+  [/^osascript$/, 'Runs an AppleScript']
 ]
 
 /**
@@ -293,8 +294,8 @@ export function readableToolStep(name: string, input: unknown): string {
   const prog = (first.replace(/^(\w+=\S*\s+)*/, '').split(/\s+/)[0] ?? '').split('/').pop() ?? ''
   const inline = cmd.includes('\n') || /\s-[ce]\s/.test(first) || /<<-?\s*['"]?\w/.test(first)
   const label = INTERPRETER_LABELS.find(([re]) => re.test(prog))?.[1]
-  if (label && inline) return `Führt ${label} aus`
-  return clip(`Führt „${first.replace(/\s*<<-?\s*['"]?\w+['"]?.*$/, '').replace(/\s+/g, ' ')}“ aus`, 120)
+  if (label && inline) return tr(label)
+  return clip(tr('Runs “{command}”', { command: first.replace(/\s*<<-?\s*['"]?\w+['"]?.*$/, '').replace(/\s+/g, ' ') }), 120)
 }
 
 /** Werkzeuge, die Dateien ändern → Pfad, sonst null. */
@@ -427,7 +428,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
   // Ohne ausdrücklichen Ort lokal – Adapter geben den Ort immer mit (kein globaler Ortsspeicher).
   const loc: WorkLocation = o.location ?? { kind: 'local', cwd: o.cwd }
   if (loc.kind === 'cloud') {
-    q.push({ type: 'error', message: `${o.label}: Arbeitsort „cloud“ wird noch nicht unterstützt.` })
+    q.push({ type: 'error', message: tr('{harness}: work location “cloud” is not supported yet.', { harness: o.label }) })
     q.push({ type: 'exit', code: null })
     q.close()
     try {
@@ -452,7 +453,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
       if (obj) emit(o.onJson(obj))
       else if (o.onText) emit(o.onText(line))
     } catch (err) {
-      emit([{ type: 'error', message: `${o.label}: Ausgabe nicht lesbar (${(err as Error).message})` }])
+      emit([{ type: 'error', message: tr('{harness}: output not readable ({error})', { harness: o.label, error: (err as Error).message }) }])
     }
   }
   const finish = (code: number | null) => {
@@ -469,7 +470,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
     }
     if (!sawResult && !stopRequested && code !== 0 && code !== null) {
       const tail = stderrTail.trim().split('\n').slice(-6).join('\n')
-      emit([{ type: 'error', message: `${o.label} beendet mit Code ${code}${tail ? `:\n${tail}` : ''}` }])
+      emit([{ type: 'error', message: tail ? tr('{harness} exited with code {code}:\n{tail}', { harness: o.label, code, tail }) : tr('{harness} exited with code {code}', { harness: o.label, code }) }])
     }
     q.push({ type: 'exit', code })
     q.close()
@@ -501,7 +502,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
     } catch {
       /* egal */
     }
-    q.push({ type: 'error', message: `${o.label} konnte nicht gestartet werden: ${(err as Error).message}` })
+    q.push({ type: 'error', message: tr('{harness} could not be started: {error}', { harness: o.label, error: (err as Error).message }) })
     q.push({ type: 'exit', code: null })
     q.close()
     return { events: q, stop: async () => {}, writeInput: () => false, endInput: () => {}, inputOpen: () => false }
@@ -517,8 +518,8 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
     const missing = (err as NodeJS.ErrnoException).code === 'ENOENT'
     const msg = missing
       ? remote
-        ? `${o.label}: ${loc.kind === 'ssh' ? 'ssh' : 'docker'} nicht gefunden`
-        : `${o.label} ist nicht installiert (${o.cmd} nicht gefunden)`
+        ? tr('{harness}: {tool} not found', { harness: o.label, tool: loc.kind === 'ssh' ? 'ssh' : 'docker' })
+        : tr('{harness} is not installed ({command} not found)', { harness: o.label, command: o.cmd })
       : `${o.label}: ${err.message}`
     emit([{ type: 'error', message: msg }])
     sawResult = true // keine zweite Fehlermeldung über den Exit-Code
@@ -601,5 +602,5 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
 /** Kontext und Auftrag für CLIs ohne eigene System-Prompt-Option zusammenfügen. */
 export function promptWithContext(prompt: string, systemContext: string, isResume: boolean): string {
   if (isResume || !systemContext.trim()) return prompt
-  return `<leitstand-kontext>\n${systemContext.trim()}\n</leitstand-kontext>\n\n${prompt}`
+  return `<leitstand-context>\n${systemContext.trim()}\n</leitstand-context>\n\n${prompt}`
 }

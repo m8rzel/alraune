@@ -1,4 +1,5 @@
 import type { HarnessId, ThreadStatus } from '@shared/types'
+import { localeTag, t } from '@shared/i18n'
 
 export function initials(name: string): string {
   // nur Buchstaben und Ziffern zählen – „Kundenportal (Kopie)“ wird „KK“, nicht „K(“
@@ -11,37 +12,37 @@ export function initials(name: string): string {
 /** "jetzt", "4 Min.", "2 Std.", "gestern", "3 Tg." – wie im Design. */
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return ''
-  const t = new Date(iso).getTime()
-  if (Number.isNaN(t)) return ''
-  const s = Math.max(0, (Date.now() - t) / 1000)
-  if (s < 60) return 'jetzt'
+  const time = new Date(iso).getTime()
+  if (Number.isNaN(time)) return ''
+  const s = Math.max(0, (Date.now() - time) / 1000)
+  if (s < 60) return t('now')
   const m = Math.floor(s / 60)
-  if (m < 60) return `${m} Min.`
+  if (m < 60) return t('{n} min', { n: m })
   const h = Math.floor(m / 60)
-  if (h < 24) return `${h} Std.`
+  if (h < 24) return t('{n} hr', { n: h })
   const d = Math.floor(h / 24)
-  if (d === 1) return 'gestern'
-  if (d < 7) return `${d} Tg.`
-  return new Date(iso).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })
+  if (d === 1) return t('yesterday')
+  if (d < 7) return t('{n} d', { n: d })
+  return new Date(iso).toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' })
 }
 
 /** "vor 2 m" für Tabellen. */
 export function agoShort(iso: string | null | undefined): string {
   const r = relTime(iso)
-  if (!r || r === 'jetzt' || r === 'gestern') return r
-  return 'vor ' + r
+  if (!r || r === t('now') || r === t('yesterday')) return r
+  return t('{time} ago', { time: r })
 }
 
 export function dayLabel(iso: string): string {
   const d = new Date(iso)
   const now = new Date()
-  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  const time = d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' })
   const sameDay = d.toDateString() === now.toDateString()
   const y = new Date(now)
   y.setDate(now.getDate() - 1)
-  if (sameDay) return `Heute um ${time}`
-  if (d.toDateString() === y.toDateString()) return `Gestern um ${time}`
-  return `${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })} um ${time}`
+  if (sameDay) return t('Today at {time}', { time })
+  if (d.toDateString() === y.toDateString()) return t('Yesterday at {time}', { time })
+  return t('{date} at {time}', { date: d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'long' }), time })
 }
 
 /** light-dark(): gilt je nach color-scheme (Hell/Dunkel), siehe styles.css. */
@@ -78,13 +79,23 @@ export const STATUS_GROUP: Record<ThreadStatus, StatusGroup> = {
   reminder: 'reminder',
   done: 'done'
 }
-export const GROUP_LABELS: Record<StatusGroup, string> = {
-  needs: 'Braucht dich',
-  running: 'In Bearbeitung',
-  review: 'Review bereit',
-  reminder: 'Erinnerung gesetzt',
-  done: 'Gelöst'
+/**
+ * Labels kept in English; every read translates with t(), so the text follows the app language and t() never runs
+ * at import time. Use for module-level label tables that are shown in the UI.
+ */
+export function translatedLabels<K extends string>(src: Record<K, string>, context?: string): Record<K, string> {
+  const out = {} as Record<K, string>
+  for (const k of Object.keys(src) as K[]) Object.defineProperty(out, k, { get: () => t(src[k], undefined, context), enumerable: true })
+  return out
 }
+
+export const GROUP_LABELS: Record<StatusGroup, string> = translatedLabels({
+  needs: 'Needs you',
+  running: 'In progress',
+  review: 'Ready for review',
+  reminder: 'Reminder set',
+  done: 'Resolved'
+})
 
 export const STATUS_CHIP: Record<ThreadStatus, { bg: string; fg: string }> = {
   needs_you: { bg: 'var(--c-warn-bg2)', fg: 'var(--c-warn)' },
@@ -102,4 +113,8 @@ export function cx(...c: (string | false | null | undefined)[]): string {
 }
 
 /** Geschätzte Kontextkosten, z. B. „~126 Token“ oder „~1,2k Token“. */
-export const tokenText = (n: number): string => (n >= 1000 ? `~${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace('.', ',')}k Token` : `~${n} Token`)
+export const tokenText = (n: number): string => {
+  if (n < 1000) return t('~{n} tokens', { n })
+  const digits = n >= 10_000 ? 0 : 1
+  return t('~{n}k tokens', { n: (n / 1000).toLocaleString(localeTag(), { minimumFractionDigits: digits, maximumFractionDigits: digits }) })
+}

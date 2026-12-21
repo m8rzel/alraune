@@ -6,11 +6,12 @@ import type { ProjectPermissions } from '@shared/api/phase2'
 import { type ConnectorToolPolicy, connectorPolicy, toolOverrides, withConnectorPolicy } from '@shared/connector-policy'
 import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
+import { t } from '@shared/i18n'
 
 const OPTIONS: { id: ConnectorToolPolicy; label: string }[] = [
-  { id: 'ask', label: 'Fragen' },
-  { id: 'allow', label: 'Immer erlauben' },
-  { id: 'deny', label: 'Ablehnen' }
+  { id: 'ask', label: 'Ask' },
+  { id: 'allow', label: 'Always allow' },
+  { id: 'deny', label: 'Deny' }
 ]
 
 function Segmented({ value, onChange, inherit }: { value: ConnectorToolPolicy | null; onChange: (v: ConnectorToolPolicy | null) => void; inherit?: string }) {
@@ -23,7 +24,7 @@ function Segmented({ value, onChange, inherit }: { value: ConnectorToolPolicy | 
           onClick={() => o.id !== value && onChange(o.id)}
           className={cx('h-[24px] rounded-md px-2 text-xs', value === o.id ? 'bg-white font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-muted hover:text-ink')}
         >
-          {o.label}
+          {o.id === null ? o.label : t(o.label)}
         </button>
       ))}
     </span>
@@ -37,9 +38,9 @@ export function ConnectorPermissions({ perms, onSave }: { perms: ProjectPermissi
   const set = (server: string, tool: string | null, policy: ConnectorToolPolicy | null) => onSave(withConnectorPolicy(perms, server, tool, policy))
   return (
     <div className="flex flex-col gap-1.5 border-t border-[#F0EEEA] pt-2.5">
-      <span className="text-[13px] font-medium">Connector-Werkzeuge</span>
-      <span className="text-xs text-muted">Was Threads in diesem Projekt mit den Werkzeugen deiner Connectors dürfen. „Fragen“ zeigt eine Rechte-Karte (Claude Code, OpenCode).</span>
-      {connectors.data && list.length === 0 && <span className="text-xs text-faint">Noch keine Connectors eingetragen.</span>}
+      <span className="text-[13px] font-medium">{t('Connector tools')}</span>
+      <span className="text-xs text-muted">{t('What threads in this project may do with your connectors’ tools. “Ask” shows a permission card (Claude Code, OpenCode).')}</span>
+      {connectors.data && list.length === 0 && <span className="text-xs text-faint">{t('No connectors added yet.')}</span>}
       {list.map((c) => {
         const pol = connectorPolicy(perms, c.name).policy
         const overrides = toolOverrides(perms, c.name)
@@ -48,21 +49,21 @@ export function ConnectorPermissions({ perms, onSave }: { perms: ProjectPermissi
         return (
           <div key={c.id} className="flex flex-col gap-1">
             <div className="flex items-center gap-2 text-xs">
-              <button className="flex min-w-0 items-center gap-1 text-left" onClick={() => setOpen(open === c.id ? null : c.id)} disabled={tools.length === 0} title={tools.length ? 'Werkzeuge einzeln' : 'Werkzeuge unbekannt – Connector prüfen'}>
+              <button className="flex min-w-0 items-center gap-1 text-left" onClick={() => setOpen(open === c.id ? null : c.id)} disabled={tools.length === 0} title={tools.length ? t('Tools one by one') : t('Tools unknown – check the connector')}>
                 {tools.length > 0 ? open === c.id ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : <span className="w-3" />}
                 <span className="truncate rounded-md bg-[#F3F1EC] px-1.5 py-[1px] font-mono text-[#4A4945]">{c.name}</span>
-                {!c.enabled && <span className="text-faint">aus</span>}
-                {n > 0 && <span className="text-muted">{n} abweichend</span>}
+                {!c.enabled && <span className="text-faint">{t('off')}</span>}
+                {n > 0 && <span className="text-muted">{t('{n} differ', { n })}</span>}
               </button>
               <Segmented value={pol} onChange={(v) => set(c.name, null, v ?? 'ask')} />
             </div>
             {open === c.id &&
-              tools.map((t) => (
-                <div key={t} className="flex items-center gap-2 pl-5 text-xs">
-                  <span className="min-w-0 truncate font-mono text-[#4A4945]" title={t}>
-                    {t}
+              tools.map((tool) => (
+                <div key={tool} className="flex items-center gap-2 pl-5 text-xs">
+                  <span className="min-w-0 truncate font-mono text-[#4A4945]" title={tool}>
+                    {tool}
                   </span>
-                  <Segmented value={overrides[t] ?? null} inherit="Wie Connector" onChange={(v) => set(c.name, t, v)} />
+                  <Segmented value={overrides[tool] ?? null} inherit={t('Like connector')} onChange={(v) => set(c.name, tool, v)} />
                 </div>
               ))}
           </div>

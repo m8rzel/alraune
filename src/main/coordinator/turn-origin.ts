@@ -53,7 +53,7 @@ export function noteRoutedThread(projectId: string, entry: RoutedThread): boolea
   try {
     markRoutedWorking(projectId, m.id)
   } catch (err) {
-    console.warn('[koordinator] Status-Reaktion nicht gesetzt:', (err as Error).message)
+    console.warn('[koordinator] Status reaction not set:', (err as Error).message)
   }
   return true
 }

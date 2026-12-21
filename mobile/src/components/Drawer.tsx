@@ -13,6 +13,7 @@ import { fonts, useTheme } from '@/theme'
 import { BrandMark } from './BrandMark'
 import { matchesThread, PinnedRow, ThreadRow, useAllThreads } from './ThreadList'
 import { Display, IconButton, Label, Txt } from './ui'
+import { t } from '@/i18n'
 export function DrawerOverlay() {
   const { open, setOpen } = useDrawer()
   const { width } = useWindowDimensions()
@@ -64,7 +65,7 @@ function ScrimLayer({ opacity, onPress }: { opacity: Animated.AnimatedInterpolat
   const { c } = useTheme()
   return (
     <Animated.View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: c.scrim, opacity }}>
-      <Pressable style={{ flex: 1 }} onPress={onPress} accessibilityRole="button" accessibilityLabel="Seitenleiste schließen" />
+      <Pressable style={{ flex: 1 }} onPress={onPress} accessibilityRole="button" accessibilityLabel={t('Close sidebar')} />
     </Animated.View>
   )
 }
@@ -77,7 +78,7 @@ const LINKS = [
   { href: '/settings/connectors', label: 'Connectors', Icon: Plug },
   { href: '/settings/plugins', label: 'Plugins', Icon: Puzzle },
   { href: '/settings/skills', label: 'Skills', Icon: Sparkles },
-  { href: '/settings/usage', label: 'Kontingente', Icon: Gauge },
+  { href: '/settings/usage', label: 'Limits', Icon: Gauge },
 ] as const
 
 function DrawerPanel({ close }: { close: () => void }) {
@@ -111,7 +112,7 @@ function DrawerPanel({ close }: { close: () => void }) {
         <Display size={20} weight="semibold" style={{ flex: 1 }}>
           Alraune
         </Display>
-        <IconButton label="Neuer Thread" onPress={() => go('/new-thread')} icon={<SquarePen size={20} color={c.ink} strokeWidth={1.8} />} />
+        <IconButton label={t('New thread')} onPress={() => go('/new-thread')} icon={<SquarePen size={20} color={c.ink} strokeWidth={1.8} />} />
       </View>
       <View style={{ paddingHorizontal: 14, paddingBottom: 6 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 42, paddingHorizontal: 12, borderRadius: 21, backgroundColor: c.raised2 }}>
@@ -119,9 +120,9 @@ function DrawerPanel({ close }: { close: () => void }) {
           <TextInput
             value={q}
             onChangeText={setQ}
-            placeholder="Threads suchen"
+            placeholder={t('Search threads')}
             placeholderTextColor={c.muted}
-            accessibilityLabel="Threads suchen"
+            accessibilityLabel={t('Search threads')}
             returnKeyType="search"
             style={{ flex: 1, fontFamily: fonts.regular, fontSize: 15, color: c.ink, height: 42 }}
           />
@@ -130,13 +131,13 @@ function DrawerPanel({ close }: { close: () => void }) {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
         {!needle && all.pinned.length ? (
           <>
-            <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>Angepinnt</Label>
+            <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{t('Pinned')}</Label>
             {all.pinned.map((p) => (
               <PinnedRow key={`${p.macId}:${p.project.id}`} p={p} onPress={() => go({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })} />
             ))}
           </>
         ) : null}
-        <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{needle ? 'Treffer' : 'Zuletzt'}</Label>
+        <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{needle ? t('Results') : t('Recent')}</Label>
         {list.map((x) => (
           <ThreadRow
             key={`${x.macId}:${x.thread.id}`}
@@ -148,18 +149,18 @@ function DrawerPanel({ close }: { close: () => void }) {
         ))}
         {!list.length && !all.loading ? (
           <Txt size={13.5} color={c.muted} style={{ paddingHorizontal: 14, paddingTop: 8 }}>
-            {needle ? 'Kein Thread gefunden.' : (all.error ?? 'Noch keine Threads.')}
+            {needle ? t('No thread found.') : (all.error ?? t('No threads yet.'))}
           </Txt>
         ) : null}
         {showAll ? (
           <Pressable
             onPress={() => go('/threads')}
             accessibilityRole="button"
-            accessibilityLabel="Alle Threads anzeigen"
+            accessibilityLabel={t('Show all threads')}
             style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
           >
             <Txt size={14.5} color={c.text2} style={{ flex: 1 }}>
-              {`Alle Threads (${all.threads.length})`}
+              {t('All threads ({count})', { count: all.threads.length })}
             </Txt>
             <ChevronRight size={16} color={c.muted} strokeWidth={1.8} />
           </Pressable>
@@ -171,12 +172,12 @@ function DrawerPanel({ close }: { close: () => void }) {
             key={href}
             onPress={() => go(href)}
             accessibilityRole="button"
-            accessibilityLabel={label}
+            accessibilityLabel={t(label)}
             style={({ pressed }) => ({ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 54, borderRadius: 12, backgroundColor: pressed ? c.hover : 'transparent' })}
           >
             <Icon size={18} color={c.text2} strokeWidth={1.8} />
             <Txt size={11.5} color={c.text2} lines={1}>
-              {label}
+              {t(label)}
             </Txt>
           </Pressable>
         ))}
@@ -184,7 +185,7 @@ function DrawerPanel({ close }: { close: () => void }) {
       <Pressable
         onPress={() => go('/settings')}
         accessibilityRole="button"
-        accessibilityLabel="Einstellungen öffnen"
+        accessibilityLabel={t('Open settings')}
         style={({ pressed }) => ({
           paddingTop: 10,
           paddingHorizontal: 16,
@@ -207,7 +208,7 @@ function DrawerPanel({ close }: { close: () => void }) {
             {name || 'Alraune'}
           </Txt>
           <Txt size={12} color={c.muted} lines={1}>
-            {demo ? 'Demo-Modus · Beispieldaten' : `${online} von ${conns.length} Macs online`}
+            {demo ? t('Demo mode · sample data') : t('{online} of {total} Macs online', { online, total: conns.length })}
           </Txt>
         </View>
         <Settings size={20} color={c.text2} strokeWidth={1.8} />

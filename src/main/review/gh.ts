@@ -11,6 +11,7 @@ import { commitWorktreeChanges, postChatEvent } from './merge'
 import { isThreadActive } from '../threads/manager'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 export const GH_LOGIN_COMMAND = 'gh auth login'
 
@@ -80,7 +81,7 @@ export async function prStatus(threadId: string): Promise<GhStatus> {
     return {
       ...base,
       unsupported: true,
-      reason: `Pull Requests gibt es für Projekte am Arbeitsort „${project.location}“ noch nicht – den Branch ${thread?.branch ?? ''} dort selbst pushen oder die Änderungen übernehmen.`
+      reason: t('Pull requests are not available yet for projects at the location “{location}” – push branch {branch} there yourself or merge the changes.', { location: project.location, branch: thread?.branch ?? '' })
     }
   let wd
   try {
@@ -91,7 +92,7 @@ export async function prStatus(threadId: string): Promise<GhStatus> {
   }
   // Artefakt-Links funktionieren nur in der App → nur der Titel
   const summary = stripArtifactLinks(lastThreadText(threadId, wd.project.id))
-  base.body = `${summary.slice(0, 4000)}${summary ? '\n\n' : ''}---\nErstellt mit ${PRODUCT_NAME} (Thread ${wd.thread.id}, Branch ${wd.branch}).`
+  base.body = `${summary.slice(0, 4000)}${summary ? '\n\n' : ''}---\nCreated with ${PRODUCT_NAME} (thread ${wd.thread.id}, branch ${wd.branch}).`
   const bin = ghBinary()
   base.ghInstalled = !!bin
   const remote = await githubRemote(wd.repoTop)
@@ -105,10 +106,10 @@ export async function prStatus(threadId: string): Promise<GhStatus> {
     .map((s) => s.trim())
     .filter((s) => s && !s.startsWith('leitstand/'))
   if (!base.defaultBase) base.defaultBase = base.bases.find((b) => b === 'main' || b === 'master') ?? base.bases[0] ?? null
-  if (!bin) return { ...base, reason: 'Die GitHub-CLI gh ist nicht installiert.' }
-  if (!remote) return { ...base, reason: 'Das Projekt hat kein GitHub-Remote.' }
+  if (!bin) return { ...base, reason: t('The GitHub CLI gh is not installed.') }
+  if (!remote) return { ...base, reason: t('The project has no GitHub remote.') }
   base.loggedIn = await ghLoggedIn(bin, wd.repoTop)
-  if (!base.loggedIn) return { ...base, reason: 'gh ist nicht angemeldet. Melde dich selbst im Terminal an.', loginCommand: GH_LOGIN_COMMAND }
+  if (!base.loggedIn) return { ...base, reason: t('gh is not signed in. Sign in yourself in the terminal.'), loginCommand: GH_LOGIN_COMMAND }
   return { ...base, available: true }
 }
 
@@ -116,36 +117,36 @@ const SAFE_REF = /^[A-Za-z0-9._/-]+$/
 
 export async function createPr(threadId: string, input: PrInput): Promise<PrResult> {
   const st0 = getRepo().getThread(threadId)?.status
-  if (isThreadActive(threadId) || st0 === 'running' || st0 === 'queued') throw new Error('Der Thread arbeitet noch – erst nach dem Lauf einen Pull Request erstellen.')
+  if (isThreadActive(threadId) || st0 === 'running' || st0 === 'queued') throw new Error(t('The thread is still working – create a pull request after the run.'))
   const st = await prStatus(threadId)
-  if (!st.available || !st.remote) throw new Error(st.reason ?? 'Pull Request nicht möglich')
+  if (!st.available || !st.remote) throw new Error(st.reason ?? t('Pull request not possible'))
   const title = String(input?.title ?? '').trim()
   const body = String(input?.body ?? '')
   const baseBranch = String(input?.base ?? '').trim()
-  if (!title) throw new Error('Titel fehlt')
-  if (!baseBranch || baseBranch.startsWith('-') || !SAFE_REF.test(baseBranch)) throw new Error('Ungültiger Ziel-Branch')
+  if (!title) throw new Error(t('Title missing'))
+  if (!baseBranch || baseBranch.startsWith('-') || !SAFE_REF.test(baseBranch)) throw new Error(t('Invalid target branch'))
   const wd = await resolveThreadWorkdir(threadId)
   // SSH: der Pfad gilt am Ziel – lokale git-Befehle träfen den gleichnamigen Ordner hier
-  if (wd.remote) throw new Error('Pull Requests für SSH-Projekte gibt es noch nicht.')
-  if (!wd.branch.startsWith('leitstand/') || !SAFE_REF.test(wd.branch)) throw new Error('Thread-Branch ist kein leitstand/*-Branch')
-  if (baseBranch === wd.branch) throw new Error('Ziel-Branch ist der Thread-Branch selbst')
+  if (wd.remote) throw new Error(t('Pull requests for SSH projects are not available yet.'))
+  if (!wd.branch.startsWith('leitstand/') || !SAFE_REF.test(wd.branch)) throw new Error(t('The thread branch is not a leitstand/* branch'))
+  if (baseBranch === wd.branch) throw new Error(t('The target branch is the thread branch itself'))
   await commitWorktreeChanges(wd)
   // Nur den Thread-Branch pushen, ohne force
   // pre-push-Hooks des Repos laufen bewusst (wie beim eigenen Push); Netz und Hooks dürfen länger dauern
   const push = await git(wd.repoTop, ['push', st.remote, `refs/heads/${wd.branch}:refs/heads/${wd.branch}`], undefined, 300_000)
-  if (!push.ok) throw new Error(`Push von ${wd.branch} fehlgeschlagen: ${push.err.split('\n').slice(-2).join(' ')}`)
+  if (!push.ok) throw new Error(t('Push of {branch} failed: {error}', { branch: wd.branch, error: push.err.split('\n').slice(-2).join(' ') }))
   const bin = ghBinary()!
   const r = await runCmd(bin, ['pr', 'create', '--head', wd.branch, '--base', baseBranch, '--title', title, '--body', body], {
     cwd: wd.repoTop,
     timeoutMs: 60000,
     env: { GH_PROMPT_DISABLED: '1', NO_COLOR: '1' }
   })
-  if (!r.ok) throw new Error(`gh pr create fehlgeschlagen: ${r.err.split('\n').slice(0, 3).join(' ')}`)
+  if (!r.ok) throw new Error(t('gh pr create failed: {error}', { error: r.err.split('\n').slice(0, 3).join(' ') }))
   const url = r.out.split('\n').map((s) => s.trim()).filter((s) => /^https?:\/\//.test(s)).pop() ?? null
   const repo = getRepo()
   repo.addEvent('thread.pr', { url, base: baseBranch, branch: wd.branch }, wd.project.id, wd.thread.id)
   emitUi({ type: 'thread.updated', projectId: wd.project.id, threadId: wd.thread.id })
-  postChatEvent(wd.project.id, wd.thread.id, wd.thread.title, `Pull Request für „${wd.thread.title}“ erstellt (${wd.branch} → ${baseBranch})${url ? `: ${url}` : ''}.`, { event: 'thread.pr', url })
-  return { url, message: url ? `Pull Request erstellt: ${url}` : 'Pull Request erstellt' }
+  postChatEvent(wd.project.id, wd.thread.id, wd.thread.title, url ? t('Pull request for “{title}” created ({branch} → {base}): {url}.', { title: wd.thread.title, branch: wd.branch, base: baseBranch, url }) : t('Pull request for “{title}” created ({branch} → {base}).', { title: wd.thread.title, branch: wd.branch, base: baseBranch }), { event: 'thread.pr', url })
+  return { url, message: url ? t('Pull request created: {url}', { url }) : t('Pull request created') }
 }
 

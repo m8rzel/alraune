@@ -88,9 +88,9 @@ describe('Reaktion zurücknehmen', () => {
     await call('message_react', { emoji: '👍' })
     expect(emojis(m.id)).toEqual(['👍:user', '👍:agent'])
     const res = await call('message_unreact', { emoji: '👍' })
-    expect(res.content[0].text).toContain('entfernt')
+    expect(res.content[0].text).toContain('removed')
     expect(emojis(m.id)).toEqual(['👍:user'])
-    expect((await call('message_unreact', { emoji: '👍' })).content[0].text).toContain('Keine Reaktion')
+    expect((await call('message_unreact', { emoji: '👍' })).content[0].text).toContain('No reaction')
     expect((await call('message_unreact', { emoji: 'weg' })).isError).toBe(true)
   })
 

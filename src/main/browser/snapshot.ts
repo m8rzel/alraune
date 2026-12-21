@@ -199,7 +199,7 @@ export function buildElementScript(ref: string, op: ElementOp, arg?: string): st
     info.focused = !!act && (act === el || (el.isContentEditable && el.contains(act)));
     if (act && isSensitive(act)) info.sensitive = true;
     if (op === 'focus') return info;
-    if (!info.focused) return Object.assign(info, { error: 'Der Fokus liegt nicht auf dem Ziel-Feld.' });
+    if (!info.focused) return Object.assign(info, { error: 'Focus is not on the target field.' });
     if (info.sensitive) return info;
     let ok = false;
     try { ok = document.execCommand('insertText', false, arg); } catch (e) { ok = false; }
@@ -210,7 +210,7 @@ export function buildElementScript(ref: string, op: ElementOp, arg?: string): st
     const opts = Array.from(el.options || []);
     const want = arg.trim().toLowerCase();
     const o = opts.find((x) => x.value.toLowerCase() === want) || opts.find((x) => clean(x.text).toLowerCase() === want) || opts.find((x) => clean(x.text).toLowerCase().includes(want));
-    if (!o) return Object.assign(info, { error: 'Option nicht gefunden. Vorhanden: ' + opts.map((x) => clean(x.text)).slice(0, 30).join(' | ') });
+    if (!o) return Object.assign(info, { error: 'Option not found. Available: ' + opts.map((x) => clean(x.text)).slice(0, 30).join(' | ') });
     el.value = o.value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -224,15 +224,15 @@ const clipText = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '
 
 /** Eine Zeile je Element, z. B. `[e3] button „Anmelden“ (deaktiviert)`. */
 export function formatElement(e: SnapshotElement): string {
-  const parts = [`[${e.ref}]`, e.role === 'clickable' ? `${e.tag} (klickbar)` : e.role]
+  const parts = [`[${e.ref}]`, e.role === 'clickable' ? `${e.tag} (clickable)` : e.role]
   if (e.type && e.role === 'textbox' && e.type !== 'text') parts.push(`(${e.type})`)
-  if (e.name) parts.push(`„${e.name}“`)
-  if (e.value) parts.push(`= „${e.value}“`)
+  if (e.name) parts.push(`"${e.name}"`)
+  if (e.value) parts.push(`= "${e.value}"`)
   if (e.checked !== undefined) parts.push(e.checked ? '[x]' : '[ ]')
   if (e.href && e.role === 'link') parts.push(`→ ${e.href}`)
   const flags: string[] = []
-  if (e.disabled) flags.push('deaktiviert')
-  if (e.sensitive) flags.push('geschützt, Tippen nicht erlaubt')
+  if (e.disabled) flags.push('disabled')
+  if (e.sensitive) flags.push('protected, typing not allowed')
   if (flags.length) parts.push(`(${flags.join(', ')})`)
   return parts.join(' ')
 }
@@ -241,10 +241,10 @@ export function formatElement(e: SnapshotElement): string {
 export function formatSnapshot(raw: RawSnapshot, opts: { maxText?: number } = {}): string {
   const maxText = opts.maxText ?? MAX_TEXT
   const text = clipText((raw.text ?? '').trim(), maxText)
-  const lines = [`Seite: ${raw.title || '(ohne Titel)'}`, `Adresse: ${raw.url}`, '', '## Text', text || '(kein sichtbarer Text)', '', '## Bedienelemente (ref für browser_click / browser_type)']
-  if (!raw.elements.length) lines.push('(keine gefunden)')
+  const lines = [`Page: ${raw.title || '(untitled)'}`, `Address: ${raw.url}`, '', '## Text', text || '(no visible text)', '', '## Controls (ref for browser_click / browser_type)']
+  if (!raw.elements.length) lines.push('(none found)')
   for (const e of raw.elements) lines.push(formatElement(e))
-  if (raw.moreElements > 0) lines.push(`… und ${raw.moreElements} weitere (nicht aufgeführt)`)
+  if (raw.moreElements > 0) lines.push(`… and ${raw.moreElements} more (not listed)`)
   return lines.join('\n')
 }
 

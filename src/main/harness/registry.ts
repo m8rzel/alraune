@@ -10,6 +10,7 @@ import { GrokAdapter } from './grok'
 import { OpenCodeAdapter } from './opencode'
 import { diffLogin } from './login'
 import type { HarnessAdapter } from './types'
+import { t as tr } from '@shared/i18n'
 
 export const HARNESS_ORDER: HarnessId[] = [...HARNESS_IDS]
 
@@ -24,7 +25,7 @@ const overrides = new Map<HarnessId, HarnessAdapter>()
 
 export function getAdapter(id: HarnessId): HarnessAdapter {
   const a = overrides.get(id) ?? builtin[id]
-  if (!a) throw new Error(`Unbekannte Harness: ${id}`)
+  if (!a) throw new Error(tr('Unknown harness: {harness}', { harness: id }))
   return a
 }
 
@@ -51,7 +52,7 @@ async function detectOne(id: HarnessId): Promise<HarnessInfo> {
       loggedIn: null,
       plan: null,
       status: 'error',
-      detail: `Erkennung fehlgeschlagen: ${(err as Error).message}`,
+      detail: tr('Detection failed: {error}', { error: (err as Error).message }),
       models: []
     }
   }

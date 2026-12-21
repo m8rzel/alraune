@@ -4,16 +4,18 @@ import { useRef, useState } from 'react'
 import type { HarnessQuota } from '@shared/api/phase2'
 import { HARNESS_LABELS, type HarnessId } from '@shared/types'
 import { Popover } from '../Menu'
+import { localeTag, t } from '@shared/i18n'
 
 function untilText(iso: string | null): string | null {
   if (!iso) return null
   const ms = new Date(iso).getTime() - Date.now()
-  const at = new Date(iso).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  const at = new Date(iso).toLocaleString(localeTag(), { weekday: 'short', hour: '2-digit', minute: '2-digit' })
   if (Number.isNaN(ms)) return null
-  if (ms <= 0) return `zurückgesetzt (${at})`
+  if (ms <= 0) return t('reset ({at})', { at })
   const m = Math.round(ms / 60000)
-  const rel = m < 60 ? `${m} Min.` : m < 48 * 60 ? `${Math.floor(m / 60)} Std. ${m % 60} Min.` : `${Math.round(m / 1440)} Tagen`
-  return `setzt in ${rel} zurück (${at})`
+  if (m < 60) return t('resets in {n} min ({at})', { n: m, at })
+  if (m < 48 * 60) return t('resets in {h} hr {m} min ({at})', { h: Math.floor(m / 60), m: m % 60, at })
+  return t('resets in {n} days ({at})', { n: Math.round(m / 1440), at })
 }
 
 /** Höchster gemeldeter Füllstand in Prozent; null = unbekannt (nichts geschätzt). */
@@ -34,12 +36,12 @@ export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota:
   const color = quotaColor(pct)
   const r = 8
   const c = 2 * Math.PI * r
-  const summary = pct === null ? 'Füllstand unbekannt' : `${Math.round(pct)} % genutzt`
+  const summary = pct === null ? t('Usage level unknown') : t('{pct} % used', { pct: Math.round(pct) })
   return (
     <>
       <button
         ref={ref}
-        aria-label={`Nutzung ${HARNESS_LABELS[harness]}: ${summary}`}
+        aria-label={t('Usage {harness}: {summary}', { harness: HARNESS_LABELS[harness], summary })}
         onMouseEnter={() => setOpen(true)}
         onMouseLeave={() => setOpen(false)}
         onFocus={() => setOpen(true)}
@@ -60,13 +62,13 @@ export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota:
               <b className="font-medium">{HARNESS_LABELS[harness]}</b>
               <span className="text-xs text-muted">{plan ?? quota?.plan ?? ''}</span>
             </div>
-            {quota?.status === 'limited' && <div className="text-xs text-danger">Im Limit{quota.limitedUntil ? ` – ${untilText(quota.limitedUntil)}` : ''}</div>}
-            {pct === null && <div className="text-xs text-muted">Die CLI meldet keine Füllstände. Läufe diese Woche: {quota?.week.runs ?? 0}.</div>}
+            {quota?.status === 'limited' && <div className="text-xs text-danger">{quota.limitedUntil ? t('At the limit – {until}', { until: untilText(quota.limitedUntil) }) : t('At the limit')}</div>}
+            {pct === null && <div className="text-xs text-muted">{t('The CLI reports no usage levels. Runs this week: {runs}.', { runs: quota?.week.runs ?? 0 })}</div>}
             {(quota?.windows ?? []).map((w) => (
               <div key={w.label} className="flex flex-col gap-1">
                 <div className="flex text-xs">
                   <span className="text-text2">{w.label}</span>
-                  <span className="ml-auto font-medium">{w.usedPercent === null ? 'unbekannt' : `${Math.round(w.usedPercent)} %`}</span>
+                  <span className="ml-auto font-medium">{w.usedPercent === null ? t('unknown') : `${Math.round(w.usedPercent)} %`}</span>
                 </div>
                 {w.usedPercent !== null && (
                   <span className="h-1 overflow-hidden rounded-full bg-line">
@@ -76,7 +78,7 @@ export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota:
                 {untilText(w.resetsAt) && <span className="text-[11.5px] text-muted">{untilText(w.resetsAt)}</span>}
               </div>
             ))}
-            {quota?.observedAt && <div className="text-[11px] text-faint">Stand {new Date(quota.observedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</div>}
+            {quota?.observedAt && <div className="text-[11px] text-faint">{t('As of {time}', { time: new Date(quota.observedAt).toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' }) })}</div>}
           </div>
         </Popover>
       )}

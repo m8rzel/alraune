@@ -8,8 +8,9 @@ import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type ArtifactComment, type HubArtifact 
 import { friendlyError, invoke, useApi } from '../../lib/api'
 import { Markdown } from '../Markdown'
 import { Spinner } from '../ui'
-import { CommentCard, CommentComposer, DraftsBar, PinDot, sendPinComment, useDesignComments } from './DesignComments'
+import { CommentCard, CommentComposer, DraftsBar, PinDot, sendPinComment, useDesignComments, type SendTo } from './DesignComments'
 import { useArtifactLock } from '../share/ArtifactRights'
+import { t } from '@shared/i18n'
 
 type PinPick = { x: number; y: number; anchor: string | null; target: string | null; sx: number; sy: number }
 type Art = Pick<HubArtifact, 'id' | 'version' | 'title' | 'threadId'> & { projectId?: string }
@@ -22,7 +23,7 @@ function usePagePins(artifact: Art) {
   const [on, setOn] = useState(false)
   const [composer, setComposer] = useState<PinPick | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
-  const sendTo = artifact.threadId ? 'an den Thread' : 'in den Projekt-Chat'
+  const sendTo: SendTo = artifact.threadId ? 'thread' : 'chat'
   const mine: ArtifactComment[] = comments.all.filter((c) => c.pin && !c.parentId && c.pin.board === DRAFT_BOARD_ID)
 
   useEffect(() => {
@@ -45,7 +46,7 @@ function usePagePins(artifact: Art) {
     if (c === 'neu')
       return (
         <div key="neu" className="absolute z-10" style={{ left, top }}>
-          <PinDot n={comments.numbers.size + 1} resolved={false} active label="Neuer Kommentar" onClick={() => setComposer(null)} />
+          <PinDot n={comments.numbers.size + 1} resolved={false} active label={t('New comment')} onClick={() => setComposer(null)} />
         </div>
       )
     const n = comments.numbers.get(c.id) ?? 0
@@ -56,7 +57,7 @@ function usePagePins(artifact: Art) {
           resolved={!!c.resolvedAt}
           draft={c.draft}
           active={card?.id === c.id}
-          label={`Kommentar ${n}`}
+          label={t('Comment {n}', { n })}
           onClick={(e) => {
             e.stopPropagation()
             setComposer(null)
@@ -73,9 +74,9 @@ function usePagePins(artifact: Art) {
       <div className={`absolute top-3 right-5 z-20 ${canComment ? '' : 'hidden'}`}>
         <button
           type="button"
-          aria-label="Kommentar"
+          aria-label={t('Comment', undefined, 'noun')}
           aria-pressed={on}
-          data-tip={on ? 'Kommentieren beenden (Esc)' : 'An eine Stelle kommentieren'}
+          data-tip={on ? t('Stop commenting (Esc)') : t('Comment on a spot')}
           onClick={() => {
             setOn((v) => !v)
             setComposer(null)
@@ -84,7 +85,7 @@ function usePagePins(artifact: Art) {
             on ? 'border-accent bg-accent text-accent-fg' : 'border-line2 bg-pop text-ink hover:bg-hover'
           }`}
         >
-          <MessageSquarePlus size={14} /> {on ? 'Klick auf eine Stelle' : 'Kommentar'}
+          <MessageSquarePlus size={14} /> {on ? t('Click a spot') : t('Comment', undefined, 'noun')}
         </button>
       </div>
       {comments.drafts > 0 && (
@@ -96,7 +97,7 @@ function usePagePins(artifact: Art) {
         <CommentComposer
           x={composer.sx}
           y={composer.sy}
-          target={composer.target ?? 'Stelle'}
+          target={composer.target ?? t('Spot')}
           sendTo={sendTo}
           onSend={async (text, draft) => {
             const c = await sendPinComment(artifact.id, text, { board: PAGE_PIN_BOARD, x: composer.x, y: composer.y, anchor: composer.anchor, target: composer.target }, draft)
@@ -113,7 +114,7 @@ function usePagePins(artifact: Art) {
           n={comments.numbers.get(card.id) ?? 0}
           comment={current}
           thread={comments.all.filter((c) => c.parentId === card.id)}
-          boardName="Stelle"
+          boardName={t('Spot')}
           readOnly={!canComment}
           onChanged={comments.reload}
           onClose={() => setCard(null)}
@@ -125,13 +126,15 @@ function usePagePins(artifact: Art) {
 }
 
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,td,th,img'
-const LABELS: Record<string, string> = { H1: 'Überschrift', H2: 'Überschrift', H3: 'Überschrift', H4: 'Überschrift', H5: 'Überschrift', H6: 'Überschrift', P: 'Absatz', LI: 'Listenpunkt', PRE: 'Code', BLOCKQUOTE: 'Zitat', TD: 'Zelle', TH: 'Spaltenkopf', IMG: 'Bild' }
+// English labels; translated where shown (blockLabel)
+const LABELS: Record<string, string> = { H1: 'Heading', H2: 'Heading', H3: 'Heading', H4: 'Heading', H5: 'Heading', H6: 'Heading', P: 'Paragraph', LI: 'List item', PRE: 'Code', BLOCKQUOTE: 'Quote', TD: 'Cell', TH: 'Column header', IMG: 'Image' }
 
 /** Lesbare Stelle im Markdown: Art des Blocks und sein Anfang, z. B. Absatz „Die Kosten steigen …“ */
 export function blockLabel(tag: string, text: string): string {
-  const t = text.replace(/\s+/g, ' ').trim()
-  const short = t.length > 60 ? `${t.slice(0, 60)} …` : t
-  return `${LABELS[tag] ?? 'Text'}${short ? ` „${short}“` : ''}`
+  const flat = text.replace(/\s+/g, ' ').trim()
+  const short = flat.length > 60 ? `${flat.slice(0, 60)} …` : flat
+  const kind = t(LABELS[tag] ?? 'Text')
+  return short ? t('{kind} “{text}”', { kind, text: short }) : kind
 }
 
 const blocksIn = (box: HTMLElement) => [...box.querySelectorAll(BLOCKS)].filter((el) => !el.closest('[data-pin]')) as HTMLElement[]
@@ -193,7 +196,7 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
               })
               const top = k >= 0 ? all[k].getBoundingClientRect().top : r.top
               const prev = k >= 0 ? blockLabel(all[k].tagName, all[k].textContent ?? '') : null
-              pins.pick({ x, y: e.clientY - top, anchor: k >= 0 ? `block:${k}` : null, target: prev ? `nach ${prev}` : 'Anfang', sx: e.clientX, sy: e.clientY })
+              pins.pick({ x, y: e.clientY - top, anchor: k >= 0 ? `block:${k}` : null, target: prev ? t('after {block}', { block: prev }) : t('Beginning'), sx: e.clientX, sy: e.clientY })
             }
           }}
         >
@@ -378,7 +381,7 @@ export function PdfWithPins({ artifact }: { artifact: Art }) {
               n={n}
               width={width}
               root={scroller.current}
-              onPick={pins.on ? (x, y, e) => pins.pick({ x, y, anchor: `page:${n}`, target: `Seite ${n}`, sx: e.clientX, sy: e.clientY }) : undefined}
+              onPick={pins.on ? (x, y, e) => pins.pick({ x, y, anchor: `page:${n}`, target: t('Page {n}', { n }), sx: e.clientX, sy: e.clientY }) : undefined}
             >
               {pins.mine.filter((c) => pageOf(c.pin!.anchor) === n).map((c) => <ScaledDot key={c.id} x={c.pin!.x} y={c.pin!.y} render={(l, t) => pins.dot(c, l, t)} />)}
               {pins.composer && pageOf(pins.composer.anchor) === n && <ScaledDot x={pins.composer.x} y={pins.composer.y} render={(l, t) => pins.dot('neu', l, t)} />}

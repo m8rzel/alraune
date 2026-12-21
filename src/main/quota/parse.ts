@@ -56,7 +56,7 @@ export function parseClaudeRateLimitEvent(o: Record<string, any>, now = new Date
     windows,
     plan: null,
     limitedUntil: status === 'rejected' ? isoFromSec(info.resetsAt) : null,
-    source: 'Claude Code (rate_limit_event im Lauf)',
+    source: 'Claude Code (rate_limit_event during the run)',
     observedAt: typeof o.written_at === 'string' ? o.written_at : now.toISOString()
   }
 }

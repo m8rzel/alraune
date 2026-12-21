@@ -14,6 +14,7 @@ import type { UpdateState } from '@shared/ipc'
 import { emitUi } from './bus'
 import { handle } from './ipc/handle'
 import { runningCount } from './threads/manager'
+import { t as tr } from '@shared/i18n'
 
 type AutoUpdater = typeof import('electron-updater').autoUpdater
 
@@ -42,7 +43,7 @@ export function pickAutoUpdater(mod: unknown): AutoUpdater | null {
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`keine Antwort vom Update-Server nach ${Math.round(ms / 1000)} s`)), ms)
+    const t = setTimeout(() => reject(new Error(tr('no answer from the update server after {seconds} s', { seconds: Math.round(ms / 1000) }))), ms)
     p.then(
       (v) => (clearTimeout(t), resolve(v)),
       (e) => (clearTimeout(t), reject(e))
@@ -55,14 +56,14 @@ async function runCheck(manual: boolean): Promise<UpdateState> {
   if (state.status === 'downloading' || state.status === 'ready') return state
   if (!updater) {
     // Updater ließ sich nicht starten: beim Klick sichtbar machen, statt still nichts zu tun
-    if (manual) set({ status: 'error', error: state.error ?? 'Updater ist nicht aktiv', checkedAt: new Date().toISOString() })
+    if (manual) set({ status: 'error', error: state.error ?? tr('The updater is not active'), checkedAt: new Date().toISOString() })
     return state
   }
   const before = state
   set({ status: 'checking', error: undefined })
   try {
     const r = await withTimeout(updater.checkForUpdates(), CHECK_TIMEOUT_MS)
-    if (!r) throw new Error('Updater ist nicht aktiv (keine Update-Konfiguration gefunden)')
+    if (!r) throw new Error(tr('The updater is not active (no update configuration found)'))
     // Ladefehler meldet der error-Listener; die Promise selbst darf nicht unbehandelt bleiben
     r.downloadPromise?.catch(() => {})
     // Die Listener haben den Zustand meist schon gesetzt; falls nicht, hier nachziehen, damit „Suche …“ nicht stehen bleibt
@@ -72,7 +73,7 @@ async function runCheck(manual: boolean): Promise<UpdateState> {
     }
   } catch (err) {
     const message = (err as Error)?.message ?? String(err)
-    console.warn('[update] Prüfen fehlgeschlagen:', message)
+    console.warn('[update] check failed:', message)
     // ohne Netz im Hintergrund still bleiben; nur beim Klick auf „Nach Updates suchen“ zeigen
     if (manual) set({ status: 'error', error: message, checkedAt: new Date().toISOString() })
     else set({ status: before.status === 'none' ? 'none' : 'idle', error: undefined })
@@ -107,13 +108,13 @@ function wire(autoUpdater: AutoUpdater): void {
     set({ status: 'ready', version: i.version, percent: 100, checkedAt: new Date().toISOString() })
     // nicht mitten in laufender Arbeit neu starten; dann übernimmt der Hinweis „Neu starten“
     if (Date.now() - startedAt < STARTUP_WINDOW_MS && runningCount() === 0) {
-      console.log(`[update] ${i.version} direkt nach dem Start geladen – starte neu`)
+      console.log(`[update] ${i.version} downloaded right after start – restarting`)
       setTimeout(install, 1_500)
     }
   })
   // Prüf-Fehler behandelt check(); hier nur ein abgebrochenes Laden
   autoUpdater.on('error', (err) => {
-    if (state.status === 'downloading') set({ status: 'error', error: `Laden fehlgeschlagen: ${err.message}` })
+    if (state.status === 'downloading') set({ status: 'error', error: tr('Download failed: {error}', { error: err.message }) })
   })
 }
 
@@ -142,8 +143,8 @@ export async function initUpdater(opts: {
     updater = autoUpdater
   } catch (err) {
     const message = (err as Error)?.message ?? String(err)
-    console.error('[update] Updater konnte nicht gestartet werden:', message)
-    set({ status: 'error', error: `Updater konnte nicht gestartet werden: ${message}` })
+    console.error('[update] updater could not be started:', message)
+    set({ status: 'error', error: tr('The updater could not be started: {error}', { error: message }) })
     return
   }
   if (opts.timers === false) return

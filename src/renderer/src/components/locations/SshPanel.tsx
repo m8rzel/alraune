@@ -2,16 +2,17 @@ import { BrandSvg } from '../HarnessLogo'
 import { Field } from '../ui'
 import { Combobox } from '../controls'
 import { useApi } from '../../lib/api'
+import { t } from '@shared/i18n'
 
 /** SSH-Ziel wählen: Host aus ~/.ssh/config, Tailscale-Gerät oder frei eingetragen. */
 export function SshPanel({ value, onChange }: { value: string; onChange: (host: string) => void }) {
   const hosts = useApi('locations.sshHosts', [])
   return (
     <div className="flex flex-col gap-3">
-      <Field label="Host" hint="Anmeldung per vorhandenem SSH-Schlüssel (ohne Passwortabfrage). Der Projektordner liegt am Ziel unter demselben Pfad.">
+      <Field label="Host" hint={t('Signs in with an existing SSH key (no password prompt). The project folder sits at the same path on the target.')}>
         <Combobox
           label="Host"
-          placeholder="z. B. mini"
+          placeholder={t('e.g. mini')}
           value={value}
           onChange={(v) => onChange(v.trim())}
           suggestions={(hosts.data ?? []).map((h) => ({

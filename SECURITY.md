@@ -1,35 +1,35 @@
-# Sicherheit
+# Security
 
-## Lücken melden
+## Reporting vulnerabilities
 
-Bitte melde Sicherheitslücken **nicht** als öffentliches Issue, sondern vertraulich über
-GitHub: im Repo unter **Security → Report a vulnerability**
-([Private Vulnerability Reporting](https://docs.github.com/de/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)).
+Please do **not** report security vulnerabilities as a public issue. Report them privately via
+GitHub: in the repo under **Security → Report a vulnerability**
+([Private Vulnerability Reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)).
 
-Hilfreich sind:
+Helpful details:
 
-- betroffener Teil (App, Sync-Server, Protokoll, Handy-App) und Version oder Commit,
-- Schritte zum Nachstellen und was ein Angreifer damit erreicht,
-- ob die Lücke schon anderswo bekannt ist.
+- affected part (app, sync server, protocol, mobile app) and version or commit,
+- steps to reproduce and what an attacker can achieve with it,
+- whether the vulnerability is already known elsewhere.
 
-Wir bestätigen den Eingang in der Regel innerhalb weniger Tage und sagen dir, wie es weitergeht.
-Bitte gib uns Zeit für einen Fix, bevor du Details veröffentlichst. Wer verantwortungsvoll meldet,
-wird auf Wunsch in den Release-Notizen genannt.
+We usually acknowledge receipt within a few days and let you know the next steps.
+Please give us time to ship a fix before publishing details. Responsible reporters
+are credited in the release notes if they wish.
 
-## Unterstützte Versionen
+## Supported versions
 
-Sicherheitsfixes gibt es nur für den neuesten Stand von `main` und die jeweils neueste Version
-der App. Für den gehosteten Dienst (Alraune Cloud) spielen wir Fixes selbst ein.
+Security fixes are only provided for the latest state of `main` and the latest version
+of the app. For the hosted service (Alraune Cloud) we deploy fixes ourselves.
 
-## Stand der Kryptografie
+## Cryptography status
 
-Teilen und Abgleichen sind Ende-zu-Ende verschlüsselt, **das Protokoll und der Code wurden aber
-nicht extern geprüft**. Aufbau, Bedrohungsmodell und bekannte Grenzen stehen in
-[`docs/KRYPTO.md`](docs/KRYPTO.md). Befunde dazu sind besonders willkommen.
+Sharing and sync are end-to-end encrypted, **but the protocol and the code have not been
+externally audited**. Design, threat model and known limits are described in
+[`docs/CRYPTO.md`](docs/CRYPTO.md). Findings about it are especially welcome.
 
-## Außerhalb des Rahmens
+## Out of scope
 
-- Angriffe, die bereits vollen Zugriff auf den entsperrten Mac voraussetzen.
-- Lücken in den angebundenen CLIs (Claude Code, Codex, Gemini CLI, OpenCode, Grok) selbst;
-  bitte direkt an deren Anbieter melden.
-- Last- und Denial-of-Service-Tests gegen die Alraune Cloud.
+- Attacks that already require full access to the unlocked Mac.
+- Vulnerabilities in the connected CLIs themselves (Claude Code, Codex, Gemini CLI, OpenCode, Grok);
+  please report those directly to their vendors.
+- Load and denial-of-service testing against Alraune Cloud.

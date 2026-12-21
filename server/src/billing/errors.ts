@@ -10,7 +10,7 @@ export class LimitError extends HttpError {
 
 /** Webhook mit fehlender, falscher oder abgelaufener Signatur → 400 */
 export class WebhookSignatureError extends HttpError {
-  constructor(message = 'Webhook-Signatur ungültig') {
+  constructor(message = 'Invalid webhook signature') {
     super(400, 'invalid', message)
   }
 }

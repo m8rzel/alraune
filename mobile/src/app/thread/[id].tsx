@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Check } from 'lucide-react-native'
-import { INBOX_NAME, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Artifact, type Project, type ThreadDetail } from '@/api/contract'
+import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Artifact, type Project, type ThreadDetail } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/Messages'
 import { ModelSheet, MoveSheet } from '@/components/ThreadSheets'
@@ -19,13 +19,14 @@ import { useMacData } from '@/state/data'
 import { useLiveMessages } from '@/state/live'
 import { useRemote } from '@/state/remote'
 import { useTheme } from '@/theme'
+import { t } from '@/i18n'
 
 export default function ThreadScreen() {
   const { c } = useTheme()
   const { id, mac } = useLocalSearchParams<{ id: string; mac: string }>()
   const { conn, demo } = useRemote()
   const cn = conn(mac)
-  const t = cn?.transport
+  const tp = cn?.transport
   const act = useAction()
   const scrollRef = useRef<ScrollViewInstance>(null)
   const [sheet, setSheet] = useState(false)
@@ -42,32 +43,32 @@ export default function ThreadScreen() {
   const projects = useMacData<Project[]>(mac, 'projects', (tr) => tr.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const project = projects.data?.find((p) => p.id === th?.projectId)
   // „Ohne Projekt“ steht nicht in projects.list
-  const projectLabel = th?.projectId === INBOX_PROJECT_ID ? INBOX_NAME : project?.name
+  const projectLabel = th?.projectId === INBOX_PROJECT_ID ? t(INBOX_LABEL) : project?.name
   const artifacts = useMacData<Artifact[]>(mac, `artifacts:${th?.projectId ?? ''}`, (tr) => (th?.projectId ? tr.call('artifacts.list', th.projectId) : Promise.resolve([])), (e) => e.type === 'message.created' && e.projectId === th?.projectId)
   const messages = useLiveMessages(mac, th?.projectId, id, detail.data?.messages, () => void detail.reload())
 
   // Beim Öffnen als gelesen markieren
   const unread = !!th?.unread
   useEffect(() => {
-    if (unread && t) void t.call('threads.markRead', id).catch(() => {})
-  }, [unread, t, id])
+    if (unread && tp) void tp.call('threads.markRead', id).catch(() => {})
+  }, [unread, tp, id])
 
   const checklist = detail.data?.checklist ?? []
   const done = checklist.filter((x) => x.state === 'done').length
   const running = th?.status === 'running' || th?.status === 'queued'
   const locked = project?.lockedByDevice ?? null
 
-  const send = async (text: string) => (t ? act(() => t.call('threads.send', id, text)) : false)
-  const stop = () => t && void act(() => t.call('threads.stop', id), { confirm: 'Thread stoppen' })
-  const markRead = () => t && void act(() => t.call('threads.markRead', id)).then((ok) => ok && void detail.reload())
+  const send = async (text: string) => (tp ? act(() => tp.call('threads.send', id, text)) : false)
+  const stop = () => tp && void act(() => tp.call('threads.stop', id), { confirm: t('Stop thread') })
+  const markRead = () => tp && void act(() => tp.call('threads.markRead', id)).then((ok) => ok && void detail.reload())
 
   const model = th ? [harnessMeta(th.harness).label, th.model, th.effort ? effortLabel(th.effort) : null].filter(Boolean).join(' · ') : ''
   const where = [projectLabel, cn?.mac.name, demo ? 'Demo' : null].filter(Boolean).join(' · ')
 
   // Gemeinsame Aktionen für „+“ und „…“; das zweite Sheet erst öffnen, wenn das erste zu ist
   const threadActions = [
-    { id: 'model', label: 'Modell wechseln', subtitle: model || null, disabledHint: th ? undefined : 'lädt …' },
-    { id: 'move', label: 'In anderes Projekt verschieben', subtitle: projectLabel ?? null, disabledHint: locked ? `läuft auf ${locked}` : undefined },
+    { id: 'model', label: t('Change model'), subtitle: model || null, disabledHint: th ? undefined : t('loading …') },
+    { id: 'move', label: t('Move to another project'), subtitle: projectLabel ?? null, disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
   ]
   const runThreadAction = (k: string) => {
     if (k === 'model') afterSheet(() => setModelSheet(true))
@@ -90,26 +91,26 @@ export default function ThreadScreen() {
       }
       footer={
         <Composer
-          placeholder="Antworten …"
+          placeholder={t('Reply …')}
           context={th ? [projectLabel, cn?.mac.name, th.model].filter(Boolean).join(' · ') : null}
-          attach={t && th ? { key: `${mac}:${th.projectId}`, transport: t, projectId: th.projectId } : null}
+          attach={tp && th ? { key: `${mac}:${th.projectId}`, transport: tp, projectId: th.projectId } : null}
           plusTitle={th?.title ?? 'Thread'}
           plusActions={threadActions}
           onPlusAction={runThreadAction}
           onSend={send}
           busy={running}
           onStop={stop}
-          lockedText={locked ? `Läuft auf ${locked} – hier nur lesen.` : null}
+          lockedText={locked ? t('Running on {device} – read-only here.', { device: locked }) : null}
         />
       }
     >
-      {cn?.state === 'offline' ? <Notice tone="error" text={cn.error ?? 'Mac nicht erreichbar.'} /> : null}
-      {detail.error && !detail.data ? <Notice tone="error" text={detail.error} action="Erneut" onAction={() => void detail.reload()} /> : null}
+      {cn?.state === 'offline' ? <Notice tone="error" text={cn.error ?? t('Mac unreachable.')} /> : null}
+      {detail.error && !detail.data ? <Notice tone="error" text={detail.error} action={t('Retry')} onAction={() => void detail.reload()} /> : null}
       {detail.loading && !detail.data ? <Loading /> : null}
 
       {checklist.length ? (
         <View style={{ gap: 8, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: c.line2 }}>
-          <Txt size={12.5} color={c.muted}>{`Fortschritt · ${done} von ${checklist.length}`}</Txt>
+          <Txt size={12.5} color={c.muted}>{t('Progress · {done} of {total}', { done, total: checklist.length })}</Txt>
           {checklist.map((item) => (
             <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View style={{ width: 16, alignItems: 'center' }}>
@@ -129,12 +130,12 @@ export default function ThreadScreen() {
         </View>
       ) : null}
 
-      {th ? <MessageList messages={messages} macId={mac} decisions={detail.data?.decisions} artifacts={artifacts.data} transport={t} onDecided={() => void detail.reload()} /> : null}
+      {th ? <MessageList messages={messages} macId={mac} decisions={detail.data?.decisions} artifacts={artifacts.data} transport={tp} onDecided={() => void detail.reload()} /> : null}
 
       {running && th?.stepText ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Dot kind="run" size={7} />
-          <Txt size={13.5} color={c.muted} lines={1} style={{ flex: 1 }}>{`Arbeitet … ${th.stepText}`}</Txt>
+          <Txt size={13.5} color={c.muted} lines={1} style={{ flex: 1 }}>{t('Working … {step}', { step: th.stepText })}</Txt>
         </View>
       ) : null}
 
@@ -145,7 +146,7 @@ export default function ThreadScreen() {
               ? [
                   {
                     label: 'Mac',
-                    value: `${cn.mac.name}${cn.state === 'online' ? '' : cn.state === 'connecting' ? ' · verbinde …' : ' · offline'}`,
+                    value: `${cn.mac.name}${cn.state === 'online' ? '' : cn.state === 'connecting' ? ` · ${t('connecting …')}` : ' · offline'}`,
                     onPress: () => {
                       setSheet(false)
                       router.push({ pathname: '/device/[mac]', params: { mac } })
@@ -154,16 +155,16 @@ export default function ThreadScreen() {
                 ]
               : []),
             ...(th?.branch ? [{ label: 'Branch', value: th.branch }] : []),
-            ...(th ? [{ label: 'Status', value: THREAD_STATUS_LABELS[th.status] }] : []),
-            ...(model ? [{ label: 'Modell', value: model }] : []),
+            ...(th ? [{ label: t('Status'), value: t(THREAD_STATUS_LABELS[th.status]) }] : []),
+            ...(model ? [{ label: t('Model'), value: model }] : []),
           ]}
         />
         <SheetList
           items={[
-            { id: 'read', label: 'Als gelesen markieren', disabledHint: th && !th.unread ? 'schon gelesen' : undefined },
-            ...(project ? [{ id: 'project', label: 'Projekt öffnen', subtitle: project.name }] : []),
+            { id: 'read', label: t('Mark as read'), disabledHint: th && !th.unread ? t('already read') : undefined },
+            ...(project ? [{ id: 'project', label: t('Open project'), subtitle: project.name }] : []),
             ...threadActions,
-            { id: 'stop', label: 'Thread stoppen', danger: true, disabledHint: running ? undefined : 'läuft gerade nicht' },
+            { id: 'stop', label: t('Stop thread'), danger: true, disabledHint: running ? undefined : t('not running right now') },
           ]}
           onSelect={(k) => {
             setSheet(false)
@@ -175,8 +176,8 @@ export default function ThreadScreen() {
         />
       </BottomSheet>
 
-      <ModelSheet visible={modelSheet} onClose={() => setModelSheet(false)} macId={mac} thread={th} transport={t} onDone={() => void detail.reload()} />
-      <MoveSheet visible={moveSheet} onClose={() => setMoveSheet(false)} macId={mac} threadId={id} transport={t} onMoved={() => void detail.reload()} />
+      <ModelSheet visible={modelSheet} onClose={() => setModelSheet(false)} macId={mac} thread={th} transport={tp} onDone={() => void detail.reload()} />
+      <MoveSheet visible={moveSheet} onClose={() => setMoveSheet(false)} macId={mac} threadId={id} transport={tp} onMoved={() => void detail.reload()} />
     </Screen>
   )
 }

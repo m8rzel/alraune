@@ -2,7 +2,8 @@
 // dazu die angepinnten Projekte. Inbox-Chats heißen „Ohne Projekt“.
 import { Pressable, View } from 'react-native'
 import { Pin } from 'lucide-react-native'
-import { INBOX_NAME, INBOX_PROJECT_ID, type Thread } from '@/api/contract'
+import { INBOX_LABEL, INBOX_PROJECT_ID, type Thread } from '@/api/contract'
+import { getLocale, t } from '@/i18n'
 import { relTime, statusDot } from '@/lib/format'
 import type { ProjectRef } from '@/state/aggregate'
 import { useMacsData } from '@/state/data'
@@ -27,15 +28,15 @@ interface MacThreads {
 export function useAllThreads(key: string) {
   const r = useMacsData<MacThreads>(
     key,
-    async (t, conn) => {
-      const ps = (await t.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
+    async (tp, conn) => {
+      const ps = (await tp.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
       // Chats ohne Projekt stehen nicht in projects.list, gehören aber in die Liste (ältere Macs kennen sie nicht)
-      const sources = ps.some((p) => p.id === INBOX_PROJECT_ID) ? ps : [...ps, { id: INBOX_PROJECT_ID, name: INBOX_NAME }]
+      const sources = ps.some((p) => p.id === INBOX_PROJECT_ID) ? ps : [...ps, { id: INBOX_PROJECT_ID, name: t(INBOX_LABEL) }]
       const lists = await Promise.all(
         sources.map(async (p) =>
-          (await t.call('threads.list', p.id).catch((err: unknown) => (p.id === INBOX_PROJECT_ID ? [] : Promise.reject(err)))).map((thread) => ({
+          (await tp.call('threads.list', p.id).catch((err: unknown) => (p.id === INBOX_PROJECT_ID ? [] : Promise.reject(err)))).map((thread) => ({
             thread,
-            project: p.id === INBOX_PROJECT_ID ? INBOX_NAME : p.name,
+            project: p.id === INBOX_PROJECT_ID ? t(INBOX_LABEL) : p.name,
             macId: conn.mac.id,
             deviceName: conn.mac.name,
           }))
@@ -52,7 +53,7 @@ export function useAllThreads(key: string) {
   const pinned = r.results
     .flatMap((x) => x.data?.pinned ?? [])
     .filter((p) => (seen.has(p.project.id) ? false : (seen.add(p.project.id), true)))
-    .sort((a, b) => a.project.name.localeCompare(b.project.name, 'de'))
+    .sort((a, b) => a.project.name.localeCompare(b.project.name, getLocale()))
   const error = r.results.find((x) => x.error)?.error ?? null
   return { threads, pinned, loading: r.loading, error }
 }

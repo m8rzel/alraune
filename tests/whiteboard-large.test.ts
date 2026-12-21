@@ -55,10 +55,10 @@ describe('Große Whiteboards', () => {
 
   it('kürzt die Liste für die Harness mit Hinweis, statt Elemente zu verschweigen', () => {
     const text = whiteboardReadText('Riesig', 'a1', 1, grid(3000))
-    expect(text).toContain('n-0 · Notiz')
+    expect(text).toContain('n-0 · Note')
     expect(text).not.toContain('n-2999 ·')
-    expect(text).toContain(`Gekürzt: ${3000 - READ_MAX_ITEMS} von 3000`)
-    expect(whiteboardReadText('Klein', 'a1', 1, grid(10))).not.toContain('Gekürzt')
+    expect(text).toContain(`Truncated: ${3000 - READ_MAX_ITEMS} of 3000`)
+    expect(whiteboardReadText('Klein', 'a1', 1, grid(10))).not.toContain('Truncated')
   })
 })
 

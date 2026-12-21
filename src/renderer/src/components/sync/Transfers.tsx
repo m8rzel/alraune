@@ -11,6 +11,7 @@ import { cx } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { MessageAttachments } from '../Attachments'
 import { IconButton } from '../ui'
+import { t } from '@shared/i18n'
 
 // ---------- Gemeinsamer Stand: eine Abfrage je Projekt, egal wie viele Nachrichten sie zeigen ----------
 
@@ -111,8 +112,8 @@ function StateIcon({ t }: { t: SyncTransfer | null }) {
 }
 
 /** Zeile einer Übertragung; ohne Übertragung: Platzhalter für eine angekündigte, noch nicht geholte Datei */
-export function TransferLine({ name, size, t, project, className }: { name: string; size: number; t: SyncTransfer | null; project?: string; className?: string }) {
-  const s = t ? transferStatus(t) : null
+export function TransferLine({ name, size, t: tr, project, className }: { name: string; size: number; t: SyncTransfer | null; project?: string; className?: string }) {
+  const s = tr ? transferStatus(tr) : null
   const [busy, setBusy] = useState(false)
   const run = (fn: () => Promise<void>) => {
     setBusy(true)
@@ -122,39 +123,39 @@ export function TransferLine({ name, size, t, project, className }: { name: stri
     <div
       className={cx('flex min-w-0 items-center gap-2.5 rounded-[12px] border border-line bg-surface px-3 py-2', className)}
       role="group"
-      aria-label={`Anhang ${name}`}
+      aria-label={t('Attachment {name}', { name })}
     >
       <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-hover">
-        <StateIcon t={t} />
+        <StateIcon t={tr} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="min-w-0 truncate text-[13.5px] font-medium" title={name}>
             {name}
           </span>
-          <span className={cx('flex-none text-[12.5px] tabular-nums', s ? TONE_TEXT[s.tone] : 'text-muted')}>{s ? s.label : 'Wird geholt'}</span>
+          <span className={cx('flex-none text-[12.5px] tabular-nums', s ? TONE_TEXT[s.tone] : 'text-muted')}>{s ? s.label : t('Fetching')}</span>
         </span>
-        <span className={cx('min-w-0 text-[12px] text-muted', t?.state === 'failed' ? 'line-clamp-2' : 'truncate')} title={s?.detail ?? undefined}>
+        <span className={cx('min-w-0 text-[12px] text-muted', tr?.state === 'failed' ? 'line-clamp-2' : 'truncate')} title={s?.detail ?? undefined}>
           {project ? `${project} · ` : ''}
-          {s ? (s.detail ?? bytesText(size)) : `${bytesText(size)} · steht zum Holen bereit`}
+          {s ? (s.detail ?? bytesText(size)) : t('{size} · ready to fetch', { size: bytesText(size) })}
         </span>
-        {(s?.percent != null || !t) && (
+        {(s?.percent != null || !tr) && (
           <span className="relative mt-0.5 h-[4px] w-full overflow-hidden rounded-full bg-line" aria-hidden>
             {s?.percent != null ? (
-              <span className={cx('absolute inset-y-0 left-0 rounded-full transition-[width] duration-300', t?.state === 'running' ? 'bg-accent' : 'bg-line3')} style={{ width: `${Math.max(2, s.percent)}%` }} />
+              <span className={cx('absolute inset-y-0 left-0 rounded-full transition-[width] duration-300', tr?.state === 'running' ? 'bg-accent' : 'bg-line3')} style={{ width: `${Math.max(2, s.percent)}%` }} />
             ) : (
               <span className="absolute inset-y-0 left-0 w-1/3 animate-pulse rounded-full bg-line3" />
             )}
           </span>
         )}
       </div>
-      {t && s?.canCancel && (
-        <IconButton label={`${name}: Übertragung abbrechen`} disabled={busy} className="h-7 w-7 flex-none" onClick={() => run(() => cancel(t.id))}>
+      {tr && s?.canCancel && (
+        <IconButton label={t('{name}: cancel transfer', { name })} disabled={busy} className="h-7 w-7 flex-none" onClick={() => run(() => cancel(tr.id))}>
           <X size={14} />
         </IconButton>
       )}
-      {t && s?.canRetry && (
-        <IconButton label={`${name}: erneut versuchen`} disabled={busy} className="h-7 w-7 flex-none" onClick={() => run(() => retry(t.id))}>
+      {tr && s?.canRetry && (
+        <IconButton label={t('{name}: try again', { name })} disabled={busy} className="h-7 w-7 flex-none" onClick={() => run(() => retry(tr.id))}>
           <RotateCw size={14} className={busy ? 'animate-spin' : undefined} />
         </IconButton>
       )}
@@ -210,15 +211,15 @@ export function TransfersOverview() {
   const rows = useFeed(OVERVIEW)
   const s = useStore()
   const nameOf = (id: string) => s.projects?.find((p) => p.id === id)?.name
-  if (!rows.length) return <span className="text-[13px] text-muted">Gerade wird nichts übertragen. Hängst du in einem abgeglichenen Projekt eine Datei an, erscheint sie hier.</span>
+  if (!rows.length) return <span className="text-[13px] text-muted">{t('Nothing is being transferred right now. When you attach a file in a synced project, it shows up here.')}</span>
   const running = rows.filter((r) => r.state === 'running' || r.state === 'pending').length
   const failed = rows.filter((r) => r.state === 'failed').length
-  const summary = [running ? `${running} ${running === 1 ? 'läuft oder wartet' : 'laufen oder warten'}` : null, failed ? `${failed} fehlgeschlagen` : null].filter(Boolean).join(' · ')
+  const summary = [running ? running === 1 ? t('1 running or waiting') : t('{count} running or waiting', { count: running }) : null, failed ? t('{count} failed', { count: failed }) : null].filter(Boolean).join(' · ')
   return (
     <div className="flex flex-col gap-1.5">
       {summary && <span className="text-[13px] text-text2">{summary}</span>}
-      {rows.map((t) => (
-        <TransferLine key={t.id} name={t.name} size={t.size} t={t} project={nameOf(t.projectId)} />
+      {rows.map((row) => (
+        <TransferLine key={row.id} name={row.name} size={row.size} t={row} project={nameOf(row.projectId)} />
       ))}
     </div>
   )

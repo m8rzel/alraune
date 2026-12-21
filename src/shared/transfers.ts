@@ -3,6 +3,7 @@
 import type { MessageAttachment } from './attachments'
 import type { SyncTransfer } from './api/sync'
 import { cleanFileRefs, localFiles } from './synced-files'
+import { localeTag, t as tr } from './i18n'
 
 export type TransferTone = 'muted' | 'active' | 'ok' | 'danger'
 
@@ -27,7 +28,7 @@ export function bytesText(n: number): string {
     v /= 1000
     i++
   }
-  const num = i === 0 ? String(Math.round(v)) : v.toLocaleString('de-DE', { maximumFractionDigits: v < 10 ? 1 : 0 })
+  const num = i === 0 ? String(Math.round(v)) : v.toLocaleString(localeTag(), { maximumFractionDigits: v < 10 ? 1 : 0 })
   return `${num} ${units[i]}`
 }
 
@@ -41,46 +42,48 @@ export function transferPercent(t: Pick<SyncTransfer, 'done' | 'size' | 'state'>
 /** Fehlertext aus Hauptprozess oder Server in einen Satz für Nicht-Techniker übersetzen */
 export function transferReason(error: string | null | undefined): string {
   const e = (error ?? '').trim()
-  if (!e) return 'Unbekannter Fehler'
+  if (!e) return tr('Unknown error')
   // gehostet nennt der Server die Stufe („Free erlaubt …“) – dort hilft das Abo; ein eigener Server hat kein Abo, nur ein Kontingent
-  if (/erlaubt .*speicher|upgrade/i.test(e) && !/je datei|dateien bis/i.test(e)) return 'Passt nicht mehr in den Speicher deiner Stufe – mehr Platz unter Einstellungen → Abo.'
-  if (/kontingent|speicher.*erschöpft/i.test(e)) return 'Der Speicher beim Server ist voll – wer den Server betreibt, kann das Kontingent erhöhen.'
-  if (/nicht erreichbar|fetch failed|network|ECONN|ETIMEDOUT|ENOTFOUND|timeout/i.test(e)) return 'Keine Verbindung zum Server.'
-  if (/prüfsumme|entschlüsseln|falsche länge|passt nicht zum verweis/i.test(e)) return 'Die Datei kam beschädigt oder verändert an und wurde nicht übernommen.'
-  if (/fehlt oder hat sich geändert|während des hochladens geändert/i.test(e)) return 'Die Datei wurde auf diesem Gerät verschoben, gelöscht oder verändert.'
+  if (/erlaubt .*speicher|allows .*storage|upgrade/i.test(e) && !/je datei|dateien bis|per file|files up to/i.test(e)) return tr('No longer fits into the storage of your plan – more space under Settings → Plan.')
+  if (/kontingent|speicher.*erschöpft|quota|storage.*exhausted/i.test(e)) return tr('The storage on the server is full – whoever runs the server can raise the quota.')
+  if (/nicht erreichbar|not reachable|fetch failed|network|ECONN|ETIMEDOUT|ENOTFOUND|timeout/i.test(e)) return tr('No connection to the server.')
+  if (/prüfsumme|entschlüsseln|falsche länge|passt nicht zum verweis|checksum|decrypt|wrong length|does not match the reference/i.test(e)) return tr('The file arrived damaged or changed and was not taken over.')
+  if (/fehlt oder hat sich geändert|während des hochladens geändert|missing or has changed|changed while uploading/i.test(e)) return tr('The file was moved, deleted or changed on this device.')
   // Grenze der Stufe beim gehosteten Dienst („Free erlaubt Dateien bis 100 MB – Upgrade unter Abo“)
-  const tier = /erlaubt Dateien bis ([\d.,]+ ?[KMGT]?B)/i.exec(e)
-  if (tier) return `Die Datei ist größer, als das Abo erlaubt (bis ${tier[1]} je Datei). Größere Dateien gibt es unter Einstellungen → Abo.`
-  if (/zu groß/i.test(e)) {
+  const tier = /(?:erlaubt Dateien bis|allows files up to) ([\d.,]+ ?[KMGT]?B)/i.exec(e)
+  if (tier) return tr('The file is larger than your plan allows (up to {size} per file). Larger files are available under Settings → Plan.', { size: tier[1] })
+  if (/zu groß|too large/i.test(e)) {
     // eigener Server mit gesetzter Grenze („höchstens 500 MB“) bzw. mehr Teile, als ein Server annimmt („über 40 GB“)
-    const n = /(höchstens|über) ([\d.,]+ ?[KMGT]?B)/i.exec(e)
-    return n ? `Die Datei ist zu groß für den Abgleich (${n[1].toLowerCase()} ${n[2]}).` : 'Die Datei ist zu groß für den Abgleich.'
+    const n = /(höchstens|über|at most|over) ([\d.,]+ ?[KMGT]?B)/i.exec(e)
+    if (!n) return tr('The file is too large to sync.')
+    const atMost = /^(höchstens|at most)$/i.test(n[1])
+    return atMost ? tr('The file is too large to sync (at most {size}).', { size: n[2] }) : tr('The file is too large to sync (over {size}).', { size: n[2] })
   }
-  if (/nicht angemeldet|auth|401/i.test(e)) return 'Die Anmeldung beim Server ist abgelaufen – bitte unter Einstellungen → Speicherort & Schlüssel neu anmelden.'
-  if (/not.?found|404|gibt es nicht/i.test(e)) return 'Die Datei liegt nicht mehr beim Server.'
+  if (/nicht angemeldet|not signed in|auth|401/i.test(e)) return tr('The sign-in to the server has expired – please sign in again under Settings → Storage & key.')
+  if (/not.?found|404|gibt es nicht|does not exist/i.test(e)) return tr('The file is no longer on the server.')
   return e.length > 160 ? `${e.slice(0, 157)}…` : e
 }
 
 /** Zustand einer Übertragung in Worten, mit Ton, Balken und erlaubten Knöpfen */
 export function transferStatus(t: SyncTransfer): TransferStatus {
-  const amount = `${bytesText(Math.min(t.done, t.size))} von ${bytesText(t.size)}`
+  const amount = tr('{done} of {total}', { done: bytesText(Math.min(t.done, t.size)), total: bytesText(t.size) })
   switch (t.state) {
     case 'pending':
-      return { label: 'Wartet', detail: t.done > 0 ? `${amount} – geht beim nächsten Abgleich weiter` : 'Startet beim nächsten Abgleich', tone: 'muted', percent: t.done > 0 ? transferPercent(t) : null, canCancel: true, canRetry: false }
+      return { label: tr('Waiting'), detail: t.done > 0 ? tr('{amount} – continues at the next sync', { amount }) : tr('Starts at the next sync'), tone: 'muted', percent: t.done > 0 ? transferPercent(t) : null, canCancel: true, canRetry: false }
     case 'running': {
       const pct = transferPercent(t)
       // alle Teile übertragen: Prüfsumme wird noch gerechnet bzw. der Server schließt ab
-      if (pct >= 100) return { label: 'Wird geprüft', detail: amount, tone: 'active', percent: 100, canCancel: true, canRetry: false }
-      return { label: `${t.direction === 'up' ? 'Lädt hoch' : 'Lädt herunter'} · ${pct} %`, detail: amount, tone: 'active', percent: pct, canCancel: true, canRetry: false }
+      if (pct >= 100) return { label: tr('Verifying'), detail: amount, tone: 'active', percent: 100, canCancel: true, canRetry: false }
+      return { label: t.direction === 'up' ? tr('Uploading · {percent}%', { percent: pct }) : tr('Downloading · {percent}%', { percent: pct }), detail: amount, tone: 'active', percent: pct, canCancel: true, canRetry: false }
     }
     case 'done':
-      return { label: t.direction === 'up' ? 'Hochgeladen' : 'Geholt', detail: bytesText(t.size), tone: 'ok', percent: null, canCancel: false, canRetry: false }
+      return { label: t.direction === 'up' ? tr('Uploaded') : tr('Downloaded', undefined, 'transfer'), detail: bytesText(t.size), tone: 'ok', percent: null, canCancel: false, canRetry: false }
     case 'cancelled':
-      return { label: 'Abgebrochen', detail: 'Nichts wird übertragen, bis du es erneut versuchst', tone: 'muted', percent: null, canCancel: false, canRetry: true }
+      return { label: tr('Cancelled'), detail: tr('Nothing is transferred until you try again'), tone: 'muted', percent: null, canCancel: false, canRetry: true }
     case 'failed':
-      return { label: 'Fehlgeschlagen', detail: transferReason(t.error), tone: 'danger', percent: null, canCancel: false, canRetry: true }
+      return { label: tr('Failed'), detail: transferReason(t.error), tone: 'danger', percent: null, canCancel: false, canRetry: true }
     case 'skipped':
-      return { label: 'Bleibt auf diesem Gerät', detail: transferReason(t.error ?? 'zu groß'), tone: 'muted', percent: null, canCancel: false, canRetry: false }
+      return { label: tr('Stays on this device'), detail: transferReason(t.error ?? 'too large'), tone: 'muted', percent: null, canCancel: false, canRetry: false }
   }
 }
 

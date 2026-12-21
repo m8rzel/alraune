@@ -11,6 +11,7 @@ import { getRepo } from '../context'
 import { reactionsOf } from '@shared/reactions'
 import { takeEditHints } from './edit'
 import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
+import { t } from '@shared/i18n'
 
 const MAX_EMOJI = 16
 const MAX_REACTIONS = 24
@@ -24,7 +25,7 @@ export const DONE_EMOJI = '✅'
 function checkEmoji(emoji: string): string {
   const e = emoji.trim()
   // Nur ein kurzes Zeichen ohne Buchstaben/Ziffern (Emoji samt Hautton/ZWJ), kein Text
-  if (!e || e.length > MAX_EMOJI || /[\p{L}\p{N}\s<>]/u.test(e)) throw new Error('Reaktion muss ein einzelnes Emoji sein')
+  if (!e || e.length > MAX_EMOJI || /[\p{L}\p{N}\s<>]/u.test(e)) throw new Error(t('A reaction must be a single emoji'))
   return e
 }
 
@@ -41,13 +42,13 @@ function save(m: Message, reactions: MessageReaction[]): Message {
 export function toggleUserReaction(messageId: string, emoji: string): Message {
   const e = checkEmoji(emoji)
   const m = getRepo().getMessage(messageId)
-  if (!m) throw new Error('Nachricht nicht gefunden')
+  if (!m) throw new Error(t('Message not found'))
   // Läuft das Projekt (oder der Chat) gerade auf einem anderen Gerät, ginge die Reaktion beim Rückholen verloren
   assertProjectUnlocked(m.projectId)
   if (m.threadId) assertThreadUnlocked(m.threadId)
   const list = reactionsOf(m)
   const had = list.some((r) => r.by === 'user' && r.emoji === e)
-  if (!had && list.length >= MAX_REACTIONS) throw new Error('Zu viele Reaktionen auf dieser Nachricht')
+  if (!had && list.length >= MAX_REACTIONS) throw new Error(t('Too many reactions on this message'))
   const next = had ? list.filter((r) => !(r.by === 'user' && r.emoji === e)) : [...list, { emoji: e, by: 'user' as const }]
   return save(m, next)
 }
@@ -61,10 +62,10 @@ export function addAgentReaction(scope: { projectId: string; threadId: string | 
   const repo = getRepo()
   const m = messageId ? repo.getMessage(messageId) : repo.recentMessages(scope.projectId, scope.threadId, 100).find((x) => x.role === 'user') ?? null
   if (!m || m.projectId !== scope.projectId || (m.threadId ?? null) !== (scope.threadId ?? null))
-    throw new Error(messageId ? 'Nachricht gibt es in diesem Verlauf nicht' : 'Keine Nachricht des Nutzers zum Reagieren')
+    throw new Error(messageId ? t('That message does not exist in this history') : t('No message from the user to react to'))
   const list = reactionsOf(m)
   if (list.some((r) => r.by === 'agent' && r.emoji === e && r.name === name)) return m
-  if (list.length >= MAX_REACTIONS) throw new Error('Zu viele Reaktionen auf dieser Nachricht')
+  if (list.length >= MAX_REACTIONS) throw new Error(t('Too many reactions on this message'))
   return save(m, [...list, { emoji: e, by: 'agent', name }])
 }
 
@@ -77,7 +78,7 @@ export function removeAgentReaction(scope: { projectId: string; threadId: string
   const repo = getRepo()
   const mine = (r: MessageReaction) => r.by === 'agent' && r.emoji === e && r.name === name
   const m = messageId ? repo.getMessage(messageId) : repo.recentMessages(scope.projectId, scope.threadId, 100).find((x) => reactionsOf(x).some(mine)) ?? null
-  if (messageId && (!m || m.projectId !== scope.projectId || (m.threadId ?? null) !== (scope.threadId ?? null))) throw new Error('Nachricht gibt es in diesem Verlauf nicht')
+  if (messageId && (!m || m.projectId !== scope.projectId || (m.threadId ?? null) !== (scope.threadId ?? null))) throw new Error(t('That message does not exist in this history'))
   if (!m) return null
   const list = reactionsOf(m)
   if (!list.some(mine)) return m
@@ -145,8 +146,8 @@ export function clearThreadWorking(projectId: string, threadId: string): void {
 // die noch nicht weitergegeben wurde (noted), geht einmal als Hinweis mit.
 
 function meaning(emoji: string): string | null {
-  if (emoji.startsWith('👍')) return 'passt'
-  if (emoji.startsWith('👎')) return 'passt nicht'
+  if (emoji.startsWith('👍')) return 'good'
+  if (emoji.startsWith('👎')) return 'not good'
   return null
 }
 
@@ -164,7 +165,7 @@ export function takeReactionHints(projectId: string, threadId: string | null): s
     const snippet = m.content.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim()
     for (const r of list)
       if (r.by === 'user' && !r.noted && meaning(r.emoji))
-        out.push(`Der Nutzer hat auf deine Antwort „${snippet.slice(0, 80)}${snippet.length > 80 ? '…' : ''}“ mit ${r.emoji} reagiert (${meaning(r.emoji)}).`)
+        out.push(`The user reacted to your reply "${snippet.slice(0, 80)}${snippet.length > 80 ? '…' : ''}" with ${r.emoji} (${meaning(r.emoji)}).`)
     repo.updateMessage(m.id, { meta: { ...m.meta, reactions: list.map((r) => (r.by === 'user' && meaning(r.emoji) ? { ...r, noted: true } : r)) } })
   }
   // Nachträglich bearbeitete eigene Nachrichten (messages/edit.ts) gehen auf demselben Weg mit
@@ -174,5 +175,5 @@ export function takeReactionHints(projectId: string, threadId: string | null): s
 /** Stellt Reaktions-Hinweise vor einen Prompt (Thread-Zug). */
 export function withReactionHints(projectId: string, threadId: string, prompt: string): string {
   const notes = takeReactionHints(projectId, threadId)
-  return notes.length ? `<hinweise>\n${notes.map((n) => `- ${n}`).join('\n')}\n</hinweise>\n\n${prompt}` : prompt
+  return notes.length ? `<notes>\n${notes.map((n) => `- ${n}`).join('\n')}\n</notes>\n\n${prompt}` : prompt
 }

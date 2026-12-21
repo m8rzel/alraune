@@ -98,7 +98,7 @@ describe('Datenordner-Umzug', () => {
     db.close()
     // alter Ordner: Datenbank unverändert, Hinweisdatei liegt
     expect(readFileSync(join(oldDir, 'data', 'leitstand.db')).equals(oldDbBefore)).toBe(true)
-    expect(readFileSync(join(oldDir, OLD_FOLDER_NOTE), 'utf8')).toMatch(/Sicherung, seit Umzug nach „Alraune“/)
+    expect(readFileSync(join(oldDir, OLD_FOLDER_NOTE), 'utf8')).toMatch(/Backup since the move to “Alraune”/)
     expect(existsSync(join(oldDir, 'Cache', 'Cache_Data', 'big'))).toBe(true)
     // Worktree: Git kennt den neuen Ort
     const list = git(repo!, 'worktree', 'list', '--porcelain')

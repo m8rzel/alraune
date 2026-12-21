@@ -1,5 +1,5 @@
-// Kleiner PNG-Erzeuger ohne Abhängigkeiten (für den Test-MCP-Server und die Ersatz-Harness): RGB-Bild mit Farbverlauf,
-// Rahmen und einem Schachbrett-Feld, damit es im Verlauf eindeutig als Bild erkennbar ist.
+// Small dependency-free PNG generator (for the test MCP server and the fake harness): RGB image with a gradient,
+// a border and a checkerboard patch so it is clearly recognizable as an image in the transcript.
 const zlib = require('node:zlib')
 
 const CRC_TABLE = (() => {
@@ -27,7 +27,7 @@ function chunk(type, data) {
   return Buffer.concat([len, td, crc])
 }
 
-/** PNG (8 Bit RGB) mit Farbverlauf; width × height in Pixeln */
+/** PNG (8-bit RGB) with a gradient; width × height in pixels */
 function makePng(width = 320, height = 200) {
   const rows = []
   for (let y = 0; y < height; y++) {

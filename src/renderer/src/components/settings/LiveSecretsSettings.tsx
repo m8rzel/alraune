@@ -7,9 +7,10 @@ import { act, useApi } from '../../lib/api'
 import { relTime } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Button, Field, IconButton, inputCls, Spinner } from '../ui'
+import { t } from '@shared/i18n'
 
-const parseHosts = (t: string) =>
-  t
+const parseHosts = (text: string) =>
+  text
     .split(/[\s,]+/)
     .map((h) => h.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
     .filter(Boolean)
@@ -19,11 +20,15 @@ export function LiveSecretsSettings() {
   const [editing, setEditing] = useState<RuntimeSecretView | 'new' | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   const secrets = list.data ?? []
+  const [introBefore, introAfter] = t(
+    'Credentials that live pages need for internet addresses (e.g. an API key). A page only writes the placeholder {code}; the app fills in the value, and only for the hosts you enter here. The page never sees it, and it is redacted in responses. The values stay encrypted on this device.'
+  ).split('{code}')
   return (
     <div className="flex flex-col gap-3 pt-2">
       <p className="text-[13px] text-muted">
-        Zugangsdaten, die Live-Seiten für Internet-Adressen brauchen (z. B. ein API-Schlüssel). Eine Seite schreibt nur den Platzhalter <code className="font-mono text-[12px]">{'{{secret:NAME}}'}</code>; den Wert setzt die App ein,
-        und nur für die Hosts, die du hier einträgst. Die Seite sieht ihn nie, in Antworten wird er geschwärzt. Die Werte bleiben verschlüsselt auf diesem Gerät.
+        {introBefore}
+        <code className="font-mono text-[12px]">{'{{secret:NAME}}'}</code>
+        {introAfter}
       </p>
       {list.loading && !list.data && (
         <div className="flex justify-center py-6">
@@ -39,14 +44,14 @@ export function LiveSecretsSettings() {
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate font-mono text-[13px] text-ink">{s.name}</span>
               <span className="truncate text-xs text-muted">
-                nur an {s.hosts.join(', ')} · geändert {relTime(s.updatedAt)}
+                {t('only to {hosts} · changed {time}', { hosts: s.hosts.join(', '), time: relTime(s.updatedAt) })}
               </span>
             </span>
             {removing === s.name ? (
               <span className="flex items-center gap-2 text-[12.5px]">
-                <span className="text-muted">Wirklich entfernen?</span>
+                <span className="text-muted">{t('Really remove?')}</span>
                 <Button size="sm" onClick={() => setRemoving(null)}>
-                  Behalten
+                  {t('Keep')}
                 </Button>
                 <Button
                   size="sm"
@@ -54,20 +59,20 @@ export function LiveSecretsSettings() {
                   onClick={async () => {
                     if (await act('hub.runtime.secrets.remove', s.name)) {
                       list.reload()
-                      toast.success(`„${s.name}“ entfernt`)
+                      toast.success(t('“{name}” removed', { name: s.name }))
                     }
                     setRemoving(null)
                   }}
                 >
-                  Entfernen
+                  {t('Remove')}
                 </Button>
               </span>
             ) : (
               <>
                 <Button size="sm" variant="ghost" onClick={() => setEditing(s)}>
-                  Ändern
+                  {t('Change')}
                 </Button>
-                <IconButton label={`${s.name} entfernen`} onClick={() => setRemoving(s.name)}>
+                <IconButton label={t('Remove {name}', { name: s.name })} onClick={() => setRemoving(s.name)}>
                   <Trash2 size={14} />
                 </IconButton>
               </>
@@ -75,13 +80,13 @@ export function LiveSecretsSettings() {
           </div>
         )
       )}
-      {list.data && secrets.length === 0 && editing !== 'new' && <div className="py-3 text-center text-[13px] text-muted">Noch keine Geheimnisse.</div>}
+      {list.data && secrets.length === 0 && editing !== 'new' && <div className="py-3 text-center text-[13px] text-muted">{t('No secrets yet.')}</div>}
       {editing === 'new' ? (
         <SecretForm initial={null} onDone={() => setEditing(null)} onSaved={() => list.reload()} />
       ) : (
         <div>
           <Button size="sm" onClick={() => setEditing('new')}>
-            Geheimnis hinzufügen
+            {t('Add secret')}
           </Button>
         </div>
       )}
@@ -101,25 +106,25 @@ function SecretForm({ initial, onDone, onSaved }: { initial: RuntimeSecretView |
     if (!ok) return
     onSaved()
     onDone()
-    toast.success(initial ? `„${initial.name}“ gespeichert` : 'Geheimnis gespeichert')
+    toast.success(initial ? t('“{name}” saved', { name: initial.name }) : t('Secret saved'))
   }
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-line2 p-3">
-      <Field label="Name" hint="Großbuchstaben, Ziffern und _, z. B. GITHUB_TOKEN – so heißt der Platzhalter in der Seite.">
+      <Field label={t('Name')} hint={t('Capital letters, digits and _, e.g. GITHUB_TOKEN – this is the placeholder’s name in the page.')}>
         <input className={inputCls} value={name} disabled={!!initial} onChange={(e) => setName(e.target.value)} placeholder="GITHUB_TOKEN" autoFocus={!initial} />
       </Field>
-      <Field label="Wert" hint={initial ? 'Leer lassen, um den gespeicherten Wert zu behalten.' : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.'}>
+      <Field label={t('Value')} hint={initial ? t('Leave empty to keep the saved value.') : t('Stored encrypted and never shown again.')}>
         <input className={inputCls} type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} placeholder={initial ? '••••••••' : ''} />
       </Field>
-      <Field label="Nur an diese Hosts" hint="Mit Komma getrennt, z. B. api.github.com oder *.example.com. An andere Adressen schickt die App den Wert nie.">
+      <Field label={t('Only to these hosts')} hint={t('Comma-separated, e.g. api.github.com or *.example.com. The app never sends the value to other addresses.')}>
         <input className={inputCls} value={hosts} onChange={(e) => setHosts(e.target.value)} placeholder="api.github.com" />
       </Field>
       <div className="flex justify-end gap-2">
         <Button size="sm" onClick={onDone} disabled={busy}>
-          Abbrechen
+          {t('Cancel')}
         </Button>
         <Button size="sm" variant="primary" onClick={() => void save()} disabled={busy || !name.trim() || !hosts.trim() || (!initial && !value)}>
-          Speichern
+          {t('Save')}
         </Button>
       </div>
     </div>

@@ -1,9 +1,9 @@
-# Paketierung als macOS-, Windows- und Linux-App. Signieren und Notarisieren (Mac) schaltet die CI mit den Apple-Secrets zu
-# (release-mac.yml, Job mac); Windows und Linux baut derselbe Workflow auf dem Linux-Runner (Jobs windows, linux).
-# Auto-Update: latest-mac.yml + ZIP, latest.yml + EXE, latest-linux.yml + AppImage liegen unter updates/ im Hetzner-Bucket
-# (publish unten, src/main/updater.ts).
-# Sichtbarer Name „Alraune“ (zuvor Konrad, Leitstand); Bundle-Kennung bleibt, damit erteilte macOS-Rechte (Mikrofon, Spracherkennung,
-# Bedienungshilfen) weiter gelten. Datenordner und Schlüsselbund hält src/main/index.ts beim alten Namen.
+# Packaging as a macOS, Windows and Linux app. Signing and notarization (Mac) are enabled by CI with the Apple secrets
+# (release-mac.yml, job mac); Windows and Linux are built by the same workflow on the Linux runner (jobs windows, linux).
+# Auto-update: latest-mac.yml + ZIP, latest.yml + EXE, latest-linux.yml + AppImage live under updates/ in the Hetzner bucket
+# (publish below, src/main/updater.ts).
+# Visible name "Alraune" (formerly Konrad, Leitstand); the bundle identifier stays so that granted macOS permissions (microphone, speech recognition,
+# accessibility) remain valid. src/main/index.ts keeps the data folder and keychain entry under the old name.
 appId: io.spacelane.leitstand
 productName: Alraune
 directories:
@@ -16,59 +16,59 @@ asarUnpack:
   - "**/node_modules/better-sqlite3/**"
   - "**/node_modules/node-pty/**"
 extraResources:
-  # Lizenztexte der eingebetteten Schriften (SIL OFL 1.1 verlangt sie bei der Weitergabe)
+  # License texts of the embedded fonts (SIL OFL 1.1 requires them on redistribution)
   - from: build/licenses
     to: licenses
-  # Optionale Chrome-Erweiterung + Native-Messaging-Host (src/main/browser/extension-bridge.ts kopiert sie beim Einrichten
-  # in den Datenordner)
+  # Optional Chrome extension + native messaging host (src/main/browser/extension-bridge.ts copies them into the data folder
+  # during setup)
   - from: extensions
     to: extensions
-# Lese-Links aus der Web-Ansicht („In Alraune öffnen“): alraune://link/… → CFBundleURLTypes. Nur hier registriert,
-# nie zur Laufzeit (src/main/app-link.ts); die App füllt die Adresse vor, übernommen wird erst nach Bestätigung.
+# Read links from the web view ("Open in Alraune"): alraune://link/… → CFBundleURLTypes. Registered only here,
+# never at runtime (src/main/app-link.ts); the app pre-fills the address, it is only adopted after confirmation.
 protocols:
   - name: Alraune-Link
     schemes:
       - alraune
-# Die nativen Module sind schon für Electron gebaut (postinstall: electron-rebuild).
+# The native modules are already built for Electron (postinstall: electron-rebuild).
 npmRebuild: false
 mac:
   category: public.app-category.developer-tools
-  # Aus dem Zeichen K1 erzeugt: npx electron scripts/make-icon.cjs (build/brand/)
+  # Generated from the K1 mark: npx electron scripts/make-icon.cjs (build/brand/)
   icon: build/icon.icns
   target:
     - target: dir
       arch: [arm64]
     - target: dmg
       arch: [arm64]
-    # die ZIP braucht das Auto-Update (Squirrel.Mac spielt nur ZIPs ein)
+    # the ZIP is needed by the auto-update (Squirrel.Mac only installs ZIPs)
     - target: zip
       arch: [arm64]
-  # Diktat-Helfer (Swift, npm run build:native): liegt im Bundle, damit macOS die Mikrofon-/Spracherkennungs-Erlaubnis der App zuordnet.
+  # Dictation helper (Swift, npm run build:native): lives in the bundle so macOS attributes the microphone/speech recognition permission to the app.
   extraResources:
     - from: build/native/leitstand-dictation
       to: bin/leitstand-dictation
-  # Ohne Developer-ID-Zertifikat: nicht signieren (Ad-hoc-Signatur macht electron-builder auf Apple Silicon selbst).
+  # Without a Developer ID certificate: do not sign (electron-builder does ad-hoc signing on Apple Silicon itself).
   identity: null
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    NSAppleEventsUsageDescription: Alraune steuert auf deinen Wunsch andere Apps (Bedienungshilfen).
-    NSMicrophoneUsageDescription: Alraune nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.
-    NSSpeechRecognitionUsageDescription: Alraune wandelt dein Diktat mit der Spracherkennung von macOS in Text um.
+    NSAppleEventsUsageDescription: Alraune controls other apps at your request (Accessibility).
+    NSMicrophoneUsageDescription: Alraune records your voice while you dictate in order to convert it to text.
+    NSSpeechRecognitionUsageDescription: Alraune converts your dictation to text using macOS speech recognition.
   notarize: false
-# Windows: NSIS-Installer je Nutzer (ohne Admin-Rechte), x64. Unsigniert: SmartScreen warnt beim ersten Start
-# („Weitere Informationen → Trotzdem ausführen“). Das Auto-Update (latest.yml) prüft ohne publisherName keine Signatur.
+# Windows: per-user NSIS installer (no admin rights), x64. Unsigned: SmartScreen warns on first launch
+# ("More info → Run anyway"). Without publisherName the auto-update (latest.yml) does not check a signature.
 win:
   icon: build/icon.png
   target:
     - target: nsis
       arch: [x64]
-  # nur die Windows-Binärdateien der nativen Module mitnehmen
+  # only include the Windows binaries of the native modules
   files:
     - "!**/node_modules/better-sqlite3/prebuilds/!(win32-x64.node)"
     - "!**/node_modules/node-pty/prebuilds/!(win32-x64)/**"
-    # der Linux-Runner baut node-pty für Linux nach build/; unter Windows lädt node-pty prebuilds/win32-x64
+    # the Linux runner builds node-pty for Linux into build/; on Windows node-pty loads prebuilds/win32-x64
     - "!**/node_modules/node-pty/build/**"
 nsis:
   artifactName: Alraune-${version}-x64-setup.${ext}
@@ -77,12 +77,12 @@ nsis:
   shortcutName: Alraune
   uninstallDisplayName: Alraune
   deleteAppDataOnUninstall: false
-# Linux: AppImage (läuft überall, aktualisiert sich selbst) und .deb (Debian/Ubuntu, Update über neue .deb), x64.
+# Linux: AppImage (runs everywhere, updates itself) and .deb (Debian/Ubuntu, updated via a new .deb), x64.
 linux:
   icon: build/icon.png
   category: Development
   executableName: alraune
-  synopsis: Orchestrator für mehrere KI-Agenten
+  synopsis: Orchestrator for multiple AI agents
   maintainer: Marcel Wiskow
   target:
     - target: AppImage
@@ -100,14 +100,14 @@ appImage:
 deb:
   artifactName: Alraune-${version}-amd64.${ext}
   depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0]
-# Installationsfenster der DMG: Hintergrund im Stil der Website (Quelle build/dmg/background.html), Retina-TIFF.
+# DMG installer window: background in the style of the website (source build/dmg/background.html), Retina TIFF.
 dmg:
   title: Alraune ${version}
   background: build/dmg/background.tiff
   iconSize: 112
   window:
     width: 660
-    # 420 Inhalt + Titelleiste des Finder-Fensters
+    # 420 content + title bar of the Finder window
     height: 448
   contents:
     - x: 165
@@ -116,7 +116,7 @@ dmg:
       y: 215
       type: link
       path: /Applications
-# Update-Quelle: landet als app-update.yml in der App; die CI lädt latest-mac.yml und die ZIP dorthin hoch
+# Update source: ends up in the app as app-update.yml; CI uploads latest-mac.yml and the ZIP there
 publish:
   provider: generic
   url: https://alraune.nbg1.your-objectstorage.com/updates

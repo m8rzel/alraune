@@ -8,17 +8,18 @@ import { cx } from '../../lib/format'
 import { Button, Field, inputCls, Modal } from '../ui'
 import { Select } from '../controls'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 export type ImportMode = 'html' | 'file' | 'link'
 type Mode = ImportMode
-const MODE_LABELS: Record<Mode, string> = { html: 'HTML-Datei', file: 'Datei', link: 'Link' }
+const MODE_LABELS: Record<Mode, string> = { html: 'HTML file', file: 'File', link: 'Link' } // translated with context 'kind'
 
 export const selectCls = inputCls + ' appearance-none pr-8'
 
-export function ProjectSelect({ projects, value, onChange, label = 'Projekt' }: { projects: Project[]; value: string; onChange: (id: string) => void; label?: string }) {
+export function ProjectSelect({ projects, value, onChange, label }: { projects: Project[]; value: string; onChange: (id: string) => void; label?: string }) {
   return (
-    <Field label={label}>
-      <Select label="Projekt" value={value} onChange={onChange} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+    <Field label={label ?? t('Project')}>
+      <Select label={t('Project')} value={value} onChange={onChange} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
     </Field>
   )
 }
@@ -69,63 +70,63 @@ export function ImportDialog({
 
   return (
     <Modal
-      title="In die Bibliothek importieren"
+      title={t('Import to library')}
       onClose={onClose}
       width={520}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={!ready || busy} onClick={() => void submit()}>
-            Importieren
+            {t('Import', undefined, 'library')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3.5">
-        <div role="group" aria-label="Art" className="flex gap-1.5">
+        <div role="group" aria-label={t('Type', undefined, 'import')} className="flex gap-1.5">
           {(Object.keys(MODE_LABELS) as Mode[]).map((m) => (
             <button
               key={m}
               onClick={() => switchMode(m)}
               className={cx('h-[30px] rounded-full border px-3 text-xs font-medium transition-colors', m === mode ? 'border-ink bg-ink text-surface' : 'border-line2 bg-surface text-ink2 hover:bg-hover')}
             >
-              {MODE_LABELS[m]}
+              {t(MODE_LABELS[m], undefined, 'kind')}
             </button>
           ))}
         </div>
         {projects.length === 0 ? (
-          <div className="text-[13px] text-muted">Lege zuerst ein Projekt an.</div>
+          <div className="text-[13px] text-muted">{t('Create a project first.')}</div>
         ) : (
           <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} />
         )}
         {mode === 'link' ? (
-          <Field label="Adresse">
+          <Field label={t('Address')}>
             <input className={inputCls} placeholder="https://chatgpt.com/canvas/…" value={url} onChange={(e) => setUrl(e.target.value)} />
           </Field>
         ) : (
-          <Field label={mode === 'html' ? 'HTML-Datei' : 'Datei'} hint={`Höchstens 50 MB. Wird in ${PRODUCT_NAME} kopiert.`}>
+          <Field label={mode === 'html' ? t('HTML file') : t('File', undefined, 'kind')} hint={t('Up to 50 MB. Copied into {product}.', { product: PRODUCT_NAME })}>
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={() => void pick()}>
-                <FileUp size={13} /> Wählen …
+                <FileUp size={13} /> {t('Choose …')}
               </Button>
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted" title={file ?? ''}>
-                {file ?? 'Keine Datei gewählt'}
+                {file ?? t('No file chosen')}
               </span>
             </div>
           </Field>
         )}
         <div className="flex gap-3">
-          <Field label="Titel" hint="Leer = Dateiname bzw. Domain">
+          <Field label={t('Title')} hint={t('Empty = file name or domain')}>
             <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} />
           </Field>
-          <Field label="Quelle">
+          <Field label={t('Source')}>
             <Select
-              label="Quelle"
+              label={t('Source')}
               value={source}
               onChange={(v) => setSource(v as ArtifactSource)}
-              options={IMPORT_SOURCES.map((s) => ({ value: s as string, label: ARTIFACT_SOURCE_LABELS[s] }))}
+              options={IMPORT_SOURCES.map((s) => ({ value: s as string, label: t(ARTIFACT_SOURCE_LABELS[s]) }))}
             />
           </Field>
         </div>

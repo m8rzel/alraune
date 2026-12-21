@@ -1,6 +1,7 @@
 // Erkennung von Ollama (lokale Modelle für OpenCode). Installiert und startet nichts.
 import type { OllamaStatus } from '@shared/api/phase2'
 import { findBinary } from '../harness/util'
+import { t, tn } from '@shared/i18n'
 
 export const OLLAMA_BASE = process.env.OLLAMA_HOST ? `http://${process.env.OLLAMA_HOST.replace(/^https?:\/\//, '')}` : 'http://127.0.0.1:11434'
 const CACHE_MS = 30_000
@@ -38,11 +39,13 @@ export async function ollamaStatus(force = false): Promise<OllamaStatus> {
   }
   const detail = running
     ? split.models.length
-      ? `Läuft · ${split.models.length} ${split.models.length === 1 ? 'Modell' : 'Modelle'} für OpenCode`
-      : `Läuft, aber nur Embedding-Modelle${split.embeddingOnly.length ? ` (${split.embeddingOnly.join(', ')})` : ''} – zum Chatten z. B. \`ollama pull qwen3-coder\``
+      ? tn(split.models.length, 'Running · {count} model for OpenCode', 'Running · {count} models for OpenCode')
+      : split.embeddingOnly.length
+        ? t('Running, but only embedding models ({models}) – for chatting e.g. `ollama pull qwen3-coder`', { models: split.embeddingOnly.join(', ') })
+        : t('Running, but only embedding models – for chatting e.g. `ollama pull qwen3-coder`')
     : installed
-      ? 'Installiert, aber nicht gestartet (`ollama serve`)'
-      : 'Nicht installiert'
+      ? t('Installed, but not started (`ollama serve`)')
+      : t('Not installed')
   const value: OllamaStatus = { installed, running, baseUrl: OLLAMA_BASE, ...split, detail }
   cache = { at: Date.now(), value }
   return value
@@ -58,7 +61,7 @@ export function ollamaProviderConfig(models: string[], baseUrl = OLLAMA_BASE): R
   return {
     ollama: {
       npm: '@ai-sdk/openai-compatible',
-      name: 'Ollama (lokal)',
+      name: 'Ollama (local)',
       options: { baseURL: `${baseUrl}/v1` },
       models: Object.fromEntries(models.map((m) => [m, { name: m }]))
     }

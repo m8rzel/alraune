@@ -123,7 +123,7 @@ describe('Verteilung auf die Treiber', () => {
     expect(s.router.has('a')).toBe(false)
     expect(s.log).toContain('user.close a')
     expect(s.closed).toEqual(['a'])
-    await expect(s.router.evaluate('a', '1', 1000)).rejects.toThrow(/Kein Browser-Fenster/)
+    await expect(s.router.evaluate('a', '1', 1000)).rejects.toThrow(/No browser window/)
     // nächstes Öffnen landet im eingebauten Browser
     await s.router.open(s.opts('a'), 'http://localhost', 1000)
     expect(s.router.engineOf('a')).toBe('builtin')
@@ -230,15 +230,15 @@ describe('Mein Chrome: Fehlermeldungen (ohne echtes Chrome)', () => {
       const m = userChromeHelp(r)
       expect(m).toContain(CHROME_INSPECT_URL)
       expect(m).toMatch(/Remote debugging/)
-      expect(m).toMatch(/Nicht selbst erneut versuchen/)
+      expect(m).toMatch(/Do not retry on your own/)
     }
-    expect(userChromeHelp('timeout')).toMatch(/Zustimmung/)
+    expect(userChromeHelp('timeout')).toMatch(/consent/)
   })
 
   it('ohne DevToolsActivePort: klare Meldung', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'alraune-userchrome-'))
     dirs.push(dir)
-    await expect(connectUserChrome(dir, 2000)).rejects.toThrow(/Remote debugging.*nicht eingeschaltet|nicht eingeschaltet/)
+    await expect(connectUserChrome(dir, 2000)).rejects.toThrow(/Remote debugging.*not turned on/)
   })
 
   it('veraltete Datei (Chrome zu): Meldung statt Hängen', async () => {
@@ -252,7 +252,7 @@ describe('Mein Chrome: Fehlermeldungen (ohne echtes Chrome)', () => {
       })
     })
     writeFileSync(join(dir, 'DevToolsActivePort'), `${port}\n/devtools/browser/stale`)
-    await expect(connectUserChrome(dir, 3000)).rejects.toThrow(/Keine Verbindung zu deinem Chrome/)
+    await expect(connectUserChrome(dir, 3000)).rejects.toThrow(/No connection to the user's Chrome/)
   })
 })
 

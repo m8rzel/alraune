@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Test-MCP-Server (stdio, ohne Netz) mit einem Werkzeug „screenshot“, das ein PNG im MCP-Format liefert:
-// { type: 'image', data: <base64>, mimeType: 'image/png' }. Nur für Tests und Test-Instanzen.
+// Test MCP server (stdio, no network) with a "screenshot" tool that returns a PNG in MCP format:
+// { type: 'image', data: <base64>, mimeType: 'image/png' }. For tests and test instances only.
 const { makePng } = require('./png.cjs')
 
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
-const TOOL = { name: 'screenshot', description: 'Liefert ein Testbild (PNG)', inputSchema: { type: 'object', properties: {} } }
+const TOOL = { name: 'screenshot', description: 'Returns a test image (PNG)', inputSchema: { type: 'object', properties: {} } }
 
 function handle(msg) {
   if (msg.id === undefined) return // Benachrichtigung
@@ -39,7 +39,7 @@ process.stdin.on('data', (d) => {
     try {
       handle(JSON.parse(line))
     } catch {
-      send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse-Fehler' } })
+      send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })
     }
   }
 })

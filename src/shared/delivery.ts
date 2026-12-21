@@ -1,5 +1,6 @@
 // Zustellung einer Nachricht, die während eines laufenden Thread-Laufs geschrieben wurde (meta.delivery an der
 // Nutzer-Nachricht). Gemeinsam für Thread-Manager (setzt den Zustand) und Oberfläche (zeigt ihn unter der Nachricht).
+import { t } from './i18n'
 
 /**
  * - 'step': kommt nach dem laufenden Werkzeugschritt an (im Eingabestrom der CLI oder per Unterbrechen und Fortsetzen)
@@ -21,13 +22,13 @@ export function deliveryOf(meta: Record<string, unknown> | null | undefined): De
 export function deliveryLabel(state: DeliveryState): string {
   switch (state) {
     case 'step':
-      return 'Kommt nach dem laufenden Schritt an'
+      return t('Arrives after the current step')
     case 'end':
-      return 'Kommt nach dem Ende des Laufs an'
+      return t('Arrives after the run ends')
     case 'delivered':
-      return 'Zugestellt'
+      return t('Delivered')
     case 'dropped':
-      return 'Nicht zugestellt – Lauf gestoppt'
+      return t('Not delivered – run stopped')
   }
 }
 

@@ -1,10 +1,10 @@
 #!/bin/sh
-# Forced command für den CI-Schlüssel auf crew (authorized_keys: restrict,command="/opt/alraune-cloud/deploy.sh").
-# Nimmt nur einen Image-Tag main-<sha> an; ghcr-Zugang (Nutzer, Token) kommt zeilenweise über stdin und bleibt nicht liegen.
+# Forced command for the CI key on crew (authorized_keys: restrict,command="/opt/alraune-cloud/deploy.sh").
+# Only accepts an image tag main-<sha>; ghcr credentials (user, token) come line by line via stdin and are not kept.
 set -eu
 tag="${SSH_ORIGINAL_COMMAND:-}"
 if ! printf '%s' "$tag" | grep -Eq '^main-[0-9a-f]{40}$'; then
-  echo "deploy: ungültiger Tag" >&2
+  echo "deploy: invalid tag" >&2
   exit 1
 fi
 read -r user
@@ -17,7 +17,7 @@ dc() { SYNC_TAG="$tag" docker compose -f compose.cloud.yml -f compose.crew.yml -
 dc pull sync
 dc up -d --wait
 echo "$tag" > .deployed
-# alte Sync-Images aufräumen (crew hat wenig Platz)
+# clean up old sync images (crew has little disk space)
 docker image ls ghcr.io/m8rzel/alraune-sync --format '{{.Tag}}' | grep -v -e "^$tag\$" -e '^latest$' \
   | xargs -r -I{} docker image rm "ghcr.io/m8rzel/alraune-sync:{}" >/dev/null 2>&1 || true
-echo "deploy: $tag läuft"
+echo "deploy: $tag running"

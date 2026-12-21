@@ -11,6 +11,7 @@ import { workLocationFor } from '../harness/types'
 import { targetOf, type RemoteTarget } from '../locations/remote'
 import { git, gitOut, gitOutAt, LOCAL_GIT, parsePorcelainZ, type GitHost } from './git'
 import { probeRemoteWorkdir, remoteGitHost, remoteSnapshot } from './remote-git'
+import { t } from '@shared/i18n'
 
 export const DEFAULT_MAX_LINES = 400
 
@@ -146,27 +147,27 @@ const real = (p: string) => {
 export async function resolveThreadWorkdir(threadId: string): Promise<ThreadWorkdir> {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
-  if (!thread) throw new ReviewUnavailable('Thread nicht gefunden.')
+  if (!thread) throw new ReviewUnavailable(t('Thread not found.'))
   const project = repo.getProject(thread.projectId)
-  if (!project) throw new ReviewUnavailable('Projekt nicht gefunden.')
+  if (!project) throw new ReviewUnavailable(t('Project not found.'))
   const branch = thread.branch
   const location = project.location ?? 'local'
   if (location !== 'local') {
-    if (!branch || !branch.startsWith('leitstand/')) throw new ReviewUnavailable('Thread arbeitet ohne eigenen Branch – direkt im Projektordner am Ziel.')
+    if (!branch || !branch.startsWith('leitstand/')) throw new ReviewUnavailable(t('The thread works without its own branch – directly in the project folder on the target.'))
     return resolveRemoteWorkdir(thread, project, branch, location)
   }
-  if (!branch || !branch.startsWith('leitstand/')) throw new ReviewUnavailable('Thread arbeitet ohne eigenen Branch – direkt im Projektordner.')
+  if (!branch || !branch.startsWith('leitstand/')) throw new ReviewUnavailable(t('The thread works without its own branch – directly in the project folder.'))
   const root = worktreeRootFor(project.id, thread.id)
-  if (!existsSync(join(root, '.git'))) throw new ReviewUnavailable('Der Worktree des Threads ist nicht mehr vorhanden.')
-  if (!existsSync(project.path)) throw new ReviewUnavailable(`Projektordner ${project.path} fehlt.`)
+  if (!existsSync(join(root, '.git'))) throw new ReviewUnavailable(t('The thread’s worktree no longer exists.'))
+  if (!existsSync(project.path)) throw new ReviewUnavailable(t('Project folder {path} is missing.', { path: project.path }))
   const top = await git(project.path, ['rev-parse', '--show-toplevel'])
-  if (!top.ok) throw new ReviewUnavailable('Projektordner ist kein Git-Repo.')
+  if (!top.ok) throw new ReviewUnavailable(t('The project folder is not a Git repo.'))
   const repoTop = top.out.trim()
   // Worktree muss zum selben Repo gehören wie der Projektordner
   const [a, b] = await Promise.all([gitOut(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']), gitOut(repoTop, ['rev-parse', '--path-format=absolute', '--git-common-dir'])])
-  if (real(a) !== real(b)) throw new ReviewUnavailable('Worktree gehört nicht zum Repo des Projekts.')
+  if (real(a) !== real(b)) throw new ReviewUnavailable(t('The worktree does not belong to the project’s repo.'))
   const head = await git(root, ['symbolic-ref', '--short', '-q', 'HEAD'])
-  if (head.out.trim() !== branch) throw new ReviewUnavailable(`Im Worktree ist nicht ${branch} ausgecheckt (sondern ${head.out.trim() || 'ein losgelöster HEAD'}).`)
+  if (head.out.trim() !== branch) throw new ReviewUnavailable(t('{branch} is not checked out in the worktree (but {other}).', { branch, other: head.out.trim() || t('a detached HEAD') }))
   return { thread, project, root, repoTop, branch, host: LOCAL_GIT, remote: null }
 }
 
@@ -178,25 +179,25 @@ async function resolveRemoteWorkdir(thread: Thread, project: Project, branch: st
   } catch {
     target = null
   }
-  if (!target) throw new ReviewUnavailable(`Unbekannter Arbeitsort „${location}“.`)
-  if (target.kind !== 'ssh') throw new ReviewUnavailable('Änderungen gibt es für Docker-Orte noch nicht – dort im Projektordner selbst prüfen.')
+  if (!target) throw new ReviewUnavailable(t('Unknown location “{location}”.', { location }))
+  if (target.kind !== 'ssh') throw new ReviewUnavailable(t('Changes are not available for Docker locations yet – check the project folder there yourself.'))
   const p = await probeRemoteWorkdir(target, project.path, thread.worktreePath, thread.id, branch)
   const host = target.host
   switch (p.state) {
     case 'ok':
       return { thread, project, root: p.root!, repoTop: p.repoTop!, branch, host: remoteGitHost(target), remote: target }
     case 'unreachable':
-      throw new ReviewUnavailable(`${host} ist nicht erreichbar (${p.detail ?? 'unbekannt'}).`)
+      throw new ReviewUnavailable(t('{host} is not reachable ({reason}).', { host, reason: p.detail ?? t('unknown') }))
     case 'noproject':
-      throw new ReviewUnavailable(`Projektordner ${project.path} fehlt auf ${host}.`)
+      throw new ReviewUnavailable(t('Project folder {path} is missing on {host}.', { path: project.path, host }))
     case 'norepo':
-      throw new ReviewUnavailable(`Projektordner auf ${host} ist kein Git-Repo.`)
+      throw new ReviewUnavailable(t('The project folder on {host} is not a Git repo.', { host }))
     case 'noworktree':
-      throw new ReviewUnavailable(`Der Worktree des Threads ist auf ${host} nicht mehr vorhanden.`)
+      throw new ReviewUnavailable(t('The thread’s worktree no longer exists on {host}.', { host }))
     case 'foreign':
-      throw new ReviewUnavailable(`Worktree auf ${host} gehört nicht zu diesem Thread oder nicht zum Repo des Projekts.`)
+      throw new ReviewUnavailable(t('The worktree on {host} does not belong to this thread or to the project’s repo.', { host }))
     case 'wrongbranch':
-      throw new ReviewUnavailable(`Im Worktree auf ${host} ist nicht ${branch} ausgecheckt (sondern ${p.branch || 'ein losgelöster HEAD'}).`)
+      throw new ReviewUnavailable(t('{branch} is not checked out in the worktree on {host} (but {other}).', { branch, host, other: p.branch || t('a detached HEAD') }))
   }
 }
 
@@ -303,14 +304,14 @@ export async function threadDiff(threadId: string): Promise<ThreadDiff> {
 }
 
 export async function threadFileDiff(threadId: string, path: string, maxLines = DEFAULT_MAX_LINES): Promise<ThreadFileDiff> {
-  if (typeof path !== 'string' || !path || path.includes('\0')) throw new Error('Ungültiger Dateipfad')
+  if (typeof path !== 'string' || !path || path.includes('\0')) throw new Error(t('Invalid file path'))
   const wd = await resolveThreadWorkdir(threadId)
   const snap = await snapshotFor(wd)
   const base = await baseCommit(wd.repoTop, snap.tip, wd.host)
   // Nur Pfade aus der eigenen Dateiliste (keine freien Pfade aus der Oberfläche)
   const files = await diffFiles(wd.root, base, snap.tree, wd.host)
   const f = files.find((x) => x.path === path)
-  if (!f) throw new Error('Datei gehört nicht zu den Änderungen dieses Threads')
+  if (!f) throw new Error(t('The file is not part of this thread’s changes'))
   const specs = [f.path, ...(f.oldPath ? [f.oldPath] : [])].map((p) => `:(literal)${p}`)
   const out = await gitOutAt(wd.host, wd.root, ['diff', '-M', '--no-color', '--no-ext-diff', base, snap.tree, '--', ...specs])
   const limit = Math.max(50, Math.min(Number(maxLines) || DEFAULT_MAX_LINES, 20000))

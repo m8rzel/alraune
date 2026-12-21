@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
 import { History } from 'lucide-react'
 import type { MemoryDoc, MemoryVersion } from '@shared/types'
 import { act, friendlyError, invoke } from '../lib/api'
@@ -31,7 +32,7 @@ export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClos
     const res = await act('memory.save', doc.id, text)
     setBusy(false)
     if (res) {
-      toast.success(`${doc.title} gespeichert · Version ${res.version}`)
+      toast.success(t('{title} saved · version {version}', { title: doc.title, version: res.version }))
       onSaved?.(res)
       onClose()
     }
@@ -49,19 +50,19 @@ export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClos
       }
       onClose={() => {
         if (!dirty) return onClose()
-        void confirmDialog('Ungespeicherte Änderungen verwerfen?', { title: 'Änderungen verwerfen', confirmLabel: 'Verwerfen', danger: true }).then((ok) => ok && onClose())
+        void confirmDialog(t('Discard unsaved changes?'), { title: t('Discard changes'), confirmLabel: t('Discard'), danger: true }).then((ok) => ok && onClose())
       }}
       width={Math.min(1080, window.innerWidth - 80)}
       footer={
         <>
           <Button variant="ghost" className="mr-auto" onClick={() => setShowVersions((v) => !v)}>
-            <History size={14} /> Versionen
+            <History size={14} /> {t('Versions')}
           </Button>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={!dirty || busy} onClick={save}>
-            Speichern
+            {t('Save')}
           </Button>
         </>
       }
@@ -70,7 +71,7 @@ export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClos
         <div className="flex gap-1 self-start rounded-[9px] bg-line p-0.5 text-xs">
           {(['edit', 'split', 'preview'] as const).map((m) => (
             <button key={m} onClick={() => setMode(m)} className={cx('h-6 rounded-[7px] px-2.5', mode === m ? 'bg-white font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-muted')}>
-              {m === 'edit' ? 'Bearbeiten' : m === 'split' ? 'Beides' : 'Vorschau'}
+              {m === 'edit' ? t('Edit') : m === 'split' ? t('Both') : t('Preview')}
             </button>
           ))}
         </div>
@@ -92,21 +93,21 @@ export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClos
           )}
           {mode !== 'edit' && (
             <div className="h-full min-w-0 flex-1 overflow-y-auto rounded-xl border border-line p-4">
-              <Markdown text={(viewing ? viewing.content : text) || '*Leer*'} className="md-sm" />
+              <Markdown text={(viewing ? viewing.content : text) || t('*Empty*')} className="md-sm" />
             </div>
           )}
           {showVersions && (
             <div className="flex h-full w-[220px] flex-none flex-col gap-1 overflow-y-auto border-l border-line pl-3">
-              <span className="pb-1 text-xs font-medium text-muted">Versionen</span>
+              <span className="pb-1 text-xs font-medium text-muted">{t('Versions')}</span>
               {versionsErr && <span className="text-xs text-muted">{versionsErr}</span>}
-              {!versions && !versionsErr && <span className="text-xs text-muted">Lädt …</span>}
+              {!versions && !versionsErr && <span className="text-xs text-muted">{t('Loading …')}</span>}
               <button className={cx('flex flex-col rounded-lg px-2 py-1.5 text-left text-xs hover:bg-hover', !viewing && 'bg-[#F3F1EC]')} onClick={() => setViewing(null)}>
-                <span className="font-medium">Aktueller Stand</span>
-                <span className="text-muted">{dirty ? 'ungespeichert' : `v${doc.version}`}</span>
+                <span className="font-medium">{t('Current state')}</span>
+                <span className="text-muted">{dirty ? t('unsaved') : `v${doc.version}`}</span>
               </button>
               {versions?.map((v) => (
                 <button key={v.id} className={cx('flex flex-col rounded-lg px-2 py-1.5 text-left text-xs hover:bg-hover', viewing?.id === v.id && 'bg-[#F3F1EC]')} onClick={() => setViewing(v)}>
-                  <span className="font-medium">Version {v.version}</span>
+                  <span className="font-medium">{t('Version {version}', { version: v.version })}</span>
                   <span className="text-muted">
                     {v.author} · {agoShort(v.createdAt)}
                   </span>
@@ -121,7 +122,7 @@ export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClos
                     setViewing(null)
                   }}
                 >
-                  Diese Version übernehmen
+                  {t('Use this version')}
                 </Button>
               )}
             </div>

@@ -24,21 +24,22 @@ import { HarnessLogo } from '../HarnessLogo'
 import { CostGrid } from '../review/cost'
 import { PinnedFilesSection, StorageSection } from '../../views/project/ContextExtras'
 import { setArchived } from '../projectMenu'
+import { localeTag, t } from '@shared/i18n'
 
 
 const NAV: { id: ProjectSettingsSection; label: string; icon: ReactNode }[][] = [
   [
-    { id: 'general', label: 'Allgemein', icon: <Settings2 size={15} /> },
-    { id: 'notifications', label: 'Benachrichtigungen', icon: <Bell size={15} /> },
-    { id: 'memory', label: 'Gedächtnis', icon: <Brain size={15} /> },
+    { id: 'general', label: 'General', icon: <Settings2 size={15} /> },
+    { id: 'notifications', label: 'Notifications', icon: <Bell size={15} /> },
+    { id: 'memory', label: 'Memory', icon: <Brain size={15} /> },
     { id: 'routing', label: 'Routing', icon: <Route size={15} /> }
   ],
   [
-    { id: 'environment', label: 'Umgebung', icon: <Cpu size={15} /> },
-    { id: 'tools', label: 'Werkzeuge', icon: <ShieldCheck size={15} /> },
-    { id: 'usage', label: 'Nutzung', icon: <Gauge size={15} /> }
+    { id: 'environment', label: 'Environment', icon: <Cpu size={15} /> },
+    { id: 'tools', label: 'Tools', icon: <ShieldCheck size={15} /> },
+    { id: 'usage', label: 'Usage', icon: <Gauge size={15} /> }
   ],
-  [{ id: 'advanced', label: 'Erweitert', icon: <SlidersHorizontal size={15} /> }]
+  [{ id: 'advanced', label: 'Advanced', icon: <SlidersHorizontal size={15} /> }]
 ]
 
 /** Eine Einstellung: Beschriftung und Hinweis links bzw. oben, Steuerung daneben. */
@@ -69,22 +70,22 @@ function General({ p }: { p: Project }) {
     setBusy(false)
     if (res) {
       s.reloadProjects()
-      toast.success('Projekteinstellungen gespeichert')
+      toast.success(t('Project settings saved'))
     }
   }
   return (
     <>
-      <Item label="Name" stacked>
+      <Item label={t('Name')} stacked>
         <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
       </Item>
-      <Item label="Symbol und Farbe" hint="Die Farbe wird im Projekt gespeichert, das Symbol nur auf diesem Gerät." stacked>
+      <Item label={t('Icon and color')} hint={t('The color is saved in the project, the icon only on this device.')} stacked>
         <SymbolColorPicker project={p} />
       </Item>
-      <Item label="Anweisungen für den Koordinator" hint="Gilt für jeden Zug im Projekt-Chat." stacked>
-        <textarea className={cx(textareaCls, 'min-h-[110px]')} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="z. B. „Kurze Antworten, E-Mails nur nach Freigabe“" />
+      <Item label={t('Instructions for the coordinator')} hint={t('Applies to every turn in the project chat.')} stacked>
+        <textarea className={cx(textareaCls, 'min-h-[110px]')} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t('e.g. “Short answers, emails only after approval”')} />
       </Item>
-      <Item label="Koordinator" hint="Harness, Modell und Aufwand – gilt ab dem nächsten Zug. Ein Wechsel behält den Chat." stacked>
-        <HarnessModelEffortFields value={coord} onChange={setCoord} inheritLabel="Standard aus den Einstellungen" />
+      <Item label={t('Coordinator')} hint={t('Harness, model and effort – applies from the next turn. Switching keeps the chat.')} stacked>
+        <HarnessModelEffortFields value={coord} onChange={setCoord} inheritLabel={t('Default from settings')} />
       </Item>
       <div className="sticky -bottom-4 -mb-4 flex justify-end gap-2 border-t border-line-soft bg-pop pt-3 pb-4">
         <Button
@@ -96,10 +97,10 @@ function General({ p }: { p: Project }) {
             setCoord({ harness: p.coordinatorHarness ?? '', model: p.coordinatorModel ?? '', effort: p.coordinatorEffort ?? '' })
           }}
         >
-          Verwerfen
+          {t('Discard')}
         </Button>
         <Button variant="primary" disabled={!dirty || busy} onClick={save}>
-          Speichern
+          {t('Save')}
         </Button>
       </div>
     </>
@@ -107,10 +108,10 @@ function General({ p }: { p: Project }) {
 }
 
 const NOTIFY_ROWS: { key: keyof ProjectNotifyPrefs; label: string; hint: string }[] = [
-  { key: 'decisions', label: 'Braucht dich', hint: 'Entscheidungen, Fragen und Freigaben aus Threads und Koordinator.' },
-  { key: 'finished', label: 'Fertig', hint: 'Ein Thread ist durch und wartet auf deinen Review.' },
-  { key: 'failed', label: 'Fehlgeschlagen', hint: 'Ein Thread ist abgebrochen.' },
-  { key: 'reminders', label: 'Erinnerungen', hint: 'Wenn eine gesetzte Erinnerung fällig wird.' }
+  { key: 'decisions', label: 'Needs you', hint: 'Decisions, questions and approvals from threads and the coordinator.' },
+  { key: 'finished', label: 'Finished', hint: 'A thread is through and waiting for your review.' },
+  { key: 'failed', label: 'Failed', hint: 'A thread was aborted.' },
+  { key: 'reminders', label: 'Reminders', hint: 'When a set reminder is due.' }
 ]
 
 function Notifications({ p }: { p: Project }) {
@@ -120,14 +121,19 @@ function Notifications({ p }: { p: Project }) {
   }
   return (
     <>
-      <p className="m-0 pb-1 text-[13px] leading-normal text-muted">System-Mitteilungen erscheinen nur, wenn das Fenster nicht im Vordergrund ist. Hier legst du fest, was dieses Projekt melden darf.</p>
+      <p className="m-0 pb-1 text-[13px] leading-normal text-muted">
+        {t('System notifications only appear when the window is not in the foreground. Here you decide what this project may report.')}
+      </p>
       {NOTIFY_ROWS.map((r) => (
-        <Item key={r.key} label={r.label} hint={r.hint}>
-          <Switch label={r.label} checked={prefs.data?.[r.key] ?? true} onChange={(v) => void set(r.key, v)} />
+        <Item key={r.key} label={t(r.label)} hint={t(r.hint)}>
+          <Switch label={t(r.label)} checked={prefs.data?.[r.key] ?? true} onChange={(v) => void set(r.key, v)} />
         </Item>
       ))}
-      <Item label="Koordinator meldet sich" hint="Ist ein Thread fertig, hat eine Frage oder scheitert, schreibt der Koordinator von selbst eine kurze Zeile in den Projekt-Chat – gebündelt, mit kleinem Modell. Aus: es bleibt bei der Fertig-Meldung.">
-        <Switch label="Koordinator meldet sich" checked={prefs.data?.coordinatorAuto ?? true} onChange={(v) => void set('coordinatorAuto', v)} />
+      <Item
+        label={t('Coordinator reports')}
+        hint={t('When a thread finishes, has a question or fails, the coordinator writes a short line in the project chat by itself – batched, with a small model. Off: just the finished notice.')}
+      >
+        <Switch label={t('Coordinator reports')} checked={prefs.data?.coordinatorAuto ?? true} onChange={(v) => void set('coordinatorAuto', v)} />
       </Item>
     </>
   )
@@ -149,7 +155,7 @@ function Memory({ p }: { p: Project }) {
   }
   return (
     <>
-      <Item label="Dokumente" hint="Zielbild und Memory – alle Harnesses lesen mit. Konto-weite Dokumente gelten in jedem Projekt." stacked>
+      <Item label={t('Documents')} hint={t('Goal and memory – all harnesses read along. Account-wide documents apply in every project.')} stacked>
         <div className="flex flex-col overflow-hidden rounded-xl border border-line">
           {docs.map((d) => (
             <button key={d.id} onClick={() => setOpen(d)} className="flex items-center gap-2.5 border-b border-line-soft px-3 py-2 text-left text-[13px] last:border-0 hover:bg-hover">
@@ -157,12 +163,12 @@ function Memory({ p }: { p: Project }) {
                 {d.projectId ? '' : 'konto/'}
                 {d.slug}.md
               </span>
-              <span className="min-w-0 flex-1 truncate text-muted">{d.kind === 'goal' ? 'Zielbild' : d.kind === 'routing' ? 'Routing' : d.title}</span>
+              <span className="min-w-0 flex-1 truncate text-muted">{d.kind === 'goal' ? t('Goal') : d.kind === 'routing' ? t('Routing') : d.title}</span>
             </button>
           ))}
           {title === null ? (
             <button onClick={() => setTitle('')} className="flex items-center gap-1.5 px-3 py-2 text-left text-[13px] text-muted hover:bg-hover hover:text-ink">
-              <Plus size={13} /> Dokument anlegen
+              <Plus size={13} /> {t('Create document')}
             </button>
           ) : (
             <form
@@ -172,12 +178,12 @@ function Memory({ p }: { p: Project }) {
                 void create()
               }}
             >
-              <input autoFocus onBlur={create} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Titel, z. B. Präferenzen" className={inputCls} />
+              <input autoFocus onBlur={create} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('Title, e.g. Preferences')} className={inputCls} />
             </form>
           )}
         </div>
       </Item>
-      <Item label="Angeheftete Dateien" hint="Liegen jedem Thread dieses Projekts als Kontext bei." stacked>
+      <Item label={t('Pinned files')} hint={t('Attached to every thread of this project as context.')} stacked>
         <PinnedFilesSection project={p} />
       </Item>
       {open && <MemoryEditor doc={open} onClose={() => setOpen(null)} onSaved={() => memory.reload()} />}
@@ -191,7 +197,7 @@ function Routing({ p }: { p: Project }) {
   const list = rules.data ?? []
   const row = (r: RoutingRule) => (
     <button key={r.id} onClick={() => setEditing(r)} className={cx('flex items-center gap-2.5 border-b border-line-soft px-3 py-2.5 text-left text-[13px] last:border-0 hover:bg-hover', !r.enabled && 'opacity-55')}>
-      <span className="min-w-0 flex-1 truncate font-medium">{r.label ?? TASK_KIND_LABELS[r.taskKind] ?? r.taskKind}</span>
+      <span className="min-w-0 flex-1 truncate font-medium">{r.label ?? (TASK_KIND_LABELS[r.taskKind] ? t(TASK_KIND_LABELS[r.taskKind]) : r.taskKind)}</span>
       <HarnessLogo harness={r.harness} size={18} />
       <span className="whitespace-nowrap text-text2">
         {HARNESS_LABELS[r.harness]}
@@ -203,16 +209,16 @@ function Routing({ p }: { p: Project }) {
   const global = list.filter((r) => r.projectId === null)
   return (
     <>
-      <Item label="Regeln für dieses Projekt" hint="Welche Harness der Koordinator für welche Aufgabe nimmt. Projektregeln gehen den allgemeinen vor." stacked>
+      <Item label={t('Rules for this project')} hint={t('Which harness the coordinator uses for which task. Project rules take precedence over general ones.')} stacked>
         <div className="flex flex-col overflow-hidden rounded-xl border border-line">
           {own.map(row)}
           <button onClick={() => setEditing('new')} className="flex items-center gap-1.5 px-3 py-2 text-left text-[13px] text-muted hover:bg-hover hover:text-ink">
-            <Plus size={13} /> Regel für dieses Projekt
+            <Plus size={13} /> {t('Rule for this project')}
           </button>
         </div>
       </Item>
       {global.length > 0 && (
-        <Item label="Gelten auch hier" hint="Allgemeine Regeln aus Einstellungen → Routing." stacked>
+        <Item label={t('Also apply here')} hint={t('General rules from Settings → Routing.')} stacked>
           <div className="flex flex-col overflow-hidden rounded-xl border border-line">{global.map(row)}</div>
         </Item>
       )}
@@ -227,13 +233,13 @@ function Environment({ p }: { p: Project }) {
   const last = useApi('locations.lastCheck', remote ? [p.id, p.location] : null, (e) => e.type === 'project.updated' && e.projectId === p.id)
   return (
     <>
-      <Item label="Arbeitsordner" hint={<span className="selectable break-all font-mono text-xs">{p.path}</span>}>
-        <Button onClick={() => void invoke('ui.openFolder', p.path).then((ok) => !ok && toast.error('Ordner nicht gefunden'))}>
-          <FolderOpen size={14} /> Im Finder
+      <Item label={t('Working folder')} hint={<span className="selectable break-all font-mono text-xs">{p.path}</span>}>
+        <Button onClick={() => void invoke('ui.openFolder', p.path).then((ok) => !ok && toast.error(t('Folder not found')))}>
+          <FolderOpen size={14} /> {t('In Finder')}
         </Button>
       </Item>
       <Item
-        label="Arbeitsort"
+        label={t('Work location')}
         hint={
           <span className="flex flex-wrap items-center gap-2">
             {describeLocation(p.location)}
@@ -241,7 +247,7 @@ function Environment({ p }: { p: Project }) {
           </span>
         }
       >
-        <Button onClick={() => setLocOpen(true)}>Ändern</Button>
+        <Button onClick={() => setLocOpen(true)}>{t('Change')}</Button>
       </Item>
       <Item label="GitHub" stacked>
         <ProjectGithub project={p} />
@@ -262,10 +268,10 @@ function Environment({ p }: { p: Project }) {
 function Tools({ p }: { p: Project }) {
   return (
     <>
-      <Item label="Connectors (MCP)" hint="Welche Connectors Threads in diesem Projekt nutzen dürfen." stacked>
+      <Item label={t('Connectors (MCP)')} hint={t('Which connectors threads in this project may use.')} stacked>
         <ProjectConnectors projectId={p.id} />
       </Item>
-      <Item label="Rechte" hint="Was Agenten in diesem Projekt ohne Rückfrage dürfen." stacked>
+      <Item label={t('Permissions')} hint={t('What agents in this project may do without asking.')} stacked>
         <PermissionsSection projectId={p.id} />
       </Item>
     </>
@@ -276,12 +282,16 @@ function Usage({ p }: { p: Project }) {
   const costs = useApi('projects.costs', [p.id], (e) => e.type === 'thread.updated' && e.projectId === p.id)
   return (
     <>
-      <Item label="Kosten aller Threads" hint="Nur was die Harnesses melden (Claude Code: Listenpreis-Gegenwert, Codex: Token). Nichts geschätzt – sonst „unbekannt“." stacked>
+      <Item
+        label={t('Cost of all threads')}
+        hint={t('Only what the harnesses report (Claude Code: list-price equivalent, Codex: tokens). Nothing estimated – otherwise “unknown”.')}
+        stacked
+      >
         <div data-testid="project-costs">
           <CostGrid cost={costs.data?.total} />
         </div>
       </Item>
-      <Item label="Speicher" stacked>
+      <Item label={t('Storage')} stacked>
         <StorageSection project={p} />
       </Item>
     </>
@@ -292,22 +302,25 @@ function Advanced({ p }: { p: Project }) {
   const s = useStore()
   return (
     <>
-      <Item label="Auf ein anderes Gerät übergeben" hint="Projekt samt Threads, Artefakten und Gedächtnis an ein Gerät im Tailnet geben.">
-        <Button onClick={() => s.setDialog({ kind: 'handoff', projectId: p.id })}>Übergeben …</Button>
+      <Item label={t('Hand off to another device')} hint={t('Give the project with threads, artifacts and memory to a device in the tailnet.')}>
+        <Button onClick={() => s.setDialog({ kind: 'handoff', projectId: p.id })}>{t('Hand off …')}</Button>
       </Item>
-      <Item label={p.archived ? 'Archiviert' : 'Archivieren'} hint={p.archived ? 'Das Projekt ist ausgeblendet. Wiederherstellen holt es zurück.' : 'Blendet das Projekt aus der Seitenleiste aus. Nichts wird gelöscht.'}>
+      <Item
+        label={p.archived ? t('Archived') : t('Archive')}
+        hint={p.archived ? t('The project is hidden. Restore brings it back.') : t('Hides the project from the sidebar. Nothing is deleted.')}
+      >
         <Button onClick={() => void setArchived(p, !p.archived, s.reloadProjects)}>
           {p.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-          {p.archived ? 'Wiederherstellen' : 'Archivieren'}
+          {p.archived ? t('Restore') : t('Archive')}
         </Button>
       </Item>
-      <Item label="Projekt löschen" hint="Entfernt Projekt, Threads und Artefakte aus der App. Der Arbeitsordner bleibt auf der Platte.">
+      <Item label={t('Delete project')} hint={t('Removes the project, threads and artifacts from the app. The working folder stays on disk.')}>
         <Button variant="danger" onClick={() => s.setDialog({ kind: 'deleteProject', projectId: p.id })}>
-          <Trash2 size={14} /> Löschen …
+          <Trash2 size={14} /> {t('Delete …')}
         </Button>
       </Item>
       <div className="flex gap-4 pt-3 text-xs text-muted">
-        <span>Angelegt {new Date(p.createdAt).toLocaleDateString('de-DE')}</span>
+        <span>{t('Created {date}', { date: new Date(p.createdAt).toLocaleDateString(localeTag()) })}</span>
         <span className="selectable font-mono">{p.id}</span>
       </div>
     </>
@@ -320,9 +333,9 @@ export function ProjectSettingsDialog({ projectId, section, onClose }: { project
   if (!p) return null
   const current = NAV.flat().find((x) => x.id === sec)!
   return (
-    <Modal title="Projekteinstellungen" onClose={onClose} width={810} height={675} bare>
+    <Modal title={t('Project settings')} onClose={onClose} width={810} height={675} bare>
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Bereiche der Projekteinstellungen" className="flex w-[212px] flex-none flex-col gap-px overflow-y-auto border-r border-line-soft bg-raised px-2.5 py-3.5">
+        <nav aria-label={t('Project settings sections')} className="flex w-[212px] flex-none flex-col gap-px overflow-y-auto border-r border-line-soft bg-raised px-2.5 py-3.5">
           <div className="truncate px-2.5 pb-2.5 text-[13px] text-muted" title={p.name}>
             {p.name}
           </div>
@@ -336,7 +349,7 @@ export function ProjectSettingsDialog({ projectId, section, onClose }: { project
                   className={cx('flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[14px]', sec === x.id ? 'bg-active font-medium text-ink' : 'text-text2 hover:bg-hover hover:text-ink')}
                 >
                   <span className="text-muted">{x.icon}</span>
-                  {x.label}
+                  {t(x.label)}
                 </button>
               ))}
             </div>
@@ -344,8 +357,8 @@ export function ProjectSettingsDialog({ projectId, section, onClose }: { project
         </nav>
         <section className="flex min-w-0 flex-1 flex-col">
           <header className="flex flex-none items-center px-6 pt-4 pb-1">
-            <h2 className="m-0 text-[17px] font-medium">{current.label}</h2>
-            <IconButton label="Schließen" className="ml-auto -mr-2 h-7 w-7" onClick={onClose}>
+            <h2 className="m-0 text-[17px] font-medium">{t(current.label)}</h2>
+            <IconButton label={t('Close')} className="ml-auto -mr-2 h-7 w-7" onClick={onClose}>
               <X size={15} />
             </IconButton>
           </header>

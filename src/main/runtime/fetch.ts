@@ -7,6 +7,7 @@ import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
 import type { RuntimeFetchEntry } from '@shared/api/runtime'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 export const FETCH_LIMITS = {
   /** Anfrage-Körper */
@@ -25,7 +26,7 @@ export const READ_METHODS: readonly FetchMethod[] = ['GET', 'HEAD']
 
 export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,39}$/
 const PLACEHOLDER_RE = /\{\{secret:([A-Z][A-Z0-9_]{0,39})\}\}/g
-export const REDACTED = '[geschwärzt]'
+export const REDACTED = '[redacted]'
 
 /** Header, die die Seite nicht setzen darf (Verbindung, Cookies, Proxy, Browser-eigene) */
 const FORBIDDEN_HEADERS = new Set(['host', 'cookie', 'cookie2', 'connection', 'content-length', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'keep-alive', 'expect', 'origin', 'referer', 'via', 'accept-encoding', 'range', 'if-range'])
@@ -143,10 +144,10 @@ export async function resolvePublic(host: string, resolve: Resolver = realResolv
   try {
     list = await resolve(host)
   } catch {
-    throw new FetchError('unavailable', `„${host}“ ist nicht erreichbar (Name nicht gefunden)`)
+    throw new FetchError('unavailable', t('“{host}” isn’t reachable (name not found)', { host }))
   }
-  if (!list.length) throw new FetchError('unavailable', `„${host}“ ist nicht erreichbar`)
-  if (!list.every((a) => isPublicIp(a.address))) throw new FetchError('blocked', `„${host}“ zeigt auf eine interne Adresse – das ist für Live-Seiten gesperrt`)
+  if (!list.length) throw new FetchError('unavailable', t('“{host}” isn’t reachable', { host }))
+  if (!list.every((a) => isPublicIp(a.address))) throw new FetchError('blocked', t('“{host}” points to an internal address. That’s blocked for live pages', { host }))
   return list[0]
 }
 
@@ -170,9 +171,9 @@ export function placeholdersIn(text: string): string[] {
  */
 export function fillSecrets(text: string, entry: RuntimeFetchEntry, host: string, secrets: SecretSource, used: Set<string>): string {
   return text.replace(PLACEHOLDER_RE, (_m, name: string) => {
-    if (!(entry.secrets ?? []).includes(name)) throw new FetchError('not_declared', `Geheimnis „${name}“ ist für diese Adresse im Manifest nicht erklärt`)
+    if (!(entry.secrets ?? []).includes(name)) throw new FetchError('not_declared', t('Secret “{name}” isn’t declared for this address in the manifest', { name }))
     const v = secrets.valueFor(name, host)
-    if (v === null) throw new FetchError('secret_missing', `Geheimnis „${name}“ fehlt oder ist für „${host}“ nicht freigegeben – in den Einstellungen unter „Live-Seiten“ eintragen`)
+    if (v === null) throw new FetchError('secret_missing', t('Secret “{name}” is missing or not allowed for “{host}”. Add it in Settings under “Live pages”', { name, host }))
     used.add(v)
     return v
   })
@@ -267,20 +268,20 @@ export async function doFetch(
   try {
     url = new URL(init.url)
   } catch {
-    throw new FetchError('invalid_request', 'Ungültige Adresse')
+    throw new FetchError('invalid_request', t('Invalid address'))
   }
   let method: string = init.method
   let bodyTemplate = init.body
   const used = new Set<string>()
   for (let hop = 0; hop <= FETCH_LIMITS.maxRedirects; hop++) {
     const entry = entryFor(entries, url)
-    if (!entry) throw new FetchError(hop ? 'blocked' : 'not_declared', hop ? `Weiterleitung nach „${url.host}${url.pathname}“ ist nicht in der Liste der Seite` : `„${url.host}${url.pathname}“ ist im Manifest nicht erklärt`)
-    if (!(entry.methods ?? ['GET']).includes(method as FetchMethod)) throw new FetchError('not_declared', `${method} ist für diese Adresse im Manifest nicht erklärt`)
+    if (!entry) throw new FetchError(hop ? 'blocked' : 'not_declared', hop ? t('Redirect to “{url}” isn’t in the page’s list', { url: `${url.host}${url.pathname}` }) : t('“{name}” isn’t declared in the manifest', { name: `${url.host}${url.pathname}` }))
+    if (!(entry.methods ?? ['GET']).includes(method as FetchMethod)) throw new FetchError('not_declared', t('{method} isn’t declared for this address in the manifest', { method }))
     const host = url.hostname.toLowerCase()
     const denied = hostCheck?.(host)
     if (denied) throw new FetchError('blocked', hop ? `Weiterleitung: ${denied}` : denied)
     // Platzhalter nur in Header-Werten und Körper – nie in der Adresse (landet in Logs und Weiterleitungen)
-    if (/\{\{secret:|%7B%7Bsecret:/i.test(url.toString())) throw new FetchError('invalid_request', 'Geheimnisse gehören in Header oder Körper, nicht in die Adresse')
+    if (/\{\{secret:|%7B%7Bsecret:/i.test(url.toString())) throw new FetchError('invalid_request', t('Secrets belong in headers or the body, not in the address'))
     const target = url
     const headers: Record<string, string> = {}
     for (const [k, v] of Object.entries(init.headers)) {
@@ -301,11 +302,11 @@ export async function doFetch(
       try {
         url = new URL(loc, url)
       } catch {
-        throw new FetchError('unavailable', 'Ungültige Weiterleitung')
+        throw new FetchError('unavailable', t('Invalid redirect', undefined, 'fetch'))
       }
       // bestätigt wurde ein Senden an diesen Host: mit Körper nie an einen anderen weiter
       if (res.status >= 307 && !READ_METHODS.includes(method as FetchMethod) && url.hostname !== from)
-        throw new FetchError('blocked', `Weiterleitung nach „${url.hostname}“ – gesendet wird nur an den bestätigten Host`)
+        throw new FetchError('blocked', t('Redirect to “{host}”. Requests only go to the confirmed host', { host: url.hostname }))
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
         method = 'GET'
         bodyTemplate = undefined
@@ -332,14 +333,14 @@ export async function doFetch(
       encoding = 'text'
     } else {
       // Binärdaten lassen sich nicht sicher schwärzen: mit eingesetztem Geheimnis oder Treffer abgelehnt
-      if (used.size || redact(res.body.toString('latin1'), all).hits) throw new FetchError('blocked', 'Die Antwort ist kein Text – mit Geheimnissen sind nur Text-Antworten erlaubt')
+      if (used.size || redact(res.body.toString('latin1'), all).hits) throw new FetchError('blocked', t('The response isn’t text. With secrets, only text responses are allowed'))
       out = res.body.toString('base64')
       encoding = 'base64'
     }
     const finalUrl = redact(url.toString(), all).text
     return { status: res.status, statusText: redact(res.statusText, all).text, url: finalUrl, headers: headersOut, body: out, encoding, redacted: hits }
   }
-  throw new FetchError('unavailable', `Zu viele Weiterleitungen (höchstens ${FETCH_LIMITS.maxRedirects})`)
+  throw new FetchError('unavailable', t('Too many redirects (at most {count})', { count: FETCH_LIMITS.maxRedirects }))
 }
 
 /** Echte Anfrage an die geprüfte IP (SNI und Zertifikat für den Hostnamen), Größe und Zeit begrenzt */
@@ -355,7 +356,7 @@ const realSend: NonNullable<FetchDeps['send']> = (r) =>
         method: r.method,
         headers: {
           ...r.headers,
-          'user-agent': r.headers['user-agent'] ?? `${PRODUCT_NAME}-Live-Seite`,
+          'user-agent': r.headers['user-agent'] ?? `${PRODUCT_NAME}-Live-Page`,
           // unkomprimiert: Schwärzen sieht sonst nur gepackte Bytes
           'accept-encoding': 'identity',
           ...(r.body ? { 'content-length': String(r.body.length) } : {})
@@ -377,7 +378,7 @@ const realSend: NonNullable<FetchDeps['send']> = (r) =>
           size += c.length
           if (size > FETCH_LIMITS.maxResultBytes) {
             req.destroy()
-            reject(new FetchError('too_large', `Antwort ist zu groß (höchstens ${FETCH_LIMITS.maxResultBytes / 1024} KB)`))
+            reject(new FetchError('too_large', t('Response is too large (at most {max} KB)', { max: FETCH_LIMITS.maxResultBytes / 1024 })))
             return
           }
           chunks.push(c)
@@ -388,12 +389,12 @@ const realSend: NonNullable<FetchDeps['send']> = (r) =>
     )
     const timer = setTimeout(() => {
       req.destroy()
-      reject(new FetchError('timeout', `Keine Antwort nach ${r.timeoutMs / 1000} s`))
+      reject(new FetchError('timeout', t('No response after {seconds} s', { seconds: r.timeoutMs / 1000 })))
     }, r.timeoutMs)
     req.on('close', () => clearTimeout(timer))
     req.on('timeout', () => {
       req.destroy()
-      reject(new FetchError('timeout', `Keine Antwort nach ${r.timeoutMs / 1000} s`))
+      reject(new FetchError('timeout', t('No response after {seconds} s', { seconds: r.timeoutMs / 1000 })))
     })
     req.on('error', (e) => reject(e instanceof FetchError ? e : new FetchError('unavailable', e.message)))
     if (r.body) req.write(r.body)

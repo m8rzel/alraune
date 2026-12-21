@@ -97,7 +97,7 @@ describe('Connector-Proxy', () => {
     const c = await client(connectorProxyUrl(mcp.url, connectorId), mcp.token)
     const r = await c.callTool({ name: 'delete_all', arguments: {} })
     expect(r.isError).toBe(true)
-    expect(JSON.stringify(r.content)).toContain('gesperrt')
+    expect(JSON.stringify(r.content)).toContain('blocked')
     expect(ran).toEqual([])
     expect((await c.callTool({ name: 'echo', arguments: { text: 'x' } })).isError).toBeFalsy()
     await c.close()

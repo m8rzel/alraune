@@ -11,11 +11,12 @@ import { requestDecisionAndWait } from '../mcp/tools'
 import { recordAppAction, recordAppControlActivity } from './activity'
 import { runAx, type AxRequest, type AxResponse } from './ax-backend'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 /** Früher für noch nicht gebaute Aktionen; bleibt für ältere Importe bestehen. */
 export class NotBuiltError extends Error {
   constructor(what: string) {
-    super(`${what}: noch nicht gebaut.`)
+    super(`${what}: not built yet.`)
   }
 }
 
@@ -27,7 +28,11 @@ export class AppControlBlocked extends AppControlDenied {}
 export class AppControlToolError extends Error {}
 
 export const SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
-export const SETTINGS_PATH = `Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen → ${PRODUCT_NAME} einschalten`
+export const SETTINGS_PATH_EN = 'System Settings → Privacy & Security → Accessibility → turn on {product}'
+/** Where the user grants the permission, in the app language. */
+export function settingsPath(): string {
+  return t(SETTINGS_PATH_EN, { product: PRODUCT_NAME })
+}
 
 /** Prüft die Bedienungshilfen-Berechtigung. Muss OHNE Nachfrage prüfen (isTrustedAccessibilityClient(false)). */
 export type TrustCheck = () => boolean
@@ -44,9 +49,9 @@ export function setTrustCheck(fn: TrustCheck | null, plat: string = process.plat
 export function describeAppControl(input: { platform: string; trusted: boolean | null }): AppControlStatus {
   const supported = input.platform === 'darwin'
   const missing: string[] = []
-  if (!supported) missing.push('App-Steuerung gibt es nur auf macOS.')
-  else if (input.trusted === null) missing.push('Die Berechtigung lässt sich in dieser Umgebung nicht prüfen.')
-  else if (!input.trusted) missing.push(`${PRODUCT_NAME} hat keine Bedienungshilfen-Berechtigung. Der Nutzer muss sie selbst erteilen: ${SETTINGS_PATH}.`)
+  if (!supported) missing.push(t('App control is only available on macOS.'))
+  else if (input.trusted === null) missing.push(t('The permission cannot be checked in this environment.'))
+  else if (!input.trusted) missing.push(t('{product} does not have the Accessibility permission. The user has to grant it: {path}.', { product: PRODUCT_NAME, path: settingsPath() }))
   return { supported, trusted: supported && input.trusted === true, missing, actionsBuilt: true }
 }
 
@@ -63,7 +68,7 @@ export function appControlStatus(): AppControlStatus {
 }
 
 export function formatAppControlStatus(s: AppControlStatus): string {
-  const head = !s.supported ? 'App-Steuerung: nicht verfügbar.' : s.trusted ? 'App-Steuerung: Berechtigung erteilt, bereit.' : 'App-Steuerung: Berechtigung fehlt.'
+  const head = !s.supported ? t('App control: not available.') : s.trusted ? t('App control: permission granted, ready.') : t('App control: permission missing.')
   return [head, ...s.missing.map((m) => `- ${m}`)].join('\n')
 }
 
@@ -103,7 +108,8 @@ export interface AppControlScope {
 // Unabhängig von jeder Freigabe, auch nicht als Rechte-Karte angeboten: sonst ließen sich die Rechte des Projekts
 // umgehen (Shell in einem Terminal, Freigaben in Leitstand selbst klicken, Systemeinstellungen, Passwörter).
 
-export const BLOCKED_MESSAGE = `Diese App steuert ${PRODUCT_NAME} grundsätzlich nicht.`
+export const BLOCKED_MESSAGE = `${PRODUCT_NAME} never controls this app.`
+const blockedText = () => t('{product} never controls this app.', { product: PRODUCT_NAME })
 
 /** Bundle-IDs (klein); gesperrt bei Gleichheit oder als Präfix vor einem Punkt (z. B. com.github.electron.helper). */
 export const BLOCKED_BUNDLE_IDS = [
@@ -230,21 +236,22 @@ export function blockReason(app: Pick<AppInfo, 'name' | 'bundleId' | 'pid'>, sel
 function assertNotBlocked(scope: AppControlScope | null, app: Pick<AppInfo, 'name' | 'bundleId' | 'pid'>, apps: AppInfo[] = []): void {
   const why = blockReason(app, selfInfoProvider(), apps)
   if (!why) return
-  if (scope) recordAppAction(scope, { action: 'blocked', app: app.name, detail: BLOCKED_MESSAGE })
-  throw new AppControlBlocked(`${BLOCKED_MESSAGE} (${app.name}${why === 'self' ? ` – das ist ${PRODUCT_NAME} selbst` : ''}) Nicht erneut versuchen und keine anderen Wege suchen.`)
+  if (scope) recordAppAction(scope, { action: 'blocked', app: app.name, detail: blockedText() })
+  throw new AppControlBlocked(`${BLOCKED_MESSAGE} (${app.name}${why === 'self' ? ` – this is ${PRODUCT_NAME} itself` : ''}) Do not retry and do not look for other ways.`)
 }
 
 // ---------- Erlaubnisse ----------
 
 /** Antwortmöglichkeiten der App-Karte; Reihenfolge = Options-IDs o1..o4. */
-export const APP_OPTIONS = ['Einmal erlauben', 'Für diesen Thread erlauben', 'Immer für dieses Projekt erlauben', 'Ablehnen'] as const
+export const APP_OPTIONS = ['Allow once', 'Allow for this thread', 'Always allow for this project', 'Deny'] as const
 export type AppChoice = 'once' | 'thread' | 'always' | 'deny'
 
 export function appChoiceFromAnswer(answer: string): AppChoice {
   const a = answer.trim()
-  if (a === 'o1' || a === APP_OPTIONS[0]) return 'once'
-  if (a === 'o2' || a === APP_OPTIONS[1]) return 'thread'
-  if (a === 'o3' || a === APP_OPTIONS[2]) return 'always'
+  const is = (i: number) => a === `o${i + 1}` || a === APP_OPTIONS[i] || a === t(APP_OPTIONS[i])
+  if (is(0)) return 'once'
+  if (is(1)) return 'thread'
+  if (is(2)) return 'always'
   return 'deny' // o4 und Freitext
 }
 
@@ -283,8 +290,8 @@ export function revokeAppGrant(projectId: string, key: string): void {
 const pendingAsks = new Map<string, Promise<AppChoice>>()
 
 function who(scope: AppControlScope): string {
-  const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
-  return t ? `Thread „${t.title}“` : 'Der Koordinator'
+  const th = scope.threadId ? getRepo().getThread(scope.threadId) : null
+  return th ? t('Thread “{title}”', { title: th.title }) : t('The coordinator')
 }
 
 /** Berechtigung nur prüfen; fehlt sie: Karte „Berechtigung fehlt“ im Thread und klare Ablehnung. */
@@ -293,7 +300,7 @@ export function ensureTrusted(scope: AppControlScope | null): void {
   if (status.supported && status.trusted) return
   if (scope) recordAppControlActivity(scope, status)
   throw new AppControlDenied(
-    `${formatAppControlStatus(status)}\nDie App-Steuerung ist abgeschaltet, bis der Nutzer die Berechtigung erteilt. Nicht erneut versuchen und keine anderen Wege suchen.`
+    `${formatAppControlStatus(status)}\nApp control is off until the user grants the permission. Do not retry and do not look for other ways.`
   )
 }
 
@@ -318,8 +325,8 @@ export async function ensureAppControlAllowed(scope: AppControlScope, app: strin
         projectId: scope.projectId,
         threadId: scope.threadId,
         kind: 'permission',
-        question: `${who(scope)} will die App „${label}“ steuern: ${action}`,
-        options: [...APP_OPTIONS],
+        question: t('{who} wants to control the app “{app}”: {action}', { who: who(scope), app: label, action }),
+        options: APP_OPTIONS.map((o) => t(o)),
         meta: { appControl: true, app: label, appKey: key, action }
       },
       signal
@@ -335,8 +342,8 @@ export async function ensureAppControlAllowed(scope: AppControlScope, app: strin
   }
   const choice = await p
   if (choice === 'deny') {
-    recordAppAction(scope, { action: 'blocked', app: label, detail: `abgelehnt: ${action}` })
-    throw new AppControlDenied(`Vom Nutzer abgelehnt: ${label} – ${action}. Nicht erneut versuchen, außer er bittet darum.`)
+    recordAppAction(scope, { action: 'blocked', app: label, detail: t('denied: {action}', { action }) })
+    throw new AppControlDenied(`Denied by the user: ${label} – ${action}. Do not retry unless the user asks for it.`)
   }
 }
 
@@ -347,7 +354,7 @@ async function call(req: AxRequest, scope: AppControlScope | null): Promise<AxRe
   if (r.error === 'not_trusted') {
     // Prüfung im Hauptprozess sagte ja, der Helfer nein (z. B. Berechtigung gerade entzogen)
     if (scope) recordAppControlActivity(scope, describeAppControl({ platform, trusted: false }))
-    throw new AppControlDenied(`App-Steuerung: Berechtigung fehlt.\n- ${SETTINGS_PATH}.`)
+    throw new AppControlDenied(`${t('App control: permission missing.')}\n- ${settingsPath()}.`)
   }
   if (r.error) throw new AppControlToolError(String(r.message ?? r.error))
   return r
@@ -378,7 +385,7 @@ async function resolveApp(scope: AppControlScope, query: string): Promise<AppInf
   const app = matchApp(apps, query)
   if (!app)
     throw new AppControlToolError(
-      `Die App „${query}“ läuft nicht. ${PRODUCT_NAME} startet keine Apps. Laufende Apps: ${apps
+      `The app “${query}” is not running. ${PRODUCT_NAME} does not launch apps. Running apps: ${apps
         .map((a) => a.name)
         .slice(0, 30)
         .join(', ')}`
@@ -392,43 +399,43 @@ export async function listApps(scope: AppControlScope): Promise<AppInfo[]> {
   const all = parseApps(await call({ op: 'list' }, scope))
   const self = selfInfoProvider()
   const apps = all.map((a) => ({ ...a, blocked: blockReason(a, self, all) !== null }))
-  recordAppAction(scope, { action: 'list', app: null, detail: `${apps.length} Apps` })
+  recordAppAction(scope, { action: 'list', app: null, detail: t('{count} apps', { count: apps.length }) })
   return apps
 }
 
 export function formatApps(apps: AppInfo[]): string {
-  if (!apps.length) return 'Keine Apps mit Fenstern gefunden.'
-  return ['Laufende Apps (Name · Bundle-ID · PID):', ...apps.map((a) => `- ${a.name} · ${a.bundleId ?? '–'} · ${a.pid}${a.active ? ' · im Vordergrund' : ''}${a.hidden ? ' · ausgeblendet' : ''}${a.blocked ? ` · gesperrt (steuert ${PRODUCT_NAME} grundsätzlich nicht)` : ''}`)].join('\n')
+  if (!apps.length) return 'No apps with windows found.'
+  return ['Running apps (name · bundle ID · PID):', ...apps.map((a) => `- ${a.name} · ${a.bundleId ?? '–'} · ${a.pid}${a.active ? ' · frontmost' : ''}${a.hidden ? ' · hidden' : ''}${a.blocked ? ` · blocked (${PRODUCT_NAME} never controls it)` : ''}`)].join('\n')
 }
 
 export async function focusApp(scope: AppControlScope, query: string, signal?: AbortSignal): Promise<string> {
   ensureTrusted(scope)
   const app = await resolveApp(scope, query)
-  await ensureAppControlAllowed(scope, app, 'nach vorn holen', signal)
+  await ensureAppControlAllowed(scope, app, t('bring to front'), signal)
   const r = await call({ op: 'focus', pid: app.pid }, scope)
   recordAppAction(scope, { action: 'focus', app: app.name })
-  return r.ok ? `${app.name} ist jetzt im Vordergrund.` : `${app.name} ließ sich nicht nach vorn holen (macOS hat abgelehnt).`
+  return r.ok ? `${app.name} is now frontmost.` : `${app.name} could not be brought to the front (macOS refused).`
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
 /** Bedienbaum als eingerückter Text: "[0/3/1] AXButton „OK“ = Wert". */
 export function formatTree(appName: string, roots: AxNode[], truncated: boolean): string {
-  const lines: string[] = [`Bedienbaum von ${appName} (Pfad in eckigen Klammern für app_click / app_type):`]
+  const lines: string[] = [`UI tree of ${appName} (path in square brackets for app_click / app_type):`]
   const walk = (n: AxNode, depth: number) => {
     const parts = [`${'  '.repeat(depth)}[${n.path}] ${n.role}${n.subrole ? `/${n.subrole}` : ''}`]
-    if (n.title) parts.push(`„${clip(n.title, 100)}“`)
-    if (n.secure) parts.push('(Passwortfeld)')
+    if (n.title) parts.push(`“${clip(n.title, 100)}”`)
+    if (n.secure) parts.push('(password field)')
     else if (n.value) parts.push(`= ${JSON.stringify(clip(n.value, 120))}`)
-    if (n.enabled === false) parts.push('(deaktiviert)')
-    if (n.focused) parts.push('(fokussiert)')
-    if (n.more) parts.push(`(+${n.more} Kinder, mit path nachladen)`)
+    if (n.enabled === false) parts.push('(disabled)')
+    if (n.focused) parts.push('(focused)')
+    if (n.more) parts.push(`(+${n.more} children, load them with path)`)
     lines.push(parts.join(' '))
     for (const c of n.children ?? []) walk(c, depth + 1)
   }
   roots.forEach((r) => walk(r, 0))
-  if (!roots.length) lines.push('(keine Fenster – App mit app_focus nach vorn holen)')
-  if (truncated) lines.push('… gekürzt. Mit path einen Teilbaum lesen.')
+  if (!roots.length) lines.push('(no windows – bring the app to the front with app_focus)')
+  if (truncated) lines.push('… truncated. Read a subtree with path.')
   return lines.join('\n')
 }
 
@@ -440,10 +447,10 @@ export async function axTree(
 ): Promise<string> {
   ensureTrusted(scope)
   const app = await resolveApp(scope, query)
-  await ensureAppControlAllowed(scope, app, 'Bedienelemente lesen', signal)
+  await ensureAppControlAllowed(scope, app, t('read UI elements'), signal)
   const r = await call({ op: 'tree', pid: app.pid, path: opts.path, maxDepth: opts.maxDepth }, scope)
   const roots = (Array.isArray(r.roots) ? r.roots : []) as AxNode[]
-  recordAppAction(scope, { action: 'tree', app: app.name, detail: `${typeof r.count === 'number' ? r.count : '?'} Elemente${opts.path ? ` ab ${opts.path}` : ''}` })
+  recordAppAction(scope, { action: 'tree', app: app.name, detail: opts.path ? t('{count} elements from {path}', { count: typeof r.count === 'number' ? r.count : '?', path: opts.path }) : t('{count} elements', { count: typeof r.count === 'number' ? r.count : '?' }) })
   return formatTree(app.name, roots, !!r.truncated)
 }
 
@@ -451,7 +458,7 @@ const PATH_RE = /^(m|\d+)(\/\d+)*$/
 
 function checkPath(path: string): string {
   const p = path.trim()
-  if (!PATH_RE.test(p)) throw new AppControlToolError(`Ungültiger Pfad „${path}“ – Pfade aus app_ui_tree nehmen, z. B. "0/3/1" oder "m/2".`)
+  if (!PATH_RE.test(p)) throw new AppControlToolError(`Invalid path “${path}” – take paths from app_ui_tree, e.g. "0/3/1" or "m/2".`)
   return p
 }
 
@@ -459,11 +466,11 @@ export async function axPress(scope: AppControlScope, query: string, path: strin
   ensureTrusted(scope)
   const p = checkPath(path)
   const app = await resolveApp(scope, query)
-  await ensureAppControlAllowed(scope, app, `Element ${p} drücken`, signal)
+  await ensureAppControlAllowed(scope, app, t('press element {path}', { path: p }), signal)
   const r = await call({ op: 'press', pid: app.pid, path: p }, scope)
-  const what = `${r.role ?? 'Element'}${typeof r.title === 'string' && r.title ? ` „${clip(r.title, 60)}“` : ''}`
+  const what = `${r.role ?? 'Element'}${typeof r.title === 'string' && r.title ? ` “${clip(r.title, 60)}”` : ''}`
   recordAppAction(scope, { action: 'click', app: app.name, detail: `[${p}] ${what}` })
-  return `Gedrückt: [${p}] ${what} in ${app.name}. Danach app_ui_tree neu lesen.`
+  return `Pressed: [${p}] ${what} in ${app.name}. Read app_ui_tree again afterwards.`
 }
 
 export async function axType(
@@ -476,11 +483,15 @@ export async function axType(
   ensureTrusted(scope)
   const p = opts.path ? checkPath(opts.path) : undefined
   const app = await resolveApp(scope, query)
-  const where = p ? `Feld ${p}` : 'fokussiertes Feld'
-  await ensureAppControlAllowed(scope, app, `in ${where} tippen: „${clip(text, 60)}“${opts.submit ? ' und Enter drücken' : ''}`, signal)
+  const where = p ? `field ${p}` : 'focused field'
+  const vars = { path: p ?? '', text: clip(text, 60) }
+  const action = p
+    ? opts.submit ? t('type into field {path}: “{text}” and press Enter', vars) : t('type into field {path}: “{text}”', vars)
+    : opts.submit ? t('type into the focused field: “{text}” and press Enter', vars) : t('type into the focused field: “{text}”', vars)
+  await ensureAppControlAllowed(scope, app, action, signal)
   const r = await call({ op: 'type', pid: app.pid, path: p, text, submit: !!opts.submit }, scope)
-  recordAppAction(scope, { action: 'type', app: app.name, detail: `${p ? `[${p}] ` : ''}„${clip(text, 40)}“${opts.submit ? ' + Enter' : ''}` })
-  return `Eingetippt in ${app.name} (${where}${r.how === 'keys' ? ', per Tastendruck' : ''})${opts.submit ? ', Enter gedrückt' : ''}.`
+  recordAppAction(scope, { action: 'type', app: app.name, detail: `${p ? `[${p}] ` : ''}“${clip(text, 40)}”${opts.submit ? ' + Enter' : ''}` })
+  return `Typed into ${app.name} (${where}${r.how === 'keys' ? ', via key presses' : ''})${opts.submit ? ', pressed Enter' : ''}.`
 }
 
 /** Nur für Typen in Aktivitätskarten. */

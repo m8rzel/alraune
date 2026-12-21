@@ -10,14 +10,14 @@ const src = (p: string) => readFileSync(join(__dirname, '..', 'src', 'renderer',
 describe('Arten „Etwas Neues erstellen“', () => {
   it('Menü: Reihenfolge der Kacheln, „Eigenes erstellen“ nach der Trennlinie', () => {
     // Arten aus der Quelle selbst gelesen (die Datei enthält JSX und wird hier nicht geladen)
-    const ids = [...src('components/library/types.tsx').split('export const CREATE_TILES')[1].split('\n]')[0].matchAll(/\bid: '([a-z]+)'/g)].map((m) => m[1])
+    const ids = [...src('components/library/types.tsx').split('const TILE_TABLE')[1].split('\n]')[0].matchAll(/\bid: '([a-z]+)'/g)].map((m) => m[1])
     expect(ids).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard', 'custom'])
     const slots = createKindSlots(ids.map((id) => ({ id })))
     expect(slots.map((x) => (x.kind === 'separator' ? '|' : x.tile.id))).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard', '|', 'custom'])
   })
 
   it('Pillen-Menü und Schrägstrich-Liste: dieselben Arten, nur ohne „Eigenes erstellen“ (keine Anweisung)', () => {
-    const block = src('components/library/types.tsx').split('export const CREATE_TILES')[1].split('\n]')[0]
+    const block = src('components/library/types.tsx').split('const TILE_TABLE')[1].split('\n]')[0]
     const entries = block.split(/\n  \{/).slice(1)
     const withInstruction = entries.filter((e) => !/instruction: ''/.test(e)).map((e) => /id: '([a-z]+)'/.exec(e)![1])
     expect(withInstruction).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard'])

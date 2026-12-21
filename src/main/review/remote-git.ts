@@ -4,6 +4,7 @@
 // Der Worktree eines Threads liegt am Ziel unter <repo>.leitstand-worktrees/<threadId> (remoteWorktreeScript).
 import { REMOTE_PATH_EXPORT, runRemoteScript, shq, type RemoteTarget } from '../locations/remote'
 import type { GitHost, GitResult } from './git'
+import { t as tr } from '@shared/i18n'
 
 /** Diffs können groß sein (lokal 64 MB). */
 const REMOTE_MAX_BUFFER = 64 * 1024 * 1024
@@ -20,13 +21,13 @@ export function remoteGitScript(cwd: string, args: string[], env?: Record<string
     REMOTE_PATH_EXPORT,
     'GIT_TERMINAL_PROMPT=0; export GIT_TERMINAL_PROMPT',
     ...envLines(env),
-    `cd ${shq(cwd)} 2>/dev/null || { echo "Ordner ${cwd.replace(/["$`\\]/g, '')} fehlt am Ziel" >&2; exit 128; }`,
+    `cd ${shq(cwd)} 2>/dev/null || { echo "${tr('Folder {path} is missing on the target', { path: cwd }).replace(/["$`\\]/g, '')}" >&2; exit 128; }`,
     `exec git ${args.map(shq).join(' ')}`
   ].join('\n')
 }
 
 function unreachable(t: RemoteTarget): GitResult {
-  return { ok: false, code: -1, out: '', err: `${t.host} nicht erreichbar (ssh fehlt oder Zeitüberschreitung)` }
+  return { ok: false, code: -1, out: '', err: tr('{host} not reachable (ssh missing or timed out)', { host: t.host }) }
 }
 
 export function remoteGitHost(t: RemoteTarget): GitHost {
@@ -36,7 +37,7 @@ export function remoteGitHost(t: RemoteTarget): GitHost {
       const r = await runRemoteScript(t, remoteGitScript(cwd, args, env), { timeoutMs: timeoutMs ?? 60000, maxBuffer: REMOTE_MAX_BUFFER })
       if (!r) return unreachable(t)
       // 255 = ssh selbst ist gescheitert (Verbindung, Schlüssel)
-      const err = r.stderr.trim() || (r.code === 255 ? `ssh-Verbindung zu ${t.host} fehlgeschlagen` : r.code ? `Code ${r.code}` : '')
+      const err = r.stderr.trim() || (r.code === 255 ? tr('ssh connection to {host} failed', { host: t.host }) : r.code ? `Code ${r.code}` : '')
       return { ok: r.code === 0, code: r.code, out: r.stdout, err }
     }
   }
@@ -94,7 +95,7 @@ export function parseRemoteWorkdir(out: string): RemoteWorkdirProbe {
 
 export async function probeRemoteWorkdir(t: RemoteTarget, projectPath: string, worktreePath: string | null, threadId: string, branch: string): Promise<RemoteWorkdirProbe> {
   const r = await runRemoteScript(t, remoteWorkdirScript(projectPath, worktreePath, threadId), { timeoutMs: 30000 })
-  if (!r || r.code !== 0) return { state: 'unreachable', repoTop: null, root: null, branch: null, detail: r?.stderr.trim().split('\n').pop() || 'Zeitüberschreitung' }
+  if (!r || r.code !== 0) return { state: 'unreachable', repoTop: null, root: null, branch: null, detail: r?.stderr.trim().split('\n').pop() || tr('timed out') }
   const p = parseRemoteWorkdir(r.stdout)
   if (p.state === 'ok' && p.branch !== branch) return { ...p, state: 'wrongbranch' }
   return p
@@ -136,8 +137,8 @@ export function parseRemoteSnapshot(out: string): { tip: string; tree: string; s
 
 export async function remoteSnapshot(t: RemoteTarget, root: string): Promise<{ tip: string; tree: string; status: string }> {
   const r = await runRemoteScript(t, remoteSnapshotScript(root), { timeoutMs: 60000, maxBuffer: REMOTE_MAX_BUFFER })
-  if (!r) throw new Error(`${t.host} nicht erreichbar (Zeitüberschreitung)`)
+  if (!r) throw new Error(tr('{host} not reachable (timed out)', { host: t.host }))
   const p = r.code === 0 ? parseRemoteSnapshot(r.stdout) : null
-  if (!p) throw new Error(`Stand des Worktrees am Ziel nicht lesbar: ${r.stderr.trim().split('\n').pop() || `Code ${r.code}`}`)
+  if (!p) throw new Error(tr('Could not read the worktree state on the target: {error}', { error: r.stderr.trim().split('\n').pop() || tr('code {code}', { code: String(r.code) }) }))
   return p
 }

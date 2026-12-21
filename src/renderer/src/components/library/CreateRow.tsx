@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cx } from '../../lib/format'
 import { CREATE_TILES, type CreateTile } from './types'
+import { t } from '@shared/i18n'
 
 /** Dezentes Muster je Kachel (weiße Linien/Punkte mit wenig Deckkraft). */
 function pattern(id: CreateTile['id']): string {
@@ -44,7 +45,7 @@ export function CreateRow({ onCreate }: { onCreate: (tile: CreateTile, el: HTMLE
   const scrollBy = (dir: 1 | -1) => scroller.current?.scrollBy({ left: dir * 260, behavior: 'smooth' })
   const arrow = (dir: 1 | -1) => (
     <button
-      aria-label={dir === 1 ? 'Weitere Vorlagen' : 'Zurück'}
+      aria-label={dir === 1 ? t('More templates') : t('Back')}
       onClick={() => scrollBy(dir)}
       className={cx(
         'absolute top-[22px] z-[1] flex h-8 w-8 items-center justify-center rounded-full border border-line2 bg-pop text-text2 shadow-[0_2px_8px_rgba(0,0,0,0.12)] transition-colors duration-[120ms] outline-none hover:bg-hover hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--c-accent)]',
@@ -55,22 +56,22 @@ export function CreateRow({ onCreate }: { onCreate: (tile: CreateTile, el: HTMLE
     </button>
   )
   return (
-    <section aria-label="Etwas Neues erstellen" className="flex flex-col gap-3">
-      <h2 className="m-0 text-[14px] font-medium text-ink">Etwas Neues erstellen</h2>
+    <section aria-label={t('Create something new')} className="flex flex-col gap-3">
+      <h2 className="m-0 text-[14px] font-medium text-ink">{t('Create something new')}</h2>
       <div className="relative">
         <div ref={scroller} className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1" style={{ scrollbarWidth: 'none' }}>
-          {CREATE_TILES.map((t) => {
-            const Icon = t.icon
+          {CREATE_TILES.map((tile) => {
+            const Icon = tile.icon
             return (
-              <button key={t.id} onClick={(e) => onCreate(t, e.currentTarget)} className="group flex w-[110px] flex-none flex-col gap-2 rounded-[12px] text-left outline-none">
+              <button key={tile.id} onClick={(e) => onCreate(tile, e.currentTarget)} className="group flex w-[110px] flex-none flex-col gap-2 rounded-[12px] text-left outline-none">
                 <span
                   className="relative flex h-[76px] w-full items-center justify-center overflow-hidden rounded-[12px] text-white transition-[transform,box-shadow,filter] duration-[120ms] group-hover:brightness-110 group-focus-visible:shadow-[0_0_0_2px_var(--c-bg),0_0_0_4px_var(--c-accent)] group-active:scale-[0.98]"
-                  style={{ background: `${pattern(t.id)}, ${t.color}` }}
+                  style={{ background: `${pattern(tile.id)}, ${tile.color}` }}
                 >
                   <Icon size={24} strokeWidth={1.8} />
-                  {t.beta && <span className="absolute top-1.5 right-1.5 rounded-[5px] bg-[rgba(255,255,255,0.22)] px-1.5 py-px text-[10px] font-semibold tracking-wide">Beta</span>}
+                  {tile.beta && <span className="absolute top-1.5 right-1.5 rounded-[5px] bg-[rgba(255,255,255,0.22)] px-1.5 py-px text-[10px] font-semibold tracking-wide">Beta</span>}
                 </span>
-                <span className="truncate px-0.5 text-[13px] text-ink">{t.label}</span>
+                <span className="truncate px-0.5 text-[13px] text-ink">{tile.label}</span>
               </button>
             )
           })}

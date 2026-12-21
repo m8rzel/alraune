@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
 import { ProjectSettingsDialog } from './components/project/ProjectSettingsDialog'
 import { AboutDialog, DeleteProjectDialog, FeedbackDialog, RenameProjectDialog, ReorderProjectsDialog, ShortcutsDialog } from './components/appDialogs'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -206,10 +207,10 @@ function Shell() {
   }, [peeking, peek])
   return (
     <div className="flex h-full bg-surface">
-      <ErrorBoundary label="Die Seitenleiste">
+      <ErrorBoundary label={t('The sidebar')}>
         <Sidebar />
       </ErrorBoundary>
-      <ErrorBoundary label="Diese Ansicht">
+      <ErrorBoundary label={t('This view')}>
         {s.view === 'home' && <HomeView />}
         {s.view === 'project' && <ProjectView />}
         {s.view === 'projects' && <ProjectsView />}
@@ -224,10 +225,10 @@ function Shell() {
           genommen: Tab erreicht Ortstitel und Titelleiste erst nach der Ansicht, den Ortstitel vor dem Umschalter (gegen die
           Leserichtung); vom Umschalter führt Tab weiter in die Seitenleiste. */}
       {/* Ortstitel unter der aufgleitenden Seitenleiste (Stapel und Ziehbereiche), Umschalter und Pfeile ganz oben */}
-      <ErrorBoundary label="Der Ortstitel">
+      <ErrorBoundary label={t('The location title')}>
         <PlaceBar />
       </ErrorBoundary>
-      <ErrorBoundary label="Die aufgleitende Seitenleiste">
+      <ErrorBoundary label={t('The sliding sidebar')}>
         {s.sidebarCollapsed && <PeekEdge onPeek={(o) => peek.request(o)} />}
         {s.sidebarCollapsed && mounted && (
           <div
@@ -240,17 +241,17 @@ function Shell() {
           </div>
         )}
       </ErrorBoundary>
-      <ErrorBoundary label="Die Titelleiste">
+      <ErrorBoundary label={t('The title bar')}>
         <TitleBar onPeek={(o, now) => peek.request(o, now)} />
       </ErrorBoundary>
       {/* Einstellungen vor den übrigen Dialogen: Geräte, Suche oder Hilfe öffnen darüber */}
-      <ErrorBoundary label="Die Einstellungen">
+      <ErrorBoundary label={t('The settings')}>
         <SettingsDialog />
       </ErrorBoundary>
-      <ErrorBoundary label="Der Dialog">
+      <ErrorBoundary label={t('The dialog')}>
         <Dialogs />
       </ErrorBoundary>
-      <ErrorBoundary label="Die Einrichtung">
+      <ErrorBoundary label={t('The setup')}>
         <OnboardingGate />
       </ErrorBoundary>
       <Toasts />

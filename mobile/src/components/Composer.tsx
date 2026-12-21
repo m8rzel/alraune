@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ArrowUp, File as FileIcon, Image as ImageIcon, Lock, Mic, Plus, Square, X } from 'lucide-react-native'
 import type { Transport } from '@/api/transport'
 import { errorText } from '@/api/transport'
+import { localeTag, t } from '@/i18n'
 import { afterSheet } from '@/lib/afterSheet'
 import { joinAttachments, ONLY_ATTACHMENTS_TEXT } from '@/lib/attachments'
 import { speechModule } from '@/lib/speech'
@@ -31,10 +32,10 @@ interface PendingFile {
   error: string | null
 }
 
-const ATTACH_ITEMS: SheetItem[] = [
-  { id: 'att:camera', label: 'Foto aufnehmen' },
-  { id: 'att:photos', label: 'Aus Fotos' },
-  { id: 'att:file', label: 'Datei' },
+const attachItems = (): SheetItem[] => [
+  { id: 'att:camera', label: t('Take photo') },
+  { id: 'att:photos', label: t('From Photos') },
+  { id: 'att:file', label: t('File') },
 ]
 
 export function Composer({
@@ -138,7 +139,7 @@ export function Composer({
     try {
       picked = await pickFile(source)
     } catch (err) {
-      Alert.alert('Anhang', errorText(err))
+      Alert.alert(t('Attachment'), errorText(err))
       return
     }
     if (!picked) return
@@ -166,7 +167,7 @@ export function Composer({
   const ownSheet = !!attach || !!plusActions?.length || !!plusExtra
   const plus = ownSheet
     ? () => setSheet(true)
-    : (onPlus ?? (() => Alert.alert('Anhänge', 'Anhänge gehen in einem Projekt oder Thread – wähle oben ein Ziel.')))
+    : (onPlus ?? (() => Alert.alert(t('Attachments'), t('Attachments work in a project or thread – pick a target above.'))))
 
   const box = (
     <View
@@ -204,14 +205,14 @@ export function Composer({
           <TextInput
             value={text}
             onChangeText={setText}
-            placeholder={dictation.recording ? 'Hört zu …' : placeholder}
+            placeholder={dictation.recording ? t('Listening …') : placeholder}
             placeholderTextColor={c.muted}
             multiline
             accessibilityLabel={placeholder}
             style={{ fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: c.ink, minHeight: 22 * minLines + 10, maxHeight: 160, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 }}
           />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <RoundButton label="Hinzufügen" onPress={plus} bordered>
+            <RoundButton label={t('Add')} onPress={plus} bordered>
               <Plus size={20} color={c.text2} strokeWidth={1.9} />
             </RoundButton>
             <View style={{ flex: 1 }} />
@@ -220,7 +221,7 @@ export function Composer({
               onPress={showStop ? onStop : () => void send()}
               disabled={!showStop && !canSend}
               accessibilityRole="button"
-              accessibilityLabel={showStop ? 'Lauf stoppen' : uploading ? 'Senden, wartet auf Anhänge' : 'Senden'}
+              accessibilityLabel={showStop ? t('Stop run') : uploading ? t('Send, waiting for attachments') : t('Send')}
               accessibilityState={{ disabled: !showStop && !canSend }}
               hitSlop={4}
               style={({ pressed }) => ({
@@ -243,7 +244,7 @@ export function Composer({
 
   const contextLine =
     context && !lockedText ? (
-      <Pressable onPress={plus} accessibilityRole="button" accessibilityLabel={`Auswahl: ${context}`} style={{ alignSelf: 'center', paddingHorizontal: 10, paddingBottom: 6 }}>
+      <Pressable onPress={plus} accessibilityRole="button" accessibilityLabel={t('Selection: {context}', { context })} style={{ alignSelf: 'center', paddingHorizontal: 10, paddingBottom: 6 }}>
         <Txt size={12} color={c.muted} lines={1} style={{ textAlign: 'center' }}>
           {context}
         </Txt>
@@ -255,7 +256,7 @@ export function Composer({
     <BottomSheet visible={sheet} onClose={closeSheet} title={plusTitle}>
       {attach ? (
         <SheetList
-          items={ATTACH_ITEMS}
+          items={attachItems()}
           onSelect={(id) => {
             closeSheet()
             const source = id.slice(4) as PickSource
@@ -310,14 +311,14 @@ function FileChip({ file, onRemove }: { file: PendingFile; onRemove: () => void 
             {file.name}
           </Txt>
           {loading ? (
-            <Txt size={11.5} color={c.muted}>{`Lädt hoch … ${Math.round(file.progress * 100)} %`}</Txt>
+            <Txt size={11.5} color={c.muted}>{t('Uploading … {percent} %', { percent: Math.round(file.progress * 100) })}</Txt>
           ) : file.error ? (
             <Txt size={11.5} color={c.danger} lines={1}>
               {file.error}
             </Txt>
           ) : null}
         </View>
-        <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={`${file.name} entfernen`} hitSlop={8} style={({ pressed }) => ({ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.hover : 'transparent' })}>
+        <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={t('Remove {name}', { name: file.name })} hitSlop={8} style={({ pressed }) => ({ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.hover : 'transparent' })}>
           <X size={14} color={c.muted} strokeWidth={2} />
         </Pressable>
       </View>
@@ -344,7 +345,7 @@ function MicButton({ recording, level, onPress }: { recording: boolean; level: n
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={recording ? 'Diktat beenden' : 'Diktieren'}
+        accessibilityLabel={recording ? t('Stop dictation') : t('Dictate')}
         accessibilityState={{ selected: recording }}
         hitSlop={4}
         style={({ pressed }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: recording ? c.accentSoft : pressed ? c.hover : 'transparent' })}
@@ -356,7 +357,7 @@ function MicButton({ recording, level, onPress }: { recording: boolean; level: n
 }
 
 /** Diktat auf Deutsch: Zwischenergebnisse landen direkt im Feld, erneut tippen beendet. */
-function useDictation(text: string, setText: (t: string) => void) {
+function useDictation(text: string, setText: (s: string) => void) {
   const [recording, setRecording] = useState(false)
   const [level, setLevel] = useState(0)
   const subs = useRef<{ remove: () => void }[]>([])
@@ -381,7 +382,7 @@ function useDictation(text: string, setText: (t: string) => void) {
   const toggle = async () => {
     const mod = speechModule()
     if (!mod) {
-      Alert.alert('Diktieren', 'In Expo Go fehlt die Spracherkennung. In der installierten Alraune-App geht es – bis dahin das Mikrofon der iPhone-Tastatur nutzen.')
+      Alert.alert(t('Dictate'), t('Expo Go has no speech recognition. It works in the installed Alraune app – until then, use the microphone on the iPhone keyboard.'))
       return
     }
     if (recording) {
@@ -391,26 +392,26 @@ function useDictation(text: string, setText: (t: string) => void) {
     try {
       const perm = await mod.requestPermissionsAsync()
       if (!perm.granted) {
-        Alert.alert('Diktieren nicht erlaubt', 'Erlaube Alraune Mikrofon und Spracherkennung in den iOS-Einstellungen.')
+        Alert.alert(t('Dictation not allowed'), t('Allow Alraune to use the microphone and speech recognition in iOS Settings.'))
         return
       }
       if (!mod.isRecognitionAvailable()) {
-        Alert.alert('Diktieren', 'Die Spracherkennung ist auf diesem iPhone gerade nicht verfügbar.')
+        Alert.alert(t('Dictate'), t('Speech recognition is not available on this iPhone right now.'))
         return
       }
       base.current = text
       unsubscribe()
       subs.current = [
         mod.addListener('result', (e) => {
-          const t = e.results[0]?.transcript ?? ''
-          const next = join(base.current, t)
+          const heard = e.results[0]?.transcript ?? ''
+          const next = join(base.current, heard)
           setText(next)
           // Nach einem Endergebnis beginnt die Erkennung neu – bisherigen Text festhalten
           if (e.isFinal) base.current = next
         }),
         mod.addListener('volumechange', (e) => setLevel(Math.max(0, Math.min(1, e.value / 10)))),
         mod.addListener('error', (e) => {
-          if (e.error !== 'aborted' && e.error !== 'no-speech') Alert.alert('Diktieren', e.message || 'Die Spracherkennung ist abgebrochen.')
+          if (e.error !== 'aborted' && e.error !== 'no-speech') Alert.alert(t('Dictate'), e.message || t('Speech recognition stopped.'))
         }),
         mod.addListener('end', () => {
           setRecording(false)
@@ -419,12 +420,12 @@ function useDictation(text: string, setText: (t: string) => void) {
         }),
       ]
       setRecording(true)
-      mod.start({ lang: 'de-DE', interimResults: true, continuous: true, addsPunctuation: true, volumeChangeEventOptions: { enabled: true, intervalMillis: 120 } })
+      mod.start({ lang: localeTag(), interimResults: true, continuous: true, addsPunctuation: true, volumeChangeEventOptions: { enabled: true, intervalMillis: 120 } })
     } catch (err) {
       unsubscribe()
       setRecording(false)
       setLevel(0)
-      Alert.alert('Diktieren', errorText(err))
+      Alert.alert(t('Dictate'), errorText(err))
     }
   }
 

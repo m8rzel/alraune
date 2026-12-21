@@ -3,16 +3,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiArgs, ApiChannel, ApiResult, PtyDataEvent } from '@shared/ipc'
 import type { UiEvent } from '@shared/types'
 import { toast } from './toast'
+import { t } from '@shared/i18n'
 
 const bridge = typeof window !== 'undefined' ? window.leitstand : undefined
 
 /** Fehler aus dem Hauptprozess in einen kurzen deutschen Satz übersetzen. */
 export function friendlyError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
-  if (/No handler registered/i.test(raw)) return 'Diese Funktion ist noch nicht verfügbar.'
+  if (/No handler registered/i.test(raw)) return t('This feature is not available yet.')
   // Electron hängt "Error invoking remote method 'x': Error: …" davor
   const m = raw.match(/Error invoking remote method '[^']+': (?:\w*Error: )?(.*)$/s)
-  return (m ? m[1] : raw).trim() || 'Unbekannter Fehler'
+  return (m ? m[1] : raw).trim() || t('Unknown error')
 }
 
 export function isMissingHandler(err: unknown): boolean {
@@ -20,7 +21,7 @@ export function isMissingHandler(err: unknown): boolean {
 }
 
 export function invoke<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): Promise<ApiResult<K>> {
-  if (!bridge) return Promise.reject(new Error('Brücke zum Hauptprozess fehlt'))
+  if (!bridge) return Promise.reject(new Error(t('Bridge to the main process is missing')))
   return bridge.invoke(channel, ...args)
 }
 

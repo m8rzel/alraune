@@ -1,4 +1,4 @@
-# Caddy vor der Alraune Cloud auf crew: holt das Zertifikat für CLOUD_HOST selbst (Let's Encrypt).
+# Caddy in front of the Alraune Cloud on crew: obtains the certificate for CLOUD_HOST itself (Let's Encrypt).
 {
 	admin 127.0.0.1:2019
 }

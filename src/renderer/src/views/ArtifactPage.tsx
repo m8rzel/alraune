@@ -22,11 +22,12 @@ import { ArtifactLinkButton } from '../components/share/ArtifactLink'
 import { ArtifactRightsButton } from '../components/share/ArtifactRights'
 import { isPdfPath } from '../components/hub/FilePreviews'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { localeTag, t } from '@shared/i18n'
 
 export function ArtifactPage({
   artifact: initial,
   threadTitle,
-  backLabel = 'Deine Bibliothek',
+  backLabel = t('Your library'),
   onBack,
   onChanged
 }: {
@@ -65,14 +66,14 @@ export function ArtifactPage({
     setArtifact(next)
     setViewing(null)
     onChanged()
-    if (next.version === before) toast.success(`Version ${v} entspricht schon dem aktuellen Stand – nichts angelegt`)
-    else if (!opts.quiet) toast.success(`Version ${v} wiederhergestellt – als neue Version ${next.version} gespeichert`)
+    if (next.version === before) toast.success(t('Version {v} already matches the current state – nothing created', { v }))
+    else if (!opts.quiet) toast.success(t('Version {v} restored – saved as new version {next}', { v, next: next.version }))
     return next.version !== before ? next.version : 0
   }
   const restoreAsked = async (v: number) => {
-    const ok = await confirmDialog(`Der Inhalt von Version ${v} wird als neue Version ${artifact.version + 1} gespeichert. Die aktuelle Version ${artifact.version} bleibt im Verlauf erhalten.`, {
-      title: `Version ${v} wiederherstellen?`,
-      confirmLabel: 'Wiederherstellen'
+    const ok = await confirmDialog(t('The content of version {v} will be saved as new version {next}. The current version {current} stays in the history.', { v, next: artifact.version + 1, current: artifact.version }), {
+      title: t('Restore version {v}?', { v }),
+      confirmLabel: t('Restore')
     })
     if (ok) await restore(v)
   }
@@ -88,7 +89,7 @@ export function ArtifactPage({
     const next = await restore(prev.version, { quiet: true })
     if (next) {
       setRedo((r) => ({ stack: [...r.stack, origin(was)], at: next }))
-      toast.success(`Rückgängig: zurück auf den Stand von Version ${prev.version}`)
+      toast.success(t('Undone: back to the state of version {v}', { v: prev.version }))
     }
   }
   const redoTarget = redo.stack[redo.stack.length - 1]
@@ -96,7 +97,7 @@ export function ArtifactPage({
     if (redoTarget === undefined) return
     const next = await restore(redoTarget, { quiet: true })
     if (!next) return // gescheitert oder schon gleich: Eintrag bleibt
-    toast.success(`Wiederholt: Stand von Version ${redoTarget}`)
+    toast.success(t('Redone: state of version {v}', { v: redoTarget }))
     setRedo((r) => ({ stack: r.stack.slice(0, -1), at: next }))
   }
 
@@ -106,40 +107,40 @@ export function ArtifactPage({
   )
   const versionEntry = (v: ArtifactVersion, withThumb: boolean): MenuEntry => ({
     id: `v${v.version}`,
-    label: v.summary ?? (v.version === 1 ? 'Erste Fassung' : 'Neue Fassung'),
-    description: [`Version ${v.version}`, v.author, versionTime(v.createdAt)].filter(Boolean).join(' · '),
+    label: v.summary ?? (v.version === 1 ? t('First draft') : t('New draft')),
+    description: [t('Version {v}', { v: v.version }), v.author, versionTime(v.createdAt)].filter(Boolean).join(' · '),
     icon: withThumb ? thumb(v.version, v.kind) : undefined,
     checked: v.version === (viewing ?? artifact.version),
-    hint: v.version === artifact.version ? 'aktuell' : undefined,
+    hint: v.version === artifact.version ? t('current') : undefined,
     onSelect: () => setViewing(v.version === artifact.version ? null : v.version)
   })
   const versionMenu = (): MenuEntry[] => {
     const groups = groupVersions(sorted)
     return [
       {
-        label: prev ? 'Letzte Änderung rückgängig' : 'Nichts rückgängig zu machen',
-        description: prev ? `zurück auf Version ${prev.version}` : undefined,
+        label: prev ? t('Undo last change') : t('Nothing to undo'),
+        description: prev ? t('back to version {v}', { v: prev.version }) : undefined,
         icon: <Undo2 size={14} />,
-        disabled: prev ? undefined : 'Es gibt erst eine Version',
+        disabled: prev ? undefined : t('There is only one version so far'),
         onSelect: () => void undo()
       },
-      ...(redoTarget !== undefined ? [{ label: 'Wiederholen', description: `wieder Version ${redoTarget}`, icon: <Redo2 size={14} />, onSelect: () => void redoNow() }] : []),
+      ...(redoTarget !== undefined ? [{ label: t('Redo'), description: t('version {v} again', { v: redoTarget }), icon: <Redo2 size={14} />, onSelect: () => void redoNow() }] : []),
       { kind: 'separator' },
-      { kind: 'label', label: 'Versionen – klicken zum Ansehen', sticky: true },
+      { kind: 'label', label: t('Versions – click to view'), sticky: true },
       ...groups.slice(0, 30).map((g): MenuEntry => {
         if (g.list.length === 1) return versionEntry(g.list[0], true)
         const first = g.list[0]
         const last = g.list[g.list.length - 1]
         return {
           id: `g${first.version}`,
-          label: g.restores ? `${g.list.length}× wiederhergestellt` : (first.summary ?? 'Mehrere Änderungen'),
-          description: [`Versionen ${last.version}–${first.version}`, first.author, versionTime(first.createdAt)].filter(Boolean).join(' · '),
+          label: g.restores ? t('Restored {n}×', { n: g.list.length }) : (first.summary ?? t('Several changes')),
+          description: [t('Versions {from}–{to}', { from: last.version, to: first.version }), first.author, versionTime(first.createdAt)].filter(Boolean).join(' · '),
           icon: thumb(first.version, first.kind),
           submenu: g.list.map((v) => versionEntry(v, true))
         }
       }),
       { kind: 'separator' },
-      { label: 'Alle Versionen und Details …', icon: <History size={14} />, onSelect: () => setDetails(true) }
+      { label: t('All versions and details …'), icon: <History size={14} />, onSelect: () => setDetails(true) }
     ]
   }
   // Esc kehrt aus der Versionsvorschau zur aktuellen zurück (Pfeiltasten gehören dem Inhalt: Folien, Boards)
@@ -162,7 +163,7 @@ export function ArtifactPage({
     onDeleted: onBack,
     link: { open: linkOpen, setOpen: setLinkOpen }
   })
-  const menu: MenuEntry[] = [{ label: 'Versionen und Details', icon: <History size={14} />, onSelect: () => setDetails(true) }, ...shared.entries]
+  const menu: MenuEntry[] = [{ label: t('Versions and details'), icon: <History size={14} />, onSelect: () => setDetails(true) }, ...shared.entries]
 
   // Esc führt zurück (nicht, wenn ein Dialog oder Eingabefeld den Fokus hat)
   useEffect(() => {
@@ -183,7 +184,7 @@ export function ArtifactPage({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface" data-artifact-page>
       <header className="drag @container flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2">
         <HeaderLead />
-        <IconButton label={`Zurück zu ${backLabel}`} className="h-8 w-8 text-muted" onClick={onBack}>
+        <IconButton label={t('Back to {target}', { target: backLabel })} className="h-8 w-8 text-muted" onClick={onBack}>
           <ChevronLeft size={16} />
         </IconButton>
         <button type="button" onClick={onBack} className="hidden h-8 items-center rounded-md px-1.5 text-[13px] text-muted hover:bg-hover hover:text-ink sm:flex">
@@ -192,13 +193,13 @@ export function ArtifactPage({
         <span className="px-0.5 text-[13px] text-faint" aria-hidden>
           /
         </span>
-        <MenuButton items={menu} label={`Menü für ${artifact.title}`} width={260} className="flex h-8 min-w-0 items-center gap-1 rounded-md px-2 text-[13.5px] font-medium text-ink hover:bg-hover">
+        <MenuButton items={menu} label={t('Menu for {title}', { title: artifact.title })} width={260} className="flex h-8 min-w-0 items-center gap-1 rounded-md px-2 text-[13.5px] font-medium text-ink hover:bg-hover">
           <span className="min-w-0 truncate">{artifact.title}</span>
           <ChevronDown size={13} className="flex-none text-muted" />
         </MenuButton>
         <MenuButton
           items={versionMenu}
-          label={`Versionen von ${artifact.title}`}
+          label={t('Versions of {title}', { title: artifact.title })}
           width={372}
           iconColumn={56}
           className="ml-0.5 hidden h-7 flex-none items-center gap-0.5 rounded-md px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink md:flex"
@@ -225,14 +226,14 @@ export function ArtifactPage({
           onClick={() => setCommentsOpen((v) => !v)}
           className={cx('flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px]', commentsOpen ? 'bg-active text-ink' : 'text-muted hover:bg-hover hover:text-ink')}
         >
-          <MessageSquare size={14} /> Kommentieren
+          <MessageSquare size={14} /> {t('Comment')}
         </button>
         <button
           type="button"
           onClick={() => chatWithArtifact(s, artifact, !!threadTitle)}
           className="ml-1 flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[13px] font-medium text-surface hover:opacity-90"
         >
-          <MessagesSquare size={14} /> Chatten
+          <MessagesSquare size={14} /> {t('Chat', undefined, 'verb')}
         </button>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -259,21 +260,21 @@ export function ArtifactPage({
                 if (a) setArtifact(a)
                 setViewing(null)
                 onChanged()
-                toast.success(`Boards aus Version ${v} liegen jetzt neben dem aktuellen Stand (Version ${view.version})`)
+                toast.success(t('Boards from version {v} now sit next to the current state (version {current})', { v, current: view.version }))
               }}
             />
           )}
-          <ErrorBoundary label="Die Vorschau">
+          <ErrorBoundary label={t('The preview')}>
             {viewing === null ? (
               <CurrentPreview artifact={artifact} />
             ) : comparing ? (
               <div className="flex min-h-0 flex-1">
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-line">
-                  <div className="border-b border-line-soft px-3 py-1.5 text-[12px] text-muted">Version {viewing}</div>
+                  <div className="border-b border-line-soft px-3 py-1.5 text-[12px] text-muted">{t('Version {v}', { v: viewing })}</div>
                   <OldPreview key={viewing} artifactId={artifact.id} version={viewing} />
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div className="border-b border-line-soft px-3 py-1.5 text-[12px] text-muted">Aktuell: Version {artifact.version}</div>
+                  <div className="border-b border-line-soft px-3 py-1.5 text-[12px] text-muted">{t('Current: version {v}', { v: artifact.version })}</div>
                   <CurrentPreview artifact={artifact} />
                 </div>
               </div>
@@ -306,7 +307,7 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
   const comments = useApi('hub.artifacts.comments', [artifact.id], (e) => e.type === 'project.updated')
   const [onlyOpen, setOnlyOpen] = useState(false)
   const design = useApi('hub.design.get', artifact.isDesign ? [artifact.id] : null)
-  const boardName = (id: string) => (id === PAGE_PIN_BOARD ? 'Seite' : id === WHITEBOARD_PIN_BOARD ? 'Whiteboard' : (design.data?.manifest.boards.find((b) => b.id === id)?.name ?? `${id} (entfernt)`))
+  const boardName = (id: string) => (id === PAGE_PIN_BOARD ? t('Page') : id === WHITEBOARD_PIN_BOARD ? t('Whiteboard') : (design.data?.manifest.boards.find((b) => b.id === id)?.name ?? t('{id} (removed)', { id })))
   const [busyId, setBusyId] = useState<string | null>(null)
   const runFor = async (id: string, fn: () => Promise<unknown>) => {
     if (busyId) return
@@ -323,7 +324,7 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
   const shown = onlyOpen ? all.filter((c) => !c.resolvedAt) : all
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const target = artifact.threadId ? `an den Thread${threadTitle ? ` „${threadTitle}“` : ''}` : 'in den Projekt-Chat'
+  const goesTo = artifact.threadId ? (threadTitle ? t('Goes to the thread “{title}”', { title: threadTitle }) : t('Goes to the thread')) : t('Goes to the project chat')
   const send = async () => {
     if (!text.trim()) return
     setBusy(true)
@@ -333,28 +334,29 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
     setText('')
     comments.reload()
     onChanged()
-    if (c.error) toast.error(`Gespeichert, aber nicht zugestellt: ${c.error}`)
-    else toast.success(c.deliveredTo === 'thread' ? 'An den Thread geschickt' : 'In den Projekt-Chat geschickt')
+    if (c.error) toast.error(t('Saved, but not delivered: {error}', { error: c.error }))
+    else toast.success(c.deliveredTo === 'thread' ? t('Sent to the thread') : t('Sent to the project chat'))
   }
   return (
-    <aside aria-label="Kommentare" className="flex w-[340px] flex-none flex-col border-l border-line bg-surface">
+    <aside aria-label={t('Comments')} className="flex w-[340px] flex-none flex-col border-l border-line bg-surface">
       <div className="flex h-11 flex-none items-center gap-2 border-b border-line-soft pr-2 pl-4">
-        <span className="flex-1 text-[13.5px] font-medium">Kommentare</span>
+        <span className="flex-1 text-[13.5px] font-medium">{t('Comments')}</span>
         <button
           type="button"
           aria-pressed={onlyOpen}
           onClick={() => setOnlyOpen((v) => !v)}
           className={cx('h-7 rounded-md px-2 text-[12px]', onlyOpen ? 'bg-active text-ink' : 'text-muted hover:bg-hover hover:text-ink')}
         >
-          Nur offene
+          {t('Open only')}
         </button>
-        <IconButton label="Kommentare schließen" className="h-7 w-7 text-muted" onClick={onClose}>
+        <IconButton label={t('Close comments')} className="h-7 w-7 text-muted" onClick={onClose}>
           <X size={14} />
         </IconButton>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
-        {all.length === 0 && <div className="py-3 text-[13px] text-muted">Noch keine Kommentare. Was du schreibst, geht {target}.{artifact.isDesign ? ' Auf einem Board: Werkzeug „Kommentar“ (C) und an die Stelle klicken.' : ''}</div>}
-        {all.length > 0 && shown.length === 0 && <div className="py-3 text-[13px] text-muted">Alles erledigt.</div>}
+        {all.length === 0 && <div className="py-3 text-[13px] text-muted">{artifact.threadId ? (threadTitle ? t('No comments yet. What you write goes to the thread “{title}”.', { title: threadTitle }) : t('No comments yet. What you write goes to the thread.')) : t('No comments yet. What you write goes to the project chat.')}
+          {artifact.isDesign ? ` ${t('On a board: pick the “Comment” tool (C) and click the spot.')}` : ''}</div>}
+        {all.length > 0 && shown.length === 0 && <div className="py-3 text-[13px] text-muted">{t('All done.')}</div>}
         {shown.map((c) => (
           <div key={c.id} className={cx('group/c flex flex-col gap-0.5 border-b border-line-soft py-2.5 text-[13px]', c.resolvedAt && 'text-muted')}>
             {c.pin && (
@@ -370,30 +372,30 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
             {repliesOf(c.id).map((r) => (
               <span key={r.id} className="mt-1 ml-1 flex flex-col border-l-2 border-line2 pl-2 text-[12.5px]">
                 <span className="text-xs text-muted">
-                  <span className="font-medium text-text2">{r.author === 'harness' ? 'Harness' : 'Du'}</span> · {agoShort(r.createdAt)}
+                  <span className="font-medium text-text2">{r.author === 'harness' ? 'Harness' : t('You')}</span> · {agoShort(r.createdAt)}
                 </span>
                 <span className="whitespace-pre-wrap text-text2">{r.body}</span>
               </span>
             ))}
             {c.resolvedAt && (
               <span className="text-xs">
-                <span className="font-medium text-ok">Erledigt</span>
+                <span className="font-medium text-ok">{t('Done')}</span>
                 {c.resolution ? ` – ${c.resolution}` : ''}
               </span>
             )}
             <span className="flex items-center gap-1 text-xs text-muted">
               <span className="min-w-0 flex-1 truncate">
                 v{c.version} · {agoShort(c.createdAt)} ·{' '}
-                {c.draft ? <span className="text-accent">gesammelt</span> : c.error ? <span className="text-danger">nicht zugestellt</span> : c.deliveredTo === 'thread' ? 'an Thread' : 'an Projekt-Chat'}
+                {c.draft ? <span className="text-accent">{t('collected')}</span> : c.error ? <span className="text-danger">{t('not delivered')}</span> : c.deliveredTo === 'thread' ? t('to thread') : t('to project chat')}
               </span>
               {c.error && (
                 <button type="button" disabled={busyId === c.id} className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50" onClick={() => void runFor(c.id, () => act('hub.artifacts.resendComment', c.id))}>
-                  Erneut senden
+                  {t('Send again')}
                 </button>
               )}
               {c.draft ? (
                 <button type="button" disabled={busyId === c.id} className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50" onClick={() => void runFor(c.id, () => act('hub.artifacts.discardDraft', c.id))}>
-                  Verwerfen
+                  {t('Discard')}
                 </button>
               ) : (
                 <button
@@ -402,7 +404,7 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
                   className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50"
                   onClick={() => void runFor(c.id, () => act('hub.artifacts.resolveComment', c.id, !c.resolvedAt))}
                 >
-                  {c.resolvedAt ? 'Wieder öffnen' : 'Erledigt'}
+                  {c.resolvedAt ? t('Reopen') : t('Done')}
                 </button>
               )}
             </span>
@@ -411,10 +413,10 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
       </div>
       <div className="flex flex-none flex-col gap-2 border-t border-line-soft p-3">
         <textarea
-          aria-label="Kommentar"
+          aria-label={t('Comment', undefined, 'noun')}
           rows={3}
           className={textareaCls}
-          placeholder="Was soll sich ändern?"
+          placeholder={t('What should change?')}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -422,9 +424,9 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
           }}
         />
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-xs text-muted">Geht {target}</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted">{goesTo}</span>
           <Button size="sm" variant="primary" disabled={busy || !text.trim()} onClick={() => void send()}>
-            <Send size={12} /> Senden
+            <Send size={12} /> {t('Send')}
           </Button>
         </div>
       </div>
@@ -436,12 +438,12 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
 function versionTime(iso: string): string {
   const d = new Date(iso)
   const today = new Date()
-  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
-  if (d.toDateString() === today.toDateString()) return `heute ${time}`
+  const time = d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' })
+  if (d.toDateString() === today.toDateString()) return t('today {time}', { time })
   const y = new Date(today)
   y.setDate(today.getDate() - 1)
-  if (d.toDateString() === y.toDateString()) return `gestern ${time}`
-  return `${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })} ${time}`
+  if (d.toDateString() === y.toDateString()) return t('yesterday {time}', { time })
+  return `${d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' })} ${time}`
 }
 
 /**
@@ -489,22 +491,21 @@ function VersionBand({
     <div role="status" className="flex flex-none flex-wrap items-center gap-2 border-b border-line bg-raised px-3 py-2 text-[13px]">
       <Eye size={14} className="flex-none text-muted" />
       <span className="min-w-0 flex-1 text-text2">
-        Du siehst <b className="font-medium text-ink">Version {version}</b>
-        {at ? ` von ${versionTime(at)}` : ''}. Aktuell ist Version {current}. Ansehen ändert nichts.
+        {at ? t('You’re viewing version {version} from {time}.', { version, time: versionTime(at) }) : t('You’re viewing version {version}.', { version })} {t('The current version is {current}. Viewing changes nothing.', { current })}
       </span>
       <Button size="sm" variant="ghost" onClick={onBack}>
-        Zurück zur aktuellen
+        {t('Back to current')}
       </Button>
       <Button size="sm" variant="ghost" aria-pressed={comparing} onClick={onCompare}>
-        <Columns2 size={13} /> {comparing ? 'Vergleich schließen' : 'Vergleichen'}
+        <Columns2 size={13} /> {comparing ? t('Close comparison') : t('Compare')}
       </Button>
       {canAddAsBoards && (
-        <Button size="sm" disabled={adding} onClick={onAddAsBoards} title="Holt die Boards dieser Version als neue Boards in den aktuellen Stand – ersetzt nichts">
-          <LayoutGrid size={13} /> Als neue Seite daneben legen
+        <Button size="sm" disabled={adding} onClick={onAddAsBoards} title={t('Brings this version’s boards into the current state as new boards – replaces nothing')}>
+          <LayoutGrid size={13} /> {t('Add as new page alongside')}
         </Button>
       )}
       <Button size="sm" variant="primary" onClick={onRestore}>
-        <RotateCcw size={13} /> Diese Version wiederherstellen
+        <RotateCcw size={13} /> {t('Restore this version')}
       </Button>
     </div>
   )

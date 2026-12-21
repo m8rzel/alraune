@@ -11,6 +11,7 @@ import { ChevronLeft, Ellipsis, Menu, SquarePen, X } from 'lucide-react-native'
 import { fonts, useTheme, type Palette } from '@/theme'
 import { useDrawer } from '@/state/drawer'
 import { Txt } from './ui'
+import { t } from '@/i18n'
 
 /** Höhe der Kopfzone unter der Safe-Area. */
 export const HEADER_H = 56
@@ -94,13 +95,13 @@ export function Header({
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'))
   const navIcon =
     nav === 'menu' ? <Menu size={20} color={c.ink} strokeWidth={1.9} /> : nav === 'back' ? <ChevronLeft size={22} color={c.ink} strokeWidth={1.9} /> : <X size={20} color={c.ink} strokeWidth={1.9} />
-  const navLabel = nav === 'menu' ? 'Seitenleiste öffnen' : nav === 'back' ? 'Zurück' : 'Schließen'
+  const navLabel = nav === 'menu' ? t('Open sidebar') : nav === 'back' ? t('Back') : t('Close')
   const navPress = onNav ?? (nav === 'menu' ? () => setOpen(true) : goBack)
 
   const newPress = onNew === undefined ? () => router.push('/new-thread') : onNew
   const pillItems = [
-    ...(newPress ? [{ label: 'Neuer Thread', onPress: newPress, icon: <SquarePen size={18} color={c.ink} strokeWidth={1.9} /> }] : []),
-    ...(onMore ? [{ label: 'Mehr', onPress: onMore, icon: <Ellipsis size={19} color={c.ink} strokeWidth={1.9} /> }] : []),
+    ...(newPress ? [{ label: t('New thread'), onPress: newPress, icon: <SquarePen size={18} color={c.ink} strokeWidth={1.9} /> }] : []),
+    ...(onMore ? [{ label: t('More'), onPress: onMore, icon: <Ellipsis size={19} color={c.ink} strokeWidth={1.9} /> }] : []),
   ]
 
   return (

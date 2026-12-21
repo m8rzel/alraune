@@ -10,12 +10,13 @@ import { MenuButton } from '../Menu'
 import { HarnessLogo } from '../HarnessLogo'
 import { act } from '../../lib/api'
 import { cx, tokenText } from '../../lib/format'
+import { t } from '@shared/i18n'
 
 export function ConnectorTools({ c, onChanged }: { c: ConnectorView; onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const off = new Set(c.disabledTools)
-  const on = c.toolInfo.filter((t) => !off.has(t.name))
-  const cost = on.reduce((n, t) => n + t.tokens, 0)
+  const on = c.toolInfo.filter((x) => !off.has(x.name))
+  const cost = on.reduce((n, x) => n + x.tokens, 0)
   const toggle = (name: string, enable: boolean) => {
     const next = new Set(off)
     if (enable) next.delete(name)
@@ -29,7 +30,7 @@ export function ConnectorTools({ c, onChanged }: { c: ConnectorView; onChanged: 
     else next.add(h)
     void act('hub.connectors.setOffHarnesses', c.id, [...next]).then(onChanged)
   }
-  const harnessText = harnessOff.size === 0 ? 'Alle Harnesses' : `${HARNESS_IDS.length - harnessOff.size} von ${HARNESS_IDS.length} Harnesses`
+  const harnessText = harnessOff.size === 0 ? t('All harnesses') : t('{on} of {total} harnesses', { on: HARNESS_IDS.length - harnessOff.size, total: HARNESS_IDS.length })
 
   return (
     <div className="flex flex-col gap-1">
@@ -37,11 +38,11 @@ export function ConnectorTools({ c, onChanged }: { c: ConnectorView; onChanged: 
         {c.toolInfo.length > 0 && (
           <button type="button" aria-expanded={open} className="inline-flex items-center gap-1 hover:text-ink" onClick={() => setOpen(!open)}>
             {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            {on.length} von {c.toolInfo.length} Werkzeugen{cost > 0 && ` · ${tokenText(cost)} Kontext`}
+            {t('{on} of {total} tools', { on: on.length, total: c.toolInfo.length })}{cost > 0 && ` · ${t('{tokens} context', { tokens: tokenText(cost) })}`}
           </button>
         )}
         <MenuButton
-          label={`Harnesses für ${c.name}`}
+          label={t('Harnesses for {name}', { name: c.name })}
           placement="bottom-start"
           width={220}
           className="inline-flex items-center gap-1 hover:text-ink"
@@ -60,31 +61,31 @@ export function ConnectorTools({ c, onChanged }: { c: ConnectorView; onChanged: 
         </MenuButton>
       </div>
       {open && (
-        <ul className="m-0 mt-1 flex list-none flex-col rounded-[10px] border border-line-soft p-0" aria-label={`Werkzeuge von ${c.name}`}>
-          {c.toolInfo.map((t) => {
-            const enabled = !off.has(t.name)
+        <ul className="m-0 mt-1 flex list-none flex-col rounded-[10px] border border-line-soft p-0" aria-label={t('Tools of {name}', { name: c.name })}>
+          {c.toolInfo.map((tool) => {
+            const enabled = !off.has(tool.name)
             return (
-              <li key={t.name} className="flex items-start gap-2.5 border-b border-line-soft px-3 py-2 last:border-b-0">
+              <li key={tool.name} className="flex items-start gap-2.5 border-b border-line-soft px-3 py-2 last:border-b-0">
                 <div className="pt-0.5">
-                  <Switch checked={enabled} label={`${t.name} ${enabled ? 'ausschalten' : 'einschalten'}`} onChange={(v) => toggle(t.name, v)} />
+                  <Switch checked={enabled} label={enabled ? t('Turn off {name}', { name: tool.name }) : t('Turn on {name}', { name: tool.name })} onChange={(v) => toggle(tool.name, v)} />
                 </div>
                 <div className={cx('flex min-w-0 flex-1 flex-col gap-0.5', !enabled && 'opacity-60')}>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[12px] text-ink">{t.name}</span>
-                    {t.destructive ? (
-                      <span className="rounded-md bg-danger-bg px-1.5 text-[11px] text-danger" title="Kann löschen oder überschreiben">
-                        löscht
+                    <span className="font-mono text-[12px] text-ink">{tool.name}</span>
+                    {tool.destructive ? (
+                      <span className="rounded-md bg-danger-bg px-1.5 text-[11px] text-danger" title={t('Can delete or overwrite')}>
+                        {t('deletes')}
                       </span>
-                    ) : t.writes ? (
-                      <span className="rounded-md bg-hover px-1.5 text-[11px] text-warn" title="Ändert etwas außerhalb (laut Server nicht nur lesend)">
-                        schreibt
+                    ) : tool.writes ? (
+                      <span className="rounded-md bg-hover px-1.5 text-[11px] text-warn" title={t('Changes things outside (not read-only, according to the server)')}>
+                        {t('writes')}
                       </span>
                     ) : (
-                      <span className="rounded-md bg-hover px-1.5 text-[11px] text-text2">liest</span>
+                      <span className="rounded-md bg-hover px-1.5 text-[11px] text-text2">{t('reads')}</span>
                     )}
-                    {t.tokens > 0 && <span className="text-[11px] text-faint">{tokenText(t.tokens)}</span>}
+                    {tool.tokens > 0 && <span className="text-[11px] text-faint">{tokenText(tool.tokens)}</span>}
                   </div>
-                  {t.description && <span className="line-clamp-2 text-xs text-muted">{t.description}</span>}
+                  {tool.description && <span className="line-clamp-2 text-xs text-muted">{tool.description}</span>}
                 </div>
               </li>
             )

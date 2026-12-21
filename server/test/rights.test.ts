@@ -168,7 +168,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await append(cleo, object, [artifactEntryId(st, hash())])).statusCode).toBe(403)
     const r = await append(cleo, object, [storeAdminEntryId(adm, hash())])
     expect(r.statusCode).toBe(403)
-    expect(r.json().error).toMatch(/Besitzer und Admins/)
+    expect(r.json().error).toMatch(/owners and admins/)
     // Viewer/Commenter im Bereich schreiben auch hier nicht
     const emil = await person(h, 'emil@example.org')
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(anna.id, space, target(emil), 'commenter', 1, key))).statusCode).toBe(201)

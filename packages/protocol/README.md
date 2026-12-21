@@ -1,7 +1,7 @@
 # @alraune/protocol
 
-Gemeinsame Krypto- und Protokoll-Teile von Alraune: App, Server und Web-Ansicht nutzen dieselben Bausteine.
-Lizenz: Apache 2.0 (siehe LICENSE). Aufbau und Bedrohungsmodell: `docs/KRYPTO.md` im Repo.
+Shared crypto and protocol components of Alraune: the app, the server and the web view use the same building blocks.
+License: Apache 2.0 (see LICENSE). Design and threat model: `docs/CRYPTO.md` in the repo.
 
-**Noch nicht extern geprüft.** Alle Verfahren kommen aus libsodium (XChaCha20-Poly1305, X25519, Ed25519, BLAKE2b)
-und @scure/bip39; hier wird nichts selbst erfunden, nur zusammengesetzt.
+**Not yet externally audited.** All primitives come from libsodium (XChaCha20-Poly1305, X25519, Ed25519, BLAKE2b)
+and @scure/bip39; nothing is invented here, only composed.

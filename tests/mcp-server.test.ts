@@ -139,7 +139,7 @@ describe('Leitstand-MCP-Server', () => {
     expect(getRepo().listMessages(projectId, threadId).some((m) => m.kind === 'decision_card' && m.meta.decisionId === d.id)).toBe(true)
     answerDecision(d.id, d.options[1].id)
     const r = await call
-    expect(textOf(r)).toBe('Antwort des Nutzers: Postgres')
+    expect(textOf(r)).toBe("User's answer: Postgres")
     expect(getRepo().getThread(threadId)!.status).toBe('running')
     await c.close()
   })
@@ -163,7 +163,7 @@ describe('Leitstand-MCP-Server', () => {
     expect(d.options.map((o) => o.label)).toEqual(['Erlauben', '„make deploy“ in diesem Projekt immer erlauben', '„make deploy“ überall immer erlauben', 'Ablehnen'])
     expect(d.question).toContain('make deploy')
     answerDecision(d.id, d.options[3].id)
-    expect(JSON.parse(textOf(await p))).toEqual({ behavior: 'deny', message: 'Vom Nutzer abgelehnt.' })
+    expect(JSON.parse(textOf(await p))).toEqual({ behavior: 'deny', message: 'Denied by the user.' })
     // Immer erlauben
     p = ask()
     d = await waitOpen()
@@ -215,7 +215,7 @@ describe('Leitstand-MCP-Server', () => {
     expect(hadArtifactWorkSince(tid, Date.now() - 60_000)).toBe(true)
     const r2 = await c.callTool({ name: 'design_add_board', arguments: { artifact_id: art.id, name: 'Dunkel', html: page('fehlt.css') } })
     expect(r2.isError).toBeFalsy()
-    expect(textOf(r2)).toContain('Achtung')
+    expect(textOf(r2)).toContain('Warning')
     expect(textOf(r2)).toContain('fehlt.css')
     await c.close()
   })
@@ -261,7 +261,7 @@ describe('Leitstand-MCP-Server', () => {
     toggleUserReaction(answer.id, '🎉')
     // Hinweis beim nächsten Zug genau einmal, nur für 👍/👎
     const prompt = withReactionHints(projectId, threadId, 'Weiter')
-    expect(prompt).toMatch(/<hinweise>[\s\S]*mit 👎 reagiert \(passt nicht\)[\s\S]*<\/hinweise>\n\nWeiter$/)
+    expect(prompt).toMatch(/<notes>[\s\S]*with 👎 \(not good\)[\s\S]*<\/notes>\n\nWeiter$/)
     expect(prompt).not.toContain('🎉')
     expect(takeReactionHints(projectId, threadId)).toEqual([])
     expect(() => toggleUserReaction(answer.id, '<b>')).toThrow()

@@ -29,7 +29,7 @@ export function signPayload(secret: string, rawBody: Buffer | string, timestampS
 
 /** prüft einen Kopf „t=…,v1=…[,v1=…]“; wirft WebhookSignatureError bei Fehlen, Abweichung oder Ablauf */
 export function verifySignature(secret: string, rawBody: Buffer, headerValue: string | null, nowMs: number, toleranceS = SIGNATURE_TOLERANCE_S): void {
-  if (!headerValue) throw new WebhookSignatureError('Webhook-Signatur fehlt')
+  if (!headerValue) throw new WebhookSignatureError('Webhook signature missing')
   let t: number | null = null
   const v1: string[] = []
   for (const part of headerValue.split(',')) {
@@ -40,14 +40,14 @@ export function verifySignature(secret: string, rawBody: Buffer, headerValue: st
     if (k === 't' && /^\d{1,12}$/.test(v)) t = Number(v)
     else if (k === 'v1' && /^[0-9a-f]{64}$/i.test(v)) v1.push(v.toLowerCase())
   }
-  if (t === null || v1.length === 0) throw new WebhookSignatureError('Webhook-Signatur hat ein ungültiges Format')
+  if (t === null || v1.length === 0) throw new WebhookSignatureError('Webhook signature has an invalid format')
   const want = Buffer.from(createHmac('sha256', secret).update(`${t}.`).update(rawBody).digest('hex'), 'utf8')
   const ok = v1.some((s) => {
     const got = Buffer.from(s, 'utf8')
     return got.length === want.length && timingSafeEqual(got, want)
   })
-  if (!ok) throw new WebhookSignatureError('Webhook-Signatur stimmt nicht')
-  if (Math.abs(Math.floor(nowMs / 1000) - t) > toleranceS) throw new WebhookSignatureError('Webhook-Signatur ist abgelaufen')
+  if (!ok) throw new WebhookSignatureError('Webhook signature does not match')
+  if (Math.abs(Math.floor(nowMs / 1000) - t) > toleranceS) throw new WebhookSignatureError('Webhook signature has expired')
 }
 
 const STATUS: Record<string, SubscriptionStatus> = {
@@ -202,14 +202,14 @@ export class StripeProvider implements BillingProvider {
   }
 
   private client(): StripeApi {
-    if (!this.api) throw new HttpError(503, 'conflict', 'Stripe ist nicht konfiguriert (STRIPE_SECRET_KEY fehlt)')
+    if (!this.api) throw new HttpError(503, 'conflict', 'Stripe is not configured (STRIPE_SECRET_KEY is missing)')
     return this.api
   }
 
   private priceId(tier: Tier, interval: BillingInterval): string {
     const plan = planFor(this.opts.plans, tier)
     const id = plan ? (interval === 'year' ? plan.stripePriceYearly : plan.stripePriceMonthly) : null
-    if (!id) throw new HttpError(503, 'conflict', `Für ${plan?.name ?? tier} (${interval === 'year' ? 'jährlich' : 'monatlich'}) ist keine Stripe-Preis-ID hinterlegt (TIERS_JSON)`)
+    if (!id) throw new HttpError(503, 'conflict', `No Stripe price ID is configured for ${plan?.name ?? tier} (${interval === 'year' ? 'yearly' : 'monthly'}) (TIERS_JSON)`)
     return id
   }
 
@@ -239,24 +239,24 @@ export class StripeProvider implements BillingProvider {
         : {}),
     })
     const url = s(session.url)
-    if (!url) throw new HttpError(502, 'conflict', 'Stripe hat keine Zahlungsseite geliefert')
+    if (!url) throw new HttpError(502, 'conflict', 'Stripe did not return a checkout page')
     return { url }
   }
 
   async createPortal(req: PortalRequest): Promise<{ url: string }> {
-    if (!req.customerRef) throw new HttpError(409, 'conflict', 'Zu diesem Abo ist kein Stripe-Kunde bekannt')
+    if (!req.customerRef) throw new HttpError(409, 'conflict', 'No Stripe customer is known for this subscription')
     const portal = await this.client().request('POST', '/v1/billing_portal/sessions', { customer: req.customerRef, return_url: `${req.baseUrl}/billing/return?status=portal` })
     const url = s(portal.url)
-    if (!url) throw new HttpError(502, 'conflict', 'Stripe hat keine Verwaltungsseite geliefert')
+    if (!url) throw new HttpError(502, 'conflict', 'Stripe did not return a billing portal page')
     return { url }
   }
 
   async updateSeats(sub: SubscriptionRef, seats: number): Promise<void> {
     const api = this.client()
-    if (!sub.providerRef) throw new HttpError(409, 'conflict', 'Kein laufendes Abo beim Zahlungsanbieter')
+    if (!sub.providerRef) throw new HttpError(409, 'conflict', 'No active subscription at the payment provider')
     const current = await api.request('GET', `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`)
     const item = ref((obj(current.items).data as unknown[] | undefined)?.[0])
-    if (!item) throw new HttpError(502, 'conflict', 'Abo beim Zahlungsanbieter hat keinen Posten')
+    if (!item) throw new HttpError(502, 'conflict', 'Subscription at the payment provider has no line item')
     await api.request(
       'POST',
       `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`,
@@ -266,18 +266,18 @@ export class StripeProvider implements BillingProvider {
   }
 
   async setCancelAtPeriodEnd(sub: SubscriptionRef, cancel: boolean): Promise<void> {
-    if (!sub.providerRef) throw new HttpError(409, 'conflict', 'Kein laufendes Abo beim Zahlungsanbieter')
+    if (!sub.providerRef) throw new HttpError(409, 'conflict', 'No active subscription at the payment provider')
     await this.client().request('POST', `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`, { cancel_at_period_end: cancel })
   }
 
   async parseWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): Promise<BillingEvent | null> {
-    if (!this.opts.webhookSecret) throw new WebhookSignatureError('Stripe ist nicht konfiguriert (STRIPE_WEBHOOK_SECRET fehlt)')
+    if (!this.opts.webhookSecret) throw new WebhookSignatureError('Stripe is not configured (STRIPE_WEBHOOK_SECRET is missing)')
     verifySignature(this.opts.webhookSecret, rawBody, header(headers, 'stripe-signature'), this.now())
     let evt: unknown
     try {
       evt = JSON.parse(rawBody.toString('utf8'))
     } catch {
-      throw new HttpError(400, 'invalid', 'Webhook ist kein gültiges JSON')
+      throw new HttpError(400, 'invalid', 'Webhook is not valid JSON')
     }
     return mapStripeEvent(obj(evt), this.opts.plans)
   }

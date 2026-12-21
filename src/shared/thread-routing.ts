@@ -4,6 +4,7 @@
 // Dazu: Worte des Nutzers an einer Koordinator-Nachricht im Thread (meta.userWords) und die Kurzfassung, die der
 // Koordinator bekommt, wenn der Nutzer direkt in einem Thread schreibt.
 import { plainTitle } from './notice-text'
+import { t } from './i18n'
 
 export type RoutedAction = 'started' | 'messaged'
 
@@ -59,7 +60,7 @@ export function withoutRoutedThreadCards<M extends { kind: string; meta: Record<
 /** Text der Zeile unter der Nutzer-Nachricht. */
 export function routedLabel(entry: Pick<RoutedThread, 'action' | 'title'>): string {
   const title = plainTitle(entry.title)
-  return entry.action === 'started' ? `Neuer Thread „${title}“ gestartet` : `An Thread „${title}“ weitergegeben`
+  return entry.action === 'started' ? t('Started new thread “{title}”', { title }) : t('Passed on to thread “{title}”', { title })
 }
 
 /** Worte des Nutzers an einer Koordinator-Nachricht im Thread (meta.userWords), sonst null. */
@@ -88,7 +89,7 @@ export function firstSentence(text: string, max = 200): string {
  * Thread, ein Satz – nie die ganze Thread-Historie.
  */
 export function directThreadNote(input: { title: string; threadId: string; text: string; started?: boolean }): string {
-  const what = input.started ? 'hat direkt einen Thread gestartet' : 'hat direkt im Thread geschrieben'
+  const what = input.started ? 'started a thread directly' : 'wrote directly in the thread'
   const sentence = firstSentence(input.text)
-  return `Der Nutzer ${what}: „${plainTitle(input.title)}“ (${input.threadId})${sentence ? ` – ${sentence}` : ''}`
+  return `The user ${what}: “${plainTitle(input.title)}” (${input.threadId})${sentence ? ` – ${sentence}` : ''}`
 }

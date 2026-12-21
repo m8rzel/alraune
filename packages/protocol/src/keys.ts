@@ -1,5 +1,5 @@
 // Personen-Schlüssel, Wiederherstellung (24 Wörter, BIP39) und Geräte-Schlüssel.
-// Aufbau und Ableitungen: docs/KRYPTO.md. Noch nicht extern geprüft.
+// Aufbau und Ableitungen: docs/CRYPTO.md. Noch nicht extern geprüft.
 import { entropyToMnemonic, mnemonicToEntropy, validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { b64, sodium, unb64, utf8, wipe } from './sodium'

@@ -105,7 +105,7 @@ export interface LogEntryWire {
 }
 
 /**
- * Gleichzeitiges Bearbeiten (Yjs, docs/KRYPTO.md): Änderungen an Docs und Designs liegen als eigene Einträge im Log des
+ * Gleichzeitiges Bearbeiten (Yjs, docs/CRYPTO.md): Änderungen an Docs und Designs liegen als eigene Einträge im Log des
  * Projekts. Ihre Kennung beginnt mit COMPACTABLE_PREFIX – nur solche Einträge darf POST /v1/objects/:id/compact löschen.
  * POST /v1/objects/:id/compact { entry: { id, body }, remove: string[], keyVersion? } → { seq, removed }
  * hängt `entry` (die Momentaufnahme) an und löscht danach die genannten Einträge desselben Objekts (höchstens
@@ -164,6 +164,10 @@ export interface PairingAnswer { sealed: string }
 export interface ErrorWire {
   error: string
   code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' | 'expired' | 'upgrade' | 'deletion_pending'
+  /** Nur bei deletion_pending: Zeitpunkt der endgültigen Löschung (ISO), damit die App die Meldung in ihrer Sprache baut */
+  deleteAt?: string
+  /** Nur bei deletion_pending: Konto-Seiten zum Zurücknehmen (fehlt ohne PUBLIC_URL) */
+  undoUrl?: string
 }
 
 // ---------- Große Dateien (verschlüsselte Anhänge in Teilen) ----------

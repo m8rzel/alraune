@@ -1,13 +1,14 @@
 // Popup am Symbol: Verbindungsstatus, wer gerade im Browser arbeitet (Klick öffnet die Seitenleiste bei diesem Thread,
 // Stopp direkt in der Zeile), Leerzustand, Hilfe bei fehlender Verbindung, Knopf zur Seitenleiste.
-import { connectUi, el, logo, syncToolbarIcon } from './client.js'
+import { connectUi, el, localizePage, logo, syncToolbarIcon } from './client.js'
 import { HARNESS_ICONS } from './harness-icons.js'
-import { compact, initials, popupModel, rowSubtitle } from './lib.js'
+import { compact, initials, msg, popupModel, rowSubtitle } from './lib.js'
 
 const main = document.getElementById('main')
 const pill = document.getElementById('pill')
 const pillText = document.getElementById('pill-text')
 const versions = document.getElementById('versions')
+localizePage()
 document.getElementById('logo').replaceWith(logo())
 syncToolbarIcon()
 let windowId = null
@@ -76,7 +77,7 @@ function openPanel(key) {
 
 function harnessTile(name) {
   const icon = HARNESS_ICONS[name]
-  const tile = el('span', { class: 'p-tile', title: name || 'Agent' })
+  const tile = el('span', { class: 'p-tile', title: name || msg('agent') })
   if (!icon) {
     tile.textContent = initials(name)
     return tile
@@ -98,20 +99,20 @@ function makeRow(key) {
   r.subtitle = el('span')
   r.open = el(
     'button',
-    { class: 'p-open', type: 'button', title: 'In der Seitenleiste zeigen', onclick: () => openPanel(key) },
+    { class: 'p-open', type: 'button', title: msg('showInSidePanel'), onclick: () => openPanel(key) },
     r.tile,
     el('span', { class: 'p-text' }, r.title, el('span', { class: 'p-step' }, r.liveDot, r.subtitle))
   )
   r.stop = el('button', {
     class: 'p-stop',
     type: 'button',
-    title: 'Stoppen',
+    title: msg('stop'),
     onclick: async () => {
       r.stop.disabled = true
       const res = await api.request({ type: 'stop', key })
       if (!res.ok) {
         r.stop.disabled = false
-        r.stop.title = res.error || 'Stoppen ging nicht'
+        r.stop.title = res.error || msg('stopFailed')
       }
     }
   })
@@ -123,12 +124,12 @@ function makeRow(key) {
 
 function updateRow(r, s) {
   r.root.dataset.running = String(!!s.running)
-  r.title.textContent = s.threadTitle || 'Ohne Titel'
+  r.title.textContent = s.threadTitle || msg('untitled')
   r.subtitle.textContent = rowSubtitle(s)
   r.liveDot.hidden = !s.running
   r.stop.hidden = !s.running
   if (!s.running) r.stop.disabled = false
-  r.stop.setAttribute('aria-label', `„${s.threadTitle || 'Agent'}“ stoppen`)
+  r.stop.setAttribute('aria-label', msg('stopNamed', s.threadTitle || msg('agent')))
   if (r.harness !== s.harness) {
     r.harness = s.harness
     const t = harnessTile(s.harness)
@@ -155,7 +156,7 @@ function empty(art, title, text, extra = null) {
 
 function primaryButton() {
   const b = el('button', { class: 'p-primary', type: 'button', onclick: () => openPanel(null) })
-  b.append(svg(ICON_PANEL), 'Seitenleiste öffnen')
+  b.append(svg(ICON_PANEL), msg('openSidePanel'))
   return b
 }
 
@@ -171,30 +172,30 @@ function buildFrame(kind) {
     f.nodes = [
       empty(
         'setup',
-        'Noch nicht verbunden',
-        'Die Erweiterung braucht einmal eine Verbindung zur Alraune-App.',
+        msg('setupTitle'),
+        msg('setupText'),
         el(
           'ol',
           { class: 'p-steps' },
-          el('li', { text: 'In Alraune: Einstellungen → Browser für Tests → Chrome-Erweiterung' }),
-          el('li', { text: '„Verbindung einrichten“ klicken' }),
-          el('li', { text: 'Chrome einmal neu starten' })
+          el('li', { text: msg('setupStepSettingsInApp') }),
+          el('li', { text: msg('setupStepClick') }),
+          el('li', { text: msg('setupStepRestart') })
         )
       )
     ]
   } else if (kind === 'off') {
     const open = el('button', { class: 'p-secondary', type: 'button', onclick: openApp })
-    open.append(svg(ICON_OPEN), 'Alraune öffnen')
-    f.nodes = [empty('off', 'Alraune ist nicht geöffnet', 'Sobald die App läuft, verbindet sich die Erweiterung von selbst.'), el('div', { class: 'p-actions' }, open)]
+    open.append(svg(ICON_OPEN), msg('openApp'))
+    f.nodes = [empty('off', msg('offTitle'), msg('offText')), el('div', { class: 'p-actions' }, open)]
   } else {
     f.count = el('span')
     f.runningList = el('div', { class: 'p-list' })
     f.recentList = el('div', { class: 'p-list' })
-    f.recentHead = el('div', { class: 'p-section' }, el('span', { text: 'Zuletzt' }))
+    f.recentHead = el('div', { class: 'p-section' }, el('span', { text: msg('recent') }))
     f.nodes =
       kind === 'working'
-        ? [el('div', { class: 'p-section' }, el('span', { text: 'Arbeitet gerade' }), f.count), f.runningList, f.recentHead, f.recentList, el('div', { class: 'p-actions' }, primaryButton())]
-        : [empty('idle', 'Alles ruhig', 'Gerade arbeitet kein Agent im Browser. Startet ein Thread den Browser, siehst du ihn hier.'), f.recentHead, f.recentList, el('div', { class: 'p-actions' }, primaryButton())]
+        ? [el('div', { class: 'p-section' }, el('span', { text: msg('workingNow') }), f.count), f.runningList, f.recentHead, f.recentList, el('div', { class: 'p-actions' }, primaryButton())]
+        : [empty('idle', msg('idleTitle'), msg('idleText')), f.recentHead, f.recentList, el('div', { class: 'p-actions' }, primaryButton())]
   }
   return f
 }
@@ -203,7 +204,7 @@ function render(state) {
   const m = popupModel(state)
   pill.dataset.state = m.pill.state
   pillText.textContent = m.pill.text
-  versions.textContent = `Erweiterung ${chrome.runtime.getManifest().version}${state.appVersion ? ` · App ${state.appVersion}` : ''}`
+  versions.textContent = `${msg('versionExtension', chrome.runtime.getManifest().version)}${state.appVersion ? ` · App ${state.appVersion}` : ''}`
   // Im getrennten Zustand ist „Alraune öffnen“ schon der Hauptknopf
   document.getElementById('open-app').hidden = m.kind === 'off'
   if (frame?.kind !== m.kind) {

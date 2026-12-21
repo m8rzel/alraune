@@ -100,7 +100,7 @@ export class SqlStore implements Store {
   async ensureAccount(email: string, newId: string, now: number): Promise<AccountRow> {
     await this.sql.run('INSERT INTO accounts (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING', [newId, email, now])
     const a = await one<AccountRow>(this.sql, 'SELECT * FROM accounts WHERE email = ?', [email])
-    if (!a) throw new Error('Konto konnte nicht angelegt werden')
+    if (!a) throw new Error('Could not create account')
     return a
   }
   getAccount(id: string): Promise<AccountRow | null> {
@@ -243,7 +243,7 @@ export class SqlStore implements Store {
       if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
       // Schlüssel-Version: Schlüsselwechsel und Verschieben nehmen dieselbe Sperre, die Version ist also bis zum Ende fest
       const cur = await one<{ key_version: number }>(t, 'SELECT s.key_version FROM objects o JOIN spaces s ON s.id = o.space_id WHERE o.id = ?', [objectId])
-      if (!cur) throw new Error('Objekt fehlt beim Anhängen')
+      if (!cur) throw new Error('Object missing while appending')
       const version = Number(cur.key_version)
       if (keyVersion !== null && keyVersion !== version) return 'version'
       if (quotaBytes > 0) {
@@ -277,7 +277,7 @@ export class SqlStore implements Store {
           [objectId, e.id, e.body, deviceId, e.size, now, version],
         )
         const seq = r ?? (await one<{ seq: number }>(t, 'SELECT seq FROM log WHERE object_id = ? AND entry_id = ?', [objectId, e.id]))
-        if (!seq) throw new Error('Log-Eintrag fehlt nach dem Anhängen')
+        if (!seq) throw new Error('Log entry missing after appending')
         seqs.push(Number(seq.seq))
       }
       return seqs
@@ -302,7 +302,7 @@ export class SqlStore implements Store {
       // Gleiche Sperre wie beim Anhängen: seq steigt in Festschreib-Reihenfolge, die Schlüssel-Version bleibt fest
       if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
       const cur = await one<{ key_version: number }>(t, 'SELECT s.key_version FROM objects o JOIN spaces s ON s.id = o.space_id WHERE o.id = ?', [objectId])
-      if (!cur) throw new Error('Objekt fehlt beim Verdichten')
+      if (!cur) throw new Error('Object missing while compacting')
       const version = Number(cur.key_version)
       if (keyVersion !== null && keyVersion !== version) return 'version'
       // Kontingent wie beim Anhängen (vor dem Löschen gezählt): Verdichten ist kein Weg an der Grenze vorbei.
@@ -332,7 +332,7 @@ export class SqlStore implements Store {
         [objectId, entry.id, entry.body, deviceId, entry.size, now, version],
       )
       const seq = r ?? (await one<{ seq: number }>(t, 'SELECT seq FROM log WHERE object_id = ? AND entry_id = ?', [objectId, entry.id]))
-      if (!seq) throw new Error('Momentaufnahme fehlt nach dem Anhängen')
+      if (!seq) throw new Error('Snapshot missing after appending')
       // Nur verdichtbare Einträge (Präfix), nie die eben angehängte Momentaufnahme (ids oben gefiltert)
       let removed = 0
       for (let i = 0; i < ids.length; i += 500) {
@@ -426,12 +426,12 @@ export class SqlStore implements Store {
     const setParams: unknown[] = []
     const whereParams: unknown[] = [id, now]
     for (const [k, v] of Object.entries(patch)) {
-      if (!OIDC_PATCHABLE.has(k)) throw new Error(`oidc_flows: Spalte ${k} nicht änderbar`)
+      if (!OIDC_PATCHABLE.has(k)) throw new Error(`oidc_flows: column ${k} cannot be changed`)
       set.push(`${k} = ?`)
       setParams.push(typeof v === 'boolean' ? Number(v) : v)
     }
     for (const [k, v] of Object.entries(expect)) {
-      if (!OIDC_PATCHABLE.has(k)) throw new Error(`oidc_flows: Spalte ${k} nicht prüfbar`)
+      if (!OIDC_PATCHABLE.has(k)) throw new Error(`oidc_flows: column ${k} cannot be checked`)
       if (v === null) where.push(`${k} IS NULL`)
       else {
         where.push(`${k} = ?`)

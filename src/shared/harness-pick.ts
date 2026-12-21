@@ -3,6 +3,7 @@
 // (Limit, Fehler bei der Erkennung, Einschränkung am Arbeitsort) bleibt wählbar und wird als Hinweis genannt.
 import type { HarnessInfo, HarnessId } from './types'
 import { HARNESS_LABELS } from './types'
+import { t } from './i18n'
 
 /** Befehl zum Anmelden je Harness (gleich wie in src/main/harness/login.ts). */
 export const HARNESS_LOGIN_COMMAND: Record<HarnessId, string> = {
@@ -30,17 +31,17 @@ export interface HarnessPickability {
 export function harnessPickability(id: HarnessId, info: HarnessInfo | undefined | null, opts: { limited?: boolean; locationNote?: string | null } = {}): HarnessPickability {
   const label = HARNESS_LABELS[id]
   if (info?.status === 'not_installed')
-    return { pickable: false, reason: `${label} ist nicht installiert`, hint: 'Unter Einstellungen → Harnesses siehst du, wie du sie installierst.', warning: null }
+    return { pickable: false, reason: t('{harness} is not installed', { harness: label }), hint: t('Settings → Harnesses shows how to install it.'), warning: null }
   if (info?.status === 'not_logged_in')
     return {
       pickable: false,
-      reason: `${label} ist nicht angemeldet`,
-      hint: `Im Terminal \`${HARNESS_LOGIN_COMMAND[id]}\` ausführen – danach ist ${label} hier wählbar.`,
+      reason: t('{harness} is not signed in', { harness: label }),
+      hint: t('Run `{command}` in the terminal – then {harness} can be chosen here.', { command: HARNESS_LOGIN_COMMAND[id], harness: label }),
       warning: null
     }
   const warnings: string[] = []
-  if (info?.status === 'error') warnings.push(info.detail ? `Erkennung unsicher: ${info.detail}` : 'Erkennung unsicher – der Lauf zeigt, ob es klappt')
-  if (opts.limited) warnings.push('Limit erreicht – läuft wieder, sobald das Kontingent zurückgesetzt ist')
+  if (info?.status === 'error') warnings.push(info.detail ? t('Detection uncertain: {detail}', { detail: info.detail }) : t('Detection uncertain – the run will show whether it works'))
+  if (opts.limited) warnings.push(t('Limit reached – works again once the quota resets'))
   if (opts.locationNote) warnings.push(opts.locationNote)
   return { pickable: true, reason: null, hint: null, warning: warnings.length ? warnings.join(' · ') : null }
 }

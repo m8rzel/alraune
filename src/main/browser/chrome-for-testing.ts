@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TestChromeStatus } from '@shared/browser-engine'
+import { t } from '@shared/i18n'
 
 export const CFT_INDEX_URL = 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json'
 export const CFT_DOWNLOAD_PREFIX = 'https://storage.googleapis.com/chrome-for-testing-public/'
@@ -48,10 +49,10 @@ export function pickCftDownload(index: unknown, p: CftPlatform, allowedPrefix = 
   const stable = (index as any)?.channels?.Stable
   const version = stable?.version
   const list = stable?.downloads?.chrome
-  if (typeof version !== 'string' || !/^\d+(\.\d+){3}$/.test(version) || !Array.isArray(list)) throw new Error('Die Versionsliste von Chrome for Testing hat ein unerwartetes Format.')
+  if (typeof version !== 'string' || !/^\d+(\.\d+){3}$/.test(version) || !Array.isArray(list)) throw new Error(t('The Chrome for Testing version list has an unexpected format.'))
   const hit = list.find((d: any) => d?.platform === p)
-  if (!hit || typeof hit.url !== 'string') throw new Error(`Chrome for Testing gibt es für diese Plattform (${p}) nicht.`)
-  if (!hit.url.startsWith(allowedPrefix)) throw new Error('Die Download-Adresse von Chrome for Testing zeigt nicht auf den offiziellen Speicher – abgebrochen.')
+  if (!hit || typeof hit.url !== 'string') throw new Error(t('Chrome for Testing isn’t available for this platform ({platform}).', { platform: p }))
+  if (!hit.url.startsWith(allowedPrefix)) throw new Error(t('The Chrome for Testing download address doesn’t point to the official storage. Canceled.'))
   return { version, url: hit.url }
 }
 
@@ -71,8 +72,8 @@ export function extractZip(zip: string, dest: string, platform: NodeJS.Platform 
     platform === 'darwin' ? ['ditto', ['-x', '-k', zip, dest]] : platform === 'win32' ? ['tar', ['-xf', zip, '-C', dest]] : ['unzip', ['-q', '-o', zip, '-d', dest]]
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: 'ignore' })
-    p.once('error', (err) => reject(new Error(`Entpacken nicht möglich (${cmd}): ${err.message}`)))
-    p.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`Entpacken fehlgeschlagen (${cmd}, Code ${code}).`))))
+    p.once('error', (err) => reject(new Error(t('Can’t unpack ({command}): {error}', { command: cmd, error: err.message }))))
+    p.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(t('Unpacking failed ({command}, code {code}).', { command: cmd, code })))))
   })
 }
 
@@ -119,7 +120,7 @@ export class TestChromeInstaller {
   ensure(): Promise<string> {
     const have = this.installedPath()
     if (have) return Promise.resolve(have)
-    if (!this.platform) return Promise.reject(new Error('Chrome for Testing gibt es für diese Plattform nicht. In den Einstellungen „Eingebaut“ wählen.'))
+    if (!this.platform) return Promise.reject(new Error(t('Chrome for Testing isn’t available for this platform. Choose “Built-in” in Settings.')))
     if (!this.running)
       this.running = this.install(this.platform).finally(() => {
         this.running = null
@@ -154,7 +155,7 @@ export class TestChromeInstaller {
       mkdirSync(root, { recursive: true })
       this.set({ state: 'downloading', progress: 0 })
       const idx = await f(this.o.indexUrl ?? CFT_INDEX_URL, { signal: AbortSignal.timeout(STALL_MS) })
-      if (!idx.ok) throw new Error(`Versionsliste nicht erreichbar (HTTP ${idx.status}).`)
+      if (!idx.ok) throw new Error(t('Version list not reachable (HTTP {status}).', { status: idx.status }))
       const pick = pickCftDownload(await idx.json(), p, this.o.allowedPrefix ?? CFT_DOWNLOAD_PREFIX)
       version = pick.version
       this.set({ state: 'downloading', version, progress: 0 })
@@ -168,7 +169,7 @@ export class TestChromeInstaller {
         clearTimeout(stall)
         abort.abort()
         throw new Error(
-          !res.ok || !res.body ? `Download fehlgeschlagen (HTTP ${res.status}).` : 'Der Download-Server hat keine Prüfsumme mitgeliefert – aus Sicherheitsgründen nicht installiert.'
+          !res.ok || !res.body ? t('Download failed (HTTP {status}).', { status: res.status }) : t('The download server didn’t provide a checksum. Not installed for security reasons.')
         )
       }
       const total = Number(res.headers.get('content-length')) || 0
@@ -209,10 +210,10 @@ export class TestChromeInstaller {
         out.end()
         await outDone
       }
-      if (total && got !== total) throw new Error('Download unvollständig.')
+      if (total && got !== total) throw new Error(t('Download incomplete.'))
       if (hash.digest('base64') !== expectedMd5) {
         rmSync(zip, { force: true })
-        throw new Error('Prüfsumme des Downloads stimmt nicht – nicht installiert.')
+        throw new Error(t('Download checksum doesn’t match. Not installed.'))
       }
 
       // In einen Zwischenordner entpacken und erst dann umbenennen: nie ein halb entpacktes Programm als „fertig“
@@ -222,7 +223,7 @@ export class TestChromeInstaller {
       mkdirSync(tmp, { recursive: true })
       await (this.o.extract ?? extractZip)(zip, tmp)
       const rel = cftExecutableRelPath(p)
-      if (!existsSync(join(tmp, rel))) throw new Error('Im Archiv fehlt das Chrome-Programm.')
+      if (!existsSync(join(tmp, rel))) throw new Error(t('The Chrome app is missing from the archive.'))
       rmSync(dest, { recursive: true, force: true })
       renameSync(tmp, dest)
       rmSync(zip, { force: true })
@@ -233,13 +234,13 @@ export class TestChromeInstaller {
       this.set({ state: 'ready', version })
       return join(root, installed.executable)
     } catch (err) {
-      const msg = err instanceof Error && err.name === 'AbortError' ? 'Der Download stand zu lange still.' : err instanceof Error ? err.message : String(err)
+      const msg = err instanceof Error && err.name === 'AbortError' ? t('The download stalled for too long.') : err instanceof Error ? err.message : String(err)
       if (version) {
         rmSync(join(root, `${version}.tmp`), { recursive: true, force: true })
         rmSync(join(root, `${version}.zip.part`), { force: true })
       }
       this.set({ state: 'error', ...(version ? { version } : {}), error: msg })
-      throw new Error(`Test-Chrome (Chrome for Testing) ließ sich nicht laden: ${msg}`)
+      throw new Error(t('Couldn’t download the test Chrome (Chrome for Testing): {error}', { error: msg }))
     }
   }
 }

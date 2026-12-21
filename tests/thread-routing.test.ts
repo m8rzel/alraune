@@ -99,8 +99,8 @@ describe('Logik: Weitergabe-Zeilen', () => {
   it('Kurzfassung direkter Nachrichten: wer, welcher Thread, ein Satz', () => {
     expect(firstSentence('Bitte die Tests reparieren. Danach den Build prüfen und alles committen.')).toBe('Bitte die Tests reparieren.')
     expect(firstSentence('x'.repeat(500))).toHaveLength(200)
-    expect(directThreadNote({ title: 'Login', threadId: 'thr_9', text: 'Nimm OAuth.\nUnd dann …' })).toBe('Der Nutzer hat direkt im Thread geschrieben: „Login“ (thr_9) – Nimm OAuth.')
-    expect(directThreadNote({ title: 'Neu', threadId: 'thr_8', text: 'Bau X', started: true })).toBe('Der Nutzer hat direkt einen Thread gestartet: „Neu“ (thr_8) – Bau X')
+    expect(directThreadNote({ title: 'Login', threadId: 'thr_9', text: 'Nimm OAuth.\nUnd dann …' })).toBe('The user wrote directly in the thread: “Login” (thr_9) – Nimm OAuth.')
+    expect(directThreadNote({ title: 'Neu', threadId: 'thr_8', text: 'Bau X', started: true })).toBe('The user started a thread directly: “Neu” (thr_8) – Bau X')
   })
 
   it('Herkunft: Vermerk an der jüngsten Nutzer-Nachricht des laufenden Zugs, ohne Zug nichts', () => {
@@ -205,7 +205,7 @@ describe('Direkt im Thread geschrieben → Koordinator weiß es beim nächsten Z
     onCoordinatorNote((pid, o) => pid === p.id && wakes.push(o.wake))
     const t = await startThread({ projectId: p.id, title: 'Export bauen', prompt: 'Baue den CSV-Export.', startedBy: 'user' })
     await waitForThreadIdle(t.id)
-    expect(peekCoordinatorNotes(p.id)).toEqual([`Der Nutzer hat direkt einen Thread gestartet: „Export bauen“ (${t.id}) – Baue den CSV-Export.`])
+    expect(peekCoordinatorNotes(p.id)).toEqual([`The user started a thread directly: “Export bauen” (${t.id}) – Baue den CSV-Export.`])
     takeCoordinatorNotes(p.id)
 
     const long = 'Nimm Semikolon als Trenner. ' + 'Geheimes Detail aus dem Verlauf. '.repeat(40)
@@ -214,7 +214,7 @@ describe('Direkt im Thread geschrieben → Koordinator weiß es beim nächsten Z
     // Vom Koordinator: kein Hinweis an ihn selbst
     await sendToThread(t.id, 'Und Kopfzeile dazu.', { from: 'coordinator' })
     await waitForThreadIdle(t.id)
-    expect(peekCoordinatorNotes(p.id)).toEqual([`Der Nutzer hat direkt im Thread geschrieben: „Export bauen“ (${t.id}) – Nimm Semikolon als Trenner.`])
+    expect(peekCoordinatorNotes(p.id)).toEqual([`The user wrote directly in the thread: “Export bauen” (${t.id}) – Nimm Semikolon als Trenner.`])
     // Reiner Kontext: stößt keinen eigenen Zug an
     expect(wakes).toEqual([false, false])
 
@@ -222,7 +222,7 @@ describe('Direkt im Thread geschrieben → Koordinator weiß es beim nächsten Z
     sendChat(p.id, 'Wie ist der Stand?')
     await waitForCoordinatorIdle(p.id)
     const prompt = fake.coordinatorInputs.at(-1)!.prompt
-    expect(prompt).toMatch(new RegExp(`<hinweise>\\n- Der Nutzer hat direkt im Thread geschrieben: „Export bauen“ \\(${t.id}\\) – Nimm Semikolon als Trenner\\.\\n</hinweise>`))
+    expect(prompt).toMatch(new RegExp(`<notes>\\n- The user wrote directly in the thread: “Export bauen” \\(${t.id}\\) – Nimm Semikolon als Trenner\\.\\n</notes>`))
     expect(prompt).not.toContain('Geheimes Detail')
     expect(prompt).not.toContain('Baue den CSV-Export') // schon im vorigen Zug abgeholt (hier aus dem Test genommen)
     expect(peekCoordinatorNotes(p.id)).toEqual([])
@@ -237,7 +237,7 @@ describe('Direkt im Thread geschrieben → Koordinator weiß es beim nächsten Z
     await waitForThreadIdle(t.id)
     const notes = peekCoordinatorNotes(p.id)
     expect(notes).toHaveLength(1)
-    expect(notes[0]).toBe(`Der Nutzer hat direkt im Thread geschrieben: „Bilder“ (${t.id}) – Schau dir das an`)
+    expect(notes[0]).toBe(`The user wrote directly in the thread: “Bilder” (${t.id}) – Schau dir das an`)
   })
 })
 

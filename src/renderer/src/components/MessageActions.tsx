@@ -3,6 +3,7 @@
 // unter der Nachricht, gespeichert an der Nachricht selbst (ziehen beim Gerätewechsel mit); Klick auf die eigene nimmt
 // sie zurück, der Hinweis zeigt, von wem sie ist. Harness und Koordinator reagieren über das Werkzeug message_react.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { t } from '@shared/i18n'
 import { Check, Copy, CornerUpLeft, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Search, SmilePlus, Trash2 } from 'lucide-react'
 import { reactionsOf } from '@shared/reactions'
 import type { Message, MessageReaction } from '@shared/types'
@@ -61,19 +62,19 @@ const EMOJIS: [string, string][] = [
 
 /** „In neuem Thread fortsetzen“: neuer Thread mit der Antwort als Ausgangspunkt (der Router wählt die Harness). */
 export async function continueInNewThread(projectId: string, content: string): Promise<{ id: string; title: string } | null> {
-  const first = plainText(content).split('\n').find((l) => l.trim()) ?? 'Fortsetzung'
+  const first = plainText(content).split('\n').find((l) => l.trim()) ?? t('Continuation')
   const title = first.length > 60 ? `${first.slice(0, 57).trimEnd()}…` : first
   try {
-    const t = await invoke('threads.start', { projectId, title, prompt: `Mach hier weiter. Ausgangspunkt ist diese Antwort:\n\n${content}` })
-    return { id: t.id, title: t.title }
+    const started = await invoke('threads.start', { projectId, title, prompt: t('Continue from here. The starting point is this answer:\n\n{content}', { content }) })
+    return { id: started.id, title: started.title }
   } catch (err) {
-    toast.error((err as Error).message || 'Thread ließ sich nicht starten')
+    toast.error((err as Error).message || t('Thread couldn’t be started'))
     return null
   }
 }
 
 const react = (messageId: string, emoji: string) =>
-  invoke('messages.react', messageId, emoji).catch((err: Error) => toast.error(friendlyError(err) || 'Reaktion nicht möglich'))
+  invoke('messages.react', messageId, emoji).catch((err: Error) => toast.error(friendlyError(err) || t('Reaction not possible')))
 
 /** Reiner Text aus Markdown (für „Kopieren“); „Als Markdown kopieren“ nimmt den Rohtext. */
 export function plainText(md: string): string {
@@ -97,11 +98,11 @@ function EmojiPicker({ anchor, onPick, onClose, ignore }: { anchor: DOMRect; onP
     return s ? EMOJIS.filter(([, k]) => k.includes(s)).map(([e]) => e) : EMOJIS.map(([e]) => e).filter((e) => !FREQUENT.includes(e))
   }, [q])
   return (
-    <Popover anchor={{ rect: anchor }} onClose={onClose} ignoreRefs={[ignore]} placement="top-end" label="Reaktion wählen" className="w-[272px] p-2">
+    <Popover anchor={{ rect: anchor }} onClose={onClose} ignoreRefs={[ignore]} placement="top-end" label={t('Choose reaction')} className="w-[272px] p-2">
       {!q && (
         <div className="mb-1.5 flex gap-0.5 border-b border-line pb-1.5">
           {FREQUENT.map((e) => (
-            <button key={e} aria-label={`Reaktion ${e}`} onClick={() => onPick(e)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[17px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none">
+            <button key={e} aria-label={t('Reaction {emoji}', { emoji: e })} onClick={() => onPick(e)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[17px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none">
               {e}
             </button>
           ))}
@@ -116,18 +117,18 @@ function EmojiPicker({ anchor, onPick, onClose, ignore }: { anchor: DOMRect; onP
           onKeyDown={(e) => {
             if (e.key === 'Enter' && list[0]) onPick(list[0])
           }}
-          placeholder="Emoji suchen"
-          aria-label="Emoji suchen"
+          placeholder={t('Search emoji')}
+          aria-label={t('Search emoji')}
           className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint"
         />
       </label>
       <div className="grid max-h-[168px] grid-cols-8 gap-0.5 overflow-y-auto">
         {list.map((e) => (
-          <button key={e} aria-label={`Reaktion ${e}`} onClick={() => onPick(e)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[17px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none">
+          <button key={e} aria-label={t('Reaction {emoji}', { emoji: e })} onClick={() => onPick(e)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[17px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none">
             {e}
           </button>
         ))}
-        {list.length === 0 && <span className="col-span-8 px-1 py-2 text-[12.5px] text-faint">Nichts gefunden</span>}
+        {list.length === 0 && <span className="col-span-8 px-1 py-2 text-[12.5px] text-faint">{t('Nothing found')}</span>}
       </div>
     </Popover>
   )
@@ -148,14 +149,14 @@ function ReactionPills({ m, align, locked, onAdd }: { m: Message; align: 'start'
     <div className={cx('flex flex-wrap items-center gap-1', align === 'end' && 'justify-end')}>
       {groups.map(([emoji, list]) => {
         const mine = list.some((r) => r.by === 'user')
-        const who = list.map((r) => (r.by === 'user' ? 'Du' : (r.name ?? 'Agent'))).join(', ')
+        const who = list.map((r) => (r.by === 'user' ? t('You') : r.name === 'Koordinator' /* COORDINATOR_REACTOR, stored */ ? t('Coordinator') : (r.name ?? t('Agent')))).join(', ')
         return (
           <button
             key={emoji}
             aria-pressed={mine}
             disabled={locked}
-            title={locked ? who : `${who}${mine ? ' – klicken nimmt deine Reaktion zurück' : ' – klicken reagiert ebenfalls'}`}
-            aria-label={`Reaktion ${emoji} von ${who}`}
+            title={locked ? who : mine ? t('{who} – click to remove your reaction', { who }) : t('{who} – click to react too', { who })}
+            aria-label={t('Reaction {emoji} from {who}', { emoji, who })}
             onClick={() => void react(m.id, emoji)}
             className={cx(
               'flex h-6 items-center gap-1 rounded-full border px-2 text-[12px] transition-colors disabled:cursor-default',
@@ -168,7 +169,7 @@ function ReactionPills({ m, align, locked, onAdd }: { m: Message; align: 'start'
         )
       })}
       {!locked && (
-        <button aria-label="Reaktion hinzufügen" title="Reaktion hinzufügen" onClick={(e) => onAdd(e.currentTarget)} className="flex h-6 w-6 items-center justify-center rounded-full text-faint hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:outline-none">
+        <button aria-label={t('Add reaction')} title={t('Add reaction')} onClick={(e) => onAdd(e.currentTarget)} className="flex h-6 w-6 items-center justify-center rounded-full text-faint hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:outline-none">
           <SmilePlus size={13} />
         </button>
       )}
@@ -217,23 +218,23 @@ export function MessageShell({
   const copy = (value: string, done = true) => {
     void navigator.clipboard.writeText(value).then(
       () => {
-        if (!done) return toast.success('Als Markdown kopiert')
+        if (!done) return toast.success(t('Copied as Markdown'))
         setCopied(true)
         setTimeout(() => setCopied(false), 1400)
       },
-      () => toast.error('Kopieren nicht möglich')
+      () => toast.error(t('Copying not possible'))
     )
   }
   const openPicker = (el: HTMLElement) => setPicker((p) => (p ? null : { rect: el.getBoundingClientRect(), from: el }))
   const more: MenuEntry[] = [
-    ...(onRetry && !locked ? [{ label: 'Erneut versuchen', icon: <RotateCcw size={14} />, onSelect: onRetry }] : []),
-    ...(markdown ? [{ label: 'Als Markdown kopieren', icon: <Copy size={14} />, onSelect: () => copy(text, false) }] : []),
-    ...(onContinue && !locked ? [{ label: 'In neuem Thread fortsetzen', icon: <MessageSquarePlus size={14} />, onSelect: onContinue }] : [])
+    ...(onRetry && !locked ? [{ label: t('Try again'), icon: <RotateCcw size={14} />, onSelect: onRetry }] : []),
+    ...(markdown ? [{ label: t('Copy as Markdown'), icon: <Copy size={14} />, onSelect: () => copy(text, false) }] : []),
+    ...(onContinue && !locked ? [{ label: t('Continue in new thread'), icon: <MessageSquarePlus size={14} />, onSelect: onContinue }] : [])
   ]
   // Eigene Nachrichten lassen sich löschen (der Hauptprozess prüft Rolle und Sperren noch einmal)
   if (m.role === 'user' && !locked && m.meta.streaming !== true) {
     if (more.length) more.push({ kind: 'separator' })
-    more.push({ label: 'Löschen', icon: <Trash2 size={14} />, danger: true, onSelect: () => void deleteMessage(m) })
+    more.push({ label: t('Delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void deleteMessage(m) })
   }
   // Leiste bleibt sichtbar, solange die Emoji-Auswahl oder das Menü offen ist
   const pinned = !!picker || menuOpen
@@ -265,7 +266,7 @@ export function MessageShell({
       <ReactionPills m={m} align={align} locked={locked} onAdd={openPicker} />
       <div
         role="toolbar"
-        aria-label="Nachrichtenaktionen"
+        aria-label={t('Message actions')}
         className={cx(
           'absolute -top-4 right-1 z-10 flex h-7 items-center gap-px rounded-lg border border-line bg-raised px-0.5 shadow-pop transition-opacity',
           pinned ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
@@ -278,25 +279,25 @@ export function MessageShell({
           </span>
         )}
         {!locked && (
-          <button aria-label="Reaktion hinzufügen" title="Reaktion hinzufügen" aria-expanded={!!picker} onClick={(e) => openPicker(e.currentTarget)} className={ICON_BTN}>
+          <button aria-label={t('Add reaction')} title={t('Add reaction')} aria-expanded={!!picker} onClick={(e) => openPicker(e.currentTarget)} className={ICON_BTN}>
             <SmilePlus size={14} />
           </button>
         )}
         {onReply && !locked && (
-          <button aria-label="Antworten" title="Antworten" onClick={onReply} className={ICON_BTN}>
+          <button aria-label={t('Reply')} title={t('Reply')} onClick={onReply} className={ICON_BTN}>
             <CornerUpLeft size={14} />
           </button>
         )}
-        <button aria-label={copied ? 'Kopiert' : 'Kopieren'} title={copied ? 'Kopiert' : 'Kopieren'} onClick={() => copy(markdown ? plainText(text) : text)} className={ICON_BTN}>
+        <button aria-label={copied ? t('Copied') : t('Copy')} title={copied ? t('Copied') : t('Copy')} onClick={() => copy(markdown ? plainText(text) : text)} className={ICON_BTN}>
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </button>
         {startEdit && !locked && (
-          <button aria-label="Bearbeiten" title="Bearbeiten" onClick={startEdit} className={ICON_BTN}>
+          <button aria-label={t('Edit')} title={t('Edit')} onClick={startEdit} className={ICON_BTN}>
             <Pencil size={14} />
           </button>
         )}
         {more.length > 0 && (
-          <MenuButton items={more} label="Mehr" placement="bottom-end" onOpenChange={setMenuOpen} className={ICON_BTN}>
+          <MenuButton items={more} label={t('More')} placement="bottom-end" onOpenChange={setMenuOpen} className={ICON_BTN}>
             <MoreHorizontal size={14} />
           </MenuButton>
         )}
@@ -348,7 +349,7 @@ function InlineEditor({ initial, onCancel, onSave }: { initial: string; onCancel
     <div className="flex w-full max-w-[640px] flex-col items-end gap-2">
       <textarea
         ref={ref}
-        aria-label="Nachricht bearbeiten"
+        aria-label={t('Edit message')}
         value={value}
         rows={1}
         onChange={(e) => setValue(e.target.value)}
@@ -365,7 +366,7 @@ function InlineEditor({ initial, onCancel, onSave }: { initial: string; onCancel
       />
       <div className="flex items-center gap-1.5">
         <button type="button" onClick={onCancel} className="h-7 rounded-lg bg-hover px-3 text-[13px] text-ink hover:bg-active">
-          Abbrechen
+          {t('Cancel')}
         </button>
         <button
           type="button"
@@ -373,7 +374,7 @@ function InlineEditor({ initial, onCancel, onSave }: { initial: string; onCancel
           onClick={() => void save()}
           className="h-7 rounded-lg bg-ink px-3 text-[13px] text-surface hover:opacity-90 disabled:opacity-40"
         >
-          Speichern
+          {t('Save')}
         </button>
       </div>
     </div>
@@ -382,9 +383,9 @@ function InlineEditor({ initial, onCancel, onSave }: { initial: string; onCancel
 
 /** Eigene Nachricht nach Rückfrage löschen. */
 async function deleteMessage(m: Message): Promise<void> {
-  const ok = await confirmDialog('Die Nachricht verschwindet aus dem Verlauf. Was der Agent schon gelesen hat, weiß er weiterhin.', {
-    title: 'Nachricht löschen?',
-    confirmLabel: 'Löschen',
+  const ok = await confirmDialog(t('The message disappears from the history. Whatever the agent has already read, it still knows.'), {
+    title: t('Delete message?'),
+    confirmLabel: t('Delete'),
     danger: true
   })
   if (!ok) return

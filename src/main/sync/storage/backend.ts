@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { checkTestDiskFull } from '../disk'
+import { t } from '@shared/i18n'
 
 export interface StoreEntry {
   /** Datei- oder Ordnername (Ordner enden auf „/“) */
@@ -35,7 +36,7 @@ const SEGMENT_RE = /^[^/\\\x00-\x1f]{1,200}$/
 export function checkKey(key: string, allowEmpty = false): void {
   if (allowEmpty && key === '') return
   const parts = key.replace(/\/$/, '').split('/')
-  if (!parts.length || parts.some((p) => !SEGMENT_RE.test(p) || p === '.' || p === '..')) throw new Error('Ungültiger Speicher-Pfad')
+  if (!parts.length || parts.some((p) => !SEGMENT_RE.test(p) || p === '.' || p === '..')) throw new Error(t('Invalid storage path'))
 }
 
 /** Fehler, nach denen eine Datei als „noch nicht da“ gilt (Cloud-Ordner lädt nach, Netzlaufwerk hakt) */

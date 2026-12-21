@@ -17,6 +17,7 @@ import { getCtx, getRepo } from '../context'
 import { childPathEnv } from '../harness/util'
 import { git } from '../review/git'
 import { displayTitle } from '@shared/notice-text'
+import { t, tn } from '@shared/i18n'
 
 const real = (p: string): string => {
   try {
@@ -81,20 +82,20 @@ export async function inspectWorktree(dir: string, threads: Thread[], projectPat
   const owner = threads.find((t) => t.worktreePath && inside(real(t.worktreePath), realDir)) ?? null
   const byId = threads.find((t) => t.id === name) ?? null
   const base = { path: dir, name, threadId: (owner ?? byId)?.id ?? null, threadTitle: (owner ?? byId) ? displayTitle((owner ?? byId)!.title) : null }
-  if (owner) return { ...base, inUse: true, branch: owner.branch, removable: false, reason: 'Wird vom Thread genutzt.' }
+  if (owner) return { ...base, inUse: true, branch: owner.branch, removable: false, reason: t('Used by the thread.') }
   const no = (reason: string, branch: string | null = null) => ({ ...base, inUse: false, branch, removable: false, reason })
-  if (!existsSync(join(dir, '.git'))) return no('Kein Git-Worktree – wird nicht angefasst.')
-  if (inside(real(projectPath), realDir) || inside(realDir, real(projectPath))) return no('Überschneidet sich mit dem Projektordner – wird nie angefasst.')
+  if (!existsSync(join(dir, '.git'))) return no(t('Not a Git worktree – left alone.'))
+  if (inside(real(projectPath), realDir) || inside(realDir, real(projectPath))) return no(t('Overlaps with the project folder – never touched.'))
   const reg = await registeredWorktrees(dir)
-  if (!reg) return no('git kennt den Ordner nicht – wird nicht angefasst.')
-  if (reg.main === realDir || !reg.others.has(realDir)) return no('Nicht als Neben-Worktree registriert – wird nicht angefasst.')
+  if (!reg) return no(t('git does not know the folder – left alone.'))
+  if (reg.main === realDir || !reg.others.has(realDir)) return no(t('Not registered as a linked worktree – left alone.'))
   const branch = reg.others.get(realDir) ?? null
-  if (!branch || !branch.startsWith('leitstand/')) return no('Kein eigener leitstand/*-Branch – wird nicht angefasst.', branch)
+  if (!branch || !branch.startsWith('leitstand/')) return no(t('Not an own leitstand/* branch – left alone.'), branch)
   const status = await git(dir, ['status', '--porcelain', '--untracked-files=all'])
-  if (!status.ok) return no('Zustand ließ sich nicht prüfen.', branch)
+  if (!status.ok) return no(t('Could not check the state.'), branch)
   const dirty = status.out.split('\n').filter((l) => l.trim()).length
-  if (dirty) return no(`${dirty} ungesicherte ${dirty === 1 ? 'Änderung' : 'Änderungen'} – bleibt.`, branch)
-  return { ...base, inUse: false, branch, removable: true, reason: `Verwaist, keine ungesicherten Änderungen. Branch ${branch} bleibt erhalten.`, repoMain: reg.main ?? undefined }
+  if (dirty) return no(tn(dirty, '{count} unsaved change – stays.', '{count} unsaved changes – stays.'), branch)
+  return { ...base, inUse: false, branch, removable: true, reason: t('Orphaned, no unsaved changes. Branch {branch} is kept.', { branch }), repoMain: reg.main ?? undefined }
 }
 
 function worktreeDirs(projectId: string): string[] {
@@ -121,7 +122,7 @@ function allThreads(): Thread[] {
 export async function projectStorage(projectId: string): Promise<ProjectStorage> {
   const repo = getRepo()
   const project = repo.getProject(projectId)
-  if (!project) throw new Error('Projekt nicht gefunden')
+  if (!project) throw new Error(t('Project not found'))
   const dataDir = getCtx().dataDir
   const artifactsRoot = join(dataDir, 'artifacts')
   const ownArtifacts = join(artifactsRoot, projectId)
@@ -169,18 +170,18 @@ export async function projectStorage(projectId: string): Promise<ProjectStorage>
   worktrees.sort((a, b) => Number(a.inUse) - Number(b.inUse) || b.bytes - a.bytes)
 
   const entries: StorageEntry[] = [
-    { key: 'worktrees', label: 'Worktrees', bytes: sizes.get(wtRoot) ?? 0, detail: `${dirs.length} ${dirs.length === 1 ? 'Ordner' : 'Ordner'} unter worktrees/` },
+    { key: 'worktrees', label: 'Worktrees', bytes: sizes.get(wtRoot) ?? 0, detail: tn(dirs.length, '{count} folder in worktrees/', '{count} folders in worktrees/') },
     {
       key: 'artifacts',
-      label: 'Artefakte',
+      label: t('Artifacts'),
       bytes: (sizes.get(ownArtifacts) ?? 0) + outsideBytes,
-      detail: `${arts.length} ${arts.length === 1 ? 'Artefakt' : 'Artefakte'}${outside.size ? `, ${outside.size} Datei(en) aus anderen Projektordnern` : ''}`
+      detail: `${tn(arts.length, '{count} artifact', '{count} artifacts')}${outside.size ? `, ${t('{count} file(s) from other project folders', { count: outside.size })}` : ''}`
     },
-    { key: 'thumbs', label: 'Vorschaubilder', bytes: thumbs, detail: `${thumbFiles.length} im Cache (werden bei Bedarf neu erzeugt)` },
-    { key: 'history', label: 'Verlauf & Logs', bytes: msgBytes + evBytes, detail: 'Nachrichten und Ereignisse in der Datenbank (Textmenge)' }
+    { key: 'thumbs', label: t('Thumbnails'), bytes: thumbs, detail: t('{count} in the cache (recreated when needed)', { count: thumbFiles.length }) },
+    { key: 'history', label: t('History & logs'), bytes: msgBytes + evBytes, detail: t('Messages and events in the database (amount of text)') }
   ]
   const handoffBytes = sizes.get(handoffDir) ?? 0
-  if (handoffBytes) entries.push({ key: 'handoff', label: 'Gerätewechsel', bytes: handoffBytes, detail: 'Zwischenstand eines eingehenden Gerätewechsels' })
+  if (handoffBytes) entries.push({ key: 'handoff', label: t('Device handoff'), bytes: handoffBytes, detail: t('Intermediate state of an incoming device handoff') })
   return { projectId, entries, total: entries.reduce((s, e) => s + e.bytes, 0), worktrees, computedAt: new Date().toISOString() }
 }
 
@@ -188,7 +189,7 @@ export async function projectStorage(projectId: string): Promise<ProjectStorage>
 export async function cleanWorktrees(projectId: string, paths: string[]): Promise<WorktreeCleanResult> {
   const repo = getRepo()
   const project = repo.getProject(projectId)
-  if (!project) throw new Error('Projekt nicht gefunden')
+  if (!project) throw new Error(t('Project not found'))
   const allowed = new Map(worktreeDirs(projectId).map((d) => [real(d), d]))
   const threads = allThreads()
   const removed: string[] = []
@@ -196,7 +197,7 @@ export async function cleanWorktrees(projectId: string, paths: string[]): Promis
   for (const p of Array.isArray(paths) ? paths : []) {
     const dir = typeof p === 'string' ? allowed.get(real(p)) : undefined
     if (!dir) {
-      skipped.push({ path: String(p), reason: 'Kein Worktree-Ordner dieses Projekts.' })
+      skipped.push({ path: String(p), reason: t('Not a worktree folder of this project.') })
       continue
     }
     const info = await inspectWorktree(dir, threads, project.path)

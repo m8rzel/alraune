@@ -2,39 +2,40 @@
 import type { Project, RoutingRule } from '@/api/contract'
 import { DataState, DetailRow, MacSwitch, SettingsPage, useSelectedMacData } from '@/components/SettingsPage'
 import { Group, HarnessBadge, Tag, Txt } from '@/components/ui'
+import { t } from '@/i18n'
 import { effortLabel, harnessMeta } from '@/lib/format'
 import { useTheme } from '@/theme'
 
-// Wie TASK_KIND_LABELS im Desktop (src/shared/types.ts)
+// Wie TASK_KIND_LABELS im Desktop (src/shared/types.ts); English source text for t()
 const TASK_KIND_LABELS: Record<string, string> = {
-  code: 'Code und PRs',
-  research: 'Recherche',
+  code: 'Code and PRs',
+  research: 'Research',
   review: 'Review',
-  writing: 'Texte',
-  data: 'Daten auf dem Gerät',
+  writing: 'Writing',
+  data: 'Data on the device',
   design: 'Design',
-  ops: 'Betrieb und Deploy',
-  other: 'Sonstiges',
+  ops: 'Ops and deploy',
+  other: 'Other',
 }
-const kindLabel = (k: string) => TASK_KIND_LABELS[k] ?? k
+const kindLabel = (k: string) => (TASK_KIND_LABELS[k] ? t(TASK_KIND_LABELS[k]) : k)
 
 export default function RoutingScreen() {
   const { c } = useTheme()
   const d = useSelectedMacData<{ rules: RoutingRule[]; projects: Project[] }>(
     'routing',
-    async (t) => {
-      const [rules, projects] = await Promise.all([t.call('routing.rules'), t.call('projects.list').catch(() => [] as Project[])])
+    async (tp) => {
+      const [rules, projects] = await Promise.all([tp.call('routing.rules'), tp.call('projects.list').catch(() => [] as Project[])])
       return { rules, projects }
     },
     (e) => e.type === 'projects.changed'
   )
   const rules = d.data?.rules ?? []
-  const projectName = (id: string | null) => (id ? (d.data?.projects.find((p) => p.id === id)?.name ?? 'Projekt') : 'Alle Projekte')
+  const projectName = (id: string | null) => (id ? (d.data?.projects.find((p) => p.id === id)?.name ?? t('Project')) : t('All projects'))
 
   return (
     <SettingsPage title="Routing" subtitle={d.conn?.mac.name}>
       <MacSwitch conns={d.conns} value={d.macId} onChange={d.setMacId} />
-      <DataState loading={d.loading} error={d.error} hasData={!!d.data} empty={!rules.length} emptyText="Keine Routing-Regeln. Der Koordinator wählt das Harness dann selbst." onRetry={() => void d.reload()} offline={d.conn?.state === 'offline'} />
+      <DataState loading={d.loading} error={d.error} hasData={!!d.data} empty={!rules.length} emptyText={t('No routing rules. The coordinator then picks the harness itself.')} onRetry={() => void d.reload()} offline={d.conn?.state === 'offline'} />
       {rules.length ? (
         <Group>
           {rules.map((r, i) => (
@@ -44,11 +45,11 @@ export default function RoutingScreen() {
               left={<HarnessBadge harness={r.harness} />}
               title={r.label ?? kindLabel(r.taskKind)}
               meta={[r.label ? kindLabel(r.taskKind) : null, projectName(r.projectId)].filter(Boolean).join(' · ')}
-              description={[harnessMeta(r.harness).label, r.model ?? 'Standardmodell', r.effort ? `Aufwand ${effortLabel(r.effort)}` : null].filter(Boolean).join(' · ')}
+              description={[harnessMeta(r.harness).label, r.model ?? t('Default model'), r.effort ? t('Effort {effort}', { effort: effortLabel(r.effort) }) : null].filter(Boolean).join(' · ')}
               tags={
                 <>
-                  {r.enabled ? <Tag variant="ok">aktiv</Tag> : <Tag>aus</Tag>}
-                  <Tag>{`${r.appliedCount}× angewendet`}</Tag>
+                  {r.enabled ? <Tag variant="ok">{t('active')}</Tag> : <Tag>{t('off')}</Tag>}
+                  <Tag>{t('applied {count}×', { count: r.appliedCount })}</Tag>
                 </>
               }
             />
@@ -56,7 +57,7 @@ export default function RoutingScreen() {
         </Group>
       ) : null}
       <Txt size={12.5} color={c.muted}>
-        Regeln legst du am Mac an und änderst sie dort.
+        {t('You create and change rules on the Mac.')}
       </Txt>
     </SettingsPage>
   )

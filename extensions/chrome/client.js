@@ -1,4 +1,11 @@
 // Verbindung der Seitenleiste/des Popups zum Hintergrund (background.js).
+
+/** Static texts of the page (elements with a data-i18n message key) and its lang attribute from chrome.i18n. */
+export function localizePage() {
+  document.documentElement.lang = String(chrome.i18n.getMessage('@@ui_locale') || 'en').startsWith('de') ? 'de' : 'en'
+  for (const n of document.querySelectorAll('[data-i18n]')) n.textContent = chrome.i18n.getMessage(n.dataset.i18n) || n.textContent
+}
+
 export function connectUi(onState) {
   let port = null
   let n = 0
@@ -15,7 +22,7 @@ export function connectUi(onState) {
     // Hintergrund wurde neu gestartet: wieder verbinden
     port.onDisconnect.addListener(() => {
       // offene Anfragen nicht hängen lassen (sonst bleibt z. B. ein Stopp-Knopf gesperrt)
-      for (const done of waiting.values()) done({ ok: false, error: 'Verbindung zur Erweiterung unterbrochen' })
+      for (const done of waiting.values()) done({ ok: false, error: chrome.i18n.getMessage('extensionConnectionLost') })
       waiting.clear()
       setTimeout(open, 500)
     })

@@ -1,8 +1,8 @@
-// Baut das macOS-App-Icon aus dem Zeichen K1 (Pfade aus src/shared/brand.ts; Quelle build/brand/konrad-k1.svg).
+// Builds the macOS app icon from the K1 mark (paths from src/shared/brand.ts; source build/brand/konrad-k1.svg).
 // Aufruf: npx electron scripts/make-icon.cjs  → build/icon.icns, build/icon.png (1024), build/brand/*.png
-// Kachel nach macOS-Raster: 824 px Fläche auf 1024 px, Eckenradius 27/120 der Kachel, leichter Schatten.
-// Dunkel (Standard): Fläche #111113, Knoten weiß, auf 0.6 um die Mitte skaliert. Hell: weiße Fläche, Knoten #111113, 0.66.
-// Bei 16 px (0.82) und 32 px (0.7) wird der Knoten optisch größer gezogen, damit er lesbar bleibt.
+// Tile following the macOS grid: 824 px tile on 1024 px, corner radius 27/120 of the tile, subtle shadow.
+// Dark (default): tile #111113, knot white, scaled to 0.6 around the center. Light: white tile, knot #111113, 0.66.
+// At 16 px (0.82) and 32 px (0.7) the knot is optically enlarged so it stays legible.
 const { app, BrowserWindow } = require('electron')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
@@ -13,7 +13,7 @@ const brand = fs.readFileSync(path.join(root, 'src/shared/brand.ts'), 'utf8')
 const list = (name) => [...brand.split(`export const ${name}`)[1].split('= [')[1].split(']')[0].matchAll(/'([^']+)'/g)].map((m) => m[1])
 const [loop, ...gaps] = list('MARK_PATHS')
 const over = list('MARK_OVER_INK')
-if (gaps.length !== 3 || over.length !== 3) throw new Error('Pfade in brand.ts nicht gefunden')
+if (gaps.length !== 3 || over.length !== 3) throw new Error('Paths not found in brand.ts')
 const INK = '#111113'
 
 function knot(ink, halo) {
@@ -21,7 +21,7 @@ function knot(ink, halo) {
   return [line(loop, ink, 11, false), ...gaps.map((d) => line(d, halo, 20, true)), ...over.map((d) => line(d, ink, 11, true))].join('')
 }
 
-/** Icon-SVG auf 1024er-Fläche. */
+/** Icon SVG on a 1024 canvas. */
 function iconSvg({ dark = true, scale = dark ? 0.6 : 0.66, shadow = true } = {}) {
   const tile = dark ? INK : '#FFFFFF'
   const ink = dark ? '#FFFFFF' : INK

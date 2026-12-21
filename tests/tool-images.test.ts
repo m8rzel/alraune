@@ -193,11 +193,11 @@ describe('Bilder speichern', () => {
 
   it('lehnt SVG, falschen Inhalt, kaputtes Base64 und leere Bilder ab', () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64')
-    expect(decodeToolImage({ mediaType: 'image/svg+xml', data: svg })).toEqual({ error: expect.stringContaining('nicht erlaubt') })
-    expect(decodeToolImage({ mediaType: 'image/png', data: svg })).toEqual({ error: 'kein PNG/JPEG/GIF/WebP' })
-    expect(decodeToolImage({ mediaType: 'text/html', data: PNG })).toEqual({ error: expect.stringContaining('nicht erlaubt') })
-    expect(decodeToolImage({ mediaType: 'image/png', data: 'ab$c' })).toEqual({ error: 'kein gültiges Base64' })
-    expect(decodeToolImage({ mediaType: 'image/png', data: '' })).toEqual({ error: 'leeres Bild' })
+    expect(decodeToolImage({ mediaType: 'image/svg+xml', data: svg })).toEqual({ error: expect.stringContaining('not allowed') })
+    expect(decodeToolImage({ mediaType: 'image/png', data: svg })).toEqual({ error: 'not a PNG/JPEG/GIF/WebP' })
+    expect(decodeToolImage({ mediaType: 'text/html', data: PNG })).toEqual({ error: expect.stringContaining('not allowed') })
+    expect(decodeToolImage({ mediaType: 'image/png', data: 'ab$c' })).toEqual({ error: 'not valid Base64' })
+    expect(decodeToolImage({ mediaType: 'image/png', data: '' })).toEqual({ error: 'empty image' })
     const d = dir()
     const r = saveToolImages(d, 't', [{ mediaType: 'image/png', data: svg }])
     expect(r.files).toEqual([])
@@ -209,7 +209,7 @@ describe('Bilder speichern', () => {
     Buffer.from(PNG, 'base64').copy(big)
     const r = saveToolImages(dir(), 't', [{ mediaType: 'image/png', data: big.toString('base64') }])
     expect(r.files).toEqual([])
-    expect(r.rejected).toEqual(['Bild zu groß'])
+    expect(r.rejected).toEqual(['image too large'])
     // knapp unter der Grenze geht
     const ok = Buffer.alloc(TOOL_IMAGE_MAX_BYTES - 16)
     Buffer.from(PNG, 'base64').copy(ok)
@@ -220,6 +220,6 @@ describe('Bilder speichern', () => {
     const many = Array.from({ length: 12 }, () => ({ mediaType: 'image/png', data: PNG }))
     const r = saveToolImages(dir(), 't', many)
     expect(r.files).toHaveLength(8)
-    expect(r.rejected).toEqual(['4 weitere Bilder ausgelassen'])
+    expect(r.rejected).toEqual(['4 more images skipped'])
   })
 })

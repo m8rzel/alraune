@@ -1,6 +1,7 @@
 // git-Aufrufe für Diff, Übernehmen und Verwerfen: immer execFile mit Argument-Array, nie eine Shell.
 import { execFile } from 'node:child_process'
 import { childPathEnv } from '../harness/util'
+import { t } from '@shared/i18n'
 
 export interface GitResult {
   ok: boolean
@@ -35,7 +36,7 @@ export function git(cwd: string, args: string[], env?: Record<string, string>, t
 /** Wie git(), wirft aber mit deutscher Meldung bei Fehler und liefert stdout ohne Zeilenende. */
 export async function gitOut(cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
   const r = await git(cwd, args, env)
-  if (!r.ok) throw new Error(`git ${args[0]} fehlgeschlagen: ${r.err.split('\n')[0] || 'unbekannter Fehler'}`)
+  if (!r.ok) throw new Error(t('git {command} failed: {error}', { command: args[0], error: r.err.split('\n')[0] || t('unknown error') }))
   return r.out.replace(/\n$/, '')
 }
 
@@ -70,6 +71,6 @@ export const LOCAL_GIT: GitHost = { location: null, run: git }
 /** Wie gitOut, aber am gegebenen Ort. */
 export async function gitOutAt(host: GitHost, cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
   const r = await host.run(cwd, args, env)
-  if (!r.ok) throw new Error(`git ${args[0]} fehlgeschlagen: ${r.err.split('\n')[0] || 'unbekannter Fehler'}`)
+  if (!r.ok) throw new Error(t('git {command} failed: {error}', { command: args[0], error: r.err.split('\n')[0] || t('unknown error') }))
   return r.out.replace(/\n$/, '')
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Artifact, Project, Thread } from '@shared/types'
 import { invoke, onUiEvent } from './api'
 import { ld } from './format'
+import { t } from '@shared/i18n'
 
 export interface ArtifactRow extends Artifact {
   project: Project | undefined
@@ -42,10 +43,35 @@ export function useAllArtifacts(projects: Project[]): { rows: ArtifactRow[]; loa
   return { rows, loaded, missing }
 }
 
+// Labels are getters so they follow the app language (t() must not run at import time).
 export const KIND_TINT: Record<Artifact['kind'], { tint: string; ink: string; label: string }> = {
   html: { tint: 'var(--c-hover)', ink: 'var(--c-ink)', label: 'HTML' },
-  markdown: { tint: ld('#EEF2FB', 'rgba(138,168,240,0.14)'), ink: ld('#3559B8', '#9DB6F2'), label: 'Docs' },
-  image: { tint: ld('#E3F1EA', 'rgba(124,195,154,0.14)'), ink: ld('#2E6B4C', '#8FD0AB'), label: 'Bild' },
-  file: { tint: ld('#FBEAE8', 'rgba(229,134,122,0.14)'), ink: ld('#A33A31', '#E5867A'), label: 'Datei' },
-  link: { tint: ld('#EDEBF7', 'rgba(167,150,240,0.14)'), ink: ld('#5B46C2', '#B5A8F2'), label: 'Link' }
+  markdown: {
+    tint: ld('#EEF2FB', 'rgba(138,168,240,0.14)'),
+    ink: ld('#3559B8', '#9DB6F2'),
+    get label() {
+      return t('Docs')
+    }
+  },
+  image: {
+    tint: ld('#E3F1EA', 'rgba(124,195,154,0.14)'),
+    ink: ld('#2E6B4C', '#8FD0AB'),
+    get label() {
+      return t('Image')
+    }
+  },
+  file: {
+    tint: ld('#FBEAE8', 'rgba(229,134,122,0.14)'),
+    ink: ld('#A33A31', '#E5867A'),
+    get label() {
+      return t('File', undefined, 'kind')
+    }
+  },
+  link: {
+    tint: ld('#EDEBF7', 'rgba(167,150,240,0.14)'),
+    ink: ld('#5B46C2', '#B5A8F2'),
+    get label() {
+      return t('Link')
+    }
+  }
 }

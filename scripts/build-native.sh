@@ -1,10 +1,10 @@
 #!/bin/sh
-# Baut den Diktat-Helfer (Swift) nach build/native/leitstand-dictation (arm64, macOS).
-# electron-builder packt ihn als extraResources nach Contents/Resources/bin/.
+# Builds the dictation helper (Swift) into build/native/leitstand-dictation (arm64, macOS).
+# electron-builder packages it as extraResources into Contents/Resources/bin/.
 set -e
 cd "$(dirname "$0")/.."
 if [ "$(uname)" != "Darwin" ]; then
-  echo "build:native: nur unter macOS, übersprungen"
+  echo "build:native: macOS only, skipped"
   exit 0
 fi
 mkdir -p build/native

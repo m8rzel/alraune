@@ -272,7 +272,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const log = zip.get(`bereiche/${a.space}/log/${a.object}.jsonl`)!.toString().trim().split('\n').map((l) => JSON.parse(l))
     expect(log.map((l) => l.body)).toEqual(['a1.eins', 'a1.zwei'])
     expect(zip.get(`bereiche/${a.space}/dateien/${a.blob}.bin`)!.equals(a.blobData)).toBe(true)
-    expect(zip.get('LIESMICH.txt')!.toString()).toContain('Chiffrat')
+    expect(zip.get('README.txt')!.toString()).toContain('ciphertext')
     // nichts von Ben
     const names = [...zip.keys()].join('\n')
     expect(names).not.toContain(b.space)

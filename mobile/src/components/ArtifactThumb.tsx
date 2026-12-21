@@ -6,8 +6,12 @@ import type { Artifact } from '@/api/contract'
 import { useArtifactThumb } from '@/lib/thumbs'
 import { useTheme } from '@/theme'
 import { Txt } from './ui'
+import { t } from '@/i18n'
 
-export const KIND_LABEL: Record<Artifact['kind'], string> = { html: 'Artefakt', markdown: 'Dokument', image: 'Bild', file: 'Datei', link: 'Link' }
+/** English source text; show through kindLabel(). */
+export const KIND_LABEL: Record<Artifact['kind'], string> = { html: 'Artifact', markdown: 'Document', image: 'Image', file: 'File', link: 'Link' }
+
+export const kindLabel = (kind: Artifact['kind']) => t(KIND_LABEL[kind])
 
 /** Mit `uri` (data-URL der Miniatur) das echte Bild, sonst das Symbol je Art. */
 export function ArtifactThumb({ kind, height = 96, uri }: { kind: Artifact['kind']; height?: number; uri?: string | null }) {
@@ -79,7 +83,7 @@ export function ArtifactCard({
           {title}
         </Txt>
         <Txt size={13} color={c.muted} lines={1}>
-          {meta ? `${KIND_LABEL[kind]} · ${meta}` : KIND_LABEL[kind]}
+          {meta ? `${kindLabel(kind)} · ${meta}` : kindLabel(kind)}
         </Txt>
       </View>
     </>
@@ -87,7 +91,7 @@ export function ArtifactCard({
   const base = { borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.pop, overflow: 'hidden' as const }
   if (!onPress) return <View style={base}>{body}</View>
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${title}, ${KIND_LABEL[kind]}, öffnen`} style={({ pressed }) => [base, { opacity: pressed ? 0.75 : 1 }]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t('{title}, {kind}, open', { title, kind: kindLabel(kind) })} style={({ pressed }) => [base, { opacity: pressed ? 0.75 : 1 }]}>
       {body}
     </Pressable>
   )

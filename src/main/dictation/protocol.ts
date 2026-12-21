@@ -1,25 +1,24 @@
 // Ausgabe des Diktat-Helfers (NDJSON auf stdout) lesen und Fehlercodes in deutsche Hinweise übersetzen.
 import type { DictationEvent } from '@shared/api/dictation'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
-const MIC_HINT = `Mikrofon ist für ${PRODUCT_NAME} gesperrt. Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → ${PRODUCT_NAME} erlauben.`
-const SPEECH_HINT = `Spracherkennung ist für ${PRODUCT_NAME} gesperrt. Systemeinstellungen → Datenschutz & Sicherheit → Spracherkennung → ${PRODUCT_NAME} erlauben.`
-
-/** Deutscher Text für einen Fehlercode des Helfers; detail = Meldung des Helfers. */
+/** Text in the app language for a helper error code; detail = message from the helper (English, translated if known). */
 export function dictationErrorText(code: string, detail?: string): string {
+  const own = detail ? t(detail) : ''
   switch (code) {
     case 'mic_denied':
-      return MIC_HINT
+      return t('Microphone access is blocked for {product}. System Settings → Privacy & Security → Microphone → allow {product}.', { product: PRODUCT_NAME })
     case 'speech_denied':
-      return SPEECH_HINT
+      return t('Speech recognition is blocked for {product}. System Settings → Privacy & Security → Speech Recognition → allow {product}.', { product: PRODUCT_NAME })
     case 'unavailable':
-      return detail || 'Die Spracherkennung von macOS ist gerade nicht verfügbar.'
+      return own || t('macOS speech recognition is not available right now.')
     case 'no_input':
-      return 'Kein Mikrofon gefunden.'
+      return t('No microphone found.')
     case 'crashed':
-      return detail || 'Der Diktat-Helfer ist unerwartet beendet worden.'
+      return own || t('The dictation helper quit unexpectedly.')
     default:
-      return detail || 'Diktat fehlgeschlagen.'
+      return own || t('Dictation failed.')
   }
 }
 

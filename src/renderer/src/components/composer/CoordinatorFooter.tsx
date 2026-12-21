@@ -7,6 +7,7 @@ import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { HarnessPicker } from './HarnessPicker'
 import { UsageRing } from './UsageRing'
+import { t } from '@shared/i18n'
 
 export function CoordinatorFooter({ project, disabled }: { project: Project | undefined; disabled?: boolean }) {
   const s = useStore()
@@ -38,14 +39,18 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
         list={harness.data}
         quotas={quotas.data}
         disabled={disabled || !project}
-        note={`Koordinator des Projekts${choice.data?.inherited ? ' · folgt dem Standard aus den Einstellungen' : ''}. Ein Wechsel behält den Chat – der Verlauf geht als Übergabe mit. Threads wählen ihre Harness über das Routing.`}
+        note={
+          choice.data?.inherited
+            ? t('Project coordinator · follows the default from Settings. Switching keeps the chat – the history is handed over. Threads pick their harness via routing.')
+            : t('Project coordinator. Switching keeps the chat – the history is handed over. Threads pick their harness via routing.')
+        }
         allowCustomModel
         onHarness={(next) => {
           if (next === h) return
-          set({ harness: next, model: null, effort: null }, `Koordinator: ${HARNESS_LABELS[next]}`)
+          set({ harness: next, model: null, effort: null }, t('Coordinator: {harness}', { harness: HARNESS_LABELS[next] }))
         }}
-        onModel={(m) => set({ ...cur, model: m }, `Koordinator-Modell: ${m ?? 'Standard'}`)}
-        onEffort={(e) => set({ ...cur, effort: e }, `Koordinator-Aufwand: ${e ?? 'Standard'}`)}
+        onModel={(m) => set({ ...cur, model: m }, t('Coordinator model: {model}', { model: m ?? t('Default') }))}
+        onEffort={(e) => set({ ...cur, effort: e }, t('Coordinator effort: {effort}', { effort: e ?? t('Default') }))}
       />
       <UsageRing harness={h} quota={quotas.data?.find((q) => q.harness === h)} plan={info?.plan} />
     </>

@@ -13,6 +13,7 @@ import { moveTargets, moveThread } from './move-thread'
 import { addPin, listPins, removePin } from './pins'
 import { getNotifyPrefs, setNotifyPrefs } from './notify-prefs'
 import { cleanWorktrees, projectStorage } from './storage'
+import { t } from '@shared/i18n'
 
 async function openDialog(opts: OpenDialogOptions): Promise<string[]> {
   const win = BrowserWindow.getFocusedWindow()
@@ -45,8 +46,8 @@ export function registerProjectToolsIpc(): void {
   handle('projects.pins.remove', (projectId, path) => removePin(projectId, path))
   handle('projects.pins.pick', async (projectId) => {
     const p = getRepo().getProject(projectId)
-    if (!p) throw new Error('Projekt nicht gefunden')
-    const files = await openDialog({ title: 'Datei anheften', defaultPath: p.path, properties: ['openFile', 'openDirectory', 'multiSelections'] })
+    if (!p) throw new Error(t('Project not found'))
+    const files = await openDialog({ title: t('Pin file'), defaultPath: p.path, properties: ['openFile', 'openDirectory', 'multiSelections'] })
     const problems: string[] = []
     for (const f of files) {
       try {
@@ -63,12 +64,12 @@ export function registerProjectToolsIpc(): void {
   handle('projects.cleanWorktrees', (projectId, paths) => cleanWorktrees(projectId, paths))
 
   handle('harness.loginCommand', (id) => {
-    if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
+    if (!isHarnessId(id)) throw new Error(t('Unknown harness'))
     const c = LOGIN_COMMANDS[id]
-    return { harness: id, label: HARNESS_LABELS[id], command: c.command, after: c.after, optional: id === 'opencode' }
+    return { harness: id, label: HARNESS_LABELS[id], command: c.command, after: t(c.after), optional: id === 'opencode' }
   })
   handle('harness.openLoginTerminal', async (id) => {
-    if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
+    if (!isHarnessId(id)) throw new Error(t('Unknown harness'))
     const command = LOGIN_COMMANDS[id].command
     // Nur Terminal öffnen und den Befehl bereitlegen – ausgeführt wird er vom Nutzer selbst.
     clipboard.writeText(command)
@@ -77,14 +78,14 @@ export function registerProjectToolsIpc(): void {
   })
   handle('harness.binaryPaths', () => binaryStates())
   handle('harness.pickBinary', async (id) => {
-    if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
-    const [file] = await openDialog({ title: `Pfad zur ${HARNESS_LABELS[id]} wählen`, defaultPath: process.platform === 'win32' ? homedir() : '/usr/local/bin', properties: ['openFile', 'showHiddenFiles', 'treatPackageAsDirectory'] })
+    if (!isHarnessId(id)) throw new Error(t('Unknown harness'))
+    const [file] = await openDialog({ title: t('Choose path to {harness}', { harness: HARNESS_LABELS[id] }), defaultPath: process.platform === 'win32' ? homedir() : '/usr/local/bin', properties: ['openFile', 'showHiddenFiles', 'treatPackageAsDirectory'] })
     if (!file) return null
     setCustomBinary(id, file)
     return refreshHarnesses()
   })
   handle('harness.resetBinary', async (id) => {
-    if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
+    if (!isHarnessId(id)) throw new Error(t('Unknown harness'))
     setCustomBinary(id, null)
     return refreshHarnesses()
   })

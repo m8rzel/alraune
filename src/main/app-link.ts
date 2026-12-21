@@ -65,7 +65,7 @@ let pending: string | null = null
 export function receiveAppLink(raw: unknown, notify: () => void): boolean {
   const url = parseAppLink(raw)
   if (!url) {
-    console.warn('[app-link] Adresse verworfen (keine gültige Link-Adresse)')
+    console.warn('[app-link] address discarded (not a valid link address)')
     return false
   }
   pending = url

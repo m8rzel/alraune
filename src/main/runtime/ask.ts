@@ -7,6 +7,7 @@ import { getRepo } from '../context'
 import { cachedHarness, getAdapter } from '../harness/registry'
 import type { HarnessRun } from '../harness/types'
 import { harnessPolicyBlock } from '../sync/harness-policy'
+import { t } from '@shared/i18n'
 
 export const ASK_LIMITS = {
   /** Eingabe gesamt (Nachrichten + Systemanweisung), Zeichen */
@@ -25,9 +26,9 @@ export const ASK_LIMITS = {
 const ASK_HARNESSES: HarnessId[] = ['claude-code']
 
 const BASE_SYSTEM = [
-  'Du beantwortest eine Anfrage einer Webseite (Live-Artefakt) für die Person, die sie gerade ansieht.',
-  'Du hast keine Werkzeuge, keinen Dateizugriff und kein Gedächtnis: Alles Nötige steht in der Anfrage.',
-  'Antworte nur mit dem verlangten Inhalt, ohne Vorrede. Verlangt die Seite JSON, antworte nur mit gültigem JSON.'
+  'You answer a request from a web page (live artifact) for the person who is viewing it right now.',
+  'You have no tools, no file access and no memory: everything you need is in the request.',
+  'Reply only with the requested content, without preamble. If the page asks for JSON, reply only with valid JSON.'
 ].join(' ')
 
 export function askAvailability(projectId: string): { harness: HarnessId | null; reason: string | null } {
@@ -35,10 +36,10 @@ export function askAvailability(projectId: string): { harness: HarnessId | null;
     if (!getAdapter(id).sample) continue
     const info = cachedHarness(id)
     if (info && (!info.installed || info.loggedIn === false)) continue
-    if (harnessPolicyBlock(getRepo(), projectId, id)) return { harness: null, reason: 'Die Organisation erlaubt diese Harness in diesem Projekt nicht' }
+    if (harnessPolicyBlock(getRepo(), projectId, id)) return { harness: null, reason: t('Your organization doesn’t allow this harness in this project') }
     return { harness: id, reason: null }
   }
-  return { harness: null, reason: 'Kurze Antworten brauchen Claude Code auf diesem Mac (installiert und angemeldet)' }
+  return { harness: null, reason: t('Short answers need Claude Code on this Mac (installed and signed in)') }
 }
 
 interface Running {
@@ -67,9 +68,9 @@ function takeSlot(artifactId: string, now: number): string | null {
     if (kept.length) all[k] = kept
   }
   const day = all[artifactId] ?? []
-  if (Object.values(all).reduce((n, l) => n + l.length, 0) >= ASK_LIMITS.devicePerDay) return `Höchstens ${ASK_LIMITS.devicePerDay} Antworten pro Tag für alle Live-Seiten`
-  if (day.length >= ASK_LIMITS.perDay) return `Höchstens ${ASK_LIMITS.perDay} Antworten pro Tag für diese Seite`
-  if (day.filter((t) => now - t < 60_000).length >= ASK_LIMITS.perMinute) return `Höchstens ${ASK_LIMITS.perMinute} Antworten pro Minute`
+  if (Object.values(all).reduce((n, l) => n + l.length, 0) >= ASK_LIMITS.devicePerDay) return t('At most {count} answers per day for all live pages', { count: ASK_LIMITS.devicePerDay })
+  if (day.length >= ASK_LIMITS.perDay) return t('At most {count} answers per day for this page', { count: ASK_LIMITS.perDay })
+  if (day.filter((t) => now - t < 60_000).length >= ASK_LIMITS.perMinute) return t('At most {count} answers per minute', { count: ASK_LIMITS.perMinute })
   all[artifactId] = [...day, now]
   getRepo().setSetting(HISTORY_KEY, all)
   return null
@@ -82,9 +83,9 @@ export function askPrompt(messages: AskMessage[]): string {
   if (messages.length === 1) return messages[0].content
   const before = messages
     .slice(0, -1)
-    .map((m) => `[${m.role === 'user' ? 'Nutzer' : 'Antwort'}]\n${m.content}`)
+    .map((m) => `[${m.role === 'user' ? 'User' : 'Answer'}]\n${m.content}`)
     .join('\n\n')
-  return `Bisheriger Verlauf:\n\n${before}\n\nNeue Nachricht des Nutzers:\n\n${messages[messages.length - 1].content}`
+  return `Conversation so far:\n\n${before}\n\nNew message from the user:\n\n${messages[messages.length - 1].content}`
 }
 
 export function cleanAskMessages(raw: unknown): AskMessage[] | null {
@@ -108,17 +109,17 @@ export async function runAsk(
   push: (p: RuntimePush) => void
 ): Promise<AskOutcome> {
   const avail = askAvailability(o.projectId)
-  if (!avail.harness) return { ok: false, code: 'not_granted', message: avail.reason ?? 'Nicht verfügbar' }
+  if (!avail.harness) return { ok: false, code: 'not_granted', message: avail.reason ?? t('Not available') }
   const size = o.messages.reduce((n, m) => n + m.content.length, 0) + (o.system?.length ?? 0)
-  if (size > ASK_LIMITS.inputChars) return { ok: false, code: 'too_large', message: `Anfrage zu groß (höchstens ${ASK_LIMITS.inputChars} Zeichen)` }
+  if (size > ASK_LIMITS.inputChars) return { ok: false, code: 'too_large', message: t('Request too large (at most {count} characters)', { count: ASK_LIMITS.inputChars }) }
   // eine Antwort je Seite zugleich
-  for (const k of running.keys()) if (k.startsWith(`${o.artifactId}\n`)) return { ok: false, code: 'rate_limited', message: 'Es läuft schon eine Antwort für diese Seite' }
+  for (const k of running.keys()) if (k.startsWith(`${o.artifactId}\n`)) return { ok: false, code: 'rate_limited', message: t('An answer is already running for this page') }
   const slot = takeSlot(o.artifactId, o.now)
   if (slot) return { ok: false, code: 'rate_limited', message: slot }
   const key = `${o.artifactId}\n${o.key}`
   const state: Running = { run: null, cancelled: false }
   running.set(key, state)
-  const system = o.system?.trim() ? `${BASE_SYSTEM}\n\nAnweisung der Seite:\n${o.system.trim()}` : BASE_SYSTEM
+  const system = o.system?.trim() ? `${BASE_SYSTEM}\n\nInstruction from the page:\n${o.system.trim()}` : BASE_SYSTEM
   let text = ''
   let truncated = false
   let timedOut = false
@@ -145,7 +146,7 @@ export async function runAsk(
         }
         if (text !== before) emit(text.startsWith(before) ? text.slice(before.length) : text)
       } else if (ev.type === 'result') {
-        if (ev.isError) failure = ev.text || 'Die Harness hat mit einem Fehler geantwortet'
+        if (ev.isError) failure = ev.text || t('The harness replied with an error')
         else if (!truncated && ev.text) text = ev.text.slice(0, ASK_LIMITS.outputChars)
       } else if (ev.type === 'error' || ev.type === 'limit') failure = ev.message
     }
@@ -155,8 +156,8 @@ export async function runAsk(
     clearTimeout(timer)
     running.delete(key)
   }
-  if (state.cancelled) return { ok: false, code: 'cancelled', message: 'Abgebrochen', ...(text ? { text } : {}) }
-  if (timedOut) return { ok: false, code: 'timeout', message: 'Keine Antwort in 120 Sekunden', ...(text ? { text } : {}) }
+  if (state.cancelled) return { ok: false, code: 'cancelled', message: t('Canceled', undefined, 'ask'), ...(text ? { text } : {}) }
+  if (timedOut) return { ok: false, code: 'timeout', message: t('No answer within {seconds} seconds', { seconds: ASK_LIMITS.timeoutMs / 1000 }), ...(text ? { text } : {}) }
   if (truncated) return { ok: true, text, truncated: true }
   if (failure) return { ok: false, code: 'unavailable', message: failure.slice(0, 300), ...(text ? { text } : {}) }
   return { ok: true, text, truncated: false }

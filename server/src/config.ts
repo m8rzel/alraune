@@ -87,7 +87,7 @@ const int = (v: string | undefined, d: number): number => {
 export function parseBlobMaxBytes(raw: string | undefined): number | null {
   const v = raw?.trim().toLowerCase() ?? ''
   if (!v || v === 'none' || v === 'keine' || v === '0') return null
-  if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) throw new Error('BLOB_MAX_BYTES muss eine ganze Zahl in Byte sein (oder „none“ für keine Grenze)')
+  if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) throw new Error('BLOB_MAX_BYTES must be an integer in bytes (or "none" for no limit)')
   return Number(v)
 }
 
@@ -97,7 +97,7 @@ export const DEFAULT_ACCOUNT_DELETE_GRACE_DAYS = 14
 export function parseGraceDays(raw: string | undefined): number {
   const v = raw?.trim()
   if (!v) return DEFAULT_ACCOUNT_DELETE_GRACE_DAYS
-  if (!/^\d{1,3}$/.test(v) || Number(v) > 365) throw new Error(`ACCOUNT_DELETE_GRACE_DAYS muss eine ganze Zahl von 0 bis 365 sein, nicht „${v}“`)
+  if (!/^\d{1,3}$/.test(v) || Number(v) > 365) throw new Error(`ACCOUNT_DELETE_GRACE_DAYS must be an integer from 0 to 365, not "${v}"`)
   return Number(v)
 }
 
@@ -107,12 +107,12 @@ export function parseTrustProxy(raw: string | undefined): false | number | strin
   if (v === '' || /^(false|no|nein|off|0)$/i.test(v)) return false
   if (/^(true|yes|ja|on)$/i.test(v))
     throw new Error(
-      'TRUST_PROXY=true wird nicht mehr akzeptiert: damit könnte jeder Client seine Adresse per X-Forwarded-For fälschen. ' +
-        'Setze die Zahl der Proxy-Stufen (hinter einem nginx: TRUST_PROXY=1) oder die Adressen des Proxys (z. B. TRUST_PROXY=127.0.0.1,10.0.0.0/8).',
+      'TRUST_PROXY=true is no longer accepted: it would let any client spoof its address via X-Forwarded-For. ' +
+        'Set the number of proxy hops (behind one nginx: TRUST_PROXY=1) or the proxy addresses (e.g. TRUST_PROXY=127.0.0.1,10.0.0.0/8).',
     )
   if (/^\d+$/.test(v)) {
     const n = Number(v)
-    if (!Number.isSafeInteger(n) || n < 1 || n > 32) throw new Error(`TRUST_PROXY: ungültige Zahl der Proxy-Stufen „${v}“`)
+    if (!Number.isSafeInteger(n) || n < 1 || n > 32) throw new Error(`TRUST_PROXY: invalid number of proxy hops "${v}"`)
     return n
   }
   const list = v.split(',').map((s) => s.trim()).filter(Boolean)
@@ -121,7 +121,7 @@ export function parseTrustProxy(raw: string | undefined): false | number | strin
     const fam = isIP(addr)
     const max = fam === 4 ? 32 : 128
     const okPrefix = prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= max)
-    if (fam === 0 || rest.length > 0 || !okPrefix) throw new Error(`TRUST_PROXY: „${entry}“ ist weder eine Zahl noch eine IP-Adresse oder ein CIDR-Bereich`)
+    if (fam === 0 || rest.length > 0 || !okPrefix) throw new Error(`TRUST_PROXY: "${entry}" is neither a number nor an IP address or CIDR range`)
   }
   if (list.length === 0) return false
   return list
@@ -131,7 +131,7 @@ export function parseTrustProxy(raw: string | undefined): false | number | strin
 export function parseMinAppVersion(raw: string | undefined): string | null {
   const v = (raw ?? '').trim()
   if (!v) return null
-  if (!parseVersion(v)) throw new Error(`MIN_APP_VERSION muss die Form x.y.z haben, nicht „${v}“`)
+  if (!parseVersion(v)) throw new Error(`MIN_APP_VERSION must have the form x.y.z, not "${v}"`)
   return v
 }
 
@@ -139,7 +139,7 @@ export function parseMinAppVersion(raw: string | undefined): string | null {
 export function parseAllowedEmails(raw: string | undefined): string[] {
   const list = (raw ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
   for (const e of list) {
-    if (!/^[^\s@,]*@[^\s@,]+\.[^\s@,]+$/.test(e)) throw new Error(`ALLOWED_EMAILS: „${e}“ ist weder name@domain noch @domain`)
+    if (!/^[^\s@,]*@[^\s@,]+\.[^\s@,]+$/.test(e)) throw new Error(`ALLOWED_EMAILS: "${e}" is neither name@domain nor @domain`)
   }
   return list
 }
@@ -160,24 +160,24 @@ export function parseOidcConfig(env: NodeJS.ProcessEnv, publicUrl: string | null
   try {
     iss = new URL(issuerRaw)
   } catch {
-    throw new Error(`OIDC_ISSUER „${issuerRaw}“ ist keine gültige Adresse`)
+    throw new Error(`OIDC_ISSUER "${issuerRaw}" is not a valid URL`)
   }
   // Discovery und Schlüssel nur über https – http allein für einen Anbieter auf demselben Rechner (Entwicklung, Tests)
-  if (iss.protocol !== 'https:' && !(iss.protocol === 'http:' && isLocalHost(iss.hostname))) throw new Error('OIDC_ISSUER muss https verwenden')
+  if (iss.protocol !== 'https:' && !(iss.protocol === 'http:' && isLocalHost(iss.hostname))) throw new Error('OIDC_ISSUER must use https')
   const clientId = env.OIDC_CLIENT_ID?.trim()
-  if (!clientId) throw new Error('OIDC_ISSUER ist gesetzt, OIDC_CLIENT_ID fehlt')
+  if (!clientId) throw new Error('OIDC_ISSUER is set but OIDC_CLIENT_ID is missing')
   // Die Rücksprung-Adresse nie aus dem Host-Kopf der Anfrage bauen (fälschbar)
-  if (!publicUrl) throw new Error('OIDC_ISSUER braucht PUBLIC_URL (öffentliche Adresse dieses Servers, daraus wird die Rücksprung-Adresse)')
+  if (!publicUrl) throw new Error('OIDC_ISSUER requires PUBLIC_URL (public URL of this server, used to build the redirect URL)')
   const domains = (env.OIDC_ALLOWED_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean)
-  for (const d of domains) if (!/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d)) throw new Error(`OIDC_ALLOWED_DOMAINS: „${d}“ ist keine Domain`)
+  for (const d of domains) if (!/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d)) throw new Error(`OIDC_ALLOWED_DOMAINS: "${d}" is not a domain`)
   const scopes = env.OIDC_SCOPES?.trim() || 'openid email profile'
-  if (!scopes.split(/\s+/).includes('openid')) throw new Error('OIDC_SCOPES muss „openid“ enthalten')
+  if (!scopes.split(/\s+/).includes('openid')) throw new Error('OIDC_SCOPES must contain "openid"')
   const trustUnverifiedEmail = bool(env.OIDC_TRUST_UNVERIFIED_EMAIL, false)
   // Ohne Domain-Liste könnte jede beim Anbieter eingetragene (unbestätigte) Adresse ein fremdes Konto übernehmen
   if (trustUnverifiedEmail && domains.length === 0)
     throw new Error(
-      'OIDC_TRUST_UNVERIFIED_EMAIL=true braucht OIDC_ALLOWED_DOMAINS: unbestätigte E-Mail-Adressen werden nur für die eigenen ' +
-        'Domains des Anbieters übernommen (z. B. OIDC_ALLOWED_DOMAINS=firma.example)',
+      'OIDC_TRUST_UNVERIFIED_EMAIL=true requires OIDC_ALLOWED_DOMAINS: unverified email addresses are only accepted for the ' +
+        'provider\'s own domains (e.g. OIDC_ALLOWED_DOMAINS=company.example)',
     )
   return {
     // ohne abschließenden Schrägstrich vergleichen wir nicht: `iss` muss exakt dem konfigurierten Wert entsprechen
@@ -198,20 +198,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const mailModeDefaulted = !env.MAIL_MODE
   // ohne ausdrückliche Wahl: mit SMTP_URL smtp, in Produktion oder gehostet aus (Codes nie ins Log), sonst log
   const modeRaw = (env.MAIL_MODE || (smtpUrl ? 'smtp' : production || hosted ? 'off' : 'log')).toLowerCase()
-  if (modeRaw !== 'log' && modeRaw !== 'smtp' && modeRaw !== 'off') throw new Error(`MAIL_MODE muss log, smtp oder off sein, nicht „${modeRaw}“`)
-  if (modeRaw === 'smtp' && !smtpUrl) throw new Error('MAIL_MODE=smtp braucht SMTP_URL')
-  if (hosted && modeRaw === 'log') throw new Error('HOSTED=true verträgt sich nicht mit MAIL_MODE=log: Anmeldecodes gehören nicht ins Log eines gehosteten Dienstes')
+  if (modeRaw !== 'log' && modeRaw !== 'smtp' && modeRaw !== 'off') throw new Error(`MAIL_MODE must be log, smtp or off, not "${modeRaw}"`)
+  if (modeRaw === 'smtp' && !smtpUrl) throw new Error('MAIL_MODE=smtp requires SMTP_URL')
+  if (hosted && modeRaw === 'log') throw new Error('HOSTED=true is incompatible with MAIL_MODE=log: sign-in codes do not belong in the log of a hosted service')
   const maxEntryBytes = int(env.MAX_ENTRY_BYTES, 4 * 1024 * 1024)
   const quotaRaw = env.QUOTA_BYTES?.trim()
   let quotaBytes = DEFAULT_QUOTA_BYTES
   if (quotaRaw) {
-    if (!/^\d+$/.test(quotaRaw) || !Number.isSafeInteger(Number(quotaRaw))) throw new Error(`QUOTA_BYTES muss eine ganze Zahl ≥ 0 sein, nicht „${quotaRaw}“`)
+    if (!/^\d+$/.test(quotaRaw) || !Number.isSafeInteger(Number(quotaRaw))) throw new Error(`QUOTA_BYTES must be an integer ≥ 0, not "${quotaRaw}"`)
     quotaBytes = Number(quotaRaw)
   }
   const billing = loadBillingConfig(env, { production })
   // Rücksprung-Adressen von Checkout und Portal nie aus dem Host-Kopf der Anfrage bauen (fälschbar) – in Produktion Pflicht
   if (production && hosted && billing.provider !== 'none' && !billing.publicUrl)
-    throw new Error(`HOSTED=true mit BILLING_PROVIDER=${billing.provider} braucht in Produktion PUBLIC_URL (öffentliche Adresse des Servers, z. B. https://sync.example.org)`)
+    throw new Error(`HOSTED=true with BILLING_PROVIDER=${billing.provider} requires PUBLIC_URL in production (public URL of the server, e.g. https://sync.example.org)`)
   return {
     host: env.HOST || '0.0.0.0',
     port: int(env.PORT, 8787),

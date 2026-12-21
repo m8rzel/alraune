@@ -54,9 +54,9 @@ describe('Chrome for Testing: Grundlagen', () => {
   it('Regel für eigene Browser-Tests nennt Google Chrome als verboten und verlangt das Beenden', () => {
     expect(OWN_BROWSER_TEST_RULE).toContain('/Applications/Google Chrome.app')
     expect(OWN_BROWSER_TEST_RULE).toMatch(/Chrome for Testing/)
-    expect(OWN_BROWSER_TEST_RULE).toMatch(/beende den Browser/)
+    expect(OWN_BROWSER_TEST_RULE).toMatch(/quit the browser/)
     expect(OWN_BROWSER_TEST_RULE).toContain('browser_open')
-    expect(OWN_BROWSER_TEST_RULE).toMatch(/Claude in Chrome.*kein Weg/s)
+    expect(OWN_BROWSER_TEST_RULE).toMatch(/Claude in Chrome.*not an option/s)
   })
   it('Claude Code startet in Threads und beim Koordinator ohne „Claude in Chrome“', () => {
     const base = { threadId: 't', projectId: 'p', location: { kind: 'local' as const, cwd: '/wt' }, prompt: 'x', systemContext: '', mcp: { url: '', token: '' } }

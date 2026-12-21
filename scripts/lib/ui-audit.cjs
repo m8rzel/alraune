@@ -1,15 +1,15 @@
-// Prüfung „wie mit echter Maus“ ohne echte Maus: rechnet im Fenster nach, was simulierte Mausereignisse nicht zeigen.
+// "As with a real mouse" check without a real mouse: computes in the window what simulated mouse events don't reveal.
 //
-// 1. Ziehbereiche: macOS gibt Klicks in einem Ziehbereich (app-region: drag) nie an die Seite weiter – Playwright-Klicks
-//    schon, weil sie am Fenstersystem vorbeigehen. Chromium sammelt die Bereiche je Element in DOM-Reihenfolge, ein
-//    späterer gewinnt (drag vereinigt, no-drag zieht ab), z-index zählt nicht. Die Prüfung bildet das nach und meldet
-//    jedes klickbare Element, das an der Mitte oder an einem Innenpunkt am Ende in einem Ziehbereich liegt.
-// 2. Überdeckt: elementFromPoint in der Mitte jedes sichtbaren klickbaren Elements muss das Element selbst (oder ein
-//    Kind) treffen. Bei offenem Dialog zählt nur der oberste Dialog. Was eine gewollte Schicht verdeckt (aufgleitende
-//    Seitenleiste [data-ui-layer], Menü, Liste, Popover), gilt als nicht sichtbar und wird übersprungen.
+// 1. Drag regions: macOS never passes clicks in a drag region (app-region: drag) on to the page – Playwright clicks
+//    do, because they bypass the window system. Chromium collects the regions per element in DOM order, a
+//    later one wins (drag adds, no-drag subtracts), z-index doesn't count. The check replicates this and reports
+//    every clickable element whose center or an inner point near its end lies in a drag region.
+// 2. Covered: elementFromPoint at the center of every visible clickable element must hit the element itself (or a
+//    child). With an open dialog only the topmost dialog counts. Anything hidden by an intended layer (sliding
+//    sidebar [data-ui-layer], menu, list, popover) counts as not visible and is skipped.
 //
-// Nutzung (Playwright): const { auditUi } = require('./lib/ui-audit.cjs'); const r = await auditUi(page, 'Zustand')
-// Liefert { state, problems: [{ kind: 'drag'|'covered', label, at, by? }], checked }.
+// Usage (Playwright): const { auditUi } = require('./lib/ui-audit.cjs'); const r = await auditUi(page, 'state')
+// Returns { state, problems: [{ kind: 'drag'|'covered', label, at, by? }], checked }.
 
 function auditInPage() {
   const CLICKABLE =
@@ -21,7 +21,7 @@ function auditInPage() {
     const v = cs.getPropertyValue('app-region') || cs.getPropertyValue('-webkit-app-region')
     return v === 'drag' || v === 'no-drag' ? v : null
   }
-  // Ziehbereiche in DOM-Reihenfolge
+  // Drag regions in DOM order
   const regions = []
   for (const el of document.querySelectorAll('body *')) {
     const r = regionOf(el)
@@ -36,7 +36,7 @@ function auditInPage() {
     for (const g of regions) if (x >= g.x1 && x < g.x2 && y >= g.y1 && y < g.y2) last = g.r
     return last === 'drag'
   }
-  // Sichtbarer Ausschnitt: Fenster und alle Vorfahren mit Überlauf-Beschnitt
+  // Visible area: window and all ancestors with overflow clipping
   const visibleRect = (el) => {
     const b = el.getBoundingClientRect()
     let x1 = Math.max(0, b.left), y1 = Math.max(0, b.top), x2 = Math.min(vw, b.right), y2 = Math.min(vh, b.bottom)
@@ -49,7 +49,7 @@ function auditInPage() {
     }
     return x2 - x1 >= 4 && y2 - y1 >= 4 ? { x1, y1, x2, y2 } : null
   }
-  // pointer-events und visibility werden vererbt: der berechnete Wert am Element genügt. display und opacity nicht.
+  // pointer-events and visibility are inherited: the computed value on the element is enough. display and opacity are not.
   const shown = (el) => {
     if (el.closest('[aria-hidden="true"], [inert], .xterm, [data-ui-audit-skip]')) return false
     const own = getComputedStyle(el)
@@ -57,7 +57,7 @@ function auditInPage() {
     for (let p = el; p; p = p.parentElement) if (getComputedStyle(p).display === 'none') return false
     return true
   }
-  // Durchsichtig (Hover-Knöpfe): unter einem Ziehbereich trotzdem ein Fehler, Überdeckung dagegen erst beim Hovern sinnvoll
+  // Transparent (hover buttons): still an error under a drag region, but overlap only matters on hover
   const transparent = (el) => {
     for (let p = el; p; p = p.parentElement) if (Number(getComputedStyle(p).opacity) === 0) return true
     return false
@@ -79,13 +79,13 @@ function auditInPage() {
     const cx = (v.x1 + v.x2) / 2, cy = (v.y1 + v.y2) / 2
     const hit = document.elementFromPoint(cx, cy)
     const layer = hit && hit.closest(LAYER)
-    if (layer && !layer.contains(el)) continue // liegt unter einer gewollten Schicht
+    if (layer && !layer.contains(el)) continue // lies under an intended layer
     checked++
     const pts = [[cx, cy], [v.x1 + (v.x2 - v.x1) * 0.2, cy], [v.x1 + (v.x2 - v.x1) * 0.8, cy], [cx, v.y1 + (v.y2 - v.y1) * 0.2], [cx, v.y1 + (v.y2 - v.y1) * 0.8]]
     const at = `${Math.round(cx)},${Math.round(cy)}`
     if (pts.some(([x, y]) => dragAt(x, y))) problems.push({ kind: 'drag', label: label(el), at })
     if (hit && hit !== el && !el.contains(hit) && !transparent(el)) {
-      // Ein Vorfahr ohne eigenes Ziel (z. B. Label um ein Eingabefeld) gilt nicht als Überdeckung
+      // An ancestor without its own target (e.g. a label around an input) does not count as covering
       if (hit.contains(el) && hit.tagName === 'LABEL') continue
       problems.push({ kind: 'covered', label: label(el), at, by: label(hit) + ` <${hit.tagName.toLowerCase()}>` })
     }

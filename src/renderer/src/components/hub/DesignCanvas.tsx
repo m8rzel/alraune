@@ -3,8 +3,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { ArrowUpRight, Circle, Frame, Hand, Lock, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Search, Spline, Square, SquareDashed, StickyNote, ChevronDown, Group, Trash2, Ungroup, X } from 'lucide-react'
 import { NOTE_COLORS, WHITEBOARD_PIN_BOARD, type ArtifactComment, type DesignBoard, type DesignNote, type DesignShape, type NoteColor } from '@shared/api/hub'
 import { FRAME_DEFAULT, NOTE_PALETTE, connectorLine, cullNotes, insideFrame, noteRect, searchNotes, whiteboardPinPosition, type Rect } from '@shared/whiteboard'
-import { CommentCard, CommentComposer, PinDot } from './DesignComments'
+import { CommentCard, CommentComposer, PinDot, type SendTo } from './DesignComments'
 import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
+import { t } from '@shared/i18n'
 
 export type CanvasSel = { kind: 'board' | 'note'; id: string } | null
 type Cam = { x: number; y: number; z: number }
@@ -12,7 +13,8 @@ type Tool = 'select' | 'hand' | 'note' | 'heading' | 'comment' | 'shape' | 'pen'
 /** Gerade gezogene Form bzw. Stiftlinie (Weltkoordinaten), noch nicht gespeichert */
 type Sketch = { kind: 'shape' | 'pen' | 'board'; shape: DesignShape; pts: number[] }
 const SHAPE_ICON: Record<DesignShape, ReactNode> = { rect: <Square size={14} />, ellipse: <Circle size={14} />, arrow: <ArrowUpRight size={14} /> }
-export const SHAPE_LABEL: Record<DesignShape, string> = { rect: 'Rechteck', ellipse: 'Ellipse', arrow: 'Pfeil' }
+// English labels; translated where shown
+export const SHAPE_LABEL: Record<DesignShape, string> = { rect: 'Rectangle', ellipse: 'Ellipse', arrow: 'Arrow' }
 type Box = { x: number; y: number; w: number; h: number }
 
 const MIN_Z = 0.04
@@ -88,7 +90,7 @@ export function DesignCanvas({
   numbers: Map<string, number>
   showResolved: boolean
   /** „an den Thread …“ / „in den Projekt-Chat“ */
-  sendTo: string
+  sendTo: SendTo
   /** Whiteboard: board = WHITEBOARD_PIN_BOARD, x/y auf der Leinwand, anchor/target = angeklicktes Element */
   onComment: (board: string, x: number, y: number, text: string, draft: boolean, anchor?: string | null, target?: string | null) => Promise<boolean>
   onCommentsChanged: () => void
@@ -228,7 +230,7 @@ export function DesignCanvas({
     if (!b) return []
     const comment: MenuEntry = {
       id: 'comment',
-      label: 'Kommentieren',
+      label: t('Comment', undefined, 'verb'),
       icon: <MessageSquarePlus size={14} />,
       disabled: !canComment,
       onSelect: () => {
@@ -253,15 +255,15 @@ export function DesignCanvas({
     const items: MenuEntry[] = []
     if (n.kind === 'note' || n.kind === 'frame') {
       const now = n.color ?? (n.kind === 'note' ? 'yellow' : null)
-      items.push({ kind: 'label', label: 'Farbe' })
-      if (n.kind === 'frame') items.push({ id: 'c-none', label: 'Neutral', icon: <ColorDot color={null} />, checked: now === null, disabled: readOnly, onSelect: () => setColor(null) })
-      for (const c of NOTE_COLORS) items.push({ id: `c-${c}`, label: NOTE_PALETTE[c].label, icon: <ColorDot color={c} />, checked: now === c, disabled: readOnly, onSelect: () => setColor(c) })
+      items.push({ kind: 'label', label: t('Color') })
+      if (n.kind === 'frame') items.push({ id: 'c-none', label: t('Neutral'), icon: <ColorDot color={null} />, checked: now === null, disabled: readOnly, onSelect: () => setColor(null) })
+      for (const c of NOTE_COLORS) items.push({ id: `c-${c}`, label: t(NOTE_PALETTE[c].label), icon: <ColorDot color={c} />, checked: now === c, disabled: readOnly, onSelect: () => setColor(c) })
       items.push({ kind: 'separator' })
     }
     if (canEdit(n))
       items.push({
         id: 'edit',
-        label: n.kind === 'frame' ? 'Umbenennen' : n.kind === 'connector' ? 'Beschriften' : 'Bearbeiten',
+        label: n.kind === 'frame' ? t('Rename') : n.kind === 'connector' ? t('Label', undefined, 'connector') : t('Edit', undefined, 'open editor'),
         icon: <Pencil size={14} />,
         shortcut: '↩',
         disabled: readOnly,
@@ -269,7 +271,7 @@ export function DesignCanvas({
       })
     items.push({
       id: 'del',
-      label: 'Löschen',
+      label: t('Delete'),
       icon: <Trash2 size={14} />,
       danger: true,
       disabled: readOnly,
@@ -451,7 +453,7 @@ export function DesignCanvas({
       e.preventDefault() // kein mousedown hinterher, das den Fokus vom neuen Textfeld zurück auf die Leinwand holt
       const p = toWorld(e.clientX, e.clientY)
       const id = `n${Date.now().toString(36)}`
-      const n: DesignNote = { id, group: boards[0]?.group ?? null, kind: tool, text: tool === 'heading' ? 'Überschrift' : '', x: Math.round(p.x), y: Math.round(p.y), width: tool === 'heading' ? 600 : 240 }
+      const n: DesignNote = { id, group: boards[0]?.group ?? null, kind: tool, text: tool === 'heading' ? t('Heading') : '', x: Math.round(p.x), y: Math.round(p.y), width: tool === 'heading' ? 600 : 240 }
       onNotes([...notes, n])
       onSelect({ kind: 'note', id })
       setEditing(id)
@@ -462,7 +464,7 @@ export function DesignCanvas({
       e.preventDefault()
       const p = toWorld(e.clientX, e.clientY)
       const id = `n${Date.now().toString(36)}`
-      const n: DesignNote = { id, group: boards[0]?.group ?? null, kind: 'frame', text: 'Bereich', x: Math.round(p.x), y: Math.round(p.y), width: FRAME_DEFAULT.width, height: FRAME_DEFAULT.height }
+      const n: DesignNote = { id, group: boards[0]?.group ?? null, kind: 'frame', text: t('Section'), x: Math.round(p.x), y: Math.round(p.y), width: FRAME_DEFAULT.width, height: FRAME_DEFAULT.height }
       onNotes([...notes, n])
       onSelect({ kind: 'note', id })
       setEditing(id)
@@ -796,16 +798,16 @@ export function DesignCanvas({
   const visible = (x: number, y: number, w: number, h: number) =>
     x + w > view.x - view.w / 2 && x < view.x + view.w * 1.5 && y + h > view.y - view.h / 2 && y < view.y + view.h * 1.5
 
-  const toolBtn = (t: Tool, label: string, icon: ReactNode, key: string) => (
+  const toolBtn = (id: Tool, label: string, icon: ReactNode, key: string) => (
     <button
-      key={t}
+      key={id}
       type="button"
-      aria-label={label}
-      aria-pressed={tool === t}
+      aria-label={label ?? t('Edit note')}
+      aria-pressed={tool === id}
       data-tip={`${label} (${key})`}
-      disabled={(readOnly && t !== 'select' && t !== 'hand' && !(t === 'comment' && canComment)) || (t === 'board' && !onAddBoard)}
-      onClick={() => setTool(t)}
-      className={`flex h-7 w-7 items-center justify-center rounded-md disabled:opacity-40 ${tool === t ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`}
+      disabled={(readOnly && id !== 'select' && id !== 'hand' && !(id === 'comment' && canComment)) || (id === 'board' && !onAddBoard)}
+      onClick={() => setTool(id)}
+      className={`flex h-7 w-7 items-center justify-center rounded-md disabled:opacity-40 ${tool === id ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`}
     >
       {icon}
     </button>
@@ -855,23 +857,23 @@ export function DesignCanvas({
         <div className="mx-1 h-4 w-px bg-line-soft" />
         {editBoard && <div ref={toolbarSlot} className="flex min-w-0 items-center" />}
         <div className={editBoard ? 'hidden' : 'contents'}>
-        {toolBtn('select', 'Auswählen', <MousePointer2 size={14} />, 'V')}
-        {toolBtn('hand', 'Verschieben', <Hand size={14} />, 'H')}
+        {toolBtn('select', t('Select'), <MousePointer2 size={14} />, 'V')}
+        {toolBtn('hand', t('Pan'), <Hand size={14} />, 'H')}
         <div className="mx-1 h-4 w-px bg-line-soft" />
-        {toolBtn('heading', 'Text', <Heading size={14} />, 'T')}
-        {!whiteboard && toolBtn('board', 'Zeichenfläche', <Frame size={14} />, 'A')}
-        {toolBtn('note', 'Notiz', <StickyNote size={14} />, 'N')}
-        {whiteboard && toolBtn('frame', 'Bereich', <SquareDashed size={14} />, 'F')}
-        {whiteboard && toolBtn('connect', 'Verbinden', <Spline size={14} />, 'X')}
-        {toolBtn('pen', 'Stift', <Pencil size={14} />, 'P')}
+        {toolBtn('heading', t('Text'), <Heading size={14} />, 'T')}
+        {!whiteboard && toolBtn('board', t('Artboard'), <Frame size={14} />, 'A')}
+        {toolBtn('note', t('Note'), <StickyNote size={14} />, 'N')}
+        {whiteboard && toolBtn('frame', t('Section'), <SquareDashed size={14} />, 'F')}
+        {whiteboard && toolBtn('connect', t('Connect'), <Spline size={14} />, 'X')}
+        {toolBtn('pen', t('Pen'), <Pencil size={14} />, 'P')}
         <MenuButton
-          label="Formen"
+          label={t('Shapes')}
           placement="bottom-start"
           width={190}
           className={`flex h-7 items-center gap-0.5 rounded-md px-1.5 ${readOnly ? 'pointer-events-none opacity-40' : ''} ${tool === 'shape' ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`}
           items={(['rect', 'ellipse', 'arrow'] as const).map((k) => ({
             id: k,
-            label: SHAPE_LABEL[k],
+            label: t(SHAPE_LABEL[k]),
             icon: SHAPE_ICON[k],
             shortcut: k === 'rect' ? 'R' : k === 'ellipse' ? 'O' : 'L',
             checked: tool === 'shape' && shape === k,
@@ -885,26 +887,26 @@ export function DesignCanvas({
           {SHAPE_ICON[shape]} <ChevronDown size={11} />
         </MenuButton>
         <div className="mx-1 h-4 w-px bg-line-soft" />
-        {toolBtn('comment', 'Kommentar', <MessageSquarePlus size={14} />, 'C')}
+        {toolBtn('comment', t('Comment', undefined, 'noun'), <MessageSquarePlus size={14} />, 'C')}
         </div>
         <span className="ml-auto" />
         <MenuButton
-          label="Zoom"
+          label={t('Zoom')}
           placement="bottom-end"
           width={200}
           className={zoomBtn}
           items={[
-            { id: 'fit', label: 'Alles einpassen', shortcut: '⇧1', onSelect: fitAll },
+            { id: 'fit', label: t('Zoom to fit all'), shortcut: '⇧1', onSelect: fitAll },
             ...(selected?.kind === 'board'
-              ? [{ id: 'sel', label: 'Auswahl einpassen', onSelect: () => {
+              ? [{ id: 'sel', label: t('Zoom to selection'), onSelect: () => {
                   const b = boards.find((x) => x.id === selected.id)
                   const p = b && positions.get(b.id)
                   if (b && p) fitTo([{ x: p.x, y: p.y, w: b.width, h: b.height }])
                 } }]
               : []),
             { kind: 'separator' },
-            { id: 'in', label: 'Vergrößern', shortcut: '⌘+', onSelect: () => zoomAt(1.25) },
-            { id: 'out', label: 'Verkleinern', shortcut: '⌘−', onSelect: () => zoomAt(0.8) },
+            { id: 'in', label: t('Zoom in'), shortcut: '⌘+', onSelect: () => zoomAt(1.25) },
+            { id: 'out', label: t('Zoom out'), shortcut: '⌘−', onSelect: () => zoomAt(0.8) },
             { id: '50', label: '50 %', onSelect: () => zoomAt(0.5 / cam.z) },
             { id: '100', label: '100 %', shortcut: '⌘0', onSelect: () => zoomAt(1 / cam.z) }
           ]}
@@ -917,7 +919,7 @@ export function DesignCanvas({
         ref={host}
         tabIndex={0}
         role="application"
-        aria-label="Leinwand"
+        aria-label={t('Canvas')}
         className={`relative min-h-0 flex-1 overflow-hidden bg-raised outline-none ${cursor}`}
         style={{ backgroundImage: 'radial-gradient(var(--c-line) 1px, transparent 1px)', backgroundSize: `${Math.max(8, 24 * cam.z)}px ${Math.max(8, 24 * cam.z)}px`, backgroundPosition: `${cam.x}px ${cam.y}px` }}
         onPointerDown={onBackground}
@@ -951,7 +953,7 @@ export function DesignCanvas({
                     <NoteEditor
                       value={n.text}
                       singleLine
-                      label="Bereich umbenennen"
+                      label={t('Rename section')}
                       onDone={(text) => {
                         setEditing(null)
                         if (text !== n.text) onNotes(notes.map((x) => (x.id === n.id ? { ...x, text } : x)))
@@ -959,12 +961,12 @@ export function DesignCanvas({
                       }}
                     />
                   ) : (
-                    <div className="truncate">{n.text || <span className="text-faint">Bereich</span>}</div>
+                    <div className="truncate">{n.text || <span className="text-faint">{t('Section')}</span>}</div>
                   )}
                 </div>
                 {only && (
                   <div
-                    data-tip="Größe ändern"
+                    data-tip={t('Resize')}
                     className="absolute rounded-sm border-solid border-info bg-surface cursor-nwse-resize"
                     style={{ right: -6 / cam.z, bottom: -6 / cam.z, width: 12 / cam.z, height: 12 / cam.z, borderWidth: 1.5 / cam.z }}
                     onPointerDown={(e) => startResize(e, n)}
@@ -993,11 +995,11 @@ export function DesignCanvas({
                   <span className={`truncate text-[12px] font-medium ${sel ? 'text-info' : 'text-muted'}`} style={{ maxWidth: Math.max(60, b.width * cam.z - 40) }}>
                     {b.name}
                   </span>
-                  {b.locked && <Lock size={11} className="flex-none text-faint" aria-label="Gesperrt" />}
+                  {b.locked && <Lock size={11} className="flex-none text-faint" aria-label={t('Locked')} />}
                   <button
                     type="button"
-                    aria-label={`${b.name} öffnen`}
-                    data-tip="Öffnen (Enter)"
+                    aria-label={t('Open {title}', { title: b.name })}
+                    data-tip={t('Open (Enter)')}
                     className="flex h-5 w-5 items-center justify-center rounded text-muted opacity-0 group-hover/title:opacity-100 hover:bg-hover hover:text-ink"
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => onOpen(b.id)}
@@ -1038,7 +1040,7 @@ export function DesignCanvas({
                         resolved={!!c.resolvedAt}
                         draft={c.draft}
                         active={card?.id === c.id}
-                        label={`Kommentar ${numbers.get(c.id) ?? ''}: ${c.body.slice(0, 60)}`}
+                        label={t('Comment {n}: {text}', { n: numbers.get(c.id) ?? '', text: c.body.slice(0, 60) })}
                         onClick={(e) => {
                           setComposer(null)
                           setCard(card?.id === c.id ? null : { id: c.id, sx: e.clientX, sy: e.clientY })
@@ -1049,7 +1051,7 @@ export function DesignCanvas({
                 )}
                 {composer?.board === b.id && (
                   <div className="pointer-events-none absolute" style={{ left: composer.x, top: composer.y, transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
-                    <PinDot n={nextNumber} resolved={false} active label="Neuer Kommentar" onClick={() => undefined} />
+                    <PinDot n={nextNumber} resolved={false} active label={t('New comment')} onClick={() => undefined} />
                   </div>
                 )}
               </div>
@@ -1133,7 +1135,7 @@ export function DesignCanvas({
                     }}
                   />
                 ) : (
-                  <div className="whitespace-pre-wrap">{n.text || <span className="text-faint">Notiz</span>}</div>
+                  <div className="whitespace-pre-wrap">{n.text || <span className="text-faint">{t('Note')}</span>}</div>
                 )}
               </div>
             )
@@ -1153,11 +1155,11 @@ export function DesignCanvas({
                   <NoteEditor
                     value={n.text}
                     singleLine
-                    label="Verbinder beschriften"
+                    label={t('Label connector')}
                     onDone={(text) => {
                       setEditing(null)
-                      const t = text.trim()
-                      if (t !== n.text) onNotes(notes.map((x) => (x.id === n.id ? { ...x, text: t } : x)))
+                      const label = text.trim()
+                      if (label !== n.text) onNotes(notes.map((x) => (x.id === n.id ? { ...x, text: label } : x)))
                       host.current?.focus()
                     }}
                   />
@@ -1188,7 +1190,7 @@ export function DesignCanvas({
                     draft={c.draft}
                     dimmed={p.state === 'detached'}
                     active={card?.id === c.id}
-                    label={`Kommentar ${numbers.get(c.id) ?? ''}: ${c.body.slice(0, 60)}${p.state === 'detached' ? ' (Element entfernt)' : ''}`}
+                    label={p.state === 'detached' ? t('Comment {n}: {text} (element removed)', { n: numbers.get(c.id) ?? '', text: c.body.slice(0, 60) }) : t('Comment {n}: {text}', { n: numbers.get(c.id) ?? '', text: c.body.slice(0, 60) })}
                     onClick={(e) => {
                       setComposer(null)
                       setCard(card?.id === c.id ? null : { id: c.id, sx: e.clientX, sy: e.clientY })
@@ -1199,7 +1201,7 @@ export function DesignCanvas({
             })}
           {whiteboard && composer?.board === WHITEBOARD_PIN_BOARD && (
             <div className="pointer-events-none absolute z-10" style={{ left: composer.x, top: composer.y, transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
-              <PinDot n={nextNumber} resolved={false} active label="Neuer Kommentar" onClick={() => undefined} />
+              <PinDot n={nextNumber} resolved={false} active label={t('New comment')} onClick={() => undefined} />
             </div>
           )}
           {sketch && <SketchPreview s={sketch} z={cam.z} />}
@@ -1216,13 +1218,13 @@ export function DesignCanvas({
         {whiteboard
           ? !notes.length && (
               <div className="pointer-events-none absolute inset-0 m-auto flex items-center justify-center text-[13px] text-muted">
-                {readOnly ? 'Leeres Whiteboard' : 'Leeres Whiteboard – Notiz mit N, Bereich mit F, Text mit T, Verbinden mit X'}
+                {readOnly ? t('Empty whiteboard') : t('Empty whiteboard: note with N, section with F, text with T, connect with X')}
               </div>
             )
-          : !boards.length && <div className="absolute inset-0 m-auto flex items-center justify-center text-[13px] text-muted">Diese Leinwand ist leer.</div>}
+          : !boards.length && <div className="absolute inset-0 m-auto flex items-center justify-center text-[13px] text-muted">{t('This canvas is empty.')}</div>}
         {tool === 'connect' && (
           <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-md border border-line-soft bg-surface px-2.5 py-1 text-[12.5px] text-muted shadow-[0_2px_10px_rgba(0,0,0,0.12)]">
-            {connectFrom ? 'Ziel anklicken · Esc bricht ab' : 'Verbinden: Start anklicken · Esc bricht ab'}
+            {connectFrom ? t('Click the target · Esc cancels') : t('Connect: click the start · Esc cancels')}
           </div>
         )}
         {colorTarget && colorBarAt && (
@@ -1231,17 +1233,17 @@ export function DesignCanvas({
             style={colorBarAt}
             onPointerDown={(e) => e.stopPropagation()}
             role="toolbar"
-            aria-label="Farbe"
+            aria-label={t('Color')}
           >
             {colorTarget.kind === 'frame' && (
-              <button type="button" aria-label="Neutral" data-tip="Neutral" aria-pressed={!colorTarget.color} className={`rounded-full ${!colorTarget.color ? 'ring-2 ring-info ring-offset-1 ring-offset-surface' : ''}`} onClick={() => setColor(null)}>
+              <button type="button" aria-label={t('Neutral')} data-tip={t('Neutral')} aria-pressed={!colorTarget.color} className={`rounded-full ${!colorTarget.color ? 'ring-2 ring-info ring-offset-1 ring-offset-surface' : ''}`} onClick={() => setColor(null)}>
                 <ColorDot color={null} size={16} />
               </button>
             )}
             {NOTE_COLORS.map((c) => {
               const on = (colorTarget.color ?? (colorTarget.kind === 'note' ? 'yellow' : null)) === c
               return (
-                <button key={c} type="button" aria-label={NOTE_PALETTE[c].label} data-tip={NOTE_PALETTE[c].label} aria-pressed={on} className={`rounded-full ${on ? 'ring-2 ring-info ring-offset-1 ring-offset-surface' : ''}`} onClick={() => setColor(c)}>
+                <button key={c} type="button" aria-label={t(NOTE_PALETTE[c].label)} data-tip={t(NOTE_PALETTE[c].label)} aria-pressed={on} className={`rounded-full ${on ? 'ring-2 ring-info ring-offset-1 ring-offset-surface' : ''}`} onClick={() => setColor(c)}>
                   <ColorDot color={c} size={16} />
                 </button>
               )
@@ -1258,8 +1260,8 @@ export function DesignCanvas({
               ref={findInput}
               autoFocus
               value={find.q}
-              placeholder="Suchen"
-              aria-label="Whiteboard durchsuchen"
+              placeholder={t('Search')}
+              aria-label={t('Search whiteboard')}
               className="h-6 w-44 min-w-0 bg-transparent text-ink outline-none placeholder:text-faint"
               onChange={(e) => setFind({ q: e.target.value, at: -1 })}
               onKeyDown={(e) => {
@@ -1273,8 +1275,8 @@ export function DesignCanvas({
                 }
               }}
             />
-            <span className="min-w-[44px] px-1 text-right text-muted tabular-nums">{find.q.trim() ? (hits.length ? `${Math.min(find.at + 1, hits.length)} / ${hits.length}` : 'Keine') : ''}</span>
-            <button type="button" aria-label="Suche schließen" data-tip="Esc" className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink" onClick={closeFind}>
+            <span className="min-w-[44px] px-1 text-right text-muted tabular-nums">{find.q.trim() ? (hits.length ? `${Math.min(find.at + 1, hits.length)} / ${hits.length}` : t('None')) : ''}</span>
+            <button type="button" aria-label={t('Close search')} data-tip="Esc" className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink" onClick={closeFind}>
               <X size={13} />
             </button>
           </div>
@@ -1283,15 +1285,15 @@ export function DesignCanvas({
         {/* Mehrfachauswahl bzw. Gruppe: Gruppieren und Auflösen auch ohne Tastatur */}
         {onCluster && !readOnly && !drag && (selSet.size > 1 || (primaryKey && clusterOf(primaryKey))) && (
           <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-line-soft bg-surface px-2 py-1 text-[12.5px] shadow-[0_2px_10px_rgba(0,0,0,0.12)]" onPointerDown={(e) => e.stopPropagation()}>
-            <span className="px-1 text-muted tabular-nums">{selSet.size} ausgewählt</span>
+            <span className="px-1 text-muted tabular-nums">{t('{count} selected', { count: selSet.size })}</span>
             {selSet.size > 1 && !([...selSet].every((k) => clusterOf(k) && clusterOf(k) === clusterOf(primaryKey!))) && (
               <button type="button" data-tip="⌘G" className="flex h-7 items-center gap-1 rounded-md px-2 text-ink hover:bg-hover" onClick={() => groupSelection(`g${Date.now().toString(36)}`)}>
-                <Group size={13} /> Gruppieren
+                <Group size={13} /> {t('Group', undefined, 'verb')}
               </button>
             )}
             {[...selSet].some((k) => clusterOf(k)) && (
               <button type="button" data-tip="⇧⌘G" className="flex h-7 items-center gap-1 rounded-md px-2 text-ink hover:bg-hover" onClick={() => groupSelection(null)}>
-                <Ungroup size={13} /> Gruppierung aufheben
+                <Ungroup size={13} /> {t('Ungroup')}
               </button>
             )}
           </div>
@@ -1301,7 +1303,7 @@ export function DesignCanvas({
           <CommentComposer
             x={composer.sx}
             y={composer.sy}
-            target={composer.board === WHITEBOARD_PIN_BOARD ? (composer.target ? `„${composer.target}“` : 'Whiteboard') : (boards.find((b) => b.id === composer.board)?.name ?? null)}
+            target={composer.board === WHITEBOARD_PIN_BOARD ? (composer.target ? t('“{host}”', { host: composer.target }) : t('Whiteboard')) : (boards.find((b) => b.id === composer.board)?.name ?? null)}
             sendTo={sendTo}
             onSend={(text, draft) => onComment(composer.board, composer.x, composer.y, text, draft, composer.anchor ?? null, composer.target ?? null)}
             onClose={() => {
@@ -1313,7 +1315,7 @@ export function DesignCanvas({
         {card && comments.find((c) => c.id === card.id) && (
           <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!}
             thread={comments.filter((c) => c.parentId === card.id)}
-            boardName={whiteboard ? 'Whiteboard' : boards.find((b) => b.id === comments.find((c) => c.id === card.id)?.pin?.board)?.name}
+            boardName={whiteboard ? t('Whiteboard') : boards.find((b) => b.id === comments.find((c) => c.id === card.id)?.pin?.board)?.name}
             readOnly={!canComment}
             onChanged={onCommentsChanged}
             onClose={() => { setCard(null); host.current?.focus() }}
@@ -1392,7 +1394,7 @@ function FreeShape({ n, z }: { n: DesignNote; z: number }) {
   const w = n.width
   const h = n.height ?? n.width
   const svg = (
-    <svg width={w} height={h} overflow="visible" className="block text-ink" fill="none" stroke={n.stroke ?? 'currentColor'} strokeWidth={STROKE / z} strokeLinecap="round" strokeLinejoin="round" aria-label={n.kind === 'drawing' ? 'Zeichnung' : SHAPE_LABEL[n.shape ?? 'rect']}>
+    <svg width={w} height={h} overflow="visible" className="block text-ink" fill="none" stroke={n.stroke ?? 'currentColor'} strokeWidth={STROKE / z} strokeLinecap="round" strokeLinejoin="round" aria-label={n.kind === 'drawing' ? t('Drawing') : t(SHAPE_LABEL[n.shape ?? 'rect'])}>
       {n.kind === 'drawing' && n.points && <path d={pathOf(n.points)} />}
       {n.shape === 'rect' && <rect x={0} y={0} width={w} height={h} rx={6} fill={n.fill ?? 'none'} />}
       {n.shape === 'ellipse' && <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} fill={n.fill ?? 'none'} />}
@@ -1432,7 +1434,7 @@ function SketchPreview({ s, z }: { s: Sketch; z: number }) {
 }
 
 /** Text eines Elements an Ort und Stelle; singleLine (Überschrift eines Bereichs, Beschriftung): Enter übernimmt. */
-function NoteEditor({ value, onDone, singleLine = false, label = 'Notiz bearbeiten' }: { value: string; onDone: (v: string) => void; singleLine?: boolean; label?: string }) {
+function NoteEditor({ value, onDone, singleLine = false, label }: { value: string; onDone: (v: string) => void; singleLine?: boolean; label?: string }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const done = useRef(false)
   const finish = (v: string) => {
@@ -1464,7 +1466,7 @@ function NoteEditor({ value, onDone, singleLine = false, label = 'Notiz bearbeit
   return (
     <textarea
       ref={ref}
-      aria-label={label}
+      aria-label={label ?? t('Edit note')}
       defaultValue={value}
       rows={1}
       onInput={grow}

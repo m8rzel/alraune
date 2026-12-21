@@ -1,6 +1,7 @@
 // Autor fremder Nachrichten in geteilten Projekten: Initialen-Avatar und Name über der Nachricht, dazu das
 // Prüfergebnis der Signatur. Eigene Nachrichten bleiben unverändert.
 import { createContext, useContext, type ReactNode } from 'react'
+import { t } from '@shared/i18n'
 import { AlertTriangle, BadgeCheck } from 'lucide-react'
 import type { MessageAuthors } from '@shared/api/sync'
 import type { Message } from '@shared/types'
@@ -44,20 +45,20 @@ export function MessageAuthorLine({ m, align }: { m: Message; align: 'start' | '
         </span>
       ) : null}
       {view.mismatch === 'self' ? (
-        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title="Die Nachricht gibt sich als deine aus, trägt aber nicht deine Signatur">
-          <AlertTriangle size={12} /> Nicht von dir
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title={t('The message claims to be yours but doesn’t carry your signature')}>
+          <AlertTriangle size={12} /> {t('Not from you')}
         </span>
       ) : view.mismatch === 'email' ? (
-        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title="Die Nachricht nennt eine andere Adresse als die Mitgliederliste">
-          <AlertTriangle size={12} /> Adresse passt nicht
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title={t('The message names a different address than the member list')}>
+          <AlertTriangle size={12} /> {t('Address doesn’t match')}
         </span>
       ) : view.verdict === 'invalid' ? (
-        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title="Die Signatur passt nicht zu Inhalt oder Schlüssel dieser Person">
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title={t('The signature doesn’t match the content or this person’s key')}>
           <AlertTriangle size={12} /> {VERDICT_LABEL.invalid}
         </span>
       ) : view.verdict === 'unverifiable' ? (
-        <span className="flex-none text-xs text-muted" title="Keine Signatur oder Schlüssel dieser Person unbekannt">
-          nicht geprüft
+        <span className="flex-none text-xs text-muted" title={t('No signature, or this person’s key is unknown')}>
+          {t('not verified')}
         </span>
       ) : null}
     </div>

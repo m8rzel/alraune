@@ -24,6 +24,7 @@ import {
   type SourcePreview
 } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { t } from '@shared/i18n'
 import { getCtx, getRepo } from '../context'
 import { nowIso } from '../db/db'
 import { emitUi } from '../bus'
@@ -94,8 +95,9 @@ const readJson = (p: string): Record<string, unknown> | null => {
   }
 }
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
-const checkName = (n: string, what: string) => {
-  if (!PLUGIN_NAME_RE.test(n) || n.includes('..')) throw new Error(`${what} „${n}“ ist kein gültiger Name`)
+const checkName = (n: string, what: 'marketplace' | 'plugin') => {
+  if (!PLUGIN_NAME_RE.test(n) || n.includes('..'))
+    throw new Error(what === 'marketplace' ? t('Marketplace “{name}” is not a valid name', { name: n }) : t('Plugin “{name}” is not a valid name', { name: n }))
 }
 
 /** p liegt innerhalb von root (nach Auflösen von Verknüpfungen, soweit vorhanden). */
@@ -121,10 +123,10 @@ const SSH_URL_RE = /^(?:ssh:\/\/[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9
 
 export function gitUrlOf(src: Source, auth = false): string {
   const url = src.source === 'github' ? `https://github.com/${src.repo}.git` : src.source === 'local' ? '' : src.url
-  if (src.source === 'github' && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(src.repo)) throw new Error('GitHub-Quelle bitte als „besitzer/repo“')
+  if (src.source === 'github' && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(src.repo)) throw new Error(t('Please give the GitHub source as “owner/repo”'))
   if (/^https:\/\/[^\s@]+$/.test(url)) return url
   if (auth && SSH_URL_RE.test(url) && !url.startsWith('-')) return url
-  throw new Error(auth ? 'Bitte „besitzer/repo“, eine https-Adresse (ohne Zugangsdaten) oder eine SSH-Adresse (git@…) angeben' : 'Nur öffentliche https-Adressen (ohne Zugangsdaten) werden unterstützt')
+  throw new Error(auth ? t('Please enter “owner/repo”, an https address (without credentials) or an SSH address (git@…)') : t('Only public https addresses (without credentials) are supported'))
 }
 
 /** SSH ohne Rückfragen – aber nur, wenn du nicht selbst einen SSH-Befehl eingestellt hast (Umgebung oder core.sshCommand). */
@@ -150,13 +152,13 @@ function git(args: string[], cwd?: string, auth = false): Promise<void> {
       const text = String(errOut || err.message).trim()
       const denied = /Authentication failed|could not read Username|Permission denied|Repository not found|terminal prompts disabled|returned error: 40[134]/i.test(text)
       if (auth && /Host key verification failed/i.test(text))
-        return fail(new Error('Der SSH-Server ist auf diesem Mac noch unbekannt. Verbinde dich einmal im Terminal (z. B. „ssh -T git@github.com“) und bestätige ihn, dann noch einmal versuchen.'))
+        return fail(new Error(t('The SSH server is not known on this computer yet. Connect once in the Terminal (e.g. “ssh -T git@github.com”) and confirm it, then try again.')))
       fail(
         new Error(
           denied
             ? auth
-              ? 'Kein Zugriff auf das Repo. Ist es privat, melde dich in Git an (z. B. „gh auth login“ oder ein SSH-Schlüssel) und versuche es noch einmal.'
-              : 'Kein Zugriff auf das Repo – Plugin-Quellen eines Marktplatzes müssen öffentlich sein.'
+              ? t('No access to the repo. If it is private, sign in to Git (e.g. “gh auth login” or an SSH key) and try again.')
+              : t("No access to the repo. A marketplace's plugin sources must be public.")
             : `git ${args[0]}: ${text.split('\n').slice(-2).join(' ')}`
         )
       )
@@ -175,7 +177,7 @@ async function fetchSource(src: Source, auth = false): Promise<string> {
     const sha = 'sha' in src ? src.sha?.toLowerCase() : undefined
     if (sha) {
       // fest angegebener Stand: genau diesen holen, sonst abbrechen (nie still den aktuellen nehmen)
-      if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Angegebener Stand (sha) ist ungültig')
+      if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(t('The given revision (sha) is invalid'))
       await git(['checkout', '--quiet', sha], dest, auth).catch(async () => {
         await git(['fetch', '--depth', '1', '--quiet', 'origin', sha], dest, auth)
         await git(['checkout', '--quiet', sha], dest, auth)
@@ -228,10 +230,10 @@ async function extract(file: string, into: string): Promise<void> {
     let total = 0
     for (const line of listing.split('\n').filter((l) => l.trim())) {
       const m = LISTING_RE.exec(line)
-      if (!m) throw new Error('Inhaltsverzeichnis des Archivs nicht lesbar – nicht entpackt')
+      if (!m) throw new Error(t('Archive table of contents not readable: not unpacked'))
       total += Number(m[1])
     }
-    if (total > MAX_PLUGIN_BYTES) throw new Error('Ausgepackt wäre das Paket größer als 200 MB')
+    if (total > MAX_PLUGIN_BYTES) throw new Error(t('Unpacked, the package would be larger than 200 MB'))
   }
   await run(tarBinary(), ['-xf', file, '-C', into], into, 120_000)
 }
@@ -251,7 +253,7 @@ function gunzipWithin(file: string, limit: number): Promise<void> {
     }
     gz.on('data', (c: Buffer) => {
       n += c.length
-      if (n > limit) stop(new Error('Ausgepackt wäre das Paket größer als 200 MB'))
+      if (n > limit) stop(new Error(t('Unpacked, the package would be larger than 200 MB')))
     })
     gz.on('end', () => ok())
     gz.on('error', stop)
@@ -264,14 +266,14 @@ function gunzipWithin(file: string, limit: number): Promise<void> {
 async function fetchHttps(url: string): Promise<Response> {
   let next = url
   for (let hop = 0; hop < 6; hop++) {
-    if (!/^https:\/\/[^\s@]+$/.test(next)) throw new Error('Weiterleitung auf eine unsichere Adresse')
+    if (!/^https:\/\/[^\s@]+$/.test(next)) throw new Error(t('Redirect to an insecure address'))
     const res = await fetch(next, { signal: AbortSignal.timeout(GIT_TIMEOUT_MS), redirect: 'manual' })
     const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
     if (!loc) return res
     await res.body?.cancel().catch(() => undefined)
     next = new URL(loc, next).toString()
   }
-  throw new Error('Zu viele Weiterleitungen')
+  throw new Error(t('Too many redirects'))
 }
 
 /** Befehl in eigener Prozessgruppe: beim Zeitlimit endet auch alles, was er gestartet hat. */
@@ -293,7 +295,7 @@ function runGroup(command: string, cwd: string, timeout: number): Promise<void> 
       } catch {
         /* schon beendet */
       }
-      fail(new Error('Der Befehl hat länger als 5 Minuten gebraucht und wurde beendet'))
+      fail(new Error(t('The command took longer than 5 minutes and was stopped')))
     }, timeout)
     child.on('error', (e) => {
       clearTimeout(timer)
@@ -302,7 +304,7 @@ function runGroup(command: string, cwd: string, timeout: number): Promise<void> 
     child.on('close', (code) => {
       clearTimeout(timer)
       if (code === 0) ok()
-      else fail(new Error(`Befehl endete mit Code ${code}: ${errOut.trim().split('\n').slice(-2).join(' ')}`))
+      else fail(new Error(t('Command exited with code {code}: {output}', { code, output: errOut.trim().split('\n').slice(-2).join(' ') })))
     })
   })
 }
@@ -319,11 +321,11 @@ async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-quelle-'))
   try {
     if (src.source === 'npm') {
-      if (!NPM_NAME_RE.test(src.package)) throw new Error('Ungültiger npm-Paketname')
-      if (src.version && !NPM_VERSION_RE.test(src.version)) throw new Error('Ungültige npm-Version')
-      if (src.registry && !/^https:\/\/[^\s@]+$/.test(src.registry)) throw new Error('npm-Registry muss eine https-Adresse ohne Zugangsdaten sein')
+      if (!NPM_NAME_RE.test(src.package)) throw new Error(t('Invalid npm package name'))
+      if (src.version && !NPM_VERSION_RE.test(src.version)) throw new Error(t('Invalid npm version'))
+      if (src.registry && !/^https:\/\/[^\s@]+$/.test(src.registry)) throw new Error(t('The npm registry must be an https address without credentials'))
       const npm = findBinary('npm')
-      if (!npm) throw new Error('npm ist auf diesem Mac nicht installiert')
+      if (!npm) throw new Error(t('npm is not installed on this computer'))
       // nur das Paket-Archiv holen, keine Skripte ausführen, keine Abhängigkeiten installieren
       const out = await run(
         npm,
@@ -333,36 +335,36 @@ async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<
         { npm_config_userconfig: process.platform === 'win32' ? 'NUL' : '/dev/null', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' }
       )
       const tgz = out.trim().split('\n').pop()?.trim()
-      if (!tgz || !/\.tgz$/.test(tgz) || tgz.includes('/')) throw new Error('npm hat kein Paket geliefert')
-      if (statSync(join(tmp, tgz)).size > ARCHIVE_MAX_BYTES) throw new Error('Paket ist größer als 100 MB')
+      if (!tgz || !/\.tgz$/.test(tgz) || tgz.includes('/')) throw new Error(t('npm did not deliver a package'))
+      if (statSync(join(tmp, tgz)).size > ARCHIVE_MAX_BYTES) throw new Error(t('Package is larger than 100 MB'))
       await extract(join(tmp, tgz), join(tmp, 'x'))
       return { root: join(tmp, 'x', 'package'), tmp }
     }
     if (src.source === 'archive') {
-      if (!/^https:\/\/[^\s@]+$/.test(src.url)) throw new Error('Archive nur über https-Adressen ohne Zugangsdaten')
+      if (!/^https:\/\/[^\s@]+$/.test(src.url)) throw new Error(t('Archives only via https addresses without credentials'))
       const want = src.sha256?.toLowerCase()
-      if (want && !/^[0-9a-f]{64}$/.test(want)) throw new Error('Angegebene Prüfsumme (sha256) ist ungültig')
+      if (want && !/^[0-9a-f]{64}$/.test(want)) throw new Error(t('The given checksum (sha256) is invalid'))
       const res = await fetchHttps(src.url)
-      if (!res.ok) throw new Error(`Archiv nicht abrufbar (HTTP ${res.status})`)
-      if (Number(res.headers.get('content-length') ?? 0) > ARCHIVE_MAX_BYTES) throw new Error('Archiv ist größer als 100 MB')
+      if (!res.ok) throw new Error(t('Archive not retrievable (HTTP {status})', { status: res.status }))
+      if (Number(res.headers.get('content-length') ?? 0) > ARCHIVE_MAX_BYTES) throw new Error(t('Archive is larger than 100 MB'))
       const buf = Buffer.from(await res.arrayBuffer())
-      if (buf.length > ARCHIVE_MAX_BYTES) throw new Error('Archiv ist größer als 100 MB')
-      if (want && createHash('sha256').update(buf).digest('hex') !== want) throw new Error('Prüfsumme des Archivs stimmt nicht – nicht installiert')
+      if (buf.length > ARCHIVE_MAX_BYTES) throw new Error(t('Archive is larger than 100 MB'))
+      if (want && createHash('sha256').update(buf).digest('hex') !== want) throw new Error(t('Archive checksum does not match: not installed'))
       const zip = buf[0] === 0x50 && buf[1] === 0x4b
       const gz = buf[0] === 0x1f && buf[1] === 0x8b
-      if (!zip && !gz) throw new Error('Nur .zip- und .tar.gz-Archive werden unterstützt')
+      if (!zip && !gz) throw new Error(t('Only .zip and .tar.gz archives are supported'))
       const file = join(tmp, zip ? 'a.zip' : 'a.tgz')
       writeFileSync(file, buf)
       await extract(file, join(tmp, 'x'))
       return { root: unwrapSingle(join(tmp, 'x')), tmp }
     }
     // Befehl aus dem Katalog: nur, wenn du genau diesen Befehl vorher bestätigt hast
-    if (confirmedCommand !== src.command) throw new Error('Dieser Eintrag führt einen Befehl aus – bitte vorher bestätigen')
+    if (confirmedCommand !== src.command) throw new Error(t('This entry runs a command. Please confirm first'))
     const work = join(tmp, 'x')
     mkdirSync(work)
     await runGroup(src.command, work, COMMAND_TIMEOUT_MS)
     const root = src.path ? resolve(work, src.path) : work
-    if (!inside(work, root)) throw new Error('Ausgabeordner liegt außerhalb des Arbeitsordners')
+    if (!inside(work, root)) throw new Error(t('Output folder is outside the working folder'))
     return { root, tmp }
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true })
@@ -436,10 +438,10 @@ const fromOfficialOwner = (src: Source) =>
 
 /** Prüft den Namen eines neuen Marktplatzes: gültig, nicht vorgetäuscht offiziell, nicht doppelt (auch nicht in anderer Schreibung). */
 export function checkMarketName(name: string, src: Source, replacing: string | null = null): void {
-  checkName(name, 'Marktplatz')
-  if (looksOfficial(name) && !fromOfficialOwner(src)) throw new Error(`„${name}“ ist offiziellen Marktplätzen vorbehalten – dieses Repo darf den Namen nicht verwenden`)
+  checkName(name, 'marketplace')
+  if (looksOfficial(name) && !fromOfficialOwner(src)) throw new Error(t('“{name}” is reserved for official marketplaces. This repo may not use the name', { name }))
   const clash = (db().prepare('SELECT name FROM hub_marketplaces').all() as { name: string }[]).find((r) => r.name.toLowerCase() === name.toLowerCase() && r.name !== replacing)
-  if (clash) throw new Error(`Marktplatz „${clash.name}“ ist schon eingetragen`)
+  if (clash) throw new Error(t('Marketplace “{name}” is already added', { name: clash.name }))
 }
 
 function readMarketplace(dir: string): { name: string; description: string; plugins: Record<string, unknown>[] } | null {
@@ -452,7 +454,11 @@ function readMarketplace(dir: string): { name: string; description: string; plug
   return { name, description: str(m.description) ?? str(meta.description) ?? '', plugins }
 }
 
-const sourceText = (src: Source) => (src.source === 'github' ? src.repo : src.source === 'local' ? 'lokal' : src.url)
+const sourceText = (src: Source) => (src.source === 'github' ? src.repo : src.source === 'local' ? t('local') : src.url)
+
+/** Origin is stored as a fixed German marker ('aus Claude Code', 'hinzugefügt', 'Marktplatz'); shown in the app language */
+const ORIGIN_LABELS: Record<string, string> = { 'aus Claude Code': 'from Claude Code', hinzugefügt: 'added', Marktplatz: 'Marketplace' }
+const originLabel = (origin: string): string => (ORIGIN_LABELS[origin] ? t(ORIGIN_LABELS[origin]) : origin)
 
 /** Alles, was eine Quelle anbietet, als vergleichbare Liste (für „Prüfen“): Plugins, Skills, Connectors. */
 function sourceItems(dir: string, m = readMarketplace(dir)): Record<string, unknown>[] {
@@ -477,7 +483,7 @@ function marketView(r: MarketRow): MarketplaceView {
     description: m?.description ?? '',
     source: sourceText(src),
     canUpdate: src.source !== 'local' || (r.origin === 'aus Claude Code' && claudeGitSourceFor(r.name) !== null),
-    origin: r.origin,
+    origin: originLabel(r.origin),
     plugins: m?.plugins.length ?? 0,
     skills: sourceSkills(marketDir(r.name)).length,
     connectors: sourceConnectors(marketDir(r.name)).length,
@@ -499,27 +505,27 @@ export function parseMarketplaceInput(input: string): Source {
   const gh = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(\.git)?$/.exec(s)
   if (gh) return { source: 'github', repo: gh[1] }
   if (/^https:\/\/[^\s@]+$/.test(s) || SSH_URL_RE.test(s)) return { source: 'url', url: s }
-  if (/^https:\/\/[^\s]*@/.test(s)) throw new Error('Bitte die Adresse ohne Zugangsdaten angeben – angemeldet wird über deine Git-Anmeldung')
-  throw new Error('Bitte „besitzer/repo“ (GitHub), eine https-Adresse oder eine SSH-Adresse (git@…) eines Git-Repos angeben')
+  if (/^https:\/\/[^\s]*@/.test(s)) throw new Error(t('Please enter the address without credentials. Sign-in uses your Git sign-in'))
+  throw new Error(t('Please enter “owner/repo” (GitHub), an https address or an SSH address (git@…) of a Git repo'))
 }
 
 /** Name der Quelle im Verzeichnis: aus marketplace.json, sonst aus der Adresse – wenn sie überhaupt etwas anbietet. */
 function nameIn(dir: string, src: Source): string {
   const m = readMarketplace(dir)
   if (m) return m.name
-  if (!hasSourceContent(dir)) throw new Error('Weder Plugins (.claude-plugin/marketplace.json) noch Skills (skills/<name>/SKILL.md) noch Connectors (.mcp.json) gefunden')
+  if (!hasSourceContent(dir)) throw new Error(t('No plugins (.claude-plugin/marketplace.json), skills (skills/<name>/SKILL.md) or connectors (.mcp.json) found'))
   const n = sourceNameOf(src)
-  if (!n) throw new Error('Aus der Adresse lässt sich kein Name ableiten – bitte eine .claude-plugin/marketplace.json mit „name“ anlegen')
+  if (!n) throw new Error(t('No name can be derived from the address. Please create a .claude-plugin/marketplace.json with “name”'))
   return n
 }
 
 function storeMarketplace(fromDir: string, src: Source, origin: string, replace = false, keepName?: string): MarketplaceView {
   const m = { name: keepName ?? nameIn(fromDir, src) }
-  if (keepName && !readMarketplace(fromDir) && !hasSourceContent(fromDir)) throw new Error('Die Quelle bietet nichts mehr an')
+  if (keepName && !readMarketplace(fromDir) && !hasSourceContent(fromDir)) throw new Error(t('The source no longer offers anything'))
   const exists = db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(m.name)
   checkMarketName(m.name, src, replace && exists ? m.name : null)
   const target = marketDir(m.name)
-  if (treeSize(fromDir) > MAX_PLUGIN_BYTES) throw new Error(`Marktplatz „${m.name}“ ist größer als 200 MB`)
+  if (treeSize(fromDir) > MAX_PLUGIN_BYTES) throw new Error(t('Marketplace “{name}” is larger than 200 MB', { name: m.name }))
   const staged = `${target}.neu-${Date.now()}`
   try {
     copyTree(fromDir, staged)
@@ -594,7 +600,7 @@ export function addPreviewedSource(token: string): MarketplaceView {
   const p = previews.get(token)
   if (!p || Date.now() - p.at > FETCHED_TTL_MS) {
     dropPreview(token)
-    throw new Error('Vorschau abgelaufen – bitte noch einmal ansehen')
+    throw new Error(t('Preview expired. Please view it again'))
   }
   previews.delete(token)
   try {
@@ -665,12 +671,12 @@ function updateSource(r: MarketRow, home = homedir()): Source {
     // gespeichert wird die Quelle erst, wenn die Übernahme klappt (storeMarketplace)
     if (git) return git
   }
-  throw new Error('Dieser Marktplatz wurde lokal übernommen – zum Aktualisieren erneut übernehmen')
+  throw new Error(t('This marketplace was imported locally. Import it again to update'))
 }
 
 const rowOf = (name: string) => {
   const r = db().prepare('SELECT * FROM hub_marketplaces WHERE name = ?').get(name) as MarketRow | undefined
-  if (!r) throw new Error('Marktplatz nicht gefunden')
+  if (!r) throw new Error(t('Marketplace not found'))
   return r
 }
 
@@ -690,12 +696,12 @@ export async function checkMarketplace(name: string, home = homedir()): Promise<
     }
     if (nextName !== name && readMarketplace(repo)) {
       rmSync(dirname(repo), { recursive: true, force: true })
-      throw new Error(`Das Repo heißt jetzt „${nextName}“ – bitte neu hinzufügen`)
+      throw new Error(t('The repo is now called “{name}”. Please add it again', { name: nextName }))
     }
     // während des Holens entfernt? Dann nichts merken
     if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) {
       rmSync(dirname(repo), { recursive: true, force: true })
-      throw new Error('Marktplatz nicht gefunden')
+      throw new Error(t('Marketplace not found'))
     }
     keepFetched(name, repo, JSON.stringify(src))
     result = { at: nowIso(), changes: diffCatalog(sourceItems(marketDir(name)), sourceItems(repo)), error: null }
@@ -722,7 +728,7 @@ export async function updateMarketplace(name: string, home = homedir()): Promise
   const repo = fresh ? f.dir : await fetchSource(src, true)
   try {
     const m = readMarketplace(repo)
-    if (m && m.name !== name) throw new Error(`Das Repo heißt jetzt „${m.name}“ – bitte neu hinzufügen`)
+    if (m && m.name !== name) throw new Error(t('The repo is now called “{name}”. Please add it again', { name: m.name }))
     const v = storeMarketplace(repo, src, r.origin, true, m ? undefined : name)
     checks.set(name, { at: nowIso(), changes: { added: [], removed: [], changed: [] }, error: null })
     emitUi({ type: 'marketplaces.updated' })
@@ -744,15 +750,15 @@ export async function checkMarketplacesInBackground(): Promise<void> {
 /** Was beim Entfernen eines Marktplatzes verschwindet. */
 export function marketplaceRemovalInfo(name: string): { entries: number; installed: string[] } {
   rowOf(name)
-  checkName(name, 'Marktplatz')
+  checkName(name, 'marketplace')
   const installed = (db().prepare('SELECT name FROM hub_plugins WHERE marketplace = ? ORDER BY name').all(name) as { name: string }[]).map((x) => x.name)
   return { entries: readMarketplace(marketDir(name))?.plugins.length ?? 0, installed }
 }
 
 /** Entfernt nur den Marktplatz; installierte Plugins daraus bleiben. */
 export function removeMarketplace(name: string): void {
-  if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) throw new Error('Marktplatz nicht gefunden')
-  checkName(name, 'Marktplatz')
+  if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) throw new Error(t('Marketplace not found'))
+  checkName(name, 'marketplace')
   if (existsSync(marketDir(name))) {
     mkdirSync(trashDir(), { recursive: true })
     renameSync(marketDir(name), join(trashDir(), `marktplatz-${name}-${Date.now()}`))
@@ -789,7 +795,7 @@ export function scanClaudeMarketplaces(home = homedir()): MarketplaceCandidate[]
         source,
         plugins: m?.plugins.length ?? 0,
         exists: have.has(name),
-        problem: !PLUGIN_NAME_RE.test(name) ? 'Name nicht übernehmbar' : !m ? 'Lokale Kopie fehlt' : null
+        problem: !PLUGIN_NAME_RE.test(name) ? t('Name cannot be imported') : !m ? t('Local copy missing') : null
       }
     ]
   })
@@ -807,7 +813,7 @@ export function importClaudeMarketplaces(names: string[], home = homedir()): { i
     const src: Source = claudeGitSource(e.source) ?? { source: 'local', path: str(e.installLocation)! }
     try {
       const v = storeMarketplace(str(e.installLocation)!, src, 'aus Claude Code')
-      out.push(v.name !== name ? { ...v, warning: `In Claude Code als „${name}“ eingetragen, das Repo nennt sich „${v.name}“ – übernommen als „${v.name}“` } : v)
+      out.push(v.name !== name ? { ...v, warning: t('Added in Claude Code as “{name}”, the repo calls itself “{repo}”: imported as “{repo}”', { name, repo: v.name }) } : v)
     } catch (err) {
       failed.push({ name, reason: err instanceof Error ? err.message : String(err) })
     }
@@ -822,7 +828,7 @@ export const gitSubdirUrl = (u: string) => (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 function entrySource(e: Record<string, unknown>): { kind: string; src: PluginSource | null; rel: string | null } {
   const s = e.source
-  if (typeof s === 'string') return { kind: 'Marktplatz', src: null, rel: s }
+  if (typeof s === 'string') return { kind: 'Marketplace', src: null, rel: s }
   if (s && typeof s === 'object') {
     const o = s as Record<string, unknown>
     const ref = str(o.ref)
@@ -835,11 +841,11 @@ function entrySource(e: Record<string, unknown>): { kind: string; src: PluginSou
     }
     if (o.source === 'npm' && str(o.package) && NPM_NAME_RE.test(str(o.package)!))
       return { kind: 'npm', src: { source: 'npm', package: str(o.package)!, version: str(o.version), registry: str(o.registry) }, rel: null }
-    if (o.source === 'archive' && str(o.url)) return { kind: 'Archiv', src: { source: 'archive', url: str(o.url)!, sha256: str(o.sha256) }, rel: null }
-    if (o.source === 'command' && str(o.command)) return { kind: 'Befehl', src: { source: 'command', command: str(o.command)!, path: str(o.path) }, rel: null }
-    return { kind: String(o.source ?? 'unbekannt'), src: null, rel: null }
+    if (o.source === 'archive' && str(o.url)) return { kind: 'Archive file', src: { source: 'archive', url: str(o.url)!, sha256: str(o.sha256) }, rel: null }
+    if (o.source === 'command' && str(o.command)) return { kind: 'Command', src: { source: 'command', command: str(o.command)!, path: str(o.path) }, rel: null }
+    return { kind: String(o.source ?? 'unknown'), src: null, rel: null }
   }
-  return { kind: 'unbekannt', src: null, rel: null }
+  return { kind: 'unknown', src: null, rel: null }
 }
 
 /** Festgelegter Stand einer Quelle zur Anzeige (Tag/Zweig, Commit, npm-Version, Prüfsumme). */
@@ -849,16 +855,16 @@ function pinOf(src: PluginSource | null): string | null {
   if (src.source === 'archive') return src.sha256 ? `SHA-256 ${src.sha256.slice(0, 12)}` : null
   if (src.source === 'command' || src.source === 'local') return null
   if (src.sha) return `Commit ${src.sha.slice(0, 7)}`
-  return src.ref ? `Stand ${src.ref}` : null
+  return src.ref ? t('Revision {ref}', { ref: src.ref }) : null
 }
 
 export function marketplaceCatalog(name: string): MarketplaceEntry[] {
-  checkName(name, 'Marktplatz')
+  checkName(name, 'marketplace')
   const m = readMarketplace(marketDir(name))
   if (!m) {
     // Quelle nur mit Skills/Connectors: keine Plugins
     if (db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) return []
-    throw new Error('Marktplatz nicht gefunden')
+    throw new Error(t('Marketplace not found'))
   }
   const installedRows = db().prepare('SELECT name, version, source FROM hub_plugins WHERE marketplace = ?').all(name) as { name: string; version: string | null; source: string }[]
   const installed = new Set(installedRows.map((r) => r.name))
@@ -910,7 +916,7 @@ export function marketplaceCatalog(name: string): MarketplaceEntry[] {
 /** Warnung, wenn das Manifest des Plugins einen anderen Namen trägt als sein Eintrag im Marktplatz. */
 function manifestNameWarning(entryName: string, root: string): string | null {
   const mn = str(readJson(join(root, '.claude-plugin', 'plugin.json'))?.name)
-  return mn && mn !== entryName ? `Das Plugin nennt sich im eigenen Manifest „${mn}“, im Marktplatz „${entryName}“ – es läuft unter „${entryName}“` : null
+  return mn && mn !== entryName ? t('The plugin calls itself “{manifest}” in its own manifest and “{entry}” in the marketplace. It runs as “{entry}”', { manifest: mn, entry: entryName }) : null
 }
 
 const COMPONENT_KEYS = ['skills', 'commands', 'agents', 'hooks', 'mcpServers', 'outputStyles', 'lspServers'] as const
@@ -968,7 +974,7 @@ function insertPlugin(name: string, marketplace: string, dir: string, source: un
 
 function moveIn(staged: string, marketplace: string, name: string): string {
   const target = pluginDir(marketplace, name)
-  if (treeSize(staged) > MAX_PLUGIN_BYTES) throw new Error(`„${name}“ ist größer als 200 MB`)
+  if (treeSize(staged) > MAX_PLUGIN_BYTES) throw new Error(t('“{name}” is larger than 200 MB', { name }))
   mkdirSync(dirname(target), { recursive: true })
   rmSync(target, { recursive: true, force: true })
   renameSync(staged, target)
@@ -984,7 +990,7 @@ async function buildPlugin(
 ): Promise<{ staged: string; source: unknown; entry: Record<string, unknown>; warning: string | null; cleanup: () => void }> {
   const m = readMarketplace(marketDir(marketplace))
   const entry = m?.plugins.find((p) => p.name === name)
-  if (!entry) throw new Error('Plugin nicht im Marktplatz gefunden')
+  if (!entry) throw new Error(t('Plugin not found in the marketplace'))
   const { src, rel } = entrySource(entry)
   let tmpDir: string | null = null
   const cleanup = () => {
@@ -994,18 +1000,18 @@ async function buildPlugin(
     let root: string
     if (rel !== null) {
       root = resolve(marketDir(marketplace), rel)
-      if (!inside(marketDir(marketplace), root) || !existsSync(root)) throw new Error('Quellpfad liegt außerhalb des Marktplatzes oder fehlt')
+      if (!inside(marketDir(marketplace), root) || !existsSync(root)) throw new Error(t('Source path is outside the marketplace or missing'))
     } else if (src && (src.source === 'npm' || src.source === 'archive' || src.source === 'command')) {
       const x = await fetchExtra(src, confirmedCommand)
       tmpDir = x.tmp
       root = x.root
-      if (!inside(x.tmp, root) || !existsSync(root)) throw new Error('Im Paket fehlt der Plugin-Ordner')
+      if (!inside(x.tmp, root) || !existsSync(root)) throw new Error(t('The plugin folder is missing in the package'))
     } else if (src) {
       const got = await fetchSource(src)
       tmpDir = dirname(got)
       root = src.source === 'git-subdir' ? resolve(got, src.path) : got
-      if (!inside(got, root) || !existsSync(root)) throw new Error('Unterordner im Repo nicht gefunden')
-    } else throw new Error('Diese Quellart wird nicht unterstützt')
+      if (!inside(got, root) || !existsSync(root)) throw new Error(t('Subfolder not found in the repo'))
+    } else throw new Error(t('This source type is not supported'))
     const warning = manifestNameWarning(name, root)
     stagePlugin(entry, root, join(stage, 'p'))
     return { staged: join(stage, 'p'), source: src ?? { source: 'marketplace', path: rel }, entry, warning, cleanup }
@@ -1016,9 +1022,9 @@ async function buildPlugin(
 }
 
 export async function installPlugin(marketplace: string, name: string, confirmedCommand?: string): Promise<PluginView> {
-  checkName(marketplace, 'Marktplatz')
-  checkName(name, 'Plugin')
-  if (db().prepare('SELECT 1 FROM hub_plugins WHERE id = ?').get(`${name}@${marketplace}`)) throw new Error(`„${name}“ ist schon installiert`)
+  checkName(marketplace, 'marketplace')
+  checkName(name, 'plugin')
+  if (db().prepare('SELECT 1 FROM hub_plugins WHERE id = ?').get(`${name}@${marketplace}`)) throw new Error(t('“{name}” is already installed', { name }))
   const stage = mkdtempSync(join(tmpdir(), 'leitstand-plugin-'))
   try {
     const b = await buildPlugin(marketplace, name, stage, confirmedCommand)
@@ -1040,15 +1046,15 @@ export async function installPlugin(marketplace: string, name: string, confirmed
  */
 export async function updatePlugin(id: string, confirmedCommand?: string): Promise<PluginView> {
   const r = row(id)
-  checkName(r.marketplace, 'Marktplatz')
-  checkName(r.name, 'Plugin')
+  checkName(r.marketplace, 'marketplace')
+  checkName(r.name, 'plugin')
   const dir = pluginDir(r.marketplace, r.name)
   const before = existsSync(dir) ? componentsOf(dir) : null
   const stage = mkdtempSync(join(tmpdir(), 'leitstand-plugin-'))
   try {
     const b = await buildPlugin(r.marketplace, r.name, stage, confirmedCommand)
     try {
-      if (treeSize(b.staged) > MAX_PLUGIN_BYTES) throw new Error(`„${r.name}“ ist größer als 200 MB`)
+      if (treeSize(b.staged) > MAX_PLUGIN_BYTES) throw new Error(t('“{name}” is larger than 200 MB', { name: r.name }))
       // alten Stand erst beiseitelegen, wenn der neue bereitliegt; scheitert das Einsetzen, kommt der alte zurück
       const old = join(trashDir(), `${r.name}@${r.marketplace}-${Date.now()}`)
       if (existsSync(dir)) {
@@ -1113,7 +1119,7 @@ export function scanClaudePlugins(home = homedir()): PluginCandidate[] {
         version: str(e.version) ?? null,
         description: str(pj?.description) ?? '',
         exists: have.has(id),
-        problem: !PLUGIN_NAME_RE.test(name) || !PLUGIN_NAME_RE.test(marketplace) ? 'Name nicht übernehmbar' : !path || !existsSync(path) ? 'Ordner fehlt' : e.scope !== 'user' ? 'Nur für ein Projekt installiert' : null
+        problem: !PLUGIN_NAME_RE.test(name) || !PLUGIN_NAME_RE.test(marketplace) ? t('Name cannot be imported') : !path || !existsSync(path) ? t('Folder missing') : e.scope !== 'user' ? t('Installed for one project only') : null
       }
     ]
   })
@@ -1152,7 +1158,7 @@ export function importClaudePlugins(ids: string[], home = homedir()): { imported
 
 function row(id: string): PluginRow {
   const r = db().prepare('SELECT * FROM hub_plugins WHERE id = ?').get(id) as PluginRow | undefined
-  if (!r) throw new Error('Plugin nicht gefunden')
+  if (!r) throw new Error(t('Plugin not found'))
   return r
 }
 
@@ -1212,7 +1218,7 @@ function pluginView(r: PluginRow): PluginView {
     marketplace: r.marketplace,
     version: r.version,
     description: r.description,
-    origin,
+    origin: originLabel(origin),
     enabled: r.enabled === 1,
     offHarnesses: jsonList(r.off_harnesses),
     components: missing ? { skills: 0, commands: 0, agents: 0, hooks: false, mcp: false, lsp: false } : componentsOf(dir),
@@ -1267,7 +1273,7 @@ const offList = (pick: ConnectorPick): string[] => {
 export function pluginsForPick(pick: ConnectorPick): PluginPickItem[] {
   // Der Koordinator bekommt keine Plugins (Hooks und Befehle passen nicht zu seinen eingeschränkten Rechten)
   if (pick.kind === 'coordinator') return []
-  if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error('Thread nicht gefunden')
+  if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error(t('Thread not found'))
   const off = offList(pick)
   const harness = pick.kind === 'thread' ? (getRepo().getThread(pick.threadId)?.harness ?? null) : (pick.harness ?? null)
   return (db().prepare('SELECT * FROM hub_plugins WHERE enabled = 1 ORDER BY name').all() as PluginRow[]).map((r) => {
@@ -1278,11 +1284,11 @@ export function pluginsForPick(pick: ConnectorPick): PluginPickItem[] {
       name: r.name,
       on: !off.includes(r.id),
       unavailable: v.missing
-        ? 'Ordner fehlt'
+        ? t('Folder missing')
         : harness && v.offHarnesses.includes(harness)
-          ? 'Für diese Harness abgeschaltet'
+          ? t('Turned off for this harness')
           : harness && harness !== 'claude-code' && onlyClaude
-            ? 'Nur Claude Code (keine Skills im Plugin)'
+            ? t('Claude Code only (no skills in the plugin)')
             : null,
       onlyClaude
     }
@@ -1292,9 +1298,9 @@ export function pluginsForPick(pick: ConnectorPick): PluginPickItem[] {
 export function setPluginInPick(pick: ConnectorPick, id: string, on: boolean): PluginPickItem[] {
   row(id)
   const k = offKey(pick)
-  if (!k) throw new Error('Plugins gibt es nur in Threads und neuen Chats')
-  if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error('Thread nicht gefunden')
-  if (pick.kind === 'draft' && !getRepo().getProject(pick.projectId) && pick.projectId !== INBOX_PROJECT_ID) throw new Error('Projekt nicht gefunden')
+  if (!k) throw new Error(t('Plugins are only available in threads and new chats'))
+  if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error(t('Thread not found'))
+  if (pick.kind === 'draft' && !getRepo().getProject(pick.projectId) && pick.projectId !== INBOX_PROJECT_ID) throw new Error(t('Project not found'))
   const s = new Set(offList(pick))
   if (on) s.delete(id)
   else s.add(id)

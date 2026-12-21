@@ -1,13 +1,12 @@
-# Alraune für iPhone
+# Alraune for iPhone
 
-Fernbedienung für Alraune auf deinen Macs (Mac mini, MacBook Pro …). Auf dem iPhone läuft kein Harness: Die App
-verbindet sich mit Alraune auf den Macs und zeigt bzw. steuert dort Projekte, Koordinator-Chat, Threads,
-Entscheidungen und Geräte.
+Remote control for Alraune on your Macs (Mac mini, MacBook Pro …). No harness runs on the iPhone: the app connects
+to Alraune on the Macs and shows and controls projects, coordinator chat, threads, decisions and devices there.
 
-Eigenständiges Expo-Projekt (SDK 58, expo-router, TypeScript strict), **nicht** Teil eines Workspaces des Desktop-Repos.
-Routen liegen in `src/app/`, die Schnittstelle zum Mac in `src/api/contract.ts`.
+Standalone Expo project (SDK 58, expo-router, TypeScript strict), **not** part of a workspace of the desktop repo.
+Routes live in `src/app/`, the interface to the Mac in `src/api/contract.ts`.
 
-## Starten
+## Getting started
 
 ```bash
 cd mobile
@@ -15,109 +14,127 @@ npm install
 npm run start        # = expo start
 ```
 
-- **Expo Go**: QR-Code mit der Kamera scannen. Alle Module der App (SecureStore, Face ID, SVG, Schriften) sind in
-  Expo Go enthalten; Face ID fragt dort mit dem Expo-Go-Text.
-- **Dev-Client / eigener Build**: über EAS, nicht lokal in Xcode:
-  `eas build --profile development --platform ios`. Vorher einmal `eas init` (es gibt noch keine `eas.json` und
-  keine `extra.eas.projectId`). Änderungen an `app.json` (z. B. ATS, Face-ID-Text) greifen erst mit einem neuen Build.
-- Bei merkwürdigem Metro-Verhalten: `npx expo start --clear`.
-- Nur iOS exportieren: `npx expo export --platform ios`. Web ist bewusst aus – ein Browser schickt einen
-  Origin-Header, den der Mac mit 403 ablehnt.
+- **Expo Go**: scan the QR code with the camera. All modules the app uses (SecureStore, Face ID, SVG, fonts) are
+  included in Expo Go; there, Face ID asks with the Expo Go text.
+- **Dev client / own build**: via EAS, not locally in Xcode:
+  `eas build --profile development --platform ios`. Run `eas init` once first (there is no `eas.json` and no
+  `extra.eas.projectId` yet). Changes to `app.json` (e.g. ATS, Face ID text) only take effect with a new build.
+- If Metro behaves oddly: `npx expo start --clear`.
+- Export iOS only: `npx expo export --platform ios`. Web is deliberately off – a browser sends an Origin header,
+  which the Mac rejects with 403.
 
-Prüfen: `npx tsc --noEmit`, `npm run lint`, `npx expo-doctor`.
+Checks: `npx tsc --noEmit`, `npm run lint`, `npx expo-doctor`.
 
-## Voraussetzung: Tailscale
+## Languages
 
-Die App spricht direkt mit dem Peer-Server von Alraune auf dem Mac (`http://<tailscale-ip|magicdns>:47821`).
+The app is in English by default and also available in German (Settings → **Language**; stored with the other
+settings in SecureStore). Changing the language rebuilds the screen tree and returns to Settings.
 
-1. Tailscale auf dem iPhone installieren und mit **demselben Tailscale-Konto** anmelden wie die Macs.
-2. Auf dem Mac läuft Alraune (Fernsteuerung an). Der Mac prüft per `tailscale whois`, ob das iPhone zum selben
-   Konto gehört.
-3. Ein frisch verbundenes iPhone kann bis zu 60 s lang „Mac lehnt ab“ (403) sehen, weil der Mac das whois-Ergebnis
-   zwischenspeichert – kurz warten, dann geht es.
+- `src/i18n/index.ts`: `t()`, `tn()`, `setLocale()`, `getLocale()`, `localeTag()` – a copy of
+  `src/shared/i18n/index.ts` from the desktop app with the same API (Metro does not resolve paths outside `mobile/`).
+- `src/i18n/de.ts`: German catalog. The text inside `t()` is the English source; the catalog maps it to German.
+  Placeholders use `{name}`: `t('Remove {name}?', { name })`. Counted text uses
+  `tn(n, '{count} thread', '{count} threads')`.
+- Never call `t()` at module level (constants, top-level arrays): keep the English text in the constant and call
+  `t()` where it is shown.
+- Dates and numbers use `localeTag()` instead of a fixed `'de-DE'`; dictation listens in the app language.
+- Permission texts in `app.json` are English; German versions for German iOS devices are in `locales/de.json`.
+- The demo data (`src/api/demo.ts`) follows the app language as well.
+- Text that travels to the Mac stays as it is on the wire (e.g. the attachments block in
+  `src/lib/attachments.ts`), so the desktop can still parse it.
 
-## Mac eintragen
+## Requirement: Tailscale
 
-Seitenleiste → Einstellungen → **Mac hinzufügen** (oder Geräte → „Mac per Adresse eintragen“):
+The app talks directly to the Alraune peer server on the Mac (`http://<tailscale-ip|magicdns>:47821`).
 
-- Adresse ist die Tailscale-IP (`100.x.y.z`) oder der MagicDNS-Name (`mac-mini.<tailnet>.ts.net`). Ohne Port wird
-  `47821` ergänzt.
-- Die App ruft `/leitstand/hello` auf und speichert den Mac mit seinem Gerätenamen im Schlüsselbund (SecureStore).
-- Danach fragt sie über `devices.list` dieses Macs weitere Geräte ab und schlägt die vor, auf denen Alraune läuft.
-  Beim Verbinden trägt sie solche Macs auch selbst ein; einen entfernten Mac trägt sie nicht wieder ein.
-- Eigene App mit echten Daten: In `mobile/.env.local` (nicht eingecheckt) `EXPO_PUBLIC_DEFAULT_MACS=100.x.y.z` setzen
-  (mehrere kommagetrennt). Ein Build mit dieser Einstellung startet beim ersten Öffnen mit diesen Macs und ohne Demo.
-- Die Startseite fasst die Threads aller eingetragenen Macs zusammen und zeigt je Thread den Gerätenamen.
-- Entfernen: in den Einstellungen auf den Mac tippen.
+1. Install Tailscale on the iPhone and sign in with **the same Tailscale account** as the Macs.
+2. Alraune runs on the Mac (remote control on). The Mac checks via `tailscale whois` whether the iPhone belongs to
+   the same account.
+3. A newly connected iPhone may see “The Mac refuses” (403) for up to 60 s, because the Mac caches the whois
+   result – wait a moment, then it works.
 
-Live-Stand: Je Mac läuft eine Long-Poll-Schleife (`/leitstand/remote/events`, `boot` wird mitgeschickt), nur solange
-die App im Vordergrund ist. Events lösen Neuladen der betroffenen Daten aus; `message.delta` hängt Text live an.
-Meldet der Mac `reset` (Neustart, Puffer übergelaufen) oder war er kurz weg, lädt die App alles neu.
+## Adding a Mac
 
-Projekte mit `lockedByDevice` laufen gerade auf einem anderen Mac: Die Eingabe ist dann aus, die App zeigt
-„Läuft auf X“ und bietet den Wechsel an, wenn X eingetragen ist.
+Sidebar → Settings → **Add Mac** (or Devices → “Add Mac by address”):
 
-## Demo-Modus
+- The address is the Tailscale IP (`100.x.y.z`) or the MagicDNS name (`mac-mini.<tailnet>.ts.net`). Without a port,
+  `47821` is added.
+- The app calls `/leitstand/hello` and saves the Mac with its device name in the Keychain (SecureStore).
+- It then asks this Mac for more devices via `devices.list` and suggests the ones running Alraune. When connecting,
+  it also adds such Macs on its own; a Mac you removed is not added again.
+- Own app with real data: set `EXPO_PUBLIC_DEFAULT_MACS=100.x.y.z` in `mobile/.env.local` (not checked in; several
+  separated by commas). A build with this setting starts with these Macs and without demo mode on first launch.
+- The home screen combines the threads of all added Macs and shows the device name for each thread.
+- Removing: tap the Mac in Settings.
 
-Solange kein Mac eingetragen ist, zeigt die App Beispieldaten (zwei Demo-Macs „Mac mini“ und „MacBook Pro“ mit
-Projekten, laufenden Threads, einer Entscheidung, Live-Ausgabe). Senden, Stoppen, Entscheiden und Starten
-funktionieren dort gegen den Demo-Zustand. Mit dem ersten eingetragenen Mac geht der Demo-Modus aus; in den
-Einstellungen lässt er sich wieder einschalten.
+Live state: one long-poll loop runs per Mac (`/leitstand/remote/events`, `boot` is sent along), only while the app is
+in the foreground. Events trigger a reload of the affected data; `message.delta` appends text live. If the Mac reports
+`reset` (restart, buffer overflow) or was briefly gone, the app reloads everything.
+
+Projects with `lockedByDevice` are currently running on another Mac: input is then off, the app shows
+“Running on X” and offers to switch if X has been added.
+
+## Demo mode
+
+As long as no Mac has been added, the app shows sample data (two demo Macs, “Mac mini” and “MacBook Pro”, with
+projects, running threads, a decision and live output). Sending, stopping, deciding and starting work against the
+demo state there. Demo mode turns off with the first added Mac; it can be turned back on in Settings.
 
 ## Face ID
 
-Vor Stoppen, Starten, Entscheiden und Übertragen fragt die App Face ID (bzw. Code) ab. Abschaltbar in den
-Einstellungen. Ohne eingerichtete Biometrie wird nicht blockiert.
+Before stopping, starting, deciding and transferring, the app asks for Face ID (or the passcode). It can be turned off
+in Settings. Without biometrics set up, nothing is blocked.
 
 ## iOS App Transport Security
 
-Der Peer-Server spricht **plain http**; verschlüsselt ist der Weg trotzdem, weil Tailscale ihn über WireGuard führt.
-ATS würde http aber blockieren. Deshalb steht in `app.json` unter `ios.infoPlist.NSAppTransportSecurity`:
+The peer server speaks **plain http**; the route is still encrypted because Tailscale carries it over WireGuard.
+ATS would block http, though. That is why `app.json` has under `ios.infoPlist.NSAppTransportSecurity`:
 
-- `NSExceptionDomains."100.64.0.0/10"` mit `NSExceptionAllowsInsecureHTTPLoads` – der Tailscale-Bereich. Macs werden
-  meist per Tailscale-IP (`100.x`) eingetragen, und seit iOS 17 erlaubt ATS IP-Adressen nur noch über solche Einträge
-  (IPs und CIDR-Bereiche).
-- `NSExceptionDomains.ts.net` mit Subdomains – MagicDNS-Namen.
-- `NSAllowsLocalNetworking: true` – Kurznamen ohne Domain (z. B. `mac-mini`) und Tests im lokalen Netz.
-- `NSAllowsArbitraryLoads: true` – wirkt ab iOS 10 **nicht**, weil iOS den Schlüssel ignoriert, sobald
-  `NSAllowsLocalNetworking` gesetzt ist. Bis 21.12.2026 hing die App daran und erreichte keinen Mac per IP.
-- `NSLocalNetworkUsageDescription` – Text, falls iOS nach dem lokalen Netzwerk fragt.
+- `NSExceptionDomains."100.64.0.0/10"` with `NSExceptionAllowsInsecureHTTPLoads` – the Tailscale range. Macs are
+  usually added by Tailscale IP (`100.x`), and since iOS 17 ATS only allows IP addresses through such entries
+  (IPs and CIDR ranges).
+- `NSExceptionDomains.ts.net` with subdomains – MagicDNS names.
+- `NSAllowsLocalNetworking: true` – short names without a domain (e.g. `mac-mini`) and tests on the local network.
+- `NSAllowsArbitraryLoads: true` – has **no** effect since iOS 10, because iOS ignores the key as soon as
+  `NSAllowsLocalNetworking` is set. Until 21 Dec 2026 the app relied on it and could not reach any Mac by IP.
+- `NSLocalNetworkUsageDescription` – text in case iOS asks about the local network.
 
-Die App ruft ausschließlich die eingetragenen Macs auf. Entfernt man die Ausnahme, geht keine Verbindung mehr.
+The app only calls the Macs you added. Remove the exception and no connection works anymore.
 
-## Offen: Rückfall über den Sync-Server
+## Open: fallback via the sync server
 
-`src/api/select.ts` wählt den Weg: Tailnet zuerst, bei „nicht erreichbar“ Rückfall auf `SyncTransport`
-(`src/api/sync.ts`). Der ist noch ein Stub und wirft „Sync-Weg noch nicht verfügbar“ – dann zeigt die App die
-Tailnet-Fehlermeldung. Später kommt hier der Ende-zu-Ende-verschlüsselte Weg über den Sync-Server hin, damit die App
-auch ohne Tailscale auf dem iPhone funktioniert.
+`src/api/select.ts` picks the route: tailnet first, on “unreachable” fall back to `SyncTransport`
+(`src/api/sync.ts`). That is still a stub and throws “Sync route not available yet” – the app then shows the tailnet
+error message. Later, the end-to-end encrypted route via the sync server goes here, so the app also works without
+Tailscale on the iPhone.
 
-Nicht gebaut: Akku, Thread pausieren, Aufwecken und Terminal (über Tailscale bzw. am iPhone nicht sinnvoll). Geteilt
-und Zeitplan sind aus dem Seitenmenü entfernt, bis die Schnittstelle sie liefert. Mitteilungen sind lokal: Sie kommen,
-solange die App läuft und Events abholt; echte Push-Nachrichten bei geschlossener App bräuchten APNs und einen Server.
-Diktat, Kamera und Dateiwahl brauchen einen nativen Build (nicht Expo Go).
+Not built: battery, pausing a thread, wake-up and terminal (not useful over Tailscale or on the iPhone). Shared and
+schedule are removed from the side menu until the interface provides them. Notifications are local: they arrive while
+the app is running and fetching events; real push notifications with the app closed would need APNs and a server.
+Dictation, camera and file picking need a native build (not Expo Go).
 
-Bedienung nach dem Vorbild der Claude-iOS-App: Tab-Leiste unten (Start, Projekte, Geräte, Bibliothek), schwebende
-Kopfknöpfe (links Menü/Zurück, rechts Neu und „…“), Seitenmenü mit den letzten Threads.
+Interaction modeled on the Claude iOS app: tab bar at the bottom (Home, Projects, Devices, Library), floating header
+buttons (menu/back on the left, New and “…” on the right), side menu with the latest threads.
 
-## Aufbau
+## Structure
 
 ```
 src/
-  api/        contract.ts (Vertrag), transport.ts, tailnet.ts, sync.ts (Stub), select.ts (Auswahl), demo.ts
-  state/      settings, remote (Macs + Long-Poll), data (Laden/Neuladen), live (Deltas), drawer, aggregate
-  theme/      Tokens hell/dunkel aus dem Screen-Design, useTheme()
-  components/ ui.tsx (Bausteine), Screen (Header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
-              ArtifactThumb, FormSheet, SettingsPage (Bausteine der Einstellungs-Seiten), ThreadSheets (Modell, Verschieben),
-              ThreadList (Threads aller Macs für Seitenleiste und „Alle Threads“)
-  app/        (tabs)/ mit _layout, index (Start), projects, devices, library;
-              darüber im Stack: project/[id], thread/[id], device/[mac], artifact/[id] (Vollbild-Modal),
-              new-thread (Sheet), threads (Alle Threads), settings mit settings/ (connectors, skills, plugins, routing, usage, permissions,
-              notifications), add-mac (Sheet)
-  lib/        brand (Zeichen K1, Kopie aus src/shared/brand.ts), attachments (Kopie aus src/shared/attachments.ts),
-              upload (gestückelt), speech (Diktat), thumbs (Miniaturen-Cache), notifications (lokal), afterSheet,
-              format, auth (Face ID), storage, useAction
+  api/        contract.ts (contract), transport.ts, tailnet.ts, sync.ts (stub), select.ts (route choice), demo.ts
+  state/      settings, remote (Macs + long poll), data (loading/reloading), live (deltas), drawer, aggregate
+  theme/      light/dark tokens from the screen design, useTheme()
+  i18n/       index.ts (t, tn, setLocale, localeTag – copy of the desktop module), de.ts (German catalog)
+  components/ ui.tsx (building blocks), Screen (header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
+              ArtifactThumb, FormSheet, SettingsPage (building blocks of the settings pages), ThreadSheets (model, move),
+              ThreadList (threads of all Macs for the sidebar and “All threads”)
+  app/        (tabs)/ with _layout, index (home), projects, devices, library;
+              on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),
+              new-thread (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
+              usage, permissions, notifications), add-mac (sheet)
+  lib/        brand (mark K1, copy of src/shared/brand.ts), attachments (copy of src/shared/attachments.ts),
+              tool-labels (copy of src/shared/tool-labels.ts), upload (chunked), speech (dictation), thumbs (thumbnail
+              cache), notifications (local), afterSheet, format, auth (Face ID), storage, useAction
 ```
 
-Styling inline aus den Theme-Tokens (kein NativeWind, kein `StyleSheet.create`). Neue Pakete nur mit
-`npx expo install <paket>`.
+Styling inline from the theme tokens (no NativeWind, no `StyleSheet.create`). Add new packages only with
+`npx expo install <package>`.

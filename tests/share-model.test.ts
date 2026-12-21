@@ -1,4 +1,5 @@
 // Reine Helfer der Teilen-Oberfläche: Rollen, Link-Ablauf, Füllstände, Preise, Upgrade-Fehler.
+import { t } from '@shared/i18n'
 import { describe, expect, it } from 'vitest'
 import {
   ASSIGNABLE_ROLES,
@@ -223,10 +224,10 @@ describe('Projekt in Organisation verschieben', () => {
     ]
     // Projekt liegt im Team einer Organisation, in der man nur Mitglied ist: alles außer dem Team gesperrt
     const inTeam = accessOptions(orgs, undefined, accessValue({ orgId: 'o', teamId: 't' }))
-    expect(inTeam.map((o) => o.disabled)).toEqual([NOT_ORG_ADMIN_TARGET, NOT_ORG_ADMIN_TARGET, undefined, NOT_ORG_ADMIN_TARGET])
+    expect(inTeam.map((o) => o.disabled)).toEqual([t(NOT_ORG_ADMIN_TARGET), t(NOT_ORG_ADMIN_TARGET), undefined, t(NOT_ORG_ADMIN_TARGET)])
     // Projekt ist privat: die fremde Organisation ist kein Ziel, die eigene schon
     const priv = accessOptions(orgs, undefined, accessValue({ orgId: null, teamId: null }))
-    expect(priv.map((o) => o.disabled)).toEqual([undefined, NOT_ORG_ADMIN_TARGET, NOT_ORG_ADMIN_TARGET, undefined])
+    expect(priv.map((o) => o.disabled)).toEqual([undefined, t(NOT_ORG_ADMIN_TARGET), t(NOT_ORG_ADMIN_TARGET), undefined])
   })
 
   it('Richtlinie „Teilen nach außen“ sperrt das Herausnehmen aus der Organisation', () => {
@@ -244,6 +245,13 @@ describe('Projekt in Organisation verschieben', () => {
     expect(moveErrorText('Die Schlüssel-Version des Zielbereichs ist nicht die aktuelle – bitte neu laden')).toMatch(/noch einmal versuchen/)
     expect(moveErrorText('Die Organisation erlaubt nicht, Projekte nach außen zu geben')).toMatch(/herauszunehmen/)
     expect(moveErrorText('Verschieben dürfen nur owner und admin beider Bereiche')).toMatch(/Eigentümer und Verwaltende/)
+    // neuere Server antworten Englisch (wenn die App sie nicht übersetzt, z. B. bei englischer Oberfläche)
+    expect(moveErrorText('The object has entries under older keys (from before a key rotation) and therefore cannot be moved')).toMatch(/Schlüsselwechsel/)
+    expect(moveErrorText('The key version of the target space is not the current one – please reload')).toMatch(/noch einmal versuchen/)
+    expect(moveErrorText('The organization does not allow moving projects outside it')).toMatch(/herauszunehmen/)
+    expect(moveErrorText('Only owner and admin of both spaces may move it')).toMatch(/Eigentümer und Verwaltende/)
+    expect(moveErrorText('The object is already in this space')).toBe(moveErrorText('Das Objekt liegt schon in diesem Bereich'))
+    expect(moveErrorText('Team not found')).toBe(moveErrorText('Team nicht gefunden'))
     expect(moveErrorText('Netz weg')).toBe('Netz weg')
   })
 })
@@ -277,6 +285,8 @@ describe('Teilen: Dateien und Thread-Kopie', () => {
 describe('Klick-Durchlauf: Plätze und Verschieben', () => {
   it('Platzgrenze mit zu wenig gebuchten Plätzen führt ebenfalls zur Abo-Seite', () => {
     expect(isUpgradeError('Dein Abo umfasst 1 Platz und alle sind belegt – weitere Plätze buchst du unter Abo')).toBe(true)
+    expect(isUpgradeError('Your plan includes 1 seat and all are taken – add more seats under Billing')).toBe(true)
+    expect(isUpgradeError('Pro allows 3 links – upgrade under Billing')).toBe(true)
   })
   it('Plätze-Vorschau rechnet Preis × Plätze je Rhythmus', () => {
     expect(seatsPriceText(10, 'EUR', 3, 'month')).toBe('3 Plätze × 10\u00a0€ = 30\u00a0€ / Monat')

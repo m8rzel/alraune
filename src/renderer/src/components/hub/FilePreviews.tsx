@@ -1,6 +1,7 @@
 // Vorschau hochgeladener Dateien, die das abgeschottete iframe nicht zeigen kann:
 // CSV als Tabelle (selbst eingelesen) und PDF in Chromiums eingebautem Betrachter.
 import { useMemo } from 'react'
+import { localeTag, t, tn } from '@shared/i18n'
 import { parseCsv } from '../../lib/csv'
 
 export const MAX_CSV_ROWS = 2000
@@ -28,7 +29,7 @@ export function CsvTable({ text, fileTruncated }: { text: string; fileTruncated?
   const [head, ...body] = parsed.rows
   const width = parsed.rows.reduce((m, r) => Math.max(m, r.length), 0)
   const more = parsed.truncated || fileTruncated
-  if (!head) return <div className="m-auto text-[13px] text-muted">Die Datei ist leer.</div>
+  if (!head) return <div className="m-auto text-[13px] text-muted">{t('The file is empty.')}</div>
   const cells = (r: string[]) => Array.from({ length: width }, (_, i) => r[i] ?? '')
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
@@ -60,8 +61,8 @@ export function CsvTable({ text, fileTruncated }: { text: string; fileTruncated?
       </div>
       <div className="flex-none border-t border-line-soft px-3 py-1.5 text-[12px] text-muted">
         {more
-          ? `Gezeigt werden die ersten ${body.length.toLocaleString('de-DE')} Zeilen – die ganze Datei über „Herunterladen“.`
-          : `${body.length.toLocaleString('de-DE')} Zeilen · ${width} Spalten`}
+          ? t('Showing the first {count} rows. Use “Download” for the whole file.', { count: body.length.toLocaleString(localeTag()) })
+          : `${tn(body.length, '{count} row', '{count} rows', { count: body.length.toLocaleString(localeTag()) })} · ${tn(width, '{count} column', '{count} columns')}`}
       </div>
     </div>
   )

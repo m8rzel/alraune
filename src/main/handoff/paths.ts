@@ -1,6 +1,7 @@
 // Pfad-Werkzeuge des Gerätewechsels. Rein funktional, damit später auch ein entfernter Arbeitsort
 // (WorkLocation ssh/cloud) dieselben Regeln nutzen kann: nur Zeichenketten, kein Dateisystem.
 import { isAbsolute, posix, relative, resolve, sep } from 'node:path'
+import { t } from '@shared/i18n'
 
 export interface PathRule {
   from: string
@@ -82,9 +83,9 @@ export function claudeProjectDirName(cwd: string): string {
 
 /** Prüft einen Manifest-Pfad (`<key>/<rel>`) und zerlegt ihn. Wirft bei Ausbruchsversuchen. */
 export function splitManifestPath(p: string): { key: string; rel: string } {
-  if (!p || p.includes('\0') || p.startsWith('/') || p.includes('\\')) throw new Error(`Ungültiger Pfad im Manifest: ${p}`)
+  if (!p || p.includes('\0') || p.startsWith('/') || p.includes('\\')) throw new Error(t('Invalid path in the manifest: {path}', { path: p }))
   const norm = posix.normalize(p)
-  if (norm !== p || norm.split('/').some((s) => s === '..' || s === '.' || s === '')) throw new Error(`Ungültiger Pfad im Manifest: ${p}`)
+  if (norm !== p || norm.split('/').some((s) => s === '..' || s === '.' || s === '')) throw new Error(t('Invalid path in the manifest: {path}', { path: p }))
   const i = p.indexOf('/')
   return i < 0 ? { key: p, rel: '' } : { key: p.slice(0, i), rel: p.slice(i + 1) }
 }
@@ -92,6 +93,6 @@ export function splitManifestPath(p: string): { key: string; rel: string } {
 /** Verbindet Wurzel und relativen Posix-Pfad und stellt sicher, dass das Ergebnis darin bleibt. */
 export function safeJoin(root: string, rel: string): string {
   const out = rel ? resolve(root, ...rel.split('/')) : resolve(root)
-  if (!isInside(out, root)) throw new Error(`Pfad verlässt die Wurzel: ${rel}`)
+  if (!isInside(out, root)) throw new Error(t('Path leaves the root: {path}', { path: rel }))
   return out
 }

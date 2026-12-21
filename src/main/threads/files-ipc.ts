@@ -6,6 +6,7 @@ import { handle } from '../ipc/handle'
 import { isLocal } from '@shared/result-files'
 import { copyInto, fileInfos, filesInText, filesOfProject, filesOfThread, mayAccess, openTarget, realTarget, textHead, thumbnail } from './result-files'
 import { REMOTE_PREVIEW_MAX, ensureLocalCopy, isRemoteUrl, pruneRemoteCache, remoteCachedPath, remoteInfo, remoteTextHead } from './remote-result-files'
+import { t } from '@shared/i18n'
 
 /**
  * Ergebnisse von SSH-Zielen (ssh://host/…) werden für die Oberfläche durch ihre lokale Kopie ersetzt; max begrenzt, was
@@ -55,14 +56,14 @@ export function registerFilesIpc(): void {
   })
   handle('files.saveTo', async (paths) => {
     const win = BrowserWindow.getFocusedWindow()
-    const opts: Electron.OpenDialogOptions = { title: 'In Ordner sichern', buttonLabel: 'Hier sichern', properties: ['openDirectory', 'createDirectory'] }
+    const opts: Electron.OpenDialogOptions = { title: t('Save to folder'), buttonLabel: t('Save here'), properties: ['openDirectory', 'createDirectory'] }
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (res.canceled || !res.filePaths[0]) return 0
     return copyInto(await localAll(paths), res.filePaths[0]).length
   })
   handle('files.copyToProject', async (paths, projectId) => {
     const p = getRepo().getProject(projectId)
-    if (!p?.path || !isLocal(p.location)) throw new Error('Das Projekt hat keinen Ordner auf diesem Gerät')
+    if (!p?.path || !isLocal(p.location)) throw new Error(t('The project has no folder on this device'))
     return copyInto(await localAll(paths), join(p.path, 'Ergebnisse')).length
   })
   handle('files.ofThread', (threadId) => filesOfThread(threadId))

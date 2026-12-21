@@ -1,4 +1,4 @@
-# Sync-Server für Alraune. Build-Kontext ist das Repo-Wurzelverzeichnis (braucht packages/protocol):
+# Sync server for Alraune. The build context is the repository root (needs packages/protocol):
 #   docker build -f server/Dockerfile .
 FROM node:24-alpine AS build
 WORKDIR /repo/server
@@ -9,7 +9,7 @@ COPY server/ ./
 RUN npm run build
 
 FROM node:24-alpine
-LABEL org.opencontainers.image.title="Alraune Sync-Server" \
+LABEL org.opencontainers.image.title="Alraune Sync Server" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.source="https://github.com/m8rzel/alraune"
 ENV NODE_ENV=production \
@@ -19,14 +19,14 @@ ENV NODE_ENV=production \
     BLOB_DIR=/data/blobs \
     NODE_OPTIONS=--disable-warning=ExperimentalWarning
 WORKDIR /app
-# Bündel enthält alle Abhängigkeiten; nur Lizenzen und Quellkarte kommen mit
+# The bundle contains all dependencies; only licenses and the source map come along
 COPY --from=build /repo/server/dist/ ./dist/
-# Web-Ansicht für Links (/l/:id): HTML, CSS und das gebündelte Skript
+# Web view for links (/l/:id): HTML, CSS and the bundled script
 COPY --from=build /repo/server/web/link.html /repo/server/web/link.css /repo/server/web/frame.html ./web/
-# Konto-Seiten (/konto): ohne Build, eigene Skripte unter strenger CSP
-COPY --from=build /repo/server/web/account.html /repo/server/web/account.css /repo/server/web/account.js ./web/
+# Account pages (/konto): no build step, own scripts under a strict CSP (i18n.js: English/German texts)
+COPY --from=build /repo/server/web/account.html /repo/server/web/account.css /repo/server/web/account.js /repo/server/web/i18n.js ./web/
 COPY --from=build /repo/server/web/dist/ ./web/dist/
-# Look von alraune.work: Stile, Schriften, Bilder (Konto, Bezahlen, Anmelden)
+# Look of alraune.work: styles, fonts, images (account, payment, sign-in pages)
 COPY --from=build /repo/server/web/brand/ ./web/brand/
 COPY server/LICENSE server/README.md server/THIRD_PARTY_NOTICES.md ./
 RUN mkdir -p /data && chown node:node /data

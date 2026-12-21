@@ -4,7 +4,7 @@
 // Thread-Läufe nutzen den Eingabestrom (`--input-format stream-json --replay-user-messages`): stdin bleibt bis zum
 // Ergebnis offen, Nachrichten während des Laufs gehen als weitere Zeile hinein (run.inject). Laut Agent-SDK-Doku
 // („Send messages to a running agent“) liest Claude sie nach den laufenden Werkzeugaufrufen bzw. beginnt einen neuen Zug.
-// Nicht live geprüft (nur Ersatz-Harness und Tests); siehe docs/ARCHITEKTUR.md „Nachrichten während eines Laufs“.
+// Nicht live geprüft (nur Ersatz-Harness und Tests); siehe docs/ARCHITECTURE.md „Nachrichten während eines Laufs“.
 // Ältere CLIs ohne diese Optionen (z. B. über SSH/Docker): einmaliger Neustart ohne Eingabestrom, Ort für die Sitzung gemerkt.
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -22,6 +22,7 @@ import { parseClaudeRateLimitEvent } from '../quota/parse'
 import { reportQuota, reportUsage } from '../quota/sink'
 import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type SampleInput } from './types'
 import { AsyncQueue, changedFileOf, extractVersion, findBinary, type JsonlRun, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
+import { t as tr } from '@shared/i18n'
 
 /**
  * Werkzeuge, die ohne Rückfrage laufen dürfen. Mit Leitstand-MCP gehen Bash und Schreibzugriffe (Edit/Write/…) über die
@@ -104,7 +105,7 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
   if (input.effort) args.push('--effort', input.effort)
   if (input.systemContext.trim()) args.push('--append-system-prompt', input.systemContext)
   if (input.mcp?.url) {
-    if (!mcpConfigPath) throw new Error('MCP-Konfigurationsdatei fehlt')
+    if (!mcpConfigPath) throw new Error(tr('MCP configuration file is missing'))
     args.push('--mcp-config', mcpConfigPath, '--strict-mcp-config')
   } else args.push('--strict-mcp-config') // ohne eigenen Werkzeug-Endpunkt (eigene Rückmeldung des Koordinators): auch keine MCP-Server aus der Nutzer-Konfiguration
   args.push('--setting-sources', 'project', '--permission-mode', 'default')
@@ -150,7 +151,7 @@ export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = []
   // den eingebauten Browser, das Test-Chrome oder „Mein Chrome“ steuern. Ändert nichts an ~/.claude.
   args.push('--no-chrome')
   if (claudeNeedsMcpConfig(input)) {
-    if (!mcpConfigPath) throw new Error('MCP-Konfigurationsdatei fehlt')
+    if (!mcpConfigPath) throw new Error(tr('MCP configuration file is missing'))
     args.push('--mcp-config', mcpConfigPath)
   }
   // Connector-Werkzeuge (mcp__<name>__*) sind nicht vorab erlaubt: sie gehen über die Rechte-Abfrage (Projekt-Rechte/Karte)
@@ -224,7 +225,7 @@ export class ClaudeStreamParser {
             if (f) out.push({ type: 'file_changed', path: f })
           }
         }
-        if (o.error === 'rate_limit' || o.message?.error === 'rate_limit') out.push({ type: 'limit', message: 'Nutzungslimit erreicht' })
+        if (o.error === 'rate_limit' || o.message?.error === 'rate_limit') out.push({ type: 'limit', message: tr('Usage limit reached') })
         break
       }
       case 'user': {
@@ -243,7 +244,7 @@ export class ClaudeStreamParser {
         const info = o.rate_limit_info ?? {}
         if (info.status === 'rejected') {
           const resetsAt = typeof info.resetsAt === 'number' ? new Date(info.resetsAt * 1000).toISOString() : undefined
-          out.push({ type: 'limit', message: 'Nutzungslimit von Claude Code erreicht', resetsAt })
+          out.push({ type: 'limit', message: tr('Claude Code usage limit reached'), resetsAt })
         }
         break
       }
@@ -513,7 +514,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       loggedIn: null,
       plan: null,
       status: 'not_installed',
-      detail: 'claude nicht gefunden',
+      detail: tr('claude not found'),
       models: ['fable', 'opus', 'sonnet', 'haiku']
     }
     const bin = this.bin()
@@ -535,7 +536,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       /* unbekannt */
     }
     info.status = info.loggedIn === false ? 'not_logged_in' : 'connected'
-    info.detail = info.loggedIn === false ? 'Nicht angemeldet – im Terminal `claude` starten und anmelden' : null
+    info.detail = info.loggedIn === false ? tr('Not signed in – start `claude` in the terminal and sign in') : null
     return info
   }
 
@@ -588,7 +589,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         }
         if (first.unknownOption() && !stopped) {
           fellBack = true
-          console.warn('[claude-code] CLI kennt den Eingabestrom nicht (ältere Version?) – Lauf ohne Zustellung während des Laufs.')
+          console.warn('[claude-code] CLI does not know the input stream (older version?) – run without delivery during the run.')
           const second = this.spawnOnce(input, false, false)
           cur = second.run
           for await (const e of second.run.events) q.push(e)

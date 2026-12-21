@@ -1,6 +1,7 @@
 // „Verbinden ⌄“ unter Einstellungen → Harnesses: je Harness Login im eigenen Terminal, Pfad zur CLI wählen, Erkennung neu prüfen.
 // Leitstand meldet nie selbst an und speichert keine Tokens – es öffnet nur Terminal.app und legt den Befehl bereit.
 import { useState } from 'react'
+import { t } from '@shared/i18n'
 import { ChevronDown, FolderSearch, KeyRound, RefreshCw, RotateCcw, TerminalSquare } from 'lucide-react'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
@@ -21,15 +22,15 @@ export function useBinaryPicker(onChanged: () => void) {
     paths.reload()
     onChanged()
     const h = res.find((x) => x.id === id)
-    if (h?.installed) toast.success(`${HARNESS_LABELS[id]} gefunden${h.version ? ` (Version ${h.version})` : ''}`)
-    else toast.error(`${HARNESS_LABELS[id]}: ${h?.detail ?? 'mit diesem Pfad nicht erkannt'}`)
+    if (h?.installed) toast.success(h.version ? t('{harness} found (version {version})', { harness: HARNESS_LABELS[id], version: h.version }) : t('{harness} found', { harness: HARNESS_LABELS[id] }))
+    else toast.error(`${HARNESS_LABELS[id]}: ${h?.detail ?? t('not recognized at this path')}`)
   }
   const resetBinary = async (id: HarnessId) => {
     const res = await act('harness.resetBinary', id)
     if (!res) return
     paths.reload()
     onChanged()
-    toast.success(`${HARNESS_LABELS[id]}: wieder automatische Suche`)
+    toast.success(t('{harness}: automatic search again', { harness: HARNESS_LABELS[id] }))
   }
   return { custom, pickBinary, resetBinary }
 }
@@ -42,7 +43,7 @@ export function HarnessConnectMenu({ harnesses, onChanged }: { harnesses: Harnes
     if (!res) return
     onChanged()
     const h = res.list.find((x) => x.id === id)
-    toast.success(`${HARNESS_LABELS[id]}: ${h?.status === 'connected' ? 'verbunden' : h?.status === 'not_logged_in' ? 'nicht angemeldet' : h?.status === 'not_installed' ? 'nicht installiert' : 'geprüft'}`)
+    toast.success(`${HARNESS_LABELS[id]}: ${h?.status === 'connected' ? t('connected') : h?.status === 'not_logged_in' ? t('not signed in') : h?.status === 'not_installed' ? t('not installed') : t('checked')}`)
   }
 
   const items = (): MenuEntry[] =>
@@ -52,25 +53,25 @@ export function HarnessConnectMenu({ harnesses, onChanged }: { harnesses: Harnes
       return {
         label: HARNESS_LABELS[id],
         icon: <HarnessTile harness={id} size={18} />,
-        hint: h?.status === 'connected' ? 'verbunden' : h?.status === 'not_logged_in' ? 'nicht angemeldet' : h?.status === 'not_installed' ? 'fehlt' : undefined,
+        hint: h?.status === 'connected' ? t('connected') : h?.status === 'not_logged_in' ? t('not signed in') : h?.status === 'not_installed' ? t('missing') : undefined,
         submenu: [
           {
-            label: 'Im Terminal anmelden …',
+            label: t('Sign in in Terminal …'),
             icon: <KeyRound size={14} />,
-            disabled: h && !h.installed ? 'Erst installieren oder Pfad wählen' : false,
+            disabled: h && !h.installed ? t('Install first or choose a path') : false,
             onSelect: () => setLogin(id)
           },
-          { label: 'Pfad zur CLI wählen …', icon: <FolderSearch size={14} />, description: own ?? 'automatisch im PATH gesucht', onSelect: () => void pickBinary(id) },
-          ...(own ? [{ label: 'Eigenen Pfad entfernen', icon: <RotateCcw size={14} />, onSelect: () => void resetBinary(id) } as MenuEntry] : []),
-          { label: 'Erkennung neu prüfen', icon: <RefreshCw size={14} />, onSelect: () => void recheck(id) }
+          { label: t('Choose CLI path …'), icon: <FolderSearch size={14} />, description: own ?? t('searched automatically in PATH'), onSelect: () => void pickBinary(id) },
+          ...(own ? [{ label: t('Remove custom path'), icon: <RotateCcw size={14} />, onSelect: () => void resetBinary(id) } as MenuEntry] : []),
+          { label: t('Check detection again'), icon: <RefreshCw size={14} />, onSelect: () => void recheck(id) }
         ]
       }
     })
 
   return (
     <>
-      <MenuButton items={items} label="Verbinden" placement="bottom-end" width={260} className="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] bg-ink px-3.5 text-[13px] font-medium text-surface hover:opacity-90">
-        Verbinden <ChevronDown size={13} />
+      <MenuButton items={items} label={t('Connect')} placement="bottom-end" width={260} className="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] bg-ink px-3.5 text-[13px] font-medium text-surface hover:opacity-90">
+        {t('Connect')} <ChevronDown size={13} />
       </MenuButton>
       {login && <HarnessLoginDialog id={login} info={harnesses.find((h) => h.id === login)} onClose={() => setLogin(null)} />}
     </>
@@ -86,21 +87,21 @@ function HarnessLoginDialog({ id, info, onClose }: { id: HarnessId; info: Harnes
     const res = await act('harness.openLoginTerminal', id)
     if (!res) return
     setOpened(true)
-    if (res.opened) toast.success('Terminal geöffnet – Befehl liegt in der Zwischenablage')
-    else toast.error('Terminal ließ sich nicht öffnen – Befehl liegt in der Zwischenablage')
+    if (res.opened) toast.success(t('Terminal opened – the command is on the clipboard'))
+    else toast.error(t('Terminal couldn’t be opened – the command is on the clipboard'))
   }
   return (
     <Modal
-      title={`${HARNESS_LABELS[id]} verbinden`}
+      title={t('Connect {harness}', { harness: HARNESS_LABELS[id] })}
       onClose={onClose}
       width={520}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Schließen
+            {t('Close')}
           </Button>
           <Button variant="primary" onClick={openTerminal} data-testid="harness-open-terminal">
-            <TerminalSquare size={13} /> Terminal öffnen
+            <TerminalSquare size={13} /> {t('Open Terminal')}
           </Button>
         </>
       }
@@ -109,7 +110,9 @@ function HarnessLoginDialog({ id, info, onClose }: { id: HarnessId; info: Harnes
         {loggedIn ? (
           <>
             <span className="text-[13px] leading-normal text-text2">
-              {HARNESS_LABELS[id]} ist bereits angemeldet{info?.plan ? ` (${info.plan})` : ''}. Zum Wechseln des Kontos diesen Befehl im eigenen Terminal ausführen:
+              {info?.plan
+                ? t('{harness} is already signed in ({plan}). To switch accounts, run this command in your own terminal:', { harness: HARNESS_LABELS[id], plan: info.plan })
+                : t('{harness} is already signed in. To switch accounts, run this command in your own terminal:', { harness: HARNESS_LABELS[id] })}
             </span>
             {hint.data && <CommandLine command={hint.data.command} />}
           </>
@@ -117,8 +120,8 @@ function HarnessLoginDialog({ id, info, onClose }: { id: HarnessId; info: Harnes
           hint.data && <HarnessLoginCard hint={{ ...hint.data, optional: false }} />
         )}
         <span className="text-xs leading-normal text-muted">
-          „Terminal öffnen“ startet Terminal.app und legt den Befehl in die Zwischenablage – einfügen, Enter, im Browser bestätigen. {PRODUCT_NAME} führt den Login nicht selbst aus und speichert keine Zugangsdaten.
-          {opened && !loggedIn ? ` Sobald der Login fertig ist, erkennt ${PRODUCT_NAME} das von allein.` : ''}
+          {t('“Open Terminal” starts Terminal.app and puts the command on the clipboard – paste, press Enter, confirm in the browser. {product} doesn’t sign in itself and doesn’t store any credentials.', { product: PRODUCT_NAME })}
+          {opened && !loggedIn ? t(' As soon as the login is done, {product} notices on its own.', { product: PRODUCT_NAME }) : ''}
         </span>
       </div>
     </Modal>

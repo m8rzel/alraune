@@ -1,5 +1,5 @@
 // Teilen mit Personen (Phase 2): Mitglieder, Rollen, Sicherheitscodes, Verschieben in einen geteilten Bereich,
-// Entfernen mit Schlüsselwechsel, Verlassen. Krypto-Aufbau: docs/KRYPTO.md, Vertrag: packages/protocol/src/wire-share.ts.
+// Entfernen mit Schlüsselwechsel, Verlassen. Krypto-Aufbau: docs/CRYPTO.md, Vertrag: packages/protocol/src/wire-share.ts.
 import { randomBytes } from 'node:crypto'
 import {
   b64, identityId, newKey, safetyCode, sealForPerson, sealJson, signGrant, unb64,
@@ -14,6 +14,7 @@ import { VERIFIED_KEY, type ObjectRow, type SyncEngine, type VerifiedMap } from 
 import { buildRotation, canManage, wrapContentKey } from './keyring'
 import type { LinkService } from './links'
 import { hullRow, isHull } from './pieces'
+import { t } from '@shared/i18n'
 
 /** Zeitabstand der Wartung (Schlüsselwechsel, Freigaben), sofern keine Live-Meldung drängelt */
 const MAINTAIN_EVERY_MS = 60_000
@@ -47,7 +48,7 @@ export function keyChanged(verified: VerifiedMap, account: string, signPublic: s
 
 const ARTIFACT_KEY_RE = /^(doc|design):[A-Za-z0-9_-]{1,80}$/
 function checkArtifactKey(k: string): void {
-  if (!ARTIFACT_KEY_RE.test(k)) throw new Error('Ungültiges Artefakt')
+  if (!ARTIFACT_KEY_RE.test(k)) throw new Error(t('Invalid artifact'))
 }
 const canWriteRole = (r: ShareRole): boolean => r === 'owner' || r === 'admin' || r === 'editor'
 
@@ -134,7 +135,7 @@ export class ShareService {
   }
 
   replaceRecoveryIdentity(account: string, identity: { signPublic: string; boxPublic: string }): void {
-    if (!account.startsWith('org-recovery:')) throw new Error('Nur für den Notfall-Zugang einer Organisation')
+    if (!account.startsWith('org-recovery:')) throw new Error(t('Only for an organization\'s emergency access'))
     // die bisherige als ersetzt merken: ein Server darf später nicht auf sie zurückstellen
     const prev = this.known()[account]?.signPublic
     const all = this.deps.repo.getSetting<Record<string, string[]>>(RECOVERY_REVOKED_KEY, {})
@@ -164,10 +165,10 @@ export class ShareService {
 
   private async rowFor(projectId: string): Promise<{ row: ObjectRow; spaceKind: string; role: SpaceRole; keyVersion: number; org: string | null }> {
     const row = this.engine.objectRow(projectId)
-    if (!row || !row.active) throw new Error('Dieses Projekt wird nicht abgeglichen')
+    if (!row || !row.active) throw new Error(t('This project is not being synced'))
     let sp = this.engine.space(row.space_id)
     if (!sp) sp = (await this.engine.refreshSpaces()).find((x) => x.id === row.space_id) ?? null
-    if (!sp) throw new Error('Kein Zugang mehr zu diesem Projekt')
+    if (!sp) throw new Error(t('No longer have access to this project'))
     return { row, spaceKind: sp.kind, role: sp.role, keyVersion: sp.keyVersion, org: sp.org ?? null }
   }
 
@@ -234,7 +235,7 @@ export class ShareService {
 
   async setArtifactRight(projectId: string, artifact: ArtifactKey, account: string, role: ArtifactRole | null): Promise<ArtifactRights> {
     checkArtifactKey(artifact)
-    if (role !== null && role !== 'viewer' && role !== 'commenter') throw new Error('Unbekannte Rolle')
+    if (role !== null && role !== 'viewer' && role !== 'commenter') throw new Error(t('Unknown role'))
     const { row } = await this.rowFor(projectId)
     // Live-Seiten: der Speicher (store:/storeadmin:) hat eigene Marken – die Einschränkung gilt dort genauso, sonst schriebe
     // jemand mit „Nur lesen“/„Nur kommentieren“ weiter in den Speicher der Seite (der Server kann die Marken nicht verbinden)
@@ -262,7 +263,7 @@ export class ShareService {
 
   private async lookupAccount(email: string): Promise<AccountLookup | null> {
     const e = email.trim()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error('Bitte eine gültige E-Mail-Adresse eintragen')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error(t('Please enter a valid email address'))
     let a: AccountLookup
     try {
       a = await this.engine.http().req<AccountLookup>('GET', `/v1/accounts/lookup?email=${encodeURIComponent(e)}`)
@@ -270,7 +271,7 @@ export class ShareService {
       if (x instanceof SyncHttpError && x.status === 404) return null
       throw x
     }
-    if (!(await this.remember(a.account, a.identity))) throw new Error('Der Server liefert einen Schlüssel, der nicht zur Person passt')
+    if (!(await this.remember(a.account, a.identity))) throw new Error(t('The server returned a key that doesn\'t match the person'))
     return a
   }
 
@@ -280,7 +281,7 @@ export class ShareService {
   async grant(spaceId: string, account: string, role: SpaceRole, identity: { id: string; boxPublic: string; signPublic: string }): Promise<void> {
     const kn = this.known()[account]
     if (keyChanged(this.engine.verified(), account, identity.signPublic) || (kn && (kn.signPublic !== identity.signPublic || kn.boxPublic !== identity.boxPublic))) {
-      throw new Error('Der Schlüssel dieser Person hat sich geändert – bitte den Sicherheitscode neu vergleichen')
+      throw new Error(t('This person\'s key has changed – please compare the safety code again'))
     }
     this.rememberKnown(account, identity)
     const me = await this.engine.me()
@@ -314,7 +315,7 @@ export class ShareService {
     await this.engine
       .http()
       .req('POST', `/v1/spaces/${encodeURIComponent(id)}/members`, g)
-      .catch((e) => console.warn('[share] eigene Freigabe nicht gespeichert:', e instanceof Error ? e.message : e))
+      .catch((e) => console.warn('[share] own grant not saved:', e instanceof Error ? e.message : e))
   }
 
   /** Objekt in einen anderen Bereich verschieben; der Inhalts-Schlüssel wird neu gewickelt (Inhalt bleibt lesbar) */
@@ -348,11 +349,11 @@ export class ShareService {
   async add(projectId: string, email: string, role: ShareRole, confirmedCode?: string): Promise<ProjectShare> {
     const me = await this.engine.me()
     const target = await this.lookupAccount(email)
-    if (!target) throw new Error('Unter dieser Adresse gibt es kein Konto mit eingerichtetem Schlüssel')
-    if (target.account === me.account) throw new Error('Mit sich selbst teilen geht nicht – eigene Geräte gleichen ohnehin ab')
+    if (!target) throw new Error(t('There is no account with a set-up key at this address'))
+    if (target.account === me.account) throw new Error(t('You can\'t share with yourself – your own devices sync anyway'))
     if (confirmedCode !== undefined) {
       if ((await this.safety(target.identity)) !== confirmedCode) {
-        throw new Error('Der Server liefert jetzt einen anderen Schlüssel als beim Vergleich – nicht geteilt')
+        throw new Error(t('The server now returns a different key than when you compared – not shared'))
       }
       this.markVerified(target.account, { identity: target.identity.id, signPublic: target.identity.signPublic, boxPublic: target.identity.boxPublic })
     }
@@ -361,8 +362,8 @@ export class ShareService {
     await this.engine.run(async () => {
       let row = this.engine.objectRow(projectId)!
       let sp = this.engine.space(row.space_id) ?? (await this.engine.refreshSpaces()).find((x) => x.id === row.space_id)
-      if (!sp) throw new Error('Kein Zugang mehr zu diesem Projekt')
-      if (role === 'guest' && sp.kind !== 'private' && sp.kind !== 'shared') throw new Error('Gäste gibt es nur bei einzeln geteilten Projekten – Projekte einer Organisation oder eines Teams vorher herauslösen')
+      if (!sp) throw new Error(t('No longer have access to this project'))
+      if (role === 'guest' && sp.kind !== 'private' && sp.kind !== 'shared') throw new Error(t('Guests are only possible in individually shared projects – move projects out of an organization or team first'))
       if (sp.kind === 'private') {
         const name = (this.deps.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined)?.name ?? ''
         const spaceId = await this.createSpace('shared', name)
@@ -370,7 +371,7 @@ export class ShareService {
         row = this.engine.objectRow(projectId)!
         sp = this.engine.space(spaceId)!
       }
-      if (!canManage(sp.role)) throw new Error('Nur Besitzer und Admins können Personen hinzufügen')
+      if (!canManage(sp.role)) throw new Error(t('Only owners and admins can add people'))
       if (sp.org) await this.checkOrgPolicy(sp.org, target.account, target.identity.signPublic)
       await this.grant(row.space_id, target.account, role, target.identity)
     })
@@ -383,20 +384,20 @@ export class ShareService {
     const d = await this.engine.http().req<{ policies: { requireSafetyCode: boolean; allowExternalSharing: boolean }; members: { account: string }[] }>(
       'GET', `/v1/orgs/${encodeURIComponent(orgId)}`
     )
-    if (!d.policies.allowExternalSharing && !d.members.some((m) => m.account === account)) throw new Error('Die Organisation erlaubt kein Teilen mit Personen außerhalb')
+    if (!d.policies.allowExternalSharing && !d.members.some((m) => m.account === account)) throw new Error(t('The organization doesn\'t allow sharing with people outside it'))
     // Regel des Servers ODER die dieses Geräts (Standard an): der Server kann sie nicht abschwächen
     const local = this.deps.repo.getSetting<Record<string, boolean>>(LOCAL_CODE_POLICY, {})[orgId] ?? true
-    if ((d.policies.requireSafetyCode || local) && !this.isVerified(account, signPublic)) throw new Error('Die Organisation verlangt, vorher den Sicherheitscode zu vergleichen')
+    if ((d.policies.requireSafetyCode || local) && !this.isVerified(account, signPublic)) throw new Error(t('The organization requires comparing the safety code first'))
   }
 
   async setRole(projectId: string, account: string, role: ShareRole): Promise<ProjectShare> {
     await this.engine.run(async () => {
       const r = await this.rowFor(projectId)
-      if (!canManage(r.role)) throw new Error('Nur Besitzer und Admins können Rollen ändern')
-      if (role === 'guest' && r.spaceKind !== 'shared') throw new Error('Gäste gibt es nur bei einzeln geteilten Projekten – Projekte einer Organisation oder eines Teams vorher herauslösen')
+      if (!canManage(r.role)) throw new Error(t('Only owners and admins can change roles'))
+      if (role === 'guest' && r.spaceKind !== 'shared') throw new Error(t('Guests are only possible in individually shared projects – move projects out of an organization or team first'))
       const m = (await this.members(r.row.space_id)).find((x) => x.account === account)
-      if (!m) throw new Error('Diese Person ist kein Mitglied')
-      if (!m.identity) throw new Error('Diese Person hat noch keinen Schlüssel')
+      if (!m) throw new Error(t('This person is not a member'))
+      if (!m.identity) throw new Error(t('This person doesn\'t have a key yet'))
       await this.grant(r.row.space_id, account, role, m.identity)
     })
     this.deps.emit()
@@ -405,15 +406,15 @@ export class ShareService {
 
   async remove(projectId: string, account: string): Promise<ProjectShare> {
     const me = await this.engine.me()
-    if (account === me.account) throw new Error('Zum Verlassen bitte „Verlassen“ nutzen')
+    if (account === me.account) throw new Error(t('To leave, please use “Leave”'))
     await this.engine.run(async () => {
       const r = await this.rowFor(projectId)
-      if (!canManage(r.role)) throw new Error('Nur Besitzer und Admins können Personen entfernen')
+      if (!canManage(r.role)) throw new Error(t('Only owners and admins can remove people'))
       await this.engine.http().req('DELETE', `/v1/spaces/${encodeURIComponent(r.row.space_id)}/members/${encodeURIComponent(account)}`)
       // Gleich den Schlüssel wechseln; klappt es nicht, holt das die Wartung nach (rotationDue)
       await this.rotate(r.row.space_id).catch((e) => {
         this.dirty = true
-        console.warn('[share] Schlüsselwechsel verschoben:', e instanceof Error ? e.message : e)
+        console.warn('[share] Key rotation postponed:', e instanceof Error ? e.message : e)
       })
     })
     this.deps.emit()
@@ -423,8 +424,8 @@ export class ShareService {
   /** shownCode: der angezeigte und verglichene Code – nur wenn er zur bekannten Identität passt, gilt sie als bestätigt */
   async verify(account: string, shownCode: string): Promise<boolean> {
     const s = this.seen.get(account)
-    if (!s) throw new Error('Diese Person ist hier noch nicht bekannt – bitte die Liste neu laden')
-    if ((await this.safety(s)) !== shownCode) throw new Error('Der Schlüssel dieser Person hat sich inzwischen geändert – bitte neu laden und erneut vergleichen')
+    if (!s) throw new Error(t('This person isn\'t known here yet – please reload the list'))
+    if ((await this.safety(s)) !== shownCode) throw new Error(t('This person\'s key has changed in the meantime – please reload and compare again'))
     this.markVerified(account, s)
     this.deps.emit()
     return true
@@ -434,11 +435,11 @@ export class ShareService {
     const me = await this.engine.me()
     await this.engine.run(async () => {
       const r = await this.rowFor(projectId)
-      if (r.spaceKind === 'private') throw new Error('Dieses Projekt ist nicht geteilt')
-      if (r.spaceKind !== 'shared') throw new Error('Projekte einer Organisation verlässt man über die Organisation')
+      if (r.spaceKind === 'private') throw new Error(t('This project is not shared'))
+      if (r.spaceKind !== 'shared') throw new Error(t('You leave an organization\'s projects through the organization'))
       if (r.role === 'owner') {
         const owners = (await this.members(r.row.space_id)).filter((m) => m.role === 'owner')
-        if (owners.length <= 1) throw new Error('Als einziger Besitzer bitte erst jemand anderem die Rolle Besitzer geben')
+        if (owners.length <= 1) throw new Error(t('As the only owner, please make someone else an owner first'))
       }
       await this.engine.http().req('DELETE', `/v1/spaces/${encodeURIComponent(r.row.space_id)}/members/${encodeURIComponent(me.account)}`)
       // Lokale Kopie bleibt; nicht mehr abgleichen
@@ -491,23 +492,25 @@ export class ShareService {
   async rotate(spaceId: string): Promise<void> {
     const me = await this.engine.me()
     const sp = this.engine.space(spaceId) ?? (await this.engine.refreshSpaces()).find((x) => x.id === spaceId)
-    if (!sp || sp.kind === 'private') throw new Error('Unbekannter Bereich')
-    if (!canManage(sp.role)) throw new Error('Nur Besitzer und Admins wechseln Schlüssel')
+    if (!sp || sp.kind === 'private') throw new Error(t('Unknown space'))
+    if (!canManage(sp.role)) throw new Error(t('Only owners and admins can rotate keys'))
     const verified = this.engine.verified()
     const list = await this.members(spaceId)
     const members = []
     for (const m of list) {
-      if (!m.identity) throw new Error(`${m.email || m.account} hat noch keinen Schlüssel`)
-      if (!(await this.remember(m.account, m.identity))) throw new Error('Der Server liefert einen Schlüssel, der nicht zur Person passt')
-      if (keyChanged(verified, m.account, m.identity.signPublic)) throw new Error(`Der Schlüssel von ${m.email} hat sich geändert – bitte den Sicherheitscode neu vergleichen`)
+      if (!m.identity) throw new Error(t("{name} doesn't have a key yet", { name: m.email || m.account }))
+      if (!(await this.remember(m.account, m.identity))) throw new Error(t('The server returned a key that doesn\'t match the person'))
+      if (keyChanged(verified, m.account, m.identity.signPublic)) throw new Error(t("{name}'s key has changed – please compare the safety code again", { name: m.email }))
       // Nur an Schlüssel, die dieses Gerät kennt (selbst freigegeben oder bestätigt): sonst könnte der Server eine Person unterschieben
       const kn = m.account === me.account ? null : this.known()[m.account]
       if (m.account !== me.account && (!kn || kn.signPublic !== m.identity.signPublic || kn.boxPublic !== m.identity.boxPublic)) {
-        throw new Error(`${m.email || 'Ein Mitglied'} ist auf diesem Gerät nicht bestätigt – erst den Sicherheitscode vergleichen, dann wechselt der Schlüssel`)
+        throw new Error(m.email
+          ? t('{name} is not confirmed on this device – compare the safety code first, then the key will rotate', { name: m.email })
+          : t('A member is not confirmed on this device – compare the safety code first, then the key will rotate'))
       }
       members.push({ account: m.account, role: m.role, boxPublic: m.identity.boxPublic })
     }
-    if (!members.some((m) => m.account === me.account)) throw new Error('Nicht mehr Mitglied dieses Bereichs')
+    if (!members.some((m) => m.account === me.account)) throw new Error(t('No longer a member of this space'))
     const rows = this.engine.objectRowsIn(spaceId)
     const objects = []
     for (const r of rows) objects.push({ id: r.object_id, keys: Object.fromEntries(await this.engine.contentKeys(r)) as Record<number, Uint8Array> })

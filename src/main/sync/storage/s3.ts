@@ -4,6 +4,7 @@
 import { createHash, createHmac } from 'node:crypto'
 import { checkKey, type StoreBackend, type StoreEntry } from './backend'
 import { defaultClock } from '../clock'
+import { t } from '@shared/i18n'
 
 export interface S3Target {
   endpoint: string
@@ -59,39 +60,41 @@ const xmlDecode = (s: string): string =>
   s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&')
 
 /** Eingaben prüfen und vereinheitlichen (Adresse, Bucket-Name, Ordner) */
-export function normalizeS3Target(t: S3Target): S3Target {
+export function normalizeS3Target(target: S3Target): S3Target {
   let u: URL
   try {
-    u = new URL(t.endpoint.trim())
+    u = new URL(target.endpoint.trim())
   } catch {
-    throw new Error('Bitte eine gültige Adresse des Speichers eintragen (https://…)')
+    throw new Error(t('Please enter a valid storage address (https://…)'))
   }
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)))
-    throw new Error('Der Speicher braucht https (http nur für localhost)')
-  const bucket = t.bucket.trim()
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('Ungültiger Bucket-Name')
-  const prefix = t.prefix.trim().replace(/^\/+|\/+$/g, '')
+    throw new Error(t('The storage requires https (http only for localhost)'))
+  const bucket = target.bucket.trim()
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error(t('Invalid bucket name'))
+  const prefix = target.prefix.trim().replace(/^\/+|\/+$/g, '')
   if (prefix) checkKey(prefix)
-  const region = t.region.trim() || 'us-east-1'
-  if (!/^[a-z0-9-]{2,40}$/.test(region)) throw new Error('Ungültige Region')
-  if (!t.accessKeyId.trim()) throw new Error('Bitte die Zugangs-Kennung eintragen')
-  return { endpoint: u.origin + u.pathname.replace(/\/+$/, ''), region, bucket, prefix, pathStyle: t.pathStyle !== false, accessKeyId: t.accessKeyId.trim() }
+  const region = target.region.trim() || 'us-east-1'
+  if (!/^[a-z0-9-]{2,40}$/.test(region)) throw new Error(t('Invalid region'))
+  if (!target.accessKeyId.trim()) throw new Error(t('Please enter the access key ID'))
+  return { endpoint: u.origin + u.pathname.replace(/\/+$/, ''), region, bucket, prefix, pathStyle: target.pathStyle !== false, accessKeyId: target.accessKeyId.trim() }
 }
 
 /** Klartext zu einer S3-Antwort: was ist los, was ist zu tun (ohne Statuscode und S3-Fehlercode) */
 export function s3ErrorText(op: string, status: number, code: string): string {
-  if (code === 'NoSuchBucket') return 'Diesen Bucket gibt es nicht – Namen prüfen oder den Bucket beim Anbieter anlegen'
+  if (code === 'NoSuchBucket') return t('This bucket doesn\'t exist – check the name or create the bucket with your provider')
   if (code === 'SignatureDoesNotMatch' || code === 'InvalidAccessKeyId' || code === 'InvalidSecretAccessKey')
-    return 'Zugangs-Kennung oder geheimer Schlüssel stimmt nicht – Zugangsdaten beim Anbieter nachsehen und neu eintragen'
-  if (code === 'RequestTimeTooSkewed') return 'Die Uhrzeit dieses Geräts weicht zu stark ab – Uhrzeit automatisch stellen lassen'
-  if (status === 401 || status === 403) return 'Zugriff auf den Bucket verweigert – Zugangsdaten und Rechte des Schlüssels prüfen (Lesen, Schreiben, Auflisten, Löschen)'
-  if (status === 404) return 'Bucket oder Adresse nicht gefunden – Adresse und Bucket-Namen prüfen'
-  if (status >= 500) return `Der Speicher hat gerade ein Problem (${op}) – bitte später noch einmal versuchen`
-  return `Der Speicher hat das ${op} abgelehnt – Einstellungen prüfen`
+    return t('Access key ID or secret key is wrong – look up the credentials with your provider and enter them again')
+  if (code === 'RequestTimeTooSkewed') return t('This device\'s clock is too far off – set the time automatically')
+  if (status === 401 || status === 403) return t('Access to the bucket denied – check the credentials and the key permissions (read, write, list, delete)')
+  if (status === 404) return t('Bucket or address not found – check the address and bucket name')
+  if (status >= 500) return t('The storage is having a problem right now ({op}) – please try again later', { op: t(op) })
+  return t('The storage refused the {op} – check the settings', { op: t(op) })
 }
 
 /** Speicher antwortet gar nicht (Adresse falsch, Dienst aus, kein Netz) – Wörter wie im Formular („Adresse“) */
-export const S3_UNREACHABLE = 'Speicher nicht erreichbar – Adresse und Internetverbindung prüfen'
+export function s3Unreachable(): string {
+  return t('Storage not reachable – check the address and your internet connection')
+}
 
 /** Abweichung der Geräte-Uhr zum Speicher je Adresse (ms): S3 lehnt Signaturen mit mehr als 15 min Abstand ab
  *  (RequestTimeTooSkewed); einmal gelernt, gilt sie für alle weiteren Anfragen an diesen Speicher */
@@ -137,15 +140,15 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
     try {
       return await doFetch(url, { method, headers: reqHeaders, body: body ? Buffer.from(body) : undefined, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
     } catch (e) {
-      console.warn(`[s3] ${method} nicht erreichbar:`, (e as Error).message)
-      throw new Error(S3_UNREACHABLE)
+      console.warn(`[s3] ${method} not reachable:`, (e as Error).message)
+      throw new Error(s3Unreachable())
     }
   }
   /** Fehlertext ohne Geheimnisse und ohne Fachcodes; Status und S3-Fehlercode nur ins Log */
   async function fail(op: string, res: Response): Promise<never> {
     const text = await res.text().catch(() => '')
     const code = /<Code>([^<]{1,64})<\/Code>/.exec(text)?.[1] ?? ''
-    console.warn(`[s3] ${op} abgelehnt: ${res.status}${code ? ` ${code}` : ''}`)
+    console.warn(`[s3] ${op} rejected: ${res.status}${code ? ` ${code}` : ''}`)
     throw new Error(s3ErrorText(op, res.status, code))
   }
   async function listRaw(prefix: string, delimiter: boolean): Promise<{ keys: string[]; prefixes: string[] }> {
@@ -157,7 +160,7 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
       if (delimiter) q.delimiter = '/'
       if (token) q['continuation-token'] = token
       const res = await send('GET', urlFor(null, q))
-      if (!res.ok) return fail('Auflisten', res)
+      if (!res.ok) return fail('list request', res)
       const xml = await res.text()
       for (const m of xml.matchAll(/<Contents>[\s\S]*?<Key>([^<]*)<\/Key>[\s\S]*?<\/Contents>/g)) keys.push(xmlDecode(m[1]))
       for (const m of xml.matchAll(/<CommonPrefixes>\s*<Prefix>([^<]*)<\/Prefix>\s*<\/CommonPrefixes>/g)) prefixes.push(xmlDecode(m[1]))
@@ -186,19 +189,19 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
         await res.arrayBuffer().catch(() => undefined)
         return null
       }
-      if (!res.ok) return fail('Lesen', res)
+      if (!res.ok) return fail('read request', res)
       return new Uint8Array(await res.arrayBuffer())
     },
     async put(key, data) {
       checkKey(key)
       const res = await send('PUT', urlFor(keyOf(key)), data)
-      if (!res.ok) return fail('Schreiben', res)
+      if (!res.ok) return fail('write request', res)
       await res.arrayBuffer().catch(() => undefined)
     },
     async delete(key) {
       checkKey(key)
       const res = await send('DELETE', urlFor(keyOf(key)))
-      if (!res.ok && res.status !== 404) return fail('Löschen', res)
+      if (!res.ok && res.status !== 404) return fail('delete request', res)
       await res.arrayBuffer().catch(() => undefined)
     },
     async deleteTree(dir) {
@@ -206,7 +209,7 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
       const r = await listRaw(keyOf(dir.replace(/\/?$/, '/')), false)
       for (const k of r.keys) {
         const res = await send('DELETE', urlFor(k))
-        if (!res.ok && res.status !== 404) return fail('Löschen', res)
+        if (!res.ok && res.status !== 404) return fail('delete request', res)
         await res.arrayBuffer().catch(() => undefined)
       }
     }

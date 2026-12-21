@@ -12,6 +12,7 @@ import { useStableOrder } from '../../lib/stableOrder'
 import { cx, GROUP_LABELS, relTime, STATUS_GROUP, type StatusGroup } from '../../lib/format'
 import { useProjectData } from './ProjectData'
 import { ArtifactThumbnail } from '../../components/hub/ArtifactThumbnail'
+import { t } from '@shared/i18n'
 
 const GROUP_ORDER: StatusGroup[] = ['needs', 'running', 'review', 'reminder', 'done']
 const reasonCache = new Map<string, string>()
@@ -25,14 +26,14 @@ function ReasonBadge({ thread }: { thread: Thread }) {
         if (reasonCache.has(thread.id)) return
         invoke('threads.get', thread.id)
           .then((d) => {
-            const r = d.routing?.reason ?? 'Ohne Regel gestartet'
+            const r = d.routing?.reason ?? t('Started without a rule')
             reasonCache.set(thread.id, r)
             setReason(r)
           })
-          .catch(() => setReason('Begründung nicht verfügbar'))
+          .catch(() => setReason(t('Reason not available')))
       }}
     >
-      <HarnessBadge harness={thread.harness} title={reason ?? 'Begründung wird geladen …'} />
+      <HarnessBadge harness={thread.harness} title={reason ?? t('Loading reason …')} />
     </span>
   )
 }
@@ -75,13 +76,13 @@ export function ThreadsTab() {
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-3 animate-fade-in">
       <label className="flex h-[34px] flex-none items-center gap-2 rounded-[9px] border border-line px-2.5 text-[13px] text-faint focus-within:border-[#D6D3CC]">
         <Search size={14} />
-        <input aria-label="Threads durchsuchen" placeholder="Threads durchsuchen" value={q} onChange={(e) => setQ(e.target.value)} className="flex-1 border-0 bg-transparent text-ink outline-none placeholder:text-faint" />
+        <input aria-label={t('Search threads')} placeholder={t('Search threads')} value={q} onChange={(e) => setQ(e.target.value)} className="flex-1 border-0 bg-transparent text-ink outline-none placeholder:text-faint" />
       </label>
 
       {artifacts.length > 0 && (
         <div className="flex flex-col gap-2">
           <button className="flex items-center gap-1 self-start text-[13px] text-muted hover:text-ink" onClick={() => setArtOpen((v) => !v)}>
-            Artefakte {artOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            {t('Artifacts')} {artOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
           {artOpen && (
             <div className="flex items-stretch gap-2">
@@ -101,7 +102,7 @@ export function ThreadsTab() {
                 </button>
               ))}
               <button className="flex h-[84px] flex-1 items-center justify-center rounded-[10px] border border-line text-[13px] text-text2 hover:bg-hover" onClick={() => s.go('library')}>
-                Alle anzeigen
+                {t('Show all')}
               </button>
             </div>
           )}
@@ -109,8 +110,8 @@ export function ThreadsTab() {
       )}
 
       {threads.length === 0 && (
-        <Empty title={threadsMissing ? 'Threads sind noch nicht verfügbar' : 'Noch keine Threads'}>
-          {threadsMissing ? 'Sobald der Thread-Dienst läuft, erscheinen sie hier.' : 'Bitte den Koordinator um eine Aufgabe oder starte selbst einen Thread mit dem Plus oben.'}
+        <Empty title={threadsMissing ? t('Threads are not available yet') : t('No threads yet')}>
+          {threadsMissing ? t('Once the thread service is running, they appear here.') : t('Ask the coordinator for a task or start a thread yourself with the plus above.')}
         </Empty>
       )}
 
@@ -128,32 +129,32 @@ export function ThreadsTab() {
               {GROUP_LABELS[key]} · {list.length} {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
             </button>
             {!isCollapsed &&
-              list.map((t) => {
-                const td = openDecisions.filter((d) => d.threadId === t.id)
+              list.map((th) => {
+                const td = openDecisions.filter((d) => d.threadId === th.id)
                 return (
                   <div
-                    key={t.id}
-                    ref={stable.itemRef(t.id)}
+                    key={th.id}
+                    ref={stable.itemRef(th.id)}
                     role="button"
                     tabIndex={0}
-                    onClick={() => s.openThread(project.id, t.id, t.title)}
-                    onKeyDown={(e) => e.key === 'Enter' && s.openThread(project.id, t.id, t.title)}
+                    onClick={() => s.openThread(project.id, th.id, th.title)}
+                    onKeyDown={(e) => e.key === 'Enter' && s.openThread(project.id, th.id, th.title)}
                     className="-mx-1.5 flex gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hover"
                   >
-                    <StatusIcon status={t.status} />
+                    <StatusIcon status={th.status} />
                     <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
                       <span className="flex items-baseline gap-2">
-                        <span className={cx('min-w-0 truncate text-[14px]', t.unread ? 'font-semibold' : 'font-medium')}>{t.title}</span>
-                        <ReasonBadge thread={t} />
+                        <span className={cx('min-w-0 truncate text-[14px]', th.unread ? 'font-semibold' : 'font-medium')}>{th.title}</span>
+                        <ReasonBadge thread={th} />
                         <span className="label-mono ml-auto flex flex-none items-center gap-1.5 text-xs whitespace-nowrap text-faint">
-                          {t.unread && <span className="h-[7px] w-[7px] rounded-full bg-accent" title="Ungelesen" />}
-                          {relTime(t.updatedAt)}
+                          {th.unread && <span className="h-[7px] w-[7px] rounded-full bg-accent" title={t('Unread')} />}
+                          {relTime(th.updatedAt)}
                         </span>
                       </span>
                       <span className="truncate text-[13px] text-[#4A4945]">
-                        {t.status === 'failed' ? 'Fehlgeschlagen' : t.status === 'stopped' ? 'Gestoppt' : null}
-                        {(t.status === 'failed' || t.status === 'stopped') && t.stepText ? ' · ' : ''}
-                        {td[0]?.question ?? t.stepText ?? (t.status === 'queued' ? 'Wartet auf Start' : '')}
+                        {th.status === 'failed' ? t('Failed') : th.status === 'stopped' ? t('Stopped') : null}
+                        {(th.status === 'failed' || th.status === 'stopped') && th.stepText ? ' · ' : ''}
+                        {td[0]?.question ?? th.stepText ?? (th.status === 'queued' ? t('Waiting to start') : '')}
                       </span>
                       {td[0] && (
                         <span className="pt-1" onClick={(e) => e.stopPropagation()}>

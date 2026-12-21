@@ -6,6 +6,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import type { PinnedFile } from '@shared/api/project-tools'
 import { getRepo } from '../context'
 import { nowIso } from '../db/db'
+import { t } from '@shared/i18n'
 
 const MAX_PINS = 50
 
@@ -17,33 +18,33 @@ export type PinCheck = { ok: true; rel: string; abs: string; isDir: boolean; siz
  * (ebenfalls realpath-aufgelösten) Projektordners liegen. Der Projektordner selbst und `.git` sind ausgeschlossen.
  */
 export function checkPinPath(projectPath: string, input: string): PinCheck {
-  if (typeof input !== 'string' || !input.trim() || input.includes('\0')) return { ok: false, reason: 'Kein Pfad angegeben.' }
+  if (typeof input !== 'string' || !input.trim() || input.includes('\0')) return { ok: false, reason: t('No path given.') }
   let root: string
   try {
     root = realpathSync(projectPath)
   } catch {
-    return { ok: false, reason: 'Projektordner fehlt.' }
+    return { ok: false, reason: t('The project folder is missing.') }
   }
   const candidate = isAbsolute(input) ? input : join(projectPath, input)
   let real: string
   try {
     real = realpathSync(candidate)
   } catch {
-    return { ok: false, reason: 'Datei gibt es nicht (mehr).' }
+    return { ok: false, reason: t('The file does not exist (anymore).') }
   }
-  if (real === root) return { ok: false, reason: 'Der Projektordner selbst lässt sich nicht anheften.' }
-  if (!real.startsWith(root + sep)) return { ok: false, reason: 'Liegt außerhalb des Projektordners (auch über Symlinks nicht erlaubt).' }
+  if (real === root) return { ok: false, reason: t('The project folder itself cannot be pinned.') }
+  if (!real.startsWith(root + sep)) return { ok: false, reason: t('Outside the project folder (not allowed via symlinks either).') }
   const rel = relative(root, real)
-  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return { ok: false, reason: 'Liegt außerhalb des Projektordners.' }
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return { ok: false, reason: t('Outside the project folder.') }
   const parts = rel.split(sep)
-  if (parts.includes('.git')) return { ok: false, reason: 'Dateien im .git-Ordner lassen sich nicht anheften.' }
+  if (parts.includes('.git')) return { ok: false, reason: t('Files in the .git folder cannot be pinned.') }
   const st = statSync(real)
   return { ok: true, rel: parts.join('/'), abs: real, isDir: st.isDirectory(), size: st.isDirectory() ? null : st.size }
 }
 
 function projectPath(projectId: string): string {
   const p = getRepo().getProject(projectId)
-  if (!p) throw new Error('Projekt nicht gefunden')
+  if (!p) throw new Error(t('Project not found'))
   return p.path
 }
 
@@ -54,7 +55,7 @@ export function listPins(projectId: string): PinnedFile[] {
     const c = checkPinPath(path, r.path)
     // Ein Eintrag zählt nur, wenn er nach realpath noch auf sich selbst zeigt (sonst wurde z. B. ein Symlink umgebogen).
     if (c.ok && c.rel === r.path) return { path: r.path, ok: true, isDir: c.isDir, size: c.size, problem: null, createdAt: r.created_at }
-    return { path: r.path, ok: false, isDir: false, size: null, problem: c.ok ? 'Pfad zeigt jetzt woandershin.' : c.reason, createdAt: r.created_at }
+    return { path: r.path, ok: false, isDir: false, size: null, problem: c.ok ? t('The path now points somewhere else.') : c.reason, createdAt: r.created_at }
   })
 }
 
@@ -64,7 +65,7 @@ export function addPin(projectId: string, input: string): PinnedFile[] {
   const db = getRepo().db
   const count = (db.prepare('SELECT COUNT(*) AS n FROM project_pins WHERE project_id = ?').get(projectId) as { n: number }).n
   const exists = db.prepare('SELECT 1 FROM project_pins WHERE project_id = ? AND path = ?').get(projectId, c.rel)
-  if (!exists && count >= MAX_PINS) throw new Error(`Höchstens ${MAX_PINS} angeheftete Dateien je Projekt.`)
+  if (!exists && count >= MAX_PINS) throw new Error(t('At most {count} pinned files per project.', { count: MAX_PINS }))
   db.prepare('INSERT OR IGNORE INTO project_pins (project_id, path, created_at) VALUES (?, ?, ?)').run(projectId, c.rel, nowIso())
   return listPins(projectId)
 }
@@ -84,6 +85,6 @@ export function pinnedContextSection(projectId: string): string {
   }
   if (!pins.length) return ''
   const lines = pins.map((p) => `- ${p.path}${p.isDir ? '/' : ''}`)
-  return `## Angeheftete Dateien\nVom Nutzer als wichtig markiert (Pfade relativ zum Arbeitsordner, im Thread-Worktree an derselben Stelle). Bei Bedarf lesen:\n${lines.join('\n')}`
+  return `## Pinned files\nMarked as important by the user (paths relative to the working folder, at the same place in the thread worktree). Read them when needed:\n${lines.join('\n')}`
 }
 

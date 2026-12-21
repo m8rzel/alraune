@@ -46,6 +46,6 @@ export function projectCosts(projectId: string): ProjectCost {
 
 export function threadCosts(threadId: string): ThreadCost {
   const t = getRepo().getThread(threadId)
-  if (!t) throw new Error('Thread nicht gefunden')
+  if (!t) throw new Error('Thread not found')
   return projectCosts(t.projectId).byThread[threadId] ?? emptyCost()
 }

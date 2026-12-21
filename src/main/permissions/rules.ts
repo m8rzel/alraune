@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, normalize, resolve, sep } from 'node:pat
 import type { NetworkPolicy, PermissionCheck, PermissionVerdict, ProjectPermissions } from '@shared/api/phase2'
 import { connectorPolicy, splitMcpToolName } from '@shared/connector-policy'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t as tr } from '@shared/i18n'
 
 // git diff/log/show/branch sind „ohne Rückfrage“, aber nur ohne gefährliche Optionen (--output, -D, -c … → gitRisk).
 export const DEFAULT_AUTO_ALLOW = [
@@ -640,35 +641,35 @@ export function gitRisk(args: ShellWord[]): string | null {
   let i = 0
   for (; i < args.length && args[i].text.startsWith('-'); i++) {
     const t = args[i].text
-    if (GIT_GLOBAL_RISKY.test(t)) return `git ${t.split('=')[0]}: Konfiguration oder Arbeitsordner wird umgebogen`
+    if (GIT_GLOBAL_RISKY.test(t)) return tr('{option}: configuration or working folder is redirected', { option: `git ${t.split('=')[0]}` })
     if (/^--(git-dir|work-tree|namespace|exec-path)$/.test(t)) i++
   }
   const sub = args[i]?.text ?? ''
   const rest = args.slice(i + 1)
   const texts = rest.map((w) => w.text)
-  if (texts.some((t) => /^--(upload-pack|receive-pack|exec)(=|$)/.test(t))) return `git ${sub}: Option startet ein Programm`
-  if (['clone', 'fetch', 'pull', 'ls-remote'].includes(sub) && texts.includes('-u')) return `git ${sub} -u: Option startet ein Programm`
-  if (texts.some((t) => GIT_EXEC_KEY.test(t)) || texts.some((t) => /^--config(=|$)/.test(t))) return `git ${sub}: setzt Konfiguration, die Programme startet`
+  if (texts.some((t) => /^--(upload-pack|receive-pack|exec)(=|$)/.test(t))) return tr('{command}: option starts a program', { command: `git ${sub}` })
+  if (['clone', 'fetch', 'pull', 'ls-remote'].includes(sub) && texts.includes('-u')) return tr('{command}: option starts a program', { command: `git ${sub} -u` })
+  if (texts.some((t) => GIT_EXEC_KEY.test(t)) || texts.some((t) => /^--config(=|$)/.test(t))) return tr('git {sub}: sets configuration that starts programs', { sub })
   if (DIFFLIKE.has(sub)) {
-    if (texts.some((t) => /^(--output(=|$)|--output-directory(=|$)|-o)/.test(t))) return `git ${sub} --output: schreibt in eine Datei`
-    if (rest.some((w) => w.dyn)) return `git ${sub}: Variablen oder Platzhalter in den Argumenten`
+    if (texts.some((t) => /^(--output(=|$)|--output-directory(=|$)|-o)/.test(t))) return tr('git {sub} --output: writes to a file', { sub })
+    if (rest.some((w) => w.dyn)) return tr('{command}: variables or placeholders in the arguments', { command: `git ${sub}` })
   }
   if (sub === 'branch') {
     const bad = texts.find(
       (t) =>
         /^--(delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)(=|$)/.test(t) || (/^-[a-zA-Z]+$/.test(t) && /[dDmMcCfu]/.test(t.slice(1)))
     )
-    if (bad) return `git branch ${bad}: ändert oder löscht Zweige`
-    if (rest.some((w) => w.dyn)) return 'git branch: Variablen oder Platzhalter in den Argumenten'
+    if (bad) return tr('git branch {option}: changes or deletes branches', { option: bad })
+    if (rest.some((w) => w.dyn)) return tr('{command}: variables or placeholders in the arguments', { command: 'git branch' })
   }
   if (sub === 'grep' && texts.some((t) => t === '-O' || t.startsWith('-O') || t.startsWith('--open-files-in-pager'))) return 'git grep -O: startet ein Programm'
   if (sub === 'config' && !texts.some((t) => ['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l', 'get', 'list'].includes(t)))
-    return 'git config: ändert die git-Konfiguration'
+    return tr('git config: changes the git configuration')
   if (sub === 'rebase' && texts.some((t) => t === '-x' || /^--exec(=|$)/.test(t))) return 'git rebase --exec: startet Befehle'
   if (sub === 'bisect' && texts[0] === 'run') return 'git bisect run: startet Befehle'
   if (sub === 'submodule' && texts.includes('foreach')) return 'git submodule foreach: startet Befehle'
-  if (sub === 'filter-branch' || sub === 'filter-repo') return `git ${sub}: startet Befehle`
-  if ((sub === 'difftool' || sub === 'mergetool') && texts.some((t) => /^(-x|-t|--extcmd|--tool)/.test(t))) return `git ${sub}: startet ein Programm`
+  if (sub === 'filter-branch' || sub === 'filter-repo') return tr('git {sub}: starts commands', { sub })
+  if ((sub === 'difftool' || sub === 'mergetool') && texts.some((t) => /^(-x|-t|--extcmd|--tool)/.test(t))) return tr('git {sub}: starts a program', { sub })
   return null
 }
 
@@ -680,7 +681,7 @@ function programRisk(name: string, args: ShellWord[]): string | null {
       return gitRisk(args)
     case 'find':
       if (texts.some((t) => ['-exec', '-execdir', '-ok', '-okdir'].includes(t))) return 'find -exec: startet Befehle'
-      if (texts.some((t) => ['-delete', '-fprint', '-fprint0', '-fprintf', '-fls'].includes(t))) return 'find: löscht oder schreibt Dateien'
+      if (texts.some((t) => ['-delete', '-fprint', '-fprint0', '-fprintf', '-fls'].includes(t))) return tr('find: deletes or writes files')
       return null
     case 'rg':
       return texts.some((t) => /^--pre(=|$)/.test(t)) ? 'rg --pre: startet ein Programm' : null
@@ -692,25 +693,25 @@ function programRisk(name: string, args: ShellWord[]): string | null {
         ? 'tar: Option startet ein Programm'
         : null
     case 'npm':
-      if (['exec', 'x', 'explore'].includes(texts[0] ?? '')) return `npm ${texts[0]}: führt beliebige Pakete aus`
+      if (['exec', 'x', 'explore'].includes(texts[0] ?? '')) return tr('{command}: runs arbitrary packages', { command: `npm ${texts[0]}` })
       return texts.some((t) => /^--(script-shell|node-options)(=|$)/.test(t)) ? 'npm: Option startet ein Programm' : null
     case 'pnpm':
     case 'yarn':
-      return ['dlx', 'exec'].includes(texts[0] ?? '') ? `${name} ${texts[0]}: führt beliebige Pakete aus` : null
+      return ['dlx', 'exec'].includes(texts[0] ?? '') ? tr('{command}: runs arbitrary packages', { command: `${name} ${texts[0]}` }) : null
     case 'bun':
-      return ['test', 'run', 'install', 'i', 'add', 'remove', 'build', 'pm', 'outdated', 'update'].includes(texts[0] ?? '') ? null : 'bun: führt Code aus'
+      return ['test', 'run', 'install', 'i', 'add', 'remove', 'build', 'pm', 'outdated', 'update'].includes(texts[0] ?? '') ? null : tr('{program}: runs code', { program: 'bun' })
     case 'deno':
-      return ['test', 'fmt', 'lint', 'check', 'task', 'info', 'doc'].includes(texts[0] ?? '') ? null : 'deno: führt Code aus'
+      return ['test', 'fmt', 'lint', 'check', 'task', 'info', 'doc'].includes(texts[0] ?? '') ? null : tr('{program}: runs code', { program: 'deno' })
     case 'make':
     case 'gmake':
-      if (texts.some((t) => /^(--eval|-E|-f|--file|--makefile)(=|$)|^-[^-]*[fE]/.test(t))) return 'make --eval/-f: Regeln aus der Befehlszeile oder anderer Datei'
-      return texts.some((t) => /^[A-Za-z_][A-Za-z0-9_]*\+?:?=/.test(t)) ? 'make VAR=…: Variablen können Befehle (SHELL, CC …) umbiegen' : null
+      if (texts.some((t) => /^(--eval|-E|-f|--file|--makefile)(=|$)|^-[^-]*[fE]/.test(t))) return tr('make --eval/-f: rules from the command line or another file')
+      return texts.some((t) => /^[A-Za-z_][A-Za-z0-9_]*\+?:?=/.test(t)) ? tr('make VAR=…: variables can redirect commands (SHELL, CC …)') : null
     case 'kubectl':
     case 'oc':
-      return ['exec', 'run', 'debug', 'attach'].includes(texts[0] ?? '') ? `${name} ${texts[0]}: führt Befehle im Container aus` : null
+      return ['exec', 'run', 'debug', 'attach'].includes(texts[0] ?? '') ? tr('{command}: runs commands in the container', { command: `${name} ${texts[0]}` }) : null
     case 'docker':
     case 'podman':
-      return ['exec', 'run', 'compose'].includes(texts[0] ?? '') ? `${name} ${texts[0]}: führt Befehle im Container aus` : null
+      return ['exec', 'run', 'compose'].includes(texts[0] ?? '') ? tr('{command}: runs commands in the container', { command: `${name} ${texts[0]}` }) : null
   }
   return null
 }
@@ -748,12 +749,12 @@ export function protectedPathReason(p: string): string | null {
   const file = segs.at(-1) ?? ''
   const parent = segs.at(-2) ?? ''
   const dir = segs.slice(0, -1).find((s) => PROTECTED_DIRS.has(s)) ?? (PROTECTED_DIRS.has(file) ? file : null)
-  if (dir) return `${dir}/ steuert, was git oder eine CLI später ausführt`
-  if (PROTECTED_FILES.has(file)) return `${file} steuert, was später ausgeführt wird`
-  if (parent === '.vscode' && file === 'tasks.json') return '.vscode/tasks.json kann Aufgaben automatisch starten'
-  if (parent === '.claude' && /^settings(\.local)?\.json$/.test(file)) return `.claude/${file} enthält Hooks und Rechte`
-  if (segs.includes('.claude') && segs.includes('hooks')) return '.claude/hooks enthält Hooks'
-  if (parent === '.gemini' && file === 'settings.json') return '.gemini/settings.json enthält Hooks und MCP-Server'
+  if (dir) return tr('{dir}/ controls what git or a CLI runs later', { dir })
+  if (PROTECTED_FILES.has(file)) return tr('{file} controls what is run later', { file })
+  if (parent === '.vscode' && file === 'tasks.json') return tr('.vscode/tasks.json can run tasks automatically')
+  if (parent === '.claude' && /^settings(\.local)?\.json$/.test(file)) return tr('.claude/{file} contains hooks and permissions', { file })
+  if (segs.includes('.claude') && segs.includes('hooks')) return tr('.claude/hooks contains hooks')
+  if (parent === '.gemini' && file === 'settings.json') return tr('.gemini/settings.json contains hooks and MCP servers')
   return null
 }
 
@@ -804,7 +805,7 @@ export function analyzePart(part: string): PartInfo {
       // function f { … } / coproc NAME { … }: Rumpf ab „{“ als eigenen Befehl prüfen
       const brace = words.findIndex((w) => w.text === '{')
       if ((kw === 'function' || kw === 'coproc') && brace >= 0) {
-        hard(`Shell-Konstrukt „${kw}“ – nie ohne Rückfrage`)
+        hard(tr('Shell construct “{keyword}” – never without asking', { keyword: kw }))
         info.tokens = [kw, ...words.map((w) => w.text)]
         info.nested.push(words.slice(brace + 1).map((w) => w.text).join(' '))
         info.autoOk = false
@@ -812,7 +813,7 @@ export function analyzePart(part: string): PartInfo {
       }
       if (kw === 'for' || kw === 'select' || kw === 'case' || kw === 'function') {
         info.opaque = true
-        hard(`Shell-Konstrukt „${kw}“ – nie ohne Rückfrage`)
+        hard(tr('Shell construct “{keyword}” – never without asking', { keyword: kw }))
         info.tokens = [kw, ...words.map((w) => w.text)]
         info.autoOk = false
         return info
@@ -823,7 +824,7 @@ export function analyzePart(part: string): PartInfo {
       const name = words[0].text.split('=')[0]
       if (!SAFE_ENV.test(name)) {
         info.opaque = true
-        hard(`Umgebungsvariable ${name} vor dem Befehl kann Code nachladen`)
+        hard(tr('Environment variable {name} before the command can load code', { name }))
       }
       words = words.slice(1)
     }
@@ -839,7 +840,7 @@ export function analyzePart(part: string): PartInfo {
     const w0 = words[0]
     if (w0.dyn) {
       info.dynProgram = true
-      hard('Programmname steht erst zur Laufzeit fest (Variable oder Platzhalter)')
+      hard(tr('Program name is only known at runtime (variable or placeholder)'))
       info.tokens = words.map((w) => w.text)
       info.autoOk = false
       return info
@@ -853,11 +854,11 @@ export function analyzePart(part: string): PartInfo {
     if (lname === 'env') {
       if (rest.some((w) => /^(-S|--split-string|-P)/.test(w.text))) {
         info.opaque = true
-        hard('env -S/-P: Befehl nicht prüfbar')
+        hard(tr('env -S/-P: command cannot be checked'))
       }
       const after = skipOptions('env', rest)
       if (!after.length || after.every((w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w.text))) {
-        hard('env ohne Befehl zeigt die Umgebung (auch Geheimnisse)')
+        hard(tr('env without a command shows the environment (including secrets)'))
         info.tokens = [name, ...rest.map((w) => w.text)]
         return info
       }
@@ -879,7 +880,7 @@ export function analyzePart(part: string): PartInfo {
     }
     if (ELEVATE.has(lname)) {
       info.elevated = info.elevated ?? name
-      hard(`${name}: Befehl mit erhöhten Rechten`)
+      hard(tr('{program}: command with elevated privileges', { program: name }))
       if (lname === 'su') {
         info.tokens = [name, ...rest.map((w) => w.text)]
         const c = rest.findIndex((w) => w.text === '-c' || w.text === '--command')
@@ -896,7 +897,7 @@ export function analyzePart(part: string): PartInfo {
     }
     if (REPEATERS.has(lname)) {
       info.repeater = info.repeater ?? name
-      hard(`${name} führt Befehle mit Argumenten aus, die erst zur Laufzeit feststehen`)
+      hard(tr('{program} runs commands with arguments that are only known at runtime', { program: name }))
       const after = skipOptions(lname, rest)
       if (!after.length) {
         info.tokens = [name, ...rest.map((w) => w.text)]
@@ -912,7 +913,7 @@ export function analyzePart(part: string): PartInfo {
       info.shellOnly = true
       if (rest.some((w) => w.dyn)) {
         info.dynProgram = true
-        hard('eval mit Variablen: Befehl erst zur Laufzeit bekannt')
+        hard(tr('eval with variables: command only known at runtime'))
       }
       return info
     }
@@ -935,39 +936,39 @@ export function analyzePart(part: string): PartInfo {
         info.shellOnly = true
       } else {
         info.opaque = true
-        hard(`${name} führt ein Skript aus, dessen Inhalt nicht geprüft werden kann`)
+        hard(tr('{program} runs a script whose content cannot be checked', { program: name }))
       }
       return info
     }
     if (lname === 'source' || lname === '.') {
       info.opaque = true
-      hard(`${name} führt ein Skript aus, dessen Inhalt nicht geprüft werden kann`)
+      hard(tr('{program} runs a script whose content cannot be checked', { program: name }))
       return info
     }
     if (INTERPRETER_RE.test(lname)) {
       info.interpreter = true
       info.opaque = true
-      hard(`${name} führt Code aus, den ${PRODUCT_NAME} nicht prüfen kann`)
+      hard(tr('{program} runs code that {product} cannot check', { program: name, product: PRODUCT_NAME }))
       return info
     }
     if (PACKAGE_RUNNERS.has(lname)) {
       info.opaque = true
-      hard(`${name} lädt und startet beliebige Pakete`)
+      hard(tr('{program} downloads and starts arbitrary packages', { program: name }))
       return info
     }
     const runner = runnerSubcommand(lname, rest)
     if (runner) {
       info.opaque = true
-      hard(`${runner} startet beliebige Befehle in einer eigenen Umgebung – nicht prüfbar`)
+      hard(tr('{program} starts arbitrary commands in its own environment – cannot be checked', { program: runner }))
       return info
     }
     if (DEFERRED_RUNNERS.has(lname)) {
       info.opaque = true
-      hard(`${name} startet Befehle später, woanders oder in anderer Umgebung – nicht prüfbar`)
+      hard(tr('{program} starts commands later, elsewhere or in another environment – cannot be checked', { program: name }))
       return info
     }
     if (REMOTE_EXEC.has(lname)) {
-      hard(`${name} führt Befehle auf einem anderen Rechner aus`)
+      hard(tr('{program} runs commands on another machine', { program: name }))
       return info
     }
     if (lname === 'git') {
@@ -993,14 +994,14 @@ export function analyzePart(part: string): PartInfo {
         const r = protectedPathReason(target)
         if (r && !target.startsWith('-')) {
           info.protectedWrite = true
-          hard(`Schreibt in ausführungsrelevante Datei: ${r}`)
+          hard(tr('Writes to an execution-relevant file: {file}', { file: r }))
           break
         }
       }
     }
     return info
   }
-  hard('Zu viele verschachtelte Wrapper')
+  hard(tr('Too many nested wrappers'))
   return info
 }
 
@@ -1190,14 +1191,14 @@ function autoAllowArgs(patterns: string[], tokens: string[], canon: string): 'al
       // unabhängig von der Musterlänge: auch ein gemerktes „git remote -v“ darf kein „git remote -v set-url …“ decken
       const end = gitMultiReadEnd(lcTokens, multi)
       if (end === null) {
-        reason = reason ?? `‚${tokens.slice(0, 4).join(' ')}‘ ist nicht lesend – nur mit Rückfrage`
+        reason = reason ?? tr('‚{command}‘ is not read-only – only with asking', { command: tokens.slice(0, 4).join(' ') })
         continue
       }
       extra = tokens.slice(Math.max(fixed, end))
     }
     const bad = extra.find((t) => (t.startsWith('-') || t.includes('=')) && !(key && SAFE_OPTIONS[key].test(t)))
     if (!bad) return 'allow'
-    reason = reason ?? `‚${bad}‘ steht nicht in der Liste sicherer Optionen für ‚${pw.filter((w) => w !== '*').join(' ')}‘ – nur mit Rückfrage`
+    reason = reason ?? tr('‚{option}‘ is not in the list of safe options for ‚{command}‘ – only with asking', { option: bad, command: pw.filter((w) => w !== '*').join(' ') })
   }
   return reason
 }
@@ -1261,7 +1262,7 @@ export function isInside(p: string, dirs: string[]): boolean {
 }
 
 const networkVerdict = (n: NetworkPolicy): PermissionVerdict => (n === 'allow' ? 'allow' : n === 'deny' ? 'deny' : 'ask')
-const NETWORK_DENIED: PermissionCheck = { verdict: 'deny', reason: 'Netzwerkzugriffe sind in diesem Projekt abgelehnt', canRemember: false, remember: null }
+const networkDenied = (): PermissionCheck => ({ verdict: 'deny', reason: tr('Network access is denied in this project'), canRemember: false, remember: null })
 
 // Trenner für die Rohtext-Prüfung: Leerraum und Shell-Zeichen (Wort = alles dazwischen)
 const RAW_SEP = /[\s`(){};|&<>"'=$#]+/
@@ -1282,7 +1283,7 @@ function rawTextNet(perms: ProjectPermissions, command: string): PermissionCheck
   for (const rule of perms.deny) {
     const seq = normCmd(rule.split('*')[0].toLowerCase()).split(' ').filter(Boolean)
     if (seq.length && hasSeq(seq))
-      return { verdict: 'deny', reason: `Wort ‚${seq.join(' ')}‘ im Befehl – abgelehnt durch Projekt-Regel ‚${rule}‘`, canRemember: false, remember: null }
+      return { verdict: 'deny', reason: tr('Word ‚{word}‘ in the command – denied by project rule ‚{rule}‘', { word: seq.join(' '), rule }), canRemember: false, remember: null }
   }
   if (perms.network === 'deny') {
     const hit =
@@ -1292,7 +1293,7 @@ function rawTextNet(perms: ProjectPermissions, command: string): PermissionCheck
         .concat(NETWORK_TRIPLES)
         .find((pair) => hasSeq(pair))
         ?.join(' ')
-    if (hit) return { verdict: 'deny', reason: `Wort ‚${hit}‘ im Befehl – Netzwerkzugriffe sind in diesem Projekt abgelehnt`, canRemember: false, remember: null }
+    if (hit) return { verdict: 'deny', reason: tr('Word ‚{word}‘ in the command – network access is denied in this project', { word: hit }), canRemember: false, remember: null }
   }
   return null
 }
@@ -1319,22 +1320,22 @@ export function isSimpleCommand(command: string): boolean {
   })
 }
 
-const NOT_SIMPLE: PermissionCheck = {
+const notSimple = (): PermissionCheck => ({
   verdict: 'ask',
-  reason: 'Sonderzeichen im Befehl (Anführungszeichen, $, Klammern …) – nie ohne Rückfrage',
+  reason: tr('Special characters in the command (quotes, $, brackets …) – never without asking'),
   canRemember: false,
   remember: null
-}
+})
 
 /** Prüft einen Shell-Befehl gegen die Projekt-Rechte (verschachtelte Befehle in bash -c, eval, find -exec rekursiv). */
 export function checkCommand(perms: ProjectPermissions, command: string, depth = 0): PermissionCheck {
-  if (depth > 4) return { verdict: 'ask', reason: 'Zu tief verschachtelter Befehl', canRemember: false, remember: null }
+  if (depth > 4) return { verdict: 'ask', reason: tr('Command nested too deeply'), canRemember: false, remember: null }
   // Heredoc-Text ist Eingabe, keine Befehle (Ersetzungen darin bleiben als eigene Zeilen); abgelehnte Muster prüft die
   // Rohtext-Prüfung unten weiter am Originaltext – auch im Heredoc (python3 - <<EOF … os.system('rm -rf /') …)
   const original = command
   if (depth === 0) command = stripHeredocs(command).command
   const { parts, complex, redirects, piped } = splitCommand(command)
-  if (!parts.length) return { verdict: 'ask', reason: 'Leerer Befehl', canRemember: false, remember: null }
+  if (!parts.length) return { verdict: 'ask', reason: tr('Empty command'), canRemember: false, remember: null }
   type Ask = { reason: string; forced: boolean; remember: string }
   let ask = null as Ask | null
   let asks = 0
@@ -1346,7 +1347,7 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
   }
   for (const target of redirects) {
     const r = protectedPathReason(target)
-    if (r) addAsk({ reason: `Umleitung in ausführungsrelevante Datei: ${r}`, forced: true, remember: '' })
+    if (r) addAsk({ reason: tr('Redirect into an execution-relevant file: {file}', { file: r }), forced: true, remember: '' })
   }
   // Befehlsersetzungen (`…`, $(…), auch in "…") als eigene Befehle prüfen
   for (const sub of extractSubstitutions(command)) {
@@ -1363,16 +1364,16 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
     const hit = (p: string) =>
       matchesAnywhere(lc(p), lc(part)) || matchesAnywhere(lc(p), lc(canon)) || (alt !== null && matchesAnywhere(lc(p), lc(alt)))
     const d = perms.deny.find(hit)
-    if (d) return { verdict: 'deny', reason: `Abgelehnt durch Projekt-Regel ‚${d}‘`, canRemember: false, remember: null }
+    if (d) return { verdict: 'deny', reason: tr('Denied by project rule ‚{rule}‘', { rule: d }), canRemember: false, remember: null }
     const al = perms.alwaysAsk.find(hit)
     for (const n of a.nested) {
       const r = checkCommand(perms, n, depth + 1)
       if (r.verdict === 'deny') return r
       if (r.verdict === 'ask') addAsk({ reason: r.reason, forced: !r.canRemember || !!a.hard || !!al, remember: r.remember?.value ?? '' })
     }
-    if (perms.network === 'deny' && isNetworkCommand(part)) return NETWORK_DENIED
+    if (perms.network === 'deny' && isNetworkCommand(part)) return networkDenied()
     if (al) {
-      addAsk({ reason: `‚${al}‘ wird immer gefragt`, forced: true, remember: '' })
+      addAsk({ reason: tr('‚{pattern}‘ is always asked', { pattern: al }), forced: true, remember: '' })
       continue
     }
     if (piped[idx] && isStdinFilter(part)) continue // liest nur die Ausgabe des vorigen Befehls
@@ -1394,10 +1395,10 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
     if (isNetworkCommand(part)) {
       const v = networkVerdict(perms.network)
       if (v === 'allow') continue
-      addAsk({ reason: 'Netzwerkzugriff', forced: !remember, remember })
+      addAsk({ reason: tr('Network access'), forced: !remember, remember })
       continue
     }
-    addAsk({ reason: a.autoOk ? 'Kein passendes Muster „ohne Rückfrage“' : 'Programm mit Pfad – nur mit Rückfrage', forced: !remember, remember })
+    addAsk({ reason: a.autoOk ? tr('No matching pattern “without asking”') : tr('Program with path – only with asking'), forced: !remember, remember })
   }
   // Netz: findet die grobe Rohtext-Prüfung ein abgelehntes Wort, gilt „abgelehnt“ auch ohne Treffer der Zerlegung
   if (depth === 0) {
@@ -1406,9 +1407,9 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
   }
   const fin = ask as Ask | null
   const simple = depth > 0 || isSimpleCommand(command)
-  if (!fin && !simple) return NOT_SIMPLE
-  if (!fin && complex) return { verdict: 'ask', reason: 'Umleitung oder Befehlsersetzung – nie ohne Rückfrage', canRemember: false, remember: null }
-  if (!fin) return { verdict: 'allow', reason: 'Alle Teile passen zu „ohne Rückfrage“', canRemember: false, remember: null }
+  if (!fin && !simple) return notSimple()
+  if (!fin && complex) return { verdict: 'ask', reason: tr('Redirect or command substitution – never without asking'), canRemember: false, remember: null }
+  if (!fin) return { verdict: 'allow', reason: tr('All parts match “without asking”'), canRemember: false, remember: null }
   const canRemember = !fin.forced && asks === 1 && !complex && !!fin.remember && simple
   return { verdict: 'ask', reason: fin.reason, canRemember, remember: canRemember ? { kind: 'command', value: fin.remember } : null }
 }
@@ -1458,16 +1459,18 @@ export function evaluatePermission(perms: ProjectPermissions, ctx: PermissionCon
   const mcp = splitMcpToolName(toolName)
   if (mcp?.tool) {
     const { policy, source } = connectorPolicy(perms, mcp.server, mcp.tool)
-    const what = source === 'tool' ? `Werkzeug ‚${mcp.tool}‘ von Connector ‚${mcp.server}‘` : `Connector ‚${mcp.server}‘`
-    if (policy === 'deny') return { verdict: 'deny', reason: `${what} ist in diesem Projekt abgelehnt`, canRemember: false, remember: null }
-    if (policy === 'allow') return { verdict: 'allow', reason: `${what} ist in diesem Projekt erlaubt`, canRemember: false, remember: null }
-    return { verdict: 'ask', reason: `Connector-Werkzeug (${mcp.server} → ${mcp.tool})`, canRemember: true, remember: { kind: 'tool', value: toolName } }
+    const vars = { tool: mcp.tool, connector: mcp.server }
+    if (policy === 'deny')
+      return { verdict: 'deny', reason: source === 'tool' ? tr('Tool ‚{tool}‘ of connector ‚{connector}‘ is denied in this project', vars) : tr('Connector ‚{connector}‘ is denied in this project', vars), canRemember: false, remember: null }
+    if (policy === 'allow')
+      return { verdict: 'allow', reason: source === 'tool' ? tr('Tool ‚{tool}‘ of connector ‚{connector}‘ is allowed in this project', vars) : tr('Connector ‚{connector}‘ is allowed in this project', vars), canRemember: false, remember: null }
+    return { verdict: 'ask', reason: tr('Connector tool ({connector} → {tool})', vars), canRemember: true, remember: { kind: 'tool', value: toolName } }
   }
-  if ((perms.denyTools ?? []).includes(toolName)) return { verdict: 'deny', reason: `‚${toolName}‘ ist in diesem Projekt abgelehnt`, canRemember: false, remember: null }
+  if ((perms.denyTools ?? []).includes(toolName)) return { verdict: 'deny', reason: tr('‚{tool}‘ is denied in this project', { tool: toolName }), canRemember: false, remember: null }
   // „mcp__github“ erlaubt alle Werkzeuge dieses Connectors (mcp__github__*)
   if (cat !== 'shell' && cat !== 'file' && perms.allowTools.some((t) => t === toolName || (t.startsWith('mcp__') && toolName.startsWith(t + '__')))) {
-    if (cat === 'web' && perms.network === 'deny') return NETWORK_DENIED
-    return { verdict: 'allow', reason: `‚${toolName}‘ ist in diesem Projekt erlaubt`, canRemember: false, remember: null }
+    if (cat === 'web' && perms.network === 'deny') return networkDenied()
+    return { verdict: 'allow', reason: tr('‚{tool}‘ is allowed in this project', { tool: toolName }), canRemember: false, remember: null }
   }
   if (cat === 'shell') {
     const raw = input.command
@@ -1476,29 +1479,29 @@ export function evaluatePermission(perms: ProjectPermissions, ctx: PermissionCon
   }
   if (cat === 'file') {
     const p = pathOf(input)
-    if (!p) return { verdict: 'allow', reason: 'Ohne Pfad: im Arbeitsordner', canRemember: false, remember: null }
+    if (!p) return { verdict: 'allow', reason: tr('No path: in the working folder'), canRemember: false, remember: null }
     const abs = isAbsolute(p) ? resolve(p) : resolve(ctx.cwd, p)
     if (WRITE_TOOLS.has(toolName.toLowerCase())) {
       const r = protectedPathReason(abs)
-      if (r) return { verdict: 'ask', reason: `Ausführungsrelevante Datei: ${r}`, canRemember: false, remember: null }
+      if (r) return { verdict: 'ask', reason: tr('Execution-relevant file: {file}', { file: r }), canRemember: false, remember: null }
       if (basename(abs) === 'package.json' && touchesAutoScripts(perms, input))
-        return { verdict: 'ask', reason: 'package.json: Skripte geändert, die sonst ohne Rückfrage laufen', canRemember: false, remember: null }
+        return { verdict: 'ask', reason: tr('package.json: changes scripts that otherwise run without asking'), canRemember: false, remember: null }
     }
     if (perms.allowTools.includes(toolName))
-      return { verdict: 'allow', reason: `‚${toolName}‘ ist in diesem Projekt erlaubt`, canRemember: false, remember: null }
-    if (isInside(abs, [...ctx.roots, ...perms.allowedDirs])) return { verdict: 'allow', reason: 'Im erlaubten Ordner', canRemember: false, remember: null }
+      return { verdict: 'allow', reason: tr('‚{tool}‘ is allowed in this project', { tool: toolName }), canRemember: false, remember: null }
+    if (isInside(abs, [...ctx.roots, ...perms.allowedDirs])) return { verdict: 'allow', reason: tr('In an allowed folder'), canRemember: false, remember: null }
     if (ctx.readRoots?.length && !WRITE_TOOLS.has(toolName.toLowerCase()) && isInside(abs, ctx.readRoots))
-      return { verdict: 'allow', reason: 'Skill-Bibliothek: Lesen ist frei', canRemember: false, remember: null }
+      return { verdict: 'allow', reason: tr('Skill library: reading is free'), canRemember: false, remember: null }
     const dir = toolName.toLowerCase() === 'external_directory' || toolName.toLowerCase() === 'ls' || toolName.toLowerCase() === 'glob' ? abs : dirname(abs)
-    return { verdict: 'ask', reason: 'Außerhalb der erlaubten Ordner', canRemember: true, remember: { kind: 'dir', value: dir } }
+    return { verdict: 'ask', reason: tr('Outside the allowed folders'), canRemember: true, remember: { kind: 'dir', value: dir } }
   }
   if (cat === 'web') {
     const v = networkVerdict(perms.network)
-    if (v === 'allow') return { verdict: 'allow', reason: 'Netzwerk ist in diesem Projekt erlaubt', canRemember: false, remember: null }
-    if (v === 'deny') return NETWORK_DENIED
-    return { verdict: 'ask', reason: 'Netzwerkzugriff', canRemember: true, remember: { kind: 'tool', value: toolName } }
+    if (v === 'allow') return { verdict: 'allow', reason: tr('Network is allowed in this project'), canRemember: false, remember: null }
+    if (v === 'deny') return networkDenied()
+    return { verdict: 'ask', reason: tr('Network access'), canRemember: true, remember: { kind: 'tool', value: toolName } }
   }
-  return { verdict: 'ask', reason: 'Werkzeug ohne Projekt-Regel', canRemember: true, remember: { kind: 'tool', value: toolName } }
+  return { verdict: 'ask', reason: tr('Tool without a project rule'), canRemember: true, remember: { kind: 'tool', value: toolName } }
 }
 
 /** Wendet „immer erlauben“ auf die Rechte an (liefert neue Rechte). */

@@ -15,6 +15,7 @@ import { toast } from '../lib/toast'
 import { Checkbox, confirmDialog, Radio, RadioGroup, Select } from '../components/controls'
 import { SourcesSection } from '../components/hub/SourcesSection'
 import { PRODUCT_NAME } from '@shared/brand'
+import { localeTag, t, tn } from '@shared/i18n'
 
 interface EntryDraft {
   key: string
@@ -40,18 +41,18 @@ function EntryEditor({ label, keyPlaceholder, entries, onChange, max }: { label:
       {entries.map((e, i) => (
         <div key={i} className="flex gap-2">
           <div className="w-[40%] flex-none">
-            <input aria-label="Name" className={inputCls} placeholder={keyPlaceholder} value={e.key} onChange={(ev) => update(i, { key: ev.target.value })} />
+            <input aria-label={t('Name')} className={inputCls} placeholder={keyPlaceholder} value={e.key} onChange={(ev) => update(i, { key: ev.target.value })} />
           </div>
           <input
-            aria-label="Wert"
+            aria-label={t('Value')}
             type="password"
             autoComplete="off"
             className={inputCls}
-            placeholder={e.hasValue ? '•••••• (unverändert)' : 'Wert'}
+            placeholder={e.hasValue ? t('•••••• (unchanged)') : t('Value')}
             value={e.value}
             onChange={(ev) => update(i, { value: ev.target.value })}
           />
-          <IconButton label="Entfernen" className="h-9 w-9 flex-none" onClick={() => onChange(entries.filter((_, j) => j !== i))}>
+          <IconButton label={t('Remove')} className="h-9 w-9 flex-none" onClick={() => onChange(entries.filter((_, j) => j !== i))}>
             <X size={14} />
           </IconButton>
         </div>
@@ -59,12 +60,12 @@ function EntryEditor({ label, keyPlaceholder, entries, onChange, max }: { label:
       <button
         className="self-start text-xs text-muted underline decoration-[#C9C7C1] underline-offset-2 hover:text-ink disabled:cursor-default disabled:no-underline disabled:opacity-60"
         disabled={max !== undefined && entries.length >= max}
-        title={max !== undefined && entries.length >= max ? `Höchstens ${max}` : undefined}
+        title={max !== undefined && entries.length >= max ? t('At most {max}', { max }) : undefined}
         onClick={() => onChange([...entries, { key: '', value: '', hasValue: false }])}
       >
-        + Eintrag
+        {t('+ Entry')}
       </button>
-      <span className="text-xs text-muted">Werte werden verschlüsselt im Schlüsselbund-Schutz gespeichert und nie angezeigt.</span>
+      <span className="text-xs text-muted">{t('Values are stored encrypted with keychain protection and never shown.')}</span>
     </div>
   )
 }
@@ -144,44 +145,44 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   }
   return (
     <Modal
-      title={initial ? `Connector „${initial.name}“ bearbeiten` : 'Connector hinzufügen'}
+      title={initial ? t('Edit connector “{name}”', { name: initial.name }) : t('Add connector')}
       onClose={onClose}
       width={580}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button
             variant="primary"
             disabled={busy || !name.trim() || (web ? !url.trim() : !command.trim()) || (scope === 'only' && onlyIn.length === 0) || oauthHeader || (auth === 'oauth' && own && !clientId.trim())}
             onClick={() => void submit()}
           >
-            {busy ? <Spinner /> : null} Speichern und prüfen
+            {busy ? <Spinner /> : null} {t('Save and check')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3.5">
         <div className="flex gap-3">
-          <Field label="Name" hint="Kleinbuchstaben, Ziffern, - und _">
-            <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. linear" />
+          <Field label={t('Name')} hint={t('Lowercase letters, digits, - and _')}>
+            <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. linear')} />
           </Field>
-          <Field label="Verbindung">
+          <Field label={t('Connection')}>
             <Select
-              label="Verbindung"
+              label={t('Connection')}
               value={web ? 'web' : 'stdio'}
               onChange={(v) => setTransport(v === 'stdio' ? 'stdio' : /\/sse\/?(\?.*)?$/i.test(url.trim()) && !transportPicked ? 'sse' : 'http')}
               options={[
-                { value: 'web', label: 'Entfernter Server (URL)' },
-                { value: 'stdio', label: 'Lokaler Befehl (stdio)' }
+                { value: 'web', label: t('Remote server (URL)') },
+                { value: 'stdio', label: t('Local command (stdio)') }
               ]}
             />
           </Field>
         </div>
         {web ? (
           <>
-            <Field label="URL" hint={transport === 'sse' ? `${PRODUCT_NAME} verbindet sich selbst und reicht den Server an jede Harness weiter.` : undefined}>
+            <Field label="URL" hint={transport === 'sse' ? t('{product} connects by itself and passes the server on to every harness.', { product: PRODUCT_NAME }) : undefined}>
               <input className={inputCls} value={url} onChange={(e) => onUrl(e.target.value)} placeholder="https://mcp.example.com/mcp" />
             </Field>
             <button
@@ -190,17 +191,17 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
               onClick={() => setAdvanced((v) => !v)}
               className="flex items-center gap-1 self-start rounded-md text-[13px] font-medium text-text2 hover:text-ink"
             >
-              <ChevronRight size={14} className={cx('transition-transform', advanced && 'rotate-90')} /> Erweiterte Einstellungen
+              <ChevronRight size={14} className={cx('transition-transform', advanced && 'rotate-90')} /> {t('Advanced settings')}
             </button>
             {advanced && (
-              <Field label="Transport" hint={transportPicked ? undefined : 'Automatisch nach der Adresse: endet sie auf /sse, wird SSE genutzt.'}>
+              <Field label="Transport" hint={transportPicked ? undefined : t('Automatic based on the address: if it ends in /sse, SSE is used.')}>
                 <Select
                   label="Transport"
                   value={transport}
                   onChange={(v) => (setTransport(v), setTransportPicked(true))}
                   options={[
                     { value: 'http' as Transport, label: 'Streamable HTTP' },
-                    { value: 'sse' as Transport, label: 'SSE (älterer Server)' }
+                    { value: 'sse' as Transport, label: t('SSE (older server)') }
                   ]}
                 />
               </Field>
@@ -208,65 +209,65 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
             {advanced && transport === 'http' && (
               <>
                 <Field
-                  label="Anmeldung"
+                  label={t('Sign-in')}
                   hint={
                     signInMode === 'now'
-                      ? 'Nach dem Speichern öffnet sich die Anmeldung in deinem Browser.'
+                      ? t('After saving, sign-in opens in your browser.')
                       : signInMode === 'onDemand'
-                        ? 'Anmelden, sobald der Server es verlangt – über „Anmelden“ beim Connector.'
-                        : 'Ohne Anmeldung bzw. mit Zugang über Kopfzeilen (z. B. API-Token).'
+                        ? t('Sign in when the server asks for it – via “Sign in” on the connector.')
+                        : t('No sign-in, or access via headers (e.g. API token).')
                   }
                 >
                   <Select
-                    label="Anmeldung"
+                    label={t('Sign-in')}
                     value={signInMode}
                     onChange={setSignInMode}
                     options={[
-                      { value: 'now' as SignInMode, label: 'Jetzt anmelden (OAuth)' },
-                      { value: 'onDemand' as SignInMode, label: 'Bei Bedarf anmelden (OAuth)' },
-                      { value: 'none' as SignInMode, label: 'Keine Anmeldung' }
+                      { value: 'now' as SignInMode, label: t('Sign in now (OAuth)') },
+                      { value: 'onDemand' as SignInMode, label: t('Sign in when needed (OAuth)') },
+                      { value: 'none' as SignInMode, label: t('No sign-in') }
                     ]}
                   />
                 </Field>
                 {auth === 'oauth' && (
                   <Field
-                    label="OAuth-Client"
+                    label={t('OAuth client')}
                     hint={
                       clientMode === 'auto'
-                        ? 'Reihenfolge der MCP-Spezifikation: veröffentlichte Identität (falls eingestellt und vom Server angenommen), sonst automatische Registrierung.'
+                        ? t('Order of the MCP specification: published identity (if set and accepted by the server), otherwise automatic registration.')
                         : clientMode === 'published'
-                          ? `${PRODUCT_NAME} meldet sich mit der Adresse eines Client-Dokuments an, das du selbst bereitstellst. Gilt für alle Connectors.`
+                          ? t('{product} signs in with the address of a client document that you host yourself. Applies to all connectors.', { product: PRODUCT_NAME })
                           : clientMode === 'dynamic'
-                            ? 'Der Anbieter legt bei der ersten Anmeldung einen Client an.'
-                            : 'Client beim Anbieter selbst angelegt. Weiterleitung dort eintragen: http://127.0.0.1:33418/callback'
+                            ? t('The provider creates a client on the first sign-in.')
+                            : t('Client created yourself at the provider. Enter this redirect there: {url}', { url: 'http://127.0.0.1:33418/callback' })
                     }
                   >
                     <Select
-                      label="OAuth-Client"
+                      label={t('OAuth client')}
                       value={clientMode}
                       onChange={setClientMode}
                       options={[
-                        { value: 'auto' as ConnectorClientMode, label: 'Automatisch' },
-                        { value: 'published' as ConnectorClientMode, label: 'Veröffentlichte Identität' },
-                        { value: 'dynamic' as ConnectorClientMode, label: 'Automatisch registrieren' },
-                        { value: 'own' as ConnectorClientMode, label: 'Eigener Client' }
+                        { value: 'auto' as ConnectorClientMode, label: t('Automatic') },
+                        { value: 'published' as ConnectorClientMode, label: t('Published identity') },
+                        { value: 'dynamic' as ConnectorClientMode, label: t('Register automatically') },
+                        { value: 'own' as ConnectorClientMode, label: t('Own client') }
                       ]}
                     />
                   </Field>
                 )}
                 {auth === 'oauth' && clientMode === 'published' && (
-                  <Field label="Adresse des Client-Dokuments" hint="https mit Pfad. Leer = dieser Schritt wird übersprungen; es wird nichts veröffentlicht.">
+                  <Field label={t('Address of the client document')} hint={t('https with a path. Empty = this step is skipped; nothing is published.')}>
                     <input className={inputCls} value={metaUrl} onChange={(e) => setMetaUrl(e.target.value)} placeholder="https://example.com/alraune/client.json" />
                   </Field>
                 )}
                 {auth === 'oauth' && own && (
                   <div className="flex gap-3">
-                    <Field label="OAuth-Client-ID">
-                      <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="vom Anbieter" />
+                    <Field label={t('OAuth client ID')}>
+                      <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder={t('from the provider')} />
                     </Field>
                     <Field
-                      label="OAuth-Client-Secret (optional)"
-                      hint={initial?.oauth?.hasClientSecret && !clearSecret ? 'Gespeichert – leer lassen, um es zu behalten.' : 'Nur für vertrauliche Clients; wird verschlüsselt gespeichert.'}
+                      label={t('OAuth client secret (optional)')}
+                      hint={initial?.oauth?.hasClientSecret && !clearSecret ? t('Saved – leave empty to keep it.') : t('Only for confidential clients; stored encrypted.')}
                     >
                       <div className="flex items-center gap-2">
                         <input
@@ -276,10 +277,10 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
                           value={clientSecret}
                           disabled={!clientId.trim()}
                           onChange={(e) => setClientSecret(e.target.value)}
-                          placeholder={initial?.oauth?.hasClientSecret && !clearSecret ? '••••••••' : clientId.trim() ? '' : 'erst Client-ID eintragen'}
+                          placeholder={initial?.oauth?.hasClientSecret && !clearSecret ? '••••••••' : clientId.trim() ? '' : t('enter the client ID first')}
                         />
                         {initial?.oauth?.hasClientSecret && !clearSecret && (
-                          <IconButton label="Gespeichertes Secret löschen" onClick={() => (setClearSecret(true), setClientSecret(''))}>
+                          <IconButton label={t('Delete saved secret')} onClick={() => (setClearSecret(true), setClientSecret(''))}>
                             <X size={14} />
                           </IconButton>
                         )}
@@ -291,22 +292,22 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
             )}
             {advanced && (
               <>
-                <EntryEditor label="Kopfzeilen" keyPlaceholder={auth === 'oauth' && transport === 'http' ? 'X-Api-Version' : 'Authorization'} entries={headers} onChange={setHeaders} max={MAX_CONNECTOR_HEADERS} />
-                {oauthHeader && <span className="-mt-2 text-xs text-danger">Mit OAuth setzt die Anmeldung „Authorization“ – diese Kopfzeile bitte entfernen.</span>}
+                <EntryEditor label={t('Headers')} keyPlaceholder={auth === 'oauth' && transport === 'http' ? 'X-Api-Version' : 'Authorization'} entries={headers} onChange={setHeaders} max={MAX_CONNECTOR_HEADERS} />
+                {oauthHeader && <span className="-mt-2 text-xs text-danger">{t('With OAuth, sign-in sets “Authorization” – please remove this header.')}</span>}
               </>
             )}
           </>
         ) : (
           <>
             <div className="flex gap-3">
-              <Field label="Befehl">
+              <Field label={t('Command')}>
                 <input className={inputCls} value={command} onChange={(e) => setCommand(e.target.value)} placeholder="npx" />
               </Field>
-              <Field label="Argumente" hint='Leerzeichen trennen, "…" fasst zusammen'>
+              <Field label={t('Arguments')} hint={t('Spaces separate, "…" groups')}>
                 <input className={inputCls} value={args} onChange={(e) => setArgs(e.target.value)} placeholder="-y @modelcontextprotocol/server-everything" />
               </Field>
             </div>
-            <EntryEditor label="Umgebungsvariablen" keyPlaceholder="API_KEY" entries={env} onChange={setEnv} />
+            <EntryEditor label={t('Environment variables')} keyPlaceholder="API_KEY" entries={env} onChange={setEnv} />
           </>
         )}
         <ScopeEditor scope={scope} onlyIn={onlyIn} onScope={setScope} onOnlyIn={setOnlyIn} />
@@ -318,21 +319,21 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
 /** Gilt für: alle Projekte oder nur ausgewählte (inkl. „Ohne Projekt“ für Chats). Abschalten je Projekt geht in den Projekt-Einstellungen. */
 function ScopeEditor({ scope, onlyIn, onScope, onOnlyIn }: { scope: ConnectorScope; onlyIn: string[]; onScope: (s: ConnectorScope) => void; onOnlyIn: (ids: string[]) => void }) {
   const s = useStore()
-  const targets = [{ id: INBOX_PROJECT_ID, name: 'Ohne Projekt (Chats)' }, ...s.projects.filter((p) => !p.archived).map((p) => ({ id: p.id, name: p.name }))]
+  const targets = [{ id: INBOX_PROJECT_ID, name: t('No project (chats)') }, ...s.projects.filter((p) => !p.archived).map((p) => ({ id: p.id, name: p.name }))]
   const toggle = (id: string, on: boolean) => onOnlyIn(on ? [...new Set([...onlyIn, id])] : onlyIn.filter((x) => x !== id))
   return (
-    <Field label="Gilt für" hint="Änderungen gelten ab dem nächsten Lauf eines Threads. Einzelne Projekte schaltest du auch in deren Einstellungen ab.">
+    <Field label={t('Applies to')} hint={t('Changes apply from a thread’s next run. You can also turn off individual projects in their settings.')}>
       <div className="flex flex-col gap-2">
-        <RadioGroup label="Gilt für" className="flex gap-5">
+        <RadioGroup label={t('Applies to')} className="flex gap-5">
           {(
             [
-              ['all', 'Alle Projekte und Chats'],
-              ['only', 'Nur ausgewählte']
+              ['all', 'All projects and chats'],
+              ['only', 'Selected only']
             ] as const
           ).map(([k, text]) => (
             <label key={k} className="flex cursor-pointer items-center gap-2 text-[13.5px]">
-              <Radio checked={scope === k} onSelect={() => onScope(k)} label={text} />
-              {text}
+              <Radio checked={scope === k} onSelect={() => onScope(k)} label={t(text)} />
+              {t(text)}
             </label>
           ))}
         </RadioGroup>
@@ -344,7 +345,7 @@ function ScopeEditor({ scope, onlyIn, onScope, onOnlyIn }: { scope: ConnectorSco
                 <span className={t.id === INBOX_PROJECT_ID ? 'text-text2' : ''}>{t.name}</span>
               </label>
             ))}
-            {onlyIn.length === 0 && <span className="text-xs text-danger">Mindestens ein Projekt wählen</span>}
+            {onlyIn.length === 0 && <span className="text-xs text-danger">{t('Pick at least one project')}</span>}
           </div>
         )}
       </div>
@@ -354,9 +355,9 @@ function ScopeEditor({ scope, onlyIn, onScope, onOnlyIn }: { scope: ConnectorSco
 
 /** Kurztext zum Bereich für die Liste. */
 function scopeText(c: Connector, names: Map<string, string>): string {
-  const name = (id: string) => (id === INBOX_PROJECT_ID ? 'Ohne Projekt' : (names.get(id) ?? 'gelöschtes Projekt'))
-  if (c.scope === 'only') return c.onlyIn.length ? `Nur: ${c.onlyIn.map(name).join(', ')}` : 'Nur ausgewählte – keins gewählt'
-  return c.offIn.length ? `Alle Projekte, aus in: ${c.offIn.map(name).join(', ')}` : 'Alle Projekte und Chats'
+  const name = (id: string) => (id === INBOX_PROJECT_ID ? t('No project') : (names.get(id) ?? t('deleted project')))
+  if (c.scope === 'only') return c.onlyIn.length ? t('Only: {list}', { list: c.onlyIn.map(name).join(', ') }) : t('Selected only – none picked')
+  return c.offIn.length ? t('All projects, off in: {list}', { list: c.offIn.map(name).join(', ') }) : t('All projects and chats')
 }
 
 /** Herkunft eines Connectors in einer Zeile; null bei Altdaten ohne Angabe. */
@@ -366,24 +367,24 @@ function OriginLine({ c }: { c: Connector }) {
   if (!o || (o.kind === 'device' && c.handoffFrom)) return null
   const text =
     o.kind === 'registry'
-      ? `Aus der MCP-Registry${o.label ? ` · ${o.label}` : ''}`
+      ? o.label ? t('From the MCP registry · {label}', { label: o.label }) : t('From the MCP registry')
       : o.kind === 'import'
-        ? `Aus ${o.label ?? 'einem anderen Programm'} übernommen`
+        ? o.label ? t('Imported from {label}', { label: o.label }) : t('Imported from another program')
         : o.kind === 'device'
-          ? `Von ${o.label ?? 'einem anderen Gerät'} übernommen`
+          ? o.label ? t('Taken over from {label}', { label: o.label }) : t('Taken over from another device')
           : o.kind === 'source'
-            ? `Aus der Quelle ${o.label ?? ''}`.trim()
-            : 'Selbst hinzugefügt'
+            ? t('From the source {label}', { label: o.label ?? '' }).trim()
+            : t('Added by you')
   return (
     <div className="flex items-center gap-1 text-xs text-muted">
       <span className="truncate">{text}</span>
       {o.verified ? (
-        <span className="inline-flex flex-none items-center gap-0.5 text-ok" title="Herausgeber (Domain oder GitHub-Konto) von der MCP-Registry geprüft">
-          <BadgeCheck size={12} /> geprüft
+        <span className="inline-flex flex-none items-center gap-0.5 text-ok" title={t('Publisher (domain or GitHub account) verified by the MCP registry')}>
+          <BadgeCheck size={12} /> {t('verified')}
         </span>
       ) : (
-        <span className="flex-none" title="Herausgeber nicht von der MCP-Registry geprüft">
-          · ungeprüft
+        <span className="flex-none" title={t('Publisher not verified by the MCP registry')}>
+          · {t('unverified')}
         </span>
       )}
     </div>
@@ -410,39 +411,38 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (impor
     const res = await act('hub.connectors.importApply', [...selected])
     setBusy(false)
     if (!res) return
-    if (res.imported.length) toast.success(`${res.imported.length} ${res.imported.length === 1 ? 'Connector' : 'Connectors'} übernommen`)
+    if (res.imported.length) toast.success(tn(res.imported.length, '{count} connector imported', '{count} connectors imported'))
     for (const s of res.skipped.slice(0, 3)) toast.error(s.reason)
     await onDone(res.imported)
   }
   const statusChip = (c: ConnectorImportCandidate) =>
     c.status === 'new' ? null : (
       <span className={cx('rounded-md px-1.5 text-[11px]', c.status === 'duplicate' ? 'bg-[#F3F1EC] text-[#4A4945]' : 'bg-[#FBE3E1] text-[#A33A31]')}>
-        {c.status === 'duplicate' ? (c.duplicateInScan ? `gleich wie: ${c.duplicateOf}` : `schon da: ${c.duplicateOf}`) : 'nicht übernehmbar'}
+        {c.status === 'duplicate' ? (c.duplicateInScan ? t('same as: {name}', { name: c.duplicateOf }) : t('already there: {name}', { name: c.duplicateOf })) : t('can’t be imported')}
       </span>
     )
   return (
     <Modal
-      title="MCP-Server aus CLIs übernehmen"
+      title={t('Import MCP servers from CLIs')}
       onClose={onClose}
       width={680}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={busy || selected.size === 0} onClick={() => void apply()}>
-            {busy ? <Spinner /> : null} {selected.size} übernehmen
+            {busy ? <Spinner /> : null} {t('Import {count}', { count: selected.size })}
           </Button>
         </>
       }
     >
       <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
         <p className="m-0 mb-1 text-xs text-muted">
-          Gelesen aus Claude Code, Codex, Gemini CLI, OpenCode und Grok Build – die Dateien werden nicht verändert. Werte von Kopfzeilen und Umgebungsvariablen landen nur im
-          verschlüsselten Speicher.
+          {t('Read from Claude Code, Codex, Gemini CLI, OpenCode and Grok Build – the files are not changed. Header and environment variable values only go into encrypted storage.')}
         </p>
         {scan.loading && !scan.data && <Spinner />}
-        {scan.data && items.length === 0 && <span className="text-[13px] text-muted">Keine MCP-Server in den CLI-Konfigurationen gefunden.</span>}
+        {scan.data && items.length === 0 && <span className="text-[13px] text-muted">{t('No MCP servers found in the CLI configurations.')}</span>}
         {items.map((c) => (
           <label key={c.id} className={cx('flex items-start gap-2.5 border-b border-[#F0EEEA] py-2.5', c.status !== 'new' && !c.duplicateInScan && 'opacity-70')}>
             <Checkbox className="mt-1" disabled={c.status !== 'new' && !c.duplicateInScan} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
@@ -490,18 +490,19 @@ export function ConnectorsView() {
     const text = (
       <div className="flex flex-col gap-2">
         <span>
-          „{c.name}“ wurde von {c.handoffFrom} übernommen und lief hier noch nie. {c.transport === 'stdio' ? 'Dieser Befehl wird gestartet:' : 'Diese Adresse wird aufgerufen:'}
+          {t('“{name}” was taken over from {from} and has never run here.', { name: c.name, from: c.handoffFrom })} {c.transport === 'stdio' ? t('This command will be started:') : t('This address will be called:')}
         </span>
         <code className="break-all rounded-md bg-raised2 px-2 py-1.5 font-mono text-xs">{target}</code>
         <span>
-          Zugangsdaten sind nicht mitgekommen
-          {c.handoffMasked?.length ? ` (auch geleert: ${c.handoffMasked.join(', ')})` : ''} – fehlende Werte über „Bearbeiten“ eintragen.
+          {c.handoffMasked?.length
+            ? t('Credentials did not come along (also cleared: {list}) – enter missing values via “Edit”.', { list: c.handoffMasked.join(', ') })
+            : t('Credentials did not come along – enter missing values via “Edit”.')}
         </span>
       </div>
     )
     const ok = await confirmDialog(text, {
-      title: 'Übernommenen Connector freigeben',
-      confirmLabel: 'Freigeben'
+      title: t('Approve taken-over connector'),
+      confirmLabel: t('Approve')
     })
     return ok && !!(await act('hub.connectors.confirmHandoff', c.id))
   }
@@ -516,25 +517,25 @@ export function ConnectorsView() {
     const r = await act('hub.connectors.check', c.id)
     setChecking(null)
     list.reload()
-    if (r?.status === 'ok') toast.success(`„${c.name}“ verbunden · ${r.statusDetail}`)
-    else if (r) toast.error(`„${c.name}“: ${r.statusDetail ?? 'nicht erreichbar'}`)
+    if (r?.status === 'ok') toast.success(t('“{name}” connected · {detail}', { name: c.name, detail: r.statusDetail }))
+    else if (r) toast.error(t('“{name}”: {detail}', { name: c.name, detail: r.statusDetail ?? t('not reachable') }))
   }
   const signIn = async (c: Connector) => {
     if (!(await releaseHandoff(c))) return list.reload()
     setChecking(c.id)
-    toast.success(`Anmeldung für „${c.name}“ im Browser geöffnet …`)
+    toast.success(t('Sign-in for “{name}” opened in the browser …', { name: c.name }))
     const r = await act('hub.connectors.oauthSignIn', c.id)
     setChecking(null)
     list.reload()
-    if (r?.status === 'ok') toast.success(`„${c.name}“ angemeldet · ${r.statusDetail}`)
-    else if (r) toast.error(`„${c.name}“: ${r.statusDetail ?? 'nicht erreichbar'}`)
+    if (r?.status === 'ok') toast.success(t('“{name}” signed in · {detail}', { name: c.name, detail: r.statusDetail }))
+    else if (r) toast.error(t('“{name}”: {detail}', { name: c.name, detail: r.statusDetail ?? t('not reachable') }))
   }
   const signOut = async (c: Connector) => {
     await act('hub.connectors.oauthSignOut', c.id)
     list.reload()
   }
   const remove = async (c: Connector) => {
-    if (!(await confirmDialog(`Connector „${c.name}“ entfernen? Gespeicherte Werte werden gelöscht.`, { title: 'Connector entfernen', confirmLabel: 'Entfernen', danger: true }))) return
+    if (!(await confirmDialog(t('Remove connector “{name}”? Saved values will be deleted.', { name: c.name }), { title: t('Remove connector'), confirmLabel: t('Remove'), danger: true }))) return
     await act('hub.connectors.delete', c.id)
     list.reload()
   }
@@ -543,33 +544,33 @@ export function ConnectorsView() {
     <div className="flex flex-col gap-[22px] pt-2">
           <div className="flex items-center gap-3">
             <Button className="ml-auto" onClick={() => setImporting(true)}>
-              <Download size={14} /> Aus CLIs übernehmen
+              <Download size={14} /> {t('Import from CLIs')}
             </Button>
             <Button onClick={() => setCatalog(true)}>
-              <LayoutGrid size={14} /> Katalog
+              <LayoutGrid size={14} /> {t('Catalog')}
             </Button>
             <Button variant="primary" onClick={() => setEdit('new')}>
-              <Plus size={14} /> Connector hinzufügen
+              <Plus size={14} /> {t('Add connector')}
             </Button>
           </div>
-          <p className="m-0 -mt-2 text-[13px] leading-normal text-muted">Eigene MCP-Server stehen jedem Thread zur Verfügung, egal mit welcher Harness er läuft – in allen Projekten oder nur in ausgewählten, auch für Chats ohne Projekt.</p>
+          <p className="m-0 -mt-2 text-[13px] leading-normal text-muted">{t('Your own MCP servers are available to every thread, whichever harness it runs on – in all projects or only selected ones, also for chats without a project.')}</p>
           {list.loading && !list.data && <Spinner />}
           {list.data && items.length === 0 && (
-            <Empty title="Noch keine Connectors" icon={<Plug size={18} />}>
-              Wähle einen Server aus dem Katalog oder trage ihn per URL bzw. als lokalen Befehl ein. Zugangsdaten bleiben verschlüsselt auf diesem Gerät.
+            <Empty title={t('No connectors yet')} icon={<Plug size={18} />}>
+              {t('Pick a server from the catalog or add it by URL or as a local command. Credentials stay encrypted on this device.')}
             </Empty>
           )}
           <div className="flex flex-col">
             {items.map((c) => (
               <div key={c.id} className="flex items-start gap-3 border-b border-[#F0EEEA] py-3.5">
                 <div className="pt-0.5">
-                  <Switch checked={c.enabled} label={c.enabled ? 'Ausschalten' : 'Einschalten'} onChange={(on) => void toggle(c, on)} />
+                  <Switch checked={c.enabled} label={c.enabled ? t('Turn off') : t('Turn on')} onChange={(on) => void toggle(c, on)} />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex items-center gap-2">
                     <span
                       className={cx('h-[7px] w-[7px] flex-none rounded-full', c.status === 'ok' ? 'bg-[#2E7D57]' : c.status === 'error' ? 'bg-[#C0392B]' : 'bg-[#B5B2AA]')}
-                      title={c.status === 'ok' ? 'Verbunden' : c.status === 'error' ? 'Fehler' : 'Nicht geprüft'}
+                      title={c.status === 'ok' ? t('Connected') : c.status === 'error' ? t('Error') : t('Not checked')}
                     />
                     <span className="text-[14px] font-medium">{c.name}</span>
                     <span className="rounded-md bg-[#F3F1EC] px-1.5 text-[11px] text-[#4A4945]">{c.transport === 'http' ? 'HTTP' : c.transport === 'sse' ? 'SSE' : 'stdio'}</span>
@@ -580,24 +581,30 @@ export function ConnectorsView() {
                   </div>
                   {(c.headers.length > 0 || c.env.length > 0) && (
                     <div className="text-xs text-muted">
-                      {[...c.headers, ...c.env].map((e) => `${e.key}: ${e.hasValue ? '••••••' : 'leer'}`).join(' · ')}
+                      {[...c.headers, ...c.env].map((e) => `${e.key}: ${e.hasValue ? '••••••' : t('empty')}`).join(' · ')}
                     </div>
                   )}
                   <div className={cx('text-xs', c.status === 'error' ? 'text-[#A33A31]' : 'text-muted')}>
-                    {c.status === 'unknown' ? 'Noch nicht geprüft' : c.statusDetail}
-                    {c.checkedAt && <span className="text-muted"> · geprüft {relTime(c.checkedAt)}</span>}
+                    {c.status === 'unknown' ? t('Not checked yet') : c.statusDetail}
+                    {c.checkedAt && <span className="text-muted"> · {t('checked {time}', { time: relTime(c.checkedAt) })}</span>}
                   </div>
                   <OriginLine c={c} />
                   {c.handoffFrom && (
-                    <div className="text-xs text-ink2">Übernommen von {c.handoffFrom} – ohne Zugangsdaten. Vor dem Einschalten ansehen und freigeben.</div>
+                    <div className="text-xs text-ink2">{t('Taken over from {from} – without credentials. Review and approve before turning it on.', { from: c.handoffFrom })}</div>
                   )}
                   <ConnectorTools c={c} onChanged={list.reload} />
                   {c.auth === 'oauth' && c.oauth && (
                     <div className={cx('flex items-center gap-1.5 text-xs', c.oauth.error ? 'text-[#A33A31]' : 'text-muted')}>
                       <KeyRound size={12} className="flex-none" />
                       {c.oauth.signedIn
-                        ? `OAuth angemeldet${c.oauth.expiresAt ? ` · Token bis ${new Date(c.oauth.expiresAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}${c.oauth.hasRefreshToken ? ' · frischt sich selbst auf' : ''}`
-                        : 'OAuth: nicht angemeldet'}
+                        ? [
+                            t('OAuth signed in'),
+                            c.oauth.expiresAt ? t('token until {time}', { time: new Date(c.oauth.expiresAt).toLocaleString(localeTag(), { dateStyle: 'short', timeStyle: 'short' }) }) : '',
+                            c.oauth.hasRefreshToken ? t('refreshes itself') : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : t('OAuth: not signed in')}
                       {c.oauth.error && <span> · {c.oauth.error}</span>}
                     </div>
                   )}
@@ -605,21 +612,21 @@ export function ConnectorsView() {
                 <div className="flex flex-none items-center gap-1">
                   {c.auth === 'oauth' && (
                     <Button size="sm" onClick={() => void signIn(c)} disabled={checking === c.id}>
-                      <KeyRound size={12} /> {c.oauth?.signedIn ? 'Neu anmelden' : 'Anmelden'}
+                      <KeyRound size={12} /> {c.oauth?.signedIn ? t('Sign in again') : t('Sign in')}
                     </Button>
                   )}
                   {c.auth === 'oauth' && c.oauth?.signedIn && (
-                    <IconButton label="Abmelden" onClick={() => void signOut(c)}>
+                    <IconButton label={t('Sign out')} onClick={() => void signOut(c)}>
                       <LogOut size={14} />
                     </IconButton>
                   )}
                   <Button size="sm" onClick={() => void check(c)} disabled={checking === c.id}>
-                    {checking === c.id ? <Spinner /> : <RefreshCw size={12} />} {c.status === 'unknown' ? 'Prüfen' : 'Neu verbinden'}
+                    {checking === c.id ? <Spinner /> : <RefreshCw size={12} />} {c.status === 'unknown' ? t('Check') : t('Reconnect')}
                   </Button>
-                  <IconButton label="Bearbeiten" onClick={() => setEdit(c)}>
+                  <IconButton label={t('Edit')} onClick={() => setEdit(c)}>
                     <Pencil size={14} />
                   </IconButton>
-                  <IconButton label="Entfernen" onClick={() => void remove(c)}>
+                  <IconButton label={t('Remove')} onClick={() => void remove(c)}>
                     <X size={15} />
                   </IconButton>
                 </div>
@@ -629,7 +636,7 @@ export function ConnectorsView() {
           {/* Chats ohne Projekt haben keine Projekt-Einstellungen – ihre Schalter stehen hier */}
           {items.length > 0 && s.inbox && (
             <section className="flex flex-col gap-2 pt-2">
-              <h2 className="m-0 text-[15px] font-medium">In Chats ohne Projekt</h2>
+              <h2 className="m-0 text-[15px] font-medium">{t('In chats without a project')}</h2>
               <ProjectConnectors key={list.data?.map((c) => `${c.id}:${c.enabled}:${c.scope}:${c.onlyIn.join('|')}:${c.offIn.join('|')}`).join()} projectId={INBOX_PROJECT_ID} hideManage onChanged={list.reload} />
             </section>
           )}
@@ -641,7 +648,7 @@ export function ConnectorsView() {
             setCatalog(false)
             list.reload()
             // Entfernte Server mit OAuth: Anmeldung gleich anbieten (öffnet den Browser erst auf Klick)
-            if (needsSignIn) void confirmDialog(`„${c.name}“ verlangt eine Anmeldung beim Anbieter. Jetzt im Browser anmelden?`, { title: 'Anmelden', confirmLabel: 'Anmelden' }).then((ok) => {
+            if (needsSignIn) void confirmDialog(t('“{name}” requires signing in with the provider. Sign in in the browser now?', { name: c.name }), { title: t('Sign in'), confirmLabel: t('Sign in') }).then((ok) => {
               if (ok) void signIn(c)
             })
           }}
@@ -667,8 +674,8 @@ export function ConnectorsView() {
             setEdit(null)
             list.reload()
             if (signInNow) return void signIn(c)
-            if (c.status === 'error') toast.error(`Gespeichert, aber nicht erreichbar: ${c.statusDetail ?? ''}`)
-            else toast.success(`„${c.name}“ gespeichert`)
+            if (c.status === 'error') toast.error(t('Saved, but not reachable: {detail}', { detail: c.statusDetail ?? '' }))
+            else toast.success(t('“{name}” saved', { name: c.name }))
           }}
         />
       )}

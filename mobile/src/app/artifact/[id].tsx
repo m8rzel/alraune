@@ -7,16 +7,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Ellipsis, Share as ShareIcon } from 'lucide-react-native'
-import { INBOX_NAME, INBOX_PROJECT_ID, type Artifact, type ArtifactComment, type ArtifactVersion, type Project } from '@/api/contract'
+import { INBOX_LABEL, INBOX_PROJECT_ID, type Artifact, type ArtifactComment, type ArtifactVersion, type Project } from '@/api/contract'
 import { errorText, type ArtifactRuntime } from '@/api/transport'
 import { runtimeBridgeScript } from '@/lib/artifactRuntime'
-import { ArtifactThumb, KIND_LABEL } from '@/components/ArtifactThumb'
+import { ArtifactThumb, kindLabel } from '@/components/ArtifactThumb'
 import { FormSheet } from '@/components/FormSheet'
 import { FloatPill, Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetInfo, SheetList } from '@/components/Sheet'
 import { Button, Display, Empty, Loading, Notice, Txt } from '@/components/ui'
 import { afterSheet } from '@/lib/afterSheet'
-import { relTime } from '@/lib/format'
+import { t } from '@/i18n'
+import { relAgo } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
 import { useRemote } from '@/state/remote'
@@ -40,7 +41,7 @@ export default function ArtifactScreen() {
   const list = useMacData<Artifact[]>(mac, `artifacts:${project}`, (t) => t.call('artifacts.list', project), () => false)
   const projects = useMacData<Project[]>(mac, 'projects', (t) => t.call('projects.list'), () => false)
   const a = list.data?.find((x) => x.id === id)
-  const pName = project === INBOX_PROJECT_ID ? INBOX_NAME : projects.data?.find((p) => p.id === project)?.name
+  const pName = project === INBOX_PROJECT_ID ? t(INBOX_LABEL) : projects.data?.find((p) => p.id === project)?.name
 
   // Vorschau-Adresse holen; „Erneut“ holt eine frische (das Token ist kurzlebig)
   const [attempt, setAttempt] = useState(0)
@@ -81,9 +82,9 @@ export default function ArtifactScreen() {
   const allowedInPreview = (u: string) => (previewPrefix ? u.startsWith(previewPrefix) : !previewUri && (u === 'about:blank' || u.startsWith('data:')))
   const askOpenExternal = (u: string) => {
     if (!/^https?:\/\//i.test(u)) return
-    Alert.alert('Link öffnen?', u, [
-      { text: 'Abbrechen', style: 'cancel' },
-      { text: 'In Safari öffnen', onPress: () => void Linking.openURL(u).catch(() => {}) },
+    Alert.alert(t('Open link?'), u, [
+      { text: t('Cancel'), style: 'cancel' },
+      { text: t('Open in Safari'), onPress: () => void Linking.openURL(u).catch(() => {}) },
     ])
   }
 
@@ -109,7 +110,9 @@ export default function ArtifactScreen() {
 
   const share = () => {
     if (!a) return
-    void Share.share({ title: a.title, message: `${a.title} (${KIND_LABEL[a.kind]}, Version ${a.version}${pName ? `, Projekt ${pName}` : ''}) – in Alraune auf dem Mac öffnen.` }).catch(() => {})
+    void Share.share({ title: a.title, message: pName
+          ? t('{title} ({kind}, version {version}, project {project}) – open in Alraune on the Mac.', { title: a.title, kind: kindLabel(a.kind), version: a.version, project: pName })
+          : t('{title} ({kind}, version {version}) – open in Alraune on the Mac.', { title: a.title, kind: kindLabel(a.kind), version: a.version }) }).catch(() => {})
   }
   const close = () => (router.canGoBack() ? router.back() : router.replace('/library'))
 
@@ -123,8 +126,8 @@ export default function ArtifactScreen() {
           right={
             <FloatPill
               items={[
-                { label: 'Teilen', onPress: share, icon: <ShareIcon size={18} color={c.ink} strokeWidth={1.9} /> },
-                { label: 'Mehr', onPress: () => setSheet(true), icon: <Ellipsis size={19} color={c.ink} strokeWidth={1.9} /> },
+                { label: t('Share'), onPress: share, icon: <ShareIcon size={18} color={c.ink} strokeWidth={1.9} /> },
+                { label: t('More'), onPress: () => setSheet(true), icon: <Ellipsis size={19} color={c.ink} strokeWidth={1.9} /> },
               ]}
             />
           }
@@ -140,11 +143,11 @@ export default function ArtifactScreen() {
               {a.title}
             </Display>
             <Txt size={13.5} color={c.muted}>
-              {[KIND_LABEL[a.kind], `Version ${a.version}`, pName, `vor ${relTime(a.createdAt)}`].filter(Boolean).join(' · ')}
+              {[kindLabel(a.kind), t('Version {version}', { version: a.version }), pName, relAgo(a.createdAt)].filter(Boolean).join(' · ')}
             </Txt>
           </View>
         ) : !list.loading ? (
-          <Notice tone="warn" text="Artefakt nicht gefunden." />
+          <Notice tone="warn" text={t('Artifact not found.')} />
         ) : null}
 
         <View style={{ flex: 1, borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.raised, overflow: 'hidden' }}>
@@ -166,8 +169,8 @@ export default function ArtifactScreen() {
               // Kein onLoadStart: Sprungmarken (#…) in der Seite lösen es aus, aber kein onLoadEnd – die Ladeanzeige bliebe stehen
               onLoadEnd={() => setWebLoading(false)}
               onLoadProgress={(e) => e.nativeEvent.progress >= 1 && setWebLoading(false)}
-              onError={(e) => setWebError(e.nativeEvent.description || 'Die Vorschau konnte nicht geladen werden.')}
-              onHttpError={(e) => e.nativeEvent.url && allowedInPreview(e.nativeEvent.url) && e.nativeEvent.statusCode >= 400 && setWebError(`Der Mac antwortet mit ${e.nativeEvent.statusCode}.`)}
+              onError={(e) => setWebError(e.nativeEvent.description || t('The preview could not be loaded.'))}
+              onHttpError={(e) => e.nativeEvent.url && allowedInPreview(e.nativeEvent.url) && e.nativeEvent.statusCode >= 400 && setWebError(t('The Mac responds with {status}.', { status: e.nativeEvent.statusCode }))}
               onShouldStartLoadWithRequest={(req) => {
                 // Nur die Vorschau selbst darf laden; Links nach außen höchstens nach Rückfrage in Safari
                 if (allowedInPreview(req.url)) return true
@@ -180,26 +183,26 @@ export default function ArtifactScreen() {
             <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: c.raised }}>
               <ActivityIndicator color={c.muted} />
               <Txt size={13} color={c.muted}>
-                Vorschau lädt …
+                {t('Loading preview …')}
               </Txt>
             </View>
           ) : null}
           {preview.state === 'error' || webError ? (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }}>
               <Txt size={15} weight="semibold">
-                Vorschau nicht geladen
+                {t('Preview not loaded')}
               </Txt>
               <Txt size={13} color={c.muted} style={{ textAlign: 'center' }}>
                 {webError ?? (preview.state === 'error' ? preview.message : '')}
               </Txt>
-              <Button title="Erneut" variant="sec" height={38} onPress={retry} />
+              <Button title={t('Retry')} variant="sec" height={38} onPress={retry} />
             </View>
           ) : null}
           {preview.state === 'none' ? (
             <View style={{ flex: 1, padding: 8, gap: 12 }}>
               {a ? <ArtifactThumb kind={a.kind} height={200} /> : null}
               <Txt size={13} color={c.muted} style={{ textAlign: 'center', paddingHorizontal: 12 }}>
-                Für dieses Artefakt liefert der Mac keine Vorschau. Kommentare und „Ändern lassen“ gehen trotzdem.
+                {t('The Mac provides no preview for this artifact. Comments and “Request changes” still work.')}
               </Txt>
             </View>
           ) : null}
@@ -210,20 +213,20 @@ export default function ArtifactScreen() {
         {a ? (
           <SheetInfo
             rows={[
-              { label: 'Art', value: KIND_LABEL[a.kind] },
-              { label: 'Version', value: String(a.version) },
-              ...(pName ? [{ label: 'Projekt', value: pName }] : []),
+              { label: t('Type'), value: kindLabel(a.kind) },
+              { label: t('Version'), value: String(a.version) },
+              ...(pName ? [{ label: t('Project'), value: pName }] : []),
             ]}
           />
         ) : null}
         <SheetList
           items={[
-            { id: 'edit', label: 'Ändern lassen', subtitle: a?.threadId ? 'geht an den Thread' : 'geht an den Koordinator', disabledHint: a ? undefined : 'Artefakt fehlt' },
-            { id: 'comments', label: 'Kommentare', disabledHint: a ? undefined : 'Artefakt fehlt' },
-            { id: 'versions', label: 'Versionen', subtitle: a ? `aktuell Version ${a.version}` : null, disabledHint: a ? undefined : 'Artefakt fehlt' },
-            { id: 'reload', label: 'Vorschau neu laden' },
-            { id: 'project', label: 'Projekt öffnen', disabledHint: pName ? undefined : 'unbekannt' },
-            ...(a?.threadId ? [{ id: 'thread', label: 'Thread öffnen' }] : []),
+            { id: 'edit', label: t('Request changes'), subtitle: a?.threadId ? t('goes to the thread') : t('goes to the coordinator'), disabledHint: a ? undefined : t('Artifact missing') },
+            { id: 'comments', label: t('Comments'), disabledHint: a ? undefined : t('Artifact missing') },
+            { id: 'versions', label: t('Versions'), subtitle: a ? t('current version {version}', { version: a.version }) : null, disabledHint: a ? undefined : t('Artifact missing') },
+            { id: 'reload', label: t('Reload preview') },
+            { id: 'project', label: t('Open project'), disabledHint: pName ? undefined : t('unknown') },
+            ...(a?.threadId ? [{ id: 'thread', label: t('Open thread') }] : []),
           ]}
           onSelect={(k) => {
             setSheet(false)
@@ -251,14 +254,14 @@ function previewPrefixOf(uri: string): string | null {
 
 function VersionsSheet({ visible, onClose, macId, artifactId }: { visible: boolean; onClose: () => void; macId: string; artifactId: string }) {
   const { c } = useTheme()
-  const versions = useMacData<ArtifactVersion[]>(macId, `versions:${artifactId}:${visible}`, (t) => (visible ? t.call('hub.artifacts.versions', artifactId) : Promise.resolve([])), () => false)
+  const versions = useMacData<ArtifactVersion[]>(macId, `versions:${artifactId}:${visible}`, (tp) => (visible ? tp.call('hub.artifacts.versions', artifactId) : Promise.resolve([])), () => false)
   const list = [...(versions.data ?? [])].sort((x, y) => y.version - x.version)
   const newest = list[0]?.version
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Versionen">
+    <BottomSheet visible={visible} onClose={onClose} title={t('Versions')}>
       {versions.loading && !list.length ? <Loading /> : null}
       {versions.error ? <Notice tone="error" text={versions.error} /> : null}
-      {!versions.loading && !versions.error && !list.length ? <Empty text="Keine Versionen gespeichert." /> : null}
+      {!versions.loading && !versions.error && !list.length ? <Empty text={t('No versions saved.')} /> : null}
       {list.map((v, i) => (
         <View key={v.id} style={{ flexDirection: 'row', gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: c.line }}>
           <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: v.version === newest ? c.accentSoft : c.raised2, alignItems: 'center', justifyContent: 'center' }}>
@@ -266,7 +269,7 @@ function VersionsSheet({ visible, onClose, macId, artifactId }: { visible: boole
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Txt size={15} weight="medium">
-              {v.summary || v.note || `Version ${v.version}`}
+              {v.summary || v.note || t('Version {version}', { version: v.version })}
             </Txt>
             {v.summary && v.note ? (
               <Txt size={13} color={c.text2}>
@@ -274,7 +277,7 @@ function VersionsSheet({ visible, onClose, macId, artifactId }: { visible: boole
               </Txt>
             ) : null}
             <Txt size={12.5} color={c.muted}>
-              {[v.version === newest ? 'aktuell' : null, v.author, `vor ${relTime(v.createdAt)}`].filter(Boolean).join(' · ')}
+              {[v.version === newest ? t('current') : null, v.author, relAgo(v.createdAt)].filter(Boolean).join(' · ')}
             </Txt>
           </View>
         </View>
@@ -304,9 +307,9 @@ function SendRow({ value, onChange, placeholder, busy, onSend, title }: { value:
 
 function deliveredText(cm: ArtifactComment): string {
   if (cm.error) return cm.error
-  if (cm.deliveredTo === 'thread') return 'an den Thread geschickt'
-  if (cm.deliveredTo === 'chat') return 'an den Koordinator geschickt'
-  return 'gespeichert'
+  if (cm.deliveredTo === 'thread') return t('sent to the thread')
+  if (cm.deliveredTo === 'chat') return t('sent to the coordinator')
+  return t('saved')
 }
 
 function CommentsSheet({ visible, onClose, macId, artifactId }: { visible: boolean; onClose: () => void; macId: string; artifactId: string }) {
@@ -314,7 +317,7 @@ function CommentsSheet({ visible, onClose, macId, artifactId }: { visible: boole
   const act = useAction()
   const { conn } = useRemote()
   const transport = conn(macId)?.transport
-  const comments = useMacData<ArtifactComment[]>(macId, `comments:${artifactId}:${visible}`, (t) => (visible ? t.call('hub.artifacts.comments', artifactId) : Promise.resolve([])), () => false)
+  const comments = useMacData<ArtifactComment[]>(macId, `comments:${artifactId}:${visible}`, (tp) => (visible ? tp.call('hub.artifacts.comments', artifactId) : Promise.resolve([])), () => false)
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
   const list = [...(comments.data ?? [])].filter((x) => !x.draft).sort((x, y) => x.createdAt.localeCompare(y.createdAt))
@@ -335,26 +338,26 @@ function CommentsSheet({ visible, onClose, macId, artifactId }: { visible: boole
     <FormSheet
       visible={visible}
       onClose={onClose}
-      title="Kommentare"
-      footer={<SendRow value={body} onChange={setBody} placeholder="Kommentar schreiben …" busy={busy} onSend={() => void send()} title="Kommentieren" />}
+      title={t('Comments')}
+      footer={<SendRow value={body} onChange={setBody} placeholder={t('Write a comment …')} busy={busy} onSend={() => void send()} title={t('Comment')} />}
     >
       {comments.loading && !list.length ? <Loading /> : null}
       {comments.error ? <Notice tone="error" text={comments.error} /> : null}
-      {!comments.loading && !comments.error && !list.length ? <Empty text="Noch keine Kommentare. Ein Kommentar geht direkt an den Thread bzw. den Koordinator." /> : null}
+      {!comments.loading && !comments.error && !list.length ? <Empty text={t('No comments yet. A comment goes straight to the thread or the coordinator.')} /> : null}
       {list.map((cm) => (
         <View
           key={cm.id}
           style={{ marginLeft: cm.parentId ? 18 : 0, gap: 4, padding: 12, borderRadius: 14, backgroundColor: cm.author === 'harness' ? c.raised : c.accentSoft }}
         >
           <Txt size={12} color={c.muted}>
-            {[cm.author === 'harness' ? 'Antwort' : 'Du', `Version ${cm.version}`, `vor ${relTime(cm.createdAt)}`].join(' · ')}
+            {[cm.author === 'harness' ? t('Reply') : t('You'), t('Version {version}', { version: cm.version }), relAgo(cm.createdAt)].join(' · ')}
           </Txt>
           <Txt size={15} selectable style={{ lineHeight: 21 }}>
             {cm.body}
           </Txt>
           {cm.author === 'user' ? (
             <Txt size={12} color={cm.error ? c.danger : c.muted}>
-              {cm.resolvedAt ? `erledigt${cm.resolution ? `: ${cm.resolution}` : ''}` : deliveredText(cm)}
+              {cm.resolvedAt ? (cm.resolution ? t('resolved: {resolution}', { resolution: cm.resolution }) : t('resolved')) : deliveredText(cm)}
             </Txt>
           ) : null}
         </View>
@@ -398,22 +401,24 @@ function EditSheet({ visible, onClose, macId, artifact }: { visible: boolean; on
     <FormSheet
       visible={visible}
       onClose={onClose}
-      title="Ändern lassen"
+      title={t('Request changes')}
       footer={
         sent ? (
-          <Button title="Fertig" variant="sec" onPress={onClose} style={{ borderRadius: 22 }} />
+          <Button title={t('Done')} variant="sec" onPress={onClose} style={{ borderRadius: 22 }} />
         ) : (
-          <SendRow value={body} onChange={setBody} placeholder="Was soll anders werden?" busy={busy} onSend={() => void send()} title="Ändern lassen" />
+          <SendRow value={body} onChange={setBody} placeholder={t('What should change?')} busy={busy} onSend={() => void send()} title={t('Request changes')} />
         )
       }
     >
       {sent ? (
-        <Notice tone={sent.error ? 'error' : 'info'} text={sent.error ? sent.error : sent.deliveredTo === 'chat' ? 'An den Koordinator geschickt. Die neue Version erscheint hier, sobald sie fertig ist.' : 'An den Thread geschickt. Die neue Version erscheint hier, sobald sie fertig ist.'} />
+        <Notice tone={sent.error ? 'error' : 'info'} text={sent.error ? sent.error : sent.deliveredTo === 'chat' ? t('Sent to the coordinator. The new version appears here once it is ready.') : t('Sent to the thread. The new version appears here once it is ready.')} />
       ) : (
         <Txt size={13.5} color={c.muted}>
           {artifact?.threadId
-            ? `Beschreib die Änderung an „${artifact.title}“. Sie geht als Kommentar an den Thread, der das Artefakt gebaut hat.`
-            : `Beschreib die Änderung an „${artifact?.title ?? 'dem Artefakt'}“. Sie geht als Kommentar an den Koordinator des Projekts.`}
+            ? t('Describe the change to “{title}”. It goes as a comment to the thread that built the artifact.', { title: artifact.title })
+            : artifact
+              ? t('Describe the change to “{title}”. It goes as a comment to the project’s coordinator.', { title: artifact.title })
+              : t('Describe the change to the artifact. It goes as a comment to the project’s coordinator.')}
         </Txt>
       )}
     </FormSheet>

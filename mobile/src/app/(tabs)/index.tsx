@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
-import { INBOX_NAME, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Decision, type Project, type RemoteStatus, type Thread } from '@/api/contract'
+import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Decision, type Project, type RemoteStatus, type Thread } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { ConnectGuide } from '@/components/ConnectGuide'
 import { Header, Screen } from '@/components/Screen'
@@ -16,6 +16,7 @@ import { useMacsData } from '@/state/data'
 import { useRemote } from '@/state/remote'
 import { useSettings } from '@/state/settings'
 import { useTheme } from '@/theme'
+import { t } from '@/i18n'
 
 interface Item {
   key: string
@@ -32,13 +33,13 @@ export default function Home() {
   const act = useAction()
   const [chosen, setChosen] = useState<string | null>(null)
 
-  const projects = useMacsData<Project[]>('home-projects', (t) => t.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
-  const status = useMacsData<RemoteStatus>('home-status', (t) => t.call('remote.status'), (e) => e.type === 'thread.updated' || e.type === 'projects.changed')
+  const projects = useMacsData<Project[]>('home-projects', (tp) => tp.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
+  const status = useMacsData<RemoteStatus>('home-status', (tp) => tp.call('remote.status'), (e) => e.type === 'thread.updated' || e.type === 'projects.changed')
   const decisions = useMacsData<{ decision: Decision; project: string }[]>(
     'home-decisions',
-    async (t) => {
-      const ps = (await t.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
-      const lists = await Promise.all(ps.map(async (p) => (await t.call('decisions.list', p.id)).map((d) => ({ decision: d, project: p.name }))))
+    async (tp) => {
+      const ps = (await tp.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
+      const lists = await Promise.all(ps.map(async (p) => (await tp.call('decisions.list', p.id)).map((d) => ({ decision: d, project: p.name }))))
       return lists.flat().filter((x) => x.decision.status === 'open')
     },
     (e) => e.type === 'decision.updated' || e.type === 'projects.changed'
@@ -46,8 +47,8 @@ export default function Home() {
 
   const refs = mergeProjects(projects.results)
   const projectName = (macId: string, id: string) =>
-    id === INBOX_PROJECT_ID ? INBOX_NAME : (projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((p) => p.id === id)?.name ?? '')
-  const openThread = (t: Thread, macId: string) => router.push({ pathname: '/thread/[id]', params: { id: t.id, mac: macId } })
+    id === INBOX_PROJECT_ID ? t(INBOX_LABEL) : (projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((p) => p.id === id)?.name ?? '')
+  const openThread = (th: Thread, macId: string) => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac: macId } })
 
   const waiting: Item[] = [
     ...decisions.results.flatMap((r) =>
@@ -61,26 +62,26 @@ export default function Home() {
     ),
     ...status.results.flatMap((r) =>
       (r.data?.activeThreads ?? [])
-        .filter((t) => needsYou(t.status))
-        .map((t) => ({
-          key: `t:${r.conn.mac.id}:${t.id}`,
+        .filter((th) => needsYou(th.status))
+        .map((th) => ({
+          key: `t:${r.conn.mac.id}:${th.id}`,
           dot: 'wait' as const,
-          title: t.title,
-          sub: [projectName(r.conn.mac.id, t.projectId), r.conn.mac.name].filter(Boolean).join(' · '),
-          open: () => openThread(t, r.conn.mac.id),
+          title: th.title,
+          sub: [projectName(r.conn.mac.id, th.projectId), r.conn.mac.name].filter(Boolean).join(' · '),
+          open: () => openThread(th, r.conn.mac.id),
         }))
     ),
   ]
 
   const running: Item[] = status.results.flatMap((r) =>
     (r.data?.activeThreads ?? [])
-      .filter((t) => t.status === 'running' || t.status === 'queued')
-      .map((t) => ({
-        key: `r:${r.conn.mac.id}:${t.id}`,
-        dot: statusDot(t.status),
-        title: t.title,
-        sub: [projectName(r.conn.mac.id, t.projectId), r.conn.mac.name, t.status === 'queued' ? THREAD_STATUS_LABELS.queued : relTime(t.createdAt)].filter(Boolean).join(' · '),
-        open: () => openThread(t, r.conn.mac.id),
+      .filter((th) => th.status === 'running' || th.status === 'queued')
+      .map((th) => ({
+        key: `r:${r.conn.mac.id}:${th.id}`,
+        dot: statusDot(th.status),
+        title: th.title,
+        sub: [projectName(r.conn.mac.id, th.projectId), r.conn.mac.name, th.status === 'queued' ? t(THREAD_STATUS_LABELS.queued) : relTime(th.createdAt)].filter(Boolean).join(' · '),
+        open: () => openThread(th, r.conn.mac.id),
       }))
   )
   const offline = conns.filter((x) => x.state === 'offline')
@@ -121,10 +122,10 @@ export default function Home() {
   const context = project
     ? [project.project.name, project.deviceName].join(' · ')
     : inboxMac
-      ? [INBOX_NAME, inboxMac.mac.name].join(' · ')
+      ? [t(INBOX_LABEL), inboxMac.mac.name].join(' · ')
       : projects.loading
         ? null
-        : 'Kein Mac erreichbar'
+        : t('No Mac reachable')
 
   return (
     <Screen header={<Header nav="menu" />} gap={0}>
@@ -135,22 +136,22 @@ export default function Home() {
       <Composer
         inline
         minLines={2}
-        placeholder="Was soll Alraune erledigen?"
+        placeholder={t('What should Alraune do?')}
         onSend={send}
         context={context}
         attach={attachTarget}
-        plusTitle="Wohin geht die Nachricht?"
+        plusTitle={t('Where should the message go?')}
         plusExtra={(close) => (
           <>
-            <Label style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 2 }}>Ziel</Label>
+            <Label style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 2 }}>{t('Target')}</Label>
             <SheetList
               items={[
-                ...onlineMacs.map((x) => ({ id: inboxKey(x.mac.id), label: INBOX_NAME, subtitle: `Neuer Chat · ${x.mac.name}` })),
+                ...onlineMacs.map((x) => ({ id: inboxKey(x.mac.id), label: t(INBOX_LABEL), subtitle: t('New chat · {mac}', { mac: x.mac.name }) })),
                 ...refs.map((p) => ({
                   id: `${p.macId}:${p.project.id}`,
                   label: p.project.name,
                   subtitle: p.project.lockedByDevice ? undefined : p.deviceName,
-                  disabledHint: p.project.lockedByDevice ? `läuft auf ${p.project.lockedByDevice}` : undefined,
+                  disabledHint: p.project.lockedByDevice ? t('running on {device}', { device: p.project.lockedByDevice }) : undefined,
                 })),
               ]}
               selected={project ? `${project.macId}:${project.project.id}` : inboxMac ? inboxKey(inboxMac.mac.id) : null}
@@ -160,18 +161,18 @@ export default function Home() {
               }}
             />
             <Txt size={12.5} color={c.muted} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 }}>
-              Ohne Projekt startet ein neuer Chat, das Modell wählt der Mac. Anhänge gehen an den gewählten Mac. Mit Modellwahl oben auf „Neu“ tippen.
+              {t('Without a project, a new chat starts and the Mac picks the model. Attachments go to the chosen Mac. To pick a model, tap “New” at the top.')}
             </Txt>
           </>
         )}
       />
 
       {demo ? (
-        <Pressable onPress={() => router.push('/add-mac')} accessibilityRole="link" accessibilityLabel="Demo-Modus mit Beispieldaten. Mac eintragen" style={{ paddingTop: 12, alignSelf: 'center' }}>
+        <Pressable onPress={() => router.push('/add-mac')} accessibilityRole="link" accessibilityLabel={t('Demo mode with sample data. Add a Mac')} style={{ paddingTop: 12, alignSelf: 'center' }}>
           <Txt size={12.5} color={c.muted} lines={1}>
-            {'Demo-Modus mit Beispieldaten · '}
+            {`${t('Demo mode with sample data')} · `}
             <Txt size={12.5} color={c.link}>
-              Mac eintragen
+              {t('Add a Mac')}
             </Txt>
           </Txt>
         </Pressable>
@@ -184,15 +185,15 @@ export default function Home() {
         <Txt size={12.5} color={c.danger} lines={3} style={{ paddingTop: 12, textAlign: 'center' }}>
           {offline.length === 1 && !offline[0].unreachable && offline[0].error
             ? `${offline[0].mac.name}: ${offline[0].error}`
-            : `${offline.map((o) => o.mac.name).join(', ')} nicht erreichbar`}
+            : t('{names} unreachable', { names: offline.map((o) => o.mac.name).join(', ') })}
         </Txt>
       ) : null}
 
-      {waiting.length ? <PlainList title="Braucht dich" items={waiting} /> : null}
-      {running.length ? <PlainList title="Läuft gerade" items={running} /> : null}
+      {waiting.length ? <PlainList title={t('Needs you')} items={waiting} /> : null}
+      {running.length ? <PlainList title={t('Running now')} items={running} /> : null}
       {!waiting.length && !running.length && !status.loading ? (
         <Txt size={14} color={c.muted} style={{ paddingTop: 32, textAlign: 'center' }}>
-          Nichts wartet auf dich, gerade läuft nichts.
+          {t('Nothing is waiting for you, nothing is running.')}
         </Txt>
       ) : null}
 

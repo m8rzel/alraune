@@ -7,6 +7,7 @@ import { handle } from '../ipc/handle'
 import { acceptSuggestion, deleteRule, rejectSuggestion, resolveRouting, saveRule } from '../routing/service'
 import { initAutoReply } from './auto-reply'
 import { coordinatorChoiceFor, getCoordinatorDefault, initCoordinator, prewarmChat, sendChat, setCoordinatorDefault, setProjectCoordinator, stopChat } from './coordinator'
+import { t } from '@shared/i18n'
 
 export function registerCoordinatorIpc(): void {
   initCoordinator()
@@ -29,7 +30,7 @@ export function registerCoordinatorIpc(): void {
 
   handle('coordinator.effective', (projectId) => {
     const p = getRepo().getProject(projectId)
-    if (!p) throw new Error('Projekt nicht gefunden')
+    if (!p) throw new Error(t('Project not found'))
     return coordinatorChoiceFor(p)
   })
   handle('coordinator.set', (projectId, choice) => setProjectCoordinator(projectId, choice))

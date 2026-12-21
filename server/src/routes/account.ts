@@ -50,7 +50,8 @@ export function deletionPendingError(deleteAfter: number, publicUrl: string | nu
   return new HttpError(
     403,
     'deletion_pending',
-    `Konto zum Löschen vorgemerkt bis ${formatDeleteAt(deleteAfter)}. Zurücknehmen: auf den Konto-Seiten${publicUrl ? ` (${publicUrl}/konto)` : ''} anmelden und „Löschen zurücknehmen“ wählen.`,
+    `Account scheduled for deletion on ${formatDeleteAt(deleteAfter)}. To undo: sign in on the account pages${publicUrl ? ` (${publicUrl}/konto)` : ''} and choose "Cancel deletion".`,
+    { deleteAt: new Date(deleteAfter).toISOString(), ...(publicUrl ? { undoUrl: `${publicUrl}/konto` } : {}) },
   )
 }
 const pendingUntil = (v: number | string | null | undefined): number | null => (v === null || v === undefined ? null : Number(v))
@@ -103,11 +104,11 @@ export function createWebAuth(deps: { config: Config; store: Store; now: () => n
     const token = cookieOf(req)
     if (!token) throw unauth()
     // CSRF: eigener Kopf (nur der Export-Download kommt als Navigation ohne ihn – er ändert nichts) und Origin
-    if (!opts.download && req.headers['x-alraune-web'] !== '1') throw forbidden('Anfrage ohne Kennung der Konto-Seiten')
+    if (!opts.download && req.headers['x-alraune-web'] !== '1') throw forbidden('Request without the account pages marker')
     const o = req.headers.origin
-    if (o !== undefined && o !== origin) throw forbidden('Anfrage von einer fremden Seite')
+    if (o !== undefined && o !== origin) throw forbidden('Request from a foreign site')
     const s = await store.web.getSession(sha256(token), now())
-    if (!s) throw unauth('Anmeldung abgelaufen – bitte neu anmelden')
+    if (!s) throw unauth('Sign-in expired – please sign in again')
     if (now() - Number(s.last_seen_at) > 60_000) await store.web.touchSession(s.token_hash, now())
     return s
   }
@@ -141,7 +142,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
   const publicUrl = config.billing.publicUrl
   const rp: RpInfo | null = publicUrl ? rpFromPublicUrl(publicUrl) : null
   const needPublicUrl = (): string => {
-    if (!publicUrl) throw new HttpError(503, 'invalid', 'Die Konto-Seiten brauchen PUBLIC_URL (öffentliche Adresse des Servers)')
+    if (!publicUrl) throw new HttpError(503, 'invalid', 'The account pages require PUBLIC_URL (public URL of the server)')
     return publicUrl
   }
   const needRp = (): RpInfo => {
@@ -189,10 +190,12 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
   const serve = (name: string, type: string, cache: string) => async (_req: unknown, reply: FastifyReply) => {
     strict(reply)
     const data = await webFile(name)
-    if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Konto-Seiten fehlen')
+    if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Account pages are missing')
     return reply.type(type).header('Cache-Control', cache).send(data)
   }
   app.get('/konto/assets/account.js', serve('account.js', 'text/javascript; charset=utf-8', 'no-cache'))
+  // shared texts (English/German) of the web pages, imported by account.js
+  app.get('/konto/assets/i18n.js', serve('i18n.js', 'text/javascript; charset=utf-8', 'no-cache'))
   app.get('/konto/assets/account.css', serve('account.css', 'text/css; charset=utf-8', 'no-cache'))
   app.get('/konto/assets/link.css', serve('link.css', 'text/css; charset=utf-8', 'no-cache'))
   // Look von alraune.work (auch für Bezahl- und Anmeldeseiten); feste Liste, kein Pfad aus der Anfrage
@@ -209,7 +212,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     const base = needPublicUrl()
     const b = bodyOf(req)
     const email = str(b, 'email', 254).trim().toLowerCase()
-    if (!EMAIL.test(email)) throw invalid('Ungültige E-Mail-Adresse')
+    if (!EMAIL.test(email)) throw invalid('Invalid email address')
     rate(`web-email-ip:${ip(req)}`, 10, 15 * 60_000)
     rate(`web-email-addr:${email}`, 5, 15 * 60_000)
     const expiresAt = now() + MAGIC_TTL_MS
@@ -223,8 +226,8 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
       await mailer.sendMagicLink(email, `${base}/konto/anmelden#t=${token}`)
     } catch (e) {
       await store.web.takeToken(sha256(token), now())
-      req.log.error({ err: { message: (e as Error).message } }, 'Anmeldelink konnte nicht verschickt werden')
-      throw new HttpError(503, 'invalid', 'Anmeldelink konnte nicht verschickt werden')
+      req.log.error({ err: { message: (e as Error).message } }, 'Could not send the sign-in link')
+      throw new HttpError(503, 'invalid', 'Could not send the sign-in link')
     }
     return { sent: true, expiresAt: isoReq(expiresAt) }
   })
@@ -234,14 +237,14 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     rate(`web-verify-ip:${ip(req)}`, 30, 15 * 60_000)
     const token = str(bodyOf(req), 'token', 64)
     const row = await store.web.takeToken(sha256(token), now())
-    if (!row) throw unauth('Link abgelaufen oder schon benutzt – bitte neu anfordern')
+    if (!row) throw unauth('Link expired or already used – please request a new one')
     let accountId: string
     if (row.kind === 'magic' && row.email) {
-      if (!isEmailAllowed(config.allowedEmails, row.email)) throw unauth('Link abgelaufen oder schon benutzt – bitte neu anfordern')
+      if (!isEmailAllowed(config.allowedEmails, row.email)) throw unauth('Link expired or already used – please request a new one')
       accountId = (await store.ensureAccount(row.email, randomUUID(), now())).id
     } else if (row.kind === 'handoff' && row.account_id) {
       const a = await store.getAccount(row.account_id)
-      if (!a) throw unauth('Konto nicht gefunden')
+      if (!a) throw unauth('Account not found')
       accountId = a.id
     } else throw unauth()
     await startSession(reply, accountId, row.kind)
@@ -291,7 +294,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
 
   // ---------- Passkeys ----------
   async function newChallenge(kind: 'register' | 'login', accountId: string | null): Promise<{ id: string; challenge: string }> {
-    if ((await store.web.countChallenges(now())) >= MAX_OPEN_CHALLENGES) throw new HttpError(429, 'limit', 'Zu viele Anfragen – bitte kurz warten')
+    if ((await store.web.countChallenges(now())) >= MAX_OPEN_CHALLENGES) throw new HttpError(429, 'limit', 'Too many requests – please wait a moment')
     const c = { id: randomBytes(16).toString('base64url'), challenge: b64u(randomBytes(32)) }
     const t = now()
     await store.web.createChallenge({ id: c.id, challenge: c.challenge, kind, account_id: accountId, created_at: t, expires_at: t + CHALLENGE_TTL_MS })
@@ -299,10 +302,10 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
   }
   const credentialOf = (b: Record<string, unknown>): { id: string; response: Record<string, unknown> } => {
     const cred = b.credential
-    if (!cred || typeof cred !== 'object' || Array.isArray(cred)) throw invalid('„credential“ fehlt')
+    if (!cred || typeof cred !== 'object' || Array.isArray(cred)) throw invalid('"credential" is missing')
     const c = cred as Record<string, unknown>
-    if (typeof c.id !== 'string' || !CRED_ID.test(c.id)) throw invalid('Ungültige Passkey-ID')
-    if (!c.response || typeof c.response !== 'object') throw invalid('„credential.response“ fehlt')
+    if (typeof c.id !== 'string' || !CRED_ID.test(c.id)) throw invalid('Invalid passkey ID')
+    if (!c.response || typeof c.response !== 'object') throw invalid('"credential.response" is missing')
     return { id: c.id, response: c.response as Record<string, unknown> }
   }
 
@@ -320,21 +323,21 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     const challengeId = str(b, 'challengeId', 64)
     const cred = credentialOf(b)
     const ch = await store.web.takeChallenge(challengeId, 'login', now())
-    if (!ch) throw unauth('Anmeldung abgelaufen – bitte noch einmal')
+    if (!ch) throw unauth('Sign-in expired – please try again')
     const pk = await store.web.getPasskey(cred.id)
-    if (!pk) throw unauth('Dieser Passkey ist hier nicht bekannt')
+    if (!pk) throw unauth('This passkey is not known here')
     // userHandle = Konto-ID (bei der Registrierung gesetzt); passt sie nicht, gehört der Passkey zu jemand anderem
     if (cred.response.userHandle !== undefined && cred.response.userHandle !== null && cred.response.userHandle !== b64u(Buffer.from(pk.account_id, 'utf8')))
-      throw unauth('Passkey passt nicht zum Konto')
+      throw unauth('Passkey does not match the account')
     let signCount: number
     try {
       signCount = verifyAssertion(cred.response as { clientDataJSON: unknown; authenticatorData: unknown; signature: unknown }, { challenge: ch.challenge, rp: r, publicKey: pk.public_key, alg: Number(pk.alg) }).signCount
     } catch (e) {
-      if (e instanceof WebAuthnError) throw unauth(`Passkey abgelehnt: ${e.message}`)
+      if (e instanceof WebAuthnError) throw unauth(`Passkey rejected: ${e.message}`)
       throw e
     }
     // Signaturzähler darf nicht zurückgehen (Hinweis auf einen kopierten Schlüssel); 0 bleibt 0 bei Geräten ohne Zähler
-    if (!(await store.web.usePasskey(pk.id, signCount, now()))) throw unauth('Passkey abgelehnt: Signaturzähler passt nicht')
+    if (!(await store.web.usePasskey(pk.id, signCount, now()))) throw unauth('Passkey rejected: signature counter does not match')
     await startSession(reply, pk.account_id, 'passkey')
     const a = (await store.getAccount(pk.account_id))!
     return { account: { id: a.id, email: a.email } }
@@ -349,7 +352,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     const s = sess(req)
     rate(`web-pk-reg:${s.account_id}`, 20, 60 * 60_000)
     const existing = await store.web.listPasskeys(s.account_id)
-    if (existing.length >= MAX_PASSKEYS) throw new HttpError(409, 'conflict', `Höchstens ${MAX_PASSKEYS} Passkeys je Konto`)
+    if (existing.length >= MAX_PASSKEYS) throw new HttpError(409, 'conflict', `At most ${MAX_PASSKEYS} passkeys per account`)
     const c = await newChallenge('register', s.account_id)
     return {
       challengeId: c.id,
@@ -375,27 +378,27 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     const cred = credentialOf(b)
     const ch = await store.web.takeChallenge(challengeId, 'register', now())
     // die Herausforderung gehört zu genau dieser Browser-Sitzung (nicht zu einem anderen Konto)
-    if (!ch || ch.account_id !== s.account_id) throw unauth('Registrierung abgelaufen – bitte noch einmal')
+    if (!ch || ch.account_id !== s.account_id) throw unauth('Registration expired – please try again')
     let v: ReturnType<typeof verifyRegistration>
     try {
       v = verifyRegistration(cred.response as { clientDataJSON: unknown; attestationObject: unknown }, { challenge: ch.challenge, rp: r })
     } catch (e) {
-      if (e instanceof WebAuthnError) throw invalid(`Passkey abgelehnt: ${e.message}`)
+      if (e instanceof WebAuthnError) throw invalid(`Passkey rejected: ${e.message}`)
       throw e
     }
-    if (v.id !== cred.id) throw invalid('Passkey-ID passt nicht zur Antwort')
+    if (v.id !== cred.id) throw invalid('Passkey ID does not match the response')
     const transports = Array.isArray(cred.response.transports)
       ? (cred.response.transports as unknown[]).filter((x) => typeof x === 'string' && /^[a-z-]{1,20}$/.test(x)).slice(0, 8).join(',')
       : null
     const t = now()
     const r2 = await store.web.insertPasskey({ id: v.id, account_id: s.account_id, public_key: v.publicKey, alg: v.alg, sign_count: v.signCount, name, transports, created_at: t, last_used_at: null })
-    if (r2 === 'conflict') throw new HttpError(409, 'conflict', 'Dieser Passkey ist schon registriert')
+    if (r2 === 'conflict') throw new HttpError(409, 'conflict', 'This passkey is already registered')
     return reply.status(201).send({ id: v.id, name, createdAt: isoReq(t), lastUsedAt: null })
   })
 
   app.delete<{ Params: { id: string } }>('/v1/web/passkeys/:id', { preHandler: webPre }, async (req, reply) => {
-    if (!CRED_ID.test(req.params.id)) throw invalid('Ungültige Passkey-ID')
-    if (!(await store.web.deletePasskey(req.params.id, sess(req).account_id))) throw notFound('Passkey nicht gefunden')
+    if (!CRED_ID.test(req.params.id)) throw invalid('Invalid passkey ID')
+    if (!(await store.web.deletePasskey(req.params.id, sess(req).account_id))) throw notFound('Passkey not found')
     return reply.status(204).send()
   })
 
@@ -405,7 +408,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     try {
       await send()
     } catch (e) {
-      app.log.error({ err: { message: (e as Error).message } }, `Mail „${what}“ konnte nicht verschickt werden`)
+      app.log.error({ err: { message: (e as Error).message } }, `Could not send mail "${what}"`)
     }
   }
 
@@ -415,16 +418,16 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     if (!r || 'blockers' in r) return r
     // Live-Verbindungen der App schließen, dann die Dateien im Blob-Speicher (nach dem Commit; Fehler nur ins Log –
     // die Verwaltung ist schon weg, übrig gebliebene Teile sind unerreichbares Chiffrat)
-    hub.closeSessions(r.sessionHashes, 'Konto gelöscht')
+    hub.closeSessions(r.sessionHashes, 'Account deleted')
     for (const p of r.blobParts) {
       try {
         await blobs.delete(partKey(p.blob_id, Number(p.idx)))
       } catch (e) {
-        app.log.error({ err: { message: (e as Error).message } }, 'Blob-Teil beim Löschen des Kontos nicht entfernt')
+        app.log.error({ err: { message: (e as Error).message } }, 'Blob part not removed while deleting the account')
       }
     }
-    app.log.info('Konto gelöscht')
-    await mail('Konto gelöscht', () => mailer.sendAccountDeleted(r.email))
+    app.log.info('Account deleted')
+    await mail('Account deleted', () => mailer.sendAccountDeleted(r.email))
     return { blobParts: r.blobParts.length }
   }
 
@@ -443,11 +446,11 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
   app.delete('/v1/web/account', { preHandler: webPre }, async (req, reply) => {
     const s = sess(req)
     const confirm = str(bodyOf(req), 'confirm', 254).trim().toLowerCase()
-    if (confirm !== s.email.toLowerCase()) throw invalid('Zur Bestätigung bitte die E-Mail-Adresse des Kontos eintragen')
-    if (now() - Number(s.created_at) > FRESH_AUTH_MS) throw forbidden('Zur Sicherheit bitte neu anmelden – die Anmeldung muss jünger als 30 Minuten sein')
+    if (confirm !== s.email.toLowerCase()) throw invalid('To confirm, please enter the account\'s email address')
+    if (now() - Number(s.created_at) > FRESH_AUTH_MS) throw forbidden('For security, please sign in again – the sign-in must be less than 30 minutes old')
     rate(`web-delete:${s.account_id}`, 5, 60 * 60_000)
     const blocked = (blockers: DeletionBlocker[]) =>
-      reply.status(409).send({ error: 'Vor dem Löschen ist noch etwas zu übergeben oder zu kündigen', code: 'conflict', blockers })
+      reply.status(409).send({ error: 'Before deleting, something still needs to be handed over or canceled', code: 'conflict', blockers })
     if (graceMs === 0) {
       const r = await finalize(s.account_id)
       if (!r) throw unauth()
@@ -458,12 +461,12 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     const t = now()
     const r = await store.web.scheduleDeletion(s.account_id, t, t + graceMs)
     if (!r) throw unauth()
-    if (r === 'already') throw new HttpError(409, 'conflict', 'Das Konto ist schon zum Löschen vorgemerkt')
+    if (r === 'already') throw new HttpError(409, 'conflict', 'The account is already scheduled for deletion')
     if ('blockers' in r) return blocked(r.blockers)
     // App sperren: offene Live-Verbindungen schließen (neue Anfragen bekommen 403 deletion_pending)
-    hub.closeAccount(s.account_id, LIVE_CLOSE_DELETION_PENDING, 'Konto zum Löschen vorgemerkt')
-    req.log.info('Konto zum Löschen vorgemerkt')
-    await mail('Löschen vorgemerkt', () => mailer.sendDeletionScheduled(r.email, formatDeleteAt(r.deleteAfter), publicUrl ? `${publicUrl}/konto` : null))
+    hub.closeAccount(s.account_id, LIVE_CLOSE_DELETION_PENDING, 'Account scheduled for deletion')
+    req.log.info('Account scheduled for deletion')
+    await mail('Deletion scheduled', () => mailer.sendDeletionScheduled(r.email, formatDeleteAt(r.deleteAfter), publicUrl ? `${publicUrl}/konto` : null))
     return { scheduled: true, deleteAt: isoReq(r.deleteAfter) }
   })
 
@@ -473,9 +476,9 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     const s = sess(req)
     rate(`web-restore:${s.account_id}`, 10, 60 * 60_000)
     const r = await store.web.cancelDeletion(s.account_id)
-    if (!r) throw new HttpError(409, 'conflict', 'Das Konto ist nicht zum Löschen vorgemerkt')
-    req.log.info('Löschen zurückgenommen')
-    await mail('Löschen zurückgenommen', () => mailer.sendDeletionCanceled(r.email))
+    if (!r) throw new HttpError(409, 'conflict', 'The account is not scheduled for deletion')
+    req.log.info('Deletion canceled')
+    await mail('Deletion canceled', () => mailer.sendDeletionCanceled(r.email))
     return { restored: true }
   })
 
@@ -487,7 +490,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     const spaces = (meta.spaces as { id: string }[]) ?? []
     const at = new Date(now())
     async function* entries(): AsyncGenerator<ZipEntry> {
-      yield { name: 'LIESMICH.txt', data: readme(config.name, at) }
+      yield { name: 'README.txt', data: readme(config.name, at) }
       yield { name: 'konto.json', data: JSON.stringify({ exportedAt: at.toISOString(), server: config.name, ...meta }, null, 2) }
       for (const sp of spaces) {
         const objects = await store.listObjects(sp.id)
@@ -519,7 +522,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
             data: async function* () {
               for (let i = 0; i < Number(bl.parts); i++) {
                 const part = await blobs.get(partKey(bl.id, i))
-                if (!part) throw new Error(`Blob-Teil fehlt: ${bl.id}/${i}`)
+                if (!part) throw new Error(`Blob part missing: ${bl.id}/${i}`)
                 yield part
               }
             }(),
@@ -528,7 +531,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
       }
     }
     const stream = zipStream(entries(), at)
-    stream.on('error', (e) => req.log.error({ err: { message: e.message } }, 'Export abgebrochen'))
+    stream.on('error', (e) => req.log.error({ err: { message: e.message } }, 'Export aborted'))
     strict(reply)
     return reply
       .type('application/zip')
@@ -545,7 +548,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
         if (r && 'blockers' in r) {
           // selten (z. B. jemand hat dem Konto während der Karenzzeit einen Bereich übergeben): bleibt gesperrt und
           // vorgemerkt, der nächste Lauf versucht es wieder – Betrieb sieht die Warnung
-          app.log.warn({ blockers: r.blockers.map((b) => b.kind) }, 'Konto-Löschung nach Ablauf blockiert – Konto bleibt vorgemerkt')
+          app.log.warn({ blockers: r.blockers.map((b) => b.kind) }, 'Account deletion blocked after the grace period – account stays scheduled')
         } else if (r) deleted++
       }
       return deleted
@@ -554,19 +557,19 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
 }
 
 function readme(server: string, at: Date): string {
-  return `Export der Server-Daten deines Kontos bei ${server} (${at.toISOString()})
+  return `Export of the server data of your account at ${server} (${at.toISOString()})
 
-Was drin ist
-- konto.json: Konto, Geräte, Sitzungen (ohne Tokens), Passkeys (ohne Schlüssel), Bereiche mit Rolle,
-  Organisationen, Links, Abo.
-- bereiche/<Bereich>/objekte.json: Objekte (Projekte, Chats …) mit verschlossenem Namen und Schlüsseln.
-- bereiche/<Bereich>/log/<Objekt>.jsonl: alle Einträge des Objekts, eine Zeile je Eintrag.
-- bereiche/<Bereich>/dateien/<Blob>.bin: große Dateien (Anhänge) am Stück.
+What's inside
+- konto.json: account, devices, sessions (without tokens), passkeys (without keys), spaces with role,
+  organizations, links, subscription.
+- bereiche/<space>/objekte.json: objects (projects, chats …) with encrypted name and keys.
+- bereiche/<space>/log/<object>.jsonl: all entries of the object, one line per entry.
+- bereiche/<space>/dateien/<blob>.bin: large files (attachments) in one piece.
 
-Wichtig: Inhalte sind Chiffrat
-Alraune verschlüsselt Ende-zu-Ende. Der Server kennt deine Schlüssel nicht – alles in „body“, „meta“,
-„sealed_key“, „wrapped_key“ und in den .bin-Dateien ist verschlüsselt und ohne deine Schlüssel nicht lesbar.
-Einen Export im Klartext macht die App: Einstellungen → Speicherort & Schlüssel → Exportieren.
-Dieser Export dient als Kopie dessen, was der Server über dich speichert (DSGVO Art. 15 und 20).
+Important: contents are ciphertext
+Alraune encrypts end to end. The server does not know your keys – everything in "body", "meta",
+"sealed_key", "wrapped_key" and in the .bin files is encrypted and unreadable without your keys.
+The app creates a plain-text export: Settings → Storage & keys → Export.
+This export serves as a copy of what the server stores about you (GDPR Art. 15 and 20).
 `
 }

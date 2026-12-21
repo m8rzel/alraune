@@ -31,16 +31,16 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
  */
 export function decodeToolImage(img: ToolImage): { bytes: Buffer; mediaType: string } | { error: string } {
   const declared = (img.mediaType || '').toLowerCase().split(';')[0].trim()
-  if (declared && !ALLOWED[declared]) return { error: `Bildtyp nicht erlaubt (${declared.slice(0, 40)})` }
+  if (declared && !ALLOWED[declared]) return { error: `image type not allowed (${declared.slice(0, 40)})` }
   const data = typeof img.data === 'string' ? img.data.replace(/\s+/g, '') : ''
-  if (!data) return { error: 'leeres Bild' }
+  if (!data) return { error: 'empty image' }
   // Vor dem Dekodieren abschätzen (3 Byte je 4 Zeichen), damit riesige Blöcke gar nicht erst in den Speicher kommen
-  if (Math.floor((data.length * 3) / 4) > TOOL_IMAGE_MAX_BYTES + 3) return { error: 'Bild zu groß' }
-  if (data.length % 4 !== 0 || !BASE64.test(data)) return { error: 'kein gültiges Base64' }
+  if (Math.floor((data.length * 3) / 4) > TOOL_IMAGE_MAX_BYTES + 3) return { error: 'image too large' }
+  if (data.length % 4 !== 0 || !BASE64.test(data)) return { error: 'not valid Base64' }
   const bytes = Buffer.from(data, 'base64')
-  if (bytes.length > TOOL_IMAGE_MAX_BYTES) return { error: 'Bild zu groß' }
+  if (bytes.length > TOOL_IMAGE_MAX_BYTES) return { error: 'image too large' }
   const sniffed = sniffImageType(bytes)
-  if (!sniffed) return { error: 'kein PNG/JPEG/GIF/WebP' }
+  if (!sniffed) return { error: 'not a PNG/JPEG/GIF/WebP' }
   return { bytes, mediaType: sniffed }
 }
 
@@ -84,7 +84,7 @@ export function saveToolImages(dir: string, toolId: string, images: ToolImage[])
   const files: ResultFile[] = []
   const rejected: string[] = []
   const list = images.slice(0, TOOL_IMAGES_PER_RESULT)
-  if (images.length > list.length) rejected.push(`${images.length - list.length} weitere Bilder ausgelassen`)
+  if (images.length > list.length) rejected.push(`${images.length - list.length} more images skipped`)
   for (const [i, img] of list.entries()) {
     const res = decodeToolImage(img)
     if ('error' in res) {

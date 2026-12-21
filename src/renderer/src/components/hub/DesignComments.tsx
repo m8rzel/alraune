@@ -7,18 +7,27 @@ import { toast } from '../../lib/toast'
 import { Button, IconButton, textareaCls } from '../ui'
 import { Popover } from '../Menu'
 import { confirmDialog } from '../controls'
+import { t, tn } from '@shared/i18n'
+
+/** Where comments go: the design's (or artifact's) thread or the project chat */
+export type SendTo = 'thread' | 'designThread' | 'chat'
+
+/** "goes to …" after the pin target in the comment field */
+function goesTo(to: SendTo): string {
+  return to === 'thread' ? t('goes to the thread') : to === 'designThread' ? t('goes to the design’s thread') : t('goes to the project chat')
+}
 
 /** Wer schrieb: du, die Harness oder (geteiltes Projekt) ein anderes Mitglied mit E-Mail */
 export function commentAuthorLabel(c: Pick<ArtifactComment, 'author' | 'own' | 'by'>): string {
-  if (c.author === 'harness') return c.own ? 'Harness' : `Harness von ${c.by?.email ?? 'Mitglied'}`
-  return c.own ? 'Du' : (c.by?.email ?? 'Mitglied')
+  if (c.author === 'harness') return c.own ? t('Harness') : t('Harness of {name}', { name: c.by?.email ?? t('Member') })
+  return c.own ? t('You') : (c.by?.email ?? t('Member'))
 }
 
 /** Kommentar samt Antworten löschen (mit Rückfrage) */
 async function deleteComment(c: ArtifactComment): Promise<boolean> {
-  const ok = await confirmDialog(c.parentId ? 'Die Antwort wird für alle im Projekt gelöscht.' : 'Der Kommentar und seine Antworten werden für alle im Projekt gelöscht.', {
-    title: c.parentId ? 'Antwort löschen?' : 'Kommentar löschen?',
-    confirmLabel: 'Löschen',
+  const ok = await confirmDialog(c.parentId ? t('The reply will be deleted for everyone in the project.') : t('The comment and its replies will be deleted for everyone in the project.'), {
+    title: c.parentId ? t('Delete reply?') : t('Delete comment?'),
+    confirmLabel: t('Delete'),
     danger: true
   })
   if (!ok) return false
@@ -48,8 +57,8 @@ export async function sendPinComment(artifactId: string, text: string, pin: Comm
   const c = await act('hub.artifacts.comment', artifactId, text, pin, { draft })
   if (!c) return null
   if (c.draft) return c // die Leiste „N Kommentare gesammelt“ zeigt es
-  if (c.error) toast.error(`Gespeichert, aber nicht zugestellt: ${c.error}`)
-  else toast.success(c.deliveredTo === 'thread' ? 'Kommentar an den Thread geschickt' : 'Kommentar in den Projekt-Chat geschickt')
+  if (c.error) toast.error(t('Saved, but not delivered: {error}', { error: c.error }))
+  else toast.success(c.deliveredTo === 'thread' ? t('Comment sent to the thread') : t('Comment sent to the project chat'))
   return c
 }
 
@@ -88,7 +97,7 @@ function Floating({ x, y, children, onClose, label }: { x: number; y: number; ch
   )
 }
 
-export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: number; y: number; target: string | null; sendTo: string; onSend: (text: string, draft: boolean) => Promise<boolean>; onClose: () => void }) {
+export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: number; y: number; target: string | null; sendTo: SendTo; onSend: (text: string, draft: boolean) => Promise<boolean>; onClose: () => void }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -104,16 +113,16 @@ export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: 
     if (ok) onClose()
   }
   return (
-    <Floating x={x} y={y} onClose={onClose} label="Neuer Kommentar">
-      <div className="mb-1.5 truncate text-[12px] text-muted" title={`Geht ${sendTo}`}>
-        {target ?? 'Kommentar'} · geht {sendTo}
+    <Floating x={x} y={y} onClose={onClose} label={t('New comment')}>
+      <div className="mb-1.5 truncate text-[12px] text-muted" title={goesTo(sendTo)}>
+        {target ?? t('Comment', undefined, 'noun')} · {goesTo(sendTo)}
       </div>
       <textarea
         ref={ref}
-        aria-label="Kommentar"
+        aria-label={t('Comment', undefined, 'noun')}
         rows={3}
         className={textareaCls}
-        placeholder="Was soll sich hier ändern?"
+        placeholder={t('What should change here?')}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -126,14 +135,14 @@ export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: 
       {/* Abbrechen links, Sammeln und Senden rechts – alles innerhalb des Fensters, auch bei schmalem Platz */}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button size="sm" variant="ghost" className="whitespace-nowrap" onClick={onClose}>
-          Abbrechen
+          {t('Cancel')}
         </Button>
         <span className="flex-1" />
-        <Button size="sm" className="whitespace-nowrap" disabled={busy || !text.trim()} onClick={() => void send(true)} title="Erst sammeln, dann alle zusammen senden (⌘↩)">
-          <Inbox size={12} /> Sammeln
+        <Button size="sm" className="whitespace-nowrap" disabled={busy || !text.trim()} onClick={() => void send(true)} title={t('Collect first, then send all together (⌘↩)')}>
+          <Inbox size={12} /> {t('Collect')}
         </Button>
         <Button size="sm" variant="primary" className="whitespace-nowrap" disabled={busy || !text.trim()} onClick={() => void send()}>
-          <Send size={12} /> Senden
+          <Send size={12} /> {t('Send')}
         </Button>
       </div>
     </Floating>
@@ -176,7 +185,7 @@ export function CommentCard({
   const editBox = (
     <div className="mt-1 flex flex-col gap-1.5">
       <textarea
-        aria-label="Kommentar ändern"
+        aria-label={t('Edit comment')}
         rows={2}
         autoFocus
         className={`${textareaCls} text-[12.5px]`}
@@ -191,10 +200,10 @@ export function CommentCard({
       />
       <div className="flex justify-end gap-1.5">
         <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-          Abbrechen
+          {t('Cancel')}
         </Button>
         <Button size="sm" variant="primary" disabled={busy || !editing?.text.trim()} onClick={saveEdit}>
-          Speichern
+          {t('Save')}
         </Button>
       </div>
     </div>
@@ -204,13 +213,13 @@ export function CommentCard({
     readOnly || c.draft ? null : (
       <span className="ml-1 inline-flex gap-0.5 align-middle">
         {c.own && c.author !== 'harness' && (
-          <IconButton label="Ändern" className="h-5 w-5 text-muted" onClick={() => setEditing({ id: c.id, text: c.body })}>
+          <IconButton label={t('Edit', undefined, 'change')} className="h-5 w-5 text-muted" onClick={() => setEditing({ id: c.id, text: c.body })}>
             <Pencil size={11} />
           </IconButton>
         )}
         {c.canDelete && (
           <IconButton
-            label="Löschen"
+            label={t('Delete')}
             className="h-5 w-5 text-muted"
             onClick={() =>
               void run(async () => {
@@ -231,7 +240,7 @@ export function CommentCard({
     onChanged()
   }
   return (
-    <Floating x={x} y={y} onClose={onClose} label={`Kommentar ${n}`}>
+    <Floating x={x} y={y} onClose={onClose} label={t('Comment {n}', { n })}>
       <div className="flex items-start gap-2">
         <span className={`mt-0.5 flex h-5 min-w-5 flex-none items-center justify-center rounded-full px-1 text-[11px] font-semibold ${resolved ? 'bg-raised2 text-muted' : 'bg-accent text-accent-fg'}`}>{n}</span>
         <div className="min-w-0 flex-1">
@@ -240,18 +249,18 @@ export function CommentCard({
             <span className="font-medium text-text2">{commentAuthorLabel(comment)}</span>
             {' · '}
             {boardName ? `${boardName} · ` : ''}v{comment.version} · {agoShort(comment.createdAt)}
-            {comment.editedAt ? ' · geändert' : ''}
+            {comment.editedAt ? ` · ${t('edited')}` : ''}
             {comment.pin?.target ? ` · ${comment.pin.target}` : ''}
-            {comment.error ? <span className="text-danger"> · nicht zugestellt</span> : null}
+            {comment.error ? <span className="text-danger"> · {t('not delivered')}</span> : null}
             {ownActions(comment)}
           </div>
-          {comment.draft && <div className="mt-1.5 text-[12px] text-accent">Gesammelt – noch nicht gesendet</div>}
+          {comment.draft && <div className="mt-1.5 text-[12px] text-accent">{t('Collected, not sent yet')}</div>}
           {thread.length > 0 && (
             <div className="mt-2 flex flex-col gap-1.5 border-l-2 border-line2 pl-2.5">
               {thread.map((r) => (
                 <div key={r.id} className="text-[12.5px]">
                   <span className="font-medium text-ink">{commentAuthorLabel(r)}</span>
-                  <span className="text-muted"> · {agoShort(r.createdAt)}{r.editedAt ? ' · geändert' : ''}{r.error ? ' · nicht zugestellt' : ''}</span>
+                  <span className="text-muted"> · {agoShort(r.createdAt)}{r.editedAt ? ` · ${t('edited')}` : ''}{r.error ? ` · ${t('not delivered')}` : ''}</span>
                   {ownActions(r)}
                   {editing?.id === r.id ? editBox : <div className="whitespace-pre-wrap text-text2">{r.body}</div>}
                 </div>
@@ -260,21 +269,21 @@ export function CommentCard({
           )}
           {resolved && (
             <div className="mt-2 rounded-md bg-hover px-2 py-1.5 text-[12px] text-text2">
-              <span className="font-medium text-ok">Erledigt</span>
+              <span className="font-medium text-ok">{t('Done')}</span>
               {comment.resolution ? ` – ${comment.resolution}` : ''}
             </div>
           )}
         </div>
-        <IconButton label="Schließen" className="h-6 w-6 flex-none text-muted" onClick={onClose}>
+        <IconButton label={t('Close')} className="h-6 w-6 flex-none text-muted" onClick={onClose}>
           <X size={13} />
         </IconButton>
       </div>
       {!comment.draft && !readOnly && (
         <textarea
-          aria-label="Antworten"
+          aria-label={t('Reply')}
           rows={1}
           className={`${textareaCls} mt-2.5 min-h-8 text-[12.5px]`}
-          placeholder={resolved ? 'Antworten öffnet den Kommentar wieder …' : 'Antworten …'}
+          placeholder={resolved ? t('Replying reopens the comment …') : t('Reply …')}
           value={reply}
           disabled={busy}
           onChange={(e) => setReply(e.target.value)}
@@ -291,17 +300,17 @@ export function CommentCard({
       <div className="mt-2.5 flex justify-end gap-2">
         {comment.draft ? (
           <Button size="sm" disabled={busy} onClick={() => void run(() => act('hub.artifacts.discardDraft', comment.id)).then(onClose)}>
-            <Trash2 size={12} /> Verwerfen
+            <Trash2 size={12} /> {t('Discard')}
           </Button>
         ) : null}
         {comment.error && (
           <Button size="sm" disabled={busy} onClick={() => void run(() => act('hub.artifacts.resendComment', comment.id))}>
-            <Send size={12} /> Erneut senden
+            <Send size={12} /> {t('Send again')}
           </Button>
         )}
         {!comment.draft && !readOnly && (
           <Button size="sm" disabled={busy} onClick={() => void run(() => act('hub.artifacts.resolveComment', comment.id, !resolved))}>
-            {resolved ? <RotateCcw size={12} /> : <Check size={12} />} {resolved ? 'Wieder öffnen' : 'Erledigt'}
+            {resolved ? <RotateCcw size={12} /> : <Check size={12} />} {resolved ? t('Reopen') : t('Done')}
           </Button>
         )}
       </div>
@@ -310,30 +319,37 @@ export function CommentCard({
 }
 
 /** Leiste unten: gesammelte Kommentare gebündelt senden */
-export function DraftsBar({ artifactId, count, sendTo, onSent }: { artifactId: string; count: number; sendTo: string; onSent: () => void }) {
+export function DraftsBar({ artifactId, count, sendTo, onSent }: { artifactId: string; count: number; sendTo: SendTo; onSent: () => void }) {
   const [busy, setBusy] = useState(false)
   if (!count) return null
   return (
     <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-line2 bg-pop py-1.5 pr-1.5 pl-4 text-[13px] text-ink shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
       <span>
-        {count === 1 ? '1 Kommentar gesammelt' : `${count} Kommentare gesammelt`}
+        {tn(count, '{count} comment collected', '{count} comments collected')}
       </span>
       <Button
         size="sm"
         variant="primary"
         disabled={busy}
-        title={`Alle zusammen ${sendTo}`}
+        title={sendTo === 'chat' ? t('Send all together to the project chat') : sendTo === 'designThread' ? t('Send all together to the design’s thread') : t('Send all together to the thread')}
         onClick={async () => {
           setBusy(true)
           const r = await act('hub.artifacts.sendDrafts', artifactId)
           setBusy(false)
           const n = r?.sent ?? 0
-          if (r?.error) toast.error(`Nicht zugestellt, bleibt gesammelt: ${r.error}`)
-          else if (n) toast.success(`${n === 1 ? '1 Kommentar' : `${n} Kommentare`} zusammen ${sendTo} geschickt`)
+          if (r?.error) toast.error(t('Not delivered, stays collected: {error}', { error: r.error }))
+          else if (n)
+            toast.success(
+              sendTo === 'chat'
+                ? tn(n, '{count} comment sent to the project chat', '{count} comments sent together to the project chat')
+                : sendTo === 'designThread'
+                  ? tn(n, '{count} comment sent to the design’s thread', '{count} comments sent together to the design’s thread')
+                  : tn(n, '{count} comment sent to the thread', '{count} comments sent together to the thread')
+            )
           onSent()
         }}
       >
-        <Send size={12} /> Alle senden
+        <Send size={12} /> {t('Send all')}
       </Button>
     </div>
   )

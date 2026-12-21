@@ -114,7 +114,7 @@ function awaitReply(s: Session, m: RpcLike, timeoutMs: number): Promise<RpcLike>
     const k = key(m.id)
     const timer = setTimeout(() => {
       s.pending.delete(k)
-      resolve(rpcError(m.id, -32001, `Keine Antwort nach ${Math.round(timeoutMs / 1000)} s`))
+      resolve(rpcError(m.id, -32001, `No response after ${Math.round(timeoutMs / 1000)} s`))
     }, timeoutMs)
     timer.unref?.()
     s.pending.set(k, (reply) => {
@@ -130,7 +130,7 @@ async function openSession(target: BridgeTarget): Promise<Session> {
   // (ein Server mitten in der Arbeit bleibt; ein anderer Thread verdrängt hier nie etwas)
   const mine = [...sessions.values()].filter((s) => s.connectorId === target.connectorId && s.scope === target.scope)
   const idle = mine.filter((s) => s.pending.size === 0).sort((a, b) => a.lastUsed - b.lastUsed)
-  for (let n = mine.length; n >= BRIDGE_MAX_SESSIONS && idle.length; n--) closeSession(idle.shift()!, 'Zu viele Sitzungen – älteste beendet')
+  for (let n = mine.length; n >= BRIDGE_MAX_SESSIONS && idle.length; n--) closeSession(idle.shift()!, 'Too many sessions: oldest closed')
   const stderr = { text: '' }
   const transport = target.open(stderr)
   const s: Session = {
@@ -154,12 +154,12 @@ async function openSession(target: BridgeTarget): Promise<Session> {
       return
     }
     // Anfragen des Servers (Sampling, Rückfragen …) kann die Brücke nicht an die Harness weitergeben
-    if (isRequest(m)) void transport.send(rpcError(m.id, -32601, `Über ${PRODUCT_NAME} nicht verfügbar`) as JSONRPCMessage).catch(() => undefined)
+    if (isRequest(m)) void transport.send(rpcError(m.id, -32601, `Not available through ${PRODUCT_NAME}`) as JSONRPCMessage).catch(() => undefined)
     else if (typeof m.method === 'string') deliver(s, m)
   }
   transport.onclose = () => {
     const tail = s.stderr.text.trim().split('\n').slice(-2).join(' | ')
-    closeSession(s, redact(`„${target.name}“ wurde beendet${tail ? ` (${tail})` : ''}`, s.secrets))
+    closeSession(s, redact(`"${target.name}" has exited${tail ? ` (${tail})` : ''}`, s.secrets))
   }
   transport.onerror = () => undefined
   await transport.start()
@@ -202,14 +202,14 @@ export async function bridgeRequest(target: BridgeTarget, method: string, sessio
   // Rückkanal (GET) öffnet bridgeListen
   if (method !== 'POST') return { status: 405, headers: { Allow: 'GET, POST, DELETE' } }
   const msgs = (Array.isArray(parsed) ? parsed : [parsed]) as RpcLike[]
-  if (!msgs.length || msgs.some((m) => !m || typeof m !== 'object')) return { status: 400, body: rpcError(null, -32600, 'Ungültige Anfrage') }
+  if (!msgs.length || msgs.some((m) => !m || typeof m !== 'object')) return { status: 400, body: rpcError(null, -32600, 'Invalid request') }
 
   const init = msgs.find((m) => m.method === 'initialize')
   if (init) {
     if (msgs.length > 1)
       return {
         status: 400,
-        body: rpcError(init.id, -32600, 'initialize darf nicht im Stapel stehen')
+        body: rpcError(init.id, -32600, 'initialize must not be part of a batch')
       }
     let s: Session
     try {
@@ -217,22 +217,22 @@ export async function bridgeRequest(target: BridgeTarget, method: string, sessio
     } catch (err) {
       return {
         status: 502,
-        body: rpcError(init.id, -32000, redact(`„${target.name}“ startet nicht: ${(err as Error).message}`, target.secrets))
+        body: rpcError(init.id, -32000, redact(`"${target.name}" does not start: ${(err as Error).message}`, target.secrets))
       }
     }
     const reply = awaitReply(s, init, START_TIMEOUT_MS)
     try {
       await s.transport.send(withoutClientFeatures(init) as JSONRPCMessage)
     } catch (err) {
-      closeSession(s, 'Start fehlgeschlagen')
+      closeSession(s, 'Start failed')
       return {
         status: 502,
-        body: rpcError(init.id, -32000, redact(`„${target.name}“ startet nicht: ${(err as Error).message}`, target.secrets))
+        body: rpcError(init.id, -32000, redact(`"${target.name}" does not start: ${(err as Error).message}`, target.secrets))
       }
     }
     const answer = await reply
     if (answer.error !== undefined && s.closed) return { status: 502, body: answer }
-    if (answer.error !== undefined) closeSession(s, 'Anmeldung abgelehnt')
+    if (answer.error !== undefined) closeSession(s, 'Initialization rejected')
     return {
       status: 200,
       headers: answer.error === undefined ? { 'mcp-session-id': s.id } : {},
@@ -244,7 +244,7 @@ export async function bridgeRequest(target: BridgeTarget, method: string, sessio
   if (!session || session.closed)
     return {
       status: 404,
-      body: rpcError(msgs.find(isRequest)?.id ?? null, -32001, 'Sitzung abgelaufen – bitte neu verbinden')
+      body: rpcError(msgs.find(isRequest)?.id ?? null, -32001, 'Session expired. Please reconnect')
     }
   session.lastUsed = Date.now()
   const streaming = !!stream && msgs.some(isRequest)
@@ -259,7 +259,7 @@ export async function bridgeRequest(target: BridgeTarget, method: string, sessio
     try {
       await session.transport.send(m as JSONRPCMessage)
     } catch (err) {
-      if (wait) session.pending.get(key(m.id))?.(rpcError(m.id, -32000, redact(`„${target.name}“: ${(err as Error).message}`, session.secrets)))
+      if (wait) session.pending.get(key(m.id))?.(rpcError(m.id, -32000, redact(`"${target.name}": ${(err as Error).message}`, session.secrets)))
     }
     if (wait) waits.push(wait)
   }
@@ -302,17 +302,17 @@ export function bridgeListen(
 
 /** Sitzungen eines Connectors beenden (Einstellungen geändert, abgeschaltet, gelöscht) – die nächste Anfrage startet neu. */
 export function closeBridgeSessions(connectorId: string): void {
-  for (const s of [...sessions.values()]) if (s.connectorId === connectorId) closeSession(s, 'Connector geändert')
+  for (const s of [...sessions.values()]) if (s.connectorId === connectorId) closeSession(s, 'Connector changed')
 }
 
 /** Sitzungen eines Connectors nur in einem Thread beenden (dort abgewählt). Der Bezug lautet Projekt|Thread|Rolle. */
 export function closeThreadBridgeSessions(connectorId: string, threadId: string): void {
-  for (const s of [...sessions.values()]) if (s.connectorId === connectorId && s.scope.split('|')[1] === threadId) closeSession(s, 'Im Thread abgewählt')
+  for (const s of [...sessions.values()]) if (s.connectorId === connectorId && s.scope.split('|')[1] === threadId) closeSession(s, 'Deselected in the thread')
 }
 
 /** Alle Sitzungen beenden (App-Ende). */
 export function closeAllBridgeSessions(): void {
-  for (const s of [...sessions.values()]) closeSession(s, `${PRODUCT_NAME} wird beendet`)
+  for (const s of [...sessions.values()]) closeSession(s, `${PRODUCT_NAME} is quitting`)
 }
 
 /** Laufende Sitzungen (für Tests und die Anzeige). */

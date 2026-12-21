@@ -1,6 +1,7 @@
 // Ziehbarer Spaltentrenner: dünne blaue Linie bei Hover/Fokus/Ziehen, col-resize-Cursor,
 // Doppelklick setzt zurück, Pfeiltasten ändern die Breite (Umschalt = große Schritte).
 import { useEffect, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
 import { cx } from '../lib/format'
 
 interface ResizeHandleProps {
@@ -89,7 +90,7 @@ export function ResizeHandle(p: ResizeHandleProps) {
       aria-valuemin={p.min}
       aria-valuemax={p.max}
       tabIndex={0}
-      aria-description="Ziehen oder Pfeiltasten ändern die Breite, Doppelklick oder Enter setzt zurück"
+      aria-description={t('Drag or use the arrow keys to change the width; double-click or Enter resets it')}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}

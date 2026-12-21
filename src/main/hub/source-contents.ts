@@ -1,6 +1,6 @@
 // Inhalt einer Quelle (Git-Repo): Plugins (.claude-plugin/marketplace.json), Skills (skills/<name>/SKILL.md) und
 // Connectors (.mcp.json im Format von Claude Code). Eine Quelle braucht mindestens eins davon. Nur lesen, nichts ausführen.
-// Format dokumentiert in docs/QUELLEN.md.
+// Format dokumentiert in docs/SOURCES.md.
 
 import { existsSync, lstatSync, readdirSync, readFileSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'

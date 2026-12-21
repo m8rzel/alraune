@@ -21,6 +21,7 @@ import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ThreadSummaryCard } from './ThreadSummaryCard'
 import { ArtifactCard } from './ArtifactCard'
+import { t } from '@shared/i18n'
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
@@ -31,7 +32,7 @@ function ThreadLabel({ title, done, onOpen, className = '', arc = true }: { titl
       type="button"
       disabled={!onOpen}
       onClick={onOpen}
-      title={onOpen ? 'Thread öffnen' : undefined}
+      title={onOpen ? t('Open thread') : undefined}
       className={`flex w-fit items-start gap-1.5 rounded text-xs text-faint enabled:hover:text-ink ${className}`}
     >
       {/* Bogen von der Textkante der Nachricht darunter hoch zum Titel: zeigt, dass die Nachricht zu diesem Thread gehört */}
@@ -190,12 +191,12 @@ export function RoutedThreads({ m }: { m: Message }) {
   const list = routedThreadsOf(m.meta)
   if (!list.length) return null
   const open = (threadId: string, title: string) => {
-    const t = threads.find((x) => x.id === threadId)
-    if (t) return s.openThread(project.id, threadId, t.title)
+    const th = threads.find((x) => x.id === threadId)
+    if (th) return s.openThread(project.id, threadId, th.title)
     // Thread liegt evtl. in einem anderen Projekt (verschoben) – dort öffnen
     void invoke('threads.get', threadId)
       .then((d) => s.openThread(d.thread.projectId, threadId, d.thread.title))
-      .catch(() => toast.info(`„${title}“ gibt es nicht mehr.`))
+      .catch(() => toast.info(t('“{title}” no longer exists.', { title })))
   }
   return (
     <div className="flex flex-col items-end gap-0.5" data-testid="routed-threads">
@@ -206,7 +207,7 @@ export function RoutedThreads({ m }: { m: Message }) {
             key={r.threadId}
             type="button"
             onClick={() => open(r.threadId, title)}
-            title="Thread öffnen"
+            title={t('Open thread')}
             className="flex max-w-[520px] items-center gap-1 rounded text-xs text-faint transition-colors hover:text-ink"
           >
             <CornerDownRight size={12} className="flex-none" />
@@ -241,48 +242,48 @@ function ThreadCard({ m }: { m: Message }) {
   const { threads, project } = useProjectData()
   const s = useStore()
   const tid = str(m.meta.threadId)
-  const t = threads.find((x) => x.id === tid)
-  const title = displayTitle(t?.title ?? str(m.meta.title) ?? m.content)
+  const th = threads.find((x) => x.id === tid)
+  const title = displayTitle(th?.title ?? str(m.meta.title) ?? m.content)
   const step = num(m.meta.step)
   const total = num(m.meta.total)
-  const progress = step && total ? step / total : t?.status === 'done' || t?.status === 'review' ? 1 : t?.status === 'queued' ? 0.04 : 0.25
-  const stepText = t?.stepText ?? str(m.meta.stepText)
-  const sub = stepText ? (step && total ? `Schritt ${step} von ${total}: ${stepText}` : stepText) : t ? undefined : 'Thread wird vorbereitet'
+  const progress = step && total ? step / total : th?.status === 'done' || th?.status === 'review' ? 1 : th?.status === 'queued' ? 0.04 : 0.25
+  const stepText = th?.stepText ?? str(m.meta.stepText)
+  const sub = stepText ? (step && total ? t('Step {step} of {total}: {text}', { step, total, text: stepText }) : stepText) : th ? undefined : t('Preparing thread')
   return (
     <>
-      {m.content && t && displayTitle(m.content) !== title && <Markdown text={m.content} />}
+      {m.content && th && displayTitle(m.content) !== title && <Markdown text={m.content} />}
       <button
         disabled={!tid}
         onClick={() => {
           if (!tid) return
-          if (t) return s.openThread(project.id, tid, title)
+          if (th) return s.openThread(project.id, tid, title)
           // Thread liegt evtl. in einem anderen Projekt (verschoben) – dort öffnen
           void invoke('threads.get', tid)
             .then((d) => s.openThread(d.thread.projectId, tid, d.thread.title))
-            .catch(() => toast.info('Diesen Thread gibt es nicht mehr.'))
+            .catch(() => toast.info(t('This thread no longer exists.')))
         }}
         className="flex max-w-[560px] items-center gap-2.5 rounded-xl border border-line bg-[#FCFBF9] px-3 py-2.5 text-left transition-colors hover:border-[#DEDBD4] hover:bg-hover"
       >
-        {t && (t.status === 'needs_you' || t.status === 'failed' || t.status === 'stopped') ? <StatusIcon status={t.status} /> : <ProgressRing value={progress} spin={t?.status === 'running' && !(step && total)} />}
+        {th && (th.status === 'needs_you' || th.status === 'failed' || th.status === 'stopped') ? <StatusIcon status={th.status} /> : <ProgressRing value={progress} spin={th?.status === 'running' && !(step && total)} />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-[14px] font-medium">{title}</span>
           {sub && <span className="truncate text-xs text-muted">{sub}</span>}
         </span>
-        {(t?.harness || str(m.meta.harness)) && (
+        {(th?.harness || str(m.meta.harness)) && (
           <span title={str(m.meta.reason)}>
-            <HarnessBadge harness={(t?.harness ?? str(m.meta.harness)) as string} />
+            <HarnessBadge harness={(th?.harness ?? str(m.meta.harness)) as string} />
           </span>
         )}
-        {t?.unread && <span className="flex-none rounded-md bg-[#FBE3E1] px-[7px] py-0.5 text-[11px] font-semibold text-[#A33A31]">Neue Nachrichten</span>}
+        {th?.unread && <span className="flex-none rounded-md bg-[#FBE3E1] px-[7px] py-0.5 text-[11px] font-semibold text-[#A33A31]">{t('New messages')}</span>}
       </button>
     </>
   )
 }
 
 function ruleText(r: Pick<RoutingRule, 'taskKind' | 'harness' | 'fallback' | 'label'> & { model?: string | null; effort?: string | null }): string {
-  const kind = r.label ?? TASK_KIND_LABELS[r.taskKind] ?? r.taskKind
-  const fb = r.fallback.length ? ', dann ' + r.fallback.map((h) => HARNESS_LABELS[h] ?? h).join(', ') : ''
-  const how = [r.model, r.effort ? `Aufwand ${r.effort}` : ''].filter(Boolean).join(' · ')
+  const kind = r.label ?? (TASK_KIND_LABELS[r.taskKind] ? t(TASK_KIND_LABELS[r.taskKind]) : r.taskKind)
+  const fb = r.fallback.length ? `, ${t('then {list}', { list: r.fallback.map((h) => HARNESS_LABELS[h] ?? h).join(', ') })}` : ''
+  const how = [r.model, r.effort ? t('Effort {effort}', { effort: r.effort }) : ''].filter(Boolean).join(' · ')
   return `${kind} → ${HARNESS_LABELS[r.harness] ?? r.harness}${how ? ` · ${how}` : ''}${fb}`
 }
 
@@ -302,16 +303,16 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
         <div className="flex items-center gap-2.5">
           <HarnessTile harness={r?.harness ?? 'claude-code'} />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <b className="text-[14px] font-medium">{undone ? 'Routing zurückgenommen' : weakened ? 'Regel oft überstimmt – stimmt sie noch?' : 'Routing gemerkt'}</b>
-            <span className="text-[13px] text-muted">{r ? ruleText(r) : 'Regel nicht mehr vorhanden'}</span>
+            <b className="text-[14px] font-medium">{undone ? t('Routing undone') : weakened ? t('Rule often overridden – is it still right?') : t('Routing remembered')}</b>
+            <span className="text-[13px] text-muted">{r ? ruleText(r) : t('Rule no longer exists')}</span>
           </div>
-          {r && (r.source === 'detected' ? <span className="ml-auto"><Pill bg="var(--c-accent-soft)" fg="var(--c-link)">Erkannt</Pill></span> : <span className="ml-auto"><Pill bg="var(--c-raised2)" fg="var(--c-text2)">Von dir</Pill></span>)}
+          {r && (r.source === 'detected' ? <span className="ml-auto"><Pill bg="var(--c-accent-soft)" fg="var(--c-link)">{t('Detected')}</Pill></span> : <span className="ml-auto"><Pill bg="var(--c-raised2)" fg="var(--c-text2)">{t('By you')}</Pill></span>)}
         </div>
         {r && !undone && (
           <>
             <div className="flex flex-wrap gap-2 text-[13px] text-[#4A4945]">
-              <span className="rounded-md bg-[#F3F1EC] px-2 py-[3px]">Gilt für: {r.projectId ? 'dieses Projekt' : 'alle Projekte'}</span>
-              <span className="rounded-md bg-[#F3F1EC] px-2 py-[3px]">Gespeichert in Memory › Routing</span>
+              <span className="rounded-md bg-[#F3F1EC] px-2 py-[3px]">{r.projectId ? t('Applies to: this project') : t('Applies to: all projects')}</span>
+              <span className="rounded-md bg-[#F3F1EC] px-2 py-[3px]">{t('Saved in Memory › Routing')}</span>
             </div>
             <div className="flex gap-2">
               <button
@@ -324,7 +325,7 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
                   }
                 }}
               >
-                {weakened ? 'Regel löschen' : 'Rückgängig'}
+                {weakened ? t('Delete rule') : t('Undo')}
               </button>
               {rule?.projectId && (
                 <button
@@ -332,16 +333,16 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
                   onClick={async () => {
                     const res = await act('routing.saveRule', { ...rule, projectId: null })
                     if (res) {
-                      toast.success('Gilt jetzt für alle Projekte')
+                      toast.success(t('Now applies to all projects'))
                       reloadRouting()
                     }
                   }}
                 >
-                  Für alle Projekte
+                  {t('For all projects')}
                 </button>
               )}
               <button className="h-[30px] rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-hover hover:text-ink" disabled={!rule} onClick={() => setEditing(true)}>
-                Ändern
+                {t('Edit', undefined, 'change')}
               </button>
             </div>
           </>
@@ -381,11 +382,11 @@ function SuggestionCard({ m }: { m: Message }) {
       <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-[#E6D3A8] bg-[#FFFBF0] p-3.5">
         <div className="flex items-center gap-2.5">
           <b className="text-[14px] font-medium">
-            {state === 'accepted' ? 'Als Regel gespeichert' : state === 'rejected' ? 'Nicht gespeichert' : decided ? 'Vorschlag entschieden' : 'Als Regel speichern?'}
+            {state === 'accepted' ? t('Saved as a rule') : state === 'rejected' ? t('Not saved') : decided ? t('Suggestion decided') : t('Save as a rule?')}
           </b>
           <span className="ml-auto">
             <Pill bg="var(--c-warn-bg2)" fg="var(--c-warn)">
-              Vorschlag
+              {t('Suggestion')}
             </Pill>
           </span>
         </div>
@@ -404,15 +405,15 @@ function SuggestionCard({ m }: { m: Message }) {
         {state === 'open' && !decided && (
           <div className="flex gap-2">
             <button className="h-[30px] rounded-lg bg-ink px-3 text-[13px] font-medium text-white hover:bg-black" onClick={accept}>
-              Ja, speichern
+              {t('Yes, save')}
             </button>
             <button className="h-[30px] rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-[#F6EBCF] hover:text-ink" onClick={reject}>
-              Nein, nicht vorschlagen
+              {t('No, don’t suggest')}
             </button>
           </div>
         )}
       </div>
-      {state === 'open' && !decided && <span className="text-xs text-muted">Ein Vorschlag wird nie still zur Regel. Erst dein Ja speichert ihn mit Herkunft „Erkannt“.</span>}
+      {state === 'open' && !decided && <span className="text-xs text-muted">{t('A suggestion never silently becomes a rule. Only your yes saves it, with origin “Detected”.')}</span>}
     </>
   )
 }
@@ -428,7 +429,7 @@ function DecisionFromMessage({ m }: { m: Message }) {
           <DecisionCard decision={d} onAnswered={reloadDecisions} />
         </div>
       ) : (
-        <span className="text-[13px] text-muted">Entscheidung wird geladen …</span>
+        <span className="text-[13px] text-muted">{t('Loading decision …')}</span>
       )}
     </>
   )

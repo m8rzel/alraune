@@ -11,6 +11,7 @@ import { GH_LOGIN_COMMAND, ghBinary, githubRemote, isGithubUrl } from '../review
 import { git, runCmd } from '../review/git'
 import { isInbox } from '../threads/inbox'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 const GH_ENV = { GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1' }
 const NAME_RE = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/
@@ -18,13 +19,13 @@ const CLONE_TIMEOUT_MS = 10 * 60_000
 
 function gh(): string {
   const bin = ghBinary()
-  if (!bin) throw new Error('Die GitHub-CLI (gh) ist nicht installiert – zum Beispiel mit „brew install gh“, danach „gh auth login“.')
+  if (!bin) throw new Error(t('The GitHub CLI (gh) is not installed – for example run “brew install gh”, then “gh auth login”.'))
   return bin
 }
 
 function ghError(what: string, r: { err: string; out: string }): Error {
-  const line = (r.err || r.out).split('\n').map((l) => l.trim()).find(Boolean) ?? 'unbekannter Fehler'
-  if (/auth login|not logged|authentication/i.test(line)) return new Error(`${what}: gh ist nicht angemeldet – im Terminal „${GH_LOGIN_COMMAND}“ ausführen.`)
+  const line = (r.err || r.out).split('\n').map((l) => l.trim()).find(Boolean) ?? t('unknown error')
+  if (/auth login|not logged|authentication/i.test(line)) return new Error(t('{what}: gh is not signed in – run “{command}” in the terminal.', { what, command: GH_LOGIN_COMMAND }))
   return new Error(`${what}: ${line}`)
 }
 
@@ -40,11 +41,11 @@ export function nameFromUrl(url: string): string | null {
 
 export async function githubStatus(): Promise<GithubStatus> {
   const bin = ghBinary()
-  if (!bin) return { installed: false, loggedIn: false, account: null, hint: 'gh ist nicht installiert (z. B. „brew install gh“), danach „gh auth login“.' }
+  if (!bin) return { installed: false, loggedIn: false, account: null, hint: t('gh is not installed (e.g. “brew install gh”), then run “gh auth login”.') }
   const r = await runCmd(bin, ['auth', 'status', '--hostname', 'github.com'], { cwd: homedir(), env: GH_ENV, timeoutMs: 15_000 })
   const text = `${r.out}\n${r.err}`
   const account = text.match(/account\s+([A-Za-z0-9-]+)/)?.[1] ?? text.match(/Logged in to github\.com as\s+([A-Za-z0-9-]+)/)?.[1] ?? null
-  return r.ok ? { installed: true, loggedIn: true, account, hint: null } : { installed: true, loggedIn: false, account: null, hint: `gh ist nicht angemeldet – im Terminal „${GH_LOGIN_COMMAND}“ ausführen.` }
+  return r.ok ? { installed: true, loggedIn: true, account, hint: null } : { installed: true, loggedIn: false, account: null, hint: t('gh is not signed in – run “{command}” in the terminal.', { command: GH_LOGIN_COMMAND }) }
 }
 
 interface RawRepo {
@@ -74,33 +75,33 @@ export function parseRepoList(json: string): GithubRepo[] {
 
 /** Repos des Kontos bzw. einer Organisation (nur lesend). */
 export async function listRepos(owner?: string | null): Promise<GithubRepo[]> {
-  if (owner && !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(owner)) throw new Error('Ungültiger Konto- oder Organisationsname')
+  if (owner && !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(owner)) throw new Error(t('Invalid account or organization name'))
   const args = ['repo', 'list', ...(owner ? [owner] : []), '--limit', '1000', '--json', 'nameWithOwner,description,isPrivate,isFork,isArchived,updatedAt,url'] // ohne defaultBranchRef: kostet bei vielen Repos Sekunden
   const r = await runCmd(gh(), args, { cwd: homedir(), env: GH_ENV, timeoutMs: 60_000 })
-  if (!r.ok) throw ghError('Repos nicht lesbar', r)
+  if (!r.ok) throw ghError(t('Could not read repos'), r)
   return parseRepoList(r.out)
 }
 
 /** Organisationen des angemeldeten Kontos. */
 export async function listOwners(): Promise<string[]> {
   const r = await runCmd(gh(), ['api', '--paginate', 'user/orgs', '--jq', '.[].login'], { cwd: homedir(), env: GH_ENV, timeoutMs: 30_000 })
-  if (!r.ok) throw ghError('Organisationen nicht lesbar', r)
+  if (!r.ok) throw ghError(t('Could not read organizations'), r)
   return r.out.split('\n').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(s))
 }
 
 /** Klont nach <parentDir>/<name>. Bricht ab, wenn der Zielordner schon existiert (nichts wird überschrieben). */
 export async function cloneRepo(nameWithOwner: string, parentDir: string): Promise<string> {
-  if (!validRepoName(nameWithOwner)) throw new Error('Ungültiger Repo-Name (erwartet: besitzer/name)')
-  if (!parentDir || !isAbsolute(parentDir)) throw new Error('Zielordner muss ein absoluter Pfad sein')
+  if (!validRepoName(nameWithOwner)) throw new Error(t('Invalid repo name (expected: owner/name)'))
+  if (!parentDir || !isAbsolute(parentDir)) throw new Error(t('The target folder must be an absolute path'))
   if (!existsSync(parentDir)) mkdirSync(parentDir, { recursive: true })
-  if (!statSync(parentDir).isDirectory()) throw new Error('Zielordner ist kein Ordner')
+  if (!statSync(parentDir).isDirectory()) throw new Error(t('The target folder is not a folder'))
   const dest = join(parentDir, nameWithOwner.split('/')[1])
-  if (existsSync(dest)) throw new Error(`„${dest}“ existiert schon – anderen Zielordner wählen oder das vorhandene Repo als Projekt öffnen.`)
+  if (existsSync(dest)) throw new Error(t('“{path}” already exists – choose another target folder or open the existing repo as a project.', { path: dest }))
   const r = await runCmd(gh(), ['repo', 'clone', nameWithOwner, dest, '--', '--quiet'], { cwd: parentDir, env: { ...GH_ENV, GIT_TERMINAL_PROMPT: '0' }, timeoutMs: CLONE_TIMEOUT_MS })
   if (!r.ok || !existsSync(join(dest, '.git'))) {
     // Halb angelegten Ordner wieder weg – er existierte vorher nicht (oben geprüft), es geht also nichts Fremdes verloren
     rmSync(dest, { recursive: true, force: true })
-    throw r.ok ? new Error('Klonen fehlgeschlagen: kein Repo im Zielordner') : ghError('Klonen fehlgeschlagen', r)
+    throw r.ok ? new Error(t('Clone failed: no repo in the target folder')) : ghError(t('Clone failed'), r)
   }
   return dest
 }
@@ -123,8 +124,8 @@ async function gitProtocol(): Promise<'ssh' | 'https'> {
 
 function projectPath(projectId: string): string {
   const p = getRepo().getProject(projectId)
-  if (!p) throw new Error('Projekt nicht gefunden')
-  if (p.location !== 'local') throw new Error('GitHub-Anbindung geht nur für Projekte auf diesem Mac')
+  if (!p) throw new Error(t('Project not found'))
+  if (p.location !== 'local') throw new Error(t('GitHub can only be connected for projects on this Mac'))
   return p.path
 }
 
@@ -152,29 +153,29 @@ async function configuredGithubRemote(repoTop: string): Promise<{ name: string; 
  * geprüft, dass lokales Repo und GitHub-Repo eine gemeinsame Geschichte haben – sonst wird nichts eingetragen.
  */
 export async function bindProject(projectId: string, nameWithOwner: string): Promise<GithubBinding> {
-  if (!validRepoName(nameWithOwner)) throw new Error('Ungültiger Repo-Name (erwartet: besitzer/name)')
+  if (!validRepoName(nameWithOwner)) throw new Error(t('Invalid repo name (expected: owner/name)'))
   const path = projectPath(projectId)
   const before = await projectBinding(projectId)
-  if (!before.isRepo) throw new Error('Der Projektordner ist kein Git-Repo – erst „git init“ oder ein Repo klonen.')
-  if (before.remote) throw new Error(`Schon verbunden mit ${before.remote.nameWithOwner ?? before.remote.url}.`)
+  if (!before.isRepo) throw new Error(t('The project folder is not a Git repo – run “git init” or clone a repo first.'))
+  if (before.remote) throw new Error(t('Already connected to {repo}.', { repo: before.remote.nameWithOwner ?? before.remote.url }))
   const name = (await git(path, ['remote', 'get-url', 'origin'])).ok ? 'github' : 'origin'
-  if ((await git(path, ['remote', 'get-url', name])).ok) throw new Error(`Es gibt schon einen Remote „${name}“ – das ändert ${PRODUCT_NAME} nicht.`)
+  if ((await git(path, ['remote', 'get-url', name])).ok) throw new Error(t('A remote “{name}” already exists – {product} does not change it.', { name, product: PRODUCT_NAME }))
   // Wie gh selbst klont: SSH, wenn der Nutzer das in gh eingestellt hat, sonst HTTPS (Anmeldung dann über gh)
   const url = (await gitProtocol()) === 'ssh' ? `git@github.com:${nameWithOwner}.git` : `https://github.com/${nameWithOwner}.git`
   const add = await git(path, ['remote', 'add', name, url])
-  if (!add.ok) throw new Error(`Remote konnte nicht gesetzt werden: ${add.err.split('\n')[0]}`)
+  if (!add.ok) throw new Error(t('Could not set the remote: {error}', { error: add.err.split('\n')[0] }))
   const undo = async (msg: string): Promise<never> => {
     await git(path, ['remote', 'remove', name])
     throw new Error(msg)
   }
   const fetched = await git(path, ['fetch', '--quiet', name], { GIT_TERMINAL_PROMPT: '0' }, 5 * 60_000)
-  if (!fetched.ok) return undo(`GitHub-Repo nicht erreichbar: ${fetched.err.split('\n')[0] || 'unbekannter Fehler'}`)
+  if (!fetched.ok) return undo(t('GitHub repo not reachable: {error}', { error: fetched.err.split('\n')[0] || t('unknown error') }))
   const localHead = await git(path, ['rev-parse', '--verify', '--quiet', 'HEAD'])
   const remoteHeads = (await git(path, ['for-each-ref', '--format=%(objectname)', `refs/remotes/${name}/`])).out.split('\n').filter(Boolean)
   // Beide Seiten haben Commits, aber keinen gemeinsamen: der nächste PR würde fremde Geschichte pushen
   if (localHead.ok && remoteHeads.length) {
     const shared = await Promise.all(remoteHeads.map((h) => git(path, ['merge-base', 'HEAD', h])))
-    if (!shared.some((r) => r.ok && r.out.trim())) return undo(`${nameWithOwner} und dieser Ordner haben keine gemeinsame Geschichte – nicht verbunden.`)
+    if (!shared.some((r) => r.ok && r.out.trim())) return undo(t('{repo} and this folder have no shared history – not connected.', { repo: nameWithOwner }))
   }
   return projectBinding(projectId)
 }

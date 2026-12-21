@@ -7,7 +7,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import type { OrgDetail, PieceKind, ProjectShare, RenderedPage, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
 import { friendlyError, invoke, useApi } from '../../lib/api'
-import { cx } from '../../lib/format'
+import { cx, translatedLabels } from '../../lib/format'
 import { pieceOf, useStore, type PieceRef } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { Checkbox, Select, confirmDialog } from '../controls'
@@ -18,12 +18,13 @@ import { ScopeNote, ThreadCopy } from './ShareScope'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
 import { ASSIGNABLE_ROLES, EXPIRY_OPTIONS, ROLE_HINTS, ROLE_LABELS, canCreateLinks, canEditMember, canManage, dateText, expiryDays, expiryText, linkScopeText, linkTargetOf, type ExpiryChoice, type LinkTargetValue } from './shareModel'
 import { LinkTargetPicker } from './LinkTarget'
+import { t, tn } from '@shared/i18n'
 
-const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], description: ROLE_HINTS[r] }))
+const roleOptions = () => ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], description: ROLE_HINTS[r] }))
 /** Besitzer können die Rolle Besitzer weitergeben (sonst kommt ein alleiniger Besitzer nie aus dem Projekt) */
-const ownerRoleOptions: { value: ShareRole; label: string; description: string }[] = [
-  ...roleOptions,
-  { value: 'owner', label: ROLE_LABELS.owner, description: 'Verwaltet alles, auch andere Besitzer.' }
+const ownerRoleOptions = (): { value: ShareRole; label: string; description: string }[] => [
+  ...roleOptions(),
+  { value: 'owner', label: ROLE_LABELS.owner, description: t('Manages everything, including other owners.') }
 ]
 
 export type { PieceRef }
@@ -39,13 +40,13 @@ export function ShareButton({ projectId, threadId, compact, piece }: { projectId
   if (!projectId || (isUnshareable(projectId) && !piece)) return null
   return (
     <button
-      aria-label="Teilen"
-      title="Teilen"
+      aria-label={t('Share')}
+      title={t('Share')}
       className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
       onClick={() => s.setDialog({ kind: 'share', projectId, threadId: threadId ?? null, piece: piece ?? null })}
     >
       <Users size={15} strokeWidth={1.8} className="flex-none" />
-      {!compact && <span className="hidden @[560px]:inline">Teilen</span>}
+      {!compact && <span className="hidden @[560px]:inline">{t('Share')}</span>}
     </button>
   )
 }
@@ -55,7 +56,7 @@ export function isUnshareable(projectId: string | null | undefined): projectId i
   return !projectId || projectId === INBOX_PROJECT_ID
 }
 
-const PIECE_WORD: Record<PieceKind, string> = { artifact: 'dieses Artefakt', doc: 'dieses Doc', thread: 'diesen Chat' }
+const PIECE_WORD: Record<PieceKind, string> = translatedLabels({ artifact: 'this artifact', doc: 'this doc', thread: 'this chat' })
 
 /**
  * Hülle für ein Stück anlegen bzw. finden (share.pieceStart). Was dieser Dialog angelegt hat, löst release() beim
@@ -136,7 +137,16 @@ export function ShareDialog({ projectId, threadId, piece, onClose }: { projectId
     if (loose && piece && sync.ready && !hull && !starting) void startPiece()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loose, sync.ready])
-  const title = piece && (mode === 'piece' || loose) ? `„${piece.title}“ teilen` : already ? `„${already.title}“ teilen` : loose ? 'Teilen' : name ? `„${name}“ teilen` : 'Projekt teilen'
+  const title =
+    piece && (mode === 'piece' || loose)
+      ? t('Share “{name}”', { name: piece.title })
+      : already
+        ? t('Share “{name}”', { name: already.title })
+        : loose
+          ? t('Share')
+          : name
+            ? t('Share “{name}”', { name })
+            : t('Share project')
   const choose = (m: 'project' | 'piece') => {
     if (m === mode) return
     setMode(m)
@@ -156,14 +166,14 @@ export function ShareDialog({ projectId, threadId, piece, onClose }: { projectId
         ) : (
           <>
             {piece && !loose && !already && (
-              <ScopeChoice piece={piece} projectName={name ?? 'Projekt'} mode={mode} onMode={choose} reason={option.data && !option.data.allowed ? option.data.reason : null} loading={!option.data && !option.error} />
+              <ScopeChoice piece={piece} projectName={name ?? t('Project')} mode={mode} onMode={choose} reason={option.data && !option.data.allowed ? option.data.reason : null} loading={!option.data && !option.error} />
             )}
             {mode === 'piece' ? (
               hull ? (
                 <ShareBody projectId={hull} threadId={null} piece={piece ?? (already ? { kind: already.kind, itemId: already.itemId, title: already.title } : null)} onClose={close} />
               ) : (
                 <span className="flex items-center gap-2 text-[13px] text-muted">
-                  <Spinner /> Bereite das Teilen vor …
+                  <Spinner /> {t('Preparing to share …')}
                 </span>
               )
             ) : origin ? (
@@ -211,9 +221,9 @@ function ScopeChoice({
   )
   return (
     <div className="flex flex-col gap-2">
-      <div role="radiogroup" aria-label="Was teilen" className="flex flex-col gap-2 @[480px]:flex-row">
-        {opt('project', 'Ganzes Projekt', `„${projectName}“ mit allem darin`, false)}
-        {opt('piece', 'Nur dieses Stück', `Nur ${PIECE_WORD[piece.kind]}, mit eigenem Schlüssel`, loading || !!reason)}
+      <div role="radiogroup" aria-label={t('What to share')} className="flex flex-col gap-2 @[480px]:flex-row">
+        {opt('project', t('Whole project'), t('“{name}” with everything in it', { name: projectName }), false)}
+        {opt('piece', t('Only this piece'), t('Only {piece}, with its own key', { piece: PIECE_WORD[piece.kind] }), loading || !!reason)}
       </div>
       {reason && <span className="text-[12.5px] leading-relaxed text-muted">{reason}</span>}
     </div>
@@ -241,7 +251,7 @@ function ShareBody({ projectId, threadId, piece, onClose }: { projectId: string;
       {links && threadId && <ThreadCopy projectId={projectId} threadId={threadId} onCreated={() => share.reload()} />}
       {d.myRole === 'guest' && (
         <span className="text-[12.5px] leading-relaxed text-muted">
-          Als Gast siehst du nur dieses Projekt und von den Mitgliedern nur den Eigentümer. Lese-Links nach außen kannst du nicht anlegen.
+          {t('As a guest you only see this project and only the owner among the members. You cannot create read links to the outside.')}
         </span>
       )}
     </>
@@ -288,17 +298,16 @@ function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: P
           }
         }}
       >
-        <SectionTitle>Person hinzufügen</SectionTitle>
+        <SectionTitle>{t('Add person')}</SectionTitle>
         <div className="flex gap-2">
-          <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" aria-label="E-Mail-Adresse" />
+          <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" aria-label={t('Email address')} />
           <Button type="submit" variant="primary" disabled={busy || !email.includes('@')}>
-            {busy ? <Spinner /> : <UserPlus size={14} />} Weiter
+            {busy ? <Spinner /> : <UserPlus size={14} />} {t('Next')}
           </Button>
         </div>
         {notFound && (
           <span className="text-[12.5px] leading-relaxed text-text2">
-            Unter {notFound} gibt es noch kein eingerichtetes Konto. Bitte die Person, {PRODUCT_NAME} zu öffnen und unter Einstellungen → Speicherort & Schlüssel denselben Speicherort
-            einzurichten.
+            {t('There is no set-up account for {email} yet. Ask the person to open {product} and set up the same storage location under Settings → Storage & key.', { email: notFound, product: PRODUCT_NAME })}
           </span>
         )}
       </form>
@@ -306,31 +315,32 @@ function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: P
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-line2 p-3.5">
-      <SectionTitle>{`Mit ${found.email} teilen`}</SectionTitle>
+      <SectionTitle>{t('Share with {email}', { email: found.email })}</SectionTitle>
       <div className="flex flex-col gap-2">
         <span className="text-[13px] leading-relaxed text-text2">
-          Vergleicht diesen Sicherheitscode außerhalb der App, z. B. am Telefon oder persönlich. Nur wenn er bei euch beiden gleich ist, teilst du wirklich mit dieser Person.
-          Die andere Person sieht ihn nach dem Teilen unter „Mit mir geteilt“ (oder vorher im eigenen Teilen-Dialog, wenn sie deine Adresse eingibt).
+          {t(
+            'Compare this safety code outside the app, e.g. on the phone or in person. Only if it is the same for both of you are you really sharing with this person. The other person sees it after sharing under “Shared with me” (or before that in their own share dialog when they enter your address).'
+          )}
         </span>
         <SafetyCode code={found.safetyCode} className="rounded-lg bg-raised px-3 py-2" />
         {!matched ? (
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={() => setMatched(true)}>
-              Code stimmt
+              {t('Code matches')}
             </Button>
             <Button
               variant="ghost"
               onClick={() => {
                 reset()
-                toast.info('Abgebrochen – bei abweichendem Code nicht teilen')
+                toast.info(t('Canceled – do not share if the code differs'))
               }}
             >
-              Stimmt nicht – abbrechen
+              {t('Does not match – cancel')}
             </Button>
           </div>
         ) : (
           <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
-            <Select label="Rolle" value={role} onChange={setRole} options={roleOptions} width={300} className="@[480px]:max-w-[220px]" />
+            <Select label={t('Role')} value={role} onChange={setRole} options={roleOptions()} width={300} className="@[480px]:max-w-[220px]" />
             <div className="flex gap-2">
               <Button
                 variant="primary"
@@ -340,17 +350,17 @@ function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: P
                   // Der eben verglichene Code geht mit: nur wenn er noch passt, wird geteilt und die Person als bestätigt gemerkt
                   const r = await call('share.add', projectId, found.email, role, found.safetyCode)
                   if (r) {
-                    toast.success(`Mit ${found.email} geteilt`)
+                    toast.success(t('Shared with {email}', { email: found.email }))
                     reset()
                   }
                   setBusy(false)
                   onShared(r)
                 }}
               >
-                {busy ? <Spinner /> : null} Teilen
+                {busy ? <Spinner /> : null} {t('Share')}
               </Button>
               <Button variant="ghost" onClick={reset}>
-                Abbrechen
+                {t('Cancel')}
               </Button>
             </div>
           </div>
@@ -370,23 +380,25 @@ function Members({ share, org, onChange, onLeft }: { share: ProjectShare; org: O
   const viaOrg = new Set(share.scope === 'org' ? (org?.members ?? []).map((m) => m.account) : [])
   return (
     <div className="flex flex-col gap-2">
-      <SectionTitle>Personen mit Zugriff</SectionTitle>
+      <SectionTitle>{t('People with access')}</SectionTitle>
       {share.scope === 'org' && (
         <span className="text-[12.5px] leading-relaxed text-muted">
-          Mitglieder der Organisation{org ? ` „${org.name}“` : ''} haben Zugriff, solange sie dort Mitglied sind. Hinzufügen und entfernen unter{' '}
+          {org
+            ? t('Members of the organization “{name}” have access as long as they are members there. Add and remove them under', { name: org.name })
+            : t('Members of the organization have access as long as they are members there. Add and remove them under')}{' '}
           <button className="text-text2 underline decoration-line3 underline-offset-2 hover:text-ink" onClick={() => s.openSettings('org')}>
-            Einstellungen → Organisation
+            {t('Settings → Organization')}
           </button>
           .
         </span>
       )}
       {share.rotationDue && (
         <span className="rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] leading-relaxed text-text2">
-          Nach dem Entfernen wird der Schlüssel des Projekts gewechselt. Das läuft von selbst, sobald ein berechtigtes Gerät online ist.
+          {t('After the removal the project’s key is changed. That happens on its own as soon as an authorized device is online.')}
         </span>
       )}
       {share.members.length === 0 ? (
-        <span className="text-[13px] text-muted">Noch mit niemandem geteilt.</span>
+        <span className="text-[13px] text-muted">{t('Not shared with anyone yet.')}</span>
       ) : (
         <div className="flex flex-col">
           {share.members.map((m) => (
@@ -400,19 +412,19 @@ function Members({ share, org, onChange, onLeft }: { share: ProjectShare; org: O
           variant="ghost"
           className="self-start"
           onClick={async () => {
-            const ok = await confirmDialog('Das Projekt bleibt als Kopie auf diesem Gerät, wird aber nicht mehr abgeglichen. Neues siehst du danach nicht mehr.', {
-              title: 'Projekt verlassen?',
-              confirmLabel: 'Verlassen',
+            const ok = await confirmDialog(t('The project stays on this device as a copy but is no longer synced. You will not see anything new afterwards.'), {
+              title: t('Leave project?'),
+              confirmLabel: t('Leave'),
               danger: true
             })
             if (ok && (await call('share.leave', share.projectId))) {
-              toast.success('Projekt verlassen')
+              toast.success(t('Left project'))
               s.reloadProjects()
               onLeft()
             }
           }}
         >
-          <LogOut size={13} /> Projekt verlassen
+          <LogOut size={13} /> {t('Leave project')}
         </Button>
       )}
     </div>
@@ -428,20 +440,20 @@ function MemberRow({ m, share, viaOrg, onChange }: { m: ShareMember; share: Proj
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-[14px]">
           {m.email}
-          {m.self && <span className="ml-2 text-[12px] text-muted">du</span>}
+          {m.self && <span className="ml-2 text-[12px] text-muted">{t('you')}</span>}
         </span>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {!m.self && <SafetyStatus code={m.safetyCode} verified={m.verified} onVerify={() => call('share.verify', m.account, m.safetyCode ?? '').then(() => onChange(undefined))} />}
-          {m.awaitingKey && <span className="text-[12px] text-muted">Wartet auf Schlüssel</span>}
+          {m.awaitingKey && <span className="text-[12px] text-muted">{t('Waiting for key')}</span>}
         </span>
       </div>
       <div className="flex flex-none items-center gap-1">
         {editable ? (
           <Select
             size="sm"
-            label={`Rolle von ${m.email}`}
+            label={t('Role of {email}', { email: m.email })}
             value={m.role}
-            options={share.myRole === 'owner' ? ownerRoleOptions : roleOptions}
+            options={share.myRole === 'owner' ? ownerRoleOptions() : roleOptions()}
             width={300}
             disabled={busy}
             onChange={async (role) => {
@@ -455,14 +467,21 @@ function MemberRow({ m, share, viaOrg, onChange }: { m: ShareMember; share: Proj
         )}
         {editable && (
           <IconButton
-            label={`${m.email} entfernen`}
+            label={t('Remove {name}', { name: m.email })}
             disabled={busy}
             onClick={async () => {
               const ok = await confirmDialog(
-                <>
-                  <strong>{m.email}</strong> verliert den Zugriff. Was die Person schon gesehen hat, bleibt bei ihr. Neues sieht sie nicht mehr.
-                </>,
-                { title: 'Person entfernen?', confirmLabel: 'Entfernen', danger: true }
+                (() => {
+                  const [before, after] = t('{email} loses access. What the person has already seen stays with them. They will not see anything new.').split('{email}')
+                  return (
+                    <>
+                      {before}
+                      <strong>{m.email}</strong>
+                      {after}
+                    </>
+                  )
+                })(),
+                { title: t('Remove person?'), confirmLabel: t('Remove'), danger: true }
               )
               if (!ok) return
               setBusy(true)
@@ -494,9 +513,9 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
   const links = share.links.map((l) => fresh[l.id] ?? l)
   return (
     <div className="flex flex-col gap-2">
-      <SectionTitle>Lese-Links</SectionTitle>
+      <SectionTitle>{t('Read links')}</SectionTitle>
       <span className="text-[12.5px] leading-relaxed text-muted">
-        Ein Link ist eine Momentaufnahme: Er zeigt den Stand beim Anlegen oder letzten Aktualisieren. Jeder, der die Adresse hat, kann ihn lesen – ohne Konto.
+        {t('A link is a snapshot: it shows the state when it was created or last updated. Anyone with the address can read it – without an account.')}
       </span>
       {links.length > 0 && (
         <div className="flex flex-col gap-2">
@@ -510,36 +529,36 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
           ))}
         </div>
       )}
-      {links.length > 0 && <span className="pt-1 text-[13px] font-medium text-text2">Weiteren Link anlegen</span>}
+      {links.length > 0 && <span className="pt-1 text-[13px] font-medium text-text2">{t('Create another link')}</span>}
       {!piece && <LinkTargetPicker projectId={share.projectId} value={target} onChange={setTarget} />}
       <div className="flex flex-col gap-1">
         <input
           type="password"
           autoComplete="new-password"
           className={cx(inputCls, 'h-8 @[480px]:max-w-[320px]')}
-          placeholder="Passwort festlegen (optional)"
-          aria-label="Passwort für den Link (optional)"
+          placeholder={t('Set a password (optional)')}
+          aria-label={t('Password for the link (optional)')}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
         <span className={cx('text-[12px]', passwordTooShort ? 'text-danger' : 'text-muted')}>
           {passwordTooShort
-            ? 'Mindestens 8 Zeichen.'
-            : 'Mit Passwort reicht die Adresse allein nicht. Das Passwort getrennt weitergeben – es lässt sich später nicht anzeigen.'}
+            ? t('At least 8 characters.')
+            : t('With a password the address alone is not enough. Pass on the password separately – it cannot be shown later.')}
         </span>
       </div>
       {/* Nur wo Seiten oder Boards mitkommen: ganzes Projekt, Artefakt, Design */}
       {!/^(thread|doc):/.test(target) && (
       <label className="flex items-start gap-2 text-[13px] text-text2">
-        <Checkbox checked={scripts} onChange={setScripts} label="Skripte ausführen" testId="link-scripts" />
+        <Checkbox checked={scripts} onChange={setScripts} label={t('Run scripts')} testId="link-scripts" />
         <span className="leading-snug">
-          Skripte ausführen
-          <span className="block text-[12px] text-muted">Seiten und Designs mit interaktiven Teilen laufen im Link wie in der App. Live-Daten bleiben beim gezeigten Stand.</span>
+          {t('Run scripts')}
+          <span className="block text-[12px] text-muted">{t('Pages and designs with interactive parts run in the link like in the app. Live data stays at the state shown.')}</span>
         </span>
       </label>
       )}
       <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
-        <Select label="Ablauf des Links" value={expiry} onChange={setExpiry} options={EXPIRY_SELECT} className="@[480px]:max-w-[240px]" />
+        <Select label={t('Link expiry')} value={expiry} onChange={setExpiry} options={expirySelect()} className="@[480px]:max-w-[240px]" />
         <Button
           disabled={busy || passwordTooShort}
           className="self-start @[480px]:self-auto"
@@ -550,12 +569,12 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
             if (r) {
               setPassword('')
               setFresh({ ...fresh, [r.id]: r })
-              if (r.url) void navigator.clipboard.writeText(r.url).then(() => toast.success('Link angelegt und kopiert'))
+              if (r.url) void navigator.clipboard.writeText(r.url).then(() => toast.success(t('Link created and copied')))
               onChange()
             }
           }}
         >
-          {busy ? <Spinner /> : <Link2 size={14} />} Link anlegen
+          {busy ? <Spinner /> : <Link2 size={14} />} {t('Create link')}
         </Button>
       </div>
     </div>
@@ -566,30 +585,30 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
 export function LinkRow({ l, onRefreshed, onDeleted, capture }: { l: ShareLink; onRefreshed: (l: ShareLink) => void; onDeleted: () => void; capture?: () => Promise<RenderedPage | null> }) {
   const call = useShareAct()
   const [busy, setBusy] = useState(false)
-  const expired = expiryText(l.expiresAt) === 'Abgelaufen'
+  const expired = expiryText(l.expiresAt) === t('Expired')
   return (
     <div className="flex flex-col gap-1.5 rounded-xl border border-line2 p-3">
       <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
-        <span className="text-text2">Stand vom {dateText(l.updatedAt)}</span>
+        <span className="text-text2">{t('State of {date}', { date: dateText(l.updatedAt) })}</span>
         {(l.threadId || l.target) && <span className="text-muted">{linkScopeText(l)}</span>}
         <span className={cx(expired ? 'text-danger' : 'text-muted')}>{expiryText(l.expiresAt)}</span>
-        {l.hasPassword && <span className="text-muted">Mit Passwort</span>}
-        {l.follow && <span className="text-muted">Folgt der neuesten Version</span>}
+        {l.hasPassword && <span className="text-muted">{t('With password')}</span>}
+        {l.follow && <span className="text-muted">{t('Follows the latest version')}</span>}
       </span>
       {l.url ? (
-        <input readOnly className={cx(inputCls, 'h-8 font-mono text-[12px]')} value={l.url} aria-label="Adresse des Links" onFocus={(e) => e.currentTarget.select()} />
+        <input readOnly className={cx(inputCls, 'h-8 font-mono text-[12px]')} value={l.url} aria-label={t('Link address')} onFocus={(e) => e.currentTarget.select()} />
       ) : (
-        <span className="text-[12.5px] text-muted">Die Adresse kennt nur das Gerät, auf dem der Link angelegt wurde.</span>
+        <span className="text-[12.5px] text-muted">{t('Only the device where the link was created knows the address.')}</span>
       )}
       {expired ? (
-        <span className="text-[12.5px] text-muted">Abgelaufen: Der Inhalt ist auf dem Server entfernt. Für einen neuen Stand einen neuen Link anlegen.</span>
+        <span className="text-[12.5px] text-muted">{t('Expired: the content was removed from the server. Create a new link for a new state.')}</span>
       ) : (
         <ExpiryChange l={l} onChanged={onRefreshed} />
       )}
       <div className="flex flex-wrap gap-1">
         {l.url && (
-          <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(l.url ?? '').then(() => toast.success('Link kopiert'))}>
-            <Copy size={13} /> Kopieren
+          <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(l.url ?? '').then(() => toast.success(t('Link copied')))}>
+            <Copy size={13} /> {t('Copy')}
           </Button>
         )}
         {!expired && (
@@ -603,11 +622,11 @@ export function LinkRow({ l, onRefreshed, onDeleted, capture }: { l: ShareLink; 
             setBusy(false)
             if (r) {
               onRefreshed(r)
-              toast.success('Momentaufnahme aktualisiert – die Adresse bleibt gleich')
+              toast.success(t('Snapshot updated – the address stays the same'))
             }
           }}
         >
-          <RefreshCw size={13} className={busy ? 'animate-spin' : undefined} /> Aktualisieren
+          <RefreshCw size={13} className={busy ? 'animate-spin' : undefined} /> {t('Update')}
         </Button>
         )}
         <Button
@@ -615,21 +634,21 @@ export function LinkRow({ l, onRefreshed, onDeleted, capture }: { l: ShareLink; 
           variant="ghost"
           disabled={busy}
           onClick={async () => {
-            const ok = await confirmDialog('Wer die Adresse hat, kann den Link danach nicht mehr öffnen.', { title: 'Link löschen?', confirmLabel: 'Löschen', danger: true })
+            const ok = await confirmDialog(t('Anyone with the address can no longer open the link afterwards.'), { title: t('Delete link?'), confirmLabel: t('Delete'), danger: true })
             if (ok && (await call('share.linkDelete', l.id))) {
-              toast.success('Link gelöscht')
+              toast.success(t('Link deleted'))
               onDeleted()
             }
           }}
         >
-          <Trash2 size={13} /> Löschen
+          <Trash2 size={13} /> {t('Delete')}
         </Button>
       </div>
     </div>
   )
 }
 
-export const EXPIRY_SELECT = EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : `Läuft nach ${o.days === 1 ? 'einem Tag' : `${o.days} Tagen`} ab` }))
+export const expirySelect = () => EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : tn(o.days ?? 0, 'Expires after 1 day', 'Expires after {count} days') }))
 
 /** Ablauf nachträglich ändern: neue Laufzeit ab jetzt oder ohne Ablauf */
 function ExpiryChange({ l, onChanged }: { l: ShareLink; onChanged: (l: ShareLink) => void }) {
@@ -640,11 +659,11 @@ function ExpiryChange({ l, onChanged }: { l: ShareLink; onChanged: (l: ShareLink
       {/* Ohne Wert zeigt die Auswahl nur den Platzhalter – „Ablauf ändern …“ ist keine wählbare Option */}
       <Select<ExpiryChoice | ''>
         size="sm"
-        label="Ablauf des Links ändern"
+        label={t('Change link expiry')}
         value=""
-        placeholder="Ablauf ändern …"
+        placeholder={t('Change expiry …')}
         disabled={busy}
-        options={EXPIRY_SELECT}
+        options={expirySelect()}
         className="max-w-[240px]"
         onChange={async (v) => {
           if (v === '') return
@@ -653,7 +672,7 @@ function ExpiryChange({ l, onChanged }: { l: ShareLink; onChanged: (l: ShareLink
           setBusy(false)
           if (r) {
             onChanged(r)
-            toast.success(r.expiresAt ? `Ablauf geändert: ${expiryText(r.expiresAt)}` : 'Der Link läuft nicht mehr ab')
+            toast.success(r.expiresAt ? t('Expiry changed: {expiry}', { expiry: expiryText(r.expiresAt) }) : t('The link no longer expires'))
           }
         }}
       />

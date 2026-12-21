@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { LayoutGrid, MessageSquarePlus } from 'lucide-react'
 import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
-import { CommentCard, CommentComposer, DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
+import { CommentCard, CommentComposer, DraftsBar, sendPinComment, useDesignComments, type SendTo } from './DesignComments'
 import { useArtifactRuntime } from './ArtifactRuntime'
+import { t, tn } from '@shared/i18n'
 
 type PageMsg =
   | { type: 'ready' }
@@ -51,7 +52,7 @@ export function PageWithPins({
   const [on, setOn] = useState(false)
   const [composer, setComposer] = useState<{ x: number; y: number; sx: number; sy: number; target: string | null } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
-  const sendTo = hasThread ? 'an den Thread' : 'in den Projekt-Chat'
+  const sendTo: SendTo = hasThread ? 'thread' : 'chat'
   const send = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ ...m, __ls: 1 }, '*')
 
   // useDesignComments legt Seiten-Pins auf die Entwurfs-Seite (DRAFT_BOARD_ID), damit Seite und Leinwand dieselben zeigen
@@ -106,21 +107,21 @@ export function PageWithPins({
       {onCanvas && (
         <button
           type="button"
-          aria-label="Auf der Leinwand bearbeiten"
-          data-tip="Mit Werkzeugen, Ebenen und Abspielen auf der Leinwand öffnen"
+          aria-label={t('Edit on the canvas')}
+          data-tip={t('Open on the canvas with tools, layers and playback')}
           onClick={onCanvas}
           className="flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-pop px-2.5 text-[12.5px] text-ink shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:bg-hover"
         >
-          <LayoutGrid size={14} /> Leinwand
-          {canvasComments > 0 && <span className="rounded-full bg-accent px-1.5 text-[11px] text-accent-fg" aria-label={`${canvasComments} offene Kommentare`}>{canvasComments}</span>}
+          <LayoutGrid size={14} /> {t('Canvas')}
+          {canvasComments > 0 && <span className="rounded-full bg-accent px-1.5 text-[11px] text-accent-fg" aria-label={tn(canvasComments, '{count} open comment', '{count} open comments')}>{canvasComments}</span>}
         </button>
       )}
       {pinsOn && (
       <button
         type="button"
-        aria-label="Kommentar"
+        aria-label={t('Comment', undefined, 'noun')}
         aria-pressed={on}
-        data-tip={on ? 'Kommentieren beenden (Esc)' : 'An eine Stelle der Seite kommentieren'}
+        data-tip={on ? t('Stop commenting (Esc)') : t('Comment on a spot on the page')}
         onClick={() => {
           setOn((v) => !v)
           setComposer(null)
@@ -129,7 +130,7 @@ export function PageWithPins({
           on ? 'border-accent bg-accent text-accent-fg' : 'border-line2 bg-pop text-ink hover:bg-hover'
         }`}
       >
-        <MessageSquarePlus size={14} /> {on ? 'Klick auf eine Stelle' : 'Kommentar'}
+        <MessageSquarePlus size={14} /> {on ? t('Click a spot') : t('Comment', undefined, 'noun')}
       </button>
       )}
       </div>
@@ -143,7 +144,7 @@ export function PageWithPins({
         <CommentComposer
           x={composer.sx}
           y={composer.sy}
-          target={composer.target ? `Seite · ${composer.target}` : 'Seite'}
+          target={composer.target ? `${t('Page')} · ${composer.target}` : t('Page')}
           sendTo={sendTo}
           onSend={async (text, draft) => {
             const c = await sendPinComment(artifact.id, text, { board: PAGE_PIN_BOARD, x: composer.x, y: composer.y, anchor: null, target: composer.target }, draft)
@@ -160,7 +161,7 @@ export function PageWithPins({
           n={comments.numbers.get(card.id) ?? 0}
           comment={current}
           thread={comments.all.filter((c) => c.parentId === card.id)}
-          boardName="Seite"
+          boardName={t('Page')}
           onChanged={comments.reload}
           onClose={() => setCard(null)}
         />

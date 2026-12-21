@@ -25,6 +25,7 @@ import {
 } from '@shared/extension-bridge'
 import { PRODUCT_NAME } from '@shared/brand'
 import { regAddArgs, type HostPlatform } from './native-host-targets'
+import { t } from '@shared/i18n'
 
 export const BRIDGE_CONFIG_FILE = 'extension-bridge.json'
 /** In der Kopie der Erweiterung: aus welchem Datenordner sie stammt */
@@ -100,8 +101,8 @@ function tokenMatches(expected: string, got: unknown): boolean {
 /** Der Socket-Ordner muss uns gehören und darf kein Symlink sein (sonst könnte ein anderer Nutzer ihn vorbereitet haben). */
 export function assertOwnPrivateDir(dir: string): void {
   const st = lstatSync(dir)
-  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('Socket-Ordner ist kein eigener Ordner')
-  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new Error('Socket-Ordner gehört einem anderen Nutzer')
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(t('Socket folder isn’t a folder of its own'))
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new Error(t('Socket folder belongs to another user'))
 }
 
 export interface BridgeHandlers {
@@ -301,7 +302,7 @@ export function createBridgeHandlers(d: BridgeDeps): BridgeHandlers {
     focus: (key) => d.focusWindow(key),
     // Nur an Threads, die gerade den Browser nutzen – die Erweiterung ist kein allgemeiner Weg in jeden Thread
     message: async (threadId, text) => {
-      if (!d.listLive().some((s) => s.threadId === threadId)) throw new Error('Kein Browser-Lauf zu diesem Thread')
+      if (!d.listLive().some((s) => s.threadId === threadId)) throw new Error(t('No browser run for this thread'))
       await d.sendToThread(threadId, text)
     }
   }
@@ -313,7 +314,7 @@ export function createBridgeHandlers(d: BridgeDeps): BridgeHandlers {
 export function nativeHostManifest(launcherPath: string, storeExtensionId?: string | null): Record<string, unknown> {
   return {
     name: NATIVE_HOST_NAME,
-    description: `${PRODUCT_NAME} – Verbindung der Chrome-Erweiterung zur App`,
+    description: `${PRODUCT_NAME}: connection from the Chrome extension to the app`,
     path: launcherPath,
     type: 'stdio',
     allowed_origins: allowedExtensionIds(storeExtensionId).map((id) => `chrome-extension://${id}/`)
@@ -339,7 +340,7 @@ export function launcherScript(execPath: string, hostScript: string, configFile:
     return [
       '@echo off',
       'chcp 65001 >nul',
-      `rem Von ${PRODUCT_NAME} angelegt (Einstellungen - Browser fuer Tests - Chrome-Erweiterung). Startet die Verbindung zur App.`,
+      `rem Created by ${PRODUCT_NAME} (Settings - Permissions - Browser for tests - Chrome extension). Starts the connection to the app.`,
       `set "ALRAUNE_BRIDGE_CONFIG=%~dp0..\\${config.replace(/%/g, '%%')}"`,
       'set "ELECTRON_RUN_AS_NODE=1"',
       `${batQuote(execPath)} "%~dp0${host.replace(/%/g, '%%')}" %*`,
@@ -348,7 +349,7 @@ export function launcherScript(execPath: string, hostScript: string, configFile:
   }
   return [
     '#!/bin/sh',
-    `# Von ${PRODUCT_NAME} angelegt (Einstellungen → Browser für Tests → Chrome-Erweiterung). Startet die Verbindung zur App.`,
+    `# Created by ${PRODUCT_NAME} (Settings → Permissions → Browser for tests → Chrome extension). Starts the connection to the app.`,
     `ALRAUNE_BRIDGE_CONFIG=${shQuote(configFile)} ELECTRON_RUN_AS_NODE=1 exec ${shQuote(execPath)} ${shQuote(hostScript)}`,
     ''
   ].join('\n')
@@ -417,7 +418,7 @@ const platformOf = (o: Pick<InstallOptions, 'platform'>): HostPlatform => o.plat
 /** Erweiterung in den Datenordner kopieren (stabiler Pfad zum Laden in Chrome, auch nach App-Updates). */
 export function copyExtension(dataDir: string, extensionSource: string): string {
   const target = join(dataDir, 'chrome-extension')
-  if (!existsSync(join(extensionSource, 'manifest.json'))) throw new Error('Erweiterung fehlt im App-Paket')
+  if (!existsSync(join(extensionSource, 'manifest.json'))) throw new Error(t('Extension missing from the app package'))
   rmSync(target, { recursive: true, force: true })
   cpSync(extensionSource, target, { recursive: true })
   // Herkunft der Kopie: die Erweiterung meldet sie im hello, so erkennt Alraune eine Kopie aus einem alten Datenordner

@@ -15,6 +15,7 @@ import { setConnectorReadOnlyLookup } from '../permissions/levels'
 import { closeBridgeSessions, closeThreadBridgeSessions } from './connector-bridge'
 import { redact } from './redact'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t, tn } from '@shared/i18n'
 
 type Row = Record<string, any>
 type SecretKind = 'header' | 'env' | 'oauth' | 'client'
@@ -32,7 +33,7 @@ export interface SecretCipher {
 const testCipher: SecretCipher = {
   encrypt: (p) => 'plain:' + Buffer.from(p, 'utf8').toString('base64'),
   decrypt: (s) => {
-    if (!s.startsWith('plain:')) throw new Error('Gespeicherter Wert ist mit einem anderen Schlüssel verschlüsselt')
+    if (!s.startsWith('plain:')) throw new Error(t('Stored value is encrypted with a different key'))
     return Buffer.from(s.slice(6), 'base64').toString('utf8')
   }
 }
@@ -57,43 +58,43 @@ const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export function validateConnector(input: ConnectorInput): void {
   const name = input.name?.trim() ?? ''
-  if (!NAME_RE.test(name)) throw new Error('Name: nur Kleinbuchstaben, Ziffern, - und _ (höchstens 40 Zeichen)')
-  if (RESERVED_NAMES.has(name)) throw new Error(`Der Name „${name}“ ist für ${PRODUCT_NAME} reserviert`)
+  if (!NAME_RE.test(name)) throw new Error(t('Name: only lowercase letters, digits, - and _ (at most 40 characters)'))
+  if (RESERVED_NAMES.has(name)) throw new Error(t('The name “{name}” is reserved for {product}', { name, product: PRODUCT_NAME }))
   // „__“ trennt in mcp__<connector>__<werkzeug> Connector und Werkzeug (Rechte)
-  if (name.includes('__')) throw new Error('Name: bitte kein doppeltes „__“')
+  if (name.includes('__')) throw new Error(t('Name: please no double “__”'))
   if (input.transport === 'http' || input.transport === 'sse') {
     let u: URL
     try {
       u = new URL((input.url ?? '').trim())
     } catch {
-      throw new Error('Bitte eine gültige URL angeben, z. B. https://example.com/mcp')
+      throw new Error(t('Please enter a valid URL, e.g. https://example.com/mcp'))
     }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Nur http- und https-URLs')
-    if (u.username || u.password) throw new Error('Zugangsdaten bitte nicht in die URL, sondern als Kopfzeile eintragen')
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(t('Only http and https URLs'))
+    if (u.username || u.password) throw new Error(t('Please do not put credentials in the URL; enter them as a header'))
     // URLs landen unverschlüsselt in DB, Ansicht und Harness-Argumenten → Geheimnisse gehören in verschlüsselte Kopfzeilen
     const secretParam = [...u.searchParams.keys()].find((k) => URL_SECRET_PARAMS.has(k.toLowerCase()))
-    if (secretParam) throw new Error(`Die URL enthält ein Geheimnis („${secretParam}“) – bitte aus der URL entfernen und als Kopfzeile eintragen (z. B. Authorization)`)
-    for (const h of input.headers ?? []) if (!HEADER_RE.test(h.key.trim())) throw new Error(`Ungültiger Kopfzeilen-Name „${h.key}“`)
+    if (secretParam) throw new Error(t('The URL contains a secret (“{name}”). Please remove it from the URL and enter it as a header (e.g. Authorization)', { name: secretParam }))
+    for (const h of input.headers ?? []) if (!HEADER_RE.test(h.key.trim())) throw new Error(t('Invalid header name “{name}”', { name: h.key }))
     // Grenze von vier Kopfzeilen gilt nur im Dialog (ConnectorsView): Importe aus CLIs und Katalog sowie Bestand bleiben möglich
     // Mit OAuth setzt die Anmeldung den Authorization-Kopf – ein eigener würde ihn überschreiben
     if (input.transport === 'http' && input.auth === 'oauth' && (input.headers ?? []).some((h) => h.key.trim().toLowerCase() === 'authorization'))
-      throw new Error('Mit OAuth-Anmeldung keine eigene Kopfzeile „Authorization“ – die setzt die Anmeldung')
-    if (input.oauthClientMode !== undefined && !['auto', 'published', 'dynamic', 'own'].includes(input.oauthClientMode)) throw new Error('Unbekannte Client-Art')
-    if (input.oauthClientMode === 'own' && input.auth === 'oauth' && !input.oauthClientId?.trim()) throw new Error('Für einen eigenen Client bitte die Client-ID eintragen')
+      throw new Error(t('With OAuth sign-in, no custom “Authorization” header: the sign-in sets it'))
+    if (input.oauthClientMode !== undefined && !['auto', 'published', 'dynamic', 'own'].includes(input.oauthClientMode)) throw new Error(t('Unknown client type'))
+    if (input.oauthClientMode === 'own' && input.auth === 'oauth' && !input.oauthClientId?.trim()) throw new Error(t('For your own client, please enter the client ID'))
   } else if (input.transport === 'stdio') {
     const cmd = (input.command ?? '').trim()
-    if (!cmd || /[\r\n\0]/.test(cmd)) throw new Error('Bitte einen Befehl angeben, z. B. npx')
-    if ((input.args ?? []).some((a) => typeof a !== 'string' || /[\0]/.test(a))) throw new Error('Ungültiges Argument')
-    for (const e of input.env ?? []) if (!ENV_RE.test(e.key.trim())) throw new Error(`Ungültiger Variablenname „${e.key}“`)
+    if (!cmd || /[\r\n\0]/.test(cmd)) throw new Error(t('Please enter a command, e.g. npx'))
+    if ((input.args ?? []).some((a) => typeof a !== 'string' || /[\0]/.test(a))) throw new Error(t('Invalid argument'))
+    for (const e of input.env ?? []) if (!ENV_RE.test(e.key.trim())) throw new Error(t('Invalid variable name “{name}”', { name: e.key }))
   } else {
-    throw new Error('Transport muss http, sse oder stdio sein')
+    throw new Error(t('Transport must be http, sse or stdio'))
   }
-  const dup = (list: { key: string }[] | undefined, what: string) => {
+  const dup = (list: { key: string }[] | undefined, message: () => string) => {
     const keys = (list ?? []).map((x) => x.key.trim().toLowerCase())
-    if (new Set(keys).size !== keys.length) throw new Error(`${what} doppelt eingetragen`)
+    if (new Set(keys).size !== keys.length) throw new Error(message())
   }
-  dup(input.headers, 'Kopfzeile')
-  dup(input.env, 'Variable')
+  dup(input.headers, () => t('Header entered twice'))
+  dup(input.env, () => t('Variable entered twice'))
 }
 
 /** Argumente aus einer Zeile: Leerzeichen trennen, "…" oder '…' fasst zusammen. */
@@ -218,7 +219,7 @@ function handoffNote(id: string): ConnectorHandoffNote | null {
 /** Übernommen und noch nicht bestätigt: Befehl/Adresse kommt von einem anderen Gerät und lief hier noch nie. */
 export function assertNoHandoffNote(id: string): void {
   const n = handoffNote(id)
-  if (n) throw new Error(`Connector wurde von ${n.from} übernommen – erst ansehen und freigeben`)
+  if (n) throw new Error(t('Connector was taken over from {from}. Review and approve it first', { from: n.from }))
 }
 
 function toView(r: Row): ConnectorView {
@@ -264,7 +265,7 @@ function toView(r: Row): ConnectorView {
 
 function row(id: string): Row {
   const r = db().prepare('SELECT * FROM hub_connectors WHERE id = ?').get(id) as Row | undefined
-  if (!r) throw new Error('Connector nicht gefunden')
+  if (!r) throw new Error(t('Connector not found'))
   return r
 }
 
@@ -292,7 +293,7 @@ function writeSecrets(connectorId: string, kind: SecretKind, entries: { key: str
         .prepare('INSERT INTO hub_connector_secrets (connector_id, kind, key, value_enc) VALUES (?, ?, ?, ?) ON CONFLICT(connector_id, kind, key) DO UPDATE SET value_enc = excluded.value_enc')
         .run(connectorId, kind, key, cipher.encrypt(e.value))
     } else if (!existing.has(key)) {
-      throw new Error(`Für „${key}“ fehlt ein Wert`)
+      throw new Error(t('Value missing for “{key}”', { key }))
     }
   }
   for (const key of existing.keys()) {
@@ -320,7 +321,7 @@ export function saveConnector(input: ConnectorInput, origin: ConnectorOrigin = {
   const name = input.name.trim()
   const ts = nowIso()
   const clash = db().prepare('SELECT id FROM hub_connectors WHERE name = ?').get(name) as Row | undefined
-  if (clash && clash.id !== input.id) throw new Error(`Es gibt schon einen Connector „${name}“`)
+  if (clash && clash.id !== input.id) throw new Error(t('A connector “{name}” already exists', { name }))
   const web = input.transport === 'http' || input.transport === 'sse'
   const url = web ? (input.url ?? '').trim() : null
   const command = input.transport === 'stdio' ? (input.command ?? '').trim() : null
@@ -331,9 +332,9 @@ export function saveConnector(input: ConnectorInput, origin: ConnectorOrigin = {
   const prev = id ? row(id) : null
   const auth: ConnectorAuth = input.transport !== 'http' ? 'none' : (input.auth ?? (prev?.auth as ConnectorAuth | undefined) ?? 'none')
   const clientId = input.oauthClientId === undefined ? undefined : input.oauthClientId?.trim() || null
-  if (clientId && !/^[\x21-\x7e]{1,200}$/.test(clientId)) throw new Error('Ungültige Client-ID')
+  if (clientId && !/^[\x21-\x7e]{1,200}$/.test(clientId)) throw new Error(t('Invalid client ID'))
   const clientSecret = input.oauthClientSecret === undefined ? undefined : input.oauthClientSecret?.trim() || null
-  if (clientSecret && !/^[\x21-\x7e]{1,500}$/.test(clientSecret)) throw new Error('Ungültiges Client-Secret')
+  if (clientSecret && !/^[\x21-\x7e]{1,500}$/.test(clientSecret)) throw new Error(t('Invalid client secret'))
   db().transaction(() => {
     if (id) {
       db()
@@ -465,7 +466,7 @@ export function getActiveConnectors(projectId?: string | null, proxy?: Connector
     try {
       out.push(specOf(r, proxy, !!ctx.remote))
     } catch {
-      console.error(`[connectors] „${r.name}“ ausgelassen: gespeicherte Werte lassen sich nicht entschlüsseln`)
+      console.error(`[connectors] "${r.name}" skipped: stored values cannot be decrypted`)
     }
   }
   return out
@@ -522,7 +523,7 @@ function activeIn(r: Row, projectId: string | null): boolean {
 export function setConnectorScope(id: string, scope: ConnectorScope, projectIds: string[] = []): ConnectorView {
   row(id)
   const repo = getRepo()
-  for (const p of projectIds) if (!repo.getProject(p)) throw new Error('Projekt nicht gefunden')
+  for (const p of projectIds) if (!repo.getProject(p)) throw new Error(t('Project not found'))
   db().transaction(() => {
     db().prepare('UPDATE hub_connectors SET scope = ?, updated_at = ? WHERE id = ?').run(scope, nowIso(), id)
     db().prepare("DELETE FROM hub_connector_scopes WHERE connector_id = ? AND mode = 'only'").run(id)
@@ -537,7 +538,7 @@ export function setConnectorScope(id: string, scope: ConnectorScope, projectIds:
 /** In einem Projekt ein- oder ausschalten – passend zum Bereich des Connectors. */
 export function setConnectorInProject(id: string, projectId: string, on: boolean): ConnectorView {
   const r = row(id)
-  if (!getRepo().getProject(projectId)) throw new Error('Projekt nicht gefunden')
+  if (!getRepo().getProject(projectId)) throw new Error(t('Project not found'))
   const del = db().prepare('DELETE FROM hub_connector_scopes WHERE connector_id = ? AND project_id = ?')
   const put = db().prepare('INSERT OR REPLACE INTO hub_connector_scopes (connector_id, project_id, mode) VALUES (?, ?, ?)')
   if (r.scope === 'only') on ? put.run(id, projectId, 'only') : del.run(id, projectId)
@@ -645,7 +646,7 @@ export function connectorsForPick(pick: ConnectorPick): ThreadConnector[] {
     return { tokens: tools.reduce((n, x) => n + x.tokens, 0), tools: tools.length }
   }
   const usable = (r: Row) => toolInfoOf(r).map((t) => t.name).filter((n) => !jsonList(r.disabled_tools).includes(n))
-  const broken = (r: Row) => (r.status === 'error' ? 'Gestört – unter Connectors prüfen' : null)
+  const broken = (r: Row) => (r.status === 'error' ? t('Not working. Check under Connectors') : null)
   if (pick.kind === 'coordinator') {
     const harness = coordinatorHarness(pick.projectId)
     const on = coordinatorOnList(pick.projectId)
@@ -655,27 +656,27 @@ export function connectorsForPick(pick: ConnectorPick): ThreadConnector[] {
       on: on.includes(r.id),
       unavailable:
         r.transport !== 'http'
-          ? 'Im Koordinator nur Web-Connectors'
+          ? t('Only web connectors in the coordinator')
           : harness && !COORDINATOR_CONNECTOR_HARNESSES.includes(harness)
-            ? 'Im Koordinator nur mit Claude Code oder Codex'
+            ? t('In the coordinator only with Claude Code or Codex')
             : harness && jsonList(r.off_harnesses).includes(harness)
-              ? 'Für diese Harness abgeschaltet'
+              ? t('Turned off for this harness')
               : readOnlyTools(r).length === 0
-                ? 'Keine nur lesenden Werkzeuge (Koordinator ändert nichts)'
+                ? t('No read-only tools (the coordinator changes nothing)')
                 : broken(r),
       ...summary(r, readOnlyTools(r))
     }))
   }
-  const t = pick.kind === 'thread' ? getRepo().getThread(pick.threadId) : null
-  if (pick.kind === 'thread' && !t) throw new Error('Thread nicht gefunden')
-  const projectId = t ? t.projectId : (pick as { projectId: string }).projectId
-  const harness = t ? t.harness : pick.kind === 'draft' ? (pick.harness ?? null) : null
-  const off = t ? threadOffList(t.id) : draftOffList(projectId)
+  const th = pick.kind === 'thread' ? getRepo().getThread(pick.threadId) : null
+  if (pick.kind === 'thread' && !th) throw new Error(t('Thread not found'))
+  const projectId = th ? th.projectId : (pick as { projectId: string }).projectId
+  const harness = th ? th.harness : pick.kind === 'draft' ? (pick.harness ?? null) : null
+  const off = th ? threadOffList(th.id) : draftOffList(projectId)
   return pickRows(projectId).map((r) => ({
     id: r.id,
     name: r.name,
     on: !off.includes(r.id),
-    unavailable: harness && jsonList(r.off_harnesses).includes(harness) ? 'Für diese Harness abgeschaltet' : broken(r),
+    unavailable: harness && jsonList(r.off_harnesses).includes(harness) ? t('Turned off for this harness') : broken(r),
     ...summary(r, usable(r))
   }))
 }
@@ -695,16 +696,16 @@ export function setConnectorInPick(pick: ConnectorPick, id: string, on: boolean)
     return [...s]
   }
   if (pick.kind === 'thread') {
-    if (!getRepo().getThread(pick.threadId)) throw new Error('Thread nicht gefunden')
+    if (!getRepo().getThread(pick.threadId)) throw new Error(t('Thread not found'))
     getRepo().setSetting(threadKey(pick.threadId), toggleOff(threadOffList(pick.threadId)))
     // Abgewählt: laufenden Prozess dieses Threads gleich beenden (nicht erst nach dem Leerlauf)
     if (!on) closeThreadBridgeSessions(id, pick.threadId)
   } else if (pick.kind === 'draft') {
     // Posteingang gibt es erst nach dem ersten Chat ohne Projekt – die Auswahl gilt trotzdem schon
-    if (!getRepo().getProject(pick.projectId) && pick.projectId !== INBOX_PROJECT_ID) throw new Error('Projekt nicht gefunden')
+    if (!getRepo().getProject(pick.projectId) && pick.projectId !== INBOX_PROJECT_ID) throw new Error(t('Project not found'))
     getRepo().setSetting(draftKey(pick.projectId), toggleOff(draftOffList(pick.projectId)))
   } else {
-    if (!getRepo().getProject(pick.projectId)) throw new Error('Projekt nicht gefunden')
+    if (!getRepo().getProject(pick.projectId)) throw new Error(t('Project not found'))
     getRepo().setSetting(coordinatorKey(pick.projectId), toggle(coordinatorOnList(pick.projectId)))
   }
   return connectorsForPick(pick)
@@ -798,7 +799,7 @@ export async function probeMcpTools(spec: McpServerSpec, timeoutMs = CHECK_TIMEO
       }))
     })()
     const timeout = new Promise<never>((_, rej) => {
-      timer = setTimeout(() => rej(new Error(`Keine Antwort nach ${Math.round(timeoutMs / 1000)} s`)), timeoutMs)
+      timer = setTimeout(() => rej(new Error(t('No response after {seconds} s', { seconds: Math.round(timeoutMs / 1000) }))), timeoutMs)
     })
     return await Promise.race([work, timeout])
   } catch (err) {
@@ -820,7 +821,7 @@ export async function checkConnector(id: string): Promise<ConnectorView> {
   let tools: ConnectorTool[] = []
   try {
     tools = await probeMcpTools(specOf(r))
-    detail = `${tools.length} ${tools.length === 1 ? 'Werkzeug' : 'Werkzeuge'}`
+    detail = tn(tools.length, '{count} tool', '{count} tools')
   } catch (err) {
     status = 'error'
     detail = (err instanceof Error ? err.message : String(err)).slice(0, 500)
@@ -830,11 +831,11 @@ export async function checkConnector(id: string): Promise<ConnectorView> {
       detail =
         r.auth === 'oauth'
           ? signedIn
-            ? `Anmeldung abgelaufen oder abgelehnt – bitte neu anmelden (${detail.slice(0, 200)})`
-            : 'Nicht angemeldet – „Anmelden“ klicken'
+            ? t('Sign-in expired or rejected. Please sign in again ({detail})', { detail: detail.slice(0, 200) })
+            : t('Not signed in. Click “Sign in”')
           : r.transport === 'sse'
-            ? 'Der Server verlangt eine Anmeldung (401) – Kopfzeile eintragen (z. B. Authorization)'
-            : `Der Server verlangt eine Anmeldung (401) – Kopfzeile eintragen oder „Anmeldung: OAuth“ wählen`
+            ? t('The server requires authentication (401). Enter a header (e.g. Authorization)')
+            : t('The server requires authentication (401). Enter a header or choose “Sign-in: OAuth”')
     }
   }
   db().prepare('UPDATE hub_connectors SET status = ?, status_detail = ?, tools = ?, checked_at = ? WHERE id = ?').run(status, detail, JSON.stringify(tools), nowIso(), id)

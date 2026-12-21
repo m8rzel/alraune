@@ -1,9 +1,9 @@
-# Sync-Server (Alraune Cloud): Image bauen → ghcr.io → per SSH auf crew ausrollen (docker compose pull/up).
-# Läuft auf dem eigenen Runner-Server „actions“ (netcup, Label netcup), nicht auf GitHub-Runnern.
-# Auf crew nimmt ein eingeschränkter Schlüssel nur den Image-Tag an (forced command /opt/alraune-cloud/deploy.sh).
-# Secrets im Repo: CREW_SSH_KEY (privater Deploy-Schlüssel), CREW_HOST, CREW_KNOWN_HOSTS (ssh-keyscan von crew, fest hinterlegt)
-# Geänderte Compose-/Caddy-Dateien unter server/deploy/ kommen nicht automatisch auf crew: von Hand nach /opt/alraune-cloud kopieren.
-name: Sync-Server
+# Sync server (Alraune Cloud): build image → ghcr.io → deploy to crew over SSH (docker compose pull/up).
+# Runs on our own runner server "actions" (netcup, label netcup), not on GitHub-hosted runners.
+# On crew a restricted key only accepts the image tag (forced command /opt/alraune-cloud/deploy.sh).
+# Repo secrets: CREW_SSH_KEY (private deploy key), CREW_HOST, CREW_KNOWN_HOSTS (ssh-keyscan of crew, pinned)
+# Changed Compose/Caddy files under server/deploy/ are not deployed to crew automatically: copy them to /opt/alraune-cloud by hand.
+name: Sync Server
 
 on:
   push:
@@ -29,12 +29,12 @@ jobs:
   build:
     runs-on: netcup
     steps:
-      # Gemeinsamer Arbeitsordner: die Windows-/Linux-Jobs (release-mac.yml) laufen dort als root im Container und
-      # hinterlassen Dateien, die der Runner-Nutzer nicht löschen kann – sonst bricht checkout ab
-      - name: Arbeitsordner räumen
+      # Shared workspace: the Windows/Linux jobs (release-mac.yml) run there as root in a container and
+      # leave files the runner user cannot delete – otherwise checkout fails
+      - name: Clean workspace
         run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3.20 find /w -mindepth 1 -delete
       - uses: actions/checkout@v5
-        # Eigener Runner: kein Git-Token im Arbeitsordner, der Build braucht keins
+        # Self-hosted runner: no Git token in the workspace, the build doesn't need one
         with:
           persist-credentials: false
       - uses: docker/login-action@v4
@@ -59,8 +59,8 @@ jobs:
       contents: read
       packages: read
     steps:
-      # Eigener Runner: Schlüssel nur im ssh-agent dieses Schritts und known_hosts im Arbeitsordner, nie in ~/.ssh
-      - name: Auf crew ausrollen
+      # Self-hosted runner: key only in this step's ssh-agent and known_hosts in the workspace, never in ~/.ssh
+      - name: Deploy to crew
         env:
           CREW_SSH_KEY: ${{ secrets.CREW_SSH_KEY }}
           CREW_KNOWN_HOSTS: ${{ secrets.CREW_KNOWN_HOSTS }}

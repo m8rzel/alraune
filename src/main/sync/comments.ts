@@ -1,6 +1,6 @@
 // Kommentare an Docs, Designs, Whiteboards und einfachen Seiten (HTML, Markdown, PDF) im Abgleich: lokale Kommentare (hub_doc_comments, hub_artifact_comments)
 // als Datensätze einsammeln, Autor stempeln und signieren, eingetroffene prüfen und übernehmen. Reine Datenbank-Logik ohne
-// Netz; Kennung, Marke und Server-Regeln: packages/protocol/src/wire-share.ts (COMMENT_ENTRY_PREFIX), Format docs/KRYPTO.md.
+// Netz; Kennung, Marke und Server-Regeln: packages/protocol/src/wire-share.ts (COMMENT_ENTRY_PREFIX), Format docs/CRYPTO.md.
 //
 // Drei Arten, jede mit eigener Kennung im Log (recordId = `<t>:<kommentar-id>`):
 //   comment        – Text, Stelle, Antwort-auf, Autor; ändern darf nur der Autor (Signatur des Autors)
@@ -12,6 +12,7 @@ import type { Sodium } from '@protocol'
 import { b64, unb64, utf8 } from '@protocol'
 import type { Repo } from '../db/repo'
 import { DOC_KEY_RE, type DocKey } from './collab-local'
+import { t } from '@shared/i18n'
 
 export interface CommentPinRecord { board: string; x: number; y: number; anchor: string | null; target: string | null }
 
@@ -298,19 +299,19 @@ function signedOk(ctx: CommentApplyCtx, r: CommentSyncRecord): boolean | 'unknow
  * passen). orphan: Doc/Design oder Kommentar ist hier noch nicht da – später noch einmal versuchen.
  */
 export function applyComment(repo: Repo, projectId: string, raw: CommentSyncRecord, ctx: CommentApplyCtx): CommentApplyResult {
-  if (!wellFormed(raw)) return reject('Form')
+  if (!wellFormed(raw)) return reject('malformed')
   const r = canonical(raw)
-  if (r.v.project_id !== projectId) return reject('Projekt')
+  if (r.v.project_id !== projectId) return reject('project')
   const signed = signedOk(ctx, r)
   if (signed === 'unknown') return { changed: false, orphan: true, unknownSigner: true }
-  if (!signed) return reject('Signatur')
+  if (!signed) return reject('signature')
   const db = repo.db
   const { table, parentCol } = targetOf(r.v.doc)
   const targetId = idOf(r.v.doc)
   const tomb = db.prepare('SELECT * FROM hub_comment_tombstones WHERE id = ?').get(r.v.id) as Row | undefined
   const cur = findComment(repo, r.v.id)
-  if (cur && (cur.doc !== r.v.doc || cur.project_id !== projectId)) return reject('Kennung gehört zu anderem Artefakt')
-  if (tomb && tomb.doc_key !== r.v.doc) return reject('Kennung gehört zu anderem Artefakt')
+  if (cur && (cur.doc !== r.v.doc || cur.project_id !== projectId)) return reject('id belongs to another artifact')
+  if (tomb && tomb.doc_key !== r.v.doc) return reject('id belongs to another artifact')
 
   if (r.t === 'comment-del') {
     if (tomb) return { changed: false }
@@ -318,8 +319,8 @@ export function applyComment(repo: Repo, projectId: string, raw: CommentSyncReco
       const author = cur ? (cur.author_account ?? '') : null
       // Unbekannter Kommentar: nur Besitzer/Admin (sonst warten, bis der Kommentar selbst da ist)
       if (author === null && !ctx.isModerator(r.v.by)) return { changed: false, orphan: true }
-      if (author !== null && author !== r.v.by && !ctx.isModerator(r.v.by)) return reject('Löschen nur durch Autor oder Besitzer/Admin')
-      if (author === '') return reject('Eigener, noch nicht abgeglichener Kommentar')
+      if (author !== null && author !== r.v.by && !ctx.isModerator(r.v.by)) return reject('only the author or an owner/admin may delete')
+      if (author === '') return reject('own comment, not yet synced')
     }
     db.transaction(() => {
       db.prepare('INSERT OR IGNORE INTO hub_comment_tombstones (id, project_id, doc_key, deleted_at, by_account, sig) VALUES (?, ?, ?, ?, ?, ?)').run(r.v.id, projectId, r.v.doc, r.v.deleted_at, r.v.by || null, r.v.sig || null)
@@ -332,7 +333,7 @@ export function applyComment(repo: Repo, projectId: string, raw: CommentSyncReco
 
   if (r.t === 'comment-state') {
     if (!cur) return { changed: false, orphan: true }
-    if (cur.draft === 1) return reject('Entwurf')
+    if (cur.draft === 1) return reject('draft')
     const v = r.v
     if (table === 'hub_doc_comments') {
       if (!!cur.resolved === v.resolved && cur.state_by === (v.by || null) && cur.state_sig === (v.sig || null) && cur.state_at) return { changed: false }
@@ -352,20 +353,20 @@ export function applyComment(repo: Repo, projectId: string, raw: CommentSyncReco
   if (!docExists(repo, projectId, v.doc)) return { changed: false, orphan: true }
   if (ctx.shared) {
     // Autor ist fest: niemand übernimmt einen fremden oder eigenen, noch nicht abgeglichenen Kommentar
-    if (cur && (cur.author_account ?? '') !== v.author) return reject('Fremder Autor')
+    if (cur && (cur.author_account ?? '') !== v.author) return reject('different author')
   }
   if (v.parent_id) {
-    if (v.parent_id === v.id) return reject('Antwort auf sich selbst')
+    if (v.parent_id === v.id) return reject('reply to itself')
     const ptomb = db.prepare('SELECT doc_key FROM hub_comment_tombstones WHERE id = ?').get(v.parent_id) as { doc_key: string } | undefined
-    if (ptomb) return ptomb.doc_key === v.doc ? { changed: false } : reject('Antwort an anderem Artefakt')
+    if (ptomb) return ptomb.doc_key === v.doc ? { changed: false } : reject('reply on another artifact')
     const parent = findComment(repo, v.parent_id)
-    if (parent && (parent.doc !== v.doc || parent.parent_id)) return reject('Antwort an anderem Artefakt')
+    if (parent && (parent.doc !== v.doc || parent.parent_id)) return reject('reply on another artifact')
   }
   const author = v.author || null
   const email = v.author_email || null
   const sig = v.sig || null
   if (cur) {
-    if (cur.draft === 1) return reject('Entwurf')
+    if (cur.draft === 1) return reject('draft')
     const now = commentFromRow(cur, projectId, v.doc)
     if (JSON.stringify(now.v) === JSON.stringify(v)) return { changed: false }
     const pinCols = table === 'hub_artifact_comments' ? ', board_id = ?, x = ?, y = ?, anchor = ?, target = ?' : ', quote = ?'
@@ -398,7 +399,7 @@ function deleteWithReplies(repo: Repo, table: Target['table'], id: string): void
 /** Kommentar lokal löschen (samt Antworten) und einen Löschvermerk für den Abgleich hinterlegen */
 export function deleteCommentLocal(repo: Repo, id: string): void {
   const c = findComment(repo, id)
-  if (!c) throw new Error('Diesen Kommentar gibt es nicht mehr')
+  if (!c) throw new Error(t('This comment no longer exists'))
   repo.db.transaction(() => {
     // Nur für Kommentare, die schon abgeglichen sind (gesendet oder empfangen) – sonst bliebe der Vermerk bei anderen
     // ohne passenden Kommentar dauerhaft liegen. Entwürfe gingen ohnehin nie hinaus.

@@ -5,6 +5,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { bridgeCwd } from '../hub/connector-proxy'
 import { needsRefresh, refreshConnectorToken } from '../hub/connector-oauth'
 import { connectorUpstream, redact, transportFor, type ConnectorUpstream } from '../hub/connectors'
+import { t } from '@shared/i18n'
 
 export const CLIENT_IDLE_MS = 3 * 60_000
 const TOOLS_TTL_MS = 5 * 60_000
@@ -53,7 +54,7 @@ export async function closeRuntimeClients(): Promise<void> {
 async function entryFor(connectorId: string, projectId: string): Promise<Entry> {
   const key = `${connectorId}|${projectId}`
   let up = connectorUpstream(connectorId, projectId)
-  if (!up) throw new Error(`Connector ist in diesem Projekt nicht aktiv`)
+  if (!up) throw new Error(t('Connector isn’t active in this project'))
   if (up.auth === 'oauth' && needsRefresh(up.id)) {
     await refreshConnectorToken(up.id).catch(() => undefined)
     up = connectorUpstream(connectorId, projectId) ?? up
@@ -76,7 +77,7 @@ async function entryFor(connectorId: string, projectId: string): Promise<Entry> 
     await client.connect(transportFor(spec, stderr, up.transport === 'stdio' ? bridgeCwd(projectId) : undefined))
   } catch (err) {
     await client.close().catch(() => undefined)
-    throw new Error(redact(`„${up.name}“ nicht erreichbar: ${(err as Error).message}`, [...Object.values(up.env), ...Object.values(up.headers)]))
+    throw new Error(redact(t('“{name}” not reachable: {error}', { name: up.name, error: (err as Error).message }), [...Object.values(up.env), ...Object.values(up.headers)]))
   }
   const e: Entry = { client, up, lastUsed: Date.now(), tools: null }
   pool.set(key, e)
@@ -120,6 +121,6 @@ export async function callRemoteTool(connectorId: string, projectId: string, too
 
 export class TimeoutError extends Error {
   constructor() {
-    super('Zeitlimit überschritten')
+    super(t('Time limit exceeded'))
   }
 }

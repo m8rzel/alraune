@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { friendlyError, invoke, isMissingHandler, onPtyData } from '../lib/api'
@@ -135,13 +136,13 @@ export function TerminalView({ threadId }: { threadId: string }) {
   if (error)
     return (
       <div className="p-4">
-        <Empty title={error.missing ? 'Terminal ist noch nicht verfügbar' : 'Terminal konnte nicht starten'}>{error.missing ? 'Sobald der Thread-Dienst läuft, öffnet sich hier eine Shell im Arbeitsordner des Threads.' : error.text}</Empty>
+        <Empty title={error.missing ? t('Terminal isn’t available yet') : t('Terminal couldn’t start')}>{error.missing ? t('As soon as the thread service is running, a shell opens here in the thread’s working folder.') : error.text}</Empty>
       </div>
     )
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div ref={host} className="min-h-0 flex-1 bg-[#FBFAF8]" />
-      {exited && <div className="border-t border-[#F0EEEA] px-3.5 py-1.5 text-xs text-muted">Die Shell wurde beendet.</div>}
+      {exited && <div className="border-t border-[#F0EEEA] px-3.5 py-1.5 text-xs text-muted">{t('The shell has exited.')}</div>}
     </div>
   )
 }

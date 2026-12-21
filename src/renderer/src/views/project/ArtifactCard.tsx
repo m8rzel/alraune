@@ -8,8 +8,9 @@ import { KIND_TINT } from '../../lib/artifacts'
 import { useArtifactLinks } from '../../lib/artifactLinks'
 import { ArtifactThumbnail } from '../../components/hub/ArtifactThumbnail'
 import { useProjectData } from './ProjectData'
+import { t, tn } from '@shared/i18n'
 
-const boardsLabel = (n: number, slides: boolean) => (slides ? `${n} ${n === 1 ? 'Folie' : 'Folien'}` : `${n} ${n === 1 ? 'Board' : 'Boards'}`)
+const boardsLabel = (n: number, slides: boolean) => (slides ? tn(n, '{count} slide', '{count} slides') : tn(n, '{count} board', '{count} boards'))
 
 export function ArtifactCard({ m }: { m: Message }) {
   const artifactId = typeof m.meta.artifactId === 'string' ? m.meta.artifactId : null
@@ -32,19 +33,19 @@ export function ArtifactCard({ m }: { m: Message }) {
         </span>
         <span className="min-w-0">
           <span className="block truncate text-[13.5px] text-muted">{titleOf(m.content)}</span>
-          <span className="block text-[12px] text-faint">Gibt es nicht mehr</span>
+          <span className="block text-[12px] text-faint">{t('No longer exists')}</span>
         </span>
       </div>
     )
   if (!a) return <div className="h-[68px] w-full max-w-[360px] animate-pulse rounded-xl border border-line bg-raised" />
   const elsewhere = a.projectId !== project.id
-  const kind = a.whiteboard ? 'Whiteboard' : a.isDesign ? (a.slides ? 'Folien' : 'Design') : KIND_TINT[a.kind].label
+  const kind = a.whiteboard ? t('Whiteboard') : a.isDesign ? (a.slides ? t('Slides') : t('Design')) : KIND_TINT[a.kind].label
   const detail = a.whiteboard
-    ? `${a.notes ?? 0} ${a.notes === 1 ? 'Element' : 'Elemente'}`
+    ? tn(a.notes ?? 0, '{count} element', '{count} elements')
     : a.isDesign
       ? boardsLabel(a.boards.length, a.slides)
       : a.version > 1
-        ? `Version ${a.version}`
+        ? t('Version {v}', { v: a.version })
         : null
   return (
     <button
@@ -61,7 +62,7 @@ export function ArtifactCard({ m }: { m: Message }) {
         <span className="block truncate text-[12px] text-muted">
           {kind}
           {detail ? ` · ${detail}` : ''}
-          {elsewhere && a.projectName ? ` · jetzt in ${a.projectName}` : ''}
+          {elsewhere && a.projectName ? ` · ${t('now in {project}', { project: a.projectName })}` : ''}
         </span>
       </span>
     </button>
@@ -70,5 +71,5 @@ export function ArtifactCard({ m }: { m: Message }) {
 
 /** Titel aus dem Karten-Text („Titel · Version 3“ → „Titel“) für den Gelöscht-Zustand. */
 function titleOf(content: string): string {
-  return content.replace(/ · Version \d+$/, '') || 'Artefakt'
+  return content.replace(/ · Version \d+$/, '') || t('Artifact')
 }

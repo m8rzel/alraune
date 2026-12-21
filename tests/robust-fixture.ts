@@ -96,7 +96,7 @@ export class TestServer {
 
   async codeFor(email: string, after: number): Promise<string> {
     for (let i = 0; i < 50; i++) {
-      const m = [...this.log.slice(after).matchAll(new RegExp(`Anmeldecode für ${email.replace(/\./g, '\\.')}: (\\d{6,10})`, 'g'))].pop()
+      const m = [...this.log.slice(after).matchAll(new RegExp(`Sign-in code for ${email.replace(/\./g, '\\.')}: (\\d{6,10})`, 'g'))].pop()
       if (m) return m[1]
       await sleep(100)
     }

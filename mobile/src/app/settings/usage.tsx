@@ -3,10 +3,18 @@ import { View } from 'react-native'
 import type { HarnessQuota } from '@/api/contract'
 import { DataState, MacSwitch, SettingsPage, clockText, untilText, useSelectedMacData } from '@/components/SettingsPage'
 import { Button, Card, HarnessBadge, Tag, Txt } from '@/components/ui'
-import { harnessMeta, plural } from '@/lib/format'
+import { localeTag, t, tn } from '@/i18n'
+import { harnessMeta } from '@/lib/format'
 import { fonts, useTheme } from '@/theme'
 
-const tokens = (n: number | null) => (n === null ? null : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace('.', ',')} Mio.` : n >= 1000 ? `${Math.round(n / 1000)} Tsd.` : String(n))
+const tokens = (n: number | null) =>
+  n === null
+    ? null
+    : n >= 1_000_000
+      ? t('{n}M', { n: (n / 1_000_000).toLocaleString(localeTag(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })
+      : n >= 1000
+        ? t('{n}K', { n: Math.round(n / 1000) })
+        : String(n)
 
 function QuotaBar({ percent }: { percent: number | null }) {
   const { c } = useTheme()
@@ -24,10 +32,10 @@ function QuotaCard({ q }: { q: HarnessQuota }) {
   const limited = q.status === 'limited'
   const w = q.week
   const weekParts = [
-    plural(w.runs, 'Lauf', 'Läufe'),
-    w.costUsd !== null ? `${w.costUsd.toLocaleString('de-DE', { style: 'currency', currency: 'USD' })}` : null,
-    w.inputTokens !== null ? `${tokens(w.inputTokens)} Token rein` : null,
-    w.outputTokens !== null ? `${tokens(w.outputTokens)} raus` : null,
+    tn(w.runs, '{count} run', '{count} runs'),
+    w.costUsd !== null ? `${w.costUsd.toLocaleString(localeTag(), { style: 'currency', currency: 'USD' })}` : null,
+    w.inputTokens !== null ? t('{tokens} tokens in', { tokens: tokens(w.inputTokens) }) : null,
+    w.outputTokens !== null ? t('{tokens} out', { tokens: tokens(w.outputTokens) }) : null,
   ].filter(Boolean)
   return (
     <Card tone={limited ? 'warn' : 'default'} style={{ gap: 12 }}>
@@ -38,16 +46,16 @@ function QuotaCard({ q }: { q: HarnessQuota }) {
             {harnessMeta(q.harness).label}
           </Txt>
           <Txt size={12.5} color={c.muted} lines={1}>
-            {q.plan ? `Plan ${q.plan}` : 'Plan unbekannt'}
+            {q.plan ? t('Plan {plan}', { plan: q.plan }) : t('Plan unknown')}
           </Txt>
         </View>
-        {limited ? <Tag variant="danger" dot>begrenzt</Tag> : q.status === 'ok' ? <Tag variant="ok">frei</Tag> : <Tag>unbekannt</Tag>}
+        {limited ? <Tag variant="danger" dot>{t('limited')}</Tag> : q.status === 'ok' ? <Tag variant="ok">{t('free')}</Tag> : <Tag>{t('unknown')}</Tag>}
       </View>
 
       {limited ? (
         <View style={{ paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: c.dangerBg }} accessibilityRole="alert">
           <Txt size={13.5} weight="semibold" color={c.danger}>
-            {q.limitedUntil ? `Begrenzt bis ${clockText(q.limitedUntil)} (${untilText(q.limitedUntil)})` : 'Begrenzt – Ende unbekannt'}
+            {q.limitedUntil ? t('Limited until {time} ({until})', { time: clockText(q.limitedUntil), until: untilText(q.limitedUntil) }) : t('Limited – end unknown')}
           </Txt>
         </View>
       ) : null}
@@ -68,7 +76,7 @@ function QuotaCard({ q }: { q: HarnessQuota }) {
               <QuotaBar percent={win.usedPercent} />
               {reset ? (
                 <Txt size={12} color={c.muted}>
-                  {`setzt zurück ${reset}`}
+                  {t('resets {when}', { when: reset })}
                 </Txt>
               ) : null}
             </View>
@@ -76,13 +84,13 @@ function QuotaCard({ q }: { q: HarnessQuota }) {
         })
       ) : (
         <Txt size={13} color={c.muted}>
-          Keine Fenster gemeldet.
+          {t('No windows reported.')}
         </Txt>
       )}
 
       <View style={{ borderTopWidth: 1, borderTopColor: c.line, paddingTop: 10 }}>
         <Txt size={12.5} color={c.muted}>
-          {`Diese Woche: ${weekParts.join(' · ')}`}
+          {t('This week: {parts}', { parts: weekParts.join(' · ') })}
         </Txt>
       </View>
     </Card>
@@ -90,19 +98,19 @@ function QuotaCard({ q }: { q: HarnessQuota }) {
 }
 
 export default function UsageScreen() {
-  const d = useSelectedMacData<HarnessQuota[]>('quota', (t) => t.call('quota.list'), (e) => e.type === 'harness.updated')
+  const d = useSelectedMacData<HarnessQuota[]>('quota', (tp) => tp.call('quota.list'), (e) => e.type === 'harness.updated')
   const list = d.data ?? []
   // Begrenzte zuerst
   const sorted = [...list].sort((a, b) => Number(b.status === 'limited') - Number(a.status === 'limited'))
 
   return (
-    <SettingsPage title="Nutzung und Kontingente" subtitle={d.conn?.mac.name}>
+    <SettingsPage title={t('Usage and limits')} subtitle={d.conn?.mac.name}>
       <MacSwitch conns={d.conns} value={d.macId} onChange={d.setMacId} />
-      <DataState loading={d.loading} error={d.error} hasData={!!d.data} empty={!list.length} emptyText="Keine Kontingente gemeldet." onRetry={() => void d.reload()} offline={d.conn?.state === 'offline'} />
+      <DataState loading={d.loading} error={d.error} hasData={!!d.data} empty={!list.length} emptyText={t('No limits reported.')} onRetry={() => void d.reload()} offline={d.conn?.state === 'offline'} />
       {sorted.map((q) => (
         <QuotaCard key={q.harness} q={q} />
       ))}
-      {list.length ? <Button title="Neu laden" variant="ghost" onPress={() => void d.reload()} /> : null}
+      {list.length ? <Button title={t('Reload')} variant="ghost" onPress={() => void d.reload()} /> : null}
     </SettingsPage>
   )
 }

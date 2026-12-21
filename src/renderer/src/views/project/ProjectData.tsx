@@ -72,6 +72,6 @@ export function ProjectDataProvider({ project, children }: { project: Project; c
 
 export function useProjectData(): ProjectData {
   const v = useContext(Ctx)
-  if (!v) throw new Error('ProjectDataProvider fehlt')
+  if (!v) throw new Error('ProjectDataProvider is missing')
   return v
 }

@@ -9,6 +9,7 @@ import { errorText } from '@/api/transport'
 import { Button, Card, IconButton, Label, Notice, Txt } from '@/components/ui'
 import { useRemote, type SavedMac } from '@/state/remote'
 import { fonts, useTheme } from '@/theme'
+import { t } from '@/i18n'
 
 export default function AddMac() {
   const { c } = useTheme()
@@ -55,40 +56,40 @@ export default function AddMac() {
     <View style={{ flex: 1, backgroundColor: c.pop }}>
       <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: c.line2, alignSelf: 'center', marginTop: 8 }} />
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 6, paddingBottom: 4 }}>
-        <IconButton label="Schließen" onPress={() => router.back()} icon={<X size={22} color={c.ink} strokeWidth={1.8} />} />
+        <IconButton label={t('Close')} onPress={() => router.back()} icon={<X size={22} color={c.ink} strokeWidth={1.8} />} />
         <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', fontFamily: fonts.display, fontSize: 16, color: c.ink }}>
-          Mac eintragen
+          {t('Add a Mac')}
         </Text>
         <View style={{ width: 44 }} />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 24, gap: 16 }} keyboardShouldPersistTaps="handled">
         <Txt size={14} color={c.text2}>
-          {`Tailscale muss auf dem iPhone laufen, mit demselben Konto wie der Mac. Adresse ist die Tailscale-IP (100.…) oder der MagicDNS-Name, Port ${DEFAULT_PEER_PORT} wird ergänzt.`}
+          {t('Tailscale must be running on the iPhone, with the same account as the Mac. The address is the Tailscale IP (100.…) or the MagicDNS name; port {port} is added.', { port: DEFAULT_PEER_PORT })}
         </Txt>
         <View style={{ gap: 6 }}>
-          <Label>Adresse</Label>
+          <Label>{t('Address')}</Label>
           <TextInput
             value={address}
             onChangeText={setAddress}
-            placeholder="100.84.12.7 oder mac-mini.tailnet.ts.net"
+            placeholder={t('100.84.12.7 or mac-mini.tailnet.ts.net')}
             placeholderTextColor={c.muted}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
             returnKeyType="go"
             onSubmitEditing={() => void connect()}
-            accessibilityLabel="Adresse des Macs"
+            accessibilityLabel={t('Address of the Mac')}
             style={{ height: 48, borderWidth: 1, borderColor: c.line2, borderRadius: 12, paddingHorizontal: 14, fontFamily: fonts.mono, fontSize: 15, color: c.ink, backgroundColor: c.bg }}
           />
         </View>
         {error ? <Notice tone="error" text={error} /> : null}
-        <Button title={busy ? 'Verbinde …' : 'Verbinden'} onPress={() => void connect()} busy={busy} disabled={!address.trim()} />
+        <Button title={busy ? t('Connecting …') : t('Connect')} onPress={() => void connect()} busy={busy} disabled={!address.trim()} />
 
-        {added ? <Notice text={`${added.name} ist eingetragen.${demo ? '' : ' Der Demo-Modus ist aus.'}`} action="Fertig" onAction={() => router.back()} /> : null}
+        {added ? <Notice text={demo ? t('{name} has been added.', { name: added.name }) : t('{name} has been added. Demo mode is off.', { name: added.name })} action={t('Done')} onAction={() => router.back()} /> : null}
 
         {suggestions.length ? (
           <View style={{ gap: 8 }}>
-            <Label>Weitere Macs mit Alraune</Label>
+            <Label>{t('Other Macs with Alraune')}</Label>
             {suggestions.map((d) => {
               const done = known(d) || conns.some((x) => x.mac.address === d.tailscaleIp)
               return (
@@ -100,7 +101,7 @@ export default function AddMac() {
                       {d.tailscaleIp ?? d.hostname}
                     </Txt>
                   </View>
-                  <Button title={done ? 'Eingetragen' : 'Hinzufügen'} variant="ghost" height={36} disabled={done} busy={addingId === d.id} onPress={() => void addSuggestion(d)} />
+                  <Button title={done ? t('Added') : t('Add')} variant="ghost" height={36} disabled={done} busy={addingId === d.id} onPress={() => void addSuggestion(d)} />
                 </Card>
               )
             })}

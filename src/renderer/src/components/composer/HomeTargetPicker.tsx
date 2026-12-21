@@ -9,11 +9,12 @@ import { harnessPickability } from '@shared/harness-pick'
 import { cx } from '../../lib/format'
 import { BrandSvg, HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, modelBrand } from '../HarnessLogo'
 import { Popover } from '../Menu'
+import { t } from '@shared/i18n'
 
 export type HomeTarget = 'coordinator' | 'auto' | HarnessId
 
-export function homeTargetLabel(t: HomeTarget): string {
-  return t === 'coordinator' ? 'Koordinator' : t === 'auto' ? 'Automatisch' : HARNESS_LABELS[t]
+export function homeTargetLabel(target: HomeTarget): string {
+  return target === 'coordinator' ? t('Coordinator') : target === 'auto' ? t('Automatic') : HARNESS_LABELS[target]
 }
 
 /** Nicht wählbar: nur nicht installiert oder nicht angemeldet – mit Grund und Hinweis. Limit und Erkennungsfehler bleiben wählbar. */
@@ -38,7 +39,7 @@ export function HomeTargetPicker(p: {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const harness: HarnessId | null = p.target === 'coordinator' ? (p.coordinatorHarness ?? null) : p.target === 'auto' ? null : p.target
-  const label = [homeTargetLabel(p.target), harness && p.target !== 'coordinator' ? (p.model ?? 'Standard') : null].filter(Boolean).join(' · ')
+  const label = [homeTargetLabel(p.target), harness && p.target !== 'coordinator' ? (p.model ?? t('Default')) : null].filter(Boolean).join(' · ')
   const ids = (p.list?.map((h) => h.id) ?? [...HARNESS_IDS]) as HarnessId[]
   const info = harness ? p.list?.find((h) => h.id === harness) : undefined
   const models = harness && p.target !== 'coordinator' ? [...new Set([...(info?.models ?? []), ...(p.model ? [p.model] : [])])] : []
@@ -65,8 +66,8 @@ export function HomeTargetPicker(p: {
     <>
       <button
         ref={btn}
-        aria-label={`Ziel der Nachricht: ${label}`}
-        title="Koordinator, automatisch oder eine feste Harness"
+        aria-label={t('Message target: {label}', { label })}
+        title={t('Coordinator, automatic or a fixed harness')}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -77,15 +78,15 @@ export function HomeTargetPicker(p: {
         <ChevronDown size={13} className="flex-none text-muted" />
       </button>
       {open && btn.current && (
-        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label="Ziel der Nachricht" className="w-[360px] p-1.5">
+        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label={t('Message target')} className="w-[360px] p-1.5">
           <div className="flex flex-col">
             {p.withCoordinator &&
               row(
                 'coordinator',
                 p.target === 'coordinator',
                 <Sparkles size={20} className="mx-px flex-none text-accent" />,
-                'Koordinator des Projekts',
-                p.coordinatorHarness ? `Verteilt Aufgaben · läuft mit ${HARNESS_LABELS[p.coordinatorHarness]}` : 'Plant und verteilt Aufgaben an Threads',
+                t('Project coordinator'),
+                p.coordinatorHarness ? t('Distributes tasks · runs on {harness}', { harness: HARNESS_LABELS[p.coordinatorHarness] }) : t('Plans and distributes tasks to threads'),
                 () => {
                   p.onTarget('coordinator')
                   setOpen(false)
@@ -95,14 +96,14 @@ export function HomeTargetPicker(p: {
               'auto',
               p.target === 'auto',
               <Waypoints size={20} className="mx-px flex-none text-accent" />,
-              'Automatisch',
-              'Routing wählt die passende Harness',
+              t('Automatic'),
+              t('Routing picks the right harness'),
               () => {
                 p.onTarget('auto')
                 setOpen(false)
               }
             )}
-            <div className="px-2.5 pt-2 pb-1 text-xs text-muted">Feste Harness</div>
+            <div className="px-2.5 pt-2 pb-1 text-xs text-muted">{t('Fixed harness')}</div>
             {ids.map((id) => {
               const hi = p.list?.find((h) => h.id === id)
               const q = p.quotas?.find((x) => x.harness === id)
@@ -114,7 +115,7 @@ export function HomeTargetPicker(p: {
                 HARNESS_LABELS[id],
                 <>
                   {hi && <HarnessStateDot state={st} />}
-                  {hi ? harnessStateLabel(hi, st) : 'Status unbekannt'}
+                  {hi ? harnessStateLabel(hi, st) : t('Status unknown')}
                   {hi?.plan && st === 'connected' ? ` · ${hi.plan}` : ''}
                 </>,
                 () => {
@@ -127,10 +128,10 @@ export function HomeTargetPicker(p: {
             {models.length > 0 && (
               <>
                 <div className="mx-1.5 my-1 h-px bg-line" />
-                <div className="px-2.5 pt-1 pb-1 text-xs text-muted">Modell</div>
+                <div className="px-2.5 pt-1 pb-1 text-xs text-muted">{t('Model')}</div>
                 <div className="flex max-h-[170px] flex-col overflow-y-auto">
                   <button className="flex items-center rounded-lg px-2.5 py-[6px] text-left text-[14px] hover:bg-hover" onClick={() => p.onModel(null)}>
-                    <span className="flex-1">Standard der CLI</span>
+                    <span className="flex-1">{t('CLI default')}</span>
                     {!p.model && <Check size={15} />}
                   </button>
                   {models.map((m) => (

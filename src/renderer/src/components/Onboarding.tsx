@@ -2,6 +2,7 @@
 // Erscheint nur bei leerer Projektliste (frische Datenbank) oder auf Wunsch (Palette „Einrichtung erneut zeigen“).
 // Überspringbar; „erledigt“ steht in den lokalen Einstellungen. Leitstand meldet nie selbst an: Login-Befehle nur anzeigen/kopieren.
 import { useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderOpen, FolderSearch, RefreshCw, RotateCcw } from 'lucide-react'
 import type { HarnessLoginHint } from '@shared/api/harness-login'
 import type { Project } from '@shared/types'
@@ -19,7 +20,7 @@ import { Button, inputCls, Spinner } from './ui'
 import { BrandLockup } from './BrandMark'
 import { PRODUCT_NAME } from '@shared/brand'
 
-const STEPS = ['Willkommen', 'Harnesses', 'Rechte', 'Erstes Projekt', 'Fertig'] as const
+const STEPS = ['Welcome', 'Harnesses', 'Permissions', 'First project', 'Done'] as const
 
 /** Zeigt den Ablauf, solange er nötig ist. Einmal sichtbar, bleibt er bis „Fertig“ oder „Überspringen“. */
 export function OnboardingGate() {
@@ -55,17 +56,17 @@ function Onboarding({ onFinish }: { onFinish: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-surface animate-fade-in" role="dialog" aria-modal="true" aria-label="Einrichtung" data-testid="onboarding">
+    <div className="fixed inset-0 z-40 flex flex-col bg-surface animate-fade-in" role="dialog" aria-modal="true" aria-label={t('Setup')} data-testid="onboarding">
       <div className="drag flex h-12 flex-none items-center justify-end px-4">
         {step < STEPS.length - 1 && (
           <Button variant="ghost" size="sm" className="no-drag" onClick={onFinish}>
-            Überspringen
+            {t('Skip')}
           </Button>
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[620px] flex-col gap-6 px-8 pt-[6vh] pb-12">
-          <ol className="flex items-center gap-2 text-xs text-muted" aria-label="Schritte">
+          <ol className="flex items-center gap-2 text-xs text-muted" aria-label={t('Steps')}>
             {STEPS.map((label, i) => (
               <li key={label} className="flex items-center gap-2 whitespace-nowrap">
                 <span
@@ -77,7 +78,7 @@ function Onboarding({ onFinish }: { onFinish: () => void }) {
                 >
                   {i < step ? <Check size={11} /> : i + 1}
                 </span>
-                <span className={cx(i === step ? 'font-medium text-ink' : '')}>{label}</span>
+                <span className={cx(i === step ? 'font-medium text-ink' : '')}>{t(label, undefined, 'finished')}</span>
                 {i < STEPS.length - 1 && <span className="mx-1 h-px w-6 bg-line3" />}
               </li>
             ))}
@@ -99,19 +100,19 @@ function Welcome({ onNext }: { onNext: () => void }) {
   return (
     <section className="flex flex-col gap-4">
       <BrandLockup size={24} className="text-ink" />
-      <h1 className="title-40">Willkommen{first ? `, ${first}` : ''}</h1>
+      <h1 className="title-40">{first ? t('Welcome, {name}', { name: first }) : t('Welcome')}</h1>
       <p className="m-0 text-[15px] leading-relaxed text-text2">
-        {PRODUCT_NAME} führt deine Projekte mit einem Koordinator und verteilt die Arbeit auf deine KI-Abos: Claude Code, Codex, Gemini CLI, OpenCode und Grok Build – jeweils mit deinem eigenen Login.
+        {t('{product} runs your projects with a coordinator and spreads the work across your AI subscriptions: Claude Code, Codex, Gemini CLI, OpenCode and Grok Build – each with your own login.', { product: PRODUCT_NAME })}
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px] text-text2">
-        <li>1. Wir schauen, welche Harnesses installiert und angemeldet sind.</li>
-        <li>2. Du legst fest, wie frei die Agenten arbeiten dürfen.</li>
-        <li>3. Optional: Du legst dein erstes Projekt aus einem Ordner an.</li>
-        <li>4. Danach geht es los – im Projekt-Chat oder einfach als Chat ohne Projekt auf der Startseite.</li>
+        <li>{t('1. We check which harnesses are installed and signed in.')}</li>
+        <li>{t('2. You decide how freely the agents may work.')}</li>
+        <li>{t('3. Optional: you create your first project from a folder.')}</li>
+        <li>{t('4. Then you’re off – in the project chat or simply as a chat without a project on the home page.')}</li>
       </ul>
       <div className="flex gap-2 pt-2">
         <Button variant="primary" onClick={onNext} data-autofocus>
-          Los geht’s <ArrowRight size={14} />
+          {t('Let’s go')} <ArrowRight size={14} />
         </Button>
       </div>
     </section>
@@ -136,16 +137,16 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
   const ready = rows.filter((h) => h.status === 'connected').length
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="title-28">Deine Harnesses</h1>
+      <h1 className="title-28">{t('Your harnesses')}</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">
-        {PRODUCT_NAME} nutzt die Kommandozeilen-Werkzeuge, die schon auf diesem Mac liegen. Angemeldet wird immer in deinem eigenen Terminal – {PRODUCT_NAME} meldet dich nie selbst an.
+        {t('{product} uses the command-line tools already on this Mac. You always sign in in your own terminal – {product} never signs you in itself.', { product: PRODUCT_NAME })}
       </p>
       {list.loading && !list.data && (
         <div className="flex justify-center py-6">
           <Spinner />
         </div>
       )}
-      {list.error && !list.data && <div className="rounded-xl border border-line px-4 py-3 text-[13px] text-muted">Erkennung nicht verfügbar: {list.error}</div>}
+      {list.error && !list.data && <div className="rounded-xl border border-line px-4 py-3 text-[13px] text-muted">{t('Detection unavailable: {error}', { error: list.error })}</div>}
       <div className="flex flex-col divide-y divide-line rounded-xl border border-line" data-testid="onboarding-harnesses">
         {rows.map((h) => {
           const state = harnessState(h)
@@ -156,7 +157,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
                 <HarnessLogo harness={h.id} size={30} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-[14px] font-medium text-ink">{harnessName(h.id)}</span>
-                  <span className="truncate text-xs text-muted">{[h.plan, h.version ? `Version ${h.version}` : null].filter(Boolean).join(' · ') || (h.installed ? 'installiert' : 'nicht gefunden')}</span>
+                  <span className="truncate text-xs text-muted">{[h.plan, h.version ? t('Version {version}', { version: h.version }) : null].filter(Boolean).join(' · ') || (h.installed ? t('installed') : t('not found'))}</span>
                 </span>
                 <span className="flex items-center gap-1.5 text-xs text-text2">
                   <HarnessStateDot state={state} />
@@ -166,13 +167,13 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
               {hint && h.status === 'not_logged_in' && <HarnessLoginCard hint={hint} compact />}
               {!h.installed && (
                 <div className="flex flex-wrap items-center gap-2 pl-[42px] text-xs text-muted" data-testid={`onboarding-pick-${h.id}`}>
-                  <span className="min-w-0 flex-1">{binary.custom(h.id) ? `Eigener Pfad nicht nutzbar: ${binary.custom(h.id)}` : 'Liegt die CLI woanders? Dann den Pfad selbst wählen.'}</span>
+                  <span className="min-w-0 flex-1">{binary.custom(h.id) ? t('Custom path not usable: {path}', { path: binary.custom(h.id) }) : t('Is the CLI somewhere else? Then choose the path yourself.')}</span>
                   <Button size="sm" onClick={() => void binary.pickBinary(h.id)}>
-                    <FolderSearch size={13} /> Pfad zur CLI wählen …
+                    <FolderSearch size={13} /> {t('Choose CLI path …')}
                   </Button>
                   {binary.custom(h.id) && (
                     <Button size="sm" variant="ghost" onClick={() => void binary.resetBinary(h.id)}>
-                      <RotateCcw size={13} /> Eigenen Pfad entfernen
+                      <RotateCcw size={13} /> {t('Remove custom path')}
                     </Button>
                   )}
                 </div>
@@ -182,17 +183,17 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
         })}
       </div>
       <span className="text-xs text-muted">
-        {rows.length ? `${ready} von ${rows.length} bereit.` : ''} Fehlende Harnesses kannst du später unter Einstellungen → Harnesses verbinden.
+        {rows.length ? t('{ready} of {total} ready.', { ready, total: rows.length }) : ''} {t('You can connect missing harnesses later under Settings → Harnesses.')}
       </span>
       <div className="flex gap-2 pt-1">
         <Button variant="ghost" onClick={onBack}>
-          <ArrowLeft size={14} /> Zurück
+          <ArrowLeft size={14} /> {t('Back')}
         </Button>
         <Button onClick={() => void refresh()} disabled={busy}>
-          <RefreshCw size={14} className={cx(busy && 'animate-spin')} /> Neu prüfen
+          <RefreshCw size={14} className={cx(busy && 'animate-spin')} /> {t('Check again')}
         </Button>
         <Button variant="primary" className="ml-auto" onClick={onNext} data-autofocus>
-          Weiter <ArrowRight size={14} />
+          {t('Next')} <ArrowRight size={14} />
         </Button>
       </div>
     </section>
@@ -202,17 +203,17 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
 function Permissions({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="title-28">Wie frei dürfen die Agenten arbeiten?</h1>
+      <h1 className="title-28">{t('How freely may the agents work?')}</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">
-        Einmal festlegen, gilt für alle Projekte und Chats ohne Projekt. Jedes Projekt kann später eine eigene Stufe bekommen, alles lässt sich unter Einstellungen → Rechte ändern.
+        {t('Set it once; it applies to all projects and chats without a project. Each project can get its own level later, and everything can be changed under Settings → Permissions.')}
       </p>
       <GlobalPermissionsPanel compact />
       <div className="flex gap-2 pt-1">
         <Button variant="ghost" onClick={onBack}>
-          <ArrowLeft size={14} /> Zurück
+          <ArrowLeft size={14} /> {t('Back')}
         </Button>
         <Button variant="primary" className="ml-auto" onClick={onNext} data-autofocus>
-          Weiter <ArrowRight size={14} />
+          {t('Next')} <ArrowRight size={14} />
         </Button>
       </div>
     </section>
@@ -237,12 +238,12 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
   const create = async () => {
     if (!path.trim()) return
     setBusy(true)
-    const p = await act('projects.create', { name: name.trim() || (path.split('/').filter(Boolean).pop() ?? 'Projekt'), path: path.trim(), color: PROJECT_COLORS[0] })
+    const p = await act('projects.create', { name: name.trim() || (path.split('/').filter(Boolean).pop() ?? t('Project')), path: path.trim(), color: PROJECT_COLORS[0] })
     setBusy(false)
     if (p) {
       onCreated(p)
       s.reloadProjects()
-      toast.success(`Projekt „${p.name}“ angelegt`)
+      toast.success(t('Project “{name}” created', { name: p.name }))
       onNext()
     }
   }
@@ -250,16 +251,16 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
   if (created)
     return (
       <section className="flex flex-col gap-4">
-        <h1 className="title-28">Erstes Projekt</h1>
+        <h1 className="title-28">{t('First project')}</h1>
         <p className="m-0 text-[14px] text-text2">
-          „{created.name}“ ist angelegt.
+          {t('“{name}” has been created.', { name: created.name })}
         </p>
         <div className="flex gap-2">
           <Button variant="ghost" onClick={onBack}>
-            <ArrowLeft size={14} /> Zurück
+            <ArrowLeft size={14} /> {t('Back')}
           </Button>
           <Button variant="primary" className="ml-auto" onClick={onNext}>
-            Weiter <ArrowRight size={14} />
+            {t('Next')} <ArrowRight size={14} />
           </Button>
         </div>
       </section>
@@ -267,8 +268,8 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
 
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="title-28">Erstes Projekt</h1>
-      <p className="m-0 text-[14px] leading-relaxed text-text2">Ein Projekt ist ein Arbeitsordner, meist ein Git-Repo. Jeder Thread bekommt darin einen eigenen Worktree.</p>
+      <h1 className="title-28">{t('First project')}</h1>
+      <p className="m-0 text-[14px] leading-relaxed text-text2">{t('A project is a working folder, usually a Git repo. Each thread gets its own worktree in it.')}</p>
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -277,30 +278,30 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
         }}
       >
         <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink2">
-          Arbeitsordner
+          {t('Working folder')}
           <div className="flex gap-2">
             <input
-              aria-label="Arbeitsordner"
+              aria-label={t('Working folder')}
               className={cx(inputCls, 'font-mono text-[13px]')}
               value={path}
               onChange={(e) => {
                 setPath(e.target.value)
                 if (!name || name === path.split('/').filter(Boolean).pop()) setName(e.target.value.split('/').filter(Boolean).pop() ?? '')
               }}
-              placeholder="/Users/…/Projekte/name"
+              placeholder={t('/Users/…/Projects/name')}
             />
             <Button type="button" onClick={() => void pick()}>
-              <FolderOpen size={14} /> Ordner wählen
+              <FolderOpen size={14} /> {t('Choose folder')}
             </Button>
           </div>
         </label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink2">
-          Name
-          <input aria-label="Projektname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. atelier" />
+          {t('Name')}
+          <input aria-label={t('Project name')} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. atelier')} />
         </label>
         <div className="flex flex-col gap-1">
           <button type="button" className="flex items-center gap-1 self-start text-[13px] text-muted hover:text-ink" onClick={() => setShowRepos((v) => !v)} aria-expanded={showRepos}>
-            {showRepos ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Aus kürzlichen Repos wählen
+            {showRepos ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {t('Choose from recent repos')}
           </button>
           {showRepos && (
             <div className="flex max-h-[220px] flex-col overflow-y-auto rounded-xl border border-line p-1" data-testid="onboarding-recent-repos">
@@ -309,7 +310,7 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
                   <Spinner />
                 </div>
               )}
-              {repos.data?.length === 0 && <div className="px-3 py-3 text-[13px] text-muted">Keine Git-Repos in den üblichen Ordnern gefunden.</div>}
+              {repos.data?.length === 0 && <div className="px-3 py-3 text-[13px] text-muted">{t('No Git repos found in the usual folders.')}</div>}
               {repos.data?.map((r) => (
                 <button
                   type="button"
@@ -326,13 +327,13 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
         </div>
         <div className="flex gap-2 pt-1">
           <Button type="button" variant="ghost" onClick={onBack}>
-            <ArrowLeft size={14} /> Zurück
+            <ArrowLeft size={14} /> {t('Back')}
           </Button>
-          <Button type="button" variant="ghost" className="ml-auto" onClick={onNext} title="Chats gehen auch ohne Projekt">
-            Ohne Projekt weiter
+          <Button type="button" variant="ghost" className="ml-auto" onClick={onNext} title={t('Chats work without a project too')}>
+            {t('Continue without a project')}
           </Button>
           <Button type="submit" variant="primary" disabled={!path.trim() || busy}>
-            {busy ? 'Lege an …' : 'Projekt anlegen'}
+            {busy ? t('Creating …') : t('Create project')}
           </Button>
         </div>
       </form>
@@ -342,15 +343,15 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
 
 function Finished({ project, onFinish }: { project: Project | null; onFinish: () => void }) {
   const tips: [string, string][] = [
-    [keysOf('search'), 'Alles suchen und Befehle ausführen'],
-    [keysOf('new'), 'Neuer Thread im Projekt'],
-    [keysOf('help'), 'Alle Tastaturkürzel']
+    [keysOf('search'), t('Search everything and run commands')],
+    [keysOf('new'), t('New thread in the project')],
+    [keysOf('help'), t('All keyboard shortcuts')]
   ]
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="title-28">Fertig</h1>
+      <h1 className="title-28">{t('Done', undefined, 'finished')}</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">
-        {project ? `„${project.name}“ ist bereit. Schreib im Projekt-Chat, was ansteht – der Koordinator startet die passenden Threads.` : `Du kannst jederzeit über „Neu“ oder ${keysOf('new')} ein Projekt anlegen.`}
+        {project ? t('“{name}” is ready. Write in the project chat what needs doing – the coordinator starts the right threads.', { name: project.name }) : t('You can create a project any time via “New” or {keys}.', { keys: keysOf('new') })}
       </p>
       <div className="flex flex-col rounded-xl border border-line">
         {tips.map(([k, label]) => (
@@ -362,7 +363,7 @@ function Finished({ project, onFinish }: { project: Project | null; onFinish: ()
       </div>
       <div className="flex">
         <Button variant="primary" className="ml-auto" onClick={onFinish} data-autofocus>
-          {project ? 'Zum Projekt' : 'Zur Startseite'} <ArrowRight size={14} />
+          {project ? t('Go to project') : t('Go to home')} <ArrowRight size={14} />
         </Button>
       </div>
     </section>

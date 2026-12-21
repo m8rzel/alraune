@@ -12,6 +12,7 @@ import { act } from '../../lib/api'
 import { pieceOf, useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { downloadMenuEntry } from './downloadMenu'
+import { t } from '@shared/i18n'
 
 type MenuArtifact = Pick<Artifact, 'id' | 'kind' | 'title' | 'projectId' | 'threadId'> & { isDesign?: boolean }
 
@@ -38,31 +39,31 @@ export function useArtifactMenu(
   const download = downloadMenuEntry(artifact, opts.version)
   const entries: MenuEntry[] = [
     {
-      label: 'Teilen …',
+      label: t('Share …'),
       icon: <Users size={14} />,
       onSelect: () => s.setDialog({ kind: 'share', projectId: artifact.projectId, threadId: artifact.threadId, piece: { kind: 'artifact', itemId: artifact.id, title: artifact.title } })
     },
-    ...(artifact.kind !== 'link' ? [{ label: 'Lese-Link kopieren …', description: 'Nur dieses Artefakt, ohne Konto lesbar', icon: <Link2 size={14} />, onSelect: () => setLinkOpen(true) }] : []),
+    ...(artifact.kind !== 'link' ? [{ label: t('Copy read link …'), description: t('Only this artifact, readable without an account'), icon: <Link2 size={14} />, onSelect: () => setLinkOpen(true) }] : []),
     {
-      label: artifact.kind === 'link' ? 'Link kopieren' : 'Inhalt kopieren',
+      label: artifact.kind === 'link' ? t('Copy link') : t('Copy content'),
       icon: <Copy size={14} />,
       onSelect: async () => {
         const kind = await act('hub.artifacts.copy', artifact.id)
-        if (kind) toast.success(kind === 'image' ? 'Bild kopiert' : kind === 'link' ? 'Link kopiert' : 'Inhalt kopiert')
+        if (kind) toast.success(kind === 'image' ? t('Image copied') : kind === 'link' ? t('Link copied') : t('Content copied'))
       }
     },
     ...(download ? [download] : []),
     {
-      label: 'Im Finder zeigen',
+      label: t('Show in Finder'),
       icon: <FolderOpen size={14} />,
-      disabled: artifact.kind === 'link' ? 'Links liegen nicht als Datei vor' : undefined,
+      disabled: artifact.kind === 'link' ? t('Links are not stored as files') : undefined,
       onSelect: () => void act('hub.artifacts.reveal', artifact.id)
     },
-    ...(project ? [{ label: `Im Projekt „${project.name}“ öffnen`, icon: <FolderKanban size={14} />, onSelect: () => s.openProject(project.id) }] : []),
+    ...(project ? [{ label: t('Open in project “{name}”', { name: project.name }), icon: <FolderKanban size={14} />, onSelect: () => s.openProject(project.id) }] : []),
     {
-      label: 'In Projekt verschieben',
+      label: t('Move to project'),
       icon: <FolderInput size={14} />,
-      disabled: others.length ? undefined : 'Kein anderes Projekt',
+      disabled: others.length ? undefined : t('No other project', undefined, 'move'),
       submenu: others.map((p) => ({
         label: p.name,
         onSelect: async () => {
@@ -70,21 +71,21 @@ export function useArtifactMenu(
           if (!moved) return
           opts.onMoved?.(moved)
           opts.onChanged?.()
-          toast.success(`Nach „${p.name}“ verschoben`)
+          toast.success(t('Moved to “{name}”', { name: p.name }))
         }
       }))
     },
     { kind: 'separator' },
     {
-      label: 'Löschen …',
+      label: t('Delete …'),
       icon: <Trash2 size={14} />,
       danger: true,
       onSelect: async () => {
-        if (!(await confirmDialog(`„${artifact.title}“ mit allen Versionen und Kommentaren löschen? Das lässt sich nicht rückgängig machen.`, { title: 'Artefakt löschen', confirmLabel: 'Löschen', danger: true }))) return
+        if (!(await confirmDialog(t('Delete “{title}” with all versions and comments? This can’t be undone.', { title: artifact.title }), { title: t('Delete artifact'), confirmLabel: t('Delete'), danger: true }))) return
         const r = await act('hub.artifacts.delete', artifact.id)
         if (r === undefined) return
         opts.onChanged?.()
-        toast.success('Gelöscht')
+        toast.success(t('Deleted'))
         opts.onDeleted?.()
       }
     }

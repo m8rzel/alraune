@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react'
 import type { DesignBoard } from '@shared/api/hub'
 import { cx } from '../../lib/format'
 import { useSize } from '../../lib/useSize'
+import { t } from '@shared/i18n'
 
 const withPlay = (src: string) => `${src}${src.includes('?') ? '&' : '?'}ls-play=1`
 
@@ -70,7 +71,7 @@ export function DesignPlayer({ boards, start, srcOf, onClose }: { boards: Design
       ref={ref}
       tabIndex={0}
       role="dialog"
-      aria-label="Abspielen"
+      aria-label={t('Play')}
       className="fixed inset-0 z-[200] flex items-center justify-center bg-black outline-none"
       onClick={() => !interactive && go(1)}
       onKeyDown={(e) => {
@@ -108,19 +109,19 @@ export function DesignPlayer({ boards, start, srcOf, onClose }: { boards: Design
         ))}
       <div className="group absolute right-0 bottom-0 left-0 flex h-20 items-end justify-center pb-4">
         <div className="flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-[12.5px] text-white/85 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
-          <button type="button" aria-label="Zurück" disabled={i === 0} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40" onClick={() => go(-1)}>
+          <button type="button" aria-label={t('Back')} disabled={i === 0} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40" onClick={() => go(-1)}>
             <ChevronLeft size={15} />
           </button>
           <span className="min-w-[110px] truncate px-1 text-center" title={board.name}>
             {i + 1} / {boards.length} · {board.name}
           </span>
-          <button type="button" aria-label="Weiter" disabled={i === boards.length - 1} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40" onClick={() => go(1)}>
+          <button type="button" aria-label={t('Next')} disabled={i === boards.length - 1} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40" onClick={() => go(1)}>
             <ChevronRight size={15} />
           </button>
           <button
             type="button"
-            aria-label="Neu starten"
-            title="Neu starten"
+            aria-label={t('Restart')}
+            title={t('Restart')}
             className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15"
             onClick={() => {
               setI(Math.min(Math.max(0, start), boards.length - 1))
@@ -129,7 +130,7 @@ export function DesignPlayer({ boards, start, srcOf, onClose }: { boards: Design
           >
             <RotateCcw size={14} />
           </button>
-          <button type="button" aria-label="Abspielen beenden" className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15" onClick={() => onClose(i)}>
+          <button type="button" aria-label={t('Stop playing')} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15" onClick={() => onClose(i)}>
             <X size={14} />
           </button>
         </div>

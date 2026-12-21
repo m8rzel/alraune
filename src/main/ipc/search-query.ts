@@ -1,7 +1,8 @@
 // Globale Suche (⌘K): Projekte, Thread-Titel, Docs (Titel und Inhalt), Artefakt-Titel über alle aktiven Projekte.
 // Ohne Electron, damit testbar. Nur lesend; ASCII-Begriffe filtert SQL vor, die genaue Prüfung (Groß/Klein, Umlaute) läuft in JS.
 import type { SearchHit, SearchHitKind } from '@shared/api/search'
-import { INBOX_NAME, INBOX_PROJECT_ID } from '@shared/types'
+import { INBOX_PROJECT_ID } from '@shared/types'
+import { t } from '@shared/i18n'
 import { hullIds, listPieces } from '../sync/pieces'
 import { getRepo } from '../context'
 import { displayTitle } from '@shared/notice-text'
@@ -65,9 +66,10 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
   // auch geleerte Hüllen (Stück wieder herausgezogen): nie ein Projekt-Treffer
   const allHulls = hullIds(repo)
   const projects = repo.listProjects()
-  const names = new Map(projects.map((p) => [p.id, p.name]))
+  const inboxName = t('No project')
+  const names = new Map(projects.map((p) => [p.id, p.id === INBOX_PROJECT_ID ? inboxName : p.name]))
   // Einzeln geteilte Stücke: unter dem Namen ihrer Stelle (Projekt bzw. „Ohne Projekt“), die Hülle selbst ist kein Treffer
-  for (const [hull, at] of hulls) if (names.has(hull)) names.set(hull, at === INBOX_PROJECT_ID ? INBOX_NAME : (names.get(at) ?? INBOX_NAME))
+  for (const [hull, at] of hulls) if (names.has(hull)) names.set(hull, at === INBOX_PROJECT_ID ? inboxName : (names.get(at) ?? inboxName))
   const live = (pid: string) => names.has(pid)
   const scored: { hit: SearchHit; score: number }[] = []
   const push = (kind: SearchHitKind, r: Row, score: number, snippet: string | null = null) => {

@@ -1,7 +1,7 @@
 const fs=require('fs');
-// Aufruf: node scripts/gen-brand-icons.cjs <ordner>
-// Im Ordner liegen die per `npm pack` geholten und entpackten Pakete @lobehub/icons-static-svg (als lobe/package)
-// und simple-icons (als si/package). Schreibt src/renderer/src/lib/brand-icons.ts neu.
+// Usage: node scripts/gen-brand-icons.cjs <folder>
+// The folder contains the packages @lobehub/icons-static-svg (as lobe/package) and simple-icons (as si/package),
+// fetched with `npm pack` and unpacked. Rewrites src/renderer/src/lib/brand-icons.ts.
 const path=require('path');const base=process.argv[2]||'.';
 const L=path.join(base,'lobe/package/icons/'), S=path.join(base,'si/package/icons/');
 const si=JSON.parse(fs.readFileSync(path.join(base,'si/package/data/simple-icons.json'),'utf8'));
@@ -21,18 +21,18 @@ const list=[
  ['docker',S+'docker.svg','Docker','simple-icons 16.41.0 (CC0 1.0): docker',siHex('docker'),'mono'],
  ['tailscale',S+'tailscale.svg','Tailscale','simple-icons 16.41.0 (CC0 1.0): tailscale',siHex('tailscale'),'mono'],
 ];
-let out=`// Marken-Symbole der Anbieter (viewBox 0 0 24 24), erzeugt aus den Icon-Paketen, siehe docs/MARKEN.md:
-// @lobehub/icons-static-svg 1.107.0 (MIT) für KI-Anbieter, simple-icons 16.41.0 (CC0 1.0) für GitHub, Docker,
-// Tailscale, OpenRouter. Marken bleiben Eigentum der Anbieter – vor einer Weitergabe der App die
-// Markenrichtlinien prüfen. Nicht von Hand ändern, sondern neu erzeugen.
+let out=`// Vendor brand icons (viewBox 0 0 24 24), generated from the icon packages, see docs/BRANDING.md:
+// @lobehub/icons-static-svg 1.107.0 (MIT) for AI vendors, simple-icons 16.41.0 (CC0 1.0) for GitHub, Docker,
+// Tailscale, OpenRouter. Trademarks remain the property of their owners – check the brand guidelines
+// before distributing the app. Do not edit by hand; regenerate instead.
 
 export interface BrandIcon {
   title: string
-  /** Markenfarbe (für einfarbige Symbole; #000000 = Textfarbe) */
+  /** Brand color (for monochrome icons; #000000 = text color) */
   hex: string
-  /** mono: einfarbig, wird eingefärbt; color: mehrfarbig/mit eigener Farbe, unverändert */
+  /** mono: single color, gets tinted; color: multicolor/own color, unchanged */
   kind: 'mono' | 'color'
-  /** Inneres SVG-Markup (nur path/defs/Verläufe, aus dem Paket, statisch) */
+  /** Inner SVG markup (only path/defs/gradients, from the package, static) */
   inner: string
   source: string
 }

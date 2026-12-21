@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
 import { runRemoteScript, shq } from '../locations/remote'
+import { t } from '@shared/i18n'
 import { adoptFromFile, listWorkdirArtifacts, adoptWorkdirArtifact, sshWorkdir, workdirOrigin, WORKDIR_ARTIFACTS_DIR } from './library'
 
 const MAX_REMOTE_BYTES = 20 * 1024 * 1024
@@ -81,16 +82,16 @@ export async function adoptWorkdirArtifactAny(threadId: string, relPath: string)
   const ssh = sshWorkdir(threadId)
   if (!ssh) return adoptWorkdirArtifact(threadId, relPath)
   const name = basename(relPath)
-  if (join(WORKDIR_ARTIFACTS_DIR, name) !== join(relPath) || !SAFE_NAME.test(name) || name.startsWith('.')) throw new Error('Nur Dateien direkt unter .leitstand/artifacts/')
+  if (join(WORKDIR_ARTIFACTS_DIR, name) !== join(relPath) || !SAFE_NAME.test(name) || name.startsWith('.')) throw new Error(t('Only files directly under .leitstand/artifacts/'))
   const script = [
     `w=${shq(ssh.dir)}; d="$w/.leitstand/artifacts"; f="$d/"${shq(name)}`,
-    '[ ! -L "$w/.leitstand" ] && [ ! -L "$d" ] && [ -f "$f" ] && [ ! -L "$f" ] || { echo "Datei nicht gefunden (Verknüpfungen werden nicht übernommen)" >&2; exit 3; }',
-    `[ "$(wc -c < "$f" | tr -d " ")" -le ${MAX_REMOTE_BYTES} ] || { echo "Datei ist größer als 20 MB" >&2; exit 4; }`,
+    `[ ! -L "$w/.leitstand" ] && [ ! -L "$d" ] && [ -f "$f" ] && [ ! -L "$f" ] || { echo ${shq(t('File not found (links are not imported)'))} >&2; exit 3; }`,
+    `[ "$(wc -c < "$f" | tr -d " ")" -le ${MAX_REMOTE_BYTES} ] || { echo ${shq(t('File is larger than 20 MB'))} >&2; exit 4; }`,
     'base64 < "$f"'
   ].join('\n')
   const r = await runRemoteScript({ kind: 'ssh', host: ssh.host }, script, { timeoutMs: 60000, maxBuffer: Math.ceil(MAX_REMOTE_BYTES * 1.4) })
-  if (!r) throw new Error(`${ssh.host} ist nicht erreichbar`)
-  if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `Holen fehlgeschlagen (Code ${r.code})`)
+  if (!r) throw new Error(t('{host} is not reachable', { host: ssh.host }))
+  if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || t('Fetching failed (code {code})', { code: r.code }))
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-remote-art-'))
   try {
     const file = join(tmp, name)

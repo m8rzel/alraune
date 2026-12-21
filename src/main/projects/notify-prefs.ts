@@ -1,6 +1,7 @@
 // Mitteilungen je Projekt: welche System-Mitteilungen ein Projekt auslöst. Ohne Eintrag gilt alles an.
 import type { ProjectNotifyPrefs } from '@shared/api/project-tools'
 import { getRepo } from '../context'
+import { t } from '@shared/i18n'
 
 const KEY = 'notify.projects'
 export const NOTIFY_DEFAULTS: ProjectNotifyPrefs = { decisions: true, finished: true, failed: true, reminders: true, coordinatorAuto: true }
@@ -22,7 +23,7 @@ export function getNotifyPrefs(projectId: string): ProjectNotifyPrefs {
 }
 
 export function setNotifyPrefs(projectId: string, patch: Partial<ProjectNotifyPrefs>): ProjectNotifyPrefs {
-  if (!getRepo().getProject(projectId)) throw new Error('Projekt nicht gefunden')
+  if (!getRepo().getProject(projectId)) throw new Error(t('Project not found'))
   const next = { ...getNotifyPrefs(projectId) }
   for (const k of Object.keys(NOTIFY_DEFAULTS) as (keyof ProjectNotifyPrefs)[]) if (typeof patch?.[k] === 'boolean') next[k] = patch[k] as boolean
   const map = all()

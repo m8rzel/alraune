@@ -21,13 +21,14 @@ import { IncognitoMessages, IncognitoNote } from '../components/IncognitoChat'
 import { BrandMark } from '../components/BrandMark'
 import { createTag, TAG_TILES } from '../components/composer/Tags'
 import { ArtifactThumbnail } from '../components/hub/ArtifactThumbnail'
+import { t } from '@shared/i18n'
 
-function greeting(): string {
+function greeting(name: string): string {
   const h = new Date().getHours()
-  if (h < 5) return 'Gute Nacht'
-  if (h < 11) return 'Guten Morgen'
-  if (h < 18) return 'Guten Tag'
-  return 'Guten Abend'
+  if (h < 5) return name ? t('Good night, {name}', { name }) : t('Good night')
+  if (h < 11) return name ? t('Good morning, {name}', { name }) : t('Good morning')
+  if (h < 18) return name ? t('Good afternoon, {name}', { name }) : t('Good afternoon')
+  return name ? t('Good evening, {name}', { name }) : t('Good evening')
 }
 
 export function HomeView() {
@@ -138,7 +139,7 @@ export function HomeView() {
     const fixed = target === 'auto' || target === 'coordinator' ? undefined : target
     if (fixed) {
       if (!harness.data) {
-        toast.info('Harnesses werden noch geprüft – gleich nochmal senden')
+        toast.info(t('Harnesses are still being checked – send again in a moment'))
         return false
       }
       const why = harnessBlocked(harness.data?.find((h) => h.id === fixed), quotas.data?.find((q) => q.harness === fixed))
@@ -150,12 +151,12 @@ export function HomeView() {
     // Ohne Projekt: eingebautes „Ohne Projekt“, jeder Chat in einem eigenen Ordner
     const projectId = project?.id ?? (await invoke('inbox.ensure').catch(() => null))?.id
     if (!projectId) {
-      toast.error('Chat konnte nicht angelegt werden')
+      toast.error(t('Couldn’t create the chat'))
       return false
     }
-    const t = await act('threads.start', { projectId, title: '', prompt: text, harness: fixed, model: fixed ? (model ?? undefined) : undefined, fromDraft: true })
-    if (!t) return false
-    s.openThread(projectId, t.id, t.title)
+    const th = await act('threads.start', { projectId, title: '', prompt: text, harness: fixed, model: fixed ? (model ?? undefined) : undefined, fromDraft: true })
+    if (!th) return false
+    s.openThread(projectId, th.id, th.title)
   }
   // Neuer Chat mit fester Harness (ohne Projekt oder im gewählten Projekt): CLI schon starten, während getippt wird
   // (der Main-Prozess prüft, ob es passt; im Projekt nur lokal, mit eigenem Worktree)
@@ -175,10 +176,18 @@ export function HomeView() {
   }, [warmTarget, model, warmProject, incognito])
   const ringHarness = target === 'coordinator' ? (coordinator.data?.harness ?? null) : target === 'auto' ? null : target
   const placeholder = incognito
-    ? `Inkognito-Chat – ${target === 'auto' ? 'Harness automatisch' : `mit ${homeTargetLabel(target)}`}`
+    ? target === 'auto'
+      ? t('Incognito chat – harness picked automatically')
+      : t('Incognito chat – with {harness}', { harness: homeTargetLabel(target) })
     : project && target === 'coordinator'
-      ? `Was steht in ${project.name} an?`
-      : `${project ? `Neuer Thread in ${project.name}` : 'Neuer Chat'} – ${target === 'auto' ? 'Harness wählt das Routing' : `mit ${homeTargetLabel(target)}`}`
+      ? t('What’s next in {project}?', { project: project.name })
+      : project
+        ? target === 'auto'
+          ? t('New thread in {project} – routing picks the harness', { project: project.name })
+          : t('New thread in {project} – with {harness}', { project: project.name, harness: homeTargetLabel(target) })
+        : target === 'auto'
+          ? t('New chat – routing picks the harness')
+          : t('New chat – with {harness}', { harness: homeTargetLabel(target) })
 
   const composer = (
     <Composer
@@ -220,7 +229,7 @@ export function HomeView() {
   )
   const ghost = (
     <IconButton
-      label={incognito ? 'Inkognito-Chat beenden' : 'Inkognito-Chat'}
+      label={incognito ? t('End incognito chat') : t('Incognito chat')}
       aria-pressed={incognito}
       onClick={toggleIncognito}
       className={cx(incognito && 'bg-hover text-ink')}
@@ -236,11 +245,11 @@ export function HomeView() {
         <div className="drag flex h-[48px] flex-none items-center gap-2 border-b border-dashed border-line2 px-4">
           <span className="flex min-w-0 items-center gap-2 text-[14px] text-ink">
             <Ghost size={16} strokeWidth={1.8} aria-hidden />
-            <span className="truncate font-medium">Inkognito-Chat</span>
+            <span className="truncate font-medium">{t('Incognito chat')}</span>
             <span className="label-mono truncate text-xs text-faint">{homeTargetLabel(chat.harness)}</span>
           </span>
           <div className="ml-auto flex items-center gap-1">
-            <IconButton label="Neuer Inkognito-Chat" onClick={endChat}>
+            <IconButton label={t('New incognito chat')} onClick={endChat}>
               <SquarePen size={16} strokeWidth={1.8} />
             </IconButton>
             {ghost}
@@ -261,13 +270,12 @@ export function HomeView() {
         {incognito ? (
           <h1 className="title-40 flex items-center gap-3.5">
             <Ghost size={36} strokeWidth={1.6} className="text-ink" aria-hidden />
-            Inkognito-Chat
+            {t('Incognito chat')}
           </h1>
         ) : (
           <h1 className="title-40 flex items-center gap-3.5">
             <BrandMark size={38} className="text-ink" />
-            {greeting()}
-            {firstName ? `, ${firstName}` : ''}
+            {greeting(firstName)}
           </h1>
         )}
         <div className="flex w-full max-w-[640px] flex-col gap-2">
@@ -277,22 +285,22 @@ export function HomeView() {
           ) : (
             <div className="flex items-center gap-3.5 px-3 text-[13px] text-ink2">
               <Select
-                label="Projekt wählen"
+                label={t('Choose project')}
                 variant="ghost"
                 value={pid}
                 onChange={setPid}
                 width={220}
                 options={[
-                  { value: '', label: 'Ohne Projekt', icon: <MessageSquare size={15} className="text-muted" /> },
+                  { value: '', label: t('No project'), icon: <MessageSquare size={15} className="text-muted" /> },
                   ...active.map((p) => ({ value: p.id, label: p.name, icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={16} /> }))
                 ]}
               />
               <button className="whitespace-nowrap text-muted hover:text-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
-                + Neues Projekt
+                {t('+ New project')}
               </button>
               {!project && (
-                <span className="ml-auto truncate text-muted" title="Chats erscheinen links unter „Chats“ und lassen sich später in ein Projekt verschieben">
-                  Landet links unter „Chats“
+                <span className="ml-auto truncate text-muted" title={t('Chats appear on the left under “Chats” and can be moved into a project later')}>
+                  {t('Ends up on the left under “Chats”')}
                 </span>
               )}
             </div>
@@ -302,9 +310,9 @@ export function HomeView() {
         {!incognito && rows.length > 0 && (
           <div className="mt-[26px] flex w-full max-w-[640px] flex-col gap-2.5">
             <div className="flex px-1.5 text-[13px] text-muted">
-              Neueste Artefakte
+              {t('Latest artifacts')}
               <button className="ml-auto hover:text-ink" onClick={() => s.go('library')}>
-                Alle anzeigen
+                {t('Show all')}
               </button>
             </div>
             <div className="grid grid-cols-3 gap-3">

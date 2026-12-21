@@ -135,7 +135,7 @@ export class MockProvider implements BillingProvider {
   }
 
   private async send(event: BillingEvent): Promise<void> {
-    if (!this.deliver) throw new HttpError(503, 'conflict', 'Attrappe ist nicht verbunden')
+    if (!this.deliver) throw new HttpError(503, 'conflict', 'Mock provider is not connected')
     const signed = this.sign(event)
     await this.deliver(signed.body, signed.signature)
   }
@@ -211,13 +211,13 @@ export class MockProvider implements BillingProvider {
     try {
       e = JSON.parse(rawBody.toString('utf8')) as Record<string, unknown>
     } catch {
-      throw new HttpError(400, 'invalid', 'Webhook ist kein gültiges JSON')
+      throw new HttpError(400, 'invalid', 'Webhook is not valid JSON')
     }
     const types: BillingEvent['type'][] = ['checkout.completed', 'subscription.updated', 'subscription.canceled', 'payment.succeeded', 'payment.failed']
     const statuses: SubscriptionStatus[] = ['active', 'trialing', 'past_due', 'canceled']
     const payment = e.type === 'payment.succeeded' || e.type === 'payment.failed'
     const bad = (): never => {
-      throw new HttpError(400, 'invalid', 'Webhook der Attrappe ist unvollständig')
+      throw new HttpError(400, 'invalid', 'Mock webhook is incomplete')
     }
     if (typeof e.id !== 'string' || !types.includes(e.type as BillingEvent['type'])) bad()
     if (!payment && (typeof e.accountId !== 'string' || !TIERS.includes(e.tier as Tier) || !statuses.includes(e.status as SubscriptionStatus))) bad()

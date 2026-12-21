@@ -3,6 +3,7 @@
 // sie nur, dass lokal eine Fassung entsteht, die nie hinausgeht und beim nächsten Abgleich überschrieben wird.
 // Gesetzt wird die Prüfung einmal in der App (registerShareIpc); Tests mit mehreren Engines setzen keine.
 import type { DocKey } from './collab-local'
+import { t } from '@shared/i18n'
 
 type Check = (projectId: string, doc: DocKey) => 'viewer' | 'commenter' | null
 let check: Check = () => null
@@ -19,13 +20,13 @@ export function artifactRestriction(projectId: string | null | undefined, doc: D
 /** Wirft mit verständlicher Meldung, wenn das Artefakt hier nur gelesen/kommentiert werden darf */
 export function assertArtifactWritable(projectId: string | null | undefined, doc: DocKey): void {
   const r = artifactRestriction(projectId, doc)
-  if (r === 'viewer') throw new Error('Dieses Artefakt darfst du in diesem geteilten Projekt nur lesen')
-  if (r === 'commenter') throw new Error('Dieses Artefakt darfst du in diesem geteilten Projekt nur kommentieren, nicht bearbeiten')
+  if (r === 'viewer') throw new Error(t('You can only view this artifact in this shared project'))
+  if (r === 'commenter') throw new Error(t('You can only comment on this artifact in this shared project, not edit it'))
 }
 
 /** Kommentieren: „Nur lesen“ (am Artefakt oder Leserolle im Projekt) sperrt es, „Nur kommentieren“ nicht */
 export function assertCanComment(projectId: string | null | undefined, doc: DocKey): void {
-  if (artifactRestriction(projectId, doc) === 'viewer') throw new Error('Dieses Artefakt darfst du in diesem geteilten Projekt nur lesen – Kommentieren ist nicht erlaubt')
+  if (artifactRestriction(projectId, doc) === 'viewer') throw new Error(t('You can only view this artifact in this shared project – commenting is not allowed'))
 }
 
 // Wer bin ich in einem Projekt (Konto, nur bei abgeglichenen Projekten) und darf ich fremde Kommentare löschen

@@ -5,6 +5,7 @@ import type { HarnessId, Thread } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import type { Repo } from '../db/repo'
 import { resultFileLines } from '../routing/handover'
+import { t } from '@shared/i18n'
 
 export interface HarnessReadiness {
   ready: boolean
@@ -31,40 +32,40 @@ export const handoffContextKey = (threadId: string) => `handoff.context.${thread
 /** Ergebnis-Dateien des Threads für die Harness nach dem Gerätewechsel (Pfade sind schon aufs Ziel umgeschrieben) */
 export function handoffFilesContext(repo: Repo, t: Thread): string | undefined {
   const files = resultFileLines(repo.listMessages(t.projectId, t.id, 5000))
-  return files.length ? `Ergebnis-Dateien dieses Threads (jetzt auf diesem Gerät, relativ zum Arbeitsordner):\n${files.join('\n')}` : undefined
+  return files.length ? `Result files of this thread (now on this device, relative to the working folder):\n${files.join('\n')}` : undefined
 }
 
 export async function resumeAfterHandoff(deps: ResumeAfterHandoffDeps, threadIds: string[], sourceDevice: string): Promise<ResumeAfterHandoffResult> {
   const out: ResumeAfterHandoffResult = { resumed: [], waiting: [] }
   const readiness = new Map<HarnessId, HarnessReadiness>()
   for (const id of threadIds) {
-    const t = deps.repo.getThread(id)
-    if (!t) continue
-    let r = readiness.get(t.harness)
+    const th = deps.repo.getThread(id)
+    if (!th) continue
+    let r = readiness.get(th.harness)
     if (!r) {
-      r = await deps.harnessReady(t.harness).catch((err: Error) => ({ ready: false, reason: `nicht prüfbar (${err.message})` }))
-      readiness.set(t.harness, r)
+      r = await deps.harnessReady(th.harness).catch((err: Error) => ({ ready: false, reason: t('not checkable ({error})', { error: err.message }) }))
+      readiness.set(th.harness, r)
     }
     if (r.ready) {
       // Ergebnis-Dateien im Arbeitsordner sind mitgewandert (Pfade schon aufs Ziel umgeschrieben): die Harness soll wissen,
       // was es gibt und wo es jetzt liegt
       deps.repo.deleteSetting(handoffContextKey(id)) // alte Liste aus einem früheren Wechsel gilt nicht mehr
-      await deps.resume(id, `Fortgesetzt nach Gerätewechsel von ${sourceDevice}`, handoffFilesContext(deps.repo, t))
+      await deps.resume(id, t('Resumed after device handoff from {device}', { device: sourceDevice }), handoffFilesContext(deps.repo, th))
       out.resumed.push(id)
       continue
     }
     // Wartet: die Liste geht beim ersten Fortsetzen von Hand mit (resumeThread liest und löscht sie)
-    const ctx = handoffFilesContext(deps.repo, t)
+    const ctx = handoffFilesContext(deps.repo, th)
     if (ctx) deps.repo.setSetting(handoffContextKey(id), ctx)
-    const label = HARNESS_LABELS[t.harness] ?? t.harness
-    const u = deps.repo.updateThread(id, { status: 'stopped', stepText: `Wartet auf ${label} (hier ${r.reason})` })
+    const label = HARNESS_LABELS[th.harness] ?? th.harness
+    const u = deps.repo.updateThread(id, { status: 'stopped', stepText: t('Waiting for {harness} ({reason} here)', { harness: label, reason: r.reason }) })
     deps.repo.addMessage({
-      projectId: t.projectId,
+      projectId: th.projectId,
       threadId: id,
       role: 'system',
       kind: 'status',
-      content: `Von ${sourceDevice} übernommen, aber noch nicht fortgesetzt: ${label} ist auf diesem Gerät ${r.reason}. Nach der Anmeldung mit „Fortsetzen“ weitermachen – die Sitzung bleibt erhalten. Oder das Projekt zurückholen.`,
-      meta: { handoffWaiting: true, harness: t.harness }
+      content: t('Taken over from {device} but not resumed yet: {harness} is {reason} on this device. After signing in, continue with “Resume”. The session is kept. Or bring the project back.', { device: sourceDevice, harness: label, reason: r.reason }),
+      meta: { handoffWaiting: true, harness: th.harness }
     })
     deps.notify?.(u)
     out.waiting.push(id)

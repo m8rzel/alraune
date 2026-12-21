@@ -101,7 +101,7 @@ describe('Herunterladen', () => {
     expect(selfContainedHtml(a.id)).toContain('<h1>Titel</h1>')
     await expect(writeDownload(a.id, 'png', join(folder, 'x.png'))).rejects.toThrow(/Format/)
     const other = getRepo().createProject({ name: 'Anderes', path: folder }).id
-    await expect(exportArtifactForTool(other, a.id)).rejects.toThrow(/gibt es in diesem Projekt nicht/)
+    await expect(exportArtifactForTool(other, a.id)).rejects.toThrow(/does not exist in this project/)
   })
 
   it('Ganzes Projekt als ZIP: je Artefakt ein Ordner, gleiche Titel getrennt, README mit Übersicht', () => {

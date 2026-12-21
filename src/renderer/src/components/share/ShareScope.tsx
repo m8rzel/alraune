@@ -12,8 +12,9 @@ import { Select } from '../controls'
 import { Button, Spinner } from '../ui'
 import { useShareAct } from './shareApi'
 import { EXPIRY_OPTIONS, SHARED_OMITTED, expiryDays, localFilesText, otherPeopleCount, projectTeam, shareStatus, type ExpiryChoice } from './shareModel'
+import { t, tn } from '@shared/i18n'
 
-const expiryOptions = EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : `Läuft nach ${o.days === 1 ? 'einem Tag' : `${o.days} Tagen`} ab` }))
+const expiryOptions = () => EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : tn(o.days ?? 0, 'Expires after 1 day', 'Expires after {count} days') }))
 
 /**
  * Kopf des Dialogs: zuerst der Stand („Geteilt mit Organisation …“ oder „Nicht geteilt“), darunter klein,
@@ -43,15 +44,15 @@ export function ScopeNote({ share, org, fromThread, piece = null }: { share: Pro
           <span className="text-[12.5px] leading-relaxed text-text2">
             {piece
               ? status.shared
-                ? `Sie sehen nur ${piece} – nichts sonst von dir.`
-                : `Geteilt wird nur ${piece} – mit eigenem Schlüssel, nichts sonst.`
+                ? t('They only see {piece} – nothing else of yours.', { piece })
+                : t('Only {piece} is shared – with its own key, nothing else.', { piece })
               : status.detail}
             {piece
               ? ''
               : fromThread
                 ? status.shared
-                  ? ' Nicht nur dieser Thread.'
-                  : ' Teilen gibt das ganze Projekt mit allen Threads frei, nicht nur diesen Thread.'
+                  ? ` ${t('Not just this thread.')}`
+                  : ` ${t('Sharing opens up the whole project with all threads, not just this thread.')}`
                 : ''}
           </span>
         </div>
@@ -60,7 +61,7 @@ export function ScopeNote({ share, org, fromThread, piece = null }: { share: Pro
         <Info size={13} className="mt-0.5 flex-none" />
         <span>
           {notice ? `${notice} ` : ''}
-          {SHARED_OMITTED}
+          {t(SHARED_OMITTED)}
         </span>
       </span>
     </div>
@@ -76,14 +77,16 @@ export function ThreadCopy({ projectId, threadId, onCreated }: { projectId: stri
   const notice = localFilesText(files.data, 'link')
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line2 p-3.5">
-      <h3 className="m-0 text-[13px] font-medium text-muted">Als Kopie teilen</h3>
+      <h3 className="m-0 text-[13px] font-medium text-muted">{t('Share as a copy')}</h3>
       <span className="text-[12.5px] leading-relaxed text-muted">
-        Ein Link nur mit diesem Thread – die anderen Threads des Projekts sind nicht dabei. Er zeigt den Stand von jetzt; wer die Adresse hat, kann ihn ohne Konto im Browser
-        lesen oder in {PRODUCT_NAME} als eigenes Projekt übernehmen („Mit mir geteilt“ → „Aus Link übernehmen“). Die Kopie ist danach unabhängig vom Original.
+        {t(
+          'A link with only this thread – the project’s other threads are not included. It shows the current state; anyone with the address can read it in a browser without an account or take it over in {product} as their own project (“Shared with me” → “Import from link”). The copy is then independent of the original.',
+          { product: PRODUCT_NAME }
+        )}
       </span>
       {notice && <span className="text-[12.5px] leading-relaxed text-text2">{notice}</span>}
       <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
-        <Select label="Ablauf des Links" value={expiry} onChange={setExpiry} options={expiryOptions} className="@[480px]:max-w-[240px]" />
+        <Select label={t('Link expiry')} value={expiry} onChange={setExpiry} options={expiryOptions()} className="@[480px]:max-w-[240px]" />
         <Button
           disabled={busy}
           className="self-start @[480px]:self-auto"
@@ -92,11 +95,11 @@ export function ThreadCopy({ projectId, threadId, onCreated }: { projectId: stri
             const r = await call('share.linkCreate', projectId, expiryDays(expiry), threadId)
             setBusy(false)
             if (!r) return
-            if (r.url) void navigator.clipboard.writeText(r.url).then(() => toast.success('Link nur mit diesem Thread angelegt und kopiert'))
+            if (r.url) void navigator.clipboard.writeText(r.url).then(() => toast.success(t('Link with only this thread created and copied')))
             onCreated()
           }}
         >
-          {busy ? <Spinner /> : <Copy size={14} />} Link nur mit diesem Thread
+          {busy ? <Spinner /> : <Copy size={14} />} {t('Link with only this thread')}
         </Button>
       </div>
     </div>

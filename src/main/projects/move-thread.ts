@@ -25,6 +25,7 @@ import { isInbox, scratchDir, scratchEntryCount } from '../threads/inbox'
 import { prepareWorkdir } from '../threads/worktree'
 import { isHull } from '../sync/pieces'
 import { closeThreadPty } from '../threads/pty'
+import { t, tn } from '@shared/i18n'
 
 const RUNNING = new Set(['running', 'queued'])
 
@@ -42,14 +43,14 @@ export function worktreeRoot(projectId: string, threadId: string): string {
 
 /** Gründe, die unabhängig vom Ziel gelten (Lauf, Karte, Ort, Sperre). null = verschiebbar. */
 export function threadBlocker(thread: Thread, source: Project): string | null {
-  if (isThreadActive(thread.id) || RUNNING.has(thread.status)) return 'Der Thread arbeitet gerade – erst stoppen oder fertig werden lassen.'
+  if (isThreadActive(thread.id) || RUNNING.has(thread.status)) return t('The thread is working right now – stop it or let it finish first.')
   const open = getRepo()
     .listThreadDecisions(thread.id)
     .some((d) => d.status === 'open')
-  if (open) return 'Der Thread wartet auf eine Karte – erst beantworten.'
-  if ((source.location ?? 'local') !== 'local') return 'Verschieben geht bisher nur bei lokalen Projekten.'
-  if (source.lockedByDevice) return `Das Projekt läuft gerade auf ${source.lockedByDevice}.`
-  if (thread.lockedByDevice) return `Der Chat läuft gerade auf ${thread.lockedByDevice} – erst zurückholen.`
+  if (open) return t('The thread is waiting on a card – answer it first.')
+  if ((source.location ?? 'local') !== 'local') return t('Moving only works for local projects so far.')
+  if (source.lockedByDevice) return t('The project is running on {device} right now.', { device: source.lockedByDevice })
+  if (thread.lockedByDevice) return t('The chat is running on {device} right now – bring it back first.', { device: thread.lockedByDevice })
   return null
 }
 
@@ -71,56 +72,56 @@ async function commonDir(cwd: string): Promise<string | null> {
 
 /** Prüft ein Ziel und plant den Umzug. Wirft mit deutscher Begründung, wenn es nicht geht. */
 export async function planMove(thread: Thread, source: Project, target: Project): Promise<Plan> {
-  if (target.id === source.id) throw new Error('Der Thread ist schon in diesem Projekt.')
-  if (target.archived) throw new Error('Zielprojekt ist archiviert.')
-  if ((target.location ?? 'local') !== 'local') throw new Error('Zielprojekt ist nicht lokal.')
-  if (target.lockedByDevice) throw new Error(`Zielprojekt läuft gerade auf ${target.lockedByDevice}.`)
-  if (!existsSync(target.path)) throw new Error('Ordner des Zielprojekts fehlt.')
+  if (target.id === source.id) throw new Error(t('The thread is already in this project.'))
+  if (target.archived) throw new Error(t('The target project is archived.'))
+  if ((target.location ?? 'local') !== 'local') throw new Error(t('The target project is not local.'))
+  if (target.lockedByDevice) throw new Error(t('The target project is running on {device} right now.', { device: target.lockedByDevice }))
+  if (!existsSync(target.path)) throw new Error(t('The target project folder is missing.'))
   const top = await git(target.path, ['rev-parse', '--show-toplevel'])
-  if (!top.ok) throw new Error('Zielprojekt ist kein Git-Repo.')
+  if (!top.ok) throw new Error(t('The target project is not a Git repo.'))
   const targetTop = top.out.trim()
   // Ohne ersten Commit lässt sich im Ziel kein eigener Worktree anlegen – dann nicht verschieben
-  if (!(await git(target.path, ['rev-parse', '--verify', '-q', 'HEAD'])).ok) throw new Error('Zielprojekt hat noch keinen Commit – dort kann kein eigener Worktree entstehen.')
+  if (!(await git(target.path, ['rev-parse', '--verify', '-q', 'HEAD'])).ok) throw new Error(t('The target project has no commit yet – no worktree can be created there.'))
 
   const root = worktreeRoot(source.id, thread.id)
   const hasOwn = existsSync(join(root, '.git'))
   if (!hasOwn) {
     // Chat ohne Projekt: Dateien im Scratch-Ordner wandern nicht mit (kein Git) – ehrlich sagen, wo sie bleiben
     const n = isInbox(source.id) ? scratchEntryCount(thread.id) : 0
-    if (n) return { mode: 'plain', note: `Im Zielprojekt wird ein neuer Worktree angelegt. ${n} ${n === 1 ? 'Datei bleibt' : 'Dateien bleiben'} im Chat-Ordner ${scratchDir(thread.id)}.` }
-    return { mode: 'plain', note: 'Kein eigener Worktree – im Zielprojekt wird sofort ein neuer angelegt.' }
+    if (n) return { mode: 'plain', note: tn(n, 'A new worktree is created in the target project. {count} file stays in the chat folder {path}.', 'A new worktree is created in the target project. {count} files stay in the chat folder {path}.', { path: scratchDir(thread.id) }) }
+    return { mode: 'plain', note: t('No worktree of its own – a new one is created in the target project right away.') }
   }
 
   const [srcCommon, dstCommon] = await Promise.all([commonDir(root), commonDir(targetTop)])
-  if (!srcCommon) throw new Error('Der Worktree des Threads ist kein gültiger Git-Worktree – bitte erst verwerfen.')
+  if (!srcCommon) throw new Error(t('The thread’s worktree is not a valid Git worktree – please discard it first.'))
   if (srcCommon === dstCommon) {
     const to = worktreeRoot(target.id, thread.id)
-    if (existsSync(to)) throw new Error(`Im Zielprojekt gibt es schon einen Ordner ${to}.`)
+    if (existsSync(to)) throw new Error(t('The target project already has a folder {path}.', { path: to }))
     const sub = relative(real(targetTop), real(target.path))
-    return { mode: 'same-repo', note: 'Gleiches Repo – Worktree und Branch wandern mit.', from: root, to, cwd: sub ? join(to, sub) : to, repoTop: targetTop }
+    return { mode: 'same-repo', note: t('Same repo – worktree and branch move along.'), from: root, to, cwd: sub ? join(to, sub) : to, repoTop: targetTop }
   }
 
   // Anderes Repo: nichts darf verloren gehen
   const status = await git(root, ['status', '--porcelain', '--untracked-files=all'])
-  if (!status.ok) throw new Error('Zustand des Worktrees ließ sich nicht prüfen.')
+  if (!status.ok) throw new Error(t('Could not check the state of the worktree.'))
   const dirty = status.out.split('\n').filter((l) => l.trim()).length
-  if (dirty) throw new Error(`Der Worktree hat ${dirty} ungesicherte ${dirty === 1 ? 'Änderung' : 'Änderungen'} im Repo von „${source.name}“ – erst übernehmen, als PR sichern oder verwerfen.`)
+  if (dirty) throw new Error(tn(dirty, 'The worktree has {count} unsaved change in the repo of “{project}” – merge it, save it as a PR or discard it first.', 'The worktree has {count} unsaved changes in the repo of “{project}” – merge them, save them as a PR or discard them first.', { project: source.name }))
   if (thread.branch) {
     const srcHead = await git(source.path, ['rev-parse', 'HEAD'])
     const ahead = srcHead.ok ? await git(root, ['rev-list', '--count', `${srcHead.out.trim()}..HEAD`]) : null
     const n = ahead?.ok ? Number(ahead.out.trim()) : NaN
-    if (!Number.isFinite(n)) throw new Error('Commits des Thread-Branches ließen sich nicht prüfen.')
-    if (n > 0) throw new Error(`Der Branch ${thread.branch} hat ${n} eigene ${n === 1 ? 'Commit' : 'Commits'} im Repo von „${source.name}“ – erst übernehmen oder als PR sichern.`)
+    if (!Number.isFinite(n)) throw new Error(t('Could not check the commits of the thread branch.'))
+    if (n > 0) throw new Error(tn(n, 'Branch {branch} has {count} commit of its own in the repo of “{project}” – merge it or save it as a PR first.', 'Branch {branch} has {count} commits of its own in the repo of “{project}” – merge them or save them as a PR first.', { branch: thread.branch, project: source.name }))
   }
-  return { mode: 'other-repo', note: 'Anderes Repo, keine offenen Änderungen – der alte Worktree bleibt liegen (Speicher → verwaist), im Ziel wird sofort ein neuer angelegt.' }
+  return { mode: 'other-repo', note: t('Different repo, no open changes – the old worktree stays (Storage → orphaned), a new one is created in the target right away.') }
 }
 
 export async function moveTargets(threadId: string): Promise<ThreadMoveTarget[]> {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
-  if (!thread) throw new Error('Thread nicht gefunden')
+  if (!thread) throw new Error(t('Thread not found'))
   const source = repo.getProject(thread.projectId)
-  if (!source) throw new Error('Projekt nicht gefunden')
+  if (!source) throw new Error(t('Project not found'))
   const general = threadBlocker(thread, source)
   const out: ThreadMoveTarget[] = []
   for (const p of repo.listProjects(false)) {
@@ -159,17 +160,17 @@ function moveRows(threadId: string, targetId: string, patch: { worktreePath: str
 export async function moveThread(threadId: string, targetProjectId: string): Promise<ThreadMoveResult> {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
-  if (!thread) throw new Error('Thread nicht gefunden')
+  if (!thread) throw new Error(t('Thread not found'))
   const source = repo.getProject(thread.projectId)
   const target = repo.getProject(targetProjectId)
-  if (!source) throw new Error('Projekt nicht gefunden')
-  if (!target) throw new Error('Zielprojekt nicht gefunden')
-  if (isInbox(target.id)) throw new Error('In „Ohne Projekt“ lässt sich nichts verschieben – Chats entstehen dort neu.')
-  if (isHull(repo, target.id)) throw new Error('Zielprojekt nicht gefunden')
+  if (!source) throw new Error(t('Project not found'))
+  if (!target) throw new Error(t('Target project not found'))
+  if (isInbox(target.id)) throw new Error(t('Nothing can be moved into “No project” – chats are started there fresh.'))
+  if (isHull(repo, target.id)) throw new Error(t('Target project not found'))
   const blocker = threadBlocker(thread, source)
   if (blocker) throw new Error(blocker)
   // Ab hier startet kein Lauf mehr (sendToThread/resumeThread prüfen die Sperre); ein zweites Verschieben wird abgewiesen
-  if (isThreadMovingLocal.has(threadId)) throw new Error('Der Thread wird schon verschoben.')
+  if (isThreadMovingLocal.has(threadId)) throw new Error(t('The thread is already being moved.'))
   isThreadMovingLocal.add(threadId)
   setThreadMoving(threadId, true)
   try {
@@ -185,7 +186,7 @@ const isThreadMovingLocal = new Set<string>()
 /** Nach dem Setzen der Sperre erneut prüfen – zwischen Dialog und Klick kann ein Lauf gestartet sein. */
 function recheck(threadId: string, source: Project): Thread {
   const fresh = getRepo().getThread(threadId)
-  if (!fresh || fresh.projectId !== source.id) throw new Error('Der Thread wurde inzwischen verändert – bitte neu öffnen.')
+  if (!fresh || fresh.projectId !== source.id) throw new Error(t('The thread has changed in the meantime – please reopen it.'))
   const b = threadBlocker(fresh, source)
   if (b) throw new Error(b)
   return fresh
@@ -204,20 +205,20 @@ async function moveThreadLocked(threadId: string, source: Project, target: Proje
   if (plan.mode === 'same-repo') {
     mkdirSync(join(getCtx().dataDir, 'worktrees', target.id), { recursive: true })
     const mv = await git(plan.repoTop!, ['worktree', 'move', plan.from!, plan.to!])
-    if (!mv.ok) throw new Error(`Worktree ließ sich nicht verschieben: ${mv.err.split('\n')[0]}`)
+    if (!mv.ok) throw new Error(t('Could not move the worktree: {error}', { error: mv.err.split('\n')[0] }))
     patch = { worktreePath: plan.cwd!, branch: thread.branch }
-    notes.push(`Worktree nach ${plan.to} verschoben, Branch ${thread.branch ?? '–'} bleibt`)
+    notes.push(t('Worktree moved to {path}, branch {branch} stays', { path: plan.to, branch: thread.branch ?? '–' }))
   } else {
-    if (plan.mode === 'other-repo') notes.push(`Alter Worktree bleibt im Repo von „${source.name}“ liegen (verwaist, im Speicher aufräumbar)`)
-    if (thread.branch) notes.push(`Branch ${thread.branch} bleibt im Quell-Repo`)
+    if (plan.mode === 'other-repo') notes.push(t('The old worktree stays in the repo of “{project}” (orphaned, can be cleaned up in Storage)', { project: source.name }))
+    if (thread.branch) notes.push(t('Branch {branch} stays in the source repo', { branch: thread.branch }))
     // Gleich im Ziel einen eigenen Worktree anlegen – sonst liefe der nächste Lauf direkt im Projektordner des Ziels
     const wd = await prepareWorkdir({ projectPath: target.path, dataDir: getCtx().dataDir, projectId: target.id, threadId: thread.id, title: thread.title, location: target.location })
     // Nie still im Projektordner des Ziels arbeiten
-    if (wd.kind === 'project') throw new Error(`Im Zielprojekt ließ sich kein eigener Worktree anlegen: ${wd.note}`)
+    if (wd.kind === 'project') throw new Error(t('Could not create a worktree in the target project: {reason}', { reason: wd.note }))
     patch = { worktreePath: wd.path, branch: wd.branch }
-    notes.push(`Neuer Worktree im Ziel (Branch ${wd.branch ?? '–'})`)
+    notes.push(t('New worktree in the target (branch {branch})', { branch: wd.branch ?? '–' }))
   }
-  if (thread.sessionId) notes.push('Harness-Sitzung neu (Verlauf geht als Zusammenfassung mit)')
+  if (thread.sessionId) notes.push(t('New harness session (the history comes along as a summary)'))
 
   try {
     moveRows(thread.id, target.id, patch)
@@ -226,8 +227,8 @@ async function moveThreadLocked(threadId: string, source: Project, target: Proje
     if (plan.mode === 'same-repo') {
       const back = await git(plan.repoTop!, ['worktree', 'move', plan.to!, plan.from!])
       if (!back.ok) {
-        console.error('[move-thread] Worktree ließ sich nicht zurückverschieben:', back.err)
-        throw new Error(`Verschieben gescheitert; der Worktree liegt jetzt unter ${plan.to} und ließ sich nicht zurückholen.`)
+        console.error('[move-thread] could not move the worktree back:', back.err)
+        throw new Error(t('Moving failed; the worktree is now at {path} and could not be moved back.', { path: plan.to }))
       }
     }
     throw err
@@ -238,8 +239,8 @@ async function moveThreadLocked(threadId: string, source: Project, target: Proje
 
   // Statuszeilen in beiden Projekt-Chats
   for (const [pid, text] of [
-    [source.id, `Thread „${thread.title}“ nach „${target.name}“ verschoben.`],
-    [target.id, `Thread „${thread.title}“ aus „${source.name}“ hierher verschoben${notes.length ? ': ' + notes.join(', ') : ''}.`]
+    [source.id, t('Thread “{title}” moved to “{project}”.', { title: thread.title, project: target.name })],
+    [target.id, notes.length ? t('Thread “{title}” moved here from “{project}”: {notes}.', { title: thread.title, project: source.name, notes: notes.join(', ') }) : t('Thread “{title}” moved here from “{project}”.', { title: thread.title, project: source.name })]
   ] as const) {
     const message = repo.addMessage({ projectId: pid, threadId: null, role: 'system', kind: 'status', content: text, meta: { threadId: thread.id, threadTitle: thread.title, event: 'thread.moved', toProjectId: target.id } })
     emitUi({ type: 'message.created', projectId: pid, threadId: null, message })
@@ -260,17 +261,17 @@ async function moveThreadLocked(threadId: string, source: Project, target: Proje
 export function moveLooseThread(threadId: string, targetProjectId: string): void {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
-  if (!thread) throw new Error('Chat nicht gefunden')
+  if (!thread) throw new Error(t('Chat not found'))
   const source = repo.getProject(thread.projectId)
-  if (!source || !repo.getProject(targetProjectId)) throw new Error('Projekt nicht gefunden')
+  if (!source || !repo.getProject(targetProjectId)) throw new Error(t('Project not found'))
   // Ziel: „Ohne Projekt“ oder die eigene Hülle genau dieses Chats (die zählt erst als „ohne Projekt“, wenn er darin liegt)
   const ownHull = !!repo.db.prepare("SELECT 1 FROM share_pieces WHERE project_id = ? AND kind = 'thread' AND item_id = ?").get(targetProjectId, threadId)
-  if (!isInbox(source.id) || !(ownHull || isInbox(targetProjectId))) throw new Error('Einzeln teilen geht nur bei Chats ohne Projekt.')
-  if (thread.worktreePath && !real(thread.worktreePath).startsWith(real(scratchDir(thread.id)))) throw new Error('Der Chat arbeitet in einem eigenen Ordner außerhalb seines Chat-Ordners – so lässt er sich nicht einzeln teilen.')
+  if (!isInbox(source.id) || !(ownHull || isInbox(targetProjectId))) throw new Error(t('Sharing on its own only works for chats without a project.'))
+  if (thread.worktreePath && !real(thread.worktreePath).startsWith(real(scratchDir(thread.id)))) throw new Error(t('The chat works in its own folder outside its chat folder – so it cannot be shared on its own.'))
   if (source.id === targetProjectId) return
   const blocker = threadBlocker(thread, source)
   if (blocker) throw new Error(blocker)
-  if (isThreadMovingLocal.has(threadId)) throw new Error('Der Thread wird schon verschoben.')
+  if (isThreadMovingLocal.has(threadId)) throw new Error(t('The thread is already being moved.'))
   const db = repo.db
   db.transaction(() => {
     db.prepare('UPDATE threads SET project_id = ? WHERE id = ?').run(targetProjectId, threadId)

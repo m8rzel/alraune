@@ -1,4 +1,4 @@
-// Dateiformat von „Nur Speicher“ (docs/KRYPTO.md, Abschnitt „Nur Speicher“). Alles, was im Speicher liegt, ist
+// Dateiformat von „Nur Speicher“ (docs/CRYPTO.md, Abschnitt „Nur Speicher“). Alles, was im Speicher liegt, ist
 // verschlüsselt (Speicher-Schlüssel, aus dem Personen-Schlüssel abgeleitet) oder enthält nur Zufallskennungen,
 // Nummern und Prüfwerte. Jedes Gerät schreibt nur in seinen eigenen Ordner:
 //

@@ -1,5 +1,9 @@
 // Konto-Seiten (/konto): ohne Framework und ohne Build. Alles, was vom Server kommt, landet als Text im DOM (nie als HTML).
 // Jede Anfrage trägt X-Alraune-Web: 1 – ohne diesen Kopf nimmt der Server die Browser-Sitzung nicht an (CSRF-Schutz).
+// Texts: English source with t()/tn() from i18n.js (German for browsers set to German).
+import { localeTag, localizeDocument, t, tn } from './i18n.js'
+
+localizeDocument()
 
 const app = document.getElementById('app')
 const who = document.getElementById('who')
@@ -17,28 +21,26 @@ function h(tag, attrs, ...children) {
   return el
 }
 const status = (text, error = false) => h('p', { class: error ? 'status error' : 'status', role: error ? 'alert' : 'status' }, text)
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–')
+const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(localeTag(), { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–')
 /** „1. Januar 2027 um 11:00“ (Ortszeit des Browsers) */
 const fmtDateTime = (iso) =>
-  new Date(iso).toLocaleString('de-DE', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  new Date(iso).toLocaleString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const fmtBytes = (n) => {
-  if (n === null || n === undefined) return 'unbegrenzt'
+  if (n === null || n === undefined) return t('unlimited')
   // wie in der App (shareModel.formatBytes): Zehnerpotenzen
-  const u = ['Byte', 'KB', 'MB', 'GB', 'TB']
+  const u = [t('bytes'), 'KB', 'MB', 'GB', 'TB']
   let i = 0
   let v = n
   while (v >= 1000 && i < u.length - 1) {
     v /= 1000
     i++
   }
-  return `${i === 0 ? Math.round(v) : v.toLocaleString('de-DE', { maximumFractionDigits: v < 10 ? 1 : 0 })} ${u[i]}`
+  return `${i === 0 ? Math.round(v) : v.toLocaleString(localeTag(), { maximumFractionDigits: v < 10 ? 1 : 0 })} ${u[i]}`
 }
-const fmtLimit = (v) => (v === null || v === undefined ? 'unbegrenzt' : String(v))
-/** 1 Bereich, 2 Bereiche */
-const count = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const fmtLimit = (v) => (v === null || v === undefined ? t('unlimited') : String(v))
 const money = (amount, currency) => {
   try {
-    return new Intl.NumberFormat('de-DE', { style: 'currency', currency: (currency || 'EUR').toUpperCase() }).format(amount)
+    return new Intl.NumberFormat(localeTag(), { style: 'currency', currency: (currency || 'EUR').toUpperCase() }).format(amount)
   } catch {
     return `${amount} ${currency}`
   }
@@ -46,7 +48,7 @@ const money = (amount, currency) => {
 
 class ApiError extends Error {
   constructor(status, body) {
-    super(body?.error || `Fehler ${status}`)
+    super(body?.error || t('Error {status}', { status }))
     this.status = status
     this.body = body
   }
@@ -88,7 +90,7 @@ async function run(btn, out, fn) {
     const msg = await fn()
     if (typeof msg === 'string') out.textContent = msg
   } catch (e) {
-    out.textContent = e instanceof Error ? e.message : 'Fehler'
+    out.textContent = e instanceof Error ? e.message : t('Error')
     out.className = 'status error'
   } finally {
     btn.disabled = false
@@ -109,19 +111,19 @@ const hasPasskeys = () => typeof window.PublicKeyCredential === 'function' && !!
 
 // ---------- Anmelden ----------
 function loginView(message) {
-  who.textContent = 'Konto'
+  who.textContent = t('Account')
   const email = h('input', { type: 'email', id: 'email', name: 'email', autocomplete: 'email webauthn', required: true, placeholder: 'name@example.org' })
   const out = h('p', { class: 'status' })
-  const send = h('button', { type: 'submit' }, 'Anmeldelink schicken')
-  const form = h('form', { class: 'form' }, h('label', { for: 'email' }, 'E-Mail-Adresse'), email, send, out)
+  const send = h('button', { type: 'submit' }, t('Send sign-in link'))
+  const form = h('form', { class: 'form' }, h('label', { for: 'email' }, t('Email address')), email, send, out)
   form.addEventListener('submit', (e) => {
     e.preventDefault()
     void run(send, out, async () => {
       await api('POST', '/v1/web/auth/email', { email: email.value.trim() })
-      form.replaceChildren(status(`Wenn es für ${email.value.trim()} ein Konto gibt oder geben darf, ist ein Anmeldelink unterwegs. Er gilt 15 Minuten und nur einmal.`))
+      form.replaceChildren(status(t('If an account exists or may be created for {email}, a sign-in link is on its way. It is valid for 15 minutes and can only be used once.', { email: email.value.trim() })))
     })
   })
-  const pk = action('Mit Passkey anmelden', async () => {
+  const pk = action(t('Sign in with passkey'), async () => {
     await passkeyLogin()
     await start()
   }, { class: 'secondary' })
@@ -129,11 +131,11 @@ function loginView(message) {
     h(
       'section',
       { class: 'notice' },
-      h('h1', {}, 'Konto'),
-      h('p', { class: 'meta' }, 'Abo, Rechnungen, Organisation, Passkeys, Export und Löschen.'),
+      h('h1', {}, t('Account')),
+      h('p', { class: 'meta' }, t('Subscription, invoices, organization, passkeys, export and deletion.')),
       message ? status(message, true) : null,
       form,
-      hasPasskeys() ? [h('p', { class: 'or' }, 'oder'), h('div', { class: 'row' }, pk.btn, pk.out)] : null,
+      hasPasskeys() ? [h('p', { class: 'or' }, t('or')), h('div', { class: 'row' }, pk.btn, pk.out)] : null,
     ),
   )
 }
@@ -144,7 +146,7 @@ async function passkeyLogin() {
   const cred = await navigator.credentials.get({
     publicKey: { challenge: toBuf(pk.challenge), rpId: pk.rpId, timeout: pk.timeout, userVerification: pk.userVerification, allowCredentials: [] },
   })
-  if (!cred) throw new Error('Abgebrochen')
+  if (!cred) throw new Error(t('Canceled'))
   const r = cred.response
   await api('POST', '/v1/web/passkey/login/verify', {
     challengeId: o.challengeId,
@@ -162,19 +164,19 @@ async function passkeyLogin() {
 
 // ---------- Bereiche der Seite ----------
 const SECTIONS = [
-  ['abo', 'Abo'],
-  ['rechnungen', 'Rechnungen'],
-  ['organisation', 'Organisation'],
+  ['abo', 'Subscription'],
+  ['rechnungen', 'Invoices'],
+  ['organisation', 'Organization'],
   ['passkeys', 'Passkeys'],
-  ['export', 'Daten exportieren'],
-  ['loeschen', 'Konto löschen'],
+  ['export', 'Export data'],
+  ['loeschen', 'Delete account'],
 ]
 let session = null
 /** einmalige Meldung über dem nächsten Bereich (z. B. nach „Löschen zurücknehmen“) */
 let flash = null
 
 function pageHead() {
-  const logout = action('Abmelden', async () => {
+  const logout = action(t('Sign out'), async () => {
     await api('POST', '/v1/web/auth/logout', {})
     session = null
     loginView()
@@ -183,7 +185,7 @@ function pageHead() {
 }
 
 function shell(current, ...content) {
-  const nav = h('ul', { class: 'tabs', role: 'list' }, ...SECTIONS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, 'aria-current': id === current ? 'page' : null }, label))))
+  const nav = h('ul', { class: 'tabs', role: 'list' }, ...SECTIONS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, 'aria-current': id === current ? 'page' : null }, t(label)))))
   const note = flash ? h('p', { class: 'hint ok-text', role: 'status' }, flash) : null
   flash = null
   app.replaceChildren(...[pageHead(), nav, note, ...content].filter(Boolean))
@@ -192,10 +194,10 @@ function shell(current, ...content) {
 // Konto zum Löschen vorgemerkt: nur Datum, „Löschen zurücknehmen“ und Export – Abo und Organisation sind gesperrt
 function pendingView() {
   const at = fmtDateTime(session.deletion.deleteAt)
-  const restore = action('Löschen zurücknehmen', async () => {
+  const restore = action(t('Cancel deletion'), async () => {
     await api('POST', '/v1/web/account/restore', {})
     session = await api('GET', '/v1/web/session')
-    flash = 'Löschen zurückgenommen – dein Konto ist wieder freigegeben. Die App gleicht beim nächsten Start oder Abgleich wieder ab.'
+    flash = t('Deletion canceled – your account is unlocked again. The app syncs again on its next start or sync.')
     history.replaceState(null, '', '/konto')
     render()
   })
@@ -204,93 +206,93 @@ function pendingView() {
     h(
       'section',
       { class: 'card danger', id: 'vorgemerkt' },
-      h('p', { class: 'pill warn' }, 'Zum Löschen vorgemerkt'),
-      h('h2', {}, `Wird am ${at} gelöscht`),
-      h('p', {}, 'Dann löscht der Server dein Konto und alles, was er dazu speichert – endgültig.'),
+      h('p', { class: 'pill warn' }, t('Scheduled for deletion')),
+      h('h2', {}, t('Will be deleted on {date}', { date: at })),
+      h('p', {}, t('Then the server deletes your account and everything it stores for it – permanently.')),
       h(
         'p',
         { class: 'meta' },
-        'Bis dahin ist das Konto gesperrt: Die App gleicht nichts ab, Abo und Organisation lassen sich nicht ändern. Geteilte Projekte sehen die anderen Mitglieder weiter. Die Daten auf deinen Geräten bleiben unberührt.',
+        t('Until then the account is locked: the app does not sync, and subscription and organization cannot be changed. Other members still see shared projects. The data on your devices stays untouched.'),
       ),
       h('div', { class: 'row' }, restore.btn, restore.out),
     ),
     h(
       'section',
       { class: 'card', id: 'export' },
-      h('h2', {}, 'Vorher sichern'),
-      h('p', {}, 'Alles, was der Server zu deinem Konto speichert, als ZIP (verschlüsselt wie auf dem Server).'),
-      h('a', { class: 'button secondary', href: '/v1/web/account/export', download: '' }, 'ZIP herunterladen'),
+      h('h2', {}, t('Back up first')),
+      h('p', {}, t('Everything the server stores for your account, as a ZIP (encrypted as on the server).')),
+      h('a', { class: 'button secondary', href: '/v1/web/account/export', download: '' }, t('Download ZIP')),
     ),
   )
 }
 
 async function sectionAbo() {
-  const card = h('section', { class: 'card', id: 'abo' }, h('h2', {}, 'Abo'), status('Wird geladen …'))
+  const card = h('section', { class: 'card', id: 'abo' }, h('h2', {}, t('Subscription')), status(t('Loading …')))
   shell('abo', card)
   let b
   try {
     b = await api('GET', '/v1/billing')
   } catch (e) {
-    card.replaceChildren(h('h2', {}, 'Abo'), status(e.message, true))
+    card.replaceChildren(h('h2', {}, t('Subscription')), status(e.message, true))
     return
   }
   const current = b.plans.find((p) => p.tier === b.tier)
-  const statusText = { active: 'aktiv', trialing: 'Testphase', past_due: 'Zahlung offen', canceled: 'gekündigt', none: 'kein Abo' }[b.status] ?? b.status
+  const statusText = STATUS[b.status] ? t(STATUS[b.status]) : b.status
   const meter = (used, limit) => h('div', { class: 'meter' }, h('span', { style: null, 'data-pct': limit ? Math.min(100, Math.round((used / limit) * 100)) : 0 }))
   const usage = h(
     'div',
     { class: 'usage' },
-    h('div', {}, h('div', {}, `Speicher: ${fmtBytes(b.usage.storageBytes)} von ${fmtBytes(b.limits.storageBytes)}`), meter(b.usage.storageBytes, b.limits.storageBytes)),
-    h('div', {}, h('div', {}, `Geräte: ${b.usage.devices} von ${fmtLimit(b.limits.devices)}`), meter(b.usage.devices, b.limits.devices)),
-    h('div', {}, h('div', {}, `Links: ${b.usage.links} von ${fmtLimit(b.limits.links)}`), meter(b.usage.links, b.limits.links)),
+    h('div', {}, h('div', {}, t('Storage: {used} of {limit}', { used: fmtBytes(b.usage.storageBytes), limit: fmtBytes(b.limits.storageBytes) })), meter(b.usage.storageBytes, b.limits.storageBytes)),
+    h('div', {}, h('div', {}, t('Devices: {used} of {limit}', { used: b.usage.devices, limit: fmtLimit(b.limits.devices) })), meter(b.usage.devices, b.limits.devices)),
+    h('div', {}, h('div', {}, t('Links: {used} of {limit}', { used: b.usage.links, limit: fmtLimit(b.limits.links) })), meter(b.usage.links, b.limits.links)),
   )
   const children = [
-    h('h2', {}, 'Abo'),
+    h('h2', {}, t('Subscription')),
     h(
       'p',
       {},
-      'Stufe ',
+      `${t('Plan')} `,
       h('b', {}, current?.name ?? b.tier),
       ' ',
       h('span', { class: `pill ${b.status === 'active' || b.status === 'trialing' ? 'ok' : b.status === 'past_due' ? 'warn' : ''}` }, statusText),
-      b.renewsAt ? h('span', { class: 'meta' }, ` · verlängert sich am ${fmtDate(b.renewsAt)}`) : null,
+      b.renewsAt ? h('span', { class: 'meta' }, ` · ${t('renews on {date}', { date: fmtDate(b.renewsAt) })}`) : null,
     ),
     usage,
   ]
   if (!b.hosted) {
-    children.push(h('p', { class: 'hint' }, 'Dieser Server ist selbst gehostet und bietet kein Abo an – es gibt keine Grenzen.'))
+    children.push(h('p', { class: 'hint' }, t('This server is self-hosted and does not offer subscriptions – there are no limits.')))
   } else {
     if (b.status !== 'none' && b.status !== 'canceled') {
-      const portal = action('Abo verwalten oder kündigen', async () => {
+      const portal = action(t('Manage or cancel subscription'), async () => {
         const r = await api('POST', '/v1/billing/portal', {})
         location.assign(r.url)
       }, { class: 'secondary' })
       children.push(h('div', { class: 'row' }, portal.btn, portal.out))
     }
-    if (b.provider === 'mock') children.push(h('p', { class: 'hint' }, 'Testbetrieb: Zahlungen laufen über eine Attrappe, es fließt kein Geld.'))
+    if (b.provider === 'mock') children.push(h('p', { class: 'hint' }, t('Test mode: payments go through a mock provider, no money is charged.')))
     const plans = h('div', { class: 'plans' })
     for (const p of b.plans) {
       const isCurrent = p.tier === b.tier
-      const price = p.priceMonthly === null ? 'auf Anfrage' : p.priceMonthly === 0 ? 'kostenlos' : `${money(p.priceMonthly, p.currency)} / Monat`
+      const price = p.priceMonthly === null ? t('on request') : p.priceMonthly === 0 ? t('free') : t('{price} / month', { price: money(p.priceMonthly, p.currency) })
       const box = h(
         'div',
         { class: isCurrent ? 'plan current' : 'plan' },
         h('b', {}, p.name),
         h('span', { class: 'price' }, price),
-        p.priceYearly ? h('span', { class: 'meta' }, `oder ${money(p.priceYearly, p.currency)} / Jahr`) : null,
+        p.priceYearly ? h('span', { class: 'meta' }, t('or {price} / year', { price: money(p.priceYearly, p.currency) })) : null,
         h(
           'ul',
           {},
-          h('li', {}, `Speicher: ${fmtBytes(p.limits.storageBytes)}`),
-          h('li', {}, `Geräte: ${fmtLimit(p.limits.devices)}`),
-          h('li', {}, `Links: ${fmtLimit(p.limits.links)}`),
-          p.limits.orgs ? h('li', {}, `Organisationen${p.limits.seats ? ` bis ${p.limits.seats} Plätze` : ''}`) : null,
+          h('li', {}, t('Storage: {value}', { value: fmtBytes(p.limits.storageBytes) })),
+          h('li', {}, t('Devices: {value}', { value: fmtLimit(p.limits.devices) })),
+          h('li', {}, t('Links: {value}', { value: fmtLimit(p.limits.links) })),
+          p.limits.orgs ? h('li', {}, p.limits.seats ? t('Organizations up to {seats} seats', { seats: p.limits.seats }) : t('Organizations')) : null,
         ),
       )
-      if (isCurrent) box.append(h('span', { class: 'pill ok' }, 'gebucht'))
+      if (isCurrent) box.append(h('span', { class: 'pill ok' }, t('subscribed')))
       else if (p.tier !== 'free' && p.priceMonthly !== null) {
         const buy = (interval) =>
-          action(interval === 'year' ? 'Jährlich' : 'Monatlich', async () => {
+          action(interval === 'year' ? t('Yearly') : t('Monthly'), async () => {
             const r = await api('POST', '/v1/billing/checkout', { tier: p.tier, interval })
             location.assign(r.url)
           }, { class: interval === 'year' ? 'secondary' : undefined })
@@ -300,7 +302,7 @@ async function sectionAbo() {
       }
       plans.append(box)
     }
-    children.push(h('h2', { class: 'or' }, 'Stufen'), plans)
+    children.push(h('h2', { class: 'or' }, t('Plans')), plans)
   }
   card.replaceChildren(...children)
   // Breite der Balken ohne Inline-Style (CSP style-src 'self'): über die CSSOM-Eigenschaft
@@ -308,7 +310,7 @@ async function sectionAbo() {
 }
 
 async function sectionInvoices() {
-  const card = h('section', { class: 'card', id: 'rechnungen' }, h('h2', {}, 'Rechnungen'), status('Wird geladen …'))
+  const card = h('section', { class: 'card', id: 'rechnungen' }, h('h2', {}, t('Invoices')), status(t('Loading …')))
   shell('rechnungen', card)
   let list
   try {
@@ -316,10 +318,10 @@ async function sectionInvoices() {
     list = Array.isArray(r) ? r : []
   } catch (e) {
     if (e.status === 404) {
-      card.replaceChildren(h('h2', {}, 'Rechnungen'), h('p', { class: 'meta' }, 'Rechnungen erscheinen hier, sobald die Zahlungsanbindung sie liefert. Bis dahin findest du sie unter „Abo verwalten“.'))
+      card.replaceChildren(h('h2', {}, t('Invoices')), h('p', { class: 'meta' }, t('Invoices appear here once the payment integration provides them. Until then you can find them under “Manage or cancel subscription”.')))
       return
     }
-    card.replaceChildren(h('h2', {}, 'Rechnungen'), status(e.message, true))
+    card.replaceChildren(h('h2', {}, t('Invoices')), status(e.message, true))
     return
   }
   const safeUrl = (u) => {
@@ -331,9 +333,9 @@ async function sectionInvoices() {
     }
   }
   card.replaceChildren(
-    h('h2', {}, 'Rechnungen'),
+    h('h2', {}, t('Invoices')),
     list.length === 0
-      ? h('p', { class: 'meta' }, 'Noch keine Rechnungen.')
+      ? h('p', { class: 'meta' }, t('No invoices yet.'))
       : h(
           'ul',
           { class: 'list' },
@@ -345,33 +347,35 @@ async function sectionInvoices() {
               h('span', { class: 'grow' }, `${fmtDate(i.createdAt)} · ${i.number ?? i.id}`),
               // InvoiceWire: Betrag in Cent
               h('span', {}, typeof i.amount === 'number' ? money(i.amount / 100, i.currency) : ''),
-              h('span', { class: `pill ${i.status === 'paid' ? 'ok' : ''}` }, INVOICE_STATUS[i.status] ?? ''),
-              url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Rechnung') : null,
+              h('span', { class: `pill ${i.status === 'paid' ? 'ok' : ''}` }, INVOICE_STATUS[i.status] ? t(INVOICE_STATUS[i.status]) : ''),
+              url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, t('Invoice')) : null,
             )
           }),
         ),
   )
 }
 
-const INVOICE_STATUS = { paid: 'bezahlt', open: 'offen', failed: 'fehlgeschlagen', void: 'storniert' }
-
-const ROLE = { owner: 'Besitzer', admin: 'Admin', member: 'Mitglied' }
+// English source texts; translated with t() where they are shown
+const STATUS = { active: 'active', trialing: 'trial', past_due: 'payment due', canceled: 'canceled', none: 'no subscription' }
+const INVOICE_STATUS = { paid: 'paid', open: 'open', failed: 'failed', void: 'void' }
+const ROLE = { owner: 'Owner', admin: 'Admin', member: 'Member' }
+const roleText = (role) => (ROLE[role] ? t(ROLE[role]) : role)
 
 async function sectionOrgs() {
-  const card = h('section', { class: 'card', id: 'organisation' }, h('h2', {}, 'Organisation und Sitze'), status('Wird geladen …'))
+  const card = h('section', { class: 'card', id: 'organisation' }, h('h2', {}, t('Organization and seats')), status(t('Loading …')))
   shell('organisation', card)
   let orgs
   try {
     orgs = await api('GET', '/v1/orgs')
   } catch (e) {
-    card.replaceChildren(h('h2', {}, 'Organisation und Sitze'), status(e.message, true))
+    card.replaceChildren(h('h2', {}, t('Organization and seats')), status(e.message, true))
     return
   }
   const children = [
-    h('h2', {}, 'Organisation und Sitze'),
-    h('p', { class: 'meta' }, 'Namen von Organisationen und Teams sind verschlüsselt und nur in der App lesbar. Anlegen und Schlüssel verteilen geht in der App.'),
+    h('h2', {}, t('Organization and seats')),
+    h('p', { class: 'meta' }, t('Names of organizations and teams are encrypted and only readable in the app. Creating them and distributing keys happens in the app.')),
   ]
-  if (orgs.length === 0) children.push(h('p', {}, 'Du bist in keiner Organisation.'))
+  if (orgs.length === 0) children.push(h('p', {}, t('You are not in any organization.')))
   for (const o of orgs) {
     let d
     try {
@@ -380,20 +384,20 @@ async function sectionOrgs() {
       children.push(status(e.message, true))
       continue
     }
-    const seats = d.seats.limit === null ? `${d.seats.used} Plätze belegt` : `${d.seats.used} von ${d.seats.limit} Plätzen belegt`
+    const seats = d.seats.limit === null ? t('{used} seats taken', { used: d.seats.used }) : t('{used} of {limit} seats taken', { used: d.seats.used, limit: d.seats.limit })
     const box = h(
       'div',
       { class: 'card' },
-      h('div', { class: 'row' }, h('b', { class: 'grow' }, 'Organisation ', h('span', { class: 'mono' }, o.id.slice(0, 8))), h('span', { class: 'pill' }, ROLE[o.role] ?? o.role), h('span', { class: 'pill' }, o.tier)),
+      h('div', { class: 'row' }, h('b', { class: 'grow' }, `${t('Organization')} `, h('span', { class: 'mono' }, o.id.slice(0, 8))), h('span', { class: 'pill' }, roleText(o.role)), h('span', { class: 'pill' }, o.tier)),
       h('p', { class: 'meta' }, seats),
-      h('ul', { class: 'list' }, ...d.members.filter((m) => m.email).map((m) => h('li', {}, h('span', { class: 'grow' }, m.email), h('span', { class: 'pill' }, ROLE[m.role] ?? m.role), m.awaitingKeys ? h('span', { class: 'pill warn' }, 'wartet auf Schlüssel') : null))),
+      h('ul', { class: 'list' }, ...d.members.filter((m) => m.email).map((m) => h('li', {}, h('span', { class: 'grow' }, m.email), h('span', { class: 'pill' }, roleText(m.role)), m.awaitingKeys ? h('span', { class: 'pill warn' }, t('waiting for keys')) : null))),
     )
     if (d.invites.length) {
-      box.append(h('p', { class: 'meta' }, 'Offene Einladungen'), h('ul', { class: 'list' }, ...d.invites.map((i) => h('li', {}, h('span', { class: 'grow' }, i.email), h('span', { class: 'meta' }, `bis ${fmtDate(i.expiresAt)}`)))))
+      box.append(h('p', { class: 'meta' }, t('Pending invitations')), h('ul', { class: 'list' }, ...d.invites.map((i) => h('li', {}, h('span', { class: 'grow' }, i.email), h('span', { class: 'meta' }, t('until {date}', { date: fmtDate(i.expiresAt) }))))))
     }
     if (o.role === 'owner' || o.role === 'admin') {
-      const email = h('input', { type: 'email', required: true, placeholder: 'name@example.org', 'aria-label': 'E-Mail-Adresse für die Einladung' })
-      const send = h('button', { type: 'submit' }, 'Einladen')
+      const email = h('input', { type: 'email', required: true, placeholder: 'name@example.org', 'aria-label': t('Email address for the invitation') })
+      const send = h('button', { type: 'submit' }, t('Invite'))
       const out = h('span', { class: 'status' })
       const form = h('form', { class: 'row' }, h('span', { class: 'grow' }, email), send, out)
       form.addEventListener('submit', (e) => {
@@ -411,7 +415,7 @@ async function sectionOrgs() {
 }
 
 async function sectionPasskeys() {
-  const card = h('section', { class: 'card', id: 'passkeys' }, h('h2', {}, 'Passkeys'), status('Wird geladen …'))
+  const card = h('section', { class: 'card', id: 'passkeys' }, h('h2', {}, 'Passkeys'), status(t('Loading …')))
   shell('passkeys', card)
   let list
   try {
@@ -420,7 +424,7 @@ async function sectionPasskeys() {
     card.replaceChildren(h('h2', {}, 'Passkeys'), status(e.message, true))
     return
   }
-  const add = action('Passkey hinzufügen', async () => {
+  const add = action(t('Add passkey'), async () => {
     const o = await api('POST', '/v1/web/passkeys/options', {})
     const pk = o.publicKey
     const cred = await navigator.credentials.create({
@@ -431,7 +435,7 @@ async function sectionPasskeys() {
         excludeCredentials: pk.excludeCredentials.map((c) => ({ ...c, id: toBuf(c.id) })),
       },
     })
-    if (!cred) throw new Error('Abgebrochen')
+    if (!cred) throw new Error(t('Canceled'))
     await api('POST', '/v1/web/passkeys', {
       challengeId: o.challengeId,
       name: name.value.trim() || 'Passkey',
@@ -446,28 +450,28 @@ async function sectionPasskeys() {
     })
     void sectionPasskeys()
   })
-  const name = h('input', { type: 'text', maxlength: 60, placeholder: 'Name, z. B. „MacBook“', 'aria-label': 'Name des Passkeys' })
+  const name = h('input', { type: 'text', maxlength: 60, placeholder: t('Name, e.g. “MacBook”'), 'aria-label': t('Passkey name') })
   card.replaceChildren(
     h('h2', {}, 'Passkeys'),
-    h('p', { class: 'meta' }, 'Mit einem Passkey meldest du dich hier ohne E-Mail an – per Fingerabdruck, Gesicht oder Geräte-PIN.'),
+    h('p', { class: 'meta' }, t('With a passkey you sign in here without email – using your fingerprint, face or device PIN.')),
     list.length === 0
-      ? h('p', {}, 'Noch kein Passkey.')
+      ? h('p', {}, t('No passkey yet.'))
       : h(
           'ul',
           { class: 'list' },
           ...list.map((p) => {
-            const del = action('Entfernen', async () => {
+            const del = action(t('Remove'), async () => {
               await api('DELETE', `/v1/web/passkeys/${encodeURIComponent(p.id)}`)
               void sectionPasskeys()
             }, { class: 'secondary' })
-            return h('li', {}, h('span', { class: 'grow' }, p.name), h('span', { class: 'meta' }, `angelegt ${fmtDate(p.createdAt)} · ${p.lastUsedAt ? `zuletzt ${fmtDate(p.lastUsedAt)}` : 'noch nicht benutzt'}`), del.btn, del.out)
+            return h('li', {}, h('span', { class: 'grow' }, p.name), h('span', { class: 'meta' }, `${t('created {date}', { date: fmtDate(p.createdAt) })} · ${p.lastUsedAt ? t('last used {date}', { date: fmtDate(p.lastUsedAt) }) : t('not used yet')}`), del.btn, del.out)
           }),
         ),
     !session.passkeys
-      ? h('p', { class: 'hint' }, 'Passkeys brauchen PUBLIC_URL in der Server-Konfiguration.')
+      ? h('p', { class: 'hint' }, t('Passkeys require PUBLIC_URL in the server configuration.'))
       : hasPasskeys()
         ? h('div', { class: 'form' }, name, h('div', { class: 'row' }, add.btn, add.out))
-        : h('p', { class: 'hint' }, 'Dieser Browser unterstützt keine Passkeys.'),
+        : h('p', { class: 'hint' }, t('This browser does not support passkeys.')),
   )
 }
 
@@ -477,51 +481,60 @@ function sectionExport() {
     h(
       'section',
       { class: 'card', id: 'export' },
-      h('h2', {}, 'Daten exportieren'),
-      h('p', {}, 'Lädt alles, was der Server zu deinem Konto speichert, als ZIP: Konto, Geräte, Bereiche, Objekte, alle Einträge und Dateien.'),
+      h('h2', {}, t('Export data')),
+      h('p', {}, t('Downloads everything the server stores for your account as a ZIP: account, devices, spaces, objects, all entries and files.')),
       h(
         'p',
         { class: 'hint' },
-        'Ehrlich gesagt: Inhalte liegen auf dem Server nur verschlüsselt. Der Export enthält deshalb Chiffrat – lesbar wird es nur mit deinen Schlüsseln. Einen Export im Klartext macht die App.',
+        t('To be honest: content is stored on the server only in encrypted form. The export therefore contains ciphertext – it only becomes readable with your keys. The app creates a plain-text export.'),
       ),
-      h('a', { class: 'button', href: '/v1/web/account/export', download: '' }, 'ZIP herunterladen'),
+      h('a', { class: 'button', href: '/v1/web/account/export', download: '' }, t('Download ZIP')),
     ),
   )
 }
 
 async function sectionDelete() {
-  const card = h('section', { class: 'card danger', id: 'loeschen' }, h('h2', {}, 'Konto löschen'), status('Wird geladen …'))
+  const card = h('section', { class: 'card danger', id: 'loeschen' }, h('h2', {}, t('Delete account')), status(t('Loading …')))
   shell('loeschen', card)
   let p
   try {
     p = await api('GET', '/v1/web/account/deletion')
   } catch (e) {
-    card.replaceChildren(h('h2', {}, 'Konto löschen'), status(e.message, true))
+    card.replaceChildren(h('h2', {}, t('Delete account')), status(e.message, true))
     return
   }
   const grace = p.graceDays > 0
   const children = [
-    h('h2', {}, 'Konto löschen'),
+    h('h2', {}, t('Delete account')),
     h(
       'p',
       {},
-      grace ? `Löscht dein Konto und alle Server-Daten nach ${count(p.graceDays, 'Tag', 'Tagen')} Karenzzeit: ` : 'Löscht dein Konto und alle Server-Daten sofort: ',
-      `${[count(p.deleteSpaces, 'eigener Bereich samt Einträgen und Dateien', 'eigene Bereiche samt Einträgen und Dateien'), count(p.devices, 'Gerät', 'Geräte'), p.passkeys ? count(p.passkeys, 'Passkey', 'Passkeys') : null, 'alle Sitzungen und Links'].filter(Boolean).join(', ')}. `,
-      p.leaveSpaces ? `Aus ${count(p.leaveSpaces, 'geteiltem Bereich', 'geteilten Bereichen')} trittst du aus – die anderen behalten ihn. ` : '',
-      p.deleteOrgs ? `${count(p.deleteOrgs, 'Organisation', 'Organisationen')} ohne weitere Mitglieder ${p.deleteOrgs === 1 ? 'verschwindet' : 'verschwinden'} mit. ` : '',
+      grace
+        ? t('Deletes your account and all server data after a grace period of {days}: ', { days: tn(p.graceDays, '{count} day', '{count} days') })
+        : t('Deletes your account and all server data immediately: '),
+      `${[
+        tn(p.deleteSpaces, '{count} own space with its entries and files', '{count} own spaces with their entries and files'),
+        tn(p.devices, '{count} device', '{count} devices'),
+        p.passkeys ? tn(p.passkeys, '{count} passkey', '{count} passkeys') : null,
+        t('all sessions and links'),
+      ]
+        .filter(Boolean)
+        .join(', ')}. `,
+      p.leaveSpaces ? tn(p.leaveSpaces, 'You leave {count} shared space – the others keep it. ', 'You leave {count} shared spaces – the others keep them. ') : '',
+      p.deleteOrgs ? tn(p.deleteOrgs, '{count} organization without other members is deleted too. ', '{count} organizations without other members are deleted too. ') : '',
     ),
     grace
       ? h(
           'p',
           { class: 'hint' },
-          `Bis dahin ist das Konto gesperrt – die App gleicht nichts mehr ab. Du bekommst eine Mail mit dem Datum. Zurücknehmen kannst du es bis zum Ablauf hier auf den Konto-Seiten (anmelden per E-Mail-Link oder Passkey).`,
+          t('Until then the account is locked – the app no longer syncs. You will get an email with the date. You can undo this here on the account pages until then (sign in with an email link or passkey).'),
         )
       : null,
-    h('p', { class: 'meta' }, 'Projekt- und Organisationsnamen sind verschlüsselt – hier steht deshalb nur eine Kennung. Die Daten auf deinen Geräten bleiben unberührt. Sicherungen des Servers rotieren; dort ist das Konto nach Ablauf ihrer Aufbewahrung verschwunden.'),
+    h('p', { class: 'meta' }, t('Project and organization names are encrypted – so only an ID is shown here. The data on your devices stays untouched. Server backups rotate; the account disappears from them once their retention period ends.')),
   ]
   if (p.blockers.length) {
     children.push(
-      h('p', { class: 'status error' }, 'Vorher noch erledigen:'),
+      h('p', { class: 'status error' }, t('To do first:')),
       h(
         'ul',
         { class: 'list' },
@@ -530,25 +543,35 @@ async function sectionDelete() {
             'li',
             {},
             b.kind === 'subscription'
-              ? 'Laufendes Abo kündigen (unter „Abo“ → „Abo verwalten“).'
+              ? t('Cancel the active subscription (under “Subscription” → “Manage or cancel subscription”).')
               : b.kind === 'org'
-                ? `Organisation (Kennung ${b.id.slice(0, 8)}…): Du bist der einzige Besitzer, dazu ${count(b.others, 'weiteres Mitglied', 'weitere Mitglieder')}. Übergib die Besitzerrolle in der App unter Einstellungen → Organisation.`
-                : `Geteiltes Projekt (Kennung ${b.id.slice(0, 8)}…): Du bist der einzige Besitzer, dazu ${count(b.others, 'weiteres Mitglied', 'weitere Mitglieder')}. Übergib es in der App im Teilen-Dialog oder entferne die Mitglieder.`,
+                ? tn(
+                    b.others,
+                    'Organization (ID {id}…): you are the only owner, and there is {count} other member. Hand over ownership in the app under Settings → Organization.',
+                    'Organization (ID {id}…): you are the only owner, and there are {count} other members. Hand over ownership in the app under Settings → Organization.',
+                    { id: b.id.slice(0, 8) },
+                  )
+                : tn(
+                    b.others,
+                    'Shared project (ID {id}…): you are the only owner, and there is {count} other member. Hand it over in the app in the share dialog or remove the members.',
+                    'Shared project (ID {id}…): you are the only owner, and there are {count} other members. Hand it over in the app in the share dialog or remove the members.',
+                    { id: b.id.slice(0, 8) },
+                  ),
           ),
         ),
       ),
     )
   } else if (Date.parse(p.freshUntil) < Date.now()) {
-    const again = action('Abmelden und neu anmelden', async () => {
+    const again = action(t('Sign out and sign in again'), async () => {
       await api('POST', '/v1/web/auth/logout', {})
-      loginView('Zum Löschen bitte frisch anmelden.')
+      loginView(t('Please sign in again to delete your account.'))
     }, { class: 'secondary' })
-    children.push(h('p', { class: 'hint' }, 'Zur Sicherheit muss deine Anmeldung jünger als 30 Minuten sein.'), again.btn)
+    children.push(h('p', { class: 'hint' }, t('For security, your sign-in must be less than 30 minutes old.')), again.btn)
   } else {
     const confirm = h('input', { type: 'email', id: 'confirm', autocomplete: 'off', required: true })
-    const del = h('button', { type: 'submit', class: 'danger' }, grace ? `Konto zum Löschen vormerken` : 'Konto endgültig löschen')
+    const del = h('button', { type: 'submit', class: 'danger' }, grace ? t('Schedule account for deletion') : t('Delete account permanently'))
     const out = h('p', { class: 'status' })
-    const form = h('form', { class: 'form' }, h('label', { for: 'confirm' }, `Zur Bestätigung „${p.email}“ eintippen`), confirm, del, out)
+    const form = h('form', { class: 'form' }, h('label', { for: 'confirm' }, t('Type “{email}” to confirm', { email: p.email })), confirm, del, out)
     form.addEventListener('submit', (e) => {
       e.preventDefault()
       void run(del, out, async () => {
@@ -559,8 +582,8 @@ async function sectionDelete() {
           return render()
         }
         session = null
-        who.textContent = 'Konto'
-        app.replaceChildren(h('section', { class: 'notice' }, h('h1', {}, 'Konto gelöscht'), h('p', {}, 'Dein Konto und die Server-Daten sind gelöscht. Du kannst das Fenster schließen.')))
+        who.textContent = t('Account')
+        app.replaceChildren(h('section', { class: 'notice' }, h('h1', {}, t('Account deleted')), h('p', {}, t('Your account and the server data have been deleted. You can close this window.'))))
       })
     })
     children.push(form)
@@ -586,7 +609,7 @@ async function start() {
     app.replaceChildren(status(e.message, true))
     return
   }
-  who.textContent = 'Angemeldet'
+  who.textContent = t('Signed in')
   render()
 }
 

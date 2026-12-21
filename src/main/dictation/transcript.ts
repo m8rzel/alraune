@@ -3,6 +3,8 @@
 // und der Helfer startet nach dem Ende einer Erkennungsaufgabe eine neue (task zählt hoch). Beides darf nie Text
 // verlieren: Was abgeschlossen ist, wandert in den festen Teil; das Neue wird dahinter angehängt.
 
+import { localeTag } from '@shared/i18n'
+
 const norm = (s: string) =>
   s
     .toLowerCase()
@@ -41,7 +43,7 @@ export function joinSegments(fixed: string, next: string): string {
   const b = next.trim()
   if (!a) return b
   if (!b) return a
-  const capital = /[.!?…]$/.test(a) ? b.charAt(0).toLocaleUpperCase('de-DE') + b.slice(1) : b
+  const capital = /[.!?…]$/.test(a) ? b.charAt(0).toLocaleUpperCase(localeTag()) + b.slice(1) : b
   return `${a} ${capital}`
 }
 

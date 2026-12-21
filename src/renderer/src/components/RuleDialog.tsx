@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '@shared/i18n'
 import type { HarnessId, RoutingRule } from '@shared/types'
 import { HARNESS_LABELS, TASK_KINDS, TASK_KIND_LABELS } from '@shared/types'
 import { act, useApi } from '../lib/api'
@@ -46,7 +47,7 @@ export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?
     })
     setBusy(false)
     if (res) {
-      toast.success(rule ? 'Regel gespeichert' : 'Regel angelegt')
+      toast.success(rule ? t('Rule saved') : t('Rule created'))
       onSaved?.(res)
       onClose()
     }
@@ -55,51 +56,51 @@ export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?
   const isCustom = !(TASK_KINDS as readonly string[]).includes(taskKind)
   return (
     <Modal
-      title={rule ? 'Regel bearbeiten' : 'Neue Regel'}
+      title={rule ? t('Edit rule') : t('New rule')}
       onClose={onClose}
       width={520}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={busy} onClick={save}>
-            Speichern
+            {t('Save')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4 pt-2">
         <div className="flex gap-3">
-          <Field label="Wofür">
+          <Field label={t('For what')}>
             <Select
-              label="Aufgabenart"
+              label={t('Task type')}
               value={isCustom ? '__custom' : taskKind}
               onChange={(v) => setTaskKind(v === '__custom' ? '' : v)}
-              options={[...TASK_KINDS.map((k) => ({ value: k as string, label: TASK_KIND_LABELS[k] })), { value: '__custom', label: 'Eigene Aufgabenart …' }]}
+              options={[...TASK_KINDS.map((k) => ({ value: k as string, label: t(TASK_KIND_LABELS[k]) })), { value: '__custom', label: t('Custom task type …') }]}
             />
           </Field>
           {isCustom && (
-            <Field label="Aufgabenart">
-              <input className={inputCls} value={taskKind} onChange={(e) => setTaskKind(e.target.value)} placeholder="z. B. bilder" />
+            <Field label={t('Task type')}>
+              <input className={inputCls} value={taskKind} onChange={(e) => setTaskKind(e.target.value)} placeholder={t('e.g. images')} />
             </Field>
           )}
         </div>
-        <Field label="Bezeichnung" hint="Erscheint in der Begründung, z. B. „Daten auf dem MacBook“.">
-          <input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="optional" />
+        <Field label={t('Label')} hint={t('Appears in the reasoning, e.g. “Data on the MacBook”.')}>
+          <input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t('optional')} />
         </Field>
-        <Field label="Stichwörter" hint="Kommagetrennt. Leer = gilt für die ganze Aufgabenart.">
-          <input className={inputCls} value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="z. B. excel, zahlen" />
+        <Field label={t('Keywords')} hint={t('Comma-separated. Empty = applies to the whole task type.')}>
+          <input className={inputCls} value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder={t('e.g. excel, numbers')} />
         </Field>
-        <Field label="Womit">
+        <Field label={t('With what')}>
           <HarnessChoice value={harness} onChange={(v) => setHarness(v as HarnessId)} list={harnessList.data} allowUnavailable />
         </Field>
         <div className="flex gap-3">
-          <Field label="Modell">
-            <input className={inputCls} value={model} onChange={(e) => setModel(e.target.value)} placeholder="Standard der Harness" />
+          <Field label={t('Model')}>
+            <input className={inputCls} value={model} onChange={(e) => setModel(e.target.value)} placeholder={t('Harness default')} />
           </Field>
         </div>
-        <Field label="Ausweich-Reihenfolge" hint="In der Reihenfolge des Anklickens.">
+        <Field label={t('Fallback order')} hint={t('In the order you click them.')}>
           <div className="flex flex-wrap gap-1.5">
             {HARNESSES.filter((h) => h !== harness).map((h) => {
               const idx = fallback.indexOf(h)
@@ -119,16 +120,16 @@ export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?
           </div>
         </Field>
         <div className="flex items-end gap-3">
-          <Field label="Gültigkeit">
+          <Field label={t('Scope')}>
             <Select
-              label="Gilt für"
+              label={t('Applies to')}
               value={projectId ?? ''}
               onChange={(v) => setProjectId(v || null)}
-              options={[{ value: '', label: 'Alle Projekte' }, ...s.projects.map((p) => ({ value: p.id, label: `Nur ${p.name}` }))]}
+              options={[{ value: '', label: t('All projects') }, ...s.projects.map((p) => ({ value: p.id, label: t('Only {project}', { project: p.name }) }))]}
             />
           </Field>
           <label className="flex h-9 flex-none items-center gap-2 text-[13px]">
-            <Switch checked={enabled} onChange={setEnabled} label="Regel aktiv" /> Aktiv
+            <Switch checked={enabled} onChange={setEnabled} label={t('Rule active')} /> {t('Active', undefined, 'rule')}
           </label>
         </div>
       </div>

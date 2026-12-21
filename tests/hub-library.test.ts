@@ -182,9 +182,9 @@ describe('Artefakte unabhängig von der Harness', () => {
     expect(updateArtifactForTool({ projectId, threadId }, a.id, { html: '<h1>2</h1>', note: 'neu' }).version).toBe(2)
     expect(readArtifactForTool(projectId, a.id)).toContain('<h1>2</h1>')
     const other = getRepo().createProject({ name: 'Anderes', path: '/tmp' }).id
-    expect(() => readArtifactForTool(other, a.id)).toThrow(/gibt es in diesem Projekt nicht/)
-    expect(() => updateArtifactForTool({ projectId: other, threadId: null }, a.id, { html: 'x' })).toThrow(/gibt es in diesem Projekt nicht/)
-    expect(() => updateArtifactForTool({ projectId, threadId }, a.id, {})).toThrow(/html oder markdown/)
+    expect(() => readArtifactForTool(other, a.id)).toThrow(/does not exist in this project/)
+    expect(() => updateArtifactForTool({ projectId: other, threadId: null }, a.id, { html: 'x' })).toThrow(/does not exist in this project/)
+    expect(() => updateArtifactForTool({ projectId, threadId }, a.id, {})).toThrow(/html or markdown/)
   })
 
   it('übernimmt Dateien aus .leitstand/artifacts/ des Arbeitsordners, gleiche Datei → neue Version', () => {
@@ -222,7 +222,7 @@ describe('Artefakte unabhängig von der Harness', () => {
     const st = getRepo().createThread({ projectId: sshProject, title: 'Fern', harness: 'grok', status: 'review' })
     getRepo().updateThread(st.id, { worktreePath: wt })
     expect(listWorkdirArtifacts(st.id)).toEqual([])
-    expect(() => adoptWorkdirArtifact(st.id, f.relPath)).toThrow(/SSH-Ziel/)
+    expect(() => adoptWorkdirArtifact(st.id, f.relPath)).toThrow(/SSH target/)
     // Verknüpfung auf eine Datei außerhalb: weder angeboten noch übernommen
     writeFileSync(join(wt, 'geheim.txt'), 'geheim')
     symlinkSync(join(wt, 'geheim.txt'), join(wt, '.leitstand', 'artifacts', 'link.txt'))

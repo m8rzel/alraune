@@ -11,6 +11,7 @@ import { Chip, IconButton } from '../../components/ui'
 import { invoke } from '../../lib/api'
 import { cx, relTime, STATUS_CHIP } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { t } from '@shared/i18n'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -22,7 +23,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 export function ThreadDetails({
-  thread: t,
+  thread: th,
   inbox,
   routing,
   cost,
@@ -55,59 +56,59 @@ export function ThreadDetails({
   /** Über dem Verlauf statt daneben (schmales Seitenpanel im Projekt) */
   overlay?: boolean
 }) {
-  const chip = STATUS_CHIP[t.status]
-  const reveal = () => t.worktreePath && void invoke('ui.revealPath', t.worktreePath).then((ok) => !ok && toast.error('Ordner nicht gefunden'))
+  const chip = STATUS_CHIP[th.status]
+  const reveal = () => th.worktreePath && void invoke('ui.revealPath', th.worktreePath).then((ok) => !ok && toast.error(t('Folder not found')))
   const views: ['terminal' | 'changes', string, React.ReactNode][] = [
     ['terminal', 'Terminal', <TerminalSquare key="t" size={14} />],
-    ...(inbox ? [] : ([['changes', 'Änderungen', <FileDiff key="c" size={14} />]] as ['changes', string, React.ReactNode][]))
+    ...(inbox ? [] : ([['changes', 'Changes', <FileDiff key="c" size={14} />]] as ['changes', string, React.ReactNode][]))
   ]
   return (
-    <aside aria-label="Details zum Thread" className={cx('flex w-[300px] flex-none flex-col overflow-y-auto border-l border-line-soft bg-surface', overlay && 'absolute inset-y-0 right-0 z-20 shadow-xl')}>
+    <aside aria-label={t('Thread details')} className={cx('flex w-[300px] flex-none flex-col overflow-y-auto border-l border-line-soft bg-surface', overlay && 'absolute inset-y-0 right-0 z-20 shadow-xl')}>
       <div className="flex items-center justify-between px-4 pt-3 pb-1">
-        <span className="text-[13px] font-medium">Details</span>
-        <IconButton label="Details schließen" className="h-7 w-7" onClick={onClose}>
+        <span className="text-[13px] font-medium">{t('Details')}</span>
+        <IconButton label={t('Close details')} className="h-7 w-7" onClick={onClose}>
           <X size={15} />
         </IconButton>
       </div>
       <Section title="Harness">
         <div className="flex items-center gap-2 text-[13.5px]">
-          <HarnessLogo harness={t.harness} size={18} />
-          <span>{HARNESS_LABELS[t.harness] ?? t.harness}</span>
-          {t.model && <span className="text-muted">· {t.model}</span>}
+          <HarnessLogo harness={th.harness} size={18} />
+          <span>{HARNESS_LABELS[th.harness] ?? th.harness}</span>
+          {th.model && <span className="text-muted">· {th.model}</span>}
         </div>
         {routing?.reason && (
           <p className="m-0 text-[12.5px] leading-[1.5] text-muted">
             {routing.reason}
-            {routing.fallbackUsed ? ' · Ausweich genutzt' : ''}
+            {routing.fallbackUsed ? ` · ${t('fallback used')}` : ''}
           </p>
         )}
         {!inbox && (
           <div className="flex items-center gap-2 text-[12.5px] text-muted">
-            Status
+            {t('Status')}
             <Chip bg={chip.bg} fg={chip.fg}>
-              {THREAD_STATUS_LABELS[t.status]}
+              {t(THREAD_STATUS_LABELS[th.status])}
             </Chip>
           </div>
         )}
       </Section>
-      <Section title="Arbeitsort">
+      <Section title={t('Location')}>
         {inbox ? (
-          <p className="m-0 text-[13px] text-text2">Eigener Ordner für diesen Chat, ohne Projekt und ohne Git.</p>
-        ) : !t.branch ? (
-          <p className="m-0 text-[13px] text-text2">Kein eigener Worktree – arbeitet direkt im Projektordner.</p>
+          <p className="m-0 text-[13px] text-text2">{t('Own folder for this chat, without a project and without Git.')}</p>
+        ) : !th.branch ? (
+          <p className="m-0 text-[13px] text-text2">{t('No own worktree – works directly in the project folder.')}</p>
         ) : (
-          t.branch && (
+          th.branch && (
             <span className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
               <GitBranch size={12} className="flex-none text-muted" />
-              <span className="truncate font-mono text-ink2" title={t.branch}>
-                {t.branch}
+              <span className="truncate font-mono text-ink2" title={th.branch}>
+                {th.branch}
               </span>
             </span>
           )
         )}
         <span className={cx('flex items-center gap-1.5 text-[12.5px]', lockedBy ? 'text-muted' : 'text-ok')}>
           <span className={cx('h-[7px] w-[7px] rounded-full', lockedBy ? 'bg-faint' : 'bg-ok')} />
-          {lockedBy ? `Läuft auf ${lockedBy}` : `Auf ${device}`}
+          {lockedBy ? t('Running on {device}', { device: lockedBy }) : t('On {device}', { device })}
         </span>
         {(usesBrowser || usesApps) && (
           <span className="flex flex-wrap gap-1.5 text-[11.5px] text-text2">
@@ -118,7 +119,7 @@ export function ThreadDetails({
             )}
             {usesApps && (
               <span className="flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5">
-                <Monitor size={11} /> Apps auf diesem Gerät
+                <Monitor size={11} /> {t('Apps on this device')}
               </span>
             )}
           </span>
@@ -126,11 +127,11 @@ export function ThreadDetails({
         <div className="flex flex-wrap gap-1.5 pt-0.5">
           <button
             type="button"
-            disabled={!t.worktreePath}
+            disabled={!th.worktreePath}
             onClick={reveal}
             className="flex items-center gap-1.5 rounded-lg border border-line2 px-2.5 py-1 text-[12.5px] hover:bg-hover disabled:opacity-50"
           >
-            <FolderOpen size={13} /> Im Finder
+            <FolderOpen size={13} /> {t('In Finder')}
           </button>
           {views.map(([k, label, icon]) => (
             <button
@@ -144,13 +145,13 @@ export function ThreadDetails({
               }}
               className={cx('flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12.5px]', view === k ? 'border-ink bg-ink text-surface' : 'border-line2 hover:bg-hover')}
             >
-              {icon} {label}
+              {icon} {t(label)}
             </button>
           ))}
         </div>
       </Section>
       {artifacts.length > 0 && (
-        <Section title={artifacts.length === 1 ? 'Artefakt' : `${artifacts.length} Artefakte`}>
+        <Section title={artifacts.length === 1 ? t('Artifact') : t('{count} artifacts', { count: artifacts.length })}>
           {artifacts.map((a) => (
             <button key={a.id} type="button" onClick={() => onPreview(a)} className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] hover:bg-hover">
               <FileText size={14} className="flex-none text-muted" />
@@ -160,10 +161,10 @@ export function ThreadDetails({
           ))}
         </Section>
       )}
-      <Section title="Verbrauch">
+      <Section title={t('Usage', undefined, 'thread')}>
         <CostGrid cost={cost} className="grid-cols-2!" />
         <p className="m-0 text-[11.5px] leading-[1.5] text-faint">
-          {plan ? `Läuft über dein Abo (${plan}) – der Listenpreis ist nur ein Rechenwert.` : 'Listenpreis laut Harness – nichts geschätzt.'}
+          {plan ? t('Runs on your subscription ({plan}) – the list price is only a reference value.', { plan }) : t('List price as reported by the harness – nothing estimated.')}
         </p>
       </Section>
     </aside>

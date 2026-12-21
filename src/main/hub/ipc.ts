@@ -3,6 +3,7 @@ import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, safeStora
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
+import { t } from '@shared/i18n'
 import { PAGE_PIN_BOARD } from '@shared/api/hub'
 import { addBoardsFromVersion, addDesignComment, changeDesignFromApp, listVersionsDescribed, designChatTarget, designExportBase, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard, readBoardHtml, convertToDesign } from './design'
 import { exportBoardPng } from './design-pdf'
@@ -96,11 +97,11 @@ import { adoptWorkdirArtifactAny, listWorkdirArtifactsAny } from './workdir-remo
 function installSafeStorageCipher(): void {
   setSecretCipher({
     encrypt(plain) {
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('Verschlüsselung ist nicht verfügbar – Werte können nicht sicher gespeichert werden')
+      if (!safeStorage.isEncryptionAvailable()) throw new Error(t('Encryption is not available. Values cannot be stored securely'))
       return 'ss:' + safeStorage.encryptString(plain).toString('base64')
     },
     decrypt(stored) {
-      if (!stored.startsWith('ss:')) throw new Error('Unbekanntes Speicherformat')
+      if (!stored.startsWith('ss:')) throw new Error(t('Unknown storage format'))
       return safeStorage.decryptString(Buffer.from(stored.slice(3), 'base64'))
     }
   })
@@ -110,7 +111,7 @@ export function registerHubIpc(): void {
   installSafeStorageCipher()
   // OAuth-Anmeldung im Standardbrowser des Nutzers (nur http/https)
   setOAuthUrlOpener(async (url) => {
-    if (!/^https?:\/\//i.test(url)) throw new Error('Anmeldeseite hat keine http(s)-Adresse')
+    if (!/^https?:\/\//i.test(url)) throw new Error(t('Sign-in page has no http(s) address'))
     await shell.openExternal(url)
   })
 
@@ -120,7 +121,7 @@ export function registerHubIpc(): void {
     const win = BrowserWindow.getFocusedWindow()
     const o: Electron.OpenDialogOptions = {
       properties: ['openFile'],
-      title: opts?.htmlOnly ? 'HTML-Datei wählen' : 'Datei wählen',
+      title: opts?.htmlOnly ? t('Choose HTML file') : t('Choose file'),
       filters: opts?.htmlOnly ? [{ name: 'HTML', extensions: ['html', 'htm'] }] : undefined
     }
     const res = win ? await dialog.showOpenDialog(win, o) : await dialog.showOpenDialog(o)
@@ -130,8 +131,8 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.importLink', (input) => importLink(input))
   handle('hub.artifacts.setSource', (id, source) => setSource(id, source))
   handle('hub.artifacts.versions', (id) => listVersionsDescribed(id))
-  handle('hub.artifacts.uploadVersion', (id, filePath, note) => uploadVersion(id, filePath, note, 'Du'))
-  handle('hub.artifacts.restoreVersion', (id, version) => restoreVersion(id, version, 'Du'))
+  handle('hub.artifacts.uploadVersion', (id, filePath, note) => uploadVersion(id, filePath, note, t('You')))
+  handle('hub.artifacts.restoreVersion', (id, version) => restoreVersion(id, version, t('You')))
   handle('hub.artifacts.workdirList', (threadId) => listWorkdirArtifactsAny(threadId))
   handle('hub.artifacts.adoptWorkdir', (threadId, relPath) => adoptWorkdirArtifactAny(threadId, relPath))
   handle('hub.artifacts.versionPreview', (id, version) => versionPreview(id, version))
@@ -153,21 +154,21 @@ export function registerHubIpc(): void {
     const locked = v?.current ? artifactRestriction(v.projectId, `design:${id}`) : null
     return v && locked ? { ...v, current: false, locked } : v
   })
-  handle('hub.design.change', (id, change, note) => changeDesignFromApp(id, change, note, 'Du'))
+  handle('hub.design.change', (id, change, note) => changeDesignFromApp(id, change, note, t('You')))
   handle('hub.design.convert', (id) => {
-    convertToDesign(id, 'Du')
+    convertToDesign(id, t('You'))
     return getHubArtifact(id)
   })
   handle('hub.design.boardHtml', (id, boardId, version) => readBoardHtml(id, boardId, version))
-  handle('hub.design.addFromVersion', (id, version) => addBoardsFromVersion(id, version, 'Du'))
+  handle('hub.design.addFromVersion', (id, version) => addBoardsFromVersion(id, version, t('You')))
   handle('hub.design.requestBoard', (id, input) => requestBoard(id, input))
   handle('hub.design.chatTarget', (id) => designChatTarget(id))
   handle('hub.design.exportBoard', async (id, boardId, version) => {
     const d = getDesignOrNull(id, version, true) // auch die Seite eines alten Entwurfs
     const b = d?.manifest.boards.find((x) => x.id === boardId)
-    if (!d || !b) throw new Error('Board nicht gefunden')
+    if (!d || !b) throw new Error(t('Board not found'))
     const win = BrowserWindow.getFocusedWindow()
-    const o: Electron.SaveDialogOptions = { title: 'Board als PNG exportieren', defaultPath: `${designExportBase(d.title)} – ${designExportBase(b.name)}${d.current ? '' : ` v${d.version}`}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] }
+    const o: Electron.SaveDialogOptions = { title: t('Export board as PNG'), defaultPath: `${designExportBase(d.title)} – ${designExportBase(b.name)}${d.current ? '' : ` v${d.version}`}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] }
     const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
     if (res.canceled || !res.filePath) return null
     return exportBoardPng(id, boardId, res.filePath, d.version)
@@ -192,15 +193,15 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.delete', (id) => deleteArtifact(id))
   handle('hub.artifacts.download', async (id, format, opts) => {
     if (opts?.toProjectFolder) return downloadToProjectFolder(id, format ?? undefined, opts.version)
-    if (!format || !DOWNLOAD_FORMATS.includes(format)) throw new Error('Unbekanntes Format')
-    const dest = await askSavePath('Herunterladen', downloadFileName(id, format, opts?.version))
+    if (!format || !DOWNLOAD_FORMATS.includes(format)) throw new Error(t('Unknown format'))
+    const dest = await askSavePath(t('Download'), downloadFileName(id, format, opts?.version))
     if (!dest) return null
     return writeDownload(id, format, dest, opts?.version)
   })
   handle('hub.projects.downloadZip', async (projectId) => {
     // Erst fragen, dann packen: ein abgebrochener Dialog kostet keine Arbeit
     const win = BrowserWindow.getFocusedWindow()
-    const o: Electron.SaveDialogOptions = { title: 'Projekt als ZIP herunterladen', defaultPath: projectZipName(projectId), filters: [{ name: 'ZIP', extensions: ['zip'] }] }
+    const o: Electron.SaveDialogOptions = { title: t('Download project as ZIP'), defaultPath: projectZipName(projectId), filters: [{ name: 'ZIP', extensions: ['zip'] }] }
     const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
     if (res.canceled || !res.filePath) return null
     writeFileSync(res.filePath, projectZip(projectId).data)
@@ -210,7 +211,7 @@ export function registerHubIpc(): void {
     const p = clipboardPayload(id)
     if (p.kind === 'image') {
       const img = nativeImage.createFromPath(p.file)
-      if (img.isEmpty()) throw new Error('Bild lässt sich nicht lesen')
+      if (img.isEmpty()) throw new Error(t('Image cannot be read'))
       await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })])
     } else await clipboard.writeText(p.text)
     return p.kind

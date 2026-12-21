@@ -12,13 +12,14 @@ import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
 import { Bar, Button, Dot, Empty, Group, HarnessBadge, Loading, Notice, Row, Segmented, Txt } from '@/components/ui'
 import { afterSheet } from '@/lib/afterSheet'
-import { harnessMeta, plural, relTime, statusDot } from '@/lib/format'
+import { harnessMeta, relTime, statusDot } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { macIdByName } from '@/state/aggregate'
 import { useMacData, useMacEvents } from '@/state/data'
 import { useLiveMessages } from '@/state/live'
 import { useRemote } from '@/state/remote'
 import { useTheme } from '@/theme'
+import { t, tn } from '@/i18n'
 
 type Tab = 'chat' | 'threads' | 'files'
 
@@ -27,7 +28,7 @@ export default function ProjectScreen() {
   const { id, mac } = useLocalSearchParams<{ id: string; mac: string }>()
   const { conn, conns } = useRemote()
   const cn = conn(mac)
-  const t = cn?.transport
+  const tp = cn?.transport
   const act = useAction()
   const [tab, setTab] = useState<Tab>('chat')
   const [busy, setBusy] = useState(false)
@@ -56,16 +57,16 @@ export default function ProjectScreen() {
   const deviceName = cn?.mac.name ?? ''
 
   const send = async (text: string) => {
-    if (!t) return false
-    return act(() => t.call('chat.send', id, text))
+    if (!tp) return false
+    return act(() => tp.call('chat.send', id, text))
   }
-  const stop = () => t && void act(() => t.call('chat.stop', id), { confirm: 'Koordinator stoppen' })
+  const stop = () => tp && void act(() => tp.call('chat.stop', id), { confirm: t('Stop coordinator') })
 
   const startHandoff = async (deviceId: string) => {
     setHandoffSheet(false)
-    if (!t) return
-    const ok = await act(() => t.call('handoff.start', id, deviceId), { confirm: 'Projekt übertragen' })
-    if (ok) setHandoff({ phase: 'Startet', percent: 0 })
+    if (!tp) return
+    const ok = await act(() => tp.call('handoff.start', id, deviceId), { confirm: t('Transfer project') })
+    if (ok) setHandoff({ phase: t('Starting'), percent: 0 })
   }
 
   return (
@@ -76,8 +77,8 @@ export default function ProjectScreen() {
       header={
         <Header
           nav="back"
-          title={p?.name ?? 'Projekt'}
-          subtitle={`Koordinator · ${plural(list.length, 'Thread', 'Threads')}${deviceName ? ` · ${deviceName}` : ''}`}
+          title={p?.name ?? t('Project')}
+          subtitle={`${t('Coordinator')} · ${tn(list.length, '{count} thread', '{count} threads')}${deviceName ? ` · ${deviceName}` : ''}`}
           onNew={locked ? null : () => router.push({ pathname: '/new-thread', params: { mac, project: id } })}
           onMore={() => setMenu(true)}
         />
@@ -85,13 +86,13 @@ export default function ProjectScreen() {
       footer={
         tab === 'chat' ? (
           <Composer
-            placeholder="Dem Koordinator schreiben …"
+            placeholder={t('Write to the coordinator …')}
             context={[p?.name, deviceName].filter(Boolean).join(' · ') || null}
-            attach={t ? { key: `${mac}:${id}`, transport: t, projectId: id } : null}
+            attach={tp ? { key: `${mac}:${id}`, transport: tp, projectId: id } : null}
             plusTitle={p?.name}
             plusActions={[
-              { id: 'new', label: 'Neuer Thread in diesem Projekt', disabledHint: locked ? `läuft auf ${locked}` : undefined },
-              { id: 'handoff', label: 'Auf anderes Gerät übertragen', subtitle: 'Arbeitsstand und Worktrees mitnehmen', disabledHint: locked ? `läuft auf ${locked}` : undefined },
+              { id: 'new', label: t('New thread in this project'), disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
+              { id: 'handoff', label: t('Transfer to another device'), subtitle: t('Take the working state and worktrees along'), disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
             ]}
             onPlusAction={(k) => {
               if (k === 'new') router.push({ pathname: '/new-thread', params: { mac, project: id } })
@@ -100,9 +101,9 @@ export default function ProjectScreen() {
             onSend={send}
             busy={busy}
             onStop={stop}
-            lockedText={locked ? `Läuft auf ${locked} – hier nur lesen.` : !cn ? 'Mac nicht eingetragen.' : null}
+            lockedText={locked ? t('Running on {device} – read-only here.', { device: locked }) : !cn ? t('Mac not added.') : null}
             lockedAction={
-              lockedMac ? <Button title={`Zu ${locked}`} height={36} variant="sec" onPress={() => router.replace({ pathname: '/project/[id]', params: { id, mac: lockedMac } })} /> : null
+              lockedMac ? <Button title={t('Go to {device}', { device: locked })} height={36} variant="sec" onPress={() => router.replace({ pathname: '/project/[id]', params: { id, mac: lockedMac } })} /> : null
             }
           />
         ) : undefined
@@ -114,14 +115,14 @@ export default function ProjectScreen() {
         options={[
           { id: 'chat', label: 'Chat' },
           { id: 'threads', label: 'Threads' },
-          { id: 'files', label: 'Dateien' },
+          { id: 'files', label: t('Files') },
         ]}
       />
-      {cn?.state === 'offline' ? <Notice tone="error" text={cn.error ?? 'Mac nicht erreichbar.'} /> : null}
-      {chat.error && !chat.data ? <Notice tone="error" text={chat.error} action="Erneut" onAction={() => void chat.reload()} /> : null}
+      {cn?.state === 'offline' ? <Notice tone="error" text={cn.error ?? t('Mac unreachable.')} /> : null}
+      {chat.error && !chat.data ? <Notice tone="error" text={chat.error} action={t('Retry')} onAction={() => void chat.reload()} /> : null}
       {handoff ? (
         <View style={{ gap: 6, padding: 12, borderRadius: 12, backgroundColor: c.accentSoft }}>
-          <Txt size={13} color={c.link}>{`Übertragung: ${handoff.phase} · ${handoff.percent} %`}</Txt>
+          <Txt size={13} color={c.link}>{t('Transfer: {phase} · {percent} %', { phase: handoff.phase, percent: handoff.percent })}</Txt>
           <Bar value={handoff.percent / 100} />
         </View>
       ) : null}
@@ -130,16 +131,16 @@ export default function ProjectScreen() {
         chat.loading && !chat.data ? (
           <Loading />
         ) : messages.length ? (
-          <MessageList messages={messages} macId={mac} threads={list} decisions={decisions.data} artifacts={artifacts.data} transport={t} onDecided={() => void decisions.reload()} />
+          <MessageList messages={messages} macId={mac} threads={list} decisions={decisions.data} artifacts={artifacts.data} transport={tp} onDecided={() => void decisions.reload()} />
         ) : (
-          <Empty text="Noch keine Nachrichten. Schreib dem Koordinator, was erledigt werden soll." />
+          <Empty text={t('No messages yet. Tell the coordinator what needs to get done.')} />
         )
       ) : null}
       {tab === 'chat' && busy ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Dot kind="run" />
           <Txt size={13} color={c.muted}>
-            Koordinator arbeitet …
+            {t('Coordinator is working …')}
           </Txt>
         </View>
       ) : null}
@@ -155,7 +156,7 @@ export default function ProjectScreen() {
                   first={i === 0}
                   left={<HarnessBadge harness={th.harness} />}
                   title={th.title}
-                  subtitle={[THREAD_STATUS_LABELS[th.status], harnessMeta(th.harness).label, relTime(th.updatedAt)].join(' · ')}
+                  subtitle={[t(THREAD_STATUS_LABELS[th.status]), harnessMeta(th.harness).label, relTime(th.updatedAt)].join(' · ')}
                   right={<Dot kind={statusDot(th.status)} />}
                   onPress={() => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac } })}
                 />
@@ -164,7 +165,7 @@ export default function ProjectScreen() {
         ) : threads.loading ? (
           <Loading />
         ) : (
-          <Empty text="Noch keine Threads in diesem Projekt." />
+          <Empty text={t('No threads in this project yet.')} />
         )
       ) : null}
 
@@ -177,7 +178,7 @@ export default function ProjectScreen() {
               key={a.id}
               title={a.title}
               kind={a.kind}
-              meta={`Version ${a.version} · ${relTime(a.createdAt)}`}
+              meta={`${t('Version {version}', { version: a.version })} · ${relTime(a.createdAt)}`}
               macId={mac}
               artifactId={a.id}
               version={a.version}
@@ -185,16 +186,16 @@ export default function ProjectScreen() {
             />
           ))
         ) : (
-          <Empty text={artifacts.error ?? 'Noch keine Artefakte in diesem Projekt.'} />
+          <Empty text={artifacts.error ?? t('No artifacts in this project yet.')} />
         )
       ) : null}
 
       <BottomSheet visible={menu} onClose={() => setMenu(false)} title={p?.name}>
         <SheetList
           items={[
-            { id: 'new', label: 'Neuer Thread in diesem Projekt', disabledHint: locked ? `läuft auf ${locked}` : undefined },
-            { id: 'handoff', label: 'Auf anderes Gerät übertragen', subtitle: 'Arbeitsstand und Worktrees mitnehmen', disabledHint: locked ? `läuft auf ${locked}` : undefined },
-            { id: 'stop', label: 'Koordinator stoppen', danger: true },
+            { id: 'new', label: t('New thread in this project'), disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
+            { id: 'handoff', label: t('Transfer to another device'), subtitle: t('Take the working state and worktrees along'), disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
+            { id: 'stop', label: t('Stop coordinator'), danger: true },
           ]}
           onSelect={(k) => {
             setMenu(false)
@@ -205,7 +206,7 @@ export default function ProjectScreen() {
         />
       </BottomSheet>
 
-      <BottomSheet visible={handoffSheet} onClose={() => setHandoffSheet(false)} title="Wohin übertragen?">
+      <BottomSheet visible={handoffSheet} onClose={() => setHandoffSheet(false)} title={t('Transfer where?')}>
         {devices.loading ? (
           <Loading />
         ) : (
@@ -216,7 +217,7 @@ export default function ProjectScreen() {
                 id: d.id,
                 label: d.name,
                 subtitle: d.tailscaleIp ?? d.hostname,
-                disabledHint: !d.online ? 'offline' : !d.leitstandRunning ? 'Alraune läuft dort nicht' : undefined,
+                disabledHint: !d.online ? 'offline' : !d.leitstandRunning ? t('Alraune is not running there') : undefined,
               }))}
             onSelect={(deviceId) => void startHandoff(deviceId)}
           />

@@ -1,6 +1,7 @@
 // Befehls-Palette (⌘K) wie claude.ai: Aktionen, Projekte, Threads, Docs, Artefakte über alle Projekte,
 // Tastatur-Navigation (↑↓, Enter, Esc, Pos1/Ende) und hervorgehobene Treffer.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { localeTag, t } from '@shared/i18n'
 import {
   CalendarClock,
   CornerDownLeft,
@@ -37,8 +38,8 @@ import { useStore } from '../lib/store'
 import { setTheme, useIsDark } from '../lib/theme'
 import { ProjectIcon } from './ui'
 
-type Group = 'Aktionen' | 'Zuletzt' | 'Projekte' | 'Threads' | 'Docs' | 'Artefakte'
-const GROUP_ORDER: Group[] = ['Zuletzt', 'Projekte', 'Threads', 'Docs', 'Artefakte', 'Aktionen']
+type Group = 'Actions' | 'Recent' | 'Projects' | 'Threads' | 'Docs' | 'Artifacts'
+const GROUP_ORDER: Group[] = ['Recent', 'Projects', 'Threads', 'Docs', 'Artifacts', 'Actions']
 
 interface Item {
   key: string
@@ -54,7 +55,7 @@ interface Item {
 /** Text mit hervorgehobenen Suchbegriffen. */
 export function Highlight({ text, terms }: { text: string; terms: string[] }) {
   if (!terms.length || !text) return <>{text}</>
-  const lower = text.toLocaleLowerCase('de-DE')
+  const lower = text.toLocaleLowerCase(localeTag())
   const marks: [number, number][] = []
   for (const t of terms) {
     let i = lower.indexOf(t)
@@ -91,7 +92,7 @@ function useSearch(query: string): { hits: SearchHit[]; failed: boolean } {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let alive = true
-    const t = setTimeout(
+    const timer = setTimeout(
       () => {
         invoke('search.query', query, { limit: 40 })
           .then((r) => {
@@ -105,7 +106,7 @@ function useSearch(query: string): { hits: SearchHit[]; failed: boolean } {
     )
     return () => {
       alive = false
-      clearTimeout(t)
+      clearTimeout(timer)
     }
   }, [query])
   return { hits, failed }
@@ -119,44 +120,44 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const query = q.trim()
-  const terms = useMemo(() => query.toLocaleLowerCase('de-DE').split(/\s+/).filter(Boolean), [query])
+  const terms = useMemo(() => query.toLocaleLowerCase(localeTag()).split(/\s+/).filter(Boolean), [query])
   const { hits, failed } = useSearch(query)
   const current = s.projects.find((p) => p.id === s.projectId)
 
   const actions = useMemo<Item[]>(() => {
     const a = (key: string, title: string, icon: ReactNode, run: () => void, shortcut?: ShortcutId, sub?: string): Item => ({
       key: 'a:' + key,
-      group: 'Aktionen',
+      group: 'Actions',
       title,
       sub,
       icon,
       keys: shortcut ? keysOf(shortcut) : undefined,
       run
     })
-    const list: Item[] = [a('newProject', 'Neues Projekt', <Plus size={15} />, () => s.setDialog({ kind: 'newProject' }), 'newProject')]
-    if (current && s.view === 'project') list.push(a('newThread', 'Neuer Thread', <Plus size={15} />, () => s.setDialog({ kind: 'newThread', projectId: current.id }), 'new', 'in ' + current.name))
+    const list: Item[] = [a('newProject', t('New project'), <Plus size={15} />, () => s.setDialog({ kind: 'newProject' }), 'newProject')]
+    if (current && s.view === 'project') list.push(a('newThread', t('New thread'), <Plus size={15} />, () => s.setDialog({ kind: 'newThread', projectId: current.id }), 'new', t('in {project}', { project: current.name })))
     list.push(
-      a('settings', 'Einstellungen', <Settings size={15} />, () => s.openSettings('general'), 'settings'),
-      a('theme', dark ? 'Zu Hell wechseln' : 'Zu Dunkel wechseln', <SunMoon size={15} />, () => setTheme(dark ? 'light' : 'dark'), undefined, 'Darstellung umschalten'),
-      a('themeLight', 'Darstellung: Hell', <Sun size={15} />, () => setTheme('light')),
-      a('themeDark', 'Darstellung: Dunkel', <Moon size={15} />, () => setTheme('dark')),
-      a('themeSystem', 'Darstellung: wie System', <Monitor size={15} />, () => setTheme('system')),
-      a('sidebar', 'Seitenleiste ein-/ausblenden', <PanelLeft size={15} />, s.toggleSidebar, 'toggleSidebar'),
-      a('shortcuts', 'Tastaturkürzel', <Keyboard size={15} />, () => s.setDialog({ kind: 'shortcuts' }), 'help'),
-      a('home', 'Startseite', <House size={15} />, () => s.go('home')),
-      a('projects', 'Alle Projekte', <SquareStack size={15} />, () => s.go('projects')),
-      a('library', 'Deine Bibliothek', <Library size={15} />, () => s.go('library')),
+      a('settings', t('Settings'), <Settings size={15} />, () => s.openSettings('general'), 'settings'),
+      a('theme', dark ? t('Switch to light') : t('Switch to dark'), <SunMoon size={15} />, () => setTheme(dark ? 'light' : 'dark'), undefined, t('Toggle appearance')),
+      a('themeLight', t('Appearance: light'), <Sun size={15} />, () => setTheme('light')),
+      a('themeDark', t('Appearance: dark'), <Moon size={15} />, () => setTheme('dark')),
+      a('themeSystem', t('Appearance: match system'), <Monitor size={15} />, () => setTheme('system')),
+      a('sidebar', t('Show/hide sidebar'), <PanelLeft size={15} />, s.toggleSidebar, 'toggleSidebar'),
+      a('shortcuts', t('Keyboard shortcuts'), <Keyboard size={15} />, () => s.setDialog({ kind: 'shortcuts' }), 'help'),
+      a('home', t('Home'), <House size={15} />, () => s.go('home')),
+      a('projects', t('All projects'), <SquareStack size={15} />, () => s.go('projects')),
+      a('library', t('Your library'), <Library size={15} />, () => s.go('library')),
       a('docs', 'Docs', <FileText size={15} />, () => s.go('docs')),
       a('harness', 'Harnesses', <Server size={15} />, () => s.openSettings('harness')),
       a('routing', 'Routing', <Signpost size={15} />, () => s.openSettings('routing')),
       a('connectors', 'Connectors', <Plug size={15} />, () => s.openSettings('connectors')),
       a('skills', 'Skills', <BookOpen size={15} />, () => s.openSettings('skills')),
       a('plugins', 'Plugins', <Puzzle size={15} />, () => s.openSettings('plugins')),
-      a('devices', 'Geräte', <Laptop size={15} />, () => s.openSettings('devices')),
-      a('schedule', 'Geplante Aufgaben', <CalendarClock size={15} />, () => s.go('schedule')),
-      a('onboarding', 'Einrichtung erneut zeigen', <Rocket size={15} />, () => setPref(PREF.onboardingDone, false))
+      a('devices', t('Devices'), <Laptop size={15} />, () => s.openSettings('devices')),
+      a('schedule', t('Scheduled tasks'), <CalendarClock size={15} />, () => s.go('schedule')),
+      a('onboarding', t('Show setup again'), <Rocket size={15} />, () => setPref(PREF.onboardingDone, false))
     )
-    if (s.view === 'project') list.splice(5, 0, a('right', 'Rechtes Panel ein-/ausblenden', <PanelRight size={15} />, () => s.setRightOpen(!s.rightOpen), 'toggleRight'))
+    if (s.view === 'project') list.splice(5, 0, a('right', t('Show/hide right panel'), <PanelRight size={15} />, () => s.setRightOpen(!s.rightOpen), 'toggleRight'))
     return list
   }, [s, current, dark])
 
@@ -168,9 +169,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         if (!s.projects.some((p) => p.id === r.projectId)) continue
         out.push({
           key: 'r:' + r.type + r.id,
-          group: 'Zuletzt',
+          group: 'Recent',
           title: r.title,
-          sub: r.type === 'project' ? 'Projekt' : 'Thread · ' + projectName(r.projectId),
+          sub: r.type === 'project' ? t('Project') : t('Thread · {project}', { project: projectName(r.projectId) }),
           icon: r.type === 'project' ? <ProjectIcon id={r.id} name={r.title} size={18} color={s.projects.find((p) => p.id === r.id)?.color} /> : <MessageSquare size={15} />,
           run: () => (r.type === 'project' ? s.openProject(r.id) : s.openThread(r.projectId, r.id, r.title))
         })
@@ -178,7 +179,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     }
     const source: SearchHit[] = failed
       ? s.projects
-          .filter((p) => !query || p.name.toLocaleLowerCase('de-DE').includes(query.toLocaleLowerCase('de-DE')))
+          .filter((p) => !query || p.name.toLocaleLowerCase(localeTag()).includes(query.toLocaleLowerCase(localeTag())))
           .map((p) => ({ kind: 'project', id: p.id, projectId: p.id, projectName: p.name, title: p.name, snippet: null, updatedAt: p.updatedAt }))
       : hits
     const seen = new Set(s.recents.slice(0, 5).filter((r) => r.type === 'project').map((r) => r.id))
@@ -189,7 +190,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       if (h.kind === 'project')
         out.push({
           key: 'p:' + h.id,
-          group: 'Projekte',
+          group: 'Projects',
           title: h.title,
           sub: p?.path,
           icon: <ProjectIcon id={h.id} name={h.title} color={p?.color} size={18} />,
@@ -200,9 +201,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         out.push({ key: 't:' + h.id, group: 'Threads', title: h.title, sub: `${h.projectName} · ${agoShort(h.updatedAt)}`, icon: <MessageSquare size={15} />, run: () => s.openThread(h.projectId, h.id, h.title) })
       else if (h.kind === 'doc')
         out.push({ key: 'd:' + h.id, group: 'Docs', title: h.title, sub: h.projectName, snippet: h.snippet, icon: <FileText size={15} />, run: () => s.openDoc(h.projectId, h.id) })
-      else out.push({ key: 'f:' + h.id, group: 'Artefakte', title: h.title, sub: h.projectName, icon: <Shapes size={15} />, run: () => s.openArtifact(h.id) })
+      else out.push({ key: 'f:' + h.id, group: 'Artifacts', title: h.title, sub: h.projectName, icon: <Shapes size={15} />, run: () => s.openArtifact(h.id) })
     }
-    const acts = query ? actions.filter((a) => terms.every((t) => (a.title + ' ' + (a.sub ?? '')).toLocaleLowerCase('de-DE').includes(t))) : actions
+    const acts = query ? actions.filter((a) => terms.every((term) => (a.title + ' ' + (a.sub ?? '')).toLocaleLowerCase(localeTag()).includes(term))) : actions
     out.push(...acts)
     return GROUP_ORDER.flatMap((g) => out.filter((i) => i.group === g))
   }, [query, terms, hits, failed, actions, s])
@@ -250,7 +251,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Suchen und Befehle"
+        aria-label={t('Search and commands')}
         data-testid="command-palette"
         className="flex max-h-[70vh] w-[620px] flex-col overflow-hidden rounded-2xl border border-line2 bg-pop shadow-[0_24px_60px_rgba(0,0,0,0.22)] animate-pop-in"
         onMouseDown={(e) => e.stopPropagation()}
@@ -265,20 +266,20 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             aria-controls="palette-list"
             aria-activedescendant={items[sel] ? 'palette-' + sel : undefined}
             className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-faint"
-            placeholder="Projekte, Threads, Docs, Artefakte oder Befehle suchen"
+            placeholder={t('Search projects, threads, docs, artifacts or commands')}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
           <kbd className="flex-none rounded-md border border-line2 bg-raised px-1.5 py-0.5 font-sans text-[11px] text-muted">esc</kbd>
         </label>
-        <div ref={listRef} id="palette-list" role="listbox" aria-label="Treffer" className="min-h-0 flex-1 overflow-y-auto p-1.5">
-          {items.length === 0 && <div className="py-10 text-center text-[13px] text-muted">Nichts gefunden für „{query}“.</div>}
+        <div ref={listRef} id="palette-list" role="listbox" aria-label={t('Results')} className="min-h-0 flex-1 overflow-y-auto p-1.5">
+          {items.length === 0 && <div className="py-10 text-center text-[13px] text-muted">{t('Nothing found for “{query}”.', { query })}</div>}
           {items.map((it, i) => {
             const head = it.group !== prevGroup ? it.group : null
             prevGroup = it.group
             return (
               <Fragment key={it.key}>
-                {head && <div className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium tracking-[0.04em] text-faint uppercase">{head}</div>}
+                {head && <div className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium tracking-[0.04em] text-faint uppercase">{t(head, undefined, 'palette')}</div>}
                 <div
                   id={'palette-' + i}
                   role="option"
@@ -309,10 +310,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           })}
         </div>
         <div className="flex flex-none items-center gap-4 border-t border-line bg-raised px-4 py-2 text-[11px] text-muted">
-          <span>↑↓ auswählen</span>
-          <span>↵ öffnen</span>
-          <span>esc schließen</span>
-          {failed && <span className="ml-auto">Suche in Threads und Docs nicht verfügbar</span>}
+          <span>{t('↑↓ select')}</span>
+          <span>{t('↵ open')}</span>
+          <span>{t('esc close')}</span>
+          {failed && <span className="ml-auto">{t('Search in threads and docs unavailable')}</span>}
         </div>
       </div>
     </div>

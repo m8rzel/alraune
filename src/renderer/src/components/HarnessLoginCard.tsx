@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
 import { Check, Copy, KeyRound, Terminal } from 'lucide-react'
 import type { HarnessLoginHint } from '@shared/api/harness-login'
 import type { HarnessId } from '@shared/types'
@@ -32,18 +33,18 @@ export function useLoginRecheck(ids: HarnessId[]): void {
       busy = true
       try {
         const r = await invoke('harness.recheck', list)
-        for (const id of r.loggedIn) toast.success(`${HARNESS_LABELS[id]} ist jetzt angemeldet`)
+        for (const id of r.loggedIn) toast.success(t('{harness} is now signed in', { harness: HARNESS_LABELS[id] }))
       } catch {
         /* Dienst noch nicht da – nächster Versuch */
       } finally {
         busy = false
       }
     }
-    const t = setInterval(() => void tick(), RECHECK_MS)
+    const timer = setInterval(() => void tick(), RECHECK_MS)
     const onFocus = () => void tick()
     window.addEventListener('focus', onFocus)
     return () => {
-      clearInterval(t)
+      clearInterval(timer)
       window.removeEventListener('focus', onFocus)
     }
   }, [key])
@@ -58,7 +59,7 @@ export function CommandLine({ command }: { command: string }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      toast.error('Kopieren ging nicht – bitte von Hand markieren.')
+      toast.error(t('Copying didn’t work – please select it by hand.'))
     }
   }
   return (
@@ -68,11 +69,11 @@ export function CommandLine({ command }: { command: string }) {
       <button
         type="button"
         onClick={() => void copy()}
-        aria-label="Befehl kopieren"
+        aria-label={t('Copy command')}
         className="flex h-[26px] flex-none items-center gap-1 rounded-md border border-[#E3E1DB] bg-white px-2 text-xs font-medium text-[#4A4945] transition-colors hover:bg-hover"
       >
         {copied ? <Check size={12} className="text-[#2E7D57]" /> : <Copy size={12} />}
-        {copied ? 'Kopiert' : 'Kopieren'}
+        {copied ? t('Copied') : t('Copy')}
       </button>
     </div>
   )
@@ -91,18 +92,18 @@ export function HarnessLoginCard({ hint, compact = false, className }: { hint: H
       <div className="flex items-center gap-2 text-[13px]">
         {compact ? <KeyRound size={14} className="flex-none text-[#7A5B12]" /> : <HarnessTile harness={hint.harness} size={22} />}
         <b className="font-medium">
-          {hint.label} {hint.optional ? 'hat noch keine Zugänge' : 'ist nicht angemeldet'}
+          {hint.optional ? t('{harness} has no access yet', { harness: hint.label }) : t('{harness} is not signed in', { harness: hint.label })}
         </b>
         <span className="ml-auto flex items-center gap-1.5 text-xs text-muted">
-          <Spinner size={11} /> prüft automatisch
+          <Spinner size={11} /> {t('checking automatically')}
         </span>
       </div>
       <span className="text-xs leading-normal text-[#4A4945]">
-        Führe diesen Befehl in deinem eigenen Terminal aus. {hint.after}
-        {hint.optional ? ' Lokale Modelle über Ollama gehen auch ohne.' : ''}
+        {t('Run this command in your own terminal.')} {hint.after}
+        {hint.optional ? t(' Local models via Ollama work without it too.') : ''}
       </span>
       <CommandLine command={hint.command} />
-      {!compact && <span className="text-xs text-muted">{PRODUCT_NAME} meldet dich nie selbst an. Sobald der Login fertig ist, erkennt die App das von allein.</span>}
+      {!compact && <span className="text-xs text-muted">{t('{product} never signs you in itself. As soon as the login is done, the app notices on its own.', { product: PRODUCT_NAME })}</span>}
     </div>
   )
 }

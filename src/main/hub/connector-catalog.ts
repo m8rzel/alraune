@@ -5,6 +5,7 @@
 import type { CatalogEntry, CatalogInputField, CatalogInstallInput, CatalogOption, CatalogPage, ConnectorView } from '@shared/api/hub'
 import { listConnectors, saveConnector } from './connectors'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 // Testinstanzen (LEITSTAND_TEST) dürfen eine Fake-Registry nutzen; sonst immer die offizielle
 const TEST_REGISTRY = process.env.LEITSTAND_TEST === '1' ? process.env.LEITSTAND_CATALOG_URL : undefined
@@ -106,11 +107,11 @@ function vars(list: RegVar[] | undefined, target: 'header' | 'env'): { inputs: C
   for (const v of list ?? []) {
     if (!v || typeof v.name !== 'string') continue
     if (!(target === 'env' ? ENV_RE : HEADER_RE).test(v.name)) {
-      problem = `Ungültiger Name „${v.name}“ – bitte von Hand einrichten.`
+      problem = t('Invalid name “{name}”. Please set it up by hand.', { name: v.name })
       continue
     }
     const holes = v.value?.match(/\{[^{}]+\}/g) ?? []
-    if (holes.length > 1) problem = `„${v.name}“ hat mehrere Platzhalter – bitte von Hand einrichten.`
+    if (holes.length > 1) problem = t('“{name}” has several placeholders. Please set it up by hand.', { name: v.name })
     inputs.push({
       name: v.name,
       description: v.description ?? '',
@@ -152,16 +153,16 @@ export function optionsOf(s: RegServer): CatalogOption[] {
     const headers = vars(r.headers, 'header')
     // Platzhalter in der URL ({tenant} o. Ä.) kann Leitstand nicht füllen
     const unsupported = /[{}]/.test(r.url)
-      ? 'Die Adresse enthält Platzhalter – bitte von Hand eintragen.'
+      ? t('The address contains placeholders. Please enter it by hand.')
       : kind === 'sse'
-        ? `${PRODUCT_NAME} verbindet sich nur per Streamable HTTP; SSE bitte über den anderen Weg.`
+        ? t('{product} only connects via Streamable HTTP; please add SSE the other way.', { product: PRODUCT_NAME })
         : !allowLocal && (u.protocol !== 'https:' || privateHost(host))
-          ? 'Nur https-Adressen auf öffentlichen Hosts werden aus dem Katalog eingerichtet.'
+          ? t('Only https addresses on public hosts are set up from the catalog.')
           : headers.problem
     out.push({
       id: `remote:${i}`,
       kind: 'remote',
-      label: kind === 'sse' ? 'Entfernter Server (SSE)' : 'Entfernter Server',
+      label: kind === 'sse' ? t('Remote server (SSE)') : t('Remote server'),
       url: r.url,
       command: null,
       args: [],
@@ -185,30 +186,30 @@ export function optionsOf(s: RegServer): CatalogOption[] {
     const odd = (ok: Set<string>) => runtime.words.filter((w) => !ok.has(w))
     if (p.registryType === 'npm') {
       command = 'npx'
-      if (hint && hint !== 'npx') problem = `Startet über „${hint}“ statt npx – bitte von Hand einrichten.`
-      else if (odd(NPM_RUNTIME_OK).length) problem = `Ungewöhnliche Startoptionen (${odd(NPM_RUNTIME_OK).join(' ')}) – bitte von Hand einrichten.`
+      if (hint && hint !== 'npx') problem = t('Starts via “{hint}” instead of {expected}. Please set it up by hand.', { hint, expected: 'npx' })
+      else if (odd(NPM_RUNTIME_OK).length) problem = t('Unusual start options ({options}). Please set it up by hand.', { options: odd(NPM_RUNTIME_OK).join(' ') })
       args = ['-y', ver ? `${p.identifier}@${ver}` : p.identifier, ...pkgArgs.words]
     } else if (p.registryType === 'pypi') {
       command = 'uvx'
-      if (hint && hint !== 'uvx') problem = `Startet über „${hint}“ statt uvx – bitte von Hand einrichten.`
-      else if (runtime.words.length) problem = `Ungewöhnliche Startoptionen (${runtime.words.join(' ')}) – bitte von Hand einrichten.`
+      if (hint && hint !== 'uvx') problem = t('Starts via “{hint}” instead of {expected}. Please set it up by hand.', { hint, expected: 'uvx' })
+      else if (runtime.words.length) problem = t('Unusual start options ({options}). Please set it up by hand.', { options: runtime.words.join(' ') })
       args = [ver ? `${p.identifier}==${ver}` : p.identifier, ...pkgArgs.words]
     } else if (p.registryType === 'oci') {
       command = 'docker'
-      if (hint && hint !== 'docker') problem = `Startet über „${hint}“ statt docker – bitte von Hand einrichten.`
-      else if (odd(OCI_RUNTIME_OK).length) problem = `Docker-Optionen (${odd(OCI_RUNTIME_OK).join(' ')}) richtet ${PRODUCT_NAME} nicht ein – bitte von Hand prüfen.`
+      if (hint && hint !== 'docker') problem = t('Starts via “{hint}” instead of {expected}. Please set it up by hand.', { hint, expected: 'docker' })
+      else if (odd(OCI_RUNTIME_OK).length) problem = t('{product} does not set up Docker options ({options}). Please check by hand.', { product: PRODUCT_NAME, options: odd(OCI_RUNTIME_OK).join(' ') })
       const image = ver && !p.identifier.includes(':') && !p.identifier.includes('@') ? `${p.identifier}:${ver}` : p.identifier
       // -e NAME setzt Leitstand beim Installieren nur für Variablen mit Wert (siehe dockerEnvFlags)
       args = ['run', '-i', '--rm', image, ...pkgArgs.words]
     }
-    if (/^-/.test(p.identifier) || /\s/.test(p.identifier)) problem = 'Ungültiger Paketname.'
+    if (/^-/.test(p.identifier) || /\s/.test(p.identifier)) problem = t('Invalid package name.')
     const stdio = (p.transport?.type ?? 'stdio') === 'stdio'
     const missing = [...runtime.missing, ...pkgArgs.missing]
     out.push({
       id: `package:${i}`,
       kind: 'package',
       registryType: p.registryType,
-      label: p.registryType === 'npm' ? 'npm-Paket (lokal)' : p.registryType === 'pypi' ? 'Python-Paket (lokal)' : p.registryType === 'oci' ? 'Docker-Image (lokal)' : `${p.registryType}-Paket`,
+      label: p.registryType === 'npm' ? t('npm package (local)') : p.registryType === 'pypi' ? t('Python package (local)') : p.registryType === 'oci' ? t('Docker image (local)') : t('{type} package', { type: p.registryType }),
       url: null,
       command,
       args,
@@ -217,11 +218,11 @@ export function optionsOf(s: RegServer): CatalogOption[] {
       inputs: env.inputs,
       fromPublisher: false,
       unsupported: !command
-        ? `Pakete aus „${p.registryType}“ kann ${PRODUCT_NAME} noch nicht einrichten.`
+        ? t('{product} cannot set up packages from “{type}” yet.', { product: PRODUCT_NAME, type: p.registryType })
         : !stdio
-          ? 'Dieses Paket startet einen eigenen HTTP-Server – bitte von Hand einrichten.'
+          ? t('This package starts its own HTTP server. Please set it up by hand.')
           : missing.length
-            ? `Braucht Angaben beim Start (${missing.join(', ')}) – bitte von Hand einrichten.`
+            ? t('Needs values at startup ({missing}). Please set it up by hand.', { missing: missing.join(', ') })
             : (problem ?? env.problem)
     })
   })
@@ -271,7 +272,7 @@ async function fetchPage(search: string, cursor: string | null, limit: number): 
   if (search) u.searchParams.set('search', search)
   if (cursor) u.searchParams.set('cursor', cursor)
   const r = await fetch(u, { signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json' } })
-  if (!r.ok) throw new Error(`MCP-Registry antwortet mit ${r.status}`)
+  if (!r.ok) throw new Error(t('MCP Registry responded with {status}', { status: r.status }))
   const data = (await r.json()) as { servers?: RegItem[]; metadata?: { nextCursor?: string } }
   const entries = (data.servers ?? []).map(entryOf).filter((e): e is CatalogEntry => !!e)
   const page: CatalogPage = { entries, nextCursor: data.metadata?.nextCursor ?? null }
@@ -312,7 +313,7 @@ export async function searchCatalog(query: string, cursor?: string | null): Prom
       entries.push(best)
     }
   })
-  if (!entries.length && results.every((r) => r.status === 'rejected')) throw new Error('MCP-Registry nicht erreichbar')
+  if (!entries.length && results.every((r) => r.status === 'rejected')) throw new Error(t('MCP Registry not reachable'))
   return { entries, nextCursor: null }
 }
 
@@ -383,9 +384,9 @@ export function dockerEnvFlags(opt: CatalogOption, env: { key: string }[]): stri
 export async function installFromCatalog(input: CatalogInstallInput): Promise<{ connector: ConnectorView; needsSignIn: boolean }> {
   const entry = await resolveEntry(input.registryName, input.version ?? null)
   const opt = entry?.options.find((o) => o.id === input.optionId)
-  if (!entry || !opt) throw new Error('Eintrag nicht mehr in der MCP-Registry – bitte neu suchen.')
+  if (!entry || !opt) throw new Error(t('Entry no longer in the MCP Registry. Please search again.'))
   if (opt.unsupported) throw new Error(opt.unsupported)
-  for (const i of opt.inputs) if (i.required && !i.fixed && !((input.values[i.name] ?? '').trim() || i.default)) throw new Error(`Bitte „${i.name}“ angeben`)
+  for (const i of opt.inputs) if (i.required && !i.fixed && !((input.values[i.name] ?? '').trim() || i.default)) throw new Error(t('Please enter “{name}”', { name: i.name }))
   const taken = new Set(listConnectors().map((c) => c.name))
   const name = input.name?.trim() || connectorNameFor(entry.name, taken)
   const entries = filledValues(opt, input.values)

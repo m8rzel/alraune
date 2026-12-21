@@ -7,9 +7,9 @@ export function registerIncognitoIpc(): void {
   // Reste eines Absturzes zuerst wegräumen
   try {
     const n = cleanupLeftoverIncognito()
-    if (n) console.log(`[incognito] Reste von ${n} Inkognito-Chat(s) aufgeräumt`)
+    if (n) console.log(`[incognito] Cleaned up leftovers of ${n} incognito chat(s)`)
   } catch (err) {
-    console.error('[incognito] Aufräumen beim Start fehlgeschlagen:', (err as Error).message)
+    console.error('[incognito] Cleanup at startup failed:', (err as Error).message)
   }
   handle('incognito.start', (input) =>
     startIncognito({

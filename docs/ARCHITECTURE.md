@@ -1,0 +1,830 @@
+# Alraune – architecture and rules for parallel work
+
+(Until December 2026 the app was called "Leitstand"; code, repo and internal identifiers still use that name – see docs/BRANDING.md.)
+
+Native macOS app (Electron 45 + electron-vite 6 + React 19 + Tailwind 4 + TypeScript 7).
+Data in SQLite (better-sqlite3) in the main process. Plan: `docs/plan.txt`. Design: `docs/design/*.dc.html`
+(HTML mockups; the inline styles are the source of truth for colors, spacing and font sizes).
+
+## Folders
+
+```
+src/shared/types.ts        Domain types (Project, Thread, Message, Decision, RoutingRule, Device, UiEvent …)
+src/shared/ipc.ts          IPC contract LeitstandApi: channel name → signature. The UI calls window.leitstand.invoke(channel, …)
+src/shared/api/*.ts        Channels and types per feature area (phase2, browser, locations, hub), mixed into LeitstandApi
+src/preload/               Bridge (invoke, onEvent, onPty)
+src/main/index.ts          App start, windows, registers IPC modules
+src/main/context.ts        initContext/getCtx/getRepo (without Electron, testable)
+src/main/db/               schema.ts (base migrations), migrations/*.ts (migrations per area), repo.ts (Repo class, synchronous)
+src/main/bus.ts            emitUi(UiEvent) → all windows; internal EventEmitter
+src/main/services/         decisions.ts (create/answer/wait), memory.ts (save, buildProjectContext, syncRoutingDoc),
+                           startup.ts + starters.ts (register background services)
+src/main/ipc/              handle.ts (typed ipcMain.handle), core.ts (app, projects, memory, decisions, artifacts)
+src/main/harness/          types.ts (HarnessAdapter, HarnessEvent, WorkLocation) + adapter per CLI, login.ts (login commands, recheck)
+src/main/threads/          manager.ts (contract: startThread/sendToThread/stopThread/resumeThread), worktrees, PTY, ipc.ts,
+                           inbox.ts ("No project": hidden project prj_inbox, one folder per chat <data>/scratch/<threadId>,
+                           no coordinator, never a move target, not in projects.list)
+src/main/mcp/              endpoint.ts (contract: getMcpEndpoint, tool names), server
+src/main/routing/          service.ts (contract: resolveRouting/recordRoutingDecision/recordHarnessSwitch), router
+src/main/coordinator/      Coordinator (Agent SDK), ipc.ts (chat.*, routing.*)
+src/main/handoff/          service.ts (contract), device handoff via Tailscale, ipc.ts (devices.*, handoff.*, remote.*),
+                           remote.ts (remote control by the iPhone app on the peer server)
+src/main/permissions/      Permissions per project (rules.ts matching, store.ts, harness-args.ts mapping to the CLIs), ipc.ts (phase 2)
+src/main/quota/            Quotas from stream events and CLI files (read-only), Ollama detection
+src/main/browser/          Browser tools browser_*: built-in window (window.ts) or Chrome via CDP (chrome-driver.ts),
+                           dispatched by router.ts; website permissions, activity cards, overlay for watching (overlay.ts)
+src/main/accessibility/    App control via accessibility APIs (MCP app_*, permission card per app, Swift helper with JXA fallback;
+                           never requests the permission itself; Alraune itself, terminals and security apps are blocked)
+src/main/locations/        Docker and SSH locations (detection, folders, containers, remote start with MCP tunnel);
+                           the check script cleans up old run folders (STALE_RUN_SWEEP), orphaned containers only after confirmation
+src/main/net/online.ts     Network status only from the operating system (net.isOnline) for messages; never blocks anything
+src/main/dictation/        Dictation via the native Swift helper (native/dictation, on-device speech recognition only),
+                           one process at a time, ends on stop, window close/reload, app quit or after 10 min
+src/main/github/           GitHub via the user's gh CLI: status, repos (read-only), clone as project, add repo as remote
+                           (origin, or "github" next to a foreign origin, with a check for shared history); never signs in, never pushes
+src/main/hub/              Library (artifact versions, comments), docs, scheduled tasks, connectors
+                           (import from CLI configs read-only, OAuth with PKCE/loopback, tool permissions per connector,
+                           scope per connector: all projects with per-project opt-out, or only selected ones, incl. "No project"),
+                           connector-bridge.ts/-proxy.ts (stdio/SSE behind an HTTP endpoint, notifications via SSE
+                           and a GET back channel), download.ts (export per artifact and project ZIP), design-pdf.ts (PDF, capturePng)
+src/renderer/              UI
+tests/                     vitest (runs under Electron's Node: `npm test`)
+mobile/                    iPhone app (Expo, expo-router), its own package.json, not part of the desktop build;
+                           contract mobile/src/api/contract.ts, README there
+```
+
+## Rules
+
+- Language: identifiers (files, variables, functions, types) in **English**. UI texts are translated: **English** is the
+  default, German is available (Settings → General). Docs, comments and logs: English for new work (older code may still
+  contain German comments).
+- **No git commit, no push.** No `npm install` (dependencies are installed; if something is really missing: mention it in the report).
+  Install nothing globally, do not sign in to CLIs, do not change Tailscale settings.
+- Only touch your own files. Shared files (`src/shared/*`, `src/main/db/*`, `src/main/services/*`,
+  `src/main/index.ts`) **only additively** and **only with the Edit tool** (never rewrite a whole file) – others are working in them at the same time.
+  Schema changes of an area go in as a **new entry at the end** of its file `src/main/db/migrations/<area>.ts`
+  (`{ name, sql }`, name unique and permanent; recorded in the `applied_migrations` table). Do not extend `schema.ts` anymore.
+- **New tables and device handoff:** every table must either be exported in `handoff/types.ts` or be on the
+  exclusion list with a reason – otherwise a test fails. If an older target can no longer fully store the new state,
+  increase `HANDOFF_PROTOCOL`: the source then aborts before pausing ("has an older version"), and the target rejects
+  offers with unknown tables/fields (`schemaGaps`) instead of silently discarding them. Before receiving, the target checks
+  free space (staging + import + 256 MB reserve; `LEITSTAND_HANDOFF_FREE_BYTES` simulates a full disk).
+- Contract files (`threads/manager.ts`, `routing/service.ts`, `handoff/service.ts`, `mcp/endpoint.ts`): keep signatures stable,
+  only the owner fills in the bodies.
+- Starting a background service: call `registerStarter('name', fn)` from `services/startup.ts` in your own file and add an
+  `import './…'` line to `services/starters.ts` (Edit, additive).
+- **Claude allowlists (Marcel's decision, 2026-12-16):** `permissions.allow` from `~/.claude/settings.json` and from the project's
+  `.claude/settings.json`/`settings.local.json` deliberately keep applying in Alraune threads (commands allowed there
+  run without an Alraune card), so that hooks, plugins and skills stay active. Do not set `--setting-sources`;
+  the permissions overview lists the gap under "not enforced".
+- Live updates to the UI only via `emitUi(...)` with the `UiEvent` types; the UI then reloads via IPC.
+  Exception: states of a single window (`window.fullscreen`, `nav.step` from swipe gestures/mouse buttons) are sent by
+  `createWindow` in `src/main/index.ts` only to that window.
+- Never put secrets in logs. Connector credentials only encrypted (safeStorage) in the DB, passed to harnesses only via
+  0600 files or filtered environment variables, never in arguments (process list).
+  Limit (verified live): processes of the same user can read a process's start environment via `ps -E` and any
+  0600 file – including the harness's own shell commands. This applies to the server password of `opencode serve` (only possible
+  via the environment; a plugin only removes it from the inherited environment) and to the `{file:}` secrets; both are listed
+  in the permissions overview under "not enforced".
+- Checks: `npm run typecheck` (may also show errors of others who are currently working – only fix your own), `npm test`,
+  `npx electron-vite build`.
+- Second, separate app instance: `LEITSTAND_DATA_DIR=/tmp/x LEITSTAND_DEVICE_NAME=Test npm run dev`.
+- Test instance that does not get in the way: additionally `LEITSTAND_TEST=1` → window title "Alraune Test", windows without activation
+  (`showInactive`), no Dock icon on macOS (`accessory`), no system notifications, browser windows not brought to the front.
+  In Playwright set the window size via `setContentSize`, not via `setViewportSize` (otherwise an unpainted strip remains at the bottom).
+- Rename check helper: `LEITSTAND_PRINT_PATHS=1 Alraune.app/Contents/MacOS/Alraune` prints the internal name, `userData` and
+  data folder and exits immediately without opening anything (packaged: `leitstand` under Application Support, Electron name
+  `leitstand` – the keychain entry "leitstand Safe Storage" depends on it).
+
+## Internal events
+
+Within the main process via `internal` from `src/main/bus.ts` (EventEmitter, not sent to the UI).
+
+| Event | Sender | Receiver | Payload |
+|---|---|---|---|
+| `thread.finished` | Thread manager, when a run ends (status `review`, `done`, `failed`, `stopped`, `needs_you` due to a question) | Coordinator: the result goes into the context as a hint on the next coordinator turn; `coordinator/auto-reply.ts` bundles `review`/`done`/`failed`/`needs_you` for its own follow-up (not `stopped`; only with `origin: 'coordinator'`) | `{ projectId, threadId, status, summary?, origin? }` – `summary` = the harness's last reply (shortened is fine); `origin` = who triggered the run (`threadRunOrigin`) |
+
+Sending: `internal.emit('thread.finished', { projectId, threadId, status, summary })`.
+
+## Review and apply (src/main/review/)
+
+- `git.ts`: git only via `execFile` with an argument list. `diff.ts`: the thread's working folder is determined from the DB and verified
+  (worktree under `<dataDir>/worktrees/<projectId>/<threadId>`, same repo, branch `leitstand/*`); the base is
+  `merge-base(HEAD of the project folder, thread branch)`; uncommitted changes via a temporary index, the real one stays untouched.
+- `merge.ts`: preview via `merge-tree --write-tree` without touching the project folder; apply via `commit-tree` +
+  `merge --ff-only` (squash or merge), never force, never push; blocked while the thread is running, on conflict, changes or
+  untracked files in the project folder, detached HEAD. Open worktree changes are first recorded as a commit on the
+  thread branch (`--no-verify`, without hooks). A run waiting on a card counts as running. Discard: close the terminal, only remove the worktree if git knows it as a
+  linked worktree, only delete its own `leitstand/*` branch.
+- `gh.ts`: PR only when `gh auth status` is ok and there is a GitHub remote, only on click; only pushes `refs/heads/<leitstand-branch>`
+  (the repo's pre-push hooks deliberately run; timeout 5 min).
+  Alraune never signs in to gh itself.
+- `costs.ts`: only reported tokens/costs from `thread.run` events, otherwise "unknown".
+- Events in `events` (and as a status line in the project chat): `thread.merged`, `thread.discarded`, `thread.pr`.
+- SSH projects: the same steps run on the target via `remote-git.ts` (`GitHost`: locally `execFile`, on the target
+  `runRemoteScript` from `locations/remote.ts`, all arguments quoted). The thread worktree on the target is only
+  `<repo>.leitstand-worktrees/<threadId>` with the same common-dir and its own branch, never the project folder.
+  PR over SSH is disabled (`gh.ts` reports `unsupported`, `createPr` aborts on `wd.remote`). Docker: disabled.
+
+## Harness status on the target and notice after restart
+
+- `locations/remote-harness.ts`: when "checking" an SSH location, only read-only `--version` and login status of the CLIs on the target
+  (Codex: `login status` plus `auth_mode`/`last_refresh` from `auth.json`, never tokens; older than 30 days counts as
+  "probably expired"). Stored in `location_checks`; routing (`routing/availability.ts`) and harness selection in the
+  thread avoid harnesses that are not usable on the target. Without a check, everything stays selectable.
+- `threads/interrupted.ts`: on quit, `rememberRunningAtQuit` records running threads; on start,
+  `collectInterruptedAtStartup` collects them (plus crash leftovers) as a notice in the sidebar; threads that are resumed, viewed individually
+  or paused for device handoff drop out.
+- Long lists (thread transcript, project chat) use `components/VirtualList.tsx` (`@tanstack/react-virtual`);
+  state that has to survive unmounting (expanded tool groups, free text in cards) lives outside the row.
+
+## Grok adapter (src/main/harness/grok.ts)
+
+Source: official Grok Build docs (docs.grok.com/build/cli/headless-scripting; github.com/xai-org/grok-build,
+`crates/codegen/xai-grok-pager/docs/user-guide/` 02, 05, 07, 14, 22; Apache-2.0). Arguments checked against `grok --help`
+1.0.100 (the unlisted `--no-auto-update` is accepted too); a real run is pending (costs
+quota), otherwise verified against a fake CLI (tests/harness-grok.test.ts).
+
+- Invocation: `grok --single=<task> --output-format streaming-json --cwd <path> --no-auto-update` (plus
+  `GROK_DISABLE_AUTOUPDATER=1`), `-m`, `--reasoning-effort`, context as `--rules=…`. New runs get their own
+  `--session-id` (UUID) so the session can be resumed even after an abort; follow-up runs use `--resume <id>`.
+- Events: `text` (chunks), `tool_call`/`tool_call_update` (file changes from `locations` for kind edit/delete/move),
+  `plan` → checklist, `end` → result with cost/tokens, `error`. Unknown types are ignored.
+- Permissions: headless Grok cannot ask → `--permission-mode dontAsk`, writing in the working folder and in allowed
+  folders via `--allow Edit/Write(…/**)`, execution-relevant files via `--deny`, safe patterns as
+  `--allow "Bash(<prefix> *)"`, "always ask" and "denied" as `--deny`. No `--trust`: project configuration
+  (`.grok/config.toml` with MCP servers, hooks) therefore does not become active unasked.
+- Assumptions: (1) login detection = `$GROK_HOME/auth.json` exists or `XAI_API_KEY` is set (no status command;
+  the content is never read). (2) The limit format is undocumented: error texts with rate limit/quota/429 count as a limit.
+  (3) `dontAsk` and the Edit/Write patterns as documented.
+- MCP: the Leitstand MCP comes as a plugin for this process only: `--plugin-dir <tmp>/leitstand-grok-*/leitstand` with
+  `.claude-plugin/plugin.json` and `.mcp.json` (http, bearer header; folder 0700, file 0600, deleted after the run).
+  According to the CLI help, `--plugin-dir` is "always trusted" (MCP starts without asking); that Grok recognizes the format is shown by
+  `grok inspect` (1.0.100). Tool names in Grok: `leitstand__<tool>`, allowed via `--allow MCPTool(leitstand__*)`.
+  Local only: `planRemoteRun` only transfers individual files to the SSH/Docker target, not a plugin folder – there Grok
+  has no Leitstand tools (yet). Grok has no MCP timeout of its own like Claude Code (`MCP_TOOL_TIMEOUT`); whether a long
+  open decision aborts will only show in a real run. The adapter still does not attach connectors;
+  connector import reads `~/.grok/config.toml` read-only. The user's own MCP servers: see below.
+- Locations: SSH yes (status on the target read-only: version, existence of auth.json); Docker without a mounted login.
+
+## Messages during a run (src/main/threads/manager.ts `sendToThread`)
+
+When the user writes to a running thread, the message is delivered as early as the harness cleanly allows.
+Each adapter class declares this with `midRunInput` (`src/main/harness/types.ts`); the state is stored on the user message
+in `meta.delivery` (`src/shared/delivery.ts`) and appears quietly below it (`components/DeliveryNote.tsx`):
+"Arrives after the current step" / "Arrives after the run ends" → "Delivered", on stop "Not delivered – run stopped".
+
+| Harness | Path | How | Status |
+|---|---|---|---|
+| Claude Code | `stream` | Thread runs always with `--input-format stream-json --replay-user-messages` (also SSH/Docker: stdin stays open after the boot preamble). The task and messages are stream-json lines with their own `uuid`; `run.inject()` writes another line. According to the Agent SDK docs, Claude reads them after the running tool calls and answers both in one reply; if the turn ends before that, a new turn begins in the same process. "Delivered" as soon as the CLI echoes the line back (`isReplay`) or the `result` lists it in `user_message_uuids`. On the first `result` the adapter closes stdin: the CLI still processes what was written and ends; later messages go into a new run with `--resume` as before. The manager delivers unacknowledged lines at the end with a new run; if the CLI never acknowledged (older version) and ended cleanly, they count as read. Cost: `total_cost_usd` is a running total in the input stream – from the second turn in the same process only the increment is reported. Permissions (`--permission-prompt-tool`), session ID, stop (SIGINT…) and prewarming unchanged. Coordinator runs unchanged (text input or prewarmed with one line). | test only (fake harness), not verified live |
+| OpenCode | `after_step` | After the tool step, when no step is open anymore and the session is known: `POST /session/:id/abort` (official abort, finished tool parts are already stored by OpenCode), then a new run with the session and all waiting messages (in order, as one task). Remaining risk: if the model starts the next step exactly between the tool result and the abort, the abort cancels it (a window of milliseconds). `prompt_async` during a turn is not used – whether OpenCode queues or drops it is unverified. | test only (mock + fake harness scene "steps"), not verified live |
+| Codex | `after_step` | `codex exec` reads the task once from stdin; no input stream. Since 2026-12-21 like OpenCode: after the tool step (no step open, session known) `run.stop()` (SIGINT); `codex exec` answers SIGINT/SIGTERM with `turn/interrupt` like Esc in the TUI, finished steps stay in the session (source: codex-rs/exec/src/lib.rs, December 2026). Then `codex exec resume` with the waiting messages. Web search (`web_search`) reports an empty `tool_result` on completion so the step does not stay open. | test only (fake harness/mock), not verified live |
+| Gemini CLI | `end` | `-p` is one-shot (help: "non-interactive"), no input stream; behavior of session recording on SIGINT unknown → at the end, then `--resume`. | as before |
+| Grok | `end` | According to its help, `--single` is "single-turn", no input stream; abort behavior undocumented → at the end, then `--resume`. | as before |
+
+**Claude Code after the result:** after the `result` the adapter closes stdin, but the process may still wind down
+(or compute another turn for lines already written). Until 2026-12-21 a message during this time waited for the process to end with
+"Arrives after the run ends". Now the manager records the end of the turn (`ActiveRun.turnEnded`,
+reset on `text`/`tool_use` of a new turn): if a message arrives afterwards, the run is ended immediately and continued with
+`--resume` and the message (display "after the step"). If another turn is currently running in the same process,
+it waits for that turn's `result` and then goes in immediately as well.
+
+Flow in the manager: with `after_step`, `runOnce` only interrupts after a `tool_result` when no tool calls
+are open anymore (checklist calls without a result don't count), no card is open and the session is known;
+CLI error messages after the intended abort don't count. Several waiting messages go into one run together
+(separated by a blank line, order preserved). Stop visibly discards what is waiting ("not delivered").
+Display with `after_step` (OpenCode): "Arrives after the current step" only if a tool step is open at the time of writing
+(then a step end is guaranteed to follow, after which it interrupts). Otherwise honestly "Arrives after the run ends";
+if a tool step does begin afterwards, the display switches to "after the step" (`runOnce`, `tool_use`).
+The same display also appears under coordinator messages (`thread_message` during a run, `FromCoordinator.tsx`);
+`thread_message` answers the coordinator, depending on the state, "delivered" / "arrives after the current step" / "arrives
+after the run ends" (`sendToThread` returns `{ delivery }`).
+
+**Fallback for older Claude CLIs** (e.g. over SSH/Docker, that don't know `--replay-user-messages`/`--input-format stream-json`):
+if the thread run ends without any output with code ≠ 0 and stderr mentions "unknown option"/"unrecognized option" for
+one of these two options (`isUnknownStreamOptionError`), the adapter swallows the attempt's errors and exit and
+restarts **once** without an input stream – as before the input stream existed: task as text via stdin, stdin closed afterwards, no
+`run.inject`. The location (location without working folder plus CLI path) is remembered until the app restarts
+(`ClaudeCodeAdapter.isLegacyCli`); further runs there start without it right away, and thread runs are not prewarmed there.
+Messages during such a run show "Arrives after the run ends" (the manager also sets this for messages already
+waiting if the started run has no `inject`). Other errors (e.g. an unknown `--effort`) do not
+trigger a fallback. Fake harness: `FAKE_HARNESS_OLD_CLI=1` rejects `--replay-user-messages` with
+"error: unknown option '--replay-user-messages'" (code 1).
+
+Fake harness: `scripts/fake-harness/claude` understands the input stream (replay, `user_message_uuids`; scene
+`FAKE_HARNESS_SCENARIO=steps` with `FAKE_HARNESS_STEPS`, `FAKE_HARNESS_STEP_MS`, `FAKE_HARNESS_ANSWER_MS`;
+`FAKE_HARNESS_NO_ACK=1` simulates a CLI without acknowledgments). `scripts/fake-harness/opencode` has the same scene with abort.
+
+## The user's own MCP servers in harness runs
+
+Principle: in normal runs (threads), Alraune's server injection (Leitstand MCP, connectors) is **added**; the
+MCP servers the user set up in their CLI stay active. No foreign `HOME`/`XDG_*`/`*_HOME`,
+no replaced configuration file, no `--strict-mcp-config`/`--no-mcp`. Only the coordinator gets exclusively
+its own servers (Claude `--strict-mcp-config`, Codex `codexUserMcpOffArgs`, Gemini `--allowed-mcp-server-names`,
+OpenCode via `OPENCODE_COORDINATOR_PERMISSION`, Grok via `dontAsk` without allowlisting).
+
+| Harness | How Alraune injects | Why the user's servers stay |
+|---|---|---|
+| Claude Code | `--mcp-config <tmp>` (without `--strict-mcp-config`) | Claude merges `--mcp-config` with `~/.claude.json`/`.mcp.json` |
+| Codex | `-c mcp_servers.<name>.…` | Only overrides these keys, `config.toml` stays |
+| Gemini CLI | its own system settings file via `GEMINI_CLI_SYSTEM_SETTINGS_PATH` | `mcpServers` is `shallow_merge` across system defaults < user < workspace < system (read from bundle 0.74.1). Until December 2026 the adapter additionally set `--allowed-mcp-server-names <only ours>` – that hid user and extension servers and bypassed `mcp.excluded`. Now: no allowlist; fully blocked connectors/servers (`mcp__<name>` denied) go into `mcp.excluded`. The previous system settings file is merged into ours (our servers win on equal names), `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` keeps pointing to the old `system-defaults.json` |
+| OpenCode | `OPENCODE_CONFIG_CONTENT` | Merged as the last layer over global (`$XDG_CONFIG_HOME/opencode`), `OPENCODE_CONFIG` and project (read from binary 1.19.6); Alraune only sets its own `mcp` keys |
+| Grok Build | `--plugin-dir <tmp>/…/leitstand` | `~/.grok/config.toml` (`GROK_HOME`) stays; the plugin is added. In `dontAsk` mode, tools of the user's own servers only run with "always allow" in the project permissions (becomes `--allow MCPTool(<server>__…)`) or an allowlist entry in the user's own Grok configuration. The project's `.grok/config.toml` stays off without `--trust` |
+
+Settings → Harnesses shows each harness's own MCP servers (name, kind stdio/http/sse, location in the tooltip,
+disabled ones struck through) via `harness.userMcp` → `listHarnessUserMcp` (`hub/connector-import.ts`, the same
+readers as the connector import). Commands, URLs, headers and environment never leave the main process; broken files
+appear as "Configuration not readable: <path>: syntax error in line …" without content. Not shown: Gemini
+extensions and Gemini system settings (but they do run).
+
+Dry run: `scripts/fake-harness/{gemini,opencode,grok}` replicate the loading order of the real CLIs
+(`mcp-view.cjs`) and answer with the servers the CLI would load with exactly these arguments, this environment and these
+files; `FAKE_HARNESS_DUMP_DIR` saves the report as JSON. `tests/harness-user-mcp.test.ts` runs the
+real adapters against a test HOME with it.
+
+## Artifacts independent of harness and account
+
+Artifacts belong to the project in Alraune (`<dataDir>/artifacts/<project>/<artifact>/v<n>/`, tables `artifacts` +
+`hub_artifact_*`), not to a harness or a vendor account. Versions are immutable: new content and
+restoring create a new version – unless the content equals the current state (then nothing happens). Viewing never creates
+anything. Each version carries its author (`author`: "You", harness name or "Coordinator"); an older target without this
+column rejects the bundle during device handoff via `schemaGaps` (deliberately without a new protocol version). Device handoff carries files and tables along (handoff/bundle.ts).
+
+- **Tools for all harnesses** (Leitstand MCP, also for the coordinator): `artifact_publish` (new), `artifact_list`,
+  `artifact_read` (HTML or Markdown source, 1 MB), `artifact_update` (new version), `artifact_export` (file in
+  `<project folder>/Exporte/`: html, zip, pdf, png, md, original – the same formats as "Download", src/main/hub/download.ts). Scope: only artifacts of the own project.
+- **Tools loaded upfront:** by default Claude Code puts MCP tools behind tool search (ToolSearch). The
+  core tools in `MCP_UPFRONT_TOOLS` (src/main/mcp/endpoint.ts: checklist, question, create artifact/design, whiteboard,
+  result_attach, the coordinator's thread tools) therefore carry `_meta["anthropic/alwaysLoad"] = true`
+  (`newLeitstandMcpServer` in server.ts); otherwise an agent builds drafts as loose HTML files. Browser, app and
+  other tools stay behind search so the context stays small.
+- **Self-contained HTML:** artifacts and boards run without access to the working folder. When saving via the tools
+  (artifact_publish/update, design_create/add_board/set_board), `src/main/mcp/inline-assets.ts` inlines local references:
+  `<link rel=stylesheet>` → `<style>`, `<script src>` → content, images/fonts (also `url()` in CSS) → data: URL. Paths
+  relative to the working copy or project folder, or absolute; only asset extensions, no hidden paths, ≤ 5 MB per file,
+  ≤ 20 MB per document. References that cannot be resolved stay as they are and are reported as "Warning" in the tool response.
+- **Result files after artifacts:** if a run created or changed an artifact or design
+  (`threads/artifact-activity.ts`), it shows no automatically found result files – only what the harness attaches with
+  `result_attach`. Otherwise intermediate states (HTML drafts, check screenshots) would flood the chat as tiles.
+- **Whiteboards** are designs without boards in `whiteboard` mode: all content is native elements in the manifest (notes with
+  a color from `NOTE_COLORS`, texts, shapes, areas `frame`, connectors `connector` with `from`/`to`). Tools
+  `whiteboard_create`/`whiteboard_read`/`whiteboard_edit`; layout and validation purely in `src/shared/whiteboard*.ts`
+  (including the static SVG overview as index.html). An HTML draft can be converted in the UI
+  (`lib/htmlToWhiteboard.ts`, new version). Boards with scripts or controls are clickable during playback (`scripted`, view only).
+- **Without Leitstand tools** (e.g. Grok at Docker locations; thread rules then without MCP): the harness stores files directly under
+  `.leitstand/artifacts/` in the working folder; the thread shows "Save as artifact" (same file → new version,
+  origin in `hub_artifact_meta.origin_url = workdir:<thread>/<path>`; never symlinks, not even as folders). On the SSH target,
+  `hub/workdir-remote.ts` lists the storage via script (size, time, SHA-1; same symlink rules) and only fetches a file
+  when saving it (base64, max. 20 MB). `.leitstand/` is in the repo's `info/exclude` (locally and on the SSH target, unversioned;
+  set on every thread start in a Git repo), so it is never committed.
+- **View:** versions (view, compare side by side, restore), comments (go to the thread or coordinator with an id and a tool hint),
+  "Continue editing" with a freely selectable harness (new thread with a task that refers to
+  `artifact_read`/`artifact_update`). Import from ChatGPT/Gemini/v0/file/link stays manual.
+
+## Live artifacts (stage 1, `src/main/runtime/`)
+
+An HTML page may read data from the user's connectors without being allowed onto the network itself: the iframe stays
+`sandbox="allow-scripts"` (without allow-same-origin, without allow-popups), the CSP stays `connect-src 'none'` (`LIVE_CSP` in
+`artifact-protocol.ts`: applies to every version with a valid `alraune.json`). Regular pages and boards without a manifest have
+had `OPEN_CSP` since 21.12.2026: scripts, styles, fonts, images, media, workers and network over `https:` plus `unsafe-eval`
+and WebAssembly, so designs with any libraries (three.js/WebGL, GSAP, p5 …) and web fonts run.
+
+- **Manifest** `alraune.json` in the version folder (`…/v<n>/`, next to the main file):
+  `{runtime: 1, capabilities: {mcp: {servers: [{server, match?, tools: [], write?: []}]}}}`. Strictly validated
+  (`runtime/manifest.ts`: only known keys, connector names as in validateConnector, tool names, at most
+  10 servers × 50 tools, 16 KB). `match` = host of the connector address (exact or `*.example.com`, at least
+  two labels after `*.`), in case no
+  connector is named like `server`. Invalid file = no capabilities.
+- **Creation** only via `artifact_declare` (thread and coordinator; permissions like `artifact_update`, only simple
+  HTML artifacts, no designs): new version with manifest, without `html` using the current content; `remove: true` creates a
+  version without a manifest. `artifact_update` with HTML and restoring carry the manifest over (same checksum →
+  the consent stays valid). The tool description is the guide for harnesses (`runtime/declare-tool.ts`),
+  and the thread rules refer to it.
+- **Protocol** (`artifact-protocol.ts`): only if the version behind the address has a valid manifest does it put
+  `runtime/page-script.ts` at the beginning of every HTML file of the version (not in the board editor, not on the print page;
+  in the iPhone preview read-only since stage 5, see there). Without a manifest the response stays byte-identical.
+- **Page:** `window.alraune.use('mcp')` (and `window.claude.use`, if free) → frozen object with `callTool`,
+  `listTools`, `watchTool(server, tool, input, handler, {refetchInterval ≥ 10 s})` or `null` (no capability, no
+  response from the UI after 4 s). A new `MessageChannel` per page load; the port goes to the UI via `postMessage`.
+- **UI** (`components/hub/ArtifactRuntime.tsx`, mounted in `PageWithPins` and `CurrentFramePreview`): only accepts
+  messages with `event.source` = its own iframe, closes old ports, sets artifact ID and version itself and calls
+  `hub.runtime.call`. On `consent_required` it shows the consent dialog (one dialog for simultaneous calls,
+  tools can be deselected individually), on `server_not_connected` the notice "Connect connector" (Settings → Connectors).
+  At the top right "Live": capabilities, consent, recent calls, "Revoke consent". The small preview
+  (`components/ArtifactPreview.tsx`) has the bridge too. The dialog shows the tool description from the last
+  connector check and who last changed the page.
+- **Broker** (`runtime/broker.ts`), order: validate request (only `listTools`/`callTool`, input as an object,
+  64 KB) → manifest of the version (project from the database) → declared? → under `write` → denied → consent (per
+  artifact + checksum, tool as `server/tool`; only valid for a confirmed origin – `local` or `team:<author>`
+  for versions from sync, recognized by the note "Edited together" – and for the connector IDs found when consenting;
+  otherwise it asks again with a reason. Restored versions count like their source. The confirmation
+  applies per author: later versions by the same person with the same manifest do not ask again; the author name comes from
+  sync and is not separately verified by signature there) → connector active in the project (`connectorUpstream`) → project blocks
+  (`connectorPolicy` deny as in the connector proxy, disabled tools) → 30 calls/minute per artifact → tool live
+  with `readOnlyHint === true`, otherwise denied (`listTools` also counts toward the limit) → call with a 15 s timeout → response at most 256 KB. Error codes see
+  `RuntimeErrorCode` (`src/shared/api/runtime.ts`).
+- **Clients** (`runtime/client.ts`): one MCP client per connector and project via `transportFor` (HTTP, SSE, stdio in the
+  project folder), refresh OAuth beforehand, closed after 3 min idle or on quit.
+- **Storage** (`runtime/store.ts`, `<dataDir>/runtime/`, local, never synced): `consent.json`, `log/<artifact>.jsonl`
+  (tool, time, status, duration, size – no content, 256 KB), `cache/<artifact>.json` (last responses per call,
+  encrypted, 24 h, 2 MB, keyed per connector ID instead of manifest name). Revoking deletes consent and storage.
+- **Navigation** (`index.ts`, `will-frame-navigate`): a frame with a live page may only navigate within the same artifact
+  and the same version – otherwise it could carry data out via the address or hand the channel over to foreign code.
+- **Limits (honestly):** whatever the page has once, it can display within the page; more leakage than via
+  navigation is not known, but image URLs stay restricted to `'self' data: blob:` and `window.open` is
+  blocked by the sandbox. `readOnlyHint` is a statement by the server – a server that declares writing tools as
+  read-only is not detected. Team sync carries `alraune.json` along as a side file (collab-local.ts);
+  a foreign version then requires its own consent. Device handoff carries the whole version folder. Writing via connectors, presence and AI follow in later stages.
+
+## Live artifacts (stage 2): storage and files
+
+The manifest knows two more capabilities; `mcp` is no longer mandatory, at least one must be present:
+`capabilities.store: {rules?: {"<collection>": {read, write}}}` and `capabilities.downloads: true` (stored as `{}`).
+Neither needs a consent dialog: the storage only contains what the page writes itself, and files only leave
+via the save dialog.
+
+- **Page:** `use('store')` → `collection(name)` with `add`, `doc(id)`, `where(field, op, value)` (==, !=, <, <=, >, >=, in,
+  array-contains; dot paths for nested fields), `orderBy(field, 'asc'|'desc')`, `limit(n ≤ 500)`, `get`,
+  `onSnapshot(cb, onError)`; `doc(path)` with `get`, `set(data, {merge})`, `update(data)` (= set with merge, dot paths),
+  `delete`, `collection(name)` (subcollection), `onSnapshot`; `user.id()`. Entries arrive as
+  `{id, path, data, owner, updatedAt}`. `onSnapshot` re-reads when the UI sends `{type:'event', topic:'store'}`
+  (UiEvent `artifact.store`: own change, another window, sync), and only reports changed results.
+  `use('downloads').save(name, content)` → `{saved}` (`mimeType` is accepted but has no effect); content is text, `Uint8Array`, `ArrayBuffer` or `Blob`
+  (otherwise JSON).
+- **Paths** `collection/id[/collection/id…]`, at most 4 levels, parts `[A-Za-z0-9_-]{1,64}`. A query only returns
+  the collection's direct entries, no subcollections.
+- **Rules** per collection path with `*` in the ID positions (`raeume/*/nachrichten`), otherwise `"*"`, otherwise the default
+  `read: view, write: interact`. Levels: `view` (everyone who sees the page) < `interact` (edit; since stage 3 no longer "Comment only")
+  < `admin` (owner/admin in the space; local, unshared projects: always); `owner` = whoever created the entry
+  (or admin; creating requires interact; when reading, queries filter to own entries). The level is derived from
+  `artifactRestriction(project, design:<artifact>)` (`viewer` and `commenter` → view) and `commentAuthority` (moderator → admin) – never
+  from the page. The rules of the version being displayed are what count.
+- **Storage** table `artifact_store` (migration `hub-12-artifact-store`, one row per path, `value` = JSON
+  `{data, owner, by, at}`, `scope` = `store` or `storeadmin`, deleted with the artifact). Field names `__proto__`,
+  `constructor`, `prototype` are forbidden (merging in the main process). Logic in
+  `runtime/datastore.ts` (database, permissions, limits) and `runtime/store-model.ts` (pure: paths, rules, queries).
+  Limits: 64 KB per entry, 5 MB and 10,000 entries per page, 120 changes per minute; error codes `forbidden`,
+  `too_large`, `rate_limited`, `invalid_request`, `not_declared`.
+- **Sync** (`sync/collab-local.ts`, `sync/collab-model.ts`): two Yjs documents per artifact, `store:<artifact>` and
+  `storeadmin:<artifact>` (collections whose write rule is `admin`), map `records` path → JSON; per entry one
+  version wins, different entries merge. Incoming data is only accepted for artifacts of the same project and only
+  with a valid path and format, and only from the document the path belongs to according to the rules of the current
+  version (admin collections only from `storeadmin:`; writes from the page, by contrast, follow the displayed version).
+  Since stage 3, absence no longer deletes anything: deletion is a tombstone (`deleted: true`, see below); rejected entries and entries that remain in
+  the previous scope after a rule change stay as they are and are not passed on as deleted either. Because every device creates the storage independently, it is –
+  unlike docs – taken into the Yjs document even before the first fetch (`collab.ts`, `onlyKnown`). Without an account the storage stays on the device; device handoff does not carry it
+  (`HANDOFF_EXCLUDED_TABLES`).
+- **Files** (`broker.ts` → `savePageFile`/`askSavePath` in `hub/download.ts`, the same save dialog as
+  "Download"): file name without path and control characters, extensions `txt csv tsv json md xml ics vcf pdf png jpg jpeg gif
+  webp xlsx docx pptx` (no `zip`: unpacked programs would carry no quarantine flag), at most 25 MB, 10 per minute, entry in the log. The page never learns the save location.
+- **UI:** "Live" also appears without connectors and lists storage and files; `hello` carries the capabilities
+  and `userId`.
+
+## Live artifacts (stage 3): team
+
+- **Guests and read links:** no capabilities. `versionCtx` (broker.ts) returns nothing for the `guest` role in the space and for
+  pages from read links (`hub_artifact_meta.source = 'link'`) – `use(...)` returns `null`. `link-import.ts` doesn't
+  import `alraune.json` anyway.
+- **Consent per person:** `consent.json` records the account (`account`, `storeUserId`); if someone else signs in on the device
+  or the project is shared with a different account, it asks again with `askAgain: 'account'`. Consents
+  are not synced between devices.
+- **Connectors per viewer:** the manifest is mapped onto the connectors of the viewer's own device (name, otherwise `match`).
+  If one is missing, the UI shows "Connect "X" (host) with your own account" with a button to the connector page; if it is
+  set up but switched off in the project, "Switch on in this project" (`inactive` in the response).
+- **Writing tools** (only those under `write`; tools under `tools` without `readOnlyHint` stay denied): selectable
+  individually in the consent dialog (default: off), with a warning if the page reads from one connector and writes to
+  another. Every call responds with `confirm_required`; the UI shows "Confirm change" with the input
+  and calls `hub.runtime.confirmWrite` – which allows exactly this call (tool + input) once for 60 s. Write calls
+  are never cached, `cache: 'only'` returns `null`; in the log status `write`, without content.
+- **Changing without asking** (`shared/live-write.ts`): only allowed if the user's own setting `runtime.liveWrites`
+  (Settings › Live pages, default `confirm`) is set to `auto` and – for org projects – the policy is
+  `auto`; the policy can therefore only make it stricter (`RuntimeInfo.autoWrite`). Then the consent dialog offers the
+  checkbox "Allow changes by this page without asking" (only explicitly, `consent.autoWrite`), and the confirmation dialog offers
+  "from now on without asking". Writing tools and fetch methods other than GET/HEAD then run without `confirm_required`;
+  this is checked on every call, and if the setting or policy becomes stricter, it asks again. The older per-tool
+  `alwaysWrite` only takes effect under the same conditions. The iPhone stays read-only.
+- **Storage in a team** (`sync/store-sig.ts`): every entry in shared spaces carries `sig` = Ed25519 by `by` over
+  `alraune-store-v1`, project, artifact, scope (`store`/`storeadmin`), path, owner, by, at, deleted and BLAKE2b(data).
+  Signed on send (`engine.push` → `stampStoreRecords`, only own entries, `local` becomes the account).
+  On arrival (`engine.materializeCrdt` → `writeLocal(storeCheck)` → `checkIncomingStore`): the signature must match
+  (unknown key → retry later), `at` must be newer than locally, `by` must be allowed to write (owner/admin/editor),
+  admin collections and `storeadmin:` only owner/admin, `owner` collections: the owner stays, changing/deleting only by the owner or
+  an admin. Unsigned entries (stage 2 apps) are only accepted as new entries, never to overwrite or delete.
+  A local entry only goes into the Yjs document if it is newer than the one there (at equal time: signed replaces
+  unsigned) – so a device that has not taken over a newer version does not overwrite it with its old one.
+  Two exceptions so that no path can be frozen: a shared version with `at` more than a day in the
+  future does not count as newer, and a version this device has rejected (path + fingerprint in the
+  setting `sync.storeRejected`, at most 1000 per document) is overwritten by the local state on the next write;
+  if a version at that path is accepted later, the path drops off the list.
+  Unsigned entries under the own account or `local` are never accepted (otherwise the device would sign them as its own);
+  unknown accounts only wait while the member list is incomplete; `at` more than a day in the future
+  is discarded.
+  **Deletion** is a tombstone (`{data: {}, deleted: true}`): reads and queries don't show it, it counts toward the size
+  (5 MB), not toward the number of entries; tombstones are not cleaned up yet.
+  **Limits on arrival:** new and grown data is only accepted up to 10,000 entries / 5 MB, oldest (`at`, then path) first –
+  the same on all devices, so a device that sends a lot of new data does not displace existing entries.
+- **Page permissions apply to the storage:** `share.setArtifactRight` sets a restriction on `design:<id>` also
+  on the marks of `store:<id>` and `storeadmin:<id>` (the server cannot link the marks). "Read only" and
+  "Comment only" on the page mean: storage readable yes, writable no.
+- **Private data per person:** collections under `users/<own identifier>/…` are read and written only by that person (admins
+  can't access others' either, manifest rules don't apply there; anyone who may only read can still write their own). Scope `private` in
+  `artifact_store`, its own limit; never in the project's Yjs document, incoming data under `users/` is discarded.
+- **Limits (honestly):** only the app verifies signatures; a stage 2 device verifies nothing. Private data stays on
+  the device for now (not synced between your own devices via the private space). If an admin is demoted, their
+  earlier `storeadmin` entries stay valid (checked on arrival). Existing permissions on `design:` from before
+  stage 3 only apply to the storage once they are set again; until then the app blocks locally. The three
+  permission calls per page run one after another, not as a unit (if one aborts: set again). Private data
+  created under `users/local/` before signing in is no longer reachable afterwards.
+- **Server: admin storage** (`yjs-s`, `packages/protocol/src/wire-share.ts`): `storeadmin:` goes out with its own prefix
+  as soon as the server reports `features: ['store-admin-entries']` in `/v1/info` (otherwise `yjs-a` as before). The
+  server only accepts `yjs-s` for appending and compacting from owner/admin (`server/src/rights.ts`
+  `checkStoreAdminWrite`); artifact permissions apply to the mark as with `yjs-a` (`crdtTagOf`). Recipients only accept
+  `storeadmin:` content under `yjs-s`. For non-admins, `engine.refreshRights` blocks `storeadmin:` (don't send,
+  don't compact). Readers and commenters in the space only write `cmt-a` anyway (`checkSpaceWrite`).
+- **Org policy "Artifact connectors"** (`OrgPolicies.artifactConnectors {mode: off|read|on|auto, hosts}`, default
+  `read`, also `read` when the server sends no field): distributed like "Allowed harnesses", cached in
+  `sync.artifactPolicy` (`sync/artifact-policy.ts`, project → organization from `sync.harnessPolicy`). The broker
+  follows it: `off` takes `mcp` away from the page (the checksum stays that of the declared manifest), `read` rejects
+  `write` tools with `write_not_allowed`, `on` asks per call, `auto` allows changing without asking (see
+  above; the app understands `auto` via `parseLivePolicy`, a server without `auto` rejects setting it with 400), `hosts` only admits connectors with a matching address (exact or
+  `*.domain`; never local ones) – otherwise `blocked`. Only applies to `mcp`, not to storage and files. Configured in the
+  org administration under "Policies". Honestly: a rule for cooperative apps, not a lock (like the harness list).
+
+## Live artifacts (stage 4): room, answers, Claude pages
+
+- **Room** (`runtime/room.ts`, capability `room: { topics? }`): presence and short events between open pages,
+  nothing stored. Every open page is an instance (`ArtifactRuntime` assigns them per channel, `closeInstance` on
+  close); `runtime/ipc.ts` tracks the instances per window and also cleans them up when the window closes,
+  reloads or crashes. Rooms are `<artifact>/<name>` (default `''`). On a single device the hub relays directly. Limits:
+  event 16 KB, presence 4 KB, 20/s (bucket 40), 10 rooms per page, 200 participants; heartbeat 15 s, gone after 45 s.
+  Levels: `view` only sends presence, `interact` events, topics with `admin` only owners/admins – checked at the
+  sender **and** at the receiver (`roomIncoming` with the sender's role from the member list).
+- **Room across devices** (`sync/room-relay.ts`): only if the server reports `features: ['room-relay']` in the live `hello`,
+  otherwise everything stays local. Mark = `artifactTag(object, 'room:<artifact>/<room>')`, content sealed with the object's content
+  key (aad `alraune-room-v1\n<object>\n<mark>`). The server (`server/src/live-rooms.ts`) relays to
+  the other connections in the same room, stamps `from: {account, conn}` and reports `room.left` when a
+  connection leaves; members of the space except guests may enter. The server processes each connection in
+  order, re-checks senders after 60 s and all listeners every 30 s (anyone unchecked for more than 3 minutes gets nothing).
+  Receiving runs in the app in its own bounded chain (500), separate from sending.
+- **Answers** (`runtime/ask.ts`, capability `ask`): short runs via `HarnessAdapter.sample` – so far only Claude Code
+  (`claude -p` with `--tools ""`, `--strict-mcp-config`, `--setting-sources project`, `--no-session-persistence`,
+  `--max-turns 1`, its own system prompt, a throwaway folder). Consent in the dialog (its own checkbox), blocked if the
+  organization does not allow the harness. Limits: 32,000 characters in and out (`truncated`), one per page at a time,
+  6/min and 60/day per page, 200/day per device (history in `runtime.askHistory`), 120 s; abort via `signal` and when
+  the page closes. Intermediate states arrive as `ask.text` pushes.
+- **Claude-compatible:** `window.claude.use('db'|'room'|'sample'|'user'|…)` (unless the page uses `window.claude` itself).
+  `db` is the storage with snapshots (`exists`, `data()`); Claude's private paths `data/users/<id>/…`
+  live under `users/<id>/data/…`. `artifact_declare` accepts `claude_capabilities` and maps them
+  (`runtime/claude-import.ts`): db rules (`{x}` → `*`, `self` → `owner`), room, sample → ask, mcp (tools by
+  read/write of the own connector), downloads; whatever doesn't fit is noted in the response.
+
+## Live artifacts (stage 5): network, refresh, iPhone
+
+- **Network** (`runtime/fetch.ts`, capability `fetch: { allow: [url | { url, methods?, secrets? }] }`, at most 20):
+  entries are `https://host/pathprefix` without port, credentials, query, IP literal, `localhost`, `.local` or
+  single-label names. A target only matches if the host is equal and the path starts with the prefix (at a boundary); encoded
+  slashes and `..` don't count. Methods: GET by default; GET/HEAD run freely after consent, all others
+  ask on **every** call (`confirm_required` with `confirm` = method, host, address, body as in the page – with the
+  placeholder, never the value; "always" as with writing tools). Consent per host (checkbox in the dialog,
+  `consent.hosts`). Org policy: `off` → no fetch, `read` → only GET/HEAD, `hosts` → only these targets.
+- **SSRF:** every hop (including every redirect) is checked again against the list, the method and the secret allowance,
+  the name is resolved, and **all** answers must be public (no loopback, RFC 1918, CGNAT/Tailscale,
+  link-local incl. the metadata address, ULA, multicast, documentation networks, IPv4-in-IPv6 incl. NAT64/6to4). The connection goes to
+  the verified IP (`lookup` pinned, SNI = host), no agent, no system proxy. At most 5 redirects;
+  303 (and 301/302 after POST) become GET without a body.
+- **Secrets** (`runtime/secrets.ts`, Settings › "Live pages"): name, value, hosts; stored
+  encrypted with the cipher of the connector secrets (safeStorage), the UI only sees names and hosts. The
+  page writes `{{secret:NAME}}` only in headers and body (rejected in the address). It is only substituted if the
+  manifest entry names the secret **and** the vault allows it for exactly this host – per hop; a
+  redirect to a host for which the secret is not allowed aborts. Writing methods only follow
+  307/308 on the same host. Responses (body and allowed headers) are searched for the value, its
+  URL and Base64 forms, JSON escaping and whole substituted header values, and redacted
+  (`[geschwärzt]`, counter `redacted`); binary responses after a call with a secret are rejected.
+- **Limits and log** as with mcp: 30/min combined, body 64 KB, response 256 KB, 15 s, 20 headers. Log entry with
+  `server: 'fetch'`, `tool: '<METHOD> <host>'` – no path, no query. fetch is not cached.
+- **Page:** `const net = await window.alraune.use('fetch')` → `net.fetch(url, { method, headers, body })` → object with
+  `ok`, `status`, `headers.get()`, `text()`, `json()`, `arrayBuffer()`, `redacted`.
+- **Scheduled refresh:** `watchTool` calls with `cache: 'watch'`; the broker remembers such read calls
+  encrypted (`runtime/watch/<artifact>.json`, at most 20, per manifest checksum). In the "Live" window,
+  "Refresh regularly" (15 min, 1 h, 4 h) can be switched on – with its own confirmation, stored as
+  `consent.refresh`; revoking or a new manifest switches it off. The schedulers' 30 s tick (`hub/scheduler.ts`,
+  `onSchedulerTick`) calls `refreshLiveArtifacts`: only the current version with valid consent, not if the project
+  has been handed off to another device, via `runtimeCall` with all checks; results only go into the encrypted
+  storage. No catching up: the first interval runs from switching on or app start, and only while the app is running.
+- **iPhone** (`handoff/remote.ts`): the preview token now also binds the version; `remoteRuntimeOpen` reports the
+  read capabilities (mcp, store, fetch). The preview gets the same runtime script; in the app,
+  `mobile/src/lib/artifactRuntime.ts` (injected before the content) accepts the connection and forwards every request via
+  `POST /leitstand/remote/artifact-call {token, req}` to the Mac. `remoteRuntimeCall` only allows `listTools`, `callTool`
+  (no declared write tools, not even with "always"), `store.get`/`store.query` and `fetch` GET/HEAD;
+  consent is only possible on the Mac ("Open the page once on the Mac and consent there"). No rooms, answers, downloads,
+  no pushes (storage events) on the iPhone. The token is valid for 10 minutes; after that the page shows "Preview
+  expired" and "Reload preview" fetches a fresh one.
+- **Consent per host applies per hop:** even a redirect to a host that is on the list but deselected
+  or blocked by the organization aborts with `blocked`.
+- **Known limits:** redaction only recognizes the forms listed – a converted, shortened or differently encoded
+  echo of the secret stays visible; a service you give a secret to can therefore play it back. Older apps
+  (stage 4) don't know `fetch` and consider manifests with it invalid (the page loses all capabilities there).
+- **Concept: shared connection via the owner's device** (not built). Goal: team members without their own connector
+  or secret read via the device of the person who owns the page. Path: the room relay from
+  stage 4 (sealed with the object key, messages up to 24 KB, larger responses in chunks). Flow:
+  request with artifact, version, tool/address and input → the owner's app checks the sender's membership and role,
+  the owner's own consent **per requesting person** (confirmed once, revocable at any time), only
+  read calls, separate limits per person → executes with its own credentials and replies sealed. The owner's secrets
+  are never used for others (fetch with `{{secret:…}}` stays with the owner). Needs no new
+  server service, only one message type in the room; open: the owner's device must be online, responses via the relay
+  count against its limits, and the server sees the size and timing of the requests.
+
+## The coordinator reports on its own (`src/main/coordinator/auto-reply.ts`)
+
+When a thread is finished (`review`/`done`), fails (`failed`) or has a question (`needs_you` or a thread's `decision_request`,
+decision `kind: 'choice'`; permission requests don't count), the coordinator writes a
+short message in the project chat without any user action (role `coordinator`, meta `auto: true`, `threadIds`, `threadTitles`; the UI
+appends a link per thread below it, `AutoThreadLinks` in `ChatCards.tsx`). It is only triggered by its own
+events (`thread.finished`, `onDecisionCreated`), never by `onCoordinatorNote` – notes without a wake request trigger nothing.
+
+- **Origin:** only runs that the coordinator triggered get their own follow-up. The thread manager remembers
+  per thread who gave the last input (`threadRunOrigin`): start (`startedBy`), follow-up message (`from`),
+  resume (`resumeThread(…, { by })`: UI `user`, `thread_resume` `coordinator`; device handoff and
+  resumption after a restart leave the origin unchanged). Not in memory (restart): the last input in the transcript
+  (message from the user or the coordinator), `coordinator` without any input. `thread.finished` carries `origin`; questions via
+  `decision_request` read it at the event. What the user started or wrote directly in the thread, they follow
+  there – for that, only the completion notice is shown.
+
+- **Bundling:** a window of 25 s from the first event; per thread the last event counts. When triggering, it checks
+  whether it is still worth mentioning (question still open, thread still in the project).
+- **Never in between:** if a coordinator turn of the user is currently running, it retries after another window. If a
+  user turn takes the notes along (`takeCoordinatorNotes` → `onCoordinatorNotesTaken(projectId, taken)`), the
+  own follow-up is dropped **only for the threads whose note "Thread … has finished" it took along** (notes carry
+  `threadId` and `finished`). Questions via `decision_request` leave no note and stay; an empty list
+  discards nothing.
+- **Cap:** at most 6 own turns per hour and project (starts are counted, including failed ones); beyond that only the
+  completion notice is shown.
+- **Kill switch:** Project settings → Notifications → "Coordinator reports back" (`ProjectNotifyPrefs.coordinatorAuto`,
+  on by default).
+- **Loop protection:** the turn runs in its own throwaway session (`threadId` `coordinator-auto:<projectId>`, no
+  `--resume`) **without** Leitstand tools and without connectors (`mcp.url` empty, `extraMcp` empty). So it cannot start or message a
+  thread and therefore cannot trigger a new event. Claude Code additionally gets
+  `--strict-mcp-config` without `--mcp-config` for this (it also loads no MCP servers from the user configuration).
+- **Small context:** system context `AUTO_REPLY_ROLE` (a few lines) and as the task only `<ereignisse>` (per event
+  title, kind, summary up to 700 characters) and `<projektstand>` (project name, up to 5 open threads). No history,
+  no memory. The main session learns about the follow-up on the next turn via the usual summary (`since`).
+- **Failure:** limit (recorded by `markHarnessLimited`), error, timeout (120 s) or empty answer → log only,
+  no message in the chat; the completion card stays.
+- **Model per harness** (`autoReplyModel`): the harness is always the project's coordinator harness. Order:
+  1. A routing rule for this harness whose name or keyword contains "Rückmeldung"/"Kurzmeldung" → its model and effort.
+  2. The first model from the harness detection's model list that sounds small (`haiku`, `flash`, `mini`, `nano`,
+     `lite`, `small` – only as a word part after the start, `-`, `/`, `_`, `.` or `:`; "gemini-2.5-pro" is not "mini",
+     `pickSmallModel`).
+  3. Fixed fallback: Claude Code `haiku`, Gemini CLI `gemini-2.5-flash`. Codex, OpenCode and Grok: no fixed fallback
+     (the CLI's default model) – for them a rule as in 1 helps.
+  Effort: the harness's lowest level in each case (`low`; Gemini has no levels). Exception Claude Code with Haiku: no
+  `--effort` (whether Haiku accepts effort is unverified); a rule with an explicit effort still applies.
+- **Cost:** event `coordinator.auto` with `costUsd`/tokens; the project's cost overview (`review/costs.ts`) counts
+  it in the total (not toward a thread). Quota: the parsers report tokens themselves as with every run (`reportUsage`,
+  Claude Code and Codex). The normal coordinator turns (`coordinator.turn`) are still not in the cost overview.
+  For Codex, Gemini, OpenCode and Grok, "without Leitstand tools" means: no Leitstand server in the configuration;
+  own MCP servers from these CLIs' user configuration may be loaded, but are not
+  allowed in coordinator mode (read-only).
+
+Coordinator tools for threads (`tools.ts`): `thread_stop` (reason optional; calm status line in the project chat
+"Thread "X" paused – reason", meta `stoppedBy: 'coordinator'`), `thread_resume` (only status `stopped`/`failed`, otherwise
+a hint to use `thread_message`; calm line in the project chat "Thread "X" resumed", meta `resumedBy: 'coordinator'`; in the
+thread the status line "Resumed by the coordinator." and the hint as a coordinator message – "from the coordinator" like
+`thread_message`; with a hint additionally the handoff note `messaged` below the user message), `thread_rename` (Markdown is dropped as on creation, `plainInline`, at most 120 characters). All check
+project membership and locks (project and thread, device handoff).
+
+Reactions (`messages/reactions.ts`, stored in `meta.reactions`): the user toggles their own; the coordinator and
+harness set their own with `message_react` and remove them with `message_unreact`. Status reactions as in Claude
+are set by the app itself (name "Coordinator"): `noteRoutedThread` sets 👀 on the handed-off user message (an old ✅
+is removed); on `thread.finished`, `settleRoutedReactions` turns it into ✅ as soon as all threads of that message are
+`review`/`done`, and only removes 👀 if one is `failed`/`stopped` and none is running anymore. `needs_you` leaves 👀
+in place. `clearThreadWorking` removes a forgotten 👀 by the harness in the thread at the end of the run.
+
+## Agreements coordinator / routing / MCP
+
+- **Streaming in the project chat:** `message.delta` only carries the **new chunk** in `text` (append). `messageId` is a provisional
+  stream ID (`stm_…`), not a message ID. The finished message then arrives as `message.created` (role `coordinator`)
+  with `meta.streamId` = the same stream ID; the UI then replaces the provisional bubble.
+- **Storing the routing decision:** `startThread({ routing })` stores it via `recordRoutingDecision` (thread manager).
+  The coordinator then checks `latestRoutingDecision` and only stores if there is none yet.
+- **Cards in the project chat** (`role: 'coordinator'`): `thread_card` (meta `threadId`, `harness`, `reason`),
+  `routing_card` (meta `ruleId` + `variant: 'saved'` = "Routing saved" with Undo = `routing.deleteRule`;
+  `variant: 'weakened'` = detected rule overridden too often; meta `suggestionId` + `variant: 'suggestion'` = suggestion with
+  `routing.acceptSuggestion` / `routing.rejectSuggestion`), `decision_card` (meta `decisionId`, also in the thread for a
+  thread's `decision_request`), `artifact` (meta `artifactId`, for threads additionally `threadId`, `threadTitle`).
+  Messages from threads to the coordinator: role `thread`, kind `text`, meta `threadId`, `threadTitle`.
+- **Handoff rows like claude.ai** (`src/main/coordinator/turn-origin.ts`, `src/shared/thread-routing.ts`):
+  `sendChat` remembers the identifier of every user message, `drain` assigns it to the turn that answers it
+  (`beginTurnOrigin`/`endTurnOrigin`). `thread_start` and `thread_message` call `noteRoutedThread` and record on the turn's
+  **latest** user message `meta.routedThreads: [{ threadId, title, action: 'started' | 'messaged' }]` (one row per
+  thread, "started" stays "started"), followed by `message.created` with the changed message. The
+  project chat shows "New thread "…" started" or "Handed off to thread "…"" below it (`RoutedThreads` in
+  `ChatCards.tsx`, clicking opens the thread, current title from the thread list). A turn without a user message (or a
+  tool call outside a turn) records nothing. **Sync/sharing: deliberately local** – `routedThreads` and
+  `userWords` are not in `META_KEYS` (`sync/records.ts`), a received update keeps them; on the other device
+  the row is missing, just like the thread cards (`thread_card` is not synced either).
+- **Coordinator messages in the thread:** the start task (`startedBy: 'coordinator'`) and `thread_message` appear with role
+  `coordinator` in the thread; with the optional tool parameter `user_words`, `meta.userWords` is added. The UI
+  shows them on the right, marked "from the coordinator", with the user's words expandable (`FromCoordinator.tsx`). The marking
+  only depends on the role and therefore also applies on other devices; the user's words stay local (see above).
+- **Written directly in the thread:** `sendToThread(…, { from: 'user' })` and a directly started thread (`startedBy` not
+  `coordinator`, not "No project") store a sentence for the next coordinator turn via `pushCoordinatorNote(projectId, note, { wake: false })`
+  ("The user wrote directly in the thread: "Title" (thr_…) – first sentence", without the
+  attachment block, at most 200 characters). `wake: false` means: pure context, no reason for its own turn – anyone listening on
+  `onCoordinatorNote` to trigger turns checks this. Currently nobody listens there with a turn (the own follow-up
+  depends on `thread.finished`/decisions); the switch is the agreement for future listeners. `from: 'user'` also comes via the dispatcher (doc comment to
+  a thread); that also reports a sentence.
+- **Harness availability for the router:** `routing/availability.ts` reads `listHarnesses()` from `harness/registry.ts`
+  (or a provider set via `setHarnessInfoProvider`). Limits: `markHarnessLimited(harness, resetsAt?)`.
+- **MCP server:** `getMcpEndpoint({ projectId, threadId })` returns `http://127.0.0.1:<port>/mcp?project=…&thread=…` and the
+  bearer token. Permission prompt: `--permission-prompt-tool mcp__leitstand__permission_request`; the answer is text JSON
+  `{"behavior":"allow","updatedInput":…}` or `{"behavior":"deny","message":…}`. Long tool calls (decisions)
+  block until you answer – for Claude Code set `MCP_TOOL_TIMEOUT` higher if necessary.
+
+## Comment pins on Markdown and PDF (src/renderer/src/components/hub/DocPins.tsx)
+
+- Markdown pins attach to a block (`block:N`, index over h1–h6, p, li, pre, blockquote, td, th, img), PDF pins to a
+  page (`page:N`, position in pt from the top left). `library.ts` validates both anchors; older versions keep showing the old preview.
+- Every view shows Markdown rendered (content panel, preview dialog, detail view, a thread's result files),
+  never as raw text. The stored preview page (`index.html` next to the source, for the iPhone preview and iframe) is built by
+  `hub/markdown-page.ts` with micromark/GFM; the artifact scheme re-renders older raw-text pages from the source when serving them.
+- PDFs are rendered by `pdfjs-dist` (devDependency, bundled). Pages only draw when near the viewport and release the canvas when far
+  away. The Vite plugin `pdfjsAssets()` in `electron.vite.config.ts` copies CMaps, standard fonts, wasm and ICC profiles to
+  `out/renderer/pdfjs/`; the data comes via `hub.artifacts.pdfData` (only .pdf, ≤ 64 MB).
+
+## Remote control by the iPhone app (src/main/handoff/remote.ts)
+
+The app under `mobile/` is a remote control: no harness runs on the iPhone. It talks directly within the tailnet to the
+device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no `Origin`).
+
+- `POST /leitstand/remote/call {channel, args}` → `{result}` or status ≠ 200 with `{error}`. Only channels from `REMOTE_CHANNELS`;
+  `sanitizeArgs` validates per channel and strips what the app may not set (harness switch for `threads.send`,
+  `threadIds` for `handoff.start`, everything except title/prompt/harness/model/effort for `threads.start`; model and effort
+  only as plain names, never like a CLI switch). The handlers are the same as for the UI (`localHandler` from
+  `ipc/handle.ts`); they check locks (`lockedByDevice`) themselves.
+- `GET /leitstand/remote/events?after&boot&wait` – long poll (≤ 25 s) over a ring buffer of UiEvents (only the
+  `FORWARDED_EVENTS`). `bootId` changes with every start; overflow, a foreign bootId or a smaller counter → `reset: true`,
+  the app reloads everything. Text deltas are appended to the last not-yet-fetched delta of the same message.
+- `remote.status` (CPU from loadavg, memory, active threads) is answered by the bridge itself, without an IPC channel.
+- Since 2026-12-20 additionally: chats without a project (`inbox.ensure`), switching model, moving a thread, artifact versions,
+  comments ("Have it changed") and thumbnails, toggling connectors/skills/plugins, routing rules,
+  quotas and permissions (read-only) and uploading attachments (`attachments.data*`, chunks as Base64 ≤ 192 KiB,
+  file name without path and without a leading dot). `trimResult` sends connectors without commands, URLs and environment, and
+  permissions without folder and tool lists.
+- Artifact preview: `POST /leitstand/remote/artifact-token {artifactId}` (with header) → token for 10 min, bound to the
+  Tailscale node. `GET /leitstand/artifact/<token>/<path>` is the only path without the `x-leitstand` requirement, because the
+  app's WebView cannot set a header for subresources; `whois` still applies. Resolution and CSP as with the
+  `leitstand-artifact://` scheme (`readArtifactForRemote` in `artifact-protocol.ts`), without editor, playback and print additions.
+- Writing calls are logged as event `remote.call` (channel, device name).
+- **Trust model (decision 2026-12-19):** every device with the same Tailscale login may control, i.e. start threads
+  (= execute code) and answer approval cards. This is the same boundary as for device handoff, which already
+  lets you import projects and resume threads. To switch off: Settings → Devices → "Control from iPhone"
+  (`remote.enabled`, on by default; off → all `/leitstand/remote/…` return 404). Per-device pairing comes later.
+- The app's contract (`mobile/src/api/contract.ts`) mirrors types from `src/shared`; `tests/remote-bridge.test.ts`
+  checks channels, harnesses, statuses, labels, port, inbox identifier, attachment format and permission levels against the desktop.
+  Sync fallback and real push notifications (APNs) are not built yet; the app notifies locally as long as it receives events.
+
+## Scheduled tasks (`src/main/hub/scheduler.ts`, `schedule-tools.ts`)
+
+- One scheduler for everything recurring, 30 s tick in the main process, visible under Library › Scheduled tasks.
+  Rhythm `daily`/`weekly` (local time) or `interval` (every N minutes, at least 5, rounded to full minutes).
+- Target per run: `coordinator` (project chat), `thread` (a new thread per run) or `followup` (message to an
+  existing thread, `target_thread_id`). Follow-up messages go to `sendToThread` with `from: 'schedule'`: role user,
+  `meta.scheduled`, but no coordinator note per run. If the target thread is deleted, the task switches itself off.
+- Threads and the coordinator create tasks via MCP: `schedule_create`, `schedule_list`, `schedule_delete`. In a thread
+  the default target is that thread (followup), for the coordinator the project chat. `created_by` records who created it.
+- Claude Code's own schedules (`CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup`) are blocked with the Leitstand MCP via
+  `--disallowedTools` (`HARNESS_CRON_TOOLS` in `mcp/endpoint.ts`): they end with the process and would be invisible in
+  Alraune. Thread and coordinator rules point to `schedule_create`.
+
+## Open cleanup items
+
+- `src/renderer/src/components/phase2/ModelEffortPicker.tsx` has been unused since f0f38e9 (replaced by `components/composer/HarnessPicker.tsx`). Deletion pending, waiting for Marcel's go-ahead.
+- `src/renderer/src/components/hub/PageComments.tsx` (`PageWithPins`) has been unused since f8e2583: old HTML drafts open
+  in the editing canvas (`DesignViewer` with `asDraft`). Deletion pending, waiting for Marcel's go-ahead.
+
+## Library vs. the draft (docs/design/Library.dc.html)
+
+- Adopted: title, search (title and content, with highlighting), tabs Recent/Artifacts/Chats/Scheduled tasks/Imported
+  (only with content, "Recent" always), "Type ⌄", "New ⌄", source chips (real sources with logo), tiles with preview.
+- "Create something new": only real features (doc from template, import HTML/file, save link, scheduled task).
+  (State at the time; today the tiles create slides, spreadsheet, design, data and whiteboard via a task to the harness.)
+- Additionally: project filter, sorting, grid/list. Thumbnails under `<dataDir>/thumbs` (not carried along during device handoff,
+  regenerated). HTML preview via iframe with `sandbox=""` (no scripts).
+
+## Project tools (src/main/projects/, IPC in src/shared/api/project-tools.ts)
+
+- **Project settings** (`components/project/ProjectSettingsDialog.tsx`): one dialog with navigation on the left (General,
+  Notifications, Memory, Routing | Environment, Tools, Usage | Advanced); all project settings live
+  there, the Context tab only points to it (tests/project-settings.test.ts checks reachability).
+- **Notifications per project** (`notify-prefs.ts`, `projects.notify.get`/`projects.notify.set`): switches for "needs you",
+  finished, failed, reminders; setting `notify.projects`, only deviations stored, evaluated in
+  `threads/notify.ts`. Stays on the device (not carried along during device handoff); when a project is deleted the
+  entry remains (harmless, nothing is reported without a project).
+- **Moving a thread** (`move-thread.ts`, `threads.moveTargets`/`threads.move`): only if no run is active, the status
+  is not running/queued and no card is open; both projects are local and not on another device; the target is a Git repo.
+  Three cases: without its own worktree → reassign, and immediately a new own worktree in the target (never the project folder); **same repo** → `git worktree move` (reverted on a DB error)
+  to `worktrees/<target>/<thread>`, branch and uncommitted changes stay; **different repo** → only without uncommitted
+  changes and without own commits relative to the source project's HEAD, the old worktree remains (can be cleaned up as orphaned
+  under storage), otherwise abort with a message. messages/decisions/routing_decisions/events (cost)/artifacts move with the thread
+  (files stay in the source project's artifact folder, the path stays valid; device handoff carries them as `artifact-file`).
+  Harness sessions are deleted (different working folder) – the next run gets the history as a summary.
+  Project chat cards (thread_id NULL) stay in the source project; status line `thread.moved` in both chats.
+- **Deleting a thread** (`threads/delete-thread.ts`, `threads.delete`; sidebar "···"/right-click on any chat, title menu in the
+  thread, always with confirmation): not while the thread is running (active run or running/queued), not if the chat or project is on
+  another device, only for local projects, and never with its own Git worktree (apply or discard first).
+  Gone are the thread, messages, checklist, cards, routing, harness sessions (CASCADE), events (cost) and tool images;
+  artifacts stay in the library (thread_id NULL). The chat folder `<data>/scratch/<threadId>` goes to the trash
+  (`shell.trashItem`). Sync deletes nothing on other devices; the `deleted_threads` table only ensures that
+  `applyRecord` does not recreate the thread and messages from foreign logs here (not carried along during device handoff).
+- **Deleting your own message** (`messages/delete.ts`, `messages.delete`; "···" in the hover bar, with confirmation): only
+  `role = user`, not while writing, not if the project or chat is on another device. The row disappears
+  from `messages`; the harness's or coordinator's session still knows the text. Event `message.deleted` (provisional
+  lists), plus `thread.updated` or `chat.changed`; deletion marker `deleted_messages` as for threads.
+- **Editing your own message** (`messages/edit.ts`, `messages.edit`; the pencil in the hover bar opens a field in place of the
+  bubble with "Cancel"/"Save", Enter saves, Escape cancels): only `role = user`/`kind = text`, same locks as
+  deleting. Only the visible text changes, tasks and attachments stay. The session cannot be rewound and
+  no new run starts: `meta.edit` (first version, `noted`) goes along once as a hint on the next turn
+  (`takeEditHints`, appended to `takeReactionHints`). The bar shows "· edited".
+- **Pinned files** (`pins.ts`, table `project_pins`, carried along during device handoff): path relative to the project folder,
+  validated via realpath (no symlink escape, not `.git`). `buildProjectContext` lists the paths (not the contents) as a section
+  "Pinned files" – so the coordinator and threads see them.
+- **Storage** (`storage.ts`, `projects.storage`): sizes via `du -sk` (separate process). Worktrees, artifacts, thumbnails,
+  history (text volume of messages/events in the DB). Cleanup (`projects.cleanWorktrees`) only after confirmation, only folders under
+  `worktrees/<projectId>/` that no thread uses, that git knows as a linked worktree, with a `leitstand/*` branch and without
+  uncommitted/untracked files; `git worktree remove` without `--force`, the branch stays.
+- **Connecting a harness** (`harness/binaries.ts`): custom CLI path per harness (setting `harness.binaryPaths`, this device only),
+  preferred by `findBinary`. "Sign in in Terminal" only opens Terminal.app and puts the login command on the clipboard.
+
+## Browser for testing (`src/main/browser/router.ts`)
+
+Setting `browser.engine` (Settings › Permissions): `builtin` (default, a separate Electron window per thread),
+`chrome-profile` (own test Chrome: Chrome for Testing, a separate program with its own Dock icon, never the
+installed Google Chrome; `chrome-for-testing.ts` downloads it on demand from the official CfT endpoints into
+`userData/chrome-for-testing`, only from `storage.googleapis.com/chrome-for-testing-public/`, MD5 from `x-goog-hash` verified,
+without redirects, aborted after 30 s of stalling. Profile `userData/test-chrome-profile`, started via
+`--remote-debugging-pipe`, without `--use-mock-keychain` – CfT uses its own keychain entry "Chromium Safe
+Storage". Quit after `browser.testChromeIdleMinutes` (default 10) without a browser tool, when the setting changes
+and when Alraune quits, if necessary via `kill` in `process 'exit'`. The old `userData/chrome-profile` remains) or `chrome-user` (the user's running Chrome, Chrome 144+: port from
+`DevToolsActivePort` in the default profile folder, WebSocket, consent dialog in Chrome). Its own CDP binding without
+dependencies (`cdp.ts`). Alraune opens a separate tab per window key: by default in the background in the frontmost
+Chrome window (`Target.createTarget` with `background`, without stealing focus; a new one if no window is open), start address
+`about:blank#alraune-<random>` – that is how the extension recognizes the tab and puts only it into the "Alraune" group (one
+group per window; the whole window only with `chromeOwnWindow`). The extension keeps the mapping identifier → tab ID only
+in memory: after reloading the extension, already open agent tabs are no longer grouped. Bridge protocol 2;
+extensions with protocol 1 get no `chromeWindowId` for tabs (they would group the whole window).
+Setting `browser.chromeWindowPerThread` = a separate window per thread. Background tabs get
+`Emulation.setFocusEmulationEnabled` and `Page.setWebLifecycleState active`. Alraune never touches other tabs (no
+target discovery); on quit it only closes its own tabs.
+
+Rule for threads (`own-browser-rule.ts`, in thread and coordinator instructions): browser work via the
+Alraune browser tools, not "Claude in Chrome"; own automation only on request and never with the installed
+Google Chrome. Claude Code starts in threads and for the coordinator with `--no-chrome`.
+
+- Projects with "Network: deny" always run in the built-in browser: WebSocket, service worker and WebRTC bypass
+  the Chrome tab's Fetch. If a project switches to "deny", the router closes its Chrome tabs.
+- Changing the setting closes all open browser windows and tabs.
+- Protection rules in the Chrome driver: main page via `Fetch.requestPaused` (blocked with `Aborted`, the old page stays),
+  scripts in `Page.createIsolatedWorld`, new windows are attached while waiting, closed and – if allowed – opened in
+  their own tab. Downloads and permissions: denied globally in the own profile; in the user's Chrome,
+  responses with an attachment are aborted, and only the user can answer permission prompts.
+- Chrome with its own profile starts with `--no-startup-window`: no empty start window, only the threads' windows.
+
+### Watching (`src/main/browser/overlay.ts`)
+
+Setting `browser.overlay` (on by default, "Show cursor and status"): service.ts places a
+status bar ("Alraune is controlling this tab – <thread>" + step) in the page before every step and lets a cursor glide
+to the element before a click/typing (420 ms), with a frame and a click pulse. The same path in all drivers: script in the isolated world,
+host `<alraune-overlay>` on `<html>` with a closed shadow root, `pointer-events: none`. Not in the snapshot
+(which reads `body`), hidden before the screenshot for the agent. After a navigation the next step
+inserts it again. Errors in the overlay never make a tool fail; off = no scripts, no waiting time. The page can see the
+host in the DOM (but not inside it).
+If the window gets narrower or the page is scrolled, the frame and cursor move with the element.
+
+### Chrome extension (`extensions/chrome`, `src/main/browser/extension-bridge.ts`)
+
+Optional, Alraune doesn't need it. Manifest V3 with only `sidePanel`, `tabGroups`, `tabs`, `nativeMessaging` – no
+site permissions, no content scripts; only Alraune controls and paints pages (overlay on top, never twice). Shows, for each thread
+using the browser, a card in the side panel (step, history, thumbnails, stop, "Show window",
+message to the thread), puts agent tabs into the blue "Alraune" tab group, counts working agents on the icon.
+Fixed extension ID via `key` in the manifest (`ALRAUNE_EXTENSION_ID`).
+
+Path: extension ⇄ Native Messaging ⇄ host program (`extensions/native-host/alraune-bridge-host.cjs`, runs with
+the app's `ELECTRON_RUN_AS_NODE`) ⇄ Unix socket in the data folder (folder 0700, socket 0600) ⇄ Alraune. No TCP port. First
+authentication: the host sends `auth` with a nonce, Alraune answers with HMAC(token, nonce), then `hello` with the host's HMAC over
+Alraune's nonce – the token from `extension-bridge.json` (0600) never goes over the wire (older hosts: `hello` with the token);
+otherwise Alraune disconnects. The extension never sees the token. `hello.location` (from the copy's `alraune-location.json`) indicates
+an extension from an old data folder. Popup (`popup.js`, 340 px): status pill, one row per working agent with
+harness logo (`harness-icons.js`, generated from `brand-icons.ts`), step and stop; clicking opens the side panel at
+that thread (`sidepanel.html#<key>`). "Open Alraune" via `alraune://open`. Toolbar icon without a tile, light
+or dark according to the system (set by popup/side panel). Images of all states: `scripts/shoot-extension-popup.cjs`. Chrome only starts the host for `allowed_origins` = this ID. Only
+`stop` (like the stop button, plus closing the window), `focus` and `message` (like a user message, only to
+threads with a browser run) are allowed. The data source is `live.ts` (service.ts reports every step; window ID via
+`Browser.getWindowForTarget`, Chrome modes only). Setup only happens on click (Settings → Permissions → Browser for tests →
+Chrome extension): host + launch script into the data folder, host manifest into the Alraune test Chrome and into every
+installed Chromium browser (Chrome including channels, Chromium, Edge, Brave, Vivaldi, Arc; `native-host-targets.ts`),
+extension into `<data folder>/chrome-extension` for loading in developer mode. After that every start silently refreshes all of this
+(`refreshNativeHost`: app moved, update, data folder migration). Windows: manifest in the data folder, registry keys
+under HKCU, `.bat` as the launch script, named pipe instead of a socket. `allowed_origins` additionally accepts a store ID
+(`ALRAUNE_STORE_EXTENSION_ID`). What is tested and what is missing for the Web Store: `docs/DISTRIBUTING-EXTENSIONS.md`.
+Test instances never write into real browsers. Check run: `scripts/check-chrome-extension.cjs` (Chrome for Testing, own profile).

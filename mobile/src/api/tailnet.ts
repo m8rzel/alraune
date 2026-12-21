@@ -2,6 +2,7 @@
 // Ohne Origin-Header, mit x-leitstand: 1 – so erkennt der Mac die App; wer zugreifen darf, prüft er per tailscale whois.
 import { DEFAULT_PEER_PORT, type EventsResponse, type Hello, type RemoteChannel } from './contract'
 import { ABORTED, RemoteCallError, UnreachableError, type Args, type ArtifactRuntime, type PollOptions, type Result, type Transport } from './transport'
+import { t } from '@/i18n'
 
 const CALL_TIMEOUT_MS = 15_000
 const HELLO_TIMEOUT_MS = 6_000
@@ -17,9 +18,11 @@ export function baseUrlFor(address: string): string {
 /** Fehlermeldung des Macs je HTTP-Status in einen Satz für die App übersetzen. */
 function statusMessage(status: number, serverError: string | null): string {
   if (status === 403)
-    return `Mac lehnt ab${serverError ? `: ${serverError}` : ''}. Gleich erneut versuchen – ein frisch verbundenes iPhone wird bis zu 60 s lang noch nicht erkannt. Sonst prüfen, ob iPhone und Mac im selben Tailscale-Konto sind.`
-  if (status === 503) return serverError ?? 'Der Mac ist noch nicht bereit. Gleich erneut versuchen.'
-  return serverError ?? `Der Mac meldet Fehler ${status}.`
+    return serverError
+      ? t('The Mac refuses: {error}. Try again in a moment – a newly connected iPhone is not recognized for up to 60 s. Otherwise check that the iPhone and the Mac use the same Tailscale account.', { error: serverError })
+      : t('The Mac refuses. Try again in a moment – a newly connected iPhone is not recognized for up to 60 s. Otherwise check that the iPhone and the Mac use the same Tailscale account.')
+  if (status === 503) return serverError ?? t('The Mac is not ready yet. Try again in a moment.')
+  return serverError ?? t('The Mac reports error {status}.', { status })
 }
 
 export class TailnetTransport implements Transport {
@@ -45,8 +48,8 @@ export class TailnetTransport implements Transport {
       })
     } catch {
       if (outer?.aborted) throw new UnreachableError(ABORTED)
-      if (ctrl.signal.aborted) throw new UnreachableError('Zeitüberschreitung – der Mac antwortet nicht. Ist er wach und Alraune geöffnet?')
-      throw new UnreachableError('Mac nicht erreichbar. Läuft Tailscale auf dem iPhone (gleiches Konto) und Alraune auf dem Mac?')
+      if (ctrl.signal.aborted) throw new UnreachableError(t('Timed out – the Mac is not responding. Is it awake with Alraune open?'))
+      throw new UnreachableError(t('Mac unreachable. Is Tailscale running on the iPhone (same account) and Alraune on the Mac?'))
     } finally {
       clearTimeout(timer)
       outer?.removeEventListener('abort', onOuter)
@@ -59,7 +62,7 @@ export class TailnetTransport implements Transport {
     }
     const serverError = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : null
     if (res.status !== 200) {
-      if (res.status === 404 && !serverError) throw new UnreachableError('Unter dieser Adresse läuft kein Alraune mit Fernsteuerung.')
+      if (res.status === 404 && !serverError) throw new UnreachableError(t('No Alraune with remote control is running at this address.'))
       throw new RemoteCallError(statusMessage(res.status, serverError), res.status)
     }
     if (serverError) throw new RemoteCallError(serverError, 400)
@@ -68,7 +71,7 @@ export class TailnetTransport implements Transport {
 
   async hello(): Promise<Hello> {
     const body = (await this.request('/leitstand/hello', { method: 'GET' }, HELLO_TIMEOUT_MS)) as Hello | null
-    if (!body || body.app !== 'leitstand') throw new UnreachableError('Unter dieser Adresse antwortet kein Alraune.')
+    if (!body || body.app !== 'leitstand') throw new UnreachableError(t('No Alraune responds at this address.'))
     return body
   }
 

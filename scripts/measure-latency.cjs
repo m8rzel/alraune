@@ -1,12 +1,12 @@
-// Messlauf Antwortzeiten: Leitstand-Testinstanz gegen direkten CLI-Aufruf im selben Ordner.
-// Aufruf: npm run measure:latency  (Umgebung: MEASURE_HARNESS=claude-code|codex, MEASURE_MODEL=haiku, MEASURE_RUNS=2)
-// Kostet je Lauf einen kurzen Aufruf aufs Abo der Harness. Echter Datenordner bleibt unberührt (eigener Testordner).
+// Response time measurement: Leitstand test instance versus a direct CLI call in the same folder.
+// Usage: npm run measure:latency  (environment: MEASURE_HARNESS=claude-code|codex, MEASURE_MODEL=haiku, MEASURE_RUNS=2)
+// Each run costs a short call on the harness subscription. The real data folder stays untouched (own test folder).
 const { join } = require('path')
 const { mkdtempSync, rmSync, existsSync } = require('fs')
 const { tmpdir } = require('os')
 const { spawn } = require('child_process')
 const repo = join(__dirname, '..')
-// Playwright: PLAYWRIGHT_PATH (Ordner eines installierten playwright), sonst aus node_modules
+// Playwright: PLAYWRIGHT_PATH (folder of an installed playwright), otherwise from node_modules
 const pw = process.env.PLAYWRIGHT_PATH || 'playwright'
 const { _electron } = require(pw)
 const harness = process.env.MEASURE_HARNESS || 'claude-code'
@@ -32,9 +32,9 @@ function cli(dir) {
   })
 }
 
-// Misst echte Harness-Läufe (kostet Kontingent): nur mit ausdrücklicher Freischaltung
+// Measures real harness runs (costs quota): only with explicit opt-in
 if (process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1') {
-  console.error('Echte Harness-Läufe gesperrt. Zum Messen: LEITSTAND_ALLOW_REAL_HARNESS=1 node scripts/measure-latency.cjs')
+  console.error('Real harness runs are blocked. To measure: LEITSTAND_ALLOW_REAL_HARNESS=1 node scripts/measure-latency.cjs')
   process.exit(2)
 }
 
@@ -60,7 +60,7 @@ if (process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1') {
     const inbox = await inv('inbox.ensure')
     let threadId = null
     for (let i = 0; i < runs; i++) {
-      // Folge-Nachricht: wie im Alltag kurz warten, damit der vorgewärmte Prozess bereitsteht
+      // Follow-up message: wait briefly as in everyday use so the prewarmed process is ready
       if (threadId) await sleep(Number(process.env.MEASURE_PAUSE_MS || 6000))
       const t0 = await w.evaluate(() => performance.now())
       if (!threadId) threadId = (await inv('threads.start', { projectId: inbox.id, title: 'Messlauf', prompt, harness, ...(model ? { model } : {}) })).id
@@ -70,7 +70,7 @@ if (process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1') {
       const seen = await w.evaluate(([id, t0]) => { const m = window.__marks.find((x) => x.threadId === id && x.t > t0); window.__marks = []; return m ? Math.round(m.t - t0) : null }, [threadId, t0])
       rows.push({ run: i === 0 ? 'Leitstand neu' : 'Leitstand Folge', seenInUi: seen })
     }
-    // Neuer Chat, vorgewärmt wie auf der Startseite (Eingabefeld fokussiert, Harness fest gewählt)
+    // New chat, prewarmed as on the home screen (input focused, harness fixed)
     if (harness === 'claude-code') {
       await inv('threads.prewarmNew', { projectId: inbox.id, harness, model: model ?? null })
       await sleep(Number(process.env.MEASURE_PAUSE_MS || 6000))
@@ -78,9 +78,9 @@ if (process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1') {
       const id = (await inv('threads.start', { projectId: inbox.id, title: 'Messlauf warm', prompt, harness, ...(model ? { model } : {}) })).id
       for (let k = 0; k < 120; k++) { await sleep(250); const d = await inv('threads.get', id); if (!['running', 'queued'].includes(d.thread.status) && k > 2) break }
       const seen = await w.evaluate(([id, t0]) => { const m = window.__marks.find((x) => x.threadId === id && x.t > t0); window.__marks = []; return m ? Math.round(m.t - t0) : null }, [id, t0])
-      rows.push({ run: 'Leitstand neu, vorgewärmt', seenInUi: seen })
+      rows.push({ run: 'Leitstand new, prewarmed', seenInUi: seen })
     }
-    console.log('Marken der Testinstanz (ms seit Absenden):')
+    console.log('Test instance marks (ms since sending):')
     for (const l of timings) console.log('  ' + l)
     const scratch = mkdtempSync(join(tmpdir(), 'leitstand-measure-cli-'))
     for (let i = 0; i < runs; i++) rows.push({ run: 'CLI direkt', ...(await cli(scratch)) })

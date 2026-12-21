@@ -1,7 +1,7 @@
 // Hintergrund der Alraune-Erweiterung: hält die Verbindung zur App (Native Messaging), zeigt das Abzeichen am Symbol
 // und fasst die Tabs, in denen Agenten arbeiten, in der Tab-Gruppe „Alraune“ zusammen.
 // Die Erweiterung steuert keine Seiten und zeichnet nichts hinein – Cursor und Statusleiste setzt Alraune selbst.
-import { HOST_NAME, PROTOCOL, groupPlan, badgeFor, hostErrorReason, tabMarkerFromUrl } from './lib.js'
+import { HOST_NAME, PROTOCOL, groupPlan, badgeFor, hostErrorReason, msg, tabMarkerFromUrl } from './lib.js'
 
 const state = { app: null, reason: 'connecting', sessions: [], appVersion: null }
 const ui = new Set()
@@ -57,7 +57,7 @@ function connect() {
   port.onDisconnect.addListener(() => {
     const reason = hostErrorReason(chrome.runtime.lastError?.message)
     port = null
-    for (const [, p] of pending) p({ ok: false, error: 'Verbindung zu Alraune unterbrochen' })
+    for (const [, p] of pending) p({ ok: false, error: msg('connectionLost') })
     pending.clear()
     scheduleRetry(reason)
   })
@@ -153,13 +153,13 @@ chrome.runtime.onConnect.addListener((p) => {
     if (!m || typeof m !== 'object' || typeof m.req !== 'string') return
     const reply = (r) => p.postMessage({ type: 'reply', req: m.req, ...r })
     if (!['stop', 'focus', 'message'].includes(m.type)) return
-    if (!port) return reply({ ok: false, error: 'Alraune ist nicht verbunden' })
+    if (!port) return reply({ ok: false, error: msg('notConnected') })
     const id = crypto.randomUUID()
     pending.set(id, reply)
     const msg = m.type === 'message' ? { type: 'message', id, threadId: m.threadId, text: m.text } : { type: m.type, id, key: m.key }
     port.postMessage(msg)
     setTimeout(() => {
-      if (pending.delete(id)) reply({ ok: false, error: 'Keine Antwort von Alraune' })
+      if (pending.delete(id)) reply({ ok: false, error: msg('noAnswer') })
     }, 15000)
   })
   p.onDisconnect.addListener(() => ui.delete(p))

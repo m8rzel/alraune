@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Erzeugt die Lizenzhinweise der mitgelieferten Fremdpakete aus package-lock.json und node_modules.
-//   node scripts/third-party-notices.cjs            → App (build/licenses/THIRD_PARTY_NOTICES.md, liegt dann im App-Paket)
+// Generates the license notices for bundled third-party packages from package-lock.json and node_modules.
+//   node scripts/third-party-notices.cjs            → app (build/licenses/THIRD_PARTY_NOTICES.md, then shipped in the app bundle)
 //   node scripts/third-party-notices.cjs server     → server/THIRD_PARTY_NOTICES.md
 //   node scripts/third-party-notices.cjs mobile     → mobile/THIRD_PARTY_NOTICES.md
-// Nach `npm install` im jeweiligen Ordner und nach jeder Änderung der Abhängigkeiten neu laufen lassen.
+// Run again after `npm install` in the respective folder and after every dependency change.
 'use strict'
 const fs = require('fs')
 const path = require('path')
@@ -11,16 +11,16 @@ const path = require('path')
 const root = path.resolve(__dirname, '..')
 const target = process.argv[2] || 'app'
 const conf = {
-  app: { dir: root, out: path.join(root, 'build/licenses/THIRD_PARTY_NOTICES.md'), title: 'Alraune (Desktop-App)' },
-  server: { dir: path.join(root, 'server'), out: path.join(root, 'server/THIRD_PARTY_NOTICES.md'), title: 'Alraune Sync-Server' },
+  app: { dir: root, out: path.join(root, 'build/licenses/THIRD_PARTY_NOTICES.md'), title: 'Alraune (desktop app)' },
+  server: { dir: path.join(root, 'server'), out: path.join(root, 'server/THIRD_PARTY_NOTICES.md'), title: 'Alraune sync server' },
   mobile: { dir: path.join(root, 'mobile'), out: path.join(root, 'mobile/THIRD_PARTY_NOTICES.md'), title: 'Alraune Mobile' },
 }[target]
 if (!conf) {
-  console.error('Unbekanntes Ziel: ' + target + ' (app, server oder mobile)')
+  console.error('Unknown target: ' + target + ' (app, server or mobile)')
   process.exit(1)
 }
 
-// Vite bündelt in der App auch diese devDependencies in den Renderer; sie werden also mit ausgeliefert.
+// In the app, Vite also bundles these devDependencies into the renderer, so they are shipped too.
 const BUNDLED_DEV = target === 'app' ? [/^pdfjs-dist$/, /^@fontsource(-variable)?\//] : []
 
 const lock = JSON.parse(fs.readFileSync(path.join(conf.dir, 'package-lock.json'), 'utf8'))
@@ -49,7 +49,7 @@ for (const [key, meta] of Object.entries(lock.packages || {})) {
   rows.push({ name, version: meta.version || pkg.version || '', license, repo: repo || '', text: texts.join('\n\n') })
 }
 
-// gleiche Paketversion nur einmal
+// same package version only once
 const seen = new Set()
 const list = rows
   .filter((r) => { const k = r.name + '@' + r.version; if (seen.has(k)) return false; seen.add(k); return true })
@@ -58,23 +58,23 @@ const list = rows
 const counts = {}
 for (const r of list) counts[r.license] = (counts[r.license] || 0) + 1
 
-let md = '# Lizenzhinweise für Fremdsoftware: ' + conf.title + '\n\n'
-md += 'Diese Datei ist erzeugt (`node scripts/third-party-notices.cjs' + (target === 'app' ? '' : ' ' + target) + '`). '
-md += 'Sie nennt die mit ausgelieferten Pakete Dritter, ihre Lizenz und, wo vorhanden, den Lizenztext. '
-md += 'Die Rechte an diesen Paketen liegen bei ihren jeweiligen Urhebern.\n\n'
-md += '## Übersicht\n\n| Lizenz | Pakete |\n|---|---|\n'
+let md = '# Third-party software notices: ' + conf.title + '\n\n'
+md += 'This file is generated (`node scripts/third-party-notices.cjs' + (target === 'app' ? '' : ' ' + target) + '`). '
+md += 'It lists the bundled third-party packages, their license and, where available, the license text. '
+md += 'The rights to these packages belong to their respective authors.\n\n'
+md += '## Overview\n\n| License | Packages |\n|---|---|\n'
 for (const [l, n] of Object.entries(counts).sort((a, b) => b[1] - a[1])) md += '| ' + l + ' | ' + n + ' |\n'
 if (target === 'app') {
-  md += '\nZusätzlich enthalten, ohne npm-Paket zur Laufzeit:\n\n'
-  md += '- Symbole aus **@lobehub/icons-static-svg** (MIT, Copyright (c) 2023 LobeHub, <https://github.com/lobehub/lobe-icons>) '
-  md += 'und **simple-icons** (CC0 1.0, <https://simpleicons.org>), erzeugt nach `src/renderer/src/lib/brand-icons.ts`. '
-  md += 'Die Marken und Logos gehören ihren Inhabern, siehe `TRADEMARKS.md`.\n'
-  md += '- Schriften Inter, JetBrains Mono, Space Grotesk und Space Mono unter der SIL Open Font License 1.1 (Texte unter `licenses/fonts/`).\n'
-  md += '- Electron und Chromium: deren Lizenzhinweise liegen im App-Paket (`LICENSE`, `LICENSES.chromium.html`).\n'
+  md += '\nAlso included, without an npm package at runtime:\n\n'
+  md += '- Icons from **@lobehub/icons-static-svg** (MIT, Copyright (c) 2023 LobeHub, <https://github.com/lobehub/lobe-icons>) '
+  md += 'and **simple-icons** (CC0 1.0, <https://simpleicons.org>), generated into `src/renderer/src/lib/brand-icons.ts`. '
+  md += 'The trademarks and logos belong to their owners, see `TRADEMARKS.md`.\n'
+  md += '- Fonts Inter, JetBrains Mono, Space Grotesk and Space Mono under the SIL Open Font License 1.1 (texts under `licenses/fonts/`).\n'
+  md += '- Electron and Chromium: their license notices are included in the app bundle (`LICENSE`, `LICENSES.chromium.html`).\n'
 }
-md += '\n## Pakete\n'
+md += '\n## Packages\n'
 for (const r of list) {
-  md += '\n### ' + r.name + ' ' + r.version + '\n\nLizenz: ' + r.license + (r.repo ? ' · Quelle: ' + r.repo : '') + '\n'
+  md += '\n### ' + r.name + ' ' + r.version + '\n\nLicense: ' + r.license + (r.repo ? ' · Source: ' + r.repo : '') + '\n'
   if (r.text) md += '\n```text\n' + r.text.replace(/```/g, "'''") + '\n```\n'
 }
 

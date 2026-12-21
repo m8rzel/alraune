@@ -24,6 +24,7 @@ import { canWrite } from './keyring'
 import { artifactFor, artifactLinkInfo, artifactRow } from './link-artifact'
 import { LINK_SNAPSHOT_MAX_BYTES, designDir, docsFor, designsFor, linkTargetOptions, newImageBudget, targetTitle } from './link-content'
 import { vaultGet, vaultSet } from './vault'
+import { localeTag, t } from '@shared/i18n'
 
 /** Adresse eines Links: Schlüssel nur im Fragment (geht nie an den Server) */
 export function linkUrl(server: string, id: string, key: Uint8Array): string {
@@ -47,11 +48,11 @@ const isStreaming = (meta: string): boolean => {
 export function toTarget(raw: string | LinkTarget | null | undefined): LinkTarget | null {
   if (raw === null || raw === undefined || raw === '') return null
   if (typeof raw === 'string') return { kind: 'thread', id: raw }
-  if (typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id || !['thread', 'doc', 'design', 'artifact'].includes(raw.kind)) throw new Error('Ungültiges Ziel für den Link')
+  if (typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id || !['thread', 'doc', 'design', 'artifact'].includes(raw.kind)) throw new Error(t('Invalid link target'))
   return { kind: raw.kind, id: raw.id }
 }
 
-const mb = (n: number): string => (n / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })
+const mb = (n: number): string => (n / 1_000_000).toLocaleString(localeTag(), { maximumFractionDigits: 1 })
 
 /** Erfasster Stand aus der Oberfläche: nur Text und Zeitpunkt, sonst nichts (null = keiner) */
 export function renderedOf(v: unknown): RenderedPage | null {
@@ -83,36 +84,36 @@ export function buildSnapshot(
   rendered: RenderedPage | null = null,
   scripts = false
 ): LinkSnapshot {
-  let t = toTarget(target)
+  let tgt = toTarget(target)
   const p = repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined
-  if (!p) throw new Error('Projekt nicht gefunden')
-  if (t?.kind === 'artifact') {
-    const a = artifactRow(repo, t.id)
-    if (!a || a.project_id !== projectId) throw new Error('Artefakt nicht gefunden')
-    if (a.kind === 'html' && designDir(dataDir, a)) t = { kind: 'design', id: t.id }
+  if (!p) throw new Error(t('Project not found'))
+  if (tgt?.kind === 'artifact') {
+    const a = artifactRow(repo, tgt.id)
+    if (!a || a.project_id !== projectId) throw new Error(t('Artifact not found'))
+    if (a.kind === 'html' && designDir(dataDir, a)) tgt = { kind: 'design', id: tgt.id }
     else {
       for (const images of [true, false]) {
-        const artifact = artifactFor(repo, dataDir, projectId, t.id, rendered, newImageBudget(images), scripts)
+        const artifact = artifactFor(repo, dataDir, projectId, tgt.id, rendered, newImageBudget(images), scripts)
         const snap: LinkSnapshot = { v: 1, title: artifact.title, createdAt: now, threads: [], scope: 'artifact', artifact }
         if (fits(snap, images && artifact.type === 'html')) return snap
       }
-      throw new Error('Die Momentaufnahme ist zu groß')
+      throw new Error(t('The snapshot is too large'))
     }
   }
-  if (t?.kind === 'doc') {
-    const docs = docsFor(repo, projectId, t.id)
+  if (tgt?.kind === 'doc') {
+    const docs = docsFor(repo, projectId, tgt.id)
     return checkSize({ v: 1, title: docs[0].title, createdAt: now, threads: [], scope: 'doc', docs })
   }
-  if (t?.kind === 'design') {
+  if (tgt?.kind === 'design') {
     for (const images of [true, false]) {
-      const designs = designsFor(repo, dataDir, projectId, t.id, newImageBudget(images), scripts)
+      const designs = designsFor(repo, dataDir, projectId, tgt.id, newImageBudget(images), scripts)
       const snap: LinkSnapshot = { v: 1, title: designs[0].title, createdAt: now, threads: [], scope: 'design', designs }
       if (fits(snap, images)) return snap
     }
-    throw new Error('Die Momentaufnahme ist zu groß')
+    throw new Error(t('The snapshot is too large'))
   }
-  const base = threadSnapshot(repo, projectId, p.name, now, t?.id ?? null)
-  if (t) return checkSize(base)
+  const base = threadSnapshot(repo, projectId, p.name, now, tgt?.id ?? null)
+  if (tgt) return checkSize(base)
   const docs = docsFor(repo, projectId)
   if (docs.length) base.docs = docs
   for (const images of [true, false]) {
@@ -120,7 +121,7 @@ export function buildSnapshot(
     const snap: LinkSnapshot = designs.length ? { ...base, designs } : base
     if (fits(snap, images && designs.length > 0)) return snap
   }
-  throw new Error('Die Momentaufnahme ist zu groß')
+  throw new Error(t('The snapshot is too large'))
 }
 
 /** Passt die Momentaufnahme? retry: es gibt noch eine Fassung ohne Bilder, die kleiner sein kann (dann false statt Fehler) */
@@ -129,8 +130,9 @@ function fits(snap: LinkSnapshot, retry: boolean): boolean {
   if (size <= LINK_SNAPSHOT_MAX_BYTES) return true
   if (retry) return false
   throw new Error(
-    `Die Momentaufnahme ist zu groß (${mb(size)} MB, höchstens ${mb(LINK_SNAPSHOT_MAX_BYTES)} MB). ` +
-      (snap.scope === 'doc' || snap.scope === 'design' || snap.scope === 'artifact' || snap.copy ? 'Bitte Inhalt kürzen.' : 'Bitte nur einen Thread, ein Doc oder ein Design teilen.')
+    snap.scope === 'doc' || snap.scope === 'design' || snap.scope === 'artifact' || snap.copy
+      ? t('The snapshot is too large ({size} MB, at most {max} MB). Please shorten the content.', { size: mb(size), max: mb(LINK_SNAPSHOT_MAX_BYTES) })
+      : t('The snapshot is too large ({size} MB, at most {max} MB). Please share just one thread, doc or design.', { size: mb(size), max: mb(LINK_SNAPSHOT_MAX_BYTES) })
   )
 }
 
@@ -147,7 +149,7 @@ function threadSnapshot(repo: Repo, projectId: string, projectName: string, now:
       ? repo.db.prepare('SELECT id, title FROM threads WHERE project_id = ? AND id = ?').all(projectId, threadId)
       : repo.db.prepare('SELECT id, title FROM threads WHERE project_id = ? ORDER BY created_at').all(projectId)
   ) as { id: string; title: string }[]
-  if (threadId && !threads.length) throw new Error('Thread nicht gefunden')
+  if (threadId && !threads.length) throw new Error(t('Thread not found'))
   const msgs = repo.db
     .prepare("SELECT thread_id, role, content, meta, created_at FROM messages WHERE project_id = ? AND kind = 'text' AND thread_id IS NOT NULL ORDER BY created_at")
     .all(projectId) as { thread_id: string; role: string; content: string; meta: string; created_at: string }[]
@@ -177,7 +179,7 @@ export const MIN_LINK_PASSWORD = 8
 type ThreadStore = Record<string, string>
 type TargetStore = Record<string, LinkTarget>
 function checkDays(days: number | null): void {
-  if (days !== null && !(typeof days === 'number' && Number.isFinite(days) && days > 0 && days <= 3650)) throw new Error('Ungültige Laufzeit')
+  if (days !== null && !(typeof days === 'number' && Number.isFinite(days) && days > 0 && days <= 3650)) throw new Error(t('Invalid expiry'))
 }
 /** Link → Thread, wenn der Link nur einen Thread als Kopie zeigt (nur dieses Gerät; keine Geheimnisse, daher nicht im Tresor) */
 const THREADS_KEY = 'share.linkThreads'
@@ -208,15 +210,18 @@ export const FOLLOW_RETRY_MS = 5 * 60_000
  * 'later' = vorübergehend (Netz, Server, Anmeldung), 'skip' = an diesem Stand liegt es (zu groß, verschoben) – erst die
  * nächste Version versucht es wieder.
  */
+/** „Link nicht gefunden“ des Servers: ältere Server Deutsch, neuere Englisch (die App übersetzt es je nach Sprache) */
+const LINK_NOT_FOUND = new Set(['Link nicht gefunden', 'Link not found'])
+
 export function followFailure(e: unknown): 'drop' | 'later' | 'skip' {
   // Nur eine Antwort des Servers selbst zählt als „weg“: eine rohe 404 (Proxy, falsche Adresse) oder ein ruhender
   // Passwort-Link („… oder gelöscht“) kann wieder gelten. Andere Ablehnungen (fehlende Rechte, zu groß) liegen am Stand.
   if (e instanceof SyncHttpError) {
-    if (e.status === 410 || (e.status === 404 && e.message === 'Link nicht gefunden')) return 'drop'
+    if (e.status === 410 || (e.status === 404 && LINK_NOT_FOUND.has(e.message))) return 'drop'
     if (e.status >= 400 && e.status < 500 && ![401, 404, 408, 426, 429].includes(e.status)) return 'skip'
     return 'later'
   }
-  if (e instanceof Error && e.message === 'Link nicht gefunden') return 'drop'
+  if (e instanceof Error && LINK_NOT_FOUND.has(e.message)) return 'drop'
   if (e instanceof TypeError) return 'later'
   return 'skip'
 }
@@ -231,8 +236,8 @@ export function snapshotHash(snap: LinkSnapshot): string {
 
 /** Warum diese Rolle keinen Link anlegen darf – null, wenn sie darf. Gäste nie; sonst nur mit Schreibrecht (wie der Server). */
 export function linkCreateBlock(role: SpaceRole | null | undefined): string | null {
-  if (role === 'guest') return 'Gäste können keine Links anlegen'
-  if (!canWrite(role)) return 'Links dürfen nur Mitglieder mit Schreibrecht anlegen'
+  if (role === 'guest') return t('Guests can\'t create links')
+  if (!canWrite(role)) return t('Only members with write access can create links')
   return null
 }
 
@@ -383,13 +388,13 @@ export class LinkService {
     options: LinkCreateOptions | null = null
   ): Promise<ShareLink> {
     checkDays(expiresInDays)
-    if (password && password.length < MIN_LINK_PASSWORD) throw new Error(`Das Passwort braucht mindestens ${MIN_LINK_PASSWORD} Zeichen`)
+    if (password && password.length < MIN_LINK_PASSWORD) throw new Error(t('The password needs at least {count} characters', { count: MIN_LINK_PASSWORD }))
     const target = toTarget(rawTarget)
     const follow = options?.follow === true && !!target && target.kind !== 'thread'
     // Rechte je Artefakt bzw. Doc: wer dort nur lesen oder kommentieren darf, legt keinen Lese-Link dafür an
     if (target && target.kind !== 'thread') {
       const key: DocKey = target.kind === 'doc' ? `doc:${target.id}` : `design:${target.id}`
-      if (this.engine.lockedDocs(projectId).get(key)) throw new Error('Für dieses Stück hast du nur eingeschränkte Rechte – Lese-Links legt an, wer es bearbeiten darf.')
+      if (this.engine.lockedDocs(projectId).get(key)) throw new Error(t('You only have limited rights for this item – read links can be created by those who can edit it.'))
     }
     // Einzelne Artefakte zeigt nur eine neuere Web-Ansicht: vor allem anderen (auch vor dem unsichtbaren Rendern) prüfen
     if (target?.kind === 'artifact') {
@@ -447,22 +452,22 @@ export class LinkService {
   private async requireArtifactLinks(): Promise<void> {
     const ok = await this.engine.serverFeature(SERVER_FEATURE_ARTIFACT_LINKS)
     if (ok === true) return
-    if (ok === null) throw new Error('Der Server ist gerade nicht erreichbar – bitte gleich noch einmal versuchen')
-    throw new Error('Dein Server kennt Lese-Links auf einzelne Seiten, Dateien und Bilder noch nicht. Bitte den Server aktualisieren – Designs, Docs und Threads gehen schon.')
+    if (ok === null) throw new Error(t('The server is not reachable right now – please try again in a moment'))
+    throw new Error(t('Your server doesn\'t support read links to single pages, files and images yet. Please update the server – designs, docs and threads already work.'))
   }
 
   /** Projekt (lokale ID) eines Links auf dem Server; list: schon geholte Liste der eigenen Links */
   private async projectOf(linkId: string, list: LinkWire[] | null = null): Promise<string> {
     const cur = (list ?? (await this.engine.http().req<LinkWire[]>('GET', '/v1/links'))).find((l) => l.id === linkId)
-    if (!cur) throw new Error('Link nicht gefunden')
+    if (!cur) throw new Error(t('Link not found'))
     const row = this.repo.db.prepare('SELECT local_id FROM sync_objects WHERE object_id = ?').get(cur.object) as { local_id: string } | undefined
-    if (!row) throw new Error('Das Projekt zu diesem Link wird hier nicht abgeglichen')
+    if (!row) throw new Error(t('This link\'s project is not synced here'))
     return row.local_id
   }
 
   /** rendered: erfasster Stand der Vorschau (Live- und Skriptseiten); ohne ihn zeigt eine solche Seite den Quelltext ohne Skripte */
   async refresh(linkId: string, rendered: RenderedPage | null = null): Promise<ShareLink> {
-    if (!this.keys()[linkId]) throw new Error('Dieser Link wurde auf einem anderen Gerät angelegt – nur dort lässt er sich aktualisieren')
+    if (!this.keys()[linkId]) throw new Error(t('This link was created on another device – it can only be updated there'))
     const target = this.target(linkId)
     const projectId = await this.projectOf(linkId)
     const scripts = await this.scriptsUsable(this.scriptsOf(linkId))
@@ -477,12 +482,12 @@ export class LinkService {
   /** Neue Momentaufnahme unter derselben Adresse hochladen */
   private async upload(linkId: string, snapshot: LinkSnapshot): Promise<ShareLink> {
     const e = this.keys()[linkId]
-    if (!e) throw new Error('Dieser Link wurde auf einem anderen Gerät angelegt – nur dort lässt er sich aktualisieren')
+    if (!e) throw new Error(t('This link was created on another device – it can only be updated there'))
     let body: string
     if (typeof e === 'object') {
       // Passwort-Link: Salt und verschlossenes C bleiben, nur der Inhalt wird neu verschlossen
       const prev = await this.engine.http().req<{ body: string }>('GET', `/v1/links/${encodeURIComponent(linkId)}/body`)
-      if (!isPasswordLink(prev.body)) throw new Error('Der Link auf dem Server passt nicht zum Eintrag in diesem Gerät')
+      if (!isPasswordLink(prev.body)) throw new Error(t('The link on the server doesn\'t match the entry on this device'))
       body = await resealPasswordLink(prev.body, e.c, linkId, snapshot)
     } else body = await sealLink(e, linkId, snapshot)
     const l = await this.engine.http().req<LinkWire>('PUT', `/v1/links/${encodeURIComponent(linkId)}`, { body })

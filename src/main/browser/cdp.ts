@@ -47,14 +47,14 @@ export class CdpConnection {
   }
 
   send<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = 30_000): Promise<T> {
-    if (this.closedReason !== null) return Promise.reject(new CdpError(`Verbindung zu Chrome getrennt (${this.closedReason})`, method))
+    if (this.closedReason !== null) return Promise.reject(new CdpError(`Connection to Chrome lost (${this.closedReason})`, method))
     const id = this.nextId++
     const msg: Record<string, unknown> = { id, method, params }
     if (sessionId) msg.sessionId = sessionId
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (!this.pending.delete(id)) return
-        reject(new CdpError(`${method}: Chrome antwortet nicht (Zeitüberschreitung nach ${Math.round(timeoutMs / 1000)} s)`, method))
+        reject(new CdpError(`${method}: Chrome is not responding (timeout after ${Math.round(timeoutMs / 1000)} s)`, method))
       }, timeoutMs)
       this.pending.set(id, {
         method,
@@ -91,7 +91,7 @@ export class CdpConnection {
     } catch {
       /* schon zu */
     }
-    this.handleClose('geschlossen')
+    this.handleClose('closed')
   }
 
   private dispatch(raw: string): void {
@@ -105,7 +105,7 @@ export class CdpConnection {
       const p = this.pending.get(msg.id)
       if (!p) return
       this.pending.delete(msg.id)
-      if (msg.error) p.reject(new CdpError(`${p.method}: ${msg.error.message ?? 'Fehler'}`, p.method))
+      if (msg.error) p.reject(new CdpError(`${p.method}: ${msg.error.message ?? 'Error'}`, p.method))
       else p.resolve(msg.result ?? {})
       return
     }
@@ -125,7 +125,7 @@ export class CdpConnection {
   private handleClose(reason: string): void {
     if (this.closedReason !== null) return
     this.closedReason = reason
-    for (const p of this.pending.values()) p.reject(new CdpError(`Verbindung zu Chrome getrennt (${reason})`, p.method))
+    for (const p of this.pending.values()) p.reject(new CdpError(`Connection to Chrome lost (${reason})`, p.method))
     this.pending.clear()
     this.onClose?.(reason)
   }
@@ -139,7 +139,7 @@ export function pipeTransport(toChrome: Writable, fromChrome: Readable): CdpTran
     onMessage: null,
     onClose: null,
     send(message) {
-      if (!open) throw new Error('Pipe zu Chrome geschlossen')
+      if (!open) throw new Error('Pipe to Chrome closed')
       toChrome.write(message + '\0')
     },
     close() {
@@ -219,7 +219,7 @@ export function websocketTransport(url: string, timeoutMs: number): Promise<CdpT
         reject(new Error(`closed ${ev.code}`))
         return
       }
-      t.onClose?.(`WebSocket zu (${ev.code})`)
+      t.onClose?.(`WebSocket closed (${ev.code})`)
     })
   })
 }

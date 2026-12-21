@@ -29,24 +29,25 @@ import {
   StretchHorizontal
 } from 'lucide-react'
 import type { ArtifactComment, DesignBoard, DesignChange, DesignView } from '@shared/api/hub'
-import { CommentCard, CommentComposer } from './DesignComments'
+import { CommentCard, CommentComposer, type SendTo } from './DesignComments'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
 import { MenuButton } from '../Menu'
 import { Select } from '../controls'
 import { Button, IconButton } from '../ui'
 import { captureSelection, resolveSelection, type SavedSelection } from './boardSelection'
+import { t } from '@shared/i18n'
 
 type Tool = 'select' | 'text' | 'box' | 'comment'
 const MULTI_ID = '*multi'
 /** Weitere Formen, die sofort ins gewählte Element (sonst in die Seite) eingefügt werden */
 const SHAPES: { kind: string; label: string }[] = [
-  { kind: 'ellipse', label: 'Kreis' },
-  { kind: 'line', label: 'Linie' },
-  { kind: 'button', label: 'Knopf' },
-  { kind: 'image', label: 'Bild-Platzhalter' },
-  { kind: 'frame', label: 'Rahmen (Auto-Layout)' },
-  { kind: 'note', label: 'Notiz' }
+  { kind: 'ellipse', label: 'Circle' },
+  { kind: 'line', label: 'Line' },
+  { kind: 'button', label: 'Button' },
+  { kind: 'image', label: 'Image placeholder' },
+  { kind: 'frame', label: 'Frame (auto layout)' },
+  { kind: 'note', label: 'Note' }
 ]
 type Zoom = 'fit' | 0.5 | 1
 export type EditorSlots = { toolbar: HTMLElement; stage: HTMLElement; layers: HTMLElement; panel: HTMLElement }
@@ -143,15 +144,17 @@ function cleanMsg(raw: unknown): Msg | null {
   return null
 }
 
+// English names; translated where shown (tagName)
 const TAG_NAMES: Record<string, string> = {
-  h1: 'Überschrift', h2: 'Überschrift', h3: 'Überschrift', h4: 'Überschrift', h5: 'Überschrift', h6: 'Überschrift',
-  p: 'Text', span: 'Text', strong: 'Text', em: 'Text', small: 'Text', label: 'Beschriftung', a: 'Link', button: 'Knopf',
-  img: 'Bild', svg: 'Grafik', input: 'Eingabefeld', textarea: 'Eingabefeld', select: 'Auswahl', ul: 'Liste', ol: 'Liste',
-  li: 'Listenpunkt', header: 'Kopf', footer: 'Fuß', nav: 'Navigation', main: 'Hauptbereich', section: 'Abschnitt',
-  article: 'Artikel', aside: 'Seitenleiste', form: 'Formular', table: 'Tabelle', div: 'Rahmen', body: 'Seite'
+  h1: 'Heading', h2: 'Heading', h3: 'Heading', h4: 'Heading', h5: 'Heading', h6: 'Heading',
+  p: 'Text', span: 'Text', strong: 'Text', em: 'Text', small: 'Text', label: 'Caption', a: 'Link', button: 'Button',
+  img: 'Image', svg: 'Graphic', input: 'Input field', textarea: 'Input field', select: 'Dropdown', ul: 'List', ol: 'List',
+  li: 'List item', header: 'Header', footer: 'Footer', nav: 'Navigation', main: 'Main area', section: 'Section',
+  article: 'Article', aside: 'Sidebar', form: 'Form', table: 'Table', div: 'Frame', body: 'Page'
 }
+const tagName = (tag: string) => (TAG_NAMES[tag] ? t(TAG_NAMES[tag], undefined, 'html element') : tag)
 const layerName = (n: { tag: string; text: string; cls: string; leaf: boolean }) =>
-  n.leaf && n.text ? n.text : `${TAG_NAMES[n.tag] ?? n.tag}${n.cls ? ` · ${n.cls}` : ''}`
+  n.leaf && n.text ? n.text : `${tagName(n.tag)}${n.cls ? ` · ${n.cls}` : ''}`
 
 /** rgb()/rgba() aus getComputedStyle → #rrggbb (Deckkraft 0 → leer). */
 function cssColorToHex(c: string): string {
@@ -205,7 +208,7 @@ export function BoardEditor({
   comments: ArtifactComment[]
   numbers: Map<string, number>
   showResolved: boolean
-  sendTo: string
+  sendTo: SendTo
   onComment: (x: number, y: number, text: string, anchor: string | null, target: string | null, draft: boolean) => Promise<boolean>
   onCommentsChanged: () => void
   /** Auswahl als Kontext in den Chat (Thread des Designs bzw. Projekt-Chat) */
@@ -330,7 +333,7 @@ export function BoardEditor({
   const saveInner = async (html: string) => {
     setState('saving')
     try {
-      const v = await invoke('hub.design.change', artifactId, htmlChange(html), `Board „${board.name}“ bearbeitet`)
+      const v = await invoke('hub.design.change', artifactId, htmlChange(html), t('Board “{name}” edited', { name: board.name }))
       own.current.add(v.version)
       base.current = v.version
       afterMerge(v, html)
@@ -341,7 +344,7 @@ export function BoardEditor({
       const msg = friendlyError(e)
       // Absicherung: changeDesign führt veraltete Stände inzwischen zusammen; „inzwischen geändert“ kommt nur noch von
       // einem älteren Hauptprozess oder einem unerwarteten Fehler beim Zusammenführen
-      if (/inzwischen geändert/.test(msg)) setState('conflict')
+      if (/inzwischen geändert|changed in the meantime/.test(msg)) setState('conflict')
       else {
         setState('dirty')
         toast.error(msg)
@@ -365,7 +368,7 @@ export function BoardEditor({
     const html = lastHtml.current
     lastHtml.current = null
     stateRef.current = 'saving'
-    const run = () => invoke('hub.design.change', artifactId, htmlChange(html), `Board „${board.name}“ bearbeitet`)
+    const run = () => invoke('hub.design.change', artifactId, htmlChange(html), t('Board “{name}” edited', { name: board.name }))
     void (inflight.current ?? Promise.resolve())
       .catch(() => undefined)
       .then(run)
@@ -375,7 +378,7 @@ export function BoardEditor({
         base.current = v.version
         stateRef.current = 'saved'
       })
-      .catch((e) => toast.error(`Letzte Änderung an „${board.name}“ nicht gespeichert: ${friendlyError(e)}`))
+      .catch((e) => toast.error(t('Last change to “{name}” not saved: {error}', { name: board.name, error: friendlyError(e) })))
   }
   useEffect(() => {
     const onUnload = () => saveNow.current()
@@ -394,7 +397,7 @@ export function BoardEditor({
       leaving.current = then
       return
     }
-    if (stateRef.current === 'conflict') toast.error('Letzte Änderungen wegen eines Konflikts nicht gespeichert')
+    if (stateRef.current === 'conflict') toast.error(t('Last changes not saved because of a conflict'))
     if (readOnly || (stateRef.current !== 'dirty' && stateRef.current !== 'saving')) return then()
     leaving.current = then
     let done = false
@@ -409,7 +412,7 @@ export function BoardEditor({
     afterSave.current = go
     if (stateRef.current === 'dirty') flush()
     setTimeout(() => {
-      if (!done) toast.error('Letzte Änderung am Board ließ sich nicht rechtzeitig speichern')
+      if (!done) toast.error(t('The last change to the board couldn’t be saved in time'))
       go()
     }, 3000)
   }
@@ -535,7 +538,7 @@ export function BoardEditor({
   multiRef.current = multi
   const askChat = () => {
     if (multi.length > 1) {
-      askFor.current = { id: MULTI_ID, label: `${multi.length} Elemente` }
+      askFor.current = { id: MULTI_ID, label: t('{count} elements', { count: multi.length }) }
       return send({ cmd: 'codeMany', ids: multi })
     }
     if (!sel) return
@@ -586,7 +589,7 @@ export function BoardEditor({
 
   const tbtn = (active: boolean) =>
     `flex h-7 w-7 items-center justify-center rounded-md disabled:opacity-40 ${active ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`
-  const status = { saved: 'Gespeichert', dirty: 'Ungespeichert', saving: 'Speichert …', conflict: 'Konflikt' }[state]
+  const status = { saved: t('Saved'), dirty: t('Unsaved'), saving: t('Saving …'), conflict: t('Conflict') }[state]
 
   const onRootKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input,textarea,select,[role=listbox],[contenteditable=true]')) return
@@ -602,41 +605,41 @@ export function BoardEditor({
 
   const tools = !readOnly && (
     <>
-      <button type="button" aria-label="Auswählen" aria-pressed={tool === 'select'} data-tip="Auswählen (V)" className={tbtn(tool === 'select')} onClick={() => pickTool('select')}>
+      <button type="button" aria-label={t('Select')} aria-pressed={tool === 'select'} data-tip={t('Select (V)')} className={tbtn(tool === 'select')} onClick={() => pickTool('select')}>
         <MousePointer2 size={14} />
       </button>
-      <button type="button" aria-label="Text einfügen" aria-pressed={tool === 'text'} data-tip="Text (T) – ins angeklickte Element" className={tbtn(tool === 'text')} onClick={() => pickTool('text')}>
+      <button type="button" aria-label={t('Insert text')} aria-pressed={tool === 'text'} data-tip={t('Text (T), into the clicked element')} className={tbtn(tool === 'text')} onClick={() => pickTool('text')}>
         <Type size={14} />
       </button>
-      <button type="button" aria-label="Rechteck einfügen" aria-pressed={tool === 'box'} data-tip="Rechteck (R) – ins angeklickte Element" className={tbtn(tool === 'box')} onClick={() => pickTool('box')}>
+      <button type="button" aria-label={t('Insert rectangle')} aria-pressed={tool === 'box'} data-tip={t('Rectangle (R), into the clicked element')} className={tbtn(tool === 'box')} onClick={() => pickTool('box')}>
         <Square size={14} />
       </button>
       <MenuButton
-        label="Weitere Formen"
+        label={t('More shapes')}
         width={200}
         className={tbtn(false)}
-        items={SHAPES.map((x) => ({ id: x.kind, label: x.label, onSelect: () => send({ cmd: 'insert', kind: x.kind, id: sel && !sel.generated ? sel.id : undefined }) }))}
+        items={SHAPES.map((x) => ({ id: x.kind, label: t(x.label), onSelect: () => send({ cmd: 'insert', kind: x.kind, id: sel && !sel.generated ? sel.id : undefined }) }))}
       >
         <Shapes size={14} />
       </MenuButton>
-      <button type="button" aria-label="Kommentar" aria-pressed={tool === 'comment'} data-tip="Kommentar (C) – ans angeklickte Element" className={tbtn(tool === 'comment')} onClick={() => pickTool('comment')}>
+      <button type="button" aria-label={t('Comment', undefined, 'noun')} aria-pressed={tool === 'comment'} data-tip={t('Comment (C), on the clicked element')} className={tbtn(tool === 'comment')} onClick={() => pickTool('comment')}>
         <MessageSquarePlus size={14} />
       </button>
       <div className="mx-1 h-4 w-px bg-line-soft" />
-      <button type="button" aria-label="Rückgängig" data-tip="Rückgängig (⌘Z)" disabled={!hist.canUndo} className={tbtn(false)} onClick={() => send({ cmd: 'undo' })}>
+      <button type="button" aria-label={t('Undo')} data-tip={t('Undo (⌘Z)')} disabled={!hist.canUndo} className={tbtn(false)} onClick={() => send({ cmd: 'undo' })}>
         <Undo2 size={14} />
       </button>
-      <button type="button" aria-label="Wiederholen" data-tip="Wiederholen (⇧⌘Z)" disabled={!hist.canRedo} className={tbtn(false)} onClick={() => send({ cmd: 'redo' })}>
+      <button type="button" aria-label={t('Redo')} data-tip={t('Redo (⇧⌘Z)')} disabled={!hist.canRedo} className={tbtn(false)} onClick={() => send({ cmd: 'redo' })}>
         <Redo2 size={14} />
       </button>
     </>
   )
-  const statusEl = <span className={`text-[12px] ${state === 'conflict' ? 'text-danger' : 'text-faint'}`}>{readOnly ? `v${view.version}, nur ansehen` : status}</span>
+  const statusEl = <span className={`text-[12px] ${state === 'conflict' ? 'text-danger' : 'text-faint'}`}>{readOnly ? t('v{version}, view only', { version: view.version }) : status}</span>
   const conflictBar = state === 'conflict' && (
     <div className="flex flex-none items-center gap-3 border-b border-line-soft bg-danger-bg px-3 py-2 text-[12.5px] text-danger">
-      <span className="flex-1">Das Board wurde inzwischen anders geändert (z. B. von einer Harness). Deine letzten Änderungen sind nicht gespeichert.</span>
+      <span className="flex-1">{t('The board was changed differently in the meantime (e.g. by a harness). Your last changes are not saved.')}</span>
       <Button size="sm" onClick={() => setSession((s) => s + 1)}>
-        Neu laden
+        {t('Reload')}
       </Button>
     </div>
   )
@@ -700,8 +703,8 @@ export function BoardEditor({
       {panelNow === 'vars' && <VarsPanel vars={vars} onSet={(name, value) => send({ cmd: 'setVar', name, value })} />}
       {sel && !sel.isBody && (
         <div className="mt-auto flex-none border-t border-line-soft p-2">
-          <Button size="sm" className="w-full justify-center" onClick={askChat} title="Hängt das Element mit seinem HTML an den Chat an">
-            <MessagesSquare size={14} /> Im Chat besprechen
+          <Button size="sm" className="w-full justify-center" onClick={askChat} title={t('Attaches the element with its HTML to the chat')}>
+            <MessagesSquare size={14} /> {t('Discuss in chat')}
           </Button>
         </div>
       )}
@@ -719,8 +722,8 @@ export function BoardEditor({
             </span>
             {tools}
             <span className="ml-1">{statusEl}</span>
-            <Button size="sm" variant="ghost" onClick={() => leave(onBack)} title="Bearbeiten beenden (Esc)">
-              Fertig
+            <Button size="sm" variant="ghost" onClick={() => leave(onBack)} title={t('Stop editing (Esc)')}>
+              {t('Done', undefined, 'finish')}
             </Button>
             {overlays}
           </div>,
@@ -740,18 +743,18 @@ export function BoardEditor({
 
   return (
     <div ref={rootEl} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none" onKeyDown={onRootKey}>
-      <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label="Ebenen und Boards">
+      <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label={t('Layers and boards')}>
         <div className="flex h-9 flex-none items-center gap-1 px-2" role="tablist">
-          {(['layers', 'boards'] as const).map((t) => (
+          {(['layers', 'boards'] as const).map((id) => (
             <button
-              key={t}
+              key={id}
               type="button"
               role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={`h-7 rounded-md px-2 text-[12.5px] ${tab === t ? 'bg-hover font-medium text-ink' : 'text-muted hover:text-ink'}`}
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`h-7 rounded-md px-2 text-[12.5px] ${tab === id ? 'bg-hover font-medium text-ink' : 'text-muted hover:text-ink'}`}
             >
-              {t === 'layers' ? 'Ebenen' : 'Boards'}
+              {id === 'layers' ? t('Layers') : t('Boards')}
             </button>
           ))}
         </div>
@@ -772,12 +775,12 @@ export function BoardEditor({
           )}
           <span className="ml-auto">{statusEl}</span>
           <MenuButton
-            label="Zoom"
+            label={t('Zoom')}
             placement="bottom-end"
             width={170}
             className="flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[12.5px] whitespace-nowrap text-muted tabular-nums hover:bg-hover hover:text-ink"
             items={[
-              { id: 'fit', label: 'Einpassen', checked: zoom === 'fit', onSelect: () => setZoom('fit') },
+              { id: 'fit', label: t('Fit'), checked: zoom === 'fit', onSelect: () => setZoom('fit') },
               { id: '50', label: '50 %', checked: zoom === 0.5, onSelect: () => setZoom(0.5) },
               { id: '100', label: '100 %', checked: zoom === 1, onSelect: () => setZoom(1) }
             ]}
@@ -795,24 +798,24 @@ export function BoardEditor({
         {overlays}
       </div>
       {!readOnly && (
-        <aside className="flex w-[264px] flex-none flex-col border-l border-line-soft" aria-label="Eigenschaften">
+        <aside className="flex w-[264px] flex-none flex-col border-l border-line-soft" aria-label={t('Properties')}>
           <div className="flex h-9 flex-none items-center gap-0.5 border-b border-line-soft px-1.5" role="tablist">
             {(
               [
-                ['props', 'Eigenschaften'],
+                ['props', 'Properties'],
                 ['code', 'Code'],
-                ['vars', 'Anpassungen']
+                ['vars', 'Tweaks']
               ] as const
-            ).map(([t, label]) => (
+            ).map(([id, label]) => (
               <button
-                key={t}
+                key={id}
                 type="button"
                 role="tab"
-                aria-selected={panel === t}
-                onClick={() => setPanel(t)}
-                className={`h-7 rounded-md px-2 text-[12.5px] ${panel === t ? 'bg-hover font-medium text-ink' : 'text-muted hover:text-ink'}`}
+                aria-selected={panel === id}
+                onClick={() => setPanel(id)}
+                className={`h-7 rounded-md px-2 text-[12.5px] ${panel === id ? 'bg-hover font-medium text-ink' : 'text-muted hover:text-ink'}`}
               >
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
@@ -843,8 +846,8 @@ function Layers({
   useEffect(() => {
     if (selected) list.current?.querySelector(`[data-layer="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [selected])
-  if (readOnly) return <p className="px-3 py-2 text-[12.5px] text-muted">Ältere Versionen nur ansehen – Ebenen gibt es im aktuellen Stand.</p>
-  if (!tree.length) return <p className="px-3 py-2 text-[12.5px] text-muted">Lädt …</p>
+  if (readOnly) return <p className="px-3 py-2 text-[12.5px] text-muted">{t('Older versions are view only; layers are available in the current version.')}</p>
+  if (!tree.length) return <p className="px-3 py-2 text-[12.5px] text-muted">{t('Loading …')}</p>
   const rows: ReactNode[] = []
   let hideBelow = Infinity
   tree.forEach((n, i) => {
@@ -859,14 +862,14 @@ function Layers({
         data-layer={n.id}
         className={`flex h-7 cursor-default items-center gap-0.5 rounded-md pr-2 text-[12.5px] ${n.id === selected ? 'bg-info/15 text-ink' : n.id === hover ? 'bg-hover text-ink' : 'text-text2 hover:bg-hover'} ${n.generated ? 'italic text-faint' : ''}`}
         style={{ paddingLeft: 4 + n.depth * 12 }}
-        title={n.generated ? 'Von einem Skript des Boards erzeugt – nicht bearbeitbar' : undefined}
+        title={n.generated ? t('Created by a script of the board, not editable') : undefined}
         onMouseEnter={() => onHover(n.id)}
         onMouseLeave={() => onHover(null)}
         onClick={() => onSelect(n.id)}
       >
         <button
           type="button"
-          aria-label={isClosed ? 'Aufklappen' : 'Zuklappen'}
+          aria-label={isClosed ? t('Expand', undefined, 'tree') : t('Collapse')}
           className={`flex h-5 w-4 flex-none items-center justify-center text-faint ${hasKids ? '' : 'invisible'}`}
           onClick={(e) => {
             e.stopPropagation()
@@ -885,7 +888,7 @@ function Layers({
     )
   })
   return (
-    <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3" role="tree" aria-label="Ebenen">
+    <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3" role="tree" aria-label={t('Layers')}>
       {rows}
     </div>
   )
@@ -930,22 +933,22 @@ function Properties({
     <div className="min-h-0 flex-1 overflow-y-auto">
       {!info ? (
         <p className="px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-          Element im Board anklicken oder links in den Ebenen wählen. Doppelklick bearbeitet Text direkt, Entf löscht, Esc wählt das umgebende Element.
+          {t('Click an element in the board or choose one in the layers on the left. Double-click edits text directly, Delete removes, Esc selects the surrounding element.')}
         </p>
       ) : (
         <>
           <div className="flex h-9 flex-none items-center gap-2 border-b border-line-soft px-3">
-            <span className="truncate text-[13px] font-medium text-ink">{TAG_NAMES[info.tag] ?? info.tag}</span>
+            <span className="truncate text-[13px] font-medium text-ink">{tagName(info.tag)}</span>
             <span className="rounded bg-hover px-1.5 text-[11px] text-muted">{info.tag}</span>
           </div>
           {info.generated ? (
-            <p className="px-4 py-3 text-[12.5px] text-muted">Dieses Element erzeugt ein Skript des Boards beim Laden. Ändern lässt es sich über die Harness (Kommentar oder Chat).</p>
+            <p className="px-4 py-3 text-[12.5px] text-muted">{t('A script of the board creates this element when loading. You can change it through the harness (comment or chat).')}</p>
           ) : (
             <div className="flex flex-col gap-4 px-3 py-3">
               {info.text !== null && (
-                <Section title="Text">
+                <Section title={t('Text')}>
                   <textarea
-                    aria-label="Text"
+                    aria-label={t('Text')}
                     defaultValue={info.text}
                     rows={3}
                     onChange={(e) => {
@@ -960,133 +963,133 @@ function Properties({
                 </Section>
               )}
               {info.href !== null && (
-                <Section title="Link">
+                <Section title={t('Link')}>
                   <Select
-                    label="Ziel"
+                    label={t('Target')}
                     size="sm"
                     value={boardOfHref(info.href, boards) ?? (info.href ? '*url' : '')}
                     onChange={(v) => v !== '*url' && onHref(v ? `${v}.html` : '')}
                     options={[
-                      { value: '', label: 'Kein Ziel' },
-                      ...boards.map((b) => ({ value: b.id, label: `Board „${b.name}“` })),
-                      ...(info.href && !boardOfHref(info.href, boards) ? [{ value: '*url', label: 'Adresse (unten)' }] : [])
+                      { value: '', label: t('No target') },
+                      ...boards.map((b) => ({ value: b.id, label: t('Board “{name}”', { name: b.name }) })),
+                      ...(info.href && !boardOfHref(info.href, boards) ? [{ value: '*url', label: t('Address (below)') }] : [])
                     ]}
                   />
-                  <TextProp label="Adresse" value={info.href} onCommit={onHref} hint="Board-Datei (z. B. kasse.html) oder https://…" />
+                  <TextProp label={t('Address')} value={info.href} onCommit={onHref} hint={t('Board file (e.g. checkout.html) or https://…')} />
                   {!prototype && boardOfHref(info.href, boards) && (
-                    <p className="m-0 text-[11.5px] leading-snug text-muted">Beim Abspielen springt der Link nur, wenn dieses Board ein Prototyp ist: Schalter „Prototyp (klickbar)“ in den Eigenschaften des Boards (Board ohne gewähltes Element).</p>
+                    <p className="m-0 text-[11.5px] leading-snug text-muted">{t('When playing, the link only jumps if this board is a prototype: switch “Prototype (clickable)” in the board’s properties (board without a selected element).')}</p>
                   )}
                 </Section>
               )}
               {info.src !== null && (
-                <Section title="Bild">
-                  <TextProp label="Adresse" value={info.src} onCommit={onSrc} />
+                <Section title={t('Image')}>
+                  <TextProp label={t('Address')} value={info.src} onCommit={onSrc} />
                 </Section>
               )}
               {!info.isBody && (
-                <Section title="Schrift">
+                <Section title={t('Font')}>
                   <div className="grid grid-cols-2 gap-2">
-                    <NumProp label="Größe" unit="px" value={px(s.fontSize)} onCommit={(v) => onStyle({ fontSize: v ? `${v}px` : '' })} />
+                    <NumProp label={t('Size')} unit="px" value={px(s.fontSize)} onCommit={(v) => onStyle({ fontSize: v ? `${v}px` : '' })} />
                     <Select
-                      label="Stärke"
+                      label={t('Weight')}
                       size="sm"
                       value={String(Math.round(Number(s.fontWeight) / 100) * 100 || 400)}
                       onChange={(v) => onStyle({ fontWeight: v })}
-                      options={['300', '400', '500', '600', '700', '800'].map((w) => ({ value: w, label: { '300': 'Leicht', '400': 'Normal', '500': 'Mittel', '600': 'Halbfett', '700': 'Fett', '800': 'Extrafett' }[w]! }))}
+                      options={['300', '400', '500', '600', '700', '800'].map((w) => ({ value: w, label: t({ '300': 'Light', '400': 'Regular', '500': 'Medium', '600': 'Semibold', '700': 'Bold', '800': 'Extra bold' }[w]!) }))}
                     />
                   </div>
                   <Segmented
-                    label="Ausrichtung"
+                    label={t('Alignment')}
                     value={s.textAlign === 'start' ? 'left' : s.textAlign === 'end' ? 'right' : s.textAlign}
                     onChange={(v) => onStyle({ textAlign: v })}
                     options={[
-                      { value: 'left', label: 'Links', icon: <AlignLeft size={13} /> },
-                      { value: 'center', label: 'Mitte', icon: <AlignCenter size={13} /> },
-                      { value: 'right', label: 'Rechts', icon: <AlignRight size={13} /> },
-                      { value: 'justify', label: 'Blocksatz', icon: <AlignJustify size={13} /> }
+                      { value: 'left', label: t('Left'), icon: <AlignLeft size={13} /> },
+                      { value: 'center', label: t('Center'), icon: <AlignCenter size={13} /> },
+                      { value: 'right', label: t('Right'), icon: <AlignRight size={13} /> },
+                      { value: 'justify', label: t('Justify'), icon: <AlignJustify size={13} /> }
                     ]}
                   />
-                  <ColorProp label="Farbe" value={cssColorToHex(s.color)} onCommit={(v) => onStyle({ color: v })} />
+                  <ColorProp label={t('Color')} value={cssColorToHex(s.color)} onCommit={(v) => onStyle({ color: v })} />
                 </Section>
               )}
               {!info.isBody && !info.text && (
-                <Section title="Layout">
+                <Section title={t('Layout')}>
                   <Segmented
-                    label="Anordnung"
+                    label={t('Arrangement')}
                     value={s.display === 'flex' || s.display === 'inline-flex' ? (s.flexDirection?.startsWith('column') ? 'column' : 'row') : s.display === 'grid' ? 'grid' : 'block'}
                     onChange={(v) => onStyle(v === 'block' ? { display: 'block', flexDirection: '' } : v === 'grid' ? { display: 'grid', flexDirection: '' } : { display: 'flex', flexDirection: v })}
                     options={[
-                      { value: 'block', label: 'Untereinander (Block)', icon: <Square size={13} /> },
-                      { value: 'column', label: 'Spalte', icon: <Rows3 size={13} /> },
-                      { value: 'row', label: 'Zeile', icon: <Columns3 size={13} /> },
-                      { value: 'grid', label: 'Raster', icon: <LayoutGrid size={13} /> }
+                      { value: 'block', label: t('Stacked (block)'), icon: <Square size={13} /> },
+                      { value: 'column', label: t('Column'), icon: <Rows3 size={13} /> },
+                      { value: 'row', label: t('Row'), icon: <Columns3 size={13} /> },
+                      { value: 'grid', label: t('Grid'), icon: <LayoutGrid size={13} /> }
                     ]}
                   />
                   {(s.display === 'flex' || s.display === 'inline-flex' || s.display === 'grid') && (
                     <>
                       <div className="grid grid-cols-2 gap-2">
                         <Select
-                          label="Verteilen"
+                          label={t('Distribute')}
                           size="sm"
                           value={s.justifyContent === 'normal' ? 'flex-start' : s.justifyContent}
                           onChange={(v) => onStyle({ justifyContent: v })}
-                          options={JUSTIFY}
+                          options={JUSTIFY.map((o) => ({ ...o, label: t(o.label) }))}
                         />
                         <Select
-                          label="Ausrichten"
+                          label={t('Align')}
                           size="sm"
                           value={s.alignItems === 'normal' ? 'stretch' : s.alignItems}
                           onChange={(v) => onStyle({ alignItems: v })}
-                          options={ALIGN_ITEMS}
+                          options={ALIGN_ITEMS.map((o) => ({ ...o, label: t(o.label) }))}
                         />
                       </div>
-                      <NumProp label="Abstand zwischen" unit="px" value={px(s.gap)} onCommit={(v) => onStyle({ gap: v ? `${v}px` : '' })} />
+                      <NumProp label={t('Gap')} unit="px" value={px(s.gap)} onCommit={(v) => onStyle({ gap: v ? `${v}px` : '' })} />
                     </>
                   )}
                 </Section>
               )}
-              <Section title="Aussehen">
-                <ColorProp label="Hintergrund" value={cssColorToHex(s.backgroundColor)} onCommit={(v) => onStyle({ backgroundColor: v })} allowEmpty />
+              <Section title={t('Appearance')}>
+                <ColorProp label={t('Background')} value={cssColorToHex(s.backgroundColor)} onCommit={(v) => onStyle({ backgroundColor: v })} allowEmpty />
                 {!info.isBody && (
                   <>
                     <div className="grid grid-cols-2 gap-2">
-                      <NumProp label="Radius" unit="px" value={px(s.borderRadius)} onCommit={(v) => onStyle({ borderRadius: v ? `${v}px` : '' })} />
-                      <NumProp label="Deckkraft" unit="%" value={String(Math.round(Number(s.opacity ?? 1) * 100))} max={100} onCommit={(v) => onStyle({ opacity: v === '' || v === '100' ? '' : String(Number(v) / 100) })} />
+                      <NumProp label={t('Radius')} unit="px" value={px(s.borderRadius)} onCommit={(v) => onStyle({ borderRadius: v ? `${v}px` : '' })} />
+                      <NumProp label={t('Opacity')} unit="%" value={String(Math.round(Number(s.opacity ?? 1) * 100))} max={100} onCommit={(v) => onStyle({ opacity: v === '' || v === '100' ? '' : String(Number(v) / 100) })} />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <NumProp
-                        label="Rahmen"
+                        label={t('Border')}
                         unit="px"
                         value={s.borderStyle && s.borderStyle !== 'none' ? px(s.borderWidth) : '0'}
                         onCommit={(v) => onStyle(v && v !== '0' ? { borderWidth: `${v}px`, borderStyle: 'solid' } : { borderWidth: '', borderStyle: '' })}
                       />
-                      <ColorProp label="Rahmenfarbe" value={cssColorToHex(s.borderColor)} onCommit={(v) => onStyle({ borderColor: v })} allowEmpty />
+                      <ColorProp label={t('Border color')} value={cssColorToHex(s.borderColor)} onCommit={(v) => onStyle({ borderColor: v })} allowEmpty />
                     </div>
                   </>
                 )}
               </Section>
               {!info.isBody && (
-                <Section title="Größe und Abstand">
+                <Section title={t('Size and spacing')}>
                   <div className="grid grid-cols-2 gap-2">
-                    <TextProp label="Breite" value={s.width} onCommit={(v) => onStyle({ width: v })} hint="z. B. 320px, 100%, auto" />
-                    <TextProp label="Höhe" value={s.height} onCommit={(v) => onStyle({ height: v })} hint="z. B. 48px, auto" />
+                    <TextProp label={t('Width')} value={s.width} onCommit={(v) => onStyle({ width: v })} hint={t('e.g. 320px, 100%, auto')} />
+                    <TextProp label={t('Height')} value={s.height} onCommit={(v) => onStyle({ height: v })} hint={t('e.g. 48px, auto')} />
                   </div>
-                  <TextProp label="Innenabstand" value={s.padding} onCommit={(v) => onStyle({ padding: v })} hint="z. B. 16px oder 8px 16px" />
-                  <TextProp label="Außenabstand" value={s.margin} onCommit={(v) => onStyle({ margin: v })} hint="z. B. 0 auto" />
+                  <TextProp label={t('Padding')} value={s.padding} onCommit={(v) => onStyle({ padding: v })} hint={t('e.g. 16px or 8px 16px')} />
+                  <TextProp label={t('Margin')} value={s.margin} onCommit={(v) => onStyle({ margin: v })} hint={t('e.g. 0 auto')} />
                 </Section>
               )}
               {!info.isBody && (
                 <div className="flex flex-wrap gap-1 border-t border-line-soft pt-3">
-                  <IconButton label="Nach vorn (früher im Ablauf)" onClick={() => onAction('order', { dir: -1 })}>
+                  <IconButton label={t('Move forward (earlier in the flow)')} onClick={() => onAction('order', { dir: -1 })}>
                     <ArrowUp size={14} />
                   </IconButton>
-                  <IconButton label="Nach hinten (später im Ablauf)" onClick={() => onAction('order', { dir: 1 })}>
+                  <IconButton label={t('Move back (later in the flow)')} onClick={() => onAction('order', { dir: 1 })}>
                     <ArrowDown size={14} />
                   </IconButton>
-                  <IconButton label="Duplizieren (⌘D)" onClick={() => onAction('duplicate')}>
+                  <IconButton label={t('Duplicate (⌘D)')} onClick={() => onAction('duplicate')}>
                     <Copy size={14} />
                   </IconButton>
-                  <IconButton label="Löschen (Entf)" className="ml-auto hover:text-danger" onClick={() => onAction('delete')}>
+                  <IconButton label={t('Delete (Del)')} className="ml-auto hover:text-danger" onClick={() => onAction('delete')}>
                     <Trash2 size={14} />
                   </IconButton>
                 </div>
@@ -1100,16 +1103,16 @@ function Properties({
 }
 
 const JUSTIFY = [
-  { value: 'flex-start', label: 'Am Anfang' },
-  { value: 'center', label: 'Mittig' },
-  { value: 'flex-end', label: 'Am Ende' },
-  { value: 'space-between', label: 'Verteilt' }
+  { value: 'flex-start', label: 'At the start' },
+  { value: 'center', label: 'Centered' },
+  { value: 'flex-end', label: 'At the end' },
+  { value: 'space-between', label: 'Spread out' }
 ]
 const ALIGN_ITEMS = [
-  { value: 'stretch', label: 'Gestreckt' },
-  { value: 'flex-start', label: 'Oben/links' },
-  { value: 'center', label: 'Mittig' },
-  { value: 'flex-end', label: 'Unten/rechts' }
+  { value: 'stretch', label: 'Stretched' },
+  { value: 'flex-start', label: 'Top/left' },
+  { value: 'center', label: 'Centered' },
+  { value: 'flex-end', label: 'Bottom/right' }
 ]
 /** Link auf ein Board dieses Designs → Board-ID; dieselben Formen wie beim Abspielen (kasse.html, ./kasse.html, boards/kasse.html, #board-kasse) */
 function boardOfHref(href: string, boards: { id: string }[]): string | null {
@@ -1120,14 +1123,14 @@ function boardOfHref(href: string, boards: { id: string }[]): string | null {
 
 function CodePanel({ info, code, onApply }: { info: Info | null; code: string | null | undefined; onApply: (html: string) => void }) {
   const [v, setV] = useState(code ?? '')
-  if (!info) return <p className="px-4 py-3 text-[12.5px] text-muted">Element wählen – hier steht dann sein HTML aus dem Quelltext des Boards.</p>
-  if (code === undefined) return <p className="px-4 py-3 text-[12.5px] text-muted">Lädt …</p>
-  if (code === null) return <p className="px-4 py-3 text-[12.5px] text-muted">Dieses Element erzeugt ein Skript beim Laden – es steht nicht im Quelltext.</p>
+  if (!info) return <p className="px-4 py-3 text-[12.5px] text-muted">{t('Choose an element to see its HTML from the board’s source.')}</p>
+  if (code === undefined) return <p className="px-4 py-3 text-[12.5px] text-muted">{t('Loading …')}</p>
+  if (code === null) return <p className="px-4 py-3 text-[12.5px] text-muted">{t('A script creates this element when loading; it isn’t in the source.')}</p>
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
-      <p className="text-[11.5px] text-muted">{info.isBody ? 'Inhalt der ganzen Seite (body).' : 'Genau ein Element; Kennungen (data-ls-id) bitte stehen lassen.'}</p>
+      <p className="text-[11.5px] text-muted">{info.isBody ? t('Content of the whole page (body).') : t('Exactly one element; please keep the IDs (data-ls-id).')}</p>
       <textarea
-        aria-label="HTML des Elements"
+        aria-label={t('HTML of the element')}
         spellCheck={false}
         value={v}
         onChange={(e) => setV(e.target.value)}
@@ -1141,10 +1144,10 @@ function CodePanel({ info, code, onApply }: { info: Info | null; code: string | 
       />
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" disabled={v === code} onClick={() => setV(code)}>
-          Zurücksetzen
+          {t('Reset')}
         </Button>
         <Button size="sm" variant="primary" disabled={v === code || !v.trim()} onClick={() => onApply(v)}>
-          Übernehmen
+          {t('Apply')}
         </Button>
       </div>
     </div>
@@ -1154,16 +1157,16 @@ function CodePanel({ info, code, onApply }: { info: Info | null; code: string | 
 const isColor = (v: string) => /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i.test(v.trim())
 
 function VarsPanel({ vars, onSet }: { vars: { name: string; value: string }[] | null; onSet: (name: string, value: string) => void }) {
-  if (!vars) return <p className="px-4 py-3 text-[12.5px] text-muted">Lädt …</p>
+  if (!vars) return <p className="px-4 py-3 text-[12.5px] text-muted">{t('Loading …')}</p>
   if (!vars.length)
     return (
       <p className="px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-        Dieses Board hat keine CSS-Variablen. Bitte die Harness, Farben, Schriftgrößen und Abstände als Variablen in :root anzulegen – dann lassen sie sich hier für das ganze Board anpassen.
+        {t('This board has no CSS variables. Ask the harness to define colors, font sizes and spacing as variables in :root; then you can adjust them here for the whole board.')}
       </p>
     )
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <p className="text-[11.5px] text-muted">Variablen aus :root – eine Änderung wirkt auf das ganze Board.</p>
+      <p className="text-[11.5px] text-muted">{t('Variables from :root; a change affects the whole board.')}</p>
       {vars.map((x) =>
         isColor(x.value) ? (
           <ColorProp key={x.name} label={x.name} value={cssColorToHex(x.value) || x.value} onCommit={(v) => onSet(x.name, v)} />
@@ -1178,16 +1181,16 @@ function VarsPanel({ vars, onSet }: { vars: { name: string; value: string }[] | 
 /** Im Elternelement ausrichten; bei Mehrfachauswahl für alle (ein Rückgängig-Schritt) */
 function AlignRow({ count, onAlign, onDelete }: { count: number; onAlign: (how: 'left' | 'center' | 'right' | 'stretch') => void; onDelete?: () => void }) {
   const opts = [
-    { how: 'left', label: 'Links ausrichten', icon: <AlignHorizontalJustifyStart size={14} /> },
-    { how: 'center', label: 'Mittig ausrichten', icon: <AlignHorizontalJustifyCenter size={14} /> },
-    { how: 'right', label: 'Rechts ausrichten', icon: <AlignHorizontalJustifyEnd size={14} /> },
-    { how: 'stretch', label: 'Volle Breite', icon: <StretchHorizontal size={14} /> }
+    { how: 'left', label: t('Align left'), icon: <AlignHorizontalJustifyStart size={14} /> },
+    { how: 'center', label: t('Align center'), icon: <AlignHorizontalJustifyCenter size={14} /> },
+    { how: 'right', label: t('Align right'), icon: <AlignHorizontalJustifyEnd size={14} /> },
+    { how: 'stretch', label: t('Full width'), icon: <StretchHorizontal size={14} /> }
   ] as const
   return (
     <div className="flex flex-none flex-col gap-2 border-b border-line-soft px-3 py-3">
-      {count > 1 && <div className="text-[13px] font-medium text-ink">{count} Elemente ausgewählt</div>}
+      {count > 1 && <div className="text-[13px] font-medium text-ink">{t('{count} elements selected', { count })}</div>}
       <div className="flex items-center gap-1">
-        <span className="mr-auto text-[11px] font-medium tracking-wide text-faint uppercase">Ausrichten</span>
+        <span className="mr-auto text-[11px] font-medium tracking-wide text-faint uppercase">{t('Align')}</span>
         {opts.map((o) => (
           <IconButton key={o.how} label={o.label} className="h-7 w-7 text-muted" onClick={() => onAlign(o.how)}>
             {o.icon}
@@ -1196,10 +1199,10 @@ function AlignRow({ count, onAlign, onDelete }: { count: number; onAlign: (how: 
       </div>
       {onDelete && (
         <Button size="sm" className="justify-center" onClick={onDelete}>
-          <Trash2 size={13} /> Alle löschen
+          <Trash2 size={13} /> {t('Delete all')}
         </Button>
       )}
-      {count > 1 && <div className="text-[12px] text-muted">Umschalt-Klick fügt hinzu oder entfernt, Esc hebt die Mehrfachauswahl auf.</div>}
+      {count > 1 && <div className="text-[12px] text-muted">{t('Shift-click adds or removes, Esc clears the multiple selection.')}</div>}
     </div>
   )
 }
@@ -1301,17 +1304,17 @@ function ColorProp({ label, value, onCommit, allowEmpty }: { label: string; valu
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
   const commit = (x: string) => {
-    const t = x.trim()
-    if (t && !/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t) && !/^[a-z]+$/i.test(t)) return setV(value)
-    setV(t)
-    if (t !== value) onCommit(t)
+    const val = x.trim()
+    if (val && !/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(val) && !/^[a-z]+$/i.test(val)) return setV(value)
+    setV(val)
+    if (val !== value) onCommit(val)
   }
   return (
     <div className="flex flex-col gap-1">
       <span className="text-[11.5px] text-muted">{label}</span>
       <div className="flex gap-1.5">
         <MenuButton
-          label={`${label}: Palette`}
+          label={t('{label}: palette', { label })}
           width={196}
           className="h-7 w-7 flex-none rounded-md border border-line2"
           items={[
@@ -1342,7 +1345,7 @@ function ColorProp({ label, value, onCommit, allowEmpty }: { label: string; valu
                         close()
                       }}
                     >
-                      Ohne
+                      {t('None', undefined, 'color')}
                     </button>
                   )}
                 </div>
@@ -1356,7 +1359,7 @@ function ColorProp({ label, value, onCommit, allowEmpty }: { label: string; valu
           aria-label={label}
           className={`${fieldCls} font-mono`}
           value={v}
-          placeholder={allowEmpty ? 'ohne' : '#000000'}
+          placeholder={allowEmpty ? t('none', undefined, 'color') : '#000000'}
           onChange={(e) => setV(e.target.value)}
           onBlur={(e) => commit(e.currentTarget.value)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}

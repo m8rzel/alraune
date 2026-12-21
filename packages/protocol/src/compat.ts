@@ -19,12 +19,21 @@ export function compareVersions(a: string, b: string): number | null {
   return 0
 }
 
-export type Compatibility = { ok: true } | { ok: false; reason: 'app_outdated' | 'server_outdated'; message: string }
+export type Compatibility =
+  | { ok: true }
+  | { ok: false; reason: 'app_outdated' | 'server_outdated'; message: string; /** Mindest-App-Version des Servers, falls sie der Grund ist */ minApp?: string }
 
-/** „Bitte <Produkt> aktualisieren – …“ (ohne Produktnamen: „die App“) */
-export const appOutdatedMessage = (product?: string, detail = 'diese Version wird vom Server nicht mehr unterstützt'): string =>
-  `Bitte ${product || 'die App'} aktualisieren – ${detail}`
-export const SERVER_OUTDATED_MESSAGE = 'Der Server ist älter als diese App und spricht ihr Protokoll nicht – bitte den Server aktualisieren'
+/** Default detail of appOutdatedMessage (English source text; the desktop app translates it) */
+export const APP_UNSUPPORTED_DETAIL = 'this version is no longer supported by the server'
+/** Detail when the server requires a newer app version; {version} is the minimum version */
+export const APP_MIN_VERSION_DETAIL = 'the server requires at least version {version}'
+/** Template of appOutdatedMessage; {product} and {detail} are filled in */
+export const APP_OUTDATED_TEMPLATE = 'Please update {product} – {detail}'
+
+/** "Please update <product> – …" (without a product name: "the app") */
+export const appOutdatedMessage = (product?: string, detail = APP_UNSUPPORTED_DETAIL): string =>
+  APP_OUTDATED_TEMPLATE.replace('{product}', product || 'the app').replace('{detail}', detail)
+export const SERVER_OUTDATED_MESSAGE = 'The server is older than this app and does not speak its protocol – please update the server'
 
 /**
  * Passt dieser Server zur App? `client` ist standardmäßig der eigene Stand (PROTOCOL_MIN…PROTOCOL_VERSION).
@@ -45,7 +54,7 @@ export function checkCompatibility(
   if (info.minApp && client.appVersion) {
     const c = compareVersions(client.appVersion, info.minApp)
     if (c !== null && c < 0)
-      return { ok: false, reason: 'app_outdated', message: appOutdatedMessage(client.product, `der Server verlangt mindestens Version ${info.minApp}`) }
+      return { ok: false, reason: 'app_outdated', message: appOutdatedMessage(client.product, APP_MIN_VERSION_DETAIL.replace('{version}', info.minApp)), minApp: info.minApp }
   }
   return { ok: true }
 }

@@ -4,14 +4,15 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronDown, Laptop, Monitor, Smartphone, X } from 'lucide-react-native'
-import { INBOX_NAME, INBOX_PROJECT_ID, type HarnessId, type HarnessInfo, type Project, type RemoteStatus } from '@/api/contract'
+import { INBOX_LABEL, INBOX_PROJECT_ID, type HarnessId, type HarnessInfo, type Project, type RemoteStatus } from '@/api/contract'
 import { BottomSheet, SheetList } from '@/components/Sheet'
 import { Button, Chip, IconButton, Label, Notice, OptionCard, Txt } from '@/components/ui'
-import { EFFORT_LABELS, HARNESS_EFFORTS, HARNESS_ORDER, effortLabel, harnessMeta } from '@/lib/format'
+import { HARNESS_EFFORTS, HARNESS_ORDER, effortLabel, harnessMeta } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData, useMacsData } from '@/state/data'
 import { useRemote } from '@/state/remote'
 import { fonts, useTheme } from '@/theme'
+import { t, tn } from '@/i18n'
 
 export default function NewThread() {
   const { c } = useTheme()
@@ -29,9 +30,9 @@ export default function NewThread() {
   const [sheet, setSheet] = useState<'model' | 'effort' | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const status = useMacsData<RemoteStatus>('new-status', (t) => t.call('remote.status'), (e) => e.type === 'thread.updated')
-  const projects = useMacData<Project[]>(macId, 'projects', (t) => t.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
-  const harnesses = useMacData<HarnessInfo[]>(macId, 'harness', (t) => t.call('harness.list'), (e) => e.type === 'harness.updated')
+  const status = useMacsData<RemoteStatus>('new-status', (tp) => tp.call('remote.status'), (e) => e.type === 'thread.updated')
+  const projects = useMacData<Project[]>(macId, 'projects', (tp) => tp.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
+  const harnesses = useMacData<HarnessInfo[]>(macId, 'harness', (tp) => tp.call('harness.list'), (e) => e.type === 'harness.updated')
 
   const freeProjects = (projects.data ?? []).filter((p) => !p.archived && !p.lockedByDevice && p.id !== INBOX_PROJECT_ID)
   // Ohne gewähltes Projekt wird es ein Chat ohne Projekt, wie am Desktop
@@ -62,7 +63,7 @@ export default function NewThread() {
         })
         started.id = th?.id ?? null
       },
-      { confirm: 'Thread starten' }
+      { confirm: t('Start thread') }
     )
     setBusy(false)
     if (!ok) return
@@ -77,9 +78,9 @@ export default function NewThread() {
     <View style={{ flex: 1, backgroundColor: c.pop }}>
       <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: c.line2, alignSelf: 'center', marginTop: 8 }} />
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 6, paddingBottom: 4 }}>
-        <IconButton label="Schließen" onPress={() => router.back()} icon={<X size={22} color={c.ink} strokeWidth={1.8} />} />
+        <IconButton label={t('Close')} onPress={() => router.back()} icon={<X size={22} color={c.ink} strokeWidth={1.8} />} />
         <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', fontFamily: fonts.display, fontSize: 16, color: c.ink }}>
-          Neuer Thread
+          {t('New thread')}
         </Text>
         <View style={{ width: 44 }} />
       </View>
@@ -87,26 +88,26 @@ export default function NewThread() {
         <TextInput
           value={prompt}
           onChangeText={setPrompt}
-          placeholder="Was soll der Thread erledigen?"
+          placeholder={t('What should the thread do?')}
           placeholderTextColor={c.muted}
           multiline
           autoFocus
-          accessibilityLabel="Auftrag"
+          accessibilityLabel={t('Task')}
           style={{ minHeight: 84, borderWidth: 1, borderColor: c.line2, borderRadius: 16, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, fontFamily: fonts.regular, fontSize: 15, color: c.ink, backgroundColor: c.bg, textAlignVertical: 'top' }}
         />
 
         <View style={{ gap: 6 }}>
-          <Label>Wo soll es laufen?</Label>
+          <Label>{t('Where should it run?')}</Label>
           {conns.map((cn) => {
             const st = status.results.find((r) => r.conn.mac.id === cn.mac.id)?.data
             const Icon = /book|air/i.test(cn.mac.name) ? Laptop : Monitor
             const sub =
               cn.state !== 'online'
                 ? cn.state === 'connecting'
-                  ? 'verbinde …'
-                  : 'nicht erreichbar'
+                  ? t('connecting …')
+                  : t('unreachable')
                 : st
-                  ? [st.runningThreads ? `${st.runningThreads} ${st.runningThreads === 1 ? 'Thread läuft' : 'Threads laufen'}` : 'frei', st.cpuPercent !== null ? `CPU ${Math.round(st.cpuPercent)} %` : null]
+                  ? [st.runningThreads ? tn(st.runningThreads, '{count} thread running', '{count} threads running') : t('free'), st.cpuPercent !== null ? t('CPU {percent} %', { percent: Math.round(st.cpuPercent) }) : null]
                       .filter(Boolean)
                       .join(' · ')
                   : null
@@ -131,16 +132,16 @@ export default function NewThread() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: c.line2 }}>
             <Smartphone size={19} color={c.muted} strokeWidth={1.8} />
             <Txt size={13.5} color={c.muted} style={{ flex: 1 }}>
-              Auf dem iPhone selbst läuft kein Harness
+              {t('No harness runs on the iPhone itself')}
             </Txt>
           </View>
         </View>
 
         <View style={{ gap: 8 }}>
-          <Label>Projekt</Label>
+          <Label>{t('Project')}</Label>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
             <Chip variant={!projectId ? 'on' : 'default'} onPress={() => setProjectId(undefined)}>
-              {INBOX_NAME}
+              {t(INBOX_LABEL)}
             </Chip>
             {freeProjects.map((p) => (
               <Chip key={p.id} variant={p.id === project?.id ? 'on' : 'default'} onPress={() => setProjectId(p.id)}>
@@ -149,11 +150,11 @@ export default function NewThread() {
             ))}
             {projects.loading || projects.error ? (
               <Txt size={13} color={c.muted}>
-                {projects.loading ? 'Lade …' : projects.error}
+                {projects.loading ? t('Loading …') : projects.error}
               </Txt>
             ) : projectId && !project ? (
               <Txt size={13} color={c.muted}>
-                Das Projekt ist gesperrt, archiviert oder auf diesem Mac nicht da – wähle ein anderes Ziel.
+                {t('The project is locked, archived or not on this Mac – pick another target.')}
               </Txt>
             ) : null}
           </View>
@@ -180,7 +181,7 @@ export default function NewThread() {
                         }
                       : undefined
                   }
-                  label={ok ? m.label : `${m.label}, ${info.status === 'not_installed' ? 'nicht installiert' : 'nicht angemeldet'}`}
+                  label={ok ? m.label : info.status === 'not_installed' ? t('{harness}, not installed', { harness: m.label }) : t('{harness}, not signed in', { harness: m.label })}
                   icon={
                     <View style={{ width: 18, height: 18, borderRadius: 5, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center', opacity: ok ? 1 : 0.4 }}>
                       <Text style={{ fontFamily: fonts.displayBold, fontSize: m.short.length > 1 ? 9 : 10, color: '#ffffff' }}>{m.short}</Text>
@@ -196,8 +197,8 @@ export default function NewThread() {
           </View>
           {h ? (
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <SelectPill label={`Modell: ${model ?? 'Standard'}`} onPress={h.models.length ? () => setSheet('model') : undefined} />
-              {efforts.length ? <SelectPill label={`Aufwand: ${effortLabel(effort)}`} onPress={() => setSheet('effort')} /> : null}
+              <SelectPill label={t('Model: {model}', { model: model ?? t('Default') })} onPress={h.models.length ? () => setSheet('model') : undefined} />
+              {efforts.length ? <SelectPill label={t('Effort: {effort}', { effort: effortLabel(effort) })} onPress={() => setSheet('effort')} /> : null}
             </View>
           ) : harnesses.error ? (
             <Notice tone="error" text={harnesses.error} />
@@ -205,12 +206,12 @@ export default function NewThread() {
         </View>
       </ScrollView>
       <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 12 }}>
-        <Button title="Thread starten" onPress={() => void start()} busy={busy} disabled={!canStart} />
+        <Button title={t('Start thread')} onPress={() => void start()} busy={busy} disabled={!canStart} />
       </View>
 
-      <BottomSheet visible={sheet === 'model'} onClose={() => setSheet(null)} title="Modell">
+      <BottomSheet visible={sheet === 'model'} onClose={() => setSheet(null)} title={t('Model')}>
         <SheetList
-          items={[{ id: '', label: 'Standard' }, ...(h?.models ?? []).map((m) => ({ id: m, label: m }))]}
+          items={[{ id: '', label: t('Default') }, ...(h?.models ?? []).map((m) => ({ id: m, label: m }))]}
           selected={model ?? ''}
           onSelect={(v) => {
             setModel(v || null)
@@ -218,9 +219,9 @@ export default function NewThread() {
           }}
         />
       </BottomSheet>
-      <BottomSheet visible={sheet === 'effort'} onClose={() => setSheet(null)} title="Aufwand">
+      <BottomSheet visible={sheet === 'effort'} onClose={() => setSheet(null)} title={t('Effort')}>
         <SheetList
-          items={[{ id: '', label: 'Standard' }, ...efforts.map((e) => ({ id: e, label: EFFORT_LABELS[e] ?? e }))]}
+          items={[{ id: '', label: t('Default') }, ...efforts.map((e) => ({ id: e, label: effortLabel(e) }))]}
           selected={effort ?? ''}
           onSelect={(v) => {
             setEffort(v || null)

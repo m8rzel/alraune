@@ -1,11 +1,11 @@
-// Prüflauf „Zuschauen im Browser“: Test-Instanz (eigener Datenordner, nie der echte) mit Ersatz-Harness (Szene
-// browser-tour) fährt eine Runde über eine lokale Testseite – öffnen, lesen, tippen, klicken, Bildschirmfoto – und
-// legt laufend Bilder des Browser-Fensters ab, auf denen Cursor, Rahmen und Statusleiste zu sehen sein sollen.
-// Ruft kein Modell und keinen Dienst auf.
+// Check run "Watching in the browser": a test instance (own data folder, never the real one) with the fake harness (scene
+// browser-tour) does a round on a local test page – open, read, type, click, screenshot – and
+// continuously saves images of the browser window, which should show the cursor, frame and status bar.
+// Calls no model and no service.
 //
-//   npx electron-vite build && BROWSER_MODE=builtin CHECK_OUT=<ordner> PLAYWRIGHT_PATH=<playwright> node scripts/check-browser-tour.cjs
-//   BROWSER_MODE=chrome-profile …   Chrome mit eigenem Profil (im temporären Datenordner); Bilder per screencapture
-//                                   des Chrome-Fensters (braucht die macOS-Freigabe „Bildschirmaufnahme“ fürs Terminal)
+//   npx electron-vite build && BROWSER_MODE=builtin CHECK_OUT=<folder> PLAYWRIGHT_PATH=<playwright> node scripts/check-browser-tour.cjs
+//   BROWSER_MODE=chrome-profile …   Chrome with its own profile (in the temporary data folder); images via screencapture
+//                                   of the Chrome window (needs the macOS "Screen Recording" permission for the terminal)
 const { join } = require('node:path')
 const { mkdirSync, mkdtempSync, writeFileSync, rmSync } = require('node:fs')
 const { createServer } = require('node:http')
@@ -29,7 +29,7 @@ const PAGE2 = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title
 <style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;margin:0;background:#F6F7F9}main{max-width:720px;margin:60px auto;padding:0 24px}</style></head>
 <body><main><h1>Zweite Seite</h1><p>Hier ist der Agent nach dem Klick gelandet.</p></main></body></html>`
 
-/** Fenster-ID des Chrome-Fensters (Prozess mit unserem Profilordner) für screencapture -l. */
+/** Window ID of the Chrome window (process with our profile folder) for screencapture -l. */
 function chromeWindowId(profileDir) {
   let pid
   try {
@@ -84,7 +84,7 @@ if let b = best { print(b.0) }`
     const inv = (c, ...a) => w.evaluate(([c, a]) => window.leitstand.invoke(c, ...a), [c, a])
     console.log('Browser:', JSON.stringify(await inv('browser.setEngine', MODE)))
     const inbox = await inv('inbox.ensure')
-    const t = await inv('threads.start', { projectId: inbox.id, title: 'Testladen prüfen', prompt: `Tour: ${url}`, harness: 'claude-code' })
+    const t = await inv('threads.start', { projectId: inbox.id, title: 'Check test shop', prompt: `Tour: ${url}`, harness: 'claude-code' })
     const profileDir = join(data, 'chrome-profile')
     let chromeWin = null
     let lastTool = ''
@@ -98,7 +98,7 @@ if let b = best { print(b.0) }`
       const name = `${String(shots.length + 1).padStart(2, '0')}-${MODE}-${lastTool || 'start'}.png`
       if (MODE === 'builtin') {
         const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-          const win = BrowserWindow.getAllWindows().find((x) => /Browser/.test(x.getTitle()) && !x.isDestroyed())
+          const win = BrowserWindow.getAllWindows().find((x) => /browser/i.test(x.getTitle()) && !x.isDestroyed())
           if (!win) return null
           try {
             return (await win.webContents.capturePage()).toPNG().toString('base64')
@@ -126,11 +126,11 @@ if let b = best { print(b.0) }`
   } finally {
     await app.close()
     server.close()
-    // Chrome (eigenes Profil) beendet sich mit der App; kurz warten, bis es seine Dateien losgelassen hat
+    // Chrome (own profile) quits with the app; wait briefly until it has released its files
     await sleep(2500)
     rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
   }
 })().catch((e) => {
-  console.error('Prüflauf abgebrochen:', e.message)
+  console.error('Check run aborted:', e.message)
   process.exit(1)
 })

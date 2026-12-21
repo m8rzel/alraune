@@ -204,7 +204,7 @@ export interface LinkDesignBoard {
   height: number
   x?: number
   y?: number
-  /** Board-HTML; eigene Bilder als data:-Adresse eingebettet oder durch einen Platzhalter ersetzt (docs/KRYPTO.md) */
+  /** Board-HTML; eigene Bilder als data:-Adresse eingebettet oder durch einen Platzhalter ersetzt (docs/CRYPTO.md) */
   html: string
 }
 

@@ -6,6 +6,7 @@ import { router } from 'expo-router'
 import type { Transport } from '@/api/transport'
 import { Header, Screen } from '@/components/Screen'
 import { Chip, Empty, Loading, Notice, Segmented, Txt } from '@/components/ui'
+import { localeTag, t, tn } from '@/i18n'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
 import { useRemote, type MacConn, type MacEvent } from '@/state/remote'
@@ -21,7 +22,7 @@ export function SettingsPage({ title, subtitle, children }: { title: string; sub
 }
 
 /** Daten eines gewählten Macs; ohne Wahl der erste erreichbare. */
-export function useSelectedMacData<T>(key: string, load: (t: Transport) => Promise<T>, invalidate: (e: MacEvent) => boolean = () => false) {
+export function useSelectedMacData<T>(key: string, load: (tp: Transport) => Promise<T>, invalidate: (e: MacEvent) => boolean = () => false) {
   const { conns } = useRemote()
   const [chosen, setChosen] = useState<string | undefined>()
   const active = conns.find((x) => x.mac.id === chosen) ?? conns.find((x) => x.state === 'online') ?? conns[0]
@@ -36,7 +37,7 @@ export function useRemoteToggles(reload: () => Promise<unknown>) {
   const value = (id: string, current: boolean) => pending[id] ?? current
   const toggle = async (id: string, next: boolean, write: () => Promise<unknown>) => {
     setPending((p) => ({ ...p, [id]: next }))
-    await act(write, { errorTitle: 'Nicht umgeschaltet' })
+    await act(write, { errorTitle: t('Not switched') })
     await reload()
     setPending((p) => {
       const rest = { ...p }
@@ -72,7 +73,7 @@ export function MacSwitch({ conns, value, onChange }: { conns: MacConn[]; value:
  */
 export function DataState({ loading, error, empty, emptyText, hasData, onRetry, offline }: { loading: boolean; error: string | null; empty: boolean; emptyText: string; hasData: boolean; onRetry: () => void; offline?: boolean }) {
   if (!hasData && loading && !error) return <Loading />
-  if (error) return <Notice tone="error" text={offline ? `Mac nicht erreichbar: ${error}` : error} action="Erneut" onAction={onRetry} />
+  if (error) return <Notice tone="error" text={offline ? t('Mac unreachable: {error}', { error }) : error} action={t('Retry')} onAction={onRetry} />
   if (hasData && empty) return <Empty text={emptyText} />
   return null
 }
@@ -115,19 +116,20 @@ export function untilText(iso: string | null | undefined): string | null {
   if (!iso) return null
   const ms = new Date(iso).getTime() - Date.now()
   if (!Number.isFinite(ms)) return null
-  if (ms <= 0) return 'jetzt'
+  if (ms <= 0) return t('now')
   const min = Math.ceil(ms / 60_000)
-  if (min < 60) return `in ${min} Min.`
+  if (min < 60) return t('in {count} min', { count: min })
   const h = Math.floor(min / 60)
-  if (h < 24) return `in ${h} Std.${min % 60 ? ` ${min % 60} Min.` : ''}`
+  if (h < 24) return min % 60 ? t('in {hours} h {minutes} min', { hours: h, minutes: min % 60 }) : t('in {count} h', { count: h })
   const d = Math.floor(h / 24)
-  return `in ${d} ${d === 1 ? 'Tag' : 'Tagen'}${h % 24 ? ` ${h % 24} Std.` : ''}`
+  if (h % 24) return tn(d, 'in {count} day {hours} h', 'in {count} days {hours} h', { hours: h % 24 })
+  return tn(d, 'in {count} day', 'in {count} days')
 }
 
 /** Uhrzeit, bei anderem Tag mit Wochentag: „14:30“ bzw. „Mo. 09:00“. */
 export function clockText(iso: string): string {
   const d = new Date(iso)
-  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  const time = d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' })
   const sameDay = d.toDateString() === new Date().toDateString()
-  return sameDay ? time : `${d.toLocaleDateString('de-DE', { weekday: 'short' })} ${time}`
+  return sameDay ? time : `${d.toLocaleDateString(localeTag(), { weekday: 'short' })} ${time}`
 }

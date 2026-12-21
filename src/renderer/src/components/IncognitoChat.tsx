@@ -1,5 +1,6 @@
 // Laufender Inkognito-Chat auf der Startseite: Verlauf nur aus dem Arbeitsspeicher des Hauptprozesses (incognito.*).
 import { useRef } from 'react'
+import { t } from '@shared/i18n'
 import { AlertCircle, Ghost, Wrench } from 'lucide-react'
 import type { IncognitoChat as Chat } from '@shared/api/incognito'
 import { HARNESS_LABELS } from '@shared/types'
@@ -7,14 +8,14 @@ import { Markdown } from './Markdown'
 import { Spinner } from './ui'
 import { useStickToBottom } from '../lib/stickToBottom'
 
-export const INCOGNITO_NOTE = 'Inkognito-Chat: wird nicht gespeichert, nicht synchronisiert und nicht ins Gedächtnis übernommen. Bei den Anbietern gelten deren eigene Regeln.'
+export const INCOGNITO_NOTE = 'Incognito chat: not saved, not synced and not added to memory. The providers’ own rules apply on their side.'
 
 /** Hinweiszeile unter der Eingabe (vor und während des Chats). */
 export function IncognitoNote() {
   return (
     <p className="flex items-start gap-2 px-3 text-[13px] leading-[1.45] text-muted">
       <Ghost size={14} className="mt-[2px] flex-none text-ink2" aria-hidden />
-      <span>{INCOGNITO_NOTE}</span>
+      <span>{t(INCOGNITO_NOTE)}</span>
     </p>
   )
 }
@@ -56,7 +57,7 @@ export function IncognitoMessages({ chat }: { chat: Chat }) {
         })}
         {waiting && (
           <div className="flex items-center gap-2 text-[13px] text-muted">
-            <Spinner /> {chat.step ?? `${HARNESS_LABELS[chat.harness]} denkt nach …`}
+            <Spinner /> {chat.step ?? t('{harness} is thinking …', { harness: HARNESS_LABELS[chat.harness] })}
           </div>
         )}
       </div>

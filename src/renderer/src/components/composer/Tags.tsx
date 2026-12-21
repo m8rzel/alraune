@@ -8,26 +8,27 @@ import type { MessageTag } from '@shared/tags'
 import { cx } from '../../lib/format'
 import { CREATE_TILES, TypeSwatch, type CreateTile } from '../library/types'
 import { MenuButton, type MenuEntry } from '../Menu'
+import { t } from '@shared/i18n'
 
 /** Kacheln, die als Pille taugen (ohne „Eigenes erstellen“). */
 export const TAG_TILES: CreateTile[] = CREATE_TILES.filter((t) => t.instruction)
 
 export function createTag(tile: CreateTile): MessageTag {
   // Ergebnis gleich anklickbar: Die Werkzeug-Antwort liefert dafür einen Artefakt-Link
-  return { kind: 'create', id: tile.id, label: tile.label, instruction: `${tile.instruction} Verlinke das Ergebnis am Anfang deiner Antwort mit dem Verweis aus der Werkzeug-Antwort.` }
+  return { kind: 'create', id: tile.id, label: tile.label, instruction: `${tile.instruction} Link the result at the start of your reply using the reference from the tool response.` }
 }
 
 export function skillTag(name: string): MessageTag {
-  return { kind: 'skill', id: name, label: name, instruction: `Nutze für diese Nachricht den Skill „${name}“ (lies zuerst seine Anleitung).` }
+  return { kind: 'skill', id: name, label: name, instruction: `Use the skill "${name}" for this message (read its instructions first).` }
 }
 
 /** id: name@marktplatz (eindeutig), label: Name des Plugins. */
 export function pluginTag(id: string, name: string): MessageTag {
-  return { kind: 'plugin', id, label: name, instruction: `Nutze für diese Nachricht das Plugin „${name}“ (${id}: seine Skills, Befehle und Werkzeuge).` }
+  return { kind: 'plugin', id, label: name, instruction: `Use the plugin "${name}" for this message (${id}: its skills, commands and tools).` }
 }
 
 export function connectorTag(name: string): MessageTag {
-  return { kind: 'connector', id: name, label: name, instruction: `Nutze für diese Nachricht die Werkzeuge des Connectors „${name}“.` }
+  return { kind: 'connector', id: name, label: name, instruction: `Use the tools of the connector "${name}" for this message.` }
 }
 
 interface Look {
@@ -44,15 +45,15 @@ const NEUTRAL = 'var(--c-text2)'
 export function tagLook(tag: MessageTag, descriptions?: Map<string, string>): Look {
   if (tag.kind === 'create') {
     const tile = TAG_TILES.find((t) => t.id === tag.id)
-    if (tile) return { color: tile.color, icon: tile.icon, kindLabel: 'Erstellen', hint: tile.hint, placeholder: tile.placeholder }
+    if (tile) return { color: tile.color, icon: tile.icon, kindLabel: t('Create'), hint: tile.hint, placeholder: tile.placeholder }
   }
   if (tag.kind === 'skill')
-    return { color: NEUTRAL, icon: BookOpen, kindLabel: 'Skill', hint: descriptions?.get(`skill:${tag.id}`) || 'Der Skill gibt der Harness eine fertige Anleitung für diese Art Aufgabe mit.' }
+    return { color: NEUTRAL, icon: BookOpen, kindLabel: t('Skill'), hint: descriptions?.get(`skill:${tag.id}`) || t('The skill gives the harness ready-made instructions for this kind of task.') }
   if (tag.kind === 'connector')
-    return { color: NEUTRAL, icon: Plug, kindLabel: 'Connector', hint: 'Die Harness darf dafür die Werkzeuge dieses Connectors benutzen.' }
+    return { color: NEUTRAL, icon: Plug, kindLabel: t('Connector'), hint: t('The harness may use this connector’s tools for it.') }
   if (tag.kind === 'plugin')
-    return { color: NEUTRAL, icon: Puzzle, kindLabel: 'Plugin', hint: 'Die Harness nutzt dafür, was dieses Plugin mitbringt: Skills, Befehle und Werkzeuge.' }
-  return { color: NEUTRAL, icon: BookOpen, kindLabel: 'Auftrag', hint: '' }
+    return { color: NEUTRAL, icon: Puzzle, kindLabel: t('Plugin'), hint: t('The harness uses what this plugin brings: skills, commands and tools.') }
+  return { color: NEUTRAL, icon: BookOpen, kindLabel: t('Task'), hint: '' }
 }
 
 function Swatch({ look, size }: { look: Look; size: number }) {
@@ -88,7 +89,7 @@ function HoverCard({ tag, look, menu = true, id }: { tag: MessageTag; look: Look
         <span className="flex-none text-[11px] tracking-wide text-muted uppercase">{look.kindLabel}</span>
       </span>
       {look.hint && <span className="text-[13px] leading-[1.45] text-text2">{look.hint}</span>}
-      {menu && <span className="text-[12px] text-faint">Klicken für Optionen</span>}
+      {menu && <span className="text-[12px] text-faint">{t('Click for options')}</span>}
     </span>
   )
 }
@@ -112,15 +113,15 @@ export function TagPill({
     ...(tag.kind === 'create'
       ? ([
           {
-            label: 'Art wechseln',
+            label: t('Change type'),
             submenu: TAG_TILES.map(
-              (t): MenuEntry => ({ id: `tag-${t.id}`, label: t.label, icon: <TypeSwatch color={t.color} icon={t.icon} size={18} />, checked: t.id === tag.id, onSelect: () => onReplace(createTag(t)) })
+              (tile): MenuEntry => ({ id: `tag-${tile.id}`, label: tile.label, icon: <TypeSwatch color={tile.color} icon={tile.icon} size={18} />, checked: tile.id === tag.id, onSelect: () => onReplace(createTag(tile)) })
             )
           },
           { kind: 'separator' }
         ] as MenuEntry[])
       : []),
-    { label: 'Entfernen', icon: <X size={15} />, onSelect: onRemove }
+    { label: t('Remove'), icon: <X size={15} />, onSelect: onRemove }
   ]
   return (
     <span className="group/tag relative inline-flex max-w-full items-center">
@@ -137,8 +138,8 @@ export function TagPill({
           <span className="truncate">{tag.label}</span>
         </MenuButton>
         <button
-          aria-label={`${tag.label} entfernen`}
-          title="Entfernen"
+          aria-label={t('Remove {name}', { name: tag.label })}
+          title={t('Remove')}
           onClick={onRemove}
           className="flex h-full w-6 flex-none items-center justify-center rounded-r-lg text-muted outline-none hover:bg-hover hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
         >

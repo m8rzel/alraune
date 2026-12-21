@@ -10,6 +10,7 @@ import { commitTransfer, fetchHello, fetchLock, sendBundle, type CommitResult, t
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { HANDOFF_PROTOCOL, PROJECT_HANDOFF_MIN_PROTOCOL } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t, tn } from '@shared/i18n'
 
 export interface ThreadControl {
   running(projectId: string): string[]
@@ -49,17 +50,17 @@ export interface HandoffOutcome {
 export async function performHandoff(deps: HandoffDeps, projectId: string, target: HandoffTarget, opts: { threadIds?: string[] } = {}): Promise<HandoffOutcome> {
   const { repo } = deps
   const scope = projectId === INBOX_PROJECT_ID ? [...new Set(opts.threadIds ?? [])] : null
-  if (scope && !scope.length) throw new Error('Keine Chats ohne Projekt ausgewählt')
+  if (scope && !scope.length) throw new Error(t('No chats without a project selected'))
   const status = (phase: HandoffStatus['phase'], percent: number, detail: string | null = null) =>
     deps.onStatus?.({ projectId, phase, percent: Math.round(percent), targetDevice: target.name, detail })
 
   const project = repo.getProject(projectId)
-  if (!project) throw new Error('Projekt nicht gefunden')
-  if (project.lockedByDevice) throw new Error(`Projekt läuft gerade auf ${project.lockedByDevice} – erst zurückholen`)
+  if (!project) throw new Error(t('Project not found'))
+  if (project.lockedByDevice) throw new Error(t('Project is running on {device} right now. Bring it back first', { device: project.lockedByDevice }))
   for (const id of scope ?? []) {
-    const t = repo.getThread(id)
-    if (!t || t.projectId !== INBOX_PROJECT_ID) throw new Error('Chat ohne Projekt nicht gefunden')
-    if (t.lockedByDevice) throw new Error(`„${t.title}“ läuft gerade auf ${t.lockedByDevice} – erst zurückholen`)
+    const th = repo.getThread(id)
+    if (!th || th.projectId !== INBOX_PROJECT_ID) throw new Error(t('Chat without a project not found'))
+    if (th.lockedByDevice) throw new Error(t('“{title}” is running on {device} right now. Bring it back first', { title: th.title, device: th.lockedByDevice }))
   }
 
   // Vorab: Kann das Ziel diesen Stand vollständig speichern? Ältere Versionen ließen neue Tabellen still fallen.
@@ -70,7 +71,7 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
   const needed = scope ? HANDOFF_PROTOCOL : PROJECT_HANDOFF_MIN_PROTOCOL
   if (!(remoteProtocol >= needed))
     throw new Error(
-      `${target.name} hat eine ältere Version von ${PRODUCT_NAME}. Aktualisiere es, dann klappt die Übergabe – hier bleibt alles unverändert. (Protokoll dort v${remoteProtocol || '?'}, nötig v${needed})`
+      t('{device} has an older version of {product}. Update it there and the handoff will work. Nothing changes here. (Protocol there v{remote}, needed v{needed})', { device: target.name, product: PRODUCT_NAME, remote: remoteProtocol || '?', needed })
     )
 
   // Vorab: Hat das Ziel das Projekt aktiv und neuer? (Das Ziel prüft beim Angebot noch einmal; Chats ohne Projekt je Thread.)
@@ -79,15 +80,15 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
       throw explainNetworkError(e, target.name)
     })
     if (remote.exists && !remote.lockedByDevice && remote.updatedAt && remote.updatedAt > project.updatedAt)
-      throw new Error(`Konflikt: ${target.name} hat das Projekt aktiv und einen neueren Stand`)
+      throw new Error(t('Conflict: {device} has the project active with a newer state', { device: target.name }))
   }
 
-  status('pausing', 2, scope ? 'Laufende Chats halten an' : 'Laufende Threads halten an')
+  status('pausing', 2, scope ? t('Pausing running chats') : t('Pausing running threads'))
   const paused = deps.threads.running(projectId).filter((id) => !scope || scope.includes(id))
   try {
-    for (const id of paused) await deps.threads.stop(id, { reason: `Gerätewechsel zu ${target.name}`, forHandoff: true })
+    for (const id of paused) await deps.threads.stop(id, { reason: t('Device handoff to {device}', { device: target.name }), forHandoff: true })
 
-    status('packing', 8, 'Arbeitsstand wird gepackt')
+    status('packing', 8, t('Packing the work state'))
     const bundle = await exportBundle({
       repo,
       projectId,
@@ -99,7 +100,7 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
       ...(scope ? { threadIds: scope } : {})
     })
 
-    status('transferring', 15, `${bundle.manifest.length} Einträge, ${formatBytes(bundle.totalBytes)}`)
+    status('transferring', 15, tn(bundle.manifest.length, '{count} entry, {size}', '{count} entries, {size}', { size: formatBytes(bundle.totalBytes) }))
     const transferId = newTransferId()
     const transfer = await sendBundle({
       baseUrl: target.baseUrl,
@@ -111,19 +112,19 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
       onProgress: (sent, total, detail) => status('transferring', 15 + (total ? (sent / total) * 75 : 75), detail)
     })
 
-    status('importing', 92, `${target.name} spielt den Stand ein`)
+    status('importing', 92, t('{device} is importing the work state', { device: target.name }))
     const commit = await commitTransfer(target.baseUrl, projectId, transferId, { signal: deps.signal })
 
     const at = nowIso()
     if (scope) for (const id of scope) repo.updateThread(id, { lockedByDevice: target.name, lockedAt: at })
     else repo.updateProject(projectId, { lockedByDevice: target.name, lockedAt: at })
     repo.addEvent('handoff.sent', { target: target.name, threads: paused, chats: scope ?? undefined, sentBytes: transfer.sentBytes, files: transfer.sentPaths.length, warnings: commit.warnings }, projectId)
-    status('done', 100, scope ? `${scope.length === 1 ? 'Chat läuft' : `${scope.length} Chats laufen`} jetzt auf ${target.name}` : `Läuft jetzt auf ${target.name}`)
+    status('done', 100, scope ? tn(scope.length, 'Chat is now running on {device}', '{count} chats are now running on {device}', { device: target.name }) : t('Now running on {device}', { device: target.name }))
     return { transfer, commit, pausedThreadIds: paused }
   } catch (raw) {
     const err = explainNetworkError(raw, target.name)
     // Fehlgeschlagen: hier weiterarbeiten, angehaltene Threads wieder anwerfen
-    for (const id of paused) await deps.threads.resume(id, 'Gerätewechsel fehlgeschlagen, läuft hier weiter').catch(() => undefined)
+    for (const id of paused) await deps.threads.resume(id, t('Device handoff failed, continuing here')).catch(() => undefined)
     status('failed', 0, err.message)
     throw err
   }
@@ -132,9 +133,9 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
 /** „fetch failed“ (undici) in einen verständlichen Satz übersetzen; andere Fehler unverändert. */
 export function explainNetworkError(raw: unknown, targetName: string): Error {
   const err = raw instanceof Error ? raw : new Error(String(raw))
-  if (err.name === 'TimeoutError') return new Error(`${targetName} antwortet nicht mehr (Zeitüberschreitung). Hier läuft alles weiter; ein neuer Versuch setzt die Übertragung fort.`)
+  if (err.name === 'TimeoutError') return new Error(t('{device} stopped responding (timeout). Everything keeps running here; a new attempt resumes the transfer.', { device: targetName }))
   if (!(err instanceof TypeError) || err.message !== 'fetch failed') return err
   const code = (err.cause as { code?: string } | undefined)?.code
-  const what = code === 'ECONNREFUSED' ? `${PRODUCT_NAME} dort ist nicht (mehr) erreichbar` : code ? `Verbindung abgebrochen (${code})` : 'Verbindung abgebrochen'
-  return new Error(`Übertragung zu ${targetName} unterbrochen: ${what}. Hier läuft alles weiter; ein neuer Versuch setzt die Übertragung fort.`)
+  const what = code === 'ECONNREFUSED' ? t('{product} there is not reachable (anymore)', { product: PRODUCT_NAME }) : code ? t('Connection lost ({code})', { code }) : t('Connection lost')
+  return new Error(t('Transfer to {device} interrupted: {reason}. Everything keeps running here; a new attempt resumes the transfer.', { device: targetName, reason: what }))
 }

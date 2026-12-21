@@ -21,7 +21,7 @@ const PROBE_KEY = '_readyz-probe'
 const KEY = /^[A-Za-z0-9_-]{1,128}$/
 
 function checkKey(key: string): void {
-  if (!KEY.test(key)) throw new Error('Ungültiger Blob-Schlüssel')
+  if (!KEY.test(key)) throw new Error('Invalid blob key')
 }
 
 export function dirBlobStore(dir: string): BlobStore {
@@ -148,14 +148,14 @@ export function s3BlobStore(cfg: S3Config, opts: { fetch?: typeof fetch; now?: (
       // keine Umleitungen: das Session-Token ginge sonst an einen anderen Host mit (und https könnte zu http werden)
       return await doFetch(url, { method, headers: reqHeaders, body: body as BodyInit | undefined, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
     } catch (e) {
-      throw new Error(`S3 nicht erreichbar (${(e as Error).message})`)
+      throw new Error(`S3 not reachable (${(e as Error).message})`)
     }
   }
   /** Fehlertext ohne Geheimnisse: nur Status und S3-Fehlercode */
   async function fail(op: string, res: Response): Promise<never> {
     const text = await res.text().catch(() => '')
     const code = /<Code>([^<]{1,64})<\/Code>/.exec(text)?.[1] ?? ''
-    throw new Error(`S3 ${op} fehlgeschlagen: HTTP ${res.status}${code ? ` ${code}` : ''}`)
+    throw new Error(`S3 ${op} failed: HTTP ${res.status}${code ? ` ${code}` : ''}`)
   }
   return {
     kind: 's3',
@@ -176,7 +176,7 @@ export function s3BlobStore(cfg: S3Config, opts: { fetch?: typeof fetch; now?: (
     async ping() {
       const res = await send('GET', PROBE_KEY)
       await res.arrayBuffer().catch(() => undefined)
-      if (res.status !== 404 && !res.ok) throw new Error(`S3 Bereitschaft: HTTP ${res.status}`)
+      if (res.status !== 404 && !res.ok) throw new Error(`S3 readiness: HTTP ${res.status}`)
     },
     async delete(key) {
       const res = await send('DELETE', key)
@@ -195,12 +195,12 @@ export type BlobConfig = { kind: 'dir'; dir: string } | { kind: 's3'; s3: S3Conf
 export function parseS3Prefix(raw: string | undefined): string {
   const v = (raw ?? '').trim().replace(/\/+$/, '')
   if (!v) return ''
-  if (v.startsWith('/')) throw new Error('BLOB_S3_PREFIX darf nicht mit „/“ beginnen')
-  if (v.length > 200) throw new Error('BLOB_S3_PREFIX ist zu lang (höchstens 200 Zeichen)')
+  if (v.startsWith('/')) throw new Error('BLOB_S3_PREFIX must not start with "/"')
+  if (v.length > 200) throw new Error('BLOB_S3_PREFIX is too long (at most 200 characters)')
   for (const seg of v.split('/')) {
-    if (seg === '') throw new Error('BLOB_S3_PREFIX enthält „//“')
-    if (seg === '.' || seg === '..') throw new Error('BLOB_S3_PREFIX darf keine „.“- oder „..“-Segmente enthalten')
-    if (!/^[A-Za-z0-9_.-]+$/.test(seg)) throw new Error('BLOB_S3_PREFIX enthält ungültige Zeichen (erlaubt: A–Z, a–z, 0–9, _ - . /)')
+    if (seg === '') throw new Error('BLOB_S3_PREFIX contains "//"')
+    if (seg === '.' || seg === '..') throw new Error('BLOB_S3_PREFIX must not contain "." or ".." segments')
+    if (!/^[A-Za-z0-9_.-]+$/.test(seg)) throw new Error('BLOB_S3_PREFIX contains invalid characters (allowed: A–Z, a–z, 0–9, _ - . /)')
   }
   return v
 }
@@ -209,10 +209,10 @@ export function parseS3Prefix(raw: string | undefined): string {
 export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   const kind = (env.BLOB_STORE || 'dir').toLowerCase()
   if (kind === 'dir') return { kind: 'dir', dir: env.BLOB_DIR || './data/blobs' }
-  if (kind !== 's3') throw new Error(`BLOB_STORE muss dir oder s3 sein, nicht „${kind}“`)
+  if (kind !== 's3') throw new Error(`BLOB_STORE must be dir or s3, not "${kind}"`)
   const need = (name: string): string => {
     const v = env[name]?.trim()
-    if (!v) throw new Error(`BLOB_STORE=s3 braucht ${name}`)
+    if (!v) throw new Error(`BLOB_STORE=s3 requires ${name}`)
     return v
   }
   const region = env.BLOB_S3_REGION?.trim() || 'us-east-1'
@@ -222,7 +222,7 @@ export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   try {
     u = new URL(endpoint)
   } catch {
-    throw new Error(`BLOB_S3_ENDPOINT „${endpoint}“ ist keine gültige Adresse`)
+    throw new Error(`BLOB_S3_ENDPOINT "${endpoint}" is not a valid URL`)
   }
   // Zugangsdaten und Signaturen gehen über diese Verbindung: nur https; http allein für einen Dienst auf demselben Rechner
   const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'
@@ -230,11 +230,11 @@ export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   // nie über fremde Netze – die Inhalte sind zwar Chiffrat, die Signaturen aber wiederholbar
   const allowHttp = /^(1|true|yes|ja)$/i.test(env.BLOB_S3_ALLOW_HTTP?.trim() ?? '')
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && (local || allowHttp)))
-    throw new Error('BLOB_S3_ENDPOINT muss https:// verwenden (http:// nur für localhost, 127.0.0.1, [::1] oder mit BLOB_S3_ALLOW_HTTP=true im privaten Netz)')
-  if (u.username || u.password) throw new Error('BLOB_S3_ENDPOINT darf keine Zugangsdaten enthalten (dafür BLOB_S3_ACCESS_KEY_ID/…_SECRET_ACCESS_KEY)')
-  if (u.search || u.hash) throw new Error('BLOB_S3_ENDPOINT darf keine Abfrage (?…) oder Anker (#…) enthalten')
+    throw new Error('BLOB_S3_ENDPOINT must use https:// (http:// only for localhost, 127.0.0.1, [::1] or with BLOB_S3_ALLOW_HTTP=true on a private network)')
+  if (u.username || u.password) throw new Error('BLOB_S3_ENDPOINT must not contain credentials (use BLOB_S3_ACCESS_KEY_ID/…_SECRET_ACCESS_KEY instead)')
+  if (u.search || u.hash) throw new Error('BLOB_S3_ENDPOINT must not contain a query (?…) or fragment (#…)')
   const bucket = need('BLOB_S3_BUCKET')
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error(`BLOB_S3_BUCKET „${bucket}“ ist kein gültiger Bucket-Name`)
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error(`BLOB_S3_BUCKET "${bucket}" is not a valid bucket name`)
   const ps = env.BLOB_S3_PATH_STYLE?.trim()
   // eigener Endpunkt (MinIO u. a.): Standard Path-Style; AWS: virtuelle Hosts
   const pathStyle = ps ? /^(1|true|yes|ja)$/i.test(ps) : !!endpointRaw
@@ -260,5 +260,5 @@ export function openBlobStore(cfg: BlobConfig): BlobStore {
 
 /** für das Start-Log: ohne Zugangsdaten */
 export function describeBlobConfig(cfg: BlobConfig): string {
-  return cfg.kind === 's3' ? `S3 (${cfg.s3.endpoint}, Bucket ${cfg.s3.bucket}${cfg.s3.pathStyle ? ', Path-Style' : ''})` : `Ordner (${cfg.dir})`
+  return cfg.kind === 's3' ? `S3 (${cfg.s3.endpoint}, bucket ${cfg.s3.bucket}${cfg.s3.pathStyle ? ', path-style' : ''})` : `Directory (${cfg.dir})`
 }

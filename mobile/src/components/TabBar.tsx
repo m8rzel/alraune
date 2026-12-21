@@ -6,12 +6,13 @@ import { Folder, Library, MessageCircle, Monitor, type LucideIcon } from 'lucide
 import { useRemote } from '@/state/remote'
 import { useTheme } from '@/theme'
 import { floatSurface } from './Screen'
+import { t } from '@/i18n'
 
 const TABS: Record<string, { Icon: LucideIcon; label: string }> = {
-  index: { Icon: MessageCircle, label: 'Start' },
-  projects: { Icon: Folder, label: 'Projekte' },
-  devices: { Icon: Monitor, label: 'Geräte' },
-  library: { Icon: Library, label: 'Bibliothek' },
+  index: { Icon: MessageCircle, label: 'Home' },
+  projects: { Icon: Folder, label: 'Projects' },
+  devices: { Icon: Monitor, label: 'Devices' },
+  library: { Icon: Library, label: 'Library' },
 }
 
 export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
@@ -34,7 +35,7 @@ export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
               key={route.key}
               onPress={() => !on && navigateToTab(route.key)}
               accessibilityRole="tab"
-              accessibilityLabel={route.name === 'devices' && offline ? `${tab.label}, ein Mac ist nicht erreichbar` : tab.label}
+              accessibilityLabel={route.name === 'devices' && offline ? t('{tab}, a Mac is unreachable', { tab: t(tab.label) }) : t(tab.label)}
               accessibilityState={{ selected: on }}
               style={({ pressed }) => ({
                 width: 64,

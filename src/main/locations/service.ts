@@ -15,6 +15,7 @@ import { findBinary } from '../harness/util'
 import { createProjectContainer, dockerStatus, inspectContainer, LOGIN_MOUNT_ROOT, mountsCover } from './docker'
 import { ensureRemoteFolder, probeContainer, probeSsh, REMOTE_CLIS } from './remote'
 import { probeRemoteHarnesses } from './remote-harness'
+import { t } from '@shared/i18n'
 
 /** Host-Aliasse aus einer ssh_config (ohne Muster wie * ? !). Include wird nicht verfolgt. */
 export function parseSshConfigHosts(text: string): string[] {
@@ -55,7 +56,7 @@ export async function listSshHosts(): Promise<SshHostOption[]> {
 
 function projectOrThrow(projectId: string): Project {
   const p = getRepo().getProject(projectId)
-  if (!p) throw new Error('Projekt nicht gefunden')
+  if (!p) throw new Error(t('Project not found'))
   return p
 }
 
@@ -91,13 +92,13 @@ export async function checkLocation(projectId: string, location: string): Promis
     if (!st.available) r = { ...base, detail: st.detail }
     else {
       const c = await inspectContainer(loc.host!)
-      if (!c.exists) r = { ...base, detail: `Container ${loc.host} gibt es nicht.`, running: false }
-      else if (!c.running) r = { ...base, detail: `Container ${loc.host} ist gestoppt.`, running: false, image: c.image }
+      if (!c.exists) r = { ...base, detail: t('Container {name} does not exist.', { name: loc.host }), running: false }
+      else if (!c.running) r = { ...base, detail: t('Container {name} is stopped.', { name: loc.host }), running: false, image: c.image }
       else {
         const p = await probeContainer(loc.host!, project.path)
         const mounted = mountsCover(c.mounts, project.path)
         const logins = c.mounts.filter((m) => m.destination.startsWith(`${LOGIN_MOUNT_ROOT}/`)).map((m) => m.destination.split('/')[2])
-        r = { ...base, ...p, running: true, mounted, logins, image: c.image, detail: p.detail ?? (mounted ? null : 'Projektordner ist nicht unter demselben Pfad eingebunden.') }
+        r = { ...base, ...p, running: true, mounted, logins, image: c.image, detail: p.detail ?? (mounted ? null : t('The project folder is not mounted at the same path.')) }
       }
     }
   } else if (loc.kind === 'ssh') {
@@ -105,12 +106,12 @@ export async function checkLocation(projectId: string, location: string): Promis
     r = { ...base, ...p }
     // Harness-Status am Ziel (installiert, Version, angemeldet?) – nur lesend
     if (p.reachable) r.harnesses = (await probeRemoteHarnesses({ kind: 'ssh', host: loc.host! })) ?? undefined
-  } else r = { ...base, detail: 'Arbeitsort „cloud“ wird noch nicht unterstützt.' }
+  } else r = { ...base, detail: t('The “cloud” location is not supported yet.') }
 
   r.ok = r.reachable && r.folder === 'exists' && r.clis.length > 0 && (loc.kind !== 'docker' || r.mounted === true)
   if (r.reachable && !r.detail) {
-    if (r.folder === 'missing') r.detail = `Arbeitsordner ${project.path} fehlt am Ort.`
-    else if (!r.clis.length) r.detail = 'Keine CLI gefunden (claude, codex, gemini, opencode, grok).'
+    if (r.folder === 'missing') r.detail = t('Working folder {path} is missing at this location.', { path: project.path })
+    else if (!r.clis.length) r.detail = t('No CLI found (claude, codex, gemini, opencode, grok).')
   }
   saveCheck(projectId, r)
   return r
@@ -126,7 +127,7 @@ function saveCheck(projectId: string, r: LocationCheck): void {
     // Offene Threads/Einstellungen laden den Ziel-Status neu
     emitUi({ type: 'project.updated', projectId })
   } catch (err) {
-    console.error('[locations] Prüfung nicht gespeichert:', err)
+    console.error('[locations] check not saved:', err)
   }
 }
 
@@ -142,9 +143,9 @@ export function lastCheck(projectId: string, location: string): LocationCheck | 
 export async function ensureFolder(projectId: string, location: string): Promise<LocationCheck> {
   const project = projectOrThrow(projectId)
   const loc = workLocationFor(location, project.path)
-  if (loc.kind !== 'ssh' || !loc.host) throw new Error('Ordner anlegen geht nur für SSH-Orte.')
+  if (loc.kind !== 'ssh' || !loc.host) throw new Error(t('Folders can only be created for SSH locations.'))
   const r = await ensureRemoteFolder({ kind: 'ssh', host: loc.host }, project.path)
-  if (!r.ok) throw new Error(`Ordner konnte nicht angelegt werden: ${r.detail}`)
+  if (!r.ok) throw new Error(t('Could not create the folder: {error}', { error: r.detail }))
   return checkLocation(projectId, location)
 }
 
@@ -155,7 +156,7 @@ export function containerNameFor(project: Project): string {
 
 export async function createContainerFor(projectId: string, image: string, opts: { mountLogins?: boolean } = {}): Promise<DockerContainer> {
   const project = projectOrThrow(projectId)
-  if (!existsSync(project.path)) throw new Error(`Projektordner ${project.path} fehlt.`)
+  if (!existsSync(project.path)) throw new Error(t('Project folder {path} is missing.', { path: project.path }))
   const name = containerNameFor(project)
   const c = await createProjectContainer({
     name,
@@ -172,7 +173,7 @@ export async function createContainerFor(projectId: string, image: string, opts:
 export function setProjectLocation(projectId: string, location: string): Project {
   projectOrThrow(projectId)
   const loc = workLocationFor(location, '/')
-  if (loc.kind === 'cloud') throw new Error('Arbeitsort „cloud“ wird noch nicht unterstützt.')
+  if (loc.kind === 'cloud') throw new Error(t('The “cloud” location is not supported yet.'))
   const value = loc.kind === 'local' ? 'local' : `${loc.kind}:${loc.host}`
   return getRepo().updateProject(projectId, { location: value })
 }

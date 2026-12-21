@@ -8,9 +8,34 @@ import { compact, initials, popupModel, rowSubtitle } from '../extensions/chrome
 import { HARNESS_ICONS } from '../extensions/chrome/harness-icons.js'
 import { HARNESS_LABELS } from '../src/shared/types'
 import { BRAND_ICONS } from '../src/renderer/src/lib/brand-icons'
+import { extensionMessages, stubChromeI18n } from './extension-i18n'
+
+// Texte wie in einem deutschen Chrome (_locales/de)
+stubChromeI18n('de')
 
 const ROOT = join(__dirname, '..')
 const ext = (p: string) => join(ROOT, 'extensions/chrome', p)
+
+describe('Texte der Erweiterung (chrome.i18n)', () => {
+  it('Englisch ist Standard, Deutsch hat dieselben Schlüssel und Platzhalter', () => {
+    const manifest = JSON.parse(readFileSync(ext('manifest.json'), 'utf8'))
+    expect(manifest.default_locale).toBe('en')
+    expect(manifest.description).toBe('__MSG_extDescription__')
+    const en = extensionMessages('en')
+    const de = extensionMessages('de')
+    expect(Object.keys(de).sort()).toEqual(Object.keys(en).sort())
+    for (const k of Object.keys(en)) expect(Object.keys(de[k].placeholders ?? {}), k).toEqual(Object.keys(en[k].placeholders ?? {}))
+  })
+
+  it('alle im Code genutzten Schlüssel gibt es', () => {
+    const en = extensionMessages('en')
+    for (const f of ['lib.js', 'popup.js', 'sidepanel.js', 'background.js', 'client.js', 'popup.html', 'sidepanel.html']) {
+      const src = readFileSync(ext(f), 'utf8')
+      const keys = [...src.matchAll(/(?:msg|getMessage)\('([A-Za-z0-9_]+)'/g), ...src.matchAll(/data-i18n="([A-Za-z0-9_]+)"/g)].map((m) => m[1])
+      for (const k of keys) expect(en[k], `${f}: ${k}`).toBeDefined()
+    }
+  })
+})
 
 describe('Popup', () => {
   it('Zustände: verbinde, einrichten, zu, ruhig, arbeitet', () => {

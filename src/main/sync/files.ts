@@ -3,7 +3,7 @@
 // (<dataDir>/attachments) liegen – nie Projektordner, nie Pfade außerhalb dieses Ordners. Keine feste Größengrenze: jede
 // Datei geht Teil für Teil (4 MB) und wird nie ganz in den Speicher gelesen; Prüfsummen laufen als Strom. Grenzen setzt nur
 // der Server (gehostet je Stufe, selbst betrieben BLOB_MAX_BYTES, sonst keine) und die Teilzahl (BLOB_MAX_PARTS).
-// Krypto (docs/KRYPTO.md): je Datei ein frischer Schlüssel; jedes Teil einzeln mit XChaCha20-Poly1305, Zusatzdaten
+// Krypto (docs/CRYPTO.md): je Datei ein frischer Schlüssel; jedes Teil einzeln mit XChaCha20-Poly1305, Zusatzdaten
 // binden Blob, Teilnummer und Teilzahl (kein Vertauschen, Kürzen, Umhängen). Der Verweis samt Schlüssel steht in
 // meta.files der Nachricht und geht damit verschlossen mit dem Inhalts-Schlüssel des Projekts. Der Server sieht nur Chiffrat.
 import { createHash, randomBytes } from 'node:crypto'
@@ -18,6 +18,7 @@ import type { SyncTransfer } from '@shared/api/sync'
 import type { Repo } from '../db/repo'
 import { SyncHttpError, type SyncClient } from './client'
 import { ACCOUNT_KEY } from './engine'
+import { t } from '@shared/i18n'
 
 /** Klartext je Teil: 4 MB (Chiffrat: + 40 Byte für Nonce und Prüfwert) */
 export const PART_PLAIN = 4 * 1024 * 1024
@@ -58,11 +59,11 @@ export async function sealPart(key: Uint8Array, blobId: string, idx: number, par
 
 export async function openPart(key: Uint8Array, blobId: string, idx: number, parts: number, sealed: Uint8Array): Promise<Uint8Array> {
   const s = await sodium()
-  if (sealed.length < NONCE + TAG) throw new Error('Teil zu kurz')
+  if (sealed.length < NONCE + TAG) throw new Error(t('Part too short'))
   try {
     return s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, sealed.subarray(NONCE), partAad(blobId, idx, parts), sealed.subarray(0, NONCE), key)
   } catch {
-    throw new Error('Teil lässt sich nicht entschlüsseln (falscher Schlüssel oder verändert)')
+    throw new Error(t('Part cannot be decrypted (wrong key or modified)'))
   }
 }
 
@@ -169,7 +170,7 @@ export class FileSync {
             pending = true
             // Netz/Server: später weiter; alles andere (Datei weg, Grenze) endgültig
             if (e instanceof SyncHttpError && (e.status === 0 || e.status >= 500 || e.status === 429)) throw e
-            this.setState(row.blob_id, 'failed', e instanceof Error ? e.message : 'Fehler')
+            this.setState(row.blob_id, 'failed', e instanceof Error ? e.message : t('Error'))
             continue
           } finally {
             this.aborts.delete(row.blob_id)
@@ -210,7 +211,7 @@ export class FileSync {
       parts: partsOf(st.size, PART_PLAIN),
       done_parts: 0,
       state: tooBig ? 'skipped' : 'pending',
-      error: tooBig ? `Zu groß für den Abgleich (über ${Math.floor((BLOB_MAX_PARTS * PART_PLAIN) / 1e9)} GB)` : null,
+      error: tooBig ? t('Too large to sync (over {size} GB)', { size: Math.floor((BLOB_MAX_PARTS * PART_PLAIN) / 1e9) }) : null,
       updated_at: nowIso()
     }
     this.db
@@ -227,7 +228,7 @@ export class FileSync {
     this.aborts.set(row.blob_id, ctl)
     this.deps.emit()
     const st = await stat(row.path).catch(() => null)
-    if (!st?.isFile() || st.size !== row.size) throw new Error('Datei fehlt oder hat sich geändert')
+    if (!st?.isFile() || st.size !== row.size) throw new Error(t('File is missing or has changed'))
     const cipherSize = row.size + row.parts * PART_OVERHEAD
     // Anlegen bzw. Wiederaufnahme: der Server meldet, welche Teile er schon hat
     const info = await api.req<BlobWire>('POST', `/v1/objects/${encodeURIComponent(objectId)}/blobs`, { id: row.blob_id, size: cipherSize, parts: row.parts })
@@ -257,7 +258,7 @@ export class FileSync {
       await fh.close()
     }
     // Inhalt noch derselbe wie beim Ankündigen? Sonst passt die Prüfsumme im Verweis nicht
-    if ((await sha256File(row.path)) !== row.sha256) throw new Error('Datei hat sich während des Hochladens geändert')
+    if ((await sha256File(row.path)) !== row.sha256) throw new Error(t('File changed during upload'))
     if (!info.complete) await api.req<BlobWire>('POST', `/v1/blobs/${row.blob_id}/complete`)
     this.setState(row.blob_id, 'done')
     this.deps.emit()
@@ -300,7 +301,7 @@ export class FileSync {
           // endgültig (verändert, falscher Schlüssel, passt nicht): nichts Halbes liegen lassen
           await rm(`${row.path}.teil`, { force: true })
           this.db.prepare('UPDATE sync_files SET done_parts = 0 WHERE blob_id = ?').run(row.blob_id)
-          this.setState(row.blob_id, 'failed', e instanceof Error ? e.message : 'Fehler')
+          this.setState(row.blob_id, 'failed', e instanceof Error ? e.message : t('Error'))
           continue
         } finally {
           this.aborts.delete(row.blob_id)
@@ -356,8 +357,8 @@ export class FileSync {
     this.deps.emit()
     const info = await api.req<BlobWire>('GET', `/v1/blobs/${row.blob_id}`)
     // Ankündigung beim Server muss zum (verschlossenen) Verweis passen
-    if (!info.complete) throw new SyncHttpError('Datei wird noch hochgeladen', 409)
-    if (info.parts !== row.parts || info.size !== row.size + row.parts * PART_OVERHEAD) throw new Error('Datei beim Server passt nicht zum Verweis')
+    if (!info.complete) throw new SyncHttpError(t('File is still being uploaded'), 409)
+    if (info.parts !== row.parts || info.size !== row.size + row.parts * PART_OVERHEAD) throw new Error(t('The server\'s file does not match the reference'))
     const key = unb64(ref.k)
     await mkdir(dirname(row.path), { recursive: true })
     const tmp = `${row.path}.teil`
@@ -378,7 +379,7 @@ export class FileSync {
         }
         const plain = await openPart(key, row.blob_id, i, row.parts, sealed)
         const want = Math.min(row.part_size, row.size - i * row.part_size)
-        if (plain.length !== Math.max(0, want)) throw new Error('Teil hat die falsche Länge')
+        if (plain.length !== Math.max(0, want)) throw new Error(t('Part has the wrong length'))
         checkTestDiskFull(tmp)
         await fh.write(plain, 0, plain.length, i * row.part_size)
         this.db.prepare('UPDATE sync_files SET done_parts = ?, updated_at = ? WHERE blob_id = ?').run(i + 1, nowIso(), row.blob_id)
@@ -390,7 +391,7 @@ export class FileSync {
     if ((await sha256File(tmp)) !== row.sha256) {
       await rm(tmp, { force: true })
       this.db.prepare('UPDATE sync_files SET done_parts = 0 WHERE blob_id = ?').run(row.blob_id)
-      throw new Error('Prüfsumme der Datei stimmt nicht')
+      throw new Error(t('File checksum does not match'))
     }
     await rename(tmp, row.path)
     this.setState(row.blob_id, 'done')
@@ -424,7 +425,7 @@ export class FileSync {
         await rm(`${row.path}.teil`, { force: true })
         this.db.prepare('UPDATE sync_files SET done_parts = 0 WHERE blob_id = ?').run(row.blob_id)
       }
-      this.setState(row.blob_id, 'failed', e instanceof Error ? e.message : 'Fehler')
+      this.setState(row.blob_id, 'failed', e instanceof Error ? e.message : t('Error'))
       return 'failed'
     } finally {
       this.aborts.delete(row.blob_id)

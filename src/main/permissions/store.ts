@@ -16,6 +16,7 @@ import { disabledToolKeys } from '../hub/connectors'
 import { skillsRoot } from '../hub/skills'
 import { applyRemember, defaultPermissions, normalizePatterns, type PermissionContext } from './rules'
 import type { PermissionCheck } from '@shared/api/phase2'
+import { t } from '@shared/i18n'
 
 type Row = { data: string; updated_at: string }
 
@@ -108,8 +109,8 @@ export function getProjectLevel(projectId: string): PermissionLevel | null {
 /** Nur über die Oberfläche (IPC „permissions.setLevel“). */
 export function setProjectLevel(projectId: string, level: PermissionLevel | null): ProjectPermissions {
   const repo = getRepo()
-  if (!repo.getProject(projectId)) throw new Error('Projekt nicht gefunden')
-  if (level !== null && !isLevel(level)) throw new Error('Unbekannte Rechte-Stufe')
+  if (!repo.getProject(projectId)) throw new Error(t('Project not found'))
+  if (level !== null && !isLevel(level)) throw new Error(t('Unknown permission level'))
   repo.setSetting(levelKey(projectId), level)
   repo.addEvent('permissions.changed', { actor: 'user', keys: ['level'], level }, projectId)
   emitUi({ type: 'project.updated', projectId })
@@ -135,7 +136,7 @@ export function effectivePermissions(projectId: string): ProjectPermissions {
 
 export function savePermissions(projectId: string, patch: Partial<Omit<ProjectPermissions, 'projectId' | 'updatedAt'>>, actor = 'user'): ProjectPermissions {
   const repo = getRepo()
-  if (!repo.getProject(projectId)) throw new Error('Projekt nicht gefunden')
+  if (!repo.getProject(projectId)) throw new Error(t('Project not found'))
   const cur = storedPermissions(projectId)
   const now = nowIso()
   const next = clean(projectId, { ...cur, ...patch }, now)
@@ -156,7 +157,7 @@ export function rememberPermission(projectId: string, remember: NonNullable<Perm
 
 /** „Immer erlauben – überall“ von einer Rechtekarte (Befehlsmuster, Ordner, Werkzeug; Netzwerk bleibt je Projekt). */
 export function rememberPermissionGlobal(remember: NonNullable<PermissionCheck['remember']>): GlobalPermissions {
-  if (remember.kind === 'network') throw new Error('Netzwerk lässt sich nur je Projekt erlauben')
+  if (remember.kind === 'network') throw new Error(t('Network can only be allowed per project'))
   const g = getGlobalPermissions()
   const lists = applyRemember({ ...defaultPermissions('global'), autoAllow: g.autoAllow, allowedDirs: g.allowedDirs, allowTools: g.allowTools }, remember)
   return saveGlobalPermissions({ autoAllow: lists.autoAllow, allowedDirs: lists.allowedDirs, allowTools: lists.allowTools }, 'permission_card')

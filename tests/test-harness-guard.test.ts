@@ -15,8 +15,8 @@ describe('Sperre für echte Harnesses in Test-Instanzen', () => {
   it('Testmodus ohne Ersatz-Ordner: gesperrt, auch der Fallback „claude“ aus PATH', () => {
     const env = { LEITSTAND_TEST: '1' }
     expect(testHarnessBinary('claude', env)).toBeNull()
-    expect(() => guardHarnessCmd('claude', env)).toThrow(/gesperrt/)
-    expect(() => guardHarnessCmd('/usr/local/bin/codex', env)).toThrow(/gesperrt/)
+    expect(() => guardHarnessCmd('claude', env)).toThrow(/blocked/)
+    expect(() => guardHarnessCmd('/usr/local/bin/codex', env)).toThrow(/blocked/)
   })
   it('Testmodus mit Ersatz-Ordner: immer die Ersatz-Harness, nie der gespeicherte oder gefundene Pfad', () => {
     const env = { LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: fake }
@@ -35,6 +35,6 @@ describe('Sperre für echte Harnesses in Test-Instanzen', () => {
     expect(guardHarnessCmd(join(d, 'claude'), env)).toBe(join(d, 'claude'))
     const l = mkdtempSync(join(tmpdir(), 'guard-l-'))
     symlinkSync('/bin/echo', join(l, 'codex'))
-    expect(() => guardHarnessCmd(join(l, 'codex'), env)).toThrow(/gesperrt/)
+    expect(() => guardHarnessCmd(join(l, 'codex'), env)).toThrow(/blocked/)
   })
 })

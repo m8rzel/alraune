@@ -146,7 +146,7 @@
 }
 
 @theme {
-  /* Schriften (alle lokal eingebettet, OFL – siehe docs/MARKEN.md) */
+  /* Schriften (alle lokal eingebettet, OFL – siehe docs/BRANDING.md) */
   --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
   /* Überschriften: Space Grotesk 500, Laufweite −2,5 %, Stufen 64/40/28/20 */
   --font-display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;

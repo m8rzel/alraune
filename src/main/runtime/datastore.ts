@@ -24,6 +24,7 @@ import {
   StoreError
 } from './store-model'
 import { readManifestFor } from './manifest'
+import { t } from '@shared/i18n'
 
 export interface StoreCtx {
   artifactId: string
@@ -71,7 +72,7 @@ function isPrivatePath(path: string): boolean {
 function effectiveRule(c: StoreCtx, collection: string): StoreRule {
   if (!isPrivatePath(collection)) return ruleFor(c.rules, collection)
   const owner = collection.split('/')[1]
-  if (owner !== storeUserId(c.projectId)) throw new StoreError('forbidden', 'Private Daten anderer Personen sind nicht erreichbar')
+  if (owner !== storeUserId(c.projectId)) throw new StoreError('forbidden', t('Other people’s private data isn’t accessible'))
   return PRIVATE_RULE
 }
 const scopeOfPath = (path: string, rule: StoreRule): string => (isPrivatePath(path) ? 'private' : scopeFor(rule))
@@ -86,8 +87,8 @@ export function storeGet(c: StoreCtx, rawPath: unknown): StoreDoc | null {
   const raw = readRecord(c.artifactId, path)
   const rec = raw?.deleted ? null : raw
   if (!mayRead(c, collectionOf(path), rec)) {
-    if (rec) throw new StoreError('forbidden', 'Diesen Datensatz darfst du nicht lesen')
-    if (effectiveRule(c, collectionOf(path)).read !== 'owner') throw new StoreError('forbidden', 'Diese Sammlung darfst du nicht lesen')
+    if (rec) throw new StoreError('forbidden', t('You may not read this record'))
+    if (effectiveRule(c, collectionOf(path)).read !== 'owner') throw new StoreError('forbidden', t('You may not read this collection'))
   }
   return rec ? toDoc(path, rec) : null
 }
@@ -99,7 +100,7 @@ export function storeQuery(c: StoreCtx, rawCollection: unknown, rawQuery: unknow
   const level = storeLevel(c.projectId, c.artifactId)
   const me = storeUserId(c.projectId)
   // owner beim Lesen: Abfragen liefern nur eigene Datensätze; sonst muss die Stufe reichen
-  if (rule.read !== 'owner' && !allowed(rule.read, level, me, null)) throw new StoreError('forbidden', 'Diese Sammlung darfst du nicht lesen')
+  if (rule.read !== 'owner' && !allowed(rule.read, level, me, null)) throw new StoreError('forbidden', t('You may not read this collection'))
   const depth = collection.split('/').length + 1
   const rows = getRepo()
     .db.prepare("SELECT path, value FROM artifact_store WHERE artifact_id = ? AND path LIKE ? ESCAPE '\\'")
@@ -133,8 +134,8 @@ export function resetStoreLimits(): void {
 function checkWrite(c: StoreCtx, path: string, rec: StoreRecord | null, now: number): StoreRule {
   const rule = effectiveRule(c, collectionOf(path))
   if (!allowed(rule.write, storeLevel(c.projectId, c.artifactId), storeUserId(c.projectId), rec))
-    throw new StoreError('forbidden', rule.write === 'owner' && rec ? 'Diesen Datensatz darf nur ändern, wer ihn angelegt hat' : 'In diese Sammlung darfst du nicht schreiben')
-  if (overWriteLimit(c.artifactId, now)) throw new StoreError('rate_limited', `Zu viele Änderungen (höchstens ${STORE_LIMITS.writesPerMinute} pro Minute)`)
+    throw new StoreError('forbidden', rule.write === 'owner' && rec ? t('Only the person who created this record may change it') : t('You may not write to this collection'))
+  if (overWriteLimit(c.artifactId, now)) throw new StoreError('rate_limited', t('Too many changes (at most {count} per minute)', { count: STORE_LIMITS.writesPerMinute }))
   return rule
 }
 
@@ -162,8 +163,8 @@ function put(c: StoreCtx, path: string, prev: StoreRecord | null, data: Record<s
     n: number
     size: number
   }
-  if (total.n + (deleted ? 0 : 1) > STORE_LIMITS.maxRecords) throw new StoreError('too_large', `Speicher voll (höchstens ${STORE_LIMITS.maxRecords} Datensätze je Seite)`)
-  if (total.size + value.length > STORE_LIMITS.maxArtifactBytes) throw new StoreError('too_large', 'Speicher voll (höchstens 5 MB je Seite)')
+  if (total.n + (deleted ? 0 : 1) > STORE_LIMITS.maxRecords) throw new StoreError('too_large', t('Storage full (at most {count} records per page)', { count: STORE_LIMITS.maxRecords }))
+  if (total.size + value.length > STORE_LIMITS.maxArtifactBytes) throw new StoreError('too_large', t('Storage full (at most 5 MB per page)'))
   db.prepare(
     'INSERT INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(artifact_id, path) DO UPDATE SET scope = excluded.scope, value = excluded.value, updated_at = excluded.updated_at'
   ).run(c.artifactId, path, scope, value, rec.at)

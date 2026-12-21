@@ -1,8 +1,8 @@
-# Alraune Cloud (gehosteter Modus) – komplett lokal: Sync-Server (HOSTED=true), Postgres, S3 (MinIO), Mail-Fänger
-# (Mailpit) und Caddy mit TLS davor. Start mit einem Befehl im Ordner server/:
-#   deploy/cloud-up.sh            (legt deploy/.env.cloud mit Zufalls-Geheimnissen an und startet alles)
-# Danach: https://localhost:8443/konto (Konto-Seiten), http://127.0.0.1:8025 (abgefangene Mails).
-# Der Sync-Server ist nur über Caddy erreichbar; Postgres und MinIO haben keine Ports nach außen.
+# Alraune Cloud (hosted mode) – fully local: sync server (HOSTED=true), Postgres, S3 (MinIO), mail catcher
+# (Mailpit) and Caddy with TLS in front. Start with one command in the server/ folder:
+#   deploy/cloud-up.sh            (creates deploy/.env.cloud with random secrets and starts everything)
+# Then: https://localhost:8443/konto (account pages), http://127.0.0.1:8025 (caught mail).
+# The sync server is only reachable through Caddy; Postgres and MinIO expose no ports.
 name: ${COMPOSE_PROJECT_NAME:-alraune-cloud}
 
 services:
@@ -22,28 +22,28 @@ services:
     environment:
       SERVER_NAME: ${SERVER_NAME:-Alraune Cloud}
       HOSTED: "true"
-      # öffentliche Adresse (Links in Mails, Passkeys, Rücksprung von Zahlungen) – muss zu Caddy passen
-      # ohne PUBLIC_URL: aus dem Port abgeleitet, damit Anmelde- und Zahlungslinks auch mit anderem HTTPS_PORT stimmen
+      # public URL (links in mails, passkeys, return from payments) – must match Caddy
+      # without PUBLIC_URL: derived from the port so sign-in and payment links stay correct with another HTTPS_PORT
       PUBLIC_URL: ${PUBLIC_URL:-https://localhost:${HTTPS_PORT:-8443}}
       TRUST_PROXY: "1"
-      DATABASE_URL: postgres://alraune:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt (deploy/cloud-up.sh legt sie an)}@postgres:5432/alraune
-      AUTH_PEPPER: ${AUTH_PEPPER:?AUTH_PEPPER fehlt}
-      # Mails gehen nur an den lokalen Mail-Fänger – nie nach außen
+      DATABASE_URL: postgres://alraune:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is missing (deploy/cloud-up.sh creates it)}@postgres:5432/alraune
+      AUTH_PEPPER: ${AUTH_PEPPER:?AUTH_PEPPER is missing}
+      # mail only goes to the local mail catcher – never outside
       MAIL_MODE: smtp
       SMTP_URL: smtp://mailpit:1025
       MAIL_FROM: ${MAIL_FROM:-Alraune Cloud <cloud@example.invalid>}
-      # Konto löschen: so viele Tage vorgemerkt und gesperrt, bevor endgültig gelöscht wird (0 = sofort)
+      # account deletion: days an account stays scheduled and locked before it is deleted permanently (0 = immediately)
       ACCOUNT_DELETE_GRACE_DAYS: ${ACCOUNT_DELETE_GRACE_DAYS:-14}
-      # älteste App-Version (x.y.z), die der Server annimmt; leer = jede
+      # oldest app version (x.y.z) the server accepts; empty = any
       MIN_APP_VERSION: ${MIN_APP_VERSION:-}
-      # große Dateien im S3-Speicher (MinIO im selben privaten Netz, daher http)
+      # large files in S3 storage (MinIO on the same private network, hence http)
       BLOB_STORE: s3
       BLOB_S3_ENDPOINT: http://minio:9000
       BLOB_S3_ALLOW_HTTP: "true"
       BLOB_S3_BUCKET: alraune
       BLOB_S3_ACCESS_KEY_ID: alraune
-      BLOB_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD fehlt}
-      # Bezahlen: lokal die Attrappe (kein Geld, keine Netzverbindung). Stripe-Testmodus: BILLING_PROVIDER=stripe und
+      BLOB_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is missing}
+      # payments: the mock provider locally (no money, no network). Stripe test mode: BILLING_PROVIDER=stripe and
       # STRIPE_SECRET_KEY/STRIPE_WEBHOOK_SECRET in deploy/.env.cloud
       BILLING_PROVIDER: ${BILLING_PROVIDER:-mock}
       BILLING_MOCK_UNSAFE: ${BILLING_MOCK_UNSAFE:-true}
@@ -63,7 +63,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: alraune
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is missing}
       POSTGRES_DB: alraune
     volumes:
       - pg-data:/var/lib/postgresql/data
@@ -74,18 +74,18 @@ services:
       retries: 20
 
   minio:
-    # minio/minio wird nicht mehr veröffentlicht; Chainguard baut das Image weiter (per Variable austauschbar)
+    # minio/minio is no longer published; Chainguard keeps building the image (replaceable via variable)
     image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
     restart: unless-stopped
-    # Ordner im Datenverzeichnis = Bucket: „alraune“ vor dem Start anlegen (kein mc nötig)
+    # folder in the data directory = bucket: create "alraune" before starting (no mc needed)
     entrypoint: ["/bin/sh", "-c", "mkdir -p /data/alraune && exec minio server /data --address :9000 --console-address :9001"]
     environment:
       MINIO_ROOT_USER: alraune
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD fehlt}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is missing}
     volumes:
       - minio-data:/data
     healthcheck:
-      # ohne curl/wget im Image: HTTP über bash und /dev/tcp
+      # no curl/wget in the image: HTTP via bash and /dev/tcp
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $$line == *' 200 '* ]]"]
       interval: 5s
       timeout: 3s
@@ -99,7 +99,7 @@ services:
       MP_SMTP_AUTH_ALLOW_INSECURE: "true"
       MP_MAX_MESSAGES: "500"
     ports:
-      # Oberfläche und API der abgefangenen Mails, nur lokal
+      # UI and API of the caught mail, local only
       - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]

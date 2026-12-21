@@ -1,5 +1,7 @@
 // Wer hat eine Nachricht in einem geteilten Projekt geschrieben? Reine Logik für die Anzeige (ohne React).
 import type { AuthorVerdict } from '@shared/api/sync'
+import { t } from '@shared/i18n'
+import { translatedLabels } from './format'
 
 export interface AuthorView {
   /** Anzeigename: Teil der E-Mail vor dem @ (ohne E-Mail: „Andere Person“) */
@@ -55,7 +57,7 @@ export function authorView(
   directory: Record<string, string> = {}
 ): AuthorView | null {
   const author = typeof meta.author === 'string' && meta.author ? meta.author : null
-  if (!author && (meta.author_unknown === true || meta.author === '') && me) return { name: 'Andere Person', email: null, initials: '?', tone: authorTone('?'), verdict: 'unverifiable', mismatch: null }
+  if (!author && (meta.author_unknown === true || meta.author === '') && me) return { name: t('Someone else'), email: null, initials: '?', tone: authorTone('?'), verdict: 'unverifiable', mismatch: null }
   if (!author || !me) return null
   const v = verdict ?? 'unverifiable'
   // Eigene: nur mit gültiger eigener Signatur (solange das Prüfergebnis noch lädt, ohne Zeile). Hat der Hauptprozess sie
@@ -64,13 +66,13 @@ export function authorView(
   const claimed = typeof meta.author_email === 'string' && meta.author_email.includes('@') ? meta.author_email.trim() : null
   const listed = directory[author] ?? null
   const email = listed ?? null
-  const name = email ? email.slice(0, email.indexOf('@')) || email : 'Andere Person'
+  const name = email ? email.slice(0, email.indexOf('@')) || email : t('Someone else')
   const mismatch = author === me ? 'self' : listed && claimed && listed.toLowerCase() !== claimed.toLowerCase() ? 'email' : null
   return { name, email, initials: email ? authorInitials(name) : '?', tone: authorTone((email ?? author).toLowerCase()), verdict: v, mismatch }
 }
 
-export const VERDICT_LABEL: Record<AuthorVerdict, string> = {
-  verified: 'Absender bestätigt',
-  unverifiable: 'Absender nicht prüfbar',
-  invalid: 'Absender nicht bestätigt'
-}
+export const VERDICT_LABEL: Record<AuthorVerdict, string> = translatedLabels({
+  verified: 'Sender verified',
+  unverifiable: 'Sender cannot be checked',
+  invalid: 'Sender not verified'
+})

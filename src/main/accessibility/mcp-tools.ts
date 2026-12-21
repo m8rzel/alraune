@@ -32,14 +32,14 @@ async function run(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
 export function registerAppControlMcpTools(server: McpServer, scope: AppControlToolScope): void {
   if (!scope.projectId) return
   const s = { projectId: scope.projectId, threadId: scope.threadId }
-  const app = z.string().min(1).describe('App-Name, Bundle-ID oder PID aus app_list, z. B. "Notizen" oder "com.apple.Notes"')
-  const path = z.string().min(1).describe('Pfad eines Elements aus app_ui_tree, z. B. "0/3/1" (Fenster 0) oder "m/2" (Menüleiste)')
+  const app = z.string().min(1).describe('App name, bundle ID or PID from app_list, e.g. "Notes" or "com.apple.Notes"')
+  const path = z.string().min(1).describe('Path of an element from app_ui_tree, e.g. "0/3/1" (window 0) or "m/2" (menu bar)')
 
   server.registerTool(
     MCP_TOOL_NAMES.appList,
     {
       description:
-        `Listet die laufenden Mac-Apps mit Fenstern (Name, Bundle-ID, PID). Braucht die Bedienungshilfen-Berechtigung von ${PRODUCT_NAME}; fehlt sie, kommt eine klare Ablehnung – dann nicht weiter versuchen.`,
+        `Lists the running Mac apps with windows (name, bundle ID, PID). Needs the Accessibility permission for ${PRODUCT_NAME}; without it you get a clear refusal – then stop trying.`,
       inputSchema: {}
     },
     async () => run(async () => text(formatApps(await listApps(s))))
@@ -48,7 +48,7 @@ export function registerAppControlMcpTools(server: McpServer, scope: AppControlT
   server.registerTool(
     MCP_TOOL_NAMES.appFocus,
     {
-      description: `Holt eine laufende App nach vorn. Vor der ersten Nutzung einer App fragt ${PRODUCT_NAME} den Nutzer (der Aufruf wartet). Startet keine Apps.`,
+      description: `Brings a running app to the front. Before an app is used for the first time, ${PRODUCT_NAME} asks the user (the call waits). Does not launch apps.`,
       inputSchema: { app }
     },
     async ({ app: a }, extra) => run(async () => text(await focusApp(s, a, extra.signal)))
@@ -58,11 +58,11 @@ export function registerAppControlMcpTools(server: McpServer, scope: AppControlT
     MCP_TOOL_NAMES.appUiTree,
     {
       description:
-        'Liest den Bedienbaum (Fenster und Menüleiste) einer laufenden App: Rolle, Titel, Wert und Pfad je Element. Pfade für app_click/app_type. Mit path nur einen Teilbaum. Passwortfelder zeigen keinen Inhalt.',
+        'Reads the UI tree (windows and menu bar) of a running app: role, title, value and path of each element. Paths are for app_click/app_type. With path, only a subtree. Password fields show no content.',
       inputSchema: {
         app,
         path: path.optional(),
-        max_depth: z.number().int().min(1).max(40).optional().describe('Tiefe (Standard 12)')
+        max_depth: z.number().int().min(1).max(40).optional().describe('Depth (default 12)')
       }
     },
     async ({ app: a, path: p, max_depth }, extra) => run(async () => text(await axTree(s, a, { path: p, maxDepth: max_depth }, extra.signal)))
@@ -71,7 +71,7 @@ export function registerAppControlMcpTools(server: McpServer, scope: AppControlT
   server.registerTool(
     MCP_TOOL_NAMES.appClick,
     {
-      description: 'Drückt ein Element (Knopf, Menüpunkt, Checkbox …) über die Bedienungshilfen (AXPress). Danach app_ui_tree neu lesen.',
+      description: 'Presses an element (button, menu item, checkbox …) via Accessibility (AXPress). Read app_ui_tree again afterwards.',
       inputSchema: { app, path }
     },
     async ({ app: a, path: p }, extra) => run(async () => text(await axPress(s, a, p, extra.signal)))
@@ -81,12 +81,12 @@ export function registerAppControlMcpTools(server: McpServer, scope: AppControlT
     MCP_TOOL_NAMES.appType,
     {
       description:
-        'Tippt Text in ein Eingabefeld einer App (ersetzt den Inhalt, wenn das Feld es erlaubt, sonst per Tastendruck). Ohne path in das fokussierte Feld. In Passwortfelder wird nie getippt.',
+        'Types text into an input field of an app (replaces the content if the field allows it, otherwise via key presses). Without path, into the focused field. Never types into password fields.',
       inputSchema: {
         app,
-        text: z.string().describe('Einzugebender Text'),
+        text: z.string().describe('Text to type'),
         path: path.optional(),
-        submit: z.boolean().optional().describe('Danach Enter drücken')
+        submit: z.boolean().optional().describe('Press Enter afterwards')
       }
     },
     async ({ app: a, text: t, path: p, submit }, extra) => run(async () => text(await axType(s, a, t, { path: p, submit: !!submit }, extra.signal)))

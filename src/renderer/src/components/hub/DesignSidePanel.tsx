@@ -11,18 +11,19 @@ import { SHAPE_LABEL } from './DesignCanvas'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Switch, inputCls } from '../ui'
+import { localeTag, t } from '@shared/i18n'
 
 export type SideTab = 'layers' | 'props' | 'code' | 'tweaks'
 
 export function SideTabs({ tab, onTab, trailing }: { tab: SideTab; onTab: (t: SideTab) => void; trailing?: ReactNode }) {
   const tabs: [SideTab, string][] = [
-    ['layers', 'Ebenen'],
-    ['props', 'Eigenschaften'],
-    ['code', 'Code'],
-    ['tweaks', 'Anpassungen']
+    ['layers', t('Layers')],
+    ['props', t('Properties')],
+    ['code', t('Code')],
+    ['tweaks', t('Tweaks')]
   ]
   return (
-    <div role="tablist" aria-label="Seitenleiste" className="flex h-9 flex-none items-center gap-0.5 border-b border-line-soft px-1">
+    <div role="tablist" aria-label={t('Sidebar')} className="flex h-9 flex-none items-center gap-0.5 border-b border-line-soft px-1">
       {tabs.map(([id, label]) => (
         <button
           key={id}
@@ -53,8 +54,8 @@ export function LayerSearch({ value, onChange }: { value: string; onChange: (v: 
             onChange('')
           }
         }}
-        placeholder="Ebenen durchsuchen"
-        aria-label="Ebenen durchsuchen"
+        placeholder={t('Search layers')}
+        aria-label={t('Search layers')}
         className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint"
       />
     </label>
@@ -62,8 +63,8 @@ export function LayerSearch({ value, onChange }: { value: string; onChange: (v: 
 }
 
 export const matches = (q: string, ...texts: (string | null | undefined)[]) => {
-  const n = q.trim().toLocaleLowerCase('de')
-  return !n || texts.some((t) => t?.toLocaleLowerCase('de').includes(n))
+  const n = q.trim().toLocaleLowerCase(localeTag())
+  return !n || texts.some((t) => t?.toLocaleLowerCase(localeTag()).includes(n))
 }
 
 const LAYER_ICON: Record<string, ReactNode> = {
@@ -78,16 +79,16 @@ const LAYER_ICON: Record<string, ReactNode> = {
 }
 export const layerName = (n: DesignNote) =>
   n.kind === 'heading'
-    ? 'Text'
+    ? t('Text')
     : n.kind === 'drawing'
-      ? 'Zeichnung'
+      ? t('Drawing')
       : n.kind === 'shape'
-        ? SHAPE_LABEL[n.shape ?? 'rect']
+        ? t(SHAPE_LABEL[n.shape ?? 'rect'])
         : n.kind === 'frame'
-          ? 'Bereich'
+          ? t('Section')
           : n.kind === 'connector'
-            ? 'Verbinder'
-            : 'Notiz'
+            ? t('Connector', undefined, 'whiteboard')
+            : t('Note')
 
 type LayerRow = { kind: 'note'; n: DesignNote; inGroup: boolean } | { kind: 'group'; n: DesignNote; size: number }
 /** Ab so vielen Zeilen zeichnet die Ebenenliste nur den sichtbaren Teil */
@@ -139,7 +140,7 @@ function layerRow(r: LayerRow, onPick: (n: DesignNote) => void, style?: CSSPrope
     return (
       <button key={`g:${r.n.cluster}`} type="button" style={style} onClick={() => onPick(r.n)} className="flex h-7 w-full items-center gap-1.5 rounded-md pr-1 pl-4 text-left text-[12.5px] text-text2 hover:bg-hover hover:text-ink">
         <Group size={12} className="flex-none" />
-        <span className="min-w-0 truncate">Gruppe · {r.size}</span>
+        <span className="min-w-0 truncate">{t('Group')} · {r.size}</span>
       </button>
     )
   const n = r.n
@@ -194,18 +195,18 @@ export function BoardCode({ artifactId, board, version }: { artifactId: string; 
       live = false
     }
   }, [artifactId, board?.id, version])
-  if (!board) return <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Wähle ein Board, um seinen Code zu sehen.</p>
+  if (!board) return <p className="m-0 px-3 py-3 text-[12.5px] text-muted">{t('Choose a board to see its code.')}</p>
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-8 flex-none items-center gap-1 px-3 text-[12px] text-muted">
         <span className="min-w-0 flex-1 truncate font-mono">boards/{board.id}.html</span>
         <button
           type="button"
-          aria-label="Code kopieren"
-          title="Code kopieren"
+          aria-label={t('Copy code')}
+          title={t('Copy code')}
           disabled={!html}
           className="flex h-6 w-6 items-center justify-center rounded hover:bg-hover hover:text-ink disabled:opacity-40"
-          onClick={() => html && void navigator.clipboard.writeText(html).then(() => toast.success('Code kopiert'))}
+          onClick={() => html && void navigator.clipboard.writeText(html).then(() => toast.success(t('Code copied')))}
         >
           <Copy size={12} />
         </button>
@@ -213,9 +214,9 @@ export function BoardCode({ artifactId, board, version }: { artifactId: string; 
       {err ? (
         <p className="m-0 px-3 text-[12.5px] text-danger">{err}</p>
       ) : (
-        <pre className="selectable m-0 min-h-0 flex-1 overflow-auto border-t border-line-soft bg-raised px-3 py-2 font-mono text-[11.5px] leading-[1.55] whitespace-pre-wrap break-all text-text2">{html ?? 'Lädt …'}</pre>
+        <pre className="selectable m-0 min-h-0 flex-1 overflow-auto border-t border-line-soft bg-raised px-3 py-2 font-mono text-[11.5px] leading-[1.55] whitespace-pre-wrap break-all text-text2">{html ?? t('Loading …')}</pre>
       )}
-      <p className="m-0 flex-none px-3 py-2 text-[11.5px] text-faint">Ändern im Board selbst (Doppelklick) oder über den Chat.</p>
+      <p className="m-0 flex-none px-3 py-2 text-[11.5px] text-faint">{t('Change it in the board itself (double-click) or through the chat.')}</p>
     </div>
   )
 }
@@ -224,8 +225,8 @@ const SIZES: { label: string; w: number; h: number }[] = [
   { label: 'Desktop', w: 1440, h: 900 },
   { label: 'Laptop', w: 1280, h: 800 },
   { label: 'Tablet', w: 834, h: 1194 },
-  { label: 'Mobil', w: 390, h: 844 },
-  { label: 'Folie 16:9', w: 1920, h: 1080 }
+  { label: 'Mobile', w: 390, h: 844 },
+  { label: 'Slide 16:9', w: 1920, h: 1080 }
 ]
 
 export function BoardTweaks({
@@ -245,16 +246,16 @@ export function BoardTweaks({
     setW(String(board?.width ?? ''))
     setH(String(board?.height ?? ''))
   }, [board?.id, board?.name, board?.width, board?.height])
-  if (!board) return <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Nichts ausgewählt</p>
+  if (!board) return <p className="m-0 px-3 py-3 text-[12.5px] text-muted">{t('Nothing selected')}</p>
   const applySize = () => {
     const nw = Math.round(Number(w))
     const nh = Math.round(Number(h))
     if (!(nw >= 100 && nh >= 100 && nw <= 8000 && nh <= 8000)) {
       setW(String(board.width))
       setH(String(board.height))
-      return toast.error('Breite und Höhe zwischen 100 und 8000 Pixeln')
+      return toast.error(t('Width and height between 100 and 8000 pixels'))
     }
-    if (nw !== board.width || nh !== board.height) onChange({ width: nw, height: nh }, `„${board.name}“ auf ${nw}×${nh}`)
+    if (nw !== board.width || nh !== board.height) onChange({ width: nw, height: nh }, t('“{name}” to {w}×{h}', { name: board.name, w: nw, h: nh }))
   }
   const row = (label: string, control: ReactNode, hint?: string) => (
     <div className="flex flex-col gap-1 border-b border-line-soft px-3 py-2.5 last:border-0">
@@ -268,22 +269,22 @@ export function BoardTweaks({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="flex flex-col gap-1 border-b border-line-soft px-3 py-2.5">
-        <span className="text-[12.5px] font-medium text-ink2">Name</span>
+        <span className="text-[12.5px] font-medium text-ink2">{t('Name')}</span>
         <input
           className={cx(inputCls, 'h-8 text-[13px]')}
           value={name}
           disabled={!editable}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          onBlur={() => name.trim() && name.trim() !== board.name && onChange({ name: name.trim() }, `Board „${board.name}“ in „${name.trim()}“ umbenannt`)}
+          onBlur={() => name.trim() && name.trim() !== board.name && onChange({ name: name.trim() }, t('Board “{old}” renamed to “{name}”', { old: board.name, name: name.trim() }))}
         />
       </div>
       <div className="flex flex-col gap-1.5 border-b border-line-soft px-3 py-2.5">
-        <span className="text-[12.5px] font-medium text-ink2">Größe</span>
+        <span className="text-[12.5px] font-medium text-ink2">{t('Size')}</span>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && applySize()}>
-          <input aria-label="Breite" inputMode="numeric" disabled={!editable} className={cx(inputCls, 'h-8 text-[13px]')} value={w} onChange={(e) => setW(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+          <input aria-label={t('Width')} inputMode="numeric" disabled={!editable} className={cx(inputCls, 'h-8 text-[13px]')} value={w} onChange={(e) => setW(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
           <span className="text-muted">×</span>
-          <input aria-label="Höhe" inputMode="numeric" disabled={!editable} className={cx(inputCls, 'h-8 text-[13px]')} value={h} onChange={(e) => setH(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+          <input aria-label={t('Height')} inputMode="numeric" disabled={!editable} className={cx(inputCls, 'h-8 text-[13px]')} value={h} onChange={(e) => setH(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
         </div>
         <div className="flex flex-wrap gap-1">
           {SIZES.map((s) => (
@@ -292,25 +293,35 @@ export function BoardTweaks({
               type="button"
               disabled={!editable}
               aria-pressed={board.width === s.w && board.height === s.h}
-              onClick={() => onChange({ width: s.w, height: s.h }, `„${board.name}“ als ${s.label} (${s.w}×${s.h})`)}
+              onClick={() => onChange({ width: s.w, height: s.h }, t('“{name}” as {size} ({w}×{h})', { name: board.name, size: t(s.label), w: s.w, h: s.h }))}
               className={cx('rounded-md border px-1.5 py-0.5 text-[11.5px] disabled:opacity-50', board.width === s.w && board.height === s.h ? 'border-line3 bg-active text-ink' : 'border-line2 text-muted hover:bg-hover hover:text-ink')}
             >
-              {s.label}
+              {t(s.label)}
             </button>
           ))}
         </div>
       </div>
       {row(
-        'Prototyp (klickbar)',
-        <Switch label="Prototyp (klickbar)" disabled={!editable} checked={!!board.interactive} onChange={(v) => editable && onChange({ interactive: v }, v ? `„${board.name}“ als Prototyp` : `„${board.name}“ kein Prototyp mehr`)} />,
-        'Beim Abspielen gehen Klicks an die Seite; Links auf andere Boards springen dorthin.'
+        t('Prototype (clickable)'),
+        <Switch
+          label={t('Prototype (clickable)')}
+          disabled={!editable}
+          checked={!!board.interactive}
+          onChange={(v) => editable && onChange({ interactive: v }, v ? t('“{name}” as a prototype', { name: board.name }) : t('“{name}” no longer a prototype', { name: board.name }))}
+        />,
+        t('When playing, clicks go to the page; links to other boards jump there.')
       )}
       {row(
-        'Füllt das Fenster',
-        <Switch label="Füllt das Fenster" disabled={!editable} checked={!!board.fill} onChange={(v) => editable && onChange({ fill: v }, v ? `„${board.name}“ füllt das Fenster` : `„${board.name}“ eingepasst`)} />,
-        'Für responsive Seiten: beim Abspielen in voller Fenstergröße.'
+        t('Fills the window'),
+        <Switch
+          label={t('Fills the window')}
+          disabled={!editable}
+          checked={!!board.fill}
+          onChange={(v) => editable && onChange({ fill: v }, v ? t('“{name}” fills the window', { name: board.name }) : t('“{name}” fitted', { name: board.name }))}
+        />,
+        t('For responsive pages: full window size when playing.')
       )}
-      {!editable && <p className="m-0 px-3 py-2.5 text-[11.5px] text-faint">Ältere Version – nur ansehen.</p>}
+      {!editable && <p className="m-0 px-3 py-2.5 text-[11.5px] text-faint">{t('Older version, view only.')}</p>}
     </div>
   )
 }
@@ -354,8 +365,8 @@ export function ShapeProps({ note, editable, onChange }: { note: DesignNote; edi
   return (
     <div className="flex flex-col gap-4 px-3 py-3">
       <div className="text-[13px] font-medium text-ink">{layerName(note)}</div>
-      {canFill && row('Füllung', note.fill, 'fill', 'Keine Füllung')}
-      {row('Linie', note.stroke, 'stroke', 'Standardfarbe')}
+      {canFill && row(t('Fill'), note.fill, 'fill', t('No fill'))}
+      {row(t('Line'), note.stroke, 'stroke', t('Default color'))}
       <p className="m-0 text-[11.5px] text-muted">
         {note.width} × {note.height ?? note.width} px
       </p>

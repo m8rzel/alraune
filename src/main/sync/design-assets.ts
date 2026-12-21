@@ -23,6 +23,7 @@ import {
 import { partsOf } from '@shared/synced-files'
 import type { Repo } from '../db/repo'
 import { PART_PLAIN, sha256File, type FileSync } from './files'
+import { t } from '@shared/i18n'
 
 const DESIGN_FILE = 'design.json'
 const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
@@ -276,7 +277,7 @@ export function expectedAsset(repo: Repo, artifactId: string, rel: string): bool
 /** Platzhalter für ein Bild, das noch geholt wird (die Vorschau liefert ihn statt „nicht gefunden“) */
 export function assetPlaceholder(rel: string): string | null {
   if (!DESIGN_IMAGE_EXTS.has(assetExt(rel))) return null
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><rect width="320" height="200" fill="#ececef"/><g fill="none" stroke="#a1a1aa" stroke-width="3" stroke-linejoin="round"><rect x="128" y="62" width="64" height="48" rx="6"/><path d="M134 104l16-18 12 12 8-8 16 14"/></g><text x="160" y="140" text-anchor="middle" font-family="-apple-system,system-ui,sans-serif" font-size="13" fill="#71717a">Bild wird übertragen …</text></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><rect width="320" height="200" fill="#ececef"/><g fill="none" stroke="#a1a1aa" stroke-width="3" stroke-linejoin="round"><rect x="128" y="62" width="64" height="48" rx="6"/><path d="M134 104l16-18 12 12 8-8 16 14"/></g><text x="160" y="140" text-anchor="middle" font-family="-apple-system,system-ui,sans-serif" font-size="13" fill="#71717a">${t('Transferring image …').replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`)}</text></svg>`
 }
 
 /** Vorhandene Dateien eines Versionsordners in einen neuen übernehmen (lokales Bearbeiten: changeDesign) */
@@ -354,7 +355,7 @@ export class DesignAssetSync {
         try {
           await copyFile(f.abs, tmp)
           const st = await stat(tmp)
-          if (st.size > DESIGN_ASSET_MAX_BYTES) throw new Error('zu groß')
+          if (st.size > DESIGN_ASSET_MAX_BYTES) throw new Error(t('too large'))
           sha = await sha256File(tmp)
           const cache = assetCachePath(this.deps.dataDir, projectId, sha)!
           if (existsSync(cache)) await rm(tmp, { force: true })
@@ -381,7 +382,7 @@ export class DesignAssetSync {
           .prepare(
             "INSERT OR IGNORE INTO sync_files (blob_id, direction, project_id, message_id, path, name, size, sha256, file_key, part_size, parts, done_parts, state, error, updated_at) VALUES (?, 'up', ?, ?, ?, ?, ?, '', '', ?, 1, 0, 'skipped', ?, ?)"
           )
-          .run(randomBytes(16).toString('base64url'), projectId, assetOwner(d.id), f.abs, basename(f.path), f.size, PART_PLAIN, f.size > DESIGN_ASSET_MAX_BYTES ? 'Zu groß für den Abgleich' : 'Zu groß für den Abgleich (Grenze je Design)', new Date().toISOString())
+          .run(randomBytes(16).toString('base64url'), projectId, assetOwner(d.id), f.abs, basename(f.path), f.size, PART_PLAIN, f.size > DESIGN_ASSET_MAX_BYTES ? t('Too large to sync') : t('Too large to sync (limit per design)'), new Date().toISOString())
       }
     }
   }
@@ -434,7 +435,7 @@ export class DesignAssetSync {
         this.db.prepare('UPDATE sync_design_assets SET stat = ? WHERE artifact_id = ? AND path = ?').run(statOf(st.size, st.mtimeMs), r.artifact_id, r.path)
         placed = true
       } catch (e) {
-        console.warn('[sync] Datei eines Designs nicht abgelegt:', e instanceof Error ? e.message : e)
+        console.warn('[sync] File of a design not stored:', e instanceof Error ? e.message : e)
         rmSync(tmp, { force: true })
       }
     }

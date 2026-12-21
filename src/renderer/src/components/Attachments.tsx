@@ -1,5 +1,6 @@
 // Anhang-Kacheln wie bei claude.ai: im Eingabefeld (mit Entfernen) und an gesendeten Nachrichten (Klick = Vorschau).
 import { BookText, ExternalLink, FileText, FolderOpen, MoreHorizontal, X } from 'lucide-react'
+import { getLocale, localeTag, t, tn } from '@shared/i18n'
 import { useEffect, useState } from 'react'
 import type { AttachmentInfo, AttachmentPreview } from '@shared/api/ui'
 import { fileName, type MessageAttachment } from '@shared/attachments'
@@ -15,12 +16,13 @@ export function formatBytes(n: number | null | undefined): string {
   if (n == null) return ''
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
-  return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0).replace('.', ',')} MB`
+  const mb = (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)
+  return `${getLocale() === 'de' ? mb.replace('.', ',') : mb} MB`
 }
 
 const EXT_LABEL = (name: string) => {
   const m = /\.([a-z0-9]{1,5})$/i.exec(name)
-  return m ? m[1].toUpperCase() : 'DATEI'
+  return m ? m[1].toUpperCase() : t('FILE')
 }
 
 /** Kleines Vorschaubild eines Bild-Anhangs (data-URL vom Hauptprozess). */
@@ -39,10 +41,10 @@ function Thumb({ path, className }: { path: string; className?: string }) {
 }
 
 function subline(a: MessageAttachment, info: AttachmentInfo | undefined): string {
-  if (a.kind === 'doc') return `Kontext · ${a.content.length.toLocaleString('de-DE')} Zeichen`
-  if (info && !info.exists) return 'Nicht mehr vorhanden'
+  if (a.kind === 'doc') return t('Context · {count} characters', { count: a.content.length.toLocaleString(localeTag()) })
+  if (info && !info.exists) return t('No longer available')
   const parts = [EXT_LABEL(a.name ?? a.path)]
-  if (info?.pages) parts.push(`${info.pages} ${info.pages === 1 ? 'Seite' : 'Seiten'}`)
+  if (info?.pages) parts.push(tn(info.pages, '{count} page', '{count} pages'))
   else if (info?.size != null) parts.push(formatBytes(info.size))
   return parts.join(' · ')
 }
@@ -54,7 +56,7 @@ export function AttachmentTile({ a, info, onRemove, onOpen }: { a: MessageAttach
   if (a.kind === 'image' && !missing)
     return (
       <div className="group relative h-[64px] w-[64px] flex-none">
-        <button type="button" onClick={onOpen} title={name} aria-label={`Bild ${name} ansehen`} className="block h-full w-full overflow-hidden rounded-[10px] border border-line">
+        <button type="button" onClick={onOpen} title={name} aria-label={t('View image {name}', { name })} className="block h-full w-full overflow-hidden rounded-[10px] border border-line">
           <Thumb path={a.path} className="h-full w-full" />
         </button>
         {onRemove && <RemoveButton name={name} onRemove={onRemove} />}
@@ -84,7 +86,7 @@ function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }
   return (
     <button
       type="button"
-      aria-label={`${name} entfernen`}
+      aria-label={t('Remove {name}', { name })}
       onClick={onRemove}
       className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-line2 bg-surface text-muted opacity-0 shadow-sm group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ink"
     >
@@ -104,11 +106,11 @@ function useAttachmentPreview(a: MessageAttachment) {
   const name = a.kind === 'doc' ? a.label : (a.name ?? fileName(a.path))
   const open = async () => {
     if (a.kind === 'doc') return
-    if (!(await invoke('attachments.open', a.path).catch(() => false))) toast.error('Diese Datei lässt sich nicht direkt öffnen – im Finder zeigen geht.')
+    if (!(await invoke('attachments.open', a.path).catch(() => false))) toast.error(t('This file can’t be opened directly – showing it in Finder works.'))
   }
   const reveal = async () => {
     if (a.kind === 'doc') return
-    if (!(await invoke('attachments.reveal', a.path).catch(() => false))) toast.error('Datei nicht mehr vorhanden')
+    if (!(await invoke('attachments.reveal', a.path).catch(() => false))) toast.error(t('File no longer exists'))
   }
   return { p, name, open, reveal }
 }
@@ -121,10 +123,10 @@ export function AttachmentContent({ a }: { a: MessageAttachment }) {
       {a.kind !== 'doc' && (
         <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-3">
           <button type="button" onClick={reveal} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink">
-            <FolderOpen size={13} /> Im Finder zeigen
+            <FolderOpen size={13} /> {t('Show in Finder')}
           </button>
           <button type="button" onClick={open} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink">
-            <ExternalLink size={13} /> Öffnen
+            <ExternalLink size={13} /> {t('Open')}
           </button>
         </div>
       )}
@@ -145,10 +147,10 @@ export function AttachmentContent({ a }: { a: MessageAttachment }) {
           ) : (
             <pre className="text-[12.5px] leading-[1.55] break-words whitespace-pre-wrap text-text2">{p.text}</pre>
           )}
-          {p.truncated && <div className="mt-2 text-xs text-faint">Gekürzt – die ganze Datei über „Öffnen“.</div>}
+          {p.truncated && <div className="mt-2 text-xs text-faint">{t('Shortened – use “Open” for the whole file.')}</div>}
         </div>
       ) : (
-        <div className="m-auto text-center text-[13px] text-muted">Keine Vorschau für diesen Typ. Mit „Öffnen“ startet das passende Programm.</div>
+        <div className="m-auto text-center text-[13px] text-muted">{t('No preview for this type. “Open” launches the right app.')}</div>
       )}
     </div>
   )
@@ -166,10 +168,10 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
         a.kind !== 'doc' ? (
           <div className="flex gap-2">
             <button type="button" onClick={reveal} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
-              <FolderOpen size={14} /> Im Finder zeigen
+              <FolderOpen size={14} /> {t('Show in Finder')}
             </button>
             <button type="button" onClick={open} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
-              <ExternalLink size={14} /> Öffnen
+              <ExternalLink size={14} /> {t('Open')}
             </button>
           </div>
         ) : undefined
@@ -192,9 +194,9 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
             <pre className="text-[12.5px] leading-[1.55] break-words whitespace-pre-wrap text-text2">{p.text}</pre>
           )
         ) : (
-          <div className="py-8 text-center text-[13px] text-muted">Keine Vorschau für diesen Typ. Mit „Öffnen“ startet das passende Programm.</div>
+          <div className="py-8 text-center text-[13px] text-muted">{t('No preview for this type. “Open” launches the right app.')}</div>
         )}
-        {p?.type === 'text' && p.truncated && <div className="mt-2 text-xs text-faint">Gekürzt – die ganze Datei über „Öffnen“.</div>}
+        {p?.type === 'text' && p.truncated && <div className="mt-2 text-xs text-faint">{t('Shortened – use “Open” for the whole file.')}</div>}
       </div>
     </Modal>
   )
@@ -222,12 +224,12 @@ export function MessageAttachments({ list, align = 'end' }: { list: MessageAttac
             {a.kind !== 'doc' && info?.exists && (
               <div className="absolute top-1 right-1 opacity-0 group-hover/att:opacity-100 focus-within:opacity-100">
                 <MenuButton
-                  label="Mehr zum Anhang"
+                  label={t('More for this attachment')}
                   className="flex h-6 w-6 items-center justify-center rounded-md border border-line bg-surface text-muted hover:text-ink"
                   items={[
-                    { label: 'Vorschau', onSelect: () => setOpen(a) },
-                    { label: 'Öffnen', onSelect: () => void invoke('attachments.open', a.path).then((ok) => ok || toast.error('Diese Datei lässt sich nicht direkt öffnen')) },
-                    { label: 'Im Finder zeigen', onSelect: () => void invoke('attachments.reveal', a.path) }
+                    { label: t('Preview'), onSelect: () => setOpen(a) },
+                    { label: t('Open'), onSelect: () => void invoke('attachments.open', a.path).then((ok) => ok || toast.error(t('This file can’t be opened directly'))) },
+                    { label: t('Show in Finder'), onSelect: () => void invoke('attachments.reveal', a.path) }
                   ]}
                 >
                   <MoreHorizontal size={13} />

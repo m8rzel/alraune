@@ -10,6 +10,7 @@ import { DiscardDialog, FileStatusMark, MergeDialog, PlusMinus, PrDialog } from 
 import { friendlyError, invoke, useApi } from '../../lib/api'
 import { cx, relTime } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { t, tn } from '@shared/i18n'
 
 const PAGE = 400
 
@@ -43,11 +44,11 @@ function FileDiffBody({ threadId, file }: { threadId: string; file: DiffFileSumm
   if (!d)
     return (
       <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted">
-        <Spinner size={12} /> Lade Diff …
+        <Spinner size={12} /> {t('Loading diff …')}
       </div>
     )
-  if (d.binary || file.binary) return <div className="px-3 py-2 text-xs text-muted">Binärdatei – keine Textansicht.</div>
-  if (d.lines.length === 0) return <div className="px-3 py-2 text-xs text-muted">Keine Textänderungen (nur Umbenennung oder Rechte).</div>
+  if (d.binary || file.binary) return <div className="px-3 py-2 text-xs text-muted">{t('Binary file – no text view.')}</div>
+  if (d.lines.length === 0) return <div className="px-3 py-2 text-xs text-muted">{t('No text changes (only a rename or permissions).')}</div>
   return (
     <div className="overflow-x-auto">
       <table className="selectable w-full border-collapse font-mono text-[11.5px] leading-[1.55]">
@@ -80,9 +81,9 @@ function FileDiffBody({ threadId, file }: { threadId: string; file: DiffFileSumm
       </table>
       {d.truncated && (
         <div className="flex items-center gap-2 border-t border-line-soft px-3 py-1.5 text-xs text-muted">
-          Gekürzt: {d.lines.length} von {d.totalLines} Zeilen.
+          {t('Truncated: {shown} of {total} lines.', { shown: d.lines.length, total: d.totalLines })}
           <button className="font-medium text-ink hover:underline" onClick={() => setLimit((n) => n + 2000)}>
-            Mehr laden
+            {t('Load more')}
           </button>
         </div>
       )}
@@ -115,7 +116,7 @@ function FileBlock({ threadId, file, defaultOpen }: { threadId: string; file: Di
 function OutcomeBanner({ d }: { d: ThreadDiff }) {
   const o = d.outcome
   if (!o) return null
-  const text = o.kind === 'merged' ? `Übernommen in ${o.detail ?? 'den Projekt-Branch'}` : o.kind === 'discarded' ? 'Verworfen' : `Pull Request erstellt${o.detail ? `: ${o.detail}` : ''}`
+  const text = o.kind === 'merged' ? (o.detail ? t('Merged into {branch}', { branch: o.detail }) : t('Merged into the project branch')) : o.kind === 'discarded' ? t('Discarded') : o.detail ? t('Pull request created: {detail}', { detail: o.detail }) : t('Pull request created')
   return (
     <div className="rounded-lg border border-line-soft bg-raised px-3 py-1.5 text-xs text-text2" data-testid="thread-outcome">
       {text} · {relTime(o.at)}
@@ -133,25 +134,25 @@ export function ThreadChanges({ thread }: { thread: Thread }) {
 
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="primary" disabled={!d?.available || !d.files.length || running} title={running ? 'Der Thread arbeitet noch' : undefined} onClick={() => setDialog('merge')}>
-        <GitMerge size={13} /> Übernehmen
+      <Button size="sm" variant="primary" disabled={!d?.available || !d.files.length || running} title={running ? t('The thread is still working') : undefined} onClick={() => setDialog('merge')}>
+        <GitMerge size={13} /> {t('Merge')}
       </Button>
       {gh.data?.available && (
         <Button size="sm" disabled={!d?.files.length || running} onClick={() => setDialog('pr')}>
-          <BrandSvg id="github" size={13} className="fill-current" /> Pull Request erstellen
+          <BrandSvg id="github" size={13} className="fill-current" /> {t('Create pull request')}
         </Button>
       )}
       {gh.data?.unsupported && (
         <span title={gh.data.reason ?? undefined}>
           <Button size="sm" disabled>
-            <BrandSvg id="github" size={13} className="fill-current" /> Pull Request
+            <BrandSvg id="github" size={13} className="fill-current" /> {t('Pull request')}
           </Button>
         </span>
       )}
       <Button size="sm" variant="danger" disabled={running || discarded} onClick={() => setDialog('discard')}>
-        <Trash2 size={13} /> Verwerfen
+        <Trash2 size={13} /> {t('Discard')}
       </Button>
-      <button aria-label="Neu laden" title="Neu laden" className="ml-auto flex h-[30px] w-[30px] items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink" onClick={() => (diff.reload(), gh.reload())}>
+      <button aria-label={t('Reload')} title={t('Reload')} className="ml-auto flex h-[30px] w-[30px] items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink" onClick={() => (diff.reload(), gh.reload())}>
         <RefreshCw size={13} className={diff.loading ? 'animate-spin' : undefined} />
       </button>
     </div>
@@ -162,20 +163,20 @@ export function ThreadChanges({ thread }: { thread: Thread }) {
       <div className="flex flex-col gap-3 px-[18px] py-[14px]">
         {!d && !diff.error && (
           <div className="flex items-center gap-2 text-[13px] text-muted">
-            <Spinner /> Lade Änderungen …
+            <Spinner /> {t('Loading changes …')}
           </div>
         )}
-        {diff.error && !d && <Empty title="Änderungen nicht lesbar">{diff.error}</Empty>}
+        {diff.error && !d && <Empty title={t('Changes not readable')}>{diff.error}</Empty>}
         {d && (
           <>
             <OutcomeBanner d={d} />
             {!d.available ? (
               <>
-                <Empty title="Keine Diff-Ansicht">{d.reason}</Empty>
+                <Empty title={t('No diff view')}>{d.reason}</Empty>
                 {!discarded && (
                   <div className="flex justify-end">
                     <Button size="sm" variant="danger" disabled={running} onClick={() => setDialog('discard')}>
-                      <Trash2 size={13} /> Verwerfen
+                      <Trash2 size={13} /> {t('Discard')}
                     </Button>
                   </div>
                 )}
@@ -184,7 +185,7 @@ export function ThreadChanges({ thread }: { thread: Thread }) {
               <>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-text2">
                   <span className="font-medium text-ink">
-                    {d.files.length} {d.files.length === 1 ? 'Datei' : 'Dateien'}
+                    {tn(d.files.length, '{count} file', '{count} files')}
                   </span>
                   <span className="font-mono text-[11.5px] text-ok">+{d.additions}</span>
                   <span className="font-mono text-[11.5px] text-danger">−{d.deletions}</span>
@@ -194,31 +195,31 @@ export function ThreadChanges({ thread }: { thread: Thread }) {
                   </span>
                   <span className="text-faint">·</span>
                   <span>
-                    {d.commits} {d.commits === 1 ? 'Commit' : 'Commits'}
-                    {d.uncommitted ? `, ${d.uncommitted} uncommittet` : ''}
+                    {tn(d.commits, '{count} commit', '{count} commits')}
+                    {d.uncommitted ? `, ${t('{count} uncommitted', { count: d.uncommitted })}` : ''}
                   </span>
                   <span className="text-faint" title={d.base ?? undefined}>
-                    · Basis {d.base?.slice(0, 8)}
+                    · {t('Base {sha}', { sha: d.base?.slice(0, 8) })}
                   </span>
-                  {d.location && <span className="text-faint">· am Ziel {d.location.replace(/^ssh:/, '')}</span>}
+                  {d.location && <span className="text-faint">· {t('at target {location}', { location: d.location.replace(/^ssh:/, '') })}</span>}
                 </div>
                 {actions}
                 {gh.data?.unsupported && gh.data.reason && <div className="rounded-lg bg-raised2 px-3 py-1.5 text-xs text-muted">{gh.data.reason}</div>}
                 {gh.data && !gh.data.available && gh.data.loginCommand && (
                   <div className="flex items-center gap-2 rounded-lg bg-raised2 px-3 py-1.5 text-xs text-muted">
-                    <span className="flex-1">Für Pull Requests: gh ist nicht angemeldet. Im Terminal ausführen:</span>
+                    <span className="flex-1">{t('For pull requests: gh is not signed in. Run in the terminal:')}</span>
                     <code className="font-mono text-[11.5px] text-ink">{gh.data.loginCommand}</code>
                     <button
-                      aria-label="Befehl kopieren"
+                      aria-label={t('Copy command')}
                       className="rounded p-1 hover:bg-hover hover:text-ink"
-                      onClick={() => void navigator.clipboard.writeText(gh.data!.loginCommand!).then(() => toast.success('Befehl kopiert'))}
+                      onClick={() => void navigator.clipboard.writeText(gh.data!.loginCommand!).then(() => toast.success(t('Command copied')))}
                     >
                       <Copy size={12} />
                     </button>
                   </div>
                 )}
                 {d.files.length === 0 ? (
-                  <Empty title="Keine Änderungen">Der Thread hat gegenüber dem Basis-Commit nichts geändert.</Empty>
+                  <Empty title={t('No changes')}>{t('The thread changed nothing compared to the base commit.')}</Empty>
                 ) : (
                   d.files.map((f, i) => <FileBlock key={f.path} threadId={thread.id} file={f} defaultOpen={i < 3 && !f.binary} />)
                 )}

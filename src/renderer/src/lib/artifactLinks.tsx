@@ -5,6 +5,7 @@ import { useOpenContent } from './contentTabs'
 import { invoke } from './api'
 import { useStore } from './store'
 import { toast } from './toast'
+import { t } from '@shared/i18n'
 
 export interface ArtifactLinkApi {
   /** Öffnet das Artefakt (rechts im Inhalts-Panel; aus einem anderen Projekt in der Bibliothek), optional ein Board. */
@@ -31,8 +32,8 @@ export function ArtifactLinkProvider({ projectArtifacts, children }: { projectAr
         if (a && openContent({ kind: 'artifact', artifactId, title: a.title, boardId: boardId ?? undefined, boardNonce: boardId ? Date.now() : undefined })) return
         // Nur in die Bibliothek wechseln, wenn es das Artefakt noch gibt – sonst ruhig Bescheid geben
         void invoke('hub.artifacts.card', artifactId)
-          .then((info) => (info ? store.openArtifact(artifactId) : toast.info('Dieses Artefakt gibt es nicht mehr.')))
-          .catch(() => toast.info('Dieses Artefakt gibt es nicht mehr.'))
+          .then((info) => (info ? store.openArtifact(artifactId) : toast.info(t('This artifact no longer exists.'))))
+          .catch(() => toast.info(t('This artifact no longer exists.')))
       },
       titles: projectArtifacts.map((a) => ({ id: a.id, title: a.title }))
     }),

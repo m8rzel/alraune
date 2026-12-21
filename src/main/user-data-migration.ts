@@ -154,13 +154,13 @@ function tableCounts(file: string): Record<string, number> {
 function verify(oldDir: string, newDir: string, st: CopyState): void {
   for (const [rel, size] of st.files) {
     const p = join(newDir, rel)
-    if (!existsSync(p) || statSync(p).size !== size) throw new Error(`Kopie unvollständig: ${rel}`)
+    if (!existsSync(p) || statSync(p).size !== size) throw new Error(`Copy incomplete: ${rel}`)
   }
   for (const rel of st.dbs) {
     const db = new Database(join(newDir, rel), { readonly: true, fileMustExist: true })
     try {
       const r = db.pragma('integrity_check', { simple: true })
-      if (r !== 'ok') throw new Error(`Datenbank ${rel} beschädigt: ${String(r)}`)
+      if (r !== 'ok') throw new Error(`Database ${rel} damaged: ${String(r)}`)
     } finally {
       db.close()
     }
@@ -297,9 +297,9 @@ export function migrateUserData(o: MigrationOptions): MigrationResult {
     try {
       writeFileSync(
         join(oldDir, OLD_FOLDER_NOTE),
-        `Sicherung, seit Umzug nach „${o.to}“ am ${now.toLocaleString('de-DE')}.\n\n` +
-          `Die App nutzt jetzt ${newDir}.\nDieser Ordner wird nicht mehr verwendet und kann gelöscht werden, wenn alles läuft.\n` +
-          `Worktrees in data/worktrees gehören nach dem Umzug zum neuen Ordner; die Kopien hier sind nur noch Sicherung.\n`
+        `Backup since the move to “${o.to}” on ${now.toLocaleString('en-US')}.\n\n` +
+          `The app now uses ${newDir}.\nThis folder is no longer used and can be deleted once everything works.\n` +
+          `Worktrees in data/worktrees belong to the new folder after the move; the copies here are only a backup.\n`
       )
     } catch {
       /* Hinweis ist Komfort */

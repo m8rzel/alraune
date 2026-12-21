@@ -35,7 +35,7 @@ function readRaw(req: IncomingMessage): Promise<Buffer> {
     req.on('data', (c: Buffer) => {
       size += c.length
       if (size > MAX_BODY) {
-        reject(new Error('Anfrage zu groß'))
+        reject(new Error('Request too large'))
         req.destroy()
       } else chunks.push(c)
     })
@@ -55,7 +55,7 @@ function rpcBlocked(m: RpcMessage, server: string) {
   return {
     jsonrpc: '2.0',
     id: m.id ?? null,
-    result: { content: [{ type: 'text', text: `Das Werkzeug „${tool}“ von „${server}“ ist in ${PRODUCT_NAME} für dieses Projekt gesperrt.` }], isError: true }
+    result: { content: [{ type: 'text', text: `The tool "${tool}" from "${server}" is blocked in ${PRODUCT_NAME} for this project.` }], isError: true }
   }
 }
 
@@ -101,9 +101,9 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 export async function proxyConnectorRequest(req: IncomingMessage, res: ServerResponse, connectorId: string, projectId: string, threadId?: string | null, coordinator = false): Promise<void> {
   // Koordinator: nur eingeschaltete Connectors, nur ihre lesenden Werkzeuge (unbekannte gelten als schreibend)
   const coordinatorTools = coordinator ? coordinatorConnectorTools(connectorId, projectId) : null
-  if (coordinator && !coordinatorTools) return send(res, 404, { error: 'Connector im Koordinator nicht eingeschaltet' })
+  if (coordinator && !coordinatorTools) return send(res, 404, { error: 'Connector not enabled for the coordinator' })
   let up = connectorUpstream(connectorId, projectId, threadId)
-  if (!up) return send(res, 404, { error: 'Connector nicht aktiv in diesem Projekt' })
+  if (!up) return send(res, 404, { error: 'Connector not active in this project' })
   const disabledNow = new Set(connectorDisabledTools(up.id))
   const allowed = (name: string) => !disabledNow.has(name) && (!coordinatorTools || coordinatorTools.has(name))
   const method = (req.method ?? 'GET').toUpperCase()
@@ -117,7 +117,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     try {
       parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
     } catch {
-      return send(res, 400, { error: 'Anfrage ist kein gültiges JSON' })
+      return send(res, 400, { error: 'Request is not valid JSON' })
     }
     // Rechte des Projekts plus die unter Connectors abgeschalteten Werkzeuge
     const perms = effectivePermissions(projectId)
@@ -177,18 +177,18 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     }
   } catch (err) {
     if (abort.signal.aborted) return
-    return send(res, 502, { error: `„${up.name}“ nicht erreichbar: ${(err as Error).message}` })
+    return send(res, 502, { error: `"${up.name}" is not reachable: ${(err as Error).message}` })
   }
 
   // Weiterleitungen nicht folgen: gespeicherte Kopfzeilen dürfen nicht an einen anderen Host gehen
   if (r.status >= 300 && r.status < 400) {
     await r.body?.cancel().catch(() => undefined)
-    return send(res, 502, { error: `„${up.name}“ leitet weiter – bitte die Adresse des Connectors prüfen.` })
+    return send(res, 502, { error: `"${up.name}" redirects. Please check the connector's address.` })
   }
   if (r.status === 401) {
     // Die Anmeldung gehört Leitstand – die Harness soll keinen eigenen OAuth-Ablauf gegen den Server starten
     await r.body?.cancel().catch(() => undefined)
-    return send(res, 502, { error: `„${up.name}“ verlangt eine neue Anmeldung – in ${PRODUCT_NAME} unter Connectors „Neu verbinden“.` })
+    return send(res, 502, { error: `"${up.name}" requires signing in again: in ${PRODUCT_NAME}, under Connectors, click "Reconnect".` })
   }
   const out: Record<string, string> = {}
   for (const h of PASS_RESPONSE) {
@@ -284,9 +284,9 @@ async function bridged(
 
   // Rückkanal: Benachrichtigungen des Servers außerhalb einer Antwort
   if (method === 'GET') {
-    if (!acceptsSse) return send(res, 406, { error: 'Rückkanal nur als text/event-stream' })
+    if (!acceptsSse) return send(res, 406, { error: 'Return channel only as text/event-stream' })
     const listen = bridgeListen({ connectorId: up.id, scope }, typeof sid === 'string' ? sid : undefined)
-    if (listen.status !== 200) return send(res, 404, { error: 'Sitzung abgelaufen – bitte neu verbinden' })
+    if (listen.status !== 200) return send(res, 404, { error: 'Session expired. Please reconnect' })
     // Erst der Kopf, dann der Rückstand (sonst schickt das erste write einen Kopf ohne text/event-stream)
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
     res.write(': verbunden\n\n')

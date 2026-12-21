@@ -3,6 +3,7 @@
 // ihre Ausgabe in HarnessEvents. Der ThreadManager macht daraus Nachrichten, Status und Checklisten.
 import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessId, HarnessInfo } from '@shared/types'
+import { t as tr } from '@shared/i18n'
 
 /**
  * Wo ein Thread läuft: lokal, in einem Docker-Container auf diesem Mac oder per SSH (z. B. über Tailscale)
@@ -118,7 +119,7 @@ export interface HarnessAdapter {
    * text- (partial = Zuwachs) und result-Events; die Antwort ist der Text des result-Events.
    */
   sample?(input: SampleInput): HarnessRun
-  /** Zustellung während eines Laufs (siehe MidRunInput); fehlt = 'end'. Steht je Harness in docs/ARCHITEKTUR.md. */
+  /** Zustellung während eines Laufs (siehe MidRunInput); fehlt = 'end'. Steht je Harness in docs/ARCHITECTURE.md. */
   midRunInput?: MidRunInput
   /** Ist die CLI installiert und angemeldet? Darf nichts installieren oder einloggen. */
   detect(): Promise<HarnessInfo>
@@ -153,10 +154,10 @@ export function workLocationFor(location: string, cwd: string): WorkLocation {
   let loc: WorkLocation
   if (kind === 'local' || !kind) loc = { kind: 'local', cwd }
   else if (kind === 'ssh' || kind === 'docker') {
-    if (!HOST_RE.test(host)) throw new Error(`Ungültiger Arbeitsort „${location}“`)
+    if (!HOST_RE.test(host)) throw new Error(tr('Invalid work location “{location}”', { location }))
     loc = { kind, cwd, host }
   } else if (kind === 'cloud') loc = { kind, cwd, host }
-  else throw new Error(`Unbekannter Arbeitsort „${location}“`)
+  else throw new Error(tr('Unknown work location “{location}”', { location }))
   return loc
 }
 
@@ -172,7 +173,7 @@ export function assertLocationSupported(loc: WorkLocation): void {
 
 export class UnsupportedLocationError extends Error {
   constructor(loc: WorkLocation) {
-    super(`Arbeitsort „${loc.kind}${loc.host ? ':' + loc.host : ''}“ wird noch nicht unterstützt – Threads laufen lokal, in Docker oder per SSH.`)
+    super(tr('Work location “{location}” is not supported yet – threads run locally, in Docker or via SSH.', { location: `${loc.kind}${loc.host ? ':' + loc.host : ''}` }))
   }
 }
 

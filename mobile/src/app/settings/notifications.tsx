@@ -4,14 +4,16 @@ import { AppState, Linking, View } from 'react-native'
 import { Bell, CircleCheck, MessageCircleQuestion } from 'lucide-react-native'
 import { SettingsPage } from '@/components/SettingsPage'
 import { Button, Group, Notice, Row, Toggle, Txt } from '@/components/ui'
+import { t } from '@/i18n'
 import { getNotificationPermission, presentNotification, requestNotificationPermission, type NotificationPermission } from '@/lib/notifications'
 import { useSettings } from '@/state/settings'
 import { useTheme } from '@/theme'
 
+/** English source text for t(). */
 const PERMISSION_TEXT: Record<NotificationPermission, string> = {
-  granted: 'erlaubt',
-  undetermined: 'noch nicht gefragt',
-  denied: 'in den iOS-Einstellungen aus',
+  granted: 'allowed',
+  undetermined: 'not asked yet',
+  denied: 'off in iOS Settings',
 }
 
 export default function NotificationsScreen() {
@@ -40,43 +42,43 @@ export default function NotificationsScreen() {
   const icon = (I: typeof Bell, color: string) => <I size={20} color={color} strokeWidth={1.8} />
 
   return (
-    <SettingsPage title="Mitteilungen">
+    <SettingsPage title={t('Notifications')}>
       <Group>
-        <Row first left={icon(Bell, granted ? c.ok : c.muted)} title="Mitteilungen auf diesem iPhone" subtitle={permission ? PERMISSION_TEXT[permission] : 'prüfe …'} />
+        <Row first left={icon(Bell, granted ? c.ok : c.muted)} title={t('Notifications on this iPhone')} subtitle={permission ? t(PERMISSION_TEXT[permission]) : t('checking …')} />
       </Group>
-      {permission === 'undetermined' ? <Button title="Mitteilungen erlauben" onPress={() => void ask()} busy={busy} /> : null}
-      {permission === 'denied' ? <Notice tone="warn" text="Mitteilungen sind für Alraune ausgeschaltet." action="iOS-Einstellungen" onAction={() => void Linking.openSettings()} /> : null}
+      {permission === 'undetermined' ? <Button title={t('Allow notifications')} onPress={() => void ask()} busy={busy} /> : null}
+      {permission === 'denied' ? <Notice tone="warn" text={t('Notifications are turned off for Alraune.')} action={t('iOS Settings')} onAction={() => void Linking.openSettings()} /> : null}
 
       <Group>
         <Row
           first
           left={icon(MessageCircleQuestion, c.link)}
-          title="Neue Entscheidungen"
-          subtitle="wenn Alraune dich etwas fragt"
-          right={<Toggle value={settings.notifyDecisions} onChange={(v) => update({ notifyDecisions: v })} label="Mitteilung bei neuen Entscheidungen" />}
+          title={t('New decisions')}
+          subtitle={t('when Alraune asks you something')}
+          right={<Toggle value={settings.notifyDecisions} onChange={(v) => update({ notifyDecisions: v })} label={t('Notify about new decisions')} />}
         />
         <Row
           left={icon(CircleCheck, c.ok)}
-          title="Fertige Threads"
-          subtitle="fertig, Review, braucht dich, Fehler"
-          right={<Toggle value={settings.notifyThreads} onChange={(v) => update({ notifyThreads: v })} label="Mitteilung bei fertigen Threads" />}
+          title={t('Finished threads')}
+          subtitle={t('done, review, needs you, failed')}
+          right={<Toggle value={settings.notifyThreads} onChange={(v) => update({ notifyThreads: v })} label={t('Notify about finished threads')} />}
         />
       </Group>
 
       <View style={{ gap: 10 }}>
         <Txt size={12.5} color={c.muted}>
-          Mitteilungen kommen, solange Alraune auf dem iPhone geöffnet ist – auch wenn du gerade auf einer anderen Seite bist. Bei geschlossener App bräuchte es echte Push-Nachrichten über Apple (APNs) und einen Server, den es dafür noch nicht gibt.
+          {t('Notifications arrive while Alraune is open on the iPhone – even when you are on another page. With the app closed, it would take real push notifications via Apple (APNs) and a server that does not exist yet.')}
         </Txt>
         <Txt size={12.5} color={c.muted}>
-          Antippen öffnet den Thread bzw. das Projekt.
+          {t('Tapping opens the thread or project.')}
         </Txt>
       </View>
 
       {granted ? (
         <Button
-          title="Testmitteilung senden"
+          title={t('Send test notification')}
           variant="ghost"
-          onPress={() => void presentNotification('Alraune', 'So sehen Mitteilungen aus.', null)}
+          onPress={() => void presentNotification('Alraune', t('This is what notifications look like.'), null)}
         />
       ) : null}
     </SettingsPage>

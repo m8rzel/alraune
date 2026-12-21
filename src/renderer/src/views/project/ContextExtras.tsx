@@ -9,6 +9,7 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Checkbox } from '../../components/controls'
 import { PRODUCT_NAME } from '@shared/brand'
+import { localeTag, t, tn } from '@shared/i18n'
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -19,7 +20,7 @@ export function formatBytes(n: number): string {
     v /= 1024
     i++
   }
-  return `${v.toLocaleString('de-DE', { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`
+  return `${v.toLocaleString(localeTag(), { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`
 }
 
 export function PinnedFilesSection({ project }: { project: Project }) {
@@ -36,9 +37,9 @@ export function PinnedFilesSection({ project }: { project: Project }) {
   return (
     <div className="flex flex-col gap-1.5" data-testid="pinned-files">
       <div className="flex items-center gap-3 text-[13px] text-muted">
-        <span className="flex-none whitespace-nowrap">Angeheftete Dateien · {list.length}</span>
-        <span className="ml-auto min-w-0 truncate text-xs" title="Koordinator und Threads bekommen die Pfade als Kontext">
-          Koordinator und Threads bekommen die Pfade als Kontext
+        <span className="flex-none whitespace-nowrap">{t('Pinned files · {count}', { count: list.length })}</span>
+        <span className="ml-auto min-w-0 truncate text-xs" title={t('The coordinator and threads get the paths as context')}>
+          {t('The coordinator and threads get the paths as context')}
         </span>
       </div>
       {pins.error && <span className="text-xs text-danger">{pins.error}</span>}
@@ -53,19 +54,19 @@ export function PinnedFilesSection({ project }: { project: Project }) {
             <button
               className={cx('max-w-[260px] truncate font-mono text-xs', p.ok ? 'hover:underline' : 'line-through')}
               disabled={!p.ok}
-              onClick={() => void invoke('ui.revealPath', `${project.path}/${p.path}`).then((ok) => !ok && toast.error('Datei nicht gefunden'))}
+              onClick={() => void invoke('ui.revealPath', `${project.path}/${p.path}`).then((ok) => !ok && toast.error(t('File not found')))}
             >
               {p.path}
               {p.isDir ? '/' : ''}
             </button>
-            {!p.ok && <span className="text-[11px] text-faint">fehlt</span>}
-            <button aria-label={`${p.path} lösen`} title="Lösen" onClick={() => void unpin(p.path)} className="flex h-5 w-5 items-center justify-center rounded text-faint hover:bg-hover hover:text-ink">
+            {!p.ok && <span className="text-[11px] text-faint">{t('missing')}</span>}
+            <button aria-label={t('Unpin {path}', { path: p.path })} title={t('Unpin', undefined, 'unpin')} onClick={() => void unpin(p.path)} className="flex h-5 w-5 items-center justify-center rounded text-faint hover:bg-hover hover:text-ink">
               <X size={12} />
             </button>
           </span>
         ))}
         <button onClick={() => void pick()} className="flex items-center gap-1 rounded-lg border border-dashed border-line3 px-2.5 py-1.5 text-[13px] text-muted hover:text-ink" data-testid="pin-add">
-          <Pin size={12} /> Datei anheften …
+          <Pin size={12} /> {t('Pin file …')}
         </button>
       </div>
     </div>
@@ -81,15 +82,15 @@ export function StorageSection({ project }: { project: Project }) {
   return (
     <div className="flex flex-col gap-2" data-testid="project-storage">
       <div className="flex items-center gap-2">
-        <span className="text-[14px] font-medium">Speicher</span>
-        {s && <span className="text-[13px] text-muted">{formatBytes(s.total)} im Datenordner</span>}
-        <button aria-label="Neu berechnen" title="Neu berechnen" onClick={storage.reload} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink">
+        <span className="text-[14px] font-medium">{t('Storage')}</span>
+        {s && <span className="text-[13px] text-muted">{t('{size} in the data folder', { size: formatBytes(s.total) })}</span>}
+        <button aria-label={t('Recalculate')} title={t('Recalculate')} onClick={storage.reload} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink">
           <RefreshCw size={13} className={storage.loading ? 'animate-spin' : ''} />
         </button>
       </div>
       {storage.loading && !s && (
         <span className="flex items-center gap-2 text-[13px] text-muted">
-          <Spinner /> Berechne Größen …
+          <Spinner /> {t('Calculating sizes …')}
         </span>
       )}
       {storage.error && <span className="text-xs text-danger">{storage.error}</span>}
@@ -110,11 +111,11 @@ export function StorageSection({ project }: { project: Project }) {
         <div className="flex items-center gap-2 rounded-xl border border-line bg-raised px-3 py-2.5 text-[13px]">
           <HardDrive size={14} className="flex-none text-muted" />
           <span className="min-w-0 flex-1">
-            {orphans.length} verwaiste {orphans.length === 1 ? 'Worktree' : 'Worktrees'} · {formatBytes(orphans.reduce((n, w) => n + w.bytes, 0))}
-            <span className="text-muted"> – {removable.length} davon aufräumbar</span>
+            {tn(orphans.length, '{count} orphaned worktree', '{count} orphaned worktrees')} · {formatBytes(orphans.reduce((n, w) => n + w.bytes, 0))}
+            <span className="text-muted"> – {t('{count} of them can be cleaned up', { count: removable.length })}</span>
           </span>
           <Button size="sm" onClick={() => setCleaning(true)} data-testid="worktrees-clean-open">
-            Verwaiste Worktrees aufräumen …
+            {t('Clean up orphaned worktrees …')}
           </Button>
         </div>
       )}
@@ -140,28 +141,28 @@ function CleanWorktreesDialog({ projectId, list, onClose, onDone }: { projectId:
     if (!res) return
     onDone()
     onClose()
-    if (res.removed.length) toast.success(`${res.removed.length} ${res.removed.length === 1 ? 'Worktree' : 'Worktrees'} entfernt – Branches bleiben erhalten`)
-    if (res.skipped.length) toast.error(`${res.skipped.length} übersprungen: ${res.skipped[0].reason}`)
+    if (res.removed.length) toast.success(tn(res.removed.length, '{count} worktree removed – branches are kept', '{count} worktrees removed – branches are kept'))
+    if (res.skipped.length) toast.error(t('{count} skipped: {reason}', { count: res.skipped.length, reason: res.skipped[0].reason }))
   }
   return (
     <Modal
-      title="Verwaiste Worktrees aufräumen"
+      title={t('Clean up orphaned worktrees')}
       onClose={onClose}
       width={560}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="danger" disabled={!sel.size || busy} onClick={run} data-testid="worktrees-clean-confirm">
-            <Trash2 size={13} /> {busy ? 'Entferne …' : `${sel.size} entfernen`}
+            <Trash2 size={13} /> {busy ? t('Removing …') : t('Remove {count}', { count: sel.size })}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3 pt-1" data-testid="worktrees-clean-dialog">
         <span className="text-[13px] leading-normal text-muted">
-          Entfernt werden nur {PRODUCT_NAME}-Worktrees, die git kennt, die kein Thread mehr nutzt und die keine ungesicherten Änderungen haben. Die Branches bleiben im Repo, der Projektordner wird nicht angefasst.
+          {t('Only {product} worktrees that git knows, that no thread uses anymore and that have no unsaved changes are removed. The branches stay in the repo; the project folder is not touched.', { product: PRODUCT_NAME })}
         </span>
         <div className="flex flex-col gap-1.5">
           {list.map((w) => (

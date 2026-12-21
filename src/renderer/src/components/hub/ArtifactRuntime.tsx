@@ -11,26 +11,28 @@ import { agoShort } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { Button, Modal, Spinner } from '../ui'
 import { Checkbox, confirmDialog } from '../controls'
+import { t, tn } from '@shared/i18n'
 
+// English labels; translated where shown
 const STATUS_LABELS: Record<string, string> = {
-  ok: 'gelesen',
-  write: 'geändert',
-  confirm_required: 'nicht bestätigt',
-  cache: 'gespeicherter Stand',
-  consent_denied: 'nicht erlaubt',
-  server_not_connected: 'Connector fehlt',
-  blocked: 'im Projekt gesperrt',
-  write_not_allowed: 'Ändern nicht erlaubt',
-  not_declared: 'nicht erklärt',
-  rate_limited: 'zu viele Aufrufe',
-  too_large: 'Antwort zu groß',
-  timeout: 'keine Antwort',
-  tool_error: 'Fehler im Werkzeug',
-  unavailable: 'nicht erreichbar',
-  cancelled: 'abgebrochen',
-  not_granted: 'nicht verfügbar',
-  invalid_request: 'ungültige Anfrage',
-  secret_missing: 'Geheimnis fehlt'
+  ok: 'read',
+  write: 'changed',
+  confirm_required: 'not confirmed',
+  cache: 'saved state',
+  consent_denied: 'not allowed',
+  server_not_connected: 'connector missing',
+  blocked: 'blocked in the project',
+  write_not_allowed: 'changes not allowed',
+  not_declared: 'not declared',
+  rate_limited: 'too many calls',
+  too_large: 'response too large',
+  timeout: 'no response',
+  tool_error: 'tool error',
+  unavailable: 'unreachable',
+  cancelled: 'cancelled',
+  not_granted: 'not available',
+  invalid_request: 'invalid request',
+  secret_missing: 'secret missing'
 }
 
 /** Fähigkeiten, die die Seite nach dem Manifest nutzen darf */
@@ -176,9 +178,9 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
         )
       let r = await run()
       if (!r.ok && r.code === 'consent_required') {
-        r = (await askConsent()) ? await run() : { ok: false, code: 'consent_denied', message: 'Der Zugriff wurde abgelehnt' }
+        r = (await askConsent()) ? await run() : { ok: false, code: 'consent_denied', message: t('Access was denied') }
         // Abgelehnt oder Teil abgewählt: der zweite Versuch kann erneut „fehlt“ melden – nicht noch einmal fragen
-        if (!r.ok && r.code === 'consent_required') r = { ok: false, code: 'consent_denied', message: 'Der Zugriff wurde abgelehnt' }
+        if (!r.ok && r.code === 'consent_required') r = { ok: false, code: 'consent_denied', message: t('Access was denied') }
       }
       // Schreibender Aufruf: jedes Mal mit Vorschau fragen (nacheinander, nie zwei Dialoge zugleich)
       if (!r.ok && r.code === 'confirm_required') {
@@ -189,7 +191,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
         confirmQueue.current = ask.catch(() => null)
         const answer = await ask
         setConfirming(null)
-        if (!answer) return { ok: false, code: 'consent_denied', message: 'Die Änderung wurde nicht bestätigt' }
+        if (!answer) return { ok: false, code: 'consent_denied', message: t('The change was not confirmed') }
         await invoke('hub.runtime.confirmWrite', id, version, { ...req, always: answer === 'always' }).catch(() => undefined)
         if (answer === 'always') void loadInfo()
         r = await run()
@@ -272,10 +274,10 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       {confirming && (
         <WriteConfirm
           title={artifact.title}
-          connector={confirming.server === 'fetch' ? `„${confirming.tool.split(' ')[1] ?? ''}“` : (info?.servers.find((s) => s.server === confirming.server)?.connector ?? confirming.server)}
+          connector={confirming.server === 'fetch' ? t('“{host}”', { host: confirming.tool.split(' ')[1] ?? '' }) : (info?.servers.find((s) => s.server === confirming.server)?.connector ?? confirming.server)}
           description={
             confirming.server === 'fetch'
-              ? `Daten ${methodLabel(confirming.tool.split(' ')[0] ?? '')}`
+              ? t('{action} data', { action: methodLabel(confirming.tool.split(' ')[0] ?? '') })
               : (info?.servers.find((s) => s.server === confirming.server)?.descriptions[confirming.tool] ?? null)
           }
           tool={confirming.tool}
@@ -300,7 +302,7 @@ function ConsentDialog({
   onDecide: (allow: boolean, tools: string[], ask: boolean, hosts: string[], autoWrite: boolean) => Promise<void>
 }) {
   // Lesende Werkzeuge vorausgewählt, schreibende nur ausdrücklich
-  const all = info.servers.flatMap((s) => s.tools.map((t) => toolKey(s.server, t)))
+  const all = info.servers.flatMap((s) => s.tools.map((tool) => toolKey(s.server, tool)))
   const [picked, setPicked] = useState<Set<string>>(() => new Set(all))
   const toggle = (k: string, v: boolean) =>
     setPicked((p) => {
@@ -339,16 +341,16 @@ function ConsentDialog({
   const harnessName = info.ask?.harness === 'claude-code' ? 'Claude Code' : (info.ask?.harness ?? '')
   return (
     <Modal
-      title="Live-Daten erlauben?"
+      title={t('Allow live data?')}
       onClose={() => !busy && void done(false)}
       width={500}
       footer={
         <div className="flex justify-end gap-2">
           <Button disabled={busy} onClick={() => void done(false)}>
-            Ablehnen
+            {t('Decline')}
           </Button>
           <Button variant="primary" disabled={busy || nothing} onClick={() => void done(true)} data-autofocus>
-            Erlauben
+            {t('Allow')}
           </Button>
         </div>
       }
@@ -356,66 +358,72 @@ function ConsentDialog({
       <div className="flex flex-col gap-4 text-[13px]">
         {info.servers.length > 0 && (
           <p className="text-muted">
-            „{title}“ möchte über deine Connectors Daten lesen{writeTo.size ? ' und ändern' : ''}. Die Seite bekommt nur die Antworten, nie deine Zugangsdaten.
-            {writeTo.size ? (silent ? ' Änderungen laufen ohne Rückfrage und stehen im Protokoll.' : ' Jede Änderung zeigt dir vorher, was geschickt wird.') : ' Sie kann nichts ändern.'}
+            {writeTo.size
+              ? t('“{title}” wants to read and change data through your connectors. The page only gets the responses, never your credentials.', { title })
+              : t('“{title}” wants to read data through your connectors. The page only gets the responses, never your credentials.', { title })}{' '}
+            {writeTo.size ? (silent ? t('Changes run without asking and are logged.') : t('Each change shows you first what will be sent.')) : t('It can’t change anything.')}
           </p>
         )}
         {canAsk && (
           <label className="flex items-start gap-2 rounded-lg border border-line2 p-3">
-            <Checkbox checked={ask} label="Antworten erzeugen erlauben" onChange={setAsk} />
+            <Checkbox checked={ask} label={t('Allow generating answers')} onChange={setAsk} />
             <span className="flex min-w-0 flex-col">
-              <span className="text-ink">Kurze Antworten mit {harnessName} erzeugen</span>
+              <span className="text-ink">{t('Generate short answers with {harness}', { harness: harnessName })}</span>
               <span className="text-[12px] text-muted">
-                Die Seite schickt Text an {harnessName} auf diesem Mac und bekommt die Antwort – ohne Werkzeuge, ohne Zugriff auf deine Dateien, ohne Gedächtnis. Es läuft über dein eigenes Konto und zählt zu deinem
-                Kontingent (höchstens 6 pro Minute, 60 am Tag).
+                {t(
+                  'The page sends text to {harness} on this Mac and gets the answer, without tools, without access to your files, without memory. It runs on your own account and counts toward your quota (at most 6 per minute, 60 per day).',
+                  { harness: harnessName }
+                )}
               </span>
             </span>
           </label>
         )}
         {crossing && (
           <p className="rounded-lg bg-hover px-3 py-2 text-ink">
-            Achtung: Die Seite liest aus {[...readFrom].join(', ')} und schreibt in {[...writeTo].join(', ')}. So können Daten von einem Dienst in einen anderen gelangen.
+            {t('Warning: the page reads from {from} and writes to {to}. This way data can move from one service to another.', { from: [...readFrom].join(', '), to: [...writeTo].join(', ') })}
           </p>
         )}
         {info.askAgain === 'author' && (
           <p className="rounded-lg bg-hover px-3 py-2 text-ink">
-            Die Seite wurde {info.author ? `von ${info.author}` : 'von jemand anderem'} geändert, seit du zugestimmt hast. Bitte prüfe sie, bevor du sie wieder lesen lässt.
+            {info.author
+              ? t('The page was changed by {author} since you agreed. Please check it before you let it read again.', { author: info.author })
+              : t('The page was changed by someone else since you agreed. Please check it before you let it read again.')}
           </p>
         )}
         {info.askAgain === 'account' && (
-          <p className="rounded-lg bg-hover px-3 py-2 text-ink">Auf diesem Gerät hat bisher jemand anderes zugestimmt. Jede Person entscheidet selbst.</p>
+          <p className="rounded-lg bg-hover px-3 py-2 text-ink">{t('Someone else agreed on this device so far. Each person decides for themselves.')}</p>
         )}
         {info.askAgain === 'connector' && (
-          <p className="rounded-lg bg-hover px-3 py-2 text-ink">Seit deiner Zustimmung wird ein anderer Connector verwendet. Bitte bestätige ihn.</p>
+          <p className="rounded-lg bg-hover px-3 py-2 text-ink">{t('A different connector is used since you agreed. Please confirm it.')}</p>
         )}
-        {info.author && <p className="text-[12px] text-muted">Zuletzt geändert von {info.fromTeam ? info.author : `${info.author} auf diesem Gerät`}.</p>}
+        {info.author && <p className="text-[12px] text-muted">{info.fromTeam ? t('Last changed by {author}.', { author: info.author }) : t('Last changed by {author} on this device.', { author: info.author })}</p>}
         {info.servers.map((s) => (
           <div key={s.server} className="rounded-lg border border-line2 p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="font-medium text-ink">{s.connector ?? s.server}</span>
-              <span className="text-[12px] text-muted">{s.connector ? 'verbunden' : 'in diesem Projekt nicht verbunden'}</span>
+              <span className="text-[12px] text-muted">{s.connector ? t('connected') : t('not connected in this project')}</span>
             </div>
             <div className="flex flex-col gap-1.5">
-              {s.tools.map((t) => {
-                const k = toolKey(s.server, t)
+              {s.tools.map((tool) => {
+                const k = toolKey(s.server, tool)
                 return (
                   <label key={k} className="flex items-center gap-2">
-                    <Checkbox checked={picked.has(k)} label={`${t} erlauben`} onChange={(v) => toggle(k, v)} />
+                    <Checkbox checked={picked.has(k)} label={t('Allow {name}', { name: tool })} onChange={(v) => toggle(k, v)} />
                     <span className="flex min-w-0 flex-col">
-                      <span className="text-ink">{s.descriptions[t] ?? t}</span>
-                      {s.descriptions[t] && <span className="truncate text-[11.5px] text-muted">{t} · lesen</span>}
+                      <span className="text-ink">{s.descriptions[tool] ?? tool}</span>
+                      {s.descriptions[tool] && <span className="truncate text-[11.5px] text-muted">{tool} · {t('read', undefined, 'access')}</span>}
                     </span>
                   </label>
                 )
               })}
-              {s.write.map((t) => {
-                const k = toolKey(s.server, t)
+              {s.write.map((tool) => {
+                const k = toolKey(s.server, tool)
                 return (
                   <label key={k} className="flex items-center gap-2">
-                    <Checkbox checked={picked.has(k)} label={`${t} erlauben`} onChange={(v) => toggle(k, v)} />
+                    <Checkbox checked={picked.has(k)} label={t('Allow {name}', { name: tool })} onChange={(v) => toggle(k, v)} />
                     <span className="flex min-w-0 flex-col">
-                      <span className="text-ink">{s.descriptions[t] ?? t}</span>
-                      <span className="truncate text-[11.5px] text-muted">{t} · ändert Daten{silent ? ', ohne Rückfrage' : ', fragt bei jedem Aufruf'}</span>
+                      <span className="text-ink">{s.descriptions[tool] ?? tool}</span>
+                      <span className="truncate text-[11.5px] text-muted">{tool} · {silent ? t('changes data, without asking') : t('changes data, asks on every call')}</span>
                     </span>
                   </label>
                 )
@@ -425,25 +433,31 @@ function ConsentDialog({
         ))}
         {(info.fetch ?? []).length > 0 && (
           <div className="rounded-lg border border-line2 p-3">
-            <div className="mb-2 font-medium text-ink">Internet-Adressen</div>
+            <div className="mb-2 font-medium text-ink">{t('Internet addresses')}</div>
             <p className="mb-2 text-[12px] text-muted">
-              Die Seite ruft diese Adressen über die App ab. Geheimnisse aus deinem Tresor werden erst dort eingesetzt und in den Antworten geschwärzt – die Seite sieht sie nie.
+              {t('The page fetches these addresses through the app. Secrets from your vault are only inserted there and redacted in the responses; the page never sees them.')}
             </p>
             <div className="flex flex-col gap-1.5">
               {(info.fetch ?? []).map((h) => {
                 const writes = h.methods.filter((m) => m !== 'GET' && m !== 'HEAD')
                 return (
                   <label key={h.host} className="flex items-start gap-2">
-                    <Checkbox checked={hosts.has(h.host)} label={`${h.host} erlauben`} onChange={(v) => toggleHost(h.host, v)} />
+                    <Checkbox checked={hosts.has(h.host)} label={t('Allow {name}', { name: h.host })} onChange={(v) => toggleHost(h.host, v)} />
                     <span className="flex min-w-0 flex-col">
                       <span className="text-ink">{h.host}</span>
                       <span className="truncate text-[11.5px] text-muted">
-                        {h.paths.join(', ')} · {writes.length ? `lesen, außerdem ${writes.map(methodLabel).join(', ')} (${silent ? 'ohne Rückfrage' : 'fragt bei jedem Aufruf'})` : 'nur lesen'}
+                        {h.paths.join(', ')} ·{' '}
+                        {writes.length
+                          ? silent
+                            ? t('read, also {actions} (without asking)', { actions: writes.map(methodLabel).join(', ') })
+                            : t('read, also {actions} (asks on every call)', { actions: writes.map(methodLabel).join(', ') })
+                          : t('read only')}
                       </span>
                       {h.secrets.length > 0 && (
                         <span className="text-[11.5px] text-muted">
-                          Nutzt {h.secrets.join(', ')}
-                          {h.missing.length ? ` – fehlt noch: ${h.missing.join(', ')} (Einstellungen › Live-Seiten)` : ''}
+                          {h.missing.length
+                            ? t('Uses {secrets}, still missing: {missing} (Settings › Live pages)', { secrets: h.secrets.join(', '), missing: h.missing.join(', ') })
+                            : t('Uses {secrets}', { secrets: h.secrets.join(', ') })}
                         </span>
                       )}
                     </span>
@@ -455,14 +469,14 @@ function ConsentDialog({
         )}
         {offerAuto && (
           <label className="flex items-start gap-2 rounded-lg border border-line2 p-3">
-            <Checkbox checked={autoWrite} label="Änderungen dieser Seite ohne Nachfrage erlauben" onChange={setAutoWrite} />
+            <Checkbox checked={autoWrite} label={t('Allow changes by this page without asking')} onChange={setAutoWrite} />
             <span className="flex min-w-0 flex-col">
-              <span className="text-ink">Änderungen dieser Seite ohne Nachfrage erlauben</span>
-              <span className="text-[12px] text-muted">Die oben erlaubten Änderungen laufen ohne Bestätigung je Aufruf. Jeder Aufruf steht im Protokoll unter „Live“.</span>
+              <span className="text-ink">{t('Allow changes by this page without asking')}</span>
+              <span className="text-[12px] text-muted">{t('The changes allowed above run without confirmation per call. Every call is logged under “Live”.')}</span>
             </span>
           </label>
         )}
-        <p className="text-[12px] text-muted">Du kannst die Zustimmung jederzeit über „Live“ oben an der Seite zurücknehmen.</p>
+        <p className="text-[12px] text-muted">{t('You can withdraw your consent at any time via “Live” at the top of the page.')}</p>
       </div>
     </Modal>
   )
@@ -476,8 +490,10 @@ function MissingConnector({ server, match, inactive, onClose }: { server: string
       <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-line2 bg-pop px-4 py-2.5 text-[13px] shadow-[0_4px_16px_rgba(0,0,0,0.14)]">
         <span className="text-ink">
           {inactive
-            ? `Diese Seite braucht den Connector „${server}“. Er ist eingerichtet, aber in diesem Projekt ausgeschaltet.`
-            : `Verbinde „${server}“${match ? ` (${match})` : ''} mit deinem eigenen Konto, damit diese Seite ihre Daten zeigen kann.`}
+            ? t('This page needs the connector “{server}”. It is set up but turned off in this project.', { server })
+            : match
+              ? t('Connect “{server}” ({match}) with your own account so this page can show its data.', { server, match })
+              : t('Connect “{server}” with your own account so this page can show its data.', { server })}
         </span>
         <Button
           size="sm"
@@ -487,10 +503,10 @@ function MissingConnector({ server, match, inactive, onClose }: { server: string
             s.openSettings('connectors')
           }}
         >
-          {inactive ? 'In diesem Projekt einschalten' : 'Connector verbinden'}
+          {inactive ? t('Turn on in this project') : t('Connect connector')}
         </Button>
         <Button size="sm" variant="ghost" onClick={onClose}>
-          Später
+          {t('Later')}
         </Button>
       </div>
     </div>
@@ -508,94 +524,105 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
       .catch(() => setLog([]))
   }, [open, info.artifactId])
   const c = info.consent
-  const state = !c ? 'Noch nicht gefragt' : c.allow ? `Erlaubt ${agoShort(c.at)}` : `Abgelehnt ${agoShort(c.at)}`
+  const state = !c ? t('Not asked yet') : c.allow ? t('Allowed {ago}', { ago: agoShort(c.at) }) : t('Declined {ago}', { ago: agoShort(c.at) })
   return (
     <>
       <button
         type="button"
-        aria-label="Live-Daten"
-        data-tip={info.servers.length ? 'Diese Seite liest Daten aus deinen Connectors' : info.store ? 'Diese Seite speichert eigene Daten' : 'Diese Seite kann Dateien speichern'}
+        aria-label={t('Live data')}
+        data-tip={info.servers.length ? t('This page reads data from your connectors') : info.store ? t('This page stores its own data') : t('This page can save files')}
         onClick={() => setOpen(true)}
         className="flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-pop px-2.5 text-[12.5px] text-ink shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:bg-hover"
       >
-        <Radio size={14} /> Live
+        <Radio size={14} /> {t('Live')}
       </button>
       {open && (
-        <Modal title={`Live-Daten · ${title}`} onClose={() => setOpen(false)} width={520}>
+        <Modal title={`${t('Live data')} · ${title}`} onClose={() => setOpen(false)} width={520}>
           <div className="flex flex-col gap-4 text-[13px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">{info.servers.length || info.fetch?.length ? state : 'Keine Connectors'}</span>
+              <span className="text-muted">{info.servers.length || info.fetch?.length ? state : t('No connectors')}</span>
               {c && (info.servers.length > 0 || (info.fetch ?? []).length > 0) && (
                 <Button
                   size="sm"
                   onClick={async () => {
-                    if (!(await confirmDialog('Die Seite fragt beim nächsten Aufruf wieder nach. Gespeicherte Antworten werden gelöscht.', { title: 'Zustimmung zurücknehmen', confirmLabel: 'Zurücknehmen' }))) return
+                    if (!(await confirmDialog(t('The page will ask again on the next call. Saved responses will be deleted.'), { title: t('Withdraw consent'), confirmLabel: t('Withdraw') }))) return
                     await invoke('hub.runtime.revoke', info.artifactId).catch(() => undefined)
                     onChanged()
                     setOpen(false)
                   }}
                 >
-                  Zustimmung zurücknehmen
+                  {t('Withdraw consent')}
                 </Button>
               )}
             </div>
             {info.servers.map((s) => (
               <div key={s.server}>
                 <div className="font-medium text-ink">
-                  {s.connector ?? s.server} <span className="font-normal text-muted">{s.connector ? '' : '· nicht verbunden'}</span>
+                  {s.connector ?? s.server} <span className="font-normal text-muted">{s.connector ? '' : `· ${t('not connected')}`}</span>
                 </div>
                 <div className="text-muted">
-                  Lesen: {s.tools.map((t) => (c?.tools.includes(toolKey(s.server, t)) || !c ? t : `${t} (abgewählt)`)).join(', ')}
+                  {t('Read: {tools}', { tools: s.tools.map((tool) => (c?.tools.includes(toolKey(s.server, tool)) || !c ? tool : t('{name} (deselected)', { name: tool }))).join(', ') })}
                   {s.write.length
-                    ? ` · Ändern: ${s.write
-                        .map((t) => {
-                          const k = toolKey(s.server, t)
-                          return !c?.tools.includes(k) ? `${t} (nicht erlaubt)` : info.autoWrite && (c.autoWrite || c.alwaysWrite?.includes(k)) ? `${t} (ohne Rückfrage)` : `${t} (mit Rückfrage)`
-                        })
-                        .join(', ')}`
+                    ? ` · ${t('Change: {tools}', {
+                        tools: s.write
+                          .map((tool) => {
+                            const k = toolKey(s.server, tool)
+                            return !c?.tools.includes(k)
+                              ? t('{name} (not allowed)', { name: tool })
+                              : info.autoWrite && (c.autoWrite || c.alwaysWrite?.includes(k))
+                                ? t('{name} (without asking)', { name: tool })
+                                : t('{name} (with confirmation)', { name: tool })
+                          })
+                          .join(', ')
+                      })}`
                     : ''}
                 </div>
               </div>
             ))}
             {info.store && (
               <div>
-                <div className="font-medium text-ink">Speicher der Seite</div>
+                <div className="font-medium text-ink">{t('Page storage')}</div>
                 <div className="text-muted">
-                  Die Seite legt eigene Einträge an; sie bleiben bei dieser Seite und gleichen sich über deine Geräte ab
-                  {Object.keys(info.store.rules).length ? ` · eigene Regeln für ${Object.keys(info.store.rules).length === 1 ? 'eine Sammlung' : `${Object.keys(info.store.rules).length} Sammlungen`}` : ''}.
+                  {Object.keys(info.store.rules).length
+                    ? tn(
+                        Object.keys(info.store.rules).length,
+                        'The page creates its own entries; they stay with this page and sync across your devices · own rules for one collection.',
+                        'The page creates its own entries; they stay with this page and sync across your devices · own rules for {count} collections.'
+                      )
+                    : t('The page creates its own entries; they stay with this page and sync across your devices.')}
                 </div>
               </div>
             )}
             {(info.fetch ?? []).length > 0 && (
               <div>
-                <div className="font-medium text-ink">Internet-Adressen</div>
+                <div className="font-medium text-ink">{t('Internet addresses')}</div>
                 <div className="text-muted">
-                  {(info.fetch ?? []).map((h) => (c?.hosts?.includes(h.host) || !c ? h.host : `${h.host} (nicht erlaubt)`)).join(', ')}
+                  {(info.fetch ?? []).map((h) => (c?.hosts?.includes(h.host) || !c ? h.host : t('{name} (not allowed)', { name: h.host }))).join(', ')}
                 </div>
               </div>
             )}
             {c?.allow && info.servers.length > 0 && <RefreshSetting info={info} onChanged={onChanged} />}
             {info.downloads && (
               <div>
-                <div className="font-medium text-ink">Dateien speichern</div>
-                <div className="text-muted">Nur über den Speichern-Dialog – du wählst jedes Mal den Ort.</div>
+                <div className="font-medium text-ink">{t('Saving files')}</div>
+                <div className="text-muted">{t('Only through the save dialog; you choose the location each time.')}</div>
               </div>
             )}
             <div>
-              <div className="mb-1 font-medium text-ink">Letzte Aufrufe</div>
+              <div className="mb-1 font-medium text-ink">{t('Recent calls')}</div>
               {!log ? (
                 <Spinner />
               ) : !log.length ? (
-                <div className="text-muted">Noch keine.</div>
+                <div className="text-muted">{t('None yet.')}</div>
               ) : (
                 <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
                   {log.slice(0, 30).map((e, i) => (
                     <li key={i} className="flex justify-between gap-3">
                       <span className="truncate text-ink">
-                        {e.server === 'downloads' ? `Datei · ${e.tool}` : e.server === 'fetch' ? `Internet · ${fetchToolLabel(e.tool)}` : e.server === 'ask' ? `Antwort · ${e.tool === 'claude-code' ? 'Claude Code' : e.tool}` : `${e.server} · ${e.tool}`}
+                        {e.server === 'downloads' ? `${t('File', undefined, 'kind')} · ${e.tool}` : e.server === 'fetch' ? `${t('Internet')} · ${fetchToolLabel(e.tool)}` : e.server === 'ask' ? `${t('Answer', undefined, 'ask log')} · ${e.tool === 'claude-code' ? 'Claude Code' : e.tool}` : `${e.server} · ${e.tool}`}
                       </span>
                       <span className="flex-none text-muted">
-                        {STATUS_LABELS[e.status] ?? e.status} · {agoShort(e.at)}
+                        {STATUS_LABELS[e.status] ? t(STATUS_LABELS[e.status], undefined, 'call status') : e.status} · {agoShort(e.at)}
                       </span>
                     </li>
                   ))}
@@ -610,8 +637,8 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
 }
 
 /** Methode für Menschen: „abrufen“ statt GET */
-const METHOD_LABELS: Record<string, string> = { GET: 'abrufen', HEAD: 'prüfen', POST: 'senden', PUT: 'ersetzen', PATCH: 'ändern', DELETE: 'löschen' }
-const methodLabel = (m: string) => METHOD_LABELS[m] ?? m.toLowerCase()
+const METHOD_LABELS: Record<string, string> = { GET: 'fetch', HEAD: 'check', POST: 'send', PUT: 'replace', PATCH: 'change', DELETE: 'delete' }
+const methodLabel = (m: string) => (METHOD_LABELS[m] ? t(METHOD_LABELS[m], undefined, 'http method') : m.toLowerCase())
 /** „POST api.example.com“ (Protokoll, Bestätigung) → „api.example.com · senden“ */
 const fetchToolLabel = (tool: string) => {
   const [m, h] = tool.split(' ')
@@ -619,10 +646,14 @@ const fetchToolLabel = (tool: string) => {
 }
 
 const REFRESH_CHOICES = [
-  { min: 15, label: '15 Min.' },
-  { min: 60, label: '1 Std.' },
-  { min: 240, label: '4 Std.' }
+  { min: 15, label: '15 min' },
+  { min: 60, label: '1 hr' },
+  { min: 240, label: '4 hr' }
 ]
+const refreshLabel = (min: number) => {
+  const c = REFRESH_CHOICES.find((x) => x.min === min)
+  return c ? t(c.label) : t('{n} min', { n: min })
+}
 
 /**
  * Geplantes Auffrischen: ausdrücklich einschalten (mit eigener Zustimmung, was dann ohne offene Seite passiert). Die App
@@ -641,39 +672,43 @@ function RefreshSetting({ info, onChanged }: { info: RuntimeInfo; onChanged: () 
   }
   return (
     <div>
-      <div className="font-medium text-ink">Regelmäßig auffrischen</div>
+      <div className="font-medium text-ink">{t('Refresh regularly')}</div>
       {current ? (
         <div className="flex items-center justify-between gap-2">
           <span className="text-muted">
-            Alle {REFRESH_CHOICES.find((x) => x.min === current)?.label ?? `${current} Min.`} – {info.watched === 1 ? 'ein Aufruf' : `${info.watched} Aufrufe`}, auch wenn die Seite zu ist.
+            {tn(info.watched, 'Every {every}, one call, even when the page is closed.', 'Every {every}, {count} calls, even when the page is closed.', { every: refreshLabel(current) })}
           </span>
           <Button size="sm" disabled={busy} onClick={() => void set(null)}>
-            Ausschalten
+            {t('Turn off')}
           </Button>
         </div>
       ) : pick ? (
         <div className="flex flex-col gap-2 rounded-lg bg-hover px-3 py-2">
           <span className="text-ink">
-            Die App ruft alle {REFRESH_CHOICES.find((x) => x.min === pick)?.label} die Daten ab, die diese Seite beobachtet ({info.watched === 1 ? 'ein Aufruf' : `${info.watched} Aufrufe`}) – nur
-            lesend, über deine Connectors, solange die App läuft und auch ohne offene Seite. Beim Öffnen siehst du dann gleich den neuen Stand.
+            {tn(
+              info.watched,
+              'Every {every}, the app fetches the data this page watches (one call), read-only, through your connectors, as long as the app runs and even without the page open. When you open it, you see the new state right away.',
+              'Every {every}, the app fetches the data this page watches ({count} calls), read-only, through your connectors, as long as the app runs and even without the page open. When you open it, you see the new state right away.',
+              { every: refreshLabel(pick) }
+            )}
           </span>
           <div className="flex justify-end gap-2">
             <Button size="sm" disabled={busy} onClick={() => setPick(null)}>
-              Abbrechen
+              {t('Cancel')}
             </Button>
             <Button size="sm" variant="primary" disabled={busy} onClick={() => void set(pick)}>
-              Erlauben
+              {t('Allow')}
             </Button>
           </div>
         </div>
       ) : info.watched === 0 ? (
-        <div className="text-muted">Die Seite beobachtet noch keine Daten. Öffne sie einmal, dann lässt sich das einschalten.</div>
+        <div className="text-muted">{t('The page doesn’t watch any data yet. Open it once, then you can turn this on.')}</div>
       ) : (
         <div className="flex items-center gap-2">
-          <span className="text-muted">Aus · einschalten für</span>
+          <span className="text-muted">{t('Off · turn on for')}</span>
           {REFRESH_CHOICES.map((x) => (
             <Button key={x.min} size="sm" onClick={() => setPick(x.min)}>
-              {x.label}
+              {t(x.label)}
             </Button>
           ))}
         </div>
@@ -704,28 +739,28 @@ function WriteConfirm({
   const [always, setAlways] = useState(false)
   const entries = Object.entries(input)
   const show = (v: unknown) => {
-    const t = typeof v === 'string' ? v : JSON.stringify(v, null, 2)
-    return t.length > 600 ? `${t.slice(0, 600)} …` : t
+    const text = typeof v === 'string' ? v : JSON.stringify(v, null, 2)
+    return text.length > 600 ? `${text.slice(0, 600)} …` : text
   }
   return (
     <Modal
-      title="Änderung bestätigen"
+      title={t('Confirm change')}
       onClose={() => onDecide(null)}
       width={520}
       footer={
         <div className="flex items-center justify-between gap-2">
           {offerAuto ? (
             <label className="flex items-center gap-2 text-[12.5px] text-muted">
-              <Checkbox checked={always} label="Änderungen dieser Seite künftig ohne Nachfrage" onChange={setAlways} />
-              Änderungen dieser Seite künftig ohne Nachfrage
+              <Checkbox checked={always} label={t('Allow future changes by this page without asking')} onChange={setAlways} />
+              {t('Allow future changes by this page without asking')}
             </label>
           ) : (
             <span />
           )}
           <div className="flex gap-2">
-            <Button onClick={() => onDecide(null)}>Abbrechen</Button>
+            <Button onClick={() => onDecide(null)}>{t('Cancel')}</Button>
             <Button variant="primary" onClick={() => onDecide(offerAuto && always ? 'always' : 'once')} data-autofocus>
-              Ausführen
+              {t('Run')}
             </Button>
           </div>
         </div>
@@ -733,7 +768,7 @@ function WriteConfirm({
     >
       <div className="flex flex-col gap-3 text-[13px]">
         <p className="text-muted">
-          „{title}“ möchte in {connector} etwas ändern: <span className="text-ink">{description ?? tool}</span>
+          {t('“{title}” wants to change something in {connector}:', { title, connector })} <span className="text-ink">{description ?? tool}</span>
         </p>
         {entries.length ? (
           <dl className="flex max-h-72 flex-col gap-2 overflow-y-auto rounded-lg border border-line2 p-3">
@@ -745,7 +780,7 @@ function WriteConfirm({
             ))}
           </dl>
         ) : (
-          <p className="text-muted">Ohne weitere Angaben.</p>
+          <p className="text-muted">{t('No further details.')}</p>
         )}
       </div>
     </Modal>

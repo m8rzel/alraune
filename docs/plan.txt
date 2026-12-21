@@ -1,267 +1,266 @@
-Leitstand: Plan für die Orchestrator-App
- · 
-Kurz: Eine eigene native Desktop-App (macOS zuerst), in der ein Koordinator-Agent deine Projekte führt, Arbeit in Threads aufteilt und jeden Thread mit dem passenden Harness (Claude Code, Codex, Gemini CLI, OpenCode) und deinem passenden Abo ausführt, direkt auf deinem Rechner mit Terminal, Dateien, Browser und Apps, später auch auf einem VPS oder in der Cloud. Memory, Zielbild und Artefakte liegen zentral und gelten für alle Agenten gleich. Arbeitstitel: Leitstand.
-Zielbild
-Ein Ort, an dem ein Koordinator meine Projekte führt, Arbeit an die passenden KI-Abos verteilt und alles Gelernte behält. Es soll sich so anfühlen wie Claude Projects heute (Chat mit dem Koordinator, Threads mit Checkliste, Entscheidungs-Karten, Artefakte), aber unabhängig von einem Anbieter sein.
-Funktions-Abgleich mit Claude Projects
-Der Leitstand übernimmt jede Funktion, die Claude Projects heute hat. Neu kommen mehrere Harnesses und Abos, Routing und Artefakte aus anderen Tools dazu.
-Funktion in Projects
- | Im Leitstand
+Leitstand: plan for the orchestrator app
+ ·
+In short: our own native desktop app (macOS first) in which a coordinator agent runs your projects, splits work into threads and runs each thread with the right harness (Claude Code, Codex, Gemini CLI, OpenCode) and the right subscription of yours, directly on your machine with terminal, files, browser and apps, later also on a VPS or in the cloud. Memory, target picture and artifacts are stored centrally and apply equally to all agents. Working title: Leitstand.
+Target picture
+One place where a coordinator runs my projects, distributes work to the right AI subscriptions and keeps everything it has learned. It should feel like Claude Projects does today (chat with the coordinator, threads with a checklist, decision cards, artifacts), but independent of any single vendor.
+Feature comparison with Claude Projects
+Leitstand takes over every feature Claude Projects has today. New additions are multiple harnesses and subscriptions, routing, and artifacts from other tools.
+Feature in Projects
+ | In Leitstand
  | Phase
- | 
-Projekt-Chat mit Koordinator
- | gleich, Koordinator verteilt auf Threads und fasst zusammen
+ |
+Project chat with coordinator
+ | same, the coordinator distributes to threads and summarizes
  | 1
- | 
-Threads mit Titel und Status (läuft, braucht dich, Review, erledigt, fehlgeschlagen, gestoppt)
- | gleich, plus Harness, Modell, Abo und Ort pro Thread
+ |
+Threads with title and status (running, needs you, review, done, failed, stopped)
+ | same, plus harness, model, subscription and location per thread
  | 1
- | 
-Überblick mit „Braucht dich“ oben
- | gleich, Entscheidungen direkt im Überblick beantwortbar
+ |
+Overview with "Needs you" at the top
+ | same, decisions can be answered directly in the overview
  | 1
- | 
-Fortschritts-Checkliste im Thread
- | gleich, kommt von jedem Harness über den gemeinsamen MCP-Server
+ |
+Progress checklist in the thread
+ | same, comes from every harness via the shared MCP server
  | 1
- | 
-Entscheidungs-Karten mit Empfehlung
- | gleich
+ |
+Decision cards with a recommendation
+ | same
  | 1
- | 
-Reaktionen und kurze Antworten
- | gleich
+ |
+Reactions and short replies
+ | same
  | 1
- | 
-Erinnerung setzen, Thread erledigt markieren
- | gleich
+ |
+Set a reminder, mark a thread as done
+ | same
  | 1
- | 
-Threads sprechen miteinander und mit dem Koordinator
- | gleich, auch über Harness-Grenzen hinweg
+ |
+Threads talk to each other and to the coordinator
+ | same, also across harness boundaries
  | 1
- | 
-Projekt-Anweisungen und Eigeninitiative
- | gleich
+ |
+Project instructions and initiative
+ | same
  | 1
- | 
-Memory: Projekt-Ordner mit Index, Konto-Memory nur lesend
- | gleich, versioniert, plus Zielbild mit Meilensteinen
+ |
+Memory: project folder with an index, account memory read-only
+ | same, versioned, plus a target picture with milestones
  | 1
- | 
-Library mit Dateien, Links und Artefakten
- | gleich, plus Import aus ChatGPT, Gemini, v0 und Uploads
+ |
+Library with files, links and artifacts
+ | same, plus import from ChatGPT, Gemini, v0 and uploads
  | 3
- | 
-Artefakte mit Versionen und Kommentaren
- | gleich, Kommentar geht an den Thread, der es gebaut hat
+ |
+Artifacts with versions and comments
+ | same, a comment goes to the thread that built it
  | 1
- | 
-Docs (bearbeitbare Dokumente)
- | Markdown-Docs mit Kommentaren
+ |
+Docs (editable documents)
+ | Markdown docs with comments
  | 3
- | 
-GitHub: Repos, Branches, PRs, Checks beobachten
- | gleich
+ |
+GitHub: watch repos, branches, PRs, checks
+ | same
  | 1
- | 
-Connectors (Gmail, GitHub, eigene MCP-Server) mit Neu-verbinden
- | gleich, gelten für alle Harnesses
+ |
+Connectors (Gmail, GitHub, own MCP servers) with reconnect
+ | same, apply to all harnesses
  | 2
- | 
-E-Mail-Entwürfe, die erst nach Freigabe rausgehen
- | gleich
+ |
+Email drafts that only go out after approval
+ | same
  | 2
- | 
-Gerät verbinden: Ordnerzugriff, Remote Control, Browser
- | direkt, weil die App auf dem Gerät läuft; dazu ein Terminal pro Thread
+ |
+Connect device: folder access, Remote Control, browser
+ | direct, because the app runs on the device; plus a terminal per thread
  | 2
- | 
-Zeitpläne und Erinnerungen
- | gleich
+ |
+Schedules and reminders
+ | same
  | 3
- | 
-Mobile Ansicht
- | Begleit-Ansicht fürs Handy über einen Sync-Dienst, mit Push bei „Braucht dich“
+ |
+Mobile view
+ | companion view for the phone via a sync service, with push for "Needs you"
  | 3
- | 
-neu: mehrere Harnesses und Abos
+ |
+new: multiple harnesses and subscriptions
  | Claude Code, Codex, Gemini CLI, OpenCode, Ollama
  | 2
- | 
-neu: Routing und Kontingente
- | Regeln pro Aufgabe, Ausweich bei Limit
+ |
+new: routing and quotas
+ | rules per task, fallback at the limit
  | 2
- | 
-neu: Harness-Wechsel im Thread
- | Übergabe mit Zielbild, Memory und Verlauf
+ |
+new: switching harness within a thread
+ | handover with target picture, memory and history
  | 3
- | 
-Aufbau nach dem Vorbild claude.ai
-Das Layout folgt claude.ai, wie es am 16.12.2026 aussieht: drei Spalten, der Projekt-Chat bleibt immer in der Mitte.
-Linke Sidebar: Neu, Suchen, Projekte, Bibliothek, dazu neu „Harnesses & Abos“. Darunter „Angepinnt“ mit farbigen Projekt-Icons, „Letzte Elemente“ und unten das Konto.
-Mitte: Projekt-Chat mit dem Koordinator. Er startet mit Vorschlägen zum Einstieg. Deine Nachrichten stehen in Blasen in der Projektfarbe. Über jeder Antwort steht der Thread, aus dem sie kommt. Dazu kommen Artefakt-Kacheln, PR-Links und eine „Neu“-Trennlinie.
-Rechtes Panel, Tab Threads: Artefakte-Leiste, dann Gruppen nach Status (Braucht dich, In Bearbeitung, Review bereit, Erinnerung, Gelöst), je mit aktuellem Schritt und Harness-Badge.
-Thread: öffnet im rechten Panel. Er zeigt die weitergeleitete Nachricht, Geräte- und Browser-Aktivität, die Checkliste, Entwürfe, Entscheidungs-Karten und den Composer „Im Thread antworten“ mit Harness, Modell und Aufwand.
-Rechtes Panel, Tab Kontext: Anweisungen, Zielbild, Memory-Dokumente, Angepinnt, alle Dateien und der Projektspeicher.
-Startseite und Bibliothek: Begrüßung mit Composer und Projekt- und Harness-Wahl. Die Bibliothek hat Tabs, Kacheln für „Etwas Neues erstellen“ und ein Raster mit einem Filter nach Quelle.
-Kernbegriffe
-Projekt: Ziel oder Repo mit eigenem Chat, Memory, Zielbild und Threads.
-Koordinator: ein dauerhafter Agent pro Projekt. Er spricht mit dir, startet Threads, fasst zusammen, pflegt Memory.
-Thread: eine Aufgabe mit Checkliste, Verlauf, Ergebnissen und Status (läuft, wartet auf dich, Review, fertig).
-Harness: das Agent-Programm, das die Arbeit macht, z. B. Claude Code, Codex CLI, Gemini CLI, OpenCode.
-Abo / Zugang: womit ein Harness bezahlt wird: Claude Max, ChatGPT Pro, Google AI Pro, oder ein API-Key (OpenRouter, Anthropic, OpenAI).
-Ort: wo der Harness läuft: Cloud-Sandbox, dein MacBook (Remote-Agent), ein VPS.
-Memory: Markdown-Dokumente pro Projekt und konto-weit, versioniert.
-Artefakt: ein Ergebnis zum Ansehen (HTML-Seite, Design, Doc, Datei), mit Versionen und Kommentaren.
-Funktionen im MVP
-Projekte anlegen, Projekt-Chat mit dem Koordinator.
-Koordinator startet Threads, jeder Thread hat Checkliste, Verlauf und Entscheidungs-Karten.
-Ein Harness zum Start: Claude Code lokal auf deinem Mac, jeder Thread in einem eigenen Git-Worktree, mit Terminal-Ansicht im Thread.
-Memory und Zielbild als Markdown, im UI editierbar, automatisch im Kontext jedes Threads.
-Artefakte: HTML-Ergebnisse in einer abgeschotteten Vorschau ansehen, mit Versionen.
-GitHub-Anbindung: Branch, PR, Status im Thread.
-macOS-Mitteilung, wenn ein Thread auf dich wartet.
-Danach
-Weitere Harnesses: Codex CLI, Gemini CLI, OpenCode, lokales Modell über Ollama.
-Routing: Regeln, welcher Harness welche Aufgabe bekommt, mit Ausweich bei erschöpftem Kontingent.
-Kontingent-Anzeige je Abo (5-h-Fenster, Wochenlimit, API-Budget).
-Remote-Agent für VPS und Cloud-Sandbox: derselbe Kern wie in der App, ohne Oberfläche, gesteuert aus der App.
-Harness-Wechsel mitten im Thread: Übergabe mit Zielbild, Memory und Verlaufszusammenfassung.
-Artefakt-Hub mit Import (HTML-Upload, Links, Dateien) und Filter nach Quelle.
-Geplante Aufgaben (täglich, wöchentlich), Handy-Ansicht über Sync-Dienst.
-Architektur
-Entschieden am 16.12.: Der Leitstand wird eine native Desktop-App, weil er direkt an deinen Rechner muss: Terminal, Dateien, Browser, Apps. Alles läuft lokal, ein Server kommt erst später für die Handy-Ansicht und Cloud-Ausführung dazu.
-App-Hülle: Electron mit React und Tailwind, hell wie im Design-Entwurf. Empfehlung Electron statt Tauri, weil der ganze Stack TypeScript ist (Claude Agent SDK, MCP-SDK, node-pty) und Claude Desktop, Codex und VS Code genauso gebaut sind. Tauri wäre kleiner, kostet aber eine zweite Sprache (Rust).
-Kern (Hauptprozess): TypeScript-Dienst in der App. Lokale Datenbank SQLite für Projekte, Threads, Nachrichten, Regeln und Memory-Versionen. Ein Job-Runner im Prozess statt Redis-Queue; laufende Agenten überleben einen Neustart der Oberfläche.
-Orchestrator: der Koordinator ist selbst ein Agent-Lauf (Claude Agent SDK) mit eigenen Werkzeugen: Thread starten, Nachricht an Thread, Entscheidung anfragen, Memory schreiben, Checkliste setzen, Routing auflösen.
-Harness-Adapter: einheitliches Interface start(task, context) → Event-Stream, send(message), stop(). Jeder Adapter startet die offizielle CLI ohne Oberfläche und übersetzt ihre Events in ein gemeinsames Format (Details im nächsten Abschnitt).
-Terminal und Computerzugriff: pro Thread ein echtes Terminal (node-pty mit xterm.js), das du mitlesen und übernehmen kannst. Rechte-System pro Projekt: welche Ordner, welche Befehle ohne Rückfrage, was immer gefragt wird. Browser-Steuerung über ein eingebautes Chromium-Fenster (Playwright), Apps später über die macOS-Bedienungshilfen mit Screenshots.
-Arbeitsorte: lokal je Thread ein eigener Git-Worktree, auf Wunsch ein Docker-Container. Später ein VPS per SSH und eine Cloud-Sandbox mit demselben Kern ohne Oberfläche.
-Gemeinsamer MCP-Server: läuft lokal in der App. Memory, Zielbild, Checkliste, Artefakte, Entscheidungen und Routing als MCP-Werkzeuge, damit jeder Harness dieselben Funktionen nutzt.
-Artefakte: als Dateien im App-Ordner, angezeigt in einer abgeschotteten Webansicht mit eigenem Ursprung (eigenes URL-Schema), damit fremdes HTML nichts von der App lesen kann.
-Geheimnisse: im macOS-Schlüsselbund, nie im Prompt, nie im Log. Die CLI-Logins bleiben dort, wo die CLIs sie selbst ablegen.
-Auslieferung: signiert und notarisiert für macOS, mit automatischen Updates. Windows und Linux sind mit Electron später ohne Neubau möglich.
-Später: Sync-Dienst: kleiner Server, der Threads und „Braucht dich“ ans Handy spiegelt und Cloud-Ausführung anstößt. Bis dahin braucht die App keinen Server.
-Harness-Adapter: wie die Werkzeuge wirklich angesteuert werden
-Jede Harness bekommt einen Adapter mit derselben Schnittstelle: start(auftrag, kontext) → Event-Strom, send(nachricht), stop(), resume(sitzung) und limits(). Der Adapter startet die offizielle CLI ohne Oberfläche im Arbeitsordner des Threads (lokal oder auf einem entfernten Ort) und übersetzt ihre Ausgabe in die gemeinsamen Events der App (Text, Tool-Aufruf, Datei geändert, Frage an dich, Ergebnis, Fehler, Limit erreicht).
+ |
+Layout modeled on claude.ai
+The layout follows claude.ai as it looks on 2026-12-16: three columns, the project chat always stays in the middle.
+Left sidebar: New, Search, Projects, Library, plus the new "Harnesses & subscriptions". Below that "Pinned" with colored project icons, "Recent" and the account at the bottom.
+Middle: project chat with the coordinator. It starts with suggestions for getting started. Your messages appear in bubbles in the project color. Above each reply is the thread it comes from. In addition there are artifact tiles, PR links and a "New" divider.
+Right panel, Threads tab: artifacts bar, then groups by status (Needs you, In progress, Ready for review, Reminder, Resolved), each with the current step and a harness badge.
+Thread: opens in the right panel. It shows the forwarded message, device and browser activity, the checklist, drafts, decision cards and the composer "Reply in thread" with harness, model and effort.
+Right panel, Context tab: instructions, target picture, memory documents, pinned items, all files and the project storage.
+Home and library: greeting with composer and project and harness selection. The library has tabs, tiles for "Create something new" and a grid with a filter by source.
+Core terms
+Project: a goal or repo with its own chat, memory, target picture and threads.
+Coordinator: one persistent agent per project. It talks to you, starts threads, summarizes, maintains memory.
+Thread: a task with a checklist, history, results and status (running, waiting for you, review, done).
+Harness: the agent program that does the work, e.g. Claude Code, Codex CLI, Gemini CLI, OpenCode.
+Subscription / access: what pays for a harness: Claude Max, ChatGPT Pro, Google AI Pro, or an API key (OpenRouter, Anthropic, OpenAI).
+Location: where the harness runs: cloud sandbox, your MacBook (remote agent), a VPS.
+Memory: Markdown documents per project and account-wide, versioned.
+Artifact: a result to look at (HTML page, design, doc, file), with versions and comments.
+Features in the MVP
+Create projects, project chat with the coordinator.
+The coordinator starts threads; each thread has a checklist, history and decision cards.
+One harness to start: Claude Code locally on your Mac, each thread in its own Git worktree, with a terminal view in the thread.
+Memory and target picture as Markdown, editable in the UI, automatically in the context of every thread.
+Artifacts: view HTML results in an isolated preview, with versions.
+GitHub integration: branch, PR, status in the thread.
+macOS notification when a thread is waiting for you.
+After that
+More harnesses: Codex CLI, Gemini CLI, OpenCode, a local model via Ollama.
+Routing: rules for which harness gets which task, with fallback when a quota is exhausted.
+Quota display per subscription (5-hour window, weekly limit, API budget).
+Remote agent for VPS and cloud sandbox: the same core as in the app, without a UI, controlled from the app.
+Switching harness mid-thread: handover with target picture, memory and a history summary.
+Artifact hub with import (HTML upload, links, files) and a filter by source.
+Scheduled tasks (daily, weekly), phone view via a sync service.
+Architecture
+Decided on 12/16: Leitstand will be a native desktop app because it needs direct access to your machine: terminal, files, browser, apps. Everything runs locally; a server only comes later for the phone view and cloud execution.
+App shell: Electron with React and Tailwind, light as in the design draft. Recommendation Electron over Tauri, because the whole stack is TypeScript (Claude Agent SDK, MCP SDK, node-pty) and Claude Desktop, Codex and VS Code are built the same way. Tauri would be smaller but costs a second language (Rust).
+Core (main process): TypeScript service in the app. Local SQLite database for projects, threads, messages, rules and memory versions. An in-process job runner instead of a Redis queue; running agents survive a restart of the UI.
+Orchestrator: the coordinator is itself an agent run (Claude Agent SDK) with its own tools: start thread, message thread, request decision, write memory, set checklist, resolve routing.
+Harness adapters: a uniform interface start(task, context) → event stream, send(message), stop(). Each adapter starts the official CLI without a UI and translates its events into a common format (details in the next section).
+Terminal and computer access: a real terminal per thread (node-pty with xterm.js) that you can follow and take over. Permission system per project: which folders, which commands without asking, what is always asked. Browser control via a built-in Chromium window (Playwright), apps later via the macOS accessibility APIs with screenshots.
+Locations: locally a separate Git worktree per thread, optionally a Docker container. Later a VPS via SSH and a cloud sandbox with the same core without a UI.
+Shared MCP server: runs locally in the app. Memory, target picture, checklist, artifacts, decisions and routing as MCP tools, so every harness uses the same functions.
+Artifacts: as files in the app folder, shown in an isolated web view with its own origin (custom URL scheme) so foreign HTML cannot read anything from the app.
+Secrets: in the macOS keychain, never in the prompt, never in the log. The CLI logins stay where the CLIs store them themselves.
+Distribution: signed and notarized for macOS, with automatic updates. Windows and Linux are possible later with Electron without a rewrite.
+Later: sync service: a small server that mirrors threads and "Needs you" to the phone and triggers cloud execution. Until then the app needs no server.
+Harness adapters: how the tools are actually driven
+Each harness gets an adapter with the same interface: start(task, context) → event stream, send(message), stop(), resume(session) and limits(). The adapter starts the official CLI without a UI in the thread's working folder (locally or at a remote location) and translates its output into the app's common events (text, tool call, file changed, question for you, result, error, limit reached).
 Harness
- | Aufruf ohne Oberfläche
- | Fortsetzen
- | Anbindung an die App
- | 
-Claude Code (Max-Abo)
- | claude -p … --output-format stream-json --verbose, oder das Agent SDK (TypeScript) direkt
+ | Call without a UI
+ | Resume
+ | Connection to the app
+ |
+Claude Code (Max subscription)
+ | claude -p … --output-format stream-json --verbose, or the Agent SDK (TypeScript) directly
  | --resume <session_id>
- | Eigener MCP-Server per --mcp-config, Zusatzregeln per --append-system-prompt, Rechte per --permission-mode und --allowedTools
- | 
+ | Own MCP server via --mcp-config, extra rules via --append-system-prompt, permissions via --permission-mode and --allowedTools
+ |
 Codex (ChatGPT Pro)
- | codex exec --json … (JSONL-Events)
+ | codex exec --json … (JSONL events)
  | codex exec resume <id>
- | MCP-Server in der Codex-Konfiguration, Sandbox-Stufe pro Thread
- | 
+ | MCP server in the Codex configuration, sandbox level per thread
+ |
 Gemini CLI (Google AI Pro)
- | gemini -p … --output-format stream-json (Events: init, message, tool_use, tool_result, error, result)
- | Sitzung über die CLI fortsetzen
- | MCP-Server in den Gemini-Einstellungen
- | 
-OpenCode (OpenRouter-Key, Ollama)
- | opencode serve als HTTP-Server mit OpenAPI: Sitzung anlegen, POST /api/session/{id}/prompt, Events abonnieren
- | Sitzung bleibt im Server
- | Modell frei wählbar, deshalb auch für lokale Modelle über Ollama
- | 
-Wichtig dabei: Jede CLI läuft mit dem Login deines eigenen Abos im Container oder auf deinem Gerät. Die App speichert dafür nur verschlüsselte Zugangsdaten und liest Nutzung und Limits mit, damit der Router weiß, was noch frei ist.
-Lernendes Routing: welche Harness wofür
-Ziel: Was du einmal festlegst oder was der Koordinator selbst erkennt, wird gespeichert und bei jedem neuen Thread wieder so entschieden, ohne dass du es wiederholen musst. Jede Entscheidung ist sichtbar, begründet und mit einem Klick zu ändern.
-1. Eine Routing-Regel
-Jede Regel ist ein Eintrag in der Datenbank (Tabelle routing_rules) und zusätzlich als lesbare Zeile im Projekt-Memory, damit der Koordinator sie auch im Gespräch kennt.
-Wofür (match): eine Aufgabenart wie Recherche, Code und PRs, Review, Texte, Daten auf dem Gerät, plus optionale Merkmale wie Repo, Ordner, Gerät, Sprache oder Stichwörter.
-Womit (target): Harness, Modell und Aufwand, dazu eine Ausweich-Reihenfolge (zuerst Codex, dann Claude Code).
-Herkunft (source): Von dir (du hast es gesagt oder eingestellt) oder Erkannt (der Koordinator hat ein Muster gesehen und du hast bestätigt).
-Gültigkeit (scope): nur dieses Projekt oder alle Projekte.
-Stärke: Regeln von dir gelten immer. Erkannte Regeln tragen eine Sicherheit und können sich wieder abschwächen.
-Verlauf: wie oft angewendet, wie oft von dir überstimmt, zuletzt genutzt, wer sie wann angelegt oder geändert hat.
-2. Wie Regeln entstehen
-Du sagst es im Chat: „Nimm für Recherche immer Gemini.“ Der Koordinator ruft das Werkzeug routing_rule_save auf, zeigt die Karte „Routing gemerkt“ mit Rückgängig und Ändern, und ab dem nächsten Thread gilt es.
-Du stellst es ein: auf der Seite Harnesses & Abos in der Regeltabelle, auch per Ziehen der Reihenfolge.
-Du wechselst selbst: Wenn du in einem Thread die Harness umstellst, wird das als Signal gespeichert. Ab dem dritten gleichen Wechsel bei derselben Aufgabenart schlägt der Koordinator eine Regel vor.
-Der Koordinator erkennt es: aus Ergebnissen, zum Beispiel PRs von Codex werden öfter ohne Änderungen gemergt, Gemini-Recherchen werden seltener nachgebessert, oder ein Abo läuft regelmäßig ins Limit. Daraus wird ein Vorschlag über routing_suggest.
-Ein Vorschlag wird nie still zur Regel. Er erscheint als Karte „Mir ist aufgefallen …, als Regel speichern?“ im Projekt-Chat und unter „Vorschläge“ auf der Harness-Seite. Erst dein Ja macht ihn zur Regel mit Herkunft Erkannt.
-3. Wie bei jedem Thread entschieden wird
-Der Koordinator ordnet den Auftrag einer Aufgabenart zu (kurzer Klassifizierungs-Schritt mit festem Schema, Ergebnis: Aufgabenart, Merkmale, Sicherheit).
-Der Router sucht die passenden Regeln. Reihenfolge: deine Vorgabe in genau dieser Nachricht, dann Regeln dieses Projekts, dann globale Regeln, dann der Standard.
-Ist die erste Harness im Limit, nicht angemeldet oder das Gerät offline, nimmt er die nächste aus der Ausweich-Reihenfolge und sagt das dazu.
-Die Entscheidung wird mit Begründung am Thread gespeichert (Tabelle routing_decisions) und im Thread angezeigt: „Codex gewählt, weil Regel ‚Daten auf dem MacBook‘ (von dir, 14× angewendet)“.
-Stellst du im Thread um, wird das als Überstimmung gezählt. Viele Überstimmungen schwächen eine erkannte Regel und führen zu einer Rückfrage, ob sie noch stimmt.
-4. Werkzeuge für den Koordinator (MCP)
-routing_resolve(auftrag) liefert Harness, Modell, Ausweich-Reihenfolge und Begründung.
-routing_rule_save(regel), routing_rule_update, routing_rule_delete für Regeln, die du nennst.
-routing_suggest(muster, belege) legt einen Vorschlag an, der auf dein Ja wartet.
-routing_feedback(thread, signal) meldet Wechsel, Erfolg, Nachbesserung und Limits.
-5. Events und Nachvollziehbarkeit
-Jede Änderung erzeugt ein Event (rule.created, rule.changed, rule.applied, rule.overridden, suggestion.created, suggestion.accepted, fallback.used). Daraus entstehen der Verlauf pro Regel, die Zähler in der Tabelle und ein Protokoll, mit dem sich jede Entscheidung später erklären und zurücknehmen lässt.
-Wo das in der App sichtbar ist
-Projekt-Chat: Karte „Routing gemerkt: Recherche → Gemini CLI“ mit Rückgängig und Ändern, und Vorschlagskarten „Mir ist aufgefallen …“.
-Thread: unter dem Titel eine Zeile mit der gewählten Harness und dem Grund, plus der Umschalter im Eingabefeld. Ein Wechsel fragt kurz: nur diesmal oder als Regel merken?
-Threads-Übersicht: das Harness-Abzeichen an jedem Thread zeigt beim Darüberfahren die Regel.
-Harnesses & Abos: Regeltabelle mit Herkunft (Von dir / Erkannt), Gültigkeit, Treffern, Überstimmungen und einem Bereich „Vorschläge warten“.
-Kontext → Memory: das Dokument „Routing“ mit allen Regeln in lesbarer Form.
-Quellen zu den Schnittstellen
-Claude Code ohne Oberfläche
-Codex nicht-interaktiv
+ | gemini -p … --output-format stream-json (events: init, message, tool_use, tool_result, error, result)
+ | resume the session via the CLI
+ | MCP server in the Gemini settings
+ |
+OpenCode (OpenRouter key, Ollama)
+ | opencode serve as an HTTP server with OpenAPI: create session, POST /api/session/{id}/prompt, subscribe to events
+ | session stays in the server
+ | model freely selectable, therefore also for local models via Ollama
+ |
+Important: every CLI runs with the login of your own subscription in the container or on your device. The app only stores encrypted credentials for this and tracks usage and limits so the router knows what is still available.
+Learning routing: which harness for what
+Goal: whatever you decide once, or whatever the coordinator recognizes by itself, is stored and decided the same way for every new thread without you having to repeat it. Every decision is visible, justified and changeable with one click.
+1. A routing rule
+Each rule is an entry in the database (table routing_rules) and additionally a readable line in the project memory, so the coordinator also knows it in conversation.
+What for (match): a task type such as research, code and PRs, review, writing, data on the device, plus optional attributes such as repo, folder, device, language or keywords.
+With what (target): harness, model and effort, plus a fallback order (first Codex, then Claude Code).
+Origin (source): From you (you said it or set it) or Detected (the coordinator saw a pattern and you confirmed it).
+Scope: only this project or all projects.
+Strength: rules from you always apply. Detected rules carry a confidence and can weaken again.
+History: how often applied, how often overridden by you, last used, who created or changed it and when.
+2. How rules come about
+You say it in the chat: "Always use Gemini for research." The coordinator calls the routing_rule_save tool, shows the "Routing saved" card with Undo and Change, and it applies from the next thread on.
+You set it: on the Harnesses & subscriptions page in the rule table, including by dragging to reorder.
+You switch yourself: when you change the harness in a thread, this is stored as a signal. From the third identical switch for the same task type, the coordinator suggests a rule.
+The coordinator detects it: from results, for example Codex PRs are merged without changes more often, Gemini research needs fewer corrections, or a subscription regularly hits its limit. This becomes a suggestion via routing_suggest.
+A suggestion never silently becomes a rule. It appears as a card "I noticed …, save as a rule?" in the project chat and under "Suggestions" on the harness page. Only your yes turns it into a rule with origin Detected.
+3. How each thread is decided
+The coordinator assigns the task to a task type (a short classification step with a fixed schema, result: task type, attributes, confidence).
+The router looks for matching rules. Order: your instruction in exactly this message, then rules of this project, then global rules, then the default.
+If the first harness is at its limit, not signed in or the device is offline, it takes the next one from the fallback order and says so.
+The decision is stored with its reasoning on the thread (table routing_decisions) and shown in the thread: "Codex chosen because of rule 'Data on the MacBook' (from you, applied 14×)".
+If you switch in the thread, this counts as an override. Many overrides weaken a detected rule and lead to a question whether it is still correct.
+4. Tools for the coordinator (MCP)
+routing_resolve(task) returns harness, model, fallback order and reasoning.
+routing_rule_save(rule), routing_rule_update, routing_rule_delete for rules you state.
+routing_suggest(pattern, evidence) creates a suggestion that waits for your yes.
+routing_feedback(thread, signal) reports switches, success, corrections and limits.
+5. Events and traceability
+Every change produces an event (rule.created, rule.changed, rule.applied, rule.overridden, suggestion.created, suggestion.accepted, fallback.used). From these come the history per rule, the counters in the table and a log with which every decision can later be explained and undone.
+Where this is visible in the app
+Project chat: card "Routing saved: Research → Gemini CLI" with Undo and Change, and suggestion cards "I noticed …".
+Thread: below the title a line with the chosen harness and the reason, plus the switcher in the input field. A switch asks briefly: just this once or save as a rule?
+Threads overview: the harness badge on each thread shows the rule on hover.
+Harnesses & subscriptions: rule table with origin (From you / Detected), scope, hits, overrides and a "Suggestions waiting" section.
+Context → Memory: the "Routing" document with all rules in readable form.
+Sources for the interfaces
+Claude Code headless
+Codex non-interactive
 Gemini CLI headless
-OpenCode Server
-Gerätewechsel per Tailscale
-Ziel: Du klappst ein MacBook zu und sagst „mach auf dem anderen Gerät weiter“. Der komplette Arbeitsstand zieht um, auch Ordner, die nur lokal existieren, und die Threads laufen dort weiter.
-Geräte finden: Jede Leitstand-App meldet sich im eigenen Tailnet. Die App liest die Geräte über tailscale status --json und zeigt alle, auf denen Leitstand läuft. Die Apps sprechen nur über die Tailscale-Adresse miteinander, und Tailscale bestätigt, dass das andere Gerät dir gehört.
-Übergabe starten: im Chat („mach auf dem Mac mini weiter“) oder über den Knopf „Auf anderem Gerät weitermachen“. Laufende Threads halten an einem sicheren Punkt an.
-Arbeitsstand packen: Projektdaten aus der Datenbank (Chat, Threads, Checklisten, Entscheidungen, Memory, Zielbild, Routing-Regeln), die Arbeitsordner samt nicht committeter und nicht versionierter Dateien, alle Worktrees und die Sitzungsverläufe der Harnesses, damit sie mit --resume weiterlaufen.
-Übertragen: direkt von Gerät zu Gerät durch das Tailnet, mit Prüfsummen, bei Abbruch fortsetzbar. Große Ordner werden nur als Unterschied übertragen (rsync-Verfahren).
-Weiterlaufen: Das Zielgerät spielt alles ein, passt Pfade an und setzt die Threads fort. Das alte Gerät sperrt das Projekt („läuft jetzt auf Mac mini“), damit nie zwei Geräte gleichzeitig am selben Stand arbeiten. Zurückholen geht genauso.
-Voraussetzungen: Tailscale und Leitstand auf beiden Geräten, und die Harnesses sind dort jeweils angemeldet. Logins und Schlüssel werden bewusst nicht übertragen.
-Abos und Nutzungsbedingungen
-Abos (Claude Max, ChatGPT Pro, Google AI Pro) werden nur über die offiziellen CLIs mit deinem eigenen Login genutzt, für dich allein. Die App gibt Logins nicht weiter und bietet sie keinen anderen an. Die Bedingungen der Anbieter für automatisierte Nutzung ändern sich; vor dem Bau von Phase 2 prüfen wir sie je Anbieter einzeln. Als Ausweich gibt es immer API-Keys (Anthropic, OpenAI, OpenRouter).
-Wichtige Einschränkung: Artefakte, die in claude.ai oder ChatGPT liegen, lassen sich nicht zuverlässig per API abholen. Der saubere Weg ist, dass die Agenten ihre Ergebnisse über den gemeinsamen MCP-Server direkt im Leitstand veröffentlichen. Bestehende Artefakte kommen per HTML-Upload oder Link-Import hinein.
-Fahrplan
+OpenCode server
+Device handoff via Tailscale
+Goal: you close one MacBook and say "continue on the other device". The complete working state moves over, including folders that only exist locally, and the threads keep running there.
+Finding devices: every Leitstand app registers in your own tailnet. The app reads the devices via tailscale status --json and shows all those running Leitstand. The apps only talk to each other via the Tailscale address, and Tailscale confirms that the other device belongs to you.
+Starting the handoff: in the chat ("continue on the Mac mini") or via the button "Continue on another device". Running threads pause at a safe point.
+Packing the working state: project data from the database (chat, threads, checklists, decisions, memory, target picture, routing rules), the working folders including uncommitted and untracked files, all worktrees and the harnesses' session histories so they can continue with --resume.
+Transfer: directly from device to device through the tailnet, with checksums, resumable on abort. Large folders are only transferred as a diff (rsync method).
+Continuing: the target device imports everything, adjusts paths and resumes the threads. The old device locks the project ("now running on Mac mini") so that two devices never work on the same state at the same time. Bringing it back works the same way.
+Requirements: Tailscale and Leitstand on both devices, and the harnesses are signed in on each. Logins and keys are deliberately not transferred.
+Subscriptions and terms of use
+Subscriptions (Claude Max, ChatGPT Pro, Google AI Pro) are only used via the official CLIs with your own login, for you alone. The app does not pass on logins and does not offer them to anyone else. The vendors' terms for automated use change; before building phase 2 we check them for each vendor individually. API keys (Anthropic, OpenAI, OpenRouter) are always available as a fallback.
+Important limitation: artifacts that live in claude.ai or ChatGPT cannot be fetched reliably via API. The clean way is for the agents to publish their results directly in Leitstand via the shared MCP server. Existing artifacts come in via HTML upload or link import.
+Roadmap
 Phase
- | Inhalt
- | Dauer (Schätzung)
- | 
+ | Content
+ | Duration (estimate)
+ |
 0
- | Plan und Design-Entwurf
- | erledigt
- | 
+ | Plan and design draft
+ | done
+ |
 1
- | Grundgerüst der Desktop-App: Electron-Hülle, SQLite, Projekt-Chat, Koordinator, Threads mit Claude Code lokal im Git-Worktree, Terminal pro Thread, Memory, Zielbild, GitHub
- | 6 bis 8 Wochen
- | 
+ | Desktop app foundation: Electron shell, SQLite, project chat, coordinator, threads with Claude Code locally in a Git worktree, terminal per thread, memory, target picture, GitHub
+ | 6 to 8 weeks
+ |
 2
- | Codex, Gemini CLI, OpenCode, Ollama; lernendes Routing mit Regeln und Vorschlägen; Kontingente; Rechte-System für Ordner und Befehle
- | 5 bis 6 Wochen
- | 
+ | Codex, Gemini CLI, OpenCode, Ollama; learning routing with rules and suggestions; quotas; permission system for folders and commands
+ | 5 to 6 weeks
+ |
 3
- | Computerzugriff: Browser-Steuerung, Apps per Bedienungshilfen; weitere Orte: VPS per SSH, Docker, Cloud-Sandbox
- | 5 bis 7 Wochen
- | 
+ | Computer access: browser control, apps via accessibility; more locations: VPS via SSH, Docker, cloud sandbox
+ | 5 to 7 weeks
+ |
 4
- | Artefakt-Hub mit Import, Docs, Connectors, geplante Aufgaben, Harness-Wechsel im Thread, Signierung und Auto-Update
- | 4 bis 5 Wochen
- | 
+ | Artifact hub with import, docs, connectors, scheduled tasks, harness switching within a thread, signing and auto-update
+ | 4 to 5 weeks
+ |
 5
- | Optional: Sync-Dienst für Handy-Ansicht und Push
- | 3 bis 4 Wochen
- | 
-Gesamt
- | Bis Phase 4 nutzbar für dich im Alltag, ab Ende Phase 1 schon für echte Arbeit
- | etwa 5 bis 7 Monate
- | 
-Die Dauern sind grobe Schätzungen für eine Person mit KI-Unterstützung, nicht gemessen. Gegenüber der Web-Variante kommen vor allem Terminal, Rechte-System, Computerzugriff, Signierung und Updates dazu; dafür entfallen am Anfang Server, Hosting und Login-System.
-Offene Entscheidungen
-Web-App oder Desktop-App zuerst? Entschieden: native Desktop-App, macOS zuerst.
-Electron oder Tauri? Empfehlung: Electron (ein Stack in TypeScript, bewährt für Terminal und Agenten).
-Wann kommt der Sync-Dienst für das Handy, und wo läuft er (eigener VPS, z. B. Hetzner, oder verwalteter Anbieter)?
-Nur für dich oder später auch für ein Team?
-Name: Leitstand ist ein Arbeitstitel.
-Nächster Schritt
-Wenn der Plan passt: Repo anlegen und Phase 1 starten, zuerst die Electron-Hülle mit lokaler Datenbank, dann ein Claude-Code-Thread mit Terminal im eigenen Worktree, danach Projekt-Chat und Koordinator im Design aus dem Entwurf.
-
+ | Optional: sync service for phone view and push
+ | 3 to 4 weeks
+ |
+Total
+ | Usable for you day to day by phase 4, already for real work from the end of phase 1
+ | about 5 to 7 months
+ |
+The durations are rough estimates for one person with AI assistance, not measured. Compared with the web variant, mainly terminal, permission system, computer access, signing and updates are added; in exchange, server, hosting and a login system are not needed at the start.
+Open decisions
+Web app or desktop app first? Decided: native desktop app, macOS first.
+Electron or Tauri? Recommendation: Electron (one stack in TypeScript, proven for terminals and agents).
+When does the sync service for the phone come, and where does it run (own VPS, e.g. Hetzner, or a managed provider)?
+Only for you or later also for a team?
+Name: Leitstand is a working title.
+Next step
+If the plan works for you: create the repo and start phase 1, first the Electron shell with a local database, then a Claude Code thread with a terminal in its own worktree, then project chat and coordinator in the design from the draft.

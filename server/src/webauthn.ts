@@ -16,7 +16,7 @@ export function decodeCbor(buf: Uint8Array, offset = 0): { value: Cbor; end: num
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
   let pos = offset
   const need = (k: number): void => {
-    if (pos + k > buf.length) fail('CBOR: unerwartetes Ende')
+    if (pos + k > buf.length) fail('CBOR: unexpected end')
   }
   const readLen = (info: number): number => {
     if (info < 24) return info
@@ -38,13 +38,13 @@ export function decodeCbor(buf: Uint8Array, offset = 0): { value: Cbor; end: num
       need(8)
       const v = view.getBigUint64(pos)
       pos += 8
-      if (v > BigInt(Number.MAX_SAFE_INTEGER)) fail('CBOR: Zahl zu groß')
+      if (v > BigInt(Number.MAX_SAFE_INTEGER)) fail('CBOR: number too large')
       return Number(v)
     }
-    return fail('CBOR: unbestimmte Längen werden nicht unterstützt')
+    return fail('CBOR: indefinite lengths are not supported')
   }
   const item = (depth: number): Cbor => {
-    if (depth > MAX_DEPTH) fail('CBOR: zu tief verschachtelt')
+    if (depth > MAX_DEPTH) fail('CBOR: nested too deeply')
     need(1)
     const b = buf[pos++]
     const major = b >> 5
@@ -68,14 +68,14 @@ export function decodeCbor(buf: Uint8Array, offset = 0): { value: Cbor; end: num
       }
       case 4: {
         const len = readLen(info)
-        if (len > 1024) fail('CBOR: Liste zu lang')
+        if (len > 1024) fail('CBOR: array too long')
         const out: Cbor[] = []
         for (let i = 0; i < len; i++) out.push(item(depth + 1))
         return out
       }
       case 5: {
         const len = readLen(info)
-        if (len > 1024) fail('CBOR: Tabelle zu lang')
+        if (len > 1024) fail('CBOR: map too long')
         const out = new Map<Cbor, Cbor>()
         for (let i = 0; i < len; i++) {
           const k = item(depth + 1)
@@ -88,9 +88,9 @@ export function decodeCbor(buf: Uint8Array, offset = 0): { value: Cbor; end: num
         if (info === 21) return true
         if (info === 22) return null
         if (info === 23) return undefined
-        return fail('CBOR: Gleitkommazahlen werden nicht unterstützt')
+        return fail('CBOR: floating-point numbers are not supported')
       default:
-        return fail('CBOR: Tags werden nicht unterstützt')
+        return fail('CBOR: tags are not supported')
     }
   }
   const value = item(0)
@@ -100,7 +100,7 @@ export function decodeCbor(buf: Uint8Array, offset = 0): { value: Cbor; end: num
 // ---------- base64url ----------
 export const b64u = (b: Uint8Array): string => Buffer.from(b).toString('base64url')
 export function unb64u(s: unknown, what: string): Buffer {
-  if (typeof s !== 'string' || !/^[A-Za-z0-9_-]*$/.test(s) || s.length > 16_384) fail(`${what}: kein base64url`)
+  if (typeof s !== 'string' || !/^[A-Za-z0-9_-]*$/.test(s) || s.length > 16_384) fail(`${what}: not base64url`)
   return Buffer.from(s as string, 'base64url')
 }
 const sha256 = (b: Uint8Array | string): Buffer => createHash('sha256').update(b).digest()
@@ -116,7 +116,7 @@ export interface AuthData {
 
 export function parseAuthData(raw: Uint8Array): AuthData {
   const b = Buffer.from(raw)
-  if (b.length < 37) fail('Authenticator-Daten zu kurz')
+  if (b.length < 37) fail('Authenticator data too short')
   const flags = b[32]
   const out: AuthData = {
     rpIdHash: b.subarray(0, 32),
@@ -126,12 +126,12 @@ export function parseAuthData(raw: Uint8Array): AuthData {
     credential: null,
   }
   if (flags & 0x40) {
-    if (b.length < 55) fail('Authenticator-Daten ohne Anmeldedaten')
+    if (b.length < 55) fail('Authenticator data without credential')
     const len = b.readUInt16BE(53)
-    if (len < 16 || len > 1023 || b.length < 55 + len) fail('Ungültige Anmeldedaten-ID')
+    if (len < 16 || len > 1023 || b.length < 55 + len) fail('Invalid credential ID')
     const id = b.subarray(55, 55 + len)
     const { value } = decodeCbor(b, 55 + len)
-    if (!(value instanceof Map)) fail('Öffentlicher Schlüssel fehlt')
+    if (!(value instanceof Map)) fail('Public key missing')
     out.credential = { id, publicKey: value as Map<Cbor, Cbor> }
   }
   return out
@@ -143,7 +143,7 @@ export type CoseAlg = (typeof ALGS)[number]
 
 function bytes(m: Map<Cbor, Cbor>, k: number, len?: number): Buffer {
   const v = m.get(k)
-  if (!(v instanceof Uint8Array) || (len !== undefined && v.length !== len)) fail('COSE-Schlüssel unvollständig')
+  if (!(v instanceof Uint8Array) || (len !== undefined && v.length !== len)) fail('COSE key incomplete')
   return Buffer.from(v as Uint8Array)
 }
 
@@ -152,20 +152,20 @@ export function coseToKey(cose: Map<Cbor, Cbor>): { key: KeyObject; alg: CoseAlg
   const kty = cose.get(1)
   const alg = cose.get(3)
   if (kty === 2 && alg === -7) {
-    if (cose.get(-1) !== 1) fail('Nur die Kurve P-256 wird unterstützt')
+    if (cose.get(-1) !== 1) fail('Only the P-256 curve is supported')
     const jwk = { kty: 'EC', crv: 'P-256', x: b64u(bytes(cose, -2, 32)), y: b64u(bytes(cose, -3, 32)) }
     return { key: createPublicKey({ key: jwk, format: 'jwk' }), alg: -7 }
   }
   if (kty === 1 && alg === -8) {
-    if (cose.get(-1) !== 6) fail('Nur Ed25519 wird unterstützt')
+    if (cose.get(-1) !== 6) fail('Only Ed25519 is supported')
     return { key: createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: b64u(bytes(cose, -2, 32)) }, format: 'jwk' }), alg: -8 }
   }
   if (kty === 3 && alg === -257) {
     const nBytes = bytes(cose, -1)
-    if (nBytes.length < 256) fail('RSA-Schlüssel zu kurz')
+    if (nBytes.length < 256) fail('RSA key too short')
     return { key: createPublicKey({ key: { kty: 'RSA', n: b64u(nBytes), e: b64u(bytes(cose, -2)) }, format: 'jwk' }), alg: -257 }
   }
-  return fail('Schlüsseltyp wird nicht unterstützt (ES256, EdDSA oder RS256)')
+  return fail('Key type not supported (ES256, EdDSA or RS256)')
 }
 
 // ---------- Client-Daten ----------
@@ -180,12 +180,12 @@ function checkClientData(raw: Buffer, type: 'webauthn.create' | 'webauthn.get', 
   try {
     cd = JSON.parse(raw.toString('utf8')) as ClientData
   } catch {
-    return fail('Client-Daten sind kein JSON')
+    return fail('Client data is not JSON')
   }
-  if (cd.type !== type) fail('Falscher Vorgang')
-  if (typeof cd.challenge !== 'string' || cd.challenge !== challenge) fail('Herausforderung passt nicht')
-  if (cd.origin !== origin) fail('Herkunft passt nicht')
-  if (cd.crossOrigin === true) fail('Eingebettete Anmeldung wird nicht unterstützt')
+  if (cd.type !== type) fail('Wrong operation')
+  if (typeof cd.challenge !== 'string' || cd.challenge !== challenge) fail('Challenge does not match')
+  if (cd.origin !== origin) fail('Origin does not match')
+  if (cd.crossOrigin === true) fail('Embedded sign-in is not supported')
 }
 
 export interface RpInfo {
@@ -208,13 +208,13 @@ export function verifyRegistration(
   const clientData = unb64u(input.clientDataJSON, 'clientDataJSON')
   checkClientData(clientData, 'webauthn.create', expect.challenge, expect.rp.origin)
   const { value } = decodeCbor(unb64u(input.attestationObject, 'attestationObject'))
-  if (!(value instanceof Map)) fail('attestationObject ist keine Tabelle')
+  if (!(value instanceof Map)) fail('attestationObject is not a map')
   const authDataRaw = (value as Map<Cbor, Cbor>).get('authData')
-  if (!(authDataRaw instanceof Uint8Array)) fail('authData fehlt')
+  if (!(authDataRaw instanceof Uint8Array)) fail('authData missing')
   const ad = parseAuthData(authDataRaw as Uint8Array)
-  if (!ad.rpIdHash.equals(sha256(expect.rp.id))) fail('Passkey gehört zu einer anderen Adresse')
-  if (!ad.userPresent) fail('Keine Bestätigung am Gerät')
-  if (!ad.credential) fail('Keine Anmeldedaten in der Antwort')
+  if (!ad.rpIdHash.equals(sha256(expect.rp.id))) fail('Passkey belongs to a different site')
+  if (!ad.userPresent) fail('No user presence confirmed on the device')
+  if (!ad.credential) fail('No credential in the response')
   const { key, alg } = coseToKey(ad.credential!.publicKey)
   return { id: b64u(ad.credential!.id), publicKey: b64u(key.export({ format: 'der', type: 'spki' })), alg, signCount: ad.signCount }
 }
@@ -228,8 +228,8 @@ export function verifyAssertion(
   checkClientData(clientData, 'webauthn.get', expect.challenge, expect.rp.origin)
   const authData = unb64u(input.authenticatorData, 'authenticatorData')
   const ad = parseAuthData(authData)
-  if (!ad.rpIdHash.equals(sha256(expect.rp.id))) fail('Passkey gehört zu einer anderen Adresse')
-  if (!ad.userPresent) fail('Keine Bestätigung am Gerät')
+  if (!ad.rpIdHash.equals(sha256(expect.rp.id))) fail('Passkey belongs to a different site')
+  if (!ad.userPresent) fail('No user presence confirmed on the device')
   const key = createPublicKey({ key: Buffer.from(expect.publicKey, 'base64url'), format: 'der', type: 'spki' })
   const signed = Buffer.concat([authData, sha256(clientData)])
   const sig = unb64u(input.signature, 'signature')
@@ -241,6 +241,6 @@ export function verifyAssertion(
   } catch {
     ok = false
   }
-  if (!ok) fail('Signatur ungültig')
+  if (!ok) fail('Invalid signature')
   return { signCount: ad.signCount, userVerified: ad.userVerified }
 }

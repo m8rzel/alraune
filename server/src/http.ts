@@ -16,18 +16,20 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: NonNullable<ErrorWire['code']>,
     message: string,
+    /** zusätzliche Felder der Antwort (z. B. deleteAt bei deletion_pending) */
+    readonly extra?: Pick<ErrorWire, 'deleteAt' | 'undoUrl'>,
   ) {
     super(message)
   }
 }
 export const invalid = (msg: string): HttpError => new HttpError(400, 'invalid', msg)
-export const notFound = (msg = 'Nicht gefunden'): HttpError => new HttpError(404, 'not_found', msg)
+export const notFound = (msg = 'Not found'): HttpError => new HttpError(404, 'not_found', msg)
 /** Link abgelaufen (410): die Web-Ansicht unterscheidet so „abgelaufen“ von „gelöscht/unbekannt“ (404) */
-export const expired = (msg = 'Link abgelaufen'): HttpError => new HttpError(410, 'expired', msg)
-export const forbidden = (msg = 'Keine Berechtigung'): HttpError => new HttpError(403, 'forbidden', msg)
+export const expired = (msg = 'Link expired'): HttpError => new HttpError(410, 'expired', msg)
+export const forbidden = (msg = 'Permission denied'): HttpError => new HttpError(403, 'forbidden', msg)
 export const conflict = (msg: string): HttpError => new HttpError(409, 'conflict', msg)
-export const limited = (): HttpError => new HttpError(429, 'limit', 'Zu viele Anfragen – bitte kurz warten')
-export const unauth = (msg = 'Nicht angemeldet'): HttpError => new HttpError(401, 'auth', msg)
+export const limited = (): HttpError => new HttpError(429, 'limit', 'Too many requests – please wait a moment')
+export const unauth = (msg = 'Not signed in'): HttpError => new HttpError(401, 'auth', msg)
 
 export const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex')
 export const token32 = (): string => randomBytes(32).toString('base64url')
@@ -38,27 +40,27 @@ export const isoReq = (ms: number): string => new Date(Number(ms)).toISOString()
 export type Body = Record<string, unknown>
 export function bodyOf(req: FastifyRequest): Body {
   const b = req.body
-  if (!b || typeof b !== 'object' || Array.isArray(b)) throw invalid('JSON-Objekt erwartet')
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw invalid('JSON object expected')
   return b as Body
 }
 export function str(b: Body, key: string, max = 1024): string {
   const v = b[key]
-  if (typeof v !== 'string' || v.length === 0) throw invalid(`Feld „${key}“ fehlt oder ist leer`)
-  if (v.length > max) throw invalid(`Feld „${key}“ ist zu lang`)
+  if (typeof v !== 'string' || v.length === 0) throw invalid(`Field "${key}" is missing or empty`)
+  if (v.length > max) throw invalid(`Field "${key}" is too long`)
   return v
 }
 export function id(v: unknown, what: string): string {
-  if (typeof v !== 'string' || !ID.test(v)) throw invalid(`Ungültige ${what}`)
+  if (typeof v !== 'string' || !ID.test(v)) throw invalid(`Invalid ${what}`)
   return v
 }
 export function oneOf<T extends string>(v: unknown, list: readonly T[], what: string): T {
-  if (typeof v !== 'string' || !list.includes(v as T)) throw invalid(`Ungültiger ${what}`)
+  if (typeof v !== 'string' || !list.includes(v as T)) throw invalid(`Invalid ${what}`)
   return v as T
 }
 export function intParam(v: unknown, def: number, min: number, max: number): number {
   if (v === undefined || v === '') return def
   const n = Number(v)
-  if (!Number.isSafeInteger(n) || n < min) throw invalid('Ungültige Zahl in der Anfrage')
+  if (!Number.isSafeInteger(n) || n < min) throw invalid('Invalid number in request')
   return Math.min(n, max)
 }
 export function key32(v: string, what: string): void {
@@ -68,7 +70,7 @@ export function key32(v: string, what: string): void {
   } catch {
     ok = false
   }
-  if (!ok) throw invalid(`${what} ist kein gültiger Schlüssel`)
+  if (!ok) throw invalid(`${what} is not a valid key`)
 }
 
 /** Stufen-Grenze erreicht (HTTP 402) – für den Haken `limits` */

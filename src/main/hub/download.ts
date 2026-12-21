@@ -16,6 +16,7 @@ import { designDirOf, getVersionPath } from './library'
 import { exportArtifact } from './library-browse'
 import { buildZip } from './zip'
 import { markdownDocument, markdownToHtml } from './markdown-page'
+import { getLocale, localeTag, t } from '@shared/i18n'
 
 const MAX_TOTAL = 200 * 1024 * 1024
 const MAX_INLINE = 25 * 1024 * 1024
@@ -47,15 +48,15 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 function requireArtifact(id: string): Artifact {
   const a = getRepo().getArtifact(id)
-  if (!a) throw new Error('Artefakt nicht gefunden')
+  if (!a) throw new Error(t('Artifact not found'))
   return a
 }
 
 /** Ordner und Hauptdatei einer Version (nie außerhalb der Artefakt-Ablage). */
 function versionFiles(a: Artifact, version: number): { dir: string; main: string } {
   const main = resolve(artifactsRoot(), getVersionPath(a.id, version))
-  if (!main.startsWith(artifactsRoot() + sep)) throw new Error('Ungültiger Pfad')
-  if (!existsSync(main)) throw new Error('Die Dateien dieser Version fehlen')
+  if (!main.startsWith(artifactsRoot() + sep)) throw new Error(t('Invalid path'))
+  if (!existsSync(main)) throw new Error(t('The files of this version are missing'))
   return { dir: dirname(main), main }
 }
 
@@ -131,14 +132,14 @@ function designHtml(a: Artifact, version: number): string {
   const sections = d.manifest.boards
     .map((b, i) => {
       const file = join(dir, 'boards', `${b.id}.html`)
-      const raw = existsSync(file) ? readFileSync(file, 'utf8') : '<!doctype html><p>Board fehlt</p>'
+      const raw = existsSync(file) ? readFileSync(file, 'utf8') : `<!doctype html><p>${esc(t('Board missing'))}</p>`
       const html = inlineHtml(raw, dirname(file), dir)
       return `<section class="board" id="board-${i + 1}" data-w="${b.width}" data-h="${b.height}"><h2>${esc(b.name)}${b.group ? ` <small>${esc(b.group)}</small>` : ''}</h2><div class="frame" style="aspect-ratio:${b.width}/${b.height};max-width:min(${b.width}px, calc((100vh - 140px) * ${b.width} / ${b.height}))"><iframe sandbox="allow-scripts" title="${esc(b.name)}" width="${b.width}" height="${b.height}" srcdoc="${esc(html)}"></iframe></div></section>`
     })
     .join('\n')
   const nav = d.manifest.boards.map((b, i) => `<a href="#board-${i + 1}">${esc(b.name)}</a>`).join('')
   return `<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="${getLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(a.title)}</title>
 <style>
 :root{color-scheme:light dark;--bg:#f4f4f2;--fg:#1d1d1b;--mute:#6b6b66;--line:#00000014}
@@ -155,7 +156,7 @@ main{padding:24px 20px 80px;display:flex;flex-direction:column;gap:40px;align-it
 body.slides .board{display:none}body.slides .board.on{display:flex}
 </style></head>
 <body class="${slides ? 'slides' : ''}">
-<header><h1>${esc(a.title)}</h1><nav>${nav}</nav><span class="hint">← → blättern</span></header>
+<header><h1>${esc(a.title)}</h1><nav>${nav}</nav><span class="hint">${esc(t('← → to browse'))}</span></header>
 <main>
 ${sections}
 </main>
@@ -174,7 +175,7 @@ addEventListener('resize',fit);show(0,false)
 
 function markdownSource(dir: string): string {
   const md = readdirSync(dir).find((f) => /\.(md|markdown)$/i.test(f) && lstatSync(join(dir, f)).isFile())
-  if (!md) throw new Error('Keine Markdown-Quelle vorhanden')
+  if (!md) throw new Error(t('No Markdown source available'))
   return readFileSync(join(dir, md), 'utf8')
 }
 
@@ -193,19 +194,19 @@ export function selfContainedHtml(artifactId: string, version?: number): string 
     const body = markdownToHtml(markdownSource(dir))
     return inlineHtml(markdownDocument(a.title, body), dir, dir)
   }
-  throw new Error('Für diese Art gibt es keine HTML-Datei')
+  throw new Error(t('There is no HTML file for this kind'))
 }
 
 function readme(a: Artifact, version: number, files: string[], extra: string): string {
-  const date = new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })
+  const date = new Date().toLocaleDateString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric' })
   return [
     `# ${a.title}`,
     '',
-    `Exportiert aus ${PRODUCT_NAME} am ${date}, Version ${version}.`,
+    t('Exported from {product} on {date}, version {version}.', { product: PRODUCT_NAME, date, version }),
     '',
     extra,
     '',
-    '## Inhalt',
+    `## ${t('Contents')}`,
     '',
     ...files.map((f) => `- ${f}`),
     ''
@@ -223,7 +224,7 @@ function walkFiles(dir: string): { rel: string; data: Buffer }[] {
       if (st.isDirectory()) walk(p)
       else if (st.isFile()) {
         total += st.size
-        if (total > MAX_TOTAL) throw new Error('Zu groß für den Export (über 200 MB)')
+        if (total > MAX_TOTAL) throw new Error(t('Too large to export (over 200 MB)'))
         out.push({ rel: relative(dir, p).split(sep).join('/'), data: readFileSync(p) })
       }
     }
@@ -248,13 +249,13 @@ function zipEntries(a: Artifact, version: number, base: string): { name: string;
   if (design) {
     entries.push({ name: `${base}/index.html`, data: Buffer.from(designHtml(a, version)) })
     names.add('index.html')
-    extra = 'index.html im Browser öffnen: alle Boards in einer Datei, mit den Pfeiltasten blättern. Die einzelnen Boards liegen in boards/, die Aufteilung steht in design.json.'
+    extra = t('Open index.html in a browser: all boards in one file, browse with the arrow keys. The individual boards are in boards/, the layout is in design.json.')
   } else if (a.kind === 'markdown') {
     entries.push({ name: `${base}/index.html`, data: Buffer.from(selfContainedHtml(a.id, version)) })
     names.add('index.html')
-    extra = 'index.html zeigt den Text fertig gesetzt, die .md-Datei ist der Quelltext.'
+    extra = t('index.html shows the typeset text; the .md file is the source.')
   } else {
-    extra = `${basename(main)} im Browser öffnen. Alle Dateien liegen daneben, die Seite braucht die App nicht.`
+    extra = t('Open {file} in a browser. All files are next to it; the page does not need the app.', { file: basename(main) })
   }
   entries.push({ name: `${base}/README.md`, data: Buffer.from(readme(a, version, [...names, 'README.md'].sort(), extra)) })
   return entries
@@ -263,7 +264,7 @@ function zipEntries(a: Artifact, version: number, base: string): { name: string;
 /** Dateiname des Projekt-ZIPs (für den Speichern-Dialog, bevor gepackt wird). */
 export function projectZipName(projectId: string): string {
   const project = getRepo().getProject(projectId)
-  if (!project) throw new Error('Projekt nicht gefunden')
+  if (!project) throw new Error(t('Project not found'))
   return `${designExportBase(project.name)}.zip`
 }
 
@@ -274,7 +275,7 @@ export function projectZipName(projectId: string): string {
 export function projectZip(projectId: string): { name: string; data: Buffer } {
   const repo = getRepo()
   const project = repo.getProject(projectId)
-  if (!project) throw new Error('Projekt nicht gefunden')
+  if (!project) throw new Error(t('Project not found'))
   const root = designExportBase(project.name)
   const entries: { name: string; data: Buffer }[] = []
   const used = new Set<string>(['readme.md'])
@@ -304,13 +305,13 @@ export function projectZip(projectId: string): { name: string; data: Buffer } {
     }
     used.add(dir.toLowerCase())
     total += part.reduce((n, e) => n + e.data.length, 0)
-    if (total > MAX_TOTAL) throw new Error('Das Projekt ist zu groß für ein ZIP (über 200 MB)')
+    if (total > MAX_TOTAL) throw new Error(t('The project is too large for a ZIP (over 200 MB)'))
     entries.push(...part)
     listed.push(`- ${dir}/ – ${a.title} (v${a.version})`)
   }
-  if (!listed.length && !links.length) throw new Error(missing.length ? 'Die Dateien der Artefakte dieses Projekts fehlen' : 'Das Projekt hat noch keine Artefakte')
-  const date = new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })
-  const readmeText = [`# ${project.name}`, '', `Alle Artefakte, exportiert aus ${PRODUCT_NAME} am ${date} (jeweils der aktuelle Stand).`, '', '## Artefakte', '', ...listed, ...(links.length ? ['', '## Links', '', ...links] : []), ...(missing.length ? ['', '## Fehlt', '', ...missing] : []), ''].join('\n')
+  if (!listed.length && !links.length) throw new Error(missing.length ? t("The files of this project's artifacts are missing") : t('The project has no artifacts yet'))
+  const date = new Date().toLocaleDateString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric' })
+  const readmeText = [`# ${project.name}`, '', t('All artifacts, exported from {product} on {date} (current state of each).', { product: PRODUCT_NAME, date }), '', `## ${t('Artifacts')}`, '', ...listed, ...(links.length ? ['', `## ${t('Links')}`, '', ...links] : []), ...(missing.length ? ['', `## ${t('Missing', undefined, 'readme')}`, '', ...missing] : []), ''].join('\n')
   entries.push({ name: `${root}/README.md`, data: Buffer.from(readmeText) })
   return { name: `${root}.zip`, data: buildZip(entries) }
 }
@@ -331,7 +332,7 @@ async function withPage<T>(a: Artifact, version: number, width: number, height: 
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.webContents.setAudioMuted(true)
-    const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error('Die Seite hat nicht rechtzeitig geladen')), 30_000)))
+    const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error(t('The page did not load in time'))), 30_000)))
     limit.catch(() => undefined)
     const loading = win.loadURL(`${ARTIFACT_SCHEME}://${encodeURIComponent(a.id)}/@v${version}/`)
     loading.catch(() => undefined)
@@ -375,7 +376,7 @@ async function designPngs(a: Artifact, version: number, scale: 1 | 2): Promise<B
       used.add(name)
       entries.push({ name: `${base}/${name}.png`, data: readFileSync(file) })
     }
-    if (!entries.length) throw new Error('Das Design hat keine Boards')
+    if (!entries.length) throw new Error(t('The design has no boards'))
     return buildZip(entries)
   } finally {
     rmSync(tmp, { recursive: true, force: true })
@@ -387,7 +388,7 @@ export async function writeDownload(artifactId: string, format: DownloadFormat, 
   const a = requireArtifact(artifactId)
   const v = versionOf(a, version)
   const design = !!designDirOf(a.kind, getVersionPath(a.id, v))
-  if (!downloadOptions(a.kind, design).some((o) => o.format === format)) throw new Error('Dieses Format gibt es für diese Art nicht')
+  if (!downloadOptions(a.kind, design).some((o) => o.format === format)) throw new Error(t('This format is not available for this kind'))
   mkdirSync(dirname(dest), { recursive: true })
   switch (format) {
     case 'html':
@@ -410,7 +411,7 @@ export async function writeDownload(artifactId: string, format: DownloadFormat, 
       writeFileSync(dest, markdownSource(versionFiles(a, v).dir)) // die Quelle selbst, ungekürzt
       break
     case 'original':
-      if (v !== a.version) throw new Error('Die Originaldatei gibt es nur von der aktuellen Version')
+      if (v !== a.version) throw new Error(t('The original file is only available for the current version'))
       exportArtifact(a.id, dest)
       break
   }
@@ -434,7 +435,7 @@ export function downloadFileName(artifactId: string, format: DownloadFormat, ver
 export function bestFormat(artifactId: string): DownloadFormat {
   const a = requireArtifact(artifactId)
   const opts = downloadOptions(a.kind, !!designDirOf(a.kind, a.path))
-  if (!opts.length) throw new Error('Links lassen sich nicht herunterladen')
+  if (!opts.length) throw new Error(t('Links cannot be downloaded'))
   return opts.some((o) => o.format === 'zip') ? 'zip' : opts[0].format
 }
 
@@ -442,8 +443,8 @@ export function bestFormat(artifactId: string): DownloadFormat {
 export async function downloadToProjectFolder(artifactId: string, format?: DownloadFormat, version?: number): Promise<string> {
   const a = requireArtifact(artifactId)
   const project = getRepo().getProject(a.projectId)
-  if (!project?.path) throw new Error('Das Projekt hat keinen Arbeitsordner')
-  if (!existsSync(project.path)) throw new Error('Der Projektordner ist nicht erreichbar')
+  if (!project?.path) throw new Error(t('The project has no working folder'))
+  if (!existsSync(project.path)) throw new Error(t('The project folder is not reachable'))
   const f = format ?? bestFormat(artifactId)
   const name = downloadFileName(artifactId, f, version)
   const dir = join(project.path, 'Exporte')
@@ -478,7 +479,7 @@ export async function askSavePath(title: string, defaultPath: string): Promise<s
 
 /** Datei aus einer Live-Seite speichern – immer über den Speichern-Dialog, nie still. */
 export async function savePageFile(filename: string, data: Uint8Array): Promise<string | null> {
-  const dest = await askSavePath('Datei aus der Seite speichern', filename)
+  const dest = await askSavePath(t('Save file from the page'), filename)
   if (!dest) return null
   writeFileSync(dest, data)
   return dest

@@ -1,5 +1,6 @@
-# CLA für Beiträge zum Sync-Server (siehe CLA.md und CONTRIBUTING.md). Andere Teile brauchen nur das DCO.
-# Unterschriften liegen auf dem Zweig cla-signatures, nicht auf main.
+# CLA for contributions to the sync server (see CLA.md and CONTRIBUTING.md). Other parts only need the DCO.
+# Signatures are stored on the cla-signatures branch, not on main. Signatures given earlier with the
+# German sentence stay valid: they are already recorded there.
 name: CLA
 
 on:
@@ -23,9 +24,9 @@ jobs:
       github.event_name == 'pull_request_target' ||
       (github.event.issue.pull_request &&
        (github.event.comment.body == 'recheck' ||
-        github.event.comment.body == 'Ich habe das CLA gelesen und stimme ihm zu.'))
+        github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'))
     steps:
-      - name: CLA prüfen
+      - name: Check CLA
         uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -34,12 +35,12 @@ jobs:
           path-to-document: https://github.com/m8rzel/alraune/blob/main/CLA.md
           branch: cla-signatures
           allowlist: m8rzel,dependabot[bot],github-actions[bot]
-          custom-pr-sign-comment: Ich habe das CLA gelesen und stimme ihm zu.
+          custom-pr-sign-comment: I have read the CLA Document and I hereby sign the CLA
           custom-notsigned-prcomment: >-
-            Danke für deinen Beitrag zum Sync-Server! Für Änderungen unter `server/` brauchen wir deine Zustimmung
-            zum [Contributor License Agreement](https://github.com/m8rzel/alraune/blob/main/CLA.md).
-            Antworte dazu mit genau diesem Kommentar:
-          custom-allsigned-prcomment: Alle Beteiligten haben dem CLA zugestimmt. Danke!
-          signed-commit-message: "CLA: $contributorName hat in #$pullRequestNo zugestimmt"
-          create-file-commit-message: "CLA: Datei für Zustimmungen angelegt"
+            Thank you for your contribution to the sync server! For changes under `server/` we need your agreement
+            to the [Contributor License Agreement](https://github.com/m8rzel/alraune/blob/main/CLA.md).
+            To agree, reply with exactly this comment:
+          custom-allsigned-prcomment: All contributors have signed the CLA. Thank you!
+          signed-commit-message: "CLA: $contributorName signed in #$pullRequestNo"
+          create-file-commit-message: "CLA: create signatures file"
           lock-pullrequest-aftermerge: false

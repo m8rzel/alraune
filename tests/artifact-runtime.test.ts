@@ -52,7 +52,7 @@ describe('Manifest', () => {
     ]
     for (const m of bad) expect(() => validateManifest(m), JSON.stringify(m)).toThrow(ManifestError)
     expect(() => parseManifestText('{kaputt')).toThrow(ManifestError)
-    expect(() => parseManifestText(' '.repeat(17 * 1024))).toThrow(/zu groß/)
+    expect(() => parseManifestText(' '.repeat(17 * 1024))).toThrow(/too large/)
   })
   it('liegt nur in einem eigenen Versionsordner', () => {
     expect(manifestPathFor('/d/artifacts/p/a/v3/index.html')).toBe('/d/artifacts/p/a/v3/alraune.json')
@@ -143,9 +143,9 @@ describe('artifact_declare', () => {
   it('prüft streng und nur für eigene HTML-Artefakte', () => {
     expect(() => declareArtifactForTool(scope(), artifactId, { capabilities: { mcp: { servers: [{ server: 'fake', tools: ['x'], url: 'https://evil' }] } } })).toThrow(ToolError)
     const other = getRepo().createProject({ name: 'Anderes', path: '/tmp' }).id
-    expect(() => declareArtifactForTool({ projectId: other, threadId: null }, artifactId, { capabilities: caps(['echo']) })).toThrow(/gibt es in diesem Projekt nicht/)
+    expect(() => declareArtifactForTool({ projectId: other, threadId: null }, artifactId, { capabilities: caps(['echo']) })).toThrow(/does not exist in this project/)
     const md = publishArtifact(scope(), { title: 'Notiz', markdown: '# x' })
-    expect(() => declareArtifactForTool(scope(), md.id, { capabilities: caps(['echo']) })).toThrow(/keine HTML-Seite/)
+    expect(() => declareArtifactForTool(scope(), md.id, { capabilities: caps(['echo']) })).toThrow(/is not an HTML page/)
   })
 })
 

@@ -1,6 +1,7 @@
 // Fertig-/Fehler-Hinweise eines Threads (Projekt-Chat, System-Mitteilung): ruhige Sätze ohne Fettdruck mitten im Satz.
 // Der Thread-Titel kommt oft aus einem Modell und kann Markdown enthalten („**Startseite** überarbeiten“) – hier wird
 // er zu reinem Text und steht in Anführungszeichen.
+import { t as tr } from './i18n'
 
 /** Markdown aus einer Zeile entfernen (Fett, kursiv, Code, Links, Überschrift-/Zitat-Zeichen), Leerraum zusammenziehen */
 export function plainInline(text: string): string {
@@ -30,17 +31,18 @@ export function displayTitle(title: string): string {
 
 /** Kopfzeile der Fertig-Meldung: „Startseite überarbeiten“ ist fertig. */
 export function finishedHead(title: string): string {
-  return `„${plainTitle(title)}“ ist fertig.`
+  return tr('“{title}” is done.', { title: plainTitle(title) })
 }
 
 /** Kopf der Fehler-Meldung (der Grund folgt nach dem Doppelpunkt) */
 export function failedHead(title: string): string {
-  return `„${plainTitle(title)}“ ist fehlgeschlagen:`
+  return tr('“{title}” failed:', { title: plainTitle(title) })
 }
 
 // Alte Meldungen (vor dieser Änderung gespeichert): **Titel** ist fertig. / **Titel** ist fehlgeschlagen:
 const LEGACY_HEAD = /^\*\*(.+?)\*\* ist (fertig\.|fehlgeschlagen:)/
-const HEAD = /^(?:\*\*.+?\*\*|„[^\n]*?“) ist fertig\.\s*/
+// German („…“ ist fertig.) and English (“…” is done.) heads
+const HEAD = /^(?:\*\*.+?\*\*|„[^\n]*?“|“[^\n]*?”) (?:ist fertig|is done)\.\s*/
 
 /** Text einer Fertig-Meldung ohne die Kopfzeile (alte und neue Form) */
 export function stripFinishedHead(content: string): string {

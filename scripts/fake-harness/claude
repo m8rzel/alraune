@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Ersatz-Harness für Test-Instanzen (LEITSTAND_FAKE_HARNESS_DIR=<dieser Ordner>): spricht das stream-json-Format von
-// Claude Code, ruft aber kein Modell und keinen Dienst auf. Antwortet auf den ersten Auftrag mit einem festen Text.
+// Fake harness for test instances (LEITSTAND_FAKE_HARNESS_DIR=<this folder>): speaks the stream-json format of
+// Claude Code, but calls no model and no service. Answers the first task with a fixed text.
 const args = process.argv.slice(2)
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 if (args[0] === '--version') {
@@ -11,7 +11,7 @@ if (args[0] === 'auth') {
   process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: 'none' }) + '\n')
   process.exit(0)
 }
-// FAKE_HARNESS_OLD_CLI=1: ältere CLI, die den Eingabestrom nicht kennt – lehnt --replay-user-messages ab wie Commander
+// FAKE_HARNESS_OLD_CLI=1: older CLI without the input stream – rejects --replay-user-messages like Commander
 if (process.env.FAKE_HARNESS_OLD_CLI === '1' && args.includes('--replay-user-messages')) {
   process.stderr.write("error: unknown option '--replay-user-messages'\n")
   process.exit(1)
@@ -19,10 +19,10 @@ if (process.env.FAKE_HARNESS_OLD_CLI === '1' && args.includes('--replay-user-mes
 const session = 'ersatz-' + process.pid
 let buf = ''
 let done = false
-// Thread-Läufe (mit --replay-user-messages) laufen über den Eingabestrom; vorgewärmte Koordinator-Läufe schicken nur eine
-// Zeile und gehen wie bisher über answer() (Szenen coordinator-route und <ereignisse>)
+// Thread runs (with --replay-user-messages) go through the input stream; pre-warmed coordinator runs send only one
+// line and go through answer() as before (scenarios coordinator-route and <ereignisse>)
 const streamInput = args.includes('--input-format') && args[args.indexOf('--input-format') + 1] === 'stream-json' && args.includes('--replay-user-messages')
-// FAKE_HARNESS_NO_ACK=1: ältere CLI ohne Rückmeldung (kein Replay, keine user_message_uuids)
+// FAKE_HARNESS_NO_ACK=1: older CLI without acknowledgement (no replay, no user_message_uuids)
 const noAck = process.env.FAKE_HARNESS_NO_ACK === '1'
 const replay = args.includes('--replay-user-messages') && !noAck
 function answer(raw) {
@@ -34,13 +34,13 @@ function answer(raw) {
     const c = j?.message?.content
     prompt = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => x.text ?? '').join(' ') : prompt
   } catch {
-    /* Klartext-Auftrag */
+    /* plain-text task */
   }
   out({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: session, tools: [], model: 'ersatz' })
   if (process.env.FAKE_HARNESS_SCENARIO === 'mcp-image') return mcpImageScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'browser-tour') return browserTourScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'coordinator-route' && coordinatorSpec()) return coordinatorRouteScenario(prompt)
-  // Eigene Rückmeldung des Koordinators (auto-reply.ts): kurze Meldung aus der ersten Ereigniszeile
+  // The coordinator's own acknowledgement (auto-reply.ts): short message from the first event line
   const event = /<ereignisse>\n- ([^\n]+)/.exec(prompt)
   const text = event
     ? `Ersatz-Harness (Kurzmeldung): ${event[1].slice(0, 160)}`
@@ -51,12 +51,12 @@ function answer(raw) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Eingabestrom (`--input-format stream-json`), wie Claude Code laut Agent-SDK-Doku: jede Zeile ist eine Nutzer-Nachricht.
-// Mit --replay-user-messages wird jede gelesene Nachricht sofort zurückgegeben (isReplay, uuid). Szene „steps“
-// (FAKE_HARNESS_SCENARIO=steps): je Zug FAKE_HARNESS_STEPS Werkzeugschritte (Standard 3) à FAKE_HARNESS_STEP_MS (Standard
-// 1500 ms), Antwort nach FAKE_HARNESS_ANSWER_MS (Standard 0). Nachrichten, die während eines Schritts kommen, liest der Zug nach dem Schritt (wie die echte CLI) und
-// beantwortet sie mit; das result nennt sie in user_message_uuids. Kommt eine erst nach dem Zug, beginnt ein neuer Zug.
-// stdin zu und nichts mehr offen → Ende mit Code 0.
+// Input stream (`--input-format stream-json`), as in Claude Code per the Agent SDK docs: each line is a user message.
+// With --replay-user-messages every message read is echoed back immediately (isReplay, uuid). Scenario "steps"
+// (FAKE_HARNESS_SCENARIO=steps): per turn FAKE_HARNESS_STEPS tool steps (default 3) of FAKE_HARNESS_STEP_MS each (default
+// 1500 ms), answer after FAKE_HARNESS_ANSWER_MS (default 0). Messages arriving during a step are read by the turn after the step (like the real CLI) and
+// answered along with it; the result lists them in user_message_uuids. If one arrives only after the turn, a new turn starts.
+// stdin closed and nothing pending → exit with code 0.
 const inbox = []
 let eof = false
 let busy = false
@@ -106,7 +106,7 @@ async function runTurns() {
       out({ type: 'assistant', message: { id: `msg_ersatz_${turnNo}_${i}`, role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command: `sleep ${stepMs / 1000}`, description: `Schritt ${i} von ${steps}` } }] }, parent_tool_use_id: null, session_id: session })
       await sleep(stepMs)
       out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `Schritt ${i} fertig` }] }, parent_tool_use_id: null, session_id: session })
-      // Nach dem Werkzeugschritt: inzwischen gelesene Nachrichten gehören zu diesem Zug
+      // After the tool step: messages read in the meantime belong to this turn
       const more = inbox.splice(0)
       if (more.length) {
         batch.push(...more)
@@ -115,7 +115,7 @@ async function runTurns() {
         out({ type: 'assistant', message: { id: `msg_ersatz_${turnNo}_${i}_n`, role: 'assistant', content: [{ type: 'text', text: t }] }, parent_tool_use_id: null, session_id: session })
       }
     }
-    // FAKE_HARNESS_ANSWER_MS: Antwort nach dem letzten Schritt verzögern (was jetzt kommt, wird ein eigener Zug)
+    // FAKE_HARNESS_ANSWER_MS: delay the answer after the last step (anything arriving now becomes its own turn)
     if (Number(process.env.FAKE_HARNESS_ANSWER_MS ?? 0) > 0) await sleep(Number(process.env.FAKE_HARNESS_ANSWER_MS))
     const text = `Ersatz-Harness: Zug ${turnNo} fertig (${batch.map(textOf).join(' | ').replace(/\s+/g, ' ').slice(-120)})`
     out({ type: 'assistant', message: { id: `msg_ersatz_${turnNo}`, role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
@@ -127,10 +127,10 @@ async function runTurns() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Szene „mcp-image“ (FAKE_HARNESS_SCENARIO=mcp-image): ruft das Werkzeug „screenshot“ eines MCP-Servers auf und gibt
-// tool_use + tool_result mit image-Block aus – so wie Claude Code MCP-Bilder im stream-json weiterreicht. Der Server
-// kommt aus der --mcp-config, die die App übergibt (Name FAKE_HARNESS_MCP_SERVER, sonst „test“; http über Alraunes
-// Connector-Brücke oder stdio). Ohne passenden Server: fest erzeugtes Testbild.
+// Scenario "mcp-image" (FAKE_HARNESS_SCENARIO=mcp-image): calls the "screenshot" tool of an MCP server and outputs
+// tool_use + tool_result with an image block – the way Claude Code passes MCP images through in stream-json. The server
+// comes from the --mcp-config the app passes (name FAKE_HARNESS_MCP_SERVER, otherwise "test"; http via Alraune's
+// connector bridge or stdio). Without a matching server: a fixed generated test image.
 const { join, dirname } = process.getBuiltinModule('node:path')
 const { readFileSync } = process.getBuiltinModule('node:fs')
 const { spawn } = process.getBuiltinModule('node:child_process')
@@ -163,7 +163,7 @@ async function callHttp(spec, tool) {
     const text = await res.text()
     if (notify) return null
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`)
-    // JSON oder SSE (letzte data-Zeile mit Antwort)
+    // JSON or SSE (last data line with the answer)
     const msgs = (res.headers.get('content-type') ?? '').includes('event-stream')
       ? text.split('\n').filter((l) => l.startsWith('data:')).map((l) => JSON.parse(l.slice(5)))
       : [JSON.parse(text)]
@@ -212,7 +212,7 @@ async function mcpImageScenario(prompt, stream = false) {
   try {
     if (!found) throw new Error('kein MCP-Server „' + server + '“ in --mcp-config')
     const r = found.spec.url ? await callHttp(found.spec, 'screenshot') : await callStdio(found.spec, 'screenshot')
-    // MCP-Format → Claude-Format (so gibt Claude Code MCP-Bilder im stream-json aus)
+    // MCP format → Claude format (this is how Claude Code outputs MCP images in stream-json)
     content = (r.content ?? []).map((c) => (c.type === 'image' ? { type: 'image', source: { type: 'base64', media_type: c.mimeType, data: c.data } } : c))
     source = `vom MCP-Server „${server}“`
   } catch (err) {
@@ -228,9 +228,9 @@ async function mcpImageScenario(prompt, stream = false) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Szene „coordinator-route“ (FAKE_HARNESS_SCENARIO=coordinator-route): als Koordinator (Leitstand-MCP mit role=coordinator)
-// liest die Ersatz-Harness Zeilen „Neu: <Titel>“ und „An <Titel>: <Text>“ aus der Nachricht des Nutzers und ruft dafür
-// thread_start bzw. thread_message auf – jeweils mit user_words. Threads (ohne role=coordinator) antworten wie sonst.
+// Scenario "coordinator-route" (FAKE_HARNESS_SCENARIO=coordinator-route): as coordinator (Leitstand MCP with role=coordinator)
+// the fake harness reads lines "Neu: <Titel>" and "An <Titel>: <Text>" from the user's message and calls
+// thread_start or thread_message for them – each with user_words. Threads (without role=coordinator) answer as usual.
 function coordinatorSpec() {
   const i = args.indexOf('--mcp-config')
   if (i < 0 || !args[i + 1]) return null
@@ -295,7 +295,7 @@ async function coordinatorRouteScenario(prompt) {
       done.push(`an „${an[1]}“`)
     }
   }
-  // Hinweise aus dem Zug sichtbar machen (prüft, dass direkte Thread-Nachrichten beim Koordinator ankommen)
+  // Surface notes from the turn (checks that direct thread messages reach the coordinator)
   const hint = /Der Nutzer hat direkt im Thread geschrieben: („[^“]*“)/.exec(prompt)
   const text = (done.length ? `Ersatz-Koordinator: ${done.join(', ')}.` : 'Ersatz-Koordinator: nichts weiterzugeben.') + (hint ? ` Hinweis gesehen: direkt im Thread ${hint[1]}.` : '')
   out({ type: 'assistant', message: { id: 'msg_r_end', role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
@@ -324,10 +324,10 @@ if (streamInput) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Szene „browser-tour“ (FAKE_HARNESS_SCENARIO=browser-tour): fährt mit den Browser-Werkzeugen des Leitstand-MCP eine
-// feste Runde über die Adresse aus der Zeile „Tour: <url>“ – öffnen, lesen, ins Feld „Suche“ tippen, auf „Weiter“
-// klicken, Bildschirmfoto. Pause je Schritt FAKE_HARNESS_TOUR_MS (Standard 2500), damit man zuschauen kann.
-// Ruft kein Modell auf; nur für Prüfläufe in einer Test-Instanz.
+// Scenario "browser-tour" (FAKE_HARNESS_SCENARIO=browser-tour): uses the Leitstand MCP browser tools for a
+// fixed round over the address from the line "Tour: <url>" – open, read, type into the "Suche" field, click "Weiter",
+// take a screenshot. Pause per step FAKE_HARNESS_TOUR_MS (default 2500) so you can watch.
+// Calls no model; only for verification runs in a test instance.
 function leitstandSpec() {
   const i = args.indexOf('--mcp-config')
   if (i < 0 || !args[i + 1]) return null

@@ -3,14 +3,15 @@
 import type { DesignNote, NoteColor } from './api/hub'
 
 /** Hintergrund, Rand und Schrift je Farbe – hell; in dunkel mischt die Leinwand mit dem Hintergrund (noteColorCss). */
+/** label: English, shown with t(label). */
 export const NOTE_PALETTE: Record<NoteColor, { bg: string; border: string; label: string }> = {
-  yellow: { bg: '#fff1a8', border: '#e8c84a', label: 'Gelb' },
+  yellow: { bg: '#fff1a8', border: '#e8c84a', label: 'Yellow' },
   orange: { bg: '#ffd8a8', border: '#f0a04b', label: 'Orange' },
-  green: { bg: '#c9efc4', border: '#6cc062', label: 'Grün' },
-  blue: { bg: '#cfe3ff', border: '#6fa2ef', label: 'Blau' },
-  purple: { bg: '#e2d6ff', border: '#9d84e8', label: 'Lila' },
-  pink: { bg: '#ffd3e6', border: '#ec7fae', label: 'Rosa' },
-  gray: { bg: '#e6e6ea', border: '#a8a8b3', label: 'Grau' }
+  green: { bg: '#c9efc4', border: '#6cc062', label: 'Green' },
+  blue: { bg: '#cfe3ff', border: '#6fa2ef', label: 'Blue' },
+  purple: { bg: '#e2d6ff', border: '#9d84e8', label: 'Purple' },
+  pink: { bg: '#ffd3e6', border: '#ec7fae', label: 'Pink' },
+  gray: { bg: '#e6e6ea', border: '#a8a8b3', label: 'Gray' }
 }
 
 export const NOTE_DEFAULT = { width: 240, height: 140 } as const

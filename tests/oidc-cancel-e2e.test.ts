@@ -97,7 +97,7 @@ describe.skipIf(!existsSync(SERVER))('Firmenkonto-Anmeldung abbrechen (echter Se
     await e.oidcCancel()
     const r = await fetch(url, { redirect: 'manual' })
     expect(r.status).toBe(400)
-    expect(await r.text()).toMatch(/abgelaufen oder unbekannt/)
+    expect(await r.text()).toMatch(/expired or is unknown/)
     await expect(e.oidcPoll()).rejects.toThrow(/Keine Anmeldung/)
     // zweimal abbrechen schadet nicht
     await e.oidcCancel()

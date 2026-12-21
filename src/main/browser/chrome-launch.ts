@@ -64,14 +64,14 @@ export function launchedChromeCount(): number {
 /** Meldung, wenn „Mein Chrome“ keine Verbindung bekommt. */
 export function userChromeHelp(reason: 'no-port' | 'refused' | 'timeout'): string {
   const steps =
-    `So geht es: In Chrome die Adresse ${CHROME_INSPECT_URL} öffnen und „Remote debugging“ einschalten ` +
-    '(Chrome 144 oder neuer). Beim ersten Zugriff fragt Chrome, ob die Verbindung erlaubt ist – dort zustimmen. ' +
-    `Alternativ in den Einstellungen unter Rechte › Browser für Tests „Eingebaut“ oder „Chrome mit ${PRODUCT_NAME}-Profil“ wählen.`
+    `How to fix it: open ${CHROME_INSPECT_URL} in Chrome and turn on "Remote debugging" ` +
+    '(Chrome 144 or newer). On first access Chrome asks whether the connection is allowed; allow it there. ' +
+    `Alternatively choose "Built-in" or "Chrome with ${PRODUCT_NAME} profile" in Settings under Permissions › Browser for tests.`
   if (reason === 'timeout')
-    return `Chrome hat die Verbindung nicht freigegeben (keine Zustimmung im Chrome-Dialog innerhalb der Wartezeit). ${steps} Nicht selbst erneut versuchen, sondern den Nutzer bitten.`
+    return `Chrome did not allow the connection (no consent in the Chrome dialog within the waiting time). ${steps} Do not retry on your own; ask the user instead.`
   if (reason === 'refused')
-    return `Keine Verbindung zu deinem Chrome: Chrome läuft nicht oder die Fernsteuerung ist aus bzw. wurde abgelehnt. ${steps} Nicht selbst erneut versuchen, sondern den Nutzer bitten.`
-  return `Keine Verbindung zu deinem Chrome: Chrome läuft nicht oder „Remote debugging“ ist nicht eingeschaltet. ${steps} Nicht selbst erneut versuchen, sondern den Nutzer bitten.`
+    return `No connection to the user's Chrome: Chrome is not running, or remote control is off or was refused. ${steps} Do not retry on your own; ask the user instead.`
+  return `No connection to the user's Chrome: Chrome is not running or "Remote debugging" is not turned on. ${steps} Do not retry on your own; ask the user instead.`
 }
 
 /** Startargumente für das Test-Chrome mit eigenem Profil (ohne --use-mock-keychain, siehe chrome-for-testing.ts). */
@@ -113,11 +113,11 @@ export async function launchProfileChrome(chromePath: string, profileDir: string
     proc.once('exit', () =>
       reject(
         new Error(
-          `Chrome mit dem ${PRODUCT_NAME}-Profil hat sich gleich wieder beendet. Meist läuft es schon in einem anderen Fenster ohne Verbindung zu ${PRODUCT_NAME} – dieses Chrome-Fenster schließen und erneut versuchen.`
+          `Chrome with the ${PRODUCT_NAME} profile quit right away. Usually it is already running in another window without a connection to ${PRODUCT_NAME}; close that Chrome window and try again.`
         )
       )
     )
-    proc.once('error', (err) => reject(new Error(`Chrome ließ sich nicht starten: ${err.message}`)))
+    proc.once('error', (err) => reject(new Error(`Chrome could not be started: ${err.message}`)))
   })
   try {
     await Promise.race([conn.send('Browser.getVersion', {}, undefined, timeoutMs), exited])

@@ -11,7 +11,7 @@ const dialog = readFileSync(join(SRC, 'components', 'project', 'ProjectSettingsD
 
 describe('Projekteinstellungen', () => {
   it('Navigation wie in Claude: drei Gruppen, acht Bereiche', () => {
-    for (const label of ['Allgemein', 'Benachrichtigungen', 'Gedächtnis', 'Routing', 'Umgebung', 'Werkzeuge', 'Nutzung', 'Erweitert']) expect(dialog).toContain(`label: '${label}'`)
+    for (const label of ['General', 'Notifications', 'Memory', 'Routing', 'Environment', 'Tools', 'Usage', 'Advanced']) expect(dialog).toContain(`label: '${label}'`)
     expect(dialog).toMatch(/width=\{810\} height=\{675\}/)
   })
 

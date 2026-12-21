@@ -10,7 +10,7 @@ export class ConfigSyntaxError extends Error {
     readonly line: number,
     readonly column: number
   ) {
-    super(`Syntaxfehler in Zeile ${line}, Spalte ${column}`)
+    super(`Syntax error in line ${line}, column ${column}`)
   }
 }
 
@@ -44,12 +44,12 @@ export function parseTomlLite(src: string): Tbl {
     ws()
     if (src[i] === '#') while (i < n && src[i] !== '\n') i++
     if (src[i] === '\r') i++
-    if (i < n && src[i] !== '\n') throw err('Zeilenende erwartet')
+    if (i < n && src[i] !== '\n') throw err('End of line expected')
     i++
   }
   const bareKey = () => {
     const m = /^[A-Za-z0-9_-]+/.exec(src.slice(i, i + 200))
-    if (!m) throw err('Schlüssel erwartet')
+    if (!m) throw err('Key expected')
     i += m[0].length
     return m[0]
   }
@@ -57,7 +57,7 @@ export function parseTomlLite(src: string): Tbl {
     // i zeigt hinter das öffnende "
     let out = ''
     while (i < n && src[i] !== '"') {
-      if (src[i] === '\n') throw err('Zeilenumbruch in Text')
+      if (src[i] === '\n') throw err('Line break in string')
       if (src[i] === '\\') {
         const c = src[i + 1]
         const map: Record<string, string> = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', b: '\b', f: '\f' }
@@ -68,7 +68,7 @@ export function parseTomlLite(src: string): Tbl {
           const len = c === 'u' ? 4 : 8
           out += String.fromCodePoint(parseInt(src.slice(i + 2, i + 2 + len), 16))
           i += 2 + len
-        } else throw err('Unbekanntes Escape')
+        } else throw err('Unknown escape')
       } else out += src[i++]
     }
     i++
@@ -121,7 +121,7 @@ export function parseTomlLite(src: string): Tbl {
     }
     if (c === "'") {
       const e = src.indexOf("'", i + 1)
-      if (e < 0) throw err('Text nicht beendet')
+      if (e < 0) throw err('Unterminated string')
       const v = src.slice(i + 1, e)
       i = e + 1
       return v
@@ -138,7 +138,7 @@ export function parseTomlLite(src: string): Tbl {
         arr.push(value())
         wsNl()
         if (src[i] === ',') i++
-        else if (src[i] !== ']') throw err('„,“ oder „]“ erwartet')
+        else if (src[i] !== ']') throw err('expected "," or "]"')
       }
     }
     if (c === '{') {
@@ -153,7 +153,7 @@ export function parseTomlLite(src: string): Tbl {
         ws()
         const kp = keyPath()
         ws()
-        if (src[i] !== '=') throw err('„=“ erwartet')
+        if (src[i] !== '=') throw err('expected "="')
         i++
         ws()
         setPath(t, kp, value())
@@ -162,26 +162,26 @@ export function parseTomlLite(src: string): Tbl {
         else if (src[i] === '}') {
           i++
           return t
-        } else throw err('„,“ oder „}“ erwartet')
+        } else throw err('expected "," or "}"')
       }
     }
     const m = /^[^\s,\]}#]+/.exec(src.slice(i, i + 100))
-    if (!m) throw err('Wert erwartet')
+    if (!m) throw err('Value expected')
     const w = m[0]
-    if (!/^(true|false|[+-]?\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?|0x[0-9a-fA-F_]+|\d{4}-\d{2}-\d{2}.*)$/.test(w)) throw err('Unbekannter Wert') // Position = Wertanfang
+    if (!/^(true|false|[+-]?\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?|0x[0-9a-fA-F_]+|\d{4}-\d{2}-\d{2}.*)$/.test(w)) throw err('Unknown value') // Position = Wertanfang
     i += w.length
     if (w === 'true') return true
     if (w === 'false') return false
     if (/^[+-]?(\d[\d_]*)(\.\d[\d_]*)?([eE][+-]?\d+)?$/.test(w)) return Number(w.replace(/_/g, ''))
     if (/^0x[0-9a-fA-F_]+$/.test(w)) return parseInt(w.slice(2).replace(/_/g, ''), 16)
     if (/^\d{4}-\d{2}-\d{2}/.test(w)) return w
-    throw err('Unbekannter Wert')
+    throw err('Unknown value')
   }
   function setPath(t: Tbl, kp: string[], v: unknown): void {
     let o = t
     for (const k of kp.slice(0, -1)) {
       if (o[k] === undefined) o[k] = {}
-      if (typeof o[k] !== 'object' || Array.isArray(o[k])) throw err(`„${k}“ ist keine Tabelle`)
+      if (typeof o[k] !== 'object' || Array.isArray(o[k])) throw err(`"${k}" is not a table`)
       o = o[k] as Tbl
     }
     o[kp[kp.length - 1]] = v
@@ -214,7 +214,7 @@ export function parseTomlLite(src: string): Tbl {
       ws()
       const kp = keyPath()
       ws()
-      if (!src.startsWith(arrayOf ? ']]' : ']', i)) throw err('„]“ erwartet')
+      if (!src.startsWith(arrayOf ? ']]' : ']', i)) throw err('expected "]"')
       i += arrayOf ? 2 : 1
       cur = table(kp, arrayOf)
       eol()
@@ -222,7 +222,7 @@ export function parseTomlLite(src: string): Tbl {
     }
     const kp = keyPath()
     ws()
-    if (src[i] !== '=') throw err('„=“ erwartet')
+    if (src[i] !== '=') throw err('expected "="')
     i++
     ws()
     setPath(cur, kp, value())

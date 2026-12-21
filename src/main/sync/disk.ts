@@ -4,8 +4,11 @@
 // scheitern Schreibzugriffe des Abgleichs mit ENOSPC – steht in der Datei ein Pfad, nur darunter. So lässt sich „Platte
 // fast voll“ nachstellen, ohne eine Platte zu füllen; Datei löschen = Platz wieder frei.
 import { existsSync, readFileSync } from 'node:fs'
+import { t } from '@shared/i18n'
 
-export const NO_SPACE_MESSAGE = 'Auf dem Gerät ist kein Platz mehr – bitte Speicher freigeben; der Abgleich geht danach von selbst weiter'
+export function noSpaceMessage(): string {
+  return t('There is no space left on this device – please free up storage; syncing will then continue on its own')
+}
 
 /** Fehler „kein Platz“: Dateisystem (ENOSPC, EDQUOT) oder SQLite (Datenbank bzw. Platte voll) */
 export function isNoSpace(e: unknown): boolean {

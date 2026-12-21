@@ -12,6 +12,7 @@ import { newId, nowIso } from '../db/db'
 import { getDispatcher } from './dispatch'
 import { emitUi } from '../bus'
 import { PRODUCT_NAME } from '@shared/brand'
+import { localeTag, t } from '@shared/i18n'
 
 type Row = Record<string, any>
 const db = () => getRepo().db
@@ -28,7 +29,7 @@ export interface ScheduleRule {
 
 export function parseTime(time: string): { h: number; m: number } {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time.trim())
-  if (!m) throw new Error('Uhrzeit bitte als HH:MM angeben, z. B. 07:30')
+  if (!m) throw new Error(t('Please enter the time as HH:MM, e.g. 07:30'))
   return { h: Number(m[1]), m: Number(m[2]) }
 }
 
@@ -53,23 +54,23 @@ export function computeNextRun(rule: ScheduleRule, after: Date): Date | null {
 }
 
 export function validateSchedule(input: ScheduleInput): void {
-  if (!input.projectId) throw new Error('Projekt fehlt')
-  if (!input.title?.trim()) throw new Error('Titel fehlt')
-  if (!input.prompt?.trim()) throw new Error('Auftrag fehlt')
-  if (input.frequency !== 'daily' && input.frequency !== 'weekly' && input.frequency !== 'interval') throw new Error('Häufigkeit muss täglich, wöchentlich oder alle N Minuten sein')
-  if (input.mode !== 'coordinator' && input.mode !== 'thread' && input.mode !== 'followup') throw new Error('Unbekannte Art der Ausführung')
-  if (input.mode === 'followup' && !input.targetThreadId) throw new Error('Thread für die Nachricht fehlt')
+  if (!input.projectId) throw new Error(t('Project missing'))
+  if (!input.title?.trim()) throw new Error(t('Title missing'))
+  if (!input.prompt?.trim()) throw new Error(t('Task missing'))
+  if (input.frequency !== 'daily' && input.frequency !== 'weekly' && input.frequency !== 'interval') throw new Error(t('Frequency must be daily, weekly or every N minutes'))
+  if (input.mode !== 'coordinator' && input.mode !== 'thread' && input.mode !== 'followup') throw new Error(t('Unknown kind of run'))
+  if (input.mode === 'followup' && !input.targetThreadId) throw new Error(t('Thread for the message missing'))
   if (input.frequency === 'interval') {
     const n = input.intervalMinutes
-    if (typeof n !== 'number' || !Number.isInteger(n)) throw new Error('Abstand bitte in ganzen Minuten angeben')
-    if (n < SCHEDULE_MIN_INTERVAL_MINUTES) throw new Error(`Abstand mindestens ${SCHEDULE_MIN_INTERVAL_MINUTES} Minuten`)
-    if (n > 7 * 24 * 60) throw new Error('Abstand höchstens 7 Tage (10080 Minuten); sonst täglich oder wöchentlich wählen')
+    if (typeof n !== 'number' || !Number.isInteger(n)) throw new Error(t('Please give the interval in whole minutes'))
+    if (n < SCHEDULE_MIN_INTERVAL_MINUTES) throw new Error(t('Interval at least {min} minutes', { min: SCHEDULE_MIN_INTERVAL_MINUTES }))
+    if (n > 7 * 24 * 60) throw new Error(t('Interval at most 7 days (10080 minutes); otherwise choose daily or weekly'))
   } else parseTime(input.time)
   if (input.frequency === 'weekly') {
-    if (!input.weekdays?.length) throw new Error('Mindestens einen Wochentag wählen')
-    if (input.weekdays.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw new Error('Ungültiger Wochentag')
+    if (!input.weekdays?.length) throw new Error(t('Choose at least one weekday'))
+    if (input.weekdays.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw new Error(t('Invalid weekday'))
   }
-  if (input.harness && !HARNESS_IDS.includes(input.harness)) throw new Error('Unbekannte Harness')
+  if (input.harness && !HARNESS_IDS.includes(input.harness)) throw new Error(t('Unknown harness'))
 }
 
 // ---------- Speicher ----------
@@ -101,7 +102,7 @@ const mapTask = (r: Row): ScheduledTask => ({
 
 export function getSchedule(id: string): ScheduledTask {
   const r = db().prepare('SELECT * FROM hub_schedules WHERE id = ?').get(id) as Row | undefined
-  if (!r) throw new Error('Geplante Aufgabe nicht gefunden')
+  if (!r) throw new Error(t('Scheduled task not found'))
   return mapTask(r)
 }
 
@@ -115,11 +116,11 @@ export function listSchedules(projectId?: string | null): ScheduledTask[] {
 export function saveSchedule(input: ScheduleInput, now = new Date(), createdBy: string | null = null): ScheduledTask {
   validateSchedule(input)
   const repo = getRepo()
-  if (!repo.getProject(input.projectId)) throw new Error('Projekt nicht gefunden')
+  if (!repo.getProject(input.projectId)) throw new Error(t('Project not found'))
   const targetThreadId = input.mode === 'followup' ? input.targetThreadId! : null
   if (targetThreadId) {
-    const t = repo.getThread(targetThreadId)
-    if (!t || t.projectId !== input.projectId) throw new Error('Thread für die Nachricht nicht gefunden')
+    const th = repo.getThread(targetThreadId)
+    if (!th || th.projectId !== input.projectId) throw new Error(t('Thread for the message not found'))
   }
   const weekdays = input.frequency === 'weekly' ? [...new Set(input.weekdays)].sort() : []
   const intervalMinutes = input.frequency === 'interval' ? input.intervalMinutes! : null
@@ -169,43 +170,43 @@ export function deleteSchedule(id: string): void {
 // ---------- Ausführung ----------
 
 function dateLabel(d: Date): string {
-  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.`
+  return d.toLocaleDateString(localeTag(), { day: '2-digit', month: '2-digit' })
 }
 
 /** Text, den ein Thread bei mode=followup je Lauf bekommt. */
-export function scheduleMessage(t: Pick<ScheduledTask, 'title' | 'prompt'>): string {
-  return `Geplante Aufgabe „${t.title}“ (wiederkehrend, von ${PRODUCT_NAME} ausgelöst): ${t.prompt}`
+export function scheduleMessage(task: Pick<ScheduledTask, 'title' | 'prompt'>): string {
+  return t('Scheduled task “{title}” (recurring, triggered by {product}): {prompt}', { title: task.title, product: PRODUCT_NAME, prompt: task.prompt })
 }
 
-async function execute(t: ScheduledTask, now: Date): Promise<void> {
+async function execute(task: ScheduledTask, now: Date): Promise<void> {
   try {
-    if (t.mode === 'coordinator') {
-      await getDispatcher().sendChat(t.projectId, `Geplante Aufgabe „${t.title}“: ${t.prompt}`)
-      db().prepare("UPDATE hub_schedules SET last_status = 'ok', last_error = NULL WHERE id = ?").run(t.id)
-    } else if (t.mode === 'followup') {
-      if (!t.targetThreadId) throw new Error('Kein Thread hinterlegt')
-      await getDispatcher().sendToThread(t.targetThreadId, scheduleMessage(t), { from: 'schedule' })
-      db().prepare("UPDATE hub_schedules SET last_status = 'ok', last_error = NULL, last_thread_id = ? WHERE id = ?").run(t.targetThreadId, t.id)
+    if (task.mode === 'coordinator') {
+      await getDispatcher().sendChat(task.projectId, t('Scheduled task “{title}”: {prompt}', { title: task.title, prompt: task.prompt }))
+      db().prepare("UPDATE hub_schedules SET last_status = 'ok', last_error = NULL WHERE id = ?").run(task.id)
+    } else if (task.mode === 'followup') {
+      if (!task.targetThreadId) throw new Error(t('No thread set'))
+      await getDispatcher().sendToThread(task.targetThreadId, scheduleMessage(task), { from: 'schedule' })
+      db().prepare("UPDATE hub_schedules SET last_status = 'ok', last_error = NULL, last_thread_id = ? WHERE id = ?").run(task.targetThreadId, task.id)
     } else {
       const thread = await getDispatcher().startThread({
-        projectId: t.projectId,
-        title: `${t.title} · ${dateLabel(now)}`,
-        prompt: t.prompt,
-        harness: t.harness ?? undefined,
-        model: t.model ?? undefined
+        projectId: task.projectId,
+        title: `${task.title} · ${dateLabel(now)}`,
+        prompt: task.prompt,
+        harness: task.harness ?? undefined,
+        model: task.model ?? undefined
       })
-      db().prepare("UPDATE hub_schedules SET last_status = 'ok', last_error = NULL, last_thread_id = ? WHERE id = ?").run(thread.id, t.id)
+      db().prepare("UPDATE hub_schedules SET last_status = 'ok', last_error = NULL, last_thread_id = ? WHERE id = ?").run(thread.id, task.id)
     }
-    getRepo().addEvent('schedule.run', { scheduleId: t.id, mode: t.mode }, t.projectId)
+    getRepo().addEvent('schedule.run', { scheduleId: task.id, mode: task.mode }, task.projectId)
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err)
-    db().prepare("UPDATE hub_schedules SET last_status = 'error', last_error = ? WHERE id = ?").run(m, t.id)
+    db().prepare("UPDATE hub_schedules SET last_status = 'error', last_error = ? WHERE id = ?").run(m, task.id)
     // Ziel-Thread gelöscht: Aufgabe anhalten statt alle paar Minuten erneut scheitern
-    if (t.mode === 'followup' && (!t.targetThreadId || !getRepo().getThread(t.targetThreadId)))
-      db().prepare('UPDATE hub_schedules SET enabled = 0, next_run_at = NULL WHERE id = ?').run(t.id)
-    console.error(`[zeitplan] „${t.title}“ fehlgeschlagen:`, m)
+    if (task.mode === 'followup' && (!task.targetThreadId || !getRepo().getThread(task.targetThreadId)))
+      db().prepare('UPDATE hub_schedules SET enabled = 0, next_run_at = NULL WHERE id = ?').run(task.id)
+    console.error(`[zeitplan] "${task.title}" failed:`, m)
   }
-  emitUi({ type: 'schedules.updated', projectId: t.projectId })
+  emitUi({ type: 'schedules.updated', projectId: task.projectId })
 }
 
 /**
@@ -262,7 +263,7 @@ function runExtraTicks(): void {
     x.busy = true
     void x
       .fn()
-      .catch((err: unknown) => console.error('[zeitplan] Zusatz-Takt fehlgeschlagen:', err instanceof Error ? err.message : err))
+      .catch((err: unknown) => console.error('[zeitplan] Extra tick failed:', err instanceof Error ? err.message : err))
       .finally(() => {
         x.busy = false
       })
@@ -276,7 +277,7 @@ async function safeTick(): Promise<void> {
   try {
     await tickSchedules()
   } catch (err) {
-    console.error('[zeitplan] Takt fehlgeschlagen:', err instanceof Error ? err.message : err)
+    console.error('[zeitplan] Tick failed:', err instanceof Error ? err.message : err)
   } finally {
     ticking = false
   }

@@ -4,6 +4,7 @@ import { Alert } from 'react-native'
 import { errorText } from '@/api/transport'
 import { useSettings } from '@/state/settings'
 import { confirmWithBiometrics } from './auth'
+import { t } from '@/i18n'
 
 export function useAction() {
   const { settings } = useSettings()
@@ -17,7 +18,7 @@ export function useAction() {
         await fn()
         return true
       } catch (err) {
-        Alert.alert(opts?.errorTitle ?? 'Hat nicht geklappt', errorText(err))
+        Alert.alert(opts?.errorTitle ?? t('That didn’t work'), errorText(err))
         return false
       }
     },

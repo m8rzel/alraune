@@ -8,6 +8,7 @@ import {
   DEVICE_RE, GENESIS, SEG_RE, SNAP_RE, STORE_DIR, decodeDevice, decodeManifest, decodeRead, decodeSegment, devDir, encodeDevice, encodeManifest, encodeRead,
   encodeSegment, isConflictCopy, parseStoreInfo, segPath, snapPath, storeCheckOf, type ChainPos, type Manifest, type SegKind, type StoreInfo
 } from './format'
+import { t } from '@shared/i18n'
 
 export interface LocalDevice { id: string; signPublic: Uint8Array; signSecret: Uint8Array }
 
@@ -192,7 +193,7 @@ export class DeviceStore {
   }
 
   async removeDevice(dev: string): Promise<void> {
-    if (!DEVICE_RE.test(dev)) throw new Error('Unbekanntes Gerät')
+    if (!DEVICE_RE.test(dev)) throw new Error(t('Unknown device'))
     await this.backend.deleteTree(devDir(dev))
   }
 
@@ -204,7 +205,7 @@ export class DeviceStore {
   // ---------- Anhänge (verschlüsselte Teile, siehe files.ts) ----------
 
   private blobDir(dev: string, id: string): string {
-    if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) throw new Error('Ungültige Datei-Kennung')
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) throw new Error(t('Invalid file ID'))
     return `${devDir(dev)}/blobs/${id}`
   }
 
@@ -255,7 +256,7 @@ export class DeviceStore {
 
 export type PairFile = 'challenge' | 'reveal' | 'answer'
 const pairDir = (id: string): string => {
-  if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) throw new Error('Ungültige Kopplung')
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) throw new Error(t('Invalid pairing'))
   return `${STORE_DIR}/pairing/${id}`
 }
 

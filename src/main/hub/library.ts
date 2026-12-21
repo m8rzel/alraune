@@ -17,6 +17,7 @@ import { getDispatcher } from './dispatch'
 import { PRODUCT_NAME } from '@shared/brand'
 import { RUNTIME_MANIFEST_FILE } from '@shared/api/runtime'
 import { markdownPage } from './markdown-page'
+import { t } from '@shared/i18n'
 import { piecesShownIn } from '../sync/pieces'
 
 type Row = Record<string, any>
@@ -83,7 +84,7 @@ function toHub(a: Artifact): HubArtifact {
 
 function requireArtifact(id: string): Artifact {
   const a = getRepo().getArtifact(id)
-  if (!a) throw new Error('Artefakt nicht gefunden')
+  if (!a) throw new Error(t('Artifact not found'))
   return a
 }
 
@@ -115,6 +116,7 @@ export function ensureVersions(a: Artifact): void {
     .run(newId('arv'), a.id, a.version, a.kind, a.path, null, a.createdAt)
 }
 
+/** Stored note of a restored version: a fixed marker (also parsed in runtime/broker.ts), shown translated via summary */
 const RESTORED_RE = /^Wiederhergestellt aus Version (\d+)$/
 
 const mapVersion = (r: Row): ArtifactVersion => {
@@ -128,7 +130,7 @@ const mapVersion = (r: Row): ArtifactVersion => {
     note: r.note ?? null,
     createdAt: r.created_at,
     author: r.author ?? null,
-    summary: from ? `Wiederhergestellt aus Version ${from[1]}` : (r.note ?? null),
+    summary: from ? t('Restored from version {version}', { version: from[1] }) : (r.note ?? null),
     restoredFrom: from ? Number(from[1]) : null
   }
 }
@@ -146,14 +148,14 @@ export function getVersionPath(artifactId: string, version: number): string {
 function getVersion(artifactId: string, version: number): ArtifactVersion {
   ensureVersions(requireArtifact(artifactId))
   const r = db().prepare('SELECT * FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(artifactId, version) as Row | undefined
-  if (!r) throw new Error(`Version ${version} gibt es nicht`)
+  if (!r) throw new Error(t('Version {version} does not exist', { version }))
   return mapVersion(r)
 }
 
 /** Schreibt eine Datei als Version n ins Artefakt-Verzeichnis. Liefert den relativen Pfad der Hauptdatei und die Art. */
 function storeFile(projectId: string, artifactId: string, version: number, srcFile: string, title: string): { path: string; kind: Artifact['kind'] } {
-  if (!existsSync(srcFile) || !statSync(srcFile).isFile()) throw new Error('Datei nicht gefunden')
-  if (statSync(srcFile).size > MAX_FILE_BYTES) throw new Error('Datei ist größer als 50 MB')
+  if (!existsSync(srcFile) || !statSync(srcFile).isFile()) throw new Error(t('File not found'))
+  if (statSync(srcFile).size > MAX_FILE_BYTES) throw new Error(t('File is larger than 50 MB'))
   const kind = kindForFile(srcFile)
   const rel = join(projectId, artifactId, `v${version}`)
   const dir = join(artifactsRoot(), rel)
@@ -184,15 +186,15 @@ export function notifyArtifact(a: Artifact): void {
 export function uploadVersion(artifactId: string, filePath: string, note?: string, author: string | null = null, sidecars: Record<string, string> = {}): HubArtifact {
   const a = requireArtifact(artifactId)
   assertArtifactWritable(a.projectId, `design:${a.id}`)
-  if (a.kind === 'link') throw new Error('Ein Link hat keine Dateiversionen – lege den neuen Link als eigenes Artefakt an.')
+  if (a.kind === 'link') throw new Error(t('A link has no file versions. Add the new link as its own artifact.'))
   // Eine einzelne Datei würde Manifest und Boards ersetzen
-  if (designDirOf(a.kind, a.path)) throw new Error(`„${a.title}“ ist ein Design mit mehreren Boards – ändern mit design_set_board, design_add_board oder design_update`)
+  if (designDirOf(a.kind, a.path)) throw new Error(t('“{title}” is a design with several boards. Change it with design_set_board, design_add_board or design_update', { title: a.title }))
   ensureVersions(a)
   const next = a.version + 1
   const stored = storeFile(a.projectId, a.id, next, filePath, a.title)
   // Begleitdateien (z. B. alraune.json einer Live-Seite) liegen schon da, bevor die Version sichtbar wird
   for (const [name, text] of Object.entries(sidecars)) {
-    if (!/^[\w.-]{1,64}$/.test(name) || name === basename(stored.path)) throw new Error(`Ungültiger Dateiname „${name}“`)
+    if (!/^[\w.-]{1,64}$/.test(name) || name === basename(stored.path)) throw new Error(t('Invalid file name “{name}”', { name }))
     writeFileSync(join(artifactsRoot(), dirname(stored.path), name), text)
   }
   addVersionRow(a.id, next, stored.kind, stored.path, note?.trim() || null, author)
@@ -229,7 +231,7 @@ export function restoreVersion(artifactId: string, version: number, author: stri
   let path = old.path
   if (old.kind !== 'link') {
     const src = join(artifactsRoot(), old.path)
-    if (!existsSync(src)) throw new Error('Die Dateien dieser Version fehlen')
+    if (!existsSync(src)) throw new Error(t('The files of this version are missing'))
     const rel = join(a.projectId, a.id, `v${next}`)
     const dir = join(artifactsRoot(), rel)
     mkdirSync(dir, { recursive: true })
@@ -252,6 +254,7 @@ export function restoreVersion(artifactId: string, version: number, author: stri
     }
     path = join(rel, basename(src))
   }
+  // Fixed marker, not display text: parsed by RESTORED_RE and runtime/broker.ts, shown translated as summary
   addVersionRow(a.id, next, old.kind, path, `Wiederhergestellt aus Version ${version}`, author)
   getRepo().addEvent('artifact.restored', { artifactId: a.id, from: version, version: next }, a.projectId, a.threadId)
   notifyArtifact(a)
@@ -312,9 +315,9 @@ const PDF_MAX_BYTES = 64 * 1024 * 1024
 export function pdfData(artifactId: string, version?: number): Uint8Array {
   const v = getVersion(artifactId, version ?? requireArtifact(artifactId).version)
   const file = join(artifactsRoot(), v.path)
-  if (!file.startsWith(artifactsRoot()) || extname(file).toLowerCase() !== '.pdf') throw new Error('Kein PDF')
-  if (!existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')
-  if (statSync(file).size > PDF_MAX_BYTES) throw new Error('PDF ist zu groß für die Kommentar-Ansicht (höchstens 64 MB)')
+  if (!file.startsWith(artifactsRoot()) || extname(file).toLowerCase() !== '.pdf') throw new Error(t('Not a PDF'))
+  if (!existsSync(file)) throw new Error(t('The files of this version are missing'))
+  if (statSync(file).size > PDF_MAX_BYTES) throw new Error(t('PDF is too large for the comment view (at most 64 MB)'))
   return new Uint8Array(readFileSync(file))
 }
 
@@ -327,8 +330,8 @@ export function versionPreview(artifactId: string, version: number): ArtifactVer
   const v = getVersion(artifactId, version)
   if (v.kind === 'link') return { kind: 'link', url: v.path }
   const file = join(artifactsRoot(), v.path)
-  if (!file.startsWith(artifactsRoot())) throw new Error('Ungültiger Pfad')
-  if (!existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')
+  if (!file.startsWith(artifactsRoot())) throw new Error(t('Invalid path'))
+  if (!existsSync(file)) throw new Error(t('The files of this version are missing'))
   const ext = extname(file).toLowerCase()
   if (designDirOf(v.kind, v.path)) return { kind: 'html', designUrl: `leitstand-artifact://${artifactId}/@v${version}/` }
   if (v.kind === 'markdown') {
@@ -353,13 +356,13 @@ function setMeta(artifactId: string, source: ArtifactSource, originUrl: string |
 }
 
 function requireProject(projectId: string): void {
-  if (!getRepo().getProject(projectId)) throw new Error('Projekt nicht gefunden')
+  if (!getRepo().getProject(projectId)) throw new Error(t('Project not found'))
 }
 
 export function importFile(input: { projectId: string; filePath: string; title?: string; source?: ArtifactSource }): HubArtifact {
   requireProject(input.projectId)
   const source = input.source && isValidSource(input.source) ? input.source : 'upload'
-  if (source === 'thread' || source === 'coordinator') throw new Error('Diese Quelle ist für Importe nicht wählbar')
+  if (source === 'thread' || source === 'coordinator') throw new Error(t('This source cannot be chosen for imports'))
   const id = newId('art')
   const title = input.title?.trim() || basename(input.filePath).replace(/\.[^.]+$/, '') || 'Import'
   const stored = storeFile(input.projectId, id, 1, input.filePath, title)
@@ -377,9 +380,9 @@ export function normalizeUrl(raw: string): string {
   try {
     u = new URL(raw.trim())
   } catch {
-    throw new Error('Das ist keine gültige Adresse')
+    throw new Error(t('That is not a valid address'))
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Nur http- und https-Links sind erlaubt')
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(t('Only http and https links are allowed'))
   return u.toString()
 }
 
@@ -387,7 +390,7 @@ export function importLink(input: { projectId: string; url: string; title?: stri
   requireProject(input.projectId)
   const url = normalizeUrl(input.url)
   const source = input.source && isValidSource(input.source) ? input.source : 'link'
-  if (source === 'thread' || source === 'coordinator') throw new Error('Diese Quelle ist für Importe nicht wählbar')
+  if (source === 'thread' || source === 'coordinator') throw new Error(t('This source cannot be chosen for imports'))
   const title = input.title?.trim() || new URL(url).hostname
   const repo = getRepo()
   const art = repo.addArtifact({ projectId: input.projectId, threadId: null, title, kind: 'link', path: url, version: 1 })
@@ -400,11 +403,11 @@ export function importLink(input: { projectId: string; url: string; title?: stri
 
 export function setSource(artifactId: string, source: ArtifactSource): HubArtifact {
   const a = requireArtifact(artifactId)
-  if (!isValidSource(source)) throw new Error('Unbekannte Quelle')
+  if (!isValidSource(source)) throw new Error(t('Unknown source'))
   const cur = sourceFor(a)
   // In Leitstand erzeugte Artefakte behalten ihre Herkunft
-  if (cur.source === 'thread' || cur.source === 'coordinator') throw new Error('Die Quelle von Thread-Artefakten lässt sich nicht ändern')
-  if (source === 'thread' || source === 'coordinator') throw new Error('Diese Quelle ist für Importe nicht wählbar')
+  if (cur.source === 'thread' || cur.source === 'coordinator') throw new Error(t('The source of thread artifacts cannot be changed'))
+  if (source === 'thread' || source === 'coordinator') throw new Error(t('This source cannot be chosen for imports'))
   setMeta(a.id, source, cur.originUrl)
   return getHubArtifact(a.id)
 }
@@ -434,7 +437,7 @@ const mapComment = (r: Row, who: { me: string | null; moderator: boolean } = { m
 const projectOfArtifact = (artifactId: string): string | null => (db().prepare('SELECT project_id FROM artifacts WHERE id = ?').get(artifactId) as Row | undefined)?.project_id ?? null
 const getComment = (id: string): ArtifactComment => {
   const r = db().prepare('SELECT * FROM hub_artifact_comments WHERE id = ?').get(id) as Row | undefined
-  if (!r) throw new Error('Diesen Kommentar gibt es nicht mehr')
+  if (!r) throw new Error(t('This comment no longer exists'))
   return mapComment(r, commentAuthority(projectOfArtifact(r.artifact_id)))
 }
 
@@ -452,42 +455,71 @@ export function artifactCommentText(
 ): string {
   // Hinweis auf die harness-neutralen Werkzeuge, damit jede Harness dasselbe Artefakt fortschreibt statt neu anzulegen
   const design = a.id && 'path' in a && typeof a.path === 'string' && a.kind ? designDirOf(a.kind, a.path) !== null : false
+  // The message is shown in the chat as the user's message, so it follows the app language; tool names stay as they are
   const how = design
-    ? ` (Design mit mehreren Boards, id ${a.id}; mit design_read lesen, Boards mit design_set_board, design_add_board oder design_update ändern – nicht artifact_update)`
+    ? t(' (design with several boards, id {id}; read with design_read, change boards with design_set_board, design_add_board or design_update, not artifact_update)', { id: a.id })
     : a.id && a.kind && a.kind !== 'link'
-      ? ` (id ${a.id}; mit artifact_read lesen, Änderung mit artifact_update als neue Version speichern)`
+      ? t(' (id {id}; read with artifact_read, save changes as a new version with artifact_update)', { id: a.id })
       : ''
+  const x = Math.round(pinned?.pin.x ?? 0)
+  const y = Math.round(pinned?.pin.y ?? 0)
+  const text = body.trim()
   if (pinned && pinned.pin.board === PAGE_PIN_BOARD) {
     const { pin } = pinned
     const page = PDF_PAGE_ANCHOR.exec(pin.anchor ?? '')
     const where = page
-      ? `Seite ${page[1]} des PDFs, Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} pt von oben links`
+      ? t('page {page} of the PDF, position x {x} / y {y} pt from the top left', { page: page[1], x, y })
       : a.kind === 'markdown'
-        ? `Stelle im Text${pin.target ? ` bei ${pin.target}` : ''}`
-        : `Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} px auf der Seite${pin.target ? `, am Element ${pin.target}` : ''}`
+        ? pin.target
+          ? t('position in the text at {target}', { target: pin.target })
+          : t('position in the text')
+        : pin.target
+          ? t('position x {x} / y {y} px on the page, at element {target}', { x, y, target: pin.target })
+          : t('position x {x} / y {y} px on the page', { x, y })
     return (
-      `Kommentar ${pinned.id} zu Artefakt „${a.title}“ v${version}${how}, ${where}: ${body.trim()}\n` +
-      `Wenn umgesetzt: design_resolve_comment (gilt auch für Seiten) mit artifact_id ${a.id}, comment_id ${pinned.id} und kurzer Notiz. Rückfragen am Pin: design_reply_comment.`
+      t('Comment {id} on artifact “{title}” v{version}{how}, {where}: {body}', { id: pinned.id, title: a.title, version, how, where, body: text }) +
+      '\n' +
+      t('When done: design_resolve_comment (also works for pages) with artifact_id {artifact}, comment_id {id} and a short note. Questions at the pin: design_reply_comment.', { artifact: a.id, id: pinned.id })
     )
   }
   if (pinned && pinned.pin.board === WHITEBOARD_PIN_BOARD) {
     const { pin } = pinned
-    const el = pin.target ? `, am Element „${pin.target}“${pin.anchor ? ` (id ${pinAnchorId(pin.anchor)} in notes)` : ''}` : ''
+    const el = pin.target
+      ? pin.anchor
+        ? t(', at element “{target}” (id {anchor} in notes)', { target: pin.target, anchor: pinAnchorId(pin.anchor) })
+        : t(', at element “{target}”', { target: pin.target })
+      : ''
     return (
-      `Kommentar ${pinned.id} zu Whiteboard „${a.title}“ v${version}${how}${el}, Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} auf der Leinwand: ${body.trim()}\n` +
-      `Wenn umgesetzt: design_resolve_comment mit artifact_id ${a.id}, comment_id ${pinned.id} und einer kurzen Notiz. Rückfragen am Pin: design_reply_comment.`
+      t('Comment {id} on whiteboard “{title}” v{version}{how}{el}, position x {x} / y {y} on the canvas: {body}', { id: pinned.id, title: a.title, version, how, el, x, y, body: text }) +
+      '\n' +
+      t('When done: design_resolve_comment with artifact_id {artifact}, comment_id {id} and a short note. Questions at the pin: design_reply_comment.', { artifact: a.id, id: pinned.id })
     )
   }
   if (pinned) {
     const { pin } = pinned
-    const el = pin.target ? `, am Element ${pin.target}${pin.anchor ? ` (data-ls-id="${pin.anchor}", falls noch vorhanden)` : ''}` : ''
+    const el = pin.target
+      ? pin.anchor
+        ? t(', at element {target} (data-ls-id="{anchor}", if still present)', { target: pin.target, anchor: pin.anchor })
+        : t(', at element {target}', { target: pin.target })
+      : ''
     return (
-      `Kommentar ${pinned.id} zu Artefakt „${a.title}“ v${version}${how}, Board „${pinned.boardName}“ (board_id ${pin.board})${el}, ` +
-      `Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} px im Board: ${body.trim()}\n` +
-      `Wenn umgesetzt: design_resolve_comment mit artifact_id ${a.id}, comment_id ${pinned.id} und einer kurzen Notiz, was du geändert hast. Rückfragen am Pin: design_reply_comment.`
+      t('Comment {id} on artifact “{title}” v{version}{how}, board “{board}” (board_id {boardId}){el}, position x {x} / y {y} px in the board: {body}', {
+        id: pinned.id,
+        title: a.title,
+        version,
+        how,
+        board: pinned.boardName,
+        boardId: pin.board,
+        el,
+        x,
+        y,
+        body: text
+      }) +
+      '\n' +
+      t('When done: design_resolve_comment with artifact_id {artifact}, comment_id {id} and a short note on what you changed. Questions at the pin: design_reply_comment.', { artifact: a.id, id: pinned.id })
     )
   }
-  return `Kommentar zu Artefakt „${a.title}“ v${version}${how}: ${body.trim()}`
+  return t('Comment on artifact “{title}” v{version}{how}: {body}', { title: a.title, version, how, body: text })
 }
 
 /**
@@ -498,8 +530,8 @@ export async function addComment(artifactId: string, body: string, pinned?: { pi
   const a = requireArtifact(artifactId)
   assertCanComment(a.projectId, `design:${a.id}`)
   const text = body.trim()
-  if (!text) throw new Error('Kommentar ist leer')
-  if (text.length > 4000) throw new Error('Kommentar ist zu lang (höchstens 4000 Zeichen)')
+  if (!text) throw new Error(t('Comment is empty'))
+  if (text.length > 4000) throw new Error(t('Comment is too long (at most {max} characters)', { max: 4000 }))
   const thread = a.threadId ? getRepo().getThread(a.threadId) : null
   const id = newId('acm')
   const p = pinned?.pin
@@ -519,14 +551,14 @@ export async function addComment(artifactId: string, body: string, pinned?: { pi
 export async function addPageComment(artifactId: string, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
   const a = requireArtifact(artifactId)
   const pdf = a.kind === 'file' && extname(a.path).toLowerCase() === '.pdf'
-  if (!((a.kind === 'html' && !designDirOf(a.kind, a.path)) || a.kind === 'markdown' || pdf)) throw new Error('Pins gibt es nur auf HTML-Seiten, Markdown, PDFs und Design-Boards')
-  if (!Number.isFinite(pin.x) || !Number.isFinite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
+  if (!((a.kind === 'html' && !designDirOf(a.kind, a.path)) || a.kind === 'markdown' || pdf)) throw new Error(t('Pins only exist on HTML pages, Markdown, PDFs and design boards'))
+  if (!Number.isFinite(pin.x) || !Number.isFinite(pin.y)) throw new Error(t('Comment position missing'))
   const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, 160) || null : null
   // PDF: die Seite steht im Anker; Markdown: der Block; HTML-Seiten haben keinen
   const anchor = typeof pin.anchor === 'string' && ((pdf && PDF_PAGE_ANCHOR.test(pin.anchor)) || (a.kind === 'markdown' && MD_BLOCK_ANCHOR.test(pin.anchor))) ? pin.anchor : null
-  if (pdf && !anchor) throw new Error('Seite des Kommentars fehlt')
+  if (pdf && !anchor) throw new Error(t('Comment page missing'))
   const clean: CommentPin = { board: PAGE_PIN_BOARD, x: Math.round(Math.max(0, Math.min(100_000, pin.x))), y: Math.round(Math.max(0, Math.min(100_000, pin.y))), anchor, target }
-  return addComment(artifactId, body, { pin: clean, boardName: 'Seite' }, opts)
+  return addComment(artifactId, body, { pin: clean, boardName: t('Page') }, opts)
 }
 
 /** Wohin Kommentare dieses Artefakts gehen: Thread des Artefakts, falls es ihn noch gibt, sonst Projekt-Chat */
@@ -541,13 +573,13 @@ async function sendToHarness(a: Artifact, msg: string): Promise<{ target: 'threa
 const sendingDrafts = new Set<string>()
 export async function sendDrafts(artifactId: string, boardNames: Map<string, string> = new Map()): Promise<{ sent: number; error: string | null }> {
   const a = requireArtifact(artifactId)
-  if (sendingDrafts.has(a.id)) throw new Error('Wird gerade gesendet')
+  if (sendingDrafts.has(a.id)) throw new Error(t('Sending right now'))
   const drafts = listComments(a.id).filter((c) => c.draft)
   if (!drafts.length) return { sent: 0, error: null }
   sendingDrafts.add(a.id)
   try {
     const parts = drafts.map((c, i) => `${i + 1}. ${artifactCommentText(a, c.body, c.version, c.pin ? { id: c.id, pin: c.pin, boardName: boardNames.get(c.pin.board) ?? c.pin.board } : undefined)}`)
-    const msg = `${drafts.length} gesammelte Kommentare zu „${a.title}“ – bitte alle umsetzen und jeden einzeln erledigen (design_resolve_comment; Rückfragen mit design_reply_comment):\n\n${parts.join('\n\n')}`
+    const msg = `${t('{count} collected comments on “{title}”: please address all of them and resolve each one separately (design_resolve_comment; questions with design_reply_comment):', { count: drafts.length, title: a.title })}\n\n${parts.join('\n\n')}`
     const ids = drafts.map((c) => c.id)
     const mark = (sql: string, ...args: unknown[]) => {
       const st = db().prepare(sql)
@@ -571,7 +603,7 @@ export async function sendDrafts(artifactId: string, boardNames: Map<string, str
 
 export function discardDraft(commentId: string): void {
   const c = getComment(commentId)
-  if (!c.draft) throw new Error('Nur gesammelte, noch nicht gesendete Kommentare lassen sich verwerfen')
+  if (!c.draft) throw new Error(t('Only collected comments that have not been sent yet can be discarded'))
   db().prepare('DELETE FROM hub_artifact_comments WHERE id = ?').run(commentId)
   notifyArtifact(requireArtifact(c.artifactId))
 }
@@ -579,13 +611,13 @@ export function discardDraft(commentId: string): void {
 /** Antwort im Faden: vom Nutzer (geht an die Harness) oder von der Harness (bleibt am Pin). */
 export async function replyComment(commentId: string, body: string, author: 'user' | 'harness' = 'user'): Promise<ArtifactComment> {
   const root = getComment(commentId)
-  if (root.parentId) throw new Error('Antworten bitte auf den Kommentar selbst, nicht auf eine Antwort')
-  if (root.draft) throw new Error('Der Kommentar ist noch nicht gesendet')
+  if (root.parentId) throw new Error(t('Please reply to the comment itself, not to a reply'))
+  if (root.draft) throw new Error(t('The comment has not been sent yet'))
   const a = requireArtifact(root.artifactId)
   assertCanComment(a.projectId, `design:${a.id}`)
   const text = body.trim()
-  if (!text) throw new Error('Antwort ist leer')
-  if (text.length > 4000) throw new Error('Antwort ist zu lang (höchstens 4000 Zeichen)')
+  if (!text) throw new Error(t('Reply is empty'))
+  if (text.length > 4000) throw new Error(t('Reply is too long (at most {max} characters)', { max: 4000 }))
   const id = newId('acm')
   db()
     .prepare('INSERT INTO hub_artifact_comments (id, artifact_id, version, body, delivered_to, thread_id, error, created_at, parent_id, author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -597,8 +629,9 @@ export async function replyComment(commentId: string, body: string, author: 'use
     return getComment(id)
   }
   const msg =
-    `Antwort zu Kommentar ${root.id} an „${a.title}“ („${root.body.replace(/\s+/g, ' ').slice(0, 160)}“): ${text}\n` +
-    `Antworten kannst du mit design_reply_comment (artifact_id ${a.id}, comment_id ${root.id}); wenn umgesetzt: design_resolve_comment.`
+    t('Reply to comment {id} on “{title}” (“{quote}”): {body}', { id: root.id, title: a.title, quote: root.body.replace(/\s+/g, ' ').slice(0, 160), body: text }) +
+    '\n' +
+    t('You can reply with design_reply_comment (artifact_id {artifact}, comment_id {id}); when done: design_resolve_comment.', { artifact: a.id, id: root.id })
   try {
     const { target, threadId } = await sendToHarness(a, msg)
     db().prepare('UPDATE hub_artifact_comments SET delivered_to = ?, thread_id = ? WHERE id = ?').run(target, threadId, id)
@@ -628,8 +661,8 @@ async function deliverComment(a: Artifact, id: string, boardName?: string): Prom
 const resending = new Set<string>()
 export async function resendComment(commentId: string, boardName?: string): Promise<ArtifactComment> {
   const c = getComment(commentId)
-  if (c.deliveredTo && !c.error) throw new Error('Dieser Kommentar ist schon zugestellt')
-  if (resending.has(commentId)) throw new Error('Wird gerade gesendet')
+  if (c.deliveredTo && !c.error) throw new Error(t('This comment has already been delivered'))
+  if (resending.has(commentId)) throw new Error(t('Sending right now'))
   resending.add(commentId)
   try {
     return await deliverComment(requireArtifact(c.artifactId), commentId, boardName)
@@ -657,10 +690,10 @@ export function editComment(commentId: string, body: string): ArtifactComment {
   const c = getComment(commentId)
   const a = requireArtifact(c.artifactId)
   assertCanComment(a.projectId, `design:${a.id}`)
-  if (!c.own || c.author === 'harness') throw new Error('Nur der Autor kann einen Kommentar ändern')
+  if (!c.own || c.author === 'harness') throw new Error(t('Only the author can edit a comment'))
   const text = body.trim()
-  if (!text) throw new Error('Kommentar ist leer')
-  if (text.length > 4000) throw new Error('Kommentar ist zu lang (höchstens 4000 Zeichen)')
+  if (!text) throw new Error(t('Comment is empty'))
+  if (text.length > 4000) throw new Error(t('Comment is too long (at most {max} characters)', { max: 4000 }))
   db().prepare('UPDATE hub_artifact_comments SET body = ?, edited_at = ?, author_sig = NULL WHERE id = ?').run(text, nowIso(), commentId)
   notifyArtifact(a)
   return getComment(commentId)
@@ -671,7 +704,7 @@ export function deleteComment(commentId: string): void {
   const c = getComment(commentId)
   const a = requireArtifact(c.artifactId)
   assertCanComment(a.projectId, `design:${a.id}`)
-  if (!c.canDelete) throw new Error('Fremde Kommentare löschen nur Besitzer und Admins des Projekts')
+  if (!c.canDelete) throw new Error(t("Only the project's owners and admins can delete other people's comments"))
   deleteCommentLocal(getRepo(), commentId)
   notifyArtifact(a)
 }
@@ -697,10 +730,10 @@ export interface ArtifactText {
 export function readArtifactText(artifactId: string, version?: number): ArtifactText {
   const a = requireArtifact(artifactId)
   const v = getVersion(artifactId, version ?? a.version)
-  if (v.kind === 'link') throw new Error(`Ein Link hat keinen Inhalt in ${PRODUCT_NAME}`)
-  if (designDirOf(v.kind, v.path)) throw new Error(`„${a.title}“ ist ein Design mit mehreren Boards – mit design_read lesen`)
+  if (v.kind === 'link') throw new Error(t('A link has no content in {product}', { product: PRODUCT_NAME }))
+  if (designDirOf(v.kind, v.path)) throw new Error(t('“{title}” is a design with several boards. Read it with design_read', { title: a.title }))
   const file = join(artifactsRoot(), v.path)
-  if (!file.startsWith(artifactsRoot()) || !existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')
+  if (!file.startsWith(artifactsRoot()) || !existsSync(file)) throw new Error(t('The files of this version are missing'))
   let src = file
   let format: ArtifactText['format'] = v.kind === 'html' ? 'html' : 'text'
   if (v.kind === 'markdown') {
@@ -708,7 +741,7 @@ export function readArtifactText(artifactId: string, version?: number): Artifact
     if (md) src = join(dirname(file), md)
     format = md ? 'markdown' : 'html'
   } else if (v.kind !== 'html' && !TEXT_EXT.has(extname(file).toLowerCase())) {
-    throw new Error(`Version ${v.version} ist ${v.kind === 'image' ? 'ein Bild' : 'eine Binärdatei'} – kein Text lesbar`)
+    throw new Error(v.kind === 'image' ? t('Version {version} is an image: no text to read', { version: v.version }) : t('Version {version} is a binary file: no text to read', { version: v.version }))
   }
   const buf = readFileSync(src)
   const truncated = buf.length > MAX_TEXT_BYTES
@@ -717,7 +750,7 @@ export function readArtifactText(artifactId: string, version?: number): Artifact
 
 /** Neue Version aus Text (HTML oder Markdown), z. B. von einer Harness über artifact_update. */
 export function addVersionFromText(artifactId: string, input: { html?: string; markdown?: string }, note?: string, author: string | null = null, sidecars: Record<string, string> = {}): HubArtifact {
-  if (!input.html && !input.markdown) throw new Error('html oder markdown angeben')
+  if (!input.html && !input.markdown) throw new Error(t('Pass html or markdown'))
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-art-'))
   try {
     const file = join(tmp, input.html ? 'index.html' : 'index.md')
@@ -731,13 +764,13 @@ export function addVersionFromText(artifactId: string, input: { html?: string; m
 const originKey = (threadId: string, relPath: string) => `workdir:${threadId}/${relPath.split('\\').join('/')}`
 
 function threadWorkdir(threadId: string): string {
-  const t = getRepo().getThread(threadId)
-  if (!t) throw new Error('Thread nicht gefunden')
-  const project = getRepo().getProject(t.projectId)
+  const th = getRepo().getThread(threadId)
+  if (!th) throw new Error(t('Thread not found'))
+  const project = getRepo().getProject(th.projectId)
   // SSH: der Arbeitsordner liegt auf dem Ziel – gleicher Pfad hier wäre die falsche Kopie (Docker-Worktrees liegen lokal)
-  if ((project?.location ?? '').startsWith('ssh:')) throw new Error('Ablage am SSH-Ziel: über workdir-remote.ts lesen')
-  const dir = t.worktreePath ?? project?.path
-  if (!dir) throw new Error('Der Thread hat keinen Arbeitsordner')
+  if ((project?.location ?? '').startsWith('ssh:')) throw new Error('Storage on the SSH target: read through workdir-remote.ts')
+  const dir = th.worktreePath ?? project?.path
+  if (!dir) throw new Error(t('The thread has no working folder'))
   return dir
 }
 
@@ -800,30 +833,30 @@ export function listWorkdirArtifacts(threadId: string): WorkdirArtifactFile[] {
 export function adoptWorkdirArtifact(threadId: string, relPath: string): HubArtifact {
   const name = basename(relPath)
   const root = workdirArtifactsRoot(threadWorkdir(threadId))
-  if (!root) throw new Error('Keine Ablage .leitstand/artifacts/ im Arbeitsordner (oder sie zeigt per Verknüpfung nach außen)')
+  if (!root) throw new Error(t('No .leitstand/artifacts/ folder in the working folder (or it points outside via a link)'))
   const abs = join(root, name)
-  if (join(WORKDIR_ARTIFACTS_DIR, name) !== join(relPath)) throw new Error('Nur Dateien direkt unter .leitstand/artifacts/')
-  if (!existsSync(abs) || !lstatSync(abs).isFile()) throw new Error('Datei nicht gefunden (Verknüpfungen werden nicht übernommen)')
+  if (join(WORKDIR_ARTIFACTS_DIR, name) !== join(relPath)) throw new Error(t('Only files directly under .leitstand/artifacts/'))
+  if (!existsSync(abs) || !lstatSync(abs).isFile()) throw new Error(t('File not found (links are not imported)'))
   return adoptFromFile(threadId, name, abs)
 }
 
 /** Übernahme einer schon lokal vorliegenden Datei (aus der lokalen Ablage oder vom SSH-Ziel geholt). */
 export function adoptFromFile(threadId: string, name: string, abs: string): HubArtifact {
   const relPath = join(WORKDIR_ARTIFACTS_DIR, name)
-  const t = getRepo().getThread(threadId)
-  if (!t) throw new Error('Thread nicht gefunden')
+  const th = getRepo().getThread(threadId)
+  if (!th) throw new Error(t('Thread not found'))
   const key = originKey(threadId, join(WORKDIR_ARTIFACTS_DIR, name))
   const m = db().prepare('SELECT artifact_id FROM hub_artifact_meta WHERE origin_url = ?').get(key) as Row | undefined
   const existing = m ? getRepo().getArtifact(m.artifact_id) : undefined
-  if (existing) return uploadVersion(existing.id, abs, `Aus ${relPath} übernommen`, HARNESS_LABELS[t.harness])
+  if (existing) return uploadVersion(existing.id, abs, t('Taken from {path}', { path: relPath }), HARNESS_LABELS[th.harness])
   const id = newId('art')
-  const title = name.replace(/\.[^.]+$/, '') || 'Artefakt'
-  const stored = storeFile(t.projectId, id, 1, abs, title)
+  const title = name.replace(/\.[^.]+$/, '') || t('Artifact')
+  const stored = storeFile(th.projectId, id, 1, abs, title)
   const repo = getRepo()
-  const art = repo.addArtifact({ id, projectId: t.projectId, threadId, title, kind: stored.kind, path: stored.path, version: 1 })
+  const art = repo.addArtifact({ id, projectId: th.projectId, threadId, title, kind: stored.kind, path: stored.path, version: 1 })
   setMeta(id, 'thread', key)
   ensureVersions(art)
-  repo.addEvent('artifact.published', { artifactId: id, title, from: relPath }, t.projectId, threadId)
+  repo.addEvent('artifact.published', { artifactId: id, title, from: relPath }, th.projectId, threadId)
   notifyArtifact(art)
   return getHubArtifact(id)
 }
@@ -840,12 +873,12 @@ export function workdirOrigin(threadId: string, name: string): { artifactId: str
 
 /** SSH-Ort des Threads (Host und Arbeitsordner am Ziel) oder null bei lokalen/Docker-Orten. */
 export function sshWorkdir(threadId: string): { host: string; dir: string; status: string } | null {
-  const t = getRepo().getThread(threadId)
-  if (!t) throw new Error('Thread nicht gefunden')
-  const project = getRepo().getProject(t.projectId)
+  const th = getRepo().getThread(threadId)
+  if (!th) throw new Error(t('Thread not found'))
+  const project = getRepo().getProject(th.projectId)
   const loc = project?.location ?? ''
   if (!loc.startsWith('ssh:')) return null
-  const dir = t.worktreePath ?? project?.path
-  if (!dir) throw new Error('Der Thread hat keinen Arbeitsordner')
-  return { host: loc.slice(4), dir, status: t.status }
+  const dir = th.worktreePath ?? project?.path
+  if (!dir) throw new Error(t('The thread has no working folder'))
+  return { host: loc.slice(4), dir, status: th.status }
 }

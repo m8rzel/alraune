@@ -56,7 +56,7 @@ export class StripeApi {
     try {
       res = await this.fetchFn(url, { method, headers, body: method === 'POST' ? form : undefined, signal: AbortSignal.timeout(this.timeoutMs) })
     } catch {
-      throw new HttpError(503, 'conflict', 'Zahlungsanbieter nicht erreichbar – bitte später erneut versuchen')
+      throw new HttpError(503, 'conflict', 'Payment provider not reachable – please try again later')
     }
     const text = await res.text()
     let data: unknown = null
@@ -69,6 +69,6 @@ export class StripeApi {
     const err = (data as { error?: { message?: unknown } } | null)?.error
     const msg = typeof err?.message === 'string' ? err.message : `HTTP ${res.status}`
     // Meldung des Anbieters nur ins Log/an den Aufrufer, keine Schlüssel – Stripe gibt keine zurück
-    throw new HttpError(502, 'conflict', `Zahlungsanbieter meldet einen Fehler: ${msg}`)
+    throw new HttpError(502, 'conflict', `Payment provider reported an error: ${msg}`)
   }
 }

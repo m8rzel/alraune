@@ -19,6 +19,7 @@ import { DEFAULT_EXCLUDE_DIRS, peerPort } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { readArtifactForRemote } from '../artifact-protocol'
 import { remoteRuntimeCall, remoteRuntimeOpen } from '../runtime/broker'
+import { t } from '@shared/i18n'
 
 const statuses = new Map<string, HandoffStatus>()
 /** So lange darf das andere Gerät nach einer Rückhol-Anfrage brauchen, bis sein Angebot ankommt. */
@@ -57,20 +58,20 @@ export async function startHandoff(projectId: string, deviceId: string, opts: { 
     return
   }
   const { repo, dataDir, deviceName } = getCtx()
-  if (active.has(projectId)) throw new Error(projectId === INBOX_PROJECT_ID ? 'Für Chats ohne Projekt läuft bereits ein Gerätewechsel' : 'Für dieses Projekt läuft bereits ein Gerätewechsel')
+  if (active.has(projectId)) throw new Error(projectId === INBOX_PROJECT_ID ? t('A device handoff is already running for chats without a project') : t('A device handoff is already running for this project'))
   let device = repo.listDevices().find((d) => d.id === deviceId)
   if (!device || !device.leitstandRunning) {
     await refreshDeviceList()
     device = repo.listDevices().find((d) => d.id === deviceId)
   }
-  if (!device) throw new Error('Gerät ist nicht bekannt')
-  if (device.isSelf) throw new Error('Das ist dieses Gerät')
-  if (!device.online || !device.tailscaleIp) throw new Error(`${device.name} ist gerade nicht erreichbar`)
+  if (!device) throw new Error(t('Unknown device', undefined, 'handoff'))
+  if (device.isSelf) throw new Error(t('That’s this device'))
+  if (!device.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: device.name }))
   const baseUrl = peerUrl(device.tailscaleIp, peerPort())
   await fetchHello(baseUrl, { timeoutMs: 4000 }).catch(async () => {
     // Geräteliste sofort auffrischen, sonst zeigt die Auswahl bis zum nächsten Takt noch „Leitstand läuft“
     await refreshDeviceList().catch(() => undefined)
-    throw new Error(`Auf ${device.name} läuft ${PRODUCT_NAME} nicht (oder Port ${peerPort()} ist nicht erreichbar)`)
+    throw new Error(t('{product} isn’t running on {device} (or port {port} isn’t reachable)', { product: PRODUCT_NAME, device: device.name, port: peerPort() }))
   })
   active.add(projectId)
   try {
@@ -111,19 +112,19 @@ export function getHandoffStatus(projectId: string): HandoffStatus {
 export async function reclaimProject(projectId: string): Promise<void> {
   const { repo } = getCtx()
   const project = repo.getProject(projectId)
-  if (!project) throw new Error('Projekt nicht gefunden')
-  if (!project.lockedByDevice) throw new Error('Projekt ist nicht gesperrt – es läuft bereits hier')
+  if (!project) throw new Error(t('Project not found'))
+  if (!project.lockedByDevice) throw new Error(t('Project isn’t locked. It’s already running here'))
   await refreshDeviceList()
   const device = repo.listDevices().find((d) => !d.isSelf && d.name === project.lockedByDevice)
-  if (!device?.online || !device.tailscaleIp) throw new Error(`${project.lockedByDevice} ist gerade nicht erreichbar`)
+  if (!device?.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: project.lockedByDevice }))
   await requestReturn(peerUrl(device.tailscaleIp, peerPort()), projectId, { timeoutMs: 10_000 })
-  setStatus({ projectId, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: `Rückholung von ${device.name} angefordert` }, 'receive')
+  setStatus({ projectId, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: t('Requested return from {device}', { device: device.name }) }, 'receive')
   // Lehnt das andere Gerät ab, bevor es sendet (z. B. hält es dieses für zu alt), kommt hier nie ein Angebot an:
   // nach einer Wartezeit ohne Fortschritt als fehlgeschlagen melden statt bei 5 % stehen zu bleiben.
   const asked = statuses.get(projectId)
   setTimeout(() => {
     if (statuses.get(projectId) !== asked) return
-    setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${device.name} hat die Rückholung nicht begonnen – dort ${PRODUCT_NAME} öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
+    setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: t("{device} didn’t start sending it back. Open {product} there and check the handoff from that device.", { device: device.name, product: PRODUCT_NAME }) }, 'receive')
   }, RETURN_START_TIMEOUT_MS).unref?.()
 }
 
@@ -132,23 +133,23 @@ export async function reclaimThreads(threadIds: string[]): Promise<void> {
   const { repo } = getCtx()
   const byDevice = new Map<string, string[]>()
   for (const id of new Set(threadIds)) {
-    const t = repo.getThread(id)
-    if (!t || t.projectId !== INBOX_PROJECT_ID) throw new Error('Chat ohne Projekt nicht gefunden')
-    if (!t.lockedByDevice) continue
-    byDevice.set(t.lockedByDevice, [...(byDevice.get(t.lockedByDevice) ?? []), id])
+    const th = repo.getThread(id)
+    if (!th || th.projectId !== INBOX_PROJECT_ID) throw new Error(t('Chat without a project not found'))
+    if (!th.lockedByDevice) continue
+    byDevice.set(th.lockedByDevice, [...(byDevice.get(th.lockedByDevice) ?? []), id])
   }
-  if (!byDevice.size) throw new Error('Der Chat läuft bereits hier')
+  if (!byDevice.size) throw new Error(t('The chat is already running here'))
   await refreshDeviceList()
   for (const [name, ids] of byDevice) {
     const device = repo.listDevices().find((d) => !d.isSelf && d.name === name)
-    if (!device?.online || !device.tailscaleIp) throw new Error(`${name} ist gerade nicht erreichbar`)
+    if (!device?.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: name }))
     await requestReturn(peerUrl(device.tailscaleIp, peerPort()), INBOX_PROJECT_ID, { timeoutMs: 10_000, threadIds: ids })
-    setStatus({ projectId: INBOX_PROJECT_ID, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: `Rückholung von ${name} angefordert` }, 'receive')
+    setStatus({ projectId: INBOX_PROJECT_ID, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: t('Requested return from {device}', { device: name }) }, 'receive')
     // Wie bei Projekten: beginnt das andere Gerät nicht, nicht bei 5 % stehen bleiben
     const asked = statuses.get(INBOX_PROJECT_ID)
     setTimeout(() => {
       if (statuses.get(INBOX_PROJECT_ID) !== asked) return
-      setStatus({ projectId: INBOX_PROJECT_ID, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${name} hat die Rückholung nicht begonnen – dort ${PRODUCT_NAME} öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
+      setStatus({ projectId: INBOX_PROJECT_ID, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: t("{device} didn’t start sending it back. Open {product} there and check the handoff from that device.", { device: name, product: PRODUCT_NAME }) }, 'receive')
     }, RETURN_START_TIMEOUT_MS).unref?.()
   }
 }
@@ -216,7 +217,7 @@ async function ensurePeerServer(): Promise<void> {
     const ip = st.backendState === 'Running' && st.selfLogin ? st.self?.ipv4 : undefined
     if (server && server.host === ip) return
     if (server) {
-      console.log(`[handoff] Tailscale-Adresse geändert (${server.host} → ${ip ?? 'keine'}), Peer-Server neu`)
+      console.log(`[handoff] Tailscale address changed (${server.host} → ${ip ?? 'none'}), restarting peer server`)
       await server.close().catch(() => undefined)
       server = null
       remote?.close()
@@ -257,11 +258,11 @@ async function ensurePeerServer(): Promise<void> {
               repo,
               harnessReady: async (harness) => {
                 const h = (await recheckHarnesses([harness])).list.find((x) => x.id === harness)
-                if (!h?.installed) return { ready: false, reason: 'nicht installiert' }
-                if (h.loggedIn === false || h.status === 'not_logged_in') return { ready: false, reason: 'nicht angemeldet' }
+                if (!h?.installed) return { ready: false, reason: t('not installed') }
+                if (h.loggedIn === false || h.status === 'not_logged_in') return { ready: false, reason: t('not signed in') }
                 return { ready: true, reason: '' }
               },
-              resume: (id, note, context) => resumeThread(id, note, context).catch((err) => console.error('[handoff] Fortsetzen:', err)),
+              resume: (id, note, context) => resumeThread(id, note, context).catch((err) => console.error('[handoff] Resume:', err)),
               notify: (t) => {
                 emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
                 emitUi({ type: 'project.updated', projectId: t.projectId })
@@ -274,18 +275,18 @@ async function ensurePeerServer(): Promise<void> {
         onReturnRequested: async (projectId, from, threadIds) => {
           await refreshDeviceList()
           const dev = repo.listDevices().find((d) => d.id === from.nodeId) ?? repo.listDevices().find((d) => !d.isSelf && from.nodeName && d.hostname === from.nodeName)
-          if (!dev) throw new Error('Anfragendes Gerät nicht gefunden')
+          if (!dev) throw new Error(t('Requesting device not found'))
           await startHandoff(projectId, dev.id, threadIds ? { threadIds } : {})
         }
       })
-      console.log(`[handoff] Peer-Server auf ${server.host}:${server.port}`)
+      console.log(`[handoff] Peer server on ${server.host}:${server.port}`)
       // Hinweis und „läuft hier“ in der Geräteliste sofort auffrischen, nicht erst beim nächsten Minutenlauf
       void refreshDeviceList().catch(() => undefined)
     } else {
-      devicesHint = 'Tailscale ist nicht verbunden – Gerätewechsel nicht verfügbar.'
+      devicesHint = t('Tailscale isn’t connected. Device handoff unavailable.')
     }
   } catch (err) {
-    const hint = `Gerätewechsel nicht verfügbar: ${(err as Error).message}`
+    const hint = t('Device handoff unavailable: {error}', { error: (err as Error).message })
     // Beim regelmäßigen Nachprüfen nur melden, wenn sich der Grund ändert
     if (hint !== lastPeerWarning) console.warn('[handoff]', hint)
     lastPeerWarning = hint

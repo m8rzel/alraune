@@ -36,8 +36,8 @@ const COMMENT_ONLY_ROLES: SpaceRole[] = ['commenter', 'guest']
  */
 export function checkSpaceWrite(role: SpaceRole, entryIds: string[]): void {
   if (ROLE_RANK[role] >= ROLE_RANK.editor) return
-  if (!COMMENT_ONLY_ROLES.includes(role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
-  if (entryIds.some((e) => commentTagOf(e) === null)) throw forbidden('In diesem Bereich darfst du nur kommentieren')
+  if (!COMMENT_ONLY_ROLES.includes(role)) throw forbidden('Read-only access in this space')
+  if (entryIds.some((e) => commentTagOf(e) === null)) throw forbidden('You may only comment in this space')
 }
 
 /**
@@ -47,7 +47,7 @@ export function checkSpaceWrite(role: SpaceRole, entryIds: string[]): void {
 export function checkStoreAdminWrite(role: SpaceRole, entryIds: string[]): void {
   if (exempt(role)) return
   // genau die Form mit Marke: ältere Yjs-Kennungen ('yjs-' + 22 Zeichen) beginnen zufällig auch mit 'yjs-s'
-  if (entryIds.some((e) => storeAdminTagOf(e) !== null)) throw forbidden('Diesen Speicher dürfen nur Besitzer und Admins ändern')
+  if (entryIds.some((e) => storeAdminTagOf(e) !== null)) throw forbidden('Only owners and admins may change this storage')
 }
 
 /**
@@ -66,13 +66,13 @@ export async function checkArtifactWrite(store: Store, objectId: string, account
   for (const e of entryIds) {
     const ctag = commentTagOf(e)
     if (ctag !== null) {
-      if (readOnly.has(ctag)) throw forbidden('An diesem Artefakt hast du nur Leserecht – Kommentieren ist nicht erlaubt')
+      if (readOnly.has(ctag)) throw forbidden('You only have read access to this artifact – commenting is not allowed')
       continue
     }
     if (!e.startsWith(COMPACTABLE_PREFIX)) continue
     const tag = crdtTagOf(e)
-    if (tag === null) throw forbidden('Änderungen an Docs und Designs brauchen eine aktuelle App-Version (Artefakt-Rechte in diesem Projekt)')
-    if (restricted.has(tag)) throw forbidden('An diesem Artefakt hast du nur Lese- oder Kommentierrecht')
+    if (tag === null) throw forbidden('Changes to docs and designs require an up-to-date app version (artifact permissions in this project)')
+    if (restricted.has(tag)) throw forbidden('You only have read or comment access to this artifact')
   }
 }
 
@@ -82,7 +82,7 @@ export function registerRightsRoutes(app: FastifyInstance, rc: RouteContext): vo
 
   app.get<{ Params: { id: string } }>('/v1/objects/:id/rights', auth, async (req) => {
     const accountId = rc.ctx(req).accountId
-    const { o, m } = await rc.objectFor(id(req.params.id, 'Objekt-ID'), accountId)
+    const { o, m } = await rc.objectFor(id(req.params.id, 'object ID'), accountId)
     const rows = await store.listObjectRights(o.id)
     // Wer nicht verwaltet, sieht nur, was ihn betrifft (keine Konto-Kennungen anderer Mitglieder)
     const visible = exempt(m.role) ? rows : rows.filter((r) => r.account_id === accountId || r.account_id === ARTIFACT_ALL)
@@ -91,22 +91,22 @@ export function registerRightsRoutes(app: FastifyInstance, rc: RouteContext): vo
 
   app.put<{ Params: { id: string } }>('/v1/objects/:id/rights', auth, async (req) => {
     const accountId = rc.ctx(req).accountId
-    const { o, m } = await rc.objectFor(id(req.params.id, 'Objekt-ID'), accountId)
-    if (!exempt(m.role)) throw forbidden('Nur owner und admin legen Rechte an einzelnen Artefakten fest')
-    if (m.kind === 'private') throw forbidden('Private Bereiche haben keine weiteren Mitglieder')
+    const { o, m } = await rc.objectFor(id(req.params.id, 'object ID'), accountId)
+    if (!exempt(m.role)) throw forbidden('Only owner and admin set permissions on individual artifacts')
+    if (m.kind === 'private') throw forbidden('Private spaces have no other members')
     const b = bodyOf(req)
-    if (!isArtifactTag(b.tag)) throw invalid('Ungültige Artefakt-Marke')
+    if (!isArtifactTag(b.tag)) throw invalid('Invalid artifact tag')
     const tag = b.tag
     const target = typeof b.account === 'string' && (b.account === ARTIFACT_ALL || ACCOUNT.test(b.account)) ? b.account : null
-    if (!target) throw invalid('Ungültige Konto-ID')
-    const role = b.role === null ? null : oneOf(b.role, ARTIFACT_ROLES, 'Rolle')
+    if (!target) throw invalid('Invalid account ID')
+    const role = b.role === null ? null : oneOf(b.role, ARTIFACT_ROLES, 'role')
     const members = await store.listMembers(o.space_id)
     if (target !== ARTIFACT_ALL) {
       const t = members.find((x) => x.account_id === target)
-      if (!t) throw notFound('Kein Mitglied dieses Bereichs')
-      if (role !== null && exempt(await rc.effectiveRole(m, t.role, t.account_id))) throw forbidden('owner und admin lassen sich an einzelnen Artefakten nicht einschränken')
+      if (!t) throw notFound('Not a member of this space')
+      if (role !== null && exempt(await rc.effectiveRole(m, t.role, t.account_id))) throw forbidden('owner and admin cannot be restricted on individual artifacts')
     }
-    if (role !== null && (await store.listObjectRights(o.id)).length >= MAX_RIGHTS) throw invalid('Zu viele Einschränkungen an diesem Projekt')
+    if (role !== null && (await store.listObjectRights(o.id)).length >= MAX_RIGHTS) throw invalid('Too many restrictions on this project')
     await store.setObjectRight(o.id, tag, target, role)
     hub.push(members.map((x) => x.account_id), { type: 'spaces', reason: 'rights' })
     const rows = await store.listObjectRights(o.id)

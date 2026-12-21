@@ -37,11 +37,11 @@ describe('Whiteboard (Design ohne Boards)', () => {
     const index = readFileSync(join(getCtx().dataDir, 'artifacts', art.path), 'utf8')
     expect(index).toContain('<svg')
     expect(index).not.toContain('<script')
-    expect(designSummaryText(v)).toContain('a · Notiz · grün (green)')
+    expect(designSummaryText(v)).toContain('a · Note · green (green)')
 
     const next = applyWhiteboardOps(v.manifest.notes!, { add: [{ kind: 'note', text: 'Selbst bauen', frame: 'wege' }] }).notes
     const r = changeDesignForTool({ projectId, threadId: null }, art.id, { notes: next }, 'Notiz ergänzt')
-    expect(r.text).toContain('Version 2')
+    expect(r.text).toContain('version 2')
     expect(readDesign(art.id).manifest.notes!.filter((n) => n.kind === 'note')).toHaveLength(3)
   })
 

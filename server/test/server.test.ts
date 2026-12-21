@@ -189,7 +189,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     for (const bad of [{}, { proof: '' }, { proof: 'kein-base64!' }, { proof: 42 }]) {
       const r = await req(s, 'POST', '/v1/devices', { certificate: cert, ...bad })
       expect(r.statusCode).toBe(403)
-      expect(r.json().error).toBe('Gerätenachweis fehlt oder ist ungültig')
+      expect(r.json().error).toBe('Device proof missing or invalid')
     }
     expect((await req(s, 'GET', '/v1/devices')).json()).toHaveLength(0)
     // gültig
@@ -611,7 +611,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     for (const bad of ['Laptop\u0007', 'Lap\ntop', 'Laptop\u007f', '\u0000']) {
       const r = await req(s, 'POST', '/v1/devices', await (await newDevice(id, bad)).body(s))
       expect(r.statusCode).toBe(400)
-      expect(r.json().error).toContain('Steuerzeichen')
+      expect(r.json().error).toContain('control characters')
     }
     const ok = await newDevice(id, 'Läptop – Büro 🌱')
     expect((await req(s, 'POST', '/v1/devices', await ok.body(s))).statusCode).toBe(201)
@@ -698,11 +698,11 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const p3 = await rawLive(port)
     const c3 = await p3.closed
     expect(c3.code).toBe(4429)
-    expect(c3.reason).toBe('Zu viele offene Verbindungen')
+    expect(c3.reason).toBe('Too many open connections')
     // Anmeldefrist: ohne Anmelde-Frame wird geschlossen
     const c1 = await p1.closed
     expect(c1.code).toBe(4401)
-    expect(c1.reason).toBe('Keine Anmeldung')
+    expect(c1.reason).toBe('Not signed in')
     await p2.closed
     // Gegenprobe: danach ist wieder Platz
     const p4 = await rawLive(port)
@@ -748,8 +748,8 @@ describe('Konfiguration', () => {
     expect(parseTrustProxy('1')).toBe(1)
     expect(parseTrustProxy('127.0.0.1, 10.0.0.0/8,::1,fd00::/8')).toEqual(['127.0.0.1', '10.0.0.0/8', '::1', 'fd00::/8'])
     expect(() => parseTrustProxy('true')).toThrow(/TRUST_PROXY=1/)
-    expect(() => parseTrustProxy('yes')).toThrow(/nicht mehr akzeptiert/)
-    expect(() => parseTrustProxy('nginx')).toThrow(/weder eine Zahl/)
+    expect(() => parseTrustProxy('yes')).toThrow(/no longer accepted/)
+    expect(() => parseTrustProxy('nginx')).toThrow(/neither a number/)
     expect(() => parseTrustProxy('10.0.0.0/33')).toThrow()
     expect(() => loadConfig({ TRUST_PROXY: 'true' })).toThrow(/TRUST_PROXY/)
     expect(loadConfig({ TRUST_PROXY: '2' }).trustProxy).toBe(2)

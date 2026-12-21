@@ -33,7 +33,7 @@ async function fromLog(re: RegExp, after: number): Promise<string> {
 async function webLogin(): Promise<string> {
   const at = log.length
   await fetch(`${URL_}/v1/web/auth/email`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL }) })
-  const link = await fromLog(/Anmeldelink für [^:]+: (\S+?)["\s]/g, at)
+  const link = await fromLog(/Sign-in link for [^:]+: (\S+?)["\s]/g, at)
   const token = new URLSearchParams(new URL(link).hash.slice(1)).get('t')!
   const r = await fetch(`${URL_}/v1/web/auth/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) })
   expect(r.status).toBe(200)
@@ -82,7 +82,7 @@ describe.skipIf(!existsSync(SERVER))('Konto zum Löschen vorgemerkt – App', ()
     await a.setStorage({ mode: 'server', url: URL_ })
     const at = log.length
     await a.requestCode(EMAIL)
-    await a.verifyCode(await fromLog(/Anmeldecode für [^:]+: (\d{6,10})/g, at))
+    await a.verifyCode(await fromLog(/Sign-in code for [^:]+: (\d{6,10})/g, at))
     const { words } = await a.createKey()
     await a.confirmKey({ 0: words[0], 5: words[5], 9: words[9] })
     const p = A.repo.createProject({ name: 'Projekt Bleibt', path: join(root, 'a-ordner') })
@@ -130,7 +130,7 @@ describe.skipIf(!existsSync(SERVER))('Konto zum Löschen vorgemerkt – App', ()
     expect(a.status().deletionPending).toBe(false)
     await until(() => a.status().online)
     expect(a.status().online).toBe(true)
-    expect(log).toContain('Mail an loeschen@example.invalid: Konto zum Löschen vorgemerkt bis')
-    expect(log).toContain('Mail an loeschen@example.invalid: Löschen zurückgenommen')
+    expect(log).toContain('Mail to loeschen@example.invalid: account scheduled for deletion on')
+    expect(log).toContain('Mail to loeschen@example.invalid: deletion canceled')
   }, 30_000)
 })

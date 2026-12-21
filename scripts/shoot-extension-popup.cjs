@@ -1,9 +1,9 @@
-// Popup der Chrome-Erweiterung in allen Zuständen fotografieren (hell/dunkel) und die Symbolleisten-Icons erzeugen.
-// Läuft in Chrome for Testing (Playwright-Cache oder LEITSTAND_TEST_CHROME_PATH), headless, mit frischem Profil im
-// Temp-Ordner – nie Marcels Chrome. Das Popup wird über einen lokalen HTTP-Server geladen, chrome.* ist nachgebaut
-// (Zustände wie aus der App). Prüft nebenbei, dass nirgends „null“ oder „undefined“ als Text erscheint.
+// Screenshots the Chrome extension popup in all states (light/dark) and generates the toolbar icons.
+// Runs in Chrome for Testing (Playwright cache or LEITSTAND_TEST_CHROME_PATH), headless, with a fresh profile in a
+// temp folder – never Marcel's Chrome. The popup is loaded via a local HTTP server, chrome.* is mocked
+// (states as sent by the app). Also checks that "null" or "undefined" never appears as text.
 //
-//   node scripts/shoot-extension-popup.cjs <ausgabe-ordner>     → <ordner>/popup-<zustand>-<hell|dunkel>.png
+//   node scripts/shoot-extension-popup.cjs <output-folder>      → <folder>/popup-<state>-<hell|dunkel>.png
 //   node scripts/shoot-extension-popup.cjs --icons              → extensions/chrome/icons/toolbar-<light|dark>-<n>.png
 const { spawn } = require('node:child_process')
 const { createServer } = require('node:http')
@@ -22,7 +22,7 @@ function findCft() {
     const p = join(base, d, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing')
     if (existsSync(p)) return p
   }
-  throw new Error('Chrome for Testing nicht gefunden (Playwright-Cache oder LEITSTAND_TEST_CHROME_PATH)')
+  throw new Error('Chrome for Testing not found (Playwright cache or LEITSTAND_TEST_CHROME_PATH)')
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' }
@@ -89,10 +89,10 @@ async function newPage(browser) {
 const now = Date.now()
 const ago = (s) => new Date(now - s * 1000).toISOString()
 const SESSIONS = [
-  { key: 'thr_1', threadId: 'thr_1', threadTitle: 'Checkout-Flow mit Gutschein testen', projectName: 'shop', harness: 'Claude Code', running: true, step: 'Klickt auf „Gutschein einlösen“', url: 'http://localhost:5173/checkout', title: 'Kasse', updatedAt: ago(2) },
-  { key: 'thr_2', threadId: 'thr_2', threadTitle: 'Login-Formular: Fehlermeldungen prüfen und Screenshots für das Ticket machen', projectName: 'portal', harness: 'Codex', running: true, step: null, url: 'http://localhost:3000/login', title: 'Anmelden', updatedAt: ago(8) },
-  { key: 'thr_3', threadId: 'thr_3', threadTitle: 'Dashboard-Ladezeiten messen', projectName: 'admin', harness: 'Gemini CLI', running: true, step: 'Liest die Seite', url: 'http://localhost:4200/', title: 'Dashboard', updatedAt: ago(20) },
-  { key: 'thr_4', threadId: 'thr_4', threadTitle: 'Footer-Links durchklicken', projectName: 'website', harness: 'OpenCode', running: false, step: 'Fertig', url: 'http://localhost:8080/', title: null, updatedAt: ago(400) }
+  { key: 'thr_1', threadId: 'thr_1', threadTitle: 'Test checkout flow with coupon', projectName: 'shop', harness: 'Claude Code', running: true, step: 'Clicks "Redeem coupon"', url: 'http://localhost:5173/checkout', title: 'Checkout', updatedAt: ago(2) },
+  { key: 'thr_2', threadId: 'thr_2', threadTitle: 'Login form: check error messages and take screenshots for the ticket', projectName: 'portal', harness: 'Codex', running: true, step: null, url: 'http://localhost:3000/login', title: 'Sign in', updatedAt: ago(8) },
+  { key: 'thr_3', threadId: 'thr_3', threadTitle: 'Measure dashboard load times', projectName: 'admin', harness: 'Gemini CLI', running: true, step: 'Reads the page', url: 'http://localhost:4200/', title: 'Dashboard', updatedAt: ago(20) },
+  { key: 'thr_4', threadId: 'thr_4', threadTitle: 'Click through footer links', projectName: 'website', harness: 'OpenCode', running: false, step: 'Done', url: 'http://localhost:8080/', title: null, updatedAt: ago(400) }
 ]
 const STATES = {
   leer: { app: true, reason: null, sessions: [SESSIONS[3]], appVersion: '0.9.4' },
@@ -102,7 +102,7 @@ const STATES = {
   verbinde: { app: null, reason: 'connecting', sessions: [], appVersion: null }
 }
 
-/** chrome.* für das Popup, liefert den Zustand wie background.js */
+/** chrome.* for the popup, returns the state like background.js */
 const stub = (state) => `(() => {
   const state = ${JSON.stringify(state)}
   const port = {
@@ -142,11 +142,11 @@ async function shootPopup(out) {
           returnByValue: true
         })
         const info = JSON.parse(result.value)
-        if (/\bnull\b|\bundefined\b/.test(info.text)) problems.push(`${name}/${label}: „null“/„undefined“ im Text`)
-        if (!info.text.trim()) problems.push(`${name}/${label}: leer`)
+        if (/\bnull\b|\bundefined\b/.test(info.text)) problems.push(`${name}/${label}: "null"/"undefined" in text`)
+        if (!info.text.trim()) problems.push(`${name}/${label}: empty`)
         const shot = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 340, height: info.h, scale: 1 }, captureBeyondViewport: true })
         writeFileSync(join(out, `popup-${name}-${label}.png`), Buffer.from(shot.data, 'base64'))
-        console.log(`popup-${name}-${label}.png  ${info.h}px  Schriften: ${[...new Set(info.fonts)].join(', ')}`)
+        console.log(`popup-${name}-${label}.png  ${info.h}px  fonts: ${[...new Set(info.fonts)].join(', ')}`)
         await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
         await page.close()
       }
@@ -161,7 +161,7 @@ async function shootPopup(out) {
   }
 }
 
-/** Symbolleisten-Icons: K1 ohne Kachel, Lücken der Überkreuzungen durchsichtig (Canvas „destination-out“). */
+/** Toolbar icons: K1 without a tile, gaps at the crossings transparent (canvas "destination-out"). */
 async function makeIcons() {
   const svgText = readFileSync(join(extDir, 'icons/k1.svg'), 'utf8')
   const { browser, stop } = await launch()
@@ -173,7 +173,7 @@ async function makeIcons() {
       expression: `(async () => {
         const doc = new DOMParser().parseFromString(${JSON.stringify(svgText)}, 'image/svg+xml')
         const paths = [...doc.querySelectorAll('path')].map((p) => ({ d: p.getAttribute('d'), stroke: p.getAttribute('stroke'), w: Number(p.getAttribute('stroke-width')), cap: p.getAttribute('stroke-linecap') || 'butt' }))
-        // Ausschnitt: Rahmen der Zeichnung plus halbe Strichbreite, quadratisch
+        // Crop: bounding box of the drawing plus half the stroke width, square
         const all = paths.flatMap((p) => [...p.d.matchAll(/(-?[0-9.]+) (-?[0-9.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]))
         const xs = all.map((a) => a[0]), ys = all.map((a) => a[1])
         const pad = 6.5

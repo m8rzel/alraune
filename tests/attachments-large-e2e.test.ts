@@ -226,7 +226,7 @@ async function smtpSink(): Promise<{ url: string; codeFor(email: string): Promis
     url: `smtp://127.0.0.1:${port}`,
     async codeFor(email) {
       for (let i = 0; i < 100; i++) {
-        const m = mails.filter((x) => x.includes(email)).map((x) => /Anmeldecode: (\d{6,10})/.exec(x)).filter(Boolean).pop()
+        const m = mails.filter((x) => x.includes(email)).map((x) => /(?:Your sign-in code|Anmeldecode): (\d{6,10})/.exec(x)).filter(Boolean).pop()
         if (m) return m[1]
         await new Promise((r) => setTimeout(r, 100))
       }

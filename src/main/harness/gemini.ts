@@ -22,6 +22,7 @@ import { connectorServerPolicy, geminiConnectorConfig, geminiPermissionArgs, gem
 import { permissionsForRun } from '../permissions/store'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
+import { t as tr } from '@shared/i18n'
 
 export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, policyPath?: string): string[] {
   const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
@@ -152,14 +153,14 @@ export class GeminiStreamParser {
         )
         break
       case 'error': {
-        const msg = String(o.message ?? 'Fehler')
+        const msg = String(o.message ?? tr('Error'))
         if (/quota|rate limit|resource_exhausted/i.test(msg)) out.push({ type: 'limit', message: msg })
         else if (o.severity !== 'warning') out.push({ type: 'error', message: msg })
         break
       }
       case 'result': {
         const isError = o.status !== undefined && o.status !== 'success'
-        const msg = isError ? String(o.error?.message ?? 'Gemini-Lauf fehlgeschlagen') : ''
+        const msg = isError ? String(o.error?.message ?? tr('Gemini run failed')) : ''
         if (isError && /quota|rate limit|resource_exhausted/i.test(msg)) out.push({ type: 'limit', message: msg })
         out.push({ type: 'result', text: msg, isError, durationMs: typeof o.stats?.duration_ms === 'number' ? o.stats.duration_ms : undefined })
         break
@@ -186,7 +187,7 @@ export class GeminiAdapter implements HarnessAdapter {
       loggedIn: null,
       plan: null,
       status: 'not_installed',
-      detail: 'gemini nicht gefunden (z. B. `npm i -g @google/gemini-cli`)',
+      detail: tr('gemini not found (e.g. `npm i -g @google/gemini-cli`)'),
       models: ['gemini-2.5-pro', 'gemini-2.5-flash']
     }
     const bin = this.bin()
@@ -198,9 +199,9 @@ export class GeminiAdapter implements HarnessAdapter {
     const oauth = existsSync(join(homedir(), '.gemini', 'oauth_creds.json'))
     const key = !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)
     info.loggedIn = oauth || key
-    info.plan = oauth ? 'Google-Konto' : key ? 'API-Key' : null
+    info.plan = oauth ? tr('Google account') : key ? tr('API key') : null
     info.status = info.loggedIn ? 'connected' : 'not_logged_in'
-    info.detail = info.loggedIn ? null : 'Nicht angemeldet – im Terminal `gemini` starten und anmelden'
+    info.detail = info.loggedIn ? null : tr('Not signed in – start `gemini` in the terminal and sign in')
     return info
   }
 

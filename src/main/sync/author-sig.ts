@@ -1,6 +1,6 @@
 // Autorenangaben in geteilten Bereichen signieren und prüfen (Ed25519 mit dem Signaturschlüssel der Identität, libsodium).
 // Signiert wird: "alraune-author-v1\n" + Nachricht + "\n" + Projekt + "\n" + Konto + "\n" + BLAKE2b-256(Inhalt).
-// Die E-Mail ist nur Anzeige und nicht Teil der Signatur (siehe docs/KRYPTO.md).
+// Die E-Mail ist nur Anzeige und nicht Teil der Signatur (siehe docs/CRYPTO.md).
 import { sharedContent } from '@shared/attachments'
 import type { Sodium } from '@protocol'
 import { b64, unb64, utf8 } from '@protocol'

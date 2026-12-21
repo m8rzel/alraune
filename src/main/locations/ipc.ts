@@ -4,6 +4,7 @@ import { handle } from '../ipc/handle'
 import { getRepo } from '../context'
 import { dockerStatus, listContainers, listImages, loginMountCandidates, pullImage, removeContainer, startContainer } from './docker'
 import { checkLocation, createContainerFor, ensureFolder, lastCheck, listSshHosts, setProjectLocation } from './service'
+import { t } from '@shared/i18n'
 
 /** Von der App angelegt, sein Projekt ist gelöscht und kein anderes Projekt nutzt ihn als Arbeitsort. */
 function isOrphan(name: string, leitstandProject: string | null): boolean {
@@ -27,7 +28,7 @@ export function registerLocationsIpc(): void {
   handle('locations.dockerRemove', async (container) => {
     // Nur verwaiste: ein Container, den noch ein Projekt nutzt, bleibt – auch wenn die Oberfläche anderes meint
     const c = (await listContainers()).find((x) => x.name === container)
-    if (!c || !isOrphan(c.name, c.leitstandProject)) throw new Error('Dieser Container wird noch gebraucht oder gehört nicht der App – er bleibt')
+    if (!c || !isOrphan(c.name, c.leitstandProject)) throw new Error(t('This container is still needed or does not belong to the app – it stays'))
     await removeContainer(container)
   })
   handle('locations.check', (projectId, location) => checkLocation(projectId, location))

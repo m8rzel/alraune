@@ -20,6 +20,7 @@ import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t as tr } from '@shared/i18n'
 
 /** Plugin-Ordner mit dem Leitstand-MCP für einen Lauf; null ohne MCP oder an entfernten Orten (planRemoteRun überträgt nur Einzeldateien, keinen Ordner). */
 export function writeGrokMcpPlugin(input: Pick<HarnessRunInput, 'mcp' | 'location'>, base = tmpdir()): string | null {
@@ -151,18 +152,18 @@ export class GrokStreamParser {
         const todos = o.entries
           .filter((e: any) => e && typeof e.content === 'string')
           .map((e: any) => ({ content: e.content, status: e.status }))
-        out.push({ type: 'tool_use', id: `grok-plan-${++this.planCount}`, name: 'write_todos', input: { todos }, summary: 'Aktualisiert die Checkliste' })
+        out.push({ type: 'tool_use', id: `grok-plan-${++this.planCount}`, name: 'write_todos', input: { todos }, summary: tr('Updates the checklist') })
         break
       }
       case 'error': {
         this.sawError = true
-        const raw = String(o.message ?? 'Grok-Fehler')
-        const msg = /not signed in/i.test(raw) ? 'Grok ist nicht (mehr) angemeldet – im Terminal `grok login` ausführen, dann erneut senden.' : raw
+        const raw = String(o.message ?? tr('Grok error'))
+        const msg = /not signed in/i.test(raw) ? tr('Grok is no longer signed in – run `grok login` in the terminal, then send again.') : raw
         out.push(LIMIT_RE.test(msg) ? { type: 'limit', message: msg } : { type: 'error', message: msg })
         break
       }
       case 'max_turns_reached':
-        out.push({ type: 'error', message: 'Grok: maximale Anzahl an Runden erreicht' })
+        out.push({ type: 'error', message: tr('Grok: maximum number of turns reached') })
         break
       case 'end': {
         if (typeof o.sessionId === 'string' && o.sessionId && o.sessionId !== this.newSessionId) out.push({ type: 'session', sessionId: o.sessionId })
@@ -171,7 +172,7 @@ export class GrokStreamParser {
         const u = o.usage && typeof o.usage === 'object' ? o.usage : {}
         out.push({
           type: 'result',
-          text: refusal ? 'Grok hat die Anfrage abgelehnt.' : '',
+          text: refusal ? tr('Grok declined the request.') : '',
           isError,
           costUsd: typeof o.total_cost_usd === 'number' ? o.total_cost_usd : undefined,
           inputTokens: typeof u.input_tokens === 'number' ? u.input_tokens : undefined,
@@ -218,7 +219,7 @@ export class GrokAdapter implements HarnessAdapter {
       loggedIn: null,
       plan: null,
       status: 'not_installed',
-      detail: 'grok nicht gefunden (Installation: `curl -fsSL https://x.ai/cli/install.sh | bash`)',
+      detail: tr('grok not found (installation: `curl -fsSL https://x.ai/cli/install.sh | bash`)'),
       models: ['grok-4.6']
     }
     const bin = this.bin()
@@ -235,8 +236,8 @@ export class GrokAdapter implements HarnessAdapter {
     info.plan = oauth ? 'xAI-Konto' : key ? 'API-Key' : null
     info.status = info.loggedIn ? 'connected' : 'not_logged_in'
     info.detail = info.loggedIn
-      ? 'Anmeldung nur an der Login-Datei erkannt (Grok hat keinen Status-Befehl) – ein abgelaufener Login fällt erst beim Lauf auf'
-      : 'Nicht angemeldet – im Terminal `grok login` ausführen'
+      ? tr('Sign-in only detected from the login file (Grok has no status command) – an expired login only shows up during a run')
+      : tr('Not signed in – run `grok login` in the terminal')
     return info
   }
 

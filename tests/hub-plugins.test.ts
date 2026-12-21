@@ -149,7 +149,7 @@ describe('Plugins', () => {
       ['fest', true]
     ])
     const by = (n: string) => cat.find((e) => e.name === n)!
-    expect([by('befehl').command, by('befehl').sourceKind]).toEqual([expect.stringContaining('mkdir -p out'), 'Befehl'])
+    expect([by('befehl').command, by('befehl').sourceKind]).toEqual([expect.stringContaining('mkdir -p out'), 'Command'])
     expect([by('archiv').pin, by('paket').pin, by('fest').pin, by('alpha').pin]).toEqual([`SHA-256 ${ARCHIVE_SHA.slice(0, 12)}`, 'Version 1.2.3', 'Commit aaaaaaa', null])
     expect(cat.find((e) => e.name === 'anders')?.nameWarning).toMatch(/„ganz-anders“/)
     expect(cat.find((e) => e.name === 'alpha')?.nameWarning).toBeNull()

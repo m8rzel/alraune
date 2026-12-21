@@ -13,7 +13,7 @@ export async function startServices(): Promise<void> {
     try {
       await s.start()
     } catch (err) {
-      console.error(`[start] ${s.name} fehlgeschlagen:`, err)
+      console.error(`[start] ${s.name} failed:`, err)
     }
   }
 }

@@ -196,7 +196,7 @@ describe('Angeheftete Dateien', () => {
     addPin(p.id, join(dir, 'docs'))
     expect(listPins(p.id).every((x) => x.ok)).toBe(true)
     expect(pinnedContextSection(p.id)).toContain('- docs/')
-    expect(buildProjectContext(p.id)).toContain('## Angeheftete Dateien')
+    expect(buildProjectContext(p.id)).toContain('## Pinned files')
     expect(removePin(p.id, 'README.md').map((x) => x.path)).toEqual(['docs'])
   })
 })

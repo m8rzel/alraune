@@ -3,19 +3,20 @@ import type { SkillView } from '@/api/contract'
 import { DataState, DetailRow, MacSwitch, SettingsPage, useRemoteToggles, useSelectedMacData } from '@/components/SettingsPage'
 import { Group, Tag, Toggle, Txt } from '@/components/ui'
 import { useTheme } from '@/theme'
+import { t } from '@/i18n'
 
 export default function SkillsScreen() {
   const { c } = useTheme()
-  const d = useSelectedMacData<SkillView[]>('skills', (t) => t.call('hub.skills.list'))
+  const d = useSelectedMacData<SkillView[]>('skills', (tp) => tp.call('hub.skills.list'))
   const sw = useRemoteToggles(d.reload)
   const list = d.data ?? []
-  const t = d.conn?.transport
+  const tp = d.conn?.transport
   const active = list.filter((x) => sw.value(x.name, x.enabled)).length
 
   return (
-    <SettingsPage title="Skills" subtitle={d.data ? `${active} von ${list.length} an` : d.conn?.mac.name}>
+    <SettingsPage title="Skills" subtitle={d.data ? t('{active} of {total} on', { active, total: list.length }) : d.conn?.mac.name}>
       <MacSwitch conns={d.conns} value={d.macId} onChange={d.setMacId} />
-      <DataState loading={d.loading} error={d.error} hasData={!!d.data} empty={!list.length} emptyText="Auf diesem Mac sind keine Skills installiert." onRetry={() => void d.reload()} offline={d.conn?.state === 'offline'} />
+      <DataState loading={d.loading} error={d.error} hasData={!!d.data} empty={!list.length} emptyText={t('No skills are installed on this Mac.')} onRetry={() => void d.reload()} offline={d.conn?.state === 'offline'} />
       {list.length ? (
         <Group>
           {list.map((x, i) => {
@@ -27,15 +28,15 @@ export default function SkillsScreen() {
                 title={x.name}
                 meta={x.source}
                 description={x.description}
-                tags={x.missing ? <Tag variant="warn">fehlt am Mac</Tag> : null}
-                right={t ? <Toggle value={on} label={`Skill ${x.name} ${on ? 'ausschalten' : 'einschalten'}`} onChange={(v) => void sw.toggle(x.name, v, () => t.call('hub.skills.setEnabled', x.name, v))} /> : null}
+                tags={x.missing ? <Tag variant="warn">{t('missing on the Mac')}</Tag> : null}
+                right={tp ? <Toggle value={on} label={on ? t('Turn off skill {name}', { name: x.name }) : t('Turn on skill {name}', { name: x.name })} onChange={(v) => void sw.toggle(x.name, v, () => tp.call('hub.skills.setEnabled', x.name, v))} /> : null}
               />
             )
           })}
         </Group>
       ) : null}
       <Txt size={12.5} color={c.muted}>
-        Skills installierst du am Mac. Hier schaltest du sie für neue Threads an oder aus.
+        {t('You install skills on the Mac. Here you turn them on or off for new threads.')}
       </Txt>
     </SettingsPage>
   )

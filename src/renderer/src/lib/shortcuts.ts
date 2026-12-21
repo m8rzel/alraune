@@ -2,6 +2,7 @@
 // Mac: ⌘ = metaKey. Strg-Kombinationen bleiben bewusst frei (Eingabefelder, Terminal).
 import { getPref, PREF } from './prefs'
 import { IS_MAC } from './platform'
+import { t } from '@shared/i18n'
 
 export type ShortcutId =
   | 'search'
@@ -28,35 +29,48 @@ export interface Shortcut {
   /** Anzeige, z. B. „⌘K“. */
   keys: string
   label: string
-  group: 'Allgemein' | 'Navigation' | 'Eingabe' | 'In Menüs und Suche'
+  /** Shown translated; compare with SHORTCUT_GROUPS (also translated) */
+  group: string
   /** true = wirkt auch, wenn das Terminal (xterm) den Fokus hat. Sonst behält das Terminal die Taste. */
   inTerminal: boolean
   /** true = nur Anzeige, der Handler sitzt in der Komponente (Composer, Docs). */
   local?: boolean
 }
 
-export const SHORTCUTS: Shortcut[] = [
-  { id: 'search', keys: '⌘K', label: 'Suchen und Befehle', group: 'Allgemein', inTerminal: false },
-  { id: 'new', keys: '⌘N', label: 'Neu (im Projekt: neuer Thread)', group: 'Allgemein', inTerminal: false },
-  { id: 'newProject', keys: '⇧⌘N', label: 'Neues Projekt', group: 'Allgemein', inTerminal: false },
-  { id: 'settings', keys: '⌘,', label: 'Einstellungen', group: 'Allgemein', inTerminal: true },
-  { id: 'help', keys: '⌘/', label: 'Tastaturkürzel anzeigen', group: 'Allgemein', inTerminal: true },
-  { id: 'toggleSidebar', keys: '⌘\\', label: 'Seitenleiste ein-/ausblenden', group: 'Navigation', inTerminal: true },
-  { id: 'toggleRight', keys: '⌘.', label: 'Rechtes Panel ein-/ausblenden', group: 'Navigation', inTerminal: true },
-  { id: 'navBack', keys: '⌘[', label: 'Zurück', group: 'Navigation', inTerminal: true },
-  { id: 'navForward', keys: '⌘]', label: 'Vor', group: 'Navigation', inTerminal: true },
-  { id: 'pinnedProject', keys: '⌘1 – ⌘9', label: 'Angepinntes Projekt 1–9 öffnen', group: 'Navigation', inTerminal: true },
-  { id: 'escape', keys: 'Esc', label: 'Popover/Dialog schließen, sonst Thread bzw. Kontext schließen', group: 'Navigation', inTerminal: false },
-  { id: 'send', keys: 'Enter · ⌘Enter', label: 'Senden (⌘Enter auch in mehrzeiligen Dialogfeldern)', group: 'Eingabe', inTerminal: false, local: true },
-  { id: 'newline', keys: '⇧Enter', label: 'Neue Zeile', group: 'Eingabe', inTerminal: false, local: true },
-  { id: 'saveDoc', keys: '⌘S', label: 'Doc oder Memory speichern', group: 'Eingabe', inTerminal: false, local: true },
-  { id: 'paletteNav', keys: '↑ ↓ · Enter', label: 'In Suche und Menüs auswählen und öffnen', group: 'In Menüs und Suche', inTerminal: false, local: true },
-  { id: 'designPlay', keys: '⌘↩', label: 'Design abspielen (ab dem gewählten Board)', group: 'Navigation', inTerminal: false, local: true },
-  { id: 'boardNav', keys: '← → ↑ ↓ · Enter', label: 'In Folien, Boards und geöffneten Seiten blättern, Enter öffnet', group: 'Navigation', inTerminal: false, local: true },
-  { id: 'menuLetters', keys: 'P · U · R · S · A', label: 'Im Projektmenü: Anheften, Ungelesen, Umbenennen, Einstellungen, Archivieren', group: 'In Menüs und Suche', inTerminal: false, local: true }
+// English source; label and group are translated on every read (getters), never at import time.
+const TABLE: Shortcut[] = [
+  { id: 'search', keys: '⌘K', label: 'Search and commands', group: 'General', inTerminal: false },
+  { id: 'new', keys: '⌘N', label: 'New (in a project: new thread)', group: 'General', inTerminal: false },
+  { id: 'newProject', keys: '⇧⌘N', label: 'New project', group: 'General', inTerminal: false },
+  { id: 'settings', keys: '⌘,', label: 'Settings', group: 'General', inTerminal: true },
+  { id: 'help', keys: '⌘/', label: 'Show keyboard shortcuts', group: 'General', inTerminal: true },
+  { id: 'toggleSidebar', keys: '⌘\\', label: 'Show/hide sidebar', group: 'Navigation', inTerminal: true },
+  { id: 'toggleRight', keys: '⌘.', label: 'Show/hide right panel', group: 'Navigation', inTerminal: true },
+  { id: 'navBack', keys: '⌘[', label: 'Back', group: 'Navigation', inTerminal: true },
+  { id: 'navForward', keys: '⌘]', label: 'Forward', group: 'Navigation', inTerminal: true },
+  { id: 'pinnedProject', keys: '⌘1 – ⌘9', label: 'Open pinned project 1–9', group: 'Navigation', inTerminal: true },
+  { id: 'escape', keys: 'Esc', label: 'Close popover/dialog, otherwise close thread or context', group: 'Navigation', inTerminal: false },
+  { id: 'send', keys: 'Enter · ⌘Enter', label: 'Send (⌘Enter also in multi-line dialog fields)', group: 'Input', inTerminal: false, local: true },
+  { id: 'newline', keys: '⇧Enter', label: 'New line', group: 'Input', inTerminal: false, local: true },
+  { id: 'saveDoc', keys: '⌘S', label: 'Save doc or memory', group: 'Input', inTerminal: false, local: true },
+  { id: 'paletteNav', keys: '↑ ↓ · Enter', label: 'Select and open in search and menus', group: 'In menus and search', inTerminal: false, local: true },
+  { id: 'designPlay', keys: '⌘↩', label: 'Play design (from the selected board)', group: 'Navigation', inTerminal: false, local: true },
+  { id: 'boardNav', keys: '← → ↑ ↓ · Enter', label: 'Page through slides, boards and open pages, Enter opens', group: 'Navigation', inTerminal: false, local: true },
+  { id: 'menuLetters', keys: 'P · U · R · S · A', label: 'In the project menu: Pin, Unread, Rename, Settings, Archive', group: 'In menus and search', inTerminal: false, local: true }
 ]
 
-export const SHORTCUT_GROUPS: Shortcut['group'][] = ['Allgemein', 'Navigation', 'Eingabe', 'In Menüs und Suche']
+export const SHORTCUTS: Shortcut[] = TABLE.map((s) => ({
+  ...s,
+  get label() {
+    return t(s.label)
+  },
+  get group() {
+    return t(s.group)
+  }
+}))
+
+/** Groups in display order; each entry is translated when read. */
+export const SHORTCUT_GROUPS: string[] = ['General', 'Navigation', 'Input', 'In menus and search'].reduce<string[]>((out, g, i) => Object.defineProperty(out, i, { get: () => t(g), enumerable: true }), [])
 
 const BY_ID = new Map(SHORTCUTS.map((s) => [s.id, s]))
 
@@ -68,7 +82,7 @@ export function keysOf(id: ShortcutId, mac: boolean = IS_MAC): string {
 /** Windows/Linux: ⌘ heißt dort Strg, ⇧ Umschalt („⇧⌘N“ → „Strg+Umschalt+N“). */
 export function keyLabel(keys: string, mac: boolean = IS_MAC): string {
   if (mac) return keys
-  return keys.replace(/(⇧)?⌘/g, (_m, shift: string | undefined) => (shift ? 'Strg+Umschalt+' : 'Strg+')).replace(/↩/g, 'Enter')
+  return keys.replace(/(⇧)?⌘/g, (_m, shift: string | undefined) => (shift ? t('Ctrl+Shift+') : t('Ctrl+'))).replace(/↩/g, 'Enter')
 }
 
 /** Anzeige für ⌘1–⌘9 (Index 0–8), sonst undefined. */

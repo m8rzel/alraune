@@ -13,15 +13,15 @@ const norm = (s: string) =>
     .trim()
 
 function describe(d: Device): string {
-  const state = !d.online ? 'offline' : d.leitstandRunning ? `${PRODUCT_NAME} läuft` : `online, ${PRODUCT_NAME} aus`
-  return `„${d.name}“ (${state})`
+  const state = !d.online ? 'offline' : d.leitstandRunning ? `${PRODUCT_NAME} running` : `online, ${PRODUCT_NAME} off`
+  return `"${d.name}" (${state})`
 }
 
 export function resolveDevice(devices: Device[], query: string): DeviceMatch {
   const others = devices.filter((d) => !d.isSelf)
   const q = query.trim()
   const self = devices.find((d) => d.isSelf && (d.id === q || norm(d.name) === norm(q) || norm(d.hostname) === norm(q)))
-  if (self) return { error: 'Das ist dieses Gerät.' }
+  if (self) return { error: 'That is this device.' }
   const exact = others.filter((d) => d.id === q || norm(d.name) === norm(q) || norm(d.hostname) === norm(q))
   let hits = exact
   if (!hits.length && norm(q)) {
@@ -42,6 +42,6 @@ export function resolveDevice(devices: Device[], query: string): DeviceMatch {
     .slice(0, 8)
     .map(describe)
     .join(', ')
-  if (!hits.length) return { error: `Gerät „${q}“ nicht gefunden. Bekannte Geräte: ${list || 'keine'}.` }
-  return { error: `„${q}“ ist nicht eindeutig: ${hits.map(describe).join(', ')}. Bitte genauer angeben.` }
+  if (!hits.length) return { error: `Device "${q}" not found. Known devices: ${list || 'none'}.` }
+  return { error: `"${q}" is ambiguous: ${hits.map(describe).join(', ')}. Please be more specific.` }
 }

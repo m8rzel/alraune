@@ -80,7 +80,7 @@ describe('Skripte', () => {
     expect(s).toContain('class=\\"arrow-svg\\"')
     expect(s).toContain('class=\\"pill\\"')
     expect(s).toContain('alr-k1-pill')
-    expect(s).toContain("'tippt'")
+    expect(s).toContain('"tippt"')
     expect(s).toContain('"mode":"type"')
     expect(s).toContain('backdrop-filter')
   })

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
 import { ExternalLink } from 'lucide-react'
 import type { Artifact } from '@shared/types'
 import { invoke, friendlyError } from '../lib/api'
@@ -29,7 +30,7 @@ export function ArtifactPreview({ artifact, onClose }: { artifact: Artifact; onC
         <span className="flex items-center gap-2">
           {artifact.title}
           <span className="text-xs font-normal text-muted">
-            {KIND_TINT[artifact.kind].label} · Version {artifact.version}
+            {t('{kind} · Version {version}', { kind: KIND_TINT[artifact.kind].label, version: artifact.version })}
           </span>
         </span>
       }

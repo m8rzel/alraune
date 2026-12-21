@@ -9,17 +9,18 @@
 // dem es kam, sonst unter „Ohne Projekt“ (so auch bei Empfängern, die das Projekt nicht haben). Welches Stück eine Hülle
 // trägt und woher es kam, steht im verschlüsselten Projekt-Datensatz (records.ts, Feld piece) – eigene Geräte und
 // Empfänger zeigen es also gleich. Angezeigt wird es nur, solange das Stück wirklich in der Hülle liegt; liegt das
-// Stück nicht (mehr) darin, zeigt die Hülle nichts an (sie bleibt unsichtbar). Technik: docs/KRYPTO.md „Einzelne Stücke“.
+// Stück nicht (mehr) darin, zeigt die Hülle nichts an (sie bleibt unsichtbar). Technik: docs/CRYPTO.md „Einzelne Stücke“.
 import { mkdirSync } from 'node:fs'
 import type { PieceKind, PieceOption, ProjectShare, SharePiece } from '@shared/api/share'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { newId, nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { syncedProjectDir } from './records'
+import { t } from '@shared/i18n'
 
 export const PIECE_KINDS: readonly PieceKind[] = ['artifact', 'doc', 'thread']
 const TABLE: Record<PieceKind, string> = { artifact: 'artifacts', doc: 'hub_docs', thread: 'threads' }
-const LABEL: Record<PieceKind, string> = { artifact: 'Artefakt', doc: 'Doc', thread: 'Chat' }
+const LABEL: Record<PieceKind, string> = { artifact: 'Artifact', doc: 'Doc', thread: 'Chat' }
 
 export function isPieceKind(v: unknown): v is PieceKind {
   return typeof v === 'string' && (PIECE_KINDS as readonly string[]).includes(v)
@@ -104,7 +105,7 @@ export function createHull(repo: Repo, dataDir: string, kind: PieceKind, itemId:
   repo.db.transaction(() => {
     repo.db
       .prepare("INSERT INTO projects (id, name, path, color, instructions, location, created_at, updated_at) VALUES (?, ?, ?, ?, '', 'local', ?, ?)")
-      .run(id, (title || LABEL[kind]).slice(0, 200), dir, color, now, now)
+      .run(id, (title || t(LABEL[kind], undefined, 'piece')).slice(0, 200), dir, color, now, now)
     repo.db.prepare('INSERT INTO share_pieces (project_id, kind, item_id, origin_id, created_at, local) VALUES (?, ?, ?, ?, ?, 1)').run(id, kind, itemId, originId, now)
   })()
   return id
@@ -140,18 +141,22 @@ export interface PieceDeps {
 
 export async function pieceOption(d: PieceDeps, kind: PieceKind, itemId: string): Promise<PieceOption> {
   const it = itemOf(d.repo, kind, itemId)
-  if (!it) throw new Error(`${LABEL[kind]} nicht gefunden`)
+  if (!it) throw new Error({ artifact: t('Artifact not found'), doc: t('Doc not found'), thread: t('Chat not found') }[kind])
   const hull = hullOf(d.repo, kind, itemId)
   if (hull) return { allowed: true, reason: null, projectId: hull }
   const no = (reason: string): PieceOption => ({ allowed: false, reason, projectId: null })
   if (it.projectId === INBOX_PROJECT_ID) return { allowed: true, reason: null, projectId: null }
   const p = d.repo.getProject(it.projectId)
-  if (!p) return no('Das Projekt dazu gibt es nicht mehr.')
-  if (kind === 'thread') return no('Chats aus einem Projekt teilst du mit dem ganzen Projekt – oder als Kopie per Link.')
-  if (p.lockedByDevice) return no(`„${p.name}“ läuft gerade auf ${p.lockedByDevice}. Erst zurückholen, dann einzeln teilen.`)
+  if (!p) return no(t('Its project no longer exists.'))
+  if (kind === 'thread') return no(t('Chats in a project are shared with the whole project – or as a copy via link.'))
+  if (p.lockedByDevice) return no(t('“{name}” is currently running on {device}. Bring it back first, then share it on its own.', { name: p.name, device: p.lockedByDevice }))
   const scope = await d.scope(p.id)
   if (scope === 'shared' || scope === 'org')
-    return no(`„${p.name}“ ist schon geteilt: alle darin sehen ${kind === 'doc' ? 'dieses Doc' : 'dieses Artefakt'} bereits. Einzeln geteilt würde es aus dem Projekt herausgelöst und wäre für sie weg. Teile das ganze Projekt oder leg einen Lese-Link an.`)
+    return no(
+      kind === 'doc'
+        ? t('“{name}” is already shared: everyone in it can already see this doc. Sharing it on its own would take it out of the project and it would be gone for them. Share the whole project or create a read link.', { name: p.name })
+        : t('“{name}” is already shared: everyone in it can already see this artifact. Sharing it on its own would take it out of the project and it would be gone for them. Share the whole project or create a read link.', { name: p.name })
+    )
   return { allowed: true, reason: null, projectId: null }
 }
 
@@ -159,7 +164,7 @@ export async function pieceOption(d: PieceDeps, kind: PieceKind, itemId: string)
 export async function pieceStart(d: PieceDeps, kind: PieceKind, itemId: string): Promise<{ projectId: string }> {
   const opt = await pieceOption(d, kind, itemId)
   if (opt.projectId) return { projectId: opt.projectId }
-  if (!opt.allowed) throw new Error(opt.reason ?? 'Das lässt sich nicht einzeln teilen')
+  if (!opt.allowed) throw new Error(opt.reason ?? t('This can\'t be shared on its own'))
   const it = itemOf(d.repo, kind, itemId)!
   const hull = createHull(d.repo, d.dataDir, kind, itemId, it.projectId, it.title)
   try {
@@ -197,7 +202,7 @@ export function releaseStale(d: PieceDeps): number {
     try {
       if (hullRow(d.repo, project_id) ? pieceRelease(d, project_id) : dropHull(d.repo, project_id)) n++
     } catch (err) {
-      console.warn('[pieces] Hülle nicht aufgelöst:', err instanceof Error ? err.message : err)
+      console.warn('[pieces] Wrapper project not removed:', err instanceof Error ? err.message : err)
     }
   }
   return n

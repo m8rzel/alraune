@@ -13,6 +13,7 @@ import { emitUi } from '../bus'
 import { REMOTE_PREFIX, remoteCacheDir } from './remote-result-files'
 import { getCtx, getRepo } from '../context'
 import { changedSince, isLocal, isOpenable, isResultCandidate, kindOf, pathsInText, showAsResult, type ResultFile, type ResultFilesMeta, type Snapshot } from '@shared/result-files'
+import { t as tr } from '@shared/i18n'
 
 /** Grenzen, damit ein riesiger Ordner (Home, Laufwerk) den Lauf nicht aufhält */
 const SNAPSHOT_MAX_ENTRIES = 40_000
@@ -230,7 +231,7 @@ export function forgetAccessCache(): void {
 }
 
 export function requireAccess(path: string): string {
-  if (!mayAccess(path)) throw new Error('Auf diese Datei hat der Chat keinen Zugriff')
+  if (!mayAccess(path)) throw new Error(tr('The chat has no access to this file'))
   return resolve(path)
 }
 
@@ -303,7 +304,7 @@ export function copyInto(paths: string[], target: string): string[] {
 export function attachToThread(threadId: string, paths: string[], note?: string): { files: ResultFile[]; missing: string[] } {
   const repo = getRepo()
   const t = repo.getThread(threadId)
-  if (!t) throw new Error('Thread nicht gefunden')
+  if (!t) throw new Error(tr('Thread not found'))
   const root = t.worktreePath ?? repo.getProject(t.projectId)?.path ?? null
   const res = attachFiles(root, paths)
   if (res.files.length) {

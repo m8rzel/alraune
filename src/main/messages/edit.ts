@@ -7,6 +7,7 @@ import type { Message } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
+import { t } from '@shared/i18n'
 
 const MAX_TEXT = 100_000
 
@@ -24,11 +25,11 @@ export function visibleText(content: string): string {
 export function editUserMessage(messageId: string, text: string): Message {
   const repo = getRepo()
   const m = repo.getMessage(messageId)
-  if (!m) throw new Error('Nachricht nicht gefunden')
-  if (m.role !== 'user' || m.kind !== 'text') throw new Error('Bearbeiten geht nur bei eigenen Nachrichten.')
-  if (m.meta.streaming === true) throw new Error('Die Nachricht wird gerade noch geschrieben.')
-  if (typeof text !== 'string' || !text.trim()) throw new Error('Die Nachricht darf nicht leer sein.')
-  if (text.length > MAX_TEXT) throw new Error('Die Nachricht ist zu lang.')
+  if (!m) throw new Error(t('Message not found'))
+  if (m.role !== 'user' || m.kind !== 'text') throw new Error(t('You can only edit your own messages.'))
+  if (m.meta.streaming === true) throw new Error(t('The message is still being written.'))
+  if (typeof text !== 'string' || !text.trim()) throw new Error(t('The message must not be empty.'))
+  if (text.length > MAX_TEXT) throw new Error(t('The message is too long.'))
   assertProjectUnlocked(m.projectId)
   if (m.threadId) assertThreadUnlocked(m.threadId)
   const withFiles = splitAttachments(m.content)
@@ -59,7 +60,7 @@ export function takeEditHints(projectId: string, threadId: string | null): strin
     if (m.role !== 'user' || m.kind !== 'text') continue
     const e = m.meta.edit as EditMeta | undefined
     if (!e || e.noted) continue
-    out.push(`Der Nutzer hat seine frühere Nachricht „${cut(e.before)}“ nachträglich geändert in „${cut(visibleText(m.content))}“. Richte dich nach der neuen Fassung.`)
+    out.push(`The user later changed their earlier message "${cut(e.before)}" to "${cut(visibleText(m.content))}". Follow the new version.`)
     repo.updateMessage(m.id, { meta: { ...m.meta, edit: { ...e, noted: true } } })
   }
   return out.reverse()

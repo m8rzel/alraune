@@ -2,17 +2,19 @@ import { useState } from 'react'
 import { AppWindow, ChevronDown, ChevronRight, Eye, Keyboard, List, MousePointerClick, ShieldAlert, ShieldCheck, SquareArrowUp } from 'lucide-react'
 import type { AppControlAction, AppControlActivityMeta } from '@shared/api/browser'
 import { act } from '../../lib/api'
+import { translatedLabels } from '../../lib/format'
 import { PRODUCT_NAME } from '@shared/brand'
+import { localeTag, t, tn } from '@shared/i18n'
 
-const LABELS: Record<AppControlAction, string> = {
-  status: 'Status geprüft',
-  list: 'Apps aufgelistet',
-  focus: 'Nach vorn geholt',
-  tree: 'Bedienelemente gelesen',
-  click: 'Gedrückt',
-  type: 'Eingetippt',
-  blocked: 'Abgelehnt'
-}
+const LABELS: Record<AppControlAction, string> = translatedLabels({
+  status: 'Status checked',
+  list: 'Apps listed',
+  focus: 'Brought to front',
+  tree: 'Controls read',
+  click: 'Pressed',
+  type: 'Typed',
+  blocked: 'Denied'
+})
 
 const ICONS: Record<AppControlAction, typeof AppWindow> = {
   status: ShieldCheck,
@@ -31,7 +33,7 @@ function StatusCard({ meta }: { meta: AppControlActivityMeta }) {
     <div className="flex flex-col gap-2 rounded-[14px] border border-[#E6D3A8] bg-[#FFFBF0] px-3 py-2.5" data-testid="app-control-status">
       <div className="flex items-center gap-2 text-[13px] font-medium">
         <AppWindow size={14} className="flex-none text-muted" />
-        {meta.trusted ? 'App-Steuerung ist bereit' : 'App-Steuerung: Berechtigung fehlt'}
+        {meta.trusted ? t('App control is ready') : t('App control: permission missing')}
       </div>
       {missing.length > 0 && (
         <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-xs leading-normal text-[#4A4945]">
@@ -42,13 +44,13 @@ function StatusCard({ meta }: { meta: AppControlActivityMeta }) {
       )}
       {!meta.trusted && meta.platform === 'darwin' && (
         <>
-          <span className="text-xs text-muted">{PRODUCT_NAME} fragt die Berechtigung nie selbst an. Bis sie erteilt ist, lehnt die App jede Steuerung ab.</span>
+          <span className="text-xs text-muted">{t('{product} never requests the permission itself. Until it is granted, the app denies any control.', { product: PRODUCT_NAME })}</span>
           <button
             type="button"
             onClick={() => void act('appControl.openSettings')}
             className="h-[30px] self-start rounded-lg border border-[#E3E1DB] bg-white px-2.5 text-xs font-medium text-[#4A4945] transition-colors hover:bg-hover"
           >
-            Systemeinstellungen öffnen
+            {t('Open System Settings')}
           </button>
         </>
       )}
@@ -77,7 +79,7 @@ export function AppControlCard({ meta }: { meta: AppControlActivityMeta }) {
           </span>
           {last?.detail && <span className="truncate text-xs text-muted">{last.detail}</span>}
         </span>
-        {steps.length > 1 && <span className="flex-none text-xs text-muted">{steps.length} Schritte</span>}
+        {steps.length > 1 && <span className="flex-none text-xs text-muted">{tn(steps.length, '{count} step', '{count} steps')}</span>}
         {steps.length > 1 && <span className="text-muted">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>}
       </button>
       {open && steps.length > 1 && (
@@ -89,7 +91,7 @@ export function AppControlCard({ meta }: { meta: AppControlActivityMeta }) {
                 <I size={12} className="flex-none text-muted" />
                 <span className="flex-none">{LABELS[s.action] ?? s.action}</span>
                 {s.detail && <span className="min-w-0 truncate text-muted">{s.detail}</span>}
-                <span className="ml-auto flex-none text-faint">{new Date(s.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+                <span className="ml-auto flex-none text-faint">{new Date(s.at).toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
               </li>
             )
           })}

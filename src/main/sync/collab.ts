@@ -1,6 +1,6 @@
 // Gleichzeitiges Bearbeiten von Docs und Designs (Yjs) im Abgleich: lokale Änderungen ins Yjs-Dokument übernehmen
 // (Ausgang), eingetroffene Yjs-Änderungen anwenden und als neue lokale Version schreiben, Log gelegentlich verdichten.
-// Netz und Verschlüsselung macht die SyncEngine; hier liegt nur der Zustand je Objekt und Doc. Format: docs/KRYPTO.md.
+// Netz und Verschlüsselung macht die SyncEngine; hier liegt nur der Zustand je Objekt und Doc. Format: docs/CRYPTO.md.
 import { createHash, randomInt } from 'node:crypto'
 import * as Y from 'yjs'
 import { b64, unb64 } from '@protocol'
@@ -203,7 +203,7 @@ export class CollabSync {
     try {
       Y.applyUpdate(d, update, REMOTE)
     } catch (x) {
-      console.warn('[sync] Yjs-Änderung nicht anwendbar:', x instanceof Error ? x.message : x)
+      console.warn('[sync] Yjs update could not be applied:', x instanceof Error ? x.message : x)
       this.docs.delete(`${objectId}|${rec.v.doc}`)
       return false
     }
@@ -233,7 +233,7 @@ export class CollabSync {
         try {
           ok = writeLocal(this.deps.repo, this.deps.dataDir, key, projectId, c, { overview: this.deps.overview, storeCheck })
         } catch (x) {
-          console.warn('[sync] Gemeinsamer Stand nicht geschrieben:', x instanceof Error ? x.message : x)
+          console.warn('[sync] Shared state not written:', x instanceof Error ? x.message : x)
           ok = false
         }
         if (ok) changed = true

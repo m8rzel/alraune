@@ -1,4 +1,5 @@
 import { Check, Copy } from 'lucide-react'
+import { t } from '@shared/i18n'
 import { isValidElement, memo, useMemo, useState, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
@@ -32,9 +33,9 @@ function CodeBlock({ children }: { children?: ReactNode }) {
     <div className="md-code">
       <div className="md-code-head">
         <span>{lang || 'Code'}</span>
-        <button type="button" onClick={copy} aria-label="Code kopieren">
+        <button type="button" onClick={copy} aria-label={t('Copy code')}>
           {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? 'Kopiert' : 'Kopieren'}
+          {copied ? t('Copied') : t('Copy')}
         </button>
       </div>
       <pre>{children}</pre>

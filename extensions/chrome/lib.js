@@ -3,6 +3,13 @@ export const HOST_NAME = 'work.alraune.bridge'
 export const PROTOCOL = 2
 export const ACCENT = '#3E63FF'
 
+/** Text from _locales/<lang>/messages.json via chrome.i18n (English by default, German for a German Chrome). */
+export function msg(key, ...subs) {
+  const i18n = globalThis.chrome?.i18n
+  const s = i18n?.getMessage ? i18n.getMessage(key, subs.map(String)) : ''
+  return s || key
+}
+
 /**
  * Welche Tabs eines Fensters noch in die Gruppe „Alraune“ müssen. Eigenes Fenster je Agent (ownTabIds fehlt): alle Tabs
  * darin gehören dem Agenten. Tab-Modus: nur die Tabs aus ownTabIds (über die Startkennung erkannt), nie fremde Tabs.
@@ -19,9 +26,9 @@ export function groupPlan(tabs, groupId, ownTabIds = null) {
 /** Abzeichen am Symbol: Zahl der arbeitenden Agenten. */
 export function badgeFor(sessions, app) {
   const running = sessions.filter((s) => s.running).length
-  if (app === false) return { text: '', color: ACCENT, title: 'Alraune – nicht verbunden' }
-  if (!running) return { text: '', color: ACCENT, title: 'Alraune – kein Agent im Browser' }
-  return { text: String(running), color: ACCENT, title: running === 1 ? 'Alraune – 1 Agent arbeitet' : `Alraune – ${running} Agenten arbeiten` }
+  if (app === false) return { text: '', color: ACCENT, title: msg('badgeNotConnected') }
+  if (!running) return { text: '', color: ACCENT, title: msg('badgeIdle') }
+  return { text: String(running), color: ACCENT, title: running === 1 ? msg('badgeOne') : msg('badgeMany', running) }
 }
 
 /** Fehlertext von chrome.runtime.lastError beim Trennen des Hosts → Grund für die Anzeige. */
@@ -32,34 +39,35 @@ export function hostErrorReason(message) {
   return 'not-running'
 }
 
+/** Message key per reason (see _locales). */
 export const REASON_TEXT = {
-  connecting: 'Verbinde …',
-  'host-missing': 'Nicht eingerichtet',
-  'host-exited': 'Alraune nicht erreichbar',
-  'not-configured': 'Nicht eingerichtet',
-  'not-running': 'Alraune ist zu',
-  'app-closed': 'Alraune ist zu'
+  connecting: 'reasonConnecting',
+  'host-missing': 'reasonSetup',
+  'host-exited': 'reasonUnreachable',
+  'not-configured': 'reasonSetup',
+  'not-running': 'reasonClosed',
+  'app-closed': 'reasonClosed'
 }
 
 export function statusPill(state) {
-  if (state.app) return { state: 'connected', text: 'Verbunden' }
+  if (state.app) return { state: 'connected', text: msg('pillConnected') }
   const setup = state.reason === 'host-missing' || state.reason === 'not-configured'
-  return { state: setup ? 'setup' : 'off', text: REASON_TEXT[state.reason] || 'Nicht verbunden' }
+  return { state: setup ? 'setup' : 'off', text: msg(REASON_TEXT[state.reason] || 'pillNotConnected') }
 }
 
-const ENGINE = { builtin: 'eingebaut', 'chrome-profile': 'Chrome-Profil', 'chrome-user': 'Mein Chrome' }
+const ENGINE = { builtin: 'engineBuiltin', 'chrome-profile': 'engineChromeProfile', 'chrome-user': 'engineChromeUser' }
 
 export function metaLine(s) {
-  return [s.harness || null, s.projectName || null, ENGINE[s.engine] || null].filter(Boolean).join(' · ')
+  return [s.harness || null, s.projectName || null, ENGINE[s.engine] ? msg(ENGINE[s.engine]) : null].filter(Boolean).join(' · ')
 }
 
 /** „jetzt“, „vor 12 s“, „vor 3 min“, „vor 2 h“ */
 export function relTime(iso, now = Date.now()) {
   const d = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
-  if (d < 5) return 'jetzt'
-  if (d < 60) return `vor ${d} s`
-  if (d < 3600) return `vor ${Math.floor(d / 60)} min`
-  return `vor ${Math.floor(d / 3600)} h`
+  if (d < 5) return msg('timeNow')
+  if (d < 60) return msg('timeSeconds', d)
+  if (d < 3600) return msg('timeMinutes', Math.floor(d / 60))
+  return msg('timeHours', Math.floor(d / 3600))
 }
 
 /** Adresse kurz: Host + Pfad ohne Protokoll. */
@@ -111,11 +119,11 @@ export function popupModel(state) {
   else kind = state.reason === 'host-missing' || state.reason === 'not-configured' ? 'setup' : 'off'
   const pill =
     kind === 'working'
-      ? { state: 'working', text: running.length === 1 ? '1 arbeitet' : `${running.length} arbeiten` }
+      ? { state: 'working', text: running.length === 1 ? msg('pillWorkingOne') : msg('pillWorkingMany', running.length) }
       : kind === 'idle'
-        ? { state: 'connected', text: 'Verbunden' }
+        ? { state: 'connected', text: msg('pillConnected') }
         : kind === 'connecting'
-          ? { state: 'connecting', text: 'Verbinde …' }
+          ? { state: 'connecting', text: msg('reasonConnecting') }
           : statusPill(state)
   return { kind, pill, running, recent }
 }
@@ -123,8 +131,8 @@ export function popupModel(state) {
 /** Zweite Zeile einer Zeile im Popup: aktueller Schritt, sonst Seite, sonst Projekt. Nie „null“/„undefined“. */
 export function rowSubtitle(s) {
   const t = (x) => (typeof x === 'string' && x.trim() ? x.trim() : '')
-  if (!s.running) return t(s.projectName) ? `Pausiert · ${t(s.projectName)}` : 'Pausiert'
-  return t(s.step) || (t(s.title) ? `Auf „${t(s.title)}“` : '') || shortUrl(t(s.url)) || 'Arbeitet …'
+  if (!s.running) return t(s.projectName) ? msg('rowPausedIn', t(s.projectName)) : msg('rowPaused')
+  return t(s.step) || (t(s.title) ? msg('rowOnPage', t(s.title)) : '') || shortUrl(t(s.url)) || msg('rowWorking')
 }
 
 /** Kurzzeichen für Harnesses ohne Logo („Claude Code“ → „CC“) */

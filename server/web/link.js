@@ -6,10 +6,12 @@
 import { LinkPasswordError, isPasswordLink, openLink } from '../../packages/protocol/src/share.ts'
 import { appLink } from './app-link.js'
 import { boardFrame, scriptFrame } from './board-frame.js'
+import { localeTag, localizeDocument, t, tn } from './i18n.js'
 import { parseMarkdown, toDom } from './markdown.js'
 
 const PRODUCT = 'Alraune'
 const app = document.getElementById('app')
+localizeDocument()
 
 function el(tag, className, text) {
   const e = document.createElement(tag)
@@ -31,12 +33,12 @@ function showNotice(title, text) {
 
 function when(iso) {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(localeTag(), { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function day(iso) {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
 /** Text einer Nachricht als Markdown; fällt bei Fehlern auf reinen Text zurück */
@@ -63,28 +65,33 @@ function markdown(text) {
 function importBox(snap, withPassword) {
   const box = el('section', 'import')
   box.append(
-    el('h2', '', `In ${PRODUCT} übernehmen`),
+    el('h2', '', t('Import into {product}', { product: PRODUCT })),
     el(
       'p',
       'meta',
-      `Du kannst ${snap.scope === 'doc' || snap.scope === 'artifact' ? 'dieses Doc' : snap.scope === 'design' ? 'dieses Design' : snap.copy ? 'diese Kopie' : 'diese Momentaufnahme'} als eigenes Projekt in ${PRODUCT} übernehmen – unabhängig vom Original, ohne Konto. ` +
-        `„In ${PRODUCT} öffnen“ füllt die Adresse dort vor, übernommen wird erst nach deiner Bestätigung. ` +
-        `Ohne installierte App: Adresse kopieren und in ${PRODUCT} unter „Mit mir geteilt“ → „Aus Link übernehmen“ einfügen${withPassword ? ' (dort wird auch das Passwort abgefragt)' : ''}.`,
+      t('You can import {what} into {product} as your own project – independent of the original, no account needed. ', {
+        what: t(snap.scope === 'doc' || snap.scope === 'artifact' ? 'this doc' : snap.scope === 'design' ? 'this design' : snap.copy ? 'this copy' : 'this snapshot'),
+        product: PRODUCT,
+      }) +
+        t('“Open in {product}” fills in the address there; nothing is imported until you confirm. ', { product: PRODUCT }) +
+        (withPassword
+          ? t('Without the app installed: copy the address and paste it in {product} under “Shared with me” → “Import from link” (you will be asked for the password there).', { product: PRODUCT })
+          : t('Without the app installed: copy the address and paste it in {product} under “Shared with me” → “Import from link”.', { product: PRODUCT })),
     ),
   )
-  const open = el('a', 'button', `In ${PRODUCT} öffnen`)
+  const open = el('a', 'button', t('Open in {product}', { product: PRODUCT }))
   open.href = appLink(location)
   open.rel = 'noreferrer'
-  const button = el('button', 'secondary', 'Adresse kopieren')
+  const button = el('button', 'secondary', t('Copy address'))
   button.type = 'button'
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(location.href)
-      button.textContent = 'Kopiert'
+      button.textContent = t('Copied')
     } catch {
-      button.textContent = 'Kopieren nicht möglich – Adresse aus der Adresszeile kopieren'
+      button.textContent = t('Can’t copy – copy the address from the address bar')
     }
-    setTimeout(() => (button.textContent = 'Adresse kopieren'), 2500)
+    setTimeout(() => (button.textContent = t('Copy address')), 2500)
   })
   const actions = el('div', 'actions')
   actions.append(open, button)
@@ -97,7 +104,7 @@ function docSection(d, single) {
   const section = el('section', 'doc')
   if (!single) section.append(el('h2', '', d.title || 'Doc'))
   const at = day(d.updatedAt)
-  if (at && !single) section.append(el('p', 'meta', `Stand vom ${at}`))
+  if (at && !single) section.append(el('p', 'meta', t('As of {date}', { date: at })))
   const body = markdown(d.markdown)
   body.classList.add('doc-body')
   section.append(body)
@@ -115,11 +122,14 @@ function designSection(d, single) {
   const section = el('section', 'design')
   if (!single) section.append(el('h2', '', d.title || 'Design'))
   const boards = d.mode === 'whiteboard' && typeof d.whiteboard === 'string' ? [{ ...WHITEBOARD, html: d.whiteboard }] : d.boards
-  const facts = [boards.length === 1 ? '1 Board' : `${boards.length} Boards`, d.scripts ? 'Interaktiv wie in der App' : 'Vorschau ohne Skripte – interaktive Teile laufen hier nicht']
-  if (d.imagesOmitted) facts.push(d.imagesOmitted === 1 ? '1 Bild nur als Platzhalter' : `${d.imagesOmitted} Bilder nur als Platzhalter`)
+  const facts = [
+    tn(boards.length, '{count} board', '{count} boards'),
+    d.scripts ? t('Interactive as in the app') : t('Preview without scripts – interactive parts don’t run here'),
+  ]
+  if (d.imagesOmitted) facts.push(tn(d.imagesOmitted, '{count} image shown only as a placeholder', '{count} images shown only as placeholders'))
   section.append(el('p', 'meta', facts.join(' · ')))
   if (!boards.length) {
-    section.append(el('p', 'status', 'Dieses Design enthält keine Boards.'))
+    section.append(el('p', 'status', t('This design contains no boards.')))
     return section
   }
   const tiles = el('div', 'tiles')
@@ -130,7 +140,7 @@ function designSection(d, single) {
     open = null
     viewer.hidden = true
     viewer.replaceChildren()
-    for (const t of tiles.children) t.setAttribute('aria-pressed', 'false')
+    for (const x of tiles.children) x.setAttribute('aria-pressed', 'false')
   }
   boards.forEach((b, i) => {
     const tile = el('button', 'tile')
@@ -141,7 +151,7 @@ function designSection(d, single) {
     tile.addEventListener('click', () => {
       if (open === i) return close()
       open = i
-      for (const t of tiles.children) t.setAttribute('aria-pressed', t === tile ? 'true' : 'false')
+      for (const x of tiles.children) x.setAttribute('aria-pressed', x === tile ? 'true' : 'false')
       showBoard(viewer, b, close, !!d.scripts)
     })
     tiles.append(tile)
@@ -153,7 +163,7 @@ function designSection(d, single) {
 function showBoard(viewer, b, close, scripts) {
   const head = el('div', 'board-head')
   head.append(el('strong', '', b.name || b.id))
-  const x = el('button', 'secondary', 'Schließen')
+  const x = el('button', 'secondary', t('Close'))
   x.type = 'button'
   x.addEventListener('click', close)
   head.append(x)
@@ -189,24 +199,24 @@ function bytesOf(b64) {
 }
 
 function downloadButton(a, bytes) {
-  const link = el('a', 'button secondary', 'Herunterladen')
+  const link = el('a', 'button secondary', t('Download'))
   // neutraler Typ: der Blob wird nur heruntergeladen, nie hier als Seite oder Bild geöffnet
   link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
-  link.download = a.fileName || a.title || 'Datei'
+  link.download = a.fileName || a.title || t('File')
   link.rel = 'noreferrer'
   return link
 }
 
 /** Hinweiszeile über der Seite: woher der Stand kommt */
 function sourceNote(a) {
-  if (a.scripts) return 'Interaktiv wie in der App – Skripte laufen abgeschottet, ohne Zugriff auf diese Seite.'
+  if (a.scripts) return t('Interactive as in the app – scripts run isolated, without access to this page.')
   if (a.source === 'rendered') {
-    const t = a.renderedAt ? new Date(a.renderedAt) : null
-    const time = t && !Number.isNaN(t.getTime()) ? t.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : ''
-    return `Stand von ${time || 'unbekannt'} – so, wie die Seite in ${PRODUCT} aussah. Interaktive Teile laufen hier nicht.`
+    const at = a.renderedAt ? new Date(a.renderedAt) : null
+    const time = at && !Number.isNaN(at.getTime()) ? at.toLocaleString(localeTag(), { dateStyle: 'medium', timeStyle: 'short' }) : ''
+    return t('As of {time} – the way the page looked in {product}. Interactive parts don’t run here.', { time: time || t('unknown'), product: PRODUCT })
   }
-  if (a.source === 'source') return 'Diese Seite braucht Skripte oder Live-Daten. Hier steht ihr Aufbau ohne Skripte – Inhalte, die erst beim Laufen entstehen, fehlen.'
-  return 'Vorschau ohne Skripte – interaktive Teile laufen hier nicht.'
+  if (a.source === 'source') return t('This page needs scripts or live data. Shown here is its structure without scripts – content that only appears while it runs is missing.')
+  return t('Preview without scripts – interactive parts don’t run here.')
 }
 
 /**
@@ -217,10 +227,10 @@ function artifactSection(a) {
   const section = el('section', 'artifact')
   if (a.type === 'html') {
     const facts = [sourceNote(a)]
-    if (a.imagesOmitted) facts.push(a.imagesOmitted === 1 ? '1 Bild nur als Platzhalter' : `${a.imagesOmitted} Bilder nur als Platzhalter`)
+    if (a.imagesOmitted) facts.push(tn(a.imagesOmitted, '{count} image shown only as a placeholder', '{count} images shown only as placeholders'))
     section.append(el('p', 'meta', facts.join(' · ')))
     const stage = el('div', 'page-stage')
-    const frame = (a.scripts ? scriptFrame : boardFrame)(document, a.html, a.title || 'Seite')
+    const frame = (a.scripts ? scriptFrame : boardFrame)(document, a.html, a.title || t('Page'))
     frame.className = 'page-frame'
     stage.append(frame)
     section.append(stage)
@@ -237,12 +247,12 @@ function artifactSection(a) {
     return section
   }
   if ((a.type === 'image' || a.type === 'pdf') && a.data.length > (ARTIFACT_DATA_MAX * 4) / 3) {
-    section.append(el('p', 'status error', 'Die Datei ist zu groß, um sie hier zu zeigen.'))
+    section.append(el('p', 'status error', t('The file is too large to show here.')))
     return section
   }
   if (a.type === 'image') {
     const img = el('img', 'artifact-image')
-    img.alt = a.title || 'Bild'
+    img.alt = a.title || t('Image')
     img.src = `data:${a.mime};base64,${a.data}`
     section.append(img)
     const actions = el('div', 'actions')
@@ -254,10 +264,10 @@ function artifactSection(a) {
     const bytes = bytesOf(a.data)
     // nur echte PDFs: der Rahmen zeigt die Datei mit dem PDF-Betrachter des Browsers, nie als Seite
     if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') {
-      section.append(el('p', 'status error', 'Die Datei ist kein gültiges PDF.'))
+      section.append(el('p', 'status error', t('The file is not a valid PDF.')))
       return section
     }
-    section.append(el('p', 'meta', 'Zeigt dein Browser das PDF hier nicht an, lade es herunter.'))
+    section.append(el('p', 'meta', t('If your browser doesn’t show the PDF here, download it.')))
     const frame = el('iframe', 'pdf-frame')
     frame.setAttribute('title', a.title || 'PDF')
     frame.setAttribute('referrerpolicy', 'no-referrer')
@@ -268,46 +278,47 @@ function artifactSection(a) {
     section.append(actions)
     return section
   }
-  section.append(el('p', 'status', 'Diese Art Inhalt kann die Web-Ansicht nicht zeigen.'))
+  section.append(el('p', 'status', t('The web view can’t show this kind of content.')))
   return section
 }
 
-const KICKER = { doc: 'Geteiltes Doc', design: 'Geteiltes Design' }
-const ARTIFACT_KICKER = { html: 'Geteilte Seite', markdown: 'Geteiltes Dokument', pdf: 'Geteiltes PDF', image: 'Geteiltes Bild', text: 'Geteilte Datei' }
+// English source texts; translated with t() where they are shown
+const KICKER = { doc: 'Shared doc', design: 'Shared design' }
+const ARTIFACT_KICKER = { html: 'Shared page', markdown: 'Shared document', pdf: 'Shared PDF', image: 'Shared image', text: 'Shared file' }
 /** Bekannte Arten; ein neuerer Link mit unbekannter Art bekommt einen klaren Hinweis statt einer leeren Seite */
 const KNOWN_SCOPES = ['project', 'thread', 'doc', 'design', 'artifact']
 
 function render(snap, expiresAt, withPassword) {
-  document.title = `${snap.title || 'Ohne Titel'} – ${PRODUCT}`
+  document.title = `${snap.title || t('Untitled')} – ${PRODUCT}`
   if (snap.scope !== undefined && !KNOWN_SCOPES.includes(snap.scope))
-    return showNotice('Neuere Art von Link', 'Dieser Link enthält einen Inhalt, den diese Ansicht noch nicht kennt. Bitte den Server aktualisieren oder den Link in der App öffnen.')
+    return showNotice(t('Newer kind of link'), t('This link contains content this view doesn’t know yet. Please update the server or open the link in the app.'))
   if (snap.scope === 'artifact') return renderArtifact(snap, expiresAt, withPassword)
   const count = snap.threads.length
   const docs = Array.isArray(snap.docs) ? snap.docs : []
   const designs = Array.isArray(snap.designs) ? snap.designs : []
   const single = snap.scope === 'doc' || snap.scope === 'design'
-  const facts = [`Stand vom ${when(snap.createdAt)}`]
-  if (count > 1) facts.push(`${count} Unterhaltungen`)
-  if (!single && docs.length) facts.push(docs.length === 1 ? '1 Doc' : `${docs.length} Docs`)
-  if (!single && designs.length) facts.push(designs.length === 1 ? '1 Design' : `${designs.length} Designs`)
-  if (expiresAt) facts.push(`Link läuft am ${day(expiresAt)} ab`)
+  const facts = [t('As of {date}', { date: when(snap.createdAt) })]
+  if (count > 1) facts.push(tn(count, '{count} conversation', '{count} conversations'))
+  if (!single && docs.length) facts.push(tn(docs.length, '{count} doc', '{count} docs'))
+  if (!single && designs.length) facts.push(tn(designs.length, '{count} design', '{count} designs'))
+  if (expiresAt) facts.push(t('Link expires on {date}', { date: day(expiresAt) }))
   const head = el('header', 'page-head')
   head.append(
-    el('p', 'kicker', KICKER[snap.scope] ?? (snap.copy ? 'Geteilte Kopie' : 'Geteilte Momentaufnahme')),
-    el('h1', '', snap.title || 'Ohne Titel'),
+    el('p', 'kicker', t(KICKER[snap.scope] ?? (snap.copy ? 'Shared copy' : 'Shared snapshot'))),
+    el('h1', '', snap.title || t('Untitled')),
     el('p', 'meta', facts.join(' · ')),
   )
   const parts = [head]
-  if (count === 0 && !docs.length && !designs.length) parts.push(el('p', 'status', 'Diese Momentaufnahme enthält keine Unterhaltungen.'))
-  for (const t of snap.threads) {
+  if (count === 0 && !docs.length && !designs.length) parts.push(el('p', 'status', t('This snapshot contains no conversations.')))
+  for (const th of snap.threads) {
     const section = el('section', 'thread')
-    if (count > 1 || (t.title && t.title !== snap.title)) section.append(el('h2', '', t.title || 'Unterhaltung'))
-    if (t.messages.length === 0) section.append(el('p', 'status', 'Noch keine Nachrichten.'))
-    for (const m of t.messages) {
+    if (count > 1 || (th.title && th.title !== snap.title)) section.append(el('h2', '', th.title || t('Conversation')))
+    if (th.messages.length === 0) section.append(el('p', 'status', t('No messages yet.')))
+    for (const m of th.messages) {
       const box = el('article', m.role === 'user' ? 'message user' : 'message')
       const at = when(m.at)
       const who = el('div', 'who')
-      who.append(el('span', 'role', m.role === 'user' ? 'Frage' : 'Antwort'))
+      who.append(el('span', 'role', m.role === 'user' ? t('Question') : t('Answer')))
       if (at) who.append(el('time', '', at))
       box.append(who, markdown(m.text))
       section.append(box)
@@ -325,10 +336,10 @@ function render(snap, expiresAt, withPassword) {
 function renderArtifact(snap, expiresAt, withPassword) {
   const a = snap.artifact
   const facts = []
-  if (a.source !== 'rendered') facts.push(`Stand vom ${when(snap.createdAt)}`)
-  if (expiresAt) facts.push(`Link läuft am ${day(expiresAt)} ab`)
+  if (a.source !== 'rendered') facts.push(t('As of {date}', { date: when(snap.createdAt) }))
+  if (expiresAt) facts.push(t('Link expires on {date}', { date: day(expiresAt) }))
   const head = el('header', 'page-head')
-  head.append(el('p', 'kicker', ARTIFACT_KICKER[a.type] ?? 'Geteilter Inhalt'), el('h1', '', snap.title || 'Ohne Titel'))
+  head.append(el('p', 'kicker', t(ARTIFACT_KICKER[a.type] ?? 'Shared content')), el('h1', '', snap.title || t('Untitled')))
   if (facts.length) head.append(el('p', 'meta', facts.join(' · ')))
   // Seiten und PDFs brauchen Breite; Text, Markdown und Bilder bleiben in der Lesebreite
   app.classList.toggle('wide', a.type === 'html' || a.type === 'pdf')
@@ -341,20 +352,20 @@ function renderArtifact(snap, expiresAt, withPassword) {
 async function main() {
   const id = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '')
   const key = location.hash.slice(1)
-  if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) return showNotice('Ungültige Adresse', 'Diese Adresse ist kein gültiger Link.')
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) return showNotice(t('Invalid address'), t('This address is not a valid link.'))
   if (!/^[A-Za-z0-9_-]{43}$/.test(key))
-    return showNotice('Adresse unvollständig', 'Der Schlüssel fehlt in der Adresse (der Teil hinter „#“). Bitte den vollständigen Link öffnen.')
+    return showNotice(t('Incomplete address'), t('The key is missing from the address (the part after “#”). Please open the complete link.'))
   let res
   try {
     res = await fetch(`/v1/links/${encodeURIComponent(id)}/body`, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' })
   } catch {
-    return showStatus('Der Server ist nicht erreichbar.', true)
+    return showStatus(t('The server is not reachable.'), true)
   }
   if (res.status === 410)
-    return showNotice('Link abgelaufen', 'Dieser Link ist abgelaufen und lässt sich nicht mehr öffnen. Bitte die Person, die ihn geteilt hat, um einen neuen.')
-  if (res.status === 404) return showNotice('Link nicht gefunden', 'Dieser Link wurde gelöscht oder hat nie existiert.')
-  if (res.status === 429) return showStatus('Zu viele Abrufe – bitte kurz warten und neu laden.', true)
-  if (!res.ok) return showStatus('Der Link ließ sich nicht laden.', true)
+    return showNotice(t('Link expired'), t('This link has expired and can no longer be opened. Ask the person who shared it for a new one.'))
+  if (res.status === 404) return showNotice(t('Link not found'), t('This link was deleted or never existed.'))
+  if (res.status === 429) return showStatus(t('Too many requests – please wait a moment and reload.'), true)
+  if (!res.ok) return showStatus(t('The link could not be loaded.'), true)
   let body
   let expiresAt = null
   try {
@@ -362,20 +373,20 @@ async function main() {
     body = j.body
     expiresAt = typeof j.expiresAt === 'string' ? j.expiresAt : null
   } catch {
-    return showStatus('Der Link ließ sich nicht laden.', true)
+    return showStatus(t('The link could not be loaded.'), true)
   }
   if (isPasswordLink(body)) return askPassword(key, id, body, expiresAt)
   try {
     render(await openLink(key, id, body), expiresAt, false)
   } catch {
-    showStatus('Entschlüsseln fehlgeschlagen – ist der Link vollständig und unverändert?', true)
+    showStatus(t('Decryption failed – is the link complete and unchanged?'), true)
   }
 }
 
 /** Passwort-Link: Passwort abfragen; die Ableitung (Argon2id) und das Entschlüsseln laufen nur hier im Browser */
 function askPassword(key, id, body, expiresAt, hint) {
   const form = el('form', 'unlock')
-  const label = el('label', '', 'Passwort')
+  const label = el('label', '', t('Password'))
   const input = el('input')
   input.type = 'password'
   input.id = 'link-password'
@@ -383,10 +394,10 @@ function askPassword(key, id, body, expiresAt, hint) {
   input.autocomplete = 'current-password'
   input.required = true
   label.htmlFor = input.id
-  const button = el('button', '', 'Öffnen')
+  const button = el('button', '', t('Open'))
   button.type = 'submit'
   const box = el('div', 'notice')
-  box.append(el('h1', '', 'Geschützter Link'), el('p', 'meta', 'Dieser Link ist zusätzlich mit einem Passwort geschützt. Das Passwort bekommst du getrennt von der Adresse.'))
+  box.append(el('h1', '', t('Protected link')), el('p', 'meta', t('This link is additionally protected with a password. You get the password separately from the address.')))
   if (hint) {
     const h = el('p', 'status error', hint)
     h.setAttribute('role', 'alert')
@@ -400,12 +411,12 @@ function askPassword(key, id, body, expiresAt, hint) {
     e.preventDefault()
     button.disabled = true
     input.disabled = true
-    button.textContent = 'Wird entschlüsselt …'
+    button.textContent = t('Decrypting …')
     try {
       render(await openLink(key, id, body, input.value), expiresAt, true)
     } catch (err) {
-      if (err instanceof LinkPasswordError) return askPassword(key, id, body, expiresAt, 'Das Passwort ist falsch.')
-      showStatus('Entschlüsseln fehlgeschlagen – ist der Link vollständig und unverändert?', true)
+      if (err instanceof LinkPasswordError) return askPassword(key, id, body, expiresAt, t('The password is incorrect.'))
+      showStatus(t('Decryption failed – is the link complete and unchanged?'), true)
     }
   })
 }
@@ -413,6 +424,6 @@ function askPassword(key, id, body, expiresAt, hint) {
 main()
 // anderer Schlüssel in derselben Adresse (nur das Fragment geändert) → neu entschlüsseln
 window.addEventListener('hashchange', () => {
-  showStatus('Wird entschlüsselt …')
+  showStatus(t('Decrypting …'))
   main()
 })

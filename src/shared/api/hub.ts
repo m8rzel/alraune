@@ -39,9 +39,10 @@ export interface McpServerSpec {
 
 /** Herkunft eines Artefakts. thread/coordinator = in Leitstand erzeugt, der Rest importiert. */
 export type ArtifactSource = 'thread' | 'coordinator' | 'upload' | 'link' | 'chatgpt' | 'gemini' | 'v0'
+/** English labels; show them with t(). */
 export const ARTIFACT_SOURCE_LABELS: Record<ArtifactSource, string> = {
   thread: 'Thread',
-  coordinator: 'Koordinator',
+  coordinator: 'Coordinator',
   upload: 'Upload',
   link: 'Link',
   chatgpt: 'ChatGPT',
@@ -215,7 +216,7 @@ export function designOpensAsPage(v: DesignView): boolean {
   return (!m.mode || m.mode === 'canvas') && m.boards.length === 1 && !!m.boards[0]?.fill && !m.notes?.length
 }
 
-/** Zusammenführen einer Änderung auf überholtem Stand (gleiche Regeln wie im Abgleich, docs/KRYPTO.md) */
+/** Zusammenführen einer Änderung auf überholtem Stand (gleiche Regeln wie im Abgleich, docs/CRYPTO.md) */
 export interface DesignMergeInfo {
   /** Version, auf der die Änderung beruhte */
   from: number

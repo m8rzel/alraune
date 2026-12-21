@@ -5,6 +5,7 @@ import { Check } from 'lucide-react'
 import { checkWordInput } from '@shared/recovery-words'
 import { cx } from '../../lib/format'
 import { Button, Spinner, inputCls, textareaCls } from '../ui'
+import { t } from '@shared/i18n'
 
 /** Drei zufällige Stellen zum Abfragen */
 export function pickCheck(count = 24): number[] {
@@ -18,7 +19,7 @@ export function pickCheck(count = 24): number[] {
 
 export function WordGrid({ words }: { words: string[] }) {
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-line2 bg-surface p-3 @[520px]:grid-cols-3" aria-label="Wiederherstellungs-Wörter">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-line2 bg-surface p-3 @[520px]:grid-cols-3" aria-label={t('Recovery words')}>
       {words.map((w, i) => (
         <span key={i} className="flex gap-2 py-0.5 font-mono text-[13px]">
           <span className="w-5 text-right text-faint">{i + 1}</span>
@@ -44,7 +45,7 @@ export function WordCheck({ onConfirm, onBack, prompt }: { onConfirm: (check: Re
         setBusy(false)
       }}
     >
-      <span className="text-[13.5px] text-text2">{prompt ?? 'Zur Kontrolle: Welche Wörter stehen an diesen Stellen?'}</span>
+      <span className="text-[13.5px] text-text2">{prompt ?? t('To check: which words are at these positions?')}</span>
       <div className="flex flex-wrap gap-2">
         {check.map((i) => (
           <label key={i} className="flex items-center gap-2 text-[13px]">
@@ -55,10 +56,10 @@ export function WordCheck({ onConfirm, onBack, prompt }: { onConfirm: (check: Re
       </div>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={busy || check.some((i) => !answers[i]?.trim())}>
-          {busy ? <Spinner /> : <Check size={14} />} Bestätigen
+          {busy ? <Spinner /> : <Check size={14} />} {t('Confirm')}
         </Button>
         <Button type="button" variant="ghost" onClick={onBack}>
-          Wörter noch einmal zeigen
+          {t('Show words again')}
         </Button>
       </div>
     </form>
@@ -82,24 +83,24 @@ export function WordsInput({ value, onChange, autoFocus, label }: { value: strin
         className={cx(textareaCls, 'h-[96px] font-mono text-[13px]')}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Die 24 Wörter, durch Leerzeichen getrennt (Nummern dürfen mit eingefügt werden)"
-        aria-label={label ?? 'Wiederherstellungs-Wörter'}
+        placeholder={t('The 24 words, separated by spaces (numbers may be pasted along)')}
+        aria-label={label ?? t('Recovery words')}
         spellCheck={false}
         autoComplete="off"
         autoFocus={autoFocus}
       />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
-        <span className={cx(words.length === 24 && issues.length === 0 ? 'text-ok' : words.length > 24 ? 'text-danger' : 'text-muted')}>{words.length} von 24 Wörtern</span>
-        {issues.length === 0 && words.length === 24 && <span className="text-ok">alle Wörter bekannt</span>}
+        <span className={cx(words.length === 24 && issues.length === 0 ? 'text-ok' : words.length > 24 ? 'text-danger' : 'text-muted')}>{t('{count} of 24 words', { count: words.length })}</span>
+        {issues.length === 0 && words.length === 24 && <span className="text-ok">{t('all words known')}</span>}
       </div>
       {issues.length > 0 && (
-        <ul className="flex flex-col gap-1 text-[12.5px]" aria-label="Unbekannte Wörter">
+        <ul className="flex flex-col gap-1 text-[12.5px]" aria-label={t('Unknown words')}>
           {issues.slice(0, 6).map((i) => (
             <li key={i.index} className="flex flex-wrap items-center gap-1.5">
               <span className="text-danger">
-                Wort {i.index + 1} „{i.word}“ steht nicht in der Liste
+                {t('Word {n} “{word}” is not in the list', { n: i.index + 1, word: i.word })}
               </span>
-              {i.suggestions.length > 0 && <span className="text-muted">– gemeint:</span>}
+              {i.suggestions.length > 0 && <span className="text-muted">{t('– did you mean:')}</span>}
               {i.suggestions.map((sug) => (
                 <button key={sug} type="button" className="rounded-md border border-line2 px-1.5 py-0.5 font-mono text-[12px] hover:bg-hover" onClick={() => replace(i.index, sug)}>
                   {sug}
@@ -107,7 +108,7 @@ export function WordsInput({ value, onChange, autoFocus, label }: { value: strin
               ))}
             </li>
           ))}
-          {issues.length > 6 && <li className="text-muted">… und {issues.length - 6} weitere</li>}
+          {issues.length > 6 && <li className="text-muted">{t('… and {count} more', { count: issues.length - 6 })}</li>}
         </ul>
       )}
     </div>

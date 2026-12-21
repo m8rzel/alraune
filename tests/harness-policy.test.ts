@@ -1,6 +1,7 @@
 // Richtlinie „Erlaubte Harnesses“: Zwischenspeicher, Sperrgrund, Routing-Verfügbarkeit, Wählbarkeit.
 import { describe, expect, it } from 'vitest'
 import * as policyModule from '../src/main/sync/harness-policy'
+import { t } from '@shared/i18n'
 import { HARNESS_POLICY_HINT } from '../src/renderer/src/components/share/shareModel'
 import {
   allowedHarnessesFor,
@@ -69,8 +70,8 @@ describe('Erlaubte Harnesses: ehrlicher Wortlaut', () => {
     expect(Object.keys(policyModule)).not.toContain('HarnessPolicyError')
   })
   it('Hinweis in den Organisations-Einstellungen nennt die Grenze', () => {
-    expect(HARNESS_POLICY_HINT).toMatch(/Apps der Mitglieder/)
-    expect(HARNESS_POLICY_HINT).toMatch(/keine technische Sperre/)
-    expect(HARNESS_POLICY_HINT).toMatch(/veränderte App/)
+    expect(t(HARNESS_POLICY_HINT)).toMatch(/Apps der Mitglieder/)
+    expect(t(HARNESS_POLICY_HINT)).toMatch(/keine technische Sperre/)
+    expect(t(HARNESS_POLICY_HINT)).toMatch(/veränderte App/)
   })
 })

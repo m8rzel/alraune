@@ -9,8 +9,8 @@ registerStarter('threads', () => {
   initThreadManager()
   // Absturz-Reste anhalten und zusammen mit den beim Beenden laufenden Threads als Hinweis merken
   const n = collectInterruptedAtStartup()
-  if (n) console.log(`[threads] ${n} unterbrochene Threads auf „Gestoppt“ gesetzt`)
+  if (n) console.log(`[threads] ${n} interrupted threads set to "stopped"`)
   // Nicht blockieren: Erkennung ruft CLIs auf
-  void refreshHarnesses().catch((err) => console.error('[harness] Erkennung fehlgeschlagen:', err))
+  void refreshHarnesses().catch((err) => console.error('[harness] Detection failed:', err))
 
 })

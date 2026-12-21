@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { basename, isAbsolute, sep } from 'node:path'
 import { childPathEnv, findBinary, testHarnessBinary } from '../harness/util'
 import type { WorkLocation } from '../harness/types'
+import { t as tr } from '@shared/i18n'
 
 export type RemoteKind = 'ssh' | 'docker'
 export interface RemoteTarget {
@@ -191,15 +192,15 @@ export function planRemoteRun(t: RemoteTarget, req: RemoteRunRequest): RemoteRun
   }
   // Test-Instanz: am Ziel nie die echte CLI, nur die Ersatz-Harness per absolutem Pfad (Test-sshd läuft auf diesem Rechner)
   const fake = testHarnessBinary(basename(req.cmd))
-  if (fake === null) throw new Error('Test-Instanz: echte Harness gesperrt (LEITSTAND_FAKE_HARNESS_DIR fehlt)')
+  if (fake === null) throw new Error('Test instance: real harness blocked (LEITSTAND_FAKE_HARNESS_DIR missing)')
   const bin = fake ?? basename(req.cmd)
   const boot = [
     REMOTE_PATH_EXPORT,
     ...files,
     ...envLines,
     ...(t.kind === 'docker' ? [dockerLoginLinks(Object.keys(req.env ?? {}))] : []),
-    `cd ${shq(req.cwd)} || { echo "Arbeitsordner ${req.cwd.replace(/["$`\\]/g, '')} fehlt am Ziel" >&2; exit 98; }`,
-    `command -v ${shq(bin)} >/dev/null 2>&1 || { echo "${bin} ist am Ziel nicht installiert" >&2; exit 127; }`,
+    `cd ${shq(req.cwd)} || { echo "${tr('Working folder {path} is missing on the target', { path: req.cwd }).replace(/["$`\\]/g, '')}" >&2; exit 98; }`,
+    `command -v ${shq(bin)} >/dev/null 2>&1 || { echo "${tr('{bin} is not installed on the target', { bin }).replace(/["$`\\]/g, '')}" >&2; exit 127; }`,
     'echo $$ > "$d/pid"',
     `exec ${shq(bin)} ${argWords.join(' ')}`,
     ''
@@ -283,28 +284,28 @@ export function probeScript(folder: string): string {
 /** Prüft einen SSH-Host: erreichbar (BatchMode, 5 s), CLIs, Ordner. */
 export async function probeSsh(host: string, folder: string): Promise<RemoteProbe> {
   const reach = await runRemoteScript({ kind: 'ssh', host }, 'true', { sshOpts: ['-o', 'ConnectTimeout=5'], timeoutMs: 12000 })
-  if (!reach) return { reachable: false, detail: 'ssh fehlt oder Zeitüberschreitung', os: null, clis: [], git: false, folder: 'unknown', writable: false }
+  if (!reach) return { reachable: false, detail: tr('ssh missing or timed out'), os: null, clis: [], git: false, folder: 'unknown', writable: false }
   if (reach.code !== 0) {
-    const msg = reach.stderr.trim().split('\n').slice(-2).join(' ') || `ssh beendet mit Code ${reach.code}`
+    const msg = reach.stderr.trim().split('\n').slice(-2).join(' ') || tr('ssh exited with code {code}', { code: reach.code })
     return { reachable: false, detail: msg, os: null, clis: [], git: false, folder: 'unknown', writable: false }
   }
   const r = await runRemoteScript({ kind: 'ssh', host }, probeScript(folder), { timeoutMs: 15000 })
-  if (!r || r.code !== 0) return { reachable: true, detail: r?.stderr.trim() || 'Prüfung am Ziel fehlgeschlagen', os: null, clis: [], git: false, folder: 'unknown', writable: false }
+  if (!r || r.code !== 0) return { reachable: true, detail: r?.stderr.trim() || tr('Check on the target failed'), os: null, clis: [], git: false, folder: 'unknown', writable: false }
   return { reachable: true, detail: null, ...parseProbe(r.stdout) }
 }
 
 /** Prüft einen laufenden Container: CLIs und Ordner. */
 export async function probeContainer(container: string, folder: string): Promise<RemoteProbe> {
   const r = await runRemoteScript({ kind: 'docker', host: container }, probeScript(folder), { timeoutMs: 15000 })
-  if (!r) return { reachable: false, detail: 'docker fehlt oder Zeitüberschreitung', os: null, clis: [], git: false, folder: 'unknown', writable: false }
-  if (r.code !== 0) return { reachable: false, detail: r.stderr.trim().split('\n').slice(-2).join(' ') || `docker exec beendet mit Code ${r.code}`, os: null, clis: [], git: false, folder: 'unknown', writable: false }
+  if (!r) return { reachable: false, detail: tr('docker missing or timed out'), os: null, clis: [], git: false, folder: 'unknown', writable: false }
+  if (r.code !== 0) return { reachable: false, detail: r.stderr.trim().split('\n').slice(-2).join(' ') || tr('docker exec exited with code {code}', { code: r.code }), os: null, clis: [], git: false, folder: 'unknown', writable: false }
   return { reachable: true, detail: null, ...parseProbe(r.stdout) }
 }
 
 /** Arbeitsordner am Ziel anlegen (mkdir -p). */
 export async function ensureRemoteFolder(t: RemoteTarget, folder: string): Promise<{ ok: boolean; detail: string | null }> {
   const r = await runRemoteScript(t, `mkdir -p ${shq(folder)} && [ -d ${shq(folder)} ]`, { timeoutMs: 15000 })
-  if (!r) return { ok: false, detail: 'Ziel nicht erreichbar' }
+  if (!r) return { ok: false, detail: tr('Target not reachable') }
   return r.code === 0 ? { ok: true, detail: null } : { ok: false, detail: r.stderr.trim() || `Code ${r.code}` }
 }
 
@@ -347,7 +348,7 @@ export function remoteWorktreeScript(projectPath: string, threadId: string, bran
 export async function prepareRemoteWorktree(host: string, projectPath: string, threadId: string, branch: string): Promise<RemoteWorktree> {
   const plain = (note: string): RemoteWorktree => ({ kind: 'project', path: projectPath, branch: null, note })
   const r = await runRemoteScript({ kind: 'ssh', host }, remoteWorktreeScript(projectPath, threadId, branch), { timeoutMs: 60000 })
-  if (!r || r.code !== 0) return plain(`${host} nicht erreichbar (${r?.stderr.trim().split('\n').pop() || 'Zeitüberschreitung'}) – Thread arbeitet direkt im Projektordner am Ziel.`)
+  if (!r || r.code !== 0) return plain(tr('{host} not reachable ({reason}) – the thread works directly in the project folder on the target.', { host, reason: r?.stderr.trim().split('\n').pop() || tr('timed out') }))
   const kv: Record<string, string> = {}
   for (const line of r.stdout.split('\n')) {
     const i = line.indexOf('=')
@@ -355,17 +356,17 @@ export async function prepareRemoteWorktree(host: string, projectPath: string, t
   }
   switch (kv.R) {
     case 'nofolder':
-      return plain(`Projektordner ${projectPath} fehlt auf ${host}.`)
+      return plain(tr('Project folder {path} is missing on {host}.', { path: projectPath, host }))
     case 'norepo':
-      return plain(`Projektordner auf ${host} ist kein Git-Repo – Thread arbeitet direkt im Projektordner.`)
+      return plain(tr('The project folder on {host} is not a Git repo – the thread works directly in the project folder.', { host }))
     case 'nocommit':
-      return plain(`Git-Repo auf ${host} hat noch keinen Commit – Thread arbeitet direkt im Projektordner.`)
+      return plain(tr('The Git repo on {host} has no commit yet – the thread works directly in the project folder.', { host }))
     case 'reuse':
-      return { kind: 'worktree', path: kv.CWD, branch: kv.B || branch, note: `Worktree ${kv.WT} auf ${host} wird weiter genutzt.` }
+      return { kind: 'worktree', path: kv.CWD, branch: kv.B || branch, note: tr('Keeps using worktree {worktree} on {host}.', { worktree: kv.WT, host }) }
     case 'created':
-      return { kind: 'worktree', path: kv.CWD, branch, note: `Eigener Worktree auf ${host}, Branch ${branch}.` }
+      return { kind: 'worktree', path: kv.CWD, branch, note: tr('Own worktree on {host}, branch {branch}.', { host, branch }) }
     default:
-      return plain(`Worktree auf ${host} konnte nicht angelegt werden (${kv.E || 'unbekannt'}) – Thread arbeitet direkt im Projektordner.`)
+      return plain(tr('Could not create a worktree on {host} ({reason}) – the thread works directly in the project folder.', { host, reason: kv.E || tr('unknown') }))
   }
 }
 

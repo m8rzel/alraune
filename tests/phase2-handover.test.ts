@@ -64,12 +64,12 @@ describe('Übergabe-Kontext (rein)', () => {
     })
     const msgs = [files(['/w/demo/renders/a.png', '/w/demo/bericht.pdf']), files(['/w/demo/renders/a.png']), files(['/srv/x/out.png'], { root: '/srv/x', location: 'ssh:mini' })]
     const text = buildHandoverContext({ title: 'T', from: 'claude-code', to: 'codex', reason: 'r', goal: null, memoryTitles: [], checklist: [], messages: msgs, git: null })
-    expect(text).toContain('### Ergebnis-Dateien dieses Threads')
-    expect(text).toContain('- bericht.pdf\n- renders/a.png\n- out.png (auf mini)')
+    expect(text).toContain('### Result files of this thread')
+    expect(text).toContain('- bericht.pdf\n- renders/a.png\n- out.png (on mini)')
     expect(text.match(/renders\/a\.png/g)).toHaveLength(1)
-    expect(buildCatchUpNote('codex', [files(['/w/demo/neu.png'])])).toContain('Neue Ergebnis-Dateien:\n- neu.png')
+    expect(buildCatchUpNote('codex', [files(['/w/demo/neu.png'])])).toContain('New result files:\n- neu.png')
     // Ohne Ergebnis-Dateien kein leerer Abschnitt
-    expect(buildHandoverContext({ title: 'T', from: 'claude-code', to: 'codex', reason: 'r', goal: null, memoryTitles: [], checklist: [], messages: [], git: null })).not.toContain('Ergebnis-Dateien')
+    expect(buildHandoverContext({ title: 'T', from: 'claude-code', to: 'codex', reason: 'r', goal: null, memoryTitles: [], checklist: [], messages: [], git: null })).not.toContain('Result files')
   })
 
   it('enthält Zielbild, Memory, Checkliste, Auftrag, gekürzten Verlauf und git-Stand', () => {
@@ -93,16 +93,16 @@ describe('Übergabe-Kontext (rein)', () => {
       ],
       git: { status: ' M src/auth.ts\n', diffStat: ' src/auth.ts | 4 ++--\n' }
     })
-    expect(text).toContain('Übergabe von Claude Code an Codex')
+    expect(text).toContain('Handover from Claude Code to Codex')
     expect(text).toContain('- [ ] Login geht')
     expect(text).toContain('Präferenzen')
     expect(text).toContain('- [x] Analysieren')
     expect(text).toContain('- [~] Fixen')
-    expect(text).toContain('Ursprünglicher Auftrag\nRepariere den Login')
+    expect(text).toContain('Original task\nRepariere den Login')
     expect(text).toContain('Nachricht 19')
     expect(text).not.toContain('Nachricht 3\n')
-    expect(text).toContain('ältere ausgelassen')
-    expect(text).toContain('geändert: auth.ts')
+    expect(text).toContain('older skipped')
+    expect(text).toContain('changed: auth.ts')
     expect(text).toContain('M src/auth.ts')
     expect(text).not.toContain('x'.repeat(1000)) // lange Nachrichten gekürzt
     // deterministisch
@@ -153,7 +153,7 @@ describe('ThreadManager mit Phase 2', () => {
     await sendToThread(t.id, 'Bau den Fix', { harness: 'codex' })
     await waitForThreadIdle(t.id)
     expect(codex.inputs[0].resumeSessionId).toBeNull()
-    expect(codex.inputs[0].systemContext).toContain('Übergabe von Claude Code an Codex')
+    expect(codex.inputs[0].systemContext).toContain('Handover from Claude Code to Codex')
     expect(codex.inputs[0].systemContext).toContain('Repariere den Login')
     expect(codex.inputs[0].prompt).toBe('Bau den Fix')
     expect(listThreadSessions(t.id).map((s) => [s.harness, s.sessionId]).sort()).toEqual([
@@ -186,7 +186,7 @@ describe('ThreadManager mit Phase 2', () => {
     await waitForThreadIdle(t.id)
     expect(codex.inputs).toHaveLength(1)
     expect(codex.inputs[0].prompt).toBe('Werte die Daten aus')
-    expect(codex.inputs[0].systemContext).toContain('Übergabe von Claude Code an Codex')
+    expect(codex.inputs[0].systemContext).toContain('Handover from Claude Code to Codex')
     expect(repo.getThread(t.id)).toMatchObject({ harness: 'codex', status: 'review' })
     const status = repo.listMessages(p.id, t.id).find((m) => m.kind === 'status' && m.meta.fallback === true)
     expect(status?.content).toMatch(/^Codex übernimmt, weil Claude Code-Limit bis .+ erreicht ist\.$/)

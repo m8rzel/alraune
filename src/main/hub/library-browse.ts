@@ -4,7 +4,7 @@
 import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { ArtifactDeleteResult, HubArtifact, LibraryItem, LibrarySearchHit } from '@shared/api/hub'
-import { INBOX_NAME, INBOX_PROJECT_ID, type Artifact } from '@shared/types'
+import { INBOX_PROJECT_ID, type Artifact } from '@shared/types'
 import { isHull, listPieces } from '../sync/pieces'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
@@ -13,6 +13,7 @@ import { assertArtifactWritable } from '../sync/artifact-guard'
 import { DESIGN_FILE, designDirOf, getHubArtifact, listHubArtifacts, listVersions } from './library'
 import { forgetLibraryKeys } from './library-prefs'
 import { displayTitle } from '@shared/notice-text'
+import { t } from '@shared/i18n'
 
 type Row = Record<string, any>
 const db = () => getRepo().db
@@ -36,7 +37,7 @@ export function setImageThumbnailer(fn: ImageThumbnailer | null): void {
 
 function requireArtifact(id: string): Artifact {
   const a = getRepo().getArtifact(id)
-  if (!a) throw new Error('Artefakt nicht gefunden')
+  if (!a) throw new Error(t('Artifact not found'))
   return a
 }
 
@@ -140,9 +141,11 @@ function toItem(a: HubArtifact, projectNames: Map<string, string>): LibraryItem 
 }
 
 export function listLibraryItems(): LibraryItem[] {
-  const names = new Map(getRepo().listProjects(false).map((p) => [p.id, p.name]))
+  // The built-in inbox keeps its stored name (INBOX_NAME) in the database; it is shown translated
+  const inbox = t('No project')
+  const names = new Map(getRepo().listProjects(false).map((p) => [p.id, p.id === INBOX_PROJECT_ID ? inbox : p.name]))
   // Einzeln geteilte Stücke: Name ihrer Stelle statt der Hülle
-  for (const x of listPieces(getRepo())) names.set(x.projectId, x.shownIn === INBOX_PROJECT_ID ? INBOX_NAME : (names.get(x.shownIn) ?? INBOX_NAME))
+  for (const x of listPieces(getRepo())) names.set(x.projectId, x.shownIn === INBOX_PROJECT_ID ? inbox : (names.get(x.shownIn) ?? inbox))
   return listHubArtifacts(null).map((a) => toItem(a, names))
 }
 
@@ -228,11 +231,11 @@ export function thumbnailCachePath(id: string, version: number, changed = false)
 export function renameArtifact(id: string, title: string): HubArtifact {
   const a = requireArtifact(id)
   assertArtifactWritable(a.projectId, `design:${a.id}`)
-  const t = title.replace(/\s+/g, ' ').trim()
-  if (!t) throw new Error('Der Titel ist leer')
-  if (t.length > MAX_TITLE) throw new Error(`Der Titel ist länger als ${MAX_TITLE} Zeichen`)
-  db().prepare('UPDATE artifacts SET title = ? WHERE id = ?').run(t, a.id)
-  getRepo().addEvent('artifact.renamed', { artifactId: a.id, from: a.title, to: t }, a.projectId, a.threadId)
+  const name = title.replace(/\s+/g, ' ').trim()
+  if (!name) throw new Error(t('The title is empty'))
+  if (name.length > MAX_TITLE) throw new Error(t('The title is longer than {max} characters', { max: MAX_TITLE }))
+  db().prepare('UPDATE artifacts SET title = ? WHERE id = ?').run(name, a.id)
+  getRepo().addEvent('artifact.renamed', { artifactId: a.id, from: a.title, to: name }, a.projectId, a.threadId)
   emitUi({ type: 'project.updated', projectId: a.projectId })
   return getHubArtifact(a.id)
 }
@@ -320,8 +323,8 @@ export function exportArtifact(id: string, dest: string): string {
     return dest
   }
   const src = sourceFile(a)
-  if (!src || !existsSync(src)) throw new Error('Die Dateien dieses Artefakts fehlen')
-  if (resolve(dest) === resolve(src)) throw new Error('Ziel und Quelle sind dieselbe Datei')
+  if (!src || !existsSync(src)) throw new Error(t('The files of this artifact are missing'))
+  if (resolve(dest) === resolve(src)) throw new Error(t('Target and source are the same file'))
   copyFileSync(src, dest)
   return dest
 }
@@ -332,14 +335,14 @@ export function clipboardPayload(id: string): ClipboardPayload {
   const a = requireArtifact(id)
   if (a.kind === 'link') return { kind: 'link', text: a.path }
   const src = sourceFile(a)
-  if (!src || !existsSync(src)) throw new Error('Die Dateien dieses Artefakts fehlen')
+  if (!src || !existsSync(src)) throw new Error(t('The files of this artifact are missing'))
   const ext = extname(src).toLowerCase()
   if (a.kind === 'image' && ext !== '.svg') return { kind: 'image', file: src }
   if (a.kind === 'html' || a.kind === 'markdown' || isTextFile(src) || ext === '.svg') {
-    if (statSync(src).size > 5 * 1024 * 1024) throw new Error('Zu groß für die Zwischenablage – nutze Exportieren')
+    if (statSync(src).size > 5 * 1024 * 1024) throw new Error(t('Too large for the clipboard. Use Export'))
     return { kind: 'text', text: readFileSync(src, 'utf8') }
   }
-  throw new Error('Diese Datei lässt sich nicht kopieren – nutze Exportieren')
+  throw new Error(t('This file cannot be copied. Use Export'))
 }
 
 // ---------- Im Finder zeigen, Verschieben, Duplizieren ----------
@@ -347,9 +350,9 @@ export function clipboardPayload(id: string): ClipboardPayload {
 /** Datei der aktuellen Version (Markdown: die .md-Quelle) für „Im Finder zeigen“. */
 export function revealPath(id: string): string {
   const a = requireArtifact(id)
-  if (a.kind === 'link') throw new Error('Ein Link liegt nicht als Datei vor – öffne ihn im Browser')
+  if (a.kind === 'link') throw new Error(t('A link is not a file. Open it in the browser'))
   const f = sourceFile(a)
-  if (!f || !existsSync(f)) throw new Error('Die Dateien dieses Artefakts fehlen')
+  if (!f || !existsSync(f)) throw new Error(t('The files of this artifact are missing'))
   return f
 }
 
@@ -380,20 +383,20 @@ function writeMeta(artifactId: string, source: string, originUrl: string | null)
 export function moveArtifact(id: string, projectId: string, opts: { piece?: boolean } = {}): HubArtifact {
   const a = requireArtifact(id)
   const target = getRepo().getProject(projectId)
-  if (!target) throw new Error('Projekt nicht gefunden')
-  if (!opts.piece && isHull(getRepo(), projectId)) throw new Error('Projekt nicht gefunden')
+  if (!target) throw new Error(t('Project not found'))
+  if (!opts.piece && isHull(getRepo(), projectId)) throw new Error(t('Project not found'))
   if (a.projectId === projectId) return getHubArtifact(a.id)
   // Läuft ein Projekt gerade auf einem anderen Gerät, würde das Zurückholen die Verschiebung überschreiben
   for (const p of [getRepo().getProject(a.projectId), target])
-    if (p?.lockedByDevice) throw new Error(`„${p.name}“ läuft gerade auf ${p.lockedByDevice}. Erst zurückholen, dann verschieben.`)
+    if (p?.lockedByDevice) throw new Error(t('“{name}” is currently running on {device}. Bring it back first, then move it.', { name: p.name, device: p.lockedByDevice }))
   const hub = getHubArtifact(a.id)
   listVersions(a.id) // legt fehlende Versionszeilen an, damit alle Pfade umgeschrieben werden
   const from = ownArtifactDir(a)
   const to = ownArtifactDir({ id: a.id, projectId })
-  if (!from || !to) throw new Error('Ungültige Kennung – das Artefakt lässt sich nicht verschieben')
+  if (!from || !to) throw new Error(t('Invalid ID: the artifact cannot be moved'))
   const hasDir = existsSync(from)
-  if (hasDir && !isRealDir(from)) throw new Error('Der Artefakt-Ordner ist eine Verknüpfung – das Artefakt lässt sich nicht verschieben')
-  if (existsSync(to)) throw new Error('Im Zielprojekt liegt schon ein Ordner mit dieser Artefakt-ID')
+  if (hasDir && !isRealDir(from)) throw new Error(t('The artifact folder is a link: the artifact cannot be moved'))
+  if (existsSync(to)) throw new Error(t('The target project already has a folder with this artifact ID'))
   const fromRel = join(a.projectId, a.id) + sep
   const toRel = join(projectId, a.id) + sep
   // Nur Pfade im eigenen Ordner; ältere Ablagen außerhalb (oder absolute Pfade) bleiben, wo sie sind
@@ -404,7 +407,7 @@ export function moveArtifact(id: string, projectId: string, opts: { piece?: bool
       cpSync(from, to, { recursive: true, filter: noSymlinks })
     } catch (err) {
       rmSync(to, { recursive: true, force: true })
-      throw new Error(`Dateien ließen sich nicht kopieren: ${err instanceof Error ? err.message : String(err)}`)
+      throw new Error(t('Files could not be copied: {error}', { error: err instanceof Error ? err.message : String(err) }))
     }
   }
   try {
@@ -473,16 +476,16 @@ export function duplicateArtifact(id: string): HubArtifact {
   const copyId = newId('art')
   const own = ownArtifactDir(a)
   const copyDir = ownArtifactDir({ id: copyId, projectId: a.projectId })
-  if (!copyDir) throw new Error('Ungültige Kennung – das Artefakt lässt sich nicht duplizieren')
+  if (!copyDir) throw new Error(t('Invalid ID: the artifact cannot be duplicated'))
   const root = artifactsRoot()
-  const title = `${a.title} (Kopie)`.slice(0, MAX_TITLE)
+  const title = t('{title} (copy)', { title: a.title }).slice(0, MAX_TITLE)
   try {
     const rows = versions.map((v) => {
       if (v.kind === 'link') return { ...v }
       const src = resolve(root, v.path)
       const rel = join(a.projectId, copyId, `v${v.version}`)
       const present = existsSync(src) && lstatSync(src).isFile()
-      if (!present && v.version === a.version) throw new Error('Die Dateien der aktuellen Version fehlen')
+      if (!present && v.version === a.version) throw new Error(t('The files of the current version are missing'))
       // Ältere Version ohne Dateien: Eintrag bleibt (wie im Original), Dateien fehlen auch in der Kopie
       if (present) copyVersionFiles(src, join(root, rel), own, v.kind === 'markdown')
       return { ...v, path: join(rel, basename(src)) }

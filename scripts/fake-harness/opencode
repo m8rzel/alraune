@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Ersatz-Harness für Test-Instanzen (LEITSTAND_FAKE_HARNESS_DIR=<dieser Ordner>): `opencode serve` mit den Endpunkten,
-// die der Adapter nutzt (Basic-Auth, /config, /session, /event, prompt_async), ohne Modell. Die Antwort nennt die
-// MCP-Server, die die echte CLI aus Konfiguration + OPENCODE_CONFIG_CONTENT laden würde (siehe mcp-view.cjs).
+// Fake harness for test instances (LEITSTAND_FAKE_HARNESS_DIR=<this folder>): `opencode serve` with the endpoints
+// the adapter uses (Basic auth, /config, /session, /event, prompt_async), without a model. The answer lists the
+// MCP servers the real CLI would load from config + OPENCODE_CONFIG_CONTENT (see mcp-view.cjs).
 import http from 'node:http'
 import { createRequire } from 'node:module'
 const { report, summary } = createRequire(import.meta.url)('./mcp-view.cjs')
@@ -22,16 +22,16 @@ const send = (ev) => listeners.forEach((res) => res.write(`data: ${JSON.stringif
 let n = 0
 const aborted = new Set()
 
-// Szene „steps“ (FAKE_HARNESS_SCENARIO=steps): FAKE_HARNESS_STEPS Werkzeugschritte (Standard 3) à FAKE_HARNESS_STEP_MS
-// (Standard 1500 ms), dann Antwort mit dem Auftragstext. POST /abort hält nach dem laufenden Schritt an (wie OpenCode:
-// fertige Teile bleiben, die Sitzung meldet MessageAbortedError und wird idle).
+// Scenario "steps" (FAKE_HARNESS_SCENARIO=steps): FAKE_HARNESS_STEPS tool steps (default 3) of FAKE_HARNESS_STEP_MS each
+// (default 1500 ms), then an answer with the task text. POST /abort stops after the current step (like OpenCode:
+// finished parts remain, the session reports MessageAbortedError and goes idle).
 async function stepsTurn(sid, mid, raw) {
   aborted.delete(sid)
   let prompt = ''
   try {
     prompt = (JSON.parse(raw).parts ?? []).map((p) => p.text ?? '').join(' ')
   } catch {
-    /* egal */
+    /* ignore */
   }
   const steps = Number(process.env.FAKE_HARNESS_STEPS ?? 3)
   const stepMs = Number(process.env.FAKE_HARNESS_STEP_MS ?? 1500)

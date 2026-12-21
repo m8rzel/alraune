@@ -2,6 +2,7 @@
 // „Alle fortsetzen“ oder „Einzeln ansehen“ (Liste, Klick öffnet den Thread). × blendet ihn dauerhaft aus; fortgesetzte
 // Threads fallen von selbst heraus, ohne verbleibende verschwindet der Hinweis.
 import { useState } from 'react'
+import { t, tn } from '@shared/i18n'
 import { ChevronDown, ChevronRight, CirclePause, Play, X } from 'lucide-react'
 import { act, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
@@ -22,8 +23,8 @@ export function InterruptedNotice() {
     setBusy(false)
     notice.reload()
     if (!r) return
-    if (r.failed.length) toast.error(`${r.resumed} fortgesetzt, ${r.failed.length} nicht: ${r.failed[0].message}`)
-    else toast.success(`${r.resumed} ${r.resumed === 1 ? 'Thread' : 'Threads'} fortgesetzt`)
+    if (r.failed.length) toast.error(t('{resumed} resumed, {failed} not: {message}', { resumed: r.resumed, failed: r.failed.length, message: r.failed[0].message }))
+    else toast.success(tn(r.resumed, '{count} thread resumed', '{count} threads resumed'))
   }
   const dismiss = async () => {
     await act('threads.dismissInterrupted')
@@ -36,9 +37,9 @@ export function InterruptedNotice() {
         <div className="flex items-start gap-2">
           <CirclePause size={14} className="mt-px flex-none text-warn" />
           <span className="min-w-0 flex-1 leading-snug text-ink">
-            {n === 1 ? '1 Thread wurde' : `${n} Threads wurden`} beim Beenden angehalten.
+            {tn(n, '{count} thread was stopped when quitting.', '{count} threads were stopped when quitting.')}
           </span>
-          <button aria-label="Hinweis ausblenden" title="Ausblenden" className="-mt-0.5 -mr-1 flex h-5 w-5 flex-none items-center justify-center rounded text-muted hover:bg-hover hover:text-ink" onClick={() => void dismiss()}>
+          <button aria-label={t('Hide notice')} title={t('Hide')} className="-mt-0.5 -mr-1 flex h-5 w-5 flex-none items-center justify-center rounded text-muted hover:bg-hover hover:text-ink" onClick={() => void dismiss()}>
             <X size={12} />
           </button>
         </div>
@@ -48,24 +49,24 @@ export function InterruptedNotice() {
             onClick={() => void resumeAll()}
             className="inline-flex h-6 flex-none items-center gap-1 rounded-md bg-ink px-2 text-[11.5px] font-medium whitespace-nowrap text-surface hover:opacity-90 disabled:opacity-50"
           >
-            <Play size={11} /> {n === 1 ? 'Fortsetzen' : 'Alle fortsetzen'}
+            <Play size={11} /> {n === 1 ? t('Resume') : t('Resume all')}
           </button>
           <button aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex h-6 flex-none items-center gap-0.5 rounded-md px-1.5 text-[11.5px] whitespace-nowrap text-text2 hover:bg-hover hover:text-ink">
-            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Einzeln ansehen
+            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} {t('View one by one')}
           </button>
         </div>
         {open && (
           <ul className="m-0 flex max-h-[180px] list-none flex-col gap-px overflow-y-auto p-0">
-            {list.map((t) => (
-              <li key={t.threadId}>
+            {list.map((th) => (
+              <li key={th.threadId}>
                 <button className="flex w-full min-w-0 flex-col rounded-md px-1.5 py-1 text-left hover:bg-hover" onClick={() => {
-                    s.openThread(t.projectId, t.threadId, t.title)
+                    s.openThread(th.projectId, th.threadId, th.title)
                     // Angesehen: verlässt den Hinweis (Fortsetzen geht dann im Thread selbst)
-                    void act('threads.dismissInterrupted', [t.threadId]).then(() => notice.reload())
+                    void act('threads.dismissInterrupted', [th.threadId]).then(() => notice.reload())
                   }}
                 >
-                  <span className="truncate text-[12.5px] text-ink">{t.title}</span>
-                  <span className="truncate text-[11px] text-muted">{t.projectName}</span>
+                  <span className="truncate text-[12.5px] text-ink">{th.title}</span>
+                  <span className="truncate text-[11px] text-muted">{th.projectName}</span>
                 </button>
               </li>
             ))}

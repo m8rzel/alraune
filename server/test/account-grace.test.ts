@@ -88,7 +88,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       const x = await req(anna.s, method, url, payload)
       expect(x.statusCode, url).toBe(403)
       expect(x.json().code).toBe('deletion_pending')
-      expect(x.json().error).toContain(`Konto zum Löschen vorgemerkt bis ${formatDeleteAt(deleteAt)}`)
+      expect(x.json().error).toContain(`Account scheduled for deletion on ${formatDeleteAt(deleteAt)}`)
       expect(x.json().error).toContain(`${PUBLIC}/konto`)
     }
     // auch die Übergabe aus der App ist gesperrt (zurücknehmen nur nach Anmeldung per E-Mail-Link oder Passkey)
@@ -289,14 +289,14 @@ describe('Karenzzeit: 0 Tage, Einstellung, Mails', () => {
     const lines: string[] = []
     const mailer = createMailer(loadConfig({ MAIL_MODE: 'log' }), { info: (m) => lines.push(m) })
     const at = formatDeleteAt(Date.parse('2027-01-01T10:00:00Z'))
-    expect(at).toBe('1. Januar 2027, 11:00 Uhr')
+    expect(at).toBe('January 1, 2027, 11:00 CET')
     await mailer.sendDeletionScheduled('anna@example.org', at, `${PUBLIC}/konto`)
     await mailer.sendDeletionCanceled('anna@example.org')
     await mailer.sendAccountDeleted('anna@example.org')
     expect(lines).toEqual([
-      `Mail an anna@example.org: Konto zum Löschen vorgemerkt bis ${at} (zurücknehmen: ${PUBLIC}/konto)`,
-      'Mail an anna@example.org: Löschen zurückgenommen',
-      'Mail an anna@example.org: Konto gelöscht',
+      `Mail to anna@example.org: account scheduled for deletion on ${at} (undo: ${PUBLIC}/konto)`,
+      'Mail to anna@example.org: deletion canceled',
+      'Mail to anna@example.org: account deleted',
     ])
   })
 })

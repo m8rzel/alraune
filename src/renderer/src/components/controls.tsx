@@ -1,6 +1,7 @@
 // Einheitliche Bedienelemente statt nativer Browser-Elemente: Auswahlliste (mit Suche bei langen Listen),
 // Kontrollkästchen, Uhrzeit-Auswahl, Bestätigungsdialog und Tooltips. Optik wie Popover/Menüs (Menu.tsx).
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { t } from '@shared/i18n'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { cx } from '../lib/format'
@@ -25,7 +26,7 @@ export function Select<T extends string = string>({
   onChange,
   options,
   label,
-  placeholder = 'Auswählen …',
+  placeholder = t('Select …'),
   className,
   size = 'md',
   searchable,
@@ -199,8 +200,8 @@ function SelectList<T extends string>(p: {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKey}
-            placeholder="Suchen …"
-            aria-label={`${p.label} durchsuchen`}
+            placeholder={t('Search …')}
+            aria-label={t('Search {label}', { label: p.label })}
             aria-controls="select-list"
             aria-activedescendant={shown[active] ? `opt-${active}` : undefined}
             className="h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
@@ -217,7 +218,7 @@ function SelectList<T extends string>(p: {
         onKeyDown={onKey}
         className="min-h-0 flex-1 overflow-y-auto outline-none"
       >
-        {shown.length === 0 && <div className="px-2.5 py-2 text-[13px] text-muted">Nichts gefunden</div>}
+        {shown.length === 0 && <div className="px-2.5 py-2 text-[13px] text-muted">{t('Nothing found')}</div>}
         {shown.map((o, i) => {
           const selected = o.value === p.value
           return (
@@ -255,7 +256,7 @@ function SelectList<T extends string>(p: {
 export function TimeSelect({
   value,
   onChange,
-  label = 'Uhrzeit',
+  label = t('Time'),
   className
 }: {
   value: string
@@ -266,10 +267,10 @@ export function TimeSelect({
   const options = useMemo(() => {
     const out: SelectOption[] = []
     for (let m = 0; m < 24 * 60; m += 15) {
-      const t = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-      out.push({ value: t, label: `${t} Uhr` })
+      const hm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+      out.push({ value: hm, label: t('{time}', { time: hm }, 'clock') })
     }
-    if (value && !out.some((o) => o.value === value)) out.push({ value, label: `${value} Uhr` })
+    if (value && !out.some((o) => o.value === value)) out.push({ value, label: t('{time}', { time: value }, 'clock') })
     return out.sort((a, b) => a.value.localeCompare(b.value))
   }, [value])
   return <Select value={value} onChange={onChange} options={options} label={label} className={className} searchable />
@@ -512,15 +513,15 @@ export function ConfirmHost() {
   return (
     <>
       <Modal
-        title={req.title ?? 'Bitte bestätigen'}
+        title={req.title ?? t('Please confirm')}
         onClose={() => done(false)}
         width={420}
         confirm
         footer={
           <>
-            <Button onClick={() => done(false)}>Abbrechen</Button>
+            <Button onClick={() => done(false)}>{t('Cancel')}</Button>
             <Button variant={req.danger ? 'danger' : 'primary'} data-autofocus onClick={() => done(true)}>
-              {req.confirmLabel ?? 'Bestätigen'}
+              {req.confirmLabel ?? t('Confirm')}
             </Button>
           </>
         }
@@ -552,26 +553,26 @@ export function TooltipLayer() {
     }
     let shownFor: Element | null = null
     const take = (el: Element | null): HTMLElement | null => {
-      const t = el instanceof Element ? (el.closest('[title],[data-tip]') as HTMLElement | null) : null
-      if (!t) return null
-      const title = t.getAttribute('title')
+      const tgt = el instanceof Element ? (el.closest('[title],[data-tip]') as HTMLElement | null) : null
+      if (!tgt) return null
+      const title = tgt.getAttribute('title')
       if (title !== null) {
-        if (title) t.setAttribute('data-tip', title)
-        else origRemove.call(t, 'data-tip')
+        if (title) tgt.setAttribute('data-tip', title)
+        else origRemove.call(tgt, 'data-tip')
         // Original nutzen: der Patch oben würde data-tip gleich wieder löschen
-        origRemove.call(t, 'title')
+        origRemove.call(tgt, 'title')
       }
-      return t.getAttribute('data-tip') ? t : null
+      return tgt.getAttribute('data-tip') ? tgt : null
     }
-    const show = (t: HTMLElement, delay: number) => {
+    const show = (tgt: HTMLElement, delay: number) => {
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(() => {
-        shownFor = t
-        setTip({ text: t.getAttribute('data-tip') ?? '', rect: t.getBoundingClientRect() })
+        shownFor = tgt
+        setTip({ text: tgt.getAttribute('data-tip') ?? '', rect: tgt.getBoundingClientRect() })
         // Verschwindet das Element (z. B. Knopf wird ausgetauscht), kommt kein mouseout mehr: Tipp selbst schließen
         const watch = setInterval(() => {
-          if (shownFor !== t) clearInterval(watch)
-          else if (!t.isConnected) {
+          if (shownFor !== tgt) clearInterval(watch)
+          else if (!tgt.isConnected) {
             clearInterval(watch)
             hide()
           }
@@ -584,13 +585,13 @@ export function TooltipLayer() {
       setTip(null)
     }
     const over = (e: MouseEvent) => {
-      const t = take(e.target as Element)
-      if (t) show(t, 450)
+      const tgt = take(e.target as Element)
+      if (tgt) show(tgt, 450)
       else hide()
     }
     const focus = (e: FocusEvent) => {
-      const t = take(e.target as Element)
-      if (t && (e.target as HTMLElement).matches?.(':focus-visible')) show(t, 300)
+      const tgt = take(e.target as Element)
+      if (tgt && (e.target as HTMLElement).matches?.(':focus-visible')) show(tgt, 300)
     }
     window.addEventListener('mouseover', over, true)
     window.addEventListener('focusin', focus, true)

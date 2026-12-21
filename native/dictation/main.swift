@@ -13,6 +13,8 @@
 //   {"type":"error","code":"…","message":"…"} Fehler, danach Ende
 // Beenden: SIGTERM, SIGINT, Zeile "stop" oder EOF auf stdin. Der Helfer schickt dann noch "final".
 // `--probe` gibt nur den Stand der Berechtigungen aus, ohne Dialog und ohne Aufnahme.
+// `--locale <BCP-47>` sets the recognition language (Alraune passes the app language, e.g. en-US or de-DE);
+// without it the system language is used.
 import AVFoundation
 import Foundation
 import Speech
@@ -53,8 +55,15 @@ func speechStatusName(_ s: SFSpeechRecognizerAuthorizationStatus) -> String {
   }
 }
 
+func requestedLocale() -> String? {
+  let args = CommandLine.arguments
+  guard let i = args.firstIndex(of: "--locale"), i + 1 < args.count else { return nil }
+  let tag = args[i + 1].trimmingCharacters(in: .whitespaces)
+  return tag.isEmpty ? nil : tag
+}
+
 func makeRecognizer() -> SFSpeechRecognizer? {
-  if let r = SFSpeechRecognizer(locale: Locale(identifier: "de-DE")) { return r }
+  if let tag = requestedLocale(), let r = SFSpeechRecognizer(locale: Locale(identifier: tag)) { return r }
   return SFSpeechRecognizer()
 }
 
@@ -84,10 +93,10 @@ func ensureMicrophone() {
       sem.signal()
     }
     sem.wait()
-    if !granted { fail("mic_denied", "Mikrofonzugriff wurde nicht erlaubt.") }
-  case .denied: fail("mic_denied", "Mikrofonzugriff ist verweigert.")
-  case .restricted: fail("mic_denied", "Mikrofonzugriff ist durch eine Richtlinie gesperrt.")
-  @unknown default: fail("mic_denied", "Mikrofonzugriff unbekannt.")
+    if !granted { fail("mic_denied", "Microphone access was not allowed.") }
+  case .denied: fail("mic_denied", "Microphone access is denied.")
+  case .restricted: fail("mic_denied", "Microphone access is blocked by a policy.")
+  @unknown default: fail("mic_denied", "Microphone access unknown.")
   }
 }
 
@@ -103,20 +112,20 @@ func ensureSpeech() {
   }
   switch status {
   case .authorized: return
-  case .restricted: fail("speech_denied", "Spracherkennung ist durch eine Richtlinie gesperrt.")
-  default: fail("speech_denied", "Spracherkennung wurde nicht erlaubt.")
+  case .restricted: fail("speech_denied", "Speech recognition is blocked by a policy.")
+  default: fail("speech_denied", "Speech recognition was not allowed.")
   }
 }
 
 ensureMicrophone()
 ensureSpeech()
 
-guard let recognizer = makeRecognizer() else { fail("unavailable", "Für diese Sprache gibt es keine Spracherkennung.") }
-guard recognizer.isAvailable else { fail("unavailable", "Die Spracherkennung ist gerade nicht verfügbar.") }
+guard let recognizer = makeRecognizer() else { fail("unavailable", "There is no speech recognition for this language.") }
+guard recognizer.isAvailable else { fail("unavailable", "Speech recognition is not available right now.") }
 
 // Nur lokal: Ohne Modell auf dem Gerät würde der Ton an Apple gehen – dann lieber abbrechen und erklären
 guard recognizer.supportsOnDeviceRecognition else {
-  fail("unavailable", "Für diese Sprache ist keine Erkennung auf dem Gerät installiert. Systemeinstellungen → Tastatur → Diktat: Sprache hinzufügen, dann erneut versuchen.")
+  fail("unavailable", "On-device recognition is not installed for this language. System Settings → Keyboard → Dictation: add the language, then try again.")
 }
 
 func makeRequest() -> SFSpeechAudioBufferRecognitionRequest {
@@ -139,7 +148,7 @@ func currentRequest() -> SFSpeechAudioBufferRecognitionRequest {
 let engine = AVAudioEngine()
 let input = engine.inputNode
 let format = input.outputFormat(forBus: 0)
-if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "Kein Mikrofon gefunden.") }
+if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "No microphone found.") }
 // Pegel: RMS des Puffers in dB, -55…-10 dB auf 0…1 abgebildet; höchstens alle 40 ms ein Wert
 var lastLevelAt = DispatchTime.now().uptimeNanoseconds
 func level(of buffer: AVAudioPCMBuffer) -> Double? {
@@ -163,7 +172,7 @@ engine.prepare()
 do {
   try engine.start()
 } catch {
-  fail("audio_failed", "Aufnahme ließ sich nicht starten: \(error.localizedDescription)")
+  fail("audio_failed", "Recording could not be started: \(error.localizedDescription)")
 }
 
 // ---- Zustand: alles auf der Hauptwarteschlange ----
@@ -205,7 +214,7 @@ func nextTask() {
   emptyRestarts = lastText.isEmpty && quick ? emptyRestarts + 1 : 0
   if emptyRestarts > 20 {
     stopAudio()
-    emit(["type": "error", "code": "recognition_failed", "message": "Die Spracherkennung bricht immer wieder ab."])
+    emit(["type": "error", "code": "recognition_failed", "message": "Speech recognition keeps stopping."])
     exit(3)
   }
   let old = task
@@ -245,7 +254,7 @@ func startTask() {
         let ns = error as NSError
         if taskNo == 0 && lastText.isEmpty && emptyRestarts == 0 && ns.domain != "kAFAssistantErrorDomain" {
           stopAudio()
-          emit(["type": "error", "code": "recognition_failed", "message": "Spracherkennung fehlgeschlagen: \(ns.localizedDescription) (\(ns.domain) \(ns.code))"])
+          emit(["type": "error", "code": "recognition_failed", "message": "Speech recognition failed: \(ns.localizedDescription) (\(ns.domain) \(ns.code))"])
           exit(3)
         }
         nextTask()

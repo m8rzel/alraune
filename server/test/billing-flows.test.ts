@@ -34,7 +34,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const r = await req(s, 'POST', '/v1/billing/checkout', { tier, interval: 'month', ...extra })
     expect(r.statusCode).toBe(200)
     const path = new URL(r.json().url).pathname
-    expect((await h!.app.inject({ method: 'POST', url: path, payload: 'action=pay', headers: form })).body).toContain('Zahlung erfolgreich')
+    expect((await h!.app.inject({ method: 'POST', url: path, payload: 'action=pay', headers: form })).body).toContain('Payment successful')
   }
   async function portal(s: Session, action: string) {
     const r = await req(s, 'POST', '/v1/billing/portal')
@@ -49,9 +49,9 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     await start(HOSTED)
     const s = await login(h!, 'sig@example.org')
     const evt = { id: 'evt_s1', type: 'checkout.completed', accountId: s.accountId, tier: 'pro', status: 'active', providerRef: 'sub_s', renewsAt: null }
-    expect((await mockWebhook(evt, { secret: 'gefälscht' })).json().error).toBe('Webhook-Signatur stimmt nicht')
-    expect((await mockWebhook(evt, { at: h!.clock.t - 301_000 })).json().error).toMatch(/abgelaufen/)
-    expect((await mockWebhook(evt, { at: h!.clock.t + 301_000 })).json().error).toMatch(/abgelaufen/)
+    expect((await mockWebhook(evt, { secret: 'gefälscht' })).json().error).toBe('Webhook signature does not match')
+    expect((await mockWebhook(evt, { at: h!.clock.t - 301_000 })).json().error).toMatch(/expired/)
+    expect((await mockWebhook(evt, { at: h!.clock.t + 301_000 })).json().error).toMatch(/expired/)
     expect((await mockWebhook(evt, { body: JSON.stringify({ ...evt, tier: 'team' }) })).statusCode).toBe(400)
     // ohne Kopf
     expect((await h!.app.inject({ method: 'POST', url: '/v1/billing/webhook', payload: JSON.stringify(evt), headers: { 'content-type': 'application/json' } })).statusCode).toBe(400)
@@ -85,7 +85,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     let s = await login(h!, email)
     await buy(s, 'pro')
     h!.clock.t += 1000
-    expect((await portal(s, 'fail')).body).toContain('Zahlung fehlgeschlagen')
+    expect((await portal(s, 'fail')).body).toContain('Payment failed')
     let b = await billing(s)
     expect(b).toMatchObject({ tier: 'pro', status: 'past_due', downgraded: null })
     expect(Date.parse(b.graceUntil) - h!.clock.t).toBe(7 * DAY)
@@ -103,7 +103,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(b).toMatchObject({ tier: 'free', status: 'past_due', downgraded: { from: 'pro', reason: 'grace_expired' }, limits: { devices: 2 } })
     // Plätze/Stufe ändern geht nicht, Begleichen über das Portal schon
     expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })).statusCode).toBe(200) // neu buchen ist erlaubt
-    expect((await portal(s, 'settle')).body).toContain('Zahlung beglichen')
+    expect((await portal(s, 'settle')).body).toContain('Payment settled')
     b = await billing(s)
     expect(b).toMatchObject({ tier: 'pro', status: 'active', graceUntil: null, downgraded: null })
     const invoices = (await req(s, 'GET', '/v1/billing/invoices')).json()
@@ -132,7 +132,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     s = await relogin(email)
     const b = await billing(s)
     expect(b).toMatchObject({ tier: 'free', downgraded: { reason: 'grace_expired' }, readOnly: { storage: true } })
-    expect(b.readOnly.message).toMatch(/^Nur lesen: 900 Byte belegt, Free erlaubt 100 Byte/)
+    expect(b.readOnly.message).toMatch(/^Read-only: 900 bytes used, Free allows 100 bytes/)
     // Schreiben abgelehnt mit klarer Meldung
     const w = await req(s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e2', body: 'y' }] })
     expect(w.statusCode).toBe(402)
@@ -140,7 +140,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     // Hochladen abgelehnt
     const up = await req(s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: 10, parts: 1 })
     expect(up.statusCode).toBe(402)
-    expect(up.json().error).toMatch(/^Nur lesen:/)
+    expect(up.json().error).toMatch(/^Read-only:/)
     // Lesen und Export (Feed) gehen
     const log = await req(s, 'GET', `/v1/objects/${object}/log`)
     expect(log.statusCode).toBe(200)
@@ -174,7 +174,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     // ohne Angabe: so viele Plätze wie belegt; Pro kennt keine Plätze
     expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro', seats: 3 })).statusCode).toBe(400)
     expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', seats: 0 })).statusCode).toBe(400)
-    expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', seats: 11 })).json().error).toMatch(/höchstens 10 Plätze/)
+    expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', seats: 11 })).json().error).toMatch(/at most 10 seats/)
     await buy(s, 'team')
     let b = await billing(s)
     expect(b).toMatchObject({ tier: 'team', seats: 3, interval: 'month', limits: { seats: 3 } })
@@ -192,7 +192,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(inv[0].amount).toBe(prorationCents(10, 2, 20 * DAY, 'month'))
     expect(inv[0].amount).toBe(1333)
     // unter die belegten Plätze geht nicht; gleiche Zahl ändert nichts
-    expect((await req(s2, 'POST', '/v1/billing/seats', { seats: 2 })).json().error).toMatch(/3 Personen/)
+    expect((await req(s2, 'POST', '/v1/billing/seats', { seats: 2 })).json().error).toMatch(/3 people/)
     expect((await req(s2, 'POST', '/v1/billing/seats', { seats: 5 })).statusCode).toBe(200)
     expect((await req(s2, 'GET', '/v1/billing/invoices')).json()).toHaveLength(2)
     // weniger Plätze: Gutschrift (negativ)
@@ -315,7 +315,7 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     })
     expect(call.params.success_url).toMatch(/\/billing\/return\?status=success$/)
     // jährlich ist für Team nicht als Preis-ID hinterlegt → klare Meldung
-    expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', interval: 'year', seats: 4 })).json().error).toMatch(/keine Stripe-Preis-ID/)
+    expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', interval: 'year', seats: 4 })).json().error).toMatch(/No Stripe price ID/)
 
     const sid = new URL(r.json().url).pathname.split('/').pop()!
     const { subscription, customer } = fake.completeCheckout(sid)
@@ -381,7 +381,7 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     // Nachbau lehnt Schlüssel ohne sk_test_ ab → 502 mit Meldung des Anbieters
     const r = await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })
     expect(r.statusCode).toBe(502)
-    expect(r.json().error).toBe('Zahlungsanbieter meldet einen Fehler: Invalid API Key provided')
+    expect(r.json().error).toBe('Payment provider reported an error: Invalid API Key provided')
   })
 }
 
@@ -415,7 +415,7 @@ describe('Bezahlen – Bausteine', () => {
     const c = loadBillingConfig({ TIERS_FILE: '/etc/alraune/tiers.json' }, { production: false, readFile: (p) => (p === '/etc/alraune/tiers.json' ? file : '') })
     expect(c.plans[0].name).toBe('Datei')
     expect(() => loadBillingConfig({ TIERS_FILE: '/fehlt' }, { production: false, readFile: () => { throw new Error('ENOENT') } })).toThrow(/TIERS_FILE/)
-    expect(() => loadBillingConfig({ BILLING_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_live_x' }, { production: false })).toThrow(/Testschlüssel/)
+    expect(() => loadBillingConfig({ BILLING_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_live_x' }, { production: false })).toThrow(/not a test key/)
     expect(loadBillingConfig({ BILLING_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_LIVE: 'true' }, { production: false }).stripeSecretKey).toBe('sk_live_x')
     expect(loadBillingConfig({ STRIPE_AUTOMATIC_TAX: 'true' }, { production: false }).stripeAutomaticTax).toBe(true)
   })
@@ -423,6 +423,6 @@ describe('Bezahlen – Bausteine', () => {
     const body = Buffer.from('{}')
     const sig = signPayload('k', body, 1000)
     expect(() => verifySignature('k', body, sig, 1300 * 1000)).not.toThrow()
-    expect(() => verifySignature('k', body, sig, 1301 * 1000)).toThrow(/abgelaufen/)
+    expect(() => verifySignature('k', body, sig, 1301 * 1000)).toThrow(/expired/)
   })
 })

@@ -5,6 +5,7 @@ import type { Artifact } from '@shared/types'
 import type { MenuEntry } from '../Menu'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
+import { t } from '@shared/i18n'
 
 const ICON: Record<DownloadFormat, React.ReactNode> = {
   html: <FileCode2 size={14} />,
@@ -17,10 +18,10 @@ const ICON: Record<DownloadFormat, React.ReactNode> = {
 }
 
 export async function downloadArtifact(id: string, format: DownloadFormat | null, opts: { version?: number; toProjectFolder?: boolean } = {}): Promise<void> {
-  if (format === 'pdf' || format === 'png' || format === 'png2x') toast.info('Wird vorbereitet …')
+  if (format === 'pdf' || format === 'png' || format === 'png2x') toast.info(t('Preparing …'))
   try {
     const path = await invoke('hub.artifacts.download', id, format, opts)
-    if (path) toast.success(opts.toProjectFolder ? `Im Projektordner abgelegt: Exporte/${path.split('/').pop()}` : 'Heruntergeladen')
+    if (path) toast.success(opts.toProjectFolder ? t('Saved to the project folder: Exporte/{file}', { file: path.split('/').pop() }) : t('Downloaded'))
   } catch (e) {
     toast.error(friendlyError(e))
   }
@@ -33,7 +34,7 @@ export function downloadMenuEntry(a: { id: string; kind: Artifact['kind']; isDes
   const hasZip = opts.some((o) => o.format === 'zip')
   return {
     id: 'download',
-    label: 'Herunterladen',
+    label: t('Download'),
     icon: <Download size={iconSize} />,
     submenu: [
       ...opts.map(
@@ -42,16 +43,16 @@ export function downloadMenuEntry(a: { id: string; kind: Artifact['kind']; isDes
           label: o.label,
           description: o.description,
           icon: ICON[o.format],
-          disabled: o.format === 'original' && version !== undefined ? 'Nur von der aktuellen Version' : undefined,
+          disabled: o.format === 'original' && version !== undefined ? t('Only from the current version') : undefined,
           onSelect: () => void downloadArtifact(a.id, o.format, { version })
         })
       ),
       { kind: 'separator' },
       {
         id: 'dl-folder',
-        label: 'In den Projektordner legen',
-        description: hasZip ? 'Als ZIP mit allem in den Ordner „Exporte“' : 'Die Originaldatei in den Ordner „Exporte“',
-        disabled: !hasZip && version !== undefined ? 'Nur von der aktuellen Version' : undefined,
+        label: t('Save to project folder'),
+        description: hasZip ? t('Everything as a ZIP in the “Exporte” folder') : t('The original file in the “Exporte” folder'),
+        disabled: !hasZip && version !== undefined ? t('Only from the current version') : undefined,
         icon: <FolderDown size={14} />,
         onSelect: () => void downloadArtifact(a.id, null, { version, toProjectFolder: true })
       }

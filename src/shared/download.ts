@@ -1,5 +1,6 @@
 // Herunterladen: welche Formate es je Artefakt-Art gibt (eine Liste für Menüs, IPC und das Harness-Werkzeug)
 import type { Artifact } from './types'
+import { t } from './i18n'
 
 export type DownloadFormat = 'html' | 'zip' | 'pdf' | 'png' | 'png2x' | 'md' | 'original'
 
@@ -15,27 +16,27 @@ export const DOWNLOAD_FORMATS: readonly DownloadFormat[] = ['html', 'zip', 'pdf'
 export function downloadOptions(kind: Artifact['kind'], isDesign: boolean): DownloadOption[] {
   if (isDesign)
     return [
-      { format: 'html', label: 'HTML-Datei', description: 'Eine Datei mit allen Boards, Pfeiltasten blättern', ext: 'html' },
-      { format: 'zip', label: 'ZIP mit allem', description: 'Quelldateien, Bilder, index.html und README', ext: 'zip' },
-      { format: 'pdf', label: 'PDF', description: 'Ein Board je Seite', ext: 'pdf' },
-      { format: 'png', label: 'PNG (1×)', description: 'Jedes Board als Bild in Originalgröße, zusammen in einem ZIP', ext: 'zip' },
-      { format: 'png2x', label: 'PNG (2×)', description: 'Doppelte Auflösung, scharf auf Retina-Bildschirmen', ext: 'zip' }
+      { format: 'html', label: t('HTML file'), description: t('One file with all boards, arrow keys to page'), ext: 'html' },
+      { format: 'zip', label: t('ZIP with everything'), description: t('Source files, images, index.html and README'), ext: 'zip' },
+      { format: 'pdf', label: 'PDF', description: t('One board per page'), ext: 'pdf' },
+      { format: 'png', label: 'PNG (1×)', description: t('Each board as an image at original size, together in a ZIP'), ext: 'zip' },
+      { format: 'png2x', label: 'PNG (2×)', description: t('Double resolution, sharp on Retina displays'), ext: 'zip' }
     ]
   if (kind === 'html')
     return [
-      { format: 'html', label: 'HTML-Datei', description: 'Eine Datei, eigene Bilder und Stile eingebettet', ext: 'html' },
-      { format: 'zip', label: 'ZIP mit allem', description: 'Seite mit allen Dateien und README', ext: 'zip' },
-      { format: 'pdf', label: 'PDF', description: 'Die Seite zum Drucken', ext: 'pdf' },
-      { format: 'png', label: 'PNG (1×)', description: 'Die ganze Seite als Bild, 1280 px breit', ext: 'png' },
-      { format: 'png2x', label: 'PNG (2×)', description: 'Doppelte Auflösung, 2560 px breit', ext: 'png' }
+      { format: 'html', label: t('HTML file'), description: t('One file, own images and styles embedded'), ext: 'html' },
+      { format: 'zip', label: t('ZIP with everything'), description: t('Page with all files and README'), ext: 'zip' },
+      { format: 'pdf', label: 'PDF', description: t('The page for printing'), ext: 'pdf' },
+      { format: 'png', label: 'PNG (1×)', description: t('The whole page as an image, 1280 px wide'), ext: 'png' },
+      { format: 'png2x', label: 'PNG (2×)', description: t('Double resolution, 2560 px wide'), ext: 'png' }
     ]
   if (kind === 'markdown')
     return [
-      { format: 'md', label: 'Markdown', description: 'Der Quelltext', ext: 'md' },
-      { format: 'html', label: 'HTML-Datei', description: 'Fertig gesetzt, eine Datei', ext: 'html' },
-      { format: 'pdf', label: 'PDF', description: 'Zum Drucken oder Verschicken', ext: 'pdf' },
-      { format: 'zip', label: 'ZIP mit allem', description: 'Markdown, HTML und README', ext: 'zip' }
+      { format: 'md', label: 'Markdown', description: t('The source text'), ext: 'md' },
+      { format: 'html', label: t('HTML file'), description: t('Typeset, one file'), ext: 'html' },
+      { format: 'pdf', label: 'PDF', description: t('For printing or sending'), ext: 'pdf' },
+      { format: 'zip', label: t('ZIP with everything'), description: t('Markdown, HTML and README'), ext: 'zip' }
     ]
   if (kind === 'link') return []
-  return [{ format: 'original', label: 'Originaldatei', description: 'So, wie sie abgelegt wurde', ext: '' }]
+  return [{ format: 'original', label: t('Original file'), description: t('As it was stored'), ext: '' }]
 }

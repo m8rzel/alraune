@@ -19,20 +19,21 @@ import { toast } from '../../lib/toast'
 import { Button, Modal, Spinner, textareaCls } from '../ui'
 import { Select, confirmDialog } from '../controls'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t } from '@shared/i18n'
 
 type Tab = 'versions' | 'comments' | 'continue'
 
 /** Auftrag für „Mit … weiterbearbeiten“: harness-neutral über die Leitstand-Werkzeuge, mit Ablage als Ausweg. */
 export function continueArtifactPrompt(a: Pick<HubArtifact, 'id' | 'title' | 'version' | 'kind'>, wish: string): string {
   const ext = a.kind === 'markdown' ? 'md' : 'html'
-  const file = `${a.title.replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'artefakt'}.${ext}`
+  const file = `${a.title.replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'artifact'}.${ext}`
   return [
-    `Überarbeite das Artefakt „${a.title}“ (id ${a.id}, aktuell Version ${a.version}).`,
+    `Revise the artifact "${a.title}" (id ${a.id}, currently version ${a.version}).`,
     '',
     wish.trim(),
     '',
-    `Lies den aktuellen Stand mit artifact_read und speichere das Ergebnis mit artifact_update als neue Version desselben Artefakts – nicht neu anlegen.`,
-    `Hast du keine ${PRODUCT_NAME}-Werkzeuge, lege das vollständige Ergebnis als .leitstand/artifacts/${file} im Arbeitsordner ab.`
+    `Read the current state with artifact_read and save the result with artifact_update as a new version of the same artifact; do not create a new one.`,
+    `If you have no ${PRODUCT_NAME} tools, save the complete result as .leitstand/artifacts/${file} in the working folder.`
   ].join('\n')
 }
 
@@ -108,16 +109,16 @@ export function OldPreview({ artifactId, version }: { artifactId: string; versio
   // Design: Übersicht dieser Version über das abgeschottete Schema (Boards liegen relativ dazu)
   if (p.designUrl) return <DesignViewer artifactId={artifactId} version={version} atVersion={version} />
   if (p.csv !== undefined) return <CsvTable text={p.csv} fileTruncated={p.csvTruncated} />
-  if (p.kind === 'file' && isPdfPath(p.fileName)) return <PdfFrame artifactId={artifactId} atVersion={version} version={version} title={`Version ${version}`} />
-  if (p.html !== undefined) return <iframe title={`Version ${version}`} srcDoc={p.html} sandbox="" className="h-full w-full flex-1 border-0 bg-white" />
-  if (p.dataUrl) return <img src={p.dataUrl} alt={`Version ${version}`} className="m-auto max-h-full max-w-full object-contain" />
+  if (p.kind === 'file' && isPdfPath(p.fileName)) return <PdfFrame artifactId={artifactId} atVersion={version} version={version} title={t('Version {version}', { version })} />
+  if (p.html !== undefined) return <iframe title={t('Version {version}', { version })} srcDoc={p.html} sandbox="" className="h-full w-full flex-1 border-0 bg-white" />
+  if (p.dataUrl) return <img src={p.dataUrl} alt={t('Version {version}', { version })} className="m-auto max-h-full max-w-full object-contain" />
   if (p.url)
     return (
       <a href={p.url} target="_blank" rel="noreferrer" className="m-auto flex items-center gap-2 underline">
         <ExternalLink size={14} /> {p.url}
       </a>
     )
-  return <div className="m-auto text-[13px] text-muted">Keine Vorschau für {p.fileName ?? 'diese Datei'}</div>
+  return <div className="m-auto text-[13px] text-muted">{p.fileName ? t('No preview for {name}', { name: p.fileName }) : t('No preview for this file')}</div>
 }
 
 export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChanged }: { artifact: HubArtifact; threadTitle?: string; onClose: () => void; onChanged: () => void }) {
@@ -134,7 +135,7 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
   const versions = useApi('hub.artifacts.versions', [artifact.id])
   const comments = useApi('hub.artifacts.comments', [artifact.id])
   const imported = artifact.source !== 'thread' && artifact.source !== 'coordinator'
-  const target = artifact.threadId ? `an den Thread${threadTitle ? ` „${threadTitle}“` : ''}` : 'in den Projekt-Chat an den Koordinator'
+  const target = artifact.threadId ? (threadTitle ? t('Goes to the thread “{title}”', { title: threadTitle }) : t('Goes to the thread')) : t('Goes to the coordinator in the project chat')
 
   const changed = (a: HubArtifact) => {
     setArtifact(a)
@@ -151,20 +152,20 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
     setBusy(false)
     if (a) {
       changed(a)
-      toast.success(`Version ${a.version} hochgeladen`)
+      toast.success(t('Version {version} uploaded', { version: a.version }))
     }
   }
   const restore = async (v: number) => {
-    const ok = await confirmDialog(`Der Inhalt von Version ${v} wird als neue Version ${artifact.version + 1} gespeichert. Die aktuelle Version bleibt im Verlauf erhalten.`, {
-      title: `Version ${v} wiederherstellen?`,
-      confirmLabel: 'Wiederherstellen'
+    const ok = await confirmDialog(t('The content of version {v} will be saved as new version {next}. The current version stays in the history.', { v, next: artifact.version + 1 }), {
+      title: t('Restore version {v}?', { v }),
+      confirmLabel: t('Restore')
     })
     if (!ok) return
     const before = artifact.version
     const a = await act('hub.artifacts.restoreVersion', artifact.id, v)
     if (a) {
       changed(a)
-      toast.success(a.version === before ? `Version ${v} entspricht schon dem aktuellen Stand – nichts angelegt` : `Version ${v} als Version ${a.version} wiederhergestellt`)
+      toast.success(a.version === before ? t('Version {v} already matches the current state; nothing created', { v }) : t('Version {v} restored as version {version}', { v, version: a.version }))
     }
   }
   const sendComment = async () => {
@@ -176,22 +177,22 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
     setComment('')
     comments.reload()
     onChanged()
-    if (c.error) toast.error(`Gespeichert, aber nicht zugestellt: ${c.error}`)
-    else toast.success(c.deliveredTo === 'thread' ? 'An den Thread geschickt' : 'In den Projekt-Chat geschickt')
+    if (c.error) toast.error(t('Saved, but not delivered: {error}', { error: c.error }))
+    else toast.success(c.deliveredTo === 'thread' ? t('Sent to the thread') : t('Sent to the project chat'))
   }
   const continueWith = async () => {
     if (!wish.trim()) return
     setBusy(true)
-    const t = await act('threads.start', {
+    const th = await act('threads.start', {
       projectId: artifact.projectId,
-      title: `${artifact.title} überarbeiten`,
+      title: t('Revise {title}', { title: artifact.title }),
       prompt: continueArtifactPrompt(artifact, wish),
       harness: harnessId || undefined
     })
     setBusy(false)
-    if (!t) return
+    if (!th) return
     onClose()
-    s.openThread(artifact.projectId, t.id, t.title)
+    s.openThread(artifact.projectId, th.id, th.title)
   }
   const changeSource = async (src: ArtifactSource) => {
     const a = await act('hub.artifacts.setSource', artifact.id, src)
@@ -204,8 +205,8 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
         <span className="flex items-center gap-2">
           {artifact.title}
           <span className="text-xs font-normal text-muted">
-            {KIND_TINT[artifact.kind].label} · Version {viewing ?? artifact.version}
-            {viewing !== null && viewing !== artifact.version && ' (ältere Version)'}
+            {KIND_TINT[artifact.kind].label} · {t('Version {version}', { version: viewing ?? artifact.version })}
+            {viewing !== null && viewing !== artifact.version && ` ${t('(older version)')}`}
           </span>
         </span>
       }
@@ -219,11 +220,11 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
           ) : compare ? (
             <div className="flex min-h-0 flex-1">
               <div className="flex min-w-0 flex-1 flex-col border-r border-line">
-                <div className="border-b border-line px-3 py-1 text-xs text-muted">Version {viewing}</div>
+                <div className="border-b border-line px-3 py-1 text-xs text-muted">{t('Version {version}', { version: viewing })}</div>
                 <OldPreview artifactId={artifact.id} version={viewing} />
               </div>
               <div className="flex min-w-0 flex-1 flex-col">
-                <div className="border-b border-line px-3 py-1 text-xs text-muted">Version {artifact.version} (aktuell)</div>
+                <div className="border-b border-line px-3 py-1 text-xs text-muted">{t('Version {version} (current)', { version: artifact.version })}</div>
                 <OldPreview artifactId={artifact.id} version={artifact.version} />
               </div>
             </div>
@@ -233,24 +234,24 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
         </div>
         <aside className="flex w-[300px] flex-none flex-col gap-3">
           <div className="flex items-center gap-2 text-xs text-muted">
-            Quelle
+            {t('Source')}
             {imported ? (
               <Select
-                label="Quelle"
+                label={t('Source')}
                 size="sm"
                 className="h-7 w-auto rounded-md text-xs"
                 value={artifact.source}
                 onChange={(v) => void changeSource(v as ArtifactSource)}
-                options={IMPORT_SOURCES.map((s) => ({ value: s as string, label: ARTIFACT_SOURCE_LABELS[s] }))}
+                options={IMPORT_SOURCES.map((s) => ({ value: s as string, label: t(ARTIFACT_SOURCE_LABELS[s]) }))}
               />
             ) : (
-              <span className="font-medium text-ink">{ARTIFACT_SOURCE_LABELS[artifact.source]}</span>
+              <span className="font-medium text-ink">{t(ARTIFACT_SOURCE_LABELS[artifact.source])}</span>
             )}
           </div>
           <div className="flex gap-[18px] border-b border-[#F0EEEA]">
-            {(['versions', 'comments', 'continue'] as Tab[]).map((t) => (
-              <button key={t} onClick={() => setTab(t)} className={cx('-mb-px pb-2 text-[13px]', tab === t ? 'border-b-2 border-ink font-medium' : 'text-muted hover:text-ink')}>
-                {t === 'versions' ? 'Versionen' : t === 'continue' ? 'Weiterbearbeiten' : `Kommentare${comments.data?.some((c) => !c.parentId) ? ` (${comments.data.filter((c) => !c.parentId).length})` : ''}`}
+            {(['versions', 'comments', 'continue'] as Tab[]).map((id) => (
+              <button key={id} onClick={() => setTab(id)} className={cx('-mb-px pb-2 text-[13px]', tab === id ? 'border-b-2 border-ink font-medium' : 'text-muted hover:text-ink')}>
+                {id === 'versions' ? t('Versions') : id === 'continue' ? t('Continue editing') : `${t('Comments')}${comments.data?.some((c) => !c.parentId) ? ` (${comments.data.filter((c) => !c.parentId).length})` : ''}`}
               </button>
             ))}
           </div>
@@ -259,7 +260,7 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
             <div className="flex min-h-0 flex-1 flex-col gap-2">
               {artifact.kind !== 'link' && (
                 <Button size="sm" onClick={() => void upload()} disabled={busy}>
-                  <Upload size={13} /> Neue Version hochladen
+                  <Upload size={13} /> {t('Upload new version')}
                 </Button>
               )}
               <div className="min-h-0 flex-1 overflow-y-auto">
@@ -271,9 +272,9 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                     <div key={v.id} className={cx('flex flex-col gap-0.5 rounded-lg px-2.5 py-2', shown && 'bg-[#F3F1EC]')}>
                       <div className="flex items-center gap-2 text-[13px]">
                         <button className="font-medium hover:underline" onClick={() => setViewing(current ? null : v.version)}>
-                          Version {v.version}
+                          {t('Version {version}', { version: v.version })}
                         </button>
-                        {current && <span className="rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">aktuell</span>}
+                        {current && <span className="rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">{t('current')}</span>}
                         <span className="label-mono ml-auto text-xs text-muted">{agoShort(v.createdAt)}</span>
                       </div>
                       {(v.summary ?? v.note) && <div className="text-xs text-text2">{v.summary ?? v.note}</div>}
@@ -281,15 +282,15 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                       {!current && (
                         <div className="flex flex-wrap gap-x-1 gap-y-0.5 pt-1">
                           <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => (setViewing(v.version), setCompare(false))}>
-                            Ansehen
+                            {t('View', undefined, 'look at')}
                           </Button>
                           {artifact.kind !== 'link' && (
                             <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => (setViewing(v.version), setCompare(true))}>
-                              <Columns2 size={12} /> Vergleichen
+                              <Columns2 size={12} /> {t('Compare')}
                             </Button>
                           )}
                           <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => void restore(v.version)}>
-                            <RotateCcw size={12} /> Wiederherstellen
+                            <RotateCcw size={12} /> {t('Restore')}
                           </Button>
                         </div>
                       )}
@@ -297,21 +298,21 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                   )
                 })}
               </div>
-              {viewing !== null && viewing !== artifact.version && <div className="text-xs text-muted">Ältere Versionen werden ohne Skripte angezeigt.</div>}
+              {viewing !== null && viewing !== artifact.version && <div className="text-xs text-muted">{t('Older versions are shown without scripts.')}</div>}
             </div>
           )}
 
           {tab === 'continue' && (
             <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
               <div className="text-xs text-muted">
-                Ein neuer Thread überarbeitet das Artefakt und speichert eine neue Version hier im Projekt – mit jeder Harness, unabhängig davon, wer es erstellt hat.
+                {t('A new thread revises the artifact and saves a new version here in the project, with any harness, no matter who created it.')}
               </div>
               <HarnessChoice value={harnessId} onChange={(v) => setHarnessId(v as HarnessId | '')} list={harness.data} autoLabel="Router" />
               <textarea
-                aria-label="Was soll sich ändern?"
+                aria-label={t('What should change?')}
                 rows={5}
                 className={textareaCls}
-                placeholder="Was soll sich ändern?"
+                placeholder={t('What should change?')}
                 value={wish}
                 onChange={(e) => setWish(e.target.value)}
                 onKeyDown={(e) => {
@@ -319,30 +320,30 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                 }}
               />
               <Button size="sm" variant="primary" disabled={busy || !wish.trim() || artifact.kind === 'link'} onClick={() => void continueWith()}>
-                <Wand2 size={13} /> {harnessId ? `Mit ${HARNESS_LABELS[harnessId]} weiterbearbeiten` : 'Weiterbearbeiten'}
+                <Wand2 size={13} /> {harnessId ? t('Continue with {harness}', { harness: HARNESS_LABELS[harnessId] }) : t('Continue editing')}
               </Button>
-              {artifact.kind === 'link' && <div className="text-xs text-muted">Links haben keinen Inhalt in {PRODUCT_NAME}.</div>}
+              {artifact.kind === 'link' && <div className="text-xs text-muted">{t('Links have no content in {product}.', { product: PRODUCT_NAME })}</div>}
             </div>
           )}
 
           {tab === 'comments' && (
             <div className="flex min-h-0 flex-1 flex-col gap-2">
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {(comments.data ?? []).length === 0 && <div className="py-2 text-[13px] text-muted">Noch keine Kommentare.</div>}
+                {(comments.data ?? []).length === 0 && <div className="py-2 text-[13px] text-muted">{t('No comments yet.')}</div>}
                 {(comments.data ?? []).filter((c) => !c.parentId).map((c) => (
                   <div key={c.id} className="flex flex-col gap-0.5 border-b border-[#F0EEEA] py-2 text-[13px]">
                     <span className="whitespace-pre-wrap">{c.body}</span>
                     <span className="text-xs text-muted">
-                      v{c.version} · {agoShort(c.createdAt)} · {c.draft ? 'gesammelt' : c.error ? <span className="text-[#A33A31]">nicht zugestellt</span> : c.deliveredTo === 'thread' ? 'an Thread' : 'an Projekt-Chat'}
+                      v{c.version} · {agoShort(c.createdAt)} · {c.draft ? t('collected') : c.error ? <span className="text-[#A33A31]">{t('not delivered')}</span> : c.deliveredTo === 'thread' ? t('to thread') : t('to project chat')}
                     </span>
                   </div>
                 ))}
               </div>
               <textarea
-                aria-label="Kommentar"
+                aria-label={t('Comment', undefined, 'noun')}
                 rows={3}
                 className={textareaCls}
-                placeholder="Was soll sich ändern?"
+                placeholder={t('What should change?')}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 onKeyDown={(e) => {
@@ -350,9 +351,9 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                 }}
               />
               <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 text-xs text-muted">Geht {target}</span>
+                <span className="min-w-0 flex-1 text-xs text-muted">{target}</span>
                 <Button size="sm" variant="primary" disabled={busy || !comment.trim()} onClick={() => void sendComment()}>
-                  <Send size={12} /> Senden
+                  <Send size={12} /> {t('Send')}
                 </Button>
               </div>
             </div>

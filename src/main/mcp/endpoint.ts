@@ -176,6 +176,6 @@ export function setMcpEndpointResolver(fn: typeof resolver): void {
 }
 
 export function getMcpEndpoint(scope: McpEndpointScope): McpEndpoint {
-  if (!resolver) throw new Error('MCP-Server läuft noch nicht')
+  if (!resolver) throw new Error('MCP server is not running yet')
   return resolver(scope)
 }

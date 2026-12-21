@@ -2,6 +2,7 @@
 // Im Hauptprozess über safeStorage (Schlüssel im macOS-Schlüsselbund), in Tests und Testinstanzen (LEITSTAND_TEST)
 // über eine Klartext-Kodierung, damit dort nie ein Schlüsselbund-Dialog erscheint.
 import type { Repo } from '../db/repo'
+import { t } from '@shared/i18n'
 
 export interface VaultCipher {
   encrypt(plain: string): string
@@ -11,7 +12,7 @@ export interface VaultCipher {
 export const testVaultCipher: VaultCipher = {
   encrypt: (p) => 'plain:' + Buffer.from(p, 'utf8').toString('base64'),
   decrypt: (s) => {
-    if (!s.startsWith('plain:')) throw new Error('Mit einem anderen Schlüssel gesichert')
+    if (!s.startsWith('plain:')) throw new Error(t('Secured with a different key'))
     return Buffer.from(s.slice(6), 'base64').toString('utf8')
   }
 }
@@ -19,10 +20,10 @@ export const testVaultCipher: VaultCipher = {
 /** Ohne ausdrücklich gesetzten Tresor wird nichts gespeichert (nie versehentlich Klartext) */
 const noVault: VaultCipher = {
   encrypt() {
-    throw new Error('Schlüsselablage nicht bereit')
+    throw new Error(t('Key storage not ready'))
   },
   decrypt() {
-    throw new Error('Schlüsselablage nicht bereit')
+    throw new Error(t('Key storage not ready'))
   }
 }
 let cipher: VaultCipher = noVault

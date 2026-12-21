@@ -5,6 +5,7 @@ import type { BillingInfo, BillingInvoice, Tier } from '@shared/api/share'
 import { CLOUD_ACCOUNT_PATH } from '@shared/cloud'
 import { SyncHttpError } from './client'
 import type { SyncEngine } from './engine'
+import { t } from '@shared/i18n'
 
 const PAYMENT_HOSTS = new Set(['checkout.stripe.com', 'billing.stripe.com', 'invoice.stripe.com', 'pay.stripe.com'])
 
@@ -68,14 +69,14 @@ export class BillingService {
     const r = await this.engine.http().req<{ url: string }>('POST', path, body)
     const server = this.engine.serverUrl()
     const url = server && typeof r?.url === 'string' ? allowedPaymentUrl(r.url, server) : null
-    if (!url) throw new Error('Der Server liefert eine unbekannte Zahlungsseite – sie wird nicht geöffnet')
+    if (!url) throw new Error(t('The server returned an unknown payment page – it will not be opened'))
     await this.openExternal(url)
     return { url }
   }
 
   checkout(tier: Tier, interval: 'month' | 'year', seats?: number): Promise<{ url: string }> {
-    if (interval !== 'month' && interval !== 'year') throw new Error('Ungültiger Zeitraum')
-    if (seats !== undefined && (!Number.isSafeInteger(seats) || seats < 1)) throw new Error('Ungültige Anzahl Plätze')
+    if (interval !== 'month' && interval !== 'year') throw new Error(t('Invalid billing period'))
+    if (seats !== undefined && (!Number.isSafeInteger(seats) || seats < 1)) throw new Error(t('Invalid number of seats'))
     return this.openFrom('/v1/billing/checkout', seats === undefined ? { tier, interval } : { tier, interval, seats })
   }
 
@@ -84,7 +85,7 @@ export class BillingService {
   }
 
   async setSeats(seats: number): Promise<BillingInfo> {
-    if (!Number.isSafeInteger(seats) || seats < 1) throw new Error('Ungültige Anzahl Plätze')
+    if (!Number.isSafeInteger(seats) || seats < 1) throw new Error(t('Invalid number of seats'))
     return toBillingInfo(await this.engine.http().req<BillingWire>('POST', '/v1/billing/seats', { seats }))
   }
 
@@ -96,7 +97,7 @@ export class BillingService {
   async openInvoice(raw: string): Promise<void> {
     const server = this.engine.serverUrl()
     const url = server && typeof raw === 'string' ? allowedPaymentUrl(raw, server) : null
-    if (!url) throw new Error('Unbekannte Rechnungsadresse – sie wird nicht geöffnet')
+    if (!url) throw new Error(t('Unknown billing address – it will not be opened'))
     await this.openExternal(url)
   }
 
@@ -107,7 +108,7 @@ export class BillingService {
   /** Konto-Seiten des Servers (/konto) im Browser, per Einmal-Link schon angemeldet. Nur der eingestellte Server. */
   async account(section: string | null): Promise<{ url: string }> {
     const server = this.engine.serverUrl()
-    if (!server) throw new Error('Kein Server eingestellt')
+    if (!server) throw new Error(t('No server configured'))
     const s = section && /^[a-z]{1,20}$/.test(section) ? section : null
     let r: { url: string } | null
     try {
@@ -121,7 +122,7 @@ export class BillingService {
       return { url }
     }
     const url = typeof r?.url === 'string' ? accountUrl(r.url, server) : null
-    if (!url) throw new Error('Die Konto-Seite des Servers passt nicht zur eingestellten Adresse (PUBLIC_URL prüfen)')
+    if (!url) throw new Error(t('The server\'s account page does not match the configured address (check PUBLIC_URL)'))
     await this.openExternal(url)
     return { url }
   }

@@ -21,6 +21,7 @@ import { ShareButton } from '../../components/share/ShareDialog'
 import { LostShareBanner } from '../../components/share/LostShareBanner'
 import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { t } from '@shared/i18n'
 
 function ProjectHeader() {
   const s = useStore()
@@ -37,20 +38,20 @@ function ProjectHeader() {
         {/* Neben offenem Inhalt oder in schmaler Spalte (Container-Breite, nicht Fenster) nur das Symbol –
             sonst rutschen die Knöpfe unter das rechte Panel */}
         <button
-          aria-label="Feedback senden"
-          title="Feedback senden"
+          aria-label={t('Send feedback')}
+          title={t('Send feedback')}
           className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
           onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}
         >
           <MessageSquareText size={15} strokeWidth={1.8} className="flex-none" />
-          {!narrow && <span className="hidden @[460px]:inline">Feedback senden</span>}
+          {!narrow && <span className="hidden @[460px]:inline">{t('Send feedback')}</span>}
         </button>
-        <IconButton label="Projekteinstellungen" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
+        <IconButton label={t('Project settings')} onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
           <Settings size={16} strokeWidth={1.8} />
         </IconButton>
         {(!s.rightOpen || narrow) && (
           <IconButton
-            label={withKeys('Seitenpanel einblenden', 'toggleRight')}
+            label={withKeys(t('Show side panel'), 'toggleRight')}
             onClick={() => {
               // Threads/Kontext und Inhalt teilen sich die rechte Seite
               if (narrow) setContentHidden(project.id, true)
@@ -72,10 +73,10 @@ function LockedBanner() {
     <div className="flex items-center gap-3 border-b border-[#E6D3A8] bg-[#FFFBF0] px-4 py-2.5 text-[13px]">
       <span className="h-[7px] w-[7px] rounded-full bg-[#2F6FEB]" />
       <span className="flex-1">
-        <b className="font-medium">Läuft jetzt auf {project.lockedByDevice}.</b> <span className="text-muted">Hier ist das Projekt gesperrt, damit nie zwei Geräte am selben Stand arbeiten.</span>
+        <b className="font-medium">{t('Now running on {device}.', { device: project.lockedByDevice })}</b> <span className="text-muted">{t('The project is locked here so that two devices never work on the same state.')}</span>
       </span>
-      <Button size="sm" onClick={() => void run('handoff.reclaim', project.id).then((ok) => ok && toast.info('Projekt wird zurückgeholt …'))}>
-        Zurückholen
+      <Button size="sm" onClick={() => void run('handoff.reclaim', project.id).then((ok) => ok && toast.info(t('Taking the project back …')))}>
+        {t('Take back')}
       </Button>
     </div>
   )
@@ -133,10 +134,10 @@ function RightPanel() {
     </button>
   )
   return (
-    <aside ref={aside} aria-label="Threads und Kontext" className="resizable-col relative flex min-w-0 flex-none flex-col border-l border-line bg-surface transition-[width] duration-200" style={{ width }}>
+    <aside ref={aside} aria-label={t('Threads and context')} className="resizable-col relative flex min-w-0 flex-none flex-col border-l border-line bg-surface transition-[width] duration-200" style={{ width }}>
       <ResizeHandle
         panel="right"
-        label="Breite des Seitenpanels"
+        label={t('Side panel width')}
         width={typeof width === 'number' ? width : (aside.current?.getBoundingClientRect().width ?? base)}
         min={RIGHT_MIN}
         max={max}
@@ -148,13 +149,13 @@ function RightPanel() {
       />
       <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2.5" role="tablist">
         {tab('threads', 'Threads', <ListTodo size={14} />)}
-        {tab('context', 'Kontext', <BookText size={14} />)}
+        {tab('context', t('Context'), <BookText size={14} />)}
         <span className="ml-auto flex items-center gap-0.5">
-          <IconButton label={withKeys('Neuer Thread', 'new')} className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
+          <IconButton label={withKeys(t('New thread'), 'new')} className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
             <Plus size={16} />
           </IconButton>
           <IconButton
-            label={expanded ? 'Verkleinern' : 'Erweitern'}
+            label={expanded ? t('Shrink') : t('Expand')}
             className="h-7 w-7 text-muted"
             onClick={() => {
               // Erweitern/Verkleinern ersetzt eine gezogene Breite
@@ -164,12 +165,12 @@ function RightPanel() {
           >
             {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </IconButton>
-          <IconButton label={withKeys('Seitenpanel ausblenden', 'toggleRight')} className="h-7 w-7 text-muted" onClick={() => s.setRightOpen(false)}>
+          <IconButton label={withKeys(t('Hide side panel'), 'toggleRight')} className="h-7 w-7 text-muted" onClick={() => s.setRightOpen(false)}>
             <PanelRightClose size={16} />
           </IconButton>
         </span>
       </div>
-      <ErrorBoundary label="Das Panel">
+      <ErrorBoundary label={t('The panel')}>
         {s.rightTab === 'context' ? <ContextTab /> : s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ThreadsTab />}
       </ErrorBoundary>
     </aside>
@@ -184,8 +185,8 @@ export function ProjectView() {
       <main className="flex flex-1 flex-col">
         <div className="drag h-12" />
         <div className="m-auto flex flex-col items-center gap-3 text-center">
-          <span className="title-20">Projekt nicht gefunden</span>
-          <Button onClick={() => s.go('home')}>Zur Startseite</Button>
+          <span className="title-20">{t('Project not found')}</span>
+          <Button onClick={() => s.go('home')}>{t('Go to home')}</Button>
         </div>
       </main>
     )
@@ -225,19 +226,19 @@ function InboxWorkspace({ projectId }: { projectId: string }) {
           {/* Mit offenem Chat ist dessen Kopfzeile die Fensterleiste (eine Zeile wie bei claude.ai) */}
           {!s.threadId && <div className="drag h-12 flex-none" />}
           <div className="flex min-h-0 w-full flex-1 flex-col">
-            <ErrorBoundary label="Der Chat">
+            <ErrorBoundary label={t('The chat')}>
               {s.threadId ? (
                 <ThreadView key={s.threadId} threadId={s.threadId} />
               ) : (
                 <div className="m-auto flex flex-col items-center gap-3 text-center">
-                  <span className="title-20">Kein Chat gewählt</span>
-                  <Button onClick={() => s.go('home')}>Neuer Chat</Button>
+                  <span className="title-20">{t('No chat selected')}</span>
+                  <Button onClick={() => s.go('home')}>{t('New chat')}</Button>
                 </div>
               )}
             </ErrorBoundary>
           </div>
           {visible && (
-            <ResizeHandle panel="left" label="Breite der Chat-Spalte" width={Math.max(CHAT_COLUMN_MIN, chatW)} min={CHAT_COLUMN_MIN} max={720} defaultWidth={CHAT_COLUMN_DEFAULT} onWidth={setChatW} />
+            <ResizeHandle panel="left" label={t('Chat column width')} width={Math.max(CHAT_COLUMN_MIN, chatW)} min={CHAT_COLUMN_MIN} max={720} defaultWidth={CHAT_COLUMN_DEFAULT} onWidth={setChatW} />
           )}
         </main>
       )}
@@ -264,11 +265,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           <ProjectHeader />
           <LockedBanner />
           {projectId !== INBOX_PROJECT_ID && <LostShareBanner projectId={projectId} />}
-          <ErrorBoundary label="Der Projekt-Chat">{conversation}</ErrorBoundary>
+          <ErrorBoundary label={t('The project chat')}>{conversation}</ErrorBoundary>
           {visible && (
             <ResizeHandle
               panel="left"
-              label="Breite der Chat-Spalte"
+              label={t('Chat column width')}
               width={Math.max(CHAT_COLUMN_MIN, chatW)}
               min={CHAT_COLUMN_MIN}
               max={720}

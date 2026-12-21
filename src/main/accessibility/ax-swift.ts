@@ -27,7 +27,7 @@ func fail(_ code: String, _ msg: String) -> Never { emit(["error": code, "messag
 func attr(_ el: AXUIElement, _ name: String) -> AnyObject? {
   var v: CFTypeRef?
   let e = AXUIElementCopyAttributeValue(el, name as CFString, &v)
-  if e == .apiDisabled { fail("not_trusted", "Bedienungshilfen-Berechtigung fehlt") }
+  if e == .apiDisabled { fail("not_trusted", "Accessibility permission missing") }
   if e != .success { return nil }
   return v
 }
@@ -95,7 +95,7 @@ func node(_ el: AXUIElement, _ path: String, _ depth: Int, _ maxDepth: Int, _ ma
 }
 
 func runningApp(_ pid: Int32?) -> NSRunningApplication {
-  guard let pid = pid, let a = NSRunningApplication(processIdentifier: pid) else { fail("no_app", "App läuft nicht (mehr)") }
+  guard let pid = pid, let a = NSRunningApplication(processIdentifier: pid) else { fail("no_app", "App is not running (anymore)") }
   return a
 }
 
@@ -118,7 +118,7 @@ func postText(_ pid: pid_t, _ s: String) {
 }
 
 let input = FileHandle.standardInput.readDataToEndOfFile()
-guard let req = try? JSONDecoder().decode(Req.self, from: input) else { fail("bad_request", "Anfrage nicht lesbar") }
+guard let req = try? JSONDecoder().decode(Req.self, from: input) else { fail("bad_request", "Request not readable") }
 
 switch req.op {
 case "trusted":
@@ -137,7 +137,7 @@ default:
   break
 }
 
-guard AXIsProcessTrusted() else { fail("not_trusted", "Bedienungshilfen-Berechtigung fehlt") }
+guard AXIsProcessTrusted() else { fail("not_trusted", "Accessibility permission missing") }
 let a = runningApp(req.pid)
 let app = AXUIElementCreateApplication(a.processIdentifier)
 
@@ -147,7 +147,7 @@ case "tree":
   let maxNodes = max(10, min(req.maxNodes ?? 400, 3000))
   var list: [[String: Any]] = []
   if let p = req.path, !p.isEmpty {
-    guard let el = resolve(app, p) else { fail("no_element", "Element \(p) nicht gefunden – Bedienbaum neu lesen") }
+    guard let el = resolve(app, p) else { fail("no_element", "Element \(p) not found – read the UI tree again") }
     list.append(node(el, p, 0, maxDepth, maxNodes))
   } else {
     for (key, el) in roots(app) {
@@ -158,25 +158,25 @@ case "tree":
   }
   emit(["app": a.localizedName ?? "?", "roots": list, "truncated": truncated, "count": nodeCount])
 case "press":
-  guard let p = req.path, let el = resolve(app, p) else { fail("no_element", "Element \(req.path ?? "") nicht gefunden – Bedienbaum neu lesen") }
+  guard let p = req.path, let el = resolve(app, p) else { fail("no_element", "Element \(req.path ?? "") not found – read the UI tree again") }
   let role = text(attr(el, kAXRoleAttribute as String)) ?? "?"
   let title = text(attr(el, kAXTitleAttribute as String)) ?? text(attr(el, kAXDescriptionAttribute as String))
   var e = AXUIElementPerformAction(el, kAXPressAction as CFString)
   if e != .success { e = AXUIElementPerformAction(el, "AXPick" as CFString) }
-  if e == .apiDisabled { fail("not_trusted", "Bedienungshilfen-Berechtigung fehlt") }
-  if e != .success { fail("action_failed", "Element \(p) (\(role)) lässt sich nicht drücken (AX-Fehler \(e.rawValue))") }
+  if e == .apiDisabled { fail("not_trusted", "Accessibility permission missing") }
+  if e != .success { fail("action_failed", "Element \(p) (\(role)) cannot be pressed (AX error \(e.rawValue))") }
   emit(["ok": true, "role": role, "title": (title as Any?) ?? NSNull()])
 case "type":
   let s = req.text ?? ""
   var target: AXUIElement? = nil
   if let p = req.path, !p.isEmpty {
-    guard let el = resolve(app, p) else { fail("no_element", "Element \(p) nicht gefunden – Bedienbaum neu lesen") }
+    guard let el = resolve(app, p) else { fail("no_element", "Element \(p) not found – read the UI tree again") }
     target = el
   } else if let f = attr(app, kAXFocusedUIElementAttribute as String) {
     target = (f as! AXUIElement)
   }
   guard let el = target else { fail("no_element", "Kein Eingabefeld fokussiert – path angeben") }
-  if isSecure(el) { fail("secure_field", "In Passwortfelder wird nie getippt") }
+  if isSecure(el) { fail("secure_field", "Never types into password fields") }
   let role = text(attr(el, kAXRoleAttribute as String)) ?? "?"
   _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
   var settable: DarwinBoolean = false
@@ -191,6 +191,6 @@ case "type":
   if req.submit == true { usleep(50000); postKey(a.processIdentifier, 36) }
   emit(["ok": true, "role": role, "how": how])
 default:
-  fail("bad_request", "Unbekannte Operation \(req.op)")
+  fail("bad_request", "Unknown operation \(req.op)")
 }
 `

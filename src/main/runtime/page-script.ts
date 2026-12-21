@@ -38,13 +38,13 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
   }
   function request(body) {
     return connect().then(function () {
-      if (!port) return { ok: false, code: 'unavailable', message: 'Hier gibt es keine Verbindung zu ${JSON.stringify(PRODUCT_NAME).slice(1, -1)}' }
+      if (!port) return { ok: false, code: 'unavailable', message: 'No connection to ${JSON.stringify(PRODUCT_NAME).slice(1, -1)} here' }
       return new Promise(function (resolve) { var id = ++seq; pending[id] = resolve; port.postMessage({ type: 'request', id: id, body: body }) })
     })
   }
   function toError(r) {
     r = r || {}
-    var e = new Error(typeof r.message === 'string' ? r.message : 'Unbekannter Fehler')
+    var e = new Error(typeof r.message === 'string' ? r.message : 'Unknown error')
     e.code = typeof r.code === 'string' ? r.code : 'unavailable'
     if (r.server) e.server = r.server
     return e
@@ -196,7 +196,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
         return storeReq({ op: 'room.leave', room: name })
       },
       canSendToClaudeSession: function () { return Promise.resolve('unavailable') },
-      sendToClaudeSession: function () { throw toError({ code: 'not_granted', message: 'Hier gibt es keine Claude-Sitzung' }) }
+      sendToClaudeSession: function () { throw toError({ code: 'not_granted', message: 'There is no Claude session here' }) }
     })
     rooms[name] = r
     return r.api
@@ -216,9 +216,9 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
   function sample(input, opts) {
     opts = opts || {}
     var messages = typeof input === 'string' ? input : Array.isArray(input) ? input.map(function (m) { return { role: m && m.role, content: m && m.content } }) : null
-    if (messages === null) return Promise.reject(toError({ code: 'invalid_request', message: 'input: Text oder [{role, content}]' }))
+    if (messages === null) return Promise.reject(toError({ code: 'invalid_request', message: 'input: text or [{role, content}]' }))
     var signal = opts.signal
-    if (signal && signal.aborted) return Promise.reject(toError({ code: 'cancelled', message: 'Abgebrochen' }))
+    if (signal && signal.aborted) return Promise.reject(toError({ code: 'cancelled', message: 'Canceled' }))
     var askId = 'a' + (++askSeq) + '-' + Date.now().toString(36)
     asks[askId] = typeof opts.onText === 'function' ? opts.onText : true
     var onAbort = function () { request({ op: 'ask.cancel', askId: askId }) }
@@ -237,10 +237,10 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
     return (m ? m[1] : t).trim()
   }
   sample.json = function (input, opts) {
-    var note = '\n\nAntworte ausschließlich mit gültigem JSON, ohne Erklärung und ohne Code-Zaun.'
+    var note = '\n\nReply only with valid JSON, without explanation and without a code fence.'
     var withNote = typeof input === 'string' ? input + note : Array.isArray(input) ? input.map(function (m, i) { return i === input.length - 1 && m ? { role: m.role, content: String(m.content) + note } : m }) : input
     return sample(withNote, opts).then(function (r) {
-      try { return JSON.parse(stripFence(r.text)) } catch (e) { var err = toError({ code: 'invalid_json', message: 'Die Antwort war kein gültiges JSON' }); err.text = r.text; throw err }
+      try { return JSON.parse(stripFence(r.text)) } catch (e) { var err = toError({ code: 'invalid_json', message: 'The answer was not valid JSON' }); err.text = r.text; throw err }
     })
   }
   sample.limits = function () { return storeReq({ op: 'ask.limits' }) }
@@ -333,7 +333,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
     fetch: function (url, init) {
       init = init || {}
       var body = init.body
-      if (body !== undefined && body !== null && typeof body !== 'string') return Promise.reject(toError({ code: 'invalid_request', message: 'body: nur Text (JSON.stringify für Objekte)' }))
+      if (body !== undefined && body !== null && typeof body !== 'string') return Promise.reject(toError({ code: 'invalid_request', message: 'body: text only (JSON.stringify for objects)' }))
       var req = { op: 'fetch', url: String(url), method: String(init.method || 'GET').toUpperCase(), headers: headersIn(init.headers) }
       if (typeof body === 'string') req.body = body
       return request(req).then(function (r) { if (!r || !r.ok) throw toError(r); return makeResponse(r.result) })

@@ -21,6 +21,7 @@ import { formatBytes, sha256File } from './files'
 import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { ARTIFACT_PREVIEW_PREFIX, type RemoteBridge } from './remote'
+import { t } from '@shared/i18n'
 
 export interface PeerServerOptions {
   /** Eigene Tailscale-IPv4 (Tests: 127.0.0.1). */
@@ -74,7 +75,7 @@ const SHA_RE = /^[0-9a-f]{64}$/
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/
 
 export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServer> {
-  if (!opts.host || ['0.0.0.0', '::', '::0', '*'].includes(opts.host)) throw new Error('Peer-Server darf nur an eine konkrete Adresse gebunden werden')
+  if (!opts.host || ['0.0.0.0', '::', '::0', '*'].includes(opts.host)) throw new Error('Peer server may only be bound to a specific address')
   const offers = new Map<string, Offer>()
   const busy = new Set<string>()
   const target: TargetRoots = { home: opts.home, dataDir: opts.dataDir, excludeDirs: opts.excludeDirs }
@@ -82,12 +83,12 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
   const blobDir = (projectId: string) => join(stagingDir(projectId), 'blobs')
 
   const getOffer = (projectId: string): Offer => {
-    if (!ID_RE.test(projectId)) throw new HttpError(400, 'Ungültige Projekt-ID')
+    if (!ID_RE.test(projectId)) throw new HttpError(400, t('Invalid project ID'))
     const o = offers.get(projectId)
     if (o) return o
     // Nach Neustart: gespeichertes Angebot laden (Wiederaufnahme)
     const file = join(stagingDir(projectId), 'offer.json')
-    if (!existsSync(file)) throw new HttpError(404, 'Kein Angebot für dieses Projekt')
+    if (!existsSync(file)) throw new HttpError(404, t('No offer for this project'))
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Omit<Offer, 'sizeBySha'>
     const offer: Offer = { ...raw, sizeBySha: sizeMap(raw.manifest) }
     offers.set(projectId, offer)
@@ -102,7 +103,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     if (m === 'GET' && p === '/leitstand/hello') return send(res, 200, { app: 'leitstand', version: HANDOFF_PROTOCOL, protocol: HANDOFF_PROTOCOL, deviceName: opts.deviceName })
 
     if (p.startsWith('/leitstand/remote/')) {
-      if (!opts.remote) throw new HttpError(404, 'Fernsteuerung ist auf diesem Gerät aus')
+      if (!opts.remote) throw new HttpError(404, t('Remote control is off on this device'))
       const r = await opts.remote.handle(m, p, url.searchParams, () => readJson(req, REMOTE_JSON_LIMIT), who)
       return send(res, r.status, r.body)
     }
@@ -117,8 +118,8 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       const body = (await readJson(req)) as { transferId?: string; data?: BundleData; manifest?: ManifestEntry[] }
       const data = body.data
       const manifest = body.manifest
-      if (!data || !Array.isArray(manifest) || !body.transferId || !ID_RE.test(data.projectId)) throw new HttpError(400, 'Angebot unvollständig')
-      if (busy.has(data.projectId)) throw new HttpError(409, 'Für dieses Projekt läuft gerade ein Import')
+      if (!data || !Array.isArray(manifest) || !body.transferId || !ID_RE.test(data.projectId)) throw new HttpError(400, t('Offer incomplete'))
+      if (busy.has(data.projectId)) throw new HttpError(409, t('An import is running for this project right now'))
       // Ablehnungen auch hier melden: nach einer eigenen Rückhol-Anfrage wartet die Oberfläche sonst ewig
       const refuse = (err: HttpError): never => {
         opts.onProgress?.(data.projectId, 'failed', 0, err.message)
@@ -134,7 +135,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       if (gaps.length)
         refuse(new HttpError(
           409,
-          `${PRODUCT_NAME} auf ${opts.deviceName} ist älter als auf ${data.sourceDevice} und kann nicht alles speichern (${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}). Bitte ${PRODUCT_NAME} hier zuerst aktualisieren.`,
+          t('{product} on {device} is older than on {source} and can’t store everything ({gaps}). Please update {product} here first.', { product: PRODUCT_NAME, device: opts.deviceName, source: data.sourceDevice, gaps: `${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}` }),
           { schemaGaps: gaps }
         ))
       // Gleiches Projekt schon angeboten (Abbruch/Wiederaufnahme): Zielpfade beibehalten.
@@ -156,12 +157,12 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       if (!space.ok)
         refuse(new HttpError(
           507,
-          `Zu wenig Platz auf ${opts.deviceName}: gebraucht ${formatBytes(space.needed)} (inkl. Reserve), frei ${formatBytes(space.free)}. Platz schaffen und erneut versuchen.`,
+          t('Not enough space on {device}: {needed} needed (including reserve), {free} free. Free up space and try again.', { device: opts.deviceName, needed: formatBytes(space.needed), free: formatBytes(space.free) }),
           { needed: space.needed, free: space.free }
         ))
       offers.set(data.projectId, offer)
       writeFileSync(join(stagingDir(data.projectId), 'offer.json'), JSON.stringify({ transferId: offer.transferId, data, manifest, plan, from: who }))
-      opts.onProgress?.(data.projectId, 'transferring', 0, `Empfange von ${data.sourceDevice}`)
+      opts.onProgress?.(data.projectId, 'transferring', 0, t('Receiving from {device}', { device: data.sourceDevice }))
       return send(res, 200, {
         missing,
         totalBytes: manifest.reduce((s, e) => s + (e.type === 'file' ? e.size : 0), 0),
@@ -175,22 +176,22 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       const sha = url.searchParams.get('sha256') ?? ''
       const offset = Number(url.searchParams.get('offset'))
       const size = offer.sizeBySha.get(sha)
-      if (!SHA_RE.test(sha) || size === undefined || !Number.isInteger(offset) || offset < 0) throw new HttpError(400, 'Ungültiger Teil')
+      if (!SHA_RE.test(sha) || size === undefined || !Number.isInteger(offset) || offset < 0) throw new HttpError(400, t('Invalid chunk'))
       const chunk = await readBody(req, CHUNK_SIZE + 1024 * 1024)
-      if (createHash('sha256').update(chunk).digest('hex') !== String(req.headers['x-chunk-sha256'] ?? '')) throw new HttpError(422, 'Prüfsumme des Teils stimmt nicht')
+      if (createHash('sha256').update(chunk).digest('hex') !== String(req.headers['x-chunk-sha256'] ?? '')) throw new HttpError(422, t('Chunk checksum doesn’t match'))
       const dir = blobDir(offer.data.projectId)
       const final = join(dir, sha)
       if (existsSync(final)) return send(res, 200, { received: size, complete: true })
       const part = join(dir, `${sha}.part`)
       const have = existsSync(part) ? statSync(part).size : 0
-      if (offset !== have) throw new HttpError(409, 'Versatz passt nicht', { offset: have })
-      if (offset + chunk.length > size) throw new HttpError(422, 'Teil zu groß')
+      if (offset !== have) throw new HttpError(409, t('Offset doesn’t match'), { offset: have })
+      if (offset + chunk.length > size) throw new HttpError(422, t('Chunk too large'))
       appendFileSync(part, chunk)
       const now = offset + chunk.length
       if (now < size) return send(res, 200, { received: now, complete: false })
       if ((await sha256File(part)) !== sha) {
         rmSync(part, { force: true })
-        throw new HttpError(422, 'Prüfsumme der Datei stimmt nicht – Datei wird neu angefordert')
+        throw new HttpError(422, t('File checksum doesn’t match. Requesting the file again'))
       }
       renameSync(part, final)
       return send(res, 200, { received: size, complete: true })
@@ -199,16 +200,16 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     if (m === 'POST' && p === '/leitstand/handoff/blobs') {
       const offer = getOffer(url.searchParams.get('projectId') ?? '')
       const buf = await readBody(req, CHUNK_SIZE * 2)
-      if (buf.length < 4) throw new HttpError(400, 'Leerer Stapel')
+      if (buf.length < 4) throw new HttpError(400, t('Empty batch'))
       const idxLen = buf.readUInt32BE(0)
       const index = JSON.parse(buf.subarray(4, 4 + idxLen).toString('utf8')) as { sha256: string; size: number }[]
       let pos = 4 + idxLen
       const dir = blobDir(offer.data.projectId)
       for (const it of index) {
-        if (!SHA_RE.test(it.sha256) || offer.sizeBySha.get(it.sha256) !== it.size) throw new HttpError(400, 'Unbekannter Inhalt im Stapel')
+        if (!SHA_RE.test(it.sha256) || offer.sizeBySha.get(it.sha256) !== it.size) throw new HttpError(400, t('Unknown content in the batch'))
         const content = buf.subarray(pos, pos + it.size)
         pos += it.size
-        if (content.length !== it.size || createHash('sha256').update(content).digest('hex') !== it.sha256) throw new HttpError(422, 'Prüfsumme stimmt nicht')
+        if (content.length !== it.size || createHash('sha256').update(content).digest('hex') !== it.sha256) throw new HttpError(422, t('Checksum doesn’t match'))
         const tmp = join(dir, `${it.sha256}.tmp`)
         writeFileSync(tmp, content)
         renameSync(tmp, join(dir, it.sha256))
@@ -219,19 +220,19 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     if (m === 'POST' && p === '/leitstand/handoff/commit') {
       const body = (await readJson(req)) as { projectId?: string; transferId?: string }
       const offer = getOffer(body.projectId ?? '')
-      if (offer.transferId !== body.transferId) throw new HttpError(409, 'Übertragung passt nicht zum Angebot')
+      if (offer.transferId !== body.transferId) throw new HttpError(409, t('Transfer doesn’t match the offer'))
       const pid = offer.data.projectId
-      if (busy.has(pid)) throw new HttpError(409, 'Import läuft bereits')
+      if (busy.has(pid)) throw new HttpError(409, t('Import already running'))
       busy.add(pid)
       try {
         checkConflict(opts.repo, offer.data)
-        opts.onProgress?.(pid, 'importing', 92, 'Arbeitsstand wird eingespielt')
+        opts.onProgress?.(pid, 'importing', 92, t('Importing the work state'))
         const result = await importBundle({ data: offer.data, manifest: offer.manifest, blobDir: blobDir(pid), plan: offer.plan }, target, opts.repo)
         offers.delete(pid)
         clearBlobDir(stagingDir(pid))
-        opts.onProgress?.(pid, 'resuming', 97, 'Threads werden fortgesetzt')
+        opts.onProgress?.(pid, 'resuming', 97, t('Resuming threads'))
         await opts.onImported?.(result, who, offer.data.sourceDevice)
-        opts.onProgress?.(pid, 'done', 100, `Von ${offer.data.sourceDevice} übernommen`)
+        opts.onProgress?.(pid, 'done', 100, t('Taken over from {device}', { device: offer.data.sourceDevice }))
         return send(res, 200, { ok: true, projectPath: result.projectPath, resumed: result.resumeThreadIds, warnings: result.warnings, written: result.written, kept: result.kept, deleted: result.deleted })
       } catch (err) {
         opts.onProgress?.(pid, 'failed', 0, (err as Error).message)
@@ -244,25 +245,25 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     if (m === 'POST' && p === '/leitstand/handoff/request-return') {
       const body = (await readJson(req)) as { projectId?: string; threadIds?: unknown }
       const pr = opts.repo.getProject(body.projectId ?? '')
-      if (!pr) throw new HttpError(404, 'Projekt ist auf diesem Gerät nicht vorhanden')
-      if (pr.lockedByDevice) throw new HttpError(409, `Projekt ist hier gesperrt (läuft auf ${pr.lockedByDevice})`)
+      if (!pr) throw new HttpError(404, t('Project doesn’t exist on this device'))
+      if (pr.lockedByDevice) throw new HttpError(409, t('Project is locked here (running on {device})', { device: pr.lockedByDevice }))
       let threadIds: string[] | undefined
       if (body.threadIds !== undefined || pr.id === INBOX_PROJECT_ID) {
         if (pr.id !== INBOX_PROJECT_ID || !Array.isArray(body.threadIds) || !body.threadIds.length || body.threadIds.some((id) => typeof id !== 'string'))
-          throw new HttpError(400, 'Chats ohne Projekt nur einzeln zurückholen')
+          throw new HttpError(400, t('Bring back chats without a project one by one only'))
         threadIds = body.threadIds as string[]
         for (const id of threadIds) {
-          const t = opts.repo.getThread(id)
-          if (!t || t.projectId !== INBOX_PROJECT_ID) throw new HttpError(404, 'Chat ist auf diesem Gerät nicht vorhanden')
-          if (t.lockedByDevice) throw new HttpError(409, `Chat ist hier gesperrt (läuft auf ${t.lockedByDevice})`)
+          const th = opts.repo.getThread(id)
+          if (!th || th.projectId !== INBOX_PROJECT_ID) throw new HttpError(404, t('Chat doesn’t exist on this device'))
+          if (th.lockedByDevice) throw new HttpError(409, t('Chat is locked here (running on {device})', { device: th.lockedByDevice }))
         }
       }
-      if (!opts.onReturnRequested) throw new HttpError(501, 'Zurückholen wird hier nicht unterstützt')
-      void Promise.resolve(opts.onReturnRequested(pr.id, who, threadIds)).catch((err) => console.error('[handoff] Rückgabe fehlgeschlagen:', err))
+      if (!opts.onReturnRequested) throw new HttpError(501, t('Bringing back isn’t supported here'))
+      void Promise.resolve(opts.onReturnRequested(pr.id, who, threadIds)).catch((err) => console.error('[handoff] Return failed:', err))
       return send(res, 202, { accepted: true })
     }
 
-    throw new HttpError(404, 'Unbekannter Endpunkt')
+    throw new HttpError(404, t('Unknown endpoint'))
   }
 
   const server: Server = createServer((req, res) => {
@@ -271,9 +272,9 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
         // Artefakt-Vorschau der iPhone-App: die WebView setzt keinen Header, dafür gilt ein kurzlebiges Token (remote.ts)
         const preview = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(ARTIFACT_PREVIEW_PREFIX)
         // Browser-Anfragen (CSRF aus einer Webseite im Tailnet) abweisen
-        if (!preview && (req.headers.origin || req.headers['x-leitstand'] !== '1')) throw new HttpError(403, 'Nicht erlaubt')
+        if (!preview && (req.headers.origin || req.headers['x-leitstand'] !== '1')) throw new HttpError(403, t('Not allowed'))
         const who = await opts.verifier(req.socket.remoteAddress ?? '')
-        if (!who) throw new HttpError(403, 'Gegenstelle gehört nicht zu deinem Tailscale-Konto')
+        if (!who) throw new HttpError(403, t('The other device doesn’t belong to your Tailscale account'))
         if (preview && opts.remote) {
           const r = await opts.remote.artifact(new URL(req.url ?? '/', 'http://peer').pathname, who)
           res.writeHead(r.status, { ...r.headers, 'content-length': Buffer.byteLength(r.body) })
@@ -317,9 +318,9 @@ export function checkConflict(repo: Repo, data: BundleData): void {
       const local = repo.getThread(String(row.id))
       if (!local) continue
       if (local.projectId !== INBOX_PROJECT_ID)
-        throw new HttpError(409, `Konflikt: „${local.title}“ liegt auf diesem Gerät inzwischen in einem Projekt.`, { conflict: true })
+        throw new HttpError(409, t('Conflict: “{title}” is now in a project on this device.', { title: local.title }), { conflict: true })
       if (!local.lockedByDevice && String(local.updatedAt) > String(row.updated_at ?? ''))
-        throw new HttpError(409, `Konflikt: „${local.title}“ ist auf dem Zielgerät aktiv und dort neuer. Erst dort abgeben oder zurückholen.`, { conflict: true })
+        throw new HttpError(409, t('Conflict: “{title}” is active on the target device and newer there. Hand it off or bring it back from there first.', { title: local.title }), { conflict: true })
     }
     return
   }
@@ -327,7 +328,7 @@ export function checkConflict(repo: Repo, data: BundleData): void {
   const incoming = data.tables.projects?.[0]
   if (!local || local.lockedByDevice || !incoming) return
   if (String(local.updatedAt) > String(incoming.updated_at ?? '')) {
-    throw new HttpError(409, 'Konflikt: Das Projekt ist auf dem Zielgerät aktiv und dort neuer als der gesendete Stand. Erst dort abgeben oder zurückholen.', { conflict: true })
+    throw new HttpError(409, t('Conflict: The project is active on the target device and newer there than the state sent. Hand it off or bring it back from there first.'), { conflict: true })
   }
 }
 
@@ -350,7 +351,7 @@ function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
     req.on('data', (c: Buffer) => {
       n += c.length
       if (n > limit) {
-        rej(new HttpError(413, 'Anfrage zu groß'))
+        rej(new HttpError(413, t('Request too large')))
         req.destroy()
         return
       }
@@ -358,7 +359,7 @@ function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
     })
     req.on('end', () => res(Buffer.concat(parts)))
     req.on('error', rej)
-    req.on('aborted', () => rej(new HttpError(400, 'Übertragung abgebrochen')))
+    req.on('aborted', () => rej(new HttpError(400, t('Transfer aborted'))))
   })
 }
 
@@ -367,7 +368,7 @@ async function readJson(req: IncomingMessage, limit = JSON_LIMIT): Promise<unkno
   try {
     return JSON.parse(b.toString('utf8'))
   } catch {
-    throw new HttpError(400, 'Ungültiges JSON')
+    throw new HttpError(400, t('Invalid JSON'))
   }
 }
 

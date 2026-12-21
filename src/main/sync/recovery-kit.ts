@@ -5,6 +5,7 @@
 import { BrowserWindow, dialog } from 'electron'
 import { chmodSync, writeFileSync } from 'node:fs'
 import { PRODUCT_NAME } from '@shared/brand'
+import { getLocale, localeTag, t } from '@shared/i18n'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
@@ -21,7 +22,7 @@ interface KitContent {
 
 function kitHtml(k: KitContent): string {
   const cells = k.words.map((w, i) => `<div class="w"><span>${i + 1}</span>${esc(w)}</div>`).join('')
-  return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>${esc(k.title)}</title>
+  return `<!DOCTYPE html><html lang="${getLocale()}"><head><meta charset="utf-8"><title>${esc(k.title)}</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>
 @page { size: A4; margin: 18mm }
@@ -40,47 +41,53 @@ p, li { line-height: 1.45 }
 <div class="meta">${esc(k.meta)}</div>
 ${k.badge ? `<div class="badge">${esc(k.badge)}</div>` : ''}
 <div class="grid">${cells}</div>
-<h2>Wofür?</h2>
+<h2>${esc(t('What is it for?'))}</h2>
 <p>${esc(k.why)}</p>
-<h2>So bewahrst du es auf</h2>
+<h2>${esc(t('How to keep it safe'))}</h2>
 <ul>${k.keep.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
 <div class="warn"><strong>${esc(k.warn)}</strong></div>
 </body></html>`
 }
 
-const KEEP = ['Ausdrucken und an einem sicheren Ort ablegen, z. B. bei wichtigen Unterlagen.', 'Nicht fotografieren, nicht per E-Mail oder Chat verschicken.', 'Die PDF-Datei nach dem Ausdrucken löschen.']
+function keep(): string[] {
+  return [
+    t('Print it and keep it in a safe place, e.g. with your important documents.'),
+    t("Don't photograph it, and don't send it by email or chat."),
+    t('Delete the PDF file after printing.')
+  ]
+}
 
 export function recoveryKitHtml(words: string[], email: string, server: string, date = new Date()): string {
   return kitHtml({
-    title: `${PRODUCT_NAME} – Wiederherstellungs-Kit`,
-    meta: `Konto: ${email} · Server: ${server} · erstellt am ${date.toLocaleDateString('de-DE')}`,
+    title: t('{product} – Recovery kit', { product: PRODUCT_NAME }),
+    meta: t('Account: {email} · Server: {server} · created on {date}', { email, server, date: date.toLocaleDateString(localeTag()) }),
     words,
-    why: `Mit diesen 24 Wörtern richtest du deinen Schlüssel auf einem neuen Gerät ein, wenn kein anderes Gerät mehr da ist: Einstellungen → Speicherort & Schlüssel → anmelden → „Ich habe kein altes Gerät mehr“. Alles, was du teilst oder abgleichst, ist mit diesem Schlüssel verschlossen – auch der Server kann es nicht lesen.`,
-    keep: [...KEEP, 'Wer die Wörter hat, kann deine geteilten Daten lesen.'],
-    warn: 'Ohne diese Wörter und ohne ein eingerichtetes Gerät sind deine privaten Daten auf dem Server verloren. Niemand kann sie wiederherstellen – auch wir nicht. Daten auf deinen Geräten selbst bleiben davon unberührt.'
+    why: t('Use these 24 words to set up your key on a new device when no other device is left: Settings → Storage & key → Sign in → “I no longer have an old device”. Everything you share or sync is locked with this key – not even the server can read it.'),
+    keep: [...keep(), t('Anyone who has the words can read your shared data.')],
+    warn: t('Without these words and without a set-up device, your private data on the server is lost. Nobody can recover it – not even us. Data on your devices themselves is not affected.')
   })
 }
 
 /** Notfall-Wörter einer Organisation; mit `part` einer von `of` Teilen (Kennziffer gehört dazu) */
 export function orgKitHtml(orgName: string, words: string[], part: { number: number; of: number; needed: number; tag: number } | null, date = new Date()): string {
-  const day = date.toLocaleDateString('de-DE')
+  const day = date.toLocaleDateString(localeTag())
   if (!part)
     return kitHtml({
-      title: `${PRODUCT_NAME} – Notfall-Zugang`,
-      meta: `Organisation: ${orgName} · erstellt am ${day}`,
+      title: t('{product} – Emergency access', { product: PRODUCT_NAME }),
+      meta: t('Organization: {name} · created on {date}', { name: orgName, date: day }),
       words,
-      why: 'Diese 24 Wörter sind der Notfall-Zugang der Organisation, falls alle Admin-Geräte verloren gehen. Sie sind ein Generalschlüssel für alle Projekte der Organisation.',
-      keep: [...KEEP, 'Getrennt von den Geräten der Admins verwahren, z. B. im Tresor.'],
-      warn: 'Wer diese Wörter hat, kommt an alle Projekte der Organisation. Wird der Notfall-Zugang neu eingerichtet, gelten sie nicht mehr – dann dieses Blatt vernichten.'
+      why: t("These 24 words are the organization's emergency access in case all admin devices are lost. They are a master key for all of the organization's projects."),
+      keep: [...keep(), t("Keep it separate from the admins' devices, e.g. in a safe.")],
+      warn: t("Anyone who has these words can access all of the organization's projects. If the emergency access is set up again, they are no longer valid – then destroy this sheet.")
     })
   return kitHtml({
-    title: `${PRODUCT_NAME} – Notfall-Zugang, Teil ${part.number} von ${part.of}`,
-    meta: `Organisation: ${orgName} · erstellt am ${day}`,
-    badge: `Kennziffer ${part.tag} · Teil ${part.number} von ${part.of}`,
+    title: t('{product} – Emergency access, part {number} of {of}', { product: PRODUCT_NAME, number: part.number, of: part.of }),
+    meta: t('Organization: {name} · created on {date}', { name: orgName, date: day }),
+    badge: t('Code number {tag} · Part {number} of {of}', { tag: part.tag, number: part.number, of: part.of }),
     words,
-    why: `Der Notfall-Zugang der Organisation ist in ${part.of} Teile aufgeteilt. ${part.needed} beliebige Teile genügen, um ihn wiederherzustellen: Einstellungen → Organisation → Notfall-Zugang → „Aus Teilen wiederherstellen“, dort Kennziffer und Wörter eintragen. Ein einzelner Teil allein verrät nichts.`,
-    keep: [...KEEP, 'Jeder Teil gehört zu einer anderen Person. Nie zwei Teile zusammen aufbewahren.'],
-    warn: `Die Kennziffer gehört zu den Wörtern – ohne sie ist der Teil wertlos. Wird der Notfall-Zugang neu eingerichtet, gelten alle Teile nicht mehr.`
+    why: t("The organization's emergency access is split into {of} parts. Any {needed} parts are enough to restore it: Settings → Organization → Emergency access → “Restore from parts”, then enter the code number and the words. A single part on its own reveals nothing.", { of: part.of, needed: part.needed }),
+    keep: [...keep(), t('Each part belongs to a different person. Never keep two parts together.')],
+    warn: t('The code number belongs to the words – without it the part is worthless. If the emergency access is set up again, all parts are no longer valid.')
   })
 }
 

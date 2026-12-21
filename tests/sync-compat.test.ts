@@ -91,6 +91,29 @@ describe('SyncClient: Versionen', () => {
     expect(e.message).toBe(`Bitte ${PRODUCT_NAME} aktualisieren – der Server verlangt mindestens Version 0.9.0`)
   })
 
+  it('426 eines neueren Servers (englische Meldung) wird ebenso erkannt', async () => {
+    meStatus = 426
+    meBody = { error: 'Please update the app – the server requires at least version 0.9.1', code: 'upgrade' }
+    const e = await rejection(new SyncClient(base).req('GET', '/v1/me'))
+    expect(e.message).toBe(`Bitte ${PRODUCT_NAME} aktualisieren – der Server verlangt mindestens Version 0.9.1`)
+  })
+
+  it('Englische Meldungen neuerer Server erscheinen auf Deutsch, deutsche älterer Server bleiben', async () => {
+    meStatus = 403
+    meBody = { error: 'Read-only access in this space', code: 'forbidden' }
+    expect((await rejection(new SyncClient(base).req('GET', '/v1/me'))).message).toBe('Nur Lesezugriff in diesem Bereich')
+    meStatus = 402
+    meBody = { error: 'Free allows 3 devices – upgrade under Billing', code: 'limit' }
+    expect((await rejection(new SyncClient(base).req('GET', '/v1/me'))).message).toBe('Free erlaubt 3 Geräte – Upgrade unter Abo')
+    meBody = { error: 'Self-hosted allows files up to 1.5 GB – upgrade under Billing', code: 'limit' }
+    expect((await rejection(new SyncClient(base).req('GET', '/v1/me'))).message).toBe('Selbst gehostet erlaubt Dateien bis 1.5 GB – Upgrade unter Abo')
+    meStatus = 404
+    meBody = { error: 'Link nicht gefunden', code: 'not_found' }
+    expect((await rejection(new SyncClient(base).req('GET', '/v1/me'))).message).toBe('Link nicht gefunden')
+    meBody = { error: 'Something new from a future server', code: 'not_found' }
+    expect((await rejection(new SyncClient(base).req('GET', '/v1/me'))).message).toBe('Something new from a future server')
+  })
+
   it('Antwort ohne Protokoll: kein Server dieses Produkts', async () => {
     info = { name: 'irgendwas' }
     await expect(new SyncClient(base).info()).rejects.toThrow(`Unter dieser Adresse läuft kein ${PRODUCT_NAME}-Server`)

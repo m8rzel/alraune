@@ -59,7 +59,7 @@ const PAGE_V1 = `<!doctype html><html><head><meta charset="utf-8"><link rel="sty
 
 async function codeFor(email: string, after: number): Promise<string> {
   for (let i = 0; i < 50; i++) {
-    const m = [...log.slice(after).matchAll(new RegExp(`Anmeldecode für ${email.replace(/\./g, '\\.')}: (\\d{6,10})`, 'g'))].pop()
+    const m = [...log.slice(after).matchAll(new RegExp(`Sign-in code for ${email.replace(/\./g, '\\.')}: (\\d{6,10})`, 'g'))].pop()
     if (m) return m[1]
     await new Promise((r) => setTimeout(r, 100))
   }

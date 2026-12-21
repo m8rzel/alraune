@@ -12,6 +12,7 @@ import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { applyHarnessPolicy } from '../sync/harness-policy'
 import { classifyTask } from './classify'
 import { MIN_DETECTED_CONFIDENCE, resolve, ruleLabel } from './router'
+import { t } from '@shared/i18n'
 
 export interface ResolveInput {
   projectId: string
@@ -29,7 +30,7 @@ export const SWITCHES_FOR_SUGGESTION = 3
 /** Abschwächung einer erkannten Regel pro Überstimmung. */
 export const OVERRIDE_PENALTY = 0.15
 
-const kindLabel = (k: string) => TASK_KIND_LABELS[k] ?? k
+const kindLabel = (k: string) => t(TASK_KIND_LABELS[k] ?? k)
 
 /** Entscheidet Harness/Modell für einen neuen Thread (ohne zu speichern). */
 export async function resolveRouting(input: ResolveInput): Promise<RoutingResolution> {
@@ -118,7 +119,7 @@ export function recordHarnessSwitch(threadId: string, to: HarnessId, mode: 'once
           projectId,
           role: 'coordinator',
           kind: 'routing_card',
-          content: `Die Regel ‚${ruleLabel(after)}‘ (${kindLabel(after.taskKind)} → ${HARNESS_LABELS[after.harness]}) wurde ${after.overriddenCount}× überstimmt und gilt vorerst nicht mehr. Stimmt sie noch?`,
+          content: t('The rule ‚{rule}‘ ({kind} → {harness}) was overridden {count}× and no longer applies for now. Is it still right?', { rule: ruleLabel(after), kind: kindLabel(after.taskKind), harness: HARNESS_LABELS[after.harness], count: after.overriddenCount }),
           meta: { ruleId: rule.id, variant: 'weakened' }
         })
       }
@@ -153,7 +154,7 @@ export function recordHarnessSwitch(threadId: string, to: HarnessId, mode: 'once
       projectId,
       role: 'coordinator',
       kind: 'routing_card',
-      content: `Routing gemerkt: ${kindLabel(taskKind)} → ${HARNESS_LABELS[to]}`,
+      content: t('Routing saved: {rule}', { rule: `${kindLabel(taskKind)} → ${HARNESS_LABELS[to]}` }),
       meta: { ruleId: rule.id, variant: 'saved' }
     })
   }
@@ -165,7 +166,7 @@ export function recordHarnessSwitch(threadId: string, to: HarnessId, mode: 'once
     harness: to,
     model: null,
     ruleId,
-    reason: mode === 'rule' ? `${HARNESS_LABELS[to]} gewählt, weil du umgestellt und als Regel gemerkt hast` : `${HARNESS_LABELS[to]} gewählt, weil du umgestellt hast (nur diesmal)`,
+    reason: mode === 'rule' ? t('{harness} chosen because you switched and saved it as a rule', { harness: HARNESS_LABELS[to] }) : t('{harness} chosen because you switched (this time only)', { harness: HARNESS_LABELS[to] }),
     fallbackUsed: false,
     overridden: true
   })
@@ -196,7 +197,7 @@ function maybeSuggestFromSwitches(projectId: string, taskKind: string, to: Harne
   return suggestRule(
     projectId,
     { taskKind, harness: to, fallback: froms.filter((h) => h !== to), match: {}, model: null, projectId, label: kindLabel(taskKind) },
-    `Du hast bei ${kindLabel(taskKind)} ${switches.length}× auf ${HARNESS_LABELS[to]} umgestellt.`
+    t('You switched to {harness} {count}× for {kind}.', { harness: HARNESS_LABELS[to], count: switches.length, kind: kindLabel(taskKind) })
   )
 }
 
@@ -209,7 +210,7 @@ function afterChange(projectId: string | null): void {
     try {
       syncRoutingDoc(id)
     } catch (err) {
-      console.warn('[routing] Routing-Dokument nicht aktualisiert:', err)
+      console.warn('[routing] Routing document not updated:', err)
     }
   }
   emitUi({ type: 'routing.updated', projectId })
@@ -259,7 +260,7 @@ export function suggestRule(projectId: string | null, rule: RoutingSuggestion['r
       projectId: target,
       role: 'coordinator',
       kind: 'routing_card',
-      content: `Mir ist aufgefallen: ${evidence} Als Regel speichern? ${kindLabel(s.rule.taskKind)} → ${HARNESS_LABELS[s.rule.harness]}${s.rule.model ? ` · ${s.rule.model}` : ''}${s.rule.effort ? ` · Aufwand ${s.rule.effort}` : ''}`,
+      content: t('I noticed: {evidence} Save as a rule? {rule}', { evidence, rule: `${kindLabel(s.rule.taskKind)} → ${HARNESS_LABELS[s.rule.harness]}${s.rule.model ? ` · ${s.rule.model}` : ''}${s.rule.effort ? ` · ${t('Effort {effort}', { effort: s.rule.effort })}` : ''}` }),
       meta: { suggestionId: s.id, variant: 'suggestion' }
     })
   }
@@ -271,8 +272,8 @@ export function suggestRule(projectId: string | null, rule: RoutingSuggestion['r
 export function acceptSuggestion(suggestionId: string): RoutingRule {
   const repo = getRepo()
   const s = repo.getSuggestion(suggestionId)
-  if (!s) throw new Error('Diesen Vorschlag gibt es nicht mehr.')
-  if (s.status !== 'pending') throw new Error('Der Vorschlag ist schon entschieden.')
+  if (!s) throw new Error(t('This suggestion no longer exists.'))
+  if (s.status !== 'pending') throw new Error(t('The suggestion has already been decided.'))
   repo.setSuggestionStatus(s.id, 'accepted')
   repo.addEvent('suggestion.accepted', { suggestionId: s.id }, s.projectId)
   return saveRule(
@@ -309,16 +310,16 @@ export type RoutingSignal = 'success' | 'rework' | 'limit' | 'switch'
 export function recordRoutingFeedback(threadId: string, signal: RoutingSignal, opts: { harness?: HarnessId; note?: string; resetsAt?: string } = {}): string {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
-  if (!thread) throw new Error(`Thread ${threadId} gibt es nicht`)
+  if (!thread) throw new Error(t('Thread {id} does not exist', { id: threadId }))
   const dec = repo.latestRoutingDecision(threadId)
   repo.addEvent('routing.feedback', { signal, harness: opts.harness ?? thread.harness, note: opts.note, ruleId: dec?.ruleId }, thread.projectId, threadId)
   if (signal === 'switch' && opts.harness) {
     recordHarnessSwitch(threadId, opts.harness, 'once')
-    return 'Wechsel gezählt.'
+    return 'Switch counted.'
   }
   if (signal === 'limit') {
     markHarnessLimited(opts.harness ?? thread.harness, opts.resetsAt)
-    return `${HARNESS_LABELS[opts.harness ?? thread.harness]} gilt vorerst als im Limit.`
+    return `${HARNESS_LABELS[opts.harness ?? thread.harness]} is considered at its limit for now.`
   }
   const rule = dec?.ruleId ? repo.getRule(dec.ruleId) : null
   if (rule && rule.source === 'detected') {
@@ -327,8 +328,8 @@ export function recordRoutingFeedback(threadId: string, signal: RoutingSignal, o
     repo.saveRule({ ...rule, confidence })
     repo.addEvent('rule.changed', { ruleId: rule.id, actor: 'feedback', confidence }, rule.projectId)
     afterChange(rule.projectId)
-    return `Regel ‚${ruleLabel(rule)}‘: Sicherheit jetzt ${Math.round(confidence * 100)} %.`
+    return `Rule '${ruleLabel(rule)}': confidence now ${Math.round(confidence * 100)} %.`
   }
   emitUi({ type: 'routing.updated', projectId: thread.projectId })
-  return 'Rückmeldung gespeichert.'
+  return 'Feedback saved.'
 }

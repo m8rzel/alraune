@@ -280,7 +280,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
       '--token='
     ])
     expect(setting(B, `connectors.handoffNote.${rows[1].id}`)).toMatchObject({
-      masked: ['?api_key', 'Authorization', 'GITHUB_TOKEN', '?token', 'Zugang in der Adresse', 'X-Api-Key', '--token']
+      masked: ['?api_key', 'Authorization', 'GITHUB_TOKEN', '?token', 'credentials in the URL', 'X-Api-Key', '--token']
     })
     rows.splice(1, 1)
     expect(rows[1].url).toBe('https://mcp.example.com/mcp?api_key=&region=eu')

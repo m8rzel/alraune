@@ -13,6 +13,7 @@ import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
 import { SourcesSection } from '../components/hub/SourcesSection'
 import { PRODUCT_NAME } from '@shared/brand'
+import { t, tn } from '@shared/i18n'
 
 
 function SkillDialog({ name, onClose, onSaved }: { name: string | null; onClose: () => void; onSaved: (s: Skill) => void }) {
@@ -38,16 +39,16 @@ function SkillDialog({ name, onClose, onSaved }: { name: string | null; onClose:
   }
   return (
     <Modal
-      title={name ? `Skill „${name}“ bearbeiten` : 'Neuer Skill'}
+      title={name ? t('Edit skill “{name}”', { name }) : t('New skill')}
       onClose={onClose}
       width={680}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={busy || !loaded || !nameOk || !draft.description.trim()} onClick={() => void save()}>
-            {busy ? <Spinner /> : null} Speichern
+            {busy ? <Spinner /> : null} {t('Save')}
           </Button>
         </>
       }
@@ -56,14 +57,14 @@ function SkillDialog({ name, onClose, onSaved }: { name: string | null; onClose:
         <Spinner />
       ) : (
         <div className="flex flex-col gap-3">
-          <Field label="Name" hint={draft.name && !nameOk ? <span className="text-danger">Nur Kleinbuchstaben, Ziffern und Bindestriche</span> : 'z. B. release-notes'}>
+          <Field label={t('Name')} hint={draft.name && !nameOk ? <span className="text-danger">{t('Only lowercase letters, digits and hyphens')}</span> : t('e.g. release-notes')}>
             <input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value.trim() })} placeholder="release-notes" />
           </Field>
-          <Field label="Wann benutzen?" hint="Die Harness sieht ständig nur Name und diese Beschreibung und entscheidet danach, ob sie den Skill öffnet.">
-            <textarea className={textareaCls} rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Schreibt Release-Notes aus den Commits seit dem letzten Tag. Benutzen, wenn …" />
+          <Field label={t('When to use?')} hint={t('The harness always sees only the name and this description and decides from them whether to open the skill.')}>
+            <textarea className={textareaCls} rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder={t('Writes release notes from the commits since the last tag. Use when …')} />
           </Field>
-          <Field label="Anleitung (Markdown)">
-            <textarea className={cx(textareaCls, 'font-mono text-[13px]')} rows={12} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} placeholder={'# Release-Notes\n\n1. …'} />
+          <Field label={t('Instructions (Markdown)')}>
+            <textarea className={cx(textareaCls, 'font-mono text-[13px]')} rows={12} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} placeholder={t('# Release notes\n\n1. …')} />
           </Field>
         </div>
       )}
@@ -88,30 +89,30 @@ function ImportSkillsDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     const r = await act('hub.skills.import', [...selected])
     setBusy(false)
     if (!r) return
-    for (const f of r.failed.slice(0, 3)) toast.error(`„${f.name}“ nicht übernommen: ${f.reason}`)
-    if (r.failed.length > 3) toast.error(`… und ${r.failed.length - 3} weitere nicht übernommen`)
+    for (const f of r.failed.slice(0, 3)) toast.error(t('“{name}” not imported: {reason}', { name: f.name, reason: f.reason }))
+    if (r.failed.length > 3) toast.error(t('… and {count} more not imported', { count: r.failed.length - 3 }))
     onDone(r.imported.length)
   }
   return (
     <Modal
-      title="Skills aus CLIs übernehmen"
+      title={t('Import skills from CLIs')}
       onClose={onClose}
       width={680}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={busy || selected.size === 0} onClick={() => void apply()}>
-            {busy ? <Spinner /> : null} {selected.size} übernehmen
+            {busy ? <Spinner /> : null} {t('Import {count}', { count: selected.size })}
           </Button>
         </>
       }
     >
       <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
-        <p className="m-0 mb-1 text-xs text-muted">Gelesen aus den Skill-Ordnern von Claude Code, Codex, Gemini CLI und OpenCode. {PRODUCT_NAME} kopiert die Ordner in die eigene Bibliothek – die Quellen bleiben unverändert.</p>
+        <p className="m-0 mb-1 text-xs text-muted">{t('Read from the skill folders of Claude Code, Codex, Gemini CLI and OpenCode. {product} copies the folders into its own library – the sources stay unchanged.', { product: PRODUCT_NAME })}</p>
         {scan.loading && !scan.data && <Spinner />}
-        {scan.data && items.length === 0 && <span className="text-[13px] text-muted">Keine Skills in den Ordnern der CLIs gefunden.</span>}
+        {scan.data && items.length === 0 && <span className="text-[13px] text-muted">{t('No skills found in the CLI folders.')}</span>}
         {items.map((c) => {
           const disabled = c.exists || !!c.problem
           return (
@@ -121,7 +122,7 @@ function ImportSkillsDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[14px] font-medium">{c.name}</span>
                   <span className="rounded-md bg-hover px-1.5 text-[11px] text-text2">{c.source}</span>
-                  {c.exists && <span className="rounded-md bg-hover px-1.5 text-[11px] text-text2">schon da</span>}
+                  {c.exists && <span className="rounded-md bg-hover px-1.5 text-[11px] text-text2">{t('already there')}</span>}
                   {c.problem && <span className="rounded-md bg-danger-bg px-1.5 text-[11px] text-danger">{c.problem}</span>}
                 </div>
                 {c.description && <span className="line-clamp-2 text-xs text-muted">{c.description}</span>}
@@ -149,7 +150,7 @@ export function SkillsView() {
     void act('hub.skills.setOffHarnesses', s.name, [...off]).then(list.reload)
   }
   const remove = async (s: Skill) => {
-    if (!(await confirmDialog(`Skill „${s.name}“ entfernen? Der Ordner wandert in „skills-entfernt“ im ${PRODUCT_NAME}-Datenordner und lässt sich von dort zurückholen.`, { title: 'Skill entfernen', confirmLabel: 'Entfernen', danger: true }))) return
+    if (!(await confirmDialog(t('Remove skill “{name}”? The folder moves to “skills-entfernt” in the {product} data folder and can be restored from there.', { name: s.name, product: PRODUCT_NAME }), { title: t('Remove skill'), confirmLabel: t('Remove'), danger: true }))) return
     await act('hub.skills.delete', s.name)
     list.reload()
   }
@@ -158,21 +159,20 @@ export function SkillsView() {
     <div className="flex flex-col gap-[22px] pt-2">
           <div className="flex items-center gap-3">
             <Button className="ml-auto" onClick={() => setImporting(true)}>
-              <Download size={14} /> Aus CLIs übernehmen
+              <Download size={14} /> {t('Import from CLIs')}
             </Button>
             <Button variant="primary" onClick={() => setEdit('new')}>
-              <Plus size={14} /> Skill anlegen
+              <Plus size={14} /> {t('Create skill')}
             </Button>
           </div>
           <p className="m-0 -mt-2 text-[13px] leading-normal text-muted">
-            Anleitungen für wiederkehrende Aufgaben, für jede Harness: Claude Code lädt sie wie eigene Skills, Codex, Gemini, OpenCode und Grok bekommen eine Übersicht und lesen die Anleitung, wenn
-            sie passt. Im Plus-Menü des Eingabefelds lassen sie sich je Chat abwählen.
-            {active.length > 0 && ` Ständig im Kontext: ${tokenText(cost)} für ${active.length} ${active.length === 1 ? 'Skill' : 'Skills'}.`}
+            {t('Instructions for recurring tasks, for every harness: Claude Code loads them like its own skills; Codex, Gemini, OpenCode and Grok get an overview and read the instructions when they fit. You can turn them off per chat in the composer’s plus menu.')}
+            {active.length > 0 && ` ${tn(active.length, 'Always in context: {tokens} for {count} skill.', 'Always in context: {tokens} for {count} skills.', { tokens: tokenText(cost) })}`}
           </p>
           {list.loading && !list.data && <Spinner />}
           {list.data && items.length === 0 && (
-            <Empty title="Noch keine Skills" icon={<BookOpen size={18} />}>
-              Übernimm Skills, die du schon in Claude Code oder Codex hast, oder lege einen neuen an.
+            <Empty title={t('No skills yet')} icon={<BookOpen size={18} />}>
+              {t('Import skills you already have in Claude Code or Codex, or create a new one.')}
             </Empty>
           )}
           <div className="flex flex-col">
@@ -181,21 +181,21 @@ export function SkillsView() {
               return (
                 <div key={s.name} className="flex items-start gap-3 border-b border-line-soft py-3.5">
                   <div className="pt-0.5">
-                    <Switch checked={s.enabled} label={`${s.name} ${s.enabled ? 'ausschalten' : 'einschalten'}`} onChange={(on) => void act('hub.skills.setEnabled', s.name, on).then(list.reload)} />
+                    <Switch checked={s.enabled} label={s.enabled ? t('Turn off {name}', { name: s.name }) : t('Turn on {name}', { name: s.name })} onChange={(on) => void act('hub.skills.setEnabled', s.name, on).then(list.reload)} />
                   </div>
                   <div className={cx('flex min-w-0 flex-1 flex-col gap-1', !s.enabled && 'opacity-60')}>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[14px] font-medium">{s.name}</span>
-                      <span className="rounded-md bg-hover px-1.5 text-[11px] text-text2">{s.source === 'own' ? 'eigener' : `aus ${s.source}`}</span>
-                      {s.missing && <span className="rounded-md bg-danger-bg px-1.5 text-[11px] text-danger">SKILL.md fehlt</span>}
+                      <span className="rounded-md bg-hover px-1.5 text-[11px] text-text2">{s.source === 'own' ? t('own') : t('from {source}', { source: s.source })}</span>
+                      {s.missing && <span className="rounded-md bg-danger-bg px-1.5 text-[11px] text-danger">{t('SKILL.md missing')}</span>}
                     </div>
                     <span className="line-clamp-2 text-xs text-muted">{s.description}</span>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                       <span>
-                        {s.files} {s.files === 1 ? 'Datei' : 'Dateien'} · {tokenText(s.tokens)} Kontext
+                        {tn(s.files, '{count} file', '{count} files')} · {t('{tokens} context', { tokens: tokenText(s.tokens) })}
                       </span>
                       <MenuButton
-                        label={`Harnesses für ${s.name}`}
+                        label={t('Harnesses for {name}', { name: s.name })}
                         placement="bottom-start"
                         width={220}
                         className="inline-flex items-center gap-1 hover:text-ink"
@@ -210,15 +210,15 @@ export function SkillsView() {
                           }))
                         }
                       >
-                        {harnessOff.size === 0 ? 'Alle Harnesses' : `${HARNESS_IDS.length - harnessOff.size} von ${HARNESS_IDS.length} Harnesses`} <ChevronDown size={11} />
+                        {harnessOff.size === 0 ? t('All harnesses') : t('{on} of {total} harnesses', { on: HARNESS_IDS.length - harnessOff.size, total: HARNESS_IDS.length })} <ChevronDown size={11} />
                       </MenuButton>
                     </div>
                   </div>
                   <div className="flex flex-none items-center gap-1">
-                    <IconButton label="Bearbeiten" onClick={() => setEdit(s.name)}>
+                    <IconButton label={t('Edit')} onClick={() => setEdit(s.name)}>
                       <Pencil size={14} />
                     </IconButton>
-                    <IconButton label="Entfernen" onClick={() => void remove(s)}>
+                    <IconButton label={t('Remove')} onClick={() => void remove(s)}>
                       <X size={15} />
                     </IconButton>
                   </div>
@@ -233,7 +233,7 @@ export function SkillsView() {
           onDone={(n) => {
             setImporting(false)
             list.reload()
-            if (n) toast.success(`${n} ${n === 1 ? 'Skill' : 'Skills'} übernommen`)
+            if (n) toast.success(tn(n, '{count} skill imported', '{count} skills imported'))
           }}
         />
       )}
@@ -244,7 +244,7 @@ export function SkillsView() {
           onSaved={(s) => {
             setEdit(null)
             list.reload()
-            toast.success(`„${s.name}“ gespeichert`)
+            toast.success(t('“{name}” saved', { name: s.name }))
           }}
         />
       )}

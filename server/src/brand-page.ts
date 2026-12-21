@@ -37,11 +37,11 @@ export interface BrandPage {
 export function brandPage(p: BrandPage): string {
   const mark = p.mark === 'done' ? '<div class="done-mark" aria-hidden="true">✓</div>' : p.mark === 'off' ? '<div class="done-mark off" aria-hidden="true">–</div>' : ''
   return (
-    `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<meta name="robots" content="noindex"><title>${esc(p.title)} – Alraune</title>` +
     `<link rel="stylesheet" href="${BRAND_ASSET_PREFIX}brand.css"></head>` +
     `<body class="alraune"><header class="brand"><strong>Alraune</strong><span class="badge">${esc(p.kicker ?? 'Alraune Cloud')}</span></header>` +
     `<main class="solo"><img class="torus" src="${BRAND_ASSET_PREFIX}torus.webp" alt=""><section class="card">${mark}` +
-    `<h1>${esc(p.title)}</h1>${p.testMode ? '<p class="test">Testzahlung – es fließt kein Geld</p>' : ''}${p.body}</section></main></body></html>`
+    `<h1>${esc(p.title)}</h1>${p.testMode ? '<p class="test">Test payment – no money is charged</p>' : ''}${p.body}</section></main></body></html>`
   )
 }

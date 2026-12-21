@@ -25,6 +25,10 @@ import { clearLive, endLive, listLive, updateLive } from '../src/main/browser/li
 import { HOST_NAME, PROTOCOL, badgeFor, groupPlan, hostErrorReason, metaLine, orderSessions, relTime, statusPill, tabMarkerFromUrl } from '../extensions/chrome/lib.js'
 // @ts-expect-error reines CommonJS des Hosts
 import hostLib from '../extensions/native-host/alraune-bridge-host.cjs'
+import { stubChromeI18n } from './extension-i18n'
+
+// Texte der Erweiterung wie in einem deutschen Chrome (_locales/de)
+stubChromeI18n('de')
 
 const ROOT = join(__dirname, '..')
 const HOST = join(ROOT, 'extensions/native-host/alraune-bridge-host.cjs')

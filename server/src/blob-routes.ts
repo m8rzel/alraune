@@ -17,14 +17,14 @@ const MAX_PARTS = 10_000
 /** nicht abgeschlossene Uploads gelten nach so langer Zeit als aufgegeben und werden entfernt */
 export const BLOB_STALE_MS = 24 * 60 * 60_000
 /** hochgeladene Teile je Konto und 10 Minuten (die App schickt 4 MB je Teil: rund 12 GB – bremst nur Missbrauch;
- *  gilt mit RATE_LIMITS auch im Selbstbetrieb, siehe docs/TEILEN.md „Grenzen“) */
+ *  gilt mit RATE_LIMITS auch im Selbstbetrieb, siehe docs/SHARING.md „Grenzen“) */
 export const BLOB_PART_MAX = 3000
 
 /** Schlüssel im Blob-Speicher: Kennung und Teilnummer (die Nummer hinter dem letzten „_“ macht ihn eindeutig) */
 export const partKey = (blobId: string, idx: number): string => `${blobId}_${idx}`
 
 function blobId(v: unknown): string {
-  if (typeof v !== 'string' || !BLOB_ID.test(v)) throw invalid('Ungültige Blob-ID')
+  if (typeof v !== 'string' || !BLOB_ID.test(v)) throw invalid('Invalid blob ID')
   return v
 }
 
@@ -62,50 +62,50 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
   /** Blob samt Objekt und wirksamer Mitgliedschaft; Nicht-Mitglieder bekommen 404 (erfahren nicht, ob es ihn gibt) */
   async function blobFor(raw: string, accountId: string) {
     const b = await store.getBlob(blobId(raw))
-    if (!b) throw notFound('Datei nicht gefunden')
+    if (!b) throw notFound('File not found')
     try {
       const { o, m } = await objectFor(b.object_id, accountId)
       return { b, o, m }
     } catch (e) {
-      if (e instanceof HttpError && e.status === 404) throw notFound('Datei nicht gefunden')
+      if (e instanceof HttpError && e.status === 404) throw notFound('File not found')
       throw e
     }
   }
 
   function partIdx(raw: string, parts: number): number {
-    if (!/^\d{1,5}$/.test(raw)) throw invalid('Ungültige Teilnummer')
+    if (!/^\d{1,5}$/.test(raw)) throw invalid('Invalid part number')
     const n = Number(raw)
-    if (n >= parts) throw invalid('Teilnummer liegt außerhalb der Ankündigung')
+    if (n >= parts) throw invalid('Part number is outside the announced range')
     return n
   }
 
   app.post<{ Params: { id: string } }>('/v1/objects/:id/blobs', { preHandler: requireAuth }, async (req, reply) => {
     const c = ctx(req)
-    const { o, m } = await objectFor(id(req.params.id, 'Objekt-ID'), c.accountId)
-    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
+    const { o, m } = await objectFor(id(req.params.id, 'object ID'), c.accountId)
+    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Read-only access in this space')
     rate(`blob-new:${c.accountId}`, 300, 10 * 60_000)
     const b = bodyOf(req)
     const bid = blobId(b.id)
     const size = b.size
     const parts = b.parts
-    if (!Number.isSafeInteger(size) || (size as number) < 1) throw invalid('„size“ muss eine positive ganze Zahl sein')
-    if (!Number.isSafeInteger(parts) || (parts as number) < 1 || (parts as number) > MAX_PARTS) throw invalid(`„parts“ muss zwischen 1 und ${MAX_PARTS} liegen`)
+    if (!Number.isSafeInteger(size) || (size as number) < 1) throw invalid('"size" must be a positive integer')
+    if (!Number.isSafeInteger(parts) || (parts as number) < 1 || (parts as number) > MAX_PARTS) throw invalid(`"parts" must be between 1 and ${MAX_PARTS}`)
     // Grenze des Betreibers (BLOB_MAX_BYTES, Standard: keine)
     if (config.blobMaxBytes !== null && (size as number) > config.blobMaxBytes)
-      throw new HttpError(413, 'limit', `Datei ist zu groß (höchstens ${Math.floor(config.blobMaxBytes / 1024 / 1024)} MB)`)
+      throw new HttpError(413, 'limit', `File is too large (at most ${Math.floor(config.blobMaxBytes / 1024 / 1024)} MB)`)
     // Grenze der Stufe (gehostet): kleinste Grenze unter den Besitzern des Bereichs, wie beim Speicher. Die Stufe nennt die
     // Größe der Datei selbst – verglichen wird daher der Klartext (Chiffrat ohne Nonce und Prüfwert je Teil), sonst fiele
     // eine Datei von genau 100 MB bei „bis 100 MB“ durch
     const tierMax = deps.fileMax ? await deps.fileMax(o.space_id) : { bytes: null, error: null }
     const plain = (size as number) - (parts as number) * BLOB_PART_OVERHEAD
-    if (tierMax.bytes !== null && plain > tierMax.bytes) throw tierMax.error ?? new HttpError(413, 'limit', 'Datei ist zu groß für diese Stufe')
-    if ((parts as number) * partMax < (size as number)) throw invalid('Zu wenige Teile für diese Größe')
-    if ((parts as number) > (size as number)) throw invalid('Mehr Teile als Bytes')
+    if (tierMax.bytes !== null && plain > tierMax.bytes) throw tierMax.error ?? new HttpError(413, 'limit', 'File is too large for this plan')
+    if ((parts as number) * partMax < (size as number)) throw invalid('Too few parts for this size')
+    if ((parts as number) > (size as number)) throw invalid('More parts than bytes')
     const quota = await storageQuota(o.space_id)
     const r = await store.createBlob({ id: bid, objectId: o.id, accountId: c.accountId, size: size as number, parts: parts as number, now: now() }, quota.bytes)
     if (r === 'quota' && quota.error) throw quota.error
-    if (r === 'quota') throw new HttpError(413, 'limit', 'Speicherkontingent ist erschöpft – die Datei passt nicht mehr hinein')
-    if (r === 'conflict') throw conflict('Blob-ID ist schon vergeben')
+    if (r === 'quota') throw new HttpError(413, 'limit', 'Storage quota exhausted – the file no longer fits')
+    if (r === 'conflict') throw conflict('Blob ID is already taken')
     return reply.status(r === 'created' ? 201 : 200).send(await wire((await store.getBlob(bid))!))
   })
 
@@ -116,22 +116,22 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
       const c = ctx(req)
       rate(`blob-part:${c.accountId}`, BLOB_PART_MAX, 10 * 60_000)
       const { b, m } = await blobFor(req.params.id, c.accountId)
-      if (!WRITE_ROLES.includes(m.role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
+      if (!WRITE_ROLES.includes(m.role)) throw forbidden('Read-only access in this space')
       // Teile schreibt nur, wer den Blob angelegt hat: niemand sonst kann einen laufenden Upload verändern
-      if (b.account_id !== c.accountId) throw forbidden('Nur das hochladende Konto kann Teile senden')
-      if (Number(b.complete)) throw conflict('Die Datei ist schon abgeschlossen')
+      if (b.account_id !== c.accountId) throw forbidden('Only the uploading account can send parts')
+      if (Number(b.complete)) throw conflict('The file is already complete')
       const n = partIdx(req.params.n, Number(b.parts))
       const body = req.body
       if (!Buffer.isBuffer(body)) throw invalid('Rohbytes erwartet (Content-Type: application/octet-stream)')
-      if (body.length === 0) throw invalid('Leeres Teil')
-      if (body.length > partMax) throw new HttpError(413, 'limit', 'Teil ist zu groß')
+      if (body.length === 0) throw invalid('Empty part')
+      if (body.length > partMax) throw new HttpError(413, 'limit', 'Part is too large')
       // Vorprüfung ohne Speicherzugriff; maßgeblich ist putBlobPart nach dem Schreiben
-      if (Number(b.stored) + body.length > Number(b.size) + partMax) throw new HttpError(413, 'limit', 'Mehr Daten als angekündigt')
+      if (Number(b.stored) + body.length > Number(b.size) + partMax) throw new HttpError(413, 'limit', 'More data than announced')
       await blobs.put(partKey(b.id, n), new Uint8Array(body.buffer, body.byteOffset, body.length))
       const r = await store.putBlobPart(b.id, n, body.length)
-      if (r === 'size') throw new HttpError(413, 'limit', 'Mehr Daten als angekündigt')
-      if (r === 'complete') throw conflict('Die Datei ist schon abgeschlossen')
-      if (r === 'not_found') throw notFound('Datei nicht gefunden')
+      if (r === 'size') throw new HttpError(413, 'limit', 'More data than announced')
+      if (r === 'complete') throw conflict('The file is already complete')
+      if (r === 'not_found') throw notFound('File not found')
       return reply.status(204).send()
     },
   )
@@ -139,12 +139,12 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
   app.post<{ Params: { id: string } }>('/v1/blobs/:id/complete', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
     const { b, m } = await blobFor(req.params.id, c.accountId)
-    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
-    if (b.account_id !== c.accountId) throw forbidden('Nur das hochladende Konto kann die Datei abschließen')
+    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Read-only access in this space')
+    if (b.account_id !== c.accountId) throw forbidden('Only the uploading account can complete the file')
     const r = await store.completeBlob(b.id, now())
-    if (r === 'missing') throw conflict('Es fehlen noch Teile')
-    if (r === 'size') throw conflict('Die Teile ergeben nicht die angekündigte Größe')
-    if (r === 'not_found') throw notFound('Datei nicht gefunden')
+    if (r === 'missing') throw conflict('Parts are still missing')
+    if (r === 'size') throw conflict('The parts do not add up to the announced size')
+    if (r === 'not_found') throw notFound('File not found')
     return wire((await store.getBlob(b.id))!)
   })
 
@@ -155,12 +155,12 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
 
   app.get<{ Params: { id: string; n: string } }>('/v1/blobs/:id/parts/:n', { preHandler: requireAuth }, async (req, reply) => {
     const { b } = await blobFor(req.params.id, ctx(req).accountId)
-    if (!Number(b.complete)) throw conflict('Die Datei wird noch hochgeladen')
+    if (!Number(b.complete)) throw conflict('The file is still being uploaded')
     const n = partIdx(req.params.n, Number(b.parts))
     const data = await blobs.get(partKey(b.id, n))
     if (!data) {
-      req.log.error({ blob: b.id, part: n }, 'Teil fehlt im Blob-Speicher')
-      throw notFound('Teil fehlt im Speicher')
+      req.log.error({ blob: b.id, part: n }, 'Part missing in blob storage')
+      throw notFound('Part missing in storage')
     }
     return reply
       .header('content-type', 'application/octet-stream')
@@ -173,7 +173,7 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
     const c = ctx(req)
     const { b, m } = await blobFor(req.params.id, c.accountId)
     const mine = b.account_id === c.accountId && WRITE_ROLES.includes(m.role)
-    if (!mine && !MANAGE_ROLES.includes(m.role)) throw forbidden('Nur das hochladende Konto oder die Verwaltung des Bereichs kann die Datei löschen')
+    if (!mine && !MANAGE_ROLES.includes(m.role)) throw forbidden('Only the uploading account or the space managers can delete the file')
     await removeBlob(b.id)
     return reply.status(204).send()
   })
@@ -191,7 +191,7 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
         try {
           await removeBlob(bid)
         } catch (e) {
-          app.log.error({ err: { message: (e as Error).message }, blob: bid }, 'Verwaisten Upload nicht entfernt')
+          app.log.error({ err: { message: (e as Error).message }, blob: bid }, 'Could not remove orphaned upload')
         }
       }
     },

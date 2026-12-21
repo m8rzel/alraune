@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t, tn } from '@shared/i18n'
 import { CircleCheck, FolderOpen, Laptop } from 'lucide-react'
 import type { HarnessId, Project, RoutingResolution, Thread } from '@shared/types'
 import { HARNESS_LABELS, INBOX_PROJECT_ID, TASK_KINDS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
@@ -38,7 +39,7 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
     s.reloadProjects()
     onClose()
     setTimeout(() => s.openProject(p.id), 50)
-    toast.success(`Projekt „${p.name}“ angelegt`)
+    toast.success(t('Project “{name}” created', { name: p.name }))
   }
   const create = async () => {
     if (!name.trim() || !path.trim()) return
@@ -57,16 +58,16 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
   const canSubmit = mode === 'folder' ? !!name.trim() && !!path.trim() : !!repo && !!cloneDir
   return (
     <Modal
-      title="Neues Projekt"
+      title={t('New project')}
       onClose={onClose}
       width={mode === 'github' ? 620 : undefined}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={!canSubmit || busy} onClick={mode === 'folder' ? create : clone}>
-            {busy ? (mode === 'github' ? 'Klone …' : 'Lege an …') : mode === 'github' ? 'Klonen und anlegen' : 'Projekt anlegen'}
+            {busy ? (mode === 'github' ? t('Cloning …') : t('Creating …')) : mode === 'github' ? t('Clone and create') : t('Create project')}
           </Button>
         </>
       }
@@ -75,14 +76,14 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
         {(['folder', 'github'] as const).map((k) => (
           <button key={k} role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={cx('-mb-px flex items-center gap-1.5 border-b-2 py-2 text-[13px]', mode === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
             {k === 'folder' ? <FolderOpen size={14} /> : <BrandSvg id="github" size={14} />}
-            {k === 'folder' ? 'Ordner auf diesem Mac' : 'Von GitHub'}
+            {k === 'folder' ? t('Folder on this Mac') : t('From GitHub')}
           </button>
         ))}
       </div>
       {mode === 'github' ? (
         <div className="flex flex-col gap-4 pt-3">
           <RepoPicker selected={repo} onSelect={(r) => setRepo(r.nameWithOwner)} />
-          <Field label="Klonen nach" hint={repo ? `Neuer Ordner: ${cloneDir}/${repo.split('/')[1]} – ein vorhandener Ordner wird nie überschrieben.` : 'Über deine gh-Anmeldung; es wird nichts gepusht.'}>
+          <Field label={t('Clone to')} hint={repo ? t('New folder: {path} – an existing folder is never overwritten.', { path: `${cloneDir}/${repo.split('/')[1]}` }) : t('Uses your gh sign-in; nothing is pushed.')}>
             <div className="flex gap-2">
               <span className="min-w-0 flex-1 truncate rounded-[9px] border border-line2 bg-raised px-3 py-2 font-mono text-[12.5px] text-text2" title={cloneDir}>
                 {cloneDir || '…'}
@@ -94,7 +95,7 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
                   if (res) setParent(res)
                 }}
               >
-                <FolderOpen size={14} /> Ändern
+                <FolderOpen size={14} /> {t('Change')}
               </Button>
             </div>
           </Field>
@@ -107,17 +108,17 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
             void create()
           }}
         >
-          <Field label="Name">
+          <Field label={t('Name')}>
             <div className="flex items-center gap-2">
-              <ProjectIcon name={name || 'Neu'} color={color} size={28} />
-              <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. atelier" />
+              <ProjectIcon name={name || t('New')} color={color} size={28} />
+              <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. atelier')} />
             </div>
           </Field>
-          <Field label="Arbeitsordner" hint="Meist ein Git-Repo. Jeder Thread bekommt darin einen eigenen Worktree.">
+          <Field label={t('Working folder')} hint={t('Usually a Git repo. Each thread gets its own worktree in it.')}>
             <div className="flex gap-2">
-              <input className={cx(inputCls, 'font-mono text-[13px]')} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/…/Projekte/name" />
+              <input className={cx(inputCls, 'font-mono text-[13px]')} value={path} onChange={(e) => setPath(e.target.value)} placeholder={t('/Users/…/Projects/name')} />
               <Button type="button" onClick={pick}>
-                <FolderOpen size={14} /> Wählen
+                <FolderOpen size={14} /> {t('Choose')}
               </Button>
             </div>
           </Field>
@@ -136,13 +137,13 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
 
 function ColorRow({ color, onChange }: { color: string; onChange: (c: string) => void }) {
   return (
-    <Field label="Farbe">
+    <Field label={t('Color')}>
       <div className="flex gap-2">
         {PROJECT_COLORS.map((c) => (
           <button
             type="button"
             key={c}
-            aria-label={`Farbe ${c}`}
+            aria-label={t('Color {color}', { color: c })}
             onClick={() => onChange(c)}
             className={cx('h-6 w-6 rounded-md border-2 transition-transform hover:scale-110', c === color ? 'border-ink' : 'border-transparent')}
             style={{ background: `color-mix(in srgb, ${c} 22%, white)` }}
@@ -156,14 +157,14 @@ function ColorRow({ color, onChange }: { color: string; onChange: (c: string) =>
 }
 
 const PHASE_LABELS: Record<string, string> = {
-  idle: 'Bereit',
-  pausing: 'Threads halten an',
-  packing: 'Arbeitsstand wird gepackt',
-  transferring: 'Wird übertragen',
-  importing: 'Zielgerät spielt ein',
-  resuming: 'Threads laufen weiter',
-  done: 'Fertig',
-  failed: 'Fehlgeschlagen'
+  idle: 'Ready',
+  pausing: 'Threads are pausing',
+  packing: 'Packing the work state',
+  transferring: 'Transferring',
+  importing: 'Target device is importing',
+  resuming: 'Threads are resuming',
+  done: 'Done',
+  failed: 'Failed'
 }
 
 /**
@@ -176,9 +177,9 @@ export function HandoffNotices() {
     () =>
       onUiEvent((e) => {
         if (e.type !== 'handoff.progress' || e.role !== 'receive') return
-        const name = e.projectId === INBOX_PROJECT_ID ? 'Chats ohne Projekt' : (s.projects.find((p) => p.id === e.projectId)?.name ?? 'Projekt')
-        if (e.phase === 'failed') toast.error(`Gerätewechsel „${name}“ fehlgeschlagen: ${e.detail ?? 'unbekannter Fehler'}`)
-        else if (e.phase === 'done') toast.success(`${name}: ${e.detail ?? 'übernommen'}`)
+        const name = e.projectId === INBOX_PROJECT_ID ? t('Chats without a project') : (s.projects.find((p) => p.id === e.projectId)?.name ?? t('Project'))
+        if (e.phase === 'failed') toast.error(t('Device handoff “{name}” failed: {error}', { name, error: e.detail ?? t('unknown error') }))
+        else if (e.phase === 'done') toast.success(`${name}: ${e.detail ?? t('taken over')}`)
       }),
     [s.projects]
   )
@@ -196,11 +197,11 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
   const devices = useApi('devices.list', [], (e) => e.type === 'devices.updated')
   const threads = useApi('threads.list', [projectId], (e) => e.type === 'thread.updated')
   const inboxThreads = useApi('threads.list', [INBOX_PROJECT_ID], (e) => e.type === 'thread.updated')
-  const moving = onlyChats ? [] : (threads.data ?? []).filter((t) => t.status !== 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const moving = onlyChats ? [] : (threads.data ?? []).filter((th) => th.status !== 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   // Chats ohne Projekt, die hier laufen (gesperrte sind schon auf einem anderen Gerät)
-  const chats = (inboxThreads.data ?? []).filter((t) => !t.lockedByDevice).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const chats = (inboxThreads.data ?? []).filter((th) => !th.lockedByDevice).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   const [picked, setPicked] = useState<Set<string>>(() => new Set(threadIds ?? []))
-  const pickedIds = chats.filter((t) => picked.has(t.id)).map((t) => t.id)
+  const pickedIds = chats.filter((th) => picked.has(th.id)).map((th) => th.id)
   const toggle = (id: string) =>
     setPicked((prev) => {
       const next = new Set(prev)
@@ -221,7 +222,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
       onUiEvent((e) => {
         // „Alles mitnehmen“: erst das Projekt, dann die Chats – beide Fortschritte hier zeigen
         if (e.type !== 'handoff.progress' || (e.projectId !== projectId && e.projectId !== INBOX_PROJECT_ID)) return
-        if (!onlyChats && e.projectId === projectId && e.phase === 'done' && pickedRef.current.length) return setProgress({ phase: 'transferring', percent: 50, detail: 'Projekt umgezogen, jetzt die Chats ohne Projekt' })
+        if (!onlyChats && e.projectId === projectId && e.phase === 'done' && pickedRef.current.length) return setProgress({ phase: 'transferring', percent: 50, detail: t('Project moved, now the chats without a project') })
         setProgress({ phase: e.phase, percent: e.percent, detail: e.detail })
       }),
     [projectId, onlyChats]
@@ -239,26 +240,26 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
 
   return (
     <Modal
-      title="Auf anderem Gerät weitermachen"
+      title={t('Continue on another device')}
       onClose={onClose}
       width={520}
       footer={
         progress?.phase === 'done' ? (
           <Button variant="primary" onClick={onClose}>
-            Schließen
+            {t('Close')}
           </Button>
         ) : (
           <>
             <Button variant="ghost" onClick={onClose}>
-              {running ? 'Im Hintergrund weiter' : 'Abbrechen'}
+              {running ? t('Continue in background') : t('Cancel')}
             </Button>
             {!onlyChats && chats.length > 0 && (
-              <Button disabled={!target || !!running} onClick={() => void start(chats.map((t) => t.id))}>
-                Alles mitnehmen
+              <Button disabled={!target || !!running} onClick={() => void start(chats.map((th) => th.id))}>
+                {t('Take everything')}
               </Button>
             )}
             <Button variant="primary" disabled={!target || !!running || (onlyChats && !pickedIds.length)} onClick={() => void start(pickedIds)}>
-              Umziehen
+              {t('Move', undefined, 'relocate')}
             </Button>
           </>
         )
@@ -267,61 +268,63 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
       <div className="flex flex-col gap-3 pt-1">
         <p className="m-0 text-[13px] leading-normal text-muted">
           {onlyChats
-            ? 'Die gewählten Chats halten an einem sicheren Punkt an und ziehen mit Ordner, Anhängen und Artefakten über dein Tailnet um. Hier sind sie danach gesperrt, bis du sie zurückholst; alle anderen Chats bleiben hier.'
-            : `Laufende Threads halten an einem sicheren Punkt an. Chat, Threads, Memory und die Arbeitsordner von ${project?.name ?? 'diesem Projekt'} ziehen über dein Tailnet um und laufen dort weiter.`}
+            ? t('The chosen chats pause at a safe point and move with their folder, attachments and artifacts over your tailnet. After that they’re locked here until you bring them back; all other chats stay here.')
+            : project?.name
+              ? t('Running threads pause at a safe point. Chat, threads, memory and the working folders of {project} move over your tailnet and keep running there.', { project: project.name })
+              : t('Running threads pause at a safe point. Chat, threads, memory and the working folders of this project move over your tailnet and keep running there.')}
         </p>
         {moving.length > 0 && (
           <div className="flex flex-col gap-1 rounded-xl border border-line px-3 py-2.5">
-            <span className="text-xs text-muted">Zieht mit um · {moving.length} {moving.length === 1 ? 'Thread' : 'Threads'}</span>
-            {moving.slice(0, 5).map((t) => (
-              <span key={t.id} className="flex items-center gap-2 text-[13px]">
-                <HarnessLogo harness={t.harness} size={18} />
-                <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                <span className="text-xs text-muted">{THREAD_STATUS_LABELS[t.status]}</span>
+            <span className="text-xs text-muted">{tn(moving.length, 'Moves along · {count} thread', 'Moves along · {count} threads')}</span>
+            {moving.slice(0, 5).map((th) => (
+              <span key={th.id} className="flex items-center gap-2 text-[13px]">
+                <HarnessLogo harness={th.harness} size={18} />
+                <span className="min-w-0 flex-1 truncate">{th.title}</span>
+                <span className="text-xs text-muted">{t(THREAD_STATUS_LABELS[th.status])}</span>
               </span>
             ))}
-            {moving.length > 5 && <span className="text-xs text-faint">und {moving.length - 5} weitere</span>}
+            {moving.length > 5 && <span className="text-xs text-faint">{t('and {count} more', { count: moving.length - 5 })}</span>}
           </div>
         )}
         {chats.length > 0 && (
           <div className="flex flex-col gap-1 rounded-xl border border-line px-3 py-2.5">
             <span className="flex items-center text-xs text-muted">
-              <span className="flex-1">{onlyChats ? 'Chats' : 'Chats ohne Projekt mitnehmen'} · {pickedIds.length} von {chats.length}</span>
+              <span className="flex-1">{t('{label} · {picked} of {total}', { label: onlyChats ? t('Chats') : t('Take chats without a project'), picked: pickedIds.length, total: chats.length })}</span>
               <button
                 className="text-xs text-muted underline decoration-line underline-offset-2 hover:text-ink disabled:opacity-55"
                 disabled={!!running}
-                onClick={() => setPicked(pickedIds.length === chats.length ? new Set() : new Set(chats.map((t) => t.id)))}
+                onClick={() => setPicked(pickedIds.length === chats.length ? new Set() : new Set(chats.map((th) => th.id)))}
               >
-                {pickedIds.length === chats.length ? 'Keine' : 'Alle'}
+                {pickedIds.length === chats.length ? t('None') : t('All')}
               </button>
             </span>
             <div className="flex max-h-[180px] flex-col gap-0.5 overflow-y-auto">
-              {chats.map((t) => (
-                <label key={t.id} className="flex cursor-pointer items-center gap-2 rounded-md py-0.5 text-[13px]">
-                  <Checkbox checked={picked.has(t.id)} disabled={!!running} onChange={() => toggle(t.id)} />
-                  <HarnessLogo harness={t.harness} size={16} />
-                  <span className="min-w-0 flex-1 truncate">{t.title || 'Neuer Chat'}</span>
-                  <span className="text-xs text-muted">{THREAD_STATUS_LABELS[t.status]}</span>
+              {chats.map((th) => (
+                <label key={th.id} className="flex cursor-pointer items-center gap-2 rounded-md py-0.5 text-[13px]">
+                  <Checkbox checked={picked.has(th.id)} disabled={!!running} onChange={() => toggle(th.id)} />
+                  <HarnessLogo harness={th.harness} size={16} />
+                  <span className="min-w-0 flex-1 truncate">{th.title || t('New chat')}</span>
+                  <span className="text-xs text-muted">{t(THREAD_STATUS_LABELS[th.status])}</span>
                 </label>
               ))}
             </div>
           </div>
         )}
         <div className="flex items-center justify-between">
-          <span className="text-[13px] font-medium">Geräte</span>
+          <span className="text-[13px] font-medium">{t('Devices')}</span>
           <button className="text-xs text-muted underline decoration-[#C9C7C1] underline-offset-2 hover:text-ink" onClick={() => void act('devices.refresh').then(() => devices.reload())}>
-            Neu suchen
+            {t('Search again')}
           </button>
         </div>
         {devices.loading && !devices.data && (
           <div className="flex items-center gap-2 py-4 text-[13px] text-muted">
-            <Spinner /> Suche Geräte …
+            <Spinner /> {t('Searching for devices …')}
           </div>
         )}
-        {devices.missing && <div className="rounded-xl border border-dashed border-[#D6D3CC] p-4 text-center text-[13px] text-muted">Der Gerätewechsel ist noch nicht verfügbar.</div>}
+        {devices.missing && <div className="rounded-xl border border-dashed border-[#D6D3CC] p-4 text-center text-[13px] text-muted">{t('Device handoff isn’t available yet.')}</div>}
         {devices.data && others.length === 0 && (
           <div className="rounded-xl border border-dashed border-[#D6D3CC] p-4 text-center text-[13px] leading-normal text-muted">
-            Keine anderen Geräte gefunden. {PRODUCT_NAME} und Tailscale müssen auf dem Zielgerät laufen.
+            {t('No other devices found. {product} and Tailscale must be running on the target device.', { product: PRODUCT_NAME })}
           </div>
         )}
         <div className="flex flex-col gap-2">
@@ -344,7 +347,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
                 </span>
                 <span className="flex items-center gap-1.5 text-xs" style={{ color: ok ? 'var(--c-ok)' : 'var(--c-faint)' }}>
                   <span className="h-[7px] w-[7px] rounded-full" style={{ background: ok ? 'var(--c-ok)' : d.online ? 'var(--c-warn)' : 'var(--c-line3)' }} />
-                  {ok ? `${PRODUCT_NAME} läuft` : d.online ? `Online, ${PRODUCT_NAME} aus` : 'Offline'}
+                  {ok ? t('{product} running', { product: PRODUCT_NAME }) : d.online ? t('Online, {product} off', { product: PRODUCT_NAME }) : t('Offline')}
                 </span>
               </button>
             )
@@ -354,7 +357,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
           <div className="flex flex-col gap-2 rounded-xl bg-[#F5F4F0] p-3.5">
             <div className="flex items-center gap-2 text-[13px]">
               {progress.phase === 'done' ? <CircleCheck size={16} className="text-[#2E7D57]" /> : <ProgressRing value={progress.percent / 100} spin={progress.percent === 0} />}
-              <span className="font-medium">{PHASE_LABELS[progress.phase] ?? progress.phase}</span>
+              <span className="font-medium">{PHASE_LABELS[progress.phase] ? t(PHASE_LABELS[progress.phase], undefined, 'finished') : progress.phase}</span>
               <span className="ml-auto text-muted">{Math.round(progress.percent)} %</span>
             </div>
             <div className="h-[5px] rounded-full bg-[#E6E3DC]">
@@ -385,7 +388,7 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
       setPreview(null)
       return
     }
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       invoke('routing.preview', projectId, prompt, taskKind || undefined)
         .then((r) => {
           setPreview(r)
@@ -393,16 +396,16 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
         })
         .catch(() => {
           setPreview(null)
-          setPreviewErr('Der Router ist noch nicht verfügbar, der Koordinator entscheidet beim Start.')
+          setPreviewErr(t('The router isn’t available yet; the coordinator decides at start.'))
         })
     }, 350)
-    return () => clearTimeout(t)
+    return () => clearTimeout(timer)
   }, [prompt, h, taskKind, projectId])
 
   const start = async () => {
     if (!prompt.trim()) return
     setBusy(true)
-    const t = await act('threads.start', {
+    const started = await act('threads.start', {
       projectId,
       title: title.trim() || prompt.trim().split('\n')[0].slice(0, 60),
       prompt: prompt.trim(),
@@ -412,9 +415,9 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
       taskKind: taskKind || undefined
     })
     setBusy(false)
-    if (t) {
+    if (started) {
       onClose()
-      s.openThread(projectId, t.id, t.title)
+      s.openThread(projectId, started.id, started.title)
     }
   }
 
@@ -424,25 +427,25 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
   useLoginRecheck(loginHint ? [loginHint.harness] : [])
   return (
     <Modal
-      title="Neuer Thread"
+      title={t('New thread')}
       onClose={onClose}
       width={540}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={!prompt.trim() || busy || blockedByLogin} onClick={start}>
-            {busy ? 'Startet …' : 'Thread starten'}
+            {busy ? t('Starting …') : t('Start thread')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4 pt-2">
-        <Field label="Titel">
-          <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Kurz und eindeutig, z. B. Rechnungsexport fixen" />
+        <Field label={t('Title')}>
+          <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('Short and clear, e.g. Fix invoice export')} />
         </Field>
-        <Field label="Auftrag">
+        <Field label={t('Task')}>
           <textarea
             className={textareaCls}
             rows={5}
@@ -451,19 +454,19 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void start()
             }}
-            placeholder="Was soll erledigt werden? Der Thread bekommt Projekt-Anweisungen, Zielbild und Memory automatisch dazu."
+            placeholder={t('What should be done? The thread automatically gets the project instructions, target picture and memory.')}
           />
         </Field>
         <Field label="Harness">
-          <HarnessModelEffortFields value={choice} onChange={setChoice} inheritLabel="Router entscheidet" strict={false} />
+          <HarnessModelEffortFields value={choice} onChange={setChoice} inheritLabel={t('Router decides')} strict={false} />
         </Field>
         <div className="flex gap-3">
-          <Field label="Aufgabenart">
+          <Field label={t('Task type')}>
             <Select
-              label="Aufgabenart"
+              label={t('Task type')}
               value={taskKind}
               onChange={setTaskKind}
-              options={[{ value: '', label: 'Automatisch erkennen' }, ...TASK_KINDS.map((k) => ({ value: k as string, label: TASK_KIND_LABELS[k] }))]}
+              options={[{ value: '', label: t('Detect automatically') }, ...TASK_KINDS.map((k) => ({ value: k as string, label: t(TASK_KIND_LABELS[k]) }))]}
             />
           </Field>
         </div>

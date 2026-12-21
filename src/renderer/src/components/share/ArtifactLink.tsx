@@ -12,9 +12,10 @@ import { Checkbox, Select } from '../controls'
 import { captureRendered } from '../hub/ArtifactRuntime'
 import { Button, Modal, Spinner, inputCls } from '../ui'
 import { NeedsSetup } from './parts'
-import { EXPIRY_SELECT, LinkRow, isUnshareable, usePieceHull } from './ShareDialog'
+import { LinkRow, expirySelect, isUnshareable, usePieceHull } from './ShareDialog'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
 import { canCreateLinks, expiryDays, linkIsFor, type ExpiryChoice } from './shareModel'
+import { t } from '@shared/i18n'
 
 export function ArtifactLinkButton({
   projectId,
@@ -38,13 +39,13 @@ export function ArtifactLinkButton({
     <>
       <button
         type="button"
-        aria-label="Lese-Link"
-        title="Lese-Link: nur dieses Stück, ohne Konto lesbar"
+        aria-label={t('Read link')}
+        title={t('Read link: only this piece, readable without an account')}
         className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
         onClick={() => setOpen(true)}
       >
         <Link2 size={15} strokeWidth={1.8} className="flex-none" />
-        <span className="hidden @[620px]:inline">Link</span>
+        <span className="hidden @[620px]:inline">{t('Link')}</span>
       </button>
       {open && <ArtifactLinkDialog projectId={projectId} target={target} title={title} onClose={() => setOpen(false)} />}
     </>
@@ -69,12 +70,12 @@ export function ArtifactLinkDialog({ projectId, target, title, onClose }: { proj
     onClose()
   }
   return (
-    <Modal title={`Lese-Link für „${title}“`} onClose={close} width={560}>
+    <Modal title={t('Read link for “{title}”', { title })} onClose={close} width={560}>
       <div className="@container flex flex-col gap-4 pb-1">
         {!sync.loaded ? (
           <Spinner />
         ) : !sync.ready ? (
-          <NeedsSetup what="Lese-Links" />
+          <NeedsSetup what={t('Read links')} />
         ) : pid ? (
           <LinkBody projectId={pid} target={target} />
         ) : (
@@ -108,10 +109,10 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
   const restricted = access.data?.restricted ?? null
   const blocked = !canCreateLinks(d.myRole)
     ? d.myRole === 'guest'
-      ? 'Als Gast kannst du keine Lese-Links anlegen.'
-      : 'Lese-Links dürfen nur Personen anlegen, die das Projekt verwalten.'
+      ? t('As a guest you cannot create read links.')
+      : t('Only people who manage the project can create read links.')
     : restricted
-      ? 'Für dieses Artefakt hast du nur eingeschränkte Rechte – Lese-Links kann hier nur anlegen, wer es bearbeiten darf.'
+      ? t('You only have restricted rights for this artifact – only those who may edit it can create read links here.')
       : i && !i.type
         ? i.reason
         : null
@@ -121,16 +122,17 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
   return (
     <>
       <span className="text-[12.5px] leading-relaxed text-muted">
-        Der Link zeigt nur dieses Stück – nichts sonst aus dem Projekt. Wer die Adresse hat, kann ihn lesen, ohne Konto. Es ist eine Momentaufnahme: Sie bleibt, wie sie ist, bis du
-        sie aktualisierst oder der Link der neuesten Version folgt.
+        {t(
+          'The link shows only this piece – nothing else from the project. Anyone with the address can read it without an account. It is a snapshot: it stays as it is until you update it or the link follows the latest version.'
+        )}
       </span>
       {i?.live && (
         <span className="rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] leading-relaxed text-text2">
           {runtime
-            ? 'Live-Seite: In den Link kommt der Stand, den die geöffnete Vorschau gerade zeigt – mit den Daten, die sie aus deinen Connectors geladen hat. Prüfe vorher, ob alles davon nach außen darf. Ohne geöffnete Vorschau zeigt der Link nur den Aufbau der Seite ohne Daten.'
+            ? t('Live page: the link gets the state the open preview is showing right now – with the data it loaded from your connectors. Check first whether all of it may go outside. Without an open preview the link only shows the page’s structure without data.')
             : scripts
-              ? 'Diese Seite hat Skripte. Im Link laufen sie wie in der App – abgeschottet, aber mit Bibliotheken und Schriften aus dem Netz: Rechner, Schalter, 3D und Animationen funktionieren.'
-              : 'Diese Seite baut sich mit Skripten auf. Der Link zeigt den fertig gerenderten Stand ohne Skripte – interaktive Teile laufen dort nicht.'}
+              ? t('This page has scripts. In the link they run like in the app – sandboxed, but with libraries and fonts from the web: calculators, toggles, 3D and animations work.')
+              : t('This page builds itself with scripts. The link shows the fully rendered state without scripts – interactive parts do not run there.')}
         </span>
       )}
       {links.length > 0 && (
@@ -138,50 +140,50 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
           {links.map((l) => (
             <LinkRow key={l.id} l={l} capture={capture} onRefreshed={(n) => setFresh({ ...fresh, [n.id]: n })} onDeleted={() => share.reload()} />
           ))}
-          <span className="text-[12px] text-muted">Links von anderen Geräten stehen im Teilen-Dialog des Projekts.</span>
+          <span className="text-[12px] text-muted">{t('Links from other devices are in the project’s share dialog.')}</span>
         </div>
       )}
       {blocked ? (
         <span className="text-[12.5px] leading-relaxed text-text2">{blocked}</span>
       ) : (
         <div className="flex flex-col gap-2.5">
-          {links.length > 0 && <span className="pt-1 text-[13px] font-medium text-text2">Weiteren Link anlegen</span>}
+          {links.length > 0 && <span className="pt-1 text-[13px] font-medium text-text2">{t('Create another link')}</span>}
           <div className="flex flex-col gap-1">
             <input
               type="password"
               autoComplete="new-password"
               className={cx(inputCls, 'h-8 @[480px]:max-w-[320px]')}
-              placeholder="Passwort festlegen (optional)"
-              aria-label="Passwort für den Link (optional)"
+              placeholder={t('Set a password (optional)')}
+              aria-label={t('Password for the link (optional)')}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
             <span className={cx('text-[12px]', passwordTooShort ? 'text-danger' : 'text-muted')}>
-              {passwordTooShort ? 'Mindestens 8 Zeichen.' : 'Mit Passwort reicht die Adresse allein nicht. Das Passwort getrennt weitergeben.'}
+              {passwordTooShort ? t('At least 8 characters.') : t('With a password the address alone is not enough. Pass on the password separately.')}
             </span>
           </div>
           {scriptable && (
             <label className="flex items-start gap-2 text-[13px] text-text2">
-              <Checkbox checked={scripts} onChange={setScripts} label="Skripte ausführen" testId="link-scripts" />
+              <Checkbox checked={scripts} onChange={setScripts} label={t('Run scripts')} testId="link-scripts" />
               <span className="leading-snug">
-                Skripte ausführen
-                <span className="block text-[12px] text-muted">Interaktive Teile laufen im Link wie in der App – ohne Zugriff auf die Seite außen herum.</span>
+                {t('Run scripts')}
+                <span className="block text-[12px] text-muted">{t('Interactive parts run in the link like in the app – without access to the page around them.')}</span>
               </span>
             </label>
           )}
           <label className="flex items-start gap-2 text-[13px] text-text2">
-            <Checkbox checked={follow} onChange={setFollow} label="Link folgt der neuesten Version" testId="link-follow" />
+            <Checkbox checked={follow} onChange={setFollow} label={t('Link follows the latest version')} testId="link-follow" />
             <span className="leading-snug">
-              Link folgt der neuesten Version
+              {t('Link follows the latest version')}
               <span className="block text-[12px] text-muted">
                 {runtime
-                  ? 'Dieses Gerät aktualisiert ihn, solange die Vorschau offen ist – höchstens alle 15 Minuten und nur, wenn sich etwas geändert hat. Damit gehen auch neue Daten aus deinen Connectors nach außen.'
-                  : 'Dieses Gerät lädt bei jeder neuen Version den neuen Stand unter derselben Adresse hoch.'}
+                  ? t('This device updates it while the preview is open – at most every 15 minutes and only when something changed. New data from your connectors then goes outside too.')
+                  : t('This device uploads the new state to the same address with every new version.')}
               </span>
             </span>
           </label>
           <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
-            <Select label="Ablauf des Links" value={expiry} onChange={setExpiry} options={EXPIRY_SELECT} className="@[480px]:max-w-[240px]" />
+            <Select label={t('Link expiry')} value={expiry} onChange={setExpiry} options={expirySelect()} className="@[480px]:max-w-[240px]" />
             <Button
               variant="primary"
               disabled={busy || passwordTooShort}
@@ -190,17 +192,17 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
                 setBusy(true)
                 const rendered = capture ? await capture() : null
                 // Live-Seiten nehmen immer den erfassten Stand; die Option gilt nur für Seiten ohne Live-Daten und Boards
-                if (runtime && !rendered) toast.info('Keine geöffnete Vorschau – der Link zeigt die Seite ohne Live-Daten')
+                if (runtime && !rendered) toast.info(t('No open preview – the link shows the page without live data'))
                 const r = await call('share.linkCreate', projectId, expiryDays(expiry), target, password || null, { follow, rendered, scripts })
                 setBusy(false)
                 if (!r) return
                 setPassword('')
                 setFresh({ ...fresh, [r.id]: r })
-                if (r.url) void navigator.clipboard.writeText(r.url).then(() => toast.success('Lese-Link angelegt und kopiert'))
+                if (r.url) void navigator.clipboard.writeText(r.url).then(() => toast.success(t('Read link created and copied')))
                 share.reload()
               }}
             >
-              {busy ? <Spinner /> : <Link2 size={14} />} Link anlegen und kopieren
+              {busy ? <Spinner /> : <Link2 size={14} />} {t('Create and copy link')}
             </Button>
           </div>
         </div>

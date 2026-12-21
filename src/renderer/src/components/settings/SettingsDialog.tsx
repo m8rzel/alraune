@@ -99,7 +99,7 @@ function CoordinatorDefault() {
   const value: HarnessModelEffortValue = draft ?? { harness: def.data?.harness ?? 'claude-code', model: def.data?.model ?? '', effort: def.data?.effort ?? '' }
   const dirty = !!draft
   return (
-    <Row label="Koordinator" hint="Standard für alle Projekte ohne eigene Wahl. Jede installierte und angemeldete Harness ist möglich.">
+    <Row label={t('Coordinator')} hint={t('Default for all projects without their own choice. Any installed and signed-in harness works.')}>
       <div className="flex max-w-[520px] flex-col gap-2.5">
         <HarnessModelEffortFields value={value} onChange={(v) => setDraft({ ...v, harness: v.harness || 'claude-code' })} />
         {dirty && (
@@ -112,15 +112,15 @@ function CoordinatorDefault() {
                   if (r) {
                     setDraft(null)
                     def.reload()
-                    toast.success('Koordinator-Standard gespeichert')
+                    toast.success(t('Coordinator default saved'))
                   }
                 })
               }
             >
-              Speichern
+              {t('Save')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
-              Verwerfen
+              {t('Discard')}
             </Button>
           </div>
         )}
@@ -133,18 +133,18 @@ function General() {
   const [theme, setTheme] = useTheme()
   return (
     <>
-      <Row label="Software-Update" hint="Neue Versionen werden nach dem Start und alle 30 Minuten gesucht und im Hintergrund geladen.">
+      <Row label={t('Software update')} hint={t('New versions are checked for after launch and every 30 minutes and downloaded in the background.')}>
         <UpdateSettings />
       </Row>
       <Row label={t('Language')} hint={t('Choose the language of the app. Agents answer in this language too.')}>
         <Select<Locale> label={t('Language')} value={getLocale()} onChange={changeLocale} options={LOCALES.map((l) => ({ value: l.id, label: l.label }))} width={220} />
       </Row>
       <CoordinatorDefault />
-      <Row label="Darstellung" hint="System folgt der macOS-Einstellung.">
+      <Row label={t('Appearance', undefined, 'theme')} hint={t('System follows the macOS setting.')}>
         <div className="grid max-w-[460px] grid-cols-3 gap-3">
-          <ThemeCard id="system" label="System" icon={<Monitor size={14} />} current={theme} onPick={setTheme} />
-          <ThemeCard id="light" label="Hell" icon={<Sun size={14} />} current={theme} onPick={setTheme} />
-          <ThemeCard id="dark" label="Dunkel" icon={<Moon size={14} />} current={theme} onPick={setTheme} />
+          <ThemeCard id="system" label={t('System')} icon={<Monitor size={14} />} current={theme} onPick={setTheme} />
+          <ThemeCard id="light" label={t('Light', undefined, 'theme')} icon={<Sun size={14} />} current={theme} onPick={setTheme} />
+          <ThemeCard id="dark" label={t('Dark')} icon={<Moon size={14} />} current={theme} onPick={setTheme} />
         </div>
       </Row>
     </>
@@ -157,25 +157,25 @@ function Account() {
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   return (
     <>
-      <Row label="Name" hint="Aus dem macOS-Benutzerkonto.">
+      <Row label={t('Name')} hint={t('From the macOS user account.')}>
         <span className="text-[14px]">{account.data?.fullName ?? account.data?.userName ?? '…'}</span>
       </Row>
-      <Row label="Gerät">
+      <Row label={t('Device')}>
         <span className="text-[14px]">{s.info?.deviceName ?? '…'}</span>
         <Button size="sm" variant="ghost" className="ml-3" onClick={() => s.openSettings('devices')}>
-          Geräte ansehen
+          {t('View devices')}
         </Button>
       </Row>
-      <Row label="Abos" hint="Anmeldung je Harness verwaltest du unter Harnesses.">
+      <Row label={t('Plans')} hint={t('You manage the sign-in for each harness under Harnesses.')}>
         <div className="flex flex-col gap-1 text-[14px]">
           {(harness.data ?? []).map((h) => (
             <span key={h.id} className="flex gap-2">
               <span className="w-[120px] text-muted">{h.label}</span>
-              {h.status === 'connected' ? (h.plan ?? 'angemeldet') : h.status === 'not_installed' ? 'nicht installiert' : h.status === 'not_logged_in' ? 'nicht angemeldet' : 'Fehler'}
+              {h.status === 'connected' ? (h.plan ?? t('signed in')) : h.status === 'not_installed' ? t('not installed') : h.status === 'not_logged_in' ? t('not signed in') : t('Error')}
             </span>
           ))}
           <Button size="sm" className="mt-2 self-start" onClick={() => s.openSettings('harness')}>
-            Harnesses öffnen
+            {t('Open Harnesses')}
           </Button>
         </div>
       </Row>
@@ -188,19 +188,19 @@ function Data() {
   const archived = useApi('projects.listArchived', [], (e) => e.type === 'projects.changed')
   return (
     <>
-      <Row label="Datenordner" hint="Datenbank, Artefakte, Worktrees.">
+      <Row label={t('Data folder')} hint={t('Database, artifacts, worktrees.')}>
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-text2" title={s.info?.dataDir}>
             {s.info?.dataDir ?? '…'}
           </span>
-          <Button size="sm" onClick={() => s.info && void invoke('ui.openFolder', s.info.dataDir).then((ok) => !ok && toast.error('Datenordner nicht gefunden'))}>
-            <FolderOpen size={13} /> Im Finder
+          <Button size="sm" onClick={() => s.info && void invoke('ui.openFolder', s.info.dataDir).then((ok) => !ok && toast.error(t('Data folder not found')))}>
+            <FolderOpen size={13} /> {t('In Finder')}
           </Button>
         </div>
       </Row>
-      <Row label="Archivierte Projekte" hint="Archivierte Projekte sind ausgeblendet, aber nicht gelöscht.">
+      <Row label={t('Archived projects')} hint={t('Archived projects are hidden, but not deleted.')}>
         <div className="flex flex-col gap-1">
-          {archived.data?.length === 0 && <span className="text-[13px] text-muted">Keine.</span>}
+          {archived.data?.length === 0 && <span className="text-[13px] text-muted">{t('None.')}</span>}
           {archived.data?.map((p) => (
             <div key={p.id} className="flex items-center gap-2.5 rounded-lg px-1 py-1">
               <ProjectIcon id={p.id} name={p.name} color={p.color} size={20} />
@@ -212,11 +212,11 @@ function Data() {
                   if (await act('projects.update', p.id, { archived: false })) {
                     archived.reload()
                     s.reloadProjects()
-                    toast.success(`„${p.name}“ wiederhergestellt`)
+                    toast.success(t('“{name}” restored', { name: p.name }))
                   }
                 }}
               >
-                <ArchiveRestore size={13} /> Wiederherstellen
+                <ArchiveRestore size={13} /> {t('Restore')}
               </Button>
             </div>
           ))}
@@ -237,11 +237,11 @@ export function SettingsDialog() {
   }, [sec])
   if (!sec) return null
   return (
-    <Modal title="Einstellungen" onClose={s.closeSettings} width={1100} height="80vh" bare>
+    <Modal title={t('Settings')} onClose={s.closeSettings} width={1100} height="80vh" bare>
       <div className="flex min-h-0 flex-1 max-[860px]:flex-col">
         <nav
           ref={nav}
-          aria-label="Einstellungsbereiche"
+          aria-label={t('Settings sections')}
           className="flex w-[212px] flex-none flex-col gap-px overflow-y-auto border-r border-line-soft bg-raised px-2.5 py-3.5 max-[860px]:w-auto max-[860px]:flex-row max-[860px]:items-center max-[860px]:overflow-x-auto max-[860px]:overflow-y-hidden max-[860px]:border-r-0 max-[860px]:border-b max-[860px]:py-2"
         >
           {SETTINGS_SECTIONS.map((x, i) => [
@@ -268,7 +268,7 @@ export function SettingsDialog() {
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex flex-none items-center px-6 pt-4 pb-1">
             <h2 className="m-0 text-[17px] font-medium">{settingsLabel(sec)}</h2>
-            <IconButton label="Schließen" className="ml-auto -mr-2 h-7 w-7" onClick={s.closeSettings}>
+            <IconButton label={t('Close')} className="ml-auto -mr-2 h-7 w-7" onClick={s.closeSettings}>
               <X size={15} />
             </IconButton>
           </header>
@@ -277,7 +277,7 @@ export function SettingsDialog() {
             {sec === 'general' && <General />}
             {sec === 'permissions' && (
               <>
-                <Row label="Stufe" hint="Wie frei die Agenten arbeiten dürfen – für alle Projekte und Chats ohne Projekt.">
+                <Row label={t('Level')} hint={t('How freely the agents may work – for all projects and chats without a project.')}>
                   <GlobalPermissionsPanel />
                 </Row>
                 <BrowserEngineSetting />

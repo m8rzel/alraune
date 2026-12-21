@@ -26,7 +26,7 @@ export function rememberRunningAtQuit(): void {
       .map((t) => t.id)
     repo.setSetting(QUIT_KEY, ids)
   } catch (err) {
-    console.error('[threads] Laufende Threads beim Beenden nicht gemerkt:', err)
+    console.error('[threads] Running threads not recorded on quit:', err)
   }
 }
 

@@ -143,7 +143,7 @@ describe('Thread löschen', () => {
     expect(next.content).toContain('/tmp/bild.png')
     expect(next.content).toContain('Mach ein Design')
     const hints = takeReactionHints(inbox.id, t.id)
-    expect(hints).toEqual([expect.stringContaining('„Alter Text“ nachträglich geändert in „Neuer Text“')])
+    expect(hints).toEqual([expect.stringContaining('"Alter Text" to "Neuer Text"')])
     expect(takeReactionHints(inbox.id, t.id)).toEqual([])
   })
 })

@@ -11,20 +11,23 @@ import { toast } from '../../lib/toast'
 import { Checkbox, Radio, RadioGroup, Select } from '../controls'
 import { Button } from '../ui'
 import { ChromeExtensionSetting } from './ChromeExtensionSetting'
+import { t } from '@shared/i18n'
 
-const OPTIONS: [BrowserEngine, string, string][] = [
-  ['builtin', 'Eingebaut', `Ein eigenes ${PRODUCT_NAME}-Fenster je Thread, getrennt von deinen anderen Browsern. Anmeldungen gelten nur dort.`],
-  [
-    'chrome-profile',
-    `Chrome mit ${PRODUCT_NAME}-Profil`,
-    `Eigenes Test-Chrome, getrennt von deinem Chrome: ${PRODUCT_NAME} lädt dafür einmalig „Chrome for Testing“ von Google (ca. 200 MB) – ein eigenes Programm mit eigenem Symbol im Dock. Du meldest dich dort einmal an, die Anmeldungen bleiben. Dein Chrome und deine Profile bleiben unberührt.`
-  ],
-  [
-    'chrome-user',
-    'Mein Chrome',
-    `${PRODUCT_NAME} verbindet sich mit deinem laufenden Chrome und öffnet dort eigene Fenster. Deine anderen Tabs liest und schließt ${PRODUCT_NAME} nicht.`
+const options = (): [BrowserEngine, string, string][] => {
+  const product = PRODUCT_NAME
+  return [
+    ['builtin', t('Built-in'), t('A separate {product} window per thread, apart from your other browsers. Sign-ins only apply there.', { product })],
+    [
+      'chrome-profile',
+      t('Chrome with {product} profile', { product }),
+      t(
+        'Your own test Chrome, separate from your Chrome: {product} downloads “Chrome for Testing” from Google once for it (about 200 MB) – a separate program with its own icon in the Dock. You sign in there once, the sign-ins stay. Your Chrome and your profiles stay untouched.',
+        { product }
+      )
+    ],
+    ['chrome-user', t('My Chrome'), t('{product} connects to your running Chrome and opens its own windows there. {product} does not read or close your other tabs.', { product })]
   ]
-]
+}
 
 export function BrowserEngineSetting() {
   const s = useApi('browser.engine', [])
@@ -39,8 +42,8 @@ export function BrowserEngineSetting() {
   const polling = current === 'chrome-profile' && testChrome.state !== 'ready' && testChrome.state !== 'unsupported'
   useEffect(() => {
     if (!polling) return
-    const t = setInterval(reload, testChrome.state === 'downloading' ? 1000 : 5000)
-    return () => clearInterval(t)
+    const timer = setInterval(reload, testChrome.state === 'downloading' ? 1000 : 5000)
+    return () => clearInterval(timer)
   }, [polling, testChrome.state, reload])
   const retryDownload = async () => {
     if ((await act('browser.installTestChrome')) !== undefined) s.reload()
@@ -74,22 +77,23 @@ export function BrowserEngineSetting() {
     if (ok) return
     try {
       await navigator.clipboard.writeText(INSPECT_URL)
-      toast.info(`Chrome ließ sich nicht öffnen. Adresse kopiert: ${INSPECT_URL}`)
+      toast.info(t('Chrome could not be opened. Address copied: {url}', { url: INSPECT_URL }))
     } catch {
-      toast.info(`Bitte in Chrome öffnen: ${INSPECT_URL}`)
+      toast.info(t('Please open in Chrome: {url}', { url: INSPECT_URL }))
     }
   }
   return (
     <div className="flex flex-col gap-2 border-t border-line-soft pt-4" data-testid="browser-engine-setting">
       <span className="flex min-w-0 flex-col">
-        <span className="text-[14px] font-medium">Browser für Tests</span>
+        <span className="text-[14px] font-medium">{t('Browser for tests')}</span>
         <span className="text-[13px] leading-normal text-muted">
-          Womit Agenten Websites öffnen, lesen und bedienen. Website-Erlaubnisse und Rückfragen gelten in jedem Browser gleich. Projekte mit „Netzwerk: ablehnen“ nutzen immer den eingebauten Browser. Ein Wechsel
-          schließt offene Browser-Fenster der Agenten.
+          {t(
+            'What agents use to open, read and operate websites. Website permissions and questions apply the same in every browser. Projects with “Network: deny” always use the built-in browser. Switching closes the agents’ open browser windows.'
+          )}
         </span>
       </span>
-      <RadioGroup label="Browser für Tests" className="flex flex-col gap-2">
-        {OPTIONS.map(([id, label, hint]) => {
+      <RadioGroup label={t('Browser for tests')} className="flex flex-col gap-2">
+        {options().map(([id, label, hint]) => {
           const unavailable = isUnavailable(id)
           return (
             <label key={id} className={cx('flex items-start gap-2 text-[13.5px]', busy || unavailable ? 'text-muted' : 'cursor-pointer')}>
@@ -98,7 +102,7 @@ export function BrowserEngineSetting() {
                 <span>
                   {label}
                   {unavailable && (
-                    <span className="ml-1.5 text-[12px] text-muted">{id === 'chrome-user' ? '(Google Chrome nicht gefunden)' : '(auf diesem System nicht verfügbar)'}</span>
+                    <span className="ml-1.5 text-[12px] text-muted">{id === 'chrome-user' ? t('(Google Chrome not found)') : t('(not available on this system)')}</span>
                   )}
                 </span>
                 <span className="text-[12.5px] leading-snug text-muted">{hint}</span>
@@ -110,19 +114,21 @@ export function BrowserEngineSetting() {
       {current === 'chrome-profile' && (
         <div className="ml-6 flex flex-col gap-2 rounded-[9px] border border-line3 bg-surface px-3 py-2.5 text-[12.5px] leading-snug" data-testid="test-chrome-status">
           <span>
-            {testChrome.state === 'ready' && <>Test-Chrome ist bereit{testChrome.version ? ` (Version ${testChrome.version})` : ''}.</>}
-            {testChrome.state === 'missing' && <>Test-Chrome ist noch nicht geladen – das passiert beim ersten Browser-Werkzeug von selbst.</>}
+            {testChrome.state === 'ready' && (testChrome.version ? t('Test Chrome is ready (version {version}).', { version: testChrome.version }) : t('Test Chrome is ready.'))}
+            {testChrome.state === 'missing' && t('Test Chrome is not downloaded yet – that happens on its own with the first browser tool.')}
             {testChrome.state === 'downloading' && (
               <>
-                Test-Chrome wird geladen{testChrome.version ? ` (Version ${testChrome.version})` : ''} … {Math.round((testChrome.progress ?? 0) * 100)} %
+                {testChrome.version
+                  ? t('Downloading test Chrome (version {version}) … {pct} %', { version: testChrome.version, pct: Math.round((testChrome.progress ?? 0) * 100) })
+                  : t('Downloading test Chrome … {pct} %', { pct: Math.round((testChrome.progress ?? 0) * 100) })}
               </>
             )}
             {testChrome.state === 'error' && (
               <>
-                <span className="font-medium">Laden fehlgeschlagen:</span> {testChrome.error}
+                <span className="font-medium">{t('Download failed:')}</span> {testChrome.error}
               </>
             )}
-            {testChrome.state === 'unsupported' && <>Chrome for Testing gibt es für dieses System nicht. Bitte „Eingebaut“ wählen.</>}
+            {testChrome.state === 'unsupported' && t('Chrome for Testing is not available for this system. Please choose “Built-in”.')}
           </span>
           {testChrome.state === 'downloading' && (
             <span className="h-1.5 w-full overflow-hidden rounded-full bg-line-soft">
@@ -132,35 +138,34 @@ export function BrowserEngineSetting() {
           {(testChrome.state === 'error' || testChrome.state === 'missing') && (
             <span>
               <Button size="sm" onClick={() => void retryDownload()}>
-                {testChrome.state === 'error' ? 'Erneut laden' : 'Jetzt laden'}
+                {testChrome.state === 'error' ? t('Download again') : t('Download now')}
               </Button>
             </span>
           )}
           <span className="flex flex-wrap items-center gap-2 text-muted">
-            Beenden nach
+            {t('Quit after')}
             <Select
               size="sm"
-              label="Test-Chrome beenden nach"
+              label={t('Quit test Chrome after')}
               value={String(idleMinutes)}
               onChange={(v) => void setIdle(v)}
-              options={(TEST_CHROME_IDLE_CHOICES as readonly number[]).concat(TEST_CHROME_IDLE_CHOICES.includes(idleMinutes as never) ? [] : [idleMinutes]).map((m) => ({ value: String(m), label: `${m} Min.` }))}
+              options={(TEST_CHROME_IDLE_CHOICES as readonly number[]).concat(TEST_CHROME_IDLE_CHOICES.includes(idleMinutes as never) ? [] : [idleMinutes]).map((m) => ({ value: String(m), label: t('{n} min', { n: m }) }))}
             />
-            ohne Browser-Werkzeug. Beim Beenden von {PRODUCT_NAME} wird es immer geschlossen.
+            {t('without a browser tool. It is always closed when {product} quits.', { product: PRODUCT_NAME })}
           </span>
         </div>
       )}
       {current === 'chrome-user' && (
         <div className="ml-6 flex flex-col gap-2 rounded-[9px] border border-line3 bg-surface px-3 py-2.5 text-[12.5px] leading-snug">
           <span>
-            <span className="font-medium">Wichtig:</span> {PRODUCT_NAME} kann dann alle Anmeldungen dieses Chrome-Profils nutzen – auf jeder Website, die du erlaubst.
+            <span className="font-medium">{t('Important:')}</span> {t('{product} can then use all sign-ins of this Chrome profile – on every website you allow.', { product: PRODUCT_NAME })}
           </span>
           <span className="text-muted">
-            Einmalig einrichten (Chrome 144 oder neuer): in Chrome <span className="font-mono">{INSPECT_URL}</span> öffnen und „Remote debugging“ einschalten. Beim ersten Zugriff fragt Chrome, ob {PRODUCT_NAME}{' '}
-            zugreifen darf.
+            {t('Set up once (Chrome 144 or newer): open {url} in Chrome and turn on “Remote debugging”. On first access Chrome asks whether {product} may connect.', { url: INSPECT_URL, product: PRODUCT_NAME })}
           </span>
           <span>
             <Button size="sm" onClick={() => void openInspect()} disabled={!chromeInstalled}>
-              In Chrome öffnen
+              {t('Open in Chrome')}
             </Button>
           </span>
         </div>
@@ -169,9 +174,9 @@ export function BrowserEngineSetting() {
         <label className={cx('mt-1 flex items-start gap-2 text-[13.5px]', busy ? 'text-muted' : 'cursor-pointer')}>
           <Checkbox className="mt-[3px]" checked={windowPerThread} disabled={busy} onChange={(v) => void toggleWindowPerThread(v)} />
           <span className="flex min-w-0 flex-col">
-            <span>Eigenes Fenster je Thread</span>
+            <span>{t('Separate window per thread')}</span>
             <span className="text-[12.5px] leading-snug text-muted">
-              Aus (Standard): Agenten öffnen einen Tab im Hintergrund in deinem vorderen Chrome-Fenster, in der Tab-Gruppe „{PRODUCT_NAME}“, ohne dir den Fokus zu nehmen. Gilt für neu geöffnete Tabs.
+              {t('Off (default): agents open a background tab in your front Chrome window, in the tab group “{product}”, without taking focus from you. Applies to newly opened tabs.', { product: PRODUCT_NAME })}
             </span>
           </span>
         </label>
@@ -179,9 +184,9 @@ export function BrowserEngineSetting() {
       <label className={cx('mt-1 flex items-start gap-2 text-[13.5px]', busy ? 'text-muted' : 'cursor-pointer')}>
         <Checkbox className="mt-[3px]" checked={overlay} disabled={busy} onChange={(v) => void toggleOverlay(v)} />
         <span className="flex min-w-0 flex-col">
-          <span>Cursor und Status anzeigen</span>
+          <span>{t('Show cursor and status')}</span>
           <span className="text-[12.5px] leading-snug text-muted">
-            In der gesteuerten Seite zeigt ein blauer Cursor, wohin der Agent klickt und tippt, und eine Leiste, was er gerade tut. Der Agent selbst sieht davon nichts. Aus: keine Verzögerung durch die Animation.
+            {t('In the controlled page a blue cursor shows where the agent clicks and types, and a bar shows what it is doing. The agent itself sees none of it. Off: no delay from the animation.')}
           </span>
         </span>
       </label>

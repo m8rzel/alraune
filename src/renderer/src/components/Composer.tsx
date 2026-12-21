@@ -1,6 +1,7 @@
 // Eingabefeld nach claude.ai: Textfeld oben, darunter links „+“ (Dateien, Bilder, Kontext), rechts die Fußzeile
 // (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { t } from '@shared/i18n'
 import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus, Puzzle, Sparkles } from 'lucide-react'
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
 import { IDLE, begin, cancel, commit, display, isActive, joinDictated, onPartial, onReady, pushLevel, requestStop, type DictationState } from '../lib/dictation'
@@ -73,7 +74,7 @@ function recognitionCtor(): RecognitionCtor | null {
 
 /** Einmal pro Sitzung gemerkt: Web Speech hat hier nicht funktioniert (Electron ohne Google-Dienst). */
 let dictationBroken = false
-const DICTATION_HINT = 'Spracherkennung im Browser ist hier nicht verfügbar. Nutze das macOS-Diktat: Feld anklicken und zweimal Fn (bzw. 🌐) drücken.'
+const DICTATION_HINT = 'Speech recognition in the browser isn’t available here. Use macOS dictation: click the field and press Fn (or 🌐) twice.'
 
 /** Einmal gefragt: gibt es den nativen macOS-Helfer? */
 let nativeAvailability: Promise<DictationAvailability> | null = null
@@ -225,18 +226,18 @@ function useDictation(host: DictationHost) {
     r.interimResults = false
     r.continuous = true
     r.onresult = (e) => {
-      let t = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) t += e.results[i][0].transcript
-      if (!t) return
+      let fin = ''
+      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) fin += e.results[i][0].transcript
+      if (!fin) return
       const cur = hostRef.current.get()
-      const j = joinDictated(cur.text.slice(0, cur.caret), t, cur.text.slice(cur.caret))
+      const j = joinDictated(cur.text.slice(0, cur.caret), fin, cur.text.slice(cur.caret))
       hostRef.current.set(j.text, j.caret)
     }
     r.onerror = (e) => {
       if (['network', 'not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) {
         dictationBroken = true
         setWebBroken(true)
-        toast.info(DICTATION_HINT)
+        toast.info(t(DICTATION_HINT))
       }
     }
     r.onend = () => setWebListening(false)
@@ -281,7 +282,7 @@ function useDictation(host: DictationHost) {
     detach()
     return settle(commit(stateRef.current))
   }
-  const hint = broken ? (native?.reason ?? DICTATION_HINT) : null
+  const hint = broken ? (native?.reason ?? t(DICTATION_HINT)) : null
   return { active, state, levels: levelSource, listening: active || webListening, broken, hint, start, stop, discard, takeNow }
 }
 
@@ -328,14 +329,14 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   const dictation = useDictation({
     get: () => {
       const el = ref.current
-      const t = textRef.current
-      const caret = el && document.activeElement === el ? el.selectionStart : (caretRef.current ?? t.length)
-      return { text: t, caret: Math.min(caret, t.length) }
+      const txt = textRef.current
+      const caret = el && document.activeElement === el ? el.selectionStart : (caretRef.current ?? txt.length)
+      return { text: txt, caret: Math.min(caret, txt.length) }
     },
-    set: (t, caret) => {
-      textRef.current = t
+    set: (txt, caret) => {
+      textRef.current = txt
       pendingCaret.current = caret
-      setText(t)
+      setText(txt)
     }
   })
   useLayoutEffect(() => {
@@ -376,13 +377,13 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   useEffect(() => {
     if (!initialTags) return
     // Startseite wie addTag: eine Art-Pille ersetzt nur die vorige Art, Skill- und Connector-Pillen bleiben
-    if (addInitialTags) setTags((list) => [...list.filter((x) => !initialTags.some((t) => x.kind === t.kind && (x.id === t.id || t.kind === 'create'))), ...initialTags])
+    if (addInitialTags) setTags((list) => [...list.filter((x) => !initialTags.some((it) => x.kind === it.kind && (x.id === it.id || it.kind === 'create'))), ...initialTags])
     else setTags(initialTags)
     ref.current?.focus()
   }, [initialTags])
   useEffect(() => {
     if (quote === undefined) return
-    setText((t) => quote + t)
+    setText((prev) => quote + prev)
     ref.current?.focus()
   }, [quote])
   // Kontext aus einem Artefakt (z. B. Auswahl im Board-Editor) als Anhang übernehmen
@@ -401,9 +402,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
 
   const send = async () => {
     // Senden während des Diktats: aktuellen Stand übernehmen und die Aufnahme beenden
-    const t = dictation.takeNow().trim()
-    if ((!t && !attachments.length) || disabled) return
-    const full = joinAttachments(joinTags(t || 'Siehe Anhänge.', tags), attachments)
+    const said = dictation.takeNow().trim()
+    if ((!said && !attachments.length) || disabled) return
+    const full = joinAttachments(joinTags(said || 'Siehe Anhänge.', tags), attachments)
     const keep = attachments
     const keepTags = tags
     setText('')
@@ -411,7 +412,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     setTags([])
     const res = await onSend(full)
     if (res === false) {
-      setText(t)
+      setText(said)
       setAttachments(keep)
       setTags(keepTags)
     }
@@ -447,13 +448,13 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     slashQuery === undefined
       ? []
       : [
-          ...TAG_TILES.map<SlashItem>((t) => ({ key: `create:${t.id}`, label: t.label, sub: 'Erstellen', swatch: <TypeSwatch color={t.color} icon={t.icon} size={18} />, pick: () => addTag(createTag(t)) })),
+          ...TAG_TILES.map<SlashItem>((tile) => ({ key: `create:${tile.id}`, label: tile.label, sub: t('Create', undefined, 'tag'), swatch: <TypeSwatch color={tile.color} icon={tile.icon} size={18} />, pick: () => addTag(createTag(tile)) })),
           ...(pickSkills ?? [])
             .filter((s) => !s.unavailable)
             .map<SlashItem>((s) => ({ key: `skill:${s.name}`, label: s.name, sub: 'Skill', swatch: <BookOpen size={15} className="text-text2" />, pick: () => (s.on || enableFor('skill', s.name), addTag(skillTag(s.name))) })),
           ...(pickPlugins ?? [])
             .filter((p) => !p.unavailable)
-            .map<SlashItem>((p) => ({ key: `plugin:${p.id}`, label: p.name, sub: p.onlyClaude ? 'Plugin · nur Claude Code' : 'Plugin', swatch: <Puzzle size={15} className="text-text2" />, pick: () => (p.on || enableFor('plugin', p.id), addTag(pluginTag(p.id, p.name))) })),
+            .map<SlashItem>((p) => ({ key: `plugin:${p.id}`, label: p.name, sub: p.onlyClaude ? t('Plugin · Claude Code only') : 'Plugin', swatch: <Puzzle size={15} className="text-text2" />, pick: () => (p.on || enableFor('plugin', p.id), addTag(pluginTag(p.id, p.name))) })),
           ...(pickConnectors ?? [])
             .filter((c) => !c.unavailable)
             .map<SlashItem>((c) => ({ key: `connector:${c.id}`, label: c.name, sub: 'Connector', swatch: <Plug size={15} className="text-text2" />, pick: () => (c.on || enableFor('connector', c.id), addTag(connectorTag(c.name))) }))
@@ -493,7 +494,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     try {
       for (let at = 0; at < f.size; at += ATTACHMENT_DATA_CHUNK) {
         const chunk = new Uint8Array(await f.slice(at, at + ATTACHMENT_DATA_CHUNK).arrayBuffer())
-        if (!(await invoke('attachments.dataAppend', start.id, chunk))) return { name, error: 'nicht gespeichert' }
+        if (!(await invoke('attachments.dataAppend', start.id, chunk))) return { name, error: t('not saved') }
       }
       return await invoke('attachments.dataFinish', start.id)
     } catch (e) {
@@ -510,9 +511,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
       if (p) withPath.push(p)
       else {
         const ext = f.type === 'image/jpeg' ? 'jpg' : (f.type.split('/')[1] ?? 'png')
-        const name = f.name || `Bild-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`
+        const name = f.name || `${t('Image')}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`
         const r = await saveData(f, name).catch((e) => ({ name, error: friendlyError(e), path: undefined, size: undefined }))
-        if (r.error || !r.path) toast.error(`${r.name || name}: ${r.error ?? 'nicht gespeichert'}`)
+        if (r.error || !r.path) toast.error(`${r.name || name}: ${r.error ?? t('not saved')}`)
         else setAttachments((a) => [...a, { id: r.path!, kind: f.type.startsWith('image/') ? 'image' : 'file', path: r.path!, name: r.name, size: r.size }])
       }
     }
@@ -523,19 +524,19 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   // Oben: was der Harness zusätzlich zur Verfügung steht (Connectors; Skills und Plugins folgen hier), darunter Anhänge
   const plusItems = (): MenuEntry[] => [
     {
-      label: 'Etwas erstellen',
+      label: t('Create something'),
       icon: <Sparkles size={15} />,
       submenu: [
-        { kind: 'label', label: 'Als Auftrag für diese Nachricht' },
-        ...TAG_TILES.map((t): MenuEntry => ({ id: `create-${t.id}`, label: t.label, icon: <TypeSwatch color={t.color} icon={t.icon} size={18} />, checked: tags.some((x) => x.kind === 'create' && x.id === t.id), onSelect: () => addTag(createTag(t)) }))
+        { kind: 'label', label: t('As a task for this message') },
+        ...TAG_TILES.map((tile): MenuEntry => ({ id: `create-${tile.id}`, label: tile.label, icon: <TypeSwatch color={tile.color} icon={tile.icon} size={18} />, checked: tags.some((x) => x.kind === 'create' && x.id === tile.id), onSelect: () => addTag(createTag(tile)) }))
       ]
     },
     ...extensionItems(),
-    { label: 'Dateien hinzufügen', icon: <Paperclip size={15} />, onSelect: () => void addFiles('files') },
-    { label: 'Bilder hinzufügen', icon: <ImageIcon size={15} />, onSelect: () => void addFiles('images') },
+    { label: t('Add files'), icon: <Paperclip size={15} />, onSelect: () => void addFiles('files') },
+    { label: t('Add images'), icon: <ImageIcon size={15} />, onSelect: () => void addFiles('images') },
     projectId
-      ? { label: 'Kontext aus dem Projekt', icon: <BookText size={15} />, submenu: [{ kind: 'custom', id: 'ctx', render: (close) => <ContextPicker projectId={projectId} onPick={(a) => (setAttachments((l) => [...l, a]), close())} /> }] }
-      : { label: 'Kontext aus dem Projekt', icon: <BookText size={15} />, disabled: 'Nur in einem Projekt' }
+      ? { label: t('Context from the project'), icon: <BookText size={15} />, submenu: [{ kind: 'custom', id: 'ctx', render: (close) => <ContextPicker projectId={projectId} onPick={(a) => (setAttachments((l) => [...l, a]), close())} /> }] }
+      : { label: t('Context from the project'), icon: <BookText size={15} />, disabled: t('Only in a project') }
   ]
 
   function extensionItems(): MenuEntry[] {
@@ -550,7 +551,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     const list = pickPlugins ?? []
     const sub: MenuEntry[] = list.length
       ? [
-          { kind: 'label', label: pick.kind === 'thread' ? 'Nur in diesem Thread, ab der nächsten Nachricht' : 'Für diesen neuen Chat' },
+          { kind: 'label', label: pick.kind === 'thread' ? t('Only in this thread, from the next message') : t('For this new chat') },
           ...list.map(
             (p): MenuEntry => ({
               id: `plugin-${p.id}`,
@@ -558,14 +559,14 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
               checked: p.on && !p.unavailable,
               keepOpen: true,
               disabled: p.unavailable ?? false,
-              hint: p.onlyClaude ? 'nur Claude' : undefined,
+              hint: p.onlyClaude ? t('Claude only') : undefined,
               onSelect: () => void act('hub.plugins.setForPick', pick, p.id, !p.on).then((r) => r && setPickPlugins(r))
             })
           ),
           { kind: 'separator' },
-          { label: 'Plugins verwalten …', onSelect: () => store.openSettings('plugins') }
+          { label: t('Manage plugins …'), onSelect: () => store.openSettings('plugins') }
         ]
-      : [{ label: 'Plugins hinzufügen …', description: 'Aus Claude Code übernehmen oder aus einem Marktplatz installieren', onSelect: () => store.openSettings('plugins') }]
+      : [{ label: t('Add plugins …'), description: t('Import from Claude Code or install from a marketplace'), onSelect: () => store.openSettings('plugins') }]
     const active = list.filter((p) => p.on && !p.unavailable).length
     return [{ label: 'Plugins', icon: <Puzzle size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }
@@ -574,7 +575,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     const pick = connectorPick
     if (!pick) return []
     const list = pickSkills ?? []
-    const scopeLabel = pick.kind === 'thread' ? 'Nur in diesem Thread, ab der nächsten Nachricht' : pick.kind === 'draft' ? 'Für diesen neuen Chat' : 'Für den Koordinator'
+    const scopeLabel = pick.kind === 'thread' ? t('Only in this thread, from the next message') : pick.kind === 'draft' ? t('For this new chat') : t('For the coordinator')
     const sub: MenuEntry[] = list.length
       ? [
           { kind: 'label', label: scopeLabel },
@@ -590,9 +591,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
             })
           ),
           { kind: 'separator' },
-          { label: 'Skills verwalten …', onSelect: () => store.openSettings('skills') }
+          { label: t('Manage skills …'), onSelect: () => store.openSettings('skills') }
         ]
-      : [{ label: 'Skills hinzufügen …', description: 'Aus Claude Code, Codex & Co. übernehmen oder selbst anlegen', onSelect: () => store.openSettings('skills') }]
+      : [{ label: t('Add skills …'), description: t('Import from Claude Code, Codex & co. or create your own'), onSelect: () => store.openSettings('skills') }]
     const active = list.filter((s) => s.on && !s.unavailable).length
     return [{ label: 'Skills', icon: <BookOpen size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }
@@ -602,7 +603,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     if (!pick) return []
     const list = pickConnectors ?? []
     const scopeLabel =
-      pick.kind === 'thread' ? 'Nur in diesem Thread, ab der nächsten Nachricht' : pick.kind === 'draft' ? 'Für diesen neuen Chat' : 'Für den Koordinator – nur lesende Werkzeuge'
+      pick.kind === 'thread' ? t('Only in this thread, from the next message') : pick.kind === 'draft' ? t('For this new chat') : t('For the coordinator – read-only tools only')
     const sub: MenuEntry[] = list.length
       ? [
           { kind: 'label', label: scopeLabel },
@@ -618,9 +619,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
             })
           ),
           { kind: 'separator' },
-          { label: 'Connectors verwalten …', onSelect: () => store.openSettings('connectors') }
+          { label: t('Manage connectors …'), onSelect: () => store.openSettings('connectors') }
         ]
-      : [{ label: 'Connectors hinzufügen …', description: 'Katalog, eigene Server, aus CLIs übernehmen', onSelect: () => store.openSettings('connectors') }]
+      : [{ label: t('Add connectors …'), description: t('Catalog, your own servers, import from CLIs'), onSelect: () => store.openSettings('connectors') }]
     const active = list.filter((c) => c.on && !c.unavailable).length
     return [{ label: 'Connectors', icon: <Plug size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }
@@ -676,7 +677,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         </div>
       )}
       {tags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" aria-label="Aufträge">
+        <div className="flex flex-wrap gap-1.5" aria-label={t('Tasks')}>
           {tags.map((tag, i) => (
             <TagPill
               key={`${tag.kind}:${tag.id}`}
@@ -691,7 +692,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
       )}
       {projectId && projectId !== INBOX_PROJECT_ID && tags.some((x) => x.kind === 'create' && x.id === 'document') && <DocTemplateRow projectId={projectId} />}
       {slashOpen && (
-        <div id={slashListId} role="listbox" aria-label="Aufträge und Werkzeuge" className="absolute right-2 bottom-[calc(100%+6px)] left-2 z-30 flex max-h-[300px] flex-col overflow-y-auto rounded-xl border border-line bg-pop p-1 shadow-pop">
+        <div id={slashListId} role="listbox" aria-label={t('Tasks and tools')} className="absolute right-2 bottom-[calc(100%+6px)] left-2 z-30 flex max-h-[300px] flex-col overflow-y-auto rounded-xl border border-line bg-pop p-1 shadow-pop">
           {slashItems.map((item, i) => (
             <button
               key={item.key}
@@ -717,7 +718,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           tabIndex={0}
           role="textbox"
           aria-readonly
-          aria-label="Diktat läuft"
+          aria-label={t('Dictation in progress')}
           aria-live="polite"
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -730,7 +731,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           {live.before}
           {live.interim && <span className="text-muted italic">{live.interim}</span>}
           {live.after}
-          {!live.before && !live.interim && !live.after && <span className="text-faint">Sprich jetzt …</span>}
+          {!live.before && !live.interim && !live.after && <span className="text-faint">{t('Speak now …')}</span>}
         </div>
       ) : (
       <textarea
@@ -784,7 +785,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
       )}
       <div className="flex items-center gap-1.5">
         {!noFiles && <MenuButton
-          label="Hinzufügen: Dateien, Bilder, Kontext"
+          label={t('Add: files, images, context')}
           items={plusItems}
           onOpenChange={(open) => open && loadPickConnectors()}
           placement="top-start"
@@ -799,8 +800,8 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           {dictation.active ? (
             <button
               key="dictation-stop"
-              aria-label="Diktat beenden"
-              title="Diktat beenden – der Text bleibt im Feld (Esc verwirft ihn)"
+              aria-label={t('Stop dictation')}
+              title={t('Stop dictation – the text stays in the field (Esc discards it)')}
               disabled={dictation.state.phase === 'stopping'}
               onClick={() => dictation.stop()}
               className={cx(
@@ -815,8 +816,8 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
             key="dictation-mic"
             // Fokus bleibt im Feld, damit das Diktat an der Cursor-Stelle landet
             onMouseDown={(e) => e.preventDefault()}
-            aria-label={dictation.listening ? 'Diktat beenden' : 'Diktieren'}
-            title={dictation.hint ?? (dictation.listening ? 'Diktat beenden' : 'Diktieren')}
+            aria-label={dictation.listening ? t('Stop dictation') : t('Dictate')}
+            title={dictation.hint ?? (dictation.listening ? t('Stop dictation') : t('Dictate'))}
             disabled={dictation.broken || disabled}
             onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
             className={cx(
@@ -829,8 +830,8 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           </button>
           )}
           <button
-            aria-label={showStop ? 'Stoppen' : 'Senden'}
-            title={showStop ? 'Stoppen' : 'Senden (Enter)'}
+            aria-label={showStop ? t('Stop') : t('Send')}
+            title={showStop ? t('Stop') : t('Send (Enter)')}
             disabled={!showStop && !canSend}
             onClick={() => (showStop ? onStop?.() : void send())}
             className={cx(
@@ -863,8 +864,8 @@ function ContextPicker({ projectId, onPick }: { projectId: string; onPick: (a: A
       alive = false
     }
   }, [projectId])
-  if (!items) return <div className="px-2.5 py-2 text-[13px] text-muted">Lade …</div>
-  if (!items.length) return <div className="px-2.5 py-2 text-[13px] text-muted">Noch keine Docs oder Memory im Projekt.</div>
+  if (!items) return <div className="px-2.5 py-2 text-[13px] text-muted">{t('Loading …', undefined, 'menu')}</div>
+  if (!items.length) return <div className="px-2.5 py-2 text-[13px] text-muted">{t('No docs or memory in the project yet.')}</div>
   return (
     <div className="flex max-h-[300px] flex-col overflow-y-auto">
       {items.map((it) => (
@@ -887,25 +888,25 @@ function DocTemplateRow({ projectId }: { projectId: string }) {
   const s = useStore()
   const project = s.projects.find((p) => p.id === projectId)
   if (!project) return null
-  const create = async (t: (typeof DOC_TEMPLATES)[number]) => {
-    const doc = await act('hub.docs.create', projectId, t.title)
+  const create = async (tpl: (typeof DOC_TEMPLATES)[number]) => {
+    const doc = await act('hub.docs.create', projectId, tpl.title)
     if (!doc) return
-    await act('hub.docs.save', doc.id, { content: t.content(project.name) })
-    toast.success(`Doc „${t.title}“ angelegt`)
+    await act('hub.docs.save', doc.id, { content: tpl.content(project.name) })
+    toast.success(t('Doc “{title}” created', { title: tpl.title }))
     s.openDoc(projectId, doc.id)
   }
   return (
-    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-xs whitespace-nowrap text-muted" aria-label="Vorlagen für Dokumente">
-      <span className="flex-none">Vorlage:</span>
-      {DOC_TEMPLATES.map((t) => (
+    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-xs whitespace-nowrap text-muted" aria-label={t('Templates for documents')}>
+      <span className="flex-none">{t('Template:')}</span>
+      {DOC_TEMPLATES.map((tpl) => (
         <button
-          key={t.title}
+          key={tpl.title}
           type="button"
-          title={t.description}
-          onClick={() => void create(t)}
+          title={tpl.description}
+          onClick={() => void create(tpl)}
           className="flex-none rounded-md border border-line px-2 py-[2px] text-text2 transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--c-accent)] focus-visible:outline-none"
         >
-          {t.title}
+          {tpl.title}
         </button>
       ))}
     </div>

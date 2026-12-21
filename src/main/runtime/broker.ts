@@ -21,6 +21,7 @@ import { StoreError } from './store-model'
 import { cleanHeaders, doFetch, entryFor, FETCH_LIMITS, FETCH_METHODS, FetchError, READ_METHODS, type FetchDeps, type FetchMethod } from './fetch'
 import { missingSecrets, vaultSource } from './secrets'
 import { allConsents, appendLog, cacheKey, getConsent, readCache, readWatched, recordWatched, revokeConsent, setConsent, writeCache } from './store'
+import { t } from '@shared/i18n'
 
 export const LIMITS = {
   callsPerMinute: 30,
@@ -373,18 +374,18 @@ const READONLY_OPS = new Set(['listTools', 'callTool', 'store.get', 'store.query
  */
 export async function remoteRuntimeCall(artifactId: string, version: number, raw: unknown, deps: RuntimeDeps = realDeps): Promise<RuntimeReply> {
   const req = cleanRequest(raw)
-  if (!req) return err('invalid_request', 'Anfrage ungültig')
-  if (!READONLY_OPS.has(req.op)) return err('not_granted', 'Auf dem iPhone nur lesend – Ändern geht am Mac')
+  if (!req) return err('invalid_request', t('Invalid request', undefined, 'runtime'))
+  if (!READONLY_OPS.has(req.op)) return err('not_granted', t('Read-only on the iPhone. Make changes on the Mac'))
   const c = versionCtx(artifactId, version)
-  if (!c) return err('no_manifest', 'Diese Seite hat keine erklärten Fähigkeiten')
+  if (!c) return err('no_manifest', t('This page has no declared capabilities'))
   if (req.op === 'callTool') {
     const entry = (c.manifest.capabilities.mcp?.servers ?? []).find((s) => s.server === req.server)
-    if (entry?.write?.includes(req.tool)) return err('write_not_allowed', 'Auf dem iPhone nur lesend – Ändern geht am Mac', req.server)
+    if (entry?.write?.includes(req.tool)) return err('write_not_allowed', t('Read-only on the iPhone. Make changes on the Mac'), req.server)
   }
-  if (req.op === 'fetch' && !(READ_METHODS as readonly string[]).includes(req.method)) return err('write_not_allowed', 'Auf dem iPhone nur lesend – Senden geht am Mac')
+  if (req.op === 'fetch' && !(READ_METHODS as readonly string[]).includes(req.method)) return err('write_not_allowed', t('Read-only on the iPhone. Send from the Mac'))
   // 'watch' nur am Mac merken (das Auffrischen gehört zur Zustimmung dort)
   const r = await runtimeCall(artifactId, version, req.op === 'callTool' && req.cache === 'watch' ? { ...req, cache: 'fresh' } : req, deps)
-  if (!r.ok && r.code === 'consent_required') return { ...r, message: 'Öffne die Seite einmal am Mac und stimme dort zu' }
+  if (!r.ok && r.code === 'consent_required') return { ...r, message: t('Open the page once on the Mac and give your consent there') }
   return r
 }
 
@@ -399,12 +400,12 @@ export function setRuntimeRefresh(artifactId: string, version: number, everyMin:
   const c = versionCtx(artifactId, version)
   if (!c) return null
   const { consent } = consentFor(c)
-  if (!consent?.allow) throw new Error('Erst den Live-Daten zustimmen')
+  if (!consent?.allow) throw new Error(t('Allow the live data first'))
   const { refresh: _old, ...rest } = consent
   if (everyMin === null) setConsent(artifactId, c.checksum, rest)
   else {
     if (!Number.isInteger(everyMin) || everyMin < REFRESH_MIN_MINUTES || everyMin > REFRESH_MAX_MINUTES)
-      throw new Error(`Intervall zwischen ${REFRESH_MIN_MINUTES} Minuten und 24 Stunden`)
+      throw new Error(t('Interval between {min} minutes and 24 hours', { min: REFRESH_MIN_MINUTES }))
     setConsent(artifactId, c.checksum, { ...rest, refresh: { everyMin } })
     lastRefresh.set(artifactId, now)
   }
@@ -453,9 +454,9 @@ export function resetRefreshState(): void {
 
 export async function runtimeCall(artifactId: string, version: number, rawReq: unknown, deps: RuntimeDeps = realDeps): Promise<RuntimeReply> {
   const req = cleanRequest(rawReq)
-  if (!req) return err('invalid_request', 'Anfrage ungültig (Server, Werkzeug und Eingabe als Objekt angeben; Eingabe höchstens 64 KB)')
+  if (!req) return err('invalid_request', t('Invalid request (pass server, tool and input as an object; input at most 64 KB)'))
   const c = versionCtx(artifactId, version)
-  if (!c) return err('no_manifest', 'Diese Seite hat keine erklärten Fähigkeiten')
+  if (!c) return err('no_manifest', t('This page has no declared capabilities'))
   if (req.op.startsWith('store.') || req.op === 'download') return pageOp(c, req, deps)
   if (req.op.startsWith('room.')) return roomOp(c, req as RoomRequest, deps)
   if (req.op === 'ask' || req.op === 'ask.cancel' || req.op === 'ask.limits') return askOp(c, req as AskRequest, deps)
@@ -464,12 +465,12 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   const { consent } = consentFor(c)
 
   if (req.op === 'listTools') {
-    if (!consent) return err('consent_required', 'Zustimmung fehlt')
-    if (!consent.allow) return err('consent_denied', 'Der Zugriff wurde abgelehnt')
+    if (!consent) return err('consent_required', t('Consent missing'))
+    if (!consent.allow) return err('consent_denied', t('Access was denied'))
     // zählt mit: baut Verbindungen auf (bei stdio ein Prozess)
-    if (overLimit(artifactId, deps.now())) return err('rate_limited', `Zu viele Aufrufe (höchstens ${LIMITS.callsPerMinute} pro Minute)`)
+    if (overLimit(artifactId, deps.now())) return err('rate_limited', t('Too many calls (at most {count} per minute)', { count: LIMITS.callsPerMinute }))
     const pick = req.server ? servers.filter((s) => s.server === req.server) : servers
-    if (req.server && !pick.length) return err('not_declared', `„${req.server}“ ist im Manifest nicht erklärt`, req.server)
+    if (req.server && !pick.length) return err('not_declared', t('“{name}” isn’t declared in the manifest', { name: req.server }), req.server)
     const out = []
     for (const s of pick) {
       const conn = resolveConnector(s, c.projectId)
@@ -487,7 +488,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
     return { ok: true, result: out }
   }
 
-  if (req.op !== 'callTool') return err('invalid_request', 'Unbekannte Anfrage')
+  if (req.op !== 'callTool') return err('invalid_request', t('Unknown request'))
   const { server, tool } = req
   const input = req.input ?? {}
   const started = deps.now()
@@ -499,28 +500,28 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   }
 
   const entry = servers.find((s) => s.server === server)
-  if (!entry) return fail('not_declared', `„${server}“ ist im Manifest nicht erklärt`)
+  if (!entry) return fail('not_declared', t('“{name}” isn’t declared in the manifest', { name: server }))
   const declaredWrite = entry.write?.includes(tool) ?? false
-  if (!declaredWrite && !entry.tools.includes(tool)) return fail('not_declared', `„${tool}“ von „${server}“ ist im Manifest nicht erklärt`)
-  if (!consent) return err('consent_required', 'Zustimmung fehlt', server)
-  if (!consent.allow) return fail('consent_denied', 'Der Zugriff wurde abgelehnt')
-  if (!consent.tools.includes(`${server}/${tool}`)) return fail('consent_denied', `„${tool}“ wurde bei der Zustimmung abgewählt`)
+  if (!declaredWrite && !entry.tools.includes(tool)) return fail('not_declared', t('“{tool}” from “{server}” isn’t declared in the manifest', { tool, server }))
+  if (!consent) return err('consent_required', t('Consent missing'), server)
+  if (!consent.allow) return fail('consent_denied', t('Access was denied'))
+  if (!consent.tools.includes(`${server}/${tool}`)) return fail('consent_denied', t('“{tool}” was deselected when consenting', { tool }))
 
   const conn = resolveConnector(entry, c.projectId)
   if (!conn) {
     if (connectorInactive(entry)) {
       log('server_not_connected')
-      return { ok: false, code: 'server_not_connected', message: `„${server}“ ist in diesem Projekt nicht eingeschaltet`, server, inactive: true }
+      return { ok: false, code: 'server_not_connected', message: t('“{server}” isn’t turned on in this project', { server }), server, inactive: true }
     }
-    return fail('server_not_connected', `„${server}“ ist in diesem Projekt nicht verbunden`)
+    return fail('server_not_connected', t('“{server}” isn’t connected in this project', { server }))
   }
   // Org-Richtlinie „Artefakt-Connectors“ (sync/artifact-policy.ts): nur lesend und/oder nur bestimmte Hosts
   const org = artifactPolicyFor(getRepo(), c.projectId)
-  if (org?.hosts && !hostAllowed(org.hosts, hostOf(conn.url))) return fail('blocked', `Die Organisation erlaubt „${conn.name}“ in Live-Seiten nicht`)
-  if (declaredWrite && !orgAllowsWrite(org)) return fail('write_not_allowed', 'Die Organisation erlaubt Live-Seiten nur das Lesen')
+  if (org?.hosts && !hostAllowed(org.hosts, hostOf(conn.url))) return fail('blocked', t('Your organization doesn’t allow “{name}” in live pages', { name: conn.name }))
+  if (declaredWrite && !orgAllowsWrite(org)) return fail('write_not_allowed', t('Your organization only allows live pages to read'))
   const perms = effectivePermissions(c.projectId)
   if (connectorPolicy({ allowTools: perms.allowTools, denyTools: perms.denyTools }, conn.name, tool).policy === 'deny' || connectorDisabledTools(conn.id).includes(tool))
-    return fail('blocked', `„${tool}“ von „${conn.name}“ ist für dieses Projekt gesperrt`)
+    return fail('blocked', t('“{tool}” from “{server}” is blocked for this project', { tool, server: conn.name }))
 
   // Antworten gehören zum Connector, nicht zum Namen im Manifest
   const key = cacheKey(conn.id, tool, input)
@@ -528,7 +529,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
     const hit = readCache(artifactId, key, deps.now())
     return hit ? { ok: true, result: hit.result, cachedAt: hit.at } : { ok: true, result: null }
   }
-  if (overLimit(artifactId, deps.now())) return fail('rate_limited', `Zu viele Aufrufe (höchstens ${LIMITS.callsPerMinute} pro Minute)`)
+  if (overLimit(artifactId, deps.now())) return fail('rate_limited', t('Too many calls (at most {count} per minute)', { count: LIMITS.callsPerMinute }))
 
   let live: RemoteTool[]
   try {
@@ -536,23 +537,23 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   } catch (e) {
     return fail('unavailable', (e as Error).message)
   }
-  const t = live.find((x) => x.name === tool)
-  if (!t) return fail('tool_error', `„${conn.name}“ hat kein Werkzeug „${tool}“`)
+  const liveTool = live.find((x) => x.name === tool)
+  if (!liveTool) return fail('tool_error', t('“{server}” has no tool “{tool}”', { server: conn.name, tool }))
   // Ohne ausdrückliches readOnlyHint gilt ein Werkzeug als schreibend (MCP-Vorgabe). Unter `tools` (lesend, beim Zustimmen
   // vorausgewählt) bleibt es abgelehnt – ändernde Werkzeuge gehören unter `write`, dort fragt jeder Aufruf nach
-  if (!declaredWrite && !t.readOnly) return fail('write_not_allowed', `„${tool}“ ist nicht als lesend gekennzeichnet – ändernde Werkzeuge gehören unter „write“`)
+  if (!declaredWrite && !liveTool.readOnly) return fail('write_not_allowed', t('“{tool}” isn’t marked as read-only. Tools that change data belong under “write”', { tool }))
   if (declaredWrite) {
     if (req.cache === 'only') return { ok: true, result: null }
     const k = `${server}/${tool}`
     if (!writesWithoutAsking(c, consent, k) && !takeWriteGrant(artifactId, c.checksum, server, tool, input, deps.now()))
-      return err('confirm_required', `„${tool}“ ändert Daten in „${conn.name}“ – bitte bestätigen`, server)
+      return err('confirm_required', t('“{tool}” changes data in “{server}”. Please confirm', { tool, server: conn.name }), server)
   }
 
   let raw: unknown
   try {
     raw = await deps.callTool(conn.id, c.projectId, tool, input, LIMITS.timeoutMs)
   } catch (e) {
-    if (e instanceof TimeoutError) return fail('timeout', `Keine Antwort von „${conn.name}“ nach ${LIMITS.timeoutMs / 1000} s`)
+    if (e instanceof TimeoutError) return fail('timeout', t('No answer from “{server}” after {seconds} s', { server: conn.name, seconds: LIMITS.timeoutMs / 1000 }))
     return fail('unavailable', (e as Error).message)
   }
   const r = (raw ?? {}) as { content?: unknown; structuredContent?: unknown; isError?: unknown }
@@ -563,7 +564,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   }
   const text = JSON.stringify(result)
   const bytes = Buffer.byteLength(text)
-  if (bytes > LIMITS.maxResultBytes) return fail('too_large', `Antwort ist zu groß (${Math.round(bytes / 1024)} KB, höchstens ${LIMITS.maxResultBytes / 1024} KB)`)
+  if (bytes > LIMITS.maxResultBytes) return fail('too_large', t('Answer is too large ({size} KB, at most {max} KB)', { size: Math.round(bytes / 1024), max: LIMITS.maxResultBytes / 1024 }))
   if (result.isError) {
     log('tool_error', bytes)
     return { ok: true, result }
@@ -586,12 +587,12 @@ type FetchRequest = Extract<RuntimeRequest, { op: 'fetch' }>
  */
 async function fetchOp(c: VersionCtx, req: FetchRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
   const entries = c.manifest.capabilities.fetch?.allow
-  if (!entries) return err('not_declared', 'Netzzugang ist im Manifest nicht erklärt')
+  if (!entries) return err('not_declared', t('Network access isn’t declared in the manifest'))
   let url: URL
   try {
     url = new URL(req.url)
   } catch {
-    return err('invalid_request', 'Ungültige Adresse')
+    return err('invalid_request', t('Invalid address'))
   }
   const host = url.hostname.toLowerCase()
   const method = req.method as FetchMethod
@@ -605,28 +606,28 @@ async function fetchOp(c: VersionCtx, req: FetchRequest, deps: RuntimeDeps): Pro
   const write = !READ_METHODS.includes(method)
   // erst die Liste: nicht erklärte Adresse oder Methode fragt nie nach Zustimmung oder Bestätigung
   const entry = entryFor(entries, url)
-  if (!entry) return fail('not_declared', `„${host}${url.pathname}“ ist im Manifest nicht erklärt`)
-  if (!(entry.methods ?? ['GET']).includes(method)) return fail('not_declared', `${method} ist für diese Adresse im Manifest nicht erklärt`)
+  if (!entry) return fail('not_declared', t('“{name}” isn’t declared in the manifest', { name: `${host}${url.pathname}` }))
+  if (!(entry.methods ?? ['GET']).includes(method)) return fail('not_declared', t('{method} isn’t declared for this address in the manifest', { method }))
   const { consent } = consentFor(c)
-  if (!consent) return err('consent_required', 'Zustimmung fehlt')
-  if (!consent.allow || !consent.hosts?.includes(host)) return fail('consent_denied', `Zugriff auf „${host}“ wurde nicht erlaubt`)
+  if (!consent) return err('consent_required', t('Consent missing'))
+  if (!consent.allow || !consent.hosts?.includes(host)) return fail('consent_denied', t('Access to “{host}” wasn’t allowed', { host }))
   const org = artifactPolicyFor(getRepo(), c.projectId)
-  if (org?.hosts && !hostAllowed(org.hosts, host)) return fail('blocked', `Die Organisation erlaubt „${host}“ in Live-Seiten nicht`)
-  if (write && !orgAllowsWrite(org)) return fail('write_not_allowed', 'Die Organisation erlaubt Live-Seiten nur das Lesen')
-  if (overLimit(c.artifactId, deps.now())) return fail('rate_limited', `Zu viele Aufrufe (höchstens ${LIMITS.callsPerMinute} pro Minute)`)
+  if (org?.hosts && !hostAllowed(org.hosts, host)) return fail('blocked', t('Your organization doesn’t allow “{name}” in live pages', { name: host }))
+  if (write && !orgAllowsWrite(org)) return fail('write_not_allowed', t('Your organization only allows live pages to read'))
+  if (overLimit(c.artifactId, deps.now())) return fail('rate_limited', t('Too many calls (at most {count} per minute)', { count: LIMITS.callsPerMinute }))
   if (write) {
     // wie schreibende Werkzeuge: jeder Aufruf mit Vorschau (Adresse und Körper, Platzhalter statt Werten)
     const tool = `${method} ${host}`
     // mit Query: „?id=5“ und „?id=*“ sind verschiedene Freigaben
     const input = { Adresse: `${url.origin}${url.pathname}${url.search}`, ...(req.body !== undefined ? { Inhalt: req.body } : {}) }
     if (!writesWithoutAsking(c, consent, `fetch/${tool}`) && !takeWriteGrant(c.artifactId, c.checksum, 'fetch', tool, input, deps.now())) {
-      return { ok: false, code: 'confirm_required', message: `${method} an „${host}“ ändert womöglich Daten – bitte bestätigen`, server: 'fetch', confirm: { server: 'fetch', tool, input } }
+      return { ok: false, code: 'confirm_required', message: t('{method} to “{host}” may change data. Please confirm', { method, host }), server: 'fetch', confirm: { server: 'fetch', tool, input } }
     }
   }
   try {
     // Zustimmung und Org-Hosts gelten für jede Station, auch nach Weiterleitungen
     const hostCheck = (h: string): string | null =>
-      !consent.hosts?.includes(h) ? `Zugriff auf „${h}“ wurde nicht erlaubt` : org?.hosts && !hostAllowed(org.hosts, h) ? `Die Organisation erlaubt „${h}“ in Live-Seiten nicht` : null
+      !consent.hosts?.includes(h) ? t('Access to “{host}” wasn’t allowed', { host: h }) : org?.hosts && !hostAllowed(org.hosts, h) ? t('Your organization doesn’t allow “{name}” in live pages', { name: h }) : null
     const r = await doFetch(entries, { url: req.url, method, headers: req.headers ?? {}, ...(req.body !== undefined ? { body: req.body } : {}) }, vaultSource(), deps.fetch, hostCheck)
     log(r.status >= 400 ? 'tool_error' : write ? 'write' : 'ok', Buffer.byteLength(r.body))
     return { ok: true, result: r }
@@ -641,14 +642,14 @@ const downloads = new Map<string, number[]>()
 /** Speicher und Dateien: keine Zustimmung nötig (Daten der Seite selbst; Speichern nur über den Dialog), aber erklärt. */
 async function pageOp(c: VersionCtx, req: RuntimeRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
   if (req.op === 'download') {
-    if (!c.manifest.capabilities.downloads) return err('not_declared', 'Dateien speichern ist im Manifest nicht erklärt')
+    if (!c.manifest.capabilities.downloads) return err('not_declared', t('Saving files isn’t declared in the manifest'))
     const name = safeDownloadName(req.filename)
-    if (!name) return err('invalid_request', `Dateiname nicht erlaubt (erlaubte Endungen: ${DOWNLOAD_EXTENSIONS.join(', ')})`)
+    if (!name) return err('invalid_request', t('File name not allowed (allowed extensions: {extensions})', { extensions: DOWNLOAD_EXTENSIONS.join(', ') }))
     const data = typeof req.data === 'string' ? Buffer.from(req.data, 'utf8') : Buffer.from(req.data.buffer, req.data.byteOffset, req.data.byteLength)
-    if (data.byteLength > LIMITS.maxDownloadBytes) return err('too_large', `Datei zu groß (höchstens ${LIMITS.maxDownloadBytes / 1024 / 1024} MB)`)
+    if (data.byteLength > LIMITS.maxDownloadBytes) return err('too_large', t('File too large (at most {max} MB)', { max: LIMITS.maxDownloadBytes / 1024 / 1024 }))
     const now = deps.now()
     const recent = (downloads.get(c.artifactId) ?? []).filter((t) => now - t < 60_000)
-    if (recent.length >= LIMITS.downloadsPerMinute) return err('rate_limited', `Zu viele Dateien (höchstens ${LIMITS.downloadsPerMinute} pro Minute)`)
+    if (recent.length >= LIMITS.downloadsPerMinute) return err('rate_limited', t('Too many files (at most {count} per minute)', { count: LIMITS.downloadsPerMinute }))
     recent.push(now)
     downloads.set(c.artifactId, recent)
     const saved = await (deps.saveFile ?? realDeps.saveFile!)(name, data)
@@ -656,7 +657,7 @@ async function pageOp(c: VersionCtx, req: RuntimeRequest, deps: RuntimeDeps): Pr
     // Den Speicherort erfährt die Seite nicht
     return { ok: true, result: { saved: !!saved } }
   }
-  if (!c.manifest.capabilities.store) return err('not_declared', 'Speicher ist im Manifest nicht erklärt')
+  if (!c.manifest.capabilities.store) return err('not_declared', t('Storage isn’t declared in the manifest'))
   const sc: StoreCtx = { artifactId: c.artifactId, projectId: c.projectId, rules: c.manifest.capabilities.store.rules }
   try {
     switch (req.op) {
@@ -671,7 +672,7 @@ async function pageOp(c: VersionCtx, req: RuntimeRequest, deps: RuntimeDeps): Pr
       case 'store.delete':
         return { ok: true, result: storeDelete(sc, req.path, deps.now()) }
       default:
-        return err('invalid_request', 'Unbekannte Anfrage')
+        return err('invalid_request', t('Unknown request'))
     }
   } catch (e) {
     if (e instanceof StoreError) return err(e.code, e.message)
@@ -687,7 +688,7 @@ const pushTo = (instance: string) => (push: RuntimePush) => emitUi({ type: 'arti
 /** Raum: wer die Seite sieht, ist dabei (Anwesenheit); Ereignisse senden nur Bearbeitende (Themen laut Manifest) */
 function roomOp(c: VersionCtx, req: RoomRequest, deps: RuntimeDeps): RuntimeReply {
   const cap = c.manifest.capabilities.room
-  if (!cap) return err('not_declared', 'Räume sind im Manifest nicht erklärt')
+  if (!cap) return err('not_declared', t('Rooms aren’t declared in the manifest'))
   const a = { projectId: c.projectId, artifactId: c.artifactId, room: req.room }
   try {
     if (req.op === 'room.join') {
@@ -705,7 +706,7 @@ function roomOp(c: VersionCtx, req: RoomRequest, deps: RuntimeDeps): RuntimeRepl
 
 /** Kurze Antwort: eigene Zustimmung (Häkchen „Antworten erzeugen“), Grenzen in ask.ts */
 async function askOp(c: VersionCtx, req: AskRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
-  if (!c.manifest.capabilities.ask) return err('not_declared', 'Antworten sind im Manifest nicht erklärt')
+  if (!c.manifest.capabilities.ask) return err('not_declared', t('Answers aren’t declared in the manifest'))
   if (req.op === 'ask.limits') {
     const a = askAvailability(c.projectId)
     return { ok: true, result: { available: !!a.harness, images: false, webSearch: false, maxInputChars: ASK_LIMITS.inputChars, maxOutputChars: ASK_LIMITS.outputChars } }
@@ -715,10 +716,10 @@ async function askOp(c: VersionCtx, req: AskRequest, deps: RuntimeDeps): Promise
     return { ok: true, result: null }
   }
   const avail = askAvailability(c.projectId)
-  if (!avail.harness) return err('not_granted', avail.reason ?? 'Nicht verfügbar')
+  if (!avail.harness) return err('not_granted', avail.reason ?? t('Not available'))
   const { consent } = consentFor(c)
-  if (!consent) return err('consent_required', 'Zustimmung fehlt')
-  if (!consent.allow || !consent.ask) return err('not_granted', 'Antworten für diese Seite wurden nicht erlaubt')
+  if (!consent) return err('consent_required', t('Consent missing'))
+  if (!consent.allow || !consent.ask) return err('not_granted', t('Answers weren’t allowed for this page'))
   const started = deps.now()
   const r = await runAsk(
     { artifactId: c.artifactId, projectId: c.projectId, key: `${req.instance}:${req.askId}`, askId: req.askId, messages: req.messages, system: req.system, now: started },

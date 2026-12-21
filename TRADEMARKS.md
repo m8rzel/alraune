@@ -1,33 +1,32 @@
-# Marken
+# Trademarks
 
-Der Quellcode von Alraune steht unter offenen Lizenzen (siehe `LICENSE` und `server/LICENSE`).
-Diese Lizenzen erlauben die Nutzung, Änderung und Weitergabe des **Codes**. Sie gewähren
-**keine Rechte an Namen und Zeichen**.
+Alraune's source code is published under open licenses (see `LICENSE` and `server/LICENSE`).
+These licenses permit using, modifying and distributing the **code**. They do **not** grant
+**any rights to names and logos**.
 
-## Name und Zeichen von Alraune
+## Alraune's name and logo
 
-„Alraune“, „Alraune Cloud“ und das Zeichen K1 (der Knoten aus drei Schlaufen, `build/brand/`)
-kennzeichnen das Original-Projekt und den gehosteten Dienst.
+"Alraune", "Alraune Cloud" and the K1 mark (the knot of three loops, `build/brand/`)
+identify the original project and the hosted service.
 
-Erlaubt ist ohne Rückfrage:
+Allowed without asking:
 
-- über Alraune zu schreiben, es zu empfehlen oder zu vergleichen,
-- darauf hinzuweisen, dass eine eigene Software auf Alraune beruht („basiert auf Alraune“),
-- Alraune unverändert für dich oder dein Team selbst zu betreiben.
+- writing about Alraune, recommending it or comparing it,
+- stating that your own software is based on Alraune ("based on Alraune"),
+- running an unmodified Alraune yourself, for you or your team.
 
-Bitte nicht ohne Absprache:
+Please not without prior agreement:
 
-- eine veränderte Fassung (Fork) oder einen eigenen gehosteten Dienst „Alraune“ oder ähnlich
-  zu nennen oder mit dem Zeichen K1 zu versehen. Forks bekommen bitte einen eigenen Namen und
-  ein eigenes Symbol (Name in `package.json`, `electron-builder.yml`, `mobile/app.json`,
-  Symbole unter `build/`),
-- den Eindruck zu erwecken, dein Angebot sei offiziell, geprüft oder unterstützt.
+- naming a modified version (fork) or your own hosted service "Alraune" or something similar,
+  or using the K1 mark for it. Please give forks their own name and their own icon (name in
+  `package.json`, `electron-builder.yml`, `mobile/app.json`, icons under `build/`),
+- giving the impression that your offering is official, reviewed or endorsed.
 
-## Marken Dritter
+## Third-party trademarks
 
-Alraune bindet Werkzeuge anderer Anbieter an und zeigt dafür deren Namen und Logos, damit man
-erkennt, welches Werkzeug läuft. Dazu gehören unter anderem Claude und Claude Code (Anthropic),
-Codex und ChatGPT (OpenAI), Gemini (Google), Grok (xAI), OpenCode, Ollama, OpenRouter, GitHub,
-Docker und Tailscale. Diese Marken gehören ihren Inhabern. Alraune ist ein unabhängiges Projekt
-und steht in keiner Verbindung zu diesen Unternehmen; es wird von ihnen weder unterstützt noch
-geprüft. Herkunft der Symbole: `docs/MARKEN.md`.
+Alraune integrates tools from other vendors and shows their names and logos so you can
+tell which tool is running. These include, among others, Claude and Claude Code (Anthropic),
+Codex and ChatGPT (OpenAI), Gemini (Google), Grok (xAI), OpenCode, Ollama, OpenRouter, GitHub,
+Docker and Tailscale. These trademarks belong to their owners. Alraune is an independent project
+and is not affiliated with these companies; it is neither endorsed nor reviewed by them.
+Origin of the icons: `docs/BRANDING.md`.

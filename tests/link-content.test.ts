@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { newKey, b64, openLink, sealLink, type LinkSnapshot } from '@protocol'
 import { designFilesFor, writeDesignFiles } from '../src/main/hub/design'
 import {
-  IMAGE_PLACEHOLDER, LINK_IMAGE_MAX_BYTES, LINK_IMAGES_TOTAL_BYTES, LINK_SNAPSHOT_MAX_BYTES, inlineBoardImages, linkTargetOptions, newImageBudget
+  imagePlaceholder, LINK_IMAGE_MAX_BYTES, LINK_IMAGES_TOTAL_BYTES, LINK_SNAPSHOT_MAX_BYTES, inlineBoardImages, linkTargetOptions, newImageBudget
 } from '../src/main/sync/link-content'
 import { LINK_AUTHOR, importSnapshot } from '../src/main/sync/link-import'
 import { buildSnapshot, toTarget } from '../src/main/sync/links'
@@ -63,7 +63,7 @@ describe('Momentaufnahme mit Docs und Designs', () => {
     expect(d.boards.map((b) => [b.id, b.name, b.width, b.height])).toEqual([['start', 'Start', 800, 600], ['login', 'Login', 800, 600]])
     const out = d.boards[0].html
     expect(out).toContain('src="data:image/png;base64,')
-    expect(out).toContain(`src='${IMAGE_PLACEHOLDER}'`)
+    expect(out).toContain(`src='${imagePlaceholder()}'`)
     expect(out).toContain('src="https://example.invalid/x.png"')
     expect(out).toMatch(/url\("data:image\/png;base64,/)
     expect(out).toContain('src="app.js"')
@@ -104,7 +104,7 @@ describe('Bilder einbetten: Grenzen', () => {
     const budget = newImageBudget()
     const r = inlineBoardImages('<img src="gross.png"><img src="ok.png">', boards, root, budget)
     expect(r.omitted).toBe(1)
-    expect(r.html).toContain(`src="${IMAGE_PLACEHOLDER}"`)
+    expect(r.html).toContain(`src="${imagePlaceholder()}"`)
     expect(r.html).toContain('src="data:image/png;base64,')
     expect(budget.left).toBe(LINK_IMAGES_TOTAL_BYTES - LINK_IMAGE_MAX_BYTES)
     // Budget aufgebraucht: weitere Bilder nur noch als Platzhalter

@@ -37,7 +37,7 @@ async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     const expected = err instanceof BrowserToolError || err instanceof ToolError || err instanceof NotBuiltError || err instanceof AppControlDenied
-    if (!expected) console.error('[browser] Werkzeugfehler:', err)
+    if (!expected) console.error('[browser] Tool error:', err)
     return fail(msg)
   }
 }
@@ -45,14 +45,14 @@ async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<
 export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolScope): void {
   if (!scope.projectId) return
   const s = { projectId: scope.projectId, threadId: scope.threadId }
-  const ref = z.string().min(1).describe('ref eines Elements aus browser_snapshot, z. B. "e12"')
+  const ref = z.string().min(1).describe('ref of an element from browser_snapshot, e.g. "e12"')
 
   server.registerTool(
     BROWSER_TOOL_NAMES.open,
     {
       description:
-        'Öffnet eine Adresse im eingebauten Browser-Fenster der App (eigenes Fenster je Thread, der Nutzer sieht es). Vor der ersten Nutzung einer Website fragt die App den Nutzer – der Aufruf wartet auf seine Antwort. Danach browser_snapshot nutzen.',
-      inputSchema: { url: z.string().min(1).describe('http(s)-Adresse; "example.com" wird zu https://example.com') }
+        'Opens an address in the app\'s built-in browser window (one window per thread; the user sees it). Before a website is used for the first time, the app asks the user and the call waits for the answer. Use browser_snapshot afterwards.',
+      inputSchema: { url: z.string().min(1).describe('http(s) address; "example.com" becomes https://example.com') }
     },
     async ({ url }, extra) => run(async () => text(await browserOpen(s, url, extra.signal)))
   )
@@ -60,7 +60,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
   server.registerTool(
     BROWSER_TOOL_NAMES.snapshot,
     {
-      description: 'Liest die aktuelle Seite: sichtbarer Text und Liste der Bedienelemente mit refs (für browser_click / browser_type). Nach jeder Navigation neu aufrufen.',
+      description: 'Reads the current page: visible text and a list of controls with refs (for browser_click / browser_type). Call it again after every navigation.',
       inputSchema: {}
     },
     async () => run(async () => text(await browserSnapshot(s)))
@@ -69,7 +69,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
   server.registerTool(
     BROWSER_TOOL_NAMES.click,
     {
-      description: 'Klickt ein Element (ref aus browser_snapshot). Formular-Absenden braucht eine Extra-Bestätigung des Nutzers; der Aufruf wartet darauf.',
+      description: 'Clicks an element (ref from browser_snapshot). Submitting a form needs an extra confirmation from the user; the call waits for it.',
       inputSchema: { ref }
     },
     async ({ ref: r }, extra) => run(async () => text(await browserClick(s, r, extra.signal)))
@@ -79,11 +79,11 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
     BROWSER_TOOL_NAMES.type,
     {
       description:
-        'Tippt Text in ein Eingabefeld (ref aus browser_snapshot); bei Auswahllisten wird die passende Option gewählt. In Passwort- und Zahlungsfelder wird nie getippt. Anmeldeformulare und submit=true brauchen eine Extra-Bestätigung des Nutzers.',
+        'Types text into an input field (ref from browser_snapshot); for select lists the matching option is chosen. Never types into password or payment fields. Sign-in forms and submit=true need an extra confirmation from the user.',
       inputSchema: {
         ref,
-        text: z.string().describe('Einzugebender Text; ersetzt den bisherigen Inhalt'),
-        submit: z.boolean().optional().describe('Danach Enter drücken (sendet meist das Formular ab)')
+        text: z.string().describe('Text to enter; replaces the current content'),
+        submit: z.boolean().optional().describe('Press Enter afterwards (usually submits the form)')
       }
     },
     async ({ ref: r, text: t, submit }, extra) => run(async () => text(await browserType(s, r, t, { submit: !!submit }, extra.signal)))
@@ -91,7 +91,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
 
   server.registerTool(
     BROWSER_TOOL_NAMES.screenshot,
-    { description: 'Bildschirmfoto des sichtbaren Seitenbereichs (PNG, höchstens 1024 px breit).', inputSchema: {} },
+    { description: 'Screenshot of the visible part of the page (PNG, at most 1024 px wide).', inputSchema: {} },
     async () =>
       run(async () => {
         const r = await browserScreenshot(s)
@@ -101,13 +101,13 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
 
   server.registerTool(
     BROWSER_TOOL_NAMES.back,
-    { description: 'Eine Seite zurück im Verlauf des Browser-Fensters.', inputSchema: {} },
+    { description: 'Goes back one page in the browser window\'s history.', inputSchema: {} },
     async () => run(async () => text(await browserBack(s)))
   )
 
   server.registerTool(
     BROWSER_TOOL_NAMES.close,
-    { description: 'Schließt das Browser-Fenster dieses Threads. Einmal-Erlaubnisse für Websites verfallen damit.', inputSchema: {} },
+    { description: 'Closes this thread\'s browser window. One-time website permissions expire with it.', inputSchema: {} },
     async () => run(() => text(browserClose(s)))
   )
 
@@ -115,7 +115,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
     BROWSER_TOOL_NAMES.appControlStatus,
     {
       description:
-        'Sagt, ob die App-Steuerung per macOS-Bedienungshilfen bereit ist und was fehlt. Fordert keine Berechtigung an und ändert keine Einstellungen. Die Aktionen sind app_list, app_focus, app_ui_tree, app_click, app_type.',
+        'Tells whether app control via macOS Accessibility is ready and what is missing. Does not request any permission and does not change settings. The actions are app_list, app_focus, app_ui_tree, app_click, app_type.',
       inputSchema: {}
     },
     async () =>
