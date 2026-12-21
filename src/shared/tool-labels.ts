@@ -54,7 +54,7 @@ const OWN: Record<string, string> = {
   design_set_board: 'Board ändern', design_comments: 'Kommentare lesen', design_reply_comment: 'Kommentar beantworten',
   design_resolve_comment: 'Kommentar erledigen', whiteboard_create: 'Whiteboard anlegen', whiteboard_edit: 'Whiteboard ändern',
   whiteboard_read: 'Whiteboard lesen', memory_read: 'Gedächtnis lesen', memory_write: 'Gedächtnis speichern', message_react: 'Reagieren', message_unreact: 'Reaktion zurücknehmen',
-  thread_start: 'Thread starten', thread_message: 'An Thread schreiben', thread_list: 'Threads auflisten', thread_stop: 'Thread anhalten', thread_resume: 'Thread fortsetzen', thread_rename: 'Thread umbenennen', message_coordinator: 'An Koordinator schreiben', handoff_start: 'Gerätewechsel',
+  thread_start: 'Thread starten', thread_message: 'An Thread schreiben', thread_list: 'Threads auflisten', thread_stop: 'Thread anhalten', thread_resume: 'Thread fortsetzen', thread_rename: 'Thread umbenennen', message_coordinator: 'An Koordinator schreiben', handoff_start: 'Gerätewechsel', schedule_create: 'Aufgabe planen', schedule_list: 'Geplante Aufgaben ansehen', schedule_delete: 'Geplante Aufgabe löschen',
   routing_resolve: 'Routing wählen', routing_suggest: 'Routing vorschlagen', routing_rule_save: 'Routing-Regel speichern',
   routing_feedback: 'Routing-Rückmeldung', permission_request: 'Freigabe anfragen', browser_open: 'Webseite öffnen',
   browser_click: 'Im Browser klicken', browser_type: 'Im Browser tippen', browser_snapshot: 'Webseite lesen', browser_screenshot: 'Bildschirmfoto',

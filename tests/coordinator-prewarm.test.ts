@@ -93,6 +93,6 @@ describe('Koordinator vorwärmen', () => {
     const cold = buildClaudeCoordinatorArgs(base)
     const i = warm.indexOf('--input-format')
     expect([...warm.slice(0, i), ...warm.slice(i + 2)]).toEqual(cold)
-    expect(warm).toEqual(expect.arrayContaining(['--permission-mode', 'default', '--disallowedTools', 'Bash,Edit,Write,MultiEdit,NotebookEdit']))
+    expect(warm).toEqual(expect.arrayContaining(['--permission-mode', 'default', '--disallowedTools', 'Bash,Edit,Write,MultiEdit,NotebookEdit,CronCreate,CronDelete,CronList,ScheduleWakeup']))
   })
 })

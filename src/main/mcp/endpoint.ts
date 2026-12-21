@@ -48,6 +48,10 @@ export const MCP_TOOL_NAMES = {
   appUiTree: 'app_ui_tree',
   appClick: 'app_click',
   appType: 'app_type',
+  /** Geplante Aufgaben im Planer von Alraune (src/main/hub/schedule-tools.ts). */
+  scheduleCreate: 'schedule_create',
+  scheduleList: 'schedule_list',
+  scheduleDelete: 'schedule_delete',
   /** Für claude --permission-prompt-tool mcp__leitstand__permission_request */
   permissionRequest: 'permission_request'
 } as const
@@ -69,6 +73,8 @@ export const MCP_UPFRONT_TOOLS: ReadonlySet<string> = new Set([
   'design_set_board',
   'whiteboard_create',
   'result_attach',
+  // Sofort sichtbar, damit „alle 10 Minuten …“ hier landet und nicht im CronCreate der Harness
+  'schedule_create',
   'thread_start',
   'thread_message',
   'thread_list'
@@ -76,6 +82,12 @@ export const MCP_UPFRONT_TOOLS: ReadonlySet<string> = new Set([
 
 /** _meta, mit dem ein Werkzeug in Claude Code ohne ToolSearch geladen wird (andere Clients ignorieren den Schlüssel). */
 export const UPFRONT_META = { 'anthropic/alwaysLoad': true } as const
+
+/**
+ * Zeitplan-Werkzeuge von Claude Code selbst, die mit Leitstand-MCP gesperrt sind: ihre Zeitpläne laufen nur, solange der
+ * Prozess lebt, und tauchen in Alraune nirgends auf. Stattdessen schedule_create (Planer, Bibliothek › Geplante Aufgaben).
+ */
+export const HARNESS_CRON_TOOLS = ['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'] as const
 
 /** Werkzeuge im Koordinator-Bezug (?role=coordinator); Umsetzung in src/main/coordinator/tools.ts. */
 export const COORDINATOR_MCP_TOOL_NAMES = [
@@ -112,7 +124,10 @@ export const COORDINATOR_MCP_TOOL_NAMES = [
   'routing_rule_save',
   'routing_suggest',
   'routing_feedback',
-  'handoff_start'
+  'handoff_start',
+  'schedule_create',
+  'schedule_list',
+  'schedule_delete'
 ] as const
 
 export interface McpEndpoint {

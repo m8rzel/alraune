@@ -4,7 +4,7 @@ import type { Thread } from '@shared/types'
 
 export interface HubDispatcher {
   /** Nachricht an einen bestehenden Thread (threads/manager sendToThread). */
-  sendToThread(threadId: string, text: string): Promise<void>
+  sendToThread(threadId: string, text: string, opts?: { from?: 'user' | 'schedule' }): Promise<void>
   /** Nachricht in den Projekt-Chat an den Koordinator (wie chat.send). */
   sendChat(projectId: string, text: string): Promise<void> | void
   /** Neuen Thread starten (threads/manager startThread). */
@@ -12,9 +12,9 @@ export interface HubDispatcher {
 }
 
 const defaultDispatcher: HubDispatcher = {
-  async sendToThread(threadId, text) {
+  async sendToThread(threadId, text, opts) {
     const { sendToThread } = await import('../threads/manager')
-    await sendToThread(threadId, text, { from: 'user' })
+    await sendToThread(threadId, text, { from: opts?.from ?? 'user' })
   },
   async sendChat(projectId, text) {
     const { sendChat } = await import('../coordinator/coordinator')

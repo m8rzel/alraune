@@ -1,7 +1,7 @@
 // Geplante Aufgaben: Übersicht (nächster/letzter Lauf, an/aus, jetzt ausführen) und Anlegen/Bearbeiten.
 import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, Pencil, Play, Plus, X } from 'lucide-react'
-import type { ScheduledTask, ScheduleInput } from '@shared/api/hub'
+import { SCHEDULE_MIN_INTERVAL_MINUTES, type ScheduledTask, type ScheduleInput } from '@shared/api/hub'
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { ProjectSelect, selectCls } from '../components/hub/ImportDialog'
@@ -17,7 +17,17 @@ import { PRODUCT_NAME } from '@shared/brand'
 const DAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 
-function rhythm(t: Pick<ScheduledTask, 'frequency' | 'time' | 'weekdays'>): string {
+/** Abstand bei „alle N Minuten“ lesbar: 10 → „Alle 10 Minuten“, 60 → „Stündlich“, 120 → „Alle 2 Stunden“. */
+export function intervalLabel(n: number): string {
+  if (n % 1440 === 0) return n === 1440 ? 'Alle 24 Stunden' : `Alle ${n / 1440} Tage`
+  if (n % 60 === 0) return n === 60 ? 'Stündlich' : `Alle ${n / 60} Stunden`
+  return `Alle ${n} Minuten`
+}
+
+const INTERVAL_CHOICES = [5, 10, 15, 30, 60, 120, 180, 360, 720]
+
+function rhythm(t: Pick<ScheduledTask, 'frequency' | 'time' | 'weekdays'> & { intervalMinutes?: number | null }): string {
+  if (t.frequency === 'interval') return intervalLabel(t.intervalMinutes ?? 0)
   if (t.frequency === 'daily') return `Täglich um ${t.time}`
   const days = DAY_ORDER.filter((d) => t.weekdays.includes(d)).map((d) => DAYS[d])
   return `${days.join(', ')} um ${t.time}`
@@ -35,7 +45,20 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
   const [v, setV] = useState<ScheduleInput>(initial)
   const set = (patch: Partial<ScheduleInput>) => setV((x) => ({ ...x, ...patch }))
   const toggleDay = (d: number) => set({ weekdays: v.weekdays.includes(d) ? v.weekdays.filter((x) => x !== d) : [...v.weekdays, d] })
-  const ready = v.projectId && v.title.trim() && v.prompt.trim() && /^\d{2}:\d{2}$/.test(v.time) && (v.frequency === 'daily' || v.weekdays.length > 0)
+  const interval = v.frequency === 'interval'
+  const minutes = v.intervalMinutes ?? 0
+  const ready =
+    v.projectId &&
+    v.title.trim() &&
+    v.prompt.trim() &&
+    (interval ? Number.isInteger(minutes) && minutes >= SCHEDULE_MIN_INTERVAL_MINUTES : /^\d{2}:\d{2}$/.test(v.time) && (v.frequency === 'daily' || v.weekdays.length > 0)) &&
+    (v.mode !== 'followup' || !!v.targetThreadId)
+  // „Nachricht an den Thread“ gibt es nur für Aufgaben, die schon an einem Thread hängen (aus einem Chat angelegt)
+  const modeOptions = [
+    { value: 'coordinator' as ScheduleInput['mode'], label: 'Auftrag an den Koordinator (Projekt-Chat)' },
+    { value: 'thread' as ScheduleInput['mode'], label: 'Direkt einen Thread starten' },
+    ...(initial.targetThreadId ? [{ value: 'followup' as ScheduleInput['mode'], label: 'Nachricht an den bisherigen Thread' }] : [])
+  ]
   const submit = async () => {
     if (!ready) return
     const r = await act('hub.schedules.save', v)
@@ -69,16 +92,30 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
             <Select
               label="Häufigkeit"
               value={v.frequency}
-              onChange={(fr) => set({ frequency: fr })}
+              onChange={(fr) => set({ frequency: fr, ...(fr === 'interval' && !v.intervalMinutes ? { intervalMinutes: 60 } : {}) })}
               options={[
+                { value: 'interval' as ScheduleInput['frequency'], label: 'Alle … Minuten/Stunden' },
                 { value: 'daily' as ScheduleInput['frequency'], label: 'Täglich' },
                 { value: 'weekly' as ScheduleInput['frequency'], label: 'Wöchentlich' }
               ]}
             />
           </Field>
-          <Field label="Uhrzeit">
-            <TimeSelect value={v.time} onChange={(t) => set({ time: t })} />
-          </Field>
+          {interval ? (
+            <Field label="Abstand">
+              <Select
+                label="Abstand"
+                value={String(minutes)}
+                onChange={(m) => set({ intervalMinutes: Number(m) })}
+                options={[...new Set([...INTERVAL_CHOICES, ...(minutes ? [minutes] : [])])]
+                  .sort((a, b) => a - b)
+                  .map((n) => ({ value: String(n), label: intervalLabel(n) }))}
+              />
+            </Field>
+          ) : (
+            <Field label="Uhrzeit">
+              <TimeSelect value={v.time} onChange={(t) => set({ time: t })} />
+            </Field>
+          )}
         </div>
         {v.frequency === 'weekly' && (
           <div role="group" aria-label="Wochentage" className="flex gap-1.5">
@@ -98,10 +135,7 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
             label="Art"
             value={v.mode}
             onChange={(m) => set({ mode: m })}
-            options={[
-              { value: 'coordinator' as ScheduleInput['mode'], label: 'Auftrag an den Koordinator (Projekt-Chat)' },
-              { value: 'thread' as ScheduleInput['mode'], label: 'Direkt einen Thread starten' }
-            ]}
+            options={modeOptions}
           />
         </Field>
         {v.mode === 'thread' && (
@@ -130,7 +164,9 @@ function blankSchedule(s: ReturnType<typeof useStore>): ScheduleInput {
     frequency: 'daily',
     time: '08:00',
     weekdays: [1],
+    intervalMinutes: null,
     mode: 'coordinator',
+    targetThreadId: null,
     prompt: '',
     harness: null,
     model: null,
@@ -144,7 +180,7 @@ function blankSchedule(s: ReturnType<typeof useStore>): ScheduleInput {
  */
 export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { projectId?: string; q?: string; createSignal?: number }) {
   const s = useStore()
-  const list = useApi('hub.schedules.list', [null], (e) => e.type === 'thread.updated')
+  const list = useApi('hub.schedules.list', [null], (e) => e.type === 'schedules.updated' || e.type === 'thread.updated')
   const [edit, setEdit] = useState<ScheduleInput | null>(null)
   const [running, setRunning] = useState<string | null>(null)
   const query = q.trim().toLocaleLowerCase('de')
@@ -171,7 +207,7 @@ export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { 
     setRunning(null)
     list.reload()
     if (r?.lastStatus === 'error') toast.error(r.lastError ?? 'Fehlgeschlagen')
-    else if (r) toast.success(t.mode === 'thread' ? 'Thread gestartet' : 'An den Koordinator geschickt')
+    else if (r) toast.success(t.mode === 'thread' ? 'Thread gestartet' : t.mode === 'followup' ? 'An den Thread geschickt' : 'An den Koordinator geschickt')
   }
   const remove = async (t: ScheduledTask) => {
     if (!(await confirmDialog(`„${t.title}“ wirklich löschen?`, { title: 'Aufgabe löschen', confirmLabel: 'Löschen', danger: true }))) return
@@ -184,7 +220,7 @@ export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { 
       {list.loading && !list.data && <Spinner />}
       {list.data && all.length === 0 && (
         <Empty title="Noch nichts geplant" icon={<CalendarClock size={18} />}>
-          Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder freitags ein Abhängigkeits-Update. Verpasste Läufe holt {PRODUCT_NAME} beim nächsten Start einmal nach.
+          Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder alle 10 Minuten prüfen, ob deine Website erreichbar ist. Bitten wie diese aus einem Chat landen ebenfalls hier. Verpasste Läufe holt {PRODUCT_NAME} beim nächsten Start einmal nach.
         </Empty>
       )}
       {list.data && all.length > 0 && tasks.length === 0 && <Empty title="Keine geplanten Aufgaben gefunden">Suche oder Projektfilter ändern.</Empty>}
@@ -200,8 +236,17 @@ export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { 
                     <span className="text-xs text-muted">{projectName(t.projectId)}</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[13px] text-text2">
-                    {rhythm(t)} · {t.mode === 'coordinator' ? 'an den Koordinator' : t.harness ? 'Thread mit' : 'Thread (Routing entscheidet)'}
-                    {t.mode !== 'coordinator' && t.harness && <HarnessBadge harness={t.harness} />}
+                    {rhythm(t)} ·{' '}
+                    {t.mode === 'coordinator'
+                      ? 'an den Koordinator'
+                      : t.mode === 'followup'
+                        ? t.targetThreadTitle
+                          ? `Nachricht an „${t.targetThreadTitle}“`
+                          : 'Nachricht an einen gelöschten Thread'
+                        : t.harness
+                          ? 'Thread mit'
+                          : 'Thread (Routing entscheidet)'}
+                    {t.mode === 'thread' && t.harness && <HarnessBadge harness={t.harness} />}
                   </div>
                   <div className="flex flex-wrap gap-x-4 text-xs text-muted">
                     <span>Nächster Lauf: {t.enabled ? when(t.nextRunAt) : 'aus'}</span>

@@ -274,5 +274,15 @@ export const migrations: FeatureMigration[] = [
   );
   CREATE INDEX artifact_store_scope ON artifact_store(artifact_id, scope);
   `
+  },
+  {
+    name: 'hub-13-schedule-interval-followup',
+    sql: `
+  -- Geplante Aufgaben: alle N Minuten (frequency 'interval') und Nachricht an einen bestehenden Thread (mode 'followup'),
+  -- z. B. aus einem Chat angelegt („prüfe alle 10 Minuten …“). created_by: wer angelegt hat (thread:<id>, coordinator).
+  ALTER TABLE hub_schedules ADD COLUMN interval_minutes INTEGER;
+  ALTER TABLE hub_schedules ADD COLUMN target_thread_id TEXT;
+  ALTER TABLE hub_schedules ADD COLUMN created_by TEXT;
+  `
   }
 ]

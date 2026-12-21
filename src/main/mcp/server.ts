@@ -14,6 +14,7 @@ import { addAgentReaction, removeAgentReaction } from '../messages/reactions'
 import { HARNESS_LABELS } from '@shared/types'
 import { coordinatorToolDefs } from '../coordinator/tools'
 import { designToolDefs } from './design-tools'
+import { threadScheduleToolDefs } from '../hub/schedule-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 import { attachToThread } from '../threads/result-files'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
@@ -245,6 +246,11 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown, extra: { signal?: AbortSignal }) =>
       def.handler(args as never, { signal: extra.signal })
     )
+  }
+
+  // Geplante Aufgaben im Planer von Alraune (statt CronCreate der Harness, das mit dem Prozess endet)
+  for (const def of threadScheduleToolDefs(scope.projectId, scope.threadId)) {
+    server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown) => def.handler(args as never))
   }
 
   server.registerTool(

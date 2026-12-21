@@ -270,6 +270,10 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
 - Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Reaktionen des Nutzers auf deine Antworten), nicht als neue Aufgabe.
 - Reaktionen wie bei Claude: Schreibt der Nutzer im Thread etwas, das erst Arbeit braucht, reagierst du mit message_react 👀 und nimmst es mit
   message_unreact zurück, sobald deine Antwort da ist. Braucht eine Nachricht keine Antwort (Danke, ok), reicht eine Reaktion wie 👍.
+- Wiederkehrendes („alle 10 Minuten prüfen …“, „jeden Morgen um 8 …“, „erinnere mich freitags …“) legst du mit
+  schedule_create im Planer von ${PRODUCT_NAME} an, nie mit einem eigenen Zeitplan der Harness (CronCreate, /loop, Schleifen
+  mit sleep): nur so läuft es nach diesem Lauf weiter und der Nutzer sieht es unter Bibliothek › Geplante Aufgaben.
+  Ändern oder beenden mit schedule_list und schedule_delete.
 ${OWN_BROWSER_TEST_RULE}
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
@@ -1259,7 +1263,7 @@ export interface SendResult {
 export async function sendToThread(
   threadId: string,
   text: string,
-  opts?: SendToThreadOptions & { from?: 'user' | 'coordinator'; /** nur vom Koordinator: weitergegebene Worte des Nutzers */ userWords?: string }
+  opts?: SendToThreadOptions & { from?: 'user' | 'coordinator' | 'schedule'; /** nur vom Koordinator: weitergegebene Worte des Nutzers */ userWords?: string }
 ): Promise<SendResult> {
   initThreadManager()
   const repo = getRepo()
@@ -1271,8 +1275,9 @@ export async function sendToThread(
   if (!active.has(threadId)) startClock(threadId) // eingereihte Nachricht: die Uhr des laufenden Laufs nicht zurücksetzen
   closeChecklistTurn(t)
   const userWords = opts?.from === 'coordinator' ? cleanUserWords(opts.userWords) : undefined
-  const userMsg = addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text, meta: userWords ? { userWords } : undefined })
-  // Direkt im Thread geschrieben: der Koordinator bekommt beim nächsten Zug einen Satz dazu (nie die Thread-Historie)
+  const userMsg = addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text, meta: userWords ? { userWords } : opts?.from === 'schedule' ? { scheduled: true } : undefined })
+  // Direkt im Thread geschrieben: der Koordinator bekommt beim nächsten Zug einen Satz dazu (nie die Thread-Historie).
+  // Läufe einer geplanten Aufgabe (from 'schedule') nicht: sonst bei „alle 10 Minuten“ ein Satz je Lauf.
   if (opts?.from === 'user') pushCoordinatorNote(t.projectId, directThreadNote({ title: t.title, threadId, text: visibleText(text) }), { wake: false })
   // Die letzte Eingabe bestimmt, wer den Lauf angestoßen hat (eigene Rückmeldung des Koordinators nur für seine)
   setRunOrigin(threadId, opts?.from === 'coordinator' ? 'coordinator' : 'user')

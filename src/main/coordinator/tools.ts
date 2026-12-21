@@ -21,6 +21,7 @@ import { postMessage } from './chat'
 import { noteRoutedThread } from './turn-origin'
 import { addAgentReaction, COORDINATOR_REACTOR, removeAgentReaction } from '../messages/reactions'
 import { designToolDefs } from '../mcp/design-tools'
+import { coordinatorScheduleToolDefs } from '../hub/schedule-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
@@ -302,6 +303,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
       async (a) => run(async () => text(await exportArtifactForTool(projectId, a.artifact_id, a.format, a.version)))
     ),
     ...designToolDefs({ projectId, threadId: null }),
+    ...coordinatorScheduleToolDefs(projectId),
     tool(
       'checklist_set',
       'Setzt die Checkliste eines Threads (ersetzt sie ganz).',

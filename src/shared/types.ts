@@ -349,6 +349,8 @@ export type UiEvent =
   /** Inkognito-Chat geändert (nur an die Fenster dieses Macs, nie an Fernsteuerung oder Abgleich) */
   | { type: 'incognito.updated'; chat: import('./api/incognito').IncognitoChat }
   | { type: 'checklist.updated'; projectId: string; threadId: string }
+  /** Geplante Aufgaben geändert (angelegt, gelaufen, gelöscht), auch aus einem Thread oder vom Koordinator. */
+  | { type: 'schedules.updated'; projectId: string }
   | { type: 'decision.updated'; projectId: string; threadId: string | null; decisionId: string }
   | { type: 'memory.updated'; projectId: string | null; docId: string }
   | { type: 'routing.updated'; projectId: string | null }

@@ -426,8 +426,12 @@ export interface HubDocComment {
 
 // ---------- Geplante Aufgaben ----------
 
-export type ScheduleFrequency = 'daily' | 'weekly'
-export type ScheduleMode = 'coordinator' | 'thread'
+export type ScheduleFrequency = 'daily' | 'weekly' | 'interval'
+/** coordinator: Auftrag in den Projekt-Chat; thread: je Lauf ein neuer Thread; followup: Nachricht an einen bestehenden Thread. */
+export type ScheduleMode = 'coordinator' | 'thread' | 'followup'
+
+/** Kürzester Abstand bei frequency=interval (Minuten). */
+export const SCHEDULE_MIN_INTERVAL_MINUTES = 5
 
 export interface ScheduleInput {
   id?: string
@@ -438,7 +442,11 @@ export interface ScheduleInput {
   time: string
   /** Wochentage 0 = Sonntag … 6 = Samstag; nur bei weekly. */
   weekdays: number[]
+  /** Nur bei interval: Abstand in Minuten (mindestens SCHEDULE_MIN_INTERVAL_MINUTES). */
+  intervalMinutes?: number | null
   mode: ScheduleMode
+  /** Nur bei mode=followup: der Thread, der den Auftrag jedes Mal als Nachricht bekommt. */
+  targetThreadId?: string | null
   prompt: string
   /** Nur mode=thread; leer = Router entscheidet. */
   harness?: HarnessId | null
@@ -446,8 +454,14 @@ export interface ScheduleInput {
   enabled?: boolean
 }
 
-export interface ScheduledTask extends Required<Omit<ScheduleInput, 'id' | 'harness' | 'model'>> {
+export interface ScheduledTask extends Required<Omit<ScheduleInput, 'id' | 'harness' | 'model' | 'intervalMinutes' | 'targetThreadId'>> {
   id: string
+  intervalMinutes: number | null
+  targetThreadId: string | null
+  /** Titel des Ziel-Threads (mode=followup); null, wenn er gelöscht ist. */
+  targetThreadTitle: string | null
+  /** Wer die Aufgabe angelegt hat: null = Nutzer in der Bibliothek, sonst z. B. 'thread:<id>' oder 'coordinator'. */
+  createdBy: string | null
   harness: HarnessId | null
   model: string | null
   nextRunAt: string | null

@@ -674,6 +674,19 @@ Peer-Server des Gerätewechsels (eigene Tailscale-IP, Port 47821, `x-leitstand: 
   prüft Kanäle, Harnesses, Status, Labels, Port, Inbox-Kennung, Anhang-Format und Berechtigungsstufen gegen den Desktop.
   Sync-Rückfall und echte Push-Mitteilungen (APNs) sind noch nicht gebaut; die App meldet lokal, solange sie Events bekommt.
 
+## Geplante Aufgaben (`src/main/hub/scheduler.ts`, `schedule-tools.ts`)
+
+- Ein Planer für alles Wiederkehrende, Takt 30 s im Hauptprozess, sichtbar unter Bibliothek › Geplante Aufgaben.
+  Rhythmus `daily`/`weekly` (lokale Uhrzeit) oder `interval` (alle N Minuten, mindestens 5, auf volle Minuten gerundet).
+- Ziel je Lauf: `coordinator` (Projekt-Chat), `thread` (je Lauf ein neuer Thread) oder `followup` (Nachricht an einen
+  bestehenden Thread, `target_thread_id`). followup-Nachrichten gehen mit `from: 'schedule'` an `sendToThread`: Rolle user,
+  `meta.scheduled`, aber kein Koordinator-Hinweis je Lauf. Ist der Ziel-Thread gelöscht, schaltet sich die Aufgabe aus.
+- Threads und Koordinator legen Aufgaben über MCP an: `schedule_create`, `schedule_list`, `schedule_delete`. Im Thread ist
+  das Ziel standardmäßig dieser Thread (followup), beim Koordinator der Projekt-Chat. `created_by` hält fest, wer angelegt hat.
+- Claude Codes eigene Zeitpläne (`CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup`) sind mit Leitstand-MCP per
+  `--disallowedTools` gesperrt (`HARNESS_CRON_TOOLS` in `mcp/endpoint.ts`): sie enden mit dem Prozess und wären in
+  Alraune unsichtbar. Thread- und Koordinator-Regeln verweisen auf `schedule_create`.
+
 ## Offene Aufräumpunkte
 
 - `src/renderer/src/components/phase2/ModelEffortPicker.tsx` ist seit f0f38e9 unbenutzt (ersetzt durch `components/composer/HarnessPicker.tsx`). Löschung offen, wartet auf Marcels Ja.

@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessInfo } from '@shared/types'
 import { getRepo } from '../context'
-import { COORDINATOR_MCP_TOOL_NAMES, MCP_SERVER_NAME, MCP_TOOL_NAMES } from '../mcp/endpoint'
+import { COORDINATOR_MCP_TOOL_NAMES, HARNESS_CRON_TOOLS, MCP_SERVER_NAME, MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { type ClaudePermissionArgs, claudePermissionArgs } from '../permissions/harness-args'
 import { readClaudeUserSettings } from '../permissions/claude-user-settings'
 import { permissionsForRun } from '../permissions/store'
@@ -112,7 +112,7 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
   args.push('--no-chrome')
   if (skillsDir) args.push('--add-dir', skillsDir)
   args.push('--tools', CLAUDE_COORDINATOR_TOOLS.join(','))
-  args.push('--disallowedTools', 'Bash,Edit,Write,MultiEdit,NotebookEdit')
+  args.push('--disallowedTools', ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', ...HARNESS_CRON_TOOLS].join(','))
   const mcp = input.mcp?.url
     ? [...COORDINATOR_MCP_TOOL_NAMES.map((n) => `mcp__${MCP_SERVER_NAME}__${n}`), ...(input.extraMcp ?? []).filter((c) => c.name !== MCP_SERVER_NAME).map((c) => `mcp__${c.name}`)]
     : []
@@ -162,7 +162,10 @@ export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = []
     else if (withMcp) args.push('--permission-mode', 'default')
   }
   // Projekt-Rechte (src/main/permissions): abgelehnte Muster, erlaubte Ordner. Variadisch, aber jeweils von einer Option gefolgt.
-  if (perms?.disallowedTools.length) args.push('--disallowedTools', perms.disallowedTools.join(','))
+  // Mit Leitstand-MCP kein CronCreate/CronList/CronDelete: deren Zeitpläne enden mit dem Prozess und sind in Alraune
+  // unsichtbar. Wiederkehrendes geht über schedule_create in den Planer (Bibliothek › Geplante Aufgaben).
+  const disallowed = [...(perms?.disallowedTools ?? []), ...(withMcp ? HARNESS_CRON_TOOLS : [])]
+  if (disallowed.length) args.push('--disallowedTools', [...new Set(disallowed)].join(','))
   if (perms?.addDirs.length) args.push('--add-dir', ...perms.addDirs)
   args.push(...claudePluginArgs(input))
   args.push(...extraArgs)
