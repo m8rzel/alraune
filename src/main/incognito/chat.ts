@@ -3,7 +3,7 @@
 // Kein Eintrag in der Datenbank (keine Threads, Nachrichten, Events, Routing-Entscheidungen), kein Projektgedächtnis,
 // kein Abgleich, kein Gerätewechsel. Die Oberfläche bekommt den Stand nur über emitToWindows (nicht über den Bus).
 // Die Harness läuft im lesenden Koordinator-Modus der Adapter ohne Leitstand-MCP, Connectors, Skills und Plugins in
-// einem eigenen leeren Ordner. Folge-Nachrichten setzen die Sitzung der CLI fort (resumeSessionId).
+// einem eigenen Temp-Ordner. Folge-Nachrichten setzen die Sitzung der CLI fort (resumeSessionId).
 // Für den Absturzfall steht in <Datenordner>/incognito-pending.json nur, was zum Aufräumen nötig ist (IDs und Ordner).
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -147,7 +147,7 @@ async function pickHarness(wanted: HarnessId | null | undefined): Promise<Harnes
     return wanted
   }
   const first = INCOGNITO_HARNESSES.find(ok)
-  if (!first) throw new Error(t('The incognito chat needs Claude Code or Codex – neither is signed in'))
+  if (!first) throw new Error(t('The incognito chat needs Claude Code, Codex or Grok – none of them is signed in'))
   return first
 }
 
@@ -170,7 +170,9 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
     extraMcp: [],
     skills: [],
     // Lesender Modus: keine Schreibwerkzeuge, keine Befehle, keine MCP-Server und Hooks aus der Nutzer-Konfiguration
-    role: 'coordinator'
+    role: 'coordinator',
+    // Liegt im Arbeitsordner und verschwindet mit ihm, auch beim Aufräumen nach einem Absturz
+    isolatedHome: join(c.cwd, '.leitstand-home')
   })
   c.run = run
   const handle = (e: HarnessEvent) => {

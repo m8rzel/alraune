@@ -167,6 +167,13 @@ quota), otherwise verified against a fake CLI (tests/harness-grok.test.ts).
   open decision aborts will only show in a real run. The adapter still does not attach connectors;
   connector import reads `~/.grok/config.toml` read-only. The user's own MCP servers: see below.
 - Locations: SSH yes (status on the target read-only: version, existence of auth.json); Docker without a mounted login.
+- Incognito chat (`isolatedHome` → `grokIsolationEnv`): coordinator arguments alone do not stop Grok from starting MCP servers and
+  hooks and reading skills and rules from `~/.grok`, `~/.claude`, `~/.cursor` and `~/.agents`. The run therefore gets its own `HOME` and
+  `GROK_HOME` in `<chat folder>/.leitstand-home`; `GROK_AUTH_PATH` points to the real `auth.json` (token refreshes are written there, no
+  copy), `GROK_MANAGED_MCP*=false` turns off the connectors of the xAI account (xAI enables them from the server), plus `--no-memory`,
+  `--no-subagents`, `--tools` (read and web only; Grok keeps `search_tool`/`use_tool` for MCP, without a server here) and telemetry off. "Not loaded" does not mean "not readable": the read tool is
+  not limited to the folder. Policies of an organization (`/etc/grok`, MDM) still apply. Checked with 1.0.100 without a model;
+  repeat after Grok updates: `ALRAUNE_TEST_GROK=1 npm test -- tests/grok-isolation-real.test.ts`.
 
 ## Messages during a run (src/main/threads/manager.ts `sendToThread`)
 

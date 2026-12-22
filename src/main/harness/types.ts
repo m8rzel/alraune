@@ -43,6 +43,11 @@ export interface HarnessRunInput {
   /** Für Gerätewechsel/Tests: andere Umgebungsvariablen. */
   env?: Record<string, string>
   /**
+   * Inkognito-Chat: Ordner, den die CLI als eigenes HOME bekommt, damit sie keine Nutzer-Konfiguration findet. Nur der
+   * Grok-Adapter wertet ihn aus; Claude Code und Codex schalten MCP-Server und Plugins des Nutzers über Argumente ab.
+   */
+  isolatedHome?: string
+  /**
    * 'coordinator': Lauf des Projekt-Koordinators. Er liest nur (keine Datei-Änderungen, keine Befehle) und arbeitet
    * ausschließlich über die Leitstand-Werkzeuge in input.mcp. Jeder Adapter bildet das so gut ab, wie seine CLI es kann.
    */

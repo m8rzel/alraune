@@ -6,10 +6,10 @@ import type { HarnessId } from '../types'
 /**
  * Harnesses für den Inkognito-Chat: nur, wo der lesende Lauf nachweislich ohne MCP-Server und Hooks aus der
  * Nutzer-Konfiguration startet und sich die Sitzungsdateien sicher löschen lassen. Gemini lädt im lesenden Modus noch
- * die MCP-Server und Hooks aus ~/.gemini/settings.json, bei Grok ist das nicht belegt; OpenCode speichert in einer
- * Datenbank. Das Aufräumen kennt Gemini und Grok trotzdem schon (src/main/incognito/session-files.ts).
+ * die MCP-Server und Hooks aus ~/.gemini/settings.json; OpenCode speichert in einer Datenbank. Das Aufräumen kennt
+ * Gemini trotzdem schon (src/main/incognito/session-files.ts). Grok läuft dafür mit eigenem HOME (grokIsolationEnv).
  */
-export const INCOGNITO_HARNESSES: HarnessId[] = ['claude-code', 'codex']
+export const INCOGNITO_HARNESSES: HarnessId[] = ['claude-code', 'codex', 'grok']
 
 export interface IncognitoMessage {
   id: string

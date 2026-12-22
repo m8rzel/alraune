@@ -361,7 +361,7 @@ export default {
   'Network can only be allowed per project': 'Netzwerk lässt sich nur je Projekt erlauben',
   '{harness} is not available in the incognito chat yet': '{harness} ist im Inkognito-Chat noch nicht verfügbar',
   '{harness} is not signed in': '{harness} ist nicht angemeldet',
-  'The incognito chat needs Claude Code or Codex – neither is signed in': 'Für den Inkognito-Chat ist Claude Code oder Codex nötig – keine davon ist angemeldet',
+  'The incognito chat needs Claude Code, Codex or Grok – none of them is signed in': 'Für den Inkognito-Chat ist Claude Code, Codex oder Grok nötig – nichts davon ist angemeldet',
   'Thinking …': 'Denkt nach …',
   'Retrying the connection …': 'Verbindung wird erneut versucht …',
   'Run cancelled: {error}': 'Lauf abgebrochen: {error}',

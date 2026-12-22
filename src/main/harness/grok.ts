@@ -45,6 +45,7 @@ export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions
   // Kontext als eigene Systemregeln statt im Auftrag (Grok hat dafür --rules); bei Fortsetzung erneut, kostet nichts
   if (input.systemContext.trim()) args.push(`--rules=${input.systemContext.trim()}`)
   if (pluginDir) args.push('--plugin-dir', pluginDir)
+  if (input.isolatedHome) args.push('--no-memory', '--no-subagents', '--tools', GROK_ISOLATED_TOOLS.join(','))
   if (isCoordinatorRun(input)) args.push(...grokCoordinatorPermissionArgs(!!pluginDir))
   else args.push(...grokPermissionArgs(perms ?? null, !!pluginDir, (input.skills ?? []).map((s) => s.dir)))
   return args
@@ -202,6 +203,39 @@ export function grokHome(env: NodeJS.ProcessEnv = process.env): string {
   return env.GROK_HOME || join(homedir(), '.grok')
 }
 
+/** Eingebaute Werkzeuge im Inkognito-Chat (ohne z. B. send_feedback, Bilder, Zeitpläne). Grok lässt dazu search_tool/use_tool für MCP stehen, hier ohne Server. */
+export const GROK_ISOLATED_TOOLS = ['read_file', 'list_dir', 'grep', 'web_search', 'web_fetch']
+
+/**
+ * Umgebung für einen Lauf ohne Nutzer-Konfiguration (Inkognito-Chat). Nachgewiesen mit Grok 1.0.100
+ * (tests/grok-isolation-real.test.ts): Ohne sie startet Grok auch im lesenden Modus MCP-Server aus ~/.grok, ~/.claude.json
+ * und ~/.cursor, Hooks aus ~/.grok und ~/.claude, beides aus Plugins, und liest Skills und Regeln, auch aus ~/.agents.
+ * - Eigenes HOME und GROK_HOME: nichts davon wird gefunden, Verlauf und Logs bleiben im Wegwerf-Ordner.
+ * - GROK_AUTH_PATH: Anmeldung bleibt an ihrem Ort; eine Token-Erneuerung schreibt dorthin, keine Kopie.
+ * - GROK_MANAGED_MCP*: Connectors des xAI-Kontos; die schaltet xAI vom Server aus ein, unabhängig vom HOME.
+ * - Telemetrie aus: ein Opt-out in der eigenen config.toml wird hier ja nicht gelesen.
+ */
+export function grokIsolationEnv(home: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const out: Record<string, string> = {
+    HOME: home,
+    GROK_HOME: join(home, '.grok'),
+    GROK_AUTH_PATH: env.GROK_AUTH_PATH || join(grokHome(env), 'auth.json'),
+    GROK_CONFIG: '{}', // sticht ein GROK_CONFIG_PATH aus der Umgebung
+    GROK_MANAGED_MCPS_ENABLED: 'false',
+    GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED: 'false',
+    GROK_SHARED_DAEMON: '0',
+    GROK_LOG_FILE: join(home, '.grok', 'grok.log'), // sonst schriebe ein geerbter Wert außerhalb des Wegwerf-Ordners
+    GROK_EXTERNAL_OTEL: '0',
+    GROK_TELEMETRY_ENABLED: 'false',
+    GROK_TELEMETRY_TRACE_UPLOAD: 'false',
+    DISABLE_TELEMETRY: '1',
+    DISABLE_ERROR_REPORTING: '1'
+  }
+  // Zweite Sicherung, falls eine spätere Fassung das Nutzerverzeichnis nicht über HOME bestimmt
+  for (const vendor of ['CLAUDE', 'CURSOR']) for (const cell of ['SKILLS', 'RULES', 'AGENTS', 'MCPS', 'HOOKS']) out[`GROK_${vendor}_${cell}_ENABLED`] = 'false'
+  return out
+}
+
 export class GrokAdapter implements HarnessAdapter {
   readonly id = 'grok' as const
   constructor(private opts: { binary?: string } = {}) {}
@@ -246,6 +280,7 @@ export class GrokAdapter implements HarnessAdapter {
     const parser = new GrokStreamParser(newSessionId)
     const perms = isCoordinatorRun(input) ? null : permissionsForRun(input.projectId)
     const pluginDir = writeGrokMcpPlugin(input)
+    if (input.isolatedHome) mkdirSync(join(input.isolatedHome, '.grok'), { recursive: true, mode: 0o700 })
     const cleanup = () => {
       if (pluginDir) rmSync(join(pluginDir, '..'), { recursive: true, force: true })
     }
@@ -255,7 +290,7 @@ export class GrokAdapter implements HarnessAdapter {
       args: buildGrokArgs(input, perms, newSessionId, pluginDir),
       cwd: input.location.cwd,
       location: input.location,
-      env: { ...input.env, GROK_DISABLE_AUTOUPDATER: '1' },
+      env: { ...input.env, ...(input.isolatedHome ? grokIsolationEnv(input.isolatedHome) : {}), GROK_DISABLE_AUTOUPDATER: '1' },
       onJson: (o) => parser.parse(o),
       // error-Event ohne end: Fehlermeldung steht schon da, kein zweites „beendet mit Code 1“
       onClose: (_code, _tail, sawResult) => {

@@ -165,8 +165,24 @@ describe('Inkognito-Chat', () => {
     expect(() => sendIncognito(c.id, 'noch da?')).toThrow(/beendet/)
   })
 
-  it('nur Claude Code und Codex sind wählbar (Gemini lädt Nutzer-MCP und Hooks, OpenCode speichert in einer Datenbank)', async () => {
-    for (const h of ['opencode', 'gemini', 'grok'] as HarnessId[]) await expect(startIncognito({ prompt: 'x', harness: h })).rejects.toThrow(/nicht verfügbar/)
+  it('Gemini und OpenCode sind nicht wählbar (Gemini lädt Nutzer-MCP und Hooks, OpenCode speichert in einer Datenbank)', async () => {
+    for (const h of ['opencode', 'gemini'] as HarnessId[]) await expect(startIncognito({ prompt: 'x', harness: h })).rejects.toThrow(/nicht verfügbar/)
+    expect(readPending()).toEqual([])
+  })
+
+  it('Grok ist wählbar und bekommt ein eigenes HOME im Arbeitsordner, das beim Verlassen verschwindet', async () => {
+    const grok = new FakeAdapter('grok', home)
+    setAdapterForTests('grok', grok)
+    const c = await startIncognito({ prompt: 'Hallo', harness: 'grok' })
+    await waitIdle(c.id)
+    sendIncognito(c.id, 'Und weiter?')
+    await waitIdle(c.id)
+    const { cwd } = grok.inputs[0].location as { cwd: string }
+    // Beide Nachrichten im selben HOME, sonst fände --resume die Sitzung nicht
+    expect(grok.inputs.map((i) => i.isolatedHome)).toEqual([join(cwd, '.leitstand-home'), join(cwd, '.leitstand-home')])
+    mkdirSync(join(cwd, '.leitstand-home', '.grok', 'sessions'), { recursive: true })
+    await endIncognito(c.id)
+    expect(existsSync(cwd)).toBe(false)
     expect(readPending()).toEqual([])
   })
 

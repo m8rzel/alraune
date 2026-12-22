@@ -89,12 +89,14 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
   Vivaldi, Arc and Chromium; details in `docs/DISTRIBUTING-EXTENSIONS.md`.
 - **Incognito chat:** the ghost at the top right of the home screen. The chat lives only in memory: no entries in the
   database or sidebar, no sync, no device handoff, no project memory, no routing entries. The
-  harness runs read-only (no write tools, no commands, no connectors, skills or hooks) in its own empty
+  harness runs read-only (no write tools, no commands, no connectors, skills or hooks) in its own temporary
   folder; attachments are off. When you leave (new chat, "New", leaving the home screen, closing the window or app),
   Alraune deletes the session files the CLI created and the folder; after a crash on the next start (list of
-  open IDs in `incognito-pending.json`, without content). Available with Claude Code and Codex. Gemini CLI still loads
-  MCP servers and hooks from its own configuration in read-only mode, this is unverified for Grok, and OpenCode keeps history in a
-  database – these three will follow later. Limits: Codex additionally maintains its own SQLite directories
+  open IDs in `incognito-pending.json`, without content). Available with Claude Code, Codex and Grok. Gemini CLI still loads
+  MCP servers and hooks from its own configuration in read-only mode, and OpenCode keeps history in a
+  database – these two will follow later. Grok gets its own home directory inside that folder, so it loads nothing from `~/.grok`,
+  `~/.claude`, `~/.cursor` or `~/.agents` and no connectors of the xAI account; only the sign-in is used from its usual place. Your own
+  models and endpoints from `~/.grok/config.toml` therefore do not apply there. Limits: Codex additionally maintains its own SQLite directories
   (`~/.codex/state_5.sqlite` and others) that Alraune does not touch; Claude Code creates an entry in `~/.claude.json` with
   the folder path and settings (no content). The providers' own storage policies apply on their side.
 - **Offline:** the sidebar says so and what still works; run errors name the missing connection first.

@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { GrokAdapter, GrokStreamParser, buildGrokArgs, grokAuthHasEntry, writeGrokMcpPlugin } from '../src/main/harness/grok'
+import { GrokAdapter, GrokStreamParser, buildGrokArgs, grokAuthHasEntry, grokIsolationEnv, writeGrokMcpPlugin } from '../src/main/harness/grok'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
 import { parseJsonLine } from '../src/main/harness/util'
 import { enforcementFor, grokPermissionArgs } from '../src/main/permissions/harness-args'
@@ -148,6 +148,9 @@ describe('Grok Build: Lauf gegen Fake-CLI', () => {
       '#!/bin/sh',
       'printf "%s\\n" "$@" > "$GROK_FAKE_ARGS"',
       'echo "AUTOUPDATER=$GROK_DISABLE_AUTOUPDATER" >> "$GROK_FAKE_ARGS"',
+      'echo "HOME=$HOME" >> "$GROK_FAKE_ARGS"',
+      'echo "GROK_HOME=$GROK_HOME" >> "$GROK_FAKE_ARGS"',
+      'echo "MANAGED=$GROK_MANAGED_MCPS_ENABLED/$GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED" >> "$GROK_FAKE_ARGS"',
       'case "$*" in *LIMIT*) echo \'{"type":"error","message":"429 Too Many Requests"}\'; echo "rate limited" >&2; exit 1;; esac',
       'cat "$GROK_FAKE_OUT"',
       'exit 0',
@@ -184,6 +187,27 @@ describe('Grok Build: Lauf gegen Fake-CLI', () => {
     expect(args).toEqual(expect.arrayContaining(['--resume', 'alt-1']))
     expect(args).not.toContain('--session-id')
     expect(events.filter((e) => e.type === 'session')).toEqual([{ type: 'session', sessionId: '0b7c9a52-1111-4f1e-9d3e-2a4b5c6d7e8f' }])
+  })
+
+  it('Inkognito (isolatedHome): eigenes HOME, Konto-Connectors aus, nur Lesen und Web; ohne isolatedHome unverändert', async () => {
+    const isolatedHome = join(dir, 'ink', '.leitstand-home')
+    const iso = await run('Hallo', { role: 'coordinator', mcp: { url: '', token: '' }, isolatedHome })
+    expect(iso.args).toEqual(expect.arrayContaining([`HOME=${isolatedHome}`, `GROK_HOME=${join(isolatedHome, '.grok')}`, 'MANAGED=false/false', '--no-memory', '--no-subagents']))
+    expect(iso.args[iso.args.indexOf('--tools') + 1]).toBe('read_file,list_dir,grep,web_search,web_fetch')
+    expect(iso.args).not.toContain('--plugin-dir')
+    expect(statSync(join(isolatedHome, '.grok')).mode & 0o777).toBe(0o700)
+
+    const plain = await run('Hallo', { role: 'coordinator' })
+    expect(plain.args).toContain(`HOME=${process.env.HOME}`)
+    expect(plain.args).toContain('MANAGED=/')
+    expect(plain.args).not.toContain('--tools')
+  })
+
+  it('Inkognito-Umgebung: Anmeldung bleibt an ihrem Ort, Nutzer-Quellen und Telemetrie aus', () => {
+    const e = grokIsolationEnv('/tmp/h', { GROK_HOME: '/Users/x/grok', GROK_CONFIG_PATH: '/Users/x/overlay.toml' })
+    expect(e).toMatchObject({ GROK_AUTH_PATH: '/Users/x/grok/auth.json', GROK_CONFIG: '{}', GROK_LOG_FILE: '/tmp/h/.grok/grok.log', GROK_EXTERNAL_OTEL: '0', DISABLE_TELEMETRY: '1' })
+    expect(e).toMatchObject({ GROK_CLAUDE_MCPS_ENABLED: 'false', GROK_CLAUDE_HOOKS_ENABLED: 'false', GROK_CURSOR_MCPS_ENABLED: 'false', GROK_CURSOR_SKILLS_ENABLED: 'false' })
+    expect(grokIsolationEnv('/tmp/h', { GROK_AUTH_PATH: '/a/b.json' }).GROK_AUTH_PATH).toBe('/a/b.json')
   })
 
   it('Limit-Fehler mit Exit 1: eine Limit-Meldung, kein zweiter Fehler über den Exit-Code', async () => {
