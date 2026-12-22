@@ -137,6 +137,8 @@ export interface HarnessQuota {
   observedAt: string | null
   plan: string | null
   week: HarnessUsage
+  /** Only with several accounts: one entry per account, main account first. The fields above then describe the default account. */
+  accounts?: (HarnessQuota & { accountId: string })[]
 }
 
 export interface OllamaStatus {

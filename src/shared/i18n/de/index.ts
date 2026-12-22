@@ -14,8 +14,9 @@ import mainMisc from './main-misc'
 import shared from './shared'
 import server from './server'
 import simulator from './simulator'
+import accounts from './accounts'
 
-const parts: Record<string, string>[] = [simulator, common, appMenu, rendererViews, rendererHub, rendererComponents, rendererPanels, mainAgents, mainHub, mainSync, mainRuntime, mainMisc, shared, server]
+const parts: Record<string, string>[] = [simulator, accounts, common, appMenu, rendererViews, rendererHub, rendererComponents, rendererPanels, mainAgents, mainHub, mainSync, mainRuntime, mainMisc, shared, server]
 
 const de: Record<string, string> = Object.assign({}, ...parts)
 export default de

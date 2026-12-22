@@ -3,12 +3,21 @@
 // Claude Code, but calls no model and no service. Answers the first task with a fixed text.
 const args = process.argv.slice(2)
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
+function fakeLogin() {
+  try {
+    return JSON.parse(process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.env.CLAUDE_CONFIG_DIR || '', 'fake-login.json'), 'utf8'))
+  } catch {
+    return null
+  }
+}
 if (args[0] === '--version') {
   process.stdout.write('9.9.9 (Ersatz-Harness)\n')
   process.exit(0)
 }
 if (args[0] === 'auth') {
-  process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: 'none' }) + '\n')
+  // FAKE_HARNESS_ACCOUNTS=1: each config folder has its own login, a file fake-login.json (see scripts/check-accounts.cjs)
+  const login = process.env.FAKE_HARNESS_ACCOUNTS === '1' ? fakeLogin() : { authMethod: 'none' }
+  process.stdout.write(JSON.stringify(login ? { loggedIn: true, ...login } : { loggedIn: false }) + '\n')
   process.exit(0)
 }
 // FAKE_HARNESS_OLD_CLI=1: older CLI without the input stream – rejects --replay-user-messages like Commander
@@ -90,6 +99,13 @@ async function runTurns() {
     }
     const batch = inbox.splice(0)
     turnNo++
+    // Account whose quota is used up
+    if (process.env.FAKE_HARNESS_ACCOUNTS === '1' && fakeLogin()?.limited) {
+      const resetsAt = Math.round(Date.now() / 1000) + 7200
+      out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 1, resetsAt, status: 'rejected' } } } })
+      out({ type: 'result', subtype: 'error', is_error: true, result: 'usage limit reached', session_id: session })
+      continue
+    }
     if (process.env.FAKE_HARNESS_SCENARIO === 'mcp-image') {
       await mcpImageScenario(textOf(batch[0]), true)
       continue

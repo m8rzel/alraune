@@ -25,7 +25,8 @@ import { plainInline, plainTitle } from '@shared/notice-text'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { internal } from '../bus'
 import { getCtx, getRepo } from '../context'
-import { cachedHarness, getAdapter } from '../harness/registry'
+import { resolveAccount, runAccount } from '../harness/accounts'
+import { cachedHarness, cachedHarnessFor, getAdapter } from '../harness/registry'
 import type { HarnessEvent, HarnessRunInput } from '../harness/types'
 import { getNotifyPrefs } from '../projects/notify-prefs'
 import { markHarnessLimited } from '../routing/availability'
@@ -258,7 +259,8 @@ export function autoReplyRunInput(projectId: string, cwd: string, harness: Harne
     effort: m.effort,
     resumeSessionId: null,
     mcp: { url: '', token: '' },
-    extraMcp: []
+    extraMcp: [],
+    account: runAccount(harness, resolveAccount(harness, { projectId, local: true }).accountId)
   }
 }
 
@@ -270,7 +272,8 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
   const project = repo.getProject(projectId)
   if (!project || project.lockedByDevice) return false
   const { harness } = coordinatorChoiceFor(project)
-  if (!harnessPickability(harness, cachedHarness(harness)).pickable) return false
+  const accountId = resolveAccount(harness, { projectId, local: true }).accountId
+  if (!harnessPickability(harness, cachedHarnessFor(harness, accountId)).pickable) return false
   if (harnessPolicyBlock(repo, projectId, harness)) return false
   let cwd = project.path
   if (!existsSync(cwd)) {
@@ -291,7 +294,7 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
       else if (e.type === 'limit') {
         failed = true
         try {
-          markHarnessLimited(harness, e.resetsAt)
+          markHarnessLimited(harness, e.resetsAt, accountId)
         } catch {
           /* Routing optional */
         }

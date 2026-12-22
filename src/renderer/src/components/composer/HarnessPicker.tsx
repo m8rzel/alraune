@@ -7,9 +7,10 @@ import { Check, ChevronDown } from 'lucide-react'
 import { EFFORT_LABELS, HARNESS_EFFORTS, type HarnessQuota } from '@shared/api/phase2'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
-import { harnessPickability } from '@shared/harness-pick'
+import { harnessInfoFor, harnessPickability, quotaFor } from '@shared/harness-pick'
 import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
+import { accountSub } from '../HarnessAccounts'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
 import { BrandSvg, HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, modelBrand } from '../HarnessLogo'
 import { Popover } from '../Menu'
@@ -42,13 +43,19 @@ export interface HarnessPickerProps {
   projectId?: string
   /** Remote workplace: harnesses with a warning (e.g. login probably expired) – selectable ("Try anyway"), never automatic. */
   warnings?: Partial<Record<HarnessId, string>>
+  /** Several accounts: the one in use (missing = default account) and how to change it; list and quotas are already the ones of that account. */
+  accountId?: string
+  /** missing = shown, but not changeable here (see accountNote) */
+  onAccount?: (accountId: string) => void
+  accountNote?: string
 }
 
 export function HarnessPicker(p: HarnessPickerProps) {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const info = p.list?.find((h) => h.id === p.harness)
-  const label = [HARNESS_LABELS[p.harness], p.model ?? t('Default'), p.effort ? (EFFORT_LABELS[p.effort] ? t(EFFORT_LABELS[p.effort]) : p.effort) : null].filter(Boolean).join(' · ')
+  const account = info?.accounts?.find((a) => (p.accountId ? a.id === p.accountId : a.isDefault))
+  const label = [HARNESS_LABELS[p.harness], account?.label, p.model ?? t('Default'), p.effort ? (EFFORT_LABELS[p.effort] ? t(EFFORT_LABELS[p.effort]) : p.effort) : null].filter(Boolean).join(' · ')
   return (
     <>
       <button
@@ -93,6 +100,8 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
   const info = p.list?.find((h) => h.id === p.harness)
   const models = [...new Set([...(info?.models ?? []), ...(p.model ? [p.model] : [])])]
   const efforts = HARNESS_EFFORTS[p.harness] ?? []
+  const accounts = info?.accounts ?? []
+  const accountId = p.accountId ?? accounts.find((a) => a.isDefault)?.id
   const ids = (p.list?.map((h) => h.id) ?? [...HARNESS_IDS]) as HarnessId[]
   // The organization's policy ("Allowed harnesses") locks in addition to the workplace's reasons
   const policy = useApi('share.blockedHarnesses', p.projectId ? [p.projectId] : null, (e) => e.type === 'share.updated' || e.type === 'sync.updated')
@@ -185,6 +194,33 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
           </button>
         )
       })}
+      {accounts.length > 0 && (
+        <>
+          <div className="mx-1.5 my-1 h-px bg-line" />
+          <div className="px-2.5 pt-1 pb-1 text-xs text-muted">{p.onAccount ? t('Account · applies from the next message') : t('Account')}</div>
+          {accounts
+            .filter((a) => p.onAccount || a.id === accountId)
+            .map((a) => {
+              const signedOut = a.status === 'not_logged_in'
+              return (
+                <button
+                  key={a.id}
+                  aria-pressed={a.id === accountId}
+                  disabled={!p.onAccount || (signedOut && a.id !== accountId)}
+                  title={signedOut ? t('Settings → Harnesses shows how to sign the account in.') : undefined}
+                  onClick={() => a.id !== accountId && p.onAccount?.(a.id)}
+                  className={cx('flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left text-[14px]', p.onAccount && !signedOut && 'hover:bg-hover', signedOut && 'opacity-55')}
+                >
+                  <HarnessStateDot state={harnessState(harnessInfoFor(info!, a.id), quotaFor(p.quotas, p.harness, a.id))} />
+                  <span className="truncate">{a.label}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted">{signedOut ? t('Not signed in') : accountSub(a)}</span>
+                  {a.id === accountId && <Check size={15} className="flex-none" />}
+                </button>
+              )
+            })}
+          {p.accountNote && <div className="px-2.5 pb-1 text-xs leading-snug text-muted">{p.accountNote}</div>}
+        </>
+      )}
       <div className="mx-1.5 my-1 h-px bg-line" />
       <div className="px-2.5 pt-1 pb-1 text-xs text-muted">{t('Model · applies from the next message')}</div>
       <div className="flex max-h-[170px] flex-col overflow-y-auto">

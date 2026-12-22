@@ -1,6 +1,7 @@
 // Shared domain types for main process and UI.
 // Timestamps are always ISO strings (UTC), IDs are short random strings.
 
+import type { HarnessAccountInfo } from './api/harness-accounts'
 import type { SyncProgress } from './api/sync'
 
 export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode', 'grok'] as const
@@ -295,6 +296,13 @@ export interface HarnessInfo {
   status: 'connected' | 'not_installed' | 'not_logged_in' | 'error'
   detail: string | null
   models: string[]
+  /** Address of the login if the CLI reports it; only kept in memory. */
+  email?: string | null
+  /**
+   * Only if the harness has more than one account: state of each, main account first. status, plan and models above then
+   * describe the default account.
+   */
+  accounts?: HarnessAccountInfo[]
 }
 
 export interface Device {

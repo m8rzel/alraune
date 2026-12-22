@@ -48,13 +48,16 @@ export function codexHomeDir(): string {
   return process.env.CODEX_HOME || join(homedir(), '.codex')
 }
 
-/** Last fill level from the newest logs; null if nothing reliable is there. */
-export function readCodexQuota(codexHome = codexHomeDir()): QuotaSnapshot | null {
+/**
+ * Last fill level from the newest logs; null if nothing reliable is there.
+ * accept: with several accounts all sessions are in one folder; decides whether a log and its reading belong to the wanted account.
+ */
+export function readCodexQuota(codexHome = codexHomeDir(), accept?: (sessionId: string, snap: QuotaSnapshot) => boolean): QuotaSnapshot | null {
   if (!existsSync(codexHome)) return null
-  for (const f of newestCodexLogs(codexHome)) {
+  for (const f of newestCodexLogs(codexHome, accept ? 40 : 6)) {
     try {
       const s = lastCodexSnapshot(tail(f))
-      if (s) return s
+      if (s && (!accept || accept(/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/.exec(f)?.[1] ?? '', s))) return s
     } catch {
       /* file gone or locked */
     }

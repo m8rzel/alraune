@@ -12,6 +12,7 @@ import { useStore, type ProjectSettingsSection } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { Button, IconButton, inputCls, Modal, Switch, textareaCls } from '../ui'
 import { SymbolColorPicker } from '../appDialogs'
+import { ProjectAccounts } from '../HarnessAccounts'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../HarnessModelEffortFields'
 import { ProjectConnectors, ProjectGithub } from './ProjectIntegrations'
 import { PermissionsSection } from '../phase2/PermissionsSection'
@@ -87,6 +88,7 @@ function General({ p }: { p: Project }) {
       <Item label={t('Coordinator')} hint={t('Harness, model and effort – applies from the next turn. Switching keeps the chat.')} stacked>
         <HarnessModelEffortFields value={coord} onChange={setCoord} inheritLabel={t('Default from settings')} />
       </Item>
+      <ProjectAccounts projectId={p.id} />
       <div className="sticky -bottom-4 -mb-4 flex justify-end gap-2 border-t border-line-soft bg-pop pt-3 pb-4">
         <Button
           variant="ghost"

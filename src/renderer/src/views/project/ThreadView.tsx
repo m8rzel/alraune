@@ -4,6 +4,7 @@ import { toolImageNote, toolLabel } from '@shared/tool-labels'
 import { HarnessLogo } from '../../components/HarnessLogo'
 import { splitAttachments } from '@shared/attachments'
 import { withSyncedFiles } from '@shared/synced-files'
+import { harnessesFor, quotasFor } from '@shared/harness-pick'
 import { splitTags } from '@shared/tags'
 import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
@@ -46,6 +47,7 @@ import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { useOpenContent } from '../../lib/contentTabs'
 import { useSimulatorTab } from '../../components/simulator/useSimulatorTab'
 import { Composer, type ComposerHandle } from '../../components/Composer'
+import { LimitAccounts } from '../../components/HarnessAccounts'
 import { HarnessPicker } from '../../components/composer/HarnessPicker'
 import { UsageRing } from '../../components/composer/UsageRing'
 import { DecisionCard } from '../../components/DecisionCard'
@@ -225,6 +227,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  const accounts = useApi('accounts.thread', [threadId], (e) => e.type === 'harness.updated' || (e.type === 'thread.updated' && e.threadId === threadId) || e.type === 'project.updated')
   // SSH location: last checked harness status at the target (installed/signed in) for the picker
   const sshLoc = project?.location?.startsWith('ssh:') ? project.location : null
   const remoteCheck = useApi('locations.lastCheck', sshLoc && project ? [project.id, sshLoc] : null, (e) => e.type === 'harness.updated' || (e.type === 'project.updated' && e.projectId === project?.id))
@@ -398,7 +401,14 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const canResume = !lockedBy && (th.status === 'stopped' || th.status === 'failed')
   const hl = HARNESS_LABELS[th.harness] ?? th.harness
   const nextHarness = pendingSwitch?.harness ?? th.harness
-  const info = harness.data?.find((h) => h.id === nextHarness)
+  // Several accounts: list and levels as seen by the accounts this thread uses
+  const accountIds = Object.fromEntries(Object.entries(accounts.data ?? {}).map(([h, a]) => [h, a.accountId])) as Partial<Record<HarnessId, string>>
+  const harnessList = harnessesFor(harness.data, accountIds)
+  const levels = quotasFor(quotas.data, accountIds)
+  const info = harnessList?.find((h) => h.id === nextHarness)
+  const account = info?.accounts?.find((a) => a.id === accountIds[nextHarness])
+  const remoteLogin = !(project.location || 'local').startsWith('local')
+  const accountFixed = accounts.data?.[nextHarness]?.source === 'project'
   const switching = nextHarness !== th.harness
   const model = switching ? (pendingModel?.model ?? null) : th.model
   const effort = switching ? (pendingModel?.effort ?? null) : th.effort
@@ -420,6 +430,14 @@ export function ThreadView({ threadId }: { threadId: string }) {
     }
     return ok
   }
+  // Limit message: go on with another account of the same harness – only on click, never on its own
+  const continueWith = async (h: HarnessId, accountId: string) => {
+    stick.current = true
+    if (!(await run('threads.send', threadId, t('Continue where you left off.'), { harness: h, accountId }))) return
+    accounts.reload()
+    detail.reload()
+  }
+  const lastLimitId = lockedBy ? undefined : d.messages.findLast((m) => m.kind === 'error' && m.meta.limit === true && typeof m.meta.accountId === 'string')?.id
   const applyModel = async (m: string | null, e: string | null) => {
     const res = await act('threads.setModel', th.id, m, e, nextHarness)
     if (!res) return
@@ -536,6 +554,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       return (
         <div key={m.id} className="selectable rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 text-[13px] text-[#A33A31]">
           {content}
+          {m.id === lastLimitId && <LimitAccounts message={m} harness={harness.data} fixed={accounts.data} onPick={continueWith} />}
         </div>
       )
     // Task or message from the coordinator: as input on the right, marked, with the user's words to expand
@@ -790,8 +809,11 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 currentHarness={th.harness}
                 model={model}
                 effort={effort}
-                list={harness.data}
-                quotas={quotas.data}
+                list={harnessList}
+                quotas={levels}
+                accountId={accountIds[nextHarness]}
+                onAccount={accountFixed || remoteLogin ? undefined : (id) => void run('accounts.setThread', th.id, nextHarness, id).then((ok) => ok && accounts.reload())}
+                accountNote={remoteLogin ? t('Remote work locations use the login there.') : accountFixed ? t('Fixed in the project settings.') : undefined}
                 disabled={!!lockedBy}
                 unavailable={remoteUnavailable}
                 projectId={project.id}
@@ -805,7 +827,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 onModel={(m) => void applyModel(m, effort)}
                 onEffort={(e) => void applyModel(model, e)}
               />
-              <UsageRing harness={nextHarness} quota={quotas.data?.find((q) => q.harness === nextHarness)} plan={info?.plan} />
+              <UsageRing harness={nextHarness} quota={levels?.find((q) => q.harness === nextHarness)} plan={info?.plan} account={account?.label} />
             </>
           }
         />

@@ -2,13 +2,16 @@
 // Tests can replace individual adapters with fakes (setAdapterForTests).
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
+import { harnessInfoFor } from '@shared/harness-pick'
 import { emitUi } from '../bus'
 import { ClaudeCodeAdapter } from './claude-code'
 import { CodexAdapter } from './codex'
 import { GeminiAdapter } from './gemini'
 import { GrokAdapter } from './grok'
 import { OpenCodeAdapter } from './opencode'
-import { diffLogin } from './login'
+import { MAIN_ACCOUNT, supportsAccounts, type HarnessAccountInfo } from '@shared/api/harness-accounts'
+import { accountLoginCommand, defaultAccount, extraAccounts, listAccounts, ownEntries } from './accounts'
+import { diffLogin, LOGIN_COMMANDS } from './login'
 import type { HarnessAdapter } from './types'
 import { t as tr } from '@shared/i18n'
 
@@ -39,9 +42,54 @@ export function setAdapterForTests(id: HarnessId, adapter: HarnessAdapter | null
 let cache: HarnessInfo[] | null = null
 let pending: Promise<HarnessInfo[]> | null = null
 
+/** Adds the state of every account; the fields outside then describe the default account. */
+async function withAccounts(main: HarnessInfo): Promise<HarnessInfo> {
+  const id = main.id
+  if (!main.installed || !supportsAccounts(id) || !extraAccounts(id).length) return main
+  const def = defaultAccount(id)
+  const infos = new Map<string, HarnessInfo>()
+  const accounts = await Promise.all(
+    listAccounts(id).map(async ({ id: accountId, label, dir }): Promise<HarnessAccountInfo> => {
+      const info = dir ? await getAdapter(id).detect({ id: accountId, dir }).catch((err: Error): HarnessInfo => ({ ...main, loggedIn: null, plan: null, email: null, status: 'error', detail: err.message })) : main
+      infos.set(accountId, info)
+      return {
+        id: accountId,
+        label,
+        isDefault: accountId === def,
+        status: info.status,
+        loggedIn: info.loggedIn,
+        plan: info.plan,
+        email: info.email ?? null,
+        loginCommand: dir ? accountLoginCommand(id, dir) : LOGIN_COMMANDS[id].command,
+        ownFiles: dir ? ownEntries(id, dir) : []
+      }
+    })
+  )
+  const shown = def === MAIN_ACCOUNT ? main : infos.get(def)!
+  const signedOut = shown !== main && shown.status === 'not_logged_in'
+  return {
+    ...main,
+    loggedIn: shown.loggedIn,
+    plan: shown.plan,
+    email: shown.email,
+    status: shown.status,
+    models: shown.models,
+    detail: signedOut ? tr('The account “{account}” is not signed in', { account: accounts.find((a) => a.id === def)!.label }) : shown.detail,
+    accounts
+  }
+}
+
+/**
+ * State of a harness as seen by one account (coordinator, thread, project). Without several accounts: the harness itself.
+ */
+export function cachedHarnessFor(id: HarnessId, accountId: string): HarnessInfo | null {
+  const info = cachedHarness(id)
+  return info && harnessInfoFor(info, accountId)
+}
+
 async function detectOne(id: HarnessId): Promise<HarnessInfo> {
   try {
-    return await getAdapter(id).detect()
+    return await withAccounts(await getAdapter(id).detect())
   } catch (err) {
     return {
       id,

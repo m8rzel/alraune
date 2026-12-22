@@ -1,4 +1,5 @@
 // Quota parser – purely functional (testable). Only numbers and points in time, never contents or secrets.
+import { MAIN_ACCOUNT } from '@shared/api/harness-accounts'
 import type { HarnessUsage, QuotaWindow } from '@shared/api/phase2'
 import type { AppEventRecord, HarnessId } from '@shared/types'
 
@@ -113,8 +114,8 @@ export function lastCodexSnapshot(text: string): QuotaSnapshot | null {
   return null
 }
 
-/** Usage of the last 7 days from own events (thread.run: costs; harness.usage: tokens). */
-export function weekUsage(events: AppEventRecord[], harness: HarnessId, now = Date.now()): HarnessUsage {
+/** Usage of the last 7 days from own events (thread.run: costs; harness.usage: tokens). accountId: only this account. */
+export function weekUsage(events: AppEventRecord[], harness: HarnessId, now = Date.now(), accountId?: string): HarnessUsage {
   const since = now - 7 * 24 * 3600 * 1000
   let runs = 0
   let cost: number | null = null
@@ -123,6 +124,7 @@ export function weekUsage(events: AppEventRecord[], harness: HarnessId, now = Da
   for (const e of events) {
     if (Date.parse(e.createdAt) < since) continue
     if (e.payload.harness !== harness) continue
+    if (accountId && (e.payload.account ?? MAIN_ACCOUNT) !== accountId) continue
     if (e.type === 'thread.run') {
       runs++
       if (typeof e.payload.costUsd === 'number') cost = (cost ?? 0) + e.payload.costUsd

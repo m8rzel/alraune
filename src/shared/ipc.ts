@@ -29,6 +29,7 @@ import type { HubApi } from './api/hub'
 import type { IncognitoApi } from './api/incognito'
 import type { InterruptedApi } from './api/interrupted'
 import type { FilesApi } from './api/files'
+import type { HarnessAccountsApi } from './api/harness-accounts'
 import type { HarnessLoginApi } from './api/harness-login'
 import type { HarnessMcpApi } from './api/harness-mcp'
 import type { LocationsApi } from './api/locations'
@@ -68,6 +69,8 @@ export interface SendToThreadOptions {
   harness?: HarnessId
   /** On harness switch: 'once' = only this time, 'rule' = remember as a rule. */
   switchMode?: 'once' | 'rule'
+  /** Account for this and the following messages (harness above, otherwise the thread's current one). */
+  accountId?: string
 }
 
 export interface HandoffStatus {
@@ -96,7 +99,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi {
   'app.info': () => AppInfo
   'update.state': () => UpdateState
   'update.check': () => UpdateState

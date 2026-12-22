@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { HarnessInfo, RoutingRule } from '@shared/types'
+import type { HarnessQuota } from '@shared/api/phase2'
 import type { HarnessUserMcp } from '@shared/api/harness-mcp'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
+import { HarnessAccounts } from '../components/HarnessAccounts'
 import { HarnessConnectMenu } from '../components/HarnessConnect'
 import { HarnessLoginCards } from '../components/HarnessLoginCard'
 import { HarnessLogo, harnessStateLabel } from '../components/HarnessLogo'
@@ -48,7 +50,7 @@ function UserMcpLine({ mcp }: { mcp: HarnessUserMcp | undefined }) {
   )
 }
 
-function HarnessRow({ h, first, mcp }: { h: HarnessInfo; first: boolean; mcp?: HarnessUserMcp }) {
+function HarnessRow({ h, first, mcp, quotas }: { h: HarnessInfo; first: boolean; mcp?: HarnessUserMcp; quotas: HarnessQuota[] | undefined }) {
   const chip = STATE_CHIP[h.status]
   const sub = [h.plan, h.version ? t('Version {v}', { v: h.version }) : null].filter(Boolean).join(' · ') || (h.status === 'not_installed' ? t('CLI not found') : '–')
   const hint =
@@ -58,25 +60,28 @@ function HarnessRow({ h, first, mcp }: { h: HarnessInfo; first: boolean; mcp?: H
         ? t('Not signed in – see the card below for the command.')
         : (h.detail ?? h.binaryPath ?? '')
   return (
-    <div className={cx('flex items-center gap-3.5 px-4 py-3.5', !first && 'border-t border-[#F0EEEA]')}>
-      <HarnessTile harness={h.id} size={36} />
-      <div className="flex w-[210px] min-w-0 flex-col gap-[3px]">
-        <span className="text-[14px] font-medium">{h.label}</span>
-        <span className="truncate text-[13px] text-muted">{sub}</span>
-      </div>
-      <div className="flex min-w-[120px] flex-1 flex-col gap-[5px]">
-        <span className="selectable truncate text-xs text-muted" title={hint}>
-          {hint}
+    <div className={cx('flex flex-col', !first && 'border-t border-[#F0EEEA]')}>
+      <div className="flex items-center gap-3.5 px-4 py-3.5">
+        <HarnessTile harness={h.id} size={36} />
+        <div className="flex w-[210px] min-w-0 flex-col gap-[3px]">
+          <span className="text-[14px] font-medium">{h.label}</span>
+          <span className="truncate text-[13px] text-muted">{sub}</span>
+        </div>
+        <div className="flex min-w-[120px] flex-1 flex-col gap-[5px]">
+          <span className="selectable truncate text-xs text-muted" title={hint}>
+            {hint}
+          </span>
+          {h.models.length > 0 && <span className="truncate text-xs text-faint">{t('Models: {list}', { list: h.models.slice(0, 4).join(', ') })}</span>}
+          <UserMcpLine mcp={mcp} />
+          {h.id === 'grok' && (
+            <span className="text-xs text-[#B45309]">{t('Not yet tested in a real run – only picked when you choose Grok explicitly. No {product} tools at SSH and Docker locations.', { product: PRODUCT_NAME })}</span>
+          )}
+        </div>
+        <span className="flex-none rounded-full px-[9px] py-[3px] text-xs font-medium" style={{ background: chip.bg, color: chip.fg }}>
+          {h.status === 'connected' ? harnessStateLabel(h, 'connected') : t(chip.label)}
         </span>
-        {h.models.length > 0 && <span className="truncate text-xs text-faint">{t('Models: {list}', { list: h.models.slice(0, 4).join(', ') })}</span>}
-        <UserMcpLine mcp={mcp} />
-        {h.id === 'grok' && (
-          <span className="text-xs text-[#B45309]">{t('Not yet tested in a real run – only picked when you choose Grok explicitly. No {product} tools at SSH and Docker locations.', { product: PRODUCT_NAME })}</span>
-        )}
       </div>
-      <span className="flex-none rounded-full px-[9px] py-[3px] text-xs font-medium" style={{ background: chip.bg, color: chip.fg }}>
-        {h.status === 'connected' ? harnessStateLabel(h, 'connected') : t(chip.label)}
-      </span>
+      <HarnessAccounts h={h} quotas={quotas} />
     </div>
   )
 }
@@ -90,6 +95,7 @@ export function HarnessView() {
   const s = useStore()
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const userMcp = useApi('harness.userMcp', [], (e) => e.type === 'harness.updated')
+  const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
   const [refreshing, setRefreshing] = useState(false)
 
   const refresh = async () => {
@@ -122,7 +128,7 @@ export function HarnessView() {
             <Empty title={t('Harness detection is not available yet')}>{t('Once the service is running, you’ll see Claude Code, Codex, Gemini CLI, OpenCode and Grok Build here with their login status.')}</Empty>
           </div>
         )}
-        {harness.data?.map((h, i) => <HarnessRow key={h.id} h={h} first={i === 0} mcp={userMcp.data?.find((m) => m.harness === h.id)} />)}
+        {harness.data?.map((h, i) => <HarnessRow key={h.id} h={h} first={i === 0} mcp={userMcp.data?.find((m) => m.harness === h.id)} quotas={quotas.data} />)}
       </section>
 
       <HarnessLoginCards />

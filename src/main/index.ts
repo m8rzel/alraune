@@ -25,6 +25,7 @@ import { registerHubIpc } from './hub/ipc'
 import { registerSyncIpc } from './sync/ipc'
 import { initUpdater } from './updater'
 import { setSyncAppVersion } from './sync/client'
+import { registerHarnessAccountsIpc } from './harness/accounts-ipc'
 import { registerHarnessLoginIpc } from './harness/login-ipc'
 import { stopScheduler } from './hub/scheduler'
 import { registerDictationIpc } from './dictation/ipc'
@@ -252,6 +253,7 @@ app.whenReady().then(async () => {
   registerRuntimeIpc()
   registerGithubIpc()
   registerHarnessLoginIpc()
+  registerHarnessAccountsIpc()
   registerUiIpc()
   registerAttachmentsIpc()
   registerSearchIpc()

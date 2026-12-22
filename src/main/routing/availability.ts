@@ -5,7 +5,10 @@
 // If both are missing, all harnesses count as available.
 // Limits are reported by markHarnessLimited (e.g. from a 'limit' HarnessEvent or routing_feedback).
 import type { RemoteHarnessStatus } from '@shared/api/locations'
-import type { HarnessId, HarnessInfo } from '@shared/types'
+import { accountKey } from '@shared/api/harness-accounts'
+import { harnessInfoFor } from '@shared/harness-pick'
+import { HARNESS_IDS, type HarnessId, type HarnessInfo } from '@shared/types'
+import { resolveAccount } from '../harness/accounts'
 import { availabilityFromInfos, type HarnessAvailability } from './router'
 import { t } from '@shared/i18n'
 
@@ -22,12 +25,12 @@ export function setHarnessInfoProvider(fn: InfoProvider | null): void {
   provider = fn
 }
 
-/** Harness → time (ms) until which it counts as limited. */
-const limitedUntil = new Map<HarnessId, number>()
+/** Account (accountKey) → time (ms) until which it counts as limited. Each account has its own quota. */
+const limitedUntil = new Map<string, number>()
 
-export function markHarnessLimited(h: HarnessId, until?: string | number): void {
+export function markHarnessLimited(h: HarnessId, until?: string | number, accountId?: string): void {
   const t = typeof until === 'string' ? Date.parse(until) : typeof until === 'number' ? until : NaN
-  limitedUntil.set(h, Number.isFinite(t) ? t : Date.now() + 60 * 60 * 1000)
+  limitedUntil.set(accountKey(h, accountId), Number.isFinite(t) ? t : Date.now() + 60 * 60 * 1000)
 }
 /** Harnesses that only run locally (OpenCode starts its server itself), blocked for remote work locations. */
 export const LOCAL_ONLY_HARNESSES: HarnessId[] = ['opencode']
@@ -47,27 +50,19 @@ export function availabilityForLocation(av: HarnessAvailability, location: strin
 }
 
 /** Until when the harness counts as limited (ms), null = not limited. */
-export function harnessLimitedUntil(h: HarnessId): number | null {
-  const t = limitedUntil.get(h)
+export function harnessLimitedUntil(h: HarnessId, accountId?: string): number | null {
+  const key = accountKey(h, accountId)
+  const t = limitedUntil.get(key)
   if (t === undefined) return null
   if (t <= Date.now()) {
-    limitedUntil.delete(h)
+    limitedUntil.delete(key)
     return null
   }
   return t
 }
-export function clearHarnessLimit(h?: HarnessId): void {
-  if (h) limitedUntil.delete(h)
+export function clearHarnessLimit(h?: HarnessId, accountId?: string): void {
+  if (h) limitedUntil.delete(accountKey(h, accountId))
   else limitedUntil.clear()
-}
-function limitedNow(): HarnessId[] {
-  const now = Date.now()
-  const out: HarnessId[] = []
-  for (const [h, t] of limitedUntil) {
-    if (t > now) out.push(h)
-    else limitedUntil.delete(h)
-  }
-  return out
 }
 
 /** Names under which the harness registry might export its list. */
@@ -88,12 +83,17 @@ async function fromRegistry(): Promise<HarnessInfo[] | null> {
   return null
 }
 
-export async function getHarnessAvailability(): Promise<HarnessAvailability> {
+/** ctx: project or thread the harness is wanted for – decides which account's login and limit count. */
+export async function getHarnessAvailability(ctx: { projectId?: string | null; threadId?: string | null } = {}): Promise<HarnessAvailability> {
   let infos: HarnessInfo[] | null = null
   try {
     infos = provider ? await provider() : await fromRegistry()
   } catch (err) {
     console.warn('[routing] Harness availability not readable, assuming all are available:', err)
   }
-  return availabilityFromInfos(infos ?? [], limitedNow())
+  const accountOf = (h: HarnessId) => resolveAccount(h, ctx).accountId
+  return availabilityFromInfos(
+    (infos ?? []).map((i) => harnessInfoFor(i, accountOf(i.id))),
+    HARNESS_IDS.filter((h) => harnessLimitedUntil(h, accountOf(h)))
+  )
 }

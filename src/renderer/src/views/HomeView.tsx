@@ -1,3 +1,4 @@
+import { harnessesFor, quotasFor } from '@shared/harness-pick'
 import { useEffect, useRef, useState } from 'react'
 import { Ghost, MessageSquare, SquarePen } from 'lucide-react'
 import { Composer, type ComposerHandle } from '../components/Composer'
@@ -63,7 +64,10 @@ export function HomeView() {
   // Without a project there is no coordinator → automatic; incognito only harnesses whose history can be safely deleted
   const plainTarget: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
   const target: HomeTarget = incognito && plainTarget !== 'auto' && (plainTarget === 'coordinator' || !INCOGNITO_HARNESSES.includes(plainTarget)) ? 'auto' : plainTarget
-  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const harnessApi = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  // Several accounts: state and levels of the account this project uses
+  const pins = useApi('accounts.project', project ? [project.id] : null, (e) => e.type === 'project.updated' || e.type === 'harness.updated')
+  const harness = { ...harnessApi, data: harnessesFor(harnessApi.data, project ? pins.data : undefined) }
   // Plus menu "Connectors": the project's coordinator or the new chat's draft (applies from the first message)
   // Without a project: inbox (same fixed ID as ensureInbox; the selection applies even before it exists)
   const draftProjectId: string = project?.id ?? INBOX_PROJECT_ID
@@ -71,7 +75,8 @@ export function HomeView() {
     project && target === 'coordinator'
       ? { kind: 'coordinator', projectId: project.id }
       : { kind: 'draft', projectId: draftProjectId, harness: target === 'auto' || target === 'coordinator' ? null : target }
-  const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  const quotaApi = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  const quotas = { ...quotaApi, data: quotasFor(quotaApi.data, project ? pins.data : undefined) }
   const coordinator = useApi('coordinator.effective', project ? [project.id] : null, (e) => e.type === 'projects.changed' || e.type === 'project.updated')
 
   const { rows } = useAllArtifacts(active)

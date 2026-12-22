@@ -1,11 +1,11 @@
 // IPC of the project tools: move thread, pinned files, memory, connect harness, look up artifacts.
-import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { BrowserWindow, clipboard, dialog, type OpenDialogOptions } from 'electron'
 import type { ArtifactLookup } from '@shared/api/project-tools'
 import { getRepo } from '../context'
 import { applyBinaryOverrides, binaryStates, isHarnessId, setCustomBinary } from '../harness/binaries'
 import { LOGIN_COMMANDS } from '../harness/login'
+import { openTerminal } from '../harness/open-terminal'
 import { refreshHarnesses } from '../harness/registry'
 import { HARNESS_LABELS } from '@shared/types'
 import { handle } from '../ipc/handle'
@@ -91,30 +91,4 @@ export function registerProjectToolsIpc(): void {
   })
 
   handle('artifacts.lookup', (ids) => lookupArtifacts(ids))
-}
-
-/** Open a terminal in the folder: macOS Terminal.app, Windows PowerShell in its own window, Linux the default terminal. */
-function openTerminal(dir: string): Promise<boolean> {
-  const tries: [string, string[]][] =
-    process.platform === 'darwin'
-      ? [['open', ['-a', 'Terminal', dir]]]
-      : process.platform === 'win32'
-        ? [['cmd.exe', ['/d', '/c', 'start', '""', '/D', dir, 'powershell.exe', '-NoLogo']]]
-        : [['x-terminal-emulator', []], ['gnome-terminal', ['--working-directory=' + dir]], ['konsole', ['--workdir', dir]], ['xfce4-terminal', ['--working-directory=' + dir]], ['xterm', []]]
-  return tries.reduce<Promise<boolean>>(
-    (prev, [cmd, args]) =>
-      prev.then((ok) => ok || new Promise<boolean>((resolve) => {
-        try {
-          const child = spawn(cmd, args, { cwd: dir, detached: true, stdio: 'ignore', windowsHide: false })
-          child.once('error', () => resolve(false))
-          child.once('spawn', () => {
-            child.unref()
-            resolve(true)
-          })
-        } catch {
-          resolve(false)
-        }
-      })),
-    Promise.resolve(false)
-  )
 }

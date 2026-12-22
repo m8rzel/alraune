@@ -223,10 +223,10 @@ export function findBinary(name: string): string | null {
 }
 
 /** Runs a short command and returns stdout (or null on error/timeout). For detection only. */
-export function runQuiet(cmd: string, args: string[], timeoutMs = 8000): Promise<{ stdout: string; stderr: string; code: number } | null> {
+export function runQuiet(cmd: string, args: string[], timeoutMs = 8000, env: Record<string, string | undefined> = {}): Promise<{ stdout: string; stderr: string; code: number } | null> {
   return new Promise((resolve) => {
     const l = launchable(cmd, args)
-    execFile(l.cmd, l.args, { timeout: timeoutMs, env: { ...process.env, PATH: childPathEnv() }, maxBuffer: 1024 * 1024, windowsVerbatimArguments: l.windowsVerbatimArguments, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(l.cmd, l.args, { timeout: timeoutMs, env: { ...process.env, PATH: childPathEnv(), ...env }, maxBuffer: 1024 * 1024, windowsVerbatimArguments: l.windowsVerbatimArguments, windowsHide: true }, (err, stdout, stderr) => {
       if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') return resolve(null)
       if (err && err.killed) return resolve(null)
       const code = err ? (typeof (err as any).code === 'number' ? (err as any).code : 1) : 0

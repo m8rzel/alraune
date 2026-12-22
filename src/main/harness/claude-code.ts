@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessInfo } from '@shared/types'
@@ -20,6 +20,7 @@ import { readClaudeUserSettings } from '../permissions/claude-user-settings'
 import { permissionsForRun } from '../permissions/store'
 import { parseClaudeRateLimitEvent } from '../quota/parse'
 import { reportQuota, reportUsage } from '../quota/sink'
+import { accountEnv, type RunAccount } from './accounts'
 import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type SampleInput } from './types'
 import { AsyncQueue, changedFileOf, extractVersion, findBinary, type JsonlRun, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
 import { t as tr } from '@shared/i18n'
@@ -50,16 +51,33 @@ export function claudeExtraMcpServers(extra: McpServerSpec[] = []): Record<strin
   return out
 }
 
+/**
+ * MCP servers the user added in Claude Code itself. They are in .claude.json, which also holds the login state and is
+ * therefore separate per account – so threads under an additional account get the main account's servers with the run.
+ */
+export function claudeMainMcpServers(input: Pick<HarnessRunInput, 'account' | 'role' | 'location'>, home = homedir()): Record<string, unknown> {
+  if (!input.account || isCoordinatorRun(input)) return {}
+  type Entry = { mcpServers?: Record<string, unknown>; disabledMcpServers?: unknown }
+  try {
+    const file = JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || home, '.claude.json'), 'utf8')) as Entry & { projects?: Record<string, Entry> }
+    const project = file.projects?.[input.location.cwd]
+    const off = Array.isArray(project?.disabledMcpServers) ? project.disabledMcpServers : []
+    return Object.fromEntries(Object.entries({ ...file.mcpServers, ...project?.mcpServers }).filter(([name]) => !off.includes(name)))
+  } catch {
+    return {}
+  }
+}
+
 /** MCP configuration for Claude Code (contains the bearer token and connector values – never passed as an argument). */
 export function claudeMcpConfig(input: HarnessRunInput): string {
-  const servers: Record<string, unknown> = claudeExtraMcpServers(input.extraMcp)
+  const servers: Record<string, unknown> = { ...claudeMainMcpServers(input), ...claudeExtraMcpServers(input.extraMcp) }
   if (input.mcp?.url) servers[MCP_SERVER_NAME] = { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } }
   return JSON.stringify({ mcpServers: servers })
 }
 
 /** Does the run need an MCP configuration file (Leitstand or connectors)? */
 export function claudeNeedsMcpConfig(input: HarnessRunInput): boolean {
-  return !!input.mcp?.url || Object.keys(claudeExtraMcpServers(input.extraMcp)).length > 0
+  return !!input.mcp?.url || Object.keys(claudeMainMcpServers(input)).length > 0 || Object.keys(claudeExtraMcpServers(input.extraMcp)).length > 0
 }
 
 /** Built-in tools of the coordinator: only reading and research. */
@@ -182,6 +200,8 @@ export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = []
  * Stateful: partial text (stream_event) is reported as partial, the finished assistant message as final text.
  */
 export class ClaudeStreamParser {
+  /** accountId: additional account whose fill levels and usage this run reports */
+  constructor(private accountId?: string) {}
   /** Last total_cost_usd of this process: in the input stream it is a running sum over the turns (Agent SDK docs). */
   private costSoFar: number | undefined
   parse(o: Record<string, any>): HarnessEvent[] {
@@ -240,7 +260,7 @@ export class ClaudeStreamParser {
       case 'rate_limit_event': {
         // Fill level to the quota service (side channel, HarnessEvent doesn't know a quota type yet)
         const snap = parseClaudeRateLimitEvent(o)
-        if (snap) reportQuota('claude-code', snap)
+        if (snap) reportQuota('claude-code', snap, this.accountId)
         const info = o.rate_limit_info ?? {}
         if (info.status === 'rejected') {
           const resetsAt = typeof info.resetsAt === 'number' ? new Date(info.resetsAt * 1000).toISOString() : undefined
@@ -260,7 +280,7 @@ export class ClaudeStreamParser {
             inputTokens: n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens),
             outputTokens: n(u.output_tokens)
           }
-          reportUsage('claude-code', tokens)
+          reportUsage('claude-code', tokens, this.accountId)
         }
         // Second turn in the same process: only report the increase, otherwise the first turn would count twice
         let costUsd: number | undefined
@@ -504,7 +524,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     return this.opts.binary ?? findBinary('claude')
   }
 
-  async detect(): Promise<HarnessInfo> {
+  async detect(account?: RunAccount): Promise<HarnessInfo> {
     const info: HarnessInfo = {
       id: 'claude-code',
       label: 'Claude Code',
@@ -524,11 +544,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const v = await runQuiet(bin, ['--version'])
     info.version = v ? extractVersion(v.stdout) : null
     // Read only: `claude auth status --json`
-    const s = await runQuiet(bin, ['auth', 'status', '--json'])
+    const s = await runQuiet(bin, ['auth', 'status', '--json'], undefined, accountEnv('claude-code', account))
     try {
       const j = s ? JSON.parse(s.stdout) : null
       if (j && typeof j.loggedIn === 'boolean') {
         info.loggedIn = j.loggedIn
+        info.email = typeof j.email === 'string' ? j.email : null
         const sub = typeof j.subscriptionType === 'string' ? j.subscriptionType : null
         info.plan = sub ? (PLAN_LABELS[sub] ?? `Claude ${sub}`) : j.authMethod === 'api_key' ? 'API-Key' : null
       }
@@ -611,7 +632,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   private spawnOnce(input: HarnessRunInput, warm: boolean, streamInput: boolean): { run: HarnessRun; unknownOption: () => boolean } {
     const bin = this.bin() ?? 'claude'
-    const parser = new ClaudeStreamParser()
+    const parser = new ClaudeStreamParser(input.account?.id)
     const tracker = new ClaudeInputTracker()
     let run: JsonlRun | null = null
     let sawJson = false
@@ -652,7 +673,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         args: buildClaudeArgs(input, this.opts.extraArgs, cfgPath, permArgs, false),
         cwd: input.location.cwd,
         location: input.location,
-        env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...input.env },
+        env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...accountEnv('claude-code', input.account), ...input.env },
         stdin: input.prompt,
         onJson: (o) => parser.parse(o),
         onClose: () => {
@@ -669,7 +690,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       cwd: input.location.cwd,
       location: input.location,
       // decision_request/permission_request block until the user answers → MCP timeout set to 24 h
-      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...input.env },
+      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...accountEnv('claude-code', input.account), ...input.env },
       // Input stream stays open until the result arrives (messages during the run)
       keepStdinOpen: true,
       ...(warm ? { deferStdin: true } : { stdin: tracker.line(input.prompt, true) }),
@@ -707,7 +728,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   /** Short answer without tools; runs in an empty temp folder that is deleted afterwards */
   sample(input: SampleInput): HarnessRun {
-    const parser = new ClaudeStreamParser()
+    const parser = new ClaudeStreamParser(input.account?.id)
     const dir = mkdtempSync(join(tmpdir(), 'alraune-ask-'))
     return spawnJsonlRun({
       label: 'Claude Code',
@@ -715,6 +736,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       args: buildClaudeSampleArgs(input),
       cwd: dir,
       location: { kind: 'local', cwd: dir },
+      env: accountEnv('claude-code', input.account),
       stdin: input.prompt,
       onJson: (o) => parser.parse(o),
       onClose: () => {
@@ -727,7 +749,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   /** Coordinator run: Leitstand MCP plus enabled connectors (read-only via the proxy), no project permissions. */
   private startCoordinator(raw: HarnessRunInput, warm = false): HarnessRun {
     const input = { ...raw, extraMcp: coordinatorExtraMcp(raw) }
-    const parser = new ClaudeStreamParser()
+    const parser = new ClaudeStreamParser(input.account?.id)
     const skillsDir = claudeSkillsDir(input.skills)
     let cfgDir: string | null = null
     let cfgPath: string | undefined
@@ -743,7 +765,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       args: buildClaudeCoordinatorArgs(input, cfgPath, warm, skillsDir),
       cwd: input.location.cwd,
       location: input.location,
-      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...input.env },
+      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...accountEnv('claude-code', input.account), ...input.env },
       ...(warm ? { deferStdin: true } : { stdin: input.prompt }),
       onJson: (o) => parser.parse(o),
       onClose: () => {

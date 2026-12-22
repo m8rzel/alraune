@@ -29,7 +29,7 @@ export function quotaColor(pct: number | null, fallback = 'var(--c-faint)'): str
   return pct === null ? fallback : pct >= 90 ? 'var(--c-err)' : pct >= 70 ? 'var(--c-wait)' : 'var(--c-text2)'
 }
 
-export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota: HarnessQuota | undefined; plan?: string | null }) {
+export function UsageRing({ harness, quota, plan, account }: { harness: HarnessId; quota: HarnessQuota | undefined; plan?: string | null; /** Name of the account, only with several */ account?: string }) {
   const ref = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const pct = quotaPercent(quota)
@@ -60,7 +60,7 @@ export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota:
           <div className="flex flex-col gap-2 text-[13px]">
             <div className="flex items-baseline gap-2">
               <b className="font-medium">{HARNESS_LABELS[harness]}</b>
-              <span className="text-xs text-muted">{plan ?? quota?.plan ?? ''}</span>
+              <span className="text-xs text-muted">{[account, plan ?? quota?.plan].filter(Boolean).join(' · ')}</span>
             </div>
             {quota?.status === 'limited' && <div className="text-xs text-danger">{quota.limitedUntil ? t('At the limit – {until}', { until: untilText(quota.limitedUntil) }) : t('At the limit')}</div>}
             {pct === null && <div className="text-xs text-muted">{t('The CLI reports no usage levels. Runs this week: {runs}.', { runs: quota?.week.runs ?? 0 })}</div>}

@@ -2,6 +2,7 @@
 // Switching the harness keeps the chat: the history is handed over to the new harness.
 import type { HarnessId, Project } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
+import { harnessesFor, quotasFor } from '@shared/harness-pick'
 import { act, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
@@ -15,7 +16,11 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
   const choice = useApi('coordinator.effective', project ? [project.id] : null, (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === project?.id))
   const h: HarnessId = choice.data?.harness ?? project?.coordinatorHarness ?? 'claude-code'
-  const info = harness.data?.find((x) => x.id === h)
+  // The coordinator uses the project's fixed account, otherwise the default one
+  const pins = useApi('accounts.project', project ? [project.id] : null, (e) => (e.type === 'project.updated' && e.projectId === project?.id) || e.type === 'harness.updated')
+  const list = harnessesFor(harness.data, pins.data)
+  const levels = quotasFor(quotas.data, pins.data)
+  const info = list?.find((x) => x.id === h)
   const set = (next: { harness: HarnessId; model: string | null; effort: string | null }, msg: string) => {
     if (!project) return
     void act('coordinator.set', project.id, next).then((r) => {
@@ -36,8 +41,10 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
         projectId={project?.id}
         model={cur.model}
         effort={cur.effort}
-        list={harness.data}
-        quotas={quotas.data}
+        list={list}
+        quotas={levels}
+        accountId={pins.data?.[h]}
+        accountNote={t('Default account, unless one is fixed in the project settings.')}
         disabled={disabled || !project}
         note={
           choice.data?.inherited
@@ -52,7 +59,7 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
         onModel={(m) => set({ ...cur, model: m }, t('Coordinator model: {model}', { model: m ?? t('Default') }))}
         onEffort={(e) => set({ ...cur, effort: e }, t('Coordinator effort: {effort}', { effort: e ?? t('Default') }))}
       />
-      <UsageRing harness={h} quota={quotas.data?.find((q) => q.harness === h)} plan={info?.plan} />
+      <UsageRing harness={h} quota={levels?.find((q) => q.harness === h)} plan={info?.plan} />
     </>
   )
 }

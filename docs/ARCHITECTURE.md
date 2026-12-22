@@ -177,6 +177,34 @@ quota), otherwise verified against a fake CLI (tests/harness-grok.test.ts).
   not limited to the folder. Policies of an organization (`/etc/grok`, MDM) still apply. Checked with 1.0.100 without a model;
   repeat after Grok updates: `ALRAUNE_TEST_GROK=1 npm test -- tests/grok-isolation-real.test.ts`.
 
+## Several accounts per harness (`src/main/harness/accounts.ts`)
+
+Claude Code and Codex can have several logins. Alraune stores only a name and a folder per account; the login stays with the
+CLI. Alraune never signs in itself and never reads or stores a token.
+
+- **Folder:** `~/.alraune/accounts/<harness>/<id>`, passed as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Never move it: the keychain
+  entries of both CLIs depend on the path. The main account runs exactly as before, without these variables.
+- **Where the login is:** Claude Code uses the macOS keychain on its own. Codex gets `cli_auth_credentials_store="keyring"` on
+  macOS and `"auto"` elsewhere – the same value for login, status and runs. Login variables of the shell (`ANTHROPIC_API_KEY`,
+  `CODEX_API_KEY` …) are removed for additional accounts, otherwise they would win over the login.
+- **Shared by links:** settings, skills, plugins, instructions and sessions lead to the main folder (list `SHARED`), checked before
+  every run. A real file in place of a link is never replaced; the settings show it as "Has its own settings". `.claude.json`
+  holds the login state and stays separate, so threads get the MCP servers from it with the run (`claudeMainMcpServers`).
+- **Which account applies** (`resolveAccount`): fixed in the project, then the thread's own, then the default. A thread is pinned
+  at its first run, so a new default does not move old chats. The coordinator follows project and default. SSH and Docker use
+  the login of the target.
+- **Switching in a thread** applies from the next message and continues the same session. During a run the message is not fed
+  into the process; the run is interrupted after the tool step. If the session cannot be continued under the other account, a
+  new one starts once with a summary.
+- **Limits and levels per account:** key `accountKey()` (main account = plain harness ID), field `account` in the events
+  `harness.limit`, `harness.limit_cleared`, `harness.usage` and `thread.run`. Codex levels come from the shared session logs;
+  `noteCodexSession` remembers which account ran a session last.
+- **No automatic switch between accounts:** at a limit the thread offers "Continue with …" buttons. The automatic fallback only
+  goes to other harnesses, as before.
+- **Checks:** `tests/harness-accounts.test.ts` and `scripts/check-accounts.cjs` (fake CLI). Continuing a session from another
+  folder was checked with claude 2.1.355 and codex 0.179.0 against a local stand-in for the API. Not yet checked: two real
+  logins and the keychain entries.
+
 ## Messages during a run (src/main/threads/manager.ts `sendToThread`)
 
 When the user writes to a running thread, the message is delivered as early as the harness cleanly allows.

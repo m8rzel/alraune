@@ -17,12 +17,14 @@ import { getCtx, getRepo } from '../context'
 import { HARNESS_EFFORTS, type ThreadSessionInfo } from '@shared/api/phase2'
 import type { ConnectorPick, McpServerSpec } from '@shared/api/hub'
 import { newId, nowIso } from '../db/db'
+import { AUTH_ERROR_RE, accountLabel, extraAccounts, lastRunAccount, noteThreadRun, resolveAccount, runAccount, setThreadAccount } from '../harness/accounts'
 import { getAdapter } from '../harness/registry'
 import { readableToolStep } from '../harness/util'
 import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors, adoptDraftConnectors } from '../hub/connectors'
 import { activeSkills, adoptDraftSkills, skillsContextNote } from '../hub/skills'
 import { activePlugins, adoptDraftPlugins, managedPluginIds } from '../hub/plugins'
+import { MAIN_ACCOUNT } from '@shared/api/harness-accounts'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage, type WorkLocation, workLocationFor } from '../harness/types'
 import { connectorProxyUrl, getMcpEndpoint, releaseMcpThread, reserveMcpThread } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
@@ -94,6 +96,8 @@ interface ActiveRun {
   turnEnded: boolean
   /** Checks whether it can interrupt now for waiting messages (set by the running runOnce). */
   nudge: (() => void) | null
+  /** Account the current process runs under (null = not started yet). */
+  accountId: string | null
   stopping: boolean
   /** Promise that resolves after the run ends (incl. queue). */
   done: Promise<void>
@@ -388,7 +392,7 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
   assertNotMoving(threadId)
   const t = getRepo().getThread(threadId)!
   let resolveDone!: () => void
-  const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], injected: [], interrupting: false, openTools: new Set(), turnEnded: false, nudge: null, stopping: false, done: new Promise((r) => (resolveDone = r)) }
+  const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], injected: [], interrupting: false, openTools: new Set(), turnEnded: false, nudge: null, accountId: null, stopping: false, done: new Promise((r) => (resolveDone = r)) }
   active.set(threadId, ar)
   void (async () => {
     let next: RunOptions | null = opts
@@ -463,7 +467,9 @@ function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSes
     effort: t.effort,
     resumeSessionId,
     mcp,
-    extraMcp
+    extraMcp,
+    // Other work locations use the login there
+    account: local ? runAccount(t.harness, resolveAccount(t.harness, { projectId: t.projectId, threadId: t.id }).accountId) : undefined
   }
 }
 
@@ -624,6 +630,25 @@ export function warmRunCount(): number {
   return HARNESS_IDS.reduce((n, id) => n + (getAdapter(id).warmCount?.() ?? 0), 0)
 }
 
+/** Was another account chosen for the thread since its process started? */
+function accountSwitched(ar: ActiveRun): boolean {
+  const t = ar.accountId === null ? null : getRepo().getThread(ar.threadId)
+  return !!t && resolveAccount(t.harness, { projectId: t.projectId, threadId: t.id }).accountId !== ar.accountId
+}
+
+/** Is a thread running with this account? */
+export const accountInUse = (accountId: string): boolean => [...active.values()].some((ar) => ar.accountId === accountId)
+
+/** Account for the next messages of a thread. Not possible if the project fixes one. */
+export function chooseThreadAccount(threadId: string, harness: HarnessId, accountId: string): void {
+  const t = getRepo().getThread(threadId)
+  if (!t) throw new Error(tr('Thread not found'))
+  const cur = resolveAccount(harness, { projectId: t.projectId, threadId })
+  if (cur.source === 'project' && cur.accountId !== accountId) throw new Error(tr('This project always uses the account “{account}”. You can change that in the project settings.', { account: accountLabel(harness, cur.accountId) }))
+  if (cur.source !== 'project') setThreadAccount(threadId, harness, accountId)
+  emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
+}
+
 async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOptions } | void> {
   const repo = getRepo()
   let t = repo.getThread(ar.threadId)!
@@ -673,12 +698,21 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const runStartedAt = new Date().toISOString()
   const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness, remote: location.kind !== 'local' })
   mark(t.id, 'connectors')
+  const chosen = resolveAccount(t.harness, { projectId: t.projectId, threadId: t.id })
+  const accountId = chosen.accountId
+  /** Only recorded for additional accounts: without the field, limits and usage count for the main account. */
+  const accountMeta = accountId === MAIN_ACCOUNT ? {} : { account: accountId }
+  const withAccounts = location.kind === 'local' && extraAccounts(t.harness).length > 0
+  const accountChanged = withAccounts && !!resumeSessionId && lastRunAccount(t.id, t.harness) !== accountId
+  if (accountChanged) statusLine(t, tr('Continues with the account “{account}”. The chat so far goes to this account with your message.', { account: accountLabel(t.harness, accountId) }), { account: accountId })
+  if (location.kind === 'local') noteThreadRun(t.id, t.harness, chosen)
+  ar.accountId = accountId
   const run = adapter.start(runInput(t, location, opts, resumeSessionId, mcp, extraMcp))
   mark(t.id, 'spawn')
   ar.run = run
   for (const id of opts.deliverIds ?? []) setDelivery(id, 'delivered')
   // Written during startup: straight into the input stream (if the harness has one), otherwise it stays in the queue
-  while (run.inject && ar.queue.length && run.inject(ar.queue[0].prompt)) {
+  while (run.inject && ar.queue.length && !accountSwitched(ar) && run.inject(ar.queue[0].prompt)) {
     const q = ar.queue.shift()!
     ar.injected.push(q)
     setDelivery(q.messageId, 'step')
@@ -697,6 +731,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   // SSH targets have their own network (LAN often works without internet too) – no offline interpretation there
   const offlineHere = () => location.kind !== 'ssh' && !isOnline()
   let limitHit = false
+  let sawOutput = false
   let limitResetsAt: string | null = null
   let retryNoted = false
   let retrying = false
@@ -711,7 +746,9 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
    */
   const maybeInterrupt = () => {
     const afterTurn = adapter.midRunInput === 'stream' && ar.turnEnded
-    if ((adapter.midRunInput !== 'after_step' && !afterTurn) || ar.interrupting || ar.stopping || !ar.queue.length || openTools.size) return
+    // Another account was chosen: the message must not go into this process, so every harness is interrupted after the step
+    const switched = accountSwitched(ar)
+    if ((adapter.midRunInput !== 'after_step' && !afterTurn && !switched) || ar.interrupting || ar.stopping || !ar.queue.length || openTools.size) return
     const cur = repo.getThread(t.id)
     if (!cur?.sessionId || cur.status === 'needs_you') return
     ar.interrupting = true
@@ -755,6 +792,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       retrying = false
       patchThread(t.id, { stepText: tr('Connection back – working …') })
     }
+    if (e.type === 'text' || e.type === 'tool_use') sawOutput = true
     switch (e.type) {
       case 'session':
         mark(t.id, 'session')
@@ -793,7 +831,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         else {
           openTools.add(e.id)
           // 'after_step': a step end now surely follows, after which we interrupt – waiting messages arrive after that
-          if (adapter.midRunInput === 'after_step' && !ar.stopping) for (const q of ar.queue) setDelivery(q.messageId, 'step')
+          if ((adapter.midRunInput === 'after_step' || accountSwitched(ar)) && !ar.stopping) for (const q of ar.queue) setDelivery(q.messageId, 'step')
         }
         if (items) {
           repo.setChecklist(t.id, items)
@@ -859,7 +897,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         // Timings are always in the thread.run event; into the log only for measurement runs (test instance or LEITSTAND_TIMING=1)
         if (timing && (process.env.LEITSTAND_TEST === '1' || process.env.LEITSTAND_TIMING === '1')) console.log(timingLine(t.id, t.harness, timing))
         if (e.costUsd !== undefined || e.durationMs !== undefined || e.inputTokens !== undefined || e.outputTokens !== undefined || timing)
-          repo.addEvent('thread.run', { costUsd: e.costUsd, durationMs: e.durationMs, inputTokens: e.inputTokens, outputTokens: e.outputTokens, harness: t.harness, timing }, t.projectId, t.id)
+          repo.addEvent('thread.run', { costUsd: e.costUsd, durationMs: e.durationMs, inputTokens: e.inputTokens, outputTokens: e.outputTokens, harness: t.harness, ...accountMeta, timing }, t.projectId, t.id)
         break
       case 'error': {
         finalizeStream()
@@ -880,7 +918,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         if (!first) {
           if (e.resetsAt) {
             try {
-              markHarnessLimited(t.harness, e.resetsAt) // fill in a more precise reset time
+              markHarnessLimited(t.harness, e.resetsAt, accountId) // fill in a more precise reset time
             } catch {
               /* routing module optional */
             }
@@ -888,12 +926,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
           break
         }
         try {
-          markHarnessLimited(t.harness, e.resetsAt)
+          markHarnessLimited(t.harness, e.resetsAt, accountId)
         } catch {
           /* routing module optional */
         }
-        addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: tr('Limit reached: {message}', { message: e.message }), meta: { limit: true, resetsAt: e.resetsAt ?? null } })
-        repo.addEvent('harness.limit', { harness: t.harness, message: e.message, resetsAt: e.resetsAt ?? null }, t.projectId, t.id)
+        addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: withAccounts ? tr('Limit reached for “{account}”: {message}', { account: accountLabel(t.harness, accountId), message: e.message }) : tr('Limit reached: {message}', { message: e.message }), meta: { limit: true, resetsAt: e.resetsAt ?? null, ...(withAccounts ? { harness: t.harness, accountId } : {}) } })
+        repo.addEvent('harness.limit', { harness: t.harness, ...accountMeta, message: e.message, resetsAt: e.resetsAt ?? null }, t.projectId, t.id)
         break
       }
       case 'retry': {
@@ -996,6 +1034,11 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     const next = await planLimitFallback(cur, opts, limitResetsAt)
     if (next) return { next }
   }
+  // The session may contain parts only the previous account can use: start fresh once, with the history as text
+  if (accountChanged && !sawOutput && !limitHit && !ar.queue.length && (result ? (result as { isError: boolean }).isError : exitCode !== 0) && !errors.concat((result as { text: string } | null)?.text ?? '').some((m) => AUTH_ERROR_RE.test(m))) {
+    statusLine(t, tr('The session could not be continued with this account – starting a new one with a summary of the chat.'), { account: accountId })
+    return { next: { prompt: opts.prompt, resume: false, history: buildHistorySummary(t.id), tried: opts.tried } }
+  }
   // Another message in the queue → no completion, next run follows
   if (ar.queue.length) return
 
@@ -1009,9 +1052,9 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   if (res?.isError && !limitHit && res.text.trim() && !errors.includes(res.text)) addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: res.text })
 
   // Successful run: a remembered limit of this harness no longer applies (also after restart, see restoreLimits)
-  if (!failed && !limitHit && harnessLimitedUntil(t.harness)) {
-    clearHarnessLimit(t.harness)
-    repo.addEvent('harness.limit_cleared', { harness: t.harness }, t.projectId, t.id)
+  if (!failed && !limitHit && harnessLimitedUntil(t.harness, accountId)) {
+    clearHarnessLimit(t.harness, accountId)
+    repo.addEvent('harness.limit_cleared', { harness: t.harness, ...accountMeta }, t.projectId, t.id)
     emitUi({ type: 'harness.updated' })
   }
   // Only read (no file changed, no commit): nothing to review – straight to "Erledigt" instead of "Review bereit"
@@ -1164,7 +1207,7 @@ async function planLimitFallback(t: Thread, opts: RunOptions, resetsAt: string |
   const order = repo.getSetting<HarnessId[] | null>(fallbackKey(t.id), null) ?? (rule ? [rule.harness, ...rule.fallback] : DEFAULT_ORDER)
   let to: HarnessId | null = null
   try {
-    const av = availabilityForLocation(await getHarnessAvailability(), repo.getProject(t.projectId)?.location, savedRemoteHarnesses(t.projectId, repo.getProject(t.projectId)?.location))
+    const av = availabilityForLocation(await getHarnessAvailability({ projectId: t.projectId, threadId: t.id }), repo.getProject(t.projectId)?.location, savedRemoteHarnesses(t.projectId, repo.getProject(t.projectId)?.location))
     to = pickFallbackHarness(t.harness, order, applyHarnessPolicy(av, repo, t.projectId), tried)
   } catch (err) {
     console.error('[threads] Fallback could not be determined:', err)
@@ -1308,6 +1351,7 @@ export async function sendToThread(
   assertProjectUnlocked(t.projectId)
   assertThreadUnlocked(threadId)
   assertNotMoving(threadId)
+  if (opts?.accountId) chooseThreadAccount(threadId, opts.harness ?? t.harness, opts.accountId)
   if (!active.has(threadId)) startClock(threadId) // queued message: don't reset the clock of the running run
   closeChecklistTurn(t)
   const userWords = opts?.from === 'coordinator' ? cleanUserWords(opts.userWords) : undefined
@@ -1356,7 +1400,8 @@ export async function sendToThread(
   const ar = active.get(threadId)
   if (ar && !ar.stopping) {
     // Input stream (Claude Code): directly into the running process, the CLI reads it after the tool step
-    if (!ar.queue.length && ar.run?.inject?.(prompt)) {
+    const switched = accountSwitched(ar)
+    if (!ar.queue.length && !switched && ar.run?.inject?.(prompt)) {
       ar.injected.push({ messageId: userMsg.id, prompt })
       setDelivery(userMsg.id, 'step')
       patchThread(threadId, { stepText: tr('New message arrives after the current step') })
@@ -1368,7 +1413,7 @@ export async function sendToThread(
     // Input stream after the end of the turn (stdin already closed, process still winding down): interrupt and resume right away.
     const mode = getAdapter(t.harness).midRunInput
     const afterTurn = mode === 'stream' && ar.turnEnded
-    const state: DeliveryState = (mode === 'after_step' && ar.openTools.size > 0) || (mode === 'stream' && !ar.run) || afterTurn ? 'step' : 'end'
+    const state: DeliveryState = ((mode === 'after_step' || switched) && ar.openTools.size > 0) || (mode === 'stream' && !ar.run) || afterTurn ? 'step' : 'end'
     ar.queue.push({ messageId: userMsg.id, prompt })
     setDelivery(userMsg.id, state)
     patchThread(threadId, { stepText: state === 'step' ? tr('New message arrives after the current step') : tr('New message waits for the end of the run') })

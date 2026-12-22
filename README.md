@@ -20,6 +20,8 @@ Linux (x64). The app updates itself in the background.
   Alraune never signs in on its own; signing in stays with each CLI ("Connect" → "Sign in in Terminal …" only opens the CLI's
   login command in a terminal). If a CLI is not on the usual path, connect it under
   Settings → Harnesses via "Connect" → "Choose path to CLI".
+- Optional: several accounts for Claude Code and Codex, under Settings → Harnesses → "Add account". Pick a default, fix one per
+  project or switch in the thread. Limits count per account; Alraune does not switch accounts on its own.
 - Optional: `gh` for pull requests, Docker for container locations, Tailscale for handing off between devices.
 - Optional, for the iPhone simulator: a Mac with Apple Silicon and macOS 26 or newer, Xcode 26 or newer with an iOS 26 or newer
   simulator, and the free helper program [Baguette](https://tddworks.github.io/baguette/) (`brew install baguette`). The

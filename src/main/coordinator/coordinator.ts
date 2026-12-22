@@ -16,7 +16,8 @@ import { harnessPickability } from '@shared/harness-pick'
 import { emitUi, internal } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
-import { cachedHarness, getAdapter } from '../harness/registry'
+import { AUTH_ERROR_RE, accountLabel, extraAccounts, lastRunAccount, noteThreadRun, resolveAccount, runAccount } from '../harness/accounts'
+import { cachedHarness, cachedHarnessFor, getAdapter } from '../harness/registry'
 import type { HarnessEvent, HarnessRun, HarnessRunInput } from '../harness/types'
 import { connectorProxyUrl, getMcpEndpoint } from '../mcp/endpoint'
 import { coordinatorConnectors, setCoordinatorHarnessResolver } from '../hub/connectors'
@@ -340,6 +341,9 @@ function emptyCoordinatorDir(projectId: string): string {
 }
 
 /** Run input of a coordinator turn; turn and prewarm build it the same way so the prewarmed process fits. */
+/** The coordinator follows the project's fixed account, otherwise the default. */
+export const coordinatorAccount = (projectId: string, harness: HarnessId): string => resolveAccount(harness, { projectId, local: true }).accountId
+
 function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: TurnPlan, mcp: { url: string; token: string }, prompt: string): HarnessRunInput {
   // Skills are instructions (not tools): the coordinator gets them like threads, deselectable in the plus menu
   const skills = activeSkills({ kind: 'coordinator', projectId: project.id }, choice.harness)
@@ -358,7 +362,8 @@ function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: 
     resumeSessionId: plan.resumeSessionId,
     mcp,
     // Only web connectors explicitly switched on in the plus menu, via the proxy and read-only there
-    extraMcp: mcp.url ? coordinatorConnectors(project.id, choice.harness, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token })) : []
+    extraMcp: mcp.url ? coordinatorConnectors(project.id, choice.harness, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token })) : [],
+    account: runAccount(choice.harness, coordinatorAccount(project.id, choice.harness))
   }
 }
 
@@ -374,7 +379,7 @@ export function prewarmChat(projectId: string): void {
   if (!project || project.lockedByDevice || run?.busy || run?.queue.length) return
   const choice = coordinatorChoiceFor(project)
   const adapter = getAdapter(choice.harness)
-  if (!adapter.prewarm || !harnessPickability(choice.harness, cachedHarness(choice.harness)).pickable) return
+  if (!adapter.prewarm || !harnessPickability(choice.harness, cachedHarnessFor(choice.harness, coordinatorAccount(projectId, choice.harness))).pickable) return
   if (harnessPolicyBlock(getRepo(), projectId, choice.harness)) return
   let mcp: { url: string; token: string }
   try {
@@ -393,9 +398,10 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   run.stopped = false
   const choice = coordinatorChoiceFor(project)
   const harness = choice.harness
+  const accountId = coordinatorAccount(projectId, harness)
 
   // Only what really doesn't work holds up the turn: not installed or not signed in
-  const pick = harnessPickability(harness, cachedHarness(harness))
+  const pick = harnessPickability(harness, cachedHarnessFor(harness, accountId))
   if (!pick.pickable) {
     postMessage({ projectId, role: 'system', kind: 'error', content: t('The coordinator cannot reply: {reason}. {hint}', { reason: pick.reason, hint: pick.hint ?? '' }).trim(), meta: { harness } })
     return
@@ -480,7 +486,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
           if (!limitNoted) {
             limitNoted = true
             try {
-              markHarnessLimited(harness, e.resetsAt)
+              markHarnessLimited(harness, e.resetsAt, accountId)
             } catch {
               /* Routing optional */
             }
@@ -488,7 +494,9 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
               projectId,
               role: 'system',
               kind: 'error',
-              content: t('{harness} has hit its limit: {message}. Choose another harness for the coordinator below – the history comes along.', { harness: HARNESS_LABELS[harness], message: e.message }),
+              content: extraAccounts(harness).length
+                ? t('{harness} has hit the limit of the account “{account}”: {message}. Choose another harness below, or another account in the project settings – the history comes along.', { harness: HARNESS_LABELS[harness], account: accountLabel(harness, accountId), message: e.message })
+                : t('{harness} has hit its limit: {message}. Choose another harness for the coordinator below – the history comes along.', { harness: HARNESS_LABELS[harness], message: e.message }),
               meta: { limit: true, harness, resetsAt: e.resetsAt ?? null }
             })
           }
@@ -528,13 +536,14 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     if (failed) {
       if (limitNoted) return { ok: true } // Limit has already been reported
       const error = [res?.isError ? res.text : '', ...errors].filter((x) => x?.trim()).join('; ') || t('{harness} exited with code {code}', { harness: HARNESS_LABELS[harness], code: exitCode })
-      return { ok: false, error, sessionLost: !!plan.resumeSessionId && /session|resume|conversation|thread .*not found|no rollout/i.test(error) }
+      return { ok: false, error, sessionLost: !!plan.resumeSessionId && (/session|resume|conversation|thread .*not found|no rollout/i.test(error) || (accountChanged && !AUTH_ERROR_RE.test(error))) }
     }
     run.contextHash = contextHash
     repo.addEvent('coordinator.turn', { messages: texts.length, harness, model: choice.model, costUsd: res?.costUsd, inputTokens: res?.inputTokens, outputTokens: res?.outputTokens }, projectId)
     return { ok: true }
   }
 
+  const accountChanged = lastRunAccount(`coordinator:${projectId}`, harness) !== accountId
   let plan = planTurn(projectId, harness, texts.map((x) => x.trim()))
   let res = await attempt(plan)
   // Session can no longer be resumed (e.g. after device switch) → start fresh once, with the history as handover
@@ -544,6 +553,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     res = await attempt(plan)
   }
   repo.setSetting(lastHarnessKey(projectId), harness)
+  noteThreadRun(`coordinator:${projectId}`, harness, { accountId, source: 'project' })
   // Session state: it has seen everything up to here (otherwise its own answer would come as an addendum next turn)
   const seen = loadSessions(projectId)[harness]
   if (seen) saveSession(projectId, harness, seen.sessionId)

@@ -28,7 +28,7 @@ function Bar({ pct }: { pct: number }) {
   )
 }
 
-function QuotaRow({ q, first }: { q: HarnessQuota; first: boolean }) {
+function QuotaRow({ q, first, account }: { q: HarnessQuota; first: boolean; account?: string }) {
   const st = STATUS[q.status]
   const usage = [
     tn(q.week.runs, '{count} run', '{count} runs'),
@@ -42,6 +42,7 @@ function QuotaRow({ q, first }: { q: HarnessQuota; first: boolean }) {
       <HarnessTile harness={q.harness} size={28} />
       <div className="flex w-[150px] flex-none flex-col gap-[3px]">
         <span className="text-[14px] font-medium">{HARNESS_LABELS[q.harness]}</span>
+        {account && <span className="truncate text-[13px]">{account}</span>}
         <span className="truncate text-xs text-muted">{q.plan ?? t('Plan unknown')}</span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
@@ -113,6 +114,7 @@ function OllamaRow({ o }: { o: OllamaStatus }) {
 
 export function QuotaPanel() {
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const ollama = useApi('ollama.status', [], (e) => e.type === 'harness.updated')
   return (
     <section className="flex flex-col gap-2.5">
@@ -122,7 +124,11 @@ export function QuotaPanel() {
       </div>
       <div className="flex flex-col rounded-[14px] border border-line">
         {quotas.missing && <span className="p-4 text-[13px] text-muted">{t('Quotas are not available yet.')}</span>}
-        {quotas.data?.map((q, i) => <QuotaRow key={q.harness} q={q} first={i === 0} />)}
+        {quotas.data?.flatMap((q, i) =>
+          q.accounts
+            ? q.accounts.map((a, k) => <QuotaRow key={`${q.harness}-${a.accountId}`} q={a} first={i + k === 0} account={harness.data?.find((h) => h.id === q.harness)?.accounts?.find((x) => x.id === a.accountId)?.label} />)
+            : [<QuotaRow key={q.harness} q={q} first={i === 0} />]
+        )}
         {ollama.data && <OllamaRow o={ollama.data} />}
       </div>
       <span className="text-xs leading-normal text-muted">

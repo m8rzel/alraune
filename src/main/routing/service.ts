@@ -7,6 +7,7 @@ import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { postMessage } from '../coordinator/chat'
 import { syncRoutingDoc } from '../services/memory'
+import { resolveAccount } from '../harness/accounts'
 import { availabilityForLocation, getHarnessAvailability, markHarnessLimited } from './availability'
 import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { applyHarnessPolicy } from '../sync/harness-policy'
@@ -39,7 +40,7 @@ export async function resolveRouting(input: ResolveInput): Promise<RoutingResolu
   const taskKind = input.taskKind?.trim() || classifyTask(input.prompt).taskKind
   // Organization policy "Erlaubte Harnesses": blocked ones count as unavailable for routing
   const availability = applyHarnessPolicy(
-    availabilityForLocation(await getHarnessAvailability(), project?.location, savedRemoteHarnesses(project?.id, project?.location)),
+    availabilityForLocation(await getHarnessAvailability({ projectId: input.projectId }), project?.location, savedRemoteHarnesses(project?.id, project?.location)),
     repo,
     project?.id
   )
@@ -318,7 +319,8 @@ export function recordRoutingFeedback(threadId: string, signal: RoutingSignal, o
     return 'Switch counted.'
   }
   if (signal === 'limit') {
-    markHarnessLimited(opts.harness ?? thread.harness, opts.resetsAt)
+    const h = opts.harness ?? thread.harness
+    markHarnessLimited(h, opts.resetsAt, resolveAccount(h, { projectId: thread.projectId, threadId }).accountId)
     return `${HARNESS_LABELS[opts.harness ?? thread.harness]} is considered at its limit for now.`
   }
   const rule = dec?.ruleId ? repo.getRule(dec.ruleId) : null

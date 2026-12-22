@@ -26,6 +26,8 @@ export interface IncognitoLeftover {
 export interface CleanupEnv {
   home?: string
   env?: Record<string, string | undefined>
+  /** Folders of additional accounts */
+  accountDirs?: string[]
 }
 
 /** Root of the work folders of incognito chats. */
@@ -70,25 +72,25 @@ export function incognitoLeftoverPaths(t: IncognitoLeftover, opts: CleanupEnv = 
   const add = (p: string) => existsSync(p) && !out.includes(p) && out.push(p)
 
   if (t.harness === 'claude-code') {
-    const base = env.CLAUDE_CONFIG_DIR || join(home, '.claude')
-    const projects = join(base, 'projects')
-    for (const dir of list(projects)) {
-      for (const id of ids) {
-        add(join(projects, dir, `${id}.jsonl`))
-        if (isDir(join(projects, dir, id))) add(join(projects, dir, id))
+    for (const base of [env.CLAUDE_CONFIG_DIR || join(home, '.claude'), ...(opts.accountDirs ?? [])]) {
+      const projects = join(base, 'projects')
+      for (const dir of list(projects)) {
+        for (const id of ids) {
+          add(join(projects, dir, `${id}.jsonl`))
+          if (isDir(join(projects, dir, id))) add(join(projects, dir, id))
+        }
       }
+      for (const id of ids) {
+        for (const sub of ['session-env', 'file-history', 'tasks']) add(join(base, sub, id))
+        add(join(base, 'debug', `${id}.txt`))
+        for (const f of list(join(base, 'todos'))) if (f.startsWith(`${id}-`) && f.endsWith('.json')) add(join(base, 'todos', f))
+      }
+      // Storage folder of exactly this work folder (the folder is unique, everything in it comes from the chat)
+      if (cwdOk) add(join(projects, claudeProjectDirName(t.cwd)))
     }
-    for (const id of ids) {
-      for (const sub of ['session-env', 'file-history', 'tasks']) add(join(base, sub, id))
-      add(join(base, 'debug', `${id}.txt`))
-      for (const f of list(join(base, 'todos'))) if (f.startsWith(`${id}-`) && f.endsWith('.json')) add(join(base, 'todos', f))
-    }
-    // Storage folder of exactly this work folder (the folder is unique, everything in it comes from the chat)
-    if (cwdOk) add(join(projects, claudeProjectDirName(t.cwd)))
   }
 
   if (t.harness === 'codex') {
-    const base = env.CODEX_HOME || join(home, '.codex')
     const walk = (dir: string, depth: number) => {
       for (const n of list(dir)) {
         const p = join(dir, n)
@@ -97,8 +99,10 @@ export function incognitoLeftoverPaths(t: IncognitoLeftover, opts: CleanupEnv = 
         } else if (n.startsWith('rollout-') && ids.some((id) => n.endsWith(`-${id}.jsonl`))) add(p)
       }
     }
-    walk(join(base, 'sessions'), 0)
-    walk(join(base, 'archived_sessions'), 0)
+    for (const base of [env.CODEX_HOME || join(home, '.codex'), ...(opts.accountDirs ?? [])]) {
+      walk(join(base, 'sessions'), 0)
+      walk(join(base, 'archived_sessions'), 0)
+    }
   }
 
   if (t.harness === 'gemini') {

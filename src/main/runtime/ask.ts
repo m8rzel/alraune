@@ -4,7 +4,8 @@
 import type { AskMessage, RuntimePush } from '@shared/api/runtime'
 import type { HarnessId } from '@shared/types'
 import { getRepo } from '../context'
-import { cachedHarness, getAdapter } from '../harness/registry'
+import { resolveAccount, runAccount } from '../harness/accounts'
+import { cachedHarnessFor, getAdapter } from '../harness/registry'
 import type { HarnessRun } from '../harness/types'
 import { harnessPolicyBlock } from '../sync/harness-policy'
 import { t } from '@shared/i18n'
@@ -34,7 +35,7 @@ const BASE_SYSTEM = [
 export function askAvailability(projectId: string): { harness: HarnessId | null; reason: string | null } {
   for (const id of ASK_HARNESSES) {
     if (!getAdapter(id).sample) continue
-    const info = cachedHarness(id)
+    const info = cachedHarnessFor(id, resolveAccount(id, { projectId, local: true }).accountId)
     if (info && (!info.installed || info.loggedIn === false)) continue
     if (harnessPolicyBlock(getRepo(), projectId, id)) return { harness: null, reason: t('Your organization doesn’t allow this harness in this project') }
     return { harness: id, reason: null }
@@ -131,7 +132,7 @@ export async function runAsk(
   timer.unref?.()
   try {
     const adapter = getAdapter(avail.harness)
-    const run = adapter.sample!({ prompt: askPrompt(o.messages), system })
+    const run = adapter.sample!({ prompt: askPrompt(o.messages), system, account: runAccount(avail.harness, resolveAccount(avail.harness, { projectId: o.projectId, local: true }).accountId) })
     state.run = run
     if (state.cancelled) void run.stop()
     const emit = (delta: string) => push({ topic: 'ask.text', askId: o.askId, text, delta })

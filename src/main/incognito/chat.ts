@@ -16,6 +16,7 @@ import { emitToWindows } from '../bus'
 import { getCtx } from '../context'
 import { getAdapter, listHarnesses } from '../harness/registry'
 import type { HarnessEvent, HarnessRun } from '../harness/types'
+import { accountDirs, defaultAccount, runAccount } from '../harness/accounts'
 import { incognitoRoot, isIncognitoCwd, removeIncognitoLeftovers, type CleanupEnv, type IncognitoLeftover } from './session-files'
 import { t, userLanguageRule } from '@shared/i18n'
 
@@ -91,7 +92,7 @@ function forgetPending(chatId: string): void {
 
 /** Clean up; if it doesn't fully succeed, the entry stays for the next start. */
 function cleanup(entry: IncognitoLeftover): boolean {
-  const { failed } = removeIncognitoLeftovers(entry, cleanupEnv)
+  const { failed } = removeIncognitoLeftovers(entry, { accountDirs: accountDirs(entry.harness), ...cleanupEnv })
   if (failed.length) console.warn(`[incognito] ${failed.length} file(s) not deleted, next attempt at startup`)
   return failed.length === 0
 }
@@ -171,6 +172,7 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
     skills: [],
     // Read-only mode: no write tools, no commands, no MCP servers and hooks from the user configuration
     role: 'coordinator',
+    account: runAccount(c.harness, defaultAccount(c.harness)),
     // Lives in the work folder and disappears with it, also during cleanup after a crash
     isolatedHome: join(c.cwd, '.leitstand-home')
   })

@@ -4,6 +4,7 @@
 import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { t as tr } from '@shared/i18n'
+import type { RunAccount } from './accounts'
 
 /**
  * Where a thread runs: locally, in a Docker container on this Mac or via SSH (e.g. over Tailscale)
@@ -42,6 +43,8 @@ export interface HarnessRunInput {
   managedPlugins?: string[]
   /** For device switch/tests: different environment variables. */
   env?: Record<string, string>
+  /** Additional account of the user (see accounts.ts), local runs only; missing = main account. */
+  account?: RunAccount
   /**
    * Incognito chat: folder the CLI gets as its own HOME so it finds no user configuration. Only the
    * Grok adapter evaluates it; Claude Code and Codex disable the user's MCP servers and plugins via arguments.
@@ -115,6 +118,7 @@ export interface SampleInput {
   prompt: string
   system: string
   model?: string | null
+  account?: RunAccount
 }
 
 export interface HarnessAdapter {
@@ -126,8 +130,8 @@ export interface HarnessAdapter {
   sample?(input: SampleInput): HarnessRun
   /** Delivery during a run (see MidRunInput); missing = 'end'. Documented per harness in docs/ARCHITECTURE.md. */
   midRunInput?: MidRunInput
-  /** Is the CLI installed and signed in? Must not install anything or log in. */
-  detect(): Promise<HarnessInfo>
+  /** Is the CLI installed and signed in? Must not install anything or log in. account: state of an additional account. */
+  detect(account?: RunAccount): Promise<HarnessInfo>
   /**
    * Starts a run. For follow-up messages start() is called again with resumeSessionId
    * (send = new run with --resume). Adapters with a persistent server (OpenCode) may keep

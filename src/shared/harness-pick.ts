@@ -1,6 +1,7 @@
 // Selectability of a harness – the same everywhere (coordinator, thread, start page, rules, schedules, continue editing).
 // Principle: only what really does not work is blocked – not installed or not signed in. Everything else
 // (limit, detection error, restriction at the working location) stays selectable and is mentioned as a note.
+import type { HarnessQuota } from './api/phase2'
 import type { HarnessInfo, HarnessId } from './types'
 import { HARNESS_LABELS } from './types'
 import { t } from './i18n'
@@ -13,6 +14,34 @@ export const HARNESS_LOGIN_COMMAND: Record<HarnessId, string> = {
   opencode: 'opencode auth login',
   grok: 'grok login'
 }
+
+/** State of a harness as seen by one account. Without several accounts, or for an unknown one: the harness itself. */
+export function harnessInfoFor(info: HarnessInfo, accountId: string): HarnessInfo {
+  const a = info.accounts?.find((x) => x.id === accountId)
+  if (!a) return info
+  return {
+    ...info,
+    status: a.status,
+    loggedIn: a.loggedIn,
+    plan: a.plan,
+    email: a.email,
+    detail: a.isDefault ? info.detail : a.status === 'not_logged_in' ? t('The account “{account}” is not signed in', { account: a.label }) : null
+  }
+}
+
+type AccountIds = Partial<Record<HarnessId, string>>
+
+/** The harness list as a project or thread sees it: state and plan of the account it uses (missing = default account). */
+export const harnessesFor = (list: HarnessInfo[] | undefined, ids: AccountIds | undefined): HarnessInfo[] | undefined =>
+  list?.map((h) => (ids?.[h.id] ? harnessInfoFor(h, ids[h.id]!) : h))
+
+/** Fill level of one account; without several accounts the one of the harness. */
+export function quotaFor(quotas: HarnessQuota[] | undefined, id: HarnessId, accountId?: string): HarnessQuota | undefined {
+  const q = quotas?.find((x) => x.harness === id)
+  const own = q?.accounts?.find((a) => a.accountId === accountId)
+  return own ? { ...own, accounts: q!.accounts } : q
+}
+export const quotasFor = (quotas: HarnessQuota[] | undefined, ids: AccountIds | undefined): HarnessQuota[] | undefined => quotas?.map((q) => quotaFor(quotas, q.harness, ids?.[q.harness])!)
 
 export interface HarnessPickability {
   pickable: boolean
@@ -32,6 +61,13 @@ export function harnessPickability(id: HarnessId, info: HarnessInfo | undefined 
   const label = HARNESS_LABELS[id]
   if (info?.status === 'not_installed')
     return { pickable: false, reason: t('{harness} is not installed', { harness: label }), hint: t('Settings → Harnesses shows how to install it.'), warning: null }
+  if (info?.status === 'not_logged_in' && info.accounts)
+    return {
+      pickable: false,
+      reason: info.detail ?? t('{harness} is not signed in', { harness: label }),
+      hint: t('Settings → Harnesses shows how to sign the account in.'),
+      warning: null
+    }
   if (info?.status === 'not_logged_in')
     return {
       pickable: false,

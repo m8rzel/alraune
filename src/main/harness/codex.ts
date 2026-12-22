@@ -6,9 +6,9 @@
 import { imagePathsOf } from '@shared/attachments'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { HarnessInfo } from '@shared/types'
+import { MAIN_ACCOUNT } from '@shared/api/harness-accounts'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
@@ -16,6 +16,7 @@ import { codexConnectorConfig, codexPermissionArgs, connectorServerPolicy } from
 import { permissionsForRun } from '../permissions/store'
 import { reportUsage } from '../quota/sink'
 import { noteRemoteLoginFailure } from '../locations/remote-harness'
+import { accountEnv, codexCredentialArgs, mainDir, noteCodexSession, type RunAccount } from './accounts'
 import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
 import { t as tr } from '@shared/i18n'
@@ -156,7 +157,7 @@ function codexConfigToml(codexHome: string): string {
  * their own key – otherwise the user's disabled entry would disable them too or Codex would merge both entries
  * (command + url).
  */
-export function codexCoordinatorConnectors(extra: McpServerSpec[], codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')): McpServerSpec[] {
+export function codexCoordinatorConnectors(extra: McpServerSpec[], codexHome = mainDir('codex')): McpServerSpec[] {
   const own = new Set(codexConfiguredMcpServers(codexConfigToml(codexHome)))
   const taken = new Set([...own, ...extra.map((c) => c.name)])
   return extra.map((c) => {
@@ -173,7 +174,7 @@ export function codexCoordinatorConnectors(extra: McpServerSpec[], codexHome = p
  * Disables all of the user's MCP servers for the coordinator: those from config.toml via enabled=false, those from plugins
  * and apps via the feature switches (checked with `codex mcp list`; plugin servers can't be disabled individually).
  */
-export function codexUserMcpOffArgs(codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')): string[] {
+export function codexUserMcpOffArgs(codexHome = mainDir('codex')): string[] {
   const toml = codexConfigToml(codexHome)
   const args = ['-c', 'features.plugins=false', '-c', 'features.apps=false']
   for (const n of codexConfiguredMcpServers(toml)) args.push('-c', `mcp_servers.${/^[A-Za-z0-9_-]+$/.test(n) ? n : tomlStr(n)}.enabled=false`)
@@ -182,6 +183,7 @@ export function codexUserMcpOffArgs(codexHome = process.env.CODEX_HOME || join(h
 
 export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check']
+  if (input.account) args.push(...codexCredentialArgs())
   if (input.model) args.push('-m', input.model)
   // Docker: the container is the boundary. Codex's own sandbox (bwrap) needs namespaces that a container without
   // extra privileges doesn't have (confirmed with codex exec in the container) → no own sandbox there. Local and SSH: workspace-write.
@@ -191,7 +193,7 @@ export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermission
   args.push('-c', `sandbox_mode="${sandbox}"`, '-c', 'approval_policy="never"')
   if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
   // Coordinator: the user's MCP servers off (the read-only sandbox doesn't apply to MCP calls) – only the Leitstand tools
-  if (isCoordinatorRun(input)) args.push(...codexUserMcpOffArgs())
+  if (isCoordinatorRun(input)) args.push(...codexUserMcpOffArgs(input.account?.dir))
   // Project permissions, as far as Codex can map them without asking (write folders, network)
   if (perms) args.push(...codexPermissionArgs(perms))
   if (input.mcp?.url) {
@@ -211,6 +213,7 @@ export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermission
 }
 
 export class CodexJsonParser {
+  constructor(private accountId?: string) {}
   private lastAgentText = ''
   private startedTools = new Set<string>()
 
@@ -232,7 +235,7 @@ export class CodexJsonParser {
             inputTokens: typeof o.usage.input_tokens === 'number' ? o.usage.input_tokens : 0,
             outputTokens: typeof o.usage.output_tokens === 'number' ? o.usage.output_tokens : 0
           }
-          reportUsage('codex', tokens)
+          reportUsage('codex', tokens, this.accountId)
         }
         out.push({ type: 'result', text: this.lastAgentText, ...tokens })
         break
@@ -324,7 +327,7 @@ export class CodexAdapter implements HarnessAdapter {
     return this.opts.binary ?? findBinary('codex')
   }
 
-  async detect(): Promise<HarnessInfo> {
+  async detect(account?: RunAccount): Promise<HarnessInfo> {
     const info: HarnessInfo = {
       id: 'codex',
       label: 'Codex',
@@ -344,9 +347,17 @@ export class CodexAdapter implements HarnessAdapter {
     const v = await runQuiet(bin, ['--version'])
     info.version = v ? extractVersion(v.stdout) : null
     // Read only: login file (ChatGPT sign-in or API key)
-    const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
-    info.loggedIn = existsSync(join(codexHome, 'auth.json')) || !!process.env.OPENAI_API_KEY
-    info.plan = existsSync(join(codexHome, 'auth.json')) ? 'ChatGPT' : process.env.OPENAI_API_KEY ? 'API-Key' : null
+    const codexHome = account?.dir ?? mainDir('codex')
+    if (!account && (existsSync(join(codexHome, 'auth.json')) || process.env.OPENAI_API_KEY)) {
+      info.loggedIn = true
+      info.plan = existsSync(join(codexHome, 'auth.json')) ? 'ChatGPT' : 'API-Key'
+    } else {
+      // No login file: the login may be in the keychain, only the CLI itself knows
+      const s = await runQuiet(bin, [...(account ? codexCredentialArgs() : []), 'login', 'status'], undefined, accountEnv('codex', account))
+      const text = s ? s.stdout + s.stderr : ''
+      info.loggedIn = s?.code === 0 && /logged in/i.test(text) && !/not logged in/i.test(text)
+      info.plan = !info.loggedIn ? null : /api key/i.test(text) ? 'API-Key' : 'ChatGPT'
+    }
     info.status = info.loggedIn ? 'connected' : 'not_logged_in'
     info.detail = info.loggedIn ? null : tr('Not signed in – run `codex login` in the terminal')
     const cached = codexListedModels(codexHome)
@@ -355,12 +366,12 @@ export class CodexAdapter implements HarnessAdapter {
   }
 
   start(runInput: HarnessRunInput): HarnessRun {
-    const parser = new CodexJsonParser()
+    const parser = new CodexJsonParser(runInput.account?.id)
     // Coordinator: no project permissions (they apply to threads that write). Connectors only those enabled in the plus
     // menu, via the proxy and read-only there; without permissions "auto" applies (only readOnlyHint runs).
     const coordinator = isCoordinatorRun(runInput)
-    const input = coordinator ? { ...runInput, extraMcp: codexCoordinatorConnectors(coordinatorExtraMcp(runInput) ?? []) } : runInput
-    const model = input.model ?? codexFallbackModel(process.env.CODEX_HOME || join(homedir(), '.codex'))
+    const input = coordinator ? { ...runInput, extraMcp: codexCoordinatorConnectors(coordinatorExtraMcp(runInput) ?? [], runInput.account?.dir) } : runInput
+    const model = input.model ?? codexFallbackModel(input.account?.dir ?? mainDir('codex'))
     const perms = coordinator ? null : permissionsForRun(input.projectId)
     return spawnJsonlRun({
       label: 'Codex',
@@ -368,9 +379,10 @@ export class CodexAdapter implements HarnessAdapter {
       args: buildCodexArgs({ ...input, model }, perms),
       cwd: input.location.cwd,
       location: input.location,
-      env: { ...input.env, ...codexExtraMcp(input.extraMcp, perms).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
+      env: { ...accountEnv('codex', input.account), ...input.env, ...codexExtraMcp(input.extraMcp, perms).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
       stdin: promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId),
       onJson: (o) => {
+        if (o.type === 'thread.started' && typeof o.thread_id === 'string' && input.location.kind === 'local') noteCodexSession(o.thread_id, input.account?.id ?? MAIN_ACCOUNT)
         const evs = parser.parse(o)
         // SSH: expired login on the target → note it in the check result so routing no longer picks Codex there
         if (input.location.kind === 'ssh' && input.location.host && evs.some((e) => (e.type === 'error' && CODEX_AUTH_RE.test(e.message)) || (e.type === 'result' && e.isError && CODEX_AUTH_RE.test(e.text))))
