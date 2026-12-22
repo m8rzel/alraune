@@ -1,5 +1,5 @@
-// Browser-Logik für die MCP-Werkzeuge: Website-Rechte, Extra-Karten für Formulare, Aktivitätskarten.
-// Ohne Electron (das Fenster steckt hinter BrowserDriver), testbar mit einem Ersatz-Treiber.
+// Browser logic for the MCP tools: website permissions, extra cards for forms, activity cards.
+// Without Electron (the window sits behind BrowserDriver), testable with a substitute driver.
 import { getRepo } from '../context'
 import { requestDecisionAndWait } from '../mcp/tools'
 import { getPermissions } from '../permissions/store'
@@ -27,7 +27,7 @@ export const TIMEOUTS = {
   settle: 5_000
 }
 
-/** Ein Fenster je Thread; ohne Thread-Bezug eins je Projekt. */
+/** One window per thread; without a thread context one per project. */
 export const windowKeyOf = (scope: BrowserScope): string => scope.threadId ?? `project:${scope.projectId}`
 
 const access = new SiteAccess(sqliteGrantStore)
@@ -72,9 +72,9 @@ function windowTitle(scope: BrowserScope): string {
   return t('{product} browser – {title}', { product: PRODUCT_NAME, title: title ?? p?.name ?? t('Project') })
 }
 
-// ── Zuschauen: Cursor und Statusleiste in der Seite (overlay.ts) ──────────────────────────────────────────────
+// ── Watching: cursor and status bar in the page (overlay.ts) ──────────────────────────────────────────────
 
-/** Fenster, in denen gerade ein Overlay stehen kann (zum Entfernen beim Abschalten). */
+/** Windows that may currently have an overlay (to remove it when turned off). */
 const overlayKeys = new Set<string>()
 
 export function overlayEnabled(): boolean {
@@ -89,20 +89,20 @@ function overlayHeading(scope: BrowserScope): string {
   return overlayTitle(threadTitleOf(scope) ?? getRepo().getProject(scope.projectId)?.name ?? null)
 }
 
-/** Overlay-Befehl ausführen. Scheitert nie nach außen: das Zuschauen darf die Arbeit des Agenten nicht stören. */
+/** Run an overlay command. Never fails outwardly: watching must not disturb the agent's work. */
 async function overlay(key: string, cmd: OverlayCommand): Promise<void> {
   if (!overlayEnabled()) return
   overlayKeys.add(key)
   try {
     await getBrowserDriver().evaluate(key, buildOverlayScript(cmd), 1_500)
   } catch {
-    /* Seite lädt gerade o. Ä. – nächster Schritt setzt es wieder ein */
+    /* page is loading or the like – the next step puts it back */
   }
 }
 
 /**
- * Laufende Sitzung für Zuschauer außerhalb des Threads (Chrome-Erweiterung) nachführen: aktueller Schritt, Seite,
- * Thread-Zustand. `fresh` = neuer Schritt (sonst nur Seite/Zustand auffrischen, etwa nach einer Navigation).
+ * Keep the running session up to date for viewers outside the thread (Chrome extension): current step, page,
+ * thread state. `fresh` = new step (otherwise only refresh page/state, e.g. after a navigation).
  */
 function liveStep(scope: BrowserScope, key: string, step: OverlayStep, fresh = true): void {
   try {
@@ -132,7 +132,7 @@ function liveStep(scope: BrowserScope, key: string, step: OverlayStep, fresh = t
         ...(fresh ? { addStep: { action: step.action, text: overlayStepText(step) } } : {})
       }
     )
-    // Fenster-ID im Chrome (für die Tab-Gruppe der Erweiterung) einmal nachschlagen
+    // Look up the window ID in Chrome (for the extension's tab group) once
     if (isNew && d.windowIdOf) void d.windowIdOf(key).then((id) => id !== null && setLiveField(key, { chromeWindowId: id }), () => {})
     if (isNew && d.tabMarkerOf) {
       const marker = d.tabMarkerOf(key)
@@ -140,7 +140,7 @@ function liveStep(scope: BrowserScope, key: string, step: OverlayStep, fresh = t
       setLiveField(key, { chromeTabMarker: marker, chromeOwnWindow: !!engine && engine !== 'builtin' && marker === null })
     }
   } catch {
-    /* Zuschauen darf die Werkzeuge nie stören */
+    /* watching must never disturb the tools */
   }
 }
 
@@ -149,7 +149,7 @@ const overlayStatus = (scope: BrowserScope, key: string, step: OverlayStep, fres
   return overlay(key, { op: 'status', title: overlayHeading(scope), step: overlayStepText(step) })
 }
 
-/** Cursor zum Element gleiten lassen (wartet die Bewegung ab), dann Klick-Puls, falls geklickt wird. */
+/** Let the cursor glide to the element (waits for the movement), then the click pulse if clicking. */
 async function overlayPoint(scope: BrowserScope, key: string, ref: string, step: OverlayStep): Promise<void> {
   liveStep(scope, key, step)
   const mode = step.action === 'click' || step.action === 'type' || step.action === 'select' ? step.action : undefined
@@ -168,23 +168,23 @@ export async function removeOverlays(): Promise<void> {
 }
 
 /**
- * Lokale Adressen dieses Rechners (localhost, *.localhost, 127.x, ::1): kein Netzwerkzugriff nach draußen, deshalb auch
- * bei „Netzwerk: ablehnen“ erlaubt (eigener Dev-Server). Was eine lokale Seite selbst nachlädt (Bilder, Skripte, fetch,
- * XHR, WebSocket, Unterrahmen), prüft bei „ablehnen“ isOfflineRequestAllowed über session.webRequest (window.ts);
- * WebRTC (STUN/TURN) sperrt dort die Richtlinie „disable_non_proxied_udp“.
- * Bekannte Grenze: DNS-Vorabauflösung (dns-prefetch) und preconnect laufen an webRequest vorbei – eine Seite kann so
- * Namen auflösen lassen bzw. Verbindungen aufbauen (ohne Inhalt zu laden); damit sind DNS-Abfragen als Kanal nach
- * draußen nicht ausgeschlossen.
+ * Local addresses of this machine (localhost, *.localhost, 127.x, ::1): no network access to the outside, therefore
+ * allowed even with "Network: deny" (own dev server). What a local page loads itself (images, scripts, fetch,
+ * XHR, WebSocket, subframes) is checked with "deny" by isOfflineRequestAllowed via session.webRequest (window.ts);
+ * WebRTC (STUN/TURN) is blocked there by the "disable_non_proxied_udp" policy.
+ * Known limit: DNS prefetching (dns-prefetch) and preconnect bypass webRequest – a page can thus
+ * have names resolved or open connections (without loading content); so DNS queries as a channel to the
+ * outside are not ruled out.
  */
 export function isLocalSite(site: string): boolean {
   const host = (site.startsWith('[') ? site.slice(1, site.indexOf(']')) : site.replace(/:\d+$/, '')).toLowerCase()
   return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
 }
 
-/** Schemata ohne Netzwerkzugriff nach draußen (Inhalt im Speicher oder Browser-intern). */
+/** Schemes without network access to the outside (content in memory or browser-internal). */
 const OFFLINE_SCHEMES = new Set(['data:', 'blob:', 'about:', 'devtools:', 'chrome:', 'chrome-devtools:'])
 
-/** Bei „Netzwerk: ablehnen“: darf diese Anfrage einer Seite trotzdem raus? Nur lokale Adressen und Offline-Schemata. */
+/** With "Network: deny": may this request of a page go out anyway? Only local addresses and offline schemes. */
 export function isOfflineRequestAllowed(url: string): boolean {
   let u: URL
   try {
@@ -197,7 +197,7 @@ export function isOfflineRequestAllowed(url: string): boolean {
   return !!u.host && isLocalSite(u.host)
 }
 
-/** Steht das Projekt auf „Netzwerk: ablehnen“? Ohne lesbare Rechte vorsichtshalber ja. */
+/** Is the project set to "Network: deny"? Without readable permissions, yes as a precaution. */
 function projectNetworkDenied(projectId: string): boolean {
   try {
     return getPermissions(projectId).network === 'deny'
@@ -206,7 +206,7 @@ function projectNetworkDenied(projectId: string): boolean {
   }
 }
 
-/** Projekt-Rechte „Netzwerk: ablehnen“ für eine Website? Ohne lesbare Rechte vorsichtshalber ja. */
+/** Project permissions "Network: deny" for a website? Without readable permissions, yes as a precaution. */
 function networkDenied(projectId: string, site: string): boolean {
   if (isLocalSite(site)) return false
   return projectNetworkDenied(projectId)
@@ -216,9 +216,9 @@ const networkDeniedMessage = (site: string) =>
   `Network access is denied in this project (project permissions: network "deny"), so ${site} is not opened. ` +
   'Only local addresses (localhost, 127.0.0.1) work. Do not retry unless the user changes the project permissions.'
 
-/** Fragt (einmal gleichzeitig je Fenster und Website) per Entscheidungskarte, ob die Website geöffnet werden darf. */
+/** Asks via a decision card (once at a time per window and website) whether the website may be opened. */
 export async function ensureSiteAllowed(scope: BrowserScope, site: string, url: string, signal?: AbortSignal): Promise<void> {
-  // „Netzwerk: ablehnen“ gilt vor allen Website-Erlaubnissen (auch vor „immer erlauben“)
+  // "Network: deny" takes precedence over all website permissions (even over "always allow")
   if (networkDenied(scope.projectId, site)) throw new BrowserToolError(networkDeniedMessage(site))
   const key = windowKeyOf(scope)
   const state = access.check(scope.projectId, key, site)
@@ -250,7 +250,7 @@ export async function ensureSiteAllowed(scope: BrowserScope, site: string, url: 
   if (!access.isAllowed(scope.projectId, key, site)) throw new BrowserToolError(`The user denied ${site}.`)
 }
 
-/** Extra-Karte (Formular absenden, Anmeldeformular ausfüllen). Wirft, wenn abgelehnt. */
+/** Extra card (submit form, fill in sign-in form). Throws if denied. */
 async function confirmExtra(scope: BrowserScope, question: string, allowLabel: string, meta: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
   const r = await requestDecisionAndWait(
     { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question, options: [allowLabel, t('Deny')], meta: { browserConfirm: true, ...meta } },
@@ -297,8 +297,8 @@ export async function browserOpen(scope: BrowserScope, rawUrl: string, signal?: 
           const s = siteOf(u)
           return !!s && !networkDenied(scope.projectId, s) && access.isAllowed(scope.projectId, key, s)
         },
-        // Unterressourcen: bei „ablehnen“ nur lokal (Rechte werden je Anfrage gelesen, Änderungen wirken sofort);
-        // sonst wie bisher frei – geprüft wird dann nur der Seitenwechsel per Karte
+        // Subresources: with "deny" only local (permissions are read per request, changes take effect immediately);
+        // otherwise free as before – then only the page change is checked via card
         isRequestAllowed: (u) => !projectNetworkDenied(scope.projectId) || isOfflineRequestAllowed(u),
         isNetworkDenied: () => projectNetworkDenied(scope.projectId),
         onClosed: () => {
@@ -356,11 +356,11 @@ export async function browserClick(scope: BrowserScope, ref: string, signal?: Ab
   try {
     await d.evaluate(key, buildElementScript(ref, 'click'), TIMEOUTS.script)
   } catch (err) {
-    // Der Klick hat die Seite gewechselt, bevor das Skript antworten konnte (Chrome): kein Fehler, settle wartet ab
+    // The click changed the page before the script could answer (Chrome): not an error, settle waits it out
     if (!/Inspected target navigated or closed/i.test(err instanceof Error ? err.message : String(err))) throw err
   }
   const after = await d.settle(key, TIMEOUTS.settle)
-  // nach einer Navigation steht das Overlay in der neuen Seite noch nicht
+  // after a navigation the overlay isn't in the new page yet
   await overlayStatus(scope, key, step, false)
   const note = blockedNote(key)
   recordBrowserActivity(scope, key, { action: 'click', url: after.url, title: after.title, detail: label })
@@ -395,7 +395,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
     )
   }
   await overlayPoint(scope, key, ref, { action: 'type', label })
-  // Fokussieren, prüfen (Fokus noch auf dem Ziel, kein Passwort-/Zahlungsfeld) und einfügen in einem Skript
+  // Focus, check (focus still on the target, no password/payment field) and insert in one script
   const typed = await d.evaluate<ElementInfo>(key, buildElementScript(ref, 'type', text), TIMEOUTS.script)
   const guard = (r: ElementInfo | null | undefined) => {
     if (!r?.found) throw new BrowserToolError(`Element ${ref} does not exist (anymore). Call browser_snapshot again.`)
@@ -404,7 +404,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
   }
   guard(typed)
   if (!typed.inserted) {
-    // Seite unterstützt execCommand nicht → Tastatureingabe über Electron, Fokus unmittelbar davor erneut geprüft
+    // Page doesn't support execCommand → keyboard input via Electron, focus rechecked immediately before
     guard(await d.evaluate<ElementInfo>(key, buildElementScript(ref, 'focus'), TIMEOUTS.script))
     await d.insertText(key, text)
   }
@@ -423,7 +423,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
 export async function browserScreenshot(scope: BrowserScope): Promise<{ text: string; pngBase64: string }> {
   const { key, page } = requireWindow(scope)
   await overlayStatus(scope, key, { action: 'screenshot' })
-  // Das Bild ist für den Agenten: ohne Cursor und Statusleiste
+  // The image is for the agent: without cursor and status bar
   await overlay(key, { op: 'hide' })
   let shot
   try {
@@ -463,7 +463,7 @@ export function browserClose(scope: BrowserScope): string {
   return 'Browser window closed. One-time permissions have expired.'
 }
 
-/** Dauerhafte Erlaubnis entziehen (gilt ab dem nächsten Fenster; offene Fenster behalten ihre Sitzung). */
+/** Revoke a persistent permission (applies from the next window on; open windows keep their session). */
 export function revokeSite(projectId: string, site: string): void {
   revokeGrant(projectId, site)
 }

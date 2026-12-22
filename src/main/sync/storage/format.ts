@@ -1,21 +1,21 @@
-// Dateiformat von „Nur Speicher“ (docs/CRYPTO.md, Abschnitt „Nur Speicher“). Alles, was im Speicher liegt, ist
-// verschlüsselt (Speicher-Schlüssel, aus dem Personen-Schlüssel abgeleitet) oder enthält nur Zufallskennungen,
-// Nummern und Prüfwerte. Jedes Gerät schreibt nur in seinen eigenen Ordner:
+// File format of "Storage only" (docs/CRYPTO.md, section "Storage only"). Everything in the storage is
+// encrypted (storage key, derived from the personal key) or contains only random identifiers,
+// numbers and check values. Each device writes only into its own folder:
 //
-//   alraune-store-v1/store.json                       { v, store, check }   – Kennung des Speichers + Prüfwert der Wörter
-//   alraune-store-v1/devices/<dev>/device.json        { v, dev, ct }        – Geräte-Zertifikat (verschlüsselt)
-//   alraune-store-v1/devices/<dev>/manifest.json      signiert: höchste Nummer, Kettenwert, Momentaufnahme
-//   alraune-store-v1/devices/<dev>/read.json          signiert: bis wohin dieses Gerät die anderen gelesen hat
-//   alraune-store-v1/devices/<dev>/seg/<nr>.seg       Segment: verschlüsselt, signiert, Nummer + Vorgänger-Hash
-//   alraune-store-v1/devices/<dev>/snap/<nr>.snap     Momentaufnahme (gleiches Format, ersetzt Segmente bis <nr>)
-//   alraune-store-v1/devices/<dev>/blobs/<id>/…        Anhänge (je Teil verschlüsselt, siehe files.ts)
-//   alraune-store-v1/pairing/<id>/…                    Kopplung eines neuen Geräts (kurzlebig, nur Verschlossenes)
+//   alraune-store-v1/store.json                       { v, store, check }   – storage identifier + check value of the words
+//   alraune-store-v1/devices/<dev>/device.json        { v, dev, ct }        – device certificate (encrypted)
+//   alraune-store-v1/devices/<dev>/manifest.json      signed: highest number, chain value, snapshot
+//   alraune-store-v1/devices/<dev>/read.json          signed: how far this device has read the others
+//   alraune-store-v1/devices/<dev>/seg/<nr>.seg       segment: encrypted, signed, number + predecessor hash
+//   alraune-store-v1/devices/<dev>/snap/<nr>.snap     snapshot (same format, replaces segments up to <nr>)
+//   alraune-store-v1/devices/<dev>/blobs/<id>/…        attachments (encrypted per part, see files.ts)
+//   alraune-store-v1/pairing/<id>/…                    pairing of a new device (short-lived, sealed data only)
 //
-// Geräte-Kennung = Hash des Geräte-Signaturschlüssels: der Ordnername ist an den Schlüssel gebunden.
+// Device ID = hash of the device signing key: the folder name is bound to the key.
 import { b64, fromUtf8, open, seal, sodium, unb64, utf8, type DeviceCertificate, verifyDeviceCertificate } from '@protocol'
 
 export const STORE_DIR = 'alraune-store-v1'
-/** Vorgänger des ersten Segments */
+/** Predecessor of the first segment */
 export const GENESIS = 'genesis'
 export const DEVICE_RE = /^d[A-Za-z0-9_-]{16}$/
 export const SEG_RE = /^(\d{12})\.seg$/
@@ -27,12 +27,12 @@ export const devDir = (dev: string): string => `${STORE_DIR}/devices/${dev}`
 export const segPath = (dev: string, seq: number): string => `${devDir(dev)}/seg/${seqName(seq)}.seg`
 export const snapPath = (dev: string, seq: number): string => `${devDir(dev)}/snap/${seqName(seq)}.snap`
 
-/** Speicher-Schlüssel: aus dem (abgeleiteten) Schlüssel des privaten Bereichs und der Kennung des Speichers */
+/** Storage key: from the (derived) key of the private space and the storage identifier */
 export async function storeKeyOf(spaceKey: Uint8Array, storeId: string): Promise<Uint8Array> {
   return (await sodium()).crypto_generichash(32, utf8(`alraune-store-key-v1\n${storeId}`), spaceKey)
 }
 
-/** Prüfwert in store.json: passen die Wörter zu diesem Speicher? (verrät ohne die Wörter nichts) */
+/** Check value in store.json: do the words match this storage? (reveals nothing without the words) */
 export async function storeCheckOf(spaceKey: Uint8Array, storeId: string): Promise<string> {
   return b64((await sodium()).crypto_generichash(32, utf8(`alraune-store-check-v1\n${storeId}`), spaceKey))
 }
@@ -54,7 +54,7 @@ export function parseStoreInfo(bytes: Uint8Array | null): StoreInfo | null {
   }
 }
 
-// ---------- Geräte ----------
+// ---------- Devices ----------
 
 export interface DeviceFile { v: 1; dev: string; ct: string }
 
@@ -63,7 +63,7 @@ export async function encodeDevice(storeKey: Uint8Array, dev: string, cert: Devi
   return utf8(JSON.stringify(f))
 }
 
-/** Zertifikat öffnen und prüfen: von dieser Person signiert, Ordnername passt zum Geräte-Schlüssel */
+/** Open and verify a certificate: signed by this person, folder name matches the device key */
 export async function decodeDevice(storeKey: Uint8Array, dev: string, personSign: Uint8Array, bytes: Uint8Array | null): Promise<{ cert: DeviceCertificate; signPublic: Uint8Array } | null> {
   if (!bytes) return null
   try {
@@ -79,7 +79,7 @@ export async function decodeDevice(storeKey: Uint8Array, dev: string, personSign
   }
 }
 
-// ---------- Segmente und Momentaufnahmen ----------
+// ---------- Segments and snapshots ----------
 
 export type SegKind = 'seg' | 'snap'
 
@@ -91,7 +91,7 @@ async function ctHash(ct: string): Promise<string> {
 
 const headerBytes = (t: SegKind, dev: string, seq: number, prev: string, h: string): Uint8Array => utf8(`alraune-store-seg-v1\n${t}\n${dev}\n${seq}\n${prev}\n${h}`)
 
-/** Kettenwert eines Segments: Hash über den signierten Kopf (Art, Gerät, Nummer, Vorgänger, Inhalts-Hash) */
+/** Chain value of a segment: hash over the signed header (kind, device, number, predecessor, content hash) */
 async function chainOf(header: Uint8Array): Promise<string> {
   return b64((await sodium()).crypto_generichash(32, header, null))
 }
@@ -101,14 +101,14 @@ export async function encodeSegment(o: { t: SegKind; dev: string; seq: number; p
   const ct = await seal(o.storeKey, utf8(JSON.stringify(o.payload)), `alraune-store/${o.t}/${o.dev}/${o.seq}`)
   const header = headerBytes(o.t, o.dev, o.seq, o.prev, await ctHash(ct))
   const f: SegmentFile = { v: 1, t: o.t, dev: o.dev, seq: o.seq, prev: o.prev, ct, sig: b64(s.crypto_sign_detached(header, o.signSecret)) }
-  // Momentaufnahme: ihr „Kettenwert“ ist der des Segments, das sie abschließt (prev) – das nächste Segment hängt daran
+  // Snapshot: its "chain value" is that of the segment it concludes (prev) – the next segment hangs on it
   return { bytes: utf8(JSON.stringify(f)), hash: o.t === 'snap' ? o.prev : await chainOf(header) }
 }
 
 /**
- * incomplete: halb geschrieben/noch nicht ganz synchronisiert (später erneut) · invalid: Signatur oder Inhalt passt nicht
- * (verändert oder fremd) · seq: Nummer/Gerät passt nicht zum Platz (umsortiert, zurückgespielt) · chain: Vorgänger passt
- * nicht (weggelassen, ausgetauscht)
+ * incomplete: half written/not yet fully synced (retry later) · invalid: signature or content does not match
+ * (modified or foreign) · seq: number/device does not match the slot (reordered, replayed) · chain: predecessor does
+ * not match (omitted, replaced)
  */
 export type SegmentResult<T> = { ok: true; payload: T; hash: string; prev: string } | { ok: false; reason: 'incomplete' | 'invalid' | 'seq' | 'chain' }
 
@@ -172,7 +172,7 @@ export async function decodeManifest(bytes: Uint8Array | null, dev: string, sign
   }
 }
 
-// ---------- Lesestände ----------
+// ---------- Read positions ----------
 
 export interface ReadFile { v: 1; dev: string; read: Record<string, number>; at: string; sig: string }
 
@@ -197,7 +197,7 @@ export async function decodeRead(bytes: Uint8Array | null, dev: string, signPubl
   }
 }
 
-/** Konfliktkopien von Cloud-Ordnern („000001 (1).seg“, „… (conflicted copy …)“, „000001 2.seg“, „… (Konflikt …)“) */
+/** Conflict copies of cloud folders ("000001 (1).seg", "… (conflicted copy …)", "000001 2.seg", "… (Konflikt …)") */
 export function isConflictCopy(name: string): boolean {
   if (name.endsWith('/')) return false
   return /(\s\(\d+\)|\s\d+|conflicted copy|Konflikt|Kopie|copy)/i.test(name) && !SEG_RE.test(name) && !SNAP_RE.test(name)

@@ -11,11 +11,11 @@ pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}</style></head>
 <body><pre>${md}</pre></body></html>
 `
 
-describe('Markdown-Vorschauseite', () => {
+describe('Markdown preview page', () => {
   let dir = ''
   afterEach(() => dir && rmSync(dir, { recursive: true, force: true }))
 
-  it('setzt Überschriften, Fett, Listen und Tabellen statt Rohtext', () => {
+  it('renders headings, bold, lists and tables instead of raw text', () => {
     const html = markdownPage('Bericht', '# Titel\n\n**fett** und `code`\n\n- eins\n\n| a | b |\n|---|---|\n| 1 | 2 |')
     expect(html).toContain('<h1>Titel</h1>')
     expect(html).toContain('<strong>fett</strong>')
@@ -24,13 +24,13 @@ describe('Markdown-Vorschauseite', () => {
     expect(html).not.toContain('# Titel')
   })
 
-  it('übernimmt kein rohes HTML und keine javascript:-Links', () => {
+  it('takes over no raw HTML and no javascript: links', () => {
     const html = markdownPage('x', '<script>alert(1)</script>\n\n[a](javascript:alert(1))')
     expect(html).not.toContain('<script>alert')
     expect(html).not.toContain('javascript:')
   })
 
-  it('setzt alte Rohtext-Seiten aus der Quelle daneben neu', () => {
+  it('re-renders old raw-text pages from the source next to them', () => {
     dir = mkdtempSync(join(tmpdir(), 'md-page-'))
     writeFileSync(join(dir, 'index.md'), '## Kurzfazit\n\n**wichtig**')
     const file = join(dir, 'index.html')
@@ -39,7 +39,7 @@ describe('Markdown-Vorschauseite', () => {
     expect(out).toContain('<title>A &amp; B</title>')
   })
 
-  it('lässt andere Seiten unverändert', () => {
+  it('leaves other pages unchanged', () => {
     dir = mkdtempSync(join(tmpdir(), 'md-page-'))
     writeFileSync(join(dir, 'index.md'), '# x')
     expect(upgradeLegacyMarkdownPage(join(dir, 'index.html'), '<html><body><h1>eigene Seite</h1></body></html>')).toBeNull()

@@ -1,6 +1,6 @@
-// Geräte-Logs im Speicher („Nur Speicher“): eigenes Log anhängen, die Logs der anderen eigenen Geräte prüfen und lesen,
-// Momentaufnahmen schreiben, gelesene Segmente aufräumen, Konfliktkopien entfernen, Anhänge und Kopplung ablegen.
-// Was die Einträge bedeuten (Projekte, Nachrichten, Yjs), weiß nur die SyncEngine; hier geht es um Dateien und Prüfung.
+// Device logs in the storage ("Storage only"): append own log, verify and read the logs of the other own devices,
+// write snapshots, clean up read segments, remove conflict copies, store attachments and pairing.
+// Only the SyncEngine knows what the entries mean (projects, messages, Yjs); this is about files and verification.
 import { randomBytes } from 'node:crypto'
 import { fromUtf8, utf8, type DeviceCertificate } from '@protocol'
 import type { StoreBackend } from './backend'
@@ -18,11 +18,11 @@ export interface Peer {
   createdAt: string
   signPublic: Uint8Array
   manifest: Manifest | null
-  /** Lesestände dieses Geräts (Gerät → gelesen bis Nummer); null: noch keine */
+  /** Read positions of this device (device → read up to number); null: none yet */
   read: Record<string, number> | null
 }
 
-/** ok: aktuell · pending: Daten fehlen noch (Cloud-Ordner lädt nach) · rollback/fork/invalid: verändert oder zurückgesetzt */
+/** ok: current · pending: data still missing (cloud folder is downloading) · rollback/fork/invalid: modified or reset */
 export type PeerStatus = 'ok' | 'pending' | 'rollback' | 'fork' | 'invalid'
 
 export const START: ChainPos = { seq: 0, hash: GENESIS }
@@ -40,7 +40,7 @@ export class DeviceStore {
     return parseStoreInfo(await b.get(STORE_JSON))
   }
 
-  /** Neuen Speicher anlegen (nur wenn dort noch keiner liegt) */
+  /** Create a new storage (only if none exists there yet) */
   static async create(b: StoreBackend, spaceKey: Uint8Array): Promise<StoreInfo> {
     const have = await DeviceStore.info(b)
     if (have) return have
@@ -54,7 +54,7 @@ export class DeviceStore {
     await this.backend.put(`${devDir(me.id)}/device.json`, await encodeDevice(this.storeKey, me.id, cert))
   }
 
-  /** Alle Geräte mit gültigem Zertifikat dieser Person (Ordner ohne gültiges Zertifikat zählen nicht) */
+  /** All devices with a valid certificate of this person (folders without a valid certificate do not count) */
   async peers(): Promise<Peer[]> {
     const out: Peer[] = []
     for (const e of await this.backend.list(`${STORE_DIR}/devices`)) {
@@ -69,15 +69,15 @@ export class DeviceStore {
     return out
   }
 
-  /** Eigenes Manifest, wie es gerade im Speicher liegt */
+  /** Own manifest, as it currently lies in the storage */
   async ownManifest(me: LocalDevice): Promise<Manifest | null> {
     return decodeManifest(await this.backend.get(`${devDir(me.id)}/manifest.json`), me.id, me.signPublic)
   }
 
   /**
-   * Segment anhängen: erst das Segment, dann das Manifest (Leser finden nie ein Manifest ohne sein Segment vor).
-   * beforeManifest: das Gerät merkt sich den neuen Stand, bevor er gilt – bricht die App danach hart ab, erkennt es beim
-   * nächsten Start das Manifest als eigenes wieder (statt als fremde Kette unter der eigenen Kennung).
+   * Append a segment: first the segment, then the manifest (readers never find a manifest without its segment).
+   * beforeManifest: the device remembers the new state before it applies – if the app then hard-aborts, it recognizes
+   * the manifest as its own on the next start (instead of as a foreign chain under its own ID).
    */
   async append<T>(me: LocalDevice, pos: ChainPos, payload: T, snap: ChainPos | null, beforeManifest?: (head: ChainPos) => void): Promise<ChainPos> {
     const seq = pos.seq + 1
@@ -93,7 +93,7 @@ export class DeviceStore {
     await this.backend.put(`${devDir(me.id)}/manifest.json`, await encodeManifest(me.id, head, snap, me.signSecret))
   }
 
-  /** Momentaufnahme bis `head` schreiben; ältere Momentaufnahmen danach entfernen */
+  /** Write a snapshot up to `head`; remove older snapshots afterwards */
   async snapshot<T>(me: LocalDevice, head: ChainPos, payload: T): Promise<ChainPos> {
     const s = await encodeSegment({ t: 'snap', dev: me.id, seq: head.seq, prev: head.hash, payload, storeKey: this.storeKey, signSecret: me.signSecret })
     await this.backend.put(snapPath(me.id, head.seq), s.bytes)
@@ -106,9 +106,9 @@ export class DeviceStore {
   }
 
   /**
-   * Log eines anderen Geräts ab `pos` lesen. Jedes Segment muss vom Gerät signiert sein, die erwartete Nummer tragen und
-   * an den Kettenwert des Vorgängers anschließen. Fehlt ein Segment, das laut Manifest da sein müsste (Cloud-Ordner lädt
-   * noch), wird später weitergelesen. Sind Segmente nach dem Verdichten gelöscht, gilt die Momentaufnahme.
+   * Read another device's log from `pos`. Every segment must be signed by the device, carry the expected number and
+   * connect to the predecessor's chain value. If a segment is missing that should be there according to the manifest (cloud folder is still
+   * downloading), reading continues later. If segments were deleted after compaction, the snapshot applies.
    */
   async pull<T>(peer: Peer, pos: ChainPos, apply: (payload: T, kind: SegKind, seq: number) => Promise<void>, onPos: (p: ChainPos) => void, max = 200): Promise<{ pos: ChainPos; status: PeerStatus }> {
     const m = peer.manifest
@@ -144,8 +144,8 @@ export class DeviceStore {
         t: 'seg', dev: peer.dev, seq: next, prev: cur.hash, storeKey: this.storeKey, signPublic: peer.signPublic
       })
       if (!r.ok) return { pos: cur, status: r.reason === 'incomplete' ? 'pending' : 'invalid' }
-      // Das signierte Manifest bestätigt den Kettenwert am Ende – vor dem Übernehmen: so fällt auch ein zweites,
-      // gültig signiertes Segment derselben Nummer auf (kopierter Datenordner schreibt unter derselben Kennung)
+      // The signed manifest confirms the chain value at the end – before taking over: this way a second,
+      // validly signed segment with the same number is also noticed (copied data folder writes under the same ID)
       if (next === m.head && r.hash !== m.hash) return { pos: cur, status: 'invalid' }
       await apply(r.payload, 'seg', next)
       cur = { seq: next, hash: r.hash }
@@ -159,8 +159,8 @@ export class DeviceStore {
   }
 
   /**
-   * Eigene Segmente löschen, die durch die Momentaufnahme ersetzt sind UND die alle bekannten Geräte gelesen haben.
-   * Ein Gerät ohne Lesestand hält alles fest (lange offline: es liest später die Segmente, nicht nur die Momentaufnahme).
+   * Delete own segments that are replaced by the snapshot AND that all known devices have read.
+   * A device without a read position holds on to everything (long offline: it later reads the segments, not just the snapshot).
    */
   async prune(me: LocalDevice, snap: ChainPos | null, peers: Peer[]): Promise<number> {
     if (!snap) return 0
@@ -178,7 +178,7 @@ export class DeviceStore {
     return n
   }
 
-  /** Konfliktkopien im eigenen Ordner entfernen (nur dort: fremde Ordner fasst dieses Gerät nie an) */
+  /** Remove conflict copies in the own folder (only there: this device never touches foreign folders) */
   async cleanupConflicts(me: LocalDevice): Promise<number> {
     let n = 0
     for (const sub of ['', '/seg', '/snap']) {
@@ -197,12 +197,12 @@ export class DeviceStore {
     await this.backend.deleteTree(devDir(dev))
   }
 
-  /** Ganzen Speicher leeren (nur auf ausdrücklichen Wunsch, z. B. nach dem Umzug) */
+  /** Empty the whole storage (only on explicit request, e.g. after moving) */
   async wipeAll(): Promise<void> {
     await this.backend.deleteTree(STORE_DIR)
   }
 
-  // ---------- Anhänge (verschlüsselte Teile, siehe files.ts) ----------
+  // ---------- Attachments (encrypted parts, see files.ts) ----------
 
   private blobDir(dev: string, id: string): string {
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) throw new Error(t('Invalid file ID'))
@@ -228,7 +228,7 @@ export class DeviceStore {
     await this.backend.put(`${this.blobDir(me.id, id)}/done.json`, utf8(JSON.stringify({ size, parts })))
   }
 
-  /** Abgeschlossenen Anhang bei irgendeinem eigenen Gerät finden */
+  /** Find a completed attachment at any own device */
   async blobFind(id: string, peers: Peer[]): Promise<{ dev: string; size: number; parts: number } | null> {
     for (const p of peers) {
       const raw = await this.backend.get(`${this.blobDir(p.dev, id)}/done.json`)
@@ -237,7 +237,7 @@ export class DeviceStore {
         const d = JSON.parse(fromUtf8(raw)) as { size: number; parts: number }
         if (Number.isSafeInteger(d.size) && Number.isSafeInteger(d.parts)) return { dev: p.dev, size: d.size, parts: d.parts }
       } catch {
-        /* halb geschrieben: später */
+        /* half written: later */
       }
     }
     return null
@@ -252,7 +252,7 @@ export class DeviceStore {
   }
 }
 
-// ---------- Kopplung über den Speicher (kurzlebige Dateien, nur Zufallszahlen und Verschlossenes) ----------
+// ---------- Pairing via the storage (short-lived files, only random numbers and sealed data) ----------
 
 export type PairFile = 'challenge' | 'reveal' | 'answer'
 const pairDir = (id: string): string => {
@@ -279,7 +279,7 @@ export async function pairDelete(b: StoreBackend, id: string): Promise<void> {
   await b.deleteTree(pairDir(id))
 }
 
-/** Liegengebliebene Kopplungen (älter als eine Stunde) entfernen */
+/** Remove leftover pairings (older than an hour) */
 export async function pairCleanup(b: StoreBackend, maxAgeMs = 60 * 60_000): Promise<void> {
   for (const e of await b.list(`${STORE_DIR}/pairing`)) {
     const id = e.name.replace(/\/$/, '')

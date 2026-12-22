@@ -1,18 +1,18 @@
-// CSV einlesen für die Tabellen-Vorschau: Anführungszeichen ("" als Escape, Zeilenumbrüche im Feld),
-// Trennzeichen aus Komma, Semikolon und Tab erkannt, BOM entfernt, höchstens maxRows Zeilen.
+// Parse CSV for the table preview: quotes ("" as escape, line breaks inside a field),
+// delimiter detected from comma, semicolon and tab, BOM removed, at most maxRows rows.
 
 export type CsvDelimiter = ',' | ';' | '\t'
 
 export interface ParsedCsv {
   rows: string[][]
   delimiter: CsvDelimiter
-  /** Mehr Zeilen in der Datei als zurückgegeben. */
+  /** More rows in the file than returned. */
   truncated: boolean
 }
 
 const CANDIDATES: CsvDelimiter[] = [';', ',', '\t']
 
-/** Trennzeichen aus den ersten Zeilen: das, das außerhalb von Anführungszeichen am häufigsten und am gleichmäßigsten vorkommt. */
+/** Delimiter from the first lines: the one that occurs most often and most evenly outside of quotes. */
 export function detectDelimiter(text: string): CsvDelimiter {
   const counts = new Map<CsvDelimiter, number[]>(CANDIDATES.map((d) => [d, [0]]))
   let quoted = false
@@ -34,10 +34,10 @@ export function detectDelimiter(text: string): CsvDelimiter {
   let best: CsvDelimiter = ','
   let bestScore = 0
   for (const d of CANDIDATES) {
-    const per = counts.get(d)!.filter((n, i, all) => n > 0 || i < all.length - 1) // leere letzte Zeile ignorieren
+    const per = counts.get(d)!.filter((n, i, all) => n > 0 || i < all.length - 1) // ignore empty last line
     const first = per[0] ?? 0
     if (!first) continue
-    // gleich viele Felder in allen Zeilen zählt mehr als ein einzelner Ausreißer
+    // the same number of fields in all lines counts more than a single outlier
     const steady = per.filter((n) => n === first).length / per.length
     const score = first * (0.5 + steady)
     if (score > bestScore) {

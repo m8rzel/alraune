@@ -2,14 +2,14 @@ import type { HarnessId, ThreadStatus } from '@shared/types'
 import { localeTag, t } from '@shared/i18n'
 
 export function initials(name: string): string {
-  // nur Buchstaben und Ziffern zählen – „Kundenportal (Kopie)“ wird „KK“, nicht „K(“
+  // only letters and digits count – "Customer Portal (Copy)" becomes "CP", not "C("
   const parts = name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return '?'
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
   return (parts[0][0] + parts[1][0]).toUpperCase()
 }
 
-/** "jetzt", "4 Min.", "2 Std.", "gestern", "3 Tg." – wie im Design. */
+/** "now", "4 min", "2 h", "yesterday", "3 d" – as in the design. */
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return ''
   const time = new Date(iso).getTime()
@@ -26,7 +26,7 @@ export function relTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' })
 }
 
-/** "vor 2 m" für Tabellen. */
+/** "2 m ago" for tables. */
 export function agoShort(iso: string | null | undefined): string {
   const r = relTime(iso)
   if (!r || r === t('now') || r === t('yesterday')) return r
@@ -45,7 +45,7 @@ export function dayLabel(iso: string): string {
   return t('{date} at {time}', { date: d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'long' }), time })
 }
 
-/** light-dark(): gilt je nach color-scheme (Hell/Dunkel), siehe styles.css. */
+/** light-dark(): applies depending on color-scheme (light/dark), see styles.css. */
 export const ld = (light: string, dark: string): string => `light-dark(${light}, ${dark})`
 
 export const HARNESS_STYLE: Record<HarnessId, { bg: string; fg: string; bar: string; ini: string }> = {
@@ -60,7 +60,7 @@ export function harnessStyle(id: string): { bg: string; fg: string; bar: string;
   return HARNESS_STYLE[id as HarnessId] ?? { bg: 'var(--c-raised2)', fg: 'var(--c-text2)', bar: 'var(--c-muted)', ini: id.slice(0, 2).toUpperCase() }
 }
 
-/** Projektfarben-Paare aus dem Design (Hintergrund hell, Schrift kräftig). */
+/** Project color pairs from the design (light background, strong text). */
 export const PROJECT_COLORS = ['#B8433A', '#5B46C2', '#3559B8', '#B5611E', '#2E7D57', '#A8357E', '#4A4945']
 
 export function projectTint(color: string | null | undefined): { bg: string; fg: string } {
@@ -112,7 +112,7 @@ export function cx(...c: (string | false | null | undefined)[]): string {
   return c.filter(Boolean).join(' ')
 }
 
-/** Geschätzte Kontextkosten, z. B. „~126 Token“ oder „~1,2k Token“. */
+/** Estimated context cost, e.g. "~126 tokens" or "~1.2k tokens". */
 export const tokenText = (n: number): string => {
   if (n < 1000) return t('~{n} tokens', { n })
   const digits = n >= 10_000 ? 0 : 1

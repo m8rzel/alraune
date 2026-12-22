@@ -1,4 +1,4 @@
-// Test-Instanzen dürfen keine echte Harness starten: nur die Ersatz-Harness, echte nur mit ausdrücklicher Freischaltung
+// Test instances must not start a real harness: only the stand-in harness, real ones only with explicit opt-in
 import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -7,28 +7,28 @@ import { guardHarnessCmd, testHarnessBinary } from '../src/main/harness/util'
 
 const fake = resolve(__dirname, '../scripts/fake-harness')
 
-describe('Sperre für echte Harnesses in Test-Instanzen', () => {
-  it('ohne Testmodus: unverändert', () => {
+describe('block for real harnesses in test instances', () => {
+  it('without test mode: unchanged', () => {
     expect(testHarnessBinary('claude', {})).toBeUndefined()
     expect(guardHarnessCmd('/opt/bin/claude', {})).toBe('/opt/bin/claude')
   })
-  it('Testmodus ohne Ersatz-Ordner: gesperrt, auch der Fallback „claude“ aus PATH', () => {
+  it('test mode without stand-in folder: blocked, also the fallback "claude" from PATH', () => {
     const env = { LEITSTAND_TEST: '1' }
     expect(testHarnessBinary('claude', env)).toBeNull()
     expect(() => guardHarnessCmd('claude', env)).toThrow(/blocked/)
     expect(() => guardHarnessCmd('/usr/local/bin/codex', env)).toThrow(/blocked/)
   })
-  it('Testmodus mit Ersatz-Ordner: immer die Ersatz-Harness, nie der gespeicherte oder gefundene Pfad', () => {
+  it('test mode with stand-in folder: always the stand-in harness, never the saved or found path', () => {
     const env = { LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: fake }
     expect(guardHarnessCmd('/Users/x/.local/bin/claude', env)).toBe(join(fake, 'claude'))
     expect(testHarnessBinary('opencode', env)).toBe(join(fake, 'opencode'))
   })
-  it('andere Programme (git, ssh) bleiben unberührt; echte Läufe nur mit Freischaltung', () => {
+  it('other programs (git, ssh) stay untouched; real runs only with opt-in', () => {
     expect(guardHarnessCmd('/usr/bin/git', { LEITSTAND_TEST: '1' })).toBe('/usr/bin/git')
     expect(guardHarnessCmd('/opt/claude', { LEITSTAND_TEST: '1', LEITSTAND_ALLOW_REAL_HARNESS: '1' })).toBe('/opt/claude')
     expect(testHarnessBinary('claude', { LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: 'relativ' })).toBeNull()
   })
-  it('von Tests im Temp-Ordner angelegte Ersatz-CLI bleibt erlaubt, eine Verknüpfung auf eine echte CLI nicht', () => {
+  it('stand-in CLI created by tests in the temp folder stays allowed, a link to a real CLI does not', () => {
     const env = { LEITSTAND_TEST: '1' }
     const d = mkdtempSync(join(tmpdir(), 'guard-'))
     writeFileSync(join(d, 'claude'), '#!/bin/sh\n', { mode: 0o755 })

@@ -1,6 +1,6 @@
-// Bezahlen vollständig: Schonfrist, Herabstufung nur lesend, Plätze anteilig, Kündigung zum Periodenende, Rechnungen,
-// Wiederholungssicherheit – gegen die Attrappe (SQLite immer, Postgres mit ALRAUNE_TEST_PG) und die Stripe-Anbindung
-// gegen einen lokalen Nachbau (test/fake-stripe.ts). Kein Netz außer 127.0.0.1.
+// Billing in full: grace period, downgrade read-only, prorated seats, cancellation at period end, invoices,
+// replay safety – against the mock (SQLite always, Postgres with ALRAUNE_TEST_PG) and the Stripe integration
+// against a local replica (test/fake-stripe.ts). No network except 127.0.0.1.
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MOCK_SIGNATURE_HEADER, prorationCents } from '../src/billing/mock-provider'
@@ -42,10 +42,10 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const path = new URL(r.json().url).pathname
     return h!.app.inject({ method: 'POST', url: path, payload: `action=${action}`, headers: form })
   }
-  /** Sitzungen laufen nach einiger Zeit ab – nach Zeitsprüngen neu anmelden */
+  /** Sessions expire after a while – sign in again after time jumps */
   const relogin = (email: string) => login(h!, email)
 
-  it('Webhook-Signatur: gefälscht, abgelaufen, manipuliert → 400 und kein Ereignis verbraucht', async () => {
+  it('webhook signature: forged, expired, manipulated → 400 and no event used up', async () => {
     await start(HOSTED)
     const s = await login(h!, 'sig@example.org')
     const evt = { id: 'evt_s1', type: 'checkout.completed', accountId: s.accountId, tier: 'pro', status: 'active', providerRef: 'sub_s', renewsAt: null }
@@ -53,15 +53,15 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await mockWebhook(evt, { at: h!.clock.t - 301_000 })).json().error).toMatch(/expired/)
     expect((await mockWebhook(evt, { at: h!.clock.t + 301_000 })).json().error).toMatch(/expired/)
     expect((await mockWebhook(evt, { body: JSON.stringify({ ...evt, tier: 'team' }) })).statusCode).toBe(400)
-    // ohne Kopf
+    // without header
     expect((await h!.app.inject({ method: 'POST', url: '/v1/billing/webhook', payload: JSON.stringify(evt), headers: { 'content-type': 'application/json' } })).statusCode).toBe(400)
     expect((await billing(s)).tier).toBe('free')
-    // gerade noch in der Toleranz: angenommen, und die ID war durch die Fehlversuche nicht verbraucht
+    // just within the tolerance: accepted, and the ID was not used up by the failed attempts
     expect((await mockWebhook(evt, { at: h!.clock.t - 299_000 })).json()).toEqual({ received: true, duplicate: false })
     expect((await billing(s)).tier).toBe('pro')
   })
 
-  it('doppelte Ereignisse: nur einmal angewandt, auch die Rechnung nur einmal', async () => {
+  it('duplicate events: applied only once, the invoice also only once', async () => {
     await start(HOSTED)
     const s = await login(h!, 'dup2@example.org')
     const inv = { id: 'in_1', number: 'N-1', status: 'paid', amountCents: 600, taxCents: null, currency: 'EUR', periodStart: null, periodEnd: null, url: null, createdAt: h!.clock.t }
@@ -71,7 +71,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const fail = { id: 'evt_d2', type: 'payment.failed', providerRef: 'sub_d', createdAt: h!.clock.t + 1 }
     expect((await mockWebhook(fail)).json()).toEqual({ received: true, duplicate: false })
     const graceUntil = (await billing(s)).graceUntil
-    // dasselbe Fehlschlag-Ereignis nochmal (z. B. Neuzustellung) verlängert die Schonfrist nicht
+    // the same failure event again (e.g. redelivery) does not extend the grace period
     h!.clock.t += DAY
     expect((await mockWebhook(fail)).json()).toEqual({ received: true, duplicate: true })
     const s2 = await relogin('dup2@example.org')
@@ -79,7 +79,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(s2, 'GET', '/v1/billing/invoices')).json()).toHaveLength(1)
   })
 
-  it('Schonfrist: fehlgeschlagene Zahlung behält die Stufe bis zum Ablauf, danach free; Begleichen stellt wieder her', async () => {
+  it('grace period: failed payment keeps the tier until expiry, then free; settling restores it', async () => {
     await start({ ...HOSTED, BILLING_GRACE_DAYS: '7' })
     const email = 'grace@example.org'
     let s = await login(h!, email)
@@ -89,20 +89,20 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     let b = await billing(s)
     expect(b).toMatchObject({ tier: 'pro', status: 'past_due', downgraded: null })
     expect(Date.parse(b.graceUntil) - h!.clock.t).toBe(7 * DAY)
-    // ein weiterer Fehlschlag verlängert die Schonfrist nicht
+    // another failure does not extend the grace period
     h!.clock.t += 3 * DAY - 1000
     s = await relogin(email)
     await portal(s, 'fail')
     expect((await billing(s)).graceUntil).toBe(b.graceUntil)
-    // kurz vor Ablauf noch pro, danach free
+    // shortly before expiry still pro, afterwards free
     h!.clock.t += 4 * DAY + 1000 - 1
     s = await relogin(email)
     expect((await billing(s)).tier).toBe('pro')
     h!.clock.t += 1
     b = await billing(s)
     expect(b).toMatchObject({ tier: 'free', status: 'past_due', downgraded: { from: 'pro', reason: 'grace_expired' }, limits: { devices: 2 } })
-    // Plätze/Stufe ändern geht nicht, Begleichen über das Portal schon
-    expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })).statusCode).toBe(200) // neu buchen ist erlaubt
+    // changing seats/tier does not work, settling via the portal does
+    expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })).statusCode).toBe(200) // booking anew is allowed
     expect((await portal(s, 'settle')).body).toContain('Payment settled')
     b = await billing(s)
     expect(b).toMatchObject({ tier: 'pro', status: 'active', graceUntil: null, downgraded: null })
@@ -110,7 +110,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(invoices.map((i: { status: string }) => i.status)).toEqual(['paid', 'failed', 'failed', 'paid'])
   })
 
-  it('Herabstufung nur lesend: Schreiben und Hochladen abgelehnt, Lesen/Export und Platz freigeben (Verdichten) gehen', async () => {
+  it('downgrade read-only: writing and uploading rejected, reading/export and freeing space (compaction) work', async () => {
     const tiers = JSON.stringify([
       { tier: 'free', name: 'Free', priceMonthly: 0, currency: 'EUR', limits: { devices: 2, storageBytes: 100, shareMembers: 1, links: 3, orgs: false, seats: null } },
       { tier: 'pro', name: 'Pro', priceMonthly: 6, currency: 'EUR', limits: { devices: null, storageBytes: 100_000, shareMembers: null, links: 50, orgs: false, seats: null } },
@@ -126,43 +126,43 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e1', body: 'x'.repeat(500) }] })).statusCode).toBe(200)
     expect((await req(s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'yjs-1', body: 'u'.repeat(200) }, { id: 'yjs-2', body: 'v'.repeat(200) }] })).statusCode).toBe(200)
     expect((await billing(s)).readOnly).toBeNull()
-    // Zahlung scheitert, Schonfrist 0 Tage → sofort free
+    // payment fails, grace period 0 days → free immediately
     await portal(s, 'fail')
     h!.clock.t += 1
     s = await relogin(email)
     const b = await billing(s)
     expect(b).toMatchObject({ tier: 'free', downgraded: { reason: 'grace_expired' }, readOnly: { storage: true } })
     expect(b.readOnly.message).toMatch(/^Read-only: 900 bytes used, Free allows 100 bytes/)
-    // Schreiben abgelehnt mit klarer Meldung
+    // writing rejected with a clear message
     const w = await req(s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e2', body: 'y' }] })
     expect(w.statusCode).toBe(402)
     expect(w.json()).toEqual({ code: 'limit', error: b.readOnly.message })
-    // Hochladen abgelehnt
+    // uploading rejected
     const up = await req(s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: 10, parts: 1 })
     expect(up.statusCode).toBe(402)
     expect(up.json().error).toMatch(/^Read-only:/)
-    // Lesen und Export (Feed) gehen
+    // reading and export (feed) work
     const log = await req(s, 'GET', `/v1/objects/${object}/log`)
     expect(log.statusCode).toBe(200)
     expect(log.json().entries).toHaveLength(3)
     expect((await req(s, 'GET', '/v1/feed')).json().entries).toHaveLength(3)
-    // Verdichten, das wächst, ist abgelehnt; Verdichten, das Platz freigibt, geht auch über der Grenze
+    // compaction that grows is rejected; compaction that frees space works even above the limit
     const grow = await req(s, 'POST', `/v1/objects/${object}/compact`, { entry: { id: 'yjs-big', body: 'w'.repeat(300) }, remove: ['yjs-1'] })
     expect(grow.statusCode).toBe(402)
     const shrink = await req(s, 'POST', `/v1/objects/${object}/compact`, { entry: { id: 'yjs-snap', body: 'w'.repeat(250) }, remove: ['yjs-1', 'yjs-2'] })
     expect(shrink.statusCode).toBe(200)
     expect((await billing(s)).usage.storageBytes).toBe(750)
-    // neu buchen hebt das Nur-Lesen auf
+    // booking anew lifts the read-only state
     await buy(s, 'pro')
     expect((await billing(s)).readOnly).toBeNull()
     expect((await req(s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e2', body: 'y' }] })).statusCode).toBe(200)
   })
 
-  it('Plätze: Team je Platz, Änderung anteilig berechnet, Grenze folgt den gebuchten Plätzen', async () => {
+  it('seats: team per seat, change billed prorated, limit follows the booked seats', async () => {
     await start(HOSTED)
     const email = 'team@example.org'
     const s = await login(h!, email)
-    // Organisation mit 3 Personen (direkt im Store, Schlüssel spielen hier keine Rolle)
+    // organization with 3 people (directly in the store, keys do not matter here)
     const org = rid()
     expect(await h!.store.createOrg({ id: org, meta: 'm', spaceId: rid(), sealedKey: 'k', accountId: s.accountId, policies: '{}', now: h!.clock.t })).toBe('created')
     for (const m of ['m1@example.org', 'm2@example.org']) {
@@ -171,7 +171,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       await h!.store.createInvite({ id: inv, org_id: org, email: m, role: 'member', invited_by: s.accountId, created_at: h!.clock.t, expires_at: h!.clock.t + DAY })
       expect(await h!.store.acceptInvite(inv, ms.accountId, h!.clock.t)).toBe(true)
     }
-    // ohne Angabe: so viele Plätze wie belegt; Pro kennt keine Plätze
+    // without value: as many seats as occupied; Pro knows no seats
     expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro', seats: 3 })).statusCode).toBe(400)
     expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', seats: 0 })).statusCode).toBe(400)
     expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', seats: 11 })).json().error).toMatch(/at most 10 seats/)
@@ -179,9 +179,9 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     let b = await billing(s)
     expect(b).toMatchObject({ tier: 'team', seats: 3, interval: 'month', limits: { seats: 3 } })
     expect(b.plans.find((p: { tier: string }) => p.tier === 'team')).toMatchObject({ perSeat: true, priceMonthly: 10 })
-    // erste Rechnung: 3 × 10 €
+    // first invoice: 3 × €10
     expect((await req(s, 'GET', '/v1/billing/invoices')).json()[0]).toMatchObject({ amount: 3000, status: 'paid', currency: 'EUR' })
-    // nach 10 von 30 Tagen auf 5 Plätze: 2 × 10 € × 20/30
+    // after 10 of 30 days to 5 seats: 2 × €10 × 20/30
     h!.clock.t += 10 * DAY
     const s2 = await relogin(email)
     const r = await req(s2, 'POST', '/v1/billing/seats', { seats: 5 })
@@ -191,11 +191,11 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(inv).toHaveLength(2)
     expect(inv[0].amount).toBe(prorationCents(10, 2, 20 * DAY, 'month'))
     expect(inv[0].amount).toBe(1333)
-    // unter die belegten Plätze geht nicht; gleiche Zahl ändert nichts
+    // going below the occupied seats does not work; the same number changes nothing
     expect((await req(s2, 'POST', '/v1/billing/seats', { seats: 2 })).json().error).toMatch(/3 people/)
     expect((await req(s2, 'POST', '/v1/billing/seats', { seats: 5 })).statusCode).toBe(200)
     expect((await req(s2, 'GET', '/v1/billing/invoices')).json()).toHaveLength(2)
-    // weniger Plätze: Gutschrift (negativ)
+    // fewer seats: credit (negative)
     h!.clock.t += 1000
     expect((await req(s2, 'POST', '/v1/billing/seats', { seats: 4 })).json()).toMatchObject({ seats: 4 })
     b = (await req(s2, 'GET', '/v1/billing/invoices')).json()
@@ -203,7 +203,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(b[0].amount).toBe(-667)
   })
 
-  it('Kündigung zum Periodenende, zurücknehmen, Ende ohne Abschluss-Meldung, danach Meldung des Anbieters', async () => {
+  it('cancellation at period end, undo, end without completion notice, then the provider\'s notice', async () => {
     await start(HOSTED)
     const email = 'end@example.org'
     let s = await login(h!, email)
@@ -215,14 +215,14 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     b = (await req(s, 'POST', '/v1/billing/resume')).json()
     expect(b).toMatchObject({ tier: 'pro', cancelAtPeriodEnd: false })
     expect((await req(s, 'POST', '/v1/billing/cancel')).json().cancelAtPeriodEnd).toBe(true)
-    // gekündigt, aber noch nicht abgelaufen: kein zweites Abo nötig, Neubuchung derselben Stufe abgelehnt
+    // canceled, but not yet expired: no second subscription needed, rebooking the same tier rejected
     expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })).statusCode).toBe(409)
     h!.clock.t = Date.parse(renewsAt)
     s = await relogin(email)
     b = await billing(s)
     expect(b).toMatchObject({ tier: 'free', status: 'canceled', downgraded: { from: 'pro', reason: 'period_ended' } })
     expect((await req(s, 'POST', '/v1/billing/resume')).statusCode).toBe(409)
-    // Abschluss-Meldung des Anbieters kommt später an
+    // the provider's completion notice arrives later
     const row = await h!.store.billing.getSubscription(s.accountId)
     const del = { id: 'evt_end', type: 'subscription.canceled', accountId: s.accountId, tier: 'pro', status: 'canceled', providerRef: row!.provider_ref, renewsAt: null, createdAt: h!.clock.t }
     expect((await mockWebhook(del)).statusCode).toBe(200)
@@ -230,8 +230,8 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
 }
 
-describe('Bezahlen – Abläufe (SQLite)', () => suite('sqlite'))
-describe.skipIf(!PG_URL)('Bezahlen – Abläufe (Postgres)', () => suite('postgres'))
+describe('Billing – flows (SQLite)', () => suite('sqlite'))
+describe.skipIf(!PG_URL)('Billing – flows (Postgres)', () => suite('postgres'))
 
 function stripeSuite(kind: 'sqlite' | 'postgres'): void {
   const WHSEC = 'whsec_test_fake'
@@ -291,7 +291,7 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     }
   }
 
-  it('Checkout mit Preis-ID, Plätzen, Metadaten und Stripe Tax → Ereignisse → Stufe, Rechnung, Portal', async () => {
+  it('checkout with price ID, seats, metadata and Stripe Tax → events → tier, invoice, portal', async () => {
     await start({ STRIPE_AUTOMATIC_TAX: 'true' })
     expect(h!.clock.t).toBe(T0)
     const s = await login(h!, 'stripe-team@example.org')
@@ -314,7 +314,7 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
       'tax_id_collection[enabled]': 'true',
     })
     expect(call.params.success_url).toMatch(/\/billing\/return\?status=success$/)
-    // jährlich ist für Team nicht als Preis-ID hinterlegt → klare Meldung
+    // yearly is not configured as a price ID for Team → clear message
     expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', interval: 'year', seats: 4 })).json().error).toMatch(/No Stripe price ID/)
 
     const sid = new URL(r.json().url).pathname.split('/').pop()!
@@ -329,12 +329,12 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     expect(inv).toEqual([
       expect.objectContaining({ status: 'paid', amount: 4000, tax: 760, currency: 'EUR', url: expect.stringMatching(/^https:\/\/invoice\.stripe\.com\//) }),
     ])
-    // Portal mit dem Stripe-Kunden
+    // portal with the Stripe customer
     const p = await req(s, 'POST', '/v1/billing/portal')
     expect(p.json().url).toMatch(/^https:\/\/billing\.stripe\.com\/p\/session\//)
     expect(fake.requests.find((q) => q.path === '/v1/billing_portal/sessions')!.params.customer).toBe(customer)
 
-    // Plätze ändern: Posten-ID aus dem Abo, anteilig sofort abgerechnet
+    // change seats: item ID from the subscription, billed prorated immediately
     h!.clock.t += 15 * DAY
     const s2 = await login(h!, 'stripe-team@example.org')
     expect((await req(s2, 'POST', '/v1/billing/seats', { seats: 6 })).statusCode).toBe(200)
@@ -344,9 +344,9 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     await deliver()
     b = (await req(s2, 'GET', '/v1/billing')).json()
     expect(b).toMatchObject({ seats: 6, limits: { seats: 6 } })
-    expect((await req(s2, 'GET', '/v1/billing/invoices')).json()[0]).toMatchObject({ amount: 1000, status: 'paid' }) // 2 × 10 € × 15/30
+    expect((await req(s2, 'GET', '/v1/billing/invoices')).json()[0]).toMatchObject({ amount: 1000, status: 'paid' }) // 2 × €10 × 15/30
 
-    // Kündigung zum Periodenende über die API, Ende kommt als deleted
+    // cancellation at period end via the API, the end comes as deleted
     expect((await req(s2, 'POST', '/v1/billing/cancel')).statusCode).toBe(200)
     expect(fake.requests.filter((q) => q.path === `/v1/subscriptions/${subscription}`).pop()!.params).toEqual({ cancel_at_period_end: 'true' })
     await deliver()
@@ -356,7 +356,7 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(s2, 'GET', '/v1/billing')).json()).toMatchObject({ tier: 'free', status: 'canceled' })
   })
 
-  it('fehlgeschlagene Verlängerung: Rechnung ohne Konto-Metadaten wird über das Abo zugeordnet, Schonfrist läuft', async () => {
+  it('failed renewal: invoice without account metadata is assigned via the subscription, grace period runs', async () => {
     await start({ BILLING_GRACE_DAYS: '3' })
     const s = await login(h!, 'stripe-fail@example.org')
     const r = await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro', interval: 'year' })
@@ -365,7 +365,7 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     const { subscription } = fake.completeCheckout(new URL(r.json().url).pathname.split('/').pop()!)
     await deliver()
     const sub = fake.subscriptions.get(subscription)!
-    sub.metadata = {} // Rechnungen tragen das Konto dann nicht – Zuordnung über provider_ref
+    sub.metadata = {} // invoices then do not carry the account – assignment via provider_ref
     h!.clock.t += 1000
     fake.failRenewal(subscription)
     await deliver()
@@ -375,26 +375,26 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(s, 'GET', '/v1/billing/invoices')).json()[0]).toMatchObject({ status: 'failed' })
   })
 
-  it('Fehler des Anbieters und falscher Schlüssel werden verständlich gemeldet', async () => {
+  it('provider errors and a wrong key are reported understandably', async () => {
     await start({ STRIPE_SECRET_KEY: 'rk_test_restricted' })
     const s = await login(h!, 'stripe-err@example.org')
-    // Nachbau lehnt Schlüssel ohne sk_test_ ab → 502 mit Meldung des Anbieters
+    // the replica rejects keys without sk_test_ → 502 with the provider's message
     const r = await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })
     expect(r.statusCode).toBe(502)
     expect(r.json().error).toBe('Payment provider reported an error: Invalid API Key provided')
   })
 }
 
-describe('Bezahlen – Stripe gegen lokalen Nachbau (SQLite)', () => stripeSuite('sqlite'))
-describe.skipIf(!PG_URL)('Bezahlen – Stripe gegen lokalen Nachbau (Postgres)', () => stripeSuite('postgres'))
+describe('Billing – Stripe against local replica (SQLite)', () => stripeSuite('sqlite'))
+describe.skipIf(!PG_URL)('Billing – Stripe against local replica (Postgres)', () => stripeSuite('postgres'))
 
-describe('Bezahlen – Bausteine', () => {
-  it('Formular-Kodierung wie Stripe', () => {
+describe('Billing – building blocks', () => {
+  it('form encoding like Stripe', () => {
     expect(encodeForm({ a: 1, line_items: [{ price: 'p', quantity: 2 }], meta: { x: 'ä b' }, skip: undefined, no: null, t: true })).toBe(
       'a=1&line_items%5B0%5D%5Bprice%5D=p&line_items%5B0%5D%5Bquantity%5D=2&meta%5Bx%5D=%C3%A4%20b&t=true',
     )
   })
-  it('Preise: Pro 6 €, Team 10 € je Platz, jährlich 2 Monate gratis; Rabatt konfigurierbar', () => {
+  it('prices: Pro €6, Team €10 per seat, yearly 2 months free; discount configurable', () => {
     const c = loadBillingConfig({}, { production: false })
     expect(c.plans.find((p) => p.tier === 'pro')).toMatchObject({ priceMonthly: 6, priceYearly: 60, perSeat: false })
     expect(c.plans.find((p) => p.tier === 'team')).toMatchObject({ priceMonthly: 10, priceYearly: 100, perSeat: true })
@@ -403,14 +403,14 @@ describe('Bezahlen – Bausteine', () => {
     const c2 = loadBillingConfig({ BILLING_YEARLY_DISCOUNT_PERCENT: '20' }, { production: false })
     expect(c2.plans.find((p) => p.tier === 'pro')!.priceYearly).toBe(57.6)
     expect(yearlyPrice(10, 0)).toBe(120)
-    // ausdrücklicher Jahrespreis bleibt, null = auf Anfrage
+    // explicit yearly price stays, null = on request
     const p = parsePlans('[{"tier":"free","limits":{"orgs":false,"devices":1,"storageBytes":1,"shareMembers":0,"links":0,"seats":null}},{"tier":"pro","priceMonthly":5,"priceYearly":null,"limits":{"orgs":false,"devices":null,"storageBytes":null,"shareMembers":null,"links":null,"seats":null}}]', 10)
     expect(p[1].priceYearly).toBeNull()
     expect(() => loadBillingConfig({ BILLING_YEARLY_DISCOUNT_PERCENT: '100' }, { production: false })).toThrow(/DISCOUNT/)
     expect(() => loadBillingConfig({ BILLING_GRACE_DAYS: '1.5' }, { production: false })).toThrow(/GRACE/)
     expect(() => loadBillingConfig({ BILLING_PRORATION: 'later' }, { production: false })).toThrow(/PRORATION/)
   })
-  it('Stufen aus Datei (TIERS_FILE), Live-Schlüssel nur mit STRIPE_LIVE', () => {
+  it('tiers from file (TIERS_FILE), live keys only with STRIPE_LIVE', () => {
     const file = '[{"tier":"free","name":"Datei","limits":{"orgs":false,"devices":1,"storageBytes":1,"shareMembers":0,"links":0,"seats":null}}]'
     const c = loadBillingConfig({ TIERS_FILE: '/etc/alraune/tiers.json' }, { production: false, readFile: (p) => (p === '/etc/alraune/tiers.json' ? file : '') })
     expect(c.plans[0].name).toBe('Datei')
@@ -419,7 +419,7 @@ describe('Bezahlen – Bausteine', () => {
     expect(loadBillingConfig({ BILLING_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_LIVE: 'true' }, { production: false }).stripeSecretKey).toBe('sk_live_x')
     expect(loadBillingConfig({ STRIPE_AUTOMATIC_TAX: 'true' }, { production: false }).stripeAutomaticTax).toBe(true)
   })
-  it('Signatur: Toleranzgrenze genau 300 s', () => {
+  it('signature: tolerance limit exactly 300 s', () => {
     const body = Buffer.from('{}')
     const sig = signPayload('k', body, 1000)
     expect(() => verifySignature('k', body, sig, 1300 * 1000)).not.toThrow()

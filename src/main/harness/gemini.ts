@@ -1,14 +1,14 @@
-// Adapter für die Gemini CLI: `gemini --prompt=… --output-format stream-json`.
-// NICHT lokal geprüft (Gemini CLI ist auf diesem Mac nicht installiert) – gebaut nach der offiziellen Doku
-// (geminicli.com/docs, "Headless mode"): JSONL-Events init, message, tool_use, tool_result, error, result.
-// MCP-Server: Gemini liest sie nur aus settings.json. Wir legen dafür eine eigene Einstellungsdatei an und
-// verweisen per GEMINI_CLI_SYSTEM_SETTINGS_PATH darauf (ohne die Einstellungen des Nutzers zu ändern).
-// Eigene MCP-Server des Nutzers (~/.gemini/settings.json, <projekt>/.gemini/settings.json, Erweiterungen) bleiben aktiv:
-// Gemini führt mcpServers aller Ebenen zusammen (mergeStrategy shallow_merge, geprüft im Bundle 0.74.1). Deshalb in
-// normalen Läufen KEIN --allowed-mcp-server-names (das ließe nur unsere Server zu und überginge auch mcp.excluded);
-// gesperrte Connectors kommen stattdessen nach mcp.excluded. Die bisherigen System-Einstellungen (Datei, auf die
-// GEMINI_CLI_SYSTEM_SETTINGS_PATH sonst zeigt) werden in unsere Datei übernommen, die System-Vorgaben
-// (system-defaults.json) per GEMINI_CLI_SYSTEM_DEFAULTS_PATH weiter vom alten Ort gelesen.
+// Adapter for the Gemini CLI: `gemini --prompt=… --output-format stream-json`.
+// NOT checked locally (Gemini CLI is not installed on this Mac) – built according to the official docs
+// (geminicli.com/docs, "Headless mode"): JSONL events init, message, tool_use, tool_result, error, result.
+// MCP servers: Gemini only reads them from settings.json. We create our own settings file for that and
+// point to it via GEMINI_CLI_SYSTEM_SETTINGS_PATH (without changing the user's settings).
+// The user's own MCP servers (~/.gemini/settings.json, <project>/.gemini/settings.json, extensions) stay active:
+// Gemini merges mcpServers of all levels (mergeStrategy shallow_merge, checked in bundle 0.74.1). Therefore in
+// normal runs NO --allowed-mcp-server-names (that would only allow our servers and also bypass mcp.excluded);
+// blocked connectors go into mcp.excluded instead. The previous system settings (the file
+// GEMINI_CLI_SYSTEM_SETTINGS_PATH otherwise points to) are taken over into our file, the system defaults
+// (system-defaults.json) continue to be read from the old location via GEMINI_CLI_SYSTEM_DEFAULTS_PATH.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -26,33 +26,33 @@ import { t as tr } from '@shared/i18n'
 
 export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, policyPath?: string): string[] {
   const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
-  // Koordinator: Freigabe-Modus „default“ – im Hintergrundbetrieb lehnt Gemini dann alles ab, was eine Bestätigung
-  // bräuchte (Schreiben, Shell); Lesen und die vertrauten Leitstand-Werkzeuge laufen.
-  // Stufe „Frei“: yolo (alles ohne Rückfrage); sonst auto_edit (Dateiänderungen automatisch, Shell nur Freigegebenes)
+  // Coordinator: approval mode "default" – in background mode Gemini then rejects everything that would need
+  // confirmation (writing, shell); reading and the trusted Leitstand tools run.
+  // Level "Frei": yolo (everything without asking); otherwise auto_edit (file changes automatic, shell only approved)
   const approval = isCoordinatorRun(input) ? 'default' : perms?.level === 'free' ? 'yolo' : 'auto_edit'
   const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', approval, '--skip-trust']
   if (input.model) args.push('-m', input.model)
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
-  // Nur der Koordinator bekommt ausschließlich die eigenen Server (wie bei Codex/OpenCode); normale Läufe behalten die
-  // MCP-Server des Nutzers (siehe Kopfkommentar)
+  // Only the coordinator gets exclusively our own servers (as with Codex/OpenCode); normal runs keep the
+  // user's MCP servers (see header comment)
   const servers = Object.keys(geminiLeitstandServers(input, perms))
   if (isCoordinatorRun(input) && servers.length) args.push('--allowed-mcp-server-names', ...servers)
-  // Projekt-Rechte: Gemini kann im Hintergrundbetrieb nicht nachfragen → nur Freigabe-Liste und zusätzliche Ordner
+  // Project permissions: Gemini can't ask in background mode → only allow list and additional folders
   if (perms) args.push(...geminiPermissionArgs(perms))
-  // „Frei im Arbeitsordner“: lesende Befehle (auch in Pipes) über eine Richtliniendatei
+  // "Frei im Arbeitsordner": read-only commands (also in pipes) via a policy file
   if (policyPath) args.push('--policy', policyPath)
-  // Skills der Leitstand-Bibliothek: Ordner lesbar machen (die Übersicht steht im Systemkontext)
+  // Skills of the Leitstand library: make folders readable (the overview is in the system context)
   const skillDirs = [...new Set((input.skills ?? []).map((s) => s.dir))]
   if (skillDirs.length && input.location.kind === 'local') args.push('--include-directories', skillDirs.join(','))
   return args
 }
 
-/** Connectors (extraMcp) als Gemini-mcpServers (landen in der 0600-Einstellungsdatei, nicht in den Argumenten). */
+/** Connectors (extraMcp) as Gemini mcpServers (end up in the 0600 settings file, not in the arguments). */
 export function geminiExtraMcpServers(extra: McpServerSpec[] = [], perms?: ProjectPermissions | null): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const c of extra) {
     if (c.name === MCP_SERVER_NAME) continue
-    // Connector-Rechte (siehe geminiConnectorConfig): abgelehnt → weglassen, erlaubt → trust
+    // Connector permissions (see geminiConnectorConfig): rejected → omit, allowed → trust
     const pol = geminiConnectorConfig(connectorServerPolicy(perms, c.name))
     if (!pol) continue
     if (c.transport === 'http' && c.url) out[c.name] = { httpUrl: c.url, ...(c.headers && Object.keys(c.headers).length ? { headers: c.headers } : {}), ...pol }
@@ -61,14 +61,14 @@ export function geminiExtraMcpServers(extra: McpServerSpec[] = [], perms?: Proje
   return out
 }
 
-/** Die Server, die Leitstand selbst mitgibt (Connectors + Leitstand-MCP). */
+/** The servers Leitstand passes along itself (connectors + Leitstand MCP). */
 function geminiLeitstandServers(input: HarnessRunInput, perms?: ProjectPermissions | null): Record<string, unknown> {
   const servers = geminiExtraMcpServers(input.extraMcp, perms)
   if (input.mcp?.url) servers[MCP_SERVER_NAME] = { httpUrl: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` }, trust: true }
   return servers
 }
 
-/** Ganz gesperrte Server (mcp__<server> abgelehnt, kein Werkzeug einzeln erlaubt) → mcp.excluded; trifft auch gleichnamige Server des Nutzers. */
+/** Fully blocked servers (mcp__<server> rejected, no tool individually allowed) → mcp.excluded; also hits the user's servers of the same name. */
 export function geminiExcludedServers(perms?: ProjectPermissions | null): string[] {
   const out: string[] = []
   for (const t of perms?.denyTools ?? []) {
@@ -83,8 +83,8 @@ export function geminiExcludedServers(perms?: ProjectPermissions | null): string
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /**
- * Inhalt unserer System-Einstellungsdatei. base = bisherige System-Einstellungen (bleiben erhalten; unsere Server
- * gehen bei gleichem Namen vor, mcp.excluded wird ergänzt).
+ * Content of our system settings file. base = previous system settings (preserved; our servers
+ * take precedence for the same name, mcp.excluded is extended).
  */
 export function geminiSettings(input: HarnessRunInput, perms?: ProjectPermissions | null, base: Record<string, unknown> | null = null): Record<string, unknown> {
   const servers = geminiLeitstandServers(input, perms)
@@ -96,7 +96,7 @@ export function geminiSettings(input: HarnessRunInput, perms?: ProjectPermission
   return out
 }
 
-/** Datei, die Gemini ohne unsere Umleitung als System-Einstellungen liest (wie getSystemSettingsPath in der CLI). */
+/** File Gemini reads as system settings without our redirect (like getSystemSettingsPath in the CLI). */
 export function geminiSystemSettingsPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
   if (env.GEMINI_CLI_SYSTEM_SETTINGS_PATH) return env.GEMINI_CLI_SYSTEM_SETTINGS_PATH
   if (platform === 'darwin') return '/Library/Application Support/GeminiCli/settings.json'
@@ -104,12 +104,12 @@ export function geminiSystemSettingsPath(env: NodeJS.ProcessEnv = process.env, p
   return '/etc/gemini-cli/settings.json'
 }
 
-/** System-Vorgaben: Gemini sucht sie sonst neben der System-Einstellungsdatei – also in unserem Temp-Ordner. */
+/** System defaults: Gemini otherwise looks for them next to the system settings file – i.e. in our temp folder. */
 export function geminiSystemDefaultsPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
   return env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH || join(dirname(geminiSystemSettingsPath(env, platform)), 'system-defaults.json')
 }
 
-/** Bisherige System-Einstellungen lesen; fehlt/kaputt → null (nie werfen, Inhalt nie loggen). */
+/** Read previous system settings; missing/broken → null (never throw, never log content). */
 export function readGeminiSystemSettings(path: string): Record<string, unknown> | null {
   try {
     if (!existsSync(path)) return null
@@ -212,7 +212,7 @@ export class GeminiAdapter implements HarnessAdapter {
     const coordinator = isCoordinatorRun(runInput)
     const input = coordinator ? { ...runInput, extraMcp: [] } : runInput
     const perms = coordinator ? null : permissionsForRun(input.projectId)
-    // Nur lokal: die bisherigen System-Einstellungen dieses Rechners übernehmen (an entfernten Orten gelten deren eigene)
+    // Local only: take over this machine's previous system settings (at remote locations their own apply)
     const local = input.location.kind === 'local'
     const base = local ? readGeminiSystemSettings(geminiSystemSettingsPath()) : null
     writeFileSync(settingsPath, JSON.stringify(geminiSettings(input, perms, base)), { mode: 0o600 })

@@ -1,4 +1,4 @@
-# Build-Kontext für server/Dockerfile (Repo-Wurzel): nur server/ und packages/protocol werden gebraucht
+# Build context for server/Dockerfile (repo root): only server/ and packages/protocol are needed
 **/node_modules
 **/dist
 **/out

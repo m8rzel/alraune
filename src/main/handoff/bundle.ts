@@ -1,8 +1,8 @@
-// Arbeitsstand packen und einspielen – unabhängig vom Netz.
-// Export: DB-Zeilen des Projekts + Manifest aller Dateien (Projektordner, Worktrees, Artefakte,
-// Claude-Code-Transkripte). Import: Dateien aus einem Blob-Ordner (Dateiname = sha256) an die
-// Zielorte schreiben, Pfade anpassen, git-Worktrees reparieren, DB-Zeilen per Upsert übernehmen.
-// Logins und Schlüssel (~/.claude.json, Schlüsselbund, …) werden nie eingesammelt.
+// Pack and apply the working state – independent of the network.
+// Export: the project's DB rows + manifest of all files (project folder, worktrees, artifacts,
+// Claude Code transcripts). Import: write files from a blob folder (file name = sha256) to their
+// destinations, adjust paths, repair git worktrees, take over DB rows via upsert.
+// Logins and keys (~/.claude.json, keychain, …) are never collected.
 import { execFileSync } from 'node:child_process'
 import {
   chmodSync,
@@ -58,12 +58,12 @@ export interface ExportOptions {
   repo: Repo
   projectId: string
   dataDir: string
-  /** Home-Verzeichnis (für Tests injizierbar; nie das echte ~/.claude in Tests anfassen). */
+  /** Home directory (injectable for tests; never touch the real ~/.claude in tests). */
   home: string
   deviceName: string
   excludeDirs?: string[]
   resumeThreadIds?: string[]
-  /** Nur „Ohne Projekt“ (Pflicht dort): diese Chats ziehen einzeln um, samt Ordner, Anhängen und Artefakten. */
+  /** Only "Ohne Projekt" (required there): these chats move individually, including folder, attachments and artifacts. */
   threadIds?: string[]
 }
 
@@ -82,13 +82,13 @@ const SENSITIVE_RE = /(^|\/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa|id_ed25519|\.np
 
 export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle> {
   const db = opts.repo.db
-  // „Ohne Projekt“ teilt sich den Scratch-Ordner mit allen Chats: es wandern nur einzelne Chats (threadScope),
-  // nie das versteckte Projekt als Ganzes
+  // "Ohne Projekt" shares the scratch folder with all chats: only individual chats move (threadScope),
+  // never the hidden project as a whole
   const scope = opts.projectId === INBOX_PROJECT_ID ? [...new Set(opts.threadIds ?? [])] : null
   if (scope && !scope.length) throw new Error(t('No chats without a project selected'))
   if (!scope && opts.threadIds) throw new Error(t('Only chats without a project move as single threads'))
-  // Hülle eines einzeln geteilten Stücks: kommt über den Abgleich (share_pieces geht nicht mit), nie per Übergabe –
-  // sonst stünde sie auf dem Zielgerät als gewöhnliches Projekt
+  // Shell of an individually shared piece: arrives via sync (share_pieces doesn't go along), never via handoff –
+  // otherwise it would show up on the target device as an ordinary project
   if (isHull(opts.repo, opts.projectId)) throw new Error(t('Individually shared pieces reach your other devices through sync'))
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(opts.projectId) as Row | undefined
   if (!project) throw new Error(t('Project not found'))
@@ -106,11 +106,11 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
     if (locked) throw new Error(t('“{title}” is running on {device} right now. Bring it back first', { title: String(locked.title), device: String(locked.locked_by_device) }))
   }
 
-  // Wurzeln (ohne Projekt: kein Projektordner, jeder Chat bringt seinen eigenen Ordner als Wurzel mit)
+  // Roots (without a project: no project folder, every chat brings its own folder as a root)
   const roots: BundleRoot[] = scope ? [] : [{ key: 'project', kind: 'project', sourcePath: projectPath, partial: false }]
   const seenRoots = new Set(scope ? [] : [projectPath])
   for (const t of tables.threads) {
-    // Ohne Projekt: immer genau der eigene Chat-Ordner (worktree_path kann auch auf den ganzen Scratch-Ordner zeigen)
+    // Without a project: always exactly the chat's own folder (worktree_path can also point to the whole scratch folder)
     const wt = scope ? join(opts.dataDir, 'scratch', String(t.id)) : t.worktree_path ? normalizeDir(String(t.worktree_path)) : null
     if (!wt || !existsSync(wt) || [...seenRoots].some((r) => isInside(wt, r))) continue
     seenRoots.add(wt)
@@ -120,11 +120,11 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
   if (!scope && existsSync(artifactsDir)) roots.push({ key: 'artifacts', kind: 'artifacts', sourcePath: artifactsDir, partial: false })
   const artifactFileRoots = [...collectArtifactFileRoots(tables, opts.dataDir, roots)]
   artifactFileRoots.push(...collectAttachmentRoots(tables, opts.dataDir, [...roots, ...artifactFileRoots]))
-  // Genutzte Bibliothek (v3): Skills und Plugins als eigene Wurzeln (nie löschend), Connectors nur als Beschreibung
+  // Used library (v3): skills and plugins as their own roots (never deleting), connectors only as a description
   const lib = exportLibrary(opts.repo, opts.projectId, tables.threads.map((t) => String(t.id)), opts.dataDir, !!scope)
   const libraryRoots: BundleRoot[] = lib.roots.map((r) => ({ key: r.key, kind: r.kind, sourcePath: r.sourcePath, partial: true }))
 
-  // Claude-Code-Transkripte für --resume (Koordinator + jede Thread-Sitzung)
+  // Claude Code transcripts for --resume (coordinator + every thread session)
   const sessions: { sid: string; cwd: string }[] = []
   if (!scope && project.coordinator_session_id) sessions.push({ sid: String(project.coordinator_session_id), cwd: projectPath })
   for (const t of tables.threads) {
@@ -147,7 +147,7 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
     }
     for (const n of [`${s.sid}.jsonl`, s.sid]) if (existsSync(join(found.dir, n)) && !r.only.includes(n)) r.only.push(n)
   }
-  // Claude-Code-Memory des Projekts (~/.claude/projects/<Projektordner>/memory, gilt auch für dessen Worktrees) zieht mit
+  // The project's Claude Code memory (~/.claude/projects/<project folder>/memory, also applies to its worktrees) moves along
   const memHome = join(opts.home, '.claude', 'projects', claudeProjectDirName(projectPath))
   if (!scope && safeLstat(join(memHome, 'memory'))?.isDirectory()) {
     let r = claudeRoots.get(memHome)
@@ -175,7 +175,7 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
     const { only, ...plain } = root
     roots.push(plain)
     manifest.push({ path: root.key, type: 'dir', size: 0, sha256: '', mode: 0o755 })
-    // Transkripte und Bibliothek vollständig (ein Plugin braucht z. B. seine node_modules)
+    // Transcripts and library in full (a plugin needs e.g. its node_modules)
     const ownDirs = root.kind === 'claude' || root.kind === 'skill' || root.kind === 'plugin'
     for (const w of walkTree(root.sourcePath, { excludeDirs: ownDirs ? [] : excludeDirs, only })) {
       const e = await toManifestEntry(root.key, w)
@@ -216,7 +216,7 @@ function keySafe(s: string): string {
   return s.replace(/[^A-Za-z0-9_-]/g, '_')
 }
 
-/** Alle DB-Zeilen des Projekts (Rohzeilen, snake_case), inkl. globaler Memory-Dokumente und Routing-Regeln. */
+/** All DB rows of the project (raw rows, snake_case), incl. global memory documents and routing rules. */
 export function readTables(repo: Repo, projectId: string): Record<TableName, Row[]> {
   const db = repo.db
   const all = (sql: string, ...args: unknown[]) => db.prepare(sql).all(...args) as Row[]
@@ -254,24 +254,24 @@ export function readTables(repo: Repo, projectId: string): Record<TableName, Row
     hub_schedules: all('SELECT * FROM hub_schedules WHERE project_id = ?', projectId),
     settings: all(
       `SELECT * FROM settings WHERE ${SETTINGS_SCOPE_V3.replace(/json_each\(@pidThreads\)/g, 'json_each(@ids)')}`,
-      // Bibliothek: Pin und Ordner je Artefakt bzw. Doc („doc:<id>“), siehe hub/library-prefs.ts
+      // Library: pin and folder per artifact or doc ("doc:<id>"), see hub/library-prefs.ts
       { ids: threadIds, pid: projectId, libKeys: JSON.stringify([...artifacts.map((a) => a.id), ...hubDocs.map((d) => `doc:${d.id}`)]) }
     )
   }
 }
 
 /**
- * Einstellungen einzelner Threads (ohne Projekt-Schlüssel wie Rechte-Stufe oder Entwürfe – die bleiben geräteeigen).
- * @ids = Thread-IDs als JSON.
+ * Settings of individual threads (without project keys like permission level or drafts – those stay device-specific).
+ * @ids = thread IDs as JSON.
  */
 const THREAD_SETTINGS_SCOPE = `(settings.key IN (SELECT 'threads.fallback.' || value FROM json_each(@ids) UNION SELECT 'threads.nextModel.' || value FROM json_each(@ids)
     UNION SELECT 'threads.skillsOff.' || value FROM json_each(@ids) UNION SELECT 'threads.pluginsOff.' || value FROM json_each(@ids)
     UNION SELECT 'mcp.alwaysAllow.' || value FROM json_each(@ids))
   OR EXISTS (SELECT 1 FROM json_each(@ids) t WHERE substr(settings.key, 1, length('threads.harnessModel.' || t.value || '.')) = 'threads.harnessModel.' || t.value || '.'))
   AND NOT EXISTS (SELECT 1 FROM threads x WHERE x.project_id <> @inbox AND x.id IN (SELECT value FROM json_each(@ids)))`
-/** Gewählte IDs, soweit sie hier nicht zu einem echten Projekt gehören (fehlende IDs = neu ankommende Chats). */
+/** Selected IDs, as far as they don't belong to a real project here (missing IDs = newly arriving chats). */
 const IDS = 'SELECT value FROM json_each(@ids) WHERE value NOT IN (SELECT id FROM threads WHERE project_id <> @inbox)'
-/** Lösch- und Lesebereich je Tabelle, wenn nur einzelne Chats ohne Projekt wandern (@ids = Thread-IDs als JSON). */
+/** Delete and read scope per table when only individual chats without a project move (@ids = thread IDs as JSON). */
 const THREAD_SCOPED: Partial<Record<TableName, string>> = {
   threads: `id IN (${IDS})`,
   thread_sessions: `thread_id IN (${IDS})`,
@@ -287,12 +287,12 @@ const THREAD_SCOPED: Partial<Record<TableName, string>> = {
   settings: THREAD_SETTINGS_SCOPE
 }
 
-/** DB-Zeilen einzelner Chats ohne Projekt. Nur diese Tabellen stehen im Arbeitsstand; alle anderen bleiben am Ziel unberührt. */
+/** DB rows of individual chats without a project. Only these tables are in the working state; all others stay untouched at the target. */
 export function readThreadTables(repo: Repo, threadIds: string[]): Record<TableName, Row[]> {
   const ids = JSON.stringify(threadIds)
   const out: Partial<Record<TableName, Row[]>> = {}
   for (const [t, where] of Object.entries(THREAD_SCOPED) as [TableName, string][]) {
-    // Nur Zeilen von „Ohne Projekt“: eine fremde Thread-ID darf nichts aus einem Projekt mitziehen
+    // Only rows of "Ohne Projekt": a foreign thread ID must not pull anything along from a project
     const own = t === 'threads' || t === 'messages' || t === 'decisions' || t === 'artifacts' ? ' AND project_id = @inbox' : ''
     out[t] = repo.db.prepare(`SELECT * FROM ${t} WHERE ${where}${own}`).all({ ids, inbox: INBOX_PROJECT_ID }) as Row[]
   }
@@ -300,9 +300,9 @@ export function readThreadTables(repo: Repo, threadIds: string[]): Record<TableN
 }
 
 /**
- * Dateien von Artefakt-Versionen, die nicht schon in einer anderen Wurzel liegen (z. B. alte Artefakte direkt
- * unter <dataDir>/artifacts oder absolute Pfade). Ein Versionsordner (v<n>) geht ganz mit, sonst nur die Datei.
- * Immer partial: am Ziel wird daneben nichts gelöscht.
+ * Files of artifact versions that aren't already in another root (e.g. old artifacts directly
+ * under <dataDir>/artifacts or absolute paths). A version folder (v<n>) goes along entirely, otherwise only the file.
+ * Always partial: nothing next to it is deleted at the target.
  */
 function collectArtifactFileRoots(tables: Record<TableName, Row[]>, dataDir: string, roots: BundleRoot[]): (BundleRoot & { only?: string[] })[] {
   const artifactsRoot = join(dataDir, 'artifacts')
@@ -331,10 +331,10 @@ function collectArtifactFileRoots(tables: Record<TableName, Row[]>, dataDir: str
 }
 
 /**
- * Anhänge, auf die Nachrichten des Projekts verweisen und die als Kopie im Datenordner liegen
- * (<dataDir>/attachments/…/<zufall>/<name>). Jeder Ablageordner geht ganz mit; am Ziel landet er unter demselben
- * relativen Pfad, die Pfade in den Nachrichten schreibt die Regel dataDir → dataDir um. Verweise auf Originale
- * außerhalb (ältere Nachrichten) bleiben, wie sie sind.
+ * Attachments referenced by the project's messages that sit as a copy in the data folder
+ * (<dataDir>/attachments/…/<random>/<name>). Every storage folder goes along entirely; at the target it lands under the same
+ * relative path, the dataDir → dataDir rule rewrites the paths in the messages. References to originals
+ * outside (older messages) stay as they are.
  */
 export function collectAttachmentRoots(tables: Record<TableName, Row[]>, dataDir: string, roots: BundleRoot[]): (BundleRoot & { only?: string[] })[] {
   const base = join(dataDir, 'attachments')
@@ -345,7 +345,7 @@ export function collectAttachmentRoots(tables: Record<TableName, Row[]>, dataDir
     for (const a of splitAttachments(m.content).attachments) {
       if (a.kind === 'doc' || !isInside(a.path, base)) continue
       const dir = dirname(normalizeDir(a.path))
-      // Nur echte Ablageordner (<projekt>/<monat>/<zufall> bzw. alt <monat>/<zufall>), nie ein ganzer Sammelordner
+      // Only real storage folders (<project>/<month>/<random> or old-style <month>/<random>), never a whole collection folder
       if (relative(base, dir).split(sep).length < 2 || !/^[0-9a-f]{12}$/.test(basename(dir)) || seen.has(dir) || [...roots, ...out].some((r) => isInside(dir, r.sourcePath)) || !safeLstat(a.path)?.isFile()) continue
       seen.add(dir)
       out.push({ key: `att-${out.length + 1}`, kind: 'artifact-file', sourcePath: dir, partial: true })
@@ -382,9 +382,9 @@ function readTranscriptCwd(file: string): string | null {
   return null
 }
 
-// ---------------------------------------------------------------- Plan (auf dem Ziel)
+// ---------------------------------------------------------------- Plan (on the target)
 
-/** Berechnet, wohin auf diesem Gerät was gehört. Wird bei Angebot und Import identisch benutzt. */
+/** Computes where what belongs on this device. Used identically for offer and import. */
 export function planImport(data: BundleData, target: TargetRoots, repo: Repo): ImportPlan {
   validateData(data)
   const home = normalizeDir(target.home)
@@ -414,7 +414,7 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
         : homeRelative(r.sourcePath, join(dataDir, 'artifacts', data.projectId, '_extern', r.key))
     else if (r.kind === 'skill' || r.kind === 'plugin') rootTargets[r.key] = libraryRootTarget(data, r, dataDir)
     else if (r.kind === 'worktree' && data.threadScope) {
-      // Ohne Projekt: nur Ordner gewählter Chats, Ziel immer scratch/<id> (nie der ganze Scratch-Ordner)
+      // Without a project: only folders of selected chats, target always scratch/<id> (never the whole scratch folder)
       if (!r.threadId || !data.threadScope.includes(r.threadId)) throw new Error(t('Unexpected folder in the bundle: {key}', { key: r.key }))
       rootTargets[r.key] = join(dataDir, 'scratch', r.threadId)
     } else if (r.kind === 'worktree') {
@@ -438,7 +438,7 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
   return { projectId: data.projectId, projectPath, rootTargets, rules: sorted, skipRoots: [...libraryRootsToSkip(repo, data.library, dataDir)] }
 }
 
-/** Zielordner eines Skills/Plugins (Bibliothek des Ziels); die Namen hat validateLibrary schon geprüft. */
+/** Target folder of a skill/plugin (the target's library); validateLibrary has already checked the names. */
 function libraryRootTarget(data: BundleData, r: BundleRoot, dataDir: string): string {
   if (r.kind === 'skill') {
     const s = data.library?.skills.find((x) => x.rootKey === r.key)
@@ -452,7 +452,7 @@ function libraryRootTarget(data: BundleData, r: BundleRoot, dataDir: string): st
 
 const isSkipped = (plan: ImportPlan, path: string): boolean => !!plan.skipRoots?.length && plan.skipRoots.includes(splitManifestPath(path).key)
 
-/** Belegter, nicht leerer Ordner → "-2", "-3" … anhängen, damit nichts Fremdes überschrieben wird. */
+/** Occupied, non-empty folder → append "-2", "-3" … so nothing foreign gets overwritten. */
 function freeDir(p: string): string {
   const isFree = (x: string) => !existsSync(x) || (lstatSync(x).isDirectory() && readdirSync(x).length === 0)
   if (isFree(p)) return p
@@ -460,13 +460,13 @@ function freeDir(p: string): string {
   throw new Error(t('No free target folder for {path}', { path: p }))
 }
 
-/** Ohne Projekt: jede Zeile muss zu einem der gewählten Chats gehören, Einstellungen nur deren eigene Schlüssel. */
+/** Without a project: every row must belong to one of the selected chats, settings only their own keys. */
 function validateScopedRows(data: BundleData, scope: Set<string>): void {
   const bad = (table: string) => new Error(t('Bundle contains rows that don’t belong to it ({table})', { table }))
   const artifactIds = new Set<string>()
   for (const [t, rows] of Object.entries(data.tables) as [string, Row[] | undefined][]) {
     if (!Array.isArray(rows) || !rows.length) continue
-    if (!(t in THREAD_SCOPED)) continue // wird beim Import ohnehin übergangen
+    if (!(t in THREAD_SCOPED)) continue // is skipped on import anyway
     for (const r of rows) {
       if (t === 'threads') continue
       if (t === 'hub_artifact_meta' || t === 'hub_artifact_versions' || t === 'hub_artifact_comments') continue
@@ -527,7 +527,7 @@ export interface MissingBlob {
   offset: number
 }
 
-/** Unterschied-Ansatz: welche Inhalte fehlen dem Ziel (weder im Zwischenlager noch schon am Zielort)? */
+/** Difference approach: which contents is the target missing (neither in the staging area nor already at the destination)? */
 export async function computeMissing(manifest: ManifestEntry[], plan: ImportPlan, blobDir: string): Promise<MissingBlob[]> {
   const bySha = new Map<string, ManifestEntry[]>()
   for (const e of manifest) {
@@ -556,9 +556,9 @@ export async function computeMissing(manifest: ManifestEntry[], plan: ImportPlan
 }
 
 /**
- * Was dieses Gerät aus dem Arbeitsstand nicht speichern könnte: Tabellen oder Felder mit Inhalt, die es
- * hier (noch) nicht gibt – typisch, wenn das Ziel eine ältere Leitstand-Version hat. Ohne Prüfung gingen
- * diese Daten beim Einspielen still verloren, und die Quelle wäre trotzdem gesperrt.
+ * What this device could not store from the working state: tables or fields with content that don't exist
+ * here (yet) – typically when the target runs an older Leitstand version. Without this check
+ * this data would be silently lost on import, and the source would be locked anyway.
  */
 export function schemaGaps(repo: Repo, data: BundleData): string[] {
   const db = repo.db
@@ -584,15 +584,15 @@ export function schemaGaps(repo: Repo, data: BundleData): string[] {
 
 export interface SpaceCheck {
   ok: boolean
-  /** Benötigte Bytes je Volume (Zwischenlager + Einspielen + Reserve). */
+  /** Required bytes per volume (staging area + import + reserve). */
   needed: number
   free: number
   path: string
 }
 
 /**
- * Reicht der Platz am Ziel? Empfangene Inhalte liegen erst im Zwischenlager (dataDir) und werden beim
- * Einspielen an den Zielort kopiert – auf einem gemeinsamen Volume also zweimal, plus Reserve.
+ * Is there enough space at the target? Received contents first sit in the staging area (dataDir) and are
+ * copied to the destination on import – so twice on a shared volume, plus reserve.
  */
 export function checkFreeSpace(plan: ImportPlan, dataDir: string, missingBytes: number, env: NodeJS.ProcessEnv = process.env): SpaceCheck {
   const staging = volumeSpace(dataDir, env)
@@ -614,7 +614,7 @@ export function checkFreeSpace(plan: ImportPlan, dataDir: string, missingBytes: 
 export interface ImportInput {
   data: BundleData
   manifest: ManifestEntry[]
-  /** Ordner mit empfangenen Inhalten, Dateiname = sha256. */
+  /** Folder with received contents, file name = sha256. */
   blobDir: string
   plan?: ImportPlan
 }
@@ -642,7 +642,7 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
     if (e.type === 'file') bySha.set(e.sha256, [...(bySha.get(e.sha256) ?? []), e])
   }
 
-  // 1. Veraltete Dateien in vollständigen Wurzeln entfernen (rsync --delete, Build-Ordner bleiben)
+  // 1. Remove stale files in complete roots (rsync --delete, build folders stay)
   let deleted = 0
   for (const r of data.roots) {
     if (r.partial) continue
@@ -659,7 +659,7 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
     }
   }
 
-  // 2. Einträge schreiben (Manifest ist eltern-zuerst sortiert)
+  // 2. Write entries (the manifest is sorted parents first)
   let written = 0
   let kept = 0
   const dirModes: [string, number][] = []
@@ -691,8 +691,8 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
     }
     let blob = join(blobDir, e.sha256)
     if (!existsSync(blob)) {
-      // computeMissing fordert einen Inhalt nicht an, wenn er am Ziel schon unter einem anderen Pfad liegt
-      // (z. B. zwei git-Refs auf denselben Commit). Dann von dort kopieren.
+      // computeMissing doesn't request a content if it already exists at the target under another path
+      // (e.g. two git refs to the same commit). Then copy from there.
       const local = await findLocalCopy(plan, bySha.get(e.sha256) ?? [], e)
       if (!local) throw new Error(t('Content missing for {path}', { path: e.path }))
       blob = local
@@ -706,7 +706,7 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
     written++
   }
 
-  // 3. Pfade in Transkripten und git-Verweisen anpassen
+  // 3. Adjust paths in transcripts and git references
   const rules = plan.rules
   const rewriteFile = (abs: string) => {
     const st = safeLstat(abs)
@@ -742,7 +742,7 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
     }
   }
 
-  // 4. Datenbank: Tabellen und Bibliothek in einer Transaktion (innere Transaktionen werden zu Savepoints)
+  // 4. Database: tables and library in one transaction (inner transactions become savepoints)
   const lib = repo.db.transaction(() => {
     importTables(repo, data, plan)
     if (!data.library || (data.protocol ?? 0) < 3) return null
@@ -768,7 +768,7 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
   return { projectId: data.projectId, projectPath: plan.projectPath, plan, resumeThreadIds: data.resumeThreadIds ?? [], written, kept, deleted, warnings }
 }
 
-/** Ziel-Datei eines anderen Manifest-Eintrags mit gleichem Inhalt, die schon stimmt. */
+/** Target file of another manifest entry with the same content that is already correct. */
 async function findLocalCopy(plan: ImportPlan, same: ManifestEntry[], self: ManifestEntry): Promise<string | null> {
   for (const o of same) {
     if (o.path === self.path) continue
@@ -787,13 +787,13 @@ function safeLstat(p: string) {
 }
 
 /**
- * Tabellen, deren Zeilen ganz zum Projekt gehören: veraltete Zeilen am Ziel werden gelöscht.
- * Fehlt eine Tabelle im Arbeitsstand (älteres Quellgerät), bleibt das Ziel unangetastet.
+ * Tables whose rows belong entirely to the project: stale rows at the target are deleted.
+ * If a table is missing from the working state (older source device), the target stays untouched.
  */
 const THREAD_IDS = 'SELECT id FROM threads WHERE project_id = @pid'
 const ARTIFACT_IDS = 'SELECT id FROM artifacts WHERE project_id = @pid'
 const HUB_DOC_IDS = 'SELECT id FROM hub_docs WHERE project_id = @pid'
-/** Bibliotheks-Schlüssel der Artefakte und Docs des Projekts (wie hub/library-prefs.ts). */
+/** Library keys of the project's artifacts and docs (like hub/library-prefs.ts). */
 const LIBRARY_KEYS = `SELECT id AS k FROM artifacts WHERE project_id = @pid UNION SELECT 'doc:' || id FROM hub_docs WHERE project_id = @pid`
 const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
   project_permissions: 'project_id = @pid',
@@ -821,9 +821,9 @@ const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
     UNION SELECT 'library.pin.' || k FROM (${LIBRARY_KEYS}) UNION SELECT 'library.folder.' || k FROM (${LIBRARY_KEYS}))`
 }
 /**
- * Ab v3 wandern zusätzlich die gerätefreien Einstellungen des Projekts und seiner Threads (Rechte-Stufe, „Immer
- * erlauben“, Skill-/Plugin-Auswahl per Name, Modellwahl je Harness). Die Connector-Auswahl (geräteeigene IDs)
- * bildet handoff/library.ts per Name ab. @pidThreads = Thread-IDs als JSON (beim Lesen) bzw. Unterabfrage (Ziel).
+ * From v3 on, the device-independent settings of the project and its threads also move (permission level, "Always
+ * allow", skill/plugin selection by name, model choice per harness). handoff/library.ts maps the connector selection
+ * (device-specific IDs) by name. @pidThreads = thread IDs as JSON (when reading) or a subquery (target).
  */
 const SETTINGS_SCOPE_V3 = `(settings.key IN (SELECT 'threads.fallback.' || value FROM json_each(@pidThreads) UNION SELECT 'threads.nextModel.' || value FROM json_each(@pidThreads)
     UNION SELECT 'threads.skillsOff.' || value FROM json_each(@pidThreads) UNION SELECT 'threads.pluginsOff.' || value FROM json_each(@pidThreads)
@@ -832,7 +832,7 @@ const SETTINGS_SCOPE_V3 = `(settings.key IN (SELECT 'threads.fallback.' || value
     UNION SELECT 'permissions.level.' || @pid UNION SELECT 'drafts.skillsOff.' || @pid UNION SELECT 'drafts.pluginsOff.' || @pid
     UNION SELECT 'projects.coordinatorSkillsOff.' || @pid UNION SELECT 'coordinator.toolsSig.' || @pid || '.claude-code')
   OR EXISTS (SELECT 1 FROM json_each(@pidThreads) t WHERE substr(settings.key, 1, length('threads.harnessModel.' || t.value || '.')) = 'threads.harnessModel.' || t.value || '.'))`
-/** Löschbereich der Einstellungen am Ziel, je nach Protokoll der Quelle (ältere Quelle → nur ihr Bereich). */
+/** Delete scope of the settings at the target, depending on the source's protocol (older source → only its scope). */
 function settingsScopeFor(protocol: number): string {
   if (protocol < 3) return PROJECT_SCOPED.settings!
   return SETTINGS_SCOPE_V3.replace(/json_each\(@pidThreads\)/g, `json_each((SELECT json_group_array(id) FROM threads WHERE project_id = @pid))`).replace(
@@ -840,7 +840,7 @@ function settingsScopeFor(protocol: number): string {
     `json_each((SELECT json_group_array(k) FROM (${LIBRARY_KEYS})))`
   )
 }
-/** Primärschlüssel, falls nicht `id`. */
+/** Primary key, if not `id`. */
 const KEY_COLUMNS: Partial<Record<TableName, string[]>> = {
   project_permissions: ['project_id'],
   project_pins: ['project_id', 'path'],
@@ -851,7 +851,7 @@ const KEY_COLUMNS: Partial<Record<TableName, string[]>> = {
 }
 const keyColumnsOf = (t: TableName) => KEY_COLUMNS[t] ?? ['id']
 const JSON_COLUMNS: Partial<Record<TableName, string[]>> = { messages: ['meta'], decisions: ['meta'], events: ['payload'], project_permissions: ['data'] }
-/** Spalten mit einem einzelnen Pfad (absolut oder relativ zu <dataDir>/artifacts; relative bleiben unverändert). */
+/** Columns with a single path (absolute or relative to <dataDir>/artifacts; relative ones stay unchanged). */
 const PATH_COLUMNS: Partial<Record<TableName, string[]>> = { threads: ['worktree_path'], artifacts: ['path'], hub_artifact_versions: ['path'] }
 
 function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
@@ -862,10 +862,10 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
   const scope = data.threadScope
   db.transaction(() => {
     if (scope) {
-      // Eine gewählte ID, die hier zu einem echten Projekt gehört, darf nie überschrieben werden
+      // A selected ID that belongs to a real project here must never be overwritten
       const clash = db.prepare('SELECT id FROM threads WHERE project_id <> ? AND id IN (SELECT value FROM json_each(?))').get(pid, JSON.stringify(scope))
       if (clash) throw new Error(t('A selected chat belongs to a project here. Handoff canceled'))
-      // Chats ohne Projekt: das versteckte Projekt hier nur anlegen, wenn es fehlt – nie mit der Zeile der Quelle überschreiben
+      // Chats without a project: only create the hidden project here if it's missing – never overwrite it with the source's row
       if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(pid)) repo.createProject({ id: pid, name: INBOX_NAME, path: plan.projectPath, color: INBOX_COLOR })
     } else {
       const [projectRow] = data.tables.projects
@@ -874,9 +874,9 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
     }
     for (const t of TABLE_ORDER) {
       if (t === 'projects') continue
-      if (!columnsOf(t).size) continue // Tabelle gibt es auf diesem Gerät (noch) nicht
-      if (!Array.isArray(data.tables[t])) continue // älteres Quellgerät kennt die Tabelle nicht → Ziel bleibt
-      if (scope && !THREAD_SCOPED[t]) continue // ohne Projekt: nur Tabellen einzelner Threads
+      if (!columnsOf(t).size) continue // Table doesn't exist on this device (yet)
+      if (!Array.isArray(data.tables[t])) continue // older source device doesn't know the table → target stays
+      if (scope && !THREAD_SCOPED[t]) continue // without a project: only tables of individual threads
       const rows = data.tables[t]
       const where = scope ? THREAD_SCOPED[t] : t === 'settings' ? settingsScopeFor(data.protocol ?? 1) : PROJECT_SCOPED[t]
       if (where) {
@@ -886,7 +886,7 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
         const del = db.prepare(`DELETE FROM ${t} WHERE rowid = ?`)
         for (const e of existing) if (!keep.has(rowKey(t, e))) del.run(e._rid)
       }
-      // Ohne Projekt: eine Zeile, deren Schlüssel hier schon außerhalb der gewählten Chats steht, nie überschreiben
+      // Without a project: never overwrite a row whose key already exists here outside the selected chats
       const outside = scope && where ? db.prepare(`SELECT 1 FROM ${t} WHERE ${keyColumnsOf(t).map((k) => `${k} = @k_${k}`).join(' AND ')} AND NOT (${where})`) : null
       for (const raw of rows) {
         if (outside && outside.get({ ids: JSON.stringify(scope), inbox: INBOX_PROJECT_ID, ...Object.fromEntries(keyColumnsOf(t).map((k) => [`k_${k}`, raw[k] ?? null])) }))
@@ -910,8 +910,8 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
   }
 
   /**
-   * memory_docs hat einen eindeutigen Slug je Projekt. Ein globales Dokument mit gleichem Slug, aber
-   * anderer ID am Ziel: der neuere Inhalt gewinnt und landet im bestehenden Dokument (eine neue Version).
+   * memory_docs has a unique slug per project. A global document with the same slug but a
+   * different ID at the target: the newer content wins and lands in the existing document (a new version).
    */
   function mergeDocSlug(row: Row): boolean {
     const other = db
@@ -938,7 +938,7 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
   }
 }
 
-/** Freitext mit Pfaden (Werkzeug-Ergebnisse wie „Datei … geschrieben“): nur Pfade an Wortgrenzen ersetzen. */
+/** Free text with paths (tool results like "File … written"): only replace paths at word boundaries. */
 const TEXT_COLUMNS: Partial<Record<TableName, string[]>> = { messages: ['content'] }
 
 function isJson(s: string): boolean {
@@ -953,25 +953,25 @@ function isJson(s: string): boolean {
 function transformRow(t: TableName, raw: Row, plan: ImportPlan): Row {
   const row: Row = { ...raw }
   for (const c of PATH_COLUMNS[t] ?? []) if (typeof row[c] === 'string') row[c] = rewritePath(row[c] as string, plan.rules)
-  // Zeitpläne am Ziel ab jetzt neu rechnen (der Takt füllt next_run_at nach) – kein Nachholen verpasster Läufe
+  // Recompute schedules at the target from now on (the tick fills in next_run_at) – no catching up on missed runs
   if (t === 'hub_schedules') row.next_run_at = null
   for (const c of JSON_COLUMNS[t] ?? []) {
     if (typeof row[c] !== 'string') continue
     try {
-      // Erst ganze Werte (Pfad am Anfang), dann Pfade irgendwo im Text – auch in eingebetteten JSON-Zeichenketten
-      // wie meta.input der Werkzeug-Nachrichten. Ergebnis muss gültiges JSON bleiben, sonst bleibt der erste Schritt.
+      // First whole values (path at the start), then paths anywhere in the text – also in embedded JSON strings
+      // like meta.input of the tool messages. The result must remain valid JSON, otherwise the first step stands.
       const deep = JSON.stringify(rewriteDeep(JSON.parse(row[c] as string), plan.rules))
       const text = rewriteText(deep, plan.rules)
       row[c] = isJson(text) ? text : deep
     } catch {
-      /* kein JSON → unverändert */
+      /* not JSON → unchanged */
     }
   }
   for (const c of TEXT_COLUMNS[t] ?? []) if (typeof row[c] === 'string') row[c] = rewriteText(row[c] as string, plan.rules)
   return row
 }
 
-/** Entfernt das Zwischenlager nach erfolgreichem Import. */
+/** Removes the staging area after a successful import. */
 export function clearBlobDir(dir: string): void {
   rmSync(dir, { recursive: true, force: true })
 }

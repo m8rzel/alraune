@@ -1,5 +1,5 @@
-// Harness, Modell und Aufwand zusammen wählen – Koordinator (Projekt, globaler Standard) und neuer Thread.
-// Wählbar ist jede installierte Harness; nicht angemeldete zeigen den Login-Befehl, Einschränkungen stehen als Hinweis.
+// Choose harness, model and effort together – coordinator (project, global default) and new thread.
+// Any installed harness is selectable; ones not logged in show the login command, restrictions appear as a hint.
 import { EFFORT_LABELS, HARNESS_EFFORTS } from '@shared/api/phase2'
 import { t } from '@shared/i18n'
 import type { HarnessId } from '@shared/types'
@@ -11,7 +11,7 @@ import { BrandSvg, HarnessChoice, modelBrand } from './HarnessLogo'
 import { inputCls } from './ui'
 
 export interface HarnessModelEffortValue {
-  /** '' = nicht festgelegt (Koordinator im Projekt: globaler Standard; Thread: Router entscheidet). */
+  /** '' = not set (coordinator in a project: global default; thread: the router decides). */
   harness: HarnessId | ''
   model: string
   effort: string
@@ -26,7 +26,7 @@ export function HarnessModelEffortFields({
   value: HarnessModelEffortValue
   onChange: (v: HarnessModelEffortValue) => void
   inheritLabel?: string
-  /** true: nicht angemeldete Harnesses sperren (Koordinator). false: wählbar, der Aufrufer zeigt die Login-Karte. */
+  /** true: lock harnesses that aren't logged in (coordinator). false: selectable, the caller shows the login card. */
   strict?: boolean
 }) {
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')

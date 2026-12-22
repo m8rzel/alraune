@@ -1,5 +1,5 @@
-// Seite „Mit mir geteilt“ (Seitenleiste unter Projekte): was andere mit dir teilen, was noch auf eine Freigabe wartet,
-// und „Aus Link übernehmen“ (auch ohne Konto).
+// "Shared with me" page (sidebar below Projects): what others share with you, what is still waiting for approval,
+// and "Import from link" (also without an account).
 import { LinkImport } from '../components/share/LinkImport'
 import { NeedsSetup } from '../components/share/parts'
 import { SharedWithMeList } from '../components/share/SharedWithMe'
@@ -19,7 +19,7 @@ export function SharedView() {
             <span className="text-[13.5px] text-muted">{t('Projects that other people or your organization share with you – and links you can take over as your own copy.')}</span>
           </div>
           {!sync.loaded ? <Spinner /> : !sync.ready ? <NeedsSetup /> : <SharedWithMeList />}
-          {/* geht auch ohne Konto: legt nur lokal ein Projekt an */}
+          {/* works without an account too: only creates a project locally */}
           <LinkImport />
         </div>
       </div>

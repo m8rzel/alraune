@@ -1,5 +1,5 @@
-// Detailansicht eines Artefakts: Vorschau (aktuell über leitstand-artifact://, ältere Versionen abgeschottet per srcdoc),
-// Versionen (hochladen, ansehen, wiederherstellen) und Kommentare, die an den erzeugenden Thread bzw. den Projekt-Chat gehen.
+// Detail view of an artifact: preview (current via leitstand-artifact://, older versions sandboxed via srcdoc),
+// versions (upload, view, restore) and comments, which go to the creating thread or the project chat.
 import { DesignViewer } from './DesignViewer'
 import { CurrentMarkdown, PdfWithPins } from './DocPins'
 import { CsvTable, PdfFrame, isCsvPath, isPdfPath } from './FilePreviews'
@@ -23,7 +23,7 @@ import { t } from '@shared/i18n'
 
 type Tab = 'versions' | 'comments' | 'continue'
 
-/** Auftrag für „Mit … weiterbearbeiten“: harness-neutral über die Leitstand-Werkzeuge, mit Ablage als Ausweg. */
+/** Task for "Continue with …": harness-neutral via the Leitstand tools, with the drop folder as a fallback. */
 export function continueArtifactPrompt(a: Pick<HubArtifact, 'id' | 'title' | 'version' | 'kind'>, wish: string): string {
   const ext = a.kind === 'markdown' ? 'md' : 'html'
   const file = `${a.title.replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'artifact'}.${ext}`
@@ -37,7 +37,7 @@ export function continueArtifactPrompt(a: Pick<HubArtifact, 'id' | 'title' | 've
   ].join('\n')
 }
 
-/** Markdown-Artefakte gerendert wie im Chat statt als Rohtext im iframe. */
+/** Markdown artifacts rendered as in the chat instead of as raw text in the iframe. */
 function MarkdownPreview({ text }: { text: string }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-surface">
@@ -51,9 +51,9 @@ function MarkdownPreview({ text }: { text: string }) {
 export function CurrentPreview({ artifact, onChanged }: { artifact: HubArtifact; onChanged?: (a: HubArtifact) => void }) {
   if (artifact.isDesign) return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} />
   if (artifact.kind === 'markdown') return <CurrentMarkdown key={artifact.id} artifact={artifact} />
-  // Alter HTML-Entwurf: gleich in der Bearbeitungsfläche, ohne Umwandeln-Knopf – die erste Änderung wandelt ihn um
+  // Old HTML draft: straight into the editing surface, without a convert button – the first change converts it
   if (artifact.kind === 'html') return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} asDraft />
-  // Hochgeladene CSV: im abgeschotteten iframe leer (wäre ein Download); PDF über pdf.js mit Kommentar-Pins
+  // Uploaded CSV: empty in the sandboxed iframe (would be a download); PDF via pdf.js with comment pins
   if (artifact.kind === 'file' && isCsvPath(artifact.path)) return <OldPreview key={artifact.version} artifactId={artifact.id} version={artifact.version} />
   if (artifact.kind === 'file' && isPdfPath(artifact.path)) return <PdfWithPins key={artifact.id} artifact={artifact} />
   return <CurrentFramePreview artifact={artifact} />
@@ -85,7 +85,7 @@ function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
         <ExternalLink size={14} className="flex-none" /> {url}
       </a>
     )
-  // Version im Query-Teil, damit das iframe nach einer neuen Version wirklich neu lädt
+  // Version in the query part so the iframe really reloads after a new version
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <iframe ref={frame} key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
@@ -106,7 +106,7 @@ export function OldPreview({ artifactId, version }: { artifactId: string; versio
       </div>
     )
   if (p.kind === 'markdown' && p.markdown !== undefined) return <MarkdownPreview text={p.markdown} />
-  // Design: Übersicht dieser Version über das abgeschottete Schema (Boards liegen relativ dazu)
+  // Design: overview of this version via the sandboxed scheme (boards are relative to it)
   if (p.designUrl) return <DesignViewer artifactId={artifactId} version={version} atVersion={version} />
   if (p.csv !== undefined) return <CsvTable text={p.csv} fileTruncated={p.csvTruncated} />
   if (p.kind === 'file' && isPdfPath(p.fileName)) return <PdfFrame artifactId={artifactId} atVersion={version} version={version} title={t('Version {version}', { version })} />

@@ -1,4 +1,4 @@
-// Koordinator-Wahl (Harness, Modell, Aufwand) – je Projekt oder als globaler Standard.
+// Coordinator choice (harness, model, effort) – per project or as the global default.
 import type { HarnessId } from '../types'
 
 export interface CoordinatorChoice {

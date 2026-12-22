@@ -1,4 +1,4 @@
-// Gemeinsames Projektmenü (Rechtsklick, „···“ in Seitenleiste, Karten und Projektkopf) mit Kürzeln wie claude.ai.
+// Shared project menu (right-click, "···" in the sidebar, cards and project header) with shortcuts like claude.ai.
 import { Archive, ArchiveRestore, Download, Eye, EyeOff, FolderOpen, ListOrdered, Pencil, Pin, PinOff, Settings, Trash2 } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { Project } from '@shared/types'
@@ -11,7 +11,7 @@ import type { MenuEntry } from './Menu'
 interface Ctx {
   setDialog: (d: DialogState) => void
   reloadProjects: () => void
-  /** Hat das Projekt ungelesene Threads (vom Hauptprozess)? */
+  /** Does the project have unread threads (from the main process)? */
   threadsUnread?: boolean
 }
 

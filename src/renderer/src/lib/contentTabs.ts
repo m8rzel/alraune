@@ -1,30 +1,30 @@
-// Offene Inhalte (Artefakte, Anhänge, Änderungen eines Threads) als Tabs im rechten Inhalts-Panel – je Projekt
-// gemerkt (localStorage), wie bei claude.ai: Chat links schmal, Inhalt rechts groß.
+// Open content (artifacts, attachments, a thread's changes) as tabs in the right content panel – remembered per project
+// (localStorage), like claude.ai: chat narrow on the left, content large on the right.
 import { createContext, useContext } from 'react'
 import type { MessageAttachment } from '@shared/attachments'
 import { getPref, setPref, usePref } from './prefs'
 
 export type ContentTab =
-  | { id: string; kind: 'artifact'; artifactId: string; title: string; /** Board eines Designs, das gezeigt werden soll (Verweis aus dem Text) */ boardId?: string; boardNonce?: number }
+  | { id: string; kind: 'artifact'; artifactId: string; title: string; /** Board of a design that should be shown (reference from the text) */ boardId?: string; boardNonce?: number }
   | { id: string; kind: 'attachment'; path: string; title: string; attachment: MessageAttachment }
   | { id: string; kind: 'changes'; threadId: string; title: string }
   | { id: string; kind: 'simulator'; threadId: string; title: string }
 
-/** Tab ohne id: die id ergibt sich aus dem Inhalt (derselbe Inhalt öffnet denselben Tab). */
+/** Tab without id: the id follows from the content (the same content opens the same tab). */
 export type ContentTabInput = ContentTab extends infer T ? (T extends ContentTab ? Omit<T, 'id'> : never) : never
 
 export interface ContentState {
   tabs: ContentTab[]
   active: string | null
-  /** Chat ausgeblendet, Inhalt füllt alles rechts der Seitenleiste. */
+  /** Chat hidden, content fills everything to the right of the sidebar. */
   expanded: boolean
-  /** Panel ausgeblendet, Tabs bleiben gemerkt (wieder einblenden über den Knopf in der Kopfzeile). */
+  /** Panel hidden, tabs stay remembered (show again via the button in the header). */
   hidden?: boolean
 }
 
 const EMPTY: ContentState = { tabs: [], active: null, expanded: false, hidden: false }
 const key = (scope: string) => `contentTabs.${scope}`
-/** Breite der Chat-Spalte neben offenem Inhalt (px), für alle Projekte gleich. */
+/** Width of the chat column next to open content (px), the same for all projects. */
 export const CHAT_COLUMN_PREF = 'contentChatWidth'
 export const CHAT_COLUMN_DEFAULT = 370
 export const CHAT_COLUMN_MIN = 320
@@ -44,7 +44,7 @@ function update(scope: string, fn: (s: ContentState) => ContentState): void {
   setPref(key(scope), fn(getContent(scope)))
 }
 
-/** Öffnet einen Inhalt als Tab (oder wählt ihn, wenn er schon offen ist) und blendet das Panel ein. */
+/** Opens content as a tab (or selects it if it is already open) and shows the panel. */
 export function openContent(scope: string, input: ContentTabInput): void {
   const id = tabIdOf(input)
   update(scope, (s) => {
@@ -58,7 +58,7 @@ export function setContentHidden(scope: string, hidden: boolean): void {
   update(scope, (s) => ({ ...s, hidden, expanded: hidden ? false : s.expanded }))
 }
 
-/** Panel sichtbar? (mindestens ein Tab und nicht ausgeblendet) */
+/** Panel visible? (at least one tab and not hidden) */
 export const contentVisible = (s: ContentState) => s.tabs.length > 0 && !s.hidden
 
 export function closeContent(scope: string, id: string): void {
@@ -66,7 +66,7 @@ export function closeContent(scope: string, id: string): void {
     const i = s.tabs.findIndex((t) => t.id === id)
     if (i < 0) return s
     const tabs = s.tabs.filter((t) => t.id !== id)
-    // Wie im Browser: der rechte Nachbar wird aktiv, sonst der linke
+    // Like in the browser: the right neighbor becomes active, otherwise the left one
     const active = s.active === id ? (tabs[i] ?? tabs[i - 1] ?? null)?.id ?? null : s.active
     return { tabs, active, expanded: tabs.length ? s.expanded : false, hidden: tabs.length ? s.hidden : false }
   })
@@ -84,7 +84,7 @@ export function setContentExpanded(scope: string, expanded: boolean): void {
   update(scope, (s) => ({ ...s, expanded }))
 }
 
-/** Titel eines offenen Tabs nachziehen (z. B. nach Umbenennen). */
+/** Update the title of an open tab (e.g. after renaming). */
 export function retitleContent(scope: string, id: string, title: string): void {
   update(scope, (s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === id && t.title !== title ? { ...t, title } : t)) }))
 }
@@ -100,10 +100,10 @@ export function moveContent(scope: string, id: string, toIndex: number): void {
   })
 }
 
-/** Bereich mit Inhalts-Panel (Projekt-Id); null = kein Panel da (z. B. Bibliothek) → Vorschau als Dialog. */
+/** Area with content panel (project id); null = no panel (e.g. library) → preview as a dialog. */
 export const ContentScope = createContext<string | null>(null)
 
-/** Öffnen im Panel, falls vorhanden; sonst false (Aufrufer zeigt den Dialog). */
+/** Open in the panel if there is one; otherwise false (the caller shows the dialog). */
 export function useOpenContent(): ((input: ContentTabInput) => boolean) {
   const scope = useContext(ContentScope)
   return (input) => {

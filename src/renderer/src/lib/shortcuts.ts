@@ -1,5 +1,5 @@
-// Zentrale Kürzel-Tabelle: eine Quelle für Handler (App.tsx), Einstellungen › Tastaturkürzel, Hilfe-Dialog und Menüs.
-// Mac: ⌘ = metaKey. Strg-Kombinationen bleiben bewusst frei (Eingabefelder, Terminal).
+// Central shortcut table: one source for handlers (App.tsx), Settings › Keyboard shortcuts, help dialog and menus.
+// Mac: ⌘ = metaKey. Ctrl combinations are deliberately left free (input fields, terminal).
 import { getPref, PREF } from './prefs'
 import { IS_MAC } from './platform'
 import { t } from '@shared/i18n'
@@ -26,14 +26,14 @@ export type ShortcutId =
 
 export interface Shortcut {
   id: ShortcutId
-  /** Anzeige, z. B. „⌘K“. */
+  /** Display, e.g. "⌘K". */
   keys: string
   label: string
   /** Shown translated; compare with SHORTCUT_GROUPS (also translated) */
   group: string
-  /** true = wirkt auch, wenn das Terminal (xterm) den Fokus hat. Sonst behält das Terminal die Taste. */
+  /** true = also works when the terminal (xterm) has focus. Otherwise the terminal keeps the key. */
   inTerminal: boolean
-  /** true = nur Anzeige, der Handler sitzt in der Komponente (Composer, Docs). */
+  /** true = display only, the handler lives in the component (Composer, Docs). */
   local?: boolean
 }
 
@@ -74,23 +74,23 @@ export const SHORTCUT_GROUPS: string[] = ['General', 'Navigation', 'Input', 'In 
 
 const BY_ID = new Map(SHORTCUTS.map((s) => [s.id, s]))
 
-/** Anzeige-Text eines Kürzels, z. B. für Menüs und Tooltips. */
+/** Display text of a shortcut, e.g. for menus and tooltips. */
 export function keysOf(id: ShortcutId, mac: boolean = IS_MAC): string {
   return keyLabel(BY_ID.get(id)?.keys ?? '', mac)
 }
 
-/** Windows/Linux: ⌘ heißt dort Strg, ⇧ Umschalt („⇧⌘N“ → „Strg+Umschalt+N“). */
+/** Windows/Linux: ⌘ is called Ctrl there, ⇧ Shift ("⇧⌘N" → "Ctrl+Shift+N"). */
 export function keyLabel(keys: string, mac: boolean = IS_MAC): string {
   if (mac) return keys
   return keys.replace(/(⇧)?⌘/g, (_m, shift: string | undefined) => (shift ? t('Ctrl+Shift+') : t('Ctrl+'))).replace(/↩/g, 'Enter')
 }
 
-/** Anzeige für ⌘1–⌘9 (Index 0–8), sonst undefined. */
+/** Display for ⌘1–⌘9 (index 0–8), otherwise undefined. */
 export function pinnedKey(i: number, mac: boolean = IS_MAC): string | undefined {
   return i >= 0 && i < 9 ? keyLabel(`⌘${i + 1}`, mac) : undefined
 }
 
-/** Tooltip-Text „Label (⌘K)“. */
+/** Tooltip text "Label (⌘K)". */
 export function withKeys(label: string, id: ShortcutId): string {
   const k = keysOf(id)
   return k ? `${label} (${k})` : label
@@ -98,11 +98,11 @@ export function withKeys(label: string, id: ShortcutId): string {
 
 export interface ShortcutHit {
   id: ShortcutId
-  /** Bei pinnedProject: 0–8. */
+  /** With pinnedProject: 0–8. */
   index?: number
 }
 
-/** Die Felder eines keydown, die zählen (ohne DOM-Typen, damit unter Node testbar). */
+/** The fields of a keydown that matter (without DOM types so it's testable under Node). */
 export interface KeyLike {
   key: string
   code: string
@@ -112,18 +112,18 @@ export interface KeyLike {
   shiftKey: boolean
 }
 
-/** Ordnet ein keydown einem globalen Kürzel zu. null = nicht unseres. */
+/** Maps a keydown to a global shortcut. null = not ours. */
 export function matchShortcut(ev: KeyLike, mac: boolean = IS_MAC): ShortcutHit | null {
-  // Windows/Linux: Strg übernimmt die Rolle von ⌘ (die Windows-Taste gehört dem System)
-  // Felder einzeln: bei echten KeyboardEvents liegen sie am Prototyp, { ...ev } ließe key und code weg
+  // Windows/Linux: Ctrl takes over the role of ⌘ (the Windows key belongs to the system)
+  // Fields individually: on real KeyboardEvents they live on the prototype, { ...ev } would drop key and code
   const e: KeyLike = mac ? ev : { key: ev.key, code: ev.code, altKey: ev.altKey, shiftKey: ev.shiftKey, metaKey: ev.ctrlKey, ctrlKey: ev.metaKey }
   if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === 'Escape') return { id: 'escape' }
-  // Nur ⌘ (ohne Strg): Strg-Tasten gehören Eingabefeldern und dem Terminal
+  // Only ⌘ (without Ctrl): Ctrl keys belong to input fields and the terminal
   if (!e.metaKey || e.ctrlKey) return null
-  // Deutsche Tastatur: „\“ ist ⌥⇧7, „/“ ist ⇧7 – hier zählt das erzeugte Zeichen
+  // German keyboard: "\" is ⌥⇧7, "/" is ⇧7 – what counts here is the produced character
   if (e.key === '\\') return { id: 'toggleSidebar' }
   if (e.key === '/') return { id: 'help' }
-  // Deutsche Tastatur: „[“ und „]“ sind ⌥5 und ⌥6 – auch hier zählt das Zeichen
+  // German keyboard: "[" and "]" are ⌥5 and ⌥6 – here too the character counts
   if (e.key === '[' && !e.shiftKey) return { id: 'navBack' }
   if (e.key === ']' && !e.shiftKey) return { id: 'navForward' }
   if (e.altKey) return null
@@ -131,20 +131,20 @@ export function matchShortcut(ev: KeyLike, mac: boolean = IS_MAC): ShortcutHit |
   if (k === 'k' && !e.shiftKey) return { id: 'search' }
   if (k === 'n') return { id: e.shiftKey ? 'newProject' : 'new' }
   if (e.key === ',') return { id: 'settings' }
-  // Bewusst nach Zeichen, nicht nach e.code: auf deutscher Tastatur liegt „Slash“ physisch auf „-“
+  // Deliberately by character, not by e.code: on a German keyboard "Slash" sits physically on "-"
   if (e.key === '.' && !e.shiftKey) return { id: 'toggleRight' }
   const digit = /^Digit([1-9])$/.exec(e.code)?.[1] ?? (/^[1-9]$/.test(e.key) ? e.key : null)
   if (digit && !e.shiftKey) return { id: 'pinnedProject', index: Number(digit) - 1 }
   return null
 }
 
-/** true, wenn der Fokus im Terminal (xterm) liegt. */
+/** true if the focus is in the terminal (xterm). */
 export function inTerminal(target: unknown): boolean {
   const el = target as { closest?: (selector: string) => unknown } | null
   return !!el && typeof el.closest === 'function' && !!el.closest('.xterm')
 }
 
-/** Reihenfolge der angepinnten Projekte wie in der Seitenleiste (gespeicherte Ordnung, sonst Name). */
+/** Order of the pinned projects as in the sidebar (stored order, otherwise name). */
 export function pinnedOrder(projects: { id: string; name?: string; pinned: boolean; archived: boolean }[]): string[] {
   const order = getPref<string[]>(PREF.projectOrder, [])
   const rank = (id: string) => {

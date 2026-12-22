@@ -1,14 +1,14 @@
-// Fortschritt beim Abgleich vieler Datensätze (Senden und Holen in Stapeln, Server und „Nur Speicher“). Die Oberfläche
-// erfährt davon erst ab einer Schwelle (viele Einträge oder ein Durchgang dauert länger), gedrosselt auf höchstens
-// vier Meldungen je Sekunde – ein kleiner Abgleich erzeugt gar kein Ereignis.
+// Progress when syncing many records (sending and fetching in batches, server and "Storage only"). The UI
+// only learns about it above a threshold (many entries or a pass takes longer), throttled to at most
+// four notifications per second – a small sync produces no event at all.
 import type { SyncProgress } from '@shared/api/sync'
 
 export interface ProgressOptions {
-  /** ab so vielen Einträgen sichtbar (gesamt bzw. bisher, wenn die Gesamtzahl unbekannt ist) */
+  /** visible from this many entries on (total, or so far if the total is unknown) */
   minEntries: number
-  /** … oder wenn ein Durchgang so lange läuft (ms) */
+  /** … or when a pass runs this long (ms) */
   minMs: number
-  /** höchstens eine Meldung je Abstand (ms) */
+  /** at most one notification per interval (ms) */
   intervalMs: number
   now: () => number
   setTimer: (fn: () => void, ms: number) => unknown
@@ -21,7 +21,7 @@ interface Run {
   done: number
   total: number | null
   startedAt: number
-  /** Wartezeit bis zur Zeitschwelle (dann sichtbar, auch ohne weiteren Schritt) */
+  /** Wait time until the time threshold (then visible, even without a further step) */
   wake: unknown
 }
 
@@ -32,7 +32,7 @@ export const PROGRESS_DEFAULTS: ProgressOptions = {
   now: () => Date.now(),
   setTimer: (fn, ms) => {
     const t = setTimeout(fn, ms)
-    // Ein offener Fortschritts-Zeitgeber hält den Prozess nicht am Leben
+    // An open progress timer does not keep the process alive
     ;(t as { unref?: () => void }).unref?.()
     return t
   },
@@ -44,7 +44,7 @@ export class SyncProgressTracker {
   private opt: ProgressOptions
   private lastEmit = Number.NEGATIVE_INFINITY
   private timer: unknown = null
-  /** zuletzt gemeldet: sichtbare Läufe vorhanden? (nichts → nichts wird nicht erneut gemeldet) */
+  /** last reported: visible runs present? (nothing → nothing is not reported again) */
   private shown = false
 
   constructor(
@@ -54,7 +54,7 @@ export class SyncProgressTracker {
     this.opt = { ...PROGRESS_DEFAULTS, ...opt }
   }
 
-  /** Lauf beginnen (gleicher Schlüssel: ersetzt); total null: Gesamtzahl noch unbekannt */
+  /** Begin a run (same key: replaces); total null: total still unknown */
   begin(key: string, projectId: string | null, direction: 'up' | 'down', total: number | null): void {
     this.drop(key)
     const run: Run = { projectId, direction, done: 0, total, startedAt: this.opt.now(), wake: null }
@@ -66,7 +66,7 @@ export class SyncProgressTracker {
     this.poke()
   }
 
-  /** n Einträge erledigt */
+  /** n entries done */
   step(key: string, n = 1): void {
     const r = this.runs.get(key)
     if (!r || n <= 0) return
@@ -74,7 +74,7 @@ export class SyncProgressTracker {
     this.poke()
   }
 
-  /** Gesamtzahl nachtragen oder erhöhen (z. B. Yjs-Änderungen nach den Datensätzen) */
+  /** Add or increase the total (e.g. Yjs changes after the records) */
   setTotal(key: string, total: number | null): void {
     const r = this.runs.get(key)
     if (!r) return
@@ -89,7 +89,7 @@ export class SyncProgressTracker {
     this.poke()
   }
 
-  /** Projekt erst unterwegs bekannt (Holen über alle Projekte, die bisher alle zu einem gehörten) */
+  /** Project only known along the way (fetching across all projects that so far all belonged to one) */
   setProject(key: string, projectId: string | null): void {
     const r = this.runs.get(key)
     if (!r || r.projectId === projectId) return
@@ -101,7 +101,7 @@ export class SyncProgressTracker {
     if (this.drop(key)) this.poke()
   }
 
-  /** Sichtbare Läufe (über der Schwelle) */
+  /** Visible runs (above the threshold) */
   list(): SyncProgress[] {
     const now = this.opt.now()
     const out: SyncProgress[] = []
@@ -112,7 +112,7 @@ export class SyncProgressTracker {
     return out
   }
 
-  /** Alle Läufe beenden (Abmelden, Fehler mitten im Durchgang) */
+  /** End all runs (sign out, error in the middle of a pass) */
   clear(): void {
     for (const key of [...this.runs.keys()]) this.drop(key)
     this.poke()
@@ -126,7 +126,7 @@ export class SyncProgressTracker {
     return true
   }
 
-  /** Melden, gedrosselt: sofort, wenn der letzte Abstand um ist, sonst einmal am Ende des Abstands */
+  /** Report, throttled: immediately if the last interval is over, otherwise once at the end of the interval */
   private poke(): void {
     if (this.timer !== null) return
     const wait = this.lastEmit + this.opt.intervalMs - this.opt.now()

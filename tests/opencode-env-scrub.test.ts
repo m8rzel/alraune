@@ -1,5 +1,5 @@
-// Server-Passwort von `opencode serve`: wird nicht an Shell-Befehle vererbt – ist aber per `ps -E` lesbar (keine Grenze,
-// steht unter „nicht durchgesetzt“). Der Live-Test belegt beides, damit eine Änderung bei OpenCode auffällt.
+// Server password of `opencode serve`: not inherited by shell commands – but readable via `ps -E` (no boundary,
+// listed under "not enforced"). The live test proves both, so that a change in OpenCode gets noticed.
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -26,8 +26,8 @@ const freePort = () =>
     })
   })
 
-describe('OpenCode: Server-Passwort wird nicht vererbt (keine Grenze: per ps lesbar)', () => {
-  it('Plugin steht in der Konfiguration, liegt als 0600-Datei vor und löscht die Variable', async () => {
+describe('OpenCode: server password is not inherited (no boundary: readable via ps)', () => {
+  it('plugin is in the config, exists as a 0600 file and deletes the variable', async () => {
     const s = new OpenCodeSecretFiles()
     const file = s.writeFile('leitstand-env-scrub.js', OPENCODE_ENV_SCRUB_PLUGIN)
     const url = pathToFileURL(file).href
@@ -48,13 +48,13 @@ describe('OpenCode: Server-Passwort wird nicht vererbt (keine Grenze: per ps les
     }
     s.cleanup()
     expect(() => statSync(file)).toThrow()
-    // ohne Plugins kein plugin-Schlüssel
+    // without plugins no plugin key
     expect('plugin' in opencodeConfig(input)).toBe(false)
   })
 
-  // Startet die echte opencode-CLI (eigene Sitzung, Nutzer-Konfiguration): nur mit ausdrücklicher Freischaltung
+  // Starts the real opencode CLI (own session, user config): only with explicit opt-in
   it.skipIf(!opencodeBin || process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1')(
-    'live: Shell-Befehl erbt das Passwort nicht, liest es aber per ps -E aus dem Server-Prozess; Basic-Auth bleibt aktiv',
+    'live: shell command does not inherit the password but reads it via ps -E from the server process; Basic auth stays active',
     async () => {
       const s = new OpenCodeSecretFiles()
       const cwd = mkdtempSync(join(tmpdir(), 'leitstand-oc-test-'))
@@ -82,22 +82,22 @@ describe('OpenCode: Server-Passwort wird nicht vererbt (keine Grenze: per ps les
         }
         expect(up).toBe(true)
         const session = (await (await call('/session', { title: 'env-test' })).json()) as { id: string }
-        // Shell-Befehl ohne Modellaufruf
+        // Shell command without a model call
         const res = await call(`/session/${session.id}/shell`, { agent: 'build', command: 'echo "PW=<${OPENCODE_SERVER_PASSWORD:-leer}>"' })
         expect(res.ok).toBe(true)
         const text = JSON.stringify(await res.json())
         expect(text).toContain('PW=<leer>')
         expect(text).not.toContain(password)
-        // Bekannte Grenze: Start-Umgebung des Servers (Elternprozess der Shell) ist für denselben Nutzer lesbar
+        // Known boundary: the server's start environment (parent process of the shell) is readable by the same user
         const ps = await call(`/session/${session.id}/shell`, { agent: 'build', command: 'ps -E -ww -o command= -p $PPID' })
         const psText = JSON.stringify(await ps.json())
         expect(psText).toContain('opencode')
         expect(psText).toContain(`OPENCODE_SERVER_PASSWORD=${password}`)
-        // Auth wirkt weiter
+        // Auth stays in effect
         expect((await call('/config', undefined, null)).status).toBe(401)
         expect((await call('/config', undefined, 'Basic ' + Buffer.from('opencode:falsch').toString('base64'))).status).toBe(401)
         expect((await call('/config')).status).toBe(200)
-        // Test-Sitzung bei OpenCode wieder entfernen
+        // Remove the test session from OpenCode again
         await fetch(`${base}/session/${session.id}`, { method: 'DELETE', headers: { authorization: auth } }).catch(() => {})
       } finally {
         child.kill('SIGTERM')

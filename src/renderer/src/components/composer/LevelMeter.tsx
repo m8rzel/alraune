@@ -1,9 +1,9 @@
-// Pegelanzeige beim Diktat: Punkte für Stille, Striche für Lautstärke; neueste Werte rechts, läuft nach links durch.
+// Level meter while dictating: dots for silence, bars for loudness; newest values on the right, scrolls to the left.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { SILENCE } from '../../lib/dictation'
 import { cx } from '../../lib/format'
 
-/** Breite eines Werts samt Abstand (2 px Strich + 2 px Lücke). */
+/** Width of one value including spacing (2 px bar + 2 px gap). */
 const STEP = 4
 const MAX_H = 20
 
@@ -19,7 +19,7 @@ function useReducedMotion(): boolean {
   return reduced
 }
 
-/** Pegelwerte von außen (0…1, neueste am Ende); die Anzeige abonniert sie selbst. */
+/** Level values from outside (0…1, newest at the end); the meter subscribes to them itself. */
 export interface LevelSource {
   get: () => number[]
   subscribe: (fn: () => void) => () => void
@@ -38,7 +38,7 @@ export function LevelMeter({ source, className }: { source: LevelSource; classNa
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  // Weniger Bewegung gewünscht: Anzeige nur zweimal je Sekunde erneuern statt bei jedem Wert
+  // Reduced motion requested: refresh the meter only twice per second instead of on every value
   const reduced = useReducedMotion()
   const live = useSyncExternalStore(reduced ? noSubscribe : source.subscribe, source.get)
   const [held, setHeld] = useState(source.get)

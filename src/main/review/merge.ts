@@ -1,7 +1,7 @@
-// Übernehmen und Verwerfen der Thread-Änderungen.
-// Übernehmen: Vorschau per `git merge-tree --write-tree` (ohne den Projektordner anzufassen), dann nach Bestätigung
-// den fertigen Baum als Commit bauen (commit-tree) und per `git merge --ff-only` in den aktuellen Branch des Projektordners.
-// Nie bei uncommitteten Änderungen im Projektordner, nie force, nie push. Bei Konflikt bleibt alles unverändert.
+// Apply and discard the thread's changes.
+// Apply: preview via `git merge-tree --write-tree` (without touching the project folder), then after confirmation
+// build the finished tree as a commit (commit-tree) and bring it via `git merge --ff-only` into the project folder's current branch.
+// Never with uncommitted changes in the project folder, never force, never push. On conflict everything stays unchanged.
 import { existsSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { MergeMode, MergePreview, MergeResult } from '@shared/api/review'
@@ -18,26 +18,26 @@ import { isThreadActive } from '../threads/manager'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t, tn } from '@shared/i18n'
 
-/** Identität nur für den vorläufigen (nicht referenzierten) Probe-Commit der Vorschau. */
+/** Identity only for the preview's temporary (unreferenced) probe commit. */
 const PROBE_ENV = { GIT_AUTHOR_NAME: 'Leitstand', GIT_AUTHOR_EMAIL: 'leitstand@localhost', GIT_COMMITTER_NAME: 'Leitstand', GIT_COMMITTER_EMAIL: 'leitstand@localhost' }
 
 const RUNNING = new Set(['running', 'queued'])
 
-/** Ereignis im Projekt-Chat (Statuszeile mit Thread-Bezug). */
+/** Event in the project chat (status line referring to the thread). */
 export function postChatEvent(projectId: string, threadId: string, threadTitle: string, content: string, meta: Record<string, unknown>, role: MessageRole = 'system'): void {
   const repo = getRepo()
   const message = repo.addMessage({ projectId, threadId: null, role, kind: 'status', content, meta: { threadId, threadTitle, ...meta } })
   emitUi({ type: 'message.created', projectId, threadId: null, message })
 }
 
-/** `git merge-tree --write-tree --name-only`: Baum und Konfliktdateien. */
+/** `git merge-tree --write-tree --name-only`: tree and conflict files. */
 export function parseMergeTree(out: string, code: number): { tree: string | null; conflicts: string[] } {
   const lines = out.split('\n')
   const tree = /^[0-9a-f]{40,64}$/.test(lines[0]?.trim() ?? '') ? lines[0].trim() : null
   if (code === 0) return { tree, conflicts: [] }
   const conflicts: string[] = []
   for (const l of lines.slice(1)) {
-    if (!l.trim()) break // danach folgen Hinweistexte
+    if (!l.trim()) break // hint texts follow after that
     if (!conflicts.includes(l)) conflicts.push(l)
   }
   return { tree, conflicts }
@@ -53,7 +53,7 @@ interface Prepared {
   wd: ThreadWorkdir
   preview: MergePreview
   projectHead: string | null
-  /** Quelle für den Merge (Thread-Branch, bei uncommitteten Änderungen ein Probe-Commit darauf). */
+  /** Source for the merge (thread branch, with uncommitted changes a probe commit on top of it). */
   source: string | null
   tree: string | null
 }
@@ -103,13 +103,13 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
   if (preview.dirtyFiles.length) return block(tn(preview.dirtyFiles.length, 'The project folder has uncommitted changes ({count} file). Commit or stash them first, then merge.', 'The project folder has uncommitted changes ({count} files). Commit or stash them first, then merge.'))
   if (!preview.files.length) return block(t('No changes compared to the project.'))
 
-  // Probe-Commit für uncommittete Worktree-Änderungen: nur ein Objekt, keine Referenz wird verändert
+  // Probe commit for uncommitted worktree changes: only an object, no ref is changed
   out.source = snap.dirtyFiles.length ? await gitOutAt(h, wd.root, ['commit-tree', snap.tree, '-p', snap.tip, '-m', 'Leitstand-Probe'], PROBE_ENV) : snap.tip
   const mt = await mergeTree(h, wd.repoTop, projectHead, out.source)
   preview.conflicts = mt.conflicts
   out.tree = mt.tree
   if (mt.conflicts.length) return block(tn(mt.conflicts.length, 'Conflict in {count} file – cannot merge.', 'Conflict in {count} files – cannot merge.'))
-  // Ergebnis gleich dem Projektstand (z. B. nach einem Squash schon übernommen): kein leerer Commit
+  // Result equals the project state (e.g. already applied after a squash): no empty commit
   if (mt.tree === (await gitOutAt(h, wd.repoTop, ['rev-parse', `${projectHead}^{tree}`]))) return block(t('The changes are already in the project.'))
   preview.ok = true
   return out
@@ -125,13 +125,13 @@ export async function mergePreview(threadId: string): Promise<MergePreview> {
   return p.preview
 }
 
-/** Uncommittete Änderungen im Worktree als Commit auf dem Thread-Branch festhalten (nur dieser Branch). */
+/** Record uncommitted changes in the worktree as a commit on the thread branch (this branch only). */
 export async function commitWorktreeChanges(wd: ThreadWorkdir): Promise<boolean> {
   const h = wd.host
   const status = parsePorcelainZ(await gitOutAt(h, wd.root, ['status', '--porcelain', '-z', '--untracked-files=all']))
   if (!status.length) return false
   await gitOutAt(h, wd.root, ['add', '-A', '--', '.'])
-  // Hilfs-Commit ohne Hooks: im Worktree fehlen oft node_modules (husky/lint-staged), Auto-Fix-Hooks würden den Stand nach der Vorschau ändern
+  // Helper commit without hooks: the worktree often lacks node_modules (husky/lint-staged), auto-fix hooks would change the state after the preview
   const r = await h.run(wd.root, ['commit', '-q', '--no-verify', '-m', `${PRODUCT_NAME}: open changes from thread “${wd.thread.title}”`])
   if (!r.ok) throw new Error(t('Could not commit the open changes in the worktree: {error}', { error: r.err.split('\n').slice(0, 3).join(' ') }))
   return true
@@ -144,7 +144,7 @@ export async function mergeThread(threadId: string, mode: MergeMode, message?: s
   if (!first.preview.ok) return { ok: false, commit: null, conflicts: first.preview.conflicts, message: first.preview.blocker ?? t('Cannot merge') }
   const wd = first.wd
   await commitWorktreeChanges(wd)
-  // Nach dem Festhalten neu prüfen (der Projektordner könnte sich inzwischen geändert haben)
+  // Check again after recording (the project folder might have changed in the meantime)
   const p = await prepare(threadId)
   if ('unavailable' in p) return { ok: false, commit: null, conflicts: [], message: p.unavailable }
   if (!p.preview.ok || !p.tree || !p.projectHead || !p.source) return { ok: false, commit: null, conflicts: p.preview.conflicts, message: p.preview.blocker ?? t('Cannot merge') }
@@ -153,7 +153,7 @@ export async function mergeThread(threadId: string, mode: MergeMode, message?: s
   const msg = (message?.trim() || (mode === 'squash' ? title : `Merge thread “${title}” (${wd.branch})`)) + `\n\n${PRODUCT_NAME} thread ${wd.thread.id}, branch ${wd.branch}`
   const parents = mode === 'merge' ? ['-p', p.projectHead, '-p', p.source] : ['-p', p.projectHead]
   const commit = await gitOutAt(wd.host, wd.repoTop, ['commit-tree', p.tree, ...parents, '-m', msg])
-  // Nur vorspulen: scheitert ohne Änderung, falls der Projektordner sich inzwischen bewegt hat
+  // Fast-forward only: fails without changes if the project folder has moved in the meantime
   const ff = await wd.host.run(wd.repoTop, ['merge', '--ff-only', '-q', commit])
   if (!ff.ok) return { ok: false, commit: null, conflicts: [], message: t('Project folder unchanged – cannot fast-forward: {error}', { error: ff.err.split('\n')[0] }) }
   const head = await gitOutAt(wd.host, wd.repoTop, ['rev-parse', 'HEAD'])
@@ -184,7 +184,7 @@ const real = (p: string) => {
   }
 }
 
-/** Worktree entfernen und den leitstand/*-Branch dieses Threads löschen; Thread auf erledigt (verworfen). */
+/** Remove the worktree and delete this thread's leitstand/* branch; thread set to done (discarded). */
 export async function discardThread(threadId: string): Promise<void> {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
@@ -193,7 +193,7 @@ export async function discardThread(threadId: string): Promise<void> {
   const project = repo.getProject(thread.projectId)
   if (!project) throw new Error(t('Project not found'))
   const notes: string[] = []
-  // Offenes Terminal im Worktree zuerst beenden, sonst hängt die Shell in einem gelöschten Ordner
+  // End an open terminal in the worktree first, otherwise the shell hangs in a deleted folder
   closeThreadPty(thread.id)
   const root = worktreeRootFor(project.id, thread.id)
   const branch = thread.branch
@@ -203,7 +203,7 @@ export async function discardThread(threadId: string): Promise<void> {
     if (top.ok) {
       const repoTop = top.out.trim()
       if (existsSync(root)) {
-        // Nur entfernen, wenn git den Ordner wirklich als (Neben-)Worktree dieses Repos kennt – nie den Projektordner
+        // Only remove if git really knows the folder as a (secondary) worktree of this repo – never the project folder
         const list = await gitOut(repoTop, ['worktree', 'list', '--porcelain'])
         const paths = list.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => real(l.slice(9)))
         const isMain = paths[0] === real(root)
@@ -232,8 +232,8 @@ export async function discardThread(threadId: string): Promise<void> {
 }
 
 /**
- * SSH: Worktree am Ziel entfernen (nur <repo>.leitstand-worktrees/<threadId>, nur wenn git ihn als Neben-Worktree kennt)
- * und den eigenen leitstand/*-Branch löschen. Docker: nichts anfassen.
+ * SSH: remove the worktree at the target (only <repo>.leitstand-worktrees/<threadId>, only if git knows it as a secondary
+ * worktree) and delete the own leitstand/* branch. Docker: touch nothing.
  */
 async function discardRemote(location: string, projectPath: string, worktreePath: string | null, threadId: string, branch: string | null): Promise<string[]> {
   let target = null

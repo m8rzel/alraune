@@ -1,8 +1,8 @@
-// Abspielen eines Designs im Vollbild – für Folien und Leinwand gleich, wie „Play“ in Claude.
-// Boards in Listenreihenfolge; Pfeiltasten/Leertaste blättern, Esc beendet, „Neu starten“ springt zurück zum Board, ab dem gestartet wurde.
-// Board mit „Prototyp“ oder mit Skripten/Bedienelementen: Klicks gehen an die Seite, Links auf andere Boards springen
-// dorthin (Skript per ?ls-play=1); Esc und die Leiste unten bleiben bei der App.
-// Board mit „Füllt das Fenster“: in voller Fenstergröße statt in fester Größe eingepasst.
+// Playing a design in full screen – the same for slides and canvas, like "Play" in Claude.
+// Boards in list order; arrow keys/space bar page through, Esc ends, "Restart" jumps back to the board playback started from.
+// Board with "Prototype" or with scripts/controls: clicks go to the page, links to other boards jump
+// there (script via ?ls-play=1); Esc and the bar at the bottom stay with the app.
+// Board with "Fills the window": at full window size instead of fitted at a fixed size.
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react'
 import type { DesignBoard } from '@shared/api/hub'
@@ -36,13 +36,13 @@ export function DesignPlayer({ boards, start, srcOf, onClose }: { boards: Design
     }
   }, [])
 
-  // Nach jedem Boardwechsel ist der alte Rahmen weg und mit ihm der Fokus: Tasten wieder an den Abspieler
-  // (ein Klick in einen Prototyp holt sich den Fokus von selbst)
+  // After every board change the old frame is gone and with it the focus: keys back to the player
+  // (a click into a prototype takes the focus by itself)
   useEffect(() => {
     ref.current?.focus()
   }, [i, reload, ref])
 
-  // Nachrichten nur vom eigenen Rahmen: Link auf ein anderes Board, Tasten aus der Seite
+  // Messages only from our own frame: link to another board, keys from the page
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow) return
@@ -62,7 +62,7 @@ export function DesignPlayer({ boards, start, srcOf, onClose }: { boards: Design
   })
 
   if (!board) return null
-  // Prototyp oder Seite mit Skripten/Bedienelementen: Klicks, Tasten und Mausrad gehen an die Seite
+  // Prototype or page with scripts/controls: clicks, keys and mouse wheel go to the page
   const interactive = !!board.interactive || !!board.scripted
   const scale = board.fill ? 1 : Math.max(0.02, Math.min(size.w / board.width, size.h / board.height))
   const src = interactive ? withPlay(srcOf(board)) : srcOf(board)

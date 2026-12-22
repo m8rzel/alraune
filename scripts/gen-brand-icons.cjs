@@ -43,7 +43,7 @@ for(const [id,f,title,src,hex,kind] of list){
  let s=fs.readFileSync(f,'utf8');
  let inner=s.replace(/^[\s\S]*?<svg[^>]*>/,'').replace(/<\/svg>\s*$/,'').replace(/<title>[\s\S]*?<\/title>/,'');
  if(/<script|on[a-z]+=|href=/i.test(inner)) throw new Error('unsicher: '+id);
- // Verlaufs-IDs eindeutig je Symbol
+ // Gradient IDs unique per icon
  inner=inner.replace(/lobe-icons-([a-z0-9-]+)-_R_[0-9a-z_]*_/gi,(m,a)=>'ld-'+id+'-'+a);
  if(kind==='mono') inner=inner.replace(/ fill="(?!none)[^"]*"/g,'');
  out+=`  ${JSON.stringify(id)}: { title: ${JSON.stringify(title)}, hex: ${JSON.stringify(hex||'#000000')}, kind: '${kind}', source: ${JSON.stringify(src)}, inner: ${JSON.stringify(inner)} },\n`;

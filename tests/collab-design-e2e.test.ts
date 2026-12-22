@@ -1,7 +1,7 @@
-// Ende-zu-Ende: Design-Editor und Whiteboard speichern auf einem Stand, der inzwischen durch den Abgleich überholt ist
-// (die andere Person hat gleichzeitig geändert). Die eigene Änderung wird mit dem eingetroffenen Stand zusammengeführt
-// (changeDesign mit baseVersion, Yjs-Regeln), nichts geht verloren, beide Seiten enden gleich. Echter Server aus
-// server/dist/server.js (SQLite im Wegwerf-Ordner); Alice arbeitet über den App-Kontext wie im Editor, Bob über writeLocal.
+// End-to-end: design editor and whiteboard save on a state that has meanwhile been superseded by sync
+// (the other person changed at the same time). The own change is merged with the arrived state
+// (changeDesign with baseVersion, Yjs rules), nothing gets lost, both sides end up equal. Real server from
+// server/dist/server.js (SQLite in a throwaway folder); Alice works via the app context like in the editor, Bob via writeLocal.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -66,12 +66,12 @@ async function settle(...ps: Person[]): Promise<void> {
 }
 
 const doc = (p: Person, key: DocKey, projectId: string) => readLocal(p.d.repo, p.d.dataDir, key, projectId)
-/** Bearbeiten wie im Editor: neue Version des Docs/Designs */
+/** Editing like in the editor: new version of the doc/design */
 const edit = (p: Person, key: DocKey, projectId: string, c: DocContent | DesignContent) => expect(writeLocal(p.d.repo, p.d.dataDir, key, projectId, c, { author: 'Du' })).toBe(true)
 
 const note = (id: string, text: string, x: number, y: number) => ({ id, kind: 'note' as const, text, x, y, width: 200, group: null })
 
-describe.skipIf(!existsSync(SERVER))('Gleichzeitig im Design-Editor und im Whiteboard (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('Simultaneously in the design editor and the whiteboard (real server)', () => {
   const people: Person[] = []
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -92,8 +92,8 @@ describe.skipIf(!existsSync(SERVER))('Gleichzeitig im Design-Editor und im White
     proc?.kill()
   })
 
-  it('Editor und Whiteboard auf überholtem Stand: zusammengeführt, Konflikt gemeldet, beide Seiten gleich', async () => {
-    // Alice ist „die App“ (globaler Kontext: Design-Editor über changeDesignFromApp), Bob ein zweites Gerät
+  it('editor and whiteboard on a superseded state: merged, conflict reported, both sides equal', async () => {
+    // Alice is "the app" (global context: design editor via changeDesignFromApp), Bob a second device
     const ctx = initContext({ dataDir: join(root, 'alice-data'), deviceName: 'Gerät alice' })
     const a = person({ name: 'alice', home: join(root, 'alice-home'), dataDir: ctx.dataDir, repo: ctx.repo })
     const b = person(makeDevice(root, 'bob'))
@@ -117,7 +117,7 @@ describe.skipIf(!existsSync(SERVER))('Gleichzeitig im Design-Editor und im White
     await a.share.add(p.id, BOB, 'editor')
     await settle(a, b)
 
-    // Alice hat beide offen (Stand gemerkt), Bob ändert gleichzeitig und gleicht ab
+    // Alice has both open (state remembered), Bob changes at the same time and syncs
     const desBase = readDesign('art_entwurf2').version
     const wbBase = readDesign('art_tafel2').version
     const bd = doc(b, DES, p.id) as DesignContent
@@ -127,16 +127,16 @@ describe.skipIf(!existsSync(SERVER))('Gleichzeitig im Design-Editor und im White
     await settle(b, a)
     expect(readDesign('art_entwurf2').version).toBeGreaterThan(desBase)
     expect(readDesign('art_tafel2').version).toBeGreaterThan(wbBase)
-    // Anzeige „Gerade auch bearbeitet von …“: Quelle für beide Editoren
+    // display "Just also edited by …": source for both editors
     expect(a.e.collabActivity(p.id).filter((x) => x.by === BOB).map((x) => x.doc).sort()).toEqual([DES, WB])
 
-    // Design-Editor speichert auf dem alten Stand: Board-HTML zeichengenau, dieselbe Notiz → eigene Fassung + Hinweis
+    // design editor saves on the old state: board HTML character-exact, same note → own version + notice
     const html = changeDesignFromApp('art_entwurf2', { setHtml: [{ id: 'start', html: '<!DOCTYPE html><html><body><h1>Willkommen bei Alice</h1><p>Text</p></body></html>' }], baseVersion: desBase, amend: true }, 'Board „Start“ bearbeitet', 'Du')
     expect(html.merge).toMatchObject({ from: desBase, mergedHtml: ['start'], rebased: ['start'] })
     const moved = changeDesignFromApp('art_entwurf2', { notes: [note('n1', 'Notiz', 700, 0)], baseVersion: desBase, amend: true }, 'Notizen geändert', 'Du')
     expect(moved.merge?.conflicts).toEqual([{ kind: 'note', id: 'n1', label: 'Notiz „Notiz“', kept: 'mine' }])
 
-    // Whiteboard auf altem Stand: neue Notiz + Verbinder; Bobs neue Notiz und seine Verschiebung bleiben
+    // whiteboard on old state: new note + connector; Bob's new note and his move stay
     const wb = changeDesignFromApp(
       'art_tafel2',
       {
@@ -150,7 +150,7 @@ describe.skipIf(!existsSync(SERVER))('Gleichzeitig im Design-Editor und im White
     expect(wb.merge?.conflicts).toEqual([])
     expect(wb.manifest.notes?.map((n) => `${n.id}:${n.x}:${n.y}`).sort()).toEqual(['c1:0:0', 'w1:0:0', 'w2:400:900', 'w3:800:0', 'w4:0:600'])
 
-    // Abgleich: beide Seiten gleich, alles drin
+    // sync: both sides equal, everything in
     await settle(a, b)
     const ra = doc(a, DES, p.id) as DesignContent
     expect(doc(b, DES, p.id)).toEqual(ra)

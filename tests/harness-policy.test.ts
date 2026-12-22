@@ -1,4 +1,4 @@
-// Richtlinie „Erlaubte Harnesses“: Zwischenspeicher, Sperrgrund, Routing-Verfügbarkeit, Wählbarkeit.
+// Policy "Allowed harnesses": cache, block reason, routing availability, selectability.
 import { describe, expect, it } from 'vitest'
 import * as policyModule from '../src/main/sync/harness-policy'
 import { t } from '@shared/i18n'
@@ -21,8 +21,8 @@ function memRepo() {
   }
 }
 
-describe('Erlaubte Harnesses (Organisation)', () => {
-  it('ohne Zwischenspeicher oder außerhalb einer Organisation: keine Einschränkung', () => {
+describe('Allowed harnesses (organization)', () => {
+  it('without cache or outside an organization: no restriction', () => {
     const repo = memRepo()
     expect(readHarnessPolicy(repo)).toEqual({ orgs: {}, projects: {} })
     expect(allowedHarnessesFor(repo, 'prj_1')).toBeNull()
@@ -31,7 +31,7 @@ describe('Erlaubte Harnesses (Organisation)', () => {
     expect(harnessPolicyBlock(repo, 'prj_privat', 'claude-code')).toBeNull()
   })
 
-  it('sperrt im Org-Projekt alles außer der Liste, mit Hinweis', () => {
+  it('blocks everything except the list in an org project, with a notice', () => {
     const repo = memRepo()
     writeHarnessPolicy(repo, { orgs: { org_a: ['codex', 'gemini'], org_b: null }, projects: { prj_a: 'org_a', prj_b: 'org_b' } })
     expect(harnessPolicyBlock(repo, 'prj_a', 'codex')).toBeNull()
@@ -42,7 +42,7 @@ describe('Erlaubte Harnesses (Organisation)', () => {
     expect(harnessPolicyBlock(repo, 'prj_a', 'gemini')).toBeNull()
   })
 
-  it('Routing: gesperrte Harnesses gelten als nicht verfügbar, der Rest bleibt unverändert', () => {
+  it('routing: blocked harnesses count as unavailable, the rest stays unchanged', () => {
     const repo = memRepo()
     writeHarnessPolicy(repo, { orgs: { org_a: ['codex'] }, projects: { prj_a: 'org_a' } })
     const av = { codex: { available: true }, 'claude-code': { available: true }, gemini: { available: false, reason: 'not_installed' as const } }
@@ -54,7 +54,7 @@ describe('Erlaubte Harnesses (Organisation)', () => {
     expect(applyHarnessPolicy(av, repo, null)).toBe(av)
   })
 
-  it('unbekannte Kennungen vom Server fallen weg; bleibt nichts, ist nichts erlaubt', () => {
+  it('unknown identifiers from the server are dropped; if nothing remains, nothing is allowed', () => {
     expect(normalizeAllowed(null)).toBeNull()
     expect(normalizeAllowed(undefined)).toBeNull()
     expect(normalizeAllowed(['zukunft', 'codex'])).toEqual(['codex'])
@@ -64,12 +64,12 @@ describe('Erlaubte Harnesses (Organisation)', () => {
   })
 })
 
-describe('Erlaubte Harnesses: ehrlicher Wortlaut', () => {
-  it('kein toter Sperr-Code, der eine Durchsetzung vortäuscht', () => {
+describe('Allowed harnesses: honest wording', () => {
+  it('no dead blocking code that pretends to enforce', () => {
     expect(Object.keys(policyModule)).not.toContain('assertHarnessAllowed')
     expect(Object.keys(policyModule)).not.toContain('HarnessPolicyError')
   })
-  it('Hinweis in den Organisations-Einstellungen nennt die Grenze', () => {
+  it('notice in the organization settings names the limit', () => {
     expect(t(HARNESS_POLICY_HINT)).toMatch(/Apps der Mitglieder/)
     expect(t(HARNESS_POLICY_HINT)).toMatch(/keine technische Sperre/)
     expect(t(HARNESS_POLICY_HINT)).toMatch(/veränderte App/)

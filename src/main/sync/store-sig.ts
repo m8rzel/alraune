@@ -1,10 +1,10 @@
-// Einträge im Speicher von Live-Seiten (artifact_store) in geteilten Bereichen signieren und beim Eintreffen prüfen.
-// Signiert wird mit dem Signaturschlüssel der Identität dessen, der zuletzt geändert hat („by“):
-//   "alraune-store-v1\n" + Projekt + "\n" + Artefakt + "\n" + Bereich + "\n" + Pfad + "\n" + owner + "\n" + by + "\n" + at
-//   + "\n" + (deleted ? "1" : "0") + "\n" + BLAKE2b-256(kanonisches JSON von data)
-// Mit Bereich (store/storeadmin), damit eine Signatur nicht zwischen den Dokumenten wandern kann.
-// Ehrlich: Das schützt vor Fälschen und vor dem Überschreiben fremder owner-Einträge durch andere Mitglieder; der Server
-// sieht davon nichts (Inhalte sind verschlüsselt) – Empfänger prüfen (docs/CRYPTO.md).
+// Sign entries in the store of live pages (artifact_store) in shared spaces and verify them on arrival.
+// Signed with the identity signing key of whoever changed it last ("by"):
+//   "alraune-store-v1\n" + project + "\n" + artifact + "\n" + scope + "\n" + path + "\n" + owner + "\n" + by + "\n" + at
+//   + "\n" + (deleted ? "1" : "0") + "\n" + BLAKE2b-256(canonical JSON of data)
+// With scope (store/storeadmin), so a signature cannot wander between the documents.
+// Honestly: this protects against forgery and against other members overwriting someone else's owner entries; the server
+// sees none of this (contents are encrypted) – recipients verify (docs/CRYPTO.md).
 import type { Sodium } from '@protocol'
 import { b64, unb64, utf8 } from '@protocol'
 import type { StoreRecord } from '@shared/api/runtime'
@@ -32,8 +32,8 @@ export function verifyStoreSig(s: Sodium, key: Uint8Array, projectId: string, ar
 }
 
 /**
- * Eigene, noch nicht signierte Einträge eines Projekts signieren (vor dem Senden). Verändert nur den Wert (sig), nicht
- * updated_at. Liefert die Zahl der signierten Einträge.
+ * Sign own, not yet signed entries of a project (before sending). Only changes the value (sig), not
+ * updated_at. Returns the number of signed entries.
  */
 export function stampStoreRecords(s: Sodium, repo: Repo, projectId: string, account: string, signSecret: Uint8Array): number {
   const rows = repo.db
@@ -52,7 +52,7 @@ export function stampStoreRecords(s: Sodium, repo: Repo, projectId: string, acco
       } catch {
         continue
       }
-      // „local“: vor der Anmeldung entstanden – gehört dieser Person
+      // "local": created before signing in – belongs to this person
       if (rec.by === 'local') rec = { ...rec, by: account, ...(rec.owner === 'local' ? { owner: account } : {}) }
       if (rec.by !== account || rec.sig) continue
       const sig = b64(s.crypto_sign_detached(storeSigBytes(s, projectId, r.artifact_id, r.scope, r.path, rec), signSecret))
@@ -65,7 +65,7 @@ export function stampStoreRecords(s: Sodium, repo: Repo, projectId: string, acco
 
 export type StoreVerdict = 'accept' | 'reject' | 'later'
 
-/** Mitglied eines Bereichs, wie die Engine es kennt (Signaturschlüssel und Rolle) */
+/** Member of a space, as the engine knows it (signing key and role) */
 export interface StoreMember {
   key: Uint8Array | null
   role: string
@@ -75,12 +75,12 @@ const ADMIN = new Set(['owner', 'admin'])
 const WRITERS = new Set(['owner', 'admin', 'editor'])
 
 /**
- * Eingetroffenen Eintrag prüfen (nur geteilte Bereiche). rule = Schreibregel der Sammlung nach der aktuellen Fassung
- * (null: unbekannt – dann wie interact). prev = lokaler Stand (auch Grabstein).
- *  - Signatur von „by“ muss passen; unbekannter Schlüssel → später erneut (Mitgliederliste unvollständig)
- *  - ohne Signatur (ältere App): nur neue Einträge in gewöhnlichen Sammlungen, nie Überschreiben
- *  - nur Neueres als der lokale Stand (kein Wiedereinspielen alter, gültig signierter Fassungen)
- *  - by muss schreiben dürfen; admin-Sammlungen nur owner/admin; owner-Sammlungen: owner bleibt, nur owner oder admin
+ * Verify an arriving entry (shared spaces only). rule = write rule of the collection per the current version
+ * (null: unknown – then like interact). prev = local state (also tombstone).
+ *  - signature of "by" must match; unknown key → retry later (member list incomplete)
+ *  - without signature (older app): only new entries in ordinary collections, never overwriting
+ *  - only newer than the local state (no replaying of old, validly signed versions)
+ *  - by must be allowed to write; admin collections only owner/admin; owner collections: owner stays, only owner or admin
  */
 export function checkIncomingStore(
   s: Sodium,
@@ -89,18 +89,18 @@ export function checkIncomingStore(
   prev: StoreRecord | null,
   memberOf: (account: string) => StoreMember | undefined
 ): StoreVerdict {
-  // nur Neueres – bei gleicher Zeit nur die signierte Fassung einer unsignierten (Signieren ändert at nicht)
+  // only newer – at equal time only the signed version of an unsigned one (signing does not change at)
   if (prev && Date.parse(next.at) <= Date.parse(prev.at) && !(Date.parse(next.at) === Date.parse(prev.at) && next.sig && !prev.sig)) return 'reject'
-  // Zeit aus der Zukunft (mehr als ein Tag): sonst ließe sich der Eintrag nie mehr ändern
+  // Time from the future (more than a day): otherwise the entry could never be changed again
   if (Date.parse(next.at) > (ctx.now ?? Date.now()) + 86_400_000) return 'reject'
   const m = typeof next.by === 'string' ? memberOf(next.by) : undefined
   if (!next.sig) {
     if (prev || ctx.scope === 'storeadmin' || ctx.rule === 'admin' || ctx.rule === 'owner' || next.deleted) return 'reject'
-    // nie unsigniert unter eigenem Namen bzw. „local“ – sonst signierte dieses Gerät fremde Einträge als eigene
+    // never unsigned under own name or "local" – otherwise this device would sign others' entries as its own
     if (next.by === 'local' || next.owner === 'local' || (ctx.me && (next.by === ctx.me || next.owner === ctx.me))) return 'reject'
     return 'accept'
   }
-  // Unbekanntes Konto: nur bei unvollständiger Mitgliederliste später erneut, sonst verworfen (kein Dauer-Warten)
+  // Unknown account: retry later only if the member list is incomplete, otherwise discarded (no endless waiting)
   if (!m) return ctx.complete ? 'reject' : 'later'
   if (!m.key) return 'later'
   if (!verifyStoreSig(s, m.key, ctx.projectId, ctx.artifactId, ctx.scope, ctx.path, next)) return 'reject'

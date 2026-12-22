@@ -1,6 +1,6 @@
-// S3-kompatibler Bucket als Ziel für „Nur Speicher“ (AWS S3, MinIO, Hetzner, Wasabi, R2 …). Eigene schlanke
-// Signatur (AWS Signature Version 4) statt SDK – dieselbe Rechnung wie server/src/blob.ts, ergänzt um das Auflisten
-// (ListObjectsV2). Keine Umleitungen: Zugangsdaten gehen nie an einen anderen Host.
+// S3-compatible bucket as target for "Storage only" (AWS S3, MinIO, Hetzner, Wasabi, R2 …). Own lean
+// signature (AWS Signature Version 4) instead of SDK – the same computation as server/src/blob.ts, extended by listing
+// (ListObjectsV2). No redirects: credentials never go to another host.
 import { createHash, createHmac } from 'node:crypto'
 import { checkKey, type StoreBackend, type StoreEntry } from './backend'
 import { defaultClock } from '../clock'
@@ -10,16 +10,16 @@ export interface S3Target {
   endpoint: string
   region: string
   bucket: string
-  /** Ordner im Bucket ohne führenden/abschließenden Schrägstrich, leer = Wurzel */
+  /** Folder in the bucket without leading/trailing slash, empty = root */
   prefix: string
-  /** Pfad-Stil (https://host/bucket/key), Standard für MinIO und die meisten Nachbauten */
+  /** Path style (https://host/bucket/key), default for MinIO and most clones */
   pathStyle: boolean
   accessKeyId: string
 }
 
 const sha256hex = (data: Uint8Array | string): string => createHash('sha256').update(data).digest('hex')
 const hmac = (key: Buffer | string, data: string): Buffer => createHmac('sha256', key).update(data).digest()
-/** RFC 3986 wie von SigV4 verlangt (encodeURIComponent lässt !'()* stehen) */
+/** RFC 3986 as required by SigV4 (encodeURIComponent leaves !'()* as is) */
 const uriEncode = (s: string): string => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
 
 export interface SignInput {
@@ -33,7 +33,7 @@ export interface SignInput {
   secretAccessKey: string
 }
 
-/** AWS Signature Version 4 (Dienst s3): Authorization-Kopf */
+/** AWS Signature Version 4 (service s3): Authorization header */
 export function signV4(input: SignInput): { authorization: string; amzDate: string } {
   const amzDate = input.date.toISOString().replace(/[:-]|\.\d{3}/g, '')
   const day = amzDate.slice(0, 8)
@@ -59,7 +59,7 @@ export function signV4(input: SignInput): { authorization: string; amzDate: stri
 const xmlDecode = (s: string): string =>
   s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&')
 
-/** Eingaben prüfen und vereinheitlichen (Adresse, Bucket-Name, Ordner) */
+/** Check and normalize inputs (address, bucket name, folder) */
 export function normalizeS3Target(target: S3Target): S3Target {
   let u: URL
   try {
@@ -79,7 +79,7 @@ export function normalizeS3Target(target: S3Target): S3Target {
   return { endpoint: u.origin + u.pathname.replace(/\/+$/, ''), region, bucket, prefix, pathStyle: target.pathStyle !== false, accessKeyId: target.accessKeyId.trim() }
 }
 
-/** Klartext zu einer S3-Antwort: was ist los, was ist zu tun (ohne Statuscode und S3-Fehlercode) */
+/** Plain text for an S3 response: what is going on, what to do (without status code and S3 error code) */
 export function s3ErrorText(op: string, status: number, code: string): string {
   if (code === 'NoSuchBucket') return t('This bucket doesn\'t exist – check the name or create the bucket with your provider')
   if (code === 'SignatureDoesNotMatch' || code === 'InvalidAccessKeyId' || code === 'InvalidSecretAccessKey')
@@ -91,13 +91,13 @@ export function s3ErrorText(op: string, status: number, code: string): string {
   return t('The storage refused the {op} – check the settings', { op: t(op) })
 }
 
-/** Speicher antwortet gar nicht (Adresse falsch, Dienst aus, kein Netz) – Wörter wie im Formular („Adresse“) */
+/** Storage does not respond at all (wrong address, service down, no network) – wording as in the form ("Address") */
 export function s3Unreachable(): string {
   return t('Storage not reachable – check the address and your internet connection')
 }
 
-/** Abweichung der Geräte-Uhr zum Speicher je Adresse (ms): S3 lehnt Signaturen mit mehr als 15 min Abstand ab
- *  (RequestTimeTooSkewed); einmal gelernt, gilt sie für alle weiteren Anfragen an diesen Speicher */
+/** Deviation of the device clock from the storage per address (ms): S3 rejects signatures more than 15 min apart
+ *  (RequestTimeTooSkewed); once learned, it applies to all further requests to this storage */
 const skews = new Map<string, number>()
 
 export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?: typeof fetch; timeoutMs?: number; now?: () => number } = {}): StoreBackend {
@@ -122,7 +122,7 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
   async function send(method: 'GET' | 'PUT' | 'DELETE', url: URL, body?: Uint8Array): Promise<Response> {
     const res = await sendOnce(method, url, body)
     if (res.status !== 403) return res
-    // Uhr geht falsch: wie die AWS-SDKs mit der Uhr des Speichers (Date-Kopf der Ablehnung) einmal neu signieren
+    // Clock is wrong: like the AWS SDKs, re-sign once using the storage's clock (Date header of the rejection)
     const text = await res.clone().text().catch(() => '')
     if (!/<Code>RequestTimeTooSkewed<\/Code>/.test(text)) return res
     const server = Date.parse(res.headers.get('date') ?? '')
@@ -144,7 +144,7 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
       throw new Error(s3Unreachable())
     }
   }
-  /** Fehlertext ohne Geheimnisse und ohne Fachcodes; Status und S3-Fehlercode nur ins Log */
+  /** Error text without secrets and without technical codes; status and S3 error code only into the log */
   async function fail(op: string, res: Response): Promise<never> {
     const text = await res.text().catch(() => '')
     const code = /<Code>([^<]{1,64})<\/Code>/.exec(text)?.[1] ?? ''

@@ -2,7 +2,7 @@ import { X } from 'lucide-react'
 import { act, useApi } from '../../lib/api'
 import { t } from '@shared/i18n'
 
-/** Dauerhafte App-Erlaubnisse eines Projekts (App-Steuerung per Bedienungshilfen), mit Entziehen. */
+/** Lasting app permissions of a project (app control via accessibility), revocable. */
 export function AppGrants({ projectId }: { projectId: string }) {
   const grants = useApi('appControl.grants', [projectId], (e) => e.type === 'decision.updated' && e.projectId === projectId)
   const status = useApi('appControl.status', [])

@@ -1,5 +1,5 @@
-// Bibliothek: Duplizieren (alle Versionen und Dateien), Verschieben in ein anderes Projekt, Im Finder zeigen,
-// Docs löschen sowie Pin/Ordner in settings (ziehen beim Gerätewechsel mit).
+// Library: duplicate (all versions and files), move to another project, show in Finder,
+// delete docs, and pin/folder in settings (move along on device switch).
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -27,7 +27,7 @@ beforeAll(() => {
   setDispatcherForTests({ sendToThread: async () => undefined, sendChat: async () => undefined, startThread: async () => Promise.reject(new Error('nicht erwartet')) })
 })
 
-/** Thread-Artefakt: v1 per MCP (Markdown direkt im Artefakt-Ordner), v2 HTML mit Nachbardatei im Versionsordner. */
+/** Thread artifact: v1 via MCP (Markdown directly in the artifact folder), v2 HTML with a sibling file in the version folder. */
 function threadArtifact(title: string) {
   const art = publishArtifact({ projectId, threadId }, { title, markdown: '# Erste Fassung', newArtifact: true })
   const f = join(files, `${title}.html`)
@@ -37,8 +37,8 @@ function threadArtifact(title: string) {
   return getHubArtifact(art.id)
 }
 
-describe('Duplizieren', () => {
-  it('Markdown aus fremdem Ordner: nur die eine .md-Quelle, kein README daneben', () => {
+describe('Duplicate', () => {
+  it('Markdown from a foreign folder: only the one .md source, no README next to it', () => {
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-md-'))
     writeFileSync(join(dir, 'notiz.md'), '# Notiz')
     const art = importFile({ projectId, filePath: join(dir, 'notiz.md') })
@@ -48,7 +48,7 @@ describe('Duplizieren', () => {
     expect(readdirSync(cdir).filter((n) => n.toLowerCase().startsWith('readme'))).toEqual([])
   })
 
-  it('kopiert alle Versionen mit allen Dateien, behält Quelle und Thread, ohne Kommentare', async () => {
+  it('copies all versions with all files, keeps source and thread, without comments', async () => {
     const a = threadArtifact('Bericht')
     await addComment(a.id, 'Farbe?')
     const c = duplicateArtifact(a.id)
@@ -65,26 +65,26 @@ describe('Duplizieren', () => {
       [2, 'html', 'zweite'],
       [1, 'markdown', null]
     ])
-    // v2: HTML samt Nachbardatei
+    // v2: HTML with sibling file
     const v2dir = join(root(), dirname(vs[0].path))
     expect(readFileSync(join(v2dir, 'Bericht.html'), 'utf8')).toContain('v2')
     expect(readFileSync(join(v2dir, 'bild.png'), 'utf8')).toBe('PNG')
-    // v1: Vorschau und Markdown-Quelle, aber nicht die Versionsordner des Originals
+    // v1: preview and Markdown source, but not the original's version folders
     const v1dir = join(root(), dirname(vs[1].path))
     expect(readFileSync(join(v1dir, 'index.md'), 'utf8')).toBe('# Erste Fassung')
     expect(existsSync(join(v1dir, 'v2'))).toBe(false)
     expect(versionPreview(c.id, 1)).toMatchObject({ kind: 'markdown', markdown: '# Erste Fassung' })
-    // Original bleibt unberührt
+    // Original stays untouched
     expect(listVersions(a.id).length).toBe(2)
     expect(existsSync(join(root(), a.path))).toBe(true)
   })
 
-  it('dupliziert Links und verweigert fehlende aktuelle Dateien', () => {
+  it('duplicates links and refuses missing current files', () => {
     const l = importLink({ projectId, url: 'https://example.org/x', source: 'chatgpt' })
     const c = duplicateArtifact(l.id)
     expect(c).toMatchObject({ kind: 'link', path: 'https://example.org/x', source: 'chatgpt', title: `${l.title} (Kopie)` })
     const a = threadArtifact('Weg')
-    // Dateien der aktuellen Version entfernen → Fehler, keine halbe Kopie
+    // Remove the current version's files → error, no half copy
     const before = getRepo().listArtifacts(projectId).length
     rmSync(join(root(), a.path))
     expect(() => duplicateArtifact(a.id)).toThrow(/aktuellen Version fehlen/)
@@ -92,8 +92,8 @@ describe('Duplizieren', () => {
   })
 })
 
-describe('Verschieben', () => {
-  it('verweigert Projekte, die gerade auf einem anderen Gerät laufen', () => {
+describe('Move', () => {
+  it('refuses projects that are currently running on another device', () => {
     const a = threadArtifact('Gesperrt')
     getRepo().updateProject(otherId, { lockedByDevice: 'Mac mini' })
     expect(() => moveArtifact(a.id, otherId)).toThrow(/läuft gerade auf Mac mini/)
@@ -101,7 +101,7 @@ describe('Verschieben', () => {
     expect(getHubArtifact(a.id).projectId).toBe(projectId)
   })
 
-  it('zieht Dateien und Versionspfade ins Zielprojekt, Quelle bleibt, Thread-Bindung entfällt', () => {
+  it('moves files and version paths into the target project, source stays, thread binding is dropped', () => {
     const a = threadArtifact('Umzug')
     setLibraryPin(a.id, { type: 'document', at: '2026-12-01T00:00:00.000Z' })
     setLibraryFolder(a.id, 'Kunden')
@@ -118,14 +118,14 @@ describe('Verschieben', () => {
     }
     expect(existsSync(join(root(), dirname(m.path), 'bild.png'))).toBe(true)
     expect(versionPreview(a.id, 1)).toMatchObject({ kind: 'markdown' })
-    // Pin und Ordner bleiben, Projekt kommt aus der DB
+    // Pin and folder stay, project comes from the DB
     const prefs = getLibraryPrefs()
     expect(prefs.pins.find((p) => p.key === a.id)).toMatchObject({ projectId: otherId, title: 'Umzug' })
     expect(prefs.folders[a.id]).toBe('Kunden')
     expect(revealPath(a.id)).toBe(join(root(), otherId, a.id, 'v2', 'Umzug.html'))
   })
 
-  it('verschiebt Links ohne Dateien und prüft das Ziel', () => {
+  it('moves links without files and checks the target', () => {
     const l = importLink({ projectId, url: 'https://example.org/y' })
     expect(moveArtifact(l.id, otherId).projectId).toBe(otherId)
     expect(() => moveArtifact(l.id, 'gibt-es-nicht')).toThrow(/Projekt nicht gefunden/)
@@ -133,8 +133,8 @@ describe('Verschieben', () => {
   })
 })
 
-describe('Docs löschen', () => {
-  it('entfernt Doc, Versionen, Kommentare und Bibliotheks-Schlüssel', async () => {
+describe('Delete docs', () => {
+  it('removes doc, versions, comments and library keys', async () => {
     const d = createDoc(projectId, 'Konzept', 'Text')
     saveDoc(d.id, { content: 'Mehr Text' })
     await addDocComment({ docId: d.id, quote: 'Text', body: 'Genauer' })
@@ -150,8 +150,8 @@ describe('Docs löschen', () => {
   })
 })
 
-describe('Pin und Ordner in settings', () => {
-  it('speichert, übernimmt lokale Werte einmalig und vergisst Gelöschtes', () => {
+describe('Pin and folder in settings', () => {
+  it('stores, takes over local values once and forgets deleted ones', () => {
     const a = threadArtifact('Pins')
     const d = createDoc(projectId, 'Notiz')
     expect(() => setLibraryPin('art_gibtsnicht', { type: 'other', at: '' })).toThrow(/nicht gefunden/)
@@ -163,7 +163,7 @@ describe('Pin und Ordner in settings', () => {
       ],
       folders: { [a.id]: 'Lokal', [`doc:${d.id}`]: 'Lokal' }
     })
-    // DB-Wert gewinnt, Unbekanntes wird übersprungen
+    // DB value wins, unknown entries are skipped
     expect(n).toBe(2)
     const p = getLibraryPrefs()
     expect(p.folders[a.id]).toBe('Alt')

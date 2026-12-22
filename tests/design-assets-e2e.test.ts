@@ -1,8 +1,8 @@
-// Ende-zu-Ende: Bilder und andere Dateien eines Designs gehen beim gemeinsamen Bearbeiten mit – verschlüsselt über den
-// Blob-Weg der Anhänge, im Yjs-Inhalt nur Verweise. Zwei Engines gegen den echten Server aus server/dist/server.js
-// (SQLite und Ordner-Speicher im Wegwerf-Ordner). Geprüft: Bild bei Alice → bei Bob an derselben Stelle, gleicher Inhalt;
-// der Server sieht nur Chiffrat; gleicher Inhalt geht einmal; Bob lädt Geholtes nicht erneut hoch; Bobs nächste Version
-// behält das Bild; Übertragungen in der Übersicht.
+// End-to-end: images and other files of a design travel along when editing together – encrypted via the
+// blob path of attachments, in the Yjs content only references. Two engines against the real server from server/dist/server.js
+// (SQLite and folder storage in a throwaway folder). Checked: image at Alice → at Bob in the same place, same content;
+// the server sees only ciphertext; the same content goes once; Bob does not upload fetched files again; Bob's next version
+// keeps the image; transfers in the overview.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -62,7 +62,7 @@ async function settle(...ps: Person[]): Promise<void> {
     }
 }
 
-/** Alle Dateien unter einem Ordner (Inhalt) */
+/** All files under a folder (content) */
 function allFiles(dir: string): { name: string; body: Buffer }[] {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? allFiles(join(dir, e.name)) : [{ name: e.name, body: readFileSync(join(dir, e.name)) }]))
@@ -73,7 +73,7 @@ const versionDir = (p: Person, projectId: string, id: string): string => {
   return join(p.d.dataDir, 'artifacts', a.path.replace(/\/index\.html$/, ''))
 }
 
-describe.skipIf(!existsSync(SERVER))('Dateien von Designs im Abgleich (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('Files of designs in sync (real server)', () => {
   const people: Person[] = []
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -94,7 +94,7 @@ describe.skipIf(!existsSync(SERVER))('Dateien von Designs im Abgleich (echter Se
     proc?.kill()
   })
 
-  it('Bild im Design bei Alice → bei Bob vorhanden, Server sieht nur Chiffrat', async () => {
+  it('image in the design at Alice → present at Bob, server sees only ciphertext', async () => {
     const a = person(makeDevice(root, 'alice'))
     const b = person(makeDevice(root, 'bob'))
     people.push(a, b)
@@ -107,7 +107,7 @@ describe.skipIf(!existsSync(SERVER))('Dateien von Designs im Abgleich (echter Se
     expect(
       writeLocal(a.d.repo, a.d.dataDir, KEY, p.id, { kind: 'design', title: 'Mit Bild', mode: null, boards: [{ id: 'start', name: 'Start', group: null, width: 1440, height: 1024 }], notes: [], html: { start: html } }, { author: 'Du' })
     ).toBe(true)
-    // Bild (über 4 MB: mehrere Teile) mit erkennbarem Klartext-Muster; dieselbe Datei ein zweites Mal unter anderem Pfad
+    // image (over 4 MB: several parts) with a recognizable plaintext pattern; the same file a second time under a different path
     const marker = Buffer.from('KLARTEXT-MUSTER-DES-BILDES-0123456789')
     const img = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'binary'), marker, randomBytes(5 * 1024 * 1024), marker])
     const font = Buffer.concat([Buffer.from('wOF2'), marker, randomBytes(2000)])
@@ -122,7 +122,7 @@ describe.skipIf(!existsSync(SERVER))('Dateien von Designs im Abgleich (echter Se
     await a.share.add(p.id, BOB, 'editor')
     await settle(a, b)
 
-    // Bei Bob: Design da, Dateien an derselben Stelle, gleicher Inhalt
+    // at Bob: design there, files in the same place, same content
     const bd = readLocal(b.d.repo, b.d.dataDir, KEY, p.id) as DesignContent
     expect(bd.html.start).toBe(html)
     expect(Object.keys(bd.assets ?? {}).sort()).toEqual(['assets/kopie.png', 'boards/hero.png', 'fonts/Hausschrift.woff2'])
@@ -132,7 +132,7 @@ describe.skipIf(!existsSync(SERVER))('Dateien von Designs im Abgleich (echter Se
     expect(sha(readFileSync(join(dirB, 'fonts', 'Hausschrift.woff2')))).toBe(sha(font))
     expect(readLocal(a.d.repo, a.d.dataDir, KEY, p.id)).toEqual(bd)
 
-    // Server: nur Chiffrat, gleicher Inhalt nur einmal (zwei Blobs: Bild und Schrift)
+    // server: only ciphertext, same content only once (two blobs: image and font)
     const stored = allFiles(blobDir)
     expect(stored.length).toBeGreaterThan(0)
     for (const f of stored) expect(f.body.includes(marker), f.name).toBe(false)
@@ -140,11 +140,11 @@ describe.skipIf(!existsSync(SERVER))('Dateien von Designs im Abgleich (echter Se
     expect(blobs.size).toBe(2)
     expect(log.includes('KLARTEXT-MUSTER')).toBe(false)
 
-    // Übersicht: bei Alice hochgeladen, bei Bob geholt
+    // overview: uploaded at Alice, fetched at Bob
     expect(a.e.transfers({ projectId: p.id }).filter((t) => t.direction === 'up').map((t) => `${t.state}:${t.name}`).sort()).toEqual(['done:Hausschrift.woff2', 'done:kopie.png'])
     expect(b.e.transfers({ projectId: p.id }).filter((t) => t.direction === 'down').map((t) => `${t.state}:${t.name}`).sort()).toEqual(['done:Hausschrift.woff2', 'done:kopie.png'])
 
-    // Bob bearbeitet das Board: neue Version behält die Bilder, nichts wird von Bob erneut hochgeladen
+    // Bob edits the board: new version keeps the images, nothing is uploaded again by Bob
     writeLocal(b.d.repo, b.d.dataDir, KEY, p.id, { ...bd, html: { start: html.replace('Start', 'Start von Bob') } }, { author: 'Du' })
     await settle(b, a)
     expect(b.e.transfers({ projectId: p.id }).filter((t) => t.direction === 'up')).toEqual([])
@@ -154,7 +154,7 @@ describe.skipIf(!existsSync(SERVER))('Dateien von Designs im Abgleich (echter Se
     expect(sha(readFileSync(join(versionDir(a, p.id, 'art_bild'), 'boards', 'hero.png')))).toBe(sha(img))
     expect(sha(readFileSync(join(versionDir(b, p.id, 'art_bild'), 'boards', 'hero.png')))).toBe(sha(img))
 
-    // Alice löscht die Kopie (neue Version ohne die Datei): bei Bob fehlt sie danach auch
+    // Alice deletes the copy (new version without the file): afterwards it is missing at Bob too
     const ad2 = readLocal(a.d.repo, a.d.dataDir, KEY, p.id) as DesignContent
     const { ['assets/kopie.png']: _gone, ...rest } = ad2.assets!
     void _gone

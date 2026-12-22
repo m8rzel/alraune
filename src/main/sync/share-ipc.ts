@@ -1,5 +1,5 @@
-// IPC für Teilen, Links, Abo und Organisationen (share.*, billing.*, org.*). Alles läuft über die Sync-Engine:
-// bei „Nur lokal“ gibt es keinen Netzverkehr (share.get liefert dann scope 'local', Listen sind leer).
+// IPC for sharing, links, subscription and organizations (share.*, billing.*, org.*). Everything goes through the sync engine:
+// with "Local only" there is no network traffic (share.get then returns scope 'local', lists are empty).
 import { openExternal } from '../external'
 import { emitUi, internal } from '../bus'
 import type { UiEvent } from '@shared/types'
@@ -30,7 +30,7 @@ import { t } from '@shared/i18n'
 
 export function registerShareIpc(e: SyncEngine): void {
   const repo = getRepo()
-  // Eigene Änderungen am Teilen: Teilen-Symbole beim nächsten Abruf frisch bauen
+  // Own changes to sharing: rebuild share icons fresh on the next fetch
   let badges: ShareBadges | null = null
   const emit = (): void => {
     badges?.forget()
@@ -50,7 +50,7 @@ export function registerShareIpc(e: SyncEngine): void {
     me: () => e.me(),
     orgNames: async () => Object.fromEntries((await orgs.list()).map((o) => [o.id, o.locked ? null : o.name]))
   })
-  // Live-Meldung zum Abo: Oberfläche holt neu (Bereiche und Organisationen stößt ShareService an)
+  // Live notification about the subscription: UI refetches (ShareService triggers spaces and organizations)
   e.onLive((m) => {
     if (m.type === 'billing') emit()
   })
@@ -63,7 +63,7 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.verify', async (account, shownCode) => share.verify(account, shownCode))
   handle('share.leave', async (projectId) => share.leave(projectId))
   handle('share.withMe', async () => share.withMe())
-  // Einzelne Stücke: eigene Hülle je Stück (pieces.ts), geteilt wie ein Projekt
+  // Single pieces: own envelope per piece (pieces.ts), shared like a project
   const pieces: PieceDeps = {
     repo,
     dataDir: getCtx().dataDir,
@@ -85,7 +85,7 @@ export function registerShareIpc(e: SyncEngine): void {
       emit()
     }
   }
-  // Liegen gebliebene, nie geteilte Hüllen vom letzten Lauf auflösen
+  // Resolve leftover, never shared envelopes from the last run
   const stale = e.phase() === 'ready' ? releaseStale(pieces) : 0
   if (stale) console.info(`[pieces] removed ${stale} never-shared wrapper project(s)`)
   const kindOf = (k: unknown) => {
@@ -99,7 +99,7 @@ export function registerShareIpc(e: SyncEngine): void {
     return pieceStart(pieces, kindOf(kind), String(itemId))
   })
   handle('share.pieceRelease', async (projectId) => pieceRelease(pieces, String(projectId)))
-  // Ohne Netz oder bei „Nur Speicher“ einfach keine Symbole statt Fehler-Toasts
+  // Without network or with "Storage only" simply no icons instead of error toasts
   handle('share.badges', async () => badges!.get().catch(() => ({})))
   handle('share.waiting', async () => orgs.waiting())
   handle('share.localFiles', async (projectId, threadId) => countLocalFiles(repo, projectId, threadId ?? null))
@@ -119,7 +119,7 @@ export function registerShareIpc(e: SyncEngine): void {
     const r = renderedOf(rendered)
     return r ? links.followRendered(String(artifactId), r) : 0
   })
-  // „Link folgt der neuesten Version“: nach Änderungen (gebündelt) folgende Links prüfen und neu hochladen
+  // "Link follows the latest version": after changes (batched) check following links and upload again
   let followTimer: ReturnType<typeof setTimeout> | null = null
   internal.on('ui', (ev: UiEvent) => {
     if (ev.type !== 'project.updated' || followTimer) return
@@ -132,14 +132,14 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.artifactRights', async (projectId, artifact) => share.artifactRights(projectId, artifact))
   handle('share.setArtifactRight', async (projectId, artifact, account, role) => share.setArtifactRight(projectId, artifact, account, role))
   handle('share.artifactAccess', async (projectId, artifact) => share.artifactAccess(projectId, artifact))
-  // Speichern gesperrter Artefakte lokal verhindern (Stand des letzten Abgleichs; der Server setzt es ohnehin durch)
+  // Prevent saving locked artifacts locally (state of the last sync; the server enforces it anyway)
   setArtifactGuard((projectId, doc) => e.lockedDocs(projectId).get(doc) ?? null)
-  // Kommentare: eigenes Konto und ob fremde gelöscht werden dürfen (Besitzer/Admin)
+  // Comments: own account and whether others' may be deleted (owner/admin)
   setCommentAuthority((projectId) => e.commentAuthority(projectId))
   handle('share.linkRefresh', async (linkId, rendered) => links.refresh(linkId, renderedOf(rendered)))
   handle('share.linkDelete', async (linkId) => links.remove(linkId))
   handle('share.linkSetExpiry', async (linkId, days) => links.setExpiry(linkId, days))
-  // ohne Konto/Speicherort möglich: legt nur lokal ein Projekt an
+  // possible without account/storage location: only creates a project locally
   handle('share.takeIncomingLink', async () => takeIncomingLink())
   handle('share.linkImport', async (url, password) => {
     if (typeof url !== 'string') throw new Error(t('Address missing'))
@@ -181,7 +181,7 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('org.splitRecovery', async (orgId) => orgs.splitRecovery(orgId))
   handle('org.restoreRecovery', async (orgId, parts) => orgs.restoreRecovery(orgId, parts))
   handle('org.restoreRecoveryWords', async (orgId, words) => orgs.restoreRecoveryWords(orgId, words))
-  // Kit nur während des Einrichtens: part null = die 24 Wörter, sonst Teil 0–2
+  // Kit only during setup: part null = the 24 words, otherwise part 0–2
   handle('org.saveRecoveryPdf', async (orgId, part) => {
     const words = part === null ? orgs.recoveryWords(orgId) : orgs.recoveryPart(orgId, part)?.words
     if (!words) throw new Error(t('The kit is only available during setup'))

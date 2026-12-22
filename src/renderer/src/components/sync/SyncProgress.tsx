@@ -1,6 +1,6 @@
-// Fortschritt beim Abgleich vieler Einträge: kleiner Kreis an der Projektzeile der Seitenleiste und eine Zeile im
-// Sync-Status. Der Hauptprozess meldet nur Läufe über der Schwelle und höchstens viermal je Sekunde (src/main/sync/progress.ts)
-// mit dem Ereignis 'sync.progress' samt Inhalt – kein Nachfragen je Meldung.
+// Progress when syncing many entries: small circle on the project row in the sidebar and a line in the
+// sync status. The main process only reports runs above the threshold and at most four times per second (src/main/sync/progress.ts)
+// with the event 'sync.progress' including the payload – no polling per report.
 import { useSyncExternalStore } from 'react'
 import type { SyncProgress } from '@shared/api/sync'
 import { progressText, summarize } from '@shared/sync-progress'
@@ -23,7 +23,7 @@ function subscribe(fn: () => void): () => void {
     stop = onUiEvent((e) => {
       if (e.type === 'sync.progress') set(e.items)
     })
-    // Läuft schon etwas (Fenster neu geladen)? Einmal nachfragen
+    // Is something already running (window reloaded)? Ask once
     invoke('sync.progress')
       .then((list) => set(list))
       .catch(() => {})
@@ -41,7 +41,7 @@ export function useSyncProgress(): SyncProgress[] {
   return useSyncExternalStore(subscribe, () => items)
 }
 
-/** Kreis an der Projektzeile; nichts, solange für dieses Projekt kein großer Abgleich läuft */
+/** Circle on the project row; nothing as long as no large sync is running for this project */
 export function ProjectSyncProgress({ projectId }: { projectId: string }) {
   const s = summarize(useSyncProgress(), projectId)
   if (!s) return null
@@ -53,7 +53,7 @@ export function ProjectSyncProgress({ projectId }: { projectId: string }) {
   )
 }
 
-/** Zeile im Sync-Status (Einstellungen → Speicherort): alle laufenden Abgleiche zusammen */
+/** Line in the sync status (Settings → Storage): all running syncs together */
 export function SyncProgressLine() {
   const s = summarize(useSyncProgress())
   if (!s) return null

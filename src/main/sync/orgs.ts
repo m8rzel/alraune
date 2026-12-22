@@ -1,6 +1,6 @@
-// Organisationen (Phase 4): eigener Bereich je Organisation, Teams als eigene Bereiche, Einladungen, Rollen,
-// automatische Schlüssel-Freigabe an wartende Mitglieder (von Admin-Geräten), Entfernen mit Schlüsselwechsel und
-// Notfall-Zugang (eigene Identität der Organisation, 24 Wörter). Namen sind verschlossen, der Server sieht sie nicht.
+// Organizations (phase 4): own space per organization, teams as own spaces, invitations, roles,
+// automatic key sharing to waiting members (from admin devices), removal with key change and
+// emergency access (the organization's own identity, 24 words). Names are sealed, the server does not see them.
 import { randomBytes } from 'node:crypto'
 import {
   b64, createRecovery, deriveIdentity, endorseRecovery, entropyToWords, identityId, newKey, normalizeWords, openForPerson, openJson, recoveryToEntropy,
@@ -20,12 +20,12 @@ import { combineRecovery, splitRecovery, type RecoveryPart } from './org-shares'
 import { LOCAL_CODE_POLICY, newSpaceId, type ShareService } from './share'
 import { t } from '@shared/i18n'
 
-/** Rolle in der Organisation → Rolle in ihren Bereichen */
+/** Role in the organization → role in its spaces */
 export function spaceRoleFor(role: OrgRole): SpaceRole {
   return role === 'owner' ? 'owner' : role === 'admin' ? 'admin' : 'editor'
 }
 
-/** Wer einem wartenden Mitglied die Schlüssel freigeben kann: zuerst Eigentümer, dann Admins – nur mit Schlüssel-Identität */
+/** Who can share the keys with a waiting member: first owners, then admins – only with a key identity */
 export function approverOf<M extends { role: OrgRole; identity: unknown; awaitingKeys: boolean }>(members: M[]): M | null {
   const ready = members.filter((m) => !!m.identity && !m.awaitingKeys)
   return ready.find((m) => m.role === 'owner') ?? ready.find((m) => m.role === 'admin') ?? null
@@ -36,13 +36,13 @@ const spaceMetaAad = (spaceId: string): string => `${spaceId}/meta`
 const LOCKED_NAME = 'Organization (waiting for key)'
 const recoveryAccountOf = (orgId: string): string => `org-recovery:${orgId}`
 
-/** Fehler rund um die Signatur des Besitzers über die Notfall-Identität (Oberfläche zeigt den Text) */
+/** Errors around the owner's signature over the emergency identity (the UI shows the text) */
 export const RECOVERY_UNSIGNED = 'The emergency access is not signed by the owner – this device won\'t give it any keys. Ask the owner to set it up again.'
 export const RECOVERY_BAD_SIG = 'The server returned an emergency identity without a valid signature from the owner – rejected, this device won\'t give it any keys.'
 export const RECOVERY_REVOKED = 'The server returned an emergency identity that has since been replaced – rejected, this device won\'t give it any keys.'
 export const RECOVERY_UNTRUSTED = 'The emergency identity is signed by a key that isn\'t confirmed as the owner here – compare the owner\'s safety code first.'
 
-/** Wörter der Kontrolle prüfen (wie SyncEngine.confirmKey) */
+/** Verify the words of the check (like SyncEngine.confirmKey) */
 export function checkWords(words: string[], check: Record<number, string>): boolean {
   const idx = Object.keys(check).map(Number)
   return idx.length >= 3 && idx.every((i) => i >= 0 && i < 24 && normalizeWords(check[i] ?? '') === words[i])
@@ -59,7 +59,7 @@ export class OrgService {
     engine.onLive((m) => {
       if (m.type === 'orgs' || m.type === 'spaces') this.dirty = true
     })
-    // Code bestätigt: wer nur darauf gewartet hat, bekommt die Schlüssel jetzt – nicht erst bei der nächsten Wartung (bis zu 1 Minute)
+    // Code confirmed: whoever was only waiting for that gets the keys now – not only at the next maintenance (up to 1 minute)
     share.onVerified(() => {
       this.dirty = true
       void this.maintain().catch((e) => console.warn('[orgs] Granting access after code confirmation failed:', e instanceof Error ? e.message : e))
@@ -94,8 +94,8 @@ export class OrgService {
   }
 
   /**
-   * Richtlinie „Erlaubte Harnesses“ für dieses Gerät zwischenspeichern (gilt auch offline und gleich nach dem Start):
-   * Organisation → erlaubte Liste, Projekt → Organisation (aus den abgeglichenen Bereichen der Organisationen und Teams).
+   * Cache the "Allowed harnesses" policy for this device (also applies offline and right after startup):
+   * organization → allowed list, project → organization (from the synced spaces of the organizations and teams).
    */
   syncHarnessPolicy(orgs: OrgWire[]): boolean {
     const ids = new Set(orgs.map((o) => o.id))
@@ -124,7 +124,7 @@ export class OrgService {
     const members = []
     for (const m of d.members) {
       const self = m.account === me.account
-      // Identität prüfen (Kennung passt zum Schlüssel) und für „Code stimmt“ merken
+      // Verify identity (identifier matches the key) and remember it for "code matches"
       if (!self && m.identity && !(await this.share.remember(m.account, m.identity))) continue
       const sign = m.identity?.signPublic ?? null
       members.push({
@@ -148,7 +148,7 @@ export class OrgService {
       }
     }
     const name = await this.nameOf(d.space, d.meta, orgMetaAad(d.id))
-    // Admins geben der Notfall-Identität Schlüssel – vorher muss sie hier als vom Besitzer signiert gelten
+    // Admins give the emergency identity keys – before that it must count here as signed by the owner
     let recoveryProblem: string | null = null
     if (d.hasRecovery && d.role !== 'member') recoveryProblem = await this.trustedRecovery(d).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)))
     return { ...this.summary(d, name), memberCount: d.members.length, members, teams, invites: d.invites.map((i) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.expiresAt })), policies: { ...d.policies, allowedHarnesses: normalizeAllowed(d.policies.allowedHarnesses), artifactConnectors: normalizeArtifactPolicy(d.policies.artifactConnectors) }, hasRecovery: d.hasRecovery, recoveryProblem, seats: d.seats, projects }
@@ -184,8 +184,8 @@ export class OrgService {
   }
 
   /**
-   * Sicherheitscode vor der Freigabe: gilt, wenn der Server es meldet ODER dieses Gerät es so kennt (Standard: ja).
-   * Ein Wert vom Server kann die Regel nur verschärfen, nie abschwächen.
+   * Security code before sharing: applies if the server reports it OR this device knows it that way (default: yes).
+   * A value from the server can only tighten the rule, never weaken it.
    */
   private requireCode(orgId: string, server: OrgPolicies): boolean {
     return server.requireSafetyCode || (this.localCodePolicy()[orgId] ?? true)
@@ -194,7 +194,7 @@ export class OrgService {
   async setPolicies(orgId: string, p: AppOrgPolicies): Promise<OrgDetail> {
     let allowedHarnesses: string[] | null = normalizeAllowed(p.allowedHarnesses)
     if (allowedHarnesses && allowedHarnesses.length === 0) throw new Error(t('At least one harness must stay allowed'))
-    // Kennungen, die diese App-Version nicht kennt (neuere Harnesses), bleiben erhalten statt still zu verschwinden
+    // Identifiers this app version does not know (newer harnesses) are kept instead of silently disappearing
     if (allowedHarnesses) {
       const raw = (await this.detailWire(orgId)).policies.allowedHarnesses ?? []
       const known = new Set<string>(HARNESS_IDS)
@@ -206,7 +206,7 @@ export class OrgService {
     try {
       await this.api().req('PATCH', `/v1/orgs/${encodeURIComponent(orgId)}`, { policies })
     } catch (e) {
-      // Server ohne die Stufe „ohne Nachfrage“ (älter als die App): verständlich melden statt seiner Fehlermeldung
+      // Server without the "without asking" level (older than the app): report understandably instead of its error message
       if (artifactConnectors.mode === 'auto' && e instanceof SyncHttpError && e.status === 400)
         throw new Error(t('The server doesn\'t support “Read and change without asking” yet – please choose it again after the next server update'))
       throw e
@@ -234,7 +234,7 @@ export class OrgService {
   async invites(): Promise<IncomingInvite[]> {
     if (this.engine.phase() !== 'ready') return []
     const list = await this.api().req<InviteWire[]>('GET', '/v1/invites')
-    // Name ist mit dem Schlüssel der Organisation verschlossen – den gibt es erst nach dem Annehmen
+    // The name is sealed with the organization's key – which is only available after accepting
     return list.map((i) => ({ id: i.id, orgName: null, role: i.role, invitedBy: i.invitedBy, expiresAt: i.expiresAt }))
   }
 
@@ -247,7 +247,7 @@ export class OrgService {
 
   async setRole(orgId: string, account: string, role: OrgRole): Promise<OrgDetail> {
     await this.api().req('PATCH', `/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(account)}`, { role })
-    // Rolle im Bereich der Organisation nachziehen (Admins brauchen dort admin, um Schlüssel zu wechseln)
+    // Update the role in the organization's space (admins need admin there to change keys)
     const d = await this.detailWire(orgId)
     const m = d.members.find((x) => x.account === account)
     const codeOk = !!m?.identity && (!this.requireCode(orgId, d.policies) || this.engine.verified()[account]?.signPublic === m.identity.signPublic)
@@ -258,7 +258,7 @@ export class OrgService {
     return this.get(orgId)
   }
 
-  /** Mitglied entfernen (der Server nimmt es aus allen Team- und Org-Bereichen); danach Schlüsselwechsel */
+  /** Remove a member (the server removes them from all team and org spaces); then key change */
   async removeMember(orgId: string, account: string): Promise<OrgDetail> {
     const d = await this.detailWire(orgId)
     await this.api().req('DELETE', `/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(account)}`)
@@ -272,8 +272,8 @@ export class OrgService {
   }
 
   /**
-   * Organisationen, denen ich beigetreten bin, deren Schlüssel aber noch fehlt. Freigeben kann ein Admin-Gerät –
-   * standardmäßig erst, wenn dort mein Sicherheitscode bestätigt ist (requireCode gilt am Admin-Gerät, auch lokal).
+   * Organizations I have joined but whose key is still missing. An admin device can share it –
+   * by default only once my security code is confirmed there (requireCode applies on the admin device, also locally).
    */
   async waiting(): Promise<PendingOrg[]> {
     if (this.engine.phase() !== 'ready') return []
@@ -296,7 +296,7 @@ export class OrgService {
     const d = await this.detailWire(orgId)
     if (d.role === 'owner' && d.members.filter((m) => m.role === 'owner').length <= 1) throw new Error(t('As the only owner, please make someone else an owner first'))
     await this.api().req('DELETE', `/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(me.account)}`)
-    // Projekte bleiben lokal als Kopie
+    // Projects stay locally as a copy
     for (const sid of [d.space, ...d.teams.map((t) => t.space)]) for (const r of this.engine.objectRowsIn(sid)) this.engine.forgetObject(r.object_id)
     await this.engine.refreshSpaces()
     this.emit()
@@ -313,7 +313,7 @@ export class OrgService {
     const meta = await sealJson(key, { name: n }, spaceMetaAad(id))
     await this.api().req('POST', `/v1/orgs/${encodeURIComponent(orgId)}/teams`, { space: { id, sealedKey, meta } })
     await this.share.adoptOwnSpace(id, key, sealedKey)
-    // Notfall-Zugang ist Mitglied aller Bereiche der Organisation
+    // Emergency access is a member of all of the organization's spaces
     await this.grantRecovery(orgId, [id]).catch((e) => console.warn('[orgs] Emergency access not added to the team:', e instanceof Error ? e.message : e))
     this.emit()
     return this.get(orgId)
@@ -345,7 +345,7 @@ export class OrgService {
     return this.get(orgId)
   }
 
-  /** Projekt in die Organisation (optional ein Team) verschieben; orgId null = zurück in den privaten Bereich */
+  /** Move a project into the organization (optionally a team); orgId null = back into the private space */
   async moveProject(projectId: string, orgId: string | null, teamId: string | null): Promise<ProjectShare> {
     let target: string
     if (orgId === null) target = await this.engine.privateSpaceId()
@@ -368,7 +368,7 @@ export class OrgService {
     return this.share.get(projectId)
   }
 
-  // ---------- Notfall-Zugang ----------
+  // ---------- Emergency access ----------
 
   async createRecovery(orgId: string): Promise<{ words: string[] }> {
     const d = await this.detailWire(orgId)
@@ -384,17 +384,17 @@ export class OrgService {
     this.recovery = null
   }
 
-  /** Nur während des Einrichtens (für ein Kit) */
+  /** Only during setup (for a kit) */
   recoveryWords(orgId: string): string[] | null {
     return this.recovery?.orgId === orgId ? this.recovery.words.split(' ') : null
   }
 
-  /** Teil `index` (0–2) der aufgeteilten Wörter, nur während des Einrichtens (für ein Kit) */
+  /** Part `index` (0–2) of the split words, only during setup (for a kit) */
   recoveryPart(orgId: string, index: number): RecoveryPart | null {
     return this.recovery?.orgId === orgId ? (this.recovery.parts?.[index] ?? null) : null
   }
 
-  /** Während des Einrichtens: die Wörter in 3 Teile aufteilen (2 genügen), z. B. für drei Admins */
+  /** During setup: split the words into 3 parts (2 suffice), e.g. for three admins */
   async splitRecovery(orgId: string): Promise<{ parts: RecoveryPart[] }> {
     const r = this.recovery
     if (!r || r.orgId !== orgId) throw new Error(t('Please create the emergency access again'))
@@ -402,7 +402,7 @@ export class OrgService {
     return { parts: r.parts }
   }
 
-  /** Kontrolle: ohne `part` gegen die 24 Wörter, sonst gegen die Wörter dieses Teils */
+  /** Check: without `part` against the 24 words, otherwise against the words of this part */
   async confirmRecovery(orgId: string, check: Record<number, string>, part?: number): Promise<OrgDetail> {
     const r = this.recovery
     if (!r || r.orgId !== orgId) throw new Error(t('Please create the emergency access again'))
@@ -412,16 +412,16 @@ export class OrgService {
     const id = await deriveIdentity(r.entropy)
     try {
       const pub = { id: await identityId(id.signPublic), boxPublic: b64(id.boxPublic), signPublic: b64(id.signPublic) }
-      // Mit der eigenen Identität signiert: andere Admin-Geräte prüfen damit, dass der Server keine fremde Identität unterschiebt
+      // Signed with the own identity: other admin devices use it to verify that the server does not slip in a foreign identity
       const me = await this.engine.me()
       const endorsement = await endorseRecovery(me.identity, orgId, pub)
       await this.api().req('PUT', `/v1/orgs/${encodeURIComponent(orgId)}/recovery`, { identity: pub, endorsement })
-      // Neu eingerichtet: die gerade abgeleitete Identität ersetzt eine früher hier gemerkte
+      // Newly set up: the just derived identity replaces one remembered here earlier
       this.share.replaceRecoveryIdentity(recoveryAccountOf(orgId), pub)
       const d = await this.detailWire(orgId)
       await this.grantRecovery(orgId, [d.space, ...d.teams.map((t) => t.space)], pub)
     } finally {
-      // Wörter und abgeleitete Schlüssel bleiben nirgends liegen – auch nicht, wenn ein Schritt scheitert
+      // Words and derived keys are not left lying around anywhere – not even if a step fails
       wipe(r.entropy, id.boxSecret, id.signSecret)
       this.recovery = null
     }
@@ -430,16 +430,16 @@ export class OrgService {
   }
 
   /**
-   * Aus mindestens 2 Teilen den Notfall-Zugang zusammensetzen und den Zugriff damit wieder übernehmen: Die Freigaben an
-   * die Notfall-Identität öffnen, die Bereichs-Schlüssel an das eigene Konto neu versiegeln und signiert eintragen.
-   * Gilt nur, wenn die abgeleitete Identität genau die hinterlegte ist (die Bibliothek prüft das Ergebnis selbst nicht).
-   * Der Server sieht dabei nur versiegelte Schlüssel und Signaturen.
+   * Assemble the emergency access from at least 2 parts and take back access with it: open the grants to
+   * the emergency identity, reseal the space keys to the own account and register them signed.
+   * Only valid if the derived identity is exactly the stored one (the library does not check the result itself).
+   * The server only sees sealed keys and signatures in the process.
    */
   async restoreRecovery(orgId: string, parts: { tag: number; words: string }[]): Promise<{ words: string[]; regained: { spaces: number; projects: number } }> {
     return this.restoreWith(orgId, () => combineRecovery(parts), t('The parts don\'t match this organization\'s emergency access – check other parts or code numbers'))
   }
 
-  /** Wie restoreRecovery, aber mit den 24 Notfall-Wörtern am Stück (Notfall-Zugang ohne Aufteilen verwahrt) */
+  /** Like restoreRecovery, but with the 24 emergency words in one piece (emergency access kept without splitting) */
   async restoreRecoveryWords(orgId: string, words: string): Promise<{ words: string[]; regained: { spaces: number; projects: number } }> {
     return this.restoreWith(
       orgId,
@@ -474,13 +474,13 @@ export class OrgService {
     }
   }
 
-  /** Zugriff mit der Notfall-Identität übernehmen (siehe restoreRecovery); liefert, wie viele Bereiche und Projekte wieder offen sind */
+  /** Take over access with the emergency identity (see restoreRecovery); returns how many spaces and projects are open again */
   private async regainAccess(d: OrgDetailWire, rec: Identity, recPub: PublicIdentityWire): Promise<{ spaces: number; projects: number }> {
     const me = await this.engine.me()
     const account = recoveryAccountOf(d.id)
     const path = `/v1/orgs/${encodeURIComponent(d.id)}/recovery`
     const proof = async () => {
-      // Zeitpunkt nach der Uhr des Servers: der Nachweis gilt nur 5 Minuten – eine falsch gehende Geräte-Uhr ließe ihn sonst scheitern
+      // Timestamp by the server's clock: the proof is only valid for 5 minutes – a wrong device clock would otherwise make it fail
       const at = Math.round(this.engine.serverNow())
       return { at, sig: await signRecoveryClaim(rec, d.id, me.account, at) }
     }
@@ -499,7 +499,7 @@ export class OrgService {
         continue
       }
       if (key.length !== 32) continue
-      // Schon vorhandener Schlüssel dieser Version bleibt: eine untergeschobene Freigabe darf ihn nie ersetzen
+      // An already existing key of this version stays: a slipped-in grant must never replace it
       if (this.engine.hasSpaceKey(s.space, s.keyVersion)) {
         wipe(key)
         kept.push(s.space)
@@ -512,7 +512,7 @@ export class OrgService {
     if (!grants.length && !kept.length) throw new Error(t('The emergency access couldn\'t open any space of the organization – the emergency identity doesn\'t have keys there yet'))
     if (grants.length) await this.api().req('POST', `${path}/claim`, { ...(await proof()), grants })
     for (const k of keys) this.engine.rememberSpaceKey(k.space, k.version, k.key)
-    // Selbst aus den Wörtern abgeleitet: ab jetzt auf diesem Gerät bekannt (Schlüsselwechsel, neue Teams)
+    // Derived ourselves from the words: from now on known on this device (key changes, new teams)
     this.share.replaceRecoveryIdentity(account, recPub)
     await this.engine.refreshSpaces()
     await this.engine.syncNow().catch((e) => console.warn('[orgs] Sync after emergency access:', e instanceof Error ? e.message : e))
@@ -524,9 +524,9 @@ export class OrgService {
   }
 
   /**
-   * Notfall-Identität, wie der Server sie meldet – nur wenn dieses Gerät ihr trauen kann: schon hier bekannt (selbst
-   * eingerichtet, aus den Wörtern abgeleitet oder früher geprüft) oder vom Besitzer signiert, dessen Schlüssel hier gilt
-   * (Sicherheitscode bestätigt, selbst Schlüssel gegeben oder als Aussteller der Org-Schlüssel festgehalten). Sonst Fehler.
+   * Emergency identity as the server reports it – only if this device can trust it: already known here (set up
+   * ourselves, derived from the words or verified earlier) or signed by the owner whose key is valid here
+   * (security code confirmed, gave keys ourselves or pinned as issuer of the org keys). Otherwise an error.
    */
   async trustedRecovery(d: OrgDetailWire): Promise<PublicIdentityWire> {
     const rec = d.recovery
@@ -535,7 +535,7 @@ export class OrgService {
     if ((await identityId(unb64(rec.identity.signPublic)).catch(() => '')) !== rec.identity.id) throw new Error(t(RECOVERY_BAD_SIG))
     const kn = this.share.knownKey(account)
     if (kn && kn.signPublic === rec.identity.signPublic && kn.boxPublic === rec.identity.boxPublic) return rec.identity
-    // Eine hier schon ersetzte Identität kommt nie zurück (alte Bestätigung des Besitzers aus einem Server-Stand von früher)
+    // An identity already replaced here never comes back (old owner confirmation from an earlier server state)
     if (this.share.recoveryRevoked(account).includes(rec.identity.signPublic)) throw new Error(t(RECOVERY_REVOKED))
     if (!rec.endorsement) throw new Error(t(RECOVERY_UNSIGNED))
     if (!(await verifyRecoveryEndorsement(rec.endorsement, d.id, rec.identity))) throw new Error(t(RECOVERY_BAD_SIG))
@@ -548,7 +548,7 @@ export class OrgService {
     return rec.identity
   }
 
-  /** Notfall-Identität als admin in Bereiche aufnehmen (Pseudo-Konto org-recovery:<org>) – nur eine geprüfte (trustedRecovery) */
+  /** Add the emergency identity as admin to spaces (pseudo account org-recovery:<org>) – only a verified one (trustedRecovery) */
   private async grantRecovery(orgId: string, spaces: string[], pub?: { id: string; boxPublic: string; signPublic: string }): Promise<void> {
     const account = recoveryAccountOf(orgId)
     let identity = pub
@@ -560,9 +560,9 @@ export class OrgService {
     for (const sid of spaces) if (canManage(this.engine.space(sid)?.role)) await this.share.grant(sid, account, 'admin', identity)
   }
 
-  // ---------- Wartung (Admin-Geräte) ----------
+  // ---------- Maintenance (admin devices) ----------
 
-  /** Wartenden Mitgliedern die Bereichs-Schlüssel geben (bei requireSafetyCode erst nach bestätigtem Code) */
+  /** Give waiting members the space keys (with requireSafetyCode only after a confirmed code) */
   async maintain(force = false): Promise<void> {
     if (this.engine.phase() !== 'ready') return
     if (!force && !this.dirty && Date.now() - this.lastMaintain < 60_000) return
@@ -575,7 +575,7 @@ export class OrgService {
       if (o.role === 'member' || !canManage(this.engine.space(o.space)?.role)) continue
       const d = await this.detailWire(o.id).catch(() => null)
       if (!d) continue
-      // Notfall-Identität prüfen und merken, damit Schlüsselwechsel sie einschließen können (Fehler zeigt die Oberfläche)
+      // Verify and remember the emergency identity so key changes can include it (the UI shows errors)
       if (d.hasRecovery) await this.trustedRecovery(d).catch(() => undefined)
       const verified = this.engine.verified()
       for (const m of d.members) {

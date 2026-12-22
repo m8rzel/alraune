@@ -1,4 +1,4 @@
-// Verweise auf Artefakte im Verlauf: Artefakt-Links aus Antworten und genannte Titel öffnen das Artefakt in der App.
+// References to artifacts in the history: artifact links from replies and mentioned titles open the artifact in the app.
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ARTIFACT_LINK_ID_RE, ARTIFACT_LINK_PREFIX, artifactLink } from '@shared/artifact-links'
 import { useOpenContent } from './contentTabs'
@@ -8,9 +8,9 @@ import { toast } from './toast'
 import { t } from '@shared/i18n'
 
 export interface ArtifactLinkApi {
-  /** Öffnet das Artefakt (rechts im Inhalts-Panel; aus einem anderen Projekt in der Bibliothek), optional ein Board. */
+  /** Opens the artifact (on the right in the content panel; from another project in the library), optionally a board. */
   open: (artifactId: string, boardId?: string | null) => void
-  /** Titel der Artefakte dieses Projekts – genannte Titel im Antworttext werden klickbar. */
+  /** Titles of this project's artifacts – mentioned titles in the reply text become clickable. */
   titles: { id: string; title: string }[]
 }
 
@@ -28,9 +28,9 @@ export function ArtifactLinkProvider({ projectArtifacts, children }: { projectAr
     () => ({
       open: (artifactId, boardId) => {
         const a = projectArtifacts.find((x) => x.id === artifactId)
-        // Nicht (mehr) in diesem Projekt → Bibliothek zeigt es, egal wo es jetzt liegt
+        // Not (or no longer) in this project → the library shows it, wherever it lives now
         if (a && openContent({ kind: 'artifact', artifactId, title: a.title, boardId: boardId ?? undefined, boardNonce: boardId ? Date.now() : undefined })) return
-        // Nur in die Bibliothek wechseln, wenn es das Artefakt noch gibt – sonst ruhig Bescheid geben
+        // Only switch to the library if the artifact still exists – otherwise just let the user know quietly
         void invoke('hub.artifacts.card', artifactId)
           .then((info) => (info ? store.openArtifact(artifactId) : toast.info(t('This artifact no longer exists.'))))
           .catch(() => toast.info(t('This artifact no longer exists.')))
@@ -42,22 +42,22 @@ export function ArtifactLinkProvider({ projectArtifacts, children }: { projectAr
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }
 
-// ---------- Titel im Text verlinken (remark) ----------
+// ---------- Link titles in the text (remark) ----------
 
 type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] }
-/** In diesen Knoten wird nichts verlinkt (Code, bestehende Links, Bilder). */
+/** Nothing gets linked inside these nodes (code, existing links, images). */
 const SKIP = new Set(['link', 'linkReference', 'inlineCode', 'code', 'image', 'imageReference', 'html', 'definition'])
 const MIN_TITLE = 4
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
- * remark-Plugin: Nennt der Text den Titel eines Artefakts, wird die erste Nennung je Titel ein Verweis.
- * Nur ganze Wörter, längere Titel zuerst (damit „Login neu“ vor „Login“ greift).
+ * remark plugin: if the text mentions the title of an artifact, the first mention per title becomes a reference.
+ * Whole words only, longer titles first (so that "Login neu" matches before "Login").
  */
 export function remarkArtifactTitles(options: { titles: { id: string; title: string; boardId?: string }[] }) {
-  // Board-Namen kommen nur aus verlinkten Designs (ab 4 Zeichen); Artefakt-Titel erst ab 8 Zeichen oder zwei Wörtern,
-  // damit allgemeine Titel wie „Konzept“ nicht jedes gleichlautende Wort klickbar machen
+  // Board names only come from linked designs (4+ characters); artifact titles only from 8 characters or two words,
+  // so that generic titles like "Konzept" don't make every word with the same spelling clickable
   const linkable = (t: { title: string; boardId?: string }) => {
     const x = t.title.trim()
     return t.boardId ? x.length >= MIN_TITLE : x.length >= 8 || (/\s/.test(x) && x.length >= MIN_TITLE)
@@ -67,7 +67,7 @@ export function remarkArtifactTitles(options: { titles: { id: string; title: str
     if (!titles.length) return
     const re = new RegExp(`(?<![\\p{L}\\p{N}])(${titles.map((t) => escapeRe(t.title.trim())).join('|')})(?![\\p{L}\\p{N}])`, 'u')
     const used = new Set<string>()
-    // Schon per Artefakt-Link verlinkte Artefakte nicht ein zweites Mal
+    // Artifacts already linked via an artifact link are not linked a second time
     const walkLinks = (n: MdNode) => {
       if (n.type === 'link' && n.url?.startsWith(ARTIFACT_LINK_PREFIX)) used.add(n.url.slice(ARTIFACT_LINK_PREFIX.length).split('?')[0])
       n.children?.forEach(walkLinks)
@@ -89,7 +89,7 @@ export function remarkArtifactTitles(options: { titles: { id: string; title: str
           const key = hit ? (hit.boardId ? `${hit.id}#${hit.boardId}` : hit.id) : ''
           if (!m || !hit || used.has(key)) {
             if (m && hit && used.has(key)) {
-              // schon verlinkt: Text bis hinter die Nennung übernehmen und weitersuchen
+              // already linked: take the text up to past the mention and keep searching
               out.push({ type: 'text', value: rest.slice(0, m.index + m[1].length) })
               rest = rest.slice(m.index + m[1].length)
               continue
@@ -110,8 +110,8 @@ export function remarkArtifactTitles(options: { titles: { id: string; title: str
 }
 
 /**
- * Boards der Designs, auf die ein Text verweist (Artefakt-Links): ihre Namen dürfen zum Board springen – nur wenn der
- * Name unter diesen Designs eindeutig ist und mindestens vier Zeichen hat („Login“ ja, „Bar“ nein).
+ * Boards of the designs a text refers to (artifact links): their names may jump to the board – only if the
+ * name is unique among these designs and has at least four characters ("Login" yes, "Bar" no).
  */
 export function useLinkedBoards(text: string, enabled: boolean): { id: string; title: string; boardId: string }[] {
   const ids = useMemo(() => {

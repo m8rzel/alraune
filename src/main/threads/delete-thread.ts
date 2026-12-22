@@ -1,11 +1,11 @@
-// Thread bzw. Chat endgültig löschen (Seitenleiste „···“ → Löschen, Thread-Menü).
+// Delete a thread or chat permanently (sidebar "···" → Delete, thread menu).
 //
-// Regeln: nur wenn der Thread nicht läuft und auf keinem anderen Gerät liegt; nur bei lokalen Projekten. Ein eigener
-// Git-Worktree wird nie still weggeworfen: Threads mit Worktree erst übernehmen oder verwerfen (Änderungen-Tab).
-// Weg sind danach: der Thread mit Nachrichten, Checkliste, Karten, Routing, Harness-Sitzungen (per ON DELETE CASCADE),
-// seine Ereignisse (Kosten) und Werkzeug-Bilder. Artefakte bleiben in der Bibliothek (thread_id wird NULL).
-// Der Chat-Ordner eines Chats ohne Projekt geht in den Papierkorb (wiederherstellbar), nicht per rm.
-// Der Abgleich löscht nichts auf anderen Geräten; deleted_threads verhindert nur, dass er den Thread hier neu anlegt.
+// Rules: only if the thread isn't running and isn't on another device; only for local projects. An own
+// git worktree is never silently thrown away: threads with a worktree must first be applied or discarded (Changes tab).
+// Gone afterwards: the thread with messages, checklist, cards, routing, harness sessions (via ON DELETE CASCADE),
+// its events (costs) and tool images. Artifacts stay in the library (thread_id becomes NULL).
+// The chat folder of a chat without a project goes to the trash (restorable), not via rm.
+// Sync deletes nothing on other devices; deleted_threads only prevents it from recreating the thread here.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { emitUi } from '../bus'
@@ -18,16 +18,16 @@ import { removeToolImages } from './tool-images'
 import { t as tr } from '@shared/i18n'
 
 export interface DeleteThreadOptions {
-  /** Ordner in den Papierkorb legen (Electron: shell.trashItem). Ohne bleibt der Chat-Ordner liegen. */
+  /** Move a folder to the trash (Electron: shell.trashItem). Without it, the chat folder stays. */
   trash?: (path: string) => Promise<void>
 }
 
 export interface DeleteThreadResult {
-  /** Chat-Ordner mit Dateien lag vor und ist jetzt im Papierkorb (leere Ordner zählen nicht) */
+  /** Chat folder with files existed and is now in the trash (empty folders don't count) */
   trashedFolder: string | null
 }
 
-/** Grund, warum der Thread gerade nicht gelöscht werden kann; null = löschbar. */
+/** Reason why the thread can't be deleted right now; null = deletable. */
 export function deleteBlocker(threadId: string): string | null {
   const repo = getRepo()
   const t = repo.getThread(threadId)
@@ -50,9 +50,9 @@ export async function deleteThread(threadId: string, opts: DeleteThreadOptions =
   const t = repo.getThread(threadId)!
   const projectId = t.projectId
 
-  // Alles in der Datenbank ohne Pause dazwischen: so kann zwischen Prüfung und Löschen kein Lauf starten
+  // Everything in the database without a pause in between: so no run can start between check and deletion
   repo.db.transaction(() => {
-    // events hat keinen Fremdschlüssel; der Rest folgt per ON DELETE CASCADE bzw. SET NULL (artifacts)
+    // events has no foreign key; the rest follows via ON DELETE CASCADE or SET NULL (artifacts)
     repo.db.prepare('DELETE FROM events WHERE thread_id = ?').run(threadId)
     repo.db.prepare('DELETE FROM threads WHERE id = ?').run(threadId)
     repo.db.prepare('INSERT OR REPLACE INTO deleted_threads (id, project_id, deleted_at) VALUES (?, ?, ?)').run(threadId, projectId, new Date().toISOString())

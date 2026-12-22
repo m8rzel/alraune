@@ -1,4 +1,4 @@
-// Projektweite Daten (Threads, Entscheidungen, Artefakte, Routing) einmal laden und teilen.
+// Load project-wide data (threads, decisions, artifacts, routing) once and share it.
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Artifact, Decision, Project, RoutingRule, RoutingSuggestion, Thread } from '@shared/types'
 import { onUiEvent, useApi } from '../../lib/api'
@@ -10,7 +10,7 @@ interface ProjectData {
   threadsMissing: boolean
   decisions: Decision[]
   artifacts: Artifact[]
-  /** true, sobald die Artefaktliste einmal geladen ist (sonst gilt ein fehlendes Artefakt nicht als gelöscht). */
+  /** true once the artifact list has been loaded once (otherwise a missing artifact doesn't count as deleted). */
   artifactsLoaded: boolean
   rules: RoutingRule[]
   suggestions: RoutingSuggestion[]
@@ -22,7 +22,7 @@ interface ProjectData {
 
 const Ctx = createContext<ProjectData | null>(null)
 
-// "Arbeitet gerade" je Projekt merken, auch wenn die Ansicht wechselt.
+// Remember "currently working" per project, even when the view changes.
 const busyMap = new Map<string, boolean>()
 onUiEvent((e) => {
   if (e.type === 'coordinator.busy') busyMap.set(e.projectId, e.busy)
@@ -32,7 +32,7 @@ export function ProjectDataProvider({ project, children }: { project: Project; c
   const pid = project.id
   const threads = useApi('threads.list', [pid], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || (e.type === 'message.created' && e.message.kind === 'thread_card')) && e.projectId === pid)
   const decisions = useApi('decisions.list', [pid], (e) => e.type === 'decision.updated' && e.projectId === pid)
-  // project.updated kommt u. a. nach dem Löschen eines Artefakts und nach dem Verschieben eines Threads
+  // project.updated comes, among others, after deleting an artifact and after moving a thread
   const artifacts = useApi('artifacts.list', [pid], (e) => (e.type === 'message.created' && e.projectId === pid && e.message.kind === 'artifact') || (e.type === 'project.updated' && e.projectId === pid))
   const rules = useApi('routing.rules', [pid], (e) => e.type === 'routing.updated')
   const suggestions = useApi('routing.suggestions', [pid], (e) => e.type === 'routing.updated')

@@ -1,6 +1,6 @@
-// Abspielen eines Designs (Prototyp): das Protokoll setzt dieses Skript bei ?ls-play=1 in Board-Seiten ein.
-// Klicks auf Links zu anderen Boards (boards/<id>.html, <id>.html oder #board-<id>) gehen nicht in den Rahmen,
-// sondern per postMessage an die Oberfläche, die dann das Board wechselt. Sonst ändert es nichts an der Seite.
+// Playing a design (prototype): the protocol inserts this script into board pages at ?ls-play=1.
+// Clicks on links to other boards (boards/<id>.html, <id>.html or #board-<id>) do not go into the frame
+// but via postMessage to the UI, which then switches the board. Otherwise it changes nothing on the page.
 import { EDITOR_MARK } from './design-editor'
 
 const SCRIPT = String.raw`(function () {
@@ -27,13 +27,13 @@ const SCRIPT = String.raw`(function () {
     ev.preventDefault()
     window.parent.postMessage({ __ls: 1, type: 'play-go', board: id }, '*')
   }, true)
-  // Esc gehört immer dem Abspieler (beendet ihn); Pfeiltasten nur, solange kein Eingabefeld den Fokus hat
+  // Esc always belongs to the player (ends it); arrow keys only while no input field has focus
   document.addEventListener('keydown', function (ev) {
     var t = ev.target
     if (ev.key !== 'Escape' && t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
     if (['Escape', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].indexOf(ev.key) < 0) return
     window.parent.postMessage({ __ls: 1, type: 'play-key', key: ev.key }, '*')
-  }, true) // Erfassungsphase: auch wenn die Seite die Taste selbst abfängt
+  }, true) // capture phase: even if the page catches the key itself
 })()`
 
 export function withPlayLinks(html: string): string {
@@ -42,7 +42,7 @@ export function withPlayLinks(html: string): string {
   return i < 0 ? html + tag : html.slice(0, i) + tag + html.slice(i)
 }
 
-/** Board-Datei eines Designs, auch einer älteren Version (/@v<n>/boards/<id>.html). */
+/** Board file of a design, also of an older version (/@v<n>/boards/<id>.html). */
 export function isBoardPath(pathname: string): boolean {
   return /^(\/@v\d+)?\/boards\/[a-z0-9][a-z0-9-]*\.html$/.test(pathname)
 }

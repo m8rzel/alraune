@@ -1,5 +1,5 @@
-// OIDC-Anmeldung gegen einen Fake-Anbieter im Test: eigener HTTP-Server mit Discovery, JWKS, Autorisierung und
-// Token-Endpunkt; id_token selbst signiert (RS256 über node:crypto). Der „Browser“ ist hier inject + fetch ohne Folgen.
+// OIDC sign-in against a fake provider in the test: own HTTP server with discovery, JWKS, authorization and
+// token endpoint; id_token self-signed (RS256 via node:crypto). The "browser" here is inject + fetch without redirects.
 import { createHash, createSign, generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -15,13 +15,13 @@ const PUBLIC_URL = 'http://sync.test'
 
 interface Idp {
   url: string
-  /** Ansprüche für das nächste id_token (überschreibt Standardwerte) */
+  /** Claims for the next id_token (overrides default values) */
   claims: Record<string, unknown>
-  /** Kopf für das nächste id_token */
+  /** Header for the next id_token */
   header: Record<string, unknown>
-  /** mit diesem Schlüssel signieren statt dem veröffentlichten */
+  /** sign with this key instead of the published one */
   signWith: KeyObject | null
-  /** Unterschrift kaputt machen */
+  /** break the signature */
   tamper: boolean
   requests: string[]
   close(): Promise<void>
@@ -48,7 +48,7 @@ async function fakeIdp(now: () => number): Promise<Idp> {
       })
     if (u.pathname === '/jwks') return json(200, { keys: [jwk] })
     if (u.pathname === '/authorize') {
-      // „Benutzer meldet sich an“ – sofort zurück mit Code
+      // "user signs in" – immediately back with a code
       const p = u.searchParams
       if (p.get('response_type') !== 'code' || p.get('client_id') !== CLIENT_ID || p.get('code_challenge_method') !== 'S256') return json(400, { error: 'invalid_request' })
       const code = randomBytes(16).toString('hex')
@@ -88,7 +88,7 @@ interface Browser {
   cookie: string | null
 }
 
-/** App startet, Browser läuft durch bis zur Bestätigungsseite */
+/** App starts, browser runs through up to the confirmation page */
 async function throughProvider(h: Harness, idp: Idp, email = 'ada@firma.de') {
   const begin = await h.app.inject({ method: 'POST', url: '/v1/auth/oidc/begin' })
   expect(begin.statusCode).toBe(200)
@@ -133,13 +133,13 @@ async function confirm(h: Harness, html: string, cookie: string | null, code: st
   })
 }
 
-/** ein anderer Code im selben Alphabet */
+/** a different code in the same alphabet */
 const otherCode = (c: string): string => c.replace(/^./, (x) => (x === 'A' ? 'B' : 'A'))
 
 const poll = (h: Harness, p: string) => h.app.inject({ method: 'POST', url: '/v1/auth/oidc/poll', payload: { poll: p } })
 const cancel = (h: Harness, p: unknown) => h.app.inject({ method: 'POST', url: '/v1/auth/oidc/cancel', payload: { poll: p } })
 
-describe('OIDC-Anmeldung', () => {
+describe('OIDC sign-in', () => {
   let h: Harness
   let idp: Idp
   const clock = { t: Date.parse('2026-12-18T10:00:00Z') }
@@ -163,23 +163,23 @@ describe('OIDC-Anmeldung', () => {
   })
   afterEach(async () => h.close())
 
-  it('/v1/info meldet oidc', async () => {
+  it('/v1/info reports oidc', async () => {
     expect((await h.app.inject({ method: 'GET', url: '/v1/info' })).json().auth).toEqual(['email', 'oidc'])
   })
 
-  it('ganzer Ablauf: Code aus der App im Browser eintippen, Abholen per Einmal-Code, Sitzung wie nach dem E-Mail-Code', async () => {
+  it('whole flow: type the code from the app in the browser, fetch via one-time code, session as after the email code', async () => {
     const r = await throughProvider(h, idp)
     expect((await poll(h, r.poll)).json()).toEqual({ status: 'pending' })
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     expect(cb.statusCode).toBe(200)
     expect(cb.headers['x-frame-options']).toBe('DENY')
-    // die Seite verrät den Code nicht – die Person muss ihn aus der eigenen App abtippen
+    // the page does not reveal the code – the person must type it from their own app
     expect(cb.body).not.toContain(r.userCode)
     expect(cb.body).not.toContain(r.userCode.replace('-', ''))
     expect(cb.body).toContain('name="code"')
-    expect(cb.body).toContain('action="confirm"') // relativ: /v1/auth/oidc/confirm, auch hinter einem Pfad-Präfix
+    expect(cb.body).toContain('action="confirm"') // relative: /v1/auth/oidc/confirm, also behind a path prefix
     expect(cb.body).toContain('ada@firma.de')
-    // vor der Eingabe keine Sitzung
+    // no session before the input
     expect((await poll(h, r.poll)).json()).toEqual({ status: 'pending' })
     const ok = await confirm(h, cb.body, r.browser.cookie, r.userCode)
     expect(ok.statusCode).toBe(200)
@@ -189,17 +189,17 @@ describe('OIDC-Anmeldung', () => {
     const s = done.json()
     expect(s.status).toBe('done')
     expect(s.account.email).toBe('ada@firma.de')
-    // die Sitzung taugt wie jede andere
+    // the session works like any other
     const me = await h.app.inject({ method: 'GET', url: '/v1/me', headers: { authorization: `Bearer ${s.token}` } })
     expect(me.statusCode).toBe(200)
     expect(me.json().email).toBe('ada@firma.de')
-    // Einmal-Code verbraucht
+    // one-time code used up
     expect((await poll(h, r.poll)).statusCode).toBe(401)
-    // Callback nicht wiederholbar
+    // callback not repeatable
     expect((await callback(h, r.callbackPath, r.browser.cookie)).statusCode).toBe(400)
   })
 
-  it('gleiche E-Mail = dasselbe Konto wie beim E-Mail-Code', async () => {
+  it('same email = the same account as with the email code', async () => {
     const viaMail = await login(h, 'bob@firma.de')
     const r = await throughProvider(h, idp, 'bob@firma.de')
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
@@ -209,7 +209,7 @@ describe('OIDC-Anmeldung', () => {
     expect((await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer({ ...viaMail, token: s.token }) })).statusCode).toBe(200)
   })
 
-  it('Rücksprung in fremdem Browser (ohne Cookie) wird abgelehnt und beendet den Vorgang', async () => {
+  it('redirect in a foreign browser (without cookie) is rejected and ends the flow', async () => {
     const r = await throughProvider(h, idp)
     expect((await callback(h, r.callbackPath, null)).statusCode).toBe(400)
     const p = await poll(h, r.poll)
@@ -217,7 +217,7 @@ describe('OIDC-Anmeldung', () => {
     expect(p.json().error).toMatch(/different browser/)
   })
 
-  it('Bestätigen ohne Cookie oder mit falschem Bestätigungswert klappt nicht; Abbrechen beendet', async () => {
+  it('confirming without cookie or with a wrong confirmation value fails; cancel ends', async () => {
     const r = await throughProvider(h, idp)
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     expect((await confirm(h, cb.body, null, r.userCode)).statusCode).toBe(400)
@@ -230,8 +230,8 @@ describe('OIDC-Anmeldung', () => {
     expect(p.json().error).toMatch(/canceled/)
   })
 
-  it('untergeschobener Link: nur „App anmelden“ klicken (ohne Code) gibt nichts frei', async () => {
-    // Angreifer startet in SEINER App und schickt den Link; das Opfer meldet sich beim Anbieter an und klickt
+  it('slipped-in link: just clicking "Sign in app" (without code) unlocks nothing', async () => {
+    // attacker starts in HIS app and sends the link; the victim signs in at the provider and clicks
     const attacker = await throughProvider(h, idp, 'opfer@firma.de')
     const cb = await callback(h, attacker.callbackPath, attacker.browser.cookie)
     const click = await confirm(h, cb.body, attacker.browser.cookie, null)
@@ -241,7 +241,7 @@ describe('OIDC-Anmeldung', () => {
     expect(await h.store.findAccountByEmail('opfer@firma.de')).toBeNull()
   })
 
-  it('falscher Code: begrenzte Versuche, danach ist der Vorgang beendet', async () => {
+  it('wrong code: limited attempts, then the flow is ended', async () => {
     const r = await throughProvider(h, idp)
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     for (let i = 1; i < OIDC_MAX_CODE_ATTEMPTS; i++) {
@@ -253,14 +253,14 @@ describe('OIDC-Anmeldung', () => {
     const last = await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))
     expect(last.statusCode).toBe(400)
     expect(last.body).toMatch(/too many times/)
-    // auch der richtige Code hilft jetzt nicht mehr
+    // even the correct code does not help anymore now
     expect((await confirm(h, cb.body, r.browser.cookie, r.userCode)).statusCode).toBe(400)
     const p = await poll(h, r.poll)
     expect(p.statusCode).toBe(401)
     expect(p.json().error).toMatch(/too many times/)
   })
 
-  it('Code-Eingabe ist unempfindlich gegen Klein­schreibung, Leerzeichen und fehlenden Bindestrich', async () => {
+  it('code entry is insensitive to lowercase, spaces and a missing hyphen', async () => {
     const r = await throughProvider(h, idp)
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     const typed = ` ${r.userCode.replace('-', ' ').toLowerCase()} `
@@ -268,7 +268,7 @@ describe('OIDC-Anmeldung', () => {
     expect((await poll(h, r.poll)).json().status).toBe('done')
   })
 
-  it('Code abgelaufen: Eingabe nach Ablauf scheitert', async () => {
+  it('code expired: input after expiry fails', async () => {
     const r = await throughProvider(h, idp)
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     h.clock.t += OIDC_FLOW_TTL_MS + 1
@@ -276,7 +276,7 @@ describe('OIDC-Anmeldung', () => {
     expect((await poll(h, r.poll)).statusCode).toBe(401)
   })
 
-  it('Startlink nur einmal nutzbar', async () => {
+  it('start link usable only once', async () => {
     const r = await throughProvider(h, idp)
     const again = await h.app.inject({ method: 'GET', url: r.url.slice(PUBLIC_URL.length) })
     expect(again.statusCode).toBe(400)
@@ -298,7 +298,7 @@ describe('OIDC-Anmeldung', () => {
     ['ohne E-Mail', () => void (idp.claims = { email: undefined }), /does not provide an email/],
   ]
   for (const [name, setup, msg] of rejected) {
-    it(`abgelehnt: ${name}`, async () => {
+    it(`rejected: ${name}`, async () => {
       setup()
       const r = await throughProvider(h, idp)
       const cb = await callback(h, r.callbackPath, r.browser.cookie)
@@ -310,7 +310,7 @@ describe('OIDC-Anmeldung', () => {
     })
   }
 
-  it('Domain nicht erlaubt', async () => {
+  it('domain not allowed', async () => {
     const r = await throughProvider(h, idp, 'eve@andere.de')
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     expect(cb.statusCode).toBe(400)
@@ -318,21 +318,21 @@ describe('OIDC-Anmeldung', () => {
     expect(await h.store.findAccountByEmail('eve@andere.de')).toBeNull()
   })
 
-  it('Vorgang verfällt', async () => {
+  it('flow expires', async () => {
     const r = await throughProvider(h, idp)
     h.clock.t += OIDC_FLOW_TTL_MS + 1
     expect((await callback(h, r.callbackPath, r.browser.cookie)).statusCode).toBe(400)
     expect((await poll(h, r.poll)).statusCode).toBe(401)
   })
 
-  it('ungültige Abholcodes', async () => {
+  it('invalid poll codes', async () => {
     expect((await poll(h, 'kurz')).statusCode).toBe(400)
     expect((await poll(h, randomBytes(32).toString('base64url'))).statusCode).toBe(401)
   })
 })
 
-describe('OIDC aus', () => {
-  it('ohne OIDC_ISSUER: info nur email, Routen fehlen', async () => {
+describe('OIDC off', () => {
+  it('without OIDC_ISSUER: info only email, routes missing', async () => {
     const h = await harness('sqlite')
     try {
       expect((await h.app.inject({ method: 'GET', url: '/v1/info' })).json().auth).toEqual(['email'])
@@ -343,17 +343,17 @@ describe('OIDC aus', () => {
   })
 })
 
-describe('OIDC-Konfiguration', () => {
-  it('OIDC_TRUST_UNVERIFIED_EMAIL nur zusammen mit OIDC_ALLOWED_DOMAINS', () => {
+describe('OIDC configuration', () => {
+  it('OIDC_TRUST_UNVERIFIED_EMAIL only together with OIDC_ALLOWED_DOMAINS', () => {
     const base = { OIDC_ISSUER: 'https://idp.example', OIDC_CLIENT_ID: 'c', OIDC_TRUST_UNVERIFIED_EMAIL: 'true' }
     expect(() => parseOidcConfig(base, 'https://s')).toThrow(/OIDC_ALLOWED_DOMAINS/)
     expect(() => parseOidcConfig({ ...base, OIDC_ALLOWED_DOMAINS: ' , ' }, 'https://s')).toThrow(/OIDC_ALLOWED_DOMAINS/)
     expect(parseOidcConfig({ ...base, OIDC_ALLOWED_DOMAINS: 'firma.de' }, 'https://s')).toMatchObject({ trustUnverifiedEmail: true, allowedDomains: ['firma.de'] })
-    // der Serverstart bricht mit dieser Meldung ab (loadConfig wirft)
+    // the server start aborts with this message (loadConfig throws)
     expect(() => loadConfig({ ...base, PUBLIC_URL: 'https://s.example' })).toThrow(/OIDC_TRUST_UNVERIFIED_EMAIL=true requires OIDC_ALLOWED_DOMAINS/)
   })
 
-  it('verlangt https, Client-ID und PUBLIC_URL', () => {
+  it('requires https, client ID and PUBLIC_URL', () => {
     expect(() => parseOidcConfig({ OIDC_ISSUER: 'http://idp.example', OIDC_CLIENT_ID: 'c' }, 'https://s')).toThrow(/https/)
     expect(() => parseOidcConfig({ OIDC_ISSUER: 'https://idp.example' }, 'https://s')).toThrow(/OIDC_CLIENT_ID/)
     expect(() => parseOidcConfig({ OIDC_ISSUER: 'https://idp.example', OIDC_CLIENT_ID: 'c' }, null)).toThrow(/PUBLIC_URL/)
@@ -368,8 +368,8 @@ describe('OIDC-Konfiguration', () => {
   })
 })
 
-// Laufende Anmeldungen liegen in der Datenbank: ein Neustart (neue App-Instanz auf derselben Datenbank) mitten im
-// Ablauf verliert nichts; Abgelaufenes räumt cleanup() weg.
+// Pending sign-ins live in the database: a restart (new app instance on the same database) in the middle of the
+// flow loses nothing; cleanup() clears away expired ones.
 function restartSuite(kind: 'sqlite' | 'postgres') {
   let h: Harness
   let idp: Idp
@@ -387,7 +387,7 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     h.app = await buildApp({ config: h.config, store: h.store, mailer: h.mailer, now: () => h.clock.t })
   }
 
-  it('Neustart zwischen jedem Schritt verliert nichts', async () => {
+  it('restart between every step loses nothing', async () => {
     const r = await throughProvider(h, idp)
     await restart()
     expect((await poll(h, r.poll)).json()).toEqual({ status: 'pending' })
@@ -395,7 +395,7 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     expect(cb.statusCode).toBe(200)
     await restart()
-    // falscher Versuch zählt auch über den Neustart hinweg
+    // a wrong attempt also counts across the restart
     expect((await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))).statusCode).toBe(400)
     await restart()
     expect((await confirm(h, cb.body, r.browser.cookie, r.userCode)).statusCode).toBe(200)
@@ -406,7 +406,7 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     expect((await poll(h, r.poll)).statusCode).toBe(401)
   })
 
-  it('Fehlversuche überdauern den Neustart', async () => {
+  it('failed attempts survive the restart', async () => {
     const r = await throughProvider(h, idp)
     const cb = await callback(h, r.callbackPath, r.browser.cookie)
     for (let i = 0; i < OIDC_MAX_CODE_ATTEMPTS - 1; i++) await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))
@@ -415,8 +415,8 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     expect((await poll(h, r.poll)).statusCode).toBe(401)
   })
 
-  it('Abbrechen aus der App: Vorgang ist weg – Startlink, Rücksprung, Bestätigen und Abholen führen ins Leere', async () => {
-    // a) vor dem Öffnen des Startlinks
+  it('cancel from the app: the flow is gone – start link, redirect, confirm and poll lead nowhere', async () => {
+    // a) before opening the start link
     const b = (await h.app.inject({ method: 'POST', url: '/v1/auth/oidc/begin' })).json() as { url: string; poll: string }
     expect(await h.store.countOidcFlows(h.clock.t)).toBe(1)
     const c = await cancel(h, b.poll)
@@ -428,14 +428,14 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     expect(start.body).toMatch(/expired or is unknown/)
     expect((await poll(h, b.poll)).statusCode).toBe(401)
 
-    // b) Browser war schon beim Anbieter: Rücksprung danach gibt keine Bestätigungsseite mehr
+    // b) browser was already at the provider: the redirect afterwards no longer gives a confirmation page
     const r = await throughProvider(h, idp)
     await restart()
     expect((await cancel(h, r.poll)).statusCode).toBe(200)
     expect((await callback(h, r.callbackPath, r.browser.cookie)).statusCode).toBe(400)
     expect((await poll(h, r.poll)).statusCode).toBe(401)
 
-    // c) Bestätigungsseite offen, dann abgebrochen: Eintippen des richtigen Codes gibt nichts frei
+    // c) confirmation page open, then canceled: typing the correct code unlocks nothing
     const r2 = await throughProvider(h, idp, 'eve@firma.de')
     const cb = await callback(h, r2.callbackPath, r2.browser.cookie)
     expect(cb.statusCode).toBe(200)
@@ -444,14 +444,14 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     expect((await poll(h, r2.poll)).statusCode).toBe(401)
     expect(await h.store.findAccountByEmail('eve@firma.de')).toBeNull()
 
-    // unbekannt oder doppelt: gleiche Antwort; kaputte Werte: 400
+    // unknown or duplicate: same response; broken values: 400
     expect((await cancel(h, r2.poll)).json()).toEqual({ ok: true })
     expect((await cancel(h, randomBytes(32).toString('base64url'))).json()).toEqual({ ok: true })
     expect((await cancel(h, 'kurz')).statusCode).toBe(400)
     expect((await cancel(h, 42)).statusCode).toBe(400)
   })
 
-  it('Abbrechen trifft nur den eigenen Vorgang', async () => {
+  it('cancel only affects the own flow', async () => {
     const mine = (await h.app.inject({ method: 'POST', url: '/v1/auth/oidc/begin' })).json() as { poll: string }
     const other = await throughProvider(h, idp)
     await cancel(h, mine.poll)
@@ -461,16 +461,16 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     expect((await poll(h, other.poll)).json().status).toBe('done')
   })
 
-  it('Abgelaufene Vorgänge räumt cleanup() aus der Datenbank', async () => {
+  it('cleanup() clears expired flows from the database', async () => {
     const r = await throughProvider(h, idp)
     expect(await h.store.countOidcFlows(h.clock.t)).toBe(1)
     h.clock.t += OIDC_FLOW_TTL_MS + 1
     await h.store.cleanup(h.clock.t)
-    // auch mit der alten Uhr nicht mehr da: die Zeile ist gelöscht, nicht nur abgelaufen
+    // not there anymore even with the old clock: the row is deleted, not just expired
     expect(await h.store.countOidcFlows(0)).toBe(0)
     expect((await poll(h, r.poll)).statusCode).toBe(401)
   })
 }
 
-describe('OIDC-Vorgänge dauerhaft (SQLite)', () => restartSuite('sqlite'))
-describe.skipIf(!PG_URL)('OIDC-Vorgänge dauerhaft (Postgres)', () => restartSuite('postgres'))
+describe('OIDC flows persistent (SQLite)', () => restartSuite('sqlite'))
+describe.skipIf(!PG_URL)('OIDC flows persistent (Postgres)', () => restartSuite('postgres'))

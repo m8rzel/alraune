@@ -1,5 +1,5 @@
-// Miniaturen der Artefakte (data-URL vom Mac) sparsam laden: ein Cache je Mac, Artefakt und Version,
-// laufende Anfragen werden geteilt, höchstens drei gleichzeitig.
+// Load artifact thumbnails (data URL from the Mac) sparingly: one cache per Mac, artifact and version,
+// running requests are shared, at most three at the same time.
 import { useEffect, useState } from 'react'
 import { useRemote } from '@/state/remote'
 
@@ -25,7 +25,7 @@ function slot<T>(fn: () => Promise<T>): Promise<T> {
   })
 }
 
-/** data-URL der Miniatur oder null (keine bzw. noch nicht geladen). */
+/** Data URL of the thumbnail or null (none, or not loaded yet). */
 export function useArtifactThumb(macId: string | undefined, artifactId: string | undefined, version: number | undefined): string | null {
   const { conn } = useRemote()
   const transport = conn(macId)?.transport
@@ -40,7 +40,7 @@ export function useArtifactThumb(macId: string | undefined, artifactId: string |
       p = slot(() => transport.call('hub.artifacts.thumbnail', artifactId, version))
         .then(
           (uri) => {
-            // Nur echte Antworten merken; nach einem Netzfehler beim nächsten Anzeigen erneut versuchen
+            // Only remember real answers; after a network error try again the next time it is shown
             const ok = typeof uri === 'string' && uri.startsWith('data:image') ? uri : null
             cache.set(key, ok)
             return ok

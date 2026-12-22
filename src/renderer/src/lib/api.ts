@@ -1,4 +1,4 @@
-// Dünne Schicht über window.leitstand: typisierte Aufrufe, freundliche Fehler, ein zentraler Event-Verteiler.
+// Thin layer over window.leitstand: typed calls, friendly errors, one central event dispatcher.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiArgs, ApiChannel, ApiResult, PtyDataEvent } from '@shared/ipc'
 import type { UiEvent } from '@shared/types'
@@ -8,11 +8,11 @@ import { t } from '@shared/i18n'
 
 const bridge = typeof window !== 'undefined' ? window.leitstand : undefined
 
-/** Fehler aus dem Hauptprozess in einen kurzen deutschen Satz übersetzen. */
+/** Translate an error from the main process into a short sentence. */
 export function friendlyError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
   if (/No handler registered/i.test(raw)) return t('This feature is not available yet.')
-  // Electron hängt "Error invoking remote method 'x': Error: …" davor
+  // Electron prepends "Error invoking remote method 'x': Error: …"
   const m = raw.match(/Error invoking remote method '[^']+': (?:\w*Error: )?(.*)$/s)
   return (m ? m[1] : raw).trim() || t('Unknown error')
 }
@@ -26,7 +26,7 @@ export function invoke<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): P
   return bridge.invoke(channel, ...args)
 }
 
-/** Aufruf für Aktionen: Fehler werden als Toast gezeigt, Ergebnis ist undefined bei Fehler. */
+/** Call for actions: errors are shown as a toast, result is undefined on error. */
 export async function act<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): Promise<ApiResult<K> | undefined> {
   try {
     return await invoke(channel, ...args)
@@ -36,7 +36,7 @@ export async function act<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>)
   }
 }
 
-// ---- Event-Verteiler: genau ein Abo an der Brücke, beliebig viele Hörer ----
+// ---- Event dispatcher: exactly one subscription on the bridge, any number of listeners ----
 type Listener = (e: UiEvent) => void
 const listeners = new Set<Listener>()
 let unsub: (() => void) | null = null
@@ -74,8 +74,8 @@ export interface ApiState<T> {
 }
 
 /**
- * Lädt Daten über einen Kanal und lädt neu, wenn ein passendes UiEvent kommt.
- * args = null überspringt das Laden.
+ * Loads data over a channel and reloads when a matching UiEvent arrives.
+ * args = null skips loading.
  */
 export function useApi<K extends ApiChannel>(
   channel: K,
@@ -134,7 +134,7 @@ export function useApi<K extends ApiChannel>(
   return { data, error, missing, loading, reload: load }
 }
 
-/** Wie act, aber mit true/false für Aufrufe ohne Rückgabewert. */
+/** Like act, but with true/false for calls without a return value. */
 export async function run<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): Promise<boolean> {
   try {
     await invoke(channel, ...args)
@@ -145,7 +145,7 @@ export async function run<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>)
   }
 }
 
-/** Pfad einer gezogenen Datei; leer ohne Pfad (Zwischenablage) oder ohne Brücke. */
+/** Path of a dragged file; empty without a path (clipboard) or without a bridge. */
 export function pathForFile(file: File): string {
   return bridge?.pathForFile?.(file) ?? ''
 }

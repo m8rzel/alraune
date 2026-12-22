@@ -1,6 +1,6 @@
-// Organisationen (Phase 4), Vertrag: packages/protocol/src/wire-share.ts. Eine Organisation hat einen eigenen Bereich
-// (kind 'org') und beliebige Team-Bereiche (kind 'team', spaces.org_id). Schlüssel verteilen Admin-Geräte über
-// POST /v1/spaces/:space/members; der Server führt nur Mitgliedschaften, Rollen, Einladungen und Richtlinien.
+// Organizations (phase 4), contract: packages/protocol/src/wire-share.ts. An organization has its own space
+// (kind 'org') and any number of team spaces (kind 'team', spaces.org_id). Admin devices distribute keys via
+// POST /v1/spaces/:space/members; the server only keeps memberships, roles, invitations and policies.
 import { randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import {
@@ -77,7 +77,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     policies: policiesOf(o.policies),
   })
 
-  /** Organisation samt eigener Rolle; Nicht-Mitglieder erfahren nicht, ob es sie gibt */
+  /** Organization including own role; non-members do not learn whether it exists */
   async function orgOf(orgId: string, accountId: string): Promise<{ org: OrgRow; role: OrgRole }> {
     const [org, role] = await Promise.all([store.getOrg(orgId), store.getOrgRole(orgId, accountId)])
     if (!org || !role) throw notFound('Organization not found')
@@ -89,7 +89,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   async function orgAccounts(orgId: string): Promise<string[]> {
     return (await store.listOrgMembers(orgId)).map((m) => m.account_id)
   }
-  /** Notfall-Identität samt Signatur des Besitzers, wie gespeichert (geprüft wird in der App) */
+  /** Emergency identity including the owner's signature, as stored (verified in the app) */
   async function recoveryWire(org: OrgRow): Promise<OrgRecoveryWire | null> {
     if (!org.recovery_account) return null
     const a = await store.getAccount(org.recovery_account)
@@ -107,7 +107,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     return v
   }
 
-  // ---------- Organisationen ----------
+  // ---------- Organizations ----------
   app.post('/v1/orgs', auth, async (req, reply) => {
     const c = rc.ctx(req)
     const b = bodyOf(req)
@@ -187,7 +187,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     return orgWire((await store.getOrg(org.id))!, role)
   })
 
-  // ---------- Einladungen ----------
+  // ---------- Invitations ----------
   app.post<{ Params: { org: string } }>('/v1/orgs/:org/invites', auth, async (req, reply) => {
     const c = rc.ctx(req)
     const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
@@ -201,8 +201,8 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     const existing = await store.findAccountByEmail(email)
     if (existing && (await store.getOrgRole(org.id, existing.id))) throw conflict('This person is already a member of the organization')
     if ((await store.listOrgInvites(org.id, now())).some((i) => i.email === email)) throw conflict('There is already a pending invitation for this address')
-    // je Organisation und Zieladresse (erst nach den Prüfungen gezählt): keine Mail-Flut, und keine fremde Organisation
-    // kann das Kontingent einer Adresse für alle anderen aufbrauchen
+    // per organization and target address (counted only after the checks): no mail flood, and no foreign organization
+    // can use up the quota of an address for everyone else
     rc.rate(`invite-addr:${org.id}:${email}`, INVITE_ADDR_MAX, INVITE_ADDR_WINDOW_MS)
     await rc.limits?.check(c.accountId, 'seats', org.id)
     const t = now()
@@ -227,7 +227,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     const inv = await store.getInvite(id(req.params.id, 'invitation ID'))
     const me = await store.getAccount(c.accountId)
     const role = await store.getOrgRole(orgId, c.accountId)
-    // zurückziehen (admin+) oder ablehnen (die eingeladene Person selbst)
+    // withdraw (admin+) or decline (the invited person themselves)
     const allowed = inv && inv.org_id === orgId && ((role && ORG_RANK[role] >= ORG_RANK.admin) || inv.email === me?.email)
     if (!inv || !allowed) throw notFound('Invitation not found')
     await store.deleteInvite(inv.id)
@@ -249,13 +249,13 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     if (!me.identity_id) throw conflict('Set up the account identity first')
     if (!(await store.getOrgRole(inv.org_id, c.accountId))) await rc.limits?.check(c.accountId, 'seats', inv.org_id)
     if (!(await store.acceptInvite(inv.id, c.accountId, now()))) throw notFound('Invitation not found or expired')
-    // Admin-Geräte geben dem neuen Mitglied danach die Bereichs-Schlüssel (awaitingKeys)
+    // Admin devices then give the new member the space keys (awaitingKeys)
     hub.push(await orgAccounts(inv.org_id), { type: 'orgs' })
     const { org, role } = await orgOf(inv.org_id, c.accountId)
     return orgWire(org, role)
   })
 
-  // ---------- Mitglieder ----------
+  // ---------- Members ----------
   app.patch<{ Params: { org: string; account: string } }>('/v1/orgs/:org/members/:account', auth, async (req) => {
     const c = rc.ctx(req)
     const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
@@ -286,7 +286,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     const r = await store.removeOrgMember(org.id, target)
     if (r === 'not_found') throw notFound('Not a member of the organization')
     if (r === 'last_owner') throw conflict('The last owner cannot leave the organization – appoint another owner first')
-    // betroffene Bereiche stehen jetzt auf rotationDue; ein Admin-Gerät wechselt die Schlüssel
+    // affected spaces are now on rotationDue; an admin device rotates the keys
     const affected = new Set<string>([target])
     for (const s of r) for (const a of await store.memberAccounts(s)) affected.add(a)
     hub.push(affected, { type: 'spaces', reason: 'member' })
@@ -324,7 +324,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     return reply.status(204).send()
   })
 
-  // ---------- Notfall-Zugang ----------
+  // ---------- Emergency access ----------
   app.put<{ Params: { org: string } }>('/v1/orgs/:org/recovery', auth, async (req) => {
     const c = rc.ctx(req)
     const { org, role } = await orgOf(id(req.params.org, 'organization ID'), c.accountId)
@@ -336,7 +336,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     key32(identity.boxPublic, 'boxPublic')
     key32(identity.signPublic, 'signPublic')
     if ((await identityId(unb64(identity.signPublic))) !== identity.id) throw invalid('Identity ID does not match the signing key')
-    // Signatur des Besitzers über die Notfall-Identität: von der eigenen Identität, gültig für genau diese Organisation
+    // Owner's signature over the emergency identity: from their own identity, valid for exactly this organization
     const e = bodyOf(req).endorsement
     if (!e || typeof e !== 'object' || Array.isArray(e)) throw invalid('"endorsement" is missing – the recovery identity must be signed by the owner')
     const er = e as Record<string, unknown>
@@ -353,8 +353,8 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   })
 
   /**
-   * Nachweis, dass die anfragende Person die Notfall-Wörter hat (Signatur der Notfall-Identität über Organisation,
-   * eigenes Konto und Zeitpunkt). Nur für owner/admin der Organisation; höchstens 5 Minuten alt.
+   * Proof that the requesting person has the emergency words (signature of the emergency identity over organization,
+   * own account and timestamp). Only for owner/admin of the organization; at most 5 minutes old.
    */
   async function recoveryProof(req: FastifyRequest, orgId: string, accountId: string): Promise<{ org: OrgRow; role: OrgRole; recovery: string }> {
     const { org, role } = await orgOf(orgId, accountId)
@@ -371,12 +371,12 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     return { org, role, recovery: org.recovery_account }
   }
 
-  /** Bereiche der Organisation (eigener und Teams) */
+  /** Spaces of the organization (its own and teams) */
   async function orgSpaces(org: OrgRow): Promise<string[]> {
     return [org.space_id, ...(await store.listTeams(org.id)).map((t) => t.id)]
   }
 
-  // Freigaben an die Notfall-Identität abholen (sie sind an deren Schlüssel versiegelt; öffnen kann nur, wer die Wörter hat)
+  // Fetch grants to the emergency identity (they are sealed to its key; only whoever has the words can open them)
   app.post<{ Params: { org: string } }>('/v1/orgs/:org/recovery/keys', auth, async (req) => {
     const c = rc.ctx(req)
     const { org, recovery } = await recoveryProof(req, id(req.params.org, 'organization ID'), c.accountId)
@@ -396,7 +396,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     return { spaces } satisfies RecoveryKeysWire
   })
 
-  // Sich selbst mit eigenen, signierten Freigaben wieder in die Bereiche eintragen (nach dem Öffnen der Notfall-Freigaben)
+  // Re-add oneself to the spaces with one's own signed grants (after opening the emergency grants)
   app.post<{ Params: { org: string } }>('/v1/orgs/:org/recovery/claim', auth, async (req) => {
     const c = rc.ctx(req)
     const { org, role } = await recoveryProof(req, id(req.params.org, 'organization ID'), c.accountId)
@@ -419,8 +419,8 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
       if (!(await verifyGrant(g, space))) throw invalid('The grant signature is invalid')
       if (g.role === 'guest' || ROLE_RANK[g.role] > ROLE_RANK[cap]) throw forbidden('Role above your own role in the organization')
       rc.opaque(g as unknown as Record<string, unknown>, 'sealedKey')
-      // schon Mitglied mit mindestens dieser Rolle und dem aktuellen Schlüssel (z. B. owner eines selbst angelegten Teams):
-      // nichts schreiben – sonst würde die Rolle gesenkt oder der letzte owner abgelehnt
+      // already a member with at least this role and the current key (e.g. owner of a self-created team):
+      // write nothing – otherwise the role would be lowered or the last owner rejected
       const cur = await store.getMembership(space, c.accountId)
       if (cur && ROLE_RANK[cur.role] >= ROLE_RANK[g.role] && cur.member_key_version === cur.key_version) continue
       if (cur && ROLE_RANK[cur.role] > ROLE_RANK[g.role]) throw conflict('The grant would lower your own role in a space')
@@ -440,5 +440,5 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   })
 }
 
-/** Wie lange ein Nachweis mit den Notfall-Wörtern gilt (Uhren von Gerät und Server dürfen etwas abweichen) */
+/** How long a proof with the emergency words is valid (device and server clocks may differ slightly) */
 const RECOVERY_PROOF_MS = 5 * 60_000

@@ -1,5 +1,5 @@
-// Chats ohne Projekt: eingebautes, verstecktes Projekt „Ohne Projekt“ (wird erst beim ersten Chat angelegt).
-// Jeder Thread darin arbeitet in einem eigenen Ordner <Datenordner>/scratch/<threadId> (kein Git, kein Worktree).
+// Chats without a project: built-in, hidden project "Ohne Projekt" (only created with the first chat).
+// Each thread in it works in its own folder <data folder>/scratch/<threadId> (no git, no worktree).
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { INBOX_COLOR, INBOX_NAME, INBOX_PROJECT_ID, type Project } from '@shared/types'
@@ -10,8 +10,8 @@ import { t } from '@shared/i18n'
 export { INBOX_NAME }
 
 /**
- * „Ohne Projekt“ – oder die Hülle eines einzeln geteilten Chats (sync/pieces.ts): ein solcher Chat bleibt ein Chat ohne
- * Projekt (eigener Scratch-Ordner, kein Git, kein Worktree), auch bei Empfängern.
+ * "Ohne Projekt" – or the shell of an individually shared chat (sync/pieces.ts): such a chat stays a chat without
+ * a project (own scratch folder, no git, no worktree), for recipients too.
  */
 export function isInbox(projectId: string | null | undefined): boolean {
   if (projectId === INBOX_PROJECT_ID) return true
@@ -30,7 +30,7 @@ export function scratchRoot(): string {
   return join(getCtx().dataDir, 'scratch')
 }
 
-/** Ordner eines Chats ohne Projekt. Nur [A-Za-z0-9_-] aus der Thread-ID, damit der Pfad den Scratch-Ordner nie verlässt. */
+/** Folder of a chat without a project. Only [A-Za-z0-9_-] from the thread ID so the path never leaves the scratch folder. */
 export function scratchDirIn(dataDir: string, threadId: string): string {
   const safe = threadId.replace(/[^A-Za-z0-9_-]/g, '')
   if (!safe) throw new Error(t('Invalid thread ID for the chat folder'))
@@ -41,7 +41,7 @@ export function scratchDir(threadId: string): string {
   return scratchDirIn(getCtx().dataDir, threadId)
 }
 
-/** Liefert das Inbox-Projekt und legt es beim ersten Aufruf an (immer lokal). */
+/** Returns the inbox project and creates it on first call (always local). */
 export function ensureInbox(): Project {
   const repo = getRepo()
   const existing = repo.getProject(INBOX_PROJECT_ID)
@@ -52,7 +52,7 @@ export function ensureInbox(): Project {
   return p
 }
 
-/** Anzahl Einträge im Scratch-Ordner eines Threads (0, wenn er fehlt). */
+/** Number of entries in a thread's scratch folder (0 if it is missing). */
 export function scratchEntryCount(threadId: string): number {
   const dir = scratchDir(threadId)
   if (!existsSync(dir)) return 0

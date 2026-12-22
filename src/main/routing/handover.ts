@@ -1,5 +1,5 @@
-// Übergabe-Kontext beim Harness-Wechsel mitten im Thread (von Hand oder als Ausweich bei Limit).
-// Deterministisch gekürzt, ohne LLM-Kosten. Die neue Harness bekommt keine fremde Sitzungs-ID, sondern diesen Text.
+// Handover context on a harness switch in the middle of a thread (manually or as fallback on limit).
+// Deterministically shortened, without LLM costs. The new harness gets no foreign session ID, but this text.
 import { execFile } from 'node:child_process'
 import type { ChecklistItem, HarnessId, Message } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
@@ -9,11 +9,11 @@ export interface HandoverInput {
   title: string
   from: HarnessId
   to: HarnessId
-  /** Grund des Wechsels, z. B. „du hast umgestellt“ oder „Claude-Code-Limit bis 18:30“. */
+  /** Reason for the switch, e.g. "du hast umgestellt" or "Claude-Code-Limit bis 18:30". */
   reason: string
-  /** Zielbild des Projekts (Markdown), null = keins. */
+  /** Goal of the project (Markdown), null = none. */
   goal: string | null
-  /** Titel der Memory-Dokumente (Inhalt steht schon im Projekt-Kontext). */
+  /** Titles of the memory documents (the content is already in the project context). */
   memoryTitles: string[]
   checklist: Pick<ChecklistItem, 'text' | 'state'>[]
   messages: Pick<Message, 'role' | 'kind' | 'content' | 'meta'>[]
@@ -44,8 +44,8 @@ function who(m: HandoverInput['messages'][number]): string {
 }
 
 /**
- * Ergebnis-Dateien des Threads (Nachrichten kind 'result_files'): Pfade relativ zum Arbeitsordner, neueste zuletzt,
- * ohne Doppelte. Die neue Harness weiß so, was schon erzeugt wurde, und kann darauf aufbauen.
+ * Result files of the thread (messages kind 'result_files'): paths relative to the work folder, newest last,
+ * without duplicates. This way the new harness knows what has already been produced and can build on it.
  */
 export function resultFileLines(messages: HandoverInput['messages'], max = 30): string[] {
   const seen = new Map<string, string>()
@@ -64,7 +64,7 @@ export function resultFileLines(messages: HandoverInput['messages'], max = 30): 
   return all.length > max ? [...all.slice(-max), `- … and ${all.length - max} older`] : all
 }
 
-/** Baut den Übergabe-Text (Markdown). */
+/** Builds the handover text (Markdown). */
 export function buildHandoverContext(input: HandoverInput, opts: HandoverOptions = {}): string {
   const maxMessages = opts.maxMessages ?? 12
   const per = opts.perMessageChars ?? 700
@@ -104,7 +104,7 @@ export function buildHandoverContext(input: HandoverInput, opts: HandoverOptions
   return text
 }
 
-/** Kurzer Nachtrag beim Zurückwechseln in eine alte Sitzung: was inzwischen bei anderen Harnesses passiert ist. */
+/** Short addendum when switching back to an old session: what has happened with other harnesses in the meantime. */
 export function buildCatchUpNote(from: HarnessId, messages: HandoverInput['messages'], max = 8): string {
   const texts = messages.filter((m) => (m.kind === 'text' || m.kind === 'error') && m.content.trim()).slice(-max)
   const files = resultFileLines(messages, 15)
@@ -119,7 +119,7 @@ function git(cwd: string, args: string[]): Promise<string | null> {
   })
 }
 
-/** `git status --short` und `git diff --stat HEAD` im Arbeitsordner; null, wenn kein Git. */
+/** `git status --short` and `git diff --stat HEAD` in the work folder; null if no git. */
 export async function gitChanges(cwd: string | null): Promise<HandoverInput['git']> {
   if (!cwd) return null
   const status = await git(cwd, ['status', '--short'])

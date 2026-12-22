@@ -87,10 +87,10 @@ function group(messages: Message[]): Item[] {
   return out
 }
 
-/** open/onToggle von außen: der Zustand überlebt das Aus- und Einhängen durch die Virtualisierung. */
+/** open/onToggle from outside: the state survives unmounting and remounting by the virtualization. */
 function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; onToggle: () => void }) {
   const uses = list.filter((m) => m.kind === 'tool_use')
-  // Lesbare Namen („Dateien auflisten“) statt roher Befehle; die Befehle selbst erst beim Aufklappen
+  // Readable names ("List files") instead of raw commands; the commands themselves only when expanded
   const labelOf = (m: Message) => toolLabel(typeof m.meta.name === 'string' ? m.meta.name : m.content.split(/[\s(]/)[0], m.meta.input)
   const names = [...new Set(uses.map(labelOf))]
   const shown = names.slice(0, 3)
@@ -136,9 +136,9 @@ function StepIcon({ state, running }: { state: string; running: boolean }) {
 }
 
 /**
- * Laufende Checkliste wie in der Claude-App: als Leiste direkt über dem Eingabefeld angedockt, damit Thema und
- * aktueller Schritt sichtbar bleiben, egal wie weit der Verlauf darunter wächst. Zugeklappt eine Zeile
- * (aktueller Schritt, Zähler), aufgeklappt die ganze Liste.
+ * Running checklist like in the Claude app: docked as a bar directly above the input field, so the topic and
+ * current step stay visible no matter how far the history below grows. Collapsed one row
+ * (current step, counter), expanded the whole list.
  */
 function ChecklistDock({ items, running }: { items: ChecklistItem[]; running: boolean }) {
   const [open, setOpen] = useState(false)
@@ -176,7 +176,7 @@ function ChecklistDock({ items, running }: { items: ChecklistItem[]; running: bo
   )
 }
 
-/** Kompakt wie in der Claude-App: Zähler, aktueller Schritt, Rest hinter „N weitere Schritte anzeigen“. */
+/** Compact like in the Claude app: counter, current step, the rest behind "Show N more steps". */
 function Checklist({ items, running = true }: { items: ChecklistItem[]; running?: boolean }) {
   const [open, setOpen] = useState(false)
   if (items.length === 0) return null
@@ -219,13 +219,13 @@ function reminderAt(kind: 'h1' | 'h3' | 'tomorrow' | 'week'): string {
 export function ThreadView({ threadId }: { threadId: string }) {
   const s = useStore()
   const { project, artifacts } = useProjectData()
-  // Chat ohne Projekt: kein Gerätewechsel, keine Änderungen-Ansicht (kein Git), „zurück“ führt zur Startseite
+  // Chat without a project: no device switch, no changes view (no Git), "back" leads to the home page
   const inbox = isLooseChat(s, project.id)
   const back = inbox ? () => s.go('home') : s.closeThread
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
-  // SSH-Ort: zuletzt geprüfter Harness-Status am Ziel (installiert/angemeldet) für die Auswahl
+  // SSH location: last checked harness status at the target (installed/signed in) for the picker
   const sshLoc = project?.location?.startsWith('ssh:') ? project.location : null
   const remoteCheck = useApi('locations.lastCheck', sshLoc && project ? [project.id, sshLoc] : null, (e) => e.type === 'harness.updated' || (e.type === 'project.updated' && e.projectId === project?.id))
   const [remoteUnavailable, remoteWarnings] = useMemo(() => {
@@ -234,11 +234,11 @@ export function ThreadView({ threadId }: { threadId: string }) {
     const host = sshLoc?.slice(4)
     for (const h of remoteCheck.data?.harnesses ?? []) {
       if (!h.installed) out[h.harness] = t('Not installed on {host}', { host })
-      // Nur vermutlich abgelaufen: nicht automatisch wählen, aber von Hand „trotzdem versuchen“
+      // Only presumably expired: don't select automatically, but allow "try anyway" by hand
       else if (h.loggedIn === false && (h.detail?.startsWith('Login vermutlich') || h.detail?.startsWith('Sign-in probably'))) warn[h.harness] = t('On {host}: sign-in probably expired', { host })
       else if (h.loggedIn === false) out[h.harness] = t('Not signed in on {host}', { host })
     }
-    // Technische Grenzen am entfernten Ort: wählbar lassen, aber klar benennen
+    // Technical limits at the remote location: keep selectable, but name them clearly
     const loc = project?.location ?? 'local'
     if (loc !== 'local') {
       const ssh = loc.startsWith('ssh:') ? loc.slice(4) : null
@@ -263,7 +263,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const [live, setLive] = useState<Record<string, string>>({})
   const [pendingSwitch, setPendingSwitch] = useState<{ harness: HarnessId; mode: 'once' | 'rule' } | null>(null)
   const [pendingModel, setPendingModel] = useState<{ model: string | null; effort: string | null } | null>(null)
-  // Antworten: Zitat einmalig ins Eingabefeld (danach wieder frei, wie im Projekt-Chat)
+  // Reply: quote into the input field once (then free again, like in the project chat)
   const [draft, setDraft] = useState<string | undefined>(undefined)
   useEffect(() => {
     if (draft === undefined) return
@@ -272,16 +272,16 @@ export function ThreadView({ threadId }: { threadId: string }) {
   }, [draft])
   const [preview, setPreviewDialog] = useState<Artifact | null>(null)
   const openContent = useOpenContent()
-  // Im Projekt als Tab im Inhalts-Panel, sonst als Dialog
+  // In a project as a tab in the content panel, otherwise as a dialog
   const setPreview = (a: Artifact) => openContent({ kind: 'artifact', artifactId: a.id, title: a.title }) || setPreviewDialog(a)
   const [moving, setMoving] = useState(false)
   const openSimulator = useSimulatorTab(threadId, openContent)
-  // Details rechts: bei Chats ohne Projekt zu (ruhige Spalte), bei Projekt-Threads auf Abruf
+  // Details on the right: closed for chats without a project (calm column), on demand for project threads
   const [showDetails, setShowDetails] = useState(false)
-  // Ergebnis-Dateien: gespeicherte Kacheln und – für ältere Antworten – im Text genannte, vorhandene Dateien (nur gelesen)
+  // Result files: saved tiles and – for older replies – existing files mentioned in the text (read only)
   const [filesOpen, setFilesOpen] = useState(false)
   const chatFiles = useApi('files.ofThread', [threadId], (e) => e.type === 'message.created' && e.threadId === threadId && e.message.kind === 'result_files')
-  // Im Text genannte Dateien: beim Öffnen und nach jedem Lauf neu (nicht bei jeder Nachricht – liest den ganzen Verlauf)
+  // Files mentioned in the text: on open and after every run (not on every message – reads the whole history)
   const textFiles = useApi('files.inText', [threadId], (e) => e.type === 'message.created' && e.threadId === threadId && e.message.kind === 'result_files')
   const runStatus = detail.data?.thread.status
   const reloadText = textFiles.reload
@@ -295,7 +295,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
   const composer = useRef<ComposerHandle>(null)
-  // Unten kleben, solange der Nutzer nicht nach oben gescrollt hat (Thread-Wechsel/Reiter: wieder unten)
+  // Stick to the bottom as long as the user hasn't scrolled up (thread switch/tab: back to the bottom)
   const { stick, showJump, scrollProps, jumpToEnd } = useStickToBottom(scroller, threadId)
   const [openTools, setOpenTools] = useState<Set<string>>(() => new Set())
 
@@ -310,8 +310,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
     setPendingModel(null)
     setLive({})
     invoke('threads.markRead', threadId).catch(() => {})
-    // Harness für die nächste Nachricht schon starten (spart den CLI-Start beim Absenden) – erst wenn der Thread
-    // eine Weile offen bleibt, damit Durchklicken keine Prozesse startet und gleich wieder beendet
+    // Start the harness for the next message already (saves the CLI start on send) – only once the thread
+    // stays open for a while, so clicking through doesn't start processes and end them right away
     const warmTimer = setTimeout(() => invoke('threads.prewarm', threadId).catch(() => {}), 2500)
     return () => {
       clearTimeout(warmTimer)
@@ -340,8 +340,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
   )
 
   const d = detail.data
-  // Routine-Hinweise (Routing, eigener Worktree, eigener Chat-Ordner) stehen im Detail-Panel; Warnungen wie
-  // „arbeitet direkt im Projektordner“ bleiben im Verlauf
+  // Routine notes (routing, own worktree, own chat folder) are in the detail panel; warnings like
+  // "works directly in the project folder" stay in the history
   const items = useMemo(
     () => group((d?.messages ?? []).filter((m) => !(m.kind === 'status' && (m.meta.routing || m.meta.workdir === 'worktree' || (inbox && m.meta.workdir))))),
     [d?.messages, inbox]
@@ -383,9 +383,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const looseDecisions = d.decisions.filter((x) => !usedDecisionIds.has(x.id) && x.status === 'open')
   const firstUserIdx = items.findIndex((i) => i.type === 'msg' && i.m.role === 'user')
   const isRunning = th.status === 'running' || th.status === 'queued'
-  // Antworten der Harness – nicht die Aufträge des Koordinators
+  // Replies from the harness – not the coordinator's tasks
   const lastAnswerIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role !== 'user' && i.m.role !== 'coordinator' && i.m.kind === 'text')
-  /** Text der Nutzernachricht vor einer Antwort (für „Erneut versuchen“). */
+  /** Text of the user message before a reply (for "Retry"). */
   const prevUserText = (idx: number): string | null => {
     for (let k = idx - 1; k >= 0; k--) {
       const it = items[k]
@@ -393,7 +393,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     }
     return null
   }
-  // Projekt umgezogen oder (ohne Projekt) nur dieser Chat
+  // Project moved or (without a project) just this chat
   const lockedBy = project.lockedByDevice ?? th.lockedByDevice
   const canResume = !lockedBy && (th.status === 'stopped' || th.status === 'failed')
   const hl = HARNESS_LABELS[th.harness] ?? th.harness
@@ -408,7 +408,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const device = s.info?.deviceName ?? t('this device', undefined, 'on')
 
   const send = async (text: string) => {
-    // Beim Absenden ans Ende springen und dem Strom folgen
+    // On send jump to the end and follow the stream
     stick.current = true
     const opts = pendingSwitch ? { harness: pendingSwitch.harness, switchMode: pendingSwitch.mode } : undefined
     const ok = await run('threads.send', threadId, text, opts)
@@ -469,7 +469,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       label: t('To another device'),
       description: inbox ? t('moves this chat') : t('moves the whole project'),
       icon: <Laptop size={14} />,
-      // Einzeln geteilter Chat (eigene Hülle): wandert über den Abgleich auf die eigenen Geräte, nicht per Übergabe
+      // Individually shared chat (own envelope): travels to your own devices via sync, not via handoff
       disabled: lockedBy
         ? t('Currently running on {device}', { device: lockedBy })
         : inbox && project.id !== INBOX_PROJECT_ID
@@ -487,11 +487,11 @@ export function ThreadView({ threadId }: { threadId: string }) {
   ]
 
   const renderMsg = (m: Message, idx: number) => {
-    // Live-Text nur, solange die Nachricht in der DB noch als „streaming“ gilt; danach zählt der fertige Text
-    // (Thread-Nachrichten werden per updateMessage abgeschlossen, ohne neues message.created).
+    // Live text only while the message in the DB still counts as "streaming"; after that the finished text counts
+    // (thread messages are finalized via updateMessage, without a new message.created).
     const streaming = m.meta.streaming === true && live[m.id] !== undefined && th.status === 'running'
     const content = streaming ? live[m.id] : m.content || (live[m.id] ?? '')
-    // Abgeschlossene Checkliste eines früheren Durchgangs, an ihrer Stelle im Verlauf
+    // Completed checklist of an earlier run, at its place in the history
     if (m.kind === 'status' && m.meta.checklistSnapshot && Array.isArray(m.meta.items))
       return <Checklist key={m.id} items={m.meta.items as ChecklistItem[]} running={false} />
     if (m.kind === 'decision_card') {
@@ -499,15 +499,15 @@ export function ThreadView({ threadId }: { threadId: string }) {
       if (!dec || firstCardFor.get(dec.id) !== m.id) return null
       return <DecisionCard key={m.id} decision={dec} onAnswered={detail.reload} />
     }
-    // Angelegtes/geändertes Artefakt: Karte zum Öffnen (eine je Artefakt und Antwort)
+    // Created/changed artifact: card to open it (one per artifact and reply)
     if (m.kind === 'artifact') return <ArtifactCard key={m.id} m={m} />
     if (m.kind === 'result_files') {
       const meta = m.meta as unknown as ResultFilesMeta
       return <ResultFilesBlock key={m.id} files={meta.files ?? []} root={meta.root ?? null} device={meta.device} note={(m.meta.toolImages ? toolImageNote(m.content) : m.content) || undefined} />
     }
     if (m.role === 'user') {
-      // Anhänge als Kacheln über der Blase, nie als Pfad-Text
-      // Anhänge als Kacheln, Aufträge (z. B. „Design“) als Pillen – beides nie als Rohtext
+      // Attachments as tiles above the bubble, never as path text
+      // Attachments as tiles, tasks (e.g. "Design") as pills – neither ever as raw text
       const withTags = splitAttachments(content)
       const tagged = splitTags(withTags.text)
       const parts = { text: tagged.text, attachments: withSyncedFiles(withTags.attachments, m.meta) }
@@ -538,7 +538,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           {content}
         </div>
       )
-    // Auftrag bzw. Nachricht des Koordinators: als Eingabe rechts, gekennzeichnet, mit den Worten des Nutzers zum Aufklappen
+    // Task or message from the coordinator: as input on the right, marked, with the user's words to expand
     if (m.role === 'coordinator' && m.kind === 'text' && content && !streaming)
       return (
         <MessageShell key={m.id} m={m} text={content} align="end" markdown locked={!!lockedBy} onReply={() => setDraft(quoteFor(content))}>
@@ -555,7 +555,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         markdown
         locked={!!lockedBy}
         onReply={() => setDraft(quoteFor(content))}
-        // Erneut versuchen: nur an der letzten Antwort und nicht während eines Laufs – schickt die vorige Nachricht noch einmal
+        // Retry: only on the last reply and not during a run – sends the previous message again
         onRetry={
           idx === lastAnswerIdx && !isRunning && !lockedBy && prevUserText(idx) !== null ? () => void send(prevUserText(idx)!) : undefined
         }
@@ -581,7 +581,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     { kind: 'separator' },
     { label: t('Delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void confirmDeleteThread(th, s) }
   ]
-  // Status-Pille nur, wenn sie etwas sagt: bei Chats ohne Projekt nie, bei laufenden Threads zeigt der Verlauf den Fortschritt
+  // Status pill only when it says something: never for chats without a project, for running threads the history shows the progress
   const showChip = !inbox && !isRunning
   const details = (
     <ThreadDetails
@@ -624,7 +624,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           </Chip>
         )}
         {lockedBy && <span className="flex-none text-xs text-muted">{t('On {device}', { device: lockedBy })}</span>}
-        {/* Teilen: das ganze Projekt (dazu „Als Kopie teilen“); ein Chat ohne Projekt wird direkt einzeln geteilt (eigene Hülle) */}
+        {/* Share: the whole project (plus "Share as copy"); a chat without a project is shared individually directly (own envelope) */}
         <ShareButton projectId={project.id} threadId={th.id} compact piece={inbox ? { kind: 'thread', itemId: th.id, title: th.title } : undefined} />
         {inbox && fileCount > 0 && (
           <IconButton label={t('Files in this chat ({count})', { count: fileCount })} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
@@ -732,7 +732,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
               </div>
             )}
             {th.status === 'running' && Object.keys(live).length === 0 && (
-              // Nur eine schlichte Zeile; was konkret läuft, steht in den Werkzeugaufrufen des Durchgangs
+              // Just a plain row; what exactly is running is in the run's tool calls
               <div className="flex items-center gap-2 text-[13px] text-muted">
                 <HarnessLogo harness={th.harness} size={16} className="animate-pulse" /> {t('{harness} is working …', { harness: hl })}
               </div>
@@ -765,7 +765,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
             </button>
           </span>
         )}
-        {/* Fortschritt dockt oben am Eingabefeld an: -mb hebt den Spaltenabstand auf, die 9px des Docks laufen unter den Rand des Composers */}
+        {/* Progress docks onto the top of the input field: -mb cancels the column gap, the dock's 9px run under the composer's edge */}
         {tab !== 'terminal' && !(tab === 'changes' && !inbox) && d.checklist.length > 0 && (
           <div className="-mb-1.5">
             <ChecklistDock key={threadId} items={d.checklist} running={th.status === 'running'} />

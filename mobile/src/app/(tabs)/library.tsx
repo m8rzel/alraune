@@ -1,4 +1,4 @@
-// Bibliothek: Artefakte aller Projekte auf allen Macs als große Vorschaukarten (Claude-Stil), filterbar nach Art.
+// Library: artifacts of all projects on all Macs as large preview cards (Claude style), filterable by kind.
 import { useState } from 'react'
 import { ScrollView } from 'react-native'
 import { router } from 'expo-router'

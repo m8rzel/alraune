@@ -1,11 +1,11 @@
-// Login-Zustände der Harnesses: welcher Befehl meldet den Nutzer an, und wann ist er angemeldet.
-// Leitstand meldet nie selbst an – die Oberfläche zeigt nur den Befehl, der Nutzer führt ihn im Terminal aus.
-// Reine Funktionen ohne Electron, testbar.
+// Login states of the harnesses: which command signs the user in, and when are they signed in.
+// Leitstand never signs in itself – the UI only shows the command, the user runs it in the terminal.
+// Pure functions without Electron, testable.
 import type { HarnessLoginHint } from '@shared/api/harness-login'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { t as tr } from '@shared/i18n'
 
-/** Befehl, den der Nutzer selbst im Terminal ausführt, je Harness. after: englischer Quelltext, angezeigt mit t(). */
+/** Command the user runs themselves in the terminal, per harness. after: English source text, displayed with t(). */
 export const LOGIN_COMMANDS: Record<HarnessId, { command: string; after: string }> = {
   'claude-code': { command: 'claude', after: 'Type “/login” in the program and confirm in the browser.' },
   codex: { command: 'codex login', after: 'Confirm in the browser with your ChatGPT account.' },
@@ -15,8 +15,8 @@ export const LOGIN_COMMANDS: Record<HarnessId, { command: string; after: string 
 }
 
 /**
- * Braucht diese Harness einen Login? null = nein (verbunden, nicht installiert oder Fehler).
- * OpenCode meldet ohne Zugänge loggedIn=null (lokale Modelle über Ollama gehen auch ohne) → weicher Hinweis.
+ * Does this harness need a login? null = no (connected, not installed or error).
+ * OpenCode reports loggedIn=null without credentials (local models via Ollama work without) → soft hint.
  */
 export function loginHintFor(h: Pick<HarnessInfo, 'id' | 'label' | 'installed' | 'loggedIn' | 'status' | 'detail'>): HarnessLoginHint | null {
   const cmd = LOGIN_COMMANDS[h.id]
@@ -27,14 +27,14 @@ export function loginHintFor(h: Pick<HarnessInfo, 'id' | 'label' | 'installed' |
   return null
 }
 
-/** Ist die Harness angemeldet (bzw. ohne Login nutzbar)? */
+/** Is the harness signed in (or usable without login)? */
 export function isLoggedIn(h: Pick<HarnessInfo, 'status' | 'loggedIn'>): boolean {
   return h.status === 'connected' && h.loggedIn !== false
 }
 
 /**
- * Vergleicht zwei Erkennungsstände: welche Harnesses sich geändert haben und welche
- * gerade angemeldet wurden (vorher Login nötig, jetzt nicht mehr).
+ * Compares two detection states: which harnesses changed and which
+ * were just signed in (login needed before, not anymore).
  */
 export function diffLogin(prev: HarnessInfo[] | null, next: HarnessInfo[]): { changed: HarnessId[]; loggedIn: HarnessId[] } {
   const changed: HarnessId[] = []

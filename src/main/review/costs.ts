@@ -1,6 +1,6 @@
-// Kosten je Thread und Projekt: nur aus den thread.run-Ereignissen, also aus dem, was die Harnesses selbst melden.
-// Dazu im Projekt-Gesamt die eigenen Rückmeldungen des Koordinators (coordinator.auto, ohne Thread).
-// Nichts wird geschätzt – fehlt eine Angabe, bleibt sie null („unbekannt“).
+// Costs per thread and project: only from the thread.run events, i.e. from what the harnesses report themselves.
+// Plus, in the project total, the coordinator's own replies (coordinator.auto, without a thread).
+// Nothing is estimated – if a value is missing, it stays null ("unknown").
 import type { ProjectCost, ThreadCost } from '@shared/api/review'
 import type { AppEventRecord } from '@shared/types'
 import { getRepo } from '../context'
@@ -22,7 +22,7 @@ function addTo(c: ThreadCost, p: Record<string, unknown>): void {
 
 const round = (c: ThreadCost): ThreadCost => ({ ...c, costUsd: c.costUsd === null ? null : Math.round(c.costUsd * 10000) / 10000 })
 
-/** Summen aus thread.run-Ereignissen; coordinator.auto zählt nur ins Gesamt (andere Typen werden ignoriert). */
+/** Sums from thread.run events; coordinator.auto only counts toward the total (other types are ignored). */
 export function aggregateCosts(events: AppEventRecord[]): ProjectCost {
   const total = emptyCost()
   const byThread: Record<string, ThreadCost> = {}

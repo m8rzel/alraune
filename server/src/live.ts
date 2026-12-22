@@ -1,4 +1,4 @@
-// Live-Meldungen: hält offene WebSockets je Konto und meldet neue Feed-Stände sowie Änderungen am Teilen.
+// Live notifications: keeps open WebSockets per account and reports new feed states as well as changes to sharing.
 import type { LiveMessage, LiveShareMessage } from '@alraune/protocol'
 
 export interface LiveSocket {
@@ -33,25 +33,25 @@ export class LiveHub {
     for (const id of accountIds) for (const c of this.byAccount.get(id) ?? []) if (c.socket.readyState === 1) c.socket.send(msg)
   }
 
-  /** Meldung an alle Verbindungen der Konten: Teilen (Mitglieder, Schlüsselwechsel, Organisationen) und { type:'billing' } */
+  /** Notification to all connections of the accounts: sharing (members, key rotations, organizations) and { type:'billing' } */
   push(accountIds: Iterable<string>, message: LiveShareMessage): void {
     const msg = JSON.stringify(message)
     for (const id of new Set(accountIds)) for (const c of this.byAccount.get(id) ?? []) if (c.socket.readyState === 1) c.socket.send(msg)
   }
 
-  /** Verbindungen eines widerrufenen Geräts schließen */
+  /** close connections of a revoked device */
   closeDevice(deviceId: string): void {
     for (const set of this.byAccount.values()) for (const c of set) if (c.deviceId === deviceId) c.socket.close(4401, 'Device revoked')
   }
 
-  /** Verbindungen beendeter Sitzungen schließen (Abmelden, Widerruf des ausstellenden Geräts) */
+  /** close connections of ended sessions (sign-out, revocation of the issuing device) */
   closeSessions(tokenHashes: Iterable<string>, reason = 'Session ended'): void {
     const set = new Set(tokenHashes)
     if (set.size === 0) return
     for (const conns of this.byAccount.values()) for (const c of conns) if (set.has(c.tokenHash)) c.socket.close(4401, reason)
   }
 
-  /** alle Verbindungen eines Kontos schließen (Konto zum Löschen vorgemerkt) */
+  /** close all connections of an account (account scheduled for deletion) */
   closeAccount(accountId: string, code: number, reason: string): void {
     for (const c of this.byAccount.get(accountId) ?? []) c.socket.close(code, reason)
   }

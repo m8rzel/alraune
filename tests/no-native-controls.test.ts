@@ -1,5 +1,5 @@
-// Wächter: Im Renderer keine nativen Auswahllisten, Kontrollkästchen/Radios, Datums-/Zeit-/Zahl-/Farbfelder
-// und keine Browser-Dialoge (confirm/alert/prompt). Ersatz liegt in src/renderer/src/components/controls.tsx.
+// Guard: in the renderer no native select lists, checkboxes/radios, date/time/number/color fields
+// and no browser dialogs (confirm/alert/prompt). Replacements live in src/renderer/src/components/controls.tsx.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -22,20 +22,20 @@ const RULES: [RegExp, string][] = [
   [/(^|[^.\w])(window\.)?(confirm|alert|prompt)\(/, 'Browser-Dialog – confirmDialog aus controls.tsx bzw. toast nutzen']
 ]
 
-describe('Renderer ohne native Bedienelemente', () => {
-  it('nutzt überall die eigenen Komponenten', () => {
+describe('Renderer without native controls', () => {
+  it('uses the own components everywhere', () => {
     const hits: string[] = []
     for (const f of files(ROOT)) {
       const rel = relative(ROOT, f)
       readFileSync(f, 'utf8')
         .split('\n')
         .forEach((line, i) => {
-          // Kommentare zählen nicht
+          // Comments do not count
           const code = line.replace(/\/\*.*?(\*\/|$)/g, '').replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, '')
           for (const [re, why] of RULES) if (re.test(code)) hits.push(`${rel}:${i + 1}: ${why}`)
         })
     }
-    // Mehrzeiliges JSX: <input … list=…> über den ganzen Dateitext
+    // Multi-line JSX: <input … list=…> across the whole file text
     for (const f of files(ROOT)) {
       const text = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
       if (/<input\b[^>]*\slist=/.test(text)) hits.push(`${relative(ROOT, f)}: <input list=…> – Combobox aus controls.tsx nutzen`)

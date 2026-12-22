@@ -1,4 +1,4 @@
-// Auswahl eines GitHub-Repos über die gh-CLI des Nutzers: Konto/Organisation, Suche, Liste (nur lesend).
+// Choosing a GitHub repo via the user's gh CLI: account/organization, search, list (read only).
 import { useMemo, useState } from 'react'
 import { Lock, RefreshCw, Search } from 'lucide-react'
 import type { GithubRepo } from '@shared/api/github'
@@ -10,7 +10,7 @@ import { IconButton, Spinner } from '../ui'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
-/** Hinweis, wenn gh fehlt oder nicht angemeldet ist; sonst null. Leitstand meldet nie selbst an. */
+/** Hint when gh is missing or not signed in; otherwise null. Leitstand never signs in by itself. */
 export function GithubStatusHint() {
   const st = useApi('github.status', [])
   if (st.loading && !st.data) return <div className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> {t('Checking GitHub CLI …')}</div>

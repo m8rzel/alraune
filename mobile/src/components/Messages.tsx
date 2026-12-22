@@ -1,6 +1,6 @@
-// Nachrichten im Koordinator-Chat und im Thread, im Stil der Claude-iOS-App: Nutzer als hell akzentgetönte Blase
-// rechts, Antworten als Fließtext ohne Avatar und Namenszeile. Dazu Thread- und Artefakt-Karten, Entscheidungen
-// (mit eigener Antwort) und schlichte Aktivitätszeilen.
+// Messages in the coordinator chat and in the thread, in the style of the Claude iOS app: user as a light accent-tinted bubble
+// on the right, answers as running text without avatar and name row. Plus thread and artifact cards, decisions
+// (with a custom answer) and plain activity rows.
 import { useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
@@ -38,7 +38,7 @@ export function MessageList({
   macId: string
   threads?: Thread[]
   decisions?: Decision[]
-  /** Artefakte des Projekts, damit Karten Titel und Art richtig zeigen. */
+  /** Artifacts of the project, so cards show title and kind correctly. */
   artifacts?: Artifact[]
   transport?: Transport
   onDecided?: () => void
@@ -50,7 +50,7 @@ export function MessageList({
     const m = item
     const meta = m.meta ?? {}
     if (m.role === 'user') {
-      // Anhangsblock abtrennen: Text als Blase, Anhänge als kleine Kacheln darunter
+      // Split off the attachment block: text as a bubble, attachments as small tiles below it
       const { text, attachments } = splitAttachments(m.content)
       const shown = text.trim()
       return (
@@ -161,7 +161,7 @@ export function MessageList({
     }
   })
 
-  // Offene Entscheidungen ohne eigene Nachricht unten anhängen, damit nichts untergeht
+  // Append open decisions without their own message at the bottom, so nothing gets lost
   const extra = (decisions ?? []).filter((d) => d.status === 'open' && !shownDecisions.has(d.id))
   return (
     <>
@@ -171,7 +171,7 @@ export function MessageList({
   )
 }
 
-/** Aufeinanderfolgende Werkzeugaufrufe und -ergebnisse zu einem Block zusammenfassen (wie am Desktop). */
+/** Combine consecutive tool calls and results into one block (as on the desktop). */
 function groupTools(messages: Message[]): (Message | Message[])[] {
   const out: (Message | Message[])[] = []
   for (const m of messages) {
@@ -189,7 +189,7 @@ const labelOf = (m: Message) => {
   return toolLabel(typeof meta.name === 'string' ? meta.name : m.content.split(/[\s(]/)[0], meta.input)
 }
 
-/** Eine dezente Zeile „Datei lesen, Im Code suchen · 5×“; Befehle und Ausgaben erst nach Antippen. */
+/** One subtle line "Read file, Search code · 5×"; commands and output only after tapping. */
 function ToolRun({ list }: { list: Message[] }) {
   const { c } = useTheme()
   const [open, setOpen] = useState(false)
@@ -237,7 +237,7 @@ function ToolRun({ list }: { list: Message[] }) {
   )
 }
 
-/** Kleine Kachel für einen Anhang einer Nutzernachricht: Bild- oder Datei-Symbol und Name. */
+/** Small tile for an attachment of a user message: image or file icon and name. */
 function AttachmentTile({ attachment }: { attachment: MessageAttachment }) {
   const { c } = useTheme()
   const name = attachment.kind === 'doc' ? attachment.label : (attachment.name ?? fileName(attachment.path))
@@ -257,14 +257,14 @@ function AttachmentTile({ attachment }: { attachment: MessageAttachment }) {
   )
 }
 
-/** Entscheidung: Frage, Optionen als schlichte Auswahlzeilen oder eigene Antwort, Übernehmen (mit Face ID) / Später. */
+/** Decision: question, options as plain choice rows or a custom answer, Apply (with Face ID) / Later. */
 export function DecisionCard({ decision, transport, threads, onDecided }: { decision: Decision; transport: Transport; threads?: Thread[]; onDecided?: () => void }) {
   const { c } = useTheme()
   const act = useAction()
   const recommended = decision.recommendation ?? decision.options.find((o) => o.recommended)?.id ?? null
   const [choice, setChoice] = useState<string | null>(recommended)
   const [later, setLater] = useState(false)
-  /** null = keine eigene Antwort; sonst Freitext statt Option (wie DecisionCard.tsx im Desktop). */
+  /** null = no custom answer; otherwise free text instead of an option (like DecisionCard.tsx on the desktop). */
   const [free, setFree] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const from = decision.threadId ? threads?.find((x) => x.id === decision.threadId)?.title : null

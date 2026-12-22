@@ -1,4 +1,4 @@
-// Docs: Versionen, Wiederherstellen, Kommentare mit Zitat-Anker, Weiterleitung an Threads.
+// Docs: versions, restore, comments with quote anchor, forwarding to threads.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,7 +39,7 @@ beforeAll(() => {
 afterAll(() => setDispatcherForTests())
 
 describe('Docs', () => {
-  it('legt an, versioniert nur echte Änderungen und stellt wieder her', () => {
+  it('creates, versions only real changes and restores', () => {
     const d = createDoc(projectId, ' Konzept ', '# A')
     expect(d.version).toBe(1)
     expect(saveDoc(d.id, { content: '# A' }).version).toBe(1)
@@ -56,19 +56,19 @@ describe('Docs', () => {
     expect(listDocs(projectId).map((x) => x.id)).toContain(d.id)
   })
 
-  it('Speichern auf veraltetem Stand (inzwischen neuere Fassung von anderswo) führt zusammen statt zu überschreiben', () => {
+  it('saving on a stale state (newer version from elsewhere in the meantime) merges instead of overwriting', () => {
     const d = createDoc(projectId, 'Gemeinsam', 'eins\nzwei\ndrei\n')
-    // Neuere Fassung kommt an (z. B. gemeinsames Bearbeiten), während der Editor noch auf Version 1 steht
+    // Newer version arrives (e.g. collaborative editing) while the editor is still on version 1
     const remote = saveDoc(d.id, { content: 'eins\nzwei\nDREI von anderswo\n' }, 'Abgleich')
     expect(remote.version).toBe(2)
     const mine = saveDoc(d.id, { content: 'EINS hier\nzwei\ndrei\n', title: 'Gemeinsam', baseVersion: 1 })
     expect(mine.version).toBe(3)
     expect(mine.content).toBe('EINS hier\nzwei\nDREI von anderswo\n')
-    // Ohne baseVersion bleibt das alte Verhalten (Inhalt wird so gespeichert)
+    // Without baseVersion the old behavior stays (content is saved as is)
     expect(saveDoc(d.id, { content: 'neu' }).content).toBe('neu')
   })
 
-  it('Kommentare mit Anker, erledigen, an Thread schicken', async () => {
+  it('comments with anchor, resolve, send to thread', async () => {
     const d = createDoc(projectId, 'Plan', 'Wir bauen   zuerst\nden Login.')
     const c = await addDocComment({ docId: d.id, quote: 'zuerst den Login', body: 'Lieber zuerst Export' })
     expect(c.quote).toBe('zuerst den Login')
@@ -94,13 +94,13 @@ describe('Docs', () => {
     await expect(addDocComment({ docId: d.id, quote: 'x', body: ' ' })).rejects.toThrow(/leer/)
   })
 
-  it('kürzt lange Zitate in der Nachricht', () => {
+  it('shortens long quotes in the message', () => {
     const t = docCommentText({ title: 'D', version: 2 }, { quote: 'x'.repeat(400), body: 'b', version: 2 })
     expect(t.length).toBeLessThan(360)
     expect(t).toContain('…')
   })
 
-  it('verschiebt ein Doc samt Versionen und Kommentaren in ein anderes Projekt', () => {
+  it('moves a doc with versions and comments into another project', () => {
     const other = getRepo().createProject({ name: 'Ziel', path: '/tmp' }).id
     const d = createDoc(projectId, 'Umzug', '# 1')
     saveDoc(d.id, { content: '# 2' })
@@ -115,7 +115,7 @@ describe('Docs', () => {
     expect(() => moveDoc(d.id, 'prj_gibtsnicht')).toThrow('Projekt nicht gefunden')
   })
 
-  it('verweigert das Verschieben, solange ein Projekt auf einem anderen Gerät läuft', () => {
+  it('refuses to move while a project is running on another device', () => {
     const locked = getRepo().createProject({ name: 'Woanders', path: '/tmp' }).id
     getRepo().db.prepare('UPDATE projects SET locked_by_device = ? WHERE id = ?').run('Gerät B', locked)
     const d = createDoc(projectId, 'Bleibt', '')

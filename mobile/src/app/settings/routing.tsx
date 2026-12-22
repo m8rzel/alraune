@@ -1,4 +1,4 @@
-// Routing-Regeln des Macs (nur lesen): welche Aufgabenart an welches Harness, Modell und Aufwand geht.
+// The Mac's routing rules (read only): which task kind goes to which harness, model and effort.
 import type { Project, RoutingRule } from '@/api/contract'
 import { DataState, DetailRow, MacSwitch, SettingsPage, useSelectedMacData } from '@/components/SettingsPage'
 import { Group, HarnessBadge, Tag, Txt } from '@/components/ui'
@@ -6,7 +6,7 @@ import { t } from '@/i18n'
 import { effortLabel, harnessMeta } from '@/lib/format'
 import { useTheme } from '@/theme'
 
-// Wie TASK_KIND_LABELS im Desktop (src/shared/types.ts); English source text for t()
+// Like TASK_KIND_LABELS on the desktop (src/shared/types.ts); English source text for t()
 const TASK_KIND_LABELS: Record<string, string> = {
   code: 'Code and PRs',
   research: 'Research',

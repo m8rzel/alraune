@@ -1,22 +1,22 @@
-// Dateien einer Seite bzw. eines Designs für einen Lese-Link (SERVER_FEATURE_LINK_FILES): alles aus dem Versionsordner,
-// was die Seite in der Vorschau der App nachladen kann – eigene Module, Stylesheets, Bilder, Schriften, Texturen,
-// 3D-Modelle, JSON, WebAssembly, Ton und Video. Die Web-Ansicht bindet sie im Rahmen ein (server/web/frame-vfs.js),
-// damit die Seite dort genauso läuft wie in der App. Grenzen: je Datei und zusammen (der Link bleibt unter
-// LINK_FILES_SNAPSHOT_MAX_BYTES); was nicht passt, zählt filesOmitted. Keine Verknüpfungen, nichts Verstecktes,
-// nichts außerhalb des Versionsordners, keine Manifeste.
+// Files of a page or design for a read link (SERVER_FEATURE_LINK_FILES): everything from the version folder
+// that the page can load in the app's preview – own modules, stylesheets, images, fonts, textures,
+// 3D models, JSON, WebAssembly, audio and video. The web view embeds them in the frame (server/web/frame-vfs.js),
+// so the page runs there exactly as in the app. Limits: per file and in total (the link stays below
+// LINK_FILES_SNAPSHOT_MAX_BYTES); what does not fit is counted by filesOmitted. No symlinks, nothing hidden,
+// nothing outside the version folder, no manifests.
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import type { LinkFile } from '@protocol'
 
-/** Größte einzelne Datei im Link (Rohbytes) */
+/** Largest single file in the link (raw bytes) */
 export const LINK_FILE_EACH_MAX_BYTES = 24 * 1024 * 1024
-/** Alle Dateien eines Links zusammen (Rohbytes; im JSON base64 ×4/3) */
+/** All files of a link together (raw bytes; in JSON base64 ×4/3) */
 export const LINK_FILES_TOTAL_BYTES = 30 * 1024 * 1024
-/** Höchstens so viele Dateien je Link und so tief im Versionsordner */
+/** At most this many files per link and this deep in the version folder */
 const MAX_FILES = 500
 const MAX_DEPTH = 8
 
-/** Manifeste und Übersichten der App: gehören nicht zur Seite */
+/** The app's manifests and overviews: do not belong to the page */
 const SKIP = new Set(['design.json', 'alraune.json'])
 
 const MIME: Record<string, string> = {
@@ -31,7 +31,7 @@ const MIME: Record<string, string> = {
 }
 export const linkFileMime = (name: string): string => MIME[extname(name).toLowerCase()] ?? 'application/octet-stream'
 
-/** Restbudget über den ganzen Link (mehrere Designs teilen es sich) */
+/** Remaining budget across the whole link (several designs share it) */
 export interface FileBudget {
   left: number
   count: number
@@ -39,8 +39,8 @@ export interface FileBudget {
 export const newFileBudget = (): FileBudget => ({ left: LINK_FILES_TOTAL_BYTES, count: 0 })
 
 /**
- * Dateien eines Versionsordners (Pfad relativ, „/“ als Trenner). skip: weitere Pfade, die schon im Link stehen (z. B.
- * das HTML der Boards bzw. der Seite selbst). Kleine Dateien zuerst, damit möglichst viele mitkommen.
+ * Files of a version folder (path relative, "/" as separator). skip: further paths already in the link (e.g.
+ * the HTML of the boards or of the page itself). Small files first so as many as possible make it in.
  */
 export function collectLinkFiles(root: string, budget: FileBudget, skip: ReadonlySet<string> = new Set()): { files: Record<string, LinkFile>; omitted: number } {
   const found: { rel: string; abs: string; size: number }[] = []
@@ -63,7 +63,7 @@ export function collectLinkFiles(root: string, budget: FileBudget, skip: Readonl
         continue
       }
       if (st.isSymbolicLink()) continue
-      // v2/, v3/ … neben der ersten Fassung sind andere Versionen, nicht Dateien dieser Seite
+      // v2/, v3/ … next to the first version are other versions, not files of this page
       if (st.isDirectory()) {
         if (!(depth === 0 && /^v\d+$/.test(name))) walk(abs, r, depth + 1)
       }

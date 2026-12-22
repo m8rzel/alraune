@@ -1,9 +1,9 @@
-// Ende-zu-Ende für Rechte je Artefakt: Alice teilt ein Projekt mit Bob (Bearbeiten) und stellt ein Doc für Bob auf
-// „Nur lesen“. Bobs Engine sendet dort nichts, der Server lehnt direkte Schreibversuche ab, eine Fälschung unter der
-// Marke eines freien Artefakts verwirft Alices Gerät. Das Design daneben bleibt gemeinsam bearbeitbar. Echter Server
-// aus server/dist/server.js (SQLite im Wegwerf-Ordner).
-// Mutationsproben: ohne checkArtifactWrite im Server schlägt „Server lehnt …“ fehl; ohne die Marken-Prüfung in
-// applyEntry übernimmt Alice die Fälschung; ohne lockedDocs beim Ingest landet Bobs Änderung als 403 im Abgleich-Fehler.
+// End-to-end for per-artifact rights: Alice shares a project with Bob (edit) and sets a doc to
+// "Read only" for Bob. Bob's engine sends nothing there, the server rejects direct write attempts, Alice's device
+// discards a forgery under the marker of an unrestricted artifact. The design next to it stays jointly editable. Real
+// server from server/dist/server.js (SQLite in a throwaway folder).
+// Mutation probes: without checkArtifactWrite in the server, "Server rejects …" fails; without the marker check in
+// applyEntry Alice accepts the forgery; without lockedDocs on ingest, Bob's change ends up as a 403 sync error.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -80,7 +80,7 @@ const design = (note: string): DesignContent => ({
   html: { start: '<h1>Start</h1>\n' }
 })
 
-describe.skipIf(!existsSync(SERVER))('Rechte je Artefakt (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('Per-artifact rights (real server)', () => {
   const people: Person[] = []
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -101,7 +101,7 @@ describe.skipIf(!existsSync(SERVER))('Rechte je Artefakt (echter Server)', () =>
     proc?.kill()
   })
 
-  it('Nur lesen an einem Doc: nichts wird gesendet, Server lehnt ab, Fälschung wird verworfen, Design bleibt frei', async () => {
+  it('read-only on a doc: nothing is sent, server rejects, forgery is discarded, design stays free', async () => {
     const a = person(makeDevice(root, 'alice'))
     const b = person(makeDevice(root, 'bob'))
     people.push(a, b)
@@ -118,17 +118,17 @@ describe.skipIf(!existsSync(SERVER))('Rechte je Artefakt (echter Server)', () =>
     await settle(a, b)
     expect(read(b, DOC, p.id)).toEqual({ kind: 'doc', title: 'Vertrag', text: 'Fassung Alice\n' })
 
-    // Ohne Einschränkung: Bob sieht keinen Knopf-Grund, Alice verwaltet
+    // without restriction: Bob sees no button reason, Alice manages
     const before = await a.share.artifactRights(p.id, DOC)
     expect(before).toMatchObject({ shared: true, canManage: true, mine: null, everyone: null })
     expect(before.members.find((m) => m.email === BOB)).toMatchObject({ role: 'editor', restricted: null, exempt: false })
     expect(before.members.find((m) => m.email === ALICE)).toMatchObject({ exempt: true })
 
-    // Alice: Bob darf das Doc nur lesen
+    // Alice: Bob may only read the doc
     const bobAccount = before.members.find((m) => m.email === BOB)!.account
     const after = await a.share.setArtifactRight(p.id, DOC, bobAccount, 'viewer')
     expect(after.members.find((m) => m.email === BOB)!.restricted).toBe('viewer')
-    // Owner nicht einschränkbar (Server 403)
+    // owner cannot be restricted (server 403)
     await expect(a.share.setArtifactRight(p.id, DOC, before.members.find((m) => m.self)!.account, 'viewer')).rejects.toThrow()
     await settle(a, b)
     expect(b.e.lockedDocs(p.id).get(DOC)).toBe('viewer')
@@ -136,29 +136,29 @@ describe.skipIf(!existsSync(SERVER))('Rechte je Artefakt (echter Server)', () =>
     expect(b.share.artifactAccess(p.id, DOC)).toEqual({ restricted: 'viewer' })
     const bobView = await b.share.artifactRights(p.id, DOC)
     expect(bobView).toMatchObject({ shared: true, canManage: false, mine: 'viewer' })
-    // Bob sieht keine Konto-Kennungen anderer in den Rechten
+    // Bob sees no account identifiers of others in the rights
     expect(bobView.members.every((m) => m.restricted === null || m.self)).toBe(true)
 
-    // Lokale Sperre beim Speichern (in der App gesetzt über registerShareIpc)
+    // local lock on save (set in the app via registerShareIpc)
     setArtifactGuard((pid, key) => b.e.lockedDocs(pid).get(key) ?? null)
     expect(() => assertArtifactWritable(p.id, DOC)).toThrow(/nur lesen/)
     expect(() => assertArtifactWritable(p.id, DES)).not.toThrow()
     setArtifactGuard(null)
 
-    // Bob ändert trotzdem lokal (z. B. älterer Stand) – und das Design: nur das Design kommt bei Alice an, kein Fehler
+    // Bob still changes locally (e.g. older state) – and the design: only the design arrives at Alice, no error
     edit(b, DOC, p.id, { kind: 'doc', title: 'Vertrag', text: 'Fassung Bob\n' })
     edit(b, DES, p.id, design('Notiz Bob'))
     await settle(b, a)
     expect(read(a, DOC, p.id)).toEqual({ kind: 'doc', title: 'Vertrag', text: 'Fassung Alice\n' })
     expect((read(a, DES, p.id) as DesignContent).notes[0].text).toBe('Notiz Bob')
 
-    // Server lehnt einen direkten Schreibversuch mit der Marke des Docs ab
+    // server rejects a direct write attempt with the doc's marker
     const row = b.e.objectRow(p.id) as ObjectRow
     const tagDoc = await b.e.tagFor(row.object_id, DOC)
     const tagDes = await b.e.tagFor(row.object_id, DES)
     const hash = b64(new Uint8Array(16).fill(7))
     const { key, version } = await b.e.currentContentKey(row)
-    // Yjs-Änderung, die das Doc auf „Gefälscht“ setzt (auf Bobs Stand des Docs)
+    // Yjs change that sets the doc to "Gefälscht" (on Bob's state of the doc)
     const state = b.d.repo.db.prepare('SELECT state FROM sync_crdt WHERE object_id = ? AND doc_key = ?').get(row.object_id, DOC) as { state: Buffer }
     const yd = new Y.Doc()
     Y.applyUpdate(yd, new Uint8Array(state.state))
@@ -174,25 +174,25 @@ describe.skipIf(!existsSync(SERVER))('Rechte je Artefakt (echter Server)', () =>
       .catch((e: unknown) => e)
     expect(err).toBeInstanceOf(SyncHttpError)
     expect((err as SyncHttpError).status).toBe(403)
-    // Ohne Marke (wie ein älterer Client) ebenfalls abgelehnt
+    // without a marker (like an older client) also rejected
     const legacy = 'yjs-' + hash
     const err2 = await b.e
       .http()
       .req('POST', `/v1/objects/${row.object_id}/log`, { entries: [{ id: legacy, body: await sealJson(key, rec, `${row.object_id}/${legacy}`) }], keyVersion: version })
       .catch((e: unknown) => e)
     expect((err2 as SyncHttpError).status).toBe(403)
-    // Unter der Marke des freien Designs nimmt der Server es an – Alices Gerät verwirft es (Marke passt nicht zum Inhalt)
+    // under the marker of the free design the server accepts it – Alice's device discards it (marker does not match content)
     const forged = artifactEntryId(tagDes, hash)
     await b.e.http().req('POST', `/v1/objects/${row.object_id}/log`, { entries: [{ id: forged, body: await sealJson(key, rec, `${row.object_id}/${forged}`) }], keyVersion: version })
     await settle(a)
     expect(read(a, DOC, p.id)).toEqual({ kind: 'doc', title: 'Vertrag', text: 'Fassung Alice\n' })
 
-    // Alice ändert das Doc: kommt bei Bob an (seine lokale Fassung wird überschrieben, bleibt im Verlauf)
+    // Alice changes the doc: arrives at Bob (his local version is overwritten, stays in history)
     edit(a, DOC, p.id, { kind: 'doc', title: 'Vertrag', text: 'Fassung Alice 2\n' })
     await settle(a, b)
     expect(read(b, DOC, p.id)).toEqual({ kind: 'doc', title: 'Vertrag', text: 'Fassung Alice 2\n' })
 
-    // Aufheben: Bob bearbeitet wieder, Alice bekommt es
+    // lift: Bob edits again, Alice gets it
     await a.share.setArtifactRight(p.id, DOC, bobAccount, null)
     await settle(a, b)
     expect(b.e.lockedDocs(p.id).has(DOC)).toBe(false)
@@ -200,7 +200,7 @@ describe.skipIf(!existsSync(SERVER))('Rechte je Artefakt (echter Server)', () =>
     await settle(b, a)
     expect(read(a, DOC, p.id)).toEqual({ kind: 'doc', title: 'Vertrag', text: 'Fassung Alice 2\nErgänzt von Bob\n' })
 
-    // „Alle mit Schreibrecht“ gilt auch für Bob, nicht für Alice (owner)
+    // "Everyone with write access" also applies to Bob, not to Alice (owner)
     await a.share.setArtifactRight(p.id, DES, '*', 'commenter')
     await settle(a, b)
     expect(b.e.lockedDocs(p.id).get(DES)).toBe('commenter')

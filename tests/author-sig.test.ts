@@ -1,5 +1,5 @@
-// Signierte Autorenangaben in geteilten Projekten: Rundlauf, Manipulation, fremder Schlüssel, Neu-Signieren nach
-// Bearbeitung, Übernahme beim Empfang und die Anzeige-Logik der Autorenzeile.
+// Signed author information in shared projects: round trip, tampering, foreign key, re-signing after
+// editing, adoption on receipt and the display logic of the author line.
 import { describe, expect, test } from 'vitest'
 import { b64, createRecovery, deriveIdentity, sodium, type Identity } from '@protocol'
 import { authorSigner, authorVerdict, projectAuthorVerdicts } from '../src/main/sync/author-sig'
@@ -12,8 +12,8 @@ const person = async (): Promise<Identity> => deriveIdentity((await createRecove
 const metaOf = (repo: ReturnType<typeof makeDevice>['repo'], id: string) =>
   JSON.parse((repo.db.prepare('SELECT meta FROM messages WHERE id = ?').get(id) as { meta: string }).meta) as Record<string, unknown>
 
-describe('Autorensignatur', () => {
-  test('Rundlauf: gestempelte Nachricht prüft gegen den Schlüssel des Autors', async () => {
+describe('Author signature', () => {
+  test('round trip: stamped message verifies against the author key', async () => {
     const s = await sodium()
     const alice = await person()
     const root = tempRoot()
@@ -25,14 +25,14 @@ describe('Autorensignatur', () => {
     const meta = metaOf(a.repo, m.id)
     expect(meta.author).toBe('acc_alice')
     expect(typeof meta.author_sig).toBe('string')
-    // Signatur geht mit dem Datensatz mit
+    // signature travels with the record
     const rec = collectProject(a.repo, p.id).find((r) => r.t === 'message' && r.v.id === m.id) as Extract<SyncRecord, { t: 'message' }>
     expect(JSON.parse(rec.v.meta).author_sig).toBe(meta.author_sig)
     const keys: Record<string, string> = { acc_alice: b64(alice.signPublic) }
     expect(projectAuthorVerdicts(s, a.repo, p.id, (acc) => keys[acc])).toEqual({ [m.id]: 'verified' })
   })
 
-  test('Manipulation erkannt: anderer Inhalt, andere Nachricht, anderes Projekt, anderes Konto', async () => {
+  test('tampering detected: different content, different message, different project, different account', async () => {
     const s = await sodium()
     const alice = await person()
     const signer = authorSigner(s, 'acc_alice', alice.signSecret, alice.signPublic)
@@ -43,16 +43,16 @@ describe('Autorensignatur', () => {
     expect(authorVerdict(s, { ...base, content: 'Überweise 1000 €' }, key)).toBe('invalid')
     expect(authorVerdict(s, { ...base, id: 'm2' }, key)).toBe('invalid')
     expect(authorVerdict(s, { ...base, project_id: 'p2' }, key)).toBe('invalid')
-    // Jemand schreibt die Nachricht einem anderen Konto zu, das denselben Schlüssel nicht hat
+    // someone attributes the message to another account that does not have the same key
     expect(authorVerdict(s, { ...base, meta: { ...base.meta, author: 'acc_bob' } }, key)).toBe('invalid')
     expect(authorVerdict(s, { ...base, meta: { ...base.meta, author_sig: 'kaputt!' } }, key)).toBe('invalid')
   })
 
-  test('fremder Schlüssel erkannt; ohne Signatur oder ohne bekannten Schlüssel nicht prüfbar', async () => {
+  test('foreign key detected; without signature or without a known key not verifiable', async () => {
     const s = await sodium()
     const alice = await person()
     const mallory = await person()
-    // Mallory signiert im Namen von Alice
+    // Mallory signs on behalf of Alice
     const forged = authorSigner(s, 'acc_alice', mallory.signSecret, mallory.signPublic).sign('m1', 'p1', 'Hi')
     const m = { id: 'm1', project_id: 'p1', content: 'Hi', meta: { author: 'acc_alice', author_sig: forged } as Record<string, unknown> }
     expect(authorVerdict(s, m, () => b64(alice.signPublic))).toBe('invalid')
@@ -60,7 +60,7 @@ describe('Autorensignatur', () => {
     expect(authorVerdict(s, { ...m, meta: { author: 'acc_alice' } }, () => b64(alice.signPublic))).toBe('unverifiable')
   })
 
-  test('eigene Nachricht nach Bearbeitung neu signiert, fremde Signatur bleibt unangetastet', async () => {
+  test('own message re-signed after editing, foreign signature stays untouched', async () => {
     const s = await sodium()
     const alice = await person()
     const root = tempRoot()
@@ -79,15 +79,15 @@ describe('Autorensignatur', () => {
     expect(second).not.toBe(first)
     expect(signer.valid(mine.id, p.id, 'Endfassung', second)).toBe(true)
     expect(metaOf(a.repo, bob.id).author_sig).toBe('bobsig')
-    // Nichts geändert: kein weiteres Signieren (Prüfsummen bleiben stabil)
+    // nothing changed: no further signing (checksums stay stable)
     expect(stampAuthors(a.repo, p.id, me, () => true, signer)).toBe(0)
-    // Von anderen empfangene Änderung an der eigenen Nachricht: nie neu signieren (sonst bestätigt der Autor die Fälschung)
+    // change to one's own message received from others: never re-sign (otherwise the author confirms the forgery)
     a.repo.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run('Fremd geändert', mine.id)
     expect(stampAuthors(a.repo, p.id, me, () => true, signer)).toBe(0)
     expect(signer.valid(mine.id, p.id, 'Fremd geändert', metaOf(a.repo, mine.id).author_sig)).toBe(false)
   })
 
-  test('Empfang ohne gültigen Autor (Zahl, null, verschachtelt, leer): gilt als andere Person, jede Rolle', () => {
+  test('receipt without a valid author (number, null, nested, empty): counts as another person, any role', () => {
     const root = tempRoot()
     const b = makeDevice(root, 'b')
     const p = b.repo.createProject({ name: 'Geteilt', path: root + '/x' })
@@ -101,17 +101,17 @@ describe('Autorensignatur', () => {
       expect(isForeign({ meta: m }, 'acc_me')).toBe(true)
       expect(authorView(m, 'acc_me', undefined)?.name).toBe('Andere Person')
     })
-    // Mit gültigem Autor: keine Markierung
+    // with a valid author: no marking
     applyRecord(b.repo, b.dataDir, { t: 'message', v: { id: 'msg_ok', project_id: p.id, thread_id: null, role: 'user', kind: 'text', content: 'x', meta: JSON.stringify({ author: 'acc_o' }), created_at: '2026-01-01T00:00:00.000Z' } })
     markUnknownAuthor(b.repo, 'msg_ok')
     expect(metaOf(b.repo, 'msg_ok').author_unknown).toBeUndefined()
-    // Eigene Kennung, im Hauptprozess als nicht von dir markiert: starke Warnung bleibt, auch solange das Urteil lädt
+    // own identifier, marked in the main process as not from you: strong warning stays, even while the verdict loads
     const forged = { author: 'acc_me', author_unknown: true }
     expect(authorView(forged, 'acc_me', undefined)?.mismatch).toBe('self')
     expect(authorView(forged, 'acc_me', 'invalid')).toMatchObject({ mismatch: 'self', verdict: 'invalid' })
   })
 
-  test('Empfang: Signatur eines anderen Kontos ersetzt die des bekannten Autors nicht', async () => {
+  test('receipt: another account signature does not replace that of the known author', async () => {
     const s = await sodium()
     const alice = await person()
     const mallory = await person()
@@ -126,29 +126,29 @@ describe('Autorensignatur', () => {
     applyRecord(b.repo, b.dataDir, rec('Original', { author: 'acc_alice', author_email: 'alice@example.invalid', author_sig: sig }))
     const keys: Record<string, string> = { acc_alice: b64(alice.signPublic), acc_mallory: b64(mallory.signPublic) }
     expect(projectAuthorVerdicts(s, b.repo, p.id, (acc) => keys[acc])).toEqual({ msg_1: 'verified' })
-    // Mallory überschreibt Inhalt mit eigener gültiger Signatur unter eigenem Konto: Autor bleibt Alice → ungültig
+    // Mallory overwrites content with own valid signature under own account: author stays Alice → invalid
     const msig = authorSigner(s, 'acc_mallory', mallory.signSecret, mallory.signPublic).sign('msg_1', p.id, 'Gefälscht')
     applyRecord(b.repo, b.dataDir, rec('Gefälscht', { author: 'acc_mallory', author_email: 'm@example.invalid', author_sig: msig }))
     expect(metaOf(b.repo, 'msg_1')).toMatchObject({ author: 'acc_alice', author_email: 'alice@example.invalid', author_sig: sig })
     expect(projectAuthorVerdicts(s, b.repo, p.id, (acc) => keys[acc])).toEqual({ msg_1: 'invalid' })
-    // Alice bearbeitet selbst und signiert neu: wieder bestätigt
+    // Alice edits herself and re-signs: confirmed again
     const sig2 = authorSigner(s, 'acc_alice', alice.signSecret, alice.signPublic).sign('msg_1', p.id, 'Neu')
     applyRecord(b.repo, b.dataDir, rec('Neu', { author: 'acc_alice', author_email: 'alice@example.invalid', author_sig: sig2 }))
     expect(projectAuthorVerdicts(s, b.repo, p.id, (acc) => keys[acc])).toEqual({ msg_1: 'verified' })
   })
 })
 
-describe('Autorenzeile in der Oberfläche', () => {
-  test('nur fremde Autoren, eigene und lokale Nachrichten bleiben unverändert', () => {
+describe('Author line in the UI', () => {
+  test('only foreign authors, own and local messages stay unchanged', () => {
     expect(authorView({}, 'acc_me', undefined)).toBeNull()
     expect(authorView({ author: 'acc_me', author_email: 'me@example.invalid' }, 'acc_me', 'verified')).toBeNull()
-    // Ohne Sync kein eigenes Konto: nichts anzeigen
+    // without sync no own account: show nothing
     expect(authorView({ author: 'acc_bob', author_email: 'bob@example.invalid' }, null, undefined)).toBeNull()
     const v = authorView({ author: 'acc_bob', author_email: 'bob.meier@example.invalid' }, 'acc_me', 'verified', { acc_bob: 'bob.meier@example.invalid' })
     expect(v).toMatchObject({ name: 'bob.meier', email: 'bob.meier@example.invalid', initials: 'BM', verdict: 'verified' })
   })
 
-  test('ohne Urteil nicht prüfbar, ohne E-Mail neutraler Name, Farbe stabil und im Bereich', () => {
+  test('without verdict not verifiable, without email neutral name, color stable and in range', () => {
     expect(authorView({ author: 'acc_bob', author_email: 'bob@example.invalid' }, 'acc_me', undefined)?.verdict).toBe('unverifiable')
     expect(authorView({ author: 'acc_bob' }, 'acc_me', 'invalid')).toMatchObject({ name: 'Andere Person', initials: '?', email: null, verdict: 'invalid' })
     expect(authorTone('bob@example.invalid')).toBe(authorTone('bob@example.invalid'))
@@ -158,19 +158,19 @@ describe('Autorenzeile in der Oberfläche', () => {
     for (const e of ['a@x', 'b@x', 'c@x', 'dora@x', 'emil@x']) expect(authorTone(e)).toBeLessThan(AUTHOR_PALETTE.length)
   })
 
-  test('Fälschungen: Name nur aus der Mitgliederliste, fremde Adresse und „als eigene“ werden markiert', () => {
+  test('forgeries: name only from the member list, foreign address and "as own" are marked', () => {
     const dir = { acc_mallory: 'mallory@example.invalid', acc_chef: 'chef@example.invalid' }
-    // (a) eigenes Konto mit gültiger Signatur, aber fremde Adresse in der Nachricht
+    // (a) own account with valid signature, but foreign address in the message
     const a = authorView({ author: 'acc_mallory', author_email: 'chef@example.invalid' }, 'acc_me', 'verified', dir)!
     expect(a).toMatchObject({ name: 'mallory', email: 'mallory@example.invalid', mismatch: 'email' })
-    // (b) fremdes Konto ohne Signatur: Name aus der Liste, sichtbar „nicht prüfbar“
+    // (b) foreign account without signature: name from the list, visibly "not verifiable"
     expect(authorView({ author: 'acc_chef', author_email: 'chef@example.invalid' }, 'acc_me', 'unverifiable', dir)).toMatchObject({ name: 'chef', verdict: 'unverifiable', mismatch: null })
-    // Konto nicht in der Liste: kein Name aus der Nachricht
+    // account not in the list: no name from the message
     expect(authorView({ author: 'acc_x', author_email: 'chef@example.invalid' }, 'acc_me', 'verified', dir)).toMatchObject({ name: 'Andere Person', email: null })
-    // (c) als eigene markiert, ohne eigene gültige Signatur
+    // (c) marked as own, without own valid signature
     expect(authorView({ author: 'acc_me' }, 'acc_me', 'unverifiable', dir)).toMatchObject({ mismatch: 'self' })
     expect(authorView({ author: 'acc_me' }, 'acc_me', 'invalid', dir)).toMatchObject({ mismatch: 'self' })
-    // solange das Ergebnis lädt: eigene ohne Zeile
+    // while the result loads: own ones without a line
     expect(authorView({ author: 'acc_me' }, 'acc_me', undefined, dir)).toBeNull()
   })
 })

@@ -1,5 +1,5 @@
-// Composer-Fußzeile im Projekt-Chat: Koordinator (jede installierte und angemeldete Harness) + Modell + Aufwand, Nutzungsring.
-// Ein Harness-Wechsel behält den Chat: der Verlauf geht als Übergabe an die neue Harness.
+// Composer footer in the project chat: coordinator (any installed and signed-in harness) + model + effort, usage ring.
+// Switching the harness keeps the chat: the history is handed over to the new harness.
 import type { HarnessId, Project } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { act, useApi } from '../../lib/api'

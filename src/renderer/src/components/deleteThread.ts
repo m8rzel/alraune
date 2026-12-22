@@ -1,5 +1,5 @@
-// Chat bzw. Thread löschen mit Rückfrage (Seitenleiste „···“, Rechtsklick, Thread-Menü). Der Hauptprozess prüft selbst,
-// ob es geht (läuft, anderes Gerät, eigener Worktree) und meldet den Grund als Fehler-Toast.
+// Delete a chat or thread with confirmation (sidebar "···", right-click, thread menu). The main process checks itself
+// whether it's possible (running, other device, own worktree) and reports the reason as an error toast.
 import type { Thread } from '@shared/types'
 import { t } from '@shared/i18n'
 import { act } from '../lib/api'
@@ -17,7 +17,7 @@ export async function confirmDeleteThread(thread: Pick<Thread, 'id' | 'title' | 
     danger: true
   })
   if (!ok) return false
-  // Offenen Chat vorher verlassen, sonst lädt die Ansicht einen Thread nach, den es nicht mehr gibt
+  // Leave the open chat first, otherwise the view reloads a thread that no longer exists
   const wasOpen = s.view === 'project' && s.projectId === thread.projectId && s.threadId === thread.id
   if (wasOpen) {
     if (inbox) s.go('home')

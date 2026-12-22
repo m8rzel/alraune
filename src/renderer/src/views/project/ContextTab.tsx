@@ -28,7 +28,7 @@ export function ContextTab() {
   const [newDoc, setNewDoc] = useState<string | null>(null)
   const [preview, setPreviewDialog] = useState<Artifact | null>(null)
   const openContent = useOpenContent()
-  // Im Projekt als Tab im Inhalts-Panel, sonst als Dialog
+  // In a project as a tab in the content panel, otherwise as a dialog
   const setPreview = (a: Artifact) => openContent({ kind: 'artifact', artifactId: a.id, title: a.title }) || setPreviewDialog(a)
   const [hint, setHint] = useState(() => localStorage.getItem(HINT_KEY) !== '0')
 
@@ -218,7 +218,7 @@ export function ContextTab() {
         <span className="selectable min-w-0 truncate font-mono text-xs text-muted" title={project.path}>
           {project.path.replace(/^\/Users\/[^/]+/, '~')}
         </span>
-        {/* Rechte, Kosten, Speicher, Arbeitsort und Routing liegen in den Projekteinstellungen */}
+        {/* Permissions, costs, memory, work location and routing are in the project settings */}
         <Button size="sm" variant="ghost" className="ml-auto flex-none" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
           <Settings2 size={13} /> {t('Project settings')}
         </Button>
@@ -229,7 +229,7 @@ export function ContextTab() {
   )
 }
 
-/** Ergebnis-Dateien aus den Threads des Projekts (Bilder, PDFs, Exporte …); die Dateien bleiben im Arbeitsordner */
+/** Result files from the project's threads (images, PDFs, exports …); the files stay in the working folder */
 function ProjectResultFiles({ projectId, root }: { projectId: string; root: string }) {
   const files = useApi('files.ofProject', [projectId], (e) => e.type === 'message.created' && e.projectId === projectId && e.message.kind === 'result_files')
   const list = files.data ?? []

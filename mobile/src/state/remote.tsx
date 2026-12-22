@@ -1,5 +1,5 @@
-// Verbindungen zu den Macs: gespeicherte Macs (SecureStore) oder Demo-Macs, je Mac ein Transport und eine
-// Long-Poll-Schleife (nur im Vordergrund). Events gehen an Abonnenten, die daraufhin ihre Daten neu laden.
+// Connections to the Macs: saved Macs (SecureStore) or demo Macs, per Mac one transport and one
+// long-poll loop (only in the foreground). Events go to subscribers, which then reload their data.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState } from 'react-native'
 import type { Device, Hello, RemoteEvent } from '@/api/contract'
@@ -14,9 +14,9 @@ import { t } from '@/i18n'
 
 export interface SavedMac {
   id: string
-  /** Tailscale-IP oder MagicDNS-Name, optional mit :Port. */
+  /** Tailscale IP or MagicDNS name, optionally with :port. */
   address: string
-  /** Gerätename aus /leitstand/hello. */
+  /** Device name from /leitstand/hello. */
   name: string
 }
 
@@ -27,14 +27,14 @@ export interface MacConn {
   transport: Transport
   state: ConnState
   error: string | null
-  /** Dauer der ersten Antwort in ms (Anzeige „direkt, 18 ms“). */
+  /** Duration of the first response in ms (display "direct, 18 ms"). */
   latencyMs: number | null
   via: TransportKind
-  /** Offline, weil der Mac gar nicht antwortet (Netz, Tailscale) – nicht, weil er mit einem Fehler antwortet. */
+  /** Offline because the Mac does not answer at all (network, Tailscale) – not because it answers with an error. */
   unreachable: boolean
 }
 
-/** Event eines Macs; `reset` heißt: alles neu laden (Mac neu gestartet, Puffer übergelaufen, Verbindung zurück). */
+/** Event of a Mac; `reset` means: reload everything (Mac restarted, buffer overflowed, connection back). */
 export type MacEvent = RemoteEvent | { type: 'reset' }
 type Listener = (macId: string, e: MacEvent) => void
 
@@ -44,20 +44,20 @@ interface RemoteCtx {
   savedMacs: SavedMac[]
   loaded: boolean
   conn: (macId: string | undefined) => MacConn | undefined
-  /** Mac per Adresse prüfen (/hello) und speichern. */
+  /** Check a Mac by address (/hello) and save it. */
   addMac: (address: string) => Promise<SavedMac>
   removeMac: (id: string) => void
   subscribe: (fn: Listener) => () => void
 }
 
 const KEY = 'alraune.macs'
-/** Adressen, die der Nutzer entfernt hat: werden nicht wieder automatisch eingetragen. */
+/** Addresses the user has removed: they are not added again automatically. */
 const DISMISSED_KEY = 'alraune.macs.dismissed'
-/** Einmalig gesetzt, sobald die Macs aus der Build-Einstellung übernommen wurden. */
+/** Set once, as soon as the Macs from the build setting have been taken over. */
 const SEEDED_KEY = 'alraune.macs.seeded'
 /**
- * Macs, mit denen die App beim ersten Start schon verbunden ist (Tailscale-Adressen, kommagetrennt). Kommt beim Bauen
- * aus EXPO_PUBLIC_DEFAULT_MACS, z. B. in mobile/.env.local – so startet die eigene App direkt mit echten Daten.
+ * Macs the app is already connected to on the first launch (Tailscale addresses, comma-separated). Comes at build time
+ * from EXPO_PUBLIC_DEFAULT_MACS, e.g. in mobile/.env.local – so your own app starts directly with real data.
  */
 const DEFAULT_MACS: string[] = (process.env.EXPO_PUBLIC_DEFAULT_MACS ?? '')
   .split(',')
@@ -92,9 +92,9 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       let list = await readList<SavedMac>(KEY)
       const gone = await readList<string>(DISMISSED_KEY)
       setDismissed(gone)
-      // Nur beim allerersten Start: die beim Bauen hinterlegten Macs eintragen (später entfernte bleiben weg)
+      // Only on the very first launch: add the Macs stored at build time (ones removed later stay away)
       const seeded = (await readList<string>(SEEDED_KEY)).length > 0
-      // Ohne hinterlegte Macs (z. B. Entwicklungsserver ohne .env.local) nichts markieren: ein späterer Build seedet noch
+      // Without stored Macs (e.g. dev server without .env.local) mark nothing: a later build still seeds
       if (!seeded && DEFAULT_MACS.length > 0) {
         void writeJson(SEEDED_KEY, ['1'])
         const seed = DEFAULT_MACS.filter((a) => !gone.includes(a))
@@ -108,7 +108,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       setLoaded(true)
     })()
   }, [])
-  // Mit echten Macs aus der Build-Einstellung startet die App nicht im Demo-Modus
+  // With real Macs from the build setting the app does not start in demo mode
   useEffect(() => {
     if (!loaded || !settingsLoaded || !seedPending.current) return
     seedPending.current = false
@@ -120,16 +120,16 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     return () => sub.remove()
   }, [])
 
-  // Demo, solange eingeschaltet – Standard, solange kein Mac eingetragen ist
+  // Demo as long as it is switched on – the default as long as no Mac is registered
   const demo = settings.demoMode || (loaded && savedMacs.length === 0)
   const language = settings.language
 
-  // Transporte je Adresse wiederverwenden: Ein neuer Name soll keine Verbindung neu aufbauen
+  // Reuse transports per address: a new name should not rebuild a connection
   const [transportCache] = useState(() => new Map<string, Transport>())
   const transports = useMemo(() => {
     const list: { mac: SavedMac; transport: Transport }[] = demo
       ? DEMO_MACS.map((m) => {
-          // Demo-Transporte tragen Zustand (Welt, Warteschlange): je Demo-Mac nur einmal anlegen
+          // Demo transports carry state (world, queue): create only once per demo Mac
           // (per language: the sample data is written in the app language)
           const key = `demo:${m.id}:${language}`
           let transport = transportCache.get(key)
@@ -143,7 +143,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         })
     return list
   }, [demo, savedMacs, transportCache, language])
-  // Die Poll-Schleifen hängen nur an Mac-IDs und Adressen, nicht an Namen
+  // The poll loops depend only on Mac IDs and addresses, not on names
   const loopKey = `${demo ? `demo-${language}` : 'real'}:${transports.map((x) => `${x.mac.id}@${x.mac.address}`).join(',')}`
   const transportsRef = useRef(transports)
   useEffect(() => {
@@ -164,7 +164,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  // Weitere eigene Macs mit laufendem Alraune aus der Geräteliste eines verbundenen Macs übernehmen
+  // Take over more of your own Macs running Alraune from the device list of a connected Mac
   const dismissedRef = useRef(dismissed)
   useEffect(() => {
     dismissedRef.current = dismissed
@@ -185,7 +185,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  // Je Mac eine Long-Poll-Schleife, nur solange die App im Vordergrund ist
+  // One long-poll loop per Mac, only while the app is in the foreground
   useEffect(() => {
     if (!active || !settingsLoaded || !loaded) return
     const ctrl = new AbortController()
@@ -209,16 +209,16 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         while (!ctrl.signal.aborted) {
           try {
             const t0 = Date.now()
-            // Erster Aufruf ohne Warten: holt nur den aktuellen Stand (seq, bootId), alte Events werden verworfen
+            // First call without waiting: only fetches the current state (seq, bootId), old events are discarded
             const res = await transport.poll(primed ? seq : 0, primed ? 25 : 0, { boot, signal: ctrl.signal })
             if (ctrl.signal.aborted) break
             setOne(mac.id, { state: 'online', error: null, latencyMs: primed ? null : Date.now() - t0, via: transport.kind })
-            // Beim ersten Kontakt den Anzeigenamen vom Mac übernehmen (er kann sich seit dem Eintragen geändert haben)
+            // On first contact take over the display name from the Mac (it may have changed since it was added)
             if (!primed && !demo)
               void transport.call('remote.status').then((st) => !ctrl.signal.aborted && renameMac(mac.id, st.deviceName), () => {})
             if (!primed && !demo) void transport.call('devices.list').then((d) => !ctrl.signal.aborted && addDiscovered(d), () => {})
             if (!primed || res.reset || wasOffline) {
-              // Nach Wiederverbindung oder Neustart des Macs: alles neu laden
+              // After reconnecting or a restart of the Mac: reload everything
               if (primed || wasOffline) emit(mac.id, { type: 'reset' })
             } else {
               for (const e of res.events) emit(mac.id, e)
@@ -238,7 +238,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         }
       })()
     }
-    // Zurück im Vordergrund: Daten können veraltet sein
+    // Back in the foreground: data may be stale
     for (const { mac } of list) emit(mac.id, { type: 'reset' })
     return () => ctrl.abort()
   }, [loopKey, active, settingsLoaded, loaded, emit, demo, renameMac, addDiscovered])
@@ -276,7 +276,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         void writeJson(KEY, next)
         return next
       })
-      // Erster echter Mac: Demo-Modus verlassen
+      // First real Mac: leave demo mode
       update({ demoMode: false })
       return mac
     },
@@ -287,7 +287,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       const gone = savedMacs.find((m) => m.id === id)
       if (!gone) return
-      // Entfernte Macs nicht beim nächsten Verbinden wieder automatisch eintragen
+      // Do not automatically add removed Macs again on the next connect
       setDismissed((d) => {
         if (d.includes(gone.address)) return d
         const next = [...d, gone.address]
@@ -310,7 +310,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Lokale Mitteilungen (Entscheidungen, fertige Threads) am selben Event-Strom
+  // Local notifications (decisions, finished threads) on the same event stream
   useLocalNotifications(transports, subscribe, transports.length > 1)
 
   const value = useMemo(

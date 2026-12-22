@@ -1,6 +1,6 @@
-// Speicher der Live-Artefakte – reine Logik ohne Datenbank: Pfade, Regeln je Sammlung, Abfragen.
-// Pfade wie Firestore/Claudes db: <sammlung>/<id>[/<sammlung>/<id>…]. Regeln stehen im Manifest je Sammlungspfad, in dem
-// jede Dokument-ID durch * ersetzt ist (z. B. "raeume/*/nachrichten"); fehlt eine Regel, gilt "*" bzw. der Standard.
+// Storage of the live artifacts – pure logic without a database: paths, rules per collection, queries.
+// Paths like Firestore/Claude's db: <collection>/<id>[/<collection>/<id>…]. Rules are in the manifest per collection path, in which
+// every document ID is replaced by * (e.g. "rooms/*/messages"); if a rule is missing, "*" or the default applies.
 import type { StoreLevel, StoreQuery, StoreRecord, StoreRule } from '@shared/api/runtime'
 import { t } from '@shared/i18n'
 
@@ -26,7 +26,7 @@ export class StoreError extends Error {
   }
 }
 
-/** Sammlungspfad (ungerade Anzahl Segmente) prüfen. */
+/** Check a collection path (odd number of segments). */
 export function checkCollection(path: unknown): string {
   if (typeof path !== 'string') throw new StoreError('invalid_request', t('Collection missing'))
   const segs = path.split('/')
@@ -35,7 +35,7 @@ export function checkCollection(path: unknown): string {
   return path
 }
 
-/** Dokumentpfad (gerade Anzahl Segmente) prüfen. */
+/** Check a document path (even number of segments). */
 export function checkDocPath(path: unknown): string {
   if (typeof path !== 'string') throw new StoreError('invalid_request', t('Path missing'))
   const segs = path.split('/')
@@ -46,7 +46,7 @@ export function checkDocPath(path: unknown): string {
 
 export const collectionOf = (docPath: string): string => docPath.slice(0, docPath.lastIndexOf('/'))
 
-// Sammlungspfad → Regel-Schlüssel (IDs durch *): "raeume/r1/nachrichten" → "raeume/*/nachrichten"
+// Collection path → rule key (IDs as *): "rooms/r1/messages" → "rooms/*/messages"
 export function rulePattern(collection: string): string {
   return collection
     .split('/')
@@ -58,12 +58,12 @@ export function ruleFor(rules: Record<string, StoreRule> | undefined, collection
   return rules?.[rulePattern(collection)] ?? rules?.['*'] ?? DEFAULT_RULE
 }
 
-/** Wird diese Sammlung nur von Admins geschrieben? Dann liegt sie in einem eigenen Yjs-Dokument (eigene Marke). */
+/** Is this collection written only by admins? Then it lives in its own Yjs document (own mark). */
 export const scopeFor = (rule: StoreRule): 'store' | 'storeadmin' => (rule.write === 'admin' ? 'storeadmin' : 'store')
 
 /**
- * Darf jemand mit dieser Stufe (view < interact < admin) das? 'owner' heißt: nur wer den Datensatz angelegt hat (oder ein
- * Admin); beim Anlegen genügt interact.
+ * May someone with this level (view < interact < admin) do that? 'owner' means: only whoever created the record (or an
+ * admin); for creating, interact is enough.
  */
 export function allowed(need: StoreLevel, level: Exclude<StoreLevel, 'owner'>, me: string, rec: StoreRecord | null): boolean {
   if (need === 'owner') {
@@ -76,7 +76,7 @@ export function allowed(need: StoreLevel, level: Exclude<StoreLevel, 'owner'>, m
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
-// Schlüssel, die beim Zusammenführen Prototypen im Hauptprozess erreichen könnten
+// Keys that could reach prototypes in the main process when merging
 const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 function hasBadKey(v: unknown, depth = 0): boolean {
   if (depth > 64 || !v || typeof v !== 'object') return false
@@ -84,7 +84,7 @@ function hasBadKey(v: unknown, depth = 0): boolean {
   return false
 }
 
-/** Daten eines Datensatzes: JSON-Objekt bis 64 KB, keine Funktionen, keine Zyklen, keine Prototyp-Schlüssel. */
+/** Data of a record: JSON object up to 64 KB, no functions, no cycles, no prototype keys. */
 export function checkData(data: unknown): Record<string, unknown> {
   if (!isPlain(data)) throw new StoreError('invalid_request', t('Data must be an object'))
   if (hasBadKey(data)) throw new StoreError('invalid_request', t('Field names __proto__, constructor and prototype aren’t allowed'))
@@ -98,7 +98,7 @@ export function checkData(data: unknown): Record<string, unknown> {
   return JSON.parse(text) as Record<string, unknown>
 }
 
-/** Feldwert über Punkt-Pfad („adresse.ort“). */
+/** Field value via dot path ("address.city"). */
 function field(data: Record<string, unknown>, f: string): unknown {
   let cur: unknown = data
   for (const k of f.split('.')) {
@@ -118,7 +118,7 @@ function cmp(a: unknown, b: unknown): number {
 
 const OPS = new Set(['==', '!=', '<', '<=', '>', '>=', 'in', 'array-contains'])
 
-/** Abfrage aus der Seite prüfen (nur erwartete Formen). */
+/** Check a query from the page (only expected shapes). */
 export function checkQuery(q: unknown): StoreQuery {
   const o = isPlain(q) ? q : {}
   const where = Array.isArray(o.where) ? o.where : []
@@ -162,7 +162,7 @@ export function matches(data: Record<string, unknown>, where: StoreQuery['where'
   })
 }
 
-/** Datensätze einer Sammlung filtern, sortieren (Standard: ID), begrenzen. */
+/** Filter, sort (default: ID) and limit the records of a collection. */
 export function runQuery(rows: { id: string; rec: StoreRecord }[], q: StoreQuery): { id: string; rec: StoreRecord }[] {
   const hit = rows.filter((r) => matches(r.rec.data, q.where))
   hit.sort((a, b) => {
@@ -175,7 +175,7 @@ export function runQuery(rows: { id: string; rec: StoreRecord }[], q: StoreQuery
   return hit.slice(0, q.limit)
 }
 
-/** Teil-Update („update“): flaches Zusammenführen, Punkt-Pfade setzen verschachtelte Felder, null löscht nicht. */
+/** Partial update ("update"): flat merge, dot paths set nested fields, null doesn't delete. */
 export function mergePatch(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
   const out = structuredClone(base)
   for (const [k, v] of Object.entries(patch)) {

@@ -1,8 +1,8 @@
-// Whiteboard: reine Rechnungen für Leinwand, Werkzeuge und Vorschau – ohne Electron und ohne DOM, damit testbar.
-// Ein Whiteboard ist ein Design im Modus „whiteboard“: keine Boards, nur Notizen, Texte, Formen, Bereiche und Verbinder.
+// Whiteboard: pure calculations for canvas, tools and preview – without Electron and without DOM, so it is testable.
+// A whiteboard is a design in "whiteboard" mode: no boards, only notes, texts, shapes, areas and connectors.
 import type { DesignNote, NoteColor } from './api/hub'
 
-/** Hintergrund, Rand und Schrift je Farbe – hell; in dunkel mischt die Leinwand mit dem Hintergrund (noteColorCss). */
+/** Background, border and font per color – light; in dark mode the canvas blends with the background (noteColorCss). */
 /** label: English, shown with t(label). */
 export const NOTE_PALETTE: Record<NoteColor, { bg: string; border: string; label: string }> = {
   yellow: { bg: '#fff1a8', border: '#e8c84a', label: 'Yellow' },
@@ -16,7 +16,7 @@ export const NOTE_PALETTE: Record<NoteColor, { bg: string; border: string; label
 
 export const NOTE_DEFAULT = { width: 240, height: 140 } as const
 export const FRAME_DEFAULT = { width: 640, height: 420 } as const
-/** Abstand zwischen Elementen bei automatischer Anordnung und Innenabstand eines Bereichs (Platz für die Überschrift oben) */
+/** Spacing between elements in automatic layout and padding of an area (room for the heading at the top) */
 export const LAYOUT_GAP = 40
 export const FRAME_PAD = { x: 32, top: 64, bottom: 32 } as const
 
@@ -27,7 +27,7 @@ export interface Rect {
   h: number
 }
 
-/** Rahmen eines Elements auf der Leinwand; Verbinder haben keinen. */
+/** Frame of an element on the canvas; connectors have none. */
 export function noteRect(n: DesignNote): Rect | null {
   if (n.kind === 'connector') return null
   const h = n.height ?? (n.kind === 'heading' ? 60 : n.kind === 'frame' ? FRAME_DEFAULT.height : n.kind === 'note' ? NOTE_DEFAULT.height : n.width)
@@ -36,7 +36,7 @@ export function noteRect(n: DesignNote): Rect | null {
 
 const center = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 })
 
-/** Punkt, an dem die Linie vom Mittelpunkt in Richtung (dx, dy) den Rand des Rechtecks verlässt. */
+/** Point where the line from the center in direction (dx, dy) leaves the edge of the rectangle. */
 function edgePoint(r: Rect, dx: number, dy: number): { x: number; y: number } {
   const c = center(r)
   if (dx === 0 && dy === 0) return c
@@ -46,7 +46,7 @@ function edgePoint(r: Rect, dx: number, dy: number): { x: number; y: number } {
   return { x: c.x + dx * s, y: c.y + dy * s }
 }
 
-/** Linie eines Verbinders: von Rand zu Rand der beiden Elemente, mit Mitte für die Beschriftung. */
+/** Line of a connector: from edge to edge of the two elements, with a midpoint for the label. */
 export function connectorLine(from: Rect, to: Rect): { x1: number; y1: number; x2: number; y2: number; mx: number; my: number } {
   const a = center(from)
   const b = center(to)
@@ -55,7 +55,7 @@ export function connectorLine(from: Rect, to: Rect): { x1: number; y1: number; x
   return { x1: p.x, y1: p.y, x2: q.x, y2: q.y, mx: (p.x + q.x) / 2, my: (p.y + q.y) / 2 }
 }
 
-/** Elemente, die ganz in einem Bereich liegen (wandern beim Verschieben des Bereichs mit). */
+/** Elements lying entirely within an area (they move along when the area is moved). */
 export function insideFrame(frame: DesignNote, notes: DesignNote[]): string[] {
   const f = noteRect(frame)
   if (!f) return []
@@ -69,8 +69,8 @@ export function insideFrame(frame: DesignNote, notes: DesignNote[]): string[] {
 }
 
 /**
- * Fläche, die ein Element auf der Leinwand höchstens einnimmt: Notizzettel und Texte ohne feste Höhe wachsen mit
- * ihrem Text, deshalb hier großzügig nach Textlänge geschätzt (lieber zu viel zeichnen als abgeschnitten).
+ * Maximum area an element takes up on the canvas: sticky notes and texts without a fixed height grow with
+ * their text, so this is estimated generously from the text length (better to draw too much than cut off).
  */
 export function drawBounds(n: DesignNote, r: Rect | null = noteRect(n)): Rect | null {
   if (!r || n.height !== undefined || (n.kind !== 'note' && n.kind !== 'heading')) return r
@@ -84,10 +84,10 @@ export function drawBounds(n: DesignNote, r: Rect | null = noteRect(n)): Rect | 
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 
 /**
- * Welche Elemente die Leinwand zeichnen muss: alles, was den sichtbaren Ausschnitt (plus Rand, Anteil der
- * Ausschnittsgröße je Seite) berührt, dazu immer die in keep genannten (Auswahl, gezogene, bearbeitete). Verbinder
- * erscheinen, wenn die Hülle ihrer beiden Enden den Ausschnitt berührt oder ein Ende in keep steht.
- * rectOf liefert den aktuellen Rahmen (z. B. mit laufendem Ziehen); Standard ist noteRect.
+ * Which elements the canvas has to draw: everything touching the visible viewport (plus a margin, a fraction of the
+ * viewport size per side), plus always the ones named in keep (selected, dragged, edited). Connectors
+ * appear when the hull of their two ends touches the viewport or one end is in keep.
+ * rectOf returns the current frame (e.g. with an ongoing drag); the default is noteRect.
  */
 export function cullNotes(
   notes: DesignNote[],
@@ -127,8 +127,8 @@ export function cullNotes(
 export type WhiteboardLayout = 'grid' | 'columns' | 'row' | 'tree'
 
 /**
- * Lage für Elemente ohne Koordinaten: Raster, Spalten (je Bereich bzw. Gruppe eine Spalte), Reihe oder Baum
- * (Wurzeln oben, Kinder über Verbinder darunter). Gibt die Positionen der übergebenen Elemente zurück.
+ * Layout for elements without coordinates: grid, columns (one column per area or group), row or tree
+ * (roots at the top, children below via connectors). Returns the positions of the given elements.
  */
 export function layoutItems(
   items: { id: string; w: number; h: number }[],
@@ -148,7 +148,7 @@ export function layoutItems(
     return out
   }
   if (kind === 'columns') {
-    // Spalten = übergebene Reihenfolge, je Spalte untereinander; columns gibt die Zahl der Spalten vor
+    // Columns = given order, stacked within each column; columns sets the number of columns
     const n = Math.max(1, columns ?? Math.ceil(Math.sqrt(items.length)))
     const per = Math.ceil(items.length / n)
     let x = origin.x
@@ -185,7 +185,7 @@ export function layoutItems(
     }
     const seen = new Set<string>()
     for (const r of roots) walkDepth(r.id, 0, seen)
-    // Zyklen ohne Wurzel: übrige als eigene Wurzeln
+    // Cycles without a root: the rest become roots of their own
     for (const i of items) if (!seen.has(i.id)) walkDepth(i.id, 0, seen)
     const levelY: number[] = []
     let y = origin.y
@@ -193,7 +193,7 @@ export function layoutItems(
       levelY[d] = y
       y += (levelH[d] ?? 0) + LAYOUT_GAP * 2
     }
-    // Breite eines Teilbaums = Summe der Kinder, mindestens die eigene
+    // Width of a subtree = sum of its children, at least its own
     const widthOf = new Map<string, number>()
     const subW = (id: string, guard: Set<string>): number => {
       if (guard.has(id)) return byId.get(id)!.w
@@ -226,7 +226,7 @@ export function layoutItems(
     }
     return out
   }
-  // Raster: etwa quadratisch, Zeilenhöhe = höchstes Element der Zeile
+  // Grid: roughly square, row height = tallest element in the row
   const n = Math.max(1, columns ?? Math.ceil(Math.sqrt(items.length)))
   const colW = Math.max(...items.map((i) => i.w))
   let y = origin.y
@@ -238,14 +238,14 @@ export function layoutItems(
   return out
 }
 
-/** Treffer der Suche (⌘F) über Texte von Notizen, Überschriften, Bereichen und Beschriftungen – in Leinwand-Reihenfolge. */
+/** Search hits (⌘F) across texts of notes, headings, areas and labels – in canvas order. */
 export function searchNotes(notes: DesignNote[], query: string): string[] {
   const q = query.trim().toLowerCase()
   if (!q) return []
   return notes.filter((n) => n.text.toLowerCase().includes(q)).map((n) => n.id)
 }
 
-/** Umgebendes Rechteck aller Elemente (für Vorschau und „Einpassen“). */
+/** Bounding rectangle of all elements (for preview and "Fit"). */
 export function boundsOf(notes: DesignNote[]): Rect | null {
   const rs = notes.map(noteRect).filter((r): r is Rect => !!r)
   if (!rs.length) return null
@@ -257,8 +257,8 @@ export function boundsOf(notes: DesignNote[]): Rect | null {
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /**
- * Statische Ansicht eines Whiteboards (index.html des Designs, Vorschaubild, Export): ein SVG ohne Skripte.
- * Formen und Zeichnungen erscheinen vereinfacht als Rahmen bzw. Linienzug.
+ * Static view of a whiteboard (the design's index.html, thumbnail, export): an SVG without scripts.
+ * Shapes and drawings appear simplified as a frame or polyline.
  */
 export function whiteboardHtml(title: string, notes: DesignNote[]): string {
   const b = boundsOf(notes) ?? { x: 0, y: 0, w: 800, h: 500 }
@@ -304,14 +304,14 @@ export function whiteboardHtml(title: string, notes: DesignNote[]): string {
 `
 }
 
-// ---------- Kommentar-Pins an Elementen ----------
-// Ein Pin auf einem Element merkt sich im (signierten) Feld anchor die Element-ID und die Stelle relativ zum Rahmen des
-// Elements: `<id>@<rx>,<ry>` mit rx/ry in Zehntausendsteln der Breite/Höhe (0 = links/oben, 10000 = rechts/unten).
-// x/y des Pins bleiben die Stelle beim Setzen (absolut) – für ältere Geräte, die Harness und als Rückfall, wenn das
-// Element fehlt. Angezeigt wird der Pin an „aktuelle Lage des Elements + Versatz“, skaliert mit seiner Größe; das
-// Verschieben eines Elements ändert den Kommentar also nicht. Anker ohne `@…` (ältere Pins) bleiben absolut.
+// ---------- Comment pins on elements ----------
+// A pin on an element stores in the (signed) anchor field the element ID and the position relative to the element's
+// frame: `<id>@<rx>,<ry>` with rx/ry in ten-thousandths of width/height (0 = left/top, 10000 = right/bottom).
+// x/y of the pin remain the position when it was placed (absolute) – for older devices, the harness and as a fallback
+// when the element is missing. The pin is displayed at "current position of the element + offset", scaled with its size;
+// moving an element therefore does not change the comment. Anchors without `@…` (older pins) stay absolute.
 
-/** Teile eines Element-Ankers; rx/ry fehlen bei älteren Pins (nur ID) */
+/** Parts of an element anchor; rx/ry are missing for older pins (ID only) */
 export interface PinAnchor {
   id: string
   rx: number | null
@@ -319,7 +319,7 @@ export interface PinAnchor {
 }
 
 const PIN_ANCHOR_RE = /^([A-Za-z0-9_-]{1,64})(?:@(-?\d{1,5}),(-?\d{1,5}))?$/
-/** Spielraum außerhalb des Rahmens (Text-Notizen können höher sein als ihr gespeicherter Rahmen) */
+/** Leeway outside the frame (text notes can be taller than their stored frame) */
 const REL_MIN = -10000
 const REL_MAX = 20000
 
@@ -333,10 +333,10 @@ export function parsePinAnchor(anchor: string | null | undefined): PinAnchor | n
   return { id: m[1], rx, ry }
 }
 
-/** Nur die Element-ID eines Ankers (für Texte an die Harness); sonst der Anker unverändert */
+/** Only the element ID of an anchor (for texts to the harness); otherwise the anchor unchanged */
 export const pinAnchorId = (anchor: string | null | undefined): string | null => parsePinAnchor(anchor)?.id ?? anchor ?? null
 
-/** Anker für einen Pin an Stelle (x, y) auf einem Element; ohne Rahmen (Verbinder) nur die ID */
+/** Anchor for a pin at position (x, y) on an element; without a frame (connector) only the ID */
 export function pinAnchorFor(n: DesignNote, x: number, y: number): string {
   const r = noteRect(n)
   if (!r || !(r.w > 0) || !(r.h > 0)) return n.id
@@ -345,12 +345,12 @@ export function pinAnchorFor(n: DesignNote, x: number, y: number): string {
 }
 
 /**
- * Wo ein Whiteboard-Pin steht: attached = am Element (wandert mit), detached = Element fehlt (letzte bekannte Stelle,
- * gedämpft anzeigen), free = auf der leeren Fläche oder älterer Pin ohne Versatz (absolut).
+ * Where a whiteboard pin is: attached = on the element (moves along), detached = element missing (last known position,
+ * show dimmed), free = on the empty canvas or an older pin without offset (absolute).
  */
 export function whiteboardPinPosition(
   pin: { x: number; y: number; anchor?: string | null },
-  /** Aktueller Rahmen eines Elements; undefined = gibt es nicht (mehr), null = ohne Rahmen (Verbinder) */
+  /** Current frame of an element; undefined = does not exist (anymore), null = without a frame (connector) */
   rectOf: (id: string) => Rect | null | undefined
 ): { x: number; y: number; state: 'attached' | 'detached' | 'free' } {
   const a = parsePinAnchor(pin.anchor)
@@ -361,7 +361,7 @@ export function whiteboardPinPosition(
   return { x: r.x + (a.rx / 10000) * r.w, y: r.y + (a.ry / 10000) * r.h, state: 'attached' }
 }
 
-/** Rahmen-Suche für whiteboardPinPosition aus einer Liste von Elementen */
+/** Frame lookup for whiteboardPinPosition from a list of elements */
 export function noteRectLookup(notes: DesignNote[]): (id: string) => Rect | null | undefined {
   const byId = new Map(notes.map((n) => [n.id, n]))
   return (id) => {

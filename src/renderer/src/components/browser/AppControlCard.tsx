@@ -26,7 +26,7 @@ const ICONS: Record<AppControlAction, typeof AppWindow> = {
   blocked: ShieldAlert
 }
 
-/** Karte „Berechtigung fehlt“ bzw. „bereit“. Der Knopf öffnet nur die Systemeinstellungen, ändert nichts. */
+/** Card "Permission missing" or "ready". The button only opens the system settings, it changes nothing. */
 function StatusCard({ meta }: { meta: AppControlActivityMeta }) {
   const missing = Array.isArray(meta.missing) ? meta.missing : []
   return (
@@ -58,7 +58,7 @@ function StatusCard({ meta }: { meta: AppControlActivityMeta }) {
   )
 }
 
-/** Aktivitätskarte der App-Steuerung: Status oder Schritte an einer App. */
+/** Activity card of app control: status or steps in an app. */
 export function AppControlCard({ meta }: { meta: AppControlActivityMeta }) {
   const [open, setOpen] = useState(false)
   if (meta.action === 'status' || !Array.isArray(meta.steps)) return <StatusCard meta={meta} />

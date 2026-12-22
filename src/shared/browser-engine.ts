@@ -1,16 +1,16 @@
-// Welcher Browser für die Browser-Werkzeuge (browser_open usw.) genutzt wird. Ohne Electron, in Hauptprozess und
-// Oberfläche genutzt. Einstellung unter Einstellungen › Rechte › „Browser für Tests“.
+// Which browser is used for the browser tools (browser_open etc.). Without Electron, used in the main process and
+// the UI. Setting under Settings › Permissions › "Browser for tests".
 
 /**
- * builtin = eingebautes Fenster; chrome-profile = eigenes Test-Chrome (Chrome for Testing, eigenes Programm mit eigenem
- * Alraune-Profil, nie das installierte Google Chrome); chrome-user = laufendes Chrome des Nutzers
+ * builtin = built-in window; chrome-profile = own test Chrome (Chrome for Testing, a separate program with its own
+ * Alraune profile, never the installed Google Chrome); chrome-user = the user's running Chrome
  */
 export type BrowserEngine = 'builtin' | 'chrome-profile' | 'chrome-user'
 
 export const BROWSER_ENGINE_SETTING_KEY = 'browser.engine'
-/** Cursor und Statusleiste in der gesteuerten Seite anzeigen (Standard an). */
+/** Show cursor and status bar in the controlled page (on by default). */
 export const BROWSER_OVERLAY_SETTING_KEY = 'browser.overlay'
-/** Dort schaltet der Nutzer in Chrome 144+ die Fernsteuerung für „Mein Chrome“ ein. */
+/** That is where the user turns on remote control for "My Chrome" in Chrome 144+. */
 export const CHROME_INSPECT_URL = 'chrome://inspect/#remote-debugging'
 
 export function normalizeBrowserEngine(v: unknown): BrowserEngine {
@@ -18,14 +18,14 @@ export function normalizeBrowserEngine(v: unknown): BrowserEngine {
 }
 
 /**
- * Tatsächlich genutzter Browser. Projekte mit „Netzwerk: ablehnen“ laufen immer im eingebauten Browser: nur dort lässt
- * sich jede Anfrage (auch WebSocket, Service Worker, WebRTC) auf lokale Adressen beschränken.
+ * Browser actually used. Projects with "Network: deny" always run in the built-in browser: only there can
+ * every request (including WebSocket, service workers, WebRTC) be restricted to local addresses.
  */
 export function effectiveBrowserEngine(setting: BrowserEngine, networkDenied: boolean): BrowserEngine {
   return networkDenied ? 'builtin' : setting
 }
 
-/** Nach so vielen Minuten ohne Browser-Werkzeug beendet Alraune das eigene Test-Chrome (Einstellung). */
+/** After this many minutes without a browser tool, Alraune quits its own test Chrome (setting). */
 export const TEST_CHROME_IDLE_SETTING_KEY = 'browser.testChromeIdleMinutes'
 export const TEST_CHROME_IDLE_DEFAULT_MINUTES = 10
 export const TEST_CHROME_IDLE_CHOICES = [5, 10, 30, 60] as const
@@ -36,30 +36,30 @@ export function normalizeTestChromeIdleMinutes(v: unknown): number {
   return Math.min(240, Math.max(1, Math.round(n)))
 }
 
-/** Chrome-Modi: je Thread ein eigenes Fenster statt eines Tabs im vorderen Fenster (Standard aus = Tab). */
+/** Chrome modes: one own window per thread instead of a tab in the front window (default off = tab). */
 export const CHROME_WINDOW_PER_THREAD_SETTING_KEY = 'browser.chromeWindowPerThread'
 
-/** Stand des eigenen Test-Chrome (Chrome for Testing im Datenordner von Alraune). */
+/** State of the own test Chrome (Chrome for Testing in Alraune's data folder). */
 export interface TestChromeStatus {
   state: 'missing' | 'downloading' | 'ready' | 'error' | 'unsupported'
-  /** Installierte bzw. gerade geladene Version */
+  /** Installed or currently downloading version */
   version?: string
-  /** 0..1 während des Ladens */
+  /** 0..1 while downloading */
   progress?: number
   error?: string
 }
 
 export interface BrowserEngineInfo {
   engine: BrowserEngine
-  /** Google Chrome gefunden? Nur für „Mein Chrome“ nötig. */
+  /** Google Chrome found? Only needed for "My Chrome". */
   chromeInstalled: boolean
-  /** Eigenes Test-Chrome für „Chrome mit Alraune-Profil“ (wird bei Bedarf geladen). */
+  /** Own test Chrome for "Chrome with Alraune profile" (downloaded when needed). */
   testChrome: TestChromeStatus
-  /** Minuten ohne Browser-Werkzeug, nach denen das Test-Chrome beendet wird. */
+  /** Minutes without a browser tool after which the test Chrome is quit. */
   testChromeIdleMinutes: number
-  /** Chrome-Modi: eigenes Fenster je Thread (sonst Tab im vorderen Fenster). */
+  /** Chrome modes: own window per thread (otherwise a tab in the front window). */
   chromeWindowPerThread: boolean
-  /** Cursor und Statusleiste in der gesteuerten Seite anzeigen. */
+  /** Show cursor and status bar in the controlled page. */
   overlay: boolean
 }
 

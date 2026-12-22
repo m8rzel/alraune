@@ -4,7 +4,7 @@ import { Combobox } from '../controls'
 import { useApi } from '../../lib/api'
 import { t } from '@shared/i18n'
 
-/** SSH-Ziel wählen: Host aus ~/.ssh/config, Tailscale-Gerät oder frei eingetragen. */
+/** Choose an SSH target: host from ~/.ssh/config, Tailscale device or entered freely. */
 export function SshPanel({ value, onChange }: { value: string; onChange: (host: string) => void }) {
   const hosts = useApi('locations.sshHosts', [])
   return (

@@ -1,7 +1,7 @@
-// Was von einem Projekt mitgeht und wie es am anderen Gerät ankommt. Reine Datenbank-Logik, ohne Netz.
-// Nie dabei: Harness-Sitzungen, Sperren, Ergebnis-Dateien, Projektordner, Schlüssel. Ausdrücklich angehängte Dateien gehen
-// nicht hier mit, sondern verschlüsselt als Blob (files.ts); die Nachricht trägt nur den Verweis in meta.files. In geteilten Bereichen fallen
-// zusätzlich lokale Pfade und Befehlszeilen weg (sharedContent); zu den eigenen Geräten gehen sie mit.
+// What goes along from a project and how it arrives on the other device. Pure database logic, without network.
+// Never included: harness sessions, locks, result files, project folders, keys. Explicitly attached files do not go
+// along here, but encrypted as a blob (files.ts); the message carries only the reference in meta.files. In shared spaces
+// local paths and command lines are additionally dropped (sharedContent); they go along to one's own devices.
 import { sharedContent } from '@shared/attachments'
 import { cleanFileRefs } from '@shared/synced-files'
 import { INBOX_PROJECT_ID } from '@shared/types'
@@ -12,14 +12,14 @@ import type { Repo } from '../db/repo'
 import type { AuthorSigner } from './author-sig'
 import { isCommentType, localComment, type CommentSyncRecord } from './comments'
 
-/** piece: Hüll-Projekt eines einzeln geteilten Stücks (sync/pieces.ts); fehlt bei gewöhnlichen Projekten (Prüfsumme unverändert) */
+/** piece: wrapper project of an individually shared piece (sync/pieces.ts); missing for ordinary projects (checksum unchanged) */
 export interface ProjectRecord { id: string; name: string; color: string; instructions: string; created_at: string; updated_at: string; piece?: PieceRecord }
 export interface PieceRecord { kind: string; id: string; origin: string }
 
 const PIECE_KINDS = new Set(['artifact', 'doc', 'thread'])
 const PIECE_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
 
-/** Hülle eines einzeln geteilten Stücks, wie sie im Datensatz steht (undefined = gewöhnliches Projekt) */
+/** Wrapper of an individually shared piece, as it appears in the record (undefined = ordinary project) */
 export function pieceRecordOf(repo: Repo, projectId: string): PieceRecord | undefined {
   const r = repo.db.prepare('SELECT kind, item_id, origin_id FROM share_pieces WHERE project_id = ?').get(projectId) as { kind: string; item_id: string; origin_id: string } | undefined
   return r ? { kind: r.kind, id: r.item_id, origin: r.origin_id } : undefined
@@ -32,13 +32,13 @@ function projectRecord(repo: Repo, projectId: string): ProjectRecord | undefined
   return piece ? { ...p, piece } : p
 }
 
-/** Eingetroffene Hüllen-Angabe nur in fester Form */
+/** Arriving wrapper info only in fixed form */
 function validPiece(v: unknown): PieceRecord | null {
   const o = v as Partial<PieceRecord> | null | undefined
   if (!o || typeof o !== 'object') return null
   if (typeof o.kind !== 'string' || !PIECE_KINDS.has(o.kind)) return null
   if (typeof o.id !== 'string' || !PIECE_ID_RE.test(o.id) || typeof o.origin !== 'string' || !PIECE_ID_RE.test(o.origin)) return null
-  // Chats liegen nur ohne Projekt einzeln (sync/pieces.ts)
+  // Chats live individually only without a project (sync/pieces.ts)
   if (o.kind === 'thread' && o.origin !== INBOX_PROJECT_ID) return null
   return { kind: o.kind, id: o.id, origin: o.origin }
 }
@@ -48,17 +48,17 @@ export interface ThreadRecord {
 }
 export interface MessageRecord { id: string; project_id: string; thread_id: string | null; role: string; kind: string; content: string; meta: string; created_at: string }
 
-/** at: wann das ändernde Gerät diese Fassung hochgeladen hat (Reihenfolge der Fassungen; nicht Teil der Prüfsumme) */
+/** at: when the changing device uploaded this version (order of versions; not part of the checksum) */
 export type SyncRecord = ({ t: 'project'; v: ProjectRecord } | { t: 'thread'; v: ThreadRecord } | { t: 'message'; v: MessageRecord }) & { at?: string }
-/** Alles, was als Datensatz (nicht Yjs) ins Log geht: dazu Kommentare an Docs/Designs (comments.ts, eigene Kennung) */
+/** Everything that goes into the log as a record (not Yjs): plus comments on docs/designs (comments.ts, own ID) */
 export type AnyRecord = SyncRecord | CommentSyncRecord
 
-/** Der Status gehört zum Gerät, auf dem der Thread läuft (Phase 1): er geht nicht mit, ein neuer Thread kommt angehalten an */
+/** The status belongs to the device the thread runs on (phase 1): it does not go along, a new thread arrives paused */
 const ARRIVED_STATUS = 'stopped'
 
-/** Nachrichtenarten, die mitgehen; alles andere trägt Pfade oder Gerätebezug */
+/** Message kinds that go along; everything else carries paths or device references */
 const SHARED_KINDS = new Set(['text', 'status', 'error', 'tool_use'])
-/** Aus meta nur diese Felder (der Rest kann Befehle mit Pfaden enthalten) */
+/** From meta only these fields (the rest can contain commands with paths) */
 const META_KEYS = ['harness', 'model', 'name', 'author', 'author_email', 'author_sig']
 
 export function cleanMeta(meta: string): string {
@@ -70,29 +70,29 @@ export function cleanMeta(meta: string): string {
   }
   const out: Record<string, unknown> = {}
   for (const k of META_KEYS) if (typeof o[k] === 'string') out[k] = o[k]
-  // Verweise auf verschlüsselte Anhänge (geprüft, feste Form); files_local bleibt lokal
+  // References to encrypted attachments (checked, fixed form); files_local stays local
   const files = cleanFileRefs(o.files)
   if (files.length) out.files = files
   return JSON.stringify(out)
 }
 
-/** Kennung des Datensatzes unabhängig von seiner Fassung */
+/** Identifier of the record independent of its version */
 export const recordId = (r: AnyRecord): string => `${r.t}:${r.v.id}`
 
 /**
- * Prüfsumme einer Fassung: ändert sich mit jedem Inhaltsfeld (auch Umbenennen ohne neuen Zeitstempel, fertig gestreamter Text).
- * updated_at zählt nicht: jede neue Nachricht schiebt es bei Thread und Projekt weiter – das ist keine Änderung, die eine
- * Umbenennung auf einem anderen Gerät überholen darf.
+ * Checksum of a version: changes with every content field (also renaming without a new timestamp, fully streamed text).
+ * updated_at does not count: every new message pushes it forward for thread and project – that is not a change that
+ * may overtake a rename on another device.
  */
 export function recordHash(r: AnyRecord): string {
   const v = r.t === 'message' || isCommentType(r.t) ? r.v : { ...r.v, updated_at: undefined }
   return createHash('sha256').update(JSON.stringify({ t: r.t, v })).digest('base64url').slice(0, 22)
 }
 
-/** Prüfsumme der hiesigen Fassung desselben Datensatzes (null: gibt es hier nicht oder wird gerade gestreamt) */
+/** Checksum of the local version of the same record (null: does not exist here or is currently being streamed) */
 /**
- * Empfangene Nachricht in einem geteilten Bereich ohne gültigen Autor (gespeichert wird nur ein nicht-leerer Text, siehe
- * cleanMeta): nur lokal als „unbekannt“ markieren – kein META_KEY, geht also nicht mit. Gilt für jede Rolle.
+ * Received message in a shared space without a valid author (only a non-empty text is stored, see
+ * cleanMeta): only mark locally as "unknown" – no META_KEY, so it does not go along. Applies to every role.
  */
 export function markUnknownAuthor(repo: Repo, messageId: string): void {
   repo.db
@@ -101,9 +101,9 @@ export function markUnknownAuthor(repo: Repo, messageId: string): void {
 }
 
 /**
- * Empfangene Fassung, die das eigene Konto als Autor trägt: nur mit gültiger eigener Signatur über die geteilte Fassung
- * als eigene behandeln. Sonst (gefälschte Kennung oder fremde Änderung an einer eigenen Nachricht) lokal „unbekannt“.
- * Eine spätere gültige Fassung hebt die Markierung wieder auf.
+ * Received version that carries the own account as author: treat as own only with a valid own signature over the shared
+ * version. Otherwise (forged identifier or someone else's change to an own message) locally "unknown".
+ * A later valid version lifts the mark again.
  */
 export function checkOwnAuthor(repo: Repo, messageId: string, account: string, valid: (m: MessageRecord, sig: unknown) => boolean): void {
   const m = repo.db.prepare('SELECT id, project_id, thread_id, role, kind, content, meta, created_at FROM messages WHERE id = ?').get(messageId) as MessageRecord | undefined
@@ -122,7 +122,7 @@ export function checkOwnAuthor(repo: Repo, messageId: string, account: string, v
   repo.db.prepare('UPDATE messages SET meta = ? WHERE id = ?').run(JSON.stringify(ok ? rest : { ...rest, author_unknown: true }), messageId)
 }
 
-/** shared: wie collectProject – Hash der Fassung, die in diesem Bereich gesendet wird */
+/** shared: like collectProject – hash of the version that is sent in this space */
 export function localHash(repo: Repo, r: AnyRecord, shared = false): string | null {
   const db = repo.db
   if (isCommentType(r.t)) {
@@ -141,7 +141,7 @@ export function localHash(repo: Repo, r: AnyRecord, shared = false): string | nu
   return m && !streaming(m.meta) ? recordHash({ t: 'message', v: { ...m, content: shared ? sharedContent(m.kind, m.content) : m.content, meta: cleanMeta(m.meta) } }) : null
 }
 
-/** Stabile Eintrags-Kennung: gleiche Fassung eines Datensatzes → gleiche Kennung (Server nimmt sie nur einmal) */
+/** Stable entry ID: same version of a record → same ID (the server accepts it only once) */
 export function recordKey(r: AnyRecord): string {
   return `${recordId(r)}:${recordHash(r)}`
 }
@@ -154,8 +154,8 @@ const streaming = (meta: string): boolean => {
   }
 }
 
-/** Alle Datensätze eines Projekts in ihrer jetzigen Fassung, älteste zuerst. Was davon neu ist, entscheidet der Aufrufer über die Prüfsumme. Noch laufende Antworten warten, bis sie fertig sind. */
-/** shared: Fassung für andere Personen (geteilte Bereiche) – ohne lokale Pfade und Befehlszeilen, siehe sharedContent */
+/** All records of a project in their current version, oldest first. Which of them are new is decided by the caller via the checksum. Still running responses wait until they are done. */
+/** shared: version for other people (shared spaces) – without local paths and command lines, see sharedContent */
 export function collectProject(repo: Repo, projectId: string, shared = false): SyncRecord[] {
   const db = repo.db
   const out: SyncRecord[] = []
@@ -173,14 +173,14 @@ export function collectProject(repo: Repo, projectId: string, shared = false): S
 }
 
 /**
- * In geteilten Bereichen trägt jede Nachricht ihren Autor (Konto und E-Mail) in meta, damit sie bei anderen Personen
- * nicht als deren eigene erscheint. Gestempelt wird lokal, bevor gesendet wird; was schon einen Autor hat, bleibt.
- * Im privaten Bereich passiert nichts (Prüfsummen aus Phase 1 bleiben gleich).
- * Mit signer trägt jede eigene Nachricht zusätzlich author_sig (Ed25519 über Nachricht, Projekt, Konto und Inhalt). Passt
- * die Signatur einer eigenen Nachricht nicht mehr (Inhalt später geändert, ältere Nachricht ohne Signatur), wird neu signiert –
- * aber nur, wenn die Nachricht hier lokal bearbeitet wurde (meta.author_resign, setzt repo.updateMessage; ein Empfang löscht
- * das Merkmal). Von anderen empfangene Fassungen werden nie neu signiert, sonst würde das Gerät des Autors eine fremde
- * Änderung mit seinem Schlüssel bestätigen.
+ * In shared spaces every message carries its author (account and email) in meta, so it does not appear as their own
+ * to other people. Stamping happens locally before sending; whatever already has an author stays.
+ * In the private space nothing happens (checksums from phase 1 stay the same).
+ * With signer every own message additionally carries author_sig (Ed25519 over message, project, account and content). If
+ * the signature of an own message no longer matches (content changed later, older message without signature), it is re-signed –
+ * but only if the message was edited locally here (meta.author_resign, set by repo.updateMessage; receiving clears
+ * the flag). Versions received from others are never re-signed, otherwise the author's device would confirm someone else's
+ * change with its key.
  */
 export function stampAuthors(
   repo: Repo,
@@ -203,9 +203,9 @@ export function stampAuthors(
     }
     if (o.streaming === true) continue
     if (typeof o.author === 'string') {
-      // Nur eigene Nachrichten neu signieren; fremde behalten ihre Signatur (passt sie nicht, zeigt die Oberfläche das)
+      // Only re-sign own messages; others' keep their signature (if it does not match, the UI shows that)
       if (!signer || o.author !== author.account || o.author_resign !== true) continue
-      // Lokal neu bearbeitet und neu signiert: wieder eigene Nachricht
+      // Edited and re-signed locally: own message again
       const { author_resign: _done, author_unknown: _unk, ...rest } = o
       void _done
       void _unk
@@ -224,20 +224,20 @@ export function stampAuthors(
   return n
 }
 
-/** Thread wurde auf diesem Gerät gelöscht (Tabelle deleted_threads) */
+/** Thread was deleted on this device (table deleted_threads) */
 export function isDeletedThread(repo: Repo, threadId: string): boolean {
   return !!repo.db.prepare('SELECT 1 FROM deleted_threads WHERE id = ?').get(threadId)
 }
 
-/** Ordner für Projekte, die von einem anderen Gerät kommen (der echte Ordner bleibt dort) */
+/** Folder for projects that come from another device (the real folder stays there) */
 export function syncedProjectDir(dataDir: string, projectId: string): string {
   return join(dataDir, 'geteilt', projectId)
 }
 
 /**
- * Datensatz übernehmen (welche Fassung gewinnt, entscheidet der Aufrufer über den Zeitpunkt des Hochladens). Nachrichten
- * übernehmen fertigen Text und Metadaten. Der Status eines Threads bleibt je Gerät: neue Threads kommen angehalten an. Gibt zurück, was sich
- * geändert hat, damit die Oberfläche neu lädt.
+ * Take over a record (which version wins is decided by the caller via the upload time). Messages
+ * take over finished text and metadata. A thread's status stays per device: new threads arrive paused. Returns what
+ * changed, so the UI reloads.
  */
 export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord, opts: { ownSpace?: boolean } = {}): { projectId: string; threadId?: string; changed: boolean; orphan?: true } {
   const db = repo.db
@@ -250,15 +250,15 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord, opts: { 
       db.prepare("INSERT INTO projects (id, name, path, color, instructions, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'local', ?, ?)").run(
         v.id, v.name, dir, v.color, v.instructions, v.created_at, v.updated_at
       )
-      // Hülle eines einzeln geteilten Stücks: nur beim Anlegen übernommen – eine spätere Fassung kann ein gewöhnliches
-      // Projekt nicht nachträglich zur Hülle machen (und so vor den anderen Mitgliedern verstecken). Die Herkunft gilt nur
-      // aus meinem eigenen Bereich (ownSpace); sie bleibt trotzdem wörtlich stehen, damit die Prüfsumme gleich bleibt.
+      // Wrapper of an individually shared piece: only taken over on creation – a later version cannot turn an ordinary
+      // project into a wrapper afterwards (and thus hide it from the other members). The origin only counts
+      // from my own space (ownSpace); it still stays verbatim so the checksum stays the same.
       const piece = validPiece(v.piece)
       if (piece)
         db.prepare('INSERT OR IGNORE INTO share_pieces (project_id, kind, item_id, origin_id, created_at, trusted) VALUES (?, ?, ?, ?, ?, ?)').run(v.id, piece.kind, piece.id, piece.origin, v.created_at, opts.ownSpace ? 1 : 0)
       return { projectId: v.id, changed: true }
     }
-    // updated_at ordnet nur Listen und steckt nicht in der Prüfsumme: der spätere Wert bleibt
+    // updated_at only orders lists and is not in the checksum: the later value stays
     const up = v.updated_at > cur.updated_at ? v.updated_at : cur.updated_at
     const res = db
       .prepare('UPDATE projects SET name = ?, color = ?, instructions = ?, updated_at = ? WHERE id = ? AND NOT (name IS ? AND color IS ? AND instructions IS ? AND updated_at IS ?)')
@@ -268,7 +268,7 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord, opts: { 
   if (r.t === 'thread') {
     const v = r.v
     if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
-    // Hier gelöscht (threads/delete-thread): nicht aus dem Log eines anderen Geräts zurückholen
+    // Deleted here (threads/delete-thread): do not bring it back from another device's log
     if (isDeletedThread(repo, v.id)) return { projectId: v.project_id, changed: false }
     const cur = db.prepare('SELECT updated_at FROM threads WHERE id = ?').get(v.id) as { updated_at: string } | undefined
     if (!cur) {
@@ -295,21 +295,21 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord, opts: { 
   const cur = db.prepare('SELECT project_id, content, meta FROM messages WHERE id = ?').get(v.id) as { project_id: string; content: string; meta: string } | undefined
   if (cur) {
     if (cur.project_id !== v.project_id || (cur.content === v.content && cleanMeta(cur.meta) === meta)) return { projectId: v.project_id, threadId: v.thread_id ?? undefined, changed: false }
-    // Eigene Felder (Reaktionen, Lesestand) bleiben, nur die geteilten Felder kommen dazu
+    // Own fields (reactions, read state) stay, only the shared fields are added
     let own: Record<string, unknown> = {}
     try {
       own = JSON.parse(cur.meta || '{}') as Record<string, unknown>
     } catch {
       own = {}
     }
-    // Ein schon bekannter Autor bleibt: ein anderes Mitglied kann eine Nachricht nicht nachträglich jemand anderem zuschreiben
-    // Die Signatur kommt nur mit, wenn sie vom selben Autor stammt (er hat den Inhalt geändert und neu signiert)
+    // An already known author stays: another member cannot attribute a message to someone else afterwards
+    // The signature only comes along if it is from the same author (they changed the content and re-signed)
     const incoming = JSON.parse(meta) as Record<string, unknown>
     const keep =
       typeof own.author === 'string'
         ? { author: own.author, author_email: own.author_email, ...(incoming.author === own.author ? {} : { author_sig: own.author_sig }) }
         : {}
-    // Empfangene Fassung ersetzt eine lokale Bearbeitung: kein Neu-Signieren dieser Fassung
+    // A received version replaces a local edit: no re-signing of this version
     delete own.author_resign
     db.prepare('UPDATE messages SET content = ?, meta = ? WHERE id = ?').run(v.content, JSON.stringify({ ...own, ...incoming, ...keep, streaming: false }), v.id)
     return { projectId: v.project_id, threadId: v.thread_id ?? undefined, changed: true }

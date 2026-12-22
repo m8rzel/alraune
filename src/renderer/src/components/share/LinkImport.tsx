@@ -1,5 +1,5 @@
-// „Aus Link übernehmen“ (Seite „Mit mir geteilt“): Lese-Link einfügen → eigenes, unabhängiges Projekt auf diesem Gerät.
-// Geht ohne Konto und ohne Speicherort; bei Passwort-Links fragt das Feld danach (Hauptprozess: sync/link-import.ts).
+// "Import from link" ("Shared with me" page): paste a read link → own, independent project on this device.
+// Works without an account and without storage; for password links the field asks for it (main process: sync/link-import.ts).
 import { useEffect, useRef, useState } from 'react'
 import { Download, Link2, X } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -20,7 +20,7 @@ export function LinkImport() {
   const [needsPassword, setNeedsPassword] = useState(false)
   const [wrong, setWrong] = useState(false)
   const [busy, setBusy] = useState(false)
-  // Über alraune://link/… angekommen: nur vorausfüllen und hervorheben, nie selbst übernehmen
+  // Arrived via alraune://link/…: only prefill and highlight, never import by itself
   const incoming = useIncomingLink()
   const formRef = useRef<HTMLFormElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)

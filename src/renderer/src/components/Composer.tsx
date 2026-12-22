@@ -1,5 +1,5 @@
-// Eingabefeld nach claude.ai: Textfeld oben, darunter links „+“ (Dateien, Bilder, Kontext), rechts die Fußzeile
-// (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
+// Input field after claude.ai: text field on top, below it on the left "+" (files, images, context), on the right the footer
+// (harness/model/effort, usage ring), dictation and send or stop. Enter sends, Shift+Enter breaks the line.
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '@shared/i18n'
 import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus, Puzzle, Sparkles } from 'lucide-react'
@@ -22,10 +22,10 @@ import { DOC_TEMPLATES } from './docTemplates'
 import { LevelMeter, type LevelSource } from './composer/LevelMeter'
 import { connectorTag, createTag, pluginTag, skillTag, TAG_TILES, TagPill, tagLook } from './composer/Tags'
 
-/** Anhang im Eingabefeld: Datei/Bild (schon in den Anhang-Ordner kopiert) oder Kontext-Dokument. */
+/** Attachment in the input field: file/image (already copied into the attachments folder) or context document. */
 type Attachment = MessageAttachment & { id: string; size?: number; pages?: number | null }
 
-/** Zugriff von außen: Antworten auf markierte Stellen sammeln. */
+/** Access from outside: collect replies to selected passages. */
 export interface ComposerHandle {
   addReply: (answer: SelectionAnswer) => void
 }
@@ -38,23 +38,23 @@ interface Props {
   onStop?: () => void
   disabled?: boolean
   size?: 'lg' | 'md' | 'sm'
-  /** Rechts in der Fußzeile, vor Diktieren/Senden (Harness-Popover, Nutzungsring). */
+  /** On the right in the footer, before dictation/send (harness popover, usage ring). */
   footer?: ReactNode
   autoFocus?: boolean
   initial?: string
-  /** Zitat für „Antworten“: wird vor den schon getippten Text gesetzt, statt ihn zu ersetzen. */
+  /** Quote for "Reply": placed before the already typed text instead of replacing it. */
   quote?: string
-  /** Pillen beim Öffnen (z. B. „Design“ aus „Etwas Neues erstellen“). */
+  /** Pills on opening (e.g. "Design" from "Create something new"). */
   initialTags?: MessageTag[]
-  /** initialTags zu den vorhandenen Pillen hinzufügen (Startseite: Art wählen) statt die Liste zu ersetzen (Bearbeiten) */
+  /** Add initialTags to the existing pills (home page: choose a kind) instead of replacing the list (editing) */
   addInitialTags?: boolean
-  /** Projekt für „Kontext“ im Plus-Menü. */
+  /** Project for "Context" in the plus menu. */
   projectId?: string | null
-  /** Eingabefeld bekommt den Fokus (z. B. Harness vorwärmen). */
+  /** Input field gets focus (e.g. pre-warm the harness). */
   onFocus?: () => void
-  /** Wofür im Plus-Menü Connectors gewählt werden (Thread, neuer Chat, Koordinator); ohne: kein Eintrag. */
+  /** What connectors are chosen for in the plus menu (thread, new chat, coordinator); without: no entry. */
   connectorPick?: ConnectorPick | null
-  /** Keine Anhänge (Inkognito-Chat: Anhänge würden sonst in den Datenordner kopiert) – kein Plus-Menü, kein Ablegen/Einfügen von Dateien. */
+  /** No attachments (incognito chat: attachments would otherwise be copied into the data folder) – no plus menu, no dropping/pasting of files. */
   noFiles?: boolean
 }
 
@@ -72,34 +72,34 @@ type Recognition = {
 type RecognitionCtor = new () => Recognition
 
 function recognitionCtor(): RecognitionCtor | null {
-  // Electron liefert die Web-Speech-Klasse mit, aber ohne Erkennungsdienst dahinter: der Start blockiert dann den
-  // Audio-Thread, statt einen Fehler zu melden (im gepackten Build beobachtet). Dort gilt das Diktat als nicht verfügbar.
+  // Electron ships the Web Speech class, but without a recognition service behind it: starting then blocks the
+  // audio thread instead of reporting an error (observed in the packaged build). There dictation counts as unavailable.
   if (/\bElectron\//.test(navigator.userAgent)) return null
   const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor }
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
 }
 
-/** Einmal pro Sitzung gemerkt: Web Speech hat hier nicht funktioniert (Electron ohne Google-Dienst). */
+/** Remembered once per session: Web Speech didn't work here (Electron without the Google service). */
 let dictationBroken = false
 const DICTATION_HINT = 'Speech recognition in the browser isn’t available here. Use macOS dictation: click the field and press Fn (or 🌐) twice.'
 
-/** Einmal gefragt: gibt es den nativen macOS-Helfer? */
+/** Asked once: is there the native macOS helper? */
 let nativeAvailability: Promise<DictationAvailability> | null = null
 function loadNativeAvailability(): Promise<DictationAvailability> {
   nativeAvailability ??= invoke('dictation.available').catch(() => ({ available: false }) as DictationAvailability)
   return nativeAvailability
 }
 
-/** Wo das Diktat Text liest und hinschreibt (das Eingabefeld). */
+/** Where dictation reads and writes text (the input field). */
 interface DictationHost {
   get: () => { text: string; caret: number }
   set: (text: string, caret: number) => void
 }
 
 /**
- * Diktat: bevorzugt der native macOS-Helfer (Spracherkennung auf dem Gerät). Der erkannte Text steht live im Feld
- * (vorläufig, kursiv), dazu der echte Eingangspegel. Stopp übernimmt den Text, Escape verwirft nur den diktierten Teil.
- * Web Speech nur als Rückfall, wenn der Helfer fehlt (z. B. außerhalb von macOS).
+ * Dictation: the native macOS helper is preferred (on-device speech recognition). The recognized text appears live in the field
+ * (provisional, italic), along with the real input level. Stop accepts the text, Escape discards only the dictated part.
+ * Web Speech only as a fallback if the helper is missing (e.g. outside macOS).
  */
 export function useDictation(host: DictationHost) {
   const [native, setNative] = useState<DictationAvailability | null>(null)
@@ -109,13 +109,13 @@ export function useDictation(host: DictationHost) {
   const [webBroken, setWebBroken] = useState(dictationBroken || !recognitionCtor())
   const rec = useRef<Recognition | null>(null)
   const session = useRef<string | null>(null)
-  /** Ereignisse, die vor der Antwort von dictation.start ankommen. */
+  /** Events that arrive before the response of dictation.start. */
   const early = useRef<{ sessionId: string; event: DictationEvent }[] | null>(null)
-  /** Stopp geklickt, solange dictation.start noch nicht geantwortet hatte. */
+  /** Stop clicked while dictation.start hadn't answered yet. */
   const stopEarly = useRef(false)
-  /** Zählt Starts; Abbrechen, Senden oder Abbau erhöhen ihn, eine noch laufende Startanfrage verwirft dann ihre Sitzung. */
+  /** Counts starts; cancel, send or teardown increase it, a still running start request then discards its session. */
   const gen = useRef(0)
-  // Pegel außerhalb des React-Zustands: nur die Pegelanzeige zeichnet bei jedem Wert neu, nicht das ganze Feld
+  // Level outside the React state: only the level display redraws on every value, not the whole field
   const levels = useRef<number[]>([])
   const levelSubs = useRef(new Set<() => void>())
   const levelSource = useRef<LevelSource>({
@@ -138,7 +138,7 @@ export function useDictation(host: DictationHost) {
     stateRef.current = next
     setState(next)
   }
-  /** Ergebnis ins Feld schreiben und den Zustand beenden. */
+  /** Write the result into the field and end the state. */
   const settle = (r: { state: DictationState; text: string; caret: number }): string => {
     update(r.state)
     hostRef.current.set(r.text, r.caret)
@@ -153,7 +153,7 @@ export function useDictation(host: DictationHost) {
     }
   }, [])
 
-  /** Ein Ereignis der eigenen Sitzung verarbeiten (nur Refs und Setter, daher stabil). */
+  /** Handle an event of the own session (only refs and setters, therefore stable). */
   const applyEvent = (ev: DictationEvent): void => {
     const s = stateRef.current
     if (ev.kind === 'ready') update(onReady(s))
@@ -165,11 +165,11 @@ export function useDictation(host: DictationHost) {
       if (isActive(s)) settle(commit(s, ev.text))
     } else if (ev.kind === 'error') {
       toast.error(ev.message)
-      // Bis dahin Erkanntes bleibt stehen (wie beim Ende ohne Endergebnis)
+      // What was recognized until then stays (as with an end without a final result)
       if (isActive(s)) settle(commit(s))
     } else if (ev.kind === 'end') {
       session.current = null
-      // Ende ohne Endergebnis: der letzte Zwischenstand zählt
+      // End without a final result: the last interim state counts
       if (isActive(stateRef.current)) settle(commit(stateRef.current))
     }
   }
@@ -206,7 +206,7 @@ export function useDictation(host: DictationHost) {
         return
       }
       session.current = sessionId
-      // „Stopp“ kam, bevor der Helfer lief: jetzt nachholen
+      // "Stop" came before the helper was running: catch up now
       if (stopEarly.current) void invoke('dictation.stop', sessionId).catch(() => undefined)
       const queued = early.current ?? []
       early.current = null
@@ -218,7 +218,7 @@ export function useDictation(host: DictationHost) {
     }
   }
 
-  /** Laufende Sitzung beenden, ohne auf ihr Ergebnis zu warten (Escape, Senden). */
+  /** End the running session without waiting for its result (Escape, send). */
   const detach = (): void => {
     if (session.current) void invoke('dictation.stop', session.current).catch(() => undefined)
     gen.current++
@@ -264,7 +264,7 @@ export function useDictation(host: DictationHost) {
     if (useNative) void startNative()
     else startWeb()
   }
-  /** Stopp: Aufnahme endet, der Text bleibt bearbeitbar im Feld (das Endergebnis kommt noch über 'final'). */
+  /** Stop: recording ends, the text stays editable in the field (the final result still arrives via 'final'). */
   const stop = (): void => {
     if (useNative) {
       if (!active) return
@@ -276,15 +276,15 @@ export function useDictation(host: DictationHost) {
     rec.current?.stop()
     setWebListening(false)
   }
-  /** Escape: diktierten Teil verwerfen. */
+  /** Escape: discard the dictated part. */
   const discard = (): void => {
     if (!isActive(stateRef.current)) return
     detach()
     settle(cancel(stateRef.current))
   }
-  /** Senden während der Aufnahme: aktuellen Stand übernehmen, Aufnahme beenden, ganzen Feldtext zurückgeben. */
+  /** Send during recording: accept the current state, end recording, return the whole field text. */
   const takeNow = (): string => {
-    // Endergebnis schon übernommen, nur noch nicht gezeichnet: Feldtext gilt, nichts leeren
+    // Final result already accepted, just not drawn yet: the field text applies, clear nothing
     if (!isActive(stateRef.current)) return hostRef.current.get().text
     detach()
     return settle(commit(stateRef.current))
@@ -304,7 +304,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   const loadPickConnectors = () => {
     const key = pickKey
     if (!connectorPick || !key) return
-    // Späte Antwort eines vorherigen Threads/Projekts verwerfen
+    // Discard a late response from a previous thread/project
     invoke('hub.connectors.forPick', connectorPick)
       .then((r) => currentPick.current === key && setPickConnectors(r))
       .catch(() => currentPick.current === key && setPickConnectors(null))
@@ -315,7 +315,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
       .then((r) => currentPick.current === key && setPickPlugins(r))
       .catch(() => currentPick.current === key && setPickPlugins(null))
   }
-  // Beim Wechsel laden; beim Öffnen des Plus-Menüs zusätzlich (onOpenChange)
+  // Load on change; additionally when opening the plus menu (onOpenChange)
   useEffect(() => {
     setPickConnectors(null)
     setPickSkills(null)
@@ -341,9 +341,9 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   const textRef = useRef(text)
   textRef.current = text
   const liveRef = useRef<HTMLDivElement>(null)
-  /** Letzte Cursor-Stelle im Feld (null = noch nie hineingeklickt → Diktat ans Ende). */
+  /** Last cursor position in the field (null = never clicked in → dictation goes to the end). */
   const caretRef = useRef<number | null>(null)
-  /** Cursor, der nach dem Diktat gesetzt wird, sobald das Feld wieder da ist. */
+  /** Cursor that is set after dictation as soon as the field is back. */
   const pendingCaret = useRef<number | null>(null)
   const dictation = useDictation({
     get: () => {
@@ -363,7 +363,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     const caret = pendingCaret.current
     if (dictation.active || caret === null || !el) return
     pendingCaret.current = null
-    // Fokus nur zurückholen, wenn er nicht inzwischen woanders liegt (spätes Endergebnis nach Klick in ein anderes Feld)
+    // Only bring the focus back if it isn't somewhere else by now (late final result after a click into another field)
     const elsewhere = document.activeElement && document.activeElement !== document.body && document.activeElement !== el
     if (!elsewhere) el.focus()
     el.setSelectionRange(caret, caret)
@@ -371,7 +371,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   useEffect(() => {
     if (!dictation.active) return
     liveRef.current?.focus()
-    // Escape verwirft den diktierten Teil auch, wenn der Fokus woanders liegt
+    // Escape discards the dictated part even when the focus is elsewhere
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       e.preventDefault()
@@ -395,7 +395,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   }, [initial])
   useEffect(() => {
     if (!initialTags) return
-    // Startseite wie addTag: eine Art-Pille ersetzt nur die vorige Art, Skill- und Connector-Pillen bleiben
+    // Home page like addTag: a kind pill only replaces the previous kind, skill and connector pills stay
     if (addInitialTags) setTags((list) => [...list.filter((x) => !initialTags.some((it) => x.kind === it.kind && (x.id === it.id || it.kind === 'create'))), ...initialTags])
     else setTags(initialTags)
     ref.current?.focus()
@@ -405,7 +405,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     setText((prev) => quote + prev)
     ref.current?.focus()
   }, [quote])
-  // Kontext aus einem Artefakt (z. B. Auswahl im Board-Editor) als Anhang übernehmen
+  // Take over context from an artifact (e.g. a selection in the board editor) as an attachment
   const ctxKey = chatKey(connectorPick)
   useEffect(() => {
     if (!ctxKey) return
@@ -426,7 +426,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   }, [ctxKey])
 
   const send = async () => {
-    // Senden während des Diktats: aktuellen Stand übernehmen und die Aufnahme beenden
+    // Sending during dictation: accept the current state and end the recording
     const said = dictation.takeNow().trim()
     if ((!said && !attachments.length && !replies.length) || disabled) return
     const full = joinAttachments(joinTags(joinReplies(replies, said) || 'Siehe Anhänge.', tags), attachments)
@@ -446,8 +446,8 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     }
   }
 
-  // ---------- Pillen ----------
-  /** Eine Pille je Art und Name; eine neue Erstellen-Pille ersetzt die vorige (es gibt nur einen Auftrag zum Erstellen). */
+  // ---------- Pills ----------
+  /** One pill per kind and name; a new create pill replaces the previous one (there is only one create task). */
   const addTag = (tag: MessageTag) => {
     setTags((list) => [...list.filter((x) => !(x.kind === tag.kind && (x.id === tag.id || tag.kind === 'create'))), tag])
     requestAnimationFrame(() => ref.current?.focus())
@@ -457,7 +457,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     requestAnimationFrame(() => ref.current?.focus())
   }
   const skillDescriptions = new Map((pickSkills ?? []).map((s) => [`skill:${s.name}`, s.description] as const))
-  /** Skill, Connector oder Plugin per Pille: für diesen Thread/Entwurf auch einschalten, sonst kennt die Harness ihn nicht. */
+  /** Skill, connector or plugin via pill: also enable it for this thread/draft, otherwise the harness doesn't know it. */
   const enableFor = (kind: 'skill' | 'connector' | 'plugin', key: string) => {
     if (!connectorPick) return
     if (kind === 'skill') void act('hub.skills.setForPick', connectorPick, key, true).then((r) => r && setPickSkills(r))
@@ -494,7 +494,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     item.pick()
   }
 
-  /** Kopiert Dateien in den Anhang-Ordner (bleiben erhalten, auch wenn das Original verschwindet) und zeigt sie als Kacheln. */
+  /** Copies files into the attachments folder (they persist even if the original disappears) and shows them as tiles. */
   const importPaths = async (paths: string[]) => {
     if (!paths.length) return
     const res = await invoke('attachments.import', paths, projectId ?? null).catch((e) => (toast.error(friendlyError(e)), []))
@@ -502,7 +502,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     for (const r of res.filter((x) => x.error)) toast.error(`${r.name}: ${r.error}`)
     setAttachments((a) => [...a, ...ok.map<Attachment>((r) => ({ id: r.path!, kind: isImagePath(r.name) ? 'image' : 'file', path: r.path!, name: r.name, size: r.size }))])
     ref.current?.focus()
-    // Seitenzahl für PDFs nachreichen (Kachel zeigt „PDF · 2 Seiten“ wie an der gesendeten Nachricht)
+    // Supply the page count for PDFs afterwards (tile shows "PDF · 2 pages" as on the sent message)
     const pdfs = ok.filter((r) => /\.pdf$/i.test(r.name)).map((r) => r.path!)
     if (pdfs.length) {
       const infos = await invoke('attachments.info', pdfs).catch(() => [])
@@ -515,7 +515,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     await importPaths(paths)
   }
 
-  /** Daten ohne Pfad in Stücken an den Hauptprozess (keine Größengrenze, nie die ganze Datei auf einmal im Speicher) */
+  /** Data without a path in chunks to the main process (no size limit, never the whole file in memory at once) */
   const saveData = async (f: File, name: string): Promise<{ name: string; error?: string; path?: string; size?: number }> => {
     const start = await invoke('attachments.dataStart', name, projectId ?? null)
     if ('error' in start) return { name, error: start.error }
@@ -531,7 +531,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     }
   }
 
-  /** Gezogene oder eingefügte Dateien: mit Pfad kopieren, ohne Pfad (Screenshot aus der Zwischenablage) als Daten speichern. */
+  /** Dragged or pasted files: copy with a path, store without a path (screenshot from the clipboard) as data. */
   const addDropped = async (files: File[]) => {
     const withPath: string[] = []
     for (const f of files) {
@@ -549,7 +549,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   }
   const [dragOver, setDragOver] = useState(false)
 
-  // Oben: was der Harness zusätzlich zur Verfügung steht (Connectors; Skills und Plugins folgen hier), darunter Anhänge
+  // On top: what the harness additionally has available (connectors; skills and plugins follow here), below attachments
   const plusItems = (): MenuEntry[] => [
     {
       label: t('Create something'),
@@ -574,7 +574,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
 
   function pluginItems(): MenuEntry[] {
     const pick = connectorPick
-    // Der Koordinator bekommt keine Plugins
+    // The coordinator gets no plugins
     if (!pick || pick.kind === 'coordinator') return []
     const list = pickPlugins ?? []
     const sub: MenuEntry[] = list.length
@@ -659,7 +659,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   const live = display(dictation.state)
   const lg = size === 'lg'
   const sm = size === 'sm'
-  // Steht eine Erstellen-Pille, fragt das Feld nach dem Thema („Was soll entworfen werden?“)
+  // If a create pill is set, the field asks for the topic ("What should be designed?")
   const createPlaceholder = tags.map((x) => tagLook(x).placeholder).find(Boolean)
   const shownPlaceholder = createPlaceholder ?? placeholder
   const fieldCls = cx(
@@ -690,7 +690,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
         void addDropped([...e.dataTransfer.files])
       }}
       onPaste={(e) => {
-        // Bilder und Dateien aus der Zwischenablage (z. B. Screenshot) als Anhang; reiner Text bleibt normales Einfügen
+        // Images and files from the clipboard (e.g. a screenshot) as an attachment; plain text stays normal pasting
         const files = [...e.clipboardData.files]
         if (disabled || noFiles || !files.length) return
         e.preventDefault()
@@ -800,7 +800,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
               return
             }
           }
-          // Rücktaste mit dem Cursor ganz vorn entfernt die letzte Pille (wie bei Empfängern in Mail)
+          // Backspace with the cursor at the very start removes the last pill (like recipients in Mail)
           if (e.key === 'Backspace' && tags.length && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
             e.preventDefault()
             removeTag(tags.length - 1)
@@ -845,7 +845,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
           ) : (
           <button
             key="dictation-mic"
-            // Fokus bleibt im Feld, damit das Diktat an der Cursor-Stelle landet
+            // Focus stays in the field so that dictation lands at the cursor position
             onMouseDown={(e) => e.preventDefault()}
             aria-label={dictation.listening ? t('Stop dictation') : t('Dictate')}
             title={dictation.hint ?? (dictation.listening ? t('Stop dictation') : t('Dictate'))}
@@ -879,7 +879,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   )
 }
 
-/** Liste der Projekt-Docs und Memory-Dokumente; Auswahl hängt den Inhalt als Kontext an. */
+/** List of the project docs and memory documents; selecting one attaches the content as context. */
 function ContextPicker({ projectId, onPick }: { projectId: string; onPick: (a: Attachment) => void }) {
   const [items, setItems] = useState<{ id: string; label: string; sub: string; load: () => Promise<string> }[] | null>(null)
   useEffect(() => {
@@ -914,7 +914,7 @@ function ContextPicker({ projectId, onPick }: { projectId: string; onPick: (a: A
   )
 }
 
-/** Unter der Pille „Dokumente“: die festen Doc-Vorlagen, dezent – legt das Doc im Projekt an und öffnet es. */
+/** Under the "Documents" pill: the fixed doc templates, subtle – creates the doc in the project and opens it. */
 function DocTemplateRow({ projectId }: { projectId: string }) {
   const s = useStore()
   const project = s.projects.find((p) => p.id === projectId)

@@ -1,4 +1,4 @@
-// Hinweis nach Neustart: beim Beenden laufende und beim Absturz liegengebliebene Threads, einmalig, fortsetzbar.
+// Hint after restart: threads running on quit and left behind after a crash, once, resumable.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,7 +14,7 @@ import { startThread, stopAllThreads, waitForThreadIdle } from '../src/main/thre
 const SCRATCH = process.env.LEITSTAND_TEST_SCRATCH || tmpdir()
 mkdirSync(SCRATCH, { recursive: true })
 
-/** Lauf bleibt offen, bis stop() kommt; der zweite Lauf (Fortsetzen) endet sofort. */
+/** Run stays open until stop() comes; the second run (resume) ends immediately. */
 class HangingAdapter implements HarnessAdapter {
   starts = 0
   constructor(readonly id: HarnessAdapter['id']) {}
@@ -54,19 +54,19 @@ beforeEach(() => {
 })
 afterEach(() => setAdapterForTests('claude-code', null))
 
-describe('Hinweis nach Neustart', () => {
-  it('merkt laufende Threads beim Beenden, zeigt sie nach dem Start einmal und setzt alle fort', async () => {
+describe('hint after restart', () => {
+  it('remembers running threads on quit, shows them once after start and resumes all', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Alpha', path: gitProject() })
     const a = await startThread({ projectId: p.id, title: 'A', prompt: 'A', harness: 'claude-code', startedBy: 'user' })
     const b = await startThread({ projectId: p.id, title: 'B', prompt: 'B', harness: 'claude-code', startedBy: 'user' })
     const idle = repo.createThread({ projectId: p.id, title: 'Schon gestoppt', harness: 'claude-code', status: 'stopped' })
     await new Promise((r) => setTimeout(r, 30))
-    // Beenden: erst merken, dann anhalten (wie installQuitHook)
+    // Quit: first remember, then stop (like installQuitHook)
     rememberRunningAtQuit()
     await stopAllThreads()
     expect(repo.getThread(a.id)!.status).toBe('stopped')
-    // Absturz-Rest: Thread steht noch auf running in der DB
+    // Crash leftover: thread is still on running in the DB
     const crashed = repo.createThread({ projectId: p.id, title: 'Abgestürzt', harness: 'claude-code', status: 'running' })
 
     expect(collectInterruptedAtStartup()).toBe(1)
@@ -75,7 +75,7 @@ describe('Hinweis nach Neustart', () => {
     expect(n.threads.some((t) => t.threadId === idle.id)).toBe(false)
     expect(n.threads[0].projectName).toBe('Alpha')
 
-    // Zweiter Start ohne neue Unterbrechung: Hinweis bleibt (noch nicht angesehen)
+    // Second start without a new interruption: hint stays (not viewed yet)
     collectInterruptedAtStartup()
     expect(interruptedNotice()!.threads).toHaveLength(3)
 
@@ -85,7 +85,7 @@ describe('Hinweis nach Neustart', () => {
     for (const id of [a.id, b.id, crashed.id]) await waitForThreadIdle(id)
   })
 
-  it('einzelne Threads: manuell fortgesetzte fallen heraus, × blendet dauerhaft aus', () => {
+  it('individual threads: manually resumed ones drop out, × hides permanently', () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Beta', path: gitProject() })
     const t1 = repo.createThread({ projectId: p.id, title: 'Eins', harness: 'claude-code', status: 'running' })
@@ -100,7 +100,7 @@ describe('Hinweis nach Neustart', () => {
     expect(interruptedNotice()).toBeNull()
   })
 
-  it('ohne unterbrochene Threads kein Hinweis; fremde IDs werden beim Fortsetzen ignoriert', async () => {
+  it('no hint without interrupted threads; foreign IDs are ignored on resume', async () => {
     collectInterruptedAtStartup()
     expect(interruptedNotice()).toBeNull()
     expect(await resumeInterrupted(['thr_fremd'])).toEqual({ resumed: 0, failed: [] })

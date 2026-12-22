@@ -1,4 +1,4 @@
-// Neuer Thread (NewThread.dc.html) als Sheet: Auftrag, Projekt, Harness, Modell, Aufwand, Gerät. Start mit Face ID.
+// New thread (NewThread.dc.html) as a sheet: task, project, harness, model, effort, device. Start with Face ID.
 import { useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -35,7 +35,7 @@ export default function NewThread() {
   const harnesses = useMacData<HarnessInfo[]>(macId, 'harness', (tp) => tp.call('harness.list'), (e) => e.type === 'harness.updated')
 
   const freeProjects = (projects.data ?? []).filter((p) => !p.archived && !p.lockedByDevice && p.id !== INBOX_PROJECT_ID)
-  // Ohne gewähltes Projekt wird es ein Chat ohne Projekt, wie am Desktop
+  // Without a chosen project it becomes a chat without a project, as on the desktop
   const project = projectId ? freeProjects.find((p) => p.id === projectId) : undefined
   const usable = (harnesses.data ?? []).filter((h) => h.installed && h.status === 'connected')
   const h: HarnessInfo | undefined = usable.find((x) => x.id === harness) ?? usable[0]
@@ -51,7 +51,7 @@ export default function NewThread() {
     const started: { id: string | null } = { id: null }
     const ok = await act(
       async () => {
-        // Nur Harness aus der Liste des Macs und schlichte Modell-/Aufwandsnamen senden
+        // Only send harnesses from the Mac's list and plain model/effort names
         const projectIdToUse = project?.id ?? (await conn.transport.call('inbox.ensure')).id
         const th = await conn.transport.call('threads.start', {
           projectId: projectIdToUse,
@@ -71,7 +71,7 @@ export default function NewThread() {
     else router.back()
   }
 
-  // Ein mitgegebenes Projekt muss geladen und frei sein – sonst nie still in „Ohne Projekt“ starten
+  // A project passed in must be loaded and free – otherwise never silently start in 'Ohne Projekt'
   const canStart = !!prompt.trim() && !!h && conn?.state !== 'offline' && (!projectId || !!project)
 
   return (

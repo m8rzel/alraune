@@ -1,5 +1,5 @@
-// Kontingente je Harness in der Harness-Ansicht: Status, Füllstände (nur wenn die CLI sie meldet), letztes Limit,
-// Zurücksetzung, Verbrauch dieser Woche aus eigenen Daten. Dazu Ollama (lokale Modelle für OpenCode).
+// Quotas per harness in the harness view: status, fill levels (only if the CLI reports them), last limit,
+// reset, usage this week from our own data. Plus Ollama (local models for OpenCode).
 import type { HarnessQuota, OllamaStatus } from '@shared/api/phase2'
 import { HARNESS_LABELS } from '@shared/types'
 import { useApi } from '../../lib/api'

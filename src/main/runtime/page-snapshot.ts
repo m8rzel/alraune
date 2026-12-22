@@ -1,10 +1,10 @@
-// Fertig gerenderten Stand einer Artefakt-Seite als HTML erfassen (für Lese-Links von Live- und Skriptseiten).
-// Läuft IN der Seite: als Antwort auf eine Anfrage der Vorschau (Live-Seiten, page-script.ts) oder im unsichtbaren
-// Fenster (Skriptseiten ohne Live-Laufzeit, links-render.ts). Übernimmt, was der DOM allein nicht zeigt: Werte von
-// Eingabefeldern, Canvas als Bild, per CSSOM gesetzte Stile (insertRule, adoptedStyleSheets) und lesbare Stylesheets.
-// Skripte entfernt der Hauptprozess danach ohnehin (link-artifact.ts stripScripts); die Web-Ansicht zeigt nur ohne Skripte.
+// Capture the fully rendered state of an artifact page as HTML (for read links of live and script pages).
+// Runs IN the page: in response to a request from the preview (live pages, page-script.ts) or in the invisible
+// window (script pages without the live runtime, links-render.ts). Takes over what the DOM alone doesn't show: values of
+// input fields, canvas as an image, styles set via CSSOM (insertRule, adoptedStyleSheets) and readable stylesheets.
+// The main process removes scripts afterwards anyway (link-artifact.ts stripScripts); the web view only shows without scripts.
 
-/** Ausdruck (JavaScript-Quelltext), der das HTML der Seite als Text liefert */
+/** Expression (JavaScript source) that returns the page's HTML as text */
 export const SERIALIZE_PAGE = String.raw`(function () {
   var doc = document
   var clone = doc.documentElement.cloneNode(true)
@@ -57,8 +57,8 @@ export const SERIALIZE_PAGE = String.raw`(function () {
 })()`
 
 /**
- * Antwort-Teil für das Laufzeit-Skript: Die Vorschau (nur das Elternfenster) fragt {__ls:1, type:'snapshot-request',
- * nonce}; die Seite antwortet {__ls:1, type:'snapshot', nonce, html}. Die Oberfläche prüft Absender und nonce.
+ * Response part for the runtime script: the preview (only the parent window) asks {__ls:1, type:'snapshot-request',
+ * nonce}; the page answers {__ls:1, type:'snapshot', nonce, html}. The UI checks sender and nonce.
  */
 export const SNAPSHOT_RESPONDER = String.raw`if (typeof window.addEventListener === 'function') window.addEventListener('message', function (e) {
     if (e.source !== window.parent) return

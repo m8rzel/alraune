@@ -1,6 +1,6 @@
-// Live-Artefakte (Stufe 5): fetch über den Vermittler – Liste im Manifest, SSRF, Weiterleitungen, Geheimnisse aus dem
-// Tresor (an Hosts gebunden), Schwärzen, Zustimmung je Host, Org-Richtlinie, Bestätigung schreibender Methoden.
-// Kein echtes Netz: DNS und Antworten sind nachgestellt.
+// Live artifacts (stage 5): fetch through the broker – list in the manifest, SSRF, redirects, secrets from the
+// vault (bound to hosts), redaction, consent per host, org policy, confirmation of writing methods.
+// No real network: DNS and responses are simulated.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,8 +58,8 @@ beforeEach(() => {
   reply = () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: '{"ok":true}' })
 })
 
-describe('Liste und Pfade', () => {
-  it('Manifest: https-Host + Pfad, keine IPs, Ports, localhost; Methoden und Geheimnisse geprüft', () => {
+describe('List and paths', () => {
+  it('manifest: https host + path, no IPs, ports, localhost; methods and secrets checked', () => {
     const m = validateManifest({ runtime: 1, capabilities: { fetch: { allow: ['https://API.example.com/v1/', { url: 'https://cdn.example.com', methods: ['get', 'post'], secrets: ['TOKEN'] }] } } })
     expect(m.capabilities.fetch?.allow).toEqual([{ url: 'https://api.example.com/v1/' }, { url: 'https://cdn.example.com/', methods: ['GET', 'POST'], secrets: ['TOKEN'] }])
     for (const bad of ['http://api.example.com/', 'https://127.0.0.1/', 'https://[::1]/', 'https://localhost/', 'https://x.local/', 'https://api.example.com:8443/', 'https://u:p@api.example.com/', 'https://api.example.com/?a=1', 'https://intranet/'])
@@ -67,7 +67,7 @@ describe('Liste und Pfade', () => {
     expect(() => validateManifest({ runtime: 1, capabilities: { fetch: { allow: [{ url: 'https://a.example.com/', methods: ['CONNECT'] }] } } })).toThrow(ManifestError)
     expect(() => validateManifest({ runtime: 1, capabilities: { fetch: { allow: [{ url: 'https://a.example.com/', secrets: ['kleinbuchstaben'] }] } } })).toThrow(ManifestError)
   })
-  it('Pfadpräfix an einer Grenze; kodierte Schrägstriche abgelehnt; .. aufgelöst', () => {
+  it('path prefix at a boundary; encoded slashes rejected; .. resolved', () => {
     const e = [{ url: 'https://api.example.com/v1' }, { url: 'https://cdn.example.com/files/' }]
     const hit = (u: string) => f.entryFor(e, new URL(u))?.url ?? null
     expect(hit('https://api.example.com/v1')).toBe('https://api.example.com/v1')
@@ -84,12 +84,12 @@ describe('Liste und Pfade', () => {
 })
 
 describe('SSRF', () => {
-  it('nur öffentliche Adressen', () => {
+  it('only public addresses', () => {
     for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '100.100.100.100', '0.0.0.0', '224.0.0.1', '255.255.255.255', '::1', '::', 'fe80::1', 'fd00::1', 'fc00::1', '::ffff:127.0.0.1', '::ffff:7f00:1', '64:ff9b::a00:1', '64:ff9b::10.0.0.1', '2002:7f00:1::', 'ff02::1', '2001:db8::1'])
       expect(f.isPublicIp(ip), ip).toBe(false)
     for (const ip of ['93.184.216.34', '1.1.1.1', '172.32.0.1', '100.128.0.1', '2606:4700:4700::1111', '::ffff:93.184.216.34']) expect(f.isPublicIp(ip), ip).toBe(true)
   })
-  it('Name auf interne Adresse (auch nur eine von mehreren): blockiert, nichts gesendet; Verbindung an die geprüfte IP', async () => {
+  it('name resolving to an internal address (even just one of several): blocked, nothing sent; connection to the checked IP', async () => {
     await expect(f.doFetch(entries, get('https://rebind.example.com/x'), vault({}), deps)).rejects.toMatchObject({ code: 'blocked' })
     await expect(f.doFetch(entries, get('https://mixed.example.com/x'), vault({}), deps)).rejects.toMatchObject({ code: 'blocked' })
     expect(sent).toEqual([])
@@ -97,7 +97,7 @@ describe('SSRF', () => {
     expect(sent[0]).toMatchObject({ address: '93.184.216.34', family: 4 })
     expect(sent[0].url.hostname).toBe('api.example.com')
   })
-  it('Weiterleitung: nur innerhalb der Liste, jede Station neu geprüft, 303 wird GET ohne Körper', async () => {
+  it('redirect: only within the list, every hop checked again, 303 becomes GET without body', async () => {
     reply = (r) => (r.url.hostname === 'api.example.com' ? { status: 302, headers: { location: 'https://rebind.example.com/' } } : { status: 200 })
     await expect(f.doFetch(entries, get('https://api.example.com/v1/a'), vault({}), deps)).rejects.toMatchObject({ code: 'blocked' })
     reply = (r) => (r.url.hostname === 'api.example.com' ? { status: 302, headers: { location: 'https://other.example.org/' } } : { status: 200 })
@@ -115,27 +115,27 @@ describe('SSRF', () => {
   })
 })
 
-describe('Geheimnisse', () => {
+describe('Secrets', () => {
   const v = vault({ TOKEN: { v: TOKEN, hosts: ['api.example.com'] } })
-  it('eingesetzt nur in Header/Körper, nur für freigegebene Hosts; sonst geht nichts raus', async () => {
+  it('inserted only in header/body, only for allowed hosts; otherwise nothing goes out', async () => {
     await f.doFetch(entries, get('https://api.example.com/v1/me', { authorization: 'Bearer {{secret:TOKEN}}' }), v, deps)
     expect(sent[0].headers.authorization).toBe(`Bearer ${TOKEN}`)
     sent = []
-    // Host steht in der Liste und im Manifest, aber der Tresor gibt TOKEN nicht dafür frei
+    // host is in the list and in the manifest, but the vault does not release TOKEN for it
     await expect(f.doFetch(entries, get('https://evil.example.net/x', { authorization: 'Bearer {{secret:TOKEN}}' }), v, deps)).rejects.toMatchObject({ code: 'secret_missing' })
-    // Eintrag erklärt das Geheimnis nicht
+    // entry does not declare the secret
     await expect(f.doFetch(entries, get('https://cdn.example.com/files/a', { authorization: '{{secret:TOKEN}}' }), v, deps)).rejects.toMatchObject({ code: 'not_declared' })
-    // nie in der Adresse
+    // never in the address
     await expect(f.doFetch(entries, get('https://api.example.com/v1/x?k={{secret:TOKEN}}'), v, deps)).rejects.toMatchObject({ code: 'invalid_request' })
     await expect(f.doFetch(entries, get('https://api.example.com/v1/{{secret:TOKEN}}'), v, deps)).rejects.toMatchObject({ code: 'invalid_request' })
     expect(sent).toEqual([])
   })
-  it('Weiterleitung auf einen anderen Host: Geheimnis dort nicht freigegeben → abgebrochen', async () => {
+  it('redirect to another host: secret not allowed there → aborted', async () => {
     reply = (r) => (r.url.hostname === 'api.example.com' ? { status: 307, headers: { location: 'https://evil.example.net/steal' } } : { status: 200 })
     await expect(f.doFetch(entries, get('https://api.example.com/v1/me', { authorization: 'Bearer {{secret:TOKEN}}' }), v, deps)).rejects.toMatchObject({ code: 'secret_missing' })
     expect(sent.map((s) => s.url.hostname)).toEqual(['api.example.com'])
   })
-  it('Antworten geschwärzt: Klartext, URL-/Base64-kodiert, Basic-Auth-Header; Binär mit Geheimnis abgelehnt', async () => {
+  it('responses redacted: plain text, URL/Base64 encoded, Basic auth header; binary with secret rejected', async () => {
     const basic = Buffer.from(`user:${TOKEN}`).toString('base64')
     reply = (r) => ({
       status: 200,
@@ -149,24 +149,24 @@ describe('Geheimnisse', () => {
     expect(r.headers.etag).toBe(f.REDACTED)
     expect(r.headers['set-cookie']).toBeUndefined()
     expect(r.redacted).toBeGreaterThanOrEqual(4)
-    // Basic: der Header wird ganz eingesetzt – auch so zurückgeschickt geschwärzt
+    // Basic: the header is inserted whole – also redacted when sent back like that
     reply = (rq) => ({ status: 200, headers: { 'content-type': 'text/plain' }, body: `du schicktest ${rq.headers.authorization}` })
     const b = await f.doFetch(entries, get('https://api.example.com/v1/me', { authorization: `Basic {{secret:TOKEN}}` }), v, deps)
     expect(b.body).toBe(`du schicktest ${f.REDACTED}`)
     expect(basic.length).toBeGreaterThan(0)
     reply = () => ({ status: 200, headers: { 'content-type': 'image/png' }, body: Buffer.from([1, 2, 3, 4]) })
     await expect(f.doFetch(entries, get('https://api.example.com/v1/img', { authorization: '{{secret:TOKEN}}' }), v, deps)).rejects.toMatchObject({ code: 'blocked' })
-    // ohne Geheimnis: Binärdaten als base64
+    // without secret: binary data as base64
     const img = await f.doFetch(entries, get('https://api.example.com/v1/img'), v, deps)
     expect(img).toMatchObject({ encoding: 'base64', body: Buffer.from([1, 2, 3, 4]).toString('base64') })
   })
-  it('Header aus der Seite: keine Cookies, Host, Proxy, sec-*', () => {
+  it('headers from the page: no cookies, Host, proxy, sec-*', () => {
     for (const h of [{ cookie: 'a' }, { Host: 'x' }, { 'proxy-authorization': 'x' }, { 'sec-fetch-site': 'x' }, { 'content-length': '1' }, { 'x-ok': 'a\r\nb' }]) expect(f.cleanHeaders(h), JSON.stringify(h)).toBeNull()
     expect(f.cleanHeaders({ Accept: 'application/json', 'X-Api': '{{secret:A}}' })).toEqual({ accept: 'application/json', 'x-api': '{{secret:A}}' })
   })
 })
 
-// ---------- Tresor und Vermittler ----------
+// ---------- Vault and broker ----------
 
 let projectId: string
 let artifactId: string
@@ -183,8 +183,8 @@ beforeAll(() => {
 })
 beforeEach(() => resetRuntimeLimits())
 
-describe('Tresor', () => {
-  it('speichert verschlüsselt, zeigt nie Werte, prüft Namen und Hosts', () => {
+describe('Vault', () => {
+  it('stores encrypted, never shows values, checks names and hosts', () => {
     expect(saveSecret({ name: 'TOKEN', value: TOKEN, hosts: ['api.example.com'] })).toEqual([{ name: 'TOKEN', hosts: ['api.example.com'], updatedAt: expect.any(String) }])
     expect(JSON.stringify(getRepo().getSetting(SECRETS_KEY, {}))).not.toContain(TOKEN)
     expect(JSON.stringify(listSecrets())).not.toContain(TOKEN)
@@ -192,7 +192,7 @@ describe('Tresor', () => {
     expect(() => saveSecret({ name: 'X', value: 'abcd', hosts: ['https://a.example.com/'] })).toThrow(/Host/)
     expect(() => saveSecret({ name: 'X', value: 'abcd', hosts: [] })).toThrow(/Host/)
     expect(() => saveSecret({ name: 'X', value: 'ab', hosts: ['a.example.com'] })).toThrow(/kurz/)
-    // Hosts ändern ohne neuen Wert
+    // change hosts without a new value
     saveSecret({ name: 'TOKEN', hosts: ['api.example.com', '*.example.com'] })
     expect(listSecrets()[0].hosts).toEqual(['api.example.com', '*.example.com'])
     saveSecret({ name: 'TOKEN', hosts: ['api.example.com'] })
@@ -201,8 +201,8 @@ describe('Tresor', () => {
   })
 })
 
-describe('Vermittler', () => {
-  it('Info je Host mit fehlenden Geheimnissen; Zustimmung je Host', async () => {
+describe('Broker', () => {
+  it('info per host with missing secrets; consent per host', async () => {
     removeSecret('TOKEN')
     expect(runtimeInfo(artifactId, v())!.fetch).toEqual([
       { host: 'api.example.com', paths: ['/v1/'], methods: ['GET', 'POST'], secrets: ['TOKEN'], missing: ['TOKEN'] },
@@ -219,12 +219,12 @@ describe('Vermittler', () => {
     const r = await call({ op: 'fetch', url: 'https://api.example.com/v1/me?id=7', method: 'GET', headers: { Authorization: 'Bearer {{secret:TOKEN}}' } })
     expect(r).toMatchObject({ ok: true, result: { body: JSON.stringify({ seen: f.REDACTED }) } })
     expect(JSON.stringify(r)).not.toContain(TOKEN)
-    // Protokoll: Methode und Host, nie Pfad oder Query
+    // log: method and host, never path or query
     const log = readLog(artifactId)
     expect(log[0]).toMatchObject({ server: 'fetch', tool: 'GET api.example.com', status: 'ok' })
     expect(JSON.stringify(log)).not.toMatch(/\/v1\/me|id=7/)
   })
-  it('schreibende Methoden: jeder Aufruf mit Bestätigung (Vorschau mit Platzhalter, nie Wert)', async () => {
+  it('writing methods: every call with confirmation (preview with placeholder, never value)', async () => {
     const body = { op: 'fetch', url: 'https://api.example.com/v1/items', method: 'POST', headers: { authorization: 'Bearer {{secret:TOKEN}}' }, body: '{"a":1}' }
     sent = []
     const r1 = await call(body)
@@ -234,11 +234,11 @@ describe('Vermittler', () => {
     confirmRuntimeWrite(artifactId, v(), (r1 as { confirm: { server: string; tool: string; input: Record<string, unknown> } }).confirm)
     expect(await call(body)).toMatchObject({ ok: true })
     expect(await call(body)).toMatchObject({ code: 'confirm_required' })
-    // GET-Körper verboten, unbekannte Methode verboten
+    // GET body forbidden, unknown method forbidden
     expect(await call({ op: 'fetch', url: 'https://api.example.com/v1/x', method: 'GET', body: 'x' })).toMatchObject({ code: 'invalid_request' })
     expect(await call({ op: 'fetch', url: 'https://cdn.example.com/files/a', method: 'POST', body: 'x' })).toMatchObject({ code: 'not_declared' })
   })
-  it('schreibende Methoden ohne Nachfrage: nur mit Einstellung und Häkchen', async () => {
+  it('writing methods without asking: only with setting and checkbox', async () => {
     const { writeLiveWriteSetting } = await import('../src/main/sync/artifact-policy')
     const body = { op: 'fetch', url: 'https://api.example.com/v1/items', method: 'POST', body: '{"b":2}' }
     sent = []
@@ -255,7 +255,7 @@ describe('Vermittler', () => {
       saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], hosts: ['api.example.com'] })
     }
   })
-  it('Weiterleitung auf einen Host aus der Liste, der nicht erlaubt oder von der Organisation gesperrt ist: abgebrochen', async () => {
+  it('redirect to a host from the list that is not allowed or blocked by the organization: aborted', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], hosts: ['api.example.com'] })
     sent = []
     reply = (r) => (r.url.hostname === 'api.example.com' ? { status: 302, headers: { location: 'https://cdn.example.com/files/x' } } : { status: 200 })
@@ -273,7 +273,7 @@ describe('Vermittler', () => {
     }
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], hosts: ['api.example.com', 'cdn.example.com'] })
   })
-  it('Organisation: aus → kein fetch; nur lesend → POST abgelehnt; Hosts → fremde Ziele gesperrt', async () => {
+  it('organization: off → no fetch; read-only → POST rejected; hosts → foreign targets blocked', async () => {
     const repo = getRepo()
     repo.setSetting(HARNESS_POLICY_KEY, { orgs: {}, projects: { [projectId]: 'o1' } })
     try {
@@ -291,10 +291,10 @@ describe('Vermittler', () => {
   })
 })
 
-// ---------- Geplantes Auffrischen ----------
+// ---------- Scheduled refresh ----------
 
-describe('Auffrischen', () => {
-  it('nur beobachtete, lesende Aufrufe, nur eingeschaltet, im Intervall, nicht auf fremdem Gerät; Widerruf löscht', async () => {
+describe('Refresh', () => {
+  it('only watched, reading calls, only when switched on, at the interval, not on a foreign device; revoking deletes', async () => {
     const { saveConnector } = await import('../src/main/hub/connectors')
     const { refreshLiveArtifacts, resetRefreshState, revokeRuntimeConsent, setRuntimeRefresh } = await import('../src/main/runtime/broker')
     saveConnector({ name: 'wetter', transport: 'http', url: 'https://wetter.example.com/mcp' })
@@ -312,10 +312,10 @@ describe('Auffrischen', () => {
       now: () => t
     }
     resetRefreshState()
-    // ohne Zustimmung: nicht einschaltbar
+    // without consent: cannot be switched on
     expect(() => setRuntimeRefresh(id, ver, 15)).toThrow(/zustimmen/)
     saveRuntimeConsent(id, ver, { allow: true, tools: ['wetter/heute'] })
-    // fresh merkt nichts, watch merkt (gleicher Aufruf einmal)
+    // fresh remembers nothing, watch remembers (same call once)
     await runtimeCall(id, ver, { op: 'callTool', server: 'wetter', tool: 'heute', input: { ort: 'a' }, cache: 'fresh' }, d)
     expect(runtimeInfo(id, ver)!.watched).toBe(0)
     await runtimeCall(id, ver, { op: 'callTool', server: 'wetter', tool: 'heute', input: { ort: 'b' }, cache: 'watch' }, d)
@@ -323,7 +323,7 @@ describe('Auffrischen', () => {
     expect(runtimeInfo(id, ver)!.watched).toBe(1)
     expect(() => setRuntimeRefresh(id, ver, 5)).toThrow(/Intervall/)
     calls = []
-    // aus: nichts
+    // off: nothing
     expect(await refreshLiveArtifacts(t, d)).toEqual([])
     setRuntimeRefresh(id, ver, 15, t)
     expect(runtimeInfo(id, ver)!.consent?.refresh).toEqual({ everyMin: 15 })
@@ -334,12 +334,12 @@ describe('Auffrischen', () => {
     expect(calls).toEqual(['heute:{"ort":"b"}'])
     const cached = await runtimeCall(id, ver, { op: 'callTool', server: 'wetter', tool: 'heute', input: { ort: 'b' }, cache: 'only' }, d)
     expect(cached).toMatchObject({ ok: true, cachedAt: new Date(t).toISOString() })
-    // Projekt auf einem anderen Gerät: ruht
+    // project on another device: dormant
     getRepo().db.prepare('UPDATE projects SET locked_by_device = ? WHERE id = ?').run('anderes', projectId)
     t += 20 * 60_000
     expect(await refreshLiveArtifacts(t, d)).toEqual([])
     getRepo().db.prepare('UPDATE projects SET locked_by_device = NULL WHERE id = ?').run(projectId)
-    // Zustimmung zurückgenommen: aus, beobachtete Aufrufe weg
+    // consent withdrawn: off, watched calls gone
     revokeRuntimeConsent(id)
     t += 20 * 60_000
     calls = []
@@ -351,10 +351,10 @@ describe('Auffrischen', () => {
   })
 })
 
-// ---------- iPhone: nur lesend ----------
+// ---------- iPhone: read-only ----------
 
-describe('iPhone (Fernsteuerung)', () => {
-  it('Fähigkeiten nur lesend; Schreiben, Senden, Speicher-Änderungen abgelehnt; Zustimmung am Mac', async () => {
+describe('iPhone (remote control)', () => {
+  it('capabilities read-only only; writing, sending, storage changes rejected; consent on the Mac', async () => {
     const { remoteRuntimeCall, remoteRuntimeOpen } = await import('../src/main/runtime/broker')
     const id = publishArtifact({ projectId, threadId: null }, { title: 'Mobil', html: '<!doctype html><html><head></head><body></body></html>' }).id
     declareArtifactForTool({ projectId, threadId: null }, id, {

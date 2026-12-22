@@ -1,15 +1,15 @@
-// Adresse der gehosteten PRODUCT_NAME Cloud an einer Stelle.
-// Die Cloud läuft unter cloud.alraune.work (crew, Bezahlen noch über die Stripe-Sandbox). Ist CLOUD_URL_DEFAULT
-// null, bleibt „Alraune Cloud“ in den Einstellungen gesperrt („Startet bald“). Zum Testen (lokale Cloud aus server/deploy/compose.cloud.yml) und für
-// Staging setzt LEITSTAND_CLOUD_URL die Adresse, z. B. LEITSTAND_CLOUD_URL=https://localhost:8443.
+// Address of the hosted PRODUCT_NAME Cloud in one place.
+// The cloud runs at cloud.alraune.work (crew, payments still via the Stripe sandbox). If CLOUD_URL_DEFAULT is
+// null, "Alraune Cloud" stays disabled in the settings ("Coming soon"). For testing (local cloud from server/deploy/compose.cloud.yml) and for
+// staging, LEITSTAND_CLOUD_URL sets the address, e.g. LEITSTAND_CLOUD_URL=https://localhost:8443.
 
-/** Adresse im Betrieb; null = noch nicht verfügbar (sperrt die Option in den Einstellungen) */
+/** Address in production; null = not yet available (disables the option in the settings) */
 export const CLOUD_URL_DEFAULT: string | null = 'https://cloud.alraune.work'
 
-/** Pfad der Konto-Seiten (Abo, Rechnungen, Organisation, Passkeys, Export, Löschen) beim Server */
+/** Path of the account pages (subscription, invoices, organization, passkeys, export, deletion) on the server */
 export const CLOUD_ACCOUNT_PATH = '/konto'
 
-/** Wirksame Adresse der Cloud: LEITSTAND_CLOUD_URL vor CLOUD_URL_DEFAULT. Nur https (http allein für localhost). */
+/** Effective address of the cloud: LEITSTAND_CLOUD_URL before CLOUD_URL_DEFAULT. Only https (plain http only for localhost). */
 export function resolveCloudUrl(env: Record<string, string | undefined>, fallback: string | null = CLOUD_URL_DEFAULT): string | null {
   const raw = env.LEITSTAND_CLOUD_URL?.trim() || fallback
   if (!raw) return null

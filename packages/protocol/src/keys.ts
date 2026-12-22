@@ -1,12 +1,12 @@
-// Personen-Schlüssel, Wiederherstellung (24 Wörter, BIP39) und Geräte-Schlüssel.
-// Aufbau und Ableitungen: docs/CRYPTO.md. Noch nicht extern geprüft.
+// Person keys, recovery (24 words, BIP39) and device keys.
+// Structure and derivations: docs/CRYPTO.md. Not yet externally audited.
 import { entropyToMnemonic, mnemonicToEntropy, validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { b64, sodium, unb64, utf8, wipe } from './sodium'
 
-/** Kontext der Schlüssel-Ableitung (crypto_kdf: genau 8 Zeichen) */
+/** Context of the key derivation (crypto_kdf: exactly 8 characters) */
 export const KDF_CONTEXT = 'AlrauneP'
-/** Unterschlüssel-Nummern aus dem Wiederherstellungs-Schlüssel – nie umnummerieren */
+/** Subkey numbers from the recovery key – never renumber */
 export const SUBKEY = { box: 1, sign: 2 } as const
 
 export interface Identity {
@@ -17,13 +17,13 @@ export interface Identity {
 }
 
 export interface PublicIdentity {
-  /** base64url(BLAKE2b-128(signPublic)) – stabile, kurze Kennung der Person */
+  /** base64url(BLAKE2b-128(signPublic)) – stable, short ID of the person */
   id: string
   boxPublic: string
   signPublic: string
 }
 
-/** Neuer Wiederherstellungs-Schlüssel: 256 Bit Zufall als 24 englische BIP39-Wörter */
+/** New recovery key: 256 bits of randomness as 24 English BIP39 words */
 export async function createRecovery(): Promise<{ words: string; entropy: Uint8Array }> {
   const s = await sodium()
   const entropy = s.randombytes_buf(32)
@@ -34,20 +34,20 @@ export function normalizeWords(words: string): string {
   return words.toLowerCase().trim().split(/\s+/).join(' ')
 }
 
-/** 32 Byte → 24 Wörter (auch für einen Teil der aufgeteilten Notfall-Wörter einer Organisation) */
+/** 32 bytes → 24 words (also for one part of an organization's split recovery words) */
 export function entropyToWords(entropy: Uint8Array): string {
   if (entropy.length !== 32) throw new Error('Wiederherstellungs-Schlüssel hat die falsche Länge')
   return entropyToMnemonic(entropy, wordlist)
 }
 
-/** Wörter → 32 Byte; wirft bei Tippfehlern (Prüfsumme) */
+/** Words → 32 bytes; throws on typos (checksum) */
 export function recoveryToEntropy(words: string): Uint8Array {
   const w = normalizeWords(words)
   if (w.split(' ').length !== 24 || !validateMnemonic(w, wordlist)) throw new Error('Die Wörter passen nicht zusammen – bitte Tippfehler prüfen')
   return mnemonicToEntropy(w, wordlist)
 }
 
-/** Personen-Schlüssel deterministisch aus dem Wiederherstellungs-Schlüssel */
+/** Person keys deterministically from the recovery key */
 export async function deriveIdentity(entropy: Uint8Array): Promise<Identity> {
   if (entropy.length !== 32) throw new Error('Wiederherstellungs-Schlüssel hat die falsche Länge')
   const s = await sodium()
@@ -68,7 +68,7 @@ export async function publicIdentity(id: Identity): Promise<PublicIdentity> {
   return { id: await identityId(id.signPublic), boxPublic: b64(id.boxPublic), signPublic: b64(id.signPublic) }
 }
 
-/** Geheimer Teil zum Ablegen im Schlüsselbund bzw. zur Übergabe bei der Kopplung */
+/** Secret part for storing in the keychain or for handing over during pairing */
 export function exportIdentity(id: Identity): string {
   return JSON.stringify({ v: 1, bp: b64(id.boxPublic), bs: b64(id.boxSecret), sp: b64(id.signPublic), ss: b64(id.signSecret) })
 }
@@ -77,14 +77,14 @@ export async function importIdentity(stored: string): Promise<Identity> {
   const o = JSON.parse(stored) as { v: number; bp: string; bs: string; sp: string; ss: string }
   if (o.v !== 1) throw new Error('Unbekanntes Schlüsselformat')
   const id = { boxPublic: unb64(o.bp), boxSecret: unb64(o.bs), signPublic: unb64(o.sp), signSecret: unb64(o.ss) }
-  // Zusammengehörigkeit prüfen, damit kein fremder öffentlicher Teil untergeschoben wird
+  // Check that they belong together, so no foreign public part is slipped in
   const s = await sodium()
   if (s.to_base64(s.crypto_scalarmult_base(id.boxSecret)) !== s.to_base64(id.boxPublic)) throw new Error('Schlüssel passen nicht zusammen')
   if (s.to_base64(s.crypto_sign_ed25519_sk_to_pk(id.signSecret)) !== s.to_base64(id.signPublic)) throw new Error('Schlüssel passen nicht zusammen')
   return id
 }
 
-// ---------- Geräte ----------
+// ---------- Devices ----------
 
 export interface DeviceKeys {
   signPublic: Uint8Array
@@ -97,7 +97,7 @@ export interface DeviceCertificate {
   device: string
   name: string
   createdAt: string
-  /** Ed25519-Signatur der Person über certBytes() */
+  /** Ed25519 signature of the person over certBytes() */
   sig: string
 }
 
@@ -109,7 +109,7 @@ export async function createDeviceKeys(): Promise<DeviceKeys> {
 
 const certBytes = (c: Omit<DeviceCertificate, 'sig'>): Uint8Array => utf8(['alraune-device-v1', c.person, c.device, c.name, c.createdAt].join('\n'))
 
-/** Die Person bestätigt ein Gerät (dessen öffentlichen Signatur-Schlüssel) */
+/** The person confirms a device (its public signing key) */
 export async function certifyDevice(id: Identity, device: Uint8Array, name: string, createdAt = new Date().toISOString()): Promise<DeviceCertificate> {
   const s = await sodium()
   const c = { v: 1 as const, person: b64(id.signPublic), device: b64(device), name, createdAt }
@@ -126,9 +126,9 @@ export async function verifyDeviceCertificate(c: DeviceCertificate): Promise<boo
 }
 
 /**
- * Privater Bereich einer Person: Kennung und Raum-Schlüssel werden aus dem Personen-Schlüssel abgeleitet statt vom
- * Server geholt. So kann ein Server keinen eigenen Raum-Schlüssel unterschieben (crypto_box_seal authentifiziert den
- * Absender nicht) und keinen zweiten „privaten“ Bereich vorschieben.
+ * Private space of a person: ID and room key are derived from the person key instead of being fetched from the
+ * server. That way a server cannot slip in a room key of its own (crypto_box_seal does not authenticate the
+ * sender) and cannot put forward a second "private" space.
  */
 export async function privateSpaceOf(id: Identity): Promise<{ id: string; key: Uint8Array }> {
   const s = await sodium()
@@ -137,7 +137,7 @@ export async function privateSpaceOf(id: Identity): Promise<{ id: string; key: U
   return { id: sid, key }
 }
 
-/** Nachweis, dass eine Anmeldung zu einem Gerät gehört: das Gerät signiert das Token mit seinem Geräte-Schlüssel */
+/** Proof that a sign-in belongs to a device: the device signs the token with its device key */
 const bindBytes = (token: string): Uint8Array => utf8(`alraune-device-bind-v1\n${token}`)
 
 export async function deviceBindProof(deviceSignSecret: Uint8Array, token: string): Promise<string> {

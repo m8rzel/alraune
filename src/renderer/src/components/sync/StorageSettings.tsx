@@ -1,6 +1,6 @@
-// Einstellungen → Speicherort „Nur Speicher“: eigene Geräte über einen Ordner (iCloud Drive, Dropbox, Netzlaufwerk) oder
-// einen S3-Bucket abgleichen – ohne Server. Ziel wählen, Grenzen dieses Wegs, Lese-Abstand, Hinweise, Umzug zwischen
-// Speicherorten. Einrichten/Koppeln selbst nutzt dieselben Schritte wie beim Server (SyncSettings.tsx).
+// Settings → Storage "Storage only": sync your own devices via a folder (iCloud Drive, Dropbox, network drive) or
+// an S3 bucket – without a server. Choose target, limits of this approach, read interval, notices, moving between
+// storage locations. Setup/pairing itself uses the same steps as with the server (SyncSettings.tsx).
 import { useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -12,7 +12,7 @@ import { Select, confirmDialog } from '../controls'
 import { Button, Field, Spinner, Switch, inputCls } from '../ui'
 import { t, tn } from '@shared/i18n'
 
-/** Was „Nur Speicher“ kann und was nicht – steht bei der Auswahl und im eingerichteten Zustand */
+/** What "Storage only" can and cannot do – shown in the selection and in the set-up state */
 export function StoreLimits() {
   return (
     <div className="flex flex-col gap-1 rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
@@ -38,7 +38,7 @@ function ConnectError({ text }: { text: string }) {
   )
 }
 
-/** Ordner oder Bucket wählen und verbinden */
+/** Choose a folder or bucket and connect */
 export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const cur = st.store?.target ?? null
   const [kind, setKind] = useState<Kind>(cur?.kind ?? 'folder')
@@ -51,7 +51,7 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
   const [secret, setSecret] = useState('')
   const [pathStyle, setPathStyle] = useState(cur?.kind === 's3' ? cur.pathStyle : true)
   const [busy, setBusy] = useState(false)
-  // Fehler beim Verbinden bleibt am Formular stehen (ein Toast verdeckte die Felder und war nach Sekunden weg)
+  // A connection error stays at the form (a toast covered the fields and was gone after seconds)
   const [error, setError] = useState<string | null>(null)
 
   const connect = async (target: StoreTargetInput) => {
@@ -172,7 +172,7 @@ const INTERVALS = [
   { value: '900', label: 'every 15 minutes' }
 ]
 
-/** Eingerichtet: wohin, wie oft gelesen wird, Hinweise, Trennen */
+/** Set up: where to, how often it reads, notices, disconnect */
 export function StoreAccount({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const s = st.store
   const target = s?.target
@@ -184,7 +184,7 @@ export function StoreAccount({ st, onChange }: { st: SyncStatus; onChange: () =>
       <span className="text-[12.5px] text-muted">
         {s?.otherDevices ? tn(s.otherDevices, '1 more device in the storage', '{count} more devices in the storage') : t('No other device in the storage yet')}
       </span>
-      {/* umbrechen statt quetschen: Beschriftung und Auswahl bleiben je eine Zeile */}
+      {/* wrap instead of squeezing: label and selection stay one line each */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text2">
         <span className="whitespace-nowrap">{t('Check for changes')}</span>
         <span className="w-[170px] flex-none">
@@ -229,7 +229,7 @@ export function StoreAccount({ st, onChange }: { st: SyncStatus; onChange: () =>
   )
 }
 
-/** Nach einem Wechsel des Speicherorts: was mitkommt, und der alte Speicher auf Wunsch leeren */
+/** After switching the storage location: what comes along, and emptying the old storage on request */
 export function MigrationNotice({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const m = st.migration
   const [busy, setBusy] = useState(false)

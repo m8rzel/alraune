@@ -1,4 +1,4 @@
-// Vorlagen für „Neu aus einer Vorlage“ (Seitenleiste › Deine Bibliothek). Landen als Doc im Projekt.
+// Templates for "New from a template" (sidebar › Your library). They land as a doc in the project.
 import { localeTag, t } from '@shared/i18n'
 
 export interface DocTemplate {

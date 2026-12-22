@@ -3,7 +3,7 @@ import { Pill } from '../ui'
 import { agoShort } from '../../lib/format'
 import { t } from '@shared/i18n'
 
-/** Kurzer Status der letzten Prüfung für die Zeile im Kontext-Tab. */
+/** Short status of the last check for the row in the context tab. */
 export function CheckResultBadge({ check }: { check: LocationCheck }) {
   const title = t('{detail} · checked {time}', { detail: check.detail ?? (check.ok ? t('Ready') : t('Not ready')), time: agoShort(check.checkedAt) })
   return (

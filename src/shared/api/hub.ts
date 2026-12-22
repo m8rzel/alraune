@@ -1,9 +1,9 @@
-// IPC-Kanäle und Typen für Phase 4: Bibliothek, Docs, geplante Aufgaben, Connectors.
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels and types for phase 4: library, docs, scheduled tasks, connectors.
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { DownloadFormat } from '../download'
 import type { Artifact, HarnessId } from '../types'
 
-/** Artefakt-Karte im Verlauf (Thread, Projekt-Chat): Stand, Ort und bei Designs die Boards. */
+/** Artifact card in the history (thread, project chat): state, location and, for designs, the boards. */
 export interface ArtifactCardInfo {
   id: string
   title: string
@@ -13,31 +13,31 @@ export interface ArtifactCardInfo {
   version: number
   isDesign: boolean
   slides: boolean
-  /** Whiteboard: Notizen, Bereiche und Verbinder statt Boards; dann zählt notes. */
+  /** Whiteboard: notes, areas and connectors instead of boards; then notes counts. */
   whiteboard?: boolean
   notes?: number
   boards: { id: string; name: string }[]
 }
 
-/** Eigener MCP-Server (Connector), der für alle Harnesses gilt. Zugangsdaten trägt nur der Nutzer selbst ein. */
+/** Own MCP server (connector) that applies to all harnesses. Only the user enters credentials themselves. */
 export interface McpServerSpec {
-  /** Eindeutiger Name, nur [a-z0-9_-]. */
+  /** Unique name, only [a-z0-9_-]. */
   name: string
-  /** sse = alter MCP-Transport (2024-11-05); geht nur über Leitstands Brücke, Harnesses bekommen dann http */
+  /** sse = old MCP transport (2024-11-05); only works via Leitstand's bridge, harnesses then get http */
   transport: 'http' | 'stdio' | 'sse'
   /** http/sse: URL */
   url?: string
-  /** stdio: Befehl und Argumente */
+  /** stdio: command and arguments */
   command?: string
   args?: string[]
-  /** Kopfzeilen (http) bzw. Umgebungsvariablen (stdio); Werte kommen aus dem Connector-Speicher. */
+  /** Headers (http) or environment variables (stdio); values come from the connector storage. */
   headers?: Record<string, string>
   env?: Record<string, string>
 }
 
-// ---------- Bibliothek ----------
+// ---------- Library ----------
 
-/** Herkunft eines Artefakts. thread/coordinator = in Leitstand erzeugt, der Rest importiert. */
+/** Origin of an artifact. thread/coordinator = created in Leitstand, the rest imported. */
 export type ArtifactSource = 'thread' | 'coordinator' | 'upload' | 'link' | 'chatgpt' | 'gemini' | 'v0'
 /** English labels; show them with t(). */
 export const ARTIFACT_SOURCE_LABELS: Record<ArtifactSource, string> = {
@@ -49,63 +49,63 @@ export const ARTIFACT_SOURCE_LABELS: Record<ArtifactSource, string> = {
   gemini: 'Gemini',
   v0: 'v0'
 }
-/** Quellen, die man beim Import wählen kann. */
+/** Sources one can choose when importing. */
 export const IMPORT_SOURCES: ArtifactSource[] = ['upload', 'link', 'chatgpt', 'gemini', 'v0']
 
 export interface HubArtifact extends Artifact {
   source: ArtifactSource
-  /** Ursprungs-URL bei Link-Importen (sonst null). */
+  /** Source URL for link imports (otherwise null). */
   originUrl: string | null
   commentCount: number
-  /** Mehrseitiges Design (Boards, siehe hub/design.ts) */
+  /** Multi-page design (boards, see hub/design.ts) */
   isDesign?: boolean
 }
 
-// ---------- Designs (mehrseitige Artefakte) ----------
+// ---------- Designs (multi-page artifacts) ----------
 
 export const DESIGN_BOARD_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
-/** Pin auf einer einfachen HTML-Seite (kein Design): steht statt einer Board-id */
+/** Pin on a plain HTML page (not a design): stands in place of a board id */
 export const PAGE_PIN_BOARD = '_page'
-/** Pin auf einem Whiteboard (keine Boards): x/y in Leinwand-Koordinaten, anchor = Element-ID, falls auf eines geklickt */
+/** Pin on a whiteboard (no boards): x/y in canvas coordinates, anchor = element ID if one was clicked */
 export const WHITEBOARD_PIN_BOARD = '_wb'
 
 export interface DesignBoard {
-  /** Stabil: beim Anlegen aus dem Namen, danach unveränderlich */
+  /** Stable: derived from the name on creation, immutable afterwards */
   id: string
   name: string
-  /** Einstufige Gruppe, z. B. „Onboarding“; null = oben ohne Gruppe */
+  /** Single-level group, e.g. "Onboarding"; null = at the top without a group */
   group: string | null
   width: number
   height: number
-  /** Lage auf der Leinwand seiner Gruppe; fehlt = automatisch in einer Reihe */
+  /** Position on its group's canvas; missing = automatically in a row */
   x?: number
   y?: number
-  /** Abspielen: füllt das Fenster (z. B. responsive Webseiten) statt in fester Größe eingepasst zu werden */
+  /** Playback: fills the window (e.g. responsive web pages) instead of being fitted at a fixed size */
   fill?: boolean
-  /** Abspielen: Prototyp – Klicks gehen an die Seite, Links auf andere Boards springen dorthin */
+  /** Playback: prototype – clicks go to the page, links to other boards jump there */
   interactive?: boolean
-  /** Gesperrt: auf der Leinwand nicht verschiebbar, nicht löschbar */
+  /** Locked: cannot be moved or deleted on the canvas */
   locked?: boolean
-  /** Dieses Board ist das Vorschaubild des Designs (höchstens eins; sonst das erste) */
+  /** This board is the design's thumbnail (at most one; otherwise the first) */
   cover?: boolean
-  /** Gruppe auf der Leinwand (⌘G): Boards und Elemente mit derselben Kennung werden zusammen gewählt und bewegt */
+  /** Group on the canvas (⌘G): boards and elements with the same ID are selected and moved together */
   cluster?: string
   /**
-   * Nur in der Ansicht der App, nie gespeichert: die Seite hat Skripte oder Bedienelemente – beim Abspielen gehen Klicks,
-   * Tasten und Mausrad an sie, auch ohne „Prototyp“
+   * Only in the app's view, never stored: the page has scripts or controls – during playback clicks,
+   * keys and the mouse wheel go to it, even without "prototype"
    */
   scripted?: boolean
 }
 
 export type DesignShape = 'rect' | 'ellipse' | 'arrow'
 
-/** Feste Farben der Notizzettel und Bereiche (Whiteboard); fehlt = gelb */
+/** Fixed colors of sticky notes and areas (whiteboard); missing = yellow */
 export type NoteColor = 'yellow' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'gray'
 export const NOTE_COLORS: readonly NoteColor[] = ['yellow', 'orange', 'green', 'blue', 'purple', 'pink', 'gray']
 
 /**
- * Freies Element auf der Leinwand: Notizzettel, Text, Form, Stiftzeichnung, Bereich (Rahmen mit Überschrift) oder
- * Verbinder (Linie von einem Element zum anderen, folgt beim Verschieben).
+ * Free element on the canvas: sticky note, text, shape, pen drawing, area (frame with heading) or
+ * connector (line from one element to another, follows when moving).
  */
 export interface DesignNote {
   id: string
@@ -115,28 +115,28 @@ export interface DesignNote {
   x: number
   y: number
   width: number
-  /** Formen und Zeichnungen: Höhe des Rahmens */
+  /** Shapes and drawings: height of the frame */
   height?: number
-  /** Formen: Rechteck, Ellipse oder Pfeil */
+  /** Shapes: rectangle, ellipse or arrow */
   shape?: DesignShape
-  /** Zeichnungen: Punkte x0,y0,x1,y1,… relativ zu x/y; Pfeil: genau Anfang und Spitze */
+  /** Drawings: points x0,y0,x1,y1,… relative to x/y; arrow: exactly start and tip */
   points?: number[]
-  /** Formen: Füllfarbe (#rrggbb); fehlt = durchsichtig */
+  /** Shapes: fill color (#rrggbb); missing = transparent */
   fill?: string
-  /** Formen und Zeichnungen: Linienfarbe (#rrggbb); fehlt = Textfarbe */
+  /** Shapes and drawings: line color (#rrggbb); missing = text color */
   stroke?: string
-  /** Gruppe auf der Leinwand (⌘G), wie bei Boards */
+  /** Group on the canvas (⌘G), as with boards */
   cluster?: string
-  /** Notizzettel und Bereiche: Farbe aus der festen Palette */
+  /** Sticky notes and areas: color from the fixed palette */
   color?: NoteColor
-  /** Verbinder: ID des Start- und des Zielelements; text = Beschriftung */
+  /** Connector: ID of the start and target element; text = label */
   from?: string
   to?: string
 }
 
 /**
- * canvas: Boards nebeneinander auf Leinwänden (App-Designs); slides: eins nach dem anderen (Folien);
- * whiteboard: nur Notizen, Bereiche und Verbinder auf der Leinwand, ohne Boards
+ * canvas: boards side by side on canvases (app designs); slides: one after another (slides);
+ * whiteboard: only notes, areas and connectors on the canvas, without boards
  */
 export type DesignMode = 'canvas' | 'slides' | 'whiteboard'
 
@@ -151,10 +151,10 @@ export interface DesignManifest {
 
 export const DESIGN_BOARD_GAP = 120
 
-/** Alter HTML-Entwurf in der Bearbeitungsfläche: eine Seite unter dieser Board-ID, bis die erste Änderung ihn umwandelt */
+/** Old HTML draft in the editing surface: one page under this board ID until the first change converts it */
 export const DRAFT_BOARD_ID = 'seite'
 
-/** Lage jedes Boards auf seiner Leinwand: gespeicherte Position oder automatisch rechts neben dem vorigen. */
+/** Position of every board on its canvas: stored position or automatically to the right of the previous one. */
 export function designLayout(boards: DesignBoard[]): Map<string, { x: number; y: number }> {
   const out = new Map<string, { x: number; y: number }>()
   for (const g of designGroups(boards)) {
@@ -174,7 +174,7 @@ export function designLayout(boards: DesignBoard[]): Map<string, { x: number; y:
   return out
 }
 
-/** Boards nach Gruppen in Manifest-Reihenfolge, ohne Gruppe zuerst – gleiche Ordnung in Übersicht und Seitenliste. */
+/** Boards by group in manifest order, ungrouped first – same order in overview and page list. */
 export function designGroups(boards: DesignBoard[]): { group: string | null; boards: DesignBoard[] }[] {
   const out: { group: string | null; boards: DesignBoard[] }[] = []
   const none = boards.filter((b) => !b.group)
@@ -192,23 +192,23 @@ export interface DesignView {
   artifactId: string
   title: string
   version: number
-  /** false = ältere Version (nur ansehen) */
+  /** false = older version (view only) */
   current: boolean
   manifest: DesignManifest
-  /** Alter HTML-Entwurf, gezeigt als ein Board (DRAFT_BOARD_ID); die erste Änderung wandelt ihn in ein Design um */
+  /** Old HTML draft, shown as one board (DRAFT_BOARD_ID); the first change converts it into a design */
   draft?: boolean
-  /** Projekt des Designs (Anzeige „Gerade auch bearbeitet von …“) */
+  /** Project of the design (display "Also being edited by …") */
   projectId?: string
-  /** Geteiltes Projekt, Rechte je Artefakt: hier nur lesen bzw. kommentieren (current ist dann false) */
+  /** Shared project, permissions per artifact: only read or comment here (current is then false) */
   locked?: 'viewer' | 'commenter'
-  /** Nur in der Antwort auf eine Änderung: sie beruhte auf einem überholten Stand und wurde zusammengeführt */
+  /** Only in the response to a change: it was based on an outdated state and was merged */
   merge?: DesignMergeInfo
 }
 
 /**
- * Wie bei Claude je nach Art des Dokuments: eine einfache HTML-Seite (Übersicht, Bericht, Daten) oder ein Design aus genau
- * einer fensterfüllenden Seite öffnet als volle, scrollbare Seite. Leinwand nur für Designs mit festen Boards, mehrere
- * Boards, Folien und Whiteboards.
+ * As with Claude depending on the kind of document: a plain HTML page (overview, report, data) or a design made of exactly
+ * one window-filling page opens as a full, scrollable page. Canvas only for designs with fixed boards, several
+ * boards, slides and whiteboards.
  */
 export function designOpensAsPage(v: DesignView): boolean {
   if (v.draft) return true
@@ -216,15 +216,15 @@ export function designOpensAsPage(v: DesignView): boolean {
   return (!m.mode || m.mode === 'canvas') && m.boards.length === 1 && !!m.boards[0]?.fill && !m.notes?.length
 }
 
-/** Zusammenführen einer Änderung auf überholtem Stand (gleiche Regeln wie im Abgleich, docs/CRYPTO.md) */
+/** Merging a change based on an outdated state (same rules as in sync, docs/CRYPTO.md) */
 export interface DesignMergeInfo {
-  /** Version, auf der die Änderung beruhte */
+  /** Version the change was based on */
   from: number
-  /** Dasselbe Board bzw. Element auf beiden Seiten geändert: eine Fassung gilt als Ganzes */
+  /** The same board or element changed on both sides: one version applies as a whole */
   conflicts: { kind: 'title' | 'mode' | 'board' | 'note'; id: string; label: string; kept: 'mine' | 'theirs' }[]
-  /** Board-HTML, das beide Seiten geändert haben (zeichengenau zusammengeführt) */
+  /** Board HTML that both sides changed (merged character by character) */
   mergedHtml: string[]
-  /** Boards, deren gespeichertes HTML jetzt anders ist als das gesendete (Editor neu laden) */
+  /** Boards whose stored HTML now differs from what was sent (reload the editor) */
   rebased: string[]
 }
 
@@ -237,20 +237,20 @@ export interface DesignBoardInput {
 }
 
 export interface DesignChange {
-  /** Board-Inhalte ersetzen; baseHtml: Text, von dem diese Fassung ausging (Board-Editor nach einem Zusammenführen) */
+  /** Replace board contents; baseHtml: text this version started from (board editor after a merge) */
   setHtml?: { id: string; html: string; baseHtml?: string }[]
-  /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende); x/y = Lage auf der Leinwand */
+  /** New boards; after = board ID after which they are inserted (otherwise at the end); x/y = position on the canvas */
   add?: (DesignBoardInput & { after?: string; x?: number; y?: number })[]
-  /** Umbenennen, Gruppe, Größe, Lage auf der Leinwand */
+  /** Rename, group, size, position on the canvas */
   update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number; fill?: boolean; interactive?: boolean; locked?: boolean; cover?: boolean; cluster?: string | null }[]
-  /** Alle Notizen und Überschriften ersetzen (Breite optional) */
+  /** Replace all notes and headings (width optional) */
   notes?: (Omit<DesignNote, 'width'> & { width?: number })[]
   mode?: DesignMode
-  /** Stand, auf dem die Änderung beruht: ist das Design inzwischen weiter, wird dreifach zusammengeführt (wie im Abgleich) */
+  /** State the change is based on: if the design has moved on in the meantime, a three-way merge is done (as in sync) */
   baseVersion?: number
-  /** Editor: an die eigene, kurz zuvor gespeicherte Version anhängen (gleiche Notiz, ≤ 10 min) statt eine neue anzulegen */
+  /** Editor: append to the own version saved shortly before (same note, ≤ 10 min) instead of creating a new one */
   amend?: boolean
-  /** Neue Reihenfolge (alle oder ein Teil der IDs; der Rest folgt in alter Reihenfolge) */
+  /** New order (all or some of the IDs; the rest follows in the old order) */
   order?: string[]
   remove?: string[]
   duplicate?: { id: string; name?: string }[]
@@ -262,80 +262,80 @@ export interface ArtifactVersion {
   artifactId: string
   version: number
   kind: Artifact['kind']
-  /** Pfad relativ zum Artefakt-Ordner bzw. URL bei kind=link. */
+  /** Path relative to the artifact folder, or URL for kind=link. */
   path: string
   note: string | null
   createdAt: string
-  /** Wer sie angelegt hat: „Du“, Harness-Name oder „Koordinator“; null = unbekannt (ältere Versionen) */
+  /** Who created it: "You", harness name or "Coordinator"; null = unknown (older versions) */
   author: string | null
-  /** Was sich gegenüber der Version davor geändert hat (bei Designs aus den Boards ermittelt), sonst die Notiz */
+  /** What changed compared to the previous version (for designs determined from the boards), otherwise the note */
   summary: string | null
-  /** Wiederherstellung: aus welcher Version */
+  /** Restoration: from which version */
   restoredFrom: number | null
 }
 
-/** Inhalt einer (älteren) Version für die Vorschau. */
+/** Content of an (older) version for the preview. */
 export interface ArtifactVersionPreview {
   kind: Artifact['kind']
-  /** html/markdown: fertiges HTML für ein abgeschottetes iframe (srcdoc). */
+  /** html/markdown: finished HTML for a sandboxed iframe (srcdoc). */
   html?: string
-  /** Design: Adresse der Übersicht dieser Version im abgeschotteten Schema (Boards relativ dazu). */
+  /** Design: address of this version's overview in the sandboxed scheme (boards relative to it). */
   designUrl?: string
-  /** markdown: der Quelltext, wenn er neben der Vorschauseite liegt (gerendert wie im Chat). */
+  /** markdown: the source, if it lies next to the preview page (rendered as in the chat). */
   markdown?: string
   /** image: data-URL. */
   dataUrl?: string
   /** link: URL. */
   url?: string
-  /** Dateiname bei kind=file ohne Vorschau (bei .pdf zeigt die Oberfläche den PDF-Betrachter). */
+  /** File name for kind=file without a preview (for .pdf the UI shows the PDF viewer). */
   fileName?: string
-  /** .csv/.tsv: Rohtext (Anfang der Datei) für die Tabellen-Vorschau. */
+  /** .csv/.tsv: raw text (beginning of the file) for the table preview. */
   csv?: string
-  /** csv: Datei war größer und ist abgeschnitten. */
+  /** csv: the file was larger and is truncated. */
   csvTruncated?: boolean
 }
 
-/** Eintrag der Bibliothek mit Vorschau-Angaben (Block 5). */
+/** Library entry with preview details (block 5). */
 export interface LibraryItem extends HubArtifact {
   projectName: string
-  /** Erzeugender Thread (falls vorhanden): Titel und Harness für Logo und Filter. */
+  /** Creating thread (if any): title and harness for logo and filter. */
   threadTitle: string | null
   threadHarness: HarnessId | null
-  /** Dateiname der Hauptdatei (bei Markdown die .md-Quelle), null bei Links. */
+  /** File name of the main file (for Markdown the .md source), null for links. */
   fileName: string | null
-  /** Kurzer Textauszug für Markdown/Text-Dateien (sonst null). */
+  /** Short text excerpt for Markdown/text files (otherwise null). */
   excerpt: string | null
-  /** Dateien der aktuellen Version fehlen im Datenordner. */
+  /** Files of the current version are missing from the data folder. */
   missing: boolean
 }
 
-/** Treffer der Inhaltssuche: Ausschnitt um die Fundstelle. */
+/** Hit of the content search: excerpt around the match. */
 export interface LibrarySearchHit {
   artifactId: string
   snippet: string
 }
 
-/** Angepinnter Bibliothekseintrag (Artefakt-ID bzw. „doc:<id>“); Titel und Projekt kommen aktuell aus der DB. */
+/** Pinned library entry (artifact ID or "doc:<id>"); title and project currently come from the DB. */
 export interface LibraryPin {
   key: string
   title: string
   projectId: string
-  /** Inhaltliche Art aus der Oberfläche (LibraryType). */
+  /** Content kind from the UI (LibraryType). */
   type: string
   at: string
 }
 
-/** Angepinntes und Ordner-Zuordnung (Eintrag → Ordnername), liegen in settings und ziehen beim Gerätewechsel mit. */
+/** Pinned items and folder assignment (entry → folder name), stored in settings and moving along on device switch. */
 export interface LibraryPrefs {
   pins: LibraryPin[]
   folders: Record<string, string>
 }
 
-/** Ergebnis von hub.artifacts.delete. */
+/** Result of hub.artifacts.delete. */
 export interface ArtifactDeleteResult {
-  /** Der eigene Artefakt-Ordner <dataDir>/artifacts/<projekt>/<artefakt> wurde entfernt. */
+  /** The own artifact folder <dataDir>/artifacts/<project>/<artifact> was removed. */
   removedFiles: boolean
-  /** Dateien, die zum Artefakt gehören könnten, aber bewusst nicht gelöscht wurden (nur gemeldet). */
+  /** Files that might belong to the artifact but were deliberately not deleted (only reported). */
   keptPaths: string[]
 }
 
@@ -344,27 +344,27 @@ export interface ArtifactComment {
   artifactId: string
   version: number
   body: string
-  /** Wohin der Kommentar ging: an den erzeugenden Thread oder in den Projekt-Chat. */
+  /** Where the comment went: to the creating thread or into the project chat. */
   deliveredTo: 'thread' | 'chat' | null
   threadId: string | null
   error: string | null
   createdAt: string
-  /** Pin auf einem Design-Board (Stelle in px im Board-Dokument), sonst null */
+  /** Pin on a design board (position in px in the board document), otherwise null */
   pin: CommentPin | null
-  /** Erledigt (von dir oder der Harness), mit Notiz der Harness */
+  /** Resolved (by you or the harness), with the harness's note */
   resolvedAt: string | null
   resolution: string | null
-  /** Antwort auf diesen Kommentar (Faden am Pin); null = Kommentar selbst */
+  /** Reply to this comment (thread at the pin); null = the comment itself */
   parentId: string | null
-  /** Wer schrieb: du oder die Harness (über design_reply_comment) */
+  /** Who wrote: you or the harness (via design_reply_comment) */
   author: 'user' | 'harness'
-  /** Gesammelt, noch nicht gesendet (geht mit „Alle senden“ gebündelt raus) */
+  /** Collected, not yet sent (goes out bundled with "Send all") */
   draft: boolean
-  /** Geteilte Projekte: Konto und E-Mail des Autors (null = hier entstanden, noch nicht abgeglichen) */
+  /** Shared projects: account and email of the author (null = created here, not yet synced) */
   by: CommentAuthor | null
-  /** Eigener Kommentar (darf bearbeitet und gelöscht werden) */
+  /** Own comment (may be edited and deleted) */
   own: boolean
-  /** Löschen erlaubt: eigener Kommentar oder Besitzer/Admin im geteilten Projekt */
+  /** Deletion allowed: own comment or owner/admin in the shared project */
   canDelete: boolean
   editedAt: string | null
 }
@@ -375,9 +375,9 @@ export interface CommentPin {
   board: string
   x: number
   y: number
-  /** data-ls-id des Elements – nur ein Hinweis, die Harness kann das Board neu schreiben */
+  /** data-ls-id of the element – only a hint, the harness may rewrite the board */
   anchor?: string | null
-  /** Lesbare Beschreibung des Elements, z. B. h1 „Willkommen zurück“ */
+  /** Readable description of the element, e.g. h1 "Welcome back" */
   target?: string | null
 }
 
@@ -407,17 +407,17 @@ export interface HubDocVersion {
 export interface HubDocComment {
   id: string
   docId: string
-  /** Version des Docs beim Kommentieren. */
+  /** Version of the doc when commenting. */
   version: number
-  /** Anker: zitierte Textstelle. Leer = Kommentar zum ganzen Doc. */
+  /** Anchor: quoted text passage. Empty = comment on the whole doc. */
   quote: string
   body: string
   resolved: boolean
-  /** An diesen Thread geschickt (oder null). */
+  /** Sent to this thread (or null). */
   threadId: string | null
   sentAt: string | null
   createdAt: string
-  /** Antwort auf diesen Kommentar; null = Kommentar selbst */
+  /** Reply to this comment; null = the comment itself */
   parentId: string | null
   by: CommentAuthor | null
   own: boolean
@@ -425,13 +425,13 @@ export interface HubDocComment {
   editedAt: string | null
 }
 
-// ---------- Geplante Aufgaben ----------
+// ---------- Scheduled tasks ----------
 
 export type ScheduleFrequency = 'daily' | 'weekly' | 'interval'
-/** coordinator: Auftrag in den Projekt-Chat; thread: je Lauf ein neuer Thread; followup: Nachricht an einen bestehenden Thread. */
+/** coordinator: task into the project chat; thread: a new thread per run; followup: message to an existing thread. */
 export type ScheduleMode = 'coordinator' | 'thread' | 'followup'
 
-/** Kürzester Abstand bei frequency=interval (Minuten). */
+/** Shortest interval for frequency=interval (minutes). */
 export const SCHEDULE_MIN_INTERVAL_MINUTES = 5
 
 export interface ScheduleInput {
@@ -439,17 +439,17 @@ export interface ScheduleInput {
   projectId: string
   title: string
   frequency: ScheduleFrequency
-  /** Lokale Uhrzeit HH:MM. */
+  /** Local time HH:MM. */
   time: string
-  /** Wochentage 0 = Sonntag … 6 = Samstag; nur bei weekly. */
+  /** Weekdays 0 = Sunday … 6 = Saturday; only for weekly. */
   weekdays: number[]
-  /** Nur bei interval: Abstand in Minuten (mindestens SCHEDULE_MIN_INTERVAL_MINUTES). */
+  /** Only for interval: interval in minutes (at least SCHEDULE_MIN_INTERVAL_MINUTES). */
   intervalMinutes?: number | null
   mode: ScheduleMode
-  /** Nur bei mode=followup: der Thread, der den Auftrag jedes Mal als Nachricht bekommt. */
+  /** Only for mode=followup: the thread that receives the task as a message each time. */
   targetThreadId?: string | null
   prompt: string
-  /** Nur mode=thread; leer = Router entscheidet. */
+  /** Only mode=thread; empty = the router decides. */
   harness?: HarnessId | null
   model?: string | null
   enabled?: boolean
@@ -459,15 +459,15 @@ export interface ScheduledTask extends Required<Omit<ScheduleInput, 'id' | 'harn
   id: string
   intervalMinutes: number | null
   targetThreadId: string | null
-  /** Titel des Ziel-Threads (mode=followup); null, wenn er gelöscht ist. */
+  /** Title of the target thread (mode=followup); null if it has been deleted. */
   targetThreadTitle: string | null
-  /** Wer die Aufgabe angelegt hat: null = Nutzer in der Bibliothek, sonst z. B. 'thread:<id>' oder 'coordinator'. */
+  /** Who created the task: null = user in the library, otherwise e.g. 'thread:<id>' or 'coordinator'. */
   createdBy: string | null
   harness: HarnessId | null
   model: string | null
   nextRunAt: string | null
   lastRunAt: string | null
-  /** Bei mode=thread: der zuletzt gestartete Thread. */
+  /** For mode=thread: the most recently started thread. */
   lastThreadId: string | null
   lastStatus: 'ok' | 'error' | null
   lastError: string | null
@@ -477,19 +477,19 @@ export interface ScheduledTask extends Required<Omit<ScheduleInput, 'id' | 'harn
 
 // ---------- Connectors ----------
 
-/** Kopfzeile/Umgebungsvariable in der Oberfläche: der Wert wird nie zurückgegeben, nur ob einer gesetzt ist. */
+/** Header/environment variable in the UI: the value is never returned, only whether one is set. */
 export interface MaskedEntry {
   key: string
   hasValue: boolean
 }
 
 /**
- * Woher ein Connector stammt. verified: Herausgeber von der MCP-Registry geprüft (Domain oder GitHub-Konto) –
- * alles andere ist ungeprüft. kind 'source' ist für eigene Quellen (Bereich „Quellen“) reserviert.
+ * Where a connector comes from. verified: publisher checked by the MCP registry (domain or GitHub account) –
+ * everything else is unverified. kind 'source' is reserved for own sources (section "Sources").
  */
 export interface ConnectorOrigin {
   kind: 'registry' | 'source' | 'manual' | 'import' | 'device'
-  /** Registry-Name, Quelle, Programm („Claude Code“) oder Gerät */
+  /** Registry name, source, program ("Claude Code") or device */
   label?: string
   verified: boolean
 }
@@ -507,40 +507,40 @@ export interface ConnectorView {
   status: 'unknown' | 'ok' | 'error'
   statusDetail: string | null
   tools: string[]
-  /** Werkzeuge mit Beschreibung, Schreib-Kennzeichen und geschätzten Kontextkosten (seit der letzten Prüfung). */
+  /** Tools with description, write flag and estimated context cost (since the last check). */
   toolInfo: ConnectorTool[]
-  /** Abgeschaltete Werkzeuge: Harnesses sehen sie nicht, Aufrufe sind gesperrt. */
+  /** Turned-off tools: harnesses do not see them, calls are blocked. */
   disabledTools: string[]
-  /** Harnesses, die diesen Connector nicht bekommen. */
+  /** Harnesses that do not get this connector. */
   offHarnesses: string[]
   checkedAt: string | null
   createdAt: string
   updatedAt: string
-  /** Anmeldung: keine/statische Kopfzeilen oder OAuth (Anmeldung im Browser). Fehlt bei Altdaten = 'none'. */
+  /** Sign-in: none/static headers or OAuth (sign-in in the browser). Missing in old data = 'none'. */
   auth?: ConnectorAuth
-  /** Nur bei auth 'oauth': Zustand ohne Geheimnisse. */
+  /** Only with auth 'oauth': state without secrets. */
   oauth?: ConnectorOAuthState
-  /** 'all' = in allen Projekten (außer offIn), 'only' = nur in onlyIn. „Ohne Projekt“ (prj_inbox) zählt wie ein Projekt. */
+  /** 'all' = in all projects (except offIn), 'only' = only in onlyIn. 'Ohne Projekt' (prj_inbox) counts like a project. */
   scope: ConnectorScope
   onlyIn: string[]
   offIn: string[]
-  /** Beim Gerätewechsel ohne Zugangsdaten übernommen: von welchem Gerät. Einschalten/Prüfen erst nach Bestätigung. */
+  /** Taken over on device switch without credentials: from which device. Turning on/checking only after confirmation. */
   handoffFrom?: string | null
-  /** Dabei in Adresse/Argumenten geleerte Werte (neu eintragen). */
+  /** Values in address/arguments that were cleared in the process (enter them again). */
   handoffMasked?: string[]
-  /** Herkunft; fehlt bei Connectors von vor dieser Angabe. */
+  /** Origin; missing for connectors from before this field existed. */
   origin?: ConnectorOrigin
 }
 
-/** Einstellungs-Schlüssel des Übernahme-Hinweises (Gerätewechsel, handoff/library.ts). */
+/** Settings key of the takeover note (device switch, handoff/library.ts). */
 export const connectorHandoffNoteKey = (connectorId: string): string => `connectors.handoffNote.${connectorId}`
 export interface ConnectorHandoffNote {
   from: string
   at: string
-  /** Namen der Kopfzeilen/Umgebungsvariablen der Quelle – Werte wandern nie. */
+  /** Names of the source's headers/environment variables – values never move. */
   headers: string[]
   env: string[]
-  /** In Adresse/Argumenten geleerte Werte, die wie Zugangsdaten aussahen (z. B. „?api_key“, „--token“). */
+  /** Values in address/arguments that looked like credentials and were cleared (e.g. "?api_key", "--token"). */
   masked?: string[]
 }
 
@@ -549,28 +549,28 @@ export type ConnectorScope = 'all' | 'only'
 export interface ConnectorTool {
   name: string
   description: string
-  /** Ändert etwas (laut MCP-Angabe readOnlyHint nicht gesetzt); destructive: löscht oder überschreibt. */
+  /** Changes something (according to MCP, readOnlyHint not set); destructive: deletes or overwrites. */
   writes: boolean
   destructive: boolean
-  /** Geschätzte Token, die die Werkzeug-Beschreibung im Kontext belegt (Zeichen / 4). */
+  /** Estimated tokens the tool description takes up in the context (characters / 4). */
   tokens: number
 }
 
-/** Wo im Plus-Menü Connectors gewählt werden: bestehender Thread, Entwurf eines neuen Chats, Projekt-Koordinator. */
+/** Where connectors are chosen in the plus menu: existing thread, draft of a new chat, project coordinator. */
 export type ConnectorPick = { kind: 'thread'; threadId: string } | { kind: 'draft'; projectId: string; harness?: string | null } | { kind: 'coordinator'; projectId: string }
 
-/** Agent-Skills-Spezifikation: Kleinbuchstaben, Ziffern, Bindestriche, höchstens 64 Zeichen. */
+/** Agent Skills specification: lowercase letters, digits, hyphens, at most 64 characters. */
 export const SKILL_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
 
-/** Skill der Leitstand-Bibliothek (Ordner mit SKILL.md). */
+/** Skill of the Leitstand library (folder with SKILL.md). */
 export interface SkillView {
   name: string
   description: string
-  /** Woher: 'own' (selbst angelegt) oder die CLI, aus der er übernommen wurde. */
+  /** Origin: 'own' (created by the user) or the CLI it was taken over from. */
   source: string
   enabled: boolean
   offHarnesses: string[]
-  /** Ständig im Kontext (Name + Beschreibung), geschätzt. */
+  /** Permanently in the context (name + description), estimated. */
   tokens: number
   files: number
   missing: boolean
@@ -581,11 +581,11 @@ export interface SkillInput {
   name: string
   description: string
   body: string
-  /** Beim Bearbeiten: bisheriger Name (Umbenennen). */
+  /** When editing: previous name (rename). */
   originalName?: string
 }
 
-/** Fund in den Skill-Ordnern der CLIs. */
+/** Found in the CLIs' skill folders. */
 export interface SkillCandidate {
   path: string
   source: string
@@ -607,20 +607,20 @@ export interface PluginComponents {
   skills: number
   commands: number
   agents: number
-  /** Hooks führen Befehle ohne Rückfrage aus. */
+  /** Hooks run commands without asking. */
   hooks: boolean
   mcp: boolean
   lsp: boolean
 }
 
-/** Hooks, MCP- oder LSP-Server: Claude Code startet beim Laden Befehle ohne Rückfrage. */
+/** Hooks, MCP or LSP servers: Claude Code starts commands without asking when loading. */
 export const pluginRunsCommands = (c: PluginComponents): boolean => c.hooks || c.mcp || c.lsp
-/** Gründe für die Kennzeichnung in der Oberfläche. */
+/** Reasons for the marking in the UI. */
 export const pluginCommandKinds = (c: PluginComponents): string[] => [c.hooks && 'Hooks', c.mcp && 'MCP-Server', c.lsp && 'LSP-Server'].filter((x): x is string => !!x)
 
-/** Plugin im Format von Claude Code in der Leitstand-Bibliothek. */
+/** Plugin in Claude Code format in the Leitstand library. */
 export interface PluginView {
-  /** <name>@<marktplatz> wie bei Claude Code */
+  /** <name>@<marketplace> as in Claude Code */
   id: string
   name: string
   marketplace: string
@@ -632,11 +632,11 @@ export interface PluginView {
   components: PluginComponents
   missing: boolean
   updatedAt: string
-  /** nur direkt nach Installation: Manifest-Name weicht vom Eintrag ab */
+  /** only right after installation: manifest name differs from the entry */
   warning?: string
 }
 
-/** Was eine Aktualisierung des Marktplatz-Katalogs ändern würde (installierte Plugins bleiben, bis du sie aktualisierst). */
+/** What an update of the marketplace catalog would change (installed plugins stay until you update them). */
 export interface MarketplaceChanges {
   added: string[]
   removed: string[]
@@ -649,12 +649,12 @@ export interface MarketplaceCheck {
   error: string | null
 }
 
-/** Skill in einer Quelle (skills/<name>/SKILL.md). */
+/** Skill in a source (skills/<name>/SKILL.md). */
 export interface SourceSkillDef {
   name: string
   description: string
 }
-/** Connector in einer Quelle (.mcp.json). Platzhalter wie ${TOKEN} kommen als value null an. */
+/** Connector in a source (.mcp.json). Placeholders like ${TOKEN} arrive as value null. */
 export interface SourceConnectorDef {
   name: string
   description: string
@@ -665,7 +665,7 @@ export interface SourceConnectorDef {
   headers: { key: string; value: string | null }[]
   env: { key: string; value: string | null }[]
 }
-/** Vorschau vor dem Hinzufügen einer Quelle; token gilt 15 min. */
+/** Preview before adding a source; token is valid for 15 min. */
 export interface SourcePreview {
   token: string
   name: string
@@ -687,21 +687,21 @@ export interface SourceConnector extends SourceConnectorDef {
 export interface MarketplaceView {
   name: string
   description: string
-  /** besitzer/repo, Git-Adresse oder „lokal“ */
+  /** owner/repo, Git address or "local" */
   source: string
   canUpdate: boolean
   origin: string
   plugins: number
-  /** Skills (skills/<name>/SKILL.md) und Connectors (.mcp.json) in der Quelle */
+  /** Skills (skills/<name>/SKILL.md) and connectors (.mcp.json) in the source */
   skills: number
   connectors: number
   missing: boolean
   updatedAt: string
-  /** im Hintergrund prüfbar (https-Quelle); SSH-Quellen nur auf Klick, damit kein Schlüssel-Dialog von selbst aufgeht */
+  /** can be checked in the background (https source); SSH sources only on click, so that no key dialog opens by itself */
   autoCheck: boolean
-  /** letzte Prüfung auf Änderungen, null = noch nicht geprüft */
+  /** last check for changes, null = not yet checked */
   check: MarketplaceCheck | null
-  /** nur direkt nach Übernahme: Name in Claude Code weicht vom Namen im Repo ab */
+  /** only right after takeover: name in Claude Code differs from the name in the repo */
   warning?: string
 }
 
@@ -714,15 +714,15 @@ export interface MarketplaceEntry {
   author: string | null
   homepage: string | null
   sourceKind: string
-  /** festgelegter Stand (Tag/Zweig, Commit, npm-Version, Prüfsumme) */
+  /** pinned state (tag/branch, commit, npm version, checksum) */
   pin: string | null
-  /** Eintrag führt beim Installieren diesen Befehl aus (nur nach Bestätigung) */
+  /** entry runs this command when installing (only after confirmation) */
   command: string | null
   supported: boolean
   installed: boolean
-  /** installiert, aber der Katalog nennt eine andere Version */
+  /** installed, but the catalog names a different version */
   updateAvailable: { from: string | null; to: string | null } | null
-  /** Manifest-Name weicht vom Eintragsnamen ab (nur bei Quellen im Marktplatz prüfbar) */
+  /** manifest name differs from the entry name (only checkable for sources in the marketplace) */
   nameWarning: string | null
 }
 
@@ -749,16 +749,16 @@ export interface PluginPickItem {
   name: string
   on: boolean
   unavailable: string | null
-  /** ohne Skills: wirkt nur in Claude Code */
+  /** without skills: only takes effect in Claude Code */
   onlyClaude: boolean
 }
 
-/** Connector in einem Thread: im Projekt aktiv, für diese Harness zugelassen, im Thread an/aus. */
+/** Connector in a thread: active in the project, allowed for this harness, on/off in the thread. */
 export interface ThreadConnector {
   id: string
   name: string
   on: boolean
-  /** Grund, warum er hier nicht verfügbar ist (Harness ausgeschlossen, gestört …). */
+  /** Reason why it is not available here (harness excluded, broken …). */
   unavailable: string | null
   tokens: number
   tools: number
@@ -766,67 +766,67 @@ export interface ThreadConnector {
 
 export interface ProjectConnector {
   connector: ConnectorView
-  /** Gilt in diesem Projekt (der globale Schalter „aktiv“ kommt noch dazu). */
+  /** Applies in this project (the global "active" switch comes on top). */
   inProject: boolean
 }
 
 export type ConnectorAuth = 'none' | 'oauth'
 /**
- * Woher der OAuth-Client kommt. auto = Reihenfolge der MCP-Spezifikation (eigene Client-Daten → veröffentlichte
- * Identität, wenn der Server sie annimmt → dynamische Registrierung). own = eigene Client-ID ist Pflicht.
+ * Where the OAuth client comes from. auto = order of the MCP specification (own client data → published
+ * identity, if the server accepts it → dynamic registration). own = own client ID is mandatory.
  */
 export type ConnectorClientMode = 'auto' | 'published' | 'dynamic' | 'own'
-/** Einstellungs-Schlüssel: https-Adresse des Client-ID-Metadaten-Dokuments (veröffentlichte Identität); leer = übersprungen. */
+/** Settings key: https address of the client ID metadata document (published identity); empty = skipped. */
 export const CONNECTOR_CLIENT_METADATA_URL_KEY = 'connectors.clientMetadataUrl'
-/** Höchstzahl Kopfzeilen je Connector (wie in Claude). */
+/** Maximum number of headers per connector (as in Claude). */
 export const MAX_CONNECTOR_HEADERS = 4
 
 export interface ConnectorOAuthState {
   signedIn: boolean
-  /** Ablauf des Zugriffstokens (wird vorher automatisch aufgefrischt, solange ein Refresh-Token da ist). */
+  /** Expiry of the access token (refreshed automatically beforehand as long as a refresh token exists). */
   expiresAt: string | null
   hasRefreshToken: boolean
-  /** Autorisierungsserver (Aussteller), falls bekannt. */
+  /** Authorization server (issuer), if known. */
   issuer: string | null
-  /** Eigene Client-ID (Server ohne dynamische Registrierung); sonst null. */
+  /** Own client ID (server without dynamic registration); otherwise null. */
   clientId: string | null
   clientMode: ConnectorClientMode
-  /** Zur eigenen Client-ID ist ein Secret gespeichert (Wert nie sichtbar). */
+  /** A secret is stored for the own client ID (value never visible). */
   hasClientSecret: boolean
-  /** Weiterleitungs-Adresse für eine eigene Client-ID (zum Eintragen beim Anbieter). */
+  /** Redirect address for an own client ID (to enter at the provider). */
   redirectUrl: string | null
-  /** Letzter Fehler (z. B. Auffrischen fehlgeschlagen → neu anmelden). */
+  /** Last error (e.g. refresh failed → sign in again). */
   error: string | null
 }
 
-/** Ein in einer CLI-Konfiguration gefundener MCP-Server (Vorschau; Werte nur maskiert). */
+/** An MCP server found in a CLI configuration (preview; values only masked). */
 export interface ConnectorImportCandidate {
-  /** Stabil je Quelle/Ort/Name, für importApply. */
+  /** Stable per source/location/name, for importApply. */
   id: string
   source: 'claude-code' | 'codex' | 'gemini' | 'opencode' | 'grok'
-  /** Wo gefunden, z. B. „~/.claude.json (global)“ oder „Projekt …/.mcp.json“. */
+  /** Where found, e.g. "~/.claude.json (global)" or "Project …/.mcp.json". */
   origin: string
-  /** Name in der Quelle */
+  /** Name in the source */
   originalName: string
-  /** Vorgeschlagener Leitstand-Name */
+  /** Suggested Leitstand name */
   name: string
   transport: 'http' | 'stdio' | 'sse' | 'unknown'
   url: string | null
   command: string | null
-  /** Argumente, geheim aussehende maskiert */
+  /** Arguments, secret-looking ones masked */
   args: string[]
   headers: { key: string; masked: string; resolved: boolean }[]
   env: { key: string; masked: string; resolved: boolean }[]
-  /** 'new' = übernehmbar, 'duplicate' = gleicher Server schon vorhanden, 'unsupported' = nicht übernehmbar */
+  /** 'new' = can be taken over, 'duplicate' = same server already present, 'unsupported' = cannot be taken over */
   status: 'new' | 'duplicate' | 'unsupported'
-  /** Bei duplicate: Name des vorhandenen Connectors bzw. id des gleichen Kandidaten aus einer anderen Quelle. */
+  /** For duplicate: name of the existing connector or id of the same candidate from another source. */
   duplicateOf: string | null
-  /** Bei duplicate: true = gleicher Server nur in einer anderen Quelle dieses Scans (noch kein Connector) – darf ersatzweise übernommen werden. */
+  /** For duplicate: true = same server only in another source of this scan (no connector yet) – may be taken over instead. */
   duplicateInScan?: boolean
   warnings: string[]
 }
 
-/** Eingabe für einen Katalog-Eintrag: Kopfzeile (entfernter Server) oder Umgebungsvariable (Paket). */
+/** Input for a catalog entry: header (remote server) or environment variable (package). */
 export interface CatalogInputField {
   name: string
   description: string
@@ -834,17 +834,17 @@ export interface CatalogInputField {
   secret: boolean
   default: string | null
   target: 'header' | 'env'
-  /** Vorlage mit einem Platzhalter, z. B. „Bearer {api_key}“: eingegeben wird nur der Platzhalter. */
+  /** Template with a placeholder, e.g. "Bearer {api_key}": only the placeholder is entered. */
   template: string | null
-  /** Fester Wert aus der Registry (keine Eingabe). */
+  /** Fixed value from the registry (no input). */
   fixed: string | null
 }
 
-/** Ein Installationsweg eines Katalog-Eintrags. */
+/** One installation route of a catalog entry. */
 export interface CatalogOption {
   id: string
   kind: 'remote' | 'package'
-  /** Nur Pakete: npm, pypi, oci … */
+  /** Packages only: npm, pypi, oci … */
   registryType?: string
   identifier?: string
   label: string
@@ -853,21 +853,21 @@ export interface CatalogOption {
   args: string[]
   version: string | null
   inputs: CatalogInputField[]
-  /** Entfernter Server liegt auf der geprüften Domain des Herausgebers. */
+  /** Remote server is on the publisher's verified domain. */
   fromPublisher: boolean
-  /** Gesetzt, wenn Leitstand diesen Weg nicht selbst einrichten kann (Grund). */
+  /** Set if Leitstand cannot set up this route itself (reason). */
   unsupported: string | null
 }
 
-/** Eintrag aus der offiziellen MCP-Registry. */
+/** Entry from the official MCP registry. */
 export interface CatalogEntry {
   id: string
-  /** Registry-Name, z. B. com.notion/mcp */
+  /** Registry name, e.g. com.notion/mcp */
   name: string
   title: string
   description: string
   version: string | null
-  /** Herausgeber laut Namensraum (Domain bzw. GitHub-Konto, von der Registry geprüft). */
+  /** Publisher according to the namespace (domain or GitHub account, verified by the registry). */
   publisher: string
   publisherKind: 'domain' | 'github' | 'other'
   repository: string | null
@@ -883,11 +883,11 @@ export interface CatalogPage {
 export interface CatalogInstallInput {
   registryName: string
   version?: string | null
-  /** id einer Option des Eintrags; Leitstand löst sie selbst aus der Registry auf. */
+  /** id of one of the entry's options; Leitstand resolves it itself from the registry. */
   optionId: string
-  /** Werte für option.inputs (Name → Wert). */
+  /** Values for option.inputs (name → value). */
   values: Record<string, string>
-  /** Eigener Connector-Name (sonst aus dem Registry-Namen). */
+  /** Own connector name (otherwise from the registry name). */
   name?: string
 }
 
@@ -904,109 +904,109 @@ export interface ConnectorInput {
   command?: string | null
   args?: string[]
   enabled?: boolean
-  /** value undefined/null = vorhandenen Wert behalten; Einträge, die fehlen, werden gelöscht. */
+  /** value undefined/null = keep the existing value; entries that are missing are deleted. */
   headers?: { key: string; value?: string | null }[]
   env?: { key: string; value?: string | null }[]
-  /** Nur http: Anmeldung per OAuth. Fehlt = unverändert (neu: 'none'). */
+  /** http only: sign-in via OAuth. Missing = unchanged (new: 'none'). */
   auth?: ConnectorAuth
-  /** Nur OAuth: eigene Client-ID, falls der Server keine dynamische Registrierung anbietet (leer = dynamisch). */
+  /** OAuth only: own client ID if the server offers no dynamic registration (empty = dynamic). */
   oauthClientId?: string | null
-  /** Nur OAuth mit eigener Client-ID: Client-Secret (vertrauliche Clients). undefined = behalten, null/leer = löschen. */
+  /** OAuth with own client ID only: client secret (confidential clients). undefined = keep, null/empty = delete. */
   oauthClientSecret?: string | null
-  /** Nur OAuth: Herkunft des Clients. Fehlt = unverändert (neu: 'auto'; mit Client-ID immer 'own'). */
+  /** OAuth only: origin of the client. Missing = unchanged (new: 'auto'; with a client ID always 'own'). */
   oauthClientMode?: ConnectorClientMode
 }
 
-/** Datei unter .leitstand/artifacts/ im Arbeitsordner eines Threads (Ablage für Harnesses ohne Leitstand-Werkzeuge). */
+/** File under .leitstand/artifacts/ in a thread's working folder (drop location for harnesses without Leitstand tools). */
 export interface WorkdirArtifactFile {
-  /** Pfad relativ zum Arbeitsordner, z. B. .leitstand/artifacts/bericht.html */
+  /** Path relative to the working folder, e.g. .leitstand/artifacts/bericht.html */
   relPath: string
   size: number
   modifiedAt: string
-  /** Schon übernommenes Artefakt aus genau dieser Datei, sonst null. */
+  /** Already imported artifact from exactly this file, otherwise null. */
   artifactId: string | null
-  /** Inhalt entspricht der aktuellen Version des Artefakts. */
+  /** Content matches the current version of the artifact. */
   upToDate: boolean
 }
 
 export interface HubApi {
   'hub.artifacts.list': (projectId: string | null) => HubArtifact[]
-  /** Datei-Dialog; htmlOnly beschränkt auf .html/.htm. */
+  /** File dialog; htmlOnly restricts to .html/.htm. */
   'hub.artifacts.pickFile': (opts?: { htmlOnly?: boolean }) => string | null
   'hub.artifacts.importFile': (input: { projectId: string; filePath: string; title?: string; source?: ArtifactSource }) => HubArtifact
   'hub.artifacts.importLink': (input: { projectId: string; url: string; title?: string; source?: ArtifactSource }) => HubArtifact
   'hub.artifacts.setSource': (artifactId: string, source: ArtifactSource) => HubArtifact
   'hub.artifacts.versions': (artifactId: string) => ArtifactVersion[]
   'hub.artifacts.uploadVersion': (artifactId: string, filePath: string, note?: string) => HubArtifact
-  /** Legt genau dann eine neue Version an, wenn sich der Inhalt wirklich ändert (sonst bleibt alles, wie es ist). */
+  /** Creates a new version exactly when the content really changes (otherwise everything stays as it is). */
   'hub.artifacts.restoreVersion': (artifactId: string, version: number) => HubArtifact
-  /** Design: Boards einer älteren Version als neue Boards in den aktuellen Stand holen (ersetzt nichts). */
+  /** Design: bring boards of an older version into the current state as new boards (replaces nothing). */
   'hub.design.addFromVersion': (artifactId: string, version: number) => DesignView
   'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
-  /** Bytes eines PDF-Artefakts für die Ansicht mit Kommentar-Pins (höchstens 64 MB). */
+  /** Bytes of a PDF artifact for the view with comment pins (at most 64 MB). */
   'hub.artifacts.pdfData': (artifactId: string, version?: number) => Uint8Array
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
   'hub.artifacts.comment': (artifactId: string, body: string, pin?: CommentPin, opts?: { draft?: boolean }) => ArtifactComment
-  /** Antwort im Faden eines Kommentars; geht an die Harness */
+  /** Reply in a comment's thread; goes to the harness */
   'hub.artifacts.replyComment': (commentId: string, body: string) => ArtifactComment
-  /** Gesammelte Kommentare gebündelt senden; Anzahl oder Fehler (dann bleiben sie gesammelt) */
+  /** Send collected comments as a bundle; count or error (then they stay collected) */
   'hub.artifacts.sendDrafts': (artifactId: string) => { sent: number; error: string | null }
-  /** Gesammelten (noch nicht gesendeten) Kommentar verwerfen */
+  /** Discard a collected (not yet sent) comment */
   'hub.artifacts.discardDraft': (commentId: string) => void
-  /** Erledigt setzen oder wieder öffnen (sendet nichts an die Harness) */
+  /** Mark as resolved or reopen (sends nothing to the harness) */
   'hub.artifacts.resolveComment': (commentId: string, resolved: boolean) => ArtifactComment
-  /** Eigenen Kommentar ändern (nur der Autor) */
+  /** Change one's own comment (author only) */
   'hub.artifacts.editComment': (commentId: string, body: string) => ArtifactComment
-  /** Kommentar samt Antworten löschen (Autor; in geteilten Projekten auch Besitzer/Admin) */
+  /** Delete a comment including replies (author; in shared projects also owner/admin) */
   'hub.artifacts.deleteComment': (commentId: string) => void
-  /** Nicht zugestellten Kommentar erneut an Thread bzw. Projekt-Chat schicken */
+  /** Send an undelivered comment again to the thread or project chat */
   'hub.artifacts.resendComment': (commentId: string) => ArtifactComment
-  /** null, wenn das Artefakt kein Design ist */
+  /** null if the artifact is not a design */
   'hub.design.get': (artifactId: string, version?: number, asDraft?: boolean) => DesignView | null
   'hub.design.change': (artifactId: string, change: DesignChange, note: string) => DesignView
-  /** Alten HTML-Entwurf als neue Version in ein Design mit einer Seite umwandeln */
+  /** Convert an old HTML draft into a single-page design as a new version */
   'hub.design.convert': (artifactId: string) => HubArtifact
-  /** Quelltext eines Boards (Reiter „Code“), auch aus älteren Versionen */
+  /** Source of a board ("Code" tab), also from older versions */
   'hub.design.boardHtml': (artifactId: string, boardId: string, version?: number) => string
-  /** Ein Board als PNG; null = abgebrochen */
+  /** A board as PNG; null = cancelled */
   'hub.design.exportBoard': (artifactId: string, boardId: string, version?: number) => string | null
-  /** Ziel für „Im Chat besprechen“: Thread des Designs, sonst Projekt-Chat */
+  /** Target for "Discuss in chat": the design's thread, otherwise the project chat */
   'hub.design.chatTarget': (artifactId: string) => { projectId: string; threadId: string | null; title: string }
-  /** Auftrag „neue Seite“ an den Thread des Designs bzw. den Projekt-Chat */
+  /** Task "new page" to the design's thread or the project chat */
   'hub.design.requestBoard': (artifactId: string, input: { name: string; group: string | null; brief: string }) => ArtifactComment
-  /** Dateien unter .leitstand/artifacts/ im Arbeitsordner des Threads. */
+  /** Files under .leitstand/artifacts/ in the thread's working folder. */
   'hub.artifacts.workdirList': (threadId: string) => WorkdirArtifactFile[]
-  /** Datei als Artefakt übernehmen; schon übernommen → neue Version. */
+  /** Import a file as an artifact; already imported → new version. */
   'hub.artifacts.adoptWorkdir': (threadId: string, relPath: string) => HubArtifact
-  /** Bibliothek mit Vorschau-Angaben (alle nicht archivierten Projekte), neueste zuerst. */
+  /** Library with preview details (all non-archived projects), newest first. */
   'hub.artifacts.library': () => LibraryItem[]
-  /** Volltextsuche im Textinhalt (Markdown, Text, HTML ohne Tags); den Titel filtert die Oberfläche selbst. */
+  /** Full-text search in the text content (Markdown, text, HTML without tags); the UI filters the title itself. */
   'hub.artifacts.searchText': (query: string) => LibrarySearchHit[]
-  /** Daten für die Artefakt-Karte im Verlauf; null = gelöscht. */
+  /** Data for the artifact card in the history; null = deleted. */
   'hub.artifacts.card': (artifactId: string) => ArtifactCardInfo | null
-  /** Miniatur als data-URL (jede Art, beim ersten Anzeigen gerendert); null = keine → Symbol der Art. */
-  /** changed: bei Designs das in dieser Version geänderte Board statt des Titelboards (Versionsliste) */
+  /** Thumbnail as a data URL (any kind, rendered on first display); null = none → icon of the kind. */
+  /** changed: for designs, the board changed in this version instead of the title board (version list) */
   'hub.artifacts.thumbnail': (artifactId: string, version?: number, changed?: boolean) => string | null
   'hub.artifacts.rename': (artifactId: string, title: string) => HubArtifact
-  /** Löscht nur den DB-Eintrag und den eigenen Artefakt-Ordner im Datenordner, nie Projektdateien. */
+  /** Deletes only the DB entry and the own artifact folder in the data folder, never project files. */
   'hub.artifacts.delete': (artifactId: string) => ArtifactDeleteResult
-  /** Herunterladen in einem Format: Speichern-Dialog, oder mit toProjectFolder in den Ordner „Exporte“ des Projekts. null = abgebrochen. */
+  /** Download in a format: save dialog, or with toProjectFolder into the project's `Exporte` folder. null = cancelled. */
   'hub.artifacts.download': (artifactId: string, format: DownloadFormat | null, opts?: { version?: number; toProjectFolder?: boolean }) => string | null
-  /** Alle Artefakte eines Projekts als ein ZIP (Speichern-Dialog); null bei Abbruch. */
+  /** All artifacts of a project as one ZIP (save dialog); null on cancel. */
   'hub.projects.downloadZip': (projectId: string) => string | null
-  /** In die Zwischenablage: Text/HTML-Quelle, Bild oder Link. */
+  /** To the clipboard: text/HTML source, image or link. */
   'hub.artifacts.copy': (artifactId: string) => 'text' | 'image' | 'link'
-  /** Aktuelle Versionsdatei im Finder zeigen (Links: Fehler). */
+  /** Show the current version file in the Finder (links: error). */
   'hub.artifacts.reveal': (artifactId: string) => void
-  /** In ein anderes Projekt verschieben; Dateien im eigenen Artefakt-Ordner ziehen mit. */
+  /** Move into another project; files in the own artifact folder move along. */
   'hub.artifacts.move': (artifactId: string, projectId: string) => HubArtifact
-  /** Kopie mit allen Versionen und Dateien, Titel „<Titel> (Kopie)“, gleiches Projekt und gleiche Quelle. */
+  /** Copy with all versions and files, title "<Title> (copy)", same project and same source. */
   'hub.artifacts.duplicate': (artifactId: string) => HubArtifact
 
   'hub.docs.list': (projectId: string) => HubDoc[]
   'hub.docs.create': (projectId: string, title: string) => HubDoc
-  /** baseVersion: Version, von der die Bearbeitung ausging – ist das Doc inzwischen neuer (z. B. gemeinsam bearbeitet),
-   *  werden beide Änderungen am Text zusammengeführt statt die neuere Fassung zu überschreiben */
+  /** baseVersion: version the editing started from – if the doc is newer by now (e.g. edited collaboratively),
+   *  both changes to the text are merged instead of overwriting the newer version */
   'hub.docs.save': (docId: string, patch: { content?: string; title?: string; baseVersion?: number }) => HubDoc
   'hub.docs.versions': (docId: string) => HubDocVersion[]
   'hub.docs.restore': (docId: string, version: number) => HubDoc
@@ -1017,17 +1017,17 @@ export interface HubApi {
   'hub.docs.replyComment': (commentId: string, body: string) => HubDocComment
   'hub.docs.editComment': (commentId: string, body: string) => HubDocComment
   'hub.docs.deleteComment': (commentId: string) => void
-  /** Doc samt Versionen und Kommentaren löschen. */
+  /** Delete a doc including versions and comments. */
   'hub.docs.delete': (docId: string) => void
   'hub.docs.move': (docId: string, projectId: string) => HubDoc
 
-  /** Angepinntes und Ordner der Bibliothek. */
+  /** Pinned items and folders of the library. */
   'hub.library.prefs': () => LibraryPrefs
-  /** Anpinnen ({ type, at }) oder lösen (null). */
+  /** Pin ({ type, at }) or unpin (null). */
   'hub.library.setPin': (key: string, pin: { type: string; at: string } | null) => void
-  /** In einen Ordner (Name) legen oder auf die oberste Ebene (null). */
+  /** Put into a folder (name) or at the top level (null). */
   'hub.library.setFolder': (key: string, folder: string | null) => void
-  /** Einmalige Übernahme der früheren lokalen Werte; liefert die Zahl übernommener Werte. */
+  /** One-time takeover of the former local values; returns the number of values taken over. */
   'hub.library.importLocal': (input: { pins?: { key: string; type: string; at: string }[]; folders?: Record<string, string> }) => number
 
   'hub.schedules.list': (projectId?: string | null) => ScheduledTask[]
@@ -1039,45 +1039,45 @@ export interface HubApi {
   'hub.connectors.list': () => ConnectorView[]
   'hub.connectors.save': (input: ConnectorInput) => ConnectorView
   'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorView
-  /** Status prüfen bzw. „Neu verbinden“: initialize + tools/list. */
+  /** Check status or "Reconnect": initialize + tools/list. */
   'hub.connectors.check': (id: string) => ConnectorView
-  /** Übernommenen Connector (Gerätewechsel) freigeben: Hinweis weg, danach Einschalten/Prüfen wie üblich. */
+  /** Approve a taken-over connector (device switch): note gone, afterwards turn on/check as usual. */
   'hub.connectors.confirmHandoff': (id: string) => ConnectorView
   'hub.connectors.delete': (id: string) => void
-  /** Bereich: alle Projekte oder nur die genannten (gilt ab dem nächsten Lauf). */
+  /** Scope: all projects or only the named ones (applies from the next run). */
   'hub.connectors.setScope': (id: string, scope: ConnectorScope, projectIds?: string[]) => ConnectorView
-  /** Alle Connectors mit „gilt in diesem Projekt?“. */
+  /** All connectors with "applies in this project?". */
   'hub.connectors.forProject': (projectId: string) => ProjectConnector[]
-  /** Werkzeuge ab-/anschalten (Liste der abgeschalteten). */
+  /** Turn tools off/on (list of the turned-off ones). */
   'hub.connectors.setDisabledTools': (id: string, tools: string[]) => ConnectorView
-  /** Harnesses, die den Connector nicht bekommen. */
+  /** Harnesses that do not get the connector. */
   'hub.connectors.setOffHarnesses': (id: string, harnesses: string[]) => ConnectorView
   'hub.skills.list': () => SkillView[]
   'hub.skills.get': (name: string) => SkillView & { body: string }
-  /** Anlegen oder SKILL.md ändern (Umbenennen über originalName). */
+  /** Create or change SKILL.md (rename via originalName). */
   'hub.skills.save': (input: SkillInput) => SkillView
   'hub.skills.setEnabled': (name: string, enabled: boolean) => SkillView
   'hub.skills.setOffHarnesses': (name: string, harnesses: string[]) => SkillView
-  /** Entfernen: Ordner wandert nach <Datenordner>/skills-entfernt. */
+  /** Remove: the folder moves to <data folder>/skills-entfernt. */
   'hub.skills.delete': (name: string) => void
-  /** Skills in den Ordnern von Claude Code, Codex, Gemini CLI und OpenCode finden (nur lesend). */
+  /** Find skills in the folders of Claude Code, Codex, Gemini CLI and OpenCode (read-only). */
   'hub.skills.scan': () => SkillCandidate[]
   'hub.skills.import': (paths: string[]) => { imported: SkillView[]; failed: { name: string; reason: string }[] }
   'hub.skills.forPick': (pick: ConnectorPick) => SkillPickItem[]
   'hub.plugins.list': () => PluginView[]
   'hub.plugins.setEnabled': (id: string, enabled: boolean) => PluginView
   'hub.plugins.setOffHarnesses': (id: string, harnesses: string[]) => PluginView
-  /** Entfernen: Ordner wandert nach <Datenordner>/plugins-entfernt. */
+  /** Remove: the folder moves to <data folder>/plugins-entfernt. */
   'hub.plugins.uninstall': (id: string) => void
-  /** confirmedCommand: bei Einträgen, die einen Befehl ausführen, genau der angezeigte und bestätigte Befehl. */
+  /** confirmedCommand: for entries that run a command, exactly the command shown and confirmed. */
   'hub.plugins.install': (marketplace: string, name: string, confirmedCommand?: string) => PluginView
-  /** In Claude Code installierte Plugins (nur lesend). */
+  /** Plugins installed in Claude Code (read-only). */
   'hub.plugins.scanClaude': () => PluginCandidate[]
   'hub.plugins.importClaude': (ids: string[]) => { imported: PluginView[]; failed: { name: string; reason: string }[] }
   'hub.plugins.forPick': (pick: ConnectorPick) => PluginPickItem[]
   'hub.plugins.setForPick': (pick: ConnectorPick, id: string, on: boolean) => PluginPickItem[]
   'hub.marketplaces.list': () => MarketplaceView[]
-  /** „besitzer/repo“ oder https-Adresse; holt das Repo (öffentlich, ohne Anmeldung). */
+  /** "owner/repo" or https address; fetches the repo (public, without sign-in). */
   'hub.marketplaces.add': (input: string) => MarketplaceView
   'hub.sources.preview': (input: string) => SourcePreview
   'hub.sources.add': (token: string) => MarketplaceView
@@ -1088,35 +1088,35 @@ export interface HubApi {
   'hub.sources.installConnector': (source: string, name: string) => { connector: ConnectorView; missing: string[] }
   'hub.marketplaces.update': (name: string) => MarketplaceView
   'hub.marketplaces.remove': (name: string) => void
-  /** Holt die Quelle und zeigt, was sich am Katalog ändern würde (nichts wird übernommen). */
+  /** Fetches the source and shows what would change in the catalog (nothing is taken over). */
   'hub.marketplaces.check': (name: string) => MarketplaceCheck
-  /** Was beim Entfernen verschwindet: Einträge im Katalog und installierte Plugins (die bleiben, bekommen aber keine Aktualisierung mehr). */
+  /** What disappears on removal: entries in the catalog and installed plugins (they stay, but get no more updates). */
   'hub.marketplaces.removalInfo': (name: string) => { entries: number; installed: string[] }
-  /** Installiertes Plugin auf den Stand des Katalogs bringen (nur auf Klick). */
+  /** Bring an installed plugin to the catalog's state (only on click). */
   'hub.plugins.update': (id: string, confirmedCommand?: string) => PluginView
   'hub.marketplaces.catalog': (name: string) => MarketplaceEntry[]
   'hub.marketplaces.scanClaude': () => MarketplaceCandidate[]
   'hub.marketplaces.importClaude': (names: string[]) => { imported: MarketplaceView[]; failed: { name: string; reason: string }[] }
   'hub.skills.setForPick': (pick: ConnectorPick, name: string, on: boolean) => SkillPickItem[]
-  /** Connectors für das Plus-Menü (Thread, neuer Chat oder Koordinator). */
+  /** Connectors for the plus menu (thread, new chat or coordinator). */
   'hub.connectors.forPick': (pick: ConnectorPick) => ThreadConnector[]
-  /** Connector dort an/aus (gilt ab der nächsten Nachricht). */
+  /** Connector on/off there (applies from the next message). */
   'hub.connectors.setForPick': (pick: ConnectorPick, id: string, on: boolean) => ThreadConnector[]
-  /** In einem Projekt ein- oder ausschalten. */
+  /** Turn on or off in a project. */
   'hub.connectors.setForProject': (id: string, projectId: string, on: boolean) => ConnectorView
-  /** MCP-Server aus den Konfigurationen von Claude Code, Codex, Gemini CLI und OpenCode lesen (nur lesend, Werte maskiert). */
+  /** Read MCP servers from the configurations of Claude Code, Codex, Gemini CLI and OpenCode (read-only, values masked). */
   'hub.connectors.importScan': () => ConnectorImportCandidate[]
-  /** Ausgewählte Kandidaten übernehmen (liest die Quellen neu; Werte gehen nur in den verschlüsselten Speicher). */
+  /** Take over the selected candidates (rereads the sources; values only go into the encrypted storage). */
   'hub.connectors.importApply': (ids: string[]) => ConnectorImportResult
-  /** OAuth-Anmeldung im Browser starten und auf die Rückleitung warten (bis 5 min). */
+  /** Start OAuth sign-in in the browser and wait for the redirect (up to 5 min). */
   'hub.connectors.oauthSignIn': (id: string) => ConnectorView
-  /** Adresse des Client-ID-Metadaten-Dokuments (veröffentlichte Identität, für alle Connectors); '' = keine. */
+  /** Address of the client ID metadata document (published identity, for all connectors); '' = none. */
   'hub.connectors.clientMetadataUrl': () => string
   'hub.connectors.setClientMetadataUrl': (url: string) => string
-  /** Offizielle MCP-Registry durchsuchen (leer = Vorschläge). */
+  /** Search the official MCP registry (empty = suggestions). */
   'hub.catalog.search': (query: string, cursor?: string | null) => CatalogPage
-  /** Connector aus einem Katalog-Eintrag anlegen; startet nichts. needsSignIn: Server verlangt OAuth. */
+  /** Create a connector from a catalog entry; starts nothing. needsSignIn: server requires OAuth. */
   'hub.catalog.install': (input: CatalogInstallInput) => { connector: ConnectorView; needsSignIn: boolean }
-  /** OAuth-Token und registrierte Client-Daten löschen. */
+  /** Delete OAuth token and registered client data. */
   'hub.connectors.oauthSignOut': (id: string) => ConnectorView
 }

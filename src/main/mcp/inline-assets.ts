@@ -1,8 +1,8 @@
-// Lokale Verweise in Artefakt- und Board-HTML einbetten. Artefakte laufen ohne Zugriff auf den Arbeitsordner: ein
-// <link href="dyno.css"> oder <img src="logo.svg"> zeigt dort ins Leere, die Seite erscheint ungestylt (SVG-Symbole
-// ohne Größe füllen dann das ganze Board). Deshalb holt Alraune solche Dateien beim Speichern in das HTML hinein:
-// Stylesheets als <style>, Skripte als <script>, Bilder/Schriften (auch url() in CSS) als data:-URL.
-// Nur Dateien mit Asset-Endung, keine versteckten Pfade, mit Größengrenzen. Was nicht klappt, bleibt stehen und wird gemeldet.
+// Embed local references in artifact and board HTML. Artifacts run without access to the work folder: a
+// <link href="dyno.css"> or <img src="logo.svg"> points nowhere there, the page appears unstyled (SVG icons
+// without size then fill the whole board). Therefore Alraune pulls such files into the HTML when saving:
+// stylesheets as <style>, scripts as <script>, images/fonts (also url() in CSS) as data: URLs.
+// Only files with an asset extension, no hidden paths, with size limits. What doesn't work stays and is reported.
 import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path'
@@ -26,19 +26,19 @@ const MIME: Record<string, string> = {
 const CSS_EXT = new Set(['.css'])
 const JS_EXT = new Set(['.js', '.mjs'])
 
-/** Größe je Datei und je Dokument, damit kein Video oder Ordner-Dump im Artefakt landet */
+/** Size per file and per document, so no video or folder dump ends up in the artifact */
 const MAX_FILE = 5 * 1024 * 1024
 const MAX_TOTAL = 20 * 1024 * 1024
 
 export interface InlineResult {
   html: string
-  /** Eingebettete Dateien (absolut) */
+  /** Embedded files (absolute) */
   inlined: string[]
-  /** Lokale Verweise, die nicht eingebettet werden konnten (wie im HTML geschrieben) */
+  /** Local references that couldn't be embedded (as written in the HTML) */
   missing: string[]
 }
 
-/** Verweist die Angabe auf eine lokale Datei (kein http, data, blob, #, mailto, //, Board-Link)? */
+/** Does the value refer to a local file (no http, data, blob, #, mailto, //, board link)? */
 export function isLocalRef(ref: string): boolean {
   const r = ref.trim()
   if (!r || r.startsWith('#') || r.startsWith('//')) return false
@@ -56,7 +56,7 @@ function toPath(ref: string, base: string | null): string | null {
   try {
     r = decodeURIComponent(r)
   } catch {
-    /* so lassen */
+    /* leave as is */
   }
   if (r === '~' || r.startsWith('~/')) return resolve(homedir(), r.slice(2))
   if (isAbsolute(r)) return resolve(r)
@@ -97,7 +97,7 @@ export function inlineLocalAssets(html: string, root: string | null): InlineResu
   const miss = (ref: string) => {
     if (!missing.includes(ref)) missing.push(ref)
   }
-  // url(...) in CSS: relativ zur CSS-Datei bzw. zum Arbeitsordner
+  // url(...) in CSS: relative to the CSS file or the work folder
   const cssUrls = (css: string, base: string | null): string =>
     css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (all, _q, ref: string) => {
       if (!isLocalRef(ref)) return all
@@ -135,7 +135,7 @@ export function inlineLocalAssets(html: string, root: string | null): InlineResu
     }
     return `<script${pre}${post}>\n${f.buf.toString('utf8').replace(/<\/script/gi, '<\\/script')}\n</script>`
   })
-  // src/poster auf img, source, video, audio, input; xlink:href/href auf SVG-<image>/<use> nur bei Dateien mit Bild-Endung
+  // src/poster on img, source, video, audio, input; xlink:href/href on SVG <image>/<use> only for files with an image extension
   out = out.replace(/<(img|source|video|audio|input|image)\b[^>]*>/gi, (tag) =>
     tag.replace(/\b(src|poster|href|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (attr, name: string, a, b) => {
       const ref = a ?? b ?? ''
@@ -148,7 +148,7 @@ export function inlineLocalAssets(html: string, root: string | null): InlineResu
       return `${name}="${d}"`
     })
   )
-  // <style>…</style> und style="…" mit url()
+  // <style>…</style> and style="…" with url()
   out = out.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (all, open: string, css: string, close: string) =>
     /data-inlined-from/.test(open) ? all : open + cssUrls(css, root) + close
   )
@@ -157,7 +157,7 @@ export function inlineLocalAssets(html: string, root: string | null): InlineResu
   return { html: out, inlined, missing }
 }
 
-/** Hinweis für Verweise, die nicht eingebettet werden konnten */
+/** Notice for references that couldn't be embedded */
 export function missingAssetsMessage(missing: string[], what: string): string {
   const list = missing.slice(0, 8).join(', ') + (missing.length > 8 ? ` (+${missing.length - 8})` : '')
   return (

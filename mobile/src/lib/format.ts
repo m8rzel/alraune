@@ -1,4 +1,4 @@
-// Anzeige-Helfer: Zeiten, Status, Harness-Kürzel.
+// Display helpers: times, status, harness abbreviations.
 import type { HarnessId, ThreadStatus } from '@/api/contract'
 import { t, tn } from '@/i18n'
 
@@ -12,7 +12,7 @@ export const HARNESS_META: Record<HarnessId, { label: string; short: string; col
 
 export const HARNESS_ORDER: HarnessId[] = ['claude-code', 'codex', 'gemini', 'opencode', 'grok']
 
-/** Aufwand-Stufen je Harness wie im Desktop (src/shared/api/phase2.ts, HARNESS_EFFORTS). */
+/** Effort levels per harness as on the desktop (src/shared/api/phase2.ts, HARNESS_EFFORTS). */
 export const HARNESS_EFFORTS: Record<HarnessId, string[]> = {
   'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
   codex: ['low', 'medium', 'high', 'xhigh', 'max'],

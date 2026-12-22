@@ -1,6 +1,6 @@
-// Kommentare im Hauptprozess: „Nur kommentieren“ erlaubt Kommentieren, Antworten und Erledigen, aber kein Speichern;
-// „Nur lesen“ sperrt auch Kommentare. Fremde Kommentare ändert niemand, löschen nur Besitzer/Admin. Löschen hinterlässt
-// einen Löschvermerk für den Abgleich. Mutationsprobe: ohne assertCanComment in addDocComment/addComment → rot.
+// Comments in the main process: "Comment only" allows commenting, replying and resolving, but no saving;
+// "Read only" also blocks comments. Nobody changes others' comments, only owner/admin delete them. Deleting leaves
+// a deletion marker for sync. Mutation probe: without assertCanComment in addDocComment/addComment → red.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,8 +27,8 @@ afterAll(() => {
   setDispatcherForTests()
 })
 
-describe('Kommentare und Rechte je Artefakt', () => {
-  it('Nur kommentieren: kommentieren, antworten, erledigen – nicht speichern; Nur lesen: nichts davon', async () => {
+describe('Comments and per-artifact rights', () => {
+  it('comment only: comment, reply, resolve – do not save; read only: none of it', async () => {
     const doc = createDoc(projectId, 'Vertrag', 'Text\n')
     role = 'commenter'
     expect(() => saveDoc(doc.id, { content: 'Geändert\n' })).toThrow(/nur kommentieren/)
@@ -46,10 +46,10 @@ describe('Kommentare und Rechte je Artefakt', () => {
     role = null
   })
 
-  it('fremde Kommentare: nicht ändern; löschen nur als Besitzer/Admin; Löschvermerk für den Abgleich', async () => {
+  it('foreign comments: do not change; delete only as owner/admin; deletion marker for sync', async () => {
     const doc = createDoc(projectId, 'Fremd', 'Text\n')
     const c = await addDocComment({ docId: doc.id, quote: '', body: 'Von Alice' })
-    // wie aus dem Abgleich: Autor ist ein anderes Konto
+    // as from sync: author is another account
     getRepo().db.prepare('UPDATE hub_doc_comments SET author_account = ?, author_email = ? WHERE id = ?').run('acc_alice', 'alice@example.invalid', c.id)
     getRepo().db.prepare('INSERT INTO sync_pushed (object_id, record_id, hash) VALUES (?, ?, ?)').run('obj_test', `comment:${c.id}`, 'h')
     const seen = listDocComments(doc.id).find((x) => x.id === c.id)!
@@ -61,7 +61,7 @@ describe('Kommentare und Rechte je Artefakt', () => {
     expect(listDocComments(doc.id)).toEqual([])
     expect(getRepo().db.prepare('SELECT doc_key FROM hub_comment_tombstones WHERE id = ?').get(c.id)).toEqual({ doc_key: `doc:${doc.id}` })
     moderator = false
-    // Nie abgeglichener eigener Kommentar: löschen ohne Vermerk (der bliebe bei anderen sonst ewig liegen)
+    // own comment never synced: delete without marker (otherwise it would stay with others forever)
     const mine = await addDocComment({ docId: doc.id, quote: '', body: 'Gleich wieder weg' })
     deleteDocComment(mine.id)
     expect(getRepo().db.prepare('SELECT 1 FROM hub_comment_tombstones WHERE id = ?').get(mine.id)).toBeUndefined()

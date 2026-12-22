@@ -7,10 +7,10 @@ import { run } from '../lib/api'
 import { cx } from '../lib/format'
 import { useStore } from '../lib/store'
 
-/** Angefangene Freitexte je Entscheidung: überleben das Aushängen der Karte in virtualisierten Listen. */
+/** Started free texts per decision: survive unmounting the card in virtualized lists. */
 const drafts = new Map<string, string | null>()
 
-/** Entscheidungs-Karte mit Optionen als Knöpfe; Empfehlung ist markiert. */
+/** Decision card with options as buttons; the recommendation is marked. */
 export function DecisionCard({ decision, compact, onAnswered }: { decision: Decision; compact?: boolean; onAnswered?: () => void }) {
   const [sending, setSending] = useState<string | null>(null)
   const [free, setFreeState] = useState<string | null>(() => drafts.get(decision.id) ?? null)
@@ -21,7 +21,7 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
   }
   const open = decision.status === 'open'
   const s = useStore()
-  // Rechte-Anfrage aus der Heikel-Liste: Hinweis, wo sich der Eintrag abschalten lässt
+  // Permission request from the sensitive list: hint where the entry can be switched off
   const sensitive = decision.kind === 'permission' ? SENSITIVE_ITEMS.find((x) => x.id === decision.meta?.sensitive) : undefined
   const answer = async (a: string) => {
     setSending(a)

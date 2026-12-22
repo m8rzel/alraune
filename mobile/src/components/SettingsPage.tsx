@@ -1,5 +1,5 @@
-// Bausteine der Einstellungs-Unterseiten: Seite mit Zurück-Kopf, Mac-Umschalter, Lade-/Fehler-/Leerzustand,
-// Zeile mit mehrzeiliger Beschreibung und Zeitangaben „in …“.
+// Building blocks of the settings subpages: page with a back header, Mac switcher, loading/error/empty state,
+// row with a multi-line description and time values "in …".
 import { useState, type ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
@@ -21,7 +21,7 @@ export function SettingsPage({ title, subtitle, children }: { title: string; sub
   )
 }
 
-/** Daten eines gewählten Macs; ohne Wahl der erste erreichbare. */
+/** Data of a chosen Mac; without a choice the first reachable one. */
 export function useSelectedMacData<T>(key: string, load: (tp: Transport) => Promise<T>, invalidate: (e: MacEvent) => boolean = () => false) {
   const { conns } = useRemote()
   const [chosen, setChosen] = useState<string | undefined>()
@@ -30,7 +30,7 @@ export function useSelectedMacData<T>(key: string, load: (tp: Transport) => Prom
   return { ...data, conns, macId: active?.mac.id, setMacId: setChosen }
 }
 
-/** Schalter, die am Mac schreiben: zeigt den neuen Wert sofort, schreibt über useAction und lädt danach neu. */
+/** Switches that write on the Mac: shows the new value at once, writes via useAction and reloads afterwards. */
 export function useRemoteToggles(reload: () => Promise<unknown>) {
   const act = useAction()
   const [pending, setPending] = useState<Record<string, boolean>>({})
@@ -48,7 +48,7 @@ export function useRemoteToggles(reload: () => Promise<unknown>) {
   return { value, toggle }
 }
 
-/** Umschalter oben, nur bei mehr als einem Mac. */
+/** Switcher at the top, only with more than one Mac. */
 export function MacSwitch({ conns, value, onChange }: { conns: MacConn[]; value: string | undefined; onChange: (id: string) => void }) {
   const { c } = useTheme()
   if (conns.length < 2) return null
@@ -68,8 +68,8 @@ export function MacSwitch({ conns, value, onChange }: { conns: MacConn[]; value:
 }
 
 /**
- * Lade-, Fehler- und Leerzustand. Liefert null, wenn Daten da sind (dann rendert die Seite selbst).
- * Ein Fehler bei vorhandenen Daten erscheint als Hinweis über der Liste.
+ * Loading, error and empty state. Returns null when data is there (then the page renders itself).
+ * An error with existing data appears as a hint above the list.
  */
 export function DataState({ loading, error, empty, emptyText, hasData, onRetry, offline }: { loading: boolean; error: string | null; empty: boolean; emptyText: string; hasData: boolean; onRetry: () => void; offline?: boolean }) {
   if (!hasData && loading && !error) return <Loading />
@@ -78,7 +78,7 @@ export function DataState({ loading, error, empty, emptyText, hasData, onRetry, 
   return null
 }
 
-/** Zeile mit Titel, Metazeile und mehrzeiliger Beschreibung (Row aus ui.tsx kürzt auf eine Zeile). */
+/** Row with title, meta line and multi-line description (Row from ui.tsx truncates to one line). */
 export function DetailRow({ first, left, title, meta, description, right, tags, onPress, label }: { first?: boolean; left?: ReactNode; title: string; meta?: string | null; description?: string | null; right?: ReactNode; tags?: ReactNode; onPress?: () => void; label?: string }) {
   const { c } = useTheme()
   return (
@@ -111,7 +111,7 @@ export function DetailRow({ first, left, title, meta, description, right, tags, 
   )
 }
 
-/** „in 2 Std. 10 Min.“ bis zu einem Zeitpunkt; null bei fehlendem oder vergangenem Datum. */
+/** "in 2 h 10 min" until a point in time; null for a missing or past date. */
 export function untilText(iso: string | null | undefined): string | null {
   if (!iso) return null
   const ms = new Date(iso).getTime() - Date.now()
@@ -126,7 +126,7 @@ export function untilText(iso: string | null | undefined): string | null {
   return tn(d, 'in {count} day', 'in {count} days')
 }
 
-/** Uhrzeit, bei anderem Tag mit Wochentag: „14:30“ bzw. „Mo. 09:00“. */
+/** Time of day, on another day with the weekday: "14:30" or "Mon 09:00". */
 export function clockText(iso: string): string {
   const d = new Date(iso)
   const time = d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' })

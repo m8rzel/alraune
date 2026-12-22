@@ -1,5 +1,5 @@
-// Anzeige von Anhang-Übertragungen (src/main/sync/files.ts): Zustand in Worten, Prozent, Größen, verständliche Gründe und
-// welche Zeilen/Platzhalter an einer Nachricht stehen. Reine Logik, getestet in tests/transfers-view.test.ts.
+// Display of attachment transfers (src/main/sync/files.ts): state in words, percent, sizes, understandable reasons and
+// which rows/placeholders appear on a message. Pure logic, tested in tests/transfers-view.test.ts.
 import type { MessageAttachment } from './attachments'
 import type { SyncTransfer } from './api/sync'
 import { cleanFileRefs, localFiles, safeFileName } from './synced-files'
@@ -8,18 +8,18 @@ import { localeTag, t as tr } from './i18n'
 export type TransferTone = 'muted' | 'active' | 'ok' | 'danger'
 
 export interface TransferStatus {
-  /** Kurzer Zustand für die Zeile („Lädt hoch · 42 %“) */
+  /** Short state for the row ("Uploading · 42%") */
   label: string
-  /** Erklärung darunter (Grund bei Fehlern), sonst null */
+  /** Explanation below it (reason for errors), otherwise null */
   detail: string | null
   tone: TransferTone
-  /** null = kein Balken (wartet ohne Fortschritt, fertig, Fehler) */
+  /** null = no bar (waiting without progress, done, error) */
   percent: number | null
   canCancel: boolean
   canRetry: boolean
 }
 
-/** Größe in Byte für Menschen: 1000er-Stufen wie auf der Abo-Seite, deutsches Komma */
+/** Size in bytes for humans: steps of 1000 as on the subscription page, German decimal comma */
 export function bytesText(n: number): string {
   const units = ['Byte', 'KB', 'MB', 'GB', 'TB']
   let v = Math.max(0, n)
@@ -32,28 +32,28 @@ export function bytesText(n: number): string {
   return `${num} ${units[i]}`
 }
 
-/** Fortschritt in ganzen Prozent (0–100); leere Datei zählt als fertig, sobald sie fertig ist */
+/** Progress in whole percent (0–100); an empty file counts as done as soon as it is done */
 export function transferPercent(t: Pick<SyncTransfer, 'done' | 'size' | 'state'>): number {
   if (t.state === 'done') return 100
   if (t.size <= 0) return 0
   return Math.max(0, Math.min(100, Math.floor((t.done / t.size) * 100)))
 }
 
-/** Fehlertext aus Hauptprozess oder Server in einen Satz für Nicht-Techniker übersetzen */
+/** Translate an error text from the main process or server into a sentence for non-technical people */
 export function transferReason(error: string | null | undefined): string {
   const e = (error ?? '').trim()
   if (!e) return tr('Unknown error')
-  // gehostet nennt der Server die Stufe („Free erlaubt …“) – dort hilft das Abo; ein eigener Server hat kein Abo, nur ein Kontingent
+  // when hosted, the server names the tier ('Free erlaubt …') – there the subscription helps; an own server has no subscription, only a quota
   if (/erlaubt .*speicher|allows .*storage|upgrade/i.test(e) && !/je datei|dateien bis|per file|files up to/i.test(e)) return tr('No longer fits into the storage of your plan – more space under Settings → Plan.')
   if (/kontingent|speicher.*erschöpft|quota|storage.*exhausted/i.test(e)) return tr('The storage on the server is full – whoever runs the server can raise the quota.')
   if (/nicht erreichbar|not reachable|fetch failed|network|ECONN|ETIMEDOUT|ENOTFOUND|timeout/i.test(e)) return tr('No connection to the server.')
   if (/prüfsumme|entschlüsseln|falsche länge|passt nicht zum verweis|checksum|decrypt|wrong length|does not match the reference/i.test(e)) return tr('The file arrived damaged or changed and was not taken over.')
   if (/fehlt oder hat sich geändert|während des hochladens geändert|missing or has changed|changed while uploading/i.test(e)) return tr('The file was moved, deleted or changed on this device.')
-  // Grenze der Stufe beim gehosteten Dienst („Free erlaubt Dateien bis 100 MB – Upgrade unter Abo“)
+  // Tier limit with the hosted service ('Free erlaubt Dateien bis 100 MB – Upgrade unter Abo')
   const tier = /(?:erlaubt Dateien bis|allows files up to) ([\d.,]+ ?[KMGT]?B)/i.exec(e)
   if (tier) return tr('The file is larger than your plan allows (up to {size} per file). Larger files are available under Settings → Plan.', { size: tier[1] })
   if (/zu groß|too large/i.test(e)) {
-    // eigener Server mit gesetzter Grenze („höchstens 500 MB“) bzw. mehr Teile, als ein Server annimmt („über 40 GB“)
+    // own server with a set limit ('höchstens 500 MB') or more parts than a server accepts ('über 40 GB')
     const n = /(höchstens|über|at most|over) ([\d.,]+ ?[KMGT]?B)/i.exec(e)
     if (!n) return tr('The file is too large to sync.')
     const atMost = /^(höchstens|at most)$/i.test(n[1])
@@ -64,7 +64,7 @@ export function transferReason(error: string | null | undefined): string {
   return e.length > 160 ? `${e.slice(0, 157)}…` : e
 }
 
-/** Zustand einer Übertragung in Worten, mit Ton, Balken und erlaubten Knöpfen */
+/** State of a transfer in words, with tone, bar and allowed buttons */
 export function transferStatus(t: SyncTransfer): TransferStatus {
   const amount = tr('{done} of {total}', { done: bytesText(Math.min(t.done, t.size)), total: bytesText(t.size) })
   switch (t.state) {
@@ -72,7 +72,7 @@ export function transferStatus(t: SyncTransfer): TransferStatus {
       return { label: tr('Waiting'), detail: t.done > 0 ? tr('{amount} – continues at the next sync', { amount }) : tr('Starts at the next sync'), tone: 'muted', percent: t.done > 0 ? transferPercent(t) : null, canCancel: true, canRetry: false }
     case 'running': {
       const pct = transferPercent(t)
-      // alle Teile übertragen: Prüfsumme wird noch gerechnet bzw. der Server schließt ab
+      // all parts transferred: checksum is still being computed or the server is finishing up
       if (pct >= 100) return { label: tr('Verifying'), detail: amount, tone: 'active', percent: 100, canCancel: true, canRetry: false }
       return { label: t.direction === 'up' ? tr('Uploading · {percent}%', { percent: pct }) : tr('Downloading · {percent}%', { percent: pct }), detail: amount, tone: 'active', percent: pct, canCancel: true, canRetry: false }
     }
@@ -87,25 +87,25 @@ export function transferStatus(t: SyncTransfer): TransferStatus {
   }
 }
 
-/** Läuft oder wartet noch etwas? */
+/** Is anything still running or waiting? */
 export const transfersBusy = (list: readonly SyncTransfer[]): boolean => list.some((t) => t.state === 'pending' || t.state === 'running')
 
-/** So lange steht „Hochgeladen“/„Geholt“ noch an der Nachricht */
+/** For this long "Uploaded"/"Downloaded" still shows on the message */
 export const DONE_VISIBLE_MS = 60_000
 
 export interface MessageFileItem {
-  /** Blob-Kennung */
+  /** Blob ID */
   id: string
   name: string
   size: number
-  /** null = Platzhalter: angekündigt, aber noch nicht in Arbeit („wird geholt“) */
+  /** null = placeholder: announced, but not yet in progress ("being fetched") */
   transfer: SyncTransfer | null
 }
 
 /**
- * Was an einer Nachricht zu Anhängen steht: die Kacheln (ohne Pfade des anderen Geräts) und darunter je Datei eine
- * Zeile – laufende/fehlgeschlagene Übertragungen (bei Bildern mit Vorschau nur fehlgeschlagene/abgebrochene) sowie Platzhalter für angekündigte, noch nicht geholte Dateien.
- * rows: Übertragungen dieses Projekts (alle Zustände), now: für „kürzlich fertig“.
+ * What appears about attachments on a message: the tiles (without paths of the other device) and below them one
+ * row per file – running/failed transfers (for images with a preview only failed/cancelled ones) and placeholders for announced files not yet fetched.
+ * rows: transfers of this project (all states), now: for "recently done".
  */
 export function messageFileView(
   meta: unknown,
@@ -120,13 +120,13 @@ export function messageFileView(
   const localIds = new Set(local.map((l) => l.b))
   const recent = (t: SyncTransfer) => t.state !== 'done' || now - Date.parse(t.updatedAt) < DONE_VISIBLE_MS
   const items: MessageFileItem[] = []
-  // Eigene Uploads dieses Geräts
+  // Own uploads of this device
   const ups = mine.filter((r) => r.direction === 'up')
-  // Ein Bild ist schon als Vorschau zu sehen: eine Zeile braucht es nur, wenn etwas nicht geklappt hat (oder abgebrochen ist)
+  // An image is already visible as a preview: it only needs a row if something went wrong (or was cancelled)
   const previews = new Set(attachments.flatMap((a) => (a.kind === 'image' ? [safeFileName(a.path)] : [])))
   const quiet = (t: SyncTransfer) => (t.state === 'done' || t.state === 'running' || t.state === 'pending') && previews.has(t.name)
   for (const t of ups) if (recent(t) && !quiet(t)) items.push({ id: t.id, name: t.name, size: t.size, transfer: t })
-  // Von anderswo: Verweise ohne eigenen Upload. Die Pfade im Text gehören dann zum anderen Gerät – nicht als Kachel zeigen.
+  // From elsewhere: references without an own upload. The paths in the text then belong to the other device – do not show them as tiles.
   const upIds = new Set(ups.map((r) => r.id))
   const foreign = refs.length > 0 && !refs.some((r) => upIds.has(r.b))
   if (!foreign) return { attachments, items }

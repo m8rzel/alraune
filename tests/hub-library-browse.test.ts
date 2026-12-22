@@ -1,4 +1,4 @@
-// Bibliothek Block 5: Liste mit Auszug/Thread, Volltextsuche, Vorschaubild-Cache, Umbenennen, Löschen (nur eigener Ordner), Export, Zwischenablage.
+// Library block 5: list with excerpt/thread, full-text search, thumbnail cache, rename, delete (own folder only), export, clipboard.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,7 +27,7 @@ let threadId: string
 let files: string
 let projectDir: string
 
-// 1×1-PNG
+// 1×1 PNG
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 beforeAll(() => {
@@ -38,8 +38,8 @@ beforeAll(() => {
   files = mkdtempSync(join(tmpdir(), 'leitstand-lib5-files-'))
 })
 
-describe('Bibliothek: Liste und Suche', () => {
-  it('liefert Projektname, Thread-Harness, Dateiname und Textauszug', () => {
+describe('Library: list and search', () => {
+  it('returns project name, thread harness, file name and text excerpt', () => {
     publishArtifact({ projectId, threadId }, { title: 'Plan', markdown: '# Plan\n\nMeilenstein Kaffeemaschine kaufen' })
     const items = listLibraryItems()
     const plan = items.find((i) => i.title === 'Plan')!
@@ -51,16 +51,16 @@ describe('Bibliothek: Liste und Suche', () => {
     expect(plan.missing).toBe(false)
   })
 
-  it('findet Text in HTML ohne Skripte und Tags, mit Ausschnitt', () => {
+  it('finds text in HTML without scripts and tags, with excerpt', () => {
     publishArtifact({ projectId, threadId: null }, { title: 'Seite', html: '<html><script>var geheimwort=1</script><body><h1>Willkommen</h1><p>Hier steht das Zauberwort Rhabarber.</p></body></html>' })
     const hits = searchLibraryText('rhabarber')
     expect(hits).toHaveLength(1)
     expect(hits[0].snippet).toContain('Zauberwort Rhabarber')
     expect(searchLibraryText('geheimwort')).toHaveLength(0)
-    expect(searchLibraryText('k')).toHaveLength(0) // zu kurz
+    expect(searchLibraryText('k')).toHaveLength(0) // too short
   })
 
-  it('htmlToText und snippetAround', () => {
+  it('htmlToText and snippetAround', () => {
     expect(htmlToText('<style>a{}</style><b>A&amp;B</b>  <i>c</i>')).toBe('A&B c')
     const long = 'x'.repeat(200) + ' Treffer ' + 'y'.repeat(200)
     const s = snippetAround(long, long.indexOf('Treffer'), 7)
@@ -70,8 +70,8 @@ describe('Bibliothek: Liste und Suche', () => {
   })
 })
 
-describe('Bibliothek: Vorschaubild', () => {
-  it('verkleinert Bilder einmal und nimmt danach den Cache', () => {
+describe('Library: thumbnail', () => {
+  it('shrinks images once and uses the cache afterwards', () => {
     const f = join(files, 'bild.png')
     writeFileSync(f, PNG)
     const a = importFile({ projectId, filePath: f })
@@ -89,20 +89,20 @@ describe('Bibliothek: Vorschaubild', () => {
     setImageThumbnailer(null)
   })
 
-  it('liefert für Nicht-Bilder kein Vorschaubild', () => {
+  it('returns no thumbnail for non-images', () => {
     const md = listLibraryItems().find((i) => i.title === 'Plan')!
     expect(artifactThumbnail(md.id)).toBeNull()
   })
 })
 
-describe('Bibliothek: Aktionen', () => {
-  it('benennt um und lehnt leere Titel ab', () => {
+describe('Library: actions', () => {
+  it('renames and rejects empty titles', () => {
     const a = listLibraryItems().find((i) => i.title === 'Seite')!
     expect(renameArtifact(a.id, '  Neue   Seite ').title).toBe('Neue Seite')
     expect(() => renameArtifact(a.id, '   ')).toThrow(/leer/)
   })
 
-  it('exportiert die Markdown-Quelle und kopiert Text/Link in die Zwischenablage-Nutzlast', () => {
+  it('exports the Markdown source and copies text/link into the clipboard payload', () => {
     const plan = listLibraryItems().find((i) => i.title === 'Plan')!
     expect(exportFileName(plan.id)).toBe('Plan.md')
     const dest = join(files, 'export.md')
@@ -115,7 +115,7 @@ describe('Bibliothek: Aktionen', () => {
     expect(clipboardPayload(img.id).kind).toBe('image')
   })
 
-  it('löscht DB-Eintrag, alle Versionen und den eigenen Ordner – Projektdateien bleiben', () => {
+  it('deletes DB entry, all versions and its own folder – project files stay', () => {
     const src = join(projectDir, 'entwurf.html')
     writeFileSync(src, '<h1>v1</h1>')
     const a = importFile({ projectId, filePath: src })
@@ -130,13 +130,13 @@ describe('Bibliothek: Aktionen', () => {
     expect(existsSync(own)).toBe(false)
     expect(getRepo().getArtifact(a.id)).toBeNull()
     expect(getRepo().db.prepare('SELECT COUNT(*) AS n FROM hub_artifact_versions WHERE artifact_id = ?').get(a.id)).toEqual({ n: 0 })
-    // Die Quelldateien im Projekt sind unberührt
+    // The source files in the project are untouched
     expect(readFileSync(src, 'utf8')).toBe('<h1>v1</h1>')
     expect(readFileSync(v2, 'utf8')).toBe('<h1>v2</h1>')
   })
 
-  it('löscht keine Dateien außerhalb des eigenen Ordners, meldet sie nur', () => {
-    // Altbestand: Pfad zeigt auf einen fremden Ordner im Datenordner
+  it('deletes no files outside its own folder, only reports them', () => {
+    // Legacy data: path points to a foreign folder in the data folder
     const foreignDir = join(getCtx().dataDir, 'artifacts', projectId, 'fremd')
     mkdirSync(foreignDir, { recursive: true })
     writeFileSync(join(foreignDir, 'index.html'), 'x')
@@ -148,7 +148,7 @@ describe('Bibliothek: Aktionen', () => {
     expect(getRepo().getArtifact(a.id)).toBeNull()
   })
 
-  it('löscht Links ohne Dateizugriff und entfernt gecachte Vorschaubilder', () => {
+  it('deletes links without file access and removes cached thumbnails', () => {
     const img = listLibraryItems().find((i) => i.kind === 'image')!
     expect(existsSync(thumbnailCachePath(img.id, 1))).toBe(true)
     deleteArtifact(img.id)
@@ -157,7 +157,7 @@ describe('Bibliothek: Aktionen', () => {
     expect(deleteArtifact(link.id)).toEqual({ removedFiles: false, keptPaths: [] })
   })
 
-  it('ownArtifactDir lehnt Pfadteile in IDs ab', () => {
+  it('ownArtifactDir rejects path segments in IDs', () => {
     expect(ownArtifactDir({ id: '../x', projectId })).toBeNull()
     expect(ownArtifactDir({ id: 'art_1', projectId: '..' })).toBeNull()
   })

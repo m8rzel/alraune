@@ -1,13 +1,13 @@
-// Kopplung eines neuen Geräts: Das neue Gerät zeigt einen QR-Code bzw. Kopplungs-Text mit einem Einmal-Schlüssel
-// (X25519) und einer Festlegung commit = H(pairingId, pub, nonceN). Das alte Gerät schickt danach über den Server
-// seine Zufallszahl nonceO, erst dann deckt das neue Gerät nonceN auf. Den sechsstelligen Code bilden beide aus
-// (Angebot, nonceN, nonceO): Wer das Angebot austauscht, kann ihn nicht mehr passend rechnen, weil er sich festlegen
-// muss, bevor er nonceO kennt (Commit, dann Aufdecken – wie Bluetooth „Numeric Comparison“). Danach verschließt das
-// alte Gerät den Personen-Schlüssel plus eine neue Anmeldung am Einmal-Schlüssel; der Server reicht nur Verschlossenes durch.
+// Pairing a new device: the new device shows a QR code or pairing text with a one-time key
+// (X25519) and a commitment commit = H(pairingId, pub, nonceN). The old device then sends its random number nonceO
+// via the server; only then does the new device reveal nonceN. Both form the six-digit code from
+// (offer, nonceN, nonceO): whoever swaps the offer can no longer compute a matching code, because they have to commit
+// before knowing nonceO (commit, then reveal – like Bluetooth "Numeric Comparison"). Then the old device seals
+// the person key plus a new sign-in to the one-time key; the server only relays sealed data.
 import { b64, fromUtf8, sodium, unb64, utf8 } from './sodium'
 
 export const PAIRING_PREFIX = 'alraune-pair:'
-/** Gültigkeit eines Angebots auf dem Server */
+/** Validity of an offer on the server */
 export const PAIRING_TTL_MS = 10 * 60_000
 
 export interface PairingOffer {
@@ -15,14 +15,14 @@ export interface PairingOffer {
   server: string
   pairingId: string
   pub: string
-  /** H(pairingId, pub, nonceN) – nonceN deckt das neue Gerät erst nach der Zufallszahl des alten Geräts auf */
+  /** H(pairingId, pub, nonceN) – the new device reveals nonceN only after the old device's random number */
   commit: string
 }
 
 export interface PairingSecret {
   publicKey: Uint8Array
   secretKey: Uint8Array
-  /** nonceN, 32 Byte */
+  /** nonceN, 32 bytes */
   nonce: Uint8Array
 }
 
@@ -49,7 +49,7 @@ export async function startPairing(server: string): Promise<{ offer: PairingOffe
   return { offer, secret: { publicKey: k.publicKey, secretKey: k.privateKey, nonce }, text: encodeOffer(offer) }
 }
 
-/** Zufallszahl des alten Geräts (als base64url für den Server) */
+/** Random number of the old device (as base64url for the server) */
 export async function pairingNonce(): Promise<string> {
   return b64((await sodium()).randombytes_buf(32))
 }
@@ -73,14 +73,14 @@ export function decodeOffer(text: string): PairingOffer {
   return o
 }
 
-/** Altes Gerät: passt das aufgedeckte nonceN zur Festlegung im Angebot? */
+/** Old device: does the revealed nonceN match the commitment in the offer? */
 export async function verifyReveal(o: PairingOffer, nonceN: string): Promise<boolean> {
   if (!B64_32.test(nonceN)) return false
   const s = await sodium()
   return s.memcmp(unb64(await commitOf(o.pairingId, o.pub, unb64(nonceN))), unb64(o.commit))
 }
 
-/** Sechsstelliger Vergleichscode; erst berechenbar, wenn beide Zufallszahlen vorliegen */
+/** Six-digit comparison code; computable only once both random numbers are present */
 export async function pairingCode(o: PairingOffer, nonceN: string, nonceO: string): Promise<string> {
   if (!B64_32.test(nonceN) || !B64_32.test(nonceO)) throw new Error('Kopplung unvollständig')
   const s = await sodium()

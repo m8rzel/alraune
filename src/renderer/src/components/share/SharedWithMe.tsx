@@ -1,6 +1,6 @@
-// „Mit mir geteilt“ (eigene Ansicht, Eintrag in der Seitenleiste): Projekte anderer Personen mit Absender und Stand des
-// Sicherheitscodes, dazu Organisationen und Projekte, deren Schlüssel noch fehlt („Wartet, bis … bestätigt“).
-// Erscheint nur mit eingerichtetem Speicherort/Schlüssel.
+// "Shared with me" (own view, entry in the sidebar): other people's projects with sender and state of the
+// safety codes, plus organizations and projects whose key is still missing ("Waiting for … to confirm").
+// Only appears with storage/key set up.
 import { useState } from 'react'
 import { Building2, Clock, FileText, MessageSquare, Shapes } from 'lucide-react'
 import type { PieceKind } from '@shared/api/share'
@@ -54,7 +54,7 @@ function WaitingLine({ text }: { text: string }) {
   )
 }
 
-/** Organisation beigetreten, Schlüssel fehlt noch: Name ist bis dahin verschlossen */
+/** Joined an organization, key still missing: the name is locked until then */
 function PendingOrgRow({ o }: { o: PendingOrg }) {
   const [open, setOpen] = useState(false)
   return (
@@ -96,9 +96,9 @@ function SharedRow({ it, orgName, onChanged }: { it: SharedItem; orgName: string
   const s = useStore()
   const call = useShareAct()
   const local = s.projects.find((p) => p.id === it.projectId)
-  // Einzeln geteiltes Stück: öffnet das Stück selbst (Artefakt, Doc, Chat), nicht ein Projekt
+  // Individually shared piece: opens the piece itself (artifact, doc, chat), not a project
   const piece = it.piece ? s.pieces.find((x) => x.projectId === it.projectId) : null
-  // share.verify braucht die Konto-Kennung; die steht in der Mitgliederliste des Projekts
+  // share.verify needs the account ID; it is in the project's member list
   const verifySender = async (x: SharedItem) => {
     const share = await call('share.get', x.projectId)
     const sender = share?.members.find((m) => m.email.toLowerCase() === x.from?.email.toLowerCase())
@@ -128,7 +128,7 @@ function SharedRow({ it, orgName, onChanged }: { it: SharedItem; orgName: string
           </span>
         </span>
       </button>
-      {/* Breite begrenzt: aufgeklappter Sicherheitscode bricht um, statt den Projektnamen wegzudrücken */}
+      {/* Width limited: an expanded safety code wraps instead of pushing the project name away */}
       <span className="flex min-w-0 flex-none flex-col items-start gap-1.5 pl-[32px] @[520px]:max-w-[340px] @[520px]:pt-1 @[520px]:pl-0">
         {it.waiting && <WaitingLine text={waitingText(it.waiting)} />}
         {it.from?.email ? (

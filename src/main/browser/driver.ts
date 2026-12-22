@@ -1,5 +1,5 @@
-// Vertrag zwischen Browser-Logik (service.ts, ohne Electron) und dem echten Fenster (window.ts, Electron).
-// Der echte Treiber wird in registerBrowserIpc() gesetzt; Tests setzen einen Ersatz.
+// Contract between the browser logic (service.ts, without Electron) and the real window (window.ts, Electron).
+// The real driver is set in registerBrowserIpc(); tests set a substitute.
 
 export interface PageState {
   url: string
@@ -7,55 +7,55 @@ export interface PageState {
 }
 
 export interface CaptureResult {
-  /** PNG, verkleinert, base64 (ohne data:-Präfix). */
+  /** PNG, downscaled, base64 (without data: prefix). */
   pngBase64: string
-  /** Kleines JPEG als data:-URL für die Aktivitätskarte. */
+  /** Small JPEG as a data: URL for the activity card. */
   thumbnailDataUrl: string
   width: number
   height: number
 }
 
 export interface WindowOptions {
-  /** Fensterschlüssel: Thread-ID oder project:<id>. */
+  /** Window key: thread ID or project:<id>. */
   key: string
   projectId: string
   title: string
-  /** Darf die Hauptseite zu dieser Adresse navigieren? (Synchron, für will-navigate/will-redirect.) */
+  /** May the main page navigate to this address? (Synchronous, for will-navigate/will-redirect.) */
   isUrlAllowed(url: string): boolean
   /**
-   * Darf diese Unterressource/Anfrage (Bild, Skript, fetch, XHR, WebSocket, Unterrahmen …) geladen werden?
-   * Synchron, für session.webRequest.onBeforeRequest. Fehlt die Funktion, wird nichts zusätzlich geblockt.
+   * May this subresource/request (image, script, fetch, XHR, WebSocket, subframe …) be loaded?
+   * Synchronous, for session.webRequest.onBeforeRequest. If the function is missing, nothing extra is blocked.
    */
   isRequestAllowed?(url: string): boolean
-  /** Steht das Projekt gerade auf „Netzwerk: ablehnen“? (Für die WebRTC-Richtlinie des Fensters.) */
+  /** Is the project currently set to "Network: deny"? (For the window's WebRTC policy.) */
   isNetworkDenied?(): boolean
-  /** Fenster wurde geschlossen (vom Nutzer oder per close). */
+  /** Window was closed (by the user or via close). */
   onClosed(): void
 }
 
 export interface BrowserDriver {
-  /** Öffnet das Fenster, falls nötig, und lädt die Adresse. Wirft bei Zeitüberschreitung/Fehler. */
+  /** Opens the window if needed and loads the address. Throws on timeout/error. */
   open(opts: WindowOptions, url: string, timeoutMs: number): Promise<PageState>
   has(key: string): boolean
   state(key: string): PageState | null
-  /** Führt ein Skript in der isolierten Welt der Hauptseite aus. */
+  /** Runs a script in the isolated world of the main page. */
   evaluate<T>(key: string, script: string, timeoutMs: number): Promise<T>
-  /** Tippt Text ins fokussierte Element (echte Eingabe-Events). */
+  /** Types text into the focused element (real input events). */
   insertText(key: string, text: string): Promise<void>
   pressEnter(key: string): Promise<void>
-  /** Wartet kurz, ob eine Navigation beginnt, und dann bis sie fertig ist. */
+  /** Waits briefly for a navigation to begin, and then until it is done. */
   settle(key: string, timeoutMs: number): Promise<PageState>
   goBack(key: string, timeoutMs: number): Promise<PageState | null>
   capture(key: string): Promise<CaptureResult>
-  /** Letzte blockierte Navigation (Website ohne Erlaubnis), danach zurückgesetzt. */
+  /** Last blocked navigation (website without permission), reset afterwards. */
   takeBlocked(key: string): string | null
   focus(key: string): boolean
   close(key: string): void
-  /** Welcher Browser das Fenster zeigt (nur der Router weiß es). */
+  /** Which browser shows the window (only the router knows). */
   engineOf?(key: string): string | null
-  /** Fenster-ID im Chrome (gleich der windowId der Erweiterungs-API); null beim eingebauten Browser. */
+  /** Window ID in Chrome (same as the extension API's windowId); null for the built-in browser. */
   windowIdOf?(key: string): Promise<number | null>
-  /** Tab-Modus: Kennung des Tabs für die Tab-Gruppe der Erweiterung; null = eigenes Fenster bzw. eingebauter Browser. */
+  /** Tab mode: ID of the tab for the extension's tab group; null = own window or built-in browser. */
   tabMarkerOf?(key: string): string | null
 }
 

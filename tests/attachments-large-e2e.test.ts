@@ -1,11 +1,11 @@
-// Große Anhänge ohne feste Grenze der App, gegen den echten Server-Prozess (server/dist/server.js; SQLite, mit
-// ALRAUNE_TEST_PG zusätzlich Postgres) und gegen „Nur Speicher“ über einen Ordner.
-// Immer: ein Anhang über der früheren Grenze (40 MB > 30 MB) geht zum zweiten Gerät und kommt mit gleicher Prüfsumme an;
-// gehostet lehnt die Free-Stufe eine Datei über 100 MB ab und die App zeigt das verständlich mit dem Weg zum Abo.
-// Nur mit ALRAUNE_TEST_HUGE=1: eine Datei deutlich über 100 MB (Standard 250 MB, ALRAUNE_TEST_HUGE_MB) hin und zurück,
-// dabei wird die Speicherspitze (RSS) des Testprozesses gemessen – sie darf nicht mit der Dateigröße wachsen.
-// Messwerte: ALRAUNE_TEST_HUGE_OUT (JSON-Datei, wird ergänzt), sonst nur im Log. Große Dateien entstehen als Strom
-// (nie ganz im Speicher) im Temp-Ordner (TMPDIR) und werden danach gelöscht.
+// Large attachments without a fixed app limit, against the real server process (server/dist/server.js; SQLite, with
+// ALRAUNE_TEST_PG additionally Postgres) and against "Storage only" via a folder.
+// Always: an attachment above the former limit (40 MB > 30 MB) goes to the second device and arrives with the same checksum;
+// hosted, the Free tier rejects a file over 100 MB and the app shows this understandably with the way to a subscription.
+// Only with ALRAUNE_TEST_HUGE=1: a file well over 100 MB (default 250 MB, ALRAUNE_TEST_HUGE_MB) there and back,
+// measuring the memory peak (RSS) of the test process – it must not grow with the file size.
+// Measurements: ALRAUNE_TEST_HUGE_OUT (JSON file, appended to), otherwise only in the log. Large files are created as a stream
+// (never entirely in memory) in the temp folder (TMPDIR) and deleted afterwards.
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync, writeSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
@@ -25,7 +25,7 @@ const HUGE_MB = Number(process.env.ALRAUNE_TEST_HUGE_MB || 250)
 const OUT = process.env.ALRAUNE_TEST_HUGE_OUT || ''
 const MB = 1024 * 1024
 const DBS: ('sqlite' | 'postgres')[] = PG_URL ? ['sqlite', 'postgres'] : ['sqlite']
-/** nach der Übertragung (und GC) darf so gut wie nichts im JS-Speicher bleiben */
+/** after the transfer (and GC) next to nothing may remain in JS memory */
 const RETAINED_MAX_MB = 64
 const mb = (n: number): number => Math.round((n / MB) * 10) / 10
 
@@ -35,7 +35,7 @@ async function sha256File(path: string): Promise<string> {
   return h.digest('hex')
 }
 
-/** Zufallsdatei als Strom schreiben (4 MB je Schritt) – liefert die Prüfsumme */
+/** write a random file as a stream (4 MB per step) – returns the checksum */
 function writeRandom(path: string, bytes: number): string {
   const h = createHash('sha256')
   const fd = openSync(path, 'w')
@@ -51,18 +51,18 @@ function writeRandom(path: string, bytes: number): string {
   return h.digest('hex')
 }
 
-/** Ablageort einer Anhang-Kopie (wie attachments.import) */
+/** storage location of an attachment copy (like attachments.import) */
 function attachDir(d: Device, projectId: string): string {
   const dir = join(d.dataDir, 'attachments', projectId, '2026-12', randomBytes(6).toString('hex'))
   mkdirSync(dir, { recursive: true })
   return dir
 }
 
-/** GC von Hand (für einen ruhigen Ausgangswert vor der Messung; im Test-Worker sonst nicht freigegeben) */
+/** GC by hand (for a calm baseline before measuring; otherwise not exposed in the test worker) */
 setFlagsFromString('--expose-gc')
 const gc = runInNewContext('gc') as () => void
 
-/** Speicherspitze (RSS) dieses Prozesses während fn, dazu der Stand davor (nach GC, ohne Reste vom Erzeugen der Datei) */
+/** memory peak (RSS) of this process during fn, plus the level before (after GC, without leftovers from creating the file) */
 async function measure<T>(fn: () => Promise<T>): Promise<{ result: T; ms: number; rssBeforeMb: number; rssPeakMb: number; afterGc: Record<string, number> }> {
   gc()
   await new Promise((r) => setTimeout(r, 200))
@@ -83,9 +83,9 @@ async function measure<T>(fn: () => Promise<T>): Promise<{ result: T; ms: number
 }
 
 /**
- * Teil für Teil statt ganzer Datei: Wer die Datei ganz liest, wächst um mindestens die Dateigröße (Klartext, beim Hochladen
- * dazu das Chiffrat). Die Spitze bleibt darunter; was sie trotzdem steigen lässt, ist Müll aus den 4-MB-Teilen, bis der GC
- * läuft – nach dem GC ist im JS-Speicher (Heap, ArrayBuffer) nichts mehr übrig.
+ * Part by part instead of the whole file: whoever reads the whole file grows by at least the file size (plaintext, when uploading
+ * also the ciphertext). The peak stays below that; what still makes it rise is garbage from the 4 MB parts until the GC
+ * runs – after the GC nothing is left in JS memory (heap, ArrayBuffer).
  */
 function expectStreamed(...runs: { rssBeforeMb: number; rssPeakMb: number; afterGc: Record<string, number> }[]): void {
   for (const r of runs) {
@@ -114,7 +114,7 @@ async function syncAll(...es: SyncEngine[]): Promise<void> {
     }
 }
 
-/** Projekt mit einer Nachricht samt Anhang auf Gerät A; liefert Nachricht und Prüfsumme */
+/** project with a message including attachment on device A; returns message and checksum */
 function projectWithFile(A: Device, root: string, name: string, write: (path: string) => string): { projectId: string; messageId: string; sha: string; path: string } {
   const p = A.repo.createProject({ name: 'Große Dateien', path: join(root, `projekt-${randomBytes(3).toString('hex')}`) })
   const t = A.repo.createThread({ projectId: p.id, title: 'Faden', harness: 'claude-code' })
@@ -124,10 +124,10 @@ function projectWithFile(A: Device, root: string, name: string, write: (path: st
   return { projectId: p.id, messageId: m.id, sha, path }
 }
 
-describe.skipIf(!existsSync(SERVER)).each(DBS)('Große Anhänge über den Sync-Server (%s)', (db) => {
+describe.skipIf(!existsSync(SERVER)).each(DBS)('Large attachments via the sync server (%s)', (db) => {
   const root = tempRoot()
-  // Standard-Einstellungen des Selbstbetriebs: keine BLOB_MAX_BYTES, Kontingent je Konto wie ausgeliefert (QUOTA_BYTES 1 GiB) –
-  // nur für Läufe, die zusammen darüber liegen, ist das Kontingent aus (eigene Grenze, nicht die Größe je Datei)
+  // default settings of self-hosting: no BLOB_MAX_BYTES, quota per account as shipped (QUOTA_BYTES 1 GiB) –
+  // only for runs that together exceed it is the quota off (own limit, not the size per file)
   const server = new TestServer(root, db, HUGE && HUGE_MB > 900 ? { QUOTA_BYTES: '0' } : {})
   const engines: SyncEngine[] = []
   let A: Device
@@ -154,21 +154,21 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Große Anhänge über den Sync-S
     rmSync(root, { recursive: true, force: true })
   })
 
-  it('Anhang über 30 MB wird angenommen und abgeglichen (gleiche Prüfsumme)', { timeout: 120_000 }, async () => {
+  it('attachment over 30 MB is accepted and synced (same checksum)', { timeout: 120_000 }, async () => {
     const f = projectWithFile(A, root, 'aufnahme.mov', (p) => writeRandom(p, 40 * MB))
     await a.setProject(f.projectId, true)
     expect(a.status().error).toBeNull()
     const refs = metaOf(A, f.messageId).files as { s: number; h: string }[]
     expect(refs).toHaveLength(1)
     expect(refs[0]).toMatchObject({ s: 40 * MB, h: f.sha })
-    expect(a.transfers()).toEqual([]) // nichts übersprungen oder fehlgeschlagen
+    expect(a.transfers()).toEqual([]) // nothing skipped or failed
     await syncAll(b)
     const got = localOf(B, f.messageId)
     expect(got).toHaveLength(1)
     expect(await sha256File(got[0].path)).toBe(f.sha)
   })
 
-  it.skipIf(!HUGE)(`${HUGE_MB} MB hin und zurück, Speicher bleibt im Rahmen`, { timeout: 20 * 60_000 }, async () => {
+  it.skipIf(!HUGE)(`${HUGE_MB} MB there and back, memory stays within bounds`, { timeout: 20 * 60_000 }, async () => {
     const bytes = HUGE_MB * MB
     const f = projectWithFile(A, root, 'riesig.bin', (p) => writeRandom(p, bytes))
     const up = await measure(() => a.setProject(f.projectId, true))
@@ -187,8 +187,8 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Große Anhänge über den Sync-S
 })
 
 /**
- * Kleiner SMTP-Empfänger nur für diesen Test: Gehostet schreibt der Server Anmeldecodes nie ins Log (MAIL_MODE=log ist
- * gesperrt), also kommen sie per Mail – hier an 127.0.0.1, nichts geht nach draußen.
+ * Small SMTP receiver just for this test: when hosted, the server never writes sign-in codes to the log (MAIL_MODE=log is
+ * blocked), so they come by mail – here to 127.0.0.1, nothing goes outside.
  */
 async function smtpSink(): Promise<{ url: string; codeFor(email: string): Promise<string>; close(): void }> {
   const mails: string[] = []
@@ -236,7 +236,7 @@ async function smtpSink(): Promise<{ url: string; codeFor(email: string): Promis
   }
 }
 
-describe.skipIf(!existsSync(SERVER))('Größengrenze der Free-Stufe (gehostet)', () => {
+describe.skipIf(!existsSync(SERVER))('Size limit of the Free tier (hosted)', () => {
   const root = tempRoot()
   let server: TestServer
   let smtp: Awaited<ReturnType<typeof smtpSink>>
@@ -257,7 +257,7 @@ describe.skipIf(!existsSync(SERVER))('Größengrenze der Free-Stufe (gehostet)',
     rmSync(root, { recursive: true, force: true })
   })
 
-  it('Free lehnt eine Datei über 100 MB ab; die App sagt es ohne Fachwörter und zeigt den Weg zum Abo', { timeout: 120_000 }, async () => {
+  it('Free rejects a file over 100 MB; the app says so without jargon and shows the way to a subscription', { timeout: 120_000 }, async () => {
     const A = makeDevice(root, 'free-a')
     a = engineFor(A)
     await a.setStorage({ mode: 'server', url: server.url })
@@ -267,7 +267,7 @@ describe.skipIf(!existsSync(SERVER))('Größengrenze der Free-Stufe (gehostet)',
     await a.confirmKey({ 0: words[0], 5: words[5], 9: words[9] })
     expect(a.status().phase).toBe('ready')
     a.stop()
-    // 101 MB als dünn belegte Datei (nur Nullen, kaum Platz auf der Platte); der Server lehnt schon die Ankündigung ab
+    // 101 MB as a sparse file (only zeros, hardly any space on disk); the server already rejects the announcement
     const f = projectWithFile(A, root, 'zu-gross.mov', (p) => {
       writeFileSync(p, '')
       truncateSync(p, 101 * MB)
@@ -279,14 +279,14 @@ describe.skipIf(!existsSync(SERVER))('Größengrenze der Free-Stufe (gehostet)',
     expect(list[0]).toMatchObject({ direction: 'up', state: 'failed', error: 'Free erlaubt Dateien bis 100 MB – Upgrade unter Abo' })
     const st = transferStatus(list[0])
     expect(st.detail).toBe('Die Datei ist größer, als das Abo erlaubt (bis 100 MB je Datei). Größere Dateien gibt es unter Einstellungen → Abo.')
-    expect(metaOf(A, f.messageId).files).toBeUndefined() // kein Verweis auf eine Datei, die es beim Server nicht gibt
-    // nichts davon liegt beim Server
+    expect(metaOf(A, f.messageId).files).toBeUndefined() // no reference to a file the server does not have
+    // none of it is on the server
     const blobs = join(root, 'blobs')
     expect(existsSync(blobs) ? readdirSync(blobs, { recursive: true }).length : 0).toBe(0)
   })
 })
 
-describe.skipIf(!HUGE)('Große Anhänge über „Nur Speicher“ (Ordner)', () => {
+describe.skipIf(!HUGE)('Large attachments via "Storage only" (folder)', () => {
   const root = tempRoot()
   const store = join(root, 'speicher')
   const engines: SyncEngine[] = []
@@ -296,7 +296,7 @@ describe.skipIf(!HUGE)('Große Anhänge über „Nur Speicher“ (Ordner)', () =
     rmSync(root, { recursive: true, force: true })
   })
 
-  it(`${HUGE_MB} MB über den Ordner, Speicher bleibt im Rahmen`, { timeout: 20 * 60_000 }, async () => {
+  it(`${HUGE_MB} MB via the folder, memory stays within bounds`, { timeout: 20 * 60_000 }, async () => {
     setVaultCipher(testVaultCipher)
     mkdirSync(store, { recursive: true })
     const A = makeDevice(root, 'ordner-a')

@@ -1,5 +1,5 @@
-// Migrationen der Funktionsbereiche. Laufen nach den nummerierten Grund-Migrationen (schema.ts),
-// gemerkt in der Tabelle applied_migrations, damit Bereiche unabhängig voneinander wachsen können.
+// Migrations of the feature areas. Run after the numbered base migrations (schema.ts),
+// recorded in the applied_migrations table so that areas can grow independently of each other.
 import { migrations as browser } from './browser'
 import { migrations as hub } from './hub'
 import { migrations as locations } from './locations'

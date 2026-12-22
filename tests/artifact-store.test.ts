@@ -1,5 +1,5 @@
-// Live-Artefakte (Stufe 2): Speicher (Pfade, Regeln je Sammlung, Abfragen, Grenzen), Dateien speichern und Ende zu Ende
-// über das echte Laufzeit-Skript (use("store") mit onSnapshot, use("downloads")).
+// Live artifacts (stage 2): store (paths, rules per collection, queries, limits), saving files and end to end
+// via the real runtime script (use("store") with onSnapshot, use("downloads")).
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,13 +63,13 @@ afterEach(() => {
   setCommentAuthority(null)
 })
 
-describe('Manifest mit Speicher und Dateien', () => {
-  it('nimmt store und downloads, auch ohne mcp', () => {
+describe('Manifest with store and files', () => {
+  it('accepts store and downloads, also without mcp', () => {
     const m = validateManifest({ runtime: 1, capabilities: { store: { rules: { 'a/*/b': { read: 'view', write: 'owner' } } }, downloads: true } })
     expect(m.capabilities).toEqual({ store: { rules: { 'a/*/b': { read: 'view', write: 'owner' } } }, downloads: {} })
     expect(validateManifest({ runtime: 1, capabilities: { store: {} } }).capabilities.store).toEqual({})
   })
-  it('lehnt leere Fähigkeiten, falsche Regel-Schlüssel und Stufen ab', () => {
+  it('rejects empty capabilities, wrong rule keys and levels', () => {
     const bad = [
       { runtime: 1, capabilities: {} },
       { runtime: 1, capabilities: { store: { rules: { 'a/b': { read: 'view', write: 'view' } } } } },
@@ -81,18 +81,18 @@ describe('Manifest mit Speicher und Dateien', () => {
     ]
     for (const m of bad) expect(() => validateManifest(m), JSON.stringify(m)).toThrow(ManifestError)
   })
-  it('runtimeInfo meldet Speicher, Dateien und user.id', () => {
+  it('runtimeInfo reports store, files and user.id', () => {
     expect(runtimeInfo(artifactId, getRepo().getArtifact(artifactId)!.version)).toMatchObject({ servers: [], downloads: true, userId: 'local', store: { rules: { privat: { read: 'owner', write: 'owner' } } } })
   })
 })
 
-describe('Abfragen (rein)', () => {
+describe('Queries (pure)', () => {
   const rows = [
     { id: 'a/1', rec: { data: { n: 3, tags: ['x'], who: { ort: 'Berlin' } }, owner: 'o', by: 'o', at: '1' } },
     { id: 'a/2', rec: { data: { n: 1, tags: ['y'], who: { ort: 'Köln' } }, owner: 'o', by: 'o', at: '1' } },
     { id: 'a/3', rec: { data: { n: 2, tags: ['x', 'y'] }, owner: 'o', by: 'o', at: '1' } }
   ]
-  it('where, orderBy, limit und verschachtelte Felder', () => {
+  it('where, orderBy, limit and nested fields', () => {
     const ids = (q: unknown) => runQuery(rows, checkQuery(q)).map((r) => r.id)
     expect(ids({ orderBy: [['n', 'desc']] })).toEqual(['a/1', 'a/3', 'a/2'])
     expect(ids({ where: [['tags', 'array-contains', 'x']], orderBy: [['n', 'asc']] })).toEqual(['a/3', 'a/1'])
@@ -103,14 +103,14 @@ describe('Abfragen (rein)', () => {
     expect(() => checkQuery({ where: [['n', 'like', 1]] })).toThrow()
     expect(checkQuery({ limit: 10_000 }).limit).toBe(STORE_LIMITS.maxResults)
   })
-  it('Regel-Schlüssel und Teil-Update', () => {
+  it('rule keys and partial update', () => {
     expect(rulePattern('raeume/r1/nachrichten')).toBe('raeume/*/nachrichten')
     expect(mergePatch({ a: 1, b: { c: 1, d: 2 } }, { 'b.c': 5, e: 1 })).toEqual({ a: 1, b: { c: 5, d: 2 }, e: 1 })
   })
 })
 
-describe('Speicher über den Vermittler', () => {
-  it('anlegen, lesen, abfragen, ändern, löschen', async () => {
+describe('Store through the broker', () => {
+  it('create, read, query, change, delete', async () => {
     const a = await ok({ op: 'store.add', collection: 'aufgaben', data: { titel: 'Eins', prio: 2 } })
     expect(a).toMatchObject({ path: `aufgaben/${a.id}`, data: { titel: 'Eins', prio: 2 }, owner: 'local' })
     await ok({ op: 'store.set', path: 'aufgaben/zwei', data: { titel: 'Zwei', prio: 1 } })
@@ -118,14 +118,14 @@ describe('Speicher über den Vermittler', () => {
     expect((await ok({ op: 'store.get', path: 'aufgaben/zwei' })).data).toEqual({ titel: 'Zwei', prio: 1, erledigt: true })
     const list = await ok({ op: 'store.query', collection: 'aufgaben', query: { orderBy: [['prio', 'asc']] } })
     expect(list.map((d: { data: { titel: string } }) => d.data.titel)).toEqual(['Zwei', 'Eins'])
-    // Unter-Sammlungen gehören nicht zur Abfrage der Eltern-Sammlung
+    // sub-collections do not belong to the query of the parent collection
     await ok({ op: 'store.set', path: 'aufgaben/zwei/kommentare/k1', data: { text: 'x' } })
     expect(await ok({ op: 'store.query', collection: 'aufgaben' })).toHaveLength(2)
     expect(await ok({ op: 'store.query', collection: 'aufgaben/zwei/kommentare' })).toHaveLength(1)
     expect(await ok({ op: 'store.delete', path: 'aufgaben/zwei' })).toBe(true)
     expect(await ok({ op: 'store.get', path: 'aufgaben/zwei' })).toBeNull()
   })
-  it('prüft Pfade, Daten und Grenzen', async () => {
+  it('checks paths, data and limits', async () => {
     expect(await call({ op: 'store.set', path: 'aufgaben', data: {} })).toMatchObject({ ok: false, code: 'invalid_request' })
     expect(await call({ op: 'store.set', path: '../x/y', data: {} })).toMatchObject({ ok: false, code: 'invalid_request' })
     expect(await call({ op: 'store.query', collection: 'a/b' })).toMatchObject({ ok: false, code: 'invalid_request' })
@@ -135,19 +135,19 @@ describe('Speicher über den Vermittler', () => {
     for (let i = 0; i <= STORE_LIMITS.writesPerMinute; i++) last = await call({ op: 'store.set', path: 'zaehler/z', data: { i } })
     expect(last).toMatchObject({ ok: false, code: 'rate_limited' })
   })
-  it('Regeln: Nur lesen, admin, owner', async () => {
-    // lokal ohne Konto: admin
+  it('rules: read only, admin, owner', async () => {
+    // locally without account: admin
     await ok({ op: 'store.set', path: 'ankuendigungen/a1', data: { text: 'Hallo' } })
     const scope = (getRepo().db.prepare('SELECT scope FROM artifact_store WHERE artifact_id = ? AND path = ?').get(artifactId, 'ankuendigungen/a1') as { scope: string }).scope
     expect(scope).toBe('storeadmin')
 
-    // Bob legt eine Nachricht an
+    // Bob creates a message
     setCommentAuthority(() => ({ me: 'bob', moderator: false }))
     await ok({ op: 'store.set', path: 'raeume/r1/nachrichten/n1', data: { text: 'von Bob' } })
     await ok({ op: 'store.set', path: 'privat/p1', data: { text: 'nur Bob' } })
     expect(await call({ op: 'store.set', path: 'ankuendigungen/a2', data: {} })).toMatchObject({ ok: false, code: 'forbidden' })
 
-    // Anna darf Bobs Nachricht lesen, nicht ändern oder löschen; Bobs privaten Eintrag sieht sie nicht
+    // Anna may read Bob's message, not change or delete it; she does not see Bob's private entry
     setCommentAuthority(() => ({ me: 'anna', moderator: false }))
     expect((await ok({ op: 'store.get', path: 'raeume/r1/nachrichten/n1' })).owner).toBe('bob')
     expect(await call({ op: 'store.set', path: 'raeume/r1/nachrichten/n1', data: { text: 'überschrieben' } })).toMatchObject({ ok: false, code: 'forbidden' })
@@ -157,22 +157,22 @@ describe('Speicher über den Vermittler', () => {
     expect(await ok({ op: 'store.query', collection: 'privat' })).toEqual([])
     expect(runtimeInfo(artifactId, getRepo().getArtifact(artifactId)!.version)?.userId).toBe('anna')
 
-    // Nur lesen am Artefakt: lesen ja, schreiben nein
+    // read only on the artifact: reading yes, writing no
     setArtifactGuard(() => 'viewer')
     expect(await ok({ op: 'store.query', collection: 'raeume/r1/nachrichten' })).toHaveLength(2)
     expect(await call({ op: 'store.add', collection: 'aufgaben', data: { x: 1 } })).toMatchObject({ ok: false, code: 'forbidden' })
 
-    // Abgleich nimmt den Speicher nicht mit (Rolle im Bereich): nur lesen
+    // sync does not carry the store (role in the space): read only
     setArtifactGuard((_p, doc) => (doc.startsWith('store') ? 'commenter' : null))
     expect(await call({ op: 'store.add', collection: 'aufgaben', data: { x: 1 } })).toMatchObject({ ok: false, code: 'forbidden' })
 
-    // Besitzer/Admin darf alles
+    // owner/admin may do everything
     setArtifactGuard(null)
     setCommentAuthority(() => ({ me: 'chef', moderator: true }))
     expect(await ok({ op: 'store.delete', path: 'raeume/r1/nachrichten/n1' })).toBe(true)
     expect(await ok({ op: 'store.query', collection: 'privat' })).toHaveLength(1)
   })
-  it('keine Prototyp-Schlüssel (auch nicht über update mit Punkt-Pfad)', async () => {
+  it('no prototype keys (not even via update with a dot path)', async () => {
     await ok({ op: 'store.set', path: 'proto/p1', data: {} })
     for (const data of [{ '__proto__.x': 1 }, { 'a.constructor.y': 1 }, JSON.parse('{"__proto__": {"x": 1}}'), { a: { prototype: 1 } }]) {
       expect(await call({ op: 'store.set', path: 'proto/p1', data, merge: true })).toMatchObject({ ok: false, code: 'invalid_request' })
@@ -180,7 +180,7 @@ describe('Speicher über den Vermittler', () => {
     expect(({} as Record<string, unknown>).x).toBeUndefined()
     expect(({} as Record<string, unknown>).y).toBeUndefined()
   })
-  it('ohne erklärten Speicher: not_declared', async () => {
+  it('without declared store: not_declared', async () => {
     const other = publishArtifact({ projectId, threadId: null }, { title: 'Nur Dateien', html: '<p>x</p>' }).id
     declareArtifactForTool({ projectId, threadId: null }, other, { capabilities: { downloads: true } })
     const v = getRepo().getArtifact(other)!.version
@@ -189,8 +189,8 @@ describe('Speicher über den Vermittler', () => {
   })
 })
 
-describe('Dateien speichern', () => {
-  it('über den Dialog, nur erlaubte Endungen, Grenzen, protokolliert', async () => {
+describe('Saving files', () => {
+  it('via the dialog, only allowed extensions, limits, logged', async () => {
     expect(await ok({ op: 'download', filename: 'bericht.csv', data: 'a;b\n1;2\n' })).toEqual({ saved: true })
     expect(Buffer.from(saved[0].data).toString('utf8')).toBe('a;b\n1;2\n')
     expect(await ok({ op: 'download', filename: 'bild.png', data: new Uint8Array([137, 80, 78, 71]) })).toEqual({ saved: true })
@@ -205,14 +205,14 @@ describe('Dateien speichern', () => {
     expect(await call({ op: 'download', filename: 'zu-viel.txt', data: 'x' })).toMatchObject({ ok: false, code: 'rate_limited' })
     expect(readLog(artifactId).some((e) => e.server === 'downloads' && e.tool === 'bericht.csv' && e.status === 'ok')).toBe(true)
   })
-  it('abgebrochener Dialog: saved false', async () => {
+  it('cancelled dialog: saved false', async () => {
     const r = await runtimeCall(artifactId, getRepo().getArtifact(artifactId)!.version, { op: 'download', filename: 'a.txt', data: 'x' }, { ...deps, saveFile: async () => null })
     expect(r).toEqual({ ok: true, result: { saved: false } })
   })
 })
 
-describe('Abgleich: Yjs-Dokument je Speicher', () => {
-  it('listLocal/readLocal/writeLocal und zwei Yjs-Stände führen zusammen', () => {
+describe('Sync: Yjs document per store', () => {
+  it('listLocal/readLocal/writeLocal and two Yjs states merge', () => {
     const repo = getRepo()
     const keys = listLocal(repo, dataDir, projectId).map((l) => l.key)
     expect(keys).toContain(`store:${artifactId}`)
@@ -220,7 +220,7 @@ describe('Abgleich: Yjs-Dokument je Speicher', () => {
     const c = readLocal(repo, dataDir, `store:${artifactId}`, projectId)
     expect(c?.kind).toBe('store')
 
-    // zwei Geräte ändern verschiedene Einträge, ohne abzugleichen
+    // two devices change different entries without syncing
     const a = new Y.Doc()
     ingest(a, c!, 'local')
     const b = new Y.Doc()
@@ -229,7 +229,7 @@ describe('Abgleich: Yjs-Dokument je Speicher', () => {
     const ca = render(a) as { kind: 'store'; title: string; records: Record<string, string> }
     ingest(a, { ...ca, records: { ...ca.records, 'notizen/a': rec('von A') } }, 'local')
     const cb = render(b) as typeof ca
-    // Löschen ist ein Grabstein; bloßes Fehlen löscht nichts
+    // deletion is a tombstone; mere absence deletes nothing
     const tomb = JSON.stringify({ data: {}, owner: 'local', by: 'local', at: new Date(Date.now() + 1000).toISOString(), deleted: true })
     const { 'notizen/x': _none, ...rest } = cb.records
     ingest(b, { ...cb, records: { ...rest, 'aufgaben/zwei/kommentare/k1': tomb, 'notizen/b': rec('von B') } }, 'local')
@@ -241,34 +241,34 @@ describe('Abgleich: Yjs-Dokument je Speicher', () => {
     expect(Object.keys(merged.records)).toEqual(expect.arrayContaining(['notizen/a', 'notizen/b']))
     expect(JSON.parse(merged.records['aufgaben/zwei/kommentare/k1']).deleted).toBe(true)
 
-    // eingetroffener Stand landet in der Datenbank, Ungültiges nicht
+    // arrived state lands in the database, invalid data does not
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { ...merged, records: { ...merged.records, '../boese/x': rec('x'), 'kaputt/1': '{' } })).toBe(true)
     const paths = (repo.db.prepare("SELECT path FROM artifact_store WHERE artifact_id = ? AND scope = 'store'").all(artifactId) as { path: string }[]).map((r) => r.path)
     expect(paths).toEqual(expect.arrayContaining(['notizen/a', 'notizen/b']))
     expect(paths).not.toContain('../boese/x')
     expect(paths).not.toContain('kaputt/1')
     expect(paths).toContain('aufgaben/zwei/kommentare/k1')
-    // Admin-Sammlung über store: eingeschleust: verworfen (gehört nach storeadmin:)
+    // admin collection smuggled in via store:: discarded (belongs in storeadmin:)
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { ...merged, records: { ...merged.records, 'ankuendigungen/boese': rec('übernommen?') } })).toBe(true)
     expect(repo.db.prepare('SELECT 1 FROM artifact_store WHERE artifact_id = ? AND path = ?').get(artifactId, 'ankuendigungen/boese')).toBeUndefined()
     expect(repo.db.prepare("SELECT scope FROM artifact_store WHERE artifact_id = ? AND path = 'ankuendigungen/a1'").get(artifactId)).toEqual({ scope: 'storeadmin' })
-    // fremdes Projekt: nicht übernehmen
+    // foreign project: do not take over
     const other = repo.createProject({ name: 'Fremd', path: '/tmp' }).id
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, other, merged)).toBe(false)
   })
-  it('Regelwechsel: Einträge im bisherigen Bereich gehen nicht verloren', () => {
+  it('rule change: entries in the previous area are not lost', () => {
     const repo = getRepo()
     declareArtifactForTool({ projectId, threadId: null }, artifactId, { capabilities: { store: { rules: { ankuendigungen: { read: 'view', write: 'interact' } } }, downloads: true } })
     const admin = readLocal(repo, dataDir, `storeadmin:${artifactId}`, projectId) as { kind: 'store'; title: string; records: Record<string, string> }
     expect(Object.keys(admin.records)).toContain('ankuendigungen/a1')
-    // gehört nach den neuen Regeln nach store: – wird nicht übernommen, aber auch nicht gelöscht
+    // under the new rules belongs in store: – is not taken over, but not deleted either
     expect(writeLocal(repo, dataDir, `storeadmin:${artifactId}`, projectId, admin)).toBe(true)
     expect(repo.db.prepare("SELECT scope FROM artifact_store WHERE artifact_id = ? AND path = 'ankuendigungen/a1'").get(artifactId)).toEqual({ scope: 'storeadmin' })
-    // die neue Regel greift: über store: wird der Eintrag jetzt angenommen
+    // the new rule applies: via store: the entry is now accepted
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { kind: 'store', title: '', records: { 'ankuendigungen/a1': admin.records['ankuendigungen/a1'] } })).toBe(true)
     expect(repo.db.prepare("SELECT scope FROM artifact_store WHERE artifact_id = ? AND path = 'ankuendigungen/a1'").get(artifactId)).toEqual({ scope: 'store' })
   })
-  it('Löschen des Artefakts löscht den Speicher', () => {
+  it('deleting the artifact deletes the store', () => {
     const repo = getRepo()
     const tmp = publishArtifact({ projectId, threadId: null }, { title: 'Weg', html: '<p>x</p>' }).id
     declareArtifactForTool({ projectId, threadId: null }, tmp, { capabilities: { store: {} } })
@@ -278,7 +278,7 @@ describe('Abgleich: Yjs-Dokument je Speicher', () => {
   })
 })
 
-describe('Ende zu Ende: Seite → Oberfläche → Vermittler (Speicher, Dateien)', () => {
+describe('End to end: page → UI → broker (store, files)', () => {
   function page(onRequest: (body: unknown) => Promise<unknown>) {
     const opened: MessagePort[] = []
     const win: Record<string, unknown> = {
@@ -298,13 +298,13 @@ describe('Ende zu Ende: Seite → Oberfläche → Vermittler (Speicher, Dateien)
     new Function('window', 'MessageChannel', RUNTIME_SCRIPT)(win, MessageChannel)
     return {
       win: win as { alraune: { use: (n: string) => Promise<any> } },
-      /** Oberfläche meldet „Speicher geändert“ */
+      /** UI reports "store changed" */
       changed: () => opened.forEach((p) => p.postMessage({ type: 'event', topic: 'store' })),
       close: () => opened.forEach((p) => p.close())
     }
   }
 
-  it('use("store"): add, where/orderBy, onSnapshot meldet Änderungen; use("downloads").save', async () => {
+  it('use("store"): add, where/orderBy, onSnapshot reports changes; use("downloads").save', async () => {
     const { win, changed, close } = page((body) => call(body))
     try {
       const db = await win.alraune.use('store')
@@ -328,7 +328,7 @@ describe('Ende zu Ende: Seite → Oberfläche → Vermittler (Speicher, Dateien)
       expect((await col.where('n', '>', 1).get()).map((d: { data: { titel: string } }) => d.data.titel)).toEqual(['B'])
       await col.doc('a').update({ n: 5 })
       expect((await col.doc('a').get()).data).toEqual({ titel: 'A', n: 5 })
-      await expect(db.collection('ankuendigungen').doc('x').set({})).resolves.toBeTruthy() // lokal: admin
+      await expect(db.collection('ankuendigungen').doc('x').set({})).resolves.toBeTruthy() // locally: admin
       await expect(col.doc('../x').set({})).rejects.toMatchObject({ code: 'invalid_request' })
 
       const dl = await win.alraune.use('downloads')

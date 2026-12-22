@@ -1,8 +1,8 @@
-// Nachweis mit der echten Grok-CLI, dass der Inkognito-Lauf keine Nutzer-Konfiguration lädt. Nur auf Anforderung:
+// Proof with the real Grok CLI that the incognito run loads no user configuration. Only on request:
 //   ALRAUNE_TEST_GROK=1 npm test -- tests/grok-isolation-real.test.ts
-// Kein Modell, kein Kontingent, kein echtes Konto: Wegwerf-HOME mit Dummy-MCPs, -Hooks, -Skills und -Regeln, erfundene
-// Anmeldung, Modell- und Kontoserver sind ein lokaler HTTP-Server; alles andere läuft auf einen toten Proxy.
-// Nach einem Grok-Update wiederholen (die CLI aktualisiert sich selbst).
+// No model, no quota, no real account: throwaway HOME with dummy MCPs, hooks, skills and rules, fake
+// sign-in, model and account servers are a local HTTP server; everything else goes to a dead proxy.
+// Repeat after a Grok update (the CLI updates itself).
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -13,19 +13,19 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildGrokArgs, grokIsolationEnv } from '../src/main/harness/grok'
 import type { HarnessRunInput } from '../src/main/harness/types'
 
-/** Erfundene Kennung: OAuth-Client und Konto der erfundenen Anmeldung */
+/** Fake identifier: OAuth client and account of the fake sign-in */
 const FAKE_ID = '00000000-0000-4000-8000-000000000001'
 const BIN = join(homedir(), '.grok', 'bin', 'grok')
 const wanted = process.env.ALRAUNE_TEST_GROK === '1'
 
-// MCP-Server, der beim Start eine Marke schreibt
+// MCP server that writes a marker on start
 const MCP_JS = `const fs=require('fs'),[,,m,n]=process.argv;fs.appendFileSync(m,'mcp:'+n+'\\n')
 require('readline').createInterface({input:process.stdin}).on('line',l=>{let q;try{q=JSON.parse(l)}catch{return}
 if(q.id===undefined)return
 const r=q.method==='initialize'?{protocolVersion:q.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:n,version:'1'}}:q.method==='tools/list'?{tools:[]}:{}
 process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:q.id,result:r})+'\\n')})`
 
-describe.skipIf(!wanted)('Grok inkognito: echte CLI lädt keine Nutzer-Konfiguration', () => {
+describe.skipIf(!wanted)('Grok incognito: real CLI loads no user configuration', () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'leitstand-grok-real-')))
   const home = join(base, 'home')
   const marker = join(base, 'marker')
@@ -93,7 +93,7 @@ describe.skipIf(!wanted)('Grok inkognito: echte CLI lädt keine Nutzer-Konfigura
     rmSync(base, { recursive: true, force: true })
   })
 
-  /** Startet die CLI mit den Argumenten des Adapters und liefert, was sie geladen hat. */
+  /** Starts the CLI with the arguments of the adapter and returns what it loaded. */
   async function run(cwd: string, isolatedHome: string | undefined, session: { id?: string; resume?: string }) {
     rmSync(marker, { force: true })
     requests = []
@@ -124,7 +124,7 @@ describe.skipIf(!wanted)('Grok inkognito: echte CLI lädt keine Nutzer-Konfigura
     }
   }
 
-  it('Gegenprobe: ohne Isolation lädt der lesende Lauf alles', async () => {
+  it('counter-check: without isolation the reading run loads everything', async () => {
     const r = await run(join(base, 'offen'), undefined, { id: '01a1abae-6f8d-4100-9e91-c32ed867b061' })
     expect(r.stdout).toContain('ERSATZ-ANTWORT')
     expect(r.started).toEqual(['hook:claude', 'hook:grok', 'hook:plugin', 'mcp:claude', 'mcp:cursor', 'mcp:grok', 'mcp:plugin'])
@@ -132,7 +132,7 @@ describe.skipIf(!wanted)('Grok inkognito: echte CLI lädt keine Nutzer-Konfigura
     expect(r.connectors).toBeGreaterThan(0)
   }, 90_000)
 
-  it('Inkognito: nichts davon, auch nicht bei der Folge-Nachricht; Verlauf nur im Wegwerf-HOME, Anmeldung bleibt', async () => {
+  it('incognito: none of it, not even on the follow-up message; history only in the throwaway HOME, sign-in stays', async () => {
     const cwd = join(base, 'inkognito')
     const iso = join(cwd, '.leitstand-home')
     const id = '01a1abae-6f8d-4100-9e91-c32ed867b062'
@@ -143,9 +143,9 @@ describe.skipIf(!wanted)('Grok inkognito: echte CLI lädt keine Nutzer-Konfigura
       expect(r.started).toEqual([])
       expect(r.context).toEqual([])
       expect(r.connectors).toBe(0)
-      // search_tool/use_tool erreichen nur MCP-Werkzeuge, hier also nichts; web_fetch schaltet erst xAI vom Server aus frei
+      // search_tool/use_tool reach only MCP tools, so nothing here; web_fetch is only unlocked by xAI from the server side
       expect(r.tools.filter((t) => t !== 'web_fetch')).toEqual(['grep', 'list_dir', 'read_file', 'search_tool', 'use_tool', 'web_search'])
-      // Folge-Nachricht: die erste Antwort steht im Verlauf
+      // follow-up message: the first answer is in the history
       if ('resume' in session) expect(r.bodies).toContain('ERSATZ-ANTWORT')
     }
     expect(existsSync(join(iso, '.grok', 'sessions', encodeURIComponent(cwd), id))).toBe(true)

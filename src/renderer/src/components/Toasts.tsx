@@ -14,7 +14,7 @@ export function Toasts() {
           key={item.id}
           className={cx(
             'pointer-events-auto flex max-w-[480px] items-center gap-3 rounded-xl px-4 py-2.5 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.14)] animate-pop-in',
-            // Fehler-Toast: im Dunkelmodus ist die Fehlerfarbe halbtransparent → deckende Fläche darunter, sonst scheint der Inhalt durch
+            // Error toast: in dark mode the error color is semi-transparent → opaque surface underneath, otherwise the content shows through
             item.kind === 'error' ? 'border border-danger/25 bg-surface bg-[linear-gradient(var(--color-danger-bg),var(--color-danger-bg))] text-danger' : 'bg-ink text-surface'
           )}
         >

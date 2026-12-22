@@ -1,11 +1,11 @@
-// Zurück/Vor der App (Titelleiste, ⌘[ ⌘], Wischgeste): Verlauf der Orte – Ansicht, Projekt, Thread, geöffnetes
-// Artefakt bzw. Doc. Ohne React, damit testbar. Die Einstellungen sind ein Dialog und kein Ort im Verlauf.
+// Back/forward of the app (title bar, ⌘[ ⌘], swipe gesture): history of places – view, project, thread, opened
+// artifact or doc. Without React so it's testable. The settings are a dialog and not a place in the history.
 
 export interface NavPlace {
   view: string
   projectId: string | null
   threadId: string | null
-  /** z. B. „artifact:<id>“ oder „doc:<id>“ */
+  /** e.g. "artifact:<id>" or "doc:<id>" */
   focus: string | null
 }
 
@@ -22,7 +22,7 @@ export function samePlace(a: NavPlace, b: NavPlace): boolean {
   return a.view === b.view && a.projectId === b.projectId && a.threadId === b.threadId && a.focus === b.focus
 }
 
-/** Neuer Ort: hinter der aktuellen Stelle abschneiden (wie im Browser), gleiche Orte nicht doppelt. */
+/** New place: cut off behind the current position (like in the browser), no duplicate identical places. */
 export function visit(h: NavHistory, place: NavPlace): NavHistory {
   const cur = h.entries[h.index]
   if (cur && samePlace(cur, place)) return h
@@ -33,19 +33,19 @@ export function visit(h: NavHistory, place: NavPlace): NavHistory {
 export const canBack = (h: NavHistory): boolean => h.index > 0
 export const canForward = (h: NavHistory): boolean => h.index < h.entries.length - 1
 
-/** Schritt zurück (-1) oder vor (+1); null, wenn es dort nichts gibt. */
+/** Step back (-1) or forward (+1); null if there is nothing there. */
 export function step(h: NavHistory, dir: -1 | 1): { history: NavHistory; place: NavPlace } | null {
   const i = h.index + dir
   if (i < 0 || i >= h.entries.length) return null
   return { history: { ...h, index: i }, place: h.entries[i] }
 }
 
-/** Orte, die es nicht mehr gibt (gelöschtes Projekt), überspringen: entfernt sie aus dem Verlauf. */
+/** Skip places that no longer exist (deleted project): removes them from the history. */
 export function prune(h: NavHistory, keep: (p: NavPlace) => boolean): NavHistory {
   const cur = h.entries[h.index]
   const entries = h.entries.filter(keep)
   const index = cur && keep(cur) ? entries.indexOf(cur) : entries.length - 1
-  // aufeinanderfolgende Doppelte zusammenlegen
+  // merge consecutive duplicates
   const out: NavPlace[] = []
   let idx = index
   entries.forEach((e, i) => {
@@ -56,6 +56,6 @@ export function prune(h: NavHistory, keep: (p: NavPlace) => boolean): NavHistory
     out.push(e)
   })
   const next = { entries: out, index: Math.max(-1, Math.min(idx, out.length - 1)) }
-  // unverändert: dieselbe Referenz (kein zusätzliches Rendern)
+  // unchanged: the same reference (no extra render)
   return next.index === h.index && out.length === h.entries.length && out.every((e, i) => e === h.entries[i]) ? h : next
 }

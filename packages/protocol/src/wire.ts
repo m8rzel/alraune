@@ -1,39 +1,39 @@
-// Schnittstelle zwischen App und Server (REST unter /v1, Live-Meldungen per WebSocket /v1/live).
-// Der Server sieht nur: Konten (E-Mail), öffentliche Schlüssel, Mitgliedschaften, Zeitpunkte, Größen.
-// Alle Inhalte, Titel eingeschlossen, kommen als Hülle (envelope.ts) an.
+// Interface between app and server (REST under /v1, live notifications via WebSocket /v1/live).
+// The server only sees: accounts (email), public keys, memberships, timestamps, sizes.
+// All content, titles included, arrives as an envelope (envelope.ts).
 
 export const PROTOCOL_VERSION = 1
-/** älteste Protokollversion, die dieser Stand (App wie Server) noch spricht. Erst anheben, wenn der Code die ältere
- *  Version wirklich nicht mehr bedient – dann melden alte Apps „Bitte aktualisieren“ statt still falsch zu arbeiten. */
+/** oldest protocol version this build (app and server) still speaks. Only raise it once the code really no longer
+ *  serves the older version – then old apps report "Please update" instead of silently working incorrectly. */
 export const PROTOCOL_MIN = 1
 
 /**
- * Versionsverträglichkeit App ↔ Server. Die App schickt bei jeder Anfrage ihre Protokollversion und ihre App-Version
- * mit; der Server lehnt mit 426 (code 'upgrade') ab, wenn die App zu alt ist (Protokoll unter `protocolMin` oder
- * App-Version unter `minApp`). Ist der Server zu alt (sein `protocol` liegt unter PROTOCOL_MIN der App), erkennt die
- * App das an GET /v1/info (checkCompatibility) und meldet „Server ist älter …“. Fehlen die Köpfe (ältere Apps,
- * Web-Ansicht), prüft der Server nichts.
+ * Version compatibility app ↔ server. With every request the app sends its protocol version and its app version;
+ * the server rejects with 426 (code 'upgrade') if the app is too old (protocol below `protocolMin` or
+ * app version below `minApp`). If the server is too old (its `protocol` is below the app's PROTOCOL_MIN), the
+ * app detects this via GET /v1/info (checkCompatibility) and reports "Server is older …". If the headers are missing
+ * (older apps, web view), the server checks nothing.
  */
 export const CLIENT_PROTOCOL_HEADER = 'x-client-protocol'
 export const CLIENT_VERSION_HEADER = 'x-client-version'
 
 export interface ServerInfo {
   name: string
-  /** höchste Protokollversion des Servers */
+  /** highest protocol version of the server */
   protocol: number
-  /** älteste Protokollversion, die der Server noch annimmt (ältere Server: fehlt = gleich `protocol`) */
+  /** oldest protocol version the server still accepts (older servers: missing = same as `protocol`) */
   protocolMin?: number
-  /** älteste App-Version (x.y.z), die der Server annimmt; null/fehlt = jede */
+  /** oldest app version (x.y.z) the server accepts; null/missing = any */
   minApp?: string | null
-  /** Gehosteter Dienst (Stufen und Grenzen); selbst gehostet immer false */
+  /** Hosted service (tiers and limits); always false when self-hosted */
   hosted: boolean
   auth: ('email' | 'oidc' | 'passkey')[]
-  /** Fähigkeiten über das Protokoll hinaus (z. B. SERVER_FEATURE_STORE_ADMIN); fehlt = keine */
+  /** Capabilities beyond the protocol (e.g. SERVER_FEATURE_STORE_ADMIN); missing = none */
   features?: string[]
 }
 
-// ---------- Anmeldung ----------
-/** POST /v1/auth/email → AuthPending. Der Server verschickt einen Code (in der Entwicklung: Server-Log). */
+// ---------- Sign-in ----------
+/** POST /v1/auth/email → AuthPending. The server sends a code (in development: server log). */
 export interface AuthEmailRequest { email: string }
 export interface AuthPending { pending: string; expiresAt: string }
 /** POST /v1/auth/verify → AuthSession */
@@ -41,56 +41,56 @@ export interface AuthVerifyRequest { pending: string; code: string }
 export interface Account { id: string; email: string; identity: PublicIdentityWire | null }
 export interface AuthSession { token: string; account: Account }
 /**
- * Anmeldung über den Firmen-Identitätsanbieter (OpenID Connect, nur wenn /v1/info 'oidc' meldet), ohne lokalen Port:
- * POST /v1/auth/oidc/begin → OidcBegin. Die App öffnet `url` im System-Browser und zeigt `userCode` an.
- * Der Browser landet nach dem Anbieter auf einer Bestätigungsseite mit demselben Code; erst nach „Bestätigen“ dort
- * liefert POST /v1/auth/oidc/poll { poll } die Sitzung (gleiche Art wie nach dem E-Mail-Code). `poll` ist geheim und
- * nur einmal einlösbar; der Vorgang verfällt nach `expiresAt`.
+ * Sign-in via the company identity provider (OpenID Connect, only if /v1/info reports 'oidc'), without a local port:
+ * POST /v1/auth/oidc/begin → OidcBegin. The app opens `url` in the system browser and shows `userCode`.
+ * After the provider, the browser lands on a confirmation page with the same code; only after "Confirm" there does
+ * POST /v1/auth/oidc/poll { poll } return the session (same kind as after the email code). `poll` is secret and
+ * can be redeemed only once; the process expires after `expiresAt`.
  */
 export interface OidcBegin { url: string; poll: string; userCode: string; expiresAt: string }
 export interface OidcPollRequest { poll: string }
 export type OidcPollResult = { status: 'pending' } | ({ status: 'done' } & AuthSession)
-/** POST /v1/auth/session (angemeldet) → AuthSession: zweite Anmeldung für ein Gerät, das gerade gekoppelt wird.
- *  Sitzungen ohne Gerät gelten 15 Minuten (bis zur Geräte-Registrierung); gebundene Sitzungen laufen nach 180 Tagen ab.
- *  Wird ein Gerät entfernt, enden seine Sitzungen und die von ihm ausgestellten, die noch an kein Gerät gebunden sind
- *  (eine gebundene steht als eigenes Gerät in der Liste und wird dort einzeln entfernt).
- *  DELETE /v1/auth/session (angemeldet) → 204: beendet die eigene Sitzung (Abmelden, Wechsel des Speicherorts). */
+/** POST /v1/auth/session (signed in) → AuthSession: second sign-in for a device that is currently being paired.
+ *  Sessions without a device are valid for 15 minutes (until device registration); bound sessions expire after 180 days.
+ *  When a device is removed, its sessions end, as do those it issued that are not yet bound to any device
+ *  (a bound one is listed as a device of its own and is removed there individually).
+ *  DELETE /v1/auth/session (signed in) → 204: ends the own session (sign out, change of storage location). */
 
 export interface PublicIdentityWire { id: string; boxPublic: string; signPublic: string }
-/** PUT /v1/me/identity – nur einmal setzbar; gleicher Wert erneut ist erlaubt */
+/** PUT /v1/me/identity – can be set only once; the same value again is allowed */
 
-// ---------- Geräte ----------
+// ---------- Devices ----------
 /**
- * POST /v1/devices { certificate, proof } → DeviceWire (201 neu, 200 schon bekannt); GET /v1/devices → DeviceWire[]; DELETE /v1/devices/:id
- * proof = deviceBindProof(Geräte-Schlüssel, Token der Anfrage): bindet die Anmeldung an das Gerät (180 Tage). Nur so –
- * ein X-Device-Kopf allein bindet nie. Ein bekanntes Gerät meldet sich nach neuer Anmeldung mit demselben Zertifikat
- * und frischem proof wieder an. Ohne gültigen proof: 403.
+ * POST /v1/devices { certificate, proof } → DeviceWire (201 new, 200 already known); GET /v1/devices → DeviceWire[]; DELETE /v1/devices/:id
+ * proof = deviceBindProof(device key, token of the request): binds the sign-in to the device (180 days). Only this way –
+ * an X-Device header alone never binds. A known device signs in again after a new sign-in with the same certificate
+ * and a fresh proof. Without a valid proof: 403.
  */
 export interface DeviceWire { id: string; name: string; certificate: string; createdAt: string; lastSeenAt: string | null }
 
-// ---------- Bereiche (Spaces) ----------
+// ---------- Spaces ----------
 export type SpaceKind = 'private' | 'shared' | 'team' | 'org'
-/** guest: Gast – sieht genau ein geteiltes Projekt (nur Bereiche 'shared'), liest und kommentiert wie commenter, sieht von den Mitgliedern nur die Besitzer */
+/** guest: guest – sees exactly one shared project (only spaces 'shared'), reads and comments like commenter, sees only the owners among the members */
 export type SpaceRole = 'owner' | 'admin' | 'editor' | 'commenter' | 'guest' | 'viewer'
-/** POST /v1/spaces { id, kind, sealedKey } legt an (Ersteller = owner); GET /v1/spaces → SpaceWire[] (eigene Mitgliedschaften) */
+/** POST /v1/spaces { id, kind, sealedKey } creates (creator = owner); GET /v1/spaces → SpaceWire[] (own memberships) */
 export interface SpaceWire { id: string; kind: SpaceKind; role: SpaceRole; sealedKey: string; keyVersion: number; createdAt: string }
 
-// ---------- Objekte und Änderungs-Log ----------
+// ---------- Objects and change log ----------
 export type ObjectKind = 'project' | 'thread' | 'chat' | 'artifact'
 /** POST /v1/spaces/:space/objects { id, kind, wrappedKey, meta } */
 export interface ObjectWire {
   id: string
   space: string
   kind: ObjectKind
-  /** Inhalts-Schlüssel, mit dem Raum-Schlüssel verschlossen (AAD: objekt-id) */
+  /** Content key, sealed with the room key (AAD: object id) */
   wrappedKey: string
-  /** Verschlüsselte Metadaten (Titel …) */
+  /** Encrypted metadata (title …) */
   meta: string
   createdAt: string
   deleted: boolean
 }
 
-/** POST /v1/objects/:id/log { entries, keyVersion? } → { seqs } (ohne keyVersion gilt die aktuelle) */
+/** POST /v1/objects/:id/log { entries, keyVersion? } → { seqs } (without keyVersion the current one applies) */
 export interface LogAppend { entries: { id: string; body: string }[]; keyVersion?: number }
 export interface LogEntryWire {
   seq: number
@@ -100,39 +100,39 @@ export interface LogEntryWire {
   device: string | null
   size: number
   at: string
-  /** Version des Inhalts-Schlüssels, mit dem der Eintrag verschlossen ist (wire-share.ts) */
+  /** Version of the content key the entry is sealed with (wire-share.ts) */
   keyVersion: number
 }
 
 /**
- * Gleichzeitiges Bearbeiten (Yjs, docs/CRYPTO.md): Änderungen an Docs und Designs liegen als eigene Einträge im Log des
- * Projekts. Ihre Kennung beginnt mit COMPACTABLE_PREFIX – nur solche Einträge darf POST /v1/objects/:id/compact löschen.
+ * Concurrent editing (Yjs, docs/CRYPTO.md): changes to docs and designs are stored as separate entries in the project's
+ * log. Their ID starts with COMPACTABLE_PREFIX – only such entries may be deleted by POST /v1/objects/:id/compact.
  * POST /v1/objects/:id/compact { entry: { id, body }, remove: string[], keyVersion? } → { seq, removed }
- * hängt `entry` (die Momentaufnahme) an und löscht danach die genannten Einträge desselben Objekts (höchstens
- * COMPACT_MAX_REMOVE, nur Kennungen mit dem Präfix). Rechte wie beim Anhängen.
+ * appends `entry` (the snapshot) and then deletes the named entries of the same object (at most
+ * COMPACT_MAX_REMOVE, only IDs with the prefix). Permissions as for appending.
  */
 export const COMPACTABLE_PREFIX = 'yjs-'
 export const COMPACT_MAX_REMOVE = 5000
 export interface LogCompact { entry: { id: string; body: string }; remove: string[]; keyVersion?: number }
 
 /**
- * GET /v1/feed?after=<seq>&limit=<n>[&count=1] – alle neuen Einträge aus allen erreichbaren Objekten, aufsteigend nach seq.
- * Mit count=1 (nur für die erste Seite gedacht) nennt `total`, wie viele Einträge nach `after` insgesamt anstehen –
- * für die Fortschrittsanzeige; ältere Server lassen es weg. Ebenso GET /v1/objects/:id/log.
+ * GET /v1/feed?after=<seq>&limit=<n>[&count=1] – all new entries from all reachable objects, ascending by seq.
+ * With count=1 (meant only for the first page) `total` says how many entries after `after` are pending in total –
+ * for the progress display; older servers omit it. Likewise GET /v1/objects/:id/log.
  */
 export interface FeedPage { entries: LogEntryWire[]; objects: ObjectWire[]; last: number; more: boolean; total?: number }
 
-/** WebSocket /v1/live (Token im ersten Frame {type:'auth', token}): Server meldet {type:'feed', last} */
-/** hello.features: Fähigkeiten des Live-Kanals (z. B. SERVER_FEATURE_ROOM_RELAY); ältere Server: keine */
+/** WebSocket /v1/live (token in the first frame {type:'auth', token}): server reports {type:'feed', last} */
+/** hello.features: capabilities of the live channel (e.g. SERVER_FEATURE_ROOM_RELAY); older servers: none */
 export type LiveMessage = { type: 'feed'; last: number } | { type: 'hello'; account: string; features?: string[] }
 
 /**
- * Räume von Live-Seiten über den Live-Kanal (nach der Anmeldung; nur wenn hello.features SERVER_FEATURE_ROOM_RELAY nennt).
- * Der Server speichert nichts und sieht nur Objekt und Marke (artifactTag(objekt, 'room:<artifact>/<raum>')); body ist mit
- * dem Inhalts-Schlüssel des Objekts verschlossen. Weitergereicht wird an alle anderen Verbindungen im selben Raum; den
- * Absender (Konto, Verbindung) setzt der Server.
+ * Rooms of live pages over the live channel (after sign-in; only if hello.features lists SERVER_FEATURE_ROOM_RELAY).
+ * The server stores nothing and only sees object and tag (artifactTag(object, 'room:<artifact>/<room>')); body is sealed
+ * with the object's content key. It is relayed to all other connections in the same room; the
+ * sender (account, connection) is set by the server.
  *  Client → Server: room.join / room.leave {object, tag}; room.send {object, tag, kv, body}
- *  Server → Client: room.msg {object, tag, kv, body, from: {account, conn}}; room.left {conn} (Verbindung zu)
+ *  Server → Client: room.msg {object, tag, kv, body, from: {account, conn}}; room.left {conn} (connection closed)
  */
 export const SERVER_FEATURE_ROOM_RELAY = 'room-relay'
 export const ROOM_BODY_MAX = 24 * 1024
@@ -142,53 +142,53 @@ export type RoomClientMessage =
 export type RoomServerMessage =
   | { type: 'room.msg'; object: string; tag: string; kv: number; body: string; from: { account: string; conn: string } }
   | { type: 'room.left'; conn: string }
-/** Schließcode des Live-Kanals: Konto zum Löschen vorgemerkt – nicht neu verbinden, bis ein Abgleich wieder klappt */
+/** Close code of the live channel: account scheduled for deletion – do not reconnect until a sync works again */
 export const LIVE_CLOSE_DELETION_PENDING = 4403
 
-// ---------- Kopplung ----------
+// ---------- Pairing ----------
 /**
- * Alle Kopplungs-Aufrufe sind angemeldet und nur für dasselbe Konto erlaubt, das die Kopplung angelegt hat (sonst 404).
- * Ablauf (Vergleichscode erst nach beidseitiger Festlegung – Commit, dann Aufdecken):
- *  1. neues Gerät:  POST /v1/pairing { pairingId } (10 Minuten gültig); das Angebot (QR/Text) trägt pub und commit = H(nonceN)
- *  2. altes Gerät:  PUT  /v1/pairing/:id/challenge { nonce: nonceO }   (einmal setzbar, sonst 409)
- *  3. neues Gerät:  GET  /v1/pairing/:id/challenge → PairingNonce | 404; dann PUT /v1/pairing/:id/reveal { nonce: nonceN } (einmal)
- *  4. altes Gerät:  GET  /v1/pairing/:id/reveal → PairingNonce | 404; prüft commit, beide zeigen denselben Code
- *  5. altes Gerät:  PUT  /v1/pairing/:id/answer { sealed } (einmal);  neues Gerät: GET …/answer → PairingAnswer | 404 (einmal abholbar, danach gelöscht)
- * nonce: 32 Byte base64url (43 Zeichen).
+ * All pairing calls are signed in and only allowed for the same account that created the pairing (otherwise 404).
+ * Flow (comparison code only after both sides have committed – commit, then reveal):
+ *  1. new device:  POST /v1/pairing { pairingId } (valid for 10 minutes); the offer (QR/text) carries pub and commit = H(nonceN)
+ *  2. old device:  PUT  /v1/pairing/:id/challenge { nonce: nonceO }   (can be set once, otherwise 409)
+ *  3. new device:  GET  /v1/pairing/:id/challenge → PairingNonce | 404; then PUT /v1/pairing/:id/reveal { nonce: nonceN } (once)
+ *  4. old device:  GET  /v1/pairing/:id/reveal → PairingNonce | 404; checks commit, both show the same code
+ *  5. old device:  PUT  /v1/pairing/:id/answer { sealed } (once);  new device: GET …/answer → PairingAnswer | 404 (can be fetched once, deleted afterwards)
+ * nonce: 32 bytes base64url (43 characters).
  */
 export interface PairingNonce { nonce: string }
 export interface PairingAnswer { sealed: string }
 
-// ---------- Fehler ----------
-/** deletion_pending: Konto zum Löschen vorgemerkt (Karenzzeit) – die App zeigt die Meldung und versucht es nicht dauernd neu */
+// ---------- Errors ----------
+/** deletion_pending: account scheduled for deletion (grace period) – the app shows the message and does not keep retrying */
 export interface ErrorWire {
   error: string
   code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' | 'expired' | 'upgrade' | 'deletion_pending'
-  /** Nur bei deletion_pending: Zeitpunkt der endgültigen Löschung (ISO), damit die App die Meldung in ihrer Sprache baut */
+  /** Only with deletion_pending: time of the final deletion (ISO), so the app builds the message in its language */
   deleteAt?: string
-  /** Nur bei deletion_pending: Konto-Seiten zum Zurücknehmen (fehlt ohne PUBLIC_URL) */
+  /** Only with deletion_pending: account pages for revoking it (missing without PUBLIC_URL) */
   undoUrl?: string
 }
 
-// ---------- Große Dateien (verschlüsselte Anhänge in Teilen) ----------
-// POST   /v1/objects/:id/blobs          {id, size, parts} → BlobWire (201 neu, 200 gleiche Ankündigung: Wiederaufnahme)
-// PUT    /v1/blobs/:id/parts/:n         Rohbytes (application/octet-stream) → 204
-// POST   /v1/blobs/:id/complete         → BlobWire (alle Teile da, Summe = size)
+// ---------- Large files (encrypted attachments in parts) ----------
+// POST   /v1/objects/:id/blobs          {id, size, parts} → BlobWire (201 new, 200 same announcement: resumption)
+// PUT    /v1/blobs/:id/parts/:n         raw bytes (application/octet-stream) → 204
+// POST   /v1/blobs/:id/complete         → BlobWire (all parts present, sum = size)
 // GET    /v1/blobs/:id                  → BlobWire
-// GET    /v1/blobs/:id/parts/:n         → Rohbytes (nur abgeschlossene Blobs)
-// DELETE /v1/blobs/:id                  → 204 (hochladendes Konto, owner oder admin)
-// Schreiben wie beim Log: owner/admin/editor des Bereichs, dem das Objekt gehört; Lesen: jedes Mitglied.
-// Der Server sieht nur Chiffrat: Schlüssel, Name und Prüfsumme der Datei stehen verschlossen in der Nachricht.
-/** Mehrbytes je Teil im Format der App (Nonce 24 + Prüfwert 16): Klartext ≈ size − parts × BLOB_PART_OVERHEAD */
+// GET    /v1/blobs/:id/parts/:n         → raw bytes (only completed blobs)
+// DELETE /v1/blobs/:id                  → 204 (uploading account, owner or admin)
+// Writing as with the log: owner/admin/editor of the space the object belongs to; reading: every member.
+// The server only sees ciphertext: key, name and checksum of the file are sealed in the message.
+/** Extra bytes per part in the app's format (nonce 24 + tag 16): plaintext ≈ size − parts × BLOB_PART_OVERHEAD */
 export const BLOB_PART_OVERHEAD = 40
 export interface BlobWire {
   id: string
   object: string
-  /** angekündigte Größe des Chiffrats in Byte (Summe aller Teile) */
+  /** announced size of the ciphertext in bytes (sum of all parts) */
   size: number
   parts: number
   complete: boolean
-  /** Nummern der schon hochgeladenen Teile */
+  /** Numbers of the parts already uploaded */
   uploaded: number[]
   createdAt: string
 }

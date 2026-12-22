@@ -1,5 +1,5 @@
-// Erweiterung für alle Nutzer: Host-Manifest-Orte je Browser und Betriebssystem, Windows (Registry, .bat, benannte Pipe),
-// Store-ID in allowed_origins, und ein echter Durchlauf mit Leerzeichen und Umlauten im Pfad. Nur temporäre Ordner.
+// Extension for all users: host manifest locations per browser and OS, Windows (registry, .bat, named pipe),
+// store ID in allowed_origins, and a real run with spaces and umlauts in the path. Temporary folders only.
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -27,7 +27,7 @@ import {
   type RegRunner
 } from '../src/main/browser/extension-bridge'
 import { browserHostTargets, regAddArgs } from '../src/main/browser/native-host-targets'
-// @ts-expect-error reines CommonJS des Hosts
+// @ts-expect-error the host is plain CommonJS
 import hostLib from '../extensions/native-host/alraune-bridge-host.cjs'
 
 const ROOT = join(__dirname, '..')
@@ -43,7 +43,7 @@ afterEach(() => {
   rmSync(base, { recursive: true, force: true })
 })
 
-/** Registry im Speicher, verhält sich wie reg.exe add (failKeys: dieser Schlüssel lässt sich nicht setzen). */
+/** In-memory registry, behaves like reg.exe add (failKeys: this key cannot be set). */
 function fakeReg(failKeys: string[] = []): { reg: RegRunner; keys: Map<string, string> } {
   const keys = new Map<string, string>()
   const reg: RegRunner = (args) => {
@@ -54,8 +54,8 @@ function fakeReg(failKeys: string[] = []): { reg: RegRunner; keys: Map<string, s
   return { reg, keys }
 }
 
-describe('Host-Manifest-Orte', () => {
-  it('macOS: Chrome samt Kanälen, Chromium, Edge, Brave, Vivaldi, Arc', () => {
+describe('Host manifest locations', () => {
+  it('macOS: Chrome including channels, Chromium, Edge, Brave, Vivaldi, Arc', () => {
     const t = browserHostTargets('darwin', '/Users/jörg müller')
     const dir = (id: string) => t.find((x) => x.id === id)?.dir
     const as = '/Users/jörg müller/Library/Application Support'
@@ -70,7 +70,7 @@ describe('Host-Manifest-Orte', () => {
     expect(t[0].id).toBe('chrome')
   })
 
-  it('Linux: ~/.config/<browser>/NativeMessagingHosts, ohne Canary und Arc', () => {
+  it('Linux: ~/.config/<browser>/NativeMessagingHosts, without Canary and Arc', () => {
     const t = browserHostTargets('linux', '/home/a')
     expect(t.find((x) => x.id === 'chrome')?.dir).toBe('/home/a/.config/google-chrome/NativeMessagingHosts')
     expect(t.find((x) => x.id === 'chrome-dev')?.dir).toBe('/home/a/.config/google-chrome-unstable/NativeMessagingHosts')
@@ -79,7 +79,7 @@ describe('Host-Manifest-Orte', () => {
     expect(t.find((x) => x.id === 'chrome-canary')).toBeUndefined()
   })
 
-  it('Windows: Registry-Schlüssel unter HKCU, kein Ordner', () => {
+  it('Windows: registry keys under HKCU, no folder', () => {
     const t = browserHostTargets('win32', 'C:\\Users\\a')
     expect(t.map((x) => x.registryKey)).toEqual([
       `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
@@ -92,8 +92,8 @@ describe('Host-Manifest-Orte', () => {
 
 })
 
-describe('Store-ID', () => {
-  it('allowed_origins: entpackte Erweiterung immer, Store-ID nur wenn gültig', () => {
+describe('Store ID', () => {
+  it('allowed_origins: unpacked extension always, store ID only if valid', () => {
     expect(allowedExtensionIds(null)).toEqual([ALRAUNE_EXTENSION_ID])
     expect(allowedExtensionIds('kaputt')).toEqual([ALRAUNE_EXTENSION_ID])
     expect(allowedExtensionIds(ALRAUNE_EXTENSION_ID)).toEqual([ALRAUNE_EXTENSION_ID])
@@ -104,7 +104,7 @@ describe('Store-ID', () => {
 })
 
 describe('Windows', () => {
-  it('benannte Pipe je Datenordner statt Unix-Socket', () => {
+  it('named pipe per data folder instead of a Unix socket', () => {
     const p = bridgeSocketPath('C:\\Users\\Jörg Müller\\AppData\\Roaming\\Alraune', 'win32')
     expect(p).toMatch(/^\\\\\.\\pipe\\alraune-[0-9a-f]{16}$/)
     expect(isPipePath(p)).toBe(true)
@@ -113,7 +113,7 @@ describe('Windows', () => {
     expect(isPipePath('/tmp/x.sock')).toBe(false)
   })
 
-  it('.bat-Start-Skript: CRLF, UTF-8, Datenpfade über %~dp0 (Umlaute im Nutzerordner), % verdoppelt', () => {
+  it('.bat start script: CRLF, UTF-8, data paths via %~dp0 (umlauts in the user folder), % doubled', () => {
     const s = launcherScript('C:\\Users\\Jörg Müller\\AppData\\Local\\Programs\\100% Alraune\\Alraune.exe', 'C:\\Users\\Jörg Müller\\x\\native-host\\alraune-bridge-host.cjs', 'C:\\Users\\Jörg Müller\\x\\extension-bridge.json', 'win32')
     expect(s.split('\r\n')).toEqual([
       '@echo off',
@@ -126,7 +126,7 @@ describe('Windows', () => {
     ])
   })
 
-  it('Einrichten setzt die Schlüssel und merkt sie sich; nach dem Umzug biegt das Auffrischen genau diese um', () => {
+  it('setup sets the keys and remembers them; after the move the refresh redirects exactly these', () => {
     const keys = browserHostTargets('win32', 'C:\\Users\\a').map((t) => t.registryKey!)
     const { reg, keys: regKeys } = fakeReg()
     const oldData = join(base, 'leitstand')
@@ -142,7 +142,7 @@ describe('Windows', () => {
     expect(JSON.parse(readFileSync(join(oldData, 'native-host', REGISTRY_RECORD_FILE), 'utf8'))).toEqual({ manifest: windowsManifestPath(oldData), keys })
     expect(hostInstalled(oldData, [], o)).toBe(true)
 
-    // Umzug: der Datenordner wird kopiert (samt Kopplung und Aufzeichnung); ein Schlüssel lässt sich gerade nicht setzen
+    // Move: the data folder is copied (including pairing and recording); one key cannot be set right now
     const newData = join(base, 'Alraune')
     mkdirSync(join(newData, 'native-host'), { recursive: true })
     writeFileSync(join(newData, BRIDGE_CONFIG_FILE), readFileSync(join(oldData, BRIDGE_CONFIG_FILE)))
@@ -152,36 +152,36 @@ describe('Windows', () => {
     expect(written).toEqual([windowsManifestPath(newData), keys[0], keys[2]])
     expect(flaky.keys.get(keys[0])).toBe(windowsManifestPath(newData))
     expect(hostInstalled(newData, [], o)).toBe(true)
-    // zweiter Start: nichts mehr zu tun
+    // second start: nothing left to do
     expect(refreshNativeHost({ ...o, reg: flaky.reg, dataDir: newData })).toEqual([])
-    // Kopplung zeigt auf eine Pipe des neuen Ordners
+    // Pairing points to a pipe of the new folder
     expect(JSON.parse(readFileSync(join(newData, BRIDGE_CONFIG_FILE), 'utf8')).socket).toBe(bridgeSocketPath(newData))
   })
 
-  it('Einrichten bricht ab, wenn kein Schlüssel gesetzt werden kann (Meldung beim Klick)', () => {
+  it('setup aborts when no key can be set (message on click)', () => {
     const keys = browserHostTargets('win32', 'C:\\Users\\a').map((t) => t.registryKey!)
     const { reg } = fakeReg(keys)
     expect(() => installNativeHost({ dataDir: join(base, 'x'), execPath: 'C:\\A.exe', hostSource: HOST, extensionSource: EXT, hostDirs: [], registryKeys: keys, platform: 'win32', reg })).toThrow(/Zugriff verweigert/)
   })
 })
 
-describe('Kopie der Erweiterung', () => {
-  it('merkt sich ihren Datenordner; Alraune erkennt alte Ordner und alte Versionen', () => {
+describe('Copy of the extension', () => {
+  it('remembers its data folder; Alraune detects old folders and old versions', () => {
     const dataDir = join(base, 'Alraune')
     installNativeHost({ dataDir, execPath: process.execPath, hostSource: HOST, extensionSource: EXT, hostDirs: [] })
     expect(JSON.parse(readFileSync(join(dataDir, 'chrome-extension', EXTENSION_LOCATION_FILE), 'utf8'))).toEqual({ dataDir })
     const base0 = { connected: true, dataDir, shippedVersion: '0.3.0' }
     expect(extensionReloadNeeded({ ...base0, location: dataDir, version: '0.3.0' })).toBe(null)
     expect(extensionReloadNeeded({ ...base0, location: join(base, 'leitstand'), version: '0.3.0' })).toEqual({ reason: 'other-folder', from: join(base, 'leitstand') })
-    // Kopie von vor dem Umzug: ohne Herkunftsdatei, aber ältere Version
+    // Copy from before the move: without origin file, but older version
     expect(extensionReloadNeeded({ ...base0, location: null, version: '0.2.0' })).toEqual({ reason: 'outdated', from: null })
     expect(extensionReloadNeeded({ ...base0, connected: false, location: null, version: '0.2.0' })).toBe(null)
     expect(compareVersions('0.10.0', '0.9.1')).toBeGreaterThan(0)
   })
 })
 
-describe('Echter Durchlauf mit Leerzeichen, Umlauten und Hochkomma im Pfad', () => {
-  it.skipIf(process.platform === 'win32')('Start-Skript startet den Host, der sich mit dem Token bei Alraune anmeldet', async () => {
+describe('Real run with spaces, umlauts and an apostrophe in the path', () => {
+  it.skipIf(process.platform === 'win32')('start script starts the host, which signs in to Alraune with the token', async () => {
     const dataDir = join(base, "Jörg Müller's Daten", 'Alraune')
     const hostDirs = [join(base, 'Programme', 'Google', 'Chrome Beta', 'NativeMessagingHosts')]
     const r = installNativeHost({ dataDir, execPath: process.execPath, hostSource: HOST, extensionSource: EXT, hostDirs })
@@ -203,11 +203,11 @@ describe('Echter Durchlauf mit Leerzeichen, Umlauten und Hochkomma im Pfad', () 
       })
     })
     try {
-      // so startet Chrome den Host: das Programm aus „path“, Ursprung als Argument
+      // this is how Chrome starts the host: the program from "path", origin as argument
       const child = spawn(launcher, [`chrome-extension://${ALRAUNE_EXTENSION_ID}/`], { stdio: ['pipe', 'pipe', 'pipe'] })
       const got: Record<string, unknown>[] = []
       child.stdout.on('data', hostLib.nativeDecoder((m: Record<string, unknown>) => got.push(m), () => {}))
-      // Nachricht vor hello (die Erweiterung liest erst ihre Herkunftsdatei): muss warten, bis hello raus ist
+      // Message before hello (the extension first reads its origin file): must wait until hello is out
       child.stdin.write(hostLib.encodeNative({ type: 'focus', id: 'f', key: 'thr_ü' }))
       await new Promise((res) => setTimeout(res, 300))
       child.stdin.write(hostLib.encodeNative({ type: 'hello', extensionVersion: '0.3.0', protocol: 2, location: dataDir }))
@@ -223,12 +223,12 @@ describe('Echter Durchlauf mit Leerzeichen, Umlauten und Hochkomma im Pfad', () 
     }
   })
 
-  it.skipIf(process.platform === 'win32')('fremder Server am Socket (Pipe vorher angelegt) bekommt das Token nie', async () => {
+  it.skipIf(process.platform === 'win32')('foreign server on the socket (pipe created beforehand) never gets the token', async () => {
     const dataDir = join(base, 'Alraune')
     const config = ensureBridgeConfig(dataDir)
     mkdirSync(join(dataDir, 'run'), { recursive: true, mode: 0o700 })
     const seen: string[] = []
-    // gibt sich als Alraune aus, kennt das Token aber nicht
+    // poses as Alraune, but does not know the token
     const fake = createServer((sock) => {
       sock.setEncoding('utf8')
       sock.on('data', (d: string) => {
@@ -258,7 +258,7 @@ describe('Echter Durchlauf mit Leerzeichen, Umlauten und Hochkomma im Pfad', () 
     }
   })
 
-  it('Server: nach auth zählt nur der richtige Nachweis', async () => {
+  it('server: after auth only the correct proof counts', async () => {
     const dataDir = join(base, 'Alraune')
     const config = ensureBridgeConfig(dataDir)
     const server = await startBridgeServer({
@@ -293,7 +293,7 @@ describe('Echter Durchlauf mit Leerzeichen, Umlauten und Hochkomma im Pfad', () 
       expect(good.some((l) => l.includes('"welcome"'))).toBe(true)
       const bad = await attempt((n) => bridgeProof('falsch'.repeat(11), 'host', n))
       expect(bad.some((l) => l.includes('"welcome"'))).toBe(false)
-      // Token im Klartext statt Nachweis nach auth: abgelehnt
+      // Token in plaintext instead of proof after auth: rejected
       const raw = await attempt(() => config.token)
       expect(raw.some((l) => l.includes('"welcome"'))).toBe(false)
     } finally {

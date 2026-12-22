@@ -1,6 +1,6 @@
-// Anhang-Übertragungen abgeglichener und geteilter Projekte: Zeilen an der Nachricht (Fortschritt, Abbrechen, Wiederholen,
-// Platzhalter „wird geholt“) und die Übersicht unter Einstellungen → Speicherort & Schlüssel. Live über das Ereignis 'sync.transfers'
-// (der Hauptprozess drosselt auf höchstens vier Meldungen je Sekunde) – kein Dauer-Abfragen.
+// Attachment transfers of synced and shared projects: rows on the message (progress, cancel, retry,
+// placeholder "being fetched") and the overview under Settings → Storage & key. Live via the event 'sync.transfers'
+// (the main process throttles to at most four reports per second) – no constant polling.
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Ban, Check, CloudDownload, Clock, RotateCw, X } from 'lucide-react'
 import type { SyncTransfer } from '@shared/api/sync'
@@ -13,7 +13,7 @@ import { MessageAttachments } from '../Attachments'
 import { IconButton } from '../ui'
 import { t } from '@shared/i18n'
 
-// ---------- Gemeinsamer Stand: eine Abfrage je Projekt, egal wie viele Nachrichten sie zeigen ----------
+// ---------- Shared state: one query per project, no matter how many messages show it ----------
 
 interface Feed {
   rows: SyncTransfer[]
@@ -37,7 +37,7 @@ function load(key: string, f: Feed): void {
     .catch(() => {})
 }
 
-/** Neu laden, höchstens alle 300 ms (Fortschritt kommt in schneller Folge) */
+/** Reload at most every 300 ms (progress arrives in quick succession) */
 function schedule(key: string, f: Feed): void {
   if (f.timer) return
   const wait = Math.max(0, 300 - (Date.now() - f.last))
@@ -72,7 +72,7 @@ function subscribe(key: string, fn: () => void): () => void {
 }
 
 function useFeed(key: string): SyncTransfer[] {
-  // stabil je Schlüssel: sonst meldet sich jede Darstellung ab und wieder an (und lädt neu)
+  // stable per key: otherwise every render unsubscribes and resubscribes (and reloads)
   const sub = useCallback((fn: () => void) => subscribe(key, fn), [key])
   const get = useCallback(() => feeds.get(key)?.rows ?? EMPTY, [key])
   return useSyncExternalStore(sub, get)
@@ -89,7 +89,7 @@ async function retry(id: string): Promise<void> {
   refresh()
 }
 
-// ---------- Eine Zeile ----------
+// ---------- One row ----------
 
 const TONE_TEXT: Record<TransferTone, string> = { muted: 'text-muted', active: 'text-accent', ok: 'text-ok', danger: 'text-danger' }
 
@@ -111,7 +111,7 @@ function StateIcon({ t }: { t: SyncTransfer | null }) {
   }
 }
 
-/** Zeile einer Übertragung; ohne Übertragung: Platzhalter für eine angekündigte, noch nicht geholte Datei */
+/** Row of a transfer; without a transfer: placeholder for an announced, not yet fetched file */
 export function TransferLine({ name, size, t: tr, project, className }: { name: string; size: number; t: SyncTransfer | null; project?: string; className?: string }) {
   const s = tr ? transferStatus(tr) : null
   const [busy, setBusy] = useState(false)
@@ -163,13 +163,13 @@ export function TransferLine({ name, size, t: tr, project, className }: { name: 
   )
 }
 
-// ---------- An der Nachricht ----------
+// ---------- On the message ----------
 
 const hasSyncedRefs = (meta: Record<string, unknown>): boolean => Array.isArray(meta.files) && meta.files.length > 0
 
 /**
- * Anhänge einer gesendeten Nachricht samt Übertragungen. Nachrichten ohne Datei-Anhang und ohne abgeglichene Dateien
- * fragen nichts ab.
+ * Attachments of a sent message including transfers. Messages without a file attachment and without synced files
+ * query nothing.
  */
 export function MessageFiles({ list, meta, messageId, projectId, align = 'end' }: { list: MessageAttachment[]; meta: Record<string, unknown>; messageId: string; projectId: string; align?: 'start' | 'end' }) {
   if (!hasSyncedRefs(meta) && !list.some((a) => a.kind !== 'doc')) return <MessageAttachments list={list} align={align} />
@@ -194,7 +194,7 @@ function MessageFilesSynced({ list, meta, messageId, projectId, align }: { list:
   )
 }
 
-/** Uhrzeit, die nur solange weiterläuft, wie eine „fertig“-Zeile noch verschwinden muss */
+/** Clock that only keeps ticking while a "done" row still has to disappear */
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -205,7 +205,7 @@ function useNow(active: boolean): number {
   return active ? now : Date.now()
 }
 
-// ---------- Übersicht (Einstellungen → Speicherort & Schlüssel) ----------
+// ---------- Overview (Settings → Storage & key) ----------
 
 export function TransfersOverview() {
   const rows = useFeed(OVERVIEW)

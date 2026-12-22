@@ -1,6 +1,6 @@
-// Pillen für Aufträge im Eingabefeld und an gesendeten Nachrichten: „Design“ aus „Etwas Neues erstellen“,
-// ein Skill, ein Connector oder ein Plugin. Hover (oder Fokus) zeigt in Alltagssprache, was die Pille bewirkt; ein Klick
-// öffnet ein kleines Menü (Art wechseln, entfernen). Die Anweisung selbst ist nie als Rohtext zu sehen.
+// Pills for tasks in the input field and on sent messages: "Design" from "Create something new",
+// a skill, a connector or a plugin. Hover (or focus) shows in everyday language what the pill does; a click
+// opens a small menu (change kind, remove). The instruction itself is never visible as raw text.
 import { BookOpen, Plug, Puzzle, X } from 'lucide-react'
 import { useId, type ComponentType } from 'react'
 import type { LucideProps } from 'lucide-react'
@@ -10,11 +10,11 @@ import { CREATE_TILES, TypeSwatch, type CreateTile } from '../library/types'
 import { MenuButton, type MenuEntry } from '../Menu'
 import { t } from '@shared/i18n'
 
-/** Kacheln, die als Pille taugen (ohne „Eigenes erstellen“). */
+/** Tiles that work as a pill (without "Create your own"). */
 export const TAG_TILES: CreateTile[] = CREATE_TILES.filter((t) => t.instruction)
 
 export function createTag(tile: CreateTile): MessageTag {
-  // Ergebnis gleich anklickbar: Die Werkzeug-Antwort liefert dafür einen Artefakt-Link
+  // Result clickable right away: the tool response provides an artifact link for that
   return { kind: 'create', id: tile.id, label: tile.label, instruction: `${tile.instruction} Link the result at the start of your reply using the reference from the tool response.` }
 }
 
@@ -22,7 +22,7 @@ export function skillTag(name: string): MessageTag {
   return { kind: 'skill', id: name, label: name, instruction: `Use the skill "${name}" for this message (read its instructions first).` }
 }
 
-/** id: name@marktplatz (eindeutig), label: Name des Plugins. */
+/** id: name@marketplace (unique), label: name of the plugin. */
 export function pluginTag(id: string, name: string): MessageTag {
   return { kind: 'plugin', id, label: name, instruction: `Use the plugin "${name}" for this message (${id}: its skills, commands and tools).` }
 }
@@ -41,7 +41,7 @@ interface Look {
 
 const NEUTRAL = 'var(--c-text2)'
 
-/** Farbe, Symbol und Erklärung einer Pille; unbekannte Arten (ältere/neuere Version) bleiben neutral. */
+/** Color, icon and explanation of a pill; unknown kinds (older/newer version) stay neutral. */
 export function tagLook(tag: MessageTag, descriptions?: Map<string, string>): Look {
   if (tag.kind === 'create') {
     const tile = TAG_TILES.find((t) => t.id === tag.id)
@@ -68,7 +68,7 @@ function Swatch({ look, size }: { look: Look; size: number }) {
   return <TypeSwatch color={look.color} icon={look.icon} size={size} />
 }
 
-/** Karte mit der Erklärung (Hover/Fokus über der Pille). */
+/** Card with the explanation (hover/focus over the pill). */
 function HoverCard({ tag, look, menu = true, id }: { tag: MessageTag; look: Look; menu?: boolean; id?: string }) {
   return (
     <span
@@ -76,10 +76,10 @@ function HoverCard({ tag, look, menu = true, id }: { tag: MessageTag; look: Look
       role="tooltip"
       className={cx(
         'pointer-events-none invisible absolute z-30',
-        // Im Eingabefeld nach oben (darunter liegt die Fußzeile), an Nachrichten nach unten (oben schneidet der Verlauf ab)
+        // In the input field upwards (the footer is below), on messages downwards (the history cuts off at the top)
         menu ? 'bottom-[calc(100%+8px)] left-0' : 'top-[calc(100%+6px)] right-0',
         ' flex w-[264px] flex-col gap-1.5 rounded-xl border border-line bg-pop p-3 text-left opacity-0 shadow-pop transition-[opacity,visibility] delay-0 duration-100 group-hover/tag:visible group-hover/tag:opacity-100 group-hover/tag:delay-300 group-focus-within/tag:visible group-focus-within/tag:opacity-100',
-        // Menü offen: die Karte würde es verdecken
+        // Menu open: the card would cover it
         'group-has-[[aria-expanded=true]]/tag:invisible group-has-[[aria-expanded=true]]/tag:opacity-0'
       )}
     >
@@ -94,7 +94,7 @@ function HoverCard({ tag, look, menu = true, id }: { tag: MessageTag; look: Look
   )
 }
 
-/** Pille im Eingabefeld: Klick öffnet das Menü, X entfernt. */
+/** Pill in the input field: a click opens the menu, X removes it. */
 export function TagPill({
   tag,
   onRemove,
@@ -151,7 +151,7 @@ export function TagPill({
   )
 }
 
-/** Kleine Pillen über einer gesendeten Nachricht (nur ansehen, Hover erklärt). */
+/** Small pills above a sent message (view only, hover explains). */
 export function MessageTags({ list }: { list: MessageTag[] }) {
   const base = useId()
   if (!list.length) return null

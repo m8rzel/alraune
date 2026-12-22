@@ -1,10 +1,10 @@
-// Tipphilfe für die 24 Wiederherstellungs-Wörter (englische BIP39-Liste): Text säubern, unbekannte Wörter finden und
-// ähnliche Wörter vorschlagen. Rein lokal; die eigentliche Prüfung (Prüfsumme) macht der Hauptprozess.
+// Typing help for the 24 recovery words (English BIP39 list): clean up text, find unknown words and
+// suggest similar words. Purely local; the actual check (checksum) is done by the main process.
 import { wordlist } from '@scure/bip39/wordlists/english.js'
 
 const known = new Set(wordlist)
 
-/** Eingabe in Wörter zerlegen; Nummerierungen wie „1.“ oder „12)“ beim Einfügen aus dem Kit fallen weg */
+/** Split input into words; numbering like "1." or "12)" when pasting from the kit is dropped */
 export function splitWords(text: string): string[] {
   return text
     .toLowerCase()
@@ -17,7 +17,7 @@ export function isKnownWord(w: string): boolean {
   return known.has(w)
 }
 
-/** Tippabstand (Einfügen, Löschen, Ersetzen, Buchstabendreher); bricht ab, sobald er über `max` liegt */
+/** Typing distance (insert, delete, replace, transposition); aborts as soon as it exceeds `max` */
 function distance(a: string, b: string, max: number): number {
   if (Math.abs(a.length - b.length) > max) return max + 1
   const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)])
@@ -34,7 +34,7 @@ function distance(a: string, b: string, max: number): number {
   return d[a.length][b.length]
 }
 
-/** Bis zu `max` Vorschläge: erst Wörter mit diesem Anfang (in BIP39 sind die ersten vier Buchstaben eindeutig), dann ähnliche */
+/** Up to `max` suggestions: first words with this beginning (in BIP39 the first four letters are unique), then similar ones */
 export function suggestWords(input: string, max = 4): string[] {
   const w = input.toLowerCase().trim()
   if (!w || known.has(w)) return []
@@ -54,13 +54,13 @@ export function suggestWords(input: string, max = 4): string[] {
 }
 
 export interface WordIssue {
-  /** Stelle 0–23 */
+  /** Position 0–23 */
   index: number
   word: string
   suggestions: string[]
 }
 
-/** Stand der Eingabe: gesäuberte Wörter und alle, die nicht in der Liste stehen */
+/** State of the input: cleaned-up words and all those not in the list */
 export function checkWordInput(text: string): { words: string[]; issues: WordIssue[] } {
   const words = splitWords(text)
   const issues = words.flatMap((word, index) => (known.has(word) ? [] : [{ index, word, suggestions: suggestWords(word) }]))

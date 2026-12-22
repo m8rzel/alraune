@@ -1,4 +1,4 @@
-// Markdown-Docs je Projekt: Versionen, Kommentare an Textstellen (Anker = Zitat), Kommentar optional an einen Thread.
+// Markdown docs per project: versions, comments on text passages (anchor = quote), comment optionally to a thread.
 import type { HubDoc, HubDocComment, HubDocVersion } from '@shared/api/hub'
 import { emitUi, internal } from '../bus'
 import { mergeText } from '../sync/collab-model'
@@ -14,7 +14,7 @@ import { t } from '@shared/i18n'
 type Row = Record<string, any>
 const db = () => getRepo().db
 const QUOTE_MAX = 600
-/** Wie beim Abgleich (sync/comments.ts): längere Kommentare nähme ein anderes Gerät nicht an */
+/** As in sync (sync/comments.ts): another device would not accept longer comments */
 const BODY_MAX = 4000
 
 const mapDoc = (r: Row): HubDoc => ({
@@ -66,7 +66,7 @@ export function getDoc(docId: string): HubDoc {
 
 export function listDocs(projectId: string): HubDoc[] {
   const own = (db().prepare(`${DOC_SELECT} WHERE d.project_id = ? ORDER BY d.updated_at DESC`).all(projectId) as Row[]).map(mapDoc)
-  // Dazu einzeln geteilte Docs, die aus diesem Projekt kamen (liegen in ihrer Hülle, sync/pieces.ts)
+  // Plus individually shared docs that came from this project (they live in their wrapper, sync/pieces.ts)
   const loose = piecesShownIn(getRepo(), projectId, 'doc').flatMap((x) => (db().prepare(`${DOC_SELECT} WHERE d.id = ? AND d.project_id = ?`).all(x.itemId, x.hull) as Row[]).map(mapDoc))
   return loose.length ? [...own, ...loose].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : own
 }
@@ -91,8 +91,8 @@ export function createDoc(projectId: string, title: string, content = ''): HubDo
 }
 
 /**
- * Speichert nur, wenn sich Titel oder Inhalt ändern; jede Änderung ist eine neue Version. Mit baseVersion älter als der
- * jetzige Stand (inzwischen kam eine Fassung von anderswo): Text dreifach zusammenführen, Titel nur, wenn hier geändert.
+ * Saves only if the title or content changes; every change is a new version. With a baseVersion older than the
+ * current state (meanwhile a version came from elsewhere): three-way merge the text, the title only if changed here.
  */
 export function saveDoc(docId: string, patch: { content?: string; title?: string; baseVersion?: number }, author = 'user'): HubDoc {
   const cur = getDoc(docId)
@@ -117,16 +117,16 @@ export function saveDoc(docId: string, patch: { content?: string; title?: string
   return getDoc(docId)
 }
 
-/** Verschiebt ein Doc samt Versionen und Kommentaren in ein anderes Projekt. Kommentare behalten den Vermerk,
- *  an welchen Thread sie gingen (Verlauf); neue Kommentare gehen an Threads des Zielprojekts. */
-/** piece: Umzug in die eigene Hülle eines einzeln geteilten Stücks und zurück – nur dann ist eine Hülle als Ziel erlaubt */
+/** Moves a doc including versions and comments to another project. Comments keep the note of
+ *  which thread they went to (history); new comments go to threads of the target project. */
+/** piece: move into the own wrapper of an individually shared piece and back – only then is a wrapper allowed as target */
 export function moveDoc(docId: string, projectId: string, opts: { piece?: boolean } = {}): HubDoc {
   const doc = getDoc(docId)
   const target = getRepo().getProject(projectId)
   if (!target) throw new Error(t('Project not found'))
   if (!opts.piece && isHull(getRepo(), projectId)) throw new Error(t('Project not found'))
   if (doc.projectId === projectId) return doc
-  // Läuft ein Projekt gerade auf einem anderen Gerät, würde das Zurückholen die Verschiebung überschreiben
+  // If a project is currently running on another device, fetching it back would overwrite the move
   for (const p of [getRepo().getProject(doc.projectId), target])
     if (p?.lockedByDevice) throw new Error(t('“{name}” is currently running on {device}. Bring it back first, then move it.', { name: p.name, device: p.lockedByDevice }))
   db().transaction(() => {
@@ -138,7 +138,7 @@ export function moveDoc(docId: string, projectId: string, opts: { piece?: boolea
   return getDoc(doc.id)
 }
 
-/** Löscht das Doc samt Versionen und Kommentaren; Pin und Ordner-Zuordnung werden vergessen. */
+/** Deletes the doc including versions and comments; pin and folder assignment are forgotten. */
 export function deleteDoc(docId: string): void {
   const doc = getDoc(docId)
   db().transaction(() => {
@@ -161,7 +161,7 @@ export function restoreDoc(docId: string, version: number): HubDoc {
   return saveDoc(docId, { content: r.content, title: r.title }, `restore:v${version}`)
 }
 
-// ---------- Kommentare ----------
+// ---------- Comments ----------
 
 export function listDocComments(docId: string): HubDocComment[] {
   const who = commentAuthority(getDoc(docId).projectId)
@@ -174,12 +174,12 @@ function getComment(id: string): HubDocComment {
   return mapComment(r, commentAuthority(getDoc(r.doc_id).projectId))
 }
 
-/** Lokale Änderung an Kommentaren: bald abgleichen (geteilte Projekte) */
+/** Local change to comments: sync soon (shared projects) */
 const touch = (docId: string): void => {
   internal.emit('sync.touch', getDoc(docId).projectId)
 }
 
-/** Steht die zitierte Stelle noch im Doc? (Leerraum wird großzügig verglichen.) */
+/** Is the quoted passage still in the doc? (Whitespace is compared generously.) */
 export function anchorFound(content: string, quote: string): boolean {
   if (!quote.trim()) return true
   const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -210,7 +210,7 @@ export async function addDocComment(input: { docId: string; quote: string; body:
   return getComment(id)
 }
 
-/** Antwort auf einen Kommentar (bleibt am Doc; öffnet einen erledigten wieder) */
+/** Reply to a comment (stays on the doc; reopens a resolved one) */
 export function replyDocComment(commentId: string, body: string): HubDocComment {
   const root = getComment(commentId)
   if (root.parentId) throw new Error(t('Please reply to the comment itself, not to a reply'))
@@ -228,7 +228,7 @@ export function replyDocComment(commentId: string, body: string): HubDocComment 
   return getComment(id)
 }
 
-/** Erledigt-Status lokal setzen; wer ihn gesetzt hat, stempelt der Abgleich (sync/comments.ts) */
+/** Set the resolved status locally; sync stamps who set it (sync/comments.ts) */
 function setResolved(commentId: string, resolved: boolean): void {
   db().prepare('UPDATE hub_doc_comments SET resolved = ?, state_at = ?, state_by = NULL, state_sig = NULL WHERE id = ?').run(resolved ? 1 : 0, nowIso(), commentId)
 }
@@ -241,7 +241,7 @@ export function resolveDocComment(commentId: string, resolved: boolean): HubDocC
   return getComment(commentId)
 }
 
-/** Eigenen Kommentar ändern; die Signatur erneuert der Abgleich */
+/** Edit an own comment; sync renews the signature */
 export function editDocComment(commentId: string, body: string): HubDocComment {
   const c = getComment(commentId)
   assertCanComment(getDoc(c.docId).projectId, `doc:${c.docId}`)
@@ -254,7 +254,7 @@ export function editDocComment(commentId: string, body: string): HubDocComment {
   return getComment(commentId)
 }
 
-/** Kommentar samt Antworten löschen: Autor, in geteilten Projekten auch Besitzer/Admin */
+/** Delete a comment including replies: the author, in shared projects also the owner/admin */
 export function deleteDocComment(commentId: string): void {
   const c = getComment(commentId)
   assertCanComment(getDoc(c.docId).projectId, `doc:${c.docId}`)
@@ -263,7 +263,7 @@ export function deleteDocComment(commentId: string): void {
   touch(c.docId)
 }
 
-/** Kommentar an einen Thread desselben Projekts schicken. */
+/** Send a comment to a thread of the same project. */
 export async function sendDocComment(commentId: string, threadId: string): Promise<HubDocComment> {
   const c = getComment(commentId)
   const doc = getDoc(c.docId)

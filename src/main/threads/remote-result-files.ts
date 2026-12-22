@@ -1,8 +1,8 @@
-// Ergebnis-Dateien von Läufen auf einem SSH-Ziel. Die Dateien bleiben am Ziel; verzeichnet werden sie als
-// ssh://<host><absoluter Pfad> (nie mit einem gleichnamigen Pfad auf diesem Mac zu verwechseln).
-// Vorschauen holt der vorhandene Kanal (ssh) in einen Zwischenspeicher im Datenordner – kleine Dateien von selbst,
-// große erst auf Klick. Zugriff nur auf Dateien, die ein Chat von genau diesem Ziel verzeichnet hat.
-// Docker braucht das nicht: der Arbeitsordner ist per Bind-Mount derselbe Pfad auf diesem Mac.
+// Result files of runs on an SSH target. The files stay on the target; they are recorded as
+// ssh://<host><absolute path> (never to be confused with a path of the same name on this Mac).
+// Previews are fetched by the existing channel (ssh) into a cache in the data folder – small files automatically,
+// large ones only on click. Access only to files that a chat recorded from exactly this target.
+// Docker doesn't need this: the work folder is the same path on this Mac via bind mount.
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, utimesSync } from 'node:fs'
@@ -16,19 +16,19 @@ import { childPathEnv } from '../harness/util'
 import { runRemoteScript, scriptCommand, shq, type RemoteTarget } from '../locations/remote'
 
 export const REMOTE_PREFIX = 'ssh://'
-/** Bis zu dieser Größe holt eine Kachel ihre Vorschau von selbst; größere erst auf Klick */
+/** Up to this size a tile fetches its preview automatically; larger ones only on click */
 export const REMOTE_PREVIEW_MAX = 8 * 1024 * 1024
-/** Obergrenze für das Holen auf Klick */
+/** Upper limit for fetching on click */
 export const REMOTE_FETCH_MAX = 2 * 1024 * 1024 * 1024
 const LIST_MAX = 2000
-/** Build-Nebenprodukte schon am Ziel aussortieren, damit sie LIST_MAX nicht aufbrauchen (genau prüft danach isBuildOutput) */
+/** Sort out build byproducts already on the target so they don't use up LIST_MAX (isBuildOutput checks precisely afterwards) */
 const SKIP_BUILD = `awk '{ l = tolower($0) } l !~ /\\/build\\/(intermediates|generated)\\// && (l !~ /\\/(build|dist|target)\\// || l ~ /\\.(${BUILD_RESULT_EXT.join('|')})$/)'`
 
 export function remoteUrl(host: string, path: string): string {
   return `${REMOTE_PREFIX}${host}${path.startsWith('/') ? '' : '/'}${path}`
 }
 
-/** ssh://host/pfad → Host und Pfad am Ziel; null bei allem anderen */
+/** ssh://host/path → host and path on the target; null for anything else */
 export function parseRemoteUrl(url: string): { host: string; path: string } | null {
   if (!url.startsWith(REMOTE_PREFIX)) return null
   const rest = url.slice(REMOTE_PREFIX.length)
@@ -36,21 +36,21 @@ export function parseRemoteUrl(url: string): { host: string; path: string } | nu
   if (i <= 0) return null
   const host = rest.slice(0, i)
   const path = rest.slice(i)
-  // Nur Hosts, wie sie im Arbeitsort stehen (Alias, Name, user@host) – nie mit „-“ vorn (wäre eine ssh-Option) –
-  // und keine Pfadtricks
+  // Only hosts as they appear in the work location (alias, name, user@host) – never with a leading "-" (would be an ssh option) –
+  // and no path tricks
   if (!HOST_RE.test(host) || path.split('/').includes('..')) return null
   return { host, path }
 }
 
 const markerOf = (threadId: string) => `"\${TMPDIR:-/tmp}"/leitstand-mark-${threadId.replace(/[^A-Za-z0-9_-]/g, '')}`
 
-/** Vor dem Lauf: Markierung am Ziel – danach zählen Dateien, die neuer sind */
+/** Before the run: marker on the target – afterwards files that are newer count */
 export async function remoteMark(t: RemoteTarget, threadId: string): Promise<boolean> {
   const r = await runRemoteScript(t, `touch ${markerOf(threadId)}`, { timeoutMs: 10_000 })
   return r?.code === 0
 }
 
-/** Ausgabe des Sammelskripts: erste Zeile git=0|1, dann „Größe<TAB>Pfad“ (relativ mit ./ oder absolut bei gemeldeten) */
+/** Output of the collection script: first line git=0|1, then "size<TAB>path" (relative with ./ or absolute for reported ones) */
 export function parseRemoteList(out: string): { git: boolean; files: { size: number; path: string }[] } {
   const lines = out.split('\n')
   const git = lines[0]?.trim() === 'git=1'
@@ -68,19 +68,19 @@ export function parseRemoteList(out: string): { git: boolean; files: { size: num
 const posixJoin = (root: string, rel: string) => `${root.replace(/\/+$/, '')}/${rel.replace(/^\.\//, '')}`
 
 /**
- * Nach dem Lauf: neue oder geänderte Dateien seit der Markierung (ohne versteckte Ordner und node_modules) plus gemeldete
- * Pfade im Arbeitsordner, gefiltert wie lokal. Die Markierung wird danach entfernt.
+ * After the run: new or changed files since the marker (without hidden folders and node_modules) plus reported
+ * paths in the work folder, filtered as locally. The marker is removed afterwards.
  */
 export async function remoteCollect(t: RemoteTarget, root: string, threadId: string, reported: string[], exclude: Set<string>, opts: { scan?: boolean } = {}): Promise<ResultFile[]> {
   const m = markerOf(threadId)
-  // scan: false – ein anderer Lauf arbeitete im selben Ordner; dann zählen nur gemeldete Dateien (Markierung trotzdem weg)
+  // scan: false – another run worked in the same folder; then only reported files count (marker removed anyway)
   const scan = opts.scan !== false
   const script = [
     `m=${m}`,
     `cd ${shq(root)} || exit 3`,
     `if [ -e .git ]; then echo git=1; else echo git=0; fi`,
     `if ${scan ? 'true' : 'false'} && [ -f "$m" ]; then find . \\( -type d \\( ${PRUNE_PATTERNS.map((p) => `-name '${p}'`).join(' -o ')} \\) \\) -prune -o -type f -newer "$m" -print 2>/dev/null | ${SKIP_BUILD} | head -n ${LIST_MAX} | while IFS= read -r f; do s=$(wc -c < "$f" 2>/dev/null | tr -d ' '); [ -n "$s" ] && printf '%s\\t%s\\n' "$s" "$f"; done; fi`,
-    // Gemeldete Pfade (stdin, je Zeile einer): nur echte Dateien, keine Links
+    // Reported paths (stdin, one per line): only real files, no links
     `while IFS= read -r p; do [ -f "$p" ] && [ ! -L "$p" ] && printf '%s\\t%s\\n' "$(wc -c < "$p" | tr -d ' ')" "$p"; done`,
     `rm -f "$m"`
   ].join('\n')
@@ -92,11 +92,11 @@ export async function remoteCollect(t: RemoteTarget, root: string, threadId: str
   const out: ResultFile[] = []
   for (const f of files) {
     const abs = f.path.startsWith('/') ? f.path : posixJoin(base, f.path)
-    // Nur im Arbeitsordner (gemeldete Pfade außerhalb bleiben draußen)
+    // Only in the work folder (reported paths outside stay out)
     if (!abs.startsWith(base + '/') || abs.split('/').includes('..')) continue
     const rel = abs.slice(base.length + 1)
     const url = remoteUrl(t.host, abs)
-    // „./“ heißt: vom Vergleich gefunden, nicht von der Harness gemeldet
+    // "./" means: found by the comparison, not reported by the harness
     if (f.path.startsWith('./') && isBuildOutput(rel)) continue
     if (seen.has(url) || exclude.has(url) || !isResultCandidate(rel) || !showAsResult(rel, git)) continue
     seen.add(url)
@@ -111,12 +111,12 @@ export function remoteResultFilesMeta(files: ResultFile[], host: string, root: s
 }
 
 // ---------------------------------------------------------------------------------------------
-// Zugriff aus der Oberfläche
+// Access from the UI
 
 const CACHE_MS = 3000
 let recordedCache: { at: number; files: Map<string, ResultFile> } | null = null
 
-/** Alle verzeichneten SSH-Ergebnisse (Url → Datei) */
+/** All recorded SSH results (URL → file) */
 function recorded(): Map<string, ResultFile> {
   if (recordedCache && Date.now() - recordedCache.at < CACHE_MS) return recordedCache.files
   const files = new Map<string, ResultFile>()
@@ -141,7 +141,7 @@ export function remoteCacheDir(): string {
   return join(getCtx().dataDir, 'remote-files')
 }
 
-/** Ablage der Kopie: je Url ein Ordner, darin die Datei unter ihrem Namen (Quick Look und Finder brauchen die Endung) */
+/** Storage of the copy: one folder per URL, containing the file under its name (Quick Look and Finder need the extension) */
 function cachePathOf(url: string): string {
   const name = url.split('/').pop() || 'datei'
   return join(remoteCacheDir(), createHash('sha1').update(url).digest('hex').slice(0, 16), name)
@@ -152,7 +152,7 @@ function cachedCopy(url: string, size: number): string | null {
   try {
     const st = statSync(p)
     if (st.size !== size) return null
-    // Benutzt: Zugriffszeit für das Aufräumen; mtime bleibt (Schlüssel des Vorschaubild-Caches)
+    // Used: access time for cleanup; mtime stays (key of the thumbnail cache)
     utimesSync(p, new Date(), st.mtime)
     return p
   } catch {
@@ -160,13 +160,13 @@ function cachedCopy(url: string, size: number): string | null {
   }
 }
 
-/** Grenzen des Zwischenspeichers: älteste Kopien zuerst weg, Ältere als maxAgeDays immer */
+/** Cache limits: oldest copies go first, ones older than maxAgeDays always */
 export const REMOTE_CACHE_LIMITS = { maxBytes: 2 * 1024 ** 3, maxAgeDays: 14 }
 const CACHE_ENTRY_RE = /^[0-9a-f]{16}$/
 
 /**
- * Räumt nur den eigenen Ordner remote-files auf (Unterordner mit 16 Hex-Zeichen, darin die Kopie). Läuft gerade eine
- * Übertragung, bleibt ihr Ordner stehen. Liefert, wie viele Kopien entfernt wurden.
+ * Only cleans up its own remote-files folder (subfolders with 16 hex characters, containing the copy). If a transfer
+ * is currently running, its folder stays. Returns how many copies were removed.
  */
 export function pruneRemoteCache(limits = REMOTE_CACHE_LIMITS, dir = remoteCacheDir(), now = Date.now()): number {
   let entries: { dir: string; size: number; used: number; busy: boolean }[] = []
@@ -174,7 +174,7 @@ export function pruneRemoteCache(limits = REMOTE_CACHE_LIMITS, dir = remoteCache
     for (const name of readdirSync(dir)) {
       if (!CACHE_ENTRY_RE.test(name)) continue
       const d = join(dir, name)
-      // Nur echte Ordner (kein Link nach draußen)
+      // Only real folders (no link to the outside)
       if (!lstatSync(d).isDirectory()) continue
       let size = 0
       let used = 0
@@ -184,7 +184,7 @@ export function pruneRemoteCache(limits = REMOTE_CACHE_LIMITS, dir = remoteCache
         if (!st.isFile()) continue
         size += st.size
         used = Math.max(used, st.atimeMs, st.mtimeMs)
-        // Halbe Datei einer laufenden Übertragung (jünger als eine Stunde) nicht anfassen
+        // Don't touch the half file of a running transfer (younger than one hour)
         if (f.endsWith('.part') && now - st.mtimeMs < 3600_000) busy = true
       }
       entries.push({ dir: d, size, used, busy })
@@ -205,7 +205,7 @@ export function pruneRemoteCache(limits = REMOTE_CACHE_LIMITS, dir = remoteCache
       total -= e.size
       removed++
     } catch {
-      /* nächstes Mal */
+      /* next time */
     }
   }
   return removed
@@ -219,7 +219,7 @@ export function remoteInfo(url: string): ResultFileInfo {
 }
 
 const inflight = new Map<string, Promise<string | null>>()
-// Höchstens so viele Übertragungen gleichzeitig (sshd verwirft ab MaxStartups neue Verbindungen)
+// At most this many transfers at once (sshd drops new connections beyond MaxStartups)
 const PARALLEL = 3
 let active = 0
 const waiting: (() => void)[] = []
@@ -235,8 +235,8 @@ async function slot<T>(job: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Lokale Kopie einer verzeichneten Datei (holt sie bei Bedarf über ssh). max: größer wird nicht geholt (null).
- * Gleichzeitige Anfragen für dieselbe Datei teilen sich einen Transfer.
+ * Local copy of a recorded file (fetches it via ssh if needed). max: larger isn't fetched (null).
+ * Concurrent requests for the same file share one transfer.
  */
 export function ensureLocalCopy(url: string, max = REMOTE_FETCH_MAX): Promise<string | null> {
   const f = recorded().get(url)
@@ -247,7 +247,7 @@ export function ensureLocalCopy(url: string, max = REMOTE_FETCH_MAX): Promise<st
   if (f.size > max) return Promise.resolve(null)
   const running = inflight.get(url)
   if (running) return running
-  // Fortschritt an die Oberfläche, höchstens alle 250 ms
+  // Progress to the UI, at most every 250 ms
   let last = 0
   const progress = (received: number) => {
     const now = Date.now()
@@ -265,26 +265,26 @@ export function ensureLocalCopy(url: string, max = REMOTE_FETCH_MAX): Promise<st
   return p
 }
 
-/** Holt eine Datei über den Kanal (ssh bzw. docker exec) nach dest; nur reguläre Dateien, Größe muss stimmen */
+/** Fetches a file via the channel (ssh or docker exec) to dest; only regular files, size must match */
 export function fetchRemoteFile(t: RemoteTarget, remotePath: string, dest: string, size: number, onProgress?: (received: number) => void): Promise<string | null> {
   mkdirSync(join(dest, '..'), { recursive: true })
   const part = `${dest}.part`
-  // Kein Link, nur reguläre Datei – sonst nichts senden
+  // No link, only a regular file – otherwise send nothing
   const { cmd, args } = scriptCommand(t, `p=${shq(remotePath)}; [ -f "$p" ] && [ ! -L "$p" ] && exec cat -- "$p"; exit 4`)
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { env: { ...process.env, PATH: childPathEnv() }, stdio: ['ignore', 'pipe', 'ignore'] })
     const out = createWriteStream(part)
-    // Großzügig: 1 MB/s plus Verbindungsaufbau
+    // Generous: 1 MB/s plus connection setup
     const timer = setTimeout(() => child.kill('SIGTERM'), 20_000 + Math.ceil(size / (1024 * 1024)) * 1000)
     child.stdout.pipe(out)
     let got = 0
     child.stdout.on('data', (b: Buffer) => {
       got += b.length
-      // Datei ist inzwischen größer als verzeichnet: abbrechen statt endlos weiterzulesen
+      // File is meanwhile larger than recorded: abort instead of reading on endlessly
       if (got > size) return child.kill('SIGTERM')
       onProgress?.(got)
     })
-    // Fertig erst, wenn der Prozess beendet UND die Datei geschrieben ist (Reihenfolge beider Ereignisse beliebig)
+    // Done only when the process has exited AND the file is written (order of both events arbitrary)
     let code: number | null | undefined
     let written = false
     let settled = false
@@ -318,18 +318,18 @@ export function fetchRemoteFile(t: RemoteTarget, remotePath: string, dest: strin
   })
 }
 
-/** Anfang einer Textdatei direkt vom Ziel (ohne die ganze Datei zu holen) */
+/** Beginning of a text file directly from the target (without fetching the whole file) */
 export async function remoteTextHead(url: string, maxBytes = 4000): Promise<string | null> {
   const f = recorded().get(url)
   const target = parseRemoteUrl(url)
   if (!f || !target || f.kind !== 'text') return null
   const local = cachedCopy(url, f.size)
-  if (local) return null // Aufrufer liest die Kopie
+  if (local) return null // Caller reads the copy
   const r = await runRemoteScript({ kind: 'ssh', host: target.host }, `p=${shq(target.path)}; [ -f "$p" ] && [ ! -L "$p" ] && head -c ${maxBytes} -- "$p"`, { timeoutMs: 15_000 })
   return r?.code === 0 ? r.stdout : null
 }
 
-/** Kopie, falls schon geholt (für Text-Vorschau aus dem Zwischenspeicher) */
+/** Copy, if already fetched (for text preview from the cache) */
 export function remoteCachedPath(url: string): string | null {
   const f = recorded().get(url)
   return f ? cachedCopy(url, f.size) : null

@@ -1,6 +1,6 @@
-// Bibliothek nach claude.ai: Titel mit Suche (⌘F), Reiter mit Unterstrich und in derselben Zeile Typ, Alle (Projekt/Quelle),
-// Raster/Liste, Sortieren und filtern, „Neu“. „Etwas Neues erstellen“ als Kachelreihe, Raster mit echter Vorschau, Liste,
-// Ordner (lokal), Anpinnen an die Seitenleiste, Kürzel auf der überfahrenen Karte. Docs erscheinen als Art „Dokumente“.
+// Library modeled on claude.ai: title with search (⌘F), tabs with underline and on the same line type, all (project/source),
+// grid/list, sort and filter, "New". "Create something new" as a tile row, grid with real preview, list,
+// folders (local), pinning to the sidebar, shortcuts on the hovered card. Docs appear as kind "Documents".
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   CalendarClock,
@@ -96,7 +96,7 @@ import { ScheduleList } from './ScheduleView'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
-/** Threads aller Projekte, für Reiter „Chats“ und „Thread öffnen“. */
+/** Threads of all projects, for the "Chats" tab and "Open thread". */
 function useThreads(projectIds: string[]): Thread[] {
   const [list, setList] = useState<Thread[]>([])
   const [tick, setTick] = useState(0)
@@ -115,7 +115,7 @@ function useThreads(projectIds: string[]): Thread[] {
   return list
 }
 
-/** Docs aller Projekte – erscheinen in der Bibliothek als „Dokumente“ und öffnen im Doc-Editor. */
+/** Docs of all projects – appear in the library as "Documents" and open in the doc editor. */
 function useDocs(projects: Project[]): { docs: HubDoc[]; reload: () => void } {
   const [docs, setDocs] = useState<HubDoc[]>([])
   const [tick, setTick] = useState(0)
@@ -134,7 +134,7 @@ function useDocs(projects: Project[]): { docs: HubDoc[]; reload: () => void } {
   return { docs, reload: () => setTick((t) => t + 1) }
 }
 
-/** Inhaltstreffer zur Suche (verzögert), id → Ausschnitt. */
+/** Content hits for the search (debounced), id → snippet. */
 function useContentHits(q: string, reloadKey: unknown): Map<string, string> {
   const [hits, setHits] = useState<Map<string, string>>(new Map())
   useEffect(() => {
@@ -178,8 +178,8 @@ export function LibraryView() {
   const projects = s.projects.filter((p) => !p.archived)
   const archived = useMemo(() => new Set(s.projects.filter((p) => p.archived).map((p) => p.id)), [s.projects])
   const arts = useApi('hub.artifacts.library', [], (e) => (e.type === 'message.created' && e.message.kind === 'artifact') || e.type === 'project.updated')
-  // Einzeln geteilte Docs liegen in ihrer eigenen Hülle (sync/pieces.ts) und erscheinen unter dem Namen ihrer Stelle
-  // (die aus einem Projekt liefert hub.docs.list dieses Projekts schon mit)
+  // Individually shared docs live in their own envelope (sync/pieces.ts) and appear under the name of their place
+  // (hub.docs.list of a project already includes the ones from that project)
   const docProjects = useMemo(() => [...s.projects, ...s.pieces.filter((x) => x.kind === 'doc' && !s.projects.some((p) => p.id === x.shownIn)).map((x) => x.project)], [s.projects, s.pieces])
   const { docs, reload: reloadDocs } = useDocs(docProjects)
   const threads = useThreads(projects.map((p) => p.id))
@@ -246,7 +246,7 @@ export function LibraryView() {
     set({ tab: t })
   }
 
-  // Titel in Seitenleisten-Verweisen aktuell halten (nach Umbenennen), Gelöschtes vergessen
+  // Keep titles in sidebar references up to date (after renaming), forget deleted ones
   useEffect(() => {
     if (!arts.data) return
     const titles = new Map(items.map((i) => [i.id, i.title]))
@@ -257,19 +257,19 @@ export function LibraryView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items])
 
-  // ---------- Öffnen ----------
+  // ---------- Open ----------
   const openEntry = (e: LibraryEntry) => {
     noteOpened(refOf(e))
     if (e.docId) return s.openDoc(e.projectId, e.docId)
     setOpen(e)
     s.setOpenedFocus({ kind: 'artifact', id: e.id })
   }
-  // Zurück/Vor: Verlaufseintrag ohne Artefakt schließt das offene
+  // Back/forward: a history entry without an artifact closes the open one
   const { openedFocus } = s
   useEffect(() => {
     if (openedFocus?.kind !== 'artifact') setOpen(null)
   }, [openedFocus])
-  // Aus der Suche (⌘K) oder der Seitenleiste: Artefakt direkt öffnen
+  // From search (⌘K) or the sidebar: open the artifact directly
   const { focus, clearFocus, setOpenedFocus } = s
   useEffect(() => {
     if (focus?.kind !== 'artifact' || !arts.data) return
@@ -283,7 +283,7 @@ export function LibraryView() {
     }
     clearFocus()
   }, [focus, arts.data, clearFocus, setOpenedFocus])
-  // ⌘F fokussiert die Suche
+  // ⌘F focuses the search
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
@@ -296,11 +296,11 @@ export function LibraryView() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // ---------- Neu ----------
+  // ---------- New ----------
   const targetProject: Project | undefined = projects.find((p) => p.id === f.projectId) ?? projects.find((p) => p.id === s.projectId) ?? projects[0]
   const noProject = projects.length === 0 ? t('Create a project first') : undefined
   const startDraft = (tile: CreateTile) => {
-    // Kachel als Pille im Eingabefeld der Startseite (ohne Rohtext); „Eigenes erstellen“ = leeres Feld mit Cursor
+    // Tile as a pill in the home page input (without raw text); "Create your own" = empty field with cursor
     setPref(PREF.homeDraftTag, tile.id)
     s.go('home')
   }
@@ -368,7 +368,7 @@ export function LibraryView() {
     { label: t('Save link'), icon: <Link2 size={15} />, onSelect: () => setImportMode('link'), disabled: noProject }
   ]
 
-  // ---------- Aktionen ----------
+  // ---------- Actions ----------
   const dataDir = s.info?.dataDir
   const filePathOf = (a: LibraryEntry): string | null => {
     if (a.docId || a.kind === 'link' || !dataDir) return null
@@ -404,7 +404,7 @@ export function LibraryView() {
       await act('hub.docs.save', copy.id, { content: doc.content })
       reloadDocs()
     } else {
-      // Hauptprozess kopiert alle Versionen samt Dateien und behält die Quelle
+      // The main process copies all versions including files and keeps the source
       const copy = await act('hub.artifacts.duplicate', a.id)
       if (!copy) return
       arts.reload()
@@ -473,7 +473,7 @@ export function LibraryView() {
       },
       { label: t('Move to'), icon: <FolderInput size={15} />, submenu: moveItems(a) },
       { kind: 'separator' },
-      // Teilen: ganzes Projekt oder nur dieses Stück; ohne Projekt direkt einzeln (sync/pieces.ts)
+      // Share: whole project or just this piece; without a project directly individually (sync/pieces.ts)
       {
         label: t('Share …'),
         icon: <Users size={15} />,
@@ -538,9 +538,9 @@ export function LibraryView() {
   const menuEntry = menuTarget?.type === 'entry' ? byKey.get(menuTarget.key) : undefined
   const menuFolder = menuTarget?.type === 'folder' ? folders.find((x) => x.id === menuTarget.id) : undefined
 
-  // ---------- Tastatur ----------
+  // ---------- Keyboard ----------
   const overlay = !!(open || importMode || renaming || deleting || folderDialog || actionMenu.anchor || s.dialog)
-  // Kürzel auf der überfahrenen bzw. fokussierten Karte: P anpinnen, R umbenennen, C Pfad kopieren
+  // Shortcuts on the hovered or focused card: P pin, R rename, C copy path
   useEffect(() => {
     if (overlay || !artifactTab) return
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -595,7 +595,7 @@ export function LibraryView() {
     [threads, f.projectId, f.sort, q]
   )
 
-  // ---------- Werkzeugzeile ----------
+  // ---------- Toolbar ----------
   const typeCounts = useMemo(() => {
     const m = new Map<LibraryType, number>()
     for (const i of items) m.set(typeOf(i), (m.get(typeOf(i)) ?? 0) + 1)
@@ -681,8 +681,8 @@ export function LibraryView() {
   })
   const grid = f.layout === 'grid'
 
-  // Artefakt als eigene Seite (wie claude.ai), nicht als Dialog
-  // Geöffnetes Artefakt mit dem neuesten Stand der Liste (Version, Titel nach Änderungen)
+  // Artifact as its own page (like claude.ai), not as a dialog
+  // Opened artifact with the latest state from the list (version, title after changes)
   const live = open && arts.data?.find((a) => a.id === open.id)
   const shown = open && live && live.version !== open.version ? { ...open, ...live } : open
   if (shown)

@@ -1,5 +1,5 @@
-// Reihenfolge der Arten im Menü „Etwas Neues erstellen“ (Plus neben „Deine Bibliothek“): wie die Kachelreihe, „Eigenes
-// erstellen“ nach einer Trennlinie am Ende. Ohne JSX, damit die Tests sie direkt prüfen können.
+// Order of the kinds in the "Create something new" menu (plus next to "Your library"): like the tile row, "Create your
+// own" at the end after a divider. Without JSX so the tests can check it directly.
 
 export type KindSlot<T> = { kind: 'separator' } | { kind: 'tile'; tile: T }
 

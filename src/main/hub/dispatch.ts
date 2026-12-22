@@ -1,13 +1,13 @@
-// Anbindung an Threads und Koordinator. Austauschbar, damit Hub-Logik ohne Electron/Agent SDK testbar bleibt.
+// Connection to threads and the coordinator. Swappable so the hub logic stays testable without Electron/Agent SDK.
 import type { StartThreadInput } from '@shared/ipc'
 import type { Thread } from '@shared/types'
 
 export interface HubDispatcher {
-  /** Nachricht an einen bestehenden Thread (threads/manager sendToThread). */
+  /** Message to an existing thread (threads/manager sendToThread). */
   sendToThread(threadId: string, text: string, opts?: { from?: 'user' | 'schedule' }): Promise<void>
-  /** Nachricht in den Projekt-Chat an den Koordinator (wie chat.send). */
+  /** Message to the coordinator in the project chat (like chat.send). */
   sendChat(projectId: string, text: string): Promise<void> | void
-  /** Neuen Thread starten (threads/manager startThread). */
+  /** Start a new thread (threads/manager startThread). */
   startThread(input: StartThreadInput): Promise<Thread>
 }
 
@@ -32,7 +32,7 @@ export function getDispatcher(): HubDispatcher {
   return current
 }
 
-/** Für Tests: eigene Anbindung setzen; ohne Argument zurück auf den Standard. */
+/** For tests: set a custom connection; without an argument back to the default. */
 export function setDispatcherForTests(d?: HubDispatcher): void {
   current = d ?? defaultDispatcher
 }

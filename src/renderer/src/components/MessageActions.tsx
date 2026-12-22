@@ -1,7 +1,7 @@
-// Nachrichten-Hover wie in claude.ai: Beim Darüberfahren schwebt oben rechts, halb über der oberen Kante, eine kleine
-// Leiste (Zeit, Reaktion, Antworten, Kopieren, Bearbeiten, Mehr). Sie nimmt keinen Platz im Verlauf ein, nichts springt. Reaktionen stehen als Pillen
-// unter der Nachricht, gespeichert an der Nachricht selbst (ziehen beim Gerätewechsel mit); Klick auf die eigene nimmt
-// sie zurück, der Hinweis zeigt, von wem sie ist. Harness und Koordinator reagieren über das Werkzeug message_react.
+// Message hover like in claude.ai: when hovering, a small bar floats at the top right, half over the top edge
+// (time, reaction, reply, copy, edit, more). It takes no space in the history, nothing jumps. Reactions appear as pills
+// below the message, stored on the message itself (they move along when switching devices); clicking your own takes
+// it back, the hint shows who it is from. Harness and coordinator react via the message_react tool.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { Check, Copy, CornerUpLeft, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Search, SmilePlus, Trash2 } from 'lucide-react'
@@ -16,7 +16,7 @@ import { MessageAuthorLine } from './MessageAuthor'
 
 const FREQUENT = ['👍', '👎', '❤️', '😂', '🎉', '🤔', '👀', '🙏']
 
-/** Auswahl mit Stichwörtern (deutsch/englisch) für die Suche – bewusst kurz, keine ganze Emoji-Bibliothek. */
+/** Selection with keywords (German/English) for the search – deliberately short, no whole emoji library. */
 const EMOJIS: [string, string][] = [
   ['👍', 'daumen hoch gut ok passt ja like thumbs up'],
   ['👎', 'daumen runter schlecht nein passt nicht dislike thumbs down'],
@@ -60,7 +60,7 @@ const EMOJIS: [string, string][] = [
   ['🍀', 'glück viel glück luck']
 ]
 
-/** „In neuem Thread fortsetzen“: neuer Thread mit der Antwort als Ausgangspunkt (der Router wählt die Harness). */
+/** "Continue in new thread": new thread with the reply as the starting point (the router picks the harness). */
 export async function continueInNewThread(projectId: string, content: string): Promise<{ id: string; title: string } | null> {
   const first = plainText(content).split('\n').find((l) => l.trim()) ?? t('Continuation')
   const title = first.length > 60 ? `${first.slice(0, 57).trimEnd()}…` : first
@@ -76,7 +76,7 @@ export async function continueInNewThread(projectId: string, content: string): P
 const react = (messageId: string, emoji: string) =>
   invoke('messages.react', messageId, emoji).catch((err: Error) => toast.error(friendlyError(err) || t('Reaction not possible')))
 
-/** Reiner Text aus Markdown (für „Kopieren“); „Als Markdown kopieren“ nimmt den Rohtext. */
+/** Plain text from Markdown (for "Copy"); "Copy as Markdown" takes the raw text. */
 export function plainText(md: string): string {
   return md
     .replace(/```[^\n]*\n([\s\S]*?)```/g, '$1')
@@ -94,7 +94,7 @@ function EmojiPicker({ anchor, onPick, onClose, ignore }: { anchor: DOMRect; onP
   const [q, setQ] = useState('')
   const list = useMemo(() => {
     const s = q.trim().toLowerCase()
-    // Ohne Suche stehen die häufigen schon oben – im Raster nur die übrigen
+    // Without a search the frequent ones are already on top – only the rest in the grid
     return s ? EMOJIS.filter(([, k]) => k.includes(s)).map(([e]) => e) : EMOJIS.map(([e]) => e).filter((e) => !FREQUENT.includes(e))
   }, [q])
   return (
@@ -137,7 +137,7 @@ function EmojiPicker({ anchor, onPick, onClose, ignore }: { anchor: DOMRect; onP
 const ICON_BTN =
   'flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink focus-visible:outline-none disabled:opacity-40'
 
-/** Pillen unter der Nachricht: je Emoji eine, mit Zahl der Absender; die eigene ist hervorgehoben. Daneben dauerhaft „+“. */
+/** Pills below the message: one per emoji, with the number of senders; your own is highlighted. Next to them, permanently "+". */
 function ReactionPills({ m, align, locked, onAdd }: { m: Message; align: 'start' | 'end'; locked: boolean; onAdd: (el: HTMLElement) => void }) {
   const groups = useMemo(() => {
     const map = new Map<string, MessageReaction[]>()
@@ -177,7 +177,7 @@ function ReactionPills({ m, align, locked, onAdd }: { m: Message; align: 'start'
   )
 }
 
-/** Hülle um eine Nachricht: schwebende Aktionsleiste beim Darüberfahren und Reaktionen darunter. */
+/** Wrapper around a message: floating action bar on hover and reactions below. */
 export function MessageShell({
   m,
   text,
@@ -191,24 +191,24 @@ export function MessageShell({
   children
 }: {
   m: Message
-  /** Text zum Kopieren (bei Antworten der Markdown-Rohtext). */
+  /** Text to copy (for replies the raw Markdown). */
   text: string
   align: 'start' | 'end'
-  /** Läuft auf einem anderen Gerät: nur ansehen und kopieren. */
+  /** Runs on another device: view and copy only. */
   locked?: boolean
   onEdit?: () => void
-  /** Antworten: Zitat der Nachricht ins Eingabefeld. */
+  /** Reply: quote of the message into the input field. */
   onReply?: () => void
   onRetry?: () => void
-  /** „In neuem Thread fortsetzen“ – nur wo es das gibt. */
+  /** "Continue in new thread" – only where it exists. */
   onContinue?: () => void
-  /** Antwort in Markdown: „Kopieren“ nimmt reinen Text, das Mehr-Menü bietet den Rohtext. */
+  /** Reply in Markdown: "Copy" takes plain text, the more menu offers the raw text. */
   markdown?: boolean
   children: ReactNode
 }) {
   const [copied, setCopied] = useState(false)
   const [editing, setEditing] = useState(false)
-  // Eigene Textnachricht: Stift bearbeitet an Ort und Stelle wie bei claude.ai (nicht mehr über das Eingabefeld)
+  // Own text message: the pencil edits in place like claude.ai (no longer via the input field)
   const inlineEdit = m.role === 'user' && m.kind === 'text' && !locked && m.meta.streaming !== true && !!text.trim()
   const startEdit = inlineEdit ? () => setEditing(true) : onEdit
   const [picker, setPicker] = useState<{ rect: DOMRect; from: HTMLElement } | null>(null)
@@ -231,12 +231,12 @@ export function MessageShell({
     ...(markdown ? [{ label: t('Copy as Markdown'), icon: <Copy size={14} />, onSelect: () => copy(text, false) }] : []),
     ...(onContinue && !locked ? [{ label: t('Continue in new thread'), icon: <MessageSquarePlus size={14} />, onSelect: onContinue }] : [])
   ]
-  // Eigene Nachrichten lassen sich löschen (der Hauptprozess prüft Rolle und Sperren noch einmal)
+  // Own messages can be deleted (the main process checks role and locks again)
   if (m.role === 'user' && !locked && m.meta.streaming !== true) {
     if (more.length) more.push({ kind: 'separator' })
     more.push({ label: t('Delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void deleteMessage(m) })
   }
-  // Leiste bleibt sichtbar, solange die Emoji-Auswahl oder das Menü offen ist
+  // The bar stays visible while the emoji picker or the menu is open
   const pinned = !!picker || menuOpen
   const when = relTime(m.createdAt)
   const edited = !!m.meta.edit
@@ -260,7 +260,7 @@ export function MessageShell({
     )
   return (
     <div className={cx('msg-shell group/msg relative flex flex-col gap-1.5', align === 'end' ? 'items-end' : 'items-stretch')}>
-      {/* Jede Rolle: auch Agent- und Koordinator-Nachrichten anderer Personen bekommen Zeile und Warnungen (eigene zeigen nichts) */}
+      {/* Every role: agent and coordinator messages from other people also get the line and warnings (your own show nothing) */}
       <MessageAuthorLine m={m} align={align} />
       {children}
       <ReactionPills m={m} align={align} locked={locked} onAdd={openPicker} />
@@ -321,12 +321,12 @@ export function MessageShell({
   )
 }
 
-/** Bearbeitungsfeld an Stelle der Blase: Enter speichert, Umschalt+Enter neue Zeile, Escape bricht ab. */
+/** Edit field in place of the bubble: Enter saves, Shift+Enter new line, Escape cancels. */
 function InlineEditor({ initial, onCancel, onSave }: { initial: string; onCancel: () => void; onSave: (text: string) => Promise<void> }) {
   const [value, setValue] = useState(initial)
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
-  // Höhe an den Inhalt anpassen (bis 50 % der Fensterhöhe, dann scrollt das Feld)
+  // Adjust height to the content (up to 50 % of the window height, then the field scrolls)
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -381,7 +381,7 @@ function InlineEditor({ initial, onCancel, onSave }: { initial: string; onCancel
   )
 }
 
-/** Eigene Nachricht nach Rückfrage löschen. */
+/** Delete your own message after confirmation. */
 async function deleteMessage(m: Message): Promise<void> {
   const ok = await confirmDialog(t('The message disappears from the history. Whatever the agent has already read, it still knows.'), {
     title: t('Delete message?'),
@@ -396,7 +396,7 @@ async function deleteMessage(m: Message): Promise<void> {
   }
 }
 
-/** Zitat einer Nachricht für „Antworten“ (Markdown-Zitat, gekürzt). */
+/** Quote of a message for "Reply" (Markdown quote, shortened). */
 export function quoteFor(text: string): string {
   const plain = plainText(text).replace(/\s+/g, ' ').trim()
   const cut = plain.length > 200 ? `${plain.slice(0, 197).trimEnd()}…` : plain

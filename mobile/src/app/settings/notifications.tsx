@@ -1,4 +1,4 @@
-// Mitteilungen: Berechtigung anfragen, getrennte Schalter für Entscheidungen und Threads, Testmitteilung.
+// Notifications: request permission, separate switches for decisions and threads, test notification.
 import { useEffect, useState } from 'react'
 import { AppState, Linking, View } from 'react-native'
 import { Bell, CircleCheck, MessageCircleQuestion } from 'lucide-react-native'
@@ -22,7 +22,7 @@ export default function NotificationsScreen() {
   const [permission, setPermission] = useState<NotificationPermission | null>(null)
   const [busy, setBusy] = useState(false)
 
-  // Beim Öffnen und nach Rückkehr aus den iOS-Einstellungen neu prüfen
+  // Check again on opening and after returning from the iOS settings
   useEffect(() => {
     void getNotificationPermission().then(setPermission)
     const sub = AppState.addEventListener('change', (s) => s === 'active' && void getNotificationPermission().then(setPermission))

@@ -1,6 +1,6 @@
-// Sync-Server für Alraune: REST unter /v1 und Live-Meldungen unter /v1/live, wie in
-// packages/protocol/src/wire.ts (Phase 1) und wire-share.ts (Teilen, Links, Organisationen) beschrieben. Der Server sieht nie Klartext-Inhalte: body, meta, wrappedKey,
-// sealedKey und sealed sind für ihn undurchsichtige Zeichenketten, von denen nur die Länge geprüft wird.
+// Sync server for Alraune: REST under /v1 and live notifications under /v1/live, as described in
+// packages/protocol/src/wire.ts (phase 1) and wire-share.ts (sharing, links, organizations). The server never sees plaintext contents: body, meta, wrappedKey,
+// sealedKey and sealed are opaque strings to it, of which only the length is checked.
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import websocket from '@fastify/websocket'
 import { dirname, resolve } from 'node:path'
@@ -92,42 +92,42 @@ export { HttpError, limitReached, type LimitKind, type LimitsHook } from './http
 
 export const CODE_TTL_MS = 15 * 60_000
 export const CODE_MAX_ATTEMPTS = 5
-/** Sitzung ohne Gerät (frisch angemeldet oder für ein zu koppelndes Gerät ausgestellt) */
+/** Session without device (freshly signed in or issued for a device to be paired) */
 export const UNBOUND_SESSION_MS = 15 * 60_000
-/** Sitzung, die an ein registriertes Gerät gebunden ist */
+/** Session bound to a registered device */
 export const BOUND_SESSION_MS = 180 * 24 * 60 * 60_000
 const FEED_MAX = 500
 const FEED_DEFAULT = 200
 const APPEND_MAX_ENTRIES = 500
 const WRITE_ROLES: SpaceRole[] = ['owner', 'admin', 'editor']
-/** über POST /v1/spaces; Team- und Org-Bereiche entstehen nur über /v1/orgs */
+/** via POST /v1/spaces; team and org spaces are only created via /v1/orgs */
 const SPACE_KINDS: SpaceKind[] = ['private', 'shared']
 const OBJECT_KINDS: ObjectKind[] = ['project', 'thread', 'chat', 'artifact']
 const PAIRING_ID = /^[A-Za-z0-9_-]{22}$/
-/** 32 Byte base64url ohne Auffüllung */
+/** 32 bytes base64url without padding */
 const NONCE = /^[A-Za-z0-9_-]{43}$/
-/** Steuerzeichen (C0 und DEL) haben in Gerätenamen nichts zu suchen */
+/** Control characters (C0 and DEL) have no place in device names */
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
 
 export interface AppDeps {
   config: Config
   store: Store
   mailer: Mailer
-  /** Uhr (Tests verschieben sie) */
+  /** Clock (tests move it) */
   now?: () => number
-  /** Fastify-Logger; Standard: aus */
+  /** Fastify logger; default: off */
   logger?: boolean | object
-  /** Grenzen der Stufen (nur HOSTED=true wirksam); Standard: aus Konfiguration und Store */
+  /** Tier limits (only effective with HOSTED=true); default: from configuration and store */
   limits?: LimitChecker
-  /** Nur für Tests: Haken für Teilen/Orgs ersetzen (Standard: aus limits abgeleitet) */
+  /** Tests only: replace hooks for sharing/orgs (default: derived from limits) */
   shareLimits?: LimitsHook
-  /** Ordner der Web-Ansicht für Links (Standard: server/web neben src/ bzw. dist/) */
+  /** Folder of the web view for links (default: server/web next to src/ or dist/) */
   webDir?: string
-  /** Speicher für große Dateien (Standard: aus config.blob – Ordner oder S3) */
+  /** Storage for large files (default: from config.blob – folder or S3) */
   blobs?: BlobStore
-  /** älteste angenommene Protokollversion (Standard PROTOCOL_MIN; Tests spielen eine spätere Anhebung durch) */
+  /** oldest accepted protocol version (default PROTOCOL_MIN; tests simulate a later raise) */
   protocolMin?: number
-  /** Nur für Tests: Stripe-Aufrufe gegen einen lokalen Nachbau (fetch/Basis-Adresse) */
+  /** Tests only: Stripe calls against a local replica (fetch/base address) */
   stripeHttp?: { fetch?: FetchLike; apiBase?: string }
 }
 
@@ -137,14 +137,14 @@ declare module 'fastify' {
     ctx: Ctx | null
   }
   interface FastifyInstance {
-    /** nie abgeschlossene Uploads entfernen (läuft im Aufräum-Takt; Tests rufen es direkt) */
+    /** remove never completed uploads (runs in the cleanup cycle; tests call it directly) */
     sweepBlobs(): Promise<void>
-    /** Konten mit abgelaufener Karenzzeit endgültig löschen (Aufräum-Takt; Tests rufen es direkt) */
+    /** permanently delete accounts with expired grace period (cleanup cycle; tests call it directly) */
     sweepAccounts(): Promise<number>
   }
 }
 
-// ---------- Umwandlung Zeile → Wire ----------
+// ---------- Conversion row → wire ----------
 const accountWire = (a: AccountRow): Account => ({
   id: a.id,
   email: a.email,
@@ -174,16 +174,16 @@ const logWire = (l: LogRow): LogEntryWire => ({
   keyVersion: Number(l.key_version),
 })
 
-/** so lange gilt ein Ergebnis von /readyz (S3 wird nicht bei jeder Abfrage gefragt) */
+/** a result of /readyz is valid this long (S3 is not asked on every query) */
 const READY_CACHE_MS = 5_000
 const READY_TIMEOUT_MS = 3_000
-/** Anmeldecodes je Adresse und Tag (gegen Mail-Bombing über viele IPs) */
+/** Sign-in codes per address and day (against mail bombing via many IPs) */
 export const EMAIL_ADDR_PER_DAY = 20
 
 const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('Timeout')), ms).unref())])
 
-/** vertraut den ersten n Stationen (Gegenstelle und n−1 Einträge aus X-Forwarded-For von hinten) */
+/** trusts the first n hops (peer and n−1 entries from X-Forwarded-For from the end) */
 const trustHops =
   (n: number) =>
   (_addr: string, hop: number): boolean =>
@@ -197,14 +197,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const protocolMin = deps.protocolMin ?? PROTOCOL_MIN
   const hub = new LiveHub()
   const limits = deps.limits ?? new LimitChecker({ hosted: config.hosted, plans: config.billing.plans, store, now })
-  // Zähler für Grenzen, deren Tabellen Teilen/Orgs anlegen
-  // abgelaufene Links (Grabstein bis zum endgültigen Löschen) zählen nicht
+  // Counters for limits whose tables sharing/orgs create
+  // expired links (tombstone until final deletion) do not count
   limits.setCounter('links', async (accountId) => (await store.listLinks(accountId)).filter((l) => l.expires_at === null || Number(l.expires_at) > now()).length)
   limits.setCounter('seats', async (_accountId, orgId) => (orgId ? await store.countOrgMembers(orgId) : 0))
-  // Stufe einer Organisation = Stufe ihres zahlenden Kontos (des Anlegenden bzw. eines owners)
+  // Tier of an organization = tier of its paying account (the creator or an owner)
   const orgPayer = async (orgId: string): Promise<string | null> => (await store.orgOwners(orgId))[0] ?? null
   const shareLimits: LimitsHook = deps.shareLimits ?? {
-    // Plätze zählen beim zahlenden Konto der Organisation (gebuchte Plätze), nicht beim einladenden Admin
+    // Seats count for the organization's paying account (booked seats), not for the inviting admin
     check: async (accountId, kind, scopeId) => limits.check(kind === 'seats' && scopeId ? ((await orgPayer(scopeId)) ?? accountId) : accountId, kind, scopeId),
     async orgTier(orgId) {
       const payer = await orgPayer(orgId)
@@ -218,15 +218,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const app = Fastify({
     bodyLimit: config.bodyLimit,
-    // Zahl = so viele Proxy-Stufen (Fastify selbst lehnt reine Stufenzahlen ab, daher als Funktion), Liste = vertraute Adressen
+    // Number = that many proxy hops (Fastify itself rejects plain hop counts, hence as a function), list = trusted addresses
     trustProxy: typeof config.trustProxy === 'number' ? trustHops(config.trustProxy) : config.trustProxy,
-    // JSON-Logs ohne Inhalte, Tokens, E-Mail-Adressen (src/log.ts)
+    // JSON logs without contents, tokens, email addresses (src/log.ts)
     logger: deps.logger === undefined || deps.logger === false ? false : logOptions(typeof deps.logger === 'object' ? (deps.logger as Record<string, unknown>) : {}),
   })
   app.decorateRequest('ctx', null)
 
-  // ---------- Versionsverträglichkeit (wire.ts, CLIENT_PROTOCOL_HEADER) ----------
-  // Nur wenn die App ihre Version mitschickt; /v1/info bleibt offen, damit eine zu alte App die Meldung zeigen kann.
+  // ---------- Version compatibility (wire.ts, CLIENT_PROTOCOL_HEADER) ----------
+  // Only if the app sends its version; /v1/info stays open so that an app that is too old can show the message.
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/v1/') || req.url.startsWith('/v1/info')) return
     const proto = req.headers[CLIENT_PROTOCOL_HEADER]
@@ -245,9 +245,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   })
 
-  // ---------- Betrieb: Lebenszeichen und Bereitschaft ----------
-  // /healthz: Prozess lebt (ohne Abhängigkeiten, für Container-Neustarts). /readyz: Datenbank und Dateispeicher
-  // antworten (für Lastverteiler). Antworten nennen nur ok/fail – Fehlertexte stehen allein im Log.
+  // ---------- Operations: liveness and readiness ----------
+  // /healthz: process is alive (without dependencies, for container restarts). /readyz: database and file storage
+  // respond (for load balancers). Responses only say ok/fail – error texts appear only in the log.
   app.get('/healthz', async (_req, reply) => reply.header('cache-control', 'no-store').send({ status: 'ok' }))
   let ready: { at: number; ok: boolean; checks: { database: 'ok' | 'fail'; storage: 'ok' | 'fail' } } | null = null
   app.get('/readyz', async (req, reply) => {
@@ -281,21 +281,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   })
   app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: 'Unknown path', code: 'not_found' } satisfies ErrorWire))
 
-  // ---------- Anmeldung prüfen ----------
+  // ---------- Check authentication ----------
   async function resolveSession(token: string, deviceHeader: string | null): Promise<Ctx> {
     const tokenHash = sha256(token)
     const s = await store.getSession(tokenHash)
     const t = now()
     if (!s || Number(s.expires_at) <= t) throw unauth('Sign-in invalid or expired')
-    // gebundene Sitzung: das Gerät muss noch zum Konto gehören und darf nicht widerrufen sein
+    // bound session: the device must still belong to the account and must not be revoked
     if (s.device_id && (s.device_account_id !== s.account_id || s.device_revoked_at !== null)) throw unauth('Device revoked – please sign in again')
     const deviceId = s.device_id
-    // X-Device prüft nur gegen eine schon gebundene Sitzung – binden kann allein POST /v1/devices mit Gerätenachweis.
-    // Bei ungebundener Sitzung wird der Kopf ignoriert: Geräte-IDs sind für jede Sitzung des Kontos sichtbar.
+    // X-Device only checks against an already bound session – only POST /v1/devices with device proof can bind.
+    // For an unbound session the header is ignored: device IDs are visible to every session of the account.
     if (deviceHeader && deviceId && deviceHeader !== deviceId) throw forbidden('This sign-in belongs to a different device')
-    // Konto zum Löschen vorgemerkt: gesperrt bis zum Ablauf oder Zurücknehmen auf den Konto-Seiten (kein Lesen, kein Schreiben)
+    // Account scheduled for deletion: locked until expiry or undo on the account pages (no reading, no writing)
     if (s.account_delete_after !== null && s.account_delete_after !== undefined) throw deletionPendingError(Number(s.account_delete_after), config.billing.publicUrl)
-    // last_seen nur alle 60 s schreiben
+    // write last_seen only every 60 s
     if (t - Number(s.last_seen_at) > 60_000) {
       await store.touchSession(tokenHash, t)
       if (deviceId) await store.touchDevice(deviceId, t)
@@ -303,7 +303,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { accountId: s.account_id, deviceId, tokenHash }
   }
 
-  /** roher Bearer-Token der Anfrage (wird nie gespeichert, nur gehasht oder für den Gerätenachweis gebraucht) */
+  /** raw bearer token of the request (never stored, only hashed or used for the device proof) */
   function bearerToken(req: FastifyRequest): string {
     const h = req.headers.authorization
     if (!h || !h.startsWith('Bearer ')) throw unauth()
@@ -312,7 +312,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return token
   }
 
-  // Browser-Sitzung der Konto-Seiten: ersetzt den Bearer-Token nur auf einer festen Liste von Routen (routes/account.ts)
+  // Browser session of the account pages: replaces the bearer token only on a fixed list of routes (routes/account.ts)
   const webAuth = createWebAuth({ config, store, now })
   async function requireAuth(req: FastifyRequest): Promise<void> {
     if (!req.headers.authorization && webAuth.accepts(req)) {
@@ -333,7 +333,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const rate = (key: string, max: number, windowMs: number): void => {
     if (!limiter.hit(key, max, windowMs)) throw limited()
   }
-  /** Fehlversuche: blocked() prüft ohne zu zählen, strike() zählt einen Fehlschlag */
+  /** Failed attempts: blocked() checks without counting, strike() counts a failure */
   const strikes = {
     check(key: string, max: number): void {
       if (limiter.blocked(key, max)) throw limited()
@@ -348,7 +348,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (Buffer.byteLength(v, 'utf8') > max) throw new HttpError(413, 'limit', `Field "${key}" is too large`)
     return v
   }
-  /** wirksame Rolle (S-2): in Org-Bereichen gedeckelt durch die aktuelle Org-Rolle */
+  /** effective role (S-2): in org spaces capped by the current org role */
   async function effectiveRole(space: { org_id: string | null }, role: SpaceRole, accountId: string): Promise<SpaceRole> {
     if (!space.org_id) return role
     return capRole(role, space.org_id, await store.getOrgRole(space.org_id, accountId))
@@ -359,10 +359,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
   async function membership(spaceId: string, accountId: string): Promise<MembershipRow> {
     const m = await store.getMembership(spaceId, accountId)
-    if (!m) throw notFound('Space not found') // Nicht-Mitglieder erfahren nicht, ob es ihn gibt
+    if (!m) throw notFound('Space not found') // non-members do not learn whether it exists
     return withEffectiveRole(m, accountId)
   }
-  /** neue, noch ungebundene Sitzung (15 Minuten bis zur Geräte-Registrierung) */
+  /** new, still unbound session (15 minutes until device registration) */
   async function newSession(accountId: string, issuedByDevice: string | null): Promise<string> {
     const token = token32()
     const t = now()
@@ -384,7 +384,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods, features: [SERVER_FEATURE_STORE_ADMIN, SERVER_FEATURE_ROOM_RELAY, SERVER_FEATURE_ARTIFACT_LINKS, SERVER_FEATURE_LINK_SCRIPTS, SERVER_FEATURE_LINK_FILES] }) satisfies ServerInfo,
   )
 
-  // ---------- Anmeldung ----------
+  // ---------- Sign-in ----------
   app.post('/v1/auth/email', async (req, reply) => {
     const b = bodyOf(req)
     const email = str(b, 'email', 254).trim().toLowerCase()
@@ -396,8 +396,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const pending = randomBytes(16).toString('base64url')
     const expiresAt = now() + CODE_TTL_MS
     if (!isEmailAllowed(config.allowedEmails, email)) {
-      // nicht zugelassen: gleiche Antwort wie sonst (keine Aufzählung erlaubter Adressen), aber kein Versand.
-      // Der gespeicherte Hash passt zu keinem Code, damit auch /v1/auth/verify sich gleich verhält.
+      // not allowed: same response as otherwise (no enumeration of allowed addresses), but no sending.
+      // The stored hash matches no code, so that /v1/auth/verify behaves the same as well.
       await store.createPending({ id: pending, email, code_hash: sha256(`${config.pepper}:${pending}:${token32()}`), expires_at: expiresAt })
       return { pending, expiresAt: isoReq(expiresAt) } satisfies AuthPending
     }
@@ -439,12 +439,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { token, account: accountWire(account) } satisfies AuthSession
   })
 
-  // ---------- Anmeldung über den Firmen-Identitätsanbieter (OIDC) ----------
+  // ---------- Sign-in via the company identity provider (OIDC) ----------
   if (config.oidc)
     registerOidcRoutes(app, {
       cfg: config.oidc,
       allowedEmails: config.allowedEmails,
-      publicUrl: config.billing.publicUrl!, // parseOidcConfig verlangt PUBLIC_URL
+      publicUrl: config.billing.publicUrl!, // parseOidcConfig requires PUBLIC_URL
       store,
       now,
       rate,
@@ -459,12 +459,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.post('/v1/auth/session', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
-    // nur registrierte Geräte stellen aus: so endet die neue Sitzung, wenn das ausstellende Gerät entfernt wird
+    // only registered devices issue: this way the new session ends when the issuing device is removed
     if (!c.deviceId) throw forbidden('Only a registered device can issue further sign-ins')
     rate(`session-acct:${c.accountId}`, 30, 60 * 60_000)
     const account = await store.getAccount(c.accountId)
     if (!account) throw unauth()
-    const token = await newSession(account.id, c.deviceId) // das neue Gerät bindet sich beim Registrieren selbst
+    const token = await newSession(account.id, c.deviceId) // the new device binds itself on registration
     return { token, account: accountWire(account) } satisfies AuthSession
   })
 
@@ -475,7 +475,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(204).send()
   })
 
-  // ---------- Konto ----------
+  // ---------- Account ----------
   app.get('/v1/me', { preHandler: requireAuth }, async (req) => {
     const a = await store.getAccount(ctx(req).accountId)
     if (!a) throw unauth()
@@ -493,7 +493,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return accountWire(a!)
   })
 
-  // ---------- Geräte ----------
+  // ---------- Devices ----------
   app.post('/v1/devices', { preHandler: requireAuth }, async (req, reply) => {
     const c = ctx(req)
     const b = bodyOf(req)
@@ -514,22 +514,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!account?.sign_public) throw conflict('Set up the account identity first')
     if (cert.person !== account.sign_public) throw forbidden('Certificate does not come from this account\'s identity')
     if (!(await verifyDeviceCertificate(cert))) throw invalid('Device certificate signature is invalid')
-    // Gerätenachweis: nur wer den privaten Geräteschlüssel hat, kann diese Anmeldung an das Gerät binden
+    // Device proof: only whoever has the private device key can bind this sign-in to the device
     if (typeof b.proof !== 'string' || b.proof.length === 0 || b.proof.length > 200 || !(await verifyDeviceBindProof(cert.device, bearerToken(req), b.proof)))
       throw forbidden('Device proof missing or invalid')
     if (c.deviceId && c.deviceId !== cert.device) throw forbidden('This sign-in already belongs to a different device')
-    // neues Gerät: Grenze der Stufe (bekannte Geräte dürfen sich immer wieder anmelden)
+    // new device: tier limit (known devices may always sign in again)
     if (!(await store.getDevice(cert.device))) await limits.check(c.accountId, 'devices')
     const t = now()
     const certificate = JSON.stringify(cert)
     const row: DeviceRow = { id: cert.device, account_id: c.accountId, name: cert.name, certificate, created_at: t, last_seen_at: t, revoked_at: null }
     const r = await store.insertDevice(row)
     if (r === 'conflict') throw conflict('This device is already taken or has been revoked')
-    // Wiederanmeldung eines bekannten Geräts: nur mit genau dem hinterlegten Zertifikat
+    // Re-sign-in of a known device: only with exactly the stored certificate
     if (r === 'exists' && (await store.getDevice(cert.device))?.certificate !== certificate)
       throw conflict('This device is registered with a different certificate')
-    // Anmeldung an das Gerät binden: gilt ab jetzt 180 Tage. Hat eine gleichzeitige Anfrage sie schon an ein anderes
-    // Gerät gebunden, wird ein eben angelegtes Gerät gleich wieder zurückgezogen
+    // Bind the sign-in to the device: valid for 180 days from now. If a concurrent request has already bound it to another
+    // device, a just-created device is withdrawn again right away
     if (!c.deviceId && !(await store.bindSession(c.tokenHash, cert.device, t + BOUND_SESSION_MS))) {
       if (r === 'created') await store.revokeDevice(c.accountId, cert.device, t)
       throw conflict('This sign-in was just bound to a different device')
@@ -550,7 +550,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(204).send()
   })
 
-  // ---------- Bereiche ----------
+  // ---------- Spaces ----------
   app.get('/v1/spaces', { preHandler: requireAuth }, async (req) => {
     const accountId = ctx(req).accountId
     const [list, orgs] = await Promise.all([store.listMemberships(accountId), store.listOrgs(accountId)])
@@ -564,7 +564,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const spaceId = id(b.id, 'space ID')
     const kind = oneOf(b.kind, SPACE_KINDS, 'space type')
     const sealedKey = opaque(b, 'sealedKey')
-    // verschlossener Name: bei geteilten Bereichen Pflicht, bei privaten leer
+    // sealed name: mandatory for shared spaces, empty for private ones
     const meta = kind === 'shared' ? opaque(b, 'meta') : ''
     const r = await store.createSpace({ id: spaceId, kind, accountId: c.accountId, sealedKey, now: now(), meta })
     const m = await store.getMembership(spaceId, c.accountId)
@@ -610,7 +610,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
     const { o, m } = await objectFor(id(req.params.id, 'object ID'), c.accountId)
-    // commenter/guest: nur Kommentar-Einträge (geprüft, sobald die Kennungen gelesen sind); viewer gar nichts
+    // commenter/guest: only comment entries (checked as soon as the identifiers are read); viewer nothing at all
     if (!WRITE_ROLES.includes(m.role)) checkSpaceWrite(m.role, [])
     const b = bodyOf(req)
     if (!Array.isArray(b.entries) || b.entries.length === 0) throw invalid('"entries" must be a non-empty list')
@@ -621,7 +621,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const body = opaque(eb, 'body')
       return { id: id(eb.id, 'entry ID'), body, size: Buffer.byteLength(body, 'utf8') }
     })
-    // ohne keyVersion (Phase-1-Clients) gilt die aktuelle Version des Bereichs
+    // without keyVersion (phase 1 clients) the current version of the space applies
     let keyVersion: number | null = null
     if (b.keyVersion !== undefined && b.keyVersion !== null) {
       if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Invalid key version')
@@ -639,8 +639,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { seqs }
   })
 
-  // Verdichten (Yjs-Änderungen eines Docs/Designs → eine Momentaufnahme). Der Server kennt die Inhalte nicht: er löscht
-  // nur Einträge mit dem verdichtbaren Präfix, die das Gerät ausdrücklich nennt. Rechte wie beim Anhängen.
+  // Compaction (Yjs changes of a doc/design → one snapshot). The server does not know the contents: it only deletes
+  // entries with the compactable prefix that the device explicitly names. Permissions as when appending.
   app.post<{ Params: { id: string } }>('/v1/objects/:id/compact', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
     const { o, m } = await objectFor(id(req.params.id, 'object ID'), c.accountId)
@@ -662,7 +662,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Invalid key version')
       keyVersion = b.keyVersion as number
     }
-    // Momentaufnahme und gelöschte Einträge: nur an Artefakten, an denen das Konto schreiben darf
+    // Snapshot and deleted entries: only on artifacts the account may write to
     checkStoreAdminWrite(m.role, [entryId, ...remove])
     await checkArtifactWrite(store, o.id, c.accountId, m.role, [entryId, ...remove])
     const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
@@ -674,7 +674,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return r
   })
 
-  // count=1: Gesamtzahl nur, wenn es mehr als eine Seite gibt (sonst ist sie die Seitenlänge – kein zweiter Zugriff)
+  // count=1: total only if there is more than one page (otherwise it is the page length – no second access)
   app.get<{ Params: { id: string }; Querystring: { after?: string; limit?: string; count?: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
     const { o } = await objectFor(id(req.params.id, 'object ID'), ctx(req).accountId)
     const after = intParam(req.query.after, 0, 0, Number.MAX_SAFE_INTEGER)
@@ -698,7 +698,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   })
 
   await registerBillingRoutes(app, { config, store, limits, hub, now, requireAuth, stripeHttp: deps.stripeHttp })
-  // ---------- Teilen, Links, Organisationen ----------
+  // ---------- Sharing, links, organizations ----------
   const rc: RouteContext = {
     config,
     store,
@@ -720,10 +720,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerShareRoutes(app, rc)
   registerRightsRoutes(app, rc)
   registerOrgRoutes(app, rc)
-  // ---------- Große Dateien (verschlüsselte Anhänge in Teilen) ----------
-  // derselbe Blob-Speicher wie oben (einmal erzeugt)
+  // ---------- Large files (encrypted attachments in parts) ----------
+  // the same blob storage as above (created once)
   const blobs = blobStore
-  // ---------- Konto-Seiten im Web (/konto) ----------
+  // ---------- Account pages on the web (/konto) ----------
   const accountRoutes = await registerAccountRoutes(app, { config, store, mailer, hub, blobs, now, webDir: rc.webDir, requireAuth, rate, ip }, webAuth)
   app.decorate('sweepAccounts', accountRoutes.sweep)
   const blobRoutes = registerBlobRoutes(app, rc, {
@@ -733,9 +733,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   })
   app.decorate('sweepBlobs', blobRoutes.sweep)
 
-  // ---------- Kopplung ----------
-  // Alle Aufrufe angemeldet und nur für das Konto, das die Kopplung angelegt hat. Fremde Konten bekommen 404 –
-  // sie erfahren nicht, ob es die Kopplung gibt. Ablauf siehe packages/protocol/src/wire.ts (Abschnitt Kopplung).
+  // ---------- Pairing ----------
+  // All calls authenticated and only for the account that created the pairing. Foreign accounts get 404 –
+  // they do not learn whether the pairing exists. Flow see packages/protocol/src/wire.ts (section "Pairing").
   const pairingId = (v: string): string => {
     if (!PAIRING_ID.test(v)) throw invalid('Invalid pairing ID')
     return v
@@ -798,10 +798,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   })
 
   // ---------- Live ----------
-  // Raum-Nachrichten (verschlossen, höchstens ROOM_BODY_MAX) brauchen mehr als die Anmeldung
+  // Room messages (sealed, at most ROOM_BODY_MAX) need more than the auth frame
   await app.register(websocket, { options: { maxPayload: 32 * 1024 } })
   const roomHub = new RoomHub()
-  /** Darf das Konto den Raum dieses Objekts betreten? Mitglied im Bereich, kein Gast, Objekt nicht gelöscht */
+  /** May the account enter the room of this object? Member of the space, not a guest, object not deleted */
   const mayRoom = async (object: string, accountId: string): Promise<boolean> => {
     const o = await store.getObject(object)
     if (!o || o.deleted) return false
@@ -809,7 +809,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!m) return false
     return (await withEffectiveRole(m, accountId)).role !== 'guest'
   }
-  /** noch nicht angemeldete Verbindungen je IP */
+  /** not yet authenticated connections per IP */
   const pendingLive = new Map<string, number>()
   const LIVE_FAIL_MAX = 30
   const LIVE_FAIL_WINDOW_MS = 10 * 60_000
@@ -836,7 +836,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     let detach: (() => void) | null = null
     let authing = false
     let room: RoomConn | null = null
-    /** Nachrichten nach der Anmeldung: nur Räume; alles andere und Fehler still verwerfen */
+    /** Messages after authentication: only rooms; silently discard everything else and errors */
     const onRoom = async (raw: Buffer): Promise<void> => {
       if (!room) return
       let m: { type?: unknown; object?: unknown; tag?: unknown; kv?: unknown; body?: unknown }
@@ -848,7 +848,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (typeof m.object !== 'string' || !ID.test(m.object) || typeof m.tag !== 'string' || !TAG_RE.test(m.tag)) return
       const c = room
       if (m.type === 'room.join') {
-        // join verweigert geschlossene Verbindungen (Socket während der Prüfung zu)
+        // join refuses closed connections (socket closed during the check)
         if (await mayRoom(m.object, c.accountId)) roomHub.join(c, m.object, m.tag)
         return
       }
@@ -857,9 +857,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const recheck = roomHub.needsRecheck(c, m.object, m.tag)
       if (recheck === null) return
       if (recheck) {
-        // Mitgliedschaft entzogen: Raum verlassen statt weiterreichen
+        // membership revoked: leave the room instead of relaying
         if (!(await mayRoom(m.object, c.accountId))) return roomHub.leave(c, m.object, m.tag)
-        roomHub.refresh(c, m.object, m.tag) // nie neu betreten: die regelmäßige Prüfung kann inzwischen entfernt haben
+        roomHub.refresh(c, m.object, m.tag) // never re-enter: the regular check may have removed it in the meantime
       }
       roomHub.send(c, m.object, m.tag, m.kv as number, m.body)
     }
@@ -867,7 +867,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       release()
       socket.close(4401, 'Not signed in')
     }, config.liveAuthTimeoutMs)
-    // der Reihe nach: ein hello direkt nach room.join darf nicht vor dem Betreten ankommen
+    // in order: a hello directly after room.join must not arrive before entering
     let chain: Promise<void> = Promise.resolve()
     let queued = 0
     socket.on('message', async (raw: Buffer) => {
@@ -877,7 +877,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         chain = chain.then(() => onRoom(raw)).catch(() => undefined).finally(() => void queued--)
         return
       }
-      if (authing) return // während der Anmeldung erwartet der Server nichts
+      if (authing) return // during authentication the server expects nothing
       if (raw.length > 4096) {
         limiter.hit(`live-fail:${addr}`, LIVE_FAIL_MAX, LIVE_FAIL_WINDOW_MS)
         return socket.close(4401, 'Invalid sign-in')
@@ -896,7 +896,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       } catch (e) {
         clearTimeout(timer)
         release()
-        // vorgemerktes Konto: gültige Anmeldung, aber gesperrt – eigener Code, kein Fehlversuch
+        // scheduled account: valid sign-in, but locked – own code, no failed attempt
         if (e instanceof HttpError && e.code === 'deletion_pending') {
           socket.close(LIVE_CLOSE_DELETION_PENDING, 'Account scheduled for deletion')
           return
@@ -914,7 +914,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     })
   })
 
-  // ---------- Aufräumen ----------
+  // ---------- Cleanup ----------
   const sweep = setInterval(() => {
     limiter.sweep()
     store.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Cleanup failed'))
@@ -922,10 +922,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     blobRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Cleanup of uploads failed'))
     accountRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Final deletion of scheduled accounts failed'))
   }, 60_000)
-  // Räume: Zuhörer regelmäßig neu prüfen – wer aus dem Bereich entfernt wurde, hört nicht weiter mit
+  // Rooms: regularly recheck listeners – whoever was removed from the space no longer listens in
   const roomSweep = setInterval(() => void recheckRooms().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Room check failed')), 30_000)
   roomSweep.unref()
-  // nie zwei Läufe zugleich; ein Fehler bricht den Lauf ab – sicher, ungeprüfte Zuhörer werden nach deafMs taub
+  // never two runs at once; an error aborts the run – safe, unchecked listeners go deaf after deafMs
   let rechecking = false
   async function recheckRooms(): Promise<void> {
     if (rechecking) return

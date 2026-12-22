@@ -6,7 +6,7 @@ import { initTheme } from './lib/theme'
 import { initLocale } from './lib/locale'
 import { PRODUCT_NAME } from '@shared/brand'
 
-// Fenstertitel aus dem einen Namen (index.html trägt ihn nur bis hierher)
+// Window title from the one name (index.html only carries it up to here)
 document.title = PRODUCT_NAME
 
 initTheme()

@@ -1,6 +1,6 @@
-// Werkzeug-Bilder (Datenordner/tool-images/<Projekt>/<Thread>) verschwinden mit dem Projekt: auch die eines
-// hereinverschobenen Threads (liegen noch im Ordner des alten Projekts).
-// Bilder anderer Projekte und hinausverschobener Threads bleiben.
+// Tool images (data folder/tool-images/<project>/<thread>) disappear with the project: also those of a
+// thread moved in (still in the old project's folder).
+// Images of other projects and of threads moved out stay.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,7 +25,7 @@ const save = (dataDir: string, projectId: string, threadId: string): string => {
 }
 
 describe('removeToolImages', () => {
-  it('entfernt die Ordner der genannten Threads unter allen Projekten, sonst nichts', () => {
+  it('removes the folders of the named threads under all projects, nothing else', () => {
     const data = mkdtempSync(join(tmpdir(), 'alraune-toolimg-rm-'))
     const a1 = save(data, 'prj_a', 'thr_1')
     const a2 = save(data, 'prj_a', 'thr_2')
@@ -35,17 +35,17 @@ describe('removeToolImages', () => {
     expect(removeToolImages(data, 'prj_a', ['thr_1', 'thr_2', 'thr_in'])).toBe(3)
     expect([a1, a2, movedIn].map(existsSync)).toEqual([false, false, false])
     expect([movedOut, other].map(existsSync)).toEqual([true, true])
-    // Projektordner bleibt, solange noch ein hinausverschobener Thread darin liegt
+    // Project folder stays as long as a thread moved out still lies in it
     expect(existsSync(join(data, 'tool-images', 'prj_a'))).toBe(true)
     expect(removeToolImages(data, 'prj_a', ['thr_out'])).toBe(1)
     expect(existsSync(join(data, 'tool-images', 'prj_a'))).toBe(false)
     expect(readdirSync(join(data, 'tool-images')).sort()).toEqual(['prj_b', 'prj_old'])
   })
 
-  it('ohne Ordner kein Fehler; Thread-IDs können den Ordner nicht verlassen; Symlinks werden nicht verfolgt', () => {
+  it('no error without a folder; thread IDs cannot leave the folder; symlinks are not followed', () => {
     const data = mkdtempSync(join(tmpdir(), 'alraune-toolimg-rm-'))
     expect(removeToolImages(data, 'prj_x', ['thr_1'])).toBe(0)
-    // Ziel außerhalb, über einen Link im Projektordner erreichbar
+    // Target outside, reachable via a link in the project folder
     const outside = mkdtempSync(join(tmpdir(), 'alraune-outside-'))
     writeFileSync(join(outside, 'wichtig.txt'), 'bleibt')
     mkdirSync(join(data, 'tool-images', 'prj_x'), { recursive: true })
@@ -58,7 +58,7 @@ describe('removeToolImages', () => {
   })
 })
 
-describe('projects.delete räumt die Werkzeug-Bilder mit weg', () => {
+describe('projects.delete cleans up the tool images as well', () => {
   let data: string
   beforeAll(async () => {
     data = mkdtempSync(join(tmpdir(), 'alraune-projdel-'))
@@ -68,7 +68,7 @@ describe('projects.delete räumt die Werkzeug-Bilder mit weg', () => {
     registerUiIpc()
   })
 
-  it('alle Threads des Projekts; anderes Projekt bleibt', async () => {
+  it('all threads of the project; other project stays', async () => {
     const { getRepo } = await import('../src/main/context')
     const repo = getRepo()
     const p = repo.createProject({ name: 'Weg damit', path: join(data, 'p1') })
@@ -76,7 +76,7 @@ describe('projects.delete räumt die Werkzeug-Bilder mit weg', () => {
     const t1 = repo.createThread({ projectId: p.id, title: 'Eins', harness: 'claude-code' })
     const t2 = repo.createThread({ projectId: p.id, title: 'Zwei', harness: 'claude-code' })
     const tk = repo.createThread({ projectId: keep.id, title: 'Andere', harness: 'claude-code' })
-    // frisch angelegte Threads gelten als wartend; gelöscht wird nur, was nicht läuft
+    // freshly created threads count as waiting; only what is not running is deleted
     repo.db.prepare("UPDATE threads SET status = 'done' WHERE project_id = ?").run(p.id)
     const f1 = save(data, p.id, t1.id)
     const f2 = save(data, p.id, t2.id)

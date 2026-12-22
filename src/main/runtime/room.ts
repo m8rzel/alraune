@@ -1,20 +1,20 @@
-// Live-Artefakte (Stufe 4), Fähigkeit room: wer eine Seite gerade offen hat – Anwesenheit (presence) und kurze
-// Ereignisse (emit/on). Nichts wird gespeichert. Auf diesem Gerät verteilt der Hauptprozess selbst an alle offenen
-// Seiten-Instanzen; zu anderen Geräten und Personen geht es über einen Transport (sync/room-relay.ts: verschlossen mit
-// dem Bereichsschlüssel über den Live-Kanal), sofern der Server Räume weiterreicht.
+// Live artifacts (stage 4), capability room: who has a page open right now – presence and short
+// events (emit/on). Nothing is stored. On this device the main process itself distributes to all open
+// page instances; to other devices and people it goes via a transport (sync/room-relay.ts: sealed with
+// the space key over the live channel), provided the server relays rooms.
 import type { RoomLevel, RoomPeer, RuntimePush } from '@shared/api/runtime'
 import { t } from '@shared/i18n'
 
 export const ROOM_LIMITS = {
   eventBytes: 16 * 1024,
   presenceBytes: 4 * 1024,
-  /** Nachrichten je Instanz: Eimer mit 40, füllt sich mit 20 pro Sekunde */
+  /** Messages per instance: bucket of 40, refills at 20 per second */
   burst: 40,
   perSecond: 20,
   roomsPerInstance: 10,
   peers: 200,
   nameLength: 64,
-  /** Anwesenheit wird so oft erneut gesendet; wer so lange nichts schickt, gilt als weg */
+  /** Presence is resent this often; whoever sends nothing for this long counts as gone */
   heartbeatMs: 15_000,
   expireMs: 45_000
 }
@@ -22,11 +22,11 @@ export const ROOM_LIMITS = {
 export const ROOM_NAME_RE = /^[A-Za-z0-9_.:-]{0,64}$/
 export const ROOM_TOPIC_RE = /^[A-Za-z0-9_.:-]{1,64}$/
 
-/** Was zwischen Geräten läuft (im Umschlag verschlossen); inst = Seiten-Instanz beim Absender */
+/** What runs between devices (sealed in the envelope); inst = page instance at the sender */
 export type RoomWire =
   | { k: 'event'; inst: string; event: string; data: unknown }
   | { k: 'presence'; inst: string; state: Record<string, unknown> }
-  /** Neu im Raum: bitte eure Anwesenheit schicken */
+  /** New in the room: please send your presence */
   | { k: 'hello'; inst: string }
   | { k: 'bye'; inst: string }
 
@@ -36,15 +36,15 @@ export interface RoomAddress {
   room: string
 }
 
-/** Weg zu anderen Geräten; fehlt er (kein Konto, Server ohne Räume, privates Projekt), bleibt es bei diesem Gerät */
+/** Route to other devices; if missing (no account, server without rooms, private project), it stays on this device */
 export interface RoomTransport {
-  /** Raum abonnieren (erste Instanz) bzw. abbestellen (letzte) */
+  /** Subscribe to the room (first instance) or unsubscribe (last) */
   join(a: RoomAddress): void
   leave(a: RoomAddress): void
   send(a: RoomAddress, msg: RoomWire): void
 }
 
-/** Eingang von anderen Geräten: from.conn = Verbindung beim Server, from.user = Konto, from.level = dessen Stufe an der Seite */
+/** Input from other devices: from.conn = connection at the server, from.user = account, from.level = its level on the page */
 export interface RoomIncoming {
   conn: string
   user: string
@@ -170,7 +170,7 @@ export function leaveRoom(a: { artifactId: string; room: string }, instance: str
   announcePeers(r)
 }
 
-/** Seite zu (Kanal weg): alle Räume dieser Instanz verlassen */
+/** Page closed (channel gone): leave all rooms of this instance */
 export function leaveAllRooms(instance: string): void {
   for (const r of [...rooms.values()]) if (r.local.has(instance)) leaveRoom(r.addr, instance)
   buckets.delete(instance)
@@ -208,14 +208,14 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
 
-/** Eingang vom Transport (schon entschlüsselt); alles Unpassende fällt still weg */
+/** Input from the transport (already decrypted); anything unfitting is silently dropped */
 export function roomIncoming(a: { artifactId: string; room: string }, from: RoomIncoming, raw: unknown, now = Date.now()): void {
   const r = rooms.get(roomKey(a))
   if (!r || !isPlainObject(raw) || typeof raw.inst !== 'string' || raw.inst.length > 80) return
   const id = peerId(from.conn, raw.inst)
   if (raw.k === 'event') {
     if (typeof raw.event !== 'string' || !ROOM_TOPIC_RE.test(raw.event)) return
-    // Empfänger prüfen selbst: Lesende senden keine Ereignisse, Admin-Themen nur Admins
+    // Receivers check themselves: readers send no events, admin topics only admins
     if (RANK[from.level] < RANK[r.topics[raw.event] ?? 'interact']) return
     if (jsonSize(raw.data) > ROOM_LIMITS.eventBytes) return
     for (const i of r.local.values()) i.push({ topic: 'room.event', room: r.addr.room, event: raw.event, data: raw.data, from: { id, user: from.user } })
@@ -229,7 +229,7 @@ export function roomIncoming(a: { artifactId: string; room: string }, from: Room
     r.remote.set(id, { conn: from.conn, inst: raw.inst, user: from.user, state, seen: now })
     // Neuling: eigene Anwesenheit schicken
     if (raw.k === 'hello') for (const [inst, i] of r.local) transport?.send(r.addr, { k: 'presence', inst, state: i.state })
-    // Herzschlag ohne Änderung: niemanden neu benachrichtigen
+    // Heartbeat without change: don't notify anyone anew
     if (!known || JSON.stringify(known.state) !== JSON.stringify(state)) announcePeers(r)
     return
   }
@@ -238,7 +238,7 @@ export function roomIncoming(a: { artifactId: string; room: string }, from: Room
   }
 }
 
-/** Verbindung beim Server weg (anderes Gerät geschlossen, Netz weg): alle ihre Teilnehmer entfernen */
+/** Connection at the server gone (other device closed, network gone): remove all its participants */
 export function roomConnGone(conn: string | null): void {
   for (const r of rooms.values()) {
     let changed = false
@@ -247,7 +247,7 @@ export function roomConnGone(conn: string | null): void {
   }
 }
 
-/** Herzschlag (alle heartbeatMs): eigene Anwesenheit erneut senden, Verstummte entfernen */
+/** Heartbeat (every heartbeatMs): resend own presence, remove those gone silent */
 export function roomTick(now = Date.now()): void {
   for (const r of rooms.values()) {
     let changed = false
@@ -264,7 +264,7 @@ export function startRoomTicker(): void {
   ticker.unref?.()
 }
 
-/** Offene Räume (für den Transport nach einem Neuverbinden) */
+/** Open rooms (for the transport after a reconnect) */
 export function openRooms(): (RoomAddress & { instances: string[] })[] {
   return [...rooms.values()].map((r) => ({ ...r.addr, instances: [...r.local.keys()] }))
 }

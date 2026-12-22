@@ -1,4 +1,4 @@
-// Typen für markdown.js (die Web-Ansicht bleibt reines JavaScript; Tests und tsc brauchen die Signaturen)
+// Types for markdown.js (the web view stays plain JavaScript; tests and tsc need the signatures)
 export interface MdNode {
   t: string
   [k: string]: unknown

@@ -1,6 +1,6 @@
-// Konto-Seiten im Web: E-Mail-Link, Übergabe aus der App, Passkeys (Software-Authenticator), Cookie-Reichweite und
-// CSRF-Schutz, Konto löschen und exportieren – auch, dass ein fremdes Konto weder fremde Daten exportiert noch löscht.
-// Gegen SQLite und mit ALRAUNE_TEST_PG gegen Postgres; Blob-Speicher ist ein Wegwerf-Ordner.
+// Account pages on the web: email link, hand-off from the app, passkeys (software authenticator), cookie scope and
+// CSRF protection, delete and export account – also that a foreign account neither exports nor deletes someone else's data.
+// Against SQLite and with ALRAUNE_TEST_PG against Postgres; blob storage is a throwaway folder.
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,7 +17,7 @@ const PUBLIC = 'https://cloud.example.invalid'
 const RP_ID = 'cloud.example.invalid'
 const WEB = { 'x-alraune-web': '1' }
 
-// ---------- Software-Authenticator (ES256, „attestation: none“) ----------
+// ---------- Software authenticator (ES256, "attestation: none") ----------
 function cbor(v: unknown): Buffer {
   const head = (major: number, n: number): Buffer => {
     if (n < 24) return Buffer.from([(major << 5) | n])
@@ -84,7 +84,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'alraune-account-'))
     blobs = dirBlobStore(dir)
-    // 0 Tage: sofort löschen wie ohne Karenzzeit (Karenzzeit: account-grace.test.ts)
+    // 0 days: delete immediately as without grace period (grace period: account-grace.test.ts)
     h = await harness(kind, { PUBLIC_URL: PUBLIC, BLOB_PART_MAX_BYTES: '1024', ACCOUNT_DELETE_GRACE_DAYS: '0' }, { blobs })
   })
   afterEach(async () => {
@@ -102,7 +102,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   const web = (cookie: string, method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object, extra: Record<string, string> = WEB) =>
     h.app.inject({ method, url, payload, headers: { cookie, ...extra } })
 
-  /** E-Mail-Link anfordern, aus der Mail holen und einlösen → Cookie */
+  /** Request email link, fetch it from the mail and redeem → cookie */
   async function webLogin(email: string): Promise<string> {
     expect((await h.app.inject({ method: 'POST', url: '/v1/web/auth/email', payload: { email } })).statusCode).toBe(200)
     const url = h.mailer.magicLinks.get(email)!
@@ -112,8 +112,8 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     return cookieFrom(r.headers['set-cookie'])
   }
 
-  it('E-Mail-Link: Adresse aus PUBLIC_URL, Geheimnis hinter #, einmalig und kurz gültig; Cookie streng gesetzt', async () => {
-    // auch mit gefälschtem Host-Kopf zeigt der Link auf PUBLIC_URL
+  it('email link: address from PUBLIC_URL, secret behind #, single-use and short-lived; cookie set strictly', async () => {
+    // even with a forged Host header the link points to PUBLIC_URL
     const r = await h.app.inject({ method: 'POST', url: '/v1/web/auth/email', payload: { email: 'Anna@Example.org' }, headers: { host: 'evil.example.invalid' } })
     expect(r.statusCode).toBe(200)
     const url = h.mailer.magicLinks.get('anna@example.org')!
@@ -124,16 +124,16 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(ok.json().account.email).toBe('anna@example.org')
     const sc = String(ok.headers['set-cookie'])
     for (const attr of ['Path=/', 'Secure', 'HttpOnly', 'SameSite=Strict']) expect(sc).toContain(attr)
-    // zweites Einlösen: abgelehnt
+    // second redemption: rejected
     expect((await h.app.inject({ method: 'POST', url: '/v1/web/auth/verify', payload: { token } })).statusCode).toBe(401)
-    // abgelaufen
+    // expired
     await h.app.inject({ method: 'POST', url: '/v1/web/auth/email', payload: { email: 'anna@example.org' } })
     const t2 = new URLSearchParams(new URL(h.mailer.magicLinks.get('anna@example.org')!).hash.slice(1)).get('t')!
     h.clock.t += MAGIC_TTL_MS + 1
     expect((await h.app.inject({ method: 'POST', url: '/v1/web/auth/verify', payload: { token: t2 } })).statusCode).toBe(401)
   })
 
-  it('ohne PUBLIC_URL keine Anmeldelinks (nie aus dem Host-Kopf)', async () => {
+  it('no sign-in links without PUBLIC_URL (never from the Host header)', async () => {
     const h2 = await harness(kind)
     try {
       const r = await h2.app.inject({ method: 'POST', url: '/v1/web/auth/email', payload: { email: 'anna@example.org' } })
@@ -144,7 +144,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     }
   })
 
-  it('E-Mail-Link ist rate-limitiert (je Adresse)', async () => {
+  it('email link is rate-limited (per address)', async () => {
     const h2 = await harness(kind, { PUBLIC_URL: PUBLIC, RATE_LIMITS: 'true' })
     try {
       const codes: number[] = []
@@ -155,28 +155,28 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     }
   })
 
-  it('Browser-Sitzung: nur mit Kennungs-Kopf und eigener Origin, nur auf der festen Routen-Liste', async () => {
+  it('browser session: only with marker header and own origin, only on the fixed route list', async () => {
     const cookie = await webLogin('anna@example.org')
     expect((await web(cookie, 'GET', '/v1/web/session')).statusCode).toBe(200)
-    // CSRF: ohne X-Alraune-Web oder mit fremder Origin abgelehnt
+    // CSRF: rejected without X-Alraune-Web or with a foreign origin
     expect((await web(cookie, 'GET', '/v1/web/session', undefined, {})).statusCode).toBe(403)
     expect((await web(cookie, 'GET', '/v1/web/session', undefined, { ...WEB, origin: 'https://evil.example.invalid' })).statusCode).toBe(403)
     expect((await web(cookie, 'GET', '/v1/web/session', undefined, { ...WEB, origin: PUBLIC })).statusCode).toBe(200)
     expect((await web(cookie, 'GET', '/v1/billing', undefined, {})).statusCode).toBe(403)
-    // erlaubte vorhandene Routen
+    // allowed existing routes
     expect((await web(cookie, 'GET', '/v1/billing')).statusCode).toBe(200)
     expect((await web(cookie, 'GET', '/v1/orgs')).statusCode).toBe(200)
     expect((await web(cookie, 'GET', '/v1/me')).json().email).toBe('anna@example.org')
-    // alles andere bleibt der App vorbehalten
+    // everything else stays reserved for the app
     for (const url of ['/v1/spaces', '/v1/feed', '/v1/devices']) expect((await web(cookie, 'GET', url)).statusCode, url).toBe(401)
-    // die Übergabe gibt es nur für App-Sitzungen
+    // the hand-off only exists for app sessions
     expect((await web(cookie, 'POST', '/v1/web/auth/handoff', {})).statusCode).toBe(401)
-    // Abmelden beendet die Sitzung
+    // sign-out ends the session
     expect((await web(cookie, 'POST', '/v1/web/auth/logout', {})).statusCode).toBe(204)
     expect((await web(cookie, 'GET', '/v1/web/session')).statusCode).toBe(401)
   })
 
-  it('Übergabe aus der App: Einmal-Link für dasselbe Konto, 2 Minuten gültig', async () => {
+  it('hand-off from the app: one-time link for the same account, valid for 2 minutes', async () => {
     const s = await login(h, 'anna@example.org')
     const r = await h.app.inject({ method: 'POST', url: '/v1/web/auth/handoff', payload: { section: 'abo' }, headers: bearer(s) })
     expect(r.statusCode).toBe(200)
@@ -192,16 +192,16 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await h.app.inject({ method: 'POST', url: '/v1/web/auth/verify', payload: { token: t2 } })).statusCode).toBe(401)
   })
 
-  it('Passkey: registrieren, anmelden, Zähler-Rückschritt, falsche Herkunft, fremde Herausforderung', async () => {
+  it('passkey: register, sign in, counter regression, wrong origin, foreign challenge', async () => {
     const anna = await webLogin('anna@example.org')
     const ben = await webLogin('ben@example.org')
     const key = new SoftKey()
     const o = (await web(anna, 'POST', '/v1/web/passkeys/options', {})).json()
     expect(o.publicKey.rp.id).toBe(RP_ID)
-    // Herausforderung von Anna kann Ben nicht für sein Konto einlösen
+    // Ben cannot redeem Anna's challenge for his account
     expect((await web(ben, 'POST', '/v1/web/passkeys', { challengeId: o.challengeId, credential: key.register(o.publicKey.challenge) })).statusCode).toBe(401)
     const o2 = (await web(anna, 'POST', '/v1/web/passkeys/options', {})).json()
-    // falsche Herkunft
+    // wrong origin
     expect((await web(anna, 'POST', '/v1/web/passkeys', { challengeId: o2.challengeId, credential: key.register(o2.publicKey.challenge, { origin: 'https://evil.example.invalid' }) })).statusCode).toBe(400)
     const o3 = (await web(anna, 'POST', '/v1/web/passkeys/options', {})).json()
     const reg = await web(anna, 'POST', '/v1/web/passkeys', { challengeId: o3.challengeId, name: 'Testschlüssel', credential: key.register(o3.publicKey.challenge) })
@@ -220,22 +220,22 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(ok.json().account.email).toBe('anna@example.org')
     const pkCookie = cookieFrom(ok.headers['set-cookie'])
     expect((await web(pkCookie, 'GET', '/v1/web/session')).json()).toMatchObject({ method: 'passkey', account: { id: annaId } })
-    // Zähler darf nicht zurückgehen
+    // counter must not go back
     expect((await login1((c) => key.assert(c, handle, { counter: 1 }))).statusCode).toBe(401)
-    // falsche Herkunft und falscher userHandle
+    // wrong origin and wrong userHandle
     expect((await login1((c) => key.assert(c, handle, { origin: 'https://evil.example.invalid' }))).statusCode).toBe(401)
     expect((await login1((c) => key.assert(c, b64u(Buffer.from('jemand-anderes'))))).statusCode).toBe(401)
-    // fremder Schlüssel mit derselben ID: Signatur passt nicht
+    // foreign key with the same ID: signature does not match
     const forged = new SoftKey()
     ;(forged as { id: Buffer }).id = key.id
     expect((await login1((c) => forged.assert(c, handle, { counter: 99 }))).statusCode).toBe(401)
-    // Ben kann Annas Passkey nicht entfernen
+    // Ben cannot remove Anna's passkey
     const pkId = b64u(key.id)
     expect((await web(ben, 'DELETE', `/v1/web/passkeys/${pkId}`)).statusCode).toBe(404)
     expect((await web(anna, 'DELETE', `/v1/web/passkeys/${pkId}`)).statusCode).toBe(204)
   })
 
-  // ---------- Daten anlegen ----------
+  // ---------- Create data ----------
   async function privateData(p: Person): Promise<{ space: string; object: string; blob: string; blobData: Buffer }> {
     const space = rid()
     const object = rid()
@@ -253,14 +253,14 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     return { space, object, blob, blobData }
   }
   async function exportZip(cookie: string): Promise<Map<string, Buffer>> {
-    // als Navigation: ohne Kennungs-Kopf
+    // as navigation: without marker header
     const r = await h.app.inject({ method: 'GET', url: '/v1/web/account/export', headers: { cookie } })
     expect(r.statusCode, r.body).toBe(200)
     expect(r.headers['content-type']).toBe('application/zip')
     return readZip(r.rawPayload)
   }
 
-  it('Export: eigene Server-Daten als ZIP (Chiffrat, Log, Blobs) – nie die eines anderen Kontos', async () => {
+  it('export: own server data as ZIP (ciphertext, log, blobs) – never those of another account', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const a = await privateData(anna)
@@ -273,22 +273,22 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(log.map((l) => l.body)).toEqual(['a1.eins', 'a1.zwei'])
     expect(zip.get(`bereiche/${a.space}/dateien/${a.blob}.bin`)!.equals(a.blobData)).toBe(true)
     expect(zip.get('README.txt')!.toString()).toContain('ciphertext')
-    // nichts von Ben
+    // nothing from Ben
     const names = [...zip.keys()].join('\n')
     expect(names).not.toContain(b.space)
     expect(names).not.toContain(b.blob)
     expect(JSON.stringify(meta)).not.toContain('ben@example.org')
-    // ohne Anmeldung kein Export; mit App-Token auch nicht (nur Browser-Sitzung)
+    // no export without sign-in; not with an app token either (browser session only)
     expect((await h.app.inject({ method: 'GET', url: '/v1/web/account/export' })).statusCode).toBe(401)
     expect((await h.app.inject({ method: 'GET', url: '/v1/web/account/export', headers: bearer(anna.s) })).statusCode).toBe(401)
   })
 
-  it('Löschen: Bestätigung, frische Anmeldung; löscht nur das eigene Konto samt Blobs, Sitzungen und Geräten', async () => {
+  it('deletion: confirmation, fresh sign-in; deletes only the own account including blobs, sessions and devices', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const a = await privateData(anna)
     const b = await privateData(ben)
-    // Einschränkung je Artefakt, die auf Anna lautet (ohne Fremdschlüssel ans Konto) – und eine für Ben
+    // per-artifact restriction naming Anna (without foreign key to the account) – and one for Ben
     const TAG = 'a'.repeat(22)
     await h.store.setObjectRight(b.object, TAG, anna.s.accountId, 'viewer')
     await h.store.setObjectRight(b.object, TAG, '*', 'commenter')
@@ -296,25 +296,25 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const annaCookie = await webLogin('anna@example.org')
     const plan = (await web(annaCookie, 'GET', '/v1/web/account/deletion')).json()
     expect(plan).toMatchObject({ email: 'anna@example.org', blockers: [], deleteSpaces: 1, leaveSpaces: 0 })
-    // falsche Bestätigung: Bens Adresse
+    // wrong confirmation: Ben's address
     expect((await web(annaCookie, 'DELETE', '/v1/web/account', { confirm: 'ben@example.org' })).statusCode).toBe(400)
-    // ohne Kennungs-Kopf (CSRF)
+    // without marker header (CSRF)
     expect((await web(annaCookie, 'DELETE', '/v1/web/account', { confirm: 'anna@example.org' }, {})).statusCode).toBe(403)
-    // zu alte Anmeldung
+    // sign-in too old
     h.clock.t += FRESH_AUTH_MS + 1
     expect((await web(annaCookie, 'DELETE', '/v1/web/account', { confirm: 'anna@example.org' })).statusCode).toBe(403)
     const fresh = await webLogin('anna@example.org')
     const del = await web(fresh, 'DELETE', '/v1/web/account', { confirm: 'anna@example.org' })
     expect(del.statusCode, del.body).toBe(200)
     expect(del.json()).toMatchObject({ deleted: true, blobParts: 2 })
-    // Anna ist weg: App-Token, Browser-Sitzung, Bereich, Blob-Dateien
+    // Anna is gone: app token, browser session, space, blob files
     expect((await req(anna.s, 'GET', '/v1/me')).statusCode).toBe(401)
     expect((await web(fresh, 'GET', '/v1/web/session')).statusCode).toBe(401)
     expect(await h.store.getSpace(a.space)).toBeNull()
     expect(await h.store.getObject(a.object)).toBeNull()
     const files = (await readdir(dir, { recursive: true })).join('\n')
     expect(files).not.toContain(a.blob)
-    // Ben ist unberührt (seine ungebundene App-Sitzung ist nach der vorgestellten Uhr abgelaufen: neu anmelden)
+    // Ben is unaffected (his unbound app session has expired after the advanced clock: sign in again)
     const benAgain = await login(h, 'ben@example.org')
     expect(benAgain.accountId).toBe(ben.s.accountId)
     expect(await h.store.getSpace(b.space)).not.toBeNull()
@@ -322,12 +322,12 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(benAgain, 'GET', `/v1/objects/${b.object}/log`)).json().entries).toHaveLength(2)
     expect((await h.store.listObjectRights(b.object)).map((r) => r.account_id)).toEqual(['*'])
     expect((await web(benCookie, 'GET', '/v1/web/session')).statusCode).toBe(200)
-    // dieselbe Adresse kann sich neu anmelden – mit neuem, leerem Konto
+    // the same address can sign in again – with a new, empty account
     const again = await login(h, 'anna@example.org')
     expect(again.accountId).not.toBe(anna.s.accountId)
   })
 
-  it('Löschen: laufendes Abo blockiert, zum Periodenende gekündigtes nicht', async () => {
+  it('deletion: running subscription blocks, one canceled at period end does not', async () => {
     const anna = await person(h, 'anna@example.org')
     const ev = (id: string, cancelAtPeriodEnd: boolean) => ({
       id, type: 'subscription.updated' as const, accountId: anna.s.accountId, tier: 'pro' as const, status: 'active' as const,
@@ -341,7 +341,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await web(cookie, 'GET', '/v1/web/account/deletion')).json().blockers).toEqual([])
   })
 
-  it('Löschen: geteilte Bereiche und Organisationen mit anderen Mitgliedern brauchen eine Übergabe', async () => {
+  it('deletion: shared spaces and organizations with other members need a hand-over', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const sp = await sharedSpace(req, anna)
@@ -353,7 +353,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(r.statusCode).toBe(409)
     expect(r.json().blockers).toHaveLength(1)
     expect((await req(anna.s, 'GET', '/v1/me')).statusCode).toBe(200)
-    // Ben (nur Mitglied) darf gehen: der Bereich bleibt für Anna, Schlüsselwechsel fällig
+    // Ben (only a member) may leave: the space stays with Anna, key rotation due
     const benCookie = await webLogin('ben@example.org')
     const benPlan = (await web(benCookie, 'GET', '/v1/web/account/deletion')).json()
     expect(benPlan).toMatchObject({ blockers: [], deleteSpaces: 0, leaveSpaces: 1 })
@@ -364,7 +364,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'GET', `/v1/spaces/${sp.space}`)).json().memberCount).toBe(1)
   })
 
-  it('Löschen: einziger Besitzer einer Organisation mit Mitgliedern muss übergeben', async () => {
+  it('deletion: sole owner of an organization with members must hand over', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = (await person(h, 'ben@example.org')).s
     const org = rid()
@@ -378,7 +378,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(await h.store.getOrg(org)).not.toBeNull()
   })
 
-  it('Konto-Seiten: strenge CSP, keine Zwischenspeicherung', async () => {
+  it('account pages: strict CSP, no caching', async () => {
     const r = await h.app.inject({ method: 'GET', url: '/konto' })
     expect(r.statusCode).toBe(200)
     expect(r.headers['content-security-policy']).toContain("script-src 'self'")
@@ -388,7 +388,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await h.app.inject({ method: 'GET', url: '/konto/assets/account.js' })).statusCode).toBe(200)
   })
 
-  it('Alraune-Look: jede Datei der festen Liste wird mit ihrem Typ ausgeliefert', async () => {
+  it('Alraune look: every file of the fixed list is served with its type', async () => {
     for (const [name, type] of Object.entries(BRAND_ASSETS)) {
       const r = await h.app.inject({ method: 'GET', url: `${BRAND_ASSET_PREFIX}${name}` })
       expect(r.statusCode, name).toBe(200)
@@ -398,6 +398,6 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
 }
 
-describe('Konto-Seiten (SQLite)', () => suite('sqlite'))
-describe.skipIf(!PG_URL)('Konto-Seiten (Postgres)', () => suite('postgres'))
+describe('Account pages (SQLite)', () => suite('sqlite'))
+describe.skipIf(!PG_URL)('Account pages (Postgres)', () => suite('postgres'))
 

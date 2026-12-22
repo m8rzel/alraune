@@ -1,6 +1,6 @@
-// Lese-Links auf einzelne Artefakte (Ziel 'artifact'): Seite ohne design.json, Markdown, PDF, Bild, Text, Grenzen,
-// Skripte raus, erfasster Stand der Vorschau, Formprüfung beim Öffnen, Übernehmen nur für Markdown.
-// Gegen den echten Server und im Browser: tests/link-artifact-e2e.test.ts.
+// Read links to individual artifacts (target 'artifact'): page without design.json, Markdown, PDF, image, text, limits,
+// scripts out, captured preview state, shape check on opening, import only for Markdown.
+// Against the real server and in the browser: tests/link-artifact-e2e.test.ts.
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -18,7 +18,7 @@ import { makeDevice, tempRoot, type Device } from './handoff-fixture'
 const NOW = '2026-01-01T00:00:00.000Z'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64')
 
-/** Artefakt wie aus der App: Ordner artifacts/<projekt>/<artefakt>/v1 mit Hauptdatei und Begleitdateien */
+/** Artifact as from the app: folder artifacts/<project>/<artifact>/v1 with main file and companion files */
 function addArtifact(d: Device, projectId: string, title: string, kind: string, name: string, files: Record<string, string | Buffer>): string {
   const id = 'art_' + Math.random().toString(36).slice(2, 10)
   const rel = join(projectId, id, 'v1')
@@ -39,8 +39,8 @@ function setup(): { d: Device; p: string } {
 
 const art = (id: string) => ({ kind: 'artifact' as const, id })
 
-describe('Lese-Link auf ein einzelnes Artefakt', () => {
-  it('HTML-Seite ohne design.json: nur diese Seite, ohne Skripte, Stylesheet und Bild eingebettet', () => {
+describe('Read link to a single artifact', () => {
+  it('HTML page without design.json: only this page, without scripts, stylesheet and image embedded', () => {
     const { d, p } = setup()
     const id = addArtifact(d, p, 'Startseite', 'html', 'index.html', {
       'index.html': '<!doctype html><html><head><link rel="stylesheet" href="style.css"><script src="app.js"></script></head><body onload="x()"><h1>Hallo</h1><img src="logo.png"><a href="javascript:alert(1)">x</a><noscript>Bitte JS</noscript></body></html>',
@@ -59,7 +59,7 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
     expect(a.html).toContain('src="data:image/png;base64,')
   })
 
-  it('Seite ohne Skripte: source page; mit erfasstem Stand: rendered mit Zeitpunkt', () => {
+  it('page without scripts: source page; with captured state: rendered with timestamp', () => {
     const { d, p } = setup()
     const plain = addArtifact(d, p, 'Statisch', 'html', 'index.html', { 'index.html': '<h1>Statisch</h1>' })
     expect(buildSnapshot(d.repo, p, NOW, art(plain), d.dataDir).artifact!.source).toBe('page')
@@ -72,7 +72,7 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
     expect(snap.artifact!.html).toBe('<div id="t">3 Tickets</div>')
   })
 
-  it('„Skripte ausführen“: Seite behält Skripte (scripts: true); Live-Seite mit Laufzeit bleibt beim erfassten Stand', () => {
+  it('"Run scripts": page keeps scripts (scripts: true); live page with runtime stays at the captured state', () => {
     const { d, p } = setup()
     const page = addArtifact(d, p, 'Rechner', 'html', 'index.html', { 'index.html': '<button onclick="go()">=</button><script src="c.js"></script>', 'c.js': 'function go(){}' })
     const on = buildSnapshot(d.repo, p, NOW, art(page), d.dataDir, null, true).artifact!
@@ -81,10 +81,10 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
     const off = buildSnapshot(d.repo, p, NOW, art(page), d.dataDir, null, false).artifact!
     expect(off.scripts).toBeUndefined()
     expect(off.html).not.toMatch(/onclick|<script/)
-    // ohne Skripte in der Seite: kein Schalter für die Web-Ansicht
+    // without scripts in the page: no switch for the web view
     const plain = addArtifact(d, p, 'Statisch', 'html', 'index.html', { 'index.html': '<h1>Statisch</h1>' })
     expect(buildSnapshot(d.repo, p, NOW, art(plain), d.dataDir, null, true).artifact!.scripts).toBeUndefined()
-    // Live-Laufzeit (alraune.json): Connectors laufen im Link nicht – erfasster Stand ohne Skripte
+    // Live runtime (alraune.json): connectors do not run in the link – captured state without scripts
     const live = addArtifact(d, p, 'Live', 'html', 'index.html', {
       'index.html': '<div id="t"></div><script>t.textContent="x"</script>',
       'alraune.json': JSON.stringify({ runtime: 1, capabilities: { mcp: { servers: [{ server: 'fake', tools: ['echo'] }] } } })
@@ -96,7 +96,7 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
     expect(snap.html).toBe('<div id="t">x</div>')
   })
 
-  it('Markdown, Text, Bild, PDF – jeweils mit Art und Inhalt', () => {
+  it('Markdown, text, image, PDF – each with kind and content', () => {
     const { d, p } = setup()
     const md = addArtifact(d, p, 'Notiz', 'markdown', 'index.html', { 'notiz.md': '# Notiz\n\nText', 'index.html': '<pre>Vorschau</pre>' })
     expect(buildSnapshot(d.repo, p, NOW, art(md), d.dataDir).artifact).toMatchObject({ type: 'markdown', text: '# Notiz\n\nText' })
@@ -109,7 +109,7 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
     expect(buildSnapshot(d.repo, p, NOW, art(pdf), d.dataDir).artifact).toMatchObject({ type: 'pdf', mime: 'application/pdf', data: pdfBytes.toString('base64'), fileName: 'angebot.pdf' })
   })
 
-  it('zu große Datei, kein PDF, fremde Art, Verweis: klare Meldung', () => {
+  it('file too large, not a PDF, foreign kind, link: clear message', () => {
     const { d, p } = setup()
     const big = addArtifact(d, p, 'Groß', 'file', 'gross.pdf', { 'gross.pdf': Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(LINK_FILE_MAX_BYTES)]) })
     expect(() => buildSnapshot(d.repo, p, NOW, art(big), d.dataDir)).toThrow(/Das PDF ist zu groß für einen Lese-Link \(2,2 MB, höchstens 2,2 MB\)/)
@@ -123,14 +123,14 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
     expect(artifactLinkInfo(d.repo, d.dataDir, id).reason).toContain('schon eine Adresse')
   })
 
-  it('Artefakt aus einem anderen Projekt: nicht gefunden (nichts Fremdes in den Link)', () => {
+  it('artifact from another project: not found (nothing foreign in the link)', () => {
     const { d, p } = setup()
     const other = d.repo.createProject({ name: 'Anders', path: join(d.dataDir, 'o') }).id
     const id = addArtifact(d, other, 'Fremd', 'html', 'index.html', { 'index.html': '<h1>x</h1>' })
     expect(() => buildSnapshot(d.repo, p, NOW, art(id), d.dataDir)).toThrow('Artefakt nicht gefunden')
   })
 
-  it('Design als Artefakt-Ziel: bleibt scope design (ältere Web-Ansichten zeigen es weiter)', () => {
+  it('design as artifact target: stays scope design (older web views keep showing it)', () => {
     const { d, p } = setup()
     const { manifest, html } = designFilesFor('App', [{ name: 'Start', html: '<h1>Start</h1>', width: 800, height: 600 }])
     const id = 'art_design'
@@ -144,12 +144,12 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
     expect(artifactLinkInfo(d.repo, d.dataDir, id).type).toBe('design')
   })
 
-  it('Ziel artifact wird angenommen, unbekannte Arten nicht', () => {
+  it('target artifact is accepted, unknown kinds are not', () => {
     expect(toTarget({ kind: 'artifact', id: 'a1' })).toEqual({ kind: 'artifact', id: 'a1' })
     expect(() => toTarget({ kind: 'datei' as never, id: 'a1' })).toThrow('Ungültiges Ziel')
   })
 
-  it('Prüfsumme ohne Zeitpunkte: gleicher Inhalt = gleiche Summe, anderer Inhalt = andere', () => {
+  it('checksum without timestamps: same content = same sum, different content = different', () => {
     const base: LinkSnapshot = { v: 1, title: 'S', createdAt: NOW, threads: [], scope: 'artifact', artifact: { id: 'a', title: 'S', type: 'html', html: '<p>1</p>', source: 'rendered', renderedAt: NOW } }
     const later = { ...base, createdAt: '2026-02-01T00:00:00.000Z', artifact: { ...base.artifact!, renderedAt: '2026-02-01T00:00:00.000Z' } }
     expect(snapshotHash(later)).toBe(snapshotHash(base))
@@ -157,13 +157,13 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
   })
 })
 
-describe('Skripte entfernen und Stylesheets einbetten', () => {
+describe('Removing scripts and embedding stylesheets', () => {
   it('stripScripts', () => {
     expect(stripScripts('<p onclick="a()" title="x">a</p><script>b()</script><SCRIPT src=x></SCRIPT><base href="https://evil">')).toBe('<p title="x">a</p>')
     expect(hasScripts('<p>a</p>')).toBe(false)
     expect(hasScripts('<button onclick="x()">')).toBe(true)
   })
-  it('inlineStylesheets: nur Dateien im Ordner, keine fremden Adressen', () => {
+  it('inlineStylesheets: only files in the folder, no foreign addresses', () => {
     const dir = join(tempRoot(), 'v1')
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'a.css'), 'p{color:red}')
@@ -171,7 +171,7 @@ describe('Skripte entfernen und Stylesheets einbetten', () => {
     expect(out).toBe('<style>p{color:red}</style><link rel="icon" href="i.png">')
   })
 
-  it('inlineScripts: eigene Skriptdateien eingebettet, nichts außerhalb, keine Verknüpfung, kein <base>', () => {
+  it('inlineScripts: own script files embedded, nothing outside, no links, no <base>', () => {
     const base = tempRoot()
     const dir = join(base, 'v1')
     mkdirSync(dir, { recursive: true })
@@ -187,12 +187,12 @@ describe('Skripte entfernen und Stylesheets einbetten', () => {
   })
 })
 
-describe('Öffnen und Übernehmen', () => {
+describe('Opening and importing', () => {
   const seal = async (snap: LinkSnapshot) => {
     const key = b64(await newKey())
     return openLink(key, 'lnk_test1234567890ab', await sealLink(key, 'lnk_test1234567890ab', snap))
   }
-  it('Formprüfung: gültige Artefakt-Links öffnen, falsche Art oder fremder MIME-Typ nicht', async () => {
+  it('shape check: valid artifact links open, wrong kind or foreign MIME type do not', async () => {
     const ok: LinkSnapshot = { v: 1, title: 'Bild', createdAt: NOW, threads: [], scope: 'artifact', artifact: { id: 'a', title: 'Bild', type: 'image', mime: 'image/png', data: 'AA==' } }
     expect((await seal(ok)).artifact?.type).toBe('image')
     await expect(seal({ ...ok, artifact: { ...ok.artifact!, mime: 'text/html' } })).rejects.toThrow('Unbekanntes Format')
@@ -201,7 +201,7 @@ describe('Öffnen und Übernehmen', () => {
     await expect(seal({ ...ok, scope: 'doc' })).rejects.toThrow('Unbekanntes Format')
     await expect(seal({ ...ok, artifact: undefined })).rejects.toThrow('Unbekanntes Format')
   })
-  it('Markdown-Artefakt wird beim Übernehmen ein Doc', () => {
+  it('Markdown artifact becomes a doc on import', () => {
     const d = makeDevice(tempRoot(), 'b')
     const snap: LinkSnapshot = { v: 1, title: 'Notiz', createdAt: NOW, threads: [], scope: 'artifact', artifact: { id: 'a', title: 'Notiz', type: 'markdown', text: '# Hallo' } }
     const r = importSnapshot(d.repo, d.dataDir, snap)
@@ -210,8 +210,8 @@ describe('Öffnen und Übernehmen', () => {
   })
 })
 
-describe('Anzeige im Dialog', () => {
-  it('Links eines Artefakts: auch als Design angelegte; Docs nur als Doc', () => {
+describe('Display in the dialog', () => {
+  it('links of an artifact: also those created as a design; docs only as a doc', () => {
     expect(linkIsFor({ target: { kind: 'design', id: 'a', title: 'A' } }, { kind: 'artifact', id: 'a' })).toBe(true)
     expect(linkIsFor({ target: { kind: 'artifact', id: 'a', title: 'A' } }, { kind: 'artifact', id: 'a' })).toBe(true)
     expect(linkIsFor({ target: { kind: 'artifact', id: 'b', title: 'B' } }, { kind: 'artifact', id: 'a' })).toBe(false)
@@ -221,11 +221,11 @@ describe('Anzeige im Dialog', () => {
   })
 })
 
-// ---------- „Link folgt der neuesten Version“ mit nachgebautem Server ----------
+// ---------- "Link follows the latest version" with a mocked server ----------
 
 interface FakeLink { id: string; object: string; body: string; size: number; createdAt: string; updatedAt: string; expiresAt: string | null }
 
-/** Nur, was LinkService vom Abgleich braucht; Fehler je Aufruf steuerbar (fail) */
+/** Only what LinkService needs for syncing; errors controllable per call (fail) */
 function fakeEngine(projectId: string, opts: { feature?: boolean | null; locked?: string[]; without?: string[] } = {}) {
   const links = new Map<string, FakeLink>()
   const calls: string[] = []
@@ -265,7 +265,7 @@ function fakeEngine(projectId: string, opts: { feature?: boolean | null; locked?
   return { engine: engine as never, links, calls, failWith: (e: Error | null) => (fail = e), projectId }
 }
 
-describe('Link folgt der neuesten Version', () => {
+describe('Link follows the latest version', () => {
   const setupFollow = (feature?: boolean | null, locked?: string[]) => {
     setVaultCipher(testVaultCipher)
     const { d, p } = setup()
@@ -282,7 +282,7 @@ describe('Link folgt der neuesten Version', () => {
   }
   const puts = (calls: string[]) => calls.filter((c) => c.startsWith('PUT')).length
 
-  it('neue Version mit neuem Inhalt → hochladen; gleicher Inhalt oder ohne follow → nicht', async () => {
+  it('new version with new content → upload; same content or without follow → not', async () => {
     const { d, p, f, svc } = setupFollow()
     const id = addArtifact(d, p, 'Seite', 'html', 'index.html', { 'index.html': '<h1>v1</h1>' })
     const other = addArtifact(d, p, 'Andere', 'html', 'index.html', { 'index.html': '<h1>a1</h1>' })
@@ -291,8 +291,8 @@ describe('Link folgt der neuesten Version', () => {
     expect(l.follow).toBe(true)
     await svc.followChanges()
     expect(puts(f.calls)).toBe(0)
-    bump(d, p, id, 2, '<h1>v1</h1>') // neue Version, gleicher Inhalt
-    bump(d, p, other, 2, '<h1>a2</h1>') // folgt nicht
+    bump(d, p, id, 2, '<h1>v1</h1>') // new version, same content
+    bump(d, p, other, 2, '<h1>a2</h1>') // does not follow
     await svc.followChanges()
     expect(puts(f.calls)).toBe(0)
     bump(d, p, id, 3, '<h1>v3</h1>')
@@ -300,12 +300,12 @@ describe('Link folgt der neuesten Version', () => {
     expect(puts(f.calls)).toBe(1)
   })
 
-  it('Fehler: abgelaufen → Eintrag weg; vorübergehend → erst nach Wartezeit; am Inhalt → erst bei nächster Version', async () => {
+  it('errors: expired → entry gone; temporary → only after a wait; content-related → only on the next version', async () => {
     const { d, p, f, svc } = setupFollow()
     const id = addArtifact(d, p, 'Seite', 'html', 'index.html', { 'index.html': '<h1>v1</h1>' })
     const l = await svc.create(p, 7, art(id), null, { follow: true })
     const t0 = Date.now()
-    // vorübergehend (Server-Fehler): nicht sofort erneut
+    // temporary (server error): not again immediately
     f.failWith(new SyncHttpError('kaputt', 503))
     bump(d, p, id, 2, '<h1>v2</h1>')
     await svc.followChanges(t0)
@@ -314,21 +314,21 @@ describe('Link folgt der neuesten Version', () => {
     f.failWith(null)
     await svc.followChanges(t0 + FOLLOW_RETRY_MS + 1)
     expect(puts(f.calls)).toBe(2)
-    // am Inhalt (zu groß): erst die nächste Version versucht es wieder
+    // content-related (too large): only the next version tries again
     bump(d, p, id, 3, '<h1>v3</h1>')
     rmSync(join(d.dataDir, 'artifacts', p, id, 'v3', 'index.html'))
     const before = f.calls.length
     await svc.followChanges(t0 + 2 * FOLLOW_RETRY_MS)
     await svc.followChanges(t0 + 3 * FOLLOW_RETRY_MS)
-    // Abfragen der Server-Fähigkeiten zählen nicht (die Engine merkt sie sich)
+    // Queries of the server capabilities do not count (the engine remembers them)
     expect(f.calls.slice(before).filter((c) => c !== 'feature').length).toBeLessThanOrEqual(1)
-    // abgelaufen: Eintrag wird entfernt, kein weiterer Versuch
+    // expired: entry is removed, no further attempt
     bump(d, p, id, 4, '<h1>v4</h1>')
     f.failWith(new SyncHttpError('abgelaufen', 410))
     await svc.followChanges(t0 + 4 * FOLLOW_RETRY_MS)
     expect((await svc.listFor('obj_1')).find((x) => x.id === l.id)?.follow).toBe(false)
     expect(followFailure(new SyncHttpError('Link nicht gefunden', 404))).toBe('drop')
-    // neuere Server antworten Englisch (bei englischer Oberfläche bleibt der Text so)
+    // newer servers answer in English (with an English UI the text stays as is)
     expect(followFailure(new SyncHttpError('Link not found', 404))).toBe('drop')
     expect(followFailure(new SyncHttpError('Link not found or deleted', 404))).toBe('later')
     expect(followFailure(new SyncHttpError('Unter dieser Adresse antwortet kein Server', 404))).toBe('later')
@@ -342,7 +342,7 @@ describe('Link folgt der neuesten Version', () => {
     expect(followFailure(new Error('Das PDF ist zu groß'))).toBe('skip')
   })
 
-  it('Server ohne die Fähigkeit oder nicht erreichbar: klare Meldung, nichts hochgeladen', async () => {
+  it('server without the capability or unreachable: clear message, nothing uploaded', async () => {
     for (const [feature, msg] of [
       [false, /Server kennt Lese-Links auf einzelne Seiten/],
       [null, /nicht erreichbar/]
@@ -354,7 +354,7 @@ describe('Link folgt der neuesten Version', () => {
     }
   })
 
-  it('„Skripte ausführen“: Option aus der Oberfläche, Server ohne Fähigkeit, Aufräumen beim Löschen', async () => {
+  it('"Run scripts": option from the UI, server without capability, cleanup on deletion', async () => {
     setVaultCipher(testVaultCipher)
     expect(linkCreateOptionsOf(undefined)).toEqual({ follow: false, rendered: null, scripts: true })
     expect(linkCreateOptionsOf({ scripts: false, follow: 'ja', rendered: { html: 1 } })).toEqual({ follow: false, rendered: null, scripts: false })
@@ -362,26 +362,26 @@ describe('Link folgt der neuesten Version', () => {
     const id = addArtifact(d, p, 'Rechner', 'html', 'index.html', { 'index.html': '<button onclick="go()">=</button><script>function go(){}</script>' })
     let rendered = 0
     const render = async () => (rendered++, { html: '<p>Stand</p>', at: NOW })
-    // Server ohne link-scripts: wie bisher gerendert, ohne Skripte – die Wahl bleibt gespeichert
+    // Server without link-scripts: rendered as before, without scripts – the choice stays stored
     const old = fakeEngine(p, { without: ['link-scripts'] })
     const svc = new LinkService(old.engine, d.repo, () => undefined, d.dataDir, render)
     const l = await svc.create(p, 7, art(id))
     expect(rendered).toBe(1)
     expect(svc.scriptsOf(l.id)).toBe(true)
-    // mit Fähigkeit: Skripte, nichts gerendert
+    // with capability: scripts, nothing rendered
     const svc2 = new LinkService(fakeEngine(p).engine, d.repo, () => undefined, d.dataDir, render)
     const l2 = await svc2.create(p, 7, art(id))
     expect(rendered).toBe(1)
     expect(svc2.scriptsOf(l2.id)).toBe(true)
     await svc2.remove(l2.id)
     expect(svc2.scriptsOf(l2.id)).toBe(false)
-    // abgewählt: kein Eintrag; Links von vor der Option (ohne Eintrag) bleiben ohne Skripte
+    // deselected: no entry; links from before the option (without entry) stay without scripts
     const l3 = await svc2.create(p, 7, art(id), null, { scripts: false })
     expect(svc2.scriptsOf(l3.id)).toBe(false)
     expect(d.repo.getSetting<Record<string, true>>('share.linkScripts', {})).toEqual({ [l.id]: true })
   })
 
-  it('eingeschränkte Rechte am Stück: kein Link, nichts gerendert oder angelegt', async () => {
+  it('restricted rights on the piece: no link, nothing rendered or created', async () => {
     setVaultCipher(testVaultCipher)
     const { d, p } = setup()
     const id = addArtifact(d, p, 'Seite', 'html', 'index.html', { 'index.html': '<h1>x</h1><script>document.title="live"</script>' })
@@ -391,8 +391,8 @@ describe('Link folgt der neuesten Version', () => {
     await expect(svc.create(p, 7, art(id))).rejects.toThrow(/eingeschränkte Rechte/)
     expect(rendered).toBe(0)
     expect(f.calls).toEqual([])
-    // Gegenprobe: ohne Sperre wird dieselbe Seite gerendert (Option „Skripte ausführen“ aus); mit Option laufen ihre
-    // Skripte im Link selbst – dann wird nichts gerendert
+    // Counter-check: without the restriction the same page is rendered (option "Run scripts" off); with the option its
+    // scripts run in the link itself – then nothing is rendered
     const open = new LinkService(fakeEngine(p).engine, d.repo, () => undefined, d.dataDir, async () => { rendered++; return null })
     await open.create(p, 7, art(id), null, { scripts: false })
     expect(rendered).toBe(1)

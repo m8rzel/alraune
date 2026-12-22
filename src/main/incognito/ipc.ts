@@ -1,10 +1,10 @@
-// IPC des Inkognito-Chats (incognito.*). Bewusst nicht in REMOTE_CHANNELS: nur von den Fenstern dieses Macs aus.
+// IPC of the incognito chat (incognito.*). Deliberately not in REMOTE_CHANNELS: only from this Mac's windows.
 import { HARNESS_IDS } from '@shared/types'
 import { handle } from '../ipc/handle'
 import { cleanupLeftoverIncognito, endIncognito, sendIncognito, startIncognito, stopIncognito } from './chat'
 
 export function registerIncognitoIpc(): void {
-  // Reste eines Absturzes zuerst wegräumen
+  // Clean up crash leftovers first
   try {
     const n = cleanupLeftoverIncognito()
     if (n) console.log(`[incognito] Cleaned up leftovers of ${n} incognito chat(s)`)

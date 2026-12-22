@@ -1,6 +1,6 @@
-// Bibliothek (Block 5): Liste mit Vorschau-Angaben, Volltextsuche, Vorschaubilder, Umbenennen, Löschen, Export.
-// Ohne Electron testbar; Bildverkleinerung und Zwischenablage hängt ipc.ts ein.
-// Löschen entfernt nur den DB-Eintrag und den eigenen Ordner <dataDir>/artifacts/<projektId>/<artefaktId> – nie Projektdateien.
+// Library (block 5): list with preview details, full-text search, preview images, rename, delete, export.
+// Testable without Electron; ipc.ts plugs in image downscaling and the clipboard.
+// Deleting only removes the DB entry and the own folder <dataDir>/artifacts/<projectId>/<artifactId> – never project files.
 import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { ArtifactDeleteResult, HubArtifact, LibraryItem, LibrarySearchHit } from '@shared/api/hub'
@@ -25,10 +25,10 @@ const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image
 const EXCERPT_BYTES = 4096
 const SEARCH_BYTES = 1024 * 1024
 const MAX_TITLE = 200
-/** IDs aus newId(): Buchstaben, Ziffern, _ und -. Alles andere wird beim Löschen nicht angefasst. */
+/** IDs from newId(): letters, digits, _ and -. Anything else is not touched when deleting. */
 const SAFE_ID = /^[A-Za-z0-9_-]+$/
 
-/** Verkleinert ein Bild nach dest (PNG). false = nicht möglich. Wird in ipc.ts mit nativeImage gesetzt. */
+/** Downscales an image to dest (PNG). false = not possible. Set in ipc.ts with nativeImage. */
 export type ImageThumbnailer = (src: string, dest: string, width: number) => boolean
 let thumbnailer: ImageThumbnailer | null = null
 export function setImageThumbnailer(fn: ImageThumbnailer | null): void {
@@ -41,7 +41,7 @@ function requireArtifact(id: string): Artifact {
   return a
 }
 
-/** Absoluter Pfad der Hauptdatei, nur innerhalb des Artefakt-Ordners. */
+/** Absolute path of the main file, only within the artifact folder. */
 function mainFile(a: Artifact): string | null {
   if (a.kind === 'link') return null
   const root = artifactsRoot()
@@ -49,14 +49,14 @@ function mainFile(a: Artifact): string | null {
   return f.startsWith(root + sep) ? f : null
 }
 
-/** Absoluter Pfad der Hauptdatei eines Artefakts (nur innerhalb des Artefakt-Ordners), sonst null. */
+/** Absolute path of an artifact's main file (only within the artifact folder), otherwise null. */
 export function artifactFilePath(id: string): string | null {
   const a = getRepo().getArtifact(id)
   const f = a ? mainFile(a) : null
   return f && existsSync(f) ? f : null
 }
 
-/** Bei Markdown liegt die .md-Quelle neben der HTML-Vorschau. */
+/** For Markdown the .md source lies next to the HTML preview. */
 function sourceFile(a: Artifact): string | null {
   const f = mainFile(a)
   if (!f) return null
@@ -78,7 +78,7 @@ function readHead(file: string, bytes: number): string {
   }
 }
 
-/** Sichtbarer Text einer HTML-Seite (ohne Skripte, Stile, Tags). */
+/** Visible text of an HTML page (without scripts, styles, tags). */
 export function htmlToText(html: string): string {
   return html
     .replace(/<(script|style|noscript|template)[\s\S]*?<\/\1\s*>/gi, ' ')
@@ -96,11 +96,11 @@ export function htmlToText(html: string): string {
 
 const isTextFile = (f: string) => TEXT_EXT.has(extname(f).toLowerCase())
 
-/** Textinhalt für Suche bzw. Auszug; null = kein Text (Bild, Binärdatei, Link). */
+/** Text content for search or excerpt; null = no text (image, binary file, link). */
 function textOf(a: Artifact, bytes: number): string | null {
   const f = sourceFile(a)
   if (!f || !existsSync(f) || !statSync(f).isFile()) return null
-  // Design: Board-Namen und Text aller Boards statt der Übersichtsseite
+  // Design: board names and the text of all boards instead of the overview page
   const design = designDirOf(a.kind, a.path)
   if (design) {
     const dir = join(design, 'boards')
@@ -144,14 +144,14 @@ export function listLibraryItems(): LibraryItem[] {
   // The built-in inbox keeps its stored name (INBOX_NAME) in the database; it is shown translated
   const inbox = t('No project')
   const names = new Map(getRepo().listProjects(false).map((p) => [p.id, p.id === INBOX_PROJECT_ID ? inbox : p.name]))
-  // Einzeln geteilte Stücke: Name ihrer Stelle statt der Hülle
+  // Individually shared pieces: the name of their location instead of the wrapper
   for (const x of listPieces(getRepo())) names.set(x.projectId, x.shownIn === INBOX_PROJECT_ID ? inbox : (names.get(x.shownIn) ?? inbox))
   return listHubArtifacts(null).map((a) => toItem(a, names))
 }
 
-// ---------- Suche ----------
+// ---------- Search ----------
 
-// Je Artefakt genau ein Eintrag (id → Version/mtime + Text), damit alte Stände nicht liegen bleiben
+// Exactly one entry per artifact (id → version/mtime + text) so old states do not linger
 const searchCache = new Map<string, { key: string; text: string }>()
 const SEARCH_CACHE_CHARS = 200_000
 
@@ -172,10 +172,10 @@ function searchTextOf(a: Artifact): string {
   return text
 }
 
-/** Ausschnitt um die Fundstelle, an Wortgrenzen gekürzt. */
+/** Excerpt around the match, trimmed at word boundaries. */
 export function snippetAround(text: string, index: number, length: number, radius = 60): string {
   const flat = text.replace(/\s+/g, ' ')
-  // Index im zusammengezogenen Text neu bestimmen
+  // Determine the index in the collapsed text anew
   const needle = text.slice(index, index + length).replace(/\s+/g, ' ').toLowerCase()
   const i = Math.max(0, flat.toLowerCase().indexOf(needle))
   const start = Math.max(0, i - radius)
@@ -183,7 +183,7 @@ export function snippetAround(text: string, index: number, length: number, radiu
   return (start > 0 ? '…' : '') + flat.slice(start, end).trim() + (end < flat.length ? '…' : '')
 }
 
-/** Inhaltstreffer (ohne Titel – den filtert die Oberfläche selbst). Mindestens zwei Zeichen. */
+/** Content matches (without the title – the UI filters that itself). At least two characters. */
 export function searchLibraryText(query: string): LibrarySearchHit[] {
   const q = query.trim().toLowerCase()
   if (q.length < 2) return []
@@ -196,9 +196,9 @@ export function searchLibraryText(query: string): LibrarySearchHit[] {
   return out
 }
 
-// ---------- Vorschaubilder ----------
+// ---------- Preview images ----------
 
-/** data-URL eines verkleinerten Vorschaubilds (Cache: <dataDir>/thumbs/<id>-v<version>.png). */
+/** data URL of a downscaled preview image (cache: <dataDir>/thumbs/<id>-v<version>.png). */
 export function artifactThumbnail(id: string): string | null {
   const a = requireArtifact(id)
   if (a.kind !== 'image' || !SAFE_ID.test(a.id)) return null
@@ -207,16 +207,16 @@ export function artifactThumbnail(id: string): string | null {
   const ext = extname(f).toLowerCase()
   const mime = IMAGE_MIME[ext]
   if (!mime) return null
-  // SVG als Bild (<img>) führt keine Skripte aus; nur die Größe begrenzen
+  // SVG as an image (<img>) runs no scripts; only limit the size
   if (ext === '.svg') return statSync(f).size <= 1024 * 1024 ? `data:${mime};base64,${readFileSync(f).toString('base64')}` : null
   const cached = join(thumbsRoot(), `${a.id}-v${a.version}.png`)
   if (existsSync(cached)) return `data:image/png;base64,${readFileSync(cached).toString('base64')}`
-  // Große Bilder nicht im Hauptprozess dekodieren (Speicher), dann Typ-Symbol statt Vorschau
+  // Do not decode large images in the main process (memory), then a type icon instead of a preview
   if (thumbnailer && statSync(f).size <= 15 * 1024 * 1024) {
     try {
       if (thumbnailer(f, cached, 480) && existsSync(cached)) return `data:image/png;base64,${readFileSync(cached).toString('base64')}`
     } catch {
-      /* fällt auf das Original zurück */
+      /* falls back to the original */
     }
   }
   return statSync(f).size <= 2 * 1024 * 1024 ? `data:${mime};base64,${readFileSync(f).toString('base64')}` : null
@@ -226,7 +226,7 @@ export function thumbnailCachePath(id: string, version: number, changed = false)
   return join(thumbsRoot(), `${id}-v${version}${changed ? '-changed' : ''}.png`)
 }
 
-// ---------- Umbenennen ----------
+// ---------- Rename ----------
 
 export function renameArtifact(id: string, title: string): HubArtifact {
   const a = requireArtifact(id)
@@ -240,9 +240,9 @@ export function renameArtifact(id: string, title: string): HubArtifact {
   return getHubArtifact(a.id)
 }
 
-// ---------- Löschen ----------
+// ---------- Delete ----------
 
-/** Eigener Ordner des Artefakts im Datenordner oder null, wenn die IDs dafür nicht taugen. */
+/** The artifact's own folder in the data folder, or null if the IDs are not suitable for it. */
 export function ownArtifactDir(a: Pick<Artifact, 'id' | 'projectId'>): string | null {
   if (!SAFE_ID.test(a.id) || !SAFE_ID.test(a.projectId)) return null
   const root = artifactsRoot()
@@ -254,7 +254,7 @@ export function deleteArtifact(id: string): ArtifactDeleteResult {
   const a = requireArtifact(id)
   const root = artifactsRoot()
   const own = ownArtifactDir(a)
-  // Dateien aller Versionen, die außerhalb des eigenen Ordners lägen, werden nicht gelöscht, nur gemeldet
+  // Files of any version that would lie outside the own folder are not deleted, only reported
   const kept = new Set<string>()
   if (a.kind !== 'link') {
     const rows = db().prepare("SELECT path FROM hub_artifact_versions WHERE artifact_id = ? AND kind != 'link'").all(a.id) as Row[]
@@ -263,7 +263,7 @@ export function deleteArtifact(id: string): ArtifactDeleteResult {
       if ((!own || !abs.startsWith(own + sep)) && existsSync(abs)) kept.add(abs)
     }
   }
-  // Erst die Datenbank (Versionen, Kommentare, Quelle hängen per ON DELETE CASCADE dran), dann die Dateien
+  // First the database (versions, comments, source are attached via ON DELETE CASCADE), then the files
   db().transaction(() => {
     db().prepare('DELETE FROM artifacts WHERE id = ?').run(a.id)
     getRepo().addEvent('artifact.deleted', { artifactId: a.id, title: a.title }, a.projectId, a.threadId)
@@ -280,21 +280,21 @@ export function deleteArtifact(id: string): ArtifactDeleteResult {
       }
     } else kept.add(own)
   }
-  // Gecachte Vorschaubilder
+  // Cached preview images
   const thumbs = thumbsRoot()
   if (existsSync(thumbs) && SAFE_ID.test(a.id)) {
     let names: string[] = []
     try {
       names = readdirSync(thumbs)
     } catch {
-      /* Cache nicht lesbar – die Löschung ist trotzdem erfolgt */
+      /* cache not readable – the deletion has happened anyway */
     }
     for (const n of names) {
       if (!n.startsWith(`${a.id}-v`) || !n.endsWith('.png')) continue
       try {
         unlinkSync(join(thumbs, n))
       } catch {
-        /* Cache – ein Rest stört nicht, die Löschung ist schon erfolgt */
+        /* cache – a leftover does no harm, the deletion has already happened */
       }
     }
   }
@@ -304,9 +304,9 @@ export function deleteArtifact(id: string): ArtifactDeleteResult {
   return { removedFiles, keptPaths: [...kept] }
 }
 
-// ---------- Export und Zwischenablage ----------
+// ---------- Export and clipboard ----------
 
-/** Vorgeschlagener Dateiname für den Speichern-Dialog. */
+/** Suggested file name for the save dialog. */
 export function exportFileName(id: string): string {
   const a = requireArtifact(id)
   const src = sourceFile(a)
@@ -315,7 +315,7 @@ export function exportFileName(id: string): string {
   return base.toLowerCase().endsWith(ext.toLowerCase()) ? base : base + ext
 }
 
-/** Kopiert die aktuelle Version nach dest (Markdown: die .md-Quelle; Link: die Adresse als Text). */
+/** Copies the current version to dest (Markdown: the .md source; link: the address as text). */
 export function exportArtifact(id: string, dest: string): string {
   const a = requireArtifact(id)
   if (a.kind === 'link') {
@@ -345,9 +345,9 @@ export function clipboardPayload(id: string): ClipboardPayload {
   throw new Error(t('This file cannot be copied. Use Export'))
 }
 
-// ---------- Im Finder zeigen, Verschieben, Duplizieren ----------
+// ---------- Show in Finder, move, duplicate ----------
 
-/** Datei der aktuellen Version (Markdown: die .md-Quelle) für „Im Finder zeigen“. */
+/** File of the current version (Markdown: the .md source) for "Show in Finder". */
 export function revealPath(id: string): string {
   const a = requireArtifact(id)
   if (a.kind === 'link') throw new Error(t('A link is not a file. Open it in the browser'))
@@ -362,7 +362,7 @@ const isRealDir = (p: string) => {
   return st.isDirectory() && !st.isSymbolicLink()
 }
 
-/** Quelle (und Ursprung) festschreiben, bevor thread_id wegfällt; Ablage-Verweise auf einen Thread-Ordner nicht übernehmen. */
+/** Pin down the source (and origin) before thread_id goes away; do not take over storage references to a thread folder. */
 function writeMeta(artifactId: string, source: string, originUrl: string | null): void {
   const origin = originUrl?.startsWith('workdir:') ? null : originUrl
   db()
@@ -371,14 +371,14 @@ function writeMeta(artifactId: string, source: string, originUrl: string | null)
 }
 
 /**
- * Verschiebt ein Artefakt in ein anderes Projekt. Der eigene Ordner <artifacts>/<projekt>/<id> zieht mit:
- * erst kopieren, dann die Datenbank (Projekt, Pfade aller Versionen), erst danach den alten Ordner entfernen.
- * Die Thread-Bindung entfällt (der Thread gehört zum alten Projekt), die Quelle bleibt erhalten;
- * Kommentare gehen danach in den Projekt-Chat des neuen Projekts. Pin und Ordner bleiben (Schlüssel = ID).
+ * Moves an artifact to another project. The own folder <artifacts>/<project>/<id> moves along:
+ * copy first, then the database (project, paths of all versions), only after that remove the old folder.
+ * The thread binding is dropped (the thread belongs to the old project), the source is kept;
+ * comments then go to the project chat of the new project. Pin and folder stay (key = ID).
  */
 /**
- * piece: Umzug in die eigene Hülle eines einzeln geteilten Stücks und zurück (sync/pieces.ts) – nur dann ist eine Hülle
- * als Ziel erlaubt, und die Bindung an den Thread, aus dem das Artefakt kam, bleibt.
+ * piece: move into the own wrapper of an individually shared piece and back (sync/pieces.ts) – only then is a wrapper
+ * allowed as target, and the binding to the thread the artifact came from stays.
  */
 export function moveArtifact(id: string, projectId: string, opts: { piece?: boolean } = {}): HubArtifact {
   const a = requireArtifact(id)
@@ -386,11 +386,11 @@ export function moveArtifact(id: string, projectId: string, opts: { piece?: bool
   if (!target) throw new Error(t('Project not found'))
   if (!opts.piece && isHull(getRepo(), projectId)) throw new Error(t('Project not found'))
   if (a.projectId === projectId) return getHubArtifact(a.id)
-  // Läuft ein Projekt gerade auf einem anderen Gerät, würde das Zurückholen die Verschiebung überschreiben
+  // If a project is currently running on another device, fetching it back would overwrite the move
   for (const p of [getRepo().getProject(a.projectId), target])
     if (p?.lockedByDevice) throw new Error(t('“{name}” is currently running on {device}. Bring it back first, then move it.', { name: p.name, device: p.lockedByDevice }))
   const hub = getHubArtifact(a.id)
-  listVersions(a.id) // legt fehlende Versionszeilen an, damit alle Pfade umgeschrieben werden
+  listVersions(a.id) // creates missing version rows so that all paths are rewritten
   const from = ownArtifactDir(a)
   const to = ownArtifactDir({ id: a.id, projectId })
   if (!from || !to) throw new Error(t('Invalid ID: the artifact cannot be moved'))
@@ -399,7 +399,7 @@ export function moveArtifact(id: string, projectId: string, opts: { piece?: bool
   if (existsSync(to)) throw new Error(t('The target project already has a folder with this artifact ID'))
   const fromRel = join(a.projectId, a.id) + sep
   const toRel = join(projectId, a.id) + sep
-  // Nur Pfade im eigenen Ordner; ältere Ablagen außerhalb (oder absolute Pfade) bleiben, wo sie sind
+  // Only paths in the own folder; older storage outside it (or absolute paths) stays where it is
   const rewrite = (p: string) => (!isAbsolute(p) && p.startsWith(fromRel) ? toRel + p.slice(fromRel.length) : p)
   if (hasDir) {
     mkdirSync(dirname(to), { recursive: true })
@@ -429,7 +429,7 @@ export function moveArtifact(id: string, projectId: string, opts: { piece?: bool
     try {
       rmSync(from, { recursive: true, force: true })
     } catch {
-      /* Rest im alten Ordner stört nicht – die Datenbank zeigt schon auf die Kopie */
+      /* a leftover in the old folder does no harm – the database already points to the copy */
     }
   }
   searchCache.delete(a.id)
@@ -439,9 +439,9 @@ export function moveArtifact(id: string, projectId: string, opts: { piece?: bool
 }
 
 /**
- * Dateien einer Version nach dest kopieren. Liegt die Datei in einem eigenen Versionsordner, geht er ganz mit
- * (HTML mit Nachbardateien, Markdown-Quelle); direkt im Artefakt-Ordner (per MCP veröffentlicht) nur die Dateien
- * dieser Ebene; außerhalb nur die Datei selbst (bei Markdown samt .md-Quelle daneben).
+ * Copy a version's files to dest. If the file lies in its own version folder, the whole folder goes along
+ * (HTML with neighbouring files, Markdown source); directly in the artifact folder (published via MCP) only the files
+ * of this level; outside only the file itself (for Markdown including the .md source next to it).
  */
 function copyVersionFiles(src: string, dest: string, own: string | null, markdown: boolean): void {
   const dir = dirname(src)
@@ -458,7 +458,7 @@ function copyVersionFiles(src: string, dest: string, own: string | null, markdow
     return
   }
   copyFileSync(src, join(dest, basename(src)))
-  // Nur die eine .md-Quelle (wie sourceFile), nicht README/CLAUDE.md eines fremden Ordners
+  // Only the one .md source (like sourceFile), not README/CLAUDE.md of a foreign folder
   if (markdown && !/\.(md|markdown)$/i.test(src)) {
     const n = readdirSync(dir).find((x) => /\.(md|markdown)$/i.test(x))
     if (n && lstatSync(join(dir, n)).isFile()) copyFileSync(join(dir, n), join(dest, n))
@@ -466,8 +466,8 @@ function copyVersionFiles(src: string, dest: string, own: string | null, markdow
 }
 
 /**
- * Kopie mit allen Versionen (Nummern, Notizen, Zeitpunkte bleiben) und allen Dateien je Version, gleiches Projekt,
- * gleiche Quelle und Thread-Bindung. Kommentare, Pin und Ordner werden nicht übernommen.
+ * Copy with all versions (numbers, notes, timestamps stay) and all files per version, same project,
+ * same source and thread binding. Comments, pin and folder are not taken over.
  */
 export function duplicateArtifact(id: string): HubArtifact {
   const a = requireArtifact(id)
@@ -486,7 +486,7 @@ export function duplicateArtifact(id: string): HubArtifact {
       const rel = join(a.projectId, copyId, `v${v.version}`)
       const present = existsSync(src) && lstatSync(src).isFile()
       if (!present && v.version === a.version) throw new Error(t('The files of the current version are missing'))
-      // Ältere Version ohne Dateien: Eintrag bleibt (wie im Original), Dateien fehlen auch in der Kopie
+      // Older version without files: the entry stays (as in the original), files are missing in the copy too
       if (present) copyVersionFiles(src, join(root, rel), own, v.kind === 'markdown')
       return { ...v, path: join(rel, basename(src)) }
     })

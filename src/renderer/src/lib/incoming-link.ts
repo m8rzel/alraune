@@ -1,5 +1,5 @@
-// Über das App-Schema (alraune://link/…) angekommene Link-Adresse: App.tsx holt sie im Hauptprozess ab und legt sie
-// hier ab, „Aus Link übernehmen“ (share/LinkImport) füllt sie vor. Übernommen wird nie automatisch.
+// Link address that arrived via the app scheme (alraune://link/…): App.tsx fetches it from the main process and stores it
+// here, "Import from link" (share/LinkImport) pre-fills it. It is never imported automatically.
 import { useSyncExternalStore } from 'react'
 
 let current: { url: string; seq: number } | null = null
@@ -11,7 +11,7 @@ export function setIncomingLink(url: string): void {
   subs.forEach((fn) => fn())
 }
 
-/** Nach dem Übernehmen oder Verwerfen: Hinweis wieder ausblenden */
+/** After importing or discarding: hide the notice again */
 export function clearIncomingLink(): void {
   if (!current) return
   current = null

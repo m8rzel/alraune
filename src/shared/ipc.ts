@@ -1,6 +1,6 @@
-// IPC-Vertrag zwischen Oberfläche und Hauptprozess.
-// Jede Methode ist ein ipcMain.handle-Kanal mit genau diesem Namen.
-// Die Oberfläche ruft: window.leitstand.invoke('threads.list', projectId)
+// IPC contract between UI and main process.
+// Every method is an ipcMain.handle channel with exactly this name.
+// The UI calls: window.leitstand.invoke('threads.list', projectId)
 import type {
   Artifact,
   ChecklistItem,
@@ -53,20 +53,20 @@ export interface StartThreadInput {
   projectId: string
   title: string
   prompt: string
-  /** Explizite Vorgabe; sonst entscheidet der Router. */
+  /** Explicit choice; otherwise the router decides. */
   harness?: HarnessId
   model?: string
-  /** Aufwand (z. B. low, high); nur wenn die gewählte Harness ihn kennt, sonst gilt der Wert aus dem Routing. */
+  /** Effort (e.g. low, high); only if the chosen harness knows it, otherwise the value from routing applies. */
   effort?: string
   taskKind?: string
-  /** Aus dem Eingabefeld der Startseite: dort im Plus-Menü abgewählte Connectors gelten für den neuen Thread. */
+  /** From the input field of the start page: connectors deselected there in the plus menu apply to the new thread. */
   fromDraft?: boolean
 }
 
 export interface SendToThreadOptions {
-  /** Harness für diese Nachricht wechseln. */
+  /** Switch the harness for this message. */
   harness?: HarnessId
-  /** Bei Harness-Wechsel: 'once' = nur diesmal, 'rule' = als Regel merken. */
+  /** On harness switch: 'once' = only this time, 'rule' = remember as a rule. */
   switchMode?: 'once' | 'rule'
 }
 
@@ -78,9 +78,9 @@ export interface HandoffStatus {
   detail: string | null
 }
 
-/** Stand der App-Updates (src/main/updater.ts) */
+/** State of app updates (src/main/updater.ts) */
 export interface UpdateState {
-  /** unsupported: ungepackt/Test; none: aktuell; ready: geladen, wartet auf Neustart */
+  /** unsupported: unpackaged/test; none: up to date; ready: downloaded, waiting for restart */
   status: 'unsupported' | 'idle' | 'checking' | 'downloading' | 'ready' | 'none' | 'error'
   current: string
   version?: string
@@ -104,28 +104,28 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
 
   'projects.list': () => Project[]
   'projects.get': (projectId: string) => Project | null
-  /** Eingebautes Projekt für Chats ohne Projekt (wird beim ersten Aufruf angelegt). */
+  /** Built-in project for chats without a project (created on first call). */
   'inbox.ensure': () => Project
   'projects.create': (input: { name: string; path: string; color?: string }) => Project
   'projects.update': (projectId: string, patch: Partial<Pick<Project, 'name' | 'color' | 'instructions' | 'pinned' | 'archived' | 'coordinatorModel'>>) => Project
   'projects.pickFolder': () => string | null
 
-  /** Projekt-Chat (Nachrichten ohne threadId). */
+  /** Project chat (messages without threadId). */
   'chat.list': (projectId: string) => Message[]
   'chat.send': (projectId: string, text: string) => void
   'chat.stop': (projectId: string) => void
-  /** Koordinator-Prozess für den nächsten Zug vorab starten (nur, wenn die Harness es kann). */
+  /** Start the coordinator process for the next turn in advance (only if the harness supports it). */
   'chat.prewarm': (projectId: string) => void
-  /** Eigene Reaktion auf eine Nachricht an- oder ausschalten (Projekt-Chat, Thread, Chat ohne Projekt). */
+  /** Toggle one's own reaction to a message (project chat, thread, chat without a project). */
   'messages.react': (messageId: string, emoji: string) => Message
-  /** Eigene Nachricht löschen (nur role user, nicht auf einem anderen Gerät). */
+  /** Delete one's own message (only role user, not on another device). */
   'messages.delete': (messageId: string) => void
-  /** Sichtbaren Text einer eigenen Nachricht ändern (Aufträge und Anhänge bleiben); geht beim nächsten Zug als Hinweis mit. */
+  /** Change the visible text of one's own message (tasks and attachments stay); sent along as a note with the next turn. */
   'messages.edit': (messageId: string, text: string) => Message
 
-  /** Koordinator: Harness, Modell, Aufwand. Jede installierte und angemeldete Harness ist wählbar. */
+  /** Coordinator: harness, model, effort. Every installed and signed-in harness can be chosen. */
   'coordinator.effective': (projectId: string) => CoordinatorChoice & { inherited: boolean }
-  /** harness null = dem globalen Standard folgen. Ein Wechsel behält den Chat und übergibt mit Kurzfassung. */
+  /** harness null = follow the global default. A switch keeps the chat and hands over with a summary. */
   'coordinator.set': (projectId: string, choice: { harness: HarnessId | null; model?: string | null; effort?: string | null }) => Project
   'coordinator.default': () => CoordinatorChoice
   'coordinator.setDefault': (choice: CoordinatorChoice) => CoordinatorChoice
@@ -135,15 +135,15 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'threads.start': (input: StartThreadInput) => Thread
   'threads.send': (threadId: string, text: string, opts?: SendToThreadOptions) => void
   'threads.stop': (threadId: string) => void
-  /** Harness-Prozess für die nächste Nachricht vorwärmen (Thread geöffnet, Eingabefeld fokussiert). Still, ohne Fehler. */
+  /** Prewarm the harness process for the next message (thread opened, input field focused). Silent, without errors. */
   'threads.prewarm': (threadId: string) => void
-  /** Neuer Chat ohne Projekt mit fester Harness: CLI schon starten, während getippt wird. Still, ohne Fehler. */
+  /** New chat without a project with a fixed harness: start the CLI already while typing. Silent, without errors. */
   'threads.prewarmNew': (input: { projectId: string; harness: HarnessId; model?: string | null }) => void
   'threads.resume': (threadId: string) => void
   'threads.setStatus': (threadId: string, status: ThreadStatus) => void
   'threads.setReminder': (threadId: string, at: string | null) => void
   'threads.markRead': (threadId: string) => void
-  /** Thread/Chat endgültig löschen (nicht bei laufenden, gesperrten oder Threads mit eigenem Worktree). trashedFolder: Chat-Ordner im Papierkorb. */
+  /** Delete a thread/chat permanently (not for running or locked threads, or threads with their own worktree). trashedFolder: chat folder in the trash. */
   'threads.delete': (threadId: string) => { trashedFolder: string | null }
 
   'decisions.list': (projectId: string) => Decision[]
@@ -166,10 +166,10 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'harness.refresh': () => HarnessInfo[]
 
   'artifacts.list': (projectId: string) => Artifact[]
-  /** Liefert eine URL im eigenen Schema leitstand-artifact://… für die abgeschottete Vorschau. */
+  /** Returns a URL in the own scheme leitstand-artifact://… for the sandboxed preview. */
   'artifacts.url': (artifactId: string) => string
 
-  /** Terminal je Thread (Shell im Arbeitsordner des Threads). Daten kommen über 'leitstand:pty'. */
+  /** Terminal per thread (shell in the thread's working folder). Data comes via 'leitstand:pty'. */
   'pty.open': (threadId: string) => { ptyId: string; backlog: string }
   'pty.write': (ptyId: string, data: string) => void
   'pty.resize': (ptyId: string, cols: number, rows: number) => void
@@ -177,14 +177,14 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
 
   'devices.list': () => Device[]
   'devices.refresh': () => Device[]
-  /** Fernsteuerung durch die iPhone-App (src/main/handoff/remote.ts); Standard an. */
+  /** Remote control by the iPhone app (src/main/handoff/remote.ts); on by default. */
   'remote.enabled': () => boolean
   'remote.setEnabled': (on: boolean) => boolean
-  /** opts.threadIds: Chats ohne Projekt, die umziehen (bei einem Projekt zusätzlich, „Alles mitnehmen“). */
+  /** opts.threadIds: chats without a project that move along (with a project additionally, "Take everything along"). */
   'handoff.start': (projectId: string, deviceId: string, opts?: { threadIds?: string[] }) => void
   'handoff.status': (projectId: string) => HandoffStatus
   'handoff.reclaim': (projectId: string) => void
-  /** Chats ohne Projekt zurückholen, die auf ein anderes Gerät umgezogen sind. */
+  /** Bring back chats without a project that have moved to another device. */
   'handoff.reclaimThreads': (threadIds: string[]) => void
 }
 
@@ -201,13 +201,13 @@ export interface PtyDataEvent {
 }
 
 export interface PreloadBridge {
-  /** Betriebssystem (process.platform), synchron für Kürzel und Titelleiste; fehlt in Tests (dann macOS). */
+  /** Operating system (process.platform), synchronous for shortcuts and title bar; missing in tests (then macOS). */
   platform?: string
   invoke<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): Promise<ApiResult<K>>
   onEvent(cb: (e: UiEvent) => void): () => void
   onPty(cb: (e: PtyDataEvent) => void): () => void
   /** Live picture of a simulator, only for windows that called sim.watch */
   onSim(cb: (e: SimFrameEvent) => void): () => void
-  /** Pfad einer gezogenen Datei (Electron webUtils); leer, wenn sie keinen hat (z. B. aus der Zwischenablage). */
+  /** Path of a dragged file (Electron webUtils); empty if it has none (e.g. from the clipboard). */
   pathForFile(file: File): string
 }

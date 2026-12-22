@@ -1,23 +1,23 @@
-// Uhr des Abgleichs. Geräte-Uhren gehen manchmal Stunden oder Tage falsch (Akku leer, Zeitzone, Hand verstellt) –
-// „zuletzt gewinnt“ darf daran nicht scheitern: Zeitpunkte eines Datensatzes steigen deshalb je Datensatz immer an
-// (eine neue Fassung liegt nie vor der, die dieses Gerät schon kennt), und Abläufe des Servers (Anmeldung über das
-// Firmenkonto) werden über die Uhr des Servers gerechnet.
+// Sync clock. Device clocks are sometimes off by hours or days (battery dead, time zone, set by hand) –
+// "last wins" must not fail because of that: timestamps of a record therefore always increase per record
+// (a new version never lies before the one this device already knows), and server-side expirations (sign-in via the
+// company account) are computed using the server's clock.
 //
-// Testschalter: in Test-Instanzen (LEITSTAND_TEST=1) verschiebt LEITSTAND_TEST_CLOCK_OFFSET_MS die Uhr des Abgleichs
-// (Gerät geht vor/nach), ohne die Systemuhr anzufassen.
+// Test switch: in test instances (LEITSTAND_TEST=1) LEITSTAND_TEST_CLOCK_OFFSET_MS shifts the sync clock
+// (device runs fast/slow) without touching the system clock.
 import { t, tn } from '@shared/i18n'
 
-/** Zeitpunkte, die weiter als das in der Zukunft liegen, sind Unsinn (kaputte Uhr, Fälschung) und zählen als jetzt */
+/** Timestamps further than this in the future are nonsense (broken clock, forgery) and count as now */
 export const FUTURE_LIMIT_MS = 400 * 86_400_000
 
-/** Ab dieser Abweichung zur Uhr des Servers weist die App auf die Uhrzeit hin */
+/** From this deviation from the server's clock on, the app points out the time of day */
 export const CLOCK_SKEW_WARN_MS = 5 * 60_000
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 
 export type Clock = () => number
 
-/** Uhr des Abgleichs: Systemzeit, in Test-Instanzen um LEITSTAND_TEST_CLOCK_OFFSET_MS verschoben */
+/** Sync clock: system time, shifted by LEITSTAND_TEST_CLOCK_OFFSET_MS in test instances */
 export function defaultClock(env: NodeJS.ProcessEnv = process.env): Clock {
   const raw = env.LEITSTAND_TEST === '1' ? Number(env.LEITSTAND_TEST_CLOCK_OFFSET_MS) : 0
   const offset = Number.isFinite(raw) ? raw : 0
@@ -25,9 +25,9 @@ export function defaultClock(env: NodeJS.ProcessEnv = process.env): Clock {
 }
 
 /**
- * Zeitpunkt einer empfangenen Fassung: nur ISO-Zeitpunkte; Unsinn (mehr als FUTURE_LIMIT_MS voraus) zählt als jetzt.
- * Eine Uhr, die Stunden oder Tage vorgeht, bleibt erhalten – sonst verwürfe dieses Gerät später die Änderungen der
- * anderen (sie lägen scheinbar vor der schon bekannten Fassung).
+ * Timestamp of a received version: ISO timestamps only; nonsense (more than FUTURE_LIMIT_MS ahead) counts as now.
+ * A clock that runs hours or days fast is kept – otherwise this device would later discard the others'
+ * changes (they would seemingly lie before the already known version).
  */
 export function normalizeAt(at: unknown, now: number): string {
   const raw = typeof at === 'string' && ISO_RE.test(at) ? at : ''
@@ -35,27 +35,27 @@ export function normalizeAt(at: unknown, now: number): string {
 }
 
 /**
- * Zeitpunkt für eine neue eigene Fassung: jetzt, aber immer nach der Fassung, die dieses Gerät schon kennt (eigene oder
- * geholte). Geht die eigene Uhr nach, gewinnt die eigene Änderung trotzdem gegen das, was sie ersetzt.
+ * Timestamp for a new own version: now, but always after the version this device already knows (own or
+ * fetched). If the own clock runs slow, the own change still wins against what it replaces.
  */
 export function stampAfter(now: number, knownAt: string | null | undefined): string {
   const base = new Date(now).toISOString()
   if (!knownAt || !ISO_RE.test(knownAt) || knownAt < base) return base
   const next = Date.parse(knownAt) + 1
-  // Obergrenze: nie weiter als FUTURE_LIMIT_MS voraus (sonst nähme ein anderes Gerät die Fassung nicht als Zeitpunkt)
+  // Upper limit: never more than FUTURE_LIMIT_MS ahead (otherwise another device would not accept the version's timestamp)
   return new Date(Math.min(next, now + FUTURE_LIMIT_MS)).toISOString()
 }
 
-/** Abweichung der eigenen Uhr zum Server (ms, positiv: Gerät geht vor) aus dem Date-Kopf einer Antwort */
+/** Deviation of the own clock from the server (ms, positive: device runs fast) from the Date header of a response */
 export function skewFromDateHeader(header: string | null, sentAt: number, receivedAt: number): number | null {
   if (!header) return null
   const server = Date.parse(header)
   if (!Number.isFinite(server)) return null
-  // Date hat Sekunden-Auflösung: Mitte der Sekunde gegen die Mitte der Anfrage
+  // Date has second resolution: middle of the second against the middle of the request
   return Math.round((sentAt + receivedAt) / 2 - (server + 500))
 }
 
-/** Hinweis für Meldungen, wenn die Uhr spürbar falsch geht (sonst leer) */
+/** Note for messages when the clock is noticeably wrong (otherwise empty) */
 export function clockHint(skewMs: number | null): string {
   if (skewMs === null || Math.abs(skewMs) < CLOCK_SKEW_WARN_MS) return ''
   const h = Math.abs(skewMs) / 3_600_000

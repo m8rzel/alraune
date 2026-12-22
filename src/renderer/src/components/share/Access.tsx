@@ -1,6 +1,6 @@
-// Abschnitt „Wer Zugriff hat“ oben im Teilen-Dialog: nur eingeladene Personen, alle in einer Organisation oder ein Team.
-// „Alle in …“ legt das Projekt in den Bereich der Organisation (bzw. des Teams): dann sehen es alle Mitglieder, auch wer später
-// dazukommt, ohne dass man jede Person einzeln einlädt. Vor dem Wechsel steht, wer danach Zugriff hat und wer ihn verliert.
+// Section "Who has access" at the top of the share dialog: only invited people, everyone in an organization, or a team.
+// "Everyone in …" puts the project into the organization's (or team's) space: then all members see it, including those who
+// join later, without inviting each person individually. Before the switch it shows who will have access and who loses it.
 import { useEffect, useState } from 'react'
 import { Building2 } from 'lucide-react'
 import type { OrgDetail, ProjectShare } from '@shared/api/share'
@@ -20,7 +20,7 @@ function SectionTitle({ children }: { children: string }) {
   return <h3 className="m-0 text-[13px] font-medium text-muted">{children}</h3>
 }
 
-/** Details (mit Teams) der Organisationen, in die man teilen darf, und die Kennungen, deren Laden fehlschlug; lädt neu bei Änderungen am Teilen */
+/** Details (with teams) of the organizations one may share into, and the IDs that failed to load; reloads on sharing changes */
 function useOrgDetails(ids: string[]): { details: Record<string, OrgDetail>; failed: string[] } {
   const [state, setState] = useState<{ details: Record<string, OrgDetail>; failed: string[] }>({ details: {}, failed: [] })
   const key = ids.join('|')
@@ -50,7 +50,7 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
   const orgs = useApi('org.list', [], onShareEvent)
   const list = orgs.data ?? []
   const fromOrg = share.scope === 'org' ? share.orgId : null
-  // Ziele: Organisationen, in denen ich verwalte, und die, in der das Projekt gerade liegt
+  // Targets: organizations where I'm an admin, and the one the project is currently in
   const targets = list.filter((o) => !o.locked && (isOrgAdmin(o.role) || o.id === fromOrg))
   const { details, failed } = useOrgDetails(targets.map((o) => o.id))
   const [choice, setChoice] = useState<string | null>(null)
@@ -81,7 +81,7 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
   const current = fromOrg ? details[fromOrg] : undefined
   const currentTarget: MoveTarget = fromOrg ? { orgId: fromOrg, teamId: projectTeam(current, share.projectId)?.id ?? null } : { orgId: null, teamId: null }
   const currentValue = accessValue(currentTarget)
-  // Richtlinie unbekannt, weil die Organisation nicht lädt: Herausnehmen vorsichtshalber gesperrt (Server-Standard ist „aus“)
+  // Policy unknown because the organization doesn't load: taking it out is locked as a precaution (server default is "off")
   const allowExternal = current ? current.policies.allowExternalSharing : fromOrg && failed.includes(fromOrg) ? false : undefined
   const blocked = (orgId: string | null) => (leavingOrgBlocked(fromOrg, orgId, allowExternal) ? t(LEAVE_ORG_BLOCKED) : undefined)
   const accessOrgs: AccessOrg[] = targets.map((o) => {
@@ -95,7 +95,7 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
     }
   })
   const options = accessOptions(accessOrgs, blocked, currentValue)
-  // Solange das Team des Projekts noch nicht feststeht, nichts anbieten, was falsch „schon dort“ wäre – außer das Laden schlug fehl
+  // As long as the project's team isn't known yet, offer nothing that would falsely be "already there" – unless loading failed
   const currentFailed = fromOrg !== null && failed.includes(fromOrg)
   const loadingCurrent = fromOrg !== null && !current && !currentFailed
   const value = choice ?? currentValue

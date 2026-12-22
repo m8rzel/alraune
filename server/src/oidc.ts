@@ -1,15 +1,15 @@
-// Anmeldung über den Firmen-Identitätsanbieter: OpenID Connect, Authorization Code mit PKCE (S256).
-// Ohne Bibliothek: Discovery, Token-Tausch über fetch, id_token-Prüfung (JWKS) mit node:crypto.
+// Sign-in via the company identity provider: OpenID Connect, Authorization Code with PKCE (S256).
+// Without a library: discovery, token exchange via fetch, id_token verification (JWKS) with node:crypto.
 //
-// Ablauf für die Desktop-App (kein lokaler Port):
-//   1. App: POST /v1/auth/oidc/begin → { url, poll, userCode }. App öffnet url im System-Browser, zeigt userCode.
-//   2. Browser: GET /v1/auth/oidc/start?flow=… → Cookie (Bindung an diesen Browser) + Weiterleitung zum Anbieter.
-//   3. Anbieter → GET /v1/auth/oidc/callback?code&state → Code tauschen, id_token prüfen, Konto per E-Mail,
-//      Eingabeseite: die Person tippt den userCode aus IHRER App ein. Die Seite zeigt ihn nicht – wer einen fremd
-//      gestarteten Link untergeschoben bekommt, kennt den Code nicht, und ein Klick allein gibt nichts frei.
-//   4. Browser: POST /v1/auth/oidc/confirm { code } → bei passendem Code freigegeben; nach 5 Fehlversuchen beendet.
-// Vorgänge liegen in der Datenbank (Tabelle oidc_flows, Ablauf 10 Minuten): ein Neustart mitten im Ablauf verliert nichts.
-//   5. App: POST /v1/auth/oidc/poll { poll } → Sitzung (wie nach dem E-Mail-Code), danach ist der Vorgang verbraucht.
+// Flow for the desktop app (no local port):
+//   1. App: POST /v1/auth/oidc/begin → { url, poll, userCode }. App opens url in the system browser, shows userCode.
+//   2. Browser: GET /v1/auth/oidc/start?flow=… → cookie (binding to this browser) + redirect to the provider.
+//   3. Provider → GET /v1/auth/oidc/callback?code&state → exchange code, verify id_token, account by email,
+//      entry page: the person types in the userCode from THEIR app. The page does not show it – whoever gets a link
+//      started by someone else slipped to them does not know the code, and a click alone unlocks nothing.
+//   4. Browser: POST /v1/auth/oidc/confirm { code } → approved if the code matches; ended after 5 failed attempts.
+// Flows live in the database (table oidc_flows, expiry 10 minutes): a restart in the middle of the flow loses nothing.
+//   5. App: POST /v1/auth/oidc/poll { poll } → session (as after the email code), afterwards the flow is used up.
 import { constants, createHash, createPublicKey, randomBytes, timingSafeEqual, verify as cryptoVerify, type JsonWebKey, type KeyObject } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { AuthSession, OidcBegin, OidcPollResult } from '@alraune/protocol'
@@ -36,7 +36,7 @@ const safeEq = (a: string, b: string): boolean => {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
-// ---------- Anbieter: Discovery, JWKS, Token-Tausch, id_token ----------
+// ---------- Provider: discovery, JWKS, token exchange, id_token ----------
 
 interface Discovery {
   issuer: string
@@ -83,7 +83,7 @@ export class OidcProvider {
     private readonly clock: () => number,
   ) {}
 
-  /** Adressen des Anbieters: https, beim lokalen Test-Anbieter auch http://localhost */
+  /** Provider addresses: https, for the local test provider also http://localhost */
   private checkUrl(raw: unknown, what: string): string {
     if (typeof raw !== 'string') throw new Error(`Discovery: ${what} is missing`)
     let u: URL
@@ -106,7 +106,7 @@ export class OidcProvider {
     try {
       data = JSON.parse(text)
     } catch {
-      /* unten */
+      /* below */
     }
     if (!res.ok) {
       const err = data && typeof data === 'object' ? (data as { error?: unknown }).error : null
@@ -120,7 +120,7 @@ export class OidcProvider {
     if (this.discovery && this.clock() - this.discovery.at < DISCOVERY_TTL_MS) return this.discovery.doc
     const url = `${this.cfg.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`
     const d = (await this.getJson(url)) as Record<string, unknown>
-    // OpenID Connect Discovery 1.0, Abschnitt 4.3: issuer muss exakt übereinstimmen
+    // OpenID Connect Discovery 1.0, section 4.3: issuer must match exactly
     if (d.issuer !== this.cfg.issuer) throw new Error('Discovery: issuer does not match OIDC_ISSUER')
     const doc: Discovery = {
       issuer: this.cfg.issuer,
@@ -150,12 +150,12 @@ export class OidcProvider {
     const fits = keys.filter(
       (k) => k.kty === spec.kty && (!k.use || k.use === 'sig') && (!k.alg || k.alg === alg) && (!spec.crv || k.crv === spec.crv) && (kid === undefined || k.kid === kid),
     )
-    // ohne kid nur eindeutig
+    // without kid only if unambiguous
     if (kid === undefined) return fits.length === 1 ? fits[0] : null
     return fits[0] ?? null
   }
 
-  /** prüft Signatur (JWKS), iss, aud/azp, exp/nbf/iat und nonce; wirft bei jeder Abweichung */
+  /** verifies signature (JWKS), iss, aud/azp, exp/nbf/iat and nonce; throws on any deviation */
   async verifyIdToken(token: string, nonce: string): Promise<IdTokenClaims> {
     const parts = token.split('.')
     if (parts.length !== 3 || !parts.every((p) => B64URL.test(p))) throw new Error('id_token is not a JWS')
@@ -167,13 +167,13 @@ export class OidcProvider {
     } catch {
       throw new Error('id_token is not readable')
     }
-    // nur asymmetrische Verfahren aus der Liste: kein „none“, kein HS256 mit dem öffentlichen Schlüssel als Geheimnis
+    // only asymmetric algorithms from the list: no "none", no HS256 with the public key as secret
     if (typeof header.alg !== 'string' || !(header.alg in ALGS)) throw new Error('id_token: signature algorithm not allowed')
     if (header.crit !== undefined) throw new Error('id_token: critical extensions are not supported')
     const alg = header.alg as Alg
     const kid = typeof header.kid === 'string' ? header.kid : undefined
     let jwk = this.pick(await this.loadJwks(false), kid, alg)
-    // Schlüsselwechsel beim Anbieter: einmal neu laden (höchstens einmal je Minute)
+    // Key rotation at the provider: reload once (at most once per minute)
     if (!jwk) jwk = this.pick(await this.loadJwks(true), kid, alg)
     if (!jwk) throw new Error('id_token: matching key missing in JWKS')
     let key: KeyObject
@@ -220,7 +220,7 @@ export class OidcProvider {
     return u.toString()
   }
 
-  /** Code gegen Tokens tauschen (direkt, TLS) und das id_token prüfen */
+  /** Exchange code for tokens (directly, TLS) and verify the id_token */
   async exchange(code: string, verifier: string, nonce: string): Promise<IdTokenClaims> {
     const meta = await this.metadata()
     const form = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: this.cfg.redirectUri, code_verifier: verifier, client_id: this.cfg.clientId })
@@ -236,15 +236,15 @@ export class OidcProvider {
   }
 }
 
-// ---------- Vorgänge (in der Datenbank, siehe Store.createOidcFlow) ----------
+// ---------- Flows (in the database, see Store.createOidcFlow) ----------
 
-/** so viele offene Vorgänge höchstens; darüber lehnt /begin ab, statt laufende fremde Vorgänge zu verdrängen */
+/** at most this many open flows; beyond that /begin refuses instead of displacing running foreign flows */
 const MAX_FLOWS = 5000
-/** so oft darf der Code auf der Server-Seite falsch eingetippt werden, dann ist der Vorgang beendet */
+/** the code may be mistyped this often on the server page, then the flow is ended */
 export const OIDC_MAX_CODE_ATTEMPTS = 5
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
-/** Eingabe der Person normalisieren: Großbuchstaben, ohne Leerzeichen und Bindestriche */
+/** Normalize the person's input: uppercase, without spaces and hyphens */
 export function normalizeUserCode(raw: string): string {
   return raw.toUpperCase().replace(/[\s-]+/g, '')
 }
@@ -257,7 +257,7 @@ export interface OidcRouteDeps {
   now: () => number
   rate: (key: string, max: number, windowMs: number) => void
   ip: (req: FastifyRequest) => string
-  /** Konto anlegen bzw. finden und neue Sitzung ausstellen – dieselbe Art wie nach dem E-Mail-Code */
+  /** Create or find account and issue a new session – the same kind as after the email code */
   issueSession: (email: string) => Promise<AuthSession>
   log: (msg: string) => void
 }
@@ -270,13 +270,13 @@ function page(reply: FastifyReply, status: number, title: string, body: string, 
     .type('text/html; charset=utf-8')
     .header('cache-control', 'no-store')
     .header('referrer-policy', 'no-referrer')
-    .header('x-frame-options', 'DENY') // Formular nicht in fremde Rahmen (Clickjacking)
+    .header('x-frame-options', 'DENY') // form not in foreign frames (clickjacking)
     .header('content-security-policy', BRAND_PAGE_CSP)
     .header('x-robots-tag', 'noindex')
     .send(brandPage({ title, body, kicker: 'Sign-in', mark }))
 }
 
-/** Eingabeseite nach dem Anbieter: Code aus der App abtippen (nicht nur „Bestätigen“ klicken) */
+/** Entry page after the provider: type the code from the app (not just click "Confirm") */
 function codePage(reply: FastifyReply, status: number, f: { id: string; email: string; confirm: string }, error: string | null): FastifyReply {
   return page(
     reply,
@@ -306,12 +306,12 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
   const provider = new OidcProvider(deps.cfg, deps.now)
   const store = deps.store
   const secure = deps.cfg.redirectUri.startsWith('https:')
-  // Pfad aus PUBLIC_URL: hinter einem Proxy mit Präfix (https://host/sync) gilt das Cookie für /sync/v1/auth/oidc
+  // Path from PUBLIC_URL: behind a proxy with prefix (https://host/sync) the cookie applies to /sync/v1/auth/oidc
   const cookiePath = `${new URL(deps.publicUrl).pathname.replace(/\/+$/, '')}/v1/auth/oidc`
   const cookieAttrs = `Path=${cookiePath}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
   const clearCookie = `${COOKIE}=; Max-Age=0; ${cookieAttrs}`
 
-  /** Vorgang mit Fehler beenden: die App erfährt ihn beim nächsten Abholen */
+  /** End flow with an error: the app learns about it on the next poll */
   const failFlow = (f: OidcFlowRow, error: string, extra: OidcFlowPatch = {}): Promise<boolean> =>
     store.updateOidcFlow(f.id, { error, confirm_hash: null, nonce: null, verifier: null, ...extra }, { error: null }, deps.now())
   const boundTo = (f: OidcFlowRow, req: FastifyRequest): boolean => {
@@ -321,14 +321,14 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
   const failPage = (reply: FastifyReply, msg: string): FastifyReply =>
     page(reply, 400, 'Sign-in not possible', `<p>${esc(msg)}</p><p>Please choose "Sign in with company account" in the app again.</p>`)
 
-  // 1. App startet den Vorgang
+  // 1. App starts the flow
   app.post('/v1/auth/oidc/begin', async (req) => {
     deps.rate(`oidc-begin:${deps.ip(req)}`, 20, 15 * 60_000)
     const t = deps.now()
     if ((await store.countOidcFlows(t)) >= MAX_FLOWS) throw limited()
     const id = rand(16)
     const poll = rand(32)
-    // 8 Zeichen ohne verwechselbare Zeichen; die Person tippt sie auf der Server-Seite ein
+    // 8 characters without confusable characters; the person types them on the server page
     const raw = Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
     const userCode = `${raw.slice(0, 4)}-${raw.slice(4)}`
     const expiresAt = t + OIDC_FLOW_TTL_MS
@@ -336,14 +336,14 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     return { url: `${deps.publicUrl}/v1/auth/oidc/start?flow=${id}`, poll, userCode, expiresAt: isoReq(expiresAt) } satisfies OidcBegin
   })
 
-  // 2. Browser: Bindung setzen, zum Anbieter
+  // 2. Browser: set binding, to the provider
   app.get('/v1/auth/oidc/start', async (req, reply) => {
     deps.rate(`oidc-start:${deps.ip(req)}`, 30, 15 * 60_000)
     const q = req.query as Record<string, unknown>
     const flowId = typeof q.flow === 'string' && FLOW_ID.test(q.flow) ? q.flow : undefined
     const f = flowId ? await store.findOidcFlow('id', flowId, deps.now()) : null
     if (!f || f.error) return failPage(reply, 'This sign-in link has expired or is unknown.')
-    // nur einmal: ein zweiter Aufruf (z. B. weitergeleiteter Link) bekommt keine neue Bindung
+    // only once: a second call (e.g. forwarded link) gets no new binding
     if (f.binding_hash) return failPage(reply, 'This sign-in link has already been opened.')
     let meta
     try {
@@ -356,7 +356,7 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     const state = rand(32)
     const nonce = rand(32)
     const verifier = rand(32)
-    // nur, wenn noch niemand anders gebunden hat (zwei Aufrufe gleichzeitig)
+    // only if nobody else has bound yet (two calls at the same time)
     const ok = await store.updateOidcFlow(f.id, { binding_hash: sha256(binding), state_hash: sha256(state), nonce, verifier }, { binding_hash: null, error: null }, deps.now())
     if (!ok) return failPage(reply, 'This sign-in link has already been opened.')
     const maxAge = Math.max(1, Math.floor((f.expires_at - deps.now()) / 1000))
@@ -367,7 +367,7 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
       .redirect(provider.authorizeUrl({ state, nonce, challenge: s256(verifier) }, meta), 302)
   })
 
-  // 3. Rückkehr vom Anbieter
+  // 3. Return from the provider
   app.get('/v1/auth/oidc/callback', async (req, reply) => {
     deps.rate(`oidc-callback:${deps.ip(req)}`, 30, 15 * 60_000)
     const q = req.query as Record<string, unknown>
@@ -375,10 +375,10 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     const stateHash = state ? sha256(state) : ''
     const f = stateHash ? await store.findOidcFlow('state_hash', stateHash, deps.now()) : null
     if (!f || !f.nonce || !f.verifier || f.error) return failPage(reply, 'Unknown or expired sign-in.')
-    // state ist nur einmal einlösbar, gleich ob es klappt – wer die Spalte leert, darf weiter
+    // state can only be redeemed once, whether it works or not – whoever clears the column may continue
     if (!(await store.updateOidcFlow(f.id, { state_hash: null, nonce: null, verifier: null }, { state_hash: stateHash }, deps.now())))
       return failPage(reply, 'Unknown or expired sign-in.')
-    // Login-CSRF: der Rücksprung muss in dem Browser landen, der den Vorgang gestartet hat
+    // Login CSRF: the redirect must land in the browser that started the flow
     if (!boundTo(f, req)) {
       await failFlow(f, 'The sign-in was completed in a different browser than it was started in')
       return failPage(reply, 'The sign-in must be completed in the same browser it was started in.')
@@ -406,8 +406,8 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
       await failFlow(f, 'The identity provider does not provide an email address')
       return failPage(reply, 'The identity provider does not provide an email address (grant the "email" scope).')
     }
-    // Konto hängt an der E-Mail: nur vom Anbieter bestätigte Adressen, sonst könnte man fremde Konten übernehmen.
-    // Ausnahme OIDC_TRUST_UNVERIFIED_EMAIL – laut Konfiguration nur zusammen mit OIDC_ALLOWED_DOMAINS (unten geprüft).
+    // Account is tied to the email: only addresses confirmed by the provider, otherwise one could take over other people's accounts.
+    // Exception OIDC_TRUST_UNVERIFIED_EMAIL – per configuration only together with OIDC_ALLOWED_DOMAINS (checked below).
     if (!verified && !deps.cfg.trustUnverifiedEmail) {
       await failFlow(f, 'The email address is not verified at the identity provider')
       return failPage(reply, 'The email address is not verified at the identity provider.')
@@ -420,11 +420,11 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     const confirm = rand(32)
     if (!(await store.updateOidcFlow(f.id, { account_email: email, confirm_hash: sha256(confirm) }, { error: null, account_email: null }, deps.now())))
       return failPage(reply, 'Unknown or expired sign-in.')
-    // Den Code der App zeigt diese Seite nicht: die Person muss ihn aus der eigenen App abtippen
+    // This page does not show the app's code: the person must type it from their own app
     return codePage(reply, 200, { id: f.id, email, confirm }, null)
   })
 
-  // 4. Code-Eingabe im selben Browser (Formular, daher eigener Parser nur in diesem Bereich)
+  // 4. Code entry in the same browser (form, hence a dedicated parser only in this scope)
   void app.register(async (sub) => {
     sub.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_req, body, done) => {
       done(null, Object.fromEntries(new URLSearchParams(body as string)))
@@ -453,7 +453,7 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
         const left = OIDC_MAX_CODE_ATTEMPTS - attempts
         return codePage(reply, 400, { id: f.id, email: f.account_email, confirm }, `Incorrect code. ${left} ${left === 1 ? 'attempt' : 'attempts'} left.`)
       }
-      // genau einmal freigeben: nur, wenn der Bestätigungswert noch der gelesene ist
+      // approve exactly once: only if the confirmation value is still the one read
       if (!(await store.updateOidcFlow(f.id, { confirmed: 1, confirm_hash: null }, { confirm_hash: f.confirm_hash, error: null }, deps.now())))
         return failPage(reply, 'Unknown or expired sign-in.')
       reply.header('set-cookie', clearCookie)
@@ -461,7 +461,7 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     })
   })
 
-  // 5. App holt die Sitzung ab
+  // 5. App fetches the session
   app.post('/v1/auth/oidc/poll', async (req) => {
     deps.rate(`oidc-poll:${deps.ip(req)}`, 300, 15 * 60_000)
     const poll = str(bodyOf(req), 'poll', 64)
@@ -473,15 +473,15 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
       throw unauth(f.error)
     }
     if (!f.confirmed || !f.account_email) return { status: 'pending' } satisfies OidcPollResult
-    // einmal einlösbar: nur wer den Vorgang tatsächlich löscht, bekommt die Sitzung
+    // redeemable once: only whoever actually deletes the flow gets the session
     if (!(await store.deleteOidcFlow(f.id))) throw unauth('Sign-in expired – please start again')
     const s = await deps.issueSession(f.account_email)
     return { status: 'done', ...s } satisfies OidcPollResult
   })
 
-  // 6. App bricht ab („Abbrechen“ im Anmeldedialog): Vorgang löschen. Danach führen Startlink, Rücksprung und
-  // Bestätigung ins Leere – auch wenn der Browser-Tab noch offen ist oder der Link weitergegeben wurde.
-  // Antwortet immer gleich (auch bei unbekanntem oder schon abgelaufenem Vorgang): verrät nichts über fremde Vorgänge.
+  // 6. App cancels ("Cancel" in the sign-in dialog): delete the flow. Afterwards start link, redirect and
+  // confirmation lead nowhere – even if the browser tab is still open or the link was passed on.
+  // Always responds the same way (also for unknown or already expired flows): reveals nothing about foreign flows.
   app.post('/v1/auth/oidc/cancel', async (req) => {
     deps.rate(`oidc-cancel:${deps.ip(req)}`, 60, 15 * 60_000)
     const poll = str(bodyOf(req), 'poll', 64)

@@ -1,5 +1,5 @@
-// Einstellungen → Geheimnisse für Live-Seiten: Name, Wert (nur schreiben, nie anzeigen) und Hosts, an die der Wert gehen
-// darf. Live-Seiten schreiben {{secret:NAME}}; eingesetzt wird erst in der App (runtime/fetch.ts), Antworten werden geschwärzt.
+// Settings → Secrets for live pages: name, value (write only, never shown) and hosts the value may be sent
+// to. Live pages write {{secret:NAME}}; it is only substituted in the app (runtime/fetch.ts), responses are redacted.
 import { useState } from 'react'
 import { KeyRound, Trash2 } from 'lucide-react'
 import type { RuntimeSecretView } from '@shared/api/runtime'

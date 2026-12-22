@@ -1,14 +1,14 @@
-// Gemeinsame Domänentypen für Hauptprozess und Oberfläche.
-// Zeitstempel sind immer ISO-Strings (UTC), IDs sind kurze Zufalls-Strings.
+// Shared domain types for main process and UI.
+// Timestamps are always ISO strings (UTC), IDs are short random strings.
 
 import type { SyncProgress } from './api/sync'
 
 export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode', 'grok'] as const
 
-/** Eingebautes Projekt für Chats ohne Projekt: nie in Projektlisten, jeder Thread arbeitet in einem eigenen Scratch-Ordner. */
+/** Built-in project for chats without a project: never in project lists, every thread works in its own scratch folder. */
 export const INBOX_PROJECT_ID = 'prj_inbox'
 export const INBOX_NAME = 'Ohne Projekt'
-/** Farbe des versteckten Projekts „Ohne Projekt“. */
+/** Color of the hidden project 'Ohne Projekt'. */
 export const INBOX_COLOR = '#8B8B93'
 export type HarnessId = (typeof HARNESS_IDS)[number]
 
@@ -20,7 +20,7 @@ export const HARNESS_LABELS: Record<HarnessId, string> = {
   grok: 'Grok Build'
 }
 
-/** Aufgabenarten, nach denen das Routing entscheidet. Frei erweiterbar, das sind die Standards. */
+/** Task kinds the routing decides by. Freely extensible, these are the defaults. */
 export const TASK_KINDS = ['code', 'research', 'review', 'writing', 'data', 'design', 'ops', 'other'] as const
 export type TaskKind = (typeof TASK_KINDS)[number] | (string & {})
 
@@ -39,34 +39,34 @@ export const TASK_KIND_LABELS: Record<string, string> = {
 export interface Project {
   id: string
   name: string
-  /** Absoluter Pfad zum Arbeitsordner (meist ein Git-Repo). */
+  /** Absolute path to the working folder (usually a Git repo). */
   path: string
   color: string
-  /** Projekt-Anweisungen (frei, Markdown). */
+  /** Project instructions (free-form, Markdown). */
   instructions: string
   coordinatorSessionId: string | null
   coordinatorModel: string | null
-  /** Harness des Koordinators; null = globaler Standard (Einstellung „coordinator.default“). */
+  /** Harness of the coordinator; null = global default (setting "coordinator.default"). */
   coordinatorHarness: HarnessId | null
   coordinatorEffort: string | null
-  /** Gesetzt, wenn das Projekt auf ein anderes Gerät umgezogen ist: Gerätename. */
+  /** Set when the project has moved to another device: device name. */
   lockedByDevice: string | null
   lockedAt: string | null
   pinned: boolean
   archived: boolean
-  /** Arbeitsort: 'local' heute, später 'ssh:<host>' oder 'cloud:<env>'. */
+  /** Working location: 'local' today, later 'ssh:<host>' or 'cloud:<env>'. */
   location: string
   createdAt: string
   updatedAt: string
 }
 
 export type ThreadStatus =
-  | 'queued' // angelegt, noch nicht gestartet
-  | 'running' // Harness arbeitet
-  | 'needs_you' // wartet auf Entscheidung/Antwort
-  | 'review' // fertig, Review bereit
-  | 'reminder' // Erinnerung gesetzt
-  | 'done' // gelöst
+  | 'queued' // created, not yet started
+  | 'running' // harness is working
+  | 'needs_you' // waiting for a decision/answer
+  | 'review' // done, ready for review
+  | 'reminder' // reminder set
+  | 'done' // resolved
   | 'failed'
   | 'stopped'
 
@@ -91,16 +91,16 @@ export interface Thread {
   model: string | null
   effort: string | null
   taskKind: string | null
-  /** Arbeitsordner des Threads (eigener Git-Worktree, oder Projektordner, wenn kein Git). */
+  /** Working folder of the thread (own Git worktree, or the project folder if there is no Git). */
   worktreePath: string | null
   branch: string | null
-  /** Sitzungs-ID der Harness (z. B. Claude-Code-session_id) für --resume. */
+  /** Session ID of the harness (e.g. Claude Code session_id) for --resume. */
   sessionId: string | null
-  /** Aktueller Schritt für die Übersicht. */
+  /** Current step for the overview. */
   stepText: string | null
   reminderAt: string | null
   unread: boolean
-  /** Nur Chats ohne Projekt: auf dieses Gerät umgezogen (dort weiterarbeiten oder zurückholen). */
+  /** Only chats without a project: moved to this device (continue working there or bring back). */
   lockedByDevice: string | null
   lockedAt: string | null
   createdAt: string
@@ -110,17 +110,17 @@ export interface Thread {
 export type MessageRole = 'user' | 'coordinator' | 'thread' | 'system'
 
 /**
- * kind steuert die Darstellung:
- * - text: normale Nachricht (Markdown)
- * - tool_use / tool_result: Werkzeug-Aktivität einer Harness
- * - thread_card: Verweis auf einen Thread im Projekt-Chat (meta.threadId)
- * - routing_card: "Routing gemerkt" (meta.ruleId) oder Vorschlag (meta.suggestionId)
- * - decision_card: Entscheidung (meta.decisionId)
- * - artifact: Artefakt-Kachel (meta.artifactId)
- * - status: kurze Statuszeile (z. B. "Codex gewählt, weil …")
+ * kind controls the display:
+ * - text: normal message (Markdown)
+ * - tool_use / tool_result: tool activity of a harness
+ * - thread_card: reference to a thread in the project chat (meta.threadId)
+ * - routing_card: "Routing saved" (meta.ruleId) or suggestion (meta.suggestionId)
+ * - decision_card: decision (meta.decisionId)
+ * - artifact: artifact tile (meta.artifactId)
+ * - status: short status line (e.g. "Codex chosen because …")
  * - error
- * - activity: Aktivitätskarte eines Werkzeugs mit eigenem Aussehen (meta.activity: 'browser' | 'app' …),
- *   dargestellt von components/ActivityCard.tsx
+ * - activity: activity card of a tool with its own look (meta.activity: 'browser' | 'app' …),
+ *   rendered by components/ActivityCard.tsx
  */
 export type MessageKind =
   | 'text'
@@ -133,23 +133,23 @@ export type MessageKind =
   | 'status'
   | 'error'
   | 'activity'
-  /** Ergebnis-Dateien eines Laufs oder von der Harness angehängt (meta: ResultFilesMeta) */
+  /** Result files of a run or attached by the harness (meta: ResultFilesMeta) */
   | 'result_files'
 
-/** Reaktion unter einer Nachricht (messages.meta.reactions). by: der Nutzer selbst oder eine Harness/der Koordinator (name). */
+/** Reaction below a message (messages.meta.reactions). by: the user themselves or a harness/the coordinator (name). */
 export interface MessageReaction {
   emoji: string
   by: 'user' | 'agent'
-  /** Bei by 'agent': wer reagiert hat (z. B. „Claude Code“, „Koordinator“). */
+  /** With by 'agent': who reacted (e.g. "Claude Code", "Coordinator"). */
   name?: string
-  /** 👍/👎 des Nutzers wurde schon als Hinweis an den nächsten Zug weitergegeben. */
+  /** The user's 👍/👎 has already been passed on as a note to the next turn. */
   noted?: boolean
 }
 
 export interface Message {
   id: string
   projectId: string
-  /** null = Projekt-Chat mit dem Koordinator. */
+  /** null = project chat with the coordinator. */
   threadId: string | null
   role: MessageRole
   kind: MessageKind
@@ -182,10 +182,10 @@ export interface Decision {
   kind: DecisionKind
   question: string
   options: DecisionOption[]
-  /** Freitext der Empfehlung, optional. */
+  /** Free text of the recommendation, optional. */
   recommendation: string | null
   status: 'open' | 'answered' | 'cancelled'
-  /** Gewählte Option-ID oder Freitext. */
+  /** Chosen option ID or free text. */
   answer: string | null
   meta: Record<string, unknown>
   createdAt: string
@@ -195,7 +195,7 @@ export interface Decision {
 export type MemoryDocKind = 'memory' | 'goal' | 'instructions' | 'routing'
 export interface MemoryDoc {
   id: string
-  /** null = konto-weit (global). */
+  /** null = account-wide (global). */
   projectId: string | null
   slug: string
   title: string
@@ -215,7 +215,7 @@ export interface MemoryVersion {
 
 export type RuleSource = 'user' | 'detected'
 export interface RoutingMatch {
-  /** Stichwörter, von denen mindestens eines im Auftrag vorkommen muss (klein geschrieben). */
+  /** Keywords of which at least one must occur in the task (lowercase). */
   keywords?: string[]
   repo?: string
   folder?: string
@@ -224,17 +224,17 @@ export interface RoutingMatch {
 }
 export interface RoutingRule {
   id: string
-  /** null = gilt für alle Projekte. */
+  /** null = applies to all projects. */
   projectId: string | null
   taskKind: string
   match: RoutingMatch
   harness: HarnessId
   model: string | null
   effort: string | null
-  /** Ausweich-Reihenfolge nach der ersten Harness. */
+  /** Fallback order after the first harness. */
   fallback: HarnessId[]
   source: RuleSource
-  /** 0..1, nur für erkannte Regeln relevant; Regeln von dir haben 1. */
+  /** 0..1, only relevant for detected rules; rules from you have 1. */
   confidence: number
   enabled: boolean
   appliedCount: number
@@ -249,7 +249,7 @@ export interface RoutingRule {
 export interface RoutingSuggestion {
   id: string
   projectId: string | null
-  /** Vorgeschlagene Regel (ohne IDs/Zähler). */
+  /** Suggested rule (without IDs/counters). */
   rule: Pick<RoutingRule, 'taskKind' | 'match' | 'harness' | 'model' | 'fallback' | 'projectId' | 'label'> & { effort?: string | null }
   evidence: string
   status: 'pending' | 'accepted' | 'rejected'
@@ -263,7 +263,7 @@ export interface RoutingResolution {
   fallback: HarnessId[]
   ruleId: string | null
   taskKind: string
-  /** Menschenlesbar: "Codex gewählt, weil Regel 'Daten auf dem MacBook' (von dir, 14× angewendet)". */
+  /** Human-readable: "Codex chosen because of rule 'Data on the MacBook' (by you, applied 14×)". */
   reason: string
   fallbackUsed: boolean
 }
@@ -288,9 +288,9 @@ export interface HarnessInfo {
   installed: boolean
   binaryPath: string | null
   version: string | null
-  /** Angemeldet nach bestem Wissen (z. B. Login-Datei vorhanden). null = unbekannt. */
+  /** Signed in to the best of our knowledge (e.g. login file present). null = unknown. */
   loggedIn: boolean | null
-  /** Abo-/Zugangs-Bezeichnung, z. B. "Claude Max". */
+  /** Subscription/access label, e.g. "Claude Max". */
   plan: string | null
   status: 'connected' | 'not_installed' | 'not_logged_in' | 'error'
   detail: string | null
@@ -305,7 +305,7 @@ export interface Device {
   os: string | null
   isSelf: boolean
   online: boolean
-  /** Läuft Leitstand dort (Port erreichbar)? */
+  /** Is Leitstand running there (port reachable)? */
   leitstandRunning: boolean
   lastSeen: string | null
 }
@@ -316,13 +316,13 @@ export interface Artifact {
   threadId: string | null
   title: string
   kind: 'html' | 'markdown' | 'image' | 'file' | 'link'
-  /** Pfad relativ zum Artefakt-Ordner oder URL bei kind=link. */
+  /** Path relative to the artifact folder, or URL for kind=link. */
   path: string
   version: number
   createdAt: string
 }
 
-/** Persistiertes Protokoll-Event (Tabelle events). */
+/** Persisted protocol event (table events). */
 export interface AppEventRecord {
   id: string
   projectId: string | null
@@ -333,63 +333,63 @@ export interface AppEventRecord {
 }
 
 /**
- * Live-Events an die Oberfläche (über den Kanal 'leitstand:event').
- * Die Oberfläche lädt nach einem Event die betroffenen Daten neu, die Payload ist nur ein Hinweis.
+ * Live events to the UI (via the 'leitstand:event' channel).
+ * After an event the UI reloads the affected data; the payload is only a hint.
  */
 export type UiEvent =
   | { type: 'project.updated'; projectId: string }
-  /** Projekt-Chat ohne message.created geändert (Abgleich hat Nachrichten eingespielt, Anhänge geholt) */
+  /** Project chat changed without message.created (sync imported messages, fetched attachments) */
   | { type: 'chat.changed'; projectId: string }
   | { type: 'projects.changed' }
-  /** Stand der App-Updates geändert (update.state neu lesen) */
+  /** State of app updates changed (read update.state again) */
   | { type: 'update.changed' }
   | { type: 'message.created'; projectId: string; threadId: string | null; message: Message }
-  /** Eigene Nachricht gelöscht (vorläufige Listen entfernen sie; neu geladen wird über thread.updated bzw. chat.changed) */
+  /** Own message deleted (provisional lists remove it; reloading happens via thread.updated or chat.changed) */
   | { type: 'message.deleted'; projectId: string; threadId: string | null; messageId: string }
   | { type: 'message.delta'; projectId: string; threadId: string | null; messageId: string; text: string }
   | { type: 'thread.updated'; projectId: string; threadId: string }
-  /** Inkognito-Chat geändert (nur an die Fenster dieses Macs, nie an Fernsteuerung oder Abgleich) */
+  /** Incognito chat changed (only to the windows of this Mac, never to remote control or sync) */
   | { type: 'incognito.updated'; chat: import('./api/incognito').IncognitoChat }
   | { type: 'checklist.updated'; projectId: string; threadId: string }
-  /** Geplante Aufgaben geändert (angelegt, gelaufen, gelöscht), auch aus einem Thread oder vom Koordinator. */
+  /** Scheduled tasks changed (created, ran, deleted), also from a thread or by the coordinator. */
   | { type: 'schedules.updated'; projectId: string }
   | { type: 'decision.updated'; projectId: string; threadId: string | null; decisionId: string }
   | { type: 'memory.updated'; projectId: string | null; docId: string }
   | { type: 'routing.updated'; projectId: string | null }
   | { type: 'harness.updated' }
-  /** ⌘W aus dem App-Menü: aktiven Inhalts-Tab schließen (sonst das Fenster). */
+  /** ⌘W from the app menu: close the active content tab (otherwise the window). */
   | { type: 'app.closeTab' }
   | { type: 'app.about' }
-  /** „Einstellungen…“ (⌘,) aus dem App-Menü: Einstellungsdialog öffnen */
+  /** "Settings…" (⌘,) from the app menu: open the settings dialog */
   | { type: 'app.settings' }
-  /** Fenster im Vollbild (Titelleiste ohne Ampel rückt nach links) – nur an das betroffene Fenster */
+  /** Window in full screen (title bar without traffic lights shifts left) – only to the affected window */
   | { type: 'window.fullscreen'; on: boolean }
-  /** Wischgeste bzw. Maustasten Zurück/Vor – nur an das betroffene Fenster */
+  /** Swipe gesture or mouse buttons back/forward – only to the affected window */
   | { type: 'nav.step'; dir: -1 | 1 }
   | { type: 'devices.updated' }
   /** Simulator of a thread opened, closed or changed (src/main/simulator) */
   /** devices: a device was opened, released or shut down (otherwise only the state of the open one changed) */
   | { type: 'sim.updated'; projectId: string; threadId: string; devices?: boolean }
-  /** Datei wird von einem SSH-Ziel geholt (Bytes bisher / gesamt) */
+  /** File is being fetched from an SSH target (bytes so far / total) */
   | { type: 'files.progress'; path: string; received: number; total: number }
-  /** Speicherort, Anmeldung oder Sync-Stand geändert (src/main/sync/) */
+  /** Storage location, sign-in or sync state changed (src/main/sync/) */
   | { type: 'sync.updated' }
-  /** Fortschritt oder Zustand einer Anhang-Übertragung geändert (gedrosselt, src/main/sync/files.ts) */
+  /** Progress or state of an attachment transfer changed (throttled, src/main/sync/files.ts) */
   | { type: 'sync.transfers' }
-  /** Abgleich vieler Einträge: sichtbare Läufe (gedrosselt, höchstens vier je Sekunde; leer: fertig) */
+  /** Sync of many entries: visible runs (throttled, at most four per second; empty: done) */
   | { type: 'sync.progress'; items: SyncProgress[] }
-  /** Teilen, Links, Abo oder Organisation geändert (src/main/sync/) */
+  /** Sharing, links, subscription or organization changed (src/main/sync/) */
   | { type: 'share.updated' }
-  /** Über das App-Schema (alraune://link/…) kam eine Link-Adresse; abholen mit share.takeIncomingLink */
+  /** A link address came in via the app scheme (alraune://link/…); fetch it with share.takeIncomingLink */
   | { type: 'link.incoming' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
-  /** Speicher einer Live-Seite geändert (runtime/datastore.ts, auch durch den Abgleich) */
+  /** Storage of a live page changed (runtime/datastore.ts, also through sync) */
   | { type: 'artifact.store'; artifactId: string }
-  /** Nachricht an genau eine offene Live-Seite (Raum, Zwischenstand einer Antwort); die Oberfläche reicht sie weiter */
+  /** Message to exactly one open live page (room, intermediate state of an answer); the UI passes it on */
   | { type: 'artifact.push'; instance: string; push: import('./api/runtime').RuntimePush }
-  /** Angepinntes oder Ordner der Bibliothek geändert (hub/library-prefs.ts). */
+  /** Pinned items or folders of the library changed (hub/library-prefs.ts). */
   | { type: 'library.updated' }
-  /** Marktplätze geändert oder im Hintergrund auf Änderungen geprüft (hub/plugins.ts). */
+  /** Marketplaces changed or checked for changes in the background (hub/plugins.ts). */
   | { type: 'marketplaces.updated' }
   | { type: 'dictation.event'; sessionId: string; event: import('./api/dictation').DictationEvent }

@@ -1,4 +1,4 @@
-// Quellen: Repos mit nur Skills (skills/<name>/SKILL.md) oder nur einer Connector-Liste (.mcp.json).
+// Sources: repos with only skills (skills/<name>/SKILL.md) or only a connector list (.mcp.json).
 
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,7 +22,7 @@ beforeAll(() => {
   const now = new Date().toISOString()
   const add = (name: string) =>
     getRepo().db.prepare('INSERT INTO hub_marketplaces (name, source, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(name, JSON.stringify({ source: 'github', repo: `x/${name}` }), 'hinzugefügt', now, now)
-  // nur Skills
+  // only skills
   const s = marketDir('nur-skills')
   w(join(s, 'skills', 'schreiben', 'SKILL.md'), '---\nname: schreiben\ndescription: Schreibt Texte\n---\nSCHREIB-1\n')
   w(join(s, 'skills', 'falsch', 'SKILL.md'), '---\nname: anders\ndescription: Name passt nicht zum Ordner\n---\n')
@@ -31,7 +31,7 @@ beforeAll(() => {
   w(join(outside, 'geheim.txt'), 'GEHEIM')
   symlinkSync(join(outside, 'geheim.txt'), join(s, 'skills', 'schreiben', 'link.txt'))
   add('nur-skills')
-  // nur Connectors
+  // only connectors
   const c = marketDir('nur-connectors')
   w(
     join(c, '.mcp.json'),
@@ -48,14 +48,14 @@ beforeAll(() => {
     })
   )
   add('nur-connectors')
-  // kaputtes fremdes Repo: skills ist eine Datei, darf die Übersicht nicht lahmlegen
+  // broken foreign repo: skills is a file, must not paralyze the overview
   w(join(marketDir('kaputt'), 'skills'), 'keine Ordner')
   w(join(marketDir('kaputt'), '.mcp.json'), JSON.stringify({ mcpServers: { eins: { url: 'https://eins.example/mcp' } } }))
   add('kaputt')
 })
 
-describe('Quellen', () => {
-  it('liest Skills und Connectors; ungültige Einträge fallen weg', () => {
+describe('Sources', () => {
+  it('reads skills and connectors; invalid entries are dropped', () => {
     expect(sourceSkills(marketDir('nur-skills')).map((x) => x.name)).toEqual(['schreiben'])
     const cons = sourceConnectors(marketDir('nur-connectors'))
     expect(cons.map((x) => x.name)).toEqual(['lokal', 'wetter'])
@@ -65,7 +65,7 @@ describe('Quellen', () => {
     ])
   })
 
-  it('Übersicht zählt Skills und Connectors; ohne Plugins ist der Katalog leer, nichts fehlt', () => {
+  it('overview counts skills and connectors; without plugins the catalog is empty, nothing is missing', () => {
     const m = listMarketplaces()
     expect(m.find((x) => x.name === 'nur-skills')).toMatchObject({ plugins: 0, skills: 1, connectors: 0, missing: false })
     expect(m.find((x) => x.name === 'nur-connectors')).toMatchObject({ plugins: 0, skills: 0, connectors: 2, missing: false })
@@ -73,7 +73,7 @@ describe('Quellen', () => {
     expect(marketplaceCatalog('nur-skills')).toEqual([])
   })
 
-  it('Skill übernehmen: Dateien kopiert, Verknüpfung nicht, zweites Mal abgelehnt', () => {
+  it('import skill: files copied, link not, second time rejected', () => {
     expect(listSourceSkills()).toMatchObject([{ source: 'nur-skills', name: 'schreiben', installed: false }])
     const v = installSourceSkill('nur-skills', 'schreiben')
     expect(v).toMatchObject({ name: 'schreiben', description: 'Schreibt Texte' })
@@ -87,7 +87,7 @@ describe('Quellen', () => {
     expect(() => installSourceSkill('unbekannt', 'schreiben')).toThrow(/nicht gefunden/)
   })
 
-  it('Connector übernehmen: ausgeschaltet, Herkunft „Quelle“, Platzhalter fehlen und werden gemeldet', () => {
+  it('import connector: disabled, origin "Source", missing placeholders are reported', () => {
     const r = installSourceConnector('nur-connectors', 'wetter')
     expect(r.missing).toEqual(['Authorization'])
     expect(r.connector).toMatchObject({ name: 'wetter', transport: 'http', enabled: false, origin: { kind: 'source', label: 'nur-connectors', verified: false } })
@@ -95,7 +95,7 @@ describe('Quellen', () => {
     const l = installSourceConnector('nur-connectors', 'lokal')
     expect(l.missing).toEqual(['API_KEY'])
     expect(listConnectors().find((x) => x.name === 'lokal')).toMatchObject({ command: 'npx', args: ['-y', 'lokal-mcp@1.0.0'], enabled: false })
-    // ausgeschaltet: keine Harness bekommt ihn
+    // disabled: no harness gets it
     expect(getActiveConnectors().some((x) => x.name === 'lokal' || x.name === 'wetter')).toBe(false)
     expect(listSourceConnectors().filter((x) => x.source === 'nur-connectors').every((x) => x.installed)).toBe(true)
     expect(() => installSourceConnector('nur-connectors', 'unsicher')).toThrow(/gibt es/)

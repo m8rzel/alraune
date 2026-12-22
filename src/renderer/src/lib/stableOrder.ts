@@ -1,6 +1,6 @@
-// Listen nach „letzter Aktivität“: Ein Eintrag rückt nur nach oben, wenn dort wirklich etwas passiert – und nie, während
-// die Maus gerade über der Liste eine Auswahl trifft. Solange der Zeiger in der Liste ist und sich in der letzten halben
-// Sekunde bewegt hat, bleibt die angezeigte Reihenfolge stehen; danach rücken die Einträge weich animiert nach (FLIP).
+// Lists by "last activity": an entry only moves up when something really happens there – and never while
+// the mouse is making a selection over the list. As long as the pointer is in the list and has moved within the last half
+// second, the displayed order stays put; after that the entries move up with a smooth animation (FLIP).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 const REST_MS = 500
@@ -26,8 +26,8 @@ export function useStableOrder<T>(
   const busy = () => inside.current && Date.now() - lastMove.current < REST_MS
   let keys: string[]
   if (shown.current && busy()) {
-    // eingefroren: bekannte Einträge an ihrem Platz, verschwundene raus; neue erscheinen erst, wenn die Maus ruht
-    // (sonst rutscht alles darunter unter dem Zeiger weg)
+    // frozen: known entries in their place, vanished ones out; new ones only appear once the mouse rests
+    // (otherwise everything below would slide away under the pointer)
     const present = new Set(wanted)
     keys = shown.current.filter((k) => present.has(k))
   } else keys = wanted
@@ -43,13 +43,13 @@ export function useStableOrder<T>(
   })
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
 
-  // FLIP: alte Position merken, nach dem Umsortieren vom alten Platz aus hinübergleiten
+  // FLIP: remember the old position, after re-sorting glide over from the old place
   const els = useRef(new Map<string, HTMLElement>())
   const tops = useRef(new Map<string, number>())
   useLayoutEffect(() => {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     for (const [k, el] of els.current) {
-      // relativ zur Liste, damit Scrollen nicht als Bewegung zählt
+      // relative to the list so that scrolling doesn't count as movement
       const top = el.getBoundingClientRect().top - (list.current?.getBoundingClientRect().top ?? 0)
       const before = tops.current.get(k)
       if (!reduce && before !== undefined && Math.abs(before - top) > 1) {

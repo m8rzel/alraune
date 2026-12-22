@@ -1,8 +1,8 @@
-// Face ID (bzw. Code) vor Steuer-Aktionen: Stoppen, Starten, Entscheiden, Übertragen. In den Einstellungen abschaltbar.
+// Face ID (or passcode) before control actions: stop, start, decide, transfer. Can be turned off in the settings.
 import * as LocalAuthentication from 'expo-local-authentication'
 import { t } from '@/i18n'
 
-/** true = darf ausführen. Ohne eingerichtete Biometrie/Code wird nicht blockiert. */
+/** true = may run. Without biometrics/passcode set up, nothing is blocked. */
 export async function confirmWithBiometrics(reason: string, enabled: boolean): Promise<boolean> {
   if (!enabled) return true
   try {

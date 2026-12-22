@@ -1,8 +1,8 @@
-// Tresor „Geheimnisse für Live-Seiten“ (Stufe 5): Name → verschlüsselter Wert (safeStorage über secretCipher, wie bei
-// den Connectors) und die Hosts, an die er gehen darf. Der Wert verlässt den Hauptprozess nie: die Oberfläche sieht nur
-// Namen und Hosts, die Seite nur Platzhalter ({{secret:NAME}}), Antworten werden geschwärzt (runtime/fetch.ts).
-// Die Freigabe je Host legt die Person fest, nicht die Seite – eine Seite kann ein Geheimnis so nicht an einen anderen
-// Host aus ihrer Liste schicken.
+// Vault "Secrets for live pages" (stage 5): name → encrypted value (safeStorage via secretCipher, as with
+// the connectors) and the hosts it may go to. The value never leaves the main process: the UI only sees
+// names and hosts, the page only placeholders ({{secret:NAME}}), responses are redacted (runtime/fetch.ts).
+// The person sets the release per host, not the page – so a page can't send a secret to another
+// host from its list.
 import { ARTIFACT_HOST_RE } from '@protocol'
 import type { RuntimeSecretView } from '@shared/api/runtime'
 import { getRepo } from '../context'
@@ -32,7 +32,7 @@ export function listSecrets(): RuntimeSecretView[] {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** Host-Liste aus der Oberfläche: exakt oder *.domain, Kleinbuchstaben, ohne Schema */
+/** Host list from the UI: exact or *.domain, lowercase, without scheme */
 function cleanHosts(hosts: unknown): string[] {
   if (!Array.isArray(hosts) || hosts.length < 1 || hosts.length > 20) throw new Error(t('Enter at least one host (at most 20), e.g. api.github.com'))
   const out = hosts.map((h) => (typeof h === 'string' ? h.trim().toLowerCase() : ''))
@@ -76,7 +76,7 @@ function decrypt(s: Stored): string | null {
   }
 }
 
-/** Quelle für fetch: Wert nur für freigegebene Hosts; allValues zum Schwärzen */
+/** Source for fetch: value only for released hosts; allValues for redaction */
 export function vaultSource(): SecretSource {
   const all = readAll()
   return {
@@ -93,7 +93,7 @@ export function vaultSource(): SecretSource {
   }
 }
 
-/** Fehlende Geheimnisse für einen Host (Hinweis im Zustimmungsdialog) */
+/** Missing secrets for a host (notice in the consent dialog) */
 export function missingSecrets(names: readonly string[], host: string): string[] {
   const all = readAll()
   return names.filter((n) => !all[n] || !hostAllowed(all[n].hosts, host))

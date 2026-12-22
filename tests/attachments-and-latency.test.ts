@@ -1,4 +1,4 @@
-// Anhänge (Format und Trennen für die Kacheln), vorgewärmter Claude-Prozess und Checkliste je Durchgang.
+// Attachments (format and splitting for the tiles), prewarmed Claude process and checklist per run.
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,8 +8,8 @@ import { imagePathsOf, joinAttachments, splitAttachments } from '@shared/attachm
 import { buildClaudeArgs, ClaudeCodeAdapter, claudeStreamJsonPrompt } from '../src/main/harness/claude-code'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
 
-describe('Anhänge', () => {
-  it('trennt Text, Dateien, Bilder und Kontext wieder sauber', () => {
+describe('Attachments', () => {
+  it('cleanly separates text, files, images and context again', () => {
     const full = joinAttachments('Was kannst du für mich tun', [
       { kind: 'file', path: '/Users/a/Downloads/Angebot 2026.pdf' },
       { kind: 'image', path: '/tmp/x/shot.png' },
@@ -25,18 +25,18 @@ describe('Anhänge', () => {
     ])
   })
 
-  it('erkennt alte Nachrichten im bisherigen Format und blendet „Siehe Anhänge.“ aus', () => {
+  it('recognizes old messages in the previous format and hides "Siehe Anhänge."', () => {
     const old = 'Siehe Anhänge.\n\nAnhänge (lokale Pfade):\n- /Users/a/Downloads/Rechnung.pdf'
     expect(splitAttachments(old)).toEqual({ text: '', attachments: [{ kind: 'file', path: '/Users/a/Downloads/Rechnung.pdf' }] })
   })
 
-  it('lässt normalen Text in Ruhe, auch wenn die Überschrift mitten drin steht', () => {
+  it('leaves normal text alone, even if the heading is in the middle', () => {
     const t = 'Hier ein Beispiel:\n\nAnhänge (lokale Pfade):\nkein Pfad, nur Text'
     expect(splitAttachments(t)).toEqual({ text: t, attachments: [] })
     expect(splitAttachments('Hallo')).toEqual({ text: 'Hallo', attachments: [] })
   })
 
-  it('liefert Bilder für Harnesses, die sie nativ annehmen', () => {
+  it('returns images for harnesses that accept them natively', () => {
     const p = joinAttachments('Schau mal', [{ kind: 'image', path: '/tmp/a.png' }, { kind: 'file', path: '/tmp/b.pdf' }, { kind: 'file', path: '/tmp/c.JPG' }])
     expect(imagePathsOf(p)).toEqual(['/tmp/a.png', '/tmp/c.JPG'])
   })
@@ -59,15 +59,15 @@ async function collect(events: AsyncIterable<HarnessEvent>): Promise<HarnessEven
   return out
 }
 
-describe('Vorgewärmter Claude-Prozess', () => {
-  it('stream-json-Eingabe mit Rückmeldung nur mit offenem Eingabestrom (Threads nutzen ihn immer)', () => {
+describe('Prewarmed Claude process', () => {
+  it('stream-json input with feedback only with an open input stream (threads always use it)', () => {
     expect(buildClaudeArgs(input(), [], undefined, undefined, true).join(' ')).toContain('--input-format stream-json --replay-user-messages')
     expect(buildClaudeArgs(input())).not.toContain('--input-format')
     expect(JSON.parse(claudeStreamJsonPrompt('Hi'))).toEqual({ type: 'user', message: { role: 'user', content: 'Hi' } })
     expect(JSON.parse(claudeStreamJsonPrompt('Hi', 'u-1'))).toEqual({ type: 'user', message: { role: 'user', content: 'Hi' }, parent_tool_use_id: null, uuid: 'u-1' })
   })
 
-  // Attrappe der CLI: schreibt Argumente und die erste stdin-Zeile in Dateien und meldet ein Ergebnis (stdin bleibt bis dahin offen)
+  // CLI dummy: writes arguments and the first stdin line to files and reports a result (stdin stays open until then)
   const fake = () => {
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-warm-'))
     const bin = join(dir, 'claude')
@@ -79,7 +79,7 @@ describe('Vorgewärmter Claude-Prozess', () => {
     return { dir, adapter: new ClaudeCodeAdapter({ binary: bin }) }
   }
 
-  it('übernimmt den vorgewärmten Prozess, wenn alles außer dem Auftrag gleich ist', async () => {
+  it('takes over the prewarmed process if everything except the task is the same', async () => {
     const { dir, adapter } = fake()
     adapter.prewarm(input())
     const run = adapter.start(input({ prompt: 'Zweite Nachricht' }))
@@ -89,7 +89,7 @@ describe('Vorgewärmter Claude-Prozess', () => {
     expect(JSON.parse(readFileSync(join(dir, 'stdin'), 'utf8')).message.content).toBe('Zweite Nachricht')
   })
 
-  it('verwirft den vorgewärmten Prozess, wenn sich etwas geändert hat (z. B. Modell)', async () => {
+  it('discards the prewarmed process if something changed (e.g. model)', async () => {
     const { dir, adapter } = fake()
     adapter.prewarm(input())
     const run = adapter.start(input({ prompt: 'Mit anderem Modell', model: 'haiku' }))
@@ -99,7 +99,7 @@ describe('Vorgewärmter Claude-Prozess', () => {
     expect(JSON.parse(readFileSync(join(dir, 'stdin'), 'utf8')).message.content).toBe('Mit anderem Modell')
   })
 
-  it('wärmt nur lokal vor', () => {
+  it('prewarms only locally', () => {
     const { adapter } = fake()
     adapter.prewarm(input({ location: { kind: 'ssh', host: 'mini', cwd: '/tmp' } as HarnessRunInput['location'] }))
     expect((adapter as unknown as { warm: Map<string, unknown> }).warm.size).toBe(0)
@@ -107,8 +107,8 @@ describe('Vorgewärmter Claude-Prozess', () => {
   })
 })
 
-describe('Checkliste je Durchgang', () => {
-  it('eine fertige Checkliste bleibt beim vorigen Durchgang, die neue Nachricht beginnt leer; eine unfertige läuft weiter', async () => {
+describe('Checklist per run', () => {
+  it('a finished checklist stays with the previous run, the new message starts empty; an unfinished one continues', async () => {
     const { getRepo, initContext } = await import('../src/main/context')
     const { closeChecklistTurn } = await import('../src/main/threads/manager')
     initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-turns-')), deviceName: 'test' })
@@ -118,7 +118,7 @@ describe('Checkliste je Durchgang', () => {
 
     repo.setChecklist(t.id, [{ text: 'PDF lesen', state: 'doing' }])
     closeChecklistTurn(repo.getThread(t.id)!)
-    expect(repo.getChecklist(t.id)).toHaveLength(1) // unfertig: läuft im neuen Durchgang weiter
+    expect(repo.getChecklist(t.id)).toHaveLength(1) // unfinished: continues in the new run
     expect(repo.listMessages(p.id, t.id).some((m) => m.meta.checklistSnapshot)).toBe(false)
 
     repo.setChecklist(t.id, [{ text: 'PDF lesen', state: 'done' }, { text: 'Einordnen', state: 'done' }])
@@ -130,8 +130,8 @@ describe('Checkliste je Durchgang', () => {
   })
 })
 
-describe('Lesbare Werkzeugnamen', () => {
-  it('benennt die Befehle aus dem Screenshot und übliche Werkzeuge', async () => {
+describe('Readable tool names', () => {
+  it('names the commands from the screenshot and common tools', async () => {
     const { describeShell, toolLabel } = await import('@shared/tool-labels')
     expect(describeShell('ls -la /Users/demo/Projekte/x')).toBe('Dateien auflisten')
     expect(describeShell('which python3 node npx')).toBe('Programme prüfen')
@@ -141,19 +141,19 @@ describe('Lesbare Werkzeugnamen', () => {
     expect(toolLabel('Bash', JSON.stringify({ command: 'git status' }))).toBe('Git-Stand ansehen')
     expect(toolLabel('Read', { file_path: '/a.ts' })).toBe('Datei lesen')
     expect(toolLabel('mcp__github__create_issue', {})).toBe('github: create issue')
-    // Eigene Werkzeuge der App: deutsche Namen, unbekannte mit Produktname
+    // the app's own tools: German names, unknown ones with product name
     expect(toolLabel('mcp__leitstand__result_attach', {})).toBe('Ergebnis-Dateien zeigen')
     expect(toolLabel('mcp__leitstand__whiteboard_edit', {})).toBe('Whiteboard ändern')
     expect(toolLabel('mcp__leitstand__neu_hier', {})).toMatch(/: neu hier$/)
-    // Jedes eigene Werkzeug braucht einen deutschen Namen (sonst steht die Kennung roh im Verlauf)
+    // every own tool needs a German name (otherwise the raw identifier shows up in the history)
     const { MCP_TOOL_NAMES, COORDINATOR_MCP_TOOL_NAMES } = await import('../src/main/mcp/endpoint')
     const raw = [...Object.values(MCP_TOOL_NAMES), ...Object.values(COORDINATOR_MCP_TOOL_NAMES)].filter((n) => /: /.test(toolLabel(`mcp__leitstand__${n}`, {})))
     expect(raw).toEqual([])
   })
 })
 
-describe('Anhang-Pfade', () => {
-  it('liest nur Kopien im Anhang-Ordner oder Pfade, die als Anhang in einer Nachricht stehen', async () => {
+describe('Attachment paths', () => {
+  it('reads only copies in the attachment folder or paths that appear as an attachment in a message', async () => {
     const { getRepo, initContext } = await import('../src/main/context')
     const { isKnownAttachment, pdfPagesFrom } = await import('../src/main/ipc/attachments')
     const dataDir = mkdtempSync(join(tmpdir(), 'leitstand-att-'))
@@ -166,7 +166,7 @@ describe('Anhang-Pfade', () => {
     repo.addMessage({ projectId: p.id, threadId: null, role: 'user', kind: 'text', content: joinAttachments('Alt', [{ kind: 'file', path: '/Users/demo/Downloads/Rechnung.pdf' }]), meta: {} })
     expect(isKnownAttachment('/Users/demo/Downloads/Rechnung.pdf')).toBe(true)
     expect(isKnownAttachment('/Users/demo/Downloads/Andere.pdf')).toBe(false)
-    // Ausgabe einer Harness gibt keinen Pfad frei; Präfix-Pfade auch nicht
+    // a harness's output does not unlock a path; prefix paths do not either
     repo.addMessage({ projectId: p.id, threadId: null, role: 'thread', kind: 'text', content: 'Hier:\n- /Users/demo/.config/gh/hosts.yml', meta: {} })
     expect(isKnownAttachment('/Users/demo/.config/gh/hosts.yml')).toBe(false)
     repo.addMessage({ projectId: p.id, threadId: null, role: 'user', kind: 'text', content: joinAttachments('Env', [{ kind: 'file', path: '/x/.env.local' }]), meta: {} })
@@ -177,9 +177,9 @@ describe('Anhang-Pfade', () => {
   })
 })
 
-describe('Anhänge ohne feste Größengrenze', () => {
+describe('Attachments without a fixed size limit', () => {
   const MB = 1024 * 1024
-  it('Datei über 30 MB wird angehängt (Kopie in der Ablage, gleiche Prüfsumme)', async () => {
+  it('file over 30 MB is attached (copy in the storage, same checksum)', async () => {
     const { initContext } = await import('../src/main/context')
     const { importOne } = await import('../src/main/ipc/attachments')
     const dataDir = mkdtempSync(join(tmpdir(), 'leitstand-att-gross-'))
@@ -196,7 +196,7 @@ describe('Anhänge ohne feste Größengrenze', () => {
     rmSync(dirname(src), { recursive: true, force: true })
   })
 
-  it('Daten ohne Pfad (Einfügen/Ziehen) kommen in Stücken an; zu große Stücke und Abbruch lassen nichts liegen', async () => {
+  it('data without a path (paste/drag) arrives in chunks; chunks that are too large and abort leave nothing behind', async () => {
     const { initContext } = await import('../src/main/context')
     const { dataStart, dataAppend, dataFinish, dataAbort } = await import('../src/main/ipc/attachments')
     const { ATTACHMENT_DATA_CHUNK } = await import('@shared/attachments')
@@ -209,13 +209,13 @@ describe('Anhänge ohne feste Größengrenze', () => {
     const r = await dataFinish(s.id)
     expect(r).toMatchObject({ name: 'eingefuegt.bin', size: data.length })
     expect(Buffer.compare(readFileSync(r.path!), data)).toBe(0)
-    expect(await dataAppend(s.id, data.subarray(0, 10))).toBe(false) // abgeschlossen
-    // Stück über der Stückgröße: abgelehnt, angefangene Datei wieder weg
+    expect(await dataAppend(s.id, data.subarray(0, 10))).toBe(false) // finished
+    // chunk above the chunk size: rejected, started file removed again
     const s2 = await dataStart('zu-gross.bin', null)
     if (!('id' in s2)) throw new Error(s2.error)
     expect(await dataAppend(s2.id, new Uint8Array(ATTACHMENT_DATA_CHUNK + 1))).toBe(false)
     expect((await dataFinish(s2.id)).error).toBe('Übertragung nicht gefunden')
-    // Abbruch räumt auf
+    // abort cleans up
     const s3 = await dataStart('abbruch.bin', null)
     if (!('id' in s3)) throw new Error(s3.error)
     await dataAppend(s3.id, data.subarray(0, 1000))

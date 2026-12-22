@@ -1,4 +1,4 @@
-// Ergebnis-Dateien am SSH-Ziel nach einem Build: das echte Sammelskript, hier mit sh auf diesem Rechner statt über ssh.
+// Result files at the SSH target after a build: the real collection script, here with sh on this machine instead of via ssh.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,7 +12,7 @@ vi.mock('../src/main/locations/remote', async (orig) => ({
 import type { RemoteTarget } from '../src/main/locations/remote'
 import { remoteCollect, remoteMark } from '../src/main/threads/remote-result-files'
 
-it.skipIf(process.platform === 'win32')('zeigt nach einem Build am SSH-Ziel nur gewollte Dateien', async () => {
+it.skipIf(process.platform === 'win32')('shows only intended files after a build at the SSH target', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'leitstand-rb-')))
   const put = (p: string) => {
     mkdirSync(dirname(join(root, p)), { recursive: true })

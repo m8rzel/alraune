@@ -1,6 +1,6 @@
-// Angeheftete Dateien je Projekt (Tabelle project_pins). Gespeichert wird der Pfad relativ zum Projektordner,
-// geprüft per realpath: nur Dateien/Ordner, die wirklich im Projektordner liegen – ein Symlink nach draußen zählt nicht.
-// Ohne Electron, testbar. Leitstand liest die Dateien nicht, es gibt nur die Pfade als Kontext weiter.
+// Pinned files per project (table project_pins). The path is stored relative to the project folder,
+// checked via realpath: only files/folders that really are inside the project folder – a symlink to outside does not count.
+// Without Electron, testable. Leitstand does not read the files, it only passes the paths on as context.
 import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { PinnedFile } from '@shared/api/project-tools'
@@ -10,12 +10,12 @@ import { t } from '@shared/i18n'
 
 const MAX_PINS = 50
 
-/** Ergebnis der Pfadprüfung: relativer Pfad oder Grund der Ablehnung. */
+/** Result of the path check: relative path or reason for rejection. */
 export type PinCheck = { ok: true; rel: string; abs: string; isDir: boolean; size: number | null } | { ok: false; reason: string }
 
 /**
- * Prüft einen Pfad (absolut oder relativ zum Projektordner): muss existieren und nach realpath innerhalb des
- * (ebenfalls realpath-aufgelösten) Projektordners liegen. Der Projektordner selbst und `.git` sind ausgeschlossen.
+ * Checks a path (absolute or relative to the project folder): it must exist and, after realpath, lie inside the
+ * (likewise realpath-resolved) project folder. The project folder itself and `.git` are excluded.
  */
 export function checkPinPath(projectPath: string, input: string): PinCheck {
   if (typeof input !== 'string' || !input.trim() || input.includes('\0')) return { ok: false, reason: t('No path given.') }
@@ -53,7 +53,7 @@ export function listPins(projectId: string): PinnedFile[] {
   const rows = getRepo().db.prepare('SELECT path, created_at FROM project_pins WHERE project_id = ? ORDER BY created_at, path').all(projectId) as { path: string; created_at: string }[]
   return rows.map((r) => {
     const c = checkPinPath(path, r.path)
-    // Ein Eintrag zählt nur, wenn er nach realpath noch auf sich selbst zeigt (sonst wurde z. B. ein Symlink umgebogen).
+    // An entry only counts if after realpath it still points to itself (otherwise e.g. a symlink was redirected).
     if (c.ok && c.rel === r.path) return { path: r.path, ok: true, isDir: c.isDir, size: c.size, problem: null, createdAt: r.created_at }
     return { path: r.path, ok: false, isDir: false, size: null, problem: c.ok ? t('The path now points somewhere else.') : c.reason, createdAt: r.created_at }
   })
@@ -75,7 +75,7 @@ export function removePin(projectId: string, path: string): PinnedFile[] {
   return listPins(projectId)
 }
 
-/** Abschnitt für den Projekt-Kontext (Koordinator und Threads): nur gültige Pfade, keine Inhalte. Leer, wenn nichts angeheftet. */
+/** Section for the project context (coordinator and threads): only valid paths, no contents. Empty if nothing is pinned. */
 export function pinnedContextSection(projectId: string): string {
   let pins: PinnedFile[]
   try {

@@ -1,5 +1,5 @@
-// Bereiche des Einstellungsdialogs (components/settings/SettingsDialog.tsx) und wohin ein Sprung führt.
-// Ohne React, damit testbar: Reihenfolge der Navigation, Titel, Zuordnung eines Sprungziels zum Bereich.
+// Sections of the settings dialog (components/settings/SettingsDialog.tsx) and where a jump leads.
+// Without React so it's testable: navigation order, titles, mapping a jump target to its section.
 import { t } from '@shared/i18n'
 
 // English source; label and group are translated on every read (getters), never at import time.
@@ -43,9 +43,9 @@ export function settingsLabel(id: SettingsSection): string {
 }
 
 /**
- * Bereich nach einem Öffnen: ein ausdrückliches Ziel gewinnt (Sprung aus „Einstellungen → Abo“ usw.); ohne Ziel
- * (⌘, oder Menü „Einstellungen…“) bleibt ein offener Dialog, wo er ist, sonst „Allgemein“. Unbekannte Ziele
- * (z. B. aus einem Menü-Ereignis) führen nie ins Leere, sondern nach „Allgemein“.
+ * Section after opening: an explicit target wins (jump from "Settings → Subscription" etc.); without a target
+ * (⌘, or menu "Settings…") an open dialog stays where it is, otherwise "General". Unknown targets
+ * (e.g. from a menu event) never lead nowhere, but to "General".
  */
 export function settingsAfterOpen(current: SettingsSection | null, requested?: unknown): SettingsSection {
   if (requested !== undefined && requested !== null) return isSettingsSection(requested) ? requested : 'general'

@@ -1,5 +1,5 @@
-// Arbeitsorte prüfen, SSH-Hosts auflisten, Docker-Container fürs Projekt anlegen, Project.location setzen.
-// Ohne Electron (getRepo/getCtx aus context.ts), damit Tests ihn nutzen können.
+// Check locations, list SSH hosts, create Docker containers for the project, set Project.location.
+// Without Electron (getRepo/getCtx from context.ts), so that tests can use it.
 import { existsSync, readFileSync, accessSync, constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +17,7 @@ import { ensureRemoteFolder, probeContainer, probeSsh, REMOTE_CLIS } from './rem
 import { probeRemoteHarnesses } from './remote-harness'
 import { t } from '@shared/i18n'
 
-/** Host-Aliasse aus einer ssh_config (ohne Muster wie * ? !). Include wird nicht verfolgt. */
+/** Host aliases from an ssh_config (without patterns such as * ? !). Include is not followed. */
 export function parseSshConfigHosts(text: string): string[] {
   const out: string[] = []
   for (const raw of text.split('\n')) {
@@ -36,7 +36,7 @@ export async function listSshHosts(): Promise<SshHostOption[]> {
     try {
       for (const h of parseSshConfigHosts(readFileSync(cfg, 'utf8'))) res.push({ host: h, label: h, source: 'ssh-config', online: null, os: null })
     } catch {
-      /* nicht lesbar */
+      /* not readable */
     }
   }
   if (findTailscaleCli()) {
@@ -48,7 +48,7 @@ export async function listSshHosts(): Promise<SshHostOption[]> {
         res.push({ host, label: `${p.name} (Tailscale)`, source: 'tailscale', online: p.online, os: p.os })
       }
     } catch {
-      /* Tailscale aus */
+      /* Tailscale off */
     }
   }
   return res
@@ -60,7 +60,7 @@ function projectOrThrow(projectId: string): Project {
   return p
 }
 
-/** Prüft einen Arbeitsort für ein Projekt. Nur lesend. */
+/** Checks a location for a project. Read-only. */
 export async function checkLocation(projectId: string, location: string): Promise<LocationCheck> {
   const project = projectOrThrow(projectId)
   const loc = workLocationFor(location, project.path)
@@ -84,7 +84,7 @@ export async function checkLocation(projectId: string, location: string): Promis
       accessSync(project.path, constants.W_OK)
       writable = true
     } catch {
-      /* nein */
+      /* no */
     }
     r = { ...base, reachable: true, clis, folder: existsSync(project.path) ? 'exists' : 'missing', writable, os: process.platform }
   } else if (loc.kind === 'docker') {
@@ -104,7 +104,7 @@ export async function checkLocation(projectId: string, location: string): Promis
   } else if (loc.kind === 'ssh') {
     const p = await probeSsh(loc.host!, project.path)
     r = { ...base, ...p }
-    // Harness-Status am Ziel (installiert, Version, angemeldet?) – nur lesend
+    // Harness status at the target (installed, version, signed in?) – read-only
     if (p.reachable) r.harnesses = (await probeRemoteHarnesses({ kind: 'ssh', host: loc.host! })) ?? undefined
   } else r = { ...base, detail: t('The “cloud” location is not supported yet.') }
 
@@ -124,7 +124,7 @@ function saveCheck(projectId: string, r: LocationCheck): void {
         'INSERT INTO location_checks (project_id, location, result_json, checked_at) VALUES (?, ?, ?, ?) ON CONFLICT(project_id, location) DO UPDATE SET result_json = excluded.result_json, checked_at = excluded.checked_at'
       )
       .run(projectId, r.location, JSON.stringify(r), r.checkedAt)
-    // Offene Threads/Einstellungen laden den Ziel-Status neu
+    // Open threads/settings reload the target status
     emitUi({ type: 'project.updated', projectId })
   } catch (err) {
     console.error('[locations] check not saved:', err)

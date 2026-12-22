@@ -1,4 +1,4 @@
-// Entscheidungen: anlegen, beantworten, auf Antwort warten (z. B. für Rechte-Anfragen einer Harness).
+// Decisions: create, answer, wait for an answer (e.g. for permission requests from a harness).
 import type { Decision, DecisionKind, DecisionOption } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
@@ -26,7 +26,7 @@ export function createDecision(input: {
   return d
 }
 
-/** Wird aufgerufen, wenn eine Entscheidung neu ist (z. B. für macOS-Mitteilungen). */
+/** Called when a decision is new (e.g. for macOS notifications). */
 const decisionHooks: Array<(d: Decision) => void> = []
 export function onDecisionCreated(h: (d: Decision) => void): void {
   decisionHooks.push(h)
@@ -34,7 +34,7 @@ export function onDecisionCreated(h: (d: Decision) => void): void {
 
 export function answerDecision(decisionId: string, answer: string): Decision {
   const repo = getRepo()
-  // Nur offene Karten: eine abgebrochene oder schon beantwortete Karte bleibt, wie sie ist (kein Event, keine Hooks)
+  // Only open cards: a cancelled or already answered card stays as it is (no event, no hooks)
   const before = repo.getDecision(decisionId)
   if (!before) throw new Error(`Decision ${decisionId} not found`)
   if (before.status !== 'open') return before
@@ -49,12 +49,12 @@ export function answerDecision(decisionId: string, answer: string): Decision {
 }
 
 const answerHooks: Array<(d: Decision) => void> = []
-/** Für ThreadManager/Koordinator: reagieren, wenn eine Entscheidung beantwortet wurde. */
+/** For ThreadManager/coordinator: react when a decision has been answered. */
 export function onDecisionAnswered(h: (d: Decision) => void): void {
   answerHooks.push(h)
 }
 
-/** Wartet auf die Antwort (löst sofort auf, wenn schon beantwortet). */
+/** Waits for the answer (resolves immediately if already answered). */
 export function waitForDecision(decisionId: string, signal?: AbortSignal): Promise<string> {
   const d = getRepo().getDecision(decisionId)
   if (d && d.status !== 'open') return Promise.resolve(d.answer ?? '')
@@ -67,8 +67,8 @@ export function waitForDecision(decisionId: string, signal?: AbortSignal): Promi
 }
 
 /**
- * Bricht offene Karten eines Threads ab, auf die kein Lauf mehr wartet (Lauf gestoppt, beendet oder App abgestürzt).
- * Sonst blieben sie klickbar, obwohl die Antwort nirgends mehr ankommt. Liefert die Anzahl.
+ * Cancels open cards of a thread that no run is waiting for anymore (run stopped, finished or app crashed).
+ * Otherwise they would stay clickable although the answer no longer arrives anywhere. Returns the count.
  */
 export function cancelOpenThreadDecisions(threadId: string): number {
   const repo = getRepo()

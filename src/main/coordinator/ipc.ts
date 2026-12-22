@@ -1,4 +1,4 @@
-// IPC des Koordinator-Moduls: Projekt-Chat (chat.*) und Routing (routing.*).
+// IPC of the coordinator module: project chat (chat.*) and routing (routing.*).
 import { getRepo } from '../context'
 import { deleteUserMessage } from '../messages/delete'
 import { editUserMessage } from '../messages/edit'
@@ -11,7 +11,7 @@ import { t } from '@shared/i18n'
 
 export function registerCoordinatorIpc(): void {
   initCoordinator()
-  // Koordinator meldet sich von selbst, wenn Threads fertig sind, fragen oder scheitern (abschaltbar je Projekt)
+  // Coordinator speaks up on its own when threads finish, ask or fail (can be switched off per project)
   initAutoReply()
 
   handle('chat.list', (projectId) => getRepo().listMessages(projectId, null))

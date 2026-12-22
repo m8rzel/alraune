@@ -1,4 +1,4 @@
-// Einstieg: Konfiguration laden, Speicher öffnen, Server starten.
+// Entry point: load configuration, open storage, start the server.
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from './app'
 import { describeBlobConfig } from './blob'
@@ -11,7 +11,7 @@ async function main(): Promise<void> {
   const config = loadConfig()
   const store = await openStore(config)
   let app: FastifyInstance | null = null
-  // MAIL_MODE=log schreibt Codes bewusst ins Log (Kennzeichen DEV_MAIL: sonst entfernt die Bereinigung die Adresse)
+  // MAIL_MODE=log deliberately writes codes to the log (marker DEV_MAIL: otherwise scrubbing removes the address)
   const mailer = createMailer(config, { info: (m) => app?.log.info({ [DEV_MAIL]: true }, m) })
   app = await buildApp({ config, store, mailer, logger: { level: process.env.LOG_LEVEL || 'info' } })
   app.addHook('onClose', async () => store.close())

@@ -8,11 +8,11 @@ import { Modal, Spinner } from './ui'
 import { useArtifactRuntime } from './hub/ArtifactRuntime'
 import { CurrentMarkdown } from './hub/DocPins'
 
-/** Abgeschottete Vorschau: eigenes Schema, iframe ohne allow-same-origin. */
+/** Sandboxed preview: its own scheme, iframe without allow-same-origin. */
 export function ArtifactPreview({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
   const [url, setUrl] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  // Live-Seite: dieselbe Brücke wie in der Detailansicht
+  // Live page: the same bridge as in the detail view
   const frame = useRef<HTMLIFrameElement>(null)
   const runtime = useArtifactRuntime(frame, artifact)
   useEffect(() => {

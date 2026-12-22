@@ -1,5 +1,5 @@
-// Connector-Brücke: stdio- und SSE-Connectors laufen über Leitstand statt direkt in der Harness.
-// Echte Gegenstellen: ein kleiner stdio-Server (MCP-SDK, eigener Prozess) und ein SSE-Server; Client = MCP-SDK wie in einer Harness.
+// Connector bridge: stdio and SSE connectors run via Leitstand instead of directly in the harness.
+// Real counterparts: a small stdio server (MCP SDK, own process) and an SSE server; client = MCP SDK as in a harness.
 import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -35,7 +35,7 @@ beforeAll(async () => {
   initContext({ dataDir: join(dir, 'data'), deviceName: 'Test' })
   projectDir = realpathSync(mkdtempSync(join(tmpdir(), 'leitstand-bridge-prj-')))
   ranFile = join(dir, 'ran.txt')
-  // Kleiner stdio-Server: meldet pid, Arbeitsordner und ob die geheime Variable ankam; delete_all hinterlässt eine Datei
+  // Small stdio server: reports pid, working folder and whether the secret variable arrived; delete_all leaves a file behind
   const script = join(dir, 'server.mjs')
   writeFileSync(
     script,
@@ -58,14 +58,14 @@ await s.connect(new StdioServerTransport())
     transport: 'stdio',
     command: process.execPath,
     args: [script],
-    // ELECTRON_RUN_AS_NODE: Tests laufen unter Electron als Node
+    // ELECTRON_RUN_AS_NODE: tests run under Electron as Node
     env: [
       { key: 'MY_TOKEN', value: SECRET },
       { key: 'ELECTRON_RUN_AS_NODE', value: '1' }
     ]
   }).id
 
-  // SSE-Gegenstelle (alter Transport): GET /sse öffnet den Strom, POST /messages?sessionId=… nimmt Nachrichten an
+  // SSE counterpart (old transport): GET /sse opens the stream, POST /messages?sessionId=… accepts messages
   const transports = new Map<string, SSEServerTransport>()
   sse = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer sse-key') return void res.writeHead(401).end()
@@ -116,8 +116,8 @@ const alive = (pid: number) => {
   }
 }
 
-describe('Connector-Brücke (stdio und SSE)', () => {
-  it('Harness bekommt nur die Proxy-Adresse – kein Befehl, keine geheime Variable; ssh/docker weiter direkt', () => {
+describe('Connector bridge (stdio and SSE)', () => {
+  it('harness gets only the proxy address – no command, no secret variable; ssh/docker still direct', () => {
     const { proxy, mcp } = proxyOf(threadA)
     const specs = getActiveConnectors(projectId, proxy, { threadId: threadA, harness: 'claude-code' })
     const lokal = specs.find((s) => s.name === 'lokal')!
@@ -126,16 +126,16 @@ describe('Connector-Brücke (stdio und SSE)', () => {
     expect(JSON.stringify(specs)).not.toContain(SECRET)
     expect(JSON.stringify(specs)).not.toContain('sse-key')
     expect(specs.find((s) => s.name === 'alt')).toMatchObject({ transport: 'http' })
-    // Arbeitsort über ssh/docker: stdio startet weiter dort, wo die Harness läuft
+    // Work location via ssh/docker: stdio still starts where the harness runs
     const remote = getActiveConnectors(projectId, proxy, { threadId: threadA, harness: 'claude-code', remote: true })
     expect(remote.find((s) => s.name === 'lokal')).toMatchObject({ transport: 'stdio', command: process.execPath })
-    // Ohne Proxy: stdio wie bisher direkt, SSE gar nicht
+    // Without proxy: stdio directly as before, SSE not at all
     const direct = getActiveConnectors(projectId)
     expect(direct.find((s) => s.name === 'lokal')?.transport).toBe('stdio')
     expect(direct.find((s) => s.name === 'alt')).toBeUndefined()
   })
 
-  it('stdio: Werkzeuge, Aufruf im Projektordner mit geheimer Variable, Sitzungsende beendet den Prozess', async () => {
+  it('stdio: tools, call in the project folder with secret variable, session end terminates the process', async () => {
     const { c, t } = await connect(threadA, stdioId)
     expect((await c.listTools()).tools.map((x) => x.name).sort()).toEqual(['delete_all', 'whoami'])
     const who = JSON.parse(text(await c.callTool({ name: 'whoami', arguments: {} }))) as { pid: number; cwd: string; secret: boolean }
@@ -150,7 +150,7 @@ describe('Connector-Brücke (stdio und SSE)', () => {
     expect(alive(who.pid)).toBe(false)
   })
 
-  it('Abgeschaltetes Werkzeug: nicht in der Liste, Aufruf gesperrt', async () => {
+  it('disabled tool: not in the list, call blocked', async () => {
     setConnectorDisabledTools(stdioId, ['delete_all'])
     const { c } = await connect(threadA, stdioId)
     expect((await c.listTools()).tools.map((x) => x.name)).toEqual(['whoami'])
@@ -162,7 +162,7 @@ describe('Connector-Brücke (stdio und SSE)', () => {
     setConnectorDisabledTools(stdioId, [])
   })
 
-  it('Sitzung eines anderen Threads ist nicht erreichbar (404)', async () => {
+  it('another thread\'s session is not reachable (404)', async () => {
     const { c, t } = await connect(threadA, stdioId)
     const sid = t.sessionId!
     const b = proxyOf(threadB).proxy(stdioId)
@@ -175,7 +175,7 @@ describe('Connector-Brücke (stdio und SSE)', () => {
     await c.close()
   })
 
-  it('Abschalten beendet laufende Prozesse; danach 404 bzw. kein Zugang', async () => {
+  it('disabling terminates running processes; afterwards 404 or no access', async () => {
     const { c } = await connect(threadA, stdioId)
     const who = JSON.parse(text(await c.callTool({ name: 'whoami', arguments: {} }))) as { pid: number }
     setConnectorEnabled(stdioId, false)
@@ -186,7 +186,7 @@ describe('Connector-Brücke (stdio und SSE)', () => {
     setConnectorEnabled(stdioId, true)
   })
 
-  it('Im Thread abgewählt: Prozess dieses Threads endet sofort, andere Threads laufen weiter', async () => {
+  it('deselected in the thread: this thread\'s process ends immediately, other threads keep running', async () => {
     const a = await connect(threadA, stdioId)
     const b = await connect(threadB, stdioId)
     const pa = (JSON.parse(text(await a.c.callTool({ name: 'whoami', arguments: {} }))) as { pid: number }).pid
@@ -200,7 +200,7 @@ describe('Connector-Brücke (stdio und SSE)', () => {
     await b.c.close()
   })
 
-  it('SSE: Leitstand verbindet sich mit Kopfzeile und reicht die Werkzeuge durch; Prüfen klappt auch', async () => {
+  it('SSE: Leitstand connects with a header and passes the tools through; checking works too', async () => {
     const { c } = await connect(threadB, sseId)
     expect((await c.listTools()).tools.map((x) => x.name)).toEqual(['echo'])
     expect(text(await c.callTool({ name: 'echo', arguments: { text: 'hallo' } }))).toBe('sse:hallo')

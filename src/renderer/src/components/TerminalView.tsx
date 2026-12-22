@@ -6,7 +6,7 @@ import { friendlyError, invoke, isMissingHandler, onPtyData } from '../lib/api'
 import { Empty } from './ui'
 import { useIsDark } from '../lib/theme'
 
-// Helles Thema passend zum Design
+// Light theme matching the design
 const THEME = {
   background: '#F5F5F6',
   foreground: '#111113',
@@ -54,14 +54,14 @@ const THEME_DARK = {
   brightWhite: '#EDEDEF'
 }
 
-/** Echtes Terminal im Arbeitsordner des Threads (pty.* + onPty). */
+/** Real terminal in the thread's working folder (pty.* + onPty). */
 export function TerminalView({ threadId }: { threadId: string }) {
   const host = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<{ text: string; missing: boolean } | null>(null)
   const [exited, setExited] = useState(false)
   const termRef = useRef<Terminal | null>(null)
   const dark = useIsDark()
-  // Theme-Wechsel bei offenem Terminal sofort übernehmen
+  // Apply a theme change immediately while the terminal is open
   useEffect(() => {
     if (termRef.current) termRef.current.options.theme = dark ? THEME_DARK : THEME
   }, [dark])
@@ -88,14 +88,14 @@ export function TerminalView({ threadId }: { threadId: string }) {
         fit.fit()
         if (ptyId) void invoke('pty.resize', ptyId, term.cols, term.rows).catch(() => {})
       } catch {
-        /* Container noch ohne Größe */
+        /* Container has no size yet */
       }
     }
-    // JetBrains Mono lädt erst bei Bedarf: danach Zellbreite neu messen, sonst bleiben die Abstände der Ersatzschrift
+    // JetBrains Mono only loads on demand: measure the cell width again afterwards, otherwise the fallback font's spacing remains
     void document.fonts.load('13px "JetBrains Mono Variable"').then(() => {
       if (disposed) return
       const family = term.options.fontFamily
-      term.options.fontFamily = 'monospace' // xterm misst nur bei geändertem Wert neu
+      term.options.fontFamily = 'monospace' // xterm only re-measures when the value changes
       term.options.fontFamily = family
       safeFit()
     }).catch(() => {})

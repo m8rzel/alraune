@@ -7,14 +7,14 @@ const view = (boards: DesignBoard[], over: Partial<DesignView> & { mode?: Design
   return { artifactId: 'a', title: 'T', version: 1, current: true, manifest: { format: 'leitstand-design', version: 1, title: 'T', mode, boards, notes }, ...rest }
 }
 
-describe('designOpensAsPage: Seite oder Leinwand je nach Dokumenttyp', () => {
-  it('einfache HTML-Seite (Entwurf) öffnet als Seite', () => {
+describe('designOpensAsPage: page or canvas depending on document type', () => {
+  it('simple HTML page (draft) opens as a page', () => {
     expect(designOpensAsPage(view([board({ id: 'seite', fill: true })], { draft: true }))).toBe(true)
   })
-  it('Design aus genau einer fensterfüllenden Seite öffnet als Seite', () => {
+  it('design of exactly one window-filling page opens as a page', () => {
     expect(designOpensAsPage(view([board({ fill: true })]))).toBe(true)
   })
-  it('Boards mit fester Größe, mehrere Boards, Folien und Whiteboards bleiben auf der Leinwand', () => {
+  it('boards with fixed size, multiple boards, slides and whiteboards stay on the canvas', () => {
     expect(designOpensAsPage(view([board()]))).toBe(false)
     expect(designOpensAsPage(view([board({ fill: true }), board({ id: 'b2', fill: true })]))).toBe(false)
     expect(designOpensAsPage(view([board({ fill: true })], { mode: 'slides' }))).toBe(false)

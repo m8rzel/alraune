@@ -1,20 +1,20 @@
-// Auswahl im Board über ein Neuladen hinweg (z. B. nach dem Zusammenführen mit einer gleichzeitigen Änderung).
-// Grundlage ist die Ebenen-Liste aus dem Board (Vorordnung mit Tiefe). Gemerkt wird je gewähltem Element die Kennung
-// (data-ls-id), der Pfad dorthin (Position unter Geschwistern samt Tag) und Tag/Text. Gespeicherte Kennungen sind stabil;
-// erst im Editor vergebene (auto, noch nicht gespeichert oder von einem Skript erzeugt) werden beim Neuladen der Reihe
-// nach neu vergeben und können dann ein anderes Element meinen – für sie zählen nur Pfad und Text.
+// Selection in the board across a reload (e.g. after merging with a concurrent change).
+// Based on the layer list from the board (pre-order with depth). For each selected element we remember the id
+// (data-ls-id), the path to it (position among siblings including tag) and tag/text. Saved ids are stable;
+// ids assigned only in the editor (auto, not yet saved or created by a script) are reassigned in order on reload
+// and may then refer to a different element – for them only path and text count.
 
 export interface BoardNode {
   id: string
   tag: string
   depth: number
-  /** Sichtbarer Text (nur Blätter) */
+  /** Visible text (leaves only) */
   text?: string
-  /** Kennung erst im Editor vergeben (nicht aus dem gespeicherten Quelltext) */
+  /** Id assigned only in the editor (not from the saved source) */
   auto?: boolean
 }
 
-/** Ein Schritt im Pfad: n-tes Kind (in der Ebenen-Liste) mit diesem Tag */
+/** One step in the path: n-th child (in the layer list) with this tag */
 export interface PathStep {
   index: number
   tag: string
@@ -22,7 +22,7 @@ export interface PathStep {
 
 export interface SavedTarget {
   id: string
-  /** Kennung stammt aus dem gespeicherten Quelltext */
+  /** Id comes from the saved source */
   stable: boolean
   path: PathStep[]
   tag: string
@@ -30,14 +30,14 @@ export interface SavedTarget {
   text: string
 }
 
-/** Gemerkte Auswahl: erstes Element ist das Hauptelement, weitere stammen aus der Mehrfachauswahl */
+/** Remembered selection: the first element is the main element, further ones come from the multi-selection */
 export interface SavedSelection {
   targets: SavedTarget[]
-  /** Stabile Kennungen vor dem Neuladen: ein Element, das es schon gab, ist nie der Ersatz für ein verschwundenes */
+  /** Stable ids before the reload: an element that already existed is never the replacement for one that disappeared */
   known: string[]
 }
 
-/** Pfad (Position unter Geschwistern samt Tag) zu einem Element der Ebenen-Liste; null = nicht in der Liste */
+/** Path (position among siblings including tag) to an element of the layer list; null = not in the list */
 export function pathOf(tree: BoardNode[], id: string): PathStep[] | null {
   const stack: PathStep[] = []
   const counts: number[] = []
@@ -51,7 +51,7 @@ export function pathOf(tree: BoardNode[], id: string): PathStep[] | null {
   return null
 }
 
-/** Element zu einem Pfad; nur, wenn an jeder Stelle auch das Tag passt */
+/** Element for a path; only if the tag also matches at every step */
 export function nodeAt(tree: BoardNode[], path: PathStep[]): BoardNode | null {
   if (!path.length) return null
   let start = 0
@@ -71,7 +71,7 @@ export function nodeAt(tree: BoardNode[], path: PathStep[]): BoardNode | null {
     }
     if (hit < 0 || tree[hit].tag !== step.tag) return null
     if (depth === path.length - 1) return tree[hit]
-    // Kinder: die folgenden Einträge mit größerer Tiefe
+    // Children: the following entries with greater depth
     start = hit + 1
     end = start
     while (end < tree.length && tree[end].depth > depth) end++
@@ -79,7 +79,7 @@ export function nodeAt(tree: BoardNode[], path: PathStep[]): BoardNode | null {
   return null
 }
 
-/** Auswahl vor dem Neuladen merken; 'body' (die Seite) wird nur über die Kennung gemerkt */
+/** Remember the selection before the reload; 'body' (the page) is only remembered via its id */
 export function captureSelection(tree: BoardNode[], selected: string | null, multi: string[]): SavedSelection | null {
   const ids = multi.length > 1 ? multi : selected ? [selected] : []
   const targets: SavedTarget[] = []
@@ -92,13 +92,13 @@ export function captureSelection(tree: BoardNode[], selected: string | null, mul
 }
 
 /**
- * Gemerkte Auswahl im neuen Stand wiederfinden: stabile Kennung, sonst Pfad, sonst eindeutig gleicher Text (gleiches
- * Tag, gleiche Tiefe). Was es nicht mehr gibt, fällt weg; die Reihenfolge (Hauptelement zuerst) bleibt.
+ * Find the remembered selection again in the new state: stable id, otherwise path, otherwise uniquely identical text (same
+ * tag, same depth). Whatever no longer exists is dropped; the order (main element first) stays.
  */
 export function resolveSelection(tree: BoardNode[], saved: SavedSelection | null): string[] {
   if (!saved) return []
   const known = new Set(saved.known)
-  // Ersatz nur aus Elementen, die vorher keine stabile Kennung hatten (gelöscht → kein Geschwister rückt nach)
+  // Replacement only from elements that had no stable id before (deleted → no sibling moves up)
   const free = (n: BoardNode | null | undefined): n is BoardNode => !!n && !known.has(n.id)
   const out: string[] = []
   for (const t of saved.targets) {

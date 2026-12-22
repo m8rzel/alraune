@@ -1,8 +1,8 @@
-// Sehr großes Projekt teilen (nur mit ALRAUNE_TEST_LARGE=1, nicht im normalen Lauf): 300 Fäden, 20 000 Nachrichten,
-// drei Anhänge zu je 29 MB (früher knapp unter der damaligen Grenze der App; Dateien deutlich über 100 MB prüft
-// tests/attachments-large-e2e.test.ts) über einen echten Server-Prozess (SQLite; mit ALRAUNE_TEST_PG
-// Postgres; mit ALRAUNE_TEST_MINIO die Dateien in MinIO). Misst Zeit und Speicher, prüft Fortschritt und Vollständigkeit.
-// Messwerte: ALRAUNE_TEST_LARGE_OUT (JSON-Datei), sonst nur im Log.
+// Sharing a very large project (only with ALRAUNE_TEST_LARGE=1, not in the normal run): 300 threads, 20 000 messages,
+// three attachments of 29 MB each (formerly just below the app's limit at the time; files well above 100 MB are tested in
+// tests/attachments-large-e2e.test.ts) via a real server process (SQLite; with ALRAUNE_TEST_PG
+// Postgres; with ALRAUNE_TEST_MINIO the files in MinIO). Measures time and memory, checks progress and completeness.
+// Measurements: ALRAUNE_TEST_LARGE_OUT (JSON file), otherwise only in the log.
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -19,12 +19,12 @@ const MINIO = process.env.ALRAUNE_TEST_MINIO || ''
 const THREADS = 300
 const MESSAGES = 20_000
 const FILES = 3
-/** Größe je Anhang (unverändert gegenüber den früheren Messungen, damit die Zahlen vergleichbar bleiben) */
+/** Size per attachment (unchanged from the earlier measurements, so the numbers stay comparable) */
 const FILE_BYTES = 29 * 1024 * 1024
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex')
 const mb = (n: number): number => Math.round((n / 1024 / 1024) * 10) / 10
 
-/** Speicherspitze dieses Prozesses (RSS) während fn läuft */
+/** Memory peak of this process (RSS) while fn runs */
 async function measure<T>(fn: () => Promise<T>): Promise<{ result: T; ms: number; rssPeakMb: number; heapPeakMb: number }> {
   let rss = process.memoryUsage().rss
   let heap = process.memoryUsage().heapUsed
@@ -44,9 +44,9 @@ async function measure<T>(fn: () => Promise<T>): Promise<{ result: T; ms: number
 
 const DBS: ('sqlite' | 'postgres')[] = PG_URL ? ['sqlite', 'postgres'] : ['sqlite']
 
-describe.skipIf(!LARGE || !existsSync(SERVER)).each(DBS)('Sehr großes Projekt teilen (%s)', (db) => {
+describe.skipIf(!LARGE || !existsSync(SERVER)).each(DBS)('sharing a very large project (%s)', (db) => {
   const root = tempRoot()
-  // Bucket legt der Aufrufer an (ALRAUNE_TEST_MINIO_BUCKET)
+  // The caller creates the bucket (ALRAUNE_TEST_MINIO_BUCKET)
   const bucket = process.env.ALRAUNE_TEST_MINIO_BUCKET || 'alraune-test'
   const server = new TestServer(
     root,
@@ -64,14 +64,14 @@ describe.skipIf(!LARGE || !existsSync(SERVER)).each(DBS)('Sehr großes Projekt t
   })
   afterAll(async () => {
     await server.stop()
-    // große Testdaten (Anhänge, Datenbanken) nicht liegen lassen
+    // do not leave large test data (attachments, databases) lying around
     rmSync(root, { recursive: true, force: true })
   })
 
-  it(`${THREADS} Fäden, ${MESSAGES} Nachrichten, ${FILES} Anhänge zu ${mb(FILE_BYTES)} MB`, { timeout: 30 * 60_000 }, async () => {
+  it(`${THREADS} threads, ${MESSAGES} messages, ${FILES} attachments of ${mb(FILE_BYTES)} MB`, { timeout: 30 * 60_000 }, async () => {
     const A = makeDevice(root, 'gross-alice')
     const B = makeDevice(root, 'gross-bob')
-    // Fortschritt beim Abgleich der Datensätze (gedrosselt, über der Schwelle): Meldungen mitschreiben
+    // Progress while syncing the records (throttled, above the threshold): record the messages
     const progA: { at: number; items: SyncProgress[] }[] = []
     const progB: { at: number; items: SyncProgress[] }[] = []
     const a = engineFor(A, undefined, { emitProgress: (items) => void progA.push({ at: Date.now(), items }) })
@@ -83,7 +83,7 @@ describe.skipIf(!LARGE || !existsSync(SERVER)).each(DBS)('Sehr großes Projekt t
     a.stop()
     b.stop()
 
-    // Projekt anlegen: 300 Fäden, zusammen 20 000 Nachrichten (unterschiedlich lang), dazu drei große Anhänge
+    // Create project: 300 threads, together 20 000 messages (of varying length), plus three large attachments
     const p = A.repo.createProject({ name: 'Großes Projekt', path: join(root, 'gross') })
     const per = Math.floor(MESSAGES / THREADS)
     let made = 0
@@ -106,7 +106,7 @@ describe.skipIf(!LARGE || !existsSync(SERVER)).each(DBS)('Sehr großes Projekt t
     expect(made).toBe(MESSAGES)
     const total = MESSAGES + FILES
 
-    // Alice schaltet den Abgleich ein (erstes Hochladen von allem) und beobachtet dabei die Übertragungen
+    // Alice switches on sync (first upload of everything) and watches the transfers meanwhile
     const progress: string[] = []
     const watch = setInterval(() => {
       for (const x of a.transfers().filter((y) => y.state === 'running')) progress.push(`${x.name}:${Math.round((x.done / x.size) * 100)}`)
@@ -117,11 +117,11 @@ describe.skipIf(!LARGE || !existsSync(SERVER)).each(DBS)('Sehr großes Projekt t
     }).finally(() => clearInterval(watch))
     expect(a.status().error).toBeNull()
     expect(A.repo.db.prepare("SELECT COUNT(*) AS n FROM sync_files WHERE direction = 'up' AND state = 'done'").get()).toEqual({ n: FILES })
-    // Fortschritt war sichtbar (laufende Übertragung mit wachsendem Anteil)
+    // Progress was visible (running transfer with a growing share)
     expect(new Set(progress).size).toBeGreaterThan(2)
     const entries = await server.logCount()
 
-    // Teilen mit Bob; Bob holt alles
+    // Share with Bob; Bob fetches everything
     expect((await sa.add(p.id, 'bob@example.invalid', 'editor')).scope).toBe('shared')
     await sa.maintain(true)
     const share = await measure(async () => {
@@ -144,16 +144,16 @@ describe.skipIf(!LARGE || !existsSync(SERVER)).each(DBS)('Sehr großes Projekt t
       expect(local).toHaveLength(1)
       expect(sha(readFileSync(local[0].path))).toBe(sha(files[i]))
     }
-    // Inhalt bei Bob: geteilte Fassung (Text gleich, Autor gestempelt)
+    // Content at Bob: shared version (text equal, author stamped)
     const plain = (d: typeof A): string[] => (d.repo.db.prepare("SELECT id || char(9) || content AS x FROM messages WHERE project_id = ? AND content NOT LIKE 'Großer Anhang%' ORDER BY id").all(p.id) as { x: string }[]).map((r) => r.x)
     expect(plain(B)).toEqual(plain(A))
 
-    // Zweiter Abgleich ohne Änderungen: schnell, nichts geht doppelt hinaus
+    // Second sync without changes: fast, nothing goes out twice
     const beforeIdle = await server.logCount()
     const idle = await measure(() => a.syncNow())
     expect(await server.logCount()).toBe(beforeIdle)
-    // Fortschritt der Datensätze: bei Alice (Hochladen) und Bob (Empfang) sichtbar, Anzahl steigt bis zur Gesamtzahl,
-    // höchstens vier Meldungen je Sekunde (zwei Meldungen nie näher als 250 ms)
+    // Progress of the records: visible at Alice (upload) and Bob (receive), count rises up to the total,
+    // at most four messages per second (two messages never closer than 250 ms)
     const recordProgress = (list: typeof progA, dir: 'up' | 'down') => {
       const seen = list.flatMap((x) => x.items.filter((i) => i.direction === dir))
       for (let i = 1; i < list.length; i++) expect(list[i].at - list[i - 1].at).toBeGreaterThanOrEqual(240)

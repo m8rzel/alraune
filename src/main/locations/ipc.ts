@@ -1,4 +1,4 @@
-// IPC und Hintergrunddienste für Arbeitsorte. Wird in src/main/index.ts aufgerufen.
+// IPC and background services for locations. Called in src/main/index.ts.
 import { emitUi } from '../bus'
 import { handle } from '../ipc/handle'
 import { getRepo } from '../context'
@@ -6,7 +6,7 @@ import { dockerStatus, listContainers, listImages, loginMountCandidates, pullIma
 import { checkLocation, createContainerFor, ensureFolder, lastCheck, listSshHosts, setProjectLocation } from './service'
 import { t } from '@shared/i18n'
 
-/** Von der App angelegt, sein Projekt ist gelöscht und kein anderes Projekt nutzt ihn als Arbeitsort. */
+/** Created by the app, its project is deleted and no other project uses it as a location. */
 function isOrphan(name: string, leitstandProject: string | null): boolean {
   if (!leitstandProject) return false
   const repo = getRepo()
@@ -26,7 +26,7 @@ export function registerLocationsIpc(): void {
   handle('locations.loginMounts', async () => loginMountCandidates())
   handle('locations.dockerStart', (container) => startContainer(container))
   handle('locations.dockerRemove', async (container) => {
-    // Nur verwaiste: ein Container, den noch ein Projekt nutzt, bleibt – auch wenn die Oberfläche anderes meint
+    // Only orphaned ones: a container still used by a project stays – even if the UI thinks otherwise
     const c = (await listContainers()).find((x) => x.name === container)
     if (!c || !isOrphan(c.name, c.leitstandProject)) throw new Error(t('This container is still needed or does not belong to the app – it stays'))
     await removeContainer(container)

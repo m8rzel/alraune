@@ -1,8 +1,8 @@
-// Speicher-Schnittstelle für „Nur Speicher“: ein Ort, an dem die eigenen Geräte verschlüsselte Dateien ablegen und
-// lesen – ohne Server. Ziele: lokaler Ordner (damit auch iCloud Drive, Dropbox, Netzlaufwerke) und S3-kompatibler
-// Bucket (s3.ts). Schreiben ist immer atomar: Ordner über Temp-Datei + rename, S3 über ein einzelnes PUT.
-// Schlüssel (Pfade) sind relativ, getrennt durch „/“; kein „.“/„..“, keine Steuerzeichen oder „\“ (kein Ausbruch).
-// Leerzeichen und Klammern sind erlaubt – nur damit Konfliktkopien („… (1).seg“) aufgeräumt werden können.
+// Storage interface for "Storage only": a place where one's own devices store and read encrypted files
+// – without a server. Targets: local folder (thus also iCloud Drive, Dropbox, network drives) and S3-compatible
+// bucket (s3.ts). Writing is always atomic: folder via temp file + rename, S3 via a single PUT.
+// Keys (paths) are relative, separated by "/"; no "."/"..", no control characters or "\" (no escape).
+// Spaces and parentheses are allowed – only so that conflict copies ("… (1).seg") can be cleaned up.
 import { randomBytes } from 'node:crypto'
 import { mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -10,39 +10,39 @@ import { checkTestDiskFull } from '../disk'
 import { t } from '@shared/i18n'
 
 export interface StoreEntry {
-  /** Datei- oder Ordnername (Ordner enden auf „/“) */
+  /** File or folder name (folders end with "/") */
   name: string
-  /** Noch nicht heruntergeladen (iCloud-Platzhalter „.<name>.icloud“) – später erneut versuchen */
+  /** Not downloaded yet (iCloud placeholder ".<name>.icloud") – retry later */
   pending: boolean
 }
 
 export interface StoreBackend {
   readonly kind: 'folder' | 's3'
-  /** Einträge direkt unter `dir` (leer, wenn es den Ordner nicht gibt) */
+  /** Entries directly under `dir` (empty if the folder does not exist) */
   list(dir: string): Promise<StoreEntry[]>
-  /** Inhalt oder null (fehlt, noch nicht heruntergeladen, gerade nicht lesbar) */
+  /** Content or null (missing, not downloaded yet, currently not readable) */
   get(key: string): Promise<Uint8Array | null>
-  /** Atomar schreiben: Leser sehen entweder den alten oder den ganzen neuen Inhalt */
+  /** Write atomically: readers see either the old or the whole new content */
   put(key: string, data: Uint8Array): Promise<void>
   delete(key: string): Promise<void>
-  /** Alles unter `dir` löschen */
+  /** Delete everything under `dir` */
   deleteTree(dir: string): Promise<void>
 }
 
 // eslint-disable-next-line no-control-regex
 const SEGMENT_RE = /^[^/\\\x00-\x1f]{1,200}$/
 
-/** Nur saubere relative Schlüssel: kein Ausbruch aus dem Speicher-Ordner */
+/** Only clean relative keys: no escape from the storage folder */
 export function checkKey(key: string, allowEmpty = false): void {
   if (allowEmpty && key === '') return
   const parts = key.replace(/\/$/, '').split('/')
   if (!parts.length || parts.some((p) => !SEGMENT_RE.test(p) || p === '.' || p === '..')) throw new Error(t('Invalid storage path'))
 }
 
-/** Fehler, nach denen eine Datei als „noch nicht da“ gilt (Cloud-Ordner lädt nach, Netzlaufwerk hakt) */
+/** Errors after which a file counts as "not there yet" (cloud folder is downloading, network drive is stuck) */
 const NOT_YET = new Set(['ENOENT', 'EAGAIN', 'ETIMEDOUT', 'EIO', 'EDEADLK', 'ECANCELED', 'EBUSY', 'ENOTCONN', 'EHOSTDOWN'])
 
-/** iCloud legt für nicht geladene Dateien „.<name>.icloud“ an */
+/** iCloud creates ".<name>.icloud" for files not downloaded */
 const ICLOUD_RE = /^\.(.+)\.icloud$/
 
 export function folderBackend(root: string): StoreBackend {
@@ -67,7 +67,7 @@ export function folderBackend(root: string): StoreBackend {
           out.push({ name: ic[1], pending: true })
           continue
         }
-        // Temp-Dateien (eigenes Schreiben, andere Werkzeuge) und Systemdateien (.DS_Store) gehören nicht dazu
+        // Temp files (own writes, other tools) and system files (.DS_Store) do not belong to it
         if (d.name.startsWith('.')) continue
         out.push({ name: d.isDirectory() ? `${d.name}/` : d.name, pending: false })
       }
@@ -96,7 +96,7 @@ export function folderBackend(root: string): StoreBackend {
         }
         await rename(tmp, target)
       } catch (e) {
-        // Platte voll o. Ä.: keine halbe Temp-Datei im (geteilten) Ordner zurücklassen
+        // Disk full or similar: do not leave a half temp file behind in the (shared) folder
         await rm(tmp, { force: true })
         throw e
       }

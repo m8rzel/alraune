@@ -1,15 +1,15 @@
-// Peer-Server für den Gerätewechsel (node:http). Gebunden nur an die eigene Tailscale-IPv4
-// (in Tests 127.0.0.1), nie an 0.0.0.0. Jede Anfrage wird per Verifier geprüft (Standard:
-// `tailscale whois` → gleicher Login wie dieses Gerät).
+// Peer server for the device handoff (node:http). Bound only to our own Tailscale IPv4
+// (127.0.0.1 in tests), never to 0.0.0.0. Every request is checked by the verifier (default:
+// `tailscale whois` → same login as this device).
 //
-// Endpunkte (alle unter /leitstand):
+// Endpoints (all under /leitstand):
 //   GET  /hello                         → { app, version, protocol, deviceName }
-//   GET  /handoff/lock?projectId=       → Sperr-Info des Projekts auf diesem Gerät
-//   POST /handoff/offer                 → { transferId, data, manifest } → fehlende Inhalte (sha256, offset)
-//   PUT  /handoff/blob?projectId&sha256&offset   (Header x-chunk-sha256) → Teil einer großen Datei
-//   POST /handoff/blobs?projectId       → mehrere kleine Dateien in einem Rutsch
-//   POST /handoff/commit                → { projectId, transferId } → einspielen, Threads fortsetzen
-//   POST /handoff/request-return        → { projectId } → dieses Gerät schickt das Projekt zurück
+//   GET  /handoff/lock?projectId=       → lock info of the project on this device
+//   POST /handoff/offer                 → { transferId, data, manifest } → missing contents (sha256, offset)
+//   PUT  /handoff/blob?projectId&sha256&offset   (header x-chunk-sha256) → part of a large file
+//   POST /handoff/blobs?projectId       → several small files in one go
+//   POST /handoff/commit                → { projectId, transferId } → apply, resume threads
+//   POST /handoff/request-return        → { projectId } → this device sends the project back
 import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -34,13 +34,13 @@ export interface PeerServerOptions {
   deviceName: string
   verifier: PeerVerifier
   excludeDirs?: string[]
-  /** Nach erfolgreichem Import: Threads fortsetzen, Oberfläche informieren. */
+  /** After a successful import: resume threads, inform the UI. */
   onImported?: (r: ImportResult, from: PeerIdentity, sourceDevice: string) => Promise<void> | void
-  /** Gegenstelle möchte ein Projekt zurück, das hier aktiv ist. */
-  /** threadIds nur bei Chats ohne Projekt: genau diese zurückschicken. */
+  /** The peer wants a project back that is active here. */
+  /** threadIds only for chats without a project: send back exactly these. */
   onReturnRequested?: (projectId: string, from: PeerIdentity, threadIds?: string[]) => Promise<void> | void
   onProgress?: (projectId: string, phase: 'transferring' | 'importing' | 'resuming' | 'done' | 'failed', percent: number, detail?: string) => void
-  /** Fernsteuerung für die iPhone-App unter /leitstand/remote/… (remote.ts). Ohne: 404. */
+  /** Remote control for the iPhone app under /leitstand/remote/… (remote.ts). Without it: 404. */
   remote?: RemoteBridge
 }
 
@@ -70,7 +70,7 @@ class HttpError extends Error {
 }
 
 const JSON_LIMIT = 512 * 1024 * 1024
-/** Aufrufe der iPhone-App sind klein (Texte, IDs). */
+/** Calls from the iPhone app are small (texts, IDs). */
 const REMOTE_JSON_LIMIT = 256 * 1024
 const SHA_RE = /^[0-9a-f]{64}$/
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/
@@ -87,7 +87,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     if (!ID_RE.test(projectId)) throw new HttpError(400, t('Invalid project ID'))
     const o = offers.get(projectId)
     if (o) return o
-    // Nach Neustart: gespeichertes Angebot laden (Wiederaufnahme)
+    // After a restart: load the stored offer (resumption)
     const file = join(stagingDir(projectId), 'offer.json')
     if (!existsSync(file)) throw new HttpError(404, t('No offer for this project'))
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Omit<Offer, 'sizeBySha'>
@@ -121,7 +121,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       const manifest = body.manifest
       if (!data || !Array.isArray(manifest) || !body.transferId || !ID_RE.test(data.projectId)) throw new HttpError(400, t('Offer incomplete'))
       if (busy.has(data.projectId)) throw new HttpError(409, t('An import is running for this project right now'))
-      // Ablehnungen auch hier melden: nach einer eigenen Rückhol-Anfrage wartet die Oberfläche sonst ewig
+      // Report rejections here too: after our own return request the UI would otherwise wait forever
       const refuse = (err: HttpError): never => {
         opts.onProgress?.(data.projectId, 'failed', 0, err.message)
         throw err
@@ -139,7 +139,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
           t('{product} on {device} is older than on {source} and can’t store everything ({gaps}). Please update {product} here first.', { product: PRODUCT_NAME, device: opts.deviceName, source: data.sourceDevice, gaps: `${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}` }),
           { schemaGaps: gaps }
         ))
-      // Gleiches Projekt schon angeboten (Abbruch/Wiederaufnahme): Zielpfade beibehalten.
+      // Same project already offered (abort/resumption): keep the target paths.
       let previous: Offer | null = null
       try {
         previous = getOffer(data.projectId)
@@ -147,7 +147,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
         previous = null
       }
       const fresh = planImport(data, target, opts.repo)
-      // Chats ohne Projekt: nur dieselbe Auswahl darf den alten Plan erben (Schlüssel claude-N, att-N … zählen je Auswahl)
+      // Chats without a project: only the same selection may inherit the old plan (keys claude-N, att-N … count per selection)
       const sameScope = JSON.stringify([...(previous?.data.threadScope ?? [])].sort()) === JSON.stringify([...(data.threadScope ?? [])].sort())
       const plan = previous && sameScope && previous.data.source.projectPath === data.source.projectPath ? previous.plan : fresh
       mkdirSync(blobDir(data.projectId), { recursive: true })
@@ -270,11 +270,11 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
   const server: Server = createServer((req, res) => {
     void (async () => {
       try {
-        // Artefakt-Vorschau der iPhone-App: die WebView setzt keinen Header, dafür gilt ein kurzlebiges Token (remote.ts)
+        // Artifact preview of the iPhone app: the WebView sets no header, a short-lived token applies instead (remote.ts)
         const preview = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(ARTIFACT_PREVIEW_PREFIX)
-        // Live-Bild des Simulators: ebenso eine WebView, mit Einmal-Token
+        // Live image of the simulator: likewise a WebView, with a one-time token
         const picture = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(SIM_STREAM_PREFIX)
-        // Browser-Anfragen (CSRF aus einer Webseite im Tailnet) abweisen
+        // Reject browser requests (CSRF from a web page in the tailnet)
         if (!preview && !picture && (req.headers.origin || req.headers['x-leitstand'] !== '1')) throw new HttpError(403, t('Not allowed'))
         const who = await opts.verifier(req.socket.remoteAddress ?? '')
         if (!who) throw new HttpError(403, t('The other device doesn’t belong to your Tailscale account'))
@@ -314,10 +314,10 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
   }
 }
 
-/** Ziel lehnt ab, wenn es das Projekt selbst ungesperrt aktiv hat und sein Stand neuer ist. */
+/** The target refuses if it has the project actively unlocked itself and its state is newer. */
 export function checkConflict(repo: Repo, data: BundleData): void {
   if (data.threadScope) {
-    // Chats ohne Projekt: je Chat prüfen; einer, der hier aktiv und neuer ist (oder inzwischen in einem Projekt), gewinnt
+    // Chats without a project: check per chat; one that is active here and newer (or meanwhile in a project) wins
     for (const row of data.tables.threads ?? []) {
       const local = repo.getThread(String(row.id))
       if (!local) continue

@@ -1,4 +1,4 @@
-// Reine Helfer für Teilen, Links, Abo und Organisation (ohne React, getestet in tests/share-model.test.ts).
+// Pure helpers for sharing, links, billing and organization (without React, tested in tests/share-model.test.ts).
 import type { LinkImportResult, LinkTargetOption, LocalFilesInfo, OrgRole, PlanLimits, ShareLink, ShareRole, ShareWaiting, Tier } from '@shared/api/share'
 import { translatedLabels } from '../../lib/format'
 import { localeTag, t, tn } from '@shared/i18n'
@@ -27,28 +27,28 @@ export const ROLE_HINTS: Record<ShareRole, string> = translatedLabels({
   owner: 'Created the project.'
 })
 
-/** Rollen, die man beim Teilen vergeben kann (Eigentümer wird man nicht per Auswahl) */
+/** Roles that can be assigned when sharing (nobody becomes owner via the selection) */
 export const ASSIGNABLE_ROLES: ShareRole[] = ['viewer', 'guest', 'commenter', 'editor', 'admin']
 
-/** Darf Personen und Links verwalten */
+/** May manage people and links */
 export function canManage(role: ShareRole): boolean {
   return role === 'admin' || role === 'owner'
 }
 
-/** Richtlinie „Artefakt-Connectors“: was sie ist und was nicht (Regel für die Apps, keine Sperre) */
+/** Policy "Artifact connectors": what it is and what it isn't (a rule for the apps, not a lock) */
 export const ARTIFACT_POLICY_HINT =
   'Whether live pages in the organization’s projects may read data from the members’ connectors or change something there. This is a rule the app follows – not a technical lock: a modified app does not stop at it.'
 
-/** Richtlinie „Erlaubte Harnesses“: was sie ist und was nicht (Regel für die Apps, keine Sperre) */
+/** Policy "Allowed harnesses": what it is and what it isn't (a rule for the apps, not a lock) */
 export const HARNESS_POLICY_HINT =
   'Off: the members’ apps start the organization’s projects only with the checked harnesses. This is a rule the app follows – not a technical lock: a modified app does not stop at it.'
 
-/** Lese-Links anlegen und verwalten bietet die App nur, wer Personen verwaltet (der Server lässt Bearbeiter zu, Gäste nie) */
+/** The app offers creating and managing read links only to those who manage people (the server allows editors, guests never) */
 export function canCreateLinks(role: ShareRole): boolean {
   return role !== 'guest' && canManage(role)
 }
 
-/** Rolle einer anderen Person ändern bzw. sie entfernen: nur mit Verwaltungsrecht, nie sich selbst, nie den Eigentümer */
+/** Change another person's role or remove them: only with management rights, never yourself, never the owner */
 export function canEditMember(myRole: ShareRole, member: { role: ShareRole; self: boolean }): boolean {
   return canManage(myRole) && !member.self && member.role !== 'owner'
 }
@@ -87,7 +87,7 @@ export function expiryDays(choice: ExpiryChoice): number | null {
 
 const dateFmt = (iso: string) => new Date(iso).toLocaleDateString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric' })
 
-/** „Läuft am … ab“ / „Abgelaufen“ / „Ohne Ablauf“ */
+/** "Expires on …" / "Expired" / "No expiry" */
 export function expiryText(expiresAt: string | null, now: Date = new Date()): string {
   if (!expiresAt) return t('No expiry')
   if (new Date(expiresAt).getTime() <= now.getTime()) return t('Expired')
@@ -98,7 +98,7 @@ export function dateText(iso: string): string {
   return dateFmt(iso)
 }
 
-/** Was ein Link zeigt: ganzes Projekt oder nur ein Thread als Kopie */
+/** What a link shows: whole project or only one thread as a copy */
 export function linkScopeText(l: Pick<ShareLink, 'threadId' | 'threadTitle'> & Partial<Pick<ShareLink, 'target'>>): string {
   const tg = l.target
   if (tg && tg.kind !== 'thread') {
@@ -110,14 +110,14 @@ export function linkScopeText(l: Pick<ShareLink, 'threadId' | 'threadTitle'> & P
   return l.threadTitle ? t('Only thread “{title}”', { title: l.threadTitle }) : t('Only a thread (since deleted)')
 }
 
-/** Gehört ein Link zu diesem Stück (Link-Dialog im Kopf)? Ein Artefakt kann auch als „design“ verlinkt sein (Teilen-Dialog) */
+/** Does a link belong to this piece (link dialog in the header)? An artifact can also be linked as "design" (share dialog) */
 export function linkIsFor(l: Pick<ShareLink, 'target'>, target: { kind: LinkTargetOption['kind']; id: string }): boolean {
   const tg = l.target
   if (!tg || tg.id !== target.id) return false
   return target.kind === 'doc' ? tg.kind === 'doc' : tg.kind === 'artifact' || tg.kind === 'design'
 }
 
-/** Auswahl „Inhalt des Links“: Wert 'project' oder '<art>:<id>' */
+/** Selection "Link content": value 'project' or '<art>:<id>' */
 export type LinkTargetValue = 'project' | `${LinkTargetOption['kind']}:${string}`
 const TARGET_KIND_LABEL: Record<LinkTargetOption['kind'], string> = translatedLabels({ thread: 'Thread', doc: 'Doc', design: 'Design', artifact: 'Artifact' })
 
@@ -128,14 +128,14 @@ export function linkTargetSelectOptions(options: LinkTargetOption[]): { value: L
   ]
 }
 
-/** Wert der Auswahl → Ziel für share.linkCreate (null = ganzes Projekt) */
+/** Value of the selection → target for share.linkCreate (null = whole project) */
 export function linkTargetOf(v: LinkTargetValue): { kind: LinkTargetOption['kind']; id: string } | null {
   if (v === 'project') return null
   const i = v.indexOf(':')
   return { kind: v.slice(0, i) as LinkTargetOption['kind'], id: v.slice(i + 1) }
 }
 
-/** „ – mit 2 Threads, einem Doc und einem Design“ für die Meldung nach „Aus Link übernehmen“ */
+/** " – with 2 threads, one doc and one design" for the message after "Import from link" */
 export function importedParts(r: Pick<Extract<LinkImportResult, { status: 'imported' }>, 'threads' | 'docs' | 'designs'>): string {
   const n = (k: number, one: string, many: string): string | null => (k === 0 ? null : k === 1 ? t(one) : t(many, { count: k }))
   const parts = [n(r.threads, 'one thread', '{count} threads'), n(r.docs ?? 0, 'one doc', '{count} docs'), n(r.designs ?? 0, 'one design', '{count} designs')].filter((x): x is string => x !== null)
@@ -143,22 +143,22 @@ export function importedParts(r: Pick<Extract<LinkImportResult, { status: 'impor
   return t(' – with {parts}', { parts: listText(parts) })
 }
 
-// ---- Wartet auf Freigabe ----
+// ---- Waiting for release ----
 
-/** Zustand beim Empfänger, solange der Schlüssel fehlt */
+/** State at the recipient while the key is missing */
 export function waitingText(w: ShareWaiting): string {
   if (w.reason === 'code') return w.by ? t('Waiting for {who} to confirm your safety code', { who: w.by }) : t('Waiting for someone with admin rights to confirm your safety code')
   return w.by ? t('Waiting for a device of {who} to come online', { who: w.by }) : t('Waiting for the new key')
 }
 
-// ---- Dateien auf diesem Rechner ----
+// ---- Files on this computer ----
 
-/** Was beim Teilen mit Personen wegfällt (siehe sharedContent in @shared/attachments); Logins/Schlüssel gehen nie in Nachrichten */
+/** What is dropped when sharing with people (see sharedContent in @shared/attachments); logins/keys never go into messages */
 export const SHARED_OMITTED = 'What is not shared: where files are on your computer (from usual paths only the file name remains) and command lines that were run.'
 
 /**
- * Hinweis vor dem Teilen: Dateien gehen nicht mit, nur Text. null = es gibt keine.
- * 'share' (Personen): der Text der Nachricht nennt die Datei noch; 'link': Lese-Links lassen auch die Dateinamen weg.
+ * Notice before sharing: files are not included, only text. null = there are none.
+ * 'share' (people): the message text still names the file; 'link': read links also omit the file names.
  */
 export function localFilesText(info: LocalFilesInfo | null | undefined, via: 'share' | 'link' = 'share'): string | null {
   const n = (info?.attachments ?? 0) + (info?.resultFiles ?? 0)
@@ -170,18 +170,18 @@ export function localFilesText(info: LocalFilesInfo | null | undefined, via: 'sh
   return n === 1 ? t('One file on your computer stays here, only the text is shared.') : t('{count} files on your computer stay here, only the text is shared.', { count: n })
 }
 
-// ---- Sicherheitscode ----
+// ---- Safety code ----
 
-/** 30 Ziffern in Gruppen à 5 (unabhängig davon, wie der Hauptprozess trennt) */
+/** 30 digits in groups of 5 (regardless of how the main process separates them) */
 export function safetyGroups(code: string): string[] {
   const digits = code.replace(/\D/g, '')
   if (!digits) return []
   return digits.match(/.{1,5}/g) ?? []
 }
 
-// ---- Abo ----
+// ---- Billing ----
 
-/** Füllstand in Prozent (0–100); null = ohne Grenze */
+/** Fill level in percent (0–100); null = no limit */
 export function usagePercent(used: number, limit: number | null): number | null {
   if (limit === null) return null
   if (limit <= 0) return used > 0 ? 100 : 0
@@ -189,8 +189,8 @@ export function usagePercent(used: number, limit: number | null): number | null 
 }
 
 /**
- * Speicher beim Server, aufgeteilt für die Abo-Seite: Anteile von Log (Projekte, Nachrichten, Docs) und Dateien an der
- * Grenze in Prozent. Liefert der Server keine Aufteilung (ältere Fassung), ist split null und es gibt nur die Summe.
+ * Storage on the server, split for the billing page: shares of log (projects, messages, docs) and files of the
+ * limit in percent. If the server provides no split (older version), split is null and there is only the total.
  */
 export function storageSplit(
   usage: { storageBytes: number; storageLogBytes?: number; storageFileBytes?: number },
@@ -201,20 +201,20 @@ export function storageSplit(
   if (typeof usage.storageLogBytes !== 'number' || typeof usage.storageFileBytes !== 'number') return { total, percent, split: null }
   const logBytes = Math.max(0, usage.storageLogBytes)
   const fileBytes = Math.max(0, usage.storageFileBytes)
-  // Ohne Grenze: Verhältnis der beiden Teile zueinander (Balken ganz gefüllt); mit Grenze: Anteil an der Grenze, gekappt
+  // Without a limit: ratio of the two parts to each other (bar completely filled); with a limit: share of the limit, capped
   const base = limit === null ? logBytes + fileBytes : limit
   const share = (n: number) => (base <= 0 ? 0 : Math.min(100, (n / base) * 100))
   const logPercent = share(logBytes)
   return { total, percent, split: { logBytes, fileBytes, logPercent, filePercent: Math.min(100 - logPercent, share(fileBytes)) } }
 }
 
-/** Farbstufe für einen Füllstand */
+/** Color level for a fill level */
 export function usageTone(pct: number | null): 'ok' | 'warn' | 'full' {
   if (pct === null || pct < 80) return 'ok'
   return pct >= 100 ? 'full' : 'warn'
 }
 
-/** Wie der Server rechnet (1 GB = 1024³ Byte, plans.ts) – sonst stünde bei „1 GB“ Free „1,1 GB“ */
+/** As the server calculates (1 GB = 1024³ bytes, plans.ts) – otherwise Free's "1 GB" would show as "1.1 GB" */
 export function formatBytes(n: number): string {
   const units = [t('bytes'), 'KB', 'MB', 'GB', 'TB']
   let v = n
@@ -228,8 +228,8 @@ export function formatBytes(n: number): string {
 }
 
 /**
- * Preis aus der Stufenliste: ganze Währungseinheiten (8 = 8 €), wie der Server sie in plans.ts führt.
- * null = auf Anfrage.
+ * Price from the plan list: whole currency units (8 = €8), as the server keeps them in plans.ts.
+ * null = on request.
  */
 export function formatPrice(amount: number | null, currency: string): string {
   if (amount === null) return t('On request')
@@ -237,7 +237,7 @@ export function formatPrice(amount: number | null, currency: string): string {
   return amount.toLocaleString(localeTag(), { style: 'currency', currency: currency.toUpperCase() || 'EUR', minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 })
 }
 
-/** Vorschau beim Ändern der Plätze: „3 Plätze × 10 € = 30 € / Monat“; null ohne festen Preis */
+/** Preview when changing seats: "3 seats × €10 = €30 / month"; null without a fixed price */
 export function seatsPriceText(pricePerSeat: number | null, currency: string, seats: number, interval: 'month' | 'year' | null): string | null {
   if (pricePerSeat === null || pricePerSeat === 0 || seats < 1) return null
   const vars = { price: formatPrice(pricePerSeat, currency), total: formatPrice(pricePerSeat * seats, currency) }
@@ -248,7 +248,7 @@ export function seatsPriceText(pricePerSeat: number | null, currency: string, se
 
 export const TIER_ORDER: Tier[] = ['free', 'pro', 'team', 'enterprise']
 
-/** Grenzen einer Stufe als kurze Zeilen für den Stufen-Vergleich */
+/** Limits of a plan as short lines for the plan comparison */
 export function limitLines(l: PlanLimits): string[] {
   return [
     l.devices === null ? t('Unlimited devices') : tn(l.devices, '{count} device', '{count} devices'),
@@ -270,36 +270,36 @@ export const BILLING_STATUS_LABELS: Record<'active' | 'trialing' | 'past_due' | 
   'billing'
 )
 
-// ---- Fehler ----
+// ---- Errors ----
 
-/** Fehlertexte, die auf eine höhere Stufe verweisen („… Upgrade …“) */
+/** Error texts that point to a higher plan ("… upgrade …") */
 export function isUpgradeError(message: string): boolean {
-  // „weitere Plätze buchst du unter Abo“ / „add more seats under Billing“ führt ebenso zur Abo-Seite
-  // (ältere Server schreiben Deutsch, neuere Englisch; die App übersetzt je nach Sprache)
+  // „weitere Plätze buchst du unter Abo“ / "add more seats under Billing" also leads to the billing page
+  // (older servers write German, newer ones English; the app translates depending on the language)
   return /upgrade|unter Abo\b|under Billing\b/i.test(message)
 }
 
-// ---- Projekt in eine Organisation verschieben ----
+// ---- Move project into an organization ----
 
-/** Ziel der Verschiebung: Organisation (optional Team) oder zurück in den privaten Bereich */
+/** Target of the move: organization (optionally team) or back to the private space */
 export interface MoveTarget {
   orgId: string | null
   teamId: string | null
 }
 
-/** Wert der Auswahl „Ziel“ für den privaten Bereich (Organisationen haben eigene Kennungen, nie dieses Wort) */
+/** Value of the "Target" selection for the private space (organizations have their own IDs, never this word) */
 export const PRIVATE_TARGET = 'private'
 
 export type MoveAvailability = 'ok' | 'notManager' | 'noOrgs' | 'notOrgAdmin'
 
-/** Organisationen, in die man Projekte verschieben darf (Eigentümer oder Verwaltende) */
+/** Organizations into which one may move projects (owner or admin) */
 export function adminOrgs<T extends { role: OrgRole }>(orgs: T[]): T[] {
   return orgs.filter((o) => isOrgAdmin(o.role))
 }
 
 /**
- * Darf man das Projekt verschieben? Verschieben braucht Verwaltungsrecht am Projekt und – wohin auch immer –
- * eine Organisation, in der man verwaltet. Liegt es schon in einer Organisation, geht zurück in privat auch ohne weitere.
+ * May one move the project? Moving needs management rights on the project and – wherever to –
+ * an organization in which one is an admin. If it's already in an organization, back to private works without another one.
  */
 export function moveAvailability(myRole: ShareRole, scope: 'local' | 'private' | 'shared' | 'org', orgs: { role: OrgRole }[]): MoveAvailability {
   if (!canManage(myRole)) return 'notManager'
@@ -308,7 +308,7 @@ export function moveAvailability(myRole: ShareRole, scope: 'local' | 'private' |
   return adminOrgs(orgs).length > 0 ? 'ok' : 'notOrgAdmin'
 }
 
-/** Hinweis bei 'notOrgAdmin': nennt die Organisationen und wer die Rolle ändern kann */
+/** Hint for 'notOrgAdmin': names the organizations and who can change the role */
 export function notOrgAdminText(orgs: { name: string; locked?: boolean }[]): string {
   const names = orgs.filter((o) => !o.locked && o.name).map((o) => quoted(o.name))
   if (names.length === 0) return t('Only owners and admins can put projects into an organization.')
@@ -323,8 +323,8 @@ export function sameTarget(a: MoveTarget, b: MoveTarget): boolean {
 }
 
 /**
- * Kopf des Teilen-Dialogs: Ist das Projekt geteilt, und mit wem? Steht ganz oben, damit der Stand ohne Lesen der Abschnitte klar ist.
- * others: Personen außer dir mit Einzelfreigabe; audience: Mitglieder von Organisation oder Team, dich eingerechnet (null = noch nicht geladen).
+ * Header of the share dialog: is the project shared, and with whom? At the very top so the status is clear without reading the sections.
+ * others: people other than you with individual access; audience: members of the organization or team, including you (null = not loaded yet).
  */
 export function shareStatus(
   scope: 'local' | 'private' | 'shared' | 'org',
@@ -333,7 +333,7 @@ export function shareStatus(
   if (scope === 'org') {
     const org = p.orgName ? t('organization “{name}”', { name: p.orgName }) : t('an organization')
     const where = p.teamName ? t('team “{team}” in {org}', { team: p.teamName, org }) : org
-    // audience zählt dich mit: ohne weitere Mitglieder sieht niemand sonst das Projekt
+    // audience counts you: without further members nobody else sees the project
     const n = p.audience == null ? null : Math.max(0, p.audience - 1)
     if (n === 0) return { shared: false, title: t('Not shared with anyone yet'), detail: t('The project is in {where}, but nobody else is there yet.', { where }) }
     const detail =
@@ -351,18 +351,18 @@ export function shareStatus(
   return { shared: false, title: t('Not shared'), detail: t('Only you see the project, on your devices.') }
 }
 
-/** Team, in dem das Projekt innerhalb seiner Organisation liegt (null = ganze Organisation oder nicht geladen) */
+/** Team the project is in within its organization (null = whole organization or not loaded) */
 export function projectTeam<T extends { id: string }>(org: { projects: { id: string; teamId: string | null }[]; teams: T[] } | null | undefined, projectId: string): T | null {
   const teamId = org?.projects.find((p) => p.id === projectId)?.teamId ?? null
   return org?.teams.find((t) => t.id === teamId) ?? null
 }
 
-/** Wie viele Menschen außer dir sehen das Projekt – ohne den Notfall-Zugang der Organisation (Pseudo-Konto org-recovery:…) */
+/** How many people besides you see the project – without the organization's emergency access (pseudo account org-recovery:…) */
 export function otherPeopleCount(list: { account: string }[], me: string | null | undefined): number {
   return list.filter((m) => m.account !== me && !m.account.startsWith('org-recovery:')).length
 }
 
-/** Wo liegt das Projekt gerade – in Worten */
+/** Where the project currently is – in words */
 export function locationText(scope: 'local' | 'private' | 'shared' | 'org', orgName?: string | null, teamName?: string | null): string {
   if (scope === 'local') return t('Only on this device')
   if (scope === 'private') return t('Private – only your devices')
@@ -372,8 +372,8 @@ export function locationText(scope: 'local' | 'private' | 'shared' | 'org', orgN
 }
 
 /**
- * Wer hat nach dem Verschieben Zugriff, wer verliert ihn?
- * currentOthers: E-Mails der anderen Personen, die jetzt Zugriff haben; targetMembers: Mitglieder des Ziels (ohne Bedeutung bei privat).
+ * Who has access after the move, who loses it?
+ * currentOthers: emails of the other people who have access now; targetMembers: members of the target (irrelevant for private).
  */
 export function moveConsequences(
   target: MoveTarget,
@@ -391,7 +391,7 @@ export function moveConsequences(
   return { access, losing }
 }
 
-/** Fehler beim Verschieben in Klartext (der Server antwortet technisch) */
+/** Move error in plain language (the server answers technically) */
 export function moveErrorText(message: string): string {
   if (/älteren Schlüsseln|Schlüsselwechsel|older keys|key rotation/i.test(message))
     return t('After a key change (for example because someone was removed) this project can no longer be moved. It stays where it is.')
@@ -404,29 +404,29 @@ export function moveErrorText(message: string): string {
   return message
 }
 
-/** Hinweis, wenn die Richtlinie „Teilen nach außen“ das Herausnehmen aus der Organisation sperrt (wie der Server prüft) */
+/** Hint when the policy "Sharing outside" blocks taking the project out of the organization (as the server checks) */
 export const LEAVE_ORG_BLOCKED = 'The organization does not allow this (policy “Sharing outside” is off).'
 
-/** Gesperrt: Projekt liegt in einer Organisation, das Ziel ist eine andere oder privat, und Teilen nach außen ist aus */
+/** Locked: the project is in an organization, the target is another one or private, and sharing outside is off */
 export function leavingOrgBlocked(currentOrgId: string | null, targetOrgId: string | null, allowExternalSharing: boolean | undefined): boolean {
   return currentOrgId !== null && targetOrgId !== currentOrgId && allowExternalSharing === false
 }
 
-// ---- Wer Zugriff hat: einzelne Personen, ganze Organisation oder ein Team ----
+// ---- Who has access: individual people, whole organization or a team ----
 
-/** Organisation als Ziel im Abschnitt „Wer Zugriff hat“ (teams null = Details noch nicht geladen) */
+/** Organization as a target in the "Who has access" section (teams null = details not loaded yet) */
 export interface AccessOrg {
   id: string
   name: string
   memberCount: number
   teams: { id: string; name: string; memberCount: number }[] | null
-  /** false: man ist dort nicht Eigentümer oder Verwaltende – die Organisation ist kein wählbares Ziel */
+  /** false: one is not owner or admin there – the organization is not a selectable target */
   manage?: boolean
 }
 
 export const NOT_ORG_ADMIN_TARGET = 'Only owners and admins of the organization can change this.'
 
-/** Wert der Auswahl „Wer Zugriff hat“: privat, ganze Organisation oder Team einer Organisation */
+/** Value of the "Who has access" selection: private, whole organization or a team of an organization */
 export function accessValue(t: MoveTarget): string {
   if (t.orgId === null) return PRIVATE_TARGET
   return t.teamId ? `team:${encodeURIComponent(t.orgId)}:${encodeURIComponent(t.teamId)}` : `org:${encodeURIComponent(t.orgId)}`
@@ -443,10 +443,10 @@ export function accessTarget(value: string): MoveTarget | null {
 const people = (n: number) => tn(n, '{count} person', '{count} people')
 
 /**
- * Auswahl „Wer Zugriff hat“: zuerst „Nur eingeladene Personen“, dann je Organisation „Alle in …“ und ihre Teams.
- * blocked: Grund, warum ein Ziel gesperrt ist (Richtlinie der Organisation), sonst undefined.
- * current: Wert des aktuellen Orts – bleibt immer wählbar. Liegt das Projekt in einer Organisation ohne Verwaltungsrecht
- * (manage false), ist außer dem aktuellen Ort nichts wählbar; Organisationen ohne Verwaltungsrecht sind nie Ziel.
+ * Selection "Who has access": first "Only invited people", then per organization "Everyone in …" and its teams.
+ * blocked: reason why a target is locked (organization policy), otherwise undefined.
+ * current: value of the current location – always stays selectable. If the project is in an organization without management
+ * rights (manage false), nothing but the current location is selectable; organizations without management rights are never a target.
  */
 export function accessOptions(
   orgs: AccessOrg[],

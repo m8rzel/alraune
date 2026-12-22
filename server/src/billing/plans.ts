@@ -1,5 +1,5 @@
-// Stufen, Preise und Grenzen des gehosteten Dienstes. Sie stehen in der Server-Konfiguration (TIERS_JSON),
-// nie im Code der App. Ohne TIERS_JSON gilt ein Standard für die Entwicklung.
+// Tiers, prices and limits of the hosted service. They live in the server configuration (TIERS_JSON),
+// never in the app's code. Without TIERS_JSON a default for development applies.
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Tier, TierLimits } from '@alraune/protocol'
@@ -11,14 +11,14 @@ export type ProviderName = 'mock' | 'stripe' | 'none'
 export interface Plan {
   tier: Tier
   name: string
-  /** Preis in ganzen Einheiten der Währung (8 = 8 €); null = auf Anfrage */
+  /** Price in whole units of the currency (8 = €8); null = on request */
   priceMonthly: number | null
   priceYearly: number | null
   currency: string
-  /** Preis gilt je Person (team) */
+  /** Price applies per person (team) */
   perSeat: boolean
   limits: TierLimits
-  /** Stripe-Preis-IDs (price_…), nur für BILLING_PROVIDER=stripe */
+  /** Stripe price IDs (price_…), only for BILLING_PROVIDER=stripe */
   stripePriceMonthly: string | null
   stripePriceYearly: string | null
 }
@@ -28,19 +28,19 @@ export type ProrationBehavior = 'always_invoice' | 'create_prorations' | 'none'
 export interface BillingConfig {
   provider: ProviderName
   plans: Plan[]
-  /** Rabatt bei jährlicher Zahlung in Prozent (BILLING_YEARLY_DISCOUNT_PERCENT, Standard 2 Monate gratis ≈ 16,67) */
+  /** Discount for yearly payment in percent (BILLING_YEARLY_DISCOUNT_PERCENT, default 2 months free ≈ 16.67) */
   yearlyDiscountPercent: number
-  /** Schonfrist nach fehlgeschlagener Zahlung in Tagen (BILLING_GRACE_DAYS, Standard 7); danach gilt free */
+  /** Grace period after a failed payment in days (BILLING_GRACE_DAYS, default 7); afterwards free applies */
   graceDays: number
-  /** Sitz-Änderungen: sofort anteilig abrechnen (always_invoice), mit der nächsten Rechnung (create_prorations) oder gar nicht */
+  /** Seat changes: bill prorated immediately (always_invoice), with the next invoice (create_prorations) or not at all */
   proration: ProrationBehavior
-  /** HMAC-Schlüssel der Attrappe (BILLING_MOCK_SECRET); ohne Angabe zufällig je Start */
+  /** HMAC key of the mock (BILLING_MOCK_SECRET); random per start if not specified */
   mockSecret: string
   stripeSecretKey: string | null
   stripeWebhookSecret: string | null
-  /** EU-Umsatzsteuer über Stripe Tax (STRIPE_AUTOMATIC_TAX=true): automatic_tax + Adresse/USt-IdNr. im Checkout */
+  /** EU VAT via Stripe Tax (STRIPE_AUTOMATIC_TAX=true): automatic_tax + address/VAT ID in checkout */
   stripeAutomaticTax: boolean
-  /** öffentliche Adresse des Servers für Rücksprung-/Checkout-Links; null = aus der Anfrage ableiten */
+  /** public address of the server for return/checkout links; null = derive from the request */
   publicUrl: string | null
 }
 
@@ -56,10 +56,10 @@ const plan = (p: Omit<Plan, 'stripePriceMonthly' | 'stripePriceYearly' | 'perSea
   ...p,
 })
 
-/** 2 Monate gratis bei jährlicher Zahlung */
+/** 2 months free with yearly payment */
 export const DEFAULT_YEARLY_DISCOUNT_PERCENT = (2 / 12) * 100
 
-/** Jahrespreis aus Monatspreis und Rabatt, auf Cent gerundet */
+/** Yearly price from monthly price and discount, rounded to cents */
 export function yearlyPrice(monthly: number, discountPercent: number): number {
   return Math.round(monthly * 12 * (1 - discountPercent / 100) * 100) / 100
 }
@@ -79,7 +79,7 @@ const basePlans = (discount: number): Plan[] => [
   plan({ tier: 'enterprise', name: 'Enterprise', priceMonthly: null, priceYearly: null, currency: 'EUR', limits: { ...UNLIMITED } }),
 ]
 
-/** Standard für die Entwicklung (Free, Pro 6 €/Monat, Team 10 €/Platz/Monat, jährlich 2 Monate gratis); im Betrieb per TIERS_JSON ersetzen */
+/** Default for development (Free, Pro €6/month, Team €10/seat/month, yearly 2 months free); replace via TIERS_JSON in production */
 export const DEFAULT_PLANS: Plan[] = basePlans(DEFAULT_YEARLY_DISCOUNT_PERCENT)
 
 const nullableCount = (v: unknown, where: string): number | null => {
@@ -98,8 +98,8 @@ const optString = (v: unknown, where: string): string | null => {
   return v
 }
 
-/** TIERS_JSON: Liste von { tier, name, priceMonthly, priceYearly?, currency, perSeat?, limits, stripePriceMonthly?, stripePriceYearly? }.
- *  Fehlt priceYearly (nicht null!), wird er aus priceMonthly und dem Jahresrabatt berechnet; null = auf Anfrage. */
+/** TIERS_JSON: list of { tier, name, priceMonthly, priceYearly?, currency, perSeat?, limits, stripePriceMonthly?, stripePriceYearly? }.
+ *  If priceYearly is missing (not null!), it is computed from priceMonthly and the yearly discount; null = on request. */
 export function parsePlans(raw: string | undefined, discountPercent = DEFAULT_YEARLY_DISCOUNT_PERCENT): Plan[] {
   if (!raw || !raw.trim()) return basePlans(discountPercent)
   let data: unknown
@@ -136,7 +136,7 @@ export function parsePlans(raw: string | undefined, discountPercent = DEFAULT_YE
         links: nullableCount(l.links, `[${i}].limits.links`),
         orgs: l.orgs,
         seats: nullableCount(l.seats, `[${i}].limits.seats`),
-        // optional: fehlt = keine Grenze der Stufe (nur BLOB_MAX_BYTES, falls gesetzt)
+        // optional: missing = no tier limit (only BLOB_MAX_BYTES, if set)
         fileBytes: l.fileBytes === undefined ? null : nullableCount(l.fileBytes, `[${i}].limits.fileBytes`),
       },
       stripePriceMonthly: optString(o.stripePriceMonthly, `[${i}].stripePriceMonthly`),
@@ -157,7 +157,7 @@ export function loadBillingConfig(env: NodeJS.ProcessEnv, opts: { production: bo
   const rawProvider = (env.BILLING_PROVIDER || (opts.production ? 'none' : 'mock')).toLowerCase()
   if (rawProvider !== 'mock' && rawProvider !== 'stripe' && rawProvider !== 'none')
     throw new Error(`BILLING_PROVIDER must be mock, stripe or none, not "${rawProvider}"`)
-  // Die Attrappe schaltet Stufen ohne Zahlung frei – in Produktion nur mit ausdrücklichem Notausgang (z. B. Staging)
+  // The mock unlocks tiers without payment – in production only with an explicit escape hatch (e.g. staging)
   if (rawProvider === 'mock' && opts.production && !truthy(env.BILLING_MOCK_UNSAFE))
     throw new Error('BILLING_PROVIDER=mock unlocks tiers without payment and is blocked with NODE_ENV=production (staging: BILLING_MOCK_UNSAFE=true)')
   const publicUrl = env.PUBLIC_URL?.trim() || null
@@ -172,7 +172,7 @@ export function loadBillingConfig(env: NodeJS.ProcessEnv, opts: { production: bo
   const proration = (env.BILLING_PRORATION || 'always_invoice').toLowerCase()
   if (proration !== 'always_invoice' && proration !== 'create_prorations' && proration !== 'none')
     throw new Error('BILLING_PRORATION must be always_invoice, create_prorations or none')
-  // Stufen aus TIERS_JSON oder aus einer Datei (TIERS_FILE, z. B. als Docker-Secret/Volume eingehängt)
+  // Tiers from TIERS_JSON or from a file (TIERS_FILE, e.g. mounted as a Docker secret/volume)
   let tiersRaw = env.TIERS_JSON
   if (!tiersRaw?.trim() && env.TIERS_FILE?.trim()) {
     const read = opts.readFile ?? ((p: string) => readFileSync(p, 'utf8'))
@@ -183,7 +183,7 @@ export function loadBillingConfig(env: NodeJS.ProcessEnv, opts: { production: bo
     }
   }
   const stripeSecretKey = env.STRIPE_SECRET_KEY || null
-  // Schutz gegen versehentlich echte Abbuchungen: Live-Schlüssel nur mit ausdrücklicher Freigabe
+  // Protection against accidental real charges: live keys only with explicit approval
   if (stripeSecretKey && !stripeSecretKey.startsWith('sk_test_') && !stripeSecretKey.startsWith('rk_test_') && !truthy(env.STRIPE_LIVE))
     throw new Error('STRIPE_SECRET_KEY is not a test key (sk_test_…) – live mode only with STRIPE_LIVE=true')
   return {

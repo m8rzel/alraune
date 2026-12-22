@@ -1,5 +1,5 @@
-// Bausteine für die Teilen- und Organisations-Tests: Personen mit echter Identität, Bereiche mit echtem Schlüssel,
-// signierte Freigaben wie in der App.
+// Building blocks for the sharing and organization tests: people with a real identity, spaces with a real key,
+// signed grants as in the app.
 import { randomBytes } from 'node:crypto'
 import {
   b64,
@@ -33,7 +33,7 @@ export const requester =
   (s, method, url, payload) =>
     h().app.inject({ method, url, payload, headers: s ? bearer(s) : {} })
 
-/** angemeldet und mit hinterlegter Identität */
+/** signed in and with a stored identity */
 export async function person(h: Harness, email: string): Promise<Person> {
   const s = await login(h, email)
   const id = await deriveIdentity(randomBytes(32))
@@ -43,7 +43,7 @@ export async function person(h: Harness, email: string): Promise<Person> {
   return { s, id, pub }
 }
 
-/** Freigabe von `by` an ein Konto (mit dessen öffentlicher Identität) */
+/** Grant from `by` to an account (with its public identity) */
 export async function grantFor(
   by: Identity,
   space: string,
@@ -58,7 +58,7 @@ export async function grantFor(
 
 export const target = (p: Person): { account: string; boxPublic: string } => ({ account: p.s.accountId, boxPublic: p.pub.boxPublic })
 
-/** geteilter Bereich mit einem Objekt; Schlüssel und Objekt-ID zurück */
+/** shared space with one object; returns key and object ID */
 export async function sharedSpace(req: Req, owner: Person): Promise<{ space: string; object: string; key: Uint8Array }> {
   const space = rid()
   const object = rid()

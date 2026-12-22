@@ -1,5 +1,5 @@
-// Ablauf eines Gerätewechsels auf der Quelle – ohne Electron und ohne globalen Kontext, damit testbar.
-// anhalten → packen → übertragen → Ziel spielt ein und setzt fort → Quelle sperrt.
+// Flow of a device handoff on the source – without Electron and without global context, so it is testable.
+// pause → pack → transfer → target applies and resumes → source locks.
 import type { HandoffStatus } from '@shared/ipc'
 import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
@@ -33,7 +33,7 @@ export interface HandoffDeps {
 
 export interface HandoffTarget {
   baseUrl: string
-  /** Gerätename für die Sperre ("läuft jetzt auf Mac mini"). */
+  /** Device name for the lock ("now running on Mac mini"). */
   name: string
 }
 
@@ -44,8 +44,8 @@ export interface HandoffOutcome {
 }
 
 /**
- * opts.threadIds: nur bei „Ohne Projekt“ (projectId = INBOX_PROJECT_ID) – diese Chats ziehen um und werden hier
- * einzeln gesperrt; alle anderen Chats ohne Projekt laufen hier normal weiter.
+ * opts.threadIds: only for "Ohne Projekt" (projectId = INBOX_PROJECT_ID) – these chats move and are locked
+ * individually here; all other chats without a project keep running here normally.
  */
 export async function performHandoff(deps: HandoffDeps, projectId: string, target: HandoffTarget, opts: { threadIds?: string[] } = {}): Promise<HandoffOutcome> {
   const { repo } = deps
@@ -63,7 +63,7 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
     if (th.lockedByDevice) throw new Error(t('“{title}” is running on {device} right now. Bring it back first', { title: th.title, device: th.lockedByDevice }))
   }
 
-  // Vorab: Kann das Ziel diesen Stand vollständig speichern? Ältere Versionen ließen neue Tabellen still fallen.
+  // Up front: can the target store this state completely? Older versions silently dropped new tables.
   const hello = await fetchHello(target.baseUrl, { signal: deps.signal, timeoutMs: 10_000 }).catch((e: unknown) => {
     throw explainNetworkError(e, target.name)
   })
@@ -74,7 +74,7 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
       t('{device} has an older version of {product}. Update it there and the handoff will work. Nothing changes here. (Protocol there v{remote}, needed v{needed})', { device: target.name, product: PRODUCT_NAME, remote: remoteProtocol || '?', needed })
     )
 
-  // Vorab: Hat das Ziel das Projekt aktiv und neuer? (Das Ziel prüft beim Angebot noch einmal; Chats ohne Projekt je Thread.)
+  // Up front: does the target have the project active and newer? (The target checks again on the offer; chats without a project per thread.)
   if (!scope) {
     const remote = await fetchLock(target.baseUrl, projectId, { signal: deps.signal, timeoutMs: 10_000 }).catch((e: unknown) => {
       throw explainNetworkError(e, target.name)
@@ -123,14 +123,14 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
     return { transfer, commit, pausedThreadIds: paused }
   } catch (raw) {
     const err = explainNetworkError(raw, target.name)
-    // Fehlgeschlagen: hier weiterarbeiten, angehaltene Threads wieder anwerfen
+    // Failed: keep working here, restart paused threads
     for (const id of paused) await deps.threads.resume(id, t('Device handoff failed, continuing here')).catch(() => undefined)
     status('failed', 0, err.message)
     throw err
   }
 }
 
-/** „fetch failed“ (undici) in einen verständlichen Satz übersetzen; andere Fehler unverändert. */
+/** Translate "fetch failed" (undici) into an understandable sentence; other errors unchanged. */
 export function explainNetworkError(raw: unknown, targetName: string): Error {
   const err = raw instanceof Error ? raw : new Error(String(raw))
   if (err.name === 'TimeoutError') return new Error(t('{device} stopped responding (timeout). Everything keeps running here; a new attempt resumes the transfer.', { device: targetName }))

@@ -1,6 +1,6 @@
-// Ergebnis-Dateien im Chat: Kacheln unter einer Antwort (Bilder mit Vorschau, PDF erste Seite, Text-Anfang, sonst Symbol
-// und Größe), Galerie zum Durchblättern, „Dateien dieses Chats“ und Dateimarken im Antworttext. Die Dateien bleiben, wo
-// sie sind; fehlt eine (gelöscht, anderes Gerät), erscheint die Kachel ruhig ausgegraut.
+// Result files in the chat: tiles below a reply (images with preview, PDF first page, start of text, otherwise icon
+// and size), gallery for browsing, "Files of this chat" and file chips in the reply text. The files stay where
+// they are; if one is missing (deleted, another device), the tile appears quietly grayed out.
 import { Box, ChevronLeft, ChevronRight, ExternalLink, File, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, FolderDown, FolderInput, FolderOpen } from 'lucide-react'
 import { t, tn } from '@shared/i18n'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -13,7 +13,7 @@ import { Select } from './controls'
 import { Modal, Spinner } from './ui'
 import { Markdown } from './Markdown'
 
-/** Ab so vielen Dateien bündelt die Antwort („+ N weitere“) */
+/** From this many files on the reply bundles them ("+ N more") */
 const BUNDLE_AT = 6
 
 const nameOf = (p: string) => p.split('/').pop() || p
@@ -30,7 +30,7 @@ const KIND_ICON: Record<ResultFileKind, typeof File> = {
   other: File
 }
 
-/** Vorschaubild vom Hauptprozess – für Bilder, PDFs, Videos, 3D und Office; je Pfad und Größe einmal geladen */
+/** Thumbnail from the main process – for images, PDFs, videos, 3D and Office; loaded once per path and size */
 const thumbCache = new Map<string, Promise<string | null>>()
 const THUMB_KINDS = new Set<ResultFileKind>(['image', 'pdf', 'video', 'model', 'office'])
 
@@ -42,7 +42,7 @@ function useThumb(path: string, kind: ResultFileKind, exists: boolean, mtime: nu
       return
     }
     let live = true
-    // Änderungszeit im Schlüssel: ein neu gerendertes Bild bekommt eine neue Vorschau; Fehlschläge werden nicht gemerkt
+    // Modification time in the key: a re-rendered image gets a new preview; failures are not remembered
     const key = `${path}|${mtime}|${size}`
     if (!thumbCache.has(key)) {
       if (thumbCache.size > 300) thumbCache.clear()
@@ -92,10 +92,10 @@ function FileTile({ f, info, root, missingNote, onOpen }: { f: ResultFile; info?
   const head = useTextHead(f.path, exists && f.kind === 'text')
   const Icon = KIND_ICON[f.kind]
   const name = nameOf(f.path)
-  // SSH-Ergebnisse: Host dazu (die Datei bleibt dort, die Vorschau kommt über ssh)
+  // SSH results: add the host (the file stays there, the preview comes via ssh)
   const sub = exists ? formatSize(info?.size ?? f.size) + (info?.remote ? t(' · on {host}', { host: info.remote }) : '') : missingNote
   const title = displayPath(f.path, root)
-  // Bilder: große Vorschau ohne Rahmentext
+  // Images: large preview without frame text
   if (f.kind === 'image' && exists && thumb !== null)
     return (
       <button type="button" onClick={onOpen} title={title} aria-label={t('View {name}', { name })} className="group/rf relative h-[132px] w-[176px] flex-none overflow-hidden rounded-[12px] border border-line bg-raised2 hover:border-line3">
@@ -127,7 +127,7 @@ function FileTile({ f, info, root, missingNote, onOpen }: { f: ResultFile; info?
   )
 }
 
-/** Kacheln einer Antwort; ab BUNDLE_AT Dateien gebündelt */
+/** Tiles of a reply; bundled from BUNDLE_AT files on */
 export function ResultFilesBlock({ files, root, device, note }: { files: ResultFile[]; root: string | null; device?: string; note?: string }) {
   const paths = useMemo(() => files.map((f) => f.path), [files])
   const infos = useApi('files.info', paths.length ? [paths, root] : null)
@@ -158,7 +158,7 @@ export function ResultFilesBlock({ files, root, device, note }: { files: ResultF
 }
 
 let deviceName: string | null = null
-/** Name dieses Geräts (für „Liegt auf …“); einmal geladen */
+/** Name of this device (for "Located on …"); loaded once */
 function localDevice(): string | null {
   if (deviceName === null) {
     deviceName = ''
@@ -170,13 +170,13 @@ function localDevice(): string | null {
 }
 void localDevice()
 
-/** Galerie: große Vorschau, Pfeiltasten blättern, Öffnen / Im Finder zeigen */
+/** Gallery: large preview, arrow keys browse, Open / Show in Finder */
 function FileGallery({ files, root, infos, missingNote, start, onClose }: { files: ResultFile[]; root: string | null; infos?: ResultFileInfo[]; missingNote: string; start: number; onClose: () => void }) {
   const [i, setI] = useState(start)
   const f = files[i]
   const info = infos?.find((x) => x.path === f.path)
   const exists = info?.exists ?? true
-  // Große Dateien auf einem SSH-Ziel kommen erst auf Klick; danach neue Vorschau (Zähler im Schlüssel)
+  // Large files on an SSH target only come on click; then a new preview (counter in the key)
   const [fetched, setFetched] = useState<Record<string, 'loading' | 'done' | 'failed'>>({})
   const state = fetched[f.path]
   const [progress, setProgress] = useState<Record<string, number>>({})
@@ -194,7 +194,7 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
     if (!ok) toast.error(info?.remote ? t('{name} couldn’t be fetched from {host}', { name: nameOf(f.path), host: info.remote }) : t('{name} couldn’t be fetched from the target', { name: nameOf(f.path) }))
     return ok
   }
-  // Öffnen und Zeigen holen eine entfernte Datei erst sichtbar her (mit Fortschritt), statt still zu warten
+  // Open and Show fetch a remote file visibly first (with progress) instead of waiting silently
   const afterFetch = (run: (p: string) => Promise<void>) => async () => {
     if (info?.remote && !info.cached && state !== 'done' && !(await fetchRemote())) return
     await run(f.path)
@@ -244,7 +244,7 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
         </div>
       }
     >
-      {/* Modal ohne feste Höhe: höchstens 76vh, davon gehen Kopf und Fuß (zusammen gut 140 px) ab */}
+      {/* Modal without a fixed height: at most 76vh, minus header and footer (together a good 140 px) */}
       <div className="flex h-[min(62vh,calc(76vh-150px))] min-h-[180px] items-center justify-center overflow-auto rounded-lg bg-raised2">
         {!exists ? (
           <div className="flex flex-col items-center gap-2 text-[13px] text-muted">
@@ -289,7 +289,7 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
   )
 }
 
-/** „Dateien dieses Chats“: alle Ergebnisse, Sichern in einen Ordner, Übernahme ins Projekt */
+/** "Files of this chat": all results, save to a folder, take over into the project */
 export function ChatFilesDialog({ threadId, projects, onClose }: { threadId: string; projects?: { id: string; name: string }[]; onClose: () => void }) {
   const list = useApi('files.ofThread', [threadId])
   const inText = useApi('files.inText', [threadId])
@@ -348,7 +348,7 @@ export function ChatFilesDialog({ threadId, projects, onClose }: { threadId: str
 }
 
 // ---------------------------------------------------------------------------------------------
-// Dateimarken im Antworttext: `renders/a.png` oder /pfad/zu/datei.pdf wird klickbar, wenn der Chat die Datei kennt
+// File chips in the reply text: `renders/a.png` or /path/to/file.pdf becomes clickable if the chat knows the file
 
 interface FileMarks {
   resolve: (raw: string) => ResultFile | null
@@ -380,7 +380,7 @@ export function FileMarksProvider({ files, root, children }: { files: ResultFile
   )
 }
 
-/** Inline-Code bzw. Link als Dateimarke, wenn der Chat die Datei kennt – sonst wie gehabt (fallback) */
+/** Inline code or link as a file chip if the chat knows the file – otherwise as before (fallback) */
 export function FileMark({ raw, children, fallback }: { raw: string; children: ReactNode; fallback: ReactNode }) {
   const ctx = useContext(FileMarksContext)
   const f = ctx?.resolve(raw)

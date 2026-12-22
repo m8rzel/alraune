@@ -1,5 +1,5 @@
-// Startet Hintergrunddienste (MCP-Server, Mitteilungen, Geräteerkennung …).
-// Jedes Modul trägt hier seinen Start ein. Fehler eines Dienstes dürfen die App nicht blockieren.
+// Starts background services (MCP servers, notifications, device discovery …).
+// Each module registers its start here. A failing service must not block the app.
 type Starter = { name: string; start: () => Promise<void> | void }
 const starters: Starter[] = []
 

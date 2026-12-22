@@ -1,5 +1,5 @@
-// Antwortzeiten je Lauf: vom Absenden bis zum ersten Lebenszeichen der Harness, zum ersten Text und zum Ende.
-// Die Marken landen im thread.run-Ereignis (payload.timing) und im Protokoll – Grundlage für `npm run measure:latency`.
+// Response times per run: from sending to the harness's first sign of life, to the first text and to the end.
+// The marks end up in the thread.run event (payload.timing) and in the log – basis for `npm run measure:latency`.
 
 export type TimingMark = 'routing' | 'workdir' | 'connectors' | 'spawn' | 'session' | 'firstText' | 'done'
 
@@ -10,18 +10,18 @@ interface Clock {
 
 const clocks = new Map<string, Clock>()
 
-/** Startet die Uhr für einen Lauf (Absenden der Nachricht). `start` erlaubt einen früher genommenen Zeitpunkt. */
+/** Starts the clock for a run (sending the message). `start` allows a timestamp taken earlier. */
 export function startClock(threadId: string, start = performance.now()): void {
   clocks.set(threadId, { start, marks: {} })
 }
 
-/** Setzt eine Marke einmal je Lauf (die erste zählt). */
+/** Sets a mark once per run (the first one counts). */
 export function mark(threadId: string, name: TimingMark): void {
   const c = clocks.get(threadId)
   if (c && c.marks[name] === undefined) c.marks[name] = Math.round(performance.now() - c.start)
 }
 
-/** Millisekunden seit dem Absenden je Marke; beendet die Uhr. */
+/** Milliseconds since sending per mark; stops the clock. */
 export function takeTiming(threadId: string): Partial<Record<TimingMark, number>> | null {
   const c = clocks.get(threadId)
   if (!c) return null

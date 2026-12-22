@@ -1,6 +1,6 @@
-// Kleiner ZIP-Schreiber für den Konto-Export: nur „stored“ (ohne Kompression – die Inhalte sind Chiffrat und
-// komprimieren ohnehin nicht), Größe und CRC im Datendeskriptor hinter den Daten, damit sich große Dateien streamen
-// lassen. Ohne ZIP64: höchstens 65 535 Einträge und 4 GiB je Datei bzw. Archiv.
+// Small ZIP writer for the account export: only "stored" (no compression – the contents are ciphertext and
+// do not compress anyway), size and CRC in the data descriptor after the data, so that large files can be
+// streamed. Without ZIP64: at most 65,535 entries and 4 GiB per file or archive.
 import { Readable } from 'node:stream'
 import { crc32 } from 'node:zlib'
 
@@ -11,7 +11,7 @@ export interface ZipEntry {
 }
 
 const MAX = 0xffffffff
-const FLAGS = 0x0008 | 0x0800 // Datendeskriptor folgt, Namen in UTF-8
+const FLAGS = 0x0008 | 0x0800 // data descriptor follows, names in UTF-8
 
 function dosTime(d: Date): { time: number; date: number } {
   return {
@@ -26,7 +26,7 @@ async function* chunks(src: ZipSource): AsyncIterable<Uint8Array> {
   else yield* src
 }
 
-/** Einträge nacheinander als ZIP-Strom; `entries` darf ein asynchroner Generator sein (Inhalte erst beim Schreiben laden) */
+/** Entries one after another as a ZIP stream; `entries` may be an async generator (contents loaded only when written) */
 export function zipStream(entries: AsyncIterable<ZipEntry> | Iterable<ZipEntry>, now = new Date()): Readable {
   const { time, date } = dosTime(now)
   async function* gen(): AsyncGenerator<Buffer> {
@@ -44,7 +44,7 @@ export function zipStream(entries: AsyncIterable<ZipEntry> | Iterable<ZipEntry>,
       local.writeUInt16LE(0, 8) // stored
       local.writeUInt16LE(time, 10)
       local.writeUInt16LE(date, 12)
-      // CRC und Größen: 0, stehen im Datendeskriptor
+      // CRC and sizes: 0, they are in the data descriptor
       local.writeUInt16LE(name.length, 26)
       const start = offset
       yield local
@@ -96,7 +96,7 @@ export function zipStream(entries: AsyncIterable<ZipEntry> | Iterable<ZipEntry>,
   return Readable.from(gen(), { objectMode: false })
 }
 
-/** Gegenstück zum Prüfen (Tests): liest das zentrale Verzeichnis und liefert Name → Inhalt; prüft die CRC */
+/** Counterpart for checking (tests): reads the central directory and returns name → content; checks the CRC */
 export function readZip(buf: Buffer): Map<string, Buffer> {
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
   if (eocd < 0) throw new Error('Not a ZIP')

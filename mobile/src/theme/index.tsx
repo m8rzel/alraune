@@ -1,4 +1,4 @@
-// Theme-Zugriff: hell/dunkel nach Einstellung (System/Hell/Dunkel), System folgt useColorScheme.
+// Theme access: light/dark per setting (system/light/dark), system follows useColorScheme.
 import { useColorScheme } from 'react-native'
 import { useSettings } from '@/state/settings'
 import { dark, light, type Palette } from './tokens'
@@ -12,7 +12,7 @@ export function useTheme(): { c: Palette; isDark: boolean } {
   return { c: isDark ? dark : light, isDark }
 }
 
-/** Schatten wie --shadow im Design (iOS-Schatten, Android elevation). */
+/** Shadow like --shadow in the design (iOS shadow, Android elevation). */
 export function shadow(c: Palette) {
   return {
     shadowColor: c.shadowColor,

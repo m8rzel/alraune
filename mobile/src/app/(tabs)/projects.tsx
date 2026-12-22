@@ -1,4 +1,4 @@
-// Projekte aller Macs als schlichte Liste: Name, darunter Mac und Stand; gesperrte zeigen, wo sie laufen.
+// Projects of all Macs as a plain list: name, below it Mac and status; locked ones show where they run.
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { Folder, Lock } from 'lucide-react-native'

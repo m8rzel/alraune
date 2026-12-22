@@ -1,6 +1,6 @@
-// Miniatur eines Artefakts – eine Komponente für Chat-Karte, Threads-Panel und Bibliothek.
-// Das Bild rendert der Hauptprozess beim ersten Anzeigen (je Artefakt und Version zwischengespeichert). Solange es
-// entsteht: ruhiger Platzhalter mit dem Symbol der Art; ohne Bild (Link, Rendern gescheitert): Symbol und Art.
+// Thumbnail of an artifact – one component for chat card, threads panel and library.
+// The main process renders the image on first display (cached per artifact and version). While it is
+// being created: calm placeholder with the kind's icon; without an image (link, rendering failed): icon and kind.
 import { useEffect, useRef, useState } from 'react'
 import { File, FileCode2, FileText, Globe, Image as ImageIcon, Images, Presentation } from 'lucide-react'
 import type { Artifact } from '@shared/types'
@@ -8,7 +8,7 @@ import { invoke } from '../../lib/api'
 import { KIND_TINT } from '../../lib/artifacts'
 import { cx } from '../../lib/format'
 
-/** data-URL der Miniatur: undefined = lädt, null = keine. Erst, wenn das Element sichtbar wird. */
+/** data URL of the thumbnail: undefined = loading, null = none. Only once the element becomes visible. */
 export function useArtifactThumbnail(id: string, version: number, changed = false): [React.RefObject<HTMLDivElement | null>, string | null | undefined] {
   const ref = useRef<HTMLDivElement>(null)
   const [seen, setSeen] = useState(false)
@@ -47,13 +47,13 @@ export function ArtifactThumbnail({
   id: string
   version: number
   kind: Artifact['kind']
-  /** Design mit Boards (eigenes Symbol) */
+  /** Design with boards (own icon) */
   design?: boolean
   slides?: boolean
-  /** Text unter dem Symbol, wenn es kein Bild gibt (z. B. Art oder Dateiendung) */
+  /** Text below the icon when there is no image (e.g. kind or file extension) */
   label?: string
   className?: string
-  /** Design: das in dieser Version geänderte Board zeigen (Versionsliste) */
+  /** Design: show the board changed in this version (version list) */
   changed?: boolean
 }) {
   const [ref, src] = useArtifactThumbnail(id, version, changed)
@@ -69,7 +69,7 @@ export function ArtifactThumbnail({
           {src === null && label && <span className="max-w-[90%] truncate text-[11px] font-semibold tracking-wide">{label}</span>}
         </div>
       )}
-      {/* feine Kante: helle Miniaturen heben sich im dunklen Modus ab */}
+      {/* fine edge: light thumbnails stand out in dark mode */}
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--c-line)]" />
     </div>
   )

@@ -37,7 +37,7 @@ function siteOf(url: string | null): string | null {
   }
 }
 
-/** Ersatz-Favicon: Anfangsbuchstabe der Website in einer ruhigen Kachel (kein Abruf bei Dritten). */
+/** Fallback favicon: first letter of the website in a calm tile (no request to third parties). */
 function SiteTile({ site }: { site: string | null }) {
   const letter = (site ?? '?').charAt(0).toUpperCase()
   let hue = 0
@@ -53,7 +53,7 @@ function SiteTile({ site }: { site: string | null }) {
   )
 }
 
-/** Browser-Schritte eines Threads: Website, letzte Aktion, Vorschaubild; Klick holt das Fenster nach vorn. */
+/** Browser steps of a thread: website, last action, preview image; a click brings the window to the front. */
 export function BrowserActivityCard({ meta }: { meta: BrowserActivityMeta }) {
   const [open, setOpen] = useState(false)
   const steps = Array.isArray(meta.steps) ? meta.steps : []

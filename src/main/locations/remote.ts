@@ -1,11 +1,11 @@
-// Ausführung an entfernten Arbeitsorten: Docker-Container auf diesem Mac (`docker exec`) und andere Rechner per SSH.
-// Keine Electron-Abhängigkeit (wird in Tests geladen).
+// Execution at remote locations: Docker containers on this Mac (`docker exec`) and other computers via SSH.
+// No Electron dependency (loaded in tests).
 //
-// Ablauf eines Laufs: Lokal startet `ssh -T <host> …` bzw. `docker exec -i <container> sh -c …`. Das kurze
-// Startskript liest die ersten N Bytes von stdin als Boot-Skript (Umgebungsvariablen, Hilfsdateien wie die
-// MCP-Konfiguration, cd in den Arbeitsordner) und ersetzt sich dann per `exec` durch die CLI. Der Rest von stdin
-// (der Auftrag) geht direkt an die CLI. So stehen Tokens weder in der lokalen noch in der entfernten Prozessliste.
-// Abbruch: über eine zweite Verbindung `kill -INT <pid>` am Ziel (die PID schreibt das Boot-Skript in den Laufordner).
+// Flow of a run: locally `ssh -T <host> …` or `docker exec -i <container> sh -c …` is started. The short
+// start script reads the first N bytes of stdin as the boot script (environment variables, helper files such as the
+// MCP configuration, cd into the working folder) and then replaces itself with the CLI via `exec`. The rest of stdin
+// (the task) goes directly to the CLI. That way tokens appear neither in the local nor in the remote process list.
+// Abort: via a second connection `kill -INT <pid>` at the target (the boot script writes the PID into the run folder).
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
@@ -18,26 +18,26 @@ import { t as tr } from '@shared/i18n'
 export type RemoteKind = 'ssh' | 'docker'
 export interface RemoteTarget {
   kind: RemoteKind
-  /** ssh: Host, docker: Container-Name */
+  /** ssh: host, docker: container name */
   host: string
 }
 
-/** POSIX-Quoting in einfachen Anführungszeichen. */
+/** POSIX quoting in single quotes. */
 export function shq(s: string): string {
   if (s === '') return "''"
   if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(s)) return s
   return `'${s.replace(/'/g, `'\\''`)}'`
 }
 
-/** Typische CLI-Ordner am Ziel; nicht-interaktive SSH-Sitzungen haben nur /usr/bin:/bin. */
+/** Typical CLI folders at the target; non-interactive SSH sessions only have /usr/bin:/bin. */
 export const REMOTE_PATH_EXPORT =
   'PATH="$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.grok/bin:$HOME/.volta/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH'
 
 /**
- * Docker: read-only eingehängte Login-Dateien (siehe loginMountCandidates in docker.ts) für die CLIs sichtbar machen.
- * Nur Verweise (Symlinks) in einem beschreibbaren Ordner im Container – die Datei selbst bleibt read-only und wird nie kopiert.
- * Vom Adapter gesetzte Variablen (adapterEnv, z. B. CODEX_HOME) haben Vorrang; ein vom Image gesetztes CODEX_HOME wird
- * ersetzt (der Nutzer hat den Login-Haken gesetzt), dessen config.toml wird mitverlinkt. Fehlt /leitstand-logins, passiert nichts.
+ * Docker: make login files mounted read-only (see loginMountCandidates in docker.ts) visible to the CLIs.
+ * Only references (symlinks) in a writable folder in the container – the file itself stays read-only and is never copied.
+ * Variables set by the adapter (adapterEnv, e.g. CODEX_HOME) take precedence; a CODEX_HOME set by the image is
+ * replaced (the user has ticked the login checkbox), its config.toml is linked as well. If /leitstand-logins is missing, nothing happens.
  */
 export function dockerLoginLinks(adapterEnv: Iterable<string> = []): string {
   const set = new Set(adapterEnv)
@@ -60,10 +60,10 @@ export function dockerLoginLinks(adapterEnv: Iterable<string> = []): string {
   return lines.join('\n')
 }
 
-/** Standardfall ohne Adapter-Variablen (für Tests und Diagnose). */
+/** Default case without adapter variables (for tests and diagnostics). */
 export const DOCKER_LOGIN_LINKS = dockerLoginLinks()
 
-/** CLIs, nach denen am Ziel gesucht wird. */
+/** CLIs that are searched for at the target. */
 export const REMOTE_CLIS = ['claude', 'codex', 'gemini', 'opencode', 'grok'] as const
 
 export const SSH_BASE_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
@@ -75,7 +75,7 @@ export function dockerBin(): string {
   return findBinary('docker') ?? 'docker'
 }
 
-/** Befehl, der ein POSIX-Shellskript am Ziel ausführt (stdin wird durchgereicht). */
+/** Command that runs a POSIX shell script at the target (stdin is passed through). */
 export function scriptCommand(t: RemoteTarget, script: string, extraSshOpts: string[] = []): { cmd: string; args: string[] } {
   if (t.kind === 'ssh') return { cmd: sshBin(), args: ['-T', ...SSH_BASE_OPTS, ...extraSshOpts, t.host, `exec /bin/sh -c ${shq(script)}`] }
   return { cmd: dockerBin(), args: ['exec', '-i', t.host, 'sh', '-c', script] }
@@ -87,7 +87,7 @@ export interface ScriptResult {
   stderr: string
 }
 
-/** Führt ein kurzes Skript am Ziel aus. null = Befehl (ssh/docker) fehlt oder Zeitlimit. */
+/** Runs a short script at the target. null = command (ssh/docker) missing or time limit. */
 export function runRemoteScript(t: RemoteTarget, script: string, opts: { timeoutMs?: number; stdin?: string; sshOpts?: string[]; maxBuffer?: number } = {}): Promise<ScriptResult | null> {
   const { cmd, args } = scriptCommand(t, script, opts.sshOpts)
   return new Promise((resolve) => {
@@ -107,42 +107,42 @@ export function runRemoteScript(t: RemoteTarget, script: string, opts: { timeout
   })
 }
 
-/** Ziel aus einem WorkLocation (nur ssh/docker). */
+/** Target from a WorkLocation (ssh/docker only). */
 export function targetOf(loc: WorkLocation): RemoteTarget | null {
   if ((loc.kind === 'ssh' || loc.kind === 'docker') && loc.host) return { kind: loc.kind, host: loc.host }
   return null
 }
 
 // ---------------------------------------------------------------------------------------------
-// Lauf einer CLI am Ziel
+// Run of a CLI at the target
 
 export interface RemoteRunRequest {
-  /** Lokaler Pfad oder Name der CLI; am Ziel wird nur der Name über PATH gesucht. */
+  /** Local path or name of the CLI; at the target only the name is looked up via PATH. */
   cmd: string
   args: string[]
   cwd: string
-  /** Nur die vom Adapter gesetzten Variablen (nicht process.env); gehen über das Boot-Skript. */
+  /** Only the variables set by the adapter (not process.env); they go via the boot script. */
   env?: Record<string, string | undefined>
-  /** Basisordner für Laufdateien am Ziel; Standard LEITSTAND_REMOTE_RUN_BASE, sonst "$TMPDIR" bzw. /tmp. "~/" = Home am Ziel. */
+  /** Base folder for run files at the target; default LEITSTAND_REMOTE_RUN_BASE, otherwise "$TMPDIR" or /tmp. "~/" = home at the target. */
   runBase?: string
 }
 
 export interface RemoteRunPlan {
   cmd: string
   args: string[]
-  /** Muss vor dem eigentlichen stdin geschrieben werden. */
+  /** Must be written before the actual stdin. */
   preamble: string
-  /** Signal an die CLI am Ziel schicken. */
+  /** Send a signal to the CLI at the target. */
   signal(sig: 'INT' | 'TERM' | 'KILL'): Promise<void>
-  /** Laufordner am Ziel entfernen (nach Ende). */
+  /** Remove the run folder at the target (after the end). */
   cleanup(): Promise<void>
-  /** Shell-Ausdruck des Laufordners (für Tests/Diagnose). */
+  /** Shell expression of the run folder (for tests/diagnostics). */
   runDirExpr: string
 }
 
 const LOCAL_URL_RE = /http:\/\/(?:127\.0\.0\.1|localhost):(\d{2,5})/g
 
-/** Lokale Temp-Dateien der Adapter (MCP-Konfiguration, Einstellungen), die ans Ziel mitgehen müssen. */
+/** Local temp files of the adapters (MCP configuration, settings) that have to go along to the target. */
 function localTempFile(value: string): boolean {
   if (!isAbsolute(value) || !value.includes(`${sep}leitstand-`)) return false
   try {
@@ -164,9 +164,9 @@ function runDirExpression(id: string, base?: string): string {
 }
 
 /**
- * Plant einen Lauf am Ziel: Befehl für den lokalen Prozess plus Boot-Präambel für stdin.
- * Lokale Adresse des Leitstand-MCP-Servers (127.0.0.1:<port>) wird erreichbar gemacht:
- * ssh per Rückwärts-Tunnel (-R), Docker über host.docker.internal.
+ * Plans a run at the target: command for the local process plus boot preamble for stdin.
+ * The local address of the Leitstand MCP server (127.0.0.1:<port>) is made reachable:
+ * ssh via a reverse tunnel (-R), Docker via host.docker.internal.
  */
 export function planRemoteRun(t: RemoteTarget, req: RemoteRunRequest): RemoteRunPlan {
   const id = randomBytes(6).toString('hex')
@@ -190,7 +190,7 @@ export function planRemoteRun(t: RemoteTarget, req: RemoteRunRequest): RemoteRun
     if (v === undefined || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) continue
     envLines.push(`${k}=${localTempFile(v) ? fileRef(v) : shq(rewrite(v))}; export ${k}`)
   }
-  // Test-Instanz: am Ziel nie die echte CLI, nur die Ersatz-Harness per absolutem Pfad (Test-sshd läuft auf diesem Rechner)
+  // Test instance: never the real CLI at the target, only the substitute harness via absolute path (test sshd runs on this computer)
   const fake = testHarnessBinary(basename(req.cmd))
   if (fake === null) throw new Error('Test instance: real harness blocked (LEITSTAND_FAKE_HARNESS_DIR missing)')
   const bin = fake ?? basename(req.cmd)
@@ -225,11 +225,11 @@ export function planRemoteRun(t: RemoteTarget, req: RemoteRunRequest): RemoteRun
 }
 
 // ---------------------------------------------------------------------------------------------
-// Erkennung
+// Detection
 
 export interface RemoteProbe {
   reachable: boolean
-  /** Fehlertext, wenn nicht erreichbar. */
+  /** Error text if not reachable. */
   detail: string | null
   os: string | null
   clis: { id: string; path: string }[]
@@ -255,9 +255,9 @@ export function parseProbe(out: string): Omit<RemoteProbe, 'reachable' | 'detail
 }
 
 /**
- * Reste abgebrochener Läufe am Ziel wegräumen (App beendet oder abgestürzt, bevor cleanup lief): Laufordner im
- * Standard-Ort, älter als eine Stunde und ohne lebenden Prozess. Laufende Läufe bleiben unberührt.
- * Läufe mit eigenem Laufort (runBase bzw. LEITSTAND_REMOTE_RUN_BASE) erfasst der Sweep nicht.
+ * Clean up leftovers of aborted runs at the target (app quit or crashed before cleanup ran): run folders in the
+ * default location, older than one hour and without a live process. Running runs stay untouched.
+ * Runs with their own run location (runBase or LEITSTAND_REMOTE_RUN_BASE) are not covered by the sweep.
  */
 export const STALE_RUN_SWEEP = [
   'n=0; for d in "${TMPDIR:-/tmp}"/leitstand-run-*; do',
@@ -268,7 +268,7 @@ export const STALE_RUN_SWEEP = [
   'done; echo "swept=$n"'
 ].join('\n')
 
-/** Skript: OS, CLIs, git, Ordner. Ändert nichts außer alten Laufordnern (STALE_RUN_SWEEP). */
+/** Script: OS, CLIs, git, folders. Changes nothing except old run folders (STALE_RUN_SWEEP). */
 export function probeScript(folder: string): string {
   return [
     REMOTE_PATH_EXPORT,
@@ -281,7 +281,7 @@ export function probeScript(folder: string): string {
   ].join('\n')
 }
 
-/** Prüft einen SSH-Host: erreichbar (BatchMode, 5 s), CLIs, Ordner. */
+/** Checks an SSH host: reachable (BatchMode, 5 s), CLIs, folders. */
 export async function probeSsh(host: string, folder: string): Promise<RemoteProbe> {
   const reach = await runRemoteScript({ kind: 'ssh', host }, 'true', { sshOpts: ['-o', 'ConnectTimeout=5'], timeoutMs: 12000 })
   if (!reach) return { reachable: false, detail: tr('ssh missing or timed out'), os: null, clis: [], git: false, folder: 'unknown', writable: false }
@@ -294,7 +294,7 @@ export async function probeSsh(host: string, folder: string): Promise<RemoteProb
   return { reachable: true, detail: null, ...parseProbe(r.stdout) }
 }
 
-/** Prüft einen laufenden Container: CLIs und Ordner. */
+/** Checks a running container: CLIs and folders. */
 export async function probeContainer(container: string, folder: string): Promise<RemoteProbe> {
   const r = await runRemoteScript({ kind: 'docker', host: container }, probeScript(folder), { timeoutMs: 15000 })
   if (!r) return { reachable: false, detail: tr('docker missing or timed out'), os: null, clis: [], git: false, folder: 'unknown', writable: false }
@@ -302,7 +302,7 @@ export async function probeContainer(container: string, folder: string): Promise
   return { reachable: true, detail: null, ...parseProbe(r.stdout) }
 }
 
-/** Arbeitsordner am Ziel anlegen (mkdir -p). */
+/** Create the working folder at the target (mkdir -p). */
 export async function ensureRemoteFolder(t: RemoteTarget, folder: string): Promise<{ ok: boolean; detail: string | null }> {
   const r = await runRemoteScript(t, `mkdir -p ${shq(folder)} && [ -d ${shq(folder)} ]`, { timeoutMs: 15000 })
   if (!r) return { ok: false, detail: tr('Target not reachable') }
@@ -310,7 +310,7 @@ export async function ensureRemoteFolder(t: RemoteTarget, folder: string): Promi
 }
 
 // ---------------------------------------------------------------------------------------------
-// Worktree am Ziel (git über ssh)
+// Worktree at the target (git via ssh)
 
 export interface RemoteWorktree {
   kind: 'worktree' | 'project'
@@ -319,14 +319,14 @@ export interface RemoteWorktree {
   note: string
 }
 
-/** Skript, das am Ziel einen Worktree neben dem Repo anlegt (<repo>.leitstand-worktrees/<threadId>) oder weiter nutzt. */
+/** Script that creates a worktree next to the repo at the target (<repo>.leitstand-worktrees/<threadId>) or keeps using it. */
 export function remoteWorktreeScript(projectPath: string, threadId: string, branch: string): string {
   const p = shq(projectPath)
   return [
     REMOTE_PATH_EXPORT,
     `[ -d ${p} ] || { echo "R=nofolder"; exit 0; }`,
     `top=$(git -C ${p} rev-parse --show-toplevel 2>/dev/null) || { echo "R=norepo"; exit 0; }`,
-    // Ablage .leitstand/ nie mitcommitten (wie lokal excludeLeitstandDir)
+    // Never commit the .leitstand/ storage (like excludeLeitstandDir locally)
     `ex=$(cd ${p} && cd "$(git rev-parse --git-common-dir 2>/dev/null)" && pwd -P) && { mkdir -p "$ex/info" && { grep -qxF '.leitstand/' "$ex/info/exclude" 2>/dev/null || echo '.leitstand/' >> "$ex/info/exclude"; }; }`,
     `git -C ${p} rev-parse --verify --quiet HEAD >/dev/null || { echo "R=nocommit"; exit 0; }`,
     `real=$(cd ${p} && pwd -P); topreal=$(cd "$top" && pwd -P)`,
@@ -373,7 +373,7 @@ export async function prepareRemoteWorktree(host: string, projectPath: string, t
 // ---------------------------------------------------------------------------------------------
 // Terminal
 
-/** Befehl für ein interaktives Terminal am Ort (für node-pty). */
+/** Command for an interactive terminal at the location (for node-pty). */
 export function terminalCommand(loc: WorkLocation): { cmd: string; args: string[] } | null {
   if (loc.kind === 'ssh' && loc.host)
     return { cmd: sshBin(), args: ['-t', '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15', loc.host, `cd ${shq(loc.cwd)} 2>/dev/null || cd; exec "\${SHELL:-/bin/sh}" -l`] }

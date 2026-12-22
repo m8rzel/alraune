@@ -1,21 +1,21 @@
-// Protokoll zwischen Alraune und der optionalen Chrome-Erweiterung (extensions/chrome). Ohne Electron, in Hauptprozess,
-// Oberfläche und Tests genutzt.
+// Protocol between Alraune and the optional Chrome extension (extensions/chrome). Without Electron, used in the main process,
+// the UI and tests.
 //
-// Weg: Erweiterung ⇄ (Native Messaging, stdio) ⇄ Host-Programm (extensions/native-host/alraune-bridge-host.cjs)
-//      ⇄ (Unix-Socket im App-Datenordner, nur für den Nutzer lesbar, Kopplungs-Token) ⇄ Alraune.
-// Kein offener localhost-Port. Chrome startet den Host nur für die Erweiterung mit ALRAUNE_EXTENSION_ID
-// (allowed_origins im Host-Manifest). Die Erweiterung steuert keine Seiten – das bleibt bei Alraunes Treibern.
+// Path: extension ⇄ (Native Messaging, stdio) ⇄ host program (extensions/native-host/alraune-bridge-host.cjs)
+//      ⇄ (Unix socket in the app data folder, readable only by the user, pairing token) ⇄ Alraune.
+// No open localhost port. Chrome starts the host only for the extension with ALRAUNE_EXTENSION_ID
+// (allowed_origins in the host manifest). The extension does not control any pages – that stays with Alraune's drivers.
 
-/** Fest über den öffentlichen Schlüssel „key“ in extensions/chrome/manifest.json (ID = sha256 des Schlüssels, a–p). */
+/** Fixed via the public key "key" in extensions/chrome/manifest.json (ID = sha256 of the key, a–p). */
 export const ALRAUNE_EXTENSION_ID = 'nekiokkgegjibofmklchepphlejnljjc'
 export const NATIVE_HOST_NAME = 'work.alraune.bridge'
 /**
- * ID der Erweiterung im Chrome Web Store, sobald sie dort veröffentlicht ist (der Store vergibt sie; der „key“ aus dem
- * Manifest wird beim Hochladen entfernt). null = noch nicht veröffentlicht. Zusätzlich per ALRAUNE_STORE_EXTENSION_ID setzbar.
+ * ID of the extension in the Chrome Web Store once it is published there (the store assigns it; the "key" from the
+ * manifest is removed on upload). null = not yet published. Can additionally be set via ALRAUNE_STORE_EXTENSION_ID.
  */
 export const ALRAUNE_STORE_EXTENSION_ID: string | null = null
 
-/** Versionen wie „0.2.0“ vergleichen: < 0, 0, > 0 */
+/** Compare versions like "0.2.0": < 0, 0, > 0 */
 export function compareVersions(a: string, b: string): number {
   const pa = a.split('.').map((x) => parseInt(x, 10) || 0)
   const pb = b.split('.').map((x) => parseInt(x, 10) || 0)
@@ -23,7 +23,7 @@ export function compareVersions(a: string, b: string): number {
   return 0
 }
 
-/** Muss die geladene Erweiterung neu geladen werden? (siehe ExtensionStatus.extensionReload) */
+/** Does the loaded extension need to be reloaded? (see ExtensionStatus.extensionReload) */
 export function extensionReloadNeeded(o: { connected: boolean; location: string | null; version: string | null; dataDir: string; shippedVersion: string | null }): ExtensionStatus['extensionReload'] {
   if (!o.connected) return null
   if (o.location && o.location !== o.dataDir) return { reason: 'other-folder', from: o.location }
@@ -31,86 +31,86 @@ export function extensionReloadNeeded(o: { connected: boolean; location: string 
   return null
 }
 
-/** Chrome-Erweiterungs-IDs bestehen aus 32 Buchstaben a–p. */
+/** Chrome extension IDs consist of 32 letters a–p. */
 export function isExtensionId(id: unknown): id is string {
   return typeof id === 'string' && /^[a-p]{32}$/.test(id)
 }
 
-/** Erweiterungen, die den Host starten dürfen: die entpackte (fester Schlüssel) und, falls gesetzt, die aus dem Store. */
+/** Extensions allowed to start the host: the unpacked one (fixed key) and, if set, the one from the store. */
 export function allowedExtensionIds(storeId: string | null | undefined = ALRAUNE_STORE_EXTENSION_ID): string[] {
   const ids = [ALRAUNE_EXTENSION_ID]
   if (isExtensionId(storeId) && storeId !== ALRAUNE_EXTENSION_ID) ids.push(storeId)
   return ids
 }
-/** 2: Tab-Modus (chromeTabMarker/chromeOwnWindow). Erweiterungen mit 1 bekommen bei Tabs keine chromeWindowId. */
+/** 2: tab mode (chromeTabMarker/chromeOwnWindow). Extensions with 1 get no chromeWindowId for tabs. */
 export const BRIDGE_PROTOCOL_VERSION = 2
-/** Größte Nachricht in beide Richtungen (Native Messaging erlaubt zur Erweiterung 1 MB). */
+/** Largest message in both directions (Native Messaging allows 1 MB towards the extension). */
 export const BRIDGE_MAX_MESSAGE = 900_000
-/** Längste Nachricht an einen Thread aus der Seitenleiste. */
+/** Longest message to a thread from the side panel. */
 export const BRIDGE_MAX_TEXT = 4_000
 
 export interface LiveStep {
   action: string
-  /** Kurzer Text wie in der Statusleiste („Klickt auf „Weiter““). */
+  /** Short text as in the status bar ("Clicking "Next""). */
   text: string
   at: string
 }
 
-/** Ein Browser-Fenster/Tab, in dem gerade ein Agent arbeitet (oder zuletzt gearbeitet hat). */
+/** A browser window/tab in which an agent is currently working (or last worked). */
 export interface LiveBrowserSession {
-  /** Fensterschlüssel (Thread-ID oder project:<id>). */
+  /** Window key (thread ID or project:<id>). */
   key: string
   threadId: string | null
   projectId: string
   threadTitle: string
   projectName: string
-  /** Anzeigename der Harness („Claude Code“). */
+  /** Display name of the harness ("Claude Code"). */
   harness: string | null
-  /** Läuft der Thread gerade? */
+  /** Is the thread currently running? */
   running: boolean
   engine: 'builtin' | 'chrome-profile' | 'chrome-user'
-  /** Fenster-ID im Chrome (gleich der windowId der Erweiterungs-API), nur bei Chrome-Modi. */
+  /** Window ID in Chrome (same as the windowId of the extension API), only in Chrome modes. */
   chromeWindowId: number | null
   /**
-   * Nur im Tab-Modus: Kennung, mit der der Tab angelegt wurde (about:blank#alraune-…). Die Erweiterung merkt sich darüber
-   * die Tab-ID und legt nur diese Tabs in die Gruppe „Alraune“.
+   * Only in tab mode: marker the tab was created with (about:blank#alraune-…). The extension uses it to remember
+   * the tab ID and puts only these tabs into the "Alraune" group.
    */
   chromeTabMarker?: string | null
-  /** true = eigenes Fenster je Thread: alle Tabs dieses Fensters gehören Alraune. Nur dann gruppiert die Erweiterung das ganze Fenster. */
+  /** true = own window per thread: all tabs of this window belong to Alraune. Only then does the extension group the whole window. */
   chromeOwnWindow?: boolean
   step: string
   url: string | null
   title: string | null
   steps: LiveStep[]
-  /** Kleine JPEG-Vorschauen (data:-URLs), neueste zuletzt. */
+  /** Small JPEG previews (data: URLs), newest last. */
   thumbnails: string[]
   updatedAt: string
 }
 
-/** Alraune → Erweiterung */
+/** Alraune → extension */
 export type BridgeToExtension =
   | { type: 'welcome'; app: string; appVersion: string; protocol: number }
   | { type: 'sessions'; sessions: LiveBrowserSession[] }
   | { type: 'result'; id: string; ok: boolean; error?: string }
-  /** Nur vom Host: Verbindung zu Alraune steht (app) oder nicht. */
+  /** Only from the host: connection to Alraune is up (app) or not. */
   | { type: 'status'; app: boolean; reason?: string }
-  /** Nur zwischen Host und Alraune: Alraune weist sich aus (proof = HMAC(token, 'app|'+Nonce des Hosts)) */
+  /** Only between host and Alraune: Alraune identifies itself (proof = HMAC(token, 'app|'+nonce of the host)) */
   | { type: 'auth'; nonce: string; proof: string }
 
-/** Erweiterung → Alraune (der Host setzt bei hello das Token ein; die Erweiterung kennt es nie) */
+/** Extension → Alraune (the host inserts the token on hello; the extension never knows it) */
 export type BridgeFromExtension =
-  /** Nur zwischen Host und Alraune: Host bittet um Nachweis */
+  /** Only between host and Alraune: host asks for proof */
   | { type: 'auth'; nonce: string }
   /**
-   * proof = HMAC(token, 'host|'+Nonce von Alraune); token nur noch von älteren Hosts. location = Datenordner, aus dem die
-   * geladene Erweiterung stammt (alraune-location.json in ihrer Kopie), um eine Kopie aus einem alten Ordner zu erkennen.
+   * proof = HMAC(token, 'host|'+nonce from Alraune); token only from older hosts. location = data folder the loaded
+   * extension comes from (alraune-location.json in its copy), to detect a copy from an old folder.
    */
   | { type: 'hello'; token?: string; proof?: string; extensionVersion: string; protocol: number; location?: string }
   | { type: 'stop'; id: string; key: string }
   | { type: 'message'; id: string; threadId: string; text: string }
   | { type: 'focus'; id: string; key: string }
 
-/** Prüft eine Nachricht der Erweiterung. null = unbekannt oder ungültig (wird verworfen). */
+/** Checks a message from the extension. null = unknown or invalid (discarded). */
 export function parseFromExtension(v: unknown): BridgeFromExtension | null {
   if (!v || typeof v !== 'object') return null
   const o = v as Record<string, unknown>
@@ -140,7 +140,7 @@ export function parseFromExtension(v: unknown): BridgeFromExtension | null {
   }
 }
 
-/** Erweiterungs-ID aus dem öffentlichen Schlüssel (base64 DER) – wie Chrome sie bildet. */
+/** Extension ID from the public key (base64 DER) – as Chrome derives it. */
 export async function extensionIdFromKey(keyBase64: string, sha256: (data: Uint8Array) => Promise<Uint8Array> | Uint8Array): Promise<string> {
   const der = Uint8Array.from(atob(keyBase64), (c) => c.charCodeAt(0))
   const hash = await sha256(der)
@@ -150,25 +150,25 @@ export async function extensionIdFromKey(keyBase64: string, sha256: (data: Uint8
 }
 
 export interface ExtensionStatus {
-  /** Host-Programm und Host-Manifest liegen bereit. */
+  /** Host program and host manifest are in place. */
   hostInstalled: boolean
-  /** Eine Erweiterung ist gerade verbunden. */
+  /** An extension is currently connected. */
   connected: boolean
   extensionVersion: string | null
-  /** Ordner der entpackten Erweiterung (zum Laden in chrome://extensions). */
+  /** Folder of the unpacked extension (for loading in chrome://extensions). */
   extensionDir: string | null
   /**
-   * Chrome nutzt nicht die aktuelle Kopie: other-folder = Kopie aus einem anderen (alten) Datenordner, z. B. nach dem
-   * Umzug von „leitstand“ nach „Alraune“ (from = jener Ordner); outdated = ältere Version als die der App. In beiden
-   * Fällen in chrome://extensions entfernen und aus extensionDir neu laden. null = passt oder nicht verbunden.
+   * Chrome is not using the current copy: other-folder = copy from another (old) data folder, e.g. after the
+   * move from "leitstand" to "Alraune" (from = that folder); outdated = older version than the app's. In both
+   * cases remove it in chrome://extensions and reload it from extensionDir. null = fine or not connected.
    */
   extensionReload: { reason: 'other-folder' | 'outdated'; from: string | null } | null
   lastSeenAt: string | null
 }
 
 /**
- * Sitzungen für eine Erweiterung mit diesem Protokoll. Ältere Erweiterungen (1) legen jeden Tab eines Fensters mit
- * chromeWindowId in die Gruppe „Alraune“ – im Tab-Modus wäre das das Fenster des Nutzers. Sie bekommen dort keine Fenster-ID.
+ * Sessions for an extension with this protocol. Older extensions (1) put every tab of a window with
+ * chromeWindowId into the "Alraune" group – in tab mode that would be the user's window. They get no window ID there.
  */
 export function sessionsForProtocol(sessions: LiveBrowserSession[], protocol: number): LiveBrowserSession[] {
   if (protocol >= 2) return sessions

@@ -1,6 +1,6 @@
-// Lokale Mitteilungen aus dem Event-Strom der Macs: neue offene Entscheidung, Thread fertig/fehlgeschlagen/braucht dich.
-// Greift nur, solange die App läuft (die Long-Poll-Schleife läuft nur im Vordergrund). Echte Push-Nachrichten bei
-// geschlossener App bräuchten APNs und einen Server.
+// Local notifications from the Macs' event stream: new open decision, thread done/failed/needs you.
+// Only works while the app is running (the long-poll loop only runs in the foreground). Real push notifications with the
+// app closed would need APNs and a server.
 import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 import { router, useRootNavigationState } from 'expo-router'
@@ -51,7 +51,7 @@ export async function presentNotification(title: string, body: string, target: N
   })
 }
 
-/** Thread bzw. Projekt aus einer angetippten Mitteilung öffnen. */
+/** Open the thread or project from a tapped notification. */
 function openTarget(data: Record<string, unknown> | undefined) {
   const macId = typeof data?.macId === 'string' ? data.macId : undefined
   const threadId = typeof data?.threadId === 'string' ? data.threadId : null
@@ -75,8 +75,8 @@ interface Conn {
 }
 
 /**
- * Hängt am Event-Strom (subscribe aus RemoteProvider). Merkt sich je Mac die Thread-Status, damit nur ein Wechsel
- * in „fertig“, „Review“, „braucht dich“ oder „fehlgeschlagen“ meldet – und jede Entscheidung nur einmal.
+ * Hooks into the event stream (subscribe from RemoteProvider). Remembers the thread statuses per Mac, so that only a change
+ * to "done", "review", "needs you" or "failed" is reported – and every decision only once.
  */
 export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: string, e: MacEvent) => void) => () => void, multiMac: boolean) {
   const { settings } = useSettings()
@@ -89,7 +89,7 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
     multiRef.current = multiMac
   })
 
-  // je Mac: Thread-Status, gemeldete Entscheidungen, Projektnamen
+  // per Mac: thread status, reported decisions, project names
   const statuses = useRef(new Map<string, Map<string, ThreadStatus>>())
   const seenDecisions = useRef(new Set<string>())
   const projectNames = useRef(new Map<string, Map<string, string>>())
@@ -105,7 +105,7 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
     const projectName = (macId: string, id: string) => projectNames.current.get(macId)?.get(id) ?? ''
     const suffix = (c: Conn) => (multiRef.current ? ` · ${c.mac.name}` : '')
 
-    // Stand aufnehmen, damit beim Start nicht alles Fertige auf einmal meldet
+    // Record the state, so that on startup not everything finished is reported at once
     const prime = async (c: Conn) => {
       try {
         const projects = await c.transport.call('projects.list')
@@ -114,7 +114,7 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
         const m = statusMap(c.mac.id)
         for (const list of lists) for (const th of list) m.set(th.id, th.status)
       } catch {
-        // Mac gerade nicht erreichbar: beim nächsten reset erneut
+        // Mac not reachable right now: try again at the next reset
       }
     }
 
@@ -143,7 +143,7 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
       await presentNotification(t(what, { title: th.title }), [where, th.stepText].filter(Boolean).join(' · ') + suffix(c), { macId: c.mac.id, projectId, threadId: th.id })
     }
 
-    // Beim Start bzw. neuen Macs sofort aufnehmen (das erste reset kann vor dem Abo fallen)
+    // On startup or for new Macs record right away (the first reset can happen before the subscription)
     for (const c of conns) void prime(c)
 
     return subscribe((macId, e) => {
@@ -157,7 +157,7 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
     })
   }, [subscribe, conns])
 
-  // Antippen: Thread bzw. Projekt öffnen – auch wenn die App über die Mitteilung gestartet wurde
+  // Tap: open the thread or project – also when the app was launched via the notification
   const navReady = !!useRootNavigationState()?.key
   const handled = useRef<string | null>(null)
   useEffect(() => {

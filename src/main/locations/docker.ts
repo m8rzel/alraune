@@ -1,6 +1,6 @@
-// Docker auf diesem Mac: Erkennung, Images, Container für Projekte anlegen/starten.
-// Kein Image wird ungefragt gezogen – pullImage läuft nur auf ausdrücklichen Klick in der Oberfläche.
-// Keine Electron-Abhängigkeit.
+// Docker on this Mac: detection, images, create/start containers for projects.
+// No image is pulled without asking – pullImage only runs on an explicit click in the UI.
+// No Electron dependency.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -26,7 +26,7 @@ export interface DockerContainerInfo {
   image: string
   running: boolean
   status: string
-  /** Label leitstand.project, wenn der Leitstand den Container angelegt hat. */
+  /** Label leitstand.project, if Leitstand created the container. */
   leitstandProject: string | null
 }
 
@@ -48,7 +48,7 @@ function docker(args: string[], timeoutMs = 15000): Promise<{ code: number; stdo
 
 const lastLine = (s: string) => s.trim().split('\n').filter(Boolean).pop() ?? ''
 
-/** Erlaubte Image-Referenz (Registry/Name:Tag@Digest) und Container-Namen. */
+/** Allowed image reference (registry/name:tag@digest) and container names. */
 export const IMAGE_RE = /^[a-z0-9][a-z0-9._/:@-]*$/i
 export const CONTAINER_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 
@@ -88,7 +88,7 @@ export async function listContainers(): Promise<DockerContainerInfo[]> {
   return parseContainers(r.stdout)
 }
 
-/** Image laden (nur auf ausdrücklichen Wunsch). Kann Minuten dauern. */
+/** Pull an image (only on explicit request). Can take minutes. */
 export async function pullImage(image: string): Promise<{ ok: boolean; detail: string }> {
   if (!IMAGE_RE.test(image)) return { ok: false, detail: t('Invalid image name') }
   const r = await docker(['pull', image], 15 * 60 * 1000)
@@ -105,12 +105,12 @@ export async function inspectContainer(name: string): Promise<{ exists: boolean;
   try {
     mounts = (JSON.parse(mountsJson || '[]') as Array<{ Source?: string; Destination?: string }>).map((m) => ({ source: m.Source ?? '', destination: m.Destination ?? '' }))
   } catch {
-    /* leer */
+    /* empty */
   }
   return { exists: true, running: running === 'true', image: image || null, mounts }
 }
 
-/** Liegt `path` unter einem Bind-Mount, der im Container unter demselben Pfad erscheint? */
+/** Is `path` below a bind mount that appears in the container under the same path? */
 export function mountsCover(mounts: DockerMount[], path: string): boolean {
   return mounts.some((m) => m.source === m.destination && (path === m.source || path.startsWith(m.source.endsWith(sep) ? m.source : m.source + sep)))
 }
@@ -120,23 +120,23 @@ export async function containerMountsPath(name: string, path: string): Promise<b
   return c.exists && mountsCover(c.mounts, path)
 }
 
-/** Ordner im Container, unter dem Login-Dateien read-only liegen (je CLI ein Unterordner). */
+/** Folder in the container under which login files are read-only (one subfolder per CLI). */
 export const LOGIN_MOUNT_ROOT = '/leitstand-logins'
 
 export interface LoginMount {
   cli: 'codex' | 'claude' | 'gemini' | 'opencode'
-  /** Datei auf diesem Mac. */
+  /** File on this Mac. */
   hostPath: string
-  /** Ziel im Container (read-only). */
+  /** Target in the container (read-only). */
   containerPath: string
   exists: boolean
-  /** Warum es fehlt, z. B. Login im macOS-Schlüsselbund. */
+  /** Why it is missing, e.g. login in the macOS keychain. */
   note: string | null
 }
 
 /**
- * Login-Dateien der CLIs, die read-only in einen Container eingehängt werden können – nur einzelne Dateien,
- * keine Verläufe oder Einstellungen. Claude Code legt den Login auf macOS im Schlüsselbund ab; dann gibt es keine Datei.
+ * Login files of the CLIs that can be mounted read-only into a container – only individual files,
+ * no histories or settings. Claude Code stores the login in the keychain on macOS; then there is no file.
  */
 export function loginMountCandidates(env: NodeJS.ProcessEnv = process.env, home = homedir()): LoginMount[] {
   const codexHome = env.CODEX_HOME || join(home, '.codex')
@@ -164,15 +164,15 @@ export function loginMountCandidates(env: NodeJS.ProcessEnv = process.env, home 
   })
 }
 
-/** docker-Argumente für die read-only-Logins (nur vorhandene Dateien). */
+/** docker arguments for the read-only logins (only existing files). */
 export function loginMountArgs(mounts: LoginMount[]): string[] {
   return mounts.filter((m) => m.exists).flatMap((m) => ['-v', `${m.hostPath}:${m.containerPath}:ro`])
 }
 
 /**
- * Container für ein Projekt anlegen und starten: Projektordner und Worktree-Ordner unter demselben Pfad eingebunden,
- * Arbeitsordner = Projektordner, hält sich mit `tail -f /dev/null` am Leben. Logins der CLIs werden nie kopiert; mit
- * mountLogins werden nur die Login-Dateien read-only unter /leitstand-logins eingehängt (Boot-Skript in remote.ts verlinkt sie).
+ * Create and start a container for a project: project folder and worktree folder mounted under the same path,
+ * working folder = project folder, kept alive with `tail -f /dev/null`. CLI logins are never copied; with
+ * mountLogins only the login files are mounted read-only under /leitstand-logins (boot script in remote.ts links them).
  */
 export async function createProjectContainer(opts: {
   name: string
@@ -180,7 +180,7 @@ export async function createProjectContainer(opts: {
   projectId: string
   projectPath: string
   worktreesDir: string
-  /** Nur auf ausdrücklichen Haken des Nutzers: Login-Dateien read-only einhängen (Standard aus). */
+  /** Only on the user's explicit checkbox: mount login files read-only (default off). */
   mountLogins?: boolean
 }): Promise<DockerContainerInfo> {
   if (!IMAGE_RE.test(opts.image)) throw new Error(t('Invalid image name'))
@@ -189,7 +189,7 @@ export async function createProjectContainer(opts: {
   const args = [
     'create',
     '--pull',
-    'never', // nie still ein Image ziehen
+    'never', // never silently pull an image
     '--name',
     opts.name,
     '--label',
@@ -221,8 +221,8 @@ export async function createProjectContainer(opts: {
 }
 
 /**
- * Container entfernen (docker rm -f) – nur einen, den der Leitstand selbst angelegt hat (Label leitstand.project).
- * Eingebundene Ordner bleiben, sie liegen auf dem Mac; verloren geht nur, was im Container selbst geändert wurde.
+ * Remove a container (docker rm -f) – only one that Leitstand created itself (label leitstand.project).
+ * Mounted folders stay, they live on the Mac; only what was changed inside the container itself is lost.
  */
 export async function removeContainer(name: string): Promise<void> {
   if (!CONTAINER_RE.test(name)) throw new Error(t('Invalid container name'))

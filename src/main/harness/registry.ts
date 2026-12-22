@@ -1,5 +1,5 @@
-// Liste aller Adapter, Erkennung (installiert/angemeldet) mit Cache.
-// Tests können einzelne Adapter durch Fakes ersetzen (setAdapterForTests).
+// List of all adapters, detection (installed/signed in) with cache.
+// Tests can replace individual adapters with fakes (setAdapterForTests).
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { emitUi } from '../bus'
@@ -29,7 +29,7 @@ export function getAdapter(id: HarnessId): HarnessAdapter {
   return a
 }
 
-/** Nur für Tests: Adapter ersetzen (null = wieder Standard). */
+/** Tests only: replace an adapter (null = back to default). */
 export function setAdapterForTests(id: HarnessId, adapter: HarnessAdapter | null): void {
   if (adapter) overrides.set(id, adapter)
   else overrides.delete(id)
@@ -58,7 +58,7 @@ async function detectOne(id: HarnessId): Promise<HarnessInfo> {
   }
 }
 
-/** Erkennung neu ausführen (parallel), Cache füllen, Oberfläche benachrichtigen. */
+/** Re-run detection (in parallel), fill the cache, notify the UI. */
 export function refreshHarnesses(): Promise<HarnessInfo[]> {
   if (pending) return pending
   pending = Promise.all(HARNESS_ORDER.map(detectOne))
@@ -73,14 +73,14 @@ export function refreshHarnesses(): Promise<HarnessInfo[]> {
   return pending
 }
 
-/** Liste aus dem Cache (erkennt beim ersten Aufruf). */
+/** List from the cache (detects on first call). */
 export async function listHarnesses(): Promise<HarnessInfo[]> {
   return cache ?? refreshHarnesses()
 }
 
 /**
- * Nur einzelne Harnesses neu erkennen (z. B. solange eine Login-Karte sichtbar ist).
- * Ergebnis wird in den Cache übernommen; harness.updated nur, wenn sich etwas geändert hat.
+ * Re-detect only individual harnesses (e.g. while a login card is visible).
+ * The result is taken into the cache; harness.updated only if something changed.
  */
 export async function recheckHarnesses(ids: HarnessId[]): Promise<{ list: HarnessInfo[]; changed: HarnessId[]; loggedIn: HarnessId[] }> {
   const prev = await listHarnesses()
@@ -94,7 +94,7 @@ export async function recheckHarnesses(ids: HarnessId[]): Promise<{ list: Harnes
   return { list: cache, changed, loggedIn }
 }
 
-/** Letzter bekannter Stand ohne zu warten (null = noch nicht erkannt). */
+/** Last known state without waiting (null = not yet detected). */
 export function cachedHarness(id: HarnessId): HarnessInfo | null {
   return cache?.find((h) => h.id === id) ?? null
 }

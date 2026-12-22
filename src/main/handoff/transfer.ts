@@ -1,5 +1,5 @@
-// Übertragung zum Ziel: Manifest anbieten → Ziel meldet fehlende Inhalte (sha256) → nur die schicken.
-// Kleine Dateien gebündelt, große (> CHUNK_SIZE) in Teilen mit Prüfsumme und Wiederaufnahme.
+// Transfer to the target: offer the manifest → target reports missing contents (sha256) → send only those.
+// Small files bundled, large ones (> CHUNK_SIZE) in parts with checksum and resumption.
 import { createHash } from 'node:crypto'
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
 import type { ExportedBundle, MissingBlob } from './bundle'
@@ -57,7 +57,7 @@ export const fetchLock = (baseUrl: string, projectId: string, o?: PeerCallOption
 export const fetchHello = (baseUrl: string, o?: PeerCallOptions) =>
   call<{ app: string; deviceName: string; version?: number; protocol?: number }>(baseUrl, 'GET', '/leitstand/hello', undefined, o)
 
-/** threadIds nur bei Chats ohne Projekt (ab v4): das andere Gerät schickt genau diese Chats zurück. */
+/** threadIds only for chats without a project (from v4): the other device sends exactly these chats back. */
 export const requestReturn = (baseUrl: string, projectId: string, o?: PeerCallOptions & { threadIds?: string[] }) =>
   call<{ accepted: boolean }>(baseUrl, 'POST', '/leitstand/handoff/request-return', o?.threadIds ? { projectId, threadIds: o.threadIds } : { projectId }, o)
 
@@ -77,22 +77,22 @@ export interface SendOptions {
   baseUrl: string
   bundle: ExportedBundle
   transferId: string
-  /** Teilgröße und Schwelle für große Dateien (Standard 8 MB, für Tests kleiner). */
+  /** Chunk size and threshold for large files (default 8 MB, smaller for tests). */
   chunkSize?: number
-  /** Höchstgröße eines Stapels kleiner Dateien. */
+  /** Maximum size of a batch of small files. */
   batchBytes?: number
   signal?: AbortSignal
   onProgress?: (sentBytes: number, totalBytes: number, detail: string) => void
-  /** Nach jedem erfolgreich übertragenen Teil/Stapel (Tests: gezielter Abbruch). */
+  /** After every successfully transferred chunk/batch (tests: targeted abort). */
   onSent?: (info: { sha256s: string[]; bytes: number }) => void
 }
 
 export interface SendResult {
-  /** Anzahl unterschiedlicher Inhalte, die das Ziel angefordert hat. */
+  /** Number of distinct contents the target requested. */
   requested: number
-  /** Tatsächlich gesendete Nutzbytes. */
+  /** Payload bytes actually sent. */
   sentBytes: number
-  /** Gesamtgröße des Arbeitsstands. */
+  /** Total size of the working state. */
   totalBytes: number
   /** Manifest-Pfade, deren Inhalt gesendet wurde. */
   sentPaths: string[]
@@ -149,7 +149,7 @@ export async function sendBundle(o: SendOptions): Promise<SendResult> {
   }
   await flush()
 
-  // Große Dateien in Teilen, ab dem vom Ziel gemeldeten Versatz
+  // Large files in chunks, from the offset reported by the target
   for (const m of offer.missing.filter((x) => x.size > chunkSize)) {
     const abs = sourceOf(m.sha256)
     const fd = openSync(abs, 'r')
@@ -167,7 +167,7 @@ export async function sendBundle(o: SendOptions): Promise<SendResult> {
             headers: { 'x-chunk-sha256': createHash('sha256').update(buf).digest('hex') }
           })
         } catch (err) {
-          // Ziel hat einen anderen Stand (z. B. nach Abbruch) → dort weitermachen
+          // Target has a different state (e.g. after an abort) → continue there
           if (err instanceof PeerHttpError && err.status === 409 && typeof err.body.offset === 'number') {
             sent += err.body.offset - offset
             offset = err.body.offset

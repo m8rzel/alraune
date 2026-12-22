@@ -1,45 +1,45 @@
-// IPC-Kanäle und Typen für Block 4: Änderungen je Thread (Diff), Übernehmen/Verwerfen, Pull Request über gh, Kosten je Thread.
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels and types for block 4: changes per thread (diff), apply/discard, pull request via gh, cost per thread.
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 
 export type DiffFileStatus = 'added' | 'modified' | 'deleted' | 'renamed'
 
 export interface DiffFileSummary {
-  /** Pfad relativ zur Repo-Wurzel (neuer Pfad bei Umbenennung). */
+  /** Path relative to the repo root (new path on rename). */
   path: string
   oldPath: string | null
   status: DiffFileStatus
-  /** null bei Binärdateien. */
+  /** null for binary files. */
   additions: number | null
   deletions: number | null
   binary: boolean
 }
 
-/** Was mit den Änderungen eines Threads schon passiert ist (aus den Ereignissen). */
+/** What has already happened to a thread's changes (from the events). */
 export interface ThreadOutcome {
   kind: 'merged' | 'discarded' | 'pr'
   at: string
-  /** z. B. Ziel-Branch, PR-Adresse. */
+  /** e.g. target branch, PR address. */
   detail: string | null
 }
 
 export interface ThreadDiff {
-  /** false = keine Diff-Ansicht möglich (kein eigener Worktree, entfernt, SSH …); reason erklärt warum. */
+  /** false = no diff view possible (no own worktree, remote, SSH …); reason explains why. */
   available: boolean
   reason: string | null
   branch: string | null
-  /** Basis-Commit (merge-base zwischen Thread-Branch und aktuellem Stand des Projektordners). */
+  /** Base commit (merge-base between thread branch and current state of the project folder). */
   base: string | null
-  /** Branch des Projektordners (Ziel beim Übernehmen), null = losgelöster HEAD. */
+  /** Branch of the project folder (target when applying), null = detached HEAD. */
   targetBranch: string | null
   files: DiffFileSummary[]
   additions: number
   deletions: number
-  /** Dateien mit uncommitteten Änderungen im Worktree (in files schon enthalten). */
+  /** Files with uncommitted changes in the worktree (already included in files). */
   uncommitted: number
-  /** Commits auf dem Thread-Branch seit der Basis. */
+  /** Commits on the thread branch since the base. */
   commits: number
   outcome: ThreadOutcome | null
-  /** Entfernter Arbeitsort (z. B. "ssh:mini"), wenn die Änderungen am Ziel liegen; sonst null/fehlt. */
+  /** Remote working location (e.g. "ssh:mini") if the changes are at the target; otherwise null/missing. */
   location?: string | null
 }
 
@@ -56,24 +56,24 @@ export interface ThreadFileDiff {
   path: string
   binary: boolean
   lines: DiffLine[]
-  /** Zeilen insgesamt (ohne Kopfzeilen); > lines.length = gekürzt. */
+  /** Total lines (without header lines); > lines.length = truncated. */
   totalLines: number
   truncated: boolean
 }
 
 export interface MergePreview {
-  /** true = Übernehmen ist möglich (sauberer Projektordner, keine Konflikte, es gibt Änderungen). */
+  /** true = applying is possible (clean project folder, no conflicts, there are changes). */
   ok: boolean
-  /** Erklärung, warum nicht (deutsch, für die Oberfläche). */
+  /** Explanation why not (German, for the UI). */
   blocker: string | null
   projectPath: string
   targetBranch: string | null
   branch: string | null
   files: DiffFileSummary[]
   conflicts: string[]
-  /** Uncommittete Dateien im Projektordner (dann kein Übernehmen). */
+  /** Uncommitted files in the project folder (then no applying). */
   dirtyFiles: string[]
-  /** Uncommittete Dateien im Worktree: werden beim Übernehmen vorher im Thread-Branch committet. */
+  /** Uncommitted files in the worktree: committed to the thread branch first when applying. */
   worktreeUncommitted: number
   commits: number
 }
@@ -82,32 +82,32 @@ export type MergeMode = 'merge' | 'squash'
 
 export interface MergeResult {
   ok: boolean
-  /** Neuer Commit im Projektordner. */
+  /** New commit in the project folder. */
   commit: string | null
   conflicts: string[]
   message: string
 }
 
 export interface GhStatus {
-  /** gh gefunden, angemeldet und GitHub-Remote vorhanden. */
+  /** gh found, signed in and a GitHub remote present. */
   available: boolean
   ghInstalled: boolean
   loggedIn: boolean
-  /** Remote-Name und Adresse, wenn es ein GitHub-Remote gibt. */
+  /** Remote name and address, if there is a GitHub remote. */
   remote: string | null
   remoteUrl: string | null
-  /** Erklärung, wenn nicht verfügbar. */
+  /** Explanation if not available. */
   reason: string | null
-  /** Befehl zum Kopieren, wenn gh nicht angemeldet ist. */
+  /** Command to copy if gh is not signed in. */
   loginCommand: string | null
-  /** Vorschlag für den Ziel-Branch (aktueller Branch des Projektordners). */
+  /** Suggestion for the target branch (current branch of the project folder). */
   defaultBase: string | null
-  /** Lokale Branches des Projekts (ohne leitstand/*) als Auswahl. */
+  /** Local branches of the project (without leitstand/*) as choices. */
   bases: string[]
-  /** Vorschlag Titel/Text. */
+  /** Suggested title/text. */
   title: string
   body: string
-  /** true = Pull Request an diesem Ort grundsätzlich nicht angeboten (z. B. SSH); reason erklärt warum. */
+  /** true = pull request generally not offered at this location (e.g. SSH); reason explains why. */
   unsupported?: boolean
 }
 
@@ -122,12 +122,12 @@ export interface PrResult {
   message: string
 }
 
-/** Kosten eines Threads: nur was die Harnesses gemeldet haben. null = unbekannt. */
+/** Cost of a thread: only what the harnesses reported. null = unknown. */
 export interface ThreadCost {
   runs: number
   inputTokens: number | null
   outputTokens: number | null
-  /** Listenpreis-Gegenwert in USD (Claude Code meldet ihn), null = unbekannt. */
+  /** List-price equivalent in USD (Claude Code reports it), null = unknown. */
   costUsd: number | null
 }
 
@@ -138,11 +138,11 @@ export interface ProjectCost {
 
 export interface ReviewApi {
   'threads.diff': (threadId: string) => ThreadDiff
-  /** Unified-Diff einer Datei; maxLines kürzt (Standard 400). */
+  /** Unified diff of a file; maxLines truncates (default 400). */
   'threads.diffFile': (threadId: string, path: string, maxLines?: number) => ThreadFileDiff
   'threads.mergePreview': (threadId: string) => MergePreview
   'threads.merge': (threadId: string, mode: MergeMode, message?: string) => MergeResult
-  /** Worktree entfernen, Branch leitstand/* des Threads löschen, Thread auf erledigt. */
+  /** Remove the worktree, delete the thread's leitstand/* branch, set the thread to done. */
   'threads.discard': (threadId: string) => void
   'threads.prStatus': (threadId: string) => GhStatus
   'threads.createPr': (threadId: string, input: PrInput) => PrResult

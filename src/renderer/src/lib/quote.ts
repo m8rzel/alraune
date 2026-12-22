@@ -1,9 +1,9 @@
-// Zitate in Nachrichten: Antworten auf markierten Text schreibt „> …“ vor die Antwort; die Blase zeigt das wieder als Zitat.
+// Quotes in messages: replying to selected text writes "> …" before the reply; the bubble shows it as a quote again.
 
-/** Längere Auswahl kürzen: die Harness kennt die Nachricht schon, das Zitat zeigt nur, worum es geht. */
+/** Shorten longer selections: the harness already knows the message, the quote only shows what it's about. */
 const MAX_QUOTE = 2000
 
-/** Markierter Text als Markdown-Zitat, Zeilen bleiben erhalten. */
+/** Selected text as a Markdown quote, lines are preserved. */
 export function quoteSelection(selected: string): string {
   const text = selected
     .replace(/\r\n?/g, '\n')
@@ -18,7 +18,7 @@ export function quoteSelection(selected: string): string {
     .join('\n')
 }
 
-/** Eine Antwort auf eine markierte Stelle. */
+/** A reply to a selected passage. */
 export interface SelectionAnswer {
   selected: string
   reply: string
@@ -26,7 +26,7 @@ export interface SelectionAnswer {
 
 const RULE = '---'
 
-/** Nachricht aus Antworten (je Zitat und Antwort) und dem übrigen Text; der steht hinter einer Trennlinie, damit er nicht zur letzten Stelle zählt. */
+/** Message from replies (per quote and reply) and the remaining text; that goes behind a divider so it doesn't count toward the last passage. */
 export function joinReplies(replies: SelectionAnswer[], text = ''): string {
   if (!replies.length) return text
   const out = replies.map((r) => `${quoteSelection(r.selected)}\n\n${r.reply.trim()}`)
@@ -39,7 +39,7 @@ export interface QuotePart {
   text: string
 }
 
-/** Nachricht mit Zitat am Anfang in Zitate, Antworten und Trennlinie zerlegen; ohne Zitat (oder ohne Text danach) null. */
+/** Split a message starting with a quote into quotes, replies and divider; without a quote (or without text after it) null. */
 export function splitQuotes(text: string): QuotePart[] | null {
   const isQuote = (l: string) => /^>( |$)/.test(l)
   const lines = text.split('\n')

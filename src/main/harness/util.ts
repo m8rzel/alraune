@@ -1,6 +1,6 @@
-// Gemeinsame Bausteine der Adapter: Zeilen-Puffer, Event-Warteschlange, Prozessstart mit JSONL-Ausgabe,
-// Suche nach CLI-Binärdateien und kurze Zusammenfassungen von Werkzeug-Aufrufen.
-// Keine Electron-Abhängigkeit (wird in Tests geladen).
+// Shared building blocks of the adapters: line buffer, event queue, process start with JSONL output,
+// search for CLI binaries and short summaries of tool calls.
+// No Electron dependency (loaded in tests).
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { accessSync, constants, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -11,7 +11,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
 import { ownTool } from '@shared/tool-labels'
 
-/** Zerlegt einen Byte-/Text-Strom in vollständige Zeilen; unvollständige Reste bleiben bis zum nächsten Stück liegen. */
+/** Splits a byte/text stream into complete lines; incomplete remainders stay until the next chunk. */
 export class LineSplitter {
   private rest = ''
   push(chunk: string): string[] {
@@ -20,7 +20,7 @@ export class LineSplitter {
     this.rest = parts.pop() ?? ''
     return parts.filter((l) => l.trim().length > 0)
   }
-  /** Am Ende: verbliebene (evtl. unvollständige) Zeile. */
+  /** At the end: remaining (possibly incomplete) line. */
   flush(): string[] {
     const r = this.rest
     this.rest = ''
@@ -28,7 +28,7 @@ export class LineSplitter {
   }
 }
 
-/** JSON einer Zeile lesen, ohne zu werfen. */
+/** Parse the JSON of a line without throwing. */
 export function parseJsonLine(line: string): Record<string, any> | null {
   const t = line.trim()
   if (!t.startsWith('{')) return null
@@ -40,7 +40,7 @@ export function parseJsonLine(line: string): Record<string, any> | null {
   }
 }
 
-/** Einfache asynchrone Warteschlange als AsyncIterable. */
+/** Simple asynchronous queue as an AsyncIterable. */
 export class AsyncQueue<T> implements AsyncIterable<T> {
   private items: T[] = []
   private waiting: Array<(r: IteratorResult<T>) => void> = []
@@ -70,7 +70,7 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
   }
 }
 
-/** Ordner, in denen CLIs typischerweise liegen. Aus dem Finder gestartete Apps haben nur einen kargen PATH. */
+/** Folders where CLIs typically live. Apps started from the Finder only have a sparse PATH. */
 export function searchPath(): string[] {
   const home = homedir()
   const extra = [
@@ -91,7 +91,7 @@ export function searchPath(): string[] {
   ]
   const fromEnv = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
   if (process.platform === 'win32') {
-    // Windows: npm-Shims (%APPDATA%\npm), Nutzer-Installationen (Claude-Installer: %USERPROFILE%\.local\bin)
+    // Windows: npm shims (%APPDATA%\npm), user installations (Claude installer: %USERPROFILE%\.local\bin)
     const appData = process.env.APPDATA ?? join(home, 'AppData', 'Roaming')
     const local = process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local')
     const win = [join(home, '.local', 'bin'), join(appData, 'npm'), join(home, '.bun', 'bin'), join(home, '.opencode', 'bin'), join(home, '.grok', 'bin'), join(local, 'Volta', 'bin'), join(local, 'pnpm')]
@@ -100,13 +100,13 @@ export function searchPath(): string[] {
   return [...new Set([...fromEnv, ...extra])]
 }
 
-/** Endungen, unter denen Windows ein Programm findet (.exe vor npm-Shims .cmd); sonst nur der Name selbst. */
+/** Extensions under which Windows finds a program (.exe before npm shims .cmd); otherwise only the name itself. */
 export function binaryNames(name: string, platform: NodeJS.Platform = process.platform): string[] {
   if (platform !== 'win32' || /\.(exe|cmd|bat|com)$/i.test(name)) return [name]
   return ['.exe', '.cmd', '.bat', '.com'].map((e) => name + e)
 }
 
-/** Ziel-Skript eines npm-Shims (cmd-shim: "%_prog%" "%dp0%\node_modules\…\cli.js" %*), sonst null. */
+/** Target script of an npm shim (cmd-shim: "%_prog%" "%dp0%\node_modules\…\cli.js" %*), otherwise null. */
 export function npmShimTarget(shimPath: string, read: (p: string) => string = (p) => readFileSync(p, 'utf8')): string | null {
   let text: string
   try {
@@ -118,15 +118,15 @@ export function npmShimTarget(shimPath: string, read: (p: string) => string = (p
   return m ? join(dirname(shimPath), m[1].replace(/\\/g, sep)) : null
 }
 
-/** Ein Argument für cmd.exe /s /c in Anführungszeichen setzen. */
+/** Put an argument for cmd.exe /s /c in quotes. */
 function cmdQuote(a: string): string {
   return `"${a.replace(/"/g, '""')}"`
 }
 
 /**
- * Startbarer Befehl. Windows startet .cmd/.bat (npm-Shims wie codex.cmd, gemini.cmd) nicht ohne Shell (Node: EINVAL).
- * Ein npm-Shim läuft daher direkt mit node (sauberer Prozessbaum, kein Quoting über cmd.exe); ohne node über cmd.exe.
- * Auf macOS und Linux unverändert.
+ * Startable command. Windows doesn't start .cmd/.bat (npm shims like codex.cmd, gemini.cmd) without a shell (Node: EINVAL).
+ * An npm shim therefore runs directly with node (clean process tree, no quoting via cmd.exe); without node via cmd.exe.
+ * Unchanged on macOS and Linux.
  */
 export function launchable(cmd: string, args: string[], platform: NodeJS.Platform = process.platform): { cmd: string; args: string[]; windowsVerbatimArguments?: boolean } {
   if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(cmd)) return { cmd, args }
@@ -136,27 +136,27 @@ export function launchable(cmd: string, args: string[], platform: NodeJS.Platfor
   return { cmd: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${[cmd, ...args].map(cmdQuote).join(' ')}"`], windowsVerbatimArguments: true }
 }
 
-/** PATH-Wert für Kindprozesse (damit z. B. node/git/npx gefunden werden). */
+/** PATH value for child processes (so that e.g. node/git/npx are found). */
 export function childPathEnv(): string {
   return searchPath().join(delimiter)
 }
 
-/** Selbst gewählte Pfade je Programmname (z. B. claude → /opt/…/claude), gesetzt aus den Einstellungen. */
+/** User-chosen paths per program name (e.g. claude → /opt/…/claude), set from the settings. */
 const binaryOverrides = new Map<string, string>()
 
-/** Eigenen Pfad für ein Programm setzen (null = wieder im PATH suchen). */
+/** Set a custom path for a program (null = search in PATH again). */
 export function setBinaryOverride(name: string, path: string | null): void {
   if (path) binaryOverrides.set(name, path)
   else binaryOverrides.delete(name)
 }
 
-/** Programmnamen echter Harness-CLIs (siehe harness/binaries.ts BINARY_NAMES) */
+/** Program names of real harness CLIs (see harness/binaries.ts BINARY_NAMES) */
 const HARNESS_BINARIES = new Set(['claude', 'codex', 'gemini', 'opencode', 'grok'])
 
 /**
- * Sperre für Test-Instanzen (LEITSTAND_TEST=1): Harness-CLIs nur aus LEITSTAND_FAKE_HARNESS_DIR (Ersatz-Harness),
- * nie aus PATH oder einem gespeicherten Pfad. Echte Läufe nur mit ausdrücklicher Freischaltung
- * LEITSTAND_ALLOW_REAL_HARNESS=1. Liefert undefined, wenn die Sperre nicht greift.
+ * Lock for test instances (LEITSTAND_TEST=1): harness CLIs only from LEITSTAND_FAKE_HARNESS_DIR (fake harness),
+ * never from PATH or a stored path. Real runs only with explicit unlocking
+ * LEITSTAND_ALLOW_REAL_HARNESS=1. Returns undefined if the lock doesn't apply.
  */
 export function testHarnessBinary(name: string, env: NodeJS.ProcessEnv = process.env): string | null | undefined {
   if (env.LEITSTAND_TEST !== '1' || env.LEITSTAND_ALLOW_REAL_HARNESS === '1' || !HARNESS_BINARIES.has(name)) return undefined
@@ -171,7 +171,7 @@ export function testHarnessBinary(name: string, env: NodeJS.ProcessEnv = process
   }
 }
 
-/** Befehl vor dem Start prüfen: in Test-Instanzen nie eine echte Harness-CLI (auch nicht über den Fallback „claude“ aus PATH) */
+/** Check the command before starting: in test instances never a real harness CLI (not even via the "claude" fallback from PATH) */
 export function guardHarnessCmd(cmd: string, env: NodeJS.ProcessEnv = process.env): string {
   const t = testHarnessBinary(basename(cmd), env)
   if (t === undefined || isTempFake(cmd)) return cmd
@@ -181,19 +181,19 @@ export function guardHarnessCmd(cmd: string, env: NodeJS.ProcessEnv = process.en
 
 const TEMP_ROOTS = ['/private/var/folders', '/private/tmp', '/tmp', '/var/folders']
 
-/** Von Tests selbst angelegte Ersatz-CLI im Temp-Ordner (echte CLIs liegen nie dort): auch im Testmodus erlaubt */
+/** Fake CLI created by tests themselves in the temp folder (real CLIs are never there): allowed in test mode too */
 function isTempFake(p: string): boolean {
   if (!isAbsolute(p)) return false
   try {
     const real = realpathSync(p)
-    // Feste Temp-Wurzeln (nicht $TMPDIR, das auf $HOME o. ä. zeigen könnte)
+    // Fixed temp roots (not $TMPDIR, which could point to $HOME or similar)
     return TEMP_ROOTS.some((r) => real.startsWith(r + sep))
   } catch {
     return false
   }
 }
 
-/** Sucht eine ausführbare Datei: zuerst ein selbst gewählter Pfad, dann der erweiterte PATH. */
+/** Searches for an executable: first a user-chosen path, then the extended PATH. */
 export function findBinary(name: string): string | null {
   const own0 = binaryOverrides.get(name)
   if (own0 && testHarnessBinary(name) !== undefined && isTempFake(own0)) return own0
@@ -205,7 +205,7 @@ export function findBinary(name: string): string | null {
       accessSync(own, constants.X_OK)
       return own
     } catch {
-      /* gewählter Pfad nicht (mehr) ausführbar – normale Suche */
+      /* chosen path not executable (anymore) – normal search */
     }
   }
   for (const dir of searchPath()) {
@@ -215,14 +215,14 @@ export function findBinary(name: string): string | null {
         accessSync(p, constants.X_OK)
         return p
       } catch {
-        /* weiter */
+        /* continue */
       }
     }
   }
   return null
 }
 
-/** Führt einen kurzen Befehl aus und liefert stdout (oder null bei Fehler/Timeout). Nur für Erkennung. */
+/** Runs a short command and returns stdout (or null on error/timeout). For detection only. */
 export function runQuiet(cmd: string, args: string[], timeoutMs = 8000): Promise<{ stdout: string; stderr: string; code: number } | null> {
   return new Promise((resolve) => {
     const l = launchable(cmd, args)
@@ -235,7 +235,7 @@ export function runQuiet(cmd: string, args: string[], timeoutMs = 8000): Promise
   })
 }
 
-/** Erste Versionsnummer aus einer Ausgabe ziehen. */
+/** Extract the first version number from an output. */
 export function extractVersion(s: string): string | null {
   const m = s.match(/\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?/)
   return m ? m[0] : null
@@ -243,7 +243,7 @@ export function extractVersion(s: string): string | null {
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-/** Menschenlesbare Kurzbeschreibung eines Werkzeug-Aufrufs (für Statuszeile und kompakte Nachricht). */
+/** Human-readable short description of a tool call (for status line and compact message). */
 export function summarizeToolUse(name: string, input: unknown): string {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>
   const file = (i.file_path ?? i.path ?? i.filePath ?? i.absolute_path ?? i.notebook_path) as string | undefined
@@ -278,9 +278,9 @@ const INTERPRETER_LABELS: [RegExp, string][] = [
 ]
 
 /**
- * Kurzer, lesbarer Statustext für die Thread-Karte (statt des rohen Befehls samt Heredoc): die Beschreibung, die die
- * Harness mitschickt (Claude: description), sonst „Führt ein Python-Skript aus“ bzw. die erste Zeile des Befehls.
- * Der vollständige Befehl bleibt im Verlauf (summarizeToolUse).
+ * Short, readable status text for the thread card (instead of the raw command including heredoc): the description the
+ * harness sends along (Claude: description), otherwise "Führt ein Python-Skript aus" or the first line of the command.
+ * The full command stays in the history (summarizeToolUse).
  */
 export function readableToolStep(name: string, input: unknown): string {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>
@@ -289,7 +289,7 @@ export function readableToolStep(name: string, input: unknown): string {
   const desc = typeof i.description === 'string' ? i.description.trim() : ''
   if (desc) return clip(desc.replace(/\s+/g, ' '), 120)
   let cmd = (Array.isArray(i.command) ? i.command.join(' ') : String(i.command ?? i.cmd ?? '')).trim()
-  // Shell-Hülle der Harness (Codex: /bin/zsh -lc "…") abschneiden, damit das eigentliche Programm zählt
+  // Cut off the harness's shell wrapper (Codex: /bin/zsh -lc "…") so the actual program counts
   const wrap = cmd.match(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/)
   if (wrap) cmd = wrap[2].trim()
   const first = cmd.split('\n')[0].trim()
@@ -300,7 +300,7 @@ export function readableToolStep(name: string, input: unknown): string {
   return clip(tr('Runs “{command}”', { command: first.replace(/\s*<<-?\s*['"]?\w+['"]?.*$/, '').replace(/\s+/g, ' ') }), 120)
 }
 
-/** Werkzeuge, die Dateien ändern → Pfad, sonst null. */
+/** Tools that change files → path, otherwise null. */
 export function changedFileOf(name: string, input: unknown): string | null {
   const n = name.toLowerCase()
   if (!['write', 'edit', 'multiedit', 'notebookedit', 'write_file', 'replace', 'edit_file'].includes(n)) return null
@@ -309,7 +309,7 @@ export function changedFileOf(name: string, input: unknown): string | null {
   return typeof p === 'string' ? p : null
 }
 
-/** Werkzeug-Ausgabe zu Text machen (String, Array aus Text-Blöcken oder Objekt). */
+/** Turn tool output into text (string, array of text blocks or object). */
 export function toolOutputText(content: unknown): string {
   if (content == null) return ''
   if (typeof content === 'string') return content
@@ -318,27 +318,27 @@ export function toolOutputText(content: unknown): string {
       .map((c) => (typeof c === 'string' ? c : c && typeof c === 'object' && 'text' in c ? String((c as any).text) : c?.type === 'image' ? '[Bild]' : ''))
       .filter(Boolean)
       .join('\n')
-  // MCP-Ergebnis {content:[…]}: wie ein Block-Array
+  // MCP result {content:[…]}: like a block array
   if (typeof content === 'object' && Array.isArray((content as any).content)) return toolOutputText((content as any).content)
   try {
-    // Bildblöcke nie als Base64 in den Text (der landet in der DB-Nachricht)
+    // Never put image blocks as Base64 into the text (it ends up in the DB message)
     return JSON.stringify(content, (_k, v) => (v && typeof v === 'object' && v.type === 'image' ? '[Bild]' : v))
   } catch {
     return String(content)
   }
 }
 
-/** Höchstens so viele Bilder je Werkzeug-Ergebnis werden übernommen */
+/** At most this many images per tool result are taken over */
 export const TOOL_IMAGES_MAX = 8
 
-/** data:image/…;base64,… → ToolImage (sonst null) */
+/** data:image/…;base64,… → ToolImage (otherwise null) */
 export function imageFromDataUrl(url: unknown): ToolImage | null {
   if (typeof url !== 'string') return null
   const m = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(url.slice(0, 100))
   return m ? { mediaType: m[1].toLowerCase(), data: url.slice(m[0].length) } : null
 }
 
-/** Ein Block als Bild: Claude-Format {type:'image', source:{type:'base64', media_type, data}} oder MCP-Format {type:'image', data, mimeType} */
+/** A block as an image: Claude format {type:'image', source:{type:'base64', media_type, data}} or MCP format {type:'image', data, mimeType} */
 function imageOfBlock(c: any): ToolImage | null {
   if (!c || typeof c !== 'object' || c.type !== 'image') return null
   const src = c.source
@@ -349,8 +349,8 @@ function imageOfBlock(c: any): ToolImage | null {
 }
 
 /**
- * Bilder aus einer Werkzeug-Ausgabe (Array aus Blöcken, auch verschachtelt in content oder als {content:[…]} wie bei
- * MCP-Ergebnissen). Nur Base64-Blöcke; URLs werden nicht geholt.
+ * Images from a tool output (array of blocks, also nested in content or as {content:[…]} as with
+ * MCP results). Only Base64 blocks; URLs are not fetched.
  */
 export function toolOutputImages(content: unknown): ToolImage[] {
   const out: ToolImage[] = []
@@ -368,7 +368,7 @@ export function toolOutputImages(content: unknown): ToolImage[] {
   return out
 }
 
-/** images nur anhängen, wenn es welche gibt (Events ohne Bild bleiben unverändert) */
+/** Only attach images if there are any (events without an image stay unchanged) */
 export function withImages<T extends object>(ev: T, images: ToolImage[]): T & { images?: ToolImage[] } {
   return images.length ? { ...ev, images } : ev
 }
@@ -378,42 +378,42 @@ export interface JsonlRunOptions {
   args: string[]
   cwd: string
   /**
-   * Arbeitsort. Fehlt er, läuft der Befehl lokal im cwd.
-   * Docker/SSH: Start über `docker exec`/`ssh`, cwd ist der Pfad am Ziel.
+   * Work location. If missing, the command runs locally in cwd.
+   * Docker/SSH: start via `docker exec`/`ssh`, cwd is the path on the target.
    */
   location?: WorkLocation
   env?: Record<string, string | undefined>
-  /** Wird an stdin geschrieben und dann geschlossen (z. B. der Auftrag). */
+  /** Written to stdin and then closed (e.g. the task). */
   stdin?: string
-  /** stdin offen lassen; der Auftrag kommt später über run.send() (vorgewärmter Prozess, nur lokal). */
+  /** Leave stdin open; the task comes later via run.send() (prewarmed process, local only). */
   deferStdin?: boolean
   /**
-   * stdin nach dem Auftrag (stdin bzw. send()) offen lassen: weitere Zeilen über writeInput(), Schluss über endInput().
-   * Für CLIs mit Eingabestrom (Claude Code `--input-format stream-json`). Auch an entfernten Orten (nach der Präambel).
+   * Leave stdin open after the task (stdin or send()): further lines via writeInput(), close via endInput().
+   * For CLIs with an input stream (Claude Code `--input-format stream-json`). Also at remote locations (after the preamble).
    */
   keepStdinOpen?: boolean
-  /** Übersetzt eine JSON-Zeile in Events. Darf Zustand halten. */
+  /** Translates a JSON line into events. May hold state. */
   onJson: (obj: Record<string, any>) => HarnessEvent[]
-  /** Nicht-JSON-Zeilen auf stdout (optional). */
+  /** Non-JSON lines on stdout (optional). */
   onText?: (line: string) => HarnessEvent[]
-  /** Nach Prozessende, vor 'exit' (z. B. um aufzuräumen oder letzte Events zu ergänzen). */
+  /** After process end, before 'exit' (e.g. to clean up or add final events). */
   onClose?: (code: number | null, stderrTail: string, sawResult: boolean) => HarnessEvent[]
-  /** Etikett für Fehlermeldungen. */
+  /** Label for error messages. */
   label: string
 }
 
 /**
- * Startet eine CLI, liest stdout zeilenweise als JSON und liefert HarnessEvents.
- * stop(): SIGINT, nach 3 s SIGTERM, nach weiteren 3 s SIGKILL. An entfernten Orten gehen die Signale über eine
- * zweite Verbindung an die CLI am Ziel; danach wird die lokale ssh/docker-Verbindung beendet.
+ * Starts a CLI, reads stdout line by line as JSON and returns HarnessEvents.
+ * stop(): SIGINT, after 3 s SIGTERM, after another 3 s SIGKILL. At remote locations the signals go via a
+ * second connection to the CLI on the target; afterwards the local ssh/docker connection is ended.
  */
-/** Lauf mit Zugriff auf den Eingabestrom (nur sinnvoll mit keepStdinOpen). */
+/** Run with access to the input stream (only useful with keepStdinOpen). */
 export interface JsonlRun extends HarnessRun {
-  /** Schreibt in den offenen Eingabestrom; false, wenn er zu ist oder der Prozess endete. */
+  /** Writes into the open input stream; false if it is closed or the process ended. */
   writeInput(text: string): boolean
-  /** Schließt den Eingabestrom (die CLI arbeitet ab, was sie hat, und endet). */
+  /** Closes the input stream (the CLI processes what it has and exits). */
   endInput(): void
-  /** Ist der Eingabestrom noch offen? */
+  /** Is the input stream still open? */
   inputOpen(): boolean
 }
 
@@ -424,10 +424,10 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
   let sawResult = false
   let child: ChildProcess
   let exited = false
-  /** Leitstand hat den Lauf selbst beendet (Stopp, App-Ende): der Exit-Code ist dann kein Fehler. */
+  /** Leitstand ended the run itself (stop, app quit): the exit code is then not an error. */
   let stopRequested = false
   const exitWaiters: Array<() => void> = []
-  // Ohne ausdrücklichen Ort lokal – Adapter geben den Ort immer mit (kein globaler Ortsspeicher).
+  // Local without an explicit location – adapters always pass the location (no global location store).
   const loc: WorkLocation = o.location ?? { kind: 'local', cwd: o.cwd }
   if (loc.kind === 'cloud') {
     q.push({ type: 'error', message: tr('{harness}: work location “cloud” is not supported yet.', { harness: o.label }) })
@@ -436,7 +436,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
     try {
       o.onClose?.(null, '', false)
     } catch {
-      /* egal */
+      /* doesn't matter */
     }
     return { events: q, stop: async () => {}, writeInput: () => false, endInput: () => {}, inputOpen: () => false }
   }
@@ -467,7 +467,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
       try {
         emit(o.onClose(code, stderrTail, sawResult))
       } catch {
-        /* egal */
+        /* doesn't matter */
       }
     }
     if (!sawResult && !stopRequested && code !== 0 && code !== null) {
@@ -481,7 +481,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
 
   try {
     if (target) {
-      // Entfernt: lokale Temp-Dateien (z. B. MCP-Konfiguration) gehen über die Boot-Präambel mit ans Ziel
+      // Remote: local temp files (e.g. MCP configuration) go along to the target via the boot preamble
       remote = planRemoteRun(target, { cmd: o.cmd, args: o.args, cwd: o.cwd, env: o.env })
       child = spawn(remote.cmd, remote.args, {
         cwd: homedir(),
@@ -500,9 +500,9 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
     }
   } catch (err) {
     try {
-      o.onClose?.(null, '', false) // Aufräumen (z. B. Temp-Dateien) auch wenn der Start scheitert
+      o.onClose?.(null, '', false) // Clean up (e.g. temp files) even if the start fails
     } catch {
-      /* egal */
+      /* doesn't matter */
     }
     q.push({ type: 'error', message: tr('{harness} could not be started: {error}', { harness: o.label, error: (err as Error).message }) })
     q.push({ type: 'exit', code: null })
@@ -524,7 +524,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
         : tr('{harness} is not installed ({command} not found)', { harness: o.label, command: o.cmd })
       : `${o.label}: ${err.message}`
     emit([{ type: 'error', message: msg }])
-    sawResult = true // keine zweite Fehlermeldung über den Exit-Code
+    sawResult = true // no second error message about the exit code
     finish(null)
   })
   child.on('close', (code, signal) => finish(code ?? (signal ? null : 0)))
@@ -568,7 +568,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
       ? {
           send(text: string) {
             if (!inputOpen()) return
-            // Mit offenem Eingabestrom bleibt stdin für Folge-Nachrichten offen, sonst ist der Auftrag die einzige Eingabe
+            // With an open input stream, stdin stays open for follow-up messages, otherwise the task is the only input
             if (o.keepStdinOpen) child.stdin!.write(text)
             else child.stdin!.end(text)
           },
@@ -579,7 +579,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
       if (exited) return
       stopRequested = true
       if (remote) {
-        // Erst die CLI am Ziel beenden, dann die Verbindung
+        // First end the CLI on the target, then the connection
         await remote.signal('INT')
         if (await waitExit(3000)) return
         await remote.signal('TERM')
@@ -601,7 +601,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
   }
 }
 
-/** Kontext und Auftrag für CLIs ohne eigene System-Prompt-Option zusammenfügen. */
+/** Combine context and task for CLIs without their own system prompt option. */
 export function promptWithContext(prompt: string, systemContext: string, isResume: boolean): string {
   if (isResume || !systemContext.trim()) return prompt
   return `<leitstand-context>\n${systemContext.trim()}\n</leitstand-context>\n\n${prompt}`

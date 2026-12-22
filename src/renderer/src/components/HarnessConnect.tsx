@@ -1,5 +1,5 @@
-// „Verbinden ⌄“ unter Einstellungen → Harnesses: je Harness Login im eigenen Terminal, Pfad zur CLI wählen, Erkennung neu prüfen.
-// Leitstand meldet nie selbst an und speichert keine Tokens – es öffnet nur Terminal.app und legt den Befehl bereit.
+// "Connect ⌄" under Settings → Harnesses: per harness, login in your own terminal, choose the path to the CLI, re-check detection.
+// Leitstand never logs in by itself and stores no tokens – it only opens Terminal.app and prepares the command.
 import { useState } from 'react'
 import { t } from '@shared/i18n'
 import { ChevronDown, FolderSearch, KeyRound, RefreshCw, RotateCcw, TerminalSquare } from 'lucide-react'
@@ -12,7 +12,7 @@ import { MenuButton, type MenuEntry } from './Menu'
 import { Button, HarnessTile, Modal } from './ui'
 import { PRODUCT_NAME } from '@shared/brand'
 
-/** Eigener CLI-Pfad je Harness: wählen (Dateidialog im Hauptprozess), entfernen, aktueller Wert. Auch im Onboarding. */
+/** Custom CLI path per harness: choose (file dialog in the main process), remove, current value. Also in onboarding. */
 export function useBinaryPicker(onChanged: () => void) {
   const paths = useApi('harness.binaryPaths', [], (e) => e.type === 'harness.updated')
   const custom = (id: HarnessId) => paths.data?.find((p) => p.harness === id)?.custom ?? null

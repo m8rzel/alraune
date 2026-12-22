@@ -1,5 +1,5 @@
-// Versionsverträglichkeit aus Sicht der App: SyncClient gegen einen Attrappen-Server, der ältere/neuere Stände spielt.
-// Prüft die Meldungen „Bitte … aktualisieren“ (App zu alt) und „Server ist älter …“ sowie die mitgeschickten Köpfe.
+// Version compatibility from the app's view: SyncClient against a stub server that plays older/newer versions.
+// Checks the messages "Bitte … aktualisieren" (app too old) and "Server ist älter …" as well as the headers sent along.
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { PRODUCT_NAME } from '../src/shared/brand'
 import { PROTOCOL_VERSION } from '../packages/protocol/src/wire'
 import { SyncClient, SyncHttpError, setSyncAppVersion } from '../src/main/sync/client'
 
-/** Ablehnung eines Versprechens als SyncHttpError (Erfolg wäre ein Testfehler) */
+/** Rejection of a promise as SyncHttpError (success would be a test error) */
 async function rejection(p: Promise<unknown>): Promise<SyncHttpError> {
   try {
     await p
@@ -48,20 +48,20 @@ beforeEach(() => {
   setSyncAppVersion('0.5.0')
 })
 
-describe('SyncClient: Versionen', () => {
-  it('schickt Protokoll- und App-Version bei jeder Anfrage mit', async () => {
+describe('SyncClient: versions', () => {
+  it('sends protocol and app version with every request', async () => {
     await new SyncClient(base).req('GET', '/v1/me')
     expect(seen['x-client-protocol']).toBe(String(PROTOCOL_VERSION))
     expect(seen['x-client-version']).toBe('0.5.0')
   })
 
-  it('gleicher Stand und älterer Server ohne protocolMin: verträglich', async () => {
+  it('same version and older server without protocolMin: compatible', async () => {
     await expect(new SyncClient(base).info()).resolves.toMatchObject({ protocol: PROTOCOL_VERSION })
     info = { ...info, protocolMin: 1, minApp: null }
     await expect(new SyncClient(base).info()).resolves.toMatchObject({ protocol: PROTOCOL_VERSION })
   })
 
-  it('App zu alt (Server verlangt neueres Protokoll): „Bitte … aktualisieren“', async () => {
+  it('app too old (server requires newer protocol): "Bitte … aktualisieren"', async () => {
     info = { ...info, protocol: PROTOCOL_VERSION + 2, protocolMin: PROTOCOL_VERSION + 1 }
     const e = await rejection(new SyncClient(base).info())
     expect(e).toBeInstanceOf(SyncHttpError)
@@ -69,20 +69,20 @@ describe('SyncClient: Versionen', () => {
     expect(e.code).toBe('upgrade')
   })
 
-  it('App zu alt (Mindest-App-Version): nennt die verlangte Version', async () => {
+  it('app too old (minimum app version): names the required version', async () => {
     info = { ...info, protocolMin: 1, minApp: '0.6.0' }
     const e = await rejection(new SyncClient(base).info())
     expect(e.message).toBe(`Bitte ${PRODUCT_NAME} aktualisieren – der Server verlangt mindestens Version 0.6.0`)
   })
 
-  it('Server zu alt (spricht nur ein Protokoll unter dem Minimum der App): „Server ist älter …“', async () => {
+  it('server too old (only speaks a protocol below the app\'s minimum): "Server ist älter …"', async () => {
     info = { ...info, protocol: 0 }
     const e = await rejection(new SyncClient(base).info())
     expect(e.message).toMatch(/^Der Server ist älter als diese App/)
     expect(e.code).toBeUndefined()
   })
 
-  it('426 vom Server bei einer gewöhnlichen Anfrage wird zur klaren Meldung', async () => {
+  it('426 from the server on an ordinary request becomes a clear message', async () => {
     meStatus = 426
     meBody = { error: 'Bitte die App aktualisieren – der Server verlangt mindestens Version 0.9.0', code: 'upgrade' }
     const e = await rejection(new SyncClient(base).req('GET', '/v1/me'))
@@ -91,14 +91,14 @@ describe('SyncClient: Versionen', () => {
     expect(e.message).toBe(`Bitte ${PRODUCT_NAME} aktualisieren – der Server verlangt mindestens Version 0.9.0`)
   })
 
-  it('426 eines neueren Servers (englische Meldung) wird ebenso erkannt', async () => {
+  it('426 from a newer server (English message) is recognized as well', async () => {
     meStatus = 426
     meBody = { error: 'Please update the app – the server requires at least version 0.9.1', code: 'upgrade' }
     const e = await rejection(new SyncClient(base).req('GET', '/v1/me'))
     expect(e.message).toBe(`Bitte ${PRODUCT_NAME} aktualisieren – der Server verlangt mindestens Version 0.9.1`)
   })
 
-  it('Englische Meldungen neuerer Server erscheinen auf Deutsch, deutsche älterer Server bleiben', async () => {
+  it('English messages from newer servers appear in German, German ones from older servers stay', async () => {
     meStatus = 403
     meBody = { error: 'Read-only access in this space', code: 'forbidden' }
     expect((await rejection(new SyncClient(base).req('GET', '/v1/me'))).message).toBe('Nur Lesezugriff in diesem Bereich')
@@ -114,7 +114,7 @@ describe('SyncClient: Versionen', () => {
     expect((await rejection(new SyncClient(base).req('GET', '/v1/me'))).message).toBe('Something new from a future server')
   })
 
-  it('Antwort ohne Protokoll: kein Server dieses Produkts', async () => {
+  it('answer without protocol: not a server of this product', async () => {
     info = { name: 'irgendwas' }
     await expect(new SyncClient(base).info()).rejects.toThrow(`Unter dieser Adresse läuft kein ${PRODUCT_NAME}-Server`)
   })

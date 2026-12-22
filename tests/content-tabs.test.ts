@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-// localStorage-Ersatz für die Prefs (Node-Umgebung)
+// localStorage substitute for the prefs (Node environment)
 const store = new Map<string, string>()
 ;(globalThis as any).localStorage = {
   getItem: (k: string) => store.get(k) ?? null,
@@ -12,12 +12,12 @@ const store = new Map<string, string>()
 const ct = await import('../src/renderer/src/lib/contentTabs')
 const att = { kind: 'file', path: '/x/a.pdf', name: 'a.pdf' } as any
 
-describe('Inhalts-Tabs je Projekt', () => {
+describe('Content tabs per project', () => {
   beforeEach(() => {
     ct.closeAllContent('p1')
     ct.closeAllContent('p2')
   })
-  it('öffnen, gleiches Ziel nur einmal, aktiv folgt', () => {
+  it('open, same target only once, active follows', () => {
     ct.openContent('p1', { kind: 'artifact', artifactId: 'a1', title: 'Eins' })
     ct.openContent('p1', { kind: 'attachment', path: '/x/a.pdf', title: 'a.pdf', attachment: att })
     ct.openContent('p1', { kind: 'artifact', artifactId: 'a1', title: 'Eins (neu)' })
@@ -27,13 +27,13 @@ describe('Inhalts-Tabs je Projekt', () => {
     expect(s.tabs[0].title).toBe('Eins (neu)')
     expect(ct.getContent('p2').tabs).toEqual([])
   })
-  it('Simulator: ein Tab je Thread, neben den Änderungen', () => {
+  it('simulator: one tab per thread, next to the changes', () => {
     ct.openContent('p1', { kind: 'changes', threadId: 't1', title: 'Änderungen' })
     ct.openContent('p1', { kind: 'simulator', threadId: 't1', title: 'Simulator' })
     ct.openContent('p1', { kind: 'simulator', threadId: 't1', title: 'Simulator' })
     expect(ct.getContent('p1').tabs.map((t) => t.id)).toEqual(['changes:t1', 'simulator:t1'])
   })
-  it('schließen wählt den rechten Nachbarn, letzter Tab schließt das Panel samt Erweitert/Ausgeblendet', () => {
+  it('closing selects the right neighbor, last tab closes the panel including expanded/hidden', () => {
     for (const id of ['a', 'b', 'c']) ct.openContent('p1', { kind: 'artifact', artifactId: id, title: id })
     ct.selectContent('p1', 'artifact:b')
     ct.closeContent('p1', 'artifact:b')
@@ -44,7 +44,7 @@ describe('Inhalts-Tabs je Projekt', () => {
     ct.closeContent('p1', 'artifact:a')
     expect(ct.getContent('p1')).toMatchObject({ tabs: [], active: null, expanded: false, hidden: false })
   })
-  it('ausblenden behält Tabs, erneutes Öffnen zeigt das Panel wieder', () => {
+  it('hiding keeps tabs, opening again shows the panel again', () => {
     ct.openContent('p1', { kind: 'changes', threadId: 't1', title: 'Änderungen' })
     ct.setContentExpanded('p1', true)
     ct.setContentHidden('p1', true)
@@ -54,7 +54,7 @@ describe('Inhalts-Tabs je Projekt', () => {
     ct.openContent('p1', { kind: 'artifact', artifactId: 'z', title: 'z' })
     expect(ct.contentVisible(ct.getContent('p1'))).toBe(true)
   })
-  it('verschieben', () => {
+  it('move', () => {
     for (const id of ['a', 'b', 'c']) ct.openContent('p1', { kind: 'artifact', artifactId: id, title: id })
     ct.moveContent('p1', 'artifact:c', 0)
     expect(ct.getContent('p1').tabs.map((t) => t.title)).toEqual(['c', 'a', 'b'])

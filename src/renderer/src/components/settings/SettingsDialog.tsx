@@ -1,8 +1,8 @@
-// Einstellungen als Dialog wie claude.ai und die Projekteinstellungen: links Bereiche, rechts Inhalt mit Kopf und
-// Schließen. Darstellung (System/Hell/Dunkel), Koordinator, Rechte, Konto, Speicherort & Schlüssel, Abo, Organisation,
-// Nutzung (Kontingente), Harnesses, Routing, Connectors, Skills, Plugins, Geräte, Tastaturkürzel, Daten (Datenordner,
-// archivierte Projekte). Harnesses bis Geräte waren früher eigene Seiten in der Seitenleiste. Öffnen mit ⌘, bzw. „Einstellungen…“
-// im App-Menü oder per Sprung mit Bereich (store.openSettings); Bereichsliste in lib/settingsSections.ts.
+// Settings as a dialog like claude.ai and the project settings: sections on the left, content on the right with header and
+// close. Appearance (System/Light/Dark), coordinator, permissions, account, storage & key, billing, organization,
+// usage (quotas), harnesses, routing, connectors, skills, plugins, devices, keyboard shortcuts, data (data folder,
+// archived projects). Harnesses through devices used to be separate pages in the sidebar. Open with ⌘, or "Settings…"
+// in the app menu or by jumping to a section (store.openSettings); section list in lib/settingsSections.ts.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArchiveRestore, BookOpen, Building2, CreditCard, FolderOpen, Gauge, Keyboard, KeyRound, Database, Laptop, Monitor, Moon, Plug, Puzzle, Server, Signpost, Settings2, ShieldCheck, Sun, User, X } from 'lucide-react'
 import type { ThemeSource } from '@shared/api/ui'
@@ -66,7 +66,7 @@ function Row({ label, hint, children }: { label: string; hint?: ReactNode; child
 
 function ThemeCard({ id, label, icon, current, onPick }: { id: ThemeSource; label: string; icon: ReactNode; current: ThemeSource; onPick: (t: ThemeSource) => void }) {
   const preview = (dark: boolean) => (
-    // Feste Vorschaufarben per Inline-Style: die Dunkel-Umleitung der Hex-Klassen darf hier nicht greifen.
+    // Fixed preview colors via inline style: the dark redirection of the hex classes must not apply here.
     <span className="flex h-full flex-1 flex-col gap-1 p-2" style={{ background: dark ? '#0E0E10' : '#FFFFFF' }}>
       <span className="h-1.5 w-8 rounded-full" style={{ background: dark ? '#2A2A2E' : '#E2E2E5' }} />
       <span className="h-1.5 w-12 rounded-full" style={{ background: dark ? '#2A2A2E' : '#E2E2E5' }} />
@@ -92,7 +92,7 @@ function ThemeCard({ id, label, icon, current, onPick }: { id: ThemeSource; labe
   )
 }
 
-/** Globaler Standard des Koordinators: gilt für alle Projekte ohne eigene Wahl. */
+/** Global default of the coordinator: applies to all projects without their own choice. */
 function CoordinatorDefault() {
   const def = useApi('coordinator.default', [], (e) => e.type === 'projects.changed')
   const [draft, setDraft] = useState<HarnessModelEffortValue | null>(null)
@@ -226,12 +226,12 @@ function Data() {
   )
 }
 
-/** Einstellungsdialog; bis 1100 px × 80 % der Fensterhöhe. Unter 860 px Fensterbreite wird die Navigation zur Leiste über dem Inhalt. */
+/** Settings dialog; up to 1100 px × 80 % of the window height. Below 860 px window width the navigation becomes a bar above the content. */
 export function SettingsDialog() {
   const s = useStore()
   const sec = s.settings
   const nav = useRef<HTMLElement>(null)
-  // Als Leiste (schmales Fenster bzw. Zoom): gewählten Bereich ins Bild holen, auch nach einem Sprung von außen
+  // As a bar (narrow window or zoom): bring the chosen section into view, also after a jump from outside
   useEffect(() => {
     nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [sec])
@@ -245,7 +245,7 @@ export function SettingsDialog() {
           className="flex w-[212px] flex-none flex-col gap-px overflow-y-auto border-r border-line-soft bg-raised px-2.5 py-3.5 max-[860px]:w-auto max-[860px]:flex-row max-[860px]:items-center max-[860px]:overflow-x-auto max-[860px]:overflow-y-hidden max-[860px]:border-r-0 max-[860px]:border-b max-[860px]:py-2"
         >
           {SETTINGS_SECTIONS.map((x, i) => [
-            // Gruppenkopf wie bei claude.ai: nur in der senkrechten Navigation, in der schmalen Leiste reicht die Reihenfolge
+            // Group header like on claude.ai: only in the vertical navigation, in the narrow bar the order is enough
             (i === 0 || SETTINGS_SECTIONS[i - 1].group !== x.group) && (
               <div key={'g:' + x.group} className={cx('truncate px-2.5 pb-1 text-[12px] text-faint max-[860px]:hidden', i > 0 && 'pt-3')}>
                 {x.group}
@@ -272,7 +272,7 @@ export function SettingsDialog() {
               <X size={15} />
             </IconButton>
           </header>
-          {/* Breite Bereiche (Abo, Organisation, Speicherort) scrollen im Inhalt; die Navigation bleibt stehen */}
+          {/* Wide sections (billing, organization, storage) scroll within the content; the navigation stays put */}
           <div key={sec} className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
             {sec === 'general' && <General />}
             {sec === 'permissions' && (

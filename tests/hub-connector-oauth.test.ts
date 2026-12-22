@@ -1,6 +1,6 @@
-// OAuth für entfernte Connectors gegen den lokalen Fake-Autorisierungsserver aus tests/fixtures/echo-mcp.mjs (--oauth):
-// Discovery (Protected Resource + AS-Metadaten), dynamische Registrierung, PKCE, Loopback-Rückleitung, Token im
-// verschlüsselten Speicher, Header an die Harnesses, Auffrischen vor Ablauf, state-Prüfung, Abmelden.
+// OAuth for remote connectors against the local fake authorization server from tests/fixtures/echo-mcp.mjs (--oauth):
+// discovery (protected resource + AS metadata), dynamic registration, PKCE, loopback redirect, token in
+// encrypted storage, header to the harnesses, refresh before expiry, state check, sign-out.
 import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,7 +15,7 @@ let proc: ChildProcess
 let mcpUrl = ''
 let base = ''
 
-/** Simuliert den Browser: Anmeldeseite aufrufen, Weiterleitung (Code) an den Loopback-Port zustellen. */
+/** Simulates the browser: open the sign-in page, deliver the redirect (code) to the loopback port. */
 async function fakeBrowser(url: string, tamper?: (u: URL) => void): Promise<number> {
   const res = await fetch(url, { redirect: 'manual' })
   const loc = res.headers.get('location')
@@ -38,15 +38,15 @@ afterAll(() => {
 
 const stats = async () => (await fetch(base + '/stats')).json() as Promise<{ registrations: number; authorizations: number; tokenCalls: number; refreshes: number }>
 
-describe('Connector-OAuth', () => {
-  it('ohne Anmeldung: 401 mit Hinweis', async () => {
+describe('Connector OAuth', () => {
+  it('without sign-in: 401 with notice', async () => {
     const c = saveConnector({ name: 'oauth-ohne', transport: 'http', url: mcpUrl })
     const r = await checkConnector(c.id)
     expect(r.status).toBe('error')
     expect(r.statusDetail).toMatch(/Anmeldung/)
   })
 
-  it('Anmeldung: Discovery, Registrierung, PKCE, Token verschlüsselt, Header an die Harnesses', async () => {
+  it('sign-in: discovery, registration, PKCE, token encrypted, header to the harnesses', async () => {
     const c = saveConnector({ name: 'oauth-echo', transport: 'http', url: mcpUrl, auth: 'oauth' })
     expect(c.auth).toBe('oauth')
     expect(c.oauth?.signedIn).toBe(false)
@@ -67,7 +67,7 @@ describe('Connector-OAuth', () => {
     expect(Date.parse(v.oauth!.expiresAt!)).toBeGreaterThan(Date.now())
     expect((await stats()).registrations).toBe(1)
 
-    // Token nur verschlüsselt (Test-Kodierung), nie in hub_connectors oder in der Ansicht
+    // Token only encrypted (test encoding), never in hub_connectors or in the view
     const spec = getActiveConnectors().find((x) => x.name === 'oauth-echo')!
     const token = spec.headers!.Authorization.replace('Bearer ', '')
     expect(token).toMatch(/^at_/)
@@ -76,14 +76,14 @@ describe('Connector-OAuth', () => {
     expect(enc.length).toBe(2) // tokens + client
     expect(enc.map((x) => x.value_enc).join()).not.toContain(token)
     expect(JSON.stringify(getConnector(c.id))).not.toContain(token)
-    // Der Header wirkt wie ein statischer Header
+    // The header acts like a static header
     expect(await probeMcpServer(spec)).toContain('leitstand_echo')
   })
 
-  it('Auffrischen vor Ablauf (Refresh-Token), neue Token gelten', async () => {
+  it('refresh before expiry (refresh token), new tokens apply', async () => {
     const id = getRepo().db.prepare("SELECT id FROM hub_connectors WHERE name = 'oauth-echo'").get() as { id: string }
     const before = getActiveConnectors().find((x) => x.name === 'oauth-echo')!.headers!.Authorization
-    // 120 s Laufzeit: mit 10 s Puffer noch nicht fällig, mit dem Standardpuffer (5 min) schon
+    // 120 s lifetime: with a 10 s buffer not yet due, with the default buffer (5 min) it is
     expect(needsRefresh(id.id, 10_000)).toBe(false)
     expect(needsRefresh(id.id)).toBe(true)
     await refreshExpiringTokens()
@@ -94,46 +94,46 @@ describe('Connector-OAuth', () => {
     expect(getConnector(id.id).oauth?.error).toBeNull()
   })
 
-  it('gleichzeitiges Auffrischen läuft je Connector nur einmal', async () => {
+  it('simultaneous refresh runs only once per connector', async () => {
     const id = (getRepo().db.prepare("SELECT id FROM hub_connectors WHERE name = 'oauth-echo'").get() as { id: string }).id
     const before = (await stats()).refreshes
-    // Ohne Sperre würde der zweite Aufruf das schon verbrauchte Refresh-Token senden → invalid_grant → Abmeldung
+    // Without a lock the second call would send the already used refresh token → invalid_grant → sign-out
     await Promise.all([refreshConnectorToken(id), refreshConnectorToken(id), refreshConnectorToken(id)])
     expect((await stats()).refreshes).toBe(before + 1)
     expect(getConnector(id).oauth).toMatchObject({ signedIn: true, error: null })
     expect(await probeMcpServer(getActiveConnectors().find((x) => x.name === 'oauth-echo')!)).toContain('leitstand_echo')
   })
 
-  it('Neuanmeldung: Abbruch lässt die alten Token stehen, Erfolg ersetzt sie', async () => {
+  it('re-sign-in: cancelling keeps the old tokens, success replaces them', async () => {
     const id = (getRepo().db.prepare("SELECT id FROM hub_connectors WHERE name = 'oauth-echo'").get() as { id: string }).id
     const header = () => getActiveConnectors().find((x) => x.name === 'oauth-echo')!.headers!.Authorization
     const old = header()
-    // Browser geschlossen (keine Rückleitung) → Zeitlimit
+    // Browser closed (no redirect) → timeout
     await expect(signInConnector(id, { open: async () => undefined, timeoutMs: 300 })).rejects.toThrow(/Zeitlimit/)
     expect(header()).toBe(old)
     expect(getConnector(id).oauth?.signedIn).toBe(true)
-    // Fremder state → abgewiesen, Zeitlimit, alte Anmeldung bleibt
+    // Foreign state → rejected, timeout, old sign-in stays
     await expect(signInConnector(id, { open: async (url) => void (await fakeBrowser(url, (u) => u.searchParams.set('state', 'fremd'))), timeoutMs: 500 })).rejects.toThrow(/state/)
     expect(header()).toBe(old)
     expect(await probeMcpServer(getActiveConnectors().find((x) => x.name === 'oauth-echo')!)).toContain('leitstand_echo')
-    // Gelungene Neuanmeldung ersetzt
+    // Successful re-sign-in replaces
     const v = await signInConnector(id, { open: async (url) => void (await fakeBrowser(url)) })
     expect(v.status).toBe('ok')
     expect(header()).not.toBe(old)
     expect(v.oauth).toMatchObject({ signedIn: true, error: null })
   })
 
-  it('Rückleitung mit falschem state oder ohne Code: 400, weiter warten; erst der richtige state beendet', async () => {
+  it('redirect with wrong state or without code: 400, keep waiting; only the correct state finishes', async () => {
     const c = saveConnector({ name: 'oauth-wait', transport: 'http', url: mcpUrl, auth: 'oauth' })
     const statuses: number[] = []
     const v = await signInConnector(c.id, {
       open: async (url) => {
         const callback = new URL(new URL(url).searchParams.get('redirect_uri')!)
-        statuses.push((await fetch(`${callback}?code=x&state=fremd`)).status) // fremder state
-        statuses.push((await fetch(`${callback}?error=access_denied`)).status) // Fehler ohne state bricht nicht ab
+        statuses.push((await fetch(`${callback}?code=x&state=fremd`)).status) // foreign state
+        statuses.push((await fetch(`${callback}?error=access_denied`)).status) // error without state does not abort
         callback.searchParams.set('state', new URL(url).searchParams.get('state')!)
-        statuses.push((await fetch(callback)).status) // richtiger state, aber kein Code
-        statuses.push(await fakeBrowser(url)) // echte Rückleitung
+        statuses.push((await fetch(callback)).status) // correct state, but no code
+        statuses.push(await fakeBrowser(url)) // real redirect
       },
       timeoutMs: 5000
     })
@@ -141,31 +141,31 @@ describe('Connector-OAuth', () => {
     expect(v.oauth).toMatchObject({ signedIn: true, error: null })
   })
 
-  it('falscher state wird abgelehnt, Fehler ohne Code im Text', async () => {
+  it('wrong state is rejected, error without code in the text', async () => {
     const c = saveConnector({ name: 'oauth-state', transport: 'http', url: mcpUrl, auth: 'oauth' })
     await expect(signInConnector(c.id, { open: async (url) => void (await fakeBrowser(url, (u) => u.searchParams.set('state', 'fremd'))), timeoutMs: 500 })).rejects.toThrow(/state/)
     expect(getConnector(c.id).oauth?.signedIn).toBe(false)
     expect(getConnector(c.id).oauth?.error).toMatch(/state/)
   })
 
-  it('Abmelden löscht Token und Client; Auffrischen ohne Refresh-Token verlangt neue Anmeldung', async () => {
+  it('sign-out deletes token and client; refresh without refresh token requires a new sign-in', async () => {
     const id = (getRepo().db.prepare("SELECT id FROM hub_connectors WHERE name = 'oauth-echo'").get() as { id: string }).id
     const v = signOutConnector(id)
     expect(v.oauth?.signedIn).toBe(false)
     expect(getRepo().db.prepare("SELECT COUNT(*) AS n FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").get(id)).toEqual({ n: 0 })
     expect(getActiveConnectors().find((x) => x.name === 'oauth-echo')?.headers).toBeUndefined()
-    // URL-Wechsel bzw. OAuth aus löscht ebenfalls
+    // URL change or OAuth off also deletes
     saveConnector({ id, name: 'oauth-echo', transport: 'http', url: mcpUrl, auth: 'none' })
     expect(getConnector(id).auth).toBe('none')
     expect(getConnector(id).oauth).toBeUndefined()
   })
 
-  it('eigene Client-ID: feste Rückleitung, keine Registrierung', async () => {
+  it('own client ID: fixed redirect, no registration', async () => {
     const c = saveConnector({ name: 'oauth-own', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'mein-client' })
     expect(c.oauth?.clientId).toBe('mein-client')
     expect(c.oauth?.redirectUrl).toBe('http://127.0.0.1:33418/callback')
     let opened = ''
-    // Der Fake-Server kennt den Client nicht → er lehnt ab (400); wichtig: es wurde nicht registriert
+    // The fake server does not know the client → it rejects (400); important: no registration happened
     const regBefore = (await stats()).registrations
     await expect(
       signInConnector(c.id, {
@@ -181,7 +181,7 @@ describe('Connector-OAuth', () => {
     expect((await stats()).registrations).toBe(regBefore)
   })
 
-  it('Reihenfolge nach Spezifikation: 401 mit WWW-Authenticate nennt die Metadaten; fremde http-Adressen zählen nicht', async () => {
+  it('order per specification: 401 with WWW-Authenticate names the metadata; foreign http addresses do not count', async () => {
     const c = await probeChallenge(mcpUrl)
     expect(c.resourceMetadataUrl?.href).toBe(`${base}/.well-known/oauth-protected-resource/mcp`)
     const fake = (header: string) => (async () => new Response('{}', { status: 401, headers: { 'WWW-Authenticate': header } })) as unknown as typeof fetch
@@ -190,65 +190,65 @@ describe('Connector-OAuth', () => {
     expect(await probeChallenge('https://mcp.example.com/mcp', (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch)).toEqual({})
   })
 
-  it('Client-Secret zur eigenen Client-ID: verschlüsselt, nie sichtbar, fällt mit der Client-ID weg', () => {
+  it('client secret for own client ID: encrypted, never visible, goes away with the client ID', () => {
     const c = saveConnector({ name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'vertraulich', oauthClientSecret: 's3cr3t-wert' })
     expect(c.oauth?.hasClientSecret).toBe(true)
     expect(JSON.stringify(c)).not.toContain('s3cr3t-wert')
     const enc = getRepo().db.prepare("SELECT value_enc FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'client'").get(c.id) as { value_enc: string }
     expect(enc.value_enc).not.toContain('s3cr3t-wert')
-    // leer lassen = behalten
+    // leave empty = keep
     expect(saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'vertraulich' }).oauth?.hasClientSecret).toBe(true)
-    // andere Client-ID: altes Secret passt nicht mehr
+    // different client ID: old secret no longer fits
     expect(saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer' }).oauth?.hasClientSecret).toBe(false)
     saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer', oauthClientSecret: 'zwei' })
-    // ausdrücklich löschen, ebenso ohne OAuth
+    // explicitly delete, likewise without OAuth
     expect(saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer', oauthClientSecret: null }).oauth?.hasClientSecret).toBe(false)
     saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer', oauthClientSecret: 'drei' })
     saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'none' })
     expect(getRepo().db.prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'client'").get(c.id)).toBeUndefined()
   })
 
-  // ---------- Registrierung in der Reihenfolge der Spezifikation (Test-Autorisierungsserver steuerbar über /control) ----------
+  // ---------- Registration in specification order (test authorization server controllable via /control) ----------
   const control = async (c: Record<string, unknown>) => (await fetch(base + '/control', { method: 'POST', body: JSON.stringify(c) })).json()
   const signIn = (id: string) => signInConnector(id, { open: async (url) => void (await fakeBrowser(url)), timeoutMs: 5000 })
 
-  it('dynamische Registrierung meldet sich als native App', async () => {
+  it('dynamic registration registers as a native app', async () => {
     const c = saveConnector({ name: 'oauth-native', transport: 'http', url: mcpUrl, auth: 'oauth' })
     expect((await signIn(c.id)).oauth?.signedIn).toBe(true)
     expect(await (await fetch(base + '/last-registration')).json()).toMatchObject({ application_type: 'native', token_endpoint_auth_method: 'none' })
   })
 
-  it('eigener vertraulicher Client: Secret beim Token-Tausch, keine Registrierung, Secret nicht doppelt gespeichert', async () => {
+  it('own confidential client: secret at token exchange, no registration, secret not stored twice', async () => {
     await control({ clients: { 'firmen-client': { redirect_uris: ['http://127.0.0.1:33418/callback'], secret: 'firmen-geheim' } } })
     const c = saveConnector({ name: 'oauth-firma', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'firmen-client', oauthClientSecret: 'firmen-geheim' })
     expect(c.oauth?.clientMode).toBe('own')
     const reg = (await stats()).registrations
     expect((await signIn(c.id)).oauth?.signedIn).toBe(true)
     expect((await stats()).registrations).toBe(reg)
-    // gebunden an den Aussteller, ohne Secret-Kopie
+    // bound to the issuer, without a secret copy
     const stored = JSON.parse(getConnectorSecret(c.id, 'oauth', 'client') ?? '{}')
     expect(stored).toEqual({ client_id: 'firmen-client', issuer: base })
-    // Altbestand mit Secret-Kopie in der Bindung: wird beim nächsten Lesen entfernt
+    // Legacy data with a secret copy in the binding: removed on the next read
     setConnectorSecret(c.id, 'oauth', 'client', JSON.stringify({ client_id: 'firmen-client', client_secret: 'alt-kopie', issuer: base }))
     await refreshConnectorToken(c.id)
     expect(JSON.parse(getConnectorSecret(c.id, 'oauth', 'client') ?? '{}')).toEqual({ client_id: 'firmen-client', issuer: base })
-    // falsches Secret → der Anbieter lehnt ab, Meldung ohne Secret
+    // wrong secret → the provider rejects, message without the secret
     saveConnector({ id: c.id, name: 'oauth-firma', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'firmen-client', oauthClientSecret: 'falsch-xyz' })
     const err = await signIn(c.id).catch((e: Error) => e.message)
     expect(String(err)).not.toContain('falsch-xyz')
     expect(getConnector(c.id).oauth?.error).toBeTruthy()
   })
 
-  it('veröffentlichte Identität: nur mit eingestellter Adresse und wenn der Server sie annimmt; sonst Registrierung', async () => {
+  it('published identity: only with a configured address and if the server accepts it; otherwise registration', async () => {
     expect(() => setClientMetadataUrl('http://example.com/client.json')).toThrow(/https/)
     expect(() => setClientMetadataUrl('https://example.com/')).toThrow(/Pfad/)
-    // ohne Adresse: übersprungen, es wird registriert
+    // without address: skipped, registration happens
     await control({ cimd: true })
     const a = saveConnector({ name: 'oauth-cimd', transport: 'http', url: mcpUrl, auth: 'oauth' })
     let reg = (await stats()).registrations
     await signIn(a.id)
     expect((await stats()).registrations).toBe(reg + 1)
-    // mit Adresse: die Adresse ist die Client-ID, keine Registrierung
+    // with address: the address is the client ID, no registration
     setClientMetadataUrl('https://alraune.example/client.json')
     const b = saveConnector({ name: 'oauth-cimd2', transport: 'http', url: mcpUrl, auth: 'oauth' })
     reg = (await stats()).registrations
@@ -256,19 +256,19 @@ describe('Connector-OAuth', () => {
     await signInConnector(b.id, { open: async (url) => ((opened = url), void (await fakeBrowser(url))), timeoutMs: 5000 })
     expect(new URL(opened).searchParams.get('client_id')).toBe('https://alraune.example/client.json')
     expect((await stats()).registrations).toBe(reg)
-    // „Automatisch registrieren“ überspringt die veröffentlichte Identität
+    // "Register automatically" skips the published identity
     const d = saveConnector({ name: 'oauth-dcr', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'dynamic' })
     expect(d.oauth?.clientMode).toBe('dynamic')
     await signIn(d.id)
     expect((await stats()).registrations).toBe(reg + 1)
-    // „Veröffentlichte Identität“ erzwungen, Server nimmt sie nicht an → klare Meldung, keine Registrierung
+    // "Published identity" forced, server does not accept it → clear message, no registration
     await control({ cimd: false })
     try {
       const e = saveConnector({ name: 'oauth-pub', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'published' })
       const r2 = (await stats()).registrations
       await expect(signIn(e.id)).rejects.toThrow(/nimmt keine veröffentlichte Identität an/)
       expect((await stats()).registrations).toBe(r2)
-      // Adresse geleert: gespeicherte Identität von b gilt nicht mehr, es wird normal registriert
+      // Address cleared: b's stored identity no longer applies, normal registration happens
       setClientMetadataUrl('')
       await expect(signIn(e.id)).rejects.toThrow(/keine Adresse eingestellt/)
       await control({ cimd: true })
@@ -281,7 +281,7 @@ describe('Connector-OAuth', () => {
     }
   })
 
-  it('ohne Registrierung beim Anbieter und ohne eigene Daten: Nachfrage nach eigener Client-ID', async () => {
+  it('without registration at the provider and without own data: asks for an own client ID', async () => {
     await control({ dcr: false })
     try {
       const c = saveConnector({ name: 'oauth-nodcr', transport: 'http', url: mcpUrl, auth: 'oauth' })
@@ -291,7 +291,7 @@ describe('Connector-OAuth', () => {
     }
   })
 
-  it('Ausstellerwechsel: Auffrischen verlangt neu anmelden, neue Anmeldung registriert beim neuen Aussteller', async () => {
+  it('issuer change: refresh requires a new sign-in, new sign-in registers with the new issuer', async () => {
     const c = saveConnector({ name: 'oauth-wechsel', transport: 'http', url: mcpUrl, auth: 'oauth' })
     await signIn(c.id)
     expect(getConnector(c.id).oauth?.issuer).toBe(base)
@@ -303,16 +303,16 @@ describe('Connector-OAuth', () => {
       expect(v.oauth?.signedIn).toBe(true)
       expect(v.oauth?.issuer).toBe(`${base}/as2`)
       expect((await stats()).registrations).toBe(reg + 1)
-      // eigener Client, an den alten Aussteller gebunden: nicht still ersetzen
+      // own client, bound to the old issuer: do not replace silently
       await control({ as: '', clients: { 'gebunden': { redirect_uris: ['http://127.0.0.1:33418/callback'] } } })
       const o = saveConnector({ name: 'oauth-gebunden', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'gebunden' })
       await signIn(o.id)
       await control({ as: 'as2' })
       const regBefore = (await stats()).registrations
       await expect(signIn(o.id)).rejects.toThrow(/anderen Anmeldedienst/)
-      // keine verwaiste Registrierung beim neuen Anbieter
+      // no orphaned registration at the new provider
       expect((await stats()).registrations).toBe(regBefore)
-      // veröffentlichte Identität: gilt bei jedem Aussteller – nach dem Wechsel klappt „neu anmelden“ direkt
+      // published identity: valid for every issuer – after the change "sign in again" works directly
       await control({ as: '', cimd: true })
       setClientMetadataUrl('https://alraune.example/client.json')
       const p = saveConnector({ name: 'oauth-pub-wechsel', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'published' })
@@ -321,7 +321,7 @@ describe('Connector-OAuth', () => {
       const r3 = (await stats()).registrations
       expect((await signIn(p.id)).oauth?.issuer).toBe(`${base}/as2`)
       expect((await stats()).registrations).toBe(r3)
-      // Auffrischen klappt danach ohne neue Anmeldung
+      // Refresh then works without a new sign-in
       await refreshConnectorToken(p.id)
       expect(getConnector(p.id).oauth?.signedIn).toBe(true)
     } finally {
@@ -330,9 +330,9 @@ describe('Connector-OAuth', () => {
     }
   })
 
-  it('Kopfzeilen: mit OAuth keine eigene Authorization', () => {
+  it('headers: with OAuth no own Authorization', () => {
     const h = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `X-K${i}`, value: 'v' }))
-    // Grenze nur im Dialog: Importe mit mehr Kopfzeilen bleiben speicherbar
+    // Limit only in the dialog: imports with more headers stay savable
     expect(saveConnector({ name: 'k5', transport: 'http', url: mcpUrl, headers: h(5) }).headers).toHaveLength(5)
     expect(() => saveConnector({ name: 'k-auth', transport: 'http', url: mcpUrl, auth: 'oauth', headers: [{ key: 'authorization', value: 'Bearer x' }] })).toThrow(/Authorization/)
     expect(() => saveConnector({ name: 'k-own', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'own' })).toThrow(/Client-ID/)

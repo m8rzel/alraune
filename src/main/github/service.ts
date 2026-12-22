@@ -1,5 +1,5 @@
-// GitHub über die gh-CLI des Nutzers: Status, Repos (nur lesend), Klonen, origin setzen.
-// Nie anmelden, nie Repos auf GitHub anlegen, nie pushen – das bleibt beim Nutzer bzw. bei den PR-Knöpfen der Threads.
+// GitHub via the user's gh CLI: status, repos (read-only), clone, set origin.
+// Never sign in, never create repos on GitHub, never push – that stays with the user or the threads' PR buttons.
 import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -33,7 +33,7 @@ export function validRepoName(nameWithOwner: string): boolean {
   return NAME_RE.test(nameWithOwner) && !nameWithOwner.split('/').some((p) => p === '.' || p === '..')
 }
 
-/** owner/name aus einer GitHub-Adresse (https, ssh, git@); null, wenn keine. */
+/** owner/name from a GitHub address (https, ssh, git@); null if none. */
 export function nameFromUrl(url: string): string | null {
   const m = url.trim().match(/github\.com[:/]+([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i)
   return m ? `${m[1]}/${m[2]}` : null
@@ -73,23 +73,23 @@ export function parseRepoList(json: string): GithubRepo[] {
     .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
 }
 
-/** Repos des Kontos bzw. einer Organisation (nur lesend). */
+/** Repos of the account or of an organization (read-only). */
 export async function listRepos(owner?: string | null): Promise<GithubRepo[]> {
   if (owner && !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(owner)) throw new Error(t('Invalid account or organization name'))
-  const args = ['repo', 'list', ...(owner ? [owner] : []), '--limit', '1000', '--json', 'nameWithOwner,description,isPrivate,isFork,isArchived,updatedAt,url'] // ohne defaultBranchRef: kostet bei vielen Repos Sekunden
+  const args = ['repo', 'list', ...(owner ? [owner] : []), '--limit', '1000', '--json', 'nameWithOwner,description,isPrivate,isFork,isArchived,updatedAt,url'] // without defaultBranchRef: costs seconds with many repos
   const r = await runCmd(gh(), args, { cwd: homedir(), env: GH_ENV, timeoutMs: 60_000 })
   if (!r.ok) throw ghError(t('Could not read repos'), r)
   return parseRepoList(r.out)
 }
 
-/** Organisationen des angemeldeten Kontos. */
+/** Organizations of the signed-in account. */
 export async function listOwners(): Promise<string[]> {
   const r = await runCmd(gh(), ['api', '--paginate', 'user/orgs', '--jq', '.[].login'], { cwd: homedir(), env: GH_ENV, timeoutMs: 30_000 })
   if (!r.ok) throw ghError(t('Could not read organizations'), r)
   return r.out.split('\n').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(s))
 }
 
-/** Klont nach <parentDir>/<name>. Bricht ab, wenn der Zielordner schon existiert (nichts wird überschrieben). */
+/** Clones into <parentDir>/<name>. Aborts if the target folder already exists (nothing is overwritten). */
 export async function cloneRepo(nameWithOwner: string, parentDir: string): Promise<string> {
   if (!validRepoName(nameWithOwner)) throw new Error(t('Invalid repo name (expected: owner/name)'))
   if (!parentDir || !isAbsolute(parentDir)) throw new Error(t('The target folder must be an absolute path'))
@@ -99,14 +99,14 @@ export async function cloneRepo(nameWithOwner: string, parentDir: string): Promi
   if (existsSync(dest)) throw new Error(t('“{path}” already exists – choose another target folder or open the existing repo as a project.', { path: dest }))
   const r = await runCmd(gh(), ['repo', 'clone', nameWithOwner, dest, '--', '--quiet'], { cwd: parentDir, env: { ...GH_ENV, GIT_TERMINAL_PROMPT: '0' }, timeoutMs: CLONE_TIMEOUT_MS })
   if (!r.ok || !existsSync(join(dest, '.git'))) {
-    // Halb angelegten Ordner wieder weg – er existierte vorher nicht (oben geprüft), es geht also nichts Fremdes verloren
+    // Remove the half-created folder again – it did not exist before (checked above), so nothing foreign is lost
     rmSync(dest, { recursive: true, force: true })
     throw r.ok ? new Error(t('Clone failed: no repo in the target folder')) : ghError(t('Clone failed'), r)
   }
   return dest
 }
 
-/** Klonen und gleich als lokales Projekt anlegen (Name = Repo-Name). */
+/** Clone and immediately create it as a local project (name = repo name). */
 export async function cloneAsProject(nameWithOwner: string, parentDir: string, color?: string): Promise<Project> {
   const dest = await cloneRepo(nameWithOwner, parentDir)
   const p = getRepo().createProject({ name: nameWithOwner.split('/')[1], path: dest, color })
@@ -138,7 +138,7 @@ export async function projectBinding(projectId: string): Promise<GithubBinding> 
   return { isRepo: true, remote: remote ? { ...remote, nameWithOwner: nameFromUrl(remote.url) } : null }
 }
 
-/** GitHub-Remote nach eingetragener Adresse (vor insteadOf-Umschreibung) – nur für die Anzeige der Anbindung. */
+/** GitHub remote by its configured address (before insteadOf rewriting) – only for displaying the connection. */
 async function configuredGithubRemote(repoTop: string): Promise<{ name: string; url: string } | null> {
   for (const name of (await git(repoTop, ['remote'])).out.split('\n').map((s) => s.trim()).filter(Boolean)) {
     const u = await git(repoTop, ['config', '--get', `remote.${name}.url`])
@@ -148,9 +148,9 @@ async function configuredGithubRemote(repoTop: string): Promise<{ name: string; 
 }
 
 /**
- * GitHub-Repo als Remote eintragen (nur lokal, nichts wird gepusht). Ohne origin heißt er „origin“; zeigt origin schon
- * woanders hin (z. B. Gitea), bleibt der unangetastet und der neue heißt „github“. Vorher wird gelesen (fetch) und
- * geprüft, dass lokales Repo und GitHub-Repo eine gemeinsame Geschichte haben – sonst wird nichts eingetragen.
+ * Add a GitHub repo as a remote (local only, nothing is pushed). Without origin it is called "origin"; if origin already
+ * points elsewhere (e.g. Gitea), that one stays untouched and the new one is called "github". It first reads (fetch) and
+ * checks that the local repo and the GitHub repo share a history – otherwise nothing is added.
  */
 export async function bindProject(projectId: string, nameWithOwner: string): Promise<GithubBinding> {
   if (!validRepoName(nameWithOwner)) throw new Error(t('Invalid repo name (expected: owner/name)'))
@@ -160,7 +160,7 @@ export async function bindProject(projectId: string, nameWithOwner: string): Pro
   if (before.remote) throw new Error(t('Already connected to {repo}.', { repo: before.remote.nameWithOwner ?? before.remote.url }))
   const name = (await git(path, ['remote', 'get-url', 'origin'])).ok ? 'github' : 'origin'
   if ((await git(path, ['remote', 'get-url', name])).ok) throw new Error(t('A remote “{name}” already exists – {product} does not change it.', { name, product: PRODUCT_NAME }))
-  // Wie gh selbst klont: SSH, wenn der Nutzer das in gh eingestellt hat, sonst HTTPS (Anmeldung dann über gh)
+  // Like gh itself clones: SSH if the user has set that in gh, otherwise HTTPS (sign-in then via gh)
   const url = (await gitProtocol()) === 'ssh' ? `git@github.com:${nameWithOwner}.git` : `https://github.com/${nameWithOwner}.git`
   const add = await git(path, ['remote', 'add', name, url])
   if (!add.ok) throw new Error(t('Could not set the remote: {error}', { error: add.err.split('\n')[0] }))
@@ -172,7 +172,7 @@ export async function bindProject(projectId: string, nameWithOwner: string): Pro
   if (!fetched.ok) return undo(t('GitHub repo not reachable: {error}', { error: fetched.err.split('\n')[0] || t('unknown error') }))
   const localHead = await git(path, ['rev-parse', '--verify', '--quiet', 'HEAD'])
   const remoteHeads = (await git(path, ['for-each-ref', '--format=%(objectname)', `refs/remotes/${name}/`])).out.split('\n').filter(Boolean)
-  // Beide Seiten haben Commits, aber keinen gemeinsamen: der nächste PR würde fremde Geschichte pushen
+  // Both sides have commits, but none in common: the next PR would push a foreign history
   if (localHead.ok && remoteHeads.length) {
     const shared = await Promise.all(remoteHeads.map((h) => git(path, ['merge-base', 'HEAD', h])))
     if (!shared.some((r) => r.ok && r.out.trim())) return undo(t('{repo} and this folder have no shared history – not connected.', { repo: nameWithOwner }))
@@ -180,7 +180,7 @@ export async function bindProject(projectId: string, nameWithOwner: string): Pro
   return projectBinding(projectId)
 }
 
-/** Elternordner, in dem die meisten lokalen Projekte liegen; sonst ~/Projekte, sonst Home. */
+/** Parent folder that contains most local projects; otherwise ~/Projekte, otherwise home. */
 export function defaultCloneDir(): string {
   const counts = new Map<string, number>()
   for (const p of getRepo().listProjects()) if (p.location === 'local' && isAbsolute(p.path) && !isInbox(p.id)) counts.set(dirname(p.path), (counts.get(dirname(p.path)) ?? 0) + 1)

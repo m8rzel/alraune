@@ -1,7 +1,7 @@
-// Seitenleiste der Bearbeitungsfläche wie in Claude: Reiter Ebenen, Eigenschaften, Code und Anpassungen.
-// Ebenen: Leinwände → Boards → Notizen, mit Suche; Klick zoomt hin. Code: Quelltext des gewählten Boards (nur lesen).
-// Eigenschaften: Name, Größe und die Schalter fürs Abspielen des gewählten Boards. Im bearbeiteten Board zeigen
-// Eigenschaften, Code und Anpassungen das gewählte Element (der Board-Editor hängt sich dort ein).
+// Sidebar of the editing surface as in Claude: tabs Layers, Properties, Code and Tweaks.
+// Layers: canvases → boards → notes, with search; a click zooms there. Code: source of the selected board (read only).
+// Properties: name, size and the playback toggles of the selected board. In the edited board,
+// Properties, Code and Tweaks show the selected element (the board editor hooks in there).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowUpRight, Circle, Copy, Group, Pencil, Search, Spline, Square, SquareDashed, StickyNote, Type } from 'lucide-react'
@@ -40,7 +40,7 @@ export function SideTabs({ tab, onTab, trailing }: { tab: SideTab; onTab: (t: Si
   )
 }
 
-/** Suchfeld der Ebenen; leere Suche zeigt alles. */
+/** Search field of the layers; an empty search shows everything. */
 export function LayerSearch({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <label className="mx-2 mt-2 mb-1 flex h-7 flex-none items-center gap-1.5 rounded-md border border-line2 bg-surface px-2 text-[12.5px] focus-within:border-line3">
@@ -91,11 +91,11 @@ export const layerName = (n: DesignNote) =>
             : t('Note')
 
 type LayerRow = { kind: 'note'; n: DesignNote; inGroup: boolean } | { kind: 'group'; n: DesignNote; size: number }
-/** Ab so vielen Zeilen zeichnet die Ebenenliste nur den sichtbaren Teil */
+/** From this many rows on, the layer list draws only the visible part */
 const LAYER_VIRTUAL_FROM = 150
 const LAYER_ROW_H = 28
 
-/** Notizen, Texte, Formen und Zeichnungen einer Leinwand als Ebenen unter den Boards. */
+/** Notes, texts, shapes and drawings of a canvas as layers below the boards. */
 export function NoteLayers({
   notes,
   query,
@@ -106,13 +106,13 @@ export function NoteLayers({
   notes: DesignNote[]
   query: string
   onPick: (n: DesignNote) => void
-  /** Boards je Gruppe (zählen mit) */
+  /** Boards per group (count included) */
   boardsIn?: (cluster: string) => number
-  /** Scrollbereich der Liste: mit ihm werden lange Listen nur im sichtbaren Teil gezeichnet */
+  /** Scroll area of the list: with it, long lists are drawn only in the visible part */
   scrollRef?: RefObject<HTMLDivElement | null>
 }) {
   const list = notes.filter((n) => matches(query, n.text, layerName(n)))
-  // Gruppen (⌘G) als eigener Eintrag mit ihren Teilen darunter, in der Reihenfolge ihres ersten Teils
+  // Groups (⌘G) as their own entry with their parts below, in the order of their first part
   const members = new Map<string, DesignNote[]>()
   const sizes = new Map<string, number>()
   for (const n of list) {
@@ -152,10 +152,10 @@ function layerRow(r: LayerRow, onPick: (n: DesignNote) => void, style?: CSSPrope
   )
 }
 
-/** Lange Ebenenliste: feste Zeilenhöhe, nur die Zeilen im sichtbaren Teil des Scrollbereichs liegen im DOM. */
+/** Long layer list: fixed row height, only the rows in the visible part of the scroll area are in the DOM. */
 function VirtualLayers({ rows, onPick, scrollRef }: { rows: LayerRow[]; onPick: (n: DesignNote) => void; scrollRef: RefObject<HTMLDivElement | null> }) {
   const box = useRef<HTMLDivElement>(null)
-  // Abstand der Liste vom Anfang des Scrollbereichs (darüber stehen Boards und andere Leinwände)
+  // Offset of the list from the start of the scroll area (boards and other canvases are above it)
   const [offset, setOffset] = useState(0)
   useLayoutEffect(() => {
     const el = box.current
@@ -328,7 +328,7 @@ export function BoardTweaks({
 
 const SHAPE_COLORS = ['#1f1e1d', '#8b8983', '#ffffff', '#c96a4a', '#d8a24a', '#4f9d69', '#3f7fd8', '#7e5ad8', '#d65a7a', '#f4e7b8', '#dbe8f7', '#e3f0e3']
 
-/** Eigenschaften einer Form oder Zeichnung auf der Leinwand: Füllung und Linienfarbe. */
+/** Properties of a shape or drawing on the canvas: fill and line color. */
 export function ShapeProps({ note, editable, onChange }: { note: DesignNote; editable: boolean; onChange: (patch: { fill?: string; stroke?: string }) => void }) {
   const canFill = note.kind === 'shape' && note.shape !== 'arrow'
   const row = (label: string, value: string | undefined, key: 'fill' | 'stroke', none: string) => (

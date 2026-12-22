@@ -1,18 +1,18 @@
-// Connector-Katalog aus der offiziellen MCP-Registry (registry.modelcontextprotocol.io, öffentlich, ohne Schlüssel).
-// Suchen, Einträge in Installationswege übersetzen (entfernter Server oder Paket als lokaler Befehl) und installieren:
-// Werte landen verschlüsselt im Connector, entfernte Server mit OAuth melden sich über Leitstand an.
-// Fremder Code läuft nie beim Suchen oder Installieren, erst wenn der Nutzer prüft oder ein Thread den Connector nutzt.
+// Connector catalog from the official MCP registry (registry.modelcontextprotocol.io, public, no key).
+// Search, translate entries into installation routes (remote server or package as a local command) and install:
+// values are stored encrypted in the connector, remote servers with OAuth sign in via Leitstand.
+// Third-party code never runs when searching or installing, only when the user checks or a thread uses the connector.
 import type { CatalogEntry, CatalogInputField, CatalogInstallInput, CatalogOption, CatalogPage, ConnectorView } from '@shared/api/hub'
 import { listConnectors, saveConnector } from './connectors'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
-// Testinstanzen (LEITSTAND_TEST) dürfen eine Fake-Registry nutzen; sonst immer die offizielle
+// Test instances (LEITSTAND_TEST) may use a fake registry; otherwise always the official one
 const TEST_REGISTRY = process.env.LEITSTAND_TEST === '1' ? process.env.LEITSTAND_CATALOG_URL : undefined
 let REGISTRY = TEST_REGISTRY || 'https://registry.modelcontextprotocol.io'
-/** Entfernte Server nur per https auf öffentlichen Hosts – außer mit einer Fake-Registry (Tests, lokale Testserver). */
+/** Remote servers only via https on public hosts – except with a fake registry (tests, local test servers). */
 let allowLocal = !!TEST_REGISTRY
-/** Nur für Tests: andere Registry (Fake-Server). */
+/** Tests only: a different registry (fake server). */
 export function setCatalogBase(url: string, opts: { allowLocal?: boolean } = {}): void {
   REGISTRY = url.replace(/\/$/, '')
   allowLocal = opts.allowLocal ?? true
@@ -22,7 +22,7 @@ export function setCatalogBase(url: string, opts: { allowLocal?: boolean } = {})
 const CACHE_MS = 10 * 60_000
 const cache = new Map<string, { at: number; page: CatalogPage }>()
 
-/** Vorschläge ohne Suchbegriff: bekannte Dienste, je Suche der beste Treffer vom Anbieter selbst. */
+/** Suggestions without a search term: well-known services, per search the best hit from the provider itself. */
 const FEATURED = ['github', 'notion', 'linear', 'sentry', 'stripe', 'atlassian', 'figma', 'supabase', 'cloudflare', 'slack', 'context7', 'playwright']
 
 interface RegArg {
@@ -35,7 +35,7 @@ interface RegArg {
 }
 interface RegVar {
   name: string
-  /** Feste Vorgabe oder Vorlage mit Platzhalter, z. B. „Bearer {api_key}“ */
+  /** Fixed value or template with a placeholder, e.g. "Bearer {api_key}" */
   value?: string
   description?: string
   isRequired?: boolean
@@ -66,7 +66,7 @@ interface RegItem {
   _meta?: Record<string, { status?: string; isLatest?: boolean; publishedAt?: string } | undefined>
 }
 
-/** Herausgeber aus dem Namensraum: com.notion/mcp → notion.com (Domain geprüft), io.github.user/x → GitHub-Konto. */
+/** Publisher from the namespace: com.notion/mcp → notion.com (domain verified), io.github.user/x → GitHub account. */
 export function publisherOf(name: string): { label: string; kind: 'domain' | 'github' | 'other'; domain: string | null } {
   const ns = name.split('/')[0] ?? ''
   const parts = ns.split('.')
@@ -83,7 +83,7 @@ const argWords = (args: RegArg[] | undefined): { words: string[]; missing: strin
   const missing: string[] = []
   for (const a of args ?? []) {
     const v = a.value ?? a.default
-    // Platzhalter ({pfad} o. Ä.) kann Leitstand nicht füllen
+    // Leitstand cannot fill placeholders ({path} or similar)
     if (v !== undefined && /[{}]/.test(v)) {
       missing.push(a.name ?? a.valueHint ?? v)
       continue
@@ -100,7 +100,7 @@ const argWords = (args: RegArg[] | undefined): { words: string[]; missing: strin
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const HEADER_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/
 
-/** Eingaben; `value` mit genau einem Platzhalter wird Vorlage (Nutzer füllt den Platzhalter), ohne Platzhalter fester Wert. */
+/** Inputs; a `value` with exactly one placeholder becomes a template (the user fills the placeholder), without a placeholder a fixed value. */
 function vars(list: RegVar[] | undefined, target: 'header' | 'env'): { inputs: CatalogInputField[]; problem: string | null } {
   const inputs: CatalogInputField[] = []
   let problem: string | null = null
@@ -126,10 +126,10 @@ function vars(list: RegVar[] | undefined, target: 'header' | 'env'): { inputs: C
   return { inputs, problem }
 }
 
-/** Privater oder lokaler Host (LAN, Loopback, link-local) – vom Katalog aus nicht angeboten. */
+/** Private or local host (LAN, loopback, link-local) – not offered from the catalog. */
 function privateHost(host: string): boolean {
   const h = host.replace(/^\[|\]$/g, '').toLowerCase()
-  // IPv6-Literal: Loopback, unbestimmt, ULA, link-local und IPv4-gemappt (::ffff:…) – nur bei Adressen, nie bei Namen
+  // IPv6 literal: loopback, unspecified, ULA, link-local and IPv4-mapped (::ffff:…) – only for addresses, never for names
   if (h.includes(':')) return h === '::1' || h === '::' || /^f[cd]/.test(h) || h.startsWith('fe80') || h.startsWith('::ffff:')
   return h === 'localhost' || h.endsWith('.local') || h.endsWith('.localhost') || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(h)
 }
@@ -137,7 +137,7 @@ function privateHost(host: string): boolean {
 const NPM_RUNTIME_OK = new Set(['-y', '--yes'])
 const OCI_RUNTIME_OK = new Set(['-i', '--rm', '--init'])
 
-/** Installationswege eines Eintrags; was Leitstand nicht ohne Handarbeit einrichten kann, steht in `unsupported`. */
+/** Installation routes of an entry; whatever Leitstand cannot set up without manual work is listed in `unsupported`. */
 export function optionsOf(s: RegServer): CatalogOption[] {
   const out: CatalogOption[] = []
   const pub = publisherOf(s.name)
@@ -151,7 +151,7 @@ export function optionsOf(s: RegServer): CatalogOption[] {
     }
     const host = u.hostname
     const headers = vars(r.headers, 'header')
-    // Platzhalter in der URL ({tenant} o. Ä.) kann Leitstand nicht füllen
+    // Leitstand cannot fill placeholders in the URL ({tenant} or similar)
     const unsupported = /[{}]/.test(r.url)
       ? t('The address contains placeholders. Please enter it by hand.')
       : kind === 'sse'
@@ -181,8 +181,8 @@ export function optionsOf(s: RegServer): CatalogOption[] {
     let command: string | null = null
     let args: string[] = []
     let problem: string | null = null
-    // Befehl und Laufzeit-Argumente nur aus einer festen Liste: Registry-Daten dürfen weder den Befehl wählen (runtimeHint „sh“)
-    // noch die Paketquelle umlenken (--package, --from) oder Docker-Rechte setzen (--privileged, -v, --network)
+    // Command and runtime arguments only from a fixed list: registry data may neither choose the command (runtimeHint "sh")
+    // nor redirect the package source (--package, --from) or set Docker privileges (--privileged, -v, --network)
     const odd = (ok: Set<string>) => runtime.words.filter((w) => !ok.has(w))
     if (p.registryType === 'npm') {
       command = 'npx'
@@ -199,7 +199,7 @@ export function optionsOf(s: RegServer): CatalogOption[] {
       if (hint && hint !== 'docker') problem = t('Starts via “{hint}” instead of {expected}. Please set it up by hand.', { hint, expected: 'docker' })
       else if (odd(OCI_RUNTIME_OK).length) problem = t('{product} does not set up Docker options ({options}). Please check by hand.', { product: PRODUCT_NAME, options: odd(OCI_RUNTIME_OK).join(' ') })
       const image = ver && !p.identifier.includes(':') && !p.identifier.includes('@') ? `${p.identifier}:${ver}` : p.identifier
-      // -e NAME setzt Leitstand beim Installieren nur für Variablen mit Wert (siehe dockerEnvFlags)
+      // Leitstand sets -e NAME at install time only for variables with a value (see dockerEnvFlags)
       args = ['run', '-i', '--rm', image, ...pkgArgs.words]
     }
     if (/^-/.test(p.identifier) || /\s/.test(p.identifier)) problem = t('Invalid package name.')
@@ -226,12 +226,12 @@ export function optionsOf(s: RegServer): CatalogOption[] {
             : (problem ?? env.problem)
     })
   })
-  // Sehr viele Remotes (z. B. ein Server je Unterdienst): streamable vor SSE, höchstens 8 Wege
+  // Very many remotes (e.g. one server per sub-service): streamable before SSE, at most 8 routes
   const remotes = out.filter((o) => o.kind === 'remote').sort((a, b) => Number(a.label.includes('SSE')) - Number(b.label.includes('SSE')))
   return [...remotes.slice(0, 8), ...out.filter((o) => o.kind === 'package')]
 }
 
-/** Anzeigename: eigener Titel, sonst der letzte Namensteil; bei „mcp“/„server“ die Marke aus der Domain (com.notion/mcp → Notion). */
+/** Display name: own title, otherwise the last name part; for "mcp"/"server" the brand from the domain (com.notion/mcp → Notion). */
 function titleOf(s: RegServer, pub: ReturnType<typeof publisherOf>): string {
   if (s.title?.trim()) return s.title.trim()
   const last = s.name.split('/').pop() ?? s.name
@@ -277,35 +277,35 @@ async function fetchPage(search: string, cursor: string | null, limit: number): 
   const entries = (data.servers ?? []).map(entryOf).filter((e): e is CatalogEntry => !!e)
   const page: CatalogPage = { entries, nextCursor: data.metadata?.nextCursor ?? null }
   cache.set(key, { at: Date.now(), page })
-  // Begrenzt: älteste Suche fliegt raus
+  // Bounded: the oldest search is dropped
   if (cache.size > 100) cache.delete(cache.keys().next().value!)
   return page
 }
 
-/** Namensteile des Herausgebers für den Abgleich mit einem Dienstnamen (GitHub: nur das Konto). */
+/** Name parts of the publisher for matching against a service name (GitHub: only the account). */
 const publisherWords = (e: CatalogEntry): string[] =>
   (e.publisherKind === 'github' ? [e.publisher.split('/')[1] ?? ''] : e.publisher.split('.')).map((w) => w.toLowerCase())
 
-/** Rang für Vorschläge: Anbieter-Server mit Remote vorn, dann alles mit nutzbarem Weg. */
+/** Rank for suggestions: provider servers with a remote first, then everything with a usable route. */
 const rank = (e: CatalogEntry) => (e.options.some((o) => o.fromPublisher) ? 0 : e.options.some((o) => !o.unsupported) ? 1 : 2)
 
 export async function searchCatalog(query: string, cursor?: string | null): Promise<CatalogPage> {
   const q = query.trim().slice(0, 100)
   if (q) {
     const page = await fetchPage(q, cursor ?? null, 30)
-    // Vom Dienst selbst (Herausgeber enthält den Suchbegriff) zuerst, dann nach nutzbarem Weg
+    // From the service itself (publisher contains the search term) first, then by usable route
     const term = q.toLowerCase()
     const own = (e: CatalogEntry) => (publisherWords(e).includes(term) ? 0 : 1)
     return { ...page, entries: [...page.entries].sort((a, b) => own(a) - own(b) || rank(a) - rank(b)) }
   }
-  // Ohne Suchbegriff: Vorschläge (je Dienst der beste Treffer, Anbieter zuerst)
+  // Without a search term: suggestions (per service the best hit, provider first)
   const results = await Promise.allSettled(FEATURED.map((f) => fetchPage(f, null, 50)))
   const seen = new Set<string>()
   const entries: CatalogEntry[] = []
   results.forEach((r, i) => {
     if (r.status !== 'fulfilled') return
     const term = FEATURED[i]
-    // Nur vom Dienst selbst (Herausgeber = notion.com, github.com/github …), keine Drittanbieter-Gateways
+    // Only from the service itself (publisher = notion.com, github.com/github …), no third-party gateways
     const own = (e: CatalogEntry) => publisherWords(e).includes(term)
     const best = [...r.value.entries].filter(own).sort((a, b) => rank(a) - rank(b))[0]
     if (best && rank(best) < 2 && !seen.has(best.name)) {
@@ -317,7 +317,7 @@ export async function searchCatalog(query: string, cursor?: string | null): Prom
   return { entries, nextCursor: null }
 }
 
-/** Connector-Name aus dem Registry-Namen: kleingeschrieben, nur erlaubte Zeichen, frei. */
+/** Connector name from the registry name: lowercase, only allowed characters, unused. */
 export function connectorNameFor(registryName: string, taken: Set<string>): string {
   const last = registryName.split('/').pop() ?? registryName
   const ns = registryName.split('/')[0]?.split('.') ?? []
@@ -335,7 +335,7 @@ export function connectorNameFor(registryName: string, taken: Set<string>): stri
   return name
 }
 
-/** Fragt den entfernten Server ohne Zugangsdaten an: 401 mit Bearer-Hinweis → OAuth. */
+/** Queries the remote server without credentials: 401 with a Bearer hint → OAuth. */
 export async function detectOAuth(url: string): Promise<boolean> {
   try {
     const r = await fetch(url, {
@@ -352,7 +352,7 @@ export async function detectOAuth(url: string): Promise<boolean> {
   }
 }
 
-/** Eintrag frisch aus der Registry (Cache nach Möglichkeit): die Option kommt nie aus dem Renderer. */
+/** Entry fresh from the registry (cache where possible): the option never comes from the renderer. */
 async function resolveEntry(name: string, version: string | null): Promise<CatalogEntry | null> {
   for (const { page } of cache.values()) {
     const e = page.entries.find((x) => x.name === name && (!version || x.version === version))
@@ -363,7 +363,7 @@ async function resolveEntry(name: string, version: string | null): Promise<Catal
   return entryOf((await r.json()) as RegItem)
 }
 
-/** Endgültige Werte: Vorlage füllen, feste Werte übernehmen, leere weglassen. */
+/** Final values: fill the template, take over fixed values, omit empty ones. */
 export function filledValues(opt: CatalogOption, values: Record<string, string>): { key: string; value: string }[] {
   const out: { key: string; value: string }[] = []
   for (const i of opt.inputs) {
@@ -374,13 +374,13 @@ export function filledValues(opt: CatalogOption, values: Record<string, string>)
   return out
 }
 
-/** Docker: -e NAME nur für Variablen mit Wert, direkt nach „run -i --rm“. */
+/** Docker: -e NAME only for variables with a value, directly after "run -i --rm". */
 export function dockerEnvFlags(opt: CatalogOption, env: { key: string }[]): string[] {
   if (opt.registryType !== 'oci') return opt.args
   return [...opt.args.slice(0, 3), ...env.flatMap((e) => ['-e', e.key]), ...opt.args.slice(3)]
 }
 
-/** Legt den Connector aus einem Katalog-Eintrag an. Startet nichts; Prüfen/Anmelden folgt auf Klick in der Oberfläche. */
+/** Creates the connector from a catalog entry. Starts nothing; checking/signing in follows on a click in the UI. */
 export async function installFromCatalog(input: CatalogInstallInput): Promise<{ connector: ConnectorView; needsSignIn: boolean }> {
   const entry = await resolveEntry(input.registryName, input.version ?? null)
   const opt = entry?.options.find((o) => o.id === input.optionId)

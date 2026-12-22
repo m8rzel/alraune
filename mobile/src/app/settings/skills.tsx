@@ -1,4 +1,4 @@
-// Skills des Macs: Name, Beschreibung, Quelle, an/aus.
+// The Mac's skills: name, description, source, on/off.
 import type { SkillView } from '@/api/contract'
 import { DataState, DetailRow, MacSwitch, SettingsPage, useRemoteToggles, useSelectedMacData } from '@/components/SettingsPage'
 import { Group, Tag, Toggle, Txt } from '@/components/ui'

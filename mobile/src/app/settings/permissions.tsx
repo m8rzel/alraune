@@ -1,4 +1,4 @@
-// Berechtigungen des Macs (nur lesen): Stufe und Heikel-Liste. Ändern geht bewusst nur am Mac.
+// The Mac's permissions (read only): level and sensitive list. Changing them is deliberately only possible on the Mac.
 import { View } from 'react-native'
 import { Lock } from 'lucide-react-native'
 import type { PermissionLevel, PermissionsSummary, SensitiveId } from '@/api/contract'
@@ -7,7 +7,7 @@ import { Group, Label, Radio, Tag, Txt } from '@/components/ui'
 import { localeTag, t } from '@/i18n'
 import { useTheme } from '@/theme'
 
-// Wie PERMISSION_LEVELS und SENSITIVE_ITEMS im Desktop (src/shared/api/phase2.ts); English source text for t()
+// Like PERMISSION_LEVELS and SENSITIVE_ITEMS on the desktop (src/shared/api/phase2.ts); English source text for t()
 const LEVELS: { id: PermissionLevel; label: string; hint: string }[] = [
   { id: 'free', label: 'Free', hint: 'Everything without asking. Only what is explicitly denied stays blocked.' },
   { id: 'workspace', label: 'Free in the working folder', hint: 'Read anywhere, write and run in the working folder without asking. Asks only for sensitive actions.' },

@@ -1,4 +1,4 @@
-// IPC für das Diktat: Helfer suchen, Sitzung starten/stoppen, Ereignisse an die Oberfläche.
+// IPC for dictation: find the helper, start/stop a session, events to the UI.
 import { app, ipcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -11,9 +11,9 @@ import { localeTag, t } from '@shared/i18n'
 
 const HELPER_NAME = 'leitstand-dictation'
 
-/** Gepackt: Contents/Resources/bin; in der Entwicklung: build/native (npm run build:native). */
+/** Packaged: Contents/Resources/bin; in development: build/native (npm run build:native). */
 export function dictationHelperPath(): string {
-  // Nur in der Test-Instanz: Ersatz-Helfer mit eingespielten Daten, damit keine Mikrofon-Abfrage von macOS kommt
+  // Only in the test instance: substitute helper with recorded data, so that no microphone prompt comes from macOS
   const fake = process.env.LEITSTAND_TEST === '1' ? process.env.LEITSTAND_DICTATION_HELPER : undefined
   if (fake) return fake
   return app.isPackaged ? join(process.resourcesPath, 'bin', HELPER_NAME) : join(app.getAppPath(), 'build', 'native', HELPER_NAME)
@@ -26,7 +26,7 @@ function availability(): DictationAvailability {
 }
 
 let controller: DictationController | null = null
-/** Fenster-Listener je Sitzung; das späte 'end' einer abgelösten Sitzung löst nur ihre eigenen. */
+/** Window listeners per session; the late 'end' of a superseded session only detaches its own. */
 const detachers = new Map<string, () => void>()
 
 export function registerDictationIpc(): void {
@@ -42,8 +42,8 @@ export function registerDictationIpc(): void {
     }
   })
   handle('dictation.available', () => availability())
-  // Direkt über ipcMain, weil die Aufnahme an genau das Fenster gebunden wird, das sie gestartet hat:
-  // Fenster zu, Neuladen oder Absturz der Oberfläche → kein Stopp-Knopf mehr → Aufnahme sofort beenden.
+  // Directly via ipcMain, because the recording is bound to exactly the window that started it:
+  // window closed, reload or crash of the UI → no stop button anymore → end the recording immediately.
   ipcMain.handle('dictation.start', (e) => {
     let sessionId: string
     try {
@@ -57,7 +57,7 @@ export function registerDictationIpc(): void {
       if (controller?.sessionId === sessionId) controller.kill()
       detach()
     }
-    // Listener wieder lösen (nächster Start, Ende der Sitzung), damit sie sich nicht ansammeln
+    // Detach listeners again (next start, end of the session) so that they do not pile up
     const detach = (): void => {
       if (wc.isDestroyed()) return
       wc.off('did-navigate', stop)

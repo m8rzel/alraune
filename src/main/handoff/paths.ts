@@ -1,5 +1,5 @@
-// Pfad-Werkzeuge des Gerätewechsels. Rein funktional, damit später auch ein entfernter Arbeitsort
-// (WorkLocation ssh/cloud) dieselben Regeln nutzen kann: nur Zeichenketten, kein Dateisystem.
+// Path tools of the device handoff. Purely functional, so that later a remote work location
+// (WorkLocation ssh/cloud) can use the same rules: only strings, no file system.
 import { isAbsolute, posix, relative, resolve, sep } from 'node:path'
 import { t } from '@shared/i18n'
 
@@ -8,19 +8,19 @@ export interface PathRule {
   to: string
 }
 
-/** Entfernt abschließende Trenner (außer bei "/"). */
+/** Removes trailing separators (except for "/"). */
 export function normalizeDir(p: string): string {
   const r = resolve(p)
   return r.length > 1 && r.endsWith(sep) ? r.slice(0, -1) : r
 }
 
-/** Liegt `p` in `dir` (oder ist gleich)? */
+/** Is `p` inside `dir` (or equal to it)? */
 export function isInside(p: string, dir: string): boolean {
   const rel = relative(normalizeDir(dir), normalizeDir(p))
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
-/** Sortiert Regeln: längste Quelle zuerst, doppelte raus. */
+/** Sorts rules: longest source first, duplicates removed. */
 export function sortRules(rules: PathRule[]): PathRule[] {
   const seen = new Set<string>()
   const out: PathRule[] = []
@@ -33,7 +33,7 @@ export function sortRules(rules: PathRule[]): PathRule[] {
   return out.sort((a, b) => b.from.length - a.from.length)
 }
 
-/** Schreibt einen absoluten Pfad nach der ersten passenden Regel um; sonst unverändert. */
+/** Rewrites an absolute path by the first matching rule; otherwise unchanged. */
 export function rewritePath(p: string, rules: PathRule[]): string {
   if (!isAbsolute(p)) return p
   for (const r of rules) {
@@ -44,20 +44,20 @@ export function rewritePath(p: string, rules: PathRule[]): string {
 }
 
 /**
- * Ersetzt Pfadvorkommen in freiem Text (Transkripte, git-Verweise). Nur an Wortgrenzen:
- * Danach muss ein Pfadende folgen (/, Anführungszeichen, Leerraum, Zeilenende …).
+ * Replaces path occurrences in free text (transcripts, git references). Only at word boundaries:
+ * a path end must follow (/, quote, whitespace, end of line …).
  */
 export function rewriteText(text: string, rules: PathRule[]): string {
   if (!rules.length) return text
   const active = rules.filter((r) => r.from !== r.to)
   if (!active.length) return text
-  // Gruppe um die Alternativen: die Grenzprüfung gilt für jede Regel, nicht nur für die letzte
+  // Group around the alternatives: the boundary check applies to every rule, not just the last one
   const pattern = new RegExp('(?:' + active.map((r) => escapeRegExp(r.from)).join('|') + ')(?=$|[/"\'\\s\\\\:,;)\\]}])', 'g')
   const map = new Map(active.map((r) => [r.from, r.to]))
   return text.replace(pattern, (m) => map.get(m) ?? m)
 }
 
-/** Schreibt alle Zeichenketten in einem JSON-Wert um, die mit einem Quellpfad beginnen. */
+/** Rewrites all strings in a JSON value that start with a source path. */
 export function rewriteDeep(v: unknown, rules: PathRule[]): unknown {
   if (typeof v === 'string') return rewritePath(v, rules)
   if (Array.isArray(v)) return v.map((x) => rewriteDeep(x, rules))
@@ -74,14 +74,14 @@ function escapeRegExp(s: string): string {
 }
 
 /**
- * Ordnername von Claude Code unter ~/.claude/projects für einen Arbeitsordner:
- * jedes Zeichen außer Buchstaben/Ziffern wird zu "-" (/Users/a/.x → -Users-a--x).
+ * Claude Code's folder name under ~/.claude/projects for a working folder:
+ * every character except letters/digits becomes "-" (/Users/a/.x → -Users-a--x).
  */
 export function claudeProjectDirName(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-')
 }
 
-/** Prüft einen Manifest-Pfad (`<key>/<rel>`) und zerlegt ihn. Wirft bei Ausbruchsversuchen. */
+/** Checks a manifest path (`<key>/<rel>`) and splits it. Throws on escape attempts. */
 export function splitManifestPath(p: string): { key: string; rel: string } {
   if (!p || p.includes('\0') || p.startsWith('/') || p.includes('\\')) throw new Error(t('Invalid path in the manifest: {path}', { path: p }))
   const norm = posix.normalize(p)
@@ -90,7 +90,7 @@ export function splitManifestPath(p: string): { key: string; rel: string } {
   return i < 0 ? { key: p, rel: '' } : { key: p.slice(0, i), rel: p.slice(i + 1) }
 }
 
-/** Verbindet Wurzel und relativen Posix-Pfad und stellt sicher, dass das Ergebnis darin bleibt. */
+/** Joins root and relative POSIX path and ensures the result stays inside it. */
 export function safeJoin(root: string, rel: string): string {
   const out = rel ? resolve(root, ...rel.split('/')) : resolve(root)
   if (!isInside(out, root)) throw new Error(t('Path leaves the root: {path}', { path: rel }))

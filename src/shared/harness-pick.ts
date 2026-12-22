@@ -1,11 +1,11 @@
-// Wählbarkeit einer Harness – überall gleich (Koordinator, Thread, Startseite, Regeln, Zeitpläne, Weiterbearbeiten).
-// Grundsatz: Gesperrt ist nur, was wirklich nicht geht – nicht installiert oder nicht angemeldet. Alles andere
-// (Limit, Fehler bei der Erkennung, Einschränkung am Arbeitsort) bleibt wählbar und wird als Hinweis genannt.
+// Selectability of a harness – the same everywhere (coordinator, thread, start page, rules, schedules, continue editing).
+// Principle: only what really does not work is blocked – not installed or not signed in. Everything else
+// (limit, detection error, restriction at the working location) stays selectable and is mentioned as a note.
 import type { HarnessInfo, HarnessId } from './types'
 import { HARNESS_LABELS } from './types'
 import { t } from './i18n'
 
-/** Befehl zum Anmelden je Harness (gleich wie in src/main/harness/login.ts). */
+/** Command to sign in per harness (same as in src/main/harness/login.ts). */
 export const HARNESS_LOGIN_COMMAND: Record<HarnessId, string> = {
   'claude-code': 'claude',
   codex: 'codex login',
@@ -16,17 +16,17 @@ export const HARNESS_LOGIN_COMMAND: Record<HarnessId, string> = {
 
 export interface HarnessPickability {
   pickable: boolean
-  /** Gesetzt, wenn nicht wählbar: warum. */
+  /** Set if not selectable: why. */
   reason: string | null
-  /** Wie man es behebt (z. B. Login-Befehl). */
+  /** How to fix it (e.g. login command). */
   hint: string | null
-  /** Wählbar, aber mit Einschränkung (Limit, Erkennungsfehler, Arbeitsort). */
+  /** Selectable, but with a restriction (limit, detection error, working location). */
   warning: string | null
 }
 
 /**
- * info undefined = Status noch unbekannt → wählbar (der Lauf meldet, falls es nicht klappt).
- * limited = Kontingent erreicht (aus der Nutzungsanzeige).
+ * info undefined = status still unknown → selectable (the run reports if it does not work).
+ * limited = quota reached (from the usage display).
  */
 export function harnessPickability(id: HarnessId, info: HarnessInfo | undefined | null, opts: { limited?: boolean; locationNote?: string | null } = {}): HarnessPickability {
   const label = HARNESS_LABELS[id]

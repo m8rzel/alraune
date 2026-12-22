@@ -1,6 +1,6 @@
-// SSH-Projekte: Änderungen, Übernehmen, Verwerfen und Harness-Status am Ziel – gegen ein Fake-Remote.
-// Die ssh-Attrappe führt den Befehl am „Ziel“ lokal mit /bin/sh aus (wie `ssh host 'exec /bin/sh -c …'`), die Repos
-// liegen im Scratch. Dadurch laufen genau die Skripte, die auch am echten Ziel laufen.
+// SSH projects: changes, merge, discard and harness status at the target – against a fake remote.
+// The ssh stub runs the command at the "target" locally with /bin/sh (like `ssh host 'exec /bin/sh -c …'`), the repos
+// live in the scratch folder. That way exactly the scripts run that also run at the real target.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -77,8 +77,8 @@ async function sshThread(title = 'Fix am Ziel') {
   return { repoDir, project, thread: repo.getThread(thread.id)!, wt: wd.path, branch: wd.branch! }
 }
 
-describe('Änderungen am SSH-Ziel', () => {
-  it('Diff mit Commit und uncommitteten Änderungen, echter Index bleibt unberührt', async () => {
+describe('changes at the SSH target', () => {
+  it('diff with commit and uncommitted changes, real index stays untouched', async () => {
     const { thread, wt, branch } = await sshThread()
     writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\n')
     g(wt, 'commit', '-qam', 'zwei groß')
@@ -100,10 +100,10 @@ describe('Änderungen am SSH-Ziel', () => {
     await expect(threadFileDiff(thread.id, '../geheim')).rejects.toThrow(/gehört nicht/)
   })
 
-  it('Übernehmen per Squash am Ziel (ff-only), Ereignis und Status', async () => {
+  it('merge via squash at the target (ff-only), event and status', async () => {
     const { repoDir, thread, wt } = await sshThread()
     writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\n')
-    writeFileSync(join(wt, 'neu.txt'), 'neu\n') // uncommittet → wird vorher festgehalten
+    writeFileSync(join(wt, 'neu.txt'), 'neu\n') // uncommitted → is recorded beforehand
     const pv = await mergePreview(thread.id)
     expect(pv.blocker).toBeNull()
     expect(pv.ok).toBe(true)
@@ -119,11 +119,11 @@ describe('Änderungen am SSH-Ziel', () => {
     expect(repo.getThread(thread.id)!.status).toBe('done')
     const ev = repo.listEvents({ projectId: thread.projectId, type: 'thread.merged', limit: 5 })[0]
     expect(ev.payload.location).toBe('ssh:fake')
-    // Danach: schon enthalten
+    // Afterwards: already contained
     expect((await mergePreview(thread.id)).ok).toBe(false)
   })
 
-  it('Merge-Modus erzeugt einen Merge-Commit mit zwei Eltern', async () => {
+  it('merge mode creates a merge commit with two parents', async () => {
     const { repoDir, thread, wt } = await sshThread()
     writeFileSync(join(wt, 'app.txt'), 'x\n')
     g(wt, 'commit', '-qam', 'x')
@@ -132,7 +132,7 @@ describe('Änderungen am SSH-Ziel', () => {
     expect(g(repoDir, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')).toHaveLength(3)
   })
 
-  it('gesperrt bei Änderungen im Projektordner und bei Konflikt; nichts wird angefasst', async () => {
+  it('locked with changes in the project folder and on conflict; nothing is touched', async () => {
     const { repoDir, thread, wt } = await sshThread()
     writeFileSync(join(wt, 'app.txt'), 'eins\nTHREAD\ndrei\n')
     g(wt, 'commit', '-qam', 'thread')
@@ -149,7 +149,7 @@ describe('Änderungen am SSH-Ziel', () => {
     expect(g(repoDir, 'rev-parse', 'HEAD')).toBe(head)
   })
 
-  it('Verwerfen entfernt Worktree und eigenen Branch am Ziel, nie den Projektordner', async () => {
+  it('discard removes worktree and own branch at the target, never the project folder', async () => {
     const { repoDir, thread, wt, branch } = await sshThread()
     writeFileSync(join(wt, 'tmp.txt'), 'x\n')
     await discardThread(thread.id)
@@ -160,7 +160,7 @@ describe('Änderungen am SSH-Ziel', () => {
     expect((ev.payload.notes as string[]).join(' ')).toMatch(/Worktree auf fake entfernt.*Branch .* gelöscht/)
   })
 
-  it('zeigt nie den Projektordner als Worktree, auch wenn worktreePath darauf zeigt', async () => {
+  it('never shows the project folder as worktree, even if worktreePath points to it', async () => {
     const { repoDir, thread, wt } = await sshThread()
     getRepo().updateThread(thread.id, { worktreePath: repoDir })
     const f = await threadDiff(thread.id)
@@ -173,7 +173,7 @@ describe('Änderungen am SSH-Ziel', () => {
     expect(d.reason).toMatch(/nicht mehr vorhanden/)
   })
 
-  it('nicht erreichbares Ziel: klare Meldung, Verwerfen bricht ab', async () => {
+  it('unreachable target: clear message, discard aborts', async () => {
     const { thread } = await sshThread()
     process.env.FAKE_SSH_FAIL = '1'
     const d = await threadDiff(thread.id)
@@ -183,7 +183,7 @@ describe('Änderungen am SSH-Ziel', () => {
     expect(getRepo().getThread(thread.id)!.status).toBe('review')
   })
 
-  it('Pull Request ist für SSH sauber deaktiviert', async () => {
+  it('pull request is cleanly disabled for SSH', async () => {
     const { thread } = await sshThread()
     const st = await prStatus(thread.id)
     expect(st.available).toBe(false)
@@ -191,7 +191,7 @@ describe('Änderungen am SSH-Ziel', () => {
     expect(st.reason).toMatch(/ssh:fake/)
   })
 
-  it('Anzahl ssh-Verbindungen für einen Diff bleibt klein', async () => {
+  it('number of ssh connections for a diff stays small', async () => {
     const { thread } = await sshThread()
     writeFileSync(sshLog, '')
     await threadDiff(thread.id)
@@ -200,14 +200,14 @@ describe('Änderungen am SSH-Ziel', () => {
   })
 })
 
-describe('Skripte und Parser', () => {
-  it('git-Aufruf am Ziel ist gequotet', () => {
+describe('scripts and parsers', () => {
+  it('git call at the target is quoted', () => {
     const s = remoteGitScript("/p mit 'x'", ['commit-tree', 'abc', '-m', 'a b; rm -rf /'], { GIT_AUTHOR_NAME: 'L S' })
     expect(s).toContain(`cd '/p mit '\\''x'\\''' `)
     expect(s).toContain(`exec git commit-tree abc -m 'a b; rm -rf /'`)
     expect(s).toContain(`GIT_AUTHOR_NAME='L S'; export GIT_AUTHOR_NAME`)
   })
-  it('Snapshot-Ausgabe', () => {
+  it('snapshot output', () => {
     const tip = 'a'.repeat(40)
     const tree = 'b'.repeat(40)
     expect(parseRemoteSnapshot(`${tip}\n${tree}\n?? x\0`)).toEqual({ tip, tree, status: '?? x\0' })
@@ -215,9 +215,9 @@ describe('Skripte und Parser', () => {
   })
 })
 
-describe('Harness-Status am Ziel', () => {
+describe('harness status at the target', () => {
   const now = Date.parse('2026-12-17T10:00:00Z')
-  it('wertet Versionen und Logins aus, Codex mit altem Token gilt als abgelaufen', () => {
+  it('evaluates versions and logins, Codex with an old token counts as expired', () => {
     const out = [
       'H\tclaude-code\tpath\t/h/.local/bin/claude',
       'H\tclaude-code\tversion\t2.1.332 (Claude Code)',
@@ -236,7 +236,7 @@ describe('Harness-Status am Ziel', () => {
     expect(codex.detail).toMatch(/vermutlich abgelaufen.*131 Tagen/)
     expect(r.find((x) => x.harness === 'gemini')).toMatchObject({ installed: false, loggedIn: false })
   })
-  it('frisch erneuerter Codex-Login und „Not logged in“', () => {
+  it('freshly renewed Codex login and "Not logged in"', () => {
     const fresh = new Date(now - (CODEX_STALE_DAYS - 1) * 86_400_000).toISOString()
     const ok = parseRemoteHarnesses(`H\tcodex\tpath\t/c\nH\tcodex\tlogin\t0:Logged in using ChatGPT\nH\tcodex\tmode\tchatgpt\nH\tcodex\trefreshed\t${fresh}`, now)
     expect(ok.find((x) => x.harness === 'codex')).toMatchObject({ loggedIn: true, detail: null })
@@ -246,7 +246,7 @@ describe('Harness-Status am Ziel', () => {
     expect(api.find((x) => x.harness === 'codex')).toMatchObject({ loggedIn: true })
   })
 
-  it('Skript läuft in einer echten Shell mit Attrappen-CLIs, liest nur auth_mode/last_refresh', () => {
+  it('script runs in a real shell with stub CLIs, reads only auth_mode/last_refresh', () => {
     const home = tmp('rr-home-')
     const bin = join(home, '.local', 'bin')
     mkdirSync(bin, { recursive: true })
@@ -254,7 +254,7 @@ describe('Harness-Status am Ziel', () => {
     writeFileSync(join(home, '.codex', 'auth.json'), '{"auth_mode": "chatgpt", "tokens": {"access_token": "GEHEIM"}, "last_refresh": "2026-12-10T00:00:00Z"}')
     writeFileSync(join(bin, 'codex'), '#!/bin/sh\ncase "$1" in --version) echo "codex-cli 0.147.0";; login) echo "Logged in using ChatGPT";; esac\n')
     writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$1" in --version) echo "2.1.332 (Claude Code)";; auth) echo \'{"loggedIn": true}\';; esac\n')
-    writeFileSync(join(bin, 'gemini'), '#!/bin/sh\nsleep 30\n') // hängt → Zeitlimit greift
+    writeFileSync(join(bin, 'gemini'), '#!/bin/sh\nsleep 30\n') // hangs → timeout applies
     for (const f of ['codex', 'claude', 'gemini']) chmodSync(join(bin, f), 0o755)
     const t0 = Date.now()
     const out = execFileSync('/bin/sh', ['-c', remoteHarnessScript()], { env: { HOME: home, PATH: '/usr/bin:/bin', TMPDIR: home }, encoding: 'utf8', timeout: 40000 })
@@ -267,14 +267,14 @@ describe('Harness-Status am Ziel', () => {
     expect(r.find((x) => x.harness === 'opencode')).toMatchObject({ installed: false })
   }, 45000)
 
-  it('Routing wählt am Ziel nicht installierte oder abgemeldete Harnesses nicht; Laufzeitfehler wird vermerkt', () => {
+  it('routing at the target does not pick harnesses that are not installed or logged out; runtime error is noted', () => {
     const remote = parseRemoteHarnesses('H\tclaude-code\tpath\t/c\nH\tclaude-code\tauth\t{"loggedIn":true}\nH\tcodex\tpath\t/x\nH\tcodex\tlogin\t1:Not logged in', now)
     const av = availabilityForLocation({ 'claude-code': { available: true }, codex: { available: true }, gemini: { available: true } }, 'ssh:fake', remote)
     expect(av['claude-code']).toEqual({ available: true })
     expect(av.codex).toMatchObject({ available: false, reason: 'not_logged_in' })
     expect(av.gemini).toMatchObject({ available: false, reason: 'not_installed' })
     expect(av.opencode).toMatchObject({ available: false })
-    // lokal bleibt unverändert
+    // local stays unchanged
     expect(availabilityForLocation({ codex: { available: true } }, 'local', remote).codex).toEqual({ available: true })
 
     const repo = getRepo()

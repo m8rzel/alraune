@@ -1,5 +1,5 @@
-// Connector-Proxy mit OAuth gegen den Fake-Autorisierungsserver (tests/fixtures/echo-mcp.mjs --oauth): Anmeldung in
-// Leitstand, die Harness sieht nur den Thread-Token; abgelaufenes/ungültiges Zugriffstoken frischt der Proxy selbst auf.
+// Connector proxy with OAuth against the fake authorization server (tests/fixtures/echo-mcp.mjs --oauth): sign-in in
+// Leitstand, the harness only sees the thread token; the proxy refreshes an expired/invalid access token itself.
 import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,8 +54,8 @@ async function viaProxy(): Promise<Client> {
   return c
 }
 
-describe('Connector-Proxy mit OAuth', () => {
-  it('Harness bekommt kein OAuth-Token, Werkzeuge laufen über den Proxy', async () => {
+describe('Connector proxy with OAuth', () => {
+  it('harness gets no OAuth token, tools run via the proxy', async () => {
     const mcp = getMcpEndpoint({ projectId, threadId })
     const spec = getActiveConnectors(projectId, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token }))[0]
     const access = JSON.parse(getConnectorSecret(connectorId, 'oauth', 'tokens')!).access_token as string
@@ -67,7 +67,7 @@ describe('Connector-Proxy mit OAuth', () => {
     await c.close()
   })
 
-  it('ungültiges Zugriffstoken: Proxy frischt per Refresh-Token auf und wiederholt', async () => {
+  it('invalid access token: proxy refreshes via refresh token and retries', async () => {
     const tok = JSON.parse(getConnectorSecret(connectorId, 'oauth', 'tokens')!)
     setConnectorSecret(connectorId, 'oauth', 'tokens', JSON.stringify({ ...tok, access_token: 'at_ungueltig' }))
     const before = (await stats()).refreshes
@@ -78,7 +78,7 @@ describe('Connector-Proxy mit OAuth', () => {
     expect(JSON.parse(getConnectorSecret(connectorId, 'oauth', 'tokens')!).access_token).not.toBe('at_ungueltig')
   })
 
-  it('ohne gültige Anmeldung: klare Meldung statt OAuth-Aufforderung an die Harness', async () => {
+  it('without a valid sign-in: clear message instead of an OAuth prompt to the harness', async () => {
     setConnectorSecret(connectorId, 'oauth', 'tokens', JSON.stringify({ access_token: 'at_weg', token_type: 'Bearer' }))
     const mcp = getMcpEndpoint({ projectId, threadId })
     const r = await fetch(connectorProxyUrl(mcp.url, connectorId), { method: 'POST', headers: { Authorization: `Bearer ${mcp.token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })

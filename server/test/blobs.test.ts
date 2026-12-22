@@ -1,5 +1,5 @@
-// Große Dateien in Teilen: Rechte wie bei den Objekt-Routen, Größen- und Kontingent-Grenzen, Wiederaufnahme, Aufräumen.
-// Gegen SQLite und mit ALRAUNE_TEST_PG gegen Postgres; Blob-Speicher ist ein Wegwerf-Ordner.
+// Large files in parts: permissions as with the object routes, size and quota limits, resumption, cleanup.
+// Against SQLite and with ALRAUNE_TEST_PG against Postgres; blob storage is a throwaway folder.
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -42,7 +42,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     return { anna, ben, vera, ...sp }
   }
 
-  it('lädt in Teilen hoch, nimmt wieder auf, schließt ab und liefert die Teile an Mitglieder', async () => {
+  it('uploads in parts, resumes, completes and delivers the parts to members', async () => {
     const { anna, ben, vera, object } = await trio()
     const id = rid()
     const a = randomBytes(1024)
@@ -51,20 +51,20 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(r.statusCode).toBe(201)
     expect(r.json()).toMatchObject({ id, object, size: 1524, parts: 2, complete: false, uploaded: [] })
     expect((await put(ben, id, 1, b)).statusCode).toBe(204)
-    // Wiederaufnahme: gleiche Ankündigung → 200 mit den schon vorhandenen Teilen
+    // resumption: same announcement → 200 with the parts already present
     const again = await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id, size: 1524, parts: 2 })
     expect(again.statusCode).toBe(200)
     expect(again.json().uploaded).toEqual([1])
-    // abweichende Ankündigung unter derselben ID
+    // different announcement under the same ID
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id, size: 1525, parts: 2 })).statusCode).toBe(409)
-    // noch nicht vollständig: kein Abschluss, kein Lesen
+    // not yet complete: no completion, no reading
     expect((await req(ben.s, 'POST', `/v1/blobs/${id}/complete`)).statusCode).toBe(409)
     expect((await get(anna, id, 1)).statusCode).toBe(409)
     expect((await put(ben, id, 0, a)).statusCode).toBe(204)
     const done = await req(ben.s, 'POST', `/v1/blobs/${id}/complete`)
     expect(done.statusCode).toBe(200)
     expect(done.json()).toMatchObject({ complete: true, uploaded: [0, 1] })
-    // jedes Mitglied liest (auch viewer), Inhalt unverändert
+    // every member reads (also viewer), content unchanged
     for (const p of [anna, ben, vera]) {
       const g0 = await get(p, id, 0)
       expect(g0.statusCode).toBe(200)
@@ -73,14 +73,14 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       expect(Buffer.compare((await get(p, id, 1)).rawPayload, b)).toBe(0)
     }
     expect((await req(vera.s, 'GET', `/v1/blobs/${id}`)).json()).toMatchObject({ complete: true, size: 1524 })
-    // abgeschlossen: keine Teile mehr
+    // completed: no more parts
     expect((await put(ben, id, 0, a)).statusCode).toBe(409)
     expect((await get(anna, id, 2)).statusCode).toBe(400)
-    // liegt im Speicher unter Kennung_Nummer
+    // lives in storage under identifier_number
     expect(await blobs.get(partKey(id, 0))).not.toBeNull()
   })
 
-  it('Rechte: Fremde sehen nichts, viewer legen nichts an, nur das hochladende Konto sendet Teile', async () => {
+  it('permissions: strangers see nothing, viewers create nothing, only the uploading account sends parts', async () => {
     const { anna, ben, vera, object } = await trio()
     const fremd = await person(h, 'fremd@example.org')
     const id = rid()
@@ -88,7 +88,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(vera.s, 'POST', `/v1/objects/${object}/blobs`, { id, size: 10, parts: 1 })).statusCode).toBe(403)
     expect((await req(null, 'POST', `/v1/objects/${object}/blobs`, { id, size: 10, parts: 1 })).statusCode).toBe(401)
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id, size: 10, parts: 1 })).statusCode).toBe(201)
-    // anna (owner) darf nicht in bens laufenden Upload schreiben, vera und Fremde erst recht nicht
+    // anna (owner) may not write into ben's running upload, vera and strangers even less so
     expect((await put(anna, id, 0, randomBytes(10))).statusCode).toBe(403)
     expect((await put(vera, id, 0, randomBytes(10))).statusCode).toBe(403)
     expect((await put(fremd, id, 0, randomBytes(10))).statusCode).toBe(404)
@@ -97,13 +97,13 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(ben.s, 'POST', `/v1/blobs/${id}/complete`)).statusCode).toBe(200)
     expect((await get(fremd, id, 0)).statusCode).toBe(404)
     expect((await req(fremd.s, 'GET', `/v1/blobs/${id}`)).statusCode).toBe(404)
-    // Löschen: Fremde 404, viewer 403, owner darf
+    // delete: strangers 404, viewer 403, owner may
     expect((await req(fremd.s, 'DELETE', `/v1/blobs/${id}`)).statusCode).toBe(404)
     expect((await req(vera.s, 'DELETE', `/v1/blobs/${id}`)).statusCode).toBe(403)
     expect((await req(anna.s, 'DELETE', `/v1/blobs/${id}`)).statusCode).toBe(204)
     expect((await req(ben.s, 'GET', `/v1/blobs/${id}`)).statusCode).toBe(404)
     expect(await blobs.get(partKey(id, 0))).toBeNull()
-    // entferntes Mitglied verliert den Zugriff auf bestehende Dateien
+    // removed member loses access to existing files
     const id2 = rid()
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id: id2, size: 5, parts: 1 })).statusCode).toBe(201)
     expect((await put(ben, id2, 0, randomBytes(5))).statusCode).toBe(204)
@@ -116,7 +116,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await get(ben, id2, 0)).statusCode).toBe(200)
   })
 
-  it('Grenzen: Größe je Datei, Teilgröße, mehr Daten als angekündigt, falsche Art, ungültige IDs', async () => {
+  it('limits: size per file, part size, more data than announced, wrong kind, invalid IDs', async () => {
     const { ben, object } = await trio()
     const big = { id: rid(), size: 64 * 1024 + 1, parts: 65 }
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, big)).statusCode).toBe(413)
@@ -126,37 +126,37 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: 0, parts: 1 })).statusCode).toBe(400)
     const id = rid()
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id, size: 1500, parts: 2 })).statusCode).toBe(201)
-    expect((await put(ben, id, 0, randomBytes(1025))).statusCode).toBe(413) // über BLOB_PART_MAX_BYTES
+    expect((await put(ben, id, 0, randomBytes(1025))).statusCode).toBe(413) // above BLOB_PART_MAX_BYTES
     expect((await put(ben, id, 0, randomBytes(1024))).statusCode).toBe(204)
     expect((await put(ben, id, 1, randomBytes(477))).statusCode).toBe(413) // 1024 + 477 > 1500
-    expect((await put(ben, id, 2, randomBytes(10))).statusCode).toBe(400) // außerhalb der Ankündigung
+    expect((await put(ben, id, 2, randomBytes(10))).statusCode).toBe(400) // outside the announcement
     expect((await put(ben, id, 1, randomBytes(10), 'application/json')).statusCode).toBe(400)
-    // überschreiben desselben Teils zählt nicht doppelt
+    // overwriting the same part does not count twice
     expect((await put(ben, id, 0, randomBytes(1000))).statusCode).toBe(204)
     expect((await put(ben, id, 1, randomBytes(500))).statusCode).toBe(204)
     expect((await req(ben.s, 'POST', `/v1/blobs/${id}/complete`)).statusCode).toBe(200)
     expect((await req(ben.s, 'GET', `/v1/blobs/../x`)).statusCode).toBe(404)
   })
 
-  it('Kontingent: angekündigte Größe zählt beim Besitzer, auch mit dem Log zusammen', async () => {
+  it('quota: announced size counts for the owner, also together with the log', async () => {
     await h.close()
     h = await harness(kind, { ...env, QUOTA_BYTES: '2000' }, { blobs })
     const { anna, ben, object } = await trio()
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: 1500, parts: 2 })).statusCode).toBe(201)
     expect(await h.store.usageBytes(anna.s.accountId)).toBe(1500)
-    // noch 500 frei: 600 passt nicht, 400 schon
+    // 500 still free: 600 does not fit, 400 does
     const over = await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: 600, parts: 1 })
     expect(over.statusCode).toBe(413)
     expect(over.json().code).toBe('limit')
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: 400, parts: 1 })).statusCode).toBe(201)
-    // das Log sieht die Blobs mit: kein Platz mehr für Einträge
+    // the log takes the blobs into account: no more room for entries
     const log = await req(ben.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: rid(), body: 'x'.repeat(200) }] })
     expect(log.statusCode).toBe(413)
   })
 
-  it('Abo-Seite: Speicher aufgeteilt in Log und Dateien, nur für eigene Bereiche, nie fremde Zahlen', async () => {
+  it('billing page: storage split into log and files, only for own spaces, never foreign numbers', async () => {
     const { anna, ben, vera, object } = await trio()
-    // Ben lädt in Annas Bereich hoch, Anna schreibt ins Log: beides zählt bei Anna (Besitzerin), nicht bei Ben
+    // Ben uploads into Anna's space, Anna writes to the log: both count for Anna (owner), not for Ben
     expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: 1500, parts: 2 })).statusCode).toBe(201)
     const before = (await req(anna.s, 'GET', '/v1/billing')).json().usage
     expect((await req(anna.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: rid(), body: 'x'.repeat(300) }] })).statusCode).toBe(200)
@@ -165,13 +165,13 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(u.storageLogBytes).toBe(before.storageLogBytes + 300)
     expect(u.storageBytes).toBe(u.storageLogBytes + u.storageFileBytes)
     expect(u.storageBytes).toBe(await h.store.usageBytes(anna.s.accountId))
-    // Mitglieder sehen für Annas Bereich nichts – ihre eigenen Zahlen bleiben leer
+    // members see nothing for Anna's space – their own numbers stay empty
     for (const p of [ben, vera]) expect((await req(p.s, 'GET', '/v1/billing')).json().usage).toMatchObject({ storageBytes: 0, storageLogBytes: 0, storageFileBytes: 0 })
-    // ohne Anmeldung keine Zahlen
+    // no numbers without sign-in
     expect((await h.app.inject({ method: 'GET', url: '/v1/billing' })).statusCode).toBe(401)
   })
 
-  it('entfernt nie abgeschlossene Uploads nach einem Tag (Verwaltung und Speicher)', async () => {
+  it('removes never completed uploads after one day (management and storage)', async () => {
     const { ben, object } = await trio()
     const stale = rid()
     const done = rid()
@@ -181,7 +181,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     }
     expect((await req(ben.s, 'POST', `/v1/blobs/${done}/complete`)).statusCode).toBe(200)
     await h.app.sweepBlobs()
-    expect(await h.store.getBlob(stale)).not.toBeNull() // noch frisch
+    expect(await h.store.getBlob(stale)).not.toBeNull() // still fresh
     h.clock.t += BLOB_STALE_MS + 1000
     await h.app.sweepBlobs()
     expect(await h.store.getBlob(stale)).toBeNull()
@@ -193,5 +193,5 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
 }
 
-describe('Große Dateien (SQLite)', () => suite('sqlite'))
-describe.skipIf(!PG_URL)('Große Dateien (Postgres)', () => suite('postgres'))
+describe('Large files (SQLite)', () => suite('sqlite'))
+describe.skipIf(!PG_URL)('Large files (Postgres)', () => suite('postgres'))

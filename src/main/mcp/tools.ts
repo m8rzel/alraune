@@ -1,5 +1,5 @@
-// Gemeinsame Werkzeug-Logik für den MCP-Server (Threads) und den Koordinator (In-Process-MCP).
-// Ohne Electron, ohne Transport – testbar.
+// Shared tool logic for the MCP server (threads) and the coordinator (in-process MCP).
+// Without Electron, without transport – testable.
 import type { DownloadFormat } from '@shared/download'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -34,7 +34,7 @@ import { ownTool, toolLabel } from '@shared/tool-labels'
 
 export class ToolError extends Error {}
 
-// ---------- Checkliste ----------
+// ---------- Checklist ----------
 export function setThreadChecklist(threadId: string, items: Array<{ text: string; state?: ChecklistState }>): ChecklistItem[] {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
@@ -77,7 +77,7 @@ export function writeMemory(projectId: string, slug: string, content: string, au
   return doc
 }
 
-// ---------- Entscheidungen ----------
+// ---------- Decisions ----------
 export interface DecisionInput {
   projectId: string
   threadId?: string | null
@@ -115,14 +115,14 @@ export function openDecision(input: DecisionInput): Decision {
   return d
 }
 
-/** Übersetzt die gespeicherte Antwort (Options-ID oder Freitext) in lesbaren Text. */
+/** Translates the stored answer (option ID or free text) into readable text. */
 export function answerLabel(d: Decision, answer: string): string {
   return d.options.find((o) => o.id === answer)?.label ?? answer
 }
 
-/** Nach der Antwort: Thread wieder auf „läuft“, wenn er nur auf diese Entscheidung gewartet hat. */
+/** After the answer: thread back to "running" if it was only waiting for this decision. */
 function resumeThreadStatus(d: Decision): void {
-  // Abgebrochene Karte: der Lauf ist vorbei, nicht wieder auf „läuft“ setzen
+  // Cancelled card: the run is over, don't set it back to "running"
   if (!d.threadId || d.status !== 'answered') return
   const repo = getRepo()
   const t = repo.getThread(d.threadId)
@@ -140,9 +140,9 @@ export async function requestDecisionAndWait(input: DecisionInput, signal?: Abor
   return { decision: fresh, answer, label: answerLabel(fresh, answer) }
 }
 
-// ---------- Rechte-Anfragen (claude --permission-prompt-tool, OpenCode permission.asked) ----------
-// Erst gegen die Projekt-Rechte prüfen (src/main/permissions): erlaubt → ohne Karte, abgelehnt → ohne Karte,
-// sonst Entscheidungskarte. „Immer erlauben“ schreibt in die Projekt-Rechte.
+// ---------- Permission requests (claude --permission-prompt-tool, OpenCode permission.asked) ----------
+// First check against the project permissions (src/main/permissions): allowed → without a card, rejected → without a card,
+// otherwise a decision card. "Always allow" writes into the project permissions.
 export const PERMISSION_OPTIONS: DecisionOption[] = [
   { id: 'allow', label: 'Allow' },
   { id: 'allow_always', label: 'Always allow in this project' },
@@ -156,7 +156,7 @@ function permissionOption(i: number): DecisionOption {
   return { ...o, label: t(o.label) }
 }
 
-/** Beschriftung der „Immer“-Option: sagt genau, was in die Projekt-Rechte geschrieben wird. */
+/** Label of the "Always" option: says exactly what is written into the project permissions. */
 export function rememberLabel(remember: NonNullable<PermissionCheck['remember']>): string {
   switch (remember.kind) {
     case 'command':
@@ -170,7 +170,7 @@ export function rememberLabel(remember: NonNullable<PermissionCheck['remember']>
   }
 }
 
-/** Beschriftung der Option „überall“ (alle Projekte und Chats ohne Projekt). */
+/** Label of the "everywhere" option (all projects and chats without a project). */
 export function rememberGlobalLabel(remember: NonNullable<PermissionCheck['remember']>): string {
   switch (remember.kind) {
     case 'dir':
@@ -180,7 +180,7 @@ export function rememberGlobalLabel(remember: NonNullable<PermissionCheck['remem
   }
 }
 
-/** Optionen der Rechtekarte: ohne „Immer“, wenn die Regel „immer fragen“ greift oder nichts Eindeutiges zu merken ist. */
+/** Options of the permission card: without "Always" if the rule "always ask" applies or there's nothing unambiguous to remember. */
 export function permissionCardOptions(check: PermissionCheck): DecisionOption[] {
   const out: DecisionOption[] = [permissionOption(0)]
   if (check.canRemember && check.remember) {
@@ -192,12 +192,12 @@ export function permissionCardOptions(check: PermissionCheck): DecisionOption[] 
 }
 
 /**
- * Offene Rechte-Anfragen je Thread und Art: kommt dieselbe Frage (gleiches Werkzeug, gleiches „Immer“-Ziel bzw. gleicher
- * Befehl) erneut, solange die Karte offen ist, wartet sie auf dieselbe Karte statt eine zweite zu öffnen.
+ * Open permission requests per thread and kind: if the same question (same tool, same "Always" target or same
+ * command) comes again while the card is open, it waits on the same card instead of opening a second one.
  */
 const pendingCards = new Map<string, Promise<{ chosen: string | null; label: string }>>()
 
-/** @deprecated Früher „immer“ je Thread; gilt nicht mehr (Projekt-Rechte ersetzen das). Nur noch lesend für Altdaten. */
+/** @deprecated Formerly "always" per thread; no longer applies (project permissions replace it). Only read for legacy data. */
 export function alwaysAllowedTools(threadId: string): string[] {
   return getRepo().getSetting<string[]>(`mcp.alwaysAllow.${threadId}`, [])
 }
@@ -215,8 +215,8 @@ function summarizeToolInput(toolName: string, input: unknown): string {
 export type PermissionAnswer = { behavior: 'allow'; updatedInput: Record<string, unknown> } | { behavior: 'deny'; message: string }
 
 /**
- * Antwort im Format von `claude --permission-prompt-tool`: als Text-JSON
- * {"behavior":"allow","updatedInput":{…}} oder {"behavior":"deny","message":"…"}.
+ * Answer in the format of `claude --permission-prompt-tool`: as text JSON
+ * {"behavior":"allow","updatedInput":{…}} or {"behavior":"deny","message":"…"}.
  */
 export async function requestPermission(
   scope: { projectId: string; threadId: string | null },
@@ -235,9 +235,9 @@ export async function requestPermission(
     repo.addEvent('permission.auto', { toolName, verdict: 'deny', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
     return { behavior: 'deny', message: `${check.reason}. (Project permissions in ${PRODUCT_NAME})` }
   }
-  // Nur exakt gleiche Anfragen teilen sich eine Karte (gleicher Thread, gleiches Werkzeug, gleicher Input) – sonst gäbe
-  // ein „Erlauben“ einen Befehl frei, den der Nutzer nie gesehen hat (z. B. „git push --force“ hinter „git push“).
-  // Ohne Thread wird nie zusammengeführt.
+  // Only exactly identical requests share a card (same thread, same tool, same input) – otherwise
+  // an "Allow" would approve a command the user never saw (e.g. "git push --force" behind "git push").
+  // Without a thread, nothing is ever merged.
   const key = scope.threadId ? `${scope.projectId}|${scope.threadId}|${toolName}|${JSON.stringify(input)}` : null
   let card = key ? pendingCards.get(key) : undefined
   const own = !card
@@ -250,17 +250,17 @@ export async function requestPermission(
   } else {
     repo.addEvent('permission.joined', { toolName, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
   }
-  // Wer sich an eine offene Karte hängt, bricht mit seinem eigenen Signal ab, nicht die Karte
+  // Whoever attaches to an open card aborts with their own signal, not the card
   const { chosen, label } = own ? await card : await raceAbort(card, signal)
   if (chosen === 'allow' || chosen === 'allow_always' || chosen === 'allow_always_global') return { behavior: 'allow', updatedInput: input }
   return { behavior: 'deny', message: chosen === 'deny' ? 'Denied by the user.' : `Denied by the user: ${label}` }
 }
 
 /**
- * Nach einer Rechte-Änderung (Stufe, Heikel-Liste, Muster): offene Rechte-Karten neu prüfen. Wäre die Anfrage jetzt ohne
- * Rückfrage erlaubt (z. B. nach dem Wechsel auf „Frei“), wird die Karte mit „Erlauben“ beantwortet und der Lauf geht
- * weiter – sonst bliebe ein Thread an einer Frage hängen, die es mit den neuen Rechten gar nicht mehr gäbe.
- * Liefert die Anzahl der so beantworteten Karten.
+ * After a permission change (level, sensitive list, patterns): recheck open permission cards. If the request would now be
+ * allowed without asking (e.g. after switching to "Frei"), the card is answered with "Allow" and the run
+ * continues – otherwise a thread would hang on a question that wouldn't even exist with the new permissions.
+ * Returns the number of cards answered this way.
  */
 export function recheckOpenPermissionCards(projectId?: string): number {
   const repo = getRepo()
@@ -276,7 +276,7 @@ export function recheckOpenPermissionCards(projectId?: string): number {
     try {
       const check = evaluateWithLevel(effectivePermissions(d.projectId), permissionContext(d.projectId, d.threadId), toolName, input)
       if (check.verdict !== 'allow') continue
-      // „Erlauben“ ist immer die erste Option (o1), siehe permissionCardOptions
+      // "Allow" is always the first option (o1), see permissionCardOptions
       answerDecision(d.id, d.options[0]?.id ?? 'o1')
       repo.addEvent('permission.auto', { toolName, verdict: 'allow', reason: t('After a permissions change: {reason}', { reason: check.reason }), what: summarizeToolInput(toolName, input).slice(0, 300) }, d.projectId, d.threadId)
       n++
@@ -300,7 +300,7 @@ function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
   })
 }
 
-/** Öffnet die Rechtekarte, wartet auf die Antwort und merkt „immer erlauben“. Liefert die gewählte Options-ID. */
+/** Opens the permission card, waits for the answer and remembers "always allow". Returns the chosen option ID. */
 async function askPermissionCard(
   scope: { projectId: string; threadId: string | null },
   toolName: string,
@@ -312,7 +312,7 @@ async function askPermissionCard(
   const repo = getRepo()
   const thread = scope.threadId ? repo.getThread(scope.threadId) : null
   const options = permissionCardOptions(check)
-  // Der interne Servername („leitstand“) gehört nicht auf die Karte
+  // The internal server name ("leitstand") doesn't belong on the card
   const shownTool = ownTool(toolName) ? toolLabel(toolName) : toolName
   const d = openDecision({
     projectId: scope.projectId,
@@ -323,7 +323,7 @@ async function askPermissionCard(
     recommendation: null,
     meta: { toolName, input, reason: check.reason, remember: check.remember, sensitive: check.sensitive ?? null }
   })
-  // openDecision vergibt o1..oN → über die Position auf sprechende IDs abbilden
+  // openDecision assigns o1..oN → map to meaningful IDs via the position
   const answer = await waitForDecision(d.id, signal)
   const fresh = repo.getDecision(d.id) ?? d
   resumeThreadStatus(fresh)
@@ -340,7 +340,7 @@ async function askPermissionCard(
   return { chosen: chosen ?? null, label: answerLabel(fresh, answer) }
 }
 
-// ---------- Nachricht an den Koordinator ----------
+// ---------- Message to the coordinator ----------
 export function messageCoordinator(projectId: string, threadId: string, text: string): void {
   if (projectId === INBOX_PROJECT_ID) throw new Error('This chat belongs to no project and has no coordinator. Reply directly in the chat.')
   const repo = getRepo()
@@ -350,8 +350,8 @@ export function messageCoordinator(projectId: string, threadId: string, text: st
   pushCoordinatorNote(projectId, `Message from thread "${title}" (${threadId}): ${text}`)
 }
 
-// ---------- Artefakte ----------
-/** Arbeitsordner, relativ zu dem eine Harness Pfade angibt: Arbeitskopie des Threads, sonst Projektordner */
+// ---------- Artifacts ----------
+/** Work folder relative to which a harness specifies paths: the thread's working copy, otherwise the project folder */
 function workRootOf(scope: { projectId: string; threadId: string | null }): string | null {
   const repo = getRepo()
   const t = scope.threadId ? repo.getThread(scope.threadId) : null
@@ -359,8 +359,8 @@ function workRootOf(scope: { projectId: string; threadId: string | null }): stri
 }
 
 /**
- * Lokale CSS-, Skript- und Bild-Verweise einbetten (src/main/mcp/inline-assets.ts). Nicht auflösbare bleiben stehen (sie
- * können auf Dateien im Artefakt-Ordner zeigen) und kommen als Hinweis in die Werkzeug-Antwort (assetWarnings → linkHint).
+ * Embed local CSS, script and image references (src/main/mcp/inline-assets.ts). Unresolvable ones stay (they
+ * may point to files in the artifact folder) and go as a notice into the tool answer (assetWarnings → linkHint).
  */
 export function selfContainedHtml(scope: { projectId: string; threadId: string | null }, html: string, what: string, missing?: string[]): string {
   const r = inlineLocalAssets(html, workRootOf(scope))
@@ -368,7 +368,7 @@ export function selfContainedHtml(scope: { projectId: string; threadId: string |
   return r.html
 }
 
-/** Hinweise zu nicht eingebetteten Dateien je Artefakt, bis linkHint sie in die Werkzeug-Antwort schreibt */
+/** Notices about non-embedded files per artifact, until linkHint writes them into the tool answer */
 const assetWarnings = new Map<string, string[]>()
 function rememberAssetWarnings(artifactId: string, warnings: string[]): void {
   if (warnings.length) assetWarnings.set(artifactId, warnings)
@@ -420,15 +420,15 @@ export function publishArtifact(
 }
 
 /**
- * Karte zu einem angelegten oder geänderten Artefakt: im Verlauf des Threads (Chats ohne Projekt eingeschlossen) und
- * wie bisher im Projekt-Chat. Mehrere Änderungen am selben Artefakt innerhalb einer Antwort ergeben eine Karte –
- * gibt es seit der letzten Nutzer-Nachricht schon eine, wird sie aktualisiert statt eine neue anzulegen.
+ * Card for a created or changed artifact: in the thread's history (chats without a project included) and
+ * as before in the project chat. Several changes to the same artifact within one answer result in one card –
+ * if there already is one since the last user message, it is updated instead of creating a new one.
  */
 export function artifactCard(scope: { projectId: string; threadId: string | null }, a: Artifact, content: string): void {
   const repo = getRepo()
   if (scope.threadId) noteArtifactWork(scope.threadId)
   if (scope.threadId) upsertArtifactCard(scope.projectId, scope.threadId, 'thread', a.id, content, {})
-  // „Ohne Projekt“ hat keinen Projekt-Chat
+  // "Ohne Projekt" has no project chat
   if (scope.projectId === INBOX_PROJECT_ID) return
   const threadMeta = scope.threadId ? { threadId: scope.threadId, threadTitle: repo.getThread(scope.threadId)?.title } : {}
   upsertArtifactCard(scope.projectId, null, scope.threadId ? 'thread' : 'coordinator', a.id, content, threadMeta)
@@ -443,12 +443,12 @@ function upsertArtifactCard(
   extra: { threadId?: string; threadTitle?: string }
 ): void {
   const repo = getRepo()
-  // Karte eines Threads im Projekt-Chat: Die Antwort beginnt mit der letzten Nutzer-Nachricht im Thread selbst
+  // Card of a thread in the project chat: the answer begins with the last user message in the thread itself
   const since = !threadId && extra.threadId ? repo.recentMessages(projectId, extra.threadId, 200).find((m) => m.role === 'user')?.createdAt : undefined
   for (const m of repo.recentMessages(projectId, threadId, 60)) {
     if (m.role === 'user') break
     if (since && m.createdAt < since) break
-    // Im Projekt-Chat nur die Karte desselben Absenders (Thread bzw. Koordinator) zusammenfassen
+    // In the project chat only merge the card of the same sender (thread or coordinator)
     const sameSource = threadId ? true : (m.meta.threadId ?? null) === (extra.threadId ?? null)
     if (m.kind === 'artifact' && m.meta.artifactId === artifactId && sameSource) {
       const meta = { ...m.meta, ...extra, artifactId, changes: (typeof m.meta.changes === 'number' ? m.meta.changes : 1) + 1 }
@@ -467,7 +467,7 @@ function artifactsShownIn(projectId: string): Artifact[] {
   return [...repo.listArtifacts(projectId), ...loose]
 }
 
-/** Artefakte des Projekts als kurze Liste für Harnesses (id, Titel, Art, Version). */
+/** Artifacts of the project as a short list for harnesses (id, title, kind, version). */
 export function listArtifactsText(projectId: string): string {
   const arts = artifactsShownIn(projectId)
   if (!arts.length) return 'No artifacts in this project yet.'
@@ -486,16 +486,16 @@ export function artifactOfProject(projectId: string, artifactId: string): void {
   if (!a || !belongsTo(getRepo(), 'artifact', a, projectId)) throw new ToolError(`Artifact ${artifactId} does not exist in this project (artifact_list shows all of them).`)
 }
 
-/** Exportiert ein Artefakt in den Ordner „Exporte“ des Projekts; Antwort mit dem absoluten Pfad (Threads arbeiten oft im Worktree). */
+/** Exports an artifact into the project's "Exporte" folder; answer with the absolute path (threads often work in the worktree). */
 export async function exportArtifactForTool(projectId: string, artifactId: string, format?: DownloadFormat, version?: number): Promise<string> {
   artifactOfProject(projectId, artifactId)
   const { downloadToProjectFolder } = await import('../hub/download')
   const dest = await downloadToProjectFolder(artifactId, format, version)
-  // Absoluter Pfad: Threads arbeiten oft in einem eigenen Worktree, der Ordner „Exporte“ liegt im Projektordner
+  // Absolute path: threads often work in their own worktree, the "Exporte" folder is in the project folder
   return `Exported to ${dest} (the "Exporte" folder in the project folder, not in the worktree)`
 }
 
-/** Quelltext einer Version (Markdown-Quelle bzw. HTML) – Grundlage für artifact_update. */
+/** Source text of a version (Markdown source or HTML) – basis for artifact_update. */
 export function readArtifactForTool(projectId: string, artifactId: string, version?: number): string {
   artifactOfProject(projectId, artifactId)
   const a = getRepo().getArtifact(artifactId)!
@@ -504,14 +504,14 @@ export function readArtifactForTool(projectId: string, artifactId: string, versi
   return `# ${t.title} (${t.id}, Version ${t.version}, ${t.format})${t.truncated ? ' (truncated to 1 MB)' : ''}\n\n${t.text}`
 }
 
-/** Wer über ein Werkzeug eine Version anlegt: die Harness des Threads bzw. der Koordinator. */
+/** Who creates a version via a tool: the thread's harness or the coordinator. */
 function authorOf(scope: { threadId: string | null }): string {
   if (!scope.threadId) return t('Coordinator')
   const th = getRepo().getThread(scope.threadId)
   return th ? HARNESS_LABELS[th.harness] : 'Thread'
 }
 
-/** Neue Version eines bestehenden Artefakts aus HTML oder Markdown. */
+/** New version of an existing artifact from HTML or Markdown. */
 export function updateArtifactForTool(
   scope: { projectId: string; threadId: string | null },
   artifactId: string,
@@ -522,15 +522,15 @@ export function updateArtifactForTool(
   const warnings: string[] = []
   if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'The HTML', warnings) }
   rememberAssetWarnings(artifactId, warnings)
-  // Live-Seite: neues HTML behält die erklärten Fähigkeiten (gleiches Manifest, die Zustimmung gilt weiter)
+  // Live page: new HTML keeps the declared capabilities (same manifest, consent still applies)
   const live = input.html ? currentManifestText(artifactId) : null
   const a = addVersionFromText(artifactId, input, input.note, authorOf(scope), live ? { [RUNTIME_MANIFEST_FILE]: live } : {})
-  // Karte wie bei artifact_publish: Rolle und Thread vom Aufrufer, nicht vom Ersteller des Artefakts
+  // Card as with artifact_publish: role and thread from the caller, not from the artifact's creator
   artifactCard(scope, a, `${a.title} · Version ${a.version}`)
   return a
 }
 
-/** Manifest der aktuellen Version als Text (nur gültige), sonst null. */
+/** Manifest of the current version as text (only valid ones), otherwise null. */
 function currentManifestText(artifactId: string): string | null {
   const a = getRepo().getArtifact(artifactId)
   if (!a || a.kind !== 'html') return null
@@ -540,7 +540,7 @@ function currentManifestText(artifactId: string): string | null {
   return m && p && existsSync(p) ? readFileSync(p, 'utf8') : null
 }
 
-/** Lesend/ändernd je Werkzeug eines Connectors im Projekt (letzte Prüfung); null = Connector unbekannt */
+/** Read-only/writing per tool of a connector in the project (last check); null = connector unknown */
 function toolKindsOf(projectId: string, server: string): Record<string, boolean> | null {
   const conn = resolveConnector({ server, tools: [] }, projectId)
   if (!conn) return null
@@ -550,9 +550,9 @@ function toolKindsOf(projectId: string, server: string): Record<string, boolean>
 }
 
 /**
- * Live-Seite: neue Version mit Manifest (alraune.json) – erklärt, welche Connectors und Werkzeuge die Seite über
- * window.alraune.use('mcp') aufrufen darf. Ohne html bleibt der Inhalt der aktuellen Version. remove: true legt eine
- * Version ohne Manifest an (artifact_update behält das Manifest bei).
+ * Live page: new version with manifest (alraune.json) – declares which connectors and tools the page may call via
+ * window.alraune.use('mcp'). Without html the content of the current version stays. remove: true creates a
+ * version without manifest (artifact_update keeps the manifest).
  */
 export function declareArtifactForTool(
   scope: { projectId: string; threadId: string | null },
@@ -570,7 +570,7 @@ export function declareArtifactForTool(
     let m
     if (input.claude_capabilities !== undefined && input.capabilities !== undefined) throw new ToolError('Pass either capabilities or claude_capabilities, not both.')
     try {
-      // downloads: false heißt „nicht erklärt“
+      // downloads: false means "not declared"
       if (input.claude_capabilities !== undefined) {
         const r = manifestFromClaude(input.claude_capabilities, (server) => toolKindsOf(scope.projectId, server))
         m = r.manifest
@@ -607,9 +607,9 @@ export function declareArtifactForTool(
   return { artifact: art, summary }
 }
 
-// ---------- Designs (mehrseitig: Boards wie Startseite, Login, Unterseiten) ----------
+// ---------- Designs (multi-page: boards like home page, login, subpages) ----------
 
-/** Hinweis an die Harness in der Werkzeug-Antwort: Verweis, den sie am Anfang ihrer Antwort als Link setzt. */
+/** Notice to the harness in the tool answer: reference it sets as a link at the start of its answer. */
 export function linkHint(a: { id: string; title: string }): string {
   const warn = assetWarnings.get(a.id)
   assetWarnings.delete(a.id)
@@ -625,7 +625,7 @@ const asTool = <T>(fn: () => T): T => {
   }
 }
 
-/** Neues Design; Version 1 liegt wie alle späteren in einem eigenen v1-Ordner (Gerätewechsel nimmt ihn so mit). */
+/** New design; version 1, like all later ones, is in its own v1 folder (device switch takes it along that way). */
 export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[]; mode?: DesignMode; notes?: DesignNote[]; newDesign?: boolean }): Artifact {
   // As in publishArtifact: changes, pages and variants belong into the existing design. Whiteboards are exempt (own tools,
   // several per thread are common) and don't count as a design either.
@@ -681,7 +681,7 @@ export function resolveDesignCommentForTool(projectId: string, artifactId: strin
   })
 }
 
-/** Antwort der Harness im Faden eines Kommentars (Rückfrage, Stand, Begründung) */
+/** The harness's answer in a comment's thread (question, status, reasoning) */
 export async function replyDesignCommentForTool(projectId: string, artifactId: string, commentId: string, body: string): Promise<string> {
   artifactOfProject(projectId, artifactId)
   const c = listComments(artifactId).find((x) => x.id === commentId && !x.parentId && !x.draft)
@@ -705,14 +705,14 @@ export function changeDesignForTool(scope: { projectId: string; threadId: string
   }
   rememberAssetWarnings(artifactId, warnings)
   return asTool(() => {
-    // Gesperrte Boards gehören dem Nutzer: Inhalt, Eigenschaften und Löschen bleiben der App vorbehalten
+    // Locked boards belong to the user: content, properties and deletion remain reserved to the app
     const locked = new Set(readDesign(artifactId).manifest.boards.filter((b) => b.locked).map((b) => b.id))
     const lockedCover = readDesign(artifactId).manifest.boards.find((b) => b.locked && b.cover)
     const touched = [
       ...(change.setHtml ?? []).map((x) => x.id),
       ...(change.update ?? []).map((x) => x.id),
       ...(change.remove ?? []),
-      // ein neues Vorschaubild nähme es dem gesperrten Board weg
+      // a new thumbnail would take it away from the locked board
       ...(lockedCover && (change.update ?? []).some((x) => x.cover === true) ? [lockedCover.id] : [])
     ].filter((id) => locked.has(id))
     if (touched.length)

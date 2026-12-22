@@ -1,15 +1,15 @@
-// Aufgabenart aus dem Auftrag per Stichwort-Heuristik (deutsch + englisch).
-// Rein funktional, ohne Abhängigkeiten. Der Koordinator kann die Aufgabenart auch selbst angeben.
+// Task type from the task via keyword heuristic (German + English).
+// Purely functional, without dependencies. The coordinator can also specify the task type itself.
 
 export interface Classification {
   taskKind: string
-  /** 0..1 – wie sicher die Zuordnung ist. */
+  /** 0..1 – how certain the classification is. */
   confidence: number
-  /** Gefundene Stichwörter (für Begründungen und Tests). */
+  /** Keywords found (for reasoning and tests). */
   matched: string[]
 }
 
-/** Stichwörter je Aufgabenart. Wortanfänge genügen (z. B. „recherch“ trifft „Recherchiere“). Gewicht 2 = starkes Signal. */
+/** Keywords per task type. Word beginnings suffice (e.g. "recherch" matches "Recherchiere"). Weight 2 = strong signal. */
 const KEYWORDS: Record<string, Array<[string, number]>> = {
   research: [
     ['recherch', 2], ['research', 2], ['herausfinden', 1], ['finde heraus', 2], ['vergleich', 1], ['compare', 1],
@@ -51,7 +51,7 @@ function normalize(s: string): string {
   return ` ${s.toLowerCase().replace(/\s+/g, ' ')} `
 }
 
-/** Kommt das Stichwort als Wortanfang vor? (Leerzeichen/Satzzeichen davor.) */
+/** Does the keyword occur as a word beginning? (space/punctuation before it.) */
 export function containsKeyword(haystack: string, keyword: string): boolean {
   const h = normalize(haystack)
   const k = keyword.toLowerCase().trim()
@@ -65,7 +65,7 @@ export function containsKeyword(haystack: string, keyword: string): boolean {
   return false
 }
 
-/** „keine Tests“, „ohne die Tests“, „not tests“: verneinte Erwähnung (bis zu ein Wort dazwischen) zählt nicht als Stichwort. */
+/** "keine Tests", "ohne die Tests", "not tests": a negated mention (up to one word in between) doesn't count as a keyword. */
 const NEGATED_RE = /(?:^|[^\p{L}\p{N}])(?:kein|keine|keinen|keiner|keines|nicht|ohne|no|not|without)\s+(?!(?:nur|bloß|allein|only|just)\s)(?:[\p{L}\p{N}-]+\s+)?$/u
 
 export function classifyTask(prompt: string): Classification {
@@ -85,8 +85,8 @@ export function classifyTask(prompt: string): Classification {
   scores.sort((a, b) => b.score - a.score)
   const best = scores[0]
   const total = scores.reduce((s, x) => s + x.score, 0)
-  const dominance = best.score / total // 1 = eindeutig
-  const strength = Math.min(1, 0.45 + 0.15 * best.score) // mehr Treffer → sicherer
+  const dominance = best.score / total // 1 = unambiguous
+  const strength = Math.min(1, 0.45 + 0.15 * best.score) // more matches → more certain
   const confidence = Math.round(Math.min(0.95, strength * (0.4 + 0.6 * dominance)) * 100) / 100
   return { taskKind: best.kind, confidence, matched: best.matched }
 }

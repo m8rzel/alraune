@@ -1,8 +1,8 @@
-// Wohin hat der Koordinator eine Nachricht des Nutzers gegeben? (wie bei claude.ai: Zeile unter der Nachricht im
-// Projekt-Chat). Gespeichert in meta.routedThreads der auslösenden Nutzer-Nachricht – bleibt lokal (geht nicht in den
-// Abgleich, siehe sync/records META_KEYS), so wie die Thread-Karten im Projekt-Chat auch.
-// Dazu: Worte des Nutzers an einer Koordinator-Nachricht im Thread (meta.userWords) und die Kurzfassung, die der
-// Koordinator bekommt, wenn der Nutzer direkt in einem Thread schreibt.
+// Where did the coordinator pass a message of the user to? (as on claude.ai: a line below the message in the
+// project chat). Stored in meta.routedThreads of the triggering user message – stays local (does not go into
+// sync, see sync/records META_KEYS), just like the thread cards in the project chat.
+// Plus: the user's words on a coordinator message in the thread (meta.userWords) and the summary the
+// coordinator gets when the user writes directly in a thread.
 import { plainTitle } from './notice-text'
 import { t } from './i18n'
 
@@ -10,14 +10,14 @@ export type RoutedAction = 'started' | 'messaged'
 
 export interface RoutedThread {
   threadId: string
-  /** Titel zum Zeitpunkt der Weitergabe (die Oberfläche zeigt den aktuellen, wenn sie ihn kennt) */
+  /** Title at the time of handing over (the UI shows the current one if it knows it) */
   title: string
   action: RoutedAction
 }
 
 const MAX_ROUTED = 12
 
-/** Gültige Einträge aus meta.routedThreads (fremde oder kaputte Werte fallen weg). */
+/** Valid entries from meta.routedThreads (foreign or broken values are dropped). */
 export function routedThreadsOf(meta: Record<string, unknown> | null | undefined): RoutedThread[] {
   const raw = meta?.routedThreads
   if (!Array.isArray(raw)) return []
@@ -33,8 +33,8 @@ export function routedThreadsOf(meta: Record<string, unknown> | null | undefined
 }
 
 /**
- * Eintrag ergänzen: je Thread nur eine Zeile. „Gestartet“ bleibt „gestartet“, auch wenn derselbe Zug danach noch eine
- * Nachricht an den neuen Thread schickt.
+ * Add an entry: only one line per thread. "Started" stays "started", even if the same turn afterwards sends another
+ * message to the new thread.
  */
 export function addRoutedThread(list: RoutedThread[], entry: RoutedThread): RoutedThread[] {
   const i = list.findIndex((x) => x.threadId === entry.threadId)
@@ -45,38 +45,38 @@ export function addRoutedThread(list: RoutedThread[], entry: RoutedThread): Rout
 }
 
 /**
- * Thread-Karten im Projekt-Chat, die schon als Zeile unter einer Nutzer-Nachricht stehen („Neuer Thread … gestartet“),
- * fallen weg – wie bei claude.ai gibt es den Verweis nur einmal. Karten ohne solche Zeile (direkt gestartet, ältere
- * Verläufe) bleiben.
+ * Thread cards in the project chat that already appear as a line below a user message ("New thread … started")
+ * are dropped – as on claude.ai, the reference exists only once. Cards without such a line (started directly, older
+ * histories) stay.
  */
 export function withoutRoutedThreadCards<M extends { kind: string; meta: Record<string, unknown> | null | undefined }>(messages: M[]): M[] {
   const routed = new Set<string>()
-  // Nur „gestartet“: ein bloß weitergegebener Thread hat seine Karte an der Stelle, wo er begann
+  // Only "started": a thread that was merely handed a message has its card at the place where it began
   for (const m of messages) for (const r of routedThreadsOf(m.meta)) if (r.action === 'started') routed.add(r.threadId)
   if (!routed.size) return messages
   return messages.filter((m) => !(m.kind === 'thread_card' && typeof m.meta?.threadId === 'string' && routed.has(m.meta.threadId)))
 }
 
-/** Text der Zeile unter der Nutzer-Nachricht. */
+/** Text of the line below the user message. */
 export function routedLabel(entry: Pick<RoutedThread, 'action' | 'title'>): string {
   const title = plainTitle(entry.title)
   return entry.action === 'started' ? t('Started new thread “{title}”', { title }) : t('Passed on to thread “{title}”', { title })
 }
 
-/** Worte des Nutzers an einer Koordinator-Nachricht im Thread (meta.userWords), sonst null. */
+/** The user's words on a coordinator message in the thread (meta.userWords), otherwise null. */
 export function userWordsOf(meta: Record<string, unknown> | null | undefined): string | null {
   const w = meta?.userWords
   return typeof w === 'string' && w.trim() ? w : null
 }
 
-/** Worte des Nutzers für meta.userWords: getrimmt und begrenzt (sie stehen nur zur Anzeige da). */
+/** The user's words for meta.userWords: trimmed and limited (they are there for display only). */
 export function cleanUserWords(words: string | null | undefined, max = 4000): string | undefined {
   const w = words?.trim()
   if (!w) return undefined
   return w.length > max ? w.slice(0, max - 1) + '…' : w
 }
 
-/** Ein Satz aus einem Text: bis zum ersten Satzende oder Zeilenumbruch, höchstens max Zeichen. */
+/** One sentence from a text: up to the first sentence end or line break, at most max characters. */
 export function firstSentence(text: string, max = 200): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   const m = /^(.+?[.!?])(\s|$)/.exec(flat)
@@ -85,8 +85,8 @@ export function firstSentence(text: string, max = 200): string {
 }
 
 /**
- * Hinweis an den Koordinator, wenn der Nutzer direkt in einem Thread schreibt (oder dort einen startet): wer, welcher
- * Thread, ein Satz – nie die ganze Thread-Historie.
+ * Note to the coordinator when the user writes directly in a thread (or starts one there): who, which
+ * thread, one sentence – never the whole thread history.
  */
 export function directThreadNote(input: { title: string; threadId: string; text: string; started?: boolean }): string {
   const what = input.started ? 'started a thread directly' : 'wrote directly in the thread'

@@ -1,5 +1,5 @@
-// SQLite über das eingebaute node:sqlite (keine native Abhängigkeit). Der Treiber ist synchron; damit sich
-// Transaktionen nicht mit anderen Anfragen mischen, laufen alle Zugriffe hintereinander (Warteschlange).
+// SQLite via the built-in node:sqlite (no native dependency). The driver is synchronous; so that
+// transactions do not mix with other requests, all accesses run one after another (queue).
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
@@ -18,7 +18,7 @@ export function openSqlite(path: string): Sql {
     }
     return s
   }
-  // Werte so umwandeln, wie node:sqlite sie annimmt
+  // convert values the way node:sqlite accepts them
   const norm = (params: unknown[]): (string | number | null | bigint | Uint8Array)[] =>
     params.map((p) => (p === undefined ? null : typeof p === 'boolean' ? (p ? 1 : 0) : (p as string | number | null)))
 
@@ -34,7 +34,7 @@ export function openSqlite(path: string): Sql {
       db.exec(script)
     },
     async tx<T>(fn: (s: Sql) => Promise<T>) {
-      return fn(this) // verschachtelt: läuft in der äußeren Transaktion mit
+      return fn(this) // nested: runs as part of the outer transaction
     },
     async close() {},
   })

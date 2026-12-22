@@ -10,7 +10,7 @@ import { t } from '@shared/i18n'
 export type CanvasSel = { kind: 'board' | 'note'; id: string } | null
 type Cam = { x: number; y: number; z: number }
 type Tool = 'select' | 'hand' | 'note' | 'heading' | 'comment' | 'shape' | 'pen' | 'board' | 'frame' | 'connect'
-/** Gerade gezogene Form bzw. Stiftlinie (Weltkoordinaten), noch nicht gespeichert */
+/** Shape or pen line currently being drawn (world coordinates), not yet saved */
 type Sketch = { kind: 'shape' | 'pen' | 'board'; shape: DesignShape; pts: number[] }
 const SHAPE_ICON: Record<DesignShape, ReactNode> = { rect: <Square size={14} />, ellipse: <Circle size={14} />, arrow: <ArrowUpRight size={14} /> }
 // English labels; translated where shown
@@ -22,8 +22,8 @@ const MAX_Z = 3
 const clampZ = (z: number) => Math.min(MAX_Z, Math.max(MIN_Z, z))
 
 /**
- * Leinwand einer Gruppe: alle Boards nebeneinander, dazu Notizzettel und Überschriften – wie eine Seite in Claude Design.
- * Verschieben mit Hand, Leertaste oder Scrollen, Zoom mit Cmd/Strg + Scrollen; Boards und Notizen per Ziehen anordnen.
+ * Canvas of a group: all boards side by side, plus sticky notes and headings – like a page in Claude Design.
+ * Pan with the hand, space bar or scrolling, zoom with Cmd/Ctrl + scroll; arrange boards and notes by dragging.
  */
 export function DesignCanvas({
   artifactId,
@@ -66,45 +66,45 @@ export function DesignCanvas({
   positions: Map<string, { x: number; y: number }>
   notes: DesignNote[]
   selected: CanvasSel
-  /** Board, auf das die Ansicht springen soll (wechselt mit jedem Klick in der Liste) */
+  /** Board the view should jump to (changes with every click in the list) */
   focus: { id: string; n: number } | null
   leading: ReactNode
   trailing: ReactNode
   onSelect: (s: CanvasSel) => void
-  /** Doppelklick: Board an Ort und Stelle bearbeiten; at = Stelle im Board */
+  /** Double click: edit the board in place; at = position in the board */
   onOpen: (boardId: string, at?: { x: number; y: number }) => void
-  /** Werkzeug „Zeichenfläche“ ohne Ziehen: neues Board über den Dialog (fehlt in älteren Versionen) */
+  /** "Artboard" tool without dragging: new board via the dialog (missing in older versions) */
   onAddBoard?: () => void
-  /** Werkzeug „Zeichenfläche“ aufgezogen: leeres Board an dieser Stelle in dieser Größe */
+  /** "Artboard" tool dragged out: empty board at this position in this size */
   onDrawBoard?: (box: { x: number; y: number; width: number; height: number }) => void
-  /** ⌘G / ⇧⌘G: gewählte Boards und Elemente zu einer Gruppe zusammenfassen bzw. sie auflösen (cluster null) */
+  /** ⌘G / ⇧⌘G: combine selected boards and elements into a group or ungroup them (cluster null) */
   onCluster?: (items: { boards: string[]; notes: string[] }, cluster: string | null) => void
-  /** Rechtsklick auf ein Board; „Kommentieren“ ergänzt die Leinwand selbst */
+  /** Right-click on a board; the canvas adds "Comment" itself */
   boardMenu: (b: DesignBoard) => MenuEntry[]
   onMove: (moves: { id: string; x: number; y: number }[]) => void
-  /** Boards und Elemente zusammen verschoben: eine Änderung, eine Version */
+  /** Boards and elements moved together: one change, one version */
   onArrange?: (moves: { id: string; x: number; y: number }[], notes: DesignNote[]) => void
   onNotes: (next: DesignNote[]) => void
-  /** Kommentare des Designs (mit Pin werden sie auf ihrem Board gezeigt) */
+  /** Comments of the design (those with a pin are shown on their board) */
   comments: ArtifactComment[]
   numbers: Map<string, number>
   showResolved: boolean
-  /** „an den Thread …“ / „in den Projekt-Chat“ */
+  /** "to the thread …" / "to the project chat" */
   sendTo: SendTo
-  /** Whiteboard: board = WHITEBOARD_PIN_BOARD, x/y auf der Leinwand, anchor/target = angeklicktes Element */
+  /** Whiteboard: board = WHITEBOARD_PIN_BOARD, x/y on the canvas, anchor/target = clicked element */
   onComment: (board: string, x: number, y: number, text: string, draft: boolean, anchor?: string | null, target?: string | null) => Promise<boolean>
   onCommentsChanged: () => void
-  /** Board, das gerade an Ort und Stelle bearbeitet wird: der Editor hängt sich in stageSlot und toolbarSlot */
+  /** Board currently being edited in place: the editor hooks into stageSlot and toolbarSlot */
   editBoard?: string | null
   toolbarSlot?: (el: HTMLDivElement | null) => void
   stageSlot?: (el: HTMLDivElement | null) => void
-  /** Klick neben das bearbeitete Board oder Esc auf der Leinwand */
+  /** Click next to the edited board or Esc on the canvas */
   onStopEdit?: () => void
-  /** Whiteboard: keine Boards, nur Elemente; Farbleiste, Leerzustand mit Tastenkürzeln */
+  /** Whiteboard: no boards, only elements; color bar, empty state with keyboard shortcuts */
   whiteboard?: boolean
-  /** Kommentieren erlaubt, auch wenn nicht bearbeitet werden darf („Nur kommentieren“); Standard: wie current */
+  /** Commenting allowed even when editing is not ("Comment only"); default: like current */
   commentable?: boolean
-  /** ⌘F im Design (zählt hoch): Suchfeld auf der Leinwand öffnen */
+  /** ⌘F in the design (counts up): open the search field on the canvas */
   findRequest?: number
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -112,24 +112,24 @@ export function DesignCanvas({
   const [cam, setCam] = useState<Cam>({ x: 40, y: 60, z: 0.25 })
   const [tool, setTool] = useState<Tool>('select')
   const [space, setSpace] = useState(false)
-  /** Laufendes Ziehen: alle mitbewegten Teile (b:<id> bzw. n:<id>), Versatz und eingerastete Hilfslinien */
+  /** Drag in progress: all parts moved along (b:<id> or n:<id>), offset and snapped guides */
   const [drag, setDrag] = useState<{ keys: Set<string>; dx: number; dy: number; gx?: number; gy?: number } | null>(null)
-  /** Auswahlrahmen beim Ziehen über die leere Fläche (Weltkoordinaten) */
+  /** Selection rectangle when dragging over the empty area (world coordinates) */
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
-  /** Weitere gewählte Teile neben `selected` (Umschalt-Klick, Auswahlrahmen, Gruppe) */
+  /** Further selected parts besides `selected` (shift-click, selection rectangle, group) */
   const [extra, setExtra] = useState<string[]>([])
   const [editing, setEditing] = useState<string | null>(null)
   const [shape, setShape] = useState<DesignShape>('rect')
   const [sketch, setSketch] = useState<Sketch | null>(null)
   const [composer, setComposer] = useState<{ board: string; x: number; y: number; sx: number; sy: number; anchor?: string | null; target?: string | null } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
-  /** Verbinden: zuerst angeklicktes Element (Start) */
+  /** Connect: first clicked element (start) */
   const [connectFrom, setConnectFrom] = useState<string | null>(null)
-  /** Bereich wird gerade an der Ecke aufgezogen */
+  /** Area is currently being resized at the corner */
   const [resize, setResize] = useState<{ id: string; w: number; h: number } | null>(null)
-  /** Whiteboard: zuletzt gesehene Lage je Pin an einem Element (Rückfall, wenn das Element gelöscht wird) */
+  /** Whiteboard: last seen position per pin on an element (fallback when the element is deleted) */
   const pinSeen = useRef(new Map<string, { x: number; y: number }>())
-  /** Suche (⌘F): Text und Stelle des aktuellen Treffers (-1 = noch keiner angesprungen) */
+  /** Search (⌘F): text and position of the current match (-1 = none jumped to yet) */
   const [find, setFind] = useState<{ q: string; at: number } | null>(null)
   const findInput = useRef<HTMLInputElement>(null)
   const markerId = `ah${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
@@ -139,8 +139,8 @@ export function DesignCanvas({
     if (tool !== 'connect') setConnectFrom(null)
   }, [tool])
 
-  // ---------- Elemente des Whiteboards: Rahmen, Verbinder, Farben ----------
-  /** Aktueller Rahmen eines Elements, mit laufendem Ziehen und Aufziehen */
+  // ---------- Whiteboard elements: frames, connectors, colors ----------
+  /** Current frame of an element, including an ongoing drag or resize */
   const liveRect = (n: DesignNote): Rect | null => {
     const r = noteRect(n)
     if (!r) return null
@@ -148,10 +148,10 @@ export function DesignCanvas({
     const s = resize?.id === n.id ? resize : null
     return { x: r.x + (d?.dx ?? 0), y: r.y + (d?.dy ?? 0), w: s?.w ?? r.w, h: s?.h ?? r.h }
   }
-  /** Elemente entfernen, dazu alle Verbinder, die auf eines davon zeigen */
+  /** Remove elements, plus all connectors pointing at one of them */
   const removeNotes = (ids: Set<string>) =>
     notes.filter((n) => !ids.has(n.id) && !(n.kind === 'connector' && ((n.from && ids.has(n.from)) || (n.to && ids.has(n.to)))))
-  /** Farbe der gewählten Notizen und Bereiche; null = ohne Farbe (Bereich neutral, Notiz gelb) */
+  /** Color of the selected notes and areas; null = no color (area neutral, note yellow) */
   const setColor = (c: NoteColor | null) => {
     if (readOnly) return
     const ids = new Set([...selSet].filter((k) => k[0] === 'n').map((k) => k.slice(2)))
@@ -166,7 +166,7 @@ export function DesignCanvas({
   }
   const canEdit = (n: DesignNote | undefined) => !!n && (isTextNote(n) || n.kind === 'frame' || n.kind === 'connector')
 
-  // ---------- Mehrfachauswahl und Gruppen ----------
+  // ---------- Multi-selection and groups ----------
   const keyOf = (kind: 'board' | 'note', id: string) => `${kind === 'board' ? 'b' : 'n'}:${id}`
   const primaryKey = selected ? keyOf(selected.kind, selected.id) : null
   const selSet = new Set([...(primaryKey ? [primaryKey] : []), ...extra])
@@ -176,7 +176,7 @@ export function DesignCanvas({
     if (!c) return [key]
     return [...boards.filter((b) => b.cluster === c).map((b) => keyOf('board', b.id)), ...notes.filter((n) => n.cluster === c).map((n) => keyOf('note', n.id))]
   }
-  // Auswahl von außen (Ebenen, Pfeiltasten): die Mehrfachauswahl gilt nicht mehr, nur die Gruppe des Teils
+  // Selection from outside (layers, arrow keys): the multi-selection no longer applies, only the part's group
   const ownSelect = useRef(false)
   useEffect(() => {
     if (ownSelect.current) ownSelect.current = false
@@ -190,7 +190,7 @@ export function DesignCanvas({
     ownSelect.current = true
     onSelect(p ? { kind: p[0] === 'b' ? 'board' : 'note', id: p.slice(2) } : null)
   }
-  /** Klick auf ein Teil: wählt es samt Gruppe; mit Umschalt dazu bzw. wieder heraus */
+  /** Click on a part: selects it together with its group; with shift adds it or removes it again */
   const pick = (kind: 'board' | 'note', id: string, shift: boolean) => {
     const key = keyOf(kind, id)
     const group = withCluster(key)
@@ -215,7 +215,7 @@ export function DesignCanvas({
     if (cluster && keys.length < 2) return
     const items = { boards: keys.filter((k) => k[0] === 'b').map((k) => k.slice(2)), notes: keys.filter((k) => k[0] === 'n').map((k) => k.slice(2)) }
     if (!cluster) {
-      // Auflösen: alle Teile der berührten Gruppen
+      // Ungroup: all parts of the affected groups
       const cs = new Set(keys.map(clusterOf).filter(Boolean))
       if (!cs.size) return
       items.boards = boards.filter((b) => b.cluster && cs.has(b.cluster)).map((b) => b.id)
@@ -223,7 +223,7 @@ export function DesignCanvas({
     }
     onCluster(items, cluster)
   }
-  // Rechtsklick auf ein Board: Menü des Viewers plus „Kommentieren“
+  // Right-click on a board: the viewer's menu plus "Comment"
   const menuFor = useRef<DesignBoard | null>(null)
   const ctx = useContextMenu(() => {
     const b = menuFor.current
@@ -235,7 +235,7 @@ export function DesignCanvas({
       disabled: !canComment,
       onSelect: () => {
         setTool('comment')
-        requestAnimationFrame(() => host.current?.focus()) // Esc soll das Werkzeug beenden, nicht die Seite
+        requestAnimationFrame(() => host.current?.focus()) // Esc should end the tool, not the page
       }
     }
     const items = boardMenu(b)
@@ -247,7 +247,7 @@ export function DesignCanvas({
     onSelect({ kind: 'board', id: b.id })
     ctx.onContextMenu(e)
   }
-  // Rechtsklick auf ein Element: Farbe (Notiz, Bereich), Bearbeiten, Löschen
+  // Right-click on an element: color (note, area), edit, delete
   const noteMenuFor = useRef<DesignNote | null>(null)
   const noteCtx = useContextMenu(() => {
     const n = noteMenuFor.current
@@ -304,7 +304,7 @@ export function DesignCanvas({
       return { x: p.x, y: p.y, w: b.width, h: b.height }
     })
     for (const n of notes) {
-      const r = noteRect(n) // Verbinder haben keinen eigenen Rahmen
+      const r = noteRect(n) // Connectors have no frame of their own
       if (r) out.push(r)
     }
     return out
@@ -324,7 +324,7 @@ export function DesignCanvas({
   )
   const fitAll = useCallback(() => fitTo(boxes()), [fitTo, boxes])
 
-  // Beim ersten Anzeigen und beim Wechsel der Leinwand alles einpassen
+  // On first display and when switching the canvas, fit everything
   const key = boards.map((b) => b.id).join(',')
   useEffect(() => {
     fitted.current = false
@@ -332,7 +332,7 @@ export function DesignCanvas({
   useEffect(() => {
     if (fitted.current || !size.w) return
     fitted.current = true
-    // Leeres Whiteboard: 100 %, damit neue Notizen lesbar groß entstehen
+    // Empty whiteboard: 100 %, so new notes come out at a readable size
     if (whiteboard && !boxes().length) return setCam({ x: 80, y: 80, z: 1 })
     fitAll()
   }, [size.w, fitAll])
@@ -341,12 +341,12 @@ export function DesignCanvas({
     const b = boards.find((x) => x.id === focus.id)
     const p = b && positions.get(b.id)
     if (b && p) return fitTo([{ x: p.x, y: p.y, w: b.width, h: b.height }])
-    // Notiz bzw. Überschrift aus den Ebenen: mit etwas Umgebung hinzoomen (fitTo geht nie über 100 %)
+    // Note or heading from the layers: zoom in with some surroundings (fitTo never goes above 100 %)
     const n = notes.find((x) => x.id === focus.id)
     if (n) jumpTo(n.id)
   }, [focus?.n])
 
-  /** Kamera auf ein Element (mit etwas Umgebung); Verbinder über ihre Mitte. fitTo geht nie über 100 %. */
+  /** Camera onto an element (with some surroundings); connectors via their center. fitTo never goes above 100 %. */
   const jumpTo = (id: string) => {
     const n = notes.find((x) => x.id === id)
     if (!n) return
@@ -364,11 +364,11 @@ export function DesignCanvas({
     if (r) fitTo([{ x: r.x - 160, y: r.y - 120, w: r.w + 320, h: r.h + 240 }])
   }
 
-  // ---------- Suche (⌘F) ----------
+  // ---------- Search (⌘F) ----------
   useEffect(() => {
     if (!findRequest) return
     setFind((f) => f ?? { q: '', at: -1 })
-    // zweimal: beim ersten Öffnen steht das Feld erst nach dem nächsten Rendern
+    // twice: on first open the field only exists after the next render
     const focus = () => {
       findInput.current?.focus()
       findInput.current?.select()
@@ -395,7 +395,7 @@ export function DesignCanvas({
       return { z, x: sx - (sx - c.x) * k, y: sy - (sy - c.y) * k }
     })
 
-  // Scrollen verschiebt, Cmd/Strg + Scrollen (und Zwei-Finger-Zoom) zoomt um den Zeiger
+  // Scrolling pans, Cmd/Ctrl + scroll (and pinch zoom) zooms around the pointer
   useEffect(() => {
     const el = host.current
     if (!el) return
@@ -429,7 +429,7 @@ export function DesignCanvas({
     el.addEventListener('pointerup', up)
   }
 
-  /** Whiteboard: Pin an die Stelle auf der Leinwand; auf einem Element merkt er sich dessen ID und Text (für die Harness) */
+  /** Whiteboard: pin at the position on the canvas; on an element it remembers its ID and text (for the harness) */
   const pinOnWhiteboard = (e: React.PointerEvent, noteId: string | null) => {
     host.current?.focus()
     if (!canComment) return
@@ -450,7 +450,7 @@ export function DesignCanvas({
       return pinOnWhiteboard(e, null)
     }
     if ((tool === 'note' || tool === 'heading') && !readOnly) {
-      e.preventDefault() // kein mousedown hinterher, das den Fokus vom neuen Textfeld zurück auf die Leinwand holt
+      e.preventDefault() // no mousedown afterwards that pulls focus from the new text field back to the canvas
       const p = toWorld(e.clientX, e.clientY)
       const id = `n${Date.now().toString(36)}`
       const n: DesignNote = { id, group: boards[0]?.group ?? null, kind: tool, text: tool === 'heading' ? t('Heading') : '', x: Math.round(p.x), y: Math.round(p.y), width: tool === 'heading' ? 600 : 240 }
@@ -471,13 +471,13 @@ export function DesignCanvas({
       setTool('select')
       return
     }
-    // Verbinden: Klick ins Leere vergisst den Start
+    // Connect: a click into empty space forgets the start
     if (tool === 'connect') return setConnectFrom(null)
     if (tool === 'select') return startMarquee(e)
     applySel([])
   }
 
-  /** Auswahlrahmen: alles, was er berührt, wird gewählt (mit Umschalt zur Auswahl dazu) */
+  /** Selection rectangle: everything it touches is selected (with shift added to the selection) */
   const startMarquee = (e: React.PointerEvent) => {
     const el = host.current!
     el.setPointerCapture(e.pointerId)
@@ -516,7 +516,7 @@ export function DesignCanvas({
     el.addEventListener('pointercancel', up)
   }
 
-  /** Form aufziehen bzw. mit dem Stift zeichnen; beim Loslassen wird daraus ein Element der Leinwand. */
+  /** Drag out a shape or draw with the pen; on release it becomes an element of the canvas. */
   const startSketch = (e: React.PointerEvent) => {
     e.preventDefault()
     const el = host.current!
@@ -540,7 +540,7 @@ export function DesignCanvas({
         const [x0, y0, x1, y1] = cur.pts
         const w = Math.abs(x1 - x0)
         const h = Math.abs(y1 - y0)
-        // nur geklickt: Dialog mit Vorlagen und Größen
+        // only clicked: dialog with templates and sizes
         if (Math.hypot(w * cam.z, h * cam.z) < 8) return onAddBoard?.()
         return onDrawBoard?.({ x: Math.round(Math.min(x0, x1)), y: Math.round(Math.min(y0, y1)), width: Math.max(40, Math.min(MAX_SIZE, Math.round(w))), height: Math.max(40, Math.min(MAX_SIZE, Math.round(h))) })
       }
@@ -548,14 +548,14 @@ export function DesignCanvas({
       if (!n) return
       onNotes([...notes, n])
       onSelect({ kind: 'note', id: n.id })
-      if (cur.kind === 'shape') setTool('select') // der Stift bleibt für weitere Striche
+      if (cur.kind === 'shape') setTool('select') // the pen stays active for further strokes
     }
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
   }
 
-  /** Ziehen eines Boards oder einer Notiz; ohne Bewegung ist es ein Klick (Auswahl). */
+  /** Dragging a board or a note; without movement it is a click (selection). */
   const startDrag = (e: React.PointerEvent, kind: 'board' | 'note', id: string) => {
     if (tool === 'comment' && e.button === 0 && !space) {
       e.stopPropagation()
@@ -570,7 +570,7 @@ export function DesignCanvas({
       return
     }
     if (tool === 'connect' && e.button === 0 && !space) {
-      // Verbinden: erst Start, dann Ziel anklicken; Boards und Verbinder zählen nicht
+      // Connect: click the start first, then the target; boards and connectors don't count
       e.stopPropagation()
       e.preventDefault()
       host.current?.focus()
@@ -584,7 +584,7 @@ export function DesignCanvas({
       return
     }
     if (tool === 'note' || tool === 'heading' || tool === 'shape' || tool === 'pen' || tool === 'board' || tool === 'frame') {
-      e.stopPropagation() // Notizen, Formen und Striche gehen überall, auch über einem Board
+      e.stopPropagation() // Notes, shapes and strokes work everywhere, even over a board
       return onBackground(e)
     }
     if (e.button === 1 || panning) return startPan(e)
@@ -593,22 +593,22 @@ export function DesignCanvas({
     host.current?.focus()
     const key = keyOf(kind, id)
     if (e.shiftKey) return pick(kind, id, true)
-    // Schon gewählt: die ganze Auswahl zieht mit; sonst nur das Teil (samt seiner Gruppe)
+    // Already selected: the whole selection moves along; otherwise only the part (with its group)
     const keys = selSet.has(key) ? [...selSet] : withCluster(key)
     if (!selSet.has(key)) pick(kind, id, false)
     if (readOnly) return
     const isConnector = (k: string) => k[0] === 'n' && notes.find((n) => n.id === k.slice(2))?.kind === 'connector'
-    // Verbinder hängen an ihren Elementen: anklicken wählt sie, ziehen lassen sie sich nicht
+    // Connectors are attached to their elements: clicking selects them, they cannot be dragged
     if (isConnector(key)) return
     const locked = (k: string) => k[0] === 'b' && !!boards.find((b) => b.id === k.slice(2))?.locked
     if (locked(key)) return
     const moving = new Set(keys.filter((k) => !locked(k) && !isConnector(k)))
-    // Bereiche nehmen mit, was beim Start des Ziehens ganz in ihnen liegt
+    // Areas take along whatever lies fully inside them when the drag starts
     for (const k of [...moving]) {
       const f = k[0] === 'n' ? notes.find((n) => n.id === k.slice(2)) : undefined
       if (f?.kind === 'frame') for (const inner of insideFrame(f, notes)) moving.add(keyOf('note', inner))
     }
-    // Hilfslinien: Kanten und Mitten der übrigen Teile; die Auswahl rastet mit ihrer Hülle daran ein
+    // Guides: edges and centers of the other parts; the selection snaps to them with its bounding box
     const own = [...moving].map(boxOf).filter((b): b is Box => !!b)
     const hull = own.length
       ? { x: Math.min(...own.map((b) => b.x)), y: Math.min(...own.map((b) => b.y)), r: Math.max(...own.map((b) => b.x + b.w)), b: Math.max(...own.map((b) => b.y + b.h)) }
@@ -652,7 +652,7 @@ export function DesignCanvas({
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       setDrag(null)
-      // Klick ohne Ziehen auf einen Teil der Mehrfachauswahl: nur noch dieser (samt Gruppe) ist gewählt
+      // Click without dragging on a part of the multi-selection: only this one (with its group) stays selected
       if (!moved) return selSet.size > 1 && applySel(withCluster(key), key)
       if (!last.dx && !last.dy) return
       const { dx, dy } = last
@@ -673,7 +673,7 @@ export function DesignCanvas({
     el.addEventListener('pointerup', up)
   }
 
-  /** Bereich an der Ecke unten rechts größer bzw. kleiner ziehen */
+  /** Drag the area larger or smaller at the bottom right corner */
   const startResize = (e: React.PointerEvent, n: DesignNote) => {
     e.stopPropagation()
     e.preventDefault()
@@ -703,7 +703,7 @@ export function DesignCanvas({
     el.addEventListener('pointercancel', up)
   }
 
-  /** Pfeiltasten: in Lesereihenfolge (Zeilen von oben nach unten, darin von links nach rechts) zum nächsten Board. */
+  /** Arrow keys: to the next board in reading order (rows from top to bottom, within them from left to right). */
   const stepBoard = (d: 1 | -1) => {
     const order = [...boards].filter((b) => positions.has(b.id)).sort((a, b) => {
       const pa = positions.get(a.id)!
@@ -718,7 +718,7 @@ export function DesignCanvas({
       fitTo([{ x: p.x, y: p.y, w: next.width, h: next.height }])
     }
   }
-  // Auch ohne Klick in die Fläche: liegt der Fokus nirgends, gehören die Pfeiltasten der Leinwand
+  // Even without a click into the area: if focus is nowhere, the arrow keys belong to the canvas
   useEffect(() => {
     const onWin = (e: KeyboardEvent) => {
       if (document.activeElement && document.activeElement !== document.body) return
@@ -735,7 +735,7 @@ export function DesignCanvas({
   const onKey = (e: React.KeyboardEvent) => {
     if (editBoard) {
       if (e.key === 'Escape') {
-        e.preventDefault() // nicht auch noch die Artefakt-Seite schließen
+        e.preventDefault() // don't also close the artifact page
         onStopEdit?.()
       }
       return
@@ -783,17 +783,17 @@ export function DesignCanvas({
     } else if (e.key === 'Enter' && selected?.kind === 'board') onOpen(selected.id)
     else if (e.key === 'Enter' && selected?.kind === 'note' && !readOnly && canEdit(notes.find((n) => n.id === selected.id))) setEditing(selected.id)
     else if ((e.key === 'Delete' || e.key === 'Backspace') && [...selSet].some((x) => x[0] === 'n') && !readOnly) {
-      // Elemente der Leinwand löschen (samt Verbindern daran); Boards nur über ihr Menü (mit Rückfrage)
+      // Delete canvas elements (with connectors attached to them); boards only via their menu (with confirmation)
       onNotes(removeNotes(new Set([...selSet].filter((x) => x[0] === 'n').map((x) => x.slice(2)))))
       applySel([])
     } else if (e.key === 'Escape' && (selected || tool !== 'select')) {
-      e.preventDefault() // sonst schließt die Seite
+      e.preventDefault() // otherwise the page closes
       setTool('select')
       applySel([])
     }
   }
 
-  // Nur Boards im sichtbaren Ausschnitt laden (großzügiger Rand), der Rest ist eine leere Fläche
+  // Only load boards in the visible viewport (generous margin), the rest is an empty area
   const view = { x: -cam.x / cam.z, y: -cam.y / cam.z, w: size.w / cam.z, h: size.h / cam.z }
   const visible = (x: number, y: number, w: number, h: number) =>
     x + w > view.x - view.w / 2 && x < view.x + view.w * 1.5 && y + h > view.y - view.h / 2 && y < view.y + view.h * 1.5
@@ -816,18 +816,18 @@ export function DesignCanvas({
   const cursor = panning ? 'cursor-grab active:cursor-grabbing' : tool !== 'select' ? 'cursor-crosshair' : 'cursor-default'
   const nextNumber = numbers.size + 1
 
-  // Nur zeichnen, was im Ausschnitt (plus Rand) liegt – große Whiteboards bleiben so flüssig. Gewählte, gezogene
-  // und bearbeitete Elemente immer, damit Ziehen und Bearbeiten nicht abreißen, wenn sie aus dem Bild wandern.
+  // Only draw what lies in the viewport (plus margin) – keeps large whiteboards smooth. Selected, dragged
+  // and edited elements always, so dragging and editing don't break off when they move out of view.
   const keep = new Set<string>()
   for (const k of selSet) if (k[0] === 'n') keep.add(k.slice(2))
   if (drag) for (const k of drag.keys) if (k[0] === 'n') keep.add(k.slice(2))
   if (editing) keep.add(editing)
   if (connectFrom) keep.add(connectFrom)
   if (resize) keep.add(resize.id)
-  // Vor dem ersten Messen (Größe 0) nur das Nötigste zeichnen – sonst landen beim Öffnen einmal alle Elemente im DOM
+  // Before the first measurement (size 0) draw only the bare minimum – otherwise all elements land in the DOM once on open
   const drawn = size.w ? cullNotes(notes, view, { keep, rectOf: liveRect }) : keep
   const isDrawn = (n: DesignNote) => drawn.has(n.id)
-  // Elemente nach Ebene: Bereiche unten, dann Boards, Verbinder, übrige Elemente
+  // Elements by layer: areas at the bottom, then boards, connectors, other elements
   const frames = notes.filter((n) => n.kind === 'frame' && isDrawn(n))
   const rest = notes.filter((n) => n.kind !== 'frame' && n.kind !== 'connector' && isDrawn(n))
   const byId = new Map(notes.map((n) => [n.id, n]))
@@ -839,7 +839,7 @@ export function DesignCanvas({
     const rb = b && liveRect(b)
     return ra && rb ? [{ n, l: connectorLine(ra, rb) }] : []
   })
-  // Farbleiste der einzeln gewählten Notiz (darunter – darüber läge sie auf der Bereichsüberschrift) bzw. über dem Bereich (nur Whiteboard)
+  // Color bar of the single selected note (below it – above it would cover the area heading) or above the area (whiteboard only)
   const single = selSet.size === 1 && selected?.kind === 'note' ? byId.get(selected.id) : undefined
   const colorTarget = whiteboard && !readOnly && !drag && !resize && single && (single.kind === 'note' || single.kind === 'frame') && editing !== single.id ? single : undefined
   const colorBarAt = (() => {
@@ -924,7 +924,7 @@ export function DesignCanvas({
         style={{ backgroundImage: 'radial-gradient(var(--c-line) 1px, transparent 1px)', backgroundSize: `${Math.max(8, 24 * cam.z)}px ${Math.max(8, 24 * cam.z)}px`, backgroundPosition: `${cam.x}px ${cam.y}px` }}
         onPointerDown={onBackground}
         onPointerDownCapture={(e) => {
-          // Klick neben das bearbeitete Board beendet das Bearbeiten (wie in Claude)
+          // Click next to the edited board ends editing (as in Claude)
           if (editBoard && !(e.target as Element).closest('[data-edit-stage]')) onStopEdit?.()
         }}
         onKeyDown={onKey}
@@ -932,7 +932,7 @@ export function DesignCanvas({
         onBlur={() => setSpace(false)}
       >
         <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})` }}>
-          {/* Bereiche liegen unter allem anderen */}
+          {/* Areas lie beneath everything else */}
           {frames.map((n) => {
             const r = liveRect(n)!
             const key = keyOf('note', n.id)
@@ -984,7 +984,7 @@ export function DesignCanvas({
             const src = `leitstand-artifact://${artifactId}/${current ? '' : `@v${version}/`}boards/${b.id}.html?v=${version}`
             return (
               <div key={b.id} className="absolute" style={{ left: x, top: y, width: b.width, height: b.height }} data-board={b.id}>
-                {/* Titel in fester Bildschirmgröße über dem Board */}
+                {/* Title in fixed screen size above the board */}
                 <div
                   className="group/title absolute bottom-full left-0 flex origin-bottom-left items-center gap-1.5 pb-1.5 whitespace-nowrap"
                   style={{ transform: `scale(${1 / cam.z})`, maxWidth: b.width * cam.z > 80 ? undefined : 160 }}
@@ -1031,7 +1031,7 @@ export function DesignCanvas({
                     <iframe key={src} title={b.name} src={src} sandbox="allow-scripts" tabIndex={-1} loading="lazy" className="pointer-events-none h-full w-full border-0 bg-white" />
                   )}
                 </div>
-                {/* Kommentar-Pins in fester Bildschirmgröße, Spitze auf der Stelle */}
+                {/* Comment pins in fixed screen size, tip on the spot */}
                 {comments.map((c) =>
                   c.pin?.board === b.id && editBoard !== b.id && (showResolved || !c.resolvedAt) ? (
                     <div key={c.id} className="absolute" style={{ left: Math.min(c.pin.x, b.width), top: Math.min(c.pin.y, b.height), transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
@@ -1057,7 +1057,7 @@ export function DesignCanvas({
               </div>
             )
           })}
-          {/* Verbinder: Linie von Rand zu Rand, Strichbreite unabhängig vom Zoom; breite unsichtbare Trefferfläche */}
+          {/* Connectors: line from edge to edge, stroke width independent of zoom; wide invisible hit area */}
           {lines.length > 0 && (
             <svg
               className="pointer-events-none absolute text-muted"
@@ -1112,7 +1112,7 @@ export function DesignCanvas({
                   <FreeShape n={n} z={cam.z} />
                 </div>
               )
-            // Notizzettel: Farbe aus der Palette; ohne Farbe auf dem Whiteboard gelb, sonst wie bisher
+            // Sticky note: color from the palette; without a color yellow on the whiteboard, otherwise as before
             const color = n.kind === 'note' ? (n.color ?? (whiteboard ? 'yellow' : undefined)) : undefined
             return (
               <div
@@ -1140,7 +1140,7 @@ export function DesignCanvas({
               </div>
             )
           })}
-          {/* Beschriftungen der Verbinder über den Elementen */}
+          {/* Connector labels above the elements */}
           {lines.map(({ n, l }) =>
             editing === n.id || n.text ? (
               <div
@@ -1169,9 +1169,9 @@ export function DesignCanvas({
               </div>
             ) : null
           )}
-          {/* Whiteboard: Kommentar-Pins auf der Leinwand, in fester Bildschirmgröße */}
-          {/* Pins an einem Element wandern mit (Lage + Versatz, auch beim Ziehen und Aufziehen); fehlt das Element, steht der
-              Pin gedämpft an der zuletzt hier gesehenen Stelle, sonst an der beim Setzen */}
+          {/* Whiteboard: comment pins on the canvas, in fixed screen size */}
+          {/* Pins on an element move along (position + offset, also while dragging and resizing); if the element is missing, the
+              pin stands dimmed at the position last seen here, otherwise at the one where it was placed */}
           {whiteboard &&
             comments.map((c) => {
               if (c.pin?.board !== WHITEBOARD_PIN_BOARD || c.parentId || (!showResolved && c.resolvedAt)) return null
@@ -1205,7 +1205,7 @@ export function DesignCanvas({
             </div>
           )}
           {sketch && <SketchPreview s={sketch} z={cam.z} />}
-          {/* Hilfslinien beim Ziehen, über den sichtbaren Ausschnitt */}
+          {/* Guides while dragging, across the visible viewport */}
           {drag?.gx !== undefined && <div className="pointer-events-none absolute bg-danger" style={{ left: drag.gx, top: view.y - view.h, width: 1 / cam.z, height: view.h * 3 }} />}
           {drag?.gy !== undefined && <div className="pointer-events-none absolute bg-danger" style={{ top: drag.gy, left: view.x - view.w, height: 1 / cam.z, width: view.w * 3 }} />}
           {marquee && (
@@ -1265,12 +1265,12 @@ export function DesignCanvas({
               className="h-6 w-44 min-w-0 bg-transparent text-ink outline-none placeholder:text-faint"
               onChange={(e) => setFind({ q: e.target.value, at: -1 })}
               onKeyDown={(e) => {
-                e.stopPropagation() // Buchstaben sind hier Text, keine Werkzeuge
+                e.stopPropagation() // Letters are text here, not tools
                 if (e.key === 'Enter') {
                   e.preventDefault()
                   stepFind(e.shiftKey ? -1 : 1)
                 } else if (e.key === 'Escape') {
-                  e.preventDefault() // sonst schließt die Seite
+                  e.preventDefault() // otherwise the page closes
                   closeFind()
                 }
               }}
@@ -1282,7 +1282,7 @@ export function DesignCanvas({
           </div>
         )}
         {noteCtx.element}
-        {/* Mehrfachauswahl bzw. Gruppe: Gruppieren und Auflösen auch ohne Tastatur */}
+        {/* Multi-selection or group: group and ungroup also without the keyboard */}
         {onCluster && !readOnly && !drag && (selSet.size > 1 || (primaryKey && clusterOf(primaryKey))) && (
           <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-line-soft bg-surface px-2 py-1 text-[12.5px] shadow-[0_2px_10px_rgba(0,0,0,0.12)]" onPointerDown={(e) => e.stopPropagation()}>
             <span className="px-1 text-muted tabular-nums">{t('{count} selected', { count: selSet.size })}</span>
@@ -1328,7 +1328,7 @@ export function DesignCanvas({
 
 export const isTextNote = (n: DesignNote | undefined) => !!n && (n.kind === 'note' || n.kind === 'heading')
 
-/** Farben der Palette als CSS-Variablen; die Klassen unten mischen sie im Dunkelmodus mit dem Hintergrund */
+/** Palette colors as CSS variables; the classes below mix them with the background in dark mode */
 const paletteVars = (c: NoteColor | undefined): CSSProperties =>
   c ? ({ '--note-bg': NOTE_PALETTE[c].bg, '--note-border': NOTE_PALETTE[c].border } as CSSProperties) : {}
 const NOTE_COLORED =
@@ -1336,7 +1336,7 @@ const NOTE_COLORED =
 const FRAME_COLORED =
   'border-[var(--note-border)] bg-[color-mix(in_srgb,var(--note-bg)_55%,transparent)] dark:border-[color-mix(in_srgb,var(--note-border)_50%,var(--c-bg))] dark:bg-[color-mix(in_srgb,var(--note-bg)_16%,var(--c-bg))]'
 
-/** Farbpunkt für Menü und Farbleiste; null = neutral (Bereich ohne Farbe) */
+/** Color dot for menu and color bar; null = neutral (area without color) */
 function ColorDot({ color, size = 12 }: { color: NoteColor | null; size?: number }) {
   return (
     <span
@@ -1347,11 +1347,11 @@ function ColorDot({ color, size = 12 }: { color: NoteColor | null; size?: number
   )
 }
 
-/** Strichstärke in Bildschirmpixeln, unabhängig vom Zoom */
+/** Stroke width in screen pixels, independent of zoom */
 const STROKE = 2
 const MAX_SIZE = 8000
 
-/** Gezogene Form bzw. Stiftlinie als Element: Rahmen = umschließendes Rechteck, Punkte relativ dazu */
+/** Drawn shape or pen line as an element: frame = bounding rectangle, points relative to it */
 function sketchToNote(s: Sketch, id: string, group: string | null): DesignNote | null {
   const xs = s.pts.filter((_, i) => i % 2 === 0)
   const ys = s.pts.filter((_, i) => i % 2 === 1)
@@ -1359,15 +1359,15 @@ function sketchToNote(s: Sketch, id: string, group: string | null): DesignNote |
   const y = Math.min(...ys)
   const w = Math.max(...xs) - x
   const h = Math.max(...ys) - y
-  if (Math.hypot(w, h) < 6) return null // nur geklickt
-  // Höchstens 8000 × 8000 wie beim Speichern; sehr weit herausgezoomt wird der Rest abgeschnitten
+  if (Math.hypot(w, h) < 6) return null // only clicked
+  // At most 8000 × 8000 as when saving; when zoomed out very far the rest is cut off
   const rel = s.pts.map((v, i) => Math.min(MAX_SIZE, Math.round(v - (i % 2 ? y : x))))
   const base = { id, group, text: '', x: Math.round(x), y: Math.round(y), width: Math.min(MAX_SIZE, Math.max(1, Math.round(w))), height: Math.min(MAX_SIZE, Math.max(1, Math.round(h))) }
   if (s.kind === 'pen') return { ...base, kind: 'drawing', points: thin(rel) }
   return s.shape === 'arrow' ? { ...base, kind: 'shape', shape: 'arrow', points: rel.slice(0, 4) } : { ...base, kind: 'shape', shape: s.shape }
 }
 
-/** Stiftlinie ausdünnen: Punkte näher als 2 px am Vorgänger fallen weg, höchstens 2000 */
+/** Thin out a pen line: points closer than 2 px to their predecessor are dropped, at most 2000 */
 function thin(pts: number[]): number[] {
   const out = [pts[0], pts[1]]
   for (let i = 2; i < pts.length; i += 2) if (Math.hypot(pts[i] - out[out.length - 2], pts[i + 1] - out[out.length - 1]) >= 2) out.push(pts[i], pts[i + 1])
@@ -1401,7 +1401,7 @@ function FreeShape({ n, z }: { n: DesignNote; z: number }) {
       {n.shape === 'arrow' && n.points && <Arrow pts={n.points} z={z} />}
     </svg>
   )
-  // Text in Rechteck/Ellipse (aus whiteboard_create) mittig darüber
+  // Text in rectangle/ellipse (from whiteboard_create) centered on top
   if (!n.text || n.kind !== 'shape' || n.shape === 'arrow') return svg
   return (
     <div className="relative" style={{ width: w, height: h }}>
@@ -1433,7 +1433,7 @@ function SketchPreview({ s, z }: { s: Sketch; z: number }) {
   )
 }
 
-/** Text eines Elements an Ort und Stelle; singleLine (Überschrift eines Bereichs, Beschriftung): Enter übernimmt. */
+/** Text of an element in place; singleLine (heading of an area, label): Enter applies. */
 function NoteEditor({ value, onDone, singleLine = false, label }: { value: string; onDone: (v: string) => void; singleLine?: boolean; label?: string }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const done = useRef(false)
@@ -1449,7 +1449,7 @@ function NoteEditor({ value, onDone, singleLine = false, label }: { value: strin
       el.focus()
       el.select()
     })
-    // Verschwindet das Feld ohne Blur (Leinwand gewechselt), trotzdem übernehmen
+    // If the field disappears without blur (canvas switched), apply anyway
     return () => {
       cancelAnimationFrame(f)
       finish(el.value)

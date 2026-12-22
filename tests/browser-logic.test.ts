@@ -3,8 +3,8 @@ import { mergeActivity, MAX_STEPS_PER_CARD } from '../src/main/browser/activity'
 import { parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf, type GrantStore } from '../src/main/browser/origins'
 import { buildElementScript, buildSnapshotScript, formatSnapshot, sanitizeRawSnapshot } from '../src/main/browser/snapshot'
 
-describe('Adressen und Website-Schlüssel', () => {
-  it('normalisiert und bildet den Schlüssel', () => {
+describe('Addresses and website keys', () => {
+  it('normalizes and builds the key', () => {
     expect(parseTarget('example.com')).toEqual({ url: 'https://example.com/', site: 'example.com' })
     expect(parseTarget('http://WWW.Example.com/a?b=1').site).toBe('example.com')
     expect(parseTarget('localhost:5173/x')).toEqual({ url: 'https://localhost:5173/x', site: 'localhost:5173' })
@@ -12,11 +12,11 @@ describe('Adressen und Website-Schlüssel', () => {
     expect(siteOf('about:blank')).toBeNull()
     expect(siteOf('https://www.foo.de/x')).toBe('foo.de')
   })
-  it('lehnt gefährliche Schemata und Zugangsdaten ab', () => {
+  it('rejects dangerous schemes and credentials', () => {
     for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'chrome://settings', '', 'https://user:pw@example.com'])
       expect(() => parseTarget(bad)).toThrow()
   })
-  it('Antworten der Karte', () => {
+  it('answers of the card', () => {
     expect(siteChoiceFromAnswer('o1')).toBe('once')
     expect(siteChoiceFromAnswer('o2')).toBe('always')
     expect(siteChoiceFromAnswer('o3')).toBe('deny')
@@ -29,7 +29,7 @@ describe('SiteAccess', () => {
     const rows = new Set<string>()
     return { rows, hasGrant: (p, s) => rows.has(`${p}|${s}`), addGrant: (p, s) => void rows.add(`${p}|${s}`) }
   }
-  it('einmal gilt nur für das Fenster, immer gilt für das Projekt', () => {
+  it('once applies only to the window, always applies to the project', () => {
     const store = mem()
     const a = new SiteAccess(store)
     expect(a.check('p1', 'w1', 'example.com')).toBe('ask')
@@ -46,13 +46,13 @@ describe('SiteAccess', () => {
   })
 })
 
-describe('Seitenauszug', () => {
-  it('Skripte sind gültiges JavaScript', () => {
+describe('Page extract', () => {
+  it('scripts are valid JavaScript', () => {
     expect(() => new Function(`return ${buildSnapshotScript()}`)).not.toThrow()
     expect(() => new Function(`return ${buildElementScript('e1', 'click')}`)).not.toThrow()
     expect(() => new Function(`return ${buildElementScript('e1\'"); evil()', 'select', '`${x}`')}`)).not.toThrow()
   })
-  it('bereitet Text und Elemente auf und verwirft Müll', () => {
+  it('prepares text and elements and discards garbage', () => {
     const raw = sanitizeRawSnapshot({
       url: 'https://example.com/',
       title: 'Beispiel',
@@ -74,16 +74,16 @@ describe('Seitenauszug', () => {
     expect(out).toContain('[e3] button "Senden" (disabled)')
     expect(out).toContain('… and 3 more')
   })
-  it('kürzt langen Text', () => {
+  it('truncates long text', () => {
     const out = formatSnapshot({ url: 'u', title: 't', text: 'x'.repeat(50), elements: [], moreElements: 0 }, { maxText: 10 })
     expect(out).toContain('xxxxxxxxx…')
     expect(out).toContain('(none found)')
   })
 })
 
-describe('Aktivitäten zusammenfassen', () => {
+describe('Summarizing activities', () => {
   const now = new Date('2026-12-16T10:00:00Z')
-  it('neue Karte ohne Vorgänger, Anhängen bei gleicher Sitzung', () => {
+  it('new card without predecessor, appending for the same session', () => {
     const a = mergeActivity(null, { action: 'open', url: 'https://a.de/', title: 'A' }, 'thr_1', now)
     expect(a.mode).toBe('new')
     const b = mergeActivity({ kind: 'activity', meta: a.meta as never }, { action: 'click', url: 'https://a.de/x', title: 'X', detail: '„Los“' }, 'thr_1', new Date(now.getTime() + 1000))
@@ -95,7 +95,7 @@ describe('Aktivitäten zusammenfassen', () => {
     const d = mergeActivity({ kind: 'activity', meta: c.meta as never }, { action: 'snapshot', url: 'https://a.de/x', title: 'X' }, 'thr_1', new Date(now.getTime() + 3000))
     expect(d.meta.thumbnail).toBe('data:image/jpeg;base64,AA')
   })
-  it('neue Karte bei anderer Nachricht, anderem Fenster, alter Karte oder voller Karte', () => {
+  it('new card for a different message, different window, old card or full card', () => {
     const a = mergeActivity(null, { action: 'open', url: 'u', title: 't' }, 'w', now)
     expect(mergeActivity({ kind: 'text', meta: {} }, { action: 'open', url: 'u', title: 't' }, 'w', now).mode).toBe('new')
     expect(mergeActivity({ kind: 'activity', meta: a.meta as never }, { action: 'open', url: 'u', title: 't' }, 'w2', now).mode).toBe('new')

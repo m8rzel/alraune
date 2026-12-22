@@ -1,13 +1,13 @@
-// Adapter für Grok Build, die offizielle CLI von xAI: `grok --single=… --output-format streaming-json`.
-// Argumente gegen `grok --help` 1.0.100 abgeglichen; echte Fehlerausgabe („Not signed in“ als NDJSON-error) geprüft, ein Lauf mit Antwort steht noch aus. Gebaut nach der offiziellen Doku
-// (docs.grok.com/build/cli/headless-scripting und github.com/xai-org/grok-build, user-guide 02, 05, 07, 14, 22;
-// Apache-2.0) und gegen eine Fake-CLI getestet (tests/harness-grok.test.ts).
-// streaming-json: NDJSON mit text, thought, tool_call, tool_call_update, usage, plan, available_commands,
-// end (immer zuletzt), error; unbekannte Typen werden ignoriert.
-// MCP: Das Leitstand-MCP kommt als Plugin für genau diesen Prozess (`--plugin-dir`, Claude-Code-Pluginformat mit
-// .mcp.json; laut CLI-Hilfe „always trusted“, MCP-Server starten ohne Rückfrage). Das Format erkennt `grok inspect`
-// (geprüft mit 1.0.100). Der Ordner liegt im Temp-Verzeichnis (0700, Datei 0600) und wird nach dem Lauf gelöscht.
-// Connectors bindet der Adapter weiterhin nicht an.
+// Adapter for Grok Build, the official CLI from xAI: `grok --single=… --output-format streaming-json`.
+// Arguments matched against `grok --help` 1.0.100; real error output ("Not signed in" as NDJSON error) checked, a run with an answer is still pending. Built according to the official docs
+// (docs.grok.com/build/cli/headless-scripting and github.com/xai-org/grok-build, user-guide 02, 05, 07, 14, 22;
+// Apache-2.0) and tested against a fake CLI (tests/harness-grok.test.ts).
+// streaming-json: NDJSON with text, thought, tool_call, tool_call_update, usage, plan, available_commands,
+// end (always last), error; unknown types are ignored.
+// MCP: the Leitstand MCP comes as a plugin for exactly this process (`--plugin-dir`, Claude Code plugin format with
+// .mcp.json; per CLI help "always trusted", MCP servers start without asking). `grok inspect` recognizes the format
+// (checked with 1.0.100). The folder is in the temp directory (0700, file 0600) and is deleted after the run.
+// The adapter still doesn't attach connectors.
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -22,7 +22,7 @@ import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, sum
 import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
 
-/** Plugin-Ordner mit dem Leitstand-MCP für einen Lauf; null ohne MCP oder an entfernten Orten (planRemoteRun überträgt nur Einzeldateien, keinen Ordner). */
+/** Plugin folder with the Leitstand MCP for a run; null without MCP or at remote locations (planRemoteRun only transfers single files, no folder). */
 export function writeGrokMcpPlugin(input: Pick<HarnessRunInput, 'mcp' | 'location'>, base = tmpdir()): string | null {
   if (!input.mcp?.url || input.location.kind !== 'local') return null
   const root = mkdtempSync(join(base, 'leitstand-grok-'))
@@ -34,15 +34,15 @@ export function writeGrokMcpPlugin(input: Pick<HarnessRunInput, 'mcp' | 'locatio
   return dir
 }
 
-/** Neue Sitzung mit fester ID (`--session-id`), damit Leitstand sie auch bei Abbruch vor dem end-Event kennt. */
+/** New session with a fixed ID (`--session-id`) so Leitstand knows it even if aborted before the end event. */
 export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, newSessionId?: string | null, pluginDir?: string | null): string[] {
-  // „=“-Form: ein Auftrag, der mit „-“ beginnt, wird sonst als Option gelesen
+  // "=" form: a task starting with "-" would otherwise be read as an option
   const args = [`--single=${input.prompt}`, '--output-format', 'streaming-json', '--cwd', input.location.cwd, '--no-auto-update']
   if (input.model) args.push('-m', input.model)
   if (input.effort) args.push('--reasoning-effort', input.effort)
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
   else if (newSessionId) args.push('--session-id', newSessionId)
-  // Kontext als eigene Systemregeln statt im Auftrag (Grok hat dafür --rules); bei Fortsetzung erneut, kostet nichts
+  // Context as own system rules instead of in the task (Grok has --rules for that); again on resume, costs nothing
   if (input.systemContext.trim()) args.push(`--rules=${input.systemContext.trim()}`)
   if (pluginDir) args.push('--plugin-dir', pluginDir)
   if (input.isolatedHome) args.push('--no-memory', '--no-subagents', '--tools', GROK_ISOLATED_TOOLS.join(','))
@@ -51,7 +51,7 @@ export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions
   return args
 }
 
-/** Koordinator: nichts ohne Freigabe (dontAsk), erlaubt sind Lesen, Web und die Leitstand-Werkzeuge; Schreiben und Shell gesperrt. */
+/** Coordinator: nothing without approval (dontAsk); reading, web and the Leitstand tools are allowed; writing and shell blocked. */
 export function grokCoordinatorPermissionArgs(withLeitstandMcp: boolean): string[] {
   const allow = ['Read', 'WebFetch', 'WebSearch', ...(withLeitstandMcp ? ['MCPTool(leitstand__*)'] : [])]
   const args = ['--permission-mode', 'dontAsk']
@@ -60,11 +60,11 @@ export function grokCoordinatorPermissionArgs(withLeitstandMcp: boolean): string
   return args
 }
 
-// Annahme: Das Format von Limit-/Rate-Limit-Fehlern ist nicht dokumentiert. Fehlertexte mit diesen Stichworten
-// gelten als Limit (Routing weicht dann auf eine andere Harness aus).
+// Assumption: the format of limit/rate-limit errors is not documented. Error texts with these keywords
+// count as a limit (routing then falls back to another harness).
 const LIMIT_RE = /rate.?limit|quota|\b429\b|too many requests|usage limit/i
 
-/** ACP-Inhalt (content[]) eines Werkzeug-Aufrufs zu Text: Textblöcke, Diffs als Pfad. */
+/** ACP content (content[]) of a tool call to text: text blocks, diffs as path. */
 function grokContentText(content: unknown): string {
   if (!Array.isArray(content)) return ''
   return content
@@ -85,16 +85,16 @@ export class GrokStreamParser {
   private finished = new Set<string>()
   private changed = new Set<string>()
   private planCount = 0
-  /** Ein error-Event kam (danach endet der Prozess mit Code ≠ 0). */
+  /** An error event arrived (afterwards the process exits with code ≠ 0). */
   sawError = false
 
-  /** newSessionId: per --session-id vergebene ID, wird mit dem ersten Event gemeldet. */
+  /** newSessionId: ID assigned via --session-id, reported with the first event. */
   constructor(private newSessionId: string | null = null) {}
 
   private fileEvents(kind: string | undefined, name: string, input: unknown, locations: unknown): HarnessEvent[] {
     const out: HarnessEvent[] = []
     const paths: string[] = []
-    // ACP-Werkzeugart „edit“/„delete“/„move“: betroffene Dateien stehen in locations[].path
+    // ACP tool kind "edit"/"delete"/"move": affected files are in locations[].path
     if ((kind === 'edit' || kind === 'delete' || kind === 'move') && Array.isArray(locations))
       for (const l of locations) if (l && typeof l.path === 'string') paths.push(l.path)
     const f = changedFileOf(name, input)
@@ -112,21 +112,21 @@ export class GrokStreamParser {
     this.finished.add(id)
     const fromContent = grokContentText(o.content)
     const output = fromContent || (o.rawOutput !== undefined ? toolOutputText(o.rawOutput) : '')
-    // ACP-Inhalt: {type:'content', content:{type:'image', data, mimeType}}
+    // ACP content: {type:'content', content:{type:'image', data, mimeType}}
     const blocks = Array.isArray(o.content) ? o.content.map((c: any) => (c?.type === 'content' ? c.content : c)) : []
     return [withImages({ type: 'tool_result' as const, id, output, isError: o.status === 'failed' }, toolOutputImages(blocks))]
   }
 
   parse(o: Record<string, any>): HarnessEvent[] {
     const out: HarnessEvent[] = []
-    // Erst melden, wenn die Sitzung wirklich läuft (ein error als erstes Event, z. B. „Couldn't start session“, zählt nicht)
+    // Only report once the session is really running (an error as the first event, e.g. "Couldn't start session", doesn't count)
     if (this.newSessionId && !this.sessionAnnounced && o.type !== 'error') {
       this.sessionAnnounced = true
       out.push({ type: 'session', sessionId: this.newSessionId })
     }
     switch (o.type) {
       case 'text':
-        // Stücke einer Antwort, werden aneinandergehängt
+        // Pieces of an answer, concatenated
         if (typeof o.data === 'string' && o.data.length) out.push({ type: 'text', text: o.data, partial: true })
         break
       case 'tool_call': {
@@ -148,7 +148,7 @@ export class GrokStreamParser {
         break
       }
       case 'plan': {
-        // Plan der CLI → Checkliste im Thread (ThreadManager erkennt write_todos)
+        // The CLI's plan → checklist in the thread (ThreadManager recognizes write_todos)
         if (!Array.isArray(o.entries)) break
         const todos = o.entries
           .filter((e: any) => e && typeof e.content === 'string')
@@ -181,57 +181,57 @@ export class GrokStreamParser {
         })
         break
       }
-      // thought, usage, available_commands, auto_compact_* und Unbekanntes: nichts anzeigen
+      // thought, usage, available_commands, auto_compact_* and unknown: show nothing
     }
     return out
   }
 }
 
-/** true, wenn die Login-Datei existiert und mindestens einen Eintrag hat (nur die Schlüssel zählen). */
+/** true if the login file exists and has at least one entry (only the keys count). */
 export function grokAuthHasEntry(file: string): boolean {
   if (!existsSync(file)) return false
   try {
     const d = JSON.parse(readFileSync(file, 'utf8'))
     return !!d && typeof d === 'object' && Object.keys(d).length > 0
   } catch {
-    return true // unbekanntes Format: lieber „angemeldet“ annehmen, der Lauf meldet es sonst
+    return true // unknown format: rather assume "signed in", otherwise the run reports it
   }
 }
 
-/** Ordner der Grok-Konfiguration (GROK_HOME, sonst ~/.grok). */
+/** Folder of the Grok configuration (GROK_HOME, otherwise ~/.grok). */
 export function grokHome(env: NodeJS.ProcessEnv = process.env): string {
   return env.GROK_HOME || join(homedir(), '.grok')
 }
 
-/** Eingebaute Werkzeuge im Inkognito-Chat (ohne z. B. send_feedback, Bilder, Zeitpläne). Grok lässt dazu search_tool/use_tool für MCP stehen, hier ohne Server. */
+/** Built-in tools in the incognito chat (without e.g. send_feedback, images, schedules). Grok keeps search_tool/use_tool for MCP, here without a server. */
 export const GROK_ISOLATED_TOOLS = ['read_file', 'list_dir', 'grep', 'web_search', 'web_fetch']
 
 /**
- * Umgebung für einen Lauf ohne Nutzer-Konfiguration (Inkognito-Chat). Nachgewiesen mit Grok 1.0.100
- * (tests/grok-isolation-real.test.ts): Ohne sie startet Grok auch im lesenden Modus MCP-Server aus ~/.grok, ~/.claude.json
- * und ~/.cursor, Hooks aus ~/.grok und ~/.claude, beides aus Plugins, und liest Skills und Regeln, auch aus ~/.agents.
- * - Eigenes HOME und GROK_HOME: nichts davon wird gefunden, Verlauf und Logs bleiben im Wegwerf-Ordner.
- * - GROK_AUTH_PATH: Anmeldung bleibt an ihrem Ort; eine Token-Erneuerung schreibt dorthin, keine Kopie.
- * - GROK_MANAGED_MCP*: Connectors des xAI-Kontos; die schaltet xAI vom Server aus ein, unabhängig vom HOME.
- * - Telemetrie aus: ein Opt-out in der eigenen config.toml wird hier ja nicht gelesen.
+ * Environment for a run without user configuration (incognito chat). Verified with Grok 1.0.100
+ * (tests/grok-isolation-real.test.ts): without it, Grok starts MCP servers from ~/.grok, ~/.claude.json
+ * and ~/.cursor even in read-only mode, hooks from ~/.grok and ~/.claude, both from plugins, and reads skills and rules, also from ~/.agents.
+ * - Own HOME and GROK_HOME: none of it is found, history and logs stay in the throwaway folder.
+ * - GROK_AUTH_PATH: sign-in stays in its place; a token refresh writes there, no copy.
+ * - GROK_MANAGED_MCP*: connectors of the xAI account; xAI enables those from the server side, independent of HOME.
+ * - Telemetry off: an opt-out in the user's own config.toml isn't read here after all.
  */
 export function grokIsolationEnv(home: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {
     HOME: home,
     GROK_HOME: join(home, '.grok'),
     GROK_AUTH_PATH: env.GROK_AUTH_PATH || join(grokHome(env), 'auth.json'),
-    GROK_CONFIG: '{}', // sticht ein GROK_CONFIG_PATH aus der Umgebung
+    GROK_CONFIG: '{}', // trumps a GROK_CONFIG_PATH from the environment
     GROK_MANAGED_MCPS_ENABLED: 'false',
     GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED: 'false',
     GROK_SHARED_DAEMON: '0',
-    GROK_LOG_FILE: join(home, '.grok', 'grok.log'), // sonst schriebe ein geerbter Wert außerhalb des Wegwerf-Ordners
+    GROK_LOG_FILE: join(home, '.grok', 'grok.log'), // otherwise an inherited value would write outside the throwaway folder
     GROK_EXTERNAL_OTEL: '0',
     GROK_TELEMETRY_ENABLED: 'false',
     GROK_TELEMETRY_TRACE_UPLOAD: 'false',
     DISABLE_TELEMETRY: '1',
     DISABLE_ERROR_REPORTING: '1'
   }
-  // Zweite Sicherung, falls eine spätere Fassung das Nutzerverzeichnis nicht über HOME bestimmt
+  // Second safeguard in case a later version doesn't determine the user directory via HOME
   for (const vendor of ['CLAUDE', 'CURSOR']) for (const cell of ['SKILLS', 'RULES', 'AGENTS', 'MCPS', 'HOOKS']) out[`GROK_${vendor}_${cell}_ENABLED`] = 'false'
   return out
 }
@@ -262,8 +262,8 @@ export class GrokAdapter implements HarnessAdapter {
     info.binaryPath = bin
     const v = await runQuiet(bin, ['--version'])
     info.version = v ? extractVersion(v.stdout) : null
-    // Annahme: Grok hat keinen dokumentierten Status-Befehl. Angemeldet = auth.json mit mindestens einem Eintrag oder XAI_API_KEY.
-    // Nach einem abgelaufenen Login leert Grok die Datei selbst auf „{}“ – deshalb zählen nur die Einträge; die Werte werden nicht ausgewertet, gespeichert oder geloggt.
+    // Assumption: Grok has no documented status command. Signed in = auth.json with at least one entry or XAI_API_KEY.
+    // After an expired login Grok empties the file itself to "{}" – therefore only the entries count; the values are not evaluated, stored or logged.
     const oauth = grokAuthHasEntry(join(grokHome(), 'auth.json'))
     const key = !!process.env.XAI_API_KEY
     info.loggedIn = oauth || key
@@ -292,7 +292,7 @@ export class GrokAdapter implements HarnessAdapter {
       location: input.location,
       env: { ...input.env, ...(input.isolatedHome ? grokIsolationEnv(input.isolatedHome) : {}), GROK_DISABLE_AUTOUPDATER: '1' },
       onJson: (o) => parser.parse(o),
-      // error-Event ohne end: Fehlermeldung steht schon da, kein zweites „beendet mit Code 1“
+      // error event without end: the error message is already there, no second "beendet mit Code 1"
       onClose: (_code, _tail, sawResult) => {
         cleanup()
         return parser.sawError && !sawResult ? [{ type: 'result', text: '', isError: true }] : []

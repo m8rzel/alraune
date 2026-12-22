@@ -1,9 +1,9 @@
-// Laufzeit-Skript für Live-Artefakte: das Protokoll setzt es nur in HTML-Seiten einer Version mit Manifest ein.
-// Es stellt window.alraune.use(name) (und gleichförmig window.claude.use, falls die Seite das nicht selbst belegt) bereit.
-// Kein Netz: Die Seite spricht über einen MessageChannel mit der Oberfläche, die jede Anfrage an den Vermittler im
-// Hauptprozess gibt. Je Seitenaufruf ein neuer Kanal – nach einer Navigation gilt der alte nicht mehr.
-// Antwortet niemand (Vorschaubild, Leinwand), liefert use() nach kurzer Zeit null. In der iPhone-Vorschau antwortet
-// die App (mobile/src/lib/artifactRuntime.ts) und reicht nur lesende Anfragen an den Mac.
+// Runtime script for live artifacts: the protocol inserts it only into HTML pages of a version with a manifest.
+// It provides window.alraune.use(name) (and uniformly window.claude.use, if the page doesn't claim that itself).
+// No network: the page talks via a MessageChannel to the UI, which passes every request to the broker in the
+// main process. A new channel per page load – after a navigation the old one no longer applies.
+// If nobody answers (preview image, canvas), use() returns null after a short time. In the iPhone preview
+// the app answers (mobile/src/lib/artifactRuntime.ts) and passes only read-only requests on to the Mac.
 import { PRODUCT_NAME } from '@shared/brand'
 import { EDITOR_MARK } from '../hub/design-editor'
 import { SNAPSHOT_RESPONDER } from './page-snapshot'
@@ -64,7 +64,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
       var every = Math.max(10000, Number(opts && opts.refetchInterval) || 30000)
       var stopped = false, timer = null, last = null, lastStale = true
       function emit(result, meta) {
-        // gleiche Daten nur melden, wenn aus dem gespeicherten Stand ein frischer wird
+        // only report the same data when the stored state becomes a fresh one
         var key = JSON.stringify(result)
         if (!meta.error && key === last && (meta.stale || !lastStale)) return
         if (!meta.error) { last = key; lastStale = meta.stale }
@@ -87,7 +87,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
   function unwrap(r) { if (!r || !r.ok) throw toError(r); return r.result }
   function storeReq(body) { return request(body).then(unwrap) }
   function seg(v) { return String(v) }
-  // onSnapshot: sofort lesen, danach bei jeder Änderung (eigene Geräte, andere Fenster, Abgleich) erneut – nur Neues melden
+  // onSnapshot: read immediately, then again on every change (own devices, other windows, sync) – only report what is new
   function listen(read, cb, onError) {
     var l = { last: null, stopped: false }
     l.run = function () {
@@ -151,10 +151,10 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
       })
     }
   })
-  // ---- Raum (room): Anwesenheit und kurze Ereignisse, nichts wird gespeichert ----
+  // ---- Room: presence and short events, nothing is stored ----
   var rooms = {}
   function safe(fn, a, b) { try { fn(a, b) } catch (e) { setTimeout(function () { throw e }) } }
-  // Raumnamen aus Buchstaben, Ziffern, _ . : - (höchstens 64); andere Namen werden zu einer festen Kurzform
+  // Room names of letters, digits, _ . : - (at most 64); other names become a fixed short form
   function roomName(n) {
     n = String(n)
     if (/^[A-Za-z0-9_.:-]{1,64}$/.test(n)) return n
@@ -201,7 +201,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
     rooms[name] = r
     return r.api
   }
-  // ---- Antworten (ask / sample): kurze, gedächtnislose Läufe über die Harness des Betrachters ----
+  // ---- Answers (ask / sample): short, memoryless runs through the viewer's harness ----
   var asks = {}, askSeq = 0
   function onPush(p) {
     if (p.topic === 'room.event' || p.topic === 'room.peers') {
@@ -245,7 +245,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
   }
   sample.limits = function () { return storeReq({ op: 'ask.limits' }) }
   Object.freeze(sample)
-  // ---- db: Claude-kompatible Sicht auf den Speicher (Momentaufnahmen mit exists/data()) ----
+  // ---- db: Claude-compatible view of the storage (snapshots with exists/data()) ----
   // Claudes private Pfade data/users/<id>/… liegen hier unter users/<id>/data/… (gleiche Gerade/Ungerade-Teilung)
   function toStorePath(p) {
     var s = String(p).split('/')
@@ -300,7 +300,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
     doc: function (p) { return dbDoc(String(p)) }
   })
   var user = Object.freeze({ id: function () { return Promise.resolve(userId) } })
-  // ---- fetch: über den Vermittler, nur Adressen aus dem Manifest; Geheimnisse als {{secret:NAME}} in Headern/Körper ----
+  // ---- fetch: through the broker, only addresses from the manifest; secrets as {{secret:NAME}} in headers/body ----
   function headersIn(h) {
     var out = {}
     if (!h) return out
@@ -340,7 +340,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
     }
   })
   var apis = { mcp: mcp, store: store, db: db, downloads: downloads, room: makeRoom(''), ask: sample, sample: sample, user: user, fetch: net }
-  // Name in der Seite → Fähigkeit im Manifest (db und sample sind Claudes Namen)
+  // Name in the page → capability in the manifest (db and sample are Claude's names)
   var CAP_OF = { db: 'store', sample: 'ask', user: '*' }
   function use(name) {
     name = String(name)
@@ -353,11 +353,11 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
   var api = Object.freeze({ use: use, version: 1 })
   try { Object.defineProperty(window, 'alraune', { value: api, writable: false, configurable: false }) } catch (e) {}
   if (!('claude' in window)) { try { Object.defineProperty(window, 'claude', { value: api, writable: false, configurable: false }) } catch (e) {} }
-  // Lese-Link: fertig gerenderten Stand an die Vorschau geben (nur auf Anfrage des Elternfensters, page-snapshot.ts)
+  // Read link: hand the fully rendered state to the preview (only when the parent window asks, page-snapshot.ts)
   ${SNAPSHOT_RESPONDER}
 })()`
 
-/** Setzt das Laufzeit-Skript an den Anfang der Seite (vor deren eigene Skripte), sonst an den Anfang des Dokuments. */
+/** Inserts the runtime script at the start of the page (before its own scripts), otherwise at the start of the document. */
 export function withRuntime(html: string): string {
   const tag = `<script ${EDITOR_MARK} ${RUNTIME_MARK}>${RUNTIME_SCRIPT}</script>`
   const m = /<head[^>]*>/i.exec(html)
@@ -368,9 +368,9 @@ export function withRuntime(html: string): string {
 }
 
 /**
- * Navigation eines Unterrahmens: Eine Live-Seite darf ihren Rahmen nur innerhalb desselben Artefakts und derselben
- * Version (@v<n> gleich) bewegen – sonst könnte sie Daten über die Adresse nach außen tragen oder fremdem Code den
- * Kanal überlassen. true = abbrechen.
+ * Navigation of a subframe: a live page may only move its frame within the same artifact and the same
+ * version (@v<n> equal) – otherwise it could carry data outward via the address or hand the channel over to
+ * foreign code. true = abort.
  */
 export function blockRuntimeNavigation(fromUrl: string, toUrl: string, fromHasManifest: boolean): boolean {
   if (!fromHasManifest) return false

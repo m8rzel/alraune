@@ -1,4 +1,4 @@
-// Test-Gerüst: App mit Test-Mailer und verstellbarer Uhr über SQLite (immer) oder Postgres (ALRAUNE_TEST_PG).
+// Test scaffold: app with test mailer and adjustable clock over SQLite (always) or Postgres (ALRAUNE_TEST_PG).
 import { randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
@@ -23,7 +23,7 @@ export class TestMailer implements Mailer {
   async sendMagicLink(email: string, url: string): Promise<void> {
     this.magicLinks.set(email, url)
   }
-  /** Mails rund ums Löschen, in Reihenfolge */
+  /** Mails around deletion, in order */
   readonly deletion: { email: string; kind: 'scheduled' | 'canceled' | 'deleted'; deleteAt?: string; url?: string | null }[] = []
   async sendDeletionScheduled(email: string, deleteAt: string, url: string | null): Promise<void> {
     this.deletion.push({ email, kind: 'scheduled', deleteAt, url })
@@ -45,7 +45,7 @@ export interface Harness {
   close(): Promise<void>
 }
 
-/** eigenes Schema je Harness, damit Postgres-Läufe sich nicht stören */
+/** own schema per harness so that Postgres runs do not interfere with each other */
 export async function pgSchemaUrl(): Promise<{ url: string; drop: () => Promise<void> }> {
   const schema = `t_${randomBytes(6).toString('hex')}`
   const c = new pg.Client({ connectionString: PG_URL })
@@ -100,7 +100,7 @@ export interface Session {
   email: string
 }
 
-/** Anmeldung über E-Mail-Code wie die App */
+/** Sign-in via email code like the app */
 export async function login(h: Harness, email: string): Promise<Session> {
   const r1 = await h.app.inject({ method: 'POST', url: '/v1/auth/email', payload: { email } })
   if (r1.statusCode !== 200) throw new Error(`auth/email ${r1.statusCode} ${r1.body}`)

@@ -1,6 +1,6 @@
-// MCP-Werkzeuge der App-Steuerung (app_list, app_focus, app_ui_tree, app_click, app_type).
-// Registrierung in buildThreadMcpServer (mcp/server.ts), analog registerBrowserMcpTools.
-// Jede Aktion prüft die Bedienungshilfen-Berechtigung (ohne anzufordern) und zeigt vor der ersten Nutzung einer App eine Rechte-Karte.
+// MCP tools of app control (app_list, app_focus, app_ui_tree, app_click, app_type).
+// Registered in buildThreadMcpServer (mcp/server.ts), analogous to registerBrowserMcpTools.
+// Every action checks the accessibility permission (without requesting it) and shows a permission card before an app is used for the first time.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'

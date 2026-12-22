@@ -1,12 +1,12 @@
-// Auswahl des Wegs zu einem Mac: Tailnet zuerst, Rückfall auf Sync, wenn das Tailnet nicht erreichbar ist.
-// Antwortet der Mac mit einem Fehler (RemoteCallError), wird nicht gewechselt – der Fehler gilt.
+// Choosing the path to a Mac: tailnet first, fall back to sync if the tailnet is not reachable.
+// If the Mac answers with an error (RemoteCallError), there is no switch – the error stands.
 import type { EventsResponse, Hello, RemoteChannel } from './contract'
 import { SyncTransport } from './sync'
 import { TailnetTransport } from './tailnet'
 import { ABORTED, UnreachableError, type Args, type PollOptions, type Result, type Transport, type TransportKind } from './transport'
 
 export class FallbackTransport implements Transport {
-  /** Weg, über den der letzte erfolgreiche Aufruf lief. */
+  /** Path the last successful call went through. */
   kind: TransportKind
 
   constructor(
@@ -28,7 +28,7 @@ export class FallbackTransport implements Transport {
         this.kind = this.fallback.kind
         return r
       } catch {
-        // Rückfall ging auch nicht: die Meldung des direkten Wegs ist die hilfreichere
+        // The fallback did not work either: the message of the direct path is the more helpful one
         throw err
       }
     }

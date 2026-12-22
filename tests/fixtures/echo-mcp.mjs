@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// Kleiner Test-MCP-Server für Leitstand (nur lokal, keine fremden Dienste).
-// Werkzeuge:
-//   leitstand_echo  – gibt das feste Codewort ECHO_CODEWORD zurück (lesend)
-//   leitstand_write – hängt Text an <ECHO_MCP_WRITE_DIR>/echo-write.txt an (schreibend)
-// Aufrufe:
+// Small test MCP server for Alraune (local only, no third-party services).
+// Tools:
+//   leitstand_echo  – returns the fixed code word ECHO_CODEWORD (reading)
+//   leitstand_write – appends text to <ECHO_MCP_WRITE_DIR>/echo-write.txt (writing)
+// Invocations:
 //   node echo-mcp.mjs                         stdio
-//   node echo-mcp.mjs --http [--port N]       Streamable HTTP auf 127.0.0.1 (Pfad /mcp), Port auf stdout als JSON-Zeile
-//     --token X                               verlangt „Authorization: Bearer X“
-//     --oauth [--token-ttl S]                 eingebauter Fake-Autorisierungsserver (Discovery, DCR, PKCE S256, Refresh);
-//                                             /authorize leitet ohne Anmeldung sofort mit Code weiter (simuliert die Zustimmung)
-// Umgebung: ECHO_MCP_LOG=<datei> schreibt je Werkzeugaufruf eine JSON-Zeile (Nachweis echter Aufrufe).
+//   node echo-mcp.mjs --http [--port N]       Streamable HTTP on 127.0.0.1 (path /mcp), port on stdout as a JSON line
+//     --token X                               requires "Authorization: Bearer X"
+//     --oauth [--token-ttl S]                 built-in fake authorization server (discovery, DCR, PKCE S256, refresh);
+//                                             /authorize redirects immediately with a code without sign-in (simulates consent)
+// Environment: ECHO_MCP_LOG=<file> writes one JSON line per tool call (proof of real calls).
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -34,7 +34,7 @@ function logCall(tool, args, transport) {
   try {
     appendFileSync(f, JSON.stringify({ at: new Date().toISOString(), tool, args, transport }) + '\n')
   } catch {
-    /* Log ist optional */
+    /* log is optional */
   }
 }
 
@@ -71,13 +71,13 @@ function buildServer(transport) {
   return server
 }
 
-// ---------- Fake-OAuth (nur für Tests) ----------
+// ---------- Fake OAuth (tests only) ----------
 
 const b64url = (buf) => Buffer.from(buf).toString('base64url')
 function makeOAuth(base, ttlSec) {
   const clients = new Map() // client_id → { redirect_uris, secret? }
-  // Steuerbar über POST /control: dynamische Registrierung an/aus, veröffentlichte Identität (CIMD) an/aus,
-  // aktueller Aussteller ('' = Wurzel, sonst Pfad wie 'as2'), vorab angelegte Clients mit Secret
+  // controllable via POST /control: dynamic registration on/off, published identity (CIMD) on/off,
+  // current issuer ('' = root, otherwise a path like 'as2'), pre-created clients with secret
   const ctl = { dcr: true, cimd: false, as: '' }
   let lastRegistration = null
   const asBase = () => (ctl.as ? `${base}/${ctl.as}` : base)
@@ -140,7 +140,7 @@ function makeOAuth(base, ttlSec) {
       if (url.pathname === '/authorize') {
         const q = url.searchParams
         const cid = q.get('client_id') ?? ''
-        // Veröffentlichte Identität: die Client-ID ist eine https-Adresse; der Test-Server lädt sie nicht, erlaubt aber nur Loopback
+        // published identity: the client ID is an https address; the test server does not load it, but only allows loopback
         const c = clients.get(cid) ?? (ctl.cimd && cid.startsWith('https://') && /^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(q.get('redirect_uri') ?? '') ? { redirect_uris: [q.get('redirect_uri')] } : undefined)
         if (!c || !c.redirect_uris.includes(q.get('redirect_uri'))) return json(400, { error: 'invalid_client' }), true
         if (q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge')) return json(400, { error: 'invalid_request', error_description: 'PKCE fehlt' }), true
@@ -164,7 +164,7 @@ function makeOAuth(base, ttlSec) {
           const ver = p.get('code_verifier') ?? ''
           if (b64url(createHash('sha256').update(ver).digest()) !== c.challenge) return json(400, { error: 'invalid_grant', error_description: 'PKCE passt nicht' }), true
           if (p.get('redirect_uri') !== c.redirect_uri) return json(400, { error: 'invalid_grant' }), true
-          // Vertraulicher Client: Secret per Basic oder im Formular
+          // confidential client: secret via Basic or in the form
           const known = clients.get(c.client_id)
           if (known?.secret) {
             const basic = /^Basic (.+)$/.exec(req.headers.authorization ?? '')
@@ -219,7 +219,7 @@ async function startHttp() {
         res.end(JSON.stringify({ error: 'unauthorized' }))
         return
       }
-      // zustandslos: je Anfrage ein eigener Server
+      // stateless: one server per request
       const server = buildServer('http')
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
       res.on('close', () => {

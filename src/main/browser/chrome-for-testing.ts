@@ -1,19 +1,19 @@
-// Eigenes Test-Chrome für „Chrome mit Alraune-Profil“: Chrome for Testing (CfT) aus den offiziellen Downloads von Google,
-// abgelegt im Datenordner von Alraune. Ohne Electron, damit testbar.
+// Our own test Chrome for "Chrome with Alraune profile": Chrome for Testing (CfT) from Google's official downloads,
+// stored in Alraune's data folder. Without Electron, so it is testable.
 //
-// Warum nicht das installierte Google Chrome: Startet man /Applications/Google Chrome.app mit eigenem --user-data-dir,
-// ist das für macOS dasselbe Programm. Ein Klick auf Chrome im Dock holt dann diese Instanz nach vorn, und der Nutzer
-// sieht seine Profile nicht mehr. CfT ist ein eigenes Programm („Google Chrome for Testing“, Bundle-ID
-// com.google.chrome.for.testing) mit eigenem Dock-Symbol.
+// Why not the installed Google Chrome: if you start /Applications/Google Chrome.app with its own --user-data-dir,
+// macOS treats it as the same program. A click on Chrome in the Dock then brings this instance to the front, and the user
+// no longer sees their profiles. CfT is a separate program ("Google Chrome for Testing", bundle ID
+// com.google.chrome.for.testing) with its own Dock icon.
 //
-// Schlüsselbund (macOS): CfT legt Passwörter und Cookies verschlüsselt mit einem eigenen Eintrag „Chromium Safe Storage“
-// ab – nicht mit „Chrome Safe Storage“ von Google Chrome. Kein --use-mock-keychain: das Profil ist dauerhaft, Anmeldungen
-// sollen sicher gespeichert bleiben (mit dem Ersatz-Schlüsselbund lägen sie mit einem festen Schlüssel auf der Platte).
+// Keychain (macOS): CfT stores passwords and cookies encrypted with its own entry "Chromium Safe Storage"
+// – not with Google Chrome's "Chrome Safe Storage". No --use-mock-keychain: the profile is persistent, sign-ins
+// should stay stored securely (with the mock keychain they would sit on disk with a fixed key).
 //
-// Prüfung: Die Index-Datei kommt per HTTPS von googlechromelabs.github.io, das Archiv nur von
-// storage.googleapis.com/chrome-for-testing-public/. Der Speicher meldet MD5 und CRC32C des Objekts (x-goog-hash);
-// geprüft wird MD5 – fehlt der Wert oder weicht er ab, wird nichts installiert. Eine Herstellersignatur gibt es nicht:
-// die macOS-Pakete von CfT sind nur ad hoc signiert (geprüft mit codesign -dv, TeamIdentifier fehlt).
+// Verification: the index file comes via HTTPS from googlechromelabs.github.io, the archive only from
+// storage.googleapis.com/chrome-for-testing-public/. The storage reports MD5 and CRC32C of the object (x-goog-hash);
+// MD5 is checked – if the value is missing or differs, nothing is installed. There is no vendor signature:
+// CfT's macOS packages are only ad-hoc signed (checked with codesign -dv, TeamIdentifier missing).
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -24,12 +24,12 @@ import { t } from '@shared/i18n'
 export const CFT_INDEX_URL = 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json'
 export const CFT_DOWNLOAD_PREFIX = 'https://storage.googleapis.com/chrome-for-testing-public/'
 
-/** So lange darf der Download ohne neue Daten stehen. */
+/** The download may stall this long without new data. */
 const STALL_MS = 30_000
 
 export type CftPlatform = 'mac-arm64' | 'mac-x64' | 'win64' | 'win32' | 'linux64'
 
-/** CfT-Plattformkennung oder null (nicht angeboten, z. B. Linux auf ARM). */
+/** CfT platform ID or null (not offered, e.g. Linux on ARM). */
 export function cftPlatform(platform: NodeJS.Platform = process.platform, arch: string = process.arch): CftPlatform | null {
   if (platform === 'darwin') return arch === 'arm64' ? 'mac-arm64' : 'mac-x64'
   if (platform === 'win32') return arch === 'ia32' ? 'win32' : 'win64'
@@ -37,14 +37,14 @@ export function cftPlatform(platform: NodeJS.Platform = process.platform, arch: 
   return null
 }
 
-/** Pfad zum Programm innerhalb des entpackten Archivs. */
+/** Path to the program inside the extracted archive. */
 export function cftExecutableRelPath(p: CftPlatform): string {
   if (p === 'mac-arm64' || p === 'mac-x64') return join(`chrome-${p}`, 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing')
   if (p === 'win64' || p === 'win32') return join(`chrome-${p}`, 'chrome.exe')
   return join('chrome-linux64', 'chrome')
 }
 
-/** Stabile Version und Download-Adresse aus der Index-Datei; wirft bei unerwartetem Inhalt oder fremder Adresse. */
+/** Stable version and download address from the index file; throws on unexpected content or a foreign address. */
 export function pickCftDownload(index: unknown, p: CftPlatform, allowedPrefix = CFT_DOWNLOAD_PREFIX): { version: string; url: string } {
   const stable = (index as any)?.channels?.Stable
   const version = stable?.version
@@ -56,7 +56,7 @@ export function pickCftDownload(index: unknown, p: CftPlatform, allowedPrefix = 
   return { version, url: hit.url }
 }
 
-/** MD5 (base64) aus x-goog-hash: „crc32c=…, md5=…“ (auch als mehrere Kopfzeilen, von fetch mit Komma verbunden). */
+/** MD5 (base64) from x-goog-hash: "crc32c=…, md5=…" (also as several header lines, joined with a comma by fetch). */
 export function md5FromGoogHash(header: string | null | undefined): string | null {
   if (!header) return null
   for (const part of header.split(',')) {
@@ -66,7 +66,7 @@ export function md5FromGoogHash(header: string | null | undefined): string | nul
   return null
 }
 
-/** Entpackt ein ZIP. macOS: ditto (erhält Programmpakete samt Signatur und Rechten), sonst unzip bzw. tar (Windows 10+). */
+/** Extracts a ZIP. macOS: ditto (keeps app bundles including signature and permissions), otherwise unzip or tar (Windows 10+). */
 export function extractZip(zip: string, dest: string, platform: NodeJS.Platform = process.platform): Promise<void> {
   const [cmd, args] =
     platform === 'darwin' ? ['ditto', ['-x', '-k', zip, dest]] : platform === 'win32' ? ['tar', ['-xf', zip, '-C', dest]] : ['unzip', ['-q', '-o', zip, '-d', dest]]
@@ -79,23 +79,23 @@ export function extractZip(zip: string, dest: string, platform: NodeJS.Platform 
 
 interface Installed {
   version: string
-  /** relativ zum Wurzelordner */
+  /** relative to the root folder */
   executable: string
 }
 
 export interface TestChromeInstallerOptions {
-  /** Eigener Ordner im Datenordner, z. B. <userData>/chrome-for-testing */
+  /** Dedicated folder in the data folder, e.g. <userData>/chrome-for-testing */
   rootDir: string
   platform?: CftPlatform | null
   indexUrl?: string
   allowedPrefix?: string
   fetch?: typeof fetch
   extract?: (zip: string, dest: string) => Promise<void>
-  /** Bei jeder Statusänderung (Fortschritt höchstens etwa alle 1 %) */
+  /** On every status change (progress at most about every 1 %) */
   onChange?: (s: TestChromeStatus) => void
 }
 
-/** Lädt und verwaltet das Test-Chrome. ensure() lädt nur, wenn es fehlt; gleichzeitige Aufrufe teilen einen Download. */
+/** Downloads and manages the test Chrome. ensure() downloads only if it is missing; concurrent calls share one download. */
 export class TestChromeInstaller {
   private st: TestChromeStatus
   private running: Promise<string> | null = null
@@ -111,7 +111,7 @@ export class TestChromeInstaller {
     return { ...this.st }
   }
 
-  /** Programmpfad, wenn installiert; sonst null. Lädt nichts. */
+  /** Program path if installed; otherwise null. Downloads nothing. */
   installedPath(): string | null {
     const inst = this.readInstalled()
     return inst ? join(this.o.rootDir, inst.executable) : null
@@ -160,7 +160,7 @@ export class TestChromeInstaller {
       version = pick.version
       this.set({ state: 'downloading', version, progress: 0 })
 
-      // Weiterleitungen nicht folgen (das Präfix gilt für die tatsächliche Quelle); steht der Datenstrom 30 s, abbrechen
+      // Don't follow redirects (the prefix applies to the actual source); abort if the data stream stalls for 30 s
       const abort = new AbortController()
       let stall = setTimeout(() => abort.abort(), STALL_MS)
       const res = await f(pick.url, { redirect: 'error', signal: abort.signal })
@@ -216,7 +216,7 @@ export class TestChromeInstaller {
         throw new Error(t('Download checksum doesn’t match. Not installed.'))
       }
 
-      // In einen Zwischenordner entpacken und erst dann umbenennen: nie ein halb entpacktes Programm als „fertig“
+      // Extract into a temporary folder and only then rename: never a half-extracted program as "done"
       const tmp = join(root, `${version}.tmp`)
       const dest = join(root, version)
       rmSync(tmp, { recursive: true, force: true })
@@ -229,7 +229,7 @@ export class TestChromeInstaller {
       rmSync(zip, { force: true })
       const installed: Installed = { version, executable: join(version, rel) }
       writeFileSync(join(root, 'installed.json'), JSON.stringify(installed, null, 2))
-      // Ältere Versionen in diesem eigenen Ordner aufräumen
+      // Clean up older versions in this dedicated folder
       for (const name of readdirSync(root)) if (name !== version && name !== 'installed.json' && /^\d+(\.\d+){3}/.test(name)) rmSync(join(root, name), { recursive: true, force: true })
       this.set({ state: 'ready', version })
       return join(root, installed.executable)

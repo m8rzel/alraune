@@ -1,5 +1,5 @@
-// Zeichen K1 und Wortmarke, nachgebaut wie src/renderer/src/components/BrandMark.tsx: Der Faden läuft in der
-// Zeichenfarbe, die Lücken am Über-/Unterlauf sind echt durchsichtig (Maske), die oben liegenden Stücke kommen darüber.
+// Mark K1 and wordmark, rebuilt like src/renderer/src/components/BrandMark.tsx: the thread runs in the
+// mark color, the gaps at the over-/undercrossings are truly transparent (mask), the pieces on top are drawn over them.
 import { useId } from 'react'
 import { Text, View } from 'react-native'
 import Svg, { Mask, Path, Rect } from 'react-native-svg'
@@ -27,7 +27,7 @@ export function BrandMark({ size = 22, color }: { size?: number; color?: string 
   )
 }
 
-/** Zeichen + „Alraune“ in Space Grotesk 600. */
+/** Mark + "Alraune" in Space Grotesk 600. */
 export function BrandLockup({ size = 16, markSize }: { size?: number; markSize?: number }) {
   const { c } = useTheme()
   return (

@@ -1,6 +1,6 @@
-// Projekteinstellungen wie in Claude: ein Dialog mit Navigation links, je Bereich eine ruhige Seite.
-// Alles, was früher im Einstellungsdialog und verstreut im Kontext-Tab lag, ist hier erreichbar
-// (tests/project-settings.test.ts prüft das).
+// Project settings like in Claude: one dialog with navigation on the left, a calm page per section.
+// Everything that used to be in the settings dialog and scattered across the context tab is reachable here
+// (tests/project-settings.test.ts checks this).
 import { useState, type ReactNode } from 'react'
 import { Archive, ArchiveRestore, Bell, Brain, Cpu, FolderOpen, Gauge, Plus, Route, Settings2, ShieldCheck, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import type { MemoryDoc, Project, RoutingRule } from '@shared/types'
@@ -42,7 +42,7 @@ const NAV: { id: ProjectSettingsSection; label: string; icon: ReactNode }[][] = 
   [{ id: 'advanced', label: 'Advanced', icon: <SlidersHorizontal size={15} /> }]
 ]
 
-/** Eine Einstellung: Beschriftung und Hinweis links bzw. oben, Steuerung daneben. */
+/** One setting: label and hint on the left or on top, control next to it. */
 function Item({ label, hint, children, stacked }: { label: string; hint?: ReactNode; children: ReactNode; stacked?: boolean }) {
   return (
     <div className={cx('flex gap-4 border-b border-line-soft py-4 last:border-0', stacked ? 'flex-col gap-2.5' : 'items-start')}>

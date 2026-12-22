@@ -1,6 +1,6 @@
-// Nachricht des Koordinators in einem Thread (Startauftrag oder thread_message): rechts wie eine Eingabe, aber als
-// „vom Koordinator“ gekennzeichnet. Hat er die Worte des Nutzers mitgegeben (meta.userWords), lassen sie sich aufklappen.
-// Darunter der Zustellstand (meta.delivery), wenn die Nachricht während eines Laufs kam.
+// Coordinator message in a thread (start task or thread_message): on the right like an input, but
+// marked as "from the coordinator". If it passed along the user's words (meta.userWords), they can be expanded.
+// Below it the delivery status (meta.delivery), if the message came during a run.
 import { useState } from 'react'
 import { t } from '@shared/i18n'
 import { ChevronDown, ChevronRight } from 'lucide-react'
@@ -22,7 +22,7 @@ export function FromCoordinator({ m, content }: { m: Message; content: string })
       <div className="selectable rounded-[18px] border border-line bg-raised px-4 py-[11px] text-[15px] leading-[1.55] break-words">
         <Markdown text={hideInternalIds(content)} linkTitles />
       </div>
-      {/* Während eines Laufs geschickt: Zustellstand wie bei Nachrichten des Nutzers */}
+      {/* Sent during a run: delivery status as with the user's messages */}
       <DeliveryNote meta={m.meta} />
       {words && (
         <div className="flex flex-col items-end gap-1">

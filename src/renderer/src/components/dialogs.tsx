@@ -22,7 +22,7 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
   const [path, setPath] = useState(initialPath ?? '')
   const [color, setColor] = useState(PROJECT_COLORS[s.projects.length % PROJECT_COLORS.length])
   const [busy, setBusy] = useState(false)
-  // Von GitHub: Repo wählen, Zielordner (Vorschlag aus vorhandenen Projekten), klonen → Projekt
+  // From GitHub: choose repo, target folder (suggestion from existing projects), clone → project
   const [repo, setRepo] = useState<string | null>(null)
   const defaultDir = useApi('github.defaultCloneDir', mode === 'github' ? [] : null)
   const [parent, setParent] = useState<string | null>(null)
@@ -168,8 +168,8 @@ const PHASE_LABELS: Record<string, string> = {
 }
 
 /**
- * Meldet das Ende eines empfangenen Gerätewechsels (auch einer Rückholung) global – das Projekt kann
- * gerade nicht geöffnet sein, und ein Fehler am Ziel wäre sonst unsichtbar (Banner bliebe einfach stehen).
+ * Reports the end of a received device switch (including a retrieval) globally – the project may
+ * not be open right now, and an error at the destination would otherwise be invisible (the banner would just stay).
  */
 export function HandoffNotices() {
   const s = useStore()
@@ -187,8 +187,8 @@ export function HandoffNotices() {
 }
 
 /**
- * Gerätewechsel. Aus einem Projekt: das Projekt, dazu wahlweise Chats ohne Projekt („Alles mitnehmen“ = alle).
- * Aus einem Chat ohne Projekt (projectId = INBOX_PROJECT_ID): nur die gewählten Chats.
+ * Device switch. From a project: the project, plus optionally chats without a project ("Take everything" = all).
+ * From a chat without a project (projectId = INBOX_PROJECT_ID): only the selected chats.
  */
 export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: string; threadIds?: string[]; onClose: () => void }) {
   const s = useStore()
@@ -198,7 +198,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
   const threads = useApi('threads.list', [projectId], (e) => e.type === 'thread.updated')
   const inboxThreads = useApi('threads.list', [INBOX_PROJECT_ID], (e) => e.type === 'thread.updated')
   const moving = onlyChats ? [] : (threads.data ?? []).filter((th) => th.status !== 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  // Chats ohne Projekt, die hier laufen (gesperrte sind schon auf einem anderen Gerät)
+  // Chats without a project that run here (locked ones are already on another device)
   const chats = (inboxThreads.data ?? []).filter((th) => !th.lockedByDevice).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   const [picked, setPicked] = useState<Set<string>>(() => new Set(threadIds ?? []))
   const pickedIds = chats.filter((th) => picked.has(th.id)).map((th) => th.id)
@@ -212,7 +212,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
   const [target, setTarget] = useState<string | null>(null)
   const pickedRef = useRef<string[]>([])
   const [progress, setProgress] = useState<{ phase: string; percent: number; detail?: string } | null>(null)
-  // Beim Öffnen frisch suchen: die gespeicherte Liste kann bis zu 60 s alt sein (Leitstand dort inzwischen beendet)
+  // Search fresh on opening: the stored list can be up to 60 s old (Leitstand there may have quit since)
   useEffect(() => {
     void invoke('devices.refresh').catch(() => undefined)
   }, [])
@@ -220,7 +220,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
   useEffect(
     () =>
       onUiEvent((e) => {
-        // „Alles mitnehmen“: erst das Projekt, dann die Chats – beide Fortschritte hier zeigen
+        // "Take everything": first the project, then the chats – show both progresses here
         if (e.type !== 'handoff.progress' || (e.projectId !== projectId && e.projectId !== INBOX_PROJECT_ID)) return
         if (!onlyChats && e.projectId === projectId && e.phase === 'done' && pickedRef.current.length) return setProgress({ phase: 'transferring', percent: 50, detail: t('Project moved, now the chats without a project') })
         setProgress({ phase: e.phase, percent: e.percent, detail: e.detail })
@@ -421,7 +421,7 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
     }
   }
 
-  // Gewählte Harness ohne Login: Karte mit Befehl, Start erst nach erkanntem Login
+  // Chosen harness without login: card with command, start only after a detected login
   const loginHint = h ? (loginHints.data ?? []).find((x) => x.harness === h) : undefined
   const blockedByLogin = !!loginHint && !loginHint.optional
   useLoginRecheck(loginHint ? [loginHint.harness] : [])

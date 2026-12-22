@@ -31,12 +31,12 @@ function ProjectHeader() {
   return (
     <header className="drag @container flex h-12 min-w-0 flex-none items-center gap-1.5 px-3">
       <HeaderLead />
-      {/* Symbol, Name und Menü des Projekts stehen in der Titelleiste (TitleBar) */}
+      {/* Icon, name and menu of the project are in the title bar (TitleBar) */}
       <span className="ml-auto flex items-center gap-1">
         <ShowContentButton scope={project.id} />
         {project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} compact={narrow} />}
-        {/* Neben offenem Inhalt oder in schmaler Spalte (Container-Breite, nicht Fenster) nur das Symbol –
-            sonst rutschen die Knöpfe unter das rechte Panel */}
+        {/* Next to open content or in a narrow column (container width, not window) only the icon –
+            otherwise the buttons slide under the right panel */}
         <button
           aria-label={t('Send feedback')}
           title={t('Send feedback')}
@@ -53,7 +53,7 @@ function ProjectHeader() {
           <IconButton
             label={withKeys(t('Show side panel'), 'toggleRight')}
             onClick={() => {
-              // Threads/Kontext und Inhalt teilen sich die rechte Seite
+              // Threads/context and content share the right side
               if (narrow) setContentHidden(project.id, true)
               s.setRightOpen(true)
             }}
@@ -85,7 +85,7 @@ function LockedBanner() {
 const RIGHT_MIN = 340
 const RIGHT_COLLAPSE = 260
 
-/** Breite der Arbeitsfläche (Chat + Panel), neu bei Fenstergröße. */
+/** Width of the workspace (chat + panel), recomputed on window resize. */
 function useAvailableWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [w, setW] = useState(() => window.innerWidth)
   useEffect(() => {
@@ -108,10 +108,10 @@ function RightPanel() {
   const avail = useAvailableWidth(aside)
   const key = s.threadId ? 'thread' : s.rightTab
   const base = s.threadId ? 560 : s.rightTab === 'context' ? 500 : 420
-  // Dem Chat bleiben mindestens 480 px
+  // The chat keeps at least 480 px
   const max = Math.max(RIGHT_MIN, avail - 480)
   const custom = widths[key]
-  // Erweitert: breit, aber dem Chat bleiben mindestens 480 px (Prozent bezieht sich auf die Arbeitsfläche).
+  // Expanded: wide, but the chat keeps at least 480 px (percent refers to the workspace).
   const width = expanded ? `max(${base}px, min(900px, calc(100% - 480px)))` : custom ? Math.min(max, Math.max(RIGHT_MIN, custom)) : base
   const setWidth = (w: number) => {
     if (expanded) setExpanded(false)
@@ -158,7 +158,7 @@ function RightPanel() {
             label={expanded ? t('Shrink') : t('Expand')}
             className="h-7 w-7 text-muted"
             onClick={() => {
-              // Erweitern/Verkleinern ersetzt eine gezogene Breite
+              // Expand/shrink replaces a dragged width
               if (custom) setWidths((prev) => ({ ...prev, [key]: 0 }))
               setExpanded(!expanded)
             }}
@@ -190,7 +190,7 @@ export function ProjectView() {
         </div>
       </main>
     )
-  // Chat ohne Projekt: kein Projekt-Chat, kein Seitenpanel – der Thread füllt die Arbeitsfläche
+  // Chat without a project: no project chat, no side panel – the thread fills the workspace
   if (isLooseChat(s, project.id))
     return (
       <ProjectDataProvider project={project}>
@@ -212,7 +212,7 @@ export function ProjectView() {
   )
 }
 
-/** Chat ohne Projekt: der Thread füllt die Fläche; offene Inhalte rechts daneben wie im Projekt. */
+/** Chat without a project: the thread fills the area; open content to the right of it like in a project. */
 function InboxWorkspace({ projectId }: { projectId: string }) {
   const s = useStore()
   const content = useContent(projectId)
@@ -223,7 +223,7 @@ function InboxWorkspace({ projectId }: { projectId: string }) {
     <div className="flex min-w-0 flex-1">
       {!chatHidden && (
         <main className={cx('relative flex min-w-0 flex-col', visible ? 'flex-none' : 'flex-1')} style={visible ? { width: Math.max(CHAT_COLUMN_MIN, chatW) } : undefined}>
-          {/* Mit offenem Chat ist dessen Kopfzeile die Fensterleiste (eine Zeile wie bei claude.ai) */}
+          {/* With an open chat its header is the window bar (one row like on claude.ai) */}
           {!s.threadId && <div className="drag h-12 flex-none" />}
           <div className="flex min-h-0 w-full flex-1 flex-col">
             <ErrorBoundary label={t('The chat')}>
@@ -248,8 +248,8 @@ function InboxWorkspace({ projectId }: { projectId: string }) {
 }
 
 /**
- * Projekt-Arbeitsfläche. Ohne offenen Inhalt: Projekt-Chat + Seitenpanel (Threads/Kontext). Mit Inhalt wie bei
- * claude.ai: links das Gespräch schmal (Projekt-Chat, oder der Thread, aus dem der Inhalt kam), rechts das Panel.
+ * Project workspace. Without open content: project chat + side panel (threads/context). With content like on
+ * claude.ai: the conversation narrow on the left (project chat, or the thread the content came from), the panel on the right.
  */
 function ProjectWorkspace({ projectId }: { projectId: string }) {
   const s = useStore()
@@ -288,7 +288,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   )
 }
 
-/** Verweise auf Artefakte im Verlauf öffnen (Karte, Artefakt-Links, genannte Titel). */
+/** Open references to artifacts in the history (card, artifact links, mentioned titles). */
 function ProjectArtifactLinks({ children }: { children: ReactNode }) {
   const { artifacts } = useProjectData()
   return <ArtifactLinkProvider projectArtifacts={artifacts}>{children}</ArtifactLinkProvider>

@@ -7,7 +7,7 @@ const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const TOOL = { name: 'screenshot', description: 'Returns a test image (PNG)', inputSchema: { type: 'object', properties: {} } }
 
 function handle(msg) {
-  if (msg.id === undefined) return // Benachrichtigung
+  if (msg.id === undefined) return // Notification
   switch (msg.method) {
     case 'initialize':
       return send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: msg.params?.protocolVersion ?? '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'test-screenshot', version: '1.0.0' } } })

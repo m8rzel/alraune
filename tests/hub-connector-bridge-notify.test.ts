@@ -1,5 +1,5 @@
-// Connector-Brücke: Benachrichtigungen des Servers kommen bei der Harness an – Fortschritt in der Antwort (SSE),
-// geänderte Werkzeugliste über den Rückkanal (GET). Echte Gegenstelle: stdio-Server mit dem MCP-SDK.
+// Connector bridge: server notifications reach the harness – progress in the response (SSE),
+// changed tool list via the back channel (GET). Real counterpart: stdio server with the MCP SDK.
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -75,8 +75,8 @@ async function connect(): Promise<{ c: Client; t: StreamableHTTPClientTransport 
   return { c, t }
 }
 
-describe('Connector-Brücke: Benachrichtigungen', () => {
-  it('Fortschritt kommt während des Aufrufs an, danach die Antwort', async () => {
+describe('Connector bridge: notifications', () => {
+  it('progress arrives during the call, then the response', async () => {
     const { c, t } = await connect()
     const seen: string[] = []
     const r = await c.callTool({ name: 'langsam', arguments: {} }, undefined, { onprogress: (p) => seen.push(`${p.progress}/${p.total} ${p.message}`) })
@@ -86,7 +86,7 @@ describe('Connector-Brücke: Benachrichtigungen', () => {
     await c.close()
   })
 
-  it('zwei gleichzeitige Aufrufe bekommen nur ihren eigenen Fortschritt', async () => {
+  it('two simultaneous calls only get their own progress', async () => {
     const { c, t } = await connect()
     const a: number[] = []
     const b: number[] = []
@@ -100,7 +100,7 @@ describe('Connector-Brücke: Benachrichtigungen', () => {
     await c.close()
   })
 
-  it('geänderte Werkzeugliste kommt über den Rückkanal (GET) an', async () => {
+  it('changed tool list arrives via the back channel (GET)', async () => {
     const { c, t } = await connect()
     let changed = 0
     c.setNotificationHandler(ToolListChangedNotificationSchema, () => {
@@ -114,7 +114,7 @@ describe('Connector-Brücke: Benachrichtigungen', () => {
     await c.close()
   })
 
-  it('ohne Rückkanal: aufbewahrt und beim Öffnen nachgeliefert; fremde Sitzung → 404', async () => {
+  it('without back channel: kept and delivered on opening; foreign session → 404', async () => {
     const p = proxy()
     const headers = { Authorization: `Bearer ${p.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
     const init = await fetch(p.url, {
@@ -126,10 +126,10 @@ describe('Connector-Brücke: Benachrichtigungen', () => {
     expect(sid).toBeTruthy()
     const h2 = { ...headers, 'mcp-session-id': sid, 'mcp-protocol-version': '2025-06-18' }
     await fetch(p.url, { method: 'POST', headers: h2, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })
-    // Aufruf ohne SSE-Annahme: Antwort als JSON
+    // Call without SSE acceptance: response as JSON
     const call = await fetch(p.url, { method: 'POST', headers: { ...h2, accept: 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'wachsen', arguments: { n: 'b' } } }) })
     expect(call.headers.get('content-type')).toContain('application/json')
-    // Rückkanal danach öffnen: die aufbewahrte list_changed kommt sofort
+    // Open the back channel afterwards: the kept list_changed arrives immediately
     const ac = new AbortController()
     const get = await fetch(p.url, { method: 'GET', headers: { Authorization: headers.Authorization, accept: 'text/event-stream', 'mcp-session-id': sid }, signal: ac.signal })
     expect(get.status).toBe(200)

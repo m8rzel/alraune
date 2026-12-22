@@ -17,8 +17,8 @@ function Slide({ board, src, w, h, pad = 0 }: { board: DesignBoard; src: string;
 }
 
 /**
- * Folien: eine nach der anderen, unten die Miniaturleiste, Präsentieren im Vollbild (Pfeiltasten, Leertaste, Esc).
- * Reihenfolge = Reihenfolge der Seitenliste.
+ * Slides: one after another, thumbnail strip at the bottom, presenting in full screen (arrow keys, space bar, Esc).
+ * Order = order of the page list.
  */
 export function DesignSlides({
   boards,
@@ -46,7 +46,7 @@ export function DesignSlides({
     const n = boards[Math.min(boards.length - 1, Math.max(0, idx + d))]
     if (n) onCurrent(n.id)
   }
-  // Pfeiltasten wirken, solange die Folien zu sehen sind – nicht erst nach einem Klick in die Fläche
+  // Arrow keys work as long as the slides are visible – not only after a click into the area
   useEffect(() => {
     if (presenting) return
     const onKey = (e: KeyboardEvent) => {
@@ -74,8 +74,8 @@ export function DesignSlides({
       className="flex min-w-0 flex-1 flex-col outline-none"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return // Knöpfe, Miniaturen und Präsentation behandeln ihre Tasten selbst
-        if (e.key === 'Enter' && !e.metaKey) onOpen(board.id) // ⌘↩ spielt ab (DesignViewer); Pfeiltasten: siehe oben, fensterweit
+        if (e.target !== e.currentTarget) return // Buttons, thumbnails and presentation handle their keys themselves
+        if (e.key === 'Enter' && !e.metaKey) onOpen(board.id) // ⌘↩ plays (DesignViewer); arrow keys: see above, window-wide
       }}
     >
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">

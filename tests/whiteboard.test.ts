@@ -1,4 +1,4 @@
-// Whiteboard: Anlegen mit automatischer Anordnung, Bereiche mit Inhalt, Verbinder, Ändern/Entfernen, Suche, Vorschau.
+// Whiteboard: creation with automatic layout, sections with content, connectors, change/remove, search, preview.
 import { describe, expect, it } from 'vitest'
 import type { DesignNote } from '../src/shared/api/hub'
 import { applyWhiteboardOps, whiteboardReadText, WhiteboardError } from '../src/shared/whiteboard-ops'
@@ -11,7 +11,7 @@ const overlap = (a: DesignNote, b: DesignNote) => {
 }
 
 describe('Whiteboard', () => {
-  it('legt Bereiche mit Notizen ohne Koordinaten an: Notizen liegen im Bereich, nichts überlappt', () => {
+  it('creates sections with notes without coordinates: notes lie in the section, nothing overlaps', () => {
     const { notes, added } = applyWhiteboardOps([], {
       add: [
         { id: 'wege', kind: 'frame', text: 'Wege', color: 'blue' },
@@ -35,7 +35,7 @@ describe('Whiteboard', () => {
     expect(wege.color).toBe('blue')
   })
 
-  it('Verbinder verbinden Elemente; Baum-Anordnung setzt Kinder unter die Wurzel', () => {
+  it('connectors connect elements; tree layout puts children under the root', () => {
     const { notes } = applyWhiteboardOps([], {
       layout: 'tree',
       add: [
@@ -53,14 +53,14 @@ describe('Whiteboard', () => {
     expect(notes.filter((n) => n.kind === 'connector')).toHaveLength(2)
   })
 
-  it('lehnt Verbinder ins Leere, falsche Farben und doppelte IDs ab', () => {
+  it('rejects connectors into nothing, wrong colors and duplicate IDs', () => {
     expect(() => applyWhiteboardOps([], { add: [{ kind: 'connector', from: 'x', to: 'y' }] })).toThrow(WhiteboardError)
     expect(() => applyWhiteboardOps([], { add: [{ kind: 'note', text: 'a', color: 'cyan' as never }] })).toThrow(/color/)
     const { notes } = applyWhiteboardOps([], { add: [{ id: 'a', kind: 'note', text: 'a' }] })
     expect(() => applyWhiteboardOps(notes, { add: [{ id: 'a', kind: 'note', text: 'b' }] })).toThrow(/already taken/)
   })
 
-  it('Entfernen nimmt Verbinder mit; Verschieben eines Bereichs nimmt den Inhalt mit', () => {
+  it('removing takes connectors along; moving a section takes the content along', () => {
     const start = applyWhiteboardOps([], {
       add: [
         { id: 'f', kind: 'frame', text: 'F' },
@@ -78,7 +78,7 @@ describe('Whiteboard', () => {
     expect(removed.some((n) => n.id === 'c')).toBe(false)
   })
 
-  it('Anordnen, Suche, Lesen und statische Vorschau', () => {
+  it('arrange, search, read and static preview', () => {
     const { notes } = applyWhiteboardOps([], { add: [1, 2, 3, 4].map((i) => ({ id: `n${i}`, kind: 'note' as const, text: `Punkt ${i}` })) })
     const row = applyWhiteboardOps(notes, { arrange: { ids: ['n1', 'n2', 'n3', 'n4'], layout: 'row' } }).notes
     expect(new Set(row.map((n) => n.y)).size).toBe(1)
@@ -91,7 +91,7 @@ describe('Whiteboard', () => {
     expect(html).toContain('Punkt 4')
   })
 
-  it('Linie eines Verbinders beginnt und endet am Rand', () => {
+  it('a connector\'s line starts and ends at the edge', () => {
     const l = connectorLine({ x: 0, y: 0, w: 100, h: 100 }, { x: 300, y: 0, w: 100, h: 100 })
     expect(l).toMatchObject({ x1: 100, y1: 50, x2: 300, y2: 50 })
     const grid = layoutItems([{ id: 'a', w: 100, h: 50 }, { id: 'b', w: 100, h: 80 }, { id: 'c', w: 100, h: 50 }], 'grid', { x: 0, y: 0 }, [], 2)

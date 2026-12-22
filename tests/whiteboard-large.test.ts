@@ -1,5 +1,5 @@
-// Große Whiteboards: Einlesen und Speichern verlieren nie Elemente (keine Obergrenze mehr), die Ausgabe an die Harness
-// wird gekürzt mit Hinweis, und die Leinwand zeichnet nur, was im Ausschnitt liegt (reine Funktion cullNotes).
+// Large whiteboards: reading and saving never lose elements (no upper limit anymore), the output to the harness
+// is shortened with a hint, and the canvas only draws what lies in the viewport (pure function cullNotes).
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -19,7 +19,7 @@ beforeAll(() => {
   setDispatcherForTests({ sendToThread: async () => undefined, sendChat: async () => undefined, startThread: async () => { throw new Error('nicht erwartet') } })
 })
 
-/** Raster aus count Notizen (je 50 pro Zeile) plus Verbinder zwischen Nachbarn */
+/** Grid of count notes (50 per row) plus connectors between neighbors */
 function grid(count: number, connectors = 0): DesignNote[] {
   const out: DesignNote[] = []
   for (let i = 0; i < count; i++) out.push({ id: `n-${i}`, group: null, kind: 'note', text: `Notiz ${i}`, x: (i % 50) * 300, y: Math.floor(i / 50) * 200, width: 240, height: 140 })
@@ -27,15 +27,15 @@ function grid(count: number, connectors = 0): DesignNote[] {
   return out
 }
 
-describe('Große Whiteboards', () => {
-  it('legt 5000 Elemente an, liest sie ohne Fehler und speichert sie ohne Verlust erneut', () => {
+describe('large whiteboards', () => {
+  it('creates 5000 elements, reads them without errors and saves them again without loss', () => {
     const notes = grid(4900, 100)
     const art = createDesignForTool({ projectId, threadId: null }, { title: 'Riesig', boards: [], mode: 'whiteboard', notes })
     const v1 = readDesign(art.id)
     expect(v1.manifest.notes).toHaveLength(5000)
     expect(v1.manifest.notes).toEqual(notes)
 
-    // Rundlauf: geändert speichern, neu laden – alle Elemente bleiben, die Änderung ist drin
+    // Round trip: save changed, reload – all elements stay, the change is in it
     const changed = v1.manifest.notes!.map((n) => (n.id === 'n-4899' ? { ...n, text: 'Zuletzt' } : n))
     changeDesign(art.id, { notes: changed }, 'Text geändert')
     const v2 = readDesign(art.id)
@@ -44,7 +44,7 @@ describe('Große Whiteboards', () => {
     expect(v2.manifest.notes).toEqual(changed)
   })
 
-  it('öffnet auch eine von Hand geschriebene design.json mit 20 000 Elementen', () => {
+  it('also opens a hand-written design.json with 20 000 elements', () => {
     const art = createDesignForTool({ projectId, threadId: null }, { title: 'Von Hand', boards: [], mode: 'whiteboard', notes: [] })
     const file = join(getCtx().dataDir, 'artifacts', dirname(art.path), 'design.json')
     const j = JSON.parse(readFileSync(file, 'utf8'))
@@ -53,7 +53,7 @@ describe('Große Whiteboards', () => {
     expect(readDesign(art.id).manifest.notes).toHaveLength(20_000)
   })
 
-  it('kürzt die Liste für die Harness mit Hinweis, statt Elemente zu verschweigen', () => {
+  it('shortens the list for the harness with a hint instead of concealing elements', () => {
     const text = whiteboardReadText('Riesig', 'a1', 1, grid(3000))
     expect(text).toContain('n-0 · Note')
     expect(text).not.toContain('n-2999 ·')
@@ -62,43 +62,43 @@ describe('Große Whiteboards', () => {
   })
 })
 
-describe('cullNotes (nur Sichtbares zeichnen)', () => {
+describe('cullNotes (draw only what is visible)', () => {
   const notes = grid(5000, 49)
   const view = { x: 0, y: 0, w: 1200, h: 800 }
 
-  it('liefert nur Elemente im Ausschnitt plus Rand', () => {
+  it('returns only elements in the viewport plus margin', () => {
     const ids = cullNotes(notes, view, { margin: 0 })
-    // Spalten 0–3 (x < 1200), Zeilen 0–3 (y < 800): 16 Notizen, dazu Verbinder zwischen ihnen und zum Nachbarn
+    // Columns 0–3 (x < 1200), rows 0–3 (y < 800): 16 notes, plus connectors between them and to the neighbor
     const n = [...ids].filter((id) => id.startsWith('n-'))
     expect(n.sort()).toEqual(['n-0', 'n-1', 'n-2', 'n-3', 'n-50', 'n-51', 'n-52', 'n-53', 'n-100', 'n-101', 'n-102', 'n-103', 'n-150', 'n-151', 'n-152', 'n-153'].sort())
-    expect(ids.has('v-0')).toBe(true) // n-0 → n-1, beide sichtbar
-    expect(ids.has('v-3')).toBe(true) // n-3 → n-4: Hülle berührt den Ausschnitt
+    expect(ids.has('v-0')).toBe(true) // n-0 → n-1, both visible
+    expect(ids.has('v-3')).toBe(true) // n-3 → n-4: hull touches the viewport
     expect(ids.has('v-20')).toBe(false)
-    expect(cullNotes(notes, view).size).toBeGreaterThan(ids.size) // Standardrand: halber Ausschnitt je Seite
+    expect(cullNotes(notes, view).size).toBeGreaterThan(ids.size) // default margin: half a viewport per side
   })
 
-  it('zeichnet gewählte bzw. gezogene Elemente und ihre Verbinder immer', () => {
+  it('always draws selected or dragged elements and their connectors', () => {
     const ids = cullNotes(notes, view, { margin: 0, keep: new Set(['n-4999', 'n-30']) })
     expect(ids.has('n-4999')).toBe(true)
-    expect(ids.has('v-30')).toBe(true) // Verbinder am gewählten Element
+    expect(ids.has('v-30')).toBe(true) // connector on the selected element
     expect(ids.has('v-29')).toBe(true)
   })
 
-  it('folgt dem laufenden Ziehen über rectOf', () => {
+  it('follows the running drag via rectOf', () => {
     const moved = cullNotes(notes, view, { margin: 0, rectOf: (n) => (n.id === 'n-4000' ? { x: 10, y: 10, w: 240, h: 140 } : n.kind === 'connector' ? null : { x: n.x, y: n.y, w: n.width, h: n.height ?? 140 }) })
     expect(moved.has('n-4000')).toBe(true)
   })
 
-  it('schätzt wachsende Notizzettel großzügig, damit langer Text nicht abgeschnitten verschwindet', () => {
+  it('estimates growing sticky notes generously, so that long text does not disappear cut off', () => {
     const long: DesignNote = { id: 'l', group: null, kind: 'note', text: 'x'.repeat(2000), x: 0, y: -3000, width: 240 }
     expect(drawBounds(long)!.h).toBeGreaterThan(1000)
     expect(cullNotes([long], { x: 0, y: -500, w: 400, h: 400 }, { margin: 0 }).has('l')).toBe(true)
   })
 
-  it('bleibt bei 5000 Elementen schnell', () => {
+  it('stays fast with 5000 elements', () => {
     const t = performance.now()
     for (let i = 0; i < 20; i++) cullNotes(notes, { ...view, x: i * 100 })
-    // großzügig, damit ein ausgelasteter Rechner nicht wackelt; gemessen sind es wenige Millisekunden
+    // generous, so that a busy computer does not wobble; measured it is a few milliseconds
     expect((performance.now() - t) / 20).toBeLessThan(100)
   })
 })

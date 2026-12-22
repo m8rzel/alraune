@@ -1,4 +1,4 @@
-// Herunterladen: eigenständige HTML-Datei, ZIP mit allem, Projektordner – ohne interne Kennungen, Pfade oder Alraune-Verweise
+// Download: standalone HTML file, ZIP with everything, project folder – without internal IDs, paths or Alraune references
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -22,8 +22,8 @@ beforeAll(() => {
 
 const unzipList = (file: string) => execFileSync('unzip', ['-Z1', file], { encoding: 'utf8' }).trim().split('\n').sort()
 
-describe('Herunterladen', () => {
-  it('Formate je Art', () => {
+describe('Download', () => {
+  it('formats per kind', () => {
     expect(downloadOptions('html', true).map((o) => o.format)).toEqual(['html', 'zip', 'pdf', 'png', 'png2x'])
     expect(downloadOptions('html', false).map((o) => o.format)).toContain('png2x')
     expect(downloadOptions('markdown', false).map((o) => o.format)).toContain('md')
@@ -31,7 +31,7 @@ describe('Herunterladen', () => {
     expect(downloadOptions('image', false).map((o) => o.format)).toEqual(['original'])
   })
 
-  it('Eingebettet wird nur, was im Versionsordner liegt; Alraune-Verweise fallen weg', () => {
+  it('only what lies in the version folder is embedded; Alraune references are dropped', () => {
     const d = mkdtempSync(join(tmpdir(), 'inline-'))
     writeFileSync(join(d, 'style.css'), 'body{background:url(bg.png)}')
     writeFileSync(join(d, 'bg.png'), Buffer.from([1, 2, 3]))
@@ -39,11 +39,11 @@ describe('Herunterladen', () => {
     const out = inlineHtml(page('X') + '<img src="../geheim.png"><a href="leitstand-artifact://art_x/@v1/">x</a>', d, d)
     expect(out).toContain('<style>body{background:url("data:image/png;base64,')
     expect(out).toContain('src="data:image/png;base64,BAUG"')
-    expect(out).toContain('src="../geheim.png"') // außerhalb: unverändert, nicht gelesen
+    expect(out).toContain('src="../geheim.png"') // outside: unchanged, not read
     expect(out).not.toContain('leitstand-artifact://')
   })
 
-  it('Design: eine HTML-Datei mit allen Boards, ZIP mit index.html und README, ohne Kennungen', async () => {
+  it('design: one HTML file with all boards, ZIP with index.html and README, without IDs', async () => {
     const a = createDesignForTool({ projectId, threadId: null }, { title: 'Shop', boards: [{ name: 'Start', html: '<h1>START</h1>' }, { name: 'Kasse', html: '<h1>KASSE</h1>' }] })
     const html = selfContainedHtml(a.id)
     expect(html).toContain('START')
@@ -63,7 +63,7 @@ describe('Herunterladen', () => {
     expect(readme).toContain('Pfeiltasten')
   })
 
-  it('HTML-Seite mit Dateien daneben: eingebettet; Projektordner bekommt Exporte/ ohne zu überschreiben', async () => {
+  it('HTML page with files next to it: embedded; project folder gets Exporte/ without overwriting', async () => {
     const a = publishArtifact({ projectId, threadId: null }, { title: 'Bericht', html: page('BERICHT') })
     const dir = join(getCtx().dataDir, 'artifacts', dirname(a.path))
     writeFileSync(join(dir, 'style.css'), 'h1{color:red}')
@@ -79,7 +79,7 @@ describe('Herunterladen', () => {
     expect(existsSync(join(folder, 'Exporte', 'Bericht.zip'))).toBe(true)
   })
 
-  it('Lange Markdown-Texte ungekürzt; Editor-Markierungen und Verknüpfungen nach außen bleiben draußen', async () => {
+  it('long Markdown texts unshortened; editor markers and outbound links stay out', async () => {
     const long = Array.from({ length: 200 }, (_, i) => `Zeile ${i + 1}`).join('\n\n')
     const a = publishArtifact({ projectId, threadId: null }, { title: 'Lang', markdown: `# Lang\n\n${long}` })
     expect(selfContainedHtml(a.id)).toContain('Zeile 200')
@@ -93,7 +93,7 @@ describe('Herunterladen', () => {
     expect(inlineHtml('<img src="innen.png">', d, d)).toBe('<img src="innen.png">')
   })
 
-  it('Markdown: Quelle und gesetzte Seite; fremde Projekte und falsche Formate werden abgelehnt', async () => {
+  it('Markdown: source and typeset page; foreign projects and wrong formats are rejected', async () => {
     const a = publishArtifact({ projectId, threadId: null }, { title: 'Notiz', markdown: '# Titel\n\nText' })
     const md = join(folder, 'n.md')
     await writeDownload(a.id, 'md', md)
@@ -104,7 +104,7 @@ describe('Herunterladen', () => {
     await expect(exportArtifactForTool(other, a.id)).rejects.toThrow(/does not exist in this project/)
   })
 
-  it('Ganzes Projekt als ZIP: je Artefakt ein Ordner, gleiche Titel getrennt, README mit Übersicht', () => {
+  it('whole project as ZIP: one folder per artifact, equal titles separated, README with overview', () => {
     const pid = getRepo().createProject({ name: 'Website', path: folder }).id
     publishArtifact({ projectId: pid, threadId: null }, { title: 'Notiz', markdown: '# A' })
     publishArtifact({ projectId: pid, threadId: null }, { title: 'Notiz', markdown: '# B' })
@@ -122,7 +122,7 @@ describe('Herunterladen', () => {
     expect(readme).toContain('Shop/ – Shop (v1)')
     expect(readme).not.toContain(d.id)
     expect(() => projectZip(getRepo().createProject({ name: 'Leer', path: folder }).id)).toThrow(/noch keine Artefakte/)
-    // Fehlende Dateien eines Artefakts: das ZIP entsteht trotzdem, die README nennt es
+    // Missing files of an artifact: the ZIP is still created, the README mentions it
     const kaputt = publishArtifact({ projectId: pid, threadId: null }, { title: 'Weg', markdown: '# W' })
     rmSync(join(getCtx().dataDir, 'artifacts', getVersionPath(kaputt.id, 1)), { force: true })
     writeFileSync(zip, projectZip(pid).data)

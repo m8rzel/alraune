@@ -1,5 +1,5 @@
-// App-Updates in der Oberfläche: Hinweis unten links in der Sidebar und Zeile in Einstellungen → Allgemein.
-// Prüfen, Laden und Einspielen macht der Hauptprozess (src/main/updater.ts).
+// App updates in the UI: notice at the bottom left of the sidebar and a row in Settings → General.
+// Checking, downloading and installing is done by the main process (src/main/updater.ts).
 import { Download, RefreshCw } from 'lucide-react'
 import { localeTag, t } from '@shared/i18n'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -12,7 +12,7 @@ export function useUpdateState(): UpdateState | null {
   return useApi('update.state', [], (e) => e.type === 'update.changed').data ?? null
 }
 
-/** Sidebar unten links: nur sichtbar, solange ein Update lädt oder zum Neustart bereitliegt */
+/** Sidebar bottom left: only visible while an update is downloading or ready for restart */
 export function UpdateNotice() {
   const u = useUpdateState()
   if (!u || (u.status !== 'downloading' && u.status !== 'ready')) return null
@@ -35,7 +35,7 @@ export function UpdateNotice() {
   )
 }
 
-/** Ergebnis eines Klicks auf „Nach Updates suchen“ als Toast (Sidebar-Menü, dort ist die Einstellungszeile evtl. nicht sichtbar) */
+/** Result of a click on "Check for updates" as a toast (sidebar menu, where the settings row may not be visible) */
 export function toastUpdateResult(u: UpdateState): void {
   if (u.status === 'none') toast.success(t('{product} {version} is up to date', { product: PRODUCT_NAME, version: u.current }))
   else if (u.status === 'downloading') toast.info(t('Version {version} is downloading …', { version: u.version }))
@@ -47,7 +47,7 @@ export function toastUpdateResult(u: UpdateState): void {
 
 const when = (iso?: string): string => (iso ? new Date(iso).toLocaleString(localeTag(), { dateStyle: 'short', timeStyle: 'short' }) : '')
 
-/** Inhalt der Einstellungszeile „Software-Update“ */
+/** Content of the settings row "Software update" */
 export function UpdateSettings() {
   const u = useUpdateState()
   if (!u) return <span className="text-[14px] text-muted">…</span>

@@ -1,23 +1,23 @@
-// Live-Artefakte (Stufe 1): Verträge zwischen Seite (Laufzeit-Skript), Oberfläche und Hauptprozess.
-// Eine Artefakt-Version mit Manifest (alraune.json neben der Hauptdatei) darf über die Brücke lesende Werkzeuge der
-// Connectors des Nutzers aufrufen – nie direkt ins Netz (CSP connect-src 'none'), immer über den Vermittler.
+// Live artifacts (stage 1): contracts between page (runtime script), UI and main process.
+// An artifact version with a manifest (alraune.json next to the main file) may call read-only tools of the
+// user's connectors via the bridge – never directly into the network (CSP connect-src 'none'), always via the broker.
 import type { LiveWriteSetting } from '../live-write'
 
-/** Dateiname des Manifests im Versionsordner. */
+/** File name of the manifest in the version folder. */
 export const RUNTIME_MANIFEST_FILE = 'alraune.json'
 
 export interface RuntimeMcpServer {
-  /** Name des Connectors, wie er in Alraune heißt (z. B. „linear“). */
+  /** Name of the connector as it is called in Alraune (e.g. "linear"). */
   server: string
-  /** Ersatz, falls kein Connector so heißt: Host der Connector-Adresse, exakt oder mit führendem „*.“ (z. B. „*.atlassian.net“). */
+  /** Fallback if no connector has that name: host of the connector address, exact or with a leading "*." (e.g. "*.atlassian.net"). */
   match?: string
-  /** Werkzeuge, die die Seite aufrufen will (nur lesende werden in Stufe 1 ausgeführt). */
+  /** Tools the page wants to call (only read-only ones are executed in stage 1). */
   tools: string[]
-  /** Schreibende Werkzeuge (Stufe 1: angekündigt, aber gesperrt). */
+  /** Writing tools (stage 1: announced, but blocked). */
   write?: string[]
 }
 
-/** Stufe für Regeln im Speicher: view < interact < admin; owner = nur wer den Datensatz angelegt hat (oder Admins). */
+/** Level for rules in the storage: view < interact < admin; owner = only whoever created the record (or admins). */
 export type StoreLevel = 'view' | 'interact' | 'admin' | 'owner'
 export interface StoreRule {
   read: StoreLevel
@@ -28,64 +28,64 @@ export interface RuntimeManifest {
   runtime: 1
   capabilities: {
     mcp?: { servers: RuntimeMcpServer[] }
-    /** Gemeinsamer Speicher der Seite; Regeln je Sammlungspfad (IDs als *), z. B. { "aufgaben": {read:'view', write:'interact'} } */
+    /** Shared storage of the page; rules per collection path (IDs as *), e.g. { "tasks": {read:'view', write:'interact'} } */
     store?: { rules?: Record<string, StoreRule> }
-    /** Dateien speichern (immer mit Speichern-Dialog) */
+    /** Save files (always with a save dialog) */
     downloads?: Record<string, never>
-    /** Wer die Seite gerade offen hat: Anwesenheit und kurze Ereignisse, nichts wird gespeichert (Stufe 4) */
+    /** Who currently has the page open: presence and short events, nothing is stored (stage 4) */
     room?: { topics?: Record<string, RoomLevel> }
-    /** Kurze, gedächtnislose Antworten über die Harness des Betrachters, ohne Werkzeuge (Stufe 4) */
+    /** Short, memoryless answers via the viewer's harness, without tools (stage 4) */
     ask?: Record<string, never>
-    /** Netzzugang über den Vermittler: nur diese https-Adressen (Stufe 5) */
+    /** Network access via the broker: only these https addresses (stage 5) */
     fetch?: { allow: RuntimeFetchEntry[] }
   }
 }
 
-/** Erlaubte Adresse: https://host/pfadpräfix; methods Standard ['GET']; secrets = Platzhalter {{secret:NAME}}, die hier eingesetzt werden dürfen */
+/** Allowed address: https://host/pathprefix; methods default ['GET']; secrets = placeholders {{secret:NAME}} that may be inserted here */
 export interface RuntimeFetchEntry {
   url: string
   methods?: ('GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE')[]
   secrets?: string[]
 }
 
-/** Geheimnis im Tresor des Betrachters (der Wert verlässt den Hauptprozess nie) */
+/** Secret in the viewer's vault (the value never leaves the main process) */
 export interface RuntimeSecretView {
   name: string
-  /** Hosts, an die der Wert gehen darf */
+  /** Hosts the value may go to */
   hosts: string[]
   updatedAt: string
 }
 
-/** Wer ein Ereignis-Thema senden darf: interact = wer die Seite bearbeiten darf (Standard), admin = Besitzer/Admins */
+/** Who may send an event topic: interact = whoever may edit the page (default), admin = owners/admins */
 export type RoomLevel = 'interact' | 'admin'
 
-/** Raum-Teilnehmer, wie die Seite ihn sieht */
+/** Room participant as the page sees them */
 export interface RoomPeer {
-  /** stabil für diese Sitzung der Seite */
+  /** stable for this session of the page */
   id: string
-  /** Konto (user.id()) oder „local“ */
+  /** Account (user.id()) or "local" */
   user: string
   you: boolean
   state: Record<string, unknown>
 }
 
-/** Ereignisse vom Hauptprozess an eine Seite (über die Oberfläche) */
+/** Events from the main process to a page (via the UI) */
 export type RuntimePush =
   | { topic: 'room.event'; room: string; event: string; data: unknown; from: { id: string; user: string } }
   | { topic: 'room.peers'; room: string; peers: RoomPeer[] }
   | { topic: 'ask.text'; askId: string; text: string; delta: string }
 
-/** Datensatz im Speicher (so liegt er auch im Yjs-Dokument). */
+/** Record in the storage (this is also how it lies in the Yjs document). */
 export interface StoreRecord {
   data: Record<string, unknown>
-  /** Wer ihn angelegt hat (user.id()) */
+  /** Who created it (user.id()) */
   owner: string
-  /** Wer zuletzt geändert hat */
+  /** Who changed it last */
   by: string
   at: string
-  /** Grabstein: gelöscht (bleibt stehen, damit Löschen signiert und nachvollziehbar ist; zählt zu den Grenzen) */
+  /** Tombstone: deleted (stays in place so that deletion is signed and traceable; counts towards the limits) */
   deleted?: true
-  /** Signatur von „by“ in geteilten Bereichen (sync/store-sig.ts) */
+  /** Signature of "by" in shared spaces (sync/store-sig.ts) */
   sig?: string
 }
 
@@ -95,7 +95,7 @@ export interface StoreQuery {
   limit: number
 }
 
-/** Ergebnis für die Seite */
+/** Result for the page */
 export interface StoreDoc {
   id: string
   path: string
@@ -104,7 +104,7 @@ export interface StoreDoc {
   updatedAt: string
 }
 
-/** Fehlercodes, die die Seite als error.code sieht. */
+/** Error codes the page sees as error.code. */
 export type RuntimeErrorCode =
   | 'no_manifest'
   | 'invalid_request'
@@ -120,21 +120,21 @@ export type RuntimeErrorCode =
   | 'tool_error'
   | 'unavailable'
   | 'forbidden'
-  /** schreibendes Werkzeug: die Oberfläche fragt mit Vorschau der Eingabe und ruft dann erneut auf */
+  /** writing tool: the UI asks with a preview of the input and then calls again */
   | 'confirm_required'
-  /** Fähigkeit hier nicht verfügbar (keine passende Harness, Org-Richtlinie, Gast) – die Seite blendet die Funktion aus */
+  /** Capability not available here (no suitable harness, org policy, guest) – the page hides the function */
   | 'not_granted'
   | 'cancelled'
-  /** sample.json: die Antwort war kein gültiges JSON */
+  /** sample.json: the answer was not valid JSON */
   | 'invalid_json'
-  /** fetch: Geheimnis fehlt im Tresor oder ist für diesen Host nicht freigegeben */
+  /** fetch: secret missing from the vault or not allowed for this host */
   | 'secret_missing'
 
 export type RuntimeRequest =
   | { op: 'listTools'; server?: string }
   /**
-   * cache: 'fresh' = immer neu holen; 'only' = nur den gespeicherten Stand (für den ersten Anblick von watchTool);
-   * 'watch' = wie fresh, aus watchTool – der Aufruf wird (verschlüsselt) gemerkt, damit geplantes Auffrischen ihn wiederholen kann.
+   * cache: 'fresh' = always fetch anew; 'only' = only the stored state (for the first view of watchTool);
+   * 'watch' = like fresh, from watchTool – the call is remembered (encrypted) so that scheduled refreshing can repeat it.
    */
   | { op: 'callTool'; server: string; tool: string; input?: Record<string, unknown>; cache?: 'fresh' | 'only' | 'watch' }
   | { op: 'store.get'; path: string }
@@ -142,18 +142,18 @@ export type RuntimeRequest =
   | { op: 'store.set'; path: string; data: Record<string, unknown>; merge?: boolean }
   | { op: 'store.add'; collection: string; data: Record<string, unknown> }
   | { op: 'store.delete'; path: string }
-  /** data: Text oder Bytes; höchstens 25 MB */
+  /** data: text or bytes; at most 25 MB */
   | { op: 'download'; filename: string; data: string | Uint8Array; mimeType?: string }
-  /** Raum betreten (name '' = Raum der Seite); instance = diese Seiten-Instanz (die Oberfläche setzt sie) */
+  /** Enter a room (name '' = the page's room); instance = this page instance (the UI sets it) */
   | { op: 'room.join'; instance: string; room: string }
   | { op: 'room.leave'; instance: string; room: string }
   | { op: 'room.emit'; instance: string; room: string; event: string; data: unknown }
   | { op: 'room.presence'; instance: string; room: string; state: Record<string, unknown> }
-  /** Kurze Antwort; askId vergibt die Seite (für Abbruch und Zwischenstände) */
+  /** Short answer; askId is assigned by the page (for cancelling and intermediate states) */
   | { op: 'ask'; instance: string; askId: string; messages: AskMessage[]; system?: string }
   | { op: 'ask.cancel'; instance: string; askId: string }
   | { op: 'ask.limits' }
-  /** Netz: Adresse aus der Liste; Platzhalter {{secret:NAME}} nur in Headern und Körper (nie in der Adresse) setzt der Vermittler ein */
+  /** Network: address from the list; placeholders {{secret:NAME}} are inserted by the broker only in headers and body (never in the address) */
   | { op: 'fetch'; url: string; method: string; headers?: Record<string, string>; body?: string }
 
 export interface AskMessage {
@@ -174,9 +174,9 @@ export type RuntimeReply =
       code: RuntimeErrorCode
       message: string
       server?: string
-      /** Connector ist da, aber in diesem Projekt aus */ inactive?: true
-      /** ask: Teilantwort bis zum Abbruch */ text?: string
-      /** confirm_required: was die Oberfläche zur Bestätigung zeigt und zurückgibt (fetch) */ confirm?: Omit<RuntimeWriteDecision, 'always'>
+      /** Connector exists, but is off in this project */ inactive?: true
+      /** ask: partial answer up to the cancellation */ text?: string
+      /** confirm_required: what the UI shows for confirmation and returns (fetch) */ confirm?: Omit<RuntimeWriteDecision, 'always'>
     }
 
 export interface RuntimeServerInfo {
@@ -184,36 +184,36 @@ export interface RuntimeServerInfo {
   match?: string
   tools: string[]
   write: string[]
-  /** Passender Connector im Projekt (Name) oder null = nicht verbunden. */
+  /** Matching connector in the project (name) or null = not connected. */
   connector: string | null
-  /** Beschreibung der Werkzeuge laut letzter Prüfung des Connectors (fehlt: unbekannt). */
+  /** Description of the tools according to the connector's last check (missing: unknown). */
   descriptions: Record<string, string>
 }
 
 export interface RuntimeConsent {
   allow: boolean
-  /** Erlaubte Werkzeuge als „server/werkzeug“. */
+  /** Allowed tools as "server/tool". */
   tools: string[]
-  /** Kurze Antworten über die eigene Harness erlaubt (Fähigkeit ask) */
+  /** Short answers via the own harness allowed (capability ask) */
   ask?: boolean
   at: string
-  /** Herkunft der Fassungen, für die zugestimmt wurde: 'local' (dieses Gerät, Harness, du) oder 'team:<Autor>'. */
+  /** Origin of the versions that were consented to: 'local' (this device, harness, you) or 'team:<author>'. */
   origins?: string[]
-  /** Connector-ID je Server zum Zeitpunkt der Zustimmung – ein anderer Connector verlangt eine neue Zustimmung. */
+  /** Connector ID per server at the time of consent – a different connector requires new consent. */
   connectors?: Record<string, string>
-  /** Wer zugestimmt hat (user.id()); eine andere Person auf diesem Gerät wird selbst gefragt. */
+  /** Who consented (user.id()); another person on this device is asked themselves. */
   account?: string
-  /** Älterer Stand („immer erlauben“ je Werkzeug): wirkt nur noch, wenn Ändern ohne Nachfrage erlaubt ist (autoWrite in RuntimeInfo). */
+  /** Older state ("always allow" per tool): only takes effect if changing without asking is allowed (autoWrite in RuntimeInfo). */
   alwaysWrite?: string[]
-  /** Häkchen „Änderungen dieser Seite ohne Nachfrage erlauben“: erlaubte schreibende Werkzeuge und Methoden laufen ohne Bestätigung je Aufruf – solange Einstellung und Org-Richtlinie es zulassen */
+  /** Checkbox "Allow changes by this page without asking": allowed writing tools and methods run without confirmation per call – as long as the setting and org policy permit it */
   autoWrite?: boolean
-  /** Geplantes Auffrischen (ausdrücklich eingeschaltet): beobachtete lesende Aufrufe alle everyMin Minuten, auch ohne offene Seite */
+  /** Scheduled refreshing (explicitly turned on): watched read calls every everyMin minutes, even without an open page */
   refresh?: { everyMin: number }
-  /** Hosts, die die Seite über fetch erreichen darf (Zustimmung je Host) */
+  /** Hosts the page may reach via fetch (consent per host) */
   hosts?: string[]
 }
 
-/** Entscheidung im Zustimmungsdialog; autoWrite = „Änderungen dieser Seite ohne Nachfrage erlauben“ */
+/** Decision in the consent dialog; autoWrite = "Allow changes by this page without asking" */
 export interface RuntimeConsentDecision {
   allow: boolean
   tools: string[]
@@ -222,12 +222,12 @@ export interface RuntimeConsentDecision {
   autoWrite?: boolean
 }
 
-/** Antwort der Oberfläche auf „Dieser Aufruf ändert Daten“ */
+/** The UI's answer to "This call changes data" */
 export interface RuntimeWriteDecision {
   server: string
   tool: string
   input: Record<string, unknown>
-  /** Änderungen dieser Seite (dieser Fassung des Manifests) künftig ohne Nachfrage – nur, wenn autoWrite erlaubt ist */
+  /** Changes by this page (this version of the manifest) from now on without asking – only if autoWrite is allowed */
   always?: boolean
 }
 
@@ -235,28 +235,28 @@ export interface RuntimeInfo {
   artifactId: string
   version: number
   checksum: string
-  /** Wer diese Version angelegt hat (Harness oder Person), falls bekannt. */
+  /** Who created this version (harness or person), if known. */
   author: string | null
   servers: RuntimeServerInfo[]
-  /** Ändern ohne Nachfrage ist hier erlaubt (eigene Einstellung und ggf. Org-Richtlinie); dann bietet die Zustimmung das Häkchen an */
+  /** Changing without asking is allowed here (own setting and, if applicable, org policy); then the consent offers the checkbox */
   autoWrite: boolean
-  /** Zustimmung zu genau diesem Manifest, dieser Herkunft und diesen Connectors – oder null = (neu) fragen. */
+  /** Consent to exactly this manifest, this origin and these connectors – or null = ask (again). */
   consent: RuntimeConsent | null
-  /** Warum erneut gefragt wird (es gab schon eine Zustimmung): andere Person hat die Seite geändert, anderer Connector. */
+  /** Why it asks again (there was already a consent): another person changed the page, different connector. */
   askAgain: 'author' | 'connector' | 'account' | null
-  /** Fassung kam über den Team-Abgleich von jemand anderem. */
+  /** The version came from someone else via team sync. */
   fromTeam: boolean
-  /** Speicher erklärt (Regeln je Sammlung) */
+  /** Storage declared (rules per collection) */
   store: { rules: Record<string, StoreRule> } | null
   downloads: boolean
   room: { topics: Record<string, RoomLevel> } | null
-  /** ask erklärt; harness = womit geantwortet würde (null: hier keine passende Harness) */
+  /** ask declared; harness = what would answer (null: no suitable harness here) */
   ask: { harness: string | null; reason: string | null } | null
-  /** fetch erklärt: je Host Pfade, Methoden, Geheimnisse; missing = Geheimnisse, die im Tresor für den Host fehlen */
+  /** fetch declared: paths, methods, secrets per host; missing = secrets missing from the vault for the host */
   fetch: { host: string; paths: string[]; methods: string[]; secrets: string[]; missing: string[] }[] | null
-  /** Geplantes Auffrischen: wie viele Aufrufe die Seite beobachtet (watchTool), eingeschaltet in consent.refresh */
+  /** Scheduled refreshing: how many calls the page watches (watchTool), turned on in consent.refresh */
   watched: number
-  /** user.id() in der Seite: Konto im Abgleich, sonst „local“ */
+  /** user.id() in the page: account in sync, otherwise "local" */
   userId: string
 }
 
@@ -270,28 +270,28 @@ export interface RuntimeLogEntry {
 }
 
 export interface RuntimeApi {
-  /** Fähigkeiten einer Version (null: ohne Manifest). */
+  /** Capabilities of a version (null: without a manifest). */
   'hub.runtime.info': (artifactId: string, version: number) => RuntimeInfo | null
-  /** Aufruf der Seite (die Oberfläche ergänzt Artefakt und Version, der Hauptprozess das Projekt). */
+  /** Call from the page (the UI adds artifact and version, the main process the project). */
   'hub.runtime.call': (artifactId: string, version: number, req: RuntimeRequest) => RuntimeReply
-  /** Zustimmung speichern (je Artefakt und Manifest-Prüfsumme). */
+  /** Store consent (per artifact and manifest checksum). */
   'hub.runtime.consent': (artifactId: string, version: number, decision: RuntimeConsentDecision) => RuntimeInfo | null
-  /** Seiten-Instanz geschlossen (Kanal weg): Räume verlassen, laufende Antworten abbrechen */
+  /** Page instance closed (channel gone): leave rooms, cancel running answers */
   'hub.runtime.closeInstance': (instance: string) => void
-  /** Schreibenden Aufruf freigeben (einmal, oder künftig ohne Nachfrage, wenn erlaubt); danach ruft die Oberfläche erneut auf. */
+  /** Approve a writing call (once, or from now on without asking if allowed); then the UI calls again. */
   'hub.runtime.confirmWrite': (artifactId: string, version: number, decision: RuntimeWriteDecision) => void
-  /** Alle Zustimmungen eines Artefakts zurücknehmen und seinen Antwort-Speicher leeren. */
+  /** Revoke all consents of an artifact and empty its answer storage. */
   'hub.runtime.revoke': (artifactId: string) => void
-  /** Letzte Aufrufe (neueste zuerst). */
+  /** Recent calls (newest first). */
   'hub.runtime.log': (artifactId: string) => RuntimeLogEntry[]
-  /** Geplantes Auffrischen ein (everyMin, mindestens 15) oder aus (null); braucht eine Zustimmung mit allow */
+  /** Scheduled refreshing on (everyMin, at least 15) or off (null); requires a consent with allow */
   'hub.runtime.setRefresh': (artifactId: string, version: number, everyMin: number | null) => RuntimeInfo | null
-  /** Einstellungen › Live-Seiten: Änderungen jedes Mal bestätigen (Standard) oder ohne Nachfrage erlauben */
+  /** Settings › Live pages: confirm changes every time (default) or allow them without asking */
   'hub.runtime.writeSetting': () => LiveWriteSetting
   'hub.runtime.setWriteSetting': (v: LiveWriteSetting) => LiveWriteSetting
-  /** Tresor „Geheimnisse für Live-Seiten“: nur Namen und Hosts, nie Werte */
+  /** Vault "Secrets for live pages": only names and hosts, never values */
   'hub.runtime.secrets.list': () => RuntimeSecretView[]
-  /** Anlegen/ändern; value leer = Wert behalten (nur Hosts ändern) */
+  /** Create/change; empty value = keep the value (change only hosts) */
   'hub.runtime.secrets.save': (input: { name: string; value?: string; hosts: string[] }) => RuntimeSecretView[]
   'hub.runtime.secrets.remove': (name: string) => RuntimeSecretView[]
 }

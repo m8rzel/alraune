@@ -1,4 +1,4 @@
-// Daten von einem oder mehreren Macs laden und bei passenden Events neu laden.
+// Load data from one or more Macs and reload on matching events.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Transport } from '@/api/transport'
 import { errorText } from '@/api/transport'
@@ -11,8 +11,8 @@ export interface MacResult<T> {
 }
 
 /**
- * Lädt `load` für jeden der angegebenen Macs (oder alle) und lädt neu, wenn `invalidate` für ein Event dieses Macs
- * true liefert (oder bei reset). `key` ersetzt die Abhängigkeitsliste: ändert er sich, wird neu geladen.
+ * Loads `load` for each of the given Macs (or all) and reloads when `invalidate` returns true for an event of this Mac
+ * (or on reset). `key` replaces the dependency list: if it changes, it reloads.
  */
 export function useMacsData<T>(
   key: string,
@@ -28,7 +28,7 @@ export function useMacsData<T>(
   const loadRef = useRef(load)
   const invRef = useRef(invalidate)
   const targetsRef = useRef(targets)
-  // Neueste Funktionen/Ziele für Callbacks und Abos merken (nach dem Rendern, nicht währenddessen)
+  // Remember the latest functions/targets for callbacks and subscriptions (after rendering, not during it)
   useEffect(() => {
     loadRef.current = load
     invRef.current = invalidate
@@ -54,7 +54,7 @@ export function useMacsData<T>(
     void reload()
   }, [key, targetKey, reload])
 
-  // Events bündeln: mehrere Hinweise kurz hintereinander lösen nur ein Neuladen aus
+  // Batch events: several hints in quick succession trigger only one reload
   useEffect(() => {
     const timers = new Map<string, ReturnType<typeof setTimeout>>()
     const unsub = subscribe((macId, e) => {
@@ -77,14 +77,14 @@ export function useMacsData<T>(
   return { results: list, loading, reload }
 }
 
-/** Ein Mac, ein Ergebnis. */
+/** One Mac, one result. */
 export function useMacData<T>(macId: string | undefined, key: string, load: (t: Transport) => Promise<T>, invalidate: (e: MacEvent) => boolean) {
   const { results, loading, reload } = useMacsData(`${macId}:${key}`, (t) => load(t), invalidate, macId ? [macId] : [])
   const r = results[0]
   return { data: r?.data, error: r?.error ?? null, loading, reload, conn: r?.conn }
 }
 
-/** Live-Events eines Macs direkt abonnieren (z. B. message.delta zum Anhängen). */
+/** Subscribe to a Mac's live events directly (e.g. message.delta for appending). */
 export function useMacEvents(macId: string | undefined, fn: (e: MacEvent) => void) {
   const { subscribe } = useRemote()
   const ref = useRef(fn)

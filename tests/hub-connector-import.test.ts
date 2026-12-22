@@ -1,5 +1,5 @@
-// Import von MCP-Servern aus den CLI-Konfigurationen (künstliches Home, nur lesend):
-// Quellen, Maskierung, Verweise auf Umgebungsvariablen, Dubletten, geheime Argumente, Werte nur verschlüsselt.
+// Import of MCP servers from the CLI configurations (artificial home, read-only):
+// sources, masking, references to environment variables, duplicates, secret arguments, values only encrypted.
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -76,12 +76,12 @@ enabled = false
   ctx = { home, projectPaths: [proj], env: { LINEAR_TOKEN: 'lin-geheim-2', GH_TOKEN: 'gh-geheim-3', PASS_ME: 'durchgereicht-4' } }
 })
 
-describe('Connector-Import', () => {
-  it('Hilfen: Verweise je Quelle, geheime Argumente, URL, Namen, TOML/JSONC', () => {
+describe('Connector import', () => {
+  it('helpers: references per source, secret arguments, URL, names, TOML/JSONC', () => {
     expect(resolveRefs('Bearer ${T}', { T: 'x' }).value).toBe('Bearer x')
     expect(resolveRefs('${T:-d}', {}).value).toBe('d')
     expect(resolveRefs('${T}', {}).value).toBeNull()
-    expect(resolveRefs('pa$word', {}, 'codex').value).toBe('pa$word') // Codex kennt keine Verweise
+    expect(resolveRefs('pa$word', {}, 'codex').value).toBe('pa$word') // Codex knows no references
     expect(resolveRefs('$HOME/x', { HOME: '/h' }, 'gemini').value).toBe('/h/x')
     expect(resolveRefs('{env:K}', { K: 'v' }, 'opencode').value).toBe('v')
     expect(secretArgIndexes(['--api-key', 'abc', '--root', '/tmp'])).toEqual([1])
@@ -96,7 +96,7 @@ describe('Connector-Import', () => {
     expect(parseJsonc('{ "a": "//kein Kommentar", /* x */ "b": [1,], }')).toEqual({ a: '//kein Kommentar', b: [1] })
   })
 
-  it('Kaputte Dateien: Fehler nur mit Datei, Zeile und Spalte, ohne Ausschnitt', () => {
+  it('broken files: error only with file, line and column, without excerpt', () => {
     const h = mkdtempSync(join(tmpdir(), 'leitstand-import-kaputt-'))
     mkdirSync(join(h, '.codex'))
     mkdirSync(join(h, '.gemini'))
@@ -116,7 +116,7 @@ describe('Connector-Import', () => {
     expect(JSON.stringify(list)).not.toMatch(/geheim|oops|bearer|Kommentar/)
   })
 
-  it('Vorschau: alle Quellen, maskiert, Dubletten und Nicht-Übernehmbares markiert', () => {
+  it('preview: all sources, masked, duplicates and non-importable entries marked', () => {
     const list = scanImportCandidates(ctx)
     const by = (src: string, n: string) => list.find((c) => c.source === src && c.originalName === n)!
     const json = JSON.stringify(list)
@@ -125,12 +125,12 @@ describe('Connector-Import', () => {
     expect(by('claude-code', 'Linear')).toMatchObject({ name: 'linear', transport: 'http', status: 'new', headers: [{ key: 'Authorization', masked: 'aus $LINEAR_TOKEN', resolved: true }] })
     expect(by('claude-code', 'files')).toMatchObject({ status: 'new', env: [{ key: 'FILES_KEY', resolved: true }] })
     expect(by('claude-code', 'files').env[0].masked).toMatch(/^•+ \(17 Zeichen\)$/)
-    // SSE (alter Transport) läuft jetzt über Leitstands Brücke
+    // SSE (old transport) now runs via Leitstand's bridge
     expect(by('claude-code', 'old')).toMatchObject({ status: 'new', transport: 'sse', url: 'https://old.example/sse' })
     expect(by('claude-code', 'leaky')).toMatchObject({ status: 'unsupported' })
     expect(by('claude-code', 'leaky').args).toContain('••••••')
     expect(by('claude-code', 'local1').origin).toMatch(/Projekt ~\/proj/)
-    // gleiche URL (bis auf „/“) im Projekt → Dublette des globalen Eintrags
+    // same URL (apart from "/") in the project → duplicate of the global entry
     expect(list.find((c) => c.origin.endsWith('.mcp.json'))).toMatchObject({ status: 'duplicate', duplicateOf: 'linear' })
     expect(by('codex', 'github')).toMatchObject({ status: 'new', headers: [{ key: 'Authorization', resolved: true }] })
     expect(by('codex', 'blender').env.map((e) => e.key).sort()).toEqual(['BLENDER_PORT', 'PASSWORD', 'PASS_ME'])
@@ -142,27 +142,27 @@ describe('Connector-Import', () => {
     expect(by('opencode', 'local2')).toMatchObject({ transport: 'stdio', command: '/usr/bin/env', args: ['srv'] })
   })
 
-  it('Übernehmen: Werte nur verschlüsselt, Namenskonflikt gelöst, Dubletten übersprungen, Quellen unverändert', () => {
-    saveConnector({ name: 'github', transport: 'stdio', command: '/bin/echo' }) // Name belegt, anderer Server
+  it('import: values only encrypted, name conflict resolved, duplicates skipped, sources unchanged', () => {
+    saveConnector({ name: 'github', transport: 'stdio', command: '/bin/echo' }) // name taken, different server
     const before = Object.fromEntries(Object.keys(files).map((f) => [f, statSync(f).mtimeMs]))
     const list = scanImportCandidates(ctx)
     const ids = list.filter((c) => c.status !== 'unsupported').map((c) => c.id)
     const res = applyImport(ids, ctx)
     const names = res.imported.map((c) => c.name).sort()
     expect(names).toEqual(['blender', 'files', 'github-2', 'linear', 'local1', 'local2', 'old', 'remote1'])
-    // Dubletten aus anderen Quellen dieses Scans: Original wurde übernommen → übersprungen
+    // Duplicates from other sources of this scan: original was imported → skipped
     expect(res.skipped.filter((s) => /Schon übernommen als/.test(s.reason)).length).toBe(2)
     expect(res.imported.find((c) => c.name === 'local2')!.enabled).toBe(false)
     expect(res.imported.every((c) => c.origin?.kind === 'import' && !c.origin.verified && !!c.origin.label)).toBe(true)
     expect(listConnectors().find((c) => c.name === 'github')!.origin).toEqual({ kind: 'manual', verified: false })
-    expect(res.imported.find((c) => c.name === 'remote1')!.headers).toEqual([]) // nicht gesetzte Variable ausgelassen
+    expect(res.imported.find((c) => c.name === 'remote1')!.headers).toEqual([]) // unset variable omitted
     const db = JSON.stringify(getRepo().db.prepare('SELECT * FROM hub_connectors').all()) + JSON.stringify(getRepo().db.prepare('SELECT * FROM events').all())
     for (const s of ['klartext-geheim-1', 'lin-geheim-2', 'gh-geheim-3', 'durchgereicht-4']) expect(db).not.toContain(s)
     const act = getActiveConnectors()
     expect(act.find((c) => c.name === 'linear')!.headers).toEqual({ Authorization: 'Bearer lin-geheim-2' })
     expect(act.find((c) => c.name === 'github-2')!.headers).toEqual({ Authorization: 'Bearer gh-geheim-3' })
     expect(act.find((c) => c.name === 'blender')!.env).toEqual({ BLENDER_PORT: '9876', PASSWORD: 'pa$word', PASS_ME: 'durchgereicht-4' })
-    // zweiter Lauf: alles schon da
+    // second run: everything already there
     expect(scanImportCandidates(ctx).filter((c) => c.status === 'new')).toEqual([])
     for (const f of Object.keys(files)) {
       expect(statSync(f).mtimeMs).toBe(before[f])

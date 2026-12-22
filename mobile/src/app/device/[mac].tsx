@@ -1,5 +1,5 @@
-// Gerätedetail (Device.dc.html): CPU/Speicher, laufende Threads mit Stoppen, Live-Ausgabe, Steuern.
-// Projekte zwischen Macs überträgt man im Projekt-Menü, nicht hier.
+// Device detail (Device.dc.html): CPU/memory, running threads with stop, live output, controls.
+// Projects are transferred between Macs in the project menu, not here.
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -30,7 +30,7 @@ export default function DeviceScreen() {
   const active = s?.activeThreads ?? []
   const liveThread = active.find((x) => x.status === 'running')
 
-  // Live-Ausgabe: letzte Nachricht des laufenden Threads, danach Zuwachs aus message.delta
+  // Live output: last message of the running thread, then increments from message.delta
   const liveDetail = useMacData<ThreadDetail | null>(mac, `live:${liveThread?.id ?? ''}`, (tr) => (liveThread ? tr.call('threads.get', liveThread.id) : Promise.resolve(null)), () => false)
   const [live, setLive] = useState('')
   const [liveSource, setLiveSource] = useState(liveDetail.data)

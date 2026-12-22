@@ -5,8 +5,8 @@ import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// pdf.js braucht zur Laufzeit Schriften, CMaps, Farbprofile und Bild-Decoder (wasm bzw. JS-Ersatz):
-// im Build nach out/renderer/pdfjs/ kopieren, im Entwicklungsserver unter /pdfjs/ ausliefern
+// pdf.js needs fonts, CMaps, color profiles and image decoders (wasm or JS fallback) at runtime:
+// copy them to out/renderer/pdfjs/ in the build, serve them under /pdfjs/ in the dev server
 const PDFJS_DIRS = ['cmaps', 'standard_fonts', 'wasm', 'iccs']
 function pdfjsAssets(): Plugin {
   const root = resolve('node_modules/pdfjs-dist')
@@ -29,8 +29,8 @@ function pdfjsAssets(): Plugin {
 
 export default defineConfig({
   main: {
-    // Krypto wird mitgebündelt: electron-builder findet die indirekte Abhängigkeit libsodium-sumo sonst nicht zuverlässig.
-    // Ebenso Yjs samt lib0 (gleichzeitiges Bearbeiten): eine einzige Kopie im Hauptprozess, nichts fehlt im Paket
+    // Crypto is bundled: otherwise electron-builder does not reliably find the indirect dependency libsodium-sumo.
+    // Likewise Yjs including lib0 (concurrent editing): a single copy in the main process, nothing missing from the package
     plugins: [externalizeDepsPlugin({ exclude: ['libsodium-wrappers-sumo', 'libsodium-sumo', '@scure/bip39', '@noble/hashes', 'shamir-secret-sharing', 'yjs', 'lib0'] })],
     resolve: { alias: { '@shared': resolve('src/shared'), '@protocol': resolve('packages/protocol/src') } },
     build: { rollupOptions: { input: { index: resolve('src/main/index.ts') } } }

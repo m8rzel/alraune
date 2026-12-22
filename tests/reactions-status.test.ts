@@ -1,5 +1,5 @@
-// Status-Reaktionen wie bei Claude: Gibt der Koordinator eine Nachricht an Threads weiter, steht 👀 daran; sind alle ihre
-// Threads fertig, wird daraus ✅. Scheitert einer, fällt 👀 am Ende weg. Dazu message_unreact für Koordinator und Harness.
+// Status reactions like in Claude: if the coordinator passes a message on to threads, 👀 is put on it; once all its
+// threads are done, it becomes ✅. If one fails, 👀 is dropped at the end. Plus message_unreact for coordinator and harness.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,7 +18,7 @@ beforeEach(() => {
 
 const emojis = (id: string) => reactionsOf(getRepo().getMessage(id)!).map((r) => `${r.emoji}:${r.by}`)
 
-/** Nutzer-Nachricht, die im laufenden Zug an die genannten Threads weitergegeben wird. */
+/** User message that is passed on to the named threads in the running turn. */
 function routed(...threadIds: string[]) {
   const m = getRepo().addMessage({ projectId, role: 'user', content: 'Bau das bitte' })
   queueTurnOrigin(projectId, m.id)
@@ -30,11 +30,11 @@ function routed(...threadIds: string[]) {
 
 const thread = (title: string) => getRepo().createThread({ projectId, title, harness: 'claude-code', status: 'running' })
 
-describe('Status-Reaktionen im Projekt-Chat', () => {
-  it('Weitergabe setzt 👀 (einmal), fertig wird ✅, Nutzer-Reaktionen bleiben', () => {
+describe('status reactions in the project chat', () => {
+  it('passing on sets 👀 (once), done becomes ✅, user reactions stay', () => {
     const t = thread('A')
     const m = routed(t.id)
-    noteRoutedThread(projectId, { threadId: t.id, title: 'A', action: 'messaged' }) // ohne Zug: nichts
+    noteRoutedThread(projectId, { threadId: t.id, title: 'A', action: 'messaged' }) // without a turn: nothing
     expect(emojis(m.id)).toEqual(['👀:agent'])
     toggleUserReaction(m.id, '🎉')
     settleRoutedReactions(projectId, t.id, 'needs_you')
@@ -44,7 +44,7 @@ describe('Status-Reaktionen im Projekt-Chat', () => {
     expect(emojis(m.id)).toEqual(['🎉:user', '✅:agent'])
   })
 
-  it('zwei Threads: ✅ erst, wenn beide fertig sind; einer gescheitert → 👀 fällt nur weg', () => {
+  it('two threads: ✅ only when both are done; one failed → 👀 is just dropped', () => {
     const a = thread('A')
     const b = thread('B')
     const m = routed(a.id, b.id)
@@ -66,7 +66,7 @@ describe('Status-Reaktionen im Projekt-Chat', () => {
     expect(emojis(n.id)).toEqual([])
   })
 
-  it('neue Weitergabe nach ✅ macht wieder 👀 daraus', () => {
+  it('new passing on after ✅ turns it back into 👀', () => {
     const t = thread('A')
     const m = routed(t.id)
     settleRoutedReactions(projectId, t.id, 'done')
@@ -79,8 +79,8 @@ describe('Status-Reaktionen im Projekt-Chat', () => {
   })
 })
 
-describe('Reaktion zurücknehmen', () => {
-  it('Koordinator: message_unreact nimmt nur die eigene zurück', async () => {
+describe('withdrawing a reaction', () => {
+  it('coordinator: message_unreact only withdraws its own', async () => {
     const m = getRepo().addMessage({ projectId, role: 'user', content: 'Danke!' })
     toggleUserReaction(m.id, '👍')
     const call = async (name: string, args: Record<string, unknown>) =>
@@ -94,7 +94,7 @@ describe('Reaktion zurücknehmen', () => {
     expect((await call('message_unreact', { emoji: 'weg' })).isError).toBe(true)
   })
 
-  it('Thread-Ende räumt vergessenes 👀 der Harness weg', () => {
+  it('thread end clears a forgotten 👀 of the harness', () => {
     const t = thread('A')
     const m = getRepo().addMessage({ projectId, threadId: t.id, role: 'user', content: 'Prüf mal' })
     addAgentReaction({ projectId, threadId: t.id }, '👀', 'Claude Code')

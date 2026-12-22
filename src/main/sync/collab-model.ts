@@ -1,14 +1,14 @@
-// Gleichzeitiges Bearbeiten: Abbildung von Docs und Designs auf ein Yjs-Dokument (CRDT) und zurück. Reine Logik ohne
-// Datenbank und Netz. Aufbau des Yjs-Dokuments und Grenzen: docs/CRYPTO.md, Abschnitt „Gleichzeitiges Bearbeiten“.
+// Concurrent editing: mapping of docs and designs onto a Yjs document (CRDT) and back. Pure logic without
+// database and network. Structure of the Yjs document and limits: docs/CRYPTO.md, section "Simultaneous editing".
 //
-//   meta   Y.Map   kind ('doc' | 'design' | 'page'), title, mode, format (Seite: 'markdown' | 'html' | 'pdf')
-//   text   Y.Text  Doc: der Markdown-Text; Seite: Markdown bzw. HTML der Seite (zeichengenau zusammengeführt)
-//   boards Y.Map   Design: Board-ID → JSON der Board-Eigenschaften (je Board gewinnt eine Fassung)
-//   html   Y.Map   Design: Board-ID → Y.Text mit dem HTML des Boards (zeichengenau zusammengeführt)
-//   notes  Y.Map   Design: Element-ID → JSON des Elements (je Element gewinnt eine Fassung)
-//   order  Y.Map   Design: 'boards' | 'notes' → Y.Array der IDs (Reihenfolge, Ebenen)
-//   assets Y.Map   Design: Pfad im Versionsordner → JSON des Verweises auf die verschlüsselte Datei (src/shared/design-assets.ts);
-//                  PDF-Seite: genau ein Eintrag, die PDF-Datei selbst
+//   meta   Y.Map   kind ('doc' | 'design' | 'page'), title, mode, format (page: 'markdown' | 'html' | 'pdf')
+//   text   Y.Text  Doc: the Markdown text; page: Markdown or HTML of the page (merged character by character)
+//   boards Y.Map   Design: board ID → JSON of the board properties (one version wins per board)
+//   html   Y.Map   Design: board ID → Y.Text with the board's HTML (merged character by character)
+//   notes  Y.Map   Design: element ID → JSON of the element (one version wins per element)
+//   order  Y.Map   Design: 'boards' | 'notes' → Y.Array of the IDs (order, layers)
+//   assets Y.Map   Design: path in the version folder → JSON of the reference to the encrypted file (src/shared/design-assets.ts);
+//                  PDF page: exactly one entry, the PDF file itself
 import * as Y from 'yjs'
 import { cleanAssetRefs, type DesignAssetRef } from '@shared/design-assets'
 
@@ -18,7 +18,7 @@ export interface DocContent {
   text: string
 }
 
-/** Ein Board oder Element: id plus beliebige weitere Felder (geprüft wird beim Schreiben und beim Lesen des Designs) */
+/** A board or element: id plus any further fields (checked when writing and when reading the design) */
 export interface DesignItem {
   id: string
   [k: string]: unknown
@@ -30,30 +30,30 @@ export interface DesignContent {
   mode: string | null
   boards: DesignItem[]
   notes: DesignItem[]
-  /** Board-ID → HTML */
+  /** Board ID → HTML */
   html: Record<string, string>
-  /** Pfad → Verweis auf eine Datei des Designs (Bild, Schrift …); fehlt, wenn das Design keine hat */
+  /** Path → reference to a file of the design (image, font …); missing if the design has none */
   assets?: Record<string, DesignAssetRef>
 }
 
 /**
- * Einfaches Artefakt ohne Boards unter demselben Schlüssel wie ein Design (design:<artefakt-id>, gleiche Rechte-Marke):
- * Markdown und einzelne HTML-Seiten als Text, PDFs als ein verschlüsselter Datei-Verweis (wie Design-Dateien).
+ * Simple artifact without boards under the same key as a design (design:<artifact-id>, same permission tag):
+ * Markdown and single HTML pages as text, PDFs as an encrypted file reference (like design files).
  */
 export interface PageContent {
   kind: 'page'
   title: string
   format: 'markdown' | 'html' | 'pdf'
   text: string
-  /** Nur PDF: Dateiname → Verweis (genau einer) */
+  /** PDF only: file name → reference (exactly one) */
   assets?: Record<string, DesignAssetRef>
 }
 
 export const PAGE_FORMATS = new Set(['markdown', 'html', 'pdf'])
 
 /**
- * Speicher einer Live-Seite (store:<artefakt> bzw. storeadmin:<artefakt>): Pfad → JSON des Datensatzes
- * ({data, owner, by, at}). Im Yjs-Dokument die Map „records“; je Datensatz gewinnt eine Fassung.
+ * Store of a live page (store:<artifact> or storeadmin:<artifact>): path → JSON of the record
+ * ({data, owner, by, at}). In the Yjs document the map "records"; one version wins per record.
  */
 export interface StoreContent {
   kind: 'store'
@@ -63,7 +63,7 @@ export interface StoreContent {
 
 export type CollabContent = DocContent | DesignContent | PageContent | StoreContent
 
-/** Reihenfolge der Schlüssel fest, damit gleiche Inhalte gleiche Zeichenketten ergeben (kein Schein-Update) */
+/** Fixed key order so that equal contents yield equal strings (no spurious update) */
 export function canonical(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`
   if (v && typeof v === 'object') {
@@ -77,7 +77,7 @@ export function canonical(v: unknown): string {
   return JSON.stringify(v ?? null)
 }
 
-/** Prüfsumme-tauglicher Fingerabdruck eines Inhalts (gleiche Inhalte → gleicher Text) */
+/** Checksum-suitable fingerprint of a content (equal contents → equal text) */
 export function contentKey(c: CollabContent): string {
   return canonical(c)
 }
@@ -85,7 +85,7 @@ export function contentKey(c: CollabContent): string {
 const isHigh = (c: number): boolean => c >= 0xd800 && c <= 0xdbff
 const isLow = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff
 
-/** Kleinste zusammenhängende Änderung von a nach b (gemeinsamer Anfang und gemeinsames Ende), ohne Ersatzpaare zu teilen */
+/** Smallest contiguous change from a to b (common prefix and common suffix), without splitting surrogate pairs */
 export function textDiff(a: string, b: string): { at: number; remove: number; insert: string } | null {
   if (a === b) return null
   let start = 0
@@ -106,13 +106,13 @@ export function applyTextDiff(t: Y.Text, next: string): void {
 }
 
 /**
- * Reihenfolge in einem Y.Array auf `want` bringen, mit möglichst wenig Einfügen/Löschen: Fremde und doppelte IDs fliegen
- * raus, die längste schon richtig geordnete Folge bleibt stehen, der Rest wird an die richtige Stelle gesetzt. So
- * verschieben zwei Geräte gleichzeitig verschiedene Elemente, ohne sich gegenseitig zurückzusetzen.
+ * Bring the order in a Y.Array to `want` with as few inserts/deletes as possible: foreign and duplicate IDs are
+ * removed, the longest already correctly ordered sequence stays, the rest is put in the right place. That way
+ * two devices can move different elements at the same time without resetting each other.
  */
 export function applyOrder(arr: Y.Array<string>, want: string[]): void {
   const pos = new Map(want.map((id, i) => [id, i]))
-  // 1. Löschen: unbekannt oder doppelt (von hinten, damit die Indizes stimmen)
+  // 1. Delete: unknown or duplicate (from the back so the indices stay correct)
   const cur = arr.toArray()
   const seen = new Set<string>()
   const drop: number[] = []
@@ -121,7 +121,7 @@ export function applyOrder(arr: Y.Array<string>, want: string[]): void {
     else seen.add(id)
   })
   for (let k = drop.length - 1; k >= 0; k--) arr.delete(drop[k], 1)
-  // 2. Längste aufsteigende Teilfolge (nach Zielposition) bleibt, der Rest wird neu gesetzt
+  // 2. The longest increasing subsequence (by target position) stays, the rest is placed anew
   const now = arr.toArray()
   const idx = now.map((id) => pos.get(id)!)
   const tails: number[] = []
@@ -140,7 +140,7 @@ export function applyOrder(arr: Y.Array<string>, want: string[]): void {
   const keep = new Set<number>()
   for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) keep.add(i)
   for (let i = now.length - 1; i >= 0; i--) if (!keep.has(i)) arr.delete(i, 1)
-  // 3. Fehlende an der richtigen Stelle einsetzen (nach dem Vorgänger in `want`)
+  // 3. Insert missing ones at the right place (after the predecessor in `want`)
   const kept = new Set(arr.toArray())
   for (let w = 0; w < want.length; w++) {
     const id = want[w]
@@ -169,7 +169,7 @@ function orderOf(doc: Y.Doc, which: 'boards' | 'notes'): Y.Array<string> {
   return a
 }
 
-/** Geordnete IDs: zuerst laut Reihenfolge (ohne Doppelte), dann übrige vorhandene nach ID */
+/** Ordered IDs: first according to the order (without duplicates), then the remaining existing ones by ID */
 function orderedIds(doc: Y.Doc, which: 'boards' | 'notes', present: Set<string>): string[] {
   const out: string[] = []
   const seen = new Set<string>()
@@ -191,7 +191,7 @@ function setIfChanged(m: Y.Map<unknown>, key: string, value: string | null): voi
   if (m.get(key) !== value) m.set(key, value)
 }
 
-/** Je Transaktion höchstens so viele Elemente setzen: einzelne Änderungen bleiben klein (Größengrenze je Log-Eintrag) */
+/** Set at most this many elements per transaction: single changes stay small (size limit per log entry) */
 const ITEMS_PER_TX = 2000
 
 function syncItems(doc: Y.Doc, which: 'boards' | 'notes', items: DesignItem[], origin: unknown): void {
@@ -209,11 +209,11 @@ function syncItems(doc: Y.Doc, which: 'boards' | 'notes', items: DesignItem[], o
 }
 
 /**
- * Lokalen Stand ins Yjs-Dokument übernehmen: nur, was sich gegenüber dem jetzigen Stand des Dokuments unterscheidet.
- * Jedes Board-HTML in einer eigenen Transaktion, damit einzelne Änderungen klein bleiben (Größengrenze je Eintrag).
+ * Take over the local state into the Yjs document: only what differs from the document's current state.
+ * Every board HTML in its own transaction so single changes stay small (size limit per entry).
  */
-/** Speicher: lokaler Eintrag nur ins Dokument, wenn er neuer ist (at) – sonst überschriebe ein Gerät, das eine neuere
- *  Fassung nicht übernommen hat (Prüfung, Grenzen, Schlüssel noch unbekannt), sie im gemeinsamen Stand mit seiner alten */
+/** Store: a local entry goes into the document only if it is newer (at) – otherwise a device that did not take over a newer
+ *  version (check, limits, key still unknown) would overwrite it in the shared state with its old one */
 function newerRecord(local: string, shared: unknown, now: number): boolean {
   if (typeof shared !== 'string') return true
   const read = (v: string): { at: number; sig: boolean } => {
@@ -227,22 +227,22 @@ function newerRecord(local: string, shared: unknown, now: number): boolean {
   }
   const l = read(local)
   const s = read(shared)
-  // Zeit weit in der Zukunft gilt nicht (Empfänger verwerfen sie; sonst wäre der Pfad eingefroren)
+  // A time far in the future does not count (recipients discard it; otherwise the path would be frozen)
   if (s.at > now + 86_400_000) return true
-  // gleiche Zeit: die signierte Fassung ersetzt die unsignierte (Signieren beim Senden ändert at nicht)
+  // same time: the signed version replaces the unsigned one (signing when sending does not change at)
   return l.at > s.at || (l.at === s.at && l.sig && !s.sig)
 }
 
-/** override: Pfad → Fingerabdruck der gemeinsamen Fassung, die dieses Gerät verworfen hat – steht genau sie noch im
- *  Dokument, gewinnt der lokale Stand (Neueres wird wieder normal verglichen) */
+/** override: path → fingerprint of the shared version this device rejected – if exactly that one is still in the
+ *  document, the local state wins (newer ones are compared normally again) */
 export function ingest(doc: Y.Doc, c: CollabContent, origin: unknown, override?: { has: (path: string, shared: unknown) => boolean }): void {
   const meta = doc.getMap<unknown>('meta')
   if (c.kind === 'store') {
     doc.transact(() => setIfChanged(meta, 'kind', 'store'), origin)
-    // Nur setzen, nie wegen Fehlens löschen: Löschen ist ein Grabstein (deleted: true). Was ein Gerät nicht übernommen
-    // hat (Grenzen, Prüfung, Regeln), gibt es so beim eigenen Schreiben nicht als gelöscht weiter.
+    // Only set, never delete because of absence: deleting is a tombstone (deleted: true). What a device did not take over
+    // (limits, check, rules) is thus not passed on as deleted when it writes itself.
     const records = doc.getMap<string>('records')
-    // in Stücken, damit einzelne Änderungen klein bleiben (Größengrenze je Eintrag)
+    // in chunks so single changes stay small (size limit per entry)
     const entries = Object.entries(c.records)
     for (let i = 0; i < entries.length; i += 200)
       doc.transact(() => {
@@ -292,7 +292,7 @@ export function ingest(doc: Y.Doc, c: CollabContent, origin: unknown, override?:
   }
 }
 
-/** Stand des Yjs-Dokuments als Inhalt (null: noch leer oder unbekannte Art) */
+/** State of the Yjs document as content (null: still empty or unknown kind) */
 export function render(doc: Y.Doc): CollabContent | null {
   const meta = doc.getMap<unknown>('meta')
   const kind = meta.get('kind')
@@ -320,7 +320,7 @@ export function render(doc: Y.Doc): CollabContent | null {
         const v = JSON.parse(m.get(id) ?? '') as DesignItem
         if (v && typeof v === 'object' && !Array.isArray(v)) out.push({ ...v, id })
       } catch {
-        /* kaputter Eintrag: weglassen */
+        /* broken entry: leave out */
       }
     }
     return out
@@ -331,7 +331,7 @@ export function render(doc: Y.Doc): CollabContent | null {
   })
   const mode = meta.get('mode')
   const out: DesignContent = { kind: 'design', title, mode: typeof mode === 'string' ? mode : null, boards: parse('boards'), notes: parse('notes'), html }
-  // Verweise aus fremder Hand: nur gültige Pfade und Felder (Pfade werden zu Dateien im Versionsordner)
+  // References from foreign hands: only valid paths and fields (paths become files in the version folder)
   const assets = cleanAssetRefs(rawAssets(doc))
   if (Object.keys(assets).length) out.assets = assets
   return out
@@ -343,15 +343,15 @@ function rawAssets(doc: Y.Doc): Record<string, unknown> {
     try {
       raw[p] = JSON.parse(v)
     } catch {
-      /* kaputter Eintrag: weglassen */
+      /* broken entry: leave out */
     }
   })
   return raw
 }
 
 /**
- * Dreiwege-Zusammenführung eines Textes mit Yjs: `mine` und `theirs` gingen beide von `base` aus. Beide Änderungen
- * bleiben erhalten (für „Speichern“ eines Docs, während von anderswo schon eine neuere Fassung eingespielt wurde).
+ * Three-way merge of a text with Yjs: `mine` and `theirs` both started from `base`. Both changes
+ * are preserved (for "Save" of a doc while a newer version from elsewhere has already been applied).
  */
 export function mergeText(base: string, mine: string, theirs: string): string {
   if (mine === base) return theirs
@@ -371,19 +371,19 @@ export function mergeText(base: string, mine: string, theirs: string): string {
   return out
 }
 
-/** Stelle, an der beide Seiten dasselbe Board bzw. Element geändert haben (eine Fassung gewinnt als Ganzes) */
+/** Place where both sides changed the same board or element (one version wins as a whole) */
 export interface MergeConflict {
   kind: 'title' | 'mode' | 'board' | 'note'
   id: string
-  /** Welche Fassung gilt: die eigene oder die schon eingetroffene (eine Änderung gewinnt gegen das Löschen) */
+  /** Which version applies: the own one or the one already arrived (a change wins against deletion) */
   kept: 'mine' | 'theirs'
 }
 
 export interface DesignMerge {
   merged: DesignContent
-  /** Dasselbe Stück auf beiden Seiten verschieden geändert: eine Fassung gilt als Ganzes */
+  /** The same piece changed differently on both sides: one version applies as a whole */
   conflicts: MergeConflict[]
-  /** Board-HTML, das beide Seiten geändert haben: zeichengenau zusammengeführt */
+  /** Board HTML that both sides changed: merged character by character */
   mergedHtml: string[]
 }
 
@@ -394,10 +394,10 @@ function changedBoth(base: string | undefined, mine: string | undefined, theirs:
 const byId = (items: DesignItem[]): Map<string, string> => new Map(items.map((i) => [i.id, canonical(i)]))
 
 /**
- * Dreiwege-Zusammenführung eines Designs mit denselben Regeln wie im Abgleich (Yjs-Abbildung aus ingest/render): `mine`
- * und `theirs` gingen beide von `base` aus. Text zeichengenau, Boards und Elemente je Stück, Reihenfolge je Element.
- * Haben beide dasselbe Stück geändert, gewinnt `mine` (die eigene, später gespeicherte Änderung) als Ganzes – nur gegen
- * ein Löschen gewinnt die Änderung, egal von welcher Seite (wie Y.Map im Abgleich).
+ * Three-way merge of a design with the same rules as in the sync (Yjs mapping from ingest/render): `mine`
+ * and `theirs` both started from `base`. Text character by character, boards and elements per piece, order per element.
+ * If both changed the same piece, `mine` (the own, later saved change) wins as a whole – only against
+ * a deletion does the change win, no matter from which side (like Y.Map in the sync).
  */
 export function mergeDesign(base: DesignContent, mine: DesignContent, theirs: DesignContent): DesignMerge {
   const origin = new Y.Doc()
@@ -411,7 +411,7 @@ export function mergeDesign(base: DesignContent, mine: DesignContent, theirs: De
     ingest(d, c, null)
     return d
   }
-  // Bei gleichzeitigem Setzen desselben Schlüssels gewinnt in Yjs die höhere Kennung: die eigene Seite bekommt sie
+  // When the same key is set concurrently, the higher ID wins in Yjs: the own side gets it
   const t = fork(2, theirs)
   const m = fork(3, mine)
   Y.applyUpdate(t, Y.encodeStateAsUpdate(m, Y.encodeStateVector(t)))

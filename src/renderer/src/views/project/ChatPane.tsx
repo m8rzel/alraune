@@ -38,9 +38,9 @@ export function ChatPane() {
   const s = useStore()
   const { project, busy } = useProjectData()
   const pid = project.id
-  // chat.changed: Abgleich hat Nachrichten eingespielt oder geholte Anhänge vermerkt (kommt ohne message.created)
+  // chat.changed: sync applied messages or recorded fetched attachments (comes without message.created)
   const chat = useApi('chat.list', [pid], (e) => reloadsProjectChat(pid, e))
-  // Live-Text je Nachricht (message.delta) und frisch angekommene Nachrichten, bis die Liste nachgeladen ist
+  // Live text per message (message.delta) and freshly arrived messages, until the list is reloaded
   const [live, setLive] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<Message[]>([])
   const [seenAt] = useState(() => localStorage.getItem(SEEN_KEY(pid)))
@@ -48,9 +48,9 @@ export function ChatPane() {
   const composer = useRef<ComposerHandle>(null)
   const { stick, showJump, scrollProps, jumpToEnd } = useStickToBottom(scroller, pid)
   const list = useRef<VirtualListHandle>(null)
-  // Bearbeiten: Text und Pillen der Nachricht zurück ins Eingabefeld (einmalig, dann wieder frei)
+  // Edit: text and pills of the message back into the input field (one-time, then free again)
   const [draft, setDraft] = useState<{ text: string; tags: MessageTag[] } | undefined>(undefined)
-  // Antworten: Zitat vor den getippten Text (einmalig, dann wieder frei)
+  // Reply: quote before the typed text (one-time, then free again)
   const [quote, setQuote] = useState<string | undefined>(undefined)
   useEffect(() => {
     if (quote === undefined) return
@@ -73,15 +73,15 @@ export function ChatPane() {
       onUiEvent((e) => {
         if (e.type === 'message.delta' && e.projectId === pid && e.threadId === null) {
           setLive((prev) => {
-            // text ist nur das neue Stück – anhängen
+            // text is only the new chunk – append
             return { ...prev, [e.messageId]: (prev[e.messageId] ?? '') + e.text }
           })
         }
         if (e.type === 'message.deleted' && e.projectId === pid && e.threadId === null) setPending((p) => p.filter((m) => m.id !== e.messageId))
         if (e.type === 'message.created' && e.projectId === pid && e.threadId === null) {
-          // Bekannte Nachricht (z. B. aktualisierte Artefakt-Karte) ersetzen statt doppelt anhängen
+          // Replace a known message (e.g. updated artifact card) instead of appending it twice
           setPending((p) => (p.some((m) => m.id === e.message.id) ? p.map((m) => (m.id === e.message.id ? e.message : m)) : [...p, e.message]))
-          // fertige Nachricht ersetzt die vorläufige Stream-Blase (meta.streamId)
+          // the finished message replaces the provisional stream bubble (meta.streamId)
           const streamId = typeof e.message.meta.streamId === 'string' ? e.message.meta.streamId : e.message.id
           setLive((prev) => {
             if (!(streamId in prev)) return prev
@@ -98,18 +98,18 @@ export function ChatPane() {
     const base = chat.data ?? []
     const ids = new Set(base.map((m) => m.id))
     const merged = [...base, ...pending.filter((m) => !ids.has(m.id))]
-    // Streaming-Nachrichten, die es noch nicht gibt
+    // Streaming messages that don't exist yet
     for (const id of Object.keys(live)) {
       if (!merged.some((m) => m.id === id))
         merged.push({ id, projectId: pid, threadId: null, role: 'coordinator', kind: 'text', content: '', meta: {}, createdAt: new Date().toISOString() })
     }
-    // Thread-Karte nicht doppelt: steht der Thread schon unter der Nutzer-Nachricht, reicht diese Zeile
+    // No duplicate thread card: if the thread is already shown below the user message, that row is enough
     return withoutRoutedThreadCards(merged)
   }, [chat.data, pending, live, pid])
 
   const latestNotices = useMemo(() => latestThreadNotices(messages), [messages])
 
-  // gelesen merken
+  // remember as read
   useEffect(() => {
     const last = messages[messages.length - 1]
     if (last) localStorage.setItem(SEEN_KEY(pid), last.createdAt)
@@ -131,7 +131,7 @@ export function ChatPane() {
 
   const locked = !!project.lockedByDevice
   const chips: { label: string; onClick: () => void }[] = [
-    // Vorschläge erscheinen nur im leeren Projekt-Chat: dort gibt es noch keine „letzte Arbeit“, aber einen Ordner zum Kennenlernen
+    // Suggestions only appear in an empty project chat: there is no "recent work" there yet, but a folder to explore
     { label: t('Get to know the project'), onClick: () => void send(t('Look at the working folder: what is it about, how is it structured, what is open? Then suggest the next steps.')) },
     { label: t('Create a plan'), onClick: () => void send(t('Create a plan for this project: goal, milestones and first threads.')) },
     { label: t('Connect subscriptions and harnesses'), onClick: () => s.openSettings('harness') }

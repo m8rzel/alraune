@@ -1,6 +1,6 @@
-// Private Marktplätze über die vorhandene Git-Anmeldung, gegen einen lokalen Git-Server (https mit selbst signiertem
-// Zertifikat, git http-backend, Basic-Auth). Die „Anmeldung“ ist ein Credential-Helfer in einer Test-gitconfig – wie
-// gh auth login es einrichtet. Ohne Helfer bzw. für Plugin-Quellen aus dem Katalog: verständliche Meldung statt Dialog.
+// Private marketplaces via the existing git sign-in, against a local git server (https with a self-signed
+// certificate, git http-backend, basic auth). The "sign-in" is a credential helper in a test gitconfig – as
+// gh auth login sets it up. Without a helper or for plugin sources from the catalog: understandable message instead of a dialog.
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:https'
@@ -20,7 +20,7 @@ const saved: Record<string, string | undefined> = {}
 const setEnv = (k: string, v: string) => ((saved[k] = process.env[k]), (process.env[k] = v))
 
 function gitIn(dir: string, ...args: string[]) {
-  // Ohne Signatur (die echte gitconfig könnte commit.gpgsign mit dem eigenen Schlüssel verlangen)
+  // Without signing (the real gitconfig might require commit.gpgsign with the own key)
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { cwd: dir, stdio: 'ignore' })
 }
 function bareRepo(name: string, files: Record<string, string>) {
@@ -39,7 +39,7 @@ function bareRepo(name: string, files: Record<string, string>) {
 beforeAll(async () => {
   initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-privat-')), deviceName: 'Test' })
   root = mkdtempSync(join(tmpdir(), 'leitstand-gitsrv-'))
-  // Test-gitconfig statt der echten, bevor der erste git-Aufruf läuft: selbst signiertes Zertifikat, noch keine Anmeldung
+  // Test gitconfig instead of the real one, before the first git call runs: self-signed certificate, no sign-in yet
   writeFileSync(join(root, 'gitconfig'), '[http]\n\tsslVerify = false\n')
   setEnv('GIT_CONFIG_GLOBAL', join(root, 'gitconfig'))
   setEnv('GIT_CONFIG_NOSYSTEM', '1')
@@ -59,7 +59,7 @@ beforeAll(async () => {
   const backend = join(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), 'git-http-backend')
   const expected = 'Basic ' + Buffer.from(`${USER}:${PASS}`).toString('base64')
   srv = createServer({ key: execFileSync('cat', [join(root, 'key.pem')]), cert: execFileSync('cat', [join(root, 'cert.pem')]) }, (req, res) => {
-    // alles privat: ohne passende Anmeldung 401
+    // everything private: 401 without a matching sign-in
     if (req.headers.authorization !== expected) {
       res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="privat"' }).end()
       return
@@ -92,7 +92,7 @@ beforeAll(async () => {
   })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()))
   base = `https://127.0.0.1:${(srv.address() as AddressInfo).port}`
-  // Katalog des Marktplatzes nennt ein privates Plugin-Repo auf demselben Server
+  // The marketplace's catalog names a private plugin repo on the same server
   const work = join(root, 'work', 'markt')
   const mj = join(work, '.claude-plugin', 'marketplace.json')
   writeFileSync(mj, execFileSync('cat', [mj], { encoding: 'utf8' }).replace('PLACEHOLDER', `${base}/plugin.git`))
@@ -104,22 +104,22 @@ afterAll(() => {
   for (const [k, v] of Object.entries(saved)) (v === undefined ? delete process.env[k] : (process.env[k] = v))
 })
 
-describe('Privater Marktplatz über die Git-Anmeldung', () => {
-  it('ohne Anmeldung: verständliche Meldung, kein Dialog', async () => {
+describe('Private marketplace via the git sign-in', () => {
+  it('without sign-in: understandable message, no dialog', async () => {
     await expect(addMarketplace(`${base}/markt.git`)).rejects.toThrow(/Kein Zugriff auf das Repo.*melde dich in Git an/)
   })
 
-  it('mit Anmeldung (Credential-Helfer): hinzufügen und aktualisieren', async () => {
+  it('with sign-in (credential helper): add and update', async () => {
     writeFileSync(join(root, 'gitconfig'), `[http]\n\tsslVerify = false\n[credential]\n\thelper = "!f() { echo username=${USER}; echo password=${PASS}; }; f"\n`)
     const m = await addMarketplace(`${base}/markt.git`)
     expect(m.name).toBe('firmenmarkt')
     expect((await updateMarketplace('firmenmarkt')).name).toBe('firmenmarkt')
     expect(listMarketplaces().map((x) => x.name)).toContain('firmenmarkt')
-    // Plugin im Marktplatz selbst: aus dem schon geholten Ordner
+    // Plugin in the marketplace itself: from the already fetched folder
     expect((await installPlugin('firmenmarkt', 'intern')).name).toBe('intern')
   })
 
-  it('Plugin-Quelle aus dem Katalog bekommt die Anmeldung nicht', async () => {
+  it('plugin source from the catalog does not get the sign-in', async () => {
     await expect(installPlugin('firmenmarkt', 'extern')).rejects.toThrow(/Plugin-Quellen eines Marktplatzes müssen öffentlich sein/)
   })
 })

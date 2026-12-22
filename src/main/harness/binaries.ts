@@ -1,5 +1,5 @@
-// Selbst gewählter Pfad zur CLI je Harness (Einstellung harness.binaryPaths, gilt nur auf diesem Gerät).
-// Leitstand führt die CLI nur zur Erkennung (--version) aus; angemeldet wird nie.
+// User-chosen path to the CLI per harness (setting harness.binaryPaths, applies only on this device).
+// Leitstand only runs the CLI for detection (--version); it never signs in.
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { HarnessBinaryState } from '@shared/api/project-tools'
@@ -9,7 +9,7 @@ import { getRepo } from '../context'
 import { setBinaryOverride } from './util'
 import { t } from '@shared/i18n'
 
-/** Programmname, unter dem die Adapter die CLI suchen (findBinary). */
+/** Program name under which the adapters look for the CLI (findBinary). */
 export const BINARY_NAMES: Record<HarnessId, string> = { 'claude-code': 'claude', codex: 'codex', gemini: 'gemini', opencode: 'opencode', grok: 'grok' }
 const KEY = 'harness.binaryPaths'
 
@@ -24,7 +24,7 @@ function stored(): Partial<Record<HarnessId, string>> {
   return out
 }
 
-/** Prüft einen Pfad: absolut, Datei, ausführbar. Wirft mit deutscher Meldung. */
+/** Checks a path: absolute, file, executable. Throws with a German message. */
 export function validateBinary(path: string): void {
   if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(t('Please choose an absolute path.'))
   let st
@@ -41,7 +41,7 @@ export function validateBinary(path: string): void {
   }
 }
 
-/** Gespeicherte Pfade in die Suche übernehmen (beim Start und nach jeder Änderung). */
+/** Apply stored paths to the search (at startup and after each change). */
 export function applyBinaryOverrides(): void {
   const s = stored()
   for (const id of HARNESS_IDS) setBinaryOverride(BINARY_NAMES[id], s[id] ?? null)

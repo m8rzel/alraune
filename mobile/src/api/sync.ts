@@ -1,7 +1,7 @@
-// Rückfall über den Sync-Server – noch nicht gebaut.
-// Hierher kommt später der Weg, wenn das Tailnet nicht erreichbar ist (iPhone ohne Tailscale, Mac in fremdem
-// Netz): Aufrufe und Events laufen dann Ende-zu-Ende verschlüsselt über den Sync-Server von Alraune.
-// Bis dahin wirft jeder Aufruf; die Auswahl-Logik (select.ts) zeigt dann die Meldung des Tailnet-Wegs.
+// Fallback via the sync server – not built yet.
+// This is where the path goes later when the tailnet is not reachable (iPhone without Tailscale, Mac in a foreign
+// network): calls and events then run end-to-end encrypted via Alraune's sync server.
+// Until then every call throws; the selection logic (select.ts) then shows the message of the tailnet path.
 import type { EventsResponse, Hello, RemoteChannel } from './contract'
 import { UnreachableError, type Args, type Result, type Transport } from './transport'
 import { t } from '@/i18n'

@@ -1,4 +1,4 @@
-// Import in die Bibliothek: HTML-Datei, beliebige Datei oder Link, mit wählbarer Quelle (z. B. ChatGPT, Gemini, v0).
+// Import into the library: HTML file, any file or link, with a selectable source (e.g. ChatGPT, Gemini, v0).
 import { useState } from 'react'
 import { FileUp } from 'lucide-react'
 import { ARTIFACT_SOURCE_LABELS, IMPORT_SOURCES, type ArtifactSource, type HubArtifact } from '@shared/api/hub'
@@ -33,7 +33,7 @@ export function ImportDialog({
 }: {
   projects: Project[]
   defaultProjectId?: string
-  /** Vorgewählte Art (z. B. aus dem „Neu“-Menü der Bibliothek). */
+  /** Preselected kind (e.g. from the library's "New" menu). */
   initialMode?: Mode
   onClose: () => void
   onImported: (a: HubArtifact) => void

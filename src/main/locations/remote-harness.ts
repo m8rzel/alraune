@@ -1,7 +1,7 @@
-// Harness-Status an einem SSH-Ziel: installiert, Version, angemeldet? – nur lesend, nie ein Login.
-// Ein Aufruf per runRemoteScript (derselbe Weg wie Prüfung und Läufe). Ausgabe zeilenweise „H<TAB>harness<TAB>key<TAB>wert“.
-// Geheimnisse verlassen das Ziel nie: von Login-Dateien wird nur geprüft, ob sie da sind, bei Codex zusätzlich
-// auth_mode und last_refresh (Zeitstempel) gelesen.
+// Harness status at an SSH target: installed, version, signed in? – read-only, never a login.
+// One call via runRemoteScript (the same path as checks and runs). Output line by line "H<TAB>harness<TAB>key<TAB>value".
+// Secrets never leave the target: for login files it is only checked whether they exist; for Codex additionally
+// auth_mode and last_refresh (timestamp) are read.
 import type { RemoteHarnessStatus } from '@shared/api/locations'
 import { getRepo } from '../context'
 import { dirname } from 'node:path'
@@ -19,20 +19,20 @@ const ORDER: { id: Hid; bin: string }[] = [
 ]
 
 /**
- * `codex login status` meldet „Logged in“ auch, wenn das ChatGPT-Token längst nicht mehr erneuert werden kann.
- * Wurde es länger als so viele Tage nicht erneuert, gilt der Login als vermutlich abgelaufen.
+ * `codex login status` reports "Logged in" even when the ChatGPT token can no longer be refreshed.
+ * If it has not been refreshed for longer than this many days, the login is considered probably expired.
  */
 export const CODEX_STALE_DAYS = 30
 
-/** Skript am Ziel (nur lesend). Jede CLI-Abfrage mit eigenem Zeitlimit per Hintergrundprozess + kill. */
+/** Script at the target (read-only). Every CLI query with its own time limit via background process + kill. */
 export function remoteHarnessScript(fakeDir: string | null = null): string {
   return [
     REMOTE_PATH_EXPORT,
-    // Test-Instanz: nur die Ersatz-Harness (Test-sshd läuft auf diesem Rechner), nie die echten CLIs
-    // (alle fünf Namen liegen im Ersatz-Ordner, er steht vorn: command -v findet nur ihn; fehlt er am Ziel – ein echter
-    // Host statt Test-sshd –, wird gar nichts geprüft)
+    // Test instance: only the substitute harness (test sshd runs on this computer), never the real CLIs
+    // (all five names are in the substitute folder, it comes first: command -v only finds it; if it is missing at the target – a real
+    // host instead of the test sshd –, nothing is checked at all)
     ...(fakeDir ? [`[ -d ${shq(fakeDir)} ] || exit 0`, `PATH=${shq(fakeDir)}:"$PATH"; export PATH`] : []),
-    // q <sek> <befehl…>: Befehl mit Zeitlimit, stdin geschlossen (nie interaktiv)
+    // q <sec> <command…>: command with time limit, stdin closed (never interactive)
     'q() { s=$1; shift; o=$(mktemp "${TMPDIR:-/tmp}/leitstand-h-XXXXXX") || return 1; "$@" </dev/null >"$o" 2>&1 & p=$!; ( sleep "$s"; kill -9 $p 2>/dev/null ) >/dev/null 2>&1 & w=$!; wait $p; r=$?; kill $w 2>/dev/null; head -c 2000 "$o"; rm -f "$o"; return $r; }',
     'e() { printf "H\\t%s\\t%s\\t%s\\n" "$1" "$2" "$(printf %s "$3" | tr "\\t\\n" "  ")"; }',
     'if p=$(command -v claude 2>/dev/null); then e claude-code path "$p"; e claude-code version "$(q 10 claude --version | head -n 1)"; e claude-code auth "$(q 10 claude auth status --json)"; fi',
@@ -40,8 +40,8 @@ export function remoteHarnessScript(fakeDir: string | null = null): string {
     '  a="${CODEX_HOME:-$HOME/.codex}/auth.json"; if [ -r "$a" ]; then e codex mode "$(sed -n \'s/.*"auth_mode"[ ]*:[ ]*"\\([^"]*\\)".*/\\1/p\' "$a" | head -n 1)"; e codex refreshed "$(sed -n \'s/.*"last_refresh"[ ]*:[ ]*"\\([^"]*\\)".*/\\1/p\' "$a" | head -n 1)"; fi; fi',
     'if p=$(command -v gemini 2>/dev/null); then e gemini path "$p"; e gemini version "$(q 10 gemini --version | head -n 1)"; [ -f "$HOME/.gemini/oauth_creds.json" ] && e gemini creds yes; fi',
     'if p=$(command -v opencode 2>/dev/null); then e opencode path "$p"; e opencode version "$(q 10 opencode --version | head -n 1)"; [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json" ] && e opencode creds yes; fi',
-    // Grok: kein Status-Befehl – Login-Datei muss existieren und darf nicht nur „{}“ sein (Grok leert sie nach abgelaufenem Login);
-    // geprüft werden nur die ersten Zeichen, ausgegeben wird nichts davon
+    // Grok: no status command – the login file must exist and must not be just "{}" (Grok empties it after the login expires);
+    // only the first characters are checked, none of it is output
     'if p=$(command -v grok 2>/dev/null); then e grok path "$p"; e grok version "$(q 10 grok --version | head -n 1)"; ga="${GROK_HOME:-$HOME/.grok}/auth.json"; [ -s "$ga" ] && [ "$(tr -d " \\t\\r\\n" < "$ga" | head -c 3)" != "{}" ] && e grok creds yes; fi',
     'exit 0'
   ].join('\n')
@@ -52,7 +52,7 @@ function version(s: string | undefined): string | null {
   return m ? m[0] : null
 }
 
-/** Ausgabe des Skripts auswerten. now für Tests. */
+/** Evaluate the script's output. now for tests. */
 export function parseRemoteHarnesses(out: string, now = Date.now()): RemoteHarnessStatus[] {
   const kv = new Map<Hid, Record<string, string>>()
   for (const line of out.split('\n')) {
@@ -71,7 +71,7 @@ export function parseRemoteHarnesses(out: string, now = Date.now()): RemoteHarne
         const j = JSON.parse(m.auth || 'null')
         if (j && typeof j.loggedIn === 'boolean') st.loggedIn = j.loggedIn
       } catch {
-        /* unbekannt */
+        /* unknown */
       }
       if (st.loggedIn === false) st.detail = t('Not signed in on the target – start `claude` in a terminal there and sign in')
       else if (st.loggedIn === null) st.detail = t('Cannot check the sign-in on the target')
@@ -95,9 +95,9 @@ export function parseRemoteHarnesses(out: string, now = Date.now()): RemoteHarne
   })
 }
 
-/** Harness-Status am SSH-Ziel abfragen. null = Ziel nicht erreichbar. */
+/** Query the harness status at the SSH target. null = target not reachable. */
 export async function probeRemoteHarnesses(t: RemoteTarget): Promise<RemoteHarnessStatus[] | null> {
-  // Test-Instanz ohne Ersatz-Harness: gar nicht erst am Ziel nachsehen
+  // Test instance without substitute harness: do not even look at the target
   const fake = testHarnessBinary('claude')
   if (fake === null) return null
   const r = await runRemoteScript(t, remoteHarnessScript(fake ? dirname(fake) : null), { timeoutMs: 60000 })
@@ -105,7 +105,7 @@ export async function probeRemoteHarnesses(t: RemoteTarget): Promise<RemoteHarne
   return parseRemoteHarnesses(r.stdout)
 }
 
-/** Zuletzt gespeicherter Harness-Status eines Projekts an seinem (entfernten) Ort; null = nie geprüft/lokal. */
+/** Last stored harness status of a project at its (remote) location; null = never checked/local. */
 export function savedRemoteHarnesses(projectId: string | null | undefined, location: string | null | undefined): RemoteHarnessStatus[] | null {
   if (!projectId || !location || !location.startsWith('ssh:')) return null
   try {
@@ -118,8 +118,8 @@ export function savedRemoteHarnesses(projectId: string | null | undefined, locat
 }
 
 /**
- * Lauf am Ziel ist an einem abgelaufenen Login gescheitert: im gespeicherten Prüfergebnis vermerken, damit das Routing
- * die Harness dort nicht mehr wählt (bis zur nächsten Prüfung).
+ * A run at the target failed due to an expired login: note it in the stored check result so that routing
+ * no longer picks the harness there (until the next check).
  */
 export function noteRemoteLoginFailure(projectId: string, location: string, harness: Hid, detail: string): void {
   if (!location.startsWith('ssh:')) return

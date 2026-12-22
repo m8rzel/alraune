@@ -1,9 +1,9 @@
-// Richtlinie „Erlaubte Harnesses“ einer Organisation (OrgPolicies.allowedHarnesses). Der Server speichert und verteilt
-// sie nur – Läufe passieren auf den Geräten. Diese App hält sich daran beim Start eines Laufs (Thread, Koordinator) und
-// in der Harness-Auswahl. Das ist eine Regel für kooperative Clients, keine Sperre: eine veränderte App kann sie
-// übergehen, und der Server kann das nicht erkennen (siehe docs/CRYPTO.md).
-// Zwischenspeicher in den Einstellungen, damit die Regel auch offline und direkt nach dem App-Start gilt:
-// Organisation → erlaubte Harnesses, Projekt → Organisation. Unbekannt = keine Einschränkung.
+// An organization's "Allowed harnesses" policy (OrgPolicies.allowedHarnesses). The server only stores and distributes
+// it – runs happen on the devices. This app abides by it when starting a run (thread, coordinator) and
+// in the harness selection. This is a rule for cooperative clients, not a lock: a modified app can
+// bypass it, and the server cannot detect that (see docs/CRYPTO.md).
+// Cache in the settings so the rule also applies offline and right after app start:
+// organization → allowed harnesses, project → organization. Unknown = no restriction.
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
 import type { HarnessAvailability } from '../routing/router'
 import { t } from '@shared/i18n'
@@ -11,9 +11,9 @@ import { t } from '@shared/i18n'
 export const HARNESS_POLICY_KEY = 'sync.harnessPolicy'
 
 export interface HarnessPolicyCache {
-  /** null = alle erlaubt */
+  /** null = all allowed */
   orgs: Record<string, HarnessId[] | null>
-  /** Projekt (lokale ID) → Organisation */
+  /** Project (local ID) → organization */
   projects: Record<string, string>
 }
 
@@ -24,7 +24,7 @@ interface SettingsRepo {
 
 const EMPTY: HarnessPolicyCache = { orgs: {}, projects: {} }
 
-/** Liste vom Server → bekannte Harnesses. Unbekannte Kennungen (neuere App) fallen weg; bleibt nichts, ist nichts erlaubt. */
+/** List from the server → known harnesses. Unknown identifiers (newer app) are dropped; if nothing remains, nothing is allowed. */
 export function normalizeAllowed(list: readonly string[] | null | undefined): HarnessId[] | null {
   if (!list) return null
   return HARNESS_IDS.filter((h) => list.includes(h))
@@ -39,7 +39,7 @@ export function writeHarnessPolicy(repo: SettingsRepo, cache: HarnessPolicyCache
   repo.setSetting(HARNESS_POLICY_KEY, cache)
 }
 
-/** Erlaubte Harnesses für ein Projekt; null = keine Einschränkung (kein Org-Projekt oder alle erlaubt) */
+/** Allowed harnesses for a project; null = no restriction (not an org project or all allowed) */
 export function allowedHarnessesFor(repo: SettingsRepo, projectId: string): HarnessId[] | null {
   const c = readHarnessPolicy(repo)
   const org = c.projects[projectId]
@@ -47,7 +47,7 @@ export function allowedHarnessesFor(repo: SettingsRepo, projectId: string): Harn
   return c.orgs[org] ?? null
 }
 
-/** Hinweis, warum eine Harness in diesem Projekt gesperrt ist – null, wenn sie laufen darf */
+/** Note on why a harness is blocked in this project – null if it may run */
 export function harnessPolicyBlock(repo: SettingsRepo, projectId: string, harness: HarnessId): string | null {
   const allowed = allowedHarnessesFor(repo, projectId)
   if (!allowed || allowed.includes(harness)) return null
@@ -57,7 +57,7 @@ export function harnessPolicyBlock(repo: SettingsRepo, projectId: string, harnes
     : t('The organization allows none of the harnesses available here in this project')
 }
 
-/** Gesperrte Harnesses eines Projekts mit Grund (für die Auswahl in der Oberfläche) */
+/** Blocked harnesses of a project with reason (for the selection in the UI) */
 export function blockedHarnesses(repo: SettingsRepo, projectId: string): Partial<Record<HarnessId, string>> {
   const out: Partial<Record<HarnessId, string>> = {}
   for (const h of HARNESS_IDS) {
@@ -67,7 +67,7 @@ export function blockedHarnesses(repo: SettingsRepo, projectId: string): Partial
   return out
 }
 
-/** Verfügbarkeit fürs Routing: gesperrte Harnesses gelten als nicht verfügbar (Routing und Ausweich wählen dann eine erlaubte) */
+/** Availability for routing: blocked harnesses count as unavailable (routing and fallback then pick an allowed one) */
 export function applyHarnessPolicy(av: HarnessAvailability, repo: SettingsRepo, projectId: string | null | undefined): HarnessAvailability {
   if (!projectId) return av
   const allowed = allowedHarnessesFor(repo, projectId)

@@ -1,4 +1,4 @@
-// git-Aufrufe für Diff, Übernehmen und Verwerfen: immer execFile mit Argument-Array, nie eine Shell.
+// git calls for diff, apply and discard: always execFile with an argument array, never a shell.
 import { execFile } from 'node:child_process'
 import { childPathEnv } from '../harness/util'
 import { t } from '@shared/i18n'
@@ -33,14 +33,14 @@ export function git(cwd: string, args: string[], env?: Record<string, string>, t
   return runCmd('git', args, { cwd, env, timeoutMs })
 }
 
-/** Wie git(), wirft aber mit deutscher Meldung bei Fehler und liefert stdout ohne Zeilenende. */
+/** Like git(), but throws with a German message on error and returns stdout without the trailing newline. */
 export async function gitOut(cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
   const r = await git(cwd, args, env)
   if (!r.ok) throw new Error(t('git {command} failed: {error}', { command: args[0], error: r.err.split('\n')[0] || t('unknown error') }))
   return r.out.replace(/\n$/, '')
 }
 
-/** Einträge aus `git status --porcelain -z` (nur Pfade). */
+/** Entries from `git status --porcelain -z` (paths only). */
 export function parsePorcelainZ(out: string): string[] {
   const parts = out.split('\0')
   const files: string[] = []
@@ -49,26 +49,26 @@ export function parsePorcelainZ(out: string): string[] {
     if (p.length < 4) continue
     const x = p[0]
     files.push(p.slice(3))
-    // Bei Umbenennung/Kopie folgt der alte Pfad als eigener Eintrag
+    // On rename/copy the old path follows as a separate entry
     if (x === 'R' || x === 'C') i++
   }
   return files
 }
 
 // ---------------------------------------------------------------------------------------------
-// Ausführungsort für git: lokal (execFile) oder am SSH-Ziel (je Aufruf ein `ssh -T`, Argumente gequotet).
+// Where git runs: locally (execFile) or at the SSH target (one `ssh -T` per call, arguments quoted).
 
 export type GitRunner = (cwd: string, args: string[], env?: Record<string, string>, timeoutMs?: number) => Promise<GitResult>
 
 export interface GitHost {
-  /** null = lokal; sonst z. B. "ssh:mini". */
+  /** null = local; otherwise e.g. "ssh:mini". */
   location: string | null
   run: GitRunner
 }
 
 export const LOCAL_GIT: GitHost = { location: null, run: git }
 
-/** Wie gitOut, aber am gegebenen Ort. */
+/** Like gitOut, but at the given location. */
 export async function gitOutAt(host: GitHost, cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
   const r = await host.run(cwd, args, env)
   if (!r.ok) throw new Error(t('git {command} failed: {error}', { command: args[0], error: r.err.split('\n')[0] || t('unknown error') }))

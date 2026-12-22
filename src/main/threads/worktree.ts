@@ -1,6 +1,6 @@
-// Arbeitsordner je Thread: eigener Git-Worktree, wenn der Projektordner ein Git-Repo mit mindestens einem Commit ist,
-// sonst der Projektordner selbst. Bei SSH-Orten wird der Worktree per git über ssh am Ziel angelegt
-// (<repo>.leitstand-worktrees/<threadId>), bei Docker lokal (der Container sieht ihn per Bind-Mount).
+// Work folder per thread: own git worktree if the project folder is a git repo with at least one commit,
+// otherwise the project folder itself. For SSH locations the worktree is created via git over ssh on the target
+// (<repo>.leitstand-worktrees/<threadId>), for Docker locally (the container sees it via bind mount).
 import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -15,13 +15,13 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
 export interface Workdir {
-  /** Arbeitsordner (cwd) des Threads. */
+  /** Work folder (cwd) of the thread. */
   path: string
   branch: string | null
   kind: 'worktree' | 'project'
-  /** Erklärung für die Statuszeile im Thread. */
+  /** Explanation for the status line in the thread. */
   note: string
-  /** Bestehender Worktree wird weiter genutzt. */
+  /** Existing worktree is reused. */
   reused?: boolean
 }
 
@@ -39,7 +39,7 @@ export function branchNameFor(title: string, threadId: string): string {
   return `leitstand/${slug}-${short}`
 }
 
-/** Project.location des Projekts, falls der Aufrufer ihn nicht mitgibt (ohne initialisierten Kontext: lokal). */
+/** Project.location of the project, if the caller doesn't pass it (without initialized context: local). */
 function projectLocation(projectId: string): string {
   try {
     return getRepo().getProject(projectId)?.location ?? 'local'
@@ -54,11 +54,11 @@ export async function prepareWorkdir(opts: {
   projectId: string
   threadId: string
   title: string
-  /** Project.location ('local' | 'docker:<c>' | 'ssh:<host>'); fehlt er, wird er aus der DB gelesen. */
+  /** Project.location ('local' | 'docker:<c>' | 'ssh:<host>'); if missing, it is read from the DB. */
   location?: string
 }): Promise<Workdir> {
   const plain = (note: string): Workdir => ({ path: opts.projectPath, branch: null, kind: 'project', note })
-  // Chat ohne Projekt: eigener Scratch-Ordner pro Thread, kein Git
+  // Chat without a project: own scratch folder per thread, no git
   if (isInbox(opts.projectId)) {
     const dir = scratchDirIn(opts.dataDir, opts.threadId)
     mkdirSync(dir, { recursive: true })
@@ -67,7 +67,7 @@ export async function prepareWorkdir(opts: {
   const loc = workLocationFor(opts.location ?? projectLocation(opts.projectId), opts.projectPath)
   if (loc.kind === 'ssh' && loc.host) {
     const r = await prepareRemoteWorktree(loc.host, opts.projectPath, opts.threadId, branchNameFor(opts.title, opts.threadId))
-    if (r.kind === 'worktree') workLocationFor(`ssh:${loc.host}`, r.path) // Ort für den Lauf im Worktree merken
+    if (r.kind === 'worktree') workLocationFor(`ssh:${loc.host}`, r.path) // Remember the location for the run in the worktree
     return { path: r.path, branch: r.branch, kind: r.kind, note: r.note }
   }
   if (loc.kind === 'cloud') return plain(t('Work location “cloud” is not supported yet.'))
@@ -75,7 +75,7 @@ export async function prepareWorkdir(opts: {
 
   const top = await git(opts.projectPath, ['rev-parse', '--show-toplevel'])
   if (!top.ok) return plain(t('The project folder is not a Git repo – the thread works directly in the project folder.'))
-  // Ablage .leitstand/ nie mitcommitten – auch wenn der Thread ohne Worktree im Projektordner arbeitet
+  // Never commit the .leitstand/ storage – even if the thread works in the project folder without a worktree
   await excludeLeitstandDir(opts.projectPath)
   const head = await git(opts.projectPath, ['rev-parse', '--verify', '--quiet', 'HEAD'])
   if (!head.ok) return plain(t('The Git repo has no commit yet – the thread works directly in the project folder.'))
@@ -83,7 +83,7 @@ export async function prepareWorkdir(opts: {
   const wtRoot = join(opts.dataDir, 'worktrees', opts.projectId, opts.threadId)
   if (loc.kind === 'docker' && loc.host && !(await containerMountsPath(loc.host, wtRoot)))
     return plain(t('Container {container} cannot see the worktree folder (no bind mount) – the thread works directly in the project folder.', { container: loc.host }))
-  // Projektordner kann ein Unterordner des Repos sein → derselbe Unterordner im Worktree
+  // Project folder can be a subfolder of the repo → the same subfolder in the worktree
   const sub = relative(realpathSync(top.out), realpathSync(opts.projectPath))
   const cwd = sub ? join(wtRoot, sub) : wtRoot
   const branch = branchNameFor(opts.title, opts.threadId)
@@ -104,8 +104,8 @@ export async function prepareWorkdir(opts: {
 }
 
 /**
- * Ablage .leitstand/ (z. B. .leitstand/artifacts/ für Harnesses ohne Leitstand-Werkzeuge) nie mit committen:
- * Eintrag in info/exclude des Repos (lokal, unversioniert, gilt für alle Worktrees). Fehler sind egal.
+ * Never commit the .leitstand/ storage (e.g. .leitstand/artifacts/ for harnesses without Leitstand tools):
+ * entry in the repo's info/exclude (local, unversioned, applies to all worktrees). Errors don't matter.
  */
 async function excludeLeitstandDir(wtRoot: string): Promise<void> {
   const common = await git(wtRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
@@ -117,18 +117,18 @@ async function excludeLeitstandDir(wtRoot: string): Promise<void> {
     mkdirSync(join(common.out, 'info'), { recursive: true })
     appendFileSync(file, `${cur && !cur.endsWith('\n') ? '\n' : ''}# ${PRODUCT_NAME}: thread storage\n.leitstand/\n`)
   } catch {
-    // nicht schlimm: dann zeigt git status die Ablage als neue Dateien
+    // not a problem: then git status shows the storage as new files
   }
 }
 
-/** Branch eines Worktrees umbenennen (vorgewärmter Thread bekommt erst beim Absenden seinen Titel). */
+/** Rename a worktree's branch (a prewarmed thread only gets its title on send). */
 export async function renameWorktreeBranch(cwd: string, branch: string): Promise<boolean> {
   return (await git(cwd, ['branch', '-m', branch])).ok
 }
 
 /**
- * Nie benutzten, vorgewärmten Arbeitsordner wegräumen: Scratch-Ordner nur wenn leer, Worktree nur ohne Änderungen
- * (git worktree remove ohne --force) und den Branch nur ohne eigene Commits (git branch -d). Sonst bleibt alles stehen.
+ * Clean up a never-used, prewarmed work folder: scratch folder only if empty, worktree only without changes
+ * (git worktree remove without --force) and the branch only without its own commits (git branch -d). Otherwise everything stays.
  */
 export async function discardPreparedWorkdir(opts: { projectPath: string; dataDir: string; projectId: string; threadId: string; wd: Workdir }): Promise<void> {
   if (opts.wd.kind !== 'worktree' || !opts.wd.branch) return

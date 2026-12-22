@@ -1,5 +1,5 @@
-// Eigene Migrationen für Phase 4: Bibliothek, Docs, geplante Aufgaben, Connectors.
-// Nur anhängen, nie einen Eintrag ändern; name ist eindeutig und dauerhaft.
+// Own migrations for phase 4: library, docs, scheduled tasks, connectors.
+// Only append, never change an entry; name is unique and permanent.
 import type { FeatureMigration } from './types'
 
 export const migrations: FeatureMigration[] = [
@@ -118,8 +118,8 @@ export const migrations: FeatureMigration[] = [
   `
   },
   {
-    // OAuth für entfernte Connectors: Art der Anmeldung und nicht geheime Angaben (Ablauf, Aussteller, eigene Client-ID).
-    // Token und Client-Daten liegen verschlüsselt in hub_connector_secrets (kind 'oauth').
+    // OAuth for remote connectors: kind of sign-in and non-secret details (expiry, issuer, own client ID).
+    // Tokens and client data are stored encrypted in hub_connector_secrets (kind 'oauth').
     name: 'hub-2-connector-oauth',
     sql: `
   ALTER TABLE hub_connectors ADD COLUMN auth TEXT NOT NULL DEFAULT 'none';
@@ -127,9 +127,9 @@ export const migrations: FeatureMigration[] = [
   `
   },
   {
-    // Bereich je Connector: scope 'all' (alle Projekte, Standard – bestehende bleiben überall aktiv) oder 'only'
-    // (nur die Projekte mit mode 'only'). Bei 'all' kann ein Projekt ihn mit mode 'off' abschalten.
-    // „Ohne Projekt“ (prj_inbox) zählt wie ein Projekt. Zeilen verschwinden mit Connector oder Projekt.
+    // Scope per connector: scope 'all' (all projects, default – existing ones stay active everywhere) or 'only'
+    // (only the projects with mode 'only'). With 'all' a project can switch it off with mode 'off'.
+    // 'Ohne Projekt' (prj_inbox) counts like a project. Rows disappear with the connector or the project.
     name: 'hub-3-connector-scopes',
     sql: `
   ALTER TABLE hub_connectors ADD COLUMN scope TEXT NOT NULL DEFAULT 'all';
@@ -142,8 +142,8 @@ export const migrations: FeatureMigration[] = [
   `
   },
   {
-    // Werkzeug-Schalter (abgeschaltete Werkzeuge: Harness sieht sie nicht, Aufrufe gesperrt) und Harness-Auswahl
-    // (Harnesses, die den Connector nicht bekommen). tools speichert ab jetzt Werkzeug-Infos statt nur Namen.
+    // Tool switches (disabled tools: the harness does not see them, calls blocked) and harness selection
+    // (harnesses that do not get the connector). tools now stores tool info instead of just names.
     name: 'hub-4-connector-tools-harnesses',
     sql: `
   ALTER TABLE hub_connectors ADD COLUMN disabled_tools TEXT NOT NULL DEFAULT '[]';
@@ -151,7 +151,7 @@ export const migrations: FeatureMigration[] = [
   `
   },
   {
-    // Skills: Dateien unter <dataDir>/skills/<name>/, hier nur Herkunft und Schalter
+    // Skills: files under <dataDir>/skills/<name>/, here only origin and switch
     name: 'hub-5-skills',
     sql: `
   CREATE TABLE hub_skills (
@@ -166,7 +166,7 @@ export const migrations: FeatureMigration[] = [
   `
   },
   {
-    // Plugins (Format von Claude Code) und Marktplätze: Dateien unter <dataDir>/plugins bzw. <dataDir>/marketplaces
+    // Plugins (Claude Code format) and marketplaces: files under <dataDir>/plugins or <dataDir>/marketplaces
     name: 'hub-6-plugins',
     sql: `
   CREATE TABLE hub_marketplaces (
@@ -191,8 +191,8 @@ export const migrations: FeatureMigration[] = [
   `
   },
   {
-    // Kommentar-Pins auf Design-Boards (Stelle im Board, Element als Hinweis) und Erledigt-Status.
-    // Alte Kommentare: ohne Pin, offen.
+    // Comment pins on design boards (position in the board, element as a hint) and done status.
+    // Old comments: without a pin, open.
     name: 'hub-7-comment-pins',
     sql: `
   ALTER TABLE hub_artifact_comments ADD COLUMN board_id TEXT;
@@ -205,7 +205,7 @@ export const migrations: FeatureMigration[] = [
   `
   },
   {
-    // Antworten am Pin (Faden, auch von der Harness) und gesammelte Kommentare, die erst gebündelt rausgehen
+    // Replies at the pin (thread, also from the harness) and collected comments that only go out bundled
     name: 'hub-8-comment-threads',
     sql: `
   ALTER TABLE hub_artifact_comments ADD COLUMN parent_id TEXT;
@@ -215,22 +215,22 @@ export const migrations: FeatureMigration[] = [
   `
   },
   {
-    // Wer eine Version angelegt hat („Du“, Harness-Name, „Koordinator“); alte Versionen: unbekannt
+    // Who created a version ("Du", harness name, "Koordinator"); old versions: unknown
     name: 'hub-9-version-author',
     sql: `
   ALTER TABLE hub_artifact_versions ADD COLUMN author TEXT;
   `
   },
   {
-    // Herkunft eines Connectors (MCP-Registry, selbst angelegt, aus Claude Code/Codex …, anderes Gerät); alte: unbekannt
+    // Origin of a connector (MCP registry, self-created, from Claude Code/Codex …, other device); old ones: unknown
     name: 'hub-10-connector-origin',
     sql: `
   ALTER TABLE hub_connectors ADD COLUMN origin TEXT NOT NULL DEFAULT '{}';
   `
   },
   {
-    // Kommentare abgleichen (sync/comments.ts): Autor (Konto, E-Mail, Signatur), Bearbeiten, wer zuletzt erledigt/geöffnet
-    // hat (state_*; state_at = Status wurde je gesetzt), Antworten an Doc-Kommentaren, Löschvermerke. Alte: ohne Autor = eigene.
+    // Sync comments (sync/comments.ts): author (account, email, signature), editing, who last resolved/reopened
+    // (state_*; state_at = status was ever set), replies to doc comments, deletion markers. Old ones: without author = own.
     name: 'hub-11-comment-sync',
     sql: `
   ALTER TABLE hub_artifact_comments ADD COLUMN author_account TEXT;

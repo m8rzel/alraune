@@ -1,4 +1,4 @@
-// Bibliothek: Typen, Filter, Sortierung, Ordner, Angepinntes, Quellen-Schlüssel und Hervorhebung – ohne DOM, damit testbar.
+// Library: types, filters, sorting, folders, pinned items, source keys and highlighting – without DOM so it is testable.
 import type { ArtifactSource, HubDoc, LibraryItem } from '@shared/api/hub'
 import { translatedLabels } from './format'
 import { getLocale, t } from '@shared/i18n'
@@ -6,17 +6,17 @@ import { getLocale, t } from '@shared/i18n'
 export type LibraryTab = 'recent' | 'artifacts' | 'chats' | 'schedules'
 export type LibrarySort = 'opened' | 'edited' | 'title'
 export type LibraryLayout = 'grid' | 'list'
-/** Inhaltliche Art wie bei claude.ai (Dokumente, Folien, Tabelle, …), abgebildet auf unsere Artefakt-Arten. */
+/** Content kind as on claude.ai (documents, slides, spreadsheet, …), mapped to our artifact kinds. */
 export type LibraryType = 'document' | 'slides' | 'table' | 'design' | 'data' | 'image' | 'link' | 'other'
 export type OpenedWithin = 'any' | 'today' | '7d' | '30d'
 export type LibraryStatus = 'all' | 'active' | 'archived'
 
-/** Gemerkte Filter (Pref „library“). Suche wird bewusst nicht gemerkt. */
+/** Remembered filters (pref "library"). Search is deliberately not remembered. */
 export interface LibraryFilters {
   tab: LibraryTab
-  /** Leer = alle Arten. */
+  /** Empty = all kinds. */
   types: LibraryType[]
-  /** 'all' | 'imported' | 'h:<harness>' | 'thread' | 'coordinator' | 'docs' | Import-Quelle */
+  /** 'all' | 'imported' | 'h:<harness>' | 'thread' | 'coordinator' | 'docs' | import source */
   source: string
   projectId: string
   sort: LibrarySort
@@ -31,7 +31,7 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
   types: [],
   source: 'all',
   projectId: 'all',
-  // „Neueste“ = letzte Bearbeitung; „Zuletzt geöffnet“ nur, wenn man es wählt (Öffnen sortiert sonst nicht um)
+  // "Newest" = last edit; "Recently opened" only when chosen (otherwise opening doesn't re-sort)
   sort: 'edited',
   layout: 'grid',
   opened: 'any',
@@ -61,10 +61,10 @@ export const SORT_LABELS: Record<LibrarySort, string> = translatedLabels({ opene
 export const OPENED_LABELS: Record<OpenedWithin, string> = translatedLabels({ any: 'Any time', today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days' })
 export const STATUS_LABELS: Record<LibraryStatus, string> = translatedLabels({ all: 'All', active: 'Active', archived: 'Archived' })
 
-/** Eintrag der Bibliothek: Artefakt oder Doc. Docs tragen die id „doc:<docId>“ und docId. */
+/** Library entry: artifact or doc. Docs carry the id "doc:<docId>" and docId. */
 export type LibraryEntry = LibraryItem & { docId?: string; updatedAt?: string }
 
-/** Doc als Bibliothekseintrag (Art „Dokument“), damit jedes Doc in der Bibliothek auftaucht und dort öffnet. */
+/** Doc as a library entry (kind "document"), so that every doc shows up in the library and opens there. */
 export function docEntry(d: HubDoc, projectName: string): LibraryEntry {
   const text = d.content.replace(/\s+\n/g, '\n').trim()
   return {
@@ -100,7 +100,7 @@ const TABLE_EXT = ['xls', 'xlsx', 'csv', 'tsv', 'ods', 'numbers']
 const DATA_EXT = ['json', 'ndjson', 'xml', 'yaml', 'yml', 'sql', 'parquet', 'sqlite', 'db']
 const DESIGN_EXT = ['svg', 'fig', 'sketch', 'psd', 'ai', 'html', 'htm']
 
-/** Inhaltliche Art eines Eintrags. */
+/** Content kind of an entry. */
 export function typeOf(i: Pick<LibraryEntry, 'kind' | 'fileName' | 'path' | 'docId'>): LibraryType {
   if (i.docId || i.kind === 'markdown') return 'document'
   if (i.kind === 'html') return 'design'
@@ -115,14 +115,14 @@ export function typeOf(i: Pick<LibraryEntry, 'kind' | 'fileName' | 'path' | 'doc
   return 'other'
 }
 
-/** Quelle für den Filter: Threads nach Harness getrennt, Docs eigen, sonst die gespeicherte Quelle. */
+/** Source for the filter: threads separated by harness, docs on their own, otherwise the stored source. */
 export function sourceKey(i: Pick<LibraryEntry, 'source' | 'threadHarness' | 'docId'>): string {
   if (i.docId) return 'docs'
   if (i.source === 'thread') return i.threadHarness ? `h:${i.threadHarness}` : 'thread'
   return i.source
 }
 
-/** Reihenfolge im Filter: Harnesses, Thread ohne Harness, Koordinator, Docs, Importe. */
+/** Order in the filter: harnesses, thread without harness, coordinator, docs, imports. */
 export function sourceKeysOf(items: Pick<LibraryEntry, 'source' | 'threadHarness' | 'docId'>[]): string[] {
   const keys = [...new Set(items.map(sourceKey))]
   const rank = (k: string) => (k.startsWith('h:') ? 0 : k === 'thread' ? 1 : k === 'coordinator' ? 2 : k === 'docs' ? 3 : 4)
@@ -136,25 +136,25 @@ export function titleMatches(title: string, q: string): boolean {
   return !n || norm(title).includes(n)
 }
 
-// ---------- Ordner, Angepinntes, Geöffnet (renderer-Prefs, kein Backend) ----------
+// ---------- Folders, pinned, opened (renderer prefs, no backend) ----------
 
 export interface LibraryFolder {
   id: string
   name: string
-  /** Schlüssel der Einträge (Artefakt-ID bzw. „doc:<id>“). */
+  /** Keys of the entries (artifact ID or "doc:<id>"). */
   itemIds: string[]
   createdAt: string
 }
 
-/** Verweis auf einen Eintrag für Seitenleiste (angepinnt, zuletzt geöffnet). */
+/** Reference to an entry for the sidebar (pinned, recently opened). */
 export interface LibraryRef {
   key: string
   title: string
   projectId: string
   type: LibraryType
-  /** Angepinnt bzw. geöffnet am. */
+  /** Pinned or opened at. */
   at: string
-  /** Nur „zuletzt geöffnet“: erstes Öffnen. Die Seitenleiste sortiert danach, damit erneutes Öffnen nichts verschiebt. */
+  /** Only "recently opened": first opening. The sidebar sorts by it so that opening again doesn't move anything. */
   firstAt?: string
 }
 
@@ -164,7 +164,7 @@ export function folderIndex(folders: LibraryFolder[]): Map<string, string> {
   return m
 }
 
-/** Legt einen Eintrag in einen Ordner (null = aus allen Ordnern nehmen). Ein Eintrag liegt in höchstens einem Ordner. */
+/** Puts an entry into a folder (null = take it out of all folders). An entry lives in at most one folder. */
 export function moveToFolder(folders: LibraryFolder[], key: string, folderId: string | null): LibraryFolder[] {
   return folders.map((f) => {
     const rest = f.itemIds.filter((x) => x !== key)
@@ -182,7 +182,7 @@ export function renameFolder(folders: LibraryFolder[], id: string, name: string)
   return n ? folders.map((f) => (f.id === id ? { ...f, name: n } : f)) : folders
 }
 
-/** Entfernt Einträge aus Ordnern, Angepinntem und „Geöffnet“ (nach dem Löschen). */
+/** Removes entries from folders, pinned and "opened" (after deleting). */
 export function forgetKey<T extends { key: string }>(refs: T[], key: string): T[] {
   return refs.filter((r) => r.key !== key)
 }
@@ -191,13 +191,13 @@ export function togglePinned(pins: LibraryRef[], ref: Omit<LibraryRef, 'at'>, no
   return pins.some((p) => p.key === ref.key) ? pins.filter((p) => p.key !== ref.key) : [...pins, { ...ref, at: now }]
 }
 
-/** Merkt „zuletzt geöffnet“ (neueste zuerst, höchstens max Einträge). */
+/** Remembers "recently opened" (newest first, at most max entries). */
 export function recordOpened(list: LibraryRef[], ref: Omit<LibraryRef, 'at'>, now: string, max = 60): LibraryRef[] {
   const prev = list.find((r) => r.key === ref.key)
   return [{ ...ref, at: now, firstAt: prev?.firstAt ?? prev?.at ?? now }, ...list.filter((r) => r.key !== ref.key)].slice(0, max)
 }
 
-/** Hält Titel in Verweisen aktuell (nach Umbenennen) – gibt dieselbe Liste zurück, wenn sich nichts ändert. */
+/** Keeps titles in references up to date (after renaming) – returns the same list if nothing changes. */
 export function syncRefTitles(refs: LibraryRef[], titles: Map<string, string>): LibraryRef[] {
   let changed = false
   const next = refs.map((r) => {
@@ -209,7 +209,7 @@ export function syncRefTitles(refs: LibraryRef[], titles: Map<string, string>): 
   return changed ? next : refs
 }
 
-/** „Letzte Elemente“ der Seitenleiste: Projekte und geöffnete Artefakte gemischt nach Zeit. */
+/** "Recent items" in the sidebar: projects and opened artifacts mixed by time. */
 export function mixRecents<P extends { id: string; at: string }, A extends { key: string; at: string }>(
   projects: P[],
   artifacts: A[],
@@ -220,18 +220,18 @@ export function mixRecents<P extends { id: string; at: string }, A extends { key
   return all.slice(0, limit).map(({ kind, item }) => ({ kind, item }) as { kind: 'project'; item: P } | { kind: 'artifact'; item: A })
 }
 
-// ---------- Filter und Sortierung ----------
+// ---------- Filters and sorting ----------
 
 export interface FilterContext {
-  /** IDs mit Treffer im Textinhalt (aus hub.artifacts.searchText). */
+  /** IDs with a match in the text content (from hub.artifacts.searchText). */
   contentHits: ReadonlySet<string>
-  /** Schlüssel → zuletzt geöffnet (ISO). */
+  /** Key → last opened (ISO). */
   opened: ReadonlyMap<string, string>
   pinned: ReadonlySet<string>
   archivedProjects: ReadonlySet<string>
-  /** Schlüssel → Ordner-ID. */
+  /** Key → folder ID. */
   folderOf: ReadonlyMap<string, string>
-  /** Geöffneter Ordner (null = oberste Ebene). */
+  /** Open folder (null = top level). */
   folderId: string | null
   now: number
 }
@@ -259,9 +259,9 @@ function openedSince(within: OpenedWithin, now: number): number {
 }
 
 /**
- * Filtert und sortiert Einträge für die Artefakt-Reiter.
- * „Neueste“: alles (auch Einträge in Ordnern). „Artefakte“: oberste Ebene ohne Ordner-Inhalt bzw. Inhalt des offenen Ordners.
- * Mit Suche wird immer über alles gesucht.
+ * Filters and sorts entries for the artifact tabs.
+ * "Newest": everything (including entries in folders). "Artifacts": top level without folder contents, or contents of the open folder.
+ * With a search, everything is always searched.
  */
 export function filterItems(items: LibraryEntry[], f: LibraryFilters, q: string, ctx: FilterContext): LibraryEntry[] {
   const query = q.trim()
@@ -302,17 +302,17 @@ export function sortEntries<T extends { id: string; title: string; createdAt: st
   return copy
 }
 
-/** Sortiert Chats/Aufgaben (ohne „geöffnet“): opened wirkt wie „bearbeitet“. */
+/** Sorts chats/tasks (without "opened"): opened acts like "edited". */
 export const sortItems = <T extends { id: string; title: string; createdAt: string; updatedAt?: string }>(items: T[], sort: LibrarySort): T[] => sortEntries(items, sort)
 
-/** Graue Zeile unter dem Titel: „Geöffnet: vor 18 Min.“ bzw. „Bearbeitet: …“. ago formatiert relativ. */
+/** Gray line below the title: "Opened: 18 min ago" or "Edited: …". ago formats relatively. */
 export function timeLabel(i: Pick<LibraryEntry, 'createdAt' | 'updatedAt'>, openedIso: string | undefined, sort: LibrarySort, ago: (iso: string) => string): string {
   const edited = editedAt(i)
   if (sort !== 'edited' && openedIso) return t('Opened: {time}', { time: ago(openedIso) })
   return t('Edited: {time}', { time: ago(edited) })
 }
 
-/** Liest gemerkte Filter, auch alte Stände (Reiter „Importiert“, Einzel-Typ, Sortierung „newest“). */
+/** Reads remembered filters, including old states (tab "Imported", single type, sort "newest"). */
 export function normalizeFilters(raw: unknown): LibraryFilters {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const f: LibraryFilters = { ...DEFAULT_LIBRARY_FILTERS }
@@ -337,7 +337,7 @@ export function normalizeFilters(raw: unknown): LibraryFilters {
   return f
 }
 
-/** Setzt gemerkte Werte zurück, die es nicht mehr gibt (Projekt, Quelle). */
+/** Resets remembered values that no longer exist (project, source). */
 export function effectiveFilters(f: LibraryFilters, ctx: { projectIds: string[]; sourceKeys: string[] }): LibraryFilters {
   return {
     ...f,
@@ -347,12 +347,12 @@ export function effectiveFilters(f: LibraryFilters, ctx: { projectIds: string[];
   }
 }
 
-/** Anzahl gesetzter Filter neben Suche (für Hinweis/„Zurücksetzen“). */
+/** Number of filters set besides search (for notice/"Reset"). */
 export function activeFilterCount(f: LibraryFilters): number {
   return (f.types.length ? 1 : 0) + (f.source !== 'all' ? 1 : 0) + (f.projectId !== 'all' ? 1 : 0) + (f.opened !== 'any' ? 1 : 0) + (f.status !== 'all' ? 1 : 0) + (f.pinnedOnly ? 1 : 0)
 }
 
-/** Zerlegt Text in Stücke mit/ohne Treffer (Groß-/Kleinschreibung egal). */
+/** Splits text into pieces with/without a match (case-insensitive). */
 export function highlightParts(text: string, q: string): { text: string; hit: boolean }[] {
   const n = norm(q.trim())
   if (!n) return [{ text, hit: false }]
@@ -368,7 +368,7 @@ export function highlightParts(text: string, q: string): { text: string; hit: bo
   return parts.length ? parts : [{ text, hit: false }]
 }
 
-/** Nächster Index für Pfeiltasten im Raster (cols = Spalten der aktuellen Breite). */
+/** Next index for arrow keys in the grid (cols = columns at the current width). */
 export function gridMove(index: number, key: string, count: number, cols: number): number {
   if (count === 0) return -1
   const c = Math.max(1, cols)

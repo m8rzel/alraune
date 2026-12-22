@@ -1,6 +1,6 @@
-// Inhalt einer Quelle (Git-Repo): Plugins (.claude-plugin/marketplace.json), Skills (skills/<name>/SKILL.md) und
-// Connectors (.mcp.json im Format von Claude Code). Eine Quelle braucht mindestens eins davon. Nur lesen, nichts ausführen.
-// Format dokumentiert in docs/SOURCES.md.
+// Contents of a source (Git repo): plugins (.claude-plugin/marketplace.json), skills (skills/<name>/SKILL.md) and
+// connectors (.mcp.json in Claude Code's format). A source needs at least one of them. Only read, execute nothing.
+// Format documented in docs/SOURCES.md.
 
 import { existsSync, lstatSync, readdirSync, readFileSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import { parseSkillMd } from './skills'
 
 const CONNECTOR_NAME_RE = /^[A-Za-z0-9_-]{1,40}$/
 const KEY_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/
-/** ${VAR} oder ${VAR:-…}: Wert setzt der Nutzer selbst, er steht nicht im Repo. */
+/** ${VAR} or ${VAR:-…}: the user sets the value themselves, it is not in the repo. */
 const PLACEHOLDER_RE = /\$\{[^}]*\}/
 
 function readJson(file: string): Record<string, unknown> | null {
@@ -22,7 +22,7 @@ function readJson(file: string): Record<string, unknown> | null {
   }
 }
 
-/** Fremdes Repo: jeder Lesefehler (skills als Datei, SKILL.md als Ordner …) lässt nur diesen Eintrag weg. */
+/** Third-party repo: any read error (skills as a file, SKILL.md as a folder …) only leaves out this entry. */
 export function sourceSkills(dir: string): SourceSkillDef[] {
   const root = join(dir, 'skills')
   let entries: Dirent[]
@@ -43,19 +43,19 @@ export function sourceSkills(dir: string): SourceSkillDef[] {
       if (!SKILL_NAME_RE.test(name) || name !== d.name) continue
       out.push({ name, description: parsed.description.slice(0, 500) })
     } catch {
-      /* unlesbar: weglassen */
+      /* unreadable: leave out */
     }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /**
- * Befehl oder Adresse, die nur im Repo selbst funktioniert (Platzhalter wie ${CLAUDE_PLUGIN_ROOT}, relative Pfade):
- * übernommen wird nur die Befehlszeile, nicht die Dateien – solche Einträge bietet die Quelle nicht an.
+ * Command or address that only works in the repo itself (placeholders like ${CLAUDE_PLUGIN_ROOT}, relative paths):
+ * only the command line is taken over, not the files – the source does not offer such entries.
  */
 const repoBound = (v: string) => PLACEHOLDER_RE.test(v) || /^\.{1,2}[/\\]/.test(v)
 
-/** Werte aus dem Repo: feste Werte werden übernommen, Platzhalter bleiben leer (Nutzer trägt sie ein). */
+/** Values from the repo: fixed values are taken over, placeholders stay empty (the user fills them in). */
 function pairs(v: unknown): { key: string; value: string | null }[] {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return []
   return Object.entries(v as Record<string, unknown>)

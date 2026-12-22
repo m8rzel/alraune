@@ -1,9 +1,9 @@
-// Einstellungsdialog: Bereiche, Titel und wohin ein Sprung (⌘,, Menü, „Einstellungen → Abo“ …) führt.
+// Settings dialog: sections, titles and where a jump (⌘,, menu, "Settings → Subscription" …) leads.
 import { describe, expect, it } from 'vitest'
 import { isSettingsSection, SETTINGS_SECTIONS, settingsAfterOpen, settingsLabel } from '../src/renderer/src/lib/settingsSections'
 
-describe('Bereiche der Einstellungen', () => {
-  it('alle Bereiche, in dieser Reihenfolge, eindeutig', () => {
+describe('settings sections', () => {
+  it('all sections, in this order, unique', () => {
     expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual([
       'general', 'account', 'billing', 'org', 'usage',
       'harness', 'routing', 'permissions',
@@ -13,12 +13,12 @@ describe('Bereiche der Einstellungen', () => {
     expect(new Set(SETTINGS_SECTIONS.map((s) => s.label)).size).toBe(SETTINGS_SECTIONS.length)
   })
 
-  it('Gruppen stehen zusammen, keine Gruppe taucht zweimal auf', () => {
+  it('groups stay together, no group appears twice', () => {
     const groups = SETTINGS_SECTIONS.map((s) => s.group).filter((g, i, a) => i === 0 || a[i - 1] !== g)
     expect(groups).toEqual(['Du', 'Agenten', 'Erweiterungen', 'Diese App'])
   })
 
-  it('frühere Seiten der Seitenleiste sind Bereiche der Einstellungen', () => {
+  it('former sidebar pages are settings sections', () => {
     expect(settingsLabel('harness')).toBe('Harnesses')
     expect(settingsLabel('routing')).toBe('Routing')
     expect(settingsLabel('devices')).toBe('Geräte')
@@ -27,14 +27,14 @@ describe('Bereiche der Einstellungen', () => {
     expect(settingsLabel('plugins')).toBe('Plugins')
   })
 
-  it('Titel passen zu den Verweisen in Meldungen („Einstellungen → …“)', () => {
+  it('titles match the references in messages ("Settings → …")', () => {
     expect(settingsLabel('billing')).toBe('Abo')
     expect(settingsLabel('sync')).toBe('Speicherort & Schlüssel')
     expect(settingsLabel('org')).toBe('Organisation')
     expect(settingsLabel('permissions')).toBe('Rechte')
   })
 
-  it('nur bekannte Bereiche gelten', () => {
+  it('only known sections count', () => {
     expect(isSettingsSection('usage')).toBe(true)
     expect(isSettingsSection('harness')).toBe(true)
     expect(isSettingsSection('library')).toBe(false)
@@ -43,23 +43,23 @@ describe('Bereiche der Einstellungen', () => {
   })
 })
 
-describe('Sprung in die Einstellungen', () => {
-  it('geschlossen ohne Ziel (⌘,, Menü): Allgemein', () => {
+describe('jump into the settings', () => {
+  it('closed without target (⌘,, menu): General', () => {
     expect(settingsAfterOpen(null)).toBe('general')
   })
 
-  it('offen ohne Ziel: bleibt im aktuellen Bereich (⌘, und Menü feuern beide)', () => {
+  it('open without target: stays in the current section (⌘, and menu both fire)', () => {
     expect(settingsAfterOpen('org')).toBe('org')
     expect(settingsAfterOpen(settingsAfterOpen('sync'))).toBe('sync')
   })
 
-  it('ein Ziel gewinnt immer, auch über einen offenen Bereich', () => {
+  it('a target always wins, even over an open section', () => {
     expect(settingsAfterOpen(null, 'billing')).toBe('billing')
     expect(settingsAfterOpen('general', 'sync')).toBe('sync')
     expect(settingsAfterOpen('usage', 'permissions')).toBe('permissions')
   })
 
-  it('unbekanntes Ziel führt nach Allgemein statt ins Leere', () => {
+  it('unknown target leads to General instead of nowhere', () => {
     expect(settingsAfterOpen('org', 'library')).toBe('general')
     expect(settingsAfterOpen(null, '')).toBe('general')
   })

@@ -1,5 +1,5 @@
-// Gemeinsamer Bereich „Quellen“ für Plugins, Skills und Connectors: Quelle hinzufügen (mit Vorschau des Inhalts)
-// und Skills bzw. Connectors daraus übernehmen. Format: docs/SOURCES.md.
+// Shared "Sources" section for plugins, skills and connectors: add a source (with a preview of the content)
+// and adopt skills or connectors from it. Format: docs/SOURCES.md.
 
 import { useEffect, useRef, useState } from 'react'
 import { Check, FolderGit2, Plus } from 'lucide-react'
@@ -11,7 +11,7 @@ import { t, tn } from '@shared/i18n'
 
 const chip = 'rounded-md bg-hover px-1.5 text-[11px] text-text2'
 
-/** „5 Plugins · 19 Skills“ – leere Teile weglassen. */
+/** "5 Plugins · 19 Skills" – leave out empty parts. */
 export const sourceCounts = (m: MarketplaceView) =>
   [m.plugins ? tn(m.plugins, '{count} plugin', '{count} plugins') : '', m.skills ? tn(m.skills, '{count} skill', '{count} skills') : '', m.connectors ? tn(m.connectors, '{count} connector', '{count} connectors') : '']
     .filter(Boolean)
@@ -36,14 +36,14 @@ function PreviewList({ title, items }: { title: string; items: { name: string; d
   )
 }
 
-/** Quelle hinzufügen: Adresse eingeben, Inhalt ansehen, dann erst eintragen. */
+/** Add a source: enter an address, look at the content, only then add it. */
 export function AddSourceDialog({ onClose, onDone }: { onClose: () => void; onDone: (m: MarketplaceView) => void }) {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<SourcePreview | null>(null)
-  // nicht übernommene Vorschau gleich verwerfen (sonst liegt der Clone 15 min im Temp-Ordner)
+  // discard a preview that wasn't adopted right away (otherwise the clone sits in the temp folder for 15 min)
   const pending = useRef<string | null>(null)
-  // zählt jede Vorschau-Anfrage; eine Antwort für eine überholte Anfrage (Dialog zu, Eingabe geändert) wird verworfen
+  // counts every preview request; an answer for an outdated request (dialog closed, input changed) is discarded
   const generation = useRef(0)
   const discard = () => {
     generation.current++
@@ -137,7 +137,7 @@ export function AddSourceDialog({ onClose, onDone }: { onClose: () => void; onDo
   )
 }
 
-/** Unten auf den Seiten Skills und Connectors: was die Quellen anbieten, mit „Übernehmen“. */
+/** At the bottom of the Skills and Connectors pages: what the sources offer, with "Adopt". */
 export function SourcesSection({ kind, onInstalled }: { kind: 'skills' | 'connectors'; onInstalled: () => void }) {
   const reloadOn = (e: { type: string }) => e.type === 'marketplaces.updated'
   const skills = useApi('hub.sources.skills', kind === 'skills' ? [] : null, reloadOn)

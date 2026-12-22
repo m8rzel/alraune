@@ -1,4 +1,4 @@
-// Organisationen (Phase 4): Einladungen, Mitglieder, Teams, Richtlinien, Notfall-Zugang – SQLite und Postgres.
+// Organizations (phase 4): invitations, members, teams, policies, emergency access – SQLite and Postgres.
 import { randomBytes } from 'node:crypto'
 import { deriveIdentity, endorseRecovery, linkKey, newKey, openForPerson, publicIdentity, sealForPerson, sealLink, signGrant, signRecoveryClaim, unb64 } from '@alraune/protocol'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -15,7 +15,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
   const req = requester(() => h)
 
-  /** anna gründet eine Organisation */
+  /** anna founds an organization */
   async function org(anna: Person) {
     const orgId = rid()
     const space = rid()
@@ -24,7 +24,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(r.statusCode).toBe(201)
     return { orgId, space, key, wire: r.json() }
   }
-  /** lädt ein und nimmt an */
+  /** invites and accepts */
   async function join(by: Person, orgId: string, who: Person, role: 'owner' | 'admin' | 'member' = 'member') {
     const inv = await req(by.s, 'POST', `/v1/orgs/${orgId}/invites`, { email: who.s.email, role })
     expect(inv.statusCode).toBe(201)
@@ -36,7 +36,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     return req(by.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(by.id, space, target(to), role, keyVersion, key))
   }
 
-  it('gründet eine Organisation mit eigenem Bereich', async () => {
+  it('founds an organization with its own space', async () => {
     const anna = await person(h, 'anna@example.org')
     const { orgId, space, wire } = await org(anna)
     expect(wire).toMatchObject({ id: orgId, meta: 'a1.firma', role: 'owner', space, tier: 'enterprise' })
@@ -51,7 +51,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       seats: { used: 1, limit: null },
     })
     expect((await req(anna.s, 'GET', '/v1/spaces')).json()).toEqual([expect.objectContaining({ id: space, kind: 'org', role: 'owner', org: orgId, meta: 'a1.firma' })])
-    // vergebene IDs; Fremde sehen nichts
+    // taken IDs; strangers see nothing
     expect((await req(anna.s, 'POST', '/v1/orgs', { id: orgId, meta: 'a1.x', space: { id: rid(), sealedKey: 'a1.k' } })).statusCode).toBe(409)
     expect((await req(anna.s, 'POST', '/v1/orgs', { id: rid(), meta: 'a1.x', space: { id: space, sealedKey: 'a1.k' } })).statusCode).toBe(409)
     const eve = await person(h, 'eve@example.org')
@@ -59,7 +59,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(eve.s, 'GET', '/v1/orgs')).json()).toEqual([])
   })
 
-  it('lädt per Mail ein; angenommen wartet das Mitglied auf Schlüssel', async () => {
+  it('invites by mail; once accepted, the member waits for keys', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const { orgId, space, key } = await org(anna)
@@ -70,7 +70,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', `/v1/orgs/${orgId}/invites`, { email: 'ben@example.org', role: 'member' })).statusCode).toBe(409)
     expect((await req(ben.s, 'GET', '/v1/invites')).json()).toEqual([inv.json()])
     expect((await req(anna.s, 'GET', '/v1/invites')).json()).toEqual([])
-    // fremde Einladung lässt sich nicht annehmen
+    // someone else's invitation cannot be accepted
     expect((await req(anna.s, 'POST', `/v1/invites/${inv.json().id}/accept`)).statusCode).toBe(404)
     const acc = await req(ben.s, 'POST', `/v1/invites/${inv.json().id}/accept`)
     expect(acc.statusCode).toBe(200)
@@ -78,36 +78,36 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(ben.s, 'GET', '/v1/invites')).json()).toEqual([])
     let d = (await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json()
     expect(d.members.find((m: { account: string }) => m.account === ben.s.accountId)).toMatchObject({ role: 'member', awaitingKeys: true })
-    expect(d.invites).toEqual([]) // Einladungen sehen nur admins
+    expect(d.invites).toEqual([]) // only admins see invitations
     expect(d.seats.used).toBe(2)
-    // Admin-Gerät gibt den Schlüssel
+    // admin device gives the key
     expect((await grant(anna, space, ben, 'editor', key)).statusCode).toBe(201)
     d = (await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json()
     expect(d.members.find((m: { account: string }) => m.account === ben.s.accountId).awaitingKeys).toBe(false)
-    // schon Mitglied → keine neue Einladung
+    // already a member → no new invitation
     expect((await req(anna.s, 'POST', `/v1/orgs/${orgId}/invites`, { email: 'ben@example.org', role: 'member' })).statusCode).toBe(409)
-    // member lädt nicht ein
+    // member does not invite
     expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/invites`, { email: 'cara@example.org', role: 'member' })).statusCode).toBe(403)
   })
 
-  it('Einladungen: Rollen, Ablehnen, Zurückziehen, Ablauf', async () => {
+  it('invitations: roles, declining, withdrawing, expiry', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const cara = await person(h, 'cara@example.org')
     const { orgId } = await org(anna)
     await join(anna, orgId, ben, 'admin')
-    // admin vergibt kein owner
+    // admin does not grant owner
     expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/invites`, { email: 'cara@example.org', role: 'owner' })).statusCode).toBe(403)
     const i1 = (await req(ben.s, 'POST', `/v1/orgs/${orgId}/invites`, { email: 'cara@example.org', role: 'member' })).json()
     expect((await req(anna.s, 'GET', `/v1/orgs/${orgId}`)).json().invites).toEqual([i1])
-    // die Eingeladene lehnt ab
+    // the invitee declines
     expect((await req(cara.s, 'DELETE', `/v1/orgs/${orgId}/invites/${i1.id}`)).statusCode).toBe(204)
     expect((await req(cara.s, 'POST', `/v1/invites/${i1.id}/accept`)).statusCode).toBe(404)
-    // admin zieht zurück
+    // admin withdraws
     const i2 = (await req(ben.s, 'POST', `/v1/orgs/${orgId}/invites`, { email: 'cara@example.org', role: 'member' })).json()
     expect((await req(anna.s, 'DELETE', `/v1/orgs/${orgId}/invites/${i2.id}`)).statusCode).toBe(204)
     expect((await req(cara.s, 'GET', '/v1/invites')).json()).toEqual([])
-    // Ablauf nach 7 Tagen (Sitzung vorher neu holen)
+    // expiry after 7 days (fetch a new session beforehand)
     const i3 = (await req(ben.s, 'POST', `/v1/orgs/${orgId}/invites`, { email: 'cara@example.org', role: 'member' })).json()
     h.clock.t += 7 * 24 * 60 * 60_000 + 1
     const { login } = await import('./helpers')
@@ -116,7 +116,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(c2, 'POST', `/v1/invites/${i3.id}/accept`)).statusCode).toBe(404)
   })
 
-  it('Einladungen sind je Organisation und Zieladresse begrenzt (3 in 24 h)', async () => {
+  it('invitations are limited per organization and target address (3 in 24 h)', async () => {
     await h.close()
     h = await harness(kind, { RATE_LIMITS: 'true' })
     const anna = await person(h, 'anna@example.org')
@@ -130,11 +130,11 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', `/v1/orgs/${o1.orgId}/invites`, { email: 'eve@example.org', role: 'member' })).statusCode).toBe(429)
     expect((await req(anna.s, 'POST', `/v1/orgs/${o1.orgId}/invites`, { email: 'EVE@example.org', role: 'member' })).statusCode).toBe(429)
     expect(h.mailer.invites).toHaveLength(3)
-    // eine andere Organisation kann das Kontingent nicht für alle aufbrauchen
+    // another organization cannot use up the quota for everyone
     const o2inv = await req(anna.s, 'POST', `/v1/orgs/${o2.orgId}/invites`, { email: 'eve@example.org', role: 'member' })
     expect(o2inv.statusCode).toBe(201)
     expect((await req(anna.s, 'DELETE', `/v1/orgs/${o2.orgId}/invites/${o2inv.json().id}`)).statusCode).toBe(204)
-    // andere Adressen bleiben frei; nach 24 h geht es wieder
+    // other addresses stay free; after 24 h it works again
     expect((await req(anna.s, 'POST', `/v1/orgs/${o1.orgId}/invites`, { email: 'finn@example.org', role: 'member' })).statusCode).toBe(201)
     h.clock.t += 24 * 60 * 60_000 + 1
     const { login } = await import('./helpers')
@@ -142,7 +142,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(a2, 'POST', `/v1/orgs/${o1.orgId}/invites`, { email: 'eve@example.org', role: 'member' })).statusCode).toBe(201)
   })
 
-  it('Rollen in der Organisation: owner nur durch owner, der letzte owner bleibt', async () => {
+  it('roles in the organization: owner only by owner, the last owner stays', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const cara = await person(h, 'cara@example.org')
@@ -158,7 +158,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(ben.s, 'DELETE', `/v1/orgs/${orgId}/members/${anna.s.accountId}`)).statusCode).toBe(403)
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}/members/${ben.s.accountId}`, { role: 'owner' })).statusCode).toBe(200)
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}/members/${anna.s.accountId}`, { role: 'member' })).statusCode).toBe(200)
-    // Richtlinien und Name nur admin+
+    // policies and name only admin+
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { meta: 'a1.neu' })).statusCode).toBe(403)
     const p = await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { meta: 'a1.neu', policies: { allowLinks: false } })
     expect(p.statusCode).toBe(200)
@@ -167,7 +167,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowLinks: 'ja' } })).statusCode).toBe(400)
   })
 
-  it('Teams nur mit Org-Mitgliedern; leere Teams lassen sich löschen', async () => {
+  it('teams only with org members; empty teams can be deleted', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const eve = await person(h, 'eve@example.org')
@@ -181,12 +181,12 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(t.json()).toEqual({ space: team, meta: 'a1.team', memberCount: 1 })
     expect((await grant(anna, team, ben, 'editor', key)).statusCode).toBe(201)
     expect((await grant(anna, team, eve, 'viewer', key)).statusCode).toBe(403)
-    // auch mit erlaubtem Teilen nach außen bleibt ein Team intern
+    // even with external sharing allowed a team stays internal
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowExternalSharing: true } })).statusCode).toBe(200)
     expect((await grant(anna, team, eve, 'viewer', key)).statusCode).toBe(403)
     expect((await req(anna.s, 'GET', `/v1/orgs/${orgId}`)).json().teams).toEqual([{ space: team, meta: 'a1.team', memberCount: 2 }])
     expect((await req(ben.s, 'GET', '/v1/spaces')).json().find((s: { id: string }) => s.id === team)).toMatchObject({ kind: 'team', org: orgId })
-    // Team mit Projekt → 409, leer → 204
+    // team with project → 409, empty → 204
     expect((await req(anna.s, 'POST', `/v1/spaces/${team}/objects`, { id: rid(), kind: 'project', wrappedKey: 'a1.w', meta: 'a1.m' })).statusCode).toBe(201)
     expect((await req(anna.s, 'DELETE', `/v1/orgs/${orgId}/teams/${team}`)).statusCode).toBe(409)
     const empty = rid()
@@ -196,13 +196,13 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'GET', `/v1/spaces/${empty}`)).statusCode).toBe(404)
   })
 
-  it('setzt Richtlinien durch: Links und Teilen nach außen', async () => {
+  it('enforces policies: links and external sharing', async () => {
     const anna = await person(h, 'anna@example.org')
     const eve = await person(h, 'eve@example.org')
     const { orgId, space, key } = await org(anna)
     const obj = rid()
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/objects`, { id: obj, kind: 'project', wrappedKey: 'a1.w', meta: 'a1.m' })).statusCode).toBe(201)
-    // Links: erlaubt → angelegt; verboten → 403 und bestehende Links unerreichbar
+    // links: allowed → created; forbidden → 403 and existing links unreachable
     const lid = rid(16)
     const lk = await linkKey()
     const body = await sealLink(lk, lid, { v: 1, title: 'x', createdAt: '2026-12-18T10:00:00.000Z', threads: [] })
@@ -211,9 +211,9 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', '/v1/links', { id: rid(16), object: obj, body })).statusCode).toBe(403)
     expect((await req(anna.s, 'PUT', `/v1/links/${lid}`, { body })).statusCode).toBe(403)
     expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(404)
-    // Teilen nach außen: Org-Bereich nimmt Externe nur mit allowExternalSharing auf
+    // external sharing: org space only accepts externals with allowExternalSharing
     expect((await grant(anna, space, eve, 'viewer', key)).statusCode).toBe(403)
-    // und Projekte verlassen die Organisation nur dann
+    // and projects only leave the organization then
     const own = await sharedSpace(req, anna)
     expect((await req(anna.s, 'POST', `/v1/objects/${obj}/move`, { space: own.space, wrappedKey: 'a1.x', keyVersion: 1 })).statusCode).toBe(403)
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowExternalSharing: true } })).statusCode).toBe(200)
@@ -221,7 +221,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', `/v1/objects/${obj}/move`, { space: own.space, wrappedKey: 'a1.x', keyVersion: 1 })).statusCode).toBe(200)
   })
 
-  it('Richtlinie „Erlaubte Harnesses“: Standard alle, Liste speichern, an Mitglieder verteilen', async () => {
+  it('policy "Allowed harnesses": default all, save list, distribute to members', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const { orgId } = await org(anna)
@@ -230,18 +230,18 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const set = await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: ['codex', 'claude-code', 'codex'] } })
     expect(set.statusCode).toBe(200)
     expect(set.json().policies).toMatchObject({ allowedHarnesses: ['codex', 'claude-code'], allowLinks: true })
-    // Mitglieder bekommen die Richtlinie mit der Liste der Organisationen (für die Durchsetzung auf ihren Geräten)
+    // members get the policy with the list of organizations (for enforcement on their devices)
     expect((await req(ben.s, 'GET', '/v1/orgs')).json()[0].policies.allowedHarnesses).toEqual(['codex', 'claude-code'])
-    // andere Richtlinien ändern die Liste nicht
+    // other policies do not change the list
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowLinks: false } })).json().policies.allowedHarnesses).toEqual(['codex', 'claude-code'])
-    // ungültig: leer, falscher Typ, kaputte Kennung; Mitglieder dürfen nicht ändern
+    // invalid: empty, wrong type, broken identifier; members may not change it
     for (const bad of [[], 'codex', ['Codex!'], [1]]) expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: bad } })).statusCode).toBe(400)
     expect((await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: null } })).statusCode).toBe(403)
-    // zurück auf alle
+    // back to all
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: null } })).json().policies.allowedHarnesses).toBeNull()
   })
 
-  it('Richtlinie „Artefakt-Connectors“: Standard nur lesend, setzen, prüfen, verteilen', async () => {
+  it('policy "Artifact connectors": default read-only, set, check, distribute', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const { orgId } = await org(anna)
@@ -251,9 +251,9 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(set.statusCode).toBe(200)
     expect(set.json().policies.artifactConnectors).toEqual({ mode: 'on', hosts: ['mcp.example.com', '*.linear.app'] })
     expect((await req(ben.s, 'GET', '/v1/orgs')).json()[0].policies.artifactConnectors).toEqual({ mode: 'on', hosts: ['mcp.example.com', '*.linear.app'] })
-    // andere Richtlinien lassen sie stehen
+    // other policies leave it in place
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowLinks: false } })).json().policies.artifactConnectors.mode).toBe('on')
-    // ändern ohne Nachfrage
+    // change without asking
     const auto = await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: { mode: 'auto', hosts: null } } })
     expect(auto.statusCode).toBe(200)
     expect((await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json().policies.artifactConnectors).toEqual({ mode: 'auto', hosts: null })
@@ -263,7 +263,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: { mode: 'off' } } })).json().policies.artifactConnectors).toEqual({ mode: 'off', hosts: null })
   })
 
-  it('Gast gibt es nicht in Org- und Team-Bereichen', async () => {
+  it('there is no guest in org and team spaces', async () => {
     const anna = await person(h, 'anna@example.org')
     const eve = await person(h, 'eve@example.org')
     const { orgId, space, key } = await org(anna)
@@ -272,7 +272,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, g)).statusCode).toBe(403)
   })
 
-  it('entfernt ein Org-Mitglied aus allen Bereichen der Organisation und setzt rotationDue', async () => {
+  it('removes an org member from all spaces of the organization and sets rotationDue', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const { orgId, space, key } = await org(anna)
@@ -281,7 +281,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const team = rid()
     expect((await req(anna.s, 'POST', `/v1/orgs/${orgId}/teams`, { space: { id: team, sealedKey: 'a1.k', meta: 'a1.t' } })).statusCode).toBe(201)
     expect((await grant(anna, team, ben, 'editor', key)).statusCode).toBe(201)
-    // ein eigener geteilter Bereich außerhalb der Organisation bleibt unberührt
+    // an own shared space outside the organization stays unaffected
     const own = await sharedSpace(req, anna)
     expect((await grant(anna, own.space, ben, 'viewer', own.key)).statusCode).toBe(201)
     const obj = rid()
@@ -297,7 +297,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'DELETE', `/v1/orgs/${orgId}/members/${ben.s.accountId}`)).statusCode).toBe(404)
   })
 
-  it('herabgestufter Org-Admin verliert die Verwaltungsrechte in Org-Bereich und Team (S-2)', async () => {
+  it('demoted org admin loses management rights in org space and team (S-2)', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const cara = await person(h, 'cara@example.org')
@@ -314,10 +314,10 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const obj = rid()
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/objects`, { id: obj, kind: 'project', wrappedKey: 'a1.w', meta: 'a1.m' })).statusCode).toBe(201)
     const own = await sharedSpace(req, ben)
-    // als Org-Admin darf ben verwalten
+    // as org admin ben may manage
     expect((await grant(ben, team, cara, 'viewer', teamKey)).statusCode).toBe(201)
 
-    // herabstufen: space_members.role bleibt 'admin', wirksam ist nur noch 'editor'
+    // demote: space_members.role stays 'admin', only 'editor' is effective
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}/members/${ben.s.accountId}`, { role: 'member' })).statusCode).toBe(200)
     const spaces = (await req(ben.s, 'GET', '/v1/spaces')).json() as { id: string; role: string }[]
     expect(spaces.find((s) => s.id === space)?.role).toBe('editor')
@@ -330,12 +330,12 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       expect((await req(ben.s, 'DELETE', `/v1/spaces/${s}/members/${cara.s.accountId}`)).statusCode).toBe(403)
     }
     expect((await req(ben.s, 'POST', `/v1/objects/${obj}/move`, { space: own.space, wrappedKey: 'a1.x', keyVersion: 1 })).statusCode).toBe(403)
-    // Schreiben als editor bleibt erlaubt
+    // writing as editor stays allowed
     expect((await req(ben.s, 'POST', `/v1/objects/${obj}/log`, { entries: [{ id: 'e1', body: 'a1.e' }] })).statusCode).toBe(200)
-    // anna (owner) kann bens veraltete admin-Zeile jetzt wie die eines editors behandeln
+    // anna (owner) can now treat ben's stale admin row like that of an editor
     expect((await grant(anna, space, ben, 'editor', key)).statusCode).toBe(200)
 
-    // Externe im Org-Bereich (ohne Org-Mitgliedschaft): schreiben höchstens, verwalten nie – auch als admin freigegeben
+    // externals in the org space (without org membership): write at most, never manage – even when granted as admin
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowExternalSharing: true } })).statusCode).toBe(200)
     expect((await grant(anna, space, eve, 'admin', key)).statusCode).toBe(201)
     expect((await req(eve.s, 'GET', `/v1/spaces/${space}`)).json().role).toBe('editor')
@@ -343,7 +343,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(eve.s, 'POST', `/v1/spaces/${space}/rotate`, {})).statusCode).toBe(403)
   })
 
-  it('Verlassen: Mitglied geht selbst', async () => {
+  it('leaving: member leaves on their own', async () => {
     const anna = await person(h, 'anna@example.org')
     const cara = await person(h, 'cara@example.org')
     const { orgId, space, key } = await org(anna)
@@ -355,7 +355,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'GET', `/v1/spaces/${space}/members`)).json()).toEqual([expect.objectContaining({ account: anna.s.accountId, rotationDue: true })])
   })
 
-  it('Notfall-Zugang: Pseudo-Konto ohne E-Mail, nur in Bereichen der eigenen Organisation', async () => {
+  it('emergency access: pseudo account without email, only in spaces of its own organization', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const { orgId, space, key } = await org(anna)
@@ -365,7 +365,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const endorsement = await endorseRecovery(anna.id, orgId, recPub)
     expect((await req(ben.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement: await endorseRecovery(ben.id, orgId, recPub) })).statusCode).toBe(403)
     expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: { ...recPub, id: 'falsch' }, endorsement })).statusCode).toBe(400)
-    // ohne, mit fremder oder für eine andere Organisation ausgestellter Signatur: abgelehnt
+    // without, with a foreign signature or one issued for another organization: rejected
     expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub })).statusCode).toBe(400)
     expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement: await endorseRecovery(ben.id, orgId, recPub) })).statusCode).toBe(403)
     expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement: await endorseRecovery(anna.id, 'andere-org', recPub) })).statusCode).toBe(400)
@@ -379,12 +379,12 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, g)).statusCode).toBe(201)
     const m = (await req(anna.s, 'GET', `/v1/spaces/${space}/members`)).json().find((x: { account: string }) => x.account === account)
     expect(m).toMatchObject({ email: '', role: 'admin', identity: recPub })
-    // nicht in fremden Bereichen
+    // not in foreign spaces
     const own = await sharedSpace(req, anna)
     expect((await req(anna.s, 'POST', `/v1/spaces/${own.space}/members`, await grantFor(anna.id, own.space, recTarget, 'admin', 1, own.key))).statusCode).toBe(403)
-    // per E-Mail nicht auffindbar
+    // not findable by email
     expect((await req(anna.s, 'GET', `/v1/accounts/lookup?email=${encodeURIComponent(account)}`)).statusCode).toBe(400)
-    // gleiche Identität erneut → nichts ändert sich; neue Identität → aus den Bereichen entfernt, Schlüsselwechsel fällig
+    // same identity again → nothing changes; new identity → removed from the spaces, key rotation due
     expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement })).statusCode).toBe(200)
     expect((await req(anna.s, 'GET', `/v1/spaces/${space}/members`)).json()).toHaveLength(2)
     const rec2 = await publicIdentity(await deriveIdentity(randomBytes(32)))
@@ -394,7 +394,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(after[0].rotationDue).toBe(true)
   })
 
-  it('Notfall-Zugang übernehmen: nur mit Nachweis der Notfall-Identität, nur das eigene Konto, nur Bereiche der Organisation', async () => {
+  it('take over emergency access: only with proof of the emergency identity, only the own account, only spaces of the organization', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const cara = await person(h, 'cara@example.org')
@@ -408,22 +408,22 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(anna.id, space, { account: recAcc, boxPublic: recPub.boxPublic }, 'admin', 1, key))).statusCode).toBe(201)
     const proof = async (by: Person, signer = rec, at = h.clock.t) => ({ at, sig: await signRecoveryClaim(signer, orgId, by.s.accountId, at) })
 
-    // ben (admin, wartet auf Schlüssel) mit gültigem Nachweis: bekommt die versiegelte Freigabe der Notfall-Identität
+    // ben (admin, waiting for keys) with valid proof: gets the sealed grant of the emergency identity
     const keys = await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(ben))
     expect(keys.statusCode).toBe(200)
     const entry = keys.json().spaces.find((x: { space: string }) => x.space === space)
     expect(entry.grant.account).toBe(recAcc)
     expect(Buffer.from(await openForPerson(rec, entry.grant.sealedKey))).toEqual(Buffer.from(key))
-    // falscher Signierer, fremdes Konto im Nachweis, abgelaufen, Mitglied ohne Admin-Rolle
+    // wrong signer, foreign account in the proof, expired, member without admin role
     const other = await deriveIdentity(randomBytes(32))
     expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(ben, other))).statusCode).toBe(403)
     expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(anna))).statusCode).toBe(403)
     expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(ben, rec, h.clock.t - 10 * 60_000))).statusCode).toBe(400)
     expect((await req(cara.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(cara))).statusCode).toBe(403)
 
-    // eintragen: eigene, selbst signierte Freigabe
+    // add: own, self-signed grant
     const self = await signGrant(ben.id, { space, account: ben.s.accountId, role: 'admin', keyVersion: 1, sealedKey: await sealForPerson(unb64(ben.pub.boxPublic), key) })
-    // Rolle über der eigenen Org-Rolle, fremdes Konto, fremde Signatur, Bereich außerhalb: abgelehnt
+    // role above the own org role, foreign account, foreign signature, space outside: rejected
     const asOwner = await signGrant(ben.id, { space, account: ben.s.accountId, role: 'owner', keyVersion: 1, sealedKey: self.sealedKey })
     expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/claim`, { ...(await proof(ben)), grants: [{ space, grant: asOwner }] })).statusCode).toBe(403)
     const forCara = await signGrant(ben.id, { space, account: cara.s.accountId, role: 'editor', keyVersion: 1, sealedKey: self.sealedKey })
@@ -443,7 +443,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(ben.s, 'GET', `/v1/spaces/${space}`)).json()).toMatchObject({ role: 'admin', grant: self })
   })
 
-  it('ruft den Haken für Stufen-Grenzen auf (Organisationen, Plätze)', async () => {
+  it('calls the hook for tier limits (organizations, seats)', async () => {
     await h.close()
     const calls: string[] = []
     const { limitReached } = await import('../src/app')
@@ -475,5 +475,5 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
 }
 
-describe('Organisationen (SQLite)', () => suite('sqlite'))
-describe.skipIf(!PG_URL)('Organisationen (Postgres)', () => suite('postgres'))
+describe('Organizations (SQLite)', () => suite('sqlite'))
+describe.skipIf(!PG_URL)('Organizations (Postgres)', () => suite('postgres'))

@@ -1,11 +1,11 @@
-// Druckseite eines Designs (für den PDF-Export): je Board eine benannte Seite in Boardgröße. Das Protokoll liefert sie
-// unter leitstand-artifact://<id>/@v<n>/?ls-print=1 aus – gleicher Ursprung wie die Boards, sonst druckt Chromium
-// breitere Boards in fremden iframes leer.
+// Print page of a design (for the PDF export): one named page per board at board size. The protocol serves it
+// at leitstand-artifact://<id>/@v<n>/?ls-print=1 – same origin as the boards, otherwise Chromium prints
+// wider boards in foreign iframes blank.
 import { designGroups, type DesignManifest } from '@shared/api/hub'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-/** title wird „__ls_ready“, sobald alle Boards geladen sind */
+/** title becomes "__ls_ready" as soon as all boards are loaded */
 export function printPageHtml(m: DesignManifest): string {
   const boards = designGroups(m.boards).flatMap((g) => g.boards)
   const pages = boards

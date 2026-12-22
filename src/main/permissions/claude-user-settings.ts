@@ -1,5 +1,5 @@
-// Eigene Claude-Einstellungen des Nutzers (~/.claude/settings.json) – nur lesen, nie schreiben.
-// Wo sie strenger sind als die Leitstand-Stufe, zeigt die Rechte-Übersicht einen Hinweis.
+// The user's own Claude settings (~/.claude/settings.json) – read only, never written.
+// Where they are stricter than the Leitstand level, the permissions overview shows a notice.
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ export interface ClaudeUserPermissions {
   deny: string[]
   ask: string[]
   defaultMode: string | null
-  /** „disableBypassPermissionsMode": "disable" – dann lässt Claude Code die Stufe „Frei“ nicht zu. */
+  /** "disableBypassPermissionsMode": "disable" – then Claude Code doesn't allow the "Frei" level. */
   bypassDisabled: boolean
 }
 
@@ -42,7 +42,7 @@ export function readClaudeUserSettings(home = homedir()): ClaudeUserPermissions 
 
 const list = (xs: string[]) => (xs.length > 4 ? `${xs.slice(0, 4).join(', ')} … (${xs.length})` : xs.join(', '))
 
-/** Hinweise für die Rechte-Übersicht (Claude Code), wo ~/.claude/settings.json strenger ist als die Leitstand-Stufe. */
+/** Notices for the permissions overview (Claude Code) where ~/.claude/settings.json is stricter than the Leitstand level. */
 export function claudeUserSettingsHints(s: ClaudeUserPermissions | null, level: PermissionLevel): string[] {
   if (!s) return []
   const out: string[] = []

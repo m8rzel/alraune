@@ -1,28 +1,28 @@
-// Zuschauen, während ein Agent im Browser arbeitet: ein sichtbarer Alraune-Cursor, der vor Klick und Tippen zum Ziel
-// gleitet und beim Klick kurz eindrückt, sein Namens-Schild („tippt …“) und eine schmale Statusleiste („Alraune steuert
-// diesen Tab“). Mehr wird nicht gezeichnet, insbesondere kein Rahmen um das Ziel-Element.
-// Ohne Electron, testbar. Die Skripte laufen wie die Snapshot-Skripte in der isolierten Welt (snapshot.ts) und finden
-// Elemente über dieselbe Ref-Tabelle (window.__leitstand).
+// Watching while an agent works in the browser: a visible Alraune cursor that glides to the target before clicks and typing
+// and briefly presses in on a click, its name tag ("typing …") and a slim status bar ("Alraune is controlling
+// this tab"). Nothing more is drawn, in particular no frame around the target element.
+// Without Electron, testable. The scripts run like the snapshot scripts in the isolated world (snapshot.ts) and find
+// elements via the same ref table (window.__leitstand).
 //
-// Das Overlay hängt in einem geschlossenen Shadow-Root an einem eigenen Element <alraune-overlay> am Ende von
-// <html>, mit pointer-events: none und höchstem z-index – es fängt keine Klicks ab und stört die Seite nicht.
-// Bekannte Grenze: Die Seite kann das Host-Element selbst im DOM sehen (z. B. per querySelector oder
-// MutationObserver), nur nicht hineinschauen. Das ist hingenommen: Es verrät nur, dass Alraune gerade steuert.
-// browser_snapshot lässt das Host-Element aus, für Bildschirmfotos des Agenten wird es vorher ausgeblendet.
+// The overlay hangs in a closed shadow root on its own element <alraune-overlay> at the end of
+// <html>, with pointer-events: none and the highest z-index – it intercepts no clicks and doesn't disturb the page.
+// Known limit: the page can see the host element itself in the DOM (e.g. via querySelector or
+// MutationObserver), just not look inside. That is accepted: it only reveals that Alraune is currently in control.
+// browser_snapshot leaves out the host element; for the agent's screenshots it is hidden beforehand.
 import { MARK_HALO_WIDTH, MARK_INK_WIDTH, MARK_OVER_INK, MARK_PATHS, MARK_VIEWBOX, PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
-/** Erkennungszeichen der Overlay-Skripte (für Ersatz-Treiber in Tests). */
+/** Marker of the overlay scripts (for substitute drivers in tests). */
 export const OVERLAY_MARKER = '__alrauneOverlay'
 export const OVERLAY_TAG = 'alraune-overlay'
-/** Dauer der Cursor-Bewegung: je nach Strecke zwischen MIN und MAX, damit der Nutzer mitkommt. */
+/** Duration of the cursor movement: between MIN and MAX depending on distance, so the user can follow. */
 export const CURSOR_MOVE_MIN_MS = 250
 export const CURSOR_MOVE_MAX_MS = 600
 const CURSOR_MS_PER_PX = 0.45
-/** Nach so langer Ruhe blendet das Namens-Schild halb aus. */
+/** After this much idle time the name tag fades out halfway. */
 export const PILL_IDLE_MS = 2_000
 
-/** Bewegungsdauer für eine Strecke in Pixeln (dieselbe Formel steht im Seiten-Skript). */
+/** Movement duration for a distance in pixels (the same formula is in the page script). */
 export function cursorMoveMs(distance: number): number {
   return Math.round(Math.min(CURSOR_MOVE_MAX_MS, Math.max(CURSOR_MOVE_MIN_MS, CURSOR_MOVE_MIN_MS + distance * CURSOR_MS_PER_PX)))
 }
@@ -38,7 +38,7 @@ export type OverlayStep =
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-/** Kurzer Text für die Statusleiste. `label` kommt schon in Anführungszeichen (wie in service.ts) oder als ref. */
+/** Short text for the status bar. `label` already comes in quotes (as in service.ts) or as a ref. */
 export function overlayStepText(step: OverlayStep): string {
   switch (step.action) {
     case 'open':
@@ -58,28 +58,28 @@ export function overlayStepText(step: OverlayStep): string {
   }
 }
 
-/** Kopfzeile der Statusleiste. */
+/** Header line of the status bar. */
 export function overlayTitle(who: string | null): string {
   return who ? t('{product} is controlling this tab – {who}', { product: PRODUCT_NAME, who: clip(who, 60) }) : t('{product} is controlling this tab', { product: PRODUCT_NAME })
 }
 
-/** Was der Cursor gerade vorhat: Klick (Puls), Tippen („tippt …“) oder Auswahl. */
+/** What the cursor is about to do: click (pulse), typing ("typing …") or selection. */
 export type OverlayPointMode = 'click' | 'type' | 'select'
 
 export type OverlayCommand =
-  /** Statusleiste setzen (Overlay anlegen, falls es fehlt – etwa nach einer Navigation). */
+  /** Set the status bar (create the overlay if missing – e.g. after a navigation). */
   | { op: 'status'; title: string; step: string }
-  /** Cursor zum Element gleiten lassen; löst nach der Bewegung auf. */
+  /** Let the cursor glide to the element; resolves after the movement. */
   | { op: 'point'; title: string; step: string; ref: string; animate: boolean; mode?: OverlayPointMode }
-  /** Klick: der Pfeil drückt kurz ein (keine Ringe, kein Kreis um den Cursor). */
+  /** Click: the arrow briefly presses in (no rings, no circle around the cursor). */
   | { op: 'pulse' }
-  /** Für das Bildschirmfoto des Agenten aus- und danach wieder einblenden. */
+  /** Hide for the agent's screenshot and show again afterwards. */
   | { op: 'hide' }
   | { op: 'show' }
-  /** Ganz entfernen (Einstellung aus). */
+  /** Remove entirely (setting off). */
   | { op: 'remove' }
 
-/** Zeichen K1 als Inline-SVG (Maske für die Lücken, wie BrandMark im Renderer), Farbe über currentColor. */
+/** Mark K1 as inline SVG (mask for the gaps, like BrandMark in the renderer), color via currentColor. */
 function markSvg(id: string, size: number): string {
   const [loop, ...over] = MARK_PATHS
   const p = (d: string, extra: string) => `<path d="${d}" fill="none" stroke-linejoin="round" ${extra}/>`
@@ -94,12 +94,12 @@ function markSvg(id: string, size: number): string {
   )
 }
 
-/** Spitze des Pfeils im SVG (Hotspot): dorthin zeigt der Cursor. */
+/** Tip of the arrow in the SVG (hotspot): that's where the cursor points. */
 export const TIP_X = 5
 export const TIP_Y = 4
 
-// Eigener Pfeil ohne Schaft (wie Mehrspieler-Cursor): Signalblau mit leichtem Verlauf, weißer Rand mit runden Ecken
-// (paint-order: Rand unter der Fläche, sichtbar ~1,7 px), weicher Schatten. Als SVG auf Retina scharf.
+// Custom arrow without a shaft (like multiplayer cursors): signal blue with a slight gradient, white border with rounded corners
+// (paint-order: border below the fill, visible ~1.7 px), soft shadow. As SVG it is sharp on Retina.
 const CURSOR_SVG =
   '<svg class="arrow-svg" viewBox="0 0 32 32" width="32" height="32" xmlns="http://www.w3.org/2000/svg">' +
   '<defs><linearGradient id="alr-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6280FF"/><stop offset="1" stop-color="#2F4FF0"/></linearGradient></defs>' +
@@ -163,9 +163,9 @@ const OVERLAY_HTML =
   `<div class="pill">${markSvg('alr-k1-pill', 13)}${KEYBOARD_SVG}<span class="name"></span><span class="dots"><i></i><i></i><i></i></span></div></div></div>` +
   `<div class="bar"><span class="badge">${markSvg('alr-k1-bar', 15)}</span><span class="title"></span><span class="sep">·</span><span class="step"></span></div>`
 
-/** Skript für die isolierte Welt. Liefert ein Promise (bei 'point' nach der Bewegung), nie einen Fehler. */
+/** Script for the isolated world. Returns a promise (for 'point' after the movement), never an error. */
 export function buildOverlayScript(cmd: OverlayCommand): string {
-  // Aufbau (CSS + Markup, ~20 KB) nur für Befehle, die das Overlay anlegen; die übrigen brauchen ein bestehendes
+  // Setup (CSS + markup, ~20 KB) only for commands that create the overlay; the others need an existing one
   const markup = cmd.op === 'status' || cmd.op === 'point' ? '<style>' + CSS + '</style>' + OVERLAY_HTML : ''
   return `(async () => { const ${OVERLAY_MARKER} = true;
   try {
@@ -180,12 +180,12 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   let o = S.overlay;
   const purge = () => document.querySelectorAll(TAG).forEach((h) => h.remove());
   if (cmd.op === 'remove') { if (o && o.host) { clearTimeout(o.idle); o.host.remove(); } purge(); S.overlay = null; return true; }
-  // Tab war schon vor einem Alraune-Update offen: altes Overlay (mit Rahmen) verwerfen und neu aufbauen
+  // Tab was already open before an Alraune update: discard the old overlay (with frame) and rebuild it
   if (o && o.root && o.root.querySelector('.frame')) { clearTimeout(o.idle); o.host.remove(); o = S.overlay = null; }
   if (!o || !o.host || !o.host.isConnected) {
     if (cmd.op === 'hide' || cmd.op === 'show' || cmd.op === 'pulse') return false;
     if (!document.documentElement) return false;
-    if (!o) purge(); // nie zwei Overlays in einer Seite
+    if (!o) purge(); // never two overlays in one page
     const host = (o && o.host) || document.createElement(TAG);
     host.setAttribute('aria-hidden', 'true');
     host.style.cssText = 'all: initial !important; position: fixed !important; inset: 0 !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important;';
@@ -196,16 +196,16 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
     }
     document.documentElement.appendChild(host);
     const first = !o;
-    // „target“, nicht „el“: Scroll-Listener älterer Versionen lesen S.overlay.el und liefen sonst ohne .frame in einen Fehler
+    // "target", not "el": scroll listeners of older versions read S.overlay.el and would otherwise fail without .frame
     o = S.overlay = { host, root, x: o ? o.x : null, y: o ? o.y : null, target: o ? o.target : null, anim: o ? o.anim : 0, idle: o ? o.idle : 0, moving: false };
     if (first) {
-      // Fenster schmaler (z. B. Seitenleiste geöffnet) oder Seite gescrollt: der Cursor wandert mit dem Element
+      // Window narrower (e.g. side panel opened) or page scrolled: the cursor moves with the element
       const follow = () => {
         const ov = S.overlay;
         const t = ov && ov.target ? ov.target.deref() : null;
         if (!t || !t.isConnected) return;
         const b = t.getBoundingClientRect();
-        if (ov.moving) return; // eigene Bewegung läuft (auch: Scroll aus scrollIntoView), sie endet am Ziel
+        if (ov.moving) return; // own movement is running (also: scroll from scrollIntoView), it ends at the target
         ov.anim++; // ruhender Cursor: ohne Gleiten mitwandern
         ov.x = Math.round(b.left + Math.min(b.width / 2, Math.max(12, b.width * 0.3))); ov.y = Math.round(b.top + b.height / 2);
         place(ov, ov.x, ov.y);
@@ -216,11 +216,11 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   }
   function place(ov, x, y) {
     ov.root.querySelector('.cursor').style.transform = 'translate3d(' + (x - TX).toFixed(1) + 'px,' + (y - TY).toFixed(1) + 'px,0)';
-    // Schild nicht aus dem Fenster laufen lassen: nah am rechten Rand links vom Pfeil
+    // Keep the label inside the window: close to the right edge, put it left of the arrow
     ov.root.querySelector('.pill').classList.toggle('flip', x > innerWidth - 150);
   }
   const q = (s) => o.root.querySelector(s);
-  // Namens-Schild: bei Bewegung voll, nach ${PILL_IDLE_MS} ms Ruhe halb ausgeblendet (Tipp-Zustand endet dann auch)
+  // Name label: fully visible while moving, half faded after ${PILL_IDLE_MS} ms of rest (the typing state ends then too)
   const wake = () => {
     const pill = q('.pill');
     pill.classList.remove('idle');
@@ -259,7 +259,7 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   const ty = Math.round(r.top + r.height / 2);
   const cur = q('.cursor'), tilt = q('.tilt');
   if (o.x === null) {
-    // erster Auftritt: vom unteren Rand (Statusleiste) her einfliegen
+    // first appearance: fly in from the bottom edge (status bar)
     o.x = Math.round(innerWidth / 2); o.y = innerHeight - 40;
     place(o, o.x, o.y);
     void cur.offsetWidth;
@@ -272,7 +272,7 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   const finish = () => { place(o, tx, ty); o.x = tx; o.y = ty; o.moving = false; tilt.style.transform = 'rotate(0deg)'; };
   if (!cmd.animate || reduced() || dist < 2 || document.hidden) { finish(); return true; }
   const ms = Math.round(Math.min(${CURSOR_MOVE_MAX_MS}, Math.max(${CURSOR_MOVE_MIN_MS}, ${CURSOR_MOVE_MIN_MS} + dist * ${CURSOR_MS_PER_PX})));
-  // leichter Bogen: Kontrollpunkt seitlich der Strecke, nach oben gewölbt
+  // slight arc: control point beside the path, curved upwards
   const nx = -(ty - fy) / dist, ny = (tx - fx) / dist;
   let bend = Math.min(80, dist * 0.16);
   if (ny > 0) bend = -bend;
@@ -286,7 +286,7 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
       if (o.anim !== token) { tilt.style.transform = 'rotate(0deg)'; return resolve(); }
       const t = Math.min(1, (now - t0) / ms), e = ease(t), u = 1 - e;
       const x = u * u * fx + 2 * u * e * cx + e * e * tx, y = u * u * fy + 2 * u * e * cy + e * e * ty;
-      // Neigung in Bewegungsrichtung, richtet sich zum Ende hin auf
+      // tilt in the direction of movement, straightens towards the end
       const deg = Math.max(-13, Math.min(13, (x - px) * 0.9)) * (1 - t);
       px = x;
       tilt.style.transform = 'rotate(' + deg.toFixed(2) + 'deg)';
@@ -294,7 +294,7 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
       if (t < 1) requestAnimationFrame(step); else { finish(); resolve(); }
     };
     requestAnimationFrame(step);
-    // Hintergrund-Tab ohne Bildaufbau: nicht hängen bleiben
+    // background tab without rendering: don't get stuck
     setTimeout(() => { if (o.anim === token) finish(); resolve(); }, ms + 150);
   });
   await new Promise((res) => setTimeout(res, 40));

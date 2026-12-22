@@ -1,45 +1,45 @@
-// IPC-Kanäle und Typen für Phase 2: Rechte je Projekt, Kontingente, Modell/Aufwand und Harness-Wechsel im Thread.
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels and types for phase 2: permissions per project, quotas, model/effort and harness switch in the thread.
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { HarnessId, Thread } from '../types'
 
 // ---------------------------------------------------------------------------------------------
-// Rechte je Projekt
+// Permissions per project
 
-/** Was mit Netzwerkzugriffen (curl, git push, WebFetch …) passiert. */
+/** What happens with network access (curl, git push, WebFetch …). */
 export type NetworkPolicy = 'ask' | 'allow' | 'deny'
 
 export interface ProjectPermissions {
   projectId: string
-  /** Zusätzlich erlaubte Ordner (absolut). Projekt- und Thread-Arbeitsordner sind immer erlaubt; außerhalb nur mit Rückfrage. */
+  /** Additionally allowed folders (absolute). Project and thread working folders are always allowed; outside only after asking. */
   allowedDirs: string[]
-  /** Befehlsmuster ohne Rückfrage, z. B. „git status“, „npm test“, „npm run *“. Präfix-Vergleich, „*“ = beliebig. */
+  /** Command patterns without asking, e.g. "git status", "npm test", "npm run *". Prefix comparison, "*" = anything. */
   autoAllow: string[]
-  /** Befehlsmuster, die immer eine Rückfrage auslösen (gehen vor „ohne Rückfrage“), z. B. „git push“, „rm -rf“. */
+  /** Command patterns that always trigger a question (take precedence over "without asking"), e.g. "git push", "rm -rf". */
   alwaysAsk: string[]
-  /** Befehlsmuster, die immer abgelehnt werden. */
+  /** Command patterns that are always denied. */
   deny: string[]
-  /** Werkzeuge (nicht Shell), die ohne Rückfrage laufen dürfen, z. B. „WebFetch“. */
+  /** Tools (not shell) that may run without asking, e.g. "WebFetch". */
   allowTools: string[]
-  /** Werkzeuge (nicht Shell), die immer abgelehnt werden, z. B. „mcp__github“ oder „mcp__github__delete_repo“ (Connector-Rechte). */
+  /** Tools (not shell) that are always denied, e.g. "mcp__github" or "mcp__github__delete_repo" (connector permissions). */
   denyTools?: string[]
   network: NetworkPolicy
   updatedAt: string | null
   /**
-   * Rechte-Stufe dieses Projekts, falls sie von der globalen abweicht (null = globale Stufe). Nur lesend: gesetzt wird
-   * sie über 'permissions.setLevel', gespeichert in den Einstellungen (nicht in den Projekt-Rechten; wandert ab Protokoll v3 mit).
+   * Permission level of this project if it differs from the global one (null = global level). Read-only: it is set
+   * via 'permissions.setLevel', stored in the settings (not in the project permissions; travels along from protocol v3 on).
    */
   levelOverride?: PermissionLevel | null
-  /** Wirksame Stufe (Projekt vor global). Nur in den wirksamen Rechten für Prüfung und Harness gesetzt; fehlt = „Nachfragen“. */
+  /** Effective level (project before global). Only set in the effective permissions for checks and the harness; missing = "Ask first". */
   level?: PermissionLevel
-  /** Wirksame Heikel-Schalter (nur in den wirksamen Rechten gesetzt; fehlt = alle an). */
+  /** Effective sensitive-action switches (only set in the effective permissions; missing = all on). */
   sensitive?: Partial<Record<SensitiveId, boolean>>
 }
 
 /**
- * Rechte-Stufe:
- * - 'free': alles ohne Nachfrage (nur ausdrücklich Abgelehntes bleibt abgelehnt).
- * - 'workspace': lesen überall, schreiben und ausführen im Arbeitsordner ohne Nachfrage; Nachfrage nur bei Heiklem.
- * - 'ask': wie bisher – alles außer den Mustern „ohne Rückfrage“ wird gefragt.
+ * Permission level:
+ * - 'free': everything without asking (only what is explicitly denied stays denied).
+ * - 'workspace': read everywhere, write and execute in the working folder without asking; asks only for sensitive actions.
+ * - 'ask': as before – everything except the "without asking" patterns is asked.
  */
 export type PermissionLevel = 'free' | 'workspace' | 'ask'
 
@@ -56,7 +56,7 @@ export const PERMISSION_LEVELS: { id: PermissionLevel; label: string; hint: stri
 
 export const DEFAULT_PERMISSION_LEVEL: PermissionLevel = 'workspace'
 
-/** Einträge der Heikel-Liste (Stufe „Frei im Arbeitsordner“). */
+/** Entries of the sensitive list (level "Unrestricted in the working folder"). */
 export type SensitiveId = 'outsideWrite' | 'sudo' | 'publish' | 'credentials' | 'system' | 'remote'
 
 /** label/hint: English, shown with t(). */
@@ -69,12 +69,12 @@ export const SENSITIVE_ITEMS: { id: SensitiveId; label: string; hint: string }[]
   { id: 'remote', label: 'Commands on other machines', hint: 'ssh, scp, sftp, rsync to another machine' }
 ]
 
-/** Rechte, die für alle Projekte und Chats ohne Projekt gelten (Einstellungen → Rechte). */
+/** Permissions that apply to all projects and chats without a project (Settings → Permissions). */
 export interface GlobalPermissions {
   level: PermissionLevel
-  /** Heikel-Liste: false = Eintrag abgeschaltet (fragt nicht mehr). */
+  /** Sensitive list: false = entry turned off (no longer asks). */
   sensitive: Record<SensitiveId, boolean>
-  /** „Immer erlauben – überall“: Befehlsmuster, Ordner und Werkzeuge für alle Projekte. */
+  /** "Always allow everywhere": command patterns, folders and tools for all projects. */
   autoAllow: string[]
   allowedDirs: string[]
   allowTools: string[]
@@ -85,40 +85,40 @@ export type PermissionVerdict = 'allow' | 'ask' | 'deny'
 
 export interface PermissionCheck {
   verdict: PermissionVerdict
-  /** Menschenlesbarer Grund, z. B. „passt zu ‚git status‘ (ohne Rückfrage)“. */
+  /** Human-readable reason, e.g. "matches 'git status' (without asking)". */
   reason: string
-  /** Darf eine Karte „Immer erlauben in diesem Projekt“ anbieten? (nicht bei „immer fragen“) */
+  /** May a card offer "Always allow in this project"? (not for "always ask") */
   canRemember: boolean
-  /** Was „immer erlauben“ in die Projekt-Rechte schreiben würde. */
+  /** What "always allow" would write into the project permissions. */
   remember: { kind: 'command' | 'dir' | 'tool' | 'network'; value: string } | null
-  /** Welcher Eintrag der Heikel-Liste die Rückfrage auslöst (Stufe „Frei im Arbeitsordner“). */
+  /** Which entry of the sensitive list triggers the question (level "Unrestricted in the working folder"). */
   sensitive?: SensitiveId
 }
 
-/** Wie weit sich die Projekt-Rechte je Harness durchsetzen lassen (ehrlich für die Oberfläche). */
+/** How far the project permissions can be enforced per harness (honestly, for the UI). */
 export interface HarnessEnforcement {
   harness: HarnessId
-  /** 'full' = Rückfrage je Aufruf möglich, 'partial' = nur Sandbox/Listen, 'none' = nicht durchsetzbar. */
+  /** 'full' = question per call possible, 'partial' = only sandbox/lists, 'none' = not enforceable. */
   level: 'full' | 'partial' | 'none'
   enforced: string[]
   notEnforced: string[]
 }
 
 // ---------------------------------------------------------------------------------------------
-// Kontingente
+// Quotas
 
 export interface QuotaWindow {
-  /** z. B. „5 Stunden“, „7 Tage“, „30 Tage“. */
+  /** e.g. "5 hours", "7 days", "30 days". */
   label: string
-  /** 0..100, null = unbekannt. */
+  /** 0..100, null = unknown. */
   usedPercent: number | null
   resetsAt: string | null
 }
 
 export interface HarnessUsage {
-  /** Läufe der letzten 7 Tage (aus eigenen Daten). */
+  /** Runs of the last 7 days (from own data). */
   runs: number
-  /** Summe der von der CLI gemeldeten Kosten (Claude Code: Listenpreis-Gegenwert), null = keine Angabe. */
+  /** Sum of the costs reported by the CLI (Claude Code: list-price equivalent), null = not specified. */
   costUsd: number | null
   inputTokens: number | null
   outputTokens: number | null
@@ -126,13 +126,13 @@ export interface HarnessUsage {
 
 export interface HarnessQuota {
   harness: HarnessId
-  /** 'limited' = im Limit bis limitedUntil; 'ok' = zuletzt erlaubt; 'unknown' = nichts Verlässliches lesbar. */
+  /** 'limited' = at the limit until limitedUntil; 'ok' = last allowed; 'unknown' = nothing reliable readable. */
   status: 'ok' | 'limited' | 'unknown'
   limitedUntil: string | null
   lastLimit: { message: string; at: string; resetsAt: string | null } | null
-  /** Echte Füllstände, nur wenn die CLI sie selbst meldet. Leer = unbekannt. */
+  /** Real fill levels, only if the CLI reports them itself. Empty = unknown. */
   windows: QuotaWindow[]
-  /** Woher die Füllstände stammen und wann zuletzt gelesen. */
+  /** Where the fill levels come from and when they were last read. */
   source: string | null
   observedAt: string | null
   plan: string | null
@@ -140,29 +140,29 @@ export interface HarnessQuota {
 }
 
 export interface OllamaStatus {
-  /** Binärdatei im PATH gefunden. */
+  /** Binary found in PATH. */
   installed: boolean
-  /** Server antwortet auf /api/tags. */
+  /** Server answers on /api/tags. */
   running: boolean
   baseUrl: string
-  /** Modelle, die chatten können (ohne reine Embedding-Modelle). */
+  /** Models that can chat (without pure embedding models). */
   models: string[]
-  /** Nur-Embedding-Modelle (für OpenCode nicht nutzbar). */
+  /** Embedding-only models (not usable for OpenCode). */
   embeddingOnly: string[]
   detail: string
 }
 
 // ---------------------------------------------------------------------------------------------
-// Modell und Aufwand
+// Model and effort
 
-/** Aufwand-Stufen je Harness (leer = die CLI kennt keine Aufwand-Option). */
+/** Effort levels per harness (empty = the CLI has no effort option). */
 export const HARNESS_EFFORTS: Record<HarnessId, string[]> = {
-  // Wie die CLIs sie anbieten: claude --effort (low … max), Codex model_reasoning_effort (Modell-Liste im models_cache)
+  // As the CLIs offer them: claude --effort (low … max), Codex model_reasoning_effort (model list in models_cache)
   'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
   codex: ['low', 'medium', 'high', 'xhigh', 'max'],
   gemini: [],
   opencode: ['low', 'medium', 'high'],
-  // Grok kennt mehr Stufen (none … max), Leitstand bietet die drei gemeinsamen an (--reasoning-effort)
+  // Grok knows more levels (none … max), Leitstand offers the three common ones (--reasoning-effort)
   grok: ['low', 'medium', 'high']
 }
 
@@ -180,17 +180,17 @@ export interface Phase2Api {
   'permissions.save': (projectId: string, patch: Partial<Omit<ProjectPermissions, 'projectId' | 'updatedAt'>>) => ProjectPermissions
   'permissions.check': (projectId: string, toolName: string, input: Record<string, unknown>) => PermissionCheck
   'permissions.enforcement': (projectId: string) => HarnessEnforcement[]
-  /** Rechte-Stufe des Projekts setzen (null = globale Stufe). Nur über die Oberfläche. */
+  /** Set the project's permission level (null = global level). Only via the UI. */
   'permissions.setLevel': (projectId: string, level: PermissionLevel | null) => ProjectPermissions
   'permissions.global.get': () => GlobalPermissions
-  /** Globale Stufe, Heikel-Liste und „überall erlaubt“-Listen. Nur über die Oberfläche (kein MCP-Werkzeug, kein Koordinator). */
+  /** Global level, sensitive list and "allowed everywhere" lists. Only via the UI (no MCP tool, no coordinator). */
   'permissions.global.save': (patch: Partial<Omit<GlobalPermissions, 'updatedAt'>>) => GlobalPermissions
 
   'quota.list': () => HarnessQuota[]
   'quota.refresh': () => HarnessQuota[]
   'ollama.status': () => OllamaStatus
 
-  /** Modell/Aufwand für die nächste Nachricht. forHarness ≠ Thread-Harness = vorgemerkt für den Wechsel. */
+  /** Model/effort for the next message. forHarness ≠ thread harness = queued for the switch. */
   'threads.setModel': (threadId: string, model: string | null, effort: string | null, forHarness?: HarnessId) => Thread
   'threads.sessions': (threadId: string) => ThreadSessionInfo[]
 }

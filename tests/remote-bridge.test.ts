@@ -1,4 +1,4 @@
-// Fernsteuerung der iPhone-App: Kanal-Whitelist, Argumentprüfung, Long-Poll und Einhängen in den Peer-Server.
+// Remote control of the iPhone app: channel whitelist, argument check, long poll and hooking into the peer server.
 import { rmSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
@@ -63,8 +63,8 @@ afterEach(async () => {
   while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true })
 })
 
-describe('Fernsteuerung (remote.ts)', () => {
-  it('ruft nur freigegebene Kanäle auf', async () => {
+describe('remote control (remote.ts)', () => {
+  it('only calls approved channels', async () => {
     const t = setup({ 'projects.list': () => [{ id: 'p1' }], 'pty.open': () => 'nie' })
     bridges.push(t.bridge)
     expect(await t.call('projects.list')).toEqual({ status: 200, body: { result: [{ id: 'p1' }] } })
@@ -73,19 +73,19 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect(t.calls.map((c) => c.channel)).toEqual(['projects.list'])
   })
 
-  it('liefert remote.status ohne IPC-Handler', async () => {
+  it('returns remote.status without an IPC handler', async () => {
     const t = setup()
     bridges.push(t.bridge)
     expect(await t.call('remote.status')).toEqual({ status: 200, body: { result: status } })
   })
 
-  it('meldet 503, wenn ein erlaubter Kanal noch nicht registriert ist', async () => {
+  it('reports 503 when an allowed channel is not registered yet', async () => {
     const t = setup()
     bridges.push(t.bridge)
     expect((await t.call('threads.list', ['p1'])).status).toBe(503)
   })
 
-  it('beschneidet Argumente auf das, was die App setzen darf', () => {
+  it('trims arguments to what the app may set', () => {
     expect(sanitizeArgs('threads.send', ['t1', 'Hallo', { harness: 'codex', switchMode: 'rule' }])).toEqual(['t1', 'Hallo'])
     expect(sanitizeArgs('handoff.start', ['p1', 'd1', { threadIds: ['x'] }])).toEqual(['p1', 'd1'])
     expect(sanitizeArgs('threads.start', [{ projectId: 'p1', title: 'T', prompt: 'Mach was', harness: 'codex', fromDraft: true, worktreePath: '/etc' }])).toEqual([
@@ -95,7 +95,7 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect(() => sanitizeArgs('threads.get', [42])).toThrow('Ungültiger Wert')
   })
 
-  it('gibt Fehler der Handler als 400 mit Meldung zurück', async () => {
+  it('returns handler errors as 400 with a message', async () => {
     const t = setup({
       'threads.stop': () => {
         throw new Error('Thread läuft nicht')
@@ -105,7 +105,7 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect(await t.call('threads.stop', ['t1'])).toEqual({ status: 400, body: { error: 'Thread läuft nicht' } })
   })
 
-  it('puffert nur weitergegebene Events und liefert sie ab einer Folgenummer', async () => {
+  it('buffers only passed-on events and delivers them from a sequence number', async () => {
     const t = setup()
     bridges.push(t.bridge)
     t.emit({ type: 'thread.updated', projectId: 'p', threadId: 't' })
@@ -116,7 +116,7 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect((await t.poll(2)).body).toMatchObject({ seq: 2, reset: false, events: [] })
   })
 
-  it('wartet beim Long-Poll auf das nächste Event', async () => {
+  it('waits during long poll for the next event', async () => {
     const t = setup()
     bridges.push(t.bridge)
     const pending = t.poll(0, 5)
@@ -125,7 +125,7 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect(r.body).toMatchObject({ seq: 1, events: [{ type: 'projects.changed' }] })
   })
 
-  it('verlangt einen Neuladen, wenn der Puffer übergelaufen ist oder der Mac neu gestartet wurde', async () => {
+  it('requires a reload when the buffer overflowed or the Mac was restarted', async () => {
     const t = setup({}, 2)
     bridges.push(t.bridge)
     for (let i = 0; i < 5; i++) t.emit({ type: 'projects.changed' })
@@ -134,7 +134,7 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect((await t.poll(3)).body).toMatchObject({ reset: false, events: [{ type: 'projects.changed' }, { type: 'projects.changed' }] })
   })
 
-  it('fasst Text-Deltas einer Nachricht zusammen, solange sie keiner abgeholt hat', async () => {
+  it('merges text deltas of a message as long as nobody has fetched them', async () => {
     const t = setup({}, 5)
     bridges.push(t.bridge)
     const delta = (text: string, messageId = 'm1'): UiEvent => ({ type: 'message.delta', projectId: 'p', threadId: 't', messageId, text })
@@ -143,13 +143,13 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect(first.reset).toBe(false)
     expect(first.seq).toBe(1)
     expect(first.events[0].text).toBe('x'.repeat(1000))
-    // Schon abgeholt: neuer Eintrag statt Anhängen, damit die App nichts doppelt bekommt
+    // Already fetched: new entry instead of appending, so the app gets nothing twice
     t.emit(delta('y'))
     t.emit(delta('z'))
     expect((await t.poll(1)).body).toMatchObject({ seq: 2, events: [{ text: 'yz' }] })
   })
 
-  it('verlangt Neuladen bei fremder bootId', async () => {
+  it('requires a reload with a foreign bootId', async () => {
     const t = setup()
     bridges.push(t.bridge)
     const own = ((await t.poll(0)).body as { bootId: string }).bootId
@@ -157,14 +157,14 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect((await t.poll(0, 0, 'alter-start')).body).toMatchObject({ reset: true })
   })
 
-  it('prüft Harness, Modell und Aufwand beim Thread-Start', () => {
+  it('checks harness, model and effort on thread start', () => {
     const base = { projectId: 'p1', title: 'T', prompt: 'P' }
     expect(() => sanitizeArgs('threads.start', [{ ...base, harness: 'bash' }])).toThrow('Unbekannte Harness')
     expect(() => sanitizeArgs('threads.start', [{ ...base, model: '--dangerously-skip-permissions' }])).toThrow('Ungültiger Wert für model')
     expect(sanitizeArgs('threads.start', [{ ...base, model: 'claude-opus-4-1[1m]', effort: 'high' }])).toEqual([{ ...base, model: 'claude-opus-4-1[1m]', effort: 'high' }])
   })
 
-  it('protokolliert nur schreibende Aufrufe', async () => {
+  it('logs only writing calls', async () => {
     const t = setup({ 'threads.stop': () => undefined, 'projects.list': () => [] })
     bridges.push(t.bridge)
     await t.call('projects.list')
@@ -172,7 +172,7 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect(t.audited).toEqual(['threads.stop@iphone'])
   })
 
-  it('meldet sich beim Schließen vom Bus ab', () => {
+  it('unsubscribes from the bus on close', () => {
     const t = setup()
     expect(t.sinks.size).toBe(1)
     t.bridge.close()
@@ -180,9 +180,9 @@ describe('Fernsteuerung (remote.ts)', () => {
   })
 })
 
-describe('Vertrag App ↔ Mac (mobile/src/api/contract.ts)', () => {
+describe('contract app ↔ Mac (mobile/src/api/contract.ts)', () => {
   type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
-  // Schlägt schon im Typecheck fehl, wenn eine Seite einen Kanal, eine Harness oder einen Status mehr kennt
+  // Already fails in the typecheck if one side knows one more channel, harness or status
   const channels: Same<keyof mobile.RemoteApi, RemoteChannel> = true
   const harnesses: Same<mobile.HarnessId, HarnessId> = true
   const statuses: Same<mobile.ThreadStatus, ThreadStatus> = true
@@ -194,7 +194,7 @@ describe('Vertrag App ↔ Mac (mobile/src/api/contract.ts)', () => {
   type Bare<T> = T extends unknown ? Omit<T, 'modifiers'> : never
   const simInput: mobile.SimInput extends Bare<SimInput> ? true : false = true
 
-  it('stimmt mit den Typen und Werten des Desktops überein', () => {
+  it('matches the desktop\'s types and values', () => {
     expect([channels, harnesses, statuses, events, levels, sensitive, simState, simInput]).toEqual(Array(8).fill(true))
     expect(mobile.ATTACHMENTS_HEADER).toBe(ATTACHMENTS_HEADER)
     expect(mobile.ATTACHMENT_CHUNK_BYTES).toBe(ATTACHMENT_CHUNK_BYTES)
@@ -204,8 +204,8 @@ describe('Vertrag App ↔ Mac (mobile/src/api/contract.ts)', () => {
   })
 })
 
-describe('Schalter und Fehlerbilder', () => {
-  it('weist alles ab, wenn die Fernsteuerung ausgeschaltet ist', async () => {
+describe('switch and error cases', () => {
+  it('rejects everything when remote control is switched off', async () => {
     let on = false
     const t = setup({ 'projects.list': () => [] }, undefined, () => on)
     bridges.push(t.bridge)
@@ -218,7 +218,7 @@ describe('Schalter und Fehlerbilder', () => {
     expect((await t.call('projects.list')).status).toBe(200)
   })
 
-  it('übernimmt den Status von Fehlern, die einen mitbringen', async () => {
+  it('takes over the status of errors that bring one', async () => {
     const t = setup()
     bridges.push(t.bridge)
     const tooBig = Object.assign(new Error('Anfrage zu groß'), { status: 413 })
@@ -229,7 +229,7 @@ describe('Schalter und Fehlerbilder', () => {
   })
 })
 
-describe('Fernsteuerung am Peer-Server', () => {
+describe('remote control on the peer server', () => {
   const verifier: PeerVerifier = async (ip) => (ip.replace(/^::ffff:/, '') === '127.0.0.1' ? { loginName: 'test@example.com', nodeId: 'n', nodeName: 'iphone' } : null)
 
   async function serve(withRemote: boolean) {
@@ -245,14 +245,14 @@ describe('Fernsteuerung am Peer-Server', () => {
     return `http://127.0.0.1:${s.port}`
   }
 
-  it('beantwortet Aufrufe der App mit x-leitstand-Header', async () => {
+  it('answers calls from the app with x-leitstand header', async () => {
     const url = await serve(true)
     const r = await fetch(`${url}/leitstand/remote/call`, { method: 'POST', headers: { 'x-leitstand': '1', 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'projects.list', args: [] }) })
     expect(r.status).toBe(200)
     expect(await r.json()).toEqual({ result: [] })
   })
 
-  it('weist Anfragen ohne Header oder mit Origin ab', async () => {
+  it('rejects requests without header or with Origin', async () => {
     const url = await serve(true)
     const noHeader = await fetch(`${url}/leitstand/remote/events`)
     expect(noHeader.status).toBe(403)
@@ -260,7 +260,7 @@ describe('Fernsteuerung am Peer-Server', () => {
     expect(withOrigin.status).toBe(403)
   })
 
-  it('gibt das Live-Bild des Simulators ohne Header nur mit Einmal-Token heraus', async () => {
+  it('hands out the simulator live image without header only with a one-time token', async () => {
     const root = tempRoot()
     roots.push(root)
     const dev = makeDevice(root, 'mac')
@@ -281,26 +281,26 @@ describe('Fernsteuerung am Peer-Server', () => {
     expect(await (await get()).text()).toBe('/leitstand/sim/abc/ n')
     const input = () => fetch(`http://127.0.0.1:${s.port}/leitstand/remote/call`, { method: 'POST', headers: { 'x-leitstand': '1', 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'remote.sim.input', args: ['t1', [{ type: 'button', name: 'home' }]] }) })
     expect((await input()).status).toBe(200)
-    // Gerät ohne Berechtigung: weder Bild noch Eingabe
+    // Device without permission: neither image nor input
     known = false
     expect((await get()).status).toBe(403)
     expect((await input()).status).toBe(403)
     expect(inputs).toBe(1)
     known = true
-    // Fernsteuerung aus: ebenso
+    // Remote control off: likewise
     on = false
     expect((await get()).status).toBe(404)
     expect((await input()).status).toBe(404)
     expect(inputs).toBe(1)
   })
 
-  it('antwortet 404, wenn die Fernsteuerung nicht eingehängt ist', async () => {
+  it('answers 404 when remote control is not mounted', async () => {
     const url = await serve(false)
     const r = await fetch(`${url}/leitstand/remote/events`, { headers: { 'x-leitstand': '1' } })
     expect(r.status).toBe(404)
   })
 
-  it('liefert die Artefakt-Vorschau ohne Header, aber nur mit gültigem Token', async () => {
+  it('serves the artifact preview without header, but only with a valid token', async () => {
     const url = await serve(true)
     const tok = await fetch(`${url}/leitstand/remote/artifact-token`, { method: 'POST', headers: { 'x-leitstand': '1', 'content-type': 'application/json' }, body: JSON.stringify({ artifactId: 'art_1' }) })
     expect(tok.status).toBe(200)
@@ -311,7 +311,7 @@ describe('Fernsteuerung am Peer-Server', () => {
     expect((await fetch(`${url}/leitstand/artifact/falsch/`)).status).toBe(403)
     expect((await fetch(`${url}${result.path}fehlt.css`)).status).toBe(404)
     expect(page.headers.get('content-security-policy')).toBe("default-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
-    // andere Pfade brauchen weiter den Header, auch über Umwege hinter dem Vorschau-Präfix
+    // other paths still need the header, also via detours behind the preview prefix
     expect((await fetch(`${url}/leitstand/remote/events`)).status).toBe(403)
     const sneaky = await fetch(`${url}/leitstand/artifact/${result.token}/../../remote/call`, { method: 'GET' })
     expect([403, 404]).toContain(sneaky.status)
@@ -319,8 +319,8 @@ describe('Fernsteuerung am Peer-Server', () => {
   })
 })
 
-describe('Erweiterte Kanäle der App', () => {
-  it('prüft und beschneidet die neuen Argumente', () => {
+describe('extended channels of the app', () => {
+  it('checks and trims the new arguments', () => {
     expect(sanitizeArgs('threads.setModel', ['t1', 'opus', 'high', 'codex'])).toEqual(['t1', 'opus', 'high'])
     expect(sanitizeArgs('threads.setModel', ['t1', null, null])).toEqual(['t1', null, null])
     expect(() => sanitizeArgs('threads.setModel', ['t1', '--dangerous', null])).toThrow()
@@ -333,7 +333,7 @@ describe('Erweiterte Kanäle der App', () => {
     const [, bytes] = sanitizeArgs('attachments.dataAppend', ['u1', Buffer.from('hallo').toString('base64')])
     expect(Buffer.from(bytes as Uint8Array).toString()).toBe('hallo')
     expect(() => sanitizeArgs('attachments.dataAppend', ['u1', 'kein base64!'])).toThrow()
-    // ein volles Stück passt samt JSON-Hülle unter die Rumpf-Grenze des Servers (256 KiB)
+    // a full chunk including JSON envelope fits under the server's body limit (256 KiB)
     const full = Buffer.alloc(ATTACHMENT_CHUNK_BYTES, 7).toString('base64')
     expect(sanitizeArgs('attachments.dataAppend', ['u1', full])).toHaveLength(2)
     expect(JSON.stringify({ channel: 'attachments.dataAppend', args: ['upl_0123456789abcdef', full] }).length).toBeLessThan(256 * 1024)
@@ -343,7 +343,7 @@ describe('Erweiterte Kanäle der App', () => {
     expect(() => sanitizeArgs('attachments.dataAppend', ['u1', 'abc'])).toThrow()
   })
 
-  it('schickt Connectors und Berechtigungen ohne Befehle, Umgebung und Ordner', async () => {
+  it('sends connectors and permissions without commands, environment and folders', async () => {
     const t = setup({
       'hub.connectors.list': () => [{ id: 'c1', name: 'GitHub', enabled: true, status: 'ok', statusDetail: 'fetch https://api.x/y?key=geheim failed', tools: ['a', 'b'], command: 'npx secret', env: [{ key: 'TOKEN' }], url: 'https://x' }],
       'permissions.global.get': () => ({ level: 'workspace', sensitive: { sudo: false }, allowedDirs: ['/Users/x'], allowTools: ['Bash'], autoAllow: [], updatedAt: null })
@@ -353,14 +353,14 @@ describe('Erweiterte Kanäle der App', () => {
     expect((await t.call('permissions.global.get')).body).toEqual({ result: { level: 'workspace', sensitive: { sudo: false }, updatedAt: null } })
   })
 
-  it('gibt den Simulator dieses Macs nicht aus der Ferne frei', async () => {
+  it('does not release this Mac\'s simulator remotely', async () => {
     const t = setup({ 'sim.input': () => 'nie', 'sim.attach': () => 'nie', 'sim.photo': () => 'nie' })
     bridges.push(t.bridge)
     for (const c of ['sim.input', 'sim.attach', 'sim.photo']) expect((await t.call(c, ['t1'])).status).toBe(403)
     expect(t.calls).toEqual([])
   })
 
-  it('prüft Eingaben für den Simulator und lässt nur bekannte durch', () => {
+  it('checks inputs for the simulator and only lets known ones through', () => {
     const input = (...i: unknown[]) => sanitizeArgs('remote.sim.input', ['t1', i])[1]
     expect(input({ type: 'down', x: 1, y: 2, edge: 'left', cmd: 'x' }, { type: 'button', name: 'home', seconds: 9 }, { type: 'key', code: 'Enter', modifiers: ['command'] })).toEqual([
       { type: 'down', x: 1, y: 2, edge: 'left' },
@@ -369,12 +369,12 @@ describe('Erweiterte Kanäle der App', () => {
     ])
     for (const bad of [{ type: 'down', x: '1', y: 2 }, { type: 'move', x: NaN, y: 2 }, { type: 'button', name: 'lock' }, { type: 'key', code: 'KeyV' }, { type: 'swipe' }, null]) expect(() => input(bad)).toThrow()
     expect(() => sanitizeArgs('remote.sim.input', ['t1', []])).toThrow()
-    // Ohne Text nähme der Mac seine eigene Zwischenablage
+    // Without text the Mac would take its own clipboard
     for (const bad of [null, '', undefined, 5]) expect(() => sanitizeArgs('remote.sim.text', ['t1', bad])).toThrow()
     expect(() => sanitizeArgs('remote.sim.rotate', ['t1', 'schräg'])).toThrow()
   })
 
-  it('kennt den Simulator nur mit Gegenstück und nur für erkannte Geräte', async () => {
+  it('knows the simulator only with a counterpart and only for recognized devices', async () => {
     const t = setup()
     bridges.push(t.bridge)
     expect((await t.call('remote.sim.state', ['t1'])).status).toBe(503)
@@ -388,7 +388,7 @@ describe('Erweiterte Kanäle der App', () => {
     expect(asked).toEqual(['t1', 'zu'])
   })
 
-  it('schaltet Plugins, die Befehle ausführen, vom iPhone nur aus', async () => {
+  it('only switches off plugins that run commands from the iPhone', async () => {
     const comps = (hooks: boolean) => ({ skills: 1, commands: 0, agents: 0, hooks, mcp: false, lsp: false })
     const t = setup({
       'hub.plugins.list': () => [{ id: 'safe', components: comps(false) }, { id: 'hooky', components: comps(true) }],
@@ -401,14 +401,14 @@ describe('Erweiterte Kanäle der App', () => {
     expect((await t.call('hub.plugins.setEnabled', ['fehlt', true])).status).toBe(403)
   })
 
-  it('stellt ohne Knoten-Kennung kein Vorschau-Token aus', async () => {
+  it('issues no preview token without a node ID', async () => {
     const t = setup({}, undefined, undefined, async () => null)
     bridges.push(t.bridge)
     const r = await t.bridge.handle('POST', '/leitstand/remote/artifact-token', new URLSearchParams(), async () => ({ artifactId: 'a1' }), { ...who, nodeId: null })
     expect(r.status).toBe(403)
   })
 
-  it('bindet das Vorschau-Token an den Knoten, der es geholt hat', async () => {
+  it('binds the preview token to the node that fetched it', async () => {
     const t = setup({}, undefined, undefined, async () => ({ body: Buffer.from('x'), contentType: 'text/plain', csp: "default-src 'none'" }))
     bridges.push(t.bridge)
     const r = await t.bridge.handle('POST', '/leitstand/remote/artifact-token', new URLSearchParams(), async () => ({ artifactId: 'a1' }), who)
@@ -417,7 +417,7 @@ describe('Erweiterte Kanäle der App', () => {
     expect((await t.bridge.artifact(path, { ...who, nodeId: 'anderer' })).status).toBe(403)
   })
 
-  it('Live-Seite: Token mit Fassung, Anfragen nur mit Token desselben Geräts, Laufzeit-Skript nur dann', async () => {
+  it('live page: token with version, requests only with a token of the same device, runtime script only then', async () => {
     const seen: { rel: string; runtime: number | null | undefined; call?: unknown }[] = []
     const bridge = createRemoteBridge({
       handler: () => null,

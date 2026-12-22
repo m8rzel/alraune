@@ -1,5 +1,5 @@
-// Seitliches Detail-Panel eines Threads (wie die Zusatzinhalte rechts bei claude.ai): alles, was nicht
-// Gespräch ist – Harness und Routing, Arbeitsort, Kosten, Artefakte, Terminal und Änderungen. Bei Bedarf offen.
+// Side detail panel of a thread (like the extra content on the right on claude.ai): everything that isn't
+// conversation – harness and routing, work location, costs, artifacts, terminal and changes. Open on demand.
 import { FileDiff, FileText, FolderOpen, GitBranch, Globe, Monitor, TerminalSquare, X } from 'lucide-react'
 import type { Artifact, Thread } from '@shared/types'
 import type { ThreadCost } from '@shared/api/review'
@@ -53,7 +53,7 @@ export function ThreadDetails({
   onView: (v: 'log' | 'terminal' | 'changes') => void
   onPreview: (a: Artifact) => void
   onClose: () => void
-  /** Über dem Verlauf statt daneben (schmales Seitenpanel im Projekt) */
+  /** Over the history instead of next to it (narrow side panel in a project) */
   overlay?: boolean
 }) {
   const chip = STATUS_CHIP[th.status]
@@ -140,7 +140,7 @@ export function ThreadDetails({
               aria-pressed={view === k}
               onClick={() => {
                 onView(view === k ? 'log' : k)
-                // Als Overlay würde das Panel Terminal oder Änderungen verdecken
+                // As an overlay the panel would cover the terminal or changes
                 if (overlay) onClose()
               }}
               className={cx('flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12.5px]', view === k ? 'border-ink bg-ink text-surface' : 'border-line2 hover:bg-hover')}

@@ -1,4 +1,4 @@
-// IPC und Hintergrunddienste für Bibliothek, Docs, geplante Aufgaben, Connectors. Wird in src/main/index.ts aufgerufen.
+// IPC and background services for the library, docs, scheduled tasks, connectors. Called in src/main/index.ts.
 import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -93,7 +93,7 @@ import { getLibraryPrefs, importLocalLibraryPrefs, setLibraryFolder, setLibraryP
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
 import { adoptWorkdirArtifactAny, listWorkdirArtifactsAny } from './workdir-remote'
 
-/** Werte von Connectors über den Schlüsselbund (safeStorage) verschlüsseln. */
+/** Encrypt connector values via the keychain (safeStorage). */
 function installSafeStorageCipher(): void {
   setSecretCipher({
     encrypt(plain) {
@@ -109,13 +109,13 @@ function installSafeStorageCipher(): void {
 
 export function registerHubIpc(): void {
   installSafeStorageCipher()
-  // OAuth-Anmeldung im Standardbrowser des Nutzers (nur http/https)
+  // OAuth sign-in in the user's default browser (http/https only)
   setOAuthUrlOpener(async (url) => {
     if (!/^https?:\/\//i.test(url)) throw new Error(t('Sign-in page has no http(s) address'))
     await shell.openExternal(url)
   })
 
-  // ---------- Bibliothek ----------
+  // ---------- Library ----------
   handle('hub.artifacts.list', (projectId) => listHubArtifacts(projectId))
   handle('hub.artifacts.pickFile', async (opts) => {
     const win = BrowserWindow.getFocusedWindow()
@@ -150,7 +150,7 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.resendComment', (id) => resendDesignComment(id))
   handle('hub.design.get', (id, version, asDraft) => {
     const v = getDesignOrNull(id, version, !!asDraft)
-    // Rechte je Artefakt: nur lesen/kommentieren → wie eine ältere Version zeigen (keine Bearbeitungsfläche)
+    // Permissions per artifact: only read/comment → show like an older version (no editing area)
     const locked = v?.current ? artifactRestriction(v.projectId, `design:${id}`) : null
     return v && locked ? { ...v, current: false, locked } : v
   })
@@ -164,7 +164,7 @@ export function registerHubIpc(): void {
   handle('hub.design.requestBoard', (id, input) => requestBoard(id, input))
   handle('hub.design.chatTarget', (id) => designChatTarget(id))
   handle('hub.design.exportBoard', async (id, boardId, version) => {
-    const d = getDesignOrNull(id, version, true) // auch die Seite eines alten Entwurfs
+    const d = getDesignOrNull(id, version, true) // also the page of an old draft
     const b = d?.manifest.boards.find((x) => x.id === boardId)
     if (!d || !b) throw new Error(t('Board not found'))
     const win = BrowserWindow.getFocusedWindow()
@@ -174,7 +174,7 @@ export function registerHubIpc(): void {
     return exportBoardPng(id, boardId, res.filePath, d.version)
   })
 
-  // Block 5: Bibliothek mit Vorschau, Suche, Aktionen
+  // Block 5: library with preview, search, actions
   setImageThumbnailer((src, dest, width) => {
     const img = nativeImage.createFromPath(src)
     if (img.isEmpty()) return false
@@ -186,7 +186,7 @@ export function registerHubIpc(): void {
   })
   handle('hub.artifacts.library', () => listLibraryItems())
   handle('hub.artifacts.searchText', (query) => searchLibraryText(query))
-  // Miniatur jeder Art (gerendert und zwischengespeichert); Bilder wie bisher verkleinert
+  // Thumbnail of every kind (rendered and cached); images scaled down as before
   handle('hub.artifacts.thumbnail', (id, version, changed) => renderedThumbnail(id, version, changed === true))
   handle('hub.artifacts.card', (id) => artifactCardInfo(id))
   handle('hub.artifacts.rename', (id, title) => renameArtifact(id, title))
@@ -199,7 +199,7 @@ export function registerHubIpc(): void {
     return writeDownload(id, format, dest, opts?.version)
   })
   handle('hub.projects.downloadZip', async (projectId) => {
-    // Erst fragen, dann packen: ein abgebrochener Dialog kostet keine Arbeit
+    // Ask first, then pack: a cancelled dialog costs no work
     const win = BrowserWindow.getFocusedWindow()
     const o: Electron.SaveDialogOptions = { title: t('Download project as ZIP'), defaultPath: projectZipName(projectId), filters: [{ name: 'ZIP', extensions: ['zip'] }] }
     const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
@@ -242,7 +242,7 @@ export function registerHubIpc(): void {
   handle('hub.docs.delete', (docId) => deleteDoc(docId))
   handle('hub.docs.move', (docId, projectId) => moveDoc(docId, projectId))
 
-  // ---------- Geplante Aufgaben ----------
+  // ---------- Scheduled tasks ----------
   handle('hub.schedules.list', (projectId) => listSchedules(projectId))
   handle('hub.schedules.save', (input) => saveSchedule(input))
   handle('hub.schedules.setEnabled', (id, enabled) => setScheduleEnabled(id, enabled))
@@ -253,10 +253,10 @@ export function registerHubIpc(): void {
 
   // ---------- Connectors ----------
   handle('hub.connectors.list', () => listConnectors())
-  handle('hub.connectors.save', (input) => saveConnector(input)) // Herkunft: selbst hinzugefügt
+  handle('hub.connectors.save', (input) => saveConnector(input)) // origin: added by the user
   handle('hub.connectors.setEnabled', (id, enabled) => setConnectorEnabled(id, enabled))
   handle('hub.connectors.check', async (id) => {
-    // OAuth: abgelaufenes Token vorher auffrischen (Fehler landen im Zustand, die Prüfung zeigt dann 401)
+    // OAuth: refresh an expired token beforehand (errors end up in the state, the check then shows 401)
     if (needsRefresh(id)) await refreshConnectorToken(id).catch(() => undefined)
     return checkConnector(id)
   })
@@ -264,7 +264,7 @@ export function registerHubIpc(): void {
   handle('hub.connectors.importScan', () => scanImportCandidates())
   handle('hub.connectors.importApply', (ids) => applyImport(ids))
   handle('hub.connectors.oauthSignIn', (id) => {
-    // Übernommene Adresse erst nach Freigabe aufrufen (wie Einschalten/Prüfen)
+    // Call an imported address only after approval (like switching on/checking)
     assertNoHandoffNote(id)
     return signInConnector(id)
   })

@@ -1,4 +1,4 @@
-// ThreadManager-Ablauf mit einem Fake-Adapter: Events → Nachrichten, Status, Checkliste, Warteschlange, Wechsel, Stopp.
+// ThreadManager flow with a fake adapter: events → messages, status, checklist, queue, switch, stop.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -30,11 +30,11 @@ import {
   waitForThreadIdle
 } from '../src/main/threads/manager'
 
-/** Fake: spielt je Lauf ein Skript ab; ein Skript ohne 'exit' bleibt offen, bis stop() kommt. */
+/** Fake: plays a script per run; a script without 'exit' stays open until stop() comes. */
 class FakeAdapter implements HarnessAdapter {
   inputs: HarnessRunInput[] = []
   scripts: HarnessEvent[][] = []
-  /** Queue des letzten Laufs: Tests können Events von außen nachschieben */
+  /** Queue of the last run: tests can push events in from outside */
   queue: AsyncQueue<HarnessEvent> | null = null
   constructor(readonly id: HarnessAdapter['id']) {}
   async detect() {
@@ -98,7 +98,7 @@ afterEach(() => {
 })
 
 describe('ThreadManager', () => {
-  it('startet: Routing-Statuszeile, Worktree, Events → Nachrichten, Checkliste, Status review, Zusammenfassung im Projekt-Chat', async () => {
+  it('starts: routing status line, worktree, events → messages, checklist, status review, summary in the project chat', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: gitProject() })
     claude.scripts.push([
@@ -119,7 +119,7 @@ describe('ThreadManager', () => {
     expect(t.harness).toBe('claude-code')
     expect(t.worktreePath).toContain(join('worktrees', p.id, t.id))
     expect(t.branch).toMatch(/^leitstand\/hallo-datei-/)
-    // Was das Write-Ereignis der Attrappe beschreibt, liegt auch wirklich im Worktree (sonst wäre es „nichts geändert“)
+    // What the stub's write event describes really exists in the worktree (otherwise it would be "nothing changed")
     writeFileSync(join(t.worktreePath!, 'hallo.txt'), 'Hallo')
     await waitForThreadIdle(t.id)
 
@@ -132,7 +132,7 @@ describe('ThreadManager', () => {
     expect(msgs.some((m) => m.kind === 'status' && m.content.includes('Eigener Worktree'))).toBe(true)
     const texts = msgs.filter((m) => m.role === 'thread' && m.kind === 'text').map((m) => m.content)
     expect(texts).toEqual(['Ich fange an.', 'fertig'])
-    // abgeschlossene Stream-Nachricht gilt nicht mehr als „streaming“ (sonst bleibt der Schreib-Cursor stehen)
+    // a completed stream message no longer counts as "streaming" (otherwise the writing cursor would stay)
     expect(msgs.find((m) => m.content === 'Ich fange an.')?.meta).toMatchObject({ streaming: false, harness: 'claude-code' })
     expect(msgs.filter((m) => m.kind === 'tool_use').map((m) => m.content)).toEqual(['Schreibt hallo.txt'])
     expect(msgs.filter((m) => m.kind === 'tool_result').map((m) => m.content)).toEqual(['File created'])
@@ -140,27 +140,27 @@ describe('ThreadManager', () => {
       ['Datei anlegen', 'doing'],
       ['Antworten', 'todo']
     ])
-    // Live-Text: einmal created (leer), dann Deltas mit den neuen Stücken
+    // Live text: created once (empty), then deltas with the new chunks
     const deltas = ui.filter((e) => e.type === 'message.delta').map((e) => (e as any).text)
     expect(deltas).toEqual(['Ich ', 'fange an.'])
     expect(ui.some((e) => e.type === 'checklist.updated')).toBe(true)
-    // Projekt-Chat: thread_card + Zusammenfassung
+    // Project chat: thread_card + summary
     const chat = repo.listMessages(p.id, null)
     expect(chat.map((m) => m.kind)).toEqual(['thread_card', 'text'])
     expect(chat[1]).toMatchObject({ role: 'thread', meta: { threadId: t.id, threadTitle: 'Hallo-Datei' } })
     expect(chat[1].content).toContain('fertig')
     expect(attention.map((a) => a.kind)).toEqual(['finished'])
-    // origin: direkt in der Oberfläche gestartet (keine eigene Rückmeldung des Koordinators)
+    // origin: started directly in the UI (no own reply from the coordinator)
     expect(finished).toEqual([{ projectId: p.id, threadId: t.id, status: 'review', summary: 'fertig', origin: 'user' }])
     expect(repo.listMessages(p.id, null)[0].meta).toMatchObject({ threadId: t.id, harness: 'claude-code' })
-    // System-Kontext enthält Projekt und Thread-Regeln
+    // System context contains project and thread rules
     expect(claude.inputs[0].systemContext).toContain('# Project: Demo')
     expect(claude.inputs[0].systemContext).toContain('Rules for this thread')
     expect(claude.inputs[0].location.cwd).toBe(t.worktreePath)
     expect(claude.inputs[0].resumeSessionId).toBeNull()
   })
 
-  it('nur gelesen (keine Änderung, kein Commit) → gleich „Erledigt“ statt „Review bereit“', async () => {
+  it('only read (no change, no commit) → straight to "Done" instead of "Ready for review"', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Nur lesen', path: gitProject() })
     claude.scripts.push([{ type: 'session', sessionId: 'sess-r' }, { type: 'text', text: 'Zwei Funktionen.' }, { type: 'result', text: 'Zwei Funktionen.' }, { type: 'exit', code: 0 }])
@@ -169,7 +169,7 @@ describe('ThreadManager', () => {
     expect(repo.getThread(t.id)).toMatchObject({ status: 'done', stepText: 'Fertig – nichts geändert' })
   })
 
-  it('Folge-Nachricht setzt die Sitzung fort; während eines Laufs landet sie in der Warteschlange', async () => {
+  it('follow-up message resumes the session; during a run it lands in the queue', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
     claude.scripts.push(
@@ -177,18 +177,18 @@ describe('ThreadManager', () => {
       [{ type: 'text', text: 'zwei' }, { type: 'result', text: 'zwei' }, { type: 'exit', code: 0 }]
     )
     const t = await startThread({ projectId: p.id, title: 'Q', prompt: 'los', startedBy: 'coordinator' })
-    expect(repo.getThread(t.id)!.worktreePath).toBe(p.path) // kein Git → Projektordner
-    await sendToThread(t.id, 'und weiter') // läuft noch → Warteschlange
+    expect(repo.getThread(t.id)!.worktreePath).toBe(p.path) // no git → project folder
+    await sendToThread(t.id, 'und weiter') // still running → queue
     await waitForThreadIdle(t.id)
     expect(claude.inputs).toHaveLength(2)
     expect(claude.inputs[1]).toMatchObject({ prompt: 'und weiter', resumeSessionId: 'sess-a' })
     expect(repo.getThread(t.id)!.status).toBe('review')
-    // coordinator-Start: keine thread_card, aber Zusammenfassung
+    // coordinator start: no thread_card, but summary
     expect(repo.listMessages(p.id, null).map((m) => m.kind)).toEqual(['text'])
     expect(repo.listMessages(p.id, t.id).find((m) => m.content === 'los')?.role).toBe('coordinator')
   })
 
-  it('Fehler → failed; Harness-Wechsel startet neue Sitzung mit Verlauf', async () => {
+  it('error → failed; harness switch starts a new session with history', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
     claude.scripts.push([{ type: 'session', sessionId: 'sess-x' }, { type: 'error', message: 'kaputt' }, { type: 'exit', code: 1 }])
@@ -208,9 +208,9 @@ describe('ThreadManager', () => {
     expect(codex.inputs[0].systemContext).toContain('Previous history')
     expect(codex.inputs[0].systemContext).toContain('mach was')
     expect(repo.listMessages(p.id, t.id).some((m) => m.kind === 'status' && m.content.includes('Wechsel von Claude Code zu Codex'))).toBe(true)
-    expect(after.model).toBeNull() // Codex: kein Claude-Modell übernehmen
+    expect(after.model).toBeNull() // Codex: do not take over a Claude model
 
-    // Rückwechsel: Claude-Sitzung fortsetzen und das dort genutzte Modell wiederherstellen (nicht still Standard)
+    // Switching back: resume the Claude session and restore the model used there (not silently the default)
     claude.scripts.push([{ type: 'text', text: 'zurück' }, { type: 'result', text: 'zurück' }, { type: 'exit', code: 0 }])
     await sendToThread(t.id, 'und wieder du', { harness: 'claude-code', switchMode: 'once' })
     await waitForThreadIdle(t.id)
@@ -218,10 +218,10 @@ describe('ThreadManager', () => {
     expect(claude.inputs.at(-1)).toMatchObject({ model: 'haiku', resumeSessionId: 'sess-x' })
   })
 
-  it('Stopp für Gerätewechsel und Fortsetzen; Absturz-Aufräumen', async () => {
+  it('stop for device switch and resume; crash cleanup', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
-    claude.scripts.push([{ type: 'session', sessionId: 'sess-h' }, { type: 'text', text: 'arbeite …', partial: true }]) // bleibt offen
+    claude.scripts.push([{ type: 'session', sessionId: 'sess-h' }, { type: 'text', text: 'arbeite …', partial: true }]) // stays open
     const t = await startThread({ projectId: p.id, title: 'H', prompt: 'lange Aufgabe' })
     await new Promise((r) => setTimeout(r, 30))
     expect(runningThreadIds(p.id)).toEqual([t.id])
@@ -229,7 +229,7 @@ describe('ThreadManager', () => {
     expect(runningThreadIds(p.id)).toEqual([])
     expect(repo.getThread(t.id)).toMatchObject({ status: 'stopped', sessionId: 'sess-h' })
     expect(threadsPausedForHandoff(p.id)).toEqual([t.id])
-    expect(attention).toHaveLength(0) // Stopp ist kein „fertig“
+    expect(attention).toHaveLength(0) // stop is not "done"
     expect(finished.map((f) => f.status)).toEqual(['stopped'])
 
     await resumeThread(t.id)
@@ -248,9 +248,9 @@ describe('ThreadManager', () => {
     expect(after.find((m) => m.id === empty.id)!.content).toContain('verloren')
   })
 
-  it('Limit ohne Ausweich: nur eine Limit-Meldung, das Fehlerergebnis der CLI nicht zusätzlich', async () => {
+  it('limit without fallback: only one limit message, not additionally the CLI\'s error result', async () => {
     const repo = getRepo()
-    // Nur Claude Code verfügbar: kein Ausweich (und nie eine echte CLI aus der Erkennung)
+    // Only Claude Code available: no fallback (and never a real CLI from detection)
     const info = (id: HarnessId, status: HarnessInfo['status']): HarnessInfo => ({ id, label: id, installed: status !== 'not_installed', binaryPath: null, version: '1', loggedIn: status === 'connected', plan: null, status, detail: null, models: [] })
     setHarnessInfoProvider(() => [info('claude-code', 'connected'), info('codex', 'not_installed'), info('gemini', 'not_installed'), info('opencode', 'not_installed'), info('grok', 'not_installed')])
     offs.push(() => {
@@ -272,7 +272,7 @@ describe('ThreadManager', () => {
     expect(repo.getThread(t.id)!.stepText).toBe('Limit erreicht')
   })
 
-  it('kein Netz: Wiederholungen als Schritt-Text, einmal erklärt; Fehler nur einmal', async () => {
+  it('no network: retries as step text, explained once; error only once', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
     claude.scripts.push([
@@ -292,7 +292,7 @@ describe('ThreadManager', () => {
     expect(repo.getThread(t.id)!.status).toBe('failed')
   })
 
-  it('Rechner offline: Fehler nennt die Ursache vorn, Schritt-Text sagt „Keine Internetverbindung“', async () => {
+  it('computer offline: error names the cause up front, step text says "Keine Internetverbindung"', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
     claude.scripts.push([
@@ -316,20 +316,20 @@ describe('ThreadManager', () => {
     }
   })
 
-  it('offene Karten werden abgebrochen, wenn kein Lauf mehr auf sie wartet (Stopp, Absturz)', async () => {
+  it('open cards are aborted when no run is waiting for them anymore (stop, crash)', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
-    claude.scripts.push([{ type: 'session', sessionId: 'sess-k' }, { type: 'text', text: 'warte …', partial: true }]) // bleibt offen
+    claude.scripts.push([{ type: 'session', sessionId: 'sess-k' }, { type: 'text', text: 'warte …', partial: true }]) // stays open
     const t = await startThread({ projectId: p.id, title: 'K', prompt: 'Aufgabe' })
     await new Promise((r) => setTimeout(r, 30))
     const d = createDecision({ projectId: p.id, threadId: t.id, kind: 'permission', question: 'Darf ich?', options: [{ id: 'o1', label: 'Erlauben' }] })
     const waiting = waitForDecision(d.id)
     await stopThread(t.id)
     expect(repo.getDecision(d.id)!.status).toBe('cancelled')
-    await expect(waiting).resolves.toBe('') // Wartende hängen nicht
+    await expect(waiting).resolves.toBe('') // waiters do not hang
     expect(repo.getThread(t.id)!.status).toBe('stopped')
 
-    // Absturz: needs_you mit offener Karte → gestoppt; needs_you ohne Karte (Frage im Text) bleibt
+    // Crash: needs_you with an open card → stopped; needs_you without a card (question in the text) stays
     const withCard = repo.createThread({ projectId: p.id, title: 'W', harness: 'claude-code', status: 'running' })
     const d2 = createDecision({ projectId: p.id, threadId: withCard.id, kind: 'permission', question: 'Darf ich?', options: [{ id: 'o1', label: 'Erlauben' }] })
     const asked = repo.createThread({ projectId: p.id, title: 'F', harness: 'claude-code', status: 'needs_you' })
@@ -338,7 +338,7 @@ describe('ThreadManager', () => {
     expect(repo.getThread(withCard.id)!.status).toBe('stopped')
     expect(repo.getDecision(d2.id)!.status).toBe('cancelled')
     expect(repo.getThread(asked.id)!.status).toBe('needs_you')
-    // verwaiste Karte an einem schon gestoppten Thread (z. B. aus einem älteren Stand) wird beim Start ebenfalls geschlossen
+    // an orphaned card on an already stopped thread (e.g. from an older state) is also closed on start
     const old = createDecision({ projectId: p.id, threadId: t.id, kind: 'permission', question: 'Alt?', options: [{ id: 'o1', label: 'Erlauben' }] })
     repo.updateThread(t.id, { status: 'stopped' })
     expect(recoverCrashedThreads()).toBe(0)
@@ -346,7 +346,7 @@ describe('ThreadManager', () => {
     expect(repo.getThread(t.id)!.status).toBe('stopped')
   })
 
-  it('abgebrochene Karte lässt sich nicht nachträglich beantworten', async () => {
+  it('aborted card cannot be answered afterwards', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
     claude.scripts.push([{ type: 'session', sessionId: 'sess-c' }])
@@ -361,7 +361,7 @@ describe('ThreadManager', () => {
     expect(repo.getThread(t.id)!.status).toBe('stopped')
   })
 
-  it('Lauf endet mit offener Karte → Karte zu, Thread nicht mehr auf „wartet auf dich“', async () => {
+  it('run ends with an open card → card closed, thread no longer on "waiting for you"', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
     claude.scripts.push([{ type: 'session', sessionId: 'sess-o' }])
@@ -375,12 +375,12 @@ describe('ThreadManager', () => {
     claude.queue!.close()
     await waitForThreadIdle(t.id)
     await expect(waiting).resolves.toBe('')
-    await new Promise((r) => setTimeout(r, 10)) // Wartende (z. B. MCP-Rückfrage) laufen nach
+    await new Promise((r) => setTimeout(r, 10)) // waiters (e.g. MCP prompt) catch up
     expect(repo.getDecision(d.id)!.status).toBe('cancelled')
     expect(repo.getThread(t.id)).toMatchObject({ status: 'review', stepText: 'Lauf endete, während eine Frage offen war – schreib einfach weiter, um fortzusetzen' })
   })
 
-  it('Retry: „Keine Verbindung“ verschwindet, sobald es weitergeht; Teiltext wird periodisch gesichert', async () => {
+  it('retry: "Keine Verbindung" disappears as soon as it continues; partial text is saved periodically', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
     claude.scripts.push([{ type: 'session', sessionId: 'sess-r' }, { type: 'retry', attempt: 1, maxRetries: 10 }])
@@ -391,17 +391,17 @@ describe('ThreadManager', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(repo.getThread(t.id)!.stepText).not.toMatch(/Keine Verbindung/)
     const msg = () => repo.listMessages(p.id, t.id).find((m) => m.meta.streaming === true)
-    expect(msg()!.content).toBe('') // erster Teil noch nicht gesichert
+    expect(msg()!.content).toBe('') // first part not saved yet
     await new Promise((r) => setTimeout(r, 1050))
     claude.queue!.push({ type: 'text', text: 'Welt', partial: true })
     await new Promise((r) => setTimeout(r, 20))
-    expect(msg()!.content).toBe('Hallo Welt') // nach STREAM_SAVE_MS gesichert, noch während des Laufs
+    expect(msg()!.content).toBe('Hallo Welt') // saved after STREAM_SAVE_MS, still during the run
     claude.queue!.push({ type: 'exit', code: 0 })
     claude.queue!.close()
     await waitForThreadIdle(t.id)
   })
 
-  it('thread_start meldet dem Koordinator Branch und Worktree', async () => {
+  it('thread_start reports branch and worktree to the coordinator', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: gitProject() })
     const def = coordinatorToolDefs(p.id, () => undefined).find((x) => x.name === 'thread_start')!
@@ -413,8 +413,8 @@ describe('ThreadManager', () => {
   })
 })
 
-describe('Kosten je Lauf (Block 4)', () => {
-  it('thread.run trägt gemeldete Token und Kosten; ohne Kostenangabe bleibt der Preis unbekannt', async () => {
+describe('costs per run (block 4)', () => {
+  it('thread.run carries reported tokens and costs; without a cost figure the price stays unknown', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Kosten', path: gitProject() })
     codex.scripts.push([
@@ -433,8 +433,8 @@ describe('Kosten je Lauf (Block 4)', () => {
   })
 })
 
-describe('Neuen Chat vorwärmen', () => {
-  it('Chat ohne Projekt mit fester Harness: Start übernimmt die vorgemerkte ID mit gleichen Eingaben; anderes Modell verwirft sie', async () => {
+describe('prewarming a new chat', () => {
+  it('chat without project with fixed harness: start takes over the reserved ID with equal inputs; a different model discards it', async () => {
     const warmed: HarnessRunInput[] = []
     const discarded: string[] = []
     Object.assign(claude, {
@@ -458,7 +458,7 @@ describe('Neuen Chat vorwärmen', () => {
       expect(run).toEqual(warm)
       expect(reservedMcpThreadProject(id)).toBeNull()
 
-      // Vorgemerkt mit Standardmodell, gesendet mit anderem → neue ID, vorgewärmter Prozess verworfen
+      // Reserved with the default model, sent with another → new ID, prewarmed process discarded
       await prewarmNewChat({ projectId: inbox.id, harness: 'claude-code' })
       const id2 = warmed.at(-1)!.threadId
       const t2 = await startThread({ projectId: inbox.id, title: '', prompt: 'Noch was', harness: 'claude-code', model: 'haiku' })
@@ -471,7 +471,7 @@ describe('Neuen Chat vorwärmen', () => {
     }
   })
 
-  it('Projekt-Thread: Worktree mit vorläufigem Branch, beim Absenden umbenannt; gleiche Eingaben; verworfener Worktree verschwindet', async () => {
+  it('project thread: worktree with a provisional branch, renamed on send; equal inputs; discarded worktree disappears', async () => {
     const warmed: HarnessRunInput[] = []
     const discarded: string[] = []
     Object.assign(claude, {
@@ -489,11 +489,11 @@ describe('Neuen Chat vorwärmen', () => {
       expect(warmed).toHaveLength(1)
       const w = warmed[0]
       const id = w.threadId
-      // Worktree existiert schon, Kontext ohne Titel und Branch-Namen
+      // Worktree already exists, context without title and branch name
       expect(git('worktree', 'list')).toContain(id)
       expect(w.systemContext).not.toMatch(/Thread: /)
       expect(w.systemContext).toContain('git branch --show-current')
-      // stdio-Connectors über die Brücke starten schon beim Vorwärmen im Worktree, nicht im Haupt-Checkout
+      // stdio connectors via the bridge already start during prewarming in the worktree, not in the main checkout
       expect(bridgeCwd(p.id, id)).toBe(w.location.cwd)
       expect(w.location.cwd).not.toBe(repoDir)
       const t = await startThread({ projectId: p.id, title: '', prompt: 'Login-Seite bauen', harness: 'claude-code' })
@@ -502,13 +502,13 @@ describe('Neuen Chat vorwärmen', () => {
       const { prompt: _a, ...run } = claude.inputs.at(-1)!
       const { prompt: _b, ...warm } = w
       expect(run).toEqual(warm)
-      // Branch trägt jetzt den Titel, der vorläufige ist weg
+      // Branch now carries the title, the provisional one is gone
       const now = getRepo().getThread(id)!
       expect(now.branch).toMatch(/^leitstand\/login-seite-bauen-/)
       expect(git('branch', '--list', now.branch!)).toContain(now.branch!)
       expect(git('branch', '--list', 'leitstand/thread-*')).toBe('')
 
-      // Vorgewärmt, dann andere Harness gesendet → Worktree und vorläufiger Branch werden weggeräumt
+      // Prewarmed, then sent with another harness → worktree and provisional branch are cleaned up
       await prewarmNewChat({ projectId: p.id, harness: 'claude-code' })
       const id2 = warmed.at(-1)!.threadId
       expect(git('worktree', 'list')).toContain(id2)

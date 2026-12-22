@@ -1,12 +1,12 @@
-// Ende-zu-Ende für Kommentare an Docs und Designs: Alice teilt ein Projekt mit Bob (Bearbeiten). Kommentare samt Pin,
-// Antworten, Erledigt-Status, Bearbeiten und Löschen kommen mit Autor an; Bob mit „Nur kommentieren“ kommentiert, aber
-// bearbeitet nicht; mit „Nur lesen“ lehnt der Server Kommentare ab (403); Fälschungen (fremder Autor, fremde Marke,
-// anderer Inhalt unter Kommentar-Kennung, fremdes Bearbeiten/Löschen) verwirft Alices Gerät. Echter Server aus
-// server/dist/server.js (SQLite im Wegwerf-Ordner).
-// Mutationsproben (im Bericht): ohne Lese-Sperre für Kommentar-Kennungen im Server (rights.ts) → „Nur lesen … 403“ rot;
-// ohne Marken-Prüfung in applyEntry → „fremde Marke“ rot; ohne Signaturprüfung (comments.ts signedOk) → „fremder Autor“
-// rot; ohne Autor-Bindung beim Übernehmen → „fremdes Bearbeiten“ rot; ohne Lösch-Prüfung → „fremdes Löschen“ rot;
-// ohne „Kennung ⇔ Kommentar“ in applyEntry → „Yjs unter Kommentar-Kennung“ rot.
+// End-to-end for comments on docs and designs: Alice shares a project with Bob (edit). Comments including pin,
+// replies, resolved status, editing and deleting arrive with author; Bob with "Comment only" comments, but
+// does not edit; with "Read only" the server rejects comments (403); forgeries (foreign author, foreign marker,
+// different content under a comment identifier, foreign edit/delete) are discarded by Alice's device. Real server from
+// server/dist/server.js (SQLite in a throwaway folder).
+// Mutation probes (in the report): without the read lock for comment identifiers in the server (rights.ts) → "Read only … 403" red;
+// without the marker check in applyEntry → "foreign marker" red; without signature check (comments.ts signedOk) → "foreign author"
+// red; without author binding on adoption → "foreign edit" red; without delete check → "foreign delete" red;
+// without "identifier ⇔ comment" in applyEntry → "Yjs under comment identifier" red.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -77,7 +77,7 @@ const newId = (prefix: string) => `${prefix}_${randomBytes(6).toString('hex')}`
 const read = (p: Person, key: DocKey, projectId: string) => readLocal(p.d.repo, p.d.dataDir, key, projectId)
 const edit = (p: Person, key: DocKey, projectId: string, c: DocContent | DesignContent) => expect(writeLocal(p.d.repo, p.d.dataDir, key, projectId, c, { author: 'Du' })).toBe(true)
 
-/** Wie docs.ts/library.ts lokal anlegen (ohne Autor: stempelt der Abgleich) */
+/** Create locally like docs.ts/library.ts (without author: sync stamps it) */
 function docComment(p: Person, docId: string, body: string, quote = '', parent: string | null = null): string {
   const id = newId('dcm')
   p.d.repo.db
@@ -105,7 +105,7 @@ const design = (note: string): DesignContent => ({
   html: { start: '<h1>Start</h1>\n' }
 })
 
-describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('Syncing comments (real server)', () => {
   const people: Person[] = []
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -126,7 +126,7 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
     proc?.kill()
   })
 
-  it('Kommentare mit Autor, „Nur kommentieren“, „Nur lesen“ (403) und Fälschungen', async () => {
+  it('comments with author, "Comment only", "Read only" (403) and forgeries', async () => {
     const a = person(makeDevice(root, 'alice'))
     const b = person(makeDevice(root, 'bob'))
     people.push(a, b)
@@ -144,17 +144,17 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
     const aliceAcc = (await a.e.me()).account
     const bobAcc = (await b.e.me()).account
 
-    // 1. Alice kommentiert Doc (Zitat) und Design (Pin) – kommt bei Bob mit Autor an
+    // 1. Alice comments on doc (quote) and design (pin) – arrives at Bob with author
     const cDoc = docComment(a, 'doc_vertrag01', 'Bitte Frist ergänzen', 'Fassung Alice')
     const cPin = pinComment(a, 'art_entwurf01', 'Überschrift größer')
     await settle(a, b)
     expect(get(b, cDoc)).toMatchObject({ body: 'Bitte Frist ergänzen', quote: 'Fassung Alice', author_account: aliceAcc, author_email: ALICE, doc: DOC })
     expect(get(b, cPin)).toMatchObject({ body: 'Überschrift größer', board_id: 'start', x: 120, y: 80, target: 'h1', author_account: aliceAcc, doc: DES, delivered_to: null })
-    // Alice' eigener Eintrag ist gestempelt und signiert
+    // Alice's own entry is stamped and signed
     expect(get(a, cPin)).toMatchObject({ author_account: aliceAcc })
     expect(get(a, cPin)!.author_sig).toBeTruthy()
 
-    // 2. Bob darf beides nur kommentieren: Antwort und neuer Kommentar kommen an, Bearbeiten nicht
+    // 2. Bob may only comment on both: reply and new comment arrive, editing does not
     const info = await a.share.artifactRights(p.id, DES)
     expect(info.members.find((m) => m.email === BOB)!.account).toBe(bobAcc)
     await a.share.setArtifactRight(p.id, DES, bobAcc, 'commenter')
@@ -172,7 +172,7 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
     expect(get(a, cPin)!.resolved_at).toBeTruthy()
     expect((read(a, DES, p.id) as DesignContent).notes[0].text).toBe('Notiz Alice')
 
-    // Server: Yjs am Design weiter 403, Kommentar-Kennung angenommen
+    // server: Yjs on the design still 403, comment identifier accepted
     const row = b.e.objectRow(p.id) as ObjectRow
     const tagDoc = await b.e.tagFor(row.object_id, DOC)
     const tagDes = await b.e.tagFor(row.object_id, DES)
@@ -188,7 +188,7 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
         .catch((e: unknown) => e)
     }
     const hash = () => b64(randomBytes(16))
-    // Yjs-Änderung am Design (auf Bobs Stand)
+    // Yjs change on the design (on Bob's state)
     const state = b.d.repo.db.prepare('SELECT state FROM sync_crdt WHERE object_id = ? AND doc_key = ?').get(row.object_id, DES) as { state: Buffer }
     const yd = new Y.Doc()
     Y.applyUpdate(yd, new Uint8Array(state.state))
@@ -198,10 +198,10 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
     const crdt = { t: 'crdt', v: { project_id: p.id, doc: DES, u: b64(Y.mergeUpdates(ups)) } }
     const yErr = await post(artifactEntryId(tagDes, hash()), crdt)
     expect((yErr as SyncHttpError).status).toBe(403)
-    // Yjs unter Kommentar-Kennung: Server nimmt an (sieht den Inhalt nicht), Alice verwirft
+    // Yjs under comment identifier: server accepts (does not see the content), Alice discards
     expect(await post(commentEntryId(tagDes, hash()), crdt)).toBe('ok')
 
-    // Kommentar-Datensatz bauen und als Bob signieren (gültige Form)
+    // build comment record and sign as Bob (valid form)
     const mk = (v: Partial<Extract<CommentSyncRecord, { t: 'comment' }>['v']>, signer = bobSign): CommentSyncRecord => {
       const rec: CommentSyncRecord = {
         t: 'comment',
@@ -210,20 +210,20 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
       rec.v.sig = signer.sign(rec)
       return { ...rec, at: now() }
     }
-    // fremder Autor: Alice' Konto, Bobs Signatur
+    // foreign author: Alice's account, Bob's signature
     const forgedAuthor = mk({ author: aliceAcc, author_email: ALICE, body: 'Fälschung als Alice' })
     expect(await post(commentEntryId(tagDes, hash()), forgedAuthor)).toBe('ok')
-    // fremde Marke: Kommentar zum Doc unter der Marke des Designs
+    // foreign marker: comment on the doc under the design's marker
     const wrongTag = mk({ doc: DOC, pin: null, body: 'Falsche Marke' })
     expect(await post(commentEntryId(tagDes, hash()), wrongTag)).toBe('ok')
-    // fremdes Bearbeiten: Alice' Kommentar-ID, als Bob signiert
+    // foreign edit: Alice's comment ID, signed as Bob
     const takeOver = mk({ id: cPin, body: 'Von Bob überschrieben' })
     expect(await post(commentEntryId(tagDes, hash()), takeOver)).toBe('ok')
-    // fremdes Löschen: Bob (kein Besitzer/Admin) löscht Alice' Kommentar
+    // foreign delete: Bob (not owner/admin) deletes Alice's comment
     const del: CommentSyncRecord = { t: 'comment-del', v: { id: cDoc, project_id: p.id, doc: DOC, deleted_at: now(), by: bobAcc, sig: '' } }
     del.v.sig = bobSign.sign(del)
     expect(await post(commentEntryId(tagDoc, hash()), { ...del, at: now() })).toBe('ok')
-    // Gegenprobe: ein echter, von Bob signierter Kommentar unter der richtigen Marke gilt
+    // counter-check: a real comment signed by Bob under the correct marker is valid
     const honest = mk({ body: 'Ehrlich von Bob' })
     expect(await post(commentEntryId(tagDes, hash()), honest)).toBe('ok')
     await settle(a)
@@ -234,7 +234,7 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
     expect(get(a, cDoc)).toMatchObject({ body: 'Bitte Frist ergänzen' })
     expect(get(a, honest.v.id)).toMatchObject({ body: 'Ehrlich von Bob', author_account: bobAcc })
 
-    // 3. Bearbeiten und Löschen durch den Autor, Löschen durch die Besitzerin
+    // 3. editing and deleting by the author, deleting by the owner
     a.d.repo.db.prepare('UPDATE hub_artifact_comments SET body = ?, edited_at = ?, author_sig = NULL WHERE id = ?').run('Überschrift deutlich größer', now(), cPin)
     b.d.repo.db.prepare('DELETE FROM hub_artifact_comments WHERE id = ?').run(rPin)
     b.d.repo.db.prepare('INSERT INTO hub_comment_tombstones (id, project_id, doc_key, deleted_at) VALUES (?, ?, ?, ?)').run(rPin, p.id, DES, now())
@@ -247,7 +247,7 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
     await settle(a, b)
     expect(get(b, bDoc)).toBeNull()
 
-    // 4. „Nur lesen“ am Doc: Bobs neuer Kommentar geht nicht hinaus (kein Fehler), der Server lehnt direkt 403 ab
+    // 4. "Read only" on the doc: Bob's new comment does not go out (no error), the server rejects directly with 403
     await a.share.setArtifactRight(p.id, DOC, bobAcc, 'viewer')
     await settle(a, b)
     expect(b.e.lockedDocs(p.id).get(DOC)).toBe('viewer')
@@ -262,7 +262,7 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
     expect((err as SyncHttpError).status).toBe(403)
   }, 180_000)
 
-  it('Gast sieht Kommentare anderer Mitglieder (Schlüssel ohne Mitgliederliste), nicht deren E-Mail-Adressen', async () => {
+  it('guest sees comments of other members (keys without member list), not their email addresses', async () => {
     const a = person(makeDevice(root, 'alice2'))
     const b = person(makeDevice(root, 'bob2'))
     const c = person(makeDevice(root, 'carol2'))
@@ -282,20 +282,20 @@ describe.skipIf(!existsSync(SERVER))('Kommentare abgleichen (echter Server)', ()
     await settle(a, b, c)
     const bobAcc = (await b.e.me()).account
 
-    // Bob (weder Besitzer noch der Gast selbst) kommentiert – Carol muss seinen Schlüssel trotzdem kennen
+    // Bob (neither owner nor the guest himself) comments – Carol still has to know his key
     const pin = pinComment(b, 'art_gast01', 'Kommentar von Bob')
     await settle(b, c)
     expect(get(c, pin)).toMatchObject({ body: 'Kommentar von Bob', author_account: bobAcc })
-    // Die Mitgliederliste des Gasts bleibt auf Besitzer und ihn selbst beschränkt
+    // the guest's member list stays limited to the owner and himself
     const row = c.e.objectRow(p.id) as ObjectRow
     const members = await c.e.http().req<{ email: string }[]>('GET', `/v1/spaces/${encodeURIComponent(row.space_id)}/members`)
     expect(members.map((m) => m.email)).not.toContain(B2)
-    // Die Liste der Signaturschlüssel nennt keine Adressen
+    // the list of signing keys names no addresses
     const signers = await c.e.http().req<Record<string, unknown>[]>('GET', `/v1/spaces/${encodeURIComponent(row.space_id)}/signers`)
     expect(signers.some((x) => x.account === bobAcc)).toBe(true)
     expect(JSON.stringify(signers)).not.toContain('@example.invalid')
     expect(JSON.stringify(signers)).not.toContain('boxPublic')
-    // Wer nicht Mitglied ist, bekommt die Liste nicht
+    // whoever is not a member does not get the list
     const d = person(makeDevice(root, 'dave2'))
     people.push(d)
     await setup(d, 'dave2@example.invalid')

@@ -1,4 +1,4 @@
-// IPC für Speicherort, Schlüssel und Sync (sync.*). Startet den Abgleich nur, wenn ein Server eingerichtet ist.
+// IPC for storage location, keys and sync (sync.*). Starts syncing only if a server is set up.
 import { app, BrowserWindow, dialog, safeStorage, shell } from 'electron'
 import QRCode from 'qrcode'
 import { emitUi, internal } from '../bus'
@@ -24,9 +24,9 @@ export function syncEngine(): SyncEngine | null {
   return engine
 }
 
-/** Geheimnisse über den Schlüsselbund; in Testinstanzen nicht (kein Schlüsselbund-Dialog) */
+/** Secrets via the keychain; not in test instances (no keychain dialog) */
 function installVaultCipher(): void {
-  // Klartext-Kodierung nur in ungepackten Testinstanzen; die gepackte App nutzt immer den Schlüsselbund
+  // Plaintext encoding only in unpackaged test instances; the packaged app always uses the keychain
   if (process.env.LEITSTAND_TEST === '1' && !app.isPackaged) return void setVaultCipher(testVaultCipher)
   setVaultCipher({
     encrypt(plain) {
@@ -40,7 +40,7 @@ function installVaultCipher(): void {
   })
 }
 
-/** Signaturschlüssel der Mitglieder eines Bereichs (Konto → signPublic), kurz zwischengespeichert: die Autorenzeile lädt bei jeder neuen Nachricht */
+/** Signing keys of a space's members (account → signPublic), briefly cached: the author line loads on every new message */
 interface MemberDirectory {
   keys: Map<string, string>
   emails: Record<string, string>
@@ -53,7 +53,7 @@ async function memberDirectory(e: SyncEngine, spaceId: string): Promise<MemberDi
   const emails: Record<string, string> = {}
   try {
     const list = await e.http().req<MemberWire[]>('GET', `/v1/spaces/${encodeURIComponent(spaceId)}/members`)
-    // Nur Identitäten, deren Kennung zum Schlüssel passt (wie ShareService.remember)
+    // Only identities whose identifier matches the key (like ShareService.remember)
     for (const m of list) emails[m.account] = m.email
     for (const m of list) if (m.identity && (await identityId(unb64(m.identity.signPublic)).catch(() => '')) === m.identity.id) keys.set(m.account, m.identity.signPublic)
   } catch {
@@ -86,18 +86,18 @@ export function registerSyncIpc(): void {
     emitApplied: (projectId, threadIds, newProject, chat) => {
       if (newProject) emitUi({ type: 'projects.changed' })
       emitUi({ type: 'project.updated', projectId })
-      // Gezielt für den Projekt-Chat: project.updated kommt auch bei jeder Design-Version, Rechte-Änderung usw.
+      // Specifically for the project chat: project.updated also comes with every design version, permission change etc.
       if (chat) emitUi({ type: 'chat.changed', projectId })
       for (const threadId of threadIds) emitUi({ type: 'thread.updated', projectId, threadId })
     }
   })
   engine = e
-  // Lokale Änderungen an abgeglichenen Projekten bald hochladen (eigene Ereignisse aus dem Abgleich lösen nur
-  // einen idempotenten Durchlauf aus)
+  // Upload local changes to synced projects soon (own events from the sync only trigger
+  // an idempotent pass)
   internal.on('ui', (ev: UiEvent) => {
     if (ev.type === 'message.created' || ev.type === 'thread.updated' || ev.type === 'project.updated') e.touched(ev.projectId)
   })
-  // Docs melden Speichern ohne Oberflächen-Ereignis (der Editor lädt sich sonst selbst neu)
+  // Docs report saving without a UI event (otherwise the editor reloads itself)
   internal.on('sync.touch', (projectId: string) => e.touched(projectId))
 
   handle('sync.status', async () => e.status())
@@ -135,14 +135,14 @@ export function registerSyncIpc(): void {
   handle('sync.messageAuthors', async (projectId) => {
     const me = e.phase() === 'ready' ? await e.me().catch(() => null) : null
     if (!me) return { me: null, verdicts: {}, emails: {} }
-    // Reihenfolge: per Code bestätigt → auf dem Gerät bekannt (zuerst gesehen) → Mitgliederliste des Bereichs
+    // Order: confirmed via code → known on the device (seen first) → member list of the space
     const verified = e.verified()
     const known = getRepo().getSetting<Record<string, { signPublic: string }>>(KNOWN_KEYS, {})
     const own = b64(me.identity.signPublic)
     const local = (account: string) => (account === me.account ? own : (verified[account]?.signPublic ?? known[account]?.signPublic))
     const s = await sodium()
     const verdicts = projectAuthorVerdicts(s, getRepo(), projectId, local)
-    // Mitgliederliste (kurz zwischengespeichert): Namen kommen nur von dort, Schlüssel nur für sonst Unbekannte
+    // Member list (briefly cached): names come only from there, keys only for otherwise unknown ones
     const spaceId = e.objectRow(projectId)?.space_id ?? null
     if (!spaceId || !Object.keys(verdicts).length) return { me: me.account, verdicts, emails: {} }
     const dir = await memberDirectory(e, spaceId)
@@ -168,7 +168,7 @@ export function registerSyncIpc(): void {
     memberCache.clear()
     return e.signOut()
   })
-  // Nur Speicher: Ordner wählen (Test-Instanzen: nie ein Dialog, nur LEITSTAND_TEST_STORE_DIR), verbinden, Lese-Abstand
+  // Storage only: choose folder (test instances: never a dialog, only LEITSTAND_TEST_STORE_DIR), connect, read interval
   handle('sync.storeChooseFolder', async () => {
     if (process.env.LEITSTAND_TEST === '1') {
       const dir = process.env.LEITSTAND_TEST_STORE_DIR
@@ -184,13 +184,13 @@ export function registerSyncIpc(): void {
   handle('sync.storeInterval', async (sec) => e.storeInterval(Number(sec)))
   handle('sync.migrationClearOld', async () => e.migrationClearOld())
   handle('sync.migrationDismiss', async () => e.migrationDismiss())
-  // Nur Speicher hat keinen Live-Kanal: kommt die App nach vorn, gleich lesen
+  // Storage only has no live channel: when the app comes to the front, read right away
   app.on('browser-window-focus', () => e.focused())
-  // Teilen, Links, Abo, Organisationen (Phase 2–4)
+  // Sharing, links, subscription, organizations (phase 2–4)
   registerShareIpc(e)
-  // Räume von Live-Seiten über den Live-Kanal (nur wenn der Server sie weiterreicht)
+  // Rooms of live pages via the live channel (only if the server relays them)
   startRoomRelay(e)
-  // Nur wenn eingerichtet: bei „Nur lokal“ bleibt alles still
-  // Gestartet wird mit den übrigen Hintergrunddiensten (sync/starter.ts); beim Beenden Takt und Live-Verbindung schließen
+  // Only if set up: with "Local only" everything stays quiet
+  // Started together with the other background services (sync/starter.ts); on quit close the timer and live connection
   app.once('before-quit', () => e.stop())
 }

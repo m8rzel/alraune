@@ -1,11 +1,11 @@
-// Vertrag des Thread-Managers. Das Thread-Modul füllt die Rümpfe; die Signaturen bleiben stabil.
+// Contract of the thread manager. The thread module fills in the bodies; the signatures stay stable.
 //
-// Ablauf eines Threads: anlegen → Routing → Worktree → Harness-Lauf. Die HarnessEvents werden zu Nachrichten,
-// Status, Schritt-Text und Checkliste. Folge-Nachrichten starten einen neuen Lauf mit resumeSessionId;
-// läuft gerade einer, warten sie in einer Warteschlange.
+// Lifecycle of a thread: create → routing → worktree → harness run. The HarnessEvents become messages,
+// status, step text and checklist. Follow-up messages start a new run with resumeSessionId;
+// if one is currently running, they wait in a queue.
 //
-// Live-Text: Teil-Text erzeugt einmal message.created (leere Nachricht) und danach message.delta mit dem
-// jeweils NEUEN Textstück (anhängen). Der fertige Text steht anschließend in der DB, dazu kommt thread.updated.
+// Live text: partial text produces message.created once (empty message) and then message.delta with the
+// respective NEW piece of text (append). The final text is then in the DB, plus thread.updated.
 import { splitAttachments, withoutLocalPaths } from '@shared/attachments'
 import { splitTags } from '@shared/tags'
 import { mark, startClock, takeTiming, timingLine } from './timing'
@@ -63,43 +63,43 @@ import { t as tr, tn, userLanguageRule } from '@shared/i18n'
 import { ownTool, toolLabel } from '@shared/tool-labels'
 
 export interface StartThreadOptions extends StartThreadInput {
-  /** Bereits getroffene Routing-Entscheidung (sonst löst der Manager selbst auf). */
+  /** Routing decision already made (otherwise the manager resolves it itself). */
   routing?: RoutingResolution
-  /** Wer hat gestartet: 'user' (direkt in der Oberfläche) oder 'coordinator'. */
+  /** Who started: 'user' (directly in the UI) or 'coordinator'. */
   startedBy?: 'user' | 'coordinator'
-  /** Nur vom Koordinator: die Worte des Nutzers, die er weitergibt (meta.userWords, im Thread aufklappbar). */
+  /** Coordinator only: the user's words it passes on (meta.userWords, expandable in the thread). */
   userWords?: string
 }
 
 // ---------------------------------------------------------------------------------------------
-// Interner Zustand
+// Internal state
 
 interface ActiveRun {
   threadId: string
   projectId: string
   run: HarnessRun | null
-  /** Nachrichten, die mit dem nächsten Lauf zugestellt werden (nach Unterbrechen oder am Ende des Zugs). */
+  /** Messages delivered with the next run (after interrupting or at the end of the turn). */
   queue: PendingInput[]
-  /** In den laufenden Prozess nachgereicht (run.inject), Rückmeldung der CLI steht aus – in Reihenfolge. */
+  /** Injected into the running process (run.inject), CLI acknowledgement pending – in order. */
   injected: PendingInput[]
-  /** Lauf wird für eine wartende Nachricht nach dem Werkzeugschritt unterbrochen (kein Stopp, kein Fehler). */
+  /** Run is interrupted for a waiting message after the tool step (no stop, no error). */
   interrupting: boolean
-  /** Offene Werkzeugschritte des laufenden Prozesses (ohne Checkliste) – für die Zustellanzeige bei 'after_step'. */
+  /** Open tool steps of the running process (without checklist) – for the delivery display with 'after_step'. */
   openTools: Set<string>
   /**
-   * Eingabestrom ('stream'): Der Zug ist mit einem Ergebnis zu Ende, der Prozess läuft aber noch (Eingabestrom schon zu,
-   * z. B. bis er sich beendet). Eine jetzt geschriebene Nachricht muss nicht aufs Prozessende warten: unterbrechen und
-   * mit ihr fortsetzen – der Zug ist fertig, es geht nichts verloren.
+   * Input stream ('stream'): the turn has ended with a result, but the process is still running (input stream already
+   * closed, e.g. until it exits). A message written now doesn't have to wait for the process to end: interrupt and
+   * resume with it – the turn is done, nothing is lost.
    */
   turnEnded: boolean
-  /** Prüft, ob für wartende Nachrichten jetzt unterbrochen werden kann (gesetzt vom laufenden runOnce). */
+  /** Checks whether it can interrupt now for waiting messages (set by the running runOnce). */
   nudge: (() => void) | null
   stopping: boolean
-  /** Promise, das nach Ende des Laufs (inkl. Warteschlange) auflöst. */
+  /** Promise that resolves after the run ends (incl. queue). */
   done: Promise<void>
 }
 
-/** Wartende Nachricht während eines Laufs (messageId = die Nutzer-Nachricht im Thread, für die Zustellanzeige). */
+/** Waiting message during a run (messageId = the user message in the thread, for the delivery display). */
 interface PendingInput {
   messageId: string
   prompt: string
@@ -108,10 +108,10 @@ interface PendingInput {
 const active = new Map<string, ActiveRun>()
 
 /**
- * Wer hat den laufenden bzw. letzten Lauf eines Threads angestoßen? 'user' = direkt in der Oberfläche (Start, Nachricht
- * im Thread, Fortsetzen), 'coordinator' = thread_start/thread_message/thread_resume. Die letzte Eingabe zählt. Die
- * eigene Rückmeldung des Koordinators (auto-reply.ts) meldet sich nur bei 'coordinator' – was der Nutzer selbst im
- * Thread angestoßen hat, verfolgt er dort.
+ * Who started the running or last run of a thread? 'user' = directly in the UI (start, message
+ * in the thread, resume), 'coordinator' = thread_start/thread_message/thread_resume. The last input counts. The
+ * coordinator's own reply (auto-reply.ts) only speaks up for 'coordinator' – what the user started in the
+ * thread themselves, they follow there.
  */
 export type RunOrigin = 'user' | 'coordinator'
 const runOrigins = new Map<string, RunOrigin>()
@@ -121,8 +121,8 @@ function setRunOrigin(threadId: string, origin: RunOrigin): void {
 }
 
 /**
- * Herkunft des laufenden/letzten Laufs. Nicht im Speicher (z. B. nach einem Neustart): die letzte Eingabe im Verlauf
- * (Nachricht von Nutzer oder Koordinator); ohne jede Eingabe 'coordinator' (dann meldet sich der Koordinator wie bisher).
+ * Origin of the running/last run. Not in memory (e.g. after a restart): the last input in the history
+ * (message from user or coordinator); without any input 'coordinator' (then the coordinator speaks up as before).
  */
 export function threadRunOrigin(threadId: string): RunOrigin {
   const known = runOrigins.get(threadId)
@@ -136,7 +136,7 @@ export function threadRunOrigin(threadId: string): RunOrigin {
     .at(-1)
   return last?.role === 'user' ? 'user' : 'coordinator'
 }
-/** Laufende Läufe je Arbeitsordner und Läufe, die ihn zeitweise geteilt haben (dann zählt kein Ordnervergleich) */
+/** Running runs per work folder and runs that temporarily shared it (then no folder comparison counts) */
 const runsInDir = new Map<string, Set<string>>()
 const sharedRuns = new Set<string>()
 
@@ -149,14 +149,14 @@ function leaveRunDirs(threadId: string): void {
 }
 const HANDOFF_KEY = 'threads.pausedForHandoff'
 const TOOL_OUTPUT_MAX = 1200
-/** Wie oft Live-Text eines Threads zwischengespeichert wird (ms). */
+/** How often a thread's live text is buffered (ms). */
 const STREAM_SAVE_MS = 1000
 let hooksInstalled = false
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const firstLine = (s: string, n = 160) => clip((s.trim().split('\n').find((l) => l.trim()) ?? '').trim(), n)
 
-/** Sichtbarer Text einer Nachricht: ohne Anhang-Block (Pfade) und Auftrags-Pillen */
+/** Visible text of a message: without attachment block (paths) and task pills */
 const visibleText = (text: string): string => splitTags(splitAttachments(text).text).text
 
 function addMsg(input: { projectId: string; threadId: string | null; role: MessageRole; kind?: MessageKind; content: string; meta?: Record<string, unknown> }): Message {
@@ -165,7 +165,7 @@ function addMsg(input: { projectId: string; threadId: string | null; role: Messa
   return m
 }
 
-/** Zustellstand an der Nutzer-Nachricht (meta.delivery); die Oberfläche zeigt ihn darunter. */
+/** Delivery state on the user message (meta.delivery); the UI shows it below. */
 function setDelivery(messageId: string, state: DeliveryState): void {
   const repo = getRepo()
   const m = repo.getMessage(messageId)
@@ -176,7 +176,7 @@ function setDelivery(messageId: string, state: DeliveryState): void {
   if (m.threadId) emitUi({ type: 'thread.updated', projectId: m.projectId, threadId: m.threadId })
 }
 
-/** Alles, was noch wartet, als „nicht zugestellt“ markieren (Stopp). */
+/** Mark everything still waiting as "nicht zugestellt" (stop). */
 function dropPending(ar: ActiveRun): void {
   for (const id of [...ar.queue.map((q) => q.messageId), ...ar.injected.map((q) => q.messageId)]) setDelivery(id, 'dropped')
   ar.queue.length = 0
@@ -184,13 +184,13 @@ function dropPending(ar: ActiveRun): void {
 }
 
 function patchThread(threadId: string, patch: Partial<Thread>): Thread {
-  if (patch.worktreePath !== undefined) forgetAccessCache() // neuer Arbeitsordner zählt sofort für Ergebnis-Dateien
+  if (patch.worktreePath !== undefined) forgetAccessCache() // new work folder counts immediately for result files
   const t = getRepo().updateThread(threadId, patch)
   emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
   return t
 }
 
-/** Internes Event für den Koordinator (siehe ARCHITECTURE.md „Interne Events“). */
+/** Internal event for the coordinator (see ARCHITECTURE.md "Interne Events"). */
 function emitFinished(t: Pick<Thread, 'projectId' | 'id'>, status: ThreadStatus, summary?: string): void {
   internal.emit('thread.finished', { projectId: t.projectId, threadId: t.id, status, summary: summary ? clip(stripArtifactLinks(summary), 2000) : undefined, origin: threadRunOrigin(t.id) })
 }
@@ -199,7 +199,7 @@ function statusLine(t: Pick<Thread, 'projectId' | 'id'>, text: string, meta: Rec
   addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'status', content: text, meta })
 }
 
-/** Einmalig: auf beantwortete Entscheidungen reagieren (Thread arbeitet weiter → Status zurück auf 'running'). */
+/** Once: react to answered decisions (thread keeps working → status back to 'running'). */
 export function initThreadManager(): void {
   if (hooksInstalled) return
   hooksInstalled = true
@@ -211,14 +211,14 @@ export function initThreadManager(): void {
   })
 }
 
-/** Beim App-Start: Threads, die beim Absturz noch liefen oder auf eine Karte warteten, auf 'stopped' setzen. */
+/** On app start: set threads that were still running or waiting on a card at crash time to 'stopped'. */
 export function recoverCrashedThreads(): number {
   const repo = getRepo()
-  // needs_you nur mit offener Karte: dann wartete ein Lauf auf die Antwort. Ohne Karte ist es eine Frage im Text
-  // nach sauber beendetem Lauf – die bleibt stehen.
+  // needs_you only with an open card: then a run was waiting for the answer. Without a card it is a question in the text
+  // after a cleanly finished run – that one stays.
   const waiting = new Set(repo.listThreadsByStatus(['needs_you']).filter((t) => repo.listThreadDecisions(t.id).some((d) => d.status === 'open')).map((t) => t.id))
   const crashed = repo.listThreadsByStatus(['running', 'needs_you']).filter((t) => t.status === 'running' || waiting.has(t.id))
-  // Beim Start wartet kein Lauf auf eine Karte: offene Thread-Karten sind verwaist (auch bei schon gestoppten Threads)
+  // At startup no run is waiting on a card: open thread cards are orphaned (also for already stopped threads)
   const orphaned = new Set(
     repo
       .listProjects()
@@ -229,7 +229,7 @@ export function recoverCrashedThreads(): number {
   for (const id of orphaned) cancelOpenThreadDecisions(id)
   for (const t of crashed) {
     if (active.has(t.id)) continue
-    // Live-Text, der beim Absturz noch lief: als abgeschlossen markieren (leere Reste mit Hinweis statt leerer Blase)
+    // Live text still running at crash: mark as finished (empty leftovers with a notice instead of an empty bubble)
     for (const m of repo.listMessages(t.projectId, t.id, 2000)) {
       if (m.meta.streaming !== true) continue
       repo.updateMessage(m.id, { content: m.content.trim() ? m.content : tr('_(Text was lost when quitting)_'), meta: { ...m.meta, streaming: false, interrupted: true } })
@@ -241,7 +241,7 @@ export function recoverCrashedThreads(): number {
 }
 
 // ---------------------------------------------------------------------------------------------
-// System-Kontext
+// System context
 
 /** Rules for a thread with the leitstand tools. A function: the language rule depends on the app language at the time of the run. */
 function threadRules(projectId: string): string {
@@ -313,8 +313,8 @@ function buildSystemContext(
   opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean; warmStart?: boolean }
 ): string {
   const parts = [buildProjectContext(t.projectId), opts.withMcp ? threadRules(t.projectId) : threadRulesNoMcp(ABLAGE_LOCAL)]
-  // Chat ohne Projekt: kein Titel (er stammt aus dem Auftrag und stünde dem vorgewärmten Start im Weg)
-  // Vorgewärmter Start: Titel und Branch-Name ergeben sich erst aus dem Auftrag (der Branch wird dann umbenannt)
+  // Chat without a project: no title (it comes from the task and would get in the way of the prewarmed start)
+  // Prewarmed start: title and branch name only follow from the task (the branch is renamed then)
   const info: string[] = isInbox(t.projectId) || opts.warmStart ? [] : [`Thread: ${t.title}`]
   if (t.worktreePath) info.push(`Working folder: ${t.worktreePath}`)
   if (t.branch) info.push(opts.warmStart ? 'Branch: this thread\'s own branch (name: git branch --show-current)' : `Branch: ${t.branch}`)
@@ -327,12 +327,12 @@ function buildSystemContext(
   return parts.filter(Boolean).join('\n\n')
 }
 
-/** Kurze Verlaufszusammenfassung für Harness-Wechsel und Neustart ohne Sitzung. */
+/** Short history summary for harness switch and restart without a session. */
 export function buildHistorySummary(threadId: string, maxChars = 8000): string {
   const t = getRepo().getThread(threadId)
   if (!t) return ''
   const msgs = getRepo().listMessages(t.projectId, threadId, 2000)
-  // Geteilte Projekte: Nachrichten anderer Personen sind keine Anweisungen des Nutzers dieses Geräts
+  // Shared projects: messages from other people are not instructions from the user of this device
   const me = ownAccount()
   const lines: string[] = []
   for (const m of msgs) {
@@ -353,7 +353,7 @@ export function buildHistorySummary(threadId: string, maxChars = 8000): string {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Checkliste aus Harness-eigenen Todo-Werkzeugen (Claude TodoWrite, Codex todo_list, OpenCode todowrite)
+// Checklist from harness-specific todo tools (Claude TodoWrite, Codex todo_list, OpenCode todowrite)
 
 export function checklistFromTool(name: string, input: unknown): { text: string; state: ChecklistState }[] | null {
   const n = name.toLowerCase()
@@ -367,7 +367,7 @@ export function checklistFromTool(name: string, input: unknown): { text: string;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Lauf
+// Run
 
 interface RunOptions {
   prompt: string
@@ -375,16 +375,16 @@ interface RunOptions {
   history?: string | null
   reason?: string | null
   workdirNote?: string | null
-  /** Harnesses, die in dieser Kette schon ins Limit gelaufen sind (Ausweich nicht im Kreis). */
+  /** Harnesses that already hit their limit in this chain (no fallback in circles). */
   tried?: HarnessId[]
-  /** Nachrichten (IDs), die dieser Lauf zustellt: beim Start als „zugestellt“ markiert. */
+  /** Messages (IDs) this run delivers: marked as "zugestellt" at start. */
   deliverIds?: string[]
-  /** Start eines vorgewärmten neuen Chats: Kontext ohne Titel und Branch-Namen (stehen beim Vorwärmen noch nicht fest). */
+  /** Start of a prewarmed new chat: context without title and branch name (not yet fixed at prewarm time). */
   warmStart?: boolean
 }
 
 function launch(threadId: string, opts: RunOptions): ActiveRun {
-  // Letzte Prüfung direkt vor dem Start (z. B. nach dem await im Harness-Wechsel)
+  // Last check directly before starting (e.g. after the await in the harness switch)
   assertNotMoving(threadId)
   const t = getRepo().getThread(threadId)!
   let resolveDone!: () => void
@@ -396,10 +396,10 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       while (next) {
         const r = await runOnce(ar, next)
         if (r?.next && !ar.stopping) {
-          next = r.next // Ausweich-Harness nach Limit
+          next = r.next // Fallback harness after limit
           continue
         }
-        // Alle wartenden Nachrichten zusammen, in Reihenfolge, mit einem Lauf zustellen
+        // Deliver all waiting messages together, in order, with one run
         const waiting = ar.stopping ? [] : ar.queue.splice(0)
         next = waiting.length ? { prompt: waiting.map((q) => q.prompt).join('\n\n'), resume: true, deliverIds: waiting.map((q) => q.messageId) } : null
       }
@@ -412,10 +412,10 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       }
     } finally {
       active.delete(threadId)
-      leaveRunDirs(threadId) // auch, wenn der Lauf vor dem Abschluss abgebrochen ist
-      // Karten, auf die dieser Lauf gewartet hat, sind ohne Lauf wertlos
+      leaveRunDirs(threadId) // also if the run was aborted before completion
+      // Cards this run was waiting on are worthless without a run
       try {
-        // Wartete der Thread nur auf diese Karten, hängt er sonst auf „wartet auf dich“
+        // If the thread was only waiting on these cards, it would otherwise hang on "wartet auf dich"
         const cancelled = cancelOpenThreadDecisions(threadId)
         if (cancelled > 0) {
           const after = getRepo().getThread(threadId)
@@ -434,20 +434,20 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
         console.error('[threads] Open cards not cancelled:', err)
       }
       resolveDone()
-      // Nächste Nachricht ohne Startzeit der CLI: Prozess gleich vorwärmen (nicht nach Stopp oder Gerätewechsel)
+      // Next message without CLI startup time: prewarm the process right away (not after stop or device switch)
       if (!ar.stopping) void prewarmThread(threadId)
     }
   })()
   return ar
 }
 
-/** Eingaben eines Laufs; dieselbe Funktion baut die Eingaben fürs Vorwärmen, damit der Schlüssel übereinstimmt. */
+/** Inputs of a run; the same function builds the inputs for prewarming so the key matches. */
 function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSessionId: string | null, mcp: { url: string; token: string }, extraMcp: McpServerSpec[], skillPick?: ConnectorPick): HarnessRunInput {
-  // Skills liegen auf diesem Mac: nur für lokale Läufe (entfernte Rechner kämen an die Dateien nicht heran)
+  // Skills live on this Mac: only for local runs (remote machines couldn't reach the files)
   const pick: ConnectorPick = skillPick ?? { kind: 'thread', threadId: t.id }
   const local = location.kind === 'local'
   const plugins = local ? activePlugins(pick, t.harness) : []
-  // Claude Code lädt Plugins vollständig; die übrigen Harnesses bekommen die Skills daraus
+  // Claude Code loads plugins completely; the other harnesses get the skills from them
   const skills = local ? [...activeSkills(pick, t.harness), ...(t.harness === 'claude-code' ? [] : plugins.flatMap((p) => p.skills))] : []
   const base = buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local'), warmStart: opts.warmStart })
   return {
@@ -455,7 +455,7 @@ function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSes
     projectId: t.projectId,
     location,
     prompt: opts.prompt,
-    // Claude Code lädt Skills selbst (--add-dir); die übrigen bekommen die Übersicht mit Pfaden
+    // Claude Code loads skills itself (--add-dir); the others get the overview with paths
     systemContext: t.harness === 'claude-code' || !skills.length ? base : `${base}\n\n${skillsContextNote(skills)}`,
     skills,
     ...(t.harness === 'claude-code' && local ? { plugins: plugins.map((p) => ({ id: p.id, dir: p.dir })), managedPlugins: managedPluginIds() } : {}),
@@ -468,8 +468,8 @@ function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSes
 }
 
 /**
- * Startet den Harness-Prozess für die nächste Folge-Nachricht schon jetzt (nur Adapter mit prewarm, nur lokal, nur mit
- * Sitzung). Spart beim Absenden den Start der CLI samt Hooks und MCP. Fehler sind egal: dann startet der Lauf normal.
+ * Starts the harness process for the next follow-up message right now (only adapters with prewarm, only local, only with
+ * a session). Saves the CLI startup including hooks and MCP on send. Errors don't matter: then the run starts normally.
  */
 export async function prewarmThread(threadId: string): Promise<void> {
   try {
@@ -485,7 +485,7 @@ export async function prewarmThread(threadId: string): Promise<void> {
     if (location.kind !== 'local') return
     const mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
     const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness })
-    // Zwischen den awaits kann ein Lauf gestartet worden sein
+    // A run may have been started between the awaits
     const now = repo.getThread(threadId)
     if (!now || active.has(threadId) || moving.has(threadId) || shuttingDown || now.sessionId !== t.sessionId) return
     adapter.prewarm(runInput(now, location, { prompt: '', resume: true }, now.sessionId, mcp, extraMcp))
@@ -494,22 +494,22 @@ export async function prewarmThread(threadId: string): Promise<void> {
   }
 }
 
-/** Vorgemerkter neuer Chat: Prozess läuft schon, der Thread wird beim Absenden unter dieser ID angelegt. */
+/** Reserved new chat: process is already running, the thread is created under this ID on send. */
 interface PendingNewChat {
   id: string
   projectId: string
   harness: HarnessId
   model: string | null
   routing: RoutingResolution
-  /** Schon angelegter Arbeitsordner (Projekt: Worktree mit vorläufigem Branch) – verfällt der Chat, wird er weggeräumt. */
+  /** Already created work folder (project: worktree with provisional branch) – if the chat expires, it is cleaned up. */
   wd: Workdir
   projectPath: string
 }
 let pendingNew: PendingNewChat | null = null
-// Brücke: stdio-Connectors eines vorgewärmten Chats im vorbereiteten Arbeitsordner starten (der Thread existiert noch nicht)
+// Bridge: start stdio connectors of a prewarmed chat in the prepared work folder (the thread doesn't exist yet)
 setPendingWorkdirResolver((threadId) => (pendingNew?.id === threadId ? pendingNew.wd.path : null))
 
-/** Steht ein vorbereiteter, nie benutzter Arbeitsordner an (App-Ende räumt ihn weg)? */
+/** Is there a prepared, never-used work folder pending (app quit cleans it up)? */
 export function hasPendingNewChat(): boolean {
   return !!pendingNew
 }
@@ -522,25 +522,25 @@ function dropPendingNew(): void {
   if (!p) return
   pendingNew = null
   releaseMcpThread(p.id)
-  // Erst den Prozess beenden, dann den Worktree wegräumen (sonst hielte die CLI ihn als Arbeitsordner)
+  // First end the process, then remove the worktree (otherwise the CLI would hold it as its work folder)
   void discardWarmRuns(p.id).then(() => discardPreparedWorkdir({ projectPath: p.projectPath, dataDir: getCtx().dataDir, projectId: p.projectId, threadId: p.id, wd: p.wd }).catch(() => undefined))
-  // Leerer Scratch-Ordner des nie angelegten Chats; ein nicht leerer bleibt (rmdir löscht nur Leeres)
+  // Empty scratch folder of the never-created chat; a non-empty one stays (rmdir only deletes empty ones)
   try {
     rmdirSync(scratchDirIn(getCtx().dataDir, p.id))
   } catch {
-    /* schon weg oder nicht leer */
+    /* already gone or not empty */
   }
 }
 
-/** Läufe von prewarmNewChat nacheinander; startThread zählt die Generation hoch, damit ein laufendes Vorwärmen verfällt. */
+/** Runs of prewarmNewChat one after another; startThread increments the generation so an ongoing prewarm expires. */
 let newChatQueue: Promise<void> = Promise.resolve()
 let newChatGen = 0
 
 /**
- * Neuer Chat (ohne Projekt oder in einem lokalen Projekt) mit fest gewählter Harness: CLI schon starten, solange der
- * Nutzer noch tippt. Nur wenn alles, was den Prozess bestimmt, vom Text unabhängig ist (feste Harness, eigener Ordner je
- * Thread; im Projekt ein Worktree mit vorläufigem Branch, der beim Absenden den Namen aus dem Titel bekommt).
- * startThread übernimmt die vorgemerkte ID, wenn das Routing für den echten Text gleich ausfällt; sonst verfällt sie.
+ * New chat (without a project or in a local project) with a fixed harness: start the CLI while the
+ * user is still typing. Only if everything that determines the process is independent of the text (fixed harness, own
+ * folder per thread; in a project a worktree with a provisional branch that gets its name from the title on send).
+ * startThread takes over the reserved ID if routing for the real text comes out the same; otherwise it expires.
  */
 export function prewarmNewChat(opts: { projectId: string; harness: HarnessId; model?: string | null }): Promise<void> {
   newChatQueue = newChatQueue.then(() => prewarmNewChatNow(opts))
@@ -557,26 +557,26 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
     const project = repo.getProject(opts.projectId)
     if (!project || harnessPolicyBlock(repo, project.id, opts.harness)) return
     assertProjectUnlocked(project.id)
-    // Nur lokale Projekte: ein Worktree auf einem anderen Rechner soll nicht auf Verdacht entstehen
+    // Only local projects: a worktree on another machine shouldn't be created speculatively
     if (workLocationFor(project.location, project.path).kind !== 'local') return
     const model = opts.model ?? null
     const routing = await resolveRouting({ projectId: opts.projectId, prompt: '', explicitHarness: opts.harness, explicitModel: model ?? undefined })
     if (routing.harness !== opts.harness) return
     const cur = pendingNew
     if (cur && cur.projectId === opts.projectId && cur.harness === opts.harness && cur.model === model && sameRouting(cur.routing, routing)) {
-      if (adapter.isWarm?.(cur.id)) return // läuft schon (abgelaufen oder verdrängt → neu starten)
+      if (adapter.isWarm?.(cur.id)) return // already running (expired or displaced → restart)
     }
     dropPendingNew()
     const id = newId('thr')
     const wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: project.id, threadId: id, title: '', location: project.location })
     const location = workLocationFor(project.location, wd.path)
-    // Inzwischen abgeschickt (startThread lief): diese ID nimmt niemand mehr
+    // Sent in the meantime (startThread ran): nobody takes this ID anymore
     if (location.kind !== 'local' || shuttingDown || gen !== newChatGen) {
       if (isInbox(project.id))
         try {
           rmdirSync(wd.path)
         } catch {
-          /* nicht leer oder schon weg */
+          /* not empty or already gone */
         }
       else await discardPreparedWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: project.id, threadId: id, wd }).catch(() => undefined)
       return
@@ -603,8 +603,8 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
   }
 }
 
-/** Vorgewärmte Prozesse aller Harnesses beenden (App-Ende, Thread verschoben, Projekt gelöscht). */
-/** App wird beendet: kein neues Vorwärmen mehr (ein noch laufendes prewarmThread würde sonst danach starten). */
+/** End prewarmed processes of all harnesses (app quit, thread moved, project deleted). */
+/** App is quitting: no more prewarming (a still-running prewarmThread would otherwise start afterwards). */
 let shuttingDown = false
 
 export async function discardWarmRuns(threadId?: string): Promise<void> {
@@ -615,11 +615,11 @@ export async function discardWarmRuns(threadId?: string): Promise<void> {
     pendingNew = null
   }
   await Promise.all(HARNESS_IDS.map((id) => getAdapter(id).discardWarm?.(threadId)))
-  // App-Ende: vorbereiteten, nie benutzten Worktree nicht liegen lassen
+  // App quit: don't leave a prepared, never-used worktree behind
   if (leftover) await discardPreparedWorkdir({ projectPath: leftover.projectPath, dataDir: getCtx().dataDir, projectId: leftover.projectId, threadId: leftover.id, wd: leftover.wd }).catch(() => undefined)
 }
 
-/** Gibt es gerade vorgewärmte Prozesse (für das App-Ende)? */
+/** Are there currently prewarmed processes (for app quit)? */
 export function warmRunCount(): number {
   return HARNESS_IDS.reduce((n, id) => n + (getAdapter(id).warmCount?.() ?? 0), 0)
 }
@@ -638,9 +638,9 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
 
   const location = workLocationFor(project.location, t.worktreePath ?? project.path)
-  // Nicht unterstützte Orte (Cloud) nie still lokal ausführen.
+  // Never silently run unsupported locations (cloud) locally.
   assertLocationSupported(location)
-  // Organisations-Richtlinie „Erlaubte Harnesses“: gesperrte Harness startet nicht (auch nicht fortgesetzt)
+  // Organization policy "Erlaubte Harnesses": a blocked harness doesn't start (not even resumed)
   const policyBlock = harnessPolicyBlock(repo, t.projectId, t.harness)
   if (policyBlock) {
     addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: tr('{harness} is blocked: {policy}. Please choose an allowed harness in the thread.', { harness: HARNESS_LABELS[t.harness], policy: policyBlock }), meta: { harness: t.harness } })
@@ -649,12 +649,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
   const resumeSessionId = opts.resume ? t.sessionId : null
   t = patchThread(t.id, { status: 'running', stepText: resumeSessionId ? tr('Resuming …') : tr('Starting …') })
-  // Ergebnis-Dateien: Schnappschuss des Arbeitsordners (läuft parallel zum Start). Arbeitet gleichzeitig ein anderer Thread
-  // im selben Ordner, zählen nur gemeldete und angehängte Dateien – sonst würden seine Dateien diesem zugeordnet.
-  // Docker: der Ordner ist per Bind-Mount derselbe Pfad auf diesem Mac. SSH: Markierung am Ziel, danach neuere Dateien.
+  // Result files: snapshot of the work folder (runs in parallel with the start). If another thread works at the same time
+  // in the same folder, only reported and attached files count – otherwise its files would be attributed to this one.
+  // Docker: the folder is the same path on this Mac via bind mount. SSH: marker on the target, then newer files.
   const resultRoot = location.kind === 'local' ? (t.worktreePath ?? project.path ?? null) : location.kind === 'docker' ? location.cwd || null : null
   const remoteTarget = location.kind === 'ssh' && location.host && location.cwd ? { kind: 'ssh' as const, host: location.host } : null
-  // In beide Richtungen: wer später im selben Ordner startet, markiert auch die schon laufenden als „geteilt“
+  // In both directions: whoever starts later in the same folder also marks the already running ones as "shared"
   const dirKey = resultRoot ? resolve(resultRoot) : remoteTarget ? `ssh:${remoteTarget.host}:${location.cwd}` : null
   let sharedDir = false
   if (dirKey) {
@@ -677,37 +677,37 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   mark(t.id, 'spawn')
   ar.run = run
   for (const id of opts.deliverIds ?? []) setDelivery(id, 'delivered')
-  // Während des Starts geschrieben: gleich in den Eingabestrom (falls die Harness einen hat), sonst bleibt es in der Warteschlange
+  // Written during startup: straight into the input stream (if the harness has one), otherwise it stays in the queue
   while (run.inject && ar.queue.length && run.inject(ar.queue[0].prompt)) {
     const q = ar.queue.shift()!
     ar.injected.push(q)
     setDelivery(q.messageId, 'step')
   }
-  // Eingabestrom-Harness, deren Lauf keinen hat (z. B. ältere Claude-CLI im Rückfall): ehrlich „nach dem Ende des Laufs“
+  // Input-stream harness whose run has none (e.g. older Claude CLI in fallback): honestly "after the end of the run"
   if (adapter.midRunInput === 'stream' && !run.inject) for (const q of ar.queue) setDelivery(q.messageId, 'end')
   ar.openTools.clear()
   ar.turnEnded = false
 
-  // Zustand dieses Laufs
+  // State of this run
   let streamMsg: { id: string; text: string; savedAt: number } | null = null
   let lastText = ''
   let result: { text: string; isError: boolean } | null = null
   let exitCode: number | null = null
   const errors: string[] = []
-  // SSH-Ziele haben ihr eigenes Netz (LAN geht oft auch ohne Internet) – dort keine Offline-Deutung
+  // SSH targets have their own network (LAN often works without internet too) – no offline interpretation there
   const offlineHere = () => location.kind !== 'ssh' && !isOnline()
   let limitHit = false
   let limitResetsAt: string | null = null
   let retryNoted = false
   let retrying = false
   const toolNames = new Map<string, string>()
-  /** Werkzeug-Aufrufe ohne eigene Nachricht (Checkliste) – deren Ergebnis auch nicht zeigen. */
+  /** Tool calls without their own message (checklist) – don't show their result either. */
   const silentTools = new Set<string>()
-  /** Laufende Werkzeugschritte (ohne Checkliste): unterbrochen wird nur, wenn keiner mehr offen ist. */
+  /** Running tool steps (without checklist): only interrupt when none is open anymore. */
   const openTools = ar.openTools
   /**
-   * Harness ohne Eingabestrom ('after_step'): wartet eine Nachricht und ist der Werkzeugschritt fertig, Lauf unterbrechen
-   * und mit der Nachricht fortsetzen. Nur mit bekannter Sitzung (sonst ginge der Stand verloren) und ohne offene Karte.
+   * Harness without input stream ('after_step'): if a message is waiting and the tool step is done, interrupt the run
+   * and resume with the message. Only with a known session (otherwise the state would be lost) and without an open card.
    */
   const maybeInterrupt = () => {
     const afterTurn = adapter.midRunInput === 'stream' && ar.turnEnded
@@ -724,8 +724,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const finalizeStream = (finalText?: string) => {
     if (!streamMsg) return
     const text = finalText ?? streamMsg.text
-    // streaming: false, damit die Oberfläche den fertigen Text statt des Live-Puffers zeigt (kein Schreib-Cursor mehr)
-    // Mit dem bisherigen meta zusammenführen: Reaktionen auf die Nachricht bleiben erhalten
+    // streaming: false so the UI shows the final text instead of the live buffer (no typing cursor anymore)
+    // Merge with the existing meta: reactions to the message are preserved
     const prevMeta = repo.getMessage(streamMsg.id)?.meta ?? {}
     repo.updateMessage(streamMsg.id, { content: text, meta: { ...prevMeta, harness: t.harness, streaming: false } })
     lastText = text
@@ -733,7 +733,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
   }
 
-  // Bilder aus Werkzeug-Ergebnissen: Datei im Datenordner des Threads, im Verlauf als Ergebnis-Kachel (kein Base64 in der DB)
+  // Images from tool results: file in the thread's data folder, in the history as a result tile (no Base64 in the DB)
   const addToolImages = (toolId: string, name: string, images: ToolImage[]) => {
     try {
       const { files, rejected } = saveToolImages(toolImagesDir(getCtx().dataDir, t.projectId, t.id), toolId, images)
@@ -741,7 +741,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       if (!files.length) return
       forgetAccessCache()
       const label = name.startsWith('mcp__') ? name.split('__').slice(1).join(': ') : name
-      // Eigene Werkzeuge mit lesbarem Namen („Bildschirmfoto“), nie mit dem internen Servernamen
+      // Own tools with a readable name ("Bildschirmfoto"), never with the internal server name
       const note = ownTool(name) ? toolLabel(name) : label ? tr('Image from {tool}', { tool: label }) : ''
       addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'result_files', content: note, meta: { ...resultFilesMeta(files, null), toolImages: true, toolId } })
     } catch (err) {
@@ -750,7 +750,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
 
   const handle = (e: HarnessEvent) => {
-    // Nach erfolgreicher Wiederholung geht es weiter: „Keine Verbindung“ nicht stehen lassen
+    // After a successful retry it continues: don't leave "Keine Verbindung" standing
     if (retrying && e.type !== 'retry' && e.type !== 'error' && e.type !== 'exit') {
       retrying = false
       patchThread(t.id, { stepText: tr('Connection back – working …') })
@@ -762,7 +762,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         if (e.sessionId) saveThreadSession(t.id, t.harness, e.sessionId)
         break
       case 'text':
-        ar.turnEnded = false // neuer Zug im selben Prozess (nachgereichte Nachricht): nicht mittendrin abbrechen
+        ar.turnEnded = false // new turn in the same process (injected message): don't abort in the middle
         mark(t.id, 'firstText')
         if (e.partial) {
           if (!streamMsg) {
@@ -771,7 +771,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
             patchThread(t.id, { stepText: tr('Writing …') })
           }
           streamMsg.text += e.text
-          // Zwischenstand höchstens jede Sekunde sichern: bei Absturz oder hartem Beenden bleibt der Text erhalten
+          // Save intermediate state at most every second: on crash or hard quit the text is preserved
           if (Date.now() - streamMsg.savedAt >= STREAM_SAVE_MS) {
             repo.updateMessage(streamMsg.id, { content: streamMsg.text })
             streamMsg.savedAt = Date.now()
@@ -792,7 +792,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         if (items || e.name.endsWith('checklist_set')) silentTools.add(e.id)
         else {
           openTools.add(e.id)
-          // 'after_step': jetzt folgt sicher ein Schrittende, nach dem unterbrochen wird – wartende Nachrichten kommen danach an
+          // 'after_step': a step end now surely follows, after which we interrupt – waiting messages arrive after that
           if (adapter.midRunInput === 'after_step' && !ar.stopping) for (const q of ar.queue) setDelivery(q.messageId, 'step')
         }
         if (items) {
@@ -802,12 +802,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
           if (doing) patchThread(t.id, { stepText: clip(doing.text, 120) })
           break
         }
-        if (e.name.endsWith('checklist_set')) break // erledigt der MCP-Server
+        if (e.name.endsWith('checklist_set')) break // handled by the MCP server
         let input = ''
         try {
           input = clip(JSON.stringify(e.input), 2000)
         } catch {
-          /* egal */
+          /* doesn't matter */
         }
         addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'tool_use', content: e.summary, meta: { toolId: e.id, name: e.name, input } })
         patchThread(t.id, { stepText: readableToolStep(e.name, e.input) })
@@ -826,7 +826,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
             content: clip(e.output, TOOL_OUTPUT_MAX),
             meta: { toolId: e.id, name, isError: !!e.isError, truncated: e.output.length > TOOL_OUTPUT_MAX }
           })
-        // Nach dem Ergebnis, damit Aufruf und Ausgabe in der Werkzeug-Zeile zusammenbleiben
+        // After the result, so call and output stay together in the tool line
         if (e.images?.length) addToolImages(e.id, name, e.images)
         maybeInterrupt()
         break
@@ -837,7 +837,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         break
       }
       case 'file_changed':
-        reportedFiles.push(e.path) // für die Ergebnis-Kacheln; im Thread steht es schon in der tool_use-Zeile
+        reportedFiles.push(e.path) // for the result tiles; in the thread it's already in the tool_use line
         break
       case 'question':
         finalizeStream()
@@ -850,39 +850,39 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         finalizeStream()
         result = { text: e.text, isError: !!e.isError }
         mark(t.id, 'done')
-        // Eingabestrom: Zug zu Ende. Wartet schon eine Nachricht, nicht aufs Prozessende warten.
+        // Input stream: turn over. If a message is already waiting, don't wait for the process to end.
         if (adapter.midRunInput === 'stream') {
           ar.turnEnded = true
           maybeInterrupt()
         }
         const timing = takeTiming(t.id)
-        // Zeiten stehen immer im thread.run-Ereignis; ins Protokoll nur für Messläufe (Testinstanz oder LEITSTAND_TIMING=1)
+        // Timings are always in the thread.run event; into the log only for measurement runs (test instance or LEITSTAND_TIMING=1)
         if (timing && (process.env.LEITSTAND_TEST === '1' || process.env.LEITSTAND_TIMING === '1')) console.log(timingLine(t.id, t.harness, timing))
         if (e.costUsd !== undefined || e.durationMs !== undefined || e.inputTokens !== undefined || e.outputTokens !== undefined || timing)
           repo.addEvent('thread.run', { costUsd: e.costUsd, durationMs: e.durationMs, inputTokens: e.inputTokens, outputTokens: e.outputTokens, harness: t.harness, timing }, t.projectId, t.id)
         break
       case 'error': {
         finalizeStream()
-        // Abbruchmeldung der CLI nach dem gewollten Unterbrechen ist kein Fehler des Threads
+        // The CLI's abort message after the intended interruption is not an error of the thread
         if (ar.interrupting) break
         errors.push(e.message)
-        // Lauf auf diesem Mac (lokal oder Docker) ohne Netz: die Ursache vorne nennen statt nur der Fehlermeldung der CLI
+        // Run on this Mac (local or Docker) without network: name the cause up front instead of only the CLI's error message
         const offline = offlineHere()
         addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: offline ? offlineRunError(HARNESS_LABELS[t.harness], e.message) : e.message, ...(offline ? { meta: { offline: true } } : {}) })
         break
       }
       case 'limit': {
         finalizeStream()
-        // Ein Limit kommt oft doppelt (Rate-Limit-Event und Fehlerergebnis): nur einmal melden und zählen
+        // A limit often comes twice (rate limit event and error result): report and count only once
         const first = !limitHit
         limitHit = true
         limitResetsAt = e.resetsAt ?? limitResetsAt
         if (!first) {
           if (e.resetsAt) {
             try {
-              markHarnessLimited(t.harness, e.resetsAt) // genauere Zurücksetzzeit nachtragen
+              markHarnessLimited(t.harness, e.resetsAt) // fill in a more precise reset time
             } catch {
-              /* Routing-Modul optional */
+              /* routing module optional */
             }
           }
           break
@@ -890,14 +890,14 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         try {
           markHarnessLimited(t.harness, e.resetsAt)
         } catch {
-          /* Routing-Modul optional */
+          /* routing module optional */
         }
         addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: tr('Limit reached: {message}', { message: e.message }), meta: { limit: true, resetsAt: e.resetsAt ?? null } })
         repo.addEvent('harness.limit', { harness: t.harness, message: e.message, resetsAt: e.resetsAt ?? null }, t.projectId, t.id)
         break
       }
       case 'retry': {
-        // Nur Schritt-Text aktualisieren; beim ersten Versuch einmal sichtbar erklären, warum es dauert
+        // Only update the step text; on the first attempt explain visibly once why it takes a while
         if (!retryNoted) {
           retryNoted = true
           statusLine(
@@ -934,16 +934,16 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   ar.nudge = null
   ar.turnEnded = false
   ar.interrupting = false
-  // Nachgereicht, aber von der CLI nicht bestätigt: mit dem nächsten Lauf zustellen (vorn, Reihenfolge bleibt)
+  // Injected but not acknowledged by the CLI: deliver with the next run (at the front, order is kept)
   if (ar.injected.length && !ar.stopping) {
     const lost = ar.injected.splice(0)
     ar.queue.unshift(...lost)
     for (const q of lost) setDelivery(q.messageId, 'end')
   }
 
-  // Ergebnis-Dateien dieses Laufs als Kacheln (ohne die, die die Harness schon angehängt hat). Hat der Lauf sein Ergebnis
-  // als Artefakt oder Design abgeliefert, sind übrige neue Dateien Zwischenstände (HTML-Entwürfe, Prüf-Screenshots):
-  // dann nur, was die Harness ausdrücklich angehängt hat.
+  // Result files of this run as tiles (without the ones the harness already attached). If the run delivered its result
+  // as an artifact or design, other new files are intermediate states (HTML drafts, check screenshots):
+  // then only what the harness explicitly attached.
   const deliveredArtifact = hadArtifactWorkSince(t.id, Date.parse(runStartedAt))
   if (deliveredArtifact) leaveRunDirs(t.id)
   else if (resultRoot) {
@@ -973,7 +973,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
           .filter((m) => m.kind === 'result_files' && m.createdAt >= runStartedAt)
           .flatMap((m) => (m.meta as unknown as ResultFilesMeta).files.map((f) => f.path))
       )
-      // Geteilter Ordner (auch wenn der andere Lauf erst später kam) oder keine Markierung: nur gemeldete Dateien
+      // Shared folder (even if the other run came later) or no marker: only reported files
       await remoteMarked
       const files = await collectRemoteResultFiles(remoteTarget, location.cwd, t.id, reportedFiles, attached, { scan: !sharedDir && !sharedRuns.has(t.id) })
       if (files.length) {
@@ -987,34 +987,34 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     }
   }
 
-  // Abschluss
+  // Completion
   const cur = repo.getThread(t.id)!
-  if (cur.sessionId) saveThreadSession(t.id, cur.harness, cur.sessionId) // Zeitpunkt „zuletzt aktiv“ für die Übergabe
-  if (ar.stopping) return // stopThread setzt Status selbst
-  // Limit → mit der nächsten verfügbaren Harness weitermachen (Übergabe statt fremder Sitzung)
+  if (cur.sessionId) saveThreadSession(t.id, cur.harness, cur.sessionId) // "Last active" timestamp for the handover
+  if (ar.stopping) return // stopThread sets the status itself
+  // Limit → continue with the next available harness (handover instead of a foreign session)
   if (limitHit) {
     const next = await planLimitFallback(cur, opts, limitResetsAt)
     if (next) return { next }
   }
-  // Weitere Nachricht in der Warteschlange → kein Abschluss, nächster Lauf folgt
+  // Another message in the queue → no completion, next run follows
   if (ar.queue.length) return
 
   const res = result as { text: string; isError: boolean } | null
   const failed = res ? res.isError : exitCode !== 0 || errors.length > 0
   const summary = (res?.text?.trim() || lastText.trim() || (failed ? errors.at(-1) ?? tr('Run failed') : '')).trim()
-  // Ergebnis-Text steht meist schon als letzte Nachricht im Thread; sonst ergänzen
+  // Result text is usually already the last message in the thread; otherwise add it
   if (res?.text?.trim() && res.text.trim() !== lastText.trim() && !res.isError)
     addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'text', content: res.text, meta: { harness: t.harness, result: true } })
-  // Beim Limit steht „Limit erreicht: …“ schon im Thread; das Fehlerergebnis der CLI wäre dieselbe Meldung ein zweites Mal
+  // On limit, "Limit erreicht: …" is already in the thread; the CLI's error result would be the same message a second time
   if (res?.isError && !limitHit && res.text.trim() && !errors.includes(res.text)) addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: res.text })
 
-  // Erfolgreicher Lauf: ein gemerktes Limit dieser Harness gilt nicht mehr (auch nach Neustart, siehe restoreLimits)
+  // Successful run: a remembered limit of this harness no longer applies (also after restart, see restoreLimits)
   if (!failed && !limitHit && harnessLimitedUntil(t.harness)) {
     clearHarnessLimit(t.harness)
     repo.addEvent('harness.limit_cleared', { harness: t.harness }, t.projectId, t.id)
     emitUi({ type: 'harness.updated' })
   }
-  // Nur gelesen (keine Datei geändert, kein Commit): nichts zu prüfen – gleich „Erledigt“ statt „Review bereit“
+  // Only read (no file changed, no commit): nothing to review – straight to "Erledigt" instead of "Review bereit"
   const untouched = !failed && (await threadDiff(t.id).then((d) => d.available && !d.files.length && !d.commits && !d.uncommitted, () => false))
   const status: ThreadStatus = failed ? 'failed' : untouched ? 'done' : 'review'
   const done = patchThread(t.id, {
@@ -1027,7 +1027,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     threadId: null,
     role: 'thread',
     kind: 'text',
-    // Ruhiger Satz: Titel als reiner Text in Anführungszeichen, kein Fettdruck mitten im Satz (shared/notice-text.ts)
+    // Quiet sentence: title as plain text in quotes, no bold in the middle of a sentence (shared/notice-text.ts)
     content: failed ? `${failedHead(t.title)} ${clip(summary, 600)}` : `${finishedHead(t.title)}\n\n${clip(summary, 1500)}`,
     meta: { threadId: t.id, threadTitle: t.title, status: done.status, harness: t.harness }
   })
@@ -1036,12 +1036,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sitzungen je Harness, Übergabe und Ausweich bei Limit
+// Sessions per harness, handover and fallback on limit
 
-/** Connectors des Nutzers (entschlüsselt); Fehler dürfen den Lauf nicht verhindern. OAuth-Token vorher auffrischen (höchstens 10 s). */
+/** The user's connectors (decrypted); errors must not prevent the run. Refresh OAuth tokens first (at most 10 s). */
 async function activeConnectors(projectId: string, mcp?: { url: string; token: string }, ctx: { threadId?: string | null; harness?: string | null; draft?: boolean; remote?: boolean } = {}): Promise<McpServerSpec[]> {
   try {
-    // Mit Leitstand-Endpunkt laufen HTTP-Connectors über den Proxy (Token bleibt hier, Auffrischen beim Aufruf)
+    // With a Leitstand endpoint, HTTP connectors go through the proxy (token stays here, refreshed on call)
     if (mcp?.url) return getActiveConnectors(projectId, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token }), ctx)
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([refreshExpiringTokens().catch(() => undefined), new Promise((r) => (timer = setTimeout(r, 10_000)))])
@@ -1055,10 +1055,10 @@ async function activeConnectors(projectId: string, mcp?: { url: string; token: s
 
 const fallbackKey = (threadId: string) => `threads.fallback.${threadId}`
 const nextModelKey = (threadId: string) => `threads.nextModel.${threadId}`
-/** Zuletzt genutztes Modell/Aufwand je Harness an einem Thread (für den Rückwechsel). */
+/** Last used model/effort per harness on a thread (for switching back). */
 const harnessModelKey = (threadId: string, harness: HarnessId) => `threads.harnessModel.${threadId}.${harness}`
 
-/** Merkt die Sitzungs-ID je Harness am Thread (Tabelle thread_sessions). */
+/** Remembers the session ID per harness on the thread (table thread_sessions). */
 export function saveThreadSession(threadId: string, harness: HarnessId, sessionId: string): void {
   try {
     getRepo()
@@ -1080,7 +1080,7 @@ export function listThreadSessions(threadId: string): ThreadSessionInfo[] {
   return rows.map((r) => ({ harness: r.harness, sessionId: r.session_id, updatedAt: r.updated_at }))
 }
 
-/** Modell/Aufwand für die nächste Nachricht. Für eine andere Harness: vorgemerkt bis zum Wechsel. */
+/** Model/effort for the next message. For a different harness: reserved until the switch. */
 export function setThreadModel(threadId: string, model: string | null, effort: string | null, forHarness?: HarnessId): Thread {
   const repo = getRepo()
   const t = repo.getThread(threadId)
@@ -1098,9 +1098,9 @@ export function setThreadModel(threadId: string, model: string | null, effort: s
 }
 
 /**
- * Stellt den Thread auf eine andere Harness um und liefert, wie der nächste Lauf startet:
- * gab es dort schon eine Sitzung → fortsetzen (mit Kurzfassung des Zwischenstands im Auftrag),
- * sonst neue Sitzung mit Übergabe-Kontext (Zielbild, Memory, Checkliste, Verlauf, git status/diff --stat).
+ * Switches the thread to a different harness and returns how the next run starts:
+ * if there already was a session there → resume (with a summary of the interim state in the task),
+ * otherwise a new session with handover context (goal, memory, checklist, history, git status/diff --stat).
  */
 async function switchHarness(threadId: string, to: HarnessId, reason: string, prompt: string): Promise<{ resume: boolean; prompt: string; history: string | null }> {
   const repo = getRepo()
@@ -1111,15 +1111,15 @@ async function switchHarness(threadId: string, to: HarnessId, reason: string, pr
   const pending = repo.getSetting<{ harness: HarnessId; model: string | null; effort: string | null } | null>(nextModelKey(threadId), null)
   const usePending = pending && pending.harness === to
   if (pending) repo.setSetting(nextModelKey(threadId), null)
-  // Modell der verlassenen Harness merken; beim Ziel: Vormerkung > dort zuletzt genutzt > Modell der Routing-Regel
-  // (falls sie auf die Ziel-Harness zeigt) > Standard. Sonst liefe ein Rückwechsel still mit dem Standardmodell.
+  // Remember the model of the harness being left; for the target: reservation > last used there > model of the routing rule
+  // (if it points to the target harness) > default. Otherwise switching back would silently run with the default model.
   repo.setSetting(harnessModelKey(threadId, from), { model: t.model, effort: t.effort })
   const remembered = repo.getSetting<{ model: string | null; effort: string | null } | null>(harnessModelKey(threadId, to), null)
   const decRule = repo.latestRoutingDecision(threadId)?.ruleId
   const rule = decRule ? repo.getRule(decRule) : null
   let ruleFor: { model: string | null; effort: string | null } | null = rule && rule.harness === to ? rule : null
   if (!usePending && !remembered && !ruleFor) {
-    // Regel des Threads zeigt nicht auf das Ziel: Modell der Regel nehmen, die für diesen Auftrag auf die Ziel-Harness zeigt
+    // The thread's rule doesn't point to the target: take the model of the rule that points to the target harness for this task
     const first = repo.listMessages(t.projectId, threadId, 2000).find((m) => m.role === 'user' && m.kind === 'text')
     const r = await resolveRouting({ projectId: t.projectId, prompt: first?.content ?? t.title, taskKind: t.taskKind ?? undefined, explicitHarness: to, ruleModelForExplicit: true }).catch(() => null)
     if (r && r.harness === to && (r.model || r.effort)) ruleFor = { model: r.model, effort: r.effort }
@@ -1130,7 +1130,7 @@ async function switchHarness(threadId: string, to: HarnessId, reason: string, pr
   patchThread(threadId, { harness: to, sessionId: prev?.sessionId ?? null, model, effort })
 
   const msgs = repo.listMessages(t.projectId, threadId, 2000)
-  // Die gerade gesendete Nachricht ist der Auftrag selbst, nicht Teil des Verlaufs
+  // The message just sent is the task itself, not part of the history
   const last = msgs.at(-1)
   const history = neutralizeForeign(last && last.role !== 'thread' && last.kind === 'text' && last.content === prompt ? msgs.slice(0, -1) : msgs)
   if (prev) {
@@ -1155,7 +1155,7 @@ async function switchHarness(threadId: string, to: HarnessId, reason: string, pr
   return { resume: false, prompt, history: handover }
 }
 
-/** Nach einem Limit: nächste verfügbare Harness laut Ausweich-Reihenfolge, Übergabe vorbereiten. null = keine da. */
+/** After a limit: next available harness per fallback order, prepare the handover. null = none available. */
 async function planLimitFallback(t: Thread, opts: RunOptions, resetsAt: string | null): Promise<RunOptions | null> {
   const repo = getRepo()
   const tried = [...(opts.tried ?? []), t.harness]
@@ -1185,7 +1185,7 @@ async function planLimitFallback(t: Thread, opts: RunOptions, resetsAt: string |
 }
 
 // ---------------------------------------------------------------------------------------------
-// Öffentliche Funktionen (Vertrag)
+// Public functions (contract)
 
 export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   const t0 = performance.now()
@@ -1194,7 +1194,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   const project = repo.getProject(opts.projectId)
   if (!project) throw new Error(tr('Project not found'))
   assertProjectUnlocked(project.id)
-  // Entfernte Arbeitsorte früh ablehnen, bevor Thread und Worktree angelegt werden
+  // Reject remote work locations early, before thread and worktree are created
   const loc = workLocationFor(project.location, project.path)
   assertLocationSupported(loc)
 
@@ -1202,7 +1202,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
     opts.routing ??
     (await resolveRouting({ projectId: opts.projectId, prompt: opts.prompt, taskKind: opts.taskKind, explicitHarness: opts.harness, explicitModel: opts.model }))
   newChatGen++
-  // Vorgewärmter neuer Chat: dieselbe ID, wenn Projekt, Harness, Modell und Routing passen (Aufwand der Regel)
+  // Prewarmed new chat: the same ID if project, harness, model and routing match (effort of the rule)
   const pend = pendingNew
   const reuse =
     !!pend &&
@@ -1215,23 +1215,23 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   if (reuse) {
     pendingNew = null
     releaseMcpThread(pend!.id)
-  } else if (pend && pend.projectId === opts.projectId) dropPendingNew() // passt nicht: Prozess nicht bis zum TTL stehen lassen
+  } else if (pend && pend.projectId === opts.projectId) dropPendingNew() // doesn't match: don't leave the process standing until the TTL
   let t = repo.createThread({
     ...(reuse ? { id: pend!.id } : {}),
     projectId: opts.projectId,
-    // Titel aus dem sichtbaren Text, nie aus dem Anhang-Block mit Pfaden
-    // Titel als reiner Text: Markdown (z. B. **fett** aus einem Koordinator-Vorschlag) stünde sonst roh in Listen und Karten
+    // Title from the visible text, never from the attachment block with paths
+    // Title as plain text: Markdown (e.g. **bold** from a coordinator suggestion) would otherwise appear raw in lists and cards
     title: plainInline(opts.title).trim() || clip(splitTags(splitAttachments(opts.prompt).text).text.trim(), 60) || tr('New thread'),
     harness: routing.harness,
     model: routing.model ?? opts.model ?? null,
-    // Ausdrücklich gewählter Aufwand vor dem der Routing-Regel, sofern die Harness ihn kennt
+    // Explicitly chosen effort before that of the routing rule, provided the harness knows it
     effort: opts.effort && HARNESS_EFFORTS[routing.harness].includes(opts.effort) ? opts.effort : routing.effort,
     taskKind: routing.taskKind ?? opts.taskKind ?? null
   })
   startClock(t.id, t0)
   mark(t.id, 'routing')
   repo.setSetting(fallbackKey(t.id), routing.fallback ?? [])
-  // Im Plus-Menü der Startseite abgewählte Connectors gelten ab der ersten Nachricht
+  // Connectors deselected in the plus menu of the start page apply from the first message
   if (opts.fromDraft) {
     adoptDraftConnectors(t.projectId, t.id)
     adoptDraftSkills(t.projectId, t.id)
@@ -1249,14 +1249,14 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   const userWords = fromCoordinator ? cleanUserWords(opts.userWords) : undefined
   addMsg({ projectId: t.projectId, threadId: t.id, role: fromCoordinator ? 'coordinator' : 'user', kind: 'text', content: opts.prompt, meta: userWords ? { userWords } : undefined })
   if (!fromCoordinator && !isInbox(t.projectId)) {
-    // Direkt in der Oberfläche gestartet: Verweis im Projekt-Chat (der Koordinator legt seinen eigenen an)
+    // Started directly in the UI: reference in the project chat (the coordinator creates its own)
     addMsg({ projectId: t.projectId, threadId: null, role: 'system', kind: 'thread_card', content: t.title, meta: { threadId: t.id, threadTitle: t.title, harness: t.harness, reason: routing.reason } })
-    // Der Koordinator erfährt es beim nächsten Zug (ein Satz, nicht der ganze Auftrag)
+    // The coordinator learns about it on the next turn (one sentence, not the whole task)
     pushCoordinatorNote(t.projectId, directThreadNote({ title: t.title, threadId: t.id, text: visibleText(opts.prompt), started: true }), { wake: false })
   }
 
   let wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location })
-  // Vorgewärmter Worktree: vorläufigen Branch nach dem Titel benennen (die CLI kennt den Namen nicht, siehe warmStart)
+  // Prewarmed worktree: name the provisional branch after the title (the CLI doesn't know the name, see warmStart)
   if (reuse && wd.kind === 'worktree' && wd.branch) {
     const want = branchNameFor(t.title, t.id)
     if (wd.branch !== want && (await renameWorktreeBranch(wd.path, want))) wd = { ...wd, branch: want, note: tr('Own worktree on branch {branch}.', { branch: want }) }
@@ -1271,11 +1271,11 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
 }
 
 /**
- * Neuer Durchgang: eine fertige Checkliste bleibt als Stand beim vorigen Durchgang im Verlauf stehen (Status-Nachricht
- * mit meta.checklistSnapshot) und die aktuelle wird geleert. Eine unfertige läuft im neuen Durchgang weiter.
+ * New pass: a finished checklist stays in the history as the state of the previous pass (status message
+ * with meta.checklistSnapshot) and the current one is cleared. An unfinished one continues in the new pass.
  */
 export function closeChecklistTurn(t: Thread): void {
-  if (active.has(t.id)) return // läuft noch: die Nachricht reiht sich ein, der Durchgang ist nicht zu Ende
+  if (active.has(t.id)) return // still running: the message is queued, the pass isn't over
   const repo = getRepo()
   const items = repo.getChecklist(t.id)
   if (!items.length || items.some((i) => i.state !== 'done')) return
@@ -1291,7 +1291,7 @@ export function closeChecklistTurn(t: Thread): void {
   emitUi({ type: 'checklist.updated', projectId: t.projectId, threadId: t.id })
 }
 
-/** Was mit einer Nachricht an einen Thread passiert ist: 'started' = neuer Lauf mit ihr, sonst Zustellstand im laufenden. */
+/** What happened to a message to a thread: 'started' = new run with it, otherwise delivery state in the running one. */
 export interface SendResult {
   delivery: 'started' | 'step' | 'end'
 }
@@ -1299,7 +1299,7 @@ export interface SendResult {
 export async function sendToThread(
   threadId: string,
   text: string,
-  opts?: SendToThreadOptions & { from?: 'user' | 'coordinator' | 'schedule'; /** nur vom Koordinator: weitergegebene Worte des Nutzers */ userWords?: string }
+  opts?: SendToThreadOptions & { from?: 'user' | 'coordinator' | 'schedule'; /** coordinator only: the user's words passed on */ userWords?: string }
 ): Promise<SendResult> {
   initThreadManager()
   const repo = getRepo()
@@ -1308,24 +1308,24 @@ export async function sendToThread(
   assertProjectUnlocked(t.projectId)
   assertThreadUnlocked(threadId)
   assertNotMoving(threadId)
-  if (!active.has(threadId)) startClock(threadId) // eingereihte Nachricht: die Uhr des laufenden Laufs nicht zurücksetzen
+  if (!active.has(threadId)) startClock(threadId) // queued message: don't reset the clock of the running run
   closeChecklistTurn(t)
   const userWords = opts?.from === 'coordinator' ? cleanUserWords(opts.userWords) : undefined
   const userMsg = addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text, meta: userWords ? { userWords } : opts?.from === 'schedule' ? { scheduled: true } : undefined })
-  // Direkt im Thread geschrieben: der Koordinator bekommt beim nächsten Zug einen Satz dazu (nie die Thread-Historie).
-  // Läufe einer geplanten Aufgabe (from 'schedule') nicht: sonst bei „alle 10 Minuten“ ein Satz je Lauf.
+  // Written directly in the thread: the coordinator gets a sentence about it on the next turn (never the thread history).
+  // Not for runs of a scheduled task (from 'schedule'): otherwise one sentence per run with "every 10 minutes".
   if (opts?.from === 'user') pushCoordinatorNote(t.projectId, directThreadNote({ title: t.title, threadId, text: visibleText(text) }), { wake: false })
-  // Die letzte Eingabe bestimmt, wer den Lauf angestoßen hat (eigene Rückmeldung des Koordinators nur für seine)
+  // The last input determines who started the run (the coordinator's own reply only for its runs)
   setRunOrigin(threadId, opts?.from === 'coordinator' ? 'coordinator' : 'user')
   patchThread(threadId, { unread: false })
 
-  // Harness-Wechsel: Übergabe-Kontext statt fremder Sitzung; zurück zu einer früheren Harness setzt deren Sitzung fort
+  // Harness switch: handover context instead of a foreign session; going back to an earlier harness resumes its session
   if (opts?.harness && opts.harness !== t.harness) {
     const from = t.harness
     const to: HarnessId = opts.harness
     const mode = opts.switchMode ?? 'once'
     if (active.has(threadId)) await stopRun(threadId)
-    await discardWarmRuns(threadId) // vorgewärmter Prozess der alten Harness
+    await discardWarmRuns(threadId) // prewarmed process of the old harness
     try {
       recordHarnessSwitch(threadId, to, mode)
     } catch (err) {
@@ -1351,21 +1351,21 @@ export async function sendToThread(
     return { delivery: 'started' }
   }
 
-  // 👍/👎 des Nutzers auf frühere Antworten geht als Hinweis mit (gespeichert bleibt nur sein Text)
+  // The user's 👍/👎 on earlier answers goes along as a note (only its text stays stored)
   const prompt = withReactionHints(t.projectId, threadId, text)
   const ar = active.get(threadId)
   if (ar && !ar.stopping) {
-    // Eingabestrom (Claude Code): direkt in den laufenden Prozess, die CLI liest sie nach dem Werkzeugschritt
+    // Input stream (Claude Code): directly into the running process, the CLI reads it after the tool step
     if (!ar.queue.length && ar.run?.inject?.(prompt)) {
       ar.injected.push({ messageId: userMsg.id, prompt })
       setDelivery(userMsg.id, 'step')
       patchThread(threadId, { stepText: tr('New message arrives after the current step') })
       return { delivery: 'step' }
     }
-    // Sonst warten: nach dem Werkzeugschritt unterbrechen (after_step) oder am Ende des Zugs.
-    // after_step nur dann „nach dem Schritt“, wenn gerade ein Werkzeugschritt offen ist – sonst ist nicht sicher, dass noch
-    // einer kommt (dann „nach dem Ende“; beginnt doch noch ein Schritt, wechselt die Anzeige, siehe runOnce/tool_use).
-    // Eingabestrom nach dem Ende des Zugs (stdin schon zu, Prozess läuft noch aus): gleich unterbrechen und fortsetzen.
+    // Otherwise wait: interrupt after the tool step (after_step) or at the end of the turn.
+    // after_step only "after the step" if a tool step is currently open – otherwise it isn't certain that another
+    // one comes (then "after the end"; if a step does start, the display switches, see runOnce/tool_use).
+    // Input stream after the end of the turn (stdin already closed, process still winding down): interrupt and resume right away.
     const mode = getAdapter(t.harness).midRunInput
     const afterTurn = mode === 'stream' && ar.turnEnded
     const state: DeliveryState = (mode === 'after_step' && ar.openTools.size > 0) || (mode === 'stream' && !ar.run) || afterTurn ? 'step' : 'end'
@@ -1395,11 +1395,11 @@ async function stopRun(threadId: string): Promise<boolean> {
   return true
 }
 
-export async function stopThread(threadId: string, opts?: { reason?: string; /** true = für Gerätewechsel anhalten, später fortsetzen */ forHandoff?: boolean }): Promise<void> {
+export async function stopThread(threadId: string, opts?: { reason?: string; /** true = pause for device switch, resume later */ forHandoff?: boolean }): Promise<void> {
   const repo = getRepo()
   const t = repo.getThread(threadId)
   if (!t) throw new Error(tr('Thread not found'))
-  // Gestoppt oder für den Gerätewechsel angehalten: kein vorgewärmter Prozess bleibt stehen
+  // Stopped or paused for the device switch: no prewarmed process stays around
   await discardWarmRuns(threadId)
   const wasRunning = await stopRun(threadId)
   if (!wasRunning && !['running', 'queued', 'needs_you'].includes(t.status)) return
@@ -1414,8 +1414,8 @@ export async function stopThread(threadId: string, opts?: { reason?: string; /**
 }
 
 /**
- * Setzt einen Thread fort. by: wer fortsetzt ('user' über die Oberfläche, 'coordinator' über thread_resume); fehlt es
- * (Gerätewechsel, Wiederaufnahme nach dem Neustart), bleibt die bisherige Herkunft des Laufs.
+ * Resumes a thread. by: who resumes ('user' via the UI, 'coordinator' via thread_resume); if missing
+ * (device switch, resumption after restart), the previous origin of the run stays.
  */
 export async function resumeThread(threadId: string, note?: string, context?: string, opts?: { by?: RunOrigin }): Promise<void> {
   initThreadManager()
@@ -1428,13 +1428,13 @@ export async function resumeThread(threadId: string, note?: string, context?: st
   const paused = repo.getSetting<string[]>(HANDOFF_KEY, [])
   if (paused.includes(threadId)) repo.setSetting(HANDOFF_KEY, paused.filter((id) => id !== threadId))
   if (active.has(threadId)) return
-  // Nach einem Gerätewechsel, bei dem der Thread warten musste: die Dateiliste einmal mitgeben
+  // After a device switch where the thread had to wait: pass the file list along once
   const pendingCtx = context ?? repo.getSetting<string | null>(handoffContextKey(threadId), null) ?? undefined
   if (pendingCtx) repo.deleteSetting(handoffContextKey(threadId))
   const prompt = [note?.trim() || 'Continue where you left off.', pendingCtx?.trim()].filter(Boolean).join('\n\n')
   if (opts?.by) setRunOrigin(threadId, opts.by)
   if (opts?.by === 'coordinator') {
-    // Hinweis des Koordinators steht im Thread wie seine anderen Nachrichten („vom Koordinator“)
+    // The coordinator's note appears in the thread like its other messages ("vom Koordinator")
     statusLine(t, tr('Resumed by the coordinator.'), { resumedBy: 'coordinator' })
     if (note?.trim()) addMsg({ projectId: t.projectId, threadId, role: 'coordinator', kind: 'text', content: note.trim() })
   } else statusLine(t, note?.trim() ? tr('Resumed: {note}', { note: note.trim() }) : tr('Resumed.'))
@@ -1445,19 +1445,19 @@ export async function resumeThread(threadId: string, note?: string, context?: st
   launch(threadId, t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) })
 }
 
-/** Threads, die für den Gerätewechsel angehalten wurden (für das Fortsetzen auf dem Zielgerät). */
+/** Threads that were paused for the device switch (for resuming on the target device). */
 export function threadsPausedForHandoff(projectId?: string): string[] {
   const repo = getRepo()
   const ids = repo.getSetting<string[]>(HANDOFF_KEY, [])
   return projectId ? ids.filter((id) => repo.getThread(id)?.projectId === projectId) : ids
 }
 
-/** true, solange ein Harness-Lauf des Threads lebt (auch wenn er auf eine Karte wartet). */
+/** true as long as a harness run of the thread is alive (even if it waits on a card). */
 export function isThreadActive(threadId: string): boolean {
   return active.has(threadId)
 }
 
-/** Threads, die gerade in ein anderes Projekt verschoben werden: in dieser Zeit startet kein Lauf. */
+/** Threads currently being moved to another project: no run starts during this time. */
 const moving = new Set<string>()
 export function setThreadMoving(threadId: string, on: boolean): void {
   if (on) {
@@ -1469,23 +1469,23 @@ function assertNotMoving(threadId: string): void {
   if (moving.has(threadId)) throw new Error(tr('The thread is being moved to another project – please try again in a moment.'))
 }
 
-/** Alle laufenden Threads eines Projekts (für Gerätewechsel); includeStopping zählt auch gerade endende Läufe mit. */
+/** All running threads of a project (for device switch); includeStopping also counts runs that are just ending. */
 export function runningThreadIds(projectId: string, includeStopping = false): string[] {
   return [...active.values()].filter((a) => a.projectId === projectId && (includeStopping || !a.stopping)).map((a) => a.threadId)
 }
 
-/** Für Tests: wartet, bis der Thread keinen Lauf mehr hat. */
+/** For tests: waits until the thread has no run anymore. */
 export async function waitForThreadIdle(threadId: string): Promise<void> {
   for (let ar = active.get(threadId); ar; ar = active.get(threadId)) await ar.done
 }
 
-/** Beim Beenden der App: alle Läufe anhalten (Status 'stopped', später fortsetzbar). */
+/** On app quit: pause all runs (status 'stopped', resumable later). */
 export async function stopAllThreads(reason = tr("{product} was quit", { product: PRODUCT_NAME })): Promise<void> {
   void discardWarmRuns()
   await Promise.all([...active.keys()].map((id) => stopThread(id, { reason }).catch(() => {})))
 }
 
-/** Anzahl aktiver Läufe (alle Projekte). */
+/** Number of active runs (all projects). */
 export function runningCount(): number {
   return active.size
 }

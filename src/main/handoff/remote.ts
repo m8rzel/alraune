@@ -1,8 +1,8 @@
-// Fernsteuerung für die iPhone-App (mobile/) über den Peer-Server im Tailnet.
-// Die App ruft nur Kanäle aus REMOTE_CHANNELS auf; dieselben Handler wie die Oberfläche (src/main/ipc/handle.ts),
-// aber mit geprüften und beschnittenen Argumenten. Live-Hinweise holt sie per Long-Poll aus einem Ringpuffer
-// der UiEvents. Wer anfragen darf, entscheidet der Peer-Server (gleicher Tailscale-Login, x-leitstand-Header).
-// Vertrag für die App: mobile/src/api/contract.ts – Änderungen dort mitziehen.
+// Remote control for the iPhone app (mobile/) via the peer server in the tailnet.
+// The app only calls channels from REMOTE_CHANNELS; the same handlers as the UI (src/main/ipc/handle.ts),
+// but with checked and trimmed arguments. It fetches live notices via long poll from a ring buffer
+// of the UiEvents. The peer server decides who may make requests (same Tailscale login, x-leitstand header).
+// Contract for the app: mobile/src/api/contract.ts – keep changes there in sync.
 import { randomUUID } from 'node:crypto'
 import type { ApiChannel } from '@shared/ipc'
 import { pluginRunsCommands, type PluginView } from '@shared/api/hub'
@@ -12,7 +12,7 @@ import { SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../si
 import type { PeerIdentity } from './types'
 import { t } from '@shared/i18n'
 
-/** Kanäle, die die App aufrufen darf. Alles andere (Terminal, Einstellungen, Dateien …) bleibt dem Mac vorbehalten. */
+/** Channels the app may call. Everything else (terminal, settings, files …) is reserved for the Mac. */
 export const REMOTE_CHANNELS = [
   'remote.status',
   'projects.list',
@@ -66,7 +66,7 @@ export const REMOTE_CHANNELS = [
   'remote.sim.photo'
 ] as const satisfies readonly (ApiChannel | 'remote.status' | `remote.sim.${keyof SimulatorRemote & string}`)[]
 
-/** Relevante Änderungen (nicht „gelesen“ oder Geräteliste auffrischen): landen im Ereignisprotokoll des Macs (remote.call). */
+/** Relevant changes (not "read" or refreshing the device list): land in the Mac's event log (remote.call). */
 const WRITE_CHANNELS = new Set<RemoteChannel>([
   'chat.send',
   'chat.stop',
@@ -84,14 +84,14 @@ const WRITE_CHANNELS = new Set<RemoteChannel>([
   'attachments.dataFinish',
   'remote.sim.open',
   'remote.sim.close',
-  // Beginn des Zuschauens; einzelne Eingaben werden nicht protokolliert
+  // Start of watching; individual inputs are not logged
   'remote.sim.ticket',
   'remote.sim.repair',
   'remote.sim.photo'
 ])
 export type RemoteChannel = (typeof REMOTE_CHANNELS)[number]
 
-/** UiEvents, die an die App gehen (Fenster-, Menü- und Sync-Interna nicht). */
+/** UiEvents that go to the app (not window, menu and sync internals). */
 const FORWARDED_EVENTS = new Set<UiEvent['type']>([
   'projects.changed',
   'project.updated',
@@ -105,7 +105,7 @@ const FORWARDED_EVENTS = new Set<UiEvent['type']>([
   'devices.updated',
   'coordinator.busy',
   'handoff.progress',
-  // Nur der Hinweis, nie ein Bild
+  // Only the notice, never an image
   'sim.updated'
 ])
 
@@ -121,7 +121,7 @@ export interface RemoteStatus {
 }
 
 export interface EventsResponse {
-  /** Wechselt bei jedem Start der Fernsteuerung: anderer Wert in der Anfrage = alles neu laden. */
+  /** Changes on every start of the remote control: a different value in the request = reload everything. */
   bootId: string
   seq: number
   events: UiEvent[]
@@ -129,31 +129,31 @@ export interface EventsResponse {
 }
 
 export interface RemoteDeps {
-  /** Registrierten IPC-Handler holen (localHandler aus ipc/handle.ts); null = nicht registriert. */
+  /** Get a registered IPC handler (localHandler from ipc/handle.ts); null = not registered. */
   handler: (channel: string) => ((...args: unknown[]) => unknown) | null
-  /** UiEvents abonnieren (addUiSink aus bus.ts); liefert die Abmeldung. */
+  /** Subscribe to UiEvents (addUiSink from bus.ts); returns the unsubscribe function. */
   subscribe: (sink: (e: UiEvent) => void) => () => void
   status: () => RemoteStatus
-  /** Schalter in den Einstellungen; false = alles unter /leitstand/remote/ wird abgewiesen. Ohne: an. */
+  /** Switch in the settings; false = everything under /leitstand/remote/ is rejected. Without it: on. */
   enabled?: () => boolean
   /** Schreibende Aufrufe protokollieren (wer, was). */
   audit?: (channel: string, who: PeerIdentity) => void
-  /** Größe des Ringpuffers; Standard 1000. */
+  /** Size of the ring buffer; default 1000. */
   bufferSize?: number
   /**
-   * Datei eines Artefakts lesen (rel: Pfad innerhalb des Artefakts, leer = Hauptdatei). null = gibt es nicht oder
-   * bricht aus dem Artefakt-Ordner aus. Ohne: keine Vorschau.
+   * Read a file of an artifact (rel: path within the artifact, empty = main file). null = doesn't exist or
+   * escapes the artifact folder. Without it: no preview.
    */
   artifactFile?: (artifactId: string, rel: string, runtimeVersion?: number | null) => Promise<ArtifactFile | null>
   /**
-   * Live-Teile in der Vorschau (runtime/broker.ts): open = aktuelle Fassung und was die Seite nutzen darf (nur lesend),
-   * null = keine Live-Seite; call = eine Anfrage nur lesend auf dem Mac ausführen. Ohne: Vorschau ohne Live-Teile.
+   * Live parts in the preview (runtime/broker.ts): open = current version and what the page may use (read-only),
+   * null = no live page; call = run a request read-only on the Mac. Without it: preview without live parts.
    */
   artifactRuntime?: {
     open: (artifactId: string) => { version: number; capabilities: string[]; userId: string | null } | null
     call: (artifactId: string, version: number, req: unknown) => Promise<unknown>
   }
-  /** iPhone-Simulator dieses Macs (simulator/remote.ts). Ohne: die App blendet ihn aus. */
+  /** This Mac's iPhone simulator (simulator/remote.ts). Without it: the app hides it. */
   simulator?: SimulatorRemote
 }
 
@@ -175,14 +175,14 @@ export interface RemoteResult {
 }
 
 export interface RemoteBridge {
-  /** Eine Anfrage unter /leitstand/remote/… beantworten. readJson liest den Rumpf erst, wenn er gebraucht wird. */
+  /** Answer a request under /leitstand/remote/…. readJson reads the body only when it is needed. */
   handle(method: string, path: string, query: URLSearchParams, readJson: () => Promise<unknown>, who: PeerIdentity): Promise<RemoteResult>
   /**
-   * Artefakt-Vorschau für die WebView der App: GET /leitstand/artifact/<token>/<pfad>. Die WebView kann keinen
-   * x-leitstand-Header setzen; stattdessen gilt ein kurzlebiges Token, das die App vorher mit Header geholt hat.
+   * Artifact preview for the app's WebView: GET /leitstand/artifact/<token>/<path>. The WebView can't set an
+   * x-leitstand header; instead a short-lived token applies that the app fetched beforehand with the header.
    */
   artifact(path: string, who: PeerIdentity): Promise<RemoteRawResult>
-  /** Live-Bild des Simulators: GET /leitstand/sim/<token>/, Einmal-Token wie bei der Vorschau. Schreibt, bis es endet. */
+  /** Live image of the simulator: GET /leitstand/sim/<token>/, one-time token as with the preview. Writes until it ends. */
   simStream(path: string, who: PeerIdentity, out: PictureSink): Promise<void>
   close(): void
 }
@@ -197,13 +197,13 @@ class RemoteError extends Error {
 }
 
 const MAX_WAIT_MS = 25_000
-/** Gültigkeit eines Vorschau-Tokens; die App holt für jedes Öffnen ein neues. */
+/** Validity of a preview token; the app fetches a new one for every open. */
 const ARTIFACT_TOKEN_MS = 10 * 60_000
 export const ARTIFACT_PREVIEW_PREFIX = '/leitstand/artifact/'
 const MAX_TOKENS = 100
 /**
- * Alle Artefakte teilen sich in der App einen Ursprung mit /leitstand/remote/*: zusätzlich zur CSP des Artefakts
- * keine Formulare, kein Einrahmen, kein base-Umbiegen, kein Referrer.
+ * In the app all artifacts share one origin with /leitstand/remote/*: in addition to the artifact's CSP
+ * no forms, no framing, no base redirection, no referrer.
  */
 const PREVIEW_CSP_EXTRA = "; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
 const MAX_TEXT = 200_000
@@ -217,7 +217,7 @@ const text = (v: unknown): string => {
   if (v.length > MAX_TEXT) throw new RemoteError(413, t('Text is too long'))
   return v
 }
-/** Modell und Aufwand landen als CLI-Argument bei der Harness: nur schlichte Namen, nichts, was wie ein Schalter aussieht. */
+/** Model and effort end up as CLI arguments to the harness: only plain names, nothing that looks like a flag. */
 const OPTION_RE = /^[A-Za-z0-9][\w.:\[\]-]{0,79}$/
 const option = (v: unknown, name: string): string | undefined => {
   if (v === undefined || v === null || v === '') return undefined
@@ -234,7 +234,7 @@ const EDGES = new Set<unknown>(['left', 'top', 'right', 'bottom'])
 const SIM_KEYS = new Set<unknown>(['Enter', 'Backspace'])
 const SIM_BUTTONS = new Set<unknown>(['home', 'back', 'app-switcher'])
 const MAX_INPUTS = 60
-/** Eingaben für den Simulator: nur bekannte Arten, nur ihre Felder, nur endliche Zahlen. */
+/** Inputs for the simulator: only known kinds, only their fields, only finite numbers. */
 function simInputs(v: unknown): SimInput[] {
   const bad = (): never => {
     throw new RemoteError(400, t('Invalid value for {name}', { name: 'input' }))
@@ -261,13 +261,13 @@ function simInputs(v: unknown): SimInput[] {
     }
   })
 }
-/** Rohgröße eines Anhang-Stücks; als Base64 samt JSON-Hülle bleibt es sicher unter der Rumpf-Grenze von 256 KiB. */
+/** Raw size of an attachment chunk; as Base64 including the JSON wrapper it stays safely below the body limit of 256 KiB. */
 export const ATTACHMENT_CHUNK_BYTES = 128 * 1024
 const MAX_CHUNK_B64 = Math.ceil(ATTACHMENT_CHUNK_BYTES / 3) * 4
 
 /**
- * Ergebnisse, die mehr enthalten, als das iPhone braucht (Befehle, Umgebungsvariablen, URLs der Connectors, Liste
- * freigegebener Ordner), vor dem Versand beschneiden.
+ * Trim results that contain more than the iPhone needs (commands, environment variables, connector URLs, list
+ * of shared folders) before sending.
  */
 export function trimResult(channel: RemoteChannel, result: unknown): unknown {
   if (channel === 'hub.connectors.list' && Array.isArray(result))
@@ -276,7 +276,7 @@ export function trimResult(channel: RemoteChannel, result: unknown): unknown {
       name: c.name,
       enabled: c.enabled,
       status: c.status,
-      // Fehlertexte der Prüfung können URLs samt Schlüssel oder Befehlszeilen enthalten
+      // Error texts of the check can contain URLs including keys, or command lines
       statusDetail: typeof c.statusDetail === 'string' ? c.statusDetail.replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, '<URL>').replace(/\s+/g, ' ').slice(0, 120) : null,
       toolCount: Array.isArray(c.tools) ? c.tools.length : 0
     }))
@@ -288,7 +288,7 @@ export function trimResult(channel: RemoteChannel, result: unknown): unknown {
   return result
 }
 
-/** Argumente je Kanal prüfen und auf das beschneiden, was die App setzen darf. */
+/** Check arguments per channel and trim them to what the app may set. */
 export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[] {
   switch (channel) {
     case 'remote.status':
@@ -304,14 +304,14 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
     case 'permissions.global.get':
       return []
     case 'routing.rules':
-      // Nur globale Regeln oder die eines Projekts
+      // Only global rules or those of a project
       return args[0] === undefined || args[0] === null ? [] : [str(args[0], 'projectId')]
     case 'threads.moveTargets':
       return [str(args[0], 'threadId')]
     case 'threads.move':
       return [str(args[0], 'threadId'), str(args[1], 'projectId')]
     case 'threads.setModel':
-      // Harness-Wechsel (vierter Parameter) bleibt dem Mac vorbehalten
+      // Switching the harness (fourth parameter) is reserved for the Mac
       return [str(args[0], 'threadId'), option(args[1], 'model') ?? null, option(args[2], 'effort') ?? null]
     case 'hub.artifacts.versions':
     case 'hub.artifacts.comments':
@@ -322,7 +322,7 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       return v === undefined || v === null ? [str(args[0], 'artifactId')] : [str(args[0], 'artifactId'), v]
     }
     case 'hub.artifacts.comment':
-      // Ohne Pin und ohne Entwurf: der Kommentar geht sofort an den Thread bzw. den Koordinator
+      // Without a pin and without a draft: the comment goes straight to the thread or the coordinator
       return [str(args[0], 'artifactId'), text(args[1])]
     case 'hub.connectors.setEnabled':
     case 'hub.plugins.setEnabled':
@@ -331,12 +331,12 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       return [str(args[0], 'name'), bool(args[1])]
     case 'attachments.dataStart': {
       const name = str(args[0], 'name', 200)
-      // keine Pfade, keine versteckten Dateien, keine Steuer-, Richtungs- oder unsichtbaren Zeichen (…exe.pdf-Tarnung)
+      // no paths, no hidden files, no control, direction or invisible characters (…exe.pdf disguise)
       if (/[/\\\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) || name.startsWith('.')) throw new RemoteError(400, t('Invalid file name'))
       return [name, args[1] === undefined || args[1] === null ? null : str(args[1], 'projectId')]
     }
     case 'attachments.dataAppend': {
-      // Binärdaten kommen als Base64 (JSON kennt keine Bytes); höchstens ein Stück je Aufruf
+      // Binary data comes as Base64 (JSON has no bytes); at most one chunk per call
       if (typeof args[1] !== 'string' || args[1].length > MAX_CHUNK_B64 || args[1].length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(args[1])) throw new RemoteError(400, t('Invalid data chunk'))
       return [str(args[0], 'id'), new Uint8Array(Buffer.from(args[1], 'base64'))]
     }
@@ -353,7 +353,7 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
     case 'remote.sim.input':
       return [str(args[0], 'threadId'), simInputs(args[1])]
     case 'remote.sim.text': {
-      // Leerzeichen allein sind erlaubt; ohne Text nähme der Mac sonst seine eigene Zwischenablage
+      // Whitespace alone is allowed; without text the Mac would otherwise take its own clipboard
       if (typeof args[1] !== 'string' || !args[1] || args[1].length > 5000) throw new RemoteError(400, t('Text missing'))
       return [str(args[0], 'threadId'), args[1]]
     }
@@ -376,12 +376,12 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
     case 'chat.send':
       return [str(args[0], 'projectId'), text(args[1])]
     case 'threads.send':
-      // Harness-Wechsel (dritter Parameter) bleibt dem Mac vorbehalten
+      // Switching the harness (third parameter) is reserved for the Mac
       return [str(args[0], 'threadId'), text(args[1])]
     case 'decisions.answer':
       return [str(args[0], 'decisionId'), text(args[1])]
     case 'handoff.start':
-      // Nur ganze Projekte; Chats ohne Projekt (threadIds) bleiben dem Mac vorbehalten
+      // Only whole projects; chats without a project (threadIds) are reserved for the Mac
       return [str(args[0], 'projectId'), str(args[1], 'deviceId')]
     case 'threads.start': {
       const i = args[0]
@@ -406,11 +406,11 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   const bootId = randomUUID()
   const buffer: { seq: number; e: UiEvent }[] = []
   let seq = 0
-  /** Höchste Folgenummer, die schon an eine App ging: Einträge danach darf man noch zusammenfassen. */
+  /** Highest sequence number that already went to an app: entries after it may still be merged. */
   let delivered = 0
   const waiters = new Set<() => void>()
   const allowed = new Set<string>(REMOTE_CHANNELS)
-  /** Vorschau-Tokens: token → Artefakt, Ablauf und Tailscale-Knoten, der es geholt hat. */
+  /** Preview tokens: token → artifact, expiry and the Tailscale node that fetched it. */
   const tokens = new Map<string, { artifactId: string; expires: number; node: string; version: number | null }>()
   const pruneTokens = (): void => {
     const now = Date.now()
@@ -419,8 +419,8 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
 
   const unsubscribe = deps.subscribe((e) => {
     if (!FORWARDED_EVENTS.has(e.type)) return
-    // Text-Deltas kommen pro Token: an den letzten, noch nicht abgeholten Delta derselben Nachricht anhängen,
-    // sonst läuft der Puffer beim Streamen in Sekunden über
+    // Text deltas come per token: append to the last not-yet-fetched delta of the same message,
+    // otherwise the buffer overflows within seconds while streaming
     const last = buffer[buffer.length - 1]
     if (e.type === 'message.delta' && last && last.seq > delivered && last.e.type === 'message.delta' && last.e.messageId === e.messageId) {
       last.e = { ...last.e, text: last.e.text + e.text }
@@ -434,7 +434,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   })
 
   function collect(after: number, boot: string | null): EventsResponse {
-    // Anderer Start, Zähler kleiner oder Puffer übergelaufen: App lädt alles neu
+    // Different start, smaller counter or buffer overflowed: the app reloads everything
     const oldest = buffer.length ? buffer[0].seq : seq + 1
     if ((boot && boot !== bootId) || after > seq || (after > 0 && after < oldest - 1)) return { bootId, seq, events: [], reset: true }
     delivered = Math.max(delivered, seq)
@@ -456,7 +456,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
     return collect(after, boot)
   }
 
-  /** Alles zum Simulator braucht eine Knoten-Kennung: Bild und Eingaben hängen am Gerät. */
+  /** Everything about the simulator needs a node ID: image and inputs are bound to the device. */
   async function callSimulator(channel: RemoteChannel, args: unknown[], who: PeerIdentity): Promise<unknown> {
     const sim = deps.simulator
     if (!sim) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
@@ -502,7 +502,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
     }
     const fn = deps.handler(channel)
     if (!fn) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
-    // Plugins mit Hooks, MCP oder LSP führen Befehle aus: einschalten nur am Mac mit dessen Warnung, ausschalten geht
+    // Plugins with hooks, MCP or LSP run commands: turning on only on the Mac with its warning; turning off works
     if (channel === 'hub.plugins.setEnabled' && clean[1] === true) {
       const list = deps.handler('hub.plugins.list')
       const p = list ? ((await list()) as PluginView[]).find((x) => x.id === clean[0]) : undefined
@@ -526,19 +526,19 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
           if (!deps.artifactFile) throw new RemoteError(503, t('Preview isn’t available on this Mac'))
           const body = (await readJson()) as { artifactId?: unknown }
           const artifactId = str(body?.artifactId, 'artifactId')
-          // Ohne Knoten-Kennung ließe sich das Token nicht an ein Gerät binden
+          // Without a node ID the token couldn't be bound to a device
           if (!who.nodeId) throw new RemoteError(403, t('Device not clearly identified in the tailnet'))
           pruneTokens()
-          // höchstens MAX_TOKENS gleichzeitig; das älteste fällt zuerst (Map behält die Einfügereihenfolge)
+          // at most MAX_TOKENS at a time; the oldest drops first (Map keeps insertion order)
           while (tokens.size >= MAX_TOKENS) tokens.delete(tokens.keys().next().value as string)
           const token = randomUUID()
-          // Live-Seite: Fassung ans Token binden (spätere Fassungen brauchen ein neues Token und damit neue Prüfung)
+          // Live page: bind the version to the token (later versions need a new token and thus a new check)
           const live = deps.artifactRuntime?.open(artifactId) ?? null
           tokens.set(token, { artifactId, expires: Date.now() + ARTIFACT_TOKEN_MS, node: who.nodeId, version: live?.version ?? null })
           const runtime = live ? { capabilities: live.capabilities, userId: live.userId } : null
           return { status: 200, body: { result: { token, path: `${ARTIFACT_PREVIEW_PREFIX}${token}/`, runtime } } }
         }
-        // Anfrage einer Live-Seite aus der Vorschau: nur mit gültigem Token desselben Geräts, nur lesend (prüft der Vermittler)
+        // Request of a live page from the preview: only with a valid token of the same device, only read-only (the broker checks)
         if (method === 'POST' && path === '/leitstand/remote/artifact-call') {
           const body = (await readJson()) as { token?: unknown; req?: unknown }
           const token = str(body?.token, 'token')
@@ -558,7 +558,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
         return { status: 404, body: { error: t('Unknown endpoint') } }
       } catch (err) {
         if (err instanceof RemoteError) return { status: err.status, body: { error: err.message } }
-        // Fehler der Handler (Sperre, Validierung) als 400; Fehler mit eigenem Status (z. B. 413 vom Server) behalten
+        // Handler errors (lock, validation) as 400; keep errors with their own status (e.g. 413 from the server)
         const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 400
         console.error(`[remote] ${method} ${path}:`, err)
         return { status, body: { error: err instanceof Error ? err.message : String(err) } }
@@ -573,7 +573,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
       const token = slash < 0 ? rest : rest.slice(0, slash)
       pruneTokens()
       const tok = tokens.get(token)
-      // Token gilt nur für den Knoten, der es geholt hat
+      // The token applies only to the node that fetched it
       if (!tok || !who.nodeId || tok.node !== who.nodeId) return { ...notFound, status: 403, body: t('Preview expired') }
       let rel: string
       try {

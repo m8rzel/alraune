@@ -1,7 +1,7 @@
-// Skills (Agent-Skills-Format: Ordner mit SKILL.md) harness-übergreifend. Leitstand hält eine eigene Bibliothek unter
-// <dataDir>/skills/<name>/ und gibt die gewählten Skills jedem Lauf mit, ohne Konfigurationen der CLIs anzufassen:
-// Claude Code lädt sie nativ (temporärer --add-dir mit .claude/skills), die übrigen Harnesses bekommen eine Übersicht
-// (Name, Beschreibung, Pfad zur SKILL.md) im Systemkontext und lesen die Datei, wenn eine Aufgabe passt.
+// Skills (Agent Skills format: folder with SKILL.md) across harnesses. Leitstand keeps its own library under
+// <dataDir>/skills/<name>/ and passes the selected skills to every run without touching the CLIs' configurations:
+// Claude Code loads them natively (temporary --add-dir with .claude/skills), the other harnesses get an overview
+// (name, description, path to the SKILL.md) in the system context and read the file when a task fits.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -44,9 +44,9 @@ const jsonList = (v: unknown): string[] => {
   }
 }
 
-// ---------- SKILL.md lesen und schreiben ----------
+// ---------- Reading and writing SKILL.md ----------
 
-/** Frontmatter einer SKILL.md: name und description (einzeilig, in Anführungszeichen oder als Block mit > bzw. |). */
+/** Frontmatter of a SKILL.md: name and description (single-line, in quotes or as a block with > or |). */
 export function parseSkillMd(text: string): { name: string | null; description: string; body: string } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text.replace(/^﻿/, ''))
   if (!m) return { name: null, description: '', body: text }
@@ -68,14 +68,14 @@ export function parseSkillMd(text: string): { name: string | null; description: 
 
 const yamlStr = (s: string) => JSON.stringify(s.replace(/\s+/g, ' ').trim())
 
-/** Übrige Kopfzeilen (license, metadata, allowed-tools …) einer bestehenden SKILL.md, ohne name und description. */
+/** Remaining header lines (license, metadata, allowed-tools …) of an existing SKILL.md, without name and description. */
 export function extraFrontmatter(text: string): string[] {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text.replace(/^\uFEFF/, ''))
   if (!m) return []
   const out: string[] = []
   let skip = false
   for (const line of m[1].split(/\r?\n/)) {
-    // eingerückte Zeilen gehören zum vorherigen Schlüssel
+    // indented lines belong to the previous key
     if (/^\s/.test(line) || line === '') {
       if (!skip) out.push(line)
       continue
@@ -90,7 +90,7 @@ export function buildSkillMd(name: string, description: string, body: string, ex
   return `---\nname: ${name}\ndescription: ${yamlStr(description)}\n${extra.map((l) => `${l}\n`).join('')}---\n\n${body.trim()}\n`
 }
 
-// ---------- Bibliothek ----------
+// ---------- Library ----------
 
 function row(name: string): Row {
   const r = db().prepare('SELECT * FROM hub_skills WHERE name = ?').get(name) as Row | undefined
@@ -100,7 +100,7 @@ function row(name: string): Row {
 
 const SKIP_DIRS = /^(node_modules|\.git)$/
 
-/** Größe so, wie importSkills kopiert: Verknüpfungen aufgelöst, node_modules/.git ausgelassen; bricht über dem Limit ab. */
+/** Size as importSkills copies: links resolved, node_modules/.git left out; aborts above the limit. */
 function dirSize(dir: string, depth = 0): number {
   if (depth > 12) return Infinity
   let n = 0
@@ -108,7 +108,7 @@ function dirSize(dir: string, depth = 0): number {
   try {
     names = readdirSync(dir)
   } catch {
-    return 0 // nicht lesbar: fällt spätestens beim Kopieren auf
+    return 0 // not readable: shows up at the latest when copying
   }
   for (const name of names) {
     if (SKIP_DIRS.test(name)) continue
@@ -131,7 +131,7 @@ function countFiles(dir: string): number {
   try {
     for (const e of readdirSync(dir, { withFileTypes: true })) n += e.isDirectory() ? countFiles(join(dir, e.name)) : 1
   } catch {
-    /* fehlt */
+    /* missing */
   }
   return n
 }
@@ -144,7 +144,7 @@ function toView(r: Row): SkillView {
     source: r.source,
     enabled: r.enabled === 1,
     offHarnesses: jsonList(r.off_harnesses),
-    // Ständig im Kontext: Name und Beschreibung (der Rest nur, wenn die Harness den Skill öffnet)
+    // Always in context: name and description (the rest only when the harness opens the skill)
     tokens: Math.ceil((r.name.length + r.description.length + 20) / 4),
     files: countFiles(dir),
     missing: !existsSync(join(dir, 'SKILL.md')),
@@ -162,7 +162,7 @@ export function getSkill(name: string): SkillView & { body: string } {
   try {
     body = parseSkillMd(readFileSync(join(skillDir(name), 'SKILL.md'), 'utf8')).body.trim()
   } catch {
-    /* Datei fehlt */
+    /* file missing */
   }
   return { ...toView(r), body }
 }
@@ -173,7 +173,7 @@ function validate(input: SkillInput): void {
   if (input.description.length > MAX_DESCRIPTION) throw new Error(t('Description at most {max} characters', { max: MAX_DESCRIPTION }))
 }
 
-/** Abwahl in Threads, Entwürfen und beim Koordinator folgt dem neuen Namen. */
+/** Deselection in threads, drafts and for the coordinator follows the new name. */
 function renameInOffLists(from: string, to: string | null): void {
   const rows = db().prepare("SELECT key FROM settings WHERE key LIKE 'threads.skillsOff.%' OR key LIKE 'drafts.skillsOff.%' OR key LIKE 'projects.coordinatorSkillsOff.%'").all() as { key: string }[]
   for (const { key } of rows) {
@@ -182,7 +182,7 @@ function renameInOffLists(from: string, to: string | null): void {
   }
 }
 
-/** Neu anlegen oder SKILL.md ändern (weitere Dateien im Ordner bleiben). Umbenennen verschiebt den Ordner. */
+/** Create anew or change the SKILL.md (further files in the folder stay). Renaming moves the folder. */
 export function saveSkill(input: SkillInput): SkillView {
   validate(input)
   const now = nowIso()
@@ -201,7 +201,7 @@ export function saveSkill(input: SkillInput): SkillView {
   try {
     extra = extraFrontmatter(readFileSync(file, 'utf8'))
   } catch {
-    /* neu */
+    /* new */
   }
   writeFileSync(file, buildSkillMd(input.name, input.description, input.body, extra))
   if (prev) db().prepare('UPDATE hub_skills SET description = ?, updated_at = ? WHERE name = ?').run(input.description.trim(), now, input.name)
@@ -222,7 +222,7 @@ export function setSkillOffHarnesses(name: string, harnesses: string[]): SkillVi
   return toView(row(name))
 }
 
-/** Entfernen: Ordner wandert in <dataDir>/skills-entfernt/ (wiederherstellbar), der Eintrag geht. */
+/** Remove: the folder moves to <dataDir>/skills-entfernt/ (restorable), the entry goes. */
 export function deleteSkill(name: string): void {
   row(name)
   const dir = skillDir(name)
@@ -235,9 +235,9 @@ export function deleteSkill(name: string): void {
   renameInOffLists(name, null)
 }
 
-// ---------- Übernehmen aus den CLIs (nur lesend) ----------
+// ---------- Taking over from the CLIs (read only) ----------
 
-/** Orte, an denen die CLIs Skills des Nutzers ablegen. */
+/** Places where the CLIs store the user's skills. */
 export function skillSourceDirs(home = homedir()): { label: string; dir: string }[] {
   return [
     { label: 'Claude Code', dir: join(home, '.claude', 'skills') },
@@ -249,7 +249,7 @@ export function skillSourceDirs(home = homedir()): { label: string; dir: string 
   ]
 }
 
-/** Skills in den Ordnern der CLIs finden (eine Ebene tief, nur Ordner mit SKILL.md). Nichts wird verändert. */
+/** Find skills in the CLIs' folders (one level deep, only folders with SKILL.md). Nothing is changed. */
 export function scanSkillSources(home = homedir()): SkillCandidate[] {
   const have = new Set((db().prepare('SELECT name FROM hub_skills').all() as { name: string }[]).map((r) => r.name))
   const out: SkillCandidate[] = []
@@ -275,13 +275,13 @@ export function scanSkillSources(home = homedir()): SkillCandidate[] {
       try {
         real = realpathSync(dir)
       } catch {
-        /* bleibt */
+        /* stays */
       }
       if (seen.has(real)) continue
       seen.add(real)
       const p = parseSkillMd(text)
       const name = (p.name ?? e).trim()
-      // gleicher Name aus einer weiteren CLI: nur der erste Fund ist übernehmbar
+      // same name from another CLI: only the first find can be taken over
       const dupe = out.find((o) => o.name === name && !o.problem)
       out.push({
         path: dir,
@@ -304,7 +304,7 @@ export function scanSkillSources(home = homedir()): SkillCandidate[] {
   return out
 }
 
-/** Ausgewählte Kandidaten kopieren (Quellen werden neu gelesen, nur bekannte Orte). Bestehende gleichen Namens bleiben. */
+/** Copy the selected candidates (sources are reread, only known places). Existing ones with the same name stay. */
 export function importSkills(paths: string[], home = homedir()): { imported: SkillView[]; failed: { name: string; reason: string }[] } {
   const allowed = new Map(scanSkillSources(home).map((c) => [c.path, c]))
   const done: SkillView[] = []
@@ -315,7 +315,7 @@ export function importSkills(paths: string[], home = homedir()): { imported: Ski
     const c = allowed.get(p)
     if (!c || c.problem || c.exists || taken.has(c.name) || existsSync(skillDir(c.name))) continue
     taken.add(c.name)
-    // Verknüpfungen auflösen, Abhängigkeits- und Git-Ordner auslassen
+    // Resolve links, leave out dependency and Git folders
     try {
       cpSync(c.path, skillDir(c.name), {
         recursive: true,
@@ -323,11 +323,11 @@ export function importSkills(paths: string[], home = homedir()): { imported: Ski
         filter: (src) => !src.slice(c.path.length).split(/[/\\]/).some((part) => SKIP_DIRS.test(part))
       })
     } catch (e) {
-      // kaputte Verknüpfung, fehlende Rechte …: halbe Kopie entfernen, Rest weiter übernehmen
+      // broken link, missing permissions …: remove the half copy, keep taking over the rest
       try {
         rmSync(skillDir(c.name), { recursive: true, force: true })
       } catch {
-        /* Rest bleibt liegen; der Fehler unten genügt */
+        /* the rest stays; the error below is enough */
       }
       failed.push({ name: c.name, reason: e instanceof Error ? e.message : String(e) })
       continue
@@ -339,7 +339,7 @@ export function importSkills(paths: string[], home = homedir()): { imported: Ski
   return { imported: done, failed }
 }
 
-/** Skill aus einem fertigen Ordner übernehmen (z. B. aus einer Quelle). Verknüpfungen und .git bleiben draußen. */
+/** Take over a skill from a finished folder (e.g. from a source). Links and .git stay out. */
 export function addSkillFromDir(from: string, name: string, description: string, source: string, copy: (from: string, to: string) => void): SkillView {
   if (!SKILL_NAME_RE.test(name)) throw new Error(t('“{name}” is not a valid skill name', { name }))
   if (db().prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(name) || existsSync(skillDir(name))) throw new Error(t('A skill “{name}” already exists', { name }))
@@ -355,7 +355,7 @@ export function addSkillFromDir(from: string, name: string, description: string,
   return toView(row(name))
 }
 
-// ---------- Auswahl im Plus-Menü (wie Connectors) ----------
+// ---------- Selection in the plus menu (like connectors) ----------
 
 const offKey = (pick: ConnectorPick): string =>
   pick.kind === 'thread' ? `threads.skillsOff.${pick.threadId}` : pick.kind === 'draft' ? `drafts.skillsOff.${pick.projectId}` : `projects.coordinatorSkillsOff.${pick.projectId}`
@@ -370,7 +370,7 @@ function pickHarness(pick: ConnectorPick): string | null {
   return coordinatorHarness(pick.projectId)
 }
 
-/** Der OpenCode-Koordinator darf nichts außerhalb des Projekts lesen (external_directory: deny). */
+/** The OpenCode coordinator may read nothing outside the project (external_directory: deny). */
 const COORDINATOR_NO_SKILLS = new Set(['opencode'])
 
 let coordinatorHarness: (projectId: string) => string | null = () => null
@@ -411,7 +411,7 @@ export function setSkillInPick(pick: ConnectorPick, name: string, on: boolean): 
   return skillsForPick(pick)
 }
 
-/** Abwahl des Entwurfs der Startseite in den neuen Thread übernehmen. */
+/** Carry the start page draft's deselection over into the new thread. */
 export function adoptDraftSkills(projectId: string, threadId: string): void {
   const draft: ConnectorPick = { kind: 'draft', projectId }
   const off = offList(draft)
@@ -420,7 +420,7 @@ export function adoptDraftSkills(projectId: string, threadId: string): void {
   getRepo().setSetting(offKey(draft), [])
 }
 
-/** Skills für einen Lauf: eingeschaltet, nicht für die Harness ausgeschlossen, im Thread/Entwurf/Koordinator nicht abgewählt. */
+/** Skills for a run: switched on, not excluded for the harness, not deselected in the thread/draft/coordinator. */
 export function activeSkills(pick: ConnectorPick, harness: string): SkillRef[] {
   if (pick.kind === 'coordinator' && COORDINATOR_NO_SKILLS.has(harness)) return []
   const off = offList(pick)
@@ -429,7 +429,7 @@ export function activeSkills(pick: ConnectorPick, harness: string): SkillRef[] {
     .map((r) => ({ name: r.name, description: r.description, dir: skillDir(r.name) }))
 }
 
-/** Übersicht für Harnesses ohne native Skill-Unterstützung in Leitstand (alles außer Claude Code). */
+/** Overview for harnesses without native skill support in Leitstand (everything except Claude Code). */
 export function skillsContextNote(skills: SkillRef[]): string {
   if (!skills.length) return ''
   const lines = skills.map((s) => `- ${s.name}: ${s.description.replace(/\s+/g, ' ')} (instructions: ${join(s.dir, 'SKILL.md')})`)

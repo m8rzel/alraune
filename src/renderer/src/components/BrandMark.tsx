@@ -1,5 +1,5 @@
-// Zeichen K1 und Wortmarke (PRODUCT_NAME). Das Zeichen läuft in currentColor; die Lücken am Über-/Unterlauf sind echt
-// durchsichtig (Maske statt weißer Fläche), damit es auf jeder Fläche in Hell und Dunkel stimmt.
+// Mark K1 and wordmark (PRODUCT_NAME). The mark runs in currentColor; the gaps at the overflow/underflow are truly
+// transparent (mask instead of a white area), so it works on any surface in light and dark.
 import { useId } from 'react'
 import { MARK_HALO_WIDTH, MARK_INK_WIDTH, MARK_OVER_INK, MARK_PATHS, MARK_VIEWBOX, PRODUCT_NAME } from '@shared/brand'
 import { cx } from '../lib/format'
@@ -23,7 +23,7 @@ export function BrandMark({ size = 20, className, title }: { size?: number; clas
   )
 }
 
-/** Wortmarke in Space Grotesk 600 (Laufweite −2,5 %), optional mit Zeichen links davon. */
+/** Wordmark in Space Grotesk 600 (letter spacing −2.5 %), optionally with the mark to its left. */
 export function BrandLockup({ size = 21, mark = true, className }: { size?: number; mark?: boolean; className?: string }) {
   return (
     <span className={cx('inline-flex items-center', className)} style={{ gap: Math.round(size * 0.34) }}>

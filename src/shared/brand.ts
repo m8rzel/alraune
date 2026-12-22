@@ -1,27 +1,27 @@
-// Name und Zeichen der App an einer Stelle. Sichtbar heißt die App PRODUCT_NAME; intern (Datenordner,
-// Schlüsselbund, Bundle-Kennung, Umgebungsvariablen, .leitstand-Ordner, MCP-Namen, Gerätewechsel-Protokoll)
-// bleibt die alte Kennung INTERNAL_NAME, damit bestehende Daten und erteilte macOS-Rechte weiter gelten.
+// Name and mark of the app in one place. Visibly the app is called PRODUCT_NAME; internally (data folder,
+// keychain, bundle ID, environment variables, .leitstand folder, MCP names, device-switch protocol)
+// the old identifier INTERNAL_NAME remains, so existing data and granted macOS permissions keep working.
 
-/** Sichtbarer Produktname (Fenster, Menüs, Texte, Mitteilungen). */
+/** Visible product name (windows, menus, texts, notifications). */
 export const PRODUCT_NAME = 'Alraune'
 /**
- * Interner Name: Electron-App-Name wie bisher aus package.json (`name`, klein). Daran hängen der Datenordner
- * „leitstand“ und der Schlüsselbund-Eintrag „leitstand Safe Storage“ – groß geschrieben entstünde ein neuer
- * Schlüssel, und gespeicherte Connector-Geheimnisse ließen sich nicht mehr entschlüsseln.
+ * Internal name: Electron app name as before from package.json (`name`, lowercase). The data folder
+ * "leitstand" and the keychain entry "leitstand Safe Storage" depend on it – capitalized, a new
+ * key would be created, and stored connector secrets could no longer be decrypted.
  */
 export const INTERNAL_NAME = 'leitstand'
 /**
- * Name des Datenordners (Application Support, %APPDATA%, ~/.config). Bis 0.1.x hieß er wie INTERNAL_NAME; der Umzug
- * steht in src/main/user-data-migration.ts. Bewusst fest, nicht PRODUCT_NAME: ein neuer Produktname soll keinen
- * weiteren Umzug auslösen. Der App-Name (und damit der Schlüsselbund-Eintrag) bleibt INTERNAL_NAME.
+ * Name of the data folder (Application Support, %APPDATA%, ~/.config). Up to 0.1.x it was named like INTERNAL_NAME; the
+ * migration is in src/main/user-data-migration.ts. Deliberately fixed, not PRODUCT_NAME: a new product name should not
+ * trigger another migration. The app name (and thus the keychain entry) stays INTERNAL_NAME.
  */
 export const DATA_FOLDER_NAME = 'Alraune'
 
 /**
- * Zeichen K1 („Knoten aus drei Schlaufen“, Original) aus dem Design-Canvas „Namen und Logos“, unverändert übernommen
- * (build/brand/konrad-k1.svg). viewBox 0 0 120 120. Jeder Pfad wird zweimal gezeichnet: erst breit in der Fläche
- * dahinter (HALO_WIDTH, ergibt den Über-/Unterlauf), dann schmal in der Zeichenfarbe (INK_WIDTH).
- * Pfad 0 ist der ganze Faden (Linienenden rund verbunden), 1–3 sind die oben liegenden Kreuzungsstücke (butt).
+ * Mark K1 ("knot of three loops", original) from the design canvas "Namen und Logos", taken over unchanged
+ * (build/brand/konrad-k1.svg). viewBox 0 0 120 120. Every path is drawn twice: first wide in the surface color
+ * behind it (HALO_WIDTH, produces the over/under crossing), then narrow in the ink color (INK_WIDTH).
+ * Path 0 is the whole thread (line ends joined round), 1–3 are the crossing pieces lying on top (butt).
  */
 export const MARK_VIEWBOX = '0 0 120 120'
 export const MARK_HALO_WIDTH = 20
@@ -34,9 +34,9 @@ export const MARK_PATHS: readonly string[] = [
 ]
 
 /**
- * Oben liegende Stücke zum Darüberzeichnen: dieselben Punkte des Fadens wie die Lücke, an jedem Ende 2 Punkte
- * (gut 2 Einheiten) länger. So bleibt an den stumpfen Enden keine Haarlinie, und die Verlängerung bleibt weit
- * vor der nächsten Kreuzung.
+ * Pieces lying on top, drawn over the rest: the same points of the thread as the gap, 2 points longer at each end
+ * (a good 2 units). That way no hairline remains at the butt ends, and the extension stays well
+ * before the next crossing.
  */
 export const MARK_OVER_INK: readonly string[] = [
   'M98.36 82.40 L97.67 83.75 L96.84 85.02 L95.88 86.21 L94.80 87.30 L93.59 88.29 L92.27 89.17 L90.84 89.94 L89.31 90.59 L87.68 91.11 L85.98 91.51 L84.20 91.77 L82.35 91.89 L80.45 91.88 L78.50 91.73 L76.51 91.44 L74.50 91.00 L72.47 90.42 L70.43 89.71 L68.39 88.85 L66.37 87.86 L64.36 86.73 L62.39 85.48 L60.45 84.10 L58.57 82.60 L56.74 80.98 L54.98 79.26 L53.30 77.43 L51.70 75.51 L50.18 73.50 L48.76 71.41 L47.44 69.25 L46.23 67.03 L45.13 64.76',

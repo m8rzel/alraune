@@ -1,6 +1,6 @@
-// Anleitung, wenn kein eingetragener Mac antwortet: meist fehlt Tailscale auf dem iPhone, ist aus oder mit einem
-// anderen Konto angemeldet – oder Alraune läuft auf dem Mac nicht. Die App kann eine fremde VPN-Verbindung nicht
-// selbst prüfen, deshalb zeigt sie die Schritte der Reihe nach, statt nur „nicht erreichbar“ zu melden.
+// Guide when no registered Mac answers: usually Tailscale is missing on the iPhone, is off or signed in with a
+// different account – or Alraune is not running on the Mac. The app cannot check a foreign VPN connection
+// itself, so it shows the steps in order instead of just reporting "unreachable".
 import { Linking, View } from 'react-native'
 import { router } from 'expo-router'
 import { useTheme } from '@/theme'

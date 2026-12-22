@@ -1,18 +1,18 @@
-// Räume von Live-Seiten über Geräte und Personen hinweg (Stufe 4): Transport für runtime/room.ts über den Live-Kanal.
-// Nur wenn der Server Räume weiterreicht (hello.features enthält ROOM_RELAY_FEATURE), sonst bleibt es bei diesem Gerät.
-// Der Server sieht je Raum nur Objekt und Marke (artifactTag(objekt, 'room:<artifact>/<raum>')) und leitet an die
-// Verbindungen weiter, die ihn betreten haben – gespeichert wird nichts. Inhalte sind mit dem Inhalts-Schlüssel des
-// Projekts verschlossen; Absender (Konto, Verbindung) stempelt der Server, die Stufe des Absenders an der Seite bestimmt
-// der Empfänger selbst (Rolle im Bereich, Einschränkung am Artefakt).
-// Ehrlich: Themen-Rechte setzen die Apps durch, nicht der Server – wer das Projekt lesen kann, kann auch mithören.
+// Rooms of live pages across devices and people (level 4): transport for runtime/room.ts via the live channel.
+// Only if the server relays rooms (hello.features contains ROOM_RELAY_FEATURE), otherwise it stays on this device.
+// Per room the server only sees object and tag (artifactTag(object, 'room:<artifact>/<room>')) and forwards to the
+// connections that have joined it – nothing is stored. Contents are sealed with the project's content key;
+// the server stamps the sender (account, connection), the recipient determines the sender's level on the page
+// itself (role in the space, restriction on the artifact).
+// Honestly: topic permissions are enforced by the apps, not the server – whoever can read the project can also listen in.
 import { artifactTag, openJson, sealJson } from '@protocol'
 import type { DocKey } from './collab-local'
 import { openRooms, roomConnGone, roomIncoming, setRoomTransport, type RoomAddress, type RoomWire } from '../runtime/room'
 
 export const ROOM_RELAY_FEATURE = 'room-relay'
-/** Verschlossener Inhalt höchstens (der Server lehnt größere ab) */
+/** Maximum sealed content (the server rejects larger ones) */
 export const ROOM_BODY_MAX = 24 * 1024
-/** wartende empfangene Nachrichten; darüber wird verworfen (Anwesenheit kommt mit dem Herzschlag wieder) */
+/** waiting received messages; above this they are discarded (presence comes back with the heartbeat) */
 const INBOX_MAX = 500
 
 export interface RoomRelayEngine {
@@ -32,7 +32,7 @@ interface Joined {
 }
 
 export function startRoomRelay(engine: RoomRelayEngine): void {
-  /** Marke → Raum (nur betretene) */
+  /** Tag → room (joined ones only) */
   const byTag = new Map<string, Joined>()
   const keyOf = (a: RoomAddress) => `${a.artifactId}\n${a.room}`
   const tagOf = new Map<string, string>()
@@ -57,12 +57,12 @@ export function startRoomRelay(engine: RoomRelayEngine): void {
     engine.liveSend({ type: 'room.send', object: ctx.objectId, tag, kv: ctx.version, body })
   }
 
-  // Nacheinander je Raum senden, damit z. B. hello vor presence ankommt
+  // Send sequentially per room so that e.g. hello arrives before presence
   let chain: Promise<void> = Promise.resolve()
   const queue = (job: () => Promise<void>) => {
     chain = chain.then(job).catch(() => undefined)
   }
-  // Empfang in eigener, begrenzter Kette: fremde Nachrichten halten das eigene Senden nicht auf
+  // Receive in an own, bounded chain: others' messages do not hold up own sending
   let inbox: Promise<void> = Promise.resolve()
   let waiting = 0
   const receive = (job: () => Promise<void> | void) => {
@@ -93,7 +93,7 @@ export function startRoomRelay(engine: RoomRelayEngine): void {
       roomConnGone(null)
       return
     }
-    // (wieder) verbunden: offene Räume neu betreten und Anwesenheit erfragen
+    // (re)connected: rejoin open rooms and ask for presence
     if (m.type === 'hello') {
       byTag.clear()
       tagOf.clear()
@@ -105,7 +105,7 @@ export function startRoomRelay(engine: RoomRelayEngine): void {
       return
     }
     if (m.type === 'room.left' && typeof m.conn === 'string') {
-      // nach den noch wartenden Nachrichten dieser Verbindung, sonst taucht sie wieder auf
+      // after the still waiting messages of this connection, otherwise it shows up again
       const conn = m.conn
       receive(() => roomConnGone(conn))
       return

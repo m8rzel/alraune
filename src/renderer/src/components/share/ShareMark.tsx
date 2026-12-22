@@ -1,5 +1,5 @@
-// Dezentes Teilen-Symbol an Projektzeilen (Seitenleiste, Projektliste): Personen-Symbol in gedämpfter Farbe, Tooltip
-// „Geteilt mit …“ / „Geteilt von …“ / „Organisation …“. Alle Zeilen teilen sich EINEN Abruf von share.badges.
+// Subtle share icon on project rows (sidebar, project list): people icon in a muted color, tooltip
+// "Shared with …" / "Shared by …" / "Organization …". All rows share ONE fetch of share.badges.
 import { useEffect, useState } from 'react'
 import { Building2, Users } from 'lucide-react'
 import type { ShareBadge } from '@shared/api/share'
@@ -36,7 +36,7 @@ function load(): void {
     })
 }
 
-/** Teilen-Symbole aller Projekte; lädt beim ersten Nutzer und bei share.updated / sync.updated neu */
+/** Share icons of all projects; loads on the first user and reloads on share.updated / sync.updated */
 export function useShareBadges(): Badges {
   const [badges, setBadges] = useState<Badges>(current)
   useEffect(() => {

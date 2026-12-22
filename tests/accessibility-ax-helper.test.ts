@@ -1,5 +1,5 @@
-// Härtung des Swift-Helfers: je App-Start neu gebaut, 0700-Ordner, 0500-Binärdatei, SHA-256 im Speicher und daneben,
-// Prüfung vor jedem Start, bei Abweichung löschen und neu bauen. Der Compiler ist durch ein Shellskript ersetzt.
+// Hardening of the Swift helper: rebuilt per app start, 0700 folder, 0500 binary, SHA-256 in memory and next to it,
+// check before every start, on mismatch delete and rebuild. The compiler is replaced by a shell script.
 import { appendFileSync, chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { afterAll, describe, expect, it } from 'vitest'
 import { currentHelperForTests, runAx, setAxBackend, setHelperCompilerForTests } from '../src/main/accessibility/ax-backend'
@@ -12,8 +12,8 @@ const fakeCompiler = async (_src: string, out: string) => {
 
 afterAll(() => setHelperCompilerForTests(null))
 
-describe.runIf(process.platform === 'darwin')('Swift-Helfer (gehärtet)', () => {
-  it('baut beim ersten Gebrauch, setzt Rechte und Hash, baut danach nicht erneut', async () => {
+describe.runIf(process.platform === 'darwin')('Swift helper (hardened)', () => {
+  it('builds on first use, sets permissions and hash, does not build again afterwards', async () => {
     setAxBackend(null)
     setHelperCompilerForTests(fakeCompiler)
     expect(await runAx({ op: 'list' })).toMatchObject({ apps: [], build: 1 })
@@ -26,17 +26,17 @@ describe.runIf(process.platform === 'darwin')('Swift-Helfer (gehärtet)', () => 
     expect(builds).toBe(1)
   })
 
-  it('veränderte Binärdatei → löschen und neu bauen', async () => {
+  it('modified binary → delete and rebuild', async () => {
     const old = currentHelperForTests()!
     chmodSync(old.bin, 0o700)
     appendFileSync(old.bin, 'echo boese\n')
-    chmodSync(old.bin, 0o500) // Rechte stimmen wieder, nur der Inhalt nicht
+    chmodSync(old.bin, 0o500) // permissions are correct again, only the content is not
     expect(await runAx({ op: 'list' })).toMatchObject({ build: 2 })
     expect(existsSync(old.dir)).toBe(false)
     expect(currentHelperForTests()!.dir).not.toBe(old.dir)
   })
 
-  it('veränderte Hash-Datei oder Rechte → neu bauen', async () => {
+  it('modified hash file or permissions → rebuild', async () => {
     let h = currentHelperForTests()!
     chmodSync(`${h.bin}.sha256`, 0o600)
     writeFileSync(`${h.bin}.sha256`, 'abc')
@@ -46,9 +46,9 @@ describe.runIf(process.platform === 'darwin')('Swift-Helfer (gehärtet)', () => 
     expect(await runAx({ op: 'list' })).toMatchObject({ build: 4 })
   })
 
-  it('neuer App-Start (kein Hash im Speicher): vorhandenes Kompilat wird nicht übernommen', async () => {
+  it('new app start (no hash in memory): existing compiled binary is not reused', async () => {
     const old = currentHelperForTests()!
-    setHelperCompilerForTests(fakeCompiler) // setzt den Speicher zurück wie ein Neustart
+    setHelperCompilerForTests(fakeCompiler) // resets memory like a restart
     expect(await runAx({ op: 'list' })).toMatchObject({ build: 5 })
     expect(currentHelperForTests()!.bin).not.toBe(old.bin)
   })

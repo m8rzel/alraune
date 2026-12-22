@@ -1,5 +1,5 @@
-// Ablage .leitstand/artifacts/ am SSH-Ziel: auflisten (Größe, Zeit, SHA-1) und einzelne Dateien holen, nur lesend.
-// Gleiche Regeln wie lokal: nur echte Dateien direkt im Ordner, keine Symlinks (auch nicht als Ordner), max. 20 MB.
+// Storage .leitstand/artifacts/ on the SSH target: list (size, time, SHA-1) and fetch individual files, read only.
+// Same rules as locally: only real files directly in the folder, no symlinks (not even as a folder), max. 20 MB.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -9,9 +9,9 @@ import { t } from '@shared/i18n'
 import { adoptFromFile, listWorkdirArtifacts, adoptWorkdirArtifact, sshWorkdir, workdirOrigin, WORKDIR_ARTIFACTS_DIR } from './library'
 
 const MAX_REMOTE_BYTES = 20 * 1024 * 1024
-/** Die Leiste lädt bei jedem thread.updated neu – am SSH-Ziel höchstens alle 15 s fragen, laufende Abfragen teilen. */
+/** The bar reloads on every thread.updated – ask the SSH target at most every 15 s, share running queries. */
 const REMOTE_LIST_TTL_MS = 15_000
-// Cache gilt nur, solange sich der Thread-Status nicht ändert (Lauf fertig → sofort neu lesen); Fehlschläge werden nicht gemerkt.
+// The cache only applies as long as the thread status does not change (run finished → reread immediately); failures are not remembered.
 const remoteListCache = new Map<string, { at: number; status: string; files: Promise<{ name: string; size: number; mtime: number; sha1: string }[]> }>()
 
 function remoteList(threadId: string, status: string, host: string, dir: string): Promise<{ name: string; size: number; mtime: number; sha1: string }[]> {
@@ -27,7 +27,7 @@ function remoteList(threadId: string, status: string, host: string, dir: string)
 }
 const SAFE_NAME = /^[^/\0]+$/
 
-/** Skript: listet Dateien als „größe<TAB>mtime<TAB>sha1<TAB>name“; nichts, wenn Ordner fehlt oder ein Symlink ist. */
+/** Script: lists files as "size<TAB>mtime<TAB>sha1<TAB>name"; nothing if the folder is missing or is a symlink. */
 export function remoteListScript(dir: string): string {
   return [
     `w=${shq(dir)}; d="$w/.leitstand/artifacts"`,
@@ -53,7 +53,7 @@ export function parseRemoteList(out: string): { name: string; size: number; mtim
     .map(([size, mtime, sha1, name]) => ({ name, size: Number(size), mtime: Number(mtime) || 0, sha1 }))
 }
 
-/** Liste für jeden Ort: lokal/Docker direkt, SSH per Skript am Ziel. */
+/** List for every place: local/Docker directly, SSH via a script on the target. */
 export async function listWorkdirArtifactsAny(threadId: string): Promise<WorkdirArtifactFile[]> {
   let ssh: ReturnType<typeof sshWorkdir>
   try {
@@ -77,7 +77,7 @@ export async function listWorkdirArtifactsAny(threadId: string): Promise<Workdir
     .sort((x, y) => y.modifiedAt.localeCompare(x.modifiedAt))
 }
 
-/** Übernahme für jeden Ort; am SSH-Ziel wird die Datei per base64 geholt (nur echte Datei, kein Symlink). */
+/** Takeover for every place; on the SSH target the file is fetched via base64 (only a real file, no symlink). */
 export async function adoptWorkdirArtifactAny(threadId: string, relPath: string): Promise<HubArtifact> {
   const ssh = sshWorkdir(threadId)
   if (!ssh) return adoptWorkdirArtifact(threadId, relPath)

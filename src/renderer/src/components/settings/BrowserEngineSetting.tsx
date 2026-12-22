@@ -1,7 +1,7 @@
-// Einstellungen › Rechte › Browser für Tests: welcher Browser die Browser-Werkzeuge der Agenten bedient.
-// Eingebaut (Standard), eigenes Test-Chrome mit Alraune-Profil (Chrome for Testing, getrennt vom Chrome des Nutzers)
-// oder das laufende Chrome des Nutzers. Projekte mit
-// „Netzwerk: ablehnen“ nutzen immer den eingebauten Browser (src/main/browser/router.ts).
+// Settings › Permissions › Browser for tests: which browser operates the agents' browser tools.
+// Built in (default), a separate test Chrome with an Alraune profile (Chrome for Testing, separate from the user's Chrome)
+// or the user's running Chrome. Projects with
+// "Network: deny" always use the built-in browser (src/main/browser/router.ts).
 import { useEffect, useState } from 'react'
 import { PRODUCT_NAME } from '@shared/brand'
 import { CHROME_INSPECT_URL as INSPECT_URL, TEST_CHROME_IDLE_CHOICES, type BrowserEngine, type TestChromeStatus } from '@shared/browser-engine'
@@ -37,7 +37,7 @@ export function BrowserEngineSetting() {
   const testChrome: TestChromeStatus = s.data?.testChrome ?? { state: 'missing' }
   const idleMinutes = s.data?.testChromeIdleMinutes ?? 10
   const isUnavailable = (id: BrowserEngine) => (id === 'chrome-user' && !chromeInstalled) || (id === 'chrome-profile' && testChrome.state === 'unsupported')
-  // Fortschritt abfragen: jede Sekunde beim Laden, sonst alle 5 s (ein Werkzeug kann den Download jederzeit starten)
+  // Poll progress: every second while downloading, otherwise every 5 s (a tool can start the download at any time)
   const reload = s.reload
   const polling = current === 'chrome-profile' && testChrome.state !== 'ready' && testChrome.state !== 'unsupported'
   useEffect(() => {

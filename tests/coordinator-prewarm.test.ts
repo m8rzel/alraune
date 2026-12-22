@@ -1,5 +1,5 @@
-// Koordinator vorwärmen: der vorab gestartete Prozess bekommt genau die Lauf-Eingabe des nächsten Zugs (bis auf die
-// Nachricht) – sonst verwirft der Adapter ihn und startet neu. Dazu die Claude-Argumente für den vorgewärmten Lauf.
+// Prewarming the coordinator: the process started in advance gets exactly the run input of the next turn (except for the
+// message) – otherwise the adapter discards it and starts anew. Plus the Claude arguments for the prewarmed run.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -45,8 +45,8 @@ const waitIdle = async (projectId: string) => {
 }
 const withoutPrompt = ({ prompt: _p, ...rest }: HarnessRunInput) => rest
 
-describe('Koordinator vorwärmen', () => {
-  it('wärmt nach dem Zug mit der Eingabe vor, die der nächste Zug verwendet', async () => {
+describe('Prewarming the coordinator', () => {
+  it('prewarms after the turn with the input that the next turn uses', async () => {
     initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-kowarm-')), deviceName: 'Test' })
     setAdapterForTests('claude-code', fake)
     setMcpEndpointResolver((s) => ({ url: `http://127.0.0.1:1/mcp?project=${s.projectId}&role=${s.role}`, token: 't' }))
@@ -54,7 +54,7 @@ describe('Koordinator vorwärmen', () => {
 
     sendChat(p.id, 'Erste Frage')
     await waitIdle(p.id)
-    // Nach dem Zug: vorgewärmt, und zwar mit der Sitzung des Zugs
+    // after the turn: prewarmed, namely with the session of the turn
     expect(warmed).toHaveLength(1)
     expect(warmed[0]).toMatchObject({ threadId: `coordinator:${p.id}`, role: 'coordinator', resumeSessionId: 'sess-w', prompt: '' })
 
@@ -65,7 +65,7 @@ describe('Koordinator vorwärmen', () => {
     expect(withoutPrompt(started[1])).toEqual(withoutPrompt(warmed[0]))
   })
 
-  it('wärmt nicht vor, solange ein Zug läuft', async () => {
+  it('does not prewarm while a turn is running', async () => {
     const p = getRepo().createProject({ name: 'Demo 2', path: mkdtempSync(join(tmpdir(), 'leitstand-kowarm-p-')) })
     const before = warmed.length
     sendChat(p.id, 'Frage')
@@ -75,7 +75,7 @@ describe('Koordinator vorwärmen', () => {
     expect(warmed.length).toBe(before + 1)
   })
 
-  it('wärmt nicht vor, wenn die Harness kein Vorwärmen kann', async () => {
+  it('does not prewarm if the harness cannot prewarm', async () => {
     const p = getRepo().createProject({ name: 'Demo 3', path: mkdtempSync(join(tmpdir(), 'leitstand-kowarm-p-')) })
     setAdapterForTests('claude-code', { ...fake, prewarm: undefined })
     const before = warmed.length
@@ -84,12 +84,12 @@ describe('Koordinator vorwärmen', () => {
     setAdapterForTests('claude-code', fake)
   })
 
-  it('Claude-Argumente: vorgewärmt kommt die Nachricht als stream-json über stdin', () => {
+  it('Claude arguments: when prewarmed the message comes as stream-json via stdin', () => {
     const base = { threadId: 'coordinator:p', projectId: 'p', role: 'coordinator', location: { kind: 'local', cwd: '/tmp' }, prompt: '', systemContext: '', model: null, effort: null, resumeSessionId: null, mcp: null, extraMcp: [] } as unknown as HarnessRunInput
     const warm = buildClaudeCoordinatorArgs(base, undefined, true)
     expect(warm).toEqual(expect.arrayContaining(['--input-format', 'stream-json']))
     expect(buildClaudeCoordinatorArgs(base)).not.toContain('--input-format')
-    // Vorgewärmt bleibt der Koordinator nur lesend: dieselben Werkzeug- und Rechte-Argumente wie kalt
+    // prewarmed, the coordinator stays read-only: the same tool and permission arguments as cold
     const cold = buildClaudeCoordinatorArgs(base)
     const i = warm.indexOf('--input-format')
     expect([...warm.slice(0, i), ...warm.slice(i + 2)]).toEqual(cold)

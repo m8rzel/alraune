@@ -1,5 +1,5 @@
-// Threads über alle Macs und Projekte, für Seitenleiste und die Seite „Alle Threads“: ein Ladevorgang je Mac,
-// dazu die angepinnten Projekte. Inbox-Chats heißen „Ohne Projekt“.
+// Threads across all Macs and projects, for the sidebar and the "All threads" page: one load per Mac,
+// plus the pinned projects. Inbox chats are called "No project".
 import { Pressable, View } from 'react-native'
 import { Pin } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, type Thread } from '@/api/contract'
@@ -24,13 +24,13 @@ interface MacThreads {
   pinned: PinnedProject[]
 }
 
-/** Alle Threads (neueste zuerst) und angepinnte Projekte; gesperrte Projekte kommen von dem Mac, auf dem sie laufen. */
+/** All threads (newest first) and pinned projects; locked projects come from the Mac they run on. */
 export function useAllThreads(key: string) {
   const r = useMacsData<MacThreads>(
     key,
     async (tp, conn) => {
       const ps = (await tp.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
-      // Chats ohne Projekt stehen nicht in projects.list, gehören aber in die Liste (ältere Macs kennen sie nicht)
+      // Chats without a project are not in projects.list, but belong in the list (older Macs do not know them)
       const sources = ps.some((p) => p.id === INBOX_PROJECT_ID) ? ps : [...ps, { id: INBOX_PROJECT_ID, name: t(INBOX_LABEL) }]
       const lists = await Promise.all(
         sources.map(async (p) =>
@@ -48,7 +48,7 @@ export function useAllThreads(key: string) {
     (e) => e.type === 'thread.updated' || e.type === 'projects.changed' || e.type === 'project.updated'
   )
   const threads = r.results.flatMap((x) => x.data?.threads ?? []).sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt))
-  // Ein Projekt, das auf mehreren Macs frei liegt, nur einmal (wie mergeProjects)
+  // A project that is free on several Macs only once (like mergeProjects)
   const seen = new Set<string>()
   const pinned = r.results
     .flatMap((x) => x.data?.pinned ?? [])

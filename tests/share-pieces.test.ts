@@ -1,5 +1,5 @@
-// Einzeln geteilte Stücke (sync/pieces.ts): Hülle je Stück, Feld piece im verschlüsselten Projekt-Datensatz, Anzeige an
-// der alten Stelle. Erst ohne Netz, dann zwei Personen gegen den echten Server (ohne gebauten Server übersprungen).
+// Individually shared pieces (sync/pieces.ts): hull per piece, field piece in the encrypted project record, display at
+// the old location. First without network, then two people against the real server (skipped without a built server).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -27,7 +27,7 @@ function addDoc(repo: Repo, projectId: string, title: string, content: string): 
   return id
 }
 
-/** Verschieben ohne Hub-Kontext: nur die Zeilen (die echten Wege prüfen hub-/move-thread-Tests) */
+/** Moving without hub context: only the rows (the real paths are tested by the hub/move-thread tests) */
 function deps(d: Device, scope: PieceDeps['scope'] = async () => 'local', synced: PieceDeps['synced'] = () => false): PieceDeps {
   const sql = (table: string) => (id: string, pid: string) => void d.repo.db.prepare(`UPDATE ${table} SET project_id = ? WHERE id = ?`).run(pid, id)
   return {
@@ -47,8 +47,8 @@ function deps(d: Device, scope: PieceDeps['scope'] = async () => 'local', synced
   }
 }
 
-describe('Einzelne Stücke (ohne Netz)', () => {
-  test('Hülle trägt das Stück, steht in keiner Liste, Datensatz nimmt piece mit, Empfänger zeigt es unter „Ohne Projekt“', async () => {
+describe('individual pieces (without network)', () => {
+  test('hull carries the piece, is in no list, record takes piece along, recipient shows it under "Ohne Projekt"', async () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const b = makeDevice(root, 'b')
@@ -57,19 +57,19 @@ describe('Einzelne Stücke (ohne Netz)', () => {
     const { projectId: hull } = await pieceStart(deps(a), 'doc', doc)
     expect(isHull(a.repo, hull)).toBe(true)
     expect(hullIds(a.repo).has(hull)).toBe(true)
-    // ein zweiter Aufruf liefert dieselbe Hülle
+    // a second call returns the same hull
     expect((await pieceStart(deps(a), 'doc', doc)).projectId).toBe(hull)
     expect(listPieces(a.repo)).toMatchObject([{ projectId: hull, kind: 'doc', itemId: doc, shownIn: INBOX_PROJECT_ID, title: 'Angebot' }])
-    // keine Standard-Docs (Zielbild/Memory) in der Hülle
+    // no default docs (goal/memory) in the hull
     expect(a.repo.db.prepare('SELECT COUNT(*) n FROM memory_docs WHERE project_id = ?').get(hull)).toEqual({ n: 0 })
 
     const recs = collectProject(a.repo, hull)
     const proj = recs.find((r) => r.t === 'project')!
     expect(proj.t === 'project' && proj.v.piece).toEqual({ kind: 'doc', id: doc, origin: INBOX_PROJECT_ID })
-    // Prüfsumme der hiesigen Fassung = gesendete (sonst schickten sich Geräte die Hülle endlos zurück)
+    // Checksum of the local version = the sent one (otherwise devices would endlessly send the hull back to each other)
     expect(localHash(a.repo, proj)).toBe(recordHash(proj))
 
-    // Empfänger: Hülle angelegt, piece übernommen; das Stück kommt per Yjs (hier von Hand), dann erscheint es
+    // Recipient: hull created, piece taken over; the piece comes via Yjs (by hand here), then it appears
     applyRecord(b.repo, b.dataDir, proj)
     expect(isHull(b.repo, hull)).toBe(true)
     expect(listPieces(b.repo)).toEqual([])
@@ -77,17 +77,17 @@ describe('Einzelne Stücke (ohne Netz)', () => {
     expect(listPieces(b.repo)).toMatchObject([{ projectId: hull, kind: 'doc', itemId: doc, shownIn: INBOX_PROJECT_ID }])
     expect(localHash(b.repo, proj)).toBe(recordHash(proj))
 
-    // Ungeteilt geschlossen: Stück zurück, Hülle weg
+    // Closed unshared: piece back, hull gone
     expect(pieceRelease(deps(a), hull)).toBe(true)
     expect(a.repo.db.prepare('SELECT project_id FROM hub_docs WHERE id = ?').get(doc)).toEqual({ project_id: INBOX_PROJECT_ID })
     expect(a.repo.getProject(hull)).toBeNull()
-    // Mit Sync-Objekt bleibt die Hülle
+    // With a sync object the hull stays
     const again = (await pieceStart(deps(a), 'doc', doc)).projectId
     expect(pieceRelease(deps(a, undefined, () => true), again)).toBe(false)
     expect(isHull(a.repo, again)).toBe(true)
   })
 
-  test('kein nachträgliches Verstecken: piece gilt nur beim Anlegen und nur in fester Form', () => {
+  test('no hiding afterwards: piece only applies on creation and only in a fixed form', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const b = makeDevice(root, 'b')
@@ -96,10 +96,10 @@ describe('Einzelne Stücke (ohne Netz)', () => {
     const proj = collectProject(a.repo, p.id).find((r) => r.t === 'project')!
     if (proj.t !== 'project') throw new Error()
     applyRecord(b.repo, b.dataDir, proj)
-    // spätere Fassung mit piece macht das Projekt nicht zur Hülle
+    // a later version with piece does not turn the project into a hull
     applyRecord(b.repo, b.dataDir, { t: 'project', v: { ...proj.v, name: 'Gemeinsam 2', piece: { kind: 'doc', id: doc, origin: INBOX_PROJECT_ID } } })
     expect(isHull(b.repo, p.id)).toBe(false)
-    // Unsinnige Formen werden beim Anlegen verworfen
+    // Nonsensical forms are discarded on creation
     for (const piece of [{ kind: 'project', id: 'x', origin: INBOX_PROJECT_ID }, { kind: 'doc', id: '../x', origin: INBOX_PROJECT_ID }, { kind: 'thread', id: 'thr_1', origin: 'prj_anders' }]) {
       const id = 'prj_' + Math.random().toString(36).slice(2, 10)
       applyRecord(b.repo, b.dataDir, { t: 'project', v: { ...proj.v, id, piece } as never })
@@ -107,29 +107,29 @@ describe('Einzelne Stücke (ohne Netz)', () => {
     }
   })
 
-  test('Herkunft gilt nur aus dem eigenen Bereich: fremde Stücke stehen nie in einem meiner Projekte', () => {
+  test('origin only applies from the own space: foreign pieces never appear in one of my projects', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const b = makeDevice(root, 'b')
-    // Ein Projekt, das beide haben (z. B. gemeinsam geteilt)
+    // A project that both have (e.g. shared jointly)
     const shared = a.repo.createProject({ name: 'Gemeinsam', path: join(root, 'g') })
     const sharedRec = collectProject(a.repo, shared.id).find((r) => r.t === 'project')!
     applyRecord(b.repo, b.dataDir, sharedRec)
     const piece = (id: string, item: string) => ({ ...sharedRec.v, id, name: 'Stück', piece: { kind: 'doc', id: item, origin: shared.id } }) as never
     const put = (hull: string, item: string) =>
       b.repo.db.prepare('INSERT INTO hub_docs (id, project_id, title, content, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(item, hull, 'Stück', 'x', now(), now())
-    // fremd geteilt: unter „Ohne Projekt“, Prüfsumme trotzdem gleich (Herkunft bleibt wörtlich stehen)
+    // shared by someone else: under "Ohne Projekt", checksum still equal (origin stays verbatim)
     applyRecord(b.repo, b.dataDir, { t: 'project', v: piece('prj_fremd1', 'dfremd1') })
     put('prj_fremd1', 'dfremd1')
     expect(listPieces(b.repo)).toMatchObject([{ projectId: 'prj_fremd1', shownIn: INBOX_PROJECT_ID }])
     expect(localHash(b.repo, { t: 'project', v: piece('prj_fremd1', 'dfremd1') })).toBe(recordHash({ t: 'project', v: piece('prj_fremd1', 'dfremd1') }))
-    // aus dem eigenen Bereich (eigenes anderes Gerät): an der alten Stelle
+    // from the own space (own other device): at the old location
     applyRecord(b.repo, b.dataDir, { t: 'project', v: piece('prj_eigen1', 'deigen1') }, { ownSpace: true })
     put('prj_eigen1', 'deigen1')
     expect(listPieces(b.repo).find((x) => x.projectId === 'prj_eigen1')?.shownIn).toBe(shared.id)
   })
 
-  test('„Nur dieses Stück“ aus einem Projekt: nur solange das Projekt nicht geteilt ist; Chats nur ohne Projekt', async () => {
+  test('"Only this piece" from a project: only as long as the project is not shared; chats only without project', async () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const p = a.repo.createProject({ name: 'Kunde', path: join(root, 'k') })
@@ -141,19 +141,19 @@ describe('Einzelne Stücke (ohne Netz)', () => {
     await expect(pieceStart(shared, 'doc', doc)).rejects.toThrow(/schon geteilt/)
     const t = a.repo.createThread({ projectId: p.id, title: 'Faden', harness: 'claude-code' })
     expect((await pieceOption(deps(a), 'thread', t.id)).reason).toMatch(/ganzen Projekt/)
-    // Lokales Projekt: geht, angezeigt wird es weiter im Projekt
+    // Local project: works, it is still displayed in the project
     const { projectId: hull } = await pieceStart(deps(a), 'doc', doc)
     expect(listPieces(a.repo)[0]).toMatchObject({ projectId: hull, shownIn: p.id })
-    // Geleerte Hülle (Stück woandershin verschoben) bleibt versteckt und zeigt nichts
+    // Emptied hull (piece moved elsewhere) stays hidden and shows nothing
     a.repo.db.prepare('UPDATE hub_docs SET project_id = ? WHERE id = ?').run(p.id, doc)
     expect(isHull(a.repo, hull)).toBe(true)
     expect(activeHulls(a.repo)).toEqual([])
-    // und nimmt nichts mit, was nicht drin ist
+    // and takes nothing along that is not in it
     expect(createHull(a.repo, a.dataDir, 'doc' as PieceKind, doc, p.id, 'x')).toMatch(/^prj_/)
   })
 })
 
-// ---------------------------------------------------------------- mit Server
+// ---------------------------------------------------------------- with server
 
 const SERVER = join(__dirname, '..', 'server', 'dist', 'server.js')
 const PORT = 49000 + Math.floor(Math.random() * 1000)
@@ -161,7 +161,7 @@ const URL_ = `http://127.0.0.1:${PORT}`
 const ALICE = 'alice@example.invalid'
 const BOB = 'bob@example.invalid'
 
-describe.skipIf(!existsSync(SERVER))('Einzelne Stücke teilen (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('sharing individual pieces (real server)', () => {
   let proc: ChildProcess | null = null
   let log = ''
   const root = tempRoot()
@@ -208,7 +208,7 @@ describe.skipIf(!existsSync(SERVER))('Einzelne Stücke teilen (echter Server)', 
     return { d, e, share }
   }
 
-  it('Doc und Chat ohne Projekt direkt mit einer Person teilen; sie sieht nur das Stück, Entfernen mit Schlüsselwechsel', async () => {
+  it('share doc and chat without project directly with a person; they only see the piece, remove with key rotation', async () => {
     const a = await person(makeDevice(root, 'alice'), ALICE)
     const b = await person(makeDevice(root, 'bob'), BOB)
     const settle = async () => {
@@ -231,9 +231,9 @@ describe.skipIf(!existsSync(SERVER))('Einzelne Stücke teilen (echter Server)', 
     expect(docHull).not.toBe(chatHull)
     await a.share.add(docHull, BOB, 'editor')
     await a.share.add(chatHull, BOB, 'viewer')
-    // geteilt: wird beim Schließen nicht mehr aufgelöst
+    // shared: is no longer dissolved on close
     expect(pieceRelease(dA, docHull)).toBe(false)
-    // geteilt = nie mehr still aufräumen, auch wenn das Sync-Objekt später fehlt
+    // shared = never silently cleaned up again, even if the sync object is missing later
     expect(a.d.repo.db.prepare('SELECT local FROM share_pieces WHERE project_id = ?').get(docHull)).toEqual({ local: 0 })
     await settle()
 
@@ -243,18 +243,18 @@ describe.skipIf(!existsSync(SERVER))('Einzelne Stücke teilen (echter Server)', 
     expect(pieces.map((x) => [x.kind, x.itemId, x.shownIn]).sort()).toEqual([['doc', doc, INBOX_PROJECT_ID], ['thread', t.id, INBOX_PROJECT_ID]].sort())
     expect((b.d.repo.db.prepare('SELECT content FROM hub_docs WHERE id = ?').get(doc) as { content: string }).content).toContain('4711')
     expect(b.d.repo.db.prepare("SELECT content FROM messages WHERE thread_id = ? AND role = 'user'").get(t.id)).toEqual({ content: 'Hallo aus dem Chat' })
-    // nur das Stück: das andere Doc ohne Projekt kommt nicht mit
+    // only the piece: the other doc without project does not come along
     expect(b.d.repo.db.prepare('SELECT 1 FROM hub_docs WHERE id = ?').get(other)).toBeUndefined()
-    // Hüllen stehen in keiner Projektliste
+    // Hulls are in no project list
     expect(hullIds(b.d.repo)).toEqual(new Set([docHull, chatHull]))
 
-    // Bob bearbeitet das Doc (Rolle Bearbeiten) → kommt bei Alice an
+    // Bob edits the doc (role edit) → arrives at Alice
     b.d.repo.db.prepare('UPDATE hub_docs SET content = ?, version = 2, updated_at = ? WHERE id = ?').run('# Angebot\n\nGeheimer Preis 4711\n\nBob war hier\n', now(), doc)
     b.e.touched(docHull)
     await settle()
     expect((a.d.repo.db.prepare('SELECT content FROM hub_docs WHERE id = ?').get(doc) as { content: string }).content).toContain('Bob war hier')
 
-    // Entfernen mit Schlüsselwechsel wie bei Projekten
+    // Remove with key rotation as with projects
     const bob = (await a.share.get(docHull)).members.find((m) => m.email === BOB)!
     const after = await a.share.remove(docHull, bob.account)
     expect(after.members.map((m) => m.email)).toEqual([ALICE])

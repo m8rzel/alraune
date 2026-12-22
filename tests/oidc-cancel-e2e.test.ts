@@ -1,6 +1,6 @@
-// „Mit Firmenkonto anmelden“ → „Abbrechen“ in der App beendet den Vorgang auch auf dem Server (POST /v1/auth/oidc/cancel):
-// Der schon geöffnete Startlink führt danach ins Leere. Echter Server (server/dist/server.js, SQLite im Wegwerf-Ordner)
-// mit einem Mini-Anbieter, der nur die Discovery beantwortet. Ohne gebauten Server wird übersprungen.
+// "Sign in with company account" → "Cancel" in the app also ends the process on the server (POST /v1/auth/oidc/cancel):
+// The already opened start link then leads nowhere. Real server (server/dist/server.js, SQLite in a throwaway folder)
+// with a mini provider that only answers discovery. Skipped without a built server.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -21,7 +21,7 @@ let log = ''
 const root = tempRoot()
 const engines: SyncEngine[] = []
 
-describe.skipIf(!existsSync(SERVER))('Firmenkonto-Anmeldung abbrechen (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('Cancelling the company account sign-in (real server)', () => {
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
     idp = createServer((req, res) => {
@@ -81,7 +81,7 @@ describe.skipIf(!existsSync(SERVER))('Firmenkonto-Anmeldung abbrechen (echter Se
     return { e, opened }
   }
 
-  it('Gegenprobe: ohne Abbrechen führt der Startlink zum Anbieter', async () => {
+  it('counter-check: without cancelling the start link leads to the provider', async () => {
     const { e, opened } = await engine('ohne')
     const { url } = await e.oidcStart()
     expect(opened).toEqual([url])
@@ -90,7 +90,7 @@ describe.skipIf(!existsSync(SERVER))('Firmenkonto-Anmeldung abbrechen (echter Se
     expect(r.headers.get('location')).toMatch(/\/authorize\?/)
   })
 
-  it('Abbrechen in der App: Startlink im Browser ist danach ungültig, Abholen ebenso', async () => {
+  it('cancel in the app: the start link in the browser is invalid afterwards, and so is collecting', async () => {
     const { e, opened } = await engine('mit')
     const { url } = await e.oidcStart()
     expect(opened).toEqual([url])
@@ -99,14 +99,14 @@ describe.skipIf(!existsSync(SERVER))('Firmenkonto-Anmeldung abbrechen (echter Se
     expect(r.status).toBe(400)
     expect(await r.text()).toMatch(/expired or is unknown/)
     await expect(e.oidcPoll()).rejects.toThrow(/Keine Anmeldung/)
-    // zweimal abbrechen schadet nicht
+    // cancelling twice does no harm
     await e.oidcCancel()
   })
 
-  it('Server nicht erreichbar: Abbrechen klappt lokal trotzdem', async () => {
+  it('server unreachable: cancelling still works locally', async () => {
     const { e } = await engine('weg')
     await e.oidcStart()
-    // letzter Test: Server beenden
+    // last test: stop the server
     const gone = new Promise((r) => proc!.once('exit', r))
     proc!.kill()
     await gone

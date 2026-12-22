@@ -1,6 +1,6 @@
-// Kommentar-Pins auf einfachen HTML-Artefakten (keine Designs): das Protokoll setzt dieses Skript bei ?ls-pins=1 ein.
-// Die Seite bleibt bedienbar; nur im Kommentar-Modus fängt ein Klick die Stelle ab. Es spricht wie der Board-Editor nur
-// per postMessage mit der Oberfläche (die jede Nachricht prüft) und ändert nichts an der Seite selbst.
+// Comment pins on simple HTML artifacts (not designs): the protocol inserts this script at ?ls-pins=1.
+// The page stays usable; only in comment mode does a click capture the spot. Like the board editor it only talks
+// to the UI via postMessage (which checks every message) and changes nothing on the page itself.
 import { EDITOR_MARK, PIN_JS } from './design-editor'
 
 const SCRIPT = String.raw`(function () {
@@ -42,7 +42,7 @@ ${PIN_JS}
   else start()
 })()`
 
-/** Setzt das Pin-Skript in eine HTML-Seite (vor </body>, sonst ans Ende). */
+/** Inserts the pin script into an HTML page (before </body>, otherwise at the end). */
 export function withPagePins(html: string): string {
   const tag = `<script ${EDITOR_MARK}>${SCRIPT}</script>`
   const i = html.toLowerCase().lastIndexOf('</body>')

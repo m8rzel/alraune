@@ -1,4 +1,4 @@
-// Auswahl an Projektsymbolen (lucide). Die Wahl wird lokal je Projekt gespeichert (prefs „projectSymbols“).
+// Selection of project icons (lucide). The choice is stored locally per project (prefs "projectSymbols").
 import { Bot, BookOpen, Briefcase, Code2, Database, FlaskConical, Folder, Globe, Heart, Layers, Leaf, Music, PenTool, Rocket, Sparkles, Star, Terminal, Wrench, type LucideIcon } from 'lucide-react'
 
 export const PROJECT_SYMBOLS: Record<string, LucideIcon> = {

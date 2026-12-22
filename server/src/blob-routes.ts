@@ -1,8 +1,8 @@
-// Große Dateien (verschlüsselte Anhänge) in Teilen: Verwaltung in der Datenbank, Inhalt im Blob-Speicher (Ordner oder S3).
-// Vertrag: packages/protocol/src/wire.ts (Abschnitt „Große Dateien“). Der Server sieht nur Chiffrat in Teilen; Schlüssel,
-// Dateiname und Prüfsumme stehen verschlossen in der Nachricht, die auf den Blob verweist.
-// Rechte wie bei den Objekt-Routen: Lesen darf jedes Mitglied des Bereichs, dem das Objekt gehört; Anlegen darf, wer dort
-// schreiben darf (owner/admin/editor); Teile hochladen und abschließen nur das Konto, das den Blob angelegt hat.
+// Large files (encrypted attachments) in parts: management in the database, content in blob storage (folder or S3).
+// Contract: packages/protocol/src/wire.ts (section "Large files"). The server only sees ciphertext in parts; key,
+// file name and checksum are sealed in the message that refers to the blob.
+// Permissions as with the object routes: every member of the space that owns the object may read; whoever may write
+// there (owner/admin/editor) may create; only the account that created the blob may upload parts and complete.
 import type { FastifyInstance } from 'fastify'
 import { BLOB_PART_OVERHEAD, type BlobWire, type SpaceRole } from '@alraune/protocol'
 import type { BlobStore } from './blob'
@@ -11,16 +11,16 @@ import type { BlobRow } from './store/types'
 
 const WRITE_ROLES: SpaceRole[] = ['owner', 'admin', 'editor']
 const MANAGE_ROLES: SpaceRole[] = ['owner', 'admin']
-/** Blob-Kennung: vom Client zufällig gewählt, mindestens 16 Zeichen (nicht erratbar, keine Kollisionen) */
+/** Blob identifier: chosen randomly by the client, at least 16 characters (not guessable, no collisions) */
 const BLOB_ID = /^[A-Za-z0-9_-]{16,64}$/
 const MAX_PARTS = 10_000
-/** nicht abgeschlossene Uploads gelten nach so langer Zeit als aufgegeben und werden entfernt */
+/** incomplete uploads are considered abandoned after this long and are removed */
 export const BLOB_STALE_MS = 24 * 60 * 60_000
-/** hochgeladene Teile je Konto und 10 Minuten (die App schickt 4 MB je Teil: rund 12 GB – bremst nur Missbrauch;
- *  gilt mit RATE_LIMITS auch im Selbstbetrieb, siehe docs/SHARING.md „Grenzen“) */
+/** uploaded parts per account and 10 minutes (the app sends 4 MB per part: around 12 GB – only slows down abuse;
+ *  also applies in self-hosting with RATE_LIMITS, see docs/SHARING.md "Limits") */
 export const BLOB_PART_MAX = 3000
 
-/** Schlüssel im Blob-Speicher: Kennung und Teilnummer (die Nummer hinter dem letzten „_“ macht ihn eindeutig) */
+/** Key in blob storage: identifier and part number (the number after the last "_" makes it unique) */
 export const partKey = (blobId: string, idx: number): string => `${blobId}_${idx}`
 
 function blobId(v: unknown): string {
@@ -29,15 +29,15 @@ function blobId(v: unknown): string {
 }
 
 export interface BlobRoutes {
-  /** verwaiste, nie abgeschlossene Uploads entfernen (aus dem Aufräum-Takt des Servers) */
+  /** remove orphaned, never completed uploads (from the server's cleanup cycle) */
   sweep(): Promise<void>
 }
 
 export interface BlobDeps {
   blobs: BlobStore
-  /** Speichergrenze für einen Bereich (wie beim Anhängen ans Log): bytes 0 = unbegrenzt, error = Meldung der Stufe */
+  /** Storage limit for a space (as when appending to the log): bytes 0 = unlimited, error = message of the tier */
   storageQuota(spaceId: string): Promise<{ bytes: number; error: Error | null }>
-  /** größte Datei (Klartext) je Stufe der Besitzer des Bereichs (null = keine Stufen-Grenze); error = Meldung der Stufe */
+  /** largest file (plaintext) per tier of the owners of the space (null = no tier limit); error = message of the tier */
   fileMax?(spaceId: string): Promise<{ bytes: number | null; error: Error | null }>
 }
 
@@ -46,7 +46,7 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
   const { blobs, storageQuota } = deps
   const partMax = config.blobPartMaxBytes
 
-  // Rohbytes für Teile; Grenze je Route (bodyLimit unten), nicht die allgemeine JSON-Grenze
+  // raw bytes for parts; limit per route (bodyLimit below), not the general JSON limit
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: partMax }, (_req, body, done) => done(null, body))
 
   const wire = async (b: BlobRow): Promise<BlobWire> => ({
@@ -59,7 +59,7 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
     createdAt: isoReq(b.created_at),
   })
 
-  /** Blob samt Objekt und wirksamer Mitgliedschaft; Nicht-Mitglieder bekommen 404 (erfahren nicht, ob es ihn gibt) */
+  /** Blob including object and effective membership; non-members get 404 (do not learn whether it exists) */
   async function blobFor(raw: string, accountId: string) {
     const b = await store.getBlob(blobId(raw))
     if (!b) throw notFound('File not found')
@@ -90,12 +90,12 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
     const parts = b.parts
     if (!Number.isSafeInteger(size) || (size as number) < 1) throw invalid('"size" must be a positive integer')
     if (!Number.isSafeInteger(parts) || (parts as number) < 1 || (parts as number) > MAX_PARTS) throw invalid(`"parts" must be between 1 and ${MAX_PARTS}`)
-    // Grenze des Betreibers (BLOB_MAX_BYTES, Standard: keine)
+    // operator's limit (BLOB_MAX_BYTES, default: none)
     if (config.blobMaxBytes !== null && (size as number) > config.blobMaxBytes)
       throw new HttpError(413, 'limit', `File is too large (at most ${Math.floor(config.blobMaxBytes / 1024 / 1024)} MB)`)
-    // Grenze der Stufe (gehostet): kleinste Grenze unter den Besitzern des Bereichs, wie beim Speicher. Die Stufe nennt die
-    // Größe der Datei selbst – verglichen wird daher der Klartext (Chiffrat ohne Nonce und Prüfwert je Teil), sonst fiele
-    // eine Datei von genau 100 MB bei „bis 100 MB“ durch
+    // tier limit (hosted): smallest limit among the owners of the space, as with storage. The tier states the
+    // size of the file itself – so the plaintext is compared (ciphertext without nonce and check value per part), otherwise
+    // a file of exactly 100 MB would fail at "up to 100 MB"
     const tierMax = deps.fileMax ? await deps.fileMax(o.space_id) : { bytes: null, error: null }
     const plain = (size as number) - (parts as number) * BLOB_PART_OVERHEAD
     if (tierMax.bytes !== null && plain > tierMax.bytes) throw tierMax.error ?? new HttpError(413, 'limit', 'File is too large for this plan')
@@ -117,7 +117,7 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
       rate(`blob-part:${c.accountId}`, BLOB_PART_MAX, 10 * 60_000)
       const { b, m } = await blobFor(req.params.id, c.accountId)
       if (!WRITE_ROLES.includes(m.role)) throw forbidden('Read-only access in this space')
-      // Teile schreibt nur, wer den Blob angelegt hat: niemand sonst kann einen laufenden Upload verändern
+      // only whoever created the blob writes parts: nobody else can modify an upload in progress
       if (b.account_id !== c.accountId) throw forbidden('Only the uploading account can send parts')
       if (Number(b.complete)) throw conflict('The file is already complete')
       const n = partIdx(req.params.n, Number(b.parts))
@@ -125,7 +125,7 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
       if (!Buffer.isBuffer(body)) throw invalid('Rohbytes erwartet (Content-Type: application/octet-stream)')
       if (body.length === 0) throw invalid('Empty part')
       if (body.length > partMax) throw new HttpError(413, 'limit', 'Part is too large')
-      // Vorprüfung ohne Speicherzugriff; maßgeblich ist putBlobPart nach dem Schreiben
+      // pre-check without storage access; putBlobPart after writing is authoritative
       if (Number(b.stored) + body.length > Number(b.size) + partMax) throw new HttpError(413, 'limit', 'More data than announced')
       await blobs.put(partKey(b.id, n), new Uint8Array(body.buffer, body.byteOffset, body.length))
       const r = await store.putBlobPart(b.id, n, body.length)
@@ -178,7 +178,7 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
     return reply.status(204).send()
   })
 
-  /** Verwaltung zuerst löschen (danach ist der Blob unerreichbar), dann die Teile im Speicher */
+  /** Delete management first (afterwards the blob is unreachable), then the parts in storage */
   async function removeBlob(bid: string): Promise<void> {
     const parts = await store.deleteBlob(bid)
     if (!parts) return

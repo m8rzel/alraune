@@ -1,5 +1,5 @@
-// IPC für Login-Karten der Harnesses. Wird in src/main/index.ts aufgerufen.
-// Nur lesen und neu erkennen – nie selbst anmelden. Dazu: eigene MCP-Server je Harness (nur Name/Art/Fundort).
+// IPC for the harnesses' login cards. Called in src/main/index.ts.
+// Only read and re-detect – never sign in itself. Plus: the user's own MCP servers per harness (only name/kind/location).
 import { handle } from '../ipc/handle'
 import { HARNESS_IDS } from '@shared/types'
 import { listHarnessUserMcp } from '../hub/connector-import'

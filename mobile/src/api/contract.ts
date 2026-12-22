@@ -1,22 +1,22 @@
-// Schnittstelle zwischen der iPhone-App und Alraune auf einem Mac (Fernsteuerung).
-// Gegenstück im Desktop: src/main/handoff/remote.ts. Die Typen spiegeln src/shared/types.ts (nur die Felder,
-// die die App braucht) – bei Änderungen dort hier nachziehen.
+// Interface between the iPhone app and Alraune on a Mac (remote control).
+// Counterpart on the desktop: src/main/handoff/remote.ts. The types mirror src/shared/types.ts (only the fields
+// the app needs) – when they change there, update them here as well.
 //
-// Transport 1 (zuerst): direkt im Tailnet an den Peer-Server des Macs, http://<tailscale-ip|magicdns>:<port>
-//   Header Pflicht: x-leitstand: 1 (ohne Origin). Der Mac prüft per `tailscale whois`, ob das iPhone
-//   zum selben Tailscale-Konto gehört.
-//   GET  /leitstand/hello                    → Hello (gibt es schon für den Gerätewechsel)
+// Transport 1 (first): directly in the tailnet to the Mac's peer server, http://<tailscale-ip|magicdns>:<port>
+//   Required header: x-leitstand: 1 (no Origin). The Mac checks via `tailscale whois` whether the iPhone
+//   belongs to the same Tailscale account.
+//   GET  /leitstand/hello                    → Hello (already exists for switching devices)
 //   POST /leitstand/remote/call              { channel, args } → { result } | { error }
 //   GET  /leitstand/remote/events?after=<seq>&boot=<bootId>&wait=<s>  → EventsResponse (Long-Poll, wait ≤ 25)
-//   Fehler kommen als HTTP-Status ≠ 200 mit { error } (deutsch): 403 nicht erlaubt/anderes Konto,
-//   400 ungültig oder vom Mac abgelehnt (z. B. Projekt läuft auf anderem Gerät), 503 Kanal noch nicht bereit.
-//   Ein frisch verbundenes iPhone kann bis zu 60 s lang 403 sehen (Tailscale-whois wird zwischengespeichert).
-// Gegenstück im Desktop mit der Kanal-Liste zur Laufzeit: src/main/handoff/remote.ts (REMOTE_CHANNELS).
-// Transport 2 (Rückfall): Sync-Server – noch nicht gebaut, siehe mobile/README.md.
+//   Errors come as HTTP status ≠ 200 with { error } (German): 403 not allowed/other account,
+//   400 invalid or rejected by the Mac (e.g. project runs on another device), 503 channel not ready yet.
+//   A freshly connected iPhone can see 403 for up to 60 s (Tailscale whois is cached).
+// Counterpart on the desktop with the channel list at runtime: src/main/handoff/remote.ts (REMOTE_CHANNELS).
+// Transport 2 (fallback): sync server – not built yet, see mobile/README.md.
 
 export const DEFAULT_PEER_PORT = 47821
 
-/** Kennung des eingebauten Projekts für Chats ohne Projekt (wie INBOX_PROJECT_ID im Desktop). */
+/** ID of the built-in project for chats without a project (like INBOX_PROJECT_ID on the desktop). */
 export const INBOX_PROJECT_ID = 'prj_inbox'
 /** Stored name of the built-in project (same value as the desktop's INBOX_NAME, do not translate). */
 export const INBOX_NAME = 'Ohne Projekt'
@@ -170,7 +170,7 @@ export interface StartThreadInput {
   effort?: string
 }
 
-/** Zustand des Macs für die Geräte-Ansicht (neu, nur für die App). */
+/** State of the Mac for the device view (new, only for the app). */
 export interface RemoteStatus {
   deviceName: string
   appVersion: string
@@ -179,7 +179,7 @@ export interface RemoteStatus {
   memUsedGb: number
   memTotalGb: number
   runningThreads: number
-  /** Laufende und wartende Threads aller Projekte auf diesem Mac. */
+  /** Running and waiting threads of all projects on this Mac. */
   activeThreads: Thread[]
 }
 
@@ -187,7 +187,7 @@ export interface ThreadMoveTarget {
   projectId: string
   name: string
   color: string
-  /** Grund, warum der Umzug nicht geht; null = geht. */
+  /** Reason why the move is not possible; null = possible. */
   blocked: string | null
   mode: string | null
   note: string | null
@@ -221,7 +221,7 @@ export interface ArtifactComment {
   author: 'user' | 'harness'
   draft: boolean
 }
-/** Vom Mac beschnitten: ohne Befehle, URLs und Umgebungsvariablen. */
+/** Trimmed by the Mac: without commands, URLs and environment variables. */
 export interface ConnectorSummary {
   id: string
   name: string
@@ -268,7 +268,7 @@ export interface HarnessQuota {
 }
 export type PermissionLevel = 'free' | 'workspace' | 'ask'
 export type SensitiveId = 'outsideWrite' | 'sudo' | 'publish' | 'credentials' | 'system' | 'remote'
-/** Vom Mac beschnitten: ohne freigegebene Ordner und Werkzeuglisten. */
+/** Trimmed by the Mac: without shared folders and tool lists. */
 export interface PermissionsSummary {
   level: PermissionLevel
   sensitive: Record<SensitiveId, boolean>
@@ -276,7 +276,7 @@ export interface PermissionsSummary {
 }
 export interface AttachmentImport {
   source: string
-  /** Pfad der Kopie am Mac, wenn es geklappt hat. */
+  /** Path of the copy on the Mac, if it worked. */
   path?: string
   name: string
   size?: number
@@ -328,16 +328,16 @@ export type SimInput =
   | { type: 'key'; code: 'Enter' | 'Backspace' }
   | { type: 'button'; name: 'home' | 'back' | 'app-switcher' }
 
-/** Wie src/shared/attachments.ts im Desktop: Anhänge reisen als Pfadliste am Ende der Nachricht. */
+/** Like src/shared/attachments.ts on the desktop: attachments travel as a path list at the end of the message. */
 export const ATTACHMENTS_HEADER = 'Anhänge (lokale Pfade):'
-/** Rohgröße eines Upload-Stücks (128 KiB); als Base64 mit JSON-Hülle bleibt es unter der Rumpf-Grenze des Macs. */
+/** Raw size of an upload chunk (128 KiB); as Base64 in a JSON envelope it stays below the Mac's body limit. */
 export const ATTACHMENT_CHUNK_BYTES = 128 * 1024
 
-/** Alle Kanäle, die die App aufrufen darf, mit Argumenten und Ergebnis. Alles andere lehnt der Mac ab. */
+/** All channels the app may call, with arguments and result. The Mac rejects everything else. */
 export interface RemoteApi {
   'remote.status': () => RemoteStatus
   'projects.list': () => Project[]
-  /** Eingebautes Projekt „Ohne Projekt“ für Chats ohne Projekt (legt es beim ersten Aufruf an). */
+  /** Built-in project 'Ohne Projekt' for chats without a project (creates it on the first call). */
   'inbox.ensure': () => Project
   'chat.list': (projectId: string) => Message[]
   'chat.send': (projectId: string, text: string) => void
@@ -355,16 +355,16 @@ export interface RemoteApi {
   'devices.list': () => Device[]
   'devices.refresh': () => Device[]
   'handoff.start': (projectId: string, deviceId: string) => void
-  /** Modell und Aufwand eines Threads ändern (gilt ab der nächsten Nachricht). */
+  /** Change a thread's model and effort (applies from the next message on). */
   'threads.setModel': (threadId: string, model: string | null, effort: string | null) => Thread
-  /** Projekte, in die ein Thread umziehen kann (blocked: Grund, warum nicht). */
+  /** Projects a thread can move to (blocked: reason why not). */
   'threads.moveTargets': (threadId: string) => ThreadMoveTarget[]
   'threads.move': (threadId: string, targetProjectId: string) => ThreadMoveResult
   'hub.artifacts.versions': (artifactId: string) => ArtifactVersion[]
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
-  /** Kommentar ohne Pin; geht sofort an den Thread des Artefakts bzw. den Koordinator („Ändern lassen“). */
+  /** Comment without a pin; goes straight to the artifact's thread or to the coordinator ("Request changes"). */
   'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
-  /** Miniatur als data-URL; null = keine. */
+  /** Thumbnail as a data URL; null = none. */
   'hub.artifacts.thumbnail': (artifactId: string, version?: number) => string | null
   'hub.connectors.list': () => ConnectorSummary[]
   'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorSummary
@@ -374,13 +374,13 @@ export interface RemoteApi {
   'hub.plugins.setEnabled': (id: string, enabled: boolean) => PluginView
   'routing.rules': (projectId?: string | null) => RoutingRule[]
   'quota.list': () => HarnessQuota[]
-  /** Nur lesen: Berechtigungen ändert man am Mac. */
+  /** Read only: permissions are changed on the Mac. */
   'permissions.global.get': () => PermissionsSummary
-  /** Anhang hochladen: Start (Dateiname), Stücke als Base64 (roh höchstens ATTACHMENT_CHUNK_BYTES), Abschluss liefert den Pfad am Mac. */
+  /** Upload an attachment: start (file name), chunks as Base64 (raw at most ATTACHMENT_CHUNK_BYTES), finish returns the path on the Mac. */
   'attachments.dataStart': (name: string, projectId?: string | null) => { id: string } | { error: string }
   'attachments.dataAppend': (id: string, chunkBase64: string) => boolean
   'attachments.dataFinish': (id: string) => AttachmentImport
-  /** Abgebrochenen Upload am Mac sofort freigeben. */
+  /** Release an aborted upload on the Mac right away. */
   'attachments.dataAbort': (id: string) => void
   'remote.sim.state': (threadId: string) => SimRemoteState
   /** Device frame as data URL; null = draw a plain one */
@@ -403,13 +403,13 @@ export interface RemoteApi {
 }
 export type RemoteChannel = keyof RemoteApi
 
-/** Live-Hinweise (Teilmenge von UiEvent im Desktop). Nach einem Event die betroffenen Daten neu laden. */
+/** Live hints (subset of UiEvent on the desktop). After an event, reload the affected data. */
 export type RemoteEvent =
   | { type: 'projects.changed' }
   | { type: 'project.updated'; projectId: string }
   | { type: 'chat.changed'; projectId: string }
   | { type: 'message.created'; projectId: string; threadId: string | null; message: Message }
-  /** text ist ein Zuwachs (an den bisherigen Text anhängen); mehrere Token können zusammengefasst sein. */
+  /** text is an increment (append it to the existing text); several tokens can be combined. */
   | { type: 'message.delta'; projectId: string; threadId: string | null; messageId: string; text: string }
   | { type: 'thread.updated'; projectId: string; threadId: string }
   | { type: 'checklist.updated'; projectId: string; threadId: string }
@@ -422,10 +422,10 @@ export type RemoteEvent =
   | { type: 'sim.updated'; projectId: string; threadId: string; devices?: boolean }
 
 export interface EventsResponse {
-  /** Start-Kennung der Fernsteuerung auf dem Mac; beim nächsten Poll als boot mitschicken. */
+  /** Start ID of the remote control on the Mac; send it along as boot with the next poll. */
   bootId: string
   seq: number
   events: RemoteEvent[]
-  /** true: Puffer übergelaufen oder Mac neu gestartet – alles neu laden. */
+  /** true: buffer overflowed or Mac restarted – reload everything. */
   reset: boolean
 }

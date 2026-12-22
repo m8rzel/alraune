@@ -1,5 +1,5 @@
-// Whiteboard als Design ohne Boards: Anlegen über die Werkzeug-Logik, Prüfen von Verbindern und Farben, Lesen,
-// Ändern als Version, statische Übersicht; Seiten mit Skripten sind beim Abspielen klickbar.
+// Whiteboard as a design without boards: creation via the tool logic, validation of connectors and colors, reading,
+// changing as a version, static overview; pages with scripts are clickable when playing.
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -19,8 +19,8 @@ beforeAll(() => {
   setDispatcherForTests({ sendToThread: async () => undefined, sendChat: async () => undefined, startThread: async () => { throw new Error('nicht erwartet') } })
 })
 
-describe('Whiteboard (Design ohne Boards)', () => {
-  it('legt ein Whiteboard an, liest es als Liste und ändert es als neue Version', () => {
+describe('Whiteboard (design without boards)', () => {
+  it('creates a whiteboard, reads it as a list and changes it as a new version', () => {
     const { notes } = applyWhiteboardOps([], {
       add: [
         { id: 'wege', kind: 'frame', text: 'Wege' },
@@ -45,7 +45,7 @@ describe('Whiteboard (Design ohne Boards)', () => {
     expect(readDesign(art.id).manifest.notes!.filter((n) => n.kind === 'note')).toHaveLength(3)
   })
 
-  it('weist Verbinder ins Leere, fremde Farben und das Umschalten auf Leinwand ohne Boards ab', () => {
+  it('rejects connectors into nothing, foreign colors and switching to canvas without boards', () => {
     const art = createDesignForTool({ projectId, threadId: null }, { title: 'Leer', boards: [], mode: 'whiteboard', notes: [] })
     const note = { id: 'a', group: null, kind: 'note' as const, text: 'A', x: 0, y: 0, width: 240 }
     expect(() => changeDesign(art.id, { notes: [note, { id: 'v', group: null, kind: 'connector', text: '', x: 0, y: 0, width: 0, from: 'a', to: 'x' }] })).toThrow(/Verbinder/)
@@ -53,7 +53,7 @@ describe('Whiteboard (Design ohne Boards)', () => {
     expect(() => changeDesign(art.id, { mode: 'canvas' })).toThrow(/Whiteboard/)
   })
 
-  it('Seiten mit Skripten oder Bedienelementen gelten beim Abspielen als klickbar', () => {
+  it('pages with scripts or controls count as clickable when playing', () => {
     expect(hasScripts('<button>+</button>')).toBe(true)
     expect(hasScripts('<div onclick="x()">a</div>')).toBe(true)
     expect(hasScripts('<script>let n=0</script>')).toBe(true)
@@ -62,25 +62,25 @@ describe('Whiteboard (Design ohne Boards)', () => {
     const art = createDesignForTool({ projectId, threadId: null }, { title: 'Zähler', boards: [{ name: 'Seite', html: '<!doctype html><button id="b">0</button><script>b.onclick=()=>b.textContent=+b.textContent+1</script>' }, { name: 'Text', html: '<h1>Hallo</h1>' }] })
     const v = getDesignOrNull(art.id)!
     expect(v.manifest.boards.map((b) => !!b.scripted)).toEqual([true, false])
-    // nie gespeichert
+    // never stored
     expect(readFileSync(join(getCtx().dataDir, 'artifacts', dirname(art.path), 'design.json'), 'utf8')).not.toContain('scripted')
   })
 
-  it('Kommentar-Pins auf dem Whiteboard: Stelle auf der Leinwand, Element nur, wenn es das gibt; nur auf Whiteboards', async () => {
+  it('comment pins on the whiteboard: spot on the canvas, element only if it exists; only on whiteboards', async () => {
     const { notes } = applyWhiteboardOps([], { add: [{ id: 'idee', kind: 'note', text: 'Erste Idee' }] })
     const art = createDesignForTool({ projectId, threadId: null }, { title: 'Pinnwand', boards: [], mode: 'whiteboard', notes })
     const c = await addDesignComment(art.id, 'Genauer?', { board: WHITEBOARD_PIN_BOARD, x: -120.4, y: 9_999_999, anchor: 'idee', target: 'Erste   Idee' }, { draft: true })
-    // Anker = Element-ID und Versatz zum Element (wandert mit, tests/whiteboard-pins.test.ts)
+    // Anchor = element ID and offset to the element (moves along, tests/whiteboard-pins.test.ts)
     expect(c.pin).toMatchObject({ board: WHITEBOARD_PIN_BOARD, x: -120, y: 200_000, target: 'Erste Idee' })
     expect(c.pin!.anchor).toMatch(/^idee@-?\d+,20000$/)
-    // unbekanntes Element: kein Anker, die Stelle bleibt
+    // unknown element: no anchor, the spot stays
     const d = await addDesignComment(art.id, 'Hier frei', { board: WHITEBOARD_PIN_BOARD, x: 10, y: 20, anchor: 'gibtsnicht' }, { draft: true })
     expect(d.pin).toMatchObject({ x: 10, y: 20, anchor: null })
     const text = artifactCommentText({ id: art.id, title: 'Pinnwand', version: 1, kind: 'html', path: art.path }, 'Genauer?', 1, { id: c.id, pin: c.pin!, boardName: 'Whiteboard' })
     expect(text).toContain('Whiteboard „Pinnwand“')
     expect(text).toContain('am Element „Erste Idee“ (id idee in notes)')
     expect(text).toContain('x -120 / y 200000')
-    // Auf einem Design mit Boards gibt es keine Whiteboard-Pins
+    // On a design with boards there are no whiteboard pins
     const board = createDesignForTool({ projectId, threadId: null }, { title: 'Mit Boards', boards: [{ name: 'Start', html: '<h1>Hallo</h1>' }] })
     await expect(addDesignComment(board.id, 'x', { board: WHITEBOARD_PIN_BOARD, x: 1, y: 1 })).rejects.toThrow(/nur auf Whiteboards/)
   })

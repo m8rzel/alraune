@@ -1,4 +1,4 @@
-// Gemeinsamer Zustand des Hauptprozesses (ohne Electron-Abhängigkeit, damit Tests ihn nutzen können).
+// Shared state of the main process (without an Electron dependency, so that tests can use it).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDatabase } from './db/db'
@@ -7,7 +7,7 @@ import { Repo } from './db/repo'
 export interface AppContext {
   dataDir: string
   repo: Repo
-  /** Name dieses Geräts (für Sperren beim Gerätewechsel). */
+  /** Name of this device (for locks when switching devices). */
   deviceName: string
 }
 

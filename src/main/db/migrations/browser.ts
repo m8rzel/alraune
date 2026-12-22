@@ -1,10 +1,10 @@
-// Eigene Migrationen für Phase 3: eingebautes Browser-Fenster und App-Steuerung per Bedienungshilfen (Gerüst).
-// Nur anhängen, nie einen Eintrag ändern; name ist eindeutig und dauerhaft.
+// Own migrations for phase 3: built-in browser window and app control via accessibility (scaffold).
+// Only append, never change an entry; name is unique and permanent.
 import type { FeatureMigration } from './types'
 
 export const migrations: FeatureMigration[] = [
   {
-    // Dauerhafte Erlaubnis je Projekt und Website ("immer für dieses Projekt")
+    // Permanent permission per project and website ("always for this project")
     name: 'browser-1-origin-grants',
     sql: `
       CREATE TABLE IF NOT EXISTS browser_origin_grants (
@@ -17,7 +17,7 @@ export const migrations: FeatureMigration[] = [
     `
   },
   {
-    // App-Steuerung: dauerhafte Erlaubnis je Projekt und App ("immer für dieses Projekt"); app = Bundle-ID oder Name klein
+    // App control: permanent permission per project and app ("always for this project"); app = bundle ID or name in lowercase
     name: 'browser-2-app-control-grants',
     sql: `
       CREATE TABLE IF NOT EXISTS app_control_grants (

@@ -1,5 +1,5 @@
-// Brücke für Adapter ohne MCP-Rechte-Werkzeug (OpenCode): Rückfrage über dieselbe Prüfung wie claude --permission-prompt-tool.
-// Spätes import(), damit harness/* nicht beim Laden die MCP-/Koordinator-Module nachzieht.
+// Bridge for adapters without an MCP permission tool (OpenCode): prompt via the same check as claude --permission-prompt-tool.
+// Late import() so harness/* doesn't pull in the MCP/coordinator modules on load.
 import type { PermissionAnswer } from '../mcp/tools'
 
 export async function askHarnessPermission(

@@ -1,4 +1,4 @@
-// Connectors: Prüfung der Eingaben, getrennte und maskierte Werte, Status über http (App-eigener MCP-Server) und stdio (Mini-Server).
+// Connectors: input validation, separate and masked values, status via http (app's own MCP server) and stdio (mini server).
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -34,7 +34,7 @@ afterAll(async () => {
 })
 
 describe('Connectors', () => {
-  it('prüft Eingaben', () => {
+  it('validates inputs', () => {
     expect(() => validateConnector({ name: 'Linear', transport: 'http', url: 'https://x.dev/mcp' })).toThrow(/Kleinbuchstaben/)
     expect(() => validateConnector({ name: 'leitstand', transport: 'http', url: 'https://x.dev/mcp' })).toThrow(/reserviert/)
     expect(() => validateConnector({ name: 'a', transport: 'http', url: 'ftp://x' })).toThrow(/http/)
@@ -50,7 +50,7 @@ describe('Connectors', () => {
     expect(splitArgs('-y @modelcontextprotocol/server-everything')).toEqual(['-y', '@modelcontextprotocol/server-everything'])
   })
 
-  it('hält Werte getrennt, gibt sie nur maskiert aus und behält sie beim Bearbeiten', () => {
+  it('keeps values separate, outputs them only masked and keeps them when editing', () => {
     const c = saveConnector({ name: 'demo-http', transport: 'http', url: 'https://example.com/mcp', headers: [{ key: 'Authorization', value: 'Bearer abc123' }] })
     expect(c.headers).toEqual([{ key: 'Authorization', hasValue: true }])
     expect(JSON.stringify(listConnectors())).not.toContain('abc123')
@@ -58,14 +58,14 @@ describe('Connectors', () => {
     expect(JSON.stringify(row)).not.toContain('abc123')
     const secret = getRepo().db.prepare('SELECT value_enc FROM hub_connector_secrets WHERE connector_id = ?').get(c.id) as { value_enc: string }
     expect(secret.value_enc).not.toContain('abc123')
-    // Bearbeiten ohne Wert behält den alten
+    // Editing without a value keeps the old one
     saveConnector({ id: c.id, name: 'demo-http', transport: 'http', url: 'https://example.com/mcp2', headers: [{ key: 'Authorization' }] })
     expect(getActiveConnectors().find((x) => x.name === 'demo-http')).toEqual({ name: 'demo-http', transport: 'http', url: 'https://example.com/mcp2', headers: { Authorization: 'Bearer abc123' } })
-    // neuer Schlüssel ohne Wert geht nicht
+    // new key without a value is not allowed
     expect(() => saveConnector({ id: c.id, name: 'demo-http', transport: 'http', url: 'https://example.com/mcp', headers: [{ key: 'X-Neu' }] })).toThrow(/fehlt/)
-    // Name doppelt
+    // duplicate name
     expect(() => saveConnector({ name: 'demo-http', transport: 'stdio', command: 'npx' })).toThrow(/schon/)
-    // Entfernen eines Eintrags löscht den Wert
+    // Removing an entry deletes the value
     saveConnector({ id: c.id, name: 'demo-http', transport: 'http', url: 'https://example.com/mcp', headers: [] })
     expect(getActiveConnectors().find((x) => x.name === 'demo-http')?.headers).toBeUndefined()
     setConnectorEnabled(c.id, false)
@@ -74,7 +74,7 @@ describe('Connectors', () => {
     expect(getRepo().db.prepare('SELECT COUNT(*) AS n FROM hub_connector_secrets').get()).toEqual({ n: 0 })
   })
 
-  it('http: initialize + tools/list gegen den App-eigenen MCP-Server, Token als Kopfzeile', async () => {
+  it('http: initialize + tools/list against the app\'s own MCP server, token as header', async () => {
     const ep = getMcpEndpoint({ projectId })
     const c = saveConnector({ name: 'leitstand-test', transport: 'http', url: ep.url, headers: [{ key: 'Authorization', value: `Bearer ${ep.token}` }] })
     const ok = await checkConnector(c.id)
@@ -82,7 +82,7 @@ describe('Connectors', () => {
     expect(ok.tools).toContain('checklist_set')
     expect(ok.statusDetail).toMatch(/Werkzeug/)
 
-    // falsches Token: Fehler, ohne den Wert zu verraten
+    // wrong token: error without revealing the value
     saveConnector({ id: c.id, name: 'leitstand-test', transport: 'http', url: ep.url, headers: [{ key: 'Authorization', value: 'Bearer falsch-geheim' }] })
     const bad = await checkConnector(c.id)
     expect(bad.status).toBe('error')
@@ -90,7 +90,7 @@ describe('Connectors', () => {
     deleteConnector(c.id)
   })
 
-  it('stdio: Prozess starten, initialize, beenden; Umgebung wird übergeben', async () => {
+  it('stdio: start process, initialize, terminate; environment is passed', async () => {
     const c = saveConnector({
       name: 'stdio-test',
       transport: 'stdio',
@@ -106,13 +106,13 @@ describe('Connectors', () => {
     expect(ok.status).toBe('ok')
     expect(ok.tools.sort()).toEqual(['echo', 'ping'])
 
-    // falsches Token → Prozess endet; Meldung enthält stderr, aber geheime Werte maskiert
+    // wrong token → process ends; message contains stderr, but secret values masked
     await expect(
       probeMcpServer({ name: 'x', transport: 'stdio', command: process.execPath, args: [FIXTURE], env: { HUB_TEST_TOKEN: 'anderes-geheimnis', ELECTRON_RUN_AS_NODE: '1' } }, 8000)
     ).rejects.toThrow(/falsches Token: ••••/)
   })
 
-  it('Test-Server tests/fixtures/echo-mcp.mjs: stdio und Streamable HTTP mit Bearer-Pflicht', async () => {
+  it('test server tests/fixtures/echo-mcp.mjs: stdio and Streamable HTTP with mandatory bearer', async () => {
     const echo = resolve(__dirname, 'fixtures/echo-mcp.mjs')
     const env = { ELECTRON_RUN_AS_NODE: '1' }
     expect((await probeMcpServer({ name: 'e', transport: 'stdio', command: process.execPath, args: [echo], env })).sort()).toEqual(['leitstand_echo', 'leitstand_write'])
@@ -127,7 +127,7 @@ describe('Connectors', () => {
     }
   })
 
-  it('maskiert Werte in Texten', () => {
+  it('masks values in texts', () => {
     expect(redact('Fehler bei abc123 und abc123x', ['abc123'])).toBe('Fehler bei •••• und ••••x')
   })
 })

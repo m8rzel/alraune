@@ -1,4 +1,4 @@
-// IPC der Ergebnis-Dateien (files.*); Logik und Zugriffsprüfung in ./result-files
+// IPC for result files (files.*); logic and access checks in ./result-files
 import { BrowserWindow, dialog, nativeImage, shell } from 'electron'
 import { join } from 'node:path'
 import { getRepo } from '../context'
@@ -9,8 +9,8 @@ import { REMOTE_PREVIEW_MAX, ensureLocalCopy, isRemoteUrl, pruneRemoteCache, rem
 import { t } from '@shared/i18n'
 
 /**
- * Ergebnisse von SSH-Zielen (ssh://host/…) werden für die Oberfläche durch ihre lokale Kopie ersetzt; max begrenzt, was
- * dafür von selbst geholt wird (Vorschau) – Öffnen, Zeigen und Sichern holen auch große Dateien.
+ * Results from SSH targets (ssh://host/…) are replaced by their local copy for the UI; max limits what
+ * is fetched automatically for that (preview) – open, reveal and save also fetch large files.
  */
 async function local(path: string, max?: number): Promise<string | null> {
   return isRemoteUrl(path) ? ensureLocalCopy(path, max) : path
@@ -20,7 +20,7 @@ async function localAll(paths: string[]): Promise<string[]> {
   return (await Promise.all(paths.map((p) => local(p)))).filter((p): p is string => !!p)
 }
 
-/** PNG/JPEG für die Vorschau verkleinern, Seitenverhältnis bleibt; kleinere Bilder werden nicht vergrößert */
+/** Shrink PNG/JPEG for the preview, aspect ratio is kept; smaller images are not enlarged */
 function shrinkImage(path: string, size: number): Buffer | null {
   const img = nativeImage.createFromPath(path)
   if (img.isEmpty()) return null
@@ -30,7 +30,7 @@ function shrinkImage(path: string, size: number): Buffer | null {
 }
 
 export function registerFilesIpc(): void {
-  // Zwischenspeicher für Dateien von SSH-Zielen kurz nach dem Start aufräumen (Größe, Alter)
+  // Clean up the cache for files from SSH targets shortly after startup (size, age)
   setTimeout(() => pruneRemoteCache(), 30_000).unref?.()
   handle('files.info', (paths, root) => {
     const remote = paths.filter(isRemoteUrl)

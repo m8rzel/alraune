@@ -1,5 +1,5 @@
-// Teilen-Symbol an Projektzeilen: Tooltip-Text („Geteilt mit …“, „Geteilt von …“, „Organisation …“) und die Zuordnung
-// Bereich → Projekte aus den Sync-Daten, inklusive Zwischenspeicher (kein Abruf je Zeile).
+// Share icon on project rows: tooltip text ("Shared with …", "Shared by …", "Organization …") and the mapping
+// space → projects from the sync data, including cache (no fetch per row).
 import { describe, expect, it, vi } from 'vitest'
 import type { MemberWire } from '@protocol'
 import { nameList, shareBadgeText } from '../src/shared/share-badge'
@@ -12,8 +12,8 @@ const me = { account: 'acc-me', identityId: 'id-me' }
 const space = (p: Partial<SpaceView> & { id: string; kind: SpaceView['kind'] }): SpaceView =>
   ({ role: 'owner', sealedKey: '', keyVersion: 1, createdAt: '2026-01-01T00:00:00Z', ...p }) as SpaceView
 
-describe('Tooltip-Text', () => {
-  it('kürzt Namenslisten', () => {
+describe('tooltip text', () => {
+  it('shortens name lists', () => {
     expect(nameList(['bert@example.invalid'])).toBe('bert@example.invalid')
     expect(nameList(['bert', 'carol'])).toBe('bert und carol')
     expect(nameList(['bert', 'carol', 'dave'])).toBe('bert, carol und dave')
@@ -23,7 +23,7 @@ describe('Tooltip-Text', () => {
     expect(nameList([], 3)).toBe('3 Personen')
     expect(nameList(['  ', ''], 1)).toBe('einer Person')
   })
-  it('geteilt mit, geteilt von, Organisation', () => {
+  it('shared with, shared by, organization', () => {
     expect(shareBadgeText({ kind: 'mine', names: ['bert', 'carol', 'dave', 'erin'], total: 4 })).toBe('Geteilt mit bert, carol und 2 weiteren')
     expect(shareBadgeText({ kind: 'from', names: [], total: 0, from: 'bert@example.invalid' })).toBe('Geteilt von bert@example.invalid')
     expect(shareBadgeText({ kind: 'from', names: ['carol'], total: 1, from: 'bert' })).toBe('Geteilt von bert · auch mit carol')
@@ -33,8 +33,8 @@ describe('Tooltip-Text', () => {
   })
 })
 
-describe('Zuordnung aus den Sync-Daten', () => {
-  it('ich teile, mir geteilt, Organisation, privat und leer', () => {
+describe('mapping from the sync data', () => {
+  it('I share, shared with me, organization, private and empty', () => {
     const out = buildBadges(
       [
         { space: space({ id: 's-priv', kind: 'private' }), projectIds: ['p-priv'], members: null },
@@ -58,7 +58,7 @@ describe('Zuordnung aus den Sync-Daten', () => {
     expect(out['p-org2']).toBe(out['p-org1'])
   })
 
-  it('ein Abruf für alle Zeilen, Mitglieder zwischengespeichert, forget() holt neu', async () => {
+  it('one fetch for all rows, members cached, forget() fetches again', async () => {
     let t = 1_000_000
     const spaces = [space({ id: 's1', kind: 'shared', memberCount: 2 })]
     const src: BadgeSource = {
@@ -79,7 +79,7 @@ describe('Zuordnung aus den Sync-Daten', () => {
     expect(src.members).toHaveBeenCalledTimes(1)
     expect(src.refreshSpaces).toHaveBeenCalledTimes(1)
     expect(src.orgNames).not.toHaveBeenCalled()
-    // Mitgliederzahl ändert sich → neu holen
+    // Member count changes → fetch again
     spaces[0] = { ...spaces[0], memberCount: 3 }
     await b.get()
     expect(src.members).toHaveBeenCalledTimes(2)
@@ -88,7 +88,7 @@ describe('Zuordnung aus den Sync-Daten', () => {
     expect(src.members).toHaveBeenCalledTimes(3)
   })
 
-  it('ohne Konto (nicht eingerichtet): leer, kein Netz', async () => {
+  it('without account (not set up): empty, no network', async () => {
     const src = { ready: () => false, refreshSpaces: vi.fn(), members: vi.fn() } as unknown as BadgeSource
     expect(await new ShareBadges(src).get()).toEqual({})
     expect(src.refreshSpaces).not.toHaveBeenCalled()

@@ -1,23 +1,23 @@
-// Dateien einer geteilten Seite im Rahmen (frame.html) – damit sie im Link läuft wie in der Vorschau der App.
-// In der App liegt jede Seite in ihrem Versionsordner (leitstand-artifact://…/boards/start.html) und lädt daneben
-// liegende Dateien: eigene Module, Stylesheets, Bilder, Schriften, Texturen, 3D-Modelle, JSON. Im Link gibt es diesen
-// Ordner nicht (der Rahmen hat einen undurchsichtigen Origin und die Adresse /l/assets/frame.html). Deshalb bringt der
-// Link die Dateien mit (LinkFile, base64), und der Rahmen
-//  1. legt für jede Datei eine blob:-Adresse an (Stylesheets und Module vorher umgeschrieben: ihre relativen Verweise
-//     zeigen auf die blob:-Adressen der Nachbardateien, import.meta.url auf die gedachte Adresse der Datei),
-//  2. schreibt das HTML der Seite um (src, href, poster, srcset, style, <style>, Inline-Module, Import-Maps),
-//  3. setzt als erstes Skript einen kleinen Vermittler ein, der zur Laufzeit relative Adressen auf die Dateien lenkt:
-//     fetch, XMLHttpRequest, src/href von Bildern, Medien, Skripten und Stylesheets, setAttribute, Audio, Worker,
-//     FontFace. Bibliotheken wie three.js (TextureLoader, GLTFLoader, FileLoader) laufen darüber unverändert.
-// Gedachte Adresse der Seite: https://alraune-link.invalid/<pfad im Versionsordner>. Sie wird nie geladen.
-// Reine Funktionen bis auf preparePage (braucht DOMParser, Blob, URL.createObjectURL); getestet in
-// server/test/frame-vfs.test.ts und mit Chromium in tests/link-files-e2e.test.ts.
+// Files of a shared page in the frame (frame.html) – so that it runs in the link as in the app's preview.
+// In the app every page lives in its version folder (leitstand-artifact://…/boards/start.html) and loads files lying
+// next to it: its own modules, stylesheets, images, fonts, textures, 3D models, JSON. In the link this folder
+// does not exist (the frame has an opaque origin and the address /l/assets/frame.html). Therefore the
+// link brings the files along (LinkFile, base64), and the frame
+//  1. creates a blob: address for each file (stylesheets and modules rewritten beforehand: their relative references
+//     point to the blob: addresses of the neighboring files, import.meta.url to the file's virtual address),
+//  2. rewrites the page's HTML (src, href, poster, srcset, style, <style>, inline modules, import maps),
+//  3. inserts a small mediator as the first script that redirects relative addresses to the files at runtime:
+//     fetch, XMLHttpRequest, src/href of images, media, scripts and stylesheets, setAttribute, Audio, Worker,
+//     FontFace. Libraries such as three.js (TextureLoader, GLTFLoader, FileLoader) work through it unchanged.
+// Virtual address of the page: https://alraune-link.invalid/<path in the version folder>. It is never loaded.
+// Pure functions except for preparePage (needs DOMParser, Blob, URL.createObjectURL); tested in
+// server/test/frame-vfs.test.ts and with Chromium in tests/link-files-e2e.test.ts.
 
 export const VFS_BASE = 'https://alraune-link.invalid/'
 
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:/i
 
-/** Pfad im Versionsordner zu einer gedachten Adresse (ohne Abfrage und Sprungmarke), sonst null */
+/** Path in the version folder for a virtual address (without query and fragment), otherwise null */
 export function vfsPath(url) {
   if (typeof url !== 'string' || !url.startsWith(VFS_BASE)) return null
   let p = url.slice(VFS_BASE.length).split(/[?#]/)[0]
@@ -29,7 +29,7 @@ export function vfsPath(url) {
   return p
 }
 
-/** Relative Adresse ref (aus der Datei mit der gedachten Adresse from) zu einer gedachten Adresse; Fremdes bleibt null */
+/** Relative address ref (from the file with the virtual address from) to a virtual address; foreign ones stay null */
 export function resolveVirtual(ref, from) {
   if (typeof ref !== 'string') return null
   const r = ref.trim()
@@ -42,15 +42,15 @@ export function resolveVirtual(ref, from) {
   }
 }
 
-/** Ist ein Modul-Bezeichner relativ (./, ../, /)? Nackte Namen („three“) löst die Import-Map auf. */
+/** Is a module specifier relative (./, ../, /)? Bare names ("three") are resolved by the import map. */
 const isRelativeSpecifier = (s) => s.startsWith('./') || s.startsWith('../') || s.startsWith('/')
 
 const MODULE_EXT = /\.(m?js|cjs)$/i
 const CSS_EXT = /\.css$/i
 
 /**
- * Relative Modul-Bezeichner in JavaScript umschreiben: import … from '…', export … from '…', import '…', import('…').
- * map(spec) liefert die neue Adresse oder null (bleibt). Dazu import.meta.url → gedachte Adresse der Datei (selfUrl).
+ * Rewrite relative module specifiers in JavaScript: import … from '…', export … from '…', import '…', import('…').
+ * map(spec) returns the new address or null (unchanged). Plus import.meta.url → virtual address of the file (selfUrl).
  */
 export function rewriteModule(code, selfUrl, map) {
   const swap = (quote, spec) => {
@@ -59,12 +59,12 @@ export function rewriteModule(code, selfUrl, map) {
     return to ? `${quote}${to}${quote}` : null
   }
   let out = code
-    // statisch: from '…' (import und export) und nacktes import '…'
+    // static: from '…' (import and export) and bare import '…'
     .replace(/(\bfrom\s*|\bimport\s*)(["'])([^"'\n]+)\2/g, (m, pre, q, spec) => {
       const r = swap(q, spec)
       return r ? pre + r : m
     })
-    // dynamisch: import('…') bzw. import("…") mit festem Text
+    // dynamic: import('…') or import("…") with fixed text
     .replace(/(\bimport\s*\(\s*)(["'`])([^"'`\n$]+)\2(\s*[,)])/g, (m, pre, q, spec, post) => {
       const r = swap(q, spec)
       return r ? pre + r + post : m
@@ -73,7 +73,7 @@ export function rewriteModule(code, selfUrl, map) {
   return out
 }
 
-/** url(…) und @import in CSS auf neue Adressen lenken (map wie oben, aber jede nicht absolute Adresse ist relativ) */
+/** Redirect url(…) and @import in CSS to new addresses (map as above, but every non-absolute address is relative) */
 export function rewriteCss(css, map) {
   return css
     .replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (m, q, ref) => {
@@ -86,7 +86,7 @@ export function rewriteCss(css, map) {
     })
 }
 
-/** srcset: jede Adresse einzeln, Breiten- bzw. Dichteangabe bleibt */
+/** srcset: each address separately, width or density descriptor stays */
 export function rewriteSrcset(v, map) {
   return v
     .split(',')
@@ -111,8 +111,8 @@ function utf8(d) {
 }
 
 /**
- * Dateisystem aus den Dateien des Links: path → blob:-Adresse, bei Bedarf angelegt. Stylesheets und Module werden
- * vorher umgeschrieben; Ringe zwischen Modulen (a importiert b importiert a) bleiben unaufgelöst stehen.
+ * File system from the link's files: path → blob: address, created on demand. Stylesheets and modules are
+ * rewritten beforehand; cycles between modules (a imports b imports a) stay unresolved.
  */
 export function createVfs(files, env = globalThis) {
   const urls = new Map()
@@ -139,7 +139,7 @@ export function createVfs(files, env = globalThis) {
     urls.set(p, u)
     return u
   }
-  /** gedachte Adresse → blob:-Adresse (Sprungmarke bleibt) oder null */
+  /** virtual address → blob: address (fragment stays) or null */
   const urlFor = (virtual) => {
     const p = vfsPath(virtual)
     if (p === null) return null
@@ -151,7 +151,7 @@ export function createVfs(files, env = globalThis) {
   return { urlFor, blobOf, files }
 }
 
-/** Attribute mit Adressen je Element (a-href bleibt: Navigation zu anderen Boards regelt die Web-Ansicht nicht) */
+/** Attributes with addresses per element (a-href stays: the web view does not handle navigation to other boards) */
 const URL_ATTRS = [
   ['img', ['src']],
   ['source', ['src']],
@@ -170,8 +170,8 @@ const URL_ATTRS = [
 ]
 
 /**
- * Laufzeit-Vermittler (als Text, läuft als erstes Skript der Seite): lenkt relative Adressen auf die Dateien. map ist die
- * fertige Tabelle path → blob:-Adresse (alle Dateien vorab angelegt), docUrl die gedachte Adresse der Seite.
+ * Runtime mediator (as text, runs as the page's first script): redirects relative addresses to the files. map is the
+ * finished table path → blob: address (all files created in advance), docUrl the page's virtual address.
  */
 export function shimSource(map, docUrl) {
   return `(function(){
@@ -223,14 +223,14 @@ if(window.FontFace){var FF=window.FontFace;
 }
 
 /**
- * HTML der Seite für den Rahmen vorbereiten. path: Pfad der Seite im Versionsordner (z. B. boards/start.html), files:
- * Dateien des Links. Gibt das umgeschriebene HTML zurück; ohne Dateien unverändert.
+ * Prepare the page's HTML for the frame. path: path of the page in the version folder (e.g. boards/start.html), files:
+ * files of the link. Returns the rewritten HTML; unchanged without files.
  */
 export function preparePage(html, path, files, env = globalThis) {
   if (!files || typeof files !== 'object' || !Object.keys(files).length || typeof env.DOMParser !== 'function') return html
   const docUrl = VFS_BASE + String(path || 'index.html').split('/').map(encodeURIComponent).join('/')
   const vfs = createVfs(files, env)
-  // alle Dateien vorab anlegen: der Vermittler braucht die Tabelle synchron (Bild-src, XHR …)
+  // create all files in advance: the mediator needs the table synchronously (image src, XHR …)
   const table = {}
   for (const p of Object.keys(files)) {
     const u = vfs.blobOf(p)
@@ -263,7 +263,7 @@ export function preparePage(html, path, files, env = globalThis) {
         if (m.scopes && typeof m.scopes === 'object') for (const s of Object.keys(m.scopes)) fix(m.scopes[s])
         el.textContent = JSON.stringify(m)
       } catch {
-        /* ungültige Import-Map bleibt, wie sie ist */
+        /* invalid import map stays as it is */
       }
     } else if (type === 'module') el.textContent = rewriteModule(el.textContent, docUrl, map)
   }

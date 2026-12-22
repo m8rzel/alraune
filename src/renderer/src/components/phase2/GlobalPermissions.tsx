@@ -1,5 +1,5 @@
-// Globale Rechte: Stufe (Frei / Frei im Arbeitsordner / Nachfragen), Heikel-Liste mit Schaltern, „überall erlaubt“.
-// Genutzt in Einstellungen → Rechte und als Schritt der Einrichtung. Nur die Oberfläche ändert diese Werte.
+// Global permissions: level (Free / Free in the working folder / Ask), sensitive list with switches, "allowed everywhere".
+// Used in Settings → Permissions and as a step of the setup. Only the UI changes these values.
 import { X } from 'lucide-react'
 import { PERMISSION_LEVELS, SENSITIVE_ITEMS, type GlobalPermissions, type PermissionLevel } from '@shared/api/phase2'
 import { act, useApi } from '../../lib/api'
@@ -7,7 +7,7 @@ import { cx } from '../../lib/format'
 import { Checkbox } from '../controls'
 import { t } from '@shared/i18n'
 
-/** Drei Karten zur Wahl der Stufe. */
+/** Three cards for choosing the level. */
 export function LevelPicker({ value, onPick, inherit }: { value: PermissionLevel | null; onPick: (l: PermissionLevel | null) => void; inherit?: PermissionLevel }) {
   const items: { id: PermissionLevel | null; label: string; hint: string }[] = [
     ...(inherit ? [{ id: null, label: t('Like global'), hint: t('Currently: {level}', { level: t(PERMISSION_LEVELS.find((l) => l.id === inherit)?.label ?? '') }) }] : []),
@@ -32,7 +32,7 @@ export function LevelPicker({ value, onPick, inherit }: { value: PermissionLevel
   )
 }
 
-/** Heikel-Liste: jeder Eintrag einzeln abschaltbar. */
+/** Sensitive list: each entry can be turned off individually. */
 function SensitiveList({ g, onSave, disabled }: { g: GlobalPermissions; onSave: (patch: Partial<GlobalPermissions>) => void; disabled: boolean }) {
   return (
     <div className={cx('flex flex-col', disabled && 'opacity-55')}>
@@ -49,7 +49,7 @@ function SensitiveList({ g, onSave, disabled }: { g: GlobalPermissions; onSave: 
   )
 }
 
-/** Liste „überall erlaubt“ (aus „Immer erlauben – überall“ auf Rechtekarten), mit Entfernen. */
+/** List "allowed everywhere" (from "Always allow everywhere" on permission cards), with removal. */
 function GlobalList({ title, list, onRemove }: { title: string; list: string[]; onRemove: (v: string) => void }) {
   if (!list.length) return null
   return (
@@ -69,7 +69,7 @@ function GlobalList({ title, list, onRemove }: { title: string; list: string[]; 
   )
 }
 
-/** Ganzer Bereich: Stufe, Heikel-Liste, „überall erlaubt“. compact = ohne Listen (Einrichtung). */
+/** Whole section: level, sensitive list, "allowed everywhere". compact = without lists (setup). */
 export function GlobalPermissionsPanel({ compact }: { compact?: boolean }) {
   const g = useApi('permissions.global.get', [], (e) => e.type === 'projects.changed')
   const save = async (patch: Partial<GlobalPermissions>) => {

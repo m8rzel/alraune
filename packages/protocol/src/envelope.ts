@@ -1,5 +1,5 @@
-// Verschlüsselte Hüllen: XChaCha20-Poly1305 (IETF) mit zufälliger 24-Byte-Nonce, Zusatzdaten (AAD) binden
-// die Hülle an ihren Platz (Objekt, Eintrag). Format: "a1." + base64url(nonce ‖ chiffrat).
+// Encrypted envelopes: XChaCha20-Poly1305 (IETF) with a random 24-byte nonce, additional data (AAD) binds
+// the envelope to its place (object, entry). Format: "a1." + base64url(nonce ‖ ciphertext).
 import { b64, fromUtf8, sodium, unb64, utf8 } from './sodium'
 import type { Identity } from './keys'
 
@@ -40,7 +40,7 @@ export async function openJson<T>(key: Uint8Array, envelope: string, aad: string
   return JSON.parse(fromUtf8(await open(key, envelope, aad))) as T
 }
 
-/** Schlüssel für eine Person verschließen (crypto_box_seal an ihren X25519-Schlüssel) */
+/** Seal a key for a person (crypto_box_seal to their X25519 key) */
 export async function sealForPerson(boxPublic: Uint8Array, key: Uint8Array): Promise<string> {
   const s = await sodium()
   return 's1.' + b64(s.crypto_box_seal(key, boxPublic))

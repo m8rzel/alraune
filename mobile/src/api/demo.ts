@@ -1,5 +1,5 @@
-// Demo-Weg: glaubwürdige Beispieldaten aus dem Screen-Design, damit die App ohne Mac vorführbar ist.
-// Verhält sich wie ein Mac: Aufrufe ändern den Zustand, Live-Events laufen über poll() (inkl. message.delta).
+// Demo path: believable sample data from the screen design, so the app can be shown without a Mac.
+// Behaves like a Mac: calls change the state, live events run through poll() (incl. message.delta).
 import type {
   Artifact,
   ChecklistItem,
@@ -43,7 +43,7 @@ interface World {
   checklist: ChecklistItem[]
   decisions: Decision[]
   artifacts: Artifact[]
-  /** Text, der im laufenden Thread Stück für Stück „live“ ankommt. */
+  /** Text that arrives piece by piece "live" in the running thread. */
   live: { threadId: string; messageId: string; chunks: string[] } | null
 }
 
@@ -151,7 +151,7 @@ function macBookWorld(): World {
     projects: [
       { id: D, name: 'shop-backend', color: '#bf2b28', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(3) },
       { id: N, name: 'fotostudio', color: '#8a5cf6', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(41) },
-      // Läuft gerade auf dem Mac mini: hier nur lesbar, die App bietet den Wechsel an
+      // Currently running on the Mac mini: read-only here, the app offers to switch
       { id: 'p-alraune', name: 'alraune', color: '#3e63ff', pinned: true, archived: false, lockedByDevice: 'Mac mini', updatedAt: ago(60 * 6) },
     ],
     threads: [
@@ -290,7 +290,7 @@ export class DemoTransport implements Transport {
     for (const w of [...this.waiters]) w()
   }
 
-  /** Laufenden Thread live weiterschreiben lassen, solange jemand zuhört. */
+  /** Keep writing the running thread live as long as someone is listening. */
   private ensureLive() {
     if (this.liveTimer) return
     this.liveTimer = setInterval(() => {
@@ -329,7 +329,7 @@ export class DemoTransport implements Transport {
     this.emit({ type: 'message.created', projectId: m.projectId, threadId: m.threadId, message: m })
   }
 
-  /** Antwort Wort für Wort als message.delta streamen. */
+  /** Stream the answer word by word as message.delta. */
   private stream(m: Message, text: string, done?: () => void) {
     const words = text.split(/(?<= )/)
     const timer = setInterval(() => {
@@ -425,7 +425,7 @@ export class DemoTransport implements Transport {
         setTimeout(() => {
           const reply = msg({ id: newId('m'), projectId: th.projectId, threadId: th.id, role: 'thread', content: '', createdAt: new Date().toISOString() })
           this.addMessage(reply)
-          // Ein Chat ohne Projekt hat kein Repo: dort antwortet die Demo wie ein normaler Chat und wird fertig
+          // A chat without a project has no repo: there the demo answers like a normal chat and finishes
           if (th.projectId === INBOX_PROJECT_ID)
             this.stream(reply, demoChatReply(), () => this.touchThread(th, { status: 'done', stepText: null }))
           else this.stream(reply, t('I’m looking at the repo and drafting a plan.'), () => this.touchThread(th, { stepText: t('planning the steps') }))

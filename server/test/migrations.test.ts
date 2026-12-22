@@ -1,5 +1,5 @@
-// S-6: Daten auf Stand Migration 2 (vor dem Teilen) überstehen den Weg zum neuesten Schema –
-// object_keys und log.key_version werden aus der Schlüssel-Version des Bereichs befüllt. SQLite und Postgres.
+// S-6: data at migration 2 (before sharing) survives the way to the newest schema –
+// object_keys and log.key_version are filled from the space's key version. SQLite and Postgres.
 import { afterEach, describe, expect, it } from 'vitest'
 import { migrate } from '../src/store/migrations'
 import { openPostgres } from '../src/store/postgres'
@@ -25,12 +25,12 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     return { sql: (sql = openPostgres(s.url)), url: s.url }
   }
 
-  it('Stand 2 mit Daten → neuester Stand: object_keys und log.key_version stimmen', async () => {
+  it('state 2 with data → newest state: object_keys and log.key_version are correct', async () => {
     const { sql: db, url } = await open()
     expect(await migrate(db, 2)).toBe(2)
     const t = Date.parse('2026-12-18T10:00:00Z')
     await db.run('INSERT INTO accounts (id, email, created_at) VALUES (?, ?, ?)', ['acc1', 'alt@example.org', t])
-    // zwei Bereiche: einer noch auf Version 1, einer schon (per Hand) auf 3
+    // two spaces: one still on version 1, one already (by hand) on 3
     await db.run('INSERT INTO spaces (id, kind, created_at, key_version) VALUES (?, ?, ?, ?)', ['sp1', 'private', t, 1])
     await db.run('INSERT INTO spaces (id, kind, created_at, key_version) VALUES (?, ?, ?, ?)', ['sp3', 'shared', t, 3])
     for (const s of ['sp1', 'sp3'])
@@ -55,13 +55,13 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       ['e2', 1],
       ['e3', 3],
     ])
-    // neue Spalten mit sinnvollen Vorgaben
+    // new columns with sensible defaults
     const sp = await one<{ meta: string; rotation_due: number; org_id: string | null }>(db, 'SELECT meta, rotation_due, org_id FROM spaces WHERE id = ?', ['sp3'])
     expect({ ...sp, rotation_due: Number(sp?.rotation_due) }).toEqual({ meta: '', rotation_due: 0, org_id: null })
-    // zweiter Lauf ist ein No-op
+    // second run is a no-op
     expect(await migrate(db)).toBe(0)
 
-    // der Store liest die migrierten Daten (Postgres über dieselbe Datenbank, SQLite nur im Speicher → hier übersprungen)
+    // the store reads the migrated data (Postgres via the same database, SQLite only in memory → skipped here)
     if (url) {
       const store = await openStore({ databaseUrl: url, sqlitePath: '' })
       try {
@@ -73,5 +73,5 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
 }
 
-describe('Migrationen (SQLite)', () => suite('sqlite'))
-describe.skipIf(!PG_URL)('Migrationen (Postgres)', () => suite('postgres'))
+describe('Migrations (SQLite)', () => suite('sqlite'))
+describe.skipIf(!PG_URL)('Migrations (Postgres)', () => suite('postgres'))

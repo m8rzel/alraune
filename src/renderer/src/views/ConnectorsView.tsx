@@ -1,4 +1,4 @@
-// Connectors: eigene MCP-Server (http oder stdio), gelten für alle Harnesses. Werte nur maskiert, nie zurückgelesen.
+// Connectors: custom MCP servers (http or stdio), apply to all harnesses. Values only masked, never read back.
 import { useEffect, useState } from 'react'
 import { BadgeCheck, ChevronRight, Download, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
 import { MAX_CONNECTOR_HEADERS, type ConnectorClientMode, type ConnectorImportCandidate, type ConnectorInput, type ConnectorScope, type ConnectorView as Connector } from '@shared/api/hub'
@@ -19,7 +19,7 @@ import { localeTag, t, tn } from '@shared/i18n'
 
 interface EntryDraft {
   key: string
-  /** leer + hasValue = alten Wert behalten */
+  /** empty + hasValue = keep old value */
   value: string
   hasValue: boolean
 }
@@ -72,13 +72,13 @@ function EntryEditor({ label, keyPlaceholder, entries, onChange, max }: { label:
 
 type Transport = Connector['transport']
 
-/** Anmeldung wie in Claude: keine, bei Bedarf (Knopf „Anmelden“) oder gleich nach dem Speichern. */
+/** Sign-in like in Claude: none, on demand ("Sign in" button) or right after saving. */
 type SignInMode = 'none' | 'onDemand' | 'now'
 
 function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | null; onClose: () => void; onSaved: (c: Connector, signInNow: boolean) => void }) {
   const [name, setName] = useState(initial?.name ?? '')
   const [transport, setTransport] = useState<Transport>(initial?.transport ?? 'http')
-  // Entfernter Server: Transport steht unter „Erweitert“; solange nicht von Hand gewählt, entscheidet die Adresse (/sse → SSE)
+  // Remote server: transport is under "Advanced"; as long as it isn't chosen by hand, the URL decides (/sse → SSE)
   const [transportPicked, setTransportPicked] = useState(!!initial)
   const web = transport !== 'stdio'
   const [url, setUrl] = useState(initial?.url ?? '')
@@ -95,10 +95,10 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
     void invoke('hub.connectors.clientMetadataUrl').then((u) => (setMetaUrl(u), setMetaUrlLoaded(u))).catch(() => undefined)
   }, [])
   const [clientId, setClientId] = useState(initial?.oauth?.clientId ?? '')
-  // leer = gespeichertes Secret behalten; „clearSecret“ löscht es
+  // empty = keep stored secret; "clearSecret" deletes it
   const [clientSecret, setClientSecret] = useState('')
   const [clearSecret, setClearSecret] = useState(false)
-  // Wie in Claude: Name und Adresse vorn, Anmeldung und Kopfzeilen unter „Erweiterte Einstellungen“
+  // Like in Claude: name and URL up front, sign-in and headers under "Advanced settings"
   const [advanced, setAdvanced] = useState(!!initial && (initial.auth === 'oauth' || initial.headers.length > 0))
   const [scope, setScope] = useState<ConnectorScope>(initial?.scope ?? 'all')
   const [onlyIn, setOnlyIn] = useState<string[]>(initial?.onlyIn ?? [])
@@ -126,20 +126,20 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
       oauthClientSecret: transport === 'http' && auth === 'oauth' && own && clientId.trim() ? (clientSecret.trim() ? clientSecret.trim() : clearSecret ? null : undefined) : null
     }
     setBusy(true)
-    // Adresse der veröffentlichten Identität gilt für alle Connectors
+    // The published identity's address applies to all connectors
     if (transport === 'http' && auth === 'oauth' && clientMode === 'published' && metaUrl.trim() !== metaUrlLoaded) {
       if ((await act('hub.connectors.setClientMetadataUrl', metaUrl.trim())) === undefined) return setBusy(false)
     }
     const saved = await act('hub.connectors.save', input)
     if (!saved) return setBusy(false)
-    // „Ohne Projekt“ gibt es erst nach dem ersten Chat – bei Auswahl jetzt anlegen
+    // "Ohne Projekt" only exists after the first chat – create it now when selected
     if (scope === 'only' && onlyIn.includes(INBOX_PROJECT_ID)) await invoke('inbox.ensure').catch(() => undefined)
     const scoped = await act('hub.connectors.setScope', saved.id, scope, scope === 'only' ? onlyIn : [])
     if (!scoped) return setBusy(false)
-    // gleich prüfen, damit der Status stimmt
+    // check right away so the status is correct
     const checked = await act('hub.connectors.check', saved.id)
     setBusy(false)
-    // „Jetzt anmelden“, oder die Anmeldung war da und ist durch geänderte Einstellungen weg: gleich neu verbinden
+    // "Sign in now", or the sign-in existed and is gone due to changed settings: reconnect right away
     const reconnect = saved.auth === 'oauth' && !saved.oauth?.signedIn && (signInMode === 'now' || !!initial?.oauth?.signedIn)
     onSaved(checked ?? saved, reconnect)
   }
@@ -316,7 +316,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   )
 }
 
-/** Gilt für: alle Projekte oder nur ausgewählte (inkl. „Ohne Projekt“ für Chats). Abschalten je Projekt geht in den Projekt-Einstellungen. */
+/** Applies to: all projects or only selected ones (incl. "Ohne Projekt" for chats). Disabling per project is done in the project settings. */
 function ScopeEditor({ scope, onlyIn, onScope, onOnlyIn }: { scope: ConnectorScope; onlyIn: string[]; onScope: (s: ConnectorScope) => void; onOnlyIn: (ids: string[]) => void }) {
   const s = useStore()
   const targets = [{ id: INBOX_PROJECT_ID, name: t('No project (chats)') }, ...s.projects.filter((p) => !p.archived).map((p) => ({ id: p.id, name: p.name }))]
@@ -353,17 +353,17 @@ function ScopeEditor({ scope, onlyIn, onScope, onOnlyIn }: { scope: ConnectorSco
   )
 }
 
-/** Kurztext zum Bereich für die Liste. */
+/** Short text about the scope for the list. */
 function scopeText(c: Connector, names: Map<string, string>): string {
   const name = (id: string) => (id === INBOX_PROJECT_ID ? t('No project') : (names.get(id) ?? t('deleted project')))
   if (c.scope === 'only') return c.onlyIn.length ? t('Only: {list}', { list: c.onlyIn.map(name).join(', ') }) : t('Selected only – none picked')
   return c.offIn.length ? t('All projects, off in: {list}', { list: c.offIn.map(name).join(', ') }) : t('All projects and chats')
 }
 
-/** Herkunft eines Connectors in einer Zeile; null bei Altdaten ohne Angabe. */
+/** Origin of a connector in one line; null for legacy data without that info. */
 function OriginLine({ c }: { c: Connector }) {
   const o = c.origin
-  // Geräte-Übernahme hat bis zur Freigabe ihre eigene Zeile
+  // A device import has its own line until approved
   if (!o || (o.kind === 'device' && c.handoffFrom)) return null
   const text =
     o.kind === 'registry'
@@ -393,7 +393,7 @@ function OriginLine({ c }: { c: Connector }) {
 
 const SOURCE_LABELS: Record<ConnectorImportCandidate['source'], string> = { 'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', grok: 'Grok Build' }
 
-/** Vorhandene MCP-Server aus den CLI-Konfigurationen (nur lesend, Werte maskiert) auswählen und übernehmen. */
+/** Pick and import existing MCP servers from the CLI configurations (read-only, values masked). */
 function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (imported: Connector[]) => void | Promise<void> }) {
   const scan = useApi('hub.connectors.importScan', [])
   const [sel, setSel] = useState<Set<string> | null>(null)
@@ -483,7 +483,7 @@ export function ConnectorsView() {
   const s = useStore()
   const projectNames = new Map(s.projects.map((p) => [p.id, p.name]))
 
-  // Vom anderen Gerät übernommen: Befehl bzw. Adresse lief hier noch nie – erst zeigen und bestätigen lassen
+  // Imported from another device: the command or URL has never run here – show it first and ask for confirmation
   const releaseHandoff = async (c: Connector): Promise<boolean> => {
     if (!c.handoffFrom) return true
     const target = c.transport === 'stdio' ? `${c.command} ${joinArgs(c.args)}` : (c.url ?? '')
@@ -633,7 +633,7 @@ export function ConnectorsView() {
               </div>
             ))}
           </div>
-          {/* Chats ohne Projekt haben keine Projekt-Einstellungen – ihre Schalter stehen hier */}
+          {/* Chats without a project have no project settings – their switches are here */}
           {items.length > 0 && s.inbox && (
             <section className="flex flex-col gap-2 pt-2">
               <h2 className="m-0 text-[15px] font-medium">{t('In chats without a project')}</h2>
@@ -647,7 +647,7 @@ export function ConnectorsView() {
           onInstalled={(c, needsSignIn) => {
             setCatalog(false)
             list.reload()
-            // Entfernte Server mit OAuth: Anmeldung gleich anbieten (öffnet den Browser erst auf Klick)
+            // Remote servers with OAuth: offer sign-in right away (opens the browser only on click)
             if (needsSignIn) void confirmDialog(t('“{name}” requires signing in with the provider. Sign in in the browser now?', { name: c.name }), { title: t('Sign in'), confirmLabel: t('Sign in') }).then((ok) => {
               if (ok) void signIn(c)
             })
@@ -660,7 +660,7 @@ export function ConnectorsView() {
           onDone={async (imported) => {
             setImporting(false)
             list.reload()
-            // gleich prüfen, damit Status und Werkzeuge stimmen
+            // check right away so status and tools are correct
             for (const c of imported) if (c.enabled) await act('hub.connectors.check', c.id)
             list.reload()
           }}

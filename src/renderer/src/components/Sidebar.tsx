@@ -1,6 +1,6 @@
-// Seitenleiste nach claude.ai: Wortmarke, Ausblenden (mit Symbolleiste), Navigation (scrollt mit der Liste), „Angepinnt“ (Projekte und Artefakte),
-// „Chats“ (ohne Projekt) und „Letzte Elemente“ (Projekte und zuletzt geöffnete Artefakte gemischt, einklappbar), Kontozeile mit Kontomenü.
-// Docs und geplante Aufgaben stehen nicht mehr hier: beide sind Teil der Bibliothek.
+// Sidebar after claude.ai: wordmark, hide (with toolbar), navigation (scrolls with the list), "Pinned" (projects and artifacts),
+// "Chats" (without a project) and "Recents" (projects and recently opened artifacts mixed, collapsible), account row with account menu.
+// Docs and scheduled tasks are no longer here: both are part of the library.
 import { useRef, useState, type ReactNode } from 'react'
 import { t, tn } from '@shared/i18n'
 import {
@@ -73,7 +73,7 @@ function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode
   )
 }
 
-/** Zahl neben „Mit mir geteilt“: geteilte Projekte plus Organisationen, die noch auf den Schlüssel warten */
+/** Number next to "Shared with me": shared projects plus organizations still waiting for the key */
 function SharedCount() {
   const sync = useSyncReady()
   const list = useApi('share.withMe', sync.ready ? [] : null, onShareEvent)
@@ -87,7 +87,7 @@ function SharedCount() {
   )
 }
 
-/** Statuspunkt einer Projektzeile: braucht dich > läuft > anderes Gerät. */
+/** Status dot of a project row: needs you > running > other device. */
 function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
   if (a.needsYou)
     return (
@@ -130,7 +130,7 @@ function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; h
         <span className={cx('min-w-0 truncate', unread && 'font-semibold')}>{p.name}</span>
         <ShareMark badge={share} />
       </span>
-      {/* Abgleich-Fortschritt bleibt beim Überfahren stehen (sein Tooltip nennt die Zahlen) */}
+      {/* Sync progress stays put on hover (its tooltip names the numbers) */}
       <ProjectSyncProgress projectId={p.id} />
       <span className={cx('flex items-center', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
         {unread && !a.needsYou && !a.running ? <span title={t('Unread')} className="h-2 w-2 rounded-full bg-info" /> : <StatusDot p={p} a={a} />}
@@ -151,7 +151,7 @@ function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; h
   )
 }
 
-/** Angepinntes bzw. zuletzt geöffnetes Artefakt/Doc: Typ-Symbol links, kleines Artefakt-Symbol rechts, Menü bei Hover. */
+/** Pinned or recently opened artifact/doc: type icon on the left, small artifact icon on the right, menu on hover. */
 function ArtifactRow({ r, pinned }: { r: LibraryRef; pinned: boolean }) {
   const s = useStore()
   const [pins, setPins] = usePins()
@@ -219,12 +219,12 @@ function Group({ id, label, children, count }: { id: string; label: string; chil
   )
 }
 
-/** Chat ohne Projekt: Klick öffnet, „···“ bei Hover (und Rechtsklick) mit Verschieben und Löschen wie bei claude.ai. */
+/** Chat without a project: click opens, "···" on hover (and right-click) with move and delete like claude.ai. */
 function ChatRow({ t: thread, active, rowRef }: { t: Thread; active: boolean; rowRef: (el: HTMLElement | null) => void }) {
   const s = useStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [moving, setMoving] = useState(false)
-  // Einzeln geteilte Chats liegen in ihrer eigenen Hülle (thread.projectId), erscheinen aber hier
+  // Individually shared chats live in their own wrapper (thread.projectId) but appear here
   const open = () => s.openThread(thread.projectId, thread.id, thread.title)
   const items = (): MenuEntry[] => [
     { label: t('Move to a project'), icon: <FolderInput size={15} />, onSelect: () => setMoving(true) },
@@ -266,7 +266,7 @@ function ChatRow({ t: thread, active, rowRef }: { t: Thread; active: boolean; ro
   )
 }
 
-/** Chats ohne Projekt (eingebautes Projekt „Ohne Projekt“): die letzten zehn, neueste zuerst. */
+/** Chats without a project (built-in project "Ohne Projekt"): the last ten, newest first. */
 function ChatsGroup() {
   const s = useStore()
   const threads = useApi(
@@ -274,7 +274,7 @@ function ChatsGroup() {
     [INBOX_PROJECT_ID],
     (e) => (e.type === 'thread.updated' || e.type === 'message.created' || e.type === 'project.updated' || e.type === 'projects.changed') && (!('projectId' in e) || isLooseChat(s, e.projectId))
   )
-  // Reihenfolge = letzte echte Aktivität (Nachricht, Lauf); Öffnen sortiert nicht um, unter der Maus wird nicht umsortiert
+  // Order = last real activity (message, run); opening doesn't re-sort, nothing is re-sorted under the mouse
   const list = [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
   const { ordered, listProps, itemRef } = useStableOrder(list, (th) => th.id)
   return (
@@ -289,8 +289,8 @@ function ChatsGroup() {
   )
 }
 
-/** Menü am Plus neben „Deine Bibliothek“: die Arten aus „Etwas Neues erstellen“ – Klick setzt die Pille ins Eingabefeld der
- * Startseite (mit dem aktuellen Projekt vorgewählt), wie die Kachel in der Bibliothek. Doc-Vorlagen: unter der Pille „Dokumente“. */
+/** Menu on the plus next to "Your library": the kinds from "Create something new" – a click puts the pill into the input field of the
+ * home page (with the current project preselected), like the tile in the library. Doc templates: under the "Documents" pill. */
 function createItems(s: ReturnType<typeof useStore>): MenuEntry[] {
   return createTileEntries((tile) => {
     setPref(PREF.homeDraftTag, tile.id)
@@ -306,7 +306,7 @@ function AccountRow() {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const name = account.data?.fullName ?? account.data?.userName ?? s.info?.deviceName ?? t('You')
-  // Nichts angemeldet: Hinweis statt „0 Abos“, Klick führt zu Einstellungen → Harnesses (dort „Verbinden“)
+  // Nothing logged in: hint instead of "0 subscriptions", click leads to Settings → Harnesses (there "Connect")
   const none = !!harness.data && connected.length === 0
   const plan = none ? t('No subscription connected – connect') : connected.length === 1 ? (connected[0].plan ?? connected[0].label) : t('{count} subscriptions', { count: connected.length })
   const update = useUpdateState()
@@ -369,7 +369,7 @@ function AccountRow() {
   )
 }
 
-/** Hinweis ohne Netz: Harnesses erreichen ihre Anbieter nicht; Bibliothek, Docs und lokale Projekte gehen weiter. */
+/** Hint when offline: harnesses can't reach their providers; library, docs and local projects keep working. */
 function OfflineNotice() {
   if (useOnline()) return null
   return (
@@ -384,7 +384,7 @@ function OfflineNotice() {
   )
 }
 
-/** Karte „Abos heute“ wie im Entwurf: angemeldete Abos mit echtem Füllstand (nur was die CLI meldet). */
+/** Card "Subscriptions today" as in the mockup: logged-in subscriptions with the real fill level (only what the CLI reports). */
 function SubscriptionsToday() {
   const s = useStore()
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
@@ -420,10 +420,10 @@ function SubscriptionsToday() {
   )
 }
 
-/** overlay: eingeklappte Seitenleiste, die über dem Inhalt aufgleitet (TitleBar/usePeek). */
+/** overlay: collapsed sidebar that slides in over the content (TitleBar/usePeek). */
 export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean } = {}) {
   const s = useStore()
-  // Neu zeichnen, wenn die Reihenfolge der angepinnten Projekte geändert wird
+  // Redraw when the order of the pinned projects changes
   usePref<string[]>(PREF.projectOrder, [])
   usePref<Record<string, boolean>>(PREF.projectUnread, {})
   const live = s.projects.filter((p) => !p.archived)
@@ -433,23 +433,23 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   const [artOpened] = useOpened()
   const shares = useShareBadges()
 
-  // Gleiche Reihenfolge wie ⌘1–⌘9 (lib/shortcuts)
+  // Same order as ⌘1–⌘9 (lib/shortcuts)
   const pinnedIds = pinnedOrder(live)
   const pinned = pinnedIds.map((id) => live.find((p) => p.id === id)!).filter(Boolean)
   const recent = live.filter((p) => !p.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  // Artefakte nur aus noch vorhandenen Projekten (inkl. „Ohne Projekt“, das nie in projects steht); Angepinntes erscheint nicht zusätzlich unter „Letzte Elemente“
+  // Artifacts only from projects that still exist (incl. "Ohne Projekt", which is never in projects); pinned items don't additionally appear under "Recents"
   const liveIds = new Set([...live.map((p) => p.id), INBOX_PROJECT_ID, ...s.pieces.map((x) => x.projectId)])
   const pinnedArts = artPins.filter((r) => liveIds.has(r.projectId))
   const pinnedArtKeys = new Set(pinnedArts.map((r) => r.key))
   const recentMixed = mixRecents(
     recent.map((p) => ({ id: p.id, at: p.updatedAt, p })),
-    // erneutes Öffnen schiebt ein Artefakt nicht wieder nach oben
+    // opening again doesn't push an artifact back to the top
     artOpened.filter((r) => liveIds.has(r.projectId) && !pinnedArtKeys.has(r.key)).map((r) => ({ ...r, at: r.firstAt ?? r.at })),
     12
   )
   const libItems = () => createItems(s)
   const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key))
-  // Eingeklappt: ganz weg (die Titelleiste behält den Umschalter); als Überlagerung nur auf Wunsch
+  // Collapsed: gone entirely (the title bar keeps the toggle); as an overlay only on request
   if (s.sidebarCollapsed && !overlay) return null
 
   return (
@@ -476,16 +476,16 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         onCollapse={s.toggleSidebar}
         onWidth={setWidth}
       />}
-      {/* Oben liegen Ampel und Titelleiste (Umschalter, Zurück/Vor) – hier nur Ziehfläche */}
+      {/* At the top are the traffic lights and title bar (toggle, back/forward) – only a drag area here */}
       <div className="drag h-12 flex-none" />
-      {/* Navigation, Hinweis und Gruppen teilen sich einen Scrollbereich: die Navigation scrollt mit, fix bleiben nur
-          Ziehfläche oben und Kontozeile unten */}
+      {/* Navigation, hint and groups share one scroll area: the navigation scrolls along, only the drag area at the top
+          and the account row at the bottom stay fixed */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         <div className="flex flex-col gap-px px-2 py-1">
           <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label={t('New')} active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
           <NavItem icon={<Search size={16} strokeWidth={1.8} />} label={t('Search')} onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
           <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label={t('Projects')} active={s.view === 'projects'} onClick={() => s.go('projects')} />
-          {/* immer da: „Aus Link übernehmen“ geht auch ohne Konto; die Liste selbst erst mit Speicherort und Schlüssel */}
+          {/* always there: "Import from link" works without an account too; the list itself only with a storage location and key */}
           <NavItem icon={<Users size={16} strokeWidth={1.8} />} label={t('Shared with me')} active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
           <NavItem
             icon={<Library size={16} strokeWidth={1.8} />}

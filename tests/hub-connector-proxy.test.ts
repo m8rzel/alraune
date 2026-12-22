@@ -1,5 +1,5 @@
-// Connector-Proxy: Harness spricht den Connector über Leitstands MCP-Endpunkt an, Leitstand setzt die Zugangsdaten ein.
-// Echter MCP-Server als Gegenstelle (verlangt eine Kopfzeile), Client = MCP-SDK wie in einer Harness.
+// Connector proxy: the harness addresses the connector via Leitstand's MCP endpoint, Leitstand inserts the credentials.
+// Real MCP server as counterpart (requires a header), client = MCP SDK as in a harness.
 import { mkdtempSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -34,7 +34,7 @@ beforeAll(async () => {
   threadId = getRepo().createThread({ projectId, title: 'T', harness: 'claude-code', status: 'review' }).id
   srv = await startMcpServer()
   setMcpEndpointResolver(srv.endpoint)
-  // Gegenstelle: verlangt Authorization: Bearer <SECRET>
+  // Counterpart: requires Authorization: Bearer <SECRET>
   upstream = createServer(async (req, res) => {
     seenAuth.push(String(req.headers.authorization ?? ''))
     if (req.headers.authorization !== `Bearer ${SECRET}`) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end()
@@ -67,19 +67,19 @@ async function client(url: string, token: string): Promise<Client> {
   return c
 }
 
-describe('Connector-Proxy', () => {
-  it('Harness-Konfiguration enthält nur die Proxy-Adresse und Leitstands Thread-Token', () => {
+describe('Connector proxy', () => {
+  it('harness configuration contains only the proxy address and Leitstand\'s thread token', () => {
     const mcp = getMcpEndpoint({ projectId, threadId })
     const [spec] = getActiveConnectors(projectId, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token }))
     expect(spec.url).toContain(`/connector/${connectorId}?`)
     expect(spec.url).toContain(`thread=${threadId}`)
     expect(JSON.stringify(spec)).not.toContain(SECRET)
     expect(spec.headers).toEqual({ Authorization: `Bearer ${mcp.token}` })
-    // ohne Proxy (kein Leitstand-Endpunkt) wie bisher direkt
+    // without proxy (no Leitstand endpoint) direct as before
     expect(JSON.stringify(getActiveConnectors(projectId))).toContain(SECRET)
   })
 
-  it('reicht Werkzeuge durch, setzt die Zugangsdaten ein und gibt das Thread-Token nicht weiter', async () => {
+  it('passes tools through, inserts the credentials and does not forward the thread token', async () => {
     const mcp = getMcpEndpoint({ projectId, threadId })
     const c = await client(connectorProxyUrl(mcp.url, connectorId), mcp.token)
     const tools = await c.listTools()
@@ -91,7 +91,7 @@ describe('Connector-Proxy', () => {
     expect(seenAuth.every((a) => a === `Bearer ${SECRET}`)).toBe(true)
   })
 
-  it('weist gesperrte Werkzeuge ab, ohne sie weiterzugeben', async () => {
+  it('rejects blocked tools without forwarding them', async () => {
     savePermissions(projectId, { denyTools: ['mcp__fake__delete_all'] })
     const mcp = getMcpEndpoint({ projectId, threadId })
     const c = await client(connectorProxyUrl(mcp.url, connectorId), mcp.token)
@@ -104,22 +104,22 @@ describe('Connector-Proxy', () => {
     savePermissions(projectId, { denyTools: [] })
   })
 
-  it('lehnt falsches Token, fremde Threads und unbekannte Connectors ab', async () => {
+  it('rejects wrong token, foreign threads and unknown connectors', async () => {
     const mcp = getMcpEndpoint({ projectId, threadId })
     const url = connectorProxyUrl(mcp.url, connectorId)
     const post = (u: string, token: string) => fetch(u, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })
     expect((await post(url, 'falsch')).status).toBe(401)
     const other = getRepo().createProject({ name: 'Anderes', path: '/tmp' }).id
     const otherEp = getMcpEndpoint({ projectId: other })
-    // Token eines anderen Projekts passt nicht zur Thread-Adresse
+    // Token of another project does not match the thread address
     expect((await post(url, otherEp.token)).status).toBe(401)
     expect((await post(connectorProxyUrl(mcp.url, 'con_gibtsnicht'), mcp.token)).status).toBe(404)
-    // Koordinator-Bezug: gültiges Token, aber Connector dort nicht eingeschaltet
+    // Coordinator reference: valid token, but connector not enabled there
     const coord = getMcpEndpoint({ projectId, role: 'coordinator' })
     expect((await post(connectorProxyUrl(coord.url, connectorId), coord.token)).status).toBe(404)
   })
 
-  it('BOM vor gesperrtem Aufruf wird erkannt; kein gültiges JSON: 400, nichts geht weiter', async () => {
+  it('BOM before a blocked call is detected; no valid JSON: 400, nothing goes through', async () => {
     savePermissions(projectId, { denyTools: ['mcp__fake__delete_all'] })
     const mcp = getMcpEndpoint({ projectId, threadId })
     const post = (body: string) =>
@@ -137,7 +137,7 @@ describe('Connector-Proxy', () => {
     savePermissions(projectId, { denyTools: [] })
   })
 
-  it('folgt keinen Weiterleitungen (Zugangsdaten bleiben beim eingetragenen Host)', async () => {
+  it('follows no redirects (credentials stay with the registered host)', async () => {
     const hits: string[] = []
     const other = createServer((req, res) => {
       hits.push(String(req.headers['x-api-key'] ?? ''))
@@ -155,13 +155,13 @@ describe('Connector-Proxy', () => {
     await new Promise((r) => redir.close(r))
   })
 
-  it('erkennt gesperrte Aufrufe auch in Stapeln', () => {
+  it('detects blocked calls in batches too', () => {
     const lists = { allowTools: [], denyTools: ['mcp__x'] }
     expect(blockedCalls([{ method: 'tools/list', id: 1 }, { method: 'tools/call', id: 2, params: { name: 'a' } }], 'x', lists)).toHaveLength(1)
     expect(blockedCalls({ method: 'tools/call', id: 2, params: { name: 'a' } }, 'y', lists)).toHaveLength(0)
   })
 
-  it('Prüfung: Werkzeug-Infos mit Schreib-Kennzeichen und Kontextkosten', async () => {
+  it('check: tool info with write flags and context cost', async () => {
     const v = await checkConnector(connectorId)
     const echo = v.toolInfo.find((t) => t.name === 'echo')!
     const del = v.toolInfo.find((t) => t.name === 'delete_all')!
@@ -171,7 +171,7 @@ describe('Connector-Proxy', () => {
     expect(v.tools.sort()).toEqual(['delete_all', 'echo'])
   })
 
-  it('Werkzeug-Schalter: abgeschaltet = in tools/list unsichtbar und gesperrt', async () => {
+  it('tool switch: disabled = invisible in tools/list and blocked', async () => {
     setConnectorDisabledTools(connectorId, ['delete_all'])
     const mcp = getMcpEndpoint({ projectId, threadId })
     const c = await client(connectorProxyUrl(mcp.url, connectorId), mcp.token)
@@ -183,7 +183,7 @@ describe('Connector-Proxy', () => {
     setConnectorDisabledTools(connectorId, [])
   })
 
-  it('Auswahl je Harness und je Thread', () => {
+  it('selection per harness and per thread', () => {
     const names = (ctx: { threadId?: string; harness?: string }) => getActiveConnectors(projectId, undefined, ctx).map((s) => s.name)
     expect(names({ harness: 'codex' })).toContain('fake')
     setConnectorOffHarnesses(connectorId, ['codex'])
@@ -199,7 +199,7 @@ describe('Connector-Proxy', () => {
     expect(names({ threadId })).toContain('fake')
   })
 
-  it('Abgeschaltete HTTP-Werkzeuge sperrt der Proxy, nicht die Harness – „Frei“ bleibt frei; lokale sperrt die Harness', () => {
+  it('disabled HTTP tools are blocked by the proxy, not the harness – "Unrestricted" stays unrestricted; local ones are blocked by the harness', () => {
     setConnectorDisabledTools(connectorId, ['delete_all'])
     expect(effectivePermissions(projectId).denyTools ?? []).not.toContain('mcp__fake__delete_all')
     const local = saveConnector({ name: 'lokal', transport: 'stdio', command: 'true' })
@@ -209,7 +209,7 @@ describe('Connector-Proxy', () => {
     setConnectorDisabledTools(local.id, [])
   })
 
-  it('Im Thread abgewählt: auch ein laufender Prozess kommt über den Proxy nicht mehr durch', async () => {
+  it('deselected in the thread: even a running process no longer gets through the proxy', async () => {
     const mcp = getMcpEndpoint({ projectId, threadId })
     setConnectorInPick({ kind: 'thread', threadId }, connectorId, false)
     const r = await fetch(connectorProxyUrl(mcp.url, connectorId), { method: 'POST', headers: { Authorization: `Bearer ${mcp.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
@@ -217,13 +217,13 @@ describe('Connector-Proxy', () => {
     setConnectorInPick({ kind: 'thread', threadId }, connectorId, true)
   })
 
-  it('tools/list über einen SSE-Strom, der offen bleibt: gefilterte Antwort kommt trotzdem sofort', async () => {
+  it('tools/list over an SSE stream that stays open: filtered response still arrives immediately', async () => {
     const open = createServer((req, res) => {
       req.resume()
       req.on('end', () => {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 7, result: { tools: [{ name: 'lesen', inputSchema: { type: 'object' } }, { name: 'weg', inputSchema: { type: 'object' } }] } })}\n\n`)
-        // Strom bleibt bewusst offen
+        // Stream deliberately stays open
       })
     })
     await new Promise<void>((r) => open.listen(0, '127.0.0.1', r))
@@ -241,13 +241,13 @@ describe('Connector-Proxy', () => {
     open.close()
   })
 
-  it('SSE-Ende: nur eine abgeschlossene Antwort mit id zählt, keine Benachrichtigung', () => {
+  it('SSE end: only a completed response with id counts, no notification', () => {
     expect(hasRpcAnswer('data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"message":"error"}}\n\n')).toBe(false)
     expect(hasRpcAnswer('data: {"jsonrpc":"2.0","id":1,"result":{}}')).toBe(false)
     expect(hasRpcAnswer('data: {"jsonrpc":"2.0",\ndata: "id":1,"result":{}}\n\n')).toBe(true)
   })
 
-  it('Neuer Chat: Abwahl im Entwurf gilt beim Vorwärmen und geht in den neuen Thread über', () => {
+  it('new chat: deselection in the draft applies when prewarming and carries over into the new thread', () => {
     const draft = { kind: 'draft' as const, projectId }
     setConnectorInPick(draft, connectorId, false)
     expect(getActiveConnectors(projectId, undefined, { draft: true }).map((s) => s.name)).not.toContain('fake')
@@ -257,7 +257,7 @@ describe('Connector-Proxy', () => {
     expect(connectorsForPick(draft).find((c) => c.id === connectorId)?.on).toBe(true)
   })
 
-  it('Koordinator: nur eingeschaltet, nur Claude Code/Codex, und über den Proxy nur lesende Werkzeuge', async () => {
+  it('coordinator: only enabled, only Claude Code/Codex, and only read-only tools via the proxy', async () => {
     await checkConnector(connectorId)
     const pick = { kind: 'coordinator' as const, projectId }
     expect(connectorsForPick(pick).find((c) => c.id === connectorId)).toMatchObject({ on: false, tools: 1 })

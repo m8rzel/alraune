@@ -1,4 +1,4 @@
-// Erkennung von Ollama (lokale Modelle für OpenCode). Installiert und startet nichts.
+// Detection of Ollama (local models for OpenCode). Installs and starts nothing.
 import type { OllamaStatus } from '@shared/api/phase2'
 import { findBinary } from '../harness/util'
 import { t, tn } from '@shared/i18n'
@@ -8,7 +8,7 @@ const CACHE_MS = 30_000
 
 let cache: { at: number; value: OllamaStatus } | null = null
 
-/** Antwort von /api/tags in Chat- und Nur-Embedding-Modelle aufteilen. */
+/** Split the response of /api/tags into chat and embedding-only models. */
 export function splitOllamaModels(tags: unknown): { models: string[]; embeddingOnly: string[] } {
   const list = (tags as { models?: Array<{ name?: string; model?: string; capabilities?: string[] }> })?.models ?? []
   const models: string[] = []
@@ -35,7 +35,7 @@ export async function ollamaStatus(force = false): Promise<OllamaStatus> {
       split = splitOllamaModels(await res.json())
     }
   } catch {
-    /* läuft nicht */
+    /* not running */
   }
   const detail = running
     ? split.models.length
@@ -51,12 +51,12 @@ export async function ollamaStatus(force = false): Promise<OllamaStatus> {
   return value
 }
 
-/** Letzter bekannter Stand ohne Netz (null = noch nie geprüft). */
+/** Last known state without network (null = never checked). */
 export function cachedOllama(): OllamaStatus | null {
   return cache?.value ?? null
 }
 
-/** OpenCode-Provider-Block für Ollama (OpenAI-kompatible Schnittstelle unter /v1). */
+/** OpenCode provider block for Ollama (OpenAI-compatible interface under /v1). */
 export function ollamaProviderConfig(models: string[], baseUrl = OLLAMA_BASE): Record<string, unknown> {
   return {
     ollama: {

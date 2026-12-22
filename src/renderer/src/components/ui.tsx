@@ -1,4 +1,4 @@
-// Kleine Grundbausteine im Stil der Design-Boards.
+// Small basic building blocks in the style of the design boards.
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { X } from 'lucide-react'
@@ -61,7 +61,7 @@ export function ProjectIcon({ name, color, size = 24, id }: { name: string; colo
   )
 }
 
-/** Harness mit Logo und Name als kleines Abzeichen. */
+/** Harness with logo and name as a small badge. */
 export function HarnessBadge({ harness, title, size = 'sm' }: { harness: HarnessId | string; title?: string; size?: 'sm' | 'md' }) {
   return (
     <span
@@ -91,8 +91,8 @@ export function ProgressRing({ value, color = 'var(--c-text2)', size = 16, spin 
       <circle cx="12" cy="12" r={r} stroke={color} strokeDasharray={`${c * v} ${c}`} transform="rotate(-90 12 12)" />
     </svg>
   )
-  // Drehen über eine HTML-Hülle: eine Animation direkt am <svg> zeichnet Chromium jedes Bild neu (gemessen ~5 % CPU je
-  // laufendem Thread im Renderer), die Hülle läuft auf dem Compositor
+  // Rotating via an HTML wrapper: an animation directly on the <svg> makes Chromium redraw every frame (measured ~5 % CPU per
+  // running thread in the renderer), the wrapper runs on the compositor
   if (!spin) return ring
   return <span className="inline-flex flex-none animate-spin-slow will-change-transform" aria-hidden>{ring}</span>
 }
@@ -162,17 +162,17 @@ export function Modal({
   onClose: () => void
   children: ReactNode
   width?: number
-  /** Feste Höhe (gedeckelt auf das Fenster), z. B. für Einstellungsdialoge mit Navigation; Zahl in px oder CSS-Länge. */
+  /** Fixed height (capped to the window), e.g. for settings dialogs with navigation; number in px or CSS length. */
   height?: number | string
-  /** Ohne Kopfzeile und Innenabstand: der Inhalt baut sein eigenes Layout (Titel bleibt für Screenreader). */
+  /** Without header and padding: the content builds its own layout (the title remains for screen readers). */
   bare?: boolean
   footer?: ReactNode
-  /** Bestätigungsdialog (controls.tsx): hat bei Escape Vorrang; die Markierung sitzt am Dialog selbst, weil er im Portal liegt */
+  /** Confirmation dialog (controls.tsx): takes precedence on Escape; the marker sits on the dialog itself because it lives in the portal */
   confirm?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  // Fokus: kommt der Inhalt erst später (Laden), steht der Fokus auf dem Dialog selbst – nicht hinter ihm.
-  // Beim Schließen zurück auf das auslösende Element.
+  // Focus: if the content only arrives later (loading), focus sits on the dialog itself – not behind it.
+  // On closing, back to the triggering element.
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const t = window.setTimeout(() => {
@@ -185,7 +185,7 @@ export function Modal({
   }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Tab bleibt im obersten Dialog
+      // Tab stays in the topmost dialog
       if (e.key === 'Tab' && ref.current) {
         const dialogs = document.querySelectorAll('[role="dialog"]')
         if (dialogs[dialogs.length - 1] !== ref.current) return
@@ -197,8 +197,8 @@ export function Modal({
         return
       }
       if (e.key === 'Escape') {
-        // Ein offener Bestätigungsdialog (controls.tsx) hat Vorrang vor dem Dialog darunter; eine offene Auswahlliste bzw.
-        // ein Popover (eigener Portal-Layer) schließt zuerst; sonst nur der oberste Dialog (z. B. Bestätigung über den Einstellungen)
+        // An open confirmation dialog (controls.tsx) takes precedence over the dialog underneath; an open select list or
+        // a popover (its own portal layer) closes first; otherwise only the topmost dialog (e.g. a confirmation above the settings)
         const dialogs = document.querySelectorAll('[role="dialog"]')
         const closes = escapeCloses({
           isTopmost: dialogs[dialogs.length - 1] === ref.current,
@@ -216,7 +216,7 @@ export function Modal({
     first?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])
-  // Portal: sonst bricht ein Vorfahr mit transform (virtuelle Nachrichtenliste) die feste Positionierung
+  // Portal: otherwise an ancestor with transform (virtual message list) breaks the fixed positioning
   return createPortal(
     <div className={cx('fixed inset-0 z-50 flex justify-center bg-[rgba(20,19,18,0.36)] animate-fade-in', height ? 'items-center' : 'items-start pt-[12vh]')} onMouseDown={onClose}>
       <div

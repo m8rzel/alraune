@@ -1,5 +1,5 @@
-// Werkzeuge des Koordinators – unabhängig von der Harness. Der lokale Leitstand-MCP-Server bietet sie im
-// Koordinator-Bezug (?role=coordinator) an; so nutzt jede Harness (Claude Code, Codex, Gemini, OpenCode, Grok) dieselben.
+// Coordinator tools – independent of the harness. The local Leitstand MCP server offers them in the
+// coordinator scope (?role=coordinator); this way every harness (Claude Code, Codex, Gemini, OpenCode, Grok) uses the same ones.
 import { createHash } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
@@ -28,7 +28,7 @@ import { t } from '@shared/i18n'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
 
-/** Antwort von thread_message je Zustellstand (threads/manager sendToThread). */
+/** Answer of thread_message per delivery state (threads/manager sendToThread). */
 const SEND_RESULT_TEXT: Record<'started' | 'step' | 'end', string> = {
   started: 'Message delivered.',
   step: 'Message arrives after the current step (the thread is working right now).',
@@ -37,7 +37,7 @@ const SEND_RESULT_TEXT: Record<'started' | 'step' | 'end', string> = {
 
 const USER_WORDS_HINT = 'When you pass on a message from the user: their words from this message, verbatim (the thread shows them in an expandable section)'
 
-/** Ein Werkzeug in neutraler Form: Name, Beschreibung, zod-Felder, Handler. */
+/** A tool in neutral form: name, description, zod fields, handler. */
 export interface CoordinatorToolDef {
   name: string
   description: string
@@ -70,7 +70,7 @@ function threadOfProject(projectId: string, threadId: string) {
   return t
 }
 
-/** Fingerabdruck der Werkzeug-Schemas: ändert er sich (Leitstand-Update), kennt eine fortgesetzte Sitzung noch die alten. */
+/** Fingerprint of the tool schemas: if it changes (Leitstand update), a resumed session still knows the old ones. */
 let toolsSig: string | null = null
 export function coordinatorToolsSignature(): string {
   if (toolsSig) return toolsSig
@@ -83,7 +83,7 @@ export function coordinatorToolsSignature(): string {
   return toolsSig
 }
 
-/** Thread, dessen Änderungen übernommen oder verworfen werden dürfen: fertig zur Prüfung, und der Nutzer hat gerade geschrieben. */
+/** Thread whose changes may be applied or discarded: ready for review, and the user has just written. */
 function settleableThread(projectId: string, threadId: string): Thread {
   const th = threadOfProject(projectId, threadId)
   assertProjectUnlocked(projectId)
@@ -93,7 +93,7 @@ function settleableThread(projectId: string, threadId: string): Thread {
   return th
 }
 
-/** Die Werkzeuge des Koordinators als Liste (für den MCP-Server und für Tests). signal: Abbruch von außen, falls der Aufruf keinen eigenen mitbringt. */
+/** The coordinator tools as a list (for the MCP server and for tests). signal: external abort if the call brings none of its own. */
 export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal | undefined = () => undefined): CoordinatorToolDef[] {
   return [
     tool(
@@ -124,7 +124,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
             userWords: a.user_words
           })
           noteRoutedThread(projectId, { threadId: thread.id, title: thread.title, action: 'started' })
-          // Falls der Thread-Manager die Entscheidung nicht selbst gespeichert hat
+          // In case the thread manager didn't store the decision itself
           if (!getRepo().latestRoutingDecision(thread.id)) recordRoutingDecision(thread.id, projectId, res)
           postMessage({
             projectId,
@@ -168,7 +168,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
             throw new ToolError(`Thread "${plainTitle(th.title)}" is not running (status ${th.status}).`)
           const reason = plainInline(a.reason ?? '').slice(0, 200)
           await stopThread(th.id, { reason: reason ? t('by the coordinator: {reason}', { reason }) : t('by the coordinator') })
-          // Ruhige Zeile im Projekt-Chat, damit der Nutzer sieht, wer warum angehalten hat
+          // Quiet line in the project chat so the user sees who paused and why
           postMessage({ projectId, role: 'system', kind: 'status', content: reason ? t('Thread “{title}” stopped – {reason}', { title: plainTitle(th.title), reason }) : t('Thread “{title}” stopped', { title: plainTitle(th.title) }), meta: { threadId: th.id, stoppedBy: 'coordinator' } })
           return text(`Thread "${plainTitle(th.title)}" stopped. Continue with thread_resume.`)
         })
@@ -183,12 +183,12 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           assertProjectUnlocked(projectId)
           assertThreadUnlocked(th.id)
           if (isThreadActive(th.id) || ['running', 'queued'].includes(th.status)) throw new ToolError(`Thread "${plainTitle(th.title)}" is already running – use thread_message for a correction.`)
-          // Nur angehaltene oder fehlgeschlagene Threads; fertige oder wartende bekommen eine Nachricht (thread_message)
+          // Only paused or failed threads; done or waiting ones get a message (thread_message)
           if (!['stopped', 'failed'].includes(th.status))
             throw new ToolError(`Thread "${plainTitle(th.title)}" is not stopped (status ${th.status}) – use thread_message for a follow-up task.`)
           const note = a.note?.trim() || undefined
           await resumeThread(th.id, note, undefined, { by: 'coordinator' })
-          // Ruhige Zeile im Projekt-Chat wie beim Anhalten; mit Hinweis außerdem der Weitergabe-Vermerk unter der Nutzer-Nachricht
+          // Quiet line in the project chat as when pausing; with a note, also the forwarding remark under the user message
           postMessage({ projectId, role: 'system', kind: 'status', content: t('Thread “{title}” resumed', { title: plainTitle(th.title) }), meta: { threadId: th.id, resumedBy: 'coordinator' } })
           if (note) noteRoutedThread(projectId, { threadId: th.id, title: th.title, action: 'messaged' })
           return text(`Thread "${plainTitle(th.title)}" is running again.`)
@@ -203,7 +203,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           const t = threadOfProject(projectId, a.thread_id)
           assertProjectUnlocked(projectId)
           assertThreadUnlocked(t.id)
-          // Wie beim Anlegen: Markdown fällt weg, Leerraum wird zusammengezogen
+          // As when creating: Markdown is dropped, whitespace is collapsed
           const title = plainInline(a.title).trim().slice(0, 120)
           if (!title) throw new ToolError('The new title is empty.')
           if (title === t.title) return text(`Title stays "${title}".`)
@@ -470,5 +470,5 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
   ]
 }
 
-/** Namen aller Koordinator-Werkzeuge (ohne Präfix; je Harness z. B. mcp__leitstand__thread_start oder leitstand__thread_start). */
+/** Names of all coordinator tools (without prefix; per harness e.g. mcp__leitstand__thread_start or leitstand__thread_start). */
 export { COORDINATOR_MCP_TOOL_NAMES as COORDINATOR_TOOL_NAMES } from '../mcp/endpoint'

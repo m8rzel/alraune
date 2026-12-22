@@ -1,8 +1,8 @@
-// Skriptseiten ohne Live-Laufzeit für einen Lese-Link einmal unsichtbar laufen lassen und den fertigen Stand erfassen.
-// Wie bei den Miniaturen (hub/thumbnail-render.ts): unsichtbares Fenster (Sandbox, ohne Preload, ohne Navigation), darin
-// die Seite in <iframe sandbox="allow-scripts"> (eigener, undurchsichtiger Ursprung; Netz sperrt die CSP des Schemas).
-// Der Hauptprozess liest den DOM über den Unterrahmen (webFrameMain.executeJavaScript) – in die Seite kommt kein Skript.
-// Live-Seiten (alraune.json) nicht hier: deren Daten gibt es nur über die Brücke der geöffneten Vorschau.
+// Run script pages without a live runtime once invisibly for a read link and capture the finished state.
+// Like the thumbnails (hub/thumbnail-render.ts): invisible window (sandbox, no preload, no navigation), inside it
+// the page in <iframe sandbox="allow-scripts"> (own opaque origin; the scheme's CSP blocks the network).
+// The main process reads the DOM via the subframe (webFrameMain.executeJavaScript) – no script gets into the page.
+// Live pages (alraune.json) not here: their data is only available via the bridge of the open preview.
 import { BrowserWindow } from 'electron'
 import type { RenderedPage } from '@shared/api/share'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
@@ -11,10 +11,10 @@ import { SERIALIZE_PAGE } from '../runtime/page-snapshot'
 import { t } from '@shared/i18n'
 
 const LIMIT_MS = 15_000
-/** Nach dem Laden kurz warten: Skripte zeichnen oft erst danach (Diagramme, nachgeladene Teile) */
+/** Wait briefly after loading: scripts often only draw afterwards (charts, lazily loaded parts) */
 const SETTLE_MS = 1_500
 
-/** Fertig gerenderter Stand der Seite (Version version) oder null, wenn sie nicht rechtzeitig lädt */
+/** Fully rendered state of the page (version version) or null if it does not load in time */
 export async function renderArtifactPage(artifactId: string, version: number): Promise<RenderedPage | null> {
   const win = new BrowserWindow({
     show: false,

@@ -1,11 +1,11 @@
-// Ende-zu-Ende: Whiteboard-Kommentare und einfache Seiten (Markdown, HTML, PDF) im Abgleich. Alice teilt ein Projekt mit
-// Bob. Pins auf dem Whiteboard (Leinwand-Koordinaten, Element-Anker) kommen mit Autor an; „Nur kommentieren“ erlaubt
-// Antworten, aber kein Bearbeiten; „Nur lesen“ hält Kommentare zurück. Markdown, HTML-Seite und PDF gehen samt Pins mit
-// (gleiche Kennung design:<id>, gleiche Rechte-Marke); Änderungen an der Seite kommen als neue Version zurück; „Nur
-// lesen“ an einer Seite hält Bobs Änderung zurück. Seiten überschreiben nie ein Artefakt anderer Art.
-// Echter Server aus server/dist/server.js (SQLite im Wegwerf-Ordner).
-// Mutationsproben (im Bericht): ohne Art-Prüfung in writePage (src.format !== c.format) → „überschreibt kein Design“ rot;
-// ohne „genau eine PDF“ in writePage → „PDF-Verweis mit Fremddatei“ rot; Seiten nicht in listLocal → Seiten-Teil rot.
+// End-to-end: whiteboard comments and simple pages (Markdown, HTML, PDF) in sync. Alice shares a project with
+// Bob. Pins on the whiteboard (canvas coordinates, element anchor) arrive with author; "Comment only" allows
+// replies, but no editing; "Read only" holds comments back. Markdown, HTML page and PDF travel along with pins
+// (same identifier design:<id>, same rights marker); changes to the page come back as a new version; "Read
+// only" on a page holds Bob's change back. Pages never overwrite an artifact of a different kind.
+// Real server from server/dist/server.js (SQLite in a throwaway folder).
+// Mutation probes (in the report): without kind check in writePage (src.format !== c.format) → "does not overwrite a design" red;
+// without "exactly one PDF" in writePage → "PDF reference with foreign file" red; pages not in listLocal → pages part red.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -76,7 +76,7 @@ const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
 const get = (p: Person, id: string) => findComment(p.d.repo, id)
 const read = (p: Person, key: DocKey, projectId: string) => readLocal(p.d.repo, p.d.dataDir, key, projectId)
 
-/** Pin wie library.ts/design.ts lokal anlegen (ohne Autor: stempelt der Abgleich) */
+/** Create a pin locally like library.ts/design.ts (without author: sync stamps it) */
 function pin(p: Person, artId: string, body: string, at: { board: string; x: number; y: number; anchor?: string | null; target?: string | null } | null, parent: string | null = null): string {
   const id = newId('acm')
   p.d.repo.db
@@ -87,7 +87,7 @@ function pin(p: Person, artId: string, body: string, at: { board: string; x: num
   return id
 }
 
-/** Artefakt-Datei wie library.ts storeFile ablegen: <projekt>/<id>/v1/<name> */
+/** Store an artifact file like library.ts storeFile: <project>/<id>/v1/<name> */
 function storeArtifact(p: Person, projectId: string, id: string, kind: 'markdown' | 'html' | 'file', title: string, files: Record<string, string | Buffer>, main: string): void {
   const rel = join(projectId, id, 'v1')
   mkdirSync(join(p.d.dataDir, 'artifacts', rel), { recursive: true })
@@ -107,10 +107,10 @@ const whiteboard = (text: string): DesignContent => ({
   html: {}
 })
 
-// Kleinste gültige PDF-Datei (eine leere Seite) – Inhalt egal, es geht um die Bytes
+// Smallest valid PDF file (one empty page) – content does not matter, it is about the bytes
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n')
 
-describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten abgleichen (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('Syncing whiteboard comments and simple pages (real server)', () => {
   const people: Person[] = []
   let a: Person
   let b: Person
@@ -147,14 +147,14 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     proc?.kill()
   })
 
-  it('Whiteboard: Pins mit Leinwand-Stelle und Element, Antwort, Erledigt, „Nur kommentieren“ und „Nur lesen“', async () => {
+  it('whiteboard: pins with canvas position and element, reply, resolved, "Comment only" and "Read only"', async () => {
     const WB: DocKey = 'design:art_wb01'
     expect(writeLocal(a.d.repo, a.d.dataDir, WB, projectId, whiteboard('Erste Idee'), { author: 'Du' })).toBe(true)
     const c1 = pin(a, 'art_wb01', 'Genauer?', { board: '_wb', x: -150, y: 60, anchor: 'idee', target: 'Erste Idee' })
     await settle(a, b)
     expect(get(b, c1)).toMatchObject({ body: 'Genauer?', board_id: '_wb', x: -150, y: 60, anchor: 'idee', target: 'Erste Idee', author_account: aliceAcc, doc: WB })
 
-    // Bob darf nur kommentieren: Antwort und Erledigt kommen an, die Änderung am Whiteboard nicht
+    // Bob may only comment: reply and resolved arrive, the change to the whiteboard does not
     await a.share.setArtifactRight(projectId, WB, bobAcc, 'commenter')
     await settle(a, b)
     expect(b.e.lockedDocs(projectId).get(WB)).toBe('commenter')
@@ -166,7 +166,7 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     expect(get(a, c1)).toMatchObject({ resolution: 'ergänzt', state_by: bobAcc })
     expect((read(a, WB, projectId) as DesignContent).notes[0].text).toBe('Erste Idee')
 
-    // „Nur lesen“: Bobs neuer Pin geht nicht hinaus
+    // "Read only": Bob's new pin does not go out
     await a.share.setArtifactRight(projectId, WB, bobAcc, 'viewer')
     await settle(a, b)
     const blocked = pin(b, 'art_wb01', 'Darf nicht hinaus', { board: '_wb', x: 0, y: 0 })
@@ -174,7 +174,7 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     expect(get(a, blocked)).toBeNull()
   }, 180_000)
 
-  it('Whiteboard: Pin am Element wandert auf beiden Geräten mit, ohne neuen Kommentar-Datensatz; ältere Pins bleiben', async () => {
+  it('whiteboard: pin on an element moves along on both devices without a new comment record; older pins stay', async () => {
     const WB: DocKey = 'design:art_wb02'
     const board = (x: number, y: number, width: number, height: number): DesignContent => ({
       kind: 'design', title: 'Wandern', mode: 'whiteboard', boards: [], html: {},
@@ -187,7 +187,7 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     const onBob = get(b, moving)
     expect(onBob).toMatchObject({ anchor: 'zettel@2500,2500', x: 50, y: 25, author_account: aliceAcc })
 
-    // Bob verschiebt und vergrößert den Zettel; bei Alice kommt nur das Whiteboard neu an, der Kommentar bleibt gleich
+    // Bob moves and enlarges the sticky note; at Alice only the whiteboard arrives anew, the comment stays the same
     expect(writeLocal(b.d.repo, b.d.dataDir, WB, projectId, board(400, -100, 400, 200), { author: 'Du' })).toBe(true)
     await settle(b, a)
     const notes = (read(a, WB, projectId) as DesignContent).notes
@@ -197,12 +197,12 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     expect(whiteboardPinPosition({ x: onAlice.x, y: onAlice.y, anchor: onAlice.anchor }, noteRectLookup(notes as unknown as DesignNote[]))).toEqual({ x: 500, y: -50, state: 'attached' })
     const onBob2 = get(b, moving)!
     expect(whiteboardPinPosition({ x: onBob2.x, y: onBob2.y, anchor: onBob2.anchor }, noteRectLookup((read(b, WB, projectId) as DesignContent).notes as unknown as DesignNote[]))).toEqual({ x: 500, y: -50, state: 'attached' })
-    // Älterer Pin (nur Element-ID) bleibt, wo er war
+    // older pin (element ID only) stays where it was
     const old = get(a, legacy)!
     expect(whiteboardPinPosition({ x: old.x, y: old.y, anchor: old.anchor }, noteRectLookup(notes as unknown as DesignNote[]))).toEqual({ x: 10, y: 10, state: 'free' })
   }, 180_000)
 
-  it('Markdown, HTML-Seite und PDF gehen samt Pins mit; Änderungen zurück; „Nur lesen“ hält Bobs Änderung zurück', async () => {
+  it('Markdown, HTML page and PDF travel along with pins; changes back; "Read only" holds back the change by Bob', async () => {
     storeArtifact(a, projectId, 'art_md01', 'markdown', 'Notizen', { 'notizen.md': '# Plan\n\nErster Absatz.\n', 'index.html': '<pre>Vorschau</pre>' }, 'index.html')
     storeArtifact(a, projectId, 'art_page01', 'html', 'Landingpage', { 'index.html': '<!doctype html><h1>Willkommen</h1>' }, 'index.html')
     storeArtifact(a, projectId, 'art_pdf01', 'file', 'Angebot', { 'angebot.pdf': PDF }, 'angebot.pdf')
@@ -213,13 +213,13 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     const pMd = pin(a, 'art_md01', 'Kürzer', { board: '_page', x: 40, y: 80, anchor: 'md:1', target: 'Absatz „Erster Absatz.“' })
     const pPage = pin(a, 'art_page01', 'Größer', { board: '_page', x: 100, y: 30, target: 'h1' })
     const pPdf = pin(a, 'art_pdf01', 'Preis prüfen', { board: '_page', x: 50, y: 60, anchor: 'page:1' })
-    // Bild-Datei: geht nicht mit – ihr Pin bleibt deshalb auch zu Hause (würde beim Empfänger sonst ewig warten)
+    // image file: does not travel along – so its pin also stays home (would otherwise wait forever at the receiver)
     storeArtifact(a, projectId, 'art_png01', 'file', 'Skizze', { 'skizze.png': Buffer.from([137, 80, 78, 71]) }, 'skizze.png')
     const pPng = pin(a, 'art_png01', 'Nicht teilen', { board: '_page', x: 10, y: 10 })
     await settle(a, b)
     await settle(a, b)
 
-    // Artefakte mit Inhalt beim Empfänger
+    // artifacts with content at the receiver
     const md = b.d.repo.getArtifact('art_md01')!
     expect(md).toMatchObject({ kind: 'markdown', title: 'Notizen', projectId })
     expect(read(b, MD, projectId)).toMatchObject({ kind: 'page', format: 'markdown', text: '# Plan\n\nErster Absatz.\n' })
@@ -229,14 +229,14 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     expect(pdfArt).toMatchObject({ kind: 'file', title: 'Angebot' })
     expect(pdfArt.path.endsWith('angebot.pdf')).toBe(true)
     expect(sha(readFileSync(join(b.d.dataDir, 'artifacts', pdfArt.path)))).toBe(sha(PDF))
-    // Pins mit Autor
+    // pins with author
     expect(get(b, pMd)).toMatchObject({ body: 'Kürzer', board_id: '_page', anchor: 'md:1', author_account: aliceAcc, doc: MD })
     expect(get(b, pPage)).toMatchObject({ body: 'Größer', target: 'h1', author_account: aliceAcc })
     expect(get(b, pPdf)).toMatchObject({ body: 'Preis prüfen', anchor: 'page:1', author_account: aliceAcc })
     expect(get(b, pPng)).toBeNull()
     expect(b.d.repo.getSetting<unknown[]>('sync.pendingComments', [])).toEqual([])
 
-    // Bob ändert den Markdown-Text und antwortet: kommt bei Alice als neue Version an
+    // Bob changes the Markdown text and replies: arrives at Alice as a new version
     const mine = read(b, MD, projectId) as PageContent
     expect(writeLocal(b.d.repo, b.d.dataDir, MD, projectId, { ...mine, text: '# Plan\n\nErster Absatz, gekürzt.\n' }, { author: 'Du' })).toBe(true)
     const reply = pin(b, 'art_md01', 'Gekürzt', null, pMd)
@@ -245,7 +245,7 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     expect(a.d.repo.getArtifact('art_md01')!.version).toBe(2)
     expect(get(a, reply)).toMatchObject({ parent_id: pMd, author_account: bobAcc })
 
-    // „Nur lesen“ an der HTML-Seite: Bobs Änderung bleibt bei ihm
+    // "Read only" on the HTML page: Bob's change stays with him
     await a.share.setArtifactRight(projectId, PAGE, bobAcc, 'viewer')
     await settle(a, b)
     expect(b.e.lockedDocs(projectId).get(PAGE)).toBe('viewer')
@@ -254,7 +254,7 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     expect((read(a, PAGE, projectId) as PageContent).text).toBe('<!doctype html><h1>Willkommen</h1>')
   }, 240_000)
 
-  it('HTML-Seite: Änderung von anderswo behält die Nebendateien der bisherigen Version', () => {
+  it('HTML page: change from elsewhere keeps the side files of the previous version', () => {
     storeArtifact(a, projectId, 'art_side01', 'html', 'Mit CSS', { 'index.html': '<link rel="stylesheet" href="style.css"><h1>Alt</h1>', 'style.css': 'h1{color:red}', 'img/logo.svg': '<svg/>' }, 'index.html')
     const KEY: DocKey = 'design:art_side01'
     expect(writeLocal(a.d.repo, a.d.dataDir, KEY, projectId, { kind: 'page', title: 'Mit CSS', format: 'html', text: '<link rel="stylesheet" href="style.css"><h1>Neu</h1>' })).toBe(true)
@@ -266,7 +266,7 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     expect(readFileSync(join(dir, 'img', 'logo.svg'), 'utf8')).toBe('<svg/>')
   })
 
-  it('HTML-Seite ohne Versionsordner (wie per MCP veröffentlicht): Änderung von anderswo klappt', () => {
+  it('HTML page without version folder (as published via MCP): change from elsewhere works', () => {
     const dir = join(a.d.dataDir, 'artifacts', projectId, 'art_flat01')
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'index.html'), '<h1>Flach</h1>')
@@ -277,16 +277,16 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     expect(readFileSync(join(a.d.dataDir, 'artifacts', art.path), 'utf8')).toBe('<h1>Neu</h1>')
   })
 
-  it('Eine Seite überschreibt nie ein Artefakt anderer Art; PDF-Verweise nur genau eine PDF', () => {
+  it('a page never overwrites an artifact of a different kind; PDF references only exactly one PDF', () => {
     const WB2: DocKey = 'design:art_wb02'
     expect(writeLocal(a.d.repo, a.d.dataDir, WB2, projectId, whiteboard('Bleibt'), { author: 'Du' })).toBe(true)
-    // Seite unter der Kennung eines Designs: nichts geschieht
+    // page under the identifier of a design: nothing happens
     expect(writeLocal(a.d.repo, a.d.dataDir, WB2, projectId, { kind: 'page', title: 'X', format: 'html', text: '<h1>Fremd</h1>' })).toBe(false)
     expect((read(a, WB2, projectId) as DesignContent).notes[0].text).toBe('Bleibt')
-    // Markdown unter der Kennung einer HTML-Seite: anderes Format, nichts geschieht
+    // Markdown under the identifier of an HTML page: different format, nothing happens
     expect(writeLocal(a.d.repo, a.d.dataDir, 'design:art_page01', projectId, { kind: 'page', title: 'X', format: 'markdown', text: '# Fremd' })).toBe(false)
     expect(a.d.repo.getArtifact('art_page01')!.kind).toBe('html')
-    // PDF mit zusätzlicher (oder anderer) Datei: abgelehnt, kein Artefakt entsteht
+    // PDF with an additional (or different) file: rejected, no artifact is created
     const ref = { b: 'A'.repeat(22), k: 'B'.repeat(43), s: 10, h: 'c'.repeat(64), p: 4 * 1024 * 1024 }
     expect(writeLocal(a.d.repo, a.d.dataDir, 'design:art_pdf02', projectId, { kind: 'page', title: 'X', format: 'pdf', text: '', assets: { 'a.pdf': ref, 'skript.js': ref } })).toBe(false)
     expect(writeLocal(a.d.repo, a.d.dataDir, 'design:art_pdf03', projectId, { kind: 'page', title: 'X', format: 'pdf', text: '', assets: { 'skript.js': ref } })).toBe(false)

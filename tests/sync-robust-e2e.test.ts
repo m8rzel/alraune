@@ -1,7 +1,7 @@
-// Robustheit des Abgleichs gegen einen echten Server-Prozess (server/dist, SQLite; mit ALRAUNE_TEST_PG auch Postgres) und
-// über „Nur Speicher“ (Ordner): harter Abbruch der App mitten im Hoch- und Herunterladen (SIGKILL eines eigenen
-// Abgleich-Prozesses), Server-Neustart mit Live-Kanal, falsch gehende Uhr, volle Platte (SQLite-Grenze, Testschalter
-// ENOSPC). Ohne gebauten Server wird übersprungen: cd server && npm install && npm run build
+// Robustness of sync against a real server process (server/dist, SQLite; with ALRAUNE_TEST_PG also Postgres) and
+// via "storage only" (folder): hard abort of the app in the middle of upload and download (SIGKILL of a dedicated
+// sync process), server restart with live channel, wrong clock, full disk (SQLite limit, test switch
+// ENOSPC). Skipped without a built server: cd server && npm install && npm run build
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -32,7 +32,7 @@ function close(d: Device): void {
   d.repo.db.close()
 }
 
-/** Viele Nachrichten in einem Rutsch (Threads × je Thread), wie ein langer Verlauf */
+/** Many messages in one go (threads × per thread), like a long history */
 function bulk(d: Device, projectId: string, threads: number, perThread: number, tag: string): void {
   d.repo.db.transaction(() => {
     for (let t = 0; t < threads; t++) {
@@ -54,7 +54,7 @@ beforeAll(() => setVaultCipher(testVaultCipher))
 
 const DBS: ('sqlite' | 'postgres')[] = PG_URL ? ['sqlite', 'postgres'] : ['sqlite']
 
-describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)', (db) => {
+describe.skipIf(!existsSync(SERVER)).each(DBS)('robustness against the server (%s)', (db) => {
   const root = tempRoot()
   const server = new TestServer(root, db)
   const engines: SyncEngine[] = []
@@ -70,7 +70,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     rmSync(root, { recursive: true, force: true })
   })
 
-  it('App mitten im Hoch- und Herunterladen hart beendet: nichts doppelt, nichts verloren, Abgleich setzt fort', { timeout: 240_000 }, async () => {
+  it('app killed hard in the middle of upload and download: nothing twice, nothing lost, sync continues', { timeout: 240_000 }, async () => {
     const A = makeDevice(root, 'kill-a')
     const B = makeDevice(root, 'kill-b')
     const a = engineFor(A)
@@ -87,7 +87,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     a.stop()
     b.stop()
 
-    // Viel Neues auf A: 2000 Nachrichten in 40 Fäden, drei Anhänge je 6 MB (je 2 Teile)
+    // Lots of new things on A: 2000 messages in 40 threads, three attachments of 6 MB each (2 parts each)
     bulk(A, p.id, 40, 50, 'Absturz')
     const files = [0, 1, 2].map(() => randomBytes(6 * 1024 * 1024 + 1234))
     const withFiles = files.map((f, i) =>
@@ -98,11 +98,11 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     close(A)
     close(B)
 
-    // A: 1. Abbruch mitten im Hochladen der Anhänge
+    // A: 1st abort in the middle of uploading the attachments
     let w = runWorker(bundle, A)
     expect(await w.until((x) => x.up >= 2)).toBe(true)
     await w.kill()
-    // 2. Abbruch, während die Nachrichten in Stapeln zum Server gehen
+    // 2nd abort while the messages go to the server in batches
     const before = await server.logCount()
     w = runWorker(bundle, A)
     let killedMidPush = false
@@ -117,19 +117,19 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     }
     expect(killedMidPush).toBe(true)
     expect(await server.logCount()).toBeLessThan(before + total)
-    // 3. Neustart: läuft zu Ende
+    // 3rd restart: runs to completion
     w = runWorker(bundle, A)
     expect(await w.done).toBe(0)
     expect(w.out).toContain('DONE')
     expect(w.out).not.toMatch(/"error":"/)
 
     reopen(A)
-    // jede Datei genau einmal hochgeladen, alle fertig
+    // every file uploaded exactly once, all done
     expect(count(A, "SELECT COUNT(*) AS n FROM sync_files WHERE direction = 'up'")).toBe(3)
     expect(count(A, "SELECT COUNT(*) AS n FROM sync_files WHERE state <> 'done'")).toBe(0)
     close(A)
 
-    // B: Abbruch mitten im Herunterladen der Anhänge, dann mitten im Holen der Nachrichten (falls noch nicht fertig)
+    // B: abort in the middle of downloading the attachments, then in the middle of fetching the messages (if not done yet)
     w = runWorker(bundle, B)
     const startMsgs = 1
     const midDown = await w.until((x) => x.down >= 1)
@@ -144,13 +144,13 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
 
     reopen(A)
     reopen(B)
-    // nichts verloren, nichts doppelt
+    // nothing lost, nothing twice
     const all = (d: Device): string[] => (d.repo.db.prepare("SELECT id || ':' || content AS x FROM messages ORDER BY id").all() as { x: string }[]).map((r) => r.x)
     expect(count(B, 'SELECT COUNT(*) AS n FROM messages')).toBe(total)
     expect(all(B)).toEqual(all(A))
     expect(count(B, 'SELECT COUNT(*) AS n FROM (SELECT content FROM messages GROUP BY content, thread_id HAVING COUNT(*) > 1)')).toBe(0)
     expect(count(B, 'SELECT COUNT(*) AS n FROM threads')).toBe(41)
-    // Anhänge vollständig und geprüft, keine halben Dateien
+    // Attachments complete and verified, no half files
     for (const [i, m] of withFiles.entries()) {
       const local = filesLocal(B, m.id)
       expect(local).toHaveLength(1)
@@ -162,7 +162,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     close(B)
   })
 
-  it('Server startet während des Abgleichs neu: ruhige Meldung, Abgleich und Live-Kanal erholen sich, keine Dauerschleife', { timeout: 120_000 }, async () => {
+  it('server restarts during sync: calm message, sync and live channel recover, no endless loop', { timeout: 120_000 }, async () => {
     const A = makeDevice(root, 'restart-a')
     const B = makeDevice(root, 'restart-b')
     const a = engineFor(A)
@@ -175,10 +175,10 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     await a.setProject(p.id, true)
     await pair(a, b, server, email)
     await b.syncNow()
-    // A ohne Live-Kanal (zählt sonst bei den Verbindungsversuchen von B mit); abgeglichen wird per Aufruf
+    // A without live channel (otherwise it would count toward B's connection attempts); syncing happens via call
     a.stop()
 
-    // Viele Änderungen, Server stirbt mittendrin
+    // Many changes, server dies in the middle
     bulk(A, p.id, 15, 100, 'Neustart')
     const total = count(A, 'SELECT COUNT(*) AS n FROM messages')
     const before = await server.logCount()
@@ -186,12 +186,12 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     for (let i = 0; i < 5000 && (await server.logCount()) === before; i++) await sleep(2)
     await server.kill()
     const st = await running
-    // Meldung ohne Fachwörter und ohne Stapel; Daten bleiben
+    // Message without jargon and without stack; data stays
     expect(st.error).toMatch(/^Server nicht erreichbar/)
     expect(st.online).toBe(false)
     expect(count(A, 'SELECT COUNT(*) AS n FROM messages')).toBe(total)
 
-    // Live-Kanal von B: kurze Abstände für den Test; zählt Verbindungsversuche, solange der Server weg ist
+    // B's live channel: short intervals for the test; counts connection attempts while the server is gone
     let attempts = 0
     const Orig = globalThis.WebSocket
     globalThis.WebSocket = class extends Orig {
@@ -204,30 +204,30 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
       b.liveRetryMs = { min: 150, max: 800 }
       b.start()
       await sleep(3000)
-      // wachsender Abstand: in 3 s höchstens eine Handvoll Versuche (ohne Abstand wären es Hunderte)
+      // growing interval: at most a handful of attempts in 3 s (without an interval there would be hundreds)
       expect(attempts).toBeGreaterThanOrEqual(2)
       expect(attempts).toBeLessThanOrEqual(9)
       expect(b.status().online).toBe(false)
 
-      // Server wieder da: A macht weiter, B verbindet sich neu und holt, was es verpasst hat
+      // Server back: A continues, B reconnects and fetches what it missed
       b.liveRetryMs = { min: 1500, max: 1500 }
       await server.start()
       await a.syncNow()
       expect(a.status().error).toBeNull()
       const t1 = Date.now()
       while (Date.now() - t1 < 15_000 && count(B, 'SELECT COUNT(*) AS n FROM messages') < total) await sleep(100)
-      // ohne eigenes syncNow im Test: Wiederverbinden holt nach (Live-Meldung „hello“ nach einem Abbruch)
+      // without its own syncNow in the test: reconnecting catches up (live message "hello" after an abort)
       expect(count(B, 'SELECT COUNT(*) AS n FROM messages')).toBe(total)
       expect(b.status().error).toBeNull()
 
-      // Danach live: eine neue Nachricht kommt ohne Zutun an
+      // Live afterwards: a new message arrives without intervention
       const m = A.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Nach dem Neustart' })
       await a.syncNow()
       const t2 = Date.now()
       while (Date.now() - t2 < 5000 && !B.repo.db.prepare('SELECT 1 FROM messages WHERE id = ?').get(m.id)) await sleep(50)
       expect(B.repo.db.prepare('SELECT content FROM messages WHERE id = ?').get(m.id)).toEqual({ content: 'Nach dem Neustart' })
 
-      // Abgelehnte Anmeldung am Live-Kanal (Sitzung beendet): kein Dauerversuch
+      // Rejected login on the live channel (session ended): no endless retrying
       b.stop()
       vaultSet(B.repo, 'token', 'ungueltig-' + randomBytes(8).toString('hex'))
       b.liveRetryMs = { min: 100, max: 200 }
@@ -242,14 +242,14 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     }
   })
 
-  it('Uhr geht Tage vor oder nach: zuletzt gewinnt überall, keine verworfenen eigenen Änderungen', { timeout: 60_000 }, async () => {
+  it('clock runs days ahead or behind: last wins everywhere, no discarded own changes', { timeout: 60_000 }, async () => {
     const email = 'uhr@example.invalid'
     const A = makeDevice(root, 'uhr-a')
     const B = makeDevice(root, 'uhr-b')
     const C = makeDevice(root, 'uhr-c')
     const a = engineFor(A)
-    const b = engineFor(B, () => Date.now() - 2 * DAY) // geht zwei Tage nach
-    const c = engineFor(C, () => Date.now() + 3 * DAY) // geht drei Tage vor
+    const b = engineFor(B, () => Date.now() - 2 * DAY) // runs two days behind
+    const c = engineFor(C, () => Date.now() + 3 * DAY) // runs three days ahead
     engines.push(a, b, c)
     await setupAccount(a, server, email)
     const p = A.repo.createProject({ name: 'Projekt Uhr', path: join(root, 'uhr') })
@@ -267,12 +267,12 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     await round()
     expect([title(A), title(B), title(C)]).toEqual(['A1', 'A1', 'A1'])
 
-    // B (Uhr nach) benennt um: muss überall gewinnen und bei B bleiben
+    // B (clock behind) renames: must win everywhere and stay at B
     B.repo.updateThread(t.id, { title: 'B1' })
     await round()
     expect([title(A), title(B), title(C)]).toEqual(['B1', 'B1', 'B1'])
 
-    // C (Uhr vor) benennt um, danach A (richtige Uhr, aber „früher“ als Cs Zeitpunkt): A gewinnt, weil später
+    // C (clock ahead) renames, then A (correct clock, but "earlier" than C's timestamp): A wins because it is later
     C.repo.updateThread(t.id, { title: 'C1' })
     await round()
     expect([title(A), title(B), title(C)]).toEqual(['C1', 'C1', 'C1'])
@@ -283,13 +283,13 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     await round()
     expect([title(A), title(B), title(C)]).toEqual(['B2', 'B2', 'B2'])
 
-    // Abweichung zum Server ist bekannt (Date-Kopf), für Hinweise und Links
+    // Offset to the server is known (Date header), for hints and links
     expect(Math.abs(c.clockSkew()! - 3 * DAY)).toBeLessThan(5000)
     expect(Math.abs(b.clockSkew()! + 2 * DAY)).toBeLessThan(5000)
     expect(Math.abs(c.serverNow() - Date.now())).toBeLessThan(5000)
   })
 
-  it('Platte voll beim Holen: SQLite-Grenze und Anhang (ENOSPC) – klare Meldung, nichts Halbes, setzt nach Freigabe fort', { timeout: 120_000 }, async () => {
+  it('disk full when fetching: SQLite limit and attachment (ENOSPC) – clear message, nothing half-done, continues after space is freed', { timeout: 120_000 }, async () => {
     const email = 'platte@example.invalid'
     const A = makeDevice(root, 'voll-a')
     const B = makeDevice(root, 'voll-b')
@@ -301,13 +301,13 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     const t = A.repo.createThread({ projectId: p.id, title: 'Faden', harness: 'claude-code' })
     await a.setProject(p.id, true)
     await pair(a, b, server, email)
-    // ohne Live-Kanal: B holt nur, wenn der Test es sagt
+    // without live channel: B only fetches when the test says so
     a.stop()
     b.stop()
     await b.syncNow()
     expect(b.status().error).toBeNull()
 
-    // 1. Datenbank voll: B darf nur noch wenige Seiten wachsen (1000 Nachrichten zu je ~1 KB brauchen viel mehr)
+    // 1. Database full: B may only grow by a few pages (1000 messages of ~1 KB each need much more)
     bulk(A, p.id, 10, 100, 'Platte')
     A.repo.db.prepare("UPDATE messages SET content = content || ? WHERE content LIKE 'Platte %'").run('p'.repeat(1000))
     const big = randomBytes(5 * 1024 * 1024)
@@ -322,7 +322,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     expect(B.repo.db.pragma('integrity_check', { simple: true })).toBe('ok')
     expect(count(B, 'SELECT COUNT(*) AS n FROM messages')).toBeLessThan(total)
 
-    // 2. Datenbank wieder frei, aber die Platte (Anhang-Ordner) voll: Nachrichten kommen, die Datei wartet
+    // 2. Database free again, but the disk (attachments folder) full: messages arrive, the file waits
     B.repo.db.pragma('max_page_count = 1073741823')
     const flag = join(root, 'voll-b-flag')
     writeFileSync(flag, join(B.dataDir, 'attachments'))
@@ -332,10 +332,10 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
       expect(b.status().error).toBe(noSpaceMessage())
       expect(count(B, 'SELECT COUNT(*) AS n FROM messages')).toBe(total)
       expect(filesLocal(B, fm.id)).toEqual([])
-      // wartet weiter (nicht „fehlgeschlagen“), keine fertige Datei am Ziel
+      // keeps waiting (not "failed"), no finished file at the target
       expect(B.repo.db.prepare("SELECT state FROM sync_files WHERE direction = 'down'").all()).toEqual([{ state: 'pending' }])
       expect(walk(join(B.dataDir, 'attachments')).filter((f) => !f.endsWith('.teil'))).toEqual([])
-      // Platz wieder frei: geht von selbst weiter
+      // Space free again: continues by itself
       rmSync(flag)
       await b.syncNow()
       expect(b.status().error).toBeNull()
@@ -348,7 +348,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     }
   })
 
-  it('Abbruch nach dem letzten Teil, vor dem Umbenennen: Datei wird fertig statt „Prüfsumme stimmt nicht“', { timeout: 60_000 }, async () => {
+  it('abort after the last part, before renaming: file gets finished instead of "Prüfsumme stimmt nicht"', { timeout: 60_000 }, async () => {
     const email = 'umbenennen@example.invalid'
     const A = makeDevice(root, 'ren-a')
     const B = makeDevice(root, 'ren-b')
@@ -358,7 +358,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     await setupAccount(a, server, email)
     const p = A.repo.createProject({ name: 'Projekt Umbenennen', path: join(root, 'umbenennen') })
     const t = A.repo.createThread({ projectId: p.id, title: 'Faden', harness: 'claude-code' })
-    // letzte Teil kürzer als 4 MB: genau da lag der Fehler (Datei wurde auf volle Teile verlängert)
+    // last part shorter than 4 MB: exactly there lay the bug (file was extended to full parts)
     const data = randomBytes(4 * 1024 * 1024 + 777)
     const m = A.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: joinAttachments('Anhang', [{ kind: 'file', path: attach(A, p.id, 'rest.bin', data) }]) })
     await a.setProject(p.id, true)
@@ -366,7 +366,7 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     await b.syncNow()
     const [local] = filesLocal(B, m.id)
     expect(sha(readFileSync(local.path))).toBe(sha(data))
-    // Zustand nach einem harten Abbruch zwischen letztem Teil und Umbenennen nachstellen
+    // Recreate the state after a hard abort between the last part and renaming
     const row = B.repo.db.prepare("SELECT blob_id, parts FROM sync_files WHERE direction = 'down'").get() as { blob_id: string; parts: number }
     renameSync(local.path, `${local.path}.teil`)
     B.repo.db.prepare("UPDATE sync_files SET state = 'pending', done_parts = parts WHERE blob_id = ?").run(row.blob_id)
@@ -380,8 +380,8 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     expect(sha(readFileSync(again.path))).toBe(sha(data))
   })
 
-  it('Anmeldung über das Firmenkonto bei vorgehender Uhr: kein vorzeitiges „abgelaufen“', async () => {
-    // Kleiner Nachbau der OIDC-Endpunkte; /v1/info vom echten Server (Protokollversion passt)
+  it('login via the company account with a clock running ahead: no premature "abgelaufen"', async () => {
+    // Small replica of the OIDC endpoints; /v1/info from the real server (protocol version matches)
     const info = await fetch(`${server.url}/v1/info`).then((r) => r.text())
     let begun = 0
     const fake: Server = createServer((req, res) => {
@@ -399,12 +399,12 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
     await new Promise<void>((r) => fake.listen(0, '127.0.0.1', () => r()))
     try {
       const D = makeDevice(root, 'oidc-vor')
-      let offset = 60 * 60_000 // eine Stunde vor
+      let offset = 60 * 60_000 // one hour ahead
       const e = new SyncEngine({ repo: D.repo, dataDir: D.dataDir, deviceName: 'Uhr vor', emitStatus: () => undefined, emitApplied: () => undefined, openExternal: async () => undefined, now: () => Date.now() + offset })
       await e.setStorage({ mode: 'server', url: `http://127.0.0.1:${(fake.address() as { port: number }).port}` })
       await e.oidcStart()
       expect(await e.oidcPoll()).toEqual({ done: false })
-      // wirklich abgelaufen (Uhr des Servers + 10 min): klare Meldung mit Hinweis auf die Uhr
+      // really expired (server clock + 10 min): clear message with a hint about the clock
       offset += 11 * 60_000
       await expect(e.oidcPoll()).rejects.toThrow(/abgelaufen.*Uhr dieses Geräts geht etwa \d+ (Stunden|Minuten) vor/)
     } finally {
@@ -413,11 +413,11 @@ describe.skipIf(!existsSync(SERVER)).each(DBS)('Robustheit gegen den Server (%s)
   })
 })
 
-// ---------- Nur Speicher (Ordner) ----------
+// ---------- Storage only (folder) ----------
 
 interface StoreDev { d: Device; e: SyncEngine }
 
-describe('Robustheit „Nur Speicher“ (Ordner)', () => {
+describe('robustness of "storage only" (folder)', () => {
   const root = tempRoot()
   const devs: StoreDev[] = []
   afterAll(() => {
@@ -465,7 +465,7 @@ describe('Robustheit „Nur Speicher“ (Ordner)', () => {
     return { a, b, folder, p: p.id, t: t.id }
   }
 
-  it('Ordner voll (ENOSPC): klare Meldung, keine halben Dateien im Ordner, setzt nach Freigabe fort', async () => {
+  it('folder full (ENOSPC): clear message, no half files in the folder, continues after space is freed', async () => {
     const { a, b, folder, p, t } = await setup('voll')
     const flag = join(root, 'speicher-voll-flag')
     writeFileSync(flag, folder)
@@ -474,7 +474,7 @@ describe('Robustheit „Nur Speicher“ (Ordner)', () => {
       const m = a.d.repo.addMessage({ projectId: p, threadId: t, role: 'user', content: 'Während die Platte voll ist' })
       await a.e.syncNow()
       expect(a.e.status().error).toBe(noSpaceMessage())
-      // Schreiben ist atomar: keine liegengebliebenen Temp-Dateien (sie belegten den knappen Platz)
+      // Writing is atomic: no leftover temp files (they would occupy the scarce space)
       expect(walk(folder).filter((f) => /\/\.tmp-/.test(f))).toEqual([])
       rmSync(flag)
       await a.e.syncNow()
@@ -487,11 +487,11 @@ describe('Robustheit „Nur Speicher“ (Ordner)', () => {
     }
   })
 
-  it('harter Abbruch zwischen Manifest und eigenem Stand: gleiches Gerät, keine Doppelkette, nichts verloren', async () => {
+  it('hard abort between manifest and own state: same device, no double chain, nothing lost', async () => {
     const { a, b, p, t } = await setup('manifest')
     const id = a.e.store.state().deviceId
     const devicesBefore = (await a.e.devices()).length
-    // Absturz genau nach dem Schreiben des Manifests (eigener Stand nicht mehr gespeichert)
+    // Crash exactly after writing the manifest (own state no longer saved)
     const orig = DeviceStore.prototype.writeManifest
     const spy = vi.spyOn(DeviceStore.prototype, 'writeManifest').mockImplementationOnce(async function (this: DeviceStore, ...args) {
       await orig.apply(this, args)
@@ -501,7 +501,7 @@ describe('Robustheit „Nur Speicher“ (Ordner)', () => {
     await a.e.syncNow()
     expect(a.e.status().error).not.toBeNull()
     spy.mockRestore()
-    // Neustart: übernimmt das eigene Manifest
+    // Restart: takes over its own manifest
     await a.e.syncNow()
     expect(a.e.status().error).toBeNull()
     expect(a.e.store.state().deviceId).toBe(id)
@@ -514,7 +514,7 @@ describe('Robustheit „Nur Speicher“ (Ordner)', () => {
     for (const x of [m, m2]) expect(b.d.repo.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE id = ?').get(x.id)).toEqual({ n: 1 })
   })
 
-  it('Uhr geht zwei Tage nach: eigene Umbenennung gewinnt auch über den Speicher', async () => {
+  it('clock runs two days behind: own rename also wins via the storage', async () => {
     const { a, b, t } = await setup('uhr', () => Date.now() - 2 * DAY)
     const title = (x: StoreDev): string => (x.d.repo.db.prepare('SELECT title FROM threads WHERE id = ?').get(t) as { title: string }).title
     expect(title(b)).toBe('A1')
@@ -527,10 +527,10 @@ describe('Robustheit „Nur Speicher“ (Ordner)', () => {
   })
 })
 
-// ---------- Nur Speicher: harter Abbruch des Prozesses ----------
+// ---------- Storage only: hard abort of the process ----------
 
-describe('„Nur Speicher“: App mitten im Schreiben hart beendet', () => {
-  it('Neustart schreibt weiter, das andere Gerät bekommt alles genau einmal', { timeout: 180_000 }, async () => {
+describe('"storage only": app killed hard in the middle of writing', () => {
+  it('restart continues writing, the other device gets everything exactly once', { timeout: 180_000 }, async () => {
     const root = tempRoot()
     mkdirSync(join(root, 'bin'), { recursive: true })
     const bundle = await bundleWorker(join(root, 'bin'))
@@ -592,10 +592,10 @@ describe('„Nur Speicher“: App mitten im Schreiben hart beendet', () => {
   })
 })
 
-// ---------- S3 mit falsch gehender Uhr (nachgebauter Speicher, prüft nur die Zeit der Signatur) ----------
+// ---------- S3 with a wrong clock (replicated storage, only checks the signature time) ----------
 
-describe('„Nur Speicher“ über S3 bei falsch gehender Uhr', () => {
-  it('lernt die Uhr des Speichers aus der Ablehnung (RequestTimeTooSkewed) und signiert neu; sonst klare Meldung', async () => {
+describe('"storage only" via S3 with a wrong clock', () => {
+  it('learns the storage\'s clock from the rejection (RequestTimeTooSkewed) and re-signs; otherwise a clear message', async () => {
     const serverNow = Date.now()
     const seen: string[] = []
     let honest = true
@@ -613,10 +613,10 @@ describe('„Nur Speicher“ über S3 bei falsch gehender Uhr', () => {
     const b = s3Backend(target, 'geheim', { fetch: fakeFetch, now: () => Date.now() + 2 * DAY })
     expect(Buffer.from((await b.get('a/b.json'))!).toString()).toBe('inhalt')
     expect(seen).toHaveLength(2)
-    // zweiter Versuch mit der Uhr des Speichers; danach gleich richtig
+    // second attempt with the storage's clock; afterwards right straight away
     await b.get('a/c.json')
     expect(seen).toHaveLength(3)
-    // ohne Date-Kopf nicht zu retten: Meldung nennt die Uhr statt „Zugangsdaten prüfen“
+    // cannot be saved without a Date header: message names the clock instead of "Zugangsdaten prüfen"
     honest = false
     const c = s3Backend({ ...target, bucket: `${target.bucket}-2` }, 'geheim', { fetch: fakeFetch, now: () => Date.now() + 2 * DAY })
     await expect(c.put('a/d.json', new Uint8Array([1]))).rejects.toThrow(/Uhrzeit dieses Geräts weicht/)

@@ -1,18 +1,18 @@
-// Eigenes URL-Schema für Lese-Links: alraune://link/<https|http>/<server>[/pfad]/l/<id>#<schlüssel>
-// Die Web-Ansicht (server/web/link.js) baut daraus „In Alraune öffnen“. Die App übernimmt dabei nie selbst:
-// Sie öffnet „Mit mir geteilt“ mit vorausgefüllter Adresse, übernommen wird erst nach Klick auf „Übernehmen“.
-// Der Schlüssel bleibt wie im Web im Fragment (#…). Alles, was keine gültige http(s)-Link-Adresse ergibt, wird verworfen.
-// Registriert wird das Schema nur im Paket (electron-builder `protocols` → CFBundleURLTypes), nie zur Laufzeit.
+// Own URL scheme for read links: alraune://link/<https|http>/<server>[/path]/l/<id>#<key>
+// The web view (server/web/link.js) builds "Open in Alraune" from it. The app never adopts anything by itself:
+// it opens "Shared with me" with the address pre-filled; it is only adopted after a click on "Adopt".
+// As on the web, the key stays in the fragment (#…). Anything that does not yield a valid http(s) link address is discarded.
+// The scheme is only registered in the package (electron-builder `protocols` → CFBundleURLTypes), never at runtime.
 import { parseLinkUrl } from './sync/link-import'
 
 export const APP_LINK_SCHEME = 'alraune'
 const PREFIX = `${APP_LINK_SCHEME}://link/`
-/** Mehr braucht eine Link-Adresse nie; längere Eingaben werden gar nicht erst zerlegt */
+/** A link address never needs more; longer input is not even parsed */
 const MAX_LENGTH = 2048
 
 /**
- * alraune://link/https/example.org/l/<id>#<key> → https://example.org/l/<id>#<key>; null bei allem anderen
- * (fremdes Schema, anderer Befehl, Zugangsdaten in der Adresse, Query, fehlender Schlüssel, …).
+ * alraune://link/https/example.org/l/<id>#<key> → https://example.org/l/<id>#<key>; null for everything else
+ * (foreign scheme, other command, credentials in the address, query, missing key, …).
  */
 export function parseAppLink(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length > MAX_LENGTH) return null
@@ -22,13 +22,13 @@ export function parseAppLink(raw: unknown): string | null {
   const m = /^(https|http)\/([^/?#]+)(\/[^?#]*)(#[^#]*)$/.exec(rest)
   if (!m) return null
   const [, scheme, host, path, hash] = m
-  // Host nur als Name[:Port] bzw. [IPv6][:Port] – kein „user@“, keine Leer- oder Steuerzeichen
+  // Host only as name[:port] or [IPv6][:port] – no "user@", no whitespace or control characters
   if (!/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/.test(host)) return null
   const candidate = `${scheme}://${host}${path}${hash}`
   try {
     const parsed = parseLinkUrl(candidate)
     const u = new URL(candidate)
-    // Nach dem Zerlegen muss dieselbe Adresse herauskommen (keine Umdeutung durch den URL-Parser)
+    // After parsing, the same address must come out (no reinterpretation by the URL parser)
     if (u.host.toLowerCase() !== host.toLowerCase() || u.search) return null
     return `${parsed.origin}/l/${parsed.id}#${parsed.key}`
   } catch {
@@ -36,19 +36,19 @@ export function parseAppLink(raw: unknown): string | null {
   }
 }
 
-/** Gegenstück für Tests und die Web-Ansicht: https://…/l/<id>#<key> → alraune://link/https/… */
+/** Counterpart for tests and the web view: https://…/l/<id>#<key> → alraune://link/https/… */
 export function toAppLink(httpUrl: string): string {
   const u = new URL(httpUrl)
   return `${PREFIX}${u.protocol.replace(':', '')}/${u.host}${u.pathname}${u.hash}`
 }
 
-/** alraune://open – nur die App nach vorn holen (Popup der Chrome-Erweiterung, „Alraune öffnen“). Trägt keine Daten. */
+/** alraune://open – only bring the app to the front (popup of the Chrome extension, "Open Alraune"). Carries no data. */
 export const OPEN_APP_LINK = `${APP_LINK_SCHEME}://open`
 export function isOpenAppLink(raw: unknown): boolean {
   return typeof raw === 'string' && /^alraune:\/\/open\/?$/i.test(raw.trim())
 }
 
-/** Erste alraune://-Adresse aus einer Befehlszeile (Windows/Linux: zweite Instanz bzw. Start über das Schema); alraune://open als OPEN_APP_LINK */
+/** First alraune:// address from a command line (Windows/Linux: second instance or start via the scheme); alraune://open as OPEN_APP_LINK */
 export function appLinkFromArgv(argv: readonly string[]): string | null {
   for (const a of argv) {
     if (typeof a === 'string' && a.toLowerCase().startsWith(`${APP_LINK_SCHEME}:`)) return isOpenAppLink(a) ? OPEN_APP_LINK : parseAppLink(a)
@@ -57,8 +57,8 @@ export function appLinkFromArgv(argv: readonly string[]): string | null {
 }
 
 /**
- * Wartende Adresse bis die Oberfläche sie abholt (Kaltstart über das Schema: Fenster lädt noch). Nur die jüngste zählt.
- * Die Oberfläche holt sie mit share.takeIncomingLink ab, nachdem `notify` (UiEvent link.incoming) sie geweckt hat.
+ * Pending address until the UI picks it up (cold start via the scheme: window still loading). Only the newest counts.
+ * The UI picks it up with share.takeIncomingLink after `notify` (UiEvent link.incoming) has woken it.
  */
 let pending: string | null = null
 

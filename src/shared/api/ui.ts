@@ -1,28 +1,28 @@
-// IPC-Kanäle für Oberflächen-Funktionen: Darstellung, Konto, Dateiauswahl, Finder, kürzlich genutzte Repos, Projekt löschen.
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels for UI functions: appearance, account, file picker, Finder, recently used repos, deleting projects.
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { Project } from '../types'
 import type { Locale } from '../i18n'
 
 export type ThemeSource = 'system' | 'light' | 'dark'
 
 export interface AccountInfo {
-  /** Kurzname des macOS-Kontos, z. B. „marcel“. */
+  /** Short name of the macOS account, e.g. "marcel". */
   userName: string
-  /** Voller Name aus dem macOS-Konto, null = nicht lesbar. */
+  /** Full name from the macOS account, null = not readable. */
   fullName: string | null
 }
 
 export interface RecentRepo {
   path: string
   name: string
-  /** Letzte Änderung am Git-Stand (ISO). */
+  /** Last change to the Git state (ISO). */
   updatedAt: string
 }
 
 export interface AttachmentImport {
-  /** Ursprünglicher Pfad (bzw. Name bei Daten ohne Pfad). */
+  /** Original path (or name for data without a path). */
   source: string
-  /** Pfad der Kopie, wenn es geklappt hat. */
+  /** Path of the copy, if it worked. */
   path?: string
   name: string
   size?: number
@@ -40,45 +40,45 @@ export interface AttachmentInfo {
 export type AttachmentPreview = { type: 'image'; dataUrl: string } | { type: 'text'; text: string; truncated: boolean } | { type: 'pdf'; url: string }
 
 export interface UiApi {
-  /** Setzt nativeTheme.themeSource, damit prefers-color-scheme und native Elemente folgen. */
+  /** Sets nativeTheme.themeSource so that prefers-color-scheme and native elements follow. */
   'ui.setThemeSource': (source: ThemeSource) => void
   /** Language of the app (Settings → General); the main process stores it for menus, notifications and agents. */
   'ui.setLocale': (locale: Locale) => Locale
   'ui.account': () => AccountInfo
-  /** Dateiauswahl für Anhänge im Composer. Leere Liste = abgebrochen. */
+  /** File picker for attachments in the composer. Empty list = cancelled. */
   'ui.pickFiles': (kind: 'files' | 'images') => string[]
   /**
-   * Kopiert Dateien in den Anhang-Ordner von Leitstand, damit sie nicht verschwinden, wenn das Original gelöscht wird.
-   * Keine Größengrenze; fehlende oder unlesbare Dateien (oder volle Platte) kommen mit error zurück.
+   * Copies files into Leitstand's attachment folder so they do not disappear when the original is deleted.
+   * No size limit; missing or unreadable files (or a full disk) come back with error.
    */
-  /** projectId: Ablage je Projekt (zieht beim Gerätewechsel mit); ohne = gemeinsamer Ordner. */
+  /** projectId: storage per project (moves along on device switch); without = shared folder. */
   'attachments.import': (paths: string[], projectId?: string | null) => AttachmentImport[]
   /**
-   * Eingefügte oder gezogene Daten ohne Pfad (z. B. Screenshot aus der Zwischenablage) in Stücken speichern:
-   * dataStart → dataAppend (je höchstens ATTACHMENT_DATA_CHUNK Byte, der Reihe nach) → dataFinish; bei Fehlern dataAbort.
+   * Store pasted or dragged data without a path (e.g. a screenshot from the clipboard) in chunks:
+   * dataStart → dataAppend (each at most ATTACHMENT_DATA_CHUNK bytes, in order) → dataFinish; on errors dataAbort.
    */
   'attachments.dataStart': (name: string, projectId?: string | null) => { id: string } | { error: string }
   'attachments.dataAppend': (id: string, chunk: Uint8Array) => boolean
   'attachments.dataFinish': (id: string) => AttachmentImport
   'attachments.dataAbort': (id: string) => void
-  /** Größe, Typ, Seitenzahl (PDF) und ob die Datei noch da ist. */
+  /** Size, type, page count (PDF) and whether the file is still there. */
   'attachments.info': (paths: string[]) => AttachmentInfo[]
-  /** Vorschau: Bild als data-URL, Text als Auszug; sonst null (dann öffnen). */
+  /** Preview: image as data URL, text as an excerpt; otherwise null (then open it). */
   'attachments.preview': (path: string) => AttachmentPreview | null
-  /** Öffnet die Datei mit dem Standardprogramm – nur Dokument- und Bildtypen, nie Programme oder Skripte. */
+  /** Opens the file with the default program – only document and image types, never programs or scripts. */
   'attachments.open': (path: string) => boolean
-  /** Zeigt eine angehängte Datei im Finder (nur Dateien; öffnet nichts). */
+  /** Shows an attached file in the Finder (files only; opens nothing). */
   'attachments.reveal': (path: string) => boolean
-  /** Zeigt eine Datei oder einen Ordner im Finder. false = existiert nicht. */
+  /** Shows a file or folder in the Finder. false = does not exist. */
   'ui.revealPath': (path: string) => boolean
-  /** Schließt das Fenster (⌘W, wenn kein Inhalts-Tab offen ist). */
+  /** Closes the window (⌘W when no content tab is open). */
   'ui.closeWindow': () => void
-  /** Öffnet einen Ordner im Finder (nur Ordner, keine Dateien). */
+  /** Opens a folder in the Finder (folders only, no files). */
   'ui.openFolder': (path: string) => boolean
-  /** Git-Repos in üblichen Entwicklungsordnern, neueste zuerst, ohne bestehende Projekte. */
+  /** Git repos in common development folders, newest first, without existing projects. */
   'ui.recentRepos': () => RecentRepo[]
-  /** Archivierte Projekte (projects.list liefert nur aktive). */
+  /** Archived projects (projects.list returns only active ones). */
   'projects.listArchived': () => Project[]
-  /** Löscht ein Projekt samt Threads, Chat und Memory aus Leitstand. Der Ordner auf der Platte bleibt. */
+  /** Deletes a project including threads, chat and memory from Leitstand. The folder on disk stays. */
   'projects.delete': (projectId: string) => void
 }

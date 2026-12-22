@@ -1,4 +1,4 @@
-// Netzstatus im Renderer (navigator.onLine samt online/offline-Ereignissen) – nur Anzeige, blockiert nichts.
+// Network status in the renderer (navigator.onLine plus online/offline events) – display only, blocks nothing.
 import { useSyncExternalStore } from 'react'
 
 const subscribe = (cb: () => void) => {

@@ -1,6 +1,6 @@
-// Eingabefeld wie in der Claude-iOS-App: links ein runder „+“-Knopf (Sheet mit Anhängen und weiteren Aktionen),
-// rechts Mikro (Diktat) und ein gefüllter runder Senden-Knopf (Akzent, deaktiviert blass). Hochgeladene Anhänge
-// stehen als Chips über dem Feld; beim Senden wird der Anhangsblock angehängt. Läuft etwas, wird aus Senden Stopp.
+// Input field like in the Claude iOS app: on the left a round "+" button (sheet with attachments and more actions),
+// on the right a mic (dictation) and a filled round send button (accent, pale when disabled). Uploaded attachments
+// sit as chips above the field; on sending, the attachment block is appended. While something runs, send becomes stop.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Pressable, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -16,7 +16,7 @@ import { fonts, useTheme } from '@/theme'
 import { BottomSheet, SheetList, type SheetItem } from './Sheet'
 import { Txt } from './ui'
 
-/** Ziel für Anhänge: Mac (Transport) und Projekt (null = ohne Projekt). Ändert sich `key`, fallen Anhänge weg. */
+/** Target for attachments: Mac (transport) and project (null = no project). If `key` changes, attachments are dropped. */
 export interface ComposerAttach {
   key: string
   transport: Transport
@@ -56,27 +56,27 @@ export function Composer({
   minLines = 1,
 }: {
   placeholder: string
-  /** Kleine Zeile über dem Feld, z. B. „alraune · Mac mini · sonnet“. Antippen öffnet ebenfalls das „+“-Sheet. */
+  /** Small line above the field, e.g. "alraune · Mac mini · sonnet". Tapping it also opens the "+" sheet. */
   context?: string | null
-  /** Anhänge erlauben (Foto, Fotos, Datei) und dorthin hochladen. */
+  /** Allow attachments (photo, photos, file) and upload them there. */
   attach?: ComposerAttach | null
   plusTitle?: string
-  /** Weitere Einträge im „+“-Sheet unter den Anhängen. */
+  /** More entries in the "+" sheet below the attachments. */
   plusActions?: SheetItem[]
   onPlusAction?: (id: string) => void
-  /** Eigener Inhalt am Ende des „+“-Sheets (z. B. Zielwahl); `close` schließt das Sheet. */
+  /** Custom content at the end of the "+" sheet (e.g. target choice); `close` closes the sheet. */
   plusExtra?: (close: () => void) => ReactNode
-  /** Rückfall ohne eigenes Sheet: „+“ ruft nur das auf. */
+  /** Fallback without its own sheet: "+" only calls this. */
   onPlus?: () => void
-  /** Liefert true, wenn gesendet wurde (dann werden Feld und Anhänge geleert). */
+  /** Returns true if it was sent (then the field and attachments are cleared). */
   onSend: (text: string) => Promise<boolean>
-  /** Läuft gerade etwas? Dann wird aus Senden ein Stopp-Knopf (solange das Feld leer ist). */
+  /** Is something running? Then send becomes a stop button (as long as the field is empty). */
   busy?: boolean
   onStop?: () => void
-  /** Eingabe gesperrt (z. B. Projekt läuft auf einem anderen Mac). */
+  /** Input locked (e.g. project runs on another Mac). */
   lockedText?: string | null
   lockedAction?: ReactNode
-  /** Im Seiteninhalt statt unten angedockt (Startseite). */
+  /** Inside the page content instead of docked at the bottom (home page). */
   inline?: boolean
   minLines?: number
 }) {
@@ -89,14 +89,14 @@ export function Composer({
   const cancelled = useRef(new Set<string>())
   const fileSeq = useRef(0)
 
-  // Anderes Ziel (Mac/Projekt): hochgeladene Anhänge gehören zum alten Ziel und fallen weg
+  // Different target (Mac/project): uploaded attachments belong to the old target and are dropped
   const attachKey = attach?.key ?? null
   const [prevAttachKey, setPrevAttachKey] = useState(attachKey)
   if (prevAttachKey !== attachKey) {
     setPrevAttachKey(attachKey)
     setFiles([])
   }
-  // Laufende Uploads am alten Ziel (Zielwechsel) oder beim Verlassen abbrechen, damit der Mac keine Reste behält
+  // Abort running uploads at the old target (target change) or when leaving, so the Mac keeps no leftovers
   const inflight = useRef(new Set<string>())
   useEffect(() => {
     const running = inflight.current
@@ -159,7 +159,7 @@ export function Composer({
   }
 
   const removeFile = (key: string) => {
-    // Läuft der Upload noch, bricht uploadFile vor dem nächsten Stück ab und gibt den Platz am Mac frei
+    // If the upload is still running, uploadFile aborts before the next chunk and frees the space on the Mac
     cancelled.current.add(key)
     setFiles((prev) => prev.filter((f) => f.key !== key))
   }
@@ -297,7 +297,7 @@ export function Composer({
   )
 }
 
-/** Chip über dem Feld: Symbol, Name, Fortschritt bzw. Fehler, X zum Entfernen. */
+/** Chip above the field: icon, name, progress or error, X to remove. */
 function FileChip({ file, onRemove }: { file: PendingFile; onRemove: () => void }) {
   const { c } = useTheme()
   const Icon = file.image ? ImageIcon : FileIcon
@@ -331,7 +331,7 @@ function FileChip({ file, onRemove }: { file: PendingFile; onRemove: () => void 
   )
 }
 
-/** Mikro-Knopf; beim Diktat akzentgetönt mit einem Ring, der mit dem Pegel wächst. */
+/** Mic button; during dictation tinted with the accent, with a ring that grows with the level. */
 function MicButton({ recording, level, onPress }: { recording: boolean; level: number; onPress: () => void }) {
   const { c } = useTheme()
   return (
@@ -356,7 +356,7 @@ function MicButton({ recording, level, onPress }: { recording: boolean; level: n
   )
 }
 
-/** Diktat auf Deutsch: Zwischenergebnisse landen direkt im Feld, erneut tippen beendet. */
+/** Dictation in German: interim results go straight into the field, tapping again ends it. */
 function useDictation(text: string, setText: (s: string) => void) {
   const [recording, setRecording] = useState(false)
   const [level, setLevel] = useState(0)
@@ -406,7 +406,7 @@ function useDictation(text: string, setText: (s: string) => void) {
           const heard = e.results[0]?.transcript ?? ''
           const next = join(base.current, heard)
           setText(next)
-          // Nach einem Endergebnis beginnt die Erkennung neu – bisherigen Text festhalten
+          // After a final result recognition starts over – keep the text so far
           if (e.isFinal) base.current = next
         }),
         mod.addListener('volumechange', (e) => setLevel(Math.max(0, Math.min(1, e.value / 10)))),
@@ -429,7 +429,7 @@ function useDictation(text: string, setText: (s: string) => void) {
     }
   }
 
-  /** Beim Senden: Diktat ohne weiteres Ergebnis beenden, damit das geleerte Feld leer bleibt. */
+  /** On sending: end dictation without a further result, so the cleared field stays empty. */
   const cancel = () => {
     if (!recording) return
     unsubscribe()

@@ -1,4 +1,4 @@
-// Registriert den MCP-Server als Hintergrunddienst beim App-Start.
+// Registers the MCP server as a background service at app start.
 import { registerStarter } from '../services/startup'
 import { startAppMcpServer } from './server'
 

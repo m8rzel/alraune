@@ -1,6 +1,6 @@
-// Rechte je Artefakt (Doc, Design, Whiteboard) innerhalb eines geteilten Projekts. Vertrag: packages/protocol/src/wire-share.ts
-// (Abschnitt „Rechte je Artefakt“). Der Server sieht nur die Artefakt-Marke in der Yjs-Kennung, nie welches Artefakt.
-// Durchgesetzt wird nur das Schreiben – Lesen lässt sich innerhalb eines Projekts nicht einschränken (gleicher Schlüssel).
+// Permissions per artifact (doc, design, whiteboard) within a shared project. Contract: packages/protocol/src/wire-share.ts
+// (section "Permissions per artifact"). The server only sees the artifact tag in the Yjs identifier, never which artifact.
+// Only writing is enforced – reading cannot be restricted within a project (same key).
 import type { FastifyInstance } from 'fastify'
 import {
   ARTIFACT_ALL,
@@ -19,20 +19,20 @@ import type { ObjectRightRow, Store } from './store/types'
 
 const ARTIFACT_ROLES: ArtifactRole[] = ['viewer', 'commenter']
 const ACCOUNT = /^[A-Za-z0-9_:-]{1,160}$/
-/** Höchstzahl Einschränkungen je Objekt (Schutz vor Aufblähen) */
+/** Maximum number of restrictions per object (protection against bloat) */
 const MAX_RIGHTS = 2000
 
 const wire = (r: ObjectRightRow): ArtifactRightWire => ({ tag: r.tag, account: r.account_id, role: r.role })
 
-/** owner und admin verwalten die Rechte und sind selbst nicht einschränkbar */
+/** owner and admin manage the permissions and cannot be restricted themselves */
 const exempt = (role: SpaceRole): boolean => ROLE_RANK[role] >= ROLE_RANK.admin
 
-/** Rollen im Bereich, die nur Kommentar-Einträge schreiben dürfen (wire-share.ts, COMMENT_ENTRY_PREFIX) */
+/** Roles in the space that may only write comment entries (wire-share.ts, COMMENT_ENTRY_PREFIX) */
 const COMMENT_ONLY_ROLES: SpaceRole[] = ['commenter', 'guest']
 
 /**
- * Darf diese Rolle im Bereich überhaupt anhängen? owner/admin/editor alles; commenter/guest nur Kommentar-Einträge (mit
- * Marke); viewer nichts. Wirft 403.
+ * May this role in the space append at all? owner/admin/editor everything; commenter/guest only comment entries (with
+ * tag); viewer nothing. Throws 403.
  */
 export function checkSpaceWrite(role: SpaceRole, entryIds: string[]): void {
   if (ROLE_RANK[role] >= ROLE_RANK.editor) return
@@ -41,21 +41,21 @@ export function checkSpaceWrite(role: SpaceRole, entryIds: string[]): void {
 }
 
 /**
- * Speicher von Live-Seiten, der nur Admins gehört (yjs-s, wire-share.ts): anhängen und verdichten nur owner/admin.
- * Wirft 403.
+ * Storage of live pages that belongs to admins only (yjs-s, wire-share.ts): append and compact only owner/admin.
+ * Throws 403.
  */
 export function checkStoreAdminWrite(role: SpaceRole, entryIds: string[]): void {
   if (exempt(role)) return
-  // genau die Form mit Marke: ältere Yjs-Kennungen ('yjs-' + 22 Zeichen) beginnen zufällig auch mit 'yjs-s'
+  // exactly the form with tag: older Yjs identifiers ('yjs-' + 22 characters) may also start with 'yjs-s' by chance
   if (entryIds.some((e) => storeAdminTagOf(e) !== null)) throw forbidden('Only owners and admins may change this storage')
 }
 
 /**
- * Darf dieses Konto diese Einträge anhängen bzw. diese Kennungen verdichten? Wirft 403, wenn eine Yjs-Kennung die Marke
- * eines Artefakts trägt, an dem das Konto (oder '*') nur lesen/kommentieren darf – oder eine Yjs-Kennung ohne Marke ist,
- * während das Konto an irgendeinem Artefakt des Objekts eingeschränkt ist (sonst ließe sich die Sperre mit einer
- * markenlosen Kennung umgehen). Kommentar-Kennungen: abgelehnt nur an Marken mit 'viewer' („Nur lesen“).
- * Gewöhnliche Datensätze (Projekt, Thread, Nachricht) betrifft das nicht.
+ * May this account append these entries or compact these identifiers? Throws 403 if a Yjs identifier carries the tag
+ * of an artifact on which the account (or '*') may only read/comment – or if a Yjs identifier has no tag
+ * while the account is restricted on any artifact of the object (otherwise the lock could be bypassed with an
+ * untagged identifier). Comment identifiers: rejected only on tags with 'viewer' ("Read only").
+ * Ordinary records (project, thread, message) are not affected.
  */
 export async function checkArtifactWrite(store: Store, objectId: string, accountId: string, role: SpaceRole, entryIds: string[]): Promise<void> {
   if (exempt(role)) return
@@ -84,7 +84,7 @@ export function registerRightsRoutes(app: FastifyInstance, rc: RouteContext): vo
     const accountId = rc.ctx(req).accountId
     const { o, m } = await rc.objectFor(id(req.params.id, 'object ID'), accountId)
     const rows = await store.listObjectRights(o.id)
-    // Wer nicht verwaltet, sieht nur, was ihn betrifft (keine Konto-Kennungen anderer Mitglieder)
+    // Whoever does not manage only sees what concerns them (no account identifiers of other members)
     const visible = exempt(m.role) ? rows : rows.filter((r) => r.account_id === accountId || r.account_id === ARTIFACT_ALL)
     return visible.map(wire)
   })

@@ -1,5 +1,5 @@
-// Konto-Seiten (/konto): ohne Framework und ohne Build. Alles, was vom Server kommt, landet als Text im DOM (nie als HTML).
-// Jede Anfrage trägt X-Alraune-Web: 1 – ohne diesen Kopf nimmt der Server die Browser-Sitzung nicht an (CSRF-Schutz).
+// Account pages (/konto): no framework and no build. Everything that comes from the server ends up in the DOM as text (never as HTML).
+// Every request carries X-Alraune-Web: 1 – without this header the server does not accept the browser session (CSRF protection).
 // Texts: English source with t()/tn() from i18n.js (German for browsers set to German).
 import { localeTag, localizeDocument, t, tn } from './i18n.js'
 
@@ -8,7 +8,7 @@ localizeDocument()
 const app = document.getElementById('app')
 const who = document.getElementById('who')
 
-// ---------- Bausteine ----------
+// ---------- Building blocks ----------
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs ?? {})) {
@@ -22,12 +22,12 @@ function h(tag, attrs, ...children) {
 }
 const status = (text, error = false) => h('p', { class: error ? 'status error' : 'status', role: error ? 'alert' : 'status' }, text)
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(localeTag(), { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–')
-/** „1. Januar 2027 um 11:00“ (Ortszeit des Browsers) */
+/** "January 1, 2027 at 11:00" (browser's local time) */
 const fmtDateTime = (iso) =>
   new Date(iso).toLocaleString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const fmtBytes = (n) => {
   if (n === null || n === undefined) return t('unlimited')
-  // wie in der App (shareModel.formatBytes): Zehnerpotenzen
+  // as in the app (shareModel.formatBytes): powers of ten
   const u = [t('bytes'), 'KB', 'MB', 'GB', 'TB']
   let i = 0
   let v = n
@@ -71,7 +71,7 @@ async function api(method, path, body) {
   return data
 }
 
-/** Knopf, der während der Aktion gesperrt ist und Fehler neben sich anzeigt */
+/** Button that is disabled during the action and shows errors next to itself */
 function action(label, fn, opts = {}) {
   const out = h('span', { class: 'status' })
   const btn = h('button', { type: opts.submit ? 'submit' : 'button', class: opts.class }, label)
@@ -97,7 +97,7 @@ async function run(btn, out, fn) {
   }
 }
 
-// ---------- base64url für WebAuthn ----------
+// ---------- base64url for WebAuthn ----------
 const toBuf = (s) => {
   const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4))
   return Uint8Array.from(b, (c) => c.charCodeAt(0)).buffer
@@ -109,7 +109,7 @@ const toB64u = (buf) => {
 }
 const hasPasskeys = () => typeof window.PublicKeyCredential === 'function' && !!navigator.credentials
 
-// ---------- Anmelden ----------
+// ---------- Sign-in ----------
 function loginView(message) {
   who.textContent = t('Account')
   const email = h('input', { type: 'email', id: 'email', name: 'email', autocomplete: 'email webauthn', required: true, placeholder: 'name@example.org' })
@@ -162,7 +162,7 @@ async function passkeyLogin() {
   })
 }
 
-// ---------- Bereiche der Seite ----------
+// ---------- Sections of the page ----------
 const SECTIONS = [
   ['abo', 'Subscription'],
   ['rechnungen', 'Invoices'],
@@ -172,7 +172,7 @@ const SECTIONS = [
   ['loeschen', 'Delete account'],
 ]
 let session = null
-/** einmalige Meldung über dem nächsten Bereich (z. B. nach „Löschen zurücknehmen“) */
+/** one-time notice above the next section (e.g. after "Undo deletion") */
 let flash = null
 
 function pageHead() {
@@ -191,7 +191,7 @@ function shell(current, ...content) {
   app.replaceChildren(...[pageHead(), nav, note, ...content].filter(Boolean))
 }
 
-// Konto zum Löschen vorgemerkt: nur Datum, „Löschen zurücknehmen“ und Export – Abo und Organisation sind gesperrt
+// Account scheduled for deletion: only date, "Undo deletion" and export – subscription and organization are locked
 function pendingView() {
   const at = fmtDateTime(session.deletion.deleteAt)
   const restore = action(t('Cancel deletion'), async () => {
@@ -305,7 +305,7 @@ async function sectionAbo() {
     children.push(h('h2', { class: 'or' }, t('Plans')), plans)
   }
   card.replaceChildren(...children)
-  // Breite der Balken ohne Inline-Style (CSP style-src 'self'): über die CSSOM-Eigenschaft
+  // Bar width without inline style (CSP style-src 'self'): via the CSSOM property
   for (const s of card.querySelectorAll('.meter > span')) s.style.width = `${s.dataset.pct}%`
 }
 
@@ -345,7 +345,7 @@ async function sectionInvoices() {
               'li',
               {},
               h('span', { class: 'grow' }, `${fmtDate(i.createdAt)} · ${i.number ?? i.id}`),
-              // InvoiceWire: Betrag in Cent
+              // InvoiceWire: amount in cents
               h('span', {}, typeof i.amount === 'number' ? money(i.amount / 100, i.currency) : ''),
               h('span', { class: `pill ${i.status === 'paid' ? 'ok' : ''}` }, INVOICE_STATUS[i.status] ? t(INVOICE_STATUS[i.status]) : ''),
               url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, t('Invoice')) : null,
@@ -614,7 +614,7 @@ async function start() {
 }
 
 async function boot() {
-  // Anmeldelink (E-Mail oder Übergabe aus der App): Geheimnis steht hinter „#“, wird sofort aus der Adresse entfernt
+  // Sign-in link (email or hand-off from the app): the secret is behind "#", removed from the address immediately
   if (location.pathname === '/konto/anmelden') {
     const params = new URLSearchParams(location.hash.slice(1))
     const token = params.get('t')

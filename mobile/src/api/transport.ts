@@ -1,4 +1,4 @@
-// Gemeinsame Transport-Schnittstelle: Tailnet (direkt), Sync (Rückfall, noch Stub) und Demo (Beispieldaten).
+// Shared transport interface: tailnet (direct), sync (fallback, still a stub) and demo (sample data).
 import type { EventsResponse, Hello, RemoteApi, RemoteChannel } from './contract'
 
 export type Args<C extends RemoteChannel> = Parameters<RemoteApi[C]>
@@ -7,7 +7,7 @@ export type Result<C extends RemoteChannel> = ReturnType<RemoteApi[C]>
 export type TransportKind = 'tailnet' | 'sync' | 'demo'
 
 export interface PollOptions {
-  /** bootId aus der letzten Antwort; der Mac meldet reset, wenn er inzwischen neu gestartet ist. */
+  /** bootId from the last response; the Mac reports reset if it has restarted in the meantime. */
   boot?: string
   signal?: AbortSignal
 }
@@ -15,28 +15,28 @@ export interface PollOptions {
 export interface Transport {
   readonly kind: TransportKind
   call<C extends RemoteChannel>(channel: C, ...args: Args<C>): Promise<Result<C>>
-  /** Long-Poll: Events nach `after`, wartet höchstens `wait` Sekunden (≤ 25). */
+  /** Long poll: events after `after`, waits at most `wait` seconds (≤ 25). */
   poll(after: number, wait: number, opts?: PollOptions): Promise<EventsResponse>
   hello(): Promise<Hello>
   /**
-   * Adresse für die Vorschau eines Artefakts in einer WebView (http-URL mit kurzlebigem Token) oder fertiges HTML
-   * (Demo). null = keine Vorschau möglich.
+   * Address for the preview of an artifact in a WebView (http URL with a short-lived token) or finished HTML
+   * (demo). null = no preview possible.
    */
   artifactPreview(artifactId: string): Promise<{ uri: string; runtime?: ArtifactRuntime | null } | { html: string } | null>
-  /** Anfrage einer Live-Seite aus der Vorschau; läuft auf dem Mac, nur lesend. Liefert die Antwort des Vermittlers. */
+  /** Request of a live page from the preview; runs on the Mac, read only. Returns the broker's response. */
   artifactCall(token: string, req: unknown): Promise<unknown>
   /** Address of the simulator's live picture (JPEGs as multipart) for an <img> in a WebView; every call gives a new one. */
   simPicture(threadId: string): Promise<string>
 }
 
-/** Live-Teile einer Vorschau: Token für Anfragen und was die Seite nutzen darf (nur lesend). */
+/** Live parts of a preview: token for requests and what the page may use (read only). */
 export interface ArtifactRuntime {
   token: string
   capabilities: string[]
   userId: string | null
 }
 
-/** Weg zum Mac nicht erreichbar (Netz, Zeitüberschreitung, kein Alraune) – hier darf auf einen anderen Weg gewechselt werden. */
+/** Path to the Mac not reachable (network, timeout, no Alraune) – switching to another path is allowed here. */
 export class UnreachableError extends Error {
   constructor(message: string) {
     super(message)
@@ -44,7 +44,7 @@ export class UnreachableError extends Error {
   }
 }
 
-/** Der Mac hat geantwortet, aber abgelehnt oder einen Fehler gemeldet – kein Wegwechsel. */
+/** The Mac answered, but refused or reported an error – no path switch. */
 export class RemoteCallError extends Error {
   constructor(
     message: string,

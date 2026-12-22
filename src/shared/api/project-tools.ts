@@ -1,17 +1,17 @@
-// IPC-Kanäle und Typen: Thread in ein anderes Projekt verschieben, angeheftete Dateien, Speicheranzeige je Projekt
-// mit Aufräumen verwaister Worktrees, CLI-Pfad und Terminal für den Harness-Login, Artefakt-Nachschlagen.
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels and types: move a thread to another project, pinned files, storage display per project
+// with cleanup of orphaned worktrees, CLI path and terminal for the harness login, artifact lookup.
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { Artifact, HarnessId, HarnessInfo, Thread } from '../types'
 import type { HarnessLoginHint } from './harness-login'
 
-// ---------- Thread verschieben ----------
+// ---------- Move thread ----------
 
 /**
- * Wie ein Thread umzieht:
- * - plain: kein eigener Worktree (mehr) – der nächste Lauf legt im Zielprojekt einen neuen an.
- * - same-repo: Ziel ist dasselbe Git-Repo – der Worktree wandert per `git worktree move` mit, Branch bleibt.
- * - other-repo: anderes Repo, Worktree ohne Änderungen und ohne eigene Commits – Worktree bleibt im Quell-Repo
- *   liegen (erscheint als verwaist im Speicher), der Thread startet im Ziel ohne Worktree.
+ * How a thread moves:
+ * - plain: no own worktree (anymore) – the next run creates a new one in the target project.
+ * - same-repo: target is the same Git repo – the worktree moves along via `git worktree move`, the branch stays.
+ * - other-repo: other repo, worktree without changes and without own commits – the worktree stays in the source repo
+ *   (appears as orphaned in the storage display), the thread starts in the target without a worktree.
  */
 export type ThreadMoveMode = 'plain' | 'same-repo' | 'other-repo'
 
@@ -19,10 +19,10 @@ export interface ThreadMoveTarget {
   projectId: string
   name: string
   color: string
-  /** null = erlaubt; sonst die Begründung (deutsch, ein Satz). */
+  /** null = allowed; otherwise the reason (German, one sentence). */
   blocked: string | null
   mode: ThreadMoveMode | null
-  /** Was beim Verschieben passiert (für den Dialog). */
+  /** What happens when moving (for the dialog). */
   note: string | null
 }
 
@@ -32,55 +32,55 @@ export interface ThreadMoveResult {
   notes: string[]
 }
 
-// ---------- Mitteilungen je Projekt ----------
+// ---------- Notifications per project ----------
 
 export interface ProjectNotifyPrefs {
-  /** Entscheidungen und Fragen („braucht dich“). */
+  /** Decisions and questions ("needs you"). */
   decisions: boolean
   finished: boolean
   failed: boolean
   reminders: boolean
-  /** Koordinator meldet sich von selbst im Projekt-Chat, wenn ein Thread fertig ist, fragt oder scheitert. */
+  /** The coordinator reports on its own in the project chat when a thread is done, asks or fails. */
   coordinatorAuto: boolean
 }
 
-// ---------- Angeheftete Dateien ----------
+// ---------- Pinned files ----------
 
 export interface PinnedFile {
-  /** Pfad relativ zum Projektordner, mit `/` getrennt. */
+  /** Path relative to the project folder, separated by `/`. */
   path: string
-  /** false = fehlt oder liegt (nach realpath) nicht mehr im Projektordner. */
+  /** false = missing or (after realpath) no longer inside the project folder. */
   ok: boolean
   isDir: boolean
   size: number | null
-  /** Grund, wenn ok = false. */
+  /** Reason if ok = false. */
   problem: string | null
   createdAt: string
 }
 
-// ---------- Speicher ----------
+// ---------- Storage ----------
 
 export interface StorageEntry {
   key: 'worktrees' | 'artifacts' | 'thumbs' | 'history' | 'handoff'
   label: string
   bytes: number
-  /** Kurz: woher die Zahl stammt. */
+  /** Short: where the number comes from. */
   detail: string
 }
 
 export interface WorktreeInfo {
-  /** Absoluter Pfad <dataDir>/worktrees/<projectId>/<ordner>. */
+  /** Absolute path <dataDir>/worktrees/<projectId>/<folder>. */
   path: string
   name: string
   bytes: number
   threadId: string | null
   threadTitle: string | null
-  /** Thread nutzt den Worktree noch (dann nie aufräumbar). */
+  /** A thread still uses the worktree (then never cleanable). */
   inUse: boolean
   branch: string | null
-  /** Darf nach Rückfrage entfernt werden (eigener, registrierter leitstand/*-Worktree ohne ungesicherte Änderungen). */
+  /** May be removed after confirmation (own, registered leitstand/* worktree without unsaved changes). */
   removable: boolean
-  /** Begründung, warum (nicht) entfernbar. */
+  /** Reason why it is (not) removable. */
   reason: string
 }
 
@@ -97,53 +97,53 @@ export interface WorktreeCleanResult {
   skipped: { path: string; reason: string }[]
 }
 
-// ---------- Harness verbinden ----------
+// ---------- Connect harness ----------
 
 export interface HarnessBinaryState {
   harness: HarnessId
-  /** Selbst gewählter Pfad (null = automatische Suche im PATH). */
+  /** Self-chosen path (null = automatic search in PATH). */
   custom: string | null
 }
 
-// ---------- Artefakte nachschlagen ----------
+// ---------- Look up artifacts ----------
 
 export interface ArtifactLookup {
   id: string
-  /** null = gibt es nicht mehr. */
+  /** null = no longer exists. */
   artifact: Artifact | null
-  /** true = als gelöscht vermerkt (Ereignis artifact.deleted). */
+  /** true = marked as deleted (event artifact.deleted). */
   deleted: boolean
 }
 
 export interface ProjectToolsApi {
-  /** Mögliche Zielprojekte mit Begründung, falls gesperrt. */
+  /** Possible target projects with a reason if blocked. */
   'threads.moveTargets': (threadId: string) => ThreadMoveTarget[]
-  /** Verschiebt den Thread samt Nachrichten, Entscheidungen, Ereignissen (Kosten), Artefakten. Prüft alles erneut. */
+  /** Moves the thread including messages, decisions, events (cost), artifacts. Checks everything again. */
   'threads.move': (threadId: string, targetProjectId: string) => ThreadMoveResult
 
   'projects.notify.get': (projectId: string) => ProjectNotifyPrefs
-  /** Nur die genannten Schalter ändern; gibt den neuen Stand zurück. */
+  /** Change only the named switches; returns the new state. */
   'projects.notify.set': (projectId: string, patch: Partial<ProjectNotifyPrefs>) => ProjectNotifyPrefs
 
   'projects.pins.list': (projectId: string) => PinnedFile[]
-  /** Dateiauswahl (startet im Projektordner) und anheften. Nur Pfade innerhalb des Projektordners (realpath). */
+  /** File picker (starts in the project folder) and pin. Only paths inside the project folder (realpath). */
   'projects.pins.pick': (projectId: string) => PinnedFile[]
   'projects.pins.add': (projectId: string, path: string) => PinnedFile[]
   'projects.pins.remove': (projectId: string, path: string) => PinnedFile[]
 
-  /** Größen im Datenordner (asynchron per du), samt Worktree-Liste. */
+  /** Sizes in the data folder (asynchronously via du), including the worktree list. */
   'projects.storage': (projectId: string) => ProjectStorage
-  /** Entfernt nur die genannten, erneut geprüften verwaisten Worktrees (git worktree remove ohne --force). */
+  /** Removes only the named orphaned worktrees after checking them again (git worktree remove without --force). */
   'projects.cleanWorktrees': (projectId: string, paths: string[]) => WorktreeCleanResult
 
-  /** Login-Befehl einer Harness (auch wenn sie schon angemeldet ist). */
+  /** Login command of a harness (even if it is already signed in). */
   'harness.loginCommand': (id: HarnessId) => HarnessLoginHint
-  /** Öffnet Terminal.app und legt den Login-Befehl in die Zwischenablage. Führt nichts aus. */
+  /** Opens Terminal.app and puts the login command on the clipboard. Runs nothing. */
   'harness.openLoginTerminal': (id: HarnessId) => { opened: boolean; command: string }
   'harness.binaryPaths': () => HarnessBinaryState[]
-  /** Dateiauswahl für die CLI; null = abgebrochen. Prüft Ausführbarkeit, erkennt danach neu. */
+  /** File picker for the CLI; null = cancelled. Checks executability, then re-detects. */
   'harness.pickBinary': (id: HarnessId) => HarnessInfo[] | null
-  /** Eigenen Pfad entfernen (wieder automatische Suche). */
+  /** Remove the own path (back to automatic search). */
   'harness.resetBinary': (id: HarnessId) => HarnessInfo[]
 
   'artifacts.lookup': (ids: string[]) => ArtifactLookup[]

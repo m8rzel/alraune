@@ -1,5 +1,5 @@
-// Nutzungsring in der Composer-Fußzeile: höchster echter Füllstand des gewählten Abos, Tooltip mit allen Fenstern
-// und Zurücksetzzeit. Nur, was die CLI selbst meldet (quota.list) – nichts geschätzt.
+// Usage ring in the composer footer: highest real fill level of the chosen plan, tooltip with all windows
+// and reset time. Only what the CLI itself reports (quota.list) – nothing estimated.
 import { useRef, useState } from 'react'
 import type { HarnessQuota } from '@shared/api/phase2'
 import { HARNESS_LABELS, type HarnessId } from '@shared/types'
@@ -18,13 +18,13 @@ function untilText(iso: string | null): string | null {
   return t('resets in {n} days ({at})', { n: Math.round(m / 1440), at })
 }
 
-/** Höchster gemeldeter Füllstand in Prozent; null = unbekannt (nichts geschätzt). */
+/** Highest reported fill level in percent; null = unknown (nothing estimated). */
 export function quotaPercent(quota: HarnessQuota | undefined): number | null {
   const known = (quota?.windows ?? []).filter((w) => typeof w.usedPercent === 'number')
   return quota?.status === 'limited' ? 100 : known.length ? Math.max(...known.map((w) => w.usedPercent as number)) : null
 }
 
-/** Farbe zum Füllstand; fallback für „unbekannt“. */
+/** Color for the fill level; fallback for "unknown". */
 export function quotaColor(pct: number | null, fallback = 'var(--c-faint)'): string {
   return pct === null ? fallback : pct >= 90 ? 'var(--c-err)' : pct >= 70 ? 'var(--c-wait)' : 'var(--c-text2)'
 }
@@ -50,7 +50,7 @@ export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota:
         className="flex h-8 w-8 flex-none items-center justify-center rounded-lg hover:bg-hover"
       >
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none" strokeWidth="2.4" aria-hidden>
-          {/* Unbekannter Füllstand: ruhiger, voller Ring – gestrichelt sah er wie ein Ladekreis aus */}
+          {/* Unknown fill level: calm, full ring – dashed it looked like a loading spinner */}
           <circle cx="10" cy="10" r={r} stroke="var(--c-line2)" opacity={pct === null ? 0.7 : 1} />
           {pct !== null && <circle cx="10" cy="10" r={r} stroke={color} strokeLinecap="round" strokeDasharray={`${(c * Math.max(3, pct)) / 100} ${c}`} transform="rotate(-90 10 10)" />}
         </svg>

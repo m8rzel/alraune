@@ -1,6 +1,6 @@
-// Einstellungen → Speicherort & Schlüssel: wo Geteiltes liegt (Nur lokal / Nur Speicher / Eigener Server / gehostete Cloud),
-// Anmeldung, Personen-Schlüssel (Wiederherstellung, Kopplung), Geräte und welche Projekte abgeglichen werden.
-// „Nur lokal“ ist der Standard: dann gibt es hier nichts weiter zu tun und keine Verbindung.
+// Settings → Storage & key: where shared things live (Local only / Storage only / Own server / hosted cloud),
+// sign-in, personal key (recovery, pairing), devices and which projects are synced.
+// "Local only" is the default: then there's nothing more to do here and no connection.
 import { useEffect, useState, type ReactNode } from 'react'
 import { Cloud, Copy, ExternalLink, FileDown, FolderSync, HardDrive, KeyRound, Laptop, Link2, RefreshCw, Server, Trash2 } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -59,7 +59,7 @@ function ModePicker({ st, onChange }: { st: SyncStatus; onChange: () => void }) 
     const r = await act('sync.setStorage', { mode, url: mode === 'server' ? url : null })
     setBusy(false)
     if (r) onChange()
-    // Eigener Server: Auswahl und Adresse stehen lassen, damit man sie nach der Meldung korrigieren kann
+    // Own server: keep the selection and address so they can be corrected after the message
     else if (mode !== 'server') setPick(st.storage.mode)
   }
 
@@ -155,7 +155,7 @@ function SignIn({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
         void run(() => act('sync.requestCode', email))
       }}
     >
-      {/* Läuft die Anmeldung mit dem Firmenkonto, tritt das E-Mail-Feld zurück (sonst zwei Wege gleichzeitig offen) */}
+      {/* While sign-in with the company account runs, the email field steps back (otherwise two ways open at once) */}
       {!company && (
         <>
           <span className="text-[13.5px] text-text2">{t('Sign in with your email address. There is no password.')}</span>
@@ -172,7 +172,7 @@ function SignIn({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   )
 }
 
-/** „Mit Firmenkonto anmelden“ (OpenID Connect) – nur, wenn der eigene Server das anbietet */
+/** "Sign in with company account" (OpenID Connect) – only if the own server offers it */
 function CompanySignIn({ onChange, onActive }: { onChange: () => void; onActive: (active: boolean) => void }) {
   const [offered, setOffered] = useState(false)
   const [userCode, setUserCode] = useState<string | null>(null)
@@ -254,7 +254,7 @@ function CompanySignIn({ onChange, onActive }: { onChange: () => void; onActive:
 function KeySetup({ onChange }: { onChange: () => void }) {
   const [words, setWords] = useState<string[] | null>(null)
   const [checking, setChecking] = useState(false)
-  // Verlassen der Seite verwirft den noch nicht bestätigten Schlüssel
+  // Leaving the page discards the not yet confirmed key
   useEffect(() => () => void invoke('sync.cancelKey').catch(() => undefined), [])
 
   if (!words)
@@ -469,7 +469,7 @@ function AddDevice({ onApproved }: { onApproved: () => void }) {
     setCode(null)
     setWaiting(false)
   }
-  // Nach dem Einfügen: warten, bis das neue Gerät seine Zufallszahl aufgedeckt hat – erst dann gibt es den Code
+  // After pasting: wait until the new device has revealed its random number – only then is there a code
   useEffect(() => {
     if (!waiting) return
     let stop = false
@@ -555,7 +555,7 @@ function AddDevice({ onApproved }: { onApproved: () => void }) {
 
 function Devices({ storage = false, locked = false }: { storage?: boolean; locked?: boolean }) {
   const devs = useApi('sync.devices', [], (e) => e.type === 'sync.updated')
-  // Nach einer Freigabe meldet sich das neue Gerät erst, wenn es seinen Schlüssel geholt hat: bis dahin nachfragen
+  // After a release the new device only reports once it has fetched its key: keep asking until then
   const [awaitNew, setAwaitNew] = useState<number | null>(null)
   const count = devs.data?.length ?? 0
   useEffect(() => {
@@ -569,7 +569,7 @@ function Devices({ storage = false, locked = false }: { storage?: boolean; locke
       } else devs.reload()
     }, 2000)
     return () => clearInterval(timer)
-    // devs.reload ist stabil genug; neu starten nur bei neuem Stand
+    // devs.reload is stable enough; restart only on a new state
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitNew, count])
   return (
@@ -610,7 +610,7 @@ function Devices({ storage = false, locked = false }: { storage?: boolean; locke
   )
 }
 
-/** Alraune Cloud: Stufe des Kontos und der Weg zu den Konto-Seiten (Abo, Rechnungen, Export, Löschen) im Browser */
+/** Alraune Cloud: the account's plan and the way to the account pages (billing, invoices, export, deletion) in the browser */
 function CloudAccount({ locked = false }: { locked?: boolean }) {
   const billing = useApi('billing.get', [], (e) => e.type === 'share.updated')
   const [busy, setBusy] = useState(false)
@@ -625,7 +625,7 @@ function CloudAccount({ locked = false }: { locked?: boolean }) {
   return (
     <span className="flex flex-col gap-1.5">
       <span className="text-[13px] text-text2">
-        {/* Zum Löschen vorgemerkt: der Server sperrt das Abo – dann nur „Konto verwalten“ (dort: Zurücknehmen) */}
+        {/* Marked for deletion: the server locks the plan – then only "Manage account" (there: undo) */}
         {b ? (
           <>
             {t('Plan', undefined, 'plan')} <span className="font-medium text-ink">{plan?.name ?? b.tier}</span>
@@ -654,7 +654,7 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const s = useStore()
   const synced = new Set(st.projects.map((p) => p.id))
   const [busy, setBusy] = useState(false)
-  // Archivierte nur, solange sie abgeglichen werden (sonst ließen sie sich nicht mehr ausschalten)
+  // Archived ones only while they are synced (otherwise they could no longer be turned off)
   const projects = (s.projects ?? []).filter((p) => !p.archived || synced.has(p.id))
   const [switching, setSwitching] = useState<string | null>(null)
   return (
@@ -668,7 +668,7 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
         <div className="flex flex-col gap-1 text-[14px]">
           <span>{st.email}</span>
           {st.deletionPending && st.error && (
-            // Konto beim Server zum Löschen vorgemerkt: volle Meldung (Datum, Weg zum Zurücknehmen) statt abgeschnitten
+            // Account marked for deletion at the server: full message (date, way to undo) instead of truncated
             <span role="alert" className="mt-1 rounded-md bg-warn-bg px-2.5 py-2 text-[13px] text-warn">
               {st.error}
             </span>
@@ -698,7 +698,7 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2 text-[13px] text-text2">
             <span className={cx('h-2 w-2 rounded-full', st.error ? 'bg-warn' : st.online ? 'bg-ok' : 'bg-line3')} />
-            {/* Meldungen ganz zeigen (umbrechen), nur die kurze Zeitangabe wird gekürzt */}
+            {/* Show messages fully (wrap), only the short time is truncated */}
             <span className={cx('min-w-0 flex-1', !st.error && 'truncate')}>
               {st.error ??
                 (st.lastSyncAt

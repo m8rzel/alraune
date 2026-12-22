@@ -1,4 +1,4 @@
-// Updater: Start-Fehler sichtbar, jeder Klick endet in „Aktuell“, „wird geladen“ oder „Prüfen fehlgeschlagen“.
+// Updater: start errors visible, every click ends in "Up to date", "downloading" or "Check failed".
 import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -21,7 +21,7 @@ function fake(check: () => Promise<unknown>) {
 beforeEach(() => handlers.clear())
 
 describe('pickAutoUpdater', () => {
-  it('findet autoUpdater im default-Export (ESM-Import von CommonJS)', () => {
+  it('finds autoUpdater in the default export (ESM import of CommonJS)', () => {
     const au = {}
     expect(pickAutoUpdater({ default: { autoUpdater: au } })).toBe(au)
     expect(pickAutoUpdater({ autoUpdater: au })).toBe(au)
@@ -30,7 +30,7 @@ describe('pickAutoUpdater', () => {
 })
 
 describe('initUpdater', () => {
-  it('meldet einen Startfehler als error statt still idle', async () => {
+  it('reports a start error as error instead of silently idle', async () => {
     await initUpdater({ enabled: true, timers: false, load: async () => ({ default: {} }) })
     expect(state().status).toBe('error')
     expect(state().error).toMatch(/nicht gestartet/)
@@ -38,7 +38,7 @@ describe('initUpdater', () => {
     expect(r.status).toBe('error')
   })
 
-  it('Klick ohne Update: Suche → Aktuell, auch wenn kein Listener feuert', async () => {
+  it('click without update: checking → up to date, even if no listener fires', async () => {
     const u = fake(async () => ({ isUpdateAvailable: false, updateInfo: { version: '0.1.12' } }))
     await initUpdater({ enabled: true, timers: false, load: async () => ({ default: { autoUpdater: u } }) })
     const p = click()
@@ -46,14 +46,14 @@ describe('initUpdater', () => {
     expect((await p).status).toBe('none')
   })
 
-  it('Klick mit Update: Version wird geladen', async () => {
+  it('click with update: version is downloaded', async () => {
     const u = fake(async () => ({ isUpdateAvailable: true, updateInfo: { version: '0.1.17' }, downloadPromise: Promise.resolve() }))
     await initUpdater({ enabled: true, timers: false, load: async () => ({ default: { autoUpdater: u } }) })
     const r = await click()
     expect(r).toMatchObject({ status: 'downloading', version: '0.1.17' })
   })
 
-  it('checkForUpdates() === null gilt als Fehler', async () => {
+  it('checkForUpdates() === null counts as an error', async () => {
     const u = fake(async () => null)
     await initUpdater({ enabled: true, timers: false, load: async () => ({ default: { autoUpdater: u } }) })
     const r = await click()
@@ -61,14 +61,14 @@ describe('initUpdater', () => {
     expect(r.error).toMatch(/nicht aktiv/)
   })
 
-  it('Netzfehler beim Klick wird angezeigt', async () => {
+  it('network error on click is shown', async () => {
     const u = fake(async () => Promise.reject(new Error('net::ERR_INTERNET_DISCONNECTED')))
     await initUpdater({ enabled: true, timers: false, load: async () => ({ default: { autoUpdater: u } }) })
     const r = await click()
     expect(r).toMatchObject({ status: 'error', error: 'net::ERR_INTERNET_DISCONNECTED' })
   })
 
-  it('Klick während einer scheiternden Hintergrundprüfung meldet nicht fälschlich „aktuell“', async () => {
+  it('click during a failing background check does not falsely report "up to date"', async () => {
     let fail!: (e: Error) => void
     let n = 0
     const u = fake(() => {
@@ -88,7 +88,7 @@ describe('initUpdater', () => {
     expect(u.checkForUpdates).toHaveBeenCalledTimes(3)
   })
 
-  it('hängende Prüfung endet nach dem Zeitlimit', async () => {
+  it('hanging check ends after the timeout', async () => {
     vi.useFakeTimers()
     try {
       const u = fake(() => new Promise(() => {}))

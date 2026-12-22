@@ -1,8 +1,8 @@
-// Postgres über pg (Pool). Platzhalter „?“ werden in $1… umgesetzt; BIGINT kommt als Zahl zurück.
+// Postgres via pg (pool). Placeholders "?" are converted to $1…; BIGINT comes back as a number.
 import pg from 'pg'
 import type { Sql } from './sql'
 
-// Zeitpunkte (ms) und seq passen sicher in Number (2^53)
+// Timestamps (ms) and seq safely fit into Number (2^53)
 pg.types.setTypeParser(20, (v) => Number(v))
 
 const toPg = (q: string): string => {
@@ -25,7 +25,7 @@ function wrap(c: Queryable, pool: pg.Pool): Sql {
       await c.query(script)
     },
     async tx<T>(fn: (s: Sql) => Promise<T>) {
-      if (c !== pool) return fn(this) // schon in einer Transaktion
+      if (c !== pool) return fn(this) // already in a transaction
       const client = await pool.connect()
       try {
         await client.query('BEGIN')
@@ -47,6 +47,6 @@ function wrap(c: Queryable, pool: pg.Pool): Sql {
 
 export function openPostgres(url: string): Sql {
   const pool = new pg.Pool({ connectionString: url, max: 10 })
-  pool.on('error', () => undefined) // getrennte Leerlauf-Verbindungen nicht den Prozess beenden lassen
+  pool.on('error', () => undefined) // do not let disconnected idle connections end the process
   return wrap(pool, pool)
 }

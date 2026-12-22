@@ -1,4 +1,4 @@
-// Lokale Oberflächen-Einstellungen (localStorage) mit Abo-Hook: Darstellung, Sortierung, Reaktionen, Gruppen.
+// Local UI settings (localStorage) with a subscription hook: appearance, sorting, reactions, groups.
 import { useSyncExternalStore } from 'react'
 
 const PREFIX = 'leitstand.'
@@ -27,12 +27,12 @@ export function setPref<T>(key: string, value: T): void {
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value))
   } catch {
-    /* voller Speicher: nur im Speicher halten */
+    /* storage full: keep in memory only */
   }
   listeners.get(key)?.forEach((fn) => fn())
 }
 
-/** Liest einen Wert und rendert neu, wenn er sich ändert (auch aus anderen Komponenten). */
+/** Reads a value and re-renders when it changes (also from other components). */
 export function usePref<T>(key: string, fallback: T): [T, (v: T | ((prev: T) => T)) => void] {
   const value = useSyncExternalStore(
     (cb) => {
@@ -47,7 +47,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T | ((prev: T) => 
   return [value, update]
 }
 
-// ---- benannte Schlüssel ----
+// ---- named keys ----
 export const PREF = {
   theme: 'theme',
   projectOrder: 'projectOrder',
@@ -55,25 +55,25 @@ export const PREF = {
   projectSort: 'projectsSort',
   projectGroupByType: 'projectsGroupByType',
   sidebarGroups: 'sidebarGroups',
-  /** Einrichtung beim ersten Start: true = erledigt/übersprungen, false = erneut zeigen. */
+  /** Setup on first launch: true = done/skipped, false = show again. */
   onboardingDone: 'onboardingDone',
-  /** Bibliothek: Reiter, Quelle, Projekt, Typ, Sortierung, Raster/Liste (lib/library.ts LibraryFilters). */
+  /** Library: tab, source, project, type, sorting, grid/list (lib/library.ts LibraryFilters). */
   library: 'library',
-  /** Bibliothek: früher lokal angepinnte Einträge (LibraryRef[]) – nur noch Quelle der einmaligen Übernahme in die DB. */
+  /** Library: entries formerly pinned locally (LibraryRef[]) – now only the source for the one-time migration into the DB. */
   libraryPins: 'libraryPins',
-  /** Bibliothek: zuletzt geöffnete Einträge (LibraryRef[], neueste zuerst). */
+  /** Library: recently opened entries (LibraryRef[], newest first). */
   libraryOpened: 'libraryOpened',
-  /** Bibliothek: eigene Ordner (LibraryFolder[]); die Zuordnung der Einträge liegt in der DB (components/library/prefs.ts). */
+  /** Library: custom folders (LibraryFolder[]); the assignment of entries lives in the DB (components/library/prefs.ts). */
   libraryFolders: 'libraryFolders',
-  /** Einmaliger Entwurf für das Eingabefeld der Startseite (z. B. aus „Etwas Neues erstellen“). */
+  /** One-time draft for the home page input field (e.g. from "Create something new"). */
   homeDraft: 'homeDraft',
-  /** Einmalige Pille für die Startseite (ID einer Kachel aus „Etwas Neues erstellen“). */
+  /** One-time pill for the home page (ID of a tile from "Create something new"). */
   homeDraftTag: 'homeDraftTag',
-  /** Antworten auf markierten Text: was Enter tut – 'add' (zur Nachricht hinzufügen) oder 'send' (jetzt senden). */
+  /** Replies to selected text: what Enter does – 'add' (add to the message) or 'send' (send now). */
   replyDefault: 'replyDefault',
-  /** Breite der Seitenleiste in px (ziehbar). */
+  /** Width of the sidebar in px (draggable). */
   sidebarWidth: 'sidebarWidth',
-  /** Breiten des rechten Panels je Ansicht in px; fehlt ein Wert, gilt die Standardbreite. */
+  /** Widths of the right panel per view in px; if a value is missing, the default width applies. */
   rightWidths: 'rightWidths'
 } as const
 

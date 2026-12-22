@@ -1,24 +1,24 @@
-// Teilen-Symbole für die Projektlisten: eine Liste Projekt → Art der Freigabe für alle abgeglichenen Projekte.
-// Ein Aufruf für die ganze Oberfläche (nicht je Zeile): Bereiche höchstens alle 30 s neu, Mitglieder je Bereich
-// zwischengespeichert, solange sich Schlüsselversion und Mitgliederzahl nicht ändern (spätestens nach 5 min neu).
+// Share icons for the project lists: a list project → kind of share for all synced projects.
+// One call for the whole UI (not per row): spaces at most every 30 s anew, members cached per space
+// as long as key version and member count do not change (refreshed after 5 min at the latest).
 import type { MemberWire } from '@protocol'
 import type { ShareBadge } from '@shared/api/share'
 import type { SpaceView } from './engine'
 
-/** Höchstens so viele Namen gehen an die Oberfläche (der Tooltip schreibt zwei bis drei aus) */
+/** At most this many names go to the UI (the tooltip spells out two to three) */
 const MAX_NAMES = 4
 const SPACES_TTL_MS = 30_000
 const MEMBERS_TTL_MS = 5 * 60_000
 
 export interface BadgeSpace {
   space: Pick<SpaceView, 'id' | 'kind'> & Partial<Pick<SpaceView, 'grant' | 'memberCount' | 'org'>>
-  /** Lokale Projekt-IDs in diesem Bereich (nur aktiv abgeglichene) */
+  /** Local project IDs in this space (only actively synced ones) */
   projectIds: string[]
-  /** Mitglieder (null = nicht lesbar, z. B. als Gast) */
+  /** Members (null = not readable, e.g. as a guest) */
   members: MemberWire[] | null
 }
 
-/** Reine Zuordnung, ohne Netz – getestet in tests/share-badge.test.ts */
+/** Pure mapping, without network – tested in tests/share-badge.test.ts */
 export function buildBadges(spaces: BadgeSpace[], me: { account: string; identityId: string }, orgNames: Record<string, string | null>): Record<string, ShareBadge> {
   const out: Record<string, ShareBadge> = {}
   for (const { space: sp, projectIds, members } of spaces) {
@@ -33,7 +33,7 @@ export function buildBadges(spaces: BadgeSpace[], me: { account: string; identit
       const others = people.filter((m) => m !== by)
       badge = { kind: 'from', names: others.slice(0, MAX_NAMES).map((m) => m.email), total: others.length, from: by?.email ?? null }
     } else {
-      // Ich teile: ohne andere Personen (noch niemand aufgenommen) kein Symbol
+      // I share: without other people (nobody added yet) no icon
       if (!people.length) continue
       badge = { kind: 'mine', names: people.slice(0, MAX_NAMES).map((m) => m.email), total: people.length }
     }
@@ -52,7 +52,7 @@ export interface BadgeSource {
   orgNames(): Promise<Record<string, string | null>>
 }
 
-/** Zwischenspeicher über buildBadges; forget() nach eigenen Änderungen am Teilen */
+/** Cache over buildBadges; forget() after own changes to sharing */
 export class ShareBadges {
   private spacesAt = 0
   private members = new Map<string, { sig: string; at: number; list: MemberWire[] | null }>()

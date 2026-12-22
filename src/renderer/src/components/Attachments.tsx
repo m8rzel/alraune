@@ -1,4 +1,4 @@
-// Anhang-Kacheln wie bei claude.ai: im Eingabefeld (mit Entfernen) und an gesendeten Nachrichten (Klick = Vorschau).
+// Attachment tiles like claude.ai: in the input field (with remove) and on sent messages (click = preview).
 import { BookText, ExternalLink, FileText, FolderOpen, MoreHorizontal, X } from 'lucide-react'
 import { getLocale, localeTag, t, tn } from '@shared/i18n'
 import { useEffect, useState } from 'react'
@@ -26,7 +26,7 @@ const EXT_LABEL = (name: string) => {
   return m ? m[1].toUpperCase() : t('FILE')
 }
 
-/** Kleines Vorschaubild eines Bild-Anhangs (data-URL vom Hauptprozess). */
+/** Small thumbnail of an image attachment (data URL from the main process). */
 function Thumb({ path, className }: { path: string; className?: string }) {
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
@@ -50,7 +50,7 @@ function subline(a: MessageAttachment, info: AttachmentInfo | undefined): string
   return parts.join(' · ')
 }
 
-/** Eine Kachel. onRemove = im Eingabefeld; ohne = an einer Nachricht (Klick öffnet die Vorschau). */
+/** One tile. onRemove = in the input field; without = on a message (click opens the preview). */
 export function AttachmentTile({ a, info, onRemove, onOpen }: { a: MessageAttachment; info?: AttachmentInfo; onRemove?: () => void; onOpen?: () => void }) {
   const name = a.kind === 'doc' ? a.label : (a.name ?? fileName(a.path))
   const missing = a.kind !== 'doc' && info && !info.exists
@@ -83,7 +83,7 @@ export function AttachmentTile({ a, info, onRemove, onOpen }: { a: MessageAttach
   )
 }
 
-/** Karte einer hinzugefügten Antwort im Eingabefeld; die markierte Stelle steht im Hinweis. */
+/** Card of an added reply in the input field; the selected passage is in the hint. */
 export function ReplyTile({ answer, onRemove }: { answer: SelectionAnswer; onRemove: () => void }) {
   return (
     <div className="group relative flex-none" title={answer.selected.trim().slice(0, 300)}>
@@ -129,7 +129,7 @@ function useAttachmentPreview(a: MessageAttachment) {
   return { p, name, open, reveal }
 }
 
-/** Inhalt eines Anhangs für das Inhalts-Panel: füllt die Fläche, PDF/Bild/Text wie in der Vorschau. */
+/** Content of an attachment for the content panel: fills the area, PDF/image/text as in the preview. */
 export function AttachmentContent({ a }: { a: MessageAttachment }) {
   const { p, name, open, reveal } = useAttachmentPreview(a)
   return (
@@ -170,7 +170,7 @@ export function AttachmentContent({ a }: { a: MessageAttachment }) {
   )
 }
 
-/** Vorschau eines Anhangs: Bild groß, Text/Markdown lesbar, sonst Öffnen und Finder. */
+/** Preview of an attachment: image large, text/Markdown readable, otherwise open and Finder. */
 function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => void }) {
   const { p, name, open, reveal } = useAttachmentPreview(a)
   return (
@@ -197,7 +197,7 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
             <Spinner />
           </div>
         ) : p?.type === 'pdf' ? (
-          // Chromiums PDF-Betrachter (Seiten, Zoom, Suche); Quelle liefert nur bekannte Anhänge
+          // Chromium's PDF viewer (pages, zoom, search); the source only serves known attachments
           <iframe src={p.url} title={name} className="h-[58vh] w-full rounded-lg border border-line bg-white" />
         ) : p?.type === 'image' ? (
           <img src={p.dataUrl} alt={name} className="mx-auto max-h-[68vh] max-w-full rounded-lg object-contain" />
@@ -216,13 +216,13 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
   )
 }
 
-/** Kacheln an einer gesendeten Nachricht, mit Vorschau per Klick und Menü „Im Finder zeigen“. */
+/** Tiles on a sent message, with preview on click and menu "Show in Finder". */
 export function MessageAttachments({ list, align = 'end' }: { list: MessageAttachment[]; align?: 'start' | 'end' }) {
   const paths = list.flatMap((a) => (a.kind === 'doc' ? [] : [a.path]))
   const infos = useApi('attachments.info', paths.length ? [paths] : null)
   const [open, setOpenDialog] = useState<MessageAttachment | null>(null)
   const openContent = useOpenContent()
-  // Im Projekt: als Tab im Inhalts-Panel; Doc-Anhänge (ohne Datei) und außerhalb: Dialog
+  // In a project: as a tab in the content panel; doc attachments (without a file) and outside: dialog
   const setOpen = (a: MessageAttachment | null) => {
     if (a && a.kind !== 'doc' && openContent({ kind: 'attachment', path: a.path, title: a.name ?? fileName(a.path), attachment: a })) return
     setOpenDialog(a)

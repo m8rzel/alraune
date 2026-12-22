@@ -1,12 +1,12 @@
-// Einfache Rate-Limits im Speicher (festes Zeitfenster je Schlüssel). Reicht für einen Prozess;
-// mehrere Instanzen bräuchten einen gemeinsamen Zähler.
+// Simple in-memory rate limits (fixed time window per key). Enough for one process;
+// multiple instances would need a shared counter.
 export class RateLimiter {
   private readonly buckets = new Map<string, { count: number; reset: number }>()
   constructor(
     private readonly enabled: boolean,
     private readonly now: () => number = Date.now,
-    /** Obergrenze der Schlüssel im Speicher: wer massenhaft neue Schlüssel erzeugt (z. B. erfundene Adressen), soll den
-     *  Prozess nicht volllaufen lassen. Darüber fliegen erst abgelaufene, dann die ältesten Einträge. */
+    /** Upper bound of keys in memory: whoever creates new keys en masse (e.g. made-up addresses) should not be able to
+     *  fill up the process. Beyond it, expired entries are evicted first, then the oldest. */
     private readonly maxKeys = 200_000,
   ) {}
 
@@ -14,7 +14,7 @@ export class RateLimiter {
     return this.buckets.size
   }
 
-  /** true = erlaubt */
+  /** true = allowed */
   hit(key: string, max: number, windowMs: number): boolean {
     if (!this.enabled) return true
     const t = this.now()
@@ -28,7 +28,7 @@ export class RateLimiter {
     return b.count <= max
   }
 
-  /** true = Grenze schon erreicht (zählt nicht mit) */
+  /** true = limit already reached (does not count) */
   blocked(key: string, max: number): boolean {
     if (!this.enabled) return false
     const b = this.buckets.get(key)
@@ -37,7 +37,7 @@ export class RateLimiter {
 
   private evict(): void {
     this.sweep()
-    // Map behält die Einfügereihenfolge: vorn stehen die ältesten Schlüssel
+    // Map keeps insertion order: the oldest keys are at the front
     const over = this.buckets.size - this.maxKeys + 1
     if (over <= 0) return
     let n = 0

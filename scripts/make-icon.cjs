@@ -1,5 +1,5 @@
 // Builds the macOS app icon from the K1 mark (paths from src/shared/brand.ts; source build/brand/konrad-k1.svg).
-// Aufruf: npx electron scripts/make-icon.cjs  → build/icon.icns, build/icon.png (1024), build/brand/*.png
+// Usage: npx electron scripts/make-icon.cjs  → build/icon.icns, build/icon.png (1024), build/brand/*.png
 // Tile following the macOS grid: 824 px tile on 1024 px, corner radius 27/120 of the tile, subtle shadow.
 // Dark (default): tile #111113, knot white, scaled to 0.6 around the center. Light: white tile, knot #111113, 0.66.
 // At 16 px (0.82) and 32 px (0.7) the knot is optically enlarged so it stays legible.
@@ -26,7 +26,7 @@ function iconSvg({ dark = true, scale = dark ? 0.6 : 0.66, shadow = true } = {})
   const tile = dark ? INK : '#FFFFFF'
   const ink = dark ? '#FFFFFF' : INK
   const k = 824 / 120
-  // Kachel-Koordinaten (0..120) → Bild: 100 + u·k. Knoten: 60 + (x − 60)·s, 60 + (y − 61)·s
+  // Tile coordinates (0..120) → image: 100 + u·k. Knot: 60 + (x − 60)·s, 60 + (y − 61)·s
   const t = `translate(100 100) scale(${k}) translate(60 60) scale(${scale}) translate(-60 -61)`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <defs><filter id="s" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.28"/></filter></defs>

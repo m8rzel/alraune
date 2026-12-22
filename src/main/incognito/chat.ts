@@ -1,10 +1,10 @@
-// Inkognito-Chat: flüchtiger Zustand nur im Arbeitsspeicher des Hauptprozesses.
+// Incognito chat: transient state only in the main process's memory.
 //
-// Kein Eintrag in der Datenbank (keine Threads, Nachrichten, Events, Routing-Entscheidungen), kein Projektgedächtnis,
-// kein Abgleich, kein Gerätewechsel. Die Oberfläche bekommt den Stand nur über emitToWindows (nicht über den Bus).
-// Die Harness läuft im lesenden Koordinator-Modus der Adapter ohne Leitstand-MCP, Connectors, Skills und Plugins in
-// einem eigenen Temp-Ordner. Folge-Nachrichten setzen die Sitzung der CLI fort (resumeSessionId).
-// Für den Absturzfall steht in <Datenordner>/incognito-pending.json nur, was zum Aufräumen nötig ist (IDs und Ordner).
+// No entry in the database (no threads, messages, events, routing decisions), no project memory,
+// no sync, no device switch. The UI only gets the state via emitToWindows (not via the bus).
+// The harness runs in the adapters' read-only coordinator mode without Leitstand MCP, connectors, skills and plugins in
+// its own temp folder. Follow-up messages resume the CLI's session (resumeSessionId).
+// For the crash case, <data folder>/incognito-pending.json only contains what is needed for cleanup (IDs and folders).
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,7 +39,7 @@ interface Chat {
   run: HarnessRun | null
   queue: string[]
   ended: boolean
-  /** Löst auf, wenn kein Lauf mehr aktiv ist */
+  /** Resolves when no run is active anymore */
   idle: Promise<void>
 }
 
@@ -47,7 +47,7 @@ const chats = new Map<string, Chat>()
 let cleanupEnv: CleanupEnv = {}
 let rootBase: string | null = null
 
-/** Nur für Tests: anderes HOME für das Aufräumen, anderer Ordner für die Arbeitsordner. */
+/** Tests only: different HOME for cleanup, different folder for the work folders. */
 export function setIncognitoForTests(opts: { cleanup?: CleanupEnv; tmpBase?: string | null }): void {
   cleanupEnv = opts.cleanup ?? {}
   rootBase = opts.tmpBase ?? null
@@ -56,7 +56,7 @@ export function setIncognitoForTests(opts: { cleanup?: CleanupEnv; tmpBase?: str
 const newId = (p: string) => `${p}_${randomBytes(8).toString('hex')}`
 
 // ---------------------------------------------------------------------------------------------
-// Liste offener Inkognito-Chats (nur IDs und Ordner, keine Inhalte)
+// List of open incognito chats (only IDs and folders, no contents)
 
 const pendingFile = () => join(getCtx().dataDir, 'incognito-pending.json')
 
@@ -89,14 +89,14 @@ function forgetPending(chatId: string): void {
   writePending(readPending().filter((e) => e.chatId !== chatId))
 }
 
-/** Aufräumen; gelingt es nicht ganz, bleibt der Eintrag für den nächsten Start stehen. */
+/** Clean up; if it doesn't fully succeed, the entry stays for the next start. */
 function cleanup(entry: IncognitoLeftover): boolean {
   const { failed } = removeIncognitoLeftovers(entry, cleanupEnv)
   if (failed.length) console.warn(`[incognito] ${failed.length} file(s) not deleted, next attempt at startup`)
   return failed.length === 0
 }
 
-/** Beim Start: Reste von Inkognito-Chats, die ein Absturz oder hartes Beenden hinterlassen hat. Liefert die Anzahl. */
+/** At startup: leftovers of incognito chats left behind by a crash or hard quit. Returns the count. */
 export function cleanupLeftoverIncognito(): number {
   const entries = readPending().filter((e) => !chats.has(e.chatId))
   if (!entries.length) return 0
@@ -106,7 +106,7 @@ export function cleanupLeftoverIncognito(): number {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Zustand an die Fenster
+// State to the windows
 
 const snapshot = (c: Chat): IncognitoChat => ({ id: c.id, harness: c.harness, model: c.model, status: c.status, step: c.step, messages: c.messages.map((m) => ({ ...m })) })
 
@@ -133,7 +133,7 @@ function push(c: Chat, role: IncognitoMessage['role'], text: string, streaming =
 }
 
 // ---------------------------------------------------------------------------------------------
-// Lauf
+// Run
 
 async function pickHarness(wanted: HarnessId | null | undefined): Promise<HarnessId> {
   const list = await listHarnesses()
@@ -169,9 +169,9 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
     mcp: { url: '', token: '' },
     extraMcp: [],
     skills: [],
-    // Lesender Modus: keine Schreibwerkzeuge, keine Befehle, keine MCP-Server und Hooks aus der Nutzer-Konfiguration
+    // Read-only mode: no write tools, no commands, no MCP servers and hooks from the user configuration
     role: 'coordinator',
-    // Liegt im Arbeitsordner und verschwindet mit ihm, auch beim Aufräumen nach einem Absturz
+    // Lives in the work folder and disappears with it, also during cleanup after a crash
     isolatedHome: join(c.cwd, '.leitstand-home')
   })
   c.run = run
@@ -180,7 +180,7 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
       case 'session':
         if (e.sessionId && !c.sessionIds.includes(e.sessionId)) {
           c.sessionIds.push(e.sessionId)
-          // Sofort vermerken: stürzt die App jetzt ab, räumt der nächste Start die Sitzung weg
+          // Record immediately: if the app crashes now, the next start cleans up the session
           rememberPending(c)
         }
         break
@@ -209,7 +209,7 @@ async function runOnce(c: Chat, prompt: string): Promise<void> {
           delete (stream as IncognitoMessage).streaming
           stream = null
         } else if (e.text.trim()) {
-          // Nur, wenn dieser Zug noch keine Antwort gezeigt hat (Claude schickt den Text vorher schon einmal)
+          // Only if this turn hasn't shown an answer yet (Claude already sends the text once before)
           const lastUser = c.messages.map((m) => m.role).lastIndexOf('user')
           if (!c.messages.slice(lastUser + 1).some((m) => m.role === 'assistant')) push(c, 'assistant', e.text)
         }
@@ -269,7 +269,7 @@ function launch(c: Chat, prompt: string): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Öffentlich (IPC)
+// Public (IPC)
 
 export async function startIncognito(input: { prompt: string; harness?: HarnessId | null; model?: string | null }): Promise<IncognitoChat> {
   const prompt = String(input?.prompt ?? '').trim()
@@ -277,7 +277,7 @@ export async function startIncognito(input: { prompt: string; harness?: HarnessI
   const harness = await pickHarness(input.harness ?? null)
   const root = incognitoRoot(rootBase ?? tmpdir())
   mkdirSync(root, { recursive: true, mode: 0o700 })
-  // Kanonischer Pfad (macOS: /var → /private/var), so wie die CLI ihn sieht und ihre Ablage danach benennt
+  // Canonical path (macOS: /var → /private/var), as the CLI sees it and names its storage after it
   const cwd = realpathSync(mkdtempSync(join(realpathSync(root), 'ink_')))
   if (!isIncognitoCwd(cwd)) throw new Error(t('The working folder for the incognito chat could not be created'))
   const c: Chat = {
@@ -327,11 +327,11 @@ export function getIncognito(chatId: string): IncognitoChat | null {
   return c && !c.ended ? snapshot(c) : null
 }
 
-/** Chat verlassen: Lauf beenden, Sitzungsdateien und Arbeitsordner löschen, Zustand vergessen. */
+/** Leave the chat: end the run, delete session files and work folder, forget the state. */
 export async function endIncognito(chatId: string): Promise<void> {
   const c = chats.get(chatId)
   if (!c) {
-    // Unbekannt (z. B. nach Neustart des Hauptprozesses): steht er noch in der Liste, jetzt aufräumen
+    // Unknown (e.g. after a main process restart): if it's still in the list, clean up now
     const entry = readPending().find((e) => e.chatId === chatId)
     if (entry && cleanup(entry)) forgetPending(chatId)
     return
@@ -343,7 +343,7 @@ export async function endIncognito(chatId: string): Promise<void> {
   emitTimers.delete(chatId)
   lastEmit.delete(chatId)
   await c.run?.stop().catch(() => undefined)
-  // Erst nach dem Ende des Prozesses löschen: sonst schreibt die CLI ihre Sitzungsdatei danach neu
+  // Delete only after the process has ended: otherwise the CLI rewrites its session file afterwards
   await Promise.race([c.idle, new Promise((r) => setTimeout(r, 5000))])
   c.messages.length = 0
   chats.delete(chatId)
@@ -351,7 +351,7 @@ export async function endIncognito(chatId: string): Promise<void> {
   else rememberPending(c)
 }
 
-/** Beim Beenden der App: alle offenen Inkognito-Chats verlassen. */
+/** On app quit: leave all open incognito chats. */
 export async function endAllIncognito(): Promise<void> {
   await Promise.all([...chats.keys()].map((id) => endIncognito(id).catch(() => undefined)))
 }

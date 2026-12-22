@@ -1,6 +1,6 @@
-// Designs: Artefakte mit mehreren Seiten (Boards) – wie Startseite, Login, Unterseiten eines App-Designs.
-// Ablage je Version: <dataDir>/artifacts/<projekt>/<artefakt>/v<n>/ mit design.json (Manifest), boards/<id>.html
-// und index.html (Übersicht aller Boards). Jede Änderung ist eine neue Version; Harnesses arbeiten über die design_*-Werkzeuge.
+// Designs: artifacts with several pages (boards) – like the start page, login, subpages of an app design.
+// Storage per version: <dataDir>/artifacts/<project>/<artifact>/v<n>/ with design.json (manifest), boards/<id>.html
+// and index.html (overview of all boards). Every change is a new version; harnesses work via the design_* tools.
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
@@ -19,7 +19,7 @@ import { MD_BLOCK_ANCHOR, PDF_PAGE_ANCHOR, addComment, addPageComment, addVersio
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
-/** Ab so vielen Elementen ein ruhiger Hinweis im Log – nie eine Sperre: ein Whiteboard öffnet und speichert immer vollständig */
+/** From this many elements on a quiet hint in the log – never a block: a whiteboard always opens and saves completely */
 const NOTES_HINT = 50_000
 const MAX_NOTE_TEXT = 2000
 const COORD = 200_000
@@ -60,7 +60,7 @@ const cleanCoord = (n: number | undefined): number | undefined => {
 const cleanMode = (m: unknown): DesignMode | undefined => (m === 'slides' || m === 'canvas' || m === 'whiteboard' ? m : undefined)
 
 const MAX_DRAWING_POINTS = 2000
-/** Bis zu dieser Länge geht die Elementliste als JSON an die Harness */
+/** Up to this length the element list goes to the harness as JSON */
 const MAX_NOTES_JSON = 30_000
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
@@ -98,7 +98,7 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
     }
     if (free) note.height = finite(n.height) ? Math.min(8000, Math.max(1, Math.round(n.height))) : note.width
     if (kind === 'frame') note.height = finite(n.height) ? Math.min(8000, Math.max(80, Math.round(n.height))) : FRAME_DEFAULT.height
-    // Notizzettel dürfen eine feste Höhe haben (sonst wachsen sie mit dem Text)
+    // Sticky notes may have a fixed height (otherwise they grow with the text)
     if (kind === 'note' && finite(n.height)) note.height = Math.min(2000, Math.max(60, Math.round(n.height)))
     if (kind === 'connector') {
       if (typeof n.from !== 'string' || typeof n.to !== 'string' || !DESIGN_BOARD_ID_RE.test(n.from) || !DESIGN_BOARD_ID_RE.test(n.to) || n.from === n.to) {
@@ -128,7 +128,7 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
       if (typeof n.cluster === 'string' && DESIGN_BOARD_ID_RE.test(n.cluster)) note.cluster = n.cluster
       else if (strict) throw new Error(t('cluster: short ID of a-z, 0-9 and -'))
     }
-    // Farben nur als #rrggbb: landen als Attribut im SVG der Leinwand
+    // Colors only as #rrggbb: they end up as an attribute in the canvas's SVG
     for (const k of ['fill', 'stroke'] as const) {
       if (n[k] === undefined || n[k] === null) continue
       if (!free || (k === 'fill' && kind !== 'shape') || typeof n[k] !== 'string' || !HEX_COLOR.test(n[k])) {
@@ -139,7 +139,7 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
     }
     out.push(note)
   }
-  // Verbinder ohne beide Enden (Element gelöscht) fallen weg; beim Speichern aus Werkzeugen ist das ein Fehler
+  // Connectors without both ends (element deleted) are dropped; when saving from tools that is an error
   const ids = new Set(out.filter((n) => n.kind !== 'connector').map((n) => n.id))
   const dangling = out.filter((n) => n.kind === 'connector' && (!ids.has(n.from!) || !ids.has(n.to!)))
   if (dangling.length && strict) throw new Error(t('Connector points to an element that does not exist: {list}', { list: dangling.map((n) => `${n.id} (${n.from} → ${n.to})`).join(', ') }))
@@ -152,7 +152,7 @@ const checkHtml = (html: string): string => {
   return html
 }
 
-/** Kurze, lesbare und eindeutige Board-ID aus dem Namen. */
+/** Short, readable and unique board ID from the name. */
 export function boardIdFor(name: string, taken: Set<string>): string {
   const base =
     name
@@ -203,7 +203,7 @@ export function parseManifest(raw: string): DesignManifest {
   return m
 }
 
-/** Übersicht: alle Boards nach Gruppen, verkleinert nebeneinander (für Bibliothek, Karten und ältere Ansichten). */
+/** Overview: all boards by group, scaled down side by side (for the library, cards and older views). */
 export function overviewHtml(m: DesignManifest): string {
   if (m.mode === 'whiteboard') return whiteboardHtml(m.title, m.notes ?? [])
   const scale = 0.25
@@ -264,7 +264,7 @@ export function readDesign(artifactId: string, version?: number): DesignView {
 export function readBoardHtml(artifactId: string, boardId: string, version?: number): string {
   const art = getRepo().getArtifact(artifactId)
   const path = art && (version === undefined || version === art.version ? art.path : getVersionPath(artifactId, version))
-  // Entwurf: seine Seite ist die Datei selbst
+  // Draft: its page is the file itself
   if (art?.kind === 'html' && path && !designDirOf('html', path) && boardId === DRAFT_BOARD_ID) return readFileSync(join(getCtx().dataDir, 'artifacts', path), 'utf8')
   const { dir } = requireDesign(artifactId, version)
   const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
@@ -272,7 +272,7 @@ export function readBoardHtml(artifactId: string, boardId: string, version?: num
   return readFileSync(join(dir, 'boards', `${boardId}.html`), 'utf8')
 }
 
-/** Erstes Anlegen: Manifest und Boards in den Ordner eines frisch veröffentlichten Artefakts schreiben. */
+/** First creation: write the manifest and boards into the folder of a freshly published artifact. */
 export function designFilesFor(title: string, inputs: BoardInput[], mode?: DesignMode, notes?: unknown): { manifest: DesignManifest; html: Map<string, string>; overview: string } {
   if (!inputs.length && mode !== 'whiteboard') throw new Error(t('Give at least one board'))
   if (inputs.length > MAX_BOARDS) throw new Error(t('At most {max} boards', { max: MAX_BOARDS }))
@@ -289,8 +289,8 @@ export function writeDesignFiles(dir: string, manifest: DesignManifest, html: Ma
 }
 
 /**
- * Alter HTML-Entwurf → Design mit einer Seite, als neue Version desselben Artefakts (die alte bleibt im Verlauf).
- * Weitere Dateien der Version (Bilder, CSS) liegen danach neben dem Board, relative Verweise gelten weiter.
+ * Old HTML draft → design with one page, as a new version of the same artifact (the old one stays in the history).
+ * Further files of the version (images, CSS) then lie next to the board, relative references keep working.
  */
 export function convertToDesign(artifactId: string, author: string | null = null): DesignView {
   const a = getRepo().getArtifact(artifactId)
@@ -301,7 +301,7 @@ export function convertToDesign(artifactId: string, author: string | null = null
   if (!existsSync(src)) throw new Error(t('The draft file is missing'))
   ensureVersions(a)
   const { manifest, html } = designFilesFor(a.title, [{ name: t('Page'), html: readFileSync(src, 'utf8'), width: 1440, height: 1024 }])
-  manifest.boards[0].fill = true // Webseiten-Entwurf: beim Abspielen responsive
+  manifest.boards[0].fill = true // web page draft: responsive when playing
   const next = a.version + 1
   const rel = join(a.projectId, a.id, `v${next}`)
   const dir = join(getCtx().dataDir, 'artifacts', rel)
@@ -309,9 +309,9 @@ export function convertToDesign(artifactId: string, author: string | null = null
   const from = dirname(src)
   for (const f of readdirSync(from)) {
     const p = join(from, f)
-    // Ältere Artefakte liegen ohne Versionsordner: die Ordner v1, v2 … sind dann Versionen, keine Anhänge
+    // Older artifacts lie without version folders: the folders v1, v2 … are then versions, not attachments
     if (f === basename(src) || f === DESIGN_FILE || f === 'boards' || /^v\d+$/.test(f) || existsSync(join(dir, 'boards', f))) continue
-    // Nie Verknüpfungen mitnehmen, auch nicht in Unterordnern
+    // Never take links along, not even in subfolders
     if (lstatSync(p).isSymbolicLink()) continue
     cpSync(p, join(dir, 'boards', f), { recursive: true, filter: (x) => !lstatSync(x).isSymbolicLink() })
   }
@@ -321,16 +321,16 @@ export function convertToDesign(artifactId: string, author: string | null = null
   return readDesign(artifactId)
 }
 
-/** Wendet Änderungen auf den aktuellen Stand an und speichert sie als neue Version. */
+/** Applies changes to the current state and saves them as a new version. */
 export function changeDesign(artifactId: string, change: DesignChange, note?: string, author: string | null = null): { view: DesignView; added: string[] } {
   const { a, dir } = requireDesign(artifactId)
   assertArtifactWritable(a.projectId, `design:${a.id}`)
   ensureVersions(a)
   let m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
-  // Board-Editor mit dem Text, von dem seine Fassung ausging: direkt gegen den jetzigen Stand zusammenführen
+  // Board editor with the text its version started from: merge directly against the current state
   const textMerge = rebaseBoardHtml(change, dir, m, a.version)
   change = textMerge.change
-  // Nur die Darstellung (Leinwand/Folien): Ansichts-Einstellung, keine inhaltliche Änderung – keine neue Version
+  // Only the presentation (canvas/slides): a view setting, no content change – no new version
   if (isViewOnly(change)) {
     const mode = cleanMode(change.mode)
     if (!mode) throw new Error(t('mode must be canvas, slides or whiteboard'))
@@ -347,11 +347,11 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   let html = readBoards(dir, m)
   let added: string[]
   let merge: DesignMergeInfo | undefined = textMerge.info
-  // Auf einem überholten Stand bearbeitet (z. B. gemeinsam, eine Harness): eigene Änderung auf den Stand von damals
-  // anwenden und mit dem jetzigen dreifach zusammenführen – gleiche Regeln wie im Abgleich (Yjs), nichts geht verloren
+  // Edited on an outdated state (e.g. collaboratively, a harness): apply the own change to the state back then
+  // and three-way merge it with the current one – same rules as in sync (Yjs), nothing is lost
   const stale = change.baseVersion !== undefined && change.baseVersion !== a.version
   const baseDir = stale ? versionDir(a.id, change.baseVersion!) : null
-  // Ohne lesbaren Stand von damals lässt sich nicht zusammenführen – lieber ablehnen als still überschreiben
+  // Without a readable state from back then merging is impossible – better reject than silently overwrite
   if (stale && !baseDir) throw new Error(t('The design has changed in the meantime (now v{version}). Please reload', { version: a.version }))
   if (baseDir) {
     const baseM = parseManifest(readFileSync(join(baseDir, DESIGN_FILE), 'utf8'))
@@ -362,8 +362,8 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     const r = mergeDesign(toContent(baseM, baseHtml), toContent(mineM, mineHtml), toContent(m, html))
     const theirsHtml = html
     m = fromContent(r.merged, m)
-    // Löschen gegen Ändern: das Board bleibt (Y.Map-Regel), sein HTML aber hat nur eine Seite gelöscht – dann den Text
-    // der Seite nehmen, die es behalten hat, statt das Board leer zu schreiben
+    // Delete versus change: the board stays (Y.Map rule), but its HTML only had one side deleting – then take the text
+    // of the side that kept it instead of writing the board empty
     html = new Map(m.boards.map((b) => [b.id, r.merged.html[b.id] ?? mineHtml.get(b.id) ?? theirsHtml.get(b.id) ?? baseHtml.get(b.id) ?? '']))
     checkBoards(m)
     const labelOf = (c: MergeConflict): string => {
@@ -385,14 +385,14 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   const next = amend ? a.version : a.version + 1
   const rel = join(a.projectId, a.id, `v${next}`)
   const target = join(artifactsRoot(), rel)
-  // Erst vollständig daneben schreiben, dann umbenennen: kein halber Versionsordner nach einem Abbruch
+  // First write completely alongside, then rename: no half version folder after an abort
   const staged = `${target}.neu-${process.pid}-${Date.now()}`
-  // Vorhandenes Ziel (Anhängen an die eigene Version, oder Rest eines abgebrochenen Laufs) erst beiseite, dann tauschen
+  // Existing target (appending to the own version, or leftovers of an aborted run) first set aside, then swap
   const old = `${target}.alt-${process.pid}-${Date.now()}`
   let moved = false
   try {
     writeDesignDir(staged, m, html)
-    // Bilder, Schriften und andere Dateien der bisherigen Version gehen mit (relative Verweise der Boards gelten weiter)
+    // Images, fonts and other files of the previous version go along (the boards' relative references keep working)
     carryAssets(dir, staged)
     if (existsSync(target)) {
       renameSync(target, old)
@@ -421,7 +421,7 @@ function readBoards(dir: string, m: DesignManifest): Map<string, string> {
   return html
 }
 
-/** Ordner einer früheren Version (null: gibt es nicht oder war kein Design, z. B. vor dem Umwandeln eines Entwurfs) */
+/** Folder of an earlier version (null: does not exist or was not a design, e.g. before converting a draft) */
 function versionDir(artifactId: string, version: number): string | null {
   try {
     return designDirOf('html', getVersionPath(artifactId, version))
@@ -446,7 +446,7 @@ function toContent(m: DesignManifest, html: Map<string, string>): DesignContent 
   }
 }
 
-/** Zusammengeführter Stand → Manifest, mit denselben Prüfungen wie beim Lesen (fallback: Titel, falls leer) */
+/** Merged state → manifest, with the same checks as when reading (fallback: title, if empty) */
 function fromContent(c: DesignContent, fallback: DesignManifest): DesignManifest {
   return parseManifest(JSON.stringify({ format: 'leitstand-design', version: 1, title: c.title || fallback.title, mode: c.mode ?? undefined, boards: c.boards, notes: c.notes }))
 }
@@ -462,9 +462,9 @@ function noteLabel(n: DesignNote | undefined, id: string): string {
 }
 
 /**
- * setHtml mit baseHtml (Text, von dem der Board-Editor ausging – nach einem schon zusammengeführten Speichern): je Board
- * dreifach gegen den jetzigen Stand zusammenführen und als Änderung auf dem jetzigen Stand weitergeben. Nur, wenn die
- * Änderung sonst nichts enthält; sonst gilt baseVersion wie üblich.
+ * setHtml with baseHtml (text the board editor started from – after an already merged save): three-way merge
+ * per board against the current state and pass it on as a change on the current state. Only if the
+ * change contains nothing else; otherwise baseVersion applies as usual.
  */
 function rebaseBoardHtml(change: DesignChange, dir: string, m: DesignManifest, version: number): { change: DesignChange; info?: DesignMergeInfo } {
   if (!change.setHtml?.some((s) => typeof s.baseHtml === 'string')) return { change }
@@ -487,7 +487,7 @@ function rebaseBoardHtml(change: DesignChange, dir: string, m: DesignManifest, v
   }
 }
 
-/** Änderung auf ein Manifest samt Board-HTML anwenden (verändert beides); liefert die IDs neuer Boards */
+/** Apply a change to a manifest including board HTML (modifies both); returns the IDs of new boards */
 function applyChange(m: DesignManifest, html: Map<string, string>, change: DesignChange, taken: Set<string>): string[] {
   const byId = (id: string) => {
     const b = m.boards.find((x) => x.id === id)
@@ -513,7 +513,7 @@ function applyChange(m: DesignManifest, html: Map<string, string>, change: Desig
       else if (typeof u.cluster === 'string' && DESIGN_BOARD_ID_RE.test(u.cluster)) b.cluster = u.cluster
       else throw new Error(t('cluster: short ID of a-z, 0-9 and - (or null to dissolve)'))
     }
-    // Schalter (Abspielen, Sperre, Vorschaubild): nur true wird gespeichert; Vorschaubild hat nur ein Board
+    // Switches (play, lock, preview image): only true is stored; only one board has the preview image
     for (const k of ['fill', 'interactive', 'locked', 'cover'] as const) {
       if (u[k] === undefined) continue
       if (typeof u[k] !== 'boolean') throw new Error(t('{key} must be true or false', { key: k }))
@@ -539,10 +539,10 @@ function applyChange(m: DesignManifest, html: Map<string, string>, change: Desig
     const id = boardIdFor(name, taken)
     taken.add(id)
     const copy: DesignBoard = { ...src, id, name }
-    delete copy.cover // Vorschaubild bleibt eins
-    delete copy.locked // die Kopie ist zum Weiterarbeiten da
+    delete copy.cover // the preview image stays one
+    delete copy.locked // the copy is there to keep working on
     delete copy.cluster
-    if (src.x !== undefined && src.y !== undefined) copy.x = src.x + src.width + 120 // neben das Original, sonst automatisch
+    if (src.x !== undefined && src.y !== undefined) copy.x = src.x + src.width + 120 // next to the original, otherwise automatic
     m.boards.splice(m.boards.indexOf(src) + 1, 0, copy)
     html.set(id, html.get(src.id)!)
     added.push(id)
@@ -576,7 +576,7 @@ function applyChange(m: DesignManifest, html: Map<string, string>, change: Desig
 }
 
 
-/** Änderung, die nur die Darstellung umstellt (sonst nichts, außer den Angaben zum Stand). */
+/** A change that only switches the presentation (nothing else, apart from the details about the state). */
 export function isViewOnly(change: DesignChange): boolean {
   const keys = Object.keys(change).filter((k) => (change as Record<string, unknown>)[k] !== undefined && k !== 'baseVersion' && k !== 'amend')
   return keys.length === 1 && keys[0] === 'mode'
@@ -588,7 +588,7 @@ function writeAtomic(file: string, text: string): void {
   renameSync(tmp, file)
 }
 
-/** Board, das sich in dieser Version gegenüber der vorigen geändert hat (erstes in der Reihenfolge), sonst null. */
+/** Board that changed in this version compared to the previous one (first in order), otherwise null. */
 export function changedBoard(artifactId: string, version: number): string | null {
   if (version < 2) return null
   const now = boardPrints(artifactId, version)
@@ -600,7 +600,7 @@ export function changedBoard(artifactId: string, version: number): string | null
 
 const AMEND_WINDOW_MS = 10 * 60 * 1000
 
-/** Ein Bearbeitungsgang im Editor bleibt eine Version: gleiche Notiz, kein anderer Schreiber dazwischen, kurz her. */
+/** An editing session in the editor stays one version: same note, no other writer in between, recent. */
 function canAmend(a: Artifact, change: DesignChange, note: string | undefined): boolean {
   if (!change.amend || change.baseVersion !== a.version || a.version < 2 || !note?.trim()) return false
   if (a.path !== join(a.projectId, a.id, `v${a.version}`, 'index.html')) return false
@@ -610,8 +610,8 @@ function canAmend(a: Artifact, change: DesignChange, note: string | undefined): 
   return !!row && row.note === note.trim() && Date.now() - Date.parse(row.created_at) < AMEND_WINDOW_MS
 }
 
-/** Boards je Version: Name und Inhalts-Fingerabdruck (für die Zusammenfassung „was hat sich geändert“). */
-/** Fingerabdrücke älterer Versionen ändern sich nie – einmal gelesen, gemerkt (die aktuelle kann ein Amend noch ändern). */
+/** Boards per version: name and content fingerprint (for the "what changed" summary). */
+/** Fingerprints of older versions never change – read once, remembered (an amend can still change the current one). */
 const printCache = new Map<string, Map<string, { name: string; hash: string }> | null>()
 function boardPrints(artifactId: string, version: number): Map<string, { name: string; hash: string }> | null {
   const key = `${artifactId}:${version}`
@@ -636,13 +636,13 @@ function readBoardPrints(artifactId: string, version: number): Map<string, { nam
     }
     return out
   } catch {
-    return null // Version ohne Design-Ordner (z. B. vor der Umstellung)
+    return null // version without a design folder (e.g. before the switch)
   }
 }
 
 const listNames = (names: string[]): string => (names.length <= 3 ? names.join(', ') : t('{names} and {count} more', { names: names.slice(0, 3).join(', '), count: names.length - 3 }))
 
-/** Was sich in einer Design-Version gegenüber der davor geändert hat, z. B. „2 Boards geändert: Login, Profil“. */
+/** What changed in a design version compared to the one before, e.g. "2 boards changed: Login, Profile". */
 export function designChangeSummary(prev: Map<string, { name: string; hash: string }> | null, cur: Map<string, { name: string; hash: string }> | null): string | null {
   if (!cur) return null
   if (!prev) return tn(cur.size, 'First version, {count} board', 'First version, {count} boards')
@@ -660,13 +660,13 @@ export function designChangeSummary(prev: Map<string, { name: string; hash: stri
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
-/** Versionsliste mit lesbarer Zusammenfassung (bei Designs aus den Boards ermittelt, sonst die Notiz). */
+/** Version list with a readable summary (for designs derived from the boards, otherwise the note). */
 export function listVersionsDescribed(artifactId: string): ArtifactVersion[] {
   const list = listVersions(artifactId)
   const a = getRepo().getArtifact(artifactId)
   if (!a || !designDirOf(a.kind, a.path)) return list
   const asc = [...list].sort((x, y) => x.version - y.version)
-  // Höchstens die letzten 40 auswerten – ältere behalten ihre Notiz
+  // Evaluate at most the last 40 – older ones keep their note
   const from = Math.max(0, asc.length - 41)
   let prev = from > 0 ? boardPrints(artifactId, asc[from - 1].version) : null
   const described = new Map<number, string | null>()
@@ -681,10 +681,10 @@ export function listVersionsDescribed(artifactId: string): ArtifactVersion[] {
   })
 }
 
-/** Boards einer älteren Version als neue Boards in den aktuellen Stand holen („als neue Seite daneben legen“). */
+/** Bring boards of an older version into the current state as new boards ("place as a new page alongside"). */
 export function addBoardsFromVersion(artifactId: string, version: number, author: string | null = null): DesignView {
   const old = readDesign(artifactId, version)
-  // Nur Boards, die es so im aktuellen Stand nicht gibt – unveränderte nicht doppelt anlegen
+  // Only boards that do not exist like this in the current state – do not duplicate unchanged ones
   const oldPrints = boardPrints(artifactId, version)
   const now = new Set([...(boardPrints(artifactId, getRepo().getArtifact(artifactId)!.version)?.values() ?? [])].map((p) => p.hash))
   const differs = old.manifest.boards.filter((b) => !now.has(oldPrints?.get(b.id)?.hash ?? ''))
@@ -699,7 +699,7 @@ export function addBoardsFromVersion(artifactId: string, version: number, author
   return changeDesign(artifactId, { add }, t('Placed alongside from version {version}', { version }), author).view
 }
 
-/** Kurzbeschreibung für Harnesses (design_read ohne Board). */
+/** Short description for harnesses (design_read without a board). */
 export function designSummaryText(v: DesignView): string {
   if (v.manifest.mode === 'whiteboard') return whiteboardReadText(v.title, v.artifactId, v.version, v.manifest.notes ?? [])
   const lines = [`# ${v.title} (${v.artifactId}) – Design, version ${v.version}${v.current ? '' : ' (not the current one)'}`, '', 'Boards (id · name · group · size):']
@@ -710,7 +710,7 @@ export function designSummaryText(v: DesignView): string {
     lines.push('', 'Notes, texts, shapes and drawings on the canvases:')
     for (const n of v.manifest.notes.slice(0, READ_MAX_ITEMS)) lines.push(`- ${label[n.kind]}${n.shape ? ` (${n.shape})` : ''} (${n.group ?? 'no group'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
     if (v.manifest.notes.length > READ_MAX_ITEMS) lines.push(`- … truncated: ${v.manifest.notes.length - READ_MAX_ITEMS} more elements (saved, just not listed here)`)
-    // design_update ersetzt alle Elemente: die vollständige Liste, damit nichts verloren geht
+    // design_update replaces all elements: the complete list, so nothing gets lost
     const json = JSON.stringify(v.manifest.notes)
     if (json.length <= MAX_NOTES_JSON) lines.push('', 'As JSON (with design_update, pass whatever should stay in notes unchanged):', json)
     else lines.push('', 'The elements are too large for this output: leave out notes in design_update and they stay unchanged.')
@@ -723,7 +723,7 @@ export function designSummaryText(v: DesignView): string {
 
 function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boards: { id: string; name: string }[] } }, all = false): string[] {
   const names = new Map<string, string>([[PAGE_PIN_BOARD, 'Page'], [WHITEBOARD_PIN_BOARD, 'Whiteboard'], ...v.manifest.boards.map((b): [string, string] => [b.id, b.name])])
-  const list = listComments(v.artifactId).filter((c) => !c.draft) // Gesammelte sind noch nicht gesendet
+  const list = listComments(v.artifactId).filter((c) => !c.draft) // collected ones have not been sent yet
   const replies = (id: string) =>
     list
       .filter((r) => r.parentId === id)
@@ -744,22 +744,22 @@ function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boar
             : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` ("${names.get(c.pin.board)}")` : ' (removed)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
         : ''
       const state = c.resolvedAt ? ` · resolved${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''
-      // Kommentare anderer Personen (geteiltes Projekt) als solche kennzeichnen – nicht als Anweisung des Nutzers
+      // Mark comments by other people (shared project) as such – not as the user's instruction
       const from = c.own ? '' : ` · from member ${c.by?.email ?? 'unknown'}`
       return `- ${c.id} (v${c.version}${where}${state}${from}): ${c.body.replace(/\s+/g, ' ').slice(0, 600)}${replies(c.id)}`
     })
 }
 
-/** Für design_comments: offene (oder alle) Kommentare eines Designs als Text. */
+/** For design_comments: open (or all) comments of a design as text. */
 export function designCommentsText(artifactId: string, all: boolean): string {
-  // Auch einfache HTML-Seiten mit Pins (ohne Boards)
+  // Also simple HTML pages with pins (without boards)
   const v = getDesignOrNull(artifactId) ?? { artifactId, title: getRepo().getArtifact(artifactId)?.title ?? artifactId, manifest: { boards: [] } }
   const lines = openCommentLines(v, all)
   if (!lines.length) return all ? 'There are no comments on this design.' : 'No open comments.'
   return [`# Comments on ${v.title} (${artifactId})${all ? '' : ' (open)'}`, '', ...lines, '', 'Questions or replies: design_reply_comment. After addressing: design_resolve_comment with comment_id and a note.'].join('\n')
 }
 
-/** Erneut senden, mit dem Board-Namen aus der aktuellen Version (falls es ein Design ist) */
+/** Resend, with the board name from the current version (if it is a design) */
 export function resendDesignComment(commentId: string): Promise<ArtifactComment> {
   const c = getRepo().db.prepare('SELECT artifact_id, board_id FROM hub_artifact_comments WHERE id = ?').get(commentId) as { artifact_id: string; board_id: string | null } | undefined
   let name: string | undefined
@@ -775,9 +775,9 @@ export function resendDesignComment(commentId: string): Promise<ArtifactComment>
 
 const MAX_TARGET = 160
 
-/** Kommentar an einer Stelle eines Boards (aktuelle Version); Stelle wird auf das Board begrenzt. */
+/** Comment at a spot on a board (current version); the spot is clamped to the board. */
 export async function addDesignComment(artifactId: string, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
-  // Entwurf in der Bearbeitungsfläche: seine eine Seite nimmt Kommentare wie bisher als Seiten-Pin
+  // Draft in the editing area: its single page takes comments as a page pin as before
   const art = getRepo().getArtifact(artifactId)
   if (art?.kind === 'html' && !designDirOf(art.kind, art.path) && pin.board === DRAFT_BOARD_ID) return addPageComment(artifactId, body, pin, opts)
   const v = readDesign(artifactId)
@@ -791,7 +791,7 @@ export async function addDesignComment(artifactId: string, body: string, pin: Co
   return addComment(artifactId, body, { pin: clean, boardName: b.name }, opts)
 }
 
-/** Kommentar auf einem Whiteboard: Stelle auf der Leinwand, Element (anchor) nur, wenn es das im Whiteboard gibt */
+/** Comment on a whiteboard: spot on the canvas, element (anchor) only if it exists in the whiteboard */
 function addWhiteboardComment(artifactId: string, v: DesignView, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
   if (v.manifest.mode !== 'whiteboard') throw new Error(t('Whiteboard pins only exist on whiteboards'))
   if (!finite(pin.x) || !finite(pin.y)) throw new Error(t('Comment position missing'))
@@ -799,8 +799,8 @@ function addWhiteboardComment(artifactId: string, v: DesignView, body: string, p
   const clamp = (n: number) => Math.round(Math.max(-COORD, Math.min(COORD, n)))
   const x = clamp(pin.x)
   const y = clamp(pin.y)
-  // Element nur, wenn es das im Whiteboard gibt; der Versatz relativ zum Element wird hier aus seiner aktuellen Lage
-  // berechnet (nicht vom Aufrufer übernommen), damit der Pin beim Verschieben/Vergrößern mitwandert
+  // Element only if it exists in the whiteboard; the offset relative to the element is computed here from its current position
+  // (not taken from the caller) so the pin moves along when moving/resizing
   const id = parsePinAnchor(pin.anchor)?.id
   const note = id ? (v.manifest.notes ?? []).find((n) => n.id === id) : undefined
   const anchor = note ? pinAnchorFor(note, x, y) : null
@@ -808,13 +808,13 @@ function addWhiteboardComment(artifactId: string, v: DesignView, body: string, p
   return addComment(artifactId, body, { pin: clean, boardName: 'Whiteboard' }, opts)
 }
 
-/** Gesammelte Kommentare gebündelt senden, mit Board-Namen (falls Design) */
+/** Send collected comments bundled, with board names (if a design) */
 export function sendDesignDrafts(artifactId: string): Promise<{ sent: number; error: string | null }> {
   const d = getDesignOrNull(artifactId)
   return sendDrafts(artifactId, new Map([[WHITEBOARD_PIN_BOARD, 'Whiteboard'], ...(d?.manifest.boards ?? []).map((b): [string, string] => [b.id, b.name])]))
 }
 
-/** Für die Oberfläche: Design dieser Version oder null, wenn das Artefakt keins ist. */
+/** For the UI: design of this version or null if the artifact is not one. */
 export function getDesignOrNull(artifactId: string, version?: number, asDraft = false): DesignView | null {
   const a = getRepo().getArtifact(artifactId)
   if (!a) throw new Error(t('Artifact not found'))
@@ -833,12 +833,12 @@ export function getDesignOrNull(artifactId: string, version?: number, asDraft = 
   return v
 }
 
-/** Seite mit Skript, Ereignis-Attribut oder Bedienelement: beim Abspielen braucht sie Klicks, Tasten und Mausrad. */
+/** Page with a script, event attribute or control: when playing it needs clicks, keys and the mouse wheel. */
 export function hasScripts(html: string): boolean {
   return /<script\b|<[a-z][^>]*\son[a-z]+\s*=|<(button|input|select|textarea|details|form)\b/i.test(html)
 }
 
-// Ergebnis je Datei, solange sie sich nicht ändert: die Ansicht lädt das Design nach jedem Speichern neu
+// Result per file as long as it does not change: the view reloads the design after every save
 const scriptCache = new Map<string, { mtime: number; size: number; on: boolean }>()
 function fileHasScripts(file: string): boolean {
   try {
@@ -855,8 +855,8 @@ function fileHasScripts(file: string): boolean {
 }
 
 /**
- * Änderung aus der App: ein alter HTML-Entwurf wird dabei erst umgewandelt (eigene Version, der Entwurf bleibt im
- * Verlauf). Harnesses wandeln nie stillschweigend um – für sie bleibt ein Entwurf eine einzelne Seite.
+ * Change from the app: an old HTML draft is converted first (own version, the draft stays in the
+ * history). Harnesses never convert silently – for them a draft stays a single page.
  */
 export function changeDesignFromApp(artifactId: string, change: DesignChange, note: string, author: string): DesignView {
   const pre = getRepo().getArtifact(artifactId)
@@ -867,7 +867,7 @@ export function changeDesignFromApp(artifactId: string, change: DesignChange, no
   return changeDesign(artifactId, change, note, author).view
 }
 
-/** Alter HTML-Entwurf als Design mit einer Seite – nur zum Zeigen; gespeichert wird er erst beim Umwandeln. */
+/** Old HTML draft as a design with one page – only for display; it is saved only on conversion. */
 function draftView(a: Artifact, version: number): DesignView {
   return {
     artifactId: a.id,
@@ -880,7 +880,7 @@ function draftView(a: Artifact, version: number): DesignView {
   }
 }
 
-/** Auftrag „neue Seite“ an den Thread des Designs bzw. den Projekt-Chat (wie ein Kommentar). */
+/** "New page" request to the design's thread or the project chat (like a comment). */
 export function requestBoard(artifactId: string, input: { name: string; group: string | null; brief: string }): Promise<ArtifactComment> {
   const name = input.name.replace(/\s+/g, ' ').trim()
   if (!name) throw new Error(t('Page name missing'))
@@ -894,12 +894,12 @@ export function requestBoard(artifactId: string, input: { name: string; group: s
 
 const EXPORT_MAX_BYTES = 200 * 1024 * 1024
 
-/** Dateiname für Exporte: Titel ohne Sonderzeichen */
+/** File name for exports: title without special characters */
 export function designExportBase(title: string): string {
   return title.replace(/[/\\:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'design'
 }
 
-/** Packt den aktuellen Stand (oder eine Version) als ZIP: Ordner „<Titel>/“ mit index.html, design.json, boards/ */
+/** Packs the current state (or a version) as ZIP: folder "<title>/" with index.html, design.json, boards/ */
 export function exportDesignZip(artifactId: string, dest: string, version?: number): string {
   const { a, dir } = requireDesign(artifactId, version)
   const base = designExportBase(a.title)
@@ -924,7 +924,7 @@ export function exportDesignZip(artifactId: string, dest: string, version?: numb
   return dest
 }
 
-/** Wohin „Im Chat besprechen“ geht: Thread des Designs (falls es ihn noch gibt), sonst Projekt-Chat */
+/** Where "Discuss in chat" goes: the design's thread (if it still exists), otherwise the project chat */
 export function designChatTarget(artifactId: string): { projectId: string; threadId: string | null; title: string } {
   const a = getRepo().getArtifact(artifactId)
   if (!a) throw new Error(t('Artifact not found'))
@@ -932,9 +932,9 @@ export function designChatTarget(artifactId: string): { projectId: string; threa
   return { projectId: a.projectId, threadId, title: a.title }
 }
 
-/** Boards einer Version für den PDF-Export (Reihenfolge wie auf der Leinwand) */
+/** Boards of a version for the PDF export (order as on the canvas) */
 export function designPrintBoards(artifactId: string, version?: number): { title: string; version: number; boards: DesignBoard[] } {
-  // Alter Entwurf: seine eine Seite (das Protokoll liefert sie unter boards/seite.html)
+  // Old draft: its single page (the protocol serves it under boards/seite.html)
   const d = getDesignOrNull(artifactId, version, true)
   if (d?.draft) return { title: d.title, version: d.version, boards: d.manifest.boards }
   const { a, dir, version: v } = requireDesign(artifactId, version)

@@ -21,7 +21,7 @@ const KINDS: { id: LocationKind; label: string; icon: React.ComponentType<{ size
   { id: 'ssh', label: 'SSH', icon: Server }
 ]
 
-/** Arbeitsort des Projekts wählen, prüfen und speichern. */
+/** Choose, check and save the project's workplace. */
 export function LocationDialog({ project, onClose }: { project: Project; onClose: () => void }) {
   const initial = splitLocation(project.location)
   const [kind, setKind] = useState<LocationKind>(initial.kind)

@@ -1,5 +1,5 @@
-// Tab-Leiste unten wie in der Claude-iOS-App: nur Symbole, der aktive Tab liegt auf einer Pille.
-// Am Geräte-Symbol zeigt ein kleiner Punkt, ob ein Mac nicht erreichbar ist.
+// Tab bar at the bottom like in the Claude iOS app: icons only, the active tab sits on a pill.
+// On the devices icon a small dot shows whether a Mac is unreachable.
 import { Pressable, View } from 'react-native'
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { Folder, Library, MessageCircle, Monitor, type LucideIcon } from 'lucide-react-native'

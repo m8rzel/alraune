@@ -1,19 +1,19 @@
-// Versand der Anmeldecodes und Einladungen. „log“ schreibt den Code ins Server-Log (nur Entwicklung/Selbsthosten ohne Mail),
-// „smtp“ verschickt per SMTP (z. B. an einen lokalen Mail-Fänger wie Mailpit), „off“ lehnt ab.
+// Sending of sign-in codes and invitations. "log" writes the code to the server log (only development/self-hosting without mail),
+// "smtp" sends via SMTP (e.g. to a local mail catcher like Mailpit), "off" refuses.
 import nodemailer from 'nodemailer'
 import type { Config } from './config'
 
 export interface Mailer {
   sendLoginCode(email: string, code: string): Promise<void>
-  /** Einladung in eine Organisation; der Name der Organisation ist verschlossen und steht deshalb nicht in der Mail */
+  /** Invitation to an organization; the organization's name is sealed and therefore not in the mail */
   sendInvite(email: string, invitedBy: string): Promise<void>
-  /** Anmeldelink für die Konto-Seiten im Web (einmalig, kurz gültig); url enthält das Geheimnis hinter „#“ */
+  /** Sign-in link for the account pages on the web (single-use, short-lived); url contains the secret behind "#" */
   sendMagicLink(email: string, url: string): Promise<void>
-  /** Konto zum Löschen vorgemerkt: Datum (deutsch formatiert) und Adresse der Konto-Seiten zum Zurücknehmen (null ohne PUBLIC_URL) */
+  /** Account scheduled for deletion: date (formatted in German) and address of the account pages to undo it (null without PUBLIC_URL) */
   sendDeletionScheduled(email: string, deleteAt: string, url: string | null): Promise<void>
-  /** Vormerkung zurückgenommen */
+  /** Scheduling undone */
   sendDeletionCanceled(email: string): Promise<void>
-  /** Konto endgültig gelöscht */
+  /** Account permanently deleted */
   sendAccountDeleted(email: string): Promise<void>
 }
 

@@ -1,4 +1,4 @@
-// Overlay zum Zuschauen (Cursor, Statusleiste): Schritt-Texte, Einstellung und Aufbau der Skripte.
+// Overlay for watching (cursor, status bar): step texts, setting and structure of the scripts.
 import { describe, expect, it } from 'vitest'
 import { normalizeOverlaySetting } from '@shared/browser-engine'
 import {
@@ -13,8 +13,8 @@ import {
   type OverlayCommand
 } from '../src/main/browser/overlay'
 
-describe('Schritt-Texte', () => {
-  it('beschreibt jeden Schritt kurz', () => {
+describe('Step texts', () => {
+  it('describes every step briefly', () => {
     expect(overlayStepText({ action: 'open' })).toBe('Öffnet die Seite')
     expect(overlayStepText({ action: 'snapshot' })).toBe('Liest die Seite')
     expect(overlayStepText({ action: 'click', label: '„Anmelden“' })).toBe('Klickt auf „Anmelden“')
@@ -23,19 +23,19 @@ describe('Schritt-Texte', () => {
     expect(overlayStepText({ action: 'screenshot' })).toBe('Macht ein Bildschirmfoto')
     expect(overlayStepText({ action: 'back' })).toBe('Geht zurück')
   })
-  it('kürzt lange Beschriftungen', () => {
+  it('truncates long labels', () => {
     const t = overlayStepText({ action: 'click', label: 'x'.repeat(200) })
     expect(t.length).toBeLessThanOrEqual('Klickt auf '.length + 70)
     expect(t.endsWith('…')).toBe(true)
   })
-  it('nennt den Thread in der Kopfzeile', () => {
+  it('names the thread in the header', () => {
     expect(overlayTitle('Recherche')).toBe('Alraune steuert diesen Tab – Recherche')
     expect(overlayTitle(null)).toBe('Alraune steuert diesen Tab')
   })
 })
 
-describe('Einstellung', () => {
-  it('ist standardmäßig an, nur ausdrückliches false schaltet ab', () => {
+describe('Setting', () => {
+  it('is on by default, only an explicit false switches it off', () => {
     expect(normalizeOverlaySetting(undefined)).toBe(true)
     expect(normalizeOverlaySetting(null)).toBe(true)
     expect(normalizeOverlaySetting(true)).toBe(true)
@@ -43,8 +43,8 @@ describe('Einstellung', () => {
   })
 })
 
-describe('Skripte', () => {
-  it('sind erkennbar, geschlossen und klickdurchlässig', () => {
+describe('Scripts', () => {
+  it('are recognizable, closed and click-through', () => {
     const s = buildOverlayScript({ op: 'status', title: 'T', step: 'S' })
     expect(s).toContain(OVERLAY_MARKER)
     expect(s).toContain(OVERLAY_TAG)
@@ -52,18 +52,18 @@ describe('Skripte', () => {
     expect(s).toContain('pointer-events: none')
     expect(s).toContain('2147483647')
   })
-  it('setzt Texte sicher (als Daten, nicht als HTML)', () => {
+  it('sets texts safely (as data, not as HTML)', () => {
     const s = buildOverlayScript({ op: 'status', title: '<img src=x onerror=alert(1)>', step: '"); alert(1); ("' })
     expect(s).toContain('textContent = cmd.title')
-    // der Befehl steht als JSON im Skript, das Skript bleibt gültiges JavaScript
+    // the command is in the script as JSON, the script stays valid JavaScript
     expect(() => new Function(s)).not.toThrow()
   })
-  it('springt ohne Animation, bei reduzierter Bewegung und im Hintergrund-Tab sofort', () => {
+  it('jumps without animation, with reduced motion and in a background tab immediately', () => {
     const s = buildOverlayScript({ op: 'point', title: 'T', step: 'S', ref: 'e1', animate: false })
     expect(s).toContain('if (!cmd.animate || reduced() || dist < 2 || document.hidden)')
     expect(s).toContain('prefers-reduced-motion: reduce')
   })
-  it('ist für jeden Befehl gültiges JavaScript', () => {
+  it('is valid JavaScript for every command', () => {
     const cmds: OverlayCommand[] = [
       { op: 'status', title: 'T', step: 'S' },
       { op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true, mode: 'type' },
@@ -75,7 +75,7 @@ describe('Skripte', () => {
     ]
     for (const c of cmds) expect(() => new Function(buildOverlayScript(c))).not.toThrow()
   })
-  it('zeichnet einen eigenen Pfeil, das Namens-Schild mit K1 und den Tipp-Zustand', () => {
+  it('draws its own arrow, the name tag with K1 and the typing state', () => {
     const s = buildOverlayScript({ op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true, mode: 'type' })
     expect(s).toContain('class=\\"arrow-svg\\"')
     expect(s).toContain('class=\\"pill\\"')
@@ -84,7 +84,7 @@ describe('Skripte', () => {
     expect(s).toContain('"mode":"type"')
     expect(s).toContain('backdrop-filter')
   })
-  it('zeichnet nur Cursor, Schild und Statusleiste – keinen Rahmen um das Element', () => {
+  it('draws only cursor, tag and status bar – no frame around the element', () => {
     const s = buildOverlayScript({ op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true, mode: 'type' })
     expect(s).not.toContain('class=\\"frame')
     expect(s).not.toContain('.frame {')
@@ -92,15 +92,15 @@ describe('Skripte', () => {
   })
 })
 
-describe('Cursor-Bewegung', () => {
-  it('dauert je nach Strecke 250–600 ms', () => {
+describe('Cursor movement', () => {
+  it('takes 250–600 ms depending on the distance', () => {
     expect(cursorMoveMs(0)).toBe(CURSOR_MOVE_MIN_MS)
     expect(cursorMoveMs(200)).toBeGreaterThan(CURSOR_MOVE_MIN_MS)
     expect(cursorMoveMs(200)).toBeLessThan(CURSOR_MOVE_MAX_MS)
     expect(cursorMoveMs(5_000)).toBe(CURSOR_MOVE_MAX_MS)
     expect(cursorMoveMs(400)).toBeGreaterThan(cursorMoveMs(100))
   })
-  it('nutzt im Seiten-Skript dieselben Grenzen', () => {
+  it('uses the same bounds in the page script', () => {
     const s = buildOverlayScript({ op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true })
     expect(s).toContain(`Math.min(${CURSOR_MOVE_MAX_MS}, Math.max(${CURSOR_MOVE_MIN_MS},`)
   })

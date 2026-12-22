@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 
-/** Fängt Render-Fehler ab, damit die Oberfläche nie weiß bleibt. */
+/** Catches render errors so the UI never stays white. */
 export class ErrorBoundary extends Component<{ children: ReactNode; label?: string }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) {

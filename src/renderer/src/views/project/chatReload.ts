@@ -1,6 +1,6 @@
-// Wann lädt der Projekt-Chat seine Nachrichten neu? Nur bei Ereignissen, die ihn betreffen: neue Nachricht im
-// Projekt-Chat oder vom Abgleich eingespielte Nachrichten bzw. geholte Anhänge (chat.changed). project.updated kommt
-// aus vielen Stellen (jede Design-Version, Rechte, Speicherort …) und lädt den Chat deshalb nicht mehr neu.
+// When does the project chat reload its messages? Only on events that concern it: a new message in the
+// project chat or messages applied by sync or fetched attachments (chat.changed). project.updated comes
+// from many places (every design version, permissions, storage location …) and therefore no longer reloads the chat.
 import type { UiEvent } from '@shared/types'
 
 export function reloadsProjectChat(projectId: string, e: UiEvent): boolean {

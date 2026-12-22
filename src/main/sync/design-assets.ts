@@ -1,10 +1,10 @@
-// Dateien von Designs im Abgleich: Bilder, Schriften und andere Dateien, die Boards per relativem Pfad nutzen und im
-// Versionsordner liegen. Sie gehen wie Nachrichten-Anhänge verschlüsselt in Teilen zum Server (FileSync, ein Schlüssel je
-// Datei); im Yjs-Inhalt des Designs stehen nur Verweise (Pfad → Blob, Schlüssel, Größe, Prüfsumme). Die Prüfsumme ist
-// lokal die Kennung: gleiche Inhalte im selben Projekt teilen sich einen Blob (der Server sieht davon nichts – die
-// Blob-Kennung ist zufällig, nicht aus dem Inhalt abgeleitet). Andere Geräte holen die Dateien in einen Zwischenspeicher
-// (<dataDir>/design-assets/<projekt>/<sha256>) und legen sie an der erwarteten Stelle im aktuellen Versionsordner ab;
-// bis dahin zeigt die Vorschau für Bilder einen Platzhalter. Regeln für Pfade und Grenzen: src/shared/design-assets.ts.
+// Files of designs in the sync: images, fonts and other files that boards use via relative path and that live in the
+// version folder. Like message attachments, they go to the server encrypted in parts (FileSync, one key per
+// file); the design's Yjs content contains only references (path → blob, key, size, checksum). The checksum is
+// the local identifier: equal contents in the same project share a blob (the server sees nothing of this – the
+// blob ID is random, not derived from the content). Other devices fetch the files into a cache
+// (<dataDir>/design-assets/<project>/<sha256>) and place them at the expected location in the current version folder;
+// until then the preview shows a placeholder for images. Rules for paths and limits: src/shared/design-assets.ts.
 import { randomBytes } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { copyFile, mkdir, rename, rm, stat } from 'node:fs/promises'
@@ -29,10 +29,10 @@ const DESIGN_FILE = 'design.json'
 const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
 const SHA_RE = /^[0-9a-f]{64}$/
 
-/** Kennung der Übertragungszeilen (sync_files.message_id) für Dateien eines Designs */
+/** Identifier of the transfer rows (sync_files.message_id) for a design's files */
 export const assetOwner = (artifactId: string): string => `design:${artifactId}`
 
-/** Versionsordner eines Designs (null: kein Design) */
+/** Version folder of a design (null: not a design) */
 export function designVersionDir(dataDir: string, kind: string, path: string): string | null {
   if (kind !== 'html') return null
   const dir = join(dataDir, 'artifacts', dirname(path))
@@ -40,8 +40,8 @@ export function designVersionDir(dataDir: string, kind: string, path: string): s
 }
 
 /**
- * Versionsordner eines PDF-Artefakts, das als Seite mitgeht (null: kein PDF oder nicht in einem eigenen Versionsordner
- * v<n> – dort lägen womöglich andere Dateien, die nicht mitgehen dürfen). Die PDF-Datei ist das einzige Asset.
+ * Version folder of a PDF artifact that goes along as a page (null: not a PDF or not in its own version folder
+ * v<n> – there might be other files that must not go along). The PDF file is the only asset.
  */
 export function pdfVersionDir(dataDir: string, kind: string, path: string): string | null {
   if (kind !== 'file' || !/\.pdf$/i.test(path)) return null
@@ -49,24 +49,24 @@ export function pdfVersionDir(dataDir: string, kind: string, path: string): stri
   return /^v\d{1,6}$/.test(basename(dir)) && existsSync(dir) ? dir : null
 }
 
-/** Ordner, dessen Dateien als Assets mitgehen: Versionsordner eines Designs oder eines PDFs */
+/** Folder whose files go along as assets: version folder of a design or of a PDF */
 export const assetDirOf = (dataDir: string, kind: string, path: string): string | null => designVersionDir(dataDir, kind, path) ?? pdfVersionDir(dataDir, kind, path)
 
 export interface ScannedAsset {
-  /** Pfad relativ zum Versionsordner (mit /) */
+  /** Path relative to the version folder (with /) */
   path: string
   abs: string
   size: number
-  /** Größe:Änderungszeit – unverändert → Prüfsumme muss nicht neu gerechnet werden */
+  /** Size:modification time – unchanged → checksum need not be recomputed */
   stat: string
 }
 
 const statOf = (size: number, mtimeMs: number): string => `${size}:${Math.round(mtimeMs)}`
 
 /**
- * Dateien eines Versionsordners, die als Asset mitgehen können: gültiger Pfad (shared/design-assets), keine
- * Verknüpfungen (auch nicht auf dem Weg), nichts Verstecktes, keine Boards. skipped: zu groß oder über den Grenzen je
- * Design – bleiben auf diesem Gerät.
+ * Files of a version folder that can go along as assets: valid path (shared/design-assets), no
+ * symlinks (not on the way either), nothing hidden, no boards. skipped: too large or above the limits per
+ * design – stay on this device.
  */
 export function scanAssets(dir: string): { assets: ScannedAsset[]; skipped: ScannedAsset[] } {
   const found: ScannedAsset[] = []
@@ -90,7 +90,7 @@ export function scanAssets(dir: string): { assets: ScannedAsset[]; skipped: Scan
         const st = lstatSync(p)
         if (st.isFile()) found.push({ path: r, abs: p, size: st.size, stat: statOf(st.size, st.mtimeMs) })
       } catch {
-        /* inzwischen weg */
+        /* gone in the meantime */
       }
     }
   }
@@ -114,8 +114,8 @@ export function scanAssets(dir: string): { assets: ScannedAsset[]; skipped: Scan
 }
 
 /**
- * Zielpfad für ein Asset in einem Ordner: gültiger Pfad, bleibt im Ordner, kein vorhandener Teil des Wegs ist eine
- * Verknüpfung (sonst ließe sich über einen Link aus dem Ordner hinaus schreiben). null: nicht erlaubt.
+ * Target path for an asset in a folder: valid path, stays in the folder, no existing part of the way is a
+ * symlink (otherwise one could write out of the folder via a link). null: not allowed.
  */
 export function safeAssetTarget(root: string, raw: string): string | null {
   const path = cleanAssetPath(raw)
@@ -129,7 +129,7 @@ export function safeAssetTarget(root: string, raw: string): string | null {
     try {
       if (lstatSync(cur).isSymbolicLink()) return null
     } catch {
-      break // ab hier gibt es noch nichts
+      break // from here on nothing exists yet
     }
   }
   return target
@@ -159,9 +159,9 @@ function rowsOf(repo: Repo, artifactId: string): Map<string, AssetRow> {
 }
 
 /**
- * Verweise des lokalen Stands eines Designs (für den Yjs-Inhalt): vorhandene Dateien mit bekannter Prüfsumme und
- * erwartete, noch nicht geholte. Noch nie gehashte Dateien fehlen (die nächste Vorbereitung nimmt sie auf); eine Datei,
- * die hier gehasht war und jetzt fehlt, ist gelöscht. undefined: keine.
+ * References of a design's local state (for the Yjs content): existing files with known checksum and
+ * expected ones not yet fetched. Files never hashed are missing (the next preparation picks them up); a file
+ * that was hashed here and is now missing is deleted. undefined: none.
  */
 export function assetRefsFor(repo: Repo, artifactId: string, dir: string): Record<string, DesignAssetRef> | undefined {
   const rows = rowsOf(repo, artifactId)
@@ -177,7 +177,7 @@ export function assetRefsFor(repo: Repo, artifactId: string, dir: string): Recor
   return Object.keys(out).length ? out : undefined
 }
 
-/** Teil des Fingerabdrucks eines Designs: Dateien im Ordner (und ob ihre Prüfsumme bekannt ist) plus erwartete */
+/** Part of a design's fingerprint: files in the folder (and whether their checksum is known) plus expected ones */
 export function assetStamp(repo: Repo, artifactId: string, dir: string): string {
   const rows = rowsOf(repo, artifactId)
   const files = scanAssets(dir).assets.map((f) => `${f.path}=${f.stat}${rows.get(f.path)?.stat === f.stat ? 'h' : '-'}`)
@@ -185,16 +185,16 @@ export function assetStamp(repo: Repo, artifactId: string, dir: string): string 
   return [...files, ...expected].sort().join(',')
 }
 
-/** Datei kopieren, Zeitstempel bleiben (dann bleibt auch der Fingerabdruck in der Tabelle gültig) */
+/** Copy a file, timestamps stay (then the fingerprint in the table also stays valid) */
 const copyKeep = (from: string, to: string): void => {
   mkdirSync(dirname(to), { recursive: true })
   cpSync(from, to, { preserveTimestamps: true, dereference: false })
 }
 
 /**
- * Neue Version aus dem Abgleich (writeLocal), noch im Zwischenordner: Dateien laut Verweisen hineinlegen – aus dem
- * Zwischenspeicher oder unverändert aus der bisherigen Version. Was hier lokal neu ist (noch nicht gehasht, also nie im
- * Abgleich gewesen), wandert ebenfalls mit; was im Abgleich war und in den Verweisen fehlt, ist anderswo gelöscht.
+ * New version from the sync (writeLocal), still in the temp folder: put files in according to the references – from the
+ * cache or unchanged from the previous version. What is locally new here (not yet hashed, thus never in the
+ * sync) moves along as well; what was in the sync and is missing from the references was deleted elsewhere.
  */
 export function stageAssets(
   repo: Repo,
@@ -221,7 +221,7 @@ export function stageAssets(
           const st = lstatSync(old)
           if (st.isFile() && statOf(st.size, st.mtimeMs) === row.stat) src = old
         } catch {
-          /* nicht da */
+          /* not there */
         }
       }
     }
@@ -237,8 +237,8 @@ export function stageAssets(
 }
 
 /**
- * Nach dem Schreiben der Version: Tabelle auf die Verweise bringen; was noch fehlt, wird zum Holen vorgemerkt (Zeile in
- * sync_files, sichtbar in der Übersicht der Übertragungen).
+ * After writing the version: bring the table in line with the references; whatever is still missing is scheduled for fetching (row in
+ * sync_files, visible in the transfers overview).
  */
 export function recordAssets(repo: Repo, dataDir: string, projectId: string, artifactId: string, dir: string, assets: Record<string, DesignAssetRef>): void {
   const db = repo.db
@@ -259,7 +259,7 @@ export function recordAssets(repo: Repo, dataDir: string, projectId: string, art
         const s = lstatSync(target)
         if (s.isFile()) st = statOf(s.size, s.mtimeMs)
       } catch {
-        /* fehlt noch */
+        /* still missing */
       }
       upsert.run(artifactId, path, ref.h, ref.s, st, ref.b, ref.k, ref.p)
       const cache = assetCachePath(dataDir, projectId, ref.h)
@@ -268,19 +268,19 @@ export function recordAssets(repo: Repo, dataDir: string, projectId: string, art
   })()
 }
 
-/** Wird diese Datei (Pfad relativ zum Versionsordner) vom Abgleich erwartet und ist noch nicht da? */
+/** Is this file (path relative to the version folder) expected by the sync and not there yet? */
 export function expectedAsset(repo: Repo, artifactId: string, rel: string): boolean {
   if (!cleanAssetPath(rel)) return false
   return !!repo.db.prepare("SELECT 1 FROM sync_design_assets WHERE artifact_id = ? AND path = ? AND stat = ''").get(artifactId, rel)
 }
 
-/** Platzhalter für ein Bild, das noch geholt wird (die Vorschau liefert ihn statt „nicht gefunden“) */
+/** Placeholder for an image that is still being fetched (the preview delivers it instead of "not found") */
 export function assetPlaceholder(rel: string): string | null {
   if (!DESIGN_IMAGE_EXTS.has(assetExt(rel))) return null
   return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><rect width="320" height="200" fill="#ececef"/><g fill="none" stroke="#a1a1aa" stroke-width="3" stroke-linejoin="round"><rect x="128" y="62" width="64" height="48" rx="6"/><path d="M134 104l16-18 12 12 8-8 16 14"/></g><text x="160" y="140" text-anchor="middle" font-family="-apple-system,system-ui,sans-serif" font-size="13" fill="#71717a">${t('Transferring image …').replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`)}</text></svg>`
 }
 
-/** Vorhandene Dateien eines Versionsordners in einen neuen übernehmen (lokales Bearbeiten: changeDesign) */
+/** Take over existing files of a version folder into a new one (local editing: changeDesign) */
 export function carryAssets(fromDir: string, toDir: string): void {
   const scan = scanAssets(fromDir)
   for (const f of [...scan.assets, ...scan.skipped]) {
@@ -293,7 +293,7 @@ export interface DesignAssetDeps {
   repo: Repo
   dataDir: string
   files: FileSync
-  /** Dateien eines Projekts sind angekommen (Oberfläche neu laden) */
+  /** A project's files have arrived (reload the UI) */
   emitApplied: (projectId: string) => void
 }
 
@@ -320,7 +320,7 @@ export class DesignAssetSync {
     return out
   }
 
-  /** Schon bekannter Verweis für diesen Inhalt im Projekt (eigener Upload oder von anderswo geholt): nicht doppelt hochladen */
+  /** Already known reference for this content in the project (own upload or fetched from elsewhere): do not upload twice */
   private refBySha(projectId: string, sha: string): DesignAssetRef | null {
     const r = this.db
       .prepare('SELECT d.* FROM sync_design_assets d JOIN artifacts a ON a.id = d.artifact_id WHERE a.project_id = ? AND d.sha256 = ? LIMIT 1')
@@ -333,8 +333,8 @@ export class DesignAssetSync {
   }
 
   /**
-   * Dateien der Designs eines Projekts erfassen: neue oder geänderte hashen, in den Zwischenspeicher kopieren und – wenn
-   * der Inhalt im Projekt noch keinen Blob hat – zum Hochladen vormerken. Danach kennt readLocal ihre Verweise.
+   * Capture the files of a project's designs: hash new or changed ones, copy them into the cache and – if
+   * the content has no blob in the project yet – schedule them for upload. Afterwards readLocal knows their references.
    */
   async prepare(projectId: string): Promise<void> {
     if (!PROJECT_ID_RE.test(projectId)) return
@@ -347,7 +347,7 @@ export class DesignAssetSync {
       for (const f of scan.assets) {
         const row = rows.get(f.path)
         if (row?.stat === f.stat) continue
-        // Erst in den Zwischenspeicher kopieren und die Kopie hashen: was hochgeht, ändert sich nicht mehr
+        // First copy into the cache and hash the copy: what goes up does not change anymore
         const cacheDir = assetCacheDir(this.deps.dataDir, projectId)
         await mkdir(cacheDir, { recursive: true })
         const tmp = join(cacheDir, `.neu-${randomBytes(6).toString('hex')}`)
@@ -376,7 +376,7 @@ export class DesignAssetSync {
         }
         upsert.run(d.id, f.path, sha, size, f.stat, ref.b, ref.k, ref.p)
       }
-      // Zu groß oder über den Grenzen: einmal in der Übersicht zeigen, bleibt auf diesem Gerät
+      // Too large or above the limits: show once in the overview, stays on this device
       for (const f of scan.skipped) {
         this.db
           .prepare(
@@ -387,7 +387,7 @@ export class DesignAssetSync {
     }
   }
 
-  /** Vorgemerkte Dateien der Designs hochladen (Netzfehler werfen: nächster Abgleich macht weiter) */
+  /** Upload scheduled design files (network errors throw: the next sync continues) */
   async upload(objectId: string, projectId: string): Promise<void> {
     const rows = this.db
       .prepare("SELECT blob_id FROM sync_files WHERE project_id = ? AND direction = 'up' AND state = 'pending' AND message_id LIKE 'design:%' ORDER BY updated_at")
@@ -395,7 +395,7 @@ export class DesignAssetSync {
     for (const r of rows) await this.deps.files.transfer(r.blob_id, objectId)
   }
 
-  /** Erwartete Dateien holen und an ihre Stelle legen */
+  /** Fetch expected files and put them in their place */
   async download(projectId: string): Promise<void> {
     if (!PROJECT_ID_RE.test(projectId)) return
     this.place(projectId)
@@ -408,8 +408,8 @@ export class DesignAssetSync {
   }
 
   /**
-   * Geholte Dateien in den aktuellen Versionsordner ihres Designs legen (nur, wo sie erwartet werden und noch nichts
-   * liegt). true: etwas abgelegt.
+   * Put fetched files into the current version folder of their design (only where they are expected and nothing
+   * is there yet). true: something placed.
    */
   place(projectId: string): boolean {
     const rows = this.db
@@ -422,7 +422,7 @@ export class DesignAssetSync {
       if (!cache || !dir || !existsSync(cache)) continue
       const target = safeAssetTarget(dir, r.path)
       if (!target) continue
-      // erst daneben, dann umbenennen: nie eine halbe Datei an der erwarteten Stelle
+      // first next to it, then rename: never a half file at the expected location
       const tmp = `${target}.teil-${randomBytes(4).toString('hex')}`
       try {
         if (!existsSync(target)) {

@@ -1,4 +1,4 @@
-// Laufender Inkognito-Chat auf der Startseite: Verlauf nur aus dem Arbeitsspeicher des Hauptprozesses (incognito.*).
+// Running incognito chat on the home page: history only from the main process's memory (incognito.*).
 import { useRef, type RefObject } from 'react'
 import { t } from '@shared/i18n'
 import { AlertCircle, Ghost, Wrench } from 'lucide-react'
@@ -13,7 +13,7 @@ import { useStickToBottom } from '../lib/stickToBottom'
 
 export const INCOGNITO_NOTE = 'Incognito chat: not saved, not synced and not added to memory. The providers’ own rules apply on their side.'
 
-/** Hinweiszeile unter der Eingabe (vor und während des Chats). */
+/** Hint line below the input (before and during the chat). */
 export function IncognitoNote() {
   return (
     <p className="flex items-start gap-2 px-3 text-[13px] leading-[1.45] text-muted">

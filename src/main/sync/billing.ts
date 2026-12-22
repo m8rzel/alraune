@@ -1,5 +1,5 @@
-// Abo und Stufen (Phase 3). Preise und Grenzen kommen vom Server, nie aus der App. Die Zahlungsseite öffnet sich im
-// Browser – aber nur für Adressen des eingestellten Servers oder der Zahlungsseiten von Stripe.
+// Subscription and tiers (phase 3). Prices and limits come from the server, never from the app. The payment page opens in
+// the browser – but only for addresses of the configured server or Stripe's payment pages.
 import type { BillingWire, InvoiceWire } from '@protocol'
 import type { BillingInfo, BillingInvoice, Tier } from '@shared/api/share'
 import { CLOUD_ACCOUNT_PATH } from '@shared/cloud'
@@ -29,7 +29,7 @@ export function toBillingInfo(b: BillingWire): BillingInfo {
   }
 }
 
-/** Vom Server gelieferte Adresse prüfen und absolut machen; null = nicht öffnen */
+/** Check an address delivered by the server and make it absolute; null = do not open */
 export function allowedPaymentUrl(raw: string, server: string): string | null {
   let base: URL
   let u: URL
@@ -45,7 +45,7 @@ export function allowedPaymentUrl(raw: string, server: string): string | null {
   return null
 }
 
-/** Einmal-Link zu den Konto-Seiten: nur gleiche Herkunft wie der Server und genau /konto/anmelden */
+/** One-time link to the account pages: only same origin as the server and exactly /konto/anmelden */
 export function accountUrl(raw: string, server: string): string | null {
   try {
     const base = new URL(server)
@@ -93,7 +93,7 @@ export class BillingService {
     return toBillingInfo(await this.engine.http().req<BillingWire>('POST', cancel ? '/v1/billing/cancel' : '/v1/billing/resume', {}))
   }
 
-  /** Rechnungs-Link nur öffnen, wenn er zum Server oder zu Stripe gehört */
+  /** Only open the invoice link if it belongs to the server or to Stripe */
   async openInvoice(raw: string): Promise<void> {
     const server = this.engine.serverUrl()
     const url = server && typeof raw === 'string' ? allowedPaymentUrl(raw, server) : null
@@ -105,7 +105,7 @@ export class BillingService {
     return this.openFrom('/v1/billing/portal', {})
   }
 
-  /** Konto-Seiten des Servers (/konto) im Browser, per Einmal-Link schon angemeldet. Nur der eingestellte Server. */
+  /** The server's account pages (/konto) in the browser, already signed in via one-time link. Only the configured server. */
   async account(section: string | null): Promise<{ url: string }> {
     const server = this.engine.serverUrl()
     if (!server) throw new Error(t('No server configured'))
@@ -114,8 +114,8 @@ export class BillingService {
     try {
       r = await this.engine.http().req<{ url: string }>('POST', '/v1/web/auth/handoff', s ? { section: s } : {})
     } catch (e) {
-      // Konto zum Löschen vorgemerkt: keine Übergabe aus der App – die Konto-Seiten öffnen, dort per E-Mail-Link
-      // oder Passkey anmelden und das Löschen zurücknehmen
+      // Account scheduled for deletion: no handover from the app – open the account pages, sign in there via email link
+      // or passkey and cancel the deletion
       if (!(e instanceof SyncHttpError && e.code === 'deletion_pending')) throw e
       const url = new URL(CLOUD_ACCOUNT_PATH, server).toString()
       await this.openExternal(url)

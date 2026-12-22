@@ -9,7 +9,7 @@ export interface ArtifactRow extends Artifact {
   thread: Thread | undefined
 }
 
-/** Artefakte aller Projekte (oder eines Projekts) samt Thread für die Quelle. */
+/** Artifacts of all projects (or one project) together with the thread for the source. */
 export function useAllArtifacts(projects: Project[]): { rows: ArtifactRow[]; loaded: boolean; missing: boolean } {
   const [rows, setRows] = useState<ArtifactRow[]>([])
   const [loaded, setLoaded] = useState(false)

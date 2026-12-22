@@ -1,5 +1,5 @@
-// Gleichzeitiges Bearbeiten: lokalen Stand von Docs (hub_docs) und Designs (Artefakt-Ordner mit design.json) lesen und
-// eingetroffene Stände als neue Version schreiben. Nur Repo und Datenordner, ohne globalen Kontext (Tests: zwei Geräte).
+// Concurrent editing: read the local state of docs (hub_docs) and designs (artifact folder with design.json) and
+// write arriving states as a new version. Only repo and data folder, without global context (tests: two devices).
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
@@ -14,20 +14,20 @@ import type { CollabContent, DesignContent, DesignItem, DocContent, PageContent,
 import { assetRefsFor, assetStamp, designVersionDir, pdfVersionDir, recordAssets, stageAssets } from './design-assets'
 import { t } from '@shared/i18n'
 
-/** doc:<hub_docs.id>, design:<artifacts.id> oder Speicher einer Live-Seite: store:<artifacts.id> / storeadmin:<artifacts.id> */
+/** doc:<hub_docs.id>, design:<artifacts.id> or a live page's store: store:<artifacts.id> / storeadmin:<artifacts.id> */
 export type DocKey = `doc:${string}` | `design:${string}` | `store:${string}` | `storeadmin:${string}`
 export const DOC_KEY_RE = /^(doc|design|store|storeadmin):[A-Za-z0-9_-]{1,80}$/
 const isStoreKey = (k: string): k is `store:${string}` | `storeadmin:${string}` => k.startsWith('store:') || k.startsWith('storeadmin:')
 
-/** Benachrichtigung „Speicher einer Seite geändert“ (setzt runtime/datastore.ts; Tests ohne). */
+/** Notification "a page's store changed" (set by runtime/datastore.ts; tests without). */
 let storeChanged: (artifactId: string) => void = () => undefined
 export function setStoreChangeListener(fn: ((artifactId: string) => void) | null): void {
   storeChanged = fn ?? (() => undefined)
 }
 
 /**
- * Bereich je Pfad nach den Regeln der aktuellen Fassung, einmal je Artefakt aufgelöst (setzt runtime/datastore.ts;
- * ohne oder null: keine Prüfung).
+ * Scope per path according to the rules of the current version, resolved once per artifact (set by runtime/datastore.ts;
+ * without or null: no check).
  */
 let storeScopeOf: ((artifactId: string) => ((path: string) => { scope: 'store' | 'storeadmin'; write: string }) | null) | null = null
 export function setStoreScopeCheck(fn: typeof storeScopeOf): void {
@@ -42,7 +42,7 @@ const MAX_TITLE = 200
 export interface LocalDoc {
   key: DocKey
   projectId: string
-  /** Billiger Fingerabdruck (Version, Zeitstempel, Dateigrößen): unverändert → Inhalt muss nicht gelesen werden */
+  /** Cheap fingerprint (version, timestamps, file sizes): unchanged → content does not need to be read */
   stamp: string
 }
 
@@ -63,12 +63,12 @@ const statKey = (p: string): string => {
   }
 }
 
-/** Größte Seite (Markdown/HTML), die als Text mitgeht – wie ein Board */
+/** Largest page (Markdown/HTML) that goes along as text – like a board */
 const MAX_PAGE_BYTES = MAX_BOARD_BYTES
 
 /**
- * Einfaches Artefakt, das als Seite mitgeht: Format, Ordner und Quelldatei. null: geht nicht mit (Design, Bild, Link,
- * sonstige Datei, keine Quelle, Verknüpfung, zu groß). HTML-Seiten gehen ohne Nebendateien mit (nur die Seite selbst).
+ * Simple artifact that goes along as a page: format, folder and source file. null: does not go along (design, image, link,
+ * other file, no source, symlink, too large). HTML pages go along without side files (only the page itself).
  */
 export function pageSource(dataDir: string, a: Pick<ArtifactRow, 'kind' | 'path'>): { format: PageContent['format']; dir: string; file: string } | null {
   const file = join(artifactsRoot(dataDir), a.path)
@@ -95,12 +95,12 @@ export function pageSource(dataDir: string, a: Pick<ArtifactRow, 'kind' | 'path'
     return md && plain(join(dir, md), MAX_PAGE_BYTES) ? { format: 'markdown', dir, file: join(dir, md) } : null
   }
   const pdf = pdfVersionDir(dataDir, a.kind, a.path)
-  // Die PDF-Datei darf (beim Empfänger) noch fehlen: sie wird geholt und danach abgelegt
+  // The PDF file may still be missing (at the recipient): it is fetched and stored afterwards
   if (!pdf || !cleanAssetPath(basename(file)) || (existsSync(file) && !plain(file, Number.MAX_SAFE_INTEGER))) return null
   return { format: 'pdf', dir: pdf, file }
 }
 
-/** Docs, Designs und einfache Seiten (Markdown, HTML, PDF) eines Projekts, die gemeinsam bearbeitet werden können */
+/** Docs, designs and simple pages (Markdown, HTML, PDF) of a project that can be edited together */
 export function listLocal(repo: Repo, dataDir: string, projectId: string): LocalDoc[] {
   const out: LocalDoc[] = []
   const docs = repo.db.prepare('SELECT id, version, updated_at FROM hub_docs WHERE project_id = ?').all(projectId) as { id: string; version: number; updated_at: string }[]
@@ -118,12 +118,12 @@ export function listLocal(repo: Repo, dataDir: string, projectId: string): Local
     try {
       boards = readdirSync(join(dir, 'boards')).sort().map((f) => `${f}=${statKey(join(dir, 'boards', f))}`).join(',')
     } catch {
-      /* noch keine Boards (Whiteboard) */
+      /* no boards yet (whiteboard) */
     }
-    // Dateien (Bilder, Schriften …): hinzugekommen, verändert, gehasht oder noch erwartet → neuer Fingerabdruck
+    // Files (images, fonts …): added, changed, hashed or still expected → new fingerprint
     out.push({ key: `design:${a.id}`, projectId, stamp: `${a.version}|${a.path}|${a.title}|${statKey(join(dir, DESIGN_FILE))}|${boards}|${assetStamp(repo, a.id, dir)}` })
   }
-  // Speicher der Live-Seiten (je Bereich ein Yjs-Dokument)
+  // Store of the live pages (one Yjs document per scope)
   const stores = repo.db
     .prepare(
       `SELECT s.artifact_id AS id, s.scope AS scope, COUNT(*) AS n, MAX(s.updated_at) AS at, SUM(LENGTH(s.value)) AS size
@@ -149,19 +149,19 @@ function readStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`, 
 
 const STORE_PATH_RE = /^[A-Za-z0-9_-]{1,64}(\/[A-Za-z0-9_-]{1,64}){1,7}$/
 
-/** Prüfung eingetroffener Einträge in geteilten Bereichen (Engine: Signatur, Rolle, owner; sync/store-sig.ts) */
+/** Check of arriving entries in shared spaces (engine: signature, role, owner; sync/store-sig.ts) */
 export type StoreIncomingCheck = (artifactId: string, scope: string, path: string, rule: string | null, next: StoreRecord, prev: StoreRecord | null) => StoreVerdict
 
 const STORE_MAX_RECORDS = STORE_LIMITS.maxRecords
 const STORE_MAX_BYTES = STORE_LIMITS.maxArtifactBytes
 
 /**
- * Pfade, deren Fassung im gemeinsamen Dokument dieses Gerät verworfen hat (Prüfung): Beim nächsten eigenen Schreiben
- * gewinnt dort der lokale Stand – sonst ließe sich ein Pfad mit einem ungültigen Eintrag (Zeit in der Zukunft, fremde
- * Rechte) für alle einfrieren. Gemerkt in den Einstellungen (übersteht einen Neustart), je Dokument höchstens 1000.
+ * Paths whose version in the shared document this device rejected (check): on the next own write
+ * the local state wins there – otherwise a path could be frozen for everyone with an invalid entry (time in the future, foreign
+ * permissions). Remembered in the settings (survives a restart), at most 1000 per document.
  */
 const REJECTED_KEY = 'sync.storeRejected'
-/** Fingerabdruck einer Fassung (gemerkt wird die verworfene Fassung, nicht nur der Pfad: Neueres gilt wieder normal) */
+/** Fingerprint of a version (the rejected version is remembered, not just the path: newer ones count normally again) */
 export const storeValueHash = (v: string): string => createHash('sha256').update(v).digest('base64url').slice(0, 22)
 export function storeRejected(repo: Repo, key: string): Map<string, string> {
   return new Map(Object.entries(repo.getSetting<Record<string, Record<string, string>>>(REJECTED_KEY, {})[key] ?? {}))
@@ -184,20 +184,20 @@ function setStoreRejected(repo: Repo, key: string, add: [string, string][], remo
 }
 
 /**
- * Eingetroffenen Speicher-Stand übernehmen. Nur hinzufügen und ändern, nie wegen Fehlens löschen (Löschen kommt als
- * Grabstein, deleted: true) – so gibt ein Gerät, das etwas nicht übernommen hat, es beim eigenen Schreiben nicht als
- * gelöscht weiter. Übernommen wird nur Gültiges aus dem richtigen Bereich, in geteilten Bereichen nur, was die Prüfung
- * annimmt, und Neues nur bis zu den Grenzen (älteste zuerst, auf allen Geräten gleich). false: Seite fehlt noch oder
- * ein Schlüssel ist unbekannt – später erneut.
+ * Take over an arriving store state. Only add and change, never delete because of absence (deletion comes as a
+ * tombstone, deleted: true) – this way a device that did not take something over does not pass it on as
+ * deleted when writing itself. Only valid data from the right scope is taken over, in shared spaces only what the check
+ * accepts, and new data only up to the limits (oldest first, the same on all devices). false: page still missing or
+ * a key is unknown – retry later.
  */
 function writeStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`, projectId: string, c: StoreContent, check?: StoreIncomingCheck): boolean {
   const scope = key.slice(0, key.indexOf(':'))
   const id = key.slice(key.indexOf(':') + 1)
-  // Seite noch nicht da (Reihenfolge im Abgleich) oder gehört zu einem anderen Projekt: später erneut
+  // Page not there yet (order in the sync) or belongs to another project: retry later
   if (!repo.db.prepare('SELECT 1 FROM artifacts WHERE id = ? AND project_id = ?').get(id, projectId)) return false
   const rulesOf = storeScopeOf?.(id) ?? null
   const db = repo.db
-  // Private Daten (users/…) bleiben auf dem Gerät: zählen hier nicht und kommen nie aus dem Abgleich
+  // Private data (users/…) stays on the device: does not count here and never comes from the sync
   const rows = db.prepare("SELECT path, scope, value FROM artifact_store WHERE artifact_id = ? AND scope <> 'private'").all(id) as { path: string; scope: string; value: string }[]
   const local = new Map(rows.map((r) => [r.path, r.value]))
   const localScope = new Map(rows.map((r) => [r.path, r.scope]))
@@ -218,11 +218,11 @@ function writeStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`,
     const rec = parse(v)
     if (!rec || Number.isNaN(Date.parse(rec.at))) continue
     const r = rulesOf?.(p) ?? null
-    // Admin-Sammlungen nur aus storeadmin:, die übrigen nur aus store: – sonst ließe sich die Trennung umgehen
+    // Admin collections only from storeadmin:, the others only from store: – otherwise the separation could be bypassed
     if (r && r.scope !== scope) continue
     const prevText = local.get(p)
     const prev = prevText ? parse(prevText) : null
-    // Gleicher Wert, nur der Bereich wechselt (Regeländerung): ohne erneute Prüfung
+    // Same value, only the scope changes (rule change): without a new check
     if (check && prevText !== v) {
       const verdict = check(id, scope, p, r?.write ?? null, rec, prev)
       if (verdict === 'later') later = true
@@ -231,8 +231,8 @@ function writeStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`,
     }
     take.push({ path: p, value: v, rec })
   }
-  // Grenzen: älteste zuerst (ein Gerät, das viel schickt, verdrängt keinen Bestand); Grabsteine zählen nur zur Größe.
-  // Änderungen bestehender Einträge zählen mit ihrem Größenzuwachs.
+  // Limits: oldest first (a device that sends a lot does not displace existing data); tombstones count only towards size.
+  // Changes to existing entries count with their size increase.
   const dead = (v: string | undefined): boolean => !!v && parse(v)?.deleted === true
   let count = [...local.values()].filter((v) => !dead(v)).length
   let size = [...local.values()].reduce((n, v) => n + v.length, 0)
@@ -258,7 +258,7 @@ function writeStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`,
   return !later
 }
 
-/** Lokaler Inhalt (null: gibt es hier nicht, gehört zu einem anderen Projekt oder ist kein Design) */
+/** Local content (null: does not exist here, belongs to another project or is not a design) */
 export function readLocal(repo: Repo, dataDir: string, key: DocKey, projectId: string): CollabContent | null {
   if (isStoreKey(key)) return readStore(repo, key, projectId)
   const id = key.slice(key.indexOf(':') + 1)
@@ -300,7 +300,7 @@ export function readLocal(repo: Repo, dataDir: string, key: DocKey, projectId: s
   return out
 }
 
-/** Einfache Seite lesen. PDF: erst, wenn die Datei gehasht ist und einen Verweis hat (sonst null – nächstes Mal) */
+/** Read a simple page. PDF: only once the file is hashed and has a reference (otherwise null – next time) */
 function readPage(repo: Repo, dataDir: string, a: ArtifactRow): PageContent | null {
   const src = pageSource(dataDir, a)
   if (!src) return null
@@ -316,7 +316,7 @@ function readPage(repo: Repo, dataDir: string, a: ArtifactRow): PageContent | nu
   }
 }
 
-/** Eingetroffenen Stand bereinigen: nur gültige, eindeutige IDs (sie werden zu Dateinamen), Größen begrenzt */
+/** Clean up an arriving state: only valid, unique IDs (they become file names), sizes limited */
 export function cleanDesign(c: DesignContent): DesignContent {
   const seen = new Set<string>()
   const boards: DesignItem[] = []
@@ -333,7 +333,7 @@ export function cleanDesign(c: DesignContent): DesignContent {
   const noteIds = new Set<string>()
   const notes = c.notes.filter((n) => DESIGN_BOARD_ID_RE.test(n.id) && !noteIds.has(n.id) && noteIds.add(n.id) && noteIds.size <= MAX_NOTES)
   const out: DesignContent = { ...c, title: c.title.slice(0, MAX_TITLE), boards, notes, html }
-  // Verweise auf Dateien: Pfade werden zu Dateien im Versionsordner – nur, was die Pfadregeln erlauben
+  // References to files: paths become files in the version folder – only what the path rules allow
   const assets = cleanAssetRefs(c.assets)
   if (Object.keys(assets).length) out.assets = assets
   else delete out.assets
@@ -341,10 +341,10 @@ export function cleanDesign(c: DesignContent): DesignContent {
 }
 
 export interface WriteOpts {
-  /** Übersichtsseite (index.html) eines Designs; fehlt sie, entsteht eine schlichte Liste */
+  /** Overview page (index.html) of a design; if it is missing, a plain list is created */
   overview?: (manifest: Record<string, unknown>) => string
   author?: string | null
-  /** geteilte Bereiche: eingetroffene Speicher-Einträge prüfen */
+  /** shared spaces: check arriving store entries */
   storeCheck?: StoreIncomingCheck
 }
 
@@ -353,8 +353,8 @@ function escapeHtml(s: string): string {
 }
 
 /**
- * Stand als neue Version schreiben. Nie über Projektgrenzen: ein Doc/Design mit derselben ID in einem anderen Projekt
- * (oder ein Artefakt, das kein Design ist) bleibt unberührt → false.
+ * Write a state as a new version. Never across project boundaries: a doc/design with the same ID in another project
+ * (or an artifact that is not a design) stays untouched → false.
  */
 export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: string, c: CollabContent, opts: WriteOpts = {}): boolean {
   if (!DOC_KEY_RE.test(key) || !/^[A-Za-z0-9_-]{1,80}$/.test(projectId)) return false
@@ -383,7 +383,7 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
   if (c.kind !== 'design') return false
   const d = cleanDesign(c)
   const cur = db.prepare('SELECT id, project_id, title, kind, path, version FROM artifacts WHERE id = ?').get(id) as ArtifactRow | undefined
-  // Eine einfache HTML-Seite darf anderswo zum Design umgewandelt worden sein; alles andere bleibt unberührt
+  // A simple HTML page may have been converted into a design elsewhere; everything else stays untouched
   if (cur && (cur.project_id !== projectId || (!designDir(dataDir, cur) && !(cur.kind === 'html' && pageSource(dataDir, cur)?.format === 'html')))) return false
   const title = d.title.trim() || cur?.title || 'Design'
   const manifest: Record<string, unknown> = { format: 'leitstand-design', version: 1, title, boards: d.boards }
@@ -392,7 +392,7 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
   const next = cur ? cur.version + 1 : 1
   const rel = join(projectId, id, `v${next}`)
   const target = join(artifactsRoot(dataDir), rel)
-  // Erst vollständig daneben schreiben, dann umbenennen (wie design.ts): kein halber Versionsordner nach einem Abbruch
+  // First write completely next to it, then rename (like design.ts): no half version folder after an abort
   const staged = `${target}.abgleich-${process.pid}-${Date.now()}`
   mkdirSync(join(staged, 'boards'), { recursive: true })
   try {
@@ -404,9 +404,9 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
           .map((b) => `<li><a href="boards/${b.id}.html">${escapeHtml(typeof b.name === 'string' ? b.name : b.id)}</a></li>`)
           .join('')}</ul></body></html>\n`
     writeFileSync(join(staged, 'index.html'), overview)
-    // Bilder, Schriften …: aus dem Zwischenspeicher bzw. der bisherigen Version; Fehlendes wird danach geholt
+    // Images, fonts …: from the cache or the previous version; missing ones are fetched afterwards
     stageAssets(repo, dataDir, projectId, id, cur ? designDir(dataDir, cur) : null, staged, d.assets ?? {})
-    // Ein vorhandener (verwaister) Ordner dieser Nummer weicht; Verknüpfungen werden nie verfolgt
+    // An existing (orphaned) folder with this number makes way; symlinks are never followed
     if (existsSync(target)) {
       if (lstatSync(target).isSymbolicLink()) throw new Error(t('Version folder is a symbolic link'))
       rmSync(target, { recursive: true, force: true })
@@ -421,7 +421,7 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
   const now = nowIso()
   db.transaction(() => {
     if (cur) {
-      // Artefakte ohne Versionsliste: bisherigen Stand zuerst als Version festhalten (wie ensureVersions)
+      // Artifacts without a version list: first record the previous state as a version (like ensureVersions)
       const n = db.prepare('SELECT COUNT(*) AS n FROM hub_artifact_versions WHERE artifact_id = ?').get(id) as { n: number }
       if (!n.n) db.prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(newId('arv'), id, cur.version, cur.kind, cur.path, null, now)
       db.prepare('UPDATE artifacts SET version = ?, path = ?, kind = ?, title = ? WHERE id = ?').run(next, path, 'html', title, id)
@@ -433,7 +433,7 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
   return true
 }
 
-/** Schlichte Vorschau einer Markdown-Seite (wie beim Import): der Text, nicht gerendert */
+/** Plain preview of a Markdown page (as on import): the text, not rendered */
 function markdownPreview(title: string, md: string): string {
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
@@ -443,8 +443,8 @@ pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}</style></head>
 `
 }
 
-/** Höchstens so viel an Nebendateien je Version mitnehmen; darüber bleibt die neue Version ohne (lieber kaputte Bilder als
- *  eine volle Platte, die Dateien liegen ja weiter in der alten Version) */
+/** Take along at most this much in side files per version; above that the new version stays without them (better broken images than
+ *  a full disk, the files are still in the old version after all) */
 const MAX_SIDE_BYTES = 50 * 1024 * 1024
 
 function dirBytes(dir: string, limit: number): number {
@@ -458,7 +458,7 @@ function dirBytes(dir: string, limit: number): number {
   return total
 }
 
-/** Dateien neben der Hauptdatei einer HTML-Seite in die neue Version kopieren (ohne Verknüpfungen, ohne die Hauptdatei) */
+/** Copy files next to the main file of an HTML page into the new version (without symlinks, without the main file) */
 function carrySideFiles(fromDir: string, toDir: string, mainFile: string): void {
   if (dirBytes(fromDir, MAX_SIDE_BYTES) > MAX_SIDE_BYTES) {
     console.warn('[sync] Supporting files of the page too large – new version without them')
@@ -475,8 +475,8 @@ function carrySideFiles(fromDir: string, toDir: string, mainFile: string): void 
 }
 
 /**
- * Eingetroffene Seite als neue Version schreiben. Nie über Projekt- oder Artgrenzen: ein Artefakt mit derselben ID, das
- * hier etwas anderes ist (Design, Bild, anderes Format), bleibt unberührt → false.
+ * Write an arriving page as a new version. Never across project or kind boundaries: an artifact with the same ID that
+ * is something else here (design, image, other format) stays untouched → false.
  */
 function writePage(repo: Repo, dataDir: string, id: string, projectId: string, c: PageContent, author: string): boolean {
   const db = repo.db
@@ -499,7 +499,7 @@ function writePage(repo: Repo, dataDir: string, id: string, projectId: string, c
       try {
         if (readFileSync(src.file, 'utf8') === c.text) return true
       } catch {
-        /* neu schreiben */
+        /* write anew */
       }
     }
   }
@@ -511,10 +511,10 @@ function writePage(repo: Repo, dataDir: string, id: string, projectId: string, c
   let main: string
   try {
     if (c.format === 'html') {
-      // Nebendateien (Bilder, CSS) der bisherigen Version hier behalten – sonst wäre die Seite auf dem Gerät, das sie
-      // mitgebracht hat, nach einer Änderung von anderswo kaputt (beim Empfänger gibt es sie ohnehin nicht)
-      // nur aus einem echten Versionsordner (v<n>) – Seiten ohne (z. B. per MCP veröffentlicht) liegen im Artefakt-Ordner
-      // selbst, der auch die Versionen enthält; daneben gibt es dort ohnehin keine Nebendateien zu retten
+      // Keep side files (images, CSS) of the previous version here – otherwise the page would be broken on the device that
+      // brought it along after a change from elsewhere (the recipient does not have them anyway)
+      // only from a real version folder (v<n>) – pages without one (e.g. published via MCP) live in the artifact folder
+      // itself, which also contains the versions; next to it there are no side files to rescue there anyway
       if (src && src.format === 'html' && /^v\d{1,6}$/.test(basename(src.dir))) carrySideFiles(src.dir, staged, basename(src.file))
       writeFileSync(join(staged, 'index.html'), c.text)
       main = 'index.html'
@@ -523,7 +523,7 @@ function writePage(repo: Repo, dataDir: string, id: string, projectId: string, c
       writeFileSync(join(staged, 'index.html'), markdownPreview(title, c.text))
       main = 'index.html'
     } else {
-      // PDF: aus dem Zwischenspeicher oder der bisherigen Version; fehlt sie noch, wird sie geholt und danach abgelegt
+      // PDF: from the cache or the previous version; if it is still missing, it is fetched and stored afterwards
       stageAssets(repo, dataDir, projectId, id, src && src.format === 'pdf' ? src.dir : null, staged, c.assets ?? {})
       main = pdfName!
     }

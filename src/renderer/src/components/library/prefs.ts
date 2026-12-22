@@ -1,6 +1,6 @@
-// Bibliothek: Zusatzdaten zu Einträgen. Angepinntes und Ordner-Zuordnung liegen im Hauptprozess (settings, ziehen
-// beim Gerätewechsel mit), hier mit Cache und Abo, damit die Oberfläche sofort reagiert. Die Ordner selbst
-// (Name, Reihenfolge, leere Ordner) und „zuletzt geöffnet“ bleiben lokal; fehlt ein zugeordneter Ordner, entsteht er implizit.
+// Library: extra data for entries. Pins and folder assignments live in the main process (settings, they move along
+// when switching devices), here with cache and subscription so the UI reacts immediately. The folders themselves
+// (name, order, empty folders) and "recently opened" stay local; if an assigned folder is missing, it is created implicitly.
 import { useMemo, useSyncExternalStore } from 'react'
 import type { LibraryPrefs } from '@shared/api/hub'
 import { friendlyError, invoke, onUiEvent } from '../../lib/api'
@@ -12,23 +12,23 @@ export const useOpened = () => usePref<LibraryRef[]>(PREF.libraryOpened, [])
 
 export const refOf = (e: LibraryEntry): Omit<LibraryRef, 'at'> => ({ key: e.id, title: e.title, projectId: e.projectId, type: typeOf(e) })
 
-/** Merkt „geöffnet“ (für Sortierung, graue Zeile und „Letzte Elemente“ der Seitenleiste). */
+/** Records "opened" (for sorting, the grey line and the sidebar's "Recent items"). */
 export function noteOpened(ref: Omit<LibraryRef, 'at'>): void {
   setPref(PREF.libraryOpened, recordOpened(getPref<LibraryRef[]>(PREF.libraryOpened, []), ref, new Date().toISOString()))
 }
 
-/** Docs liegen unter „doc:<id>“. */
+/** Docs are stored under "doc:<id>". */
 export const docIdOf = (key: string): string | null => (key.startsWith('doc:') ? key.slice(4) : null)
 
-// ---------- Synchronisierter Stand (Hauptprozess) ----------
+// ---------- Synchronized state (main process) ----------
 
 interface SyncedState {
   pins: LibraryRef[]
-  /** Eintrag → Ordnername */
+  /** Entry → folder name */
   folders: Record<string, string>
 }
 const EMPTY: SyncedState = { pins: [], folders: {} }
-/** Einmalige Übernahme der früheren localStorage-Werte ist erledigt. */
+/** The one-time migration of the earlier localStorage values is done. */
 const MIGRATED = 'libraryPrefsMigrated'
 
 let state: SyncedState = EMPTY
@@ -51,11 +51,11 @@ async function load(): Promise<void> {
     const p = await invoke('hub.library.prefs')
     if (seq === loadSeq) publish(fromServer(p))
   } catch {
-    /* Hauptprozess (noch) nicht bereit – der nächste Hinweis lädt erneut */
+    /* Main process not ready (yet) – the next notification loads again */
   }
 }
 
-/** Frühere lokale Pins und Ordner-Zuordnungen einmalig in die Datenbank übernehmen. */
+/** Migrate earlier local pins and folder assignments into the database once. */
 async function migrateLocal(): Promise<void> {
   if (getPref<boolean>(MIGRATED, false)) return
   const pins = getPref<LibraryRef[]>(PREF.libraryPins, [])
@@ -66,7 +66,7 @@ async function migrateLocal(): Promise<void> {
     if (pins.length || Object.keys(assign).length) await invoke('hub.library.importLocal', { pins: pins.map((p) => ({ key: p.key, type: p.type, at: p.at })), folders: assign })
     setPref(MIGRATED, true)
   } catch {
-    /* beim nächsten Start erneut versuchen */
+    /* try again at the next start */
   }
 }
 
@@ -86,10 +86,10 @@ function subscribe(cb: () => void): () => void {
 }
 const snapshot = () => state
 
-/** Schreibt eine Änderung durch; die Oberfläche zeigt sie sofort, bei Fehlern wird neu geladen. */
+/** Writes a change through; the UI shows it immediately, on errors it reloads. */
 function persist(calls: Promise<unknown>[]): void {
   if (!calls.length) return
-  loadSeq++ // laufende Ladevorgänge dürfen den optimistischen Stand nicht überschreiben
+  loadSeq++ // loads in progress must not overwrite the optimistic state
   Promise.all(calls).catch((err) => {
     toast.error(friendlyError(err))
     void load()
@@ -109,13 +109,13 @@ function setPins(next: LibraryRef[]): void {
   persist(calls)
 }
 
-/** Angepinnte Artefakte und Docs (synchronisiert). */
+/** Pinned artifacts and docs (synchronized). */
 export function usePins(): [LibraryRef[], (next: LibraryRef[]) => void] {
   const s = useSyncExternalStore(subscribe, snapshot)
   return [s.pins, setPins]
 }
 
-/** Ordner (lokal definiert, plus implizit aus der Zuordnung) mit Einträgen aus der synchronisierten Zuordnung. */
+/** Folders (defined locally, plus implicitly from the assignment) with entries from the synchronized assignment. */
 export function deriveFolders(defs: LibraryFolder[], assign: Record<string, string>): LibraryFolder[] {
   const byName = new Map<string, LibraryFolder>()
   const out: LibraryFolder[] = []
@@ -127,7 +127,7 @@ export function deriveFolders(defs: LibraryFolder[], assign: Record<string, stri
   for (const [key, name] of Object.entries(assign)) {
     let f = byName.get(name)
     if (!f) {
-      // Ordner von einem anderen Gerät: entsteht hier implizit
+      // Folder from another device: created here implicitly
       f = { id: `name:${name}`, name, itemIds: [], createdAt: '' }
       byName.set(name, f)
       out.push(f)
@@ -143,7 +143,7 @@ function setFolders(next: LibraryFolder[]): void {
   const calls: Promise<unknown>[] = []
   for (const [key, name] of Object.entries(assign)) if (state.folders[key] !== name) calls.push(invoke('hub.library.setFolder', key, name))
   for (const key of Object.keys(state.folders)) if (!(key in assign)) calls.push(invoke('hub.library.setFolder', key, null))
-  // Lokal nur die Ordner selbst; die alte Zuordnung bleibt stehen, bis die einmalige Übernahme gelaufen ist
+  // Locally only the folders themselves; the old assignment stays until the one-time migration has run
   const migrated = getPref<boolean>(MIGRATED, false)
   setPref(
     PREF.libraryFolders,
@@ -156,7 +156,7 @@ function setFolders(next: LibraryFolder[]): void {
 export function useFolders(): [LibraryFolder[], (next: LibraryFolder[]) => void] {
   const [defs] = usePref<LibraryFolder[]>(PREF.libraryFolders, [])
   const s = useSyncExternalStore(subscribe, snapshot)
-  // Vor der Übernahme zählen noch die lokalen Zuordnungen nicht mit – sie kommen nach der Migration aus der DB
+  // Before the migration the local assignments don't count yet – they come from the DB after the migration
   const folders = useMemo(() => deriveFolders(defs, s.folders), [defs, s.folders])
   return [folders, setFolders]
 }

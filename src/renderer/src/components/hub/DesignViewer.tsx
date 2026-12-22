@@ -23,8 +23,8 @@ import { ArtifactLockChip, useArtifactLock } from '../share/ArtifactRights'
 import { getLocale, t } from '@shared/i18n'
 
 /**
- * Hinweis nach dem Zusammenführen mit einer gleichzeitigen Änderung: still, solange nichts kollidiert; sonst, welches
- * Element betroffen ist und welche Fassung gilt (Regeln: docs/CRYPTO.md, „Gleichzeitiges Bearbeiten“).
+ * Notice after merging with a concurrent change: silent as long as nothing collides; otherwise which
+ * element is affected and which version applies (rules: docs/CRYPTO.md, "Simultaneous editing").
  */
 export function mergeMessage(m: DesignMergeInfo): string | null {
   const list = (xs: string[]) => (xs.length > 3 ? t('{items} and {count} more', { items: xs.slice(0, 3).join(', '), count: xs.length - 3 }) : xs.join(', '))
@@ -41,19 +41,19 @@ function reportMerge(m: DesignMergeInfo): void {
   if (text) toast.info(text)
 }
 
-/** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
+/** Canvas key of a group (no group = "General") */
 const pageKey = (g: string | null) => g ?? ''
 
 const pageName = (g: string | null) => g ?? t('General')
-/** Zuletzt gewählte Ansicht je Artefakt (Seite oder Leinwand), solange die App läuft */
+/** Last selected view per artifact (page or canvas), while the app is running */
 const viewChoice = new Map<string, 'page' | 'canvas'>()
-/** „Eigenschaften kopieren“ gilt über Designs hinweg, bis die App neu startet */
+/** "Copy properties" applies across designs until the app restarts */
 let copiedProps: { width: number; height: number; fill: boolean; interactive: boolean } | null = null
 
 /**
- * Design mit mehreren Boards wie in Claude Design: je Gruppe eine Leinwand mit allen ihren Boards nebeneinander,
- * Notizen und Überschriften; ein Board groß geöffnet ist der Editor (Ebenen, Eigenschaften). Folien laufen eine nach
- * der anderen. Jede Änderung ist eine Version; neue Inhalte kann auch eine Harness schreiben.
+ * Design with multiple boards as in Claude Design: one canvas per group with all its boards side by side,
+ * notes and headings; a board opened large is the editor (layers, properties). Slides run one after
+ * another. Every change is a version; a harness can also write new content.
  */
 
 export function DesignViewer({
@@ -68,9 +68,9 @@ export function DesignViewer({
   version: number
   atVersion?: number
   hasThread?: boolean
-  /** Alter HTML-Entwurf: als eine Seite zeigen, die erste Änderung wandelt ihn um */
+  /** Old HTML draft: show it as one page, the first change converts it */
   asDraft?: boolean
-  /** Board anspringen (Verweis aus dem Verlauf); n zählt hoch, damit derselbe Verweis erneut springt. */
+  /** Jump to a board (reference from the history); n counts up so the same reference jumps again. */
   showBoard?: { id: string; n: number }
 }) {
   const [view, setView] = useState<DesignView | null>(null)
@@ -80,10 +80,10 @@ export function DesignViewer({
     viewChoice.set(artifactId, c)
     setChoiceState(c)
   }
-  /** Adresse der Seite eines Entwurfs (dort hängt das Protokoll die Kommentar-Pins ein) */
+  /** Address of a draft's page (the protocol injects the comment pins there) */
   const [pageUrl, setPageUrl] = useState<string | null>(null)
   const isDraft = !!view?.draft
-  // Anderes Artefakt im selben Viewer: dessen gewählte Ansicht und Adresse
+  // Different artifact in the same viewer: its selected view and address
   useEffect(() => {
     setChoiceState(viewChoice.get(artifactId) ?? null)
     setPageUrl(null)
@@ -102,17 +102,17 @@ export function DesignViewer({
   const [sel, setSel] = useState<CanvasSel>(null)
   const [current, setCurrent] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
-  /** Stelle des Doppelklicks im Board: dort wählt der Editor gleich das Element */
+  /** Position of the double click in the board: the editor selects the element there right away */
   const openRef = useRef(open)
   openRef.current = open
   const [openAt, setOpenAt] = useState<{ x: number; y: number } | null>(null)
-  // Stellen, in die sich der Editor auf der Leinwand einhängt (Leiste, Board, Ebenen, Seitenleiste)
+  // Slots the editor hooks into on the canvas (toolbar, board, layers, sidebar)
   const [slotEls, setSlotEls] = useState<Partial<Record<keyof EditorSlots, HTMLElement>>>({})
   const slotRef = useMemo(() => {
     const make = (k: keyof EditorSlots) => (el: HTMLElement | null) => setSlotEls((m) => (m[k] === (el ?? undefined) ? m : { ...m, [k]: el ?? undefined }))
     return { toolbar: make('toolbar'), stage: make('stage'), layers: make('layers'), panel: make('panel') }
   }, [])
-  // Ebenen und Seitenleiste fehlen, solange die Seitenleiste zu ist: dann landen sie unsichtbar hier
+  // Layers and sidebar are missing while the sidebar is closed: then they land here invisibly
   const spare = useMemo(() => ({ layers: document.createElement('div'), panel: document.createElement('div') }), [])
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   const [sidebar, setSidebar] = useState(true)
@@ -130,14 +130,14 @@ export function DesignViewer({
     if (c) comments.reload()
     return !!c
   }
-  /** Der offene Editor speichert vor dem Verlassen noch ausstehende Änderungen; erst danach wird gewechselt. */
+  /** The open editor saves pending changes before leaving; only then does the switch happen. */
   const leaveGuard = useRef<((then: () => void) => void) | null>(null)
   const leaveEditor = (then: () => void) => (leaveGuard.current ? leaveGuard.current(then) : then())
 
-  // Eingetroffene Fassung (Abgleich, Harness) übernehmen, ohne Auswahl, Zoom und Scroll anzutasten – aber nicht mitten
-  // im Ziehen oder Tippen und nicht, solange eine eigene Änderung unterwegs ist (deren Antwort ist ohnehin neuer):
-  // dann danach. Eine eigene Änderung auf dem dann überholten Stand führt main zusammen (baseVersion).
-  /** Letzte vom Server bestätigte Version – Basis für Lage und Notizen, erst beim Senden gelesen */
+  // Apply an incoming version (sync, harness) without touching selection, zoom and scroll – but not in the middle
+  // of dragging or typing and not while a change of our own is in flight (its answer is newer anyway):
+  // then afterwards. A change of our own based on the then-outdated state is merged by main (baseVersion).
+  /** Last version confirmed by the server – basis for layout and notes, only read when sending */
   const serverVersion = useRef(0)
   const holdPointer = useRef(false)
   const holdText = useRef(false)
@@ -150,7 +150,7 @@ export function DesignViewer({
     deferred.current = false
     setRefetch((n) => n + 1)
   }
-  // Rechte je Artefakt geändert (nach dem Abgleich): neu holen, damit Bearbeiten frei- bzw. gesperrt wird
+  // Permissions per artifact changed (after the sync): fetch again so editing gets unlocked or locked
   const lock = useArtifactLock(atVersion === undefined ? view?.projectId : null, `design:${artifactId}`)
   useEffect(() => {
     if (view && atVersion === undefined && (view.locked ?? null) !== lock) setRefetch((n) => n + 1)
@@ -165,7 +165,7 @@ export function DesignViewer({
           deferred.current = true
           return
         }
-        // Älter als die zuletzt bestätigte eigene Änderung: nichts zurückdrehen
+        // Older than the last confirmed change of our own: don't roll anything back
         if (v.current && v.version < serverVersion.current) return
         setView(v)
         setErr(null)
@@ -193,7 +193,7 @@ export function DesignViewer({
   const boards = view?.manifest.boards ?? []
   const notes = view?.manifest.notes ?? []
   const slides = view?.manifest.mode === 'slides'
-  /** Whiteboard: eine Leinwand ohne Boards, nur Notizen, Bereiche und Verbinder */
+  /** Whiteboard: a canvas without boards, only notes, areas and connectors */
   const whiteboard = view?.manifest.mode === 'whiteboard'
   const [findRequest, setFindRequest] = useState(0)
   const groups = useMemo(() => designGroups(boards), [boards])
@@ -206,7 +206,7 @@ export function DesignViewer({
   const openBoard = open ? boards.find((b) => b.id === open) ?? null : null
   const currentBoard = boards.find((b) => b.id === current) ?? flat[0] ?? null
 
-  // Geöffnetes Board: Bild auf/ab bzw. ⌥← ⌥→ blättert zum vorigen/nächsten (Pfeiltasten allein gehören dem Editor)
+  // Opened board: Page Up/Down or ⌥← ⌥→ pages to the previous/next one (arrow keys alone belong to the editor)
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -228,7 +228,7 @@ export function DesignViewer({
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  // Leinwand gewechselt, während ein Board darauf bearbeitet wurde: Bearbeiten beenden (der Editor sichert beim Abbau)
+  // Canvas switched while a board on it was being edited: end editing (the editor saves on teardown)
   const editOffPage = !!open && !slides && !!view?.current && boards.some((b) => b.id === open) && !pageBoards.some((b) => b.id === open)
   useEffect(() => {
     if (editOffPage) {
@@ -237,9 +237,9 @@ export function DesignViewer({
     }
   }, [editOffPage])
 
-  // Esc beendet das Bearbeiten an Ort und Stelle, egal wo der Fokus liegt (nicht in Feldern und offenen Menüs)
+  // Esc ends in-place editing regardless of where focus is (not in fields and open menus)
   const stopEditRef = useRef<() => void>(() => undefined)
-  /** Scrollbereich der Ebenenliste (lange Elementlisten zeichnen nur ihren sichtbaren Teil) */
+  /** Scroll area of the layer list (long element lists only draw their visible part) */
   const layersScroll = useRef<HTMLDivElement>(null)
   const editingInPlace = !!open && !slides && !!view?.current
   useEffect(() => {
@@ -255,7 +255,7 @@ export function DesignViewer({
     return () => window.removeEventListener('keydown', onKey, true)
   }, [editingInPlace])
 
-  // Abspielen wie in Claude: ⌘↩ ab dem geöffneten bzw. gewählten Board
+  // Play as in Claude: ⌘↩ from the opened or selected board
   const [playing, setPlaying] = useState<number | null>(null)
   const playFrom = () => {
     const id = open ?? (sel?.kind === 'board' ? sel.id : null) ?? currentBoard?.id
@@ -272,13 +272,13 @@ export function DesignViewer({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
-  // ⌘F sucht in den Ebenen (vor der Suche der Bibliothek, die darunter liegt)
+  // ⌘F searches in the layers (before the library's search, which lies underneath)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f' || open || playing !== null || overlayOpen()) return
       e.preventDefault()
       e.stopImmediatePropagation()
-      // Whiteboard: Suchfeld direkt auf der Leinwand, Treffer werden angesprungen
+      // Whiteboard: search field directly on the canvas, matches are jumped to
       if (whiteboard) return setFindRequest((n) => n + 1)
       setSidebar(true)
       setSideTab('layers')
@@ -292,13 +292,13 @@ export function DesignViewer({
     return () => window.removeEventListener('keydown', onKey, true)
   })
 
-  // Änderungen nacheinander speichern, keine geht verloren, auch wenn schnell hintereinander gezogen wird
+  // Save changes one after another, none gets lost, even when dragging in quick succession
   const queue = useRef(Promise.resolve())
   useEffect(() => {
     if (view && !view.current) return
     if (view) serverVersion.current = Math.max(serverVersion.current, view.version)
   }, [view?.version])
-  /** Gespeichert (Leinwand oder Board-Editor): Stand übernehmen; wurde zusammengeführt, verständlich sagen, was galt */
+  /** Saved (canvas or board editor): take over the state; if it was merged, say clearly what applied */
   const saved = (v: DesignView) => {
     serverVersion.current = Math.max(serverVersion.current, v.version)
     if (v.merge) reportMerge(v.merge)
@@ -316,7 +316,7 @@ export function DesignViewer({
         if (next) setCurrent(next)
       } catch (e) {
         toast.error(friendlyError(e))
-        // Optimistisch gezeigte Änderung verwerfen: Stand vom Server holen
+        // Discard the optimistically shown change: fetch the state from the server
         const fresh = await invoke('hub.design.get', artifactId, atVersion, asDraft).catch(() => null)
         if (fresh) setView(fresh)
       } finally {
@@ -328,7 +328,7 @@ export function DesignViewer({
     return queue.current
   }
 
-  // Verschieben innerhalb der eigenen Gruppe, in der Reihenfolge, die die Liste zeigt
+  // Move within the own group, in the order the list shows
   const neighbour = (b: DesignBoard, dir: -1 | 1): DesignBoard | null => {
     const i = flat.findIndex((x) => x.id === b.id)
     const n = flat[i + dir]
@@ -343,22 +343,22 @@ export function DesignViewer({
     void change({ order: ids }, t('Board “{name}” moved', { name: b.name }))
   }
 
-  /** Lage auf der Leinwand: beim ersten Ziehen bekommen alle Boards der Gruppe feste Positionen, sonst springen die übrigen. */
-  /** Boards verschieben, dabei die Elemente der Leinwand mit (nextNotes) – immer eine Änderung, eine Version */
+  /** Position on the canvas: on the first drag all boards of the group get fixed positions, otherwise the others jump. */
+  /** Move boards, taking the canvas elements along (nextNotes) – always one change, one version */
   const place = (moves: { id: string; x: number; y: number }[], nextNotes?: DesignNote[]) => {
     const update = new Map(moves.map((m) => [m.id, m]))
     for (const b of pageBoards) if (b.x === undefined && !update.has(b.id)) update.set(b.id, { id: b.id, ...layout.get(b.id)! })
     const all = nextNotes && notesWithPage(nextNotes)
-    // Sofort zeigen, gespeichert wird im Hintergrund
+    // Show immediately, saving happens in the background
     setView((v) => v && { ...v, manifest: { ...v.manifest, ...(all ? { notes: all } : {}), boards: v.manifest.boards.map((b) => (update.has(b.id) ? { ...b, x: update.get(b.id)!.x, y: update.get(b.id)!.y } : b)) } })
     void change({ update: [...update.values()], ...(all ? { notes: all } : {}), amend: true }, t('Arrangement changed'))
   }
-  /** Elemente dieser Leinwand ersetzen, die der anderen Leinwände bleiben */
+  /** Replace the elements of this canvas, those of the other canvases stay */
   const notesWithPage = (next: DesignNote[]) => {
     const group = pageGroup?.group ?? null
     return [...notes.filter((n) => pageKey(n.group) !== pageKey(group)), ...next.map((n) => ({ ...n, group }))]
   }
-  /** Zeichenfläche aufgezogen: leeres Board genau dort; Boards ohne feste Lage bleiben, wo sie gerade stehen */
+  /** Artboard dragged out: empty board exactly there; boards without a fixed position stay where they are */
   const drawBoard = (box: { x: number; y: number; width: number; height: number }) => {
     const taken = new Set(boards.map((b) => b.name))
     let i = 1
@@ -373,7 +373,7 @@ export function DesignViewer({
       (v) => v.manifest.boards.find((b) => b.name === name)?.id ?? null
     )
   }
-  /** ⌘G: Boards und Elemente zu einer Gruppe (cluster) zusammenfassen bzw. die Gruppe auflösen – eine Version */
+  /** ⌘G: combine boards and elements into a group (cluster) or ungroup it – one version */
   const cluster = (items: { boards: string[]; notes: string[] }, id: string | null) => {
     const ns = new Set(items.notes)
     const bs = new Set(items.boards)
@@ -406,7 +406,7 @@ export function DesignViewer({
     setFocus((f) => ({ id: b.id, n: (f?.n ?? 0) + 1 }))
   }
 
-  // Verweis auf ein Board (aus dem Verlauf): anspringen, sobald das Design geladen ist
+  // Reference to a board (from the history): jump to it as soon as the design is loaded
   const boardsLoaded = !!view
   useEffect(() => {
     if (!showRequest || !boardsLoaded) return
@@ -433,7 +433,7 @@ export function DesignViewer({
     })
   }
 
-  /** Ältere Versionen: nur ansehen, besprechen, exportieren */
+  /** Older versions: only view, discuss, export */
   const boardMenuFor = (b: DesignBoard): MenuEntry[] =>
     view?.current ? boardMenu(b) : boardMenu(b).filter((e) => 'id' in e && (e.id === 'open' || e.id === 'chat' || e.id === 'png'))
   const boardMenu = (b: DesignBoard): MenuEntry[] => [
@@ -550,7 +550,7 @@ export function DesignViewer({
   const pageLike = designOpensAsPage(view)
   if (pageLike && (choice ?? 'page') === 'page' && flat[0]) {
     const b = flat[0]
-    // Entwurf: die Seite selbst (mit Kommentar-Pins); Design mit einer Seite: deren Board
+    // Draft: the page itself (with comment pins); design with one page: its board
     const url = view.draft ? pageUrl : `leitstand-artifact://${artifactId}/${view.current ? '' : `@v${view.version}/`}boards/${b.id}.html`
     if (!url)
       return (
@@ -566,20 +566,20 @@ export function DesignViewer({
         url={url}
         pins={!!view.draft && (view.current || view.locked === 'commenter')}
         onCanvas={() => setChoice('canvas')}
-        // Design mit einer Seite: dessen Board-Kommentare stehen auf der Leinwand – Anzahl am Knopf
+        // Design with one page: its board comments are on the canvas – count on the button
         canvasComments={view.draft ? 0 : comments.all.filter((c) => c.pin?.board === b.id && !c.parentId && !c.resolvedAt).length}
       />
     )
   }
 
-  // Leinwand: das Board wird an Ort und Stelle bearbeitet; Folien und alte Versionen öffnen die eigene Ansicht
+  // Canvas: the board is edited in place; slides and old versions open their own view
   const inPlace = !!openBoard && !slides && view.current
-  // Das bearbeitete Board liegt auf der gezeigten Leinwand; sonst (Leinwand gewechselt) endet das Bearbeiten
+  // The edited board is on the shown canvas; otherwise (canvas switched) editing ends
   const onPage = !!openBoard && pageBoards.some((b) => b.id === openBoard.id)
   const stopEdit = () => {
     const id = open
     leaveEditor(() => {
-      if (openRef.current !== id) return // inzwischen ein anderes Board geöffnet
+      if (openRef.current !== id) return // another board opened in the meantime
       if (id) setSel({ kind: 'board', id })
       setOpen(null)
       setOpenAt(null)
@@ -591,15 +591,15 @@ export function DesignViewer({
   const selNote = sel?.kind === 'note' ? pageNotes.find((n) => n.id === sel.id) ?? null : null
   const srcOf = (b: DesignBoard) => `leitstand-artifact://${artifactId}/${view.current ? '' : `@v${view.version}/`}boards/${b.id}.html?v=${view.version}`
 
-  // Ebenen: Leinwände → Boards → Notizen; die Suche filtert nach Namen, Gruppe und Text der Notizen
+  // Layers: canvases → boards → notes; the search filters by name, group and text of the notes
   const pickNote = (n: DesignNote) => {
     setPage(pageKey(n.group))
     setSel({ kind: 'note', id: n.id })
     setFocus((f) => ({ id: n.id, n: (f?.n ?? 0) + 1 }))
   }
-  // Im geöffneten Board gibt es kein Suchfeld: dort immer die ganze Liste
+  // In the opened board there is no search field: always the whole list there
   const q = open ? '' : query
-  // Whiteboard ohne Boards: eine Leinwand „Allgemein“, damit die Elemente in den Ebenen stehen
+  // Whiteboard without boards: one canvas "General" so the elements show up in the layers
   const layerGroups = whiteboard && !groups.length ? [{ group: null, boards: [] as DesignBoard[] }] : groups
   const visibleGroups = layerGroups
     .map((g) => ({
@@ -660,7 +660,7 @@ export function DesignViewer({
                 <MoreHorizontal size={14} />
               </MenuButton>
             </div>
-            {/* Elemente des bearbeiteten Boards: der Editor hängt seinen Baum hier ein */}
+            {/* Elements of the edited board: the editor mounts its tree here */}
             {inPlace && b.id === open && <div ref={slotRef.layers} className="mb-1 ml-3 border-l border-line-soft pl-0.5" />}
             </Fragment>
           ))}
@@ -718,7 +718,7 @@ export function DesignViewer({
               downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!,
               { kind: 'separator' },
               { id: 'add', label: t('Add board …'), icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) },
-              // Nur für eine einzelne Seite (z. B. ein als HTML gebautes Whiteboard), nicht für mehrseitige App-Designs
+              // Only for a single page (e.g. a whiteboard built as HTML), not for multi-page app designs
               ...(view.draft || view.manifest.boards.length === 1 ? [{
                 id: 'to-whiteboard',
                 label: t('Convert to whiteboard'),
@@ -765,7 +765,7 @@ export function DesignViewer({
       onBlurCapture={(e) => {
         if (!isTextField(e.target)) return
         holdText.current = false
-        // Erst nach dem Speichern der Eingabe (onDone beim Verlassen) übernehmen
+        // Only apply after the input is saved (onDone when leaving)
         setTimeout(resume, 0)
       }}
     >
@@ -867,7 +867,7 @@ export function DesignViewer({
             leaveEditor(() => {
               setOpenAt(at ?? null)
               setOpen(id)
-            // zum Bearbeiten auf das Board zoomen
+            // zoom onto the board for editing
               setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
             })
           }
@@ -1006,7 +1006,7 @@ function GroupDialog({ board, groups, onClose, onSave }: { board: DesignBoard; g
   )
 }
 
-/** Neue Seite: geht als Auftrag an den Thread des Designs bzw. den Projekt-Chat – die Harness baut sie im Stil der übrigen. */
+/** New page: goes as a task to the design's thread or the project chat – the harness builds it in the style of the others. */
 const blankBoard = (name: string) =>
   `<!DOCTYPE html>\n<html lang="${getLocale()}"><head><meta charset="utf-8"><title>${name.replace(/[<&]/g, '')}</title><style>body{margin:0;font:16px/1.5 -apple-system,system-ui,sans-serif}</style></head><body></body></html>\n`
 

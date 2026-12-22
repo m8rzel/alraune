@@ -1,5 +1,5 @@
-// Import: gleicher Server aus zwei Quellen (Dublette nur innerhalb des Scans). Wird das Original nicht übernommen
-// (abgewählt oder Speichern gescheitert), darf die Dublette ersatzweise übernommen werden – nie beide.
+// Import: the same server from two sources (duplicate only within the scan). If the original is not imported
+// (deselected or saving failed), the duplicate may be imported as a substitute – never both.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,26 +20,26 @@ beforeEach(() => {
 })
 afterEach(() => setSecretCipher(null))
 
-describe('Dubletten innerhalb eines Scans', () => {
-  it('markiert die zweite Quelle als Dublette im Scan', () => {
+describe('Duplicates within a scan', () => {
+  it('marks the second source as a duplicate in the scan', () => {
     const dup = scanImportCandidates(ctx).find((c) => c.source === 'codex' && c.originalName === 'echo-test')!
     expect(dup).toMatchObject({ status: 'duplicate', duplicateOf: 'echo-test', duplicateInScan: true })
   })
 
-  it('beide gewählt: nur das Original wird übernommen', () => {
+  it('both selected: only the original is imported', () => {
     const res = applyImport(scanImportCandidates(ctx).map((c) => c.id), ctx)
     expect(res.imported.map((c) => c.name).sort()).toEqual(['anderer', 'echo-test'])
     expect(res.skipped.map((s) => s.reason)).toEqual(['Schon übernommen als „echo-test“'])
   })
 
-  it('Original abgewählt: Dublette wird ersatzweise übernommen', () => {
+  it('original deselected: duplicate is imported as a substitute', () => {
     const dup = scanImportCandidates(ctx).find((c) => c.source === 'codex' && c.originalName === 'echo-test')!
     const res = applyImport([dup.id], ctx)
     expect(res.imported.map((c) => c.name)).toEqual(['echo-test'])
     expect(listConnectors().map((c) => c.name)).toEqual(['echo-test'])
   })
 
-  it('Original scheitert beim Speichern: Dublette springt ein, kein Duplikat', () => {
+  it('original fails to save: duplicate steps in, no duplication', () => {
     setSecretCipher({
       encrypt: () => {
         throw new Error('Verschlüsselung ist nicht verfügbar')
@@ -49,7 +49,7 @@ describe('Dubletten innerhalb eines Scans', () => {
     const res = applyImport(scanImportCandidates(ctx).map((c) => c.id), ctx)
     expect(res.skipped.map((s) => s.reason)).toEqual(['Verschlüsselung ist nicht verfügbar'])
     expect(listConnectors().map((c) => c.name).sort()).toEqual(['anderer', 'echo-test'])
-    // erneuter Scan: alles schon da
+    // scan again: everything already there
     expect(scanImportCandidates(ctx).filter((c) => c.status === 'new')).toEqual([])
   })
 })

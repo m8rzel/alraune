@@ -1,5 +1,5 @@
-// Dateien von Designs im Abgleich: Pfadregeln gegen bösartige Verweise, Erfassung im Versionsordner, Ablage beim
-// Empfänger (writeLocal), Platzhalter, Doppelte nur einmal, Yjs-Abbildung. Ohne Server; Ende-zu-Ende: design-assets-e2e.
+// Files of designs in sync: path rules against malicious references, capture in the version folder, storage at the
+// receiver (writeLocal), placeholders, duplicates only once, Yjs mapping. Without server; end-to-end: design-assets-e2e.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -57,19 +57,19 @@ const BAD_PATHS = [
   ''
 ]
 
-describe('Pfade von Design-Dateien', () => {
-  it('erlaubt übliche relative Pfade mit erlaubter Endung', () => {
+describe('Paths of design files', () => {
+  it('allows usual relative paths with an allowed extension', () => {
     for (const p of ['hero.png', 'boards/hero.png', 'assets/img/logo.svg', 'fonts/Inter Var.woff2', 'Bilder/Über uns (2).jpg', 'styles/main.css', 'a..b.png'])
       expect(cleanAssetPath(p), p).toBe(p)
   })
 
-  it('weist bösartige und unerlaubte Pfade ab', () => {
+  it('rejects malicious and disallowed paths', () => {
     for (const p of BAD_PATHS) expect(cleanAssetPath(p), JSON.stringify(p)).toBeNull()
     expect(cleanAssetPath(42)).toBeNull()
     expect(cleanAssetPath(null)).toBeNull()
   })
 
-  it('fremde Verweise: ungültige fallen weg, Groß/klein-Dubletten auch, Grenzen in fester Reihenfolge', () => {
+  it('foreign references: invalid ones are dropped, case duplicates too, limits in fixed order', () => {
     const raw: Record<string, unknown> = { 'hero.png': ref(), 'HERO.png': ref(), '../x.png': ref(), 'ok.svg': ref({ k: 'kurz' }), 'gut.svg': ref({ s: -1 }), 'b.png': { ...ref(), extra: 1 } }
     for (const p of BAD_PATHS) raw[p] = ref()
     expect(Object.keys(cleanAssetRefs(raw))).toEqual(['HERO.png', 'b.png'])
@@ -80,7 +80,7 @@ describe('Pfade von Design-Dateien', () => {
     expect(cleanAssetRefs([ref()])).toEqual({})
   })
 
-  it('Ziel im Ordner: kein Weg über eine Verknüpfung hinaus', () => {
+  it('target in the folder: no way out via a link', () => {
     const dir = join(root, 'ziel')
     const outside = join(root, 'draussen')
     mkdirSync(dir, { recursive: true })
@@ -92,8 +92,8 @@ describe('Pfade von Design-Dateien', () => {
   })
 })
 
-describe('Erfassen im Versionsordner', () => {
-  it('nur Dateien des Designs: keine Boards, nichts Verstecktes, keine Verknüpfungen; zu große bleiben hier', () => {
+describe('Capturing in the version folder', () => {
+  it('only files of the design: no boards, nothing hidden, no links; too large ones stay here', () => {
     const dir = join(root, 'scan', 'v1')
     mkdirSync(join(dir, 'boards', 'img'), { recursive: true })
     mkdirSync(join(dir, 'assets'), { recursive: true })
@@ -115,7 +115,7 @@ describe('Erfassen im Versionsordner', () => {
     expect(s.skipped.map((a) => a.path)).toEqual(['gross.png'])
   })
 
-  it('lokales Bearbeiten nimmt die Dateien in die neue Version mit (ohne Verknüpfungen)', () => {
+  it('local editing takes the files into the new version (without links)', () => {
     const from = join(root, 'scan', 'v1')
     const to = join(root, 'scan', 'v2')
     mkdirSync(join(to, 'boards'), { recursive: true })
@@ -128,25 +128,25 @@ describe('Erfassen im Versionsordner', () => {
   })
 })
 
-describe('Yjs-Abbildung', () => {
-  it('Verweise gehen hin und zurück; bösartige Schlüssel im Yjs-Dokument fallen beim Lesen weg', () => {
+describe('Yjs mapping', () => {
+  it('references go there and back; malicious keys in the Yjs document are dropped when reading', () => {
     const d = new Y.Doc()
     ingest(d, design({ assets: { 'boards/hero.png': ref() } }), null)
     expect(render(d)).toEqual(design({ assets: { 'boards/hero.png': ref() } }))
-    // Ein fremdes Gerät schreibt am Abgleich vorbei direkt in die Yjs-Abbildung
+    // a foreign device writes directly into the Yjs mapping, bypassing sync
     const m = d.getMap<string>('assets')
     for (const p of ['../../evil.png', '/tmp/evil.png', 'boards/start.html']) m.set(p, JSON.stringify(ref()))
     m.set('kaputt.png', '{nicht json')
     expect(Object.keys((render(d) as DesignContent).assets ?? {})).toEqual(['boards/hero.png'])
-    // Ohne Dateien: kein assets-Feld (Fingerabdruck bisheriger Designs bleibt gleich)
+    // without files: no assets field (fingerprint of existing designs stays the same)
     const e = new Y.Doc()
     ingest(e, design(), null)
     expect(render(e)).toEqual(design())
   })
 })
 
-describe('Empfänger: writeLocal mit Verweisen', () => {
-  it('bösartige Pfade landen nirgends, gültige werden erwartet (Platzhalter) und zum Holen vorgemerkt', () => {
+describe('Receiver: writeLocal with references', () => {
+  it('malicious paths land nowhere, valid ones are expected (placeholder) and queued for fetching', () => {
     const dev = makeDevice(root, 'empf')
     const p = dev.repo.createProject({ name: 'P', path: join(root, 'p-empf') })
     const evil: Record<string, DesignAssetRef> = {}
@@ -155,7 +155,7 @@ describe('Empfänger: writeLocal mit Verweisen', () => {
     expect(writeLocal(dev.repo, dev.dataDir, 'design:art_emp', p.id, design({ assets: { ...evil, 'boards/hero.png': good } }))).toBe(true)
     const files = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)).map((f) => `${e.name}/${f}`) : [e.name]))
-    // Nichts außerhalb des Versionsordners, Board unverändert, nur der gültige Verweis ist vorgemerkt
+    // nothing outside the version folder, board unchanged, only the valid reference is queued
     expect(existsSync(join(dev.dataDir, 'artifacts', p.id, 'evil.png'))).toBe(false)
     expect(existsSync(join(dev.dataDir, 'evil.png'))).toBe(false)
     expect(files(join(dev.dataDir, 'artifacts')).filter((f) => /evil/.test(f))).toEqual([])
@@ -166,11 +166,11 @@ describe('Empfänger: writeLocal mit Verweisen', () => {
     expect(expectedAsset(dev.repo, 'art_emp', '../../evil.png')).toBe(false)
     expect(assetPlaceholder('boards/hero.png')).toContain('<svg')
     expect(assetPlaceholder('styles/main.css')).toBeNull()
-    // Lokaler Stand nennt den erwarteten Verweis weiter (sonst würde er beim nächsten Abgleich gelöscht)
+    // the local state keeps naming the expected reference (otherwise it would be deleted on the next sync)
     expect((readLocal(dev.repo, dev.dataDir, 'design:art_emp', p.id) as DesignContent).assets).toEqual({ 'boards/hero.png': good })
   })
 
-  it('geholte Datei wird an der erwarteten Stelle abgelegt; die nächste Version übernimmt sie', () => {
+  it('fetched file is stored at the expected place; the next version takes it over', () => {
     const dev = makeDevice(root, 'empf2')
     const p = dev.repo.createProject({ name: 'P', path: join(root, 'p-empf2') })
     const body = Buffer.from('BILD')
@@ -178,7 +178,7 @@ describe('Empfänger: writeLocal mit Verweisen', () => {
     writeLocal(dev.repo, dev.dataDir, 'design:art_e2', p.id, design({ assets: { 'boards/hero.png': r } }))
     const applied: string[] = []
     const sync = new DesignAssetSync({ repo: dev.repo, dataDir: dev.dataDir, files: {} as FileSync, emitApplied: (id) => void applied.push(id) })
-    // Wie nach dem Holen: Inhalt liegt im Zwischenspeicher
+    // as after fetching: content is in the cache
     mkdirSync(join(dev.dataDir, 'design-assets', p.id), { recursive: true })
     writeFileSync(join(dev.dataDir, 'design-assets', p.id, r.h), body)
     expect(sync.place(p.id)).toBe(true)
@@ -187,14 +187,14 @@ describe('Empfänger: writeLocal mit Verweisen', () => {
     expect(expectedAsset(dev.repo, 'art_e2', 'boards/hero.png')).toBe(false)
     writeLocal(dev.repo, dev.dataDir, 'design:art_e2', p.id, design({ title: 'App 2', assets: { 'boards/hero.png': r } }))
     expect(readFileSync(join(dev.dataDir, 'artifacts', p.id, 'art_e2', 'v2', 'boards', 'hero.png'), 'utf8')).toBe('BILD')
-    // Anderswo gelöscht: fehlt in der nächsten Version
+    // deleted elsewhere: missing in the next version
     writeLocal(dev.repo, dev.dataDir, 'design:art_e2', p.id, design({ title: 'App 3' }))
     expect(existsSync(join(dev.dataDir, 'artifacts', p.id, 'art_e2', 'v3', 'boards', 'hero.png'))).toBe(false)
   })
 })
 
-describe('Sender: Erfassen und Verweise', () => {
-  it('neue Dateien werden gehasht und vorgemerkt; gleicher Inhalt nur einmal; zu große bleiben sichtbar hier', async () => {
+describe('Sender: capturing and references', () => {
+  it('new files are hashed and queued; same content only once; too large ones stay visible here', async () => {
     const dev = makeDevice(root, 'send')
     const p = dev.repo.createProject({ name: 'P', path: join(root, 'p-send') })
     writeLocal(dev.repo, dev.dataDir, 'design:art_s1', p.id, design())
@@ -206,7 +206,7 @@ describe('Sender: Erfassen und Verweise', () => {
     writeFileSync(join(dev.dataDir, 'artifacts', p.id, 'art_s2', 'v1', 'boards', 'auch.png'), 'gleich')
     writeFileSync(join(v1, 'boards', 'gross.png'), '')
     truncateSync(join(v1, 'boards', 'gross.png'), 31 * 1024 * 1024)
-    // Vor dem Erfassen: noch keine Verweise (nichts gelöscht, nichts erfunden)
+    // before capturing: no references yet (nothing deleted, nothing invented)
     expect((readLocal(dev.repo, dev.dataDir, 'design:art_s1', p.id) as DesignContent).assets).toBeUndefined()
     const sync = new DesignAssetSync({ repo: dev.repo, dataDir: dev.dataDir, files: {} as FileSync, emitApplied: () => undefined })
     await sync.prepare(p.id)
@@ -214,15 +214,15 @@ describe('Sender: Erfassen und Verweise', () => {
     const a2 = (readLocal(dev.repo, dev.dataDir, 'design:art_s2', p.id) as DesignContent).assets!
     expect(Object.keys(a1)).toEqual(['assets/kopie.png', 'boards/hero.png'])
     expect(a1['boards/hero.png'].h).toBe(sha('gleich'))
-    // eine Datei, ein Blob, ein Upload – auch über zwei Designs
+    // one file, one blob, one upload – even across two designs
     expect(a1['assets/kopie.png'].b).toBe(a1['boards/hero.png'].b)
     expect(a2['boards/auch.png'].b).toBe(a1['boards/hero.png'].b)
     const ups = dev.repo.db.prepare("SELECT state, name, error FROM sync_files WHERE direction = 'up' ORDER BY state").all() as { state: string; name: string }[]
     expect(ups.map((u) => `${u.state}:${u.name}`)).toEqual(['pending:kopie.png', 'skipped:gross.png'])
-    // Unverändert: zweites Erfassen ändert nichts
+    // unchanged: second capture changes nothing
     await sync.prepare(p.id)
     expect((dev.repo.db.prepare("SELECT COUNT(*) AS n FROM sync_files WHERE direction = 'up'").get() as { n: number }).n).toBe(2)
-    // Verändert: neuer Inhalt → neuer Blob
+    // changed: new content → new blob
     writeFileSync(join(v1, 'boards', 'hero.png'), 'anders!')
     await sync.prepare(p.id)
     const b1 = (readLocal(dev.repo, dev.dataDir, 'design:art_s1', p.id) as DesignContent).assets!

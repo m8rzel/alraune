@@ -1,5 +1,5 @@
-// Abschnitt „Rechte“ im Kontext-Tab: Stufe des Projekts, erlaubte Ordner, Befehle ohne Rückfrage, immer fragen, abgelehnt, Netzwerk.
-// Unten je Harness ehrlich, was davon durchgesetzt wird.
+// Section "Permissions" in the context tab: the project's level, allowed folders, commands without asking, always ask, denied, network.
+// Below, per harness, honestly what of it is enforced.
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, FolderPlus, Plus, ShieldCheck, X } from 'lucide-react'
 import { PERMISSION_LEVELS, type NetworkPolicy, type PermissionCheck, type PermissionLevel, type ProjectPermissions } from '@shared/api/phase2'

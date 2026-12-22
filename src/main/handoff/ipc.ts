@@ -1,4 +1,4 @@
-// IPC des Gerätewechsels: devices.list/refresh, handoff.start/status/reclaim, Schalter der Fernsteuerung.
+// IPC of the device handoff: devices.list/refresh, handoff.start/status/reclaim, remote control switch.
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { getHandoffStatus, isRemoteEnabled, reclaimProject, reclaimThreads, refreshDeviceList, setRemoteEnabled, startHandoff } from './service'

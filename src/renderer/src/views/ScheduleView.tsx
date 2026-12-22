@@ -1,4 +1,4 @@
-// Geplante Aufgaben: Übersicht (nächster/letzter Lauf, an/aus, jetzt ausführen) und Anlegen/Bearbeiten.
+// Scheduled tasks: overview (next/last run, on/off, run now) and create/edit.
 import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, Pencil, Play, Plus, X } from 'lucide-react'
 import { SCHEDULE_MIN_INTERVAL_MINUTES, type ScheduledTask, type ScheduleInput } from '@shared/api/hub'
@@ -18,7 +18,7 @@ import { localeTag, t } from '@shared/i18n'
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 
-/** Abstand bei „alle N Minuten“ lesbar: 10 → „Alle 10 Minuten“, 60 → „Stündlich“, 120 → „Alle 2 Stunden“. */
+/** Interval for "every N minutes" in readable form: 10 → "Every 10 minutes", 60 → "Hourly", 120 → "Every 2 hours". */
 export function intervalLabel(n: number): string {
   if (n % 1440 === 0) return n === 1440 ? t('Every 24 hours') : t('Every {count} days', { count: n / 1440 })
   if (n % 60 === 0) return n === 60 ? t('Hourly') : t('Every {count} hours', { count: n / 60 })
@@ -54,7 +54,7 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
     v.prompt.trim() &&
     (interval ? Number.isInteger(minutes) && minutes >= SCHEDULE_MIN_INTERVAL_MINUTES : /^\d{2}:\d{2}$/.test(v.time) && (v.frequency === 'daily' || v.weekdays.length > 0)) &&
     (v.mode !== 'followup' || !!v.targetThreadId)
-  // „Nachricht an den Thread“ gibt es nur für Aufgaben, die schon an einem Thread hängen (aus einem Chat angelegt)
+  // "Message to the thread" only exists for tasks that are already attached to a thread (created from a chat)
   const modeOptions = [
     { value: 'coordinator' as ScheduleInput['mode'], label: t('Task for the coordinator (project chat)') },
     { value: 'thread' as ScheduleInput['mode'], label: t('Start a thread directly') },
@@ -157,7 +157,7 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
   )
 }
 
-/** Leere Vorlage für eine neue Aufgabe. */
+/** Empty template for a new task. */
 function blankSchedule(s: ReturnType<typeof useStore>): ScheduleInput {
   return {
     projectId: s.projectId ?? s.projects.find((p) => !p.archived)?.id ?? '',
@@ -176,8 +176,8 @@ function blankSchedule(s: ReturnType<typeof useStore>): ScheduleInput {
 }
 
 /**
- * Liste der geplanten Aufgaben (eigene Ansicht und Reiter „Geplante Aufgaben“ der Bibliothek).
- * projectId/q filtern, createSignal > 0 öffnet „Neue Aufgabe“ (jede Erhöhung einmal).
+ * List of scheduled tasks (own view and the library's "Scheduled tasks" tab).
+ * projectId/q filter, createSignal > 0 opens "New task" (once per increment).
  */
 export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { projectId?: string; q?: string; createSignal?: number }) {
   const s = useStore()
@@ -187,7 +187,7 @@ export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { 
   const query = q.trim().toLocaleLowerCase(localeTag())
   const all = list.data ?? []
   const tasks = all.filter((task) => (projectId === 'all' || task.projectId === projectId) && (!query || task.title.toLocaleLowerCase(localeTag()).includes(query)))
-  // Nur Erhöhungen nach dem Einhängen zählen (Reiterwechsel hängt neu ein und darf den Dialog nicht wieder öffnen)
+  // Only count increments after mounting (switching tabs remounts and must not reopen the dialog)
   const seenSignal = useRef(createSignal)
   useEffect(() => {
     if (createSignal > seenSignal.current) setEdit(blankSchedule(s))
@@ -196,7 +196,7 @@ export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { 
   }, [createSignal])
   const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
 
-  // Nächster/letzter Lauf ändern sich durch den Takt im Hauptprozess
+  // Next/last run change due to the tick in the main process
   useEffect(() => {
     const timer = setInterval(list.reload, 30_000)
     return () => clearInterval(timer)

@@ -1,7 +1,7 @@
-// Wiederherstellung: 24 Wörter → derselbe Personen-Schlüssel (auch mit unordentlicher Eingabe), Tipphilfe,
-// Notfall-Wörter einer Organisation in 3 Teile (2 genügen) und Kit-Inhalt.
-// Die Teile rechnet die Bibliothek shamir-secret-sharing; ohne `npm install shamir-secret-sharing@0.0.4` schlägt der
-// Import von org-shares fehl.
+// Recovery: 24 words → the same person key (also with messy input), typing help,
+// emergency words of an organization in 3 parts (2 suffice) and kit content.
+// The parts are computed by the library shamir-secret-sharing; without `npm install shamir-secret-sharing@0.0.4` the
+// import of org-shares fails.
 import { describe, expect, it, vi } from 'vitest'
 import { b64, createRecovery, deriveIdentity, entropyToWords, identityId, recoveryToEntropy } from '@protocol'
 import { checkWordInput, splitWords, suggestWords } from '../src/shared/recovery-words'
@@ -14,13 +14,13 @@ async function pub(entropy: Uint8Array): Promise<string> {
   return `${await identityId(id.signPublic)}/${b64(id.boxPublic)}/${b64(id.signPublic)}`
 }
 
-describe('Wörter → Identität', () => {
-  it('Rundlauf: aus den Wörtern entsteht genau dieselbe Identität', async () => {
+describe('words → identity', () => {
+  it('round trip: exactly the same identity results from the words', async () => {
     const r = await createRecovery()
     const before = await pub(r.entropy)
     expect(entropyToWords(r.entropy)).toBe(r.words)
     expect(await pub(recoveryToEntropy(r.words))).toBe(before)
-    // so, wie man es aus dem Kit abtippt oder einfügt: nummeriert, Großbuchstaben, Zeilenumbrüche
+    // the way you type it from the kit or paste it: numbered, capital letters, line breaks
     const messy = r.words
       .split(' ')
       .map((w, i) => `${i + 1}. ${i % 2 ? w.toUpperCase() : w}`)
@@ -28,9 +28,9 @@ describe('Wörter → Identität', () => {
     expect(await pub(recoveryToEntropy(splitWords(messy).join(' ')))).toBe(before)
   })
 
-  it('Tippfehler fallen auf (Prüfsumme), vertauschte Wörter fast immer', async () => {
-    // Die Prüfsumme hat 8 Bit: ein Vertauschen bleibt in etwa 1 von 256 Fällen unentdeckt (ebenso, wenn beide Wörter
-    // gleich sind). Deshalb über viele Wörterlisten gezählt statt an einer einzelnen zufälligen geprüft.
+  it('typos are noticed (checksum), swapped words almost always', async () => {
+    // The checksum has 8 bits: a swap stays undetected in about 1 in 256 cases (likewise when both words
+    // are the same). Therefore counted over many word lists instead of checked on a single random one.
     let caught = 0
     const N = 40
     for (let i = 0; i < N; i++) {
@@ -47,8 +47,8 @@ describe('Wörter → Identität', () => {
   })
 })
 
-describe('Tipphilfe', () => {
-  it('schlägt ähnliche Wörter vor', () => {
+describe('typing help', () => {
+  it('suggests similar words', () => {
     expect(suggestWords('abandn')).toContain('abandon')
     expect(suggestWords('abnadon')).toContain('abandon')
     expect(suggestWords('zoo')).toEqual([])
@@ -56,7 +56,7 @@ describe('Tipphilfe', () => {
     expect(suggestWords('qqqqqqqq')).toEqual([])
   })
 
-  it('markiert unbekannte Wörter mit Stelle', () => {
+  it('marks unknown words with position', () => {
     const { words, issues } = checkWordInput('1. abandon 2. abilty 3) zoo')
     expect(words).toEqual(['abandon', 'abilty', 'zoo'])
     expect(issues).toHaveLength(1)
@@ -65,8 +65,8 @@ describe('Tipphilfe', () => {
   })
 })
 
-describe('Notfall-Wörter in 3 Teilen (2 genügen)', () => {
-  it('je zwei beliebige Teile ergeben dieselbe Identität', async () => {
+describe('emergency words in 3 parts (2 suffice)', () => {
+  it('any two parts yield the same identity', async () => {
     const r = await createRecovery()
     const want = await pub(r.entropy)
     const parts = await splitRecovery(r.entropy)
@@ -76,7 +76,7 @@ describe('Notfall-Wörter in 3 Teilen (2 genügen)', () => {
       expect(p.words).toHaveLength(24)
       expect(p.tag).toBeGreaterThanOrEqual(1)
       expect(p.tag).toBeLessThanOrEqual(255)
-      // Ein Teil ist nicht der Schlüssel selbst
+      // A part is not the key itself
       expect(p.words.join(' ')).not.toBe(r.words)
     }
     const input = parts.map((p) => ({ tag: p.tag, words: p.words.join(' ') }))
@@ -88,7 +88,7 @@ describe('Notfall-Wörter in 3 Teilen (2 genügen)', () => {
     expect(entropyToWords(await combineRecovery(input))).toBe(r.words)
   })
 
-  it('ein Teil allein, doppelte Teile, Tippfehler und falsche Kennziffer', async () => {
+  it('a single part alone, duplicate parts, typos and wrong index number', async () => {
     const r = await createRecovery()
     const parts = (await splitRecovery(r.entropy)).map((p) => ({ tag: p.tag, words: p.words.join(' ') }))
     await expect(combineRecovery([parts[0]])).rejects.toThrow(/mindestens 2/)
@@ -96,7 +96,7 @@ describe('Notfall-Wörter in 3 Teilen (2 genügen)', () => {
     const w = parts[1].words.split(' ')
     await expect(combineRecovery([parts[0], { tag: parts[1].tag, words: [w[1], w[0], ...w.slice(2)].join(' ') }])).rejects.toThrow(/Teil 2/)
     await expect(combineRecovery([parts[0], { tag: 0, words: parts[1].words }])).rejects.toThrow(/Kennziffer/)
-    // Falsche Kennziffer: die Bibliothek merkt es nicht – deshalb vergleicht die App die Identität (orgs.restoreRecovery)
+    // Wrong index number: the library does not notice – that is why the app compares the identity (orgs.restoreRecovery)
     const wrongTag = parts[1].tag === 255 ? 254 : parts[1].tag + 1
     if (wrongTag !== parts[0].tag) {
       const e = await combineRecovery([parts[0], { tag: wrongTag, words: parts[1].words }])
@@ -104,7 +104,7 @@ describe('Notfall-Wörter in 3 Teilen (2 genügen)', () => {
     }
   })
 
-  it('Teile aus zwei Einrichtungen passen nicht zusammen', async () => {
+  it('parts from two setups do not fit together', async () => {
     const a = await createRecovery()
     const b = await createRecovery()
     const pa = await splitRecovery(a.entropy)
@@ -116,7 +116,7 @@ describe('Notfall-Wörter in 3 Teilen (2 genügen)', () => {
 })
 
 describe('Kit', () => {
-  it('Wörter nummeriert, Kennziffer bei Teilen, kein Skript, keine Fremd-Inhalte', async () => {
+  it('words numbered, index number on parts, no script, no foreign content', async () => {
     const { orgKitHtml, recoveryKitHtml } = await import('../src/main/sync/recovery-kit')
     const words = Array.from({ length: 24 }, (_, i) => `w${i}`)
     const own = recoveryKitHtml(words, 'a@example.invalid', 'http://127.0.0.1:1', new Date('2026-12-18'))

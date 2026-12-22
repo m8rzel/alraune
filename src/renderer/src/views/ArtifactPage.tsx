@@ -1,6 +1,6 @@
-// Artefakt als eigene Seite (aus der Bibliothek geöffnet), wie bei claude.ai: schlanke Kopfzeile mit Zurück, Titel-Menü,
-// rechts „Kommentieren“ (Leiste mit Kommentaren) und „Chatten“ – das wechselt ins Projekt in die geteilte Ansicht:
-// Chat links (Thread, in dem das Artefakt entstand, sonst Projekt-Chat, jeweils mit Harness-Auswahl), Artefakt rechts als Tab.
+// Artifact as its own page (opened from the library), like on claude.ai: slim header with Back, title menu,
+// "Comment" on the right (bar with comments) and "Chat" – which switches into the project's split view:
+// chat on the left (the thread the artifact came from, else the project chat, each with harness picker), artifact on the right as a tab.
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, Columns2, Eye, History, LayoutGrid, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Undo2, X } from 'lucide-react'
 import { PAGE_PIN_BOARD, WHITEBOARD_PIN_BOARD, type ArtifactVersion, type HubArtifact } from '@shared/api/hub'
@@ -46,19 +46,19 @@ export function ArtifactPage({
   const project = s.projects.find((p) => p.id === artifact.projectId)
   const versions = useApi('hub.artifacts.versions', [artifact.id], (e) => e.type === 'project.updated')
   useEffect(() => versions.reload(), [artifact.version]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Ansehen ist nur Ansehen: eine gewählte Version erscheint schreibgeschützt mit Band oben; nichts wird angelegt
+  // Viewing is just viewing: a selected version appears read-only with a banner on top; nothing is created
   const [viewing, setViewing] = useState<number | null>(null)
   const [comparing, setComparing] = useState(false)
   const [adding, setAdding] = useState(false)
-  // Wiederholen nach Rückgängig (nur in dieser Sitzung): Versionen, die zurückgenommen wurden
+  // Redo after undo (only in this session): versions that were undone
   const [redo, setRedo] = useState<{ stack: number[]; at: number }>({ stack: [], at: 0 })
-  // Ändert jemand anderes (Harness, Koordinator) inzwischen, gilt Wiederholen nicht mehr
+  // If someone else (harness, coordinator) changes it in the meantime, redo no longer applies
   useEffect(() => {
     if (redo.stack.length && artifact.version !== redo.at) setRedo({ stack: [], at: 0 })
   }, [artifact.version, redo])
   const sorted = [...(versions.data ?? [])].sort((x, y) => y.version - x.version)
 
-  /** Legt nur dann eine neue Version an, wenn sich der Inhalt wirklich ändert. Ergebnis: neue Versionsnummer, 0 = nichts angelegt. */
+  /** Creates a new version only if the content really changes. Result: new version number, 0 = nothing created. */
   const restore = async (v: number, opts: { quiet?: boolean } = {}): Promise<number> => {
     const before = artifact.version
     const next = await act('hub.artifacts.restoreVersion', artifact.id, v)
@@ -77,7 +77,7 @@ export function ArtifactPage({
     })
     if (ok) await restore(v)
   }
-  // Eine wiederhergestellte Version zählt als die, aus der sie stammt – so geht Rückgängig schrittweise weiter zurück
+  // A restored version counts as the one it came from – so undo keeps stepping further back
   const origin = (n: number): number => {
     const from = sorted.find((v) => v.version === n)?.restoredFrom
     return from && from < n ? origin(from) : n
@@ -96,12 +96,12 @@ export function ArtifactPage({
   const redoNow = async () => {
     if (redoTarget === undefined) return
     const next = await restore(redoTarget, { quiet: true })
-    if (!next) return // gescheitert oder schon gleich: Eintrag bleibt
+    if (!next) return // failed or already identical: entry stays
     toast.success(t('Redone: state of version {v}', { v: redoTarget }))
     setRedo((r) => ({ stack: r.stack.slice(0, -1), at: next }))
   }
 
-  // Miniatur je Version in fester Spalte (56 × 40); lädt erst beim Sichtbarwerden, fehlt sie: Platzhalter mit Symbol
+  // Thumbnail per version in a fixed column (56 × 40); loads only once visible, if missing: placeholder with icon
   const thumb = (version: number, kind: ArtifactVersion['kind']) => (
     <ArtifactThumbnail id={artifact.id} version={version} kind={kind} design={artifact.isDesign} changed className="h-10 w-14 flex-none overflow-hidden rounded-md border border-line" />
   )
@@ -143,7 +143,7 @@ export function ArtifactPage({
       { label: t('All versions and details …'), icon: <History size={14} />, onSelect: () => setDetails(true) }
     ]
   }
-  // Esc kehrt aus der Versionsvorschau zur aktuellen zurück (Pfeiltasten gehören dem Inhalt: Folien, Boards)
+  // Esc returns from the version preview to the current one (arrow keys belong to the content: slides, boards)
   useEffect(() => {
     if (viewing === null) return
     const onKey = (e: KeyboardEvent) => {
@@ -155,7 +155,7 @@ export function ArtifactPage({
     return () => window.removeEventListener('keydown', onKey)
   }, [viewing])
 
-  // Gemeinsames Menü (auch „···“ im Inhalts-Panel); den Lese-Link-Dialog zeigt hier der Knopf „Link“
+  // Shared menu (also "···" in the content panel); here the "Link" button shows the read-link dialog
   const shared = useArtifactMenu(artifact, {
     version: viewing ?? undefined,
     onMoved: setArtifact,
@@ -165,7 +165,7 @@ export function ArtifactPage({
   })
   const menu: MenuEntry[] = [{ label: t('Versions and details'), icon: <History size={14} />, onSelect: () => setDetails(true) }, ...shared.entries]
 
-  // Esc führt zurück (nicht, wenn ein Dialog oder Eingabefeld den Fokus hat)
+  // Esc goes back (not when a dialog or input field has focus)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || details || s.dialog) return
@@ -177,7 +177,7 @@ export function ArtifactPage({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onBack, details, s.dialog])
-  // ⌘W (Menü-Befehl): zurück zur Bibliothek, sofern kein Dialog offen ist (den schließt App.tsx)
+  // ⌘W (menu command): back to the library, unless a dialog is open (App.tsx closes that one)
   useEffect(() => onUiEvent((e) => e.type === 'app.closeTab' && !document.querySelector('[role="dialog"], [data-popover-layer]') && onBack()), [onBack])
 
   return (
@@ -207,10 +207,10 @@ export function ArtifactPage({
           {viewing !== null ? <Eye size={11} /> : null}v{viewing ?? artifact.version} <ChevronDown size={11} />
         </MenuButton>
         <span className="flex-1" />
-        {/* Teilen: das ganze Projekt oder nur dieses Artefakt (ohne Projekt immer nur dieses, eigene Hülle); aus dem Thread,
-            in dem es entstand, auch „Als Kopie teilen“ */}
+        {/* Share: the whole project or just this artifact (without a project always just this one, own envelope); from the thread
+            it came from, also "Share as copy" */}
         <ShareButton projectId={artifact.projectId} threadId={artifact.threadId} piece={{ kind: 'artifact', itemId: artifact.id, title: artifact.title }} />
-        {/* Lese-Link nur für dieses Artefakt (jede Art: Design, Seite, Markdown, PDF, Bild, Text), auch ohne Projekt */}
+        {/* Read link just for this artifact (any kind: design, page, Markdown, PDF, image, text), also without a project */}
         <ArtifactLinkButton
           projectId={artifact.projectId}
           target={{ kind: 'artifact', id: artifact.id }}
@@ -218,7 +218,7 @@ export function ArtifactPage({
           open={linkOpen}
           onOpenChange={setLinkOpen}
         />
-        {/* Rechte je Artefakt: alles, was gemeinsam abgeglichen wird – Designs, Whiteboards und einfache Seiten (HTML, Markdown, PDF) */}
+        {/* Permissions per artifact: everything that is synced together – designs, whiteboards and simple pages (HTML, Markdown, PDF) */}
         {project && project.id !== INBOX_PROJECT_ID && (artifact.isDesign || artifact.kind === 'html' || artifact.kind === 'markdown' || (artifact.kind === 'file' && isPdfPath(artifact.path))) && <ArtifactRightsButton projectId={project.id} artifact={`design:${artifact.id}`} title={artifact.title} />}
         <button
           type="button"
@@ -318,7 +318,7 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
     onChanged()
   }
   const every = comments.data ?? []
-  const all = every.filter((c) => !c.parentId) // Antworten stehen im Faden unter ihrem Kommentar
+  const all = every.filter((c) => !c.parentId) // Replies sit in the thread below their comment
   const repliesOf = (id: string) => every.filter((r) => r.parentId === id)
   const pinNo = new Map(all.filter((c) => c.pin).map((c, i) => [c.id, i + 1]))
   const shown = onlyOpen ? all.filter((c) => !c.resolvedAt) : all
@@ -434,7 +434,7 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
   )
 }
 
-/** Genaue Zeit einer Version: heute nur Uhrzeit, sonst Datum und Uhrzeit. */
+/** Exact time of a version: today only the time, otherwise date and time. */
 function versionTime(iso: string): string {
   const d = new Date(iso)
   const today = new Date()
@@ -447,8 +447,8 @@ function versionTime(iso: string): string {
 }
 
 /**
- * Bündelt aufeinanderfolgende Versionen für das Menü: Wiederherstellungen hintereinander zu einem Eintrag, und
- * Kleinst-Änderungen derselben Quelle kurz nacheinander (ein Zug der Harness bzw. eine Bearbeitungssitzung).
+ * Groups consecutive versions for the menu: consecutive restores into one entry, and
+ * tiny changes from the same source in quick succession (one harness turn or one editing session).
  */
 export function groupVersions(sortedDesc: ArtifactVersion[]): { list: ArtifactVersion[]; restores: boolean }[] {
   const out: { list: ArtifactVersion[]; restores: boolean }[] = []
@@ -463,7 +463,7 @@ export function groupVersions(sortedDesc: ArtifactVersion[]): { list: ArtifactVe
   return out
 }
 
-/** Band über einer angesehenen Version: wo man ist, und was man damit tun kann. Ansehen legt nichts an. */
+/** Banner above a viewed version: where you are, and what you can do with it. Viewing creates nothing. */
 function VersionBand({
   version,
   current,

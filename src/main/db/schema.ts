@@ -1,6 +1,6 @@
-// Datenbankschema als fortlaufende Migrationen. Nie bestehende Einträge ändern, nur anhängen.
+// Database schema as sequential migrations. Never change existing entries, only append.
 export const MIGRATIONS: string[] = [
-  /* 1: Grundmodell */ `
+  /* 1: base model */ `
   CREATE TABLE projects (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

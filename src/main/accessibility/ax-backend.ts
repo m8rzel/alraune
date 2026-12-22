@@ -1,7 +1,7 @@
-// Ausführung der App-Steuerung: Swift-Helfer (je App-Start beim ersten Gebrauch mit swiftc kompiliert, Hash-geprüft).
-// Fehlt swiftc, gehen „Apps auflisten“ und „App nach vorn holen“ über osascript/JXA (NSWorkspace, keine Apple Events);
-// Bedienbaum, Klicken und Tippen brauchen dann den Helfer und melden das klar.
-// Tests ersetzen die Ausführung mit setAxBackend().
+// Execution of app control: Swift helper (compiled with swiftc on first use per app start, hash-checked).
+// Without swiftc, "list apps" and "bring app to front" go through osascript/JXA (NSWorkspace, no Apple Events);
+// the UI tree, clicking and typing then need the helper and say so clearly.
+// Tests replace the execution with setAxBackend().
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -22,7 +22,7 @@ export interface AxRequest {
   maxNodes?: number
 }
 
-/** Antwort des Helfers; bei Fehlern { error, message }. */
+/** Response of the helper; on errors { error, message }. */
 export type AxResponse = Record<string, unknown> & { error?: string; message?: string }
 
 export type AxBackend = (req: AxRequest, timeoutMs: number) => Promise<AxResponse>
@@ -31,7 +31,7 @@ export class AxBackendError extends Error {}
 
 let override: AxBackend | null = null
 
-/** Nur für Tests: Ausführung ersetzen (null = wieder echt). */
+/** For tests only: replace the execution (null = real again). */
 export function setAxBackend(fn: AxBackend | null): void {
   override = fn
 }
@@ -40,13 +40,13 @@ export function runAx(req: AxRequest, timeoutMs = 20_000): Promise<AxResponse> {
   return (override ?? realBackend)(req, timeoutMs)
 }
 
-// ---------- Swift-Helfer ----------
-// Härtung: Der Helfer wird je App-Start beim ersten Gebrauch NEU kompiliert, in einen eigenen Ordner (0700) außerhalb
-// des Datenordners; die Binärdatei bekommt 0500. Ihr SHA-256 liegt im Speicher und in einer Datei daneben. Vor jedem
-// Start wird der Hash geprüft; weicht er ab (oder fehlt der Hash im Speicher), wird gelöscht und neu kompiliert.
-// Einem schon vorher auf der Platte liegenden Kompilat wird nie vertraut.
+// ---------- Swift helper ----------
+// Hardening: the helper is compiled ANEW on first use per app start, into its own folder (0700) outside
+// the data folder; the binary gets 0500. Its SHA-256 is kept in memory and in a file next to it. Before every
+// start the hash is checked; if it differs (or the hash is missing from memory), it is deleted and recompiled.
+// A binary that was already on disk before is never trusted.
 
-/** Übersetzt Quelltext → Binärdatei. Standard: swiftc. Tests ersetzen ihn (setHelperCompilerForTests). */
+/** Compiles source → binary. Default: swiftc. Tests replace it (setHelperCompilerForTests). */
 export type HelperCompiler = (srcPath: string, outPath: string) => Promise<void>
 
 interface Helper {
@@ -59,7 +59,7 @@ let helper: Helper | null = null
 let compiling: Promise<Helper | null> | null = null
 let compilerOverride: HelperCompiler | null = null
 
-/** Nur für Tests: Compiler ersetzen bzw. Zustand zurücksetzen. */
+/** For tests only: replace the compiler or reset the state. */
 export function setHelperCompilerForTests(fn: HelperCompiler | null): void {
   compilerOverride = fn
   helper = null
@@ -91,11 +91,11 @@ function discard(h: Helper | null): void {
   try {
     rmSync(h.dir, { recursive: true, force: true })
   } catch {
-    /* egal */
+    /* doesn't matter */
   }
 }
 
-/** Kompiliert den Helfer neu in einen frischen 0700-Ordner. null = kein Compiler oder Fehler. */
+/** Recompiles the helper into a fresh 0700 folder. null = no compiler or error. */
 async function build(): Promise<Helper | null> {
   const compile = compilerOverride ?? swiftcCompiler()
   if (!compile) return null
@@ -117,7 +117,7 @@ async function build(): Promise<Helper | null> {
   }
 }
 
-/** Unverändert? Hash der Datei = Hash im Speicher = Hash in der Datei daneben, Rechte 0500. */
+/** Unchanged? Hash of the file = hash in memory = hash in the file next to it, permissions 0500. */
 function verify(h: Helper): boolean {
   try {
     const st = statSync(h.bin)
@@ -128,7 +128,7 @@ function verify(h: Helper): boolean {
   }
 }
 
-/** Liefert einen geprüften Helfer; baut neu, wenn keiner im Speicher ist oder die Prüfung fehlschlägt. */
+/** Returns a verified helper; rebuilds if none is in memory or the check fails. */
 export async function ensureHelper(): Promise<string | null> {
   if (helper && verify(helper)) return helper.bin
   if (helper) {
@@ -172,9 +172,9 @@ function runProcess(cmd: string, args: string[], stdin: string, timeoutMs: numbe
   })
 }
 
-// ---------- JXA-Rückfallweg (nur Liste und Fokus) ----------
+// ---------- JXA fallback (list and focus only) ----------
 
-/** JXA über die ObjC-Brücke (NSWorkspace): keine Apple Events, also keine Automations-Nachfrage. */
+/** JXA via the ObjC bridge (NSWorkspace): no Apple Events, hence no automation prompt. */
 export const JXA_FALLBACK = `
 ObjC.import('AppKit');
 function run(argv) {

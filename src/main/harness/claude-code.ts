@@ -1,11 +1,11 @@
-// Adapter für Claude Code: `claude -p --output-format stream-json --verbose` im Arbeitsordner des Threads.
-// Geprüft gegen claude 2.1.348 (`claude --help`). Der Auftrag geht über stdin, damit variadische Optionen
-// (--allowedTools, --mcp-config) ihn nicht verschlucken und Aufträge mit führendem "-" funktionieren.
-// Thread-Läufe nutzen den Eingabestrom (`--input-format stream-json --replay-user-messages`): stdin bleibt bis zum
-// Ergebnis offen, Nachrichten während des Laufs gehen als weitere Zeile hinein (run.inject). Laut Agent-SDK-Doku
-// („Send messages to a running agent“) liest Claude sie nach den laufenden Werkzeugaufrufen bzw. beginnt einen neuen Zug.
-// Nicht live geprüft (nur Ersatz-Harness und Tests); siehe docs/ARCHITECTURE.md „Nachrichten während eines Laufs“.
-// Ältere CLIs ohne diese Optionen (z. B. über SSH/Docker): einmaliger Neustart ohne Eingabestrom, Ort für die Sitzung gemerkt.
+// Adapter for Claude Code: `claude -p --output-format stream-json --verbose` in the thread's work folder.
+// Checked against claude 2.1.348 (`claude --help`). The task goes via stdin so that variadic options
+// (--allowedTools, --mcp-config) don't swallow it and tasks with a leading "-" work.
+// Thread runs use the input stream (`--input-format stream-json --replay-user-messages`): stdin stays open until the
+// result, messages during the run go in as another line (run.inject). According to the Agent SDK docs
+// ("Send messages to a running agent") Claude reads them after the running tool calls or starts a new turn.
+// Not checked live (only fake harness and tests); see docs/ARCHITECTURE.md "Nachrichten während eines Laufs".
+// Older CLIs without these options (e.g. via SSH/Docker): one-time restart without input stream, location remembered for the session.
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -25,12 +25,12 @@ import { AsyncQueue, changedFileOf, extractVersion, findBinary, type JsonlRun, r
 import { t as tr } from '@shared/i18n'
 
 /**
- * Werkzeuge, die ohne Rückfrage laufen dürfen. Mit Leitstand-MCP gehen Bash und Schreibzugriffe (Edit/Write/…) über die
- * Rechte-Anfrage (permission_request): der Leitstand erlaubt im Arbeitsordner ohne Karte, fragt aber bei
- * ausführungsrelevanten Dateien (.git/, Hooks, .envrc …). Ohne MCP gibt es keine Rückfrage → Schreiben vorab erlaubt.
+ * Tools that may run without asking. With the Leitstand MCP, Bash and write access (Edit/Write/…) go through the
+ * permission request (permission_request): Leitstand allows in the work folder without a card, but asks for
+ * execution-relevant files (.git/, hooks, .envrc …). Without MCP there is no asking → writing allowed up front.
  */
 export function claudeAllowedTools(withMcp: boolean, readsViaLeitstand = false): string[] {
-  // readsViaLeitstand: Lesen außerhalb des Arbeitsordners über permission_request (Schlüssel/Anmeldedaten werden gefragt)
+  // readsViaLeitstand: reading outside the work folder via permission_request (keys/credentials are asked about)
   const base = withMcp && readsViaLeitstand ? ['TodoWrite'] : ['Read', 'Glob', 'Grep', 'TodoWrite']
   if (!withMcp) return [...base, 'Edit', 'MultiEdit', 'Write', 'NotebookEdit']
   const mcp = Object.values(MCP_TOOL_NAMES)
@@ -39,7 +39,7 @@ export function claudeAllowedTools(withMcp: boolean, readsViaLeitstand = false):
   return [...base, ...mcp]
 }
 
-/** Connectors (extraMcp) als Claude-Code-MCP-Einträge. Werte (Kopfzeilen, Umgebung) nur in der 0600-Datei. */
+/** Connectors (extraMcp) as Claude Code MCP entries. Values (headers, environment) only in the 0600 file. */
 export function claudeExtraMcpServers(extra: McpServerSpec[] = []): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const c of extra) {
@@ -50,28 +50,28 @@ export function claudeExtraMcpServers(extra: McpServerSpec[] = []): Record<strin
   return out
 }
 
-/** MCP-Konfiguration für Claude Code (enthält das Bearer-Token und Connector-Werte – nie als Argument übergeben). */
+/** MCP configuration for Claude Code (contains the bearer token and connector values – never passed as an argument). */
 export function claudeMcpConfig(input: HarnessRunInput): string {
   const servers: Record<string, unknown> = claudeExtraMcpServers(input.extraMcp)
   if (input.mcp?.url) servers[MCP_SERVER_NAME] = { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } }
   return JSON.stringify({ mcpServers: servers })
 }
 
-/** Braucht der Lauf eine MCP-Konfigurationsdatei (Leitstand oder Connectors)? */
+/** Does the run need an MCP configuration file (Leitstand or connectors)? */
 export function claudeNeedsMcpConfig(input: HarnessRunInput): boolean {
   return !!input.mcp?.url || Object.keys(claudeExtraMcpServers(input.extraMcp)).length > 0
 }
 
-/** Eingebaute Werkzeuge des Koordinators: nur lesen und recherchieren. */
+/** Built-in tools of the coordinator: only reading and research. */
 export const CLAUDE_COORDINATOR_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch']
 
 /**
- * Koordinator: nur lesende Werkzeuge plus die Koordinator-Werkzeuge des Leitstands. Keine Rechte-Abfrage – was nicht
- * erlaubt ist, lehnt die CLI im Hintergrundbetrieb ab. Einstellungen nur aus dem Projekt (wie zuvor im Agent SDK).
+ * Coordinator: only read-only tools plus Leitstand's coordinator tools. No permission prompt – what isn't
+ * allowed, the CLI rejects in background mode. Settings only from the project (as previously in the Agent SDK).
  */
 /**
- * Skills der Leitstand-Bibliothek für einen Lauf: temporärer Ordner mit .claude/skills/<name> als Verknüpfung auf die
- * Bibliothek. Claude lädt Skills aus Ordnern, die per --add-dir dazukommen. Gibt den Ordner zurück (zum Aufräumen).
+ * Skills of the Leitstand library for a run: temporary folder with .claude/skills/<name> as a link to the
+ * library. Claude loads skills from folders added via --add-dir. Returns the folder (for cleanup).
  */
 export function claudeSkillsDir(skills: HarnessRunInput['skills']): string | null {
   if (!skills?.length) return null
@@ -83,13 +83,13 @@ export function claudeSkillsDir(skills: HarnessRunInput['skills']): string | nul
 }
 
 /**
- * Kurze Antwort für eine Live-Seite: keine eingebauten Werkzeuge (--tools ""), keine MCP-Server (--strict-mcp-config ohne
- * Konfiguration), keine Einstellungen/Hooks des Nutzers (nur Projekt – der Ordner ist leer), eigene Systemanweisung statt
- * der von Claude Code, nichts auf der Platte (--no-session-persistence). Der Auftrag kommt über stdin.
+ * Short answer for a live page: no built-in tools (--tools ""), no MCP servers (--strict-mcp-config without
+ * configuration), no user settings/hooks (project only – the folder is empty), own system prompt instead of
+ * Claude Code's, nothing on disk (--no-session-persistence). The task comes via stdin.
  */
 export function buildClaudeSampleArgs(input: SampleInput): string[] {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
-  // --setting-sources project im leeren Ordner: weder Nutzer-Einstellungen (Hooks, Plugins) noch ~/.claude/CLAUDE.md
+  // --setting-sources project in the empty folder: neither user settings (hooks, plugins) nor ~/.claude/CLAUDE.md
   args.push('--tools', '', '--strict-mcp-config', '--setting-sources', 'project', '--disable-slash-commands', '--no-session-persistence', '--max-turns', '1')
   args.push('--system-prompt', input.system)
   if (input.model) args.push('--model', input.model)
@@ -98,7 +98,7 @@ export function buildClaudeSampleArgs(input: SampleInput): string[] {
 
 export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath?: string, warm = false, skillsDir?: string | null): string[] {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
-  // Vorgewärmt: Nachricht kommt später als stream-json-Zeile über stdin
+  // Prewarmed: the message comes later as a stream-json line via stdin
   if (warm) args.push('--input-format', 'stream-json')
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
   if (input.model) args.push('--model', input.model)
@@ -107,9 +107,9 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
   if (input.mcp?.url) {
     if (!mcpConfigPath) throw new Error(tr('MCP configuration file is missing'))
     args.push('--mcp-config', mcpConfigPath, '--strict-mcp-config')
-  } else args.push('--strict-mcp-config') // ohne eigenen Werkzeug-Endpunkt (eigene Rückmeldung des Koordinators): auch keine MCP-Server aus der Nutzer-Konfiguration
+  } else args.push('--strict-mcp-config') // without its own tool endpoint (coordinator's own reply): no MCP servers from the user configuration either
   args.push('--setting-sources', 'project', '--permission-mode', 'default')
-  // Kein „Claude in Chrome“: Browser gehen in Alraune über die eigenen Browser-Werkzeuge (Einstellung „Browser für Tests“)
+  // No "Claude in Chrome": browsers in Alraune go through its own browser tools (setting "Browser für Tests")
   args.push('--no-chrome')
   if (skillsDir) args.push('--add-dir', skillsDir)
   args.push('--tools', CLAUDE_COORDINATOR_TOOLS.join(','))
@@ -122,8 +122,8 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
 }
 
 /**
- * Plugins der Leitstand-Bibliothek: ihre Fassung aus der Claude-Konfiguration für diesen Lauf abschalten (--settings,
- * schreibt nichts) und die aktiven aus Leitstands Kopie laden (--plugin-dir). So greift die Auswahl je Thread.
+ * Plugins of the Leitstand library: disable their version from the Claude configuration for this run (--settings,
+ * writes nothing) and load the active ones from Leitstand's copy (--plugin-dir). This way the selection per thread applies.
  */
 export function claudePluginArgs(input: HarnessRunInput): string[] {
   if (input.location.kind !== 'local') return []
@@ -134,55 +134,55 @@ export function claudePluginArgs(input: HarnessRunInput): string[] {
 }
 
 /**
- * Baut die Argumente. mcpConfigPath zeigt auf eine Datei mit Rechten 0600, damit das Token nicht in der
- * Prozessliste (ps) steht.
+ * Builds the arguments. mcpConfigPath points to a file with permissions 0600 so the token doesn't appear in the
+ * process list (ps).
  */
 export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = [], mcpConfigPath?: string, perms?: ClaudePermissionArgs, streamInput = false): string[] {
   const withMcp = !!input.mcp?.url
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
-  // Eingabestrom (Threads, auch vorgewärmt): Auftrag und Nachrichten während des Laufs als stream-json-Zeilen über stdin;
-  // die CLI meldet jede gelesene Nachricht zurück (Zustellung sichtbar)
+  // Input stream (threads, also prewarmed): task and messages during the run as stream-json lines via stdin;
+  // the CLI acknowledges every message it read (delivery visible)
   if (streamInput) args.push('--input-format', 'stream-json', '--replay-user-messages')
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
   if (input.model) args.push('--model', input.model)
   if (input.effort) args.push('--effort', input.effort)
   if (input.systemContext.trim()) args.push('--append-system-prompt', input.systemContext)
-  // Kein „Claude in Chrome“ aus der Nutzer-Konfiguration: Threads nutzen Alraunes Browser-Werkzeuge, die je nach Einstellung
-  // den eingebauten Browser, das Test-Chrome oder „Mein Chrome“ steuern. Ändert nichts an ~/.claude.
+  // No "Claude in Chrome" from the user configuration: threads use Alraune's browser tools, which depending on the setting
+  // control the built-in browser, the test Chrome or "Mein Chrome". Changes nothing in ~/.claude.
   args.push('--no-chrome')
   if (claudeNeedsMcpConfig(input)) {
     if (!mcpConfigPath) throw new Error(tr('MCP configuration file is missing'))
     args.push('--mcp-config', mcpConfigPath)
   }
-  // Connector-Werkzeuge (mcp__<name>__*) sind nicht vorab erlaubt: sie gehen über die Rechte-Abfrage (Projekt-Rechte/Karte)
+  // Connector tools (mcp__<name>__*) are not allowed up front: they go through the permission prompt (project permissions/card)
   if (withMcp) args.push('--permission-prompt-tool', `mcp__${MCP_SERVER_NAME}__${MCP_TOOL_NAMES.permissionRequest}`)
-  // Rechte-Modus fest auf „default“, damit eine Nutzer-Einstellung (acceptEdits/bypassPermissions) die Rückfrage nicht umgeht.
-  // Stufe „Frei“ ohne Sperren: bypassPermissions (keine Rückfrage, auch nicht über den Leitstand).
+  // Permission mode fixed to "default" so a user setting (acceptEdits/bypassPermissions) doesn't bypass the prompt.
+  // Level "Frei" without blocks: bypassPermissions (no prompt, not even via Leitstand).
   if (!extraArgs.includes('--permission-mode')) {
     if (perms?.permissionMode === 'bypassPermissions') args.push('--permission-mode', 'bypassPermissions')
     else if (withMcp) args.push('--permission-mode', 'default')
   }
-  // Projekt-Rechte (src/main/permissions): abgelehnte Muster, erlaubte Ordner. Variadisch, aber jeweils von einer Option gefolgt.
-  // Mit Leitstand-MCP kein CronCreate/CronList/CronDelete: deren Zeitpläne enden mit dem Prozess und sind in Alraune
-  // unsichtbar. Wiederkehrendes geht über schedule_create in den Planer (Bibliothek › Geplante Aufgaben).
+  // Project permissions (src/main/permissions): rejected patterns, allowed folders. Variadic, but each followed by an option.
+  // With the Leitstand MCP no CronCreate/CronList/CronDelete: their schedules end with the process and are invisible
+  // in Alraune. Recurring work goes via schedule_create into the scheduler (Library › Scheduled tasks).
   const disallowed = [...(perms?.disallowedTools ?? []), ...(withMcp ? HARNESS_CRON_TOOLS : [])]
   if (disallowed.length) args.push('--disallowedTools', [...new Set(disallowed)].join(','))
   if (perms?.addDirs.length) args.push('--add-dir', ...perms.addDirs)
   args.push(...claudePluginArgs(input))
   args.push(...extraArgs)
-  // Variadische Option zuletzt; danach kommt kein Positionsargument (Auftrag über stdin).
-  // Mit Leitstand-MCP keine Bash-Pauschalen: jeder Befehl geht über permission_request (Wrapper, Pfade und Optionen werden dort geprüft)
+  // Variadic option last; no positional argument follows (task via stdin).
+  // With the Leitstand MCP no blanket Bash rules: every command goes through permission_request (wrappers, paths and options are checked there)
   const permAllowed = (perms?.allowedTools ?? []).filter((t) => !(withMcp && t.startsWith('Bash(')))
   args.push('--allowedTools', [...claudeAllowedTools(withMcp, !!perms?.readsViaLeitstand), ...permAllowed].join(','))
   return args
 }
 
 /**
- * Übersetzt stream-json-Zeilen von Claude Code in HarnessEvents.
- * Zustandsbehaftet: Teil-Text (stream_event) wird als partial gemeldet, die fertige Assistenten-Nachricht als finaler Text.
+ * Translates Claude Code stream-json lines into HarnessEvents.
+ * Stateful: partial text (stream_event) is reported as partial, the finished assistant message as final text.
  */
 export class ClaudeStreamParser {
-  /** Letzter total_cost_usd dieses Prozesses: im Eingabestrom ist er eine laufende Summe über die Züge (Agent-SDK-Doku). */
+  /** Last total_cost_usd of this process: in the input stream it is a running sum over the turns (Agent SDK docs). */
   private costSoFar: number | undefined
   parse(o: Record<string, any>): HarnessEvent[] {
     const out: HarnessEvent[] = []
@@ -206,12 +206,12 @@ export class ClaudeStreamParser {
         break
       }
       case 'assistant': {
-        if (o.parent_tool_use_id) break // Teilagenten nicht im Thread zeigen
+        if (o.parent_tool_use_id) break // Don't show subagents in the thread
         const content = Array.isArray(o.message?.content) ? o.message.content : []
-        // Von der CLI erzeugte Fehlermeldung („API Error: …“, Modell <synthetic>) ist keine Antwort des Modells
-        // `error` allein reicht nicht: bei max_output_tokens trägt die Nachricht echten (abgeschnittenen) Modelltext
+        // Error message generated by the CLI ("API Error: …", model <synthetic>) is not an answer from the model
+        // `error` alone isn't enough: with max_output_tokens the message carries real (truncated) model text
         const synthetic = o.message?.model === '<synthetic>' || o.isApiErrorMessage === true
-        // Synthetische Limit-Meldung: das limit-Ereignis unten deckt sie ab, ihr Text ist keine Antwort
+        // Synthetic limit message: the limit event below covers it, its text is not an answer
         const dropText = synthetic && (o.error === 'rate_limit' || o.message?.error === 'rate_limit')
         const apiError = o.error !== 'max_output_tokens' && o.error !== 'rate_limit' && (typeof o.error === 'string' || (o.message?.model === '<synthetic>' && o.isApiErrorMessage === true))
         for (const c of content) {
@@ -238,7 +238,7 @@ export class ClaudeStreamParser {
         break
       }
       case 'rate_limit_event': {
-        // Füllstand an den Kontingent-Dienst (Seitenkanal, HarnessEvent kennt noch keinen Kontingent-Typ)
+        // Fill level to the quota service (side channel, HarnessEvent doesn't know a quota type yet)
         const snap = parseClaudeRateLimitEvent(o)
         if (snap) reportQuota('claude-code', snap)
         const info = o.rate_limit_info ?? {}
@@ -262,7 +262,7 @@ export class ClaudeStreamParser {
           }
           reportUsage('claude-code', tokens)
         }
-        // Zweiter Zug im selben Prozess: nur den Zuwachs melden, sonst zählte der erste Zug doppelt
+        // Second turn in the same process: only report the increase, otherwise the first turn would count twice
         let costUsd: number | undefined
         if (typeof o.total_cost_usd === 'number') {
           costUsd = this.costSoFar !== undefined && o.total_cost_usd >= this.costSoFar ? o.total_cost_usd - this.costSoFar : o.total_cost_usd
@@ -276,13 +276,13 @@ export class ClaudeStreamParser {
   }
 }
 
-// ---------- Projekt-Konfiguration im Worktree ----------
-// Threads laufen in einem Git-Worktree, der nur Eingechecktes enthält. Nicht eingecheckte Skills/Slash-Befehle
-// (.claude/skills, .claude/commands) und git-ignorierte lokale Einstellungen (Hooks/Rechte in .claude/settings.local.json,
-// CLAUDE.local.md) fehlten dort (live geprüft mit claude 2.1.348). Abhilfe: --add-dir <Projektordner> (Claude lädt Skills und
-// Befehle auch aus zusätzlichen Ordnern, live geprüft) und Kopie der git-ignorierten Dateien (tauchen so nicht als Änderung auf).
+// ---------- Project configuration in the worktree ----------
+// Threads run in a git worktree that contains only committed files. Uncommitted skills/slash commands
+// (.claude/skills, .claude/commands) and git-ignored local settings (hooks/permissions in .claude/settings.local.json,
+// CLAUDE.local.md) were missing there (checked live with claude 2.1.348). Remedy: --add-dir <project folder> (Claude loads skills and
+// commands from additional folders too, checked live) and a copy of the git-ignored files (so they don't show up as changes).
 
-/** Dateien, die in den Worktree kopiert werden, wenn sie dort fehlen und git-ignoriert sind. */
+/** Files copied into the worktree if they are missing there and git-ignored. */
 export const CLAUDE_LOCAL_FILES = ['.claude/settings.local.json', 'CLAUDE.local.md']
 
 const samePath = (a: string, b: string) => {
@@ -293,13 +293,13 @@ const samePath = (a: string, b: string) => {
   }
 }
 
-/** Projektordner, wenn der lokale Lauf in einem anderen Ordner (Worktree) stattfindet; sonst null. */
+/** Project folder if the local run takes place in another folder (worktree); otherwise null. */
 export function claudeWorktreeProjectDir(projectPath: string | null | undefined, input: Pick<HarnessRunInput, 'location'>): string | null {
   if (!projectPath || input.location.kind !== 'local' || !existsSync(projectPath)) return null
   return samePath(projectPath, input.location.cwd) ? null : projectPath
 }
 
-/** Kopiert git-ignorierte lokale Claude-Dateien aus dem Projektordner in den Worktree (nur wenn dort fehlend). Liefert die kopierten. */
+/** Copies git-ignored local Claude files from the project folder into the worktree (only if missing there). Returns the copied ones. */
 export function syncIgnoredClaudeFiles(projectDir: string, cwd: string): string[] {
   const out: string[] = []
   for (const rel of CLAUDE_LOCAL_FILES) {
@@ -307,14 +307,14 @@ export function syncIgnoredClaudeFiles(projectDir: string, cwd: string): string[
     const dst = join(cwd, rel)
     if (!existsSync(src) || existsSync(dst)) continue
     try {
-      // nur ignorierte Dateien: sonst stünden sie als neue Datei in den Änderungen des Threads
+      // only ignored files: otherwise they would appear as new files in the thread's changes
       execFileSync('git', ['-C', cwd, 'check-ignore', '-q', '--no-index', rel], { stdio: 'ignore', timeout: 5000 })
     } catch {
       continue
     }
     if (rel === '.claude/settings.local.json') {
-      // Rechte nicht mitkopieren. Achtung: Claude liest permissions.allow aus dem Projektordner trotzdem (echt geprüft) – siehe notEnforced in harness-args.ts.
-      // Hooks, env usw. bleiben. Nicht lesbares JSON wird gar nicht kopiert.
+      // Don't copy permissions. Caution: Claude reads permissions.allow from the project folder anyway (actually checked) – see notEnforced in harness-args.ts.
+      // Hooks, env etc. stay. Unreadable JSON isn't copied at all.
       let settings: Record<string, unknown>
       try {
         const parsed = JSON.parse(readFileSync(src, 'utf8')) as unknown
@@ -343,36 +343,36 @@ function projectPathOf(projectId: string): string | null {
   }
 }
 
-/** Zeitlimit für MCP-Werkzeugaufrufe in ms (Entscheidungen können lange offen sein). */
+/** Timeout for MCP tool calls in ms (decisions can be open for a long time). */
 export const CLAUDE_MCP_TOOL_TIMEOUT = '86400000'
 
 export interface ClaudeAdapterOptions {
-  /** Pfad zur CLI; sonst Suche im erweiterten PATH. */
+  /** Path to the CLI; otherwise search in the extended PATH. */
   binary?: string
-  /** Zusätzliche Argumente, z. B. ['--permission-mode', 'acceptEdits'] für den Kurztest ohne MCP. */
+  /** Additional arguments, e.g. ['--permission-mode', 'acceptEdits'] for the quick test without MCP. */
   extraArgs?: string[]
 }
 
 const PLAN_LABELS: Record<string, string> = { max: 'Claude Max', pro: 'Claude Pro', team: 'Claude Team', enterprise: 'Claude Enterprise' }
 
-/** Auftrag als stream-json-Zeile (`--input-format stream-json`); uuid kommt per Rückmeldung bzw. user_message_uuids zurück. */
+/** Task as a stream-json line (`--input-format stream-json`); uuid comes back via acknowledgement or user_message_uuids. */
 export function claudeStreamJsonPrompt(prompt: string, uuid?: string): string {
   return JSON.stringify({ type: 'user', message: { role: 'user', content: prompt }, ...(uuid ? { parent_tool_use_id: null, uuid } : {}) }) + '\n'
 }
 
 /**
- * Verfolgt, welche Zeilen des Eingabestroms die CLI gelesen hat. Rückmeldung: wiedergegebene Nutzer-Nachricht
- * (`--replay-user-messages`, isReplay) oder user_message_uuids im result (Agent-SDK-Doku). Die erste Zeile ist der Auftrag
- * selbst; für jede nachgereichte meldet der Tracker genau einmal 'input_ack'.
+ * Tracks which lines of the input stream the CLI has read. Acknowledgement: replayed user message
+ * (`--replay-user-messages`, isReplay) or user_message_uuids in the result (Agent SDK docs). The first line is the task
+ * itself; for each injected one the tracker reports 'input_ack' exactly once.
  */
 export class ClaudeInputTracker {
   private written: string[] = []
   private injected = new Set<string>()
   private acked = new Set<string>()
-  /** Hat die CLI überhaupt schon etwas bestätigt? Sonst gilt am Ende „gelesen“, wenn sie sauber endete. */
+  /** Has the CLI acknowledged anything at all yet? Otherwise "read" applies at the end if it ended cleanly. */
   sawAck = false
 
-  /** Schreibt eine Zeile ein (initial = der Auftrag des Laufs). */
+  /** Writes a line (initial = the task of the run). */
   line(prompt: string, initial: boolean): string {
     const uuid = randomUUID()
     this.written.push(uuid)
@@ -380,7 +380,7 @@ export class ClaudeInputTracker {
     return claudeStreamJsonPrompt(prompt, uuid)
   }
 
-  /** Fertige Auftragszeile (vorgewärmter Prozess) mit uuid versehen. */
+  /** Add a uuid to a finished task line (prewarmed process). */
   initialLine(line: string): string {
     try {
       const o = JSON.parse(line) as Record<string, unknown>
@@ -399,7 +399,7 @@ export class ClaudeInputTracker {
     if (this.injected.has(uuid)) out.push({ type: 'input_ack' })
   }
 
-  /** Rückmeldungen aus einer Ausgabezeile. */
+  /** Acknowledgements from an output line. */
   onJson(o: Record<string, any>): HarnessEvent[] {
     const out: HarnessEvent[] = []
     if (o.type === 'user' && o.isReplay === true && !o.parent_tool_use_id) this.ack(o.uuid, out)
@@ -407,15 +407,15 @@ export class ClaudeInputTracker {
     return out
   }
 
-  /** Nachgereicht, aber (noch) nicht bestätigt. */
+  /** Injected but not (yet) acknowledged. */
   unacked(): number {
     return [...this.injected].filter((u) => !this.acked.has(u)).length
   }
 
   /**
-   * Prozessende: Kennt diese CLI keine Rückmeldung (nie eine gesehen) und endete sie sauber mit Ergebnis, hat sie alles
-   * Geschriebene gelesen (stdin wurde erst nach dem Schreiben geschlossen). Sonst bleiben Unbestätigte offen – der
-   * Thread-Manager stellt sie dann mit einem neuen Lauf zu.
+   * Process end: if this CLI knows no acknowledgement (never saw one) and ended cleanly with a result, it has read
+   * everything written (stdin was only closed after writing). Otherwise unacknowledged ones stay open – the
+   * thread manager then delivers them with a new run.
    */
   onClose(code: number | null, sawResult: boolean): HarnessEvent[] {
     if (this.sawAck || code !== 0 || !sawResult) return []
@@ -426,16 +426,16 @@ export class ClaudeInputTracker {
 }
 
 /**
- * Lehnt die CLI die Eingabestrom-Optionen ab? Commander-Meldung älterer Versionen, z. B.
- * „error: unknown option '--replay-user-messages'“. Nur diese beiden Optionen – andere Fehler sind kein Rückfall-Grund.
+ * Does the CLI reject the input stream options? Commander message of older versions, e.g.
+ * "error: unknown option '--replay-user-messages'". Only these two options – other errors are no reason for fallback.
  */
 export function isUnknownStreamOptionError(stderr: string): boolean {
   return /(unknown|unrecognized) option[^\n]*--(replay-user-messages|input-format)/i.test(stderr)
 }
 
-/** Vorgewärmte Prozesse höchstens so lange halten, danach beenden (Speicher, Sitzungsstand). */
+/** Keep prewarmed processes at most this long, then end them (memory, session state). */
 export const CLAUDE_WARM_TTL_MS = 10 * 60_000
-/** Höchstens so viele vorgewärmte Prozesse gleichzeitig (älteste fliegen raus). */
+/** At most this many prewarmed processes at once (oldest are evicted). */
 export const CLAUDE_WARM_MAX = 2
 
 interface WarmRun {
@@ -447,22 +447,22 @@ interface WarmRun {
 export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly id = 'claude-code' as const
   readonly midRunInput = 'stream' as const
-  /** Je Thread höchstens ein vorgewärmter Prozess (Einfügereihenfolge = Alter). */
+  /** At most one prewarmed process per thread (insertion order = age). */
   private warm = new Map<string, WarmRun>()
-  /** Orte, deren CLI den Eingabestrom nicht kennt (cliKey) – gilt bis zum Neustart der App. */
+  /** Locations whose CLI doesn't know the input stream (cliKey) – applies until the app restarts. */
   private legacyCli = new Set<string>()
   constructor(private opts: ClaudeAdapterOptions = {}) {}
 
-  /** Alles, was den Prozess bestimmt, außer dem Auftrag: gleicher Schlüssel → vorgewärmter Prozess passt. */
+  /** Everything that determines the process except the task: same key → prewarmed process fits. */
   private warmKey(input: HarnessRunInput): string {
     const { prompt: _prompt, ...rest } = input
     return JSON.stringify({ ...rest, perms: permissionsForRun(input.projectId), bin: this.bin(), extra: this.opts.extraArgs ?? [] })
   }
 
   prewarm(input: HarnessRunInput): void {
-    // Nur lokal: entfernte Läufe gehen über eine Boot-Präambel auf stdin (der Koordinator läuft immer lokal)
+    // Local only: remote runs go via a boot preamble on stdin (the coordinator always runs locally)
     if (input.location.kind !== 'local') return
-    // Ältere CLI ohne Eingabestrom: Thread-Läufe nicht vorwärmen (Auftrag geht dort als Text beim Start hinein)
+    // Older CLI without input stream: don't prewarm thread runs (the task goes in as text at startup there)
     if (!isCoordinatorRun(input) && this.isLegacyCli(input.location)) return
     const key = this.warmKey(input)
     const cur = this.warm.get(input.threadId)
@@ -479,7 +479,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     this.warm.set(input.threadId, { key, run, timer })
   }
 
-  /** Beendet vorgewärmte Prozesse; das Versprechen erfüllt sich, wenn sie weg sind (Temp-Konfiguration aufgeräumt). */
+  /** Ends prewarmed processes; the promise resolves when they are gone (temp configuration cleaned up). */
   async discardWarm(threadId?: string): Promise<void> {
     const stops: Promise<void>[] = []
     for (const id of threadId ? [threadId] : [...this.warm.keys()]) {
@@ -523,7 +523,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     info.binaryPath = bin
     const v = await runQuiet(bin, ['--version'])
     info.version = v ? extractVersion(v.stdout) : null
-    // Nur lesend: `claude auth status --json`
+    // Read only: `claude auth status --json`
     const s = await runQuiet(bin, ['auth', 'status', '--json'])
     try {
       const j = s ? JSON.parse(s.stdout) : null
@@ -533,7 +533,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         info.plan = sub ? (PLAN_LABELS[sub] ?? `Claude ${sub}`) : j.authMethod === 'api_key' ? 'API-Key' : null
       }
     } catch {
-      /* unbekannt */
+      /* unknown */
     }
     info.status = info.loggedIn === false ? 'not_logged_in' : 'connected'
     info.detail = info.loggedIn === false ? tr('Not signed in – start `claude` in the terminal and sign in') : null
@@ -541,7 +541,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   start(input: HarnessRunInput): HarnessRun {
-    // Koordinator: eigener Aufruf (nur lesend); vorgewärmt wie Threads, wenn alles außer der Nachricht gleich ist
+    // Coordinator: own invocation (read-only); prewarmed like threads if everything except the message is the same
     const w = this.warm.get(input.threadId)
     if (w) {
       this.warm.delete(input.threadId)
@@ -556,27 +556,27 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     return this.spawn(input, false)
   }
 
-  /** Ort ohne Arbeitsordner plus CLI-Pfad: dieselbe CLI an einem anderen Ordner kennt dieselben Optionen. */
+  /** Location without work folder plus CLI path: the same CLI in another folder knows the same options. */
   private cliKey(location: HarnessRunInput['location']): string {
     const { cwd: _cwd, ...rest } = location
     return JSON.stringify({ ...rest, bin: this.bin() })
   }
 
-  /** Kennt die CLI an diesem Ort den Eingabestrom nicht (ältere Version, z. B. über SSH/Docker)? Für diese Sitzung gemerkt. */
+  /** Does the CLI at this location not know the input stream (older version, e.g. via SSH/Docker)? Remembered for this session. */
   isLegacyCli(location: HarnessRunInput['location']): boolean {
     return this.legacyCli.has(this.cliKey(location))
   }
 
   /**
-   * Thread-Lauf. Mit Eingabestrom (`--input-format stream-json --replay-user-messages`); scheitert die CLI daran früh
-   * („unknown option“ auf stderr, noch keine Ausgabe), einmal ohne Eingabestrom neu starten – wie vor dem Eingabestrom:
-   * Auftrag als Text, keine Zustellung im Lauf (run.inject fehlt → „Kommt nach dem Ende des Laufs an“). Der Ort wird für
-   * die Sitzung gemerkt, weitere Läufe dort starten gleich ohne.
+   * Thread run. With input stream (`--input-format stream-json --replay-user-messages`); if the CLI fails on it early
+   * ("unknown option" on stderr, no output yet), restart once without input stream – as before the input stream:
+   * task as text, no delivery during the run (run.inject missing → "Kommt nach dem Ende des Laufs an"). The location is
+   * remembered for the session, further runs there start without it right away.
    */
   private spawn(input: HarnessRunInput, warm: boolean): HarnessRun {
     if (this.isLegacyCli(input.location)) return this.spawnOnce(input, warm, false).run
     const first = this.spawnOnce(input, warm, true)
-    if (warm) return first.run // vorgewärmt: scheitert er, merkt spawnOnce den Ort; der echte Start geht dann ohne
+    if (warm) return first.run // prewarmed: if it fails, spawnOnce remembers the location; the real start then goes without
     const q = new AsyncQueue<HarnessEvent>()
     let cur: HarnessRun = first.run
     let stopped = false
@@ -584,7 +584,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     void (async () => {
       try {
         for await (const e of first.run.events) {
-          if (first.unknownOption()) continue // Fehlermeldung und Exit des gescheiterten Versuchs verschlucken
+          if (first.unknownOption()) continue // Swallow the error message and exit of the failed attempt
           q.push(e)
         }
         if (first.unknownOption() && !stopped) {
@@ -617,15 +617,15 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     let sawJson = false
     let unknownOption = false
     const perms = permissionsForRun(input.projectId)
-    // ~/.claude/settings.json nur lesen: verbietet sie bypassPermissions, bleibt es bei der Rückfrage über den Leitstand
+    // Only read ~/.claude/settings.json: if it forbids bypassPermissions, it stays with the prompt via Leitstand
     let permArgs = perms ? claudePermissionArgs(perms, !readClaudeUserSettings()?.bypassDisabled) : undefined
-    // Worktree: Skills/Befehle aus dem Projektordner mitladen, ignorierte lokale Einstellungen kopieren
+    // Worktree: also load skills/commands from the project folder, copy ignored local settings
     const projectDir = claudeWorktreeProjectDir(projectPathOf(input.projectId), input)
     if (projectDir) {
       try {
         syncIgnoredClaudeFiles(projectDir, input.location.cwd)
       } catch {
-        /* Kopie ist eine Hilfe, kein Muss */
+        /* the copy is a help, not a must */
       }
       permArgs = { ...permArgs, allowedTools: permArgs?.allowedTools ?? [], disallowedTools: permArgs?.disallowedTools ?? [], addDirs: [...new Set([...(permArgs?.addDirs ?? []), projectDir])] }
     }
@@ -641,11 +641,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const cleanup = () => {
       if (cfgDir) rmSync(cfgDir, { recursive: true, force: true })
       cfgDir = null
-      // Nur die Verknüpfungen entfernen, nie ihr Ziel (rmSync folgt Verknüpfungen nicht)
+      // Only remove the links, never their target (rmSync doesn't follow links)
       if (skillsDir) rmSync(skillsDir, { recursive: true, force: true })
     }
     if (!streamInput) {
-      // Rückfall für ältere CLIs: wie vor dem Eingabestrom – Auftrag als Text, stdin danach zu, kein inject
+      // Fallback for older CLIs: as before the input stream – task as text, stdin closed afterwards, no inject
       const legacy = spawnJsonlRun({
         label: 'Claude Code',
         cmd: bin,
@@ -668,22 +668,22 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       args: buildClaudeArgs(input, this.opts.extraArgs, cfgPath, permArgs, true),
       cwd: input.location.cwd,
       location: input.location,
-      // decision_request/permission_request blockieren bis zur Antwort des Nutzers → MCP-Timeout auf 24 h
+      // decision_request/permission_request block until the user answers → MCP timeout set to 24 h
       env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...input.env },
-      // Eingabestrom bleibt offen, bis das Ergebnis da ist (Nachrichten während des Laufs)
+      // Input stream stays open until the result arrives (messages during the run)
       keepStdinOpen: true,
       ...(warm ? { deferStdin: true } : { stdin: tracker.line(input.prompt, true) }),
       onJson: (o) => {
         sawJson = true
         const evs = [...tracker.onJson(o), ...parser.parse(o)]
-        // Zug zu Ende: Eingabestrom schließen. Schon geschriebene Zeilen arbeitet die CLI noch ab (neuer Zug), danach endet sie.
-        // Später kommende Nachrichten stellt der Thread-Manager mit einem neuen Lauf zu.
+        // Turn over: close the input stream. The CLI still processes lines already written (new turn), then it exits.
+        // Messages arriving later are delivered by the thread manager with a new run.
         if (o.type === 'result') run?.endInput()
         return evs
       },
       onClose: (code, tail, sawResult) => {
         cleanup()
-        // Ältere CLI: lehnt die Eingabestrom-Optionen ab, bevor sie irgendetwas ausgibt → Ort merken, Aufrufer startet neu
+        // Older CLI: rejects the input stream options before outputting anything → remember the location, caller restarts
         if (!sawJson && code !== 0 && code !== null && isUnknownStreamOptionError(tail)) {
           unknownOption = true
           this.legacyCli.add(this.cliKey(input.location))
@@ -705,7 +705,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     }
   }
 
-  /** Kurze Antwort ohne Werkzeuge; läuft in einem leeren Temp-Ordner, der danach gelöscht wird */
+  /** Short answer without tools; runs in an empty temp folder that is deleted afterwards */
   sample(input: SampleInput): HarnessRun {
     const parser = new ClaudeStreamParser()
     const dir = mkdtempSync(join(tmpdir(), 'alraune-ask-'))
@@ -724,7 +724,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     })
   }
 
-  /** Koordinator-Lauf: Leitstand-MCP plus eingeschaltete Connectors (nur lesend über den Proxy), keine Projekt-Rechte. */
+  /** Coordinator run: Leitstand MCP plus enabled connectors (read-only via the proxy), no project permissions. */
   private startCoordinator(raw: HarnessRunInput, warm = false): HarnessRun {
     const input = { ...raw, extraMcp: coordinatorExtraMcp(raw) }
     const parser = new ClaudeStreamParser()
@@ -734,7 +734,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     if (input.mcp?.url) {
       cfgDir = mkdtempSync(join(tmpdir(), 'leitstand-mcp-'))
       cfgPath = join(cfgDir, 'mcp.json')
-      // Connectors: nur die eingeschalteten, über den Proxy (der lässt im Koordinator nur lesende Werkzeuge durch)
+      // Connectors: only the enabled ones, via the proxy (which only lets read-only tools through in the coordinator)
       writeFileSync(cfgPath, claudeMcpConfig(input), { mode: 0o600 })
     }
     return spawnJsonlRun({

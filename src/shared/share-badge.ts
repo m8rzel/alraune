@@ -1,17 +1,17 @@
-// Kleines Teilen-Symbol an Projektzeilen (Seitenleiste, Projektliste, „Letzte Elemente“): welche Art Freigabe und der
-// Tooltip-Text dazu. Die Daten baut der Hauptprozess (src/main/sync/share-badges.ts), hier steht nur die Textbildung.
+// Small share icon on project rows (sidebar, project list, "Recent items"): which kind of sharing and the
+// tooltip text for it. The main process builds the data (src/main/sync/share-badges.ts); only the text is built here.
 import type { ShareBadge } from './api/share'
 import { t, tn } from './i18n'
 
-/** Wie viele Namen der Tooltip ausschreibt, bevor „und N weiteren“ folgt */
+/** How many names the tooltip spells out before "and N others" follows */
 const SHOWN = 2
 
-/** Anzeigename einer Person: E-Mail-Adresse wie sie ist, leere Einträge fallen weg */
+/** Display name of a person: email address as it is, empty entries are dropped */
 function clean(names: readonly string[]): string[] {
   return names.map((n) => n.trim()).filter(Boolean)
 }
 
-/** „Bert“, „Bert und Carol“, „Bert, Carol und 2 weiteren“ (total = alle Personen, auch die ohne Namen) */
+/** "Bert", "Bert and Carol", "Bert, Carol and 2 others" (total = all people, including those without names) */
 export function nameList(names: readonly string[], total = names.length): string {
   const list = clean(names)
   const all = Math.max(total, list.length)
@@ -23,7 +23,7 @@ export function nameList(names: readonly string[], total = names.length): string
   return t('{names} and {last}', { names: shown.slice(0, -1).join(', '), last: shown.at(-1) })
 }
 
-/** Tooltip des Teilen-Symbols */
+/** Tooltip of the share icon */
 export function shareBadgeText(b: ShareBadge): string {
   if (b.kind === 'org') {
     const where = b.orgName ? t('Organization “{name}”', { name: b.orgName }) : t('Organization')

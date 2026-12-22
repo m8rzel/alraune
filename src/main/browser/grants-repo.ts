@@ -1,4 +1,4 @@
-// Speicher der dauerhaften Website-Erlaubnisse (Tabelle browser_origin_grants). Ohne Electron, testbar.
+// Store of the persistent website permissions (table browser_origin_grants). Without Electron, testable.
 import type { BrowserOriginGrant } from '@shared/api/browser'
 import { getRepo } from '../context'
 import { nowIso } from '../db/db'

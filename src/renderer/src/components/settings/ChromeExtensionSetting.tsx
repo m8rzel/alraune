@@ -1,6 +1,6 @@
-// Einstellungen › Rechte › Browser für Tests › Chrome-Erweiterung: optionale Erweiterung zum Zuschauen in Chrome
-// (Seitenleiste mit Verlauf je Thread, Stopp-Knopf, Tab-Gruppe). Verbindung über Native Messaging
-// (src/main/browser/extension-bridge.ts); eingerichtet wird nur auf Klick.
+// Settings › Permissions › Browser for tests › Chrome extension: optional extension for watching in Chrome
+// (side panel with history per thread, stop button, tab group). Connection via Native Messaging
+// (src/main/browser/extension-bridge.ts); set up only on click.
 import { useEffect, useState } from 'react'
 import { PRODUCT_NAME } from '@shared/brand'
 import { act, useApi } from '../../lib/api'
@@ -12,7 +12,7 @@ export function ChromeExtensionSetting({ chromeInstalled }: { chromeInstalled: b
   const s = useApi('browser.extensionStatus', [])
   const [busy, setBusy] = useState(false)
   const { reload } = s
-  // Verbindet sich die Erweiterung, soll das ohne Neuöffnen sichtbar werden
+  // When the extension connects, that should become visible without reopening
   useEffect(() => {
     const timer = setInterval(reload, 3000)
     return () => clearInterval(timer)
@@ -27,7 +27,7 @@ export function ChromeExtensionSetting({ chromeInstalled }: { chromeInstalled: b
       reload()
     }
   }
-  // Chrome öffnet chrome://-Adressen von außen nicht immer: Adresse zusätzlich in die Zwischenablage
+  // Chrome doesn't always open chrome:// addresses from outside: also copy the address to the clipboard
   const openExtensions = async () => {
     const opened = await act('browser.openChromeExtensions')
     try {

@@ -1,4 +1,4 @@
-// Memory, Zielbild und Projekt-Kontext, der automatisch in jeden Thread und den Koordinator geht.
+// Memory, target picture and project context that automatically go into every thread and the coordinator.
 import type { MemoryDoc } from '@shared/types'
 import { HARNESS_LABELS, INBOX_PROJECT_ID, TASK_KIND_LABELS } from '@shared/types'
 import { emitUi } from '../bus'
@@ -21,7 +21,7 @@ export function createMemoryDoc(projectId: string | null, title: string, kind: M
   return doc
 }
 
-/** Schreibt die Routing-Regeln als lesbares Memory-Dokument "Routing" (Projekt). */
+/** Writes the routing rules as a readable memory document "Routing" (project). */
 export function syncRoutingDoc(projectId: string): void {
   const repo = getRepo()
   const rules = repo.listRules(projectId).filter((r) => r.enabled)
@@ -42,16 +42,16 @@ export function syncRoutingDoc(projectId: string): void {
   }
 }
 
-/** Kontextblock für Threads und Koordinator: Anweisungen, Zielbild, Memory (Projekt + global). */
+/** Context block for threads and coordinator: instructions, target picture, memory (project + global). */
 export function buildProjectContext(projectId: string, opts: { maxChars?: number } = {}): string {
   const repo = getRepo()
   const p = repo.getProject(projectId)
   if (!p) return ''
   const docs = repo.listDocs(projectId, true)
-  // Bei „Ohne Projekt“ wäre p.path die Wurzel aller Chat-Ordner – der eigene Ordner steht im Thread-Kontext
+  // For 'Ohne Projekt', p.path would be the root of all chat folders – the own folder is in the thread context
   const parts: string[] = p.id === INBOX_PROJECT_ID ? [`# No project (standalone chat)`] : [`# Project: ${p.name}`, `Working folder: ${p.path}`]
   if (p.instructions.trim()) parts.push(`## Project instructions\n${p.instructions.trim()}`)
-  // Angeheftete Dateien vor den Dokumenten, damit sie beim Kürzen nicht als Erstes wegfallen
+  // Pinned files before the documents, so that they are not the first to be dropped when shortening
   const pins = pinnedContextSection(projectId)
   if (pins) parts.push(pins)
   const order = (d: MemoryDoc) => (d.kind === 'goal' ? 0 : d.kind === 'instructions' ? 1 : d.kind === 'memory' ? 2 : 3)

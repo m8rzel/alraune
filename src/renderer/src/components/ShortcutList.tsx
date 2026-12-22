@@ -1,4 +1,4 @@
-// Anzeige der zentralen Kürzel-Tabelle, gruppiert (Hilfe-Dialog ⌘/ und Einstellungen › Tastaturkürzel).
+// Display of the central shortcut table, grouped (help dialog ⌘/ and Settings › Keyboard shortcuts).
 import { keyLabel, keysOf, SHORTCUT_GROUPS, SHORTCUTS } from '../lib/shortcuts'
 import { t } from '@shared/i18n'
 

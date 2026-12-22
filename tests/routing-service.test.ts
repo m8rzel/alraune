@@ -26,7 +26,7 @@ beforeEach(() => {
   const dir = mkdtempSync(join(tmpdir(), 'leitstand-routing-'))
   initContext({ dataDir: dir, deviceName: 'MacBook' })
   projectId = getRepo().createProject({ name: 'Demo', path: '/tmp/demo' }).id
-  setHarnessInfoProvider(() => []) // alle verfügbar, keine echte Erkennung im Test
+  setHarnessInfoProvider(() => []) // all available, no real detection in the test
   clearHarnessLimit()
   events.length = 0
 })
@@ -36,21 +36,21 @@ const thread = (taskKind = 'research', harness: 'claude-code' | 'gemini' | 'code
 const types = () => getRepo().listEvents({ projectId, limit: 1000 }).map((e) => e.type)
 const chat = () => getRepo().listMessages(projectId, null)
 
-describe('Routing-Dienst', () => {
-  it('löst mit Regeln aus dem Repo auf und klassifiziert selbst', async () => {
+describe('routing service', () => {
+  it('resolves with rules from the repo and classifies itself', async () => {
     saveRule({ projectId, taskKind: 'research', harness: 'gemini', label: 'Recherche' })
     const r = await resolveRouting({ projectId, prompt: 'Recherchiere drei Anbieter für Mailversand' })
     expect(r).toMatchObject({ harness: 'gemini', taskKind: 'research', fallbackUsed: false })
     expect(r.reason).toBe('Gemini CLI gewählt, weil Regel ‚Recherche‘ (von dir, neu)')
   })
 
-  it('Gerät aus dem Kontext zählt als Merkmal', async () => {
+  it('device from the context counts as a feature', async () => {
     saveRule({ projectId, taskKind: 'data', harness: 'codex', match: { device: 'MacBook' }, label: 'Daten auf dem MacBook' })
     const r = await resolveRouting({ projectId, prompt: 'egal', taskKind: 'data' })
     expect(r.harness).toBe('codex')
   })
 
-  it('nutzt die Verfügbarkeit des Anbieters', async () => {
+  it('uses the provider\'s availability', async () => {
     saveRule({ projectId, taskKind: 'research', harness: 'gemini', fallback: ['codex'] })
     setHarnessInfoProvider(() => [
       { id: 'gemini', label: 'Gemini CLI', installed: true, binaryPath: null, version: null, loggedIn: false, plan: null, status: 'not_logged_in', detail: null, models: [] }
@@ -59,7 +59,7 @@ describe('Routing-Dienst', () => {
     expect(r).toMatchObject({ harness: 'codex', fallbackUsed: true })
   })
 
-  it('recordRoutingDecision speichert, zählt die Regel und schreibt Events', async () => {
+  it('recordRoutingDecision saves, counts the rule and writes events', async () => {
     const rule = saveRule({ projectId, taskKind: 'research', harness: 'gemini' })
     const t = thread()
     const res = await resolveRouting({ projectId, prompt: 'x', taskKind: 'research' })
@@ -73,7 +73,7 @@ describe('Routing-Dienst', () => {
     expect(events.some((e) => e.type === 'routing.updated')).toBe(true)
   })
 
-  it('Überstimmung schwächt erkannte Regeln um 0.15 und fragt unter 0.4 nach', async () => {
+  it('override weakens learned rules by 0.15 and asks below 0.4', async () => {
     const rule = saveRule({ projectId, taskKind: 'research', harness: 'gemini', source: 'detected', confidence: 0.6 })
     const t = thread('research', 'gemini')
     recordRoutingDecision(t.id, projectId, await resolveRouting({ projectId, prompt: 'x', taskKind: 'research' }))
@@ -90,11 +90,11 @@ describe('Routing-Dienst', () => {
     r = getRepo().getRule(rule.id)!
     expect(r.confidence).toBeCloseTo(0.3)
     expect(chat().some((m) => m.kind === 'routing_card' && m.meta.variant === 'weakened')).toBe(true)
-    // jetzt ignoriert der Router sie
+    // now the router ignores them
     expect((await resolveRouting({ projectId, prompt: 'x', taskKind: 'research' })).harness).toBe('claude-code')
   })
 
-  it('Regeln von dir verlieren bei Überstimmung keine Sicherheit', async () => {
+  it('rules by you lose no confidence on override', async () => {
     const rule = saveRule({ projectId, taskKind: 'research', harness: 'gemini' })
     const t = thread('research', 'gemini')
     recordRoutingDecision(t.id, projectId, await resolveRouting({ projectId, prompt: 'x', taskKind: 'research' }))
@@ -102,7 +102,7 @@ describe('Routing-Dienst', () => {
     expect(getRepo().getRule(rule.id)).toMatchObject({ confidence: 1, overriddenCount: 1 })
   })
 
-  it("Wechsel mit mode 'rule' legt eine Regel von dir an und zeigt die Karte", async () => {
+  it("switch with mode 'rule' creates a rule by you and shows the card", async () => {
     const t = thread('research')
     recordRoutingDecision(t.id, projectId, await resolveRouting({ projectId, prompt: 'x', taskKind: 'research' }))
     recordHarnessSwitch(t.id, 'gemini', 'rule')
@@ -113,9 +113,9 @@ describe('Routing-Dienst', () => {
     expect(card.content).toBe('Routing gemerkt: Recherche → Gemini CLI')
     expect(card.meta.ruleId).toBe(rules[0].id)
     expect(types()).toEqual(expect.arrayContaining(['rule.created', 'harness.switched']))
-    // Routing-Dokument im Memory
+    // Routing document in memory
     expect(getRepo().getDocBySlug(projectId, 'routing')!.content).toContain('Recherche → Gemini CLI')
-    // zweiter Wechsel derselben Art ändert die Regel statt eine zweite anzulegen
+    // second switch of the same kind changes the rule instead of creating a second one
     const t2 = thread('research', 'gemini')
     recordRoutingDecision(t2.id, projectId, await resolveRouting({ projectId, prompt: 'x', taskKind: 'research' }))
     recordHarnessSwitch(t2.id, 'codex', 'rule')
@@ -124,7 +124,7 @@ describe('Routing-Dienst', () => {
     expect(types()).toContain('rule.changed')
   })
 
-  it('3× gleicher Wechsel → Vorschlag (nicht vorher, nicht doppelt)', async () => {
+  it('3× the same switch → suggestion (not before, not twice)', async () => {
     const sw = async () => {
       const t = thread('research')
       recordRoutingDecision(t.id, projectId, await resolveRouting({ projectId, prompt: 'x', taskKind: 'research' }))
@@ -144,11 +144,11 @@ describe('Routing-Dienst', () => {
     expect(card.content).toMatch(/^Mir ist aufgefallen/)
     await sw()
     expect(getRepo().listSuggestions(projectId, 'all')).toHaveLength(1)
-    // andere Aufgabenart zählt getrennt
+    // other task kind counts separately
     expect(getRepo().listRules(projectId)).toHaveLength(0)
   })
 
-  it('Vorschlag wird erst nach Annahme zur Regel', async () => {
+  it('suggestion only becomes a rule after acceptance', async () => {
     const s = suggestRule(projectId, { taskKind: 'review', harness: 'codex', fallback: [], match: {}, model: null, projectId, label: 'Review' }, 'Codex-Reviews wurden 5× übernommen.')
     expect(getRepo().listRules(projectId)).toHaveLength(0)
     expect((await resolveRouting({ projectId, prompt: 'x', taskKind: 'review' })).harness).toBe('claude-code')
@@ -162,13 +162,13 @@ describe('Routing-Dienst', () => {
     expect(() => acceptSuggestion(s.id)).toThrow()
   })
 
-  it('Vorschlag mit Modell und Aufwand: beides landet in der Regel und im Kartentext', () => {
+  it('suggestion with model and effort: both end up in the rule and in the card text', () => {
     const s = suggestRule(projectId, { taskKind: 'writing', harness: 'claude-code', fallback: [], match: {}, model: 'haiku', effort: 'low', projectId, label: 'Texte' }, 'Wunsch des Nutzers.')
     expect(getRepo().listMessages(projectId, null).at(-1)!.content).toContain('Claude Code · haiku · Aufwand low')
     expect(acceptSuggestion(s.id)).toMatchObject({ model: 'haiku', effort: 'low', source: 'detected' })
   })
 
-  it('abgelehnter Vorschlag wird keine Regel und kommt nicht wieder', async () => {
+  it('rejected suggestion does not become a rule and does not come back', async () => {
     const s = suggestRule(projectId, { taskKind: 'research', harness: 'gemini', fallback: [], match: {}, model: null, projectId, label: null }, 'x')
     rejectSuggestion(s.id)
     expect(getRepo().getSuggestion(s.id)!.status).toBe('rejected')
@@ -181,7 +181,7 @@ describe('Routing-Dienst', () => {
     expect(getRepo().listRules(projectId)).toHaveLength(0)
   })
 
-  it('saveRule/deleteRule schreiben Events und halten das Routing-Dokument aktuell', () => {
+  it('saveRule/deleteRule write events and keep the routing document up to date', () => {
     const r = saveRule({ projectId: null, taskKind: 'code', harness: 'codex', match: { keywords: [' PR ', 'pr'] } })
     expect(r.match.keywords).toEqual(['pr'])
     expect(getRepo().getDocBySlug(projectId, 'routing')!.content).toContain('alle Projekte')
@@ -193,7 +193,7 @@ describe('Routing-Dienst', () => {
     expect(getRepo().getRule(r.id)).toBeNull()
   })
 
-  it('Feedback: Erfolg stärkt, Nachbesserung schwächt erkannte Regeln; Limit sperrt die Harness', async () => {
+  it('feedback: success strengthens, rework weakens learned rules; limit blocks the harness', async () => {
     const rule = saveRule({ projectId, taskKind: 'research', harness: 'gemini', source: 'detected', confidence: 0.5 })
     const t = thread('research', 'gemini')
     recordRoutingDecision(t.id, projectId, await resolveRouting({ projectId, prompt: 'x', taskKind: 'research' }))

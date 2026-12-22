@@ -1,5 +1,5 @@
-// Steuert den Diktat-Helfer: höchstens ein Prozess gleichzeitig, Ereignisse mit Sitzungs-ID.
-// Ohne Electron-Abhängigkeit, damit es sich mit einem Ersatz-Skript testen lässt.
+// Controls the dictation helper: at most one process at a time, events with a session ID.
+// Without an Electron dependency, so that it can be tested with a substitute script.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { DictationEvent } from '@shared/api/dictation'
@@ -15,24 +15,24 @@ export interface HelperCommand {
 }
 
 export interface DictationControllerOptions {
-  /** null = kein Helfer vorhanden. */
+  /** null = no helper available. */
   command: () => HelperCommand | null
   onEvent: (sessionId: string, e: DictationEvent) => void
-  /** Wartezeit nach stdin-EOF bis SIGTERM bzw. danach bis SIGKILL (ms). */
+  /** Wait time after stdin EOF until SIGTERM and after that until SIGKILL (ms). */
   stopGraceMs?: number
-  /** Höchstdauer einer Aufnahme, danach wird wie mit „Stopp“ beendet (Standard 60 min). */
+  /** Maximum duration of a recording, after which it ends as with "Stop" (default 60 min). */
   maxDurationMs?: number
 }
 
-// Pausen beenden eine Aufnahme nicht; das ist nur das Netz gegen eine vergessene Aufnahme
+// Pauses do not end a recording; this is only the safety net against a forgotten recording
 const MAX_SESSION_MS = 60 * 60_000
 
 interface Session {
   id: string
   child: ChildProcess
-  /** final oder error schon gemeldet. */
+  /** final or error already reported. */
   done: boolean
-  /** stop() wurde aufgerufen: ein Ende per Signal ist dann gewollt, kein Absturz. */
+  /** stop() was called: an end by signal is then intended, not a crash. */
   stopping: boolean
   exited: Promise<void>
 }
@@ -50,7 +50,7 @@ export class DictationController {
     return this.current?.id ?? null
   }
 
-  /** Startet eine neue Sitzung; eine laufende wird vorher hart beendet. */
+  /** Starts a new session; a running one is killed hard first. */
   start(): string {
     const c = this.opts.command()
     if (!c) throw new Error(t('The dictation helper is missing from this installation.'))
@@ -60,7 +60,7 @@ export class DictationController {
     let resolveExit!: () => void
     const session: Session = { id, child, done: false, stopping: false, exited: new Promise<void>((r) => (resolveExit = r)) }
     this.current = session
-    // Sicherheitsnetz: keine Aufnahme ohne Ende, auch wenn der Stopp nie ankommt
+    // Safety net: no recording without an end, even if the stop never arrives
     const cap = setTimeout(() => {
       if (this.current === session) void this.stop(id)
     }, this.opts.maxDurationMs ?? MAX_SESSION_MS)
@@ -73,7 +73,7 @@ export class DictationController {
       }
       this.opts.onEvent(id, e)
     }
-    // Ganzer Text der Sitzung: Neubeginn nach Pausen und neue Erkennungsaufgaben hängen an, nichts geht verloren
+    // Full text of the session: restarts after pauses and new recognition tasks are appended, nothing is lost
     const transcript = new DictationTranscript()
     const handle = (line: string): void => {
       const e = parseHelperLine(line)
@@ -90,7 +90,7 @@ export class DictationController {
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (d: string) => (stderr = (stderr + d).slice(-2000)))
     child.stdin?.on('error', () => {
-      /* Helfer schon weg */
+      /* helper already gone */
     })
     let ended = false
     const end = (code: number | null, signal: NodeJS.Signals | null, spawnError?: Error): void => {
@@ -100,7 +100,7 @@ export class DictationController {
       if (!session.done && spawnError)
         emit({ kind: 'error', code: 'crashed', message: dictationErrorText('crashed', t('The dictation helper could not be started: {error}', { error: spawnError.message })) })
       else if (!session.done && !session.stopping && (code !== 0 || signal)) {
-        // SIGABRT ohne Ausgabe: meist der Datenschutz-Abbruch von macOS (Begründung fehlt in der Info.plist der startenden App)
+        // SIGABRT without output: usually the macOS privacy abort (usage description missing in the Info.plist of the launching app)
         const why = signal === 'SIGABRT' || code === 134 ? ` ${t('macOS cancelled access – is {product} running as a packaged app?', { product: PRODUCT_NAME })}` : ''
         const tail = stderr.trim().split('\n').pop()
         emit({
@@ -108,7 +108,7 @@ export class DictationController {
           code: 'crashed',
           message: dictationErrorText('crashed', `${t('Dictation helper quit ({reason}).', { reason: signal ?? t('code {code}', { code: String(code) }) })}${why}${tail ? ` ${tail}` : ''}`)
         })
-      } else if (!session.done) emit({ kind: 'final', text: transcript.text() }) // hartes Ende: bisher Erkanntes bleibt
+      } else if (!session.done) emit({ kind: 'final', text: transcript.text() }) // hard end: what was recognized so far stays
       this.opts.onEvent(id, { kind: 'end' })
       if (this.current === session) this.current = null
       resolveExit()
@@ -118,7 +118,7 @@ export class DictationController {
     return id
   }
 
-  /** Beendet die Aufnahme sanft (stdin zu, dann SIGTERM, zuletzt SIGKILL) und wartet auf das Ende. */
+  /** Ends the recording gently (close stdin, then SIGTERM, finally SIGKILL) and waits for the end. */
   async stop(sessionId?: string): Promise<void> {
     const s = this.current
     if (!s || (sessionId && s.id !== sessionId)) return
@@ -135,7 +135,7 @@ export class DictationController {
     }
   }
 
-  /** Sofort beenden (App-Ende, neue Sitzung). */
+  /** End immediately (app quit, new session). */
   kill(): void {
     const s = this.current
     if (!s) return

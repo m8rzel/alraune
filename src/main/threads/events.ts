@@ -1,12 +1,12 @@
-// Hooks des Thread-Moduls für andere Teile des Hauptprozesses (z. B. macOS-Mitteilungen).
-// Ohne Electron-Abhängigkeit.
+// Hooks of the thread module for other parts of the main process (e.g. macOS notifications).
+// No Electron dependency.
 import type { Thread } from '@shared/types'
 
 export type ThreadAttentionKind = 'finished' | 'failed' | 'needs_you'
 export interface ThreadAttention {
   kind: ThreadAttentionKind
   thread: Thread
-  /** Kurztext für Mitteilung (Ergebnis, Frage, Fehler). */
+  /** Short text for the notification (result, question, error). */
   text: string
 }
 

@@ -20,8 +20,8 @@ const call = async (name: string, args: Record<string, unknown>) => {
   return (await def.handler(args as never, {})) as { content: Array<{ text: string }>; isError?: boolean }
 }
 
-describe('Koordinator-Werkzeug routing_rule_save', () => {
-  it('speichert Modell und Aufwand mit, und der Router wendet sie an', async () => {
+describe('Coordinator tool routing_rule_save', () => {
+  it('stores model and effort too, and the router applies them', async () => {
     const res = await call('routing_rule_save', { task_kind: 'code', harness: 'claude-code', model: 'haiku', effort: 'low', scope: 'project' })
     expect(res.isError).toBeFalsy()
     const rule = getRepo().listRules(projectId).find((r) => r.taskKind === 'code')!
@@ -32,15 +32,15 @@ describe('Koordinator-Werkzeug routing_rule_save', () => {
     expect(r).toMatchObject({ harness: 'claude-code', model: 'haiku' })
   })
 
-  it('lehnt einen Aufwand ab, den die Harness nicht kennt', async () => {
+  it('rejects an effort the harness does not know', async () => {
     const res = await call('routing_rule_save', { task_kind: 'code', harness: 'claude-code', effort: 'turbo', scope: 'project' })
     expect(res.isError).toBe(true)
     expect(getRepo().listRules(projectId)).toHaveLength(0)
   })
 })
 
-describe('Koordinator-Werkzeug thread_list', () => {
-  it('nennt Modell, Branch und Worktree-Pfad, damit der Koordinator die Arbeit eines Threads findet', async () => {
+describe('Coordinator tool thread_list', () => {
+  it('names model, branch and worktree path so the coordinator finds the work of a thread', async () => {
     const t = getRepo().createThread({ projectId, title: 'Zählkern', harness: 'claude-code', model: 'haiku' })
     getRepo().updateThread(t.id, { worktreePath: '/data/worktrees/p/t1', branch: 'leitstand/zahlkern-1' })
     const res = await call('thread_list', {})

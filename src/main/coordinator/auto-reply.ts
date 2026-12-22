@@ -1,19 +1,19 @@
-// Koordinator meldet sich von selbst: Ist ein Thread fertig, hat er eine Frage oder scheitert er, schreibt der
-// Koordinator eine kurze Zeile in den Projekt-Chat – ohne dass der Nutzer etwas schreiben muss (wie bei claude.ai).
+// The coordinator speaks up on its own: when a thread finishes, has a question or fails, the
+// coordinator writes a short line into the project chat – without the user having to write anything (as on claude.ai).
 //
-// Sparsam:
-// - Ereignisse werden gebündelt (Fenster ab dem ersten Ereignis, Standard 25 s); je Thread zählt nur das letzte.
-// - Nur für Läufe, die der Koordinator angestoßen hat (thread_start/thread_message/thread_resume). Was der Nutzer selbst
-//   im Thread gestartet oder geschrieben hat, verfolgt er dort – dafür bleibt es bei der Fertig-Meldung (Herkunft:
+// Sparing:
+// - Events are batched (window from the first event, default 25 s); per thread only the last one counts.
+// - Only for runs the coordinator started (thread_start/thread_message/thread_resume). What the user started or wrote
+//   in the thread themselves, they follow there – for that it stays with the done notice (origin:
 //   threads/manager threadRunOrigin).
-// - Kein Zug, solange der Nutzer gerade einen Koordinator-Zug laufen hat – danach neu versuchen. Nimmt ein Zug des
-//   Nutzers den Hinweis „Thread … ist beendet“ mit (takeCoordinatorNotes), entfällt die eigene Rückmeldung zu genau
-//   diesem Thread; Fragen per decision_request legen keinen Hinweis ab und bleiben stehen.
-// - Obergrenze je Stunde und Projekt; darüber bleibt es bei der Fertig-Meldung.
-// - Abschaltbar je Projekt (Projekteinstellungen → Mitteilungen → „Koordinator meldet sich“).
-// - Kurzer Kontext (nur die gebündelten Ereignisse und ein knapper Projektstand), eigene Wegwerf-Sitzung, kleines Modell.
-// Schleifenschutz: Der Zug läuft OHNE Leitstand-Werkzeuge (kein thread_start/thread_message) – seine Antwort kann
-// keinen Thread anstoßen und damit kein neues Ereignis auslösen. Fällt der Zug aus (Limit, offline), bleibt es still.
+// - No turn while the user has a coordinator turn running – try again afterwards. If a turn of the
+//   user takes the note "Thread … ist beendet" along (takeCoordinatorNotes), the own reply about exactly
+//   this thread is dropped; questions via decision_request leave no note and remain.
+// - Cap per hour and project; above it, it stays with the done notice.
+// - Can be switched off per project (project settings → Notifications → "Koordinator meldet sich").
+// - Short context (only the batched events and a brief project status), own throwaway session, small model.
+// Loop protection: the turn runs WITHOUT Leitstand tools (no thread_start/thread_message) – its answer cannot
+// start a thread and thus cannot trigger a new event. If the turn fails (limit, offline), it stays silent.
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Decision, HarnessId } from '@shared/types'
@@ -43,18 +43,18 @@ export interface AutoEvent {
   kind: AutoEventKind
   threadId: string
   title: string
-  /** Ergebnis, Frage oder Fehlergrund (Kurzfassung). */
+  /** Result, question or failure reason (summary). */
   text: string
-  /** Frage per decision_request: gilt nur, solange die Entscheidung offen ist. */
+  /** Question via decision_request: only valid while the decision is open. */
   decisionId?: string
-  /** Wer den Lauf angestoßen hat; 'user' = keine eigene Rückmeldung. */
+  /** Who started the run; 'user' = no own reply. */
   origin?: 'user' | 'coordinator'
 }
 
 export interface AutoReplyOptions {
-  /** Sammelfenster ab dem ersten Ereignis. */
+  /** Collection window from the first event. */
   windowMs: number
-  /** Höchstens so viele eigene Züge je Stunde und Projekt. */
+  /** At most this many own turns per hour and project. */
   maxPerHour: number
 }
 
@@ -65,13 +65,13 @@ export interface AutoReplyDeps {
   now: () => number
   setTimer: (fn: () => void, ms: number) => unknown
   clearTimer: (handle: unknown) => void
-  /** Abschalter in den Projekteinstellungen. */
+  /** Off switch in the project settings. */
   enabled: (projectId: string) => boolean
-  /** Läuft gerade ein Koordinator-Zug des Nutzers? */
+  /** Is a coordinator turn of the user currently running? */
   busy: (projectId: string) => boolean
-  /** Ist das Ereignis beim Auslösen noch der Rede wert (Frage noch offen, Thread noch da)? */
+  /** Is the event still worth mentioning when firing (question still open, thread still there)? */
   relevant: (projectId: string, e: AutoEvent) => boolean
-  /** Der eigentliche Zug; true = Antwort steht im Chat. */
+  /** The actual turn; true = answer is in the chat. */
   run: (projectId: string, events: AutoEvent[]) => Promise<boolean>
 }
 
@@ -79,11 +79,11 @@ interface ProjectState {
   pending: Map<string, AutoEvent>
   timer: unknown
   running: boolean
-  /** Startzeiten der eigenen Züge (für die Obergrenze je Stunde). */
+  /** Start times of own turns (for the per-hour cap). */
   starts: number[]
 }
 
-/** Bündelung, Drosselung und Abschalter – ohne Electron und ohne Harness, mit austauschbarer Uhr testbar. */
+/** Batching, throttling and off switch – without Electron and without a harness, testable with a swappable clock. */
 export class AutoReplyScheduler {
   private states = new Map<string, ProjectState>()
   constructor(
@@ -110,20 +110,20 @@ export class AutoReplyScheduler {
 
   push(projectId: string, e: AutoEvent): void {
     if (projectId === INBOX_PROJECT_ID) return
-    // Vom Nutzer direkt im Thread angestoßen: er sieht das Ergebnis dort, der Koordinator schweigt
+    // Started by the user directly in the thread: they see the result there, the coordinator stays silent
     if (e.origin === 'user') return
     if (!this.deps.enabled(projectId)) return
     const s = this.state(projectId)
-    // Je Thread zählt das letzte Ereignis (Frage, dann fertig → nur „fertig“)
+    // Per thread the last event counts (question, then done → only "done")
     s.pending.delete(e.threadId)
     s.pending.set(e.threadId, e)
     this.arm(projectId, s)
   }
 
   /**
-   * Ein Zug des Nutzers hat die Fertig-Hinweise dieser Threads mitgenommen: für sie keine eigene Rückmeldung mehr.
-   * Nur Ereignisse aus thread.finished (ohne decisionId) – eine offene Frage per decision_request hat keinen Hinweis
-   * abgelegt und bleibt stehen. Leere Liste: nichts verwerfen.
+   * A user turn took along the done notes of these threads: no own reply for them anymore.
+   * Only events from thread.finished (without decisionId) – an open question via decision_request left no note
+   * and remains. Empty list: discard nothing.
    */
   cancel(projectId: string, threadIds: string[]): void {
     const s = this.states.get(projectId)
@@ -146,7 +146,7 @@ export class AutoReplyScheduler {
     return (this.states.get(projectId)?.timer ?? null) !== null
   }
 
-  /** Fenster abgelaufen: Zug starten (oder verschieben/verwerfen). Gibt zurück, ob ein Zug lief. */
+  /** Window expired: start a turn (or postpone/discard). Returns whether a turn ran. */
   async fire(projectId: string): Promise<boolean> {
     const s = this.state(projectId)
     if (s.timer !== null) {
@@ -158,7 +158,7 @@ export class AutoReplyScheduler {
       s.pending.clear()
       return false
     }
-    // Der Nutzer spricht gerade mit dem Koordinator: nicht dazwischenreden, nach dem Fenster neu versuchen
+    // The user is currently talking to the coordinator: don't interrupt, try again after the window
     if (this.deps.busy(projectId)) {
       this.arm(projectId, s)
       return false
@@ -168,7 +168,7 @@ export class AutoReplyScheduler {
     if (!events.length) return false
     const now = this.deps.now()
     s.starts = s.starts.filter((t) => now - t < HOUR)
-    if (s.starts.length >= this.opts.maxPerHour) return false // Obergrenze: es bleibt bei der Fertig-Meldung
+    if (s.starts.length >= this.opts.maxPerHour) return false // Cap reached: it stays with the done notice
     s.starts.push(now)
     s.running = true
     try {
@@ -178,24 +178,24 @@ export class AutoReplyScheduler {
       return false
     } finally {
       s.running = false
-      // Was während des Zugs dazukam, bekommt ein eigenes Fenster
+      // Whatever arrived during the turn gets its own window
       if (s.pending.size) this.arm(projectId, s)
     }
   }
 }
 
 // ---------------------------------------------------------------------------------------------
-// Modell: günstig nach Routing-Regel, sonst das kleinste bekannte Modell der Koordinator-Harness
+// Model: cheap per routing rule, otherwise the smallest known model of the coordinator harness
 
-/** Modellnamen, die auf ein kleines/günstiges Modell hindeuten (aus der Modell-Liste der Harness-Erkennung). */
+/** Model names that hint at a small/cheap model (from the model list of harness detection). */
 const SMALL_MODEL_RE = /(^|[-/_.:])(haiku|flash|mini|nano|lite|small)(\b|[-_.])/i
-/** Erstes kleines Modell aus der Liste der Harness-Erkennung (Wortteil, nicht Teilwort: „gemini“ ist kein „mini“). */
+/** First small model from the harness detection list (word part, not substring: "gemini" is not "mini"). */
 export function pickSmallModel(models: readonly string[]): string | undefined {
   return models.find((m) => SMALL_MODEL_RE.test(m))
 }
-/** Fester Rückfall, wenn die Erkennung keine Modelle liefert (Alias, den die CLI selbst auflöst). */
+/** Fixed fallback when detection yields no models (alias the CLI resolves itself). */
 const SMALL_MODEL_FALLBACK: Partial<Record<HarnessId, string>> = { 'claude-code': 'haiku', gemini: 'gemini-2.5-flash' }
-/** Eine Routing-Regel „Kurze Rückmeldung“ (Name oder Stichwort) legt Modell und Aufwand ausdrücklich fest. */
+/** A routing rule "Kurze Rückmeldung" (name or keyword) explicitly sets model and effort. */
 const AUTO_RULE_RE = /rückmeldung|kurzmeldung|auto[- ]?repl|short (reply|update)|status update/i
 
 export function autoReplyModel(projectId: string, harness: HarnessId): { model: string | null; effort: string | null; source: 'rule' | 'detected' | 'fallback' | 'default' } {
@@ -203,7 +203,7 @@ export function autoReplyModel(projectId: string, harness: HarnessId): { model: 
   const rule = getRepo()
     .listRules(projectId)
     .find((r) => isRuleUsable(r) && r.harness === harness && AUTO_RULE_RE.test([r.label ?? '', ...(r.match.keywords ?? [])].join(' ')))
-  // Claude Code mit Haiku: kein --effort (ob Haiku den Aufwand annimmt, ist ungeprüft); eine Regel mit Aufwand gilt trotzdem
+  // Claude Code with Haiku: no --effort (whether Haiku accepts effort is unverified); a rule with effort still applies
   const implicitEffort = (model: string | null) => (harness === 'claude-code' && model && /haiku/i.test(model) ? null : lowest)
   if (rule && (rule.model || rule.effort)) return { model: rule.model, effort: rule.effort ?? implicitEffort(rule.model), source: 'rule' }
   const detected = pickSmallModel(cachedHarness(harness)?.models ?? [])
@@ -214,7 +214,7 @@ export function autoReplyModel(projectId: string, harness: HarnessId): { model: 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Der Zug
+// The turn
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
@@ -229,7 +229,7 @@ export function autoReplyRole(): string {
 - No headings, no lists for a single event, no questions to yourself, no tools. Do not make up anything that is not in the events.`
 }
 
-/** Prompt des Zugs: nur die gebündelten Ereignisse und ein knapper Projektstand (keine Historie). */
+/** Prompt of the turn: only the batched events and a brief project status (no history). */
 export function buildAutoReplyPrompt(projectId: string, events: AutoEvent[]): string {
   const repo = getRepo()
   const project = repo.getProject(projectId)
@@ -243,7 +243,7 @@ export function buildAutoReplyPrompt(projectId: string, events: AutoEvent[]): st
   return `<events>\n${lines.join('\n')}\n</events>\n\n<project_state>\n${state}\n</project_state>\n\nNow write the short update for the project chat.`
 }
 
-/** Lauf-Eingabe: eigene Wegwerf-Sitzung, nur lesend, ohne Leitstand-Werkzeuge und ohne Connectors (Schleifenschutz). */
+/** Run input: own throwaway session, read-only, without Leitstand tools and without connectors (loop protection). */
 export function autoReplyRunInput(projectId: string, cwd: string, harness: HarnessId, prompt: string): HarnessRunInput {
   const m = autoReplyModel(projectId, harness)
   return {
@@ -264,7 +264,7 @@ export function autoReplyRunInput(projectId: string, cwd: string, harness: Harne
 
 const RUN_TIMEOUT_MS = 120_000
 
-/** Führt den Zug aus und schreibt die Antwort in den Projekt-Chat. Ausfälle bleiben still (nur Protokoll). */
+/** Runs the turn and writes the answer into the project chat. Failures stay silent (log only). */
 export async function runAutoReply(projectId: string, events: AutoEvent[]): Promise<boolean> {
   const repo = getRepo()
   const project = repo.getProject(projectId)
@@ -306,7 +306,7 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
     console.warn(`[koordinator] Auto reply failed (${HARNESS_LABELS[harness]}); keeping the done notice.`)
     return false
   }
-  // Ein Thread, der inzwischen verschwunden ist, bekommt keinen Verweis
+  // A thread that has disappeared meanwhile gets no reference
   const threads = events.map((e) => repo.getThread(e.threadId)).filter((t): t is NonNullable<typeof t> => !!t && t.projectId === projectId)
   postMessage({
     projectId,
@@ -319,14 +319,14 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
 }
 
 // ---------------------------------------------------------------------------------------------
-// Verdrahtung
+// Wiring
 
 function relevantNow(projectId: string, e: AutoEvent): boolean {
   const repo = getRepo()
   const t = repo.getThread(e.threadId)
   if (!t || t.projectId !== projectId) return false
   if (e.kind !== 'question') return true
-  // Fragen nur, solange sie offen sind (der Nutzer hat vielleicht schon geantwortet)
+  // Questions only while they are open (the user may already have answered)
   if (e.decisionId) return repo.getDecision(e.decisionId)?.status === 'open'
   return t.status === 'needs_you'
 }
@@ -350,7 +350,7 @@ function realDeps(): AutoReplyDeps {
 let scheduler: AutoReplyScheduler | null = null
 const offs: Array<() => void> = []
 
-/** Ereignis aus thread.finished in die Bündelung (gestoppte Threads sind keine Meldung wert: das war Absicht). */
+/** Event from thread.finished into the batch (stopped threads aren't worth a notice: that was intentional). */
 export function autoEventFromFinished(e: ThreadFinishedEvent): AutoEvent | null {
   const kind: AutoEventKind | null = e.status === 'review' || e.status === 'done' ? 'finished' : e.status === 'failed' ? 'failed' : e.status === 'needs_you' ? 'question' : null
   if (!kind) return null
@@ -358,19 +358,19 @@ export function autoEventFromFinished(e: ThreadFinishedEvent): AutoEvent | null 
   return { kind, threadId: e.threadId, title: t?.title ?? 'Thread', text: e.summary ?? '', origin: e.origin ?? threadRunOrigin(e.threadId) }
 }
 
-/** Ereignis aus einer neuen Entscheidung eines Threads (decision_request); Rechte-Anfragen zählen nicht. */
+/** Event from a new decision of a thread (decision_request); permission requests don't count. */
 export function autoEventFromDecision(d: Decision): AutoEvent | null {
   if (!d.threadId || d.kind !== 'choice') return null
   const t = getRepo().getThread(d.threadId)
   return { kind: 'question', threadId: d.threadId, title: t?.title ?? 'Thread', text: d.question, decisionId: d.id, origin: threadRunOrigin(d.threadId) }
 }
 
-/** Threads, deren Fertig-Hinweis ein Zug des Nutzers mitgenommen hat. */
+/** Threads whose done note a user turn took along. */
 export function finishedThreadsOf(taken: CoordinatorNote[]): string[] {
   return [...new Set(taken.filter((n) => n.finished && n.threadId).map((n) => n.threadId!))]
 }
 
-/** Einmalig beim Start (registerCoordinatorIpc); Tests können eigene Optionen und Abhängigkeiten setzen. */
+/** Once at startup (registerCoordinatorIpc); tests can set their own options and dependencies. */
 export function initAutoReply(opts: Partial<AutoReplyOptions> = {}, deps: Partial<AutoReplyDeps> = {}): AutoReplyScheduler {
   stopAutoReply()
   const s = new AutoReplyScheduler({ ...realDeps(), ...deps }, { ...AUTO_REPLY_DEFAULTS, ...opts })

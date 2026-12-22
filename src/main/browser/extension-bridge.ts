@@ -1,11 +1,11 @@
-// Verbindung zur optionalen Alraune-Chrome-Erweiterung (extensions/chrome). Ohne Electron, testbar; verdrahtet in ipc.ts.
+// Connection to the optional Alraune Chrome extension (extensions/chrome). Without Electron, testable; wired up in ipc.ts.
 //
-// Alraune lauscht auf einem Unix-Socket im App-Datenordner (Ordner 0700, Socket 0600), unter Windows auf einer benannten
-// Pipe – kein TCP-Port. Wer sich
-// verbindet, muss als erste Zeile hello mit dem Kopplungs-Token schicken (extension-bridge.json, 0600); sonst wird
-// die Verbindung nach kurzer Zeit getrennt. Das Token kennt nur das Host-Programm, das Chrome ausschließlich für die
-// Erweiterung mit ALRAUNE_EXTENSION_ID startet (allowed_origins). Die Erweiterung darf nur: Sitzungen lesen, einen Lauf
-// stoppen, ein Fenster nach vorn holen, dem Thread eine Nachricht schicken – wie der Nutzer in Alraune selbst.
+// Alraune listens on a Unix socket in the app data folder (folder 0700, socket 0600), on Windows on a named
+// pipe – no TCP port. Whoever
+// connects must send hello with the pairing token as the first line (extension-bridge.json, 0600); otherwise
+// the connection is dropped after a short time. Only the host program knows the token, and Chrome starts it exclusively for the
+// extension with ALRAUNE_EXTENSION_ID (allowed_origins). The extension may only: read sessions, stop a run,
+// bring a window to the front, send the thread a message – like the user in Alraune itself.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
@@ -28,7 +28,7 @@ import { regAddArgs, type HostPlatform } from './native-host-targets'
 import { t } from '@shared/i18n'
 
 export const BRIDGE_CONFIG_FILE = 'extension-bridge.json'
-/** In der Kopie der Erweiterung: aus welchem Datenordner sie stammt */
+/** In the extension's copy: which data folder it comes from */
 export const EXTENSION_LOCATION_FILE = 'alraune-location.json'
 const HELLO_TIMEOUT_MS = 5_000
 
@@ -37,13 +37,13 @@ export interface BridgeConfig {
   token: string
 }
 
-/** Windows: benannte Pipe statt Unix-Socket (\\.\pipe\…) – liegt nicht im Dateisystem, Ordner-Prüfungen entfallen. */
+/** Windows: named pipe instead of a Unix socket (\\.\pipe\…) – not in the file system, folder checks are skipped. */
 export const PIPE_PREFIX = '\\\\.\\pipe\\'
 export const isPipePath = (p: string) => p.startsWith(PIPE_PREFIX)
 
 /**
- * Socket-Pfad: im Datenordner, außer der Pfad wird für Unix-Sockets zu lang (macOS: 104 Byte). Windows: benannte Pipe
- * je Datenordner.
+ * Socket path: in the data folder, unless the path gets too long for Unix sockets (macOS: 104 bytes). Windows: named pipe
+ * per data folder.
  */
 export function bridgeSocketPath(dataDir: string, platform: NodeJS.Platform = process.platform): string {
   if (platform === 'win32') return `${PIPE_PREFIX}alraune-${createHash('sha256').update(dataDir.toLowerCase()).digest('hex').slice(0, 16)}`
@@ -53,7 +53,7 @@ export function bridgeSocketPath(dataDir: string, platform: NodeJS.Platform = pr
   return join(tmpdir(), `alraune-${h}`, 'bridge.sock')
 }
 
-/** Liest die Kopplung oder legt sie an (Token zufällig, Datei nur für den Nutzer lesbar). */
+/** Reads the pairing or creates it (random token, file readable only by the user). */
 export function ensureBridgeConfig(dataDir: string): BridgeConfig {
   const file = join(dataDir, BRIDGE_CONFIG_FILE)
   try {
@@ -86,7 +86,7 @@ function writeConfig(file: string, c: BridgeConfig): void {
   chmodSync(file, 0o600)
 }
 
-/** Nachweis ohne Token im Klartext (siehe alraune-bridge-host.cjs): HMAC(token, '<rolle>|<nonce>') */
+/** Proof without the token in plain text (see alraune-bridge-host.cjs): HMAC(token, '<role>|<nonce>') */
 export function bridgeProof(token: string, role: 'app' | 'host', nonce: string): string {
   return createHmac('sha256', token).update(`${role}|${nonce}`).digest('hex')
 }
@@ -98,7 +98,7 @@ function tokenMatches(expected: string, got: unknown): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-/** Der Socket-Ordner muss uns gehören und darf kein Symlink sein (sonst könnte ein anderer Nutzer ihn vorbereitet haben). */
+/** The socket folder must belong to us and must not be a symlink (otherwise another user could have prepared it). */
 export function assertOwnPrivateDir(dir: string): void {
   const st = lstatSync(dir)
   if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(t('Socket folder isn’t a folder of its own'))
@@ -113,11 +113,11 @@ export interface BridgeHandlers {
 }
 
 export interface BridgeServer {
-  /** Neue Sitzungsliste an alle verbundenen Erweiterungen schicken. */
+  /** Send the new session list to all connected extensions. */
   broadcast(): void
   clients(): number
   extensionVersion(): string | null
-  /** Datenordner, aus dem die verbundene Erweiterung geladen ist (null = ältere Erweiterung, unbekannt) */
+  /** Data folder the connected extension is loaded from (null = older extension, unknown) */
   extensionLocation(): string | null
   lastSeenAt(): string | null
   close(): Promise<void>
@@ -130,7 +130,7 @@ export interface BridgeServerOptions {
   appVersion: string
 }
 
-/** Startet den Socket-Server. Ein alter Socket (abgestürzte App) wird ersetzt. */
+/** Starts the socket server. An old socket (crashed app) is replaced. */
 export async function startBridgeServer(opts: BridgeServerOptions): Promise<BridgeServer> {
   const { config, handlers } = opts
   const pipe = isPipePath(config.socket)
@@ -149,10 +149,10 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
     const line = JSON.stringify(msg)
     if (line.length <= BRIDGE_MAX_MESSAGE) s.write(line + '\n')
   }
-  /** Protokoll je Verbindung (aus hello) */
+  /** Protocol per connection (from hello) */
   const protocols = new Map<Socket, number>()
   const sessionsMsg = (protocol: number): BridgeToExtension => {
-    // Vorschaubilder kürzen, bis die Nachricht in das Native-Messaging-Limit passt
+    // Trim preview images until the message fits into the native messaging limit
     let sessions = sessionsForProtocol(handlers.list(), protocol)
     let msg: BridgeToExtension = { type: 'sessions', sessions }
     while (JSON.stringify(msg).length > BRIDGE_MAX_MESSAGE && sessions.some((s) => s.thumbnails.length)) {
@@ -162,9 +162,9 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
     return msg
   }
 
-  /** Nonce, die Alraune dem Host je Verbindung geschickt hat (auth) */
+  /** Nonce Alraune sent to the host per connection (auth) */
   const appNonces = new Map<Socket, string>()
-  /** Datenordner, aus dem die verbundene Erweiterung stammt (hello.location) */
+  /** Data folder the connected extension comes from (hello.location) */
   let location: string | null = null
 
   const handle = async (s: Socket, m: BridgeFromExtension) => {
@@ -206,7 +206,7 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
         }
         const m = parseFromExtension(raw)
         if (!authed.has(s)) {
-          // Neuer Host: erst auth (beide weisen sich per HMAC aus), dann hello mit proof. Ältere Hosts: hello mit Token.
+          // New host: first auth (both identify themselves via HMAC), then hello with proof. Older hosts: hello with token.
           if (m?.type === 'auth' && !appNonces.has(s)) {
             const nonce = randomBytes(32).toString('hex')
             appNonces.set(s, nonce)
@@ -271,14 +271,14 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
   }
 }
 
-// ---------- Handler (Logik ohne Electron, verdrahtet in ipc.ts) ----------
+// ---------- Handlers (logic without Electron, wired up in ipc.ts) ----------
 
 export interface BridgeDeps {
   listLive: () => LiveBrowserSession[]
   getThread: (id: string) => { status: string; title: string } | null
   stopThread: (threadId: string) => Promise<void>
   sendToThread: (threadId: string, text: string) => Promise<unknown>
-  /** Browser-Fenster des Schlüssels schließen (falls offen). */
+  /** Close the key's browser window (if open). */
   closeWindow: (key: string) => void
   focusWindow: (key: string) => boolean
 }
@@ -291,7 +291,7 @@ export function createBridgeHandlers(d: BridgeDeps): BridgeHandlers {
         const t = s.threadId ? d.getThread(s.threadId) : null
         return t ? { ...s, running: t.status === 'running', threadTitle: t.title || s.threadTitle } : s
       }),
-    // Wie der Stopp-Knopf im Thread, dazu das Browser-Fenster schließen. Scheitert das Stoppen, erfährt es die Erweiterung.
+    // Like the stop button in the thread, plus closing the browser window. If stopping fails, the extension learns about it.
     stop: async (key) => {
       const threadId = liveFor(key)?.threadId ?? null
       let error: unknown = null
@@ -300,7 +300,7 @@ export function createBridgeHandlers(d: BridgeDeps): BridgeHandlers {
       if (error) throw error
     },
     focus: (key) => d.focusWindow(key),
-    // Nur an Threads, die gerade den Browser nutzen – die Erweiterung ist kein allgemeiner Weg in jeden Thread
+    // Only to threads currently using the browser – the extension is not a general way into every thread
     message: async (threadId, text) => {
       if (!d.listLive().some((s) => s.threadId === threadId)) throw new Error(t('No browser run for this thread'))
       await d.sendToThread(threadId, text)
@@ -308,9 +308,9 @@ export function createBridgeHandlers(d: BridgeDeps): BridgeHandlers {
   }
 }
 
-// ---------- Einrichten des Host-Programms ----------
+// ---------- Setting up the host program ----------
 
-/** Host-Manifest: nur die Alraune-Erweiterung (entpackt und, falls veröffentlicht, aus dem Store) darf den Host starten. */
+/** Host manifest: only the Alraune extension (unpacked and, if published, from the store) may start the host. */
 export function nativeHostManifest(launcherPath: string, storeExtensionId?: string | null): Record<string, unknown> {
   return {
     name: NATIVE_HOST_NAME,
@@ -324,14 +324,14 @@ export function nativeHostManifest(launcherPath: string, storeExtensionId?: stri
 const manifestJson = (launcher: string, storeExtensionId?: string | null) => JSON.stringify(nativeHostManifest(launcher, storeExtensionId), null, 2)
 
 const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
-/** cmd.exe: in Anführungszeichen ist nur % besonders (Anführungszeichen selbst kann ein Windows-Pfad nicht enthalten). */
+/** cmd.exe: inside quotes only % is special (a Windows path cannot contain quotes itself). */
 const batQuote = (s: string) => `"${s.replace(/%/g, '%%')}"`
 
 /**
- * Start-Skript: führt das Host-Programm mit Alraunes eigener Laufzeit aus (ELECTRON_RUN_AS_NODE).
- * Windows (.bat): cmd.exe liest Batch-Dateien in der OEM-Codepage. Host-Skript und Kopplung werden deshalb über %~dp0
- * (Ordner der .bat, vom System in Unicode geliefert) angesprochen, für den Programmpfad schaltet chcp 65001 auf UTF-8.
- * hostScript muss dort neben der .bat liegen, configFile eine Ebene darüber (so legt writeHostProgram sie an).
+ * Start script: runs the host program with Alraune's own runtime (ELECTRON_RUN_AS_NODE).
+ * Windows (.bat): cmd.exe reads batch files in the OEM code page. Host script and pairing are therefore addressed via %~dp0
+ * (folder of the .bat, delivered by the system in Unicode); for the program path chcp 65001 switches to UTF-8.
+ * hostScript must sit next to the .bat there, configFile one level above (that's how writeHostProgram creates them).
  */
 export function launcherScript(execPath: string, hostScript: string, configFile: string, platform: NodeJS.Platform = process.platform): string {
   if (platform === 'win32') {
@@ -355,20 +355,20 @@ export function launcherScript(execPath: string, hostScript: string, configFile:
   ].join('\n')
 }
 
-/** Pfad des Start-Skripts im Datenordner (Windows: .bat). */
+/** Path of the start script in the data folder (Windows: .bat). */
 export function launcherPath(dataDir: string, platform: NodeJS.Platform = process.platform): string {
   return join(dataDir, 'native-host', platform === 'win32' ? 'alraune-bridge-host.bat' : 'alraune-bridge-host')
 }
 
-/** Windows: Manifest-Datei im Datenordner, auf die die Registry-Schlüssel zeigen. */
+/** Windows: manifest file in the data folder that the registry keys point to. */
 export function windowsManifestPath(dataDir: string): string {
   return join(dataDir, 'native-host', `${NATIVE_HOST_NAME}.json`)
 }
 
 /**
- * Windows: welche Registry-Schlüssel Alraune auf welches Manifest gesetzt hat. Gelesen wird die Registry nie (reg query
- * liefert Text in der OEM-Codepage, Umlaute kämen kaputt an; und der Status wird alle paar Sekunden abgefragt).
- * Zieht mit dem Datenordner um, daher weiß das Auffrischen nach dem Umzug, welche Schlüssel umzubiegen sind.
+ * Windows: which registry keys Alraune pointed at which manifest. The registry is never read (reg query
+ * returns text in the OEM code page, umlauts would arrive broken; and the status is polled every few seconds).
+ * Moves along with the data folder, so after the move the refresh knows which keys to repoint.
  */
 export const REGISTRY_RECORD_FILE = 'registry.json'
 interface RegistryRecord {
@@ -385,25 +385,25 @@ function readRegistryRecord(dataDir: string): RegistryRecord | null {
   }
 }
 
-/** reg.exe ausführen (Windows); in Tests ersetzbar. Wirft bei Fehler. Argumente gehen als UTF-16 an den Prozess. */
+/** Run reg.exe (Windows); replaceable in tests. Throws on error. Arguments go to the process as UTF-16. */
 export type RegRunner = (args: string[]) => void
 const defaultReg: RegRunner = (args) => void execFileSync('reg', args, { stdio: 'ignore', windowsHide: true, timeout: 10_000 })
 
 export interface InstallOptions {
   dataDir: string
-  /** Programm, das das Host-Skript ausführt (Alraune selbst bzw. Electron/Node). */
+  /** Program that runs the host script (Alraune itself or Electron/Node). */
   execPath: string
-  /** extensions/native-host/alraune-bridge-host.cjs der App */
+  /** extensions/native-host/alraune-bridge-host.cjs of the app */
   hostSource: string
-  /** extensions/chrome der App */
+  /** extensions/chrome of the app */
   extensionSource: string
-  /** macOS/Linux: NativeMessagingHosts-Ordner, in die das Host-Manifest geschrieben wird. */
+  /** macOS/Linux: NativeMessagingHosts folders the host manifest is written to. */
   hostDirs: string[]
-  /** Windows: Registry-Schlüssel (HKCU\…\NativeMessagingHosts\work.alraune.bridge), die auf das Manifest zeigen. */
+  /** Windows: registry keys (HKCU\…\NativeMessagingHosts\work.alraune.bridge) that point to the manifest. */
   registryKeys?: string[]
   /** Standard: process.platform */
   platform?: HostPlatform
-  /** Store-ID zusätzlich zur entpackten Erweiterung (allowed_origins) */
+  /** Store ID in addition to the unpacked extension (allowed_origins) */
   storeExtensionId?: string | null
   reg?: RegRunner
 }
@@ -415,18 +415,18 @@ export interface InstallResult {
 
 const platformOf = (o: Pick<InstallOptions, 'platform'>): HostPlatform => o.platform ?? (process.platform as HostPlatform)
 
-/** Erweiterung in den Datenordner kopieren (stabiler Pfad zum Laden in Chrome, auch nach App-Updates). */
+/** Copy the extension into the data folder (stable path for loading in Chrome, also after app updates). */
 export function copyExtension(dataDir: string, extensionSource: string): string {
   const target = join(dataDir, 'chrome-extension')
   if (!existsSync(join(extensionSource, 'manifest.json'))) throw new Error(t('Extension missing from the app package'))
   rmSync(target, { recursive: true, force: true })
   cpSync(extensionSource, target, { recursive: true })
-  // Herkunft der Kopie: die Erweiterung meldet sie im hello, so erkennt Alraune eine Kopie aus einem alten Datenordner
+  // Origin of the copy: the extension reports it in hello, so Alraune detects a copy from an old data folder
   writeFileSync(join(target, EXTENSION_LOCATION_FILE), JSON.stringify({ dataDir }))
   return target
 }
 
-/** Host-Programm und Start-Skript (neu) schreiben – beim Einrichten und bei jedem App-Start (Update, App verschoben). */
+/** (Re)write the host program and start script – on setup and on every app start (update, app moved). */
 export function writeHostProgram(o: Pick<InstallOptions, 'dataDir' | 'execPath' | 'hostSource' | 'platform'>): string {
   const platform = platformOf(o)
   const hostDir = join(o.dataDir, 'native-host')
@@ -439,7 +439,7 @@ export function writeHostProgram(o: Pick<InstallOptions, 'dataDir' | 'execPath' 
   return launcher
 }
 
-/** Windows: Manifest-Datei schreiben (falls geändert). Gibt zurück, ob geschrieben wurde. */
+/** Windows: write the manifest file (if changed). Returns whether it was written. */
 function writeWindowsManifest(o: InstallOptions, launcher: string): boolean {
   const file = windowsManifestPath(o.dataDir)
   const want = manifestJson(launcher, o.storeExtensionId)
@@ -461,14 +461,14 @@ function setRegistryKeys(o: InstallOptions, keys: string[], strict: boolean): st
       failed ??= err
     }
   }
-  // Auch bei Fehlern merken, was gesetzt wurde – sonst biegt das Auffrischen diese Schlüssel nach einem Umzug nicht um
+  // Remember what was set even on errors – otherwise the refresh won't repoint these keys after a move
   const record: RegistryRecord = { manifest: file, keys: done }
   writeFileSync(join(o.dataDir, 'native-host', REGISTRY_RECORD_FILE), JSON.stringify(record, null, 2))
   if (strict && failed) throw failed
   return done
 }
 
-/** Legt Kopplung, Host-Programm, Start-Skript und Host-Manifeste an. Nur auf Klick des Nutzers. */
+/** Creates pairing, host program, start script and host manifests. Only on the user's click. */
 export function installNativeHost(o: InstallOptions): InstallResult {
   ensureBridgeConfig(o.dataDir)
   const launcher = writeHostProgram(o)
@@ -489,11 +489,11 @@ export function installNativeHost(o: InstallOptions): InstallResult {
 }
 
 /**
- * Bei jedem App-Start, wenn die Verbindung einmal eingerichtet wurde: Kopplung (Socket-Pfad), Host-Programm, Start-Skript
- * und Host-Manifeste auf den aktuellen Stand bringen – App verschoben oder umbenannt, Update, neuer Datenordner (Umzug).
- * Manifeste werden nur dort neu geschrieben, wo schon eines von uns liegt oder der Browser-Ordner existiert. Windows: nur
- * die Schlüssel, die Alraune laut REGISTRY_RECORD_FILE gesetzt hat, und nur wenn sie auf ein anderes Manifest zeigten.
- * Still, ohne Rückfrage. Gibt zurück, was geschrieben wurde; null = nicht eingerichtet, nichts getan.
+ * On every app start, once the connection has been set up: bring pairing (socket path), host program, start script
+ * and host manifests up to date – app moved or renamed, update, new data folder (move).
+ * Manifests are only rewritten where one of ours already exists or the browser folder exists. Windows: only
+ * the keys Alraune set according to REGISTRY_RECORD_FILE, and only if they pointed to a different manifest.
+ * Silent, without asking. Returns what was written; null = not set up, nothing done.
  */
 export function refreshNativeHost(o: InstallOptions): string[] | null {
   if (!readBridgeConfig(o.dataDir)) return null
@@ -517,15 +517,15 @@ export function refreshNativeHost(o: InstallOptions): string[] | null {
       writeFileSync(file, want)
       written.push(file)
     } catch {
-      /* Ordner nicht beschreibbar: beim Klick auf „Verbindung einrichten“ kommt die Meldung */
+      /* Folder not writable: the message comes when clicking "Set up connection" */
     }
   }
   return written
 }
 
 /**
- * Ist eingerichtet: Kopplung da und mindestens ein Host-Manifest zeigt auf unser Start-Skript. Windows: das Manifest im
- * Datenordner zeigt darauf und laut REGISTRY_RECORD_FILE zeigt mindestens ein Schlüssel auf dieses Manifest.
+ * Is set up: pairing present and at least one host manifest points to our start script. Windows: the manifest in the
+ * data folder points to it and according to REGISTRY_RECORD_FILE at least one key points to this manifest.
  */
 export function hostInstalled(dataDir: string, hostDirs: string[], o: Pick<InstallOptions, 'platform'> = {}): boolean {
   if (!readBridgeConfig(dataDir)) return false

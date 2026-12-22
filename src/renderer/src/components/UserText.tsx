@@ -1,4 +1,4 @@
-// Text einer eigenen Nachricht: roh, nur Antworten auf markierte Stellen zeigen ihr Zitat abgesetzt statt mit „>“.
+// Text of your own message: raw, only replies to selected passages show their quote set apart instead of with ">".
 import { splitQuotes } from '../lib/quote'
 
 export function UserText({ text }: { text: string }) {

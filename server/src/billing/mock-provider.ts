@@ -1,7 +1,7 @@
-// Attrappe eines Zahlungsanbieters für Entwicklung und Tests: es fließt kein Geld. Checkout und Portal zeigen eine
-// kleine Seite unter /billing/mock/<id>; ein Klick erzeugt ein Ereignis, das wie bei einem echten Anbieter als
-// signierter Webhook (HMAC-SHA256 mit BILLING_MOCK_SECRET, Schema „t=…,v1=…“) an /v1/billing/webhook geht.
-// Plätze und Kündigung zum Periodenende laufen ebenso über signierte Webhooks; dazu Rechnungen mit anteiligen Beträgen.
+// Mock payment provider for development and tests: no money flows. Checkout and portal show a
+// small page under /billing/mock/<id>; a click creates an event that, as with a real provider, goes as a
+// signed webhook (HMAC-SHA256 with BILLING_MOCK_SECRET, scheme "t=…,v1=…") to /v1/billing/webhook.
+// Seats and cancellation at period end also go through signed webhooks; plus invoices with prorated amounts.
 import { randomBytes } from 'node:crypto'
 import type { Tier } from '@alraune/protocol'
 import { HttpError } from '../http'
@@ -38,12 +38,12 @@ export interface MockSession {
   expiresAt: number
 }
 
-/** Zustellung eines signierten Webhooks (setzt routes/billing.ts: im Prozess an /v1/billing/webhook) */
+/** Delivery of a signed webhook (set by routes/billing.ts: in-process to /v1/billing/webhook) */
 export type MockDeliver = (body: string, signature: string) => Promise<void>
 
 export const periodLength = (interval: BillingInterval): number => (interval === 'year' ? 365 : 30) * DAY
 
-/** Anteiliger Betrag in Cent für delta Plätze über den Rest der Periode (negativ = Gutschrift) */
+/** Prorated amount in cents for delta seats over the rest of the period (negative = credit) */
 export function prorationCents(unitPrice: number, delta: number, remainingMs: number, interval: BillingInterval): number {
   const share = Math.max(0, Math.min(1, remainingMs / periodLength(interval)))
   return Math.round(unitPrice * 100 * delta * share)
@@ -107,7 +107,7 @@ export class MockProvider implements BillingProvider {
     const t = this.now()
     const unit = this.price(sub.tier, sub.interval)
     const amount = prorationCents(unit, seats - sub.seats, (sub.periodEnd ?? t) - t, sub.interval)
-    // Mehr Plätze: sofort anteilig berechnet; weniger Plätze: Gutschrift für die Restlaufzeit (negativer Betrag)
+    // More seats: charged prorated immediately; fewer seats: credit for the remaining term (negative amount)
     await this.send(this.subEvent(sub, { seats, invoice: amount !== 0 ? this.invoice(amount, t, sub.periodEnd, 'paid') : null }))
   }
 
@@ -145,7 +145,7 @@ export class MockProvider implements BillingProvider {
     return { body, signature: signPayload(this.secret, body, Math.floor(this.now() / 1000)) }
   }
 
-  /** Sitzung verwerfen (Abbrechen auf der Testseite) */
+  /** discard session (cancel on the test page) */
   discard(id: string): void {
     this.sessions.delete(id)
   }
@@ -156,8 +156,8 @@ export class MockProvider implements BillingProvider {
     return s
   }
 
-  /** Klick auf der Testseite → Ereignis samt signiertem Rohbody; die Sitzung ist danach verbraucht.
-   *  checkout: pay. portal: cancel (zum Periodenende), resume, fail (Zahlung scheitert), settle (offene Zahlung begleichen). */
+  /** Click on the test page → event including the signed raw body; the session is used up afterwards.
+   *  checkout: pay. portal: cancel (at period end), resume, fail (payment fails), settle (pay open payment). */
   complete(id: string, action: MockAction): { body: string; signature: string; event: BillingEvent } | null {
     const s = this.session(id)
     if (!s) return null
@@ -165,7 +165,7 @@ export class MockProvider implements BillingProvider {
     const evtId = `evt_mock_${randomBytes(12).toString('base64url')}`
     let event: BillingEvent
     if (s.kind === 'checkout') {
-      if (action !== 'pay') return null // Abbrechen auf der Zahlungsseite ändert nichts
+      if (action !== 'pay') return null // canceling on the payment page changes nothing
       const end = t + periodLength(s.interval)
       event = {
         id: evtId,

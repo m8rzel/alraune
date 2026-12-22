@@ -1,6 +1,6 @@
-// Artefakt als Vollbild-Modal wie in der Claude-iOS-App: X links, rechts eine Pille aus Teilen und „…“.
-// Die Vorschau läuft in einer WebView (Adresse am Mac mit kurzlebigem Token, im Demo-Modus fertiges HTML).
-// Im „…“-Sheet: Versionen, Kommentare und „Ändern lassen“ (geht als Kommentar an den Thread bzw. Koordinator).
+// Artifact as a full-screen modal like in the Claude iOS app: X on the left, on the right a pill of Share and "…".
+// The preview runs in a WebView (address on the Mac with a short-lived token, in demo mode finished HTML).
+// In the "…" sheet: versions, comments and "Request changes" (goes as a comment to the thread or the coordinator).
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { ActivityIndicator, Alert, Linking, Share, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -43,13 +43,13 @@ export default function ArtifactScreen() {
   const a = list.data?.find((x) => x.id === id)
   const pName = project === INBOX_PROJECT_ID ? t(INBOX_LABEL) : projects.data?.find((p) => p.id === project)?.name
 
-  // Vorschau-Adresse holen; „Erneut“ holt eine frische (das Token ist kurzlebig)
+  // Fetch the preview address; "Retry" fetches a fresh one (the token is short-lived)
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState<{ key: string; preview: Preview } | null>(null)
   const [webLoading, setWebLoading] = useState(true)
   const [webError, setWebError] = useState<string | null>(null)
   const previewKey = `${id}:${attempt}`
-  // Gehört das Ergebnis nicht zum aktuellen Versuch, lädt es noch
+  // If the result does not belong to the current attempt, it is still loading
   const preview: Preview = loaded?.key === previewKey ? loaded.preview : { state: 'loading' }
   useEffect(() => {
     if (!transport || !id) return
@@ -76,7 +76,7 @@ export default function ArtifactScreen() {
     setAttempt((n) => n + 1)
   }
 
-  // Sicherheitsrahmen der Vorschau: nur Adressen unter dem Token-Pfad der Vorschau (bzw. about:blank/data: im Demo)
+  // Security frame of the preview: only addresses below the preview's token path (or about:blank/data: in the demo)
   const previewUri = preview.state === 'ready' && 'uri' in preview.source ? preview.source.uri : null
   const previewPrefix = previewUri ? previewPrefixOf(previewUri) : null
   const allowedInPreview = (u: string) => (previewPrefix ? u.startsWith(previewPrefix) : !previewUri && (u === 'about:blank' || u.startsWith('data:')))
@@ -88,7 +88,7 @@ export default function ArtifactScreen() {
     ])
   }
 
-  // Live-Teile: Anfragen der Seite gehen über die Fernsteuerung an den Mac (nur lesend); Antworten zurück in die Seite
+  // Live parts: the page's requests go via the remote control to the Mac (read only); responses go back into the page
   const web = useRef<ComponentRef<typeof WebView>>(null)
   const runtime = preview.state === 'ready' ? preview.runtime : null
   const onRuntimeMessage = (data: string) => {
@@ -158,7 +158,7 @@ export default function ArtifactScreen() {
               source={preview.source}
               {...(preview.runtime ? { injectedJavaScriptBeforeContentLoaded: runtimeBridgeScript(preview.runtime) } : {})}
               onMessage={(e) => onRuntimeMessage(e.nativeEvent.data)}
-              // Alles läuft durch onShouldStartLoadWithRequest: Mit enger Liste öffnete die Bibliothek fremde URLs selbst und ungefragt
+              // Everything goes through onShouldStartLoadWithRequest: with a narrow list the library opened foreign URLs itself and unasked
               originWhitelist={['*']}
               javaScriptCanOpenWindowsAutomatically={false}
               allowsLinkPreview={false}
@@ -166,13 +166,13 @@ export default function ArtifactScreen() {
               containerStyle={{ backgroundColor: c.raised }}
               allowsInlineMediaPlayback
               setSupportMultipleWindows={false}
-              // Kein onLoadStart: Sprungmarken (#…) in der Seite lösen es aus, aber kein onLoadEnd – die Ladeanzeige bliebe stehen
+              // No onLoadStart: anchors (#…) in the page trigger it, but no onLoadEnd – the loading indicator would stay up
               onLoadEnd={() => setWebLoading(false)}
               onLoadProgress={(e) => e.nativeEvent.progress >= 1 && setWebLoading(false)}
               onError={(e) => setWebError(e.nativeEvent.description || t('The preview could not be loaded.'))}
               onHttpError={(e) => e.nativeEvent.url && allowedInPreview(e.nativeEvent.url) && e.nativeEvent.statusCode >= 400 && setWebError(t('The Mac responds with {status}.', { status: e.nativeEvent.statusCode }))}
               onShouldStartLoadWithRequest={(req) => {
-                // Nur die Vorschau selbst darf laden; Links nach außen höchstens nach Rückfrage in Safari
+                // Only the preview itself may load; outbound links at most after asking, in Safari
                 if (allowedInPreview(req.url)) return true
                 if (req.isTopFrame) askOpenExternal(req.url)
                 return false
@@ -230,7 +230,7 @@ export default function ArtifactScreen() {
           ]}
           onSelect={(k) => {
             setSheet(false)
-            // dismissTo schließt das Modal und springt zu einem schon offenen Screen zurück, statt ihn doppelt zu stapeln
+            // dismissTo closes the modal and jumps back to an already open screen instead of stacking it twice
             if (k === 'project') router.dismissTo({ pathname: '/project/[id]', params: { id: project, mac } })
             if (k === 'thread' && a?.threadId) router.dismissTo({ pathname: '/thread/[id]', params: { id: a.threadId, mac } })
             if (k === 'reload') retry()
@@ -246,7 +246,7 @@ export default function ArtifactScreen() {
   )
 }
 
-/** Präfix der Vorschau: `${base}/leitstand/artifact/<token>/`; jede andere Adresse lässt gar nichts laden. */
+/** Prefix of the preview: `${base}/leitstand/artifact/<token>/`; any other address loads nothing at all. */
 function previewPrefixOf(uri: string): string | null {
   const m = /^(https?:\/\/[^/?#]+\/leitstand\/artifact\/[^/?#]+\/)/.exec(uri)
   return m ? m[1] : null
@@ -286,7 +286,7 @@ function VersionsSheet({ visible, onClose, macId, artifactId }: { visible: boole
   )
 }
 
-/** Eingabezeile im FormSheet: mehrzeiliges Feld und Absenden. */
+/** Input row in the FormSheet: multi-line field and submit. */
 function SendRow({ value, onChange, placeholder, busy, onSend, title }: { value: string; onChange: (v: string) => void; placeholder: string; busy: boolean; onSend: () => void; title: string }) {
   const { c } = useTheme()
   return (
@@ -375,7 +375,7 @@ function EditSheet({ visible, onClose, macId, artifact }: { visible: boolean; on
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<ArtifactComment | null>(null)
 
-  // Beim erneuten Öffnen den Hinweis vom letzten Mal zurücksetzen
+  // When reopening, reset the hint from last time
   const [wasVisible, setWasVisible] = useState(false)
   if (visible !== wasVisible) {
     setWasVisible(visible)

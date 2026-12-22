@@ -1,5 +1,5 @@
-// Bibliothek / Artefakt-Hub: Import (Datei, HTML, Link), Quelle, Versionen, Kommentare → Thread oder Projekt-Chat.
-// Ohne Electron testbar; Dateien liegen unter <dataDir>/artifacts/<projectId>/<artifactId>/v<n>/.
+// Library / artifact hub: import (file, HTML, link), source, versions, comments → thread or project chat.
+// Testable without Electron; files lie under <dataDir>/artifacts/<projectId>/<artifactId>/v<n>/.
 import { createHash } from 'node:crypto'
 import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,13 +54,13 @@ pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}</style></head>
 `
 }
 
-/** Sicherer Dateiname ohne Pfadanteile. */
+/** Safe file name without path components. */
 function safeName(file: string): string {
   const b = basename(file).replace(/[^\w.\- ]+/g, '_').trim()
   return b && b !== '.' && b !== '..' ? b : 'datei'
 }
 
-// ---------- Lesen ----------
+// ---------- Reading ----------
 
 function sourceFor(a: Artifact): { source: ArtifactSource; originUrl: string | null } {
   const m = db().prepare('SELECT source, origin_url FROM hub_artifact_meta WHERE artifact_id = ?').get(a.id) as Row | undefined
@@ -68,7 +68,7 @@ function sourceFor(a: Artifact): { source: ArtifactSource; originUrl: string | n
   return { source: a.threadId ? 'thread' : 'coordinator', originUrl: null }
 }
 
-/** Designs (mehrseitig, siehe design.ts) erkennt man am Manifest neben der Übersichtsseite. */
+/** Designs (multi-page, see design.ts) are recognized by the manifest next to the overview page. */
 export const DESIGN_FILE = 'design.json'
 export function designDirOf(kind: Artifact['kind'], path: string): string | null {
   if (kind !== 'html') return null
@@ -77,7 +77,7 @@ export function designDirOf(kind: Artifact['kind'], path: string): string | null
 }
 
 function toHub(a: Artifact): HubArtifact {
-  // Nur offene Kommentare zählen (wie bei Docs)
+  // Only open comments count (as with docs)
   const c = db().prepare('SELECT COUNT(*) AS n FROM hub_artifact_comments WHERE artifact_id = ? AND resolved_at IS NULL AND parent_id IS NULL AND draft = 0').get(a.id) as Row
   return { ...a, ...sourceFor(a), commentCount: c.n as number, isDesign: designDirOf(a.kind, a.path) !== null }
 }
@@ -92,11 +92,11 @@ export function getHubArtifact(id: string): HubArtifact {
   return toHub(requireArtifact(id))
 }
 
-/** Alle Artefakte eines Projekts oder aller (nicht archivierten) Projekte, neueste zuerst. */
+/** All artifacts of a project or of all (non-archived) projects, newest first. */
 export function listHubArtifacts(projectId: string | null): HubArtifact[] {
   const repo = getRepo()
   const projects = projectId ? [projectId] : repo.listProjects(false).map((p) => p.id)
-  // Für ein Projekt dazu die einzeln geteilten Artefakte, die von dort kamen (sync/pieces.ts)
+  // For a project also the individually shared artifacts that came from there (sync/pieces.ts)
   const loose = projectId ? piecesShownIn(repo, projectId, 'artifact').flatMap((x) => repo.listArtifacts(x.hull).filter((a) => a.id === x.itemId)) : []
   return projects
     .flatMap((p) => repo.listArtifacts(p))
@@ -105,9 +105,9 @@ export function listHubArtifacts(projectId: string | null): HubArtifact[] {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
-// ---------- Versionen ----------
+// ---------- Versions ----------
 
-/** Legt für Artefakte ohne Versionsliste (z. B. per MCP veröffentlicht) den aktuellen Stand als Version an. */
+/** For artifacts without a version list (e.g. published via MCP) creates the current state as a version. */
 export function ensureVersions(a: Artifact): void {
   const n = db().prepare('SELECT COUNT(*) AS n FROM hub_artifact_versions WHERE artifact_id = ?').get(a.id) as Row
   if ((n.n as number) > 0) return
@@ -140,7 +140,7 @@ export function listVersions(artifactId: string): ArtifactVersion[] {
   return (db().prepare('SELECT * FROM hub_artifact_versions WHERE artifact_id = ? ORDER BY version DESC').all(artifactId) as Row[]).map(mapVersion)
 }
 
-/** Pfad der Hauptdatei einer Version (relativ zum Artefakt-Ordner). */
+/** Path of a version's main file (relative to the artifact folder). */
 export function getVersionPath(artifactId: string, version: number): string {
   return getVersion(artifactId, version).path
 }
@@ -152,7 +152,7 @@ function getVersion(artifactId: string, version: number): ArtifactVersion {
   return mapVersion(r)
 }
 
-/** Schreibt eine Datei als Version n ins Artefakt-Verzeichnis. Liefert den relativen Pfad der Hauptdatei und die Art. */
+/** Writes a file as version n into the artifact directory. Returns the relative path of the main file and the kind. */
 function storeFile(projectId: string, artifactId: string, version: number, srcFile: string, title: string): { path: string; kind: Artifact['kind'] } {
   if (!existsSync(srcFile) || !statSync(srcFile).isFile()) throw new Error(t('File not found'))
   if (statSync(srcFile).size > MAX_FILE_BYTES) throw new Error(t('File is larger than 50 MB'))
@@ -163,7 +163,7 @@ function storeFile(projectId: string, artifactId: string, version: number, srcFi
   const name = safeName(srcFile)
   copyFileSync(srcFile, join(dir, name))
   if (kind === 'markdown') {
-    // Vorschau als gerenderte Seite, wie beim Veröffentlichen per MCP
+    // Preview as a rendered page, as when publishing via MCP
     const html = name === 'index.html' ? 'vorschau.html' : 'index.html'
     writeFileSync(join(dir, html), markdownPage(title, readFileSync(srcFile, 'utf8')))
     return { path: join(rel, html), kind }
@@ -179,7 +179,7 @@ export function addVersionRow(artifactId: string, version: number, kind: Artifac
 }
 
 export function notifyArtifact(a: Artifact): void {
-  // Die Bibliothek lädt bei message.created/kind=artifact nach; für Versionen genügt ein Projekt-Hinweis.
+  // The library reloads on message.created/kind=artifact; for versions a project hint is enough.
   emitUi({ type: 'project.updated', projectId: a.projectId })
 }
 
@@ -187,12 +187,12 @@ export function uploadVersion(artifactId: string, filePath: string, note?: strin
   const a = requireArtifact(artifactId)
   assertArtifactWritable(a.projectId, `design:${a.id}`)
   if (a.kind === 'link') throw new Error(t('A link has no file versions. Add the new link as its own artifact.'))
-  // Eine einzelne Datei würde Manifest und Boards ersetzen
+  // A single file would replace the manifest and boards
   if (designDirOf(a.kind, a.path)) throw new Error(t('“{title}” is a design with several boards. Change it with design_set_board, design_add_board or design_update', { title: a.title }))
   ensureVersions(a)
   const next = a.version + 1
   const stored = storeFile(a.projectId, a.id, next, filePath, a.title)
-  // Begleitdateien (z. B. alraune.json einer Live-Seite) liegen schon da, bevor die Version sichtbar wird
+  // Companion files (e.g. alraune.json of a live page) are already there before the version becomes visible
   for (const [name, text] of Object.entries(sidecars)) {
     if (!/^[\w.-]{1,64}$/.test(name) || name === basename(stored.path)) throw new Error(t('Invalid file name “{name}”', { name }))
     writeFileSync(join(artifactsRoot(), dirname(stored.path), name), text)
@@ -203,7 +203,7 @@ export function uploadVersion(artifactId: string, filePath: string, note?: strin
   return getHubArtifact(a.id)
 }
 
-/** Übernimmt die Darstellung (mode) des aktuellen Design-Manifests in ein wiederhergestelltes; Fehler ändern nichts. */
+/** Takes the presentation (mode) of the current design manifest over into a restored one; errors change nothing. */
 function keepViewMode(currentPath: string, targetManifest: string): void {
   try {
     const curDir = designDirOf('html', currentPath)
@@ -215,17 +215,17 @@ function keepViewMode(currentPath: string, targetManifest: string): void {
     else delete next.mode
     writeFileSync(targetManifest, JSON.stringify(next, null, 2))
   } catch {
-    /* altes Manifest unlesbar: Stand der Version bleibt */
+    /* old manifest unreadable: the version's state stays */
   }
 }
 
-/** Wiederherstellen = alte Version als neue, oberste Version übernehmen (Verlauf bleibt linear). */
+/** Restore = take an old version over as a new, topmost version (the history stays linear). */
 export function restoreVersion(artifactId: string, version: number, author: string | null = null): HubArtifact {
   const a = requireArtifact(artifactId)
   assertArtifactWritable(a.projectId, `design:${a.id}`)
   const old = getVersion(artifactId, version)
   if (version === a.version) return getHubArtifact(a.id)
-  // Kein neuer Eintrag, wenn der aktuelle Stand schon genau dieser Inhalt ist (zweimal dieselbe Quelle, inhaltsgleich)
+  // No new entry if the current state already is exactly this content (the same source twice, identical content)
   if (sameVersionContent(getVersion(artifactId, a.version), old)) return getHubArtifact(a.id)
   const next = a.version + 1
   let path = old.path
@@ -236,16 +236,16 @@ export function restoreVersion(artifactId: string, version: number, author: stri
     const dir = join(artifactsRoot(), rel)
     mkdirSync(dir, { recursive: true })
     copyFileSync(src, join(dir, basename(src)))
-    // Live-Seite: ihr Manifest kommt mit (neue Version, gleiche Prüfsumme – die Zustimmung gilt weiter)
+    // Live page: its manifest comes along (new version, same checksum – the consent still applies)
     const live = join(dirname(src), RUNTIME_MANIFEST_FILE)
     if (/^v\d+$/.test(basename(dirname(src))) && existsSync(live)) copyFileSync(live, join(dir, RUNTIME_MANIFEST_FILE))
-    // Design: ganzer Ordner (Manifest und Boards)
+    // Design: the whole folder (manifest and boards)
     if (designDirOf(old.kind, old.path)) {
       cpSync(dirname(src), dir, { recursive: true })
-      // Darstellung (Leinwand/Folien) ist eine Ansichts-Einstellung: die aktuelle bleibt, auch beim Zurückgehen
+      // Presentation (canvas/slides) is a view setting: the current one stays, even when going back
       keepViewMode(a.path, join(dir, DESIGN_FILE))
     }
-    // Markdown-Quelle liegt neben der Vorschau
+    // The Markdown source lies next to the preview
     if (old.kind === 'markdown') {
       for (const f of readdirSync(dirname(src))) {
         const side = join(dirname(src), f)
@@ -261,13 +261,13 @@ export function restoreVersion(artifactId: string, version: number, author: stri
   return getHubArtifact(a.id)
 }
 
-/** Fingerabdruck einer Version: alle Dateien ihres Ordners (Design: Manifest und Boards) bzw. die URL. */
+/** Fingerprint of a version: all files of its folder (design: manifest and boards) or the URL. */
 function versionFingerprint(v: ArtifactVersion): string {
   if (v.kind === 'link') return `link:${v.path}`
   const main = join(artifactsRoot(), v.path)
   if (!existsSync(main)) return `fehlt:${v.path}`
   const h = createHash('sha256')
-  // Nur Versionsordner (…/vN/) ganz vergleichen; ältere Ablagen ohne eigenen Ordner nur über die Hauptdatei
+  // Only compare version folders (…/vN/) completely; older storage without its own folder only via the main file
   if (!/^v\d+$/.test(basename(dirname(main)))) return h.update(readFileSync(main)).digest('hex')
   const dir = dirname(main)
   const walk = (d: string, rel: string): void => {
@@ -293,7 +293,7 @@ function sameVersionContent(a: ArtifactVersion, b: ArtifactVersion): boolean {
 
 const CSV_PREVIEW_BYTES = 4 * 1024 * 1024
 
-/** Anfang einer CSV für die Tabellen-Vorschau; bei großen Dateien bis zur letzten vollständigen Zeile. */
+/** Beginning of a CSV for the table preview; for large files up to the last complete line. */
 function readCsvHead(file: string): { csv: string; csvTruncated: boolean } {
   const size = statSync(file).size
   if (size <= CSV_PREVIEW_BYTES) return { csv: readFileSync(file, 'utf8'), csvTruncated: false }
@@ -311,7 +311,7 @@ function readCsvHead(file: string): { csv: string; csvTruncated: boolean } {
 
 const PDF_MAX_BYTES = 64 * 1024 * 1024
 
-/** Bytes eines PDF-Artefakts (aktuelle oder bestimmte Version) für die Ansicht mit Kommentar-Pins. */
+/** Bytes of a PDF artifact (current or specific version) for the view with comment pins. */
 export function pdfData(artifactId: string, version?: number): Uint8Array {
   const v = getVersion(artifactId, version ?? requireArtifact(artifactId).version)
   const file = join(artifactsRoot(), v.path)
@@ -321,9 +321,9 @@ export function pdfData(artifactId: string, version?: number): Uint8Array {
   return new Uint8Array(readFileSync(file))
 }
 
-/** Seiten-Pin eines PDFs: Seite steht im Anker („page:3“), x/y sind PDF-Punkte von oben links. */
+/** Page pin of a PDF: the page is in the anchor ("page:3"), x/y are PDF points from the top left. */
 export const PDF_PAGE_ANCHOR = /^page:([1-9]\d{0,4})$/
-/** Stelle im Markdown: Index des Blocks (Überschrift, Absatz, Listenpunkt …), y gilt ab dessen Oberkante. */
+/** Spot in Markdown: index of the block (heading, paragraph, list item …), y applies from its top edge. */
 export const MD_BLOCK_ANCHOR = /^block:(\d{1,5})$/
 
 export function versionPreview(artifactId: string, version: number): ArtifactVersionPreview {
@@ -335,7 +335,7 @@ export function versionPreview(artifactId: string, version: number): ArtifactVer
   const ext = extname(file).toLowerCase()
   if (designDirOf(v.kind, v.path)) return { kind: 'html', designUrl: `leitstand-artifact://${artifactId}/@v${version}/` }
   if (v.kind === 'markdown') {
-    // Quelltext liegt neben der erzeugten Vorschauseite (siehe Ablage oben)
+    // The source lies next to the generated preview page (see storage above)
     const md = readdirSync(dirname(file)).find((f) => /\.(md|markdown)$/i.test(f))
     const src = md ? join(dirname(file), md) : null
     return { kind: v.kind, html: readFileSync(file, 'utf8'), ...(src && statSync(src).size < 2 * 1024 * 1024 ? { markdown: readFileSync(src, 'utf8') } : {}) }
@@ -405,14 +405,14 @@ export function setSource(artifactId: string, source: ArtifactSource): HubArtifa
   const a = requireArtifact(artifactId)
   if (!isValidSource(source)) throw new Error(t('Unknown source'))
   const cur = sourceFor(a)
-  // In Leitstand erzeugte Artefakte behalten ihre Herkunft
+  // Artifacts created in Leitstand keep their origin
   if (cur.source === 'thread' || cur.source === 'coordinator') throw new Error(t('The source of thread artifacts cannot be changed'))
   if (source === 'thread' || source === 'coordinator') throw new Error(t('This source cannot be chosen for imports'))
   setMeta(a.id, source, cur.originUrl)
   return getHubArtifact(a.id)
 }
 
-// ---------- Kommentare ----------
+// ---------- Comments ----------
 
 const mapComment = (r: Row, who: { me: string | null; moderator: boolean } = { me: null, moderator: true }): ArtifactComment => ({
   id: r.id,
@@ -446,14 +446,14 @@ export function listComments(artifactId: string): ArtifactComment[] {
   return (db().prepare('SELECT * FROM hub_artifact_comments WHERE artifact_id = ? ORDER BY created_at ASC').all(artifactId) as Row[]).map((r) => mapComment(r, who))
 }
 
-/** Text, der an Thread bzw. Koordinator geht. */
+/** Text that goes to the thread or coordinator. */
 export function artifactCommentText(
   a: Pick<Artifact, 'title' | 'version'> & { id?: string; kind?: Artifact['kind']; path?: string },
   body: string,
   version = a.version,
   pinned?: { id: string; pin: CommentPin; boardName: string }
 ): string {
-  // Hinweis auf die harness-neutralen Werkzeuge, damit jede Harness dasselbe Artefakt fortschreibt statt neu anzulegen
+  // Hint at the harness-neutral tools so every harness continues the same artifact instead of creating a new one
   const design = a.id && 'path' in a && typeof a.path === 'string' && a.kind ? designDirOf(a.kind, a.path) !== null : false
   // The message is shown in the chat as the user's message, so it follows the app language; tool names stay as they are
   const how = design
@@ -523,8 +523,8 @@ export function artifactCommentText(
 }
 
 /**
- * Kommentar speichern und weiterleiten: an den erzeugenden Thread, sonst in den Projekt-Chat.
- * Fehler beim Zustellen werden am Kommentar vermerkt, der Kommentar bleibt erhalten.
+ * Save a comment and forward it: to the thread that created the artifact, otherwise to the project chat.
+ * Delivery errors are noted on the comment, the comment is kept.
  */
 export async function addComment(artifactId: string, body: string, pinned?: { pin: CommentPin; boardName: string }, opts?: { draft?: boolean }): Promise<ArtifactComment> {
   const a = requireArtifact(artifactId)
@@ -547,21 +547,21 @@ export async function addComment(artifactId: string, body: string, pinned?: { pi
   return deliverComment(a, id, pinned?.boardName)
 }
 
-/** Kommentar an einer Stelle einer einfachen HTML-Seite (kein Design) */
+/** Comment at a spot on a simple HTML page (not a design) */
 export async function addPageComment(artifactId: string, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
   const a = requireArtifact(artifactId)
   const pdf = a.kind === 'file' && extname(a.path).toLowerCase() === '.pdf'
   if (!((a.kind === 'html' && !designDirOf(a.kind, a.path)) || a.kind === 'markdown' || pdf)) throw new Error(t('Pins only exist on HTML pages, Markdown, PDFs and design boards'))
   if (!Number.isFinite(pin.x) || !Number.isFinite(pin.y)) throw new Error(t('Comment position missing'))
   const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, 160) || null : null
-  // PDF: die Seite steht im Anker; Markdown: der Block; HTML-Seiten haben keinen
+  // PDF: the page is in the anchor; Markdown: the block; HTML pages have none
   const anchor = typeof pin.anchor === 'string' && ((pdf && PDF_PAGE_ANCHOR.test(pin.anchor)) || (a.kind === 'markdown' && MD_BLOCK_ANCHOR.test(pin.anchor))) ? pin.anchor : null
   if (pdf && !anchor) throw new Error(t('Comment page missing'))
   const clean: CommentPin = { board: PAGE_PIN_BOARD, x: Math.round(Math.max(0, Math.min(100_000, pin.x))), y: Math.round(Math.max(0, Math.min(100_000, pin.y))), anchor, target }
   return addComment(artifactId, body, { pin: clean, boardName: t('Page') }, opts)
 }
 
-/** Wohin Kommentare dieses Artefakts gehen: Thread des Artefakts, falls es ihn noch gibt, sonst Projekt-Chat */
+/** Where this artifact's comments go: the artifact's thread if it still exists, otherwise the project chat */
 async function sendToHarness(a: Artifact, msg: string): Promise<{ target: 'thread' | 'chat'; threadId: string | null }> {
   const thread = a.threadId ? getRepo().getThread(a.threadId) : null
   if (thread) await getDispatcher().sendToThread(thread.id, msg)
@@ -569,7 +569,7 @@ async function sendToHarness(a: Artifact, msg: string): Promise<{ target: 'threa
   return { target: thread ? 'thread' : 'chat', threadId: thread?.id ?? null }
 }
 
-/** Gesammelte Kommentare in einer Nachricht senden. boardNames: Namen der Boards (für Designs). */
+/** Send collected comments in one message. boardNames: names of the boards (for designs). */
 const sendingDrafts = new Set<string>()
 export async function sendDrafts(artifactId: string, boardNames: Map<string, string> = new Map()): Promise<{ sent: number; error: string | null }> {
   const a = requireArtifact(artifactId)
@@ -590,7 +590,7 @@ export async function sendDrafts(artifactId: string, boardNames: Map<string, str
       mark('UPDATE hub_artifact_comments SET draft = 0, delivered_to = ?, thread_id = ?, error = NULL WHERE id = ?', target, threadId)
       getRepo().addEvent('artifact.comment', { artifactId: a.id, commentIds: ids, target }, a.projectId, threadId)
     } catch (err) {
-      // Bleiben gesammelt: „Alle senden“ versucht es später noch einmal als eine Nachricht
+      // Stay collected: "Send all" tries again later as one message
       notifyArtifact(a)
       return { sent: 0, error: err instanceof Error ? err.message : String(err) }
     }
@@ -608,7 +608,7 @@ export function discardDraft(commentId: string): void {
   notifyArtifact(requireArtifact(c.artifactId))
 }
 
-/** Antwort im Faden: vom Nutzer (geht an die Harness) oder von der Harness (bleibt am Pin). */
+/** Reply in the thread: from the user (goes to the harness) or from the harness (stays on the pin). */
 export async function replyComment(commentId: string, body: string, author: 'user' | 'harness' = 'user'): Promise<ArtifactComment> {
   const root = getComment(commentId)
   if (root.parentId) throw new Error(t('Please reply to the comment itself, not to a reply'))
@@ -622,7 +622,7 @@ export async function replyComment(commentId: string, body: string, author: 'use
   db()
     .prepare('INSERT INTO hub_artifact_comments (id, artifact_id, version, body, delivered_to, thread_id, error, created_at, parent_id, author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, a.id, a.version, text, null, null, null, nowIso(), root.id, author)
-  // Wer im Faden antwortet, öffnet den Kommentar wieder
+  // Whoever replies in the thread reopens the comment
   if (author === 'user' && root.resolvedAt) db().prepare('UPDATE hub_artifact_comments SET resolved_at = NULL, resolution = NULL, state_at = ?, state_by = NULL, state_sig = NULL WHERE id = ?').run(nowIso(), root.id)
   if (author === 'harness') {
     notifyArtifact(a)
@@ -642,7 +642,7 @@ export async function replyComment(commentId: string, body: string, author: 'use
   return getComment(id)
 }
 
-/** Kommentar an den erzeugenden Thread schicken, sonst in den Projekt-Chat; Fehler stehen am Kommentar. */
+/** Send a comment to the thread that created the artifact, otherwise to the project chat; errors are noted on the comment. */
 async function deliverComment(a: Artifact, id: string, boardName?: string): Promise<ArtifactComment> {
   const c = getComment(id)
   const msg = artifactCommentText(a, c.body, c.version, c.pin ? { id, pin: c.pin, boardName: boardName ?? c.pin.board } : undefined)
@@ -671,13 +671,13 @@ export async function resendComment(commentId: string, boardName?: string): Prom
   }
 }
 
-/** Erledigt setzen oder wieder öffnen. resolution: Notiz der Harness, was sie umgesetzt hat. */
+/** Set resolved or reopen. resolution: the harness's note on what it implemented. */
 export function resolveComment(commentId: string, resolved: boolean, resolution?: string | null): ArtifactComment {
   const c = getComment(commentId)
   const a = requireArtifact(c.artifactId)
   assertCanComment(a.projectId, `design:${a.id}`)
   const note = resolution?.trim().slice(0, 2000) || null
-  // state_*: wer es gesetzt hat, stempelt der Abgleich (sync/comments.ts)
+  // state_*: sync stamps who set it (sync/comments.ts)
   db()
     .prepare('UPDATE hub_artifact_comments SET resolved_at = ?, resolution = ?, state_at = ?, state_by = NULL, state_sig = NULL WHERE id = ?')
     .run(resolved ? nowIso() : null, resolved ? (note ?? c.resolution) : null, nowIso(), commentId)
@@ -685,7 +685,7 @@ export function resolveComment(commentId: string, resolved: boolean, resolution?
   return getComment(commentId)
 }
 
-/** Eigenen Kommentar (oder eigene Antwort) ändern; geht nicht erneut an die Harness. Die Signatur erneuert der Abgleich. */
+/** Edit an own comment (or own reply); does not go to the harness again. Sync renews the signature. */
 export function editComment(commentId: string, body: string): ArtifactComment {
   const c = getComment(commentId)
   const a = requireArtifact(c.artifactId)
@@ -699,7 +699,7 @@ export function editComment(commentId: string, body: string): ArtifactComment {
   return getComment(commentId)
 }
 
-/** Kommentar samt Antworten löschen: Autor, in geteilten Projekten auch Besitzer/Admin (Löschvermerk geht in den Abgleich) */
+/** Delete a comment including replies: the author, in shared projects also the owner/admin (the deletion note goes into sync) */
 export function deleteComment(commentId: string): void {
   const c = getComment(commentId)
   const a = requireArtifact(c.artifactId)
@@ -709,12 +709,12 @@ export function deleteComment(commentId: string): void {
   notifyArtifact(a)
 }
 
-// ---------- Harness-neutral: Inhalt lesen, fortschreiben, aus dem Arbeitsordner übernehmen ----------
-// Artefakte gehören dem Projekt im Leitstand, nicht einem Anbieter-Konto: jede Harness liest und schreibt sie über die
-// MCP-Werkzeuge (artifact_list/read/update), Harnesses ohne MCP legen Dateien unter .leitstand/artifacts/ ab.
+// ---------- Harness-neutral: read content, continue it, take it over from the working folder ----------
+// Artifacts belong to the project in Leitstand, not to a provider account: every harness reads and writes them via the
+// MCP tools (artifact_list/read/update), harnesses without MCP put files under .leitstand/artifacts/.
 
 const MAX_TEXT_BYTES = 1024 * 1024
-/** Ablage im Arbeitsordner eines Threads für Harnesses ohne Leitstand-Werkzeuge. */
+/** Storage in a thread's working folder for harnesses without Leitstand tools. */
 export const WORKDIR_ARTIFACTS_DIR = join('.leitstand', 'artifacts')
 
 export interface ArtifactText {
@@ -726,7 +726,7 @@ export interface ArtifactText {
   truncated: boolean
 }
 
-/** Quelltext einer Version (Markdown-Quelle statt Vorschauseite); Bilder und Binärdateien haben keinen. */
+/** Source text of a version (Markdown source instead of the preview page); images and binary files have none. */
 export function readArtifactText(artifactId: string, version?: number): ArtifactText {
   const a = requireArtifact(artifactId)
   const v = getVersion(artifactId, version ?? a.version)
@@ -748,7 +748,7 @@ export function readArtifactText(artifactId: string, version?: number): Artifact
   return { id: a.id, title: a.title, version: v.version, format, text: buf.subarray(0, MAX_TEXT_BYTES).toString('utf8'), truncated }
 }
 
-/** Neue Version aus Text (HTML oder Markdown), z. B. von einer Harness über artifact_update. */
+/** New version from text (HTML or Markdown), e.g. from a harness via artifact_update. */
 export function addVersionFromText(artifactId: string, input: { html?: string; markdown?: string }, note?: string, author: string | null = null, sidecars: Record<string, string> = {}): HubArtifact {
   if (!input.html && !input.markdown) throw new Error(t('Pass html or markdown'))
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-art-'))
@@ -767,14 +767,14 @@ function threadWorkdir(threadId: string): string {
   const th = getRepo().getThread(threadId)
   if (!th) throw new Error(t('Thread not found'))
   const project = getRepo().getProject(th.projectId)
-  // SSH: der Arbeitsordner liegt auf dem Ziel – gleicher Pfad hier wäre die falsche Kopie (Docker-Worktrees liegen lokal)
+  // SSH: the working folder lies on the target – the same path here would be the wrong copy (Docker worktrees are local)
   if ((project?.location ?? '').startsWith('ssh:')) throw new Error('Storage on the SSH target: read through workdir-remote.ts')
   const dir = th.worktreePath ?? project?.path
   if (!dir) throw new Error(t('The thread has no working folder'))
   return dir
 }
 
-/** Ablage-Ordner nur, wenn .leitstand und artifacts echte Ordner im Arbeitsordner sind (kein Symlink nach außen). */
+/** Storage folder only if .leitstand and artifacts are real folders in the working folder (no symlink to the outside). */
 function workdirArtifactsRoot(workdir: string): string | null {
   const dot = join(workdir, '.leitstand')
   const root = join(workdir, WORKDIR_ARTIFACTS_DIR)
@@ -783,7 +783,7 @@ function workdirArtifactsRoot(workdir: string): string | null {
   return realpathSync(root).startsWith(realpathSync(workdir) + sep) ? root : null
 }
 
-// Hash je Datei nach Größe und Änderungszeit merken: die Liste läuft bei jedem Thread-Update
+// Remember the hash per file by size and modification time: the list runs on every thread update
 const hashCache = new Map<string, { key: string; hash: string }>()
 function fileHash(file: string): string {
   const st = statSync(file)
@@ -801,12 +801,12 @@ function sameContent(a: string, b: string): boolean {
   return fileHash(a) === fileHash(b)
 }
 
-/** Stand der übernommenen Datei in der aktuellen Version (gleicher sicherer Name im Versionsordner). */
+/** State of the taken-over file in the current version (same safe name in the version folder). */
 function storedCopy(a: Artifact, relPath: string): string {
   return join(artifactsRoot(), dirname(a.path), safeName(relPath))
 }
 
-/** Dateien unter .leitstand/artifacts/ im Arbeitsordner eines Threads (nur lokale Orte), mit Übernahme-Stand. */
+/** Files under .leitstand/artifacts/ in a thread's working folder (local places only), with takeover state. */
 export function listWorkdirArtifacts(threadId: string): WorkdirArtifactFile[] {
   let root: string | null
   try {
@@ -818,7 +818,7 @@ export function listWorkdirArtifacts(threadId: string): WorkdirArtifactFile[] {
   const out: WorkdirArtifactFile[] = []
   for (const name of readdirSync(root)) {
     const abs = join(root, name)
-    // lstat: Symlinks (z. B. auf ~/.ssh) werden nie angeboten
+    // lstat: symlinks (e.g. to ~/.ssh) are never offered
     const st = lstatSync(abs)
     if (!st.isFile() || name.startsWith('.') || st.size > MAX_FILE_BYTES) continue
     const relPath = join(WORKDIR_ARTIFACTS_DIR, name)
@@ -829,7 +829,7 @@ export function listWorkdirArtifacts(threadId: string): WorkdirArtifactFile[] {
   return out.sort((x, y) => y.modifiedAt.localeCompare(x.modifiedAt))
 }
 
-/** Datei aus .leitstand/artifacts/ als Artefakt übernehmen; schon übernommen → neue Version. */
+/** Take over a file from .leitstand/artifacts/ as an artifact; already taken over → new version. */
 export function adoptWorkdirArtifact(threadId: string, relPath: string): HubArtifact {
   const name = basename(relPath)
   const root = workdirArtifactsRoot(threadWorkdir(threadId))
@@ -840,7 +840,7 @@ export function adoptWorkdirArtifact(threadId: string, relPath: string): HubArti
   return adoptFromFile(threadId, name, abs)
 }
 
-/** Übernahme einer schon lokal vorliegenden Datei (aus der lokalen Ablage oder vom SSH-Ziel geholt). */
+/** Takeover of a file already present locally (from the local storage or fetched from the SSH target). */
 export function adoptFromFile(threadId: string, name: string, abs: string): HubArtifact {
   const relPath = join(WORKDIR_ARTIFACTS_DIR, name)
   const th = getRepo().getThread(threadId)
@@ -861,7 +861,7 @@ export function adoptFromFile(threadId: string, name: string, abs: string): HubA
   return getHubArtifact(id)
 }
 
-/** Für die SSH-Variante: übernommenes Artefakt zu einer Ablage-Datei und Hash seiner gespeicherten Kopie. */
+/** For the SSH variant: taken-over artifact for a storage file and the hash of its stored copy. */
 export function workdirOrigin(threadId: string, name: string): { artifactId: string | null; storedHash: string | null } {
   const relPath = join(WORKDIR_ARTIFACTS_DIR, name)
   const m = db().prepare('SELECT artifact_id FROM hub_artifact_meta WHERE origin_url = ?').get(originKey(threadId, relPath)) as Row | undefined
@@ -871,7 +871,7 @@ export function workdirOrigin(threadId: string, name: string): { artifactId: str
   return { artifactId: art.id, storedHash: existsSync(copy) ? fileHash(copy) : null }
 }
 
-/** SSH-Ort des Threads (Host und Arbeitsordner am Ziel) oder null bei lokalen/Docker-Orten. */
+/** The thread's SSH place (host and working folder on the target) or null for local/Docker places. */
 export function sshWorkdir(threadId: string): { host: string; dir: string; status: string } | null {
   const th = getRepo().getThread(threadId)
   if (!th) throw new Error(t('Thread not found'))

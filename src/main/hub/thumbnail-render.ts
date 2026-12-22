@@ -1,9 +1,9 @@
-// Echte Miniaturen für jedes Artefakt – eine Quelle für Bibliothek, Chat-Karte, Threads-Panel und Tabs.
-// HTML und Designs (erstes Board) laufen in einem unsichtbaren Fenster (Sandbox, ohne Preload, ohne Navigation) und
-// darin in einem <iframe sandbox="allow-scripts">: undurchsichtiger Ursprung, keine Dialoge, keine Rechte-Anfragen;
-// Netz sperrt die CSP des Artefakt-Schemas. Markdown und Code setzt die App selbst als HTML ohne Skripte. Dateien wie PDF,
-// Tabellen oder Code rendert die Schnellansicht von macOS (qlmanage). Ergebnis: PNG je Artefakt und Version im
-// Ordner thumbs, erzeugt beim ersten Anzeigen, eins nach dem anderen im Hintergrund.
+// Real thumbnails for every artifact – one source for the library, chat card, threads panel and tabs.
+// HTML and designs (first board) run in an invisible window (sandbox, without preload, without navigation) and
+// within it in an <iframe sandbox="allow-scripts">: opaque origin, no dialogs, no permission requests;
+// the artifact scheme's CSP blocks the network. The app itself renders Markdown and code as HTML without scripts. Files like PDF,
+// spreadsheets or code are rendered by macOS Quick Look (qlmanage). Result: a PNG per artifact and version in the
+// thumbs folder, created on first display, one after the other in the background.
 import { whiteboardHtml } from '@shared/whiteboard'
 import { BrowserWindow, nativeImage } from 'electron'
 import { execFile } from 'node:child_process'
@@ -18,7 +18,7 @@ import { designDirOf, readArtifactText } from './library'
 import { artifactFilePath, artifactThumbnail, thumbnailCachePath } from './library-browse'
 
 const WIDTH = 640
-/** Gescheitert (Schlüssel → Zeitpunkt): erst nach 5 Minuten neuer Versuch, nicht bis zum Neustart gesperrt. */
+/** Failed (key → time): only retry after 5 minutes, not blocked until restart. */
 const failed = new Map<string, number>()
 const RETRY_MS = 5 * 60_000
 const inflight = new Map<string, Promise<string | null>>()
@@ -26,11 +26,11 @@ let chain: Promise<unknown> = Promise.resolve()
 
 const dataUrl = (file: string) => `data:image/png;base64,${readFileSync(file).toString('base64')}`
 
-/** Miniatur als data-URL; null = keine (Link, gelöscht, Rendern gescheitert) → die Oberfläche zeigt das Symbol der Art. */
+/** Thumbnail as a data URL; null = none (link, deleted, rendering failed) → the UI shows the kind's icon. */
 export function renderedThumbnail(id: string, version?: number, changed = false): Promise<string | null> {
   const cur = getRepo().getArtifact(id)
   if (!cur || cur.kind === 'link') return Promise.resolve(null)
-  // Ältere Version: nur, wo sie sich aus dem Versionsordner rendern lässt (HTML, Markdown, Design)
+  // Older version: only where it can be rendered from the version folder (HTML, Markdown, design)
   const old = version !== undefined && Number.isInteger(version) && version >= 1 && version < cur.version
   if (old && cur.kind !== 'html' && cur.kind !== 'markdown' && !designDirOf(cur.kind, cur.path)) return Promise.resolve(null)
   const a = old ? { ...cur, version: version! } : cur
@@ -41,7 +41,7 @@ export function renderedThumbnail(id: string, version?: number, changed = false)
       return Promise.resolve(null)
     }
   }
-  // Geändertes Board gibt es nur bei Designs; sonst dieselbe Miniatur wie immer
+  // A changed board only exists for designs; otherwise the same thumbnail as always
   const focus = changed && !!designDirOf(cur.kind, cur.path)
   const dest = thumbnailCachePath(a.id, a.version, focus)
   if (existsSync(dest)) return Promise.resolve(dataUrl(dest))
@@ -50,7 +50,7 @@ export function renderedThumbnail(id: string, version?: number, changed = false)
   if (failedAt && Date.now() - failedAt < RETRY_MS) return Promise.resolve(null)
   const running = inflight.get(key)
   if (running) return running
-  // Eins nach dem anderen: Fenster sind teuer, die Oberfläche soll nicht stocken
+  // One after the other: windows are expensive, the UI should not stutter
   const job = chain
     .catch(() => undefined)
     .then(() => renderTo(a.id, a.version, a.kind, a.path, dest, focus))
@@ -70,14 +70,14 @@ async function renderTo(id: string, version: number, kind: string, path: string,
   mkdirSync(dirname(dest), { recursive: true })
   if (designDirOf(kind as never, path)) {
     const v = readDesign(id, version)
-    // Versionsliste: das Board, das sich in dieser Version geändert hat – sonst sähen alle gleich aus (Titelboard)
+    // Version list: the board that changed in this version – otherwise all would look the same (title board)
     let changed: string | null = null
     try {
       changed = focus ? changedBoard(id, version) : null
     } catch {
       changed = null
     }
-    // Whiteboard: keine Boards – die statische Ansicht aller Elemente (SVG, ohne Skripte)
+    // Whiteboard: no boards – the static view of all elements (SVG, without scripts)
     if (v.manifest.mode === 'whiteboard' || !v.manifest.boards.length) {
       if (!v.manifest.notes?.length) return false
       return capture(`data:text/html;charset=utf-8,${encodeURIComponent(whiteboardHtml(v.title, v.manifest.notes))}`, 1280, 860, dest, false)
@@ -97,19 +97,19 @@ async function renderTo(id: string, version: number, kind: string, path: string,
   }
   const file = artifactFilePath(id)
   if (!file) return false
-  // Code und Text: Ausschnitt selbst setzen (die Schnellansicht hält z. B. .ts für ein Video)
+  // Code and text: render the excerpt ourselves (Quick Look takes e.g. .ts for a video)
   if (CODE_EXT.test(file) && statSync(file).size <= 512 * 1024) {
     const head = readFileSync(file, 'utf8').split('\n').slice(0, 40).join('\n')
     return capture(`data:text/html;charset=utf-8,${encodeURIComponent(codePage(head))}`, 1000, 680, dest, false)
   }
-  // Übrige Dateien (PDF, Tabellen, Office, …): Schnellansicht von macOS
+  // Remaining files (PDF, spreadsheets, Office, …): macOS Quick Look
   return quickLook(file, dest)
 }
 
 /**
- * Hülle um eine Artefakt-Seite: Die Seite läuft in einem iframe mit sandbox="allow-scripts" (ohne allow-same-origin,
- * ohne allow-modals/popups/forms) – Skripte dürfen zeichnen, sonst nichts. Sobald sie geladen hat und kurz gewartet
- * wurde, setzt die Hülle ihren Titel auf „__ready“.
+ * Wrapper around an artifact page: the page runs in an iframe with sandbox="allow-scripts" (without allow-same-origin,
+ * without allow-modals/popups/forms) – scripts may draw, nothing else. As soon as it has loaded and a short wait
+ * has passed, the wrapper sets its title to "__ready".
  */
 export function framed(src: string, settleMs = 600): string {
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${ARTIFACT_SCHEME}:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
@@ -136,12 +136,12 @@ async function capture(url: string, width: number, height: number, dest: string,
     let timer: ReturnType<typeof setTimeout> | undefined
     const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error(t('Preview does not load in time'))), 15_000)))
     try {
-      // Hülle: warten, bis die Seite im iframe geladen hat (Titel „__ready“); sonst wäre das Bild leer
+      // Wrapper: wait until the page in the iframe has loaded (title "__ready"); otherwise the image would be empty
       const ready = javascript
         ? new Promise<void>((resolve) => win.webContents.on('page-title-updated', (_e, t) => t === '__ready' && resolve()))
         : null
       const loading = win.loadURL(url)
-      loading.catch(() => undefined) // nach Zeitablauf lehnt es beim Zerstören noch ab
+      loading.catch(() => undefined) // after the timeout it still rejects on destroy
       await Promise.race([loading, limit])
       if (ready) await Promise.race([ready, limit])
       else await Promise.race([new Promise((r) => setTimeout(r, 400)), limit])
@@ -158,7 +158,7 @@ async function capture(url: string, width: number, height: number, dest: string,
   }
 }
 
-/** Schnellansicht (qlmanage) für Dateien; läuft lokal, ohne Netz und ohne Dialog. */
+/** Quick Look (qlmanage) for files; runs locally, without network and without a dialog. */
 function quickLook(file: string, dest: string): Promise<boolean> {
   if (process.platform !== 'darwin') return Promise.resolve(false)
   const dir = mkdtempSync(join(tmpdir(), 'leitstand-thumb-'))
@@ -189,7 +189,7 @@ function codePage(text: string): string {
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** Anfang einer Markdown-Seite als schlichtes HTML (nur Vorschau: Überschriften, Listen, Absätze, Hervorhebung). */
+/** Beginning of a Markdown page as plain HTML (preview only: headings, lists, paragraphs, emphasis). */
 export function markdownPage(md: string): string {
   const inline = (s: string) =>
     esc(s)

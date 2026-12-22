@@ -1,4 +1,4 @@
-// Name und Zeichen: K1 bleibt das Original aus dem Design-Canvas, und sichtbar heißt die App nirgends mehr „Leitstand“.
+// Name and mark: K1 stays the original from the design canvas, and visibly the app is nowhere called "Leitstand" anymore.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -6,15 +6,15 @@ import { INTERNAL_NAME, MARK_OVER_INK, MARK_PATHS, PRODUCT_NAME } from '../src/s
 
 const root = join(__dirname, '..')
 
-describe('Marke', () => {
-  it('die Pfade von K1 sind genau die aus build/brand/konrad-k1.svg', () => {
+describe('Brand', () => {
+  it('the paths of K1 are exactly those from build/brand/konrad-k1.svg', () => {
     const svg = readFileSync(join(root, 'build/brand/konrad-k1.svg'), 'utf8')
     const ds = [...svg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1])
     expect(ds).toHaveLength(8)
     expect(ds.filter((_, i) => i % 2 === 0)).toEqual([...MARK_PATHS])
   })
 
-  it('die Überzeichnung liegt auf dem Faden und ist länger als die Lücke', () => {
+  it('the overshoot lies on the thread and is longer than the gap', () => {
     const pts = (d: string) => d.match(/[\d.]+ [\d.]+/g)!
     const loop = new Set(pts(MARK_PATHS[0]))
     MARK_OVER_INK.forEach((d, i) => {
@@ -23,13 +23,13 @@ describe('Marke', () => {
     })
   })
 
-  it('Name sichtbar „Alraune“, intern „leitstand“', () => {
+  it('name visible "Alraune", internal "leitstand"', () => {
     expect(PRODUCT_NAME).toBe('Alraune')
     expect(INTERNAL_NAME).toBe('leitstand')
   })
 
-  it('kein sichtbares „Leitstand“ mehr in Texten der App', () => {
-    // Erlaubt: Bezeichner (LeitstandApi, probeLeitstand …), Kommentare und die festen internen Kennungen
+  it('no visible "Leitstand" left in app texts', () => {
+    // allowed: identifiers (LeitstandApi, probeLeitstand …), comments and the fixed internal identifiers
     const internal = [/Leitstand-Projekte/, /GIT_(AUTHOR|COMMITTER)_NAME: 'Leitstand'/, /'Leitstand-Probe'/]
     const hits: string[] = []
     const walk = (dir: string): void => {
@@ -49,8 +49,8 @@ describe('Marke', () => {
     expect(hits).toEqual([])
   })
 
-  it('der sichtbare Name steht nur in brand.ts: kein „Konrad“ oder „Alraune“ als fester Text', () => {
-    // Erlaubt: Kommentare und die Liste der eigenen App-Namen, die die App-Steuerung nie bedient
+  it('the visible name is only in brand.ts: no "Konrad" or "Alraune" as fixed text', () => {
+    // allowed: comments and the list of the app's own names that app control never operates
     const hits: string[] = []
     const walk = (dir: string): void => {
       for (const f of readdirSync(dir)) {

@@ -1,7 +1,7 @@
-// Wiederherstellungs-Kits als A4-PDF: die 24 Wörter, wofür sie gut sind und was ohne sie passiert.
-// Für den eigenen Schlüssel, die Notfall-Wörter einer Organisation und je einen von drei Teilen davon.
-// Die Seite entsteht nur im Speicher (verstecktes Fenster, kein Netz, kein Skript) und wird direkt in die Datei gedruckt,
-// die der Nutzer im Speichern-Dialog wählt. Kein QR-Code und keine weiteren Server-Daten außer der Adresse als Hinweis.
+// Recovery kits as A4 PDF: the 24 words, what they are good for and what happens without them.
+// For one's own key, the emergency words of an organization and each one of three parts of them.
+// The page is created only in memory (hidden window, no network, no script) and printed directly into the file
+// the user chooses in the save dialog. No QR code and no further server data except the address as a note.
 import { BrowserWindow, dialog } from 'electron'
 import { chmodSync, writeFileSync } from 'node:fs'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -13,7 +13,7 @@ interface KitContent {
   title: string
   meta: string
   words: string[]
-  /** Hervorgehobene Zeile über den Wörtern (z. B. Kennziffer eines Teils) */
+  /** Highlighted line above the words (e.g. the index number of a part) */
   badge?: string
   why: string
   keep: string[]
@@ -68,7 +68,7 @@ export function recoveryKitHtml(words: string[], email: string, server: string, 
   })
 }
 
-/** Notfall-Wörter einer Organisation; mit `part` einer von `of` Teilen (Kennziffer gehört dazu) */
+/** Emergency words of an organization; with `part` one of `of` parts (the index number belongs to it) */
 export function orgKitHtml(orgName: string, words: string[], part: { number: number; of: number; needed: number; tag: number } | null, date = new Date()): string {
   const day = date.toLocaleDateString(localeTag())
   if (!part)
@@ -99,14 +99,14 @@ export async function printRecoveryKit(html: string, dest: string): Promise<void
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
     const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true })
     writeFileSync(dest, pdf, { mode: 0o600 })
-    // Überschriebene Datei behält sonst ihre alten Rechte
+    // Otherwise an overwritten file keeps its old permissions
     chmodSync(dest, 0o600)
   } finally {
     win.destroy()
   }
 }
 
-/** Speichern-Dialog, dann drucken. false, wenn abgebrochen. Gespeichert wird nur, was der Nutzer im Dialog wählt. */
+/** Save dialog, then print. false if cancelled. Only what the user chooses in the dialog is saved. */
 export async function saveKitPdf(html: string, title: string, defaultName: string): Promise<boolean> {
   const win = BrowserWindow.getFocusedWindow()
   const opts = { title, defaultPath: defaultName, filters: [{ name: 'PDF', extensions: ['pdf'] }] }

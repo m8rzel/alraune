@@ -1,5 +1,5 @@
-// Konto-Seiten im Web (Migration 12): Browser-Sitzungen, einmalige Anmeldelinks, WebAuthn und Passkeys, dazu
-// Konto löschen (mit Karenzzeit, Migration 13) und die Metadaten für den Export. Portables SQL wie in sql-store.ts, für SQLite und Postgres.
+// Account pages on the web (migration 12): browser sessions, single-use sign-in links, WebAuthn and passkeys, plus
+// account deletion (with grace period, migration 13) and the metadata for the export. Portable SQL as in sql-store.ts, for SQLite and Postgres.
 import { one, type Sql } from './sql'
 
 export type WebAuthMethod = 'magic' | 'handoff' | 'passkey'
@@ -14,7 +14,7 @@ export interface WebSessionRow {
   last_seen_at: number
   expires_at: number
   email: string
-  /** Konto zum Löschen vorgemerkt bis; null = nicht vorgemerkt */
+  /** Account scheduled for deletion until; null = not scheduled */
   delete_after: number | null
 }
 export interface WebTokenRow { token_hash: string; kind: WebTokenKind; email: string | null; account_id: string | null; created_at: number; expires_at: number }
@@ -22,9 +22,9 @@ export interface ChallengeRow { id: string; challenge: string; kind: ChallengeKi
 export interface PasskeyRow {
   id: string
   account_id: string
-  /** öffentlicher Schlüssel als SPKI (DER, base64url) */
+  /** public key as SPKI (DER, base64url) */
   public_key: string
-  /** COSE-Algorithmus (-7 ES256, -8 EdDSA, -257 RS256) */
+  /** COSE algorithm (-7 ES256, -8 EdDSA, -257 RS256) */
   alg: number
   sign_count: number
   name: string
@@ -33,18 +33,18 @@ export interface PasskeyRow {
   last_used_at: number | null
 }
 
-/** Was einer Löschung im Weg steht: Organisationen und Bereiche mit anderen Mitgliedern (Übergabe nötig), laufendes Abo */
+/** What stands in the way of a deletion: organizations and spaces with other members (hand-over needed), running subscription */
 export interface DeletionBlocker {
   kind: 'org' | 'space' | 'subscription'
   id: string
-  /** andere Mitglieder (bei org/space) */
+  /** other members (for org/space) */
   others: number
 }
 export interface DeletionPlan {
   blockers: DeletionBlocker[]
-  /** Bereiche, die mitgelöscht werden (nur dieses Konto ist Mitglied) */
+  /** Spaces that are deleted along with it (only this account is a member) */
   deleteSpaces: number
-  /** Bereiche, aus denen das Konto nur austritt (andere behalten sie) */
+  /** Spaces the account only leaves (others keep them) */
   leaveSpaces: number
   deleteOrgs: number
   leaveOrgs: number
@@ -52,15 +52,15 @@ export interface DeletionPlan {
   passkeys: number
 }
 export interface DeletionResult {
-  /** Adresse des gelöschten Kontos (für die Bestätigungs-Mail) */
+  /** Address of the deleted account (for the confirmation mail) */
   email: string
-  /** Teile der Blobs (blob_id, idx), die danach im Blob-Speicher gelöscht werden */
+  /** Parts of the blobs (blob_id, idx) that are deleted from blob storage afterwards */
   blobParts: { blob_id: string; idx: number }[]
-  /** Sitzungen der App (für das Schließen offener Live-Verbindungen) */
+  /** App sessions (for closing open live connections) */
   sessionHashes: string[]
 }
 
-/** Ergebnis von scheduleDeletion: vorgemerkt, Hindernisse, schon vorgemerkt oder kein Konto */
+/** Result of scheduleDeletion: scheduled, obstacles, already scheduled or no account */
 export type ScheduleResult = { email: string; deleteAfter: number } | { blockers: DeletionBlocker[] } | 'already' | null
 
 const ACTIVE_SUB = "status IN ('active', 'trialing', 'past_due') AND tier <> 'free'"
@@ -70,7 +70,7 @@ const marks = (k: number): string => Array.from({ length: k }, () => '?').join('
 export class WebStore {
   constructor(private readonly sql: Sql) {}
 
-  // ---------- Sitzungen ----------
+  // ---------- Sessions ----------
   async createSession(s: Omit<WebSessionRow, 'email' | 'delete_after'>): Promise<void> {
     await this.sql.run('INSERT INTO web_sessions (token_hash, account_id, method, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [
       s.token_hash,
@@ -96,7 +96,7 @@ export class WebStore {
     await this.sql.run('DELETE FROM web_sessions WHERE token_hash = ?', [tokenHash])
   }
 
-  // ---------- Einmal-Links ----------
+  // ---------- One-time links ----------
   async createToken(t: WebTokenRow): Promise<void> {
     await this.sql.run('INSERT INTO web_tokens (token_hash, kind, email, account_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [
       t.token_hash,
@@ -107,7 +107,7 @@ export class WebStore {
       t.expires_at,
     ])
   }
-  /** einlösen: genau einmal (wer die Zeile löscht, bekommt sie), nur unabgelaufen */
+  /** redeem: exactly once (whoever deletes the row gets it), only unexpired */
   takeToken(tokenHash: string, now: number): Promise<WebTokenRow | null> {
     return this.sql.tx(async (t) => {
       const row = await one<WebTokenRow>(t, 'SELECT * FROM web_tokens WHERE token_hash = ?', [tokenHash])
@@ -139,7 +139,7 @@ export class WebStore {
   async countChallenges(now: number): Promise<number> {
     return n((await one<{ c: number }>(this.sql, 'SELECT COUNT(*) AS c FROM webauthn_challenges WHERE expires_at > ?', [now]))?.c)
   }
-  /** 'conflict': Anmeldedaten-ID schon vergeben */
+  /** 'conflict': credential ID already taken */
   async insertPasskey(p: PasskeyRow): Promise<'created' | 'conflict'> {
     const r = await this.sql.run(
       `INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, name, transports, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -154,7 +154,7 @@ export class WebStore {
   listPasskeys(accountId: string): Promise<PasskeyRow[]> {
     return this.sql.all<PasskeyRow>('SELECT * FROM passkeys WHERE account_id = ? ORDER BY created_at', [accountId])
   }
-  /** Zähler nur vorwärts setzen (gleichzeitige Anmeldungen mit demselben Zähler: nur eine gewinnt) */
+  /** only move the counter forward (simultaneous sign-ins with the same counter: only one wins) */
   async usePasskey(id: string, signCount: number, now: number): Promise<boolean> {
     const r = await this.sql.run('UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ? AND (sign_count < ? OR (sign_count = 0 AND ? = 0))', [
       signCount,
@@ -175,10 +175,10 @@ export class WebStore {
     await this.sql.run('DELETE FROM webauthn_challenges WHERE expires_at <= ?', [now])
   }
 
-  // ---------- Konto löschen ----------
+  // ---------- Delete account ----------
   private async blockers(t: Sql, accountId: string): Promise<DeletionBlocker[]> {
     const out: DeletionBlocker[] = []
-    // Organisationen: einziger owner, aber andere Mitglieder → erst die Besitzerrolle übergeben
+    // Organizations: sole owner, but other members → hand over the owner role first
     const orgs = await t.all<{ org_id: string; owners: number; members: number }>(
       `SELECT m.org_id,
               (SELECT COUNT(*) FROM org_members o WHERE o.org_id = m.org_id AND o.role = 'owner') AS owners,
@@ -187,7 +187,7 @@ export class WebStore {
       [accountId],
     )
     for (const o of orgs) if (n(o.owners) === 1 && n(o.members) > 1) out.push({ kind: 'org', id: o.org_id, others: n(o.members) - 1 })
-    // geteilte Bereiche ohne Organisation: einziger owner, aber andere Mitglieder
+    // shared spaces without organization: sole owner, but other members
     const spaces = await t.all<{ space_id: string; owners: number; members: number }>(
       `SELECT m.space_id,
               (SELECT COUNT(*) FROM space_members o WHERE o.space_id = m.space_id AND o.role = 'owner') AS owners,
@@ -197,12 +197,12 @@ export class WebStore {
       [accountId],
     )
     for (const s of spaces) if (n(s.owners) === 1 && n(s.members) > 1) out.push({ kind: 'space', id: s.space_id, others: n(s.members) - 1 })
-    // zum Periodenende gekündigt: es wird nichts mehr abgebucht – Löschen muss nicht bis zum Ende der Periode warten
+    // canceled at period end: nothing more is charged – deletion does not have to wait until the end of the period
     if (await one(t, `SELECT account_id FROM subscriptions WHERE account_id = ? AND ${ACTIVE_SUB} AND cancel_at_period_end = 0`, [accountId])) out.push({ kind: 'subscription', id: 'subscription', others: 0 })
     return out
   }
 
-  /** Organisationen, in denen nur noch dieses Konto ist (werden samt Bereichen gelöscht) */
+  /** Organizations in which only this account remains (deleted together with their spaces) */
   private async soleOrgs(t: Sql, accountId: string): Promise<string[]> {
     return (
       await t.all<{ org_id: string }>(
@@ -212,7 +212,7 @@ export class WebStore {
     ).map((r) => r.org_id)
   }
 
-  /** Bereiche, die mit dem Konto verschwinden: nur dieses Konto ist Mitglied (ohne Org oder in einer mitgelöschten Org) */
+  /** Spaces that disappear with the account: only this account is a member (without org or in an org deleted along with it) */
   private async soleSpaces(t: Sql, accountId: string, orgs: string[]): Promise<string[]> {
     const rows = await t.all<{ space_id: string; org_id: string | null }>(
       `SELECT m.space_id, s.org_id FROM space_members m JOIN spaces s ON s.id = m.space_id
@@ -242,10 +242,10 @@ export class WebStore {
   }
 
   /**
-   * Löschen vormerken (Karenzzeit): gleiche Hindernisse wie beim sofortigen Löschen. Einladungen in Organisationen,
-   * die mit dem Konto verschwinden, werden gelöscht – sonst könnte während der Karenzzeit jemand beitreten und die
-   * endgültige Löschung blockieren. Sitzungen bleiben (die App ist über delete_after gesperrt, nach dem Zurücknehmen
-   * geht es ohne neue Anmeldung weiter).
+   * Schedule deletion (grace period): same obstacles as for immediate deletion. Invitations to organizations
+   * that disappear with the account are deleted – otherwise someone could join during the grace period and block the
+   * final deletion. Sessions remain (the app is locked via delete_after; after undoing,
+   * it continues without a new sign-in).
    */
   scheduleDeletion(accountId: string, now: number, deleteAfter: number): Promise<ScheduleResult> {
     return this.sql.tx(async (t) => {
@@ -266,7 +266,7 @@ export class WebStore {
     })
   }
 
-  /** Vormerkung zurücknehmen; null, wenn nichts vorgemerkt war */
+  /** Undo scheduling; null if nothing was scheduled */
   async cancelDeletion(accountId: string): Promise<{ email: string } | null> {
     const a = await one<{ email: string }>(this.sql, 'SELECT email FROM accounts WHERE id = ? AND delete_after IS NOT NULL', [accountId])
     if (!a) return null
@@ -274,16 +274,16 @@ export class WebStore {
     return n === 1 ? a : null
   }
 
-  /** Konten, deren Karenzzeit abgelaufen ist (für den Aufräum-Lauf) */
+  /** Accounts whose grace period has expired (for the cleanup run) */
   dueDeletions(now: number, limit = 50): Promise<{ id: string }[]> {
     return this.sql.all<{ id: string }>('SELECT id FROM accounts WHERE delete_after IS NOT NULL AND delete_after <= ? ORDER BY delete_after, id LIMIT ?', [now, limit])
   }
 
   /**
-   * Konto samt Server-Daten löschen, in einer Transaktion: eigene Bereiche (Objekte, Log, Schlüssel, Blobs, Links),
-   * Organisationen ohne weitere Mitglieder, Mitgliedschaften (übrige Bereiche bekommen rotation_due), Geräte, Sitzungen,
-   * Passkeys, offene Anmeldungen und Einladungen. Abrechnungs-Ereignisse bleiben ohne Konto-Bezug stehen.
-   * Mit dueBy löscht nur, wenn die Karenzzeit bis dahin abgelaufen ist (Aufräum-Lauf; gleichzeitiges Zurücknehmen gewinnt).
+   * Delete account including server data, in one transaction: own spaces (objects, log, keys, blobs, links),
+   * organizations without further members, memberships (remaining spaces get rotation_due), devices, sessions,
+   * passkeys, pending sign-ins and invitations. Billing events remain without account reference.
+   * With dueBy it only deletes if the grace period has expired by then (cleanup run; a simultaneous undo wins).
    */
   deleteAccount(accountId: string, opts: { dueBy?: number } = {}): Promise<DeletionResult | { blockers: DeletionBlocker[] } | null> {
     return this.sql.tx(async (t) => {
@@ -308,7 +308,7 @@ export class WebStore {
         await t.run(`DELETE FROM spaces WHERE id IN (${marks(spaces.length)})`, spaces)
       }
       if (orgs.length) await t.run(`DELETE FROM orgs WHERE id IN (${marks(orgs.length)})`, orgs)
-      // übrige Bereiche: Schlüsselwechsel fällig, weil ein Mitglied geht
+      // remaining spaces: key rotation due because a member leaves
       await t.run(
         `UPDATE spaces SET rotation_due = 1 WHERE id IN (SELECT space_id FROM space_members WHERE account_id = ?)
            AND EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = spaces.id AND o.account_id <> ?)`,
@@ -321,12 +321,12 @@ export class WebStore {
       await t.run('DELETE FROM web_tokens WHERE email = ? OR account_id = ?', [account.email, accountId])
       await t.run('DELETE FROM webauthn_challenges WHERE account_id = ?', [accountId])
       await t.run('DELETE FROM pairing WHERE account_id = ?', [accountId])
-      // Einschränkungen je Artefakt hängen nicht per Fremdschlüssel am Konto (account_id kann auch '*' sein)
+      // per-artifact restrictions are not attached to the account via foreign key (account_id can also be '*')
       await t.run('DELETE FROM object_rights WHERE account_id = ?', [accountId])
       await t.run('UPDATE billing_events SET account_id = NULL WHERE account_id = ?', [accountId])
       const sessionHashes = (await t.all<{ token_hash: string }>('SELECT token_hash FROM sessions WHERE account_id = ?', [accountId])).map((r) => r.token_hash)
-      // der Rest hängt per ON DELETE CASCADE am Konto: Sitzungen, Geräte, Mitgliedschaften, Links, Org-Mitgliedschaften,
-      // Abo, Passkeys, Browser-Sitzungen
+      // the rest is attached to the account via ON DELETE CASCADE: sessions, devices, memberships, links, org memberships,
+      // subscription, passkeys, browser sessions
       await t.run('DELETE FROM accounts WHERE id = ?', [accountId])
       return { email: account.email, blobParts, sessionHashes }
     })
@@ -354,7 +354,7 @@ export class WebStore {
     }
   }
 
-  /** abgeschlossene Blobs eines Bereichs samt Teilen */
+  /** completed blobs of a space including parts */
   async spaceBlobs(spaceId: string): Promise<{ id: string; object_id: string; size: number; parts: number }[]> {
     return this.sql.all(
       `SELECT b.id, b.object_id, b.size, b.parts FROM blobs b JOIN objects o ON o.id = b.object_id

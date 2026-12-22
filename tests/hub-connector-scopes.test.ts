@@ -1,4 +1,4 @@
-// Connectors je Projekt: alle Projekte (mit Abschalten je Projekt) oder nur bestimmte; „Ohne Projekt“ zählt mit.
+// Connectors per project: all projects (with per-project disabling) or only specific ones; "Ohne Projekt" counts too.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,8 +13,8 @@ beforeEach(() => {
   initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-scope-')), deviceName: 'Test' })
 })
 
-describe('Connector-Bereich', () => {
-  it('bestehende Connectors gelten überall; nur-Projekt X erscheint nicht in Y und nicht ohne Projekt', () => {
+describe('Connector scope', () => {
+  it('existing connectors apply everywhere; project-X-only does not appear in Y nor without a project', () => {
     const repo = getRepo()
     const x = repo.createProject({ name: 'X', path: '/tmp' })
     const y = repo.createProject({ name: 'Y', path: '/tmp' })
@@ -26,29 +26,29 @@ describe('Connector-Bereich', () => {
     expect(names(x.id)).toEqual(['alle', 'nurx'])
     expect(names(y.id)).toEqual(['alle'])
     expect(names(inbox.id)).toEqual(['alle'])
-    // global, in X abgeschaltet
+    // global, disabled in X
     setConnectorInProject(all.id, x.id, false)
     expect(names(x.id)).toEqual(['nurx'])
     expect(names(y.id)).toEqual(['alle'])
     expect(getConnector(all.id).offIn).toEqual([x.id])
-    // Chats ohne Projekt einschalten
+    // enable chats without a project
     setConnectorInProject(only.id, inbox.id, true)
     expect(names(inbox.id)).toEqual(['alle', 'nurx'])
     expect(connectorsForProject(y.id).map((c) => [c.connector.name, c.inProject])).toEqual([
       ['alle', true],
       ['nurx', false]
     ])
-    // globaler Schalter „aus“ gewinnt immer
+    // global switch "off" always wins
     setConnectorEnabled(only.id, false)
     expect(names(x.id)).toEqual([])
-    // zurück auf „alle“: nur-Zuordnungen weg, Abschaltungen bleiben
+    // back to "all": only-assignments gone, disablings stay
     setConnectorEnabled(only.id, true)
     setConnectorScope(only.id, 'all')
     expect(getConnector(only.id)).toMatchObject({ scope: 'all', onlyIn: [] })
     expect(names(y.id)).toEqual(['alle', 'nurx'])
   })
 
-  it('Zuordnungen verschwinden mit dem Projekt; unbekannte Projekte werden abgelehnt', () => {
+  it('assignments disappear with the project; unknown projects are rejected', () => {
     const repo = getRepo()
     const x = repo.createProject({ name: 'X', path: '/tmp' })
     const c = saveConnector({ name: 'nurx', transport: 'http', url: 'https://b.example/mcp' })

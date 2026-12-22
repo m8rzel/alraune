@@ -1,4 +1,4 @@
-// Abgleich im Hintergrund starten (bei „Nur lokal“ tut start() nichts: kein Netz, kein Schlüssel-Zugriff)
+// Start syncing in the background (with "Local only", start() does nothing: no network, no key access)
 import { registerStarter } from '../services/startup'
 import { syncEngine } from './ipc'
 

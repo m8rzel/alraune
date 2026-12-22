@@ -1,6 +1,6 @@
-// Live-Artefakte (Stufe 4), Fähigkeit ask: kurze, gedächtnislose Antworten über die Harness des Betrachters.
-// Ohne Werkzeuge, ohne MCP, ohne gespeicherte Sitzung (Adapter.sample, bisher nur Claude Code), mit Zustimmung je
-// Person, Grenzen je Seite und Abbruch. Läuft immer auf diesem Mac, egal wo das Projekt sonst arbeitet.
+// Live artifacts (stage 4), capability ask: short, memoryless answers via the viewer's harness.
+// Without tools, without MCP, without a stored session (Adapter.sample, so far only Claude Code), with consent per
+// person, limits per page and cancellation. Always runs on this Mac, no matter where the project otherwise works.
 import type { AskMessage, RuntimePush } from '@shared/api/runtime'
 import type { HarnessId } from '@shared/types'
 import { getRepo } from '../context'
@@ -12,17 +12,17 @@ import { t } from '@shared/i18n'
 export const ASK_LIMITS = {
   /** Eingabe gesamt (Nachrichten + Systemanweisung), Zeichen */
   inputChars: 32_000,
-  /** Antwort: danach wird abgebrochen und truncated gemeldet */
+  /** Answer: after this it is cut off and truncated is reported */
   outputChars: 32_000,
   perMinute: 6,
   perDay: 60,
-  /** alle Seiten zusammen auf diesem Gerät */
+  /** all pages together on this device */
   devicePerDay: 200,
   timeoutMs: 120_000,
   messages: 40
 }
 
-/** Harnesses, die kurze Antworten garantiert ohne Werkzeuge geben können (Reihenfolge = Vorrang) */
+/** Harnesses that can guarantee short answers without tools (order = precedence) */
 const ASK_HARNESSES: HarnessId[] = ['claude-code']
 
 const BASE_SYSTEM = [
@@ -48,7 +48,7 @@ interface Running {
 }
 
 const running = new Map<string, Running>()
-/** Zeitpunkte der Läufe der letzten 24 h je Seite – in den Einstellungen, damit ein Neustart die Grenze nicht aufhebt */
+/** Timestamps of the runs in the last 24 h per page – in the settings, so a restart doesn't lift the limit */
 const HISTORY_KEY = 'runtime.askHistory'
 
 function readHistory(): Record<string, number[]> {
@@ -60,7 +60,7 @@ export function resetAskLimits(): void {
   getRepo().setSetting(HISTORY_KEY, {})
 }
 
-/** Prüft die Grenzen je Seite und Gerät und zählt den Lauf; Fehlertext oder null */
+/** Checks the limits per page and device and counts the run; error text or null */
 function takeSlot(artifactId: string, now: number): string | null {
   const all: Record<string, number[]> = {}
   for (const [k, list] of Object.entries(readHistory())) {
@@ -78,7 +78,7 @@ function takeSlot(artifactId: string, now: number): string | null {
 
 export type AskOutcome = { ok: true; text: string; truncated: boolean } | { ok: false; code: 'rate_limited' | 'too_large' | 'invalid_request' | 'not_granted' | 'cancelled' | 'timeout' | 'unavailable'; message: string; text?: string }
 
-/** Nachrichten → ein Auftrag (die CLI bekommt einen Text); letzte Nachricht muss vom Nutzer sein */
+/** Messages → one task (the CLI gets one text); the last message must be from the user */
 export function askPrompt(messages: AskMessage[]): string {
   if (messages.length === 1) return messages[0].content
   const before = messages
@@ -101,8 +101,8 @@ export function cleanAskMessages(raw: unknown): AskMessage[] | null {
 }
 
 /**
- * Ein Lauf. key = Instanz + askId (für den Abbruch); push meldet Zwischenstände (text = ganze Antwort bisher).
- * Die Zustimmung prüft der Vermittler vorher.
+ * One run. key = instance + askId (for cancellation); push reports intermediate states (text = whole answer so far).
+ * The broker checks consent beforehand.
  */
 export async function runAsk(
   o: { artifactId: string; projectId: string; key: string; askId: string; messages: AskMessage[]; system?: string; now: number },
@@ -112,7 +112,7 @@ export async function runAsk(
   if (!avail.harness) return { ok: false, code: 'not_granted', message: avail.reason ?? t('Not available') }
   const size = o.messages.reduce((n, m) => n + m.content.length, 0) + (o.system?.length ?? 0)
   if (size > ASK_LIMITS.inputChars) return { ok: false, code: 'too_large', message: t('Request too large (at most {count} characters)', { count: ASK_LIMITS.inputChars }) }
-  // eine Antwort je Seite zugleich
+  // one answer per page at a time
   for (const k of running.keys()) if (k.startsWith(`${o.artifactId}\n`)) return { ok: false, code: 'rate_limited', message: t('An answer is already running for this page') }
   const slot = takeSlot(o.artifactId, o.now)
   if (slot) return { ok: false, code: 'rate_limited', message: slot }
@@ -163,7 +163,7 @@ export async function runAsk(
   return { ok: true, text, truncated: false }
 }
 
-/** Abbruch durch die Seite (signal) oder weil die Seite zugeht */
+/** Cancellation by the page (signal) or because the page closes */
 export function cancelAsk(artifactId: string, key: string): boolean {
   const r = running.get(`${artifactId}\n${key}`)
   if (!r) return false
@@ -172,7 +172,7 @@ export function cancelAsk(artifactId: string, key: string): boolean {
   return true
 }
 
-/** Alle Läufe einer Seiten-Instanz abbrechen */
+/** Cancel all runs of a page instance */
 export function cancelAsksOf(instance: string): void {
   for (const [k, r] of running) {
     if (k.split('\n')[1]?.startsWith(`${instance}:`)) {

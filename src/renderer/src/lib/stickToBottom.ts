@@ -1,10 +1,10 @@
-// Am Ende kleben wie bei claude.ai: Solange der Nutzer unten ist, folgt der Verlauf neuen Inhalten. Jede Bewegung
-// nach oben (Rad/Trackpad, Tasten, Scrollbalken ziehen, Touch) schaltet das Folgen SOFORT ab – nicht erst ab einer
-// Schwelle, sonst zieht jedes neue Stück Text die Liste zurück, während man hochscrollt (Flackern). Wieder an geht es
-// erst ganz unten oder über „Zum Ende“.
+// Stick to the bottom like claude.ai: as long as the user is at the bottom, the history follows new content. Any movement
+// upward (wheel/trackpad, keys, dragging the scrollbar, touch) turns following off IMMEDIATELY – not only past a
+// threshold, otherwise every new piece of text pulls the list back while scrolling up (flicker). It only turns back on
+// at the very bottom or via "Jump to end".
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
-/** Abstand zum Ende, ab dem „unten“ gilt (Rundung, Subpixel). */
+/** Distance to the end from which "bottom" applies (rounding, subpixels). */
 export const BOTTOM_SLACK = 4
 const SCROLL_STYLE = { overflowAnchor: 'none' } as const
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
@@ -14,8 +14,8 @@ export function isAtBottom(el: HTMLElement, slack = BOTTOM_SLACK): boolean {
 }
 
 /**
- * Verwaltet stick (Ref für VirtualList & Effekte) und showJump (Knopf „Zum Ende“) für einen Scroll-Container.
- * onScroll an den Container hängen; jumpToEnd für den Knopf und beim Absenden.
+ * Manages stick (ref for VirtualList & effects) and showJump (button "Jump to end") for a scroll container.
+ * Attach onScroll to the container; jumpToEnd for the button and when sending.
  */
 export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, resetKey?: unknown) {
   const stick = useRef(true)
@@ -23,20 +23,20 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
   const lastTop = useRef(0)
 
   const release = useCallback((el: HTMLElement) => {
-    // Schon ganz oben (oder alles passt ins Fenster): nichts zu lösen, sonst ginge das Folgen grundlos aus
+    // Already at the very top (or everything fits in the window): nothing to release, otherwise following would turn off for no reason
     if (!stick.current || el.scrollTop <= 0) return
     stick.current = false
-    // Ab hier zählt nur eine echte Bewegung nach unten; das verspätete Scroll-Ereignis des letzten Nachziehens nicht
+    // From here on only a real movement down counts; the delayed scroll event of the last catch-up doesn't
     lastTop.current = el.scrollTop
     setShowJump(true)
   }, [])
 
-  // Als React-Props am Container (nicht per addEventListener beim Einhängen): der Container erscheint oft erst nach
-  // dem Laden, ein einmaliger Effekt fände ihn dann nicht
+  // As React props on the container (not via addEventListener on mount): the container often only appears after
+  // loading, a one-time effect wouldn't find it then
   const dragging = useRef(false)
   const onWheel = useCallback((e: React.WheelEvent<HTMLElement>) => {
     if (e.deltaY < 0) release(e.currentTarget)
-    // Schon am Ende: Weiterscrollen löst kein Scroll-Ereignis mehr aus, soll aber wieder folgen
+    // Already at the end: scrolling further no longer fires a scroll event, but should follow again
     else if (e.deltaY > 0 && !stick.current && isAtBottom(e.currentTarget)) {
       stick.current = true
       setShowJump(false)
@@ -45,7 +45,7 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
   const onKeyDown = useCallback((e: React.KeyboardEvent<HTMLElement>) => {
     if (UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) release(e.currentTarget)
   }, [release])
-  // Scrollbalken oder Touch: Zeiger direkt auf dem Container (nicht auf einem Eintrag) → die Bewegung entscheidet
+  // Scrollbar or touch: pointer directly on the container (not on an entry) → the movement decides
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
     if (e.target === e.currentTarget || e.pointerType === 'touch') {
       dragging.current = true
@@ -59,7 +59,7 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
     }
   }, [])
 
-  // Neuer Thread / anderer Reiter: wieder unten anfangen
+  // New thread / different tab: start at the bottom again
   useEffect(() => {
     stick.current = true
     setShowJump(false)
@@ -70,8 +70,8 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
     const before = lastTop.current
     if (dragging.current && el.scrollTop < before) release(el)
     lastTop.current = el.scrollTop
-    // Nur nach unten wieder ankleben: Langsames Hochscrollen (1–3 px je Ereignis) bleibt innerhalb von BOTTOM_SLACK und
-    // würde sonst sofort zurückgezogen
+    // Only re-stick going down: slow scrolling up (1–3 px per event) stays within BOTTOM_SLACK and
+    // would otherwise be pulled back immediately
     if (isAtBottom(el) && el.scrollTop > before) stick.current = true
     setShowJump(!stick.current)
   }, [release])
@@ -83,9 +83,9 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
     if (el) el.scrollTop = el.scrollHeight
   }, [scrollRef])
 
-  /** An den Scroll-Container hängen: {...scrollProps} */
-  // tabIndex -1: Klick in den Verlauf fokussiert den Container, damit Bild↑/Pfeil↑ hier ankommen (ohne Tab-Stopp)
-  // overflow-anchor aus: VirtualList gleicht Höhenänderungen selbst aus; der Browser täte es ein zweites Mal
+  /** Attach to the scroll container: {...scrollProps} */
+  // tabIndex -1: a click into the history focuses the container so that PageUp/ArrowUp arrive here (without a tab stop)
+  // overflow-anchor off: VirtualList compensates height changes itself; the browser would do it a second time
   const scrollProps = { onScroll, onWheel, onKeyDown, onPointerDown, tabIndex: -1, style: SCROLL_STYLE }
   return { stick, showJump, scrollProps, jumpToEnd }
 }

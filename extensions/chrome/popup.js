@@ -1,5 +1,5 @@
-// Popup am Symbol: Verbindungsstatus, wer gerade im Browser arbeitet (Klick öffnet die Seitenleiste bei diesem Thread,
-// Stopp direkt in der Zeile), Leerzustand, Hilfe bei fehlender Verbindung, Knopf zur Seitenleiste.
+// Popup on the icon: connection status, who is currently working in the browser (click opens the side panel at that
+// thread, stop right in the row), empty state, help when there is no connection, button to the side panel.
 import { connectUi, el, localizePage, logo, syncToolbarIcon } from './client.js'
 import { HARNESS_ICONS } from './harness-icons.js'
 import { compact, initials, msg, popupModel, rowSubtitle } from './lib.js'
@@ -14,7 +14,7 @@ syncToolbarIcon()
 let windowId = null
 chrome.windows.getCurrent().then((w) => (windowId = w.id))
 
-/** Fester SVG-Text aus dieser Datei (nie Daten von außen) → Element */
+/** Fixed SVG text from this file (never outside data) → element */
 function svg(markup) {
   const t = document.createElement('template')
   t.innerHTML = markup
@@ -27,7 +27,7 @@ const ICON_STOP = '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1"
 const ICON_OPEN =
   '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V4.5A.5.5 0 0 1 3 4h3.5"/></svg>'
 
-/** Kleine Bilder für Leer-, Getrennt- und Einrichten-Zustand (Akzentfläche, Linien in Textfarbe) */
+/** Small images for the empty, disconnected and setup states (accent area, lines in text color) */
 const ART = {
   idle: `<svg class="p-art" viewBox="0 0 84 84" fill="none" aria-hidden="true">
     <circle cx="42" cy="42" r="40" style="fill:var(--accent-soft)"/>
@@ -57,7 +57,7 @@ const api = connectUi(render)
 
 document.getElementById('open-app').addEventListener('click', openApp)
 
-/** alraune://open holt die App nach vorn (Chrome fragt beim ersten Mal, ob es Alraune öffnen darf). */
+/** alraune://open brings the app to the front (Chrome asks the first time whether it may open Alraune). */
 function openApp() {
   chrome.tabs.create({ url: 'alraune://open' }).then(
     () => window.close(),
@@ -65,9 +65,9 @@ function openApp() {
   )
 }
 
-/** Seitenleiste öffnen, optional bei einem Thread (Schlüssel im Fragment, die Seitenleiste springt dorthin). */
+/** Open the side panel, optionally at a thread (key in the fragment, the side panel jumps there). */
 function openPanel(key) {
-  // beides direkt im Klick: über einen await ginge die Nutzergeste verloren
+  // both directly in the click: across an await the user gesture would be lost
   void chrome.sidePanel.setOptions({ path: key ? `sidepanel.html#${encodeURIComponent(key)}` : 'sidepanel.html' }).catch(() => {})
   chrome.sidePanel.open({ windowId }).then(
     () => window.close(),
@@ -88,7 +88,7 @@ function harnessTile(name) {
   return tile
 }
 
-/** Zeile je Thread, nach Schlüssel wiederverwendet (Fokus und gedrückter Stopp bleiben bei jedem Schritt erhalten). */
+/** Row per thread, reused by key (focus and a pressed stop are kept across every step). */
 const rows = new Map()
 
 function makeRow(key) {
@@ -138,7 +138,7 @@ function updateRow(r, s) {
   }
 }
 
-/** Liste auf die Sitzungen bringen, ohne vorhandene Zeilen neu zu bauen */
+/** Bring the list in line with the sessions without rebuilding existing rows */
 function syncList(list, sessions, seen) {
   sessions.forEach((s, i) => {
     seen.add(s.key)
@@ -160,7 +160,7 @@ function primaryButton() {
   return b
 }
 
-/** Gerüst je Zustand; nur bei einem Wechsel des Zustands neu gebaut */
+/** Skeleton per state; only rebuilt when the state changes */
 let frame = null
 
 function buildFrame(kind) {
@@ -205,7 +205,7 @@ function render(state) {
   pill.dataset.state = m.pill.state
   pillText.textContent = m.pill.text
   versions.textContent = `${msg('versionExtension', chrome.runtime.getManifest().version)}${state.appVersion ? ` · App ${state.appVersion}` : ''}`
-  // Im getrennten Zustand ist „Alraune öffnen“ schon der Hauptknopf
+  // In the disconnected state "Open Alraune" is already the main button
   document.getElementById('open-app').hidden = m.kind === 'off'
   if (frame?.kind !== m.kind) {
     frame = buildFrame(m.kind)

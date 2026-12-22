@@ -1,6 +1,6 @@
-// Teilen-Dialog am Projekt oder an einem einzelnen Stück (Artefakt, Doc, Chat; ohne Projekt immer einzeln, sync/pieces.ts): Person per E-Mail hinzufügen (Sicherheitscode vergleichen → Rolle → teilen),
-// Wer Zugriff hat (nur Eingeladene, ganze Organisation oder Team, Access.tsx), Mitglieder (Rolle ändern, entfernen), Lese-Links (Momentaufnahme) anlegen, kopieren, aktualisieren, löschen.
-// Ohne eingerichteten Speicherort/Schlüssel nur ein Hinweis mit Weg in die Einstellungen.
+// Share dialog on the project or on a single piece (artifact, doc, chat; without a project always single, sync/pieces.ts): add a person by email (compare safety code → role → share),
+// who has access (only invited, whole organization or team, Access.tsx), members (change role, remove), create, copy, update, delete read links (snapshot).
+// Without storage/key set up, only a notice with the way to the settings.
 import { useEffect, useRef, useState } from 'react'
 import { Copy, Link2, LogOut, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -21,7 +21,7 @@ import { LinkTargetPicker } from './LinkTarget'
 import { t, tn } from '@shared/i18n'
 
 const roleOptions = () => ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], description: ROLE_HINTS[r] }))
-/** Besitzer können die Rolle Besitzer weitergeben (sonst kommt ein alleiniger Besitzer nie aus dem Projekt) */
+/** Owners can hand over the owner role (otherwise a sole owner never gets out of the project) */
 const ownerRoleOptions = (): { value: ShareRole; label: string; description: string }[] => [
   ...roleOptions(),
   { value: 'owner', label: ROLE_LABELS.owner, description: t('Manages everything, including other owners.') }
@@ -30,10 +30,10 @@ const ownerRoleOptions = (): { value: ShareRole; label: string; description: str
 export type { PieceRef }
 
 /**
- * Knopf im Projekt-, Thread-, Doc- oder Artefaktkopf; im schmalen Kopf nur das Symbol. threadId: bietet „Als Kopie
- * teilen“ an. piece: das Stück selbst – ohne Projekt wird es direkt einzeln geteilt, in einem Projekt gibt es die Wahl
- * „Ganzes Projekt“ / „Nur dieses Stück“. Der Dialog lebt im Store (App.tsx): das Stück zieht dabei in seine Hülle um,
- * die Ansicht darunter darf sich neu aufbauen.
+ * Button in the project, thread, doc or artifact header; in the narrow header only the icon. threadId: offers "Share as a
+ * copy". piece: the piece itself – without a project it is shared individually right away, in a project there is the choice
+ * "Whole project" / "Only this piece". The dialog lives in the store (App.tsx): the piece moves into its shell meanwhile,
+ * the view below may rebuild.
  */
 export function ShareButton({ projectId, threadId, compact, piece }: { projectId: string | null; threadId?: string | null; compact?: boolean; piece?: PieceRef }) {
   const s = useStore()
@@ -51,7 +51,7 @@ export function ShareButton({ projectId, threadId, compact, piece }: { projectId
   )
 }
 
-/** „Ohne Projekt“ (Eingang) oder gar kein Projekt: geteilt wird dort nur einzeln (eigene Hülle je Stück) */
+/** "No project" (inbox) or no project at all: sharing there is only individual (own shell per piece) */
 export function isUnshareable(projectId: string | null | undefined): projectId is null | undefined | typeof INBOX_PROJECT_ID {
   return !projectId || projectId === INBOX_PROJECT_ID
 }
@@ -59,10 +59,10 @@ export function isUnshareable(projectId: string | null | undefined): projectId i
 const PIECE_WORD: Record<PieceKind, string> = translatedLabels({ artifact: 'this artifact', doc: 'this doc', thread: 'this chat' })
 
 /**
- * Hülle für ein Stück anlegen bzw. finden (share.pieceStart). Was dieser Dialog angelegt hat, löst release() beim
- * Schließen wieder auf, solange nichts geteilt wurde (der Hauptprozess prüft das: ohne Sync-Objekt nie geteilt). Das
- * gilt auch, wenn der Dialog anders verschwindet (Unmount) oder das Anlegen erst danach fertig wird; was trotzdem liegen
- * bleibt, räumt der nächste Start auf (pieces.ts releaseStale).
+ * Create or find a shell for a piece (share.pieceStart). What this dialog created, release() dissolves again on
+ * close as long as nothing was shared (the main process checks: without a sync object never shared). That
+ * also applies if the dialog disappears otherwise (unmount) or creation only finishes afterwards; whatever still
+ * remains is cleaned up by the next start (pieces.ts releaseStale).
  */
 export function usePieceHull(): { start: (p: PieceRef) => Promise<string | null>; release: () => void } {
   const s = useStore()
@@ -95,13 +95,13 @@ export function usePieceHull(): { start: (p: PieceRef) => Promise<string | null>
       return null
     })
     if (!r) return null
-    // Dialog ist inzwischen weg: gleich wieder freigeben (der Hauptprozess lässt geteilte Hüllen ohnehin stehen)
+    // Dialog is gone by now: release right away (the main process keeps shared shells anyway)
     if (gone.current) {
       giveBack({ hull: r.projectId, piece: p })
       return null
     }
     started.current = { hull: r.projectId, piece: p }
-    // Ein offener Chat zieht mit (die Ansicht braucht sein Projekt)
+    // An open chat moves along (the view needs its project)
     if (p.kind === 'thread' && s.view === 'project' && s.threadId === p.itemId && s.projectId !== r.projectId) s.openThread(r.projectId, p.itemId)
     return r.projectId
   }
@@ -111,7 +111,7 @@ export function usePieceHull(): { start: (p: PieceRef) => Promise<string | null>
 export function ShareDialog({ projectId, threadId, piece, onClose }: { projectId: string | null; threadId?: string | null; piece?: PieceRef | null; onClose: () => void }) {
   const s = useStore()
   const sync = useSyncReady()
-  // Stand beim Öffnen festhalten: zieht das Stück gleich in seine Hülle, ändert sich das Projekt der Ansicht darunter
+  // Capture the state on open: if the piece moves into its shell right away, the project of the view below changes
   const [origin] = useState(projectId)
   const already = pieceOf(s, origin)
   const loose = isUnshareable(origin)
@@ -132,7 +132,7 @@ export function ShareDialog({ projectId, threadId, piece, onClose }: { projectId
     if (h) setHull(h)
     else if (!loose) setMode('project')
   }
-  // Ohne Projekt: gleich einzeln teilen, keine Zwischenfrage
+  // Without a project: share individually right away, no intermediate question
   useEffect(() => {
     if (loose && piece && sync.ready && !hull && !starting) void startPiece()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -186,7 +186,7 @@ export function ShareDialog({ projectId, threadId, piece, onClose }: { projectId
   )
 }
 
-/** Stück in einem Projekt: das ganze Projekt teilen oder nur dieses Stück (eigener Schlüssel, eigene Personen) */
+/** Piece in a project: share the whole project or only this piece (own key, own people) */
 function ScopeChoice({
   piece,
   projectName,
@@ -233,9 +233,9 @@ function ScopeChoice({
 function ShareBody({ projectId, threadId, piece, onClose }: { projectId: string; threadId: string | null; piece: PieceRef | null; onClose: () => void }) {
   const share = useApi('share.get', [projectId], onShareEvent)
   const d = share.data ?? null
-  // Organisation einmal laden: Stand oben und Mitgliederliste brauchen dieselbe
+  // Load the organization once: the status at the top and the member list need the same one
   const org = useApi('org.get', d?.scope === 'org' && d.orgId ? [d.orgId] : null, onShareEvent)
-  // Die Aufrufe liefern den neuen Stand mit; neu geladen wird trotzdem, damit nichts Veraltetes stehen bleibt
+  // The calls return the new state; we still reload so nothing stale remains
   const update = () => share.reload()
   if (share.error && !d) return <span className="text-[13.5px] text-text2">{share.error}</span>
   if (!d) return <Spinner />
@@ -262,7 +262,7 @@ function SectionTitle({ children }: { children: string }) {
   return <h3 className="m-0 text-[13px] font-medium text-muted">{children}</h3>
 }
 
-// ---------------------------------------------------------------- Person hinzufügen
+// ---------------------------------------------------------------- Add person
 
 function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: ProjectShare | undefined) => void }) {
   const call = useShareAct()
@@ -347,7 +347,7 @@ function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: P
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true)
-                  // Der eben verglichene Code geht mit: nur wenn er noch passt, wird geteilt und die Person als bestätigt gemerkt
+                  // The just-compared code goes along: only if it still matches is it shared and the person remembered as confirmed
                   const r = await call('share.add', projectId, found.email, role, found.safetyCode)
                   if (r) {
                     toast.success(t('Shared with {email}', { email: found.email }))
@@ -370,13 +370,13 @@ function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: P
   )
 }
 
-// ---------------------------------------------------------------- Mitglieder
+// ---------------------------------------------------------------- Members
 
 function Members({ share, org, onChange, onLeft }: { share: ProjectShare; org: OrgDetail | null; onChange: (s: ProjectShare | undefined) => void; onLeft: () => void }) {
   const call = useShareAct()
   const s = useStore()
   const me = share.members.find((m) => m.self)
-  // Projekt einer Organisation: deren Mitglieder kommen über die Organisation und werden dort verwaltet, nicht hier
+  // Project of an organization: its members come via the organization and are managed there, not here
   const viaOrg = new Set(share.scope === 'org' ? (org?.members ?? []).map((m) => m.account) : [])
   return (
     <div className="flex flex-col gap-2">
@@ -503,9 +503,9 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
   const call = useShareAct()
   const [expiry, setExpiry] = useState<ExpiryChoice>('7')
   const [password, setPassword] = useState('')
-  // Einzelnes Stück: der Link zeigt genau dieses Stück (Artefakt bzw. Doc wie im Lese-Link-Dialog), keine Auswahl
+  // Single piece: the link shows exactly this piece (artifact or doc as in the read-link dialog), no choice
   const [target, setTarget] = useState<LinkTargetValue>(piece?.kind === 'artifact' ? `artifact:${piece.itemId}` : piece?.kind === 'doc' ? `doc:${piece.itemId}` : 'project')
-  // „Skripte ausführen“ (Standard an): Seiten und Boards mit Skripten laufen im Link wie in der App
+  // "Run scripts" (on by default): pages and boards with scripts run in the link as in the app
   const [scripts, setScripts] = useState(true)
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
@@ -547,7 +547,7 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
             : t('With a password the address alone is not enough. Pass on the password separately – it cannot be shown later.')}
         </span>
       </div>
-      {/* Nur wo Seiten oder Boards mitkommen: ganzes Projekt, Artefakt, Design */}
+      {/* Only where pages or boards are included: whole project, artifact, design */}
       {!/^(thread|doc):/.test(target) && (
       <label className="flex items-start gap-2 text-[13px] text-text2">
         <Checkbox checked={scripts} onChange={setScripts} label={t('Run scripts')} testId="link-scripts" />
@@ -581,7 +581,7 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
   )
 }
 
-/** capture: erfasster Stand der Vorschau beim Aktualisieren (Live-Seiten; null = keiner) */
+/** capture: captured state of the preview on update (live pages; null = none) */
 export function LinkRow({ l, onRefreshed, onDeleted, capture }: { l: ShareLink; onRefreshed: (l: ShareLink) => void; onDeleted: () => void; capture?: () => Promise<RenderedPage | null> }) {
   const call = useShareAct()
   const [busy, setBusy] = useState(false)
@@ -650,13 +650,13 @@ export function LinkRow({ l, onRefreshed, onDeleted, capture }: { l: ShareLink; 
 
 export const expirySelect = () => EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : tn(o.days ?? 0, 'Expires after 1 day', 'Expires after {count} days') }))
 
-/** Ablauf nachträglich ändern: neue Laufzeit ab jetzt oder ohne Ablauf */
+/** Change expiry afterwards: new duration from now or no expiry */
 function ExpiryChange({ l, onChanged }: { l: ShareLink; onChanged: (l: ShareLink) => void }) {
   const call = useShareAct()
   const [busy, setBusy] = useState(false)
   return (
     <div className="flex items-center gap-2">
-      {/* Ohne Wert zeigt die Auswahl nur den Platzhalter – „Ablauf ändern …“ ist keine wählbare Option */}
+      {/* Without a value the select shows only the placeholder – "Change expiry …" is not a selectable option */}
       <Select<ExpiryChoice | ''>
         size="sm"
         label={t('Change link expiry')}

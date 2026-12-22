@@ -1,5 +1,5 @@
-// Skills: Anleitungen (Ordner mit SKILL.md), die jede Harness bekommt – Claude Code lädt sie nativ, die übrigen lesen
-// sie bei Bedarf über eine Übersicht im Systemkontext. Übernehmen aus den Skill-Ordnern der CLIs, selbst anlegen.
+// Skills: instructions (folders with SKILL.md) that every harness gets – Claude Code loads them natively, the others read
+// them on demand via an overview in the system context. Import from the CLIs' skill folders, create your own.
 import { useEffect, useState } from 'react'
 import { BookOpen, ChevronDown, Download, Pencil, Plus, X } from 'lucide-react'
 import { SKILL_NAME_RE as NAME_RE, type SkillView as Skill } from '@shared/api/hub'

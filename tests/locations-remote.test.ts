@@ -1,4 +1,4 @@
-// Arbeitsorte ohne echte Ziele: Quoting, Ortsauflösung, Boot-Präambel (lokal per sh ausgeführt), Parser.
+// Work locations without real targets: quoting, location resolution, boot preamble (run locally via sh), parsers.
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,13 +16,13 @@ beforeAll(() => {
   mkdirSync(SCRATCH, { recursive: true })
   tmp = mkdtempSync(join(SCRATCH, 'loc-unit-'))
   oldTmp = process.env.TMPDIR
-  process.env.TMPDIR = tmp // os.tmpdir() → Scratch, damit Temp-Dateien im Scratch landen
+  process.env.TMPDIR = tmp // os.tmpdir() → scratch, so temp files end up in scratch
 })
 afterAll(() => {
   process.env.TMPDIR = oldTmp
 })
 
-/** Führt das Startskript eines Plans lokal mit sh aus (wie docker exec … sh -c, nur ohne Container). */
+/** Runs a plan's start script locally with sh (like docker exec … sh -c, just without a container). */
 function runPlanLocally(starter: string, input: string): Promise<{ code: number | null; out: string; err: string }> {
   return new Promise((resolve) => {
     const c = spawn('/bin/sh', ['-c', starter], { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -31,14 +31,14 @@ function runPlanLocally(starter: string, input: string): Promise<{ code: number 
     c.stdout.on('data', (d) => (out += d))
     c.stderr.on('data', (d) => (err += d))
     c.on('close', (code) => resolve({ code, out, err }))
-    // Das Skript liest nur so viel stdin, wie es braucht, und endet dann – ein später Schreibversuch ergibt EPIPE (kein Fehler)
+    // The script reads only as much stdin as it needs and then ends – a late write attempt yields EPIPE (not an error)
     c.stdin.on('error', () => {})
     c.stdin.end(input)
   })
 }
 
-describe('Arbeitsort auflösen', () => {
-  it('versteht local, docker:<c>, ssh:<host> und lehnt cloud ab', () => {
+describe('Resolving the work location', () => {
+  it('understands local, docker:<c>, ssh:<host> and rejects cloud', () => {
     expect(workLocationFor('local', '/p')).toEqual({ kind: 'local', cwd: '/p' })
     expect(workLocationFor('docker:leitstand-x', '/p')).toEqual({ kind: 'docker', cwd: '/p', host: 'leitstand-x' })
     expect(workLocationFor('ssh:mini', '/r')).toEqual({ kind: 'ssh', cwd: '/r', host: 'mini' })
@@ -46,7 +46,7 @@ describe('Arbeitsort auflösen', () => {
     expect(isLocationSupported(c)).toBe(false)
     expect(new UnsupportedLocationError(c).message).toMatch(/cloud/)
   })
-  it('lehnt Hosts ab, die als Option gelesen würden', () => {
+  it('rejects hosts that would be read as an option', () => {
     expect(() => workLocationFor('ssh:-oProxyCommand=x', '/p')).toThrow(/Ungültig/)
     expect(() => workLocationFor('docker:a b', '/p')).toThrow(/Ungültig/)
     expect(() => workLocationFor('ftp:x', '/p')).toThrow(/Unbekannt/)
@@ -54,7 +54,7 @@ describe('Arbeitsort auflösen', () => {
 })
 
 describe('Quoting', () => {
-  it('übersteht Leerzeichen, Anführungszeichen und $', async () => {
+  it('survives spaces, quotes and $', async () => {
     const nasty = `a b 'c' "d" $HOME \`x\` ; rm -rf /`
     const r = await runPlanLocally(`printf '%s' ${shq(nasty)}`, '')
     expect(r.out).toBe(nasty)
@@ -62,14 +62,14 @@ describe('Quoting', () => {
   })
 })
 
-describe('Boot-Präambel', () => {
-  it('reicht Argumente, Umgebung, Temp-Dateien und stdin durch und schreibt die PID', async () => {
+describe('Boot preamble', () => {
+  it('passes arguments, environment, temp files and stdin through and writes the PID', async () => {
     const cfgDir = mkdtempSync(join(tmp, 'leitstand-mcp-'))
     const cfg = join(cfgDir, 'mcp.json')
     writeFileSync(cfg, JSON.stringify({ url: 'http://127.0.0.1:4711/mcp', token: "geh'eim" }))
     const work = mkdtempSync(join(tmp, 'work '))
     const runBase = mkdtempSync(join(tmp, 'runs-'))
-    // "CLI" = sh: liest Datei aus dem Argument, Umgebung und stdin
+    // "CLI" = sh: reads a file from the argument, environment and stdin
     const plan = planRemoteRun(
       { kind: 'docker', host: 'egal' },
       {
@@ -81,17 +81,17 @@ describe('Boot-Präambel', () => {
       }
     )
     expect(plan.args.slice(0, 3)).toEqual(['exec', '-i', 'egal'])
-    expect(plan.preamble).not.toContain(cfg) // Pfad wird durch Datei am Ziel ersetzt
+    expect(plan.preamble).not.toContain(cfg) // path is replaced by a file on the target
     const starter = plan.args[plan.args.length - 1]
     const r = await runPlanLocally(starter, plan.preamble + 'Auftrag mit -- und "Zeichen"')
     expect(r.err).toBe('')
     expect(r.out).toContain(`pwd=${work}`)
-    expect(r.out).toContain('cfg={"url":"http://host.docker.internal:4711/mcp","token":"geh\'eim"}') // Docker: Host-Adresse umgeschrieben
+    expect(r.out).toContain('cfg={"url":"http://host.docker.internal:4711/mcp","token":"geh\'eim"}') // Docker: host address rewritten
     expect(r.out).toContain('env=tok $sp ace')
     expect(r.out).toContain('in=Auftrag mit -- und "Zeichen"')
   })
 
-  it('meldet fehlenden Ordner und fehlende CLI', async () => {
+  it('reports missing folder and missing CLI', async () => {
     const a = planRemoteRun({ kind: 'docker', host: 'x' }, { cmd: 'sh', args: [], cwd: '/gibt/es/nicht', runBase: tmp })
     const r1 = await runPlanLocally(a.args[a.args.length - 1], a.preamble)
     expect(r1.code).toBe(98)
@@ -102,7 +102,7 @@ describe('Boot-Präambel', () => {
     expect(r2.err).toMatch(/gibtsnicht-cli ist am Ziel nicht installiert/)
   })
 
-  it('ssh: Rückwärts-Tunnel für den MCP-Port, Befehl als ein Argument', () => {
+  it('ssh: reverse tunnel for the MCP port, command as a single argument', () => {
     const p = planRemoteRun({ kind: 'ssh', host: 'mini' }, { cmd: 'claude', args: ['--x', 'http://127.0.0.1:5123/mcp?a=1'], cwd: '/Users/x/p' })
     expect(p.args).toContain('-R')
     expect(p.args).toContain('5123:127.0.0.1:5123')
@@ -114,14 +114,14 @@ describe('Boot-Präambel', () => {
 })
 
 describe('Parser', () => {
-  it('ssh_config: Hosts ohne Muster', () => {
+  it('ssh_config: hosts without patterns', () => {
     expect(parseSshConfigHosts('Host dev d2\n  HostName 1.2.3.4\nHost *\nhost mini # Kommentar\nHost !x a?b\nMatch all\n')).toEqual(['dev', 'd2', 'mini'])
   })
-  it('Probe-Ausgabe', () => {
+  it('probe output', () => {
     const r = parseProbe('os=Darwin arm64\ncli:claude=/u/claude\ncli:git=/usr/bin/git\ndir=yes\nwritable=yes\n')
     expect(r).toEqual({ os: 'Darwin arm64', clis: [{ id: 'claude', path: '/u/claude' }], git: true, folder: 'exists', writable: true })
   })
-  it('Container-Liste und Mounts', () => {
+  it('container list and mounts', () => {
     const c = parseContainers('leitstand-a\tnode:22\trunning\tUp 2 min\tleitstand.project=prj_1,foo=bar\nx\talpine\texited\tExited (0)\t\n')
     expect(c[0]).toMatchObject({ name: 'leitstand-a', running: true, leitstandProject: 'prj_1' })
     expect(c[1]).toMatchObject({ running: false, leitstandProject: null })
@@ -130,16 +130,16 @@ describe('Parser', () => {
     expect(mountsCover(m, '/Users/a/pp')).toBe(false)
     expect(mountsCover(m, '/x/z')).toBe(false)
   })
-  it('Terminal-Befehle', () => {
+  it('terminal commands', () => {
     expect(terminalCommand({ kind: 'local', cwd: '/p' })).toBeNull()
     expect(terminalCommand({ kind: 'ssh', cwd: '/p q', host: 'mini' })?.args).toContain('-t')
     expect(terminalCommand({ kind: 'docker', cwd: '/p', host: 'c' })?.args.slice(0, 2)).toEqual(['exec', '-it'])
   })
-  it('Worktree-Skript ist gültiges sh', async () => {
+  it('worktree script is valid sh', async () => {
     const r = await runPlanLocally(`sh -n -c ${shq(remoteWorktreeScript("/a b/'p'", 'thr_1', 'leitstand/x-1'))}`, '')
     expect(r.code).toBe(0)
   })
-  it('Worktree-Skript trägt .leitstand/ einmal in info/exclude ein und legt den Worktree an', async () => {
+  it('worktree script adds .leitstand/ to info/exclude once and creates the worktree', async () => {
     const repo = join(tmp, 'wt repo')
     mkdirSync(repo)
     const git = (cmd: string) => runPlanLocally(`cd ${shq(repo)} && ${cmd}`, '')
@@ -151,7 +151,7 @@ describe('Parser', () => {
     const ex = await git('cat .git/info/exclude')
     expect(ex.out.split('\n').filter((l) => l === '.leitstand/')).toHaveLength(1)
   })
-  it('Harness-Probe: Grok mit leerer auth.json ({}) gilt nicht als angemeldet', async () => {
+  it('harness probe: Grok with an empty auth.json ({}) does not count as logged in', async () => {
     const home = join(tmp, 'grokhome')
     const bin = join(tmp, 'grokbin')
     mkdirSync(home, { recursive: true })
@@ -165,7 +165,7 @@ describe('Parser', () => {
     expect(r.out).toContain('grok\tcreds\tyes')
     expect(r.out).not.toContain('"v"')
   })
-  it('Worktree-Skript schreibt info/exclude auch bei Projekt im Unterordner ins Repo', async () => {
+  it('worktree script writes info/exclude into the repo even with the project in a subfolder', async () => {
     const repo = join(tmp, 'sub repo')
     mkdirSync(join(repo, 'app', 'web'), { recursive: true })
     const git = (cmd: string) => runPlanLocally(`cd ${shq(repo)} && ${cmd}`, '')

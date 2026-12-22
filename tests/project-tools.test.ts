@@ -1,6 +1,6 @@
-// Projekt-Werkzeuge: Thread verschieben (gleiches Repo, anderes Repo, ohne Worktree, Sperren), angeheftete Dateien
-// (realpath, Symlink-Ausbruch), Speicheranzeige und Aufräumen verwaister Worktrees, eigener CLI-Pfad.
-// Test-Repos nur in LEITSTAND_TEST_SCRATCH (sonst System-Temp).
+// Project tools: move thread (same repo, other repo, without worktree, locks), pinned files
+// (realpath, symlink escape), storage display and cleanup of orphaned worktrees, own CLI path.
+// Test repos only in LEITSTAND_TEST_SCRATCH (otherwise system temp).
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -51,14 +51,14 @@ beforeEach(() => {
   initContext({ dataDir: tmp('pt-data-'), deviceName: 'test' })
 })
 
-describe('Thread verschieben', () => {
-  it('gleiches Repo: Worktree wandert per git worktree move, Nachrichten/Ereignisse/Artefakte/Kosten mit, Sitzung neu', async () => {
+describe('moving a thread', () => {
+  it('same repo: worktree moves via git worktree move, messages/events/artifacts/costs along, new session', async () => {
     const repo = getRepo()
     const dir = gitRepo()
     const a = repo.createProject({ name: 'A', path: dir })
     const b = repo.createProject({ name: 'B', path: join(dir, 'docs') })
     const { thread, wt, branch } = await withWorktree(a.id, dir)
-    writeFileSync(join(wt, 'neu.txt'), 'ungesichert\n') // uncommittet – geht beim gleichen Repo mit
+    writeFileSync(join(wt, 'neu.txt'), 'ungesichert\n') // uncommitted – comes along within the same repo
     saveThreadSession(thread.id, 'claude-code', 'sess-1')
     repo.addMessage({ projectId: a.id, threadId: thread.id, role: 'thread', content: 'Hallo' })
     repo.addEvent('thread.run', { costUsd: 0.5 }, a.id, thread.id)
@@ -74,19 +74,19 @@ describe('Thread verschieben', () => {
     expect(existsSync(wt)).toBe(false)
     expect(res.thread.projectId).toBe(b.id)
     expect(res.thread.branch).toBe(branch)
-    expect(res.thread.worktreePath).toBe(join(newRoot, 'docs')) // Zielprojekt ist der Unterordner docs/
+    expect(res.thread.worktreePath).toBe(join(newRoot, 'docs')) // target project is the subfolder docs/
     expect(res.thread.sessionId).toBeNull()
     expect(repo.db.prepare('SELECT COUNT(*) AS n FROM thread_sessions WHERE thread_id = ?').get(thread.id)).toEqual({ n: 0 })
     expect(repo.listMessages(b.id, thread.id).map((m) => m.content)).toContain('Hallo')
     expect(repo.listEvents({ projectId: b.id, type: 'thread.run' })).toHaveLength(1)
     expect(repo.getArtifact(art.id)?.projectId).toBe(b.id)
     expect(g(dir, 'worktree', 'list')).toContain(newRoot)
-    // Statuszeilen in beiden Projekt-Chats
+    // Status lines in both project chats
     expect(repo.listMessages(a.id, null).some((m) => m.content.includes('nach „B“ verschoben'))).toBe(true)
     expect(repo.listMessages(b.id, null).some((m) => m.content.includes('aus „A“ hierher verschoben'))).toBe(true)
   })
 
-  it('anderes Repo: gesperrt bei ungesicherten Änderungen oder eigenen Commits, sonst erlaubt und Worktree bleibt liegen', async () => {
+  it('other repo: locked with unsaved changes or own commits, otherwise allowed and the worktree stays behind', async () => {
     const repo = getRepo()
     const a = repo.createProject({ name: 'A', path: gitRepo() })
     const b = repo.createProject({ name: 'B', path: gitRepo() })
@@ -104,15 +104,15 @@ describe('Thread verschieben', () => {
     g(wt, 'reset', '-q', '--hard', 'HEAD~1')
     const res = await moveThread(thread.id, b.id)
     expect(res.mode).toBe('other-repo')
-    // Neuer eigener Worktree im Ziel – nie der Projektordner des Ziels
+    // New own worktree in the target – never the target's project folder
     expect(res.thread.worktreePath).toContain(join('worktrees', b.id))
     expect(res.thread.worktreePath).not.toBe(b.path)
     expect(res.thread.branch).toMatch(/^leitstand\//)
     expect(existsSync(res.thread.worktreePath!)).toBe(true)
-    expect(existsSync(wt)).toBe(true) // nichts gelöscht
+    expect(existsSync(wt)).toBe(true) // nothing deleted
   })
 
-  it('während des Verschiebens startet kein Lauf; Ziel ohne Commit gesperrt', async () => {
+  it('no run starts while moving; target without commit locked', async () => {
     const repo = getRepo()
     const a = repo.createProject({ name: 'A', path: gitRepo() })
     const t = repo.createThread({ projectId: a.id, title: 'Sperre', harness: 'codex', status: 'review' })
@@ -130,7 +130,7 @@ describe('Thread verschieben', () => {
     expect(targets.find((x) => x.projectId === e.id)?.blocked).toMatch(/keinen Commit/)
   })
 
-  it('ohne Worktree; gesperrt bei laufendem Thread, offener Karte und Ziel ohne Git', async () => {
+  it('without worktree; locked with running thread, open card and target without git', async () => {
     const repo = getRepo()
     const plainDir = tmp('pt-plain-')
     const a = repo.createProject({ name: 'A', path: plainDir })
@@ -151,10 +151,10 @@ describe('Thread verschieben', () => {
     expect(repo.getDecision(d.id)?.projectId).toBe(b.id)
   })
 
-  it('Chat ohne Projekt: Inbox ist nie Ziel, beim Verschieben bleibt der Scratch-Ordner mit Hinweis liegen', async () => {
+  it('chat without project: inbox is never a target, when moving the scratch folder stays behind with a hint', async () => {
     const repo = getRepo()
     const inbox = ensureInbox()
-    expect(ensureInbox().id).toBe(inbox.id) // nur einmal angelegt
+    expect(ensureInbox().id).toBe(inbox.id) // created only once
     const b = repo.createProject({ name: 'B', path: gitRepo() })
     const t = repo.createThread({ projectId: inbox.id, title: 'Chat', harness: 'claude-code', status: 'review' })
     const wd = await prepareWorkdir({ projectPath: inbox.path, dataDir: getCtx().dataDir, projectId: inbox.id, threadId: t.id, title: 'Chat', location: 'local' })
@@ -171,8 +171,8 @@ describe('Thread verschieben', () => {
   })
 })
 
-describe('Angeheftete Dateien', () => {
-  it('nur innerhalb des Projektordners (realpath), kein Symlink-Ausbruch, kein .git', () => {
+describe('pinned files', () => {
+  it('only inside the project folder (realpath), no symlink escape, no .git', () => {
     const repo = getRepo()
     const dir = gitRepo()
     const outside = tmp('pt-out-')
@@ -201,8 +201,8 @@ describe('Angeheftete Dateien', () => {
   })
 })
 
-describe('Speicher und verwaiste Worktrees', () => {
-  it('zählt Größen und räumt nur saubere, verwaiste, registrierte leitstand-Worktrees auf (Branch bleibt)', async () => {
+describe('storage and orphaned worktrees', () => {
+  it('counts sizes and only cleans up clean, orphaned, registered leitstand worktrees (branch stays)', async () => {
     const repo = getRepo()
     const dir = gitRepo()
     const p = repo.createProject({ name: 'P', path: dir })
@@ -210,7 +210,7 @@ describe('Speicher und verwaiste Worktrees', () => {
     const orphan = await withWorktree(p.id, dir, 'Verwaist')
     const dirty = await withWorktree(p.id, dir, 'Dreckig')
     writeFileSync(join(dirty.wt, 'offen.txt'), 'x\n')
-    // Threads „verlieren“ ihren Worktree (wie nach dem Verschieben in ein anderes Repo)
+    // Threads "lose" their worktree (like after moving to another repo)
     repo.updateThread(orphan.thread.id, { worktreePath: null, branch: null })
     repo.updateThread(dirty.thread.id, { worktreePath: null, branch: null })
     const fremd = join(getCtx().dataDir, 'worktrees', p.id, 'fremder-ordner')
@@ -230,13 +230,13 @@ describe('Speicher und verwaiste Worktrees', () => {
     expect(existsSync(orphan.wt)).toBe(false)
     expect(existsSync(used.wt) && existsSync(dirty.wt) && existsSync(fremd)).toBe(true)
     expect(existsSync(join(dir, 'README.md'))).toBe(true)
-    expect(g(dir, 'branch', '--list', orphan.branch)).toContain(orphan.branch) // Branch bleibt
+    expect(g(dir, 'branch', '--list', orphan.branch)).toContain(orphan.branch) // branch stays
     expect(res.skipped.map((x) => x.path)).toEqual(expect.arrayContaining([dir, '/etc']))
   })
 })
 
-describe('Eigener CLI-Pfad', () => {
-  it('prüft Ausführbarkeit und wird von findBinary bevorzugt', () => {
+describe('own CLI path', () => {
+  it('checks executability and is preferred by findBinary', () => {
     const bin = join(tmp('pt-bin-'), 'mein-claude')
     writeFileSync(bin, '#!/bin/sh\necho 1.0.0\n')
     expect(() => validateBinary(bin)).toThrow(/nicht ausführbar/)

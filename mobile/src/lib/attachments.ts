@@ -1,18 +1,18 @@
-// Anhänge an Nachrichten wie im Desktop (src/shared/attachments.ts): Pfade am Mac reisen als Textblock am Ende der
-// Nachricht, die Oberfläche trennt ihn wieder ab und zeigt Kacheln statt Rohtext.
+// Attachments to messages as on the desktop (src/shared/attachments.ts): paths on the Mac travel as a text block at the end of the
+// message; the UI splits it off again and shows tiles instead of raw text.
 import { ATTACHMENTS_HEADER } from '@/api/contract'
 
 const IMAGE_MARK = ' (Bild)'
 const CONTEXT_RE = /\n\n---\nKontext aus „([^“\n]*)“:\n\n/
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|svg|bmp|tiff?)$/i
 
-/** Platzhalter, wenn nur Anhänge gesendet werden (wie im Desktop). */
+/** Placeholder when only attachments are sent (as on the desktop). */
 export const ONLY_ATTACHMENTS_TEXT = 'Siehe Anhänge.'
 
 export interface FileAttachment {
   kind: 'file' | 'image'
   path: string
-  /** Anzeigename; ohne Angabe der Dateiname aus dem Pfad. */
+  /** Display name; if not given, the file name from the path. */
   name?: string
 }
 
@@ -27,13 +27,13 @@ export type MessageAttachment = FileAttachment | ContextAttachment
 export const isImagePath = (p: string): boolean => IMAGE_EXT.test(p)
 export const fileName = (p: string): string => p.split('/').pop() || p
 
-/** Hängt Datei-Anhänge als Pfadliste an; „ (Bild)“ nur bei Bildern. */
+/** Appends file attachments as a path list; " (Bild)" only for images. */
 export function joinAttachments(text: string, files: FileAttachment[]): string {
   if (!files.length) return text
   return `${text}\n\n${ATTACHMENTS_HEADER}\n` + files.map((a) => `- ${a.path}${a.kind === 'image' ? IMAGE_MARK : ''}`).join('\n')
 }
 
-/** Trennt sichtbaren Text und Anhänge. Erkennt nur den Block am Ende, wie joinAttachments ihn schreibt. */
+/** Separates visible text and attachments. Only recognizes the block at the end, as joinAttachments writes it. */
 export function splitAttachments(content: string): { text: string; attachments: MessageAttachment[] } {
   let rest = content
   const docs: ContextAttachment[] = []

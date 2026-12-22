@@ -1,5 +1,5 @@
-// Daten für die Artefakt-Karte im Verlauf: was angelegt/geändert wurde, in welchem Projekt es jetzt liegt,
-// bei Designs die Boards (für Board-Verweise im Text). null = gelöscht. Die Miniatur kommt getrennt (hub.artifacts.thumbnail).
+// Data for the artifact card in the transcript: what was created/changed, which project it now lives in,
+// and for designs the boards (for board references in the text). null = deleted. The thumbnail comes separately (hub.artifacts.thumbnail).
 import type { ArtifactCardInfo } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { readDesign } from './design'
@@ -22,7 +22,7 @@ export function artifactCardInfo(id: string): ArtifactCardInfo | null {
       whiteboard = v.manifest.mode === 'whiteboard'
       notes = v.manifest.notes?.length ?? 0
     } catch {
-      /* Design unlesbar: Karte zeigt es trotzdem, nur ohne Boards */
+      /* Design unreadable: the card still shows it, just without boards */
     }
   }
   return {

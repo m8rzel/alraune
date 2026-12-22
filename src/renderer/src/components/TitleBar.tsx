@@ -1,6 +1,6 @@
-// Titelleiste wie in der Claude-App: rechts neben der Ampel immer an derselben Stelle Umschalter der Seitenleiste,
-// Zurück und Vor, dann Projekt (Symbol, Name, ···). Eingeklappt ist die Seitenleiste ganz weg; Maus an den Umschalter
-// oder an den linken Fensterrand lässt sie als Überlagerung aufgleiten (SidebarPeek).
+// Title bar like in the Claude app: right next to the traffic lights, always in the same place, the sidebar toggle,
+// back and forward, then the project (icon, name, ···). When collapsed the sidebar is gone entirely; the mouse on the toggle
+// or at the left window edge lets it slide in as an overlay (SidebarPeek).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { ArrowLeft, ArrowRight, Laptop, MoreHorizontal, PanelLeft, Plus } from 'lucide-react'
@@ -17,13 +17,13 @@ import { peekBusy } from '../lib/sidebarState'
 import { PLACE_LEFT } from './HeaderLead'
 import { IS_MAC } from '../lib/platform'
 
-/** Abstand der Leiste vom linken Fensterrand: rechts neben der Ampel, im Vollbild und unter Windows/Linux (Fensterrahmen des Systems, keine Ampel) weiter links. */
+/** Distance of the bar from the left window edge: right next to the traffic lights, further left in full screen and on Windows/Linux (system window frame, no traffic lights). */
 export const TITLEBAR_LEFT = { traffic: IS_MAC ? 84 : 12, fullscreen: 12 } as const
-/** Verzögerung beim Aufgleiten bzw. Wegfahren der eingeklappten Seitenleiste. */
+/** Delay when the collapsed sidebar slides in or away. */
 export const PEEK_DELAY = { open: 150, close: 300 } as const
 
-// Vollbild ab dem Laden mithören (der Hauptprozess meldet es bei did-finish-load und bei jedem Wechsel), damit ein
-// später eingehängter TitleBar (Fehlergrenze, Neuaufbau) den Stand kennt
+// Listen for full screen from load on (the main process reports it on did-finish-load and on every change), so that a
+// TitleBar mounted later (error boundary, rebuild) knows the state
 let fullscreenNow = false
 const fullscreenListeners = new Set<(on: boolean) => void>()
 onUiEvent((e) => {
@@ -49,7 +49,7 @@ export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boole
   const fullscreen = useFullscreen()
   const ref = useRef<HTMLDivElement>(null)
 
-  // Rechte Kante der Umschalter und Pfeile: daran richtet sich der Ortstitel aus (PlaceBar), die Kopfzeilen halten Platz frei (HeaderLead)
+  // Right edge of the toggle and arrows: the place title aligns to it (PlaceBar), the headers keep space free (HeaderLead)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -80,11 +80,11 @@ export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boole
         }}
         onMouseEnter={() => s.sidebarCollapsed && onPeek(true)}
         onMouseLeave={() => s.sidebarCollapsed && onPeek(false)}
-        // Tastatur: Fokus auf dem Umschalter zeigt die eingeklappte Seitenleiste, Tab führt hinein
+        // Keyboard: focus on the toggle shows the collapsed sidebar, Tab leads into it
         onFocus={(e) => s.sidebarCollapsed && e.currentTarget.matches(':focus-visible') && onPeek(true, true)}
         onBlur={(e) => s.sidebarCollapsed && !(e.relatedTarget as Element | null)?.closest?.('[data-sidebar-peek]') && onPeek(false)}
         onKeyDown={(e) => {
-          // Tab vom Umschalter führt in die aufgeglittene Seitenleiste (sie steht im DOM davor)
+          // Tab from the toggle leads into the slid-in sidebar (it comes before it in the DOM)
           if (e.key !== 'Tab' || e.shiftKey || !s.sidebarCollapsed) return
           const first = document.querySelector<HTMLElement>('[data-sidebar-peek] a[href], [data-sidebar-peek] button:not([disabled])')
           if (!first) return
@@ -105,9 +105,9 @@ export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boole
 }
 
 /**
- * Ort (Projekt-Symbol, Name, ···) in der Titelzeile: beginnt an der linken Kante des Inhalts, bei eingeklappter
- * Seitenleiste rechts neben den Pfeilen. Liegt UNTER der aufgleitenden Seitenleiste (z-25 < z-30), Umschalter und Pfeile
- * darüber (TitleBar, z-35). Im DOM vor der Überlagerung: so gewinnt deren Ziehbereich, wo sie den Titel verdeckt.
+ * Place (project icon, name, ···) in the title row: starts at the left edge of the content, with a collapsed
+ * sidebar right next to the arrows. Lies UNDER the sliding-in sidebar (z-25 < z-30), toggle and arrows
+ * above it (TitleBar, z-35). Before the overlay in the DOM: so its drag region wins where it covers the title.
  */
 export function PlaceBar() {
   const ref = useRef<HTMLDivElement>(null)
@@ -134,11 +134,11 @@ export function PlaceBar() {
   )
 }
 
-/** Projekt (Symbol, Name, ···) bzw. Titel des Orts; leer, wo die Ansicht selbst einen Titel trägt. */
+/** Project (icon, name, ···) or title of the place; empty where the view carries a title itself. */
 function PlaceTitle() {
   const s = useStore()
   const pid = s.view === 'project' || s.view === 'docs' ? s.projectId : null
-  // Chat ohne Projekt: kein Ortstitel – der Chat zeigt seinen Titel in der eigenen Kopfzeile (eine ruhige Zeile wie bei Claude)
+  // Chat without a project: no place title – the chat shows its title in its own header (one calm line like in Claude)
   if (pid === INBOX_PROJECT_ID || pieceOf(s, pid)) return null
   const project = pid ? s.projects.find((p) => p.id === pid) : undefined
   if (!project) return null
@@ -188,17 +188,17 @@ function ProjectTitle({ projectId }: { projectId: string }) {
 }
 
 /**
- * Eingeklappte Seitenleiste als Überlagerung: gleitet auf, solange Maus oder Fokus darin bzw. am Umschalter sind; bleibt,
- * solange ein Menü daraus offen ist. Der Inhalt darunter verschiebt sich nicht.
+ * Collapsed sidebar as an overlay: slides in while the mouse or focus is in it or on the toggle; stays
+ * while a menu from it is open. The content underneath doesn't shift.
  */
 export function usePeek() {
   const [open, setOpen] = useState(false)
   const timer = useRef<number | null>(null)
-  // Maustaste in der Überlagerung gedrückt (Scrollleiste ziehen, Text markieren): nicht wegfahren
+  // Mouse button pressed in the overlay (dragging the scrollbar, selecting text): don't slide away
   const held = useRef(false)
   useEffect(() => {
     const down = (e: PointerEvent) => (held.current = !!(e.target as Element | null)?.closest?.('[data-sidebar-peek]'))
-    // Losgelassen außerhalb: jetzt wegfahren (ein neues mouseleave kommt nicht mehr)
+    // Released outside: slide away now (a new mouseleave won't come anymore)
     const up = (e: PointerEvent) => {
       const was = held.current
       held.current = false
@@ -222,11 +222,11 @@ export function usePeek() {
     clear()
     if (immediate) return setOpen(want)
     const tryClose = () => {
-      // Offenes Menü oder Fokus in der Überlagerung: noch nicht wegfahren, gleich wieder prüfen
+      // Open menu or focus in the overlay: don't slide away yet, check again shortly
       const busy = peekBusy({
-        // offenes Menü oder Dialog (Suchen, Neues Projekt …) aus der Seitenleiste
+        // open menu or dialog (search, new project …) from the sidebar
         popoverOpen: !!document.querySelector(`[data-popover-layer], [role="dialog"]:not([aria-label="${t('Play')}"])`),
-        // nur Tastaturfokus hält (ein Mausklick fokussiert den Eintrag auch)
+        // only keyboard focus keeps it (a mouse click also focuses the entry)
         focusInside: !!document.querySelector('[data-sidebar-peek]')?.contains(document.activeElement) && !!document.activeElement?.matches(':focus-visible'),
         pointerHeld: held.current
       })
@@ -241,7 +241,7 @@ export function usePeek() {
   return { open, request }
 }
 
-/** Schmale Zone am linken Fensterrand (eingeklappt): Maus dort lässt die Seitenleiste aufgleiten. */
+/** Narrow zone at the left window edge (collapsed): the mouse there lets the sidebar slide in. */
 export function PeekEdge({ onPeek }: { onPeek: (open: boolean) => void }) {
   return <div aria-hidden className="fixed top-12 bottom-0 left-0 z-[29] w-[6px]" onMouseEnter={() => onPeek(true)} onMouseLeave={() => onPeek(false)} />
 }

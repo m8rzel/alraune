@@ -1,5 +1,5 @@
-// Rechte für Connector-Werkzeuge in diesem Projekt: je Connector fragen / immer erlauben / ablehnen,
-// auf Wunsch je Werkzeug abweichend. Gespeichert in den Projekt-Rechten (allowTools/denyTools, mcp__<connector>[__<werkzeug>]).
+// Permissions for connector tools in this project: per connector ask / always allow / deny,
+// optionally different per tool. Stored in the project permissions (allowTools/denyTools, mcp__<connector>[__<tool>]).
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { ProjectPermissions } from '@shared/api/phase2'

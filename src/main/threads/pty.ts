@@ -1,6 +1,6 @@
-// Terminal je Thread: Login-Shell ($SHELL -l) im Arbeitsordner des Threads (node-pty).
-// Docker-Ort: `docker exec -it <container>` (bash oder sh), SSH-Ort: `ssh -t <host>` mit cd in den Arbeitsordner am Ziel.
-// Ausgabe geht an alle Fenster über PTY_DATA_CHANNEL; ein Backlog (~200 KB) liefert pty.open beim erneuten Öffnen.
+// Terminal per thread: login shell ($SHELL -l) in the thread's work folder (node-pty).
+// Docker location: `docker exec -it <container>` (bash or sh), SSH location: `ssh -t <host>` with cd into the work folder on the target.
+// Output goes to all windows via PTY_DATA_CHANNEL; a backlog (~200 KB) is returned by pty.open when reopening.
 import { BrowserWindow } from 'electron'
 import { homedir } from 'node:os'
 import type { IPty } from 'node-pty'
@@ -32,7 +32,7 @@ function broadcast(e: PtyDataEvent): void {
   }
 }
 
-/** Shell des Terminals: macOS/Linux die Login-Shell des Nutzers, Windows PowerShell (sonst cmd.exe). */
+/** Terminal shell: on macOS/Linux the user's login shell, on Windows PowerShell (otherwise cmd.exe). */
 export function localShell(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): { cmd: string; args: string[] } {
   if (platform === 'win32') return { cmd: 'powershell.exe', args: ['-NoLogo'] }
   return { cmd: env.SHELL || (platform === 'darwin' ? '/bin/zsh' : '/bin/bash'), args: ['-l'] }
@@ -52,7 +52,7 @@ export async function openPty(threadId: string): Promise<{ ptyId: string; backlo
   const { spawn } = await import('node-pty')
   const env = { ...process.env, PATH: childPathEnv(), TERM: 'xterm-256color', COLORTERM: 'truecolor', LEITSTAND_THREAD_ID: threadId } as Record<string, string>
   const remote = terminalCommand(workLocationFor(project?.location ?? 'local', cwd))
-  // node-pty 1.1.0 lässt unter macOS je Start ein /dev/ptmx offen – spawnWithoutLeak schließt es (siehe pty-leak.ts)
+  // node-pty 1.1.0 leaves one /dev/ptmx open per start on macOS – spawnWithoutLeak closes it (see pty-leak.ts)
   const proc = spawnWithoutLeak(() =>
     remote
       ? spawn(remote.cmd, remote.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd: homedir(), env })
@@ -85,7 +85,7 @@ export function resizePty(ptyId: string, cols: number, rows: number): void {
   try {
     s.proc.resize(Math.max(2, Math.floor(cols)), Math.max(1, Math.floor(rows)))
   } catch {
-    /* Prozess gerade beendet */
+    /* process just ended */
   }
 }
 
@@ -95,11 +95,11 @@ export function closePty(ptyId: string): void {
   try {
     s.proc.kill()
   } catch {
-    /* schon weg */
+    /* already gone */
   }
 }
 
-/** Terminal eines Threads schließen (z. B. bevor sein Worktree entfernt wird). */
+/** Close a thread's terminal (e.g. before its worktree is removed). */
 export function closeThreadPty(threadId: string): void {
   const id = byThread.get(threadId)
   if (id) closePty(id)

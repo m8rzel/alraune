@@ -1,5 +1,5 @@
-// Vertrag des Routing-Dienstes. Das Routing-Modul füllt die Rümpfe; die Signaturen bleiben stabil.
-// Zusätzlich: Regeln/Vorschläge verwalten (mit Events, Routing-Dokument und Chat-Karten).
+// Contract of the routing service. The routing module fills in the bodies; the signatures stay stable.
+// Additionally: manage rules/suggestions (with events, routing document and chat cards).
 import { basename } from 'node:path'
 import type { HarnessId, RoutingDecision, RoutingResolution, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
@@ -18,26 +18,26 @@ export interface ResolveInput {
   projectId: string
   prompt: string
   taskKind?: string
-  /** Ausdrückliche Vorgabe des Nutzers oder Koordinators in genau diesem Auftrag. */
+  /** Explicit choice of the user or coordinator in exactly this task. */
   explicitHarness?: HarnessId
   explicitModel?: string
-  /** Siehe RouterInput.ruleModelForExplicit. */
+  /** See RouterInput.ruleModelForExplicit. */
   ruleModelForExplicit?: boolean
 }
 
-/** Ab so vielen gleichen Wechseln (gleiche Aufgabenart, gleiche Ziel-Harness) ohne Regel entsteht ein Vorschlag. */
+/** From this many identical switches (same task type, same target harness) without a rule, a suggestion arises. */
 export const SWITCHES_FOR_SUGGESTION = 3
-/** Abschwächung einer erkannten Regel pro Überstimmung. */
+/** Weakening of a detected rule per override. */
 export const OVERRIDE_PENALTY = 0.15
 
 const kindLabel = (k: string) => t(TASK_KIND_LABELS[k] ?? k)
 
-/** Entscheidet Harness/Modell für einen neuen Thread (ohne zu speichern). */
+/** Decides harness/model for a new thread (without storing). */
 export async function resolveRouting(input: ResolveInput): Promise<RoutingResolution> {
   const repo = getRepo()
   const project = repo.getProject(input.projectId)
   const taskKind = input.taskKind?.trim() || classifyTask(input.prompt).taskKind
-  // Organisations-Richtlinie „Erlaubte Harnesses“: gesperrte gelten fürs Routing als nicht verfügbar
+  // Organization policy "Erlaubte Harnesses": blocked ones count as unavailable for routing
   const availability = applyHarnessPolicy(
     availabilityForLocation(await getHarnessAvailability(), project?.location, savedRemoteHarnesses(project?.id, project?.location)),
     repo,
@@ -66,7 +66,7 @@ export async function resolveRouting(input: ResolveInput): Promise<RoutingResolu
   )
 }
 
-/** Speichert die Entscheidung am Thread, zählt die Regel hoch, schreibt Events. */
+/** Stores the decision on the thread, increments the rule's count, writes events. */
 export function recordRoutingDecision(threadId: string, projectId: string, res: RoutingResolution): RoutingDecision | null {
   const repo = getRepo()
   if (!repo.getThread(threadId)) return null
@@ -92,8 +92,8 @@ export function recordRoutingDecision(threadId: string, projectId: string, res: 
 }
 
 /**
- * Der Nutzer hat im Thread die Harness gewechselt. mode 'rule' legt eine Regel "Von dir" an,
- * 'once' zählt nur als Überstimmung (Signal für Vorschläge).
+ * The user switched the harness in the thread. mode 'rule' creates a rule "Von dir",
+ * 'once' only counts as an override (signal for suggestions).
  */
 export function recordHarnessSwitch(threadId: string, to: HarnessId, mode: 'once' | 'rule'): void {
   const repo = getRepo()
@@ -105,7 +105,7 @@ export function recordHarnessSwitch(threadId: string, to: HarnessId, mode: 'once
   if (from === to) return
   const taskKind = prev?.taskKind ?? thread.taskKind ?? 'other'
 
-  // Überstimmung der bisherigen Entscheidung zählen
+  // Count the override of the previous decision
   if (prev?.ruleId) {
     const rule = repo.getRule(prev.ruleId)
     if (rule) {
@@ -113,7 +113,7 @@ export function recordHarnessSwitch(threadId: string, to: HarnessId, mode: 'once
       repo.bumpRuleOverridden(rule.id, rule.source === 'detected' ? -OVERRIDE_PENALTY : 0)
       const after = repo.getRule(rule.id)!
       repo.addEvent('rule.overridden', { ruleId: rule.id, from, to, confidence: after.confidence }, projectId, threadId)
-      // Erkannte Regel ist zu schwach geworden → einmal nachfragen, ob sie noch stimmt
+      // Detected rule has become too weak → ask once whether it is still right
       if (rule.source === 'detected' && before >= MIN_DETECTED_CONFIDENCE && after.confidence < MIN_DETECTED_CONFIDENCE) {
         postMessage({
           projectId,
@@ -130,7 +130,7 @@ export function recordHarnessSwitch(threadId: string, to: HarnessId, mode: 'once
 
   let ruleId: string | null = null
   if (mode === 'rule') {
-    // Gibt es schon eine Regel von dir für genau diese Aufgabenart (ohne Merkmale) in diesem Projekt? Dann ändern.
+    // Is there already a rule of yours for exactly this task type (without features) in this project? Then change it.
     const existing = repo
       .listRules(projectId)
       .find((r) => r.projectId === projectId && r.taskKind === taskKind && r.source === 'user' && !hasMatchFeatures(r))
@@ -180,7 +180,7 @@ function hasMatchFeatures(r: RoutingRule): boolean {
   return !!(m.keywords?.length || m.repo || m.folder || m.device || m.language)
 }
 
-/** Ab dem 3. gleichen Wechsel bei derselben Aufgabenart ohne passende Regel → Vorschlag (nie still zur Regel). */
+/** From the 3rd identical switch for the same task type without a matching rule → suggestion (never silently a rule). */
 function maybeSuggestFromSwitches(projectId: string, taskKind: string, to: HarnessId): RoutingSuggestion | null {
   const repo = getRepo()
   const switches = repo
@@ -201,7 +201,7 @@ function maybeSuggestFromSwitches(projectId: string, taskKind: string, to: Harne
   )
 }
 
-// ---------- Regeln und Vorschläge verwalten ----------
+// ---------- Manage rules and suggestions ----------
 
 function afterChange(projectId: string | null): void {
   const repo = getRepo()
@@ -216,7 +216,7 @@ function afterChange(projectId: string | null): void {
   emitUi({ type: 'routing.updated', projectId })
 }
 
-/** Legt eine Regel an oder ändert sie. actor: 'user' | 'coordinator' | 'system'. */
+/** Creates or changes a rule. actor: 'user' | 'coordinator' | 'system'. */
 export function saveRule(rule: Partial<RoutingRule> & Pick<RoutingRule, 'taskKind' | 'harness'>, actor = 'user'): RoutingRule {
   const repo = getRepo()
   const before = rule.id ? repo.getRule(rule.id) : null
@@ -226,7 +226,7 @@ export function saveRule(rule: Partial<RoutingRule> & Pick<RoutingRule, 'taskKin
     match: normalizeMatch(rule.match ?? before?.match ?? {})
   })
   repo.addEvent(before ? 'rule.changed' : 'rule.created', { ruleId: saved.id, actor, taskKind: saved.taskKind, harness: saved.harness, before: before ?? undefined }, saved.projectId)
-  // Bei einem Wechsel der Gültigkeit beide Ebenen nachziehen
+  // On a change of scope, update both levels
   if (before && before.projectId !== saved.projectId) afterChange(before.projectId)
   afterChange(saved.projectId)
   return saved
@@ -249,7 +249,7 @@ export function deleteRule(ruleId: string, actor = 'user'): void {
   afterChange(rule.projectId)
 }
 
-/** Legt einen Vorschlag an und zeigt die Karte „Mir ist aufgefallen …“ im Projekt-Chat. */
+/** Creates a suggestion and shows the card "Mir ist aufgefallen …" in the project chat. */
 export function suggestRule(projectId: string | null, rule: RoutingSuggestion['rule'], evidence: string, chatProjectId?: string): RoutingSuggestion {
   const repo = getRepo()
   const s = repo.createSuggestion(projectId, { ...rule, match: normalizeMatch(rule.match ?? {}), fallback: rule.fallback ?? [] }, evidence)
@@ -268,7 +268,7 @@ export function suggestRule(projectId: string | null, rule: RoutingSuggestion['r
   return s
 }
 
-/** Erst dein Ja macht einen Vorschlag zur Regel (Herkunft „Erkannt“). */
+/** Only your yes turns a suggestion into a rule (origin "Erkannt"). */
 export function acceptSuggestion(suggestionId: string): RoutingRule {
   const repo = getRepo()
   const s = repo.getSuggestion(suggestionId)
@@ -306,7 +306,7 @@ export function rejectSuggestion(suggestionId: string): void {
 
 export type RoutingSignal = 'success' | 'rework' | 'limit' | 'switch'
 
-/** Rückmeldung zu einem Thread: Erfolg stärkt, Nachbesserung schwächt erkannte Regeln; Limit sperrt die Harness vorübergehend. */
+/** Feedback on a thread: success strengthens, rework weakens detected rules; limit blocks the harness temporarily. */
 export function recordRoutingFeedback(threadId: string, signal: RoutingSignal, opts: { harness?: HarnessId; note?: string; resetsAt?: string } = {}): string {
   const repo = getRepo()
   const thread = repo.getThread(threadId)

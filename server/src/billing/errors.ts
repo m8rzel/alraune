@@ -1,14 +1,14 @@
-// Fehler der Abo-Schicht; Unterklassen von HttpError, die der Fehler-Handler in app.ts unverändert als ErrorWire ausgibt.
+// Errors of the subscription layer; subclasses of HttpError that the error handler in app.ts outputs unchanged as ErrorWire.
 import { HttpError } from '../http'
 
-/** Grenze der Stufe erreicht → 402 { code:'limit', error:'Free erlaubt 2 Geräte – Upgrade unter Abo' } */
+/** Tier limit reached → 402 { code:'limit', error:'Free allows 2 devices – upgrade under Billing' } */
 export class LimitError extends HttpError {
   constructor(message: string) {
     super(402, 'limit', message)
   }
 }
 
-/** Webhook mit fehlender, falscher oder abgelaufener Signatur → 400 */
+/** Webhook with missing, wrong or expired signature → 400 */
 export class WebhookSignatureError extends HttpError {
   constructor(message = 'Invalid webhook signature') {
     super(400, 'invalid', message)

@@ -1,10 +1,10 @@
-// Geplante Aufgaben: täglich/wöchentlich zu einer lokalen Uhrzeit oder alle N Minuten; Auftrag an den Koordinator,
-// neuer Thread je Lauf oder Nachricht an einen bestehenden Thread (followup, z. B. „prüfe alle 10 Minuten …“ aus einem Chat).
-// Takt im Hauptprozess. Verpasste Läufe (App war aus) werden beim Start genau einmal nachgeholt;
-// doppelte Läufe verhindert ein Compare-and-Set auf next_run_at.
-// Zeitpläne feuern nur auf dem Gerät, auf dem das Projekt gerade läuft: Ist es an ein anderes Gerät
-// übergeben (projects.locked_by_device), ruht der Plan hier (next_run_at = NULL) und wird nach dem
-// Zurückholen bzw. Einspielen ab jetzt neu gerechnet – kein Nachholen der Zeit dazwischen.
+// Scheduled tasks: daily/weekly at a local time or every N minutes; task to the coordinator,
+// new thread per run or a message to an existing thread (followup, e.g. "check every 10 minutes …" from a chat).
+// Tick in the main process. Missed runs (app was off) are caught up exactly once on start;
+// a compare-and-set on next_run_at prevents duplicate runs.
+// Schedules only fire on the device where the project is currently running: if it has been handed over to another
+// device (projects.locked_by_device), the schedule rests here (next_run_at = NULL) and is recalculated from now on
+// after fetching it back or importing – the time in between is not caught up.
 import { SCHEDULE_MIN_INTERVAL_MINUTES, type ScheduledTask, type ScheduleInput } from '@shared/api/hub'
 import { HARNESS_IDS, type HarnessId } from '@shared/types'
 import { getRepo } from '../context'
@@ -18,7 +18,7 @@ type Row = Record<string, any>
 const db = () => getRepo().db
 const TICK_MS = 30_000
 
-// ---------- Berechnung (rein, testbar) ----------
+// ---------- Calculation (pure, testable) ----------
 
 export interface ScheduleRule {
   frequency: 'daily' | 'weekly' | 'interval'
@@ -33,12 +33,12 @@ export function parseTime(time: string): { h: number; m: number } {
   return { h: Number(m[1]), m: Number(m[2]) }
 }
 
-/** Nächster Termin streng nach `after` in lokaler Zeit; null, wenn wöchentlich ohne Wochentag. */
+/** Next occurrence strictly after `after` in local time; null if weekly without a weekday. */
 export function computeNextRun(rule: ScheduleRule, after: Date): Date | null {
   if (rule.frequency === 'interval') {
     const n = rule.intervalMinutes ?? 0
     if (!(n >= 1)) return null
-    // Auf volle Minuten: Termine bleiben ablesbar (14:51 → 15:01), nicht 15:01:37
+    // To full minutes: times stay readable (14:51 → 15:01), not 15:01:37
     const next = new Date(after.getTime() + n * 60_000)
     next.setSeconds(0, 0)
     return next.getTime() > after.getTime() ? next : new Date(next.getTime() + 60_000)
@@ -73,7 +73,7 @@ export function validateSchedule(input: ScheduleInput): void {
   if (input.harness && !HARNESS_IDS.includes(input.harness)) throw new Error(t('Unknown harness'))
 }
 
-// ---------- Speicher ----------
+// ---------- Storage ----------
 
 const mapTask = (r: Row): ScheduledTask => ({
   id: r.id,
@@ -124,7 +124,7 @@ export function saveSchedule(input: ScheduleInput, now = new Date(), createdBy: 
   }
   const weekdays = input.frequency === 'weekly' ? [...new Set(input.weekdays)].sort() : []
   const intervalMinutes = input.frequency === 'interval' ? input.intervalMinutes! : null
-  // Bei „alle N Minuten“ spielt die Uhrzeit keine Rolle; gespeichert wird sie trotzdem (Spalte ist NOT NULL)
+  // For "every N minutes" the time of day does not matter; it is stored anyway (the column is NOT NULL)
   const time = input.frequency === 'interval' ? input.time?.trim() || '00:00' : input.time.trim()
   const enabled = input.enabled ?? true
   const next = enabled ? computeNextRun({ frequency: input.frequency, time, weekdays, intervalMinutes }, now) : null
@@ -154,7 +154,7 @@ export function saveSchedule(input: ScheduleInput, now = new Date(), createdBy: 
 
 export function setScheduleEnabled(id: string, enabled: boolean, now = new Date()): ScheduledTask {
   const t = getSchedule(id)
-  // Beim Einschalten ab jetzt neu rechnen: Zeit im ausgeschalteten Zustand wird nicht nachgeholt
+  // Recalculate from now on when switching on: time spent switched off is not caught up
   const next = enabled ? computeNextRun(t, now) : null
   db().prepare('UPDATE hub_schedules SET enabled = ?, next_run_at = ?, updated_at = ? WHERE id = ?').run(enabled ? 1 : 0, next?.toISOString() ?? null, nowIso(), id)
   emitUi({ type: 'schedules.updated', projectId: t.projectId })
@@ -167,13 +167,13 @@ export function deleteSchedule(id: string): void {
   if (r) emitUi({ type: 'schedules.updated', projectId: r.project_id })
 }
 
-// ---------- Ausführung ----------
+// ---------- Execution ----------
 
 function dateLabel(d: Date): string {
   return d.toLocaleDateString(localeTag(), { day: '2-digit', month: '2-digit' })
 }
 
-/** Text, den ein Thread bei mode=followup je Lauf bekommt. */
+/** Text a thread gets per run with mode=followup. */
 export function scheduleMessage(task: Pick<ScheduledTask, 'title' | 'prompt'>): string {
   return t('Scheduled task “{title}” (recurring, triggered by {product}): {prompt}', { title: task.title, product: PRODUCT_NAME, prompt: task.prompt })
 }
@@ -201,7 +201,7 @@ async function execute(task: ScheduledTask, now: Date): Promise<void> {
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err)
     db().prepare("UPDATE hub_schedules SET last_status = 'error', last_error = ? WHERE id = ?").run(m, task.id)
-    // Ziel-Thread gelöscht: Aufgabe anhalten statt alle paar Minuten erneut scheitern
+    // Target thread deleted: pause the task instead of failing again every few minutes
     if (task.mode === 'followup' && (!task.targetThreadId || !getRepo().getThread(task.targetThreadId)))
       db().prepare('UPDATE hub_schedules SET enabled = 0, next_run_at = NULL WHERE id = ?').run(task.id)
     console.error(`[zeitplan] "${task.title}" failed:`, m)
@@ -210,17 +210,17 @@ async function execute(task: ScheduledTask, now: Date): Promise<void> {
 }
 
 /**
- * Ein Takt: führt jede fällige Aufgabe genau einmal aus. Fällig = an und next_run_at <= jetzt
- * (auch weit zurückliegende Termine nach einem App-Start zählen nur einmal).
- * Gibt die IDs der ausgeführten Aufgaben zurück.
+ * One tick: runs every due task exactly once. Due = on and next_run_at <= now
+ * (even occurrences far in the past after an app start count only once).
+ * Returns the IDs of the tasks run.
  */
 const ACTIVE_HERE = 'project_id NOT IN (SELECT id FROM projects WHERE locked_by_device IS NOT NULL)'
 
 export async function tickSchedules(now = new Date()): Promise<string[]> {
   const nowIso_ = now.toISOString()
-  // Projekt läuft auf einem anderen Gerät → Plan ruht hier
+  // Project runs on another device → schedule rests here
   db().prepare(`UPDATE hub_schedules SET next_run_at = NULL WHERE next_run_at IS NOT NULL AND NOT (${ACTIVE_HERE})`).run()
-  // Aufgaben ohne nächsten Termin (Migration, Zurückholen, Einspielen) ab jetzt nachrechnen
+  // Recalculate tasks without a next occurrence (migration, fetching back, importing) from now on
   for (const r of db().prepare(`SELECT * FROM hub_schedules WHERE enabled = 1 AND next_run_at IS NULL AND ${ACTIVE_HERE}`).all() as Row[]) {
     const next = computeNextRun(mapTask(r), now)
     if (next) db().prepare('UPDATE hub_schedules SET next_run_at = ? WHERE id = ? AND next_run_at IS NULL').run(next.toISOString(), r.id)
@@ -229,7 +229,7 @@ export async function tickSchedules(now = new Date()): Promise<string[]> {
   const ran: string[] = []
   for (const t of due) {
     const next = computeNextRun(t, now)
-    // Compare-and-Set: nur wer den alten Termin noch vorfindet, darf ausführen
+    // Compare-and-set: only whoever still finds the old occurrence may run it
     const res = db()
       .prepare(`UPDATE hub_schedules SET next_run_at = ?, last_run_at = ? WHERE id = ? AND next_run_at = ? AND enabled = 1 AND ${ACTIVE_HERE}`)
       .run(next?.toISOString() ?? null, nowIso_, t.id, t.nextRunAt)
@@ -240,7 +240,7 @@ export async function tickSchedules(now = new Date()): Promise<string[]> {
   return ran
 }
 
-/** Sofort ausführen, ohne den regulären nächsten Termin zu verschieben. */
+/** Run immediately, without shifting the regular next occurrence. */
 export async function runScheduleNow(id: string, now = new Date()): Promise<ScheduledTask> {
   const t = getSchedule(id)
   db().prepare('UPDATE hub_schedules SET last_run_at = ? WHERE id = ?').run(now.toISOString(), id)
@@ -250,8 +250,8 @@ export async function runScheduleNow(id: string, now = new Date()): Promise<Sche
 
 let timer: ReturnType<typeof setInterval> | null = null
 let ticking = false
-/** Weitere Arbeit im selben Takt (z. B. Auffrischen der Live-Seiten, runtime/broker.ts), angemeldet von außen */
-// Jede Zusatz-Arbeit hat ihren eigenen Riegel: Eine langsame (z. B. viele Aufrufe) hält weder die Zeitpläne noch die anderen auf
+/** Further work in the same tick (e.g. refreshing live pages, runtime/broker.ts), registered from outside */
+// Each extra job has its own latch: a slow one (e.g. many calls) holds up neither the schedules nor the others
 const extraTicks: { fn: () => Promise<unknown>; busy: boolean }[] = []
 export function onSchedulerTick(fn: () => Promise<unknown>): void {
   extraTicks.push({ fn, busy: false })
@@ -283,7 +283,7 @@ async function safeTick(): Promise<void> {
   }
 }
 
-/** Startet den Takt (einmal sofort für verpasste Läufe, dann alle 30 s). */
+/** Starts the tick (once immediately for missed runs, then every 30 s). */
 export function startScheduler(firstDelayMs = 5_000): void {
   if (timer) return
   setTimeout(() => void safeTick(), firstDelayMs).unref?.()

@@ -1,9 +1,9 @@
-// Anbieter-Symbol zu einem Modell. Das Zeichen hängt an der Harness bzw. am Anbieter, nicht an einer Liste bekannter
-// Modellnamen: Bei Harnesses mit nur einem Anbieter (Claude Code, Codex, Gemini) hat jedes Modell dessen Zeichen – auch
-// künftige und frei eingetragene. Bei Harnesses mit mehreren Anbietern (OpenCode, Grok Build über Router) zählt das
-// Präfix („anthropic/…“, „openrouter/…“) bzw. der Name, sonst das Zeichen der Harness. Nie leer, wenn die Harness bekannt ist.
+// Provider symbol for a model. The mark depends on the harness or the provider, not on a list of known
+// model names: for harnesses with only one provider (Claude Code, Codex, Gemini) every model has that provider's mark – including
+// future and freely entered ones. For harnesses with several providers (OpenCode, Grok Build via router) the
+// prefix ("anthropic/…", "openrouter/…") or the name counts, otherwise the harness's mark. Never empty if the harness is known.
 
-/** Harness → Anbieter, wenn sie nur Modelle eines Anbieters anbietet. */
+/** Harness → provider, if it only offers models from one provider. */
 const SINGLE_VENDOR: Record<string, string> = { 'claude-code': 'claude', codex: 'openai', gemini: 'gemini' }
 
 const PREFIX: Record<string, string> = {
@@ -16,7 +16,7 @@ const PREFIX: Record<string, string> = {
   openai: 'openai'
 }
 
-/** Nur aus dem Modellnamen (Präfix vor „/“, sonst Namensmuster); null, wenn nichts passt. */
+/** Only from the model name (prefix before "/", otherwise name pattern); null if nothing matches. */
 function fromName(model: string): string | null {
   const m = model.toLowerCase().trim()
   const prefix = m.includes('/') ? m.split('/')[0] : ''
@@ -29,8 +29,8 @@ function fromName(model: string): string | null {
 }
 
 /**
- * Symbol-ID (Schlüssel in BRAND_ICONS) für ein Modell. Mit Harness: deren Anbieter bzw. deren eigenes Zeichen als Rückfall.
- * `known` prüft, ob es zur ID ein Symbol gibt (BRAND_ICONS), damit die Funktion ohne React testbar bleibt.
+ * Symbol ID (key in BRAND_ICONS) for a model. With harness: its provider or its own mark as fallback.
+ * `known` checks whether there is a symbol for the ID (BRAND_ICONS), so the function stays testable without React.
  */
 export function modelBrandId(model: string, harness: string | null | undefined, known: (id: string) => boolean): string | null {
   if (harness && SINGLE_VENDOR[harness]) return SINGLE_VENDOR[harness]

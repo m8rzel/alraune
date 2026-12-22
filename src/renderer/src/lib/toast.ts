@@ -1,4 +1,4 @@
-// Mini-Toast-Speicher ohne Bibliothek.
+// Mini toast store without a library.
 export interface ToastItem {
   id: number
   kind: 'info' | 'error' | 'success'
@@ -11,7 +11,7 @@ const subs = new Set<Sub>()
 let next = 1
 
 function push(kind: ToastItem['kind'], text: string, action?: ToastItem['action']): void {
-  // gleiche Meldung nicht stapeln
+  // don't stack identical messages
   if (items.some((t) => t.text === text)) return
   const id = next++
   items = [...items, { id, kind, text, action }]
@@ -34,6 +34,6 @@ export const toast = {
   info: (t: string) => push('info', t),
   error: (t: string) => push('error', t),
   success: (t: string) => push('success', t),
-  /** Meldung mit Aktion, z. B. „Rückgängig“. */
+  /** Message with an action, e.g. "Undo". */
   withAction: (t: string, label: string, run: () => void) => push('info', t, { label, run })
 }

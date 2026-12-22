@@ -1,21 +1,21 @@
-// Router: entscheidet rein funktional, welche Harness einen Auftrag bekommt.
-// Reihenfolge: ausdrückliche Vorgabe → Regeln dieses Projekts → globale Regeln → Standard (Claude Code).
-// Ist die erste Harness nicht verfügbar, wird die Ausweich-Reihenfolge genommen und das im Grund gesagt.
+// Router: decides purely functionally which harness gets a task.
+// Order: explicit choice → rules of this project → global rules → default (Claude Code).
+// If the first harness isn't available, the fallback order is used and the reason says so.
 import type { HarnessId, HarnessInfo, RoutingResolution, RoutingRule } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { containsKeyword } from './classify'
 import { t } from '@shared/i18n'
 
 export const DEFAULT_HARNESS: HarnessId = 'claude-code'
-/** Ausweich-Reihenfolge, wenn eine Regel keine eigene hat oder alle Kandidaten ausfallen. */
-// Grok ist noch nicht im echten Lauf geprüft (auch die MCP-Anbindung per --plugin-dir nicht, siehe harness/grok.ts):
-// nur bei ausdrücklicher Wahl oder Regel, nie als automatischer Standard oder Ausweich.
+/** Fallback order if a rule has none of its own or all candidates fail. */
+// Grok hasn't been checked in a real run yet (nor the MCP connection via --plugin-dir, see harness/grok.ts):
+// only on explicit choice or rule, never as automatic default or fallback.
 export const DEFAULT_ORDER: HarnessId[] = HARNESS_IDS.filter((h) => h !== 'grok')
-/** Erkannte Regeln unter dieser Sicherheit werden ignoriert. */
+/** Detected rules below this certainty are ignored. */
 export const MIN_DETECTED_CONFIDENCE = 0.4
 
 export type UnavailableReason = 'not_installed' | 'not_logged_in' | 'limit' | 'offline' | 'error'
-/** Verfügbarkeit je Harness. Fehlt ein Eintrag, gilt die Harness als verfügbar. */
+/** Availability per harness. If an entry is missing, the harness counts as available. */
 export type HarnessAvailability = Partial<Record<HarnessId, { available: boolean; reason?: UnavailableReason; detail?: string }>>
 
 export interface RouterInput {
@@ -24,10 +24,10 @@ export interface RouterInput {
   taskKind: string
   explicitHarness?: HarnessId
   explicitModel?: string
-  /** Bei ausdrücklicher Harness ohne Modell: Modell/Aufwand der passenden Regel für diese Harness nehmen (Harness-Wechsel,
-   *  Koordinator). Aus der Oberfläche heißt „Standard“ dagegen bewusst das Standardmodell der CLI. */
+  /** For an explicit harness without model: take model/effort of the matching rule for this harness (harness switch,
+   *  coordinator). From the UI, by contrast, "Standard" deliberately means the CLI's default model. */
   ruleModelForExplicit?: boolean
-  /** Merkmale des Auftrags für Regeln mit match.repo/folder/device/language. */
+  /** Features of the task for rules with match.repo/folder/device/language. */
   repo?: string
   folder?: string
   device?: string
@@ -42,7 +42,7 @@ const REASON_TEXT: Record<UnavailableReason, string> = {
   error: 'unreachable'
 }
 
-/** Leitet die Verfügbarkeit aus den HarnessInfos ab (Limits kommen getrennt dazu). */
+/** Derives availability from the HarnessInfos (limits are added separately). */
 export function availabilityFromInfos(infos: HarnessInfo[], limited: HarnessId[] = []): HarnessAvailability {
   const out: HarnessAvailability = {}
   for (const i of infos) {
@@ -68,7 +68,7 @@ export function ruleLabel(rule: Pick<RoutingRule, 'label' | 'taskKind'>): string
   return rule.label?.trim() || t(TASK_KIND_LABELS[rule.taskKind] || rule.taskKind)
 }
 
-/** „von dir, 14× angewendet“ bzw. „erkannt, Sicherheit 70 %, neu“. */
+/** "von dir, 14× angewendet" or "erkannt, Sicherheit 70 %, neu". */
 export function ruleProvenance(rule: RoutingRule): string {
   const parts: string[] = [rule.source === 'user' ? t('from you') : t('detected, confidence {percent} %', { percent: Math.round(rule.confidence * 100) })]
   if (!rule.projectId) parts.push(t('all projects'))
@@ -76,14 +76,14 @@ export function ruleProvenance(rule: RoutingRule): string {
   return parts.join(', ')
 }
 
-/** Ist die Regel gültig (aktiv, ausreichend sicher)? */
+/** Is the rule valid (active, sufficiently certain)? */
 export function isRuleUsable(rule: RoutingRule): boolean {
   if (!rule.enabled) return false
   if (rule.source === 'detected' && rule.confidence < MIN_DETECTED_CONFIDENCE) return false
   return true
 }
 
-/** Passt die Regel zum Auftrag? Aufgabenart muss gleich sein ('*' = jede), jedes gesetzte Merkmal muss passen. */
+/** Does the rule match the task? Task type must be equal ('*' = any), every set feature must match. */
 export function ruleMatches(rule: RoutingRule, input: RouterInput): boolean {
   if (rule.taskKind !== '*' && rule.taskKind !== input.taskKind) return false
   const m = rule.match ?? {}
@@ -99,7 +99,7 @@ export function ruleMatches(rule: RoutingRule, input: RouterInput): boolean {
   return true
 }
 
-/** Wie genau eine Regel ist: jede gesetzte Bedingung zählt; '*' ist am ungenauesten. */
+/** How specific a rule is: every set condition counts; '*' is the least specific. */
 function specificity(rule: RoutingRule): number {
   const m = rule.match ?? {}
   let s = rule.taskKind === '*' ? 0 : 1
@@ -107,7 +107,7 @@ function specificity(rule: RoutingRule): number {
   return s
 }
 
-/** Beste passende Regel einer Ebene: genauer vor allgemein, von dir vor erkannt, sicherer vor unsicherer, neuer vor älter. */
+/** Best matching rule of a level: specific before general, yours before detected, more certain before less certain, newer before older. */
 export function pickRule(rules: RoutingRule[], input: RouterInput): RoutingRule | null {
   const cands = rules.filter((r) => isRuleUsable(r) && ruleMatches(r, input))
   if (!cands.length) return null
@@ -125,7 +125,7 @@ function uniq(list: HarnessId[]): HarnessId[] {
   return list.filter((h, i) => list.indexOf(h) === i)
 }
 
-/** Erste verfügbare Harness aus der Kette; null, wenn keine verfügbar ist. */
+/** First available harness from the chain; null if none is available. */
 function firstAvailable(chain: HarnessId[], av: HarnessAvailability): HarnessId | null {
   return chain.find((h) => isAvailable(av, h)) ?? null
 }
@@ -134,12 +134,12 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
   const L = (h: HarnessId) => HARNESS_LABELS[h] ?? h
   const kindLabel = t(TASK_KIND_LABELS[input.taskKind] ?? input.taskKind)
 
-  // 1. Ausdrückliche Vorgabe in genau diesem Auftrag
+  // 1. Explicit choice in exactly this task
   if (input.explicitHarness) {
     const want = input.explicitHarness
     const fallback = DEFAULT_ORDER.filter((h) => h !== want)
-    // Ohne vorgegebenes Modell: Modell und Aufwand der passenden Regel, die auf genau diese Harness zeigt –
-    // sonst liefe z. B. ein Wechsel auf Claude mit dem teuren Standardmodell statt mit dem Modell deiner Regel.
+    // Without a given model: model and effort of the matching rule that points to exactly this harness –
+    // otherwise e.g. a switch to Claude would run with the expensive default model instead of your rule's model.
     const forWant = (rs: RoutingRule[]) => pickRule(rs.filter((r) => r.harness === want), input)
     const wantRule = input.explicitModel || !input.ruleModelForExplicit ? null : (forWant(rules.filter((r) => r.projectId === input.projectId)) ?? forWant(rules.filter((r) => r.projectId === null)))
     if (isAvailable(availability, want)) {
@@ -154,8 +154,8 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
         fallbackUsed: false
       }
     }
-    // Nur „im Limit“ (Stand der letzten Meldung): ausdrücklicher Wunsch wird trotzdem versucht – das Limit kann
-    // längst aufgehoben sein (Extra-Nutzung, Fenster vorbei). Kommt es erneut, übernimmt der Ausweich im Thread.
+    // Only "limited" (state of the last report): an explicit wish is tried anyway – the limit may
+    // have been lifted long ago (extra usage, window over). If it comes again, the fallback in the thread takes over.
     if (availability[want]?.reason === 'limit') {
       return {
         harness: want,
@@ -184,7 +184,7 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
     return noneAvailable(want, input, availability, t('explicitly specified'))
   }
 
-  // 2. Regeln dieses Projekts, 3. globale Regeln
+  // 2. Rules of this project, 3. global rules
   const projectRules = rules.filter((r) => r.projectId === input.projectId)
   const globalRules = rules.filter((r) => r.projectId === null)
   const rule = pickRule(projectRules, input) ?? pickRule(globalRules, input)
@@ -204,7 +204,7 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
         fallbackUsed: false
       }
     }
-    // Ausweich: erst die Reihenfolge der Regel, dann der Standard
+    // Fallback: first the rule's order, then the default
     const ext = uniq([...chain, ...DEFAULT_ORDER])
     const alt = firstAvailable(ext.slice(1), availability)
     if (alt) {
@@ -225,7 +225,7 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
     return noneAvailable(rule.harness, input, availability, ruleText, rule)
   }
 
-  // 4. Standard
+  // 4. Default
   if (isAvailable(availability, DEFAULT_HARNESS)) {
     return {
       harness: DEFAULT_HARNESS,
@@ -254,13 +254,13 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
   return noneAvailable(DEFAULT_HARNESS, input, availability, t('default', undefined, 'routing'))
 }
 
-/** Warum die übrigen Harnesses ausfallen, z. B. „ (Claude Code im Limit, Gemini CLI nicht installiert)“. */
+/** Why the other harnesses fail, e.g. " (Claude Code im Limit, Gemini CLI nicht installiert)". */
 function othersText(av: HarnessAvailability, h: HarnessId): string {
   const parts = (Object.keys(av) as HarnessId[]).filter((x) => x !== h && av[x]?.available === false).map((x) => `${HARNESS_LABELS[x]} ${unavailableText(av, x)}`)
   return parts.length ? ` (${parts.join(', ')})` : ''
 }
 
-/** Keine Harness verfügbar: bei der ersten Wahl bleiben und das deutlich sagen. */
+/** No harness available: stay with the first choice and say so clearly. */
 function noneAvailable(h: HarnessId, input: RouterInput, av: HarnessAvailability, why: string, rule?: RoutingRule): RoutingResolution {
   return {
     harness: h,

@@ -1,4 +1,4 @@
-// libsodium einmal laden (WebAssembly); alle Bausteine gehen über diese Funktion.
+// Load libsodium once (WebAssembly); all building blocks go through this function.
 import _sodium from 'libsodium-wrappers-sumo'
 
 export type Sodium = typeof _sodium
@@ -13,7 +13,7 @@ const dec = new TextDecoder()
 export const utf8 = (s: string): Uint8Array => enc.encode(s)
 export const fromUtf8 = (b: Uint8Array): string => dec.decode(b)
 
-/** base64url ohne Auffüllung (auch im Browser ohne Buffer) */
+/** base64url without padding (also in the browser without Buffer) */
 export function b64(bytes: Uint8Array): string {
   let s = ''
   for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
@@ -28,7 +28,7 @@ export function unb64(s: string): Uint8Array {
   return out
 }
 
-/** Bytes nach dem Gebrauch überschreiben (best effort; JS gibt keine Garantie) */
+/** Overwrite bytes after use (best effort; JS gives no guarantee) */
 export function wipe(...arrs: (Uint8Array | undefined | null)[]): void {
   for (const a of arrs) a?.fill(0)
 }

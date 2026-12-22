@@ -1,4 +1,4 @@
-// Reine Hilfsfunktionen der Erweiterung (ohne chrome.*), auch in den Tests von Alraune genutzt.
+// Pure helper functions of the extension (without chrome.*), also used in Alraune's tests.
 export const HOST_NAME = 'work.alraune.bridge'
 export const PROTOCOL = 2
 export const ACCENT = '#3E63FF'
@@ -11,9 +11,9 @@ export function msg(key, ...subs) {
 }
 
 /**
- * Welche Tabs eines Fensters noch in die Gruppe „Alraune“ müssen. Eigenes Fenster je Agent (ownTabIds fehlt): alle Tabs
- * darin gehören dem Agenten. Tab-Modus: nur die Tabs aus ownTabIds (über die Startkennung erkannt), nie fremde Tabs.
- * null = nichts zu tun.
+ * Which tabs of a window still need to go into the "Alraune" group. Own window per agent (ownTabIds missing): all tabs
+ * in it belong to the agent. Tab mode: only the tabs from ownTabIds (recognized via the start marker), never other tabs.
+ * null = nothing to do.
  */
 export function groupPlan(tabs, groupId, ownTabIds = null) {
   const tabIds = tabs
@@ -23,7 +23,7 @@ export function groupPlan(tabs, groupId, ownTabIds = null) {
   return { tabIds, groupId: groupId ?? null }
 }
 
-/** Abzeichen am Symbol: Zahl der arbeitenden Agenten. */
+/** Badge on the icon: number of working agents. */
 export function badgeFor(sessions, app) {
   const running = sessions.filter((s) => s.running).length
   if (app === false) return { text: '', color: ACCENT, title: msg('badgeNotConnected') }
@@ -31,7 +31,7 @@ export function badgeFor(sessions, app) {
   return { text: String(running), color: ACCENT, title: running === 1 ? msg('badgeOne') : msg('badgeMany', running) }
 }
 
-/** Fehlertext von chrome.runtime.lastError beim Trennen des Hosts → Grund für die Anzeige. */
+/** Error text of chrome.runtime.lastError when the host disconnects → reason for the display. */
 export function hostErrorReason(message) {
   const m = String(message || '')
   if (/not found|forbidden/i.test(m)) return 'host-missing'
@@ -61,7 +61,7 @@ export function metaLine(s) {
   return [s.harness || null, s.projectName || null, ENGINE[s.engine] ? msg(ENGINE[s.engine]) : null].filter(Boolean).join(' · ')
 }
 
-/** „jetzt“, „vor 12 s“, „vor 3 min“, „vor 2 h“ */
+/** "now", "12 s ago", "3 min ago", "2 h ago" */
 export function relTime(iso, now = Date.now()) {
   const d = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
   if (d < 5) return msg('timeNow')
@@ -70,7 +70,7 @@ export function relTime(iso, now = Date.now()) {
   return msg('timeHours', Math.floor(d / 3600))
 }
 
-/** Adresse kurz: Host + Pfad ohne Protokoll. */
+/** Short address: host + path without protocol. */
 export function shortUrl(url) {
   if (!url) return ''
   try {
@@ -81,7 +81,7 @@ export function shortUrl(url) {
   }
 }
 
-/** Sitzungen sortiert: die des aktuellen Fensters zuerst, dann laufende, dann nach Zeit. */
+/** Sessions sorted: those of the current window first, then running ones, then by time. */
 export function orderSessions(sessions, windowId) {
   return [...sessions].sort((a, b) => {
     const ah = a.chromeWindowId === windowId ? 1 : 0
@@ -92,23 +92,23 @@ export function orderSessions(sessions, windowId) {
   })
 }
 
-/** Startkennung eines Alraune-Tabs aus seiner Adresse (about:blank#alraune-…), sonst null. */
+/** Start marker of an Alraune tab from its address (about:blank#alraune-…), otherwise null. */
 export function tabMarkerFromUrl(url) {
   const m = /^about:blank#(alraune-[0-9a-f]{8,64})$/.exec(typeof url === 'string' ? url : '')
   return m ? m[1] : null
 }
 
-/** Nur echte Kinder: null/undefined/false fallen weg (replaceChildren machte daraus sonst den Text „null“). */
+/** Only real children: null/undefined/false are dropped (replaceChildren would otherwise turn them into the text "null"). */
 export function compact(...nodes) {
   return nodes.filter((n) => n !== null && n !== undefined && n !== false && n !== '')
 }
 
 /**
- * Was das Popup zeigt. kind: connecting | setup | off (Alraune zu) | idle (verbunden, niemand arbeitet) | working.
- * running: arbeitende Agenten; recent: bis zu zwei pausierte, damit man sieht, was zuletzt lief.
+ * What the popup shows. kind: connecting | setup | off (Alraune closed) | idle (connected, nobody working) | working.
+ * running: working agents; recent: up to two paused ones, so you can see what ran last.
  */
 export function popupModel(state) {
-  // je Schlüssel eine Zeile; ohne Schlüssel nicht anzeigbar
+  // one row per key; without a key it cannot be displayed
   const keys = new Set()
   const sessions = (Array.isArray(state?.sessions) ? state.sessions : []).filter((s) => s && typeof s === 'object' && typeof s.key === 'string' && s.key && !keys.has(s.key) && keys.add(s.key))
   const running = sessions.filter((s) => s.running)
@@ -128,14 +128,14 @@ export function popupModel(state) {
   return { kind, pill, running, recent }
 }
 
-/** Zweite Zeile einer Zeile im Popup: aktueller Schritt, sonst Seite, sonst Projekt. Nie „null“/„undefined“. */
+/** Second line of a popup row: current step, otherwise page, otherwise project. Never "null"/"undefined". */
 export function rowSubtitle(s) {
   const t = (x) => (typeof x === 'string' && x.trim() ? x.trim() : '')
   if (!s.running) return t(s.projectName) ? msg('rowPausedIn', t(s.projectName)) : msg('rowPaused')
   return t(s.step) || (t(s.title) ? msg('rowOnPage', t(s.title)) : '') || shortUrl(t(s.url)) || msg('rowWorking')
 }
 
-/** Kurzzeichen für Harnesses ohne Logo („Claude Code“ → „CC“) */
+/** Short label for harnesses without a logo ("Claude Code" → "CC") */
 export function initials(name) {
   const words = String(name || '').trim().split(/\s+/).filter(Boolean)
   if (!words.length) return '·'

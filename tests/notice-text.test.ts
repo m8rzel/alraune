@@ -1,12 +1,12 @@
-// Fertig-/Fehler-Hinweise eines Threads: ruhiger Satz, Titel ohne Markdown in Anführungszeichen; alte Meldungen mit
-// Fettdruck im Satz werden beim Anzeigen umgeschrieben.
+// Done/error notices of a thread: calm sentence, title without Markdown in quotes; old messages with
+// bold text in the sentence are rewritten when displayed.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { calmNotice, displayTitle, failedHead, finishedHead, plainInline, plainTitle, stripFinishedHead } from '../src/shared/notice-text'
 
-describe('Fertig-Hinweis', () => {
-  it('entfernt Markdown aus dem Titel', () => {
+describe('Done notice', () => {
+  it('removes Markdown from the title', () => {
     expect(plainTitle('**Startseite** **überarbeiten**')).toBe('Startseite überarbeiten')
     expect(plainTitle('*Login* `fixen` [hier](https://example.invalid)')).toBe('Login fixen hier')
     expect(plainTitle('## „Bericht“')).toBe('Bericht')
@@ -14,12 +14,12 @@ describe('Fertig-Hinweis', () => {
     expect(plainTitle('**halb offen')).toBe('halb offen')
     expect(plainTitle('  ')).toBe('Thread')
   })
-  it('ruhiger Satz ohne Sternchen', () => {
+  it('calm sentence without asterisks', () => {
     expect(finishedHead('**Startseite** **überarbeiten**')).toBe('„Startseite überarbeiten“ ist fertig.')
     expect(failedHead('Tests _reparieren_')).toBe('„Tests reparieren“ ist fehlgeschlagen:')
     expect(plainInline('**Fertig:** 3 Dateien `geändert`')).toBe('Fertig: 3 Dateien geändert')
   })
-  it('alte Meldungen: Kopf abtrennen und ruhig umschreiben', () => {
+  it('old messages: split off the head and rewrite calmly', () => {
     const old = '**Startseite** **überarbeiten** ist fertig.\n\nAlles **erledigt**.'
     expect(stripFinishedHead(old)).toBe('Alles **erledigt**.')
     expect(stripFinishedHead('„Startseite überarbeiten“ ist fertig.\n\nAlles erledigt.')).toBe('Alles erledigt.')
@@ -27,7 +27,7 @@ describe('Fertig-Hinweis', () => {
     expect(calmNotice('**Build** ist fehlgeschlagen: Exit 1')).toBe('„Build“ ist fehlgeschlagen: Exit 1')
     expect(calmNotice('Normale **Antwort**')).toBe('Normale **Antwort**')
   })
-  it('Hauptprozess baut die Meldung nicht mehr mit Fettdruck', () => {
+  it('main process no longer builds the message with bold text', () => {
     const src = readFileSync(join(__dirname, '../src/main/threads/manager.ts'), 'utf8')
     expect(src).not.toMatch(/\*\*\$\{t\.title\}\*\*/)
     expect(src).toMatch(/finishedHead\(t\.title\)/)
@@ -36,21 +36,21 @@ describe('Fertig-Hinweis', () => {
   })
 })
 
-describe('Thread-Titel beim Anlegen', () => {
-  it('manager.ts säubert den Titel mit plainInline', () => {
+describe('Thread title on creation', () => {
+  it('manager.ts cleans the title with plainInline', () => {
     const src = readFileSync(join(__dirname, '../src/main/threads/manager.ts'), 'utf8')
     expect(src).toMatch(/title: plainInline\(opts\.title\)\.trim\(\)/)
     expect(plainInline('**Startseite** **überarbeiten**')).toBe('Startseite überarbeiten')
   })
 })
 
-describe('alte Thread-Titel in der Anzeige', () => {
-  it('displayTitle entfernt Sternchen, lässt leere Ergebnisse beim Original', () => {
+describe('Old thread titles in the display', () => {
+  it('displayTitle removes asterisks, keeps the original for empty results', () => {
     expect(displayTitle('**Startseite** **überarbeiten**')).toBe('Startseite überarbeiten')
     expect(displayTitle('Normaler Titel')).toBe('Normaler Titel')
     expect(displayTitle('**')).toBe('**')
   })
-  it('threads.list und threads.get geben den gesäuberten Titel aus (Datenbank unverändert)', () => {
+  it('threads.list and threads.get return the cleaned title (database unchanged)', () => {
     const src = readFileSync(join(__dirname, '../src/main/threads/ipc.ts'), 'utf8')
     expect(src).toMatch(/return own\.map\(shown\)/)
     expect(src).toMatch(/\[\.\.\.own, \.\.\.loose\]\.map\(shown\)/)
@@ -58,8 +58,8 @@ describe('alte Thread-Titel in der Anzeige', () => {
   })
 })
 
-describe('Koordinator-Text ohne interne Kennungen', () => {
-  it('entfernt Kennungen in Klammern, lässt Code, Links und nackte Kennungen stehen', async () => {
+describe('Coordinator text without internal IDs', () => {
+  it('removes IDs in brackets, leaves code, links and bare IDs in place', async () => {
     const { hideInternalIds } = await import('../src/shared/notice-text')
     expect(hideInternalIds('Ich habe dem Thread „Notizen“ (thr_nxlipyraki0l) den Auftrag gegeben.')).toBe('Ich habe dem Thread „Notizen“ den Auftrag gegeben.')
     expect(hideInternalIds('Zwei Threads (thr_aaaaaaaaaaaa, thr_bbbbbbbbbbbb) laufen.')).toBe('Zwei Threads laufen.')

@@ -1,15 +1,15 @@
-// Marken-Symbole der Anbieter (viewBox 0 0 24 24), erzeugt aus den Icon-Paketen, siehe docs/BRANDING.md:
-// @lobehub/icons-static-svg 1.107.0 (MIT) für KI-Anbieter, simple-icons 16.41.0 (CC0 1.0) für GitHub, Docker,
-// Tailscale, OpenRouter. Marken bleiben Eigentum der Anbieter – vor einer Weitergabe der App die
-// Markenrichtlinien prüfen. Nicht von Hand ändern, sondern neu erzeugen.
+// Provider brand symbols (viewBox 0 0 24 24), generated from the icon packages, see docs/BRANDING.md:
+// @lobehub/icons-static-svg 1.107.0 (MIT) for AI providers, simple-icons 16.41.0 (CC0 1.0) for GitHub, Docker,
+// Tailscale, OpenRouter. Brands remain the property of their providers – check the brand guidelines before
+// distributing the app. Do not edit by hand, regenerate instead.
 
 export interface BrandIcon {
   title: string
-  /** Markenfarbe (für einfarbige Symbole; #000000 = Textfarbe) */
+  /** Brand color (for monochrome symbols; #000000 = text color) */
   hex: string
-  /** mono: einfarbig, wird eingefärbt; color: mehrfarbig/mit eigener Farbe, unverändert */
+  /** mono: monochrome, gets tinted; color: multicolor/with its own color, unchanged */
   kind: 'mono' | 'color'
-  /** Inneres SVG-Markup (nur path/defs/Verläufe, aus dem Paket, statisch) */
+  /** Inner SVG markup (only path/defs/gradients, from the package, static) */
   inner: string
   source: string
 }

@@ -6,8 +6,8 @@ const file = { path: 'a.ts', oldPath: null, status: 'modified' as const, additio
 const at = '2026-12-22T09:00:00.000Z'
 const outcome = (when: string) => ({ kind: 'merged' as const, at: when, detail: 'main' })
 
-describe('Fertig-Meldung im Projekt-Chat', () => {
-  it('fragt nur bei offenen Änderungen eines fertigen Threads', () => {
+describe('done message in the project chat', () => {
+  it('only asks for open changes of a finished thread', () => {
     expect(threadResultState('review', { available: true, files: [file], outcome: null }, at)).toBe('ask')
     expect(threadResultState('review', { available: true, files: [], outcome: null }, at)).toBeNull()
     expect(threadResultState('review', { available: false, files: [], outcome: null }, at)).toBeNull()
@@ -15,12 +15,12 @@ describe('Fertig-Meldung im Projekt-Chat', () => {
     expect(threadResultState('review', undefined, at)).toBeNull()
   })
 
-  it('fragt nach einer neuen Runde wieder, ein Ergebnis danach beendet die Frage', () => {
+  it('asks again after a new round, a result afterwards ends the question', () => {
     expect(threadResultState('review', { available: true, files: [file], outcome: outcome('2026-12-22T08:00:00.000Z') }, at)).toBe('ask')
     expect(threadResultState('done', { available: true, files: [file], outcome: outcome('2026-12-22T10:00:00.000Z') }, at)).toBe('settled')
   })
 
-  it('nur die jüngste Meldung je Thread', () => {
+  it('only the latest message per thread', () => {
     const m = (id: string, threadId: string, role = 'thread') => ({ id, role, kind: 'text', threadId: null, meta: { threadId } }) as unknown as Message
     expect([...latestThreadNotices([m('1', 'a'), m('2', 'b'), m('3', 'a'), m('4', 'b', 'coordinator')])].sort()).toEqual(['2', '3'])
   })

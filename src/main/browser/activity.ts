@@ -1,5 +1,5 @@
-// Aktivitätskarten im Thread: jede Browser-Aktion wird eine Nachricht kind 'activity'.
-// Aufeinanderfolgende Schritte desselben Fensters werden in einer Karte zusammengefasst.
+// Activity cards in the thread: every browser action becomes a message of kind 'activity'.
+// Consecutive steps of the same window are combined into one card.
 import type { BrowserAction, BrowserActivityMeta, BrowserActivityStep } from '@shared/api/browser'
 import type { Message } from '@shared/types'
 import { emitUi } from '../bus'
@@ -17,9 +17,9 @@ export const ACTION_LABELS: Record<BrowserAction, string> = {
   blocked: 'Blocked'
 }
 
-/** Höchstens so viele Schritte pro Karte, danach beginnt eine neue. */
+/** At most this many steps per card; after that a new one begins. */
 export const MAX_STEPS_PER_CARD = 12
-/** Liegt der letzte Schritt länger zurück, beginnt eine neue Karte. */
+/** If the last step is longer ago than this, a new card begins. */
 export const MERGE_WINDOW_MS = 5 * 60_000
 
 export interface StepInput {
@@ -34,7 +34,7 @@ export function isBrowserActivity(m: Pick<Message, 'kind' | 'meta'> | null | und
   return !!m && m.kind === 'activity' && m.meta?.activity === 'browser'
 }
 
-/** Inhaltszeile einer Karte (für Suche, Kopien, Fallback-Ansicht). */
+/** Content line of a card (for search, copies, fallback view). */
 export function activityContent(meta: BrowserActivityMeta): string {
   const last = meta.steps[meta.steps.length - 1]
   const where = meta.title || meta.url || ''
@@ -44,9 +44,9 @@ export function activityContent(meta: BrowserActivityMeta): string {
 }
 
 /**
- * Entscheidet, ob der Schritt an die letzte Nachricht angehängt wird oder eine neue Karte beginnt.
- * Anhängen nur, wenn die letzte Nachricht des Threads eine Browser-Karte desselben Fensters ist,
- * sie nicht voll ist und der letzte Schritt nicht zu lange her ist.
+ * Decides whether the step is appended to the last message or starts a new card.
+ * Append only if the thread's last message is a browser card of the same window,
+ * it is not full and the last step is not too long ago.
  */
 export function mergeActivity(
   last: Pick<Message, 'kind' | 'meta'> | null | undefined,
@@ -73,7 +73,7 @@ export function mergeActivity(
   return { mode: canAppend ? 'append' : 'new', meta: base }
 }
 
-/** Letzte Nachricht eines Threads, ohne die ganze Liste zu laden. */
+/** Last message of a thread, without loading the whole list. */
 function lastThreadMessage(threadId: string): Message | null {
   const r = getRepo().db.prepare('SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(threadId) as
     | { id: string; project_id: string; thread_id: string | null; role: Message['role']; kind: Message['kind']; content: string; meta: string | null; created_at: string }
@@ -88,9 +88,9 @@ function lastThreadMessage(threadId: string): Message | null {
   return { id: r.id, projectId: r.project_id, threadId: r.thread_id, role: r.role, kind: r.kind, content: r.content, meta, createdAt: r.created_at }
 }
 
-/** Legt die Aktivität im Thread an bzw. hängt sie an die letzte Karte; meldet message.created an die Oberfläche. */
+/** Creates the activity in the thread or appends it to the last card; reports message.created to the UI. */
 export function recordBrowserActivity(scope: { projectId: string; threadId: string | null }, windowKey: string, step: StepInput): Message | null {
-  if (!scope.threadId) return null // Aktivitätskarten gibt es nur im Thread
+  if (!scope.threadId) return null // Activity cards exist only in the thread
   const repo = getRepo()
   const last = lastThreadMessage(scope.threadId)
   const { mode, meta } = mergeActivity(last, step, windowKey, new Date())

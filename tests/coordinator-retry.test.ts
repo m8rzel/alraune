@@ -1,5 +1,5 @@
-// Koordinator ohne Netz: die CLI meldet Wiederholungen – der Chat erklärt das einmal je Zug, statt stumm zu warten.
-// Läuft über den Harness-Adapter (wie jede Harness), hier mit einem Fake-Adapter für Claude Code.
+// Coordinator without network: the CLI reports retries – the chat explains this once per turn instead of waiting silently.
+// Runs via the harness adapter (like every harness), here with a fake adapter for Claude Code.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,8 +41,8 @@ afterAll(() => {
   setMcpEndpointResolver(null)
 })
 
-describe('Koordinator: API-Wiederholungen', () => {
-  it('meldet Wiederholungen genau einmal und antwortet danach normal', async () => {
+describe('Coordinator: API retries', () => {
+  it('reports retries exactly once and answers normally afterwards', async () => {
     initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-koretry-')), deviceName: 'Test' })
     setAdapterForTests('claude-code', fake)
     setMcpEndpointResolver((s) => ({ url: `http://127.0.0.1:1/mcp?project=${s.projectId}&role=${s.role}`, token: 't' }))
@@ -56,7 +56,7 @@ describe('Koordinator: API-Wiederholungen', () => {
     expect(retry[0].content).toBe('Der Koordinator erreicht die API gerade nicht und versucht es erneut (bis zu 10×). Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.')
     expect(msgs.some((m) => m.role === 'coordinator' && m.content === 'Bin wieder da.')).toBe(true)
     expect(msgs.some((m) => m.kind === 'error')).toBe(false)
-    // Standard ohne eigene Wahl: Claude Code, als Koordinator-Lauf (nur lesend) mit dem Koordinator-Bezug des MCP-Servers
+    // default without own choice: Claude Code, as a coordinator run (read-only) with the coordinator scope of the MCP server
     expect(inputs[0]).toMatchObject({ role: 'coordinator', projectId: p.id, extraMcp: [] })
     expect(inputs[0].mcp.url).toContain('role=coordinator')
   })

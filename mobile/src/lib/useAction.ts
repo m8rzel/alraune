@@ -1,4 +1,4 @@
-// Steuer-Aktion ausführen: optional erst Face ID, Fehler als Hinweis anzeigen (Meldung des Macs auf Deutsch).
+// Run a control action: optionally Face ID first, show errors as a hint (the Mac's message in German).
 import { useCallback } from 'react'
 import { Alert } from 'react-native'
 import { errorText } from '@/api/transport'

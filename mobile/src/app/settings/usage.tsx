@@ -1,4 +1,4 @@
-// Nutzung und Kontingente je Harness: Fenster mit Balken und Rücksetzzeit, Status „begrenzt bis …“, Plan, Woche.
+// Usage and quotas per harness: windows with bars and reset time, status "limited until …", plan, week.
 import { View } from 'react-native'
 import type { HarnessQuota } from '@/api/contract'
 import { DataState, MacSwitch, SettingsPage, clockText, untilText, useSelectedMacData } from '@/components/SettingsPage'
@@ -100,7 +100,7 @@ function QuotaCard({ q }: { q: HarnessQuota }) {
 export default function UsageScreen() {
   const d = useSelectedMacData<HarnessQuota[]>('quota', (tp) => tp.call('quota.list'), (e) => e.type === 'harness.updated')
   const list = d.data ?? []
-  // Begrenzte zuerst
+  // Limited ones first
   const sorted = [...list].sort((a, b) => Number(b.status === 'limited') - Number(a.status === 'limited'))
 
   return (

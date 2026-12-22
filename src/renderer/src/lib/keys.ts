@@ -1,5 +1,5 @@
-// Tastatur in Ansichten: Wann eine Taste nicht der Ansicht gehört (nur Renderer, braucht das DOM)
-/** true, wenn eine Taste gerade woanders hingehört: Eingabefeld, editierbarer Text, offenes Menü oder Dialog. */
+// Keyboard in views: when a key doesn't belong to the view (renderer only, needs the DOM)
+/** true if a key currently belongs elsewhere: input field, editable text, open menu or dialog. */
 export function keyBelongsElsewhere(e: KeyboardEvent): boolean {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return true
   const t = e.target as HTMLElement | null
@@ -7,5 +7,5 @@ export function keyBelongsElsewhere(e: KeyboardEvent): boolean {
   return overlayOpen()
 }
 
-/** Offenes Menü, Dialog oder Liste: dort gehören die Pfeiltasten hin. */
+/** Open menu, dialog or list: that's where the arrow keys belong. */
 export const overlayOpen = (): boolean => !!document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"], [aria-expanded="true"][aria-haspopup="listbox"]')

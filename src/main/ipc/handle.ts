@@ -3,10 +3,10 @@ import type { ApiChannel, LeitstandApi } from '@shared/ipc'
 
 type AnyHandler = (...args: unknown[]) => unknown
 
-/** Dieselben Handler wie über IPC, für Aufrufe aus dem Hauptprozess (Fernsteuerung, src/main/handoff/remote.ts). */
+/** The same handlers as via IPC, for calls from the main process (remote control, src/main/handoff/remote.ts). */
 const registry = new Map<string, AnyHandler>()
 
-/** Registriert einen typisierten IPC-Handler. Fehler gehen als Error mit deutscher Meldung an die Oberfläche. */
+/** Registers a typed IPC handler. Errors go to the UI as an Error with a German message. */
 export function handle<K extends ApiChannel>(channel: K, fn: (...args: Parameters<LeitstandApi[K]>) => ReturnType<LeitstandApi[K]> | Promise<Awaited<ReturnType<LeitstandApi[K]>>>): void {
   registry.set(channel, fn as AnyHandler)
   ipcMain.handle(channel, async (_e, ...args) => {
@@ -19,7 +19,7 @@ export function handle<K extends ApiChannel>(channel: K, fn: (...args: Parameter
   })
 }
 
-/** Wie handle, zusätzlich mit dem aufrufenden Fenster (null bei Aufrufen aus dem Hauptprozess). */
+/** Like handle, additionally with the calling window (null for calls from the main process). */
 export function handleWithSender<K extends ApiChannel>(
   channel: K,
   fn: (sender: Electron.WebContents | null, ...args: Parameters<LeitstandApi[K]>) => ReturnType<LeitstandApi[K]> | Promise<Awaited<ReturnType<LeitstandApi[K]>>>
@@ -36,7 +36,7 @@ export function handleWithSender<K extends ApiChannel>(
   })
 }
 
-/** Registrierten Handler direkt aufrufen; null, wenn der Kanal (noch) nicht registriert ist. */
+/** Call a registered handler directly; null if the channel is not registered (yet). */
 export function localHandler(channel: string): AnyHandler | null {
   return registry.get(channel) ?? null
 }

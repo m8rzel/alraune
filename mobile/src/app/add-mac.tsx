@@ -1,4 +1,4 @@
-// Mac eintragen (Sheet): Adresse prüfen per /leitstand/hello, speichern, dann weitere Macs aus devices.list vorschlagen.
+// Add a Mac (sheet): check the address via /leitstand/hello, save, then suggest more Macs from devices.list.
 import { useState } from 'react'
 import { ScrollView, Text, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
@@ -30,7 +30,7 @@ export default function AddMac() {
     try {
       const mac = await addMac(address)
       setAdded(mac)
-      // Über diesen Mac weitere Geräte mit laufendem Alraune vorschlagen
+      // Suggest more devices running Alraune via this Mac
       const { transportForAddress } = await import('@/api/select')
       const list = await transportForAddress(mac.address)
         .call('devices.list')

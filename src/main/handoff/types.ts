@@ -1,7 +1,7 @@
-// Gemeinsame Typen des Gerätewechsels (ohne Electron, testbar).
+// Shared types of the device handoff (without Electron, testable).
 import type { BundleLibrary } from './library'
 
-/** Fester Port des Peer-Servers, per LEITSTAND_PEER_PORT überschreibbar. */
+/** Fixed port of the peer server, overridable via LEITSTAND_PEER_PORT. */
 export const DEFAULT_PEER_PORT = 47821
 export function peerPort(): number {
   const n = Number(process.env.LEITSTAND_PEER_PORT)
@@ -9,27 +9,27 @@ export function peerPort(): number {
 }
 
 /**
- * Version des Gerätewechsel-Protokolls. Erhöhen, wenn ein älteres Ziel einen neuen Arbeitsstand nicht
- * vollständig einspielen könnte (neue Tabellen/Felder, geänderte Endpunkte). v1: bis ecfd788 (12 Tabellen),
- * v2: Projekt-Rechte, Pins, Hub-Artefakte/Docs/Zeitpläne, Schema-Prüfung und Platzprüfung am Ziel.
- * v3: Bibliothek (genutzte Skills, Plugins, Connector-Definitionen ohne Geheimnisse), Auswahl je Projekt/Thread,
- *     Rechte-Stufe des Projekts und „Immer erlauben“ je Thread.
- * v4: Chats ohne Projekt einzeln (BundleData.threadScope) mit Sperre je Thread. Ein reiner Projektwechsel braucht
- *     am Ziel weiter nur v3 (PROJECT_HANDOFF_MIN_PROTOCOL).
- * v5: Designs mit Formen (auch Farben), Zeichnungen, Gruppen (cluster), Sperre und Vorschaubild (design.json). Ein älteres Ziel läse Formen als leere
- *     Notizen und verlöre sie beim nächsten Speichern – darum brauchen jetzt auch Projektwechsel v5.
+ * Version of the device handoff protocol. Increase it when an older target couldn't fully apply a new working
+ * state (new tables/fields, changed endpoints). v1: up to ecfd788 (12 tables),
+ * v2: project permissions, pins, hub artifacts/docs/schedules, schema check and space check at the target.
+ * v3: library (used skills, plugins, connector definitions without secrets), selection per project/thread,
+ *     the project's permission level and "Always allow" per thread.
+ * v4: chats without a project individually (BundleData.threadScope) with a lock per thread. A pure project handoff still
+ *     only needs v3 at the target (PROJECT_HANDOFF_MIN_PROTOCOL).
+ * v5: designs with shapes (also colors), drawings, groups (cluster), lock and preview image (design.json). An older target would read shapes as empty
+ *     notes and lose them on the next save – that's why project handoffs now need v5 too.
  */
 export const HANDOFF_PROTOCOL = 5
-/** Mindestversion des Ziels für einen Projektwechsel (seit v5 wegen der Design-Felder gleich HANDOFF_PROTOCOL). */
+/** Minimum target version for a project handoff (since v5 equal to HANDOFF_PROTOCOL because of the design fields). */
 export const PROJECT_HANDOFF_MIN_PROTOCOL = 5
 
-/** Reserve, die am Ziel nach dem Einspielen frei bleiben muss. */
+/** Reserve that must remain free at the target after the import. */
 export const FREE_SPACE_RESERVE = 256 * 1024 * 1024
 
-/** Dateien ab dieser Größe gehen in Teilen (mit Wiederaufnahme) über die Leitung. */
+/** Files of this size and up go over the wire in chunks (with resumption). */
 export const CHUNK_SIZE = 8 * 1024 * 1024
 
-/** Build- und Abhängigkeitsordner, die nie mitwandern (Name auf beliebiger Tiefe). Konfigurierbar. */
+/** Build and dependency folders that never move along (name at any depth). Configurable. */
 export const DEFAULT_EXCLUDE_DIRS = [
   'node_modules',
   '.next',
@@ -49,42 +49,42 @@ export const DEFAULT_EXCLUDE_DIRS = [
 export const DEFAULT_EXCLUDE_FILES = ['.DS_Store']
 
 /**
- * project/worktree/artifacts: vollständige Bäume. claude: ausgewählte Transkripte.
- * artifact-file: Datei(en) einer Artefakt-Version, die außerhalb des Artefaktordners des Projekts liegen.
- * skill/plugin: Ordner eines genutzten Skills bzw. Plugins (v3); am Ziel nur geschrieben, wenn es den Eintrag dort nicht gibt.
+ * project/worktree/artifacts: complete trees. claude: selected transcripts.
+ * artifact-file: file(s) of an artifact version that lie outside the project's artifact folder.
+ * skill/plugin: folder of a used skill or plugin (v3); only written at the target if the entry doesn't exist there.
  */
 export type BundleRootKind = 'project' | 'worktree' | 'artifacts' | 'claude' | 'artifact-file' | 'skill' | 'plugin'
 export const BUNDLE_ROOT_KINDS: BundleRootKind[] = ['project', 'worktree', 'artifacts', 'claude', 'artifact-file', 'skill', 'plugin']
 
-/** Wurzel eines Teilbaums im Arbeitsstand. Manifest-Pfade lauten `<key>/<relativer Pfad>`. */
+/** Root of a subtree in the working state. Manifest paths read `<key>/<relative path>`. */
 export interface BundleRoot {
   key: string
   kind: BundleRootKind
-  /** Absoluter Pfad auf der Quelle. */
+  /** Absolute path on the source. */
   sourcePath: string
-  /** true = nur ausgewählte Dateien (Claude-Transkripte, Artefakt-Dateien); beim Import wird nichts gelöscht. */
+  /** true = only selected files (Claude transcripts, artifact files); nothing is deleted on import. */
   partial: boolean
   threadId?: string
-  /** Nur claude: Arbeitsordner, zu dem die Sitzung gehört (für die neue Ordner-Kodierung). */
+  /** claude only: working folder the session belongs to (for the new folder encoding). */
   cwd?: string
 }
 
 export interface ManifestEntry {
-  /** `<rootKey>/<rel>` mit `/` als Trenner. */
+  /** `<rootKey>/<rel>` with `/` as separator. */
   path: string
   type: 'file' | 'dir' | 'symlink'
   size: number
-  /** sha256 (hex) des Inhalts; bei Symlinks des Linkziels; bei Ordnern leer. */
+  /** sha256 (hex) of the content; for symlinks of the link target; empty for folders. */
   sha256: string
-  /** Unix-Modus (nur Rechte-Bits). */
+  /** Unix mode (permission bits only). */
   mode: number
-  /** Nur symlink: Linkziel. */
+  /** symlink only: link target. */
   linkTarget?: string
 }
 
 /**
- * Reihenfolge = Einfügereihenfolge (Fremdschlüssel). Jede Tabelle der Datenbank steht entweder hier
- * oder in HANDOFF_EXCLUDED_TABLES (geprüft in tests/handoff-tables.test.ts).
+ * Order = insertion order (foreign keys). Every table of the database is either here
+ * or in HANDOFF_EXCLUDED_TABLES (checked in tests/handoff-tables.test.ts).
  */
 export const TABLE_ORDER = [
   'projects',
@@ -110,13 +110,13 @@ export const TABLE_ORDER = [
   'hub_doc_versions',
   'hub_doc_comments',
   'hub_schedules',
-  // nur die thread-bezogenen Schlüssel (threads.fallback.<id>, threads.nextModel.<id>)
+  // only the thread-related keys (threads.fallback.<id>, threads.nextModel.<id>)
   'settings'
 ] as const
 
 export type TableName = (typeof TABLE_ORDER)[number]
 
-/** Tabellen, die bewusst nicht mitwandern, mit Begründung. */
+/** Tables that deliberately don't move along, with the reason. */
 export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   devices: 'Each device keeps its own device list (isSelf, Tailscale addresses)',
   applied_migrations: 'Migration state of the local database',
@@ -149,52 +149,52 @@ export type Row = Record<string, unknown>
 
 export interface BundleData {
   format: 1
-  /** Protokollversion der Quelle (fehlt bei v1). */
+  /** Protocol version of the source (missing for v1). */
   protocol?: number
   exportedAt: string
   sourceDevice: string
   projectId: string
-  /** Arbeitsort des Projekts ('local' heute; ssh/cloud später). */
+  /** Work location of the project ('local' today; ssh/cloud later). */
   location: string
   source: { home: string; dataDir: string; projectPath: string }
   roots: BundleRoot[]
   tables: Record<TableName, Row[]>
-  /** Threads, die auf der Quelle für den Wechsel angehalten wurden und auf dem Ziel weiterlaufen sollen. */
+  /** Threads that were paused on the source for the handoff and should continue on the target. */
   resumeThreadIds: string[]
-  /** Auf der Quelle ausgelassene Ordnernamen – werden auch am Ziel nie gelöscht. */
+  /** Folder names excluded on the source – never deleted at the target either. */
   excludeDirs: string[]
-  /** Hinweise für den Bericht (z. B. .env-Dateien im Projektordner). */
+  /** Notes for the report (e.g. .env files in the project folder). */
   notes: { sensitiveFiles: string[]; missingTranscripts: string[] }
-  /** Genutzte Bibliothek und Connector-Auswahl (ab v3; fehlt = Ziel bleibt unverändert). */
+  /** Used library and connector selection (from v3; missing = target stays unchanged). */
   library?: BundleLibrary
   /**
-   * Ab v4, nur bei „Ohne Projekt“: die Chats, die umziehen. Dann gibt es keinen Projektordner und keine Projektzeile;
-   * am Ziel wird nur innerhalb dieser Threads gelöscht, andere Chats ohne Projekt dort bleiben unberührt.
+   * From v4, only for "Ohne Projekt": the chats that move. Then there is no project folder and no project row;
+   * at the target, deletion happens only within these threads, other chats without a project there stay untouched.
    */
   threadScope?: string[]
 }
 
-/** Ziel-Wurzeln beim Einspielen. Heute lokal; ein entfernter Ort käme als weiteres Feld dazu. */
+/** Target roots on import. Local today; a remote location would come as an additional field. */
 export interface TargetRoots {
   home: string
   dataDir: string
-  /** Explizit vorgegebener Projektpfad (sonst: bestehendes Projekt, sonst Home-relativ). */
+  /** Explicitly given project path (otherwise: existing project, otherwise relative to home). */
   projectPath?: string
   excludeDirs?: string[]
 }
 
-/** Vom Ziel berechnete Zuordnung Quelle → Ziel. */
+/** Source → target mapping computed by the target. */
 export interface ImportPlan {
   projectId: string
   projectPath: string
   rootTargets: Record<string, string>
-  /** Präfix-Regeln für Pfade in DB-Zeilen und Dateien, längste zuerst. */
+  /** Prefix rules for paths in DB rows and files, longest first. */
   rules: { from: string; to: string }[]
-  /** Wurzeln, die das Ziel nicht braucht (Skill/Plugin dort schon vorhanden): weder angefordert noch geschrieben. */
+  /** Roots the target doesn't need (skill/plugin already present there): neither requested nor written. */
   skipRoots?: string[]
 }
 
-/** Von Tailscale bestätigte Identität der Gegenstelle. */
+/** The peer's identity as confirmed by Tailscale. */
 export interface PeerIdentity {
   loginName: string
   nodeId: string | null

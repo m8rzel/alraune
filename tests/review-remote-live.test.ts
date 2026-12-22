@@ -1,7 +1,7 @@
-// Live: Änderungen/Übernehmen/Verwerfen und Harness-Status gegen ein echtes SSH-Ziel. Läuft nur mit
-//   LEITSTAND_LIVE_SSH=<host>  (z. B. mini)
-// Arbeitet am Ziel ausschließlich unter ~/Projekte/leitstand/.gaps-r3/<lauf>/ (wird angelegt, nicht aufgeräumt).
-// Kein Modelllauf, kein Login, nichts installiert – nur git und lesende CLI-Abfragen (--version, Login-Status).
+// Live: changes/merge/discard and harness status against a real SSH target. Runs only with
+//   LEITSTAND_LIVE_SSH=<host>  (e.g. mini)
+// Works at the target exclusively under ~/Projekte/leitstand/.gaps-r3/<run>/ (is created, not cleaned up).
+// No model run, no login, nothing installed – only git and reading CLI queries (--version, login status).
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -23,7 +23,7 @@ async function sh(script: string): Promise<string> {
   return r.stdout.trim()
 }
 
-describe.skipIf(!HOST)('Review über SSH live', () => {
+describe.skipIf(!HOST)('review over SSH live', () => {
   let base = ''
   beforeAll(async () => {
     const run = `r${Date.now().toString(36)}`
@@ -55,7 +55,7 @@ describe.skipIf(!HOST)('Review über SSH live', () => {
     return { repoDir, project, thread: repo.getThread(thread.id)!, wt: wd.path, branch: wd.branch! }
   }
 
-  it('Diff, Datei-Diff, Übernehmen per Squash am Ziel', async () => {
+  it('diff, file diff, merge via squash at the target', async () => {
     const { repoDir, thread, wt } = await remoteThread('merge', 'Live Squash')
     await sh(`cd ${shq(wt)} && printf "eins\\nZWEI\\ndrei\\n" > app.txt && git commit -qam zwei && printf "neu\\n" > neu.txt && git rm -q alt.txt`)
     let t0 = Date.now()
@@ -82,7 +82,7 @@ describe.skipIf(!HOST)('Review über SSH live', () => {
     expect((await prStatus(thread.id)).unsupported).toBe(true)
   }, 180000)
 
-  it('Verwerfen entfernt nur den eigenen Worktree und Branch am Ziel', async () => {
+  it('discard removes only its own worktree and branch at the target', async () => {
     const { repoDir, thread, wt, branch } = await remoteThread('discard', 'Live Verwerfen')
     await sh(`cd ${shq(wt)} && printf "x\\n" > x.txt`)
     await discardThread(thread.id)
@@ -91,7 +91,7 @@ describe.skipIf(!HOST)('Review über SSH live', () => {
     expect(await sh(`cd ${shq(repoDir)} && git rev-parse --is-inside-work-tree`)).toBe('true')
   }, 180000)
 
-  it('Harness-Status am Ziel (nur lesend) und Ort-Prüfung mit Harnesses', async () => {
+  it('harness status at the target (read only) and location check with harnesses', async () => {
     const t0 = Date.now()
     const hs = await probeRemoteHarnesses({ kind: 'ssh', host: HOST! })
     console.log(`[live] Harness-Status ${HOST} (${Date.now() - t0} ms):`, JSON.stringify(hs))

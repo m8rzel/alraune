@@ -1,11 +1,11 @@
-// „Etwas Neues erstellen“: waagerecht scrollbare Reihe farbiger Kacheln mit Muster und weißem Symbol, rechts runder Pfeil.
+// "Create something new": horizontally scrollable row of colored tiles with a pattern and a white icon, round arrow on the right.
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cx } from '../../lib/format'
 import { CREATE_TILES, type CreateTile } from './types'
 import { t } from '@shared/i18n'
 
-/** Dezentes Muster je Kachel (weiße Linien/Punkte mit wenig Deckkraft). */
+/** Subtle pattern per tile (white lines/dots with low opacity). */
 function pattern(id: CreateTile['id']): string {
   const w = 'rgba(255,255,255,0.10)'
   switch (id) {

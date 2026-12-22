@@ -1,6 +1,6 @@
-// Bibliothek (Block 5): Kachel und Listenzeile mit echter Vorschau.
-// Miniaturen rendert der Hauptprozess für jede Art (hub/thumbnail-render.ts, abgeschottetes Fenster bzw. Schnellansicht),
-// erst wenn die Kachel sichtbar wird; Links zeigen ihr Symbol mit Adresse.
+// Library (block 5): tile and list row with a real preview.
+// The main process renders thumbnails for every kind (hub/thumbnail-render.ts, sandboxed window or Quick Look),
+// only once the tile becomes visible; links show their icon with the address.
 import { forwardRef, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { AlertTriangle, File, FileCode2, FileText, Globe, Image as ImageIcon, MessageSquareText, MoreHorizontal, Sparkles, Upload } from 'lucide-react'
 import { ARTIFACT_SOURCE_LABELS, type LibraryItem } from '@shared/api/hub'
@@ -31,7 +31,7 @@ function KindSymbol({ item }: { item: LibraryItem }) {
   )
 }
 
-/** Inhalt des weißen Blatts in der Kachel. */
+/** Content of the white sheet in the tile. */
 export function LibraryPreview({ item }: { item: LibraryItem }) {
   if (item.missing)
     return (
@@ -40,12 +40,12 @@ export function LibraryPreview({ item }: { item: LibraryItem }) {
       </div>
     )
   if (item.kind === 'link') return <KindSymbol item={item} />
-  // Eine Quelle für alle Miniaturen (auch Chat-Karte und Threads-Panel): gerendertes Bild, sonst Symbol der Art
+  // One source for all thumbnails (also chat card and threads panel): rendered image, otherwise the kind's icon
   const ext = item.fileName?.split('.').pop()?.toUpperCase()
   return <ArtifactThumbnail id={item.id} version={item.version} kind={item.kind} design={item.isDesign} label={ext ?? KIND_TINT[item.kind].label} className="h-full w-full" />
 }
 
-/** Quelle als Abzeichen: Harness mit Logo, Koordinator, Import-Quelle. */
+/** Source as a badge: harness with logo, coordinator, import source. */
 export function SourceBadge({ item, className }: { item: LibraryItem; className?: string }) {
   let icon: ReactNode = null
   let label: string = t(ARTIFACT_SOURCE_LABELS[item.source])
@@ -90,7 +90,7 @@ interface CardProps {
   onKeyNav: (e: KeyboardEvent<HTMLDivElement>, index: number) => void
 }
 
-/** Kachel im Raster. Fokus per Tab/Pfeilen, Enter öffnet, Rechtsklick oder ⋯ öffnet die Aktionen. */
+/** Tile in the grid. Focus via Tab/arrows, Enter opens, right-click or ⋯ opens the actions. */
 export const LibraryCard = forwardRef<HTMLDivElement, CardProps>(function LibraryCard({ item, q, snippet, index, onOpen, onMenu, onKeyNav }, ref) {
   const menuBtn = useRef<HTMLButtonElement>(null)
   const onContext = (e: MouseEvent) => {
@@ -146,7 +146,7 @@ export const LibraryCard = forwardRef<HTMLDivElement, CardProps>(function Librar
   )
 })
 
-/** Zeile in der Listenansicht. */
+/** Row in the list view. */
 export const LibraryRow = forwardRef<HTMLDivElement, CardProps>(function LibraryRow({ item, q, snippet, index, onOpen, onMenu, onKeyNav }, ref) {
   const tint = KIND_TINT[item.kind]
   return (

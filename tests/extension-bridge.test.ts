@@ -1,4 +1,4 @@
-// Chrome-Erweiterung: Protokoll, Kopplung (Token), Host-Programm, Rechte im Manifest, Live-Sitzungen.
+// Chrome extension: protocol, pairing (token), host program, permissions in the manifest, live sessions.
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs'
@@ -21,13 +21,13 @@ import {
   type BridgeServer
 } from '../src/main/browser/extension-bridge'
 import { clearLive, endLive, listLive, updateLive } from '../src/main/browser/live'
-// @ts-expect-error reines JS der Erweiterung
+// @ts-expect-error plain JS of the extension
 import { HOST_NAME, PROTOCOL, badgeFor, groupPlan, hostErrorReason, metaLine, orderSessions, relTime, statusPill, tabMarkerFromUrl } from '../extensions/chrome/lib.js'
-// @ts-expect-error reines CommonJS des Hosts
+// @ts-expect-error plain CommonJS of the host
 import hostLib from '../extensions/native-host/alraune-bridge-host.cjs'
 import { stubChromeI18n } from './extension-i18n'
 
-// Texte der Erweiterung wie in einem deutschen Chrome (_locales/de)
+// texts of the extension as in a German Chrome (_locales/de)
 stubChromeI18n('de')
 
 const ROOT = join(__dirname, '..')
@@ -55,32 +55,32 @@ function session(p: Partial<LiveBrowserSession> = {}): LiveBrowserSession {
   }
 }
 
-describe('Manifest und Erweiterungs-ID', () => {
-  it('ID ergibt sich aus dem öffentlichen Schlüssel (wie Chrome sie bildet)', async () => {
+describe('Manifest and extension ID', () => {
+  it('ID derives from the public key (as Chrome builds it)', async () => {
     const id = await extensionIdFromKey(manifest.key, (d) => createHash('sha256').update(d).digest())
     expect(id).toBe(ALRAUNE_EXTENSION_ID)
   })
 
-  it('verlangt nur die vier nötigen Rechte – keine Seitenzugriffe, keine Inhaltsskripte', () => {
+  it('requires only the four necessary permissions – no page access, no content scripts', () => {
     expect(manifest.manifest_version).toBe(3)
     expect([...manifest.permissions].sort()).toEqual(['nativeMessaging', 'sidePanel', 'tabGroups', 'tabs'])
     for (const k of ['host_permissions', 'optional_permissions', 'optional_host_permissions', 'content_scripts', 'externally_connectable', 'web_accessible_resources'])
       expect(manifest[k], k).toBeUndefined()
-    expect(manifest.content_security_policy).toBeUndefined() // Standard-CSP: nur eigene Skripte
+    expect(manifest.content_security_policy).toBeUndefined() // default CSP: only own scripts
   })
 
-  it('alle im Manifest genannten Dateien gibt es', () => {
+  it('all files named in the manifest exist', () => {
     const files = [manifest.background.service_worker, manifest.side_panel.default_path, manifest.action.default_popup, ...Object.values(manifest.icons ?? {}), ...Object.values(manifest.action.default_icon)]
     for (const f of files) expect(existsSync(join(ROOT, 'extensions/chrome', String(f))), String(f)).toBe(true)
   })
 
-  it('Konstanten in Erweiterung, Host und Alraune stimmen überein', () => {
+  it('constants in extension, host and Alraune match', () => {
     expect(HOST_NAME).toBe(NATIVE_HOST_NAME)
     expect(PROTOCOL).toBe(BRIDGE_PROTOCOL_VERSION)
     expect(readFileSync(HOST, 'utf8')).toContain(`const MAX = ${BRIDGE_MAX_MESSAGE.toLocaleString('en').replace(/,/g, '_')}`)
   })
 
-  it('Host-Manifest erlaubt genau diese Erweiterung', () => {
+  it('host manifest allows exactly this extension', () => {
     const m = nativeHostManifest('/x/launcher')
     expect(m.name).toBe(NATIVE_HOST_NAME)
     expect(m.type).toBe('stdio')
@@ -88,20 +88,20 @@ describe('Manifest und Erweiterungs-ID', () => {
   })
 })
 
-describe('Protokoll', () => {
-  it('nimmt nur bekannte, gültige Nachrichten an', () => {
+describe('Protocol', () => {
+  it('accepts only known, valid messages', () => {
     expect(parseFromExtension({ type: 'stop', id: '1', key: 'thr_1' })).toEqual({ type: 'stop', id: '1', key: 'thr_1' })
     expect(parseFromExtension({ type: 'message', id: '1', threadId: 't', text: 'hallo' })).toMatchObject({ type: 'message', text: 'hallo' })
     expect(parseFromExtension({ type: 'message', id: '1', threadId: 't', text: '' })).toBeNull()
     expect(parseFromExtension({ type: 'message', id: '1', threadId: 't', text: 'x'.repeat(5000) })).toBeNull()
-    expect(parseFromExtension({ type: 'stop', key: 'thr_1' })).toBeNull() // ohne id
+    expect(parseFromExtension({ type: 'stop', key: 'thr_1' })).toBeNull() // without id
     expect(parseFromExtension({ type: 'evaluate', id: '1', code: 'x' })).toBeNull()
     expect(parseFromExtension({ type: 'open', id: '1', url: 'https://x' })).toBeNull()
     expect(parseFromExtension(null)).toBeNull()
     expect(parseFromExtension('stop')).toBeNull()
   })
 
-  it('Host verpackt und entpackt Native-Messaging-Nachrichten (4 Byte Länge, little endian)', () => {
+  it('host packs and unpacks native messaging messages (4 byte length, little endian)', () => {
     const buf = hostLib.encodeNative({ type: 'x', n: 'ä' })
     expect(buf.readUInt32LE(0)).toBe(buf.length - 4)
     const got: unknown[] = []
@@ -111,7 +111,7 @@ describe('Protokoll', () => {
     expect(got).toEqual([{ type: 'x', n: 'ä' }, { type: 'y' }])
   })
 
-  it('Host verwirft zu große Nachrichten', () => {
+  it('host discards messages that are too large', () => {
     const errs: unknown[] = []
     const feed = hostLib.nativeDecoder(() => {}, (e: unknown) => errs.push(e))
     const head = Buffer.alloc(4)
@@ -121,7 +121,7 @@ describe('Protokoll', () => {
   })
 })
 
-describe('Kopplung und Socket', () => {
+describe('Pairing and socket', () => {
   let dir: string
   let server: BridgeServer | null = null
   const calls: string[] = []
@@ -154,7 +154,7 @@ describe('Kopplung und Socket', () => {
     return config
   }
 
-  /** Verbindet sich, schickt Zeilen, sammelt Antworten bis zum Schluss oder Zeitablauf. */
+  /** Connects, sends lines, collects responses until the end or timeout. */
   const talk = (socket: string, lines: unknown[], wait = 300) =>
     new Promise<{ msgs: Record<string, unknown>[]; closed: boolean }>((resolve) => {
       const msgs: Record<string, unknown>[] = []
@@ -181,17 +181,17 @@ describe('Kopplung und Socket', () => {
       }, wait)
     })
 
-  it('Kopplungsdatei, Ordner und Socket sind nur für den Nutzer zugänglich', async () => {
+  it('pairing file, folder and socket are accessible only to the user', async () => {
     const c = await start()
     expect(statSync(join(dir, BRIDGE_CONFIG_FILE)).mode & 0o777).toBe(0o600)
     expect(statSync(c.socket).mode & 0o777).toBe(0o600)
     expect(statSync(join(c.socket, '..')).mode & 0o777).toBe(0o700)
     expect(c.token).toMatch(/^[0-9a-f]{64}$/)
-    // dasselbe Token beim nächsten Start
+    // the same token on the next start
     expect(ensureBridgeConfig(dir).token).toBe(c.token)
   })
 
-  it('falsches oder fehlendes Token: Verbindung wird getrennt, keine Daten', async () => {
+  it('wrong or missing token: connection is closed, no data', async () => {
     const c = await start()
     const wrong = await talk(c.socket, [{ type: 'hello', token: 'a'.repeat(64), extensionVersion: '1', protocol: 1 }])
     expect(wrong.msgs).toEqual([])
@@ -203,7 +203,7 @@ describe('Kopplung und Socket', () => {
     expect(server!.clients()).toBe(0)
   })
 
-  it('richtiges Token: welcome und Sitzungen, dann Stopp/Fokus/Nachricht', async () => {
+  it('correct token: welcome and sessions, then stop/focus/message', async () => {
     const c = await start()
     const r = await talk(c.socket, [
       { type: 'hello', token: c.token, extensionVersion: '0.1.0', protocol: 1 },
@@ -224,19 +224,19 @@ describe('Kopplung und Socket', () => {
     expect(calls).toEqual(['stop:thr_1', 'focus:thr_1', 'message:thr_1:Nimm den zweiten Button'])
   })
 
-  it('zu lange Socket-Pfade weichen in einen eigenen Ordner im Temp-Ordner aus', () => {
+  it('socket paths that are too long fall back to an own folder in the temp folder', () => {
     expect(bridgeSocketPath('/kurz')).toBe('/kurz/run/bridge.sock')
     const long = bridgeSocketPath('/' + 'x'.repeat(120))
     expect(long.startsWith(join(tmpdir(), 'alraune-'))).toBe(true)
     expect(Buffer.byteLength(long)).toBeLessThan(100)
   })
 
-  it('Host-Programm: setzt das Token selbst ein, ignoriert das der Erweiterung, meldet den Status', async () => {
+  it('host program: inserts the token itself, ignores the one from the extension, reports the status', async () => {
     const c = await start()
     const child = spawn(process.execPath, [HOST], { env: { ...process.env, ALRAUNE_BRIDGE_CONFIG: join(dir, BRIDGE_CONFIG_FILE) }, stdio: ['pipe', 'pipe', 'ignore'] })
     const got: Record<string, unknown>[] = []
     child.stdout.on('data', hostLib.nativeDecoder((m: Record<string, unknown>) => got.push(m), () => {}))
-    // die Erweiterung schickt ein falsches Token mit – der Host ersetzt es durch das aus der Kopplungsdatei
+    // the extension sends a wrong token along – the host replaces it with the one from the pairing file
     child.stdin.write(hostLib.encodeNative({ type: 'hello', token: 'gefaelscht', extensionVersion: '0.1.0', protocol: 1 }))
     child.stdin.write(hostLib.encodeNative({ type: 'focus', id: 'f', key: 'thr_1' }))
     await new Promise((r) => setTimeout(r, 600))
@@ -248,7 +248,7 @@ describe('Kopplung und Socket', () => {
     expect(calls).toEqual(['focus:thr_1'])
   })
 
-  it('Host-Programm ohne Kopplung oder ohne laufende App meldet das, statt abzustürzen', async () => {
+  it('host program without pairing or without a running app reports that instead of crashing', async () => {
     const child = spawn(process.execPath, [HOST], { env: { ...process.env, ALRAUNE_BRIDGE_CONFIG: join(dir, 'fehlt.json') }, stdio: ['pipe', 'pipe', 'ignore'] })
     const got: Record<string, unknown>[] = []
     child.stdout.on('data', hostLib.nativeDecoder((m: Record<string, unknown>) => got.push(m), () => {}))
@@ -257,7 +257,7 @@ describe('Kopplung und Socket', () => {
     await new Promise((r) => child.on('exit', r))
     expect(got[0]).toEqual({ type: 'status', app: false, reason: 'not-configured' })
 
-    ensureBridgeConfig(dir) // gekoppelt, App läuft aber nicht
+    ensureBridgeConfig(dir) // paired, but the app is not running
     const c2 = spawn(process.execPath, [HOST], { env: { ...process.env, ALRAUNE_BRIDGE_CONFIG: join(dir, BRIDGE_CONFIG_FILE) }, stdio: ['pipe', 'pipe', 'ignore'] })
     const got2: Record<string, unknown>[] = []
     c2.stdout.on('data', hostLib.nativeDecoder((m: Record<string, unknown>) => got2.push(m), () => {}))
@@ -267,7 +267,7 @@ describe('Kopplung und Socket', () => {
     expect(got2[0]).toEqual({ type: 'status', app: false, reason: 'not-running' })
   })
 
-  it('Einrichten legt Start-Skript, Host-Manifeste und die Erweiterungs-Kopie an', () => {
+  it('setup creates the start script, host manifests and the extension copy', () => {
     const hostDirs = [join(dir, 'chrome-a', 'NativeMessagingHosts'), join(dir, 'chrome-b', 'NativeMessagingHosts')]
     expect(hostInstalled(dir, hostDirs)).toBe(false)
     const r = installNativeHost({ dataDir: dir, execPath: process.execPath, hostSource: HOST, extensionSource: join(ROOT, 'extensions/chrome'), hostDirs })
@@ -281,7 +281,7 @@ describe('Kopplung und Socket', () => {
     expect(hostInstalled(dir, hostDirs)).toBe(true)
   })
 
-  it('fremder oder verlinkter Socket-Ordner wird abgelehnt', () => {
+  it('foreign or symlinked socket folder is rejected', () => {
     const real = join(dir, 'echt')
     mkdirSync(real)
     symlinkSync(real, join(dir, 'link'))
@@ -289,13 +289,13 @@ describe('Kopplung und Socket', () => {
     expect(() => assertOwnPrivateDir(join(dir, 'link'))).toThrow(/kein eigener Ordner/)
   })
 
-  it('Start-Skript quotet Pfade mit Leerzeichen und Hochkommas', () => {
+  it('start script quotes paths with spaces and single quotes', () => {
     const s = launcherScript("/Applications/Al raune.app/x", "/a/b's/host.cjs", '/c/cfg.json')
     expect(s).toContain("exec '/Applications/Al raune.app/x' '/a/b'\\''s/host.cjs'")
   })
 })
 
-describe('Handler der Brücke', () => {
+describe('Bridge handlers', () => {
   const make = (over: Partial<Parameters<typeof createBridgeHandlers>[0]> = {}) => {
     const log: string[] = []
     const h = createBridgeHandlers({
@@ -310,18 +310,18 @@ describe('Handler der Brücke', () => {
     return { h, log }
   }
 
-  it('Liste nimmt Zustand und Titel aus dem Thread', () => {
+  it('list takes state and title from the thread', () => {
     expect(make().h.list()[0]).toMatchObject({ running: false, threadTitle: 'Neuer Titel' })
   })
 
-  it('Nachricht nur an Threads mit Browser-Lauf', async () => {
+  it('message only to threads with a browser run', async () => {
     const { h, log } = make()
     await h.message('thr_1', 'hallo')
     await expect(h.message('thr_anders', 'hallo')).rejects.toThrow('Kein Browser-Lauf zu diesem Thread')
     expect(log).toEqual(['send:thr_1:hallo'])
   })
 
-  it('Stopp hält den Thread an und schließt das Fenster; ein Fehler kommt bei der Erweiterung an', async () => {
+  it('stop halts the thread and closes the window; an error arrives at the extension', async () => {
     const ok = make()
     await ok.h.stop('thr_1')
     expect(ok.log).toEqual(['stopThread:thr_1', 'close:thr_1'])
@@ -331,14 +331,14 @@ describe('Handler der Brücke', () => {
   })
 })
 
-describe('Live-Sitzungen', () => {
+describe('Live sessions', () => {
   beforeEach(() => clearLive())
   const base = () => {
     const { key: _k, steps: _s, thumbnails: _t, updatedAt: _u, ...rest } = session()
     return rest
   }
 
-  it('hängt Schritte an (höchstens 20) und behält 4 Vorschaubilder', () => {
+  it('appends steps (at most 20) and keeps 4 preview images', () => {
     for (let i = 0; i < 25; i++) updateLive('k', base, { addStep: { action: 'click', text: `Schritt ${i}` } })
     for (let i = 0; i < 6; i++) updateLive('k', base, { addThumbnail: `data:image/jpeg;base64,${i}` })
     const [s] = listLive()
@@ -351,32 +351,32 @@ describe('Live-Sitzungen', () => {
   })
 })
 
-describe('Erweiterung: Hilfsfunktionen', () => {
-  it('Tab-Gruppe: nur Tabs, die noch nicht in unserer Gruppe sind', () => {
+describe('Extension: helper functions', () => {
+  it('tab group: only tabs that are not yet in our group', () => {
     expect(groupPlan([{ id: 1, groupId: -1 }, { id: 2, groupId: -1 }], null)).toEqual({ tabIds: [1, 2], groupId: null })
     expect(groupPlan([{ id: 1, groupId: 5 }, { id: 2, groupId: -1 }], 5)).toEqual({ tabIds: [2], groupId: 5 })
     expect(groupPlan([{ id: 1, groupId: 5 }], 5)).toBeNull()
-    // Tab-Modus: nur eigene Tabs, nie fremde Tabs im selben Fenster
+    // tab mode: only own tabs, never foreign tabs in the same window
     expect(groupPlan([{ id: 1, groupId: -1 }, { id: 2, groupId: -1 }, { id: 3, groupId: -1 }], null, new Set([2]))).toEqual({ tabIds: [2], groupId: null })
     expect(groupPlan([{ id: 1, groupId: -1 }], null, new Set())).toBeNull()
     expect(tabMarkerFromUrl('about:blank#alraune-0123456789abcdef01')).toBe('alraune-0123456789abcdef01')
     expect(tabMarkerFromUrl('https://x.test/#alraune-0123456789abcdef01')).toBeNull()
     expect(tabMarkerFromUrl(undefined)).toBeNull()
   })
-  it('alte Erweiterung (Protokoll 1) bekommt im Tab-Modus keine Fenster-ID – sie würde das ganze Fenster gruppieren', () => {
+  it('old extension (protocol 1) gets no window ID in tab mode – it would group the whole window', () => {
     const tab = session({ key: 'a', chromeWindowId: 3, chromeTabMarker: 'alraune-00112233445566778899' })
     const own = session({ key: 'b', chromeWindowId: 4, chromeOwnWindow: true })
     expect(sessionsForProtocol([tab, own], 1).map((s) => s.chromeWindowId)).toEqual([null, 4])
     expect(sessionsForProtocol([tab, own], 2).map((s) => s.chromeWindowId)).toEqual([3, 4])
   })
 
-  it('Abzeichen zählt arbeitende Agenten, leer ohne Verbindung', () => {
+  it('badge counts working agents, empty without connection', () => {
     expect(badgeFor([session(), session({ key: 'b', running: false })], true).text).toBe('1')
     expect(badgeFor([session(), session({ key: 'b' })], true).title).toBe('Alraune – 2 Agenten arbeiten')
     expect(badgeFor([session()], false).text).toBe('')
   })
 
-  it('Status und Fehlertexte', () => {
+  it('status and error texts', () => {
     expect(hostErrorReason('Specified native messaging host not found.')).toBe('host-missing')
     expect(hostErrorReason('Access to the specified native messaging host is forbidden.')).toBe('host-missing')
     expect(hostErrorReason('Native host has exited.')).toBe('host-exited')
@@ -385,7 +385,7 @@ describe('Erweiterung: Hilfsfunktionen', () => {
     expect(statusPill({ app: false, reason: 'not-running' })).toEqual({ state: 'off', text: 'Alraune ist zu' })
   })
 
-  it('Zeile, Zeit, Reihenfolge', () => {
+  it('line, time, order', () => {
     expect(metaLine(session())).toBe('Claude Code · shop · Chrome-Profil')
     const now = Date.parse('2026-12-21T12:00:00Z')
     expect(relTime('2026-12-21T11:59:58Z', now)).toBe('jetzt')

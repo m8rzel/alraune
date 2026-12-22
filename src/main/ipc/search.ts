@@ -1,4 +1,4 @@
-// IPC für die globale Suche (⌘K-Befehlspalette). Nur lesend.
+// IPC for the global search (⌘K command palette). Read-only.
 import { handle } from './handle'
 import { searchAll } from './search-query'
 

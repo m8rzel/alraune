@@ -7,13 +7,13 @@
 @import '@xterm/xterm/css/xterm.css';
 @import './theme-legacy.css';
 
-/* Dunkelmodus über die Klasse .dark an <html> (gesetzt von lib/theme.ts) */
+/* Dark mode via the class .dark on <html> (set by lib/theme.ts) */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Farbrollen (Alraune): neutrale Graustufen, ein Akzent (Signalblau #3E63FF), Statusfarben nur für Zustände.
- * Hell = Standard, .dark = Dunkel. Komponenten nutzen nur diese Tokens (bg-surface, text-muted, border-line …),
- * Hover- und Auswahlstufen sind aus den Flächenstufen abgeleitet.
+ * Color roles (Alraune): neutral grays, one accent (signal blue #3E63FF), status colors only for states.
+ * Light = default, .dark = dark. Components only use these tokens (bg-surface, text-muted, border-line …),
+ * hover and selection levels are derived from the surface levels.
  */
 :root {
   color-scheme: light;
@@ -34,19 +34,19 @@
   --c-line2: #dcdce0;
   --c-line3: #cfcfd4;
   --c-userbubble: #f0f0f2;
-  /* Akzent: Hauptknopf, aktive Auswahl, Fokusring, Links – sonst nirgends */
+  /* Accent: primary button, active selection, focus ring, links – nowhere else */
   --c-accent: #3e63ff;
   --c-accent-fg: #ffffff;
   --c-accent-soft: #e8edff;
   --c-link: #3e63ff;
   --c-ring: rgba(62, 99, 255, 0.22);
   --c-focus: rgba(62, 99, 255, 0.6);
-  /* Status als Fläche/Punkt (beide Modi gleich) */
+  /* Status as surface/dot (same in both modes) */
   --c-run: #2fbf71;
   --c-wait: #f5a524;
   --c-wait-fg: #111113;
   --c-err: #f0524f;
-  /* Status als Text: im Hellen dunkler, damit er lesbar bleibt (Kontrast ≥ 5:1 auf Weiß) */
+  /* Status as text: darker in light mode so it stays readable (contrast ≥ 5:1 on white) */
   --c-ok: #177a45;
   --c-ok-bg: #e4f5ec;
   --c-warn: #9a5b00;
@@ -146,15 +146,15 @@
 }
 
 @theme {
-  /* Schriften (alle lokal eingebettet, OFL – siehe docs/BRANDING.md) */
+  /* Fonts (all embedded locally, OFL – see docs/BRANDING.md) */
   --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
-  /* Überschriften: Space Grotesk 500, Laufweite −2,5 %, Stufen 64/40/28/20 */
+  /* Headings: Space Grotesk 500, letter spacing −2.5 %, levels 64/40/28/20 */
   --font-display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
-  /* Wortmarke „Alraune“: Space Grotesk 600 */
+  /* Wordmark "Alraune": Space Grotesk 600 */
   --font-brand: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
-  /* Harness-Namen, kurze Labels, Zeitstempel */
+  /* Harness names, short labels, timestamps */
   --font-label: 'Space Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  /* Codeblöcke, Terminal */
+  /* Code blocks, terminal */
   --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
   --animate-fade-in: fade-in 140ms ease-out;
@@ -181,10 +181,10 @@
 }
 
 @layer base {
-/* clip statt hidden: hidden lässt sich per focus()/scrollIntoView verschieben – dann rutscht die ganze Oberfläche
-   nach oben und unten bleibt ein leerer Streifen. clip ist kein Scroll-Container. */
+/* clip instead of hidden: hidden can be shifted via focus()/scrollIntoView – then the whole UI slides
+   up and an empty strip remains at the bottom. clip is not a scroll container. */
 html, body, #root { height: 100%; margin: 0; overflow: clip; }
-/* Während Spalten gezogen werden: Cursor überall, kein Markieren, keine Breiten-Animation */
+/* While columns are being dragged: cursor everywhere, no selecting, no width animation */
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
 body.col-resizing .resizable-col { transition: none !important; }
 body {
@@ -201,12 +201,12 @@ button { cursor: default; font: inherit; color: inherit; }
 a { color: inherit; }
 input, textarea, select { color: inherit; }
 
-/* Fensterziehen über die Kopfzeilen (titleBarStyle hiddenInset) */
+/* Window dragging via the headers (titleBarStyle hiddenInset) */
 .drag { -webkit-app-region: drag; }
 .no-drag, .drag button, .drag a, .drag input, .drag select, .drag [role='button'] { -webkit-app-region: no-drag; }
 
 :focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; border-radius: 6px; }
-/* Hover wie bei claude.ai: ruhig eingeblendet statt hart umgeschaltet (in base, damit transition-*-Klassen gewinnen) */
+/* Hover like claude.ai: faded in calmly instead of switched hard (in base so that transition-* classes win) */
 button, a, [role='button'], [role='menuitem'], [role='option'], [role='tab'] {
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
@@ -214,16 +214,16 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 [tabindex='-1']:focus-visible { outline: none; }
 }
 
-/* dezente Scrollbalken */
+/* subtle scrollbars */
 * { scrollbar-width: thin; scrollbar-color: var(--c-scroll) transparent; }
 
-/* Markdown im Chat */
+/* Markdown in chat */
 .md { font-size: 15px; line-height: 1.6; color: var(--c-ink); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 0.7em; }
 .md ul, .md ol { margin: 0 0 0.7em; padding-left: 1.5em; list-style-position: outside; }
-/* Tailwinds Reset setzt list-style auf none: Zeichen und Nummern ausdrücklich zurück */
+/* Tailwind's reset sets list-style to none: explicitly restore bullets and numbers */
 .md ul { list-style-type: disc; }
 .md ul ul { list-style-type: circle; }
 .md ul ul ul { list-style-type: square; }
@@ -234,7 +234,7 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .md li > ul, .md li > ol { margin: 0.2em 0 0.2em; }
 .md li::marker { color: var(--c-faint); }
 .md ol > li::marker { color: var(--c-text2); font-variant-numeric: tabular-nums; }
-/* Aufgabenlisten (GFM): Kästchen statt Punkt */
+/* Task lists (GFM): checkboxes instead of bullets */
 .md ul.contains-task-list { list-style-type: none; padding-left: 0.3em; }
 .md li.task-list-item { display: flex; align-items: baseline; gap: 0.5em; flex-wrap: wrap; }
 .md li.task-list-item > input { margin: 0; transform: translateY(1px); accent-color: var(--c-accent); }
@@ -253,7 +253,7 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .md-code-head button:hover { background: var(--c-hover); color: var(--c-ink); }
 .md pre { margin: 0; padding: 12px 14px; overflow-x: auto; }
 .md pre code { padding: 0; background: transparent; font-size: 12.5px; line-height: 1.55; overflow-wrap: normal; white-space: pre; }
-/* Hervorhebung (highlight.js-Klassen) in den Farbrollen, hell und dunkel */
+/* Highlighting (highlight.js classes) in the color roles, light and dark */
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-built_in, .md .hljs-meta .hljs-keyword { color: #a3489f; }
 .md .hljs-string, .md .hljs-regexp, .md .hljs-attr-value, .md .hljs-template-string { color: #3f7d3a; }
 .md .hljs-number, .md .hljs-literal, .md .hljs-symbol { color: #b25b1e; }
@@ -281,24 +281,24 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .xterm { padding: 8px 10px; }
 .xterm .xterm-viewport { background: transparent !important; }
 
-/* Akzent als Textfarbe: im Dunkeln die hellere Linkfarbe (#3E63FF hätte dort nur 4:1) */
+/* Accent as text color: in dark mode the lighter link color (#3E63FF would only have 4:1 there) */
 @layer utilities { .text-accent { color: var(--c-link); } }
 
-/* Überschriften-Stufen (Space Grotesk 500): 64 / 40 / 28 / 20 – als Komponenten-Schicht, Utilities dürfen übersteuern */
+/* Heading levels (Space Grotesk 500): 64 / 40 / 28 / 20 – as a component layer, utilities may override */
 @layer components {
 .title-64, .title-40, .title-28, .title-20 { font-family: var(--font-display); font-weight: 500; line-height: 1.1; margin: 0; }
 .title-64 { font-size: 64px; letter-spacing: -0.03em; }
 .title-40 { font-size: 40px; letter-spacing: -0.03em; }
 .title-28 { font-size: 28px; letter-spacing: -0.025em; }
 .title-20 { font-size: 20px; letter-spacing: -0.02em; line-height: 1.25; }
-/* Kurze Labels in Space Mono: kleiner gesetzt, weil die Mono breit läuft */
+/* Short labels in Space Mono: set smaller because the mono runs wide */
 .label-mono { font-family: var(--font-label); font-size: 0.92em; letter-spacing: -0.01em; }
 }
 
-/* Stelle, auf die gerade geantwortet wird (SelectionReply), auch wenn das Feld den Fokus hat */
+/* Passage currently being replied to (SelectionReply), even when the field has focus */
 ::highlight(reply-selection) { background-color: color-mix(in srgb, var(--c-accent) 28%, transparent); }
 
-/* Kontextmenü- und Popover-Grundform */
+/* Base shape for context menus and popovers */
 .menu-pop {
   background: var(--c-pop);
   border: 1px solid var(--c-line2);
@@ -306,8 +306,8 @@ input:focus-visible, textarea:focus-visible { outline: none; }
   box-shadow: var(--c-shadow-pop);
 }
 
-/* Nachrichten-Hover: Die schwebende Leiste ragt über die Nachricht hinaus – der Eintrag der virtuellen Liste, in dem
-   gerade die Maus oder der Fokus steht, liegt dafür über seinen Nachbarn. */
+/* Message hover: the floating bar extends beyond the message – the virtual list entry that
+   currently has the mouse or focus lies above its neighbors for that. */
 [data-index]:has(.msg-shell:hover),
 [data-index]:has(.msg-shell:focus-within) {
   position: relative;

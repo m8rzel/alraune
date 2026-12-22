@@ -1,5 +1,5 @@
-// Farb-Tokens aus dem Screen-Design (alraune-mobile.css), dort aus src/renderer/src/styles.css des Desktops.
-// Hell und dunkel mit identischen Schlüsseln; Schatten getrennt, weil React Native sie nicht als CSS-String kennt.
+// Color tokens from the screen design (alraune-mobile.css), there from the desktop's src/renderer/src/styles.css.
+// Light and dark with identical keys; shadows separate, because React Native does not know them as a CSS string.
 
 export interface Palette {
   bg: string
@@ -97,12 +97,12 @@ export const dark: Palette = {
   shadowOpacity: 0.55,
 }
 
-/** Terminal-Fläche ist in beiden Modi dunkel (wie im Design). */
+/** Terminal surface is dark in both modes (as in the design). */
 export const term = { bg: '#0b0b0d', text: '#d8d8de', prompt: '#7b93ff', ok: '#2fbf71' }
 
 /**
- * Schriftfamilien je Schnitt. React Native wählt den Schnitt über den Familiennamen, nicht über fontWeight –
- * deshalb hier je Gewicht ein eigener Name (geladen in src/app/_layout.tsx).
+ * Font families per weight. React Native picks the weight via the family name, not via fontWeight –
+ * hence a separate name per weight here (loaded in src/app/_layout.tsx).
  */
 export const fonts = {
   regular: 'Inter_400Regular',
@@ -117,7 +117,7 @@ export const fonts = {
   monoMedium: 'JetBrainsMono_500Medium',
 } as const
 
-/** Typo-Skala aus dem Design (px = pt). */
+/** Type scale from the design (px = pt). */
 export const type = {
   body: 15,
   small: 13,
@@ -130,7 +130,7 @@ export const type = {
   stat: 24,
 } as const
 
-/** Abstands-Rhythmus aus dem Design. */
+/** Spacing rhythm from the design. */
 export const space = { screen: 16, gap: 18, groupGap: 8, rowY: 12, rowX: 14 } as const
 
 export const radius = { card: 16, group: 14, chip: 15, button: 12, sheet: 28, composer: 22, icon: 8 } as const

@@ -33,7 +33,7 @@ export function migrate(db: DB): void {
 }
 
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
-/** Kurze, sortierbare-genug Zufalls-ID mit Präfix, z. B. "thr_k3j9a…". */
+/** Short, sortable-enough random ID with a prefix, e.g. "thr_k3j9a…". */
 export function newId(prefix: string): string {
   const bytes = randomBytes(12)
   let s = ''

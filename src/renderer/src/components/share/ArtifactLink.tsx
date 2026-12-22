@@ -1,7 +1,7 @@
-// Lese-Link für genau ein Artefakt oder Doc, direkt aus dessen Kopf: Knopf „Link“ öffnet einen kleinen Dialog –
-// Ablauf, optional Passwort, „Link folgt der neuesten Version“; anlegen kopiert die Adresse. Darunter die Links dieses
-// Geräts für dieses Stück (kopieren, aktualisieren, löschen). Ohne Projekt hängt der Link an der eigenen Hülle des Stücks
-// (sync/pieces.ts), ohne Verschieben-Frage. Live-Seiten: Stand aus der geöffneten Vorschau (captureRendered).
+// Read link for exactly one artifact or doc, directly from its header: the "Link" button opens a small dialog –
+// expiry, optional password, "Link follows the latest version"; creating copies the address. Below it the links of this
+// device for this piece (copy, update, delete). Without a project the link hangs on the piece's own shell
+// (sync/pieces.ts), without the move question. Live pages: state from the open preview (captureRendered).
 import { useEffect, useState } from 'react'
 import { Link2 } from 'lucide-react'
 import type { LinkTarget, ShareLink } from '@shared/api/share'
@@ -27,7 +27,7 @@ export function ArtifactLinkButton({
   projectId: string | null
   target: LinkTarget
   title: string
-  /** von außen gesteuert (Menüpunkt „Lese-Link kopieren“) */
+  /** controlled from outside (menu item "Copy read link …") */
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
@@ -55,7 +55,7 @@ export function ArtifactLinkButton({
 export function ArtifactLinkDialog({ projectId, target, title, onClose }: { projectId: string | null; target: LinkTarget; title: string; onClose: () => void }) {
   const sync = useSyncReady()
   const hulls = usePieceHull()
-  // Ohne Projekt: der Link hängt an der eigenen Hülle des Stücks (wird beim Schließen aufgelöst, falls kein Link entstand)
+  // Without a project: the link hangs on the piece's own shell (released on close if no link was created)
   const [origin] = useState(projectId)
   const loose = isUnshareable(origin)
   const [hull, setHull] = useState<string | null>(null)
@@ -90,12 +90,12 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
   const call = useShareAct()
   const share = useApi('share.get', [projectId], onShareEvent)
   const info = useApi('share.artifactLinkInfo', target.kind === 'artifact' ? [target.id] : null)
-  // Rechte je Artefakt bzw. Doc (Stand des letzten Abgleichs): eingeschränkt → kein Link
+  // Rights per artifact or doc (state of the last sync): restricted → no link
   const access = useApi('share.artifactAccess', [projectId, target.kind === 'doc' ? `doc:${target.id}` : `design:${target.id}`])
   const [expiry, setExpiry] = useState<ExpiryChoice>('7')
   const [password, setPassword] = useState('')
   const [follow, setFollow] = useState(false)
-  // „Skripte ausführen“: Seiten ohne Live-Daten und Boards laufen im Link wie in der App (abgeschottet)
+  // "Run scripts": pages without live data and boards run in the link as in the app (sandboxed)
   const [scripts, setScripts] = useState(true)
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
@@ -117,7 +117,7 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
         ? i.reason
         : null
   const passwordTooShort = password.length > 0 && password.length < 8
-  // Die Option betrifft Seiten mit Skripten ohne Live-Laufzeit und Designs (Boards); Live-Seiten bleiben beim Stand
+  // The option affects pages with scripts without a live runtime and designs (boards); live pages keep the state
   const scriptable = i?.type === 'design' || (i?.type === 'html' && i.live && !runtime)
   return (
     <>
@@ -191,7 +191,7 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
               onClick={async () => {
                 setBusy(true)
                 const rendered = capture ? await capture() : null
-                // Live-Seiten nehmen immer den erfassten Stand; die Option gilt nur für Seiten ohne Live-Daten und Boards
+                // Live pages always take the captured state; the option only applies to pages without live data and boards
                 if (runtime && !rendered) toast.info(t('No open preview – the link shows the page without live data'))
                 const r = await call('share.linkCreate', projectId, expiryDays(expiry), target, password || null, { follow, rendered, scripts })
                 setBusy(false)

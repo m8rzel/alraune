@@ -1,6 +1,6 @@
-// Nachrichten an einen laufenden Thread: Zustellung im Eingabestrom (Claude Code), nach dem Werkzeugschritt
-// (Unterbrechen + Fortsetzen), am Ende des Zugs; Abbruch, Reihenfolge, Anzeige-Logik. Claude-Adapter gegen die
-// Ersatz-Harness (scripts/fake-harness/claude, Szene „steps“) – keine echte CLI.
+// Messages to a running thread: delivery in the input stream (Claude Code), after the tool step
+// (interrupt + resume), at the end of the turn; abort, order, display logic. Claude adapter against the
+// stand-in harness (scripts/fake-harness/claude, scene "steps") – no real CLI.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -23,11 +23,11 @@ async function until(cond: () => boolean, ms = 5000): Promise<void> {
   }
 }
 
-/** Steuerbare Attrappe: Events schiebt der Test; optional Eingabestrom (inject) oder 'after_step'. */
+/** Controllable mock: the test pushes events; optionally input stream (inject) or 'after_step'. */
 class StepAdapter implements HarnessAdapter {
   inputs: HarnessRunInput[] = []
   runs: { q: AsyncQueue<HarnessEvent>; injected: string[]; stopped: boolean }[] = []
-  /** Eingabestrom offen? (stream-Modus) */
+  /** Input stream open? (stream mode) */
   inputOpen = true
   constructor(
     readonly id: HarnessAdapter['id'],
@@ -88,8 +88,8 @@ async function startWith(a: StepAdapter, prompt = 'los') {
 const userMsg = (projectId: string, threadId: string, content: string) => getRepo().listMessages(projectId, threadId).find((m) => m.role === 'user' && m.content === content)!
 const delivery = (projectId: string, threadId: string, content: string) => deliveryOf(userMsg(projectId, threadId, content).meta)
 
-describe('Zustellung während des Laufs – Thread-Manager', () => {
-  it('Eingabestrom: Nachricht geht in den laufenden Prozess, „kommt nach dem Schritt an“ → „zugestellt“ mit Rückmeldung, kein zweiter Lauf', async () => {
+describe('Delivery during the run – thread manager', () => {
+  it('input stream: message goes into the running process, "arrives after the step" → "delivered" with acknowledgment, no second run', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'stream'))
     adapter.push({ type: 'session', sessionId: 'sess-s' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' }, summary: 'ls' })
     await sendToThread(t.id, 'noch was')
@@ -104,7 +104,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     expect(['done', 'review']).toContain(getRepo().getThread(t.id)!.status)
   })
 
-  it('Eingabestrom: mehrere Nachrichten in Reihenfolge, Rückmeldungen der Reihe nach', async () => {
+  it('input stream: several messages in order, acknowledgments in sequence', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'stream'))
     await sendToThread(t.id, 'A')
     await sendToThread(t.id, 'B')
@@ -119,14 +119,14 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('Eingabestrom zu (nach dem Ergebnis): Lauf wird sofort beendet, Nachricht geht gleich mit dem nächsten Lauf hinein', async () => {
+  it('input stream closed (after the result): run is ended immediately, message goes in right away with the next run', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'stream'))
     adapter.push({ type: 'session', sessionId: 'sess-e' }, { type: 'result', text: 'eins' })
     await sleep(20)
     adapter.inputOpen = false
     await sendToThread(t.id, 'spät')
     expect(delivery(p.id, t.id, 'spät')).not.toBe('end')
-    // Prozess läuft noch aus – nicht darauf warten: unterbrochen und fortgesetzt
+    // Process is still winding down – do not wait for it: interrupted and resumed
     await until(() => adapter.runs.length === 2)
     expect(adapter.runs[0].stopped).toBe(true)
     expect(adapter.inputs[1]).toMatchObject({ prompt: 'spät', resumeSessionId: 'sess-e' })
@@ -136,7 +136,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('Eingabestrom: neuer Zug im selben Prozess läuft noch → Nachricht wartet auf dessen Ende, dann sofort weiter', async () => {
+  it('input stream: a new turn in the same process is still running → message waits for its end, then continues immediately', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'stream'))
     adapter.push({ type: 'session', sessionId: 'sess-z' }, { type: 'result', text: 'eins' }, { type: 'text', text: 'zweiter Zug …' })
     await until(() => getRepo().listMessages(p.id, t.id).some((m) => m.content === 'zweiter Zug …'))
@@ -153,7 +153,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('Eingabestrom: von der CLI nicht bestätigt → mit dem nächsten Lauf zugestellt (nichts geht verloren)', async () => {
+  it('input stream: not acknowledged by the CLI → delivered with the next run (nothing gets lost)', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'stream'))
     adapter.push({ type: 'session', sessionId: 'sess-l' })
     await sendToThread(t.id, 'verschluckt')
@@ -166,7 +166,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('nach dem Werkzeugschritt: unterbricht erst, wenn kein Schritt mehr offen ist, und setzt mit der Nachricht fort – ohne Fehler', async () => {
+  it('after the tool step: interrupts only when no step is open anymore and resumes with the message – without error', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'after_step'))
     adapter.push({ type: 'session', sessionId: 'sess-a' }, { type: 'tool_use', id: 't1', name: 'Bash', input: {}, summary: 'eins' }, { type: 'tool_use', id: 't2', name: 'Bash', input: {}, summary: 'zwei' })
     await sleep(20)
@@ -175,7 +175,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     expect(getRepo().getThread(t.id)!.stepText).toBe('Neue Nachricht kommt nach dem laufenden Schritt an')
     adapter.push({ type: 'tool_result', id: 't1', output: 'a' })
     await sleep(30)
-    expect(adapter.runs).toHaveLength(1) // t2 läuft noch: kein halber Werkzeugschritt
+    expect(adapter.runs).toHaveLength(1) // t2 still running: no half tool step
     expect(adapter.runs[0].stopped).toBe(false)
     adapter.push({ type: 'tool_result', id: 't2', output: 'b' })
     await until(() => adapter.runs.length === 2)
@@ -185,14 +185,14 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     adapter.finish()
     await waitForThreadIdle(t.id)
     const msgs = getRepo().listMessages(p.id, t.id)
-    expect(msgs.some((m) => m.kind === 'error')).toBe(false) // Abbruchmeldung der CLI zählt nicht
+    expect(msgs.some((m) => m.kind === 'error')).toBe(false) // the CLI's abort message does not count
     expect(msgs.some((m) => m.kind === 'status' && m.meta.interruptedForInput)).toBe(true)
-    // beide Werkzeug-Ergebnisse stehen im Verlauf
+    // both tool results are in the history
     expect(msgs.filter((m) => m.kind === 'tool_result').map((m) => m.content)).toEqual(['a', 'b'])
     expect(['done', 'review']).toContain(getRepo().getThread(t.id)!.status)
   })
 
-  it('nach dem Werkzeugschritt: Checklisten-Aufrufe (ohne Ergebnis) blockieren das Unterbrechen nicht; mehrere Nachrichten in einem Lauf, Reihenfolge bleibt', async () => {
+  it('after the tool step: checklist calls (without result) do not block interrupting; several messages in one run, order stays', async () => {
     const { t } = await startWith(new StepAdapter('claude-code', 'after_step'))
     adapter.push(
       { type: 'session', sessionId: 'sess-o' },
@@ -209,7 +209,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('ohne Zustellung im Lauf: wartet bis zum Ende des Zugs („kommt nach dem Ende des Laufs an“)', async () => {
+  it('without delivery during the run: waits until the end of the turn ("arrives after the end of the run")', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code'))
     adapter.push({ type: 'session', sessionId: 'sess-n' }, { type: 'tool_use', id: 't1', name: 'Bash', input: {}, summary: 'eins' }, { type: 'tool_result', id: 't1', output: 'a' })
     await sleep(20)
@@ -227,7 +227,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('Stopp, während Nachrichten warten: „nicht zugestellt“, kein weiterer Lauf', async () => {
+  it('stop while messages are waiting: "not delivered", no further run', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'after_step'))
     adapter.push({ type: 'session', sessionId: 'sess-x' }, { type: 'tool_use', id: 't1', name: 'Bash', input: {}, summary: 'eins' })
     await sleep(20)
@@ -238,7 +238,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     expect(getRepo().getThread(t.id)!.status).toBe('stopped')
   })
 
-  it('nach dem Werkzeugschritt, aber gerade kein Schritt offen: ehrlich „nach dem Ende“, wechselt zu „nach dem Schritt“, sobald einer beginnt', async () => {
+  it('after the tool step, but no step open right now: honestly "after the end", switches to "after the step" as soon as one begins', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'after_step'))
     adapter.push({ type: 'session', sessionId: 'sess-w' }, { type: 'text', text: 'denke nach …', partial: true })
     await sleep(20)
@@ -255,7 +255,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('Eingabestrom-Harness, deren Lauf keinen Eingabestrom hat (Rückfall ältere CLI): „nach dem Ende des Laufs“', async () => {
+  it('input-stream harness whose run has no input stream (fallback older CLI): "after the end of the run"', async () => {
     const a = new StepAdapter('claude-code', 'stream')
     const start = a.start.bind(a)
     a.start = (input) => {
@@ -274,7 +274,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('Stopp mit nachgereichter, unbestätigter Nachricht im Eingabestrom: „nicht zugestellt“', async () => {
+  it('stop with a submitted, unacknowledged message in the input stream: "not delivered"', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'stream'))
     await sendToThread(t.id, 'im Strom')
     await stopThread(t.id)
@@ -283,7 +283,7 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
   })
 })
 
-describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
+describe('Claude Code: input stream against the stand-in harness', () => {
   const input = (over: Partial<HarnessRunInput> = {}): HarnessRunInput => ({
     threadId: 'thr_stream',
     projectId: 'prj_none',
@@ -304,7 +304,7 @@ describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
     }
   }
 
-  it('Nachricht während eines Werkzeugschritts: CLI liest sie nach dem Schritt, bestätigt sie, ein Ergebnis für beide; danach Eingabe zu', async () => {
+  it('message during a tool step: CLI reads it after the step, acknowledges it, one result for both; input closed afterwards', async () => {
     const events = await withEnv({ FAKE_HARNESS_SCENARIO: 'steps', FAKE_HARNESS_STEPS: '2', FAKE_HARNESS_STEP_MS: '150' }, async () => {
       const run = new ClaudeCodeAdapter({ binary: FAKE_CLAUDE }).start(input())
       const out: HarnessEvent[] = []
@@ -318,7 +318,7 @@ describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
       return out
     })
     const types = events.map((e) => e.type)
-    expect(types.filter((x) => x === 'input_ack')).toHaveLength(1) // nur die nachgereichte, nicht der Auftrag
+    expect(types.filter((x) => x === 'input_ack')).toHaveLength(1) // only the submitted one, not the task
     expect(types.indexOf('input_ack')).toBeLessThan(types.indexOf('result'))
     const results = events.filter((e) => e.type === 'result')
     expect(results).toHaveLength(1)
@@ -326,11 +326,11 @@ describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
     expect(events.at(-1)).toEqual({ type: 'exit', code: 0 })
   })
 
-  it('Nachricht nach dem Zug, aber vor dem Schließen gelesen: eigener Zug im selben Prozess, Kosten nur als Zuwachs', async () => {
+  it('message after the turn, but read before closing: own turn in the same process, cost only as an increment', async () => {
     const events = await withEnv({ FAKE_HARNESS_SCENARIO: 'steps', FAKE_HARNESS_STEPS: '1', FAKE_HARNESS_STEP_MS: '50', FAKE_HARNESS_ANSWER_MS: '150' }, async () => {
       const run = new ClaudeCodeAdapter({ binary: FAKE_CLAUDE }).start(input())
       const out: HarnessEvent[] = []
-      // vor dem ersten Ergebnis nachreichen, aber erst nach dem letzten Werkzeugschritt → neuer Zug
+      // submit before the first result, but only after the last tool step → new turn
       for await (const e of run.events) {
         out.push(e)
         if (e.type === 'tool_result') run.inject!('zwei')
@@ -339,11 +339,11 @@ describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
     })
     const results = events.filter((e): e is Extract<HarnessEvent, { type: 'result' }> => e.type === 'result')
     expect(results.map((r) => r.text.replace(/^.*\((.*)\)$/, '$1'))).toEqual(['eins', 'zwei'])
-    expect(results.map((r) => Math.round((r.costUsd ?? 0) * 100))).toEqual([1, 1]) // laufende Summe 0.01 → 0.02
+    expect(results.map((r) => Math.round((r.costUsd ?? 0) * 100))).toEqual([1, 1]) // running total 0.01 → 0.02
     expect(events.filter((e) => e.type === 'input_ack')).toHaveLength(1)
   })
 
-  it('ältere CLI ohne Rückmeldung: bei sauberem Ende gilt die Nachricht als gelesen', async () => {
+  it('older CLI without acknowledgment: on a clean end the message counts as read', async () => {
     const events = await withEnv({ FAKE_HARNESS_SCENARIO: 'steps', FAKE_HARNESS_STEPS: '2', FAKE_HARNESS_STEP_MS: '100', FAKE_HARNESS_NO_ACK: '1' }, async () => {
       const run = new ClaudeCodeAdapter({ binary: FAKE_CLAUDE }).start(input())
       const out: HarnessEvent[] = []
@@ -359,7 +359,7 @@ describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
     expect(types.indexOf('input_ack')).toBeGreaterThan(types.indexOf('result'))
   })
 
-  it('ältere CLI ohne Eingabestrom-Optionen: einmal ohne neu gestartet, kein Fehler, kein inject; Ort für die Sitzung gemerkt', async () => {
+  it('older CLI without input-stream options: restarted once without, no error, no inject; location remembered for the session', async () => {
     await withEnv({ FAKE_HARNESS_OLD_CLI: '1' }, async () => {
       const claude = new ClaudeCodeAdapter({ binary: FAKE_CLAUDE })
       const run = claude.start(input({ prompt: 'alter Auftrag' }))
@@ -367,22 +367,22 @@ describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
       for await (const e of run.events) out.push(e)
       expect(out.filter((e) => e.type === 'error')).toEqual([])
       const result = out.find((e): e is Extract<HarnessEvent, { type: 'result' }> => e.type === 'result')
-      expect(result?.text).toContain('Auftrag erhalten (alter Auftrag)') // Auftrag als Text, nicht als stream-json-Zeile
+      expect(result?.text).toContain('Auftrag erhalten (alter Auftrag)') // task as text, not as a stream-json line
       expect(out.at(-1)).toEqual({ type: 'exit', code: 0 })
       expect(run.inject?.('zu spät')).toBe(false)
       expect(claude.isLegacyCli(input().location)).toBe(true)
-      // Zweiter Lauf am selben Ort: gleich ohne Eingabestrom (kein inject)
+      // Second run at the same location: directly without input stream (no inject)
       const run2 = claude.start(input({ threadId: 'thr_stream2', prompt: 'zwei' }))
       expect(run2.inject).toBeUndefined()
       for await (const e of run2.events) out.push(e)
-      // Andere CLI-Fehler sind kein Rückfall-Grund
+      // Other CLI errors are no reason for fallback
       expect(isUnknownStreamOptionError("error: unknown option '--replay-user-messages'")).toBe(true)
       expect(isUnknownStreamOptionError("error: unknown option '--effort'")).toBe(false)
       expect(isUnknownStreamOptionError('Invalid API key')).toBe(false)
     })
   })
 
-  it('neue CLI: kein Rückfall, Ort nicht gemerkt', async () => {
+  it('new CLI: no fallback, location not remembered', async () => {
     await withEnv({ FAKE_HARNESS_SCENARIO: 'steps', FAKE_HARNESS_STEPS: '1', FAKE_HARNESS_STEP_MS: '20' }, async () => {
       const claude = new ClaudeCodeAdapter({ binary: FAKE_CLAUDE })
       const run = claude.start(input())
@@ -392,7 +392,7 @@ describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
     })
   })
 
-  it('durch den Thread-Manager: Nachricht während des Laufs landet im selben Prozess, Status „zugestellt“', async () => {
+  it('through the thread manager: message during the run lands in the same process, status "delivered"', async () => {
     await withEnv({ FAKE_HARNESS_SCENARIO: 'steps', FAKE_HARNESS_STEPS: '3', FAKE_HARNESS_STEP_MS: '150' }, async () => {
       const claude = new ClaudeCodeAdapter({ binary: FAKE_CLAUDE })
       setAdapterForTests('claude-code', claude)
@@ -409,15 +409,15 @@ describe('Claude Code: Eingabestrom gegen die Ersatz-Harness', () => {
         .map((m) => m.content)
       expect(texts.some((x) => x.includes('Nachricht während des Laufs gelesen (zwei)'))).toBe(true)
       expect(texts.at(-1)).toContain('Zug 1 fertig (eins | zwei)')
-      // genau ein Lauf: der Thread-Lauf-Eintrag (Kosten) gibt es einmal
+      // exactly one run: the thread run entry (cost) exists once
       expect(['done', 'review']).toContain(getRepo().getThread(t.id)!.status)
       await claude.discardWarm()
     })
   })
 })
 
-describe('Bausteine', () => {
-  it('ClaudeInputTracker: Auftrag selbst wird nicht als nachgereicht gemeldet; Replay und user_message_uuids bestätigen je einmal', () => {
+describe('Building blocks', () => {
+  it('ClaudeInputTracker: the task itself is not reported as submitted; replay and user_message_uuids acknowledge once each', () => {
     const tr = new ClaudeInputTracker()
     const first = JSON.parse(tr.line('eins', true))
     const second = JSON.parse(tr.line('zwei', false))
@@ -426,12 +426,12 @@ describe('Bausteine', () => {
     expect(tr.onJson({ type: 'user', isReplay: true, uuid: second.uuid, message: {} })).toEqual([{ type: 'input_ack' }])
     expect(tr.onJson({ type: 'result', user_message_uuids: [first.uuid, second.uuid, third.uuid] })).toEqual([{ type: 'input_ack' }])
     expect(tr.unacked()).toBe(0)
-    // fremde uuid oder Werkzeug-Ergebnis zählen nicht
+    // foreign uuid or tool result do not count
     expect(tr.onJson({ type: 'user', isReplay: true, uuid: 'fremd' })).toEqual([])
     expect(tr.onJson({ type: 'user', message: { content: [{ type: 'tool_result' }] } })).toEqual([])
   })
 
-  it('ClaudeInputTracker am Ende: ohne jede Rückmeldung und sauberem Ende → gelesen; mit Rückmeldungen bleiben Unbestätigte offen', () => {
+  it('ClaudeInputTracker at the end: without any acknowledgment and with a clean end → read; with acknowledgments unacknowledged ones stay open', () => {
     const a = new ClaudeInputTracker()
     a.line('eins', true)
     a.line('zwei', false)
@@ -446,7 +446,7 @@ describe('Bausteine', () => {
     expect(b.unacked()).toBe(1)
   })
 
-  it('Kosten im Eingabestrom: total_cost_usd ist laufende Summe → je Zug nur der Zuwachs', () => {
+  it('cost in the input stream: total_cost_usd is a running total → only the increment per turn', () => {
     const p = new ClaudeStreamParser()
     const cost = (o: Record<string, unknown>) => (p.parse({ type: 'result', subtype: 'success', result: 'x', ...o })[0] as { costUsd?: number }).costUsd
     expect(cost({ total_cost_usd: 0.5 })).toBe(0.5)
@@ -454,7 +454,7 @@ describe('Bausteine', () => {
     expect(cost({})).toBeUndefined()
   })
 
-  it('Anzeige: Texte, wartend/fertig, Übergänge', () => {
+  it('display: texts, waiting/done, transitions', () => {
     expect(deliveryLabel('step')).toBe('Kommt nach dem laufenden Schritt an')
     expect(deliveryLabel('end')).toBe('Kommt nach dem Ende des Laufs an')
     expect(deliveryLabel('delivered')).toBe('Zugestellt')
@@ -464,7 +464,7 @@ describe('Bausteine', () => {
     expect(deliveryOf({ delivery: 'quatsch' })).toBeNull()
     expect(deliveryOf({})).toBeNull()
     expect(deliveryOf(undefined)).toBeNull()
-    // step → end (nicht bestätigt, neuer Lauf) geht; zugestellt/verworfen bleibt
+    // step → end (not acknowledged, new run) is allowed; delivered/discarded stays
     expect(nextDelivery('step', 'end')).toBe('end')
     expect(nextDelivery('delivered', 'end')).toBe('delivered')
     expect(nextDelivery('dropped', 'delivered')).toBe('dropped')

@@ -1,5 +1,5 @@
-// Befehls-Palette (⌘K) wie claude.ai: Aktionen, Projekte, Threads, Docs, Artefakte über alle Projekte,
-// Tastatur-Navigation (↑↓, Enter, Esc, Pos1/Ende) und hervorgehobene Treffer.
+// Command palette (⌘K) like claude.ai: actions, projects, threads, docs, artifacts across all projects,
+// keyboard navigation (↑↓, Enter, Esc, Home/End) and highlighted matches.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { localeTag, t } from '@shared/i18n'
 import {
@@ -52,7 +52,7 @@ interface Item {
   run: () => void
 }
 
-/** Text mit hervorgehobenen Suchbegriffen. */
+/** Text with highlighted search terms. */
 export function Highlight({ text, terms }: { text: string; terms: string[] }) {
   if (!terms.length || !text) return <>{text}</>
   const lower = text.toLocaleLowerCase(localeTag())
@@ -320,7 +320,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** ⌘1–⌘9 für angepinnte Projekte in Seitenleisten-Reihenfolge. */
+/** ⌘1–⌘9 for pinned projects in sidebar order. */
 function pinnedKeys(projects: { id: string; pinned: boolean; archived: boolean }[], id: string): string | undefined {
   const i = pinnedOrder(projects).indexOf(id)
   return pinnedKey(i)

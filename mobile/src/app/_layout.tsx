@@ -1,5 +1,5 @@
-// Wurzel: Schriften laden, Splash halten, Provider (Einstellungen → Macs → Seitenleiste). Stack ohne Kopfzeile:
-// unten die Tabs, darüber Detail-Screens, Sheets und das Artefakt als Vollbild-Modal.
+// Root: load fonts, hold the splash, providers (settings → Macs → sidebar). Stack without a header:
+// the tabs at the bottom, above them detail screens, sheets and the artifact as a full-screen modal.
 import { useEffect, useRef } from 'react'
 import { View } from 'react-native'
 import { router, Stack } from 'expo-router'
@@ -7,7 +7,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
-// Schnitte einzeln importieren: der Sammelimport zöge alle Schnitte jeder Familie ins Bundle
+// Import the font weights one by one: the bulk import would pull every weight of every family into the bundle
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular'
 import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium'
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold'

@@ -1,6 +1,6 @@
-// Gleichzeitiges Bearbeiten von Docs und Designs (Yjs) im Abgleich: lokale Änderungen ins Yjs-Dokument übernehmen
-// (Ausgang), eingetroffene Yjs-Änderungen anwenden und als neue lokale Version schreiben, Log gelegentlich verdichten.
-// Netz und Verschlüsselung macht die SyncEngine; hier liegt nur der Zustand je Objekt und Doc. Format: docs/CRYPTO.md.
+// Concurrent editing of docs and designs (Yjs) in the sync: take local changes into the Yjs document
+// (outbox), apply arriving Yjs changes and write them as a new local version, occasionally compact the log.
+// Network and encryption are done by the SyncEngine; here lies only the state per object and doc. Format: docs/CRYPTO.md.
 import { createHash, randomInt } from 'node:crypto'
 import * as Y from 'yjs'
 import { b64, unb64 } from '@protocol'
@@ -8,17 +8,17 @@ import type { Repo } from '../db/repo'
 import { DOC_KEY_RE, listLocal, readLocal, storeRejected, storeValueHash, writeLocal, type DocKey, type WriteOpts } from './collab-local'
 import { contentKey, ingest, render, type CollabContent } from './collab-model'
 
-/** Eintrag im Änderungs-Log des Projekts (verschlossen wie jeder andere Datensatz) */
+/** Entry in the project's change log (sealed like any other record) */
 export interface CrdtRecord {
   t: 'crdt'
   v: {
     project_id: string
     doc: DocKey
-    /** Yjs-Update (base64url) */
+    /** Yjs update (base64url) */
     u: string
-    /** Momentaufnahme des ganzen Dokuments (Verdichten) */
+    /** Snapshot of the whole document (compaction) */
     snap?: true
-    /** Wer geändert hat (E-Mail, nur zur Anzeige „bearbeitet gerade“; nicht signiert) */
+    /** Who changed it (email, only for the "currently editing" display; not signed) */
     by?: string
   }
 }
@@ -28,9 +28,9 @@ export function isCrdtRecord(r: unknown): r is CrdtRecord {
   return !!x && x.t === 'crdt' && !!x.v && typeof x.v.project_id === 'string' && typeof x.v.doc === 'string' && DOC_KEY_RE.test(x.v.doc) && typeof x.v.u === 'string'
 }
 
-/** Ausgangs-Einträge bis zu dieser Größe zusammenfassen (Rohbytes; verschlossen + base64 bleibt unter der Server-Grenze) */
+/** Combine outbox entries up to this size (raw bytes; sealed + base64 stays below the server limit) */
 const MERGE_UP_TO = 1024 * 1024
-/** Größer geht kein einzelner Eintrag zum Server (4 MiB je Feld, base64 und Hülle eingerechnet) */
+/** No single entry larger than this goes to the server (4 MiB per field, base64 and envelope included) */
 export const MAX_UPDATE_BYTES = 2_900_000
 const LOCAL = 'local'
 const REMOTE = 'remote'
@@ -46,16 +46,16 @@ export interface CollabDeps {
 
 const hash = (c: CollabContent): string => createHash('sha256').update(contentKey(c)).digest('base64url')
 
-/** Feste Yjs-Kennung fürs erste Anlegen aus einem Inhalt (gleiches Doc, gleicher Inhalt → gleiche Kennung) */
+/** Fixed Yjs ID for the first creation from a content (same doc, same content → same ID) */
 export function initClientId(key: DocKey, contentHash: string): number {
   return createHash('sha256').update(`alraune-collab-init-v1\n${key}\n${contentHash}`).digest().readUInt32BE(0) || 1
 }
 
 export class CollabSync {
-  /** Ab so vielen Log-Einträgen eines Docs wird verdichtet (Tests setzen kleiner) */
+  /** Compaction starts at this many log entries of a doc (tests set it smaller) */
   compactAfter = 200
   private docs = new Map<string, Y.Doc>()
-  /** Zuletzt von anderswo eingetroffene Änderung je Doc (nur im Speicher) */
+  /** Last change that arrived from elsewhere per doc (in memory only) */
   private recent = new Map<string, Activity & { projectId: string }>()
 
   constructor(private deps: CollabDeps) {}
@@ -92,18 +92,18 @@ export class CollabSync {
   }
 
   /**
-   * Lokale Änderungen an Docs und Designs eines Projekts ins jeweilige Yjs-Dokument übernehmen; was neu ist, kommt in den
-   * Ausgang. onlyKnown: nur Docs, die schon einen Stand haben (vor dem Holen – neue Docs erst nach dem Holen anlegen,
-   * damit ein schon vorhandener Stand vom Server nicht doppelt entsteht). skip: Docs, an denen dieses Konto nicht schreiben darf.
+   * Take local changes to a project's docs and designs into the respective Yjs document; what is new goes into the
+   * outbox. onlyKnown: only docs that already have a state (before fetching – create new docs only after fetching,
+   * so a state already present on the server does not arise twice). skip: docs this account may not write to.
    */
   ingestProject(objectId: string, projectId: string, onlyKnown = false, skip?: { has(key: DocKey): boolean }): number {
     let n = 0
     for (const l of listLocal(this.deps.repo, this.deps.dataDir, projectId)) {
-      // Nur lesen/kommentieren an diesem Artefakt (Rechte je Artefakt): lokale Änderungen gehen nicht in den Ausgang
+      // Only read/comment on this artifact (per-artifact permissions): local changes do not go into the outbox
       if (skip?.has(l.key)) continue
       const st = this.db.prepare('SELECT stamp, content_hash FROM sync_crdt WHERE object_id = ? AND doc_key = ?').get(objectId, l.key) as { stamp: string; content_hash: string } | undefined
-      // Speicher einer Seite (store:/storeadmin:) legen alle Geräte unabhängig an: vor dem Holen schon übernehmen, sonst
-      // überschriebe der erste eingetroffene Stand die lokalen Einträge
+      // A page's store (store:/storeadmin:) is created by all devices independently: take it over before fetching, otherwise
+      // the first arriving state would overwrite the local entries
       if (!st && onlyKnown && !/^store(admin)?:/.test(l.key)) continue
       if (st && st.stamp === l.stamp) continue
       const c = readLocal(this.deps.repo, this.deps.dataDir, l.key, projectId)
@@ -118,8 +118,8 @@ export class CollabSync {
       const onUpdate = (u: Uint8Array, origin: unknown) => {
         if (origin === LOCAL) updates.push(u)
       }
-      // Erstes Anlegen: Kennung aus Doc und Inhalt. Legen zwei Geräte denselben Inhalt unabhängig an (z. B. nach einer
-      // Übergabe), entstehen dieselben Yjs-Elemente – beim Zusammenführen doppelt sich nichts. Danach wieder zufällig.
+      // First creation: ID from doc and content. If two devices create the same content independently (e.g. after a
+      // handover), the same Yjs elements arise – nothing gets duplicated when merging. Random again afterwards.
       const fresh = !st && d.store.clients.size === 0
       if (fresh) d.clientID = initClientId(l.key, h)
       d.on('update', onUpdate)
@@ -137,7 +137,7 @@ export class CollabSync {
     return n
   }
 
-  /** Kleine Änderungen zusammenfassen, große einzeln lassen */
+  /** Combine small changes, leave large ones separate */
   private enqueue(objectId: string, key: DocKey, updates: Uint8Array[]): void {
     const ins = this.db.prepare('INSERT INTO sync_crdt_outbox (object_id, doc_key, body) VALUES (?, ?, ?)')
     let batch: Uint8Array[] = []
@@ -156,7 +156,7 @@ export class CollabSync {
     flush()
   }
 
-  /** Ganzen Stand jedes Docs/Designs neu in den Ausgang (nach frischem Inhalts-Schlüssel: alte Einträge liest sonst niemand) */
+  /** Put the whole state of every doc/design into the outbox again (after a fresh content key: otherwise nobody can read old entries) */
   reseed(objectId: string): void {
     const keys = this.db.prepare('SELECT doc_key FROM sync_crdt WHERE object_id = ?').all(objectId) as { doc_key: DocKey }[]
     for (const { doc_key } of keys) this.enqueue(objectId, doc_key, [Y.encodeStateAsUpdate(this.load(objectId, doc_key))])
@@ -170,7 +170,7 @@ export class CollabSync {
     }))
   }
 
-  /** Hochgeladen: aus dem Ausgang nehmen und als Bestandteil des Stands merken */
+  /** Uploaded: remove from the outbox and remember as part of the state */
   sent(objectId: string, items: { rowid: number; doc: DocKey; entryId: string; seq: number }[]): void {
     const del = this.db.prepare('DELETE FROM sync_crdt_outbox WHERE id = ?')
     const add = this.db.prepare('INSERT OR REPLACE INTO sync_crdt_entries (object_id, doc_key, entry_id, seq) VALUES (?, ?, ?, ?)')
@@ -182,14 +182,14 @@ export class CollabSync {
     })()
   }
 
-  /** Zu großer Eintrag (geht nie durch): verwerfen, damit der Rest nicht dahinter hängen bleibt */
+  /** Entry too large (never gets through): discard so the rest does not get stuck behind it */
   drop(rowid: number): void {
     this.db.prepare('DELETE FROM sync_crdt_outbox WHERE id = ?').run(rowid)
   }
 
   /**
-   * Eingetroffene Yjs-Änderung anwenden (noch nicht lokal schreiben: materialize). false: unbrauchbar (kaputt, fremdes
-   * Projekt). Eine Momentaufnahme von anderswo ersetzt die Einträge davor in der eigenen Liste fürs Verdichten.
+   * Apply an arriving Yjs change (do not write locally yet: materialize). false: unusable (broken, foreign
+   * project). A snapshot from elsewhere replaces the entries before it in the own list for compaction.
    */
   receive(objectId: string, projectId: string, e: { id: string; seq: number }, rec: CrdtRecord, fromOther: boolean): boolean {
     if (rec.v.project_id !== projectId) return false
@@ -214,12 +214,12 @@ export class CollabSync {
     return true
   }
 
-  /** Liegt ein eingetroffener, noch nicht geschriebener Speicher-Stand einer Live-Seite vor? */
+  /** Is there an arrived, not yet written store state of a live page? */
   hasDirtyStore(objectId: string): boolean {
     return !!this.db.prepare("SELECT 1 FROM sync_crdt WHERE object_id = ? AND dirty = 1 AND (doc_key LIKE 'store:%' OR doc_key LIKE 'storeadmin:%')").get(objectId)
   }
 
-  /** Geänderte Stände lokal als neue Version schreiben. Liefert die betroffenen Projekte. */
+  /** Write changed states locally as a new version. Returns the affected projects. */
   materialize(objectId: string, projectId: string, storeCheck?: WriteOpts['storeCheck']): boolean {
     const rows = this.db.prepare('SELECT doc_key FROM sync_crdt WHERE object_id = ? AND dirty = 1').all(objectId) as { doc_key: DocKey }[]
     let changed = false
@@ -238,7 +238,7 @@ export class CollabSync {
         }
         if (ok) changed = true
       }
-      // Projekt fehlt noch oder ID gehört hier zu etwas anderem: bleibt „dirty“ und wird beim nächsten Mal wieder versucht
+      // Project still missing or the ID belongs to something else here: stays "dirty" and is retried next time
       if (!ok) continue
       const now = readLocal(this.deps.repo, this.deps.dataDir, key, projectId)
       const stamp = listLocal(this.deps.repo, this.deps.dataDir, projectId).find((l) => l.key === key)?.stamp ?? ''
@@ -247,7 +247,7 @@ export class CollabSync {
     return changed
   }
 
-  /** Docs mit genug Einträgen fürs Verdichten (und ohne offenen Ausgang): Momentaufnahme und die zu löschenden Kennungen */
+  /** Docs with enough entries for compaction (and without open outbox): snapshot and the IDs to delete */
   compactable(objectId: string, max: number): { doc: DocKey; snapshot: Uint8Array; remove: string[] }[] {
     const rows = this.db
       .prepare('SELECT doc_key, COUNT(*) AS n FROM sync_crdt_entries WHERE object_id = ? GROUP BY doc_key HAVING n >= ?')
@@ -264,7 +264,7 @@ export class CollabSync {
     return out
   }
 
-  /** Verdichtet: die gelöschten Einträge vergessen, die Momentaufnahme merken */
+  /** Compacted: forget the deleted entries, remember the snapshot */
   compacted(objectId: string, doc: DocKey, removed: string[], snapshot: { entryId: string; seq: number }): void {
     const del = this.db.prepare('DELETE FROM sync_crdt_entries WHERE object_id = ? AND entry_id = ?')
     this.db.transaction(() => {
@@ -273,13 +273,13 @@ export class CollabSync {
     })()
   }
 
-  /** Wer in den letzten Minuten anderswo an Docs/Designs dieses Projekts geändert hat */
+  /** Who changed docs/designs of this project elsewhere in the last few minutes */
   activity(projectId: string, withinMs = 120_000): Activity[] {
     const since = new Date(Date.now() - withinMs).toISOString()
     return [...this.recent.values()].filter((a) => a.projectId === projectId && a.at >= since).map(({ doc, by, at }) => ({ doc, by, at }))
   }
 
-  /** Zuordnung gelöst (Verlassen, Abmelden): Stand dieses Objekts vergessen; lokale Docs und Designs bleiben */
+  /** Mapping dissolved (leaving, signing out): forget this object's state; local docs and designs remain */
   forget(objectId?: string): void {
     for (const t of ['sync_crdt', 'sync_crdt_outbox', 'sync_crdt_entries']) {
       if (objectId) this.db.prepare(`DELETE FROM ${t} WHERE object_id = ?`).run(objectId)
@@ -293,7 +293,7 @@ export class CollabSync {
     if (!objectId) this.recent.clear()
   }
 
-  /** base64url eines Updates (für den Datensatz) */
+  /** base64url of an update (for the record) */
   static encode(u: Uint8Array): string {
     return b64(u)
   }

@@ -1,16 +1,16 @@
-// Konto-Seiten im Web (/konto): Anmelden per E-Mail-Link oder Passkey, Abo und Rechnungen (Billing-Routen),
-// Organisation und Sitze (Org-Routen), Passkeys, Daten exportieren, Konto löschen.
+// Account pages on the web (/konto): sign in via email link or passkey, subscription and invoices (billing routes),
+// organization and seats (org routes), passkeys, export data, delete account.
 //
-// Konto löschen mit Karenzzeit (ACCOUNT_DELETE_GRACE_DAYS, Standard 14): DELETE /v1/web/account merkt nur vor. Bis
-// zum Ablauf ist das Konto für die App gesperrt (403 deletion_pending, Live-Kanal 4403), die Konto-Seiten zeigen
-// Datum und „Löschen zurücknehmen“. Nach Ablauf löscht der Aufräum-Lauf endgültig (derselbe Weg wie sofort).
-// 0 Tage = sofort wie früher.
+// Delete account with grace period (ACCOUNT_DELETE_GRACE_DAYS, default 14): DELETE /v1/web/account only schedules. Until
+// expiry the account is locked for the app (403 deletion_pending, live channel 4403), the account pages show
+// the date and "Undo deletion". After expiry the cleanup run deletes permanently (the same path as immediately).
+// 0 days = immediately as before.
 //
-// Die Browser-Sitzung steckt in einem Cookie (__Host-, HttpOnly, Secure, SameSite=Strict) und gilt 12 Stunden. Sie ist
-// bewusst schwächer gestellt als eine App-Sitzung: Mit ihr erreicht man nur die Web-Routen hier und eine feste Liste
-// vorhandener Routen (Abo, Organisationen, Einladungen, /v1/me) – nie Bereiche, Log, Geräte oder Kopplung. Gegen CSRF
-// verlangt jede Cookie-Anfrage außer dem Export-Download den Kopf X-Alraune-Web: 1 (setzen nur eigene Skripte; fremde
-// Seiten bräuchten CORS, das der Server nicht erlaubt) und, falls vorhanden, eine Origin gleich PUBLIC_URL.
+// The browser session lives in a cookie (__Host-, HttpOnly, Secure, SameSite=Strict) and is valid for 12 hours. It is
+// deliberately weaker than an app session: with it you only reach the web routes here and a fixed list of
+// existing routes (subscription, organizations, invitations, /v1/me) – never spaces, log, devices or pairing. Against CSRF
+// every cookie request except the export download requires the header X-Alraune-Web: 1 (set only by own scripts; foreign
+// pages would need CORS, which the server does not allow) and, if present, an Origin equal to PUBLIC_URL.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -30,7 +30,7 @@ import { BRAND_ASSETS, BRAND_ASSET_PREFIX } from '../brand-page'
 
 export const WEB_COOKIE = '__Host-alraune_web'
 export const WEB_SESSION_MS = 12 * 60 * 60_000
-/** Konto löschen nur mit frischer Anmeldung */
+/** Delete account only with a fresh sign-in */
 export const FRESH_AUTH_MS = 30 * 60_000
 export const MAGIC_TTL_MS = 15 * 60_000
 export const HANDOFF_TTL_MS = 2 * 60_000
@@ -40,12 +40,12 @@ const MAX_PASSKEYS = 10
 const LOG_PAGE = 500
 const CRED_ID = /^[A-Za-z0-9_-]{16,1400}$/
 
-/** Content-Security-Policy der Konto-Seiten: nur eigene Skripte und Stile, kein WebAssembly, kein Einbetten */
+/** Content Security Policy of the account pages: only own scripts and styles, no WebAssembly, no embedding */
 export const ACCOUNT_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
   "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-/** Konto zum Löschen vorgemerkt: klare Meldung für App und Konto-Seiten (403, Code deletion_pending) */
+/** Account scheduled for deletion: clear message for app and account pages (403, code deletion_pending) */
 export function deletionPendingError(deleteAfter: number, publicUrl: string | null): HttpError {
   return new HttpError(
     403,
@@ -56,13 +56,13 @@ export function deletionPendingError(deleteAfter: number, publicUrl: string | nu
 }
 const pendingUntil = (v: number | string | null | undefined): number | null => (v === null || v === undefined ? null : Number(v))
 
-/** Vorhandene Routen, die eine Browser-Sitzung erreichen darf (Muster aus routeOptions.url) */
+/** Existing routes a browser session may reach (patterns from routeOptions.url) */
 const COOKIE_ROUTES = [/^\/v1\/billing(\/|$)/, /^\/v1\/orgs(\/|$)/, /^\/v1\/invites(\/|$)/, /^\/v1\/me$/]
 
 export interface WebAuth {
-  /** trägt die Anfrage eine Browser-Sitzung, die diese Route erreichen darf? (dann ersetzt sie den Bearer-Token) */
+  /** does the request carry a browser session that may reach this route? (then it replaces the bearer token) */
   accepts(req: FastifyRequest): boolean
-  /** Sitzung prüfen (inkl. CSRF-Schutz) und als Ctx liefern */
+  /** Check session (incl. CSRF protection) and return it as Ctx */
   resolve(req: FastifyRequest): Promise<Ctx>
 }
 
@@ -103,7 +103,7 @@ export function createWebAuth(deps: { config: Config; store: Store; now: () => n
   async function session(req: FastifyRequest, opts: { download?: boolean } = {}): Promise<WebSessionRow> {
     const token = cookieOf(req)
     if (!token) throw unauth()
-    // CSRF: eigener Kopf (nur der Export-Download kommt als Navigation ohne ihn – er ändert nichts) und Origin
+    // CSRF: own header (only the export download comes as a navigation without it – it changes nothing) and Origin
     if (!opts.download && req.headers['x-alraune-web'] !== '1') throw forbidden('Request without the account pages marker')
     const o = req.headers.origin
     if (o !== undefined && o !== origin) throw forbidden('Request from a foreign site')
@@ -121,7 +121,7 @@ export function createWebAuth(deps: { config: Config; store: Store; now: () => n
     },
     async resolve(req) {
       const s = await session(req)
-      // vorgemerkt: Abo, Organisationen, Einladungen gesperrt wie in der App – nur die Konto-Seiten selbst bleiben
+      // scheduled: subscription, organizations, invitations locked as in the app – only the account pages themselves remain
       const due = pendingUntil(s.delete_after)
       if (due !== null) throw deletionPendingError(due, config.billing.publicUrl)
       return { accountId: s.account_id, deviceId: null, tokenHash: `web:${s.token_hash}` }
@@ -132,7 +132,7 @@ export function createWebAuth(deps: { config: Config; store: Store; now: () => n
 const accountView = (s: { account_id: string; email: string }) => ({ id: s.account_id, email: s.email })
 
 export interface AccountRoutes {
-  /** Konten mit abgelaufener Karenzzeit endgültig löschen (Aufräum-Lauf); Ergebnis: Zahl der gelöschten Konten */
+  /** Permanently delete accounts with expired grace period (cleanup run); result: number of deleted accounts */
   sweep(): Promise<number>
 }
 
@@ -166,7 +166,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     return s
   }
 
-  // ---------- Seiten ----------
+  // ---------- Pages ----------
   const files = new Map<string, Buffer>()
   async function webFile(name: string): Promise<Buffer | null> {
     const hit = files.get(name)
@@ -198,7 +198,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
   app.get('/konto/assets/i18n.js', serve('i18n.js', 'text/javascript; charset=utf-8', 'no-cache'))
   app.get('/konto/assets/account.css', serve('account.css', 'text/css; charset=utf-8', 'no-cache'))
   app.get('/konto/assets/link.css', serve('link.css', 'text/css; charset=utf-8', 'no-cache'))
-  // Look von alraune.work (auch für Bezahl- und Anmeldeseiten); feste Liste, kein Pfad aus der Anfrage
+  // Look of alraune.work (also for payment and sign-in pages); fixed list, no path from the request
   for (const [name, type] of Object.entries(BRAND_ASSETS)) {
     app.get(`${BRAND_ASSET_PREFIX}${name}`, serve(`brand/${name}`, type, name.endsWith('.css') ? 'no-cache' : 'public, max-age=86400'))
   }
@@ -207,7 +207,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
   app.get('/konto/', page)
   app.get('/konto/anmelden', page)
 
-  // ---------- Anmelden per E-Mail-Link ----------
+  // ---------- Sign-in via email link ----------
   app.post('/v1/web/auth/email', async (req) => {
     const base = needPublicUrl()
     const b = bodyOf(req)
@@ -216,12 +216,12 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     rate(`web-email-ip:${ip(req)}`, 10, 15 * 60_000)
     rate(`web-email-addr:${email}`, 5, 15 * 60_000)
     const expiresAt = now() + MAGIC_TTL_MS
-    // nicht zugelassene Adressen: gleiche Antwort, kein Versand (keine Aufzählung)
+    // addresses not allowed: same response, no sending (no enumeration)
     if (!isEmailAllowed(config.allowedEmails, email)) return { sent: true, expiresAt: isoReq(expiresAt) }
     const token = token32()
     await store.web.createToken({ token_hash: sha256(token), kind: 'magic', email, account_id: null, created_at: now(), expires_at: expiresAt })
-    // Adresse immer aus PUBLIC_URL, nie aus dem Host-Kopf (sonst landete der Link auf einer fremden Seite);
-    // das Geheimnis steht hinter „#“ und geht so weder in Server-Logs noch in den Referrer
+    // Address always from PUBLIC_URL, never from the Host header (otherwise the link would land on a foreign site);
+    // the secret is behind "#" and thus goes neither into server logs nor into the referrer
     try {
       await mailer.sendMagicLink(email, `${base}/konto/anmelden#t=${token}`)
     } catch (e) {
@@ -252,7 +252,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     return { account: { id: a.id, email: a.email } }
   })
 
-  // Übergabe aus der App: angemeldete App holt einen Einmal-Link (2 Minuten) und öffnet ihn im Browser
+  // Hand-off from the app: a signed-in app fetches a one-time link (2 minutes) and opens it in the browser
   app.post('/v1/web/auth/handoff', { preHandler: deps.requireAuth }, async (req) => {
     const base = needPublicUrl()
     const c = req.ctx
@@ -271,7 +271,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
       const s = await web.session(req)
       await store.web.deleteSession(s.token_hash)
     } catch {
-      // ohne gültige Sitzung: nur das Cookie entfernen
+      // without a valid session: only remove the cookie
     }
     clearCookie(reply)
     return reply.status(204).send()
@@ -326,7 +326,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     if (!ch) throw unauth('Sign-in expired – please try again')
     const pk = await store.web.getPasskey(cred.id)
     if (!pk) throw unauth('This passkey is not known here')
-    // userHandle = Konto-ID (bei der Registrierung gesetzt); passt sie nicht, gehört der Passkey zu jemand anderem
+    // userHandle = account ID (set at registration); if it does not match, the passkey belongs to someone else
     if (cred.response.userHandle !== undefined && cred.response.userHandle !== null && cred.response.userHandle !== b64u(Buffer.from(pk.account_id, 'utf8')))
       throw unauth('Passkey does not match the account')
     let signCount: number
@@ -336,7 +336,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
       if (e instanceof WebAuthnError) throw unauth(`Passkey rejected: ${e.message}`)
       throw e
     }
-    // Signaturzähler darf nicht zurückgehen (Hinweis auf einen kopierten Schlüssel); 0 bleibt 0 bei Geräten ohne Zähler
+    // Signature counter must not go back (indication of a copied key); 0 stays 0 for devices without a counter
     if (!(await store.web.usePasskey(pk.id, signCount, now()))) throw unauth('Passkey rejected: signature counter does not match')
     await startSession(reply, pk.account_id, 'passkey')
     const a = (await store.getAccount(pk.account_id))!
@@ -377,7 +377,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 60).replace(/[\u0000-\u001f\u007f]/g, '') : 'Passkey'
     const cred = credentialOf(b)
     const ch = await store.web.takeChallenge(challengeId, 'register', now())
-    // die Herausforderung gehört zu genau dieser Browser-Sitzung (nicht zu einem anderen Konto)
+    // the challenge belongs to exactly this browser session (not to another account)
     if (!ch || ch.account_id !== s.account_id) throw unauth('Registration expired – please try again')
     let v: ReturnType<typeof verifyRegistration>
     try {
@@ -402,8 +402,8 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     return reply.status(204).send()
   })
 
-  // ---------- Konto löschen ----------
-  /** Mails nur als Hinweis: ein Fehler beim Versand hält Löschen oder Zurücknehmen nicht auf (nur ins Log) */
+  // ---------- Delete account ----------
+  /** Mails only as a notice: a sending error does not stop deletion or undo (log only) */
   async function mail(what: string, send: () => Promise<void>): Promise<void> {
     try {
       await send()
@@ -412,12 +412,12 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     }
   }
 
-  /** endgültig löschen – sofort (0 Tage) oder aus dem Aufräum-Lauf; null = nichts gelöscht (kein Konto, nicht fällig) */
+  /** delete permanently – immediately (0 days) or from the cleanup run; null = nothing deleted (no account, not due) */
   async function finalize(accountId: string, opts: { dueBy?: number } = {}): Promise<{ blobParts: number } | { blockers: DeletionBlocker[] } | null> {
     const r = await store.web.deleteAccount(accountId, opts)
     if (!r || 'blockers' in r) return r
-    // Live-Verbindungen der App schließen, dann die Dateien im Blob-Speicher (nach dem Commit; Fehler nur ins Log –
-    // die Verwaltung ist schon weg, übrig gebliebene Teile sind unerreichbares Chiffrat)
+    // close the app's live connections, then the files in blob storage (after the commit; errors only to the log –
+    // the management is already gone, leftover parts are unreachable ciphertext)
     hub.closeSessions(r.sessionHashes, 'Account deleted')
     for (const p of r.blobParts) {
       try {
@@ -463,15 +463,15 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     if (!r) throw unauth()
     if (r === 'already') throw new HttpError(409, 'conflict', 'The account is already scheduled for deletion')
     if ('blockers' in r) return blocked(r.blockers)
-    // App sperren: offene Live-Verbindungen schließen (neue Anfragen bekommen 403 deletion_pending)
+    // Lock the app: close open live connections (new requests get 403 deletion_pending)
     hub.closeAccount(s.account_id, LIVE_CLOSE_DELETION_PENDING, 'Account scheduled for deletion')
     req.log.info('Account scheduled for deletion')
     await mail('Deletion scheduled', () => mailer.sendDeletionScheduled(r.email, formatDeleteAt(r.deleteAfter), publicUrl ? `${publicUrl}/konto` : null))
     return { scheduled: true, deleteAt: isoReq(r.deleteAfter) }
   })
 
-  // Zurücknehmen: nur mit Browser-Sitzung – während der Karenzzeit entsteht die nur über E-Mail-Link oder Passkey
-  // (die Übergabe aus der App ist gesperrt)
+  // Undo: only with a browser session – during the grace period it is only created via email link or passkey
+  // (the hand-off from the app is locked)
   app.post('/v1/web/account/restore', { preHandler: webPre }, async (req) => {
     const s = sess(req)
     rate(`web-restore:${s.account_id}`, 10, 60 * 60_000)
@@ -482,7 +482,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     return { restored: true }
   })
 
-  // ---------- Daten exportieren ----------
+  // ---------- Export data ----------
   app.get('/v1/web/account/export', async (req, reply) => {
     const s = await web.session(req, { download: true })
     rate(`web-export:${s.account_id}`, 5, 60 * 60_000)
@@ -546,8 +546,8 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
       for (const a of await store.web.dueDeletions(now())) {
         const r = await finalize(a.id, { dueBy: now() })
         if (r && 'blockers' in r) {
-          // selten (z. B. jemand hat dem Konto während der Karenzzeit einen Bereich übergeben): bleibt gesperrt und
-          // vorgemerkt, der nächste Lauf versucht es wieder – Betrieb sieht die Warnung
+          // rare (e.g. someone handed a space over to the account during the grace period): stays locked and
+          // scheduled, the next run tries again – operations sees the warning
           app.log.warn({ blockers: r.blockers.map((b) => b.kind) }, 'Account deletion blocked after the grace period – account stays scheduled')
         } else if (r) deleted++
       }

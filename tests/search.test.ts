@@ -1,4 +1,4 @@
-// Globale Suche (⌘K): Projekte, Threads, Docs (Titel/Inhalt), Artefakte; archivierte Projekte bleiben draußen.
+// Global search (⌘K): projects, threads, docs (title/content), artifacts; archived projects stay out.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,8 +25,8 @@ beforeAll(() => {
   repo.addArtifact({ projectId: beta, threadId: null, title: 'Design-Entwurf Übersicht', kind: 'html', path: '/tmp/x.html' })
 })
 
-describe('Suche', () => {
-  it('Begriffe und Punkte', () => {
+describe('search', () => {
+  it('terms and scores', () => {
     expect(searchTerms('  Rech  EXPORT ')).toEqual(['rech', 'export'])
     expect(scoreTitle('Rechnungsexport fixen', ['rech'])).toBe(3)
     expect(scoreTitle('Alpha Rechnungen', ['rech'])).toBe(2)
@@ -35,7 +35,7 @@ describe('Suche', () => {
     expect(snippetFor('nichts', ['rechnung'])).toBeNull()
   })
 
-  it('findet über alle Arten, Titel vor Inhalt, ohne archivierte Projekte', () => {
+  it('finds across all kinds, title before content, without archived projects', () => {
     const hits = searchAll('rechnung')
     const kinds = hits.map((h) => `${h.kind}:${h.title}`)
     expect(kinds).toContain('project:Alpha Rechnungen')
@@ -45,11 +45,11 @@ describe('Suche', () => {
     const doc = hits.find((h) => h.kind === 'doc')!
     expect(doc.snippet).toContain('Rechnung')
     expect(doc.projectName).toBe('Beta')
-    // Titeltreffer stehen vor dem reinen Inhaltstreffer
+    // Title hits come before the pure content hit
     expect(hits.indexOf(doc)).toBe(hits.length - 1)
   })
 
-  it('Umlaute, Groß-/Kleinschreibung, Artefakte, Limit', () => {
+  it('umlauts, upper/lower case, artifacts, limit', () => {
     expect(searchAll('ÜBER').map((h) => h.title)).toEqual(expect.arrayContaining(['Landingpage überarbeiten', 'Design-Entwurf Übersicht']))
     expect(searchAll('größen')[0]).toMatchObject({ kind: 'doc', title: 'Größen-Notizen', projectId: alpha })
     expect(searchAll('', { limit: 2 })).toHaveLength(2)

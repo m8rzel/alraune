@@ -1,7 +1,7 @@
-// Ergebnis-Dateien über echtes SSH gegen einen Wegwerf-sshd im Docker (eigener Test-Schlüssel, eigene Konfiguration,
-// nie die Schlüssel oder ~/.ssh des Nutzers). Läuft nur mit
-//   LEITSTAND_LIVE_SSH_RIG=<ordner mit ssh-Hülle>   (Hülle ruft /usr/bin/ssh -F <ordner>/config auf; Host alraune-test)
-// Aufbau: sh scripts/ssh-test-rig.sh <ordner>; danach docker rm -f alraune-ssh-test
+// Result files over real SSH against a throwaway sshd in Docker (own test key, own configuration,
+// never the user's keys or ~/.ssh). Runs only with
+//   LEITSTAND_LIVE_SSH_RIG=<folder with ssh wrapper>   (wrapper calls /usr/bin/ssh -F <folder>/config; host alraune-test)
+// Setup: sh scripts/ssh-test-rig.sh <folder>; then docker rm -f alraune-ssh-test
 import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,14 +14,14 @@ const RIG = process.env.LEITSTAND_LIVE_SSH_RIG
 const t = { kind: 'ssh' as const, host: 'alraune-test' }
 const project = '/home/tester/projekt'
 
-describe.skipIf(!RIG)('SSH live (Wegwerf-sshd)', () => {
+describe.skipIf(!RIG)('SSH live (throwaway sshd)', () => {
   beforeAll(async () => {
     setBinaryOverride('ssh', join(RIG!, 'ssh'))
     expect((await runRemoteScript(t, `rm -rf ${shq(project)} && mkdir -p ${shq(project)}`))?.code).toBe(0)
   })
   afterAll(() => setBinaryOverride('ssh', null))
 
-  it('Markierung, Sammeln, Holen mit Fortschritt, falsche Größe und Link abgelehnt', async () => {
+  it('marking, collecting, fetching with progress, wrong size and link rejected', async () => {
     await runRemoteScript(t, `cd ${shq(project)} && printf alt > vorher.png`)
     await new Promise((r) => setTimeout(r, 1100))
     expect(await remoteMark(t, 'thr_ssh1')).toBe(true)

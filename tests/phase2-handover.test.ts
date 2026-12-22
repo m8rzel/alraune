@@ -1,4 +1,4 @@
-// Harness-Wechsel mit Übergabe, Sitzung je Harness, Ausweich bei Limit, Modell/Aufwand, Connector-Abbildung je Adapter.
+// Harness switch with handover, session per harness, fallback on limit, model/effort, connector mapping per adapter.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -54,8 +54,8 @@ const info = (id: HarnessInfo['id'], status: HarnessInfo['status'] = 'connected'
   models: []
 })
 
-describe('Übergabe-Kontext (rein)', () => {
-  it('nennt die Ergebnis-Dateien des Threads – relativ zum Arbeitsordner, ohne Doppelte, auch im Nachtrag', () => {
+describe('handover context (pure)', () => {
+  it('names the thread\'s result files – relative to the working folder, without duplicates, also in the follow-up', () => {
     const files = (paths: string[], extra: Record<string, unknown> = {}) => ({
       role: 'thread' as const,
       kind: 'result_files' as const,
@@ -68,11 +68,11 @@ describe('Übergabe-Kontext (rein)', () => {
     expect(text).toContain('- bericht.pdf\n- renders/a.png\n- out.png (on mini)')
     expect(text.match(/renders\/a\.png/g)).toHaveLength(1)
     expect(buildCatchUpNote('codex', [files(['/w/demo/neu.png'])])).toContain('New result files:\n- neu.png')
-    // Ohne Ergebnis-Dateien kein leerer Abschnitt
+    // Without result files no empty section
     expect(buildHandoverContext({ title: 'T', from: 'claude-code', to: 'codex', reason: 'r', goal: null, memoryTitles: [], checklist: [], messages: [], git: null })).not.toContain('Result files')
   })
 
-  it('enthält Zielbild, Memory, Checkliste, Auftrag, gekürzten Verlauf und git-Stand', () => {
+  it('contains goal, memory, checklist, task, shortened history and git state', () => {
     const long = 'x'.repeat(5000)
     const text = buildHandoverContext({
       title: 'Login',
@@ -104,14 +104,14 @@ describe('Übergabe-Kontext (rein)', () => {
     expect(text).toContain('older skipped')
     expect(text).toContain('changed: auth.ts')
     expect(text).toContain('M src/auth.ts')
-    expect(text).not.toContain('x'.repeat(1000)) // lange Nachrichten gekürzt
-    // deterministisch
+    expect(text).not.toContain('x'.repeat(1000)) // long messages shortened
+    // deterministic
     expect(buildCatchUpNote('codex', [{ role: 'thread', kind: 'text', content: 'fertig', meta: { harness: 'codex' } }])).toContain('Agent (Codex): fertig')
   })
 })
 
-describe('Ausweich (rein)', () => {
-  it('nimmt die nächste verfügbare Harness laut Reihenfolge, nie die aktuelle oder schon versuchte', () => {
+describe('fallback (pure)', () => {
+  it('takes the next available harness by order, never the current or an already tried one', () => {
     const av = { codex: { available: false, reason: 'limit' as const }, gemini: { available: false, reason: 'not_logged_in' as const } }
     expect(pickFallbackHarness('claude-code', ['codex', 'gemini', 'opencode'], av)).toBe('opencode')
     expect(pickFallbackHarness('claude-code', ['codex'], {})).toBe('codex')
@@ -123,7 +123,7 @@ describe('Ausweich (rein)', () => {
   })
 })
 
-describe('ThreadManager mit Phase 2', () => {
+describe('ThreadManager with phase 2', () => {
   let claude: Fake
   let codex: Fake
   beforeEach(() => {
@@ -142,7 +142,7 @@ describe('ThreadManager mit Phase 2', () => {
     clearHarnessLimit()
   })
 
-  it('Wechsel mit Übergabe, Sitzung je Harness, Zurückwechseln setzt alte Sitzung fort', async () => {
+  it('switch with handover, session per harness, switching back resumes the old session', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-p2plain-')) })
     claude.scripts.push([{ type: 'session', sessionId: 'cl-1' }, { type: 'text', text: 'Analyse fertig' }, { type: 'result', text: 'Analyse fertig' }, { type: 'exit', code: 0 }])
@@ -165,19 +165,19 @@ describe('ThreadManager mit Phase 2', () => {
     await waitForThreadIdle(t.id)
     const back = claude.inputs.at(-1)!
     expect(back.resumeSessionId).toBe('cl-1')
-    expect(back.prompt).toContain('Fix gebaut') // Kurzfassung des Zwischenstands
+    expect(back.prompt).toContain('Fix gebaut') // summary of the intermediate state
     expect(back.prompt.endsWith('Prüf das bitte')).toBe(true)
     expect(repo.getThread(t.id)).toMatchObject({ harness: 'claude-code', sessionId: 'cl-1' })
   })
 
-  it('Limit → Ausweich-Harness übernimmt automatisch, Harness im Limit gilt als nicht verfügbar', async () => {
+  it('limit → fallback harness takes over automatically, harness at its limit counts as unavailable', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-p2plain-')) })
     const resetsAt = new Date(Date.now() + 3 * 3600_000).toISOString()
     claude.scripts.push([
       { type: 'session', sessionId: 'cl-1' },
       { type: 'limit', message: 'Nutzungslimit erreicht', resetsAt },
-      { type: 'limit', message: 'You have hit your limit' }, // dieselbe Grenze ein zweites Mal (Fehlerergebnis)
+      { type: 'limit', message: 'You have hit your limit' }, // the same limit a second time (error result)
       { type: 'result', text: 'limit', isError: true },
       { type: 'exit', code: 1 }
     ])
@@ -194,7 +194,7 @@ describe('ThreadManager mit Phase 2', () => {
     expect(repo.latestRoutingDecision(t.id)).toMatchObject({ harness: 'codex', fallbackUsed: true })
     expect(repo.listMessages(p.id, t.id).filter((m) => m.kind === 'error' && m.meta.limit === true)).toHaveLength(1)
 
-    // Ausdrücklich Claude gewählt, obwohl im Limit: wird versucht; Erfolg hebt das Limit auf – auch nach Neustart
+    // Explicitly chose Claude although at its limit: is tried; success lifts the limit – also after restart
     claude.scripts.push([{ type: 'session', sessionId: 'cl-2' }, { type: 'text', text: 'geht wieder' }, { type: 'result', text: 'geht wieder' }, { type: 'exit', code: 0 }])
     const t2 = await startThread({ projectId: p.id, title: 'Wieder da', prompt: 'kurz', harness: 'claude-code', startedBy: 'user' })
     expect(t2.harness).toBe('claude-code')
@@ -205,7 +205,7 @@ describe('ThreadManager mit Phase 2', () => {
     expect(harnessLimitedUntil('claude-code')).toBeNull()
   })
 
-  it('Limit ohne verfügbaren Ausweich → fehlgeschlagen mit Hinweis', async () => {
+  it('limit without available fallback → failed with a hint', async () => {
     setHarnessInfoProvider(() => [info('claude-code'), info('codex', 'not_logged_in'), info('gemini', 'not_installed'), info('opencode', 'not_installed'), info('grok', 'not_installed')])
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-p2plain-')) })
@@ -217,7 +217,7 @@ describe('ThreadManager mit Phase 2', () => {
     expect(repo.listMessages(p.id, t.id).some((m) => m.content.startsWith('Kein Ausweich verfügbar'))).toBe(true)
   })
 
-  it('Modell und Aufwand: gespeichert, beim nächsten Lauf genutzt; vorgemerkt für Wechsel', async () => {
+  it('model and effort: saved, used on the next run; queued for a switch', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-p2plain-')) })
     const t = await startThread({ projectId: p.id, title: 'M', prompt: 'a', startedBy: 'user' })
@@ -228,31 +228,31 @@ describe('ThreadManager mit Phase 2', () => {
     await waitForThreadIdle(t.id)
     expect(claude.inputs.at(-1)).toMatchObject({ model: 'haiku', effort: 'low' })
     setThreadModel(t.id, 'gpt-5', 'high', 'codex')
-    expect(repo.getThread(t.id)?.model).toBe('haiku') // erst beim Wechsel
+    expect(repo.getThread(t.id)?.model).toBe('haiku') // only on switch
     await sendToThread(t.id, 'c', { harness: 'codex' })
     await waitForThreadIdle(t.id)
     expect(codex.inputs.at(-1)).toMatchObject({ model: 'gpt-5', effort: 'high' })
   })
 })
 
-describe('Connectors (extraMcp) je Adapter', () => {
+describe('connectors (extraMcp) per adapter', () => {
   const extra: McpServerSpec[] = [
     { name: 'github', transport: 'http', url: 'https://mcp.example/gh', headers: { Authorization: 'Bearer GEHEIM1' } },
     { name: 'files', transport: 'stdio', command: 'npx', args: ['-y', 'files-mcp'], env: { FILES_TOKEN: 'GEHEIM2' } }
   ]
   const base: HarnessRunInput = { threadId: 't', projectId: 'p', location: { kind: 'local', cwd: '/w' }, prompt: 'x', systemContext: '', mcp: { url: 'http://127.0.0.1:1/mcp', token: 'tok' }, extraMcp: extra }
 
-  it('Claude Code: Einträge in der Konfigurationsdatei, nicht in den Argumenten', () => {
+  it('Claude Code: entries in the config file, not in the arguments', () => {
     const cfg = JSON.parse(claudeMcpConfig(base))
     expect(cfg.mcpServers.github).toEqual({ type: 'http', url: 'https://mcp.example/gh', headers: { Authorization: 'Bearer GEHEIM1' } })
     expect(cfg.mcpServers.files).toEqual({ type: 'stdio', command: 'npx', args: ['-y', 'files-mcp'], env: { FILES_TOKEN: 'GEHEIM2' } })
     expect(cfg.mcpServers.leitstand.url).toBe(base.mcp.url)
     const args = buildClaudeArgs({ ...base, mcp: { url: '', token: '' } }, [], '/tmp/c.json')
-    expect(args).toContain('--mcp-config') // auch ohne Leitstand-MCP
+    expect(args).toContain('--mcp-config') // also without Leitstand MCP
     expect(args.join(' ')).not.toContain('GEHEIM')
   })
 
-  it('Codex: -c mcp_servers.*, Geheimnisse nur in der Umgebung', () => {
+  it('Codex: -c mcp_servers.*, secrets only in the environment', () => {
     const { args, env } = codexExtraMcp(extra)
     expect(args).toContain('mcp_servers.github.url="https://mcp.example/gh"')
     expect(args).toContain('mcp_servers.github.env_http_headers={"Authorization"="LEITSTAND_MCP_SECRET_GITHUB_H0"}')
@@ -263,12 +263,12 @@ describe('Connectors (extraMcp) je Adapter', () => {
     expect(buildCodexArgs(base).join(' ')).not.toContain('GEHEIM')
   })
 
-  it('Gemini und OpenCode', () => {
+  it('Gemini and OpenCode', () => {
     const s = geminiSettings(base).mcpServers as Record<string, any>
     expect(s.github).toEqual({ httpUrl: 'https://mcp.example/gh', headers: { Authorization: 'Bearer GEHEIM1' } })
     expect(s.files).toEqual({ command: 'npx', args: ['-y', 'files-mcp'], env: { FILES_TOKEN: 'GEHEIM2' } })
     const g = buildGeminiArgs(base)
-    // Server laufen über die Einstellungsdatei; keine Erlaubnisliste, damit die eigenen MCP-Server des Nutzers bleiben
+    // Servers run via the settings file; no allowlist, so that the user's own MCP servers stay
     expect(g).not.toContain('--allowed-mcp-server-names')
     expect(Object.keys(geminiSettings(base).mcpServers as object).sort()).toEqual(['files', 'github', 'leitstand'])
     expect(g.join(' ')).not.toContain('GEHEIM')

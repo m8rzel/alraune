@@ -1,7 +1,7 @@
-// Eigene Nachricht löschen („···“ in der Hover-Leiste einer Nachricht). Nur Nachrichten des Nutzers, nicht während sie
-// noch geschrieben wird, nicht wenn Projekt oder Chat auf einem anderen Gerät liegen (ginge beim Rückholen verloren).
-// Die Nachricht verschwindet aus dem Verlauf; was die Harness bzw. der Koordinator in seiner Sitzung schon gelesen hat,
-// bleibt dort. Der Abgleich löscht auf anderen Geräten nichts; deleted_messages verhindert nur, dass er sie hier neu anlegt.
+// Delete your own message ("···" in a message's hover bar). Only the user's messages, not while it is
+// still being written, not if the project or chat is on another device (would be lost when fetching back).
+// The message disappears from the history; what the harness or coordinator has already read in its session
+// stays there. Sync deletes nothing on other devices; deleted_messages only prevents it from recreating them here.
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'

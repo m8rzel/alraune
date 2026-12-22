@@ -1,5 +1,5 @@
-// „Nur Speicher“: Segment-Format, Signaturen, Hash-Kette und Leser-Verhalten gegen Manipulation (verändern, weglassen,
-// zurückspielen, umsortieren), halb geschriebene Dateien, Konfliktkopien und iCloud-Platzhalter.
+// "Storage only": segment format, signatures, hash chain and reader behavior against tampering (modifying, omitting,
+// replaying, reordering), half-written files, conflict copies and iCloud placeholders.
 import { mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,7 +30,7 @@ async function setup(): Promise<{ root: string; id: Identity; store: DeviceStore
   return { root, id, key, store: new DeviceStore(b, key, id.signPublic) }
 }
 
-/** Liest alle Segmente von `writer` aus Sicht eines anderen Geräts; Inhalte in der gelesenen Reihenfolge */
+/** Reads all segments of `writer` from the view of another device; contents in the order read */
 async function readAll(store: DeviceStore, writer: string, pos = START): Promise<{ got: string[]; status: string; pos: typeof START }> {
   const peer = (await store.peers()).find((p) => p.dev === writer)!
   const got: string[] = []
@@ -38,8 +38,8 @@ async function readAll(store: DeviceStore, writer: string, pos = START): Promise
   return { got, status: r.status, pos: r.pos }
 }
 
-describe('Segment-Format', () => {
-  it('rundet, erkennt Verändern, falschen Platz, fremde Schlüssel, Kette und halbe Dateien', async () => {
+describe('segment format', () => {
+  it('round trips, detects modification, wrong position, foreign keys, chain and half files', async () => {
     const k = await createDeviceKeys()
     const other = await createDeviceKeys()
     const storeKey = new Uint8Array(32).fill(7)
@@ -48,7 +48,7 @@ describe('Segment-Format', () => {
     const want = { t: 'seg' as const, dev, seq: 1, prev: GENESIS, storeKey, signPublic: k.signPublic }
     const ok = await decodeSegment<{ n: string }>(seg.bytes, want)
     expect(ok).toMatchObject({ ok: true, payload: { n: 'eins' }, hash: seg.hash })
-    // Klartext steht nicht in der Datei
+    // Plaintext is not in the file
     expect(Buffer.from(seg.bytes).toString()).not.toContain('eins')
 
     const j = JSON.parse(Buffer.from(seg.bytes).toString())
@@ -57,24 +57,24 @@ describe('Segment-Format', () => {
       f(c)
       return new Uint8Array(Buffer.from(JSON.stringify(c)))
     }
-    // Chiffrat verändert → Signatur passt nicht
+    // Ciphertext modified → signature does not match
     expect(await decodeSegment(mut((c) => (c.ct = c.ct.slice(0, -2) + (c.ct.endsWith('A') ? 'BB' : 'AA'))), want)).toEqual({ ok: false, reason: 'invalid' })
-    // Nummer im Kopf umgeschrieben → Signatur passt nicht
+    // Number in the header rewritten → signature does not match
     expect(await decodeSegment(mut((c) => (c.seq = 2)), { ...want, seq: 2 })).toEqual({ ok: false, reason: 'invalid' })
-    // echtes Segment an falschem Platz (zurückgespielt/umsortiert)
+    // real segment at the wrong position (replayed/reordered)
     expect(await decodeSegment(seg.bytes, { ...want, seq: 2 })).toEqual({ ok: false, reason: 'seq' })
-    // falscher Vorgänger (etwas dazwischen weggelassen)
+    // wrong predecessor (something in between omitted)
     expect(await decodeSegment(seg.bytes, { ...want, prev: 'x'.repeat(43) })).toEqual({ ok: false, reason: 'chain' })
-    // Schlüssel eines anderen Geräts
+    // Key of another device
     expect(await decodeSegment(seg.bytes, { ...want, signPublic: other.signPublic })).toEqual({ ok: false, reason: 'invalid' })
-    // halb geschrieben / leer
+    // half written / empty
     expect(await decodeSegment(seg.bytes.subarray(0, seg.bytes.length - 20), want)).toEqual({ ok: false, reason: 'incomplete' })
     expect(await decodeSegment(new Uint8Array(), want)).toEqual({ ok: false, reason: 'incomplete' })
-    // falscher Speicher-Schlüssel: Signatur ok, Inhalt nicht zu öffnen
+    // wrong storage key: signature ok, content cannot be opened
     expect(await decodeSegment(seg.bytes, { ...want, storeKey: new Uint8Array(32).fill(8) })).toEqual({ ok: false, reason: 'invalid' })
   })
 
-  it('Konfliktkopien und sichere Pfade', () => {
+  it('conflict copies and safe paths', () => {
     for (const n of ['000000000001 (1).seg', '000000000001 2.seg', 'manifest (conflicted copy 2026-12-18).json', 'read (Konflikt 1).json', 'manifest 2.json']) expect(isConflictCopy(n)).toBe(true)
     for (const n of ['000000000001.seg', '000000000004.snap', 'manifest.json', 'read.json', 'device.json', 'seg/']) expect(isConflictCopy(n)).toBe(false)
     expect(() => checkKey('a/../b')).toThrow()
@@ -85,9 +85,9 @@ describe('Segment-Format', () => {
   })
 })
 
-describe('S3-Signatur', () => {
-  it('rechnet wie die geprüfte Server-Umsetzung (AWS-Beispielwerte dort im Test)', async () => {
-    // dynamisch: server/ hat eigene Typ-Einstellungen und gehört nicht in den Typcheck der App
+describe('S3 signature', () => {
+  it('computes like the verified server implementation (AWS example values there in the test)', async () => {
+    // dynamic: server/ has its own type settings and does not belong in the app's typecheck
     const serverBlob = '../server/src/' + 'blob'
     const { signV4: serverSign } = (await import(/* @vite-ignore */ serverBlob)) as { signV4: typeof signV4 }
     const input = {
@@ -104,8 +104,8 @@ describe('S3-Signatur', () => {
   })
 })
 
-describe('Geräte-Log im Ordner', () => {
-  it('liest der Reihe nach; erkennt Weglassen, Umsortieren, Zurückspielen, Austauschen', async () => {
+describe('device log in the folder', () => {
+  it('reads in order; detects omitting, reordering, replaying, swapping', async () => {
     const { root, id, store } = await setup()
     const a = await device(id, store, 'Gerät A')
     const b = await device(id, store, 'Gerät B')
@@ -116,13 +116,13 @@ describe('Geräte-Log im Ordner', () => {
     const p = (seq: number) => join(root, ...segPath(a.id, seq).split('/'))
     const keep = (seq: number) => readFileSync(p(seq))
 
-    // Weglassen: Segment 2 fehlt → nur bis 1, wartet (nie 3 ohne 2)
+    // Omitting: segment 2 missing → only up to 1, waits (never 3 without 2)
     const s2 = keep(2)
     renameSync(p(2), p(2) + '.weg')
     expect(await readAll(store, a.id)).toMatchObject({ got: ['1'], status: 'pending', pos: { seq: 1 } })
     renameSync(p(2) + '.weg', p(2))
 
-    // Umsortieren: 2 und 3 vertauscht → Nummer passt nicht zum Platz
+    // Reordering: 2 and 3 swapped → number does not match the position
     const s3 = keep(3)
     writeFileSync(p(2), s3)
     writeFileSync(p(3), s2)
@@ -130,21 +130,21 @@ describe('Geräte-Log im Ordner', () => {
     writeFileSync(p(2), s2)
     writeFileSync(p(3), s3)
 
-    // Austauschen: ein gültig signiertes Segment aus einer anderen Kette an Stelle 2 (gleiche Nummer, anderer Vorgänger)
+    // Swapping: a validly signed segment from another chain at position 2 (same number, different predecessor)
     const fork = await encodeSegment({ t: 'seg', dev: a.id, seq: 2, prev: 'y'.repeat(43), payload: { n: 'fremd' }, storeKey: (store as unknown as { storeKey: Uint8Array }).storeKey, signSecret: a.signSecret })
     writeFileSync(p(2), fork.bytes)
     expect(await readAll(store, a.id)).toMatchObject({ got: ['1'], status: 'invalid' })
     writeFileSync(p(2), s2)
 
-    // Zweite Kette unter derselben Kennung (kopierter Datenordner): gültig signiertes Segment 3 mit richtigem Vorgänger,
-    // aber nicht das, das im signierten Manifest steht → fällt am Manifest-Kettenwert auf
+    // Second chain under the same ID (copied data folder): validly signed segment 3 with the correct predecessor,
+    // but not the one in the signed manifest → caught by the manifest chain value
     const h2 = await readAllPos(store, a.id, 2)
     const twin = await encodeSegment({ t: 'seg', dev: a.id, seq: 3, prev: h2, payload: { n: 'zwilling' }, storeKey: (store as unknown as { storeKey: Uint8Array }).storeKey, signSecret: a.signSecret })
     writeFileSync(p(3), twin.bytes)
     expect(await readAll(store, a.id)).toMatchObject({ got: ['1', '2'], status: 'invalid' })
     writeFileSync(p(3), s3)
 
-    // Zurückspielen: Leser kennt schon 3, das Manifest wird auf einen älteren Stand zurückgesetzt
+    // Replaying: reader already knows 3, the manifest is reset to an older state
     const read = await readAll(store, a.id)
     const manifest = join(root, STORE_DIR, 'devices', a.id, 'manifest.json')
     const m3 = readFileSync(manifest)
@@ -156,30 +156,30 @@ describe('Geräte-Log im Ordner', () => {
     expect(after4.got).toEqual([])
     writeFileSync(manifest, m4)
 
-    // Manifest eines anderen eigenen Geräts unter A abgelegt: Signatur passt nicht → A gilt als „noch nicht da“
+    // Manifest of another own device stored under A: signature does not match → A counts as "not there yet"
     await store.append(b, START, { n: 'b1' }, null)
     writeFileSync(manifest, readFileSync(join(root, STORE_DIR, 'devices', b.id, 'manifest.json')))
     expect(await readAll(store, a.id)).toMatchObject({ got: [], status: 'pending' })
     writeFileSync(manifest, m4)
   })
 
-  it('halb geschriebene Datei, iCloud-Platzhalter und Konfliktkopien', async () => {
+  it('half-written file, iCloud placeholder and conflict copies', async () => {
     const { root, id, store } = await setup()
     const a = await device(id, store, 'A')
     let pos = START
     for (const n of ['1', '2']) pos = await store.append(a, pos, { n }, null)
     const p2 = join(root, ...segPath(a.id, 2).split('/'))
     const full = readFileSync(p2)
-    // halb angekommen (Cloud-Ordner synchronisiert noch)
+    // half arrived (cloud folder still syncing)
     writeFileSync(p2, full.subarray(0, Math.floor(full.length / 2)))
     expect(await readAll(store, a.id)).toMatchObject({ got: ['1'], status: 'pending' })
-    // nur als iCloud-Platzhalter da
+    // only there as an iCloud placeholder
     const dir = join(root, STORE_DIR, 'devices', a.id, 'seg')
     renameSync(p2, join(dir, `.${'000000000002'}.seg.icloud`))
     expect(await readAll(store, a.id)).toMatchObject({ got: ['1'], status: 'pending' })
     renameSync(join(dir, '.000000000002.seg.icloud'), p2)
     writeFileSync(p2, full)
-    // Konfliktkopie daneben: wird beim Lesen ignoriert, beim Aufräumen im eigenen Ordner entfernt
+    // Conflict copy next to it: ignored when reading, removed when cleaning up the own folder
     copyFileSync(p2, join(dir, '000000000002 (1).seg'))
     writeFileSync(join(dir, '000000000003 (conflicted copy).seg'), 'kaputt')
     expect(await readAll(store, a.id)).toMatchObject({ got: ['1', '2'], status: 'ok' })
@@ -187,7 +187,7 @@ describe('Geräte-Log im Ordner', () => {
     expect(readdirSync(dir).sort()).toEqual(['000000000001.seg', '000000000002.seg'])
   })
 
-  it('Verdichten: Momentaufnahme ersetzt Segmente erst, wenn alle bekannten Geräte sie gelesen haben', async () => {
+  it('compaction: snapshot replaces segments only when all known devices have read them', async () => {
     const { root, id, store } = await setup()
     const a = await device(id, store, 'A')
     const b = await device(id, store, 'B')
@@ -195,22 +195,22 @@ describe('Geräte-Log im Ordner', () => {
     for (const n of ['1', '2', '3']) pos = await store.append(a, pos, { n }, null)
     const snap = await store.snapshot(a, pos, { n: 'alles bis 3' })
     const h2 = await readAllPos(store, a.id, 2)
-    // B hat noch nichts gelesen: nichts wird gelöscht
+    // B has not read anything yet: nothing is deleted
     expect(await store.prune(a, snap, await store.peers())).toBe(0)
-    // B liest bis 2 und meldet das
+    // B reads up to 2 and reports that
     await store.writeRead(b, { [a.id]: 2 })
     expect(await store.prune(a, snap, await store.peers())).toBe(2)
     expect(readdirSync(join(root, STORE_DIR, 'devices', a.id, 'seg'))).toEqual(['000000000003.seg'])
-    // B liest weiter ab 2: Segment 3 ist noch da
+    // B reads on from 2: segment 3 is still there
     const fromB = await readAll(store, a.id, { seq: 2, hash: h2 })
     expect(fromB.got).toEqual(['3'])
-    // Ein neues Gerät (C) ab Anfang: Segmente 1–2 sind weg → Momentaufnahme, dann 4
+    // A new device (C) from the start: segments 1–2 are gone → snapshot, then 4
     pos = await store.append(a, pos, { n: '4' }, snap)
     const fromC = await readAll(store, a.id)
     expect(fromC).toMatchObject({ got: ['alles bis 3', '4'], status: 'ok', pos: { seq: 4 } })
   })
 
-  it('wer nur den Ordner hat, liest nichts: keine Namen, keine Inhalte, keine Zertifikate im Klartext', async () => {
+  it('whoever only has the folder reads nothing: no names, no contents, no certificates in plaintext', async () => {
     const { root, id, store } = await setup()
     const a = await device(id, store, 'Laptop von Testperson')
     await store.append(a, START, { n: 'Geheimes Projekt Kranich' }, null)
@@ -226,7 +226,7 @@ describe('Geräte-Log im Ordner', () => {
     const blob = all.join('\n')
     expect(blob).not.toContain('Kranich')
     expect(blob).not.toContain('Testperson')
-    // eine andere Person (andere Wörter) kann weder Geräte noch Segmente öffnen
+    // another person (other words) can open neither devices nor segments
     const stranger = await identity()
     const key = await storeKeyOf((await privateSpaceOf(stranger)).key, JSON.parse(readFileSync(join(root, STORE_DIR, 'store.json'), 'utf8')).store)
     const foreign = new DeviceStore(folderBackend(root), key, stranger.signPublic)
@@ -234,7 +234,7 @@ describe('Geräte-Log im Ordner', () => {
   })
 })
 
-/** Kettenwert nach `seq` Segmenten (zum Weiterlesen ab einer Stelle) */
+/** Chain value after `seq` segments (for reading on from a position) */
 async function readAllPos(store: DeviceStore, writer: string, seq: number): Promise<string> {
   const peer = (await store.peers()).find((p) => p.dev === writer)!
   let hash = GENESIS

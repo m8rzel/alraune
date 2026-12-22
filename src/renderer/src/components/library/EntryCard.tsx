@@ -1,5 +1,5 @@
-// Bibliothek nach claude.ai: Karte im Raster (Blatt mit echter Vorschau ragt unten aus der Fläche), Zeile in der Liste,
-// Ordner als Karte/Zeile. Drei-Punkte-Knopf nur bei Hover/Fokus. Vorschau-Logik aus hub/LibraryCard (LibraryPreview).
+// Library modeled on claude.ai: card in the grid (sheet with a real preview sticks out at the bottom), row in the list,
+// folder as card/row. Three-dot button only on hover/focus. Preview logic from hub/LibraryCard (LibraryPreview).
 import { forwardRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Folder, MoreHorizontal, Pin } from 'lucide-react'
 import { ARTIFACT_SOURCE_LABELS } from '@shared/api/hub'
@@ -18,7 +18,7 @@ export interface EntryProps {
   openedAt?: string
   pinned: boolean
   sort: LibrarySort
-  /** Menü dieses Eintrags ist offen: Knopf bleibt sichtbar, Karte hervorgehoben. */
+  /** This entry's menu is open: the button stays visible, the card highlighted. */
   menuOpen: boolean
   onOpen: () => void
   onMenu: (anchor: HTMLElement | { x: number; y: number }) => void
@@ -31,7 +31,7 @@ const ago = (iso: string) => {
   return a === t('now') ? t('just now') : a
 }
 
-/** Graue Zeile: Zeit · Harness-Logo Projekt · Quelle bei Importen · vN. */
+/** Grey line: time · harness logo project · source for imports · vN. */
 function MetaLine({ item, openedAt, sort, className }: { item: LibraryEntry; openedAt?: string; sort: LibrarySort; className?: string }) {
   const parts: ReactNode[] = []
   if (item.projectName)
@@ -79,7 +79,7 @@ function MoreButton({ title, visible, onMenu, className }: { title: string; visi
   )
 }
 
-/** Karte im Raster. */
+/** Card in the grid. */
 export const EntryCard = forwardRef<HTMLDivElement, EntryProps>(function EntryCard(p, ref) {
   const { item, q, snippet, index, openedAt, pinned, sort, menuOpen, onOpen, onMenu, onKeyNav, onHover } = p
   const onContext = (e: MouseEvent) => {
@@ -132,7 +132,7 @@ export const EntryCard = forwardRef<HTMLDivElement, EntryProps>(function EntryCa
   )
 })
 
-/** Zeile in der Listenansicht (~33 px). */
+/** Row in the list view (~33 px). */
 export const EntryRow = forwardRef<HTMLDivElement, EntryProps>(function EntryRow(p, ref) {
   const { item, q, snippet, index, openedAt, pinned, sort, menuOpen, onOpen, onMenu, onKeyNav, onHover } = p
   return (

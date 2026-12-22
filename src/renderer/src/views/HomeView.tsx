@@ -34,25 +34,25 @@ function greeting(name: string): string {
 export function HomeView() {
   const s = useStore()
   const active = s.projects.filter((p) => !p.archived)
-  // '' = ohne Projekt (Chat). Vorbelegt mit dem zuletzt geöffneten Projekt, sonst ohne Projekt.
+  // '' = without a project (chat). Preset to the last opened project, otherwise without a project.
   const [pid, setPid] = useState<string>(() => (s.projectId && active.some((p) => p.id === s.projectId) ? s.projectId : ''))
-  // Inkognito-Chat (Geist oben rechts): ohne Projekt, ohne Speichern; der Verlauf lebt nur im Hauptprozess
+  // Incognito chat (ghost top right): without a project, without saving; the history lives only in the main process
   const [incognito, setIncognito] = useState(false)
   const composerHandle = useRef<ComposerHandle>(null)
   const [chat, setChat] = useState<IncognitoChat | null>(null)
   const chatRef = useRef<string | null>(null)
   const project = incognito ? undefined : active.find((p) => p.id === pid)
-  // Noch nichts gewählt (null): mit Projekt der Koordinator, ohne Projekt automatisch
+  // Nothing chosen yet (null): with a project the coordinator, without a project automatic
   const [savedTarget, setSavedTarget] = usePref<HomeTarget | null>('homeTarget', null)
   const [model, setModel] = useState<string | null>(null)
-  // Einmaliger Entwurf (z. B. Kachel „Etwas Neues erstellen“ der Bibliothek): übernehmen und sofort verwerfen
+  // One-time draft (e.g. the library's "Create something new" tile): take it over and discard it immediately
   const [draft] = useState(() => getPref<string | null>(PREF.homeDraft, null))
-  // Art als Pille (Kachel oder Menü „Etwas Neues erstellen“): auch, wenn die Startseite schon offen ist
+  // Kind as a pill (tile or "Create something new" menu): also when the home page is already open
   const [draftTagId] = usePref<string | null>(PREF.homeDraftTag, null)
   const [draftTags, setDraftTags] = useState<MessageTag[] | undefined>(undefined)
   useEffect(() => {
     if (!draftTagId) return
-    // „Eigenes erstellen“ (ohne Anweisung): leere Pillen-Liste – setzt trotzdem den Cursor ins Feld
+    // "Create your own" (no instruction): empty pill list – still puts the cursor in the field
     const tile = TAG_TILES.find((t) => t.id === draftTagId)
     setDraftTags(tile ? [createTag(tile)] : [])
     setPref(PREF.homeDraftTag, null)
@@ -60,12 +60,12 @@ export function HomeView() {
   useEffect(() => {
     if (draft !== null) setPref(PREF.homeDraft, null)
   }, [draft])
-  // Ohne Projekt gibt es keinen Koordinator → automatisch; inkognito nur Harnesses, deren Verlauf sich sicher löschen lässt
+  // Without a project there is no coordinator → automatic; incognito only harnesses whose history can be safely deleted
   const plainTarget: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
   const target: HomeTarget = incognito && plainTarget !== 'auto' && (plainTarget === 'coordinator' || !INCOGNITO_HARNESSES.includes(plainTarget)) ? 'auto' : plainTarget
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
-  // Plus-Menü „Connectors“: Koordinator des Projekts oder Entwurf des neuen Chats (gilt ab der ersten Nachricht)
-  // Ohne Projekt: Posteingang (gleiche feste ID wie ensureInbox; die Auswahl gilt auch, bevor er existiert)
+  // Plus menu "Connectors": the project's coordinator or the new chat's draft (applies from the first message)
+  // Without a project: inbox (same fixed ID as ensureInbox; the selection applies even before it exists)
   const draftProjectId: string = project?.id ?? INBOX_PROJECT_ID
   const connectorPick: ConnectorPick =
     project && target === 'coordinator'
@@ -76,11 +76,11 @@ export function HomeView() {
 
   const { rows } = useAllArtifacts(active)
   const [preview, setPreview] = useState<ArtifactRow | null>(null)
-  // Wie im Entwurf: „Guten Tag, Marcel“ – Vorname aus dem macOS-Konto
+  // As in the draft: "Good afternoon, Marcel" – first name from the macOS account
   const account = useApi('ui.account', [])
   const firstName = (account.data?.fullName ?? '').trim().split(/\s+/)[0] ?? ''
 
-  // Inkognito-Chat: Stand nur über incognito.updated (geht nie über Abgleich oder Fernsteuerung)
+  // Incognito chat: state only via incognito.updated (never goes through sync or remote control)
   useEffect(
     () =>
       onUiEvent((e) => {
@@ -88,7 +88,7 @@ export function HomeView() {
       }),
     []
   )
-  // Verlassen (Startseite zu, Fenster neu geladen): Sitzungsdateien der Harness und Arbeitsordner löschen
+  // Leaving (home page closed, window reloaded): delete the harness's session files and working folder
   const endChat = () => {
     const id = chatRef.current
     chatRef.current = null
@@ -96,7 +96,7 @@ export function HomeView() {
     if (id) void invoke('incognito.end', id).catch(() => undefined)
   }
   useEffect(() => {
-    // „Neu“ in der Seitenleiste: neuer Chat, Inkognito endet (wie bei claude.ai)
+    // "New" in the sidebar: new chat, incognito ends (as on claude.ai)
     const again = () => {
       endChat()
       setIncognito(false)
@@ -149,7 +149,7 @@ export function HomeView() {
         return false
       }
     }
-    // Ohne Projekt: eingebautes „Ohne Projekt“, jeder Chat in einem eigenen Ordner
+    // Without a project: built-in "Ohne Projekt", each chat in its own folder
     const projectId = project?.id ?? (await invoke('inbox.ensure').catch(() => null))?.id
     if (!projectId) {
       toast.error(t('Couldn’t create the chat'))
@@ -159,8 +159,8 @@ export function HomeView() {
     if (!th) return false
     s.openThread(projectId, th.id, th.title)
   }
-  // Neuer Chat mit fester Harness (ohne Projekt oder im gewählten Projekt): CLI schon starten, während getippt wird
-  // (der Main-Prozess prüft, ob es passt; im Projekt nur lokal, mit eigenem Worktree)
+  // New chat with a fixed harness (without a project or in the selected project): start the CLI already while typing
+  // (the main process checks whether it fits; in a project only locally, with its own worktree)
   const warmTarget = target !== 'auto' && target !== 'coordinator' ? target : null
   const warmProject = project?.id ?? null
   const prewarm = () => {
@@ -240,7 +240,7 @@ export function HomeView() {
     </IconButton>
   )
 
-  // Laufender Inkognito-Chat: Verlauf oben, Eingabe unten, Geist im Kopf
+  // Running incognito chat: history on top, input at the bottom, ghost in the header
   if (incognito && chat)
     return (
       <main className="flex h-full min-w-0 flex-1 flex-col">

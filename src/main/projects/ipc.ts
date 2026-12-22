@@ -1,4 +1,4 @@
-// IPC der Projekt-Werkzeuge: Thread verschieben, angeheftete Dateien, Speicher, Harness verbinden, Artefakte nachschlagen.
+// IPC of the project tools: move thread, pinned files, memory, connect harness, look up artifacts.
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { BrowserWindow, clipboard, dialog, type OpenDialogOptions } from 'electron'
@@ -71,7 +71,7 @@ export function registerProjectToolsIpc(): void {
   handle('harness.openLoginTerminal', async (id) => {
     if (!isHarnessId(id)) throw new Error(t('Unknown harness'))
     const command = LOGIN_COMMANDS[id].command
-    // Nur Terminal öffnen und den Befehl bereitlegen – ausgeführt wird er vom Nutzer selbst.
+    // Only open a terminal and prepare the command – the user runs it themselves.
     clipboard.writeText(command)
     const opened = await openTerminal(homedir())
     return { opened, command }
@@ -93,7 +93,7 @@ export function registerProjectToolsIpc(): void {
   handle('artifacts.lookup', (ids) => lookupArtifacts(ids))
 }
 
-/** Terminal im Ordner öffnen: macOS Terminal.app, Windows PowerShell im eigenen Fenster, Linux das Standard-Terminal. */
+/** Open a terminal in the folder: macOS Terminal.app, Windows PowerShell in its own window, Linux the default terminal. */
 function openTerminal(dir: string): Promise<boolean> {
   const tries: [string, string[]][] =
     process.platform === 'darwin'

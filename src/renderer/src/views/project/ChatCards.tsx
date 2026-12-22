@@ -1,4 +1,4 @@
-// Karten im Projekt-Chat: Thread-Status, Routing, Entscheidungen, Artefakte.
+// Cards in the project chat: thread status, routing, decisions, artifacts.
 import { splitAttachments } from '@shared/attachments'
 import { withSyncedFiles } from '@shared/synced-files'
 import { splitTags, type MessageTag } from '@shared/tags'
@@ -37,13 +37,13 @@ function ThreadLabel({ title, done, onOpen, className = '', arc = true }: { titl
       title={onOpen ? t('Open thread') : undefined}
       className={`flex w-fit items-start gap-1.5 rounded text-xs text-faint enabled:hover:text-ink ${className}`}
     >
-      {/* Bogen von der Textkante der Nachricht darunter hoch zum Titel: zeigt, dass die Nachricht zu diesem Thread gehört */}
+      {/* Arc from the text edge of the message below up to the title: shows that the message belongs to this thread */}
       {arc && (
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#C9C7C1" strokeWidth="1.4" className="mt-[7px] flex-none" aria-hidden>
           <path d="M1 14V6a5 5 0 0 1 5-5h8" />
         </svg>
       )}
-      {/* Sprechblase wie bei Claude: zeigt, dass es um einen Thread geht */}
+      {/* Speech bubble like in Claude: shows that this is about a thread */}
       <MessageCircle size={12} className="mt-0.5 flex-none" aria-hidden />
       {title}
       {done && (
@@ -68,11 +68,11 @@ export function ChatMessage({
   m: Message
   streaming?: boolean
   locked?: boolean
-  /** Jüngste Fertig-Meldung ihres Threads (nur sie fragt nach dem Übernehmen). */
+  /** Latest completion message of its thread (only it asks about merging). */
   latestNotice?: boolean
   onEdit?: (text: string, tags: MessageTag[]) => void
   onRetry?: () => void
-  /** Antworten: Zitat ins Eingabefeld. */
+  /** Reply: quote into the input field. */
   onReply?: (quote: string) => void
 }) {
   const { threads, decisions, project } = useProjectData()
@@ -104,7 +104,7 @@ export function ChatMessage({
     )
   }
 
-  // Fertig-/Fehler-Meldung eines Threads im Projekt-Chat
+  // Completion/error message of a thread in the project chat
   const notice = m.role === 'thread' && m.kind === 'text' && m.threadId === null && !!str(m.meta.threadId)
   let body: React.ReactNode
   switch (m.kind) {
@@ -118,7 +118,7 @@ export function ChatMessage({
       body = <DecisionFromMessage m={m} />
       break
     case 'artifact':
-      // Eine Karte je angelegtem/geändertem Artefakt; Sammelmeldungen (mehrere) als Zeilen, die umbrechen
+      // One card per created/changed artifact; batch messages (several) as rows that wrap
       body = Array.isArray(m.meta.artifactIds) ? (
         <div className="flex flex-wrap gap-2">
           {(m.meta.artifactIds as unknown[])
@@ -154,16 +154,16 @@ export function ChatMessage({
       )
       break
     default:
-      // Fertig-/Fehler-Hinweise älterer Läufe hatten den Titel fett mitten im Satz – ruhig anzeigen
+      // Completion/error notes of older runs had the title in bold mid-sentence – display it plainly
       body = <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} />
   }
-  // Fertig-Meldung eines Threads (Review bereit): Kurzfazit und Frage als normaler Text
+  // Completion message of a thread (review ready): short summary and question as normal text
   if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadResult m={m} latest={latestNotice} />
   if (m.content === '' && m.kind === 'text' && streaming) body = <span className="caret text-[15px] text-faint" />
   const inner = (
     <div className="flex flex-col gap-2.5 animate-fade-in">
       {threadTitle && <ThreadLabel className="-mb-1.5" title={threadTitle} done={thread?.status === 'done' || thread?.status === 'review'} onOpen={thread ? () => store.openThread(project.id, thread.id, thread.title) : undefined} />}
-      {/* Wie bei Claude: der Verweis steht als Kopfzeile über der Nachricht, der Bogen führt in den Text darunter */}
+      {/* Like in Claude: the reference sits as a header above the message, the arc leads into the text below */}
       {m.role === 'coordinator' && Array.isArray(m.meta.threadIds) && <AutoThreadLinks m={m} />}
       {body}
     </div>
@@ -189,7 +189,7 @@ export function ChatMessage({
   return inner
 }
 
-/** Unter einer Nutzer-Nachricht: wohin der Koordinator sie gegeben hat (meta.routedThreads), je Zeile ein Klick zum Thread. */
+/** Below a user message: where the coordinator routed it (meta.routedThreads), one click per row to the thread. */
 export function RoutedThreads({ m }: { m: Message }) {
   const { threads, project } = useProjectData()
   const s = useStore()
@@ -198,7 +198,7 @@ export function RoutedThreads({ m }: { m: Message }) {
   const open = (threadId: string, title: string) => {
     const th = threads.find((x) => x.id === threadId)
     if (th) return s.openThread(project.id, threadId, th.title)
-    // Thread liegt evtl. in einem anderen Projekt (verschoben) – dort öffnen
+    // Thread may be in another project (moved) – open it there
     void invoke('threads.get', threadId)
       .then((d) => s.openThread(d.thread.projectId, threadId, d.thread.title))
       .catch(() => toast.info(t('“{title}” no longer exists.', { title })))
@@ -224,7 +224,7 @@ export function RoutedThreads({ m }: { m: Message }) {
   )
 }
 
-/** Eigene Rückmeldung des Koordinators (Thread fertig, Frage, Fehler): Verweise auf die betroffenen Threads */
+/** The coordinator's own feedback (thread done, question, error): references to the affected threads */
 function AutoThreadLinks({ m }: { m: Message }) {
   const { threads, project } = useProjectData()
   const store = useStore()
@@ -236,7 +236,7 @@ function AutoThreadLinks({ m }: { m: Message }) {
       {ids.map((id, i) => {
         const t = threads.find((x) => x.id === id)
         const title = displayTitle(t?.title ?? (typeof titles[i] === 'string' ? (titles[i] as string) : 'Thread'))
-        // Nur der erste Verweis trägt den Bogen, sonst zeigen weitere Bögen mitten in den Text
+        // Only the first reference carries the arc, otherwise further arcs point into the middle of the text
         return <ThreadLabel key={id} arc={i === 0} title={title} done={t?.status === 'done' || t?.status === 'review'} onOpen={t ? () => store.openThread(project.id, t.id, t.title) : undefined} />
       })}
     </div>
@@ -262,7 +262,7 @@ function ThreadCard({ m }: { m: Message }) {
         onClick={() => {
           if (!tid) return
           if (th) return s.openThread(project.id, tid, title)
-          // Thread liegt evtl. in einem anderen Projekt (verschoben) – dort öffnen
+          // Thread may be in another project (moved) – open it there
           void invoke('threads.get', tid)
             .then((d) => s.openThread(d.thread.projectId, tid, d.thread.title))
             .catch(() => toast.info(t('This thread no longer exists.')))
@@ -363,7 +363,7 @@ function SuggestionCard({ m }: { m: Message }) {
   const sid = str(m.meta.suggestionId)
   const sug = suggestions.find((x) => x.id === sid) ?? (m.meta.suggestion as RoutingSuggestion | undefined)
   const [state, setState] = useState<'open' | 'accepted' | 'rejected'>(sug?.status === 'accepted' ? 'accepted' : sug?.status === 'rejected' ? 'rejected' : 'open')
-  // Die Liste enthält nur offene Vorschläge: fehlt dieser, ist er schon entschieden (auch anderswo, z. B. in den Regeln)
+  // The list only contains open suggestions: if this one is missing, it has already been decided (also elsewhere, e.g. in the rules)
   const decided = state === 'open' && !!sid && !sug
   const accept = async () => {
     if (!sid) return
@@ -382,7 +382,7 @@ function SuggestionCard({ m }: { m: Message }) {
   }
   return (
     <>
-      {/* Die Karte zeigt Regel und Belege selbst – den gleichen Text nicht noch einmal darüber */}
+      {/* The card shows the rule and evidence itself – don't repeat the same text above it */}
       {m.content && !sug && !decided && <Markdown text={m.content} />}
       <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-[#E6D3A8] bg-[#FFFBF0] p-3.5">
         <div className="flex items-center gap-2.5">

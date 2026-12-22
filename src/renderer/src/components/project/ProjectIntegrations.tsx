@@ -1,4 +1,4 @@
-// Projekt-Einstellungen: GitHub-Anbindung und Connectors (MCP) in diesem Projekt.
+// Project settings: GitHub connection and connectors (MCP) in this project.
 import { useState } from 'react'
 import { ExternalLink, Plug } from 'lucide-react'
 import type { Project } from '@shared/types'
@@ -78,7 +78,7 @@ export function ProjectGithub({ project }: { project: Project }) {
   )
 }
 
-/** Connectors in einem Projekt (auch „Ohne Projekt“) ein- und ausschalten; Verwaltung unter „Connectors“. */
+/** Turn connectors on and off in a project (also "No project"); managed under "Connectors". */
 export function ProjectConnectors({ projectId, onManage, hideManage, onChanged }: { projectId: string; onManage?: () => void; hideManage?: boolean; onChanged?: () => void }) {
   const s = useStore()
   const list = useApi('hub.connectors.forProject', [projectId])

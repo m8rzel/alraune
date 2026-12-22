@@ -1,8 +1,8 @@
-// Versionsverträglichkeit App ↔ Server (Vertrag siehe wire.ts, CLIENT_PROTOCOL_HEADER). Reine Funktionen: App und
-// Server prüfen mit denselben Regeln.
+// Version compatibility app ↔ server (contract see wire.ts, CLIENT_PROTOCOL_HEADER). Pure functions: app and
+// server check with the same rules.
 import { PROTOCOL_MIN, PROTOCOL_VERSION, type ServerInfo } from './wire'
 
-/** App-Version x.y.z (optional mit Vorab-Kennung -…, die beim Vergleich wegfällt) */
+/** App version x.y.z (optionally with a pre-release tag -…, which is dropped when comparing) */
 const SEMVER = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:[-+][0-9A-Za-z.-]{0,64})?$/
 
 export function parseVersion(v: string): [number, number, number] | null {
@@ -10,7 +10,7 @@ export function parseVersion(v: string): [number, number, number] | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
 }
 
-/** <0: a älter als b, 0: gleich, >0: a neuer. Ungültige Angaben → null */
+/** <0: a older than b, 0: equal, >0: a newer. Invalid input → null */
 export function compareVersions(a: string, b: string): number | null {
   const x = parseVersion(a)
   const y = parseVersion(b)
@@ -21,7 +21,7 @@ export function compareVersions(a: string, b: string): number | null {
 
 export type Compatibility =
   | { ok: true }
-  | { ok: false; reason: 'app_outdated' | 'server_outdated'; message: string; /** Mindest-App-Version des Servers, falls sie der Grund ist */ minApp?: string }
+  | { ok: false; reason: 'app_outdated' | 'server_outdated'; message: string; /** Server's minimum app version, if that is the reason */ minApp?: string }
 
 /** Default detail of appOutdatedMessage (English source text; the desktop app translates it) */
 export const APP_UNSUPPORTED_DETAIL = 'this version is no longer supported by the server'
@@ -36,8 +36,8 @@ export const appOutdatedMessage = (product?: string, detail = APP_UNSUPPORTED_DE
 export const SERVER_OUTDATED_MESSAGE = 'The server is older than this app and does not speak its protocol – please update the server'
 
 /**
- * Passt dieser Server zur App? `client` ist standardmäßig der eigene Stand (PROTOCOL_MIN…PROTOCOL_VERSION).
- * Die Bereiche [protocolMin, protocol] beider Seiten müssen sich überschneiden; dazu die Mindest-App-Version des Servers.
+ * Does this server fit the app? `client` defaults to the own build (PROTOCOL_MIN…PROTOCOL_VERSION).
+ * The ranges [protocolMin, protocol] of both sides must overlap; plus the server's minimum app version.
  */
 export function checkCompatibility(
   info: Pick<ServerInfo, 'protocol' | 'protocolMin' | 'minApp'>,
@@ -47,9 +47,9 @@ export function checkCompatibility(
   const cMin = client.protocolMin ?? PROTOCOL_MIN
   const sMax = info.protocol
   const sMin = typeof info.protocolMin === 'number' && info.protocolMin <= sMax ? info.protocolMin : sMax
-  // Server verlangt ein neueres Protokoll, als die App kann → App zu alt
+  // Server requires a newer protocol than the app supports → app too old
   if (sMin > cMax) return { ok: false, reason: 'app_outdated', message: appOutdatedMessage(client.product) }
-  // Server kann nur älteres Protokoll, als die App noch spricht → Server zu alt
+  // Server only supports an older protocol than the app still speaks → server too old
   if (sMax < cMin) return { ok: false, reason: 'server_outdated', message: SERVER_OUTDATED_MESSAGE }
   if (info.minApp && client.appVersion) {
     const c = compareVersions(client.appVersion, info.minApp)

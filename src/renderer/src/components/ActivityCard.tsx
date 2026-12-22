@@ -5,7 +5,7 @@ import { AppControlCard } from './browser/AppControlCard'
 import { BrowserActivityCard } from './browser/BrowserActivityCard'
 import { SimulatorActivityCard } from './simulator/SimulatorActivityCard'
 
-/** Aktivitätskarte im Thread (z. B. Browser-Schritt mit Seite und Vorschaubild). */
+/** Activity card in the thread (e.g. a browser step with page and preview image). */
 export function ActivityCard({ message }: { message: Message }) {
   const kind = message.meta?.activity
   if (kind === 'browser') return <BrowserActivityCard meta={message.meta as unknown as BrowserActivityMeta} />

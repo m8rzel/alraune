@@ -1,18 +1,18 @@
-// Diktat-Helfer für Leitstand: nimmt das Mikrofon auf und erkennt Sprache mit der macOS-Spracherkennung
-// (SFSpeechRecognizer, wenn möglich auf dem Gerät, ohne Schlüssel und ohne Konto).
+// Dictation helper for Leitstand: records the microphone and recognizes speech with macOS speech recognition
+// (SFSpeechRecognizer, on the device if possible, without keys and without an account).
 //
-// Protokoll: eine JSON-Zeile pro Ereignis auf stdout (NDJSON)
-//   {"type":"ready"}                         Aufnahme läuft
-//   {"type":"partial","text":"…","task":0}   Zwischenstand der laufenden Erkennungsaufgabe
-//   {"type":"segment","text":"…","task":0}   Aufgabe abgeschlossen (z. B. nach Stille); es geht mit task+1 weiter
-//   {"type":"level","value":0.42}           Eingangspegel 0…1 (etwa 25 je Sekunde)
-//   {"type":"final","text":"…","task":n}     Endergebnis der letzten Aufgabe, danach Ende
-// Eine Aufnahme läuft durch, bis gestoppt wird: Endet eine Erkennungsaufgabe von selbst (Stille, Zeitgrenze, Fehler),
-// startet sofort eine neue am selben Tonstrom – Mikrofon und Pegel laufen ununterbrochen weiter. Den ganzen Text setzt
-// Alraune aus den Aufgaben zusammen (src/main/dictation/transcript.ts).
-//   {"type":"error","code":"…","message":"…"} Fehler, danach Ende
-// Beenden: SIGTERM, SIGINT, Zeile "stop" oder EOF auf stdin. Der Helfer schickt dann noch "final".
-// `--probe` gibt nur den Stand der Berechtigungen aus, ohne Dialog und ohne Aufnahme.
+// Protocol: one JSON line per event on stdout (NDJSON)
+//   {"type":"ready"}                         recording is running
+//   {"type":"partial","text":"…","task":0}   intermediate result of the current recognition task
+//   {"type":"segment","text":"…","task":0}   task finished (e.g. after silence); continues with task+1
+//   {"type":"level","value":0.42}           input level 0…1 (about 25 per second)
+//   {"type":"final","text":"…","task":n}     final result of the last task, then end
+// A recording runs until it is stopped: if a recognition task ends by itself (silence, time limit, error),
+// a new one starts immediately on the same audio stream – microphone and level keep running without interruption. Alraune
+// assembles the whole text from the tasks (src/main/dictation/transcript.ts).
+//   {"type":"error","code":"…","message":"…"} error, then end
+// Stopping: SIGTERM, SIGINT, line "stop" or EOF on stdin. The helper then still sends "final".
+// `--probe` only prints the state of the permissions, without a dialog and without recording.
 // `--locale <BCP-47>` sets the recognition language (Alraune passes the app language, e.g. en-US or de-DE);
 // without it the system language is used.
 import AVFoundation
@@ -80,7 +80,7 @@ if CommandLine.arguments.contains("--probe") {
   exit(0)
 }
 
-// ---- Berechtigungen (fragt selbst an; der Dialog gehört der App, die den Helfer gestartet hat) ----
+// ---- Permissions (requests them itself; the dialog belongs to the app that started the helper) ----
 
 func ensureMicrophone() {
   switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -123,7 +123,7 @@ ensureSpeech()
 guard let recognizer = makeRecognizer() else { fail("unavailable", "There is no speech recognition for this language.") }
 guard recognizer.isAvailable else { fail("unavailable", "Speech recognition is not available right now.") }
 
-// Nur lokal: Ohne Modell auf dem Gerät würde der Ton an Apple gehen – dann lieber abbrechen und erklären
+// Local only: without a model on the device the audio would go to Apple – then rather abort and explain
 guard recognizer.supportsOnDeviceRecognition else {
   fail("unavailable", "On-device recognition is not installed for this language. System Settings → Keyboard → Dictation: add the language, then try again.")
 }
@@ -136,7 +136,7 @@ func makeRequest() -> SFSpeechAudioBufferRecognitionRequest {
   return r
 }
 
-// Die laufende Anfrage; der Ton-Abgriff hängt jeden Puffer an die gerade aktuelle (Wechsel unter Sperre)
+// The current request; the audio tap appends every buffer to the one that is current right now (switching under a lock)
 let requestLock = NSLock()
 var request = makeRequest()
 func currentRequest() -> SFSpeechAudioBufferRecognitionRequest {
@@ -149,7 +149,7 @@ let engine = AVAudioEngine()
 let input = engine.inputNode
 let format = input.outputFormat(forBus: 0)
 if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "No microphone found.") }
-// Pegel: RMS des Puffers in dB, -55…-10 dB auf 0…1 abgebildet; höchstens alle 40 ms ein Wert
+// Level: RMS of the buffer in dB, -55…-10 dB mapped to 0…1; at most one value every 40 ms
 var lastLevelAt = DispatchTime.now().uptimeNanoseconds
 func level(of buffer: AVAudioPCMBuffer) -> Double? {
   guard let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
@@ -175,14 +175,14 @@ do {
   fail("audio_failed", "Recording could not be started: \(error.localizedDescription)")
 }
 
-// ---- Zustand: alles auf der Hauptwarteschlange ----
+// ---- State: everything on the main queue ----
 var lastText = ""
 var taskNo = 0
 var stopping = false
 var finished = false
 var task: SFSpeechRecognitionTask?
-// Gegen eine Schleife aus sofort scheiternden Aufgaben (z. B. Erkennung weg): nur Aufgaben zählen, die ohne Text
-// schneller als 1,5 s enden. Stille endet langsamer und zählt nie – Pausen beliebiger Länge beenden nichts.
+// Against a loop of immediately failing tasks (e.g. recognition gone): only tasks that end without text
+// faster than 1.5 s count. Silence ends more slowly and never counts – pauses of any length end nothing.
 var emptyRestarts = 0
 var taskStartedAt = DispatchTime.now().uptimeNanoseconds
 
@@ -203,11 +203,11 @@ func requestStop() {
   stopping = true
   stopAudio()
   currentRequest().endAudio()
-  // Kommt das Endergebnis nicht rechtzeitig, gilt der letzte Zwischenstand
+  // If the final result does not arrive in time, the last intermediate result applies
   DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish(lastText) }
 }
 
-/** Die laufende Aufgabe ist von selbst zu Ende: Stand festhalten und sofort mit einer neuen weitermachen. */
+/** The current task has ended by itself: keep its result and continue immediately with a new one. */
 func nextTask() {
   emit(["type": "segment", "text": lastText, "task": taskNo])
   let quick = DispatchTime.now().uptimeNanoseconds - taskStartedAt < 1_500_000_000
@@ -234,7 +234,7 @@ func startTask() {
   taskStartedAt = DispatchTime.now().uptimeNanoseconds
   task = recognizer.recognitionTask(with: currentRequest()) { result, error in
     DispatchQueue.main.async {
-      // Spätes Ergebnis einer abgelösten Aufgabe: zählt nicht mehr
+      // Late result of a replaced task: no longer counts
       if finished || mine != taskNo { return }
       if let result = result {
         lastText = result.bestTranscription.formattedString
@@ -245,12 +245,12 @@ func startTask() {
         emit(["type": "partial", "text": lastText, "task": mine])
       }
       if let error = error {
-        // Nach einem Stopp ist ein Abbruch-Fehler normal: dann zählt, was bisher erkannt wurde
+        // After a stop a cancellation error is normal: then what was recognized so far counts
         if stopping {
           finish(lastText)
           return
         }
-        // Stille („nichts erkannt“), Zeitgrenze o. ä.: weiter mit einer neuen Aufgabe, der Text bleibt
+        // Silence ("nothing recognized"), time limit or similar: continue with a new task, the text stays
         let ns = error as NSError
         if taskNo == 0 && lastText.isEmpty && emptyRestarts == 0 && ns.domain != "kAFAssistantErrorDomain" {
           stopAudio()
@@ -273,7 +273,7 @@ let sigInt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
 sigInt.setEventHandler { requestStop() }
 sigInt.resume()
 
-// stdin: Zeile "stop" oder EOF beendet die Aufnahme
+// stdin: line "stop" or EOF ends the recording
 Thread.detachNewThread {
   while let line = readLine(strippingNewline: true) {
     if line.trimmingCharacters(in: .whitespaces) == "stop" { break }

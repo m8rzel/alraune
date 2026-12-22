@@ -1,5 +1,5 @@
-// Start als ruhige Seite wie in der Claude-iOS-App: große Begrüßung, darunter das Eingabefeld an den Koordinator,
-// dann schlichte Listen „Braucht dich“ und „Läuft gerade“ über alle Macs.
+// Home as a calm page like in the Claude iOS app: large greeting, below it the input field to the coordinator,
+// then plain lists "Needs you" and "Running now" across all Macs.
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
@@ -86,7 +86,7 @@ export default function Home() {
   )
   const offline = conns.filter((x) => x.state === 'offline')
 
-  // Ohne Wahl geht die Nachricht als neuer Chat ohne Projekt an den ersten erreichbaren Mac, wie am Desktop
+  // Without a choice the message goes as a new chat without a project to the first reachable Mac, as on the desktop
   const onlineMacs = conns.filter((x) => x.state !== 'offline')
   const inboxKey = (macId: string) => `${macId}:inbox`
   const project: ProjectRef | undefined = refs.find((p) => `${p.macId}:${p.project.id}` === chosen)
@@ -110,7 +110,7 @@ export default function Home() {
     if (ok && started.id) router.push({ pathname: '/thread/[id]', params: { id: started.id, mac: inboxMac.mac.id } })
     return ok
   }
-  // Anhänge gehen an den Mac des Ziels; ohne Projekt mit projectId null
+  // Attachments go to the target's Mac; without a project with projectId null
   const projectConn = project ? conns.find((x) => x.mac.id === project.macId) : undefined
   const attachTarget = project
     ? projectConn && !project.project.lockedByDevice
@@ -177,8 +177,8 @@ export default function Home() {
           </Txt>
         </Pressable>
       ) : null}
-      {/* Kein Mac antwortet überhaupt: Schritte zeigen statt nur „nicht erreichbar“ (meist fehlt Tailscale auf dem iPhone).
-          Antwortet ein Mac mit Fehler (403, 503 …), bleibt die rote Zeile mit seiner Meldung. */}
+      {/* No Mac answers at all: show steps instead of just "unreachable" (usually Tailscale is missing on the iPhone).
+          If a Mac answers with an error (403, 503 …), the red line with its message stays. */}
       {!demo && conns.length > 0 && offline.length === conns.length && offline.every((o) => o.unreachable) ? (
         <ConnectGuide macNames={offline.map((o) => o.mac.name)} error={offline[0]?.error} />
       ) : !demo && offline.length ? (
@@ -201,13 +201,13 @@ export default function Home() {
   )
 }
 
-/** Titel für einen neuen Chat: erste Zeile, gekürzt. */
+/** Title for a new chat: first line, shortened. */
 function chatTitle(text: string): string {
   const line = text.trim().split('\n')[0] ?? ''
   return line.length > 60 ? `${line.slice(0, 57).trimEnd()} …` : line
 }
 
-/** Schlichte Liste ohne Kartenflächen: Punkt, Titel, darunter klein Projekt · Mac. */
+/** Plain list without card surfaces: dot, title, below it small project · Mac. */
 function PlainList({ title, items }: { title: string; items: Item[] }) {
   const { c } = useTheme()
   return (

@@ -23,7 +23,7 @@ const STATE_CHIP: Record<HarnessInfo['status'], { label: string; bg: string; fg:
   error: { label: 'Error', bg: 'var(--c-danger-bg2)', fg: 'var(--c-danger)' }
 }
 
-/** Eigene MCP-Server aus der Konfiguration der Harness (nur Name und Art; Fundort im Tooltip). */
+/** Custom MCP servers from the harness configuration (name and kind only; location in the tooltip). */
 function UserMcpLine({ mcp }: { mcp: HarnessUserMcp | undefined }) {
   if (!mcp || (!mcp.servers.length && !mcp.errors.length)) return null
   const title = mcp.servers.map((x) => `${x.name} (${x.transport}) – ${x.origin}${x.disabled ? ` – ${t('turned off')}` : ''}`).join('\n')
@@ -85,7 +85,7 @@ function ruleScope(r: RoutingRule, names: Map<string, string>): string {
   return r.projectId ? (names.get(r.projectId) ?? t('a project')) : t('all projects')
 }
 
-/** Einstellungen → Harnesses: installierte Harnesses mit Anmeldung, Verbinden und Login-Karten. Füllstände stehen unter „Nutzung“. */
+/** Settings → Harnesses: installed harnesses with sign-in, connect and login cards. Usage levels are under "Usage". */
 export function HarnessView() {
   const s = useStore()
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
@@ -134,7 +134,7 @@ export function HarnessView() {
   )
 }
 
-/** Einstellungen → Routing: welche Harness welche Art von Aufgabe bekommt (eigene und erkannte Regeln, Vorschläge). */
+/** Settings → Routing: which harness gets which kind of task (own and detected rules, suggestions). */
 export function RoutingView() {
   const s = useStore()
   const rules = useApi('routing.rules', [], (e) => e.type === 'routing.updated')

@@ -1,10 +1,10 @@
-// Aufräumen nach einem Inkognito-Chat: löscht die Sitzungsdateien, die die Harness-CLI selbst angelegt hat.
+// Cleanup after an incognito chat: deletes the session files the harness CLI created itself.
 //
-// Grundsatz: nur, was eindeutig zu diesem Chat gehört.
-// - Dateien und Ordner, deren Name genau eine gemerkte Sitzungs-ID ist (bzw. sie als festes Namensteil trägt).
-// - Ordner, die eine Harness nach dem Arbeitsordner benennt: Jeder Inkognito-Chat läuft in einem eigenen, frisch
-//   angelegten Ordner <tmp>/leitstand-incognito/ink_<id>. Ein so benannter Ablage-Ordner gehört also nur diesem Chat.
-// Nichts wird geraten: keine Platzhalter über fremde Ordner, keine Teiltreffer, keine gemeinsamen Datenbanken.
+// Principle: only what unambiguously belongs to this chat.
+// - Files and folders whose name is exactly a remembered session ID (or carries it as a fixed name part).
+// - Folders a harness names after the work folder: each incognito chat runs in its own, freshly
+//   created folder <tmp>/leitstand-incognito/ink_<id>. A storage folder named that way thus belongs only to this chat.
+// Nothing is guessed: no wildcards over foreign folders, no partial matches, no shared databases.
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, rmdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -12,13 +12,13 @@ import type { HarnessId } from '@shared/types'
 
 export const INCOGNITO_DIR_NAME = 'leitstand-incognito'
 const CHAT_DIR_RE = /^ink_[A-Za-z0-9]{6,40}$/
-/** Sitzungs-IDs der CLIs sind UUIDs oder ähnliche Kennungen – nie Pfadteile wie „..“ oder „/“. */
+/** Session IDs of the CLIs are UUIDs or similar identifiers – never path parts like ".." or "/". */
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{5,127}$/
 
 export interface IncognitoLeftover {
   chatId: string
   harness: HarnessId
-  /** Arbeitsordner des Chats (kanonischer Pfad, wie die CLI ihn sieht) */
+  /** Work folder of the chat (canonical path, as the CLI sees it) */
   cwd: string
   sessionIds: string[]
 }
@@ -28,19 +28,19 @@ export interface CleanupEnv {
   env?: Record<string, string | undefined>
 }
 
-/** Wurzel der Arbeitsordner von Inkognito-Chats. */
+/** Root of the work folders of incognito chats. */
 export function incognitoRoot(base = tmpdir()): string {
   return join(base, INCOGNITO_DIR_NAME)
 }
 
-/** Ist das ein Arbeitsordner eines Inkognito-Chats (…/leitstand-incognito/ink_<id>)? Nur solche werden je gelöscht. */
+/** Is this a work folder of an incognito chat (…/leitstand-incognito/ink_<id>)? Only such are ever deleted. */
 export function isIncognitoCwd(cwd: string): boolean {
   return !!cwd && cwd.startsWith('/') && CHAT_DIR_RE.test(basename(cwd)) && basename(dirname(cwd)) === INCOGNITO_DIR_NAME
 }
 
 export const isSafeSessionId = (id: string): boolean => SESSION_ID_RE.test(id)
 
-/** Ordnername, unter dem Claude Code die Sitzungen eines Arbeitsordners ablegt (~/.claude/projects/<name>). */
+/** Folder name under which Claude Code stores a work folder's sessions (~/.claude/projects/<name>). */
 export function claudeProjectDirName(cwd: string): string {
   return cwd.replace(/[^A-Za-z0-9]/g, '-')
 }
@@ -60,7 +60,7 @@ const isDir = (p: string): boolean => {
   }
 }
 
-/** Alle Pfade, die zu diesem Chat gehören (noch nicht gelöscht). Reihenfolge: erst Dateien, dann Ordner. */
+/** All paths that belong to this chat (not yet deleted). Order: files first, then folders. */
 export function incognitoLeftoverPaths(t: IncognitoLeftover, opts: CleanupEnv = {}): string[] {
   const home = opts.home ?? homedir()
   const env = opts.env ?? process.env
@@ -83,7 +83,7 @@ export function incognitoLeftoverPaths(t: IncognitoLeftover, opts: CleanupEnv = 
       add(join(base, 'debug', `${id}.txt`))
       for (const f of list(join(base, 'todos'))) if (f.startsWith(`${id}-`) && f.endsWith('.json')) add(join(base, 'todos', f))
     }
-    // Ablage-Ordner genau dieses Arbeitsordners (der Ordner ist einmalig, alles darin stammt aus dem Chat)
+    // Storage folder of exactly this work folder (the folder is unique, everything in it comes from the chat)
     if (cwdOk) add(join(projects, claudeProjectDirName(t.cwd)))
   }
 
@@ -106,18 +106,18 @@ export function incognitoLeftoverPaths(t: IncognitoLeftover, opts: CleanupEnv = 
     for (const area of ['tmp', 'history']) {
       for (const dir of list(join(base, area))) {
         const p = join(base, area, dir)
-        // Gemini benennt die Ablage nach dem Projekt und hält den Pfad in .project_root fest
+        // Gemini names the storage after the project and records the path in .project_root
         let root = ''
         try {
           root = readFileSync(join(p, '.project_root'), 'utf8').trim()
         } catch {
-          /* ältere Fassung oder kein Projekt-Ordner */
+          /* older version or no project folder */
         }
         if (cwdOk && root === t.cwd) {
           add(p)
           continue
         }
-        // Gespeicherte Chats auch einzeln: Name trägt den Anfang der ID, der Inhalt die ganze ID
+        // Saved chats individually too: the name carries the start of the ID, the content the whole ID
         if (area !== 'tmp') continue
         for (const f of list(join(p, 'chats'))) {
           if (!f.endsWith('.json')) continue
@@ -127,7 +127,7 @@ export function incognitoLeftoverPaths(t: IncognitoLeftover, opts: CleanupEnv = 
             const j = JSON.parse(readFileSync(join(p, 'chats', f), 'utf8')) as { sessionId?: unknown }
             if (j.sessionId === hit) add(join(p, 'chats', f))
           } catch {
-            /* unlesbar: nicht anfassen */
+            /* unreadable: don't touch */
           }
         }
       }
@@ -138,7 +138,7 @@ export function incognitoLeftoverPaths(t: IncognitoLeftover, opts: CleanupEnv = 
     const base = env.GROK_HOME || join(home, '.grok')
     const sessions = join(base, 'sessions')
     for (const dir of list(sessions)) for (const id of ids) add(join(sessions, dir, id))
-    // Grok legt je Arbeitsordner einen Ordner (URL-kodierter Pfad) mit Sitzungen und Eingabeverlauf an
+    // Grok creates a folder per work folder (URL-encoded path) with sessions and input history
     if (cwdOk) add(join(sessions, encodeURIComponent(t.cwd)))
   }
 
@@ -146,7 +146,7 @@ export function incognitoLeftoverPaths(t: IncognitoLeftover, opts: CleanupEnv = 
   return out
 }
 
-/** Löscht alles aus incognitoLeftoverPaths. failed: Pfade, die nicht weg sind (bleiben für den nächsten Versuch). */
+/** Deletes everything from incognitoLeftoverPaths. failed: paths that aren't gone (kept for the next attempt). */
 export function removeIncognitoLeftovers(t: IncognitoLeftover, opts: CleanupEnv = {}): { removed: string[]; failed: string[] } {
   const removed: string[] = []
   const failed: string[] = []
@@ -158,14 +158,14 @@ export function removeIncognitoLeftovers(t: IncognitoLeftover, opts: CleanupEnv 
       failed.push(p)
     }
   }
-  // Leer gewordene Ablage-Ordner von Claude Code (nur, wenn wirklich leer; nie rekursiv)
+  // Claude Code storage folders that became empty (only if really empty; never recursive)
   if (t.harness === 'claude-code') {
     for (const p of removed) {
       if (!p.endsWith('.jsonl')) continue
       try {
         rmdirSync(dirname(p))
       } catch {
-        /* nicht leer: gehört auch anderen Sitzungen */
+        /* not empty: also belongs to other sessions */
       }
     }
   }

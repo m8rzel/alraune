@@ -1,5 +1,5 @@
-// iOS zeigt nur ein Modal zur Zeit: Nach dem Schließen eines Sheets kurz warten, bevor das nächste Sheet, die Kamera
-// oder eine Dateiauswahl aufgeht – sonst bleibt der zweite Aufruf stumm hängen.
+// iOS shows only one modal at a time: after closing a sheet, wait briefly before the next sheet, the camera
+// or a file picker opens – otherwise the second call hangs silently.
 export const SHEET_CLOSE_MS = 450
 
 export function afterSheet(fn: () => void): void {

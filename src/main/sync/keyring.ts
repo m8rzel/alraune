@@ -1,5 +1,5 @@
-// Schlüssel-Bund für geteilte Bereiche (Phase 2–4): Bereichs-Schlüssel je Version, Inhalts-Schlüssel je Version,
-// Prüfung der Freigaben (MemberGrant) und Rotation. Reine Logik ohne Netz – die Engine und die Dienste rufen sie auf.
+// Keyring for shared spaces (phase 2–4): space keys per version, content keys per version,
+// verification of grants (MemberGrant) and rotation. Pure logic without network – the engine and the services call it.
 import {
   b64, fromUtf8, newKey, open, openForPerson, ROLE_RANK, seal, sealForPerson, signGrant, unb64, utf8, verifyGrant,
   type Identity, type MemberGrant, type SpaceRole, type SpaceRotation
@@ -7,9 +7,9 @@ import {
 import { t } from '@shared/i18n'
 
 /**
- * Inhalts-Schlüssel in der Hülle `<objekt>/key`. Ohne Vorgänger: die rohen 32 Byte (wie Phase 1). Nach einem
- * Schlüsselwechsel trägt der neue Schlüssel die früheren Versionen mit, damit Mitglieder (auch später aufgenommene)
- * die ältere Geschichte lesen können; wer entfernt wurde, kommt ohne neuen Bereichs-Schlüssel nicht an die Hülle.
+ * Content key in the envelope `<object>/key`. Without predecessor: the raw 32 bytes (like phase 1). After a
+ * key change the new key carries the earlier versions along, so that members (including ones added later)
+ * can read the older history; whoever was removed cannot get at the envelope without a new space key.
  */
 export interface ContentKeyBundle { key: Uint8Array; prev: Record<number, Uint8Array> }
 
@@ -44,24 +44,24 @@ export async function unwrapContentKey(spaceKey: Uint8Array, objectId: string, w
   return decodeContentKey(await open(spaceKey, wrapped, `${objectId}/key`))
 }
 
-/** Wer eine Freigabe ausstellen darf, um als „bekannt“ zu gelten */
+/** Who may issue a grant in order to count as "known" */
 export interface GrantTrust {
-  /** eigene Personen-Kennung */
+  /** own person identifier */
   self: string
-  /** am Gerät bestätigte Personen: Kennung → signPublic */
+  /** people confirmed on the device: identifier → signPublic */
   verified: Map<string, string>
   /**
-   * Auf diesem Gerät für den Bereich festgehaltene Aussteller (signPublic). null = noch keiner: die erste gültig
-   * signierte Freigabe wird angenommen und ihr Aussteller festgehalten (wie beim ersten SSH-Kontakt). Danach nimmt das
-   * Gerät neue Versionen nur noch von festgehaltenen oder bestätigten Ausstellern an – eine Serverliste zählt nie.
+   * Issuers pinned on this device for the space (signPublic). null = none yet: the first validly
+   * signed grant is accepted and its issuer pinned (like the first SSH contact). After that the
+   * device only accepts new versions from pinned or confirmed issuers – a server list never counts.
    */
   pinned: Set<string> | null
 }
 
 /**
- * Freigabe für dieses Konto prüfen und den Bereichs-Schlüssel öffnen. null = nicht annehmen.
- * Angenommen wird nur, wenn: Signatur gültig, für genau dieses Konto, Bereich und diese Version, sealedKey identisch
- * mit dem gelieferten, und der Aussteller ist man selbst, eine bestätigte Person oder für diesen Bereich festgehalten.
+ * Verify a grant for this account and open the space key. null = do not accept.
+ * Accepted only if: signature valid, for exactly this account, space and this version, sealedKey identical
+ * to the delivered one, and the issuer is oneself, a confirmed person or pinned for this space.
  */
 export async function acceptGrant(
   me: Identity, account: string, space: { id: string; keyVersion: number; sealedKey: string }, grant: MemberGrant | null, trust: GrantTrust
@@ -86,8 +86,8 @@ export async function acceptGrant(
 export interface RotationMember { account: string; role: SpaceRole; boxPublic: string }
 
 /**
- * Schlüsselwechsel vorbereiten: neuer Bereichs-Schlüssel (Version + 1), je verbleibendem Mitglied eine signierte
- * Freigabe, je Objekt ein neuer Inhalts-Schlüssel, der die bisherigen Versionen mitträgt.
+ * Prepare a key change: new space key (version + 1), one signed grant per remaining member,
+ * per object a new content key that carries the previous versions along.
  */
 export async function buildRotation(
   me: Identity, spaceId: string, currentVersion: number, members: RotationMember[], objects: { id: string; keys: Record<number, Uint8Array> }[]
@@ -109,6 +109,6 @@ export async function buildRotation(
   return { rotation: { keyVersion, members: grants, objects: objs }, spaceKey, contentKeys }
 }
 
-/** Schreibt die Rolle in den Abgleich? viewer/commenter lesen nur */
+/** Does the role write into the sync? viewer/commenter only read */
 export const canWrite = (role: SpaceRole | null | undefined): boolean => !!role && ROLE_RANK[role] >= ROLE_RANK.editor
 export const canManage = (role: SpaceRole | null | undefined): boolean => !!role && ROLE_RANK[role] >= ROLE_RANK.admin

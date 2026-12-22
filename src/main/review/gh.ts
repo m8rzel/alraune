@@ -1,6 +1,6 @@
-// Pull Request über die gh-CLI. Leitstand meldet nie selbst bei gh an: ist gh nicht angemeldet, gibt es nur einen
-// Hinweis mit dem Befehl. Gepusht wird ausschließlich der leitstand/*-Branch des Threads, nie force.
-// gh-Binärdatei per LEITSTAND_GH_BIN überschreibbar (Tests mit Attrappe).
+// Pull request via the gh CLI. Leitstand never signs in to gh itself: if gh is not signed in, there is only a
+// hint with the command. Only the thread's leitstand/* branch is pushed, never with force.
+// gh binary can be overridden via LEITSTAND_GH_BIN (tests with a dummy).
 import type { GhStatus, PrInput, PrResult } from '@shared/api/review'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
@@ -21,7 +21,7 @@ export function ghBinary(): string | null {
   return findBinary('gh')
 }
 
-/** GitHub-Adresse erkennen (https, ssh, git@). */
+/** Recognize a GitHub address (https, ssh, git@). */
 export function isGithubUrl(url: string): boolean {
   return /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com[:/]|git@github\.com:)[\w.-]+\/[\w.-]+?(?:\.git)?\/?$/i.test(url.trim())
 }
@@ -40,7 +40,7 @@ async function ghLoggedIn(bin: string, cwd: string): Promise<boolean> {
   return r.ok
 }
 
-/** GitHub-Remote des Repos (origin bevorzugt). */
+/** GitHub remote of the repo (origin preferred). */
 export async function githubRemote(repoTop: string): Promise<{ name: string; url: string } | null> {
   const names = (await git(repoTop, ['remote'])).out.split('\n').map((s) => s.trim()).filter(Boolean)
   names.sort((a, b) => (a === 'origin' ? -1 : b === 'origin' ? 1 : 0))
@@ -75,7 +75,7 @@ export async function prStatus(threadId: string): Promise<GhStatus> {
     title: thread?.title ?? '',
     body: ''
   }
-  // Entfernte Orte: der Branch liegt am Ziel, gh und Push liefen dort – bewusst nicht angeboten
+  // Remote locations: the branch lives at the target, gh and push would run there – deliberately not offered
   const project = thread ? getRepo().getProject(thread.projectId) : null
   if (project && (project.location ?? 'local') !== 'local')
     return {
@@ -90,14 +90,14 @@ export async function prStatus(threadId: string): Promise<GhStatus> {
     if (err instanceof ReviewUnavailable) return { ...base, reason: err.message }
     throw err
   }
-  // Artefakt-Links funktionieren nur in der App → nur der Titel
+  // Artifact links only work in the app → only the title
   const summary = stripArtifactLinks(lastThreadText(threadId, wd.project.id))
   base.body = `${summary.slice(0, 4000)}${summary ? '\n\n' : ''}---\nCreated with ${PRODUCT_NAME} (thread ${wd.thread.id}, branch ${wd.branch}).`
   const bin = ghBinary()
   base.ghInstalled = !!bin
   const remote = await githubRemote(wd.repoTop)
   base.remote = remote?.name ?? null
-  // Zugangsdaten in der URL (https://user:token@…) nie anzeigen
+  // Never show credentials in the URL (https://user:token@…)
   base.remoteUrl = remote ? remote.url.replace(/^(https?:\/\/)[^@/]+@/i, '$1') : null
   const cur = await git(wd.repoTop, ['symbolic-ref', '--short', '-q', 'HEAD'])
   base.defaultBase = cur.ok && !cur.out.trim().startsWith('leitstand/') ? cur.out.trim() : null
@@ -126,13 +126,13 @@ export async function createPr(threadId: string, input: PrInput): Promise<PrResu
   if (!title) throw new Error(t('Title missing'))
   if (!baseBranch || baseBranch.startsWith('-') || !SAFE_REF.test(baseBranch)) throw new Error(t('Invalid target branch'))
   const wd = await resolveThreadWorkdir(threadId)
-  // SSH: der Pfad gilt am Ziel – lokale git-Befehle träfen den gleichnamigen Ordner hier
+  // SSH: the path applies at the target – local git commands would hit the folder of the same name here
   if (wd.remote) throw new Error(t('Pull requests for SSH projects are not available yet.'))
   if (!wd.branch.startsWith('leitstand/') || !SAFE_REF.test(wd.branch)) throw new Error(t('The thread branch is not a leitstand/* branch'))
   if (baseBranch === wd.branch) throw new Error(t('The target branch is the thread branch itself'))
   await commitWorktreeChanges(wd)
-  // Nur den Thread-Branch pushen, ohne force
-  // pre-push-Hooks des Repos laufen bewusst (wie beim eigenen Push); Netz und Hooks dürfen länger dauern
+  // Only push the thread branch, without force
+  // The repo's pre-push hooks run deliberately (as with your own push); network and hooks may take longer
   const push = await git(wd.repoTop, ['push', st.remote, `refs/heads/${wd.branch}:refs/heads/${wd.branch}`], undefined, 300_000)
   if (!push.ok) throw new Error(t('Push of {branch} failed: {error}', { branch: wd.branch, error: push.err.split('\n').slice(-2).join(' ') }))
   const bin = ghBinary()!

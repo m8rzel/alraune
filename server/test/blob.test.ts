@@ -1,5 +1,5 @@
-// Blob-Speicher: SigV4 gegen die veröffentlichten Beispielwerte von AWS, S3-Umsetzung gegen einen kleinen
-// Fake-S3 (HTTP, im Test), Konfiguration. Optional gegen echtes S3/MinIO: BLOB_S3_TEST_ENDPOINT, …_BUCKET, …_KEY, …_SECRET.
+// Blob storage: SigV4 against AWS's published example values, S3 implementation against a small
+// fake S3 (HTTP, in the test), configuration. Optionally against real S3/MinIO: BLOB_S3_TEST_ENDPOINT, …_BUCKET, …_KEY, …_SECRET.
 import { createHash } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
@@ -14,8 +14,8 @@ const SECRET = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
 const EMPTY = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 const DATE = new Date('2013-05-24T00:00:00Z')
 
-describe('SigV4 (Beispiele aus der AWS-Dokumentation „Signature Calculations for the Authorization Header“)', () => {
-  it('GET Object mit Range', () => {
+describe('SigV4 (examples from the AWS documentation "Signature Calculations for the Authorization Header")', () => {
+  it('GET Object with Range', () => {
     const { authorization } = signV4({
       method: 'GET',
       url: new URL('https://examplebucket.s3.amazonaws.com/test.txt'),
@@ -31,7 +31,7 @@ describe('SigV4 (Beispiele aus der AWS-Dokumentation „Signature Calculations f
     )
   })
 
-  it('GET Bucket mit Abfrage (Sortierung der Parameter)', () => {
+  it('GET Bucket with query (sorting of parameters)', () => {
     const { authorization } = signV4({
       method: 'GET',
       url: new URL('https://examplebucket.s3.amazonaws.com/?prefix=J&max-keys=2'),
@@ -46,7 +46,7 @@ describe('SigV4 (Beispiele aus der AWS-Dokumentation „Signature Calculations f
   })
 })
 
-/** Fake-S3: prüft Pfad, Inhalts-Hash, Zeitstempel und Signatur jeder Anfrage; speichert im Speicher */
+/** Fake S3: checks path, content hash, timestamp and signature of every request; stores in memory */
 async function fakeS3(cfg: { bucket: string; region: string; accessKeyId: string; secretAccessKey: string }) {
   const objects = new Map<string, Buffer>()
   const seen: { method: string; path: string; host: string }[] = []
@@ -108,11 +108,11 @@ async function roundTrip(store: BlobStore): Promise<void> {
   expect([...(await store.get('blob_Abc-123'))!]).toEqual([1, 2, 3])
   await store.delete('blob_Abc-123')
   expect(await store.get('blob_Abc-123')).toBeNull()
-  await store.delete('blob_Abc-123') // zweimal löschen ist kein Fehler
+  await store.delete('blob_Abc-123') // deleting twice is not an error
   await expect(store.put('../ausbruch', data)).rejects.toThrow(/blob key/)
 }
 
-describe('S3-Blob-Speicher gegen Fake-S3', () => {
+describe('S3 blob storage against fake S3', () => {
   const base = { bucket: 'alraune-test', region: 'eu-central-1', accessKeyId: 'TESTKEY', secretAccessKey: 'testsecret/only+for+tests' }
   let s3: Awaited<ReturnType<typeof fakeS3>>
   let cfg: S3Config
@@ -122,19 +122,19 @@ describe('S3-Blob-Speicher gegen Fake-S3', () => {
   })
   afterAll(async () => s3.close())
 
-  it('legt ab, liest, überschreibt und löscht (Path-Style, Präfix)', async () => {
+  it('stores, reads, overwrites and deletes (path style, prefix)', async () => {
     await roundTrip(s3BlobStore(cfg))
     expect(s3.seen.every((r) => r.path.startsWith('/alraune-test/blobs/'))).toBe(true)
     expect(s3.objects.size).toBe(0)
   })
 
-  it('falsches Geheimnis → klare Meldung ohne Geheimnis', async () => {
+  it('wrong secret → clear message without the secret', async () => {
     const bad = s3BlobStore({ ...cfg, secretAccessKey: 'falsch' })
     await expect(bad.put('x1', new Uint8Array([1]))).rejects.toThrow('S3 PUT failed: HTTP 403 SignatureDoesNotMatch')
     await expect(bad.get('x1')).rejects.not.toThrow(/falsch/)
   })
 
-  it('Virtual-Host-Style setzt den Bucket in den Hostnamen', async () => {
+  it('virtual host style puts the bucket into the hostname', async () => {
     const calls: string[] = []
     const store = s3BlobStore(
       { ...cfg, endpoint: 'https://s3.eu-central-1.amazonaws.com', pathStyle: false, prefix: '' },
@@ -145,8 +145,8 @@ describe('S3-Blob-Speicher gegen Fake-S3', () => {
   })
 })
 
-describe('Ordner-Speicher', () => {
-  it('Rundlauf', async () => {
+describe('Folder storage', () => {
+  it('round trip', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'alraune-blob-'))
     try {
       await roundTrip(dirBlobStore(dir))
@@ -156,41 +156,41 @@ describe('Ordner-Speicher', () => {
   })
 })
 
-describe('Konfiguration BLOB_STORE', () => {
-  it('Standard ist der Ordner', () => {
+describe('Configuration BLOB_STORE', () => {
+  it('default is the folder', () => {
     expect(parseBlobConfig({})).toEqual({ kind: 'dir', dir: './data/blobs' })
   })
-  it('s3 mit eigenem Endpunkt: Path-Style als Standard', () => {
+  it('s3 with own endpoint: path style as default', () => {
     const c = parseBlobConfig({
       BLOB_STORE: 's3', BLOB_S3_ENDPOINT: 'https://minio.example.invalid:9000/', BLOB_S3_BUCKET: 'alraune', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b',
     })
     expect(c).toMatchObject({ kind: 's3', s3: { endpoint: 'https://minio.example.invalid:9000', pathStyle: true, region: 'us-east-1', prefix: '' } })
   })
   const s3env = (extra: Record<string, string>) => ({ BLOB_STORE: 's3', BLOB_S3_BUCKET: 'alraune', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b', ...extra })
-  it('Endpunkt nur https; http allein für localhost, 127.0.0.1 und [::1]', () => {
+  it('endpoint https only; http solely for localhost, 127.0.0.1 and [::1]', () => {
     for (const bad of ['http://minio:9000', 'http://s3.example.invalid', 'http://10.0.0.5:9000', 'http://localhost.example.invalid', 'ftp://s3.example.invalid'])
       expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: bad })), bad).toThrow(/https/)
     expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'https://user:pw@s3.example.invalid' }))).toThrow(/credentials/)
     for (const ok of ['http://localhost:9000', 'http://127.0.0.1:9000', 'http://[::1]:9000', 'https://s3.example.invalid'])
       expect(parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: ok })).kind, ok).toBe('s3')
   })
-  it('http im privaten Netz nur mit ausdrücklichem BLOB_S3_ALLOW_HTTP=true', () => {
+  it('http in a private network only with explicit BLOB_S3_ALLOW_HTTP=true', () => {
     expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'http://minio:9000', BLOB_S3_ALLOW_HTTP: 'false' }))).toThrow(/https/)
     expect(parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'http://minio:9000', BLOB_S3_ALLOW_HTTP: 'true' }))).toMatchObject({ s3: { endpoint: 'http://minio:9000' } })
     expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'ftp://minio:9000', BLOB_S3_ALLOW_HTTP: 'true' }))).toThrow(/https/)
   })
-  it('Präfix: ohne „..“, ohne führenden Schrägstrich, nur erlaubte Zeichen', () => {
+  it('prefix: without "..", without leading slash, only allowed characters', () => {
     for (const bad of ['../x', 'a/../b', 'a/..', '..', './a', 'a/./b', '/alraune', '//alraune', 'a//b', 'a b', 'a\\b', 'ä', 'a?b', 'a%2e%2e', 'x'.repeat(201)])
       expect(() => parseBlobConfig(s3env({ BLOB_S3_PREFIX: bad })), bad).toThrow(/BLOB_S3_PREFIX/)
     const c = parseBlobConfig(s3env({ BLOB_S3_PREFIX: 'alraune/blobs.v1_x-y/' }))
     expect(c).toMatchObject({ s3: { prefix: 'alraune/blobs.v1_x-y' } })
     expect(parseBlobConfig(s3env({ BLOB_S3_PREFIX: '' }))).toMatchObject({ s3: { prefix: '' } })
   })
-  it('s3 ohne Endpunkt: AWS der Region, virtuelle Hosts', () => {
+  it('s3 without endpoint: AWS of the region, virtual hosts', () => {
     const c = parseBlobConfig({ BLOB_STORE: 's3', BLOB_S3_REGION: 'eu-central-1', BLOB_S3_BUCKET: 'alraune', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b' })
     expect(c).toMatchObject({ s3: { endpoint: 'https://s3.eu-central-1.amazonaws.com', pathStyle: false } })
   })
-  it('fehlende Angaben und Unsinn werden abgelehnt', () => {
+  it('missing values and nonsense are rejected', () => {
     expect(() => parseBlobConfig({ BLOB_STORE: 's3' })).toThrow(/BLOB_S3_BUCKET/)
     expect(() => parseBlobConfig({ BLOB_STORE: 's3', BLOB_S3_BUCKET: 'alraune' })).toThrow(/BLOB_S3_ACCESS_KEY_ID/)
     expect(() => parseBlobConfig({ BLOB_STORE: 'ftp' })).toThrow(/dir or s3/)
@@ -198,10 +198,10 @@ describe('Konfiguration BLOB_STORE', () => {
   })
 })
 
-// Gegen echtes S3/MinIO nur auf ausdrücklichen Wunsch (Umgebungsvariablen), sonst übersprungen
+// Against real S3/MinIO only on explicit request (environment variables), otherwise skipped
 const real = process.env.BLOB_S3_TEST_ENDPOINT
-describe.skipIf(!real)('S3-Blob-Speicher gegen echten Dienst (BLOB_S3_TEST_*)', () => {
-  it('Rundlauf', async () => {
+describe.skipIf(!real)('S3 blob storage against a real service (BLOB_S3_TEST_*)', () => {
+  it('round trip', async () => {
     const c = parseBlobConfig({
       BLOB_STORE: 's3',
       BLOB_S3_ENDPOINT: real,

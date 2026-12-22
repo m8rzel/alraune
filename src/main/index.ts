@@ -48,10 +48,10 @@ import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmR
 import { closeAllPtys } from './threads/pty'
 import { closeAllBridgeSessions } from './hub/connector-bridge'
 
-// Sichtbar heißt die App PRODUCT_NAME (Bundle-Name, zuvor „Konrad“ und „Leitstand“). Der App-Name bleibt „leitstand“:
-// gleicher Schlüsselbund-Eintrag („leitstand Safe Storage“) wie vor der Umbenennung, sonst wären verschlüsselte Werte
-// nicht mehr lesbar. Der Datenordner heißt seit 0.2 DATA_FOLDER_NAME; beim ersten Start wird der alte kopiert
-// (user-data-migration.ts). Muss vor allem anderen passieren (DB, Server, Brücke, Sitzungen/Partitionen, Einzel-Instanz-Sperre).
+// Visibly the app is called PRODUCT_NAME (bundle name, previously "Konrad" and "Leitstand"). The app name stays "leitstand":
+// the same keychain entry ("leitstand Safe Storage") as before the rename, otherwise encrypted values would
+// no longer be readable. Since 0.2 the data folder is called DATA_FOLDER_NAME; on first start the old one is copied
+// (user-data-migration.ts). Must happen before everything else (DB, server, bridge, sessions/partitions, single-instance lock).
 let dataMigration: MigrationResult | null = null
 if (app.isPackaged) {
   app.setName(INTERNAL_NAME)
@@ -61,12 +61,12 @@ if (app.isPackaged) {
     app.setPath('userData', dataMigration.userData)
   } else app.setPath('userData', join(app.getPath('appData'), INTERNAL_NAME))
 } else if (!process.env.LEITSTAND_DATA_DIR && existsSync(join(app.getPath('appData'), DATA_FOLDER_NAME, MIGRATION_MARKER))) {
-  // Entwicklung: zieht nicht selbst um (die gepackte App könnte gerade laufen), nimmt aber den umgezogenen Ordner
+  // Development: does not migrate by itself (the packaged app might be running right now), but takes the migrated folder
   app.setPath('userData', join(app.getPath('appData'), DATA_FOLDER_NAME))
 }
-// Zweite Instanz für Tests/Gerätewechsel: LEITSTAND_DATA_DIR=/pfad npm run dev
+// Second instance for tests/device switch: LEITSTAND_DATA_DIR=/path npm run dev
 const dataDir = process.env.LEITSTAND_DATA_DIR || join(app.getPath('userData'), 'data')
-// Prüfhilfe für den Umbenennungs-Test: zeigt, welchen Namen und Datenordner die App nimmt, und endet sofort (öffnet nichts)
+// Check helper for the rename test: shows which name and data folder the app uses, and exits immediately (opens nothing)
 if (process.env.LEITSTAND_PRINT_PATHS === '1') {
   process.stdout.write(JSON.stringify({ name: app.getName(), userData: app.getPath('userData'), dataDir, packaged: app.isPackaged }) + '\n')
   app.exit(0)
@@ -77,11 +77,11 @@ registerArtifactScheme()
 adoptLoginShellPath()
 
 /**
- * Aus dem Finder gestartet erbt die App nur einen kargen PATH; die CLIs (claude, codex, gemini, opencode, grok)
- * liegen aber oft in Ordnern, die erst die Login-Shell setzt. Deshalb deren PATH einmal übernehmen, ebenso den Ort des Android SDK.
+ * Launched from Finder, the app only inherits a sparse PATH; but the CLIs (claude, codex, gemini, opencode, grok)
+ * often live in folders that only the login shell sets. Hence adopt its PATH once, as well as the location of the Android SDK.
  */
 function adoptLoginShellPath(): void {
-  // Linux: aus dem Startmenü gestartet fehlt ebenso, was erst .zshrc/.bashrc setzt; Windows hat keinen Login-Shell-PATH
+  // Linux: launched from the start menu, what only .zshrc/.bashrc sets is missing too; Windows has no login shell PATH
   if (process.platform === 'win32' || !app.isPackaged) return
   try {
     const shellBin = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
@@ -93,11 +93,11 @@ function adoptLoginShellPath(): void {
 }
 
 /**
- * alraune://link/… (Lese-Links aus der Web-Ansicht): Adresse prüfen, Fenster nach vorn, „Mit mir geteilt“ füllt sie vor.
- * Registriert wird das Schema ausschließlich im Paket (electron-builder `protocols`); hier nie setAsDefaultProtocolClient –
- * sonst lenkte eine Entwicklungs- oder Test-Instanz die Links der installierten App auf sich um.
- * macOS liefert die Adresse per open-url (auch beim Kaltstart, vor whenReady); Windows/Linux als Befehlszeile, bei
- * laufender App an die erste Instanz (second-instance) – die Sperre dafür nur im Paket und nie in einer Test-Instanz.
+ * alraune://link/… (read links from the web view): check the address, bring the window to the front, "Shared with me" pre-fills it.
+ * The scheme is registered exclusively in the package (electron-builder `protocols`); never setAsDefaultProtocolClient here –
+ * otherwise a development or test instance would redirect the installed app's links to itself.
+ * macOS delivers the address via open-url (also on cold start, before whenReady); Windows/Linux as a command line, with
+ * the app running to the first instance (second-instance) – the lock for that only in the package and never in a test instance.
  */
 function installAppLinkHandlers(): void {
   const front = (): void => {
@@ -109,7 +109,7 @@ function installAppLinkHandlers(): void {
     win.focus()
   }
   const deliver = (raw: unknown): void => {
-    // alraune://open (Popup der Chrome-Erweiterung): nur nach vorn holen, beim Kaltstart öffnet sich das Fenster ohnehin
+    // alraune://open (popup of the Chrome extension): only bring to the front, on cold start the window opens anyway
     if (isOpenAppLink(raw)) return front()
     receiveAppLink(raw, () => {
       emitUi({ type: 'link.incoming' })
@@ -137,10 +137,10 @@ function deviceName(): string {
   return process.env.LEITSTAND_DEVICE_NAME || hostname().replace(/\.local$/, '')
 }
 
-/** Test-Instanz (LEITSTAND_TEST=1): klar beschriftet, im Hintergrund, ohne Fokus zu stehlen. */
+/** Test instance (LEITSTAND_TEST=1): clearly labeled, in the background, without stealing focus. */
 const IS_TEST_INSTANCE = process.env.LEITSTAND_TEST === '1'
 
-/** Hauptfenster (mit Oberfläche); ⌘W fragt nur dort die Oberfläche, andere Fenster schließen direkt. */
+/** Main window (with UI); ⌘W only asks the UI there, other windows close directly. */
 const mainWindows = new Set<BrowserWindow>()
 installAppLinkHandlers()
 
@@ -152,8 +152,8 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     title: IS_TEST_INSTANCE ? `${PRODUCT_NAME} Test` : PRODUCT_NAME,
-    // macOS: Ampel mittig in der 48 px hohen Titelleiste; rechts daneben Umschalter, Zurück/Vor, Projekt (TitleBar.tsx).
-    // Windows/Linux: normaler Fensterrahmen mit den Knöpfen des Systems, Menüleiste erst mit Alt.
+    // macOS: traffic lights centered in the 48 px high title bar; to the right of them toggle, back/forward, project (TitleBar.tsx).
+    // Windows/Linux: normal window frame with the system's buttons, menu bar only with Alt.
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
       : { autoHideMenuBar: true }),
@@ -163,12 +163,12 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       sandbox: false,
       nodeIntegration: false,
-      // Chromiums PDF-Betrachter für die Anhang-Vorschau (iframe auf leitstand-attachment://)
+      // Chromium's PDF viewer for the attachment preview (iframe on leitstand-attachment://)
       plugins: true
     }
   })
   if (IS_TEST_INSTANCE) {
-    // Titel aus index.html nicht übernehmen; Fenster ohne Aktivierung zeigen
+    // Do not adopt the title from index.html; show the window without activation
     win.on('page-title-updated', (e) => e.preventDefault())
     win.once('ready-to-show', () => win.showInactive())
   } else win.once('ready-to-show', () => win.show())
@@ -176,7 +176,7 @@ function createWindow(): BrowserWindow {
     if (/^https?:/.test(url)) void openExternal(url)
     return { action: 'deny' }
   })
-  // Live-Artefakte: eine Seite mit Manifest darf ihren Rahmen nicht nach außen oder auf ein anderes Artefakt lenken
+  // Live artifacts: a page with a manifest must not redirect its frame outward or to another artifact
   win.webContents.on('will-frame-navigate', (e) => {
     if (e.isMainFrame) return
     const from = e.frame?.url
@@ -189,7 +189,7 @@ function createWindow(): BrowserWindow {
     if (!win.isDestroyed()) win.webContents.send(UI_EVENT_CHANNEL, e)
   })
   mainWindows.add(win)
-  // Nur an dieses Fenster: Vollbild (Titelleiste rückt ohne Ampel nach links), Wischgeste und Maustasten Zurück/Vor
+  // Only for this window: full screen (title bar moves left without traffic lights), swipe gesture and mouse buttons back/forward
   const toWin = (e: UiEvent) => !win.isDestroyed() && win.webContents.send(UI_EVENT_CHANNEL, e)
   win.on('enter-full-screen', () => toWin({ type: 'window.fullscreen', on: true }))
   win.on('leave-full-screen', () => toWin({ type: 'window.fullscreen', on: false }))
@@ -200,9 +200,9 @@ function createWindow(): BrowserWindow {
     off()
     offWin()
     mainWindows.delete(win)
-    // Letztes Fenster zu (macOS: App läuft weiter): Inkognito-Chats sind damit verlassen
+    // Last window closed (macOS: app keeps running): incognito chats are thereby left
     if (![...mainWindows].some((w) => !w.isDestroyed())) void endAllIncognito()
-    // Windows/Linux: ein verstecktes Hilfsfenster hielte sonst window-all-closed und damit das Beenden auf
+    // Windows/Linux: otherwise a hidden helper window would hold up window-all-closed and thus quitting
     if (process.platform !== 'darwin' && !appWindows().length) closeHelpers()
   })
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -212,8 +212,8 @@ function createWindow(): BrowserWindow {
 
 app.whenReady().then(async () => {
   setSyncAppVersion(app.getVersion())
-  // Ungepackt (Entwicklung) zeigt das Dock sonst das Electron-Symbol. Fehlt das Bild (z. B. nur out/ kopiert),
-  // darf das den Start nie aufhalten – ein Fehler hier bräche sonst den ganzen whenReady-Block ab.
+  // Unpackaged (development), the dock would otherwise show the Electron icon. If the image is missing (e.g. only out/ copied),
+  // that must never hold up the start – an error here would otherwise abort the whole whenReady block.
   const devIcon = join(__dirname, '../../build/icon.png')
   if (!app.isPackaged && !IS_TEST_INSTANCE && process.platform === 'darwin' && existsSync(devIcon)) {
     try {
@@ -222,7 +222,7 @@ app.whenReady().then(async () => {
       console.warn('[app] Dock-Symbol:', (err as Error).message)
     }
   }
-  // Test-Instanz: kein Dock-Symbol, holt die App nicht in den Vordergrund
+  // Test instance: no dock icon, does not bring the app to the foreground
   if (IS_TEST_INSTANCE && process.platform === 'darwin') app.setActivationPolicy('accessory')
   nativeTheme.themeSource = 'light'
   initContext({ dataDir, deviceName: deviceName() })
@@ -259,19 +259,19 @@ app.whenReady().then(async () => {
   registerProjectToolsIpc()
   registerDictationIpc()
   registerSyncIpc()
-  // Linux: nur das AppImage spielt Updates selbst ein; die .deb (ohne APPIMAGE) aktualisiert man mit der neuen .deb
+  // Linux: only the AppImage installs updates itself; the .deb (without APPIMAGE) is updated with the new .deb
   const selfUpdating = process.platform !== 'linux' || !!process.env.APPIMAGE
   initUpdater({ enabled: !IS_TEST_INSTANCE && selfUpdating }).catch((err) => console.error('[update]', err))
-  // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
+  // Modules with background services hook in via startServices (see services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()
   installAppMenu((w) => mainWindows.has(w), () => {
-    // „Über …“ auch ohne offenes Fenster: erst ein Hauptfenster zeigen (oder anlegen), dann den Dialog öffnen
+    // "About …" even without an open window: first show (or create) a main window, then open the dialog
     const open = [...mainWindows].find((w) => !w.isDestroyed())
     const win = open ?? createWindow()
     if (open) open.show()
     if (open && !win.webContents.isLoading()) return Promise.resolve()
-    // Warten, bis die Oberfläche lauscht; bei Ladefehler oder geschlossenem Fenster nicht ewig hängen bleiben
+    // Wait until the UI is listening; do not hang forever on a load error or closed window
     return new Promise<void>((resolve) => {
       win.webContents.once('did-finish-load', () => setTimeout(resolve, 300))
       win.webContents.once('did-fail-load', () => resolve())
@@ -285,30 +285,30 @@ app.whenReady().then(async () => {
   })
 })
 
-/** Beim Beenden Terminals schließen und laufende Threads sauber anhalten (sie lassen sich mit --resume fortsetzen). */
+/** On quit, close terminals and stop running threads cleanly (they can be continued with --resume). */
 function installQuitHook(): void {
   let quitting = false
   app.on('before-quit', (e) => {
     closeAllPtys()
     stopScheduler()
-    // Von Leitstand gestartete stdio-Connectors (und SSE-Verbindungen) beenden
+    // End stdio connectors (and SSE connections) started by Leitstand
     closeAllBridgeSessions()
-    // Auch ohne warme Prozesse: ein vorbereiteter Worktree eines nie gesendeten Chats wird noch weggeräumt
+    // Even without warm processes: a prepared worktree of a never-sent chat is still cleaned up
     if (quitting || (runningCount() === 0 && warmRunCount() === 0 && !hasPendingNewChat() && incognitoCount() === 0)) return
     quitting = true
     e.preventDefault()
-    // Inkognito-Chats verlassen: Lauf beenden, Sitzungsdateien der Harness und Arbeitsordner löschen
+    // Leave incognito chats: end the run, delete the harness's session files and working folders
     const incognito = endAllIncognito()
-    // Vorgewärmte Harness-Prozesse beenden (samt Temp-Konfiguration), auch wenn gerade nichts läuft
+    // End pre-warmed harness processes (including temp configuration), even if nothing is running right now
     const warm = discardWarmRuns()
     if (runningCount() === 0) return void Promise.all([warm, incognito]).finally(() => app.quit())
-    // Für den Hinweis nach dem Neustart: welche Threads liefen gerade
+    // For the hint after the restart: which threads were running
     rememberRunningAtQuit()
     void Promise.all([warm, incognito, stopAllThreads()]).finally(() => app.quit())
   })
 }
 
 app.on('window-all-closed', () => {
-  // macOS: App bleibt aktiv, laufende Threads arbeiten weiter.
+  // macOS: the app stays active, running threads keep working.
   if (process.platform !== 'darwin') app.quit()
 })

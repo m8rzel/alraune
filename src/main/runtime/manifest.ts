@@ -1,5 +1,5 @@
-// Manifest einer Live-Artefakt-Version (alraune.json im Versionsordner): strenge Prüfung, Prüfsumme, Fundort.
-// Rein bis auf manifestForVersion (liest die Datei). Was hier nicht durchkommt, landet nie auf der Platte.
+// Manifest of a live artifact version (alraune.json in the version folder): strict validation, checksum, location.
+// Pure except for manifestForVersion (reads the file). What doesn't pass here never lands on disk.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -11,7 +11,7 @@ const MAX_SERVERS = 10
 const MAX_TOOLS = 50
 const SERVER_RE = /^[a-z0-9_-]{1,40}$/
 const TOOL_RE = /^[A-Za-z0-9_.:-]{1,64}$/
-// Ausnahme mit „*.“ nur mit mindestens zwei Labels dahinter (*.example.com, nicht *.com)
+// Exception with "*." only with at least two labels after it (*.example.com, not *.com)
 const MATCH_RE = /^(\*\.[a-z0-9-]+(\.[a-z0-9-]+)+|[a-z0-9-]+(\.[a-z0-9-]+)*)$/
 
 export class ManifestError extends Error {}
@@ -39,7 +39,7 @@ function toolList(v: unknown, where: string, min: number): string[] {
   return list as string[]
 }
 
-/** Prüft ein Manifest (Objekt) und liefert es normalisiert zurück; wirft ManifestError mit verständlicher Meldung. */
+/** Validates a manifest (object) and returns it normalized; throws ManifestError with an understandable message. */
 export function validateManifest(raw: unknown): RuntimeManifest {
   if (!isPlain(raw)) fail('Manifest must be an object')
   const m = raw as Record<string, unknown>
@@ -135,7 +135,7 @@ function storeCap(v: unknown): { rules?: Record<string, StoreRule> } {
   if (entries.length > 50) fail('capabilities.store.rules: at most 50 rules')
   const rules: Record<string, StoreRule> = {}
   for (const [k, r] of entries) {
-    // Schlüssel: Sammlungspfad, Dokument-IDs als * (z. B. "raeume/*/nachrichten"), oder "*" für alle übrigen
+    // Key: collection path, document IDs as * (e.g. "rooms/*/messages"), or "*" for all others
     if (!RULE_KEY_RE.test(k) || (k !== '*' && k.split('/').some((s, i) => (i % 2 === 1) !== (s === '*'))))
       fail(`Rule "${k.slice(0, 60)}": collection path with * in the ID positions, e.g. "rooms/*/messages"`)
     if (!isPlain(r)) fail(`Rule "${k}": {read, write} expected`)
@@ -184,21 +184,21 @@ export function parseManifestText(text: string): RuntimeManifest {
   return validateManifest(raw)
 }
 
-/** Prüfsumme über das normalisierte Manifest: jede Änderung an Fähigkeiten verlangt eine neue Zustimmung. */
+/** Checksum over the normalized manifest: every change to capabilities requires new consent. */
 export function manifestChecksum(m: RuntimeManifest): string {
   return createHash('sha256').update(JSON.stringify(m)).digest('hex').slice(0, 32)
 }
 
 /**
- * Manifest-Datei zu einer Hauptdatei: nur in einem eigenen Versionsordner (…/v<n>/), sonst null. Ältere Ablagen ohne
- * eigenen Ordner teilen sich den Ordner mit anderen Versionen und können kein Manifest haben.
+ * Manifest file for a main file: only in a dedicated version folder (…/v<n>/), otherwise null. Older storage without
+ * its own folder shares the folder with other versions and can't have a manifest.
  */
 export function manifestPathFor(mainFile: string): string | null {
   const dir = dirname(mainFile)
   return /^v\d+$/.test(basename(dir)) ? join(dir, RUNTIME_MANIFEST_FILE) : null
 }
 
-/** Gelesenes, geprüftes Manifest einer Hauptdatei oder null (keins oder ungültig – dann gibt es keine Fähigkeiten). */
+/** Read, validated manifest of a main file, or null (none or invalid – then there are no capabilities). */
 export function readManifestFor(mainFile: string): RuntimeManifest | null {
   const p = manifestPathFor(mainFile)
   if (!p || !existsSync(p)) return null

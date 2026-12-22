@@ -1,13 +1,13 @@
 node_modules
 out
 dist
-# gebaute native Helfer (npm run build:native)
+# built native helpers (npm run build:native)
 /build/native/
 .leitstand-data
 *.log
 .DS_Store
 .claude/
-# lokale Datenbanken und Token-/Konfigurationsdateien
+# local databases and token/config files
 *.db
 *.db-wal
 *.db-shm
@@ -15,9 +15,9 @@ dist
 .env
 .env.*
 mcp.json
-# zeigt echte Tailnet-Gerätenamen und -IPs
+# shows real Tailnet device names and IPs
 docs/screenshots/10-geraetewechsel.png
 .handoff-test/
-# Sicherung der Historie vor der Bereinigung für GitHub (nie pushen)
+# backup of the history before the cleanup for GitHub (never push)
 .sicherung/
 server/data/

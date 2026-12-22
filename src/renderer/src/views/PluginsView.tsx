@@ -1,5 +1,5 @@
-// Plugins (Format von Claude Code) und Marktplätze: installieren, aus Claude Code übernehmen, je Harness und Thread schalten.
-// Claude Code lädt Plugins vollständig; Codex, Gemini, OpenCode und Grok bekommen die Skills daraus.
+// Plugins (Claude Code format) and marketplaces: install, import from Claude Code, toggle per harness and thread.
+// Claude Code loads plugins fully; Codex, Gemini, OpenCode and Grok get the skills from them.
 import { useMemo, useState } from 'react'
 import { ChevronDown, Download, Plus, Puzzle, RefreshCw, Search, Store, TriangleAlert, X } from 'lucide-react'
 import { pluginCommandKinds, pluginRunsCommands, type MarketplaceChanges, type MarketplaceCheck, type MarketplaceEntry, type MarketplaceView, type PluginView as Plugin } from '@shared/api/hub'
@@ -142,7 +142,7 @@ function Discover({
             onClick={async () => {
               setBusy(OFFICIAL_MARKETPLACE)
               const r = await act('hub.marketplaces.add', OFFICIAL_MARKETPLACE)
-              // Bei Erfolg bleibt der Knopf gesperrt, bis die neu geladene Liste diese Ansicht ersetzt
+              // On success the button stays disabled until the reloaded list replaces this view
               if (!r) return setBusy(null)
               toast.success(t('“{name}” added · {plugins}', { name: r.name, plugins: tn(r.plugins, '{count} plugin', '{count} plugins') }))
               onMarketAdded()
@@ -153,7 +153,7 @@ function Discover({
         </span>
       </Empty>
     )
-  /** Einträge mit Befehl: den Befehl zeigen und ausdrücklich bestätigen lassen; gibt den bestätigten Befehl zurück. */
+  /** Entries with a command: show the command and ask for explicit confirmation; returns the confirmed command. */
   const confirmCommand = async (e: MarketplaceEntry | undefined, verb: 'update' | 'install'): Promise<string | undefined | null> => {
     if (!e?.command) return undefined
     const ok = await confirmDialog(
@@ -168,7 +168,7 @@ function Discover({
   }
   const updatePlugin = async (name: string) => {
     const p = installedPlugins.find((x) => x.id === `${name}@${market}`)
-    // eingeschaltet und startet Befehle (oder Liste noch nicht geladen): neuen Code nur nach Rückfrage
+    // enabled and runs commands (or list not loaded yet): new code only after confirmation
     if ((!p || (runsCommands(p) && p.enabled)) && !(await confirmDialog(t(UPDATE_WARNING), { title: t('Update “{name}”', { name }), confirmLabel: t('Update') }))) return
     const cmd = await confirmCommand(cat.data?.find((x) => x.name === name), 'update')
     if (cmd === null) return
@@ -258,7 +258,7 @@ function Discover({
 
 const changeCount = (c: MarketplaceChanges) => c.added.length + c.removed.length + c.changed.length
 
-/** Ergebnis der letzten Prüfung: was eine Übernahme am Katalog ändern würde. */
+/** Result of the last check: what an import would change in the catalog. */
 function CheckResult({ check }: { check: MarketplaceCheck }) {
   const [open, setOpen] = useState(false)
   const at = new Date(check.at).toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' })

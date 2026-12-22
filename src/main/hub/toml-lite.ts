@@ -1,10 +1,10 @@
-// Kleiner TOML-Leser für die Teilmenge, die ~/.codex/config.toml nutzt: [tabellen."mit punkt"], [[arrays von tabellen]],
-// key = "basic" | 'literal' | """mehrzeilig""" | '''mehrzeilig''' | Zahl | true/false | [Arrays, auch mehrzeilig] | { inline = "tabellen" }.
-// Datum/Zeit werden als Text gelesen. Bei Unbekanntem: Fehler mit Zeilennummer (der Import meldet die Datei dann als nicht lesbar).
+// Small TOML reader for the subset that ~/.codex/config.toml uses: [tables."with dot"], [[arrays of tables]],
+// key = "basic" | 'literal' | """multi-line""" | '''multi-line''' | number | true/false | [arrays, also multi-line] | { inline = "tables" }.
+// Date/time are read as text. On anything unknown: error with line number (the import then reports the file as unreadable).
 
 type Tbl = Record<string, unknown>
 
-/** Syntaxfehler in einer Konfigurationsdatei: nur Position, nie Inhalt (die Datei kann Geheimnisse enthalten). */
+/** Syntax error in a configuration file: only the position, never the content (the file may contain secrets). */
 export class ConfigSyntaxError extends Error {
   constructor(
     readonly line: number,
@@ -25,7 +25,7 @@ export function parseTomlLite(src: string): Tbl {
   let cur: Tbl = root
   let i = 0
   const n = src.length
-  // Meldungstext bewusst verworfen: nur Zeile/Spalte nach außen
+  // Message text deliberately discarded: only line/column go outside
   const err = (_m: string) => {
     const p = positionOf(src, i)
     return new ConfigSyntaxError(p.line, p.column)
@@ -54,7 +54,7 @@ export function parseTomlLite(src: string): Tbl {
     return m[0]
   }
   const basicStr = (): string => {
-    // i zeigt hinter das öffnende "
+    // i points past the opening "
     let out = ''
     while (i < n && src[i] !== '"') {
       if (src[i] === '\n') throw err('Line break in string')
@@ -168,7 +168,7 @@ export function parseTomlLite(src: string): Tbl {
     const m = /^[^\s,\]}#]+/.exec(src.slice(i, i + 100))
     if (!m) throw err('Value expected')
     const w = m[0]
-    if (!/^(true|false|[+-]?\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?|0x[0-9a-fA-F_]+|\d{4}-\d{2}-\d{2}.*)$/.test(w)) throw err('Unknown value') // Position = Wertanfang
+    if (!/^(true|false|[+-]?\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?|0x[0-9a-fA-F_]+|\d{4}-\d{2}-\d{2}.*)$/.test(w)) throw err('Unknown value') // position = start of the value
     i += w.length
     if (w === 'true') return true
     if (w === 'false') return false
@@ -231,9 +231,9 @@ export function parseTomlLite(src: string): Tbl {
   return root
 }
 
-/** JSON mit Kommentaren (//, /* *\/) und abschließenden Kommas (OpenCode-.jsonc). */
+/** JSON with comments (//, /* *\/) and trailing commas (OpenCode .jsonc). */
 export function parseJsonc(src: string): unknown {
-  // Kommentare und Endkommas durch Leerzeichen ersetzen, Länge und Zeilen bleiben gleich → Fehlerposition stimmt
+  // Replace comments and trailing commas with spaces, length and lines stay the same → the error position is correct
   let out = ''
   let i = 0
   const blank = (s: string) => s.replace(/[^\n]/g, ' ')
@@ -257,7 +257,7 @@ export function parseJsonc(src: string): unknown {
   return parseJson(out.replace(/,(\s*[}\]])/g, ' $1'))
 }
 
-/** JSON.parse, aber Fehler nur als ConfigSyntaxError mit Zeile/Spalte (V8 zitiert sonst Dateiausschnitte). */
+/** JSON.parse, but errors only as ConfigSyntaxError with line/column (V8 otherwise quotes file excerpts). */
 export function parseJson(src: string): unknown {
   try {
     return JSON.parse(src)
@@ -267,7 +267,7 @@ export function parseJson(src: string): unknown {
   }
 }
 
-/** Kleiner strikter JSON-Prüfer: liefert die Stelle des ersten Fehlers. */
+/** Small strict JSON checker: returns the position of the first error. */
 function jsonErrorOffset(s: string): number {
   let i = 0
   const fail = (): never => {

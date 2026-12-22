@@ -1,4 +1,4 @@
-// Thread in ein anderes Projekt verschieben: Zielprojekte mit Begründung, warum (nicht), und was mit Worktree/Branch passiert.
+// Move a thread into another project: target projects with the reason why (not), and what happens to the worktree/branch.
 import { useState } from 'react'
 import { t } from '@shared/i18n'
 import { FolderInput } from 'lucide-react'

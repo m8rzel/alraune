@@ -1,5 +1,5 @@
-// Eigene Migrationen für Phase 3: Arbeitsorte Docker und SSH.
-// Nur anhängen, nie einen Eintrag ändern; name ist eindeutig und dauerhaft.
+// Own migrations for phase 3: Docker and SSH locations.
+// Only append, never change an entry; name is unique and permanent.
 import type { FeatureMigration } from './types'
 
 export const migrations: FeatureMigration[] = [

@@ -1,5 +1,5 @@
-// Vorschaubild je Artefakt-Art (Library.dc.html) bzw. die Miniatur vom Mac, und die große Vorschaukarte für Chat
-// und Bibliothek.
+// Preview image per artifact kind (Library.dc.html) or the thumbnail from the Mac, and the large preview card for chat
+// and library.
 import { Image, Pressable, View } from 'react-native'
 import { File, FileText, Image as ImageIcon, Link } from 'lucide-react-native'
 import type { Artifact } from '@/api/contract'
@@ -13,7 +13,7 @@ export const KIND_LABEL: Record<Artifact['kind'], string> = { html: 'Artifact', 
 
 export const kindLabel = (kind: Artifact['kind']) => t(KIND_LABEL[kind])
 
-/** Mit `uri` (data-URL der Miniatur) das echte Bild, sonst das Symbol je Art. */
+/** With `uri` (data URL of the thumbnail) the real image, otherwise the icon per kind. */
 export function ArtifactThumb({ kind, height = 96, uri }: { kind: Artifact['kind']; height?: number; uri?: string | null }) {
   const { c } = useTheme()
   const box = { height, borderRadius: 14, backgroundColor: c.raised2, overflow: 'hidden' as const, padding: 14 }
@@ -49,8 +49,8 @@ export function ArtifactThumb({ kind, height = 96, uri }: { kind: Artifact['kind
 }
 
 /**
- * Große Vorschaukarte wie in der Claude-iOS-App: Vorschaufläche oben, darunter Titel fett und Typ grau.
- * Mit macId und artifactId lädt sie die Miniatur vom Mac (zwischengespeichert). Ohne onPress nur Anzeige.
+ * Large preview card like in the Claude iOS app: preview area at the top, below it the title in bold and the type in grey.
+ * With macId and artifactId it loads the thumbnail from the Mac (cached). Without onPress display only.
  */
 export function ArtifactCard({
   title,

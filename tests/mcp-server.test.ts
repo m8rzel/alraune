@@ -45,8 +45,8 @@ async function connect(scope: { projectId: string; threadId?: string } = { proje
 }
 const textOf = (r: unknown) => ((r as { content: Array<{ text: string }> }).content[0]?.text ?? '')
 
-describe('Leitstand-MCP-Server', () => {
-  it('lauscht nur auf 127.0.0.1 und verlangt das Token', async () => {
+describe('Leitstand MCP server', () => {
+  it('listens only on 127.0.0.1 and requires the token', async () => {
     expect(srv.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
     const ep = getMcpEndpoint({ projectId, threadId })
     expect(ep.url).toContain(`thread=${threadId}`)
@@ -54,13 +54,13 @@ describe('Leitstand-MCP-Server', () => {
     const res = await fetch(ep.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     expect(res.status).toBe(401)
     await expect(connect(undefined, 'falsch')).rejects.toThrow()
-    // Token eines Bezugs gilt nicht für einen anderen (Thread kann sich nicht als Projekt/anderer Thread ausgeben)
+    // A context's token does not apply to another (a thread cannot pose as a project/another thread)
     const projectOnly = getMcpEndpoint({ projectId })
     await expect(connect({ projectId, threadId }, projectOnly.token)).rejects.toThrow()
     expect(projectOnly.token).not.toBe(ep.token)
   })
 
-  it('listet alle Werkzeuge', async () => {
+  it('lists all tools', async () => {
     const c = await connect()
     const names = (await c.listTools()).tools.map((t) => t.name).sort()
     // The simulator tools exist only on macOS
@@ -68,7 +68,7 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('Kernwerkzeuge lädt Claude Code sofort (alwaysLoad), der Rest bleibt hinter der Werkzeugsuche', async () => {
+  it('core tools are loaded immediately by Claude Code (alwaysLoad), the rest stays behind tool search', async () => {
     const c = await connect()
     const tools = (await c.listTools()).tools
     const upfront = tools.filter((t) => t._meta?.['anthropic/alwaysLoad'] === true).map((t) => t.name)
@@ -78,7 +78,7 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('checklist_set speichert, meldet und setzt den aktuellen Schritt', async () => {
+  it('checklist_set stores, reports and sets the current step', async () => {
     const c = await connect()
     ui.length = 0
     const r = await c.callTool({
@@ -102,7 +102,7 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('memory_write versioniert mit author thread:<id>, memory_read liest', async () => {
+  it('memory_write versions with author thread:<id>, memory_read reads', async () => {
     const c = await connect()
     await c.callTool({ name: 'memory_write', arguments: { slug: 'memory', content: '# Memory\n\nLogin nutzt JWT.' } })
     const r = await c.callTool({ name: 'memory_write', arguments: { slug: 'Entscheidungen', content: '# Entscheidungen\n- SQLite', title: 'Entscheidungen' } })
@@ -119,13 +119,13 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('decision_request wartet auf die Antwort (parallel beantwortet)', async () => {
+  it('decision_request waits for the answer (answered in parallel)', async () => {
     const c = await connect()
     const call = c.callTool({
       name: 'decision_request',
       arguments: { question: 'Welche Datenbank?', options: ['SQLite', 'Postgres'], recommendation: 'SQLite' }
     })
-    // warten, bis die Entscheidung angelegt ist
+    // wait until the decision is created
     let dec: Decision[] = []
     for (let i = 0; i < 100; i++) {
       dec = getRepo().listThreadDecisions(threadId).filter((d) => d.status === 'open')
@@ -145,8 +145,8 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('permission_request antwortet im Format von --permission-prompt-tool und merkt sich „Immer“ in den Projekt-Rechten', async () => {
-    // Stufe „Nachfragen“: in der Standardstufe „Frei im Arbeitsordner“ liefe „make deploy“ ohne Karte
+  it('permission_request answers in the format of --permission-prompt-tool and remembers "Always" in the project permissions', async () => {
+    // Level "Ask first": in the default level "Unrestricted in the working folder" "make deploy" would run without a card
     setProjectLevel(projectId, 'ask')
     const c = await connect()
     const ask = () => c.callTool({ name: 'permission_request', arguments: { tool_name: 'Bash', input: { command: 'make deploy' }, tool_use_id: 'tu_1' } })
@@ -158,19 +158,19 @@ describe('Leitstand-MCP-Server', () => {
       }
       throw new Error('keine Rechte-Anfrage')
     }
-    // Ablehnen
+    // Deny
     let p = ask()
     let d = await waitOpen()
     expect(d.options.map((o) => o.label)).toEqual(['Erlauben', '„make deploy“ in diesem Projekt immer erlauben', '„make deploy“ überall immer erlauben', 'Ablehnen'])
     expect(d.question).toContain('make deploy')
     answerDecision(d.id, d.options[3].id)
     expect(JSON.parse(textOf(await p))).toEqual({ behavior: 'deny', message: 'Denied by the user.' })
-    // Immer erlauben
+    // Always allow
     p = ask()
     d = await waitOpen()
     answerDecision(d.id, d.options[1].id)
     expect(JSON.parse(textOf(await p))).toEqual({ behavior: 'allow', updatedInput: { command: 'make deploy' } })
-    // jetzt ohne Rückfrage
+    // now without asking
     const before = getRepo().listThreadDecisions(threadId).length
     expect(JSON.parse(textOf(await ask()))).toEqual({ behavior: 'allow', updatedInput: { command: 'make deploy' } })
     expect(getRepo().listThreadDecisions(threadId).length).toBe(before)
@@ -178,7 +178,7 @@ describe('Leitstand-MCP-Server', () => {
     setProjectLevel(projectId, null)
   })
 
-  it('message_coordinator schreibt in den Projekt-Chat und informiert den Koordinator', async () => {
+  it('message_coordinator writes into the project chat and informs the coordinator', async () => {
     const c = await connect()
     await c.callTool({ name: 'message_coordinator', arguments: { text: 'Fix ist drin, Tests grün.' } })
     const m = getRepo().listMessages(projectId, null).find((x) => x.content === 'Fix ist drin, Tests grün.')!
@@ -187,7 +187,7 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('artifact_publish legt Datei, Eintrag und Kachel an', async () => {
+  it('artifact_publish creates file, entry and tile', async () => {
     const c = await connect()
     const r = await c.callTool({ name: 'artifact_publish', arguments: { title: 'Bericht', html: '<!DOCTYPE html><h1>Hallo</h1>' } })
     expect(r.isError).toBeFalsy()
@@ -200,7 +200,7 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('design_create bettet lokales CSS aus dem Arbeitsordner ein und warnt bei fehlenden Dateien', async () => {
+  it('design_create embeds local CSS from the working folder and warns about missing files', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'design-css-'))
     writeFileSync(join(dir, 'dyno.css'), '.hero{font-size:72px}')
     const pid = getRepo().createProject({ name: 'Design', path: dir }).id
@@ -221,7 +221,7 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('Artefakt-Karte im Thread und im Projekt-Chat, eine je Artefakt und Antwort, Verweis in der Antwort', async () => {
+  it('artifact card in the thread and in the project chat, one per artifact and answer, reference in the answer', async () => {
     const c = await connect()
     const r = await c.callTool({ name: 'artifact_publish', arguments: { title: 'Karte', markdown: '# Eins', new_artifact: true } })
     const art = getRepo().listArtifacts(projectId).find((a) => a.title === 'Karte')!
@@ -234,7 +234,7 @@ describe('Leitstand-MCP-Server', () => {
     const inChat = getRepo().listMessages(projectId, null).filter((m) => m.kind === 'artifact' && m.meta.artifactId === art.id)
     expect(inChat).toHaveLength(1)
     expect(inChat[0].meta).toMatchObject({ threadId, changes: 3 })
-    // neue Nutzer-Nachricht im Thread → neue Antwort → neue Karte im Thread und im Projekt-Chat
+    // new user message in the thread → new answer → new card in the thread and in the project chat
     await new Promise((r) => setTimeout(r, 5))
     getRepo().addMessage({ projectId, threadId, role: 'user', kind: 'text', content: 'Nochmal', meta: {} })
     await c.callTool({ name: 'artifact_update', arguments: { artifact_id: art.id, markdown: '# Vier' } })
@@ -243,24 +243,24 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('Reaktionen: Nutzer schaltet um, Harness reagiert per Werkzeug, 👍/👎 geht einmal als Hinweis mit', async () => {
+  it('reactions: user toggles, harness reacts via tool, 👍/👎 goes along once as a notice', async () => {
     const repo = getRepo()
     const ask = repo.addMessage({ projectId, threadId, role: 'user', kind: 'text', content: 'Bitte prüfen', meta: {} })
     const answer = repo.addMessage({ projectId, threadId, role: 'thread', kind: 'text', content: 'Erledigt: Login geht wieder.', meta: {} })
-    // Harness reagiert ohne message_id → auf die letzte Nutzernachricht; doppelt bleibt einmal
+    // Harness reacts without message_id → on the last user message; double stays once
     const c = await connect()
     await c.callTool({ name: 'message_react', arguments: { emoji: '👀' } })
     await c.callTool({ name: 'message_react', arguments: { emoji: '👀' } })
     expect(repo.getMessage(ask.id)!.meta.reactions).toEqual([{ emoji: '👀', by: 'agent', name: 'Claude Code' }])
     expect((await c.callTool({ name: 'message_react', arguments: { emoji: 'gut' } })).isError).toBe(true)
     await c.close()
-    // Nutzer: an, aus, an
+    // User: on, off, on
     toggleUserReaction(answer.id, '👎')
     toggleUserReaction(answer.id, '👎')
     expect(repo.getMessage(answer.id)!.meta.reactions).toBeUndefined()
     toggleUserReaction(answer.id, '👎')
     toggleUserReaction(answer.id, '🎉')
-    // Hinweis beim nächsten Zug genau einmal, nur für 👍/👎
+    // Notice on the next turn exactly once, only for 👍/👎
     const prompt = withReactionHints(projectId, threadId, 'Weiter')
     expect(prompt).toMatch(/<notes>[\s\S]*with 👎 \(not good\)[\s\S]*<\/notes>\n\nWeiter$/)
     expect(prompt).not.toContain('🎉')
@@ -268,7 +268,7 @@ describe('Leitstand-MCP-Server', () => {
     expect(() => toggleUserReaction(answer.id, '<b>')).toThrow()
   })
 
-  it('ohne Thread-Bezug: Thread-Werkzeuge melden einen Fehler, Memory geht', async () => {
+  it('without thread context: thread tools report an error, memory works', async () => {
     const c = await connect({ projectId })
     const r = await c.callTool({ name: 'checklist_set', arguments: { items: [{ text: 'a', state: 'todo' }] } })
     expect(r.isError).toBe(true)
@@ -276,7 +276,7 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('unbekannter Thread → 400', async () => {
+  it('unknown thread → 400', async () => {
     const ep = getMcpEndpoint({ projectId, threadId: 'thr_gibtsnicht' })
     const res = await fetch(ep.url, {
       method: 'POST',

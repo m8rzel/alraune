@@ -1,6 +1,6 @@
-// Seitenauszug für Threads: Skripte, die in einer isolierten Welt der Seite laufen, und die Aufbereitung als Text.
-// Ohne Electron, testbar. Die Skripte sind Strings und werden per executeJavaScriptInIsolatedWorld ausgeführt:
-// Sie sehen dasselbe DOM wie die Seite, aber die Seite sieht weder ihre Variablen noch die Ref-Tabelle.
+// Page extract for threads: scripts that run in an isolated world of the page, and the rendering as text.
+// Without Electron, testable. The scripts are strings and are run via executeJavaScriptInIsolatedWorld:
+// they see the same DOM as the page, but the page sees neither their variables nor the ref table.
 
 export interface SnapshotElement {
   ref: string
@@ -13,7 +13,7 @@ export interface SnapshotElement {
   value?: string
   checked?: boolean
   disabled?: boolean
-  /** Passwort- oder Zahlungsfeld: hier wird nie getippt. */
+  /** Password or payment field: never typed into. */
   sensitive?: boolean
 }
 
@@ -22,11 +22,11 @@ export interface RawSnapshot {
   title: string
   text: string
   elements: SnapshotElement[]
-  /** Mehr Elemente auf der Seite, als geliefert wurden. */
+  /** More elements on the page than were returned. */
   moreElements: number
 }
 
-/** Ergebnis von "inspect" für ein Element (vor Klick/Tippen, um Rechte-Karten zu entscheiden). */
+/** Result of "inspect" for an element (before click/typing, to decide on permission cards). */
 export interface ElementInfo {
   found: boolean
   tag?: string
@@ -34,18 +34,18 @@ export interface ElementInfo {
   role?: string
   name?: string
   disabled?: boolean
-  /** Passwort- oder Zahlungsfeld. */
+  /** Password or payment field. */
   sensitive?: boolean
-  /** Klick sendet ein Formular ab. */
+  /** Click submits a form. */
   submits?: boolean
-  /** Element liegt in einem Formular mit Passwortfeld (Anmeldung). */
+  /** Element is in a form with a password field (sign-in). */
   inLoginForm?: boolean
   editable?: boolean
   isSelect?: boolean
   href?: string
-  /** Nach focus/type: liegt der Fokus (noch) auf dem Ziel? */
+  /** After focus/type: is the focus (still) on the target? */
   focused?: boolean
-  /** Nach type: Text per execCommand im selben Skript eingefügt. */
+  /** After type: text inserted via execCommand in the same script. */
   inserted?: boolean
   error?: string
 }
@@ -54,7 +54,7 @@ export const ISOLATED_WORLD_ID = 1999
 export const MAX_ELEMENTS = 250
 export const MAX_TEXT = 12000
 
-// Gemeinsamer Kopf der Skripte: Zustand in der isolierten Welt, Hilfsfunktionen.
+// Common header of the scripts: state in the isolated world, helper functions.
 const PRELUDE = String.raw`
   const S = window.__leitstand || (window.__leitstand = { next: 1, byRef: new Map(), byEl: new WeakMap() });
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
@@ -138,7 +138,7 @@ const PRELUDE = String.raw`
 const SELECTOR =
   'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=""],[contenteditable=true],[onclick]'
 
-/** Skript: lesbarer Text + klickbare Elemente mit refs. */
+/** Script: readable text + clickable elements with refs. */
 export function buildSnapshotScript(maxElements = MAX_ELEMENTS, maxText = MAX_TEXT): string {
   return `(() => {${PRELUDE}
   const all = Array.from(document.querySelectorAll(${JSON.stringify(SELECTOR)}));
@@ -169,9 +169,9 @@ export function buildSnapshotScript(maxElements = MAX_ELEMENTS, maxText = MAX_TE
 export type ElementOp = 'inspect' | 'click' | 'focus' | 'type' | 'select'
 
 /**
- * Skript für ein Element: inspect (Infos), click, focus (fokussieren + Inhalt markieren), select (Option wählen),
- * type (fokussieren, prüfen dass der Fokus auf dem Ziel liegt und kein Passwort-/Zahlungsfeld ist, dann im selben
- * Skript per execCommand einfügen – kein Zeitfenster, in dem die Seite den Fokus umlenken kann).
+ * Script for one element: inspect (info), click, focus (focus + select content), select (choose option),
+ * type (focus, check that the focus is on the target and it is not a password/payment field, then insert via
+ * execCommand in the same script – no time window in which the page can redirect the focus).
  */
 export function buildElementScript(ref: string, op: ElementOp, arg?: string): string {
   return `(() => {${PRELUDE}
@@ -222,7 +222,7 @@ export function buildElementScript(ref: string, op: ElementOp, arg?: string): st
 
 const clipText = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-/** Eine Zeile je Element, z. B. `[e3] button „Anmelden“ (deaktiviert)`. */
+/** One line per element, e.g. `[e3] button "Sign in" (disabled)`. */
 export function formatElement(e: SnapshotElement): string {
   const parts = [`[${e.ref}]`, e.role === 'clickable' ? `${e.tag} (clickable)` : e.role]
   if (e.type && e.role === 'textbox' && e.type !== 'text') parts.push(`(${e.type})`)
@@ -237,7 +237,7 @@ export function formatElement(e: SnapshotElement): string {
   return parts.join(' ')
 }
 
-/** Lesbarer Seitenauszug für den Thread. */
+/** Readable page extract for the thread. */
 export function formatSnapshot(raw: RawSnapshot, opts: { maxText?: number } = {}): string {
   const maxText = opts.maxText ?? MAX_TEXT
   const text = clipText((raw.text ?? '').trim(), maxText)
@@ -248,7 +248,7 @@ export function formatSnapshot(raw: RawSnapshot, opts: { maxText?: number } = {}
   return lines.join('\n')
 }
 
-/** Prüft die Rückgabe aus der Seite, damit eine feindliche Seite keine kaputten Strukturen unterschieben kann. */
+/** Validates the return value from the page, so a hostile page can't slip in broken structures. */
 export function sanitizeRawSnapshot(v: unknown): RawSnapshot {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   const str = (x: unknown, n: number) => clipText(typeof x === 'string' ? x : '', n)

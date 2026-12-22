@@ -33,13 +33,13 @@ function Shortcuts() {
       const hit = matchShortcut(e)
       if (!hit || e.defaultPrevented) return
       const def = SHORTCUTS.find((x) => x.id === hit.id)
-      // Terminal behält seine Tasten (Esc, ⌘K = Löschen, ⌘N …)
+      // The terminal keeps its keys (Esc, ⌘K = clear, ⌘N …)
       if (inTerminal(e.target) && !def?.inTerminal) return
-      // Während der Einrichtung nur Suche und Hilfe, sonst wirkt alles unsichtbar darunter
+      // During setup only search and help, otherwise everything would act invisibly underneath
       if (document.querySelector('[data-testid="onboarding"]') && hit.id !== 'search' && hit.id !== 'help' && hit.id !== 'escape') return
       switch (hit.id) {
         case 'escape': {
-          // Dialoge und Popover schließen sich selbst; sonst Thread bzw. Kontext schließen
+          // Dialogs and popovers close themselves; otherwise close the thread or context
           if (s.dialog || s.settings || document.querySelector('[data-popover-layer]') || document.querySelector('[data-testid="onboarding"]')) return
           if (s.threadId) s.closeThread()
           else if (s.view === 'project' && s.rightTab === 'context') s.setRightTab('threads')
@@ -75,7 +75,7 @@ function Shortcuts() {
           }
           return
         case 'settings':
-          // Öffnet den Einstellungsdialog (ein offener bleibt im aktuellen Bereich); kommt auch als Menü-Befehl
+          // Opens the settings dialog (an open one stays in its current section); also arrives as a menu command
           e.preventDefault()
           s.openSettings()
           return
@@ -98,12 +98,12 @@ function Shortcuts() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [s])
-  // „Über Alraune“ aus dem App-Menü
+  // "About Alraune" from the app menu
   useEffect(() => onUiEvent((e) => e.type === 'app.about' && s.setDialog({ kind: 'about' })), [s])
-  // „Einstellungen…“ (⌘,) aus dem App-Menü
+  // "Settings…" (⌘,) from the app menu
   useEffect(() => onUiEvent((e) => e.type === 'app.settings' && s.openSettings()), [s])
-  // alraune://link/… (Web-Ansicht „In Alraune öffnen“): Adresse abholen, „Mit mir geteilt“ zeigen und vorausfüllen –
-  // auch beim Kaltstart, wenn das Ereignis vor dem Laden kam. Übernommen wird erst mit „Übernehmen“.
+  // alraune://link/… (web view "Open in Alraune"): fetch the address, show "Shared with me" and pre-fill –
+  // also on a cold start, when the event came before loading. It is only imported with "Import".
   useEffect(() => {
     const take = (): void =>
       void invoke('share.takeIncomingLink')
@@ -116,9 +116,9 @@ function Shortcuts() {
     take()
     return onUiEvent((e) => e.type === 'link.incoming' && take())
   }, [s])
-  // Wischgeste und Maustasten Zurück/Vor
+  // Swipe gesture and mouse buttons back/forward
   useEffect(() => onUiEvent((e) => e.type === 'nav.step' && (e.dir < 0 ? s.goBack() : s.goForward())), [s])
-  // ⌘W kommt als Menü-Befehl (greift auch im iframe): Dialog schließen, sonst aktiven Inhalts-Tab, sonst das Fenster
+  // ⌘W arrives as a menu command (also works in the iframe): close the dialog, otherwise the active content tab, otherwise the window
   useEffect(
     () =>
       onUiEvent((e) => {
@@ -127,7 +127,7 @@ function Shortcuts() {
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
           return
         }
-        if (document.querySelector('[data-artifact-page]')) return // die Artefakt-Seite führt selbst zurück
+        if (document.querySelector('[data-artifact-page]')) return // the artifact page handles going back itself
         if (s.view === 'project' && s.projectId) {
           const st = getContent(s.projectId)
           const id = contentVisible(st) ? (st.active ?? st.tabs[0]?.id) : null
@@ -177,15 +177,15 @@ function Shell() {
   const s = useStore()
   const peek = usePeek()
   const [sidebarWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
-  // Linke Kante des Inhalts: daran beginnt der Ortstitel; Kopfzeilen halten bis zum Ende von Pfeilen bzw. Ortstitel frei (HeaderLead)
+  // Left edge of the content: the place title starts there; headers keep clear up to the end of the arrows or place title (HeaderLead)
   useEffect(() => {
     document.documentElement.style.setProperty('--main-left', `${s.sidebarCollapsed ? 0 : sidebarWidth}px`)
   }, [s.sidebarCollapsed, sidebarWidth])
-  // Überlagerung: erst einhängen, dann im nächsten Bild aufgleiten; nach dem Wegfahren aushängen
+  // Overlay: mount first, then slide in on the next frame; unmount after sliding away
   const [mounted, setMounted] = useState(false)
   const [shown, setShown] = useState(false)
   const peeking = s.sidebarCollapsed && peek.open
-  // Umschalten (Klick, ⌘\) beendet ein laufendes Aufgleiten
+  // Toggling (click, ⌘\) ends a running slide-in
   const { request: peekRequest } = peek
   useEffect(() => peekRequest(false, true), [s.sidebarCollapsed]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -198,7 +198,7 @@ function Shell() {
     const t = window.setTimeout(() => setMounted(false), 200)
     return () => window.clearTimeout(t)
   }, [peeking])
-  // Esc schließt die Überlagerung
+  // Esc closes the overlay
   useEffect(() => {
     if (!peeking) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('[data-popover-layer]') && peek.request(false, true)
@@ -219,12 +219,12 @@ function Shell() {
         {s.view === 'docs' && <DocsView />}
         {s.view === 'schedule' && <ScheduleView />}
       </ErrorBoundary>
-      {/* Fest positionierte Leisten NACH den Ansichten: Chromium sammelt die Ziehbereiche (app-region) in DOM-Reihenfolge,
-          spätere gewinnen. Stünden sie davor, verschluckte der Ziehbereich der Kopfzeile darunter Hover und Klick am
-          Umschalter (nur mit echter Maus – synthetische Testereignisse gehen am Fenstersystem vorbei). Bewusst in Kauf
-          genommen: Tab erreicht Ortstitel und Titelleiste erst nach der Ansicht, den Ortstitel vor dem Umschalter (gegen die
-          Leserichtung); vom Umschalter führt Tab weiter in die Seitenleiste. */}
-      {/* Ortstitel unter der aufgleitenden Seitenleiste (Stapel und Ziehbereiche), Umschalter und Pfeile ganz oben */}
+      {/* Fixed-position bars AFTER the views: Chromium collects the drag regions (app-region) in DOM order,
+          later ones win. If they came before, the drag region of the header underneath would swallow hover and click on the
+          toggle (only with a real mouse – synthetic test events bypass the window system). Deliberately accepted:
+          Tab reaches the place title and title bar only after the view, the place title before the toggle (against the
+          reading direction); from the toggle Tab continues into the sidebar. */}
+      {/* Place title under the sliding-in sidebar (stacking and drag regions), toggle and arrows on top */}
       <ErrorBoundary label={t('The location title')}>
         <PlaceBar />
       </ErrorBoundary>
@@ -244,7 +244,7 @@ function Shell() {
       <ErrorBoundary label={t('The title bar')}>
         <TitleBar onPeek={(o, now) => peek.request(o, now)} />
       </ErrorBoundary>
-      {/* Einstellungen vor den übrigen Dialogen: Geräte, Suche oder Hilfe öffnen darüber */}
+      {/* Settings before the other dialogs: devices, search or help open on top of it */}
       <ErrorBoundary label={t('The settings')}>
         <SettingsDialog />
       </ErrorBoundary>

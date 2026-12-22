@@ -1,6 +1,6 @@
-// Import von Claude-Artefakten (Stufe 4): Claudes Fähigkeits-Erklärung (capabilities von declare_capabilities bzw.
-// read_declaration) → Alraune-Manifest. Was sich nicht abbilden lässt, wird vorsichtig abgebildet oder weggelassen –
-// immer mit Warnung, nie still. Die Seite spricht danach über window.claude.use (page-script.ts: db, room, sample).
+// Import of Claude artifacts (stage 4): Claude's capability declaration (capabilities from declare_capabilities or
+// read_declaration) → Alraune manifest. What can't be mapped is mapped cautiously or left out –
+// always with a warning, never silently. The page then talks via window.claude.use (page-script.ts: db, room, sample).
 import type { RoomLevel, RuntimeManifest, RuntimeMcpServer, StoreLevel, StoreRule } from '@shared/api/runtime'
 import { PRODUCT_NAME } from '@shared/brand'
 import { validateManifest } from './manifest'
@@ -10,17 +10,17 @@ export interface ClaudeImport {
   warnings: string[]
 }
 
-/** Lesende/ändernde Werkzeuge eines Connectors, soweit bekannt (Name → readOnly) */
+/** Read-only/modifying tools of a connector, as far as known (name → readOnly) */
 export type ToolKinds = (server: string) => Record<string, boolean> | null
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const LEVEL: Record<string, StoreLevel> = { view: 'view', interact: 'interact', admin: 'admin', owner: 'owner', self: 'owner' }
 const UNSUPPORTED = ['artifact', 'self', 'assets', 'comments', 'desktop', 'dictation', 'files', 'tts', 'ui']
 
-/** Claudes Regelpfad → Sammlungsschlüssel mit * an den ID-Stellen; null = nicht abbildbar */
+/** Claude's rule path → collection key with * at the ID positions; null = not mappable */
 function ruleKey(path: string): string | null {
   const segs = path.split('/').map((s) => (/^\{[^}]*\}$/.test(s) ? '*' : s))
-  if (segs.length % 2 === 0) return null // Dokumentpfad (z. B. votes/{self}): gilt über die Sammlung
+  if (segs.length % 2 === 0) return null // Document path (e.g. votes/{self}): applies via the collection
   if (segs.some((s, i) => (i % 2 === 1 ? s !== '*' : !/^[A-Za-z0-9_-]{1,64}$/.test(s)))) return null
   return segs.join('/')
 }
@@ -32,7 +32,7 @@ function dbRules(v: unknown, warn: (w: string) => void): Record<string, StoreRul
   for (const r of list as unknown[]) {
     if (!isPlain(r) || typeof r.path !== 'string') continue
     const path = r.path.replace(/^\/+|\/+$/g, '')
-    if (path === 'data/users' || path.startsWith('data/users/')) continue // private Daten: hier immer privat
+    if (path === 'data/users' || path.startsWith('data/users/')) continue // private data: always private here
     const key = ruleKey(path)
     if (!key) {
       if (!/\{self\}$/.test(path)) warn(`db rule "${path}" can't be mapped and is dropped`)
@@ -72,14 +72,14 @@ function mcpServers(v: unknown, kinds: ToolKinds, warn: (w: string) => void): Ru
     }
     const tools = (Array.isArray(s.tools) ? s.tools : []).filter((t): t is string => typeof t === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(t))
     if (!tools.length) continue
-    // Claude unterscheidet nicht nach lesend/ändernd – hier schon: nach der letzten Prüfung des Connectors aufteilen
+    // Claude doesn't distinguish read-only/modifying – here we do: split by the connector's last check
     const known = kinds(server)
     const read = known ? tools.filter((t) => known[t] === true) : tools
     const write = known ? tools.filter((t) => known[t] !== true) : []
     if (!known) warn(`Connector "${server}" isn't known here: all tools carried over as read-only. Tools that change data belong under "write", otherwise ${PRODUCT_NAME} rejects them`)
     else if (write.length) warn(`Connector "${server}": ${write.join(', ')} change data and are confirmed on every call (unless "don't ask" is on)`)
     if (!read.length && !write.length) continue
-    // Mindestens ein Werkzeug unter tools (Manifest-Regel): sonst das erste ändernde dort lassen geht nicht – dann nur write
+    // At least one tool under tools (manifest rule): otherwise leaving the first modifying one there isn't possible – then only write
     if (!read.length) {
       warn(`Connector "${server}" only has tools that change data. Pages with only such tools aren't supported here; it is dropped`)
       continue
@@ -89,13 +89,13 @@ function mcpServers(v: unknown, kinds: ToolKinds, warn: (w: string) => void): Ru
   return out
 }
 
-/** Claudes capabilities → Alraune-Manifest; wirft ManifestError, wenn nichts Abbildbares bleibt */
+/** Claude's capabilities → Alraune manifest; throws ManifestError if nothing mappable remains */
 export function manifestFromClaude(caps: unknown, kinds: ToolKinds = () => null): ClaudeImport {
   const warnings: string[] = []
   const warn = (w: string) => warnings.push(w)
   const c = isPlain(caps) ? caps : {}
   const out: Record<string, unknown> = {}
-  // false/null heißt wie bei eigenen Manifesten „nicht erklärt“
+  // false/null means "not declared", as with our own manifests
   const on = (v: unknown) => v !== undefined && v !== false && v !== null
   if (on(c.db)) out.store = { rules: dbRules(c.db, warn) }
   if (on(c.room)) {

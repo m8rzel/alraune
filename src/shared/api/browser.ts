@@ -1,48 +1,48 @@
-// IPC-Kanäle und Typen für Phase 3: eingebautes Browser-Fenster und App-Steuerung per Bedienungshilfen (Gerüst).
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels and types for phase 3: built-in browser window and app control via accessibility (scaffold).
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { BrowserEngine, BrowserEngineInfo } from '../browser-engine'
 import type { ExtensionStatus } from '../extension-bridge'
 
-/** Ein Schritt im Browser (eine Werkzeug-Aktion eines Threads). */
+/** One step in the browser (one tool action of a thread). */
 export type BrowserAction = 'open' | 'snapshot' | 'click' | 'type' | 'screenshot' | 'back' | 'close' | 'blocked'
 
 export interface BrowserActivityStep {
   action: BrowserAction
   url: string | null
   title: string | null
-  /** Kurzer Zusatz, z. B. Beschriftung des geklickten Elements. */
+  /** Short addition, e.g. label of the clicked element. */
   detail?: string
   at: string
 }
 
 /**
- * meta einer Nachricht kind 'activity' mit activity 'browser'.
- * Mehrere aufeinanderfolgende Schritte werden in einer Nachricht zusammengefasst (steps).
+ * meta of a message kind 'activity' with activity 'browser'.
+ * Several consecutive steps are combined in one message (steps).
  */
 export interface BrowserActivityMeta {
   activity: 'browser'
-  /** Letzte Aktion (für die Kopfzeile der Karte). */
+  /** Last action (for the card's header line). */
   action: BrowserAction
   url: string | null
   title: string | null
-  /** Kleines Vorschaubild als data:-URL (JPEG), nur bei Screenshots. */
+  /** Small thumbnail as a data: URL (JPEG), only for screenshots. */
   thumbnail?: string
-  /** Schlüssel des Browser-Fensters (Thread-ID oder project:<id>), zum Nach-vorn-Holen. */
+  /** Key of the browser window (thread ID or project:<id>), for bringing it to the front. */
   windowKey: string
   steps: BrowserActivityStep[]
 }
 
-/** meta einer Nachricht kind 'activity' mit activity 'app' (App-Steuerung per Bedienungshilfen). */
+/** meta of a message kind 'activity' with activity 'app' (app control via accessibility). */
 export interface AppControlActivityMeta {
   activity: 'app'
-  /** Letzte Aktion; 'status' = nur Statusprüfung (Karte „Berechtigung fehlt“ bzw. „bereit“). */
+  /** Last action; 'status' = status check only (card "Permission missing" or "ready"). */
   action: AppControlAction
   trusted: boolean
   platform: string
   missing: string[]
-  /** Gesteuerte App (Anzeigename), bei Aktionen. */
+  /** Controlled app (display name), for actions. */
   app?: string | null
-  /** Aufeinanderfolgende Schritte derselben App in einer Karte. */
+  /** Consecutive steps of the same app in one card. */
   steps?: AppControlStep[]
 }
 
@@ -50,70 +50,70 @@ export type AppControlAction = 'status' | 'list' | 'focus' | 'tree' | 'click' | 
 
 export interface AppControlStep {
   action: AppControlAction
-  /** Kurzer Zusatz, z. B. Element-Pfad und Rolle. */
+  /** Short addition, e.g. element path and role. */
   detail?: string
   at: string
 }
 
-/** Dauerhafte Erlaubnis eines Projekts für eine App. */
+/** Permanent permission of a project for an app. */
 export interface AppControlGrant {
   projectId: string
-  /** Schlüssel: Bundle-ID (oder Name klein, wenn keine). */
+  /** Key: bundle ID (or lowercase name if there is none). */
   app: string
   label: string
   createdAt: string
   createdBy: string | null
 }
 
-/** Dauerhaft gespeicherte Erlaubnis eines Projekts für eine Website. */
+/** Permanently stored permission of a project for a website. */
 export interface BrowserOriginGrant {
   projectId: string
-  /** Website-Schlüssel, z. B. "example.com" oder "localhost:5173". */
+  /** Website key, e.g. "example.com" or "localhost:5173". */
   site: string
   createdAt: string
   createdBy: string | null
 }
 
 export interface AppControlStatus {
-  /** macOS? Sonst gibt es die Bedienungshilfen-Steuerung nicht. */
+  /** macOS? Otherwise there is no accessibility control. */
   supported: boolean
-  /** Bedienungshilfen-Berechtigung für Leitstand erteilt (nur abgefragt, nie angefordert). */
+  /** Accessibility permission granted to Leitstand (only queried, never requested). */
   trusted: boolean
-  /** Was fehlt, als kurze deutsche Sätze. Leer = bereit (bis auf die noch nicht gebauten Aktionen). */
+  /** What is missing, as short German sentences. Empty = ready (except for the actions not yet built). */
   missing: string[]
-  /** Aktionen sind noch Gerüst. */
+  /** Actions are still a scaffold. */
   actionsBuilt: boolean
 }
 
 export interface BrowserApi {
-  /** Holt das Browser-Fenster eines Threads (oder project:<id>) nach vorn. false = keins offen. */
+  /** Brings the browser window of a thread (or project:<id>) to the front. false = none open. */
   'browser.focus': (windowKey: string) => boolean
   'browser.grants': (projectId: string) => BrowserOriginGrant[]
   'browser.revokeGrant': (projectId: string, site: string) => void
-  /** Browser für die Browser-Werkzeuge (Einstellungen › Rechte › Browser für Tests). */
+  /** Browser for the browser tools (Settings › Permissions › Browser for tests). */
   'browser.engine': () => BrowserEngineInfo
-  /** Wechsel schließt alle offenen Browser-Fenster und -Tabs. */
+  /** Switching closes all open browser windows and tabs. */
   'browser.setEngine': (engine: BrowserEngine) => BrowserEngineInfo
-  /** Eigenes Test-Chrome laden (Chrome for Testing), falls es fehlt; Fortschritt über browser.engine. */
+  /** Download the own test Chrome (Chrome for Testing) if it is missing; progress via browser.engine. */
   'browser.installTestChrome': () => BrowserEngineInfo
-  /** Chrome-Modi: eigenes Fenster je Thread statt Tab (gilt für neu geöffnete). */
+  /** Chrome modes: own window per thread instead of a tab (applies to newly opened ones). */
   'browser.setChromeWindowPerThread': (on: boolean) => BrowserEngineInfo
-  /** Minuten ohne Browser-Werkzeug, nach denen das Test-Chrome beendet wird. */
+  /** Minutes without a browser tool after which the test Chrome is quit. */
   'browser.setTestChromeIdle': (minutes: number) => BrowserEngineInfo
-  /** Cursor und Statusleiste in der gesteuerten Seite an/aus; aus entfernt sie aus offenen Fenstern. */
+  /** Cursor and status bar in the controlled page on/off; off removes them from open windows. */
   'browser.setOverlay': (on: boolean) => BrowserEngineInfo
-  /** Öffnet chrome://inspect/#remote-debugging in Chrome. false = Chrome fehlt oder ließ sich nicht öffnen. */
+  /** Opens chrome://inspect/#remote-debugging in Chrome. false = Chrome missing or could not be opened. */
   'browser.openChromeInspect': () => boolean
-  /** Chrome-Erweiterung: eingerichtet/verbunden, Ordner zum Laden */
+  /** Chrome extension: set up/connected, folder for loading */
   'browser.extensionStatus': () => ExtensionStatus
-  /** Nur auf Klick: Host-Programm + Host-Manifest anlegen, Erweiterung in den Datenordner kopieren */
+  /** Only on click: create host program + host manifest, copy the extension into the data folder */
   'browser.installExtensionHost': () => ExtensionStatus
   'browser.revealExtension': () => boolean
   'browser.openChromeExtensions': () => boolean
   'appControl.status': () => AppControlStatus
-  /** Öffnet nur die Systemeinstellungen (Datenschutz → Bedienungshilfen), ändert nichts. */
+  /** Only opens System Settings (Privacy → Accessibility), changes nothing. */
   'appControl.openSettings': () => void
-  /** Dauerhafte App-Erlaubnisse eines Projekts. */
+  /** Permanent app permissions of a project. */
   'appControl.grants': (projectId: string) => AppControlGrant[]
   'appControl.revokeGrant': (projectId: string, app: string) => void
 }

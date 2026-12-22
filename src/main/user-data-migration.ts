@@ -1,20 +1,20 @@
-// Umzug des Datenordners von „leitstand“ nach „Alraune“ (Application Support bzw. %APPDATA% / ~/.config).
-// Ohne Electron, damit testbar; index.ts ruft das vor allem anderen auf (vor DB, Server, Brücke, Sitzungen).
+// Migration of the data folder from "leitstand" to "Alraune" (Application Support or %APPDATA% / ~/.config).
+// Without Electron, so it is testable; index.ts calls this before everything else (before DB, server, bridge, sessions).
 //
-// Ablauf beim ersten Start der neuen Version:
-// 1. Steht im neuen Ordner die Marke MIGRATION_MARKER, wird er genommen. Gibt es den alten Ordner nicht, auch (Neuinstallation).
-// 2. Sonst wird der alte Ordner vollständig in einen Zwischenordner KOPIERT (nicht verschoben). SQLite-Datenbanken
-//    kommen per VACUUM INTO hinein (konsistent samt WAL, auch wenn noch etwas offen wäre), Caches von Chromium nicht.
-// 3. Prüfung: gleiche Dateien und Größen (außer Datenbanken), integrity_check und gleiche Zeilenzahlen je Tabelle.
-// 4. Absolute Pfade auf den alten Ordner in der Haupt-Datenbank werden auf den neuen umgeschrieben (Worktrees, Anhänge …),
-//    danach sagt `git worktree repair` jedem kopierten Worktree, wo er jetzt liegt.
-// 5. Erst dann Umbenennen des Zwischenordners in den neuen Namen, Marke schreiben, danach Worktrees reparieren und
-//    Claude-Code-Sitzungen kopieren, Hinweisdatei in den alten Ordner.
-// Bei einem Fehler wird nur der eigene Zwischenordner entfernt, die App läuft mit dem alten Ordner weiter. Nach
-// MAX_ATTEMPTS Fehlversuchen kein automatischer Versuch mehr (Zähler ATTEMPTS_FILE im alten Ordner löschen = neu versuchen).
+// Flow on the first start of the new version:
+// 1. If the new folder contains the marker MIGRATION_MARKER, it is used. Likewise if the old folder does not exist (new installation).
+// 2. Otherwise the old folder is COPIED (not moved) completely into an intermediate folder. SQLite databases
+//    go in via VACUUM INTO (consistent including WAL, even if something were still open), Chromium caches do not.
+// 3. Check: same files and sizes (except databases), integrity_check and same row counts per table.
+// 4. Absolute paths to the old folder in the main database are rewritten to the new one (worktrees, attachments …),
+//    then `git worktree repair` tells every copied worktree where it now lives.
+// 5. Only then rename the intermediate folder to the new name, write the marker, then repair worktrees and
+//    copy Claude Code sessions, a notice file into the old folder.
+// On an error only the own intermediate folder is removed, the app keeps running with the old folder. After
+// MAX_ATTEMPTS failed attempts no more automatic attempts (delete the counter ATTEMPTS_FILE in the old folder = try again).
 //
-// Schlüsselbund/safeStorage: Der Eintrag heißt „<App-Name> Safe Storage“. Der App-Name bleibt INTERNAL_NAME (index.ts),
-// nur der Pfad ändert sich – verschlüsselte Werte (Connector-Geheimnisse, Cookies der Partitionen) bleiben lesbar.
+// Keychain/safeStorage: the entry is called "<app name> Safe Storage". The app name stays INTERNAL_NAME (index.ts),
+// only the path changes – encrypted values (connector secrets, cookies of the partitions) stay readable.
 import { execFileSync } from 'node:child_process'
 import { closeSync, constants, copyFileSync, cpSync, existsSync, lstatSync, openSync, readSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
@@ -24,52 +24,52 @@ import { claudeProjectDirName } from './handoff/paths'
 
 export const MIGRATION_MARKER = '.umzug-von-leitstand.json'
 export const OLD_FOLDER_NOTE = 'ALRAUNE-UMZUG.txt'
-/** Fehlversuche (im alten Ordner): nach MAX_ATTEMPTS kein automatischer Versuch mehr, sonst kopiert jeder Start erneut */
+/** Failed attempts (in the old folder): after MAX_ATTEMPTS no more automatic attempts, otherwise every start copies again */
 export const ATTEMPTS_FILE = '.umzug-versuche.json'
 export const MAX_ATTEMPTS = 3
-/** Worktrees der Projekte: Dateien darin byte-genau kopieren, auch eingecheckte Datenbanken (kein VACUUM) */
+/** Worktrees of the projects: copy files in them byte for byte, including checked-in databases (no VACUUM) */
 const WORKTREES_REL = join('data', 'worktrees') + sep
 
-/** Chromium-Caches: werden neu angelegt, kopieren wäre nur Zeit und Platz. */
+/** Chromium caches: they are recreated, copying would only cost time and space. */
 const SKIP_TOP = new Set(['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'GPUPersistentCache', 'ShaderCache', 'Crashpad', 'run'])
-/** Laufzeit-Dateien, die zur alten Instanz gehören. */
+/** Runtime files that belong to the old instance. */
 const SKIP_NAMES = new Set(['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'DevToolsActivePort', '.DS_Store', 'RunningChromeVersion'])
-/** SQLite-Begleitdateien: VACUUM INTO schreibt die Datenbank vollständig, diese gehören nicht dazu. */
+/** SQLite companion files: VACUUM INTO writes the database completely, these are not part of it. */
 const SQLITE_SIDE = /-(wal|shm|journal)$/
 
 export interface MigrationResult {
   userData: string
   /**
-   * migrated = gerade umgezogen; current = schon umgezogen oder Neuinstallation; failed = alter Ordner bleibt in Gebrauch;
-   * deferred = eine alte Instanz läuft noch mit dem alten Ordner – diesmal nicht umziehen, alter Ordner bleibt in Gebrauch
+   * migrated = just migrated; current = already migrated or new installation; failed = old folder stays in use;
+   * deferred = an old instance is still running with the old folder – do not migrate this time, old folder stays in use
    */
   status: 'migrated' | 'current' | 'failed' | 'deferred'
   error?: string
-  /** failed: wurde diesmal gar nicht versucht (zu viele Fehlversuche) */
+  /** failed: was not even attempted this time (too many failed attempts) */
   gaveUp?: boolean
-  /** failed: wie viele automatische Versuche noch kommen */
+  /** failed: how many automatic attempts are still to come */
   attemptsLeft?: number
 }
 
 export interface MigrationOptions {
-  /** Elternordner (app.getPath('appData')) */
+  /** Parent folder (app.getPath('appData')) */
   appData: string
   from: string
   to: string
   now?: () => Date
-  /** Haupt-Datenbank relativ zum Datenordner, in der Pfade umgeschrieben werden */
+  /** Main database relative to the data folder, in which paths are rewritten */
   mainDb?: string
-  /** Tests: Fehler mitten im Kopieren auslösen */
+  /** Tests: trigger an error in the middle of copying */
   failAfterFiles?: number
-  /** git für `worktree repair`; null = nicht reparieren */
+  /** git for `worktree repair`; null = do not repair */
   git?: string | null
-  /** Heimatordner für Claude-Code-Sitzungen (~/.claude/projects); null = nicht kopieren */
+  /** Home folder for Claude Code sessions (~/.claude/projects); null = do not copy */
   home?: string | null
-  /** Läuft eine Instanz mit dem alten Ordner? Standard: Chromiums SingletonLock („rechner-pid“) zeigt auf einen lebenden Prozess */
+  /** Is an instance running with the old folder? Default: Chromium's SingletonLock ("host-pid") points to a live process */
   oldInstanceRunning?: (oldDir: string) => boolean
 }
 
-/** SingletonLock ist unter macOS/Linux ein Symlink auf „<rechner>-<pid>“. */
+/** On macOS/Linux SingletonLock is a symlink to "<host>-<pid>". */
 export function singletonLockAlive(dir: string): boolean {
   try {
     const target = readlinkSync(join(dir, 'SingletonLock'))
@@ -78,7 +78,7 @@ export function singletonLockAlive(dir: string): boolean {
     process.kill(pid, 0)
     return true
   } catch (err) {
-    // EPERM: Prozess gibt es, gehört aber jemand anderem
+    // EPERM: the process exists, but belongs to someone else
     return (err as NodeJS.ErrnoException)?.code === 'EPERM'
   }
 }
@@ -129,13 +129,13 @@ function copyTree(src: string, dest: string, root: string, st: CopyState, top: b
         }
         st.dbs.push(rel)
       } else {
-        // APFS/btrfs: Klon statt Kopie (sofort, kein Platz); sonst normale Kopie
+        // APFS/btrfs: clone instead of copy (instant, no space); otherwise a normal copy
         copyFileSync(s, d, constants.COPYFILE_FICLONE)
         st.files.set(rel, info.size)
       }
       st.count++
     }
-    // Sockets, FIFOs u. Ä. gehören zur laufenden Instanz und werden nicht kopiert
+    // Sockets, FIFOs and the like belong to the running instance and are not copied
   }
 }
 
@@ -170,7 +170,7 @@ function verify(oldDir: string, newDir: string, st: CopyState): void {
   }
 }
 
-/** Absolute Pfade auf den alten Ordner in allen Textspalten gewöhnlicher Tabellen umschreiben. */
+/** Rewrite absolute paths to the old folder in all text columns of ordinary tables. */
 export function rewritePaths(dbFile: string, oldPrefix: string, newPrefix: string): number {
   const db = new Database(dbFile, { fileMustExist: true })
   let changed = 0
@@ -178,7 +178,7 @@ export function rewritePaths(dbFile: string, oldPrefix: string, newPrefix: strin
     const tables = db
       .prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
       .all() as { name: string; sql: string | null }[]
-    // Virtuelle Tabellen (FTS) und ihre Schattentabellen nicht direkt anfassen; Trigger der Basistabellen halten sie aktuell
+    // Do not touch virtual tables (FTS) and their shadow tables directly; triggers of the base tables keep them up to date
     const virtual = tables.filter((t) => /^\s*CREATE\s+VIRTUAL/i.test(t.sql ?? '')).map((t) => t.name)
     const isShadow = (n: string) => virtual.some((v) => n.startsWith(v + '_'))
     const q = (s: string) => `"${s.replace(/"/g, '""')}"`
@@ -201,7 +201,7 @@ export function rewritePaths(dbFile: string, oldPrefix: string, newPrefix: strin
   return changed
 }
 
-/** Jedem kopierten Worktree sagen, wo er jetzt liegt (aktualisiert die Verwaltungsdatei im Repo). */
+/** Tell every copied worktree where it now lives (updates the administrative file in the repo). */
 function repairWorktrees(root: string, git: string): void {
   const base = join(root, 'data', 'worktrees')
   if (!existsSync(base)) return
@@ -214,7 +214,7 @@ function repairWorktrees(root: string, git: string): void {
         try {
           execFileSync(git, ['-C', p, 'worktree', 'repair'], { stdio: 'ignore', timeout: 20_000 })
         } catch {
-          /* Repo fehlt (z. B. gelöscht): der Worktree bleibt, wie er ist */
+          /* repo missing (e.g. deleted): the worktree stays as it is */
         }
       } else walk(p, depth + 1)
     }
@@ -223,8 +223,8 @@ function repairWorktrees(root: string, git: string): void {
 }
 
 /**
- * Claude Code findet Sitzungen über den Arbeitsordner (~/.claude/projects/<kodierter Pfad>). Damit Threads in Worktrees nach
- * dem Umzug ihre Sitzung fortsetzen können, werden diese Ordner unter dem neuen Pfad KOPIERT (die alten bleiben).
+ * Claude Code finds sessions via the working folder (~/.claude/projects/<encoded path>). So that threads in worktrees can
+ * continue their session after the migration, these folders are COPIED under the new path (the old ones stay).
  */
 export function copyClaudeSessions(home: string, oldDir: string, newDir: string): number {
   const base = join(home, '.claude', 'projects')
@@ -242,7 +242,7 @@ export function copyClaudeSessions(home: string, oldDir: string, newDir: string)
   return n
 }
 
-/** Welchen Datenordner die App nehmen soll; zieht beim ersten Mal um. Wirft nie. */
+/** Which data folder the app should use; migrates the first time. Never throws. */
 export function migrateUserData(o: MigrationOptions): MigrationResult {
   const oldDir = join(o.appData, o.from)
   const newDir = join(o.appData, o.to)
@@ -253,21 +253,21 @@ export function migrateUserData(o: MigrationOptions): MigrationResult {
   const attemptsFile = join(oldDir, ATTEMPTS_FILE)
   const attempts = readAttempts(attemptsFile)
   if (attempts.count >= MAX_ATTEMPTS) return { userData: oldDir, status: 'failed', error: attempts.error, gaveUp: true }
-  // Vor dem Versuch zählen: auch ein Absturz oder ein erzwungenes Beenden mitten im Kopieren ist ein Fehlversuch
+  // Count before the attempt: a crash or a forced quit in the middle of copying is also a failed attempt
   const writeAttempts = (error?: string) => {
     try {
       writeFileSync(attemptsFile, JSON.stringify({ count: attempts.count + 1, error: error ?? attempts.error ?? 'Umzug abgebrochen (App beendet?)', at: now.toISOString() }))
     } catch {
-      /* dann eben ohne Zähler */
+      /* then just without a counter */
     }
   }
   writeAttempts()
   const stamp = now.toISOString().replace(/[:.]/g, '-')
   const tmp = join(o.appData, `${o.to}.umzug-${stamp}`)
   try {
-    // Zwischenordner früherer Versuche (Absturz, Beenden erzwungen) gehören uns und sind nie die echten Daten
+    // Intermediate folders of earlier attempts (crash, forced quit) belong to us and are never the real data
     for (const name of safeReaddir(o.appData)) if (name.startsWith(`${o.to}.umzug-`)) rmSync(join(o.appData, name), { recursive: true, force: true })
-    // Ein neuer Ordner ohne Marke stammt von einem abgebrochenen Versuch oder sonst woher: beiseitelegen, nicht löschen
+    // A new folder without a marker comes from an aborted attempt or from somewhere else: set it aside, do not delete it
     if (existsSync(newDir)) renameSync(newDir, join(o.appData, `${o.to}.unvollständig-${stamp}`))
     const st: CopyState = { files: new Map(), dbs: [], count: 0, failAfter: o.failAfterFiles }
     copyTree(oldDir, tmp, oldDir, st, true)
@@ -279,19 +279,19 @@ export function migrateUserData(o: MigrationOptions): MigrationResult {
       join(newDir, MIGRATION_MARKER),
       JSON.stringify({ from: oldDir, at: now.toISOString(), files: st.files.size, databases: st.dbs }, null, 2)
     )
-    // Erst nach der Marke: Git und Claude Code auf den neuen Ort zeigen lassen (scheitert die Marke, bleibt alles beim alten)
+    // Only after the marker: make Git and Claude Code point to the new location (if the marker fails, everything stays as it was)
     if (o.git !== null) {
       try {
         repairWorktrees(newDir, o.git ?? 'git')
       } catch {
-        /* Worktree-Verwaltung zeigt dann noch auf die Sicherung; git worktree repair im Projekt behebt es */
+        /* the worktree administration then still points to the backup; git worktree repair in the project fixes it */
       }
     }
     if (o.home !== null) {
       try {
         copyClaudeSessions(o.home ?? homedir(), oldDir, newDir)
       } catch {
-        /* Sitzungen fehlen dann: Alraune startet den Thread mit Verlaufszusammenfassung neu */
+        /* sessions are then missing: Alraune restarts the thread with a history summary */
       }
     }
     try {
@@ -302,7 +302,7 @@ export function migrateUserData(o: MigrationOptions): MigrationResult {
           `Worktrees in data/worktrees belong to the new folder after the move; the copies here are only a backup.\n`
       )
     } catch {
-      /* Hinweis ist Komfort */
+      /* the notice is a convenience */
     }
     rmSync(attemptsFile, { force: true })
     return { userData: newDir, status: 'migrated' }

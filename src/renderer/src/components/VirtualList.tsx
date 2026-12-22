@@ -1,9 +1,9 @@
-// Virtualisierte Nachrichtenliste (Thread-Verlauf, Projekt-Chat): nur sichtbare Einträge (+ Überhang) liegen im DOM.
-// Höhen sind variabel (Code-Blöcke, Karten) und werden per ResizeObserver gemessen (@tanstack/react-virtual).
-// - Am Ende kleben: Ist der Nutzer unten (stickRef), bleibt die Liste bei neuen Einträgen und beim Nachmessen unten.
-// - Position halten: Ändert sich die Höhe eines Eintrags über dem Sichtbereich, gleicht der Virtualisierer scrollTop aus;
-//   kommen Einträge oben dazu (Nachladen älterer), wird um deren Höhe verschoben, damit der Blick stehen bleibt.
-// - Sprung: scrollToKey(key) über die Handle-Ref (für künftige Suche/Verweise).
+// Virtualized message list (thread history, project chat): only visible entries (+ overscan) are in the DOM.
+// Heights are variable (code blocks, cards) and are measured via ResizeObserver (@tanstack/react-virtual).
+// - Stick to the bottom: if the user is at the bottom (stickRef), the list stays at the bottom on new entries and re-measuring.
+// - Keep position: if the height of an entry above the viewport changes, the virtualizer compensates scrollTop;
+//   if entries are added at the top (loading older ones), it shifts by their height so the view stays put.
+// - Jump: scrollToKey(key) via the handle ref (for future search/references).
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 
@@ -16,13 +16,13 @@ interface Props<T> {
   items: T[]
   itemKey: (item: T, index: number) => string
   render: (item: T, index: number) => ReactNode
-  /** Scroll-Container (overflow-y-auto), in dem die Liste steht. */
+  /** Scroll container (overflow-y-auto) the list sits in. */
   scrollRef: RefObject<HTMLDivElement | null>
-  /** true = unten kleben (vom Aufrufer per onScroll gepflegt). */
+  /** true = stick to the bottom (maintained by the caller via onScroll). */
   stickRef: RefObject<boolean>
-  /** Geschätzte Höhe eines Eintrags in px. */
+  /** Estimated height of an entry in px. */
   estimate?: number
-  /** Abstand unter jedem Eintrag in px (ersetzt flex gap). */
+  /** Gap below each entry in px (replaces flex gap). */
   gap?: number
   overscan?: number
 }
@@ -36,8 +36,8 @@ function VirtualListInner<T>({ items, itemKey, render, scrollRef, stickRef, esti
     getItemKey: (i) => keys[i],
     overscan
   })
-  // Auch beim Hochscrollen ausgleichen (Vorgabe der Bibliothek: dann nicht), wenn ein Eintrag über dem Sichtbereich
-  // nachträglich wächst, z. B. weil sein Bild erst nach dem Einhängen lädt. Sonst springt der Verlauf um dessen Höhe.
+  // Also compensate when scrolling up (the library's default: don't), if an entry above the viewport
+  // grows later, e.g. because its image only loads after mounting. Otherwise the history jumps by its height.
   const measured = useRef(new Set<string>())
   v.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, inst) => {
     const key = String(item.key)
@@ -67,7 +67,7 @@ function VirtualListInner<T>({ items, itemKey, render, scrollRef, stickRef, esti
     }
   }))
 
-  // Einträge oben dazugekommen (älterer Verlauf nachgeladen): um deren Höhe verschieben, Blick bleibt stehen
+  // Entries added at the top (older history loaded): shift by their height, the view stays put
   const prevFirst = useRef<string | null>(null)
   useLayoutEffect(() => {
     const first = keys[0] ?? null
@@ -80,7 +80,7 @@ function VirtualListInner<T>({ items, itemKey, render, scrollRef, stickRef, esti
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys[0]])
 
-  // Unten kleben: bei neuen Einträgen und solange Höhen nachgemessen werden
+  // Stick to the bottom: on new entries and while heights are being re-measured
   useLayoutEffect(() => {
     if (stickRef.current) toEnd()
   })

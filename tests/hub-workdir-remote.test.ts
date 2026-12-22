@@ -15,8 +15,8 @@ const tmp = () => {
 }
 const run = (dir: string) => parseRemoteList(execFileSync('/bin/sh', ['-c', remoteListScript(dir)], { encoding: 'utf8' }))
 
-describe('Ablage am SSH-Ziel: Listen-Skript', () => {
-  it('listet echte Dateien mit Größe und SHA-1, keine Symlinks, keine versteckten', () => {
+describe('Storage on the SSH target: listing script', () => {
+  it('lists real files with size and SHA-1, no symlinks, no hidden ones', () => {
     const w = tmp()
     const a = join(w, '.leitstand', 'artifacts')
     mkdirSync(a, { recursive: true })
@@ -34,7 +34,7 @@ describe('Ablage am SSH-Ziel: Listen-Skript', () => {
     expect(b.mtime).toBeGreaterThan(0)
   })
 
-  it('liefert nichts, wenn die Ablage per Symlink nach außen zeigt oder fehlt', () => {
+  it('returns nothing when the storage points outside via symlink or is missing', () => {
     const w = tmp()
     const fremd = tmp()
     writeFileSync(join(fremd, 'id_rsa'), 'geheim')
@@ -50,7 +50,7 @@ describe('Ablage am SSH-Ziel: Listen-Skript', () => {
     expect(run(join(tmp(), 'gibt-es-nicht'))).toEqual([])
   })
 
-  it('Parser verwirft kaputte Zeilen und Namen mit Schrägstrich', () => {
+  it('parser discards broken lines and names with a slash', () => {
     const h = 'a'.repeat(40)
     expect(parseRemoteList(`5\t1\t${h}\tok.txt\nx\t1\t${h}\tbad\n5\t1\tkurz\tbad2\n5\t1\t${h}\tsub/x\n`)).toEqual([{ name: 'ok.txt', size: 5, mtime: 1, sha1: h }])
   })

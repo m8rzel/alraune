@@ -1,7 +1,7 @@
-// Rechte an einem einzelnen Doc, Design oder Whiteboard eines geteilten Projekts: Knopf „Rechte …“ mit Dialog
-// (Besitzer/Admins legen Einschränkungen je Mitglied oder für alle fest) und Hinweis-Chip „Nur lesen/kommentieren“.
-// Ehrlich: Eingeschränkt wird nur das Bearbeiten (der Server nimmt Änderungen nicht an). Lesen lässt sich innerhalb
-// eines Projekts nicht einschränken – alle Mitglieder haben denselben Schlüssel. Vertrag: packages/protocol/src/wire-share.ts.
+// Rights to a single doc, design or whiteboard of a shared project: "Rights …" button with a dialog
+// (owners/admins set restrictions per member or for everyone) and a hint chip "Read only/comment only".
+// Honest: only editing is restricted (the server doesn't accept changes). Reading cannot be restricted within
+// a project – all members have the same key. Contract: packages/protocol/src/wire-share.ts.
 import { useState } from 'react'
 import { Lock } from 'lucide-react'
 import type { ArtifactKey, ArtifactRights, ArtifactRightsMember, ArtifactRole } from '@shared/api/share'
@@ -28,13 +28,13 @@ function withBold(text: string) {
   return text.split('**').map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))
 }
 
-/** Eigene Einschränkung an einem Artefakt laut letztem Abgleich (ohne Netz); null = frei oder nicht geteilt */
+/** Own restriction on an artifact according to the last sync (offline); null = free or not shared */
 export function useArtifactLock(projectId: string | null | undefined, artifact: ArtifactKey): ArtifactRole | null {
   const access = useApi('share.artifactAccess', projectId ? [projectId, artifact] : null, onShareEvent)
   return access.data?.restricted ?? null
 }
 
-/** Kleiner Hinweis im Kopf eines Editors */
+/** Small hint in an editor's header */
 export function ArtifactLockChip({ role, kind }: { role: ArtifactRole; kind: 'doc' | 'design' }) {
   return (
     <span
@@ -54,7 +54,7 @@ export function ArtifactLockChip({ role, kind }: { role: ArtifactRole; kind: 'do
   )
 }
 
-/** Knopf „Rechte …“: nur in mit Personen geteilten Projekten, für Verwaltende (ändern) und Eingeschränkte (ansehen) */
+/** "Rights …" button: only in projects shared with people, for admins (change) and restricted members (view) */
 export function ArtifactRightsButton({ projectId, artifact, title }: { projectId: string; artifact: ArtifactKey; title: string }) {
   const sync = useSyncReady()
   const rights = useApi('share.artifactRights', sync.ready ? [projectId, artifact] : null, onShareEvent)

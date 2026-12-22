@@ -1,11 +1,11 @@
-// Whiteboard-Werkzeuge der Harness (whiteboard_create, whiteboard_edit, whiteboard_read): Elemente anlegen, ändern,
-// entfernen und anordnen, ohne dass die Harness Koordinaten raten muss. Rein, ohne Electron – testbar.
+// Whiteboard tools of the harness (whiteboard_create, whiteboard_edit, whiteboard_read): create, change,
+// remove and arrange elements without the harness having to guess coordinates. Pure, without Electron – testable.
 import { DESIGN_BOARD_ID_RE, NOTE_COLORS, type DesignNote, type NoteColor } from './api/hub'
 import { FRAME_DEFAULT, FRAME_PAD, LAYOUT_GAP, NOTE_DEFAULT, NOTE_PALETTE, boundsOf, insideFrame, layoutItems, noteRect, type WhiteboardLayout } from './whiteboard'
 
 export type WhiteboardItemKind = 'note' | 'heading' | 'frame' | 'shape' | 'connector'
 
-/** Ein Element, wie die Harness es angibt: Lage optional (dann automatisch), frame = ID des Bereichs, in den es kommt. */
+/** An element as the harness specifies it: position optional (then automatic), frame = ID of the area it goes into. */
 export interface WhiteboardItemInput {
   id?: string
   kind: WhiteboardItemKind
@@ -23,13 +23,13 @@ export interface WhiteboardItemInput {
 
 export interface WhiteboardOps {
   add?: WhiteboardItemInput[]
-  /** Teiländerungen: nur die genannten Felder; frame verschiebt das Element in einen anderen Bereich (null = heraus) */
+  /** Partial changes: only the named fields; frame moves the element into another area (null = out of it) */
   update?: (Partial<Omit<WhiteboardItemInput, 'frame'>> & { id: string; frame?: string | null })[]
   remove?: string[]
-  /** Anordnung für neue Elemente ohne Lage (Standard: Raster; im Bereich Raster) */
+  /** Layout for new elements without a position (default: grid; grid within an area) */
   layout?: WhiteboardLayout
   columns?: number
-  /** Vorhandene Elemente neu anordnen: in einem Bereich (frame) oder die genannten IDs */
+  /** Rearrange existing elements: within an area (frame) or the named IDs */
   arrange?: { frame?: string; ids?: string[]; layout: WhiteboardLayout; columns?: number }
 }
 
@@ -53,7 +53,7 @@ function freshId(kind: WhiteboardItemKind, text: string, taken: Set<string>): st
   return id
 }
 
-/** Höhe eines Notizzettels nach Textlänge (die Leinwand lässt ihn ebenso mitwachsen) */
+/** Height of a sticky note by text length (the canvas lets it grow in the same way) */
 export function estimateNoteHeight(text: string, width: number): number {
   const perLine = Math.max(8, Math.floor((width - 32) / 9.5))
   const lines = text.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / perLine)), 0)
@@ -82,7 +82,7 @@ function checkColor(c: unknown, id: string): NoteColor | undefined {
   return c as NoteColor
 }
 
-/** Unterkante des Inhalts eines Bereichs (dort kommen neue Elemente hin) */
+/** Bottom edge of an area's content (that is where new elements go) */
 function frameContentBottom(frame: DesignNote, notes: DesignNote[]): number {
   const inside = insideFrame(frame, notes)
     .map((id) => notes.find((n) => n.id === id)!)
@@ -91,7 +91,7 @@ function frameContentBottom(frame: DesignNote, notes: DesignNote[]): number {
   return inside.length ? Math.max(...inside.map((r) => r!.y + r!.h)) + LAYOUT_GAP : frame.y + FRAME_PAD.top
 }
 
-/** Bereich so vergrößern, dass seine Kinder hineinpassen */
+/** Enlarge an area so that its children fit inside */
 function growFrame(frame: DesignNote, children: DesignNote[]): void {
   const rs = children.map(noteRect).filter((r) => !!r)
   if (!rs.length) return
@@ -119,8 +119,8 @@ function arrangeIn(target: DesignNote[], layout: WhiteboardLayout, origin: { x: 
 }
 
 /**
- * Wendet Änderungen an und gibt die vollständige neue Elementliste zurück (für design.json) sowie die IDs neuer Elemente.
- * Fehler (unbekannte ID, Verbinder ins Leere, falsche Farbe) als WhiteboardError mit verständlicher Meldung.
+ * Applies changes and returns the complete new element list (for design.json) plus the IDs of new elements.
+ * Errors (unknown ID, connector into nowhere, wrong color) as WhiteboardError with an understandable message.
  */
 export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): { notes: DesignNote[]; added: string[] } {
   const notes: DesignNote[] = current.map((n) => ({ ...n }))
@@ -128,7 +128,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   const taken = new Set(notes.map((n) => n.id))
   const edgesOf = () => notes.filter((n) => n.kind === 'connector').map((n) => ({ from: n.from!, to: n.to! }))
 
-  // Entfernen (mit Verbindern, die auf Entferntes zeigen)
+  // Remove (including connectors pointing to removed elements)
   if (ops.remove?.length) {
     const map = byId()
     for (const id of ops.remove) if (!map.has(id)) throw new WhiteboardError(`Element ${id} does not exist`)
@@ -139,7 +139,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     }
   }
 
-  // Ändern
+  // Change
   for (const u of ops.update ?? []) {
     const n = byId().get(u.id)
     if (!n) throw new WhiteboardError(`Element ${u.id} does not exist`)
@@ -152,7 +152,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     if (u.height !== undefined) n.height = Math.round(u.height)
     if ((u.x === undefined) !== (u.y === undefined)) throw new WhiteboardError(`${u.id}: x and y only together`)
     if (u.x !== undefined && u.y !== undefined) {
-      // Bereich: Inhalt wandert mit
+      // Area: content moves along
       if (n.kind === 'frame') {
         const dx = Math.round(u.x) - n.x
         const dy = Math.round(u.y) - n.y
@@ -186,7 +186,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     }
   }
 
-  // Hinzufügen
+  // Add
   const added: string[] = []
   const inputs = ops.add ?? []
   const created = new Map<string, { note: DesignNote; input: WhiteboardItemInput }>()
@@ -220,7 +220,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   const isPlaced = (e: { input: WhiteboardItemInput }) => e.input.x !== undefined && e.input.y !== undefined
   const allEdges = [...edgesOf(), ...[...created.values()].filter((e) => e.note.kind === 'connector').map((e) => ({ from: e.note.from!, to: e.note.to! }))]
 
-  // 1. Kinder je Bereich (neu oder vorhanden) zunächst relativ anordnen, neue Bereiche danach in der Größe anpassen
+  // 1. First lay out children per area (new or existing) relatively, then resize new areas
   const childrenOf = new Map<string, DesignNote[]>()
   for (const e of created.values()) {
     if (!e.input.frame) continue
@@ -230,7 +230,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     if (!isPlaced(e)) childrenOf.set(f.id, [...(childrenOf.get(f.id) ?? []), e.note])
   }
   for (const [fid, kids] of childrenOf) {
-    // Spalten im Bereich: höchstens 3 nebeneinander, sonst Raster
+    // Columns within the area: at most 3 side by side, otherwise grid
     arrangeIn(kids, ops.layout === 'tree' || ops.layout === 'row' ? ops.layout : 'grid', { x: 0, y: 0 }, allEdges, ops.columns ?? Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length)))))
     const fe = created.get(fid)
     if (fe && fe.input.width === undefined && fe.input.height === undefined) {
@@ -240,7 +240,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     }
   }
 
-  // 2. Neue Bereiche ohne Lage nebeneinander rechts neben dem Bestand
+  // 2. New areas without a position side by side to the right of the existing ones
   const existing = boundsOf(notes)
   const newFrames = [...created.values()].filter((e) => e.note.kind === 'frame' && !isPlaced(e)).map((e) => e.note)
   if (newFrames.length) {
@@ -248,7 +248,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     arrangeIn(newFrames, ops.layout === 'grid' || ops.layout === 'columns' ? ops.layout : 'row', origin, allEdges, ops.columns)
   }
 
-  // 3. Kinder an ihren Bereich setzen
+  // 3. Place children in their area
   for (const [fid, kids] of childrenOf) {
     const f = created.get(fid)?.note ?? byId().get(fid)!
     const top = created.has(fid) ? f.y + FRAME_PAD.top : frameContentBottom(f, notes)
@@ -259,7 +259,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     if (!created.has(fid)) growFrame(f, [...insideFrame(f, notes).map((id) => byId().get(id)!), ...kids])
   }
 
-  // 4. Freie Elemente ohne Lage: unter allem anderen, in der gewünschten Anordnung
+  // 4. Free elements without a position: below everything else, in the requested layout
   const free = [...created.values()].filter((e) => e.note.kind !== 'connector' && e.note.kind !== 'frame' && !e.input.frame && !isPlaced(e)).map((e) => e.note)
   if (free.length) {
     const all = boundsOf([...notes, ...[...created.values()].map((e) => e.note).filter((n) => !free.includes(n) && n.kind !== 'connector')])
@@ -269,7 +269,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
 
   notes.push(...[...created.values()].map((e) => e.note))
 
-  // Vorhandenes neu anordnen
+  // Rearrange existing elements
   if (ops.arrange) {
     const a = ops.arrange
     const map = byId()
@@ -292,7 +292,7 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
     if (frame) growFrame(frame, target)
   }
 
-  // Verbinder prüfen
+  // Check connectors
   const ids = new Set(notes.filter((n) => n.kind !== 'connector').map((n) => n.id))
   for (const n of notes) {
     if (n.kind !== 'connector') continue
@@ -302,10 +302,10 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   return { notes, added }
 }
 
-/** So viele Einträge listet whiteboard_read höchstens auf (der Rest bleibt gespeichert und wird nur nicht ausgegeben) */
+/** At most this many entries are listed by whiteboard_read (the rest stays stored and is just not output) */
 export const READ_MAX_ITEMS = 1500
 
-/** Lesbare Liste für die Harness: Bereiche mit Inhalt, freie Elemente, Verbinder – mit IDs zum Weiterarbeiten. */
+/** Readable list for the harness: areas with content, free elements, connectors – with IDs for further work. */
 export function whiteboardReadText(title: string, artifactId: string, version: number, notes: DesignNote[]): string {
   const lines = [`# ${title} (${artifactId}) – Whiteboard, Version ${version}`, '']
   if (!notes.length) return [...lines, 'Empty. Create elements with whiteboard_edit (add).'].join('\n')
@@ -316,7 +316,7 @@ export function whiteboardReadText(title: string, artifactId: string, version: n
     return `${indent}- ${n.id} · ${kindLabel[n.kind]}${n.shape ? ` (${n.shape})` : ''}${colorLabel(n.color)} · “${n.text.replace(/\s+/g, ' ').slice(0, 200)}”${r ? ` · ${r.x},${r.y} ${r.w}×${r.h}` : ''}`
   }
   const byId = new Map(notes.map((n) => [n.id, n]))
-  // Große Boards: die Ausgabe an die Harness wird gekürzt (mit Hinweis) – gespeichert bleibt immer alles
+  // Large boards: the output to the harness is truncated (with a note) – everything always stays stored
   let listed = 0
   const push = (s: string) => {
     if (listed++ < READ_MAX_ITEMS) lines.push(s)

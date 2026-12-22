@@ -1,5 +1,5 @@
-// Live-Artefakte (Stufe 4): Raum (room) lokal und über den Transport, kurze Antworten (ask) mit Fake-Harness – nie ein
-// echter Lauf –, Claude-kompatible Seiten-API (db, sample, room, user) und Import von Claude-Fähigkeiten.
+// Live artifacts (stage 4): room locally and over the transport, short answers (ask) with a fake harness – never a
+// real run –, Claude-compatible page API (db, sample, room, user) and import of Claude capabilities.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,7 +25,7 @@ const { newKey, sealJson, openJson } = await import('@protocol')
 import type { HarnessEvent, HarnessRun, SampleInput } from '../src/main/harness/types'
 import type { RuntimePush } from '../src/shared/api/runtime'
 
-// ---------- Fake-Harness: antwortet mit festem Text in Stücken, zählt Läufe, lässt sich anhalten ----------
+// ---------- Fake harness: answers with fixed text in chunks, counts runs, can be stopped ----------
 const runs: SampleInput[] = []
 let answer = (p: string) => `Antwort auf: ${p}`
 let hold: Promise<void> | null = null
@@ -92,22 +92,22 @@ const I1 = 'inst-aaaa-1111'
 const I2 = 'inst-bbbb-2222'
 const call = (body: Record<string, unknown>) => runtimeCall(artifactId, v(), body)
 
-describe('Manifest: room und ask', () => {
-  it('nimmt room mit Themen und ask, lehnt falsche Angaben ab', () => {
+describe('Manifest: room and ask', () => {
+  it('accepts room with topics and ask, rejects wrong values', () => {
     const m = validateManifest({ runtime: 1, capabilities: { room: { topics: { move: 'interact' } }, ask: true } })
     expect(m.capabilities).toEqual({ room: { topics: { move: 'interact' } }, ask: {} })
     for (const bad of [{ room: { topics: { move: 'view' } } }, { room: { other: 1 } }, { ask: { images: true } }, { room: { topics: { 'a b': 'interact' } } }])
       expect(() => validateManifest({ runtime: 1, capabilities: bad }), JSON.stringify(bad)).toThrow(ManifestError)
   })
-  it('Info meldet Raum und womit geantwortet würde', () => {
+  it('info reports the room and what would answer', () => {
     const i = runtimeInfo(artifactId, v())!
     expect(i.room).toEqual({ topics: { chef: 'admin' } })
     expect(i.ask).toEqual({ harness: 'claude-code', reason: null })
   })
 })
 
-describe('Raum auf diesem Gerät', () => {
-  it('Anwesenheit und Ereignisse zwischen zwei offenen Seiten, Absender hört sich nicht selbst', async () => {
+describe('Room on this device', () => {
+  it('presence and events between two open pages, sender does not hear itself', async () => {
     expect(await call({ op: 'room.join', instance: I1, room: '' })).toMatchObject({ ok: true })
     expect(await call({ op: 'room.join', instance: I2, room: '' })).toMatchObject({ ok: true })
     expect(await call({ op: 'room.presence', instance: I1, room: '', state: { cursor: [1, 2] } })).toMatchObject({ ok: true })
@@ -120,17 +120,17 @@ describe('Raum auf diesem Gerät', () => {
     expect(await call({ op: 'room.emit', instance: I1, room: '', event: 'move', data: { x: 1 } })).toMatchObject({ ok: true })
     expect(pushes.map((p) => [p.instance, p.push.topic])).toEqual([[I2, 'room.event']])
     expect(pushes[0].push).toMatchObject({ event: 'move', data: { x: 1 }, from: { id: I1 } })
-    // anderer Raum (join(name)) hört nichts davon
+    // another room (join(name)) hears none of it
     await call({ op: 'room.join', instance: I2, room: 'gruppe-1' })
     pushes.length = 0
     await call({ op: 'room.emit', instance: I1, room: '', event: 'move', data: 2 })
     expect(pushes.every((p) => p.push.topic !== 'room.event' || (p.push as { room: string }).room === '')).toBe(true)
-    // Seite zu: verschwindet bei den anderen
+    // page closed: disappears for the others
     pushes.length = 0
     closeRuntimeInstance(I1)
     expect(lastPeers(I2).peers.map((p) => p.id)).toEqual([I2])
   })
-  it('Grenzen: Größe, Takt, Raumname, erst betreten', async () => {
+  it('limits: size, rate, room name, join first', async () => {
     expect(await call({ op: 'room.emit', instance: I1, room: '', event: 'x', data: 1 })).toMatchObject({ code: 'invalid_request' })
     await call({ op: 'room.join', instance: I1, room: '' })
     expect(await call({ op: 'room.emit', instance: I1, room: '', event: 'x', data: 'y'.repeat(17 * 1024) })).toMatchObject({ code: 'too_large' })
@@ -140,7 +140,7 @@ describe('Raum auf diesem Gerät', () => {
     for (let i = 0; i < 60 && !limited; i++) limited = (await call({ op: 'room.emit', instance: I1, room: '', event: 'x', data: i })).ok === false
     expect(limited).toBe(true)
   })
-  it('Stufen: Lesende senden keine Ereignisse, Admin-Themen nur Admins (Absender und Empfänger)', () => {
+  it('levels: readers send no events, admin topics only admins (sender and receiver)', () => {
     const push = () => undefined
     const a = { projectId, artifactId, room: 'stufen' }
     room.joinRoom({ ...a, instance: 'viewer-111', user: 'v', level: 'view', topics: { chef: 'admin' }, push })
@@ -148,13 +148,13 @@ describe('Raum auf diesem Gerät', () => {
     expect(() => room.emitRoom(a, 'viewer-111', 'move', 1, Date.now())).toThrow(/nur ansieht/)
     expect(() => room.emitRoom(a, 'editor-222', 'chef', 1, Date.now())).toThrow(/Besitzer und Admins/)
     expect(() => room.emitRoom(a, 'editor-222', 'move', 1, Date.now())).not.toThrow()
-    // Presence dürfen alle
+    // everyone may send presence
     expect(() => room.setPresence(a, 'viewer-111', { hier: true }, Date.now())).not.toThrow()
   })
 })
 
-describe('Raum über den Transport', () => {
-  it('Eingang: Stufe des Absenders prüft der Empfänger, Herzschlag, Verbindung weg', async () => {
+describe('Room over the transport', () => {
+  it('inbound: receiver checks the sender level, heartbeat, connection lost', async () => {
     const sent: unknown[] = []
     room.setRoomTransport({ join: (x) => sent.push(['join', x.room]), leave: (x) => sent.push(['leave', x.room]), send: (_x, m) => sent.push(m) })
     await call({ op: 'room.join', instance: I1, room: '' })
@@ -167,27 +167,27 @@ describe('Raum über den Transport', () => {
     expect(pushes).toEqual([])
     room.roomIncoming(a, { conn: 'c9', user: 'lea', level: 'interact' }, { k: 'event', inst: 'x', event: 'move', data: 7 }, t0)
     expect(pushes[0].push).toMatchObject({ topic: 'room.event', data: 7, from: { id: 'c9:x', user: 'lea' } })
-    // Neuling meldet sich: wir schicken unsere Anwesenheit, er erscheint in den Teilnehmern
+    // newcomer announces itself: we send our presence, it appears among the participants
     sent.length = 0
     room.roomIncoming(a, { conn: 'c9', user: 'lea', level: 'interact' }, { k: 'hello', inst: 'x' }, t0)
     expect(sent).toEqual([{ k: 'presence', inst: I1, state: {} }])
     const peers = () => (pushes.filter((p) => p.push.topic === 'room.peers').at(-1)!.push as { peers: { id: string }[] }).peers.map((p) => p.id)
     expect(peers()).toEqual([I1, 'c9:x'])
-    // verstummt: nach 45 s weg; Herzschlag schickt die eigene Anwesenheit erneut
+    // goes silent: gone after 45 s; heartbeat sends own presence again
     sent.length = 0
     room.roomTick(t0 + 46_000)
     expect(peers()).toEqual([I1])
     expect(sent).toEqual([{ k: 'presence', inst: I1, state: {} }])
-    // Verbindung weg
+    // connection lost
     room.roomIncoming(a, { conn: 'c8', user: 'max', level: 'view' }, { k: 'presence', inst: 'y', state: { a: 1 } }, t0 + 46_000)
     expect(peers()).toContain('c8:y')
     room.roomConnGone('c8')
     expect(peers()).toEqual([I1])
-    // Müll fällt still weg
+    // garbage is dropped silently
     expect(() => room.roomIncoming(a, { conn: 'c1', user: 'x', level: 'admin' }, 'kaputt')).not.toThrow()
   })
 
-  it('room-relay: verschlossen über den Live-Kanal, nur mit Feature, Empfang geöffnet', async () => {
+  it('room-relay: sealed over the live channel, only with feature, receive opened', async () => {
     const key = await newKey()
     const out: Record<string, unknown>[] = []
     const listeners: ((m: Record<string, unknown>) => void)[] = []
@@ -201,11 +201,11 @@ describe('Raum über den Transport', () => {
       roomLevelOf: async (_o, account) => (account === 'lea' ? 'interact' : 'view')
     })
     const settle = () => new Promise((r) => setTimeout(r, 30))
-    // ohne Feature: nichts geht über den Kanal
+    // without feature: nothing goes over the channel
     await call({ op: 'room.join', instance: I1, room: '' })
     await settle()
     expect(out).toEqual([])
-    // Server meldet es (hello): offene Räume werden betreten, Anwesenheit erfragt
+    // server announces it (hello): open rooms are joined, presence requested
     feature = true
     for (const fn of listeners) fn({ type: 'hello', features: [ROOM_RELAY_FEATURE] })
     await settle()
@@ -216,16 +216,16 @@ describe('Raum über den Transport', () => {
     const aad = `alraune-room-v1\nobj1\n${tag}`
     expect(await openJson(key, out[1].body as string, aad)).toEqual({ k: 'hello', inst: I1 })
     expect(JSON.stringify(out[1])).not.toContain(I1)
-    // Empfang: Ereignis von lea (Bearbeiterin) kommt an, von max (nur lesend) nicht
+    // receive: event from lea (editor) arrives, from max (read-only) not
     pushes.length = 0
     const msg = async (account: string, payload: unknown) => ({ type: 'room.msg', object: 'obj1', tag, kv: 3, from: { account, conn: 'k1' }, body: await sealJson(key, payload, aad) })
     for (const fn of listeners) fn(await msg('max', { k: 'event', inst: 'z', event: 'move', data: 1 }))
     for (const fn of listeners) fn(await msg('lea', { k: 'event', inst: 'z', event: 'move', data: 2 }))
-    // falsch verschlossen: verworfen
+    // wrongly sealed: discarded
     for (const fn of listeners) fn({ type: 'room.msg', object: 'obj1', tag, kv: 3, from: { account: 'lea', conn: 'k1' }, body: await sealJson(key, { k: 'event', inst: 'z', event: 'move', data: 3 }, 'falsch') })
     await settle()
     expect(pushes.filter((p) => p.push.topic === 'room.event').map((p) => (p.push as { data: unknown }).data)).toEqual([2])
-    // Kanal zu: entfernte Teilnehmer weg
+    // channel closed: remote participants gone
     for (const fn of listeners) fn(await msg('lea', { k: 'presence', inst: 'z', state: {} }))
     await settle()
     for (const fn of listeners) fn({ type: 'room.reset' })
@@ -235,8 +235,8 @@ describe('Raum über den Transport', () => {
   })
 })
 
-describe('Antworten (ask) mit Fake-Harness', () => {
-  it('erst Zustimmung, dann Antwort mit Zwischenständen; ohne Häkchen not_granted', async () => {
+describe('Answers (ask) with fake harness', () => {
+  it('consent first, then answer with intermediate states; without checkbox not_granted', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], ask: false })
     expect(await call({ op: 'ask', instance: I1, askId: 'q1', messages: 'Hallo' })).toMatchObject({ code: 'not_granted' })
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], ask: true })
@@ -245,11 +245,11 @@ describe('Antworten (ask) mit Fake-Harness', () => {
     expect(r).toMatchObject({ ok: true, result: { text: 'x'.repeat(2500), truncated: false } })
     const texts = pushes.filter((p) => p.instance === I1 && p.push.topic === 'ask.text').map((p) => (p.push as { text: string }).text.length)
     expect(texts).toEqual([1000, 2000, 2500])
-    // Verlauf wird zu einem Auftrag, Systemanweisung fest davor
+    // history becomes one task, system prompt fixed in front
     expect(runs.at(-1)!.prompt).toContain('Conversation so far')
     expect(runs.at(-1)!.system).toMatch(/no tools/)
   })
-  it('Grenzen: Eingabe, Ausgabe (truncated), eine zugleich, pro Minute', async () => {
+  it('limits: input, output (truncated), one at a time, per minute', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], ask: true })
     expect(await call({ op: 'ask', instance: I1, askId: 'g1', messages: 'y'.repeat(ASK_LIMITS.inputChars + 1) })).toMatchObject({ code: 'too_large' })
     answer = () => 'z'.repeat(ASK_LIMITS.outputChars + 5000)
@@ -267,7 +267,7 @@ describe('Antworten (ask) mit Fake-Harness', () => {
     for (let i = 0; i < 8 && !limited; i++) limited = ((await call({ op: 'ask', instance: I1, askId: `m${i}`, messages: 'x' })) as { code?: string }).code === 'rate_limited'
     expect(limited).toBe(true)
   })
-  it('Abbruch über die Seite und beim Schließen der Seite', async () => {
+  it('abort via the page and when the page closes', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], ask: true })
     let release!: () => void
     hold = new Promise((r) => (release = r))
@@ -286,7 +286,7 @@ describe('Antworten (ask) mit Fake-Harness', () => {
     expect(await q).toMatchObject({ code: 'cancelled' })
     expect(cancelAsk(artifactId, 'gibt-es-nicht')).toBe(false)
   })
-  it('Organisation sperrt die Harness: not_granted, Seite sieht ask nicht', async () => {
+  it('organization blocks the harness: not_granted, page does not see ask', async () => {
     getRepo().setSetting(HARNESS_POLICY_KEY, { orgs: { o1: ['codex'] }, projects: { [projectId]: 'o1' } })
     try {
       expect(runtimeInfo(artifactId, v())!.ask).toMatchObject({ harness: null })
@@ -295,13 +295,13 @@ describe('Antworten (ask) mit Fake-Harness', () => {
       getRepo().setSetting(HARNESS_POLICY_KEY, { orgs: {}, projects: {} })
     }
   })
-  it('Tageszähler bleibt über einen Neustart (in den Einstellungen)', async () => {
+  it('daily counter survives a restart (in the settings)', async () => {
     const now = Date.now()
     getRepo().setSetting('runtime.askHistory', { [artifactId]: Array.from({ length: ASK_LIMITS.perDay }, (_, i) => now - 3_600_000 - i) })
     const r = await runAsk({ artifactId, projectId, key: 'k:d1', askId: 'd1', messages: [{ role: 'user', content: 'x' }], now }, () => undefined)
     expect(r).toMatchObject({ ok: false, code: 'rate_limited', message: expect.stringMatching(/pro Tag/) })
   })
-  it('Claude Code: ohne Werkzeuge, ohne MCP, ohne Sitzung, ohne Nutzer-Einstellungen', () => {
+  it('Claude Code: without tools, without MCP, without session, without user settings', () => {
     const args = buildClaudeSampleArgs({ prompt: 'x', system: 'S' })
     const at = (flag: string) => args[args.indexOf(flag) + 1]
     expect(at('--tools')).toBe('')
@@ -315,7 +315,7 @@ describe('Antworten (ask) mit Fake-Harness', () => {
   })
 })
 
-describe('Seiten-API wie bei Claude (window.claude.use)', () => {
+describe('Page API like in Claude (window.claude.use)', () => {
   function page(capabilities: string[]) {
     const opened: MessagePort[] = []
     const inst = 'page-inst-0001'
@@ -326,7 +326,7 @@ describe('Seiten-API wie bei Claude (window.claude.use)', () => {
           if (!port || msg.__ls !== 1) return
           opened.push(port)
           port.postMessage({ type: 'hello', capabilities, userId: 'local' })
-          // wie die Oberfläche: Instanz setzen, Pushes weiterreichen
+          // like the UI: set instance, pass pushes along
           internal.on('ui', (e: { type: string; instance?: string; push?: RuntimePush }) => {
             if (e.type === 'artifact.push' && e.instance === inst) port.postMessage({ type: 'push', push: e.push })
           })
@@ -343,7 +343,7 @@ describe('Seiten-API wie bei Claude (window.claude.use)', () => {
     return { claude: (win as { claude: { use: (n: string) => Promise<any> } }).claude, close: () => opened.forEach((p) => p.close()) }
   }
 
-  it('db: Momentaufnahmen mit exists/data(), private Pfade data/users/<id>', async () => {
+  it('db: snapshots with exists/data(), private paths data/users/<id>', async () => {
     const { claude, close } = page(['store', 'room', 'ask'])
     try {
       const db = await claude.use('db')
@@ -364,7 +364,7 @@ describe('Seiten-API wie bei Claude (window.claude.use)', () => {
       await db.collection(`data/users/${me}`).doc('notiz').set({ text: 'privat' })
       const mine = await db.collection(`data/users/${me}`).get()
       expect(mine.docs.map((d: { ref: { path: string } }) => d.ref.path)).toEqual([`data/users/${me}/notiz`])
-      // dahinter liegt es im privaten Bereich users/<ich>/data
+      // behind it, it lives in the private area users/<me>/data
       const store = await claude.use('store')
       expect((await store.doc(`users/${me}/data/notiz`).get()).data).toEqual({ text: 'privat' })
     } finally {
@@ -372,7 +372,7 @@ describe('Seiten-API wie bei Claude (window.claude.use)', () => {
     }
   })
 
-  it('sample und sample.json, room mit onPeers; unbekannte Namen null', async () => {
+  it('sample and sample.json, room with onPeers; unknown names null', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], ask: true })
     const { claude, close } = page(['store', 'room', 'ask'])
     try {
@@ -403,7 +403,7 @@ describe('Seiten-API wie bei Claude (window.claude.use)', () => {
     }
   })
 
-  it('ohne ask-Fähigkeit: sample null', async () => {
+  it('without ask capability: sample null', async () => {
     const { claude, close } = page(['store'])
     try {
       expect(await claude.use('sample')).toBeNull()
@@ -415,8 +415,8 @@ describe('Seiten-API wie bei Claude (window.claude.use)', () => {
   })
 })
 
-describe('Import von Claude-Fähigkeiten', () => {
-  it('bildet db, room, sample, downloads und mcp ab und warnt bei allem, was nicht passt', () => {
+describe('Import of Claude capabilities', () => {
+  it('maps db, room, sample, downloads and mcp and warns about everything that does not fit', () => {
     const r = manifestFromClaude(
       {
         db: { rules: [{ path: 'votes', read: 'view', write: 'self' }, { path: 'votes/{self}', write: 'interact' }, { path: 'raeume/{id}/nachrichten', read: 'view', write: 'owner' }, { path: 'data/users/{self}' }] },
@@ -445,19 +445,19 @@ describe('Import von Claude-Fähigkeiten', () => {
     expect(w).toMatch(/local server/)
     expect(w).not.toMatch(/user/)
   })
-  it('false heißt nicht erklärt', () => {
+  it('false means not declared', () => {
     const r = manifestFromClaude({ db: {}, downloads: false, sample: false, room: false, assets: false })
     expect(r.manifest.capabilities).toEqual({ store: { rules: {} } })
     expect(r.warnings).toEqual([])
   })
-  it('artifact_declare nimmt claude_capabilities, aber nicht zusammen mit capabilities', () => {
+  it('artifact_declare accepts claude_capabilities, but not together with capabilities', () => {
     const s = { projectId, threadId: null }
     const { summary } = declareArtifactForTool(s, artifactId, { claude_capabilities: { db: {}, room: {}, sample: {} } })
     expect(summary).toMatch(/Room/)
     expect(summary).toMatch(/Notes on the import/)
     expect(runtimeInfo(artifactId, v())!.store).toEqual({ rules: {} })
     expect(() => declareArtifactForTool(s, artifactId, { capabilities: { store: {} }, claude_capabilities: { db: {} } })).toThrow(/not both/)
-    // zurück auf das Test-Manifest
+    // back to the test manifest
     declareArtifactForTool(s, artifactId, { capabilities: { room: { topics: { chef: 'admin' } }, ask: {}, store: {} } })
   })
 })

@@ -1,4 +1,4 @@
-// Nachrichten live halten: message.created hängt an, message.delta verlängert den Text (Zuwachs, evtl. mehrere Token).
+// Keep messages live: message.created appends, message.delta extends the text (increment, possibly several tokens).
 import { useEffect, useRef, useState } from 'react'
 import type { Message } from '@/api/contract'
 import { useMacEvents } from './data'
@@ -15,7 +15,7 @@ export function useLiveMessages(macId: string | undefined, projectId: string | u
     reloadRef.current = reload
   }, [reload])
 
-  // Frisch geladener Stand ersetzt den Live-Stand (Server ist die Wahrheit) – Anpassung während des Renderns
+  // Freshly loaded state replaces the live state (the server is the truth) – adjustment during render
   const [lastLoaded, setLastLoaded] = useState(loaded)
   if (loaded !== lastLoaded) {
     setLastLoaded(loaded)
@@ -28,7 +28,7 @@ export function useLiveMessages(macId: string | undefined, projectId: string | u
       setMessages((prev) => (prev.some((m) => m.id === e.message.id) ? prev : [...prev, e.message]))
     } else if (e.type === 'message.delta') {
       if (e.projectId !== projectId || (e.threadId ?? null) !== threadId) return
-      // Nachricht noch unbekannt (z. B. created verpasst): nachladen statt raten
+      // Message still unknown (e.g. missed created): reload instead of guessing
       if (!known.current.has(e.messageId)) {
         if (!pending.current) {
           pending.current = true

@@ -1,5 +1,5 @@
-// Gerätewechsel-Dienst (Vertrag: startHandoff, getHandoffStatus). Verdrahtet den testbaren Ablauf
-// (runner.ts) mit globalem Kontext, Thread-Manager, Tailscale und Oberfläche.
+// Device handoff service (contract: startHandoff, getHandoffStatus). Wires the testable flow
+// (runner.ts) to the global context, thread manager, Tailscale and the UI.
 import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os'
 import { app } from 'electron'
 import type { HandoffStatus } from '@shared/ipc'
@@ -23,7 +23,7 @@ import { createSimulatorRemote } from '../simulator/remote'
 import { t } from '@shared/i18n'
 
 const statuses = new Map<string, HandoffStatus>()
-/** So lange darf das andere Gerät nach einer Rückhol-Anfrage brauchen, bis sein Angebot ankommt. */
+/** How long the other device may take after a return request until its offer arrives. */
 const RETURN_START_TIMEOUT_MS = 120_000
 const active = new Set<string>()
 let server: PeerServer | null = null
@@ -32,25 +32,25 @@ let devicesHint: string | null = null
 let timer: NodeJS.Timeout | null = null
 let peerTimer: NodeJS.Timeout | null = null
 let ensuring = false
-/** Zuletzt gemeldeter Grund, warum der Peer-Server nicht startet (nur bei Änderung erneut ins Log). */
+/** Last reported reason why the peer server doesn't start (logged again only on change). */
 let lastPeerWarning: string | null = null
-/** So oft wird geprüft, ob der Peer-Server zur aktuellen Tailscale-Adresse passt. */
+/** How often it is checked whether the peer server matches the current Tailscale address. */
 const PEER_RECHECK_MS = 20_000
 
-/** role: 'receive' = dieses Gerät empfängt (auch nach eigener Rückhol-Anfrage) – die Oberfläche meldet Ende/Fehler global. */
+/** role: 'receive' = this device receives (also after its own return request) – the UI reports end/error globally. */
 function setStatus(s: HandoffStatus, role: 'send' | 'receive' = 'send'): void {
   statuses.set(s.projectId, s)
   emitUi({ type: 'handoff.progress', projectId: s.projectId, phase: s.phase, percent: s.percent, detail: s.detail ?? undefined, role })
 }
 
-/** Ausgelassene Ordner: Einstellung `handoff.excludeDirs`, sonst Standardliste. */
+/** Excluded folders: setting `handoff.excludeDirs`, otherwise the default list. */
 function excludeDirs(): string[] {
   return getCtx().repo.getSetting<string[]>('handoff.excludeDirs', DEFAULT_EXCLUDE_DIRS)
 }
 
 /**
- * opts.threadIds: bei projectId = „Ohne Projekt“ die Chats, die umziehen. Bei einem echten Projekt ziehen damit
- * zusätzlich diese Chats ohne Projekt mit um („Alles mitnehmen“) – erst das Projekt, dann die Chats.
+ * opts.threadIds: with projectId = "Ohne Projekt", the chats that move. With a real project, these chats
+ * without a project additionally move along ("Take everything") – first the project, then the chats.
  */
 export async function startHandoff(projectId: string, deviceId: string, opts: { threadIds?: string[] } = {}): Promise<void> {
   if (projectId !== INBOX_PROJECT_ID && opts.threadIds?.length) {
@@ -70,7 +70,7 @@ export async function startHandoff(projectId: string, deviceId: string, opts: { 
   if (!device.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: device.name }))
   const baseUrl = peerUrl(device.tailscaleIp, peerPort())
   await fetchHello(baseUrl, { timeoutMs: 4000 }).catch(async () => {
-    // Geräteliste sofort auffrischen, sonst zeigt die Auswahl bis zum nächsten Takt noch „Leitstand läuft“
+    // Refresh the device list immediately, otherwise the selection keeps showing "Leitstand running" until the next tick
     await refreshDeviceList().catch(() => undefined)
     throw new Error(t('{product} isn’t running on {device} (or port {port} isn’t reachable)', { product: PRODUCT_NAME, device: device.name, port: peerPort() }))
   })
@@ -90,7 +90,7 @@ export async function startHandoff(projectId: string, deviceId: string, opts: { 
       { baseUrl, name: device.name },
       projectId === INBOX_PROJECT_ID ? { threadIds: opts.threadIds ?? [] } : {}
     )
-    // Läuft jetzt drüben: vorgewärmte Prozesse hier (Koordinator, Threads) hätten beim Zurückholen einen alten Sitzungsstand
+    // Now running over there: prewarmed processes here (coordinator, threads) would have a stale session state when bringing it back
     if (projectId === INBOX_PROJECT_ID) for (const id of opts.threadIds ?? []) void discardWarmRuns(id)
     else {
       void discardWarmRuns(`coordinator:${projectId}`)
@@ -100,7 +100,7 @@ export async function startHandoff(projectId: string, deviceId: string, opts: { 
     active.delete(projectId)
     emitUi({ type: 'project.updated', projectId })
     emitUi({ type: 'projects.changed' })
-    // Chats ohne Projekt: die offene Chat-Ansicht braucht ihre eigene Meldung (Sperre, Banner, Eingabefeld)
+    // Chats without a project: the open chat view needs its own notification (lock, banner, input field)
     if (projectId === INBOX_PROJECT_ID) for (const id of opts.threadIds ?? []) emitUi({ type: 'thread.updated', projectId, threadId: id })
   }
 }
@@ -109,7 +109,7 @@ export function getHandoffStatus(projectId: string): HandoffStatus {
   return statuses.get(projectId) ?? { projectId, phase: 'idle', percent: 0, targetDevice: null, detail: null }
 }
 
-/** Gesperrtes Projekt vom Gerät zurückholen, auf dem es gerade läuft (gleicher Weg umgekehrt). */
+/** Bring a locked project back from the device it is currently running on (same path in reverse). */
 export async function reclaimProject(projectId: string): Promise<void> {
   const { repo } = getCtx()
   const project = repo.getProject(projectId)
@@ -120,8 +120,8 @@ export async function reclaimProject(projectId: string): Promise<void> {
   if (!device?.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: project.lockedByDevice }))
   await requestReturn(peerUrl(device.tailscaleIp, peerPort()), projectId, { timeoutMs: 10_000 })
   setStatus({ projectId, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: t('Requested return from {device}', { device: device.name }) }, 'receive')
-  // Lehnt das andere Gerät ab, bevor es sendet (z. B. hält es dieses für zu alt), kommt hier nie ein Angebot an:
-  // nach einer Wartezeit ohne Fortschritt als fehlgeschlagen melden statt bei 5 % stehen zu bleiben.
+  // If the other device refuses before sending (e.g. it considers this one too old), no offer ever arrives here:
+  // after a wait without progress report it as failed instead of getting stuck at 5 %.
   const asked = statuses.get(projectId)
   setTimeout(() => {
     if (statuses.get(projectId) !== asked) return
@@ -129,7 +129,7 @@ export async function reclaimProject(projectId: string): Promise<void> {
   }, RETURN_START_TIMEOUT_MS).unref?.()
 }
 
-/** Chats ohne Projekt von dem Gerät zurückholen, auf dem sie gerade laufen (je Gerät eine Anfrage). */
+/** Bring chats without a project back from the device they are currently running on (one request per device). */
 export async function reclaimThreads(threadIds: string[]): Promise<void> {
   const { repo } = getCtx()
   const byDevice = new Map<string, string[]>()
@@ -146,7 +146,7 @@ export async function reclaimThreads(threadIds: string[]): Promise<void> {
     if (!device?.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: name }))
     await requestReturn(peerUrl(device.tailscaleIp, peerPort()), INBOX_PROJECT_ID, { timeoutMs: 10_000, threadIds: ids })
     setStatus({ projectId: INBOX_PROJECT_ID, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: t('Requested return from {device}', { device: name }) }, 'receive')
-    // Wie bei Projekten: beginnt das andere Gerät nicht, nicht bei 5 % stehen bleiben
+    // As with projects: if the other device doesn't start, don't get stuck at 5 %
     const asked = statuses.get(INBOX_PROJECT_ID)
     setTimeout(() => {
       if (statuses.get(INBOX_PROJECT_ID) !== asked) return
@@ -169,7 +169,7 @@ export function getDevicesHint(): string | null {
 
 const REMOTE_ENABLED_KEY = 'remote.enabled'
 
-/** Darf die iPhone-App diesen Mac steuern? Standard an; abschaltbar unter Einstellungen → Geräte. */
+/** May the iPhone app control this Mac? On by default; can be turned off under Settings → Devices. */
 export function isRemoteEnabled(): boolean {
   return getCtx().repo.getSetting<boolean>(REMOTE_ENABLED_KEY, true) !== false
 }
@@ -182,10 +182,10 @@ export function setRemoteEnabled(on: boolean): boolean {
 const GB = 1024 ** 3
 const ACTIVE: ReadonlySet<string> = new Set(['queued', 'running', 'needs_you', 'review'])
 
-/** Zustand dieses Macs für die Geräte-Ansicht der iPhone-App. */
+/** This Mac's state for the iPhone app's device view. */
 function remoteStatus(): RemoteStatus {
   const { repo, deviceName } = getCtx()
-  // Für die App der Name aus Tailscale („MacBook Pro von Marcel“); der Rechnername trägt im Heimnetz oft „….fritz.box“
+  // For the app the name from Tailscale ("MacBook Pro von Marcel"); on a home network the host name often carries "….fritz.box"
   const shownName = repo.listDevices().find((d) => d.isSelf)?.name || deviceName
   const activeThreads = repo
     .listProjects()
@@ -206,8 +206,8 @@ function remoteStatus(): RemoteStatus {
 }
 
 /**
- * Peer-Server auf der eigenen Tailscale-IPv4 starten, sobald Tailscale verbunden ist. Läuft beim Start und danach
- * regelmäßig: Startet die App vor Tailscale (Anmeldung, Mac aufgeweckt) oder wechselt die IP, kommt der Server nach.
+ * Start the peer server on our own Tailscale IPv4 as soon as Tailscale is connected. Runs at startup and then
+ * regularly: if the app starts before Tailscale (sign-in, Mac woken up) or the IP changes, the server follows.
  */
 async function ensurePeerServer(): Promise<void> {
   if (ensuring) return
@@ -251,9 +251,9 @@ async function ensurePeerServer(): Promise<void> {
           repo.addEvent('handoff.received', { source: sourceDevice, threads: result.resumeThreadIds, warnings: result.warnings }, result.projectId)
           emitUi({ type: 'projects.changed' })
           emitUi({ type: 'project.updated', projectId: result.projectId })
-          // Übernommener Projekt-Chat kommt ohne message.created
+          // A taken-over project chat arrives without message.created
           emitUi({ type: 'chat.changed', projectId: result.projectId })
-          // Zurückgeholte Chats ohne Projekt sind hier wieder frei: offene Ansichten auffrischen
+          // Chats without a project that were brought back are free again here: refresh open views
           if (result.projectId === INBOX_PROJECT_ID) for (const t of repo.listThreads(INBOX_PROJECT_ID)) emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
           await resumeAfterHandoff(
             {
@@ -282,18 +282,18 @@ async function ensurePeerServer(): Promise<void> {
         }
       })
       console.log(`[handoff] Peer server on ${server.host}:${server.port}`)
-      // Hinweis und „läuft hier“ in der Geräteliste sofort auffrischen, nicht erst beim nächsten Minutenlauf
+      // Refresh the notice and "running here" in the device list immediately, not only on the next per-minute run
       void refreshDeviceList().catch(() => undefined)
     } else {
       devicesHint = t('Tailscale isn’t connected. Device handoff unavailable.')
     }
   } catch (err) {
     const hint = t('Device handoff unavailable: {error}', { error: (err as Error).message })
-    // Beim regelmäßigen Nachprüfen nur melden, wenn sich der Grund ändert
+    // On the regular recheck only report when the reason changes
     if (hint !== lastPeerWarning) console.warn('[handoff]', hint)
     lastPeerWarning = hint
     devicesHint = hint
-    // Start gescheitert (z. B. Adresse noch nicht gebunden): die Bridge nicht am UI-Bus hängen lassen
+    // Start failed (e.g. address not bound yet): don't leave the bridge attached to the UI bus
     if (!server) {
       remote?.close()
       remote = null
@@ -303,7 +303,7 @@ async function ensurePeerServer(): Promise<void> {
   }
 }
 
-/** Beim App-Start: Peer-Server (wird alle 20 s nachgezogen) und Geräteliste alle 60 s. */
+/** On app start: peer server (re-checked every 20 s) and device list every 60 s. */
 export async function startHandoffServices(): Promise<void> {
   await ensurePeerServer()
   await refreshDeviceList().catch(() => undefined)

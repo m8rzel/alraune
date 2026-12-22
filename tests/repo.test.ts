@@ -10,8 +10,8 @@ function freshRepo(): Repo {
   return new Repo(openDatabase(join(dir, 'test.db')))
 }
 
-describe('Datenmodell', () => {
-  it('legt Projekt mit Zielbild und Memory an', () => {
+describe('data model', () => {
+  it('creates a project with goal and memory', () => {
     const repo = freshRepo()
     const p = repo.createProject({ name: 'Demo', path: '/tmp' })
     const docs = repo.listDocs(p.id)
@@ -19,18 +19,18 @@ describe('Datenmodell', () => {
     expect(repo.listProjects()).toHaveLength(1)
   })
 
-  it('versioniert Memory-Dokumente', () => {
+  it('versions memory documents', () => {
     const repo = freshRepo()
     const p = repo.createProject({ name: 'Demo', path: '/tmp' })
     const goal = repo.getDocBySlug(p.id, 'zielbild')!
     repo.saveDoc(goal.id, '# Neu', 'user')
-    repo.saveDoc(goal.id, '# Neu', 'user') // unverändert → keine neue Version
+    repo.saveDoc(goal.id, '# Neu', 'user') // unchanged → no new version
     repo.saveDoc(goal.id, '# Neuer', 'coordinator')
     expect(repo.getDoc(goal.id)!.version).toBe(3)
     expect(repo.listVersions(goal.id).map((v) => v.version)).toEqual([3, 2, 1])
   })
 
-  it('Threads, Nachrichten, Checkliste, Entscheidungen', () => {
+  it('threads, messages, checklist, decisions', () => {
     const repo = freshRepo()
     const p = repo.createProject({ name: 'Demo', path: '/tmp' })
     const t = repo.createThread({ projectId: p.id, title: 'Bug fixen', harness: 'claude-code' })
@@ -50,7 +50,7 @@ describe('Datenmodell', () => {
     expect(repo.listDecisions(p.id, true)).toHaveLength(0)
   })
 
-  it('Routing-Regeln mit Zählern und Gültigkeit', () => {
+  it('routing rules with counters and validity', () => {
     const repo = freshRepo()
     const p = repo.createProject({ name: 'Demo', path: '/tmp' })
     const g = repo.saveRule({ taskKind: 'research', harness: 'gemini', fallback: ['claude-code'] })
@@ -68,7 +68,7 @@ describe('Datenmodell', () => {
     expect(upd.fallback).toEqual(['claude-code'])
   })
 
-  it('Geräte-Tabelle', () => {
+  it('devices table', () => {
     const repo = freshRepo()
     repo.upsertDevice({ id: 'n1', name: 'Mac mini', hostname: 'mac-mini', tailscaleIp: '100.1.1.1', os: 'macOS', isSelf: false, online: true, leitstandRunning: false })
     repo.upsertDevice({ id: 'n1', name: 'Mac mini', hostname: 'mac-mini', tailscaleIp: '100.1.1.1', os: 'macOS', isSelf: false, online: false, leitstandRunning: false })
@@ -77,8 +77,8 @@ describe('Datenmodell', () => {
   })
 })
 
-describe('Erinnerungen', () => {
-  it('löst fällige Erinnerungen aus', async () => {
+describe('reminders', () => {
+  it('fires due reminders', async () => {
     const { mkdtempSync } = await import('node:fs')
     const { initContext } = await import('../src/main/context')
     const { fireDueReminders } = await import('../src/main/threads/reminders')
@@ -95,8 +95,8 @@ describe('Erinnerungen', () => {
   })
 })
 
-describe('Reihenfolge „zuletzt“ = letzte echte Aktivität', () => {
-  it('Öffnen, Umbenennen, Anpinnen sortieren nicht um; neue Nachricht und Laufstatus schon', async () => {
+describe('order "recent" = last real activity', () => {
+  it('opening, renaming, pinning do not reorder; a new message and run status do', async () => {
     const repo = freshRepo()
     const p = repo.createProject({ name: 'Demo', path: '/tmp' })
     const q = repo.createProject({ name: 'Zweites', path: '/tmp' })
@@ -106,21 +106,21 @@ describe('Reihenfolge „zuletzt“ = letzte echte Aktivität', () => {
     const order = () => repo.listThreads(p.id).map((t) => t.title)
     expect(order()).toEqual(['B', 'A'])
     await new Promise((r) => setTimeout(r, 5))
-    // Chat öffnen (gelesen), umbenennen, Erinnerung, Modell: bleibt
+    // Open chat (read), rename, reminder, model: stays
     repo.updateThread(a.id, { unread: false })
     repo.updateThread(a.id, { title: 'A2', reminderAt: null, model: 'haiku' })
     expect(order()).toEqual(['B', 'A2'])
-    // gleicher Status ist keine Aktivität
+    // same status is not activity
     repo.updateThread(a.id, { status: a.status })
     expect(order()).toEqual(['B', 'A2'])
-    // neue Nachricht: nach oben
+    // new message: to the top
     repo.addMessage({ projectId: p.id, threadId: a.id, role: 'user', content: 'Neu' })
     expect(order()).toEqual(['A2', 'B'])
     await new Promise((r) => setTimeout(r, 5))
-    // Laufstatus: nach oben
+    // run status: to the top
     repo.updateThread(b.id, { status: 'running' })
     expect(order()).toEqual(['B', 'A2'])
-    // Projekte: Anpinnen/Umbenennen ändert nichts, Nachricht schon
+    // Projects: pinning/renaming changes nothing, a message does
     const projOrder = () => repo.listProjects().map((x) => x.name)
     await new Promise((r) => setTimeout(r, 5))
     repo.addMessage({ projectId: q.id, threadId: null, role: 'user', content: 'hallo' })

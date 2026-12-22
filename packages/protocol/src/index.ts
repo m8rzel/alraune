@@ -1,4 +1,4 @@
-// Gemeinsame Krypto- und Protokoll-Teile für App, Server und Web-Ansicht (Apache 2.0).
+// Shared crypto and protocol parts for app, server and web view (Apache 2.0).
 export * from './sodium'
 export * from './keys'
 export * from './envelope'

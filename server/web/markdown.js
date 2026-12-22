@@ -1,14 +1,14 @@
-// Kleiner Markdown-Leser für die Web-Ansicht der Links. Bewusst ohne HTML: parseMarkdown liefert einen Baum aus
-// einfachen Objekten, toDom baut daraus Elemente nur mit createElement/textContent. Roh-HTML im Text bleibt Text.
-// Links nur mit http(s) oder mailto; Bilder werden nicht geladen (CSP img-src 'self', kein Nachladen von außen),
-// sondern als Verweis gezeigt. Unterstützt: Überschriften, Absätze, Listen (auch verschachtelt, Aufgaben), Zitate,
-// Code-Blöcke, Tabellen, Trennlinien, `Code`, **fett**, *kursiv*, ~~durchgestrichen~~, [Text](Adresse), Autolinks.
+// Small Markdown reader for the web view of links. Deliberately without HTML: parseMarkdown returns a tree of
+// plain objects, toDom builds elements from it only with createElement/textContent. Raw HTML in the text stays text.
+// Links only with http(s) or mailto; images are not loaded (CSP img-src 'self', no loading from outside),
+// but shown as a reference. Supported: headings, paragraphs, lists (also nested, tasks), quotes,
+// code blocks, tables, horizontal rules, `code`, **bold**, *italic*, ~~strikethrough~~, [text](address), autolinks.
 
 const SAFE_URL = /^(https?:\/\/|mailto:)/i
 
 /** @typedef {{ t: string, [k: string]: unknown }} MdNode */
 
-/** Inline-Text → Knoten (text, code, strong, em, del, link, br) */
+/** Inline text → nodes (text, code, strong, em, del, link, br) */
 export function parseInline(src) {
   const out = []
   let buf = ''
@@ -36,7 +36,7 @@ export function parseInline(src) {
         continue
       }
     }
-    // Bild → Verweis (wird nie geladen)
+    // image → reference (never loaded)
     if (c === '!' && src[i + 1] === '[') {
       const m = /^!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/.exec(rest)
       if (m) {
@@ -69,7 +69,7 @@ export function parseInline(src) {
         continue
       }
     }
-    // fett / kursiv / durchgestrichen
+    // bold / italic / strikethrough
     if (c === '*' || c === '_' || c === '~') {
       const word = c === '_' && i > 0 && /\w/.test(src[i - 1])
       if (!word) {
@@ -121,7 +121,7 @@ const cells = (line) =>
 
 const isBlockStart = (line) => FENCE.test(line) || HEADING.test(line) || HR.test(line) || QUOTE.test(line) || ITEM.test(line)
 
-/** Markdown-Text → Block-Knoten */
+/** Markdown text → block nodes */
 export function parseMarkdown(text) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n')
   return parseBlocks(lines)
@@ -136,7 +136,7 @@ function parseBlocks(lines) {
       i++
       continue
     }
-    // Code-Block
+    // code block
     const fence = FENCE.exec(line)
     if (fence) {
       const close = new RegExp(`^ {0,3}${fence[1][0]}{${fence[1].length},}\\s*$`)
@@ -147,7 +147,7 @@ function parseBlocks(lines) {
       out.push({ t: 'pre', lang: fence[2] || '', v: body.join('\n') })
       continue
     }
-    // eingerückter Code (4 Leerzeichen) nur am Blockanfang
+    // indented code (4 spaces) only at the start of a block
     if (/^( {4}|\t)/.test(line) && !ITEM.test(line)) {
       const body = []
       while (i < lines.length && (/^( {4}|\t)/.test(lines[i]) || !lines[i].trim())) body.push(lines[i++].replace(/^( {4}|\t)/, ''))
@@ -178,7 +178,7 @@ function parseBlocks(lines) {
       i = r.next
       continue
     }
-    // Tabelle: Kopfzeile + Trennzeile
+    // table: header row + separator row
     if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
       const head = cells(line)
       const align = cells(lines[i + 1]).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : ''))
@@ -193,7 +193,7 @@ function parseBlocks(lines) {
       })
       continue
     }
-    // Absatz
+    // paragraph
     const body = [line.trim()]
     i++
     while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i]) && !(lines[i].includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])))
@@ -203,7 +203,7 @@ function parseBlocks(lines) {
   return out
 }
 
-/** Liste ab Zeile i; tiefer eingerückte Zeilen gehören zum Eintrag (verschachtelte Listen, Fortsetzungen) */
+/** List from line i; more deeply indented lines belong to the item (nested lists, continuations) */
 function parseList(lines, start) {
   const first = ITEM.exec(lines[start])
   const indent = first[1].length
@@ -218,7 +218,7 @@ function parseList(lines, start) {
     while (i < lines.length) {
       const l = lines[i]
       if (!l.trim()) {
-        // Leerzeile: Eintrag geht weiter, wenn danach eingerückt fortgesetzt wird
+        // blank line: the item continues if it is continued indented afterwards
         const next = lines[i + 1]
         if (next !== undefined && next.trim() && next.length - next.trimStart().length > indent) {
           body.push('')
@@ -240,16 +240,16 @@ function parseList(lines, start) {
       body[0] = body[0].slice(task[0].length)
     }
     const blocks = parseBlocks(body)
-    // einfacher Eintrag: nur ein Absatz → ohne <p>
+    // simple item: only one paragraph → without <p>
     const children = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0].children : null
     node.items.push({ check, inline: children, blocks: children ? [] : blocks })
-    // Leerzeilen zwischen Einträgen derselben Liste überspringen
+    // skip blank lines between items of the same list
     while (i < lines.length && !lines[i].trim() && lines[i + 1] !== undefined && ITEM.test(lines[i + 1]) && ITEM.exec(lines[i + 1])[1].length === indent) i++
   }
   return { node, next: i }
 }
 
-/** Knoten → DOM (nur createElement/textContent; doc = document) */
+/** Node → DOM (only createElement/textContent; doc = document) */
 export function toDom(doc, nodes) {
   const frag = doc.createDocumentFragment()
   for (const n of nodes) frag.append(node(doc, n))
@@ -288,7 +288,7 @@ function node(doc, n) {
     case 'p':
       return el(doc, 'p', n.children)
     case 'h':
-      // h1 ist der Titel der Seite, h2 die Unterhaltung: Überschriften im Text ab h3
+      // h1 is the page title, h2 the conversation: headings in the text from h3
       return el(doc, `h${Math.min(6, n.level + 2)}`, n.children)
     case 'hr':
       return doc.createElement('hr')

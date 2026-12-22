@@ -1,4 +1,4 @@
-// App-Einstellungen (Sprache, Darstellung, Face ID, Demo-Modus, Name, Mitteilungen), gespeichert im SecureStore.
+// App settings (language, appearance, Face ID, demo mode, name, notifications), stored in SecureStore.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DEFAULT_LOCALE, setLocale, type Locale } from '@/i18n'
 import { readJson, writeJson } from '@/lib/storage'
@@ -7,15 +7,15 @@ export type Appearance = 'system' | 'light' | 'dark'
 
 export interface Settings {
   appearance: Appearance
-  /** Face ID vor Stoppen, Starten und Entscheiden. */
+  /** Face ID before stop, start and decide. */
   faceId: boolean
-  /** Beispieldaten statt echter Macs. Standard, solange kein Mac eingetragen ist. */
+  /** Sample data instead of real Macs. The default as long as no Mac is registered. */
   demoMode: boolean
-  /** Für die Begrüßung auf der Startseite; leer = ohne Namen. */
+  /** For the greeting on the home page; empty = without a name. */
   userName: string
-  /** Lokale Mitteilung bei neuer offener Entscheidung. */
+  /** Local notification on a new open decision. */
   notifyDecisions: boolean
-  /** Lokale Mitteilung, wenn ein Thread fertig ist, fehlschlägt oder dich braucht. */
+  /** Local notification when a thread is done, fails or needs you. */
   notifyThreads: boolean
   /** UI language; English by default. */
   language: Locale

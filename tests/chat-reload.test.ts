@@ -1,5 +1,5 @@
-// Projekt-Chat lädt nur bei Ereignissen neu, die ihn betreffen. Messung: Ereignisse aus 20 Design-Speicherungen über den
-// echten Weg der Oberfläche (changeDesignFromApp wie 'hub.design.change') – wie oft hätte chat.list neu geladen?
+// Project chat reloads only on events that concern it. Measurement: events from 20 design saves via the
+// real UI path (changeDesignFromApp like 'hub.design.change') – how often would chat.list have reloaded?
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ import { changeDesignFromApp, readDesign } from '../src/main/hub/design'
 import { createDesignForTool } from '../src/main/mcp/tools'
 import { reloadsProjectChat } from '../src/renderer/src/views/project/chatReload'
 
-/** Bisherige Bedingung (vor der Änderung): jedes project.updated des Projekts lud den Chat neu */
+/** Previous condition (before the change): every project.updated of the project reloaded the chat */
 const before = (pid: string, e: UiEvent): boolean =>
   (e.type === 'message.created' && e.projectId === pid && e.threadId === null) || (e.type === 'project.updated' && e.projectId === pid)
 
@@ -23,8 +23,8 @@ beforeAll(() => {
   setDispatcherForTests({ sendToThread: async () => undefined, sendChat: async () => undefined, startThread: async () => { throw new Error('nicht erwartet') } })
 })
 
-describe('Projekt-Chat: Neuladen nur, wenn er betroffen ist', () => {
-  it('20 Design-Speicherungen: vorher je ein chat.list, jetzt keins', () => {
+describe('Project chat: reload only when it is affected', () => {
+  it('20 design saves: previously one chat.list each, now none', () => {
     const a = createDesignForTool({ projectId, threadId: null }, { title: 'Entwurf', boards: [{ name: 'Start', html: '<!DOCTYPE html><html><body><h1>0</h1></body></html>' }] })
     const boardId = readDesign(a.id).manifest.boards[0].id
     const events: UiEvent[] = []
@@ -42,7 +42,7 @@ describe('Projekt-Chat: Neuladen nur, wenn er betroffen ist', () => {
     expect(now).toBe(0)
   })
 
-  it('betroffen: neue Nachricht im Projekt-Chat und Abgleich (chat.changed); nicht: Thread, anderes Projekt', () => {
+  it('affected: new message in the project chat and sync (chat.changed); not: thread, other project', () => {
     const msg = getRepo().addMessage({ projectId, threadId: null, role: 'user', content: 'Hallo' })
     expect(reloadsProjectChat(projectId, { type: 'message.created', projectId, threadId: null, message: msg })).toBe(true)
     expect(reloadsProjectChat(projectId, { type: 'message.created', projectId, threadId: 'thr_x', message: msg })).toBe(false)

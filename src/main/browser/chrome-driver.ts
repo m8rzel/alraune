@@ -1,26 +1,26 @@
-// Browser-Treiber über Chrome (Chrome DevTools Protocol), ohne Electron. Zwei Betriebsarten:
-// - 'profile': Alraune startet sein eigenes Test-Chrome (Chrome for Testing, eigenes Programm – nie das installierte
-//   Google Chrome) mit eigenem, dauerhaftem Profil (Anmeldungen bleiben dort). Beendet wird es, sobald eine einstellbare
-//   Zeit lang kein Browser-Werkzeug mehr kam (idleMs), beim Wechsel der Einstellung und beim Beenden von Alraune.
-// - 'user':    Verbindung zum laufenden Chrome des Nutzers (Chrome 144+, chrome://inspect/#remote-debugging).
+// Browser driver via Chrome (Chrome DevTools Protocol), without Electron. Two modes:
+// - 'profile': Alraune starts its own test Chrome (Chrome for Testing, a separate program – never the installed
+//   Google Chrome) with its own persistent profile (sign-ins stay there). It is shut down once no browser tool has
+//   come for a configurable time (idleMs), when the setting changes and when Alraune quits.
+// - 'user':    connection to the user's running Chrome (Chrome 144+, chrome://inspect/#remote-debugging).
 //
-// Je Fensterschlüssel (Thread bzw. project:<id>) ein Tab, den Alraune selbst angelegt hat: standardmäßig im Hintergrund
-// im vorderen Chrome-Fenster (ohne Fokus zu nehmen, die Erweiterung legt ihn in die Gruppe „Alraune“), auf Wunsch
-// (windowPerThread) in einem eigenen Fenster. Andere Tabs werden nie angefasst: keine Target-Erkennung, keine Anmeldung an fremden Tabs, beim Beenden werden
-// nur die eigenen Tabs geschlossen (das Chrome des Nutzers läuft weiter).
+// Per window key (thread or project:<id>) one tab that Alraune created itself: by default in the background
+// in the front Chrome window (without taking focus, the extension puts it into the "Alraune" group), on request
+// (windowPerThread) in a window of its own. Other tabs are never touched: no target discovery, no attaching to foreign tabs, on shutdown
+// only our own tabs are closed (the user's Chrome keeps running).
 //
-// Schutzregeln wie im eingebauten Browser (window.ts):
-// - Hauptseite nur zu erlaubten Adressen (isUrlAllowed), auch bei Weiterleitungen: Fetch.requestPaused (Document im
-//   Hauptrahmen) → sonst Fetch.failRequest und blocked merken.
-// - Unterressourcen über isRequestAllowed (Fetch). Grenze: WebSocket und Service-Worker-Anfragen laufen an Fetch des
-//   Tabs vorbei – deshalb nutzen Projekte mit „Netzwerk: ablehnen“ immer den eingebauten Browser (router.ts).
-// - Skripte in einer isolierten Welt (Page.createIsolatedWorld), die Seite sieht weder Variablen noch Ref-Tabelle.
-// - Keine Downloads: im eigenen Profil Browser.setDownloadBehavior deny; im Chrome des Nutzers (wo das alle seine
-//   Downloads träfe) werden Antworten der eigenen Tabs mit Anhang bzw. nicht anzeigbarem Typ abgebrochen.
-// - Keine Berechtigungen: im eigenen Profil global verweigert; im Chrome des Nutzers kann Alraune Berechtigungs-
-//   Abfragen ohnehin nicht beantworten (nur der Nutzer selbst), bestehende Freigaben des Profils gelten.
-// - JavaScript-Dialoge werden abgelehnt, Dateiauswahl abgefangen, neue Fenster der Seite (window.open) im selben Tab
-//   geöffnet, wenn erlaubt.
+// Protection rules as in the built-in browser (window.ts):
+// - Main page only to allowed addresses (isUrlAllowed), also on redirects: Fetch.requestPaused (Document in the
+//   main frame) → otherwise Fetch.failRequest and remember blocked.
+// - Subresources via isRequestAllowed (Fetch). Limit: WebSocket and service worker requests bypass the tab's
+//   Fetch – that's why projects with "Network: deny" always use the built-in browser (router.ts).
+// - Scripts in an isolated world (Page.createIsolatedWorld); the page sees neither variables nor the ref table.
+// - No downloads: in our own profile Browser.setDownloadBehavior deny; in the user's Chrome (where that would hit all
+//   their downloads) responses of our own tabs with an attachment or a non-displayable type are aborted.
+// - No permissions: denied globally in our own profile; in the user's Chrome Alraune cannot answer permission
+//   prompts anyway (only the user can), existing grants of the profile apply.
+// - JavaScript dialogs are dismissed, file choosers intercepted, new windows of the page (window.open) opened in the
+//   same tab if allowed.
 import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { BrowserDriver, CaptureResult, PageState, WindowOptions } from './driver'
@@ -33,7 +33,7 @@ const SCREENSHOT_WIDTH = 1024
 const THUMB_WIDTH = 320
 const WORLD_NAME = 'alraune-isolated'
 
-/** Berechtigungen, die im eigenen Profil verweigert werden (Browser.setPermission). */
+/** Permissions denied in our own profile (Browser.setPermission). */
 const DENIED_PERMISSIONS = [
   'geolocation',
   'notifications',
@@ -52,7 +52,7 @@ const DENIED_PERMISSIONS = [
   'display-capture'
 ]
 
-/** Anzeigbare Antworttypen; alles andere als Hauptdokument wäre ein Download. */
+/** Displayable response types; anything else as the main document would be a download. */
 export function isDownloadResponse(headers: { name: string; value: string }[], status: number): boolean {
   if (status >= 300 && status < 400) return false
   const get = (n: string) => headers.find((h) => h.name.toLowerCase() === n)?.value ?? ''
@@ -82,12 +82,12 @@ interface Tab {
   url: string
   title: string
   loading: boolean
-  /** Isolierte Welt des aktuellen Dokuments (je loaderId). */
+  /** Isolated world of the current document (per loaderId). */
   world: { loaderId: string; contextId: number } | null
   loaderId: string
   waiters: Set<() => void>
   closed: boolean
-  /** Tab-Modus: Kennung aus der Startadresse (about:blank#alraune-…), für die Tab-Gruppe der Erweiterung. */
+  /** Tab mode: ID from the start address (about:blank#alraune-…), for the extension's tab group. */
   marker: string | null
 }
 
@@ -105,20 +105,20 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export interface ChromeDriverOptions {
   mode: ChromeMode
-  /** Profilordner für 'profile' (dauerhaft, im App-Datenordner). */
+  /** Profile folder for 'profile' (persistent, in the app data folder). */
   profileDir?: string
-  /** Standard-Profilordner von Chrome für 'user' (dort liegt DevToolsActivePort). */
+  /** Chrome's default profile folder for 'user' (DevToolsActivePort lives there). */
   userProfileDir?: string
-  /** Zusätzliche Startargumente (Tests: --headless=new). */
+  /** Additional launch arguments (tests: --headless=new). */
   extraArgs?: string[]
-  /** Programm für 'profile': das Test-Chrome (lädt es bei Bedarf). Nie das installierte Google Chrome. */
+  /** Program for 'profile': the test Chrome (downloads it if needed). Never the installed Google Chrome. */
   chromePath?: () => string | null | Promise<string | null>
   /**
-   * true = je Thread ein eigenes Fenster; sonst (Standard) ein Tab im Hintergrund im vorderen Fenster, ohne den Fokus zu
-   * nehmen. Ist kein Fenster offen, legt Chrome eins an.
+   * true = a separate window per thread; otherwise (default) a background tab in the front window, without taking the
+   * focus. If no window is open, Chrome creates one.
    */
   windowPerThread?: () => boolean
-  /** 'profile': nach so vielen ms ohne Werkzeug-Aufruf das Test-Chrome beenden (Standard 10 Min.). */
+  /** 'profile': shut down the test Chrome after this many ms without a tool call (default 10 min). */
   idleMs?: () => number
 }
 
@@ -132,31 +132,31 @@ export class ChromeDriver implements BrowserDriver {
   private bySession = new Map<string, Tab>()
   private opening = new Map<string, Promise<Tab>>()
   private idleTimer: NodeJS.Timeout | null = null
-  /** Zählt shutdown(): ein Start, der währenddessen lief, verwirft sein Chrome gleich wieder. */
+  /** Counts shutdown(): a start that was running meanwhile discards its Chrome right away. */
   private generation = 0
   private opensInFlight = 0
-  /** Läuft gerade shutdown(): ein neuer Start wartet, bis das alte Chrome das Profil freigegeben hat. */
+  /** shutdown() is running: a new start waits until the old Chrome has released the profile. */
   private closing: Promise<void> | null = null
 
   constructor(private o: ChromeDriverOptions) {}
 
-  // ── Leerlauf (nur eigenes Test-Chrome) ────────────────────────────────────
+  // ── Idle (only our own test Chrome) ────────────────────────────────────
 
-  /** Jeder Werkzeug-Aufruf schiebt das automatische Beenden hinaus. */
+  /** Every tool call postpones the automatic shutdown. */
   private touch(): void {
     if (this.o.mode !== 'profile') return
     if (this.idleTimer) clearTimeout(this.idleTimer)
     const ms = Math.max(1_000, this.o.idleMs?.() ?? DEFAULT_IDLE_MS)
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
-      // Start oder Seitenaufruf läuft noch: das ist kein Leerlauf
+      // Start or page load still running: that is not idle
       if (this.connecting || this.opensInFlight > 0) return this.touch()
       if (this.conn || this.proc) void this.shutdown().catch(() => {})
     }, ms)
     this.idleTimer.unref?.()
   }
 
-  /** Läuft gerade ein von Alraune gestartetes Test-Chrome? (Tests, Anzeige) */
+  /** Is a test Chrome started by Alraune currently running? (tests, display) */
   running(): boolean {
     return !!this.proc && this.proc.exitCode === null
   }
@@ -176,7 +176,7 @@ export class ChromeDriver implements BrowserDriver {
         if (!this.o.profileDir) throw new Error('No profile folder set for Chrome.')
         const launched = await launchProfileChrome(path, this.o.profileDir, this.o.extraArgs ?? [])
         if (gen !== this.generation) {
-          // Während des Starts beendet (Leerlauf, Einstellung gewechselt, App endet): nicht stehen lassen
+          // Shut down during the start (idle, setting changed, app quitting): don't leave it running
           await launched.conn.send('Browser.close', {}, undefined, 3_000).catch(() => {})
           launched.conn.close()
           if (launched.proc.exitCode === null) launched.proc.kill()
@@ -187,7 +187,7 @@ export class ChromeDriver implements BrowserDriver {
         launched.proc.once('exit', () => {
           if (this.proc === launched.proc) this.proc = null
         })
-        // Eigenes Profil: keine Downloads, keine Berechtigungen – gilt für die ganze Chrome-Instanz von Alraune
+        // Our own profile: no downloads, no permissions – applies to Alraune's whole Chrome instance
         await conn.send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => {})
         for (const name of DENIED_PERMISSIONS)
           await conn.send('Browser.setPermission', { permission: { name }, setting: 'denied' }).catch(() => {})
@@ -240,12 +240,12 @@ export class ChromeDriver implements BrowserDriver {
         void this.refreshInfo(tab)
       }
     })
-    // Keine Dialoge (wie disableDialogs im eingebauten Browser)
+    // No dialogs (like disableDialogs in the built-in browser)
     conn.on('Page.javascriptDialogOpening', (_p, sid) => {
       if (tabOf(sid)) void conn.send('Page.handleJavaScriptDialog', { accept: false }, sid).catch(() => {})
     })
-    // Neue Fenster der Seite: das (wartend angehängte, noch leere) Fenster sofort schließen und die Adresse aus
-    // Page.windowOpen im eigenen Tab öffnen, wenn erlaubt; sonst blockieren. So lädt nie ein ungeprüftes Fenster.
+    // New windows of the page: close the (attached while waiting, still empty) window immediately and open the address from
+    // Page.windowOpen in our own tab if allowed; otherwise block. That way an unchecked window never loads.
     conn.on('Target.attachedToTarget', (p, sid) => {
       const info = p.targetInfo
       if (!tabOf(sid) || !info) return
@@ -262,7 +262,7 @@ export class ChromeDriver implements BrowserDriver {
       } catch {
         ok = false
       }
-      // kurz warten: das Skript, das das Fenster geöffnet hat (Klick), soll erst noch antworten
+      // wait briefly: the script that opened the window (click) should get to respond first
       if (ok) setTimeout(() => void conn.send('Page.navigate', { url }, tab.sessionId).catch(() => {}), 50)
       else tab.blocked = url
     })
@@ -273,7 +273,7 @@ export class ChromeDriver implements BrowserDriver {
     const url: string = p.request?.url ?? ''
     const sid = tab.sessionId
     try {
-      // Antwort-Phase: nur für Downloads im Chrome des Nutzers angemeldet
+      // Response stage: only registered for downloads in the user's Chrome
       if (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined) {
         if (p.responseStatusCode !== undefined && isDownloadResponse(p.responseHeaders ?? [], p.responseStatusCode)) {
           await conn.send('Fetch.failRequest', { requestId: id, errorReason: 'BlockedByClient' }, sid)
@@ -291,11 +291,11 @@ export class ChromeDriver implements BrowserDriver {
       }
       if (!ok) {
         if (isMainDoc) tab.blocked = url
-        // Hauptseite: „Aborted“ verwirft die Navigation ohne Fehlerseite, die alte Seite bleibt (wie will-navigate)
+        // Main page: "Aborted" discards the navigation without an error page, the old page stays (like will-navigate)
         await conn.send('Fetch.failRequest', { requestId: id, errorReason: isMainDoc ? 'Aborted' : 'BlockedByClient' }, sid)
       } else await conn.send('Fetch.continueRequest', { requestId: id }, sid)
     } catch {
-      /* Tab zu oder Anfrage schon erledigt */
+      /* tab closed or request already done */
     }
   }
 
@@ -329,10 +329,10 @@ export class ChromeDriver implements BrowserDriver {
     const conn = await this.connection()
     const ownWindow = this.o.windowPerThread?.() ?? false
     const marker = ownWindow ? null : `alraune-${randomBytes(9).toString('hex')}`
-    // background: der Nutzer behält Fenster und Tab im Vordergrund; newWindow false = Tab im zuletzt aktiven Fenster
+    // background: the user keeps their window and tab in the foreground; newWindow false = tab in the last active window
     const create = (newWindow: boolean) =>
       conn.send<{ targetId: string }>('Target.createTarget', { url: marker ? `about:blank#${marker}` : 'about:blank', newWindow, background: true })
-    // Kein normales Fenster offen (z. B. Test-Chrome gerade gestartet): dann eben ein neues Fenster
+    // No normal window open (e.g. test Chrome just started): then a new window it is
     const { targetId } = await create(ownWindow).catch((err) => {
       if (!ownWindow && err instanceof CdpError && /no browser is open/i.test(err.message)) return create(true)
       throw err
@@ -372,11 +372,11 @@ export class ChromeDriver implements BrowserDriver {
         patterns.push({ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }, { urlPattern: '*', resourceType: 'Other', requestStage: 'Response' })
       await s('Fetch.enable', { patterns })
       await s('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {})
-      // Hintergrund-Tab: wie ein Tab im Vordergrund behandeln (Fokus-Ereignisse, keine Einfrierung), damit Laden, Klicks,
-      // Skripte und Bildschirmfotos auch ohne Aktivieren zuverlässig laufen
+      // Background tab: treat like a foreground tab (focus events, no freezing), so that loading, clicks,
+      // scripts and screenshots work reliably without activating it
       await s('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
       await s('Page.setWebLifecycleState', { state: 'active' }).catch(() => {})
-      // Neue Fenster der Seite anhängen (wartend), um sie im eigenen Tab zu öffnen statt frei im Chrome
+      // Attach new windows of the page (waiting) to open them in our own tab instead of freely in Chrome
       await s('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }).catch(() => {})
       await s('Runtime.runIfWaitingForDebugger').catch(() => {})
     } catch (err) {
@@ -474,7 +474,7 @@ export class ChromeDriver implements BrowserDriver {
   private async openTab(opts: WindowOptions, url: string, timeoutMs: number): Promise<PageState> {
     let tab = this.tabs.get(opts.key)
     if (!tab || tab.closed || !this.conn || this.conn.closed) {
-      // parallele open() für denselben Key legen nur einen Tab an
+      // parallel open() calls for the same key create only one tab
       let p = this.opening.get(opts.key)
       if (!p) {
         p = this.createTab(opts).finally(() => this.opening.delete(opts.key))
@@ -497,7 +497,7 @@ export class ChromeDriver implements BrowserDriver {
 
   async evaluate<T>(key: string, script: string, timeoutMs: number): Promise<T> {
     const tab = this.getTab(key)
-    // Läuft gerade eine Navigation, erst abwarten – sonst landet das Skript im alten Dokument
+    // If a navigation is running, wait for it first – otherwise the script ends up in the old document
     if (tab.loading) await this.waitStopped(tab, timeoutMs)
     try {
       return await withTimeout(this.evalOnce<T>(tab, script, timeoutMs), timeoutMs, 'Skript')
@@ -603,23 +603,23 @@ export class ChromeDriver implements BrowserDriver {
     return this.has(key) ? this.tabs.get(key)!.marker : null
   }
 
-  /** Offene Schlüssel (für den Wechsel der Einstellung). */
+  /** Open keys (for switching the setting). */
   keys(): string[] {
     return [...this.tabs.keys()]
   }
 
   /**
-   * Beenden: eigene Tabs schließen. Im eigenen Profil auch das von Alraune gestartete Chrome beenden; das Chrome des
-   * Nutzers läuft weiter, nur die Verbindung wird getrennt.
+   * Shutdown: close our own tabs. With our own profile also quit the Chrome started by Alraune; the user's Chrome
+   * keeps running, only the connection is closed.
    */
   async shutdown(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
-    // Ein noch laufender Start (Test-Chrome wird geladen oder startet) beendet sein Chrome selbst, sobald er fertig ist
+    // A start still in progress (test Chrome being downloaded or starting) quits its Chrome itself once it is done
     this.generation++
     const conn = this.conn
     const proc = this.proc
-    // gleich lösen; ein open() während des Schließens wartet auf closing und startet dann ein neues Chrome
+    // release right away; an open() during closing waits for closing and then starts a new Chrome
     this.conn = null
     this.proc = null
     let done = () => {}
@@ -635,9 +635,9 @@ export class ChromeDriver implements BrowserDriver {
 
   private async closeOld(conn: CdpConnection | null, proc: ChildProcess | null): Promise<void> {
     const tabs = [...this.tabs.values()]
-    // Eigenes Chrome: gleich als Ganzes schließen (geht noch durch, auch wenn die App direkt danach endet)
+    // Our own Chrome: close it as a whole right away (still goes through even if the app quits right after)
     const browserClose = this.o.mode === 'profile' && conn && !conn.closed ? conn.send('Browser.close', {}, undefined, 3_000).catch(() => {}) : null
-    // Chrome des Nutzers: alle eigenen Tabs gleichzeitig schließen (Electron wartet bei will-quit nicht)
+    // The user's Chrome: close all our own tabs at once (Electron doesn't wait on will-quit)
     const closing = tabs.map((t) =>
       !browserClose && conn && !conn.closed ? conn.send('Target.closeTarget', { targetId: t.targetId }, undefined, 3_000).catch(() => {}) : Promise.resolve()
     )

@@ -1,5 +1,5 @@
-// Adressen im System-Browser öffnen. Test-Instanzen (LEITSTAND_TEST=1) öffnen nie wirklich etwas: die Adresse landet im
-// Log und – falls LEITSTAND_OPEN_LOG gesetzt ist – als Zeile in dieser Datei, damit Tests sie abholen können.
+// Open addresses in the system browser. Test instances (LEITSTAND_TEST=1) never actually open anything: the address goes to the
+// log and – if LEITSTAND_OPEN_LOG is set – as a line into that file, so that tests can pick it up.
 import { appendFileSync } from 'node:fs'
 import { shell } from 'electron'
 
@@ -16,7 +16,7 @@ export async function openExternal(url: string): Promise<void> {
   await shell.openExternal(url)
 }
 
-/** in Test-Instanzen abgefangene Adressen (sonst leer) */
+/** addresses intercepted in test instances (otherwise empty) */
 export function interceptedUrls(): readonly string[] {
   return opened
 }

@@ -1,7 +1,7 @@
-// „Nur Speicher“ Ende-zu-Ende: zwei bzw. drei SyncEngines gleichen über einen gemeinsamen Ordner (tmp) ab – und, wenn
-// ALRAUNE_TEST_S3 gesetzt ist (lokaler MinIO), über einen S3-Bucket. Kein Server. Einrichten, Koppeln (Code), 24 Wörter,
-// gleichzeitige Änderungen, Docs (Yjs), Anhänge, lange offline + Verdichten, abgebrochenes Schreiben, Konfliktkopie,
-// Platzhalter, Umzug, und: wer nur den Ordner hat, liest nichts.
+// "Storage only" end-to-end: two or three SyncEngines sync via a shared folder (tmp) – and, if
+// ALRAUNE_TEST_S3 is set (local MinIO), via an S3 bucket. No server. Setup, pairing (code), 24 words,
+// concurrent changes, docs (Yjs), attachments, long offline + compaction, aborted write, conflict copy,
+// placeholders, migration, and: whoever only has the folder reads nothing.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -39,7 +39,7 @@ async function sync(...xs: Dev[]): Promise<void> {
     }
 }
 
-/** Kopplung wie in der Oberfläche: neues Gerät zeigt Text, altes fügt ihn ein, beide vergleichen den Code */
+/** Pairing as in the UI: new device shows text, old one pastes it, both compare the code */
 async function pair(oldDev: Dev, newDev: Dev): Promise<void> {
   const { text } = await newDev.e.pairStart()
   const first = await oldDev.e.pairInspect(text)
@@ -48,7 +48,7 @@ async function pair(oldDev: Dev, newDev: Dev): Promise<void> {
   expect(n1.code).toMatch(/^\d{3} \d{3}$/)
   const o2 = await oldDev.e.pairInspect(text)
   expect(o2.code).toBe(n1.code)
-  // ohne Bestätigung am neuen Gerät wird keine Antwort übernommen
+  // without confirmation on the new device no answer is taken over
   expect((await newDev.e.pairPoll()).done).toBe(false)
   newDev.e.pairConfirm()
   expect(await oldDev.e.pairApprove(text)).toBe(true)
@@ -72,7 +72,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       for (const x of devs) x.e.stop()
     })
 
-    it('einrichten, zweites Gerät koppeln, drittes mit den Wörtern; Projekt, Nachrichten, Doc und Anhang kommen an', async () => {
+    it('set up, pair a second device, a third with the words; project, messages, doc and attachment arrive', async () => {
       const a = dev(root, 'a')
       const b = dev(root, 'b')
       const c = dev(root, 'c')
@@ -89,7 +89,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       a.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Hallo von A' })
       const DOC: DocKey = 'doc:doc_spec1'
       expect(writeLocal(a.d.repo, a.d.dataDir, DOC, p.id, { kind: 'doc', title: 'Spec Storch', text: 'Zeile 1\nZeile 2\n' }, { author: 'Du' })).toBe(true)
-      // Anhang (Kopie im Anhang-Ordner)
+      // Attachment (copy in the attachments folder)
       const adir = join(a.d.dataDir, 'attachments', p.id, '2026-12', randomBytes(4).toString('hex'))
       mkdirSync(adir, { recursive: true })
       const data = randomBytes(300_000)
@@ -98,7 +98,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       await a.e.setProject(p.id, true)
       expect(a.e.status().error).toBeNull()
 
-      // Gerät B: gleicher Ordner, Kopplung per Code
+      // Device B: same folder, pairing via code
       await b.e.storeConnect(target)
       expect(b.e.status().phase).toBe('needs_key')
       await pair(a, b)
@@ -111,7 +111,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       expect(local).toHaveLength(1)
       expect(Buffer.compare(readFileSync(local[0].path), data)).toBe(0)
 
-      // Design mit Bild: die Datei geht über den Speicher mit (Blob-Weg wie Anhänge), im Ordner nur Chiffrat
+      // Design with image: the file goes along via the storage (blob path like attachments), only ciphertext in the folder
       const KEYD: DocKey = 'design:art_bild'
       const html = '<!DOCTYPE html><html><body><img src="hero.png"></body></html>'
       expect(writeLocal(a.d.repo, a.d.dataDir, KEYD, p.id, { kind: 'design', title: 'Mit Bild', mode: null, boards: [{ id: 'start', name: 'Start', group: null, width: 800, height: 600 }], notes: [], html: { start: html } }, { author: 'Du' })).toBe(true)
@@ -129,7 +129,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
         expect(all(storeRoot).some((b2) => b2.includes(marker))).toBe(false)
       }
 
-      // Gerät C: mit den 24 Wörtern (falsche Wörter passen nicht)
+      // Device C: with the 24 words (wrong words do not fit)
       await c.e.storeConnect(target)
       const wrong = (await import('@protocol')).entropyToWords(randomBytes(32))
       await expect(c.e.restore(wrong)).rejects.toThrow(/gehören nicht zu diesem Speicher/)
@@ -140,7 +140,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       expect((await a.e.devices()).map((x) => x.name).sort()).toEqual(['Gerät a', 'Gerät b', 'Gerät c'])
     })
 
-    it('gleichzeitige Änderungen auf zwei Geräten (Nachrichten und dasselbe Doc) – alle haben danach alles', async () => {
+    it('concurrent changes on two devices (messages and the same doc) – afterwards everyone has everything', async () => {
       const [a, b, c] = devs
       const p = a.d.repo.db.prepare("SELECT local_id AS id FROM sync_objects WHERE local_kind = 'project'").get() as { id: string }
       const t = a.d.repo.db.prepare('SELECT id FROM threads WHERE project_id = ?').get(p.id) as { id: string }
@@ -149,7 +149,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       b.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'B gleichzeitig' })
       expect(writeLocal(a.d.repo, a.d.dataDir, DOC, p.id, { kind: 'doc', title: 'Spec Storch', text: 'Zeile 1 von A\nZeile 2\n' }, { author: 'Du' })).toBe(true)
       expect(writeLocal(b.d.repo, b.d.dataDir, DOC, p.id, { kind: 'doc', title: 'Spec Storch', text: 'Zeile 1\nZeile 2 von B\n' }, { author: 'Du' })).toBe(true)
-      // Kommentar am Doc (eigene Geräte, ohne Autor): kommt an, Erledigt von B kommt zurück
+      // Comment on the doc (own devices, without author): arrives, resolved by B comes back
       a.d.repo.db
         .prepare('INSERT INTO hub_doc_comments (id, doc_id, version, quote, body, resolved, thread_id, sent_at, created_at) VALUES (?, ?, 1, ?, ?, 0, NULL, NULL, ?)')
         .run('dcm_speicher1', 'doc_spec1', 'Zeile 2', 'Kommentar über den Speicher', new Date().toISOString())
@@ -161,14 +161,14 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       }
     })
 
-    it('Kommentar erledigt auf einem Gerät: alle sehen es', async () => {
+    it('comment resolved on one device: everyone sees it', async () => {
       const [a, b, c] = devs
       b.d.repo.db.prepare('UPDATE hub_doc_comments SET resolved = 1, state_at = ? WHERE id = ?').run(new Date().toISOString(), 'dcm_speicher1')
       await sync(b, a, c)
       for (const x of [a, c]) expect(x.d.repo.db.prepare('SELECT resolved FROM hub_doc_comments WHERE id = ?').get('dcm_speicher1')).toEqual({ resolved: 1 })
     })
 
-    it('Gerät lange offline, Verdichten dazwischen: es bekommt alles; Segmente bleiben, bis es gelesen hat', async () => {
+    it('device offline for a long time, compaction in between: it gets everything; segments stay until it has read', async () => {
       const [a, b, c] = devs
       const p = a.d.repo.db.prepare("SELECT local_id AS id FROM sync_objects WHERE local_kind = 'project'").get() as { id: string }
       const t = a.d.repo.db.prepare('SELECT id FROM threads WHERE project_id = ?').get(p.id) as { id: string }
@@ -178,7 +178,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
         await sync(a, b)
       }
       if (opts.folder) {
-        // Momentaufnahme liegt, Segmente, die C noch nicht gelesen hat, sind noch da
+        // Snapshot exists, segments that C has not read yet are still there
         const segs = readdirSync(join(storeRoot, STORE_DIR, 'devices', a.e.store.state().deviceId!, 'seg'))
         const snaps = readdirSync(join(storeRoot, STORE_DIR, 'devices', a.e.store.state().deviceId!, 'snap'))
         expect(snaps.length).toBe(1)
@@ -187,13 +187,13 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       }
       await sync(c)
       for (let i = 0; i < 8; i++) expect(msgs(c, p.id)).toContain(`Während C offline ${i}`)
-      // jetzt haben alle gelesen: nach dem nächsten Durchgang von A sind die alten Segmente weg
+      // now everyone has read: after A's next pass the old segments are gone
       await sync(a)
       if (opts.folder) {
         const segs = readdirSync(join(storeRoot, STORE_DIR, 'devices', a.e.store.state().deviceId!, 'seg'))
         expect(segs.every((n) => Number(n.slice(0, 12)) > a.e.store.state().snap!.seq)).toBe(true)
       }
-      // Neues Gerät D nach dem Verdichten: Momentaufnahme + Rest
+      // New device D after compaction: snapshot + rest
       const d = dev(root, 'd')
       devs.push(d)
       await d.e.storeConnect(target)
@@ -205,7 +205,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       a.e.store.compactAfter = 1000
     })
 
-    it.runIf(opts.folder)('abgebrochenes Schreiben, Konfliktkopie, iCloud-Platzhalter: nichts Falsches, nichts verloren', async () => {
+    it.runIf(opts.folder)('aborted write, conflict copy, iCloud placeholder: nothing wrong, nothing lost', async () => {
       const [a, b] = devs
       const p = a.d.repo.db.prepare("SELECT local_id AS id FROM sync_objects WHERE local_kind = 'project'").get() as { id: string }
       const t = a.d.repo.db.prepare('SELECT id FROM threads WHERE project_id = ?').get(p.id) as { id: string }
@@ -216,27 +216,27 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       const seq = a.e.store.state().head.seq
       const f = join(segDir, `${String(seq).padStart(12, '0')}.seg`)
       const full = readFileSync(f)
-      // halb geschrieben (Cloud-Ordner lädt noch)
+      // half written (cloud folder still loading)
       writeFileSync(f, full.subarray(0, 100))
       await sync(b)
       expect(msgs(b, p.id)).not.toContain('Halb angekommen')
-      // nur Platzhalter
+      // only a placeholder
       renameSync(f, join(segDir, `.${String(seq).padStart(12, '0')}.seg.icloud`))
       await sync(b)
       expect(msgs(b, p.id)).not.toContain('Halb angekommen')
       renameSync(join(segDir, `.${String(seq).padStart(12, '0')}.seg.icloud`), f)
       writeFileSync(f, full)
-      // Konfliktkopie daneben
+      // Conflict copy next to it
       copyFileSync(f, join(segDir, `${String(seq).padStart(12, '0')} (1).seg`))
       await sync(b)
       expect(msgs(b, p.id)).toContain('Halb angekommen')
       expect(b.e.store.status().warnings).toEqual([])
-      // A räumt die Kopie im eigenen Ordner auf
+      // A cleans up the copy in its own folder
       await a.e.syncNow()
       expect(readdirSync(segDir).some((n) => n.includes('(1)'))).toBe(false)
     })
 
-    it.runIf(opts.folder)('wer nur den Ordner hat, liest nichts', () => {
+    it.runIf(opts.folder)('whoever only has the folder reads nothing', () => {
       const all: string[] = []
       const walk = (d: string): void => {
         for (const n of readdirSync(d)) {
@@ -248,7 +248,7 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       walk(join(storeRoot, STORE_DIR))
       const blob = all.join('\n')
       for (const secret of ['Kranich', 'Reiher', 'Storch', 'Hallo von A', 'Gerät a', 'bericht.bin', 'Zeile 1']) expect(blob).not.toContain(secret)
-      // Datei- und Ordnernamen: nur Zufallskennungen und Nummern
+      // File and folder names: only random IDs and numbers
       const names: string[] = []
       const walkNames = (d: string): void => {
         for (const n of readdirSync(d)) {
@@ -260,28 +260,28 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       for (const n of names) expect(n).toMatch(/^(store\.json|devices|pairing|d[A-Za-z0-9_-]{16}|device\.json|manifest\.json|read\.json|seg|snap|blobs|[A-Za-z0-9_-]{16,64}|\d{12}\.(seg|snap)|\d+\.part|done\.json)$/)
     })
 
-    it.runIf(opts.folder)('Umzug: Nur Speicher → Nur lokal → neuer Speicher; Daten bleiben, alter Speicher nur auf Wunsch geleert', async () => {
+    it.runIf(opts.folder)('migration: storage only → local only → new storage; data stays, old storage emptied only on request', async () => {
       const b = devs[1]
       const before = b.d.repo.db.prepare('SELECT COUNT(*) AS n FROM messages').get()
       const projectId = (b.d.repo.db.prepare("SELECT local_id AS id FROM sync_objects WHERE local_kind = 'project'").get() as { id: string }).id
       await b.e.setStorage({ mode: 'local', url: null })
       expect(b.e.status()).toMatchObject({ phase: 'off', migration: { from: 'storage', projects: 1, canClearOld: true } })
       expect(b.d.repo.db.prepare('SELECT COUNT(*) AS n FROM messages').get()).toEqual(before)
-      // der alte Speicher ist unverändert da
+      // the old storage is still there unchanged
       expect(readdirSync(join(storeRoot, STORE_DIR))).toContain('store.json')
-      // neuer, leerer Ordner: mitgebrachtes Projekt schaltet sich ein, sobald der neue Ort bereit ist
+      // new, empty folder: the carried-over project switches on as soon as the new location is ready
       const fresh = mkdtempSync(join(tmpdir(), 'alraune-umzug-'))
       await b.e.storeConnect({ kind: 'folder', path: fresh })
       const { words: w2 } = await b.e.createKey()
       await b.e.confirmKey({ 0: w2[0], 1: w2[1], 2: w2[2] })
-      // start() gleicht gleich ab und schaltet das Projekt ein (läuft im Hintergrund)
+      // start() syncs right away and switches the project on (runs in the background)
       for (let i = 0; i < 50 && !b.e.status().projects.length; i++) await new Promise((r) => setTimeout(r, 100))
       b.e.stop()
       await b.e.syncNow()
       expect(b.e.status().projects.map((x) => x.id)).toEqual([projectId])
       expect(b.e.status().migration).toMatchObject({ canClearOld: true })
       expect(readdirSync(join(fresh, STORE_DIR, 'devices')).length).toBe(1)
-      // erst jetzt, auf Wunsch: alter Speicher geleert, neuer bleibt
+      // only now, on request: old storage emptied, new one stays
       await b.e.migrationClearOld()
       expect(readdirSync(storeRoot)).not.toContain(STORE_DIR)
       expect(readdirSync(join(fresh, STORE_DIR))).toContain('store.json')
@@ -296,10 +296,10 @@ scenario('Nur Speicher über einen gemeinsamen Ordner', (root) => {
   return { kind: 'folder', path: dir }
 }, { folder: true })
 
-// In App-Testinstanzen gefunden: ein neues Gerät C las Bs Log vor As Log. Bs Nachrichten gehören zu As Projekt, das C
-// erst aus As Log bekommt – sie wurden verworfen, der Lesestand ging trotzdem weiter. Jetzt: geparkt und nachgeholt.
-describe('Nur Speicher: Reihenfolge der Geräte-Logs', () => {
-  it('Einträge, deren Projekt aus einem noch nicht gelesenen Log kommt, gehen nicht verloren', async () => {
+// Found in app test instances: a new device C read B's log before A's log. B's messages belong to A's project, which C
+// only gets from A's log – they were discarded, yet the read position advanced. Now: parked and caught up later.
+describe('storage only: order of the device logs', () => {
+  it('entries whose project comes from a log not yet read are not lost', async () => {
     setVaultCipher(testVaultCipher)
     const root = tempRoot()
     const dir = join(root, 'gemeinsam')
@@ -319,7 +319,7 @@ describe('Nur Speicher: Reihenfolge der Geräte-Logs', () => {
       await sync(a, b)
       b.d.repo.addMessage({ projectId: p.id, role: 'user', content: 'Von B' })
       await sync(b)
-      // C kommt dazu, sieht As Ordner aber noch nicht (Cloud-Dienst hat ihn noch nicht gebracht)
+      // C joins, but does not see A's folder yet (cloud service has not delivered it yet)
       const devices = join(dir, STORE_DIR, 'devices')
       const aDir = a.e.store.state().deviceId!
       await c.e.storeConnect({ kind: 'folder', path: dir })
@@ -331,7 +331,7 @@ describe('Nur Speicher: Reihenfolge der Geräte-Logs', () => {
       renameSync(join(devices, `.${aDir}`), join(devices, aDir))
       await sync(c)
       expect(msgs(c, p.id)).toEqual(['Von A', 'Von B'])
-      // geparkt ist danach nichts mehr
+      // nothing is parked afterwards
       expect(c.d.repo.getSetting('sync.store.parked', null)).toBeNull()
     } finally {
       for (const x of [a, b, c]) x.e.stop()
@@ -339,10 +339,10 @@ describe('Nur Speicher: Reihenfolge der Geräte-Logs', () => {
   })
 })
 
-// In App-Testinstanzen gefunden: ein Gerät, das einen fremden Speicher-Ordner nur gewählt hatte (nie gekoppelt) und dann
-// auf „Nur lokal“ ging, bekam „Alten Speicher leeren“ angeboten – und hätte die Daten der anderen Geräte gelöscht.
-describe('Nur Speicher: alten Speicher leeren nur, wenn dieses Gerät dort eingetragen war', () => {
-  it('nur gewählter Ordner (Schlüssel fehlt noch) → kein Umzug mit Leeren, Speicher bleibt', async () => {
+// Found in app test instances: a device that had only selected a foreign storage folder (never paired) and then
+// went to "Local only" was offered "Empty old storage" – and would have deleted the other devices' data.
+describe('storage only: empty old storage only if this device was registered there', () => {
+  it('only selected folder (key still missing) → no migration with emptying, storage stays', async () => {
     setVaultCipher(testVaultCipher)
     const root = tempRoot()
     const dir = join(root, 'gemeinsam')
@@ -359,7 +359,7 @@ describe('Nur Speicher: alten Speicher leeren nur, wenn dieses Gerät dort einge
       expect(x.e.status().migration?.canClearOld ?? false).toBe(false)
       await expect(x.e.migrationClearOld()).rejects.toThrow(/keinen alten Speicher/)
       expect(readdirSync(join(dir, STORE_DIR))).toContain('store.json')
-      // ein eingetragenes Gerät bekommt das Angebot weiterhin
+      // a registered device still gets the offer
       await a.e.setStorage({ mode: 'local', url: null })
       expect(a.e.status().migration).toMatchObject({ canClearOld: true })
     } finally {
@@ -369,19 +369,19 @@ describe('Nur Speicher: alten Speicher leeren nur, wenn dieses Gerät dort einge
   })
 })
 
-describe('Nur Speicher: gleiche Gerätenamen', () => {
-  it('werden mit dem Ende der Kennung unterscheidbar, eindeutige bleiben unverändert', () => {
+describe('storage only: identical device names', () => {
+  it('become distinguishable by the end of the ID, unique ones stay unchanged', () => {
     const peer = (dev: string, name: string) => ({ dev, name }) as Peer
     const peers = [peer('dAAAAAAAAAAAAAAAA', 'Laptop'), peer('dBBBBBBBBBBBBBBBB', 'Laptop'), peer('dCCCCCCCCCCCCCCCC', 'Büro')]
     expect(peers.map((p) => peerLabel(p, peers))).toEqual(['Laptop (…AAAA)', 'Laptop (…BBBB)', 'Büro'])
   })
 })
 
-// Lokaler MinIO: ALRAUNE_TEST_S3=http://127.0.0.1:<port>|<bucket>|<access>|<secret>
+// Local MinIO: ALRAUNE_TEST_S3=http://127.0.0.1:<port>|<bucket>|<access>|<secret>
 const S3 = process.env.ALRAUNE_TEST_S3
 describe.skipIf(!S3)('S3', () => {
   beforeAll(async () => {
-    // Bucket anlegen (MinIO startet leer); schon vorhanden ist auch gut
+    // Create bucket (MinIO starts empty); already existing is fine too
     const [endpoint, bucket, accessKeyId, secretAccessKey] = S3!.split('|')
     const url = new URL(`${endpoint}/${bucket}`)
     const payloadHash = createHash('sha256').update('').digest('hex')

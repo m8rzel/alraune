@@ -1,6 +1,6 @@
-// Block 4: Diff-Parsing, Änderungen je Thread, Übernehmen (sauber/Konflikt/dreckiger Projektordner), Verwerfen,
-// gh-Erkennung (mit Attrappe) und Kostenaggregation. Test-Repos nur in einem eigenen Ordner
-// (LEITSTAND_TEST_SCRATCH, sonst das System-Temp-Verzeichnis).
+// Block 4: diff parsing, changes per thread, merge (clean/conflict/dirty project folder), discard,
+// gh detection (with stub) and cost aggregation. Test repos only in a dedicated folder
+// (LEITSTAND_TEST_SCRATCH, otherwise the system temp directory).
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -55,7 +55,7 @@ beforeEach(() => {
 })
 
 describe('Parser', () => {
-  it('numstat -z mit Umbenennung und Binärdatei', () => {
+  it('numstat -z with rename and binary file', () => {
     const out = '3\t1\tsrc/a.ts\0-\t-\tbild.png\0' + '2\t0\t\0alt/x.ts\0neu/x.ts\0'
     const m = parseNumstatZ(out)
     expect(m.get('src/a.ts')).toEqual({ additions: 3, deletions: 1 })
@@ -73,7 +73,7 @@ describe('Parser', () => {
     ])
   })
 
-  it('Unified-Diff mit Zeilennummern, Kürzung und Binärhinweis', () => {
+  it('unified diff with line numbers, truncation and binary hint', () => {
     const text = [
       'diff --git a/a.txt b/a.txt',
       'index 1..2 100644',
@@ -102,7 +102,7 @@ describe('Parser', () => {
     expect(parseUnifiedDiff('diff --git a/b.png b/b.png\nBinary files a/b.png and b/b.png differ\n').binary).toBe(true)
   })
 
-  it('porcelain -z und merge-tree', () => {
+  it('porcelain -z and merge-tree', () => {
     expect(parsePorcelainZ(' M a.txt\0?? neu.txt\0R  neu.ts\0alt.ts\0')).toEqual(['a.txt', 'neu.txt', 'neu.ts'])
     const oid = 'a'.repeat(40)
     expect(parseMergeTree(`${oid}\n`, 0)).toEqual({ tree: oid, conflicts: [] })
@@ -110,8 +110,8 @@ describe('Parser', () => {
   })
 })
 
-describe('Änderungen je Thread', () => {
-  it('zeigt Commits und uncommittete Änderungen (inkl. neuer und binärer Dateien)', async () => {
+describe('changes per thread', () => {
+  it('shows commits and uncommitted changes (incl. new and binary files)', async () => {
     const { thread, wt, branch } = await threadWithWorktree()
     writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\nvier\n')
     g(wt, 'commit', '-qam', 'app geändert')
@@ -129,7 +129,7 @@ describe('Änderungen je Thread', () => {
     expect(by['neu.txt']).toMatchObject({ status: 'added', additions: 1, deletions: 0 })
     expect(by['alt.txt']).toMatchObject({ status: 'deleted' })
     expect(by['bild.bin']).toMatchObject({ status: 'added', binary: true })
-    // Der echte Index des Worktrees bleibt unberührt (neu.txt weiter untracked)
+    // The worktree's real index stays untouched (neu.txt still untracked)
     expect(g(wt, 'status', '--porcelain')).toContain('?? neu.txt')
 
     const fd = await threadFileDiff(thread.id, 'app.txt')
@@ -138,7 +138,7 @@ describe('Änderungen je Thread', () => {
     await expect(threadFileDiff(thread.id, '../../etc/passwd')).rejects.toThrow(/gehört nicht/)
   })
 
-  it('große Diffs werden gekürzt', async () => {
+  it('large diffs are truncated', async () => {
     const { thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'gross.txt'), Array.from({ length: 1200 }, (_, i) => `zeile ${i}`).join('\n') + '\n')
     const fd = await threadFileDiff(thread.id, 'gross.txt', 100)
@@ -147,7 +147,7 @@ describe('Änderungen je Thread', () => {
     expect(fd.totalLines).toBe(1201)
   })
 
-  it('ohne eigenen Worktree: nicht verfügbar mit Grund', async () => {
+  it('without own worktree: unavailable with reason', async () => {
     const repoDir = gitRepo()
     const p = getRepo().createProject({ name: 'X', path: repoDir })
     const t = getRepo().createThread({ projectId: p.id, title: 'Ohne', harness: 'codex' })
@@ -158,8 +158,8 @@ describe('Änderungen je Thread', () => {
   })
 })
 
-describe('Übernehmen', () => {
-  it('sauber per Squash: ein Commit im Projekt-Branch, uncommittetes vorher im Thread-Branch festgehalten', async () => {
+describe('merge', () => {
+  it('clean via squash: one commit in the project branch, uncommitted work recorded beforehand in the thread branch', async () => {
     const { repoDir, project, thread, wt, branch } = await threadWithWorktree()
     writeFileSync(join(wt, 'app.txt'), 'eins\nzwei\ndrei\nvier\n')
     g(wt, 'commit', '-qam', 'vier')
@@ -168,21 +168,21 @@ describe('Übernehmen', () => {
     const pv = await mergePreview(thread.id)
     expect(pv).toMatchObject({ ok: true, blocker: null, targetBranch: 'main', conflicts: [], dirtyFiles: [], worktreeUncommitted: 1 })
     expect(pv.files.map((f) => f.path).sort()).toEqual(['app.txt', 'neu.txt'])
-    // Vorschau ändert nichts
+    // Preview changes nothing
     expect(g(repoDir, 'rev-parse', 'HEAD')).toBe(before)
     expect(g(wt, 'status', '--porcelain')).toContain('?? neu.txt')
 
     const r = await mergeThread(thread.id, 'squash', 'Login-Bug behoben')
     expect(r.ok).toBe(true)
     expect(g(repoDir, 'rev-parse', 'HEAD')).toBe(r.commit)
-    expect(g(repoDir, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')).toHaveLength(2) // ein Elternteil
+    expect(g(repoDir, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')).toHaveLength(2) // one parent
     expect(g(repoDir, 'log', '-1', '--format=%s')).toBe('Login-Bug behoben')
     expect(readFileSync(join(repoDir, 'neu.txt'), 'utf8')).toBe('neu\n')
     expect(g(repoDir, 'status', '--porcelain')).toBe('')
     expect(g(repoDir, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
-    expect(g(wt, 'status', '--porcelain')).toBe('') // im Thread-Branch committet
+    expect(g(wt, 'status', '--porcelain')).toBe('') // committed in the thread branch
     expect(g(wt, 'log', '-1', '--format=%s')).toMatch(/^Alraune: open changes/)
-    // Thread erledigt, Ereignis im Projekt-Chat
+    // Thread done, event in the project chat
     expect(getRepo().getThread(thread.id)!.status).toBe('done')
     const chat = getRepo().listMessages(project.id, null)
     expect(chat.some((m) => m.kind === 'status' && m.meta.event === 'thread.merged' && m.content.includes('main'))).toBe(true)
@@ -190,7 +190,7 @@ describe('Übernehmen', () => {
     expect(branch.startsWith('leitstand/')).toBe(true)
   })
 
-  it('sauber per Merge: Merge-Commit mit zwei Eltern, auch wenn der Projekt-Branch weitergelaufen ist', async () => {
+  it('clean via merge: merge commit with two parents, even if the project branch has moved on', async () => {
     const { repoDir, thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'app.txt'), 'eins\nzwei\ndrei\nvier\n')
     g(wt, 'commit', '-qam', 'vier')
@@ -203,7 +203,7 @@ describe('Übernehmen', () => {
     expect(readFileSync(join(repoDir, 'README.md'), 'utf8')).toContain('geändert')
   })
 
-  it('Konflikt: abbrechen, Projektordner unverändert, Konfliktdateien genannt', async () => {
+  it('conflict: abort, project folder unchanged, conflict files named', async () => {
     const { repoDir, thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'app.txt'), 'eins\nTHREAD\ndrei\n')
     g(wt, 'commit', '-qam', 'thread')
@@ -223,7 +223,7 @@ describe('Übernehmen', () => {
     expect(getRepo().getThread(thread.id)!.status).toBe('review')
   })
 
-  it('dreckiger Projektordner: kein Übernehmen, klare Meldung', async () => {
+  it('dirty project folder: no merge, clear message', async () => {
     const { repoDir, thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'neu.txt'), 'x\n')
     writeFileSync(join(repoDir, 'README.md'), 'lokal geändert\n')
@@ -237,11 +237,11 @@ describe('Übernehmen', () => {
     expect(r.ok).toBe(false)
     expect(g(repoDir, 'rev-parse', 'HEAD')).toBe(head)
     expect(readFileSync(join(repoDir, 'README.md'), 'utf8')).toBe('lokal geändert\n')
-    // Thread-Worktree wurde nicht angefasst
+    // Thread worktree was not touched
     expect(g(wt, 'status', '--porcelain')).toContain('?? neu.txt')
   })
 
-  it('läuft der Thread noch: kein Übernehmen', async () => {
+  it('thread still running: no merge', async () => {
     const { thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'neu.txt'), 'x\n')
     getRepo().updateThread(thread.id, { status: 'running' })
@@ -249,8 +249,8 @@ describe('Übernehmen', () => {
   })
 })
 
-describe('Verwerfen', () => {
-  it('entfernt Worktree und nur den eigenen leitstand/*-Branch; Projekt bleibt unberührt', async () => {
+describe('discard', () => {
+  it('removes worktree and only its own leitstand/* branch; project stays untouched', async () => {
     const { repoDir, project, thread, wt, branch } = await threadWithWorktree()
     g(repoDir, 'branch', 'feature/anderer')
     g(repoDir, 'branch', 'leitstand/fremder-thread-abc123')
@@ -270,7 +270,7 @@ describe('Verwerfen', () => {
     expect((await threadDiff(thread.id)).outcome?.kind).toBe('discarded')
   })
 
-  it('ohne eigenen Worktree: Projektordner wird nie entfernt', async () => {
+  it('without own worktree: project folder is never removed', async () => {
     const repoDir = gitRepo()
     const p = getRepo().createProject({ name: 'X', path: repoDir })
     const t = getRepo().createThread({ projectId: p.id, title: 'Direkt', harness: 'codex', status: 'review' })
@@ -280,7 +280,7 @@ describe('Verwerfen', () => {
     expect(getRepo().getThread(t.id)!.status).toBe('done')
   })
 
-  it('läuft der Thread: Verwerfen abgelehnt', async () => {
+  it('thread running: discard refused', async () => {
     const { thread, wt } = await threadWithWorktree()
     getRepo().updateThread(thread.id, { status: 'running' })
     await expect(discardThread(thread.id)).rejects.toThrow(/arbeitet noch/)
@@ -288,7 +288,7 @@ describe('Verwerfen', () => {
   })
 })
 
-describe('gh-Erkennung und Pull Request (Attrappe)', () => {
+describe('gh detection and pull request (stub)', () => {
   let stubDir: string
   let log: string
   const prevBin = process.env.LEITSTAND_GH_BIN
@@ -319,7 +319,7 @@ exit 2
     resetGhCacheForTests()
   })
 
-  it('erkennt GitHub-Adressen', () => {
+  it('recognizes GitHub addresses', () => {
     expect(isGithubUrl('https://github.com/a/b.git')).toBe(true)
     expect(isGithubUrl('git@github.com:a/b.git')).toBe(true)
     expect(isGithubUrl('ssh://git@github.com/a/b')).toBe(true)
@@ -327,7 +327,7 @@ exit 2
     expect(isGithubUrl('/pfad/zu/bare.git')).toBe(false)
   })
 
-  it('kein GitHub-Remote → nicht verfügbar', async () => {
+  it('no GitHub remote → unavailable', async () => {
     process.env.LEITSTAND_GH_BIN = stub(true)
     const { thread } = await threadWithWorktree()
     const st = await prStatus(thread.id)
@@ -335,7 +335,7 @@ exit 2
     expect(st.reason).toMatch(/kein GitHub-Remote/)
   })
 
-  it('gh nicht angemeldet → Hinweis mit Befehl, kein Login-Versuch', async () => {
+  it('gh not logged in → hint with command, no login attempt', async () => {
     process.env.LEITSTAND_GH_BIN = stub(false)
     const { thread, repoDir } = await threadWithWorktree()
     g(repoDir, 'remote', 'add', 'origin', 'https://github.com/beispiel/test.git')
@@ -344,20 +344,20 @@ exit 2
     expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['auth status'])
   })
 
-  it('angemeldet: pusht nur den Thread-Branch (ohne force) und ruft gh pr create', async () => {
+  it('logged in: pushes only the thread branch (without force) and calls gh pr create', async () => {
     process.env.LEITSTAND_GH_BIN = stub(true)
     const { thread, repoDir, wt, branch, project } = await threadWithWorktree()
     const bare = tmp('rv-bare-')
     g(bare, 'init', '-q', '--bare')
     g(repoDir, 'remote', 'add', 'origin', 'https://github.com/beispiel/test.git')
-    g(repoDir, 'config', 'remote.origin.pushurl', bare) // Push landet lokal, nie bei GitHub
+    g(repoDir, 'config', 'remote.origin.pushurl', bare) // push lands locally, never at GitHub
     writeFileSync(join(wt, 'neu.txt'), 'x\n')
     const st = await prStatus(thread.id)
     expect(st).toMatchObject({ available: true, loggedIn: true, remote: 'origin', defaultBase: 'main' })
     expect(st.bases).toEqual(['main'])
     const r = await createPr(thread.id, { title: 'Mein PR', body: 'Text', base: 'main' })
     expect(r.url).toBe('https://github.com/beispiel/test/pull/7')
-    expect(g(bare, 'branch', '--format=%(refname:short)')).toBe(branch) // nur der Thread-Branch
+    expect(g(bare, 'branch', '--format=%(refname:short)')).toBe(branch) // only the thread branch
     const calls = readFileSync(log, 'utf8').trim().split('\n')
     expect(calls.at(-1)).toBe(`pr create --head ${branch} --base main --title Mein PR --body Text`)
     expect(calls.some((c) => c.startsWith('auth login'))).toBe(false)
@@ -366,10 +366,10 @@ exit 2
   })
 })
 
-describe('Kosten', () => {
+describe('costs', () => {
   const ev = (threadId: string | null, payload: Record<string, unknown>, type = 'thread.run'): AppEventRecord => ({ id: Math.random().toString(36), projectId: 'p', threadId, type, payload, createdAt: new Date().toISOString() })
 
-  it('summiert nur gemeldete Werte, sonst unbekannt', () => {
+  it('sums only reported values, otherwise unknown', () => {
     const c = aggregateCosts([
       ev('a', { costUsd: 0.1, inputTokens: 1000, outputTokens: 200, harness: 'claude-code' }),
       ev('a', { costUsd: 0.05, durationMs: 10 }),
@@ -384,7 +384,7 @@ describe('Kosten', () => {
     expect(c.total).toEqual({ runs: 4, costUsd: 0.15, inputTokens: 1500, outputTokens: 250 })
   })
 
-  it('eigene Rückmeldung des Koordinators (coordinator.auto) zählt ins Projekt-Gesamt, nicht zu einem Thread', () => {
+  it('the coordinator\'s own reply (coordinator.auto) counts toward the project total, not toward a thread', () => {
     const c = aggregateCosts([ev('a', { costUsd: 0.1, inputTokens: 100, outputTokens: 10 }), ev(null, { costUsd: 0.002, inputTokens: 300, outputTokens: 40 }, 'coordinator.auto'), ev(null, { costUsd: 5 }, 'coordinator.turn')])
     expect(c.total).toEqual({ runs: 2, costUsd: 0.102, inputTokens: 400, outputTokens: 50 })
     expect(Object.keys(c.byThread)).toEqual(['a'])
@@ -394,7 +394,7 @@ describe('Kosten', () => {
     expect(projectCosts(p.id).total).toEqual({ runs: 1, costUsd: 0.003, inputTokens: 200, outputTokens: 20 })
   })
 
-  it('je Thread und Projekt aus der DB', () => {
+  it('per thread and project from the DB', () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'K', path: tmp('rv-k-') })
     const t1 = repo.createThread({ projectId: p.id, title: 'A', harness: 'claude-code' })
@@ -407,7 +407,7 @@ describe('Kosten', () => {
   })
 })
 
-describe('Übernehmen/Verwerfen aus dem Projekt-Chat', () => {
+describe('merge/discard from the project chat', () => {
   const call = async (projectId: string, name: string, threadId: string) => {
     const def = coordinatorToolDefs(projectId).find((d) => d.name === name)!
     return (await def.handler({ thread_id: threadId } as never, {})) as { content: Array<{ text: string }>; isError?: boolean }
@@ -417,7 +417,7 @@ describe('Übernehmen/Verwerfen aus dem Projekt-Chat', () => {
     beginTurnOrigin(projectId)
   }
 
-  it('thread_merge übernimmt nur in einem Zug des Nutzers und nur einmal', async () => {
+  it('thread_merge merges only in a user turn and only once', async () => {
     const { repoDir, project, thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\n')
     expect((await call(project.id, 'thread_merge', thread.id)).isError).toBe(true)
@@ -431,7 +431,7 @@ describe('Übernehmen/Verwerfen aus dem Projekt-Chat', () => {
     endTurnOrigin(project.id)
   })
 
-  it('thread_merge nennt den Grund und ändert nichts, wenn der Projektordner offene Änderungen hat', async () => {
+  it('thread_merge names the reason and changes nothing when the project folder has open changes', async () => {
     const { repoDir, project, thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\n')
     writeFileSync(join(repoDir, 'README.md'), 'offen\n')
@@ -443,7 +443,7 @@ describe('Übernehmen/Verwerfen aus dem Projekt-Chat', () => {
     endTurnOrigin(project.id)
   })
 
-  it('thread_discard löscht Worktree und Branch, aber nicht ohne Nachricht des Nutzers', async () => {
+  it('thread_discard deletes worktree and branch, but not without a user message', async () => {
     const { project, thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'app.txt'), 'x\n')
     expect((await call(project.id, 'thread_discard', thread.id)).isError).toBe(true)

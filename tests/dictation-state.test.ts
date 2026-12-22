@@ -1,4 +1,4 @@
-// Zustandsautomat des Diktats im Eingabefeld: vorläufiger Text, Stopp, Escape, Senden während der Aufnahme, Pegel.
+// State machine of dictation in the input field: interim text, stop, Escape, sending during recording, level.
 import { describe, expect, it } from 'vitest'
 import {
   IDLE,
@@ -15,8 +15,8 @@ import {
   requestStop
 } from '../src/renderer/src/lib/dictation'
 
-describe('Diktat-Zustand', () => {
-  it('leeres Feld: Zwischenstände wachsen mit, Stopp + Endergebnis übernimmt', () => {
+describe('Dictation state', () => {
+  it('empty field: interim results grow along, stop + final result takes over', () => {
     let s = begin('', 0)
     expect(s.phase).toBe('starting')
     s = onReady(s)
@@ -32,7 +32,7 @@ describe('Diktat-Zustand', () => {
     expect(isActive(r.state)).toBe(false)
   })
 
-  it('vorhandener Text bleibt stehen, Diktat landet an der Cursor-Stelle mit Leerzeichen', () => {
+  it('existing text stays, dictation lands at the cursor position with spaces', () => {
     let s = begin('Bitte prüfen. Danke', 13)
     s = onPartial(s, 'den Login')
     expect(display(s)).toEqual({ before: 'Bitte prüfen. ', interim: 'den Login', after: ' Danke' })
@@ -41,12 +41,12 @@ describe('Diktat-Zustand', () => {
     expect(r.text.slice(0, r.caret)).toBe('Bitte prüfen. Den Login auch')
   })
 
-  it('kein Leerzeichen vor Satzzeichen dahinter', () => {
+  it('no space before punctuation after it', () => {
     expect(joinDictated('Hallo', 'Welt', '!').text).toBe('Hallo Welt!')
     expect(joinDictated('Hallo ', 'Welt', ' heute').text).toBe('Hallo Welt heute')
   })
 
-  it('Escape verwirft nur den diktierten Teil', () => {
+  it('Escape discards only the dictated part', () => {
     let s = begin('Vorher ', 7)
     s = onPartial(s, 'das soll weg')
     const r = cancel(s)
@@ -55,18 +55,18 @@ describe('Diktat-Zustand', () => {
     expect(r.state).toEqual(IDLE)
   })
 
-  it('Senden während der Aufnahme nimmt den aktuellen Zwischenstand', () => {
+  it('sending during recording takes the current interim result', () => {
     let s = begin('Kurz:', 5)
     s = onPartial(s, 'alles grün')
     expect(commit(s).text).toBe('Kurz: alles grün')
   })
 
-  it('Ende ohne Ergebnis lässt den Text unverändert', () => {
+  it('end without result leaves the text unchanged', () => {
     const s = requestStop(begin('Text', 4))
     expect(commit(s, '').text).toBe('Text')
   })
 
-  it('Pegel: begrenzt auf 0…1, neueste am Ende, höchstens MAX_LEVELS Werte', () => {
+  it('level: limited to 0…1, newest at the end, at most MAX_LEVELS values', () => {
     let l: number[] = []
     l = pushLevel(l, 1.7)
     l = pushLevel(l, -0.2)
@@ -77,7 +77,7 @@ describe('Diktat-Zustand', () => {
     expect(l.at(-1)).toBeCloseTo((MAX_LEVELS + 19) / 1000)
   })
 
-  it('ohne laufende Sitzung ändern Ereignisse nichts', () => {
+  it('without a running session events change nothing', () => {
     expect(onPartial(IDLE, 'x')).toBe(IDLE)
     expect(requestStop(IDLE)).toBe(IDLE)
   })

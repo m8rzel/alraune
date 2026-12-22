@@ -1,5 +1,5 @@
-// Eigene Migrationen für Phase 2: Rechte je Projekt, Kontingente, Modell/Aufwand und Harness-Wechsel im Thread.
-// Nur anhängen, nie einen Eintrag ändern; name ist eindeutig und dauerhaft.
+// Own migrations for phase 2: permissions per project, quotas, model/effort and harness switch in the thread.
+// Only append, never change an entry; name is unique and permanent.
 import type { FeatureMigration } from './types'
 
 export const migrations: FeatureMigration[] = [

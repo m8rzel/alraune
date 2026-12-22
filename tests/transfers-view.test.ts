@@ -1,5 +1,5 @@
-// Anzeige der Anhang-Übertragungen: Zustände in Worten, Prozent, Größen, verständliche Gründe, was an einer Nachricht
-// steht (Fortschritt, Platzhalter, keine fremden Pfade), Auswahl der Zeilen im Hauptprozess und Speicher-Aufteilung im Abo.
+// Display of attachment transfers: states in words, percent, sizes, understandable reasons, what is shown on a message
+// (progress, placeholder, no foreign paths), selection of rows in the main process and storage split in the subscription.
 import { rmSync } from 'node:fs'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { SyncTransfer } from '@shared/api/sync'
@@ -25,8 +25,8 @@ const t = (over: Partial<SyncTransfer>): SyncTransfer => ({
   ...over
 })
 
-describe('Zustand, Prozent, Größen', () => {
-  it('Prozent: abgerundet, begrenzt, fertig = 100, leere Datei', () => {
+describe('state, percent, sizes', () => {
+  it('percent: rounded down, clamped, done = 100, empty file', () => {
     expect(transferPercent({ done: 0, size: 10, state: 'running' })).toBe(0)
     expect(transferPercent({ done: 4.2 * MB, size: 10 * MB, state: 'running' })).toBe(42)
     expect(transferPercent({ done: 9.999 * MB, size: 10 * MB, state: 'running' })).toBe(99)
@@ -35,7 +35,7 @@ describe('Zustand, Prozent, Größen', () => {
     expect(transferPercent({ done: 0, size: 0, state: 'done' })).toBe(100)
   })
 
-  it('Größen auf Deutsch, 1000er-Stufen wie auf der Abo-Seite', () => {
+  it('sizes in German, steps of 1000 as on the subscription page', () => {
     expect(bytesText(0)).toBe('0 Byte')
     expect(bytesText(999)).toBe('999 Byte')
     expect(bytesText(1500)).toBe('1,5 KB')
@@ -44,7 +44,7 @@ describe('Zustand, Prozent, Größen', () => {
     expect(bytesText(-5)).toBe('0 Byte')
   })
 
-  it('jeder Zustand: Text, Balken und erlaubte Knöpfe', () => {
+  it('every state: text, bar and allowed buttons', () => {
     expect(transferStatus(t({ state: 'pending' }))).toMatchObject({ label: 'Wartet', percent: null, canCancel: true, canRetry: false })
     expect(transferStatus(t({ state: 'pending', done: 4 * MB })).detail).toBe('4 MB von 12 MB – geht beim nächsten Abgleich weiter')
     expect(transferStatus(t({ state: 'running', done: 3 * MB }))).toMatchObject({ label: 'Lädt hoch · 25 %', detail: '3 MB von 12 MB', tone: 'active', percent: 25, canCancel: true })
@@ -60,22 +60,22 @@ describe('Zustand, Prozent, Größen', () => {
       detail: 'Die Datei kam beschädigt oder verändert an und wurde nicht übernommen.'
     })
     expect(transferStatus(t({ state: 'skipped', error: 'Zu groß für den Abgleich (über 41 GB)' }))).toMatchObject({ canCancel: false, canRetry: false, detail: 'Die Datei ist zu groß für den Abgleich (über 41 GB).' })
-    // keine feste Grenze der App mehr: nirgends „30 MB“
+    // no fixed app limit anymore: nowhere "30 MB"
     expect(transferStatus(t({ state: 'skipped', error: 'Zu groß für den Abgleich' })).detail).toBe('Die Datei ist zu groß für den Abgleich.')
     expect(transfersBusy([t({ state: 'failed' }), t({ state: 'done' })])).toBe(false)
     expect(transfersBusy([t({ state: 'failed' }), t({ state: 'running' })])).toBe(true)
   })
 
-  it('Grenze der Stufe (gehostet): verständlich, ohne Fachwörter, mit dem Weg zum Abo', () => {
+  it('limit of the tier (hosted): understandable, without jargon, with the way to the subscription', () => {
     const r = transferReason('Free erlaubt Dateien bis 100 MB – Upgrade unter Abo')
     expect(r).toBe('Die Datei ist größer, als das Abo erlaubt (bis 100 MB je Datei). Größere Dateien gibt es unter Einstellungen → Abo.')
     expect(r).not.toMatch(/blob|chiffrat|413|402|limit|upload/i)
     expect(transferReason('Team erlaubt Dateien bis 1.5 GB – Upgrade unter Abo')).toMatch(/bis 1.5 GB je Datei/)
-    // eigener Server mit gesetzter Grenze (BLOB_MAX_BYTES)
+    // own server with a set limit (BLOB_MAX_BYTES)
     expect(transferReason('Datei ist zu groß (höchstens 500 MB)')).toBe('Die Datei ist zu groß für den Abgleich (höchstens 500 MB).')
   })
 
-  it('Gründe für Nicht-Techniker statt Rohtext', () => {
+  it('reasons for non-technical people instead of raw text', () => {
     expect(transferReason('Speicherkontingent ist erschöpft – die Datei passt nicht mehr hinein')).toMatch(/Speicher beim Server ist voll/)
     expect(transferReason('Speicherkontingent ist erschöpft – der Bereich kann nicht weiter wachsen')).not.toMatch(/Abo/)
     expect(transferReason('Free erlaubt 1 GB Speicher – Upgrade unter Abo')).toMatch(/Passt nicht mehr/)
@@ -91,7 +91,7 @@ describe('Zustand, Prozent, Größen', () => {
   })
 })
 
-describe('An der Nachricht', () => {
+describe('on the message', () => {
   const B1 = 'AAAAAAAAAAAAAAAAAAAAAA'
   const B2 = 'BBBBBBBBBBBBBBBBBBBBBB'
   const ref = (b: string, n: string, s = 5 * MB) => ({ b, k: 'k'.repeat(43), n, s, h: 'a'.repeat(64), p: 4 * 1024 * 1024 })
@@ -100,7 +100,7 @@ describe('An der Nachricht', () => {
     { kind: 'doc', label: 'Notiz', content: 'Text' }
   ]
 
-  it('eigener Upload: Kacheln bleiben, Zeile mit Fortschritt; fertig nur kurz sichtbar', () => {
+  it('own upload: tiles stay, row with progress; done only briefly visible', () => {
     const rows = [t({ id: B1, messageId: 'm1', state: 'running', done: 1 * MB, size: 5 * MB }), t({ id: B2, messageId: 'other' })]
     const v = messageFileView({}, fromText, 'm1', rows, NOW)
     expect(v.attachments).toBe(fromText)
@@ -108,11 +108,11 @@ describe('An der Nachricht', () => {
     const done = t({ id: B1, state: 'done', updatedAt: new Date(NOW - 5000).toISOString() })
     expect(messageFileView({ files: [ref(B1, 'a.pdf')] }, fromText, 'm1', [done], NOW).items).toHaveLength(1)
     expect(messageFileView({ files: [ref(B1, 'a.pdf')] }, fromText, 'm1', [done], NOW + DONE_VISIBLE_MS).items).toHaveLength(0)
-    // eigener Upload heißt: Pfade im Text gehören zu diesem Gerät und bleiben Kacheln
+    // own upload means: paths in the text belong to this device and stay tiles
     expect(messageFileView({ files: [ref(B1, 'a.pdf')] }, fromText, 'm1', [done], NOW + DONE_VISIBLE_MS).attachments).toBe(fromText)
   })
 
-  it('eigenes Bild mit Vorschau: keine Zeile darunter, außer es klappt nicht', () => {
+  it('own image with preview: no row below it, unless it fails', () => {
     const list: MessageAttachment[] = [
       { kind: 'image', path: '/Users/test/data/attachments/image.png', name: 'image.png' },
       { kind: 'file', path: '/Users/test/data/attachments/a.pdf', name: 'a.pdf' }
@@ -121,11 +121,11 @@ describe('An der Nachricht', () => {
     const items = (...rows: SyncTransfer[]) => messageFileView({}, list, 'm1', rows, NOW).items.map((i) => i.name)
     for (const state of ['pending', 'running', 'done'] as const) expect(items(img(state))).toEqual([])
     for (const state of ['failed', 'cancelled', 'skipped'] as const) expect(items(img(state))).toEqual(['image.png'])
-    // andere Dateien behalten ihre Zeile
+    // other files keep their row
     expect(items(img('done'), t({ id: B2, name: 'a.pdf', state: 'done' }))).toEqual(['a.pdf'])
   })
 
-  it('von anderswo: Platzhalter „wird geholt“, laufendes Holen, keine Pfade des anderen Geräts', () => {
+  it('from elsewhere: placeholder "wird geholt", running fetch, no paths of the other device', () => {
     const meta = { files: [ref(B1, 'a.pdf'), ref(B2, 'b.png', 2 * MB)] }
     const v = messageFileView(meta, fromText, 'm1', [], NOW)
     expect(v.attachments).toEqual([{ kind: 'doc', label: 'Notiz', content: 'Text' }])
@@ -135,7 +135,7 @@ describe('An der Nachricht', () => {
     ])
     const down = t({ id: B2, direction: 'down', state: 'running', done: MB })
     expect(messageFileView(meta, fromText, 'm1', [down], NOW).items[1].transfer).toBe(down)
-    // eine geholte Datei ist Kachel (aus files_local), keine Zeile mehr
+    // a fetched file is a tile (from files_local), no longer a row
     const local = { ...meta, files_local: [{ b: B1, path: '/Users/test/data/attachments/p1/sync/x/a.pdf', name: 'a.pdf' }] }
     const shown: MessageAttachment[] = [{ kind: 'file', path: '/Users/test/data/attachments/p1/sync/x/a.pdf', name: 'a.pdf' }]
     const v2 = messageFileView(local, shown, 'm1', [down], NOW)
@@ -143,18 +143,18 @@ describe('An der Nachricht', () => {
     expect(v2.items.map((i) => i.id)).toEqual([B2])
   })
 
-  it('Fehlgeschlagenes Holen bleibt mit Grund stehen; ungültige Verweise werden ignoriert', () => {
+  it('failed fetch stays with a reason; invalid references are ignored', () => {
     const failed = t({ id: B1, direction: 'down', state: 'failed', error: 'Prüfsumme der Datei stimmt nicht', updatedAt: '2020-01-01T00:00:00.000Z' })
     const v = messageFileView({ files: [ref(B1, 'a.pdf'), { b: '../x', n: 'böse' }] }, [], 'm1', [failed], NOW)
     expect(v.items).toEqual([{ id: B1, name: 'a.pdf', size: 5 * MB, transfer: failed }])
   })
 })
 
-describe('Hauptprozess: welche Zeilen die Oberfläche bekommt', () => {
+describe('main process: which rows the UI gets', () => {
   const root = tempRoot()
   afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-  it('Standard ohne Erledigte, recent mit kürzlich Erledigten, projectId mit allen des Projekts', () => {
+  it('default without done ones, recent with recently done ones, projectId with all of the project', () => {
     const d = makeDevice(root, 'a')
     const fs = new FileSync({ repo: d.repo, dataDir: d.dataDir, api: () => { throw new Error('kein Netz im Test') }, emit: () => {}, emitMessage: () => {} })
     const ins = d.repo.db.prepare(
@@ -170,14 +170,14 @@ describe('Hauptprozess: welche Zeilen die Oberfläche bekommt', () => {
     expect(fs.list({ recent: true }).map((r) => r.id).sort()).toEqual(['fresh', 'other', 'wait'])
     expect(fs.list({ projectId: 'p1' }).map((r) => r.id).sort()).toEqual(['fresh', 'stale', 'wait'])
     const wait = fs.list().find((r) => r.id === 'wait')!
-    // Fortschritt in ganzen Teilen, fertige zählen voll
+    // Progress in whole parts, finished ones count fully
     expect(wait).toMatchObject({ done: 4 * 1024 * 1024, state: 'pending', updatedAt: now })
     expect(fs.list({ recent: true }).find((r) => r.id === 'fresh')).toMatchObject({ state: 'done', done: 3 * MB })
   })
 })
 
-describe('Abo-Seite: Speicher aufgeteilt', () => {
-  it('Anteile an der Grenze, ohne Grenze zueinander, ältere Server ohne Aufteilung', () => {
+describe('subscription page: storage split', () => {
+  it('shares of the limit, without a limit relative to each other, older servers without a split', () => {
     expect(storageSplit({ storageBytes: 300, storageLogBytes: 100, storageFileBytes: 200 }, 1000)).toEqual({
       total: 300,
       percent: 30,
@@ -185,7 +185,7 @@ describe('Abo-Seite: Speicher aufgeteilt', () => {
     })
     expect(storageSplit({ storageBytes: 400, storageLogBytes: 100, storageFileBytes: 300 }, null).split).toMatchObject({ logPercent: 25, filePercent: 75 })
     expect(storageSplit({ storageBytes: 0, storageLogBytes: 0, storageFileBytes: 0 }, null).split).toMatchObject({ logPercent: 0, filePercent: 0 })
-    // über der Grenze (nach Herabstufen): Balken voll, nie über 100 %
+    // above the limit (after downgrade): bar full, never above 100 %
     const over = storageSplit({ storageBytes: 1500, storageLogBytes: 600, storageFileBytes: 900 }, 1000)
     expect(over.percent).toBe(100)
     expect(over.split!.logPercent + over.split!.filePercent).toBe(100)

@@ -1,6 +1,6 @@
-// Lokaler Nachbau der benutzten Stripe-Endpunkte (nur 127.0.0.1, kein Netz zu Stripe). Bildet Checkout Session,
-// Kundenportal, Abo lesen/ändern (Plätze mit proration_behavior, cancel_at_period_end) nach und erzeugt dazu
-// Webhook-Ereignisse im Stripe-Format, die der Test signiert an /v1/billing/webhook schickt.
+// Local replica of the Stripe endpoints used (only 127.0.0.1, no network to Stripe). Replicates Checkout Session,
+// customer portal, read/change subscription (seats with proration_behavior, cancel_at_period_end) and creates
+// webhook events in Stripe format for it, which the test sends signed to /v1/billing/webhook.
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 
@@ -16,12 +16,12 @@ export interface FakeRequest {
 
 export class FakeStripe {
   readonly requests: FakeRequest[] = []
-  /** erzeugte Ereignisse in Reihenfolge; der Test stellt sie zu */
+  /** created events in order; the test delivers them */
   readonly events: Obj[] = []
   readonly sessions = new Map<string, Record<string, string>>()
   readonly subscriptions = new Map<string, Obj>()
   private server: Server | null = null
-  /** Uhr in Sekunden (Stripe-Zeitstempel) */
+  /** Clock in seconds (Stripe timestamps) */
   clock = () => Math.floor(Date.now() / 1000)
   base = ''
 
@@ -86,7 +86,7 @@ export class FakeStripe {
     return ((sub.items as Obj).data as Obj[])[0]
   }
 
-  /** Kunde schließt den Checkout ab → checkout.session.completed, customer.subscription.created, invoice.paid */
+  /** Customer completes checkout → checkout.session.completed, customer.subscription.created, invoice.paid */
   completeCheckout(sessionId: string): { subscription: string; customer: string } {
     const p = this.sessions.get(sessionId)
     if (!p) throw new Error('unbekannte Sitzung')
@@ -135,7 +135,7 @@ export class FakeStripe {
       if (p['items[0][id]'] !== item.id) throw new Error('unknown subscription item')
       const before = Number(item.quantity)
       item.quantity = Number(p['items[0][quantity]'])
-      // anteilig: Rest der Periode × Preis × Unterschied (vereinfacht wie bei Stripe)
+      // prorated: rest of the period × price × difference (simplified as at Stripe)
       const now = this.clock()
       const share = Math.max(0, (Number(item.current_period_end) - now) / (Number(item.current_period_end) - Number(item.current_period_start)))
       const amount = Math.round(1000 * (Number(item.quantity) - before) * share)
@@ -164,14 +164,14 @@ export class FakeStripe {
       hosted_invoice_url: `https://invoice.stripe.com/i/${id('test')}`,
       created: this.clock(),
       lines: { data: [{ period: { start: item.current_period_start, end: item.current_period_end } }] },
-      // neuere API: Abo und Metadaten unter parent.subscription_details
+      // newer API: subscription and metadata under parent.subscription_details
       parent: { subscription_details: { subscription: sub.id, metadata: sub.metadata } },
     }
     this.event(outcome === 'paid' ? 'invoice.paid' : 'invoice.payment_failed', inv)
     return inv
   }
 
-  /** Verlängerung scheitert → invoice.payment_failed und Abo past_due */
+  /** Renewal fails → invoice.payment_failed and subscription past_due */
   failRenewal(subId: string): void {
     const sub = this.subscriptions.get(subId)!
     this.invoice(sub, 'failed', 1000 * Number(this.item(sub).quantity))
@@ -179,14 +179,14 @@ export class FakeStripe {
     this.event('customer.subscription.updated', sub)
   }
 
-  /** Periodenende nach Kündigung → customer.subscription.deleted */
+  /** Period end after cancellation → customer.subscription.deleted */
   endPeriod(subId: string): void {
     const sub = this.subscriptions.get(subId)!
     sub.status = 'canceled'
     this.event('customer.subscription.deleted', sub)
   }
 
-  /** gesammelte Ereignisse abholen */
+  /** fetch collected events */
   drain(): Obj[] {
     return this.events.splice(0)
   }

@@ -1,8 +1,8 @@
-// Eigene MCP-Server des Nutzers bleiben in normalen Läufen von Gemini CLI, OpenCode und Grok aktiv – Alraunes
-// Server-Injektion kommt dazu, ersetzt aber nichts. (a) Aufrufzeilen/Konfiguration je Harness, (b) Trockenlauf der
-// echten Adapter gegen die Ersatz-Harness (scripts/fake-harness) mit einem Test-HOME, in dem je Harness eine
-// Nutzer-Konfiguration mit eigenem MCP-Server liegt. Die Ersatz-Harness bildet die Ladereihenfolge der echten CLI nach
-// und meldet, welche Server sie sehen würde.
+// The user's own MCP servers stay active in normal runs of Gemini CLI, OpenCode and Grok – Alraune's
+// server injection is added on top but replaces nothing. (a) Command lines/configuration per harness, (b) dry run of the
+// real adapters against the stand-in harness (scripts/fake-harness) with a test HOME in which each harness has a
+// user configuration with its own MCP server. The stand-in harness mimics the real CLI's loading order
+// and reports which servers it would see.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -35,25 +35,25 @@ const input = (over: Partial<HarnessRunInput> = {}): HarnessRunInput => ({
   ...over
 })
 
-describe('Gemini CLI: Aufrufzeile und Einstellungen', () => {
-  it('normaler Lauf: kein --allowed-mcp-server-names (das würde die Server des Nutzers ausblenden)', () => {
+describe('Gemini CLI: command line and settings', () => {
+  it('normal run: no --allowed-mcp-server-names (that would hide the user\'s servers)', () => {
     const a = buildGeminiArgs(input(), perms({}))
     expect(a).not.toContain('--allowed-mcp-server-names')
     expect(a.join(' ')).not.toMatch(/no-mcp|strict/)
   })
-  it('Koordinator: weiterhin nur die eigenen Server (wie Codex/OpenCode)', () => {
+  it('coordinator: still only its own servers (like Codex/OpenCode)', () => {
     const a = buildGeminiArgs(input({ role: 'coordinator', extraMcp: [] }), null)
     expect(a.slice(a.indexOf('--allowed-mcp-server-names') + 1)).toEqual(['leitstand'])
   })
-  it('gesperrter Connector/Server → mcp.excluded (trifft auch gleichnamige Server des Nutzers); werkzeuggenau erlaubt → nicht', () => {
+  it('blocked connector/server → mcp.excluded (also hits the user\'s servers of the same name); allowed per tool → not', () => {
     expect(geminiExcludedServers(perms({ denyTools: ['mcp__files', 'mcp__gh__delete', 'mcp__leitstand'] }))).toEqual(['files'])
     expect(geminiExcludedServers(perms({ denyTools: ['mcp__files'], allowTools: ['mcp__files__read'] }))).toEqual([])
     const s = geminiSettings(input(), perms({ denyTools: ['mcp__privat'] }))
     expect(s.mcp).toEqual({ excluded: ['privat'] })
-    // ohne Sperren und ohne bisherige System-Einstellungen: nur mcpServers (Datei bleibt minimal)
+    // without blocks and without previous system settings: only mcpServers (file stays minimal)
     expect(Object.keys(geminiSettings(input(), perms({})))).toEqual(['mcpServers'])
   })
-  it('bisherige System-Einstellungen bleiben erhalten, unsere Server gehen bei gleichem Namen vor', () => {
+  it('previous system settings are preserved, our servers take precedence on equal names', () => {
     const base = { general: { vimMode: true }, mcpServers: { admin: { command: 'admin-mcp' }, gh: { command: 'alt' } }, mcp: { excluded: ['x'], serverCommand: 'y' } }
     const s = geminiSettings(input(), perms({ denyTools: ['mcp__privat'] }), base) as any
     expect(s.general).toEqual({ vimMode: true })
@@ -61,7 +61,7 @@ describe('Gemini CLI: Aufrufzeile und Einstellungen', () => {
     expect(s.mcpServers.gh.httpUrl).toBe('https://mcp.example.invalid/gh')
     expect(s.mcp).toEqual({ excluded: ['x', 'privat'], serverCommand: 'y' })
   })
-  it('Pfade der System-Einstellungen wie in der CLI; kaputte/fehlende Datei → null', () => {
+  it('system settings paths as in the CLI; broken/missing file → null', () => {
     expect(geminiSystemSettingsPath({}, 'darwin')).toBe('/Library/Application Support/GeminiCli/settings.json')
     expect(geminiSystemSettingsPath({}, 'linux')).toBe('/etc/gemini-cli/settings.json')
     expect(geminiSystemSettingsPath({ GEMINI_CLI_SYSTEM_SETTINGS_PATH: '/x/s.json' }, 'linux')).toBe('/x/s.json')
@@ -77,8 +77,8 @@ describe('Gemini CLI: Aufrufzeile und Einstellungen', () => {
   })
 })
 
-describe('OpenCode: Konfiguration', () => {
-  it('OPENCODE_CONFIG_CONTENT enthält nur eigene Server, schaltet keine fremden ab; Rechte ohne Sperre für fremde MCP-Werkzeuge', () => {
+describe('OpenCode: configuration', () => {
+  it('OPENCODE_CONFIG_CONTENT contains only our own servers, turns off no foreign ones; permissions without blocks for foreign MCP tools', () => {
     const cfg = opencodeConfig(input()) as any
     expect(Object.keys(cfg.mcp).sort()).toEqual(['gh', 'leitstand'])
     expect(JSON.stringify(cfg)).not.toMatch(/"enabled":false/)
@@ -88,8 +88,8 @@ describe('OpenCode: Konfiguration', () => {
   })
 })
 
-describe('Grok Build: Aufrufzeile', () => {
-  it('kein eigenes GROK_HOME/keine Ersatz-Konfiguration; Leitstand nur als zusätzliches Plugin; „immer erlauben“ für eigene Server wird --allow', () => {
+describe('Grok Build: command line', () => {
+  it('no own GROK_HOME/no substitute configuration; Leitstand only as an additional plugin; "always allow" for own servers becomes --allow', () => {
     const a = buildGrokArgs(input(), perms({ allowTools: ['mcp__privat', 'mcp__docs__suche'], denyTools: ['mcp__privat__loeschen'] }), 'sid', '/tmp/plug/leitstand')
     expect(a.join(' ')).not.toMatch(/GROK_HOME|--config|no-mcp|strict/)
     expect(a.filter((x) => x === '--plugin-dir')).toHaveLength(1)
@@ -100,7 +100,7 @@ describe('Grok Build: Aufrufzeile', () => {
   })
 })
 
-// ---------- Test-HOME mit Nutzer-Konfigurationen ----------
+// ---------- Test HOME with user configurations ----------
 
 function writeUserConfigs(h: string, w: string): void {
   const f = (p: string, c: string) => {
@@ -125,7 +125,7 @@ beforeAll(() => {
   work = join(root, 'projekt')
   mkdirSync(work, { recursive: true })
   writeUserConfigs(home, work)
-  // „Admin“-System-Einstellungen von Gemini (sonst /Library/…): müssen den Lauf überleben
+  // Gemini's "admin" system settings (otherwise /Library/…): must survive the run
   mkdirSync(join(root, 'gemini-system'))
   writeFileSync(join(root, 'gemini-system', 'settings.json'), JSON.stringify({ mcpServers: { 'gemini-admin': { httpUrl: 'https://admin.example.invalid/mcp' } } }))
   writeFileSync(join(root, 'gemini-system', 'system-defaults.json'), JSON.stringify({ mcpServers: { 'gemini-vorgabe': { command: 'vorgabe' } } }))
@@ -148,8 +148,8 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-describe('Einstellungen: eigene MCP-Server je Harness (nur Name/Art/Fundort)', () => {
-  it('liest alle fünf CLIs, keine Befehle/URLs/Werte in der Ausgabe', () => {
+describe('Settings: own MCP servers per harness (name/kind/location only)', () => {
+  it('reads all five CLIs, no commands/URLs/values in the output', () => {
     const list = listHarnessUserMcp({ home, projectPaths: [work], env: { HOME: home } })
     const by = Object.fromEntries(list.map((x) => [x.harness, x]))
     expect(by.gemini.servers).toEqual([{ name: 'gemini-eigen', transport: 'stdio', origin: '~/.gemini/settings.json', disabled: false }])
@@ -160,7 +160,7 @@ describe('Einstellungen: eigene MCP-Server je Harness (nur Name/Art/Fundort)', (
     const txt = JSON.stringify(list)
     expect(txt).not.toMatch(/NUTZER-GEHEIM|example\.invalid|eigen\.js|"node"/)
   })
-  it('kaputte Datei: Fehler mit Pfad, ohne Inhalt; andere Harnesses unberührt; fehlende Dateien → leer', () => {
+  it('broken file: error with path, without content; other harnesses untouched; missing files → empty', () => {
     const h2 = join(root, 'home-kaputt')
     mkdirSync(join(h2, '.gemini'), { recursive: true })
     writeFileSync(join(h2, '.gemini', 'settings.json'), '{ "mcpServers": { "x": { "env": { "T": "NUTZER-GEHEIM" ')
@@ -174,7 +174,7 @@ describe('Einstellungen: eigene MCP-Server je Harness (nur Name/Art/Fundort)', (
     expect(list.find((x) => x.harness === 'grok')!.servers.map((s) => s.name)).toEqual(['ok'])
     expect(list.find((x) => x.harness === 'opencode')).toEqual({ harness: 'opencode', servers: [], errors: [] })
   })
-  it('OpenCode: XDG_CONFIG_HOME wird beachtet', () => {
+  it('OpenCode: XDG_CONFIG_HOME is respected', () => {
     const x = join(root, 'xdg')
     mkdirSync(join(x, 'opencode'), { recursive: true })
     writeFileSync(join(x, 'opencode', 'opencode.json'), JSON.stringify({ mcp: { xdg: { type: 'local', command: ['a'] } } }))
@@ -183,7 +183,7 @@ describe('Einstellungen: eigene MCP-Server je Harness (nur Name/Art/Fundort)', (
   })
 })
 
-// ---------- (b) Trockenlauf: echte Adapter gegen die Ersatz-Harness ----------
+// ---------- (b) Dry run: real adapters against the stand-in harness ----------
 
 interface Report {
   harness: string
@@ -204,15 +204,15 @@ async function dryRun(run: { events: AsyncIterable<HarnessEvent> }): Promise<{ e
   return { events, report: JSON.parse(m[1]) }
 }
 const names = (r: Report) => r.visible.map((v) => v.name).sort()
-// Belege für den Bericht: USER_MCP_DRYRUN_OUT=<ordner> legt die Berichte der Ersatz-Harness dort ab
+// Evidence for the report: USER_MCP_DRYRUN_OUT=<folder> stores the stand-in harness's reports there
 const OUT = process.env.USER_MCP_DRYRUN_OUT
 const keep = (name: string, r: Report) => {
   writeFileSync(join(root, 'dump', `${name}.txt`), JSON.stringify(r, null, 2))
   if (OUT) writeFileSync(join(OUT, `dryrun-${name}.json`), JSON.stringify(r, null, 2))
 }
 
-describe('Trockenlauf mit Ersatz-Harness und Test-HOME', () => {
-  it('Gemini CLI: Nutzer-Server, Erweiterung, Admin-System-Server und Alraunes Server sind sichtbar', async () => {
+describe('Dry run with stand-in harness and test HOME', () => {
+  it('Gemini CLI: user server, extension, admin system server and Alraune\'s servers are visible', async () => {
     const { report } = await dryRun(new GeminiAdapter({ binary: '/nicht/da/gemini' }).start(input()))
     expect(names(report)).toEqual(['gemini-admin', 'gemini-eigen', 'gemini-ext', 'gemini-vorgabe', 'gh', 'leitstand'])
     expect(report.argv).not.toContain('--allowed-mcp-server-names')
@@ -221,26 +221,26 @@ describe('Trockenlauf mit Ersatz-Harness und Test-HOME', () => {
     expect(report.files.find((f) => f.scope === 'user')).toMatchObject({ file: '~/.gemini/settings.json', present: true })
     keep('gemini', report)
   })
-  it('Gemini CLI (Mutationsprobe): mit der alten Erlaubnisliste wäre der Nutzer-Server unsichtbar', async () => {
+  it('Gemini CLI (mutation probe): with the old allow list the user server would be invisible', async () => {
     const { report } = await dryRun(new GeminiAdapter({ binary: '/nicht/da/gemini' }).start(input({ role: 'coordinator', extraMcp: [] })))
     expect(names(report)).toEqual(['leitstand'])
     keep('gemini-koordinator', report)
   })
-  it('OpenCode: globale und Projekt-Konfiguration des Nutzers bleiben, OPENCODE_CONFIG_CONTENT ergänzt', async () => {
+  it('OpenCode: the user\'s global and project configuration stay, OPENCODE_CONFIG_CONTENT adds to them', async () => {
     const { report } = await dryRun(new OpenCodeAdapter({ binary: '/nicht/da/opencode' }).start(input()))
     expect(names(report)).toEqual(['gh', 'leitstand', 'opencode-eigen', 'opencode-projekt'])
     expect(report.env).toMatchObject({ HOME: '~', OPENCODE_CONFIG_CONTENT: '(gesetzt)' })
     expect(report.env.XDG_CONFIG_HOME).toBeUndefined()
     keep('opencode', report)
   })
-  it('Grok Build: Server aus ~/.grok/config.toml plus Leitstand-Plugin; abgeschalteter bleibt aus', async () => {
+  it('Grok Build: servers from ~/.grok/config.toml plus Leitstand plugin; a disabled one stays off', async () => {
     const { report } = await dryRun(new GrokAdapter({ binary: '/nicht/da/grok' }).start(input()))
     expect(names(report)).toEqual(['grok-eigen', 'leitstand'])
     expect(report.env.GROK_HOME).toBeUndefined()
     expect(report.env.HOME).toBe('~')
     keep('grok', report)
   })
-  it('kein Token/Geheimnis in Argumenten oder Bericht', () => {
+  it('no token/secret in arguments or report', () => {
     for (const h of ['gemini', 'opencode', 'grok']) expect(readFileSync(join(root, 'dump', `${h}.txt`), 'utf8')).not.toMatch(/GEHEIM|tok-/)
   })
 })

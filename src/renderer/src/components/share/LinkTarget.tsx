@@ -1,4 +1,4 @@
-// Teilen-Dialog, Lese-Links: was der neue Link zeigt – ganzes Projekt, ein Thread, ein Doc oder ein Design.
+// Share dialog, read links: what the new link shows – whole project, a thread, a doc or a design.
 import { useApi } from '../../lib/api'
 import { Select } from '../controls'
 import { linkTargetSelectOptions, type LinkTargetValue } from './shareModel'

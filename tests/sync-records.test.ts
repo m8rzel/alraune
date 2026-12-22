@@ -1,11 +1,11 @@
-// Was beim Abgleich eines Projekts mitgeht und wie es ankommt (ohne Netz).
+// What goes along when syncing a project and how it arrives (without network).
 import { existsSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { applyRecord, cleanMeta, collectProject, recordKey } from '../src/main/sync/records'
 import { makeDevice, tempRoot } from './handoff-fixture'
 
-describe('Sync-Datensätze', () => {
-  test('nur Freigegebenes geht mit, ohne Pfade', () => {
+describe('sync records', () => {
+  test('only what is released goes along, without paths', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const p = a.repo.createProject({ name: 'Projekt S', path: root + '/geheim/ordner' })
@@ -23,7 +23,7 @@ describe('Sync-Datensätze', () => {
     expect(cleanMeta('kaputt')).toBe('{}')
   })
 
-  test('kommt am anderen Gerät an, ohne Doppel, Änderung kommt an', () => {
+  test('arrives at the other device, without duplicates, a change arrives', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const b = makeDevice(root, 'b')
@@ -38,13 +38,13 @@ describe('Sync-Datensätze', () => {
     expect(bp.path.startsWith(b.dataDir)).toBe(true)
     expect(existsSync(bp.path)).toBe(true)
     expect(b.repo.db.prepare('SELECT COUNT(*) c FROM messages WHERE project_id = ?').get(p.id)).toEqual({ c: 1 })
-    // Älterer Stand überschreibt nichts
+    // Older state overwrites nothing
     const proj = recs.find((r) => r.t === 'project')!
     if (proj.t !== 'project') throw new Error()
     expect(applyRecord(b.repo, b.dataDir, proj).changed).toBe(false)
     expect(applyRecord(b.repo, b.dataDir, { t: 'project', v: { ...proj.v, name: 'Neu' } }).changed).toBe(true)
     expect((b.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id) as { name: string }).name).toBe('Neu')
-    // Nachricht zu unbekanntem Thread wird nicht angelegt
+    // Message for an unknown thread is not created
     expect(applyRecord(b.repo, b.dataDir, { t: 'message', v: { id: 'm_x', project_id: p.id, thread_id: 'thr_fehlt', role: 'user', kind: 'text', content: 'x', meta: '{}', created_at: 'z' } }).changed).toBe(false)
     expect(recordKey(proj)).toContain(p.id)
   })

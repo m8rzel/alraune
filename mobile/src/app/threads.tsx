@@ -1,4 +1,4 @@
-// Alle Threads über alle Macs: Suche oben, dann angepinnte Projekte, dann alle Threads nach letzter Änderung.
+// All threads across all Macs: search at the top, then pinned projects, then all threads by last change.
 import { useState } from 'react'
 import { TextInput, View } from 'react-native'
 import { router } from 'expo-router'

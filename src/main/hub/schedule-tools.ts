@@ -1,7 +1,7 @@
-// Werkzeuge für geplante Aufgaben (schedule_create, schedule_list, schedule_delete) im Leitstand-MCP-Server, für Threads
-// und den Koordinator. Damit landen Bitten wie „prüfe alle 10 Minuten, ob … erreichbar ist“ im Planer von Alraune
-// (Bibliothek › Geplante Aufgaben) statt in einem sitzungsgebundenen Zeitplan der Harness (Claude Codes CronCreate,
-// der mit dem Prozess endet und in Alraune unsichtbar bleibt).
+// Tools for scheduled tasks (schedule_create, schedule_list, schedule_delete) in the Leitstand MCP server, for threads
+// and the coordinator. This way requests like "check every 10 minutes whether … is reachable" end up in Alraune's scheduler
+// (Library › Scheduled tasks) instead of in a session-bound schedule of the harness (Claude Code's CronCreate,
+// which ends with the process and stays invisible in Alraune).
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { SCHEDULE_MIN_INTERVAL_MINUTES, type ScheduledTask, type ScheduleInput, type ScheduleMode } from '@shared/api/hub'
@@ -56,7 +56,7 @@ function line(t: ScheduledTask): string {
   return `- ${t.id}: "${t.title}", ${rhythmText(t)}, ${target}; ${state}${last}\n  Task: ${t.prompt}`
 }
 
-/** Zeitplan-Felder für das Werkzeug: entweder every_minutes oder time (+ weekdays). */
+/** Schedule fields for the tool: either every_minutes or time (+ weekdays). */
 const timingShape = {
   every_minutes: z
     .number()
@@ -142,7 +142,7 @@ function deleteTool(projectId: string): ScheduleToolDef {
   }
 }
 
-/** Werkzeuge im Thread-Bezug: standardmäßig bekommt dieser Thread den Auftrag bei jedem Lauf als Nachricht. */
+/** Tools in thread scope: by default this thread gets the task as a message on every run. */
 export function threadScheduleToolDefs(projectId: string, threadId: string | null): ScheduleToolDef[] {
   return [
     {
@@ -191,7 +191,7 @@ export function threadScheduleToolDefs(projectId: string, threadId: string | nul
   ]
 }
 
-/** Werkzeuge im Koordinator-Bezug: Ziel ist der Projekt-Chat, ein neuer Thread je Lauf oder ein bestehender Thread. */
+/** Tools in coordinator scope: the target is the project chat, a new thread per run or an existing thread. */
 export function coordinatorScheduleToolDefs(projectId: string): ScheduleToolDef[] {
   return [
     {

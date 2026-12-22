@@ -1,6 +1,6 @@
-// Entferntes Mitglied (echter Server aus server/dist/server.js, zwei Personen): Die lokale Kopie bleibt, das Projekt
-// wird gekennzeichnet („nicht mehr geteilt“), auch wenn die Entfernung erst beim Senden auffällt (404). „Als eigenes
-// Projekt behalten“ löst die Zuordnung; erneut aufgenommen gleicht es wieder ab. Ohne gebauten Server wird übersprungen.
+// Removed member (real server from server/dist/server.js, two people): the local copy stays, the project
+// is marked ("no longer shared"), even if the removal is only noticed when sending (404). "Keep as own
+// project" dissolves the mapping; once re-added it syncs again. Skipped without a built server.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -33,7 +33,7 @@ interface Person {
   d: Device
   e: SyncEngine
   share: ShareService
-  /** Gemeldete Abgleichs-Ergebnisse: Projekt, Threads, Projekt-Chat betroffen */
+  /** Reported sync results: project, threads, project chat affected */
   applied: { projectId: string; threads: string[]; chat: boolean }[]
 }
 
@@ -69,7 +69,7 @@ const msgs = (p: Person, projectId: string): string[] =>
 
 const activeRow = (p: Person, projectId: string): number | null => p.e.objectRow(projectId)?.active ?? null
 
-describe.skipIf(!existsSync(SERVER))('Entferntes Mitglied behält seine Kopie (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('removed member keeps their copy (real server)', () => {
   const people: Person[] = []
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -90,14 +90,14 @@ describe.skipIf(!existsSync(SERVER))('Entferntes Mitglied behält seine Kopie (e
     proc?.kill()
   })
 
-  it('Entfernen erkennen (Bereichsliste und 404 beim Senden), behalten, wieder aufnehmen', async () => {
+  it('detect removal (space list and 404 on send), keep, re-add', async () => {
     const a = person(makeDevice(root, 'alice'))
     const b = person(makeDevice(root, 'bob'))
     people.push(a, b)
     await setup(a, ALICE)
     await setup(b, BOB)
 
-    // Zwei geteilte Projekte von Alice mit Bob
+    // Two projects shared by Alice with Bob
     const p1 = a.d.repo.createProject({ name: 'Eins', path: join(root, 'a-eins') })
     const t1 = a.d.repo.createThread({ projectId: p1.id, title: 'T1', harness: 'claude-code' })
     a.d.repo.addMessage({ projectId: p1.id, threadId: t1.id, role: 'user', content: 'Hallo aus Eins' })
@@ -111,11 +111,11 @@ describe.skipIf(!existsSync(SERVER))('Entferntes Mitglied behält seine Kopie (e
     expect(msgs(b, p1.id)).toContain('Hallo aus Eins')
     expect(msgs(b, p2.id)).toContain('Hallo aus Zwei')
     expect(b.e.lostAccess(p1.id)).toBeNull()
-    // Eigenes Projekt von Bob bleibt unberührt
+    // Bob's own project stays untouched
     const own = b.d.repo.createProject({ name: 'Bobs eigenes', path: join(root, 'b-eigen') })
     await b.e.setProject(own.id, true)
 
-    // 1) Entfernt, Bob gleicht danach ab: Bereich fehlt in /v1/spaces → gekennzeichnet, Kopie bleibt
+    // 1) Removed, Bob syncs afterwards: space missing in /v1/spaces → marked, copy stays
     const bobAcc = (await a.share.get(p1.id)).members.find((m) => m.email === BOB)!.account
     await a.share.remove(p1.id, bobAcc)
     await settle(a)
@@ -126,11 +126,11 @@ describe.skipIf(!existsSync(SERVER))('Entferntes Mitglied behält seine Kopie (e
     expect(b.e.status().error).toBeNull()
     expect(b.e.lostAccess(own.id)).toBeNull()
     expect(b.e.lostAccess(p2.id)).toBeNull()
-    // Alice ist nicht betroffen
+    // Alice is not affected
     expect(a.e.lostAccess(p1.id)).toBeNull()
 
-    // 2) Entfernung fällt erst beim Senden auf (Bereiche noch vom Stand davor): 404 → gekennzeichnet, kein Abgleichsfehler
-    // Live-Verbindung zu: sonst stößt die Meldung des Servers sofort einen Abgleich samt Bereichsliste an
+    // 2) Removal only noticed when sending (spaces still from the state before): 404 → marked, no sync error
+    // Live connection closed: otherwise the server's notification immediately triggers a sync including the space list
     b.e.stop()
     await new Promise((r) => setTimeout(r, 50))
     const bobAcc2 = (await a.share.get(p2.id)).members.find((m) => m.email === BOB)!.account
@@ -144,21 +144,21 @@ describe.skipIf(!existsSync(SERVER))('Entferntes Mitglied behält seine Kopie (e
     await b.e.syncNow()
     expect(b.e.status().error).toBeNull()
 
-    // 3) „Als eigenes Projekt behalten“: Kennzeichnung und Zuordnung weg, Projekt und Nachrichten bleiben
+    // 3) "Keep as own project": marking and mapping gone, project and messages stay
     expect(await b.e.keepLocal(p2.id)).toBe(true)
     expect(b.e.lostAccess(p2.id)).toBeNull()
     expect(b.e.objectRow(p2.id)).toBeNull()
     expect(msgs(b, p2.id)).toContain('Bob schreibt noch')
     expect(await b.e.keepLocal(p2.id)).toBe(false)
 
-    // 4) Wieder aufgenommen: gleicht wieder ab, Kennzeichnung verschwindet
+    // 4) Re-added: syncs again, marking disappears
     await a.share.add(p1.id, BOB, 'editor', code)
     a.d.repo.addMessage({ projectId: p1.id, threadId: t1.id, role: 'user', content: 'Wieder dabei' })
     await settle(a, b)
     expect(b.e.lostAccess(p1.id)).toBeNull()
     expect(activeRow(b, p1.id)).toBe(1)
     expect(msgs(b, p1.id)).toContain('Wieder dabei')
-    // Nur Thread-Nachrichten: der Projekt-Chat gilt nicht als geändert; eine Projekt-Chat-Nachricht meldet ihn (chat.changed)
+    // Only thread messages: the project chat does not count as changed; a project chat message reports it (chat.changed)
     expect(b.applied.some((x) => x.projectId === p1.id && x.threads.includes(t1.id))).toBe(true)
     b.applied.length = 0
     a.d.repo.addMessage({ projectId: p1.id, threadId: t1.id, role: 'user', content: 'Nur im Thread' })

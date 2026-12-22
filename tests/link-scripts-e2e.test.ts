@@ -1,8 +1,8 @@
-// Ende-zu-Ende: Lese-Link mit „Skripte ausführen“ gegen den echten Server (server/dist/server.js). Eine Rechner-Seite
-// (eigene Skriptdatei, Inline-Handler) kommt samt Skripten in den Link; mit Chromium (ALRAUNE_PLAYWRIGHT wie in
-// link-artifact-e2e.test.ts) rechnet sie in der Web-Ansicht. Proben: die Seite liest weder die Web-Ansicht außen herum
-// noch deren Adresse mit dem Schlüssel, lädt nichts nach außen (fetch, Bild, Formular, Navigation oben) und erreicht
-// keine Cookies/Speicher. Ohne Option bleibt alles wie bisher (link-artifact-e2e.test.ts).
+// End to end: read link with "Run scripts" against the real server (server/dist/server.js). A calculator page
+// (own script file, inline handler) goes into the link along with its scripts; with Chromium (ALRAUNE_PLAYWRIGHT as in
+// link-artifact-e2e.test.ts) it calculates in the web view. Probes: the page reads neither the surrounding web view
+// nor its address with the key, loads nothing from outside (fetch, image, form, top navigation) and reaches
+// no cookies/storage. Without the option everything stays as before (link-artifact-e2e.test.ts).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -29,7 +29,7 @@ let proc: ChildProcess | null = null
 let log = ''
 const root = tempRoot()
 
-/** Rechner: Tasten über Inline-Handler, Logik in calc.js; Proben schreiben ihr Ergebnis in #probe */
+/** Calculator: keys via inline handlers, logic in calc.js; probes write their result into #probe */
 const CALC_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Rechner</title><base href="https://example.invalid/">
 <style>button{width:40px;height:40px}</style><script src="calc.js"></script></head><body>
 <h1>Rechner</h1><output id="display">0</output>
@@ -54,7 +54,7 @@ const CALC_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Rechn
   function showProbe() { document.getElementById('probe').textContent = JSON.stringify(out) }
   showProbe()
 </script></body></html>`
-// Kein eval im Rahmen (wie in der Vorschau der App: keine 'unsafe-eval'): Rechnen ohne Function()
+// No eval in the frame (as in the app's preview: no 'unsafe-eval'): calculating without Function()
 const CALC_JS_SAFE = `let a = '', op = '', b = ''
 function show(t) { document.getElementById('display').textContent = t }
 function press(k) { if (k === '+' || k === '*') { op = k; show(a + op) } else if (op) { b += k; show(a + op + b) } else { a += k; show(a) } }
@@ -78,7 +78,7 @@ function addPage(d: Device, projectId: string, title: string, files: Record<stri
   return id
 }
 
-/** Design mit einem Board, das per Klick zählt (Prototyp) */
+/** Design with a board that counts per click (prototype) */
 function addDesign(d: Device, projectId: string): string {
   const board = `<!doctype html><body style="font:32px sans-serif;padding:60px"><h1>Zähler</h1><button id="b" onclick="n.textContent = Number(n.textContent) + 1">Plus</button> <span id="n">0</span><script>fetch('/probe-hit?board').catch(() => {})</script></body>`
   const { manifest, html } = designFilesFor('Prototyp', [{ name: 'Zähler', html: board, width: 800, height: 500 }])
@@ -89,7 +89,7 @@ function addDesign(d: Device, projectId: string): string {
   return id
 }
 
-describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Read link with scripts (real server)', () => {
   let a: { d: Device; e: SyncEngine; links: LinkService }
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -125,7 +125,7 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     return openLink(key, id, body)
   }
 
-  it('Rechner kommt mit Skripten in den Link (Standard), ohne Option wie bisher; Rahmen mit eigener CSP', async () => {
+  it('calculator goes into the link with scripts (default), without the option as before; frame with its own CSP', async () => {
     const features = ((await (await fetch(`${URL_}/v1/info`)).json()) as { features: string[] }).features
     expect(features).toContain(SERVER_FEATURE_LINK_SCRIPTS)
     expect(features).toContain(SERVER_FEATURE_LINK_FILES)
@@ -135,7 +135,7 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     const on = await a.links.create(p.id, 7, { kind: 'artifact', id })
     const s = await open(on.url!)
     expect(s.artifact).toMatchObject({ type: 'html', source: 'page', scripts: true, path: 'index.html' })
-    // Server mit link-files: die Seite bleibt wie in der App, calc.js kommt als Datei mit (frame-vfs.js bindet sie ein)
+    // Server with link-files: the page stays as in the app, calc.js comes along as a file (frame-vfs.js includes it)
     expect(Buffer.from(s.artifact!.files!['calc.js'].d, 'base64').toString('utf8')).toBe(CALC_JS_SAFE)
     expect(s.artifact!.files!['calc.js'].t).toBe('text/javascript')
     expect(s.artifact!.files!['index.html']).toBeUndefined()
@@ -148,11 +148,11 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     expect(s2.artifact!.scripts).toBeUndefined()
     expect(s2.artifact!.html).not.toContain('<script')
     expect(s2.artifact!.html).not.toContain('onclick')
-    // Aktualisieren behält die Option des Links
+    // Updating keeps the link's option
     await a.links.refresh(off.id)
     expect((await open(off.url!)).artifact!.html).not.toContain('<script')
 
-    // Rahmenseite: eigene CSP (Bibliotheken über https wie in der App), einbettbar nur von hier; Web-Ansicht erlaubt den Rahmen
+    // Frame page: own CSP (libraries via https as in the app), embeddable only from here; web view allows the frame
     const fr = await fetch(`${URL_}/l/assets/frame.html`)
     expect(fr.status).toBe(200)
     const fcsp = fr.headers.get('content-security-policy') ?? ''
@@ -160,7 +160,7 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     expect(fcsp).toContain("form-action 'none'")
     expect(fcsp).toContain("frame-ancestors 'self'")
     expect(fr.headers.get('x-frame-options')).toBe('SAMEORIGIN')
-    // gebaute Rahmenseite mit frame-vfs.js (Dateien der Seite einbinden)
+    // built frame page with frame-vfs.js (includes the page's files)
     expect(await fr.text()).toContain('var __alrauneVfs=')
     const view = await fetch(on.url!.split('#')[0])
     expect(view.headers.get('content-security-policy') ?? '').toMatch(/frame-src 'self' blob:/)
@@ -169,8 +169,8 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     const dl = await a.links.create(p.id, 7, { kind: 'design', id: designId })
     expect((await open(dl.url!)).designs![0]).toMatchObject({ scripts: true })
 
-    // Design mit eigenen Dateien wie ein three.js-Entwurf: Modul mit Import, Import-Map auf eine lokale Bibliothek,
-    // Textur, JSON und Schrift. Alles kommt mit, die Boards bleiben unverändert, Manifest und Übersicht nicht.
+    // Design with its own files like a three.js draft: module with import, import map to a local library,
+    // texture, JSON and font. Everything comes along, the boards stay unchanged, manifest and overview do not come along.
     const shader = addDesign(a.d, p.id)
     const dir = join(a.d.dataDir, 'artifacts', p.id, shader, 'v1')
     mkdirSync(join(dir, 'boards', 'lib'), { recursive: true })
@@ -187,19 +187,19 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     expect(sd.files!['assets/tex.png'].t).toBe('image/png')
     expect(sd.boards[0].path).toBe(`boards/${sd.boards[0].id}.html`)
     expect(sd.boards[0].html).toContain("fetch('/probe-hit?board')")
-    // Große Seite ohne Skripte (z. B. viele eingebettete Screenshots): früher „höchstens 3 MB“, mit link-files bis ~45 MB
+    // Large page without scripts (e.g. many embedded screenshots): formerly "at most 3 MB", with link-files up to ~45 MB
     const shot = randomBytes(5_500_000).toString('base64')
     const big = addPage(a.d, p.id, 'Screenshots', { 'index.html': `<!doctype html><h1>Screenshots</h1><img src="data:image/png;base64,${shot}">` })
     const bl = await a.links.create(p.id, 7, { kind: 'artifact', id: big })
     expect((await open(bl.url!)).artifact!.html).toContain(shot.slice(0, 100))
-    // Bild neben der Seite über 256 KB: kommt jetzt eingebettet statt als Platzhalter
+    // Image next to the page over 256 KB: now comes embedded instead of as a placeholder
     const pic = addPage(a.d, p.id, 'Bild', { 'index.html': '<!doctype html><img src="gross.png">', 'gross.png': randomBytes(2_000_000).toString('latin1') })
     const pl = await a.links.create(p.id, 7, { kind: 'artifact', id: pic })
     const pa = (await open(pl.url!)).artifact!
     expect(pa.imagesOmitted).toBeUndefined()
     expect(pa.html).toContain('data:image/png;base64,')
 
-    // Übernehmen in eine andere App: die Dateien landen wieder im Versionsordner des neuen Designs
+    // Import into another app: the files land in the new design's version folder again
     const other = makeDevice(root, 'otto')
     const r = await importLink(other.repo, other.dataDir, sl.url!, null)
     expect(r.status).toBe('imported')
@@ -212,7 +212,7 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
   }, 120_000)
 })
 
-/** Chromium: rechnen, und alle Proben bleiben ohne Wirkung */
+/** Chromium: calculate, and all probes stay without effect */
 async function browserChecks(url: string, designUrl: string): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { chromium } = createRequire(join(PW!, 'package.json'))(PW!) as { chromium: { launch: (o?: object) => Promise<any> } }
@@ -242,14 +242,14 @@ async function browserChecks(url: string, designUrl: string): Promise<void> {
     expect(probe.href).not.toContain('#')
     expect(probe.href).not.toContain('/l/' + url.split('/l/')[1].split('#')[0])
     expect(hits).toEqual([])
-    // die Web-Ansicht selbst ist unberührt (keine Navigation nach oben)
+    // the web view itself is untouched (no navigation to the top)
     expect(page.url()).toBe(url)
     if (SHOTS) {
       mkdirSync(SHOTS, { recursive: true })
       await page.screenshot({ path: join(SHOTS, 'link-rechner.png'), fullPage: true })
     }
 
-    // Board eines Designs: zählt per Klick, sein fetch bleibt blockiert
+    // A design's board: counts per click, its fetch stays blocked
     await page.goto('about:blank')
     await page.goto(designUrl)
     await page.getByText(/Interaktiv wie in der App/).waitFor()

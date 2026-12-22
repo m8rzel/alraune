@@ -1,9 +1,9 @@
-// Migrationen für Projekt-Werkzeuge (angeheftete Dateien). Nur anhängen, nie einen Eintrag ändern.
+// Migrations for project tools (pinned files). Only append, never change an entry.
 import type { FeatureMigration } from './types'
 
 export const migrations: FeatureMigration[] = [
   {
-    // Angeheftete Dateien je Projekt: Pfad relativ zum Projektordner (nach realpath geprüft), wandert beim Gerätewechsel mit.
+    // Pinned files per project: path relative to the project folder (checked via realpath), moves along on a device switch.
     name: 'projects-1-pins',
     sql: `
       CREATE TABLE IF NOT EXISTS project_pins (
@@ -15,8 +15,8 @@ export const migrations: FeatureMigration[] = [
     `
   },
   {
-    // Koordinator je Projekt mit frei wählbarer Harness und Aufwand. Bisher war er fest Claude Code: wer schon ein
-    // Koordinator-Modell gesetzt hatte, behält Claude Code; alle anderen folgen dem globalen Standard (NULL).
+    // Coordinator per project with freely selectable harness and effort. Until now it was fixed to Claude Code: whoever had
+    // already set a coordinator model keeps Claude Code; all others follow the global default (NULL).
     name: 'projects-2-coordinator-harness',
     sql: `
       ALTER TABLE projects ADD COLUMN coordinator_harness TEXT;
@@ -25,7 +25,7 @@ export const migrations: FeatureMigration[] = [
     `
   },
   {
-    // Sperre je Thread: Chats ohne Projekt ziehen einzeln auf ein anderes Gerät um (Projekte sperren als Ganzes).
+    // Lock per thread: chats without a project move to another device individually (projects are locked as a whole).
     name: 'projects-3-thread-lock',
     sql: `
       ALTER TABLE threads ADD COLUMN locked_by_device TEXT;
@@ -33,8 +33,8 @@ export const migrations: FeatureMigration[] = [
     `
   },
   {
-    // updated_at heißt ab jetzt „letzte Aktivität“. Bisher hat auch das Öffnen (gelesen) ihn gesetzt: aus der letzten
-    // Nachricht ableiten (ohne Nachricht bleibt der Wert); Projekte nach ihrer letzten Nachricht (Index project_id zuerst).
+    // From now on updated_at means "last activity". Until now opening (read) also set it: derive it from the last
+    // message (without a message the value stays); projects by their last message (index project_id first).
     name: 'projects-4-activity-order',
     sql: `
       UPDATE threads SET updated_at = (SELECT MAX(m.created_at) FROM messages m WHERE m.project_id = threads.project_id AND m.thread_id = threads.id)
@@ -44,7 +44,7 @@ export const migrations: FeatureMigration[] = [
     `
   },
   {
-    // Gelöschte Threads: der Abgleich darf sie (und ihre Nachrichten) aus dem Log eines anderen Geräts nicht neu anlegen.
+    // Deleted threads: sync must not recreate them (and their messages) from another device's log.
     name: 'projects-5-deleted-threads',
     sql: `
       CREATE TABLE IF NOT EXISTS deleted_threads (
@@ -55,7 +55,7 @@ export const migrations: FeatureMigration[] = [
     `
   },
   {
-    // Gelöschte eigene Nachrichten: wie deleted_threads, damit der Abgleich sie nicht neu anlegt.
+    // Deleted own messages: like deleted_threads, so that sync does not recreate them.
     name: 'projects-6-deleted-messages',
     sql: `
       CREATE TABLE IF NOT EXISTS deleted_messages (

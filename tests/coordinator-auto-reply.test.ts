@@ -1,5 +1,5 @@
-// Koordinator meldet sich von selbst (auto-reply.ts): Bündelung, Drosselung, Abschalter, Schleifenschutz mit
-// Fake-Uhr; Ablauf mit Ersatz-Adapter (Thread fertig → eigener Koordinator-Zug mit Kurzmeldung); Werkzeuge
+// Coordinator reports on its own (auto-reply.ts): bundling, throttling, kill switch, loop protection with
+// fake clock; flow with a stub adapter (thread finished → own coordinator turn with short message); tools
 // thread_stop, thread_resume, thread_rename.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -21,7 +21,7 @@ import { createDecision } from '../src/main/services/decisions'
 import { isThreadActive, sendToThread, startThread, threadRunOrigin, waitForThreadIdle } from '../src/main/threads/manager'
 
 // ---------------------------------------------------------------------------------------------
-// Logik mit Fake-Uhr
+// Logic with fake clock
 
 class FakeClock {
   t = 0
@@ -36,7 +36,7 @@ class FakeClock {
     this.timers = this.timers.filter((x) => x.id !== id)
   }
   now = () => this.t
-  /** Zeit vorstellen und fällige Timer auslösen; wartet die ausgelösten Züge ab. */
+  /** Advance time and fire due timers; waits for the triggered turns. */
   async advance(ms: number) {
     this.t += ms
     for (;;) {
@@ -75,15 +75,15 @@ function setup(over: Partial<AutoReplyDeps> = {}, opts = { windowMs: 25_000, max
   return { clock, runs, state, s }
 }
 
-describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
-  it('bündelt Ereignisse im Fenster zu einem Zug; je Thread zählt das letzte', async () => {
+describe('Own feedback: bundling and throttling', () => {
+  it('bundles events within the window into one turn; per thread the last one counts', async () => {
     const { clock, runs, s } = setup()
     s.push('p', ev('a', 'question', 'Welche Farbe?'))
     await clock.advance(10_000)
     s.push('p', ev('b'))
     s.push('p', ev('a', 'finished', 'Logo fertig'))
     await clock.advance(14_999)
-    expect(runs).toHaveLength(0) // Fenster läuft ab dem ersten Ereignis
+    expect(runs).toHaveLength(0) // window runs from the first event
     await clock.advance(1)
     expect(runs).toHaveLength(1)
     expect(runs[0].map((e) => [e.threadId, e.kind])).toEqual([
@@ -94,19 +94,19 @@ describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
     expect(runs).toHaveLength(1)
   })
 
-  it('Abschalter: aus = kein Zug, auch nicht für schon gesammelte Ereignisse', async () => {
+  it('kill switch: off = no turn, not even for events already collected', async () => {
     const { clock, runs, state, s } = setup()
     state.enabled = false
     s.push('p', ev('a'))
     expect(s.pendingCount('p')).toBe(0)
     state.enabled = true
     s.push('p', ev('b'))
-    state.enabled = false // zwischen Ereignis und Fenster-Ende abgeschaltet
+    state.enabled = false // switched off between event and end of window
     await clock.advance(30_000)
     expect(runs).toHaveLength(0)
   })
 
-  it('läuft gerade ein Zug des Nutzers, wartet die Rückmeldung bis danach', async () => {
+  it('if a user turn is currently running, the feedback waits until afterwards', async () => {
     const { clock, runs, state, s } = setup()
     state.busy = true
     s.push('p', ev('a'))
@@ -118,7 +118,7 @@ describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
     expect(runs).toHaveLength(1)
   })
 
-  it('nimmt ein Zug des Nutzers die Hinweise mit, entfällt die Rückmeldung', async () => {
+  it('if a user turn takes the notes along, the feedback is dropped', async () => {
     const { clock, runs, s } = setup()
     s.push('p', ev('a'))
     s.cancel('p', ['a'])
@@ -126,7 +126,7 @@ describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
     expect(runs).toHaveLength(0)
   })
 
-  it('verworfen wird nur, was der Zug mitgenommen hat: andere Threads und offene Fragen (decision_request) bleiben; leere Liste verwirft nichts', async () => {
+  it('only what the turn took along is discarded: other threads and open questions (decision_request) stay; an empty list discards nothing', async () => {
     const { clock, runs, s } = setup()
     s.push('p', ev('a'))
     s.push('p', ev('b'))
@@ -139,7 +139,7 @@ describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
     expect(runs[0].map((e) => e.threadId)).toEqual(['b', 'c'])
   })
 
-  it('Läufe, die der Nutzer selbst angestoßen hat, lösen keine Rückmeldung aus', async () => {
+  it('runs started by the user themselves trigger no feedback', async () => {
     const { clock, runs, s } = setup()
     s.push('p', { ...ev('a'), origin: 'user' })
     expect(s.pendingCount('p')).toBe(0)
@@ -148,7 +148,7 @@ describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
     expect(runs.map((r) => r.map((e) => e.threadId))).toEqual([['b']])
   })
 
-  it('Obergrenze je Stunde: darüber still, nach einer Stunde wieder', async () => {
+  it('upper limit per hour: silent above it, again after one hour', async () => {
     const { clock, runs, s } = setup()
     for (let i = 0; i < 5; i++) {
       s.push('p', ev(`t${i}`))
@@ -159,20 +159,20 @@ describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
     s.push('p', ev('spaet'))
     await clock.advance(25_000)
     expect(runs).toHaveLength(4)
-    // Grenze gilt je Projekt
+    // limit applies per project
     s.push('q', ev('x'))
     await clock.advance(25_000)
     expect(runs).toHaveLength(5)
   })
 
-  it('erledigte Ereignisse (Frage schon beantwortet) lösen nichts aus', async () => {
+  it('settled events (question already answered) trigger nothing', async () => {
     const { clock, runs, s } = setup({ relevant: (_p, e) => e.kind !== 'question' })
     s.push('p', ev('a', 'question'))
     await clock.advance(25_000)
     expect(runs).toHaveLength(0)
   })
 
-  it('Ereignisse während des Zugs bekommen ein eigenes Fenster danach; ein Fehler im Zug bleibt still', async () => {
+  it('events during the turn get their own window afterwards; an error in the turn stays silent', async () => {
     let release: () => void = () => undefined
     const runs: AutoEvent[][] = []
     const { clock, s } = setup({
@@ -187,7 +187,7 @@ describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
     await clock.advance(25_000)
     expect(runs).toHaveLength(1)
     s.push('p', ev('b'))
-    expect(s.isArmed('p')).toBe(false) // nicht neben dem laufenden Zug
+    expect(s.isArmed('p')).toBe(false) // not next to the running turn
     release()
     await new Promise((r) => setTimeout(r, 0))
     expect(s.isArmed('p')).toBe(true)
@@ -198,7 +198,7 @@ describe('Eigene Rückmeldung: Bündelung und Drosselung', () => {
 })
 
 // ---------------------------------------------------------------------------------------------
-// Ablauf mit Ersatz-Adapter
+// Flow with stub adapter
 
 class FakeAdapter implements HarnessAdapter {
   inputs: HarnessRunInput[] = []
@@ -235,7 +235,7 @@ async function until(fn: () => boolean, ms = 3000) {
 }
 
 let claude: FakeAdapter
-/** Alle anderen Harnesses: Attrappen, die jeden Start ablehnen – nie eine echte CLI im Test */
+/** All other harnesses: dummies that reject every start – never a real CLI in the test */
 const OTHERS = ['codex', 'gemini', 'opencode', 'grok'] as const
 const autoRuns = () => claude.inputs.filter((i) => i.threadId.startsWith('coordinator-auto:'))
 const autoMessages = (projectId: string) => getRepo().listMessages(projectId, null).filter((m) => m.role === 'coordinator' && m.meta.auto)
@@ -263,8 +263,8 @@ const finishScript = (text: string): HarnessEvent[] => [
   { type: 'exit', code: 0 }
 ]
 
-describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
-  it('Thread fertig → ein gebündelter Koordinator-Zug ohne Werkzeuge, mit kleinem Modell, Verweis auf den Thread', async () => {
+describe('Own feedback in the project chat (stub adapter)', () => {
+  it('thread finished → one bundled coordinator turn without tools, with a small model, reference to the thread', async () => {
     const p = project()
     claude.scripts.push(finishScript('Logo in drei Varianten angelegt.'), finishScript('Seite steht.'))
     claude.scripts.push(finishScript('„Logo“ und „Startseite“ sind fertig – als Nächstes die Farben abstimmen.'))
@@ -276,15 +276,15 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
 
     expect(autoRuns()).toHaveLength(1)
     const input = autoRuns()[0]
-    // Schleifenschutz: keine Leitstand-Werkzeuge, keine Connectors, keine fortgesetzte Sitzung
+    // loop protection: no Alraune tools, no connectors, no resumed session
     expect(input.mcp).toEqual({ url: '', token: '' })
     expect(input.extraMcp).toEqual([])
     expect(input.resumeSessionId).toBeNull()
     expect(input.role).toBe('coordinator')
-    // Günstig: kleinstes Modell der Harness; bei Haiku kein Aufwand (ob Haiku --effort annimmt, ist ungeprüft)
+    // cheap: smallest model of the harness; with Haiku no effort (whether Haiku accepts --effort is unverified)
     expect(input.model).toBe('haiku')
     expect(input.effort).toBeNull()
-    // Kurzer Kontext: nur die Ereignisse und ein knapper Stand
+    // short context: only the events and a brief status
     expect(input.prompt).toContain('<events>')
     expect(input.prompt).toContain('Thread "Logo entwerfen" is done: Logo in drei Varianten angelegt.')
     expect(input.prompt).toContain('Thread "Startseite" is done')
@@ -296,20 +296,20 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     expect((msgs[0].meta.threadIds as string[]).sort()).toEqual([a.id, b.id].sort())
     expect(getRepo().listEvents({ projectId: p.id, type: 'coordinator.auto' })).toHaveLength(1)
 
-    // Die eigene Antwort löst nichts weiter aus
+    // the own answer triggers nothing further
     await sleep(200)
     expect(autoRuns()).toHaveLength(1)
     expect(autoMessages(p.id)).toHaveLength(1)
   })
 
-  it('Claude Code ohne Leitstand-Endpunkt: auch keine MCP-Server aus der Nutzer-Konfiguration, keine Leitstand-Werkzeuge erlaubt', () => {
+  it('Claude Code without Alraune endpoint: also no MCP servers from the user configuration, no Alraune tools allowed', () => {
     const a = buildClaudeCoordinatorArgs({ ...autoInputStub, mcp: { url: '', token: '' } })
     expect(a).toContain('--strict-mcp-config')
     expect(a).not.toContain('--mcp-config')
     expect(a[a.indexOf('--allowedTools') + 1]).not.toContain('mcp__')
   })
 
-  it('in den Projekteinstellungen abgeschaltet: kein eigener Zug, die Fertig-Meldung bleibt', async () => {
+  it('switched off in the project settings: no own turn, the finished message stays', async () => {
     const p = project()
     setNotifyPrefs(p.id, { coordinatorAuto: false })
     claude.scripts.push(finishScript('Erledigt.'))
@@ -321,7 +321,7 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     expect(getRepo().listMessages(p.id, null).some((m) => m.role === 'thread' && m.content.includes('ist fertig'))).toBe(true)
   })
 
-  it('Limit oder Ausfall im eigenen Zug: keine Fehlermeldung im Chat', async () => {
+  it('limit or outage in the own turn: no error message in the chat', async () => {
     const p = project()
     claude.scripts.push(finishScript('Erledigt.'), [
       { type: 'limit', message: 'Kontingent erschöpft' },
@@ -337,12 +337,12 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     expect(autoMessages(p.id)).toHaveLength(0)
   })
 
-  it('Frage eines Threads (decision_request) meldet sich; schon beantwortet → still', async () => {
+  it('a thread question (decision_request) reports; already answered → silent', async () => {
     const p = project()
     const t = getRepo().createThread({ projectId: p.id, title: 'Farben', harness: 'claude-code', status: 'running' } as never)
     claude.scripts.push(finishScript('„Farben“ braucht deine Wahl: hell oder dunkel?'))
     createDecision({ projectId: p.id, threadId: t.id, kind: 'choice', question: 'Hell oder dunkel?', options: [{ id: 'o1', label: 'Hell' }] })
-    // Rechte-Anfragen zählen nicht
+    // permission requests do not count
     createDecision({ projectId: p.id, threadId: t.id, kind: 'permission', question: 'Bash ausführen?', options: [{ id: 'o1', label: 'Erlauben' }] })
     await until(() => autoMessages(p.id).length > 0)
     expect(autoRuns()).toHaveLength(1)
@@ -350,18 +350,18 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     expect(autoRuns()[0].prompt).not.toContain('Bash')
   })
 
-  it('ein Zug des Nutzers nimmt die Hinweise mit: keine zusätzliche Rückmeldung', async () => {
+  it('a user turn takes the notes along: no additional feedback', async () => {
     const p = project()
     claude.scripts.push(finishScript('Erledigt.'))
     const t = await startThread({ projectId: p.id, title: 'Aufgabe', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
     await waitForThreadIdle(t.id)
     pushCoordinatorNote(p.id, 'x')
-    takeCoordinatorNotes(p.id) // so wie buildTurnPrompt beim Zug des Nutzers
+    takeCoordinatorNotes(p.id) // just as buildTurnPrompt does on the user turn
     await sleep(150)
     expect(autoRuns()).toHaveLength(0)
   })
 
-  it('Zug des Nutzers nimmt nur Fertig-Hinweise mit: die offene Frage (decision_request, ohne Hinweis) meldet sich trotzdem', async () => {
+  it('a user turn only takes finished notes along: the open question (decision_request, without a note) still reports', async () => {
     const p = project()
     claude.scripts.push(finishScript('Erledigt.'))
     const a = await startThread({ projectId: p.id, title: 'Fertig', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
@@ -369,14 +369,14 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     const q = getRepo().createThread({ projectId: p.id, title: 'Farben', harness: 'claude-code', status: 'running' } as never)
     createDecision({ projectId: p.id, threadId: q.id, kind: 'choice', question: 'Hell oder dunkel?', options: [{ id: 'o1', label: 'Hell' }] })
     claude.scripts.push(finishScript('„Farben“ braucht deine Wahl.'))
-    takeCoordinatorNotes(p.id) // Zug des Nutzers: nimmt „Fertig … ist beendet“ mit, zur Frage gibt es keinen Hinweis
+    takeCoordinatorNotes(p.id) // user turn: takes "Fertig … ist beendet" along, there is no note for the question
     await until(() => autoMessages(p.id).length > 0)
     expect(autoRuns()).toHaveLength(1)
     expect(autoRuns()[0].prompt).toContain('Thread "Farben" needs a decision')
     expect(autoRuns()[0].prompt).not.toContain('Thread "Fertig"')
   })
 
-  it('gescheiterter Thread → nach dem Fenster genau eine Rückmeldung mit Verweis', async () => {
+  it('failed thread → exactly one feedback with a reference after the window', async () => {
     const p = project()
     claude.scripts.push(
       [
@@ -388,7 +388,7 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     const t = await startThread({ projectId: p.id, title: 'Build', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
     await waitForThreadIdle(t.id)
     expect(getRepo().getThread(t.id)!.status).toBe('failed')
-    expect(autoRuns()).toHaveLength(0) // erst nach dem Fenster
+    expect(autoRuns()).toHaveLength(0) // only after the window
     await until(() => autoMessages(p.id).length > 0)
     await sleep(150)
     expect(autoRuns()).toHaveLength(1)
@@ -399,23 +399,23 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
     expect(msgs[0].meta.threadTitles).toEqual(['Build'])
   })
 
-  it('vom Nutzer direkt gestartet oder zuletzt im Thread angeschrieben: still; vom Koordinator angeschrieben: meldet sich', async () => {
+  it('started directly by the user or last written to in the thread: silent; written to by the coordinator: reports', async () => {
     const p = project()
     claude.scripts.push(finishScript('Erledigt.'))
     const u = await startThread({ projectId: p.id, title: 'Selbst', prompt: 'x', harness: 'claude-code', startedBy: 'user' })
     await waitForThreadIdle(u.id)
     expect(threadRunOrigin(u.id)).toBe('user')
-    // Koordinator-Thread, aber der Nutzer schreibt direkt hinein: dieser Lauf gehört ihm
+    // coordinator thread, but the user writes into it directly: this run belongs to them
     claude.scripts.push(finishScript('Erledigt.'), finishScript('Nachgebessert.'))
     const c = await startThread({ projectId: p.id, title: 'Vom Koordinator', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
     await waitForThreadIdle(c.id)
-    await until(() => autoMessages(p.id).length > 0) // erster Lauf: Koordinator → Rückmeldung
+    await until(() => autoMessages(p.id).length > 0) // first run: coordinator → feedback
     const before = autoRuns().length
     await sendToThread(c.id, 'bitte noch kleiner', { from: 'user' })
     await waitForThreadIdle(c.id)
     await sleep(150)
     expect(autoRuns()).toHaveLength(before)
-    // Nutzer-Thread, aber der Koordinator schickt einen Folgeauftrag: Rückmeldung
+    // user thread, but the coordinator sends a follow-up task: feedback
     claude.scripts.push(finishScript('Folgeauftrag erledigt.'), finishScript('„Selbst“: Folgeauftrag erledigt.'))
     await sendToThread(u.id, 'Folgeauftrag', { from: 'coordinator' })
     await waitForThreadIdle(u.id)
@@ -425,8 +425,8 @@ describe('Eigene Rückmeldung im Projekt-Chat (Ersatz-Adapter)', () => {
   })
 })
 
-describe('Modell der eigenen Rückmeldung', () => {
-  it('kleine Modelle nur als Wortteil: „gemini“ ist kein „mini“', () => {
+describe('Model of the own feedback', () => {
+  it('small models only as a word part: "gemini" is not "mini"', () => {
     expect(pickSmallModel(['gemini-2.5-pro', 'gemini-2.5-flash'])).toBe('gemini-2.5-flash')
     expect(pickSmallModel(['google/gemini-2.5-pro'])).toBeUndefined()
     expect(pickSmallModel(['google/gemini-2.5-pro', 'google/gemini-2.5-flash'])).toBe('google/gemini-2.5-flash')
@@ -436,7 +436,7 @@ describe('Modell der eigenen Rückmeldung', () => {
     expect(pickSmallModel(['minimax/minimax-m2'])).toBeUndefined()
   })
 
-  it('Aufwand: Claude Code mit Haiku ohne --effort, andere Harnesses niedrigste Stufe', () => {
+  it('effort: Claude Code with Haiku without --effort, other harnesses lowest level', () => {
     const p = project()
     expect(autoReplyRunInput(p.id, '/tmp', 'claude-code', 'x')).toMatchObject({ model: 'haiku', effort: null })
     expect(autoReplyRunInput(p.id, '/tmp', 'codex', 'x').effort).toBe('low')
@@ -445,17 +445,17 @@ describe('Modell der eigenen Rückmeldung', () => {
 })
 
 // ---------------------------------------------------------------------------------------------
-// Werkzeuge thread_stop, thread_resume, thread_rename
+// Tools thread_stop, thread_resume, thread_rename
 
-describe('Koordinator-Werkzeuge für Threads', () => {
+describe('Coordinator tools for threads', () => {
   const call = async (projectId: string, name: string, args: Record<string, unknown>) => {
     const def = coordinatorToolDefs(projectId).find((d) => d.name === name)!
     return (await def.handler(args as never, {})) as { content: Array<{ text: string }>; isError?: boolean }
   }
 
-  it('thread_stop hält an und schreibt eine ruhige Zeile in den Projekt-Chat; thread_resume setzt fort', async () => {
+  it('thread_stop stops and writes a quiet line into the project chat; thread_resume continues', async () => {
     const p = project()
-    claude.scripts.push([{ type: 'text', text: 'arbeite …' }]) // bleibt offen bis stop()
+    claude.scripts.push([{ type: 'text', text: 'arbeite …' }]) // stays open until stop()
     const t = await startThread({ projectId: p.id, title: '**Login** reparieren', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
     await until(() => isThreadActive(t.id))
     const r = await call(p.id, 'thread_stop', { thread_id: t.id, reason: 'läuft in die **falsche** Richtung' })
@@ -463,10 +463,10 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     expect(getRepo().getThread(t.id)!.status).toBe('stopped')
     const line = getRepo().listMessages(p.id, null).find((m) => m.kind === 'status' && m.meta.stoppedBy === 'coordinator')
     expect(line?.content).toBe('Thread „Login reparieren“ angehalten – läuft in die falsche Richtung')
-    // Gestoppt ist keine Meldung wert: kein eigener Zug
+    // stopped is not worth a message: no own turn
     await sleep(120)
     expect(autoRuns()).toHaveLength(0)
-    // Noch einmal stoppen: läuft nicht
+    // stop again: not running
     expect((await call(p.id, 'thread_stop', { thread_id: t.id })).isError).toBe(true)
 
     claude.scripts.push(finishScript('weiter gemacht'))
@@ -478,7 +478,7 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('thread_resume: nur angehaltene/fehlgeschlagene Threads; ruhige Zeile im Projekt-Chat, Hinweis als Koordinator-Nachricht im Thread, Weitergabe-Vermerk', async () => {
+  it('thread_resume: only stopped/failed threads; quiet line in the project chat, note as coordinator message in the thread, handoff note', async () => {
     const p = project()
     claude.scripts.push(finishScript('fertig'))
     const done = await startThread({ projectId: p.id, title: 'Fertig', prompt: 'x', harness: 'claude-code', startedBy: 'user' })
@@ -492,7 +492,7 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     const t = await startThread({ projectId: p.id, title: '**Import**', prompt: 'x', harness: 'claude-code', startedBy: 'user' })
     await waitForThreadIdle(t.id)
     expect(getRepo().getThread(t.id)!.status).toBe('failed')
-    // Zug des Nutzers im Projekt-Chat, aus dem heraus der Koordinator fortsetzt
+    // user turn in the project chat, from which the coordinator continues
     const userMsg = getRepo().addMessage({ projectId: p.id, threadId: null, role: 'user', content: 'Mach beim Import weiter, aber ohne die alte Tabelle' })
     queueTurnOrigin(p.id, userMsg.id)
     beginTurnOrigin(p.id)
@@ -507,13 +507,13 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     const inThread = getRepo().listMessages(p.id, t.id)
     expect(inThread.some((m) => m.role === 'coordinator' && m.kind === 'text' && m.content === 'Ohne die alte Tabelle')).toBe(true)
     expect(inThread.some((m) => m.kind === 'status' && m.meta.resumedBy === 'coordinator')).toBe(true)
-    // Fortgesetzt vom Koordinator: dieser Lauf gehört ihm (eigene Rückmeldung möglich)
+    // continued by the coordinator: this run belongs to it (own feedback possible)
     expect(threadRunOrigin(t.id)).toBe('coordinator')
   })
 
-  it('thread_message meldet den Zustellstand ehrlich', async () => {
+  it('thread_message reports the delivery status honestly', async () => {
     const p = project()
-    claude.scripts.push([{ type: 'text', text: 'arbeite …' }]) // Lauf bleibt offen, Ersatz-Adapter ohne Eingabestrom
+    claude.scripts.push([{ type: 'text', text: 'arbeite …' }]) // run stays open, stub adapter without input stream
     const t = await startThread({ projectId: p.id, title: 'Lang', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
     await until(() => isThreadActive(t.id))
     await sleep(20)
@@ -526,7 +526,7 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('thread_resume lehnt einen laufenden Thread ab; thread_rename säubert Markdown', async () => {
+  it('thread_resume rejects a running thread; thread_rename cleans up Markdown', async () => {
     const p = project()
     claude.scripts.push([{ type: 'text', text: 'arbeite …' }])
     const t = await startThread({ projectId: p.id, title: 'Alt', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
@@ -539,7 +539,7 @@ describe('Koordinator-Werkzeuge für Threads', () => {
     await call(p.id, 'thread_stop', { thread_id: t.id })
   })
 
-  it('fremde Threads und gesperrte Projekte werden abgelehnt', async () => {
+  it('foreign threads and blocked projects are rejected', async () => {
     const p = project()
     const other = project()
     const t = getRepo().createThread({ projectId: other.id, title: 'Fremd', harness: 'claude-code', status: 'stopped' } as never)

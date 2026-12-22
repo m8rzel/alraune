@@ -90,7 +90,7 @@ if let b = best { print(b.0) }`
     let lastTool = ''
     for (let k = 0; k < 90; k++) {
       await sleep(700)
-      // Website-Erlaubnis: einmal erlauben
+      // Website permission: allow once
       for (const d of await inv('decisions.list', inbox.id)) if (d.status === 'open') await inv('decisions.answer', d.id, 'o1')
       const det = await inv('threads.get', t.id)
       const tools = det.messages.filter((m) => m.kind === 'activity' || m.kind === 'tool').map((m) => JSON.stringify(m.meta ?? m.content).match(/"action":"(\w+)"/g) ?? [])

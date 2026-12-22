@@ -1,5 +1,5 @@
-// Dialoge rund um Projekte und App: Umbenennen, Löschen, Neu anordnen, Symbol und Farbe, Geräte,
-// Tastaturkürzel, Über-Dialog, Feedback (lokale Notiz, kein Versand).
+// Dialogs around projects and the app: rename, delete, reorder, icon and color, devices,
+// keyboard shortcuts, about dialog, feedback (local note, nothing is sent).
 import { useEffect, useState } from 'react'
 import { localeTag, t } from '@shared/i18n'
 import { ArrowDown, ArrowUp } from 'lucide-react'
@@ -167,7 +167,7 @@ export function ReorderProjectsDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Symbol- und Farbwahl (Projektkopf, Einstellungen). Farbe in der DB, Symbol lokal. */
+/** Icon and color picker (project header, settings). Color in the DB, icon locally. */
 export function SymbolColorPicker({ project, onChanged }: { project: Project; onChanged?: () => void }) {
   const s = useStore()
   const [symbols, setSymbols] = usePref<Record<string, string>>('projectSymbols', {})
@@ -249,7 +249,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Feedback als lokale Notiz (Doc im Projekt), vorausgefüllt mit Kontext. Es wird nichts versendet. */
+/** Feedback as a local note (doc in the project), pre-filled with context. Nothing is sent. */
 export function FeedbackDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const s = useStore()
   const p = useProject(projectId)

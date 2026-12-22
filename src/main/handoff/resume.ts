@@ -1,6 +1,6 @@
-// Fortsetzen auf dem Zielgerät nach dem Einspielen – ohne Electron, damit testbar.
-// Ist die Harness eines Threads hier nicht installiert oder nicht angemeldet, wird der Thread nicht
-// gestartet (sonst stünde er sofort auf „Fehlgeschlagen“), sondern wartet sichtbar und bleibt fortsetzbar.
+// Resuming on the target device after the import – without Electron, so it is testable.
+// If a thread's harness isn't installed here or isn't signed in, the thread is not
+// started (otherwise it would immediately show "Failed"), but waits visibly and stays resumable.
 import type { HarnessId, Thread } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import type { Repo } from '../db/repo'
@@ -9,16 +9,16 @@ import { t } from '@shared/i18n'
 
 export interface HarnessReadiness {
   ready: boolean
-  /** Grund in Worten, z. B. „nicht angemeldet“. */
+  /** Reason in words, e.g. "not signed in". */
   reason: string
 }
 
 export interface ResumeAfterHandoffDeps {
   repo: Repo
   harnessReady(harness: HarnessId): Promise<HarnessReadiness>
-  /** context: geht nur an die Harness mit (z. B. die Ergebnis-Dateien), nicht in die Statuszeile */
+  /** context: only goes to the harness (e.g. the result files), not into the status line */
   resume(threadId: string, note: string, context?: string): Promise<void>
-  /** Oberfläche über geänderte Threads/Nachrichten informieren. */
+  /** Inform the UI about changed threads/messages. */
   notify?(thread: Thread): void
 }
 
@@ -29,7 +29,7 @@ export interface ResumeAfterHandoffResult {
 
 export const handoffContextKey = (threadId: string) => `handoff.context.${threadId}`
 
-/** Ergebnis-Dateien des Threads für die Harness nach dem Gerätewechsel (Pfade sind schon aufs Ziel umgeschrieben) */
+/** The thread's result files for the harness after the device handoff (paths are already rewritten to the target) */
 export function handoffFilesContext(repo: Repo, t: Thread): string | undefined {
   const files = resultFileLines(repo.listMessages(t.projectId, t.id, 5000))
   return files.length ? `Result files of this thread (now on this device, relative to the working folder):\n${files.join('\n')}` : undefined
@@ -47,14 +47,14 @@ export async function resumeAfterHandoff(deps: ResumeAfterHandoffDeps, threadIds
       readiness.set(th.harness, r)
     }
     if (r.ready) {
-      // Ergebnis-Dateien im Arbeitsordner sind mitgewandert (Pfade schon aufs Ziel umgeschrieben): die Harness soll wissen,
-      // was es gibt und wo es jetzt liegt
-      deps.repo.deleteSetting(handoffContextKey(id)) // alte Liste aus einem früheren Wechsel gilt nicht mehr
+      // Result files in the working folder moved along (paths already rewritten to the target): the harness should know
+      // what exists and where it lives now
+      deps.repo.deleteSetting(handoffContextKey(id)) // an old list from an earlier handoff no longer applies
       await deps.resume(id, t('Resumed after device handoff from {device}', { device: sourceDevice }), handoffFilesContext(deps.repo, th))
       out.resumed.push(id)
       continue
     }
-    // Wartet: die Liste geht beim ersten Fortsetzen von Hand mit (resumeThread liest und löscht sie)
+    // Waits: the list goes along with the first manual resume (resumeThread reads and deletes it)
     const ctx = handoffFilesContext(deps.repo, th)
     if (ctx) deps.repo.setSetting(handoffContextKey(id), ctx)
     const label = HARNESS_LABELS[th.harness] ?? th.harness

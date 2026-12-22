@@ -1,13 +1,13 @@
-// Rechte-Stufen „Frei“ und „Frei im Arbeitsordner“ – rein funktional, ohne DB (testbar).
-// „Nachfragen“ ist die bisherige Prüfung aus rules.ts und bleibt unverändert.
+// Permission levels "Frei" and "Frei im Arbeitsordner" – purely functional, without DB (testable).
+// "Nachfragen" is the previous check from rules.ts and stays unchanged.
 //
-// „Frei im Arbeitsordner“: lesen überall, schreiben und ausführen im Arbeitsordner ohne Rückfrage. Gefragt wird nur bei
-// Einträgen der Heikel-Liste (SENSITIVE_ITEMS): Löschen/Überschreiben außerhalb, sudo, git push/Veröffentlichen,
-// Schlüssel und Anmeldedaten, Systemeinstellungen, Befehle auf anderen Rechnern. Dazu weiter wie bisher: abgelehnte
-// Muster, eigene „immer fragen“-Muster, Schreiben in ausführungsrelevante Dateien (.git/, Hooks, .claude/settings.json …)
-// und Befehle, deren Programm erst zur Laufzeit feststeht ($CMD, eval "$X", xargs rm …).
-// Wrapper (bash -c, sh -c, env, sudo, xargs, eval, $(…), `…`) werden wie in rules.ts abgewickelt und rekursiv geprüft;
-// Inhalt, der nicht zerlegbar ist (python -c, node -e, Skripte …), wird zusätzlich grob nach Heikel-Wörtern durchsucht.
+// "Frei im Arbeitsordner": read everywhere, write and execute in the work folder without asking. Asked only for
+// entries of the sensitive list (SENSITIVE_ITEMS): deleting/overwriting outside, sudo, git push/publishing,
+// keys and credentials, system settings, commands on other machines. Plus, as before: rejected
+// patterns, own "always ask" patterns, writing to execution-relevant files (.git/, hooks, .claude/settings.json …)
+// and commands whose program is only determined at runtime ($CMD, eval "$X", xargs rm …).
+// Wrappers (bash -c, sh -c, env, sudo, xargs, eval, $(…), `…`) are unwrapped as in rules.ts and checked recursively;
+// content that can't be parsed (python -c, node -e, scripts …) is additionally searched roughly for sensitive words.
 import { existsSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, resolve, sep } from 'node:path'
@@ -41,7 +41,7 @@ import { t as tr } from '@shared/i18n'
 
 export const levelOf = (perms: ProjectPermissions): PermissionLevel => perms.level ?? 'ask'
 
-/** Meldet der Connector das Werkzeug als nur lesend (letzte Prüfung)? Wird vom Hauptprozess gesetzt (connectors.ts). */
+/** Does the connector report the tool as read-only (last check)? Set by the main process (connectors.ts). */
 let connectorToolReadOnly: (server: string, tool: string) => boolean = () => false
 export function setConnectorReadOnlyLookup(fn: (server: string, tool: string) => boolean): void {
   connectorToolReadOnly = fn
@@ -51,21 +51,21 @@ export const sensitiveOn = (perms: ProjectPermissions, id: SensitiveId): boolean
 const allow = (reason: string): PermissionCheck => ({ verdict: 'allow', reason, canRemember: false, remember: null })
 
 /**
- * Einstieg für alle Prüfungen: wählt nach der wirksamen Stufe (perms.level). Ohne Stufe = „Nachfragen“ (bisheriges
- * Verhalten, so bleiben reine rules-Aufrufe und alte Tests unverändert).
+ * Entry point for all checks: chooses by the effective level (perms.level). Without a level = "Nachfragen" (previous
+ * behavior, so plain rules calls and old tests stay unchanged).
  */
 export function evaluateWithLevel(perms: ProjectPermissions, ctx: PermissionContext, toolName: string, input: Record<string, unknown>): PermissionCheck {
   const level = levelOf(perms)
   if (level === 'ask') return evaluatePermission(perms, ctx, toolName, input)
   const strict = evaluatePermission({ ...perms, autoAllow: [], alwaysAsk: [] }, ctx, toolName, input)
-  // Ausdrücklich Abgelehntes (Muster, Werkzeuge, Connectors, Netzwerk „ablehnen“) bleibt in jeder Stufe abgelehnt
+  // Explicitly rejected items (patterns, tools, connectors, network "reject") stay rejected at every level
   if (strict.verdict === 'deny') return strict
   const mcp = splitMcpToolName(toolName)
   if (mcp?.tool) {
-    // Connector-Werkzeuge folgen ihrer eigenen Regel; „fragen“ ist nur in „Frei“ frei
+    // Connector tools follow their own rule; "ask" is only free in "Frei"
     const { policy, source } = connectorPolicy(perms, mcp.server, mcp.tool)
     if (policy === 'allow' || level === 'free') return allow(tr('Connector tool is allowed'))
-    // „Frei im Arbeitsordner“: Lesendes ohne Karte – auch bei Connectors, solange keine eigene Regel gesetzt ist
+    // "Frei im Arbeitsordner": read-only without a card – also for connectors, as long as no own rule is set
     if (source === 'default' && connectorToolReadOnly(mcp.server, mcp.tool)) return allow(tr('Connector tool only reads'))
     return evaluatePermission(perms, ctx, toolName, input)
   }
@@ -81,30 +81,30 @@ export function evaluateWithLevel(perms: ProjectPermissions, ctx: PermissionCont
   return allow(tr('Tool runs without asking in the level “Unrestricted in the working folder”'))
 }
 
-// ---------- Pfade ----------
+// ---------- Paths ----------
 
 const DEV_OK = /^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/
 
-/** Temporäre Ordner: Schreiben dort ist kein „Überschreiben außerhalb“. */
+/** Temporary folders: writing there isn't "overwriting outside". */
 export function tempDirs(): string[] {
   const t = resolve(tmpdir())
   return [...new Set(['/tmp', '/private/tmp', t, t.startsWith('/var/') ? '/private' + t : t])]
 }
 
-/** Ordner, in denen Schreiben und Löschen ohne Nachfrage geht: Projekt, Worktree, erlaubte Ordner, /tmp. */
+/** Folders where writing and deleting work without asking: project, worktree, allowed folders, /tmp. */
 export function writableRoots(perms: ProjectPermissions, ctx: PermissionContext): string[] {
   return [...ctx.roots, ...perms.allowedDirs, ...tempDirs()].filter(Boolean).map((d) => resolve(d))
 }
 
-/** Liegt p in einem der Ordner? strict = der Ordner selbst zählt nicht (rm -rf <projektordner> wird gefragt). */
+/** Is p inside one of the folders? strict = the folder itself doesn't count (rm -rf <project folder> is asked). */
 function within(p: string, dirs: string[], strict: boolean): boolean {
   const inside = (q: string, ds: string[]) => ds.some((d) => (!strict && q === d) || q.startsWith(d.endsWith(sep) ? d : d + sep))
   if (!inside(p, dirs)) return false
-  // Symlinks (auch aus früheren Befehlen): der echte Ort muss ebenfalls innen liegen
+  // Symlinks (also from earlier commands): the real location must be inside as well
   return inside(realExisting(p), dirs.map(realExisting))
 }
 
-/** Pfad mit aufgelösten Symlinks für den vorhandenen Anfang; der Rest bleibt, wie er ist. */
+/** Path with resolved symlinks for the existing beginning; the rest stays as it is. */
 export function realExisting(p: string): string {
   let head = p
   const tail: string[] = []
@@ -119,14 +119,14 @@ export function realExisting(p: string): string {
   }
 }
 
-/** Shell-Argument → absoluter Pfad; null = erst zur Laufzeit bekannt ($VAR, `…`, {a,b}, ~user, unbekanntes cd). */
+/** Shell argument → absolute path; null = only known at runtime ($VAR, `…`, {a,b}, ~user, unknown cd). */
 export function resolveArg(arg: string, cwd: string | null, home = homedir()): string | null {
   if (/[$`]/.test(arg) || /\{[^}]*,/.test(arg) || arg.includes('{}')) return null
   let a = arg
-  // Glob (*, ?, […]): betroffen ist, was im festen Anfangsordner liegt – „~/*“ ist der Home-Ordner, „build/*“ bleibt innen
+  // Glob (*, ?, […]): affected is what lies in the fixed starting folder – "~/*" is the home folder, "build/*" stays inside
   const g = a.search(/[*?[]/)
   if (g >= 0) {
-    // „*/../..“ oder „.*“ (trifft in bash 3.2 auch „..“): Ziel lässt sich nicht festlegen
+    // "*/../.." or ".*" (also matches ".." in bash 3.2): the target can't be determined
     if (a.split('/').some((seg, i, all) => (seg === '..' && all.slice(0, i).join('/').search(/[*?[]/) >= 0) || /^\.[*?[]/.test(seg))) return null
     const head = a.slice(0, g)
     const dir = head.endsWith('/') ? head.slice(0, -1) || '/' : head.includes('/') ? head.slice(0, head.lastIndexOf('/')) || '/' : '.'
@@ -140,7 +140,7 @@ export function resolveArg(arg: string, cwd: string | null, home = homedir()): s
   return cwd === null ? null : resolve(cwd, a)
 }
 
-// Schlüssel und Anmeldedaten (relativ zum Home-Ordner)
+// Keys and credentials (relative to the home folder)
 const CREDENTIAL_HOME = [
   '.ssh',
   '.aws',
@@ -158,13 +158,13 @@ const CREDENTIAL_HOME = [
   '.vault-token',
   'Library/Keychains'
 ]
-/** Grobe Merkmale im Text (auch $HOME/.ssh, Pfade in python -c …). */
+/** Rough indicators in the text (also $HOME/.ssh, paths in python -c …). */
 const CREDENTIAL_MARKER = /(^|[\s/=~'"(:,])\.(ssh|aws|gnupg|netrc|git-credentials|pypirc|password-store|vault-token)(\/|$|[\s'")])|Library\/Keychains|\bid_(rsa|ed25519|ecdsa|dsa)\b|\.kube\/config|\.docker\/config\.json|\.config\/(gh|gcloud)\b/
 
-/** Grund, falls ein Pfad Schlüssel oder Anmeldedaten enthält (oder eine .env-Datei außerhalb der Arbeitsordner ist). */
+/** Reason if a path contains keys or credentials (or is a .env file outside the work folders). */
 export function credentialReason(abs: string, roots: string[], home = homedir()): string | null {
   if (abs.endsWith(sep + '*')) {
-    // Glob: trifft das Muster einen Schlüssel-Ordner? (der Anfangsordner reicht als Näherung)
+    // Glob: does the pattern hit a key folder? (the starting folder suffices as an approximation)
     const dir = abs.slice(0, -2) || sep
     for (const rel of CREDENTIAL_HOME) {
       const d = resolve(home, rel)
@@ -179,7 +179,7 @@ export function credentialReason(abs: string, roots: string[], home = homedir())
   return null
 }
 
-// ---------- Heikel-Erkennung je Teilbefehl ----------
+// ---------- Sensitive detection per subcommand ----------
 
 interface Hit {
   id: SensitiveId | 'protected' | 'unknown' | 'rule'
@@ -191,7 +191,7 @@ const DELETE_PROGS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash'])
 const DEST_LAST_PROGS = new Set(['cp', 'gcp', 'ln', 'install', 'ditto', 'rsync'])
 const ALL_TARGET_PROGS = new Set(['tee', 'touch', 'truncate', 'mkfifo'])
 const MODE_FIRST_PROGS = new Set(['chmod', 'chown', 'chgrp', 'chflags', 'setfacl'])
-/** Alle bekannten Schreib-/Lösch-Programme (für xargs rm …: Ziele kommen erst zur Laufzeit). */
+/** All known write/delete programs (for xargs rm …: targets only come at runtime). */
 const PATH_WRITERS = new Set([...DELETE_PROGS, ...DEST_LAST_PROGS, ...ALL_TARGET_PROGS, ...MODE_FIRST_PROGS, 'mv', 'dd', 'sed', 'gsed', 'xattr'])
 
 const nonOptions = (args: string[]): string[] => {
@@ -208,7 +208,7 @@ const nonOptions = (args: string[]): string[] => {
   return out
 }
 
-/** Wert einer Option (-o x, --output x, --output=x, -ox). */
+/** Value of an option (-o x, --output x, --output=x, -ox). */
 function optionValues(args: string[], short: string[], long: string[]): string[] {
   const out: string[] = []
   for (let i = 0; i < args.length; i++) {
@@ -225,7 +225,7 @@ function optionValues(args: string[], short: string[], long: string[]): string[]
   return out
 }
 
-/** Pfade, die ein Befehl schreibt oder löscht. strict = Löschen (der Arbeitsordner selbst zählt als außerhalb). */
+/** Paths a command writes or deletes. strict = deleting (the work folder itself counts as outside). */
 function writeTargets(prog: string, args: string[]): { path: string; strict: boolean }[] {
   const ops = nonOptions(args)
   const t = (paths: string[], strict = false) => paths.map((path) => ({ path, strict }))
@@ -237,7 +237,7 @@ function writeTargets(prog: string, args: string[]): { path: string; strict: boo
   if (DEST_LAST_PROGS.has(prog)) {
     const dest = optionValues(args, ['-t'], ['--target-directory'])
     if (dest.length) return t(dest)
-    // rsync auf einen anderen Rechner (host:pfad) prüft „remote“
+    // rsync to another machine (host:path) checks "remote"
     const last = ops.at(-1)
     return last && !(prog === 'rsync' && isRemoteSpec(last)) && ops.length >= 2 ? t([last]) : []
   }
@@ -245,7 +245,7 @@ function writeTargets(prog: string, args: string[]): { path: string; strict: boo
   if (MODE_FIRST_PROGS.has(prog)) return t(ops.slice(1))
   if (prog === 'dd') return t(args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3)))
   if (prog === 'sed' || prog === 'gsed' || prog === 'perl' || prog === 'ruby') {
-    // nur mit -i (in place); Skript-Argumente landen mit drin, zeigen aber in den Arbeitsordner (harmlos)
+    // only with -i (in place); script arguments end up in it too, but point into the work folder (harmless)
     return args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place')) ? t(ops) : []
   }
   if (prog === 'xattr') return args.some((a) => /^-[a-zA-Z]*[wdc]/.test(a)) ? t(ops) : []
@@ -258,7 +258,7 @@ function writeTargets(prog: string, args: string[]): { path: string; strict: boo
     if (/[crux]/.test(mode)) out.push(...optionValues(args, ['-C'], ['--directory']))
     if (/[cru]/.test(mode)) {
       out.push(...optionValues(args, ['-f'], ['--file']))
-      // tar cf archiv.tar …: Archiv ist das erste Wort nach dem Modus
+      // tar cf archive.tar …: the archive is the first word after the mode
       if (args[0] && !args[0].startsWith('-') && args[0].includes('f') && args[1]) out.push(args[1])
     }
     return t(out)
@@ -270,7 +270,7 @@ const isRemoteSpec = (a: string) => /^rsync:\/\//.test(a) || /^[^/\s]*[^/\s\\]:/
 
 const REMOTE_PROGS = new Set(['ssh', 'scp', 'sftp', 'mosh', 'telnet', 'rsh', 'rlogin'])
 
-/** Systemeinstellungen: Programm → Prüfung, ob der Aufruf nur liest (dann keine Rückfrage). */
+/** System settings: program → check whether the call only reads (then no prompt). */
 const SYSTEM_PROGS: Record<string, (args: string[]) => boolean> = {
   defaults: (a) => ['read', 'read-type', 'domains', 'find', 'export', 'help'].includes(a.find((x) => !x.startsWith('-')) ?? 'help'),
   launchctl: (a) => ['list', 'print', 'print-disabled', 'blame', 'getenv', 'help', 'version', 'managerpid', 'manageruid', 'managername', 'error'].includes(a[0] ?? 'help'),
@@ -302,10 +302,10 @@ const SYSTEM_PROGS: Record<string, (args: string[]) => boolean> = {
   sysctl: (a) => !a.some((x) => x === '-w' || x.includes('=')),
   dseditgroup: (a) => a.includes('-o') && a[a.indexOf('-o') + 1] === 'read',
   pwpolicy: () => false,
-  security: () => false // eigener Eintrag „Anmeldedaten“, siehe unten
+  security: () => false // own entry "Anmeldedaten", see below
 }
 
-/** Veröffentlichen: Programm (+ Unterbefehl). */
+/** Publishing: program (+ subcommand). */
 function publishReason(prog: string, args: string[], alt: string[] | null): string | null {
   const sub = (alt ?? [prog, ...args]).slice(1).find((x) => !x.startsWith('-')) ?? ''
   const words = nonOptions(args)
@@ -329,7 +329,7 @@ function publishReason(prog: string, args: string[], alt: string[] | null): stri
   return null
 }
 
-// Grobe Wortsuche in nicht prüfbarem Inhalt (python -c, node -e, Skript-Argumente …)
+// Rough word search in uncheckable content (python -c, node -e, script arguments …)
 const OPAQUE_MARKERS: { id: SensitiveId; re: RegExp; reason: string }[] = [
   { id: 'sudo', re: /(^|[^\w-])(sudo|doas|pkexec)([^\w-]|$)/, reason: 'Command that cannot be checked contains sudo' },
   { id: 'publish', re: /\bgit\b[^|;&]{0,40}\bpush\b|\b(npm|pnpm|yarn|cargo|poetry|vsce)\s+publish\b|\btwine\s+upload\b|\bdocker\s+push\b/, reason: 'Command that cannot be checked contains git push/publish' },
@@ -345,13 +345,13 @@ const OPAQUE_MARKERS: { id: SensitiveId; re: RegExp; reason: string }[] = [
 ]
 
 interface State {
-  /** Arbeitsordner für relative Pfade; null = unbekannt (cd mit Variable, popd …). */
+  /** Work folder for relative paths; null = unknown (cd with variable, popd …). */
   cwd: string | null
-  /** Kam irgendwo (auch verschachtelt) ein nicht prüfbarer Teil vor (python -c, Skript, Heredoc an Interpreter …)? */
+  /** Did an uncheckable part occur anywhere (also nested) (python -c, script, heredoc to an interpreter …)? */
   opaque: { seen: boolean; okRedirects?: string[] }
 }
 
-/** „Ordner erlauben“ nur für tiefe Ordner – nie /, /Users, den Home-Ordner selbst. */
+/** "Allow folder" only for deep folders – never /, /Users, the home folder itself. */
 function rememberDir(abs: string, home: string): PermissionCheck['remember'] {
   const d = dirname(abs)
   const depth = d.split(sep).filter(Boolean).length
@@ -368,16 +368,16 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
   if (prog === 'git') {
     const r = gitConfigRisk(args)
     if (r) hits.push({ id: 'protected', reason: r, remember: null })
-    // Alle git-Optionen, die Programme starten (auch hinter dem Unterbefehl: --upload-pack, clone -c/--config, -u …) –
-    // dieselbe Prüfung wie in „Nachfragen“. Ausgenommen, was im Arbeitsordner bleibt (Zweige, Diff-Ausgabe; config siehe oben).
-    // Globale Optionen vorher abtrennen (die prüft die Schleife darunter bzw. die Schreibziel-Prüfung für -C/--work-tree),
-    // sonst bräche gitRisk schon dort ab und sähe --upload-pack & Co. hinter dem Unterbefehl nicht
+    // All git options that start programs (also after the subcommand: --upload-pack, clone -c/--config, -u …) –
+    // the same check as in "Nachfragen". Excepted is what stays in the work folder (branches, diff output; config see above).
+    // Split off global options first (checked by the loop below or the write target check for -C/--work-tree),
+    // otherwise gitRisk would already stop there and not see --upload-pack & co. after the subcommand
     let gi = 0
     while (gi < args.length && args[gi].startsWith('-')) gi += /^(-c|-C|--config-env|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--attr-source)$/.test(args[gi]) ? 2 : 1
     if (args.slice(0, gi).some((o) => /^--(exec-path|super-prefix|attr-source)/.test(o))) hits.push({ id: 'protected', reason: tr('git --exec-path/--super-prefix/--attr-source: redirects what git runs'), remember: null })
     const gr = gitRisk(args.slice(gi).map((t) => ({ text: t, dyn: /[$`]/.test(t) })))
     if (gr && !/^git (branch|config)\b|--output|Variablen oder Platzhalter|variables or placeholders/.test(gr)) hits.push({ id: 'protected', reason: gr, remember: null })
-    // git -c key=val / --config-env key=ENV vor dem Unterbefehl: dieselben ausführungsrelevanten Schlüssel
+    // git -c key=val / --config-env key=ENV before the subcommand: the same execution-relevant keys
     for (let i = 0; i < args.length && args[i].startsWith('-'); i++) {
       const o = args[i]
       const val = o === '-c' || o === '--config-env' ? args[++i] : o.startsWith('--config-env=') ? o.slice(13) : o.startsWith('-c') && o.length > 2 ? o.slice(2) : null
@@ -389,12 +389,12 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
     }
   }
   const on = (id: SensitiveId) => sensitiveOn(perms, id)
-  // gemerkte Freigaben („immer erlauben“) gehen bei git push/Veröffentlichen/Fernzugriff vor
+  // remembered approvals ("always allow") take precedence for git push/publishing/remote access
   const remembered = perms.autoAllow.some((p) => autoAllowMatches(p, canon, false))
 
   if (a.elevated && on('sudo')) hits.push({ id: 'sudo', reason: tr('{program}: command with elevated privileges', { program: a.elevated }), remember: null })
 
-  // Anmeldedaten: jedes Argument als Pfad (auch Optionswerte --file=…) und grobe Merkmale im Text
+  // Credentials: every argument as a path (also option values --file=…) and rough indicators in the text
   if (on('credentials')) {
     if (prog === 'security') hits.push({ id: 'credentials', reason: tr('security: access to the keychain'), remember: null })
     for (const raw of args) {
@@ -404,7 +404,7 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
       const r =
         (abs ? credentialReason(abs, roots, home) : null) ??
         (CREDENTIAL_MARKER.test(val) ? tr('Path to keys or credentials') : null) ??
-        // Glob, dessen Ziel sich nicht festlegen lässt (…/../.s?h …): kann Schlüssel treffen
+        // Glob whose target can't be determined (…/../.s?h …): may hit keys
         (!abs && /[*?[]/.test(val) && /(^|\/)\.\.?([*?[/]|$)|(^|\/)\.[^/]*[*?[]/.test(val) ? tr('Pattern {pattern} can match keys outside', { pattern: val }) : null)
       if (r) {
         hits.push({ id: 'credentials', reason: r, remember: null })
@@ -428,7 +428,7 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
     hits.push({ id: 'remote', reason: tr('{program}: access to another machine', { program: prog }), remember: pat ? { kind: 'command', value: pat } : null })
   }
 
-  // Symlink auf einen Ordner außerhalb: danach ließe sich dort über einen Pfad „im Arbeitsordner“ löschen oder lesen
+  // Symlink to a folder outside: afterwards one could delete or read there via a path "in the work folder"
   if (prog === 'ln' && on('outsideWrite')) {
     const ops = nonOptions(args)
     for (const src of ops.slice(0, Math.max(1, ops.length - 1))) {
@@ -439,27 +439,27 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
     }
   }
 
-  // Löschen/Überschreiben außerhalb der Arbeitsordner
+  // Deleting/overwriting outside the work folders
   if (on('outsideWrite')) {
     if (a.repeater && PATH_WRITERS.has(prog)) {
       hits.push({ id: 'outsideWrite', reason: tr('{program}: targets are only known at run time', { program: `${a.repeater} ${prog}` }), remember: null })
     } else {
       const targets = writeTargets(prog, args)
-      // find -delete bzw. -exec rm …: betroffen ist alles unter den Startordnern
+      // find -delete or -exec rm …: everything under the starting folders is affected
       if (prog === 'find' && (args.includes('-delete') || (args.some((x) => ['-exec', '-execdir', '-ok', '-okdir'].includes(x)) && a.nested.some(execWrites)))) {
         const starts: string[] = []
         for (const x of args) {
           if (x.startsWith('-') || x === '(' || x === '!') break
           starts.push(x)
         }
-        targets.push(...(starts.length ? starts : ['.']).map((path) => ({ path, strict: false }))) // find löscht den Startordner „.“ selbst nicht
+        targets.push(...(starts.length ? starts : ['.']).map((path) => ({ path, strict: false }))) // find doesn't delete the starting folder "." itself
       }
       if (prog === 'fd' || prog === 'fdfind') {
         const i = args.findIndex((x) => /^(-x|-X|--exec|--exec-batch)$/.test(x))
         if (i >= 0 && execWrites(args.slice(i + 1).join(' '))) hits.push({ id: 'outsideWrite', reason: tr('{program}: targets are only known at run time', { program: `${prog} --exec` }), remember: null })
       }
       if (prog === 'git') {
-        // git -C/--work-tree/--git-dir auf einen fremden Ordner mit schreibendem Unterbefehl
+        // git -C/--work-tree/--git-dir on a foreign folder with a writing subcommand
         const lead: string[] = []
         for (let i = 0; i < args.length && args[i].startsWith('-'); i++) {
           lead.push(args[i])
@@ -495,8 +495,8 @@ function partHits(perms: ProjectPermissions, roots: string[], a: PartInfo, part:
 }
 
 /**
- * git config, das festlegt, was git ausführt (core.fsmonitor, hooksPath, sshCommand, Aliase, Filter …) oder außerhalb
- * des Projekts schreibt (--global/--system/--file). Lesen (--get, --list …) bleibt frei.
+ * git config that determines what git executes (core.fsmonitor, hooksPath, sshCommand, aliases, filters …) or writes outside
+ * the project (--global/--system/--file). Reading (--get, --list …) stays free.
  */
 export function gitConfigRisk(args: string[]): string | null {
   let i = 0
@@ -506,7 +506,7 @@ export function gitConfigRisk(args: string[]): string | null {
   if (rest.some((x) => /^(--get|--get-all|--get-regexp|--get-urlmatch|-l|--list|--show-origin|--show-scope|--name-only|--null|-z|get|list)$/.test(x)) && !rest.some((x) => /^(set|unset|--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section|-e|--edit)$/.test(x)))
     return null
   const keys = rest.filter((x) => !x.startsWith('-'))
-  if (keys.length < 2 && !rest.some((x) => /^(--unset|--unset-all|--remove-section|--rename-section|-e|--edit)$/.test(x))) return null // nur ein Schlüssel = Lesen
+  if (keys.length < 2 && !rest.some((x) => /^(--unset|--unset-all|--remove-section|--rename-section|-e|--edit)$/.test(x))) return null // only one key = reading
   if (rest.some((x) => /^(--global|--system|--file|-f|--blob)$/.test(x) || x.startsWith('--file='))) return tr('git config writes outside the project (--global/--system/--file)')
   const key = (keys[0] === 'set' || keys[0] === 'unset' ? keys[1] : keys[0]) ?? ''
   if (GIT_EXEC_KEY.test(key) || /^(filter\.|gpg\.)/i.test(key))
@@ -514,14 +514,14 @@ export function gitConfigRisk(args: string[]): string | null {
   return null
 }
 
-/** Startet ein -exec/--exec-Befehl ein Schreib-/Lösch-Programm oder etwas Nicht-Prüfbares (Shell, Interpreter …)? */
+/** Does an -exec/--exec command start a write/delete program or something uncheckable (shell, interpreter …)? */
 function execWrites(cmd: string): boolean {
   const first = lexWords(cmd)[0]?.text ?? ''
   const name = resolveProgram(first).name
   return !first || PATH_WRITERS.has(name) || isBlanketProgram(name)
 }
 
-/** Eigene „immer fragen“-Muster; die alten Voreinstellungen (rm -rf, git push …) ersetzt in den freien Stufen die Heikel-Liste. */
+/** Own "always ask" patterns; in the free levels the sensitive list replaces the old defaults (rm -rf, git push …). */
 const userAlwaysAsk = (perms: ProjectPermissions) => perms.alwaysAsk.filter((p) => !DEFAULT_ALWAYS_ASK.includes(p))
 
 const CD = new Set(['cd', 'pushd', 'popd', 'chdir'])
@@ -535,29 +535,29 @@ function nextCwd(tokens: string[], st: State, home: string): string | null {
   return resolveArg(target, st.cwd, home)
 }
 
-/** Prüft einen Shell-Befehl in der Stufe „Frei im Arbeitsordner“. */
+/** Checks a shell command in the level "Frei im Arbeitsordner". */
 export function checkCommandWorkspace(perms: ProjectPermissions, ctx: PermissionContext, command: string, home = homedir()): PermissionCheck {
-  // Abgelehntes zuerst (Muster, Netzwerk „ablehnen“, grobe Rohtext-Prüfung) – genau wie in „Nachfragen“
+  // Rejected items first (patterns, network "reject", rough raw text check) – exactly as in "Nachfragen"
   const strict = checkCommand({ ...perms, autoAllow: [], alwaysAsk: [] }, command)
   if (strict.verdict === 'deny') return strict
   const roots = writableRoots(perms, ctx)
   const hits: Hit[] = []
   const opaque: State['opaque'] = { seen: false, okRedirects: [] }
-  // Heredoc-Text (python3 - <<'EOF' …) ist Eingabe, keine Befehle; die grobe Heikel-Suche unten sieht ihn weiter
+  // Heredoc text (python3 - <<'EOF' …) is input, not commands; the rough sensitive search below still sees it
   const original = command
   const hd = stripHeredocs(command)
-  // Heredoc, den der Scanner nicht eindeutig lesen kann: nachfragen statt raten (fail-closed)
+  // Heredoc the scanner can't read unambiguously: ask instead of guessing (fail-closed)
   if (hd.unsure) return { verdict: 'ask', reason: tr('Heredoc cannot be read unambiguously'), canRemember: false, remember: null }
   command = hd.command
-  // Variablen, über die Programme Befehle starten (GIT_SSH_COMMAND='rm -rf ~' git fetch …): Inhalt ist nicht zerlegbar
-  // (auch per export/declare/typeset; GIT_* umfasst GIT_CONFIG_COUNT/KEY_n/VALUE_n, GIT_PROXY_COMMAND …)
+  // Variables through which programs start commands (GIT_SSH_COMMAND='rm -rf ~' git fetch …): content can't be parsed
+  // (also via export/declare/typeset; GIT_* covers GIT_CONFIG_COUNT/KEY_n/VALUE_n, GIT_PROXY_COMMAND …)
   if (/(^|[\s;&|('"\\])(GIT_\w+|SSH_ASKPASS|\w*PAGER|LESSOPEN|LESSCLOSE|EDITOR|VISUAL|BROWSER|LD_\w+|DYLD_\w+|BASH_ENV|ENV|PROMPT_COMMAND|PERL5\w*|NODE_OPTIONS|PYTHON\w*|RUBYOPT|ZDOTDIR)=/.test(command)) opaque.seen = true
   walk(perms, roots, command, { cwd: resolve(ctx.cwd), opaque }, home, hits, 0)
-  // Nicht zerlegbarer Inhalt (auch Heredocs an python/node …): ganzen Befehlstext grob nach Heikel-Wörtern durchsuchen
+  // Unparseable content (also heredocs to python/node …): roughly search the whole command text for sensitive words
   if (opaque.seen) {
     const remembered = perms.autoAllow.some((p) => autoAllowMatches(p, joinWords(lexWords(original).map((w) => w.text)), false))
     for (const m of OPAQUE_MARKERS) {
-      // Umleitungen, die oben schon genau geprüft und für gut befunden wurden (cat > /tmp/x.mjs <<'EOF'), zählen nicht noch einmal grob
+      // Redirects already checked precisely above and found fine (cat > /tmp/x.mjs <<'EOF') don't count again roughly
       const text = m.id === 'outsideWrite' ? withoutCheckedRedirects(original, opaque.okRedirects ?? []) : original
       if (!sensitiveOn(perms, m.id) || hits.some((h) => h.id === m.id) || !m.re.test(text)) continue
       if (m.id === 'publish' && remembered) continue
@@ -578,7 +578,7 @@ function walk(perms: ProjectPermissions, roots: string[], command: string, st: S
     return
   }
   const { parts } = splitCommand(command)
-  // Befehlsersetzungen $(…) und `…` als eigene Befehle
+  // Command substitutions $(…) and `…` as separate commands
   for (const sub of extractSubstitutions(command)) walk(perms, roots, sub, { ...st }, home, hits, depth + 1)
   const ask = userAlwaysAsk(perms)
   for (const part of parts) {
@@ -587,7 +587,7 @@ function walk(perms: ProjectPermissions, roots: string[], command: string, st: S
   }
 }
 
-/** Nimmt die genau geprüften Ausgabe-Umleitungen (> ziel, >> ziel, 2> ziel) aus dem Text – je Ziel einmal. */
+/** Removes the precisely checked output redirects (> target, >> target, 2> target) from the text – once per target. */
 function withoutCheckedRedirects(text: string, targets: string[]): string {
   for (const t of targets) {
     const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -596,9 +596,9 @@ function withoutCheckedRedirects(text: string, targets: string[]): string {
   return text
 }
 
-/** Umleitungen eines Teilbefehls (relativ zum Arbeitsordner an dieser Stelle, cd davor zählt). */
+/** Redirects of a subcommand (relative to the work folder at this point, a preceding cd counts). */
 function redirectHits(perms: ProjectPermissions, roots: string[], part: string, st: State, home: string, hits: Hit[]): void {
-  // Ausgabe-Umleitungen: ausführungsrelevante Dateien und Ziele außerhalb
+  // Output redirects: execution-relevant files and targets outside
   for (const target of splitCommand(part).redirects) {
     if (DEV_OK.test(target)) {
       st.opaque.okRedirects?.push(target)
@@ -625,7 +625,7 @@ function redirectHits(perms: ProjectPermissions, roots: string[], part: string, 
       })
     else st.opaque.okRedirects?.push(target)
   }
-  // Eingabe-Umleitungen (< datei) auf Anmeldedaten
+  // Input redirects (< file) on credentials
   if (sensitiveOn(perms, 'credentials')) {
     for (const m of part.matchAll(/(?<![<0-9])<(?![<(&])\s*([^\s<>|&;()]+)/g)) {
       const src = lexWords(m[1])[0]?.text ?? ''
@@ -653,12 +653,12 @@ function partWalk(perms: ProjectPermissions, roots: string[], part: string, st: 
     st.cwd = next
     return
   }
-  // bash -c '…', eval '…', find -exec …, watch …: Inhalt rekursiv (eigener Zustand, cd darin wirkt nicht nach außen)
+  // bash -c '…', eval '…', find -exec …, watch …: content recursively (own state, cd inside has no effect outside)
   for (const n of a.nested) walk(perms, roots, n, { ...st }, home, hits, depth + 1)
   if (a.protectedWrite) hits.push({ id: 'protected', reason: a.hard ?? tr('Writes to an execution-relevant file'), remember: null })
   if (a.dynProgram) hits.push({ id: 'unknown', reason: a.hard ?? tr('Command is only known at runtime'), remember: null })
-  // Shell ohne -c und ohne Skriptdatei liest Befehle aus der Eingabe (echo … | bash, curl … | sh): nicht prüfbar.
-  // Ausnahme Heredoc an die Shell – dessen Zeilen prüft der Aufrufer einzeln.
+  // A shell without -c and without a script file reads commands from input (echo … | bash, curl … | sh): not checkable.
+  // Exception: heredoc to the shell – the caller checks its lines individually.
   if (STDIN_SHELLS.has(prog) && !a.nested.length && !part.includes('<<') && a.tokens.slice(1).every((t) => t.startsWith('-')))
     hits.push({ id: 'unknown', reason: tr('{program} reads commands from input – cannot be checked', { program: prog }), remember: null })
   if (a.repeater && a.tokens[0] && (['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'busybox', 'eval'].includes(prog) || isBlanketProgram(prog)))
@@ -666,7 +666,7 @@ function partWalk(perms: ProjectPermissions, roots: string[], part: string, st: 
   hits.push(...partHits(perms, roots, a, part, st, home, canon))
 }
 
-/** Datei-Werkzeuge (Read, Write, Edit, Glob, Grep …) in der Stufe „Frei im Arbeitsordner“. */
+/** File tools (Read, Write, Edit, Glob, Grep …) in the level "Frei im Arbeitsordner". */
 export function checkFileWorkspace(perms: ProjectPermissions, ctx: PermissionContext, toolName: string, input: Record<string, unknown>, home = homedir()): PermissionCheck {
   const p = pathOf(input)
   if (!p) return allow(tr('No path: in the working folder'))

@@ -1,14 +1,14 @@
-// Updates der Mac-App aus dem Hetzner-Bucket (electron-updater, Anbieter „generic“).
-// Die CI legt dort updates/latest-mac.yml und die ZIP der signierten App ab (.github/workflows/release-mac.yml);
-// die Adresse steht in electron-builder.yml (publish) und landet beim Paketieren in app-update.yml.
+// Updates of the Mac app from the Hetzner bucket (electron-updater, provider "generic").
+// CI places updates/latest-mac.yml and the ZIP of the signed app there (.github/workflows/release-mac.yml);
+// the address is in electron-builder.yml (publish) and ends up in app-update.yml when packaging.
 //
-// Ablauf: Prüfen kurz nach dem Start und danach alle 30 Minuten, Laden im Hintergrund.
-// Ist ein Update kurz nach dem Start fertig geladen und läuft kein Thread, startet die App sofort neu (gewünscht: „App öffnen = neueste Version“).
-// Später geladene Updates warten auf „Neu starten“ (Sidebar, Einstellungen) oder werden beim Beenden eingespielt.
+// Flow: check shortly after start and then every 30 minutes, download in the background.
+// If an update has finished downloading shortly after start and no thread is running, the app restarts immediately (desired: "opening the app = newest version").
+// Updates downloaded later wait for "Restart" (sidebar, settings) or are installed on quit.
 //
-// Wichtig: Der Hauptprozess ist ESM („type“: „module“). electron-updater ist CommonJS und legt autoUpdater als Getter an;
-// den erkennt Node beim ESM-Import nicht als benannten Export. `const { autoUpdater } = await import(...)` ergibt daher
-// undefined (bis 0.1.16 der Grund, warum gar nichts geprüft wurde) – autoUpdater kommt aus dem default-Export.
+// Important: the main process is ESM ("type": "module"). electron-updater is CommonJS and defines autoUpdater as a getter;
+// Node does not recognize that as a named export on ESM import. `const { autoUpdater } = await import(...)` therefore yields
+// undefined (until 0.1.16 the reason why nothing was checked at all) – autoUpdater comes from the default export.
 import { app } from 'electron'
 import type { UpdateState } from '@shared/ipc'
 import { emitUi } from './bus'
@@ -20,9 +20,9 @@ type AutoUpdater = typeof import('electron-updater').autoUpdater
 
 const FIRST_CHECK_MS = 5_000
 const INTERVAL_MS = 30 * 60_000
-/** Bis hierhin nach dem Start installiert ein fertiges Update ohne Rückfrage */
+/** Up to this point after start, a downloaded update installs without asking */
 const STARTUP_WINDOW_MS = 3 * 60_000
-/** Länger darf eine Prüfung nicht hängen, sonst bleibt „Suche …“ für immer stehen */
+/** A check must not hang longer than this, otherwise "Checking …" stays forever */
 export const CHECK_TIMEOUT_MS = 60_000
 
 let state: UpdateState = { status: 'idle', current: app.getVersion() }
@@ -35,7 +35,7 @@ function set(patch: Partial<UpdateState>): void {
   emitUi({ type: 'update.changed' })
 }
 
-/** autoUpdater aus dem Modul holen, egal ob als benannter Export (CJS-Aufruf) oder über default (ESM-Import) */
+/** Get autoUpdater from the module, whether as a named export (CJS call) or via default (ESM import) */
 export function pickAutoUpdater(mod: unknown): AutoUpdater | null {
   const m = mod as { autoUpdater?: AutoUpdater; default?: { autoUpdater?: AutoUpdater } } | null
   return m?.autoUpdater ?? m?.default?.autoUpdater ?? null
@@ -55,7 +55,7 @@ async function runCheck(manual: boolean): Promise<UpdateState> {
   if (state.status === 'unsupported') return state
   if (state.status === 'downloading' || state.status === 'ready') return state
   if (!updater) {
-    // Updater ließ sich nicht starten: beim Klick sichtbar machen, statt still nichts zu tun
+    // The updater could not be started: make it visible on click instead of silently doing nothing
     if (manual) set({ status: 'error', error: state.error ?? tr('The updater is not active'), checkedAt: new Date().toISOString() })
     return state
   }
@@ -64,9 +64,9 @@ async function runCheck(manual: boolean): Promise<UpdateState> {
   try {
     const r = await withTimeout(updater.checkForUpdates(), CHECK_TIMEOUT_MS)
     if (!r) throw new Error(tr('The updater is not active (no update configuration found)'))
-    // Ladefehler meldet der error-Listener; die Promise selbst darf nicht unbehandelt bleiben
+    // The error listener reports download errors; the promise itself must not stay unhandled
     r.downloadPromise?.catch(() => {})
-    // Die Listener haben den Zustand meist schon gesetzt; falls nicht, hier nachziehen, damit „Suche …“ nicht stehen bleibt
+    // The listeners have usually set the state already; if not, catch up here so that "Checking …" does not stay
     if (state.status === 'checking') {
       if (r.isUpdateAvailable) set({ status: 'downloading', version: r.updateInfo.version, percent: 0 })
       else set({ status: 'none', version: undefined, checkedAt: new Date().toISOString() })
@@ -74,14 +74,14 @@ async function runCheck(manual: boolean): Promise<UpdateState> {
   } catch (err) {
     const message = (err as Error)?.message ?? String(err)
     console.warn('[update] check failed:', message)
-    // ohne Netz im Hintergrund still bleiben; nur beim Klick auf „Nach Updates suchen“ zeigen
+    // without network stay silent in the background; only show it on a click on "Check for updates"
     if (manual) set({ status: 'error', error: message, checkedAt: new Date().toISOString() })
     else set({ status: before.status === 'none' ? 'none' : 'idle', error: undefined })
   }
   return state
 }
 
-/** Eine Prüfung zur Zeit; ein Klick während einer laufenden Prüfung wartet und prüft dann selbst (eingetragen über check) */
+/** One check at a time; a click during a running check waits and then checks itself (registered via check) */
 export function check(manual: boolean): Promise<UpdateState> {
   if (checking) {
     return checking.then(() => (manual && state.status !== 'downloading' && state.status !== 'ready' ? check(true) : state))
@@ -92,7 +92,7 @@ export function check(manual: boolean): Promise<UpdateState> {
 
 function install(): void {
   if (!updater || state.status !== 'ready') return
-  // isSilent egal auf macOS; true = App danach wieder öffnen
+  // isSilent does not matter on macOS; true = reopen the app afterwards
   updater.quitAndInstall(false, true)
 }
 
@@ -106,13 +106,13 @@ function wire(autoUpdater: AutoUpdater): void {
   autoUpdater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent) }))
   autoUpdater.on('update-downloaded', (i) => {
     set({ status: 'ready', version: i.version, percent: 100, checkedAt: new Date().toISOString() })
-    // nicht mitten in laufender Arbeit neu starten; dann übernimmt der Hinweis „Neu starten“
+    // do not restart in the middle of running work; then the "Restart" hint takes over
     if (Date.now() - startedAt < STARTUP_WINDOW_MS && runningCount() === 0) {
       console.log(`[update] ${i.version} downloaded right after start – restarting`)
       setTimeout(install, 1_500)
     }
   })
-  // Prüf-Fehler behandelt check(); hier nur ein abgebrochenes Laden
+  // check() handles check errors; here only an aborted download
   autoUpdater.on('error', (err) => {
     if (state.status === 'downloading') set({ status: 'error', error: tr('Download failed: {error}', { error: err.message }) })
   })
@@ -120,9 +120,9 @@ function wire(autoUpdater: AutoUpdater): void {
 
 export async function initUpdater(opts: {
   enabled: boolean
-  /** nur für Tests: Ersatz für den Import von electron-updater */
+  /** for tests only: substitute for the import of electron-updater */
   load?: () => Promise<unknown>
-  /** nur für Tests: keine Zeitgeber anlegen */
+  /** for tests only: do not create timers */
   timers?: boolean
 }): Promise<void> {
   handle('update.state', () => state)

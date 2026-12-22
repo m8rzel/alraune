@@ -9,7 +9,7 @@ import { Markdown } from './Markdown'
 import { Button, Modal } from './ui'
 import { confirmDialog } from './controls'
 
-/** Markdown-Editor mit Vorschau und Versionsliste für ein Memory-Dokument. */
+/** Markdown editor with preview and version list for a memory document. */
 export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClose: () => void; onSaved?: (d: MemoryDoc) => void }) {
   const [text, setText] = useState(doc.content)
   const [mode, setMode] = useState<'split' | 'edit' | 'preview'>('split')

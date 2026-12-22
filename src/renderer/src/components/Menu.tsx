@@ -1,5 +1,5 @@
-// Popover und Menüs im Stil von claude.ai: abgerundet, feiner Rand, Schatten, Kürzel rechts,
-// Untermenüs, ausgegraute Punkte mit Hinweis, Tastatur (Pfeile, Enter, Esc, Kürzel-Buchstabe).
+// Popovers and menus in the style of claude.ai: rounded, fine border, shadow, shortcuts on the right,
+// submenus, grayed-out items with a hint, keyboard (arrows, Enter, Esc, shortcut letter).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronRight } from 'lucide-react'
@@ -10,26 +10,26 @@ export type Placement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' 
 
 export interface MenuAction {
   kind?: 'item'
-  /** Stabiler Schlüssel; sonst das Label. */
+  /** Stable key; otherwise the label. */
   id?: string
   label: string
   icon?: ReactNode
-  /** Kürzel rechts, z. B. „P“ oder „⌘,“. Ein einzelner Buchstabe löst den Punkt bei offenem Menü aus. */
+  /** Shortcut on the right, e.g. "P" or "⌘,". A single letter triggers the item while the menu is open. */
   shortcut?: string
-  /** Text rechts statt Kürzel, z. B. „vor 3 Std.“. */
+  /** Text on the right instead of a shortcut, e.g. "3 h ago". */
   hint?: ReactNode
-  /** Untertitel unter dem Label. */
+  /** Subtitle below the label. */
   description?: ReactNode
   onSelect?: () => void
-  /** true oder Hinweistext: ausgegraut, Hinweis erscheint als Tooltip und rechts als Info. */
+  /** true or hint text: grayed out, the hint appears as a tooltip and on the right as info. */
   disabled?: boolean | string
   danger?: boolean
   checked?: boolean
   submenu?: MenuEntry[]
-  /** Menü nach Auswahl offen lassen (z. B. Umschalter). */
+  /** Keep the menu open after selection (e.g. toggles). */
   keepOpen?: boolean
 }
-export type MenuEntry = MenuAction | { kind: 'separator' } | { kind: 'label'; label: string; /** bleibt beim Scrollen oben stehen */ sticky?: boolean } | { kind: 'custom'; id: string; render: (close: () => void) => ReactNode }
+export type MenuEntry = MenuAction | { kind: 'separator' } | { kind: 'label'; label: string; /** stays at the top while scrolling */ sticky?: boolean } | { kind: 'custom'; id: string; render: (close: () => void) => ReactNode }
 
 type Anchor = { rect: DOMRect } | { point: { x: number; y: number } }
 
@@ -38,7 +38,7 @@ function anchorRect(a: Anchor): DOMRect {
   return new DOMRect(a.point.x, a.point.y, 0, 0)
 }
 
-/** Berechnet eine Position im Fenster, klappt um, wenn unten/rechts kein Platz ist. */
+/** Computes a position in the window, flips when there is no room at the bottom/right. */
 function position(a: DOMRect, w: number, h: number, placement: Placement, gap = 6): { left: number; top: number } {
   const vw = window.innerWidth
   const vh = window.innerHeight
@@ -57,19 +57,19 @@ function position(a: DOMRect, w: number, h: number, placement: Placement, gap = 
     left = a.left - w - 2
     top = a.top - 5
   }
-  // vertikal umklappen
+  // flip vertically
   if (top + h > vh - 8) {
     if (placement.startsWith('bottom')) top = Math.max(8, a.top - h - gap)
     else top = Math.max(8, vh - h - 8)
   }
   if (top < 8) top = placement.startsWith('top') ? Math.min(vh - h - 8, a.bottom + gap) : 8
-  // horizontal einpassen bzw. Untermenü auf die andere Seite
+  // fit horizontally or put the submenu on the other side
   if (left + w > vw - 8) left = placement === 'right-start' ? Math.max(8, a.left - w - 2) : Math.max(8, vw - w - 8)
   if (left < 8) left = 8
   return { left, top }
 }
 
-/** Schwebende Fläche, an einem Element oder Mauspunkt verankert. Schließt bei Klick daneben und Esc. */
+/** Floating surface anchored to an element or a mouse point. Closes on a click outside and Esc. */
 export function Popover({
   anchor,
   onClose,
@@ -87,7 +87,7 @@ export function Popover({
   children: ReactNode
   className?: string
   style?: CSSProperties
-  /** Klicks auf diese Elemente schließen nicht (z. B. der Auslöser selbst). */
+  /** Clicks on these elements don't close (e.g. the trigger itself). */
   ignoreRefs?: RefObject<HTMLElement | null>[]
   role?: string
   label?: string
@@ -109,7 +109,7 @@ export function Popover({
       ro.disconnect()
       window.removeEventListener('resize', place)
     }
-    // Anker bewusst nur beim Öffnen auswerten
+    // Deliberately evaluate the anchor only on opening
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placement])
 
@@ -141,8 +141,8 @@ export function Popover({
     <div
       ref={ref}
       data-popover-layer
-      // React lässt Ereignisse aus Portalen durch den Komponentenbaum nach oben laufen. Ohne diesen Stopp löst ein
-      // Klick im Menü auch den Klick der Zeile aus, in der das Menü hängt (z. B. „Projekt öffnen“).
+      // React lets events from portals bubble up through the component tree. Without this stop, a
+      // click in the menu also triggers the click of the row the menu hangs on (e.g. "Open project").
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -163,7 +163,7 @@ function isAction(e: MenuEntry): e is MenuAction {
   return e.kind === undefined || e.kind === 'item'
 }
 
-/** Menüliste in einem Popover. */
+/** Menu list in a popover. */
 export function Menu({
   items,
   anchor,
@@ -181,7 +181,7 @@ export function Menu({
   width?: number
   label?: string
   isSub?: boolean
-  /** Feste Breite der Symbolspalte (z. B. für Miniaturen): alle Zeilen auf einer Linie, auch ohne Symbol */
+  /** Fixed width of the icon column (e.g. for thumbnails): all rows aligned, even without an icon */
   iconColumn?: number
 }) {
   const actions = items.filter(isAction)
@@ -315,7 +315,7 @@ export function Menu({
   )
 }
 
-/** Wrapper für Untermenüs: schließt beim Auswählen auch das Elternmenü. */
+/** Wrapper for submenus: also closes the parent menu on selection. */
 export function withClose(items: MenuEntry[], close: () => void): MenuEntry[] {
   return items.map((e) =>
     e.kind === 'custom'
@@ -335,7 +335,7 @@ export function withClose(items: MenuEntry[], close: () => void): MenuEntry[] {
   )
 }
 
-/** Zustand für ein Menü an einem Knopf oder einem Mauspunkt (Rechtsklick). */
+/** State for a menu on a button or a mouse point (right-click). */
 export function useMenuState() {
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   return {
@@ -348,7 +348,7 @@ export function useMenuState() {
   }
 }
 
-/** Knopf, der ein Menü öffnet. */
+/** Button that opens a menu. */
 export function MenuButton({
   items,
   children,
@@ -402,7 +402,7 @@ export function MenuButton({
   )
 }
 
-/** Rechtsklick-Menü: liefert Handler und Element. */
+/** Right-click menu: returns handlers and element. */
 export function useContextMenu(items: () => MenuEntry[], width?: number) {
   const m = useMenuState()
   const onContextMenu = (e: ReactMouseEvent) => {

@@ -1,4 +1,4 @@
-// IPC für App, Projekte, Memory, Entscheidungen und Artefakte.
+// IPC for app, projects, memory, decisions and artifacts.
 import { app, BrowserWindow, dialog } from 'electron'
 import { existsSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
@@ -20,8 +20,8 @@ export function registerCoreIpc(): void {
     platform: process.platform
   }))
 
-  // Das eingebaute „Ohne Projekt“ (Chats) erscheint nie in Projektlisten
-  // Ohne „Ohne Projekt“ und ohne Hüllen einzeln geteilter Stücke (sync/pieces.ts) – die erscheinen an ihrer alten Stelle
+  // The built-in 'Ohne Projekt' (chats) never appears in project lists
+  // Without 'Ohne Projekt' and without the shells of individually shared pieces (sync/pieces.ts) – those appear in their old place
   handle('projects.list', () => {
     const hulls = hullIds(getRepo())
     return getRepo().listProjects().filter((p) => p.id !== INBOX_PROJECT_ID && !hulls.has(p.id))
@@ -60,7 +60,7 @@ export function registerCoreIpc(): void {
     answerDecision(decisionId, answer)
   })
 
-  // Dazu einzeln geteilte Artefakte, die aus diesem Projekt kamen (liegen in ihrer Hülle, sync/pieces.ts)
+  // Plus individually shared artifacts that came from this project (they live in their shell, sync/pieces.ts)
   handle('artifacts.list', (projectId) => {
     const repo = getRepo()
     const own = repo.listArtifacts(projectId)

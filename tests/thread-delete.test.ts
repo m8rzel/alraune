@@ -1,4 +1,4 @@
-// Chat/Thread löschen: Daten weg, Artefakt bleibt, Chat-Ordner in den Papierkorb, Sperren, kein Wiederauferstehen per Abgleich.
+// Deleting a chat/thread: data gone, artifact stays, chat folder to the trash, locks, no resurrection via sync.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,8 +23,8 @@ beforeEach(() => {
   initContext({ dataDir: tmp('td-data-'), deviceName: 'test' })
 })
 
-describe('Thread löschen', () => {
-  it('Chat ohne Projekt: Nachrichten, Karten, Ereignisse weg; Artefakt bleibt; Ordner geht in den Papierkorb', async () => {
+describe('deleting a thread', () => {
+  it('chat without project: messages, cards, events gone; artifact stays; folder goes to the trash', async () => {
     const repo = getRepo()
     const inbox = ensureInbox()
     const t = repo.createThread({ projectId: inbox.id, title: 'Einkaufsliste', harness: 'claude-code', status: 'review' })
@@ -50,12 +50,12 @@ describe('Thread löschen', () => {
     expect(repo.db.prepare('SELECT COUNT(*) AS n FROM events WHERE thread_id = ?').get(t.id)).toEqual({ n: 0 })
     expect(repo.db.prepare('SELECT COUNT(*) AS n FROM checklist_items WHERE thread_id = ?').get(t.id)).toEqual({ n: 0 })
     expect(repo.db.prepare('SELECT thread_id FROM artifacts WHERE id = ?').get(art.id)).toEqual({ thread_id: null })
-    // Andere Chats bleiben unberührt
+    // Other chats stay untouched
     expect(repo.getThread(other.id)).not.toBeNull()
     expect(repo.listMessages(inbox.id, other.id).map((m) => m.content)).toEqual(['Andere'])
   })
 
-  it('leerer Chat-Ordner zählt nicht als Dateien im Papierkorb; ohne trash bleibt der Ordner liegen', async () => {
+  it('empty chat folder does not count as files in the trash; without trash the folder stays', async () => {
     const repo = getRepo()
     const inbox = ensureInbox()
     const a = repo.createThread({ projectId: inbox.id, title: 'A', harness: 'claude-code', status: 'review' })
@@ -68,7 +68,7 @@ describe('Thread löschen', () => {
     expect(existsSync(join(scratchDir(b.id), 'x.txt'))).toBe(true)
   })
 
-  it('gesperrt, solange der Chat läuft, auf einem anderen Gerät liegt oder einen eigenen Worktree hat', async () => {
+  it('locked while the chat is running, lives on another device or has its own worktree', async () => {
     const repo = getRepo()
     const inbox = ensureInbox()
     const running = repo.createThread({ projectId: inbox.id, title: 'Läuft', harness: 'claude-code', status: 'running' })
@@ -89,17 +89,17 @@ describe('Thread löschen', () => {
     const wd = await prepareWorkdir({ projectPath: dir, dataDir: getCtx().dataDir, projectId: p.id, threadId: wt.id, title: 'Mit Worktree', location: 'local' })
     expect(wd.kind).toBe('worktree')
     expect(deleteBlocker(wt.id)).toMatch(/Worktree/)
-    // Projekt-Thread ohne eigenen Worktree lässt sich löschen
+    // Project thread without its own worktree can be deleted
     const plain = repo.createThread({ projectId: p.id, title: 'Ohne', harness: 'claude-code', status: 'done' })
     expect(deleteBlocker(plain.id)).toBeNull()
   })
 
-  it('Abgleich legt einen gelöschten Thread und seine Nachrichten nicht neu an', async () => {
+  it('sync does not recreate a deleted thread and its messages', async () => {
     const repo = getRepo()
     const inbox = ensureInbox()
     const t = repo.createThread({ projectId: inbox.id, title: 'Weg damit', harness: 'claude-code', status: 'review' })
     repo.addMessage({ projectId: inbox.id, threadId: t.id, role: 'user', content: 'Geheim' })
-    // Fassung, wie sie ein anderes Gerät noch im Log hat
+    // Version as another device still has it in its log
     const recs = collectProject(repo, inbox.id).filter((r) => r.t !== 'project')
     expect(recs.length).toBe(2)
     await deleteThread(t.id)
@@ -108,7 +108,7 @@ describe('Thread löschen', () => {
     expect(repo.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE thread_id = ?').get(t.id)).toEqual({ n: 0 })
   })
 
-  it('eigene Nachricht löschen: nur role user, andere bleiben, Abgleich legt sie nicht neu an', () => {
+  it('deleting an own message: only role user, others stay, sync does not recreate it', () => {
     const repo = getRepo()
     const inbox = ensureInbox()
     const t = repo.createThread({ projectId: inbox.id, title: 'Chat', harness: 'claude-code', status: 'review' })
@@ -121,14 +121,14 @@ describe('Thread löschen', () => {
     expect(repo.listMessages(inbox.id, t.id).map((m) => m.content)).toEqual(['Antwort'])
     for (const r of recs) applyRecord(repo, getCtx().dataDir, r)
     expect(repo.getMessage(mine.id)).toBeNull()
-    // Auf einem anderen Gerät: gesperrt
+    // On another device: locked
     const other = repo.addMessage({ projectId: inbox.id, threadId: t.id, role: 'user', content: 'Zwei' })
     repo.db.prepare('UPDATE threads SET locked_by_device = ? WHERE id = ?').run('MacBook', t.id)
     expect(() => deleteUserMessage(other.id)).toThrow()
     expect(repo.getMessage(other.id)).not.toBeNull()
   })
 
-  it('eigene Nachricht bearbeiten: nur der Text ändert sich, Anhänge und Aufträge bleiben, Hinweis geht einmal mit', () => {
+  it('editing an own message: only the text changes, attachments and tasks stay, hint goes along once', () => {
     const repo = getRepo()
     const inbox = ensureInbox()
     const t = repo.createThread({ projectId: inbox.id, title: 'Chat', harness: 'claude-code', status: 'review' })

@@ -1,13 +1,13 @@
-// Lese-Links (Phase 2): verschlossene Momentaufnahme eines Projekts. Der Link-Schlüssel steht nur im Fragment der
-// Adresse (#…) und liegt sonst nur im Tresor dieses Geräts – der Server sieht ihn nie.
-// Die Momentaufnahme enthält Projekt-Titel, Thread-Titel, Nachrichtentext, dazu Docs (Markdown) und Designs (Board-HTML).
-// Keine Pfade, keine Metadaten.
-// Variante „Als Kopie teilen“: nur ein Thread (threadId) – welcher, merkt sich nur dieses Gerät (wie den Schlüssel).
-// Daneben kann ein Link nur ein Doc oder nur ein Design zeigen; zum ganzen Projekt gehören Docs und Designs mit
-// (link-content.ts: Markdown, Manifest + Board-HTML, Bilder bis zu Grenzen eingebettet).
-// Ein einzelnes Artefakt jeder Art (Ziel 'artifact', link-artifact.ts): Designs wie 'design', sonst Seite, Markdown,
-// PDF, Bild oder Text. „Link folgt der neuesten Version“ (follow): dieses Gerät lädt bei neuer Version selbst neu hoch;
-// Live-Seiten nur mit erfasstem Stand aus der Vorschau, höchstens alle 15 Minuten und nur bei geändertem Inhalt.
+// Read links (phase 2): sealed snapshot of a project. The link key is only in the fragment of the
+// address (#…) and otherwise only in this device's vault – the server never sees it.
+// The snapshot contains project title, thread titles, message text, plus docs (Markdown) and designs (board HTML).
+// No paths, no metadata.
+// Variant "Share as copy": only one thread (threadId) – which one is remembered only by this device (like the key).
+// Besides that, a link can show only a doc or only a design; for the whole project, docs and designs go along
+// (link-content.ts: Markdown, manifest + board HTML, images embedded up to limits).
+// A single artifact of any kind (target 'artifact', link-artifact.ts): designs like 'design', otherwise page, Markdown,
+// PDF, image or text. "Link follows the latest version" (follow): this device re-uploads by itself on a new version;
+// live pages only with a captured state from the preview, at most every 15 minutes and only on changed content.
 import { createHash, randomBytes } from 'node:crypto'
 import {
   b64, isPasswordLink, linkUrl as protocolLinkUrl, newKey, resealPasswordLink, sealLink, sealLinkWithPassword, SERVER_FEATURE_ARTIFACT_LINKS,
@@ -27,7 +27,7 @@ import { LINK_SNAPSHOT_MAX_BYTES, designDir, docsFor, designsFor, linkTargetOpti
 import { vaultGet, vaultSet } from './vault'
 import { localeTag, t } from '@shared/i18n'
 
-/** Adresse eines Links: Schlüssel nur im Fragment (geht nie an den Server) */
+/** A link's address: key only in the fragment (never goes to the server) */
 export function linkUrl(server: string, id: string, key: Uint8Array): string {
   return protocolLinkUrl(server, id, b64(key))
 }
@@ -45,7 +45,7 @@ const isStreaming = (meta: string): boolean => {
 }
 
 
-/** Ziel eines Links aus dem Aufruf: Text = Thread-ID (älterer Aufruf), null = ganzes Projekt */
+/** A link's target from the call: text = thread ID (older call), null = whole project */
 export function toTarget(raw: string | LinkTarget | null | undefined): LinkTarget | null {
   if (raw === null || raw === undefined || raw === '') return null
   if (typeof raw === 'string') return { kind: 'thread', id: raw }
@@ -55,26 +55,26 @@ export function toTarget(raw: string | LinkTarget | null | undefined): LinkTarge
 
 const mb = (n: number): string => (n / 1_000_000).toLocaleString(localeTag(), { maximumFractionDigits: 1 })
 
-/** Erfasster Stand aus der Oberfläche: nur Text und Zeitpunkt, sonst nichts (null = keiner) */
+/** Captured state from the UI: only text and timestamp, nothing else (null = none) */
 export function renderedOf(v: unknown): RenderedPage | null {
   const r = v as { html?: unknown; at?: unknown } | null | undefined
   return r && typeof r === 'object' && typeof r.html === 'string' && typeof r.at === 'string' ? { html: r.html, at: r.at } : null
 }
 
-/** Optionen beim Anlegen aus der Oberfläche prüfen; „Skripte ausführen“ ist an, solange nicht ausdrücklich false */
+/** Check options when creating from the UI; "Run scripts" is on unless explicitly false */
 export function linkCreateOptionsOf(v: unknown): LinkCreateOptions {
   const o = (v && typeof v === 'object' ? v : {}) as { follow?: unknown; rendered?: unknown; scripts?: unknown }
   return { follow: o.follow === true, rendered: renderedOf(o.rendered), scripts: o.scripts !== false }
 }
 
 /**
- * Momentaufnahme: Titel, Threads mit fertigen Text-Nachrichten, beim ganzen Projekt auch Docs und Designs.
- * target: null = ganzes Projekt; Thread („Als Kopie teilen“), Doc oder Design = nur dieses, Titel ist dann dessen Titel.
- * dataDir: Datenordner (Designs liegen unter <dataDir>/artifacts); leer = ohne Designs.
- * Zu groß (LINK_SNAPSHOT_MAX_BYTES): erst ohne eingebettete Bilder, dann Fehler mit Hinweis.
- * Ziel 'artifact': ein Design ergibt scope 'design', alles andere scope 'artifact'; rendered = erfasster Stand der
- * Vorschau (nur für HTML-Seiten). scripts: Option „Skripte ausführen“ (Seiten ohne Live-Laufzeit und Boards behalten
- * ihre Skripte; die Web-Ansicht lässt sie in einem abgeschotteten Rahmen laufen).
+ * Snapshot: title, threads with finished text messages, for the whole project also docs and designs.
+ * target: null = whole project; thread ("Share as copy"), doc or design = only that one, the title is then its title.
+ * dataDir: data folder (designs live under <dataDir>/artifacts); empty = without designs.
+ * Too large (LINK_SNAPSHOT_MAX_BYTES): first without embedded images, then an error with a note.
+ * Target 'artifact': a design yields scope 'design', everything else scope 'artifact'; rendered = captured state of the
+ * preview (only for HTML pages). scripts: option "Run scripts" (pages without live runtime and boards keep
+ * their scripts; the web view runs them in an isolated frame).
  */
 export function buildSnapshot(
   repo: Repo,
@@ -86,7 +86,7 @@ export function buildSnapshot(
   scripts = false,
   large = false
 ): LinkSnapshot {
-  // large: Server nimmt große Links an (SERVER_FEATURE_LINK_FILES) – höhere Grenzen für alles, Dateien nur mit Skripten
+  // large: server accepts large links (SERVER_FEATURE_LINK_FILES) – higher limits for everything, files only with scripts
   const files = (): FileBudget | null => (scripts && large ? newFileBudget() : null)
   let tgt = toTarget(target)
   const p = repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined
@@ -128,10 +128,10 @@ export function buildSnapshot(
   throw new Error(t('The snapshot is too large'))
 }
 
-/** Passt die Momentaufnahme? retry: es gibt noch eine Fassung ohne Bilder, die kleiner sein kann (dann false statt Fehler) */
+/** Does the snapshot fit? retry: there is still a version without images that can be smaller (then false instead of an error) */
 function fits(snap: LinkSnapshot, retry: boolean, large = false): boolean {
   const size = Buffer.byteLength(JSON.stringify(snap), 'utf8')
-  // mit Dateien nimmt der Server größere Links an (SERVER_FEATURE_LINK_FILES)
+  // with files the server accepts larger links (SERVER_FEATURE_LINK_FILES)
   const max = large || snapshotHasFiles(snap) ? LINK_FILES_SNAPSHOT_MAX_BYTES : LINK_SNAPSHOT_MAX_BYTES
   if (size <= max) return true
   if (retry) return false
@@ -149,7 +149,7 @@ function checkSize(snap: LinkSnapshot, large = false): LinkSnapshot {
   return snap
 }
 
-/** Threads und ihre fertigen Text-Nachrichten; threadId: nur dieser Thread („Als Kopie teilen“, copy: true) */
+/** Threads and their finished text messages; threadId: only this thread ("Share as copy", copy: true) */
 function threadSnapshot(repo: Repo, projectId: string, projectName: string, now: string, threadId: string | null): LinkSnapshot {
   const p = { name: projectName }
   const threads = (
@@ -165,7 +165,7 @@ function threadSnapshot(repo: Repo, projectId: string, projectName: string, now:
   for (const m of msgs) {
     if (threadId && m.thread_id !== threadId) continue
     const role = ROLE_MAP[m.role]
-    // wie beim Teilen mit Personen: Anhangs-Block weg, Pfade im Text auf den Dateinamen kürzen
+    // as when sharing with people: attachment block removed, paths in the text shortened to the file name
     const text = neutralizePaths(withoutLocalPaths(m.content))
     if (!role || isStreaming(m.meta) || !text.trim()) continue
     const list = by.get(m.thread_id) ?? []
@@ -178,52 +178,52 @@ function threadSnapshot(repo: Repo, projectId: string, projectName: string, now:
   return snap
 }
 
-/** Tresor-Eintrag je Link: Fragment-Schlüssel, bei Passwort-Links als { k, c } mit dem Inhalts-Schlüssel C fürs Aktualisieren */
+/** Vault entry per link: fragment key, for password links as { k, c } with the content key C for updating */
 type KeyEntry = string | { k: string; c: string }
 type KeyStore = Record<string, KeyEntry>
 const fragmentKey = (e: KeyEntry | undefined): string | undefined => (typeof e === 'object' && e ? e.k : e)
-/** Mindestlänge eines Link-Passworts (das Fragment bleibt der eigentliche Schlüssel; das Passwort ist die zweite Hürde) */
+/** Minimum length of a link password (the fragment remains the actual key; the password is the second hurdle) */
 export const MIN_LINK_PASSWORD = 8
 type ThreadStore = Record<string, string>
 type TargetStore = Record<string, LinkTarget>
 function checkDays(days: number | null): void {
   if (days !== null && !(typeof days === 'number' && Number.isFinite(days) && days > 0 && days <= 3650)) throw new Error(t('Invalid expiry'))
 }
-/** Link → Thread, wenn der Link nur einen Thread als Kopie zeigt (nur dieses Gerät; keine Geheimnisse, daher nicht im Tresor) */
+/** Link → thread, if the link only shows one thread as a copy (this device only; no secrets, hence not in the vault) */
 const THREADS_KEY = 'share.linkThreads'
-/** Link → Doc bzw. Design, wenn der Link nur das zeigt (wie THREADS_KEY; Threads bleiben dort, damit ältere Einträge gelten) */
+/** Link → doc or design, if the link only shows that (like THREADS_KEY; threads stay there so older entries remain valid) */
 const TARGETS_KEY = 'share.linkTargets'
-/** Link → Stand beim letzten Hochladen, wenn er der neuesten Version folgt (nur dieses Gerät) */
+/** Link → state at the last upload, if it follows the latest version (this device only) */
 const FOLLOW_KEY = 'share.linkFollow'
 /**
- * Links mit Option „Skripte ausführen“ (nur dieses Gerät). Neue Links bekommen sie standardmäßig; Links von vor der
- * Option stehen nicht in der Liste und bleiben beim Aktualisieren und Folgen ohne Skripte, wie angelegt.
+ * Links with the option "Run scripts" (this device only). New links get it by default; links from before the
+ * option are not in the list and stay without scripts when updating and following, as created.
  */
 const SCRIPTS_KEY = 'share.linkScripts'
-/** Live-Seiten: höchstens so oft neu hochladen */
+/** Live pages: re-upload at most this often */
 export const FOLLOW_LIVE_INTERVAL_MS = 15 * 60_000
-/** version: Version des Ziels beim letzten Hochladen; hash: Inhalt (ohne Zeitpunkte); at: letzter Abgleich (ms) */
+/** version: version of the target at the last upload; hash: content (without timestamps); at: last sync (ms) */
 interface FollowEntry {
   version: number
   hash: string
   at: number
-  /** Letzter Versuch scheiterte vorübergehend (offline, Server-Fehler): nicht vor FOLLOW_RETRY_MS erneut */
+  /** Last attempt failed temporarily (offline, server error): not again before FOLLOW_RETRY_MS */
   failedAt?: number
 }
-/** Nach einem vorübergehenden Fehler frühestens so spät erneut versuchen */
+/** After a temporary error, retry this late at the earliest */
 export const FOLLOW_RETRY_MS = 5 * 60_000
 
 /**
- * Wie mit einem Fehler beim Nachziehen umgehen: 'drop' = Link gibt es nicht mehr oder er ist abgelaufen (Eintrag weg),
- * 'later' = vorübergehend (Netz, Server, Anmeldung), 'skip' = an diesem Stand liegt es (zu groß, verschoben) – erst die
- * nächste Version versucht es wieder.
+ * How to handle an error when catching up: 'drop' = the link no longer exists or has expired (entry gone),
+ * 'later' = temporary (network, server, sign-in), 'skip' = it is due to this state (too large, moved) – only the
+ * next version tries again.
  */
-/** „Link nicht gefunden“ des Servers: ältere Server Deutsch, neuere Englisch (die App übersetzt es je nach Sprache) */
+/** The server's "link not found": older servers German, newer ones English (the app translates it per language) */
 const LINK_NOT_FOUND = new Set(['Link nicht gefunden', 'Link not found'])
 
 export function followFailure(e: unknown): 'drop' | 'later' | 'skip' {
-  // Nur eine Antwort des Servers selbst zählt als „weg“: eine rohe 404 (Proxy, falsche Adresse) oder ein ruhender
-  // Passwort-Link („… oder gelöscht“) kann wieder gelten. Andere Ablehnungen (fehlende Rechte, zu groß) liegen am Stand.
+  // Only a response from the server itself counts as "gone": a raw 404 (proxy, wrong address) or a dormant
+  // password link ("… or deleted") can become valid again. Other rejections (missing permissions, too large) are due to the state.
   if (e instanceof SyncHttpError) {
     if (e.status === 410 || (e.status === 404 && LINK_NOT_FOUND.has(e.message))) return 'drop'
     if (e.status >= 400 && e.status < 500 && ![401, 404, 408, 426, 429].includes(e.status)) return 'skip'
@@ -235,14 +235,14 @@ export function followFailure(e: unknown): 'drop' | 'later' | 'skip' {
 }
 type FollowStore = Record<string, FollowEntry>
 
-/** Prüfsumme des Inhalts einer Momentaufnahme ohne Zeitpunkte: gleich = nichts Neues hochzuladen */
+/** Checksum of a snapshot's content without timestamps: equal = nothing new to upload */
 export function snapshotHash(snap: LinkSnapshot): string {
   const copy: LinkSnapshot = { ...snap, createdAt: '' }
   if (copy.artifact) copy.artifact = { ...copy.artifact, renderedAt: undefined }
   return createHash('sha256').update(JSON.stringify(copy)).digest('hex')
 }
 
-/** Warum diese Rolle keinen Link anlegen darf – null, wenn sie darf. Gäste nie; sonst nur mit Schreibrecht (wie der Server). */
+/** Why this role may not create a link – null if it may. Guests never; otherwise only with write permission (like the server). */
 export function linkCreateBlock(role: SpaceRole | null | undefined): string | null {
   if (role === 'guest') return t('Guests can\'t create links')
   if (!canWrite(role)) return t('Only members with write access can create links')
@@ -251,8 +251,8 @@ export function linkCreateBlock(role: SpaceRole | null | undefined): string | nu
 
 export class LinkService {
   /**
-   * dataDir: Datenordner (Designs unter <dataDir>/artifacts); leer = Links ohne Designs.
-   * render: Skriptseite ohne Live-Laufzeit unsichtbar laufen lassen und den Stand erfassen (links-render.ts; fehlt in Tests)
+   * dataDir: data folder (designs under <dataDir>/artifacts); empty = links without designs.
+   * render: run a script page without live runtime invisibly and capture the state (links-render.ts; missing in tests)
    */
   constructor(
     private engine: SyncEngine,
@@ -263,13 +263,13 @@ export class LinkService {
   ) {}
 
   /**
-   * Stand für eine Skriptseite ohne mitgegebenen Stand: unsichtbar rendern (nur ohne Live-Laufzeit – deren Daten gibt es
-   * nur in der geöffneten Vorschau). null = Quelltext ohne Skripte.
+   * State for a script page without a given state: render invisibly (only without live runtime – its data is only
+   * available in the open preview). null = source without scripts.
    */
   private async autoRender(t: LinkTarget | null, given: RenderedPage | null, scripts = false): Promise<RenderedPage | null> {
     if (given || t?.kind !== 'artifact' || !this.render) return given
     const info = artifactLinkInfo(this.repo, this.dataDir, t.id)
-    // Mit „Skripte ausführen“ läuft eine Seite ohne Live-Laufzeit selbst – kein unsichtbares Rendern nötig
+    // With "Run scripts" a page without live runtime runs by itself – no invisible rendering needed
     if (info.type !== 'html' || !info.live || info.runtime || scripts) return null
     return this.render(t.id, this.targetVersion(t)).catch(() => null)
   }
@@ -302,7 +302,7 @@ export class LinkService {
     this.repo.setSetting(THREADS_KEY, all)
   }
 
-  /** Ziel eines Links (null = ganzes Projekt): Thread aus THREADS_KEY, Doc/Design aus TARGETS_KEY */
+  /** A link's target (null = whole project): thread from THREADS_KEY, doc/design from TARGETS_KEY */
   private target(id: string): LinkTarget | null {
     const threadId = this.threads()[id]
     if (threadId) return { kind: 'thread', id: threadId }
@@ -310,7 +310,7 @@ export class LinkService {
     return t && (t.kind === 'doc' || t.kind === 'design' || t.kind === 'artifact') && typeof t.id === 'string' ? t : null
   }
 
-  /** Option „Skripte ausführen“ dieses Links (beim Anlegen gewählt; ältere Links ohne Eintrag: aus) */
+  /** This link's "Run scripts" option (chosen when creating; older links without entry: off) */
   scriptsOf(id: string): boolean {
     return !!this.repo.getSetting<Record<string, true>>(SCRIPTS_KEY, {})[id]
   }
@@ -360,7 +360,7 @@ export class LinkService {
     this.repo.setSetting(FOLLOW_KEY, all)
   }
 
-  /** Aktuelle Version des Ziels (Artefakt oder Doc); 0 = unbekannt oder gelöscht */
+  /** Current version of the target (artifact or doc); 0 = unknown or deleted */
   private targetVersion(t: LinkTarget | null): number {
     if (!t || t.kind === 'thread') return 0
     const row = (t.kind === 'doc' ? this.repo.db.prepare('SELECT version FROM hub_docs WHERE id = ?') : this.repo.db.prepare('SELECT version FROM artifacts WHERE id = ?')).get(t.id) as
@@ -369,12 +369,12 @@ export class LinkService {
     return row?.version ?? 0
   }
 
-  /** Was ein Link dieses Artefakts zeigen würde (Link-Knopf im Artefakt-Kopf) */
+  /** What a link of this artifact would show (link button in the artifact header) */
   artifactInfo(artifactId: string): ArtifactLinkInfo {
     return artifactLinkInfo(this.repo, this.dataDir, artifactId)
   }
 
-  /** Was ein Link dieses Projekts zeigen kann (Auswahl im Teilen-Dialog) */
+  /** What a link of this project can show (selection in the share dialog) */
   targets(projectId: string): LinkTargetOption[] {
     return linkTargetOptions(this.repo, this.dataDir, projectId)
   }
@@ -385,8 +385,8 @@ export class LinkService {
   }
 
   /**
-   * target: null = ganzes Projekt; Text = nur dieser Thread als Kopie (älterer Aufruf); { kind, id } = nur dieser Thread,
-   * dieses Doc oder dieses Design. password: optional, dann braucht der Empfänger zusätzlich das Passwort
+   * target: null = whole project; text = only this thread as a copy (older call); { kind, id } = only this thread,
+   * this doc or this design. password: optional, then the recipient additionally needs the password
    */
   async create(
     projectId: string,
@@ -399,23 +399,23 @@ export class LinkService {
     if (password && password.length < MIN_LINK_PASSWORD) throw new Error(t('The password needs at least {count} characters', { count: MIN_LINK_PASSWORD }))
     const target = toTarget(rawTarget)
     const follow = options?.follow === true && !!target && target.kind !== 'thread'
-    // Rechte je Artefakt bzw. Doc: wer dort nur lesen oder kommentieren darf, legt keinen Lese-Link dafür an
+    // Permissions per artifact or doc: whoever may only read or comment there does not create a read link for it
     if (target && target.kind !== 'thread') {
       const key: DocKey = target.kind === 'doc' ? `doc:${target.id}` : `design:${target.id}`
       if (this.engine.lockedDocs(projectId).get(key)) throw new Error(t('You only have limited rights for this item – read links can be created by those who can edit it.'))
     }
-    // Einzelne Artefakte zeigt nur eine neuere Web-Ansicht: vor allem anderen (auch vor dem unsichtbaren Rendern) prüfen
+    // Only a newer web view shows single artifacts: check before everything else (also before the invisible rendering)
     if (target?.kind === 'artifact') {
       const type = artifactLinkInfo(this.repo, this.dataDir, target.id).type
       if (type && type !== 'design') await this.requireArtifactLinks()
     }
-    // Ein Link hängt an einem Objekt auf dem Server: Projekt dafür abgleichen (privat, falls noch lokal)
-    // Erst die Momentaufnahme (prüft auch, ob Thread, Doc oder Design zum Projekt gehören), dann erst etwas auf dem Server anlegen
+    // A link hangs on an object on the server: sync the project for it (private, if still local)
+    // First the snapshot (also checks whether thread, doc or design belong to the project), only then create something on the server
     const wanted = options?.scripts !== false
     const scripts = await this.scriptsUsable(wanted)
     const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, options?.rendered ?? null, scripts), scripts, await this.largeLinks())
     const row = await this.engine.ensureObject(projectId)
-    // Rolle im Bereich bekannt (geteiltes Projekt): vorab prüfen, statt erst den Server ablehnen zu lassen
+    // Role in the space known (shared project): check up front instead of letting the server reject it first
     const role = this.engine.space(row.space_id)?.role
     const blocked = role ? linkCreateBlock(role) : null
     if (blocked) throw new Error(blocked)
@@ -429,7 +429,7 @@ export class LinkService {
       entry = { k: b64(key), c: sealed.contentKey }
     } else body = await sealLink(b64(key), id, snapshot)
     const expiresAt = expiresInDays === null ? null : new Date(this.engine.serverNow() + expiresInDays * 86_400_000).toISOString()
-    // Schlüssel vor dem Hochladen sichern: sonst gäbe es einen Link, dessen Adresse niemand mehr kennt
+    // Secure the key before uploading: otherwise there would be a link whose address nobody knows anymore
     this.setKey(id, entry)
     this.setTarget(id, target)
     this.setScripts(id, wanted)
@@ -449,22 +449,22 @@ export class LinkService {
   }
 
   /**
-   * Skripte nur, wenn die Web-Ansicht des Servers sie sicher im abgeschotteten Rahmen zeigen kann (Fähigkeit
-   * link-scripts). Ältere Server oder unbekannte Fähigkeiten (/v1/info gerade nicht erreichbar): gerenderter Stand wie bisher.
+   * Scripts only if the server's web view can show them safely in the isolated frame (capability
+   * link-scripts). Older servers or unknown capabilities (/v1/info currently unreachable): rendered state as before.
    */
   private async scriptsUsable(wanted: boolean): Promise<boolean> {
     return wanted && (await this.engine.serverFeature(SERVER_FEATURE_LINK_SCRIPTS)) === true
   }
 
   /**
-   * Server nimmt große Links an und die Web-Ansicht bindet Dateien ein (SERVER_FEATURE_LINK_FILES): dann gelten die großen
-   * Grenzen für jede Momentaufnahme (Bilder, PDFs, erfasste Stände), mit Skripten kommen die Dateien der Seite mit.
+   * Server accepts large links and the web view embeds files (SERVER_FEATURE_LINK_FILES): then the large
+   * limits apply to every snapshot (images, PDFs, captured states), with scripts the page's files go along.
    */
   private async largeLinks(): Promise<boolean> {
     return (await this.engine.serverFeature(SERVER_FEATURE_LINK_FILES)) === true
   }
 
-  /** Server zeigt Links auf einzelne Artefakte? Sonst klare Meldung statt eines Links, den die Web-Ansicht nicht kennt */
+  /** Does the server show links to single artifacts? Otherwise a clear message instead of a link the web view does not know */
   private async requireArtifactLinks(): Promise<void> {
     const ok = await this.engine.serverFeature(SERVER_FEATURE_ARTIFACT_LINKS)
     if (ok === true) return
@@ -472,7 +472,7 @@ export class LinkService {
     throw new Error(t('Your server doesn\'t support read links to single pages, files and images yet. Please update the server – designs, docs and threads already work.'))
   }
 
-  /** Projekt (lokale ID) eines Links auf dem Server; list: schon geholte Liste der eigenen Links */
+  /** Project (local ID) of a link on the server; list: already fetched list of own links */
   private async projectOf(linkId: string, list: LinkWire[] | null = null): Promise<string> {
     const cur = (list ?? (await this.engine.http().req<LinkWire[]>('GET', '/v1/links'))).find((l) => l.id === linkId)
     if (!cur) throw new Error(t('Link not found'))
@@ -481,7 +481,7 @@ export class LinkService {
     return row.local_id
   }
 
-  /** rendered: erfasster Stand der Vorschau (Live- und Skriptseiten); ohne ihn zeigt eine solche Seite den Quelltext ohne Skripte */
+  /** rendered: captured state of the preview (live and script pages); without it such a page shows the source without scripts */
   async refresh(linkId: string, rendered: RenderedPage | null = null): Promise<ShareLink> {
     if (!this.keys()[linkId]) throw new Error(t('This link was created on another device – it can only be updated there'))
     const target = this.target(linkId)
@@ -495,13 +495,13 @@ export class LinkService {
     return l
   }
 
-  /** Neue Momentaufnahme unter derselben Adresse hochladen */
+  /** Upload a new snapshot under the same address */
   private async upload(linkId: string, snapshot: LinkSnapshot): Promise<ShareLink> {
     const e = this.keys()[linkId]
     if (!e) throw new Error(t('This link was created on another device – it can only be updated there'))
     let body: string
     if (typeof e === 'object') {
-      // Passwort-Link: Salt und verschlossenes C bleiben, nur der Inhalt wird neu verschlossen
+      // Password link: salt and sealed C stay, only the content is sealed anew
       const prev = await this.engine.http().req<{ body: string }>('GET', `/v1/links/${encodeURIComponent(linkId)}/body`)
       if (!isPasswordLink(prev.body)) throw new Error(t('The link on the server doesn\'t match the entry on this device'))
       body = await resealPasswordLink(prev.body, e.c, linkId, snapshot)
@@ -511,7 +511,7 @@ export class LinkService {
     return this.toShare(l)
   }
 
-  /** Ablauf nachträglich ändern (expiresInDays ab jetzt; null = ohne Ablauf). Abgelaufene Links lehnt der Server ab (410). */
+  /** Change expiry afterwards (expiresInDays from now; null = no expiry). The server rejects expired links (410). */
   async setExpiry(linkId: string, expiresInDays: number | null): Promise<ShareLink> {
     checkDays(expiresInDays)
     const expiresAt = expiresInDays === null ? null : new Date(this.engine.serverNow() + expiresInDays * 86_400_000).toISOString()
@@ -530,9 +530,9 @@ export class LinkService {
     return true
   }
 
-  // ---------- „Link folgt der neuesten Version“ ----------
+  // ---------- "Link follows the latest version" ----------
 
-  /** Ist das Ziel eine Live-Seite (Live-Laufzeit: Stand nur aus der geöffneten Vorschau)? */
+  /** Is the target a live page (live runtime: state only from the open preview)? */
   private isLiveTarget(t: LinkTarget | null): boolean {
     return t?.kind === 'artifact' && artifactLinkInfo(this.repo, this.dataDir, t.id).runtime
   }
@@ -540,10 +540,10 @@ export class LinkService {
   private following: Promise<void> = Promise.resolve()
 
   /**
-   * Nach Änderungen (Ereignis project.updated): folgende Links, deren Ziel eine neue Version hat, neu hochladen –
-   * nur wenn sich der Inhalt wirklich geändert hat. Live-Seiten nicht hier (followRendered, mit Stand aus der Vorschau).
-   * Läuft nacheinander und still: Link weg oder abgelaufen → Eintrag entfernt; vorübergehender Fehler → frühestens
-   * nach FOLLOW_RETRY_MS erneut; Fehler am Inhalt (zu groß, verschoben) → erst bei der nächsten Version wieder.
+   * After changes (event project.updated): re-upload following links whose target has a new version –
+   * only if the content really changed. Not live pages here (followRendered, with state from the preview).
+   * Runs sequentially and quietly: link gone or expired → entry removed; temporary error → retry at the earliest
+   * after FOLLOW_RETRY_MS; content error (too large, moved) → only again on the next version.
    */
   followChanges(now = Date.now()): Promise<void> {
     this.following = this.following.then(async () => {
@@ -576,7 +576,7 @@ export class LinkService {
     return this.following
   }
 
-  /** Folgende Links auf diese Live-Seite, deren Intervall abgelaufen ist */
+  /** Following links to this live page whose interval has elapsed */
   private dueLive(artifactId: string, now: number): string[] {
     return Object.entries(this.follows())
       .filter(([linkId, f]) => {
@@ -586,12 +586,12 @@ export class LinkService {
       .map(([linkId]) => linkId)
   }
 
-  /** Ist für diese Live-Seite eine Aktualisierung fällig? (Die Vorschau erfasst ihren Stand nur dann.) */
+  /** Is an update due for this live page? (The preview only captures its state then.) */
   followDue(artifactId: string, now = Date.now()): boolean {
     return this.isLiveTarget({ kind: 'artifact', id: artifactId }) && this.dueLive(artifactId, now).length > 0
   }
 
-  /** Erfasster Stand einer Live-Seite: fällige folgende Links neu hochladen, wenn sich der Inhalt geändert hat */
+  /** Captured state of a live page: re-upload due following links if the content changed */
   async followRendered(artifactId: string, rendered: RenderedPage, now = Date.now()): Promise<number> {
     let done = 0
     for (const linkId of this.dueLive(artifactId, now)) {
@@ -608,7 +608,7 @@ export class LinkService {
         }
         this.setFollow(linkId, { version: this.targetVersion(t), hash, at: now })
       } catch (e) {
-        // weg oder abgelaufen: Eintrag entfernen; sonst nicht erneut im Minutentakt versuchen
+        // gone or expired: remove entry; otherwise do not retry every minute
         if (followFailure(e) === 'drop') this.setFollow(linkId, null)
         else this.setFollow(linkId, { ...f, at: now })
       }

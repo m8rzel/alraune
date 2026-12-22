@@ -1,5 +1,5 @@
-// Lokaler Leitstand-MCP-Server: Streamable HTTP auf 127.0.0.1, zufälliger Port, Bearer-Token pro App-Start.
-// Thread-Bezug über die Query: /mcp?project=<id>&thread=<id>. Zustandslos: pro HTTP-Anfrage ein frischer McpServer.
+// Local Leitstand MCP server: Streamable HTTP on 127.0.0.1, random port, bearer token per app start.
+// Thread scope via the query: /mcp?project=<id>&thread=<id>. Stateless: a fresh McpServer per HTTP request.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
@@ -41,7 +41,7 @@ import { DOWNLOAD_FORMATS, type DownloadFormat } from '@shared/download'
 export interface McpScope {
   projectId: string
   threadId: string | null
-  /** 'coordinator': Werkzeuge des Projekt-Koordinators statt der Thread-Werkzeuge. */
+  /** 'coordinator': tools of the project coordinator instead of the thread tools. */
   role?: 'thread' | 'coordinator'
 }
 
@@ -56,7 +56,7 @@ export interface RunningMcpServer {
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
 const fail = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }], isError: true })
 
-/** Führt eine Werkzeug-Funktion aus und macht Fehler zu lesbaren Tool-Fehlern. */
+/** Runs a tool function and turns errors into readable tool errors. */
 async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<CallToolResult> {
   try {
     return await fn()
@@ -68,8 +68,8 @@ async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<
 }
 
 /**
- * Neuer McpServer, bei dem die Kernwerkzeuge (MCP_UPFRONT_TOOLS) in Claude Code sofort geladen werden statt hinter
- * ToolSearch. Gilt für alle registerTool-Aufrufe, auch die aus Browser-, App- und Design-Modulen.
+ * New McpServer where the core tools (MCP_UPFRONT_TOOLS) are loaded immediately in Claude Code instead of behind
+ * ToolSearch. Applies to all registerTool calls, including those from the browser, app and design modules.
  */
 export function newLeitstandMcpServer(): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: '0.1.0' })
@@ -80,8 +80,8 @@ export function newLeitstandMcpServer(): McpServer {
 }
 
 /**
- * Koordinator-Bezug: dieselben Werkzeuge, die der Koordinator jeder Harness bekommt (Threads starten und anschreiben,
- * Memory, Routing, Checklisten, Entscheidungen, Artefakte, Gerätewechsel). Keine Browser- oder App-Steuerung.
+ * Coordinator scope: the same tools the coordinator of every harness gets (start and message threads,
+ * memory, routing, checklists, decisions, artifacts, device switch). No browser or app control.
  */
 export function buildCoordinatorMcpServer(projectId: string): McpServer {
   const server = newLeitstandMcpServer()
@@ -93,7 +93,7 @@ export function buildCoordinatorMcpServer(projectId: string): McpServer {
   return server
 }
 
-/** Baut den MCP-Server mit allen Thread-Werkzeugen für einen Bezug (Projekt + optional Thread). */
+/** Builds the MCP server with all thread tools for a scope (project + optional thread). */
 export function buildThreadMcpServer(scope: McpScope): McpServer {
   if (scope.role === 'coordinator') return buildCoordinatorMcpServer(scope.projectId)
   const server = newLeitstandMcpServer()
@@ -252,7 +252,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     )
   }
 
-  // Geplante Aufgaben im Planer von Alraune (statt CronCreate der Harness, das mit dem Prozess endet)
+  // Scheduled tasks in Alraune's scheduler (instead of the harness's CronCreate, which ends with the process)
   for (const def of threadScheduleToolDefs(scope.projectId, scope.threadId)) {
     server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown) => def.handler(args as never))
   }
@@ -370,27 +370,27 @@ function tokenOk(header: string | undefined, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-/** Leitet aus dem Server-Geheimnis ein Token je Projekt/Thread (bzw. Koordinator) ab (HMAC-SHA256). */
+/** Derives a token per project/thread (or coordinator) from the server secret (HMAC-SHA256). */
 export function scopeToken(secret: string, projectId: string | null, threadId: string | null, role: string | null = null): string {
   const base = `${projectId ?? ''}|${threadId ?? ''}`
   return createHmac('sha256', secret).update(role === 'coordinator' ? `${base}|coordinator` : base).digest('base64url')
 }
 
-/** Ermittelt den Bezug aus der Query; Projekt notfalls aus dem Thread. */
+/** Determines the scope from the query; project from the thread if necessary. */
 function scopeFromUrl(url: URL): McpScope | null {
   const threadId = url.searchParams.get('thread') || null
   let projectId = url.searchParams.get('project') || null
   const role = url.searchParams.get('role')
   const repo = getRepo()
   if (role === 'coordinator') {
-    // Koordinator: immer ein Projekt, nie ein Thread
+    // Coordinator: always a project, never a thread
     if (threadId || !projectId || !repo.getProject(projectId)) return null
     return { projectId, threadId: null, role: 'coordinator' }
   }
   if (role) return null
   if (threadId) {
     const t = repo.getThread(threadId)
-    // Vorgemerkt (vorgewärmter neuer Chat): Verbindung erlaubt, Werkzeuge laufen erst nach dem Anlegen
+    // Reserved (prewarmed new chat): connection allowed, tools only run after creation
     const owner = t?.projectId ?? reservedMcpThreadProject(threadId)
     if (!owner) return null
     if (projectId && projectId !== owner) return null
@@ -406,22 +406,22 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
   const http: Server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-      // Connector-Proxy (connector-proxy.ts): gleicher Thread-Token, Zugangsdaten setzt Leitstand ein
+      // Connector proxy (connector-proxy.ts): same thread token, Leitstand inserts the credentials
       const proxied = /^\/connector\/([A-Za-z0-9_-]{1,80})$/.exec(url.pathname)
       if (proxied) {
         if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'), url.searchParams.get('role'))))
           return sendJson(res, 401, { error: 'Unauthorized' })
         const scope = scopeFromUrl(url)
         if (!scope) return sendJson(res, 400, { error: 'Unknown project or thread' })
-        // Koordinator: nur ausdrücklich eingeschaltete Connectors und dort nur lesende Werkzeuge (prüft der Proxy)
+        // Coordinator: only explicitly enabled connectors and there only read-only tools (checked by the proxy)
         return await proxyConnectorRequest(req, res, proxied[1], scope.projectId, scope.threadId, scope.role === 'coordinator')
       }
       if (url.pathname !== '/mcp') return sendJson(res, 404, { error: 'Not found' })
-      // Token ist an Projekt+Thread gebunden: ein Thread kann sich nicht als anderer ausgeben
+      // Token is bound to project+thread: a thread can't pose as another
       if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'), url.searchParams.get('role'))))
         return sendJson(res, 401, { error: 'Unauthorized' })
       if (req.method !== 'POST') {
-        // Zustandslos: kein SSE-Kanal per GET, keine Sitzungen zum Löschen
+        // Stateless: no SSE channel via GET, no sessions to delete
         res.writeHead(405, { Allow: 'POST' }).end()
         return
       }
@@ -441,7 +441,7 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
       sendJson(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null })
     }
   })
-  // Lange Werkzeugaufrufe (Entscheidungen) nicht durch Server-Zeitlimits kappen
+  // Don't cut long tool calls (decisions) with server timeouts
   http.requestTimeout = 0
   http.headersTimeout = 60_000
   http.keepAliveTimeout = 5_000
@@ -476,7 +476,7 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
 
 let running: RunningMcpServer | null = null
 
-/** App-Start: Server starten und den Endpunkt-Resolver setzen. */
+/** App start: start the server and set the endpoint resolver. */
 export async function startAppMcpServer(): Promise<RunningMcpServer> {
   if (running) return running
   running = await startMcpServer()

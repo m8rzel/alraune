@@ -1,5 +1,5 @@
-// „Mach auf dem Mac mini weiter“: Werkzeugpfad des Koordinators (handoff_start) ohne Modelllauf –
-// Gerätesuche per Teilname und echter Gerätewechsel über den Peer-Server auf 127.0.0.1.
+// "Continue on the Mac mini": tool path of the coordinator (handoff_start) without a model run –
+// device search by partial name and real device handoff via the peer server on 127.0.0.1.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,13 +20,13 @@ const LIST = [
 ]
 
 describe('resolveDevice', () => {
-  it('findet per Teilname, Hostname oder ID', () => {
+  it('finds by partial name, hostname or ID', () => {
     expect(resolveDevice(LIST, 'Mac mini')).toEqual({ device: LIST[1] })
     expect(resolveDevice(LIST, 'mac-mini-von-test')).toEqual({ device: LIST[1] })
     expect(resolveDevice(LIST, 'mini')).toEqual({ device: LIST[1] })
     expect(resolveDevice(LIST, 'mini')).toEqual(resolveDevice(LIST, 'MINI'))
   })
-  it('eigenes Gerät, Unbekanntes und Mehrdeutiges: Fehler mit Geräteliste', () => {
+  it('own device, unknown and ambiguous: error with device list', () => {
     expect(resolveDevice(LIST, 'MacBook Pro von Test')).toEqual({ error: 'That is this device.' })
     const none = resolveDevice(LIST, 'iMac')
     expect('error' in none && none.error).toMatch(/not found\. Known devices: "Mac mini von Test" \(Alraune running\)/)
@@ -35,14 +35,14 @@ describe('resolveDevice', () => {
   })
 })
 
-describe('Koordinator-Werkzeug handoff_start', () => {
+describe('Coordinator tool handoff_start', () => {
   const servers: PeerServer[] = []
   afterEach(async () => {
     while (servers.length) await servers.pop()!.close()
     delete process.env.LEITSTAND_PEER_PORT
   })
 
-  it('„Mac mini“ → Gerätewechsel läuft durch, Projekt hier gesperrt', async () => {
+  it('"Mac mini" → device handoff goes through, project blocked here', async () => {
     initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-kochat-')), deviceName: 'MacBook' })
     const projectPath = mkdtempSync(join(tmpdir(), 'leitstand-kochat-proj-'))
     mkdirSync(join(projectPath, 'src'))

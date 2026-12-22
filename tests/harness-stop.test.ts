@@ -1,10 +1,10 @@
-// spawnJsonlRun: ein vom Leitstand gewollter Stopp ist kein Fehler (kein „beendet mit Code 130“ im Thread).
+// spawnJsonlRun: a stop intended by Leitstand is not an error (no "exited with code 130" in the thread).
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import type { HarnessEvent } from '../src/main/harness/types'
 import { spawnJsonlRun } from '../src/main/harness/util'
 
-// Kleiner Prozess, der wie eine CLI auf SIGINT mit Code 130 endet und sonst endlos läuft
+// Small process that, like a CLI, exits with code 130 on SIGINT and otherwise runs forever
 const SCRIPT = `process.on('SIGINT', () => process.exit(130)); console.log(JSON.stringify({ t: 'start' })); setInterval(() => {}, 1000)`
 
 async function collect(stopFirst: boolean): Promise<HarnessEvent[]> {
@@ -18,10 +18,10 @@ async function collect(stopFirst: boolean): Promise<HarnessEvent[]> {
   })
   const out: HarnessEvent[] = []
   const it = run.events[Symbol.asyncIterator]()
-  // erst warten, bis der Prozess wirklich läuft
+  // first wait until the process is really running
   out.push((await it.next()).value as HarnessEvent)
   if (stopFirst) await run.stop()
-  else process.kill(run.pid!, 'SIGINT') // Abbruch von außen, nicht durch Leitstand
+  else process.kill(run.pid!, 'SIGINT') // abort from outside, not by Leitstand
   for (;;) {
     const r = await it.next()
     if (r.done) break
@@ -30,13 +30,13 @@ async function collect(stopFirst: boolean): Promise<HarnessEvent[]> {
   return out
 }
 
-describe('spawnJsonlRun Stopp', () => {
-  it('Stopp durch Leitstand: kein Fehler über den Exit-Code', async () => {
+describe('spawnJsonlRun stop', () => {
+  it('stop by Leitstand: no error via the exit code', async () => {
     const evs = await collect(true)
     expect(evs.filter((e) => e.type === 'error')).toEqual([])
     expect(evs.at(-1)).toEqual({ type: 'exit', code: 130 })
   })
-  it('Abbruch von außen bleibt ein Fehler', async () => {
+  it('abort from outside stays an error', async () => {
     const evs = await collect(false)
     expect(evs.filter((e) => e.type === 'error').map((e) => (e as { message: string }).message)).toEqual(['Probe beendet mit Code 130'])
   })

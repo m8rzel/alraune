@@ -1,5 +1,5 @@
-// Grok Build: Parser, Argumente, Rechte-Abbildung und ein Lauf gegen eine Fake-CLI (Shell-Skript, das NDJSON ausgibt).
-// Die Zeilen folgen der offiziellen Doku (user-guide 14-headless-mode, streaming-json) – die echte CLI ist nicht geprüft.
+// Grok Build: parser, arguments, permission mapping and a run against a fake CLI (shell script that prints NDJSON).
+// The lines follow the official docs (user-guide 14-headless-mode, streaming-json) – the real CLI is not verified.
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,8 +41,8 @@ const baseInput: HarnessRunInput = {
   mcp: { url: 'http://127.0.0.1:5000/mcp?thread=thr_1', token: 'geheim' }
 }
 
-describe('Grok Build: Parser', () => {
-  it('übersetzt streaming-json in HarnessEvents', () => {
+describe('Grok Build: parser', () => {
+  it('translates streaming-json into HarnessEvents', () => {
     const ev = parseAll(LINES, new GrokStreamParser())
     expect(ev).toEqual([
       { type: 'tool_use', id: 'grok-plan-1', name: 'write_todos', input: { todos: [{ content: 'README lesen', status: 'in_progress' }, { content: 'Zusammenfassen', status: 'pending' }] }, summary: 'Aktualisiert die Checkliste' },
@@ -59,15 +59,15 @@ describe('Grok Build: Parser', () => {
     ])
   })
 
-  it('vorab vergebene Sitzung wird mit dem ersten Event gemeldet, nicht bei einem Startfehler', () => {
+  it('a pre-assigned session is reported with the first event, not on a start error', () => {
     const p = new GrokStreamParser('sid-neu')
     expect(p.parse({ type: 'error', message: "Couldn't start session: x" })).toEqual([{ type: 'error', message: "Couldn't start session: x" }])
     expect(p.parse({ type: 'text', data: 'a' })).toEqual([{ type: 'session', sessionId: 'sid-neu' }, { type: 'text', text: 'a', partial: true }])
-    // end mit derselben ID: keine zweite session-Meldung; nach einem error ist das Ergebnis ein Fehler
+    // end with the same ID: no second session report; after an error the result is an error
     expect(p.parse({ type: 'end', stopReason: 'end_turn', sessionId: 'sid-neu' })).toEqual([{ type: 'result', text: '', isError: true, costUsd: undefined, inputTokens: undefined, outputTokens: undefined }])
   })
 
-  it('Fehler, Limit (Annahme: Stichworte im Text), Ablehnung, max_turns', () => {
+  it('error, limit (assumption: keywords in the text), refusal, max_turns', () => {
     const p = new GrokStreamParser()
     expect(p.parse({ type: 'error', message: 'Rate limit exceeded (429)' })).toEqual([{ type: 'limit', message: 'Rate limit exceeded (429)' }])
     expect(p.parse({ type: 'error', message: 'Authentication failed' })).toEqual([{ type: 'error', message: 'Authentication failed' }])
@@ -76,17 +76,17 @@ describe('Grok Build: Parser', () => {
   })
 })
 
-describe('Grok Build: Argumente und Rechte', () => {
-  it('Modell, Aufwand, neue Sitzung, Kontext als --rules', () => {
+describe('Grok Build: arguments and permissions', () => {
+  it('model, effort, new session, context as --rules', () => {
     const a = buildGrokArgs({ ...baseInput, model: 'grok-4.6', effort: 'high' }, null, 'sid-1')
     expect(a[0]).toBe('--single=-Auftrag mit Minus')
     expect(a).toEqual(expect.arrayContaining(['--output-format', 'streaming-json', '--cwd', '/tmp/projekt', '--no-auto-update', '-m', 'grok-4.6', '--reasoning-effort', 'high', '--session-id', 'sid-1', '--rules=KONTEXT']))
     expect(a).not.toContain('--resume')
-    // das Leitstand-Token steht nirgends in den Argumenten
+    // the Leitstand token appears nowhere in the arguments
     expect(a.join(' ')).not.toContain('geheim')
   })
 
-  it('Leitstand-MCP als Plugin nur für diesen Lauf (--plugin-dir), Token nur in der Datei, nicht in den Argumenten', () => {
+  it('Leitstand MCP as a plugin only for this run (--plugin-dir), token only in the file, not in the arguments', () => {
     const base = mkdtempSync(join(tmpdir(), 'grok-plug-'))
     const dir = writeGrokMcpPlugin({ mcp: { url: 'http://127.0.0.1:1/mcp?thread=t1', token: 'geheim' }, location: baseInput.location }, base)!
     expect(JSON.parse(readFileSync(join(dir, '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('leitstand')
@@ -96,18 +96,18 @@ describe('Grok Build: Argumente und Rechte', () => {
     const a = buildGrokArgs(baseInput, null, 'sid-1', dir)
     expect(a).toEqual(expect.arrayContaining(['--plugin-dir', dir, '--allow', 'MCPTool(leitstand__*)']))
     expect(a.join(' ')).not.toContain('geheim')
-    // entfernter Ort: der Plugin-Ordner käme nicht ans Ziel → kein Plugin
+    // remote location: the plugin folder would not reach the target → no plugin
     expect(writeGrokMcpPlugin({ mcp: { url: 'http://127.0.0.1:1/mcp', token: 'x' }, location: { kind: 'ssh', host: 'h', cwd: '/p' } as never }, base)).toBeNull()
     rmSync(base, { recursive: true, force: true })
   })
 
-  it('Fortsetzen mit --resume statt --session-id', () => {
+  it('resume with --resume instead of --session-id', () => {
     const a = buildGrokArgs({ ...baseInput, resumeSessionId: 'abc' }, null, 'sid-1')
     expect(a).toEqual(expect.arrayContaining(['--resume', 'abc']))
     expect(a).not.toContain('--session-id')
   })
 
-  it('Projekt-Rechte: dontAsk, Schreiben im Arbeitsordner, Muster, Netzwerk, geschützte Dateien', () => {
+  it('project permissions: dontAsk, writing in the working folder, patterns, network, protected files', () => {
     const perms = {
       ...defaultPermissions('p1'),
       autoAllow: ['git status', 'cargo test *', 'find *'],
@@ -121,22 +121,22 @@ describe('Grok Build: Argumente und Rechte', () => {
     const pairs = (flag: string) => a.flatMap((x, i) => (a[i - 1] === flag ? [x] : []))
     expect(a.slice(0, 2)).toEqual(['--permission-mode', 'dontAsk'])
     expect(pairs('--allow')).toEqual(expect.arrayContaining(['Edit(./**)', 'Write(./**)', 'Edit(/Users/x/shared/**)', 'Bash(git status *)', 'Bash(cargo test *)', 'WebFetch', 'WebSearch']))
-    // find kann per -exec Befehle starten → keine Pauschalfreigabe an die CLI
+    // find can launch commands via -exec → no blanket allowance to the CLI
     expect(pairs('--allow').some((x) => x.startsWith('Bash(find'))).toBe(false)
     expect(pairs('--deny')).toEqual(expect.arrayContaining(['Bash(sudo*)', 'Bash(git push*)', 'Edit(**/.git/**)', 'Edit(**/.envrc)', 'Write(**/.grok/**)', 'MCPTool(linear__delete_issue)', 'MCPTool(sales__*)']))
-    // Skills des Laufs: nur lesen
+    // Skills of the run: read only
     const withSkills = grokPermissionArgs(perms, false, ['/daten/skills/pdf/'])
     expect(withSkills.flatMap((x, i) => (withSkills[i - 1] === '--allow' ? [x] : []))).toContain('Read(/daten/skills/pdf/**)')
     expect(withSkills.join(' ')).not.toContain('Edit(/daten/skills')
-    // Netzwerk aus → Web gesperrt
+    // Network off → web blocked
     const off = grokPermissionArgs({ ...perms, network: 'deny' })
     expect(off.flatMap((x, i) => (off[i - 1] === '--deny' ? [x] : []))).toEqual(expect.arrayContaining(['WebFetch', 'WebSearch']))
     expect(enforcementFor('grok', perms).level).toBe('partial')
   })
 })
 
-describe('Grok Build: Lauf gegen Fake-CLI', () => {
-  // Fake-CLI: schreibt ihre Argumente und GROK_DISABLE_AUTOUPDATER in eine Datei und gibt NDJSON aus
+describe('Grok Build: run against fake CLI', () => {
+  // Fake CLI: writes its arguments and GROK_DISABLE_AUTOUPDATER to a file and prints NDJSON
   const dir = mkdtempSync(join(tmpdir(), 'leitstand-grok-fake-'))
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
   const bin = join(dir, 'grok')
@@ -167,7 +167,7 @@ describe('Grok Build: Lauf gegen Fake-CLI', () => {
     return { events, args: readFileSync(argsFile, 'utf8').trim().split('\n') }
   }
 
-  it('erfolgreicher Lauf: Sitzung vorab, Text, Werkzeuge, Ergebnis, Exit 0', async () => {
+  it('successful run: session up front, text, tools, result, exit 0', async () => {
     const { events, args } = await run('Fasse zusammen')
     const sid = args[args.indexOf('--session-id') + 1]
     expect(sid).toMatch(/^[0-9a-f-]{36}$/)
@@ -182,14 +182,14 @@ describe('Grok Build: Lauf gegen Fake-CLI', () => {
     expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--cwd', dir]))
   })
 
-  it('Fortsetzung: --resume, Sitzung aus dem end-Event', async () => {
+  it('continuation: --resume, session from the end event', async () => {
     const { events, args } = await run('Weiter', { resumeSessionId: 'alt-1' })
     expect(args).toEqual(expect.arrayContaining(['--resume', 'alt-1']))
     expect(args).not.toContain('--session-id')
     expect(events.filter((e) => e.type === 'session')).toEqual([{ type: 'session', sessionId: '0b7c9a52-1111-4f1e-9d3e-2a4b5c6d7e8f' }])
   })
 
-  it('Inkognito (isolatedHome): eigenes HOME, Konto-Connectors aus, nur Lesen und Web; ohne isolatedHome unverändert', async () => {
+  it('incognito (isolatedHome): own HOME, account connectors off, read and web only; unchanged without isolatedHome', async () => {
     const isolatedHome = join(dir, 'ink', '.leitstand-home')
     const iso = await run('Hallo', { role: 'coordinator', mcp: { url: '', token: '' }, isolatedHome })
     expect(iso.args).toEqual(expect.arrayContaining([`HOME=${isolatedHome}`, `GROK_HOME=${join(isolatedHome, '.grok')}`, 'MANAGED=false/false', '--no-memory', '--no-subagents']))
@@ -203,14 +203,14 @@ describe('Grok Build: Lauf gegen Fake-CLI', () => {
     expect(plain.args).not.toContain('--tools')
   })
 
-  it('Inkognito-Umgebung: Anmeldung bleibt an ihrem Ort, Nutzer-Quellen und Telemetrie aus', () => {
+  it('incognito environment: login stays in its place, user sources and telemetry off', () => {
     const e = grokIsolationEnv('/tmp/h', { GROK_HOME: '/Users/x/grok', GROK_CONFIG_PATH: '/Users/x/overlay.toml' })
     expect(e).toMatchObject({ GROK_AUTH_PATH: '/Users/x/grok/auth.json', GROK_CONFIG: '{}', GROK_LOG_FILE: '/tmp/h/.grok/grok.log', GROK_EXTERNAL_OTEL: '0', DISABLE_TELEMETRY: '1' })
     expect(e).toMatchObject({ GROK_CLAUDE_MCPS_ENABLED: 'false', GROK_CLAUDE_HOOKS_ENABLED: 'false', GROK_CURSOR_MCPS_ENABLED: 'false', GROK_CURSOR_SKILLS_ENABLED: 'false' })
     expect(grokIsolationEnv('/tmp/h', { GROK_AUTH_PATH: '/a/b.json' }).GROK_AUTH_PATH).toBe('/a/b.json')
   })
 
-  it('Limit-Fehler mit Exit 1: eine Limit-Meldung, kein zweiter Fehler über den Exit-Code', async () => {
+  it('limit error with exit 1: one limit message, no second error via the exit code', async () => {
     const { events } = await run('LIMIT bitte')
     expect(events.filter((e) => e.type === 'limit')).toEqual([{ type: 'limit', message: '429 Too Many Requests' }])
     expect(events.filter((e) => e.type === 'error')).toEqual([])
@@ -219,8 +219,8 @@ describe('Grok Build: Lauf gegen Fake-CLI', () => {
   })
 })
 
-describe('Grok Build: Connector-Import aus ~/.grok/config.toml (nur lesend)', () => {
-  it('liest [mcp_servers.*] global und im Projekt, löst ${VAR} auf, maskiert Werte', async () => {
+describe('Grok Build: connector import from ~/.grok/config.toml (read-only)', () => {
+  it('reads [mcp_servers.*] globally and in the project, resolves ${VAR}, masks values', async () => {
     const { mkdirSync } = await import('node:fs')
     const { initContext } = await import('../src/main/context')
     const { scanImportCandidates } = await import('../src/main/hub/connector-import')
@@ -244,8 +244,8 @@ describe('Grok Build: Connector-Import aus ~/.grok/config.toml (nur lesend)', ()
   })
 })
 
-describe('Grok Build am SSH-Ziel (nur lesend)', () => {
-  it('Version und Login-Datei aus dem Prüfskript', async () => {
+describe('Grok Build on SSH target (read-only)', () => {
+  it('version and login file from the probe script', async () => {
     const { parseRemoteHarnesses, remoteHarnessScript } = await import('../src/main/locations/remote-harness')
     expect(remoteHarnessScript()).toContain('${GROK_HOME:-$HOME/.grok}/auth.json')
     const out = ['H\tgrok\tpath\t/home/u/.local/bin/grok', 'H\tgrok\tversion\tgrok 0.1.42', 'H\tgrok\tcreds\tyes'].join('\n')
@@ -254,8 +254,8 @@ describe('Grok Build am SSH-Ziel (nur lesend)', () => {
   })
 })
 
-describe('Grok Build: Login-Erkennung', () => {
-  it('leere auth.json ({}) zählt als nicht angemeldet, Einträge als angemeldet', () => {
+describe('Grok Build: login detection', () => {
+  it('empty auth.json ({}) counts as not logged in, entries as logged in', () => {
     const d = mkdtempSync(join(tmpdir(), 'leitstand-grok-auth-'))
     try {
       const f = join(d, 'auth.json')
@@ -270,7 +270,7 @@ describe('Grok Build: Login-Erkennung', () => {
       rmSync(d, { recursive: true, force: true })
     }
   })
-  it('„Not signed in“ wird zu einem deutschen Hinweis mit grok login', () => {
+  it('"Not signed in" becomes a German notice with grok login', () => {
     const p = new GrokStreamParser(null)
     const ev = p.parse({ type: 'error', message: 'Not signed in. To authenticate without a browser, run: grok login --device-code' })
     expect(ev).toEqual([{ type: 'error', message: expect.stringContaining('grok login') }])

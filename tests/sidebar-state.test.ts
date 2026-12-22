@@ -1,4 +1,4 @@
-// Seitenleiste: eingeklappter Zustand bleibt über Neustarts, Überlagerung bleibt bei Menü, Fokus und Ziehen.
+// Sidebar: collapsed state persists across restarts, overlay stays open during menu, focus and dragging.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -9,8 +9,8 @@ function memoryStore() {
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }
 }
 
-describe('Seitenleiste', () => {
-  it('merkt sich eingeklappt und offen', () => {
+describe('sidebar', () => {
+  it('remembers collapsed and open', () => {
     const s = memoryStore()
     expect(readSidebarCollapsed(s)).toBe(false)
     writeSidebarCollapsed(s, true)
@@ -20,7 +20,7 @@ describe('Seitenleiste', () => {
     expect(readSidebarCollapsed(s)).toBe(false)
   })
 
-  it('lässt die Überlagerung offen, solange Menü, Fokus oder Ziehen sie halten', () => {
+  it('keeps the overlay open as long as menu, focus or dragging hold it', () => {
     const none = { popoverOpen: false, focusInside: false, pointerHeld: false }
     expect(peekBusy(none)).toBe(false)
     expect(peekBusy({ ...none, popoverOpen: true })).toBe(true)
@@ -28,14 +28,14 @@ describe('Seitenleiste', () => {
     expect(peekBusy({ ...none, pointerHeld: true })).toBe(true)
   })
 
-  it('Titelleiste und aufgleitende Seitenleiste stehen im DOM nach den Ansichten (Ziehbereiche: spätere gewinnen)', () => {
-    // Sonst verschluckt der Ziehbereich (app-region: drag) einer Kopfzeile Hover und Klick am Umschalter – nur mit echter Maus sichtbar
+  it('title bar and sliding sidebar come after the views in the DOM (drag regions: later ones win)', () => {
+    // Otherwise the drag region (app-region: drag) of a header swallows hover and click on the toggle – only visible with a real mouse
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
     const shell = app.slice(app.indexOf('function Shell'))
     const lastView = shell.lastIndexOf("s.view === 'schedule'")
     expect(lastView).toBeGreaterThan(0)
     for (const el of ['<TitleBar', '<PeekEdge', '<Sidebar overlay']) expect(shell.indexOf(el)).toBeGreaterThan(lastView)
-    // Ortstitel unter der Überlagerung, Umschalter und Pfeile darüber
+    // Location title under the overlay, toggle and arrows above it
     expect(shell.indexOf('<PlaceBar')).toBeGreaterThan(lastView)
     expect(shell.indexOf('<PlaceBar')).toBeLessThan(shell.indexOf('<Sidebar overlay'))
     expect(shell.indexOf('<Sidebar overlay')).toBeLessThan(shell.indexOf('<TitleBar'))

@@ -40,7 +40,7 @@ import { t } from '@shared/i18n'
 
 type Tool = 'select' | 'text' | 'box' | 'comment'
 const MULTI_ID = '*multi'
-/** Weitere Formen, die sofort ins gewählte Element (sonst in die Seite) eingefügt werden */
+/** Further shapes that are inserted right into the selected element (otherwise into the page) */
 const SHAPES: { kind: string; label: string }[] = [
   { kind: 'ellipse', label: 'Circle' },
   { kind: 'line', label: 'Line' },
@@ -60,7 +60,7 @@ type Info = {
   generated: boolean
   text: string | null
   src: string | null
-  /** Nur bei Links: Ziel (leer = keins) */
+  /** Links only: target (empty = none) */
   href: string | null
   styles: Record<string, string>
   inline: string
@@ -85,7 +85,7 @@ type Msg =
 const TOOLS: Tool[] = ['select', 'text', 'box', 'comment']
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 const str = (v: unknown, max = 4000) => (typeof v === 'string' ? v.slice(0, max) : '')
-/** Nachrichten aus dem Board prüfen: Skripte des Boards können sie fälschen, also nur erwartete Felder und Typen. */
+/** Validate messages from the board: the board's scripts can forge them, so only expected fields and types. */
 function cleanMsg(raw: unknown): Msg | null {
   const d = raw as Record<string, unknown> | null
   if (!d || typeof d !== 'object' || d.__ls !== 1 || typeof d.type !== 'string' || 'cmd' in d) return null
@@ -156,7 +156,7 @@ const tagName = (tag: string) => (TAG_NAMES[tag] ? t(TAG_NAMES[tag], undefined, 
 const layerName = (n: { tag: string; text: string; cls: string; leaf: boolean }) =>
   n.leaf && n.text ? n.text : `${tagName(n.tag)}${n.cls ? ` · ${n.cls}` : ''}`
 
-/** rgb()/rgba() aus getComputedStyle → #rrggbb (Deckkraft 0 → leer). */
+/** rgb()/rgba() from getComputedStyle → #rrggbb (opacity 0 → empty). */
 function cssColorToHex(c: string): string {
   const m = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:[ ,/]+([\d.]+))?\s*\)/.exec(c)
   if (!m) return c.startsWith('#') ? c : ''
@@ -166,8 +166,8 @@ function cssColorToHex(c: string): string {
 const px = (v: string | undefined) => (v ? String(Math.round(parseFloat(v) * 10) / 10) : '')
 
 /**
- * Ein Board groß geöffnet: Elemente anklicken, Ebenen links, Eigenschaften rechts – Änderungen landen im
- * Quelltext des Boards und werden nach einer Sekunde Pause gespeichert (ein Bearbeitungsgang = eine Version).
+ * A board opened large: click elements, layers on the left, properties on the right – changes land in the
+ * board's source and are saved after a one-second pause (one editing pass = one version).
  */
 export function BoardEditor({
   artifactId,
@@ -196,13 +196,13 @@ export function BoardEditor({
   artifactId: string
   view: DesignView
   board: DesignBoard
-  /** Liste aller Boards für den zweiten Reiter links */
+  /** List of all boards for the second tab on the left */
   boardsPanel: ReactNode
   leading: ReactNode
   trailing: ReactNode
   onBack: () => void
   backLabel: string
-  /** Vom Viewer aufgerufen, bevor er das Board wechselt oder den Editor schließt */
+  /** Called by the viewer before it switches the board or closes the editor */
   guard: MutableRefObject<((then: () => void) => void) | null>
   onSaved: (v: DesignView) => void
   comments: ArtifactComment[]
@@ -211,17 +211,17 @@ export function BoardEditor({
   sendTo: SendTo
   onComment: (x: number, y: number, text: string, anchor: string | null, target: string | null, draft: boolean) => Promise<boolean>
   onCommentsChanged: () => void
-  /** Auswahl als Kontext in den Chat (Thread des Designs bzw. Projekt-Chat) */
+  /** Selection as context into the chat (the design's thread or the project chat) */
   onAskChat: (el: { id: string; label: string; html: string | null }) => void
-  /** Bearbeitungsebene auf der Leinwand: Leiste, Board, Ebenen und Seitenleiste kommen in diese Stellen */
+  /** Editing layer on the canvas: toolbar, board, layers and sidebar go into these slots */
   slots?: EditorSlots | null
-  /** Reiter der Seitenleiste der Leinwand (nur mit slots) */
+  /** Tab of the canvas sidebar (only with slots) */
   panelTab?: 'props' | 'code' | 'vars'
-  /** Eigenschaften des Boards, solange kein Element gewählt ist (nur mit slots) */
+  /** Properties of the board while no element is selected (only with slots) */
   boardProps?: ReactNode
-  /** Stelle des Doppelklicks im Board: das Element dort gleich wählen */
+  /** Position of the double click in the board: select the element there right away */
   startAt?: { x: number; y: number } | null
-  /** Alle Boards des Designs (Link-Ziele) */
+  /** All boards of the design (link targets) */
   allBoards?: { id: string; name: string }[]
 }) {
   const readOnly = !view.current
@@ -235,14 +235,14 @@ export function BoardEditor({
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [tab, setTab] = useState<'layers' | 'boards'>('layers')
   const [panel, setPanel] = useState<'props' | 'code' | 'vars'>('props')
-  /** Mehrfachauswahl (Umschalt-Klick); leer = höchstens ein Element */
+  /** Multi-selection (shift-click); empty = at most one element */
   const [multi, setMulti] = useState<string[]>([])
   const [code, setCode] = useState<{ id: string; html: string | null } | null>(null)
   const [vars, setVars] = useState<{ name: string; value: string }[] | null>(null)
   const [state, setState] = useState<'saved' | 'dirty' | 'saving' | 'conflict'>('saved')
   const [composer, setComposer] = useState<{ x: number; y: number; sx: number; sy: number; anchor: string | null; target: string | null } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
-  /** Nach dem Schließen eines Kommentar-Felds den Fokus im Editor halten (sonst schlösse Esc die ganze Seite) */
+  /** After closing a comment field, keep focus in the editor (otherwise Esc would close the whole page) */
   const rootEl = useRef<HTMLDivElement>(null)
   const refocus = () => requestAnimationFrame(() => rootEl.current?.focus())
   const base = useRef(view.version)
@@ -251,17 +251,17 @@ export function BoardEditor({
   const nonce = useRef<string | null>(null)
   const stateRef = useRef(state)
   stateRef.current = state
-  /** Text wird gerade im Board getippt (noch nicht übernommen): solange nicht neu laden, sonst ginge die Eingabe verloren */
+  /** Text is being typed in the board (not yet applied): don't reload meanwhile, otherwise the input would be lost */
   const editingText = useRef(false)
-  /** Auswahl, die nach dem nächsten Neuladen wiederhergestellt wird */
+  /** Selection that is restored after the next reload */
   const restoreSel = useRef<SavedSelection | null>(null)
-  /** Zuletzt aus dem Board gemeldete Ebenen-Liste (sofort, nicht erst nach dem nächsten Rendern) */
+  /** Layer list last reported by the board (immediately, not only after the next render) */
   const treeRef = useRef<TreeNode[]>([])
   const selRef = useRef<string | null>(null)
   selRef.current = sel?.id ?? null
   const multiNow = useRef<string[]>([])
   multiNow.current = multi
-  /** Board neu laden (fremder oder zusammengeführter Stand); die Auswahl kommt danach wieder, wenn es sie noch gibt */
+  /** Reload the board (foreign or merged state); the selection comes back afterwards if it still exists */
   const reload = () => {
     restoreSel.current = captureSelection(treeRef.current, selRef.current, multiNow.current)
     setSession((s) => s + 1)
@@ -269,7 +269,7 @@ export function BoardEditor({
   const versionRef = useRef(view.version)
   versionRef.current = view.version
 
-  // Feste Quelle je Sitzung: eigene Speicherungen laden das Board nicht neu (Auswahl und Rückgängig bleiben)
+  // Fixed source per session: our own saves don't reload the board (selection and undo stay)
   const src = useMemo(
     () =>
       readOnly
@@ -286,18 +286,18 @@ export function BoardEditor({
     editingText.current = false
     setState('saved')
   }, [board.id, session])
-  // Anderes Board: eine gemerkte Auswahl gehört zum vorigen
+  // Different board: a remembered selection belongs to the previous one
   useEffect(() => {
     restoreSel.current = null
   }, [board.id])
 
-  // Fremde Version (Abgleich, Harness): ohne eigene offene Änderung neu laden. Mit offener Änderung bleibt der Stand
-  // im Editor; beim Speichern führt main beide Fassungen zusammen (baseVersion) und der Editor lädt danach neu
+  // Foreign version (sync, harness): reload if there is no pending change of our own. With a pending change the state stays
+  // in the editor; on save, main merges both versions (baseVersion) and the editor reloads afterwards
   useEffect(() => {
     if (readOnly || view.version === base.current || own.current.has(view.version)) return
     if (stateRef.current === 'saved' && !editingText.current) reload()
   }, [view.version])
-  /** Text, von dem der Inhalt im Editor ausgeht, solange ein zusammengeführter Stand noch nicht neu geladen ist */
+  /** Text the content in the editor is based on, while a merged state has not been reloaded yet */
   const baseHtml = useRef<string | null>(null)
   useEffect(() => {
     baseHtml.current = null
@@ -307,14 +307,14 @@ export function BoardEditor({
     baseVersion: base.current,
     amend: true
   })
-  /** Gespeichert: wurde mit einer gleichzeitigen Änderung zusammengeführt, den gemeinsamen Stand ins Board holen */
+  /** Saved: was merged with a concurrent change, bring the shared state into the board */
   const afterMerge = (v: DesignView, sent: string) => {
     if (!v.merge?.rebased.includes(board.id)) {
       baseHtml.current = null
       return
     }
-    // Inzwischen weitergearbeitet (auch: Text wird gerade getippt): nicht neu laden (das verlöre die Eingabe), beim
-    // nächsten Speichern vom Gesendeten aus
+    // Work continued in the meantime (also: text is being typed): don't reload (that would lose the input), on the
+    // next save start from what was sent
     if (stateRef.current === 'dirty' || editingText.current) baseHtml.current = sent
     else reload()
   }
@@ -322,7 +322,7 @@ export function BoardEditor({
   const startRef = useRef(startAt ?? null)
   const send = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ __ls: 1, ...m }, '*')
 
-  // Laufendes Speichern: das Sichern beim Abbau hängt sich dahinter, damit es auf dem neuen Stand aufsetzt
+  // Save in progress: the save on teardown queues behind it so it builds on the new state
   const inflight = useRef<Promise<unknown> | null>(null)
   const save = (html: string) => {
     const p = saveInner(html)
@@ -339,11 +339,11 @@ export function BoardEditor({
       afterMerge(v, html)
       setState((s) => (s === 'saving' ? 'saved' : s))
       onSaved(v)
-      if (nonce.current === null) afterSave.current?.() // nur, wenn keine neuere Abfrage mehr unterwegs ist
+      if (nonce.current === null) afterSave.current?.() // only if no newer request is still in flight
     } catch (e) {
       const msg = friendlyError(e)
-      // Absicherung: changeDesign führt veraltete Stände inzwischen zusammen; „inzwischen geändert“ kommt nur noch von
-      // einem älteren Hauptprozess oder einem unerwarteten Fehler beim Zusammenführen
+      // Safeguard: changeDesign now merges outdated states; "changed in the meantime" only comes from
+      // an older main process or an unexpected error while merging
       if (/inzwischen geändert|changed in the meantime/.test(msg)) setState('conflict')
       else {
         setState('dirty')
@@ -360,7 +360,7 @@ export function BoardEditor({
     nonce.current = Math.random().toString(36).slice(2)
     send({ cmd: 'serialize', nonce: nonce.current })
   }
-  // Letzter bekannter Stand: wird der Editor ohne leave() abgebaut (Ansicht gewechselt, Fenster zu), geht er so noch raus
+  // Last known state: if the editor is torn down without leave() (view switched, window closed), it still goes out this way
   const lastHtml = useRef<string | null>(null)
   const saveNow = useRef<() => void>(() => undefined)
   saveNow.current = () => {
@@ -373,7 +373,7 @@ export function BoardEditor({
       .catch(() => undefined)
       .then(run)
       .then((v) => {
-        // Bleibt die Seite doch stehen (beforeunload abgebrochen), gilt die Version als eigene – kein Schein-Konflikt
+        // If the page stays after all (beforeunload cancelled), the version counts as our own – no false conflict
         own.current.add(v.version)
         base.current = v.version
         stateRef.current = 'saved'
@@ -388,9 +388,9 @@ export function BoardEditor({
       saveNow.current()
     }
   }, [])
-  // Verlassen: ausstehende Änderungen erst holen und speichern, dann weiter (höchstens 3 s warten)
+  // Leaving: first fetch and save pending changes, then continue (wait at most 3 s)
   const afterSave = useRef<(() => void) | null>(null)
-  // Läuft schon ein Verlassen (z. B. mehrere Klicks neben das Board), gilt nur das zuletzt gewünschte Ziel
+  // If a leave is already running (e.g. several clicks next to the board), only the most recently requested target counts
   const leaving = useRef<(() => void) | null>(null)
   const leave = (then: () => void) => {
     if (leaving.current) {
@@ -435,7 +435,7 @@ export function BoardEditor({
           break
         case 'editing':
           editingText.current = d.on
-          // Tippen beendet ohne Änderung: eine inzwischen eingetroffene fremde Version jetzt laden
+          // Typing ended without a change: load a foreign version that arrived in the meantime now
           if (!d.on && !readOnly && stateRef.current === 'saved' && versionRef.current !== base.current && !own.current.has(versionRef.current)) reload()
           break
         case 'select':
@@ -455,7 +455,7 @@ export function BoardEditor({
           lastHtml.current = d.html
           setState('dirty')
           if (timer.current) clearTimeout(timer.current)
-          // 1 s nach der letzten Änderung, aber höchstens alle 2 s (auch bei Dauerfeuer aus dem Board)
+          // 1 s after the last change, but at most every 2 s (even with continuous fire from the board)
           const wait = Math.max(1000, lastSave.current + 2000 - Date.now())
           timer.current = setTimeout(flush, Math.min(wait, 2000))
           break
@@ -483,7 +483,7 @@ export function BoardEditor({
           toast.error(String(d.message))
           break
         case 'ready':
-          // Frisch geladen (die Ebenen-Liste kam direkt davor): gemerkte Auswahl wiederherstellen, soweit es sie noch gibt
+          // Freshly loaded (the layer list came right before): restore the remembered selection, as far as it still exists
           if (restoreSel.current) {
             const ids = resolveSelection(treeRef.current, restoreSel.current)
             restoreSel.current = null
@@ -516,7 +516,7 @@ export function BoardEditor({
     return () => window.removeEventListener('message', onMsg)
   })
 
-  /** Stelle im iframe (Fensterkoordinaten des Boards) → Bildschirm */
+  /** Position in the iframe (window coordinates of the board) → screen */
   const toScreen = (cx: number, cy: number) => {
     const r = frame.current?.getBoundingClientRect()
     const k = r && board.width ? r.width / board.width : 1
@@ -530,7 +530,7 @@ export function BoardEditor({
   const sendPins = () => send({ cmd: 'pins', pins })
   useEffect(sendPins, [pinKey])
 
-  // „Im Chat besprechen“: erst den Quelltext des Elements holen, dann übergeben
+  // "Discuss in chat": first get the element's source, then hand it over
   const askFor = useRef<{ id: string; label: string } | null>(null)
   const onAskChatRef = useRef(onAskChat)
   onAskChatRef.current = onAskChat
@@ -574,7 +574,7 @@ export function BoardEditor({
     else if (k === 'c' && !readOnly) pickTool('comment')
   }
 
-  // Board auf die verfügbare Breite einpassen
+  // Fit the board to the available width
   const stage = useRef<HTMLDivElement>(null)
   const [stageW, setStageW] = useState(0)
   useEffect(() => {
@@ -594,7 +594,7 @@ export function BoardEditor({
   const onRootKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input,textarea,select,[role=listbox],[contenteditable=true]')) return
     if (e.key === 'Escape') {
-      e.preventDefault() // zurück zur Leinwand statt die Seite zu schließen (offene Kommentar-Felder zuerst)
+      e.preventDefault() // back to the canvas instead of closing the page (open comment fields first)
       e.stopPropagation()
       onKey('Escape')
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -643,7 +643,7 @@ export function BoardEditor({
       </Button>
     </div>
   )
-  /** Abgeschottet: eigenes Schema, ohne allow-same-origin; der Editor spricht nur per postMessage */
+  /** Sandboxed: own scheme, without allow-same-origin; the editor talks only via postMessage */
   const iframe = (w: number, h: number, k: number) => (
     <iframe ref={frame} key={src} title={board.name} src={src} sandbox="allow-scripts" className="origin-top-left border-0 bg-white" style={{ width: w, height: h, transform: k === 1 ? undefined : `scale(${k})` }} />
   )
@@ -711,7 +711,7 @@ export function BoardEditor({
     </>
   )
 
-  // Bearbeitungsebene auf der Leinwand: dieselben Teile, verteilt auf Leiste, Board, Ebenen und Seitenleiste
+  // Editing layer on the canvas: the same parts, distributed over toolbar, board, layers and sidebar
   if (slots)
     return (
       <>
@@ -894,7 +894,7 @@ function Layers({
   )
 }
 
-// ---------- Eigenschaften ----------
+// ---------- Properties ----------
 
 const SWATCHES = ['#1f1e1d', '#55534e', '#8b8983', '#d4d2cc', '#ffffff', '#c96a4a', '#d8a24a', '#4f9d69', '#3f7fd8', '#7e5ad8', '#d65a7a', '#f4f3ef']
 
@@ -909,9 +909,9 @@ function Properties({
   onAction
 }: {
   info: Info | null
-  /** Andere Boards des Designs: Ziel für Links (beim Abspielen springt der Prototyp dorthin) */
+  /** Other boards of the design: target for links (when playing, the prototype jumps there) */
   boards: { id: string; name: string }[]
-  /** Board ist „Prototyp“: nur dann springen Links beim Abspielen */
+  /** Board is "Prototype": only then do links jump when playing */
   prototype: boolean
   onStyle: (s: Record<string, string>) => void
   onText: (v: string) => void
@@ -952,7 +952,7 @@ function Properties({
                     defaultValue={info.text}
                     rows={3}
                     onChange={(e) => {
-                      // kurz nach dem Tippen übernehmen, nicht erst beim Verlassen des Felds – sonst geht beim Wegklicken etwas verloren
+                      // apply shortly after typing, not only when leaving the field – otherwise something gets lost when clicking away
                       const v = e.currentTarget.value
                       if (textTimer.current) clearTimeout(textTimer.current)
                       textTimer.current = setTimeout(() => applyText(v), 400)
@@ -1114,7 +1114,7 @@ const ALIGN_ITEMS = [
   { value: 'center', label: 'Centered' },
   { value: 'flex-end', label: 'Bottom/right' }
 ]
-/** Link auf ein Board dieses Designs → Board-ID; dieselben Formen wie beim Abspielen (kasse.html, ./kasse.html, boards/kasse.html, #board-kasse) */
+/** Link to a board of this design → board ID; the same forms as when playing (kasse.html, ./kasse.html, boards/kasse.html, #board-kasse) */
 function boardOfHref(href: string, boards: { id: string }[]): string | null {
   const h = href.trim()
   const m = /^#board-([a-z0-9][a-z0-9-]*)$/.exec(h) ?? /^(?:\.{0,2}\/)*(?:boards\/)?([a-z0-9][a-z0-9-]*)\.html(?:[#?].*)?$/.exec(h)
@@ -1178,7 +1178,7 @@ function VarsPanel({ vars, onSet }: { vars: { name: string; value: string }[] | 
   )
 }
 
-/** Im Elternelement ausrichten; bei Mehrfachauswahl für alle (ein Rückgängig-Schritt) */
+/** Align within the parent element; with multi-selection for all (one undo step) */
 function AlignRow({ count, onAlign, onDelete }: { count: number; onAlign: (how: 'left' | 'center' | 'right' | 'stretch') => void; onDelete?: () => void }) {
   const opts = [
     { how: 'left', label: t('Align left'), icon: <AlignHorizontalJustifyStart size={14} /> },
@@ -1238,7 +1238,7 @@ function TextProp({ label, value, onCommit, hint }: { label: string; value: stri
   )
 }
 
-/** Zahlenfeld ohne natives number-Input: Pfeiltasten zählen (mit Umschalt in Zehnern). */
+/** Number field without a native number input: arrow keys count (with shift in steps of ten). */
 function NumProp({ label, unit, value, onCommit, max }: { label: string; unit: string; value: string; onCommit: (v: string) => void; max?: number }) {
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
@@ -1299,7 +1299,7 @@ function Segmented({ label, value, onChange, options }: { label: string; value: 
   )
 }
 
-/** Farbe ohne natives color-Input: Feld mit Hex-Wert, Vorschau und Palette. */
+/** Color without a native color input: field with hex value, preview and palette. */
 function ColorProp({ label, value, onCommit, allowEmpty }: { label: string; value: string; onCommit: (v: string) => void; allowEmpty?: boolean }) {
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])

@@ -1,7 +1,7 @@
-// EIN Popover in der Composer-Fußzeile: Harness (mit Logo und Status) + Modell + Aufwand, z. B. „Codex · gpt-5 · Mittel“.
-// Projekt-Chat: Harness, Modell und Aufwand des Koordinators – jede installierte und angemeldete Harness ist wählbar.
-// Thread: Harness-Wechsel (nur diesmal / als Regel, Login-Karte bei fehlender Anmeldung), Modell, Aufwand.
-// Gesperrt ist nur, was wirklich nicht geht (nicht installiert, nicht angemeldet); Einschränkungen stehen als Hinweis da.
+// ONE popover in the composer footer: harness (with logo and status) + model + effort, e.g. "Codex · gpt-5 · Medium".
+// Project chat: harness, model and effort of the coordinator – any installed and signed-in harness can be chosen.
+// Thread: harness switch (just this once / as a rule, login card when not signed in), model, effort.
+// Only what really doesn't work is locked (not installed, not signed in); restrictions are shown as a hint.
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { EFFORT_LABELS, HARNESS_EFFORTS, type HarnessQuota } from '@shared/api/phase2'
@@ -21,26 +21,26 @@ export interface HarnessPickerProps {
   effort: string | null
   list: HarnessInfo[] | undefined
   quotas: HarnessQuota[] | undefined
-  /** 'direct' (Koordinator): Wahl gilt sofort, ohne „nur diesmal / als Regel“. Standard: wie im Thread. */
+  /** 'direct' (coordinator): the choice applies at once, without "just this once / as a rule". Default: as in the thread. */
   harnessMode?: 'thread' | 'direct'
-  /** Thread: Harness wechseln. mode null = zurück zur aktuellen bzw. direkte Wahl. */
+  /** Thread: switch harness. mode null = back to the current one or direct choice. */
   onHarness?: (h: HarnessId, mode: 'once' | 'rule' | null) => void
-  /** Aktuelle Harness des Threads (für „zurück“ und Wechselhinweis). */
+  /** Current harness of the thread (for "back" and the switch hint). */
   currentHarness?: HarnessId
   onModel: (m: string | null) => void
-  /** undefined = Aufwand nicht einstellbar (Grund in effortReason). */
+  /** undefined = effort cannot be set (reason in effortReason). */
   onEffort?: (e: string | null) => void
   effortReason?: string
-  /** Kurzer Hinweis oben im Popover. */
+  /** Short hint at the top of the popover. */
   note?: string
-  /** Eingabe für eigenes Modell anbieten. */
+  /** Offer an input for a custom model. */
   allowCustomModel?: boolean
   disabled?: boolean
-  /** Entfernter Arbeitsort: Harnesses, die dort nicht nutzbar sind, mit Grund (z. B. „am Ziel nicht angemeldet“). */
+  /** Remote workplace: harnesses that cannot be used there, with reason (e.g. "not signed in on the target"). */
   unavailable?: Partial<Record<HarnessId, string>>
-  /** Projekt: Harnesses, die die Organisation dort nicht erlaubt, werden gesperrt mit Hinweis angezeigt. */
+  /** Project: harnesses the organization does not allow there are shown locked with a hint. */
   projectId?: string
-  /** Entfernter Arbeitsort: Harnesses mit Warnung (z. B. Login vermutlich abgelaufen) – wählbar („Trotzdem versuchen“), nie automatisch. */
+  /** Remote workplace: harnesses with a warning (e.g. login probably expired) – selectable ("Try anyway"), never automatic. */
   warnings?: Partial<Record<HarnessId, string>>
 }
 
@@ -94,7 +94,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
   const models = [...new Set([...(info?.models ?? []), ...(p.model ? [p.model] : [])])]
   const efforts = HARNESS_EFFORTS[p.harness] ?? []
   const ids = (p.list?.map((h) => h.id) ?? [...HARNESS_IDS]) as HarnessId[]
-  // Richtlinie der Organisation („Erlaubte Harnesses“) sperrt zusätzlich zu den Gründen des Arbeitsorts
+  // The organization's policy ("Allowed harnesses") locks in addition to the workplace's reasons
   const policy = useApi('share.blockedHarnesses', p.projectId ? [p.projectId] : null, (e) => e.type === 'share.updated' || e.type === 'sync.updated')
   const unavailable: Partial<Record<HarnessId, string>> = { ...p.unavailable, ...(policy.data ?? {}) }
 
@@ -149,7 +149,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         const selected = id === p.harness
         const pick = harnessPickability(id, hi, { limited: st === 'limited' })
         const away = unavailable[id] ?? (p.warnings?.[id] ? t('{warning} · try anyway', { warning: p.warnings[id] }) : undefined) ?? (pick.pickable && st !== 'limited' ? (pick.warning ?? undefined) : undefined)
-        // Nicht angemeldet bleibt anklickbar: es öffnet die Login-Karte mit dem Befehl
+        // Not signed in stays clickable: it opens the login card with the command
         const reason = unavailable[id] ? unavailable[id] : st === 'not_installed' ? `${pick.reason ?? t('Not installed')}. ${pick.hint ?? ''}`.trim() : undefined
         const disabled = !!reason && !(id === p.currentHarness)
         return (
@@ -220,7 +220,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
       <div className="mx-1.5 my-1 h-px bg-line" />
       <div className="px-2.5 pt-1 pb-1 text-xs text-muted">{t('Effort')}</div>
       {p.onEffort && efforts.length ? (
-        // Bis vier Stufen in einer Reihe, sonst umbrechend zu je drei (die letzte Reihe füllt die Breite) – nie Umbruch im Wort
+        // Up to four levels in one row, otherwise wrapping to three each (the last row fills the width) – never a break inside a word
         <div className={cx('mx-1.5 mb-1 flex gap-0.5 rounded-lg bg-hover p-0.5', efforts.length + 1 > 4 && 'flex-wrap')}>
           {[null, ...efforts].map((e) => (
             <button

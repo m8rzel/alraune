@@ -1,7 +1,7 @@
-// Hinweis nach Neustart: welche Threads liefen, als Leitstand beendet wurde (oder abstürzte), und stehen jetzt auf „Gestoppt“.
-// Ablauf: beim Beenden merkt rememberRunningAtQuit() die laufenden Threads (vor stopAllThreads). Beim Start sammelt
-// collectInterruptedAtStartup() diese plus die von recoverCrashedThreads() angehaltenen in einen Hinweis, der bleibt,
-// bis der Nutzer ihn ansieht (dismiss) oder fortsetzt. Fortgesetzte/geänderte Threads fallen von selbst heraus.
+// Notice after restart: which threads were running when Leitstand was quit (or crashed) and are now "Gestoppt".
+// Flow: on quit, rememberRunningAtQuit() remembers the running threads (before stopAllThreads). On startup,
+// collectInterruptedAtStartup() gathers these plus the ones paused by recoverCrashedThreads() into a notice that stays
+// until the user looks at it (dismiss) or resumes. Resumed/changed threads drop out by themselves.
 import type { InterruptedNotice } from '@shared/api/interrupted'
 import { getRepo } from '../context'
 import { nowIso } from '../db/db'
@@ -16,7 +16,7 @@ interface StoredNotice {
   ids: string[]
 }
 
-/** Beim Beenden (vor dem Anhalten): laufende bzw. auf eine Karte wartende Threads merken. */
+/** On quit (before pausing): remember threads that are running or waiting on a card. */
 export function rememberRunningAtQuit(): void {
   try {
     const repo = getRepo()
@@ -31,8 +31,8 @@ export function rememberRunningAtQuit(): void {
 }
 
 /**
- * Beim Start: Absturz-Reste anhalten (recoverCrashedThreads) und zusammen mit den beim Beenden gemerkten Threads
- * als Hinweis speichern. Liefert die Zahl der vom Absturz angehaltenen Threads (wie recoverCrashedThreads).
+ * On startup: pause crash leftovers (recoverCrashedThreads) and store them together with the threads remembered on quit
+ * as a notice. Returns the number of threads paused due to the crash (like recoverCrashedThreads).
  */
 export function collectInterruptedAtStartup(): number {
   const repo = getRepo()
@@ -48,7 +48,7 @@ export function collectInterruptedAtStartup(): number {
   return n
 }
 
-/** Aktueller Hinweis: nur Threads, die noch „Gestoppt“ sind und nicht für einen Gerätewechsel angehalten wurden. */
+/** Current notice: only threads that are still "Gestoppt" and weren't paused for a device switch. */
 export function interruptedNotice(): InterruptedNotice | null {
   const repo = getRepo()
   const stored = repo.getSetting<StoredNotice | null>(NOTICE_KEY, null)
@@ -75,7 +75,7 @@ export function dismissInterrupted(threadIds?: string[]): void {
   repo.setSetting(NOTICE_KEY, left.length ? { at: stored.at, ids: left } : null)
 }
 
-/** Fortsetzen (alle aus dem Hinweis oder die genannten); erfolgreich fortgesetzte verlassen den Hinweis. */
+/** Resume (all from the notice or the given ones); successfully resumed ones leave the notice. */
 export async function resumeInterrupted(threadIds?: string[]): Promise<{ resumed: number; failed: { threadId: string; message: string }[] }> {
   const notice = interruptedNotice()
   if (!notice) return { resumed: 0, failed: [] }

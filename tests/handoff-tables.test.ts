@@ -1,5 +1,5 @@
-// Gerätewechsel: jede Tabelle ist bewusst entschieden (mitnehmen oder begründet ausschließen),
-// und alle projektbezogenen Funktionstabellen überstehen Packen → Einspielen mit umgeschriebenen Pfaden.
+// Device switch: every table is a deliberate decision (take along or exclude with a reason),
+// and all project-related feature tables survive pack → import with rewritten paths.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -8,13 +8,13 @@ import { computeMissing, exportBundle, importBundle, planImport } from '../src/m
 import { HANDOFF_EXCLUDED_TABLES, TABLE_ORDER, type Row } from '../src/main/handoff/types'
 import { makeDevice, setupSource, tempRoot } from './handoff-fixture'
 
-describe('Tabellen-Abdeckung', () => {
-  it('jede Tabelle einer frisch migrierten DB wird exportiert oder ist begründet ausgeschlossen', () => {
+describe('Table coverage', () => {
+  it('every table of a freshly migrated DB is exported or excluded with a reason', () => {
     const db = openDatabase(join(tempRoot(), 'frisch.db'))
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((r) => r.name)
     const exported = new Set<string>(TABLE_ORDER)
     const undecided = tables.filter((t) => !exported.has(t) && !(t in HANDOFF_EXCLUDED_TABLES))
-    // Neue Tabelle? In handoff/types.ts TABLE_ORDER (+ readTables/PROJECT_SCOPED) oder HANDOFF_EXCLUDED_TABLES mit Grund eintragen.
+    // New table? Add it in handoff/types.ts TABLE_ORDER (+ readTables/PROJECT_SCOPED) or HANDOFF_EXCLUDED_TABLES with a reason.
     expect(undecided).toEqual([])
     for (const t of TABLE_ORDER) expect(tables).toContain(t)
     for (const [t, why] of Object.entries(HANDOFF_EXCLUDED_TABLES)) {
@@ -25,8 +25,8 @@ describe('Tabellen-Abdeckung', () => {
   })
 })
 
-describe('Funktionstabellen im Roundtrip', () => {
-  it('packt alle neuen Tabellen, spielt sie in eine frische DB ein und schreibt Pfade um', async () => {
+describe('Feature tables in the round trip', () => {
+  it('packs all new tables, imports them into a fresh DB and rewrites paths', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
@@ -37,7 +37,7 @@ describe('Funktionstabellen im Roundtrip', () => {
     const ts = '2026-12-16T08:00:00.000Z'
     const art = db.prepare('SELECT id FROM artifacts WHERE project_id = ?').get(pid) as { id: string }
 
-    // Versionsdatei im Artefaktordner des Projekts + eine alte außerhalb (direkt unter <dataDir>/artifacts) + eine absolute im Home
+    // Version file in the project's artifact folder + an old one outside (directly under <dataDir>/artifacts) + an absolute one in home
     mkdirSync(join(A.dataDir, 'artifacts', pid, art.id, 'v2'), { recursive: true })
     writeFileSync(join(A.dataDir, 'artifacts', pid, art.id, 'v2', 'bericht.html'), '<h1>v2</h1>')
     writeFileSync(join(A.dataDir, 'artifacts', 'alt-bericht.html'), '<h1>alt</h1>')
@@ -65,13 +65,13 @@ describe('Funktionstabellen im Roundtrip', () => {
     )
     A.repo.setSetting(`threads.fallback.${tid}`, ['codex', 'gemini'])
     A.repo.setSetting(`threads.nextModel.${tid}`, { harness: 'codex', model: 'gpt-5', effort: null })
-    A.repo.setSetting('ui.theme', 'dunkel') // global → bleibt auf A
-    // Bibliothek: Pin und Ordner der Artefakte/Docs dieses Projekts ziehen mit, fremde nicht
+    A.repo.setSetting('ui.theme', 'dunkel') // global → stays on A
+    // Library: pin and folders of this project's artifacts/docs move along, foreign ones don't
     A.repo.setSetting(`library.pin.${art.id}`, { type: 'document', at: ts })
     A.repo.setSetting(`library.folder.${art.id}`, 'Kunden')
     A.repo.setSetting('library.folder.doc:hd1', 'Kunden')
     A.repo.setSetting('library.pin.art_fremd', { type: 'other', at: ts })
-    // gerätebezogen / kontoweit → bleibt auf A
+    // device-related / account-wide → stays on A
     ins('INSERT INTO location_checks (project_id, location, result_json, checked_at) VALUES (?, ?, ?, ?)', pid, 'docker', '{}', ts)
     ins("INSERT INTO hub_connectors (id, name, transport, created_at, updated_at) VALUES ('c1', 'Jira', 'http', ?, ?)", ts, ts)
     ins("INSERT INTO hub_connector_secrets (connector_id, kind, key, value_enc) VALUES ('c1', 'header', 'Authorization', 'geheim')")
@@ -83,13 +83,13 @@ describe('Funktionstabellen im Roundtrip', () => {
     expect(JSON.stringify(bundle.data)).not.toContain('geheim')
     const artRoots = bundle.data.roots.filter((r) => r.kind === 'artifact-file')
     expect(artRoots.map((r) => r.sourcePath).sort()).toEqual([join(A.dataDir, 'artifacts'), join(A.home, 'Exporte', 'v3')].sort())
-    // v2 liegt im Artefaktordner des Projekts (schon übertragen); v3 als ganzer Versionsordner, alt nur als Datei
+    // v2 lives in the project's artifact folder (already transferred); v3 as a whole version folder, old only as a file
     const byRoot = (p: string) => artRoots.find((r) => r.sourcePath === p)!.key
     expect(bundle.manifest.map((e) => e.path).filter((p) => p.startsWith('art-')).sort()).toEqual(
       [byRoot(join(A.dataDir, 'artifacts')), `${byRoot(join(A.dataDir, 'artifacts'))}/alt-bericht.html`, byRoot(join(A.home, 'Exporte', 'v3')), `${byRoot(join(A.home, 'Exporte', 'v3'))}/bericht.html`, `${byRoot(join(A.home, 'Exporte', 'v3'))}/bild.png`].sort()
     )
 
-    // Ziel: frische DB, anderer Projektpfad
+    // Target: fresh DB, different project path
     const target = { home: B.home, dataDir: B.dataDir, projectPath: join(B.home, 'woanders', 'demo') }
     const plan = planImport(bundle.data, target, B.repo)
     const blobDir = join(B.dataDir, 'handoff', 'blobs')
@@ -115,7 +115,7 @@ describe('Funktionstabellen im Roundtrip', () => {
       expect((rows(bdb, `SELECT * FROM ${t} WHERE ${where}`, arg)), t).toEqual(rows(db, `SELECT * FROM ${t} WHERE ${where}`, arg))
       expect(rows(bdb, `SELECT * FROM ${t} WHERE ${where}`, arg).length, t).toBeGreaterThan(0)
     }
-    // Pfade umgeschrieben
+    // Paths rewritten
     const perm = JSON.parse((bdb.prepare('SELECT data FROM project_permissions WHERE project_id = ?').get(pid) as Row).data as string)
     expect(perm).toEqual({ allowDirs: [join(target.projectPath, 'src')], mode: 'ask' })
     const versions = rows(bdb, 'SELECT id, path FROM hub_artifact_versions ORDER BY version')
@@ -124,16 +124,16 @@ describe('Funktionstabellen im Roundtrip', () => {
       { id: 'arv2', path: join(pid, art.id, 'v2', 'bericht.html') },
       { id: 'arv3', path: join(B.home, 'Exporte', 'v3', 'bericht.html') }
     ])
-    // Versionsdateien liegen dort, wohin die Pfade zeigen
+    // Version files are where the paths point
     expect(readFileSync(join(B.dataDir, 'artifacts', 'alt-bericht.html'), 'utf8')).toBe('<h1>alt</h1>')
     expect(readFileSync(join(B.dataDir, 'artifacts', pid, art.id, 'v2', 'bericht.html'), 'utf8')).toBe('<h1>v2</h1>')
     expect(readFileSync(join(B.home, 'Exporte', 'v3', 'bericht.html'), 'utf8')).toBe('<h1>v3</h1>')
     expect(existsSync(join(B.home, 'Exporte', 'v3', 'bild.png'))).toBe(true)
     expect(existsSync(join(B.home, 'Exporte', 'fremd.txt'))).toBe(false)
-    // Zeitplan: Inhalt gleich, nächster Termin wird am Ziel ab jetzt gerechnet
+    // Schedule: content the same, next run is computed from now on the target
     const sch = bdb.prepare("SELECT * FROM hub_schedules WHERE id = 'sch1'").get() as Row
     expect(sch).toMatchObject({ project_id: pid, title: 'Morgenbericht', prompt: 'Stand?', last_run_at: '2026-11-30T06:00:00.000Z', next_run_at: null })
-    // Thread-Einstellungen mit, globale nicht
+    // Thread settings come along, global ones don't
     expect(B.repo.getSetting(`threads.fallback.${tid}`, null)).toEqual(['codex', 'gemini'])
     expect(B.repo.getSetting(`threads.nextModel.${tid}`, null)).toEqual({ harness: 'codex', model: 'gpt-5', effort: null })
     expect(B.repo.getSetting('ui.theme', null)).toBeNull()
@@ -141,12 +141,12 @@ describe('Funktionstabellen im Roundtrip', () => {
     expect(B.repo.getSetting(`library.folder.${art.id}`, null)).toBe('Kunden')
     expect(B.repo.getSetting('library.folder.doc:hd1', null)).toBe('Kunden')
     expect(B.repo.getSetting('library.pin.art_fremd', null)).toBeNull()
-    // Ausgeschlossen
+    // Excluded
     for (const t of ['location_checks', 'hub_connector_secrets']) expect(rows(bdb, `SELECT * FROM ${t}`), t).toEqual([])
-    // Connector-Definition kommt seit v3 als Bibliothek mit (ausgeschaltet, eigene ID, ohne Geheimnisse)
+    // Connector definition comes along as library since v3 (switched off, own ID, without secrets)
     expect(rows(bdb, 'SELECT name, enabled FROM hub_connectors')).toEqual([{ name: 'Jira', enabled: 0 }])
 
-    // Zweiter Wechsel mit gelöschten Zeilen: veraltete Zeilen am Ziel verschwinden, Composite-Schlüssel inklusive
+    // Second switch with deleted rows: stale rows on the target disappear, composite keys included
     db.prepare("DELETE FROM browser_origin_grants WHERE site = 'https://example.org'").run()
     db.prepare("DELETE FROM hub_doc_comments WHERE id = 'hdc1'").run()
     A.repo.setSetting(`threads.nextModel.${tid}`, null)
@@ -163,12 +163,12 @@ describe('Funktionstabellen im Roundtrip', () => {
     expect(rows(bdb, 'SELECT * FROM hub_doc_comments')).toEqual([])
     expect(B.repo.getSetting(`threads.nextModel.${tid}`, 'weg')).toBe('weg')
     expect(B.repo.getSetting(`threads.fallback.${tid}`, null)).toEqual(['codex', 'gemini'])
-    // Gelöster Pin verschwindet am Ziel, Ordner bleibt
+    // Removed pin disappears on the target, folder stays
     expect(B.repo.getSetting(`library.pin.${art.id}`, 'weg')).toBe('weg')
     expect(B.repo.getSetting(`library.folder.${art.id}`, null)).toBe('Kunden')
   })
 
-  it('älteres Quellgerät ohne neue Tabellen löscht am Ziel nichts', async () => {
+  it('older source device without new tables deletes nothing on the target', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')

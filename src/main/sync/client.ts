@@ -1,4 +1,4 @@
-// HTTP-Zugriff auf den Sync-Server (Vertrag: packages/protocol/src/wire.ts). Fehler kommen als Klartext für Menschen.
+// HTTP access to the sync server (contract: packages/protocol/src/wire.ts). Errors come as plain text for humans.
 import { PRODUCT_NAME } from '@shared/brand'
 import {
   CLIENT_PROTOCOL_HEADER,
@@ -16,31 +16,31 @@ import {
 import { skewFromDateHeader, type Clock } from './clock'
 import { localeTag, t } from '@shared/i18n'
 
-/** App-Version für den Server (x.y.z); der Hauptprozess setzt sie beim Start (app.getVersion()) */
+/** App version for the server (x.y.z); the main process sets it at startup (app.getVersion()) */
 let appVersion: string | null = null
 export function setSyncAppVersion(v: string | null): void {
   appVersion = v
 }
 
-/** Köpfe, mit denen jede Anfrage Protokoll- und App-Version nennt (wire.ts, CLIENT_PROTOCOL_HEADER) */
+/** Headers with which every request states protocol and app version (wire.ts, CLIENT_PROTOCOL_HEADER) */
 function versionHeaders(): Record<string, string> {
   const h: Record<string, string> = { [CLIENT_PROTOCOL_HEADER]: String(PROTOCOL_VERSION) }
   if (appVersion) h[CLIENT_VERSION_HEADER] = appVersion
   return h
 }
 
-/** „Bitte <Produkt> aktualisieren – …“ in der App-Sprache; minApp: Mindest-Version, die der Server verlangt */
+/** "Please update <product> – …" in the app language; minApp: minimum version the server requires */
 function appOutdated(minApp?: string): string {
   const detail = minApp ? t(APP_MIN_VERSION_DETAIL, { version: minApp }) : t(APP_UNSUPPORTED_DETAIL)
   return t(APP_OUTDATED_TEMPLATE, { product: PRODUCT_NAME, detail })
 }
 
-/** Meldung zu einem nicht passenden Server (checkCompatibility) in der App-Sprache */
+/** Message about an incompatible server (checkCompatibility) in the app language */
 export function compatibilityMessage(c: Exclude<Compatibility, { ok: true }>): string {
   return c.reason === 'server_outdated' ? t(SERVER_OUTDATED_MESSAGE) : appOutdated(c.minApp)
 }
 
-/** Mindest-Version aus der 426-Meldung des Servers (neue Server: Englisch, ältere: Deutsch) */
+/** Minimum version from the server's 426 message (new servers: English, older ones: German) */
 export function minVersionFrom(text: string | undefined): string | undefined {
   return /(?:mindestens Version|at least version) ([0-9][0-9A-Za-z.+-]*)/.exec(text ?? '')?.[1]
 }
@@ -101,18 +101,18 @@ function matchTemplate(text: string): { source: string; vars: Record<string, str
 }
 
 /**
- * Meldung des Servers für Menschen: neuere Server schreiben Englisch, die App übersetzt bekannte Meldungen
- * (Katalog de/server.ts, auch solche mit Werten über SERVER_TEMPLATES); ältere Server schreiben Deutsch, das bleibt.
+ * Server message for humans: newer servers write English, the app translates known messages
+ * (catalog de/server.ts, including those with values via SERVER_TEMPLATES); older servers write German, which stays.
  */
 export function serverMessage(text: string): string {
   const m = matchTemplate(text)
   if (!m) return t(text)
-  // Stufennamen kommen aus der Konfiguration des Servers und bleiben; nur der eingebaute Name wurde übersetzt
+  // Tier names come from the server's configuration and stay; only the built-in name was translated
   if (m.vars.plan === 'Self-hosted') m.vars.plan = t('Self-hosted')
   return t(m.source, m.vars)
 }
 
-/** Konto zum Löschen vorgemerkt: Meldung in der App-Sprache, wenn der Server den Zeitpunkt mitschickt (neuere Server) */
+/** Account scheduled for deletion: message in the app language if the server sends the date (newer servers) */
 function deletionPendingMessage(e: ErrorWire): string | null {
   const at = e.deleteAt ? new Date(e.deleteAt) : null
   if (!at || Number.isNaN(at.getTime())) return null
@@ -124,7 +124,7 @@ function deletionPendingMessage(e: ErrorWire): string | null {
   })
 }
 
-/** 426 = der Server nimmt diese App-Version nicht mehr an: eigene, klare Meldung mit Produktnamen */
+/** 426 = the server no longer accepts this app version: own, clear message with product name */
 function httpError(status: number, e: ErrorWire): SyncHttpError {
   if (status === 426 || e.code === 'upgrade') return new SyncHttpError(appOutdated(minVersionFrom(e.error)), status, 'upgrade')
   if (e.code === 'deletion_pending') {
@@ -134,12 +134,12 @@ function httpError(status: number, e: ErrorWire): SyncHttpError {
   return new SyncHttpError(e.error ? serverMessage(e.error) : serverErrorText(status), status, e.code)
 }
 
-/** Meldung, wenn keine Verbindung zustande kommt – sagt, was zu prüfen ist */
+/** Message when no connection can be established – says what to check */
 export function serverUnreachable(): string {
   return t('Server not reachable – check your internet connection and the address')
 }
 
-/** Fehler ohne eigene Meldung des Servers (z. B. von einem Proxy davor): Klartext statt Statuscode */
+/** Error without the server's own message (e.g. from a proxy in front): plain text instead of status code */
 export function serverErrorText(status: number): string {
   if (status === 401) return t('No longer signed in – please sign in again under Settings → Storage & key')
   if (status === 403) return t('You don\'t have permission to do that')
@@ -164,14 +164,14 @@ export function normalizeServerUrl(raw: string): string {
     throw new Error(t('This is not a valid address'))
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error(t('Only http or https addresses'))
-  // Unverschlüsselt nur im eigenen Rechner (Entwicklung); Namen im Heimnetz (.local) lassen sich im fremden WLAN fälschen
+  // Unencrypted only on the own machine (development); names in the home network (.local) can be spoofed on foreign Wi-Fi
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
   if (u.protocol === 'http:' && !local) throw new Error(t('Please use https (http only for localhost)'))
   return u.origin + u.pathname.replace(/\/+$/, '')
 }
 
 export class SyncClient {
-  /** Abweichung der eigenen Uhr zum Server (ms, positiv: Gerät geht vor), aus dem Date-Kopf der letzten Antwort */
+  /** Deviation of the own clock from the server (ms, positive: device runs fast), from the Date header of the last response */
   skewMs: number | null = null
   private clock: Clock = Date.now
 
@@ -208,19 +208,19 @@ export class SyncClient {
     try {
       data = text ? JSON.parse(text) : null
     } catch {
-      /* kein JSON */
+      /* not JSON */
     }
     if (!res.ok) throw httpError(res.status, (data ?? {}) as ErrorWire)
     return data as T
   }
 
-  /** Rohbytes senden (Teile großer Dateien); signal bricht ab */
+  /** Send raw bytes (parts of large files); signal aborts */
   async putBytes(path: string, data: Uint8Array, signal?: AbortSignal): Promise<void> {
     const res = await this.raw('PUT', path, data, signal)
     await res.arrayBuffer().catch(() => undefined)
   }
 
-  /** Rohbytes holen (Teile großer Dateien) */
+  /** Fetch raw bytes (parts of large files) */
   async getBytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
     const res = await this.raw('GET', path, undefined, signal)
     return new Uint8Array(await res.arrayBuffer())
@@ -231,7 +231,7 @@ export class SyncClient {
     if (body) headers['content-type'] = 'application/octet-stream'
     if (this.token) headers.authorization = `Bearer ${this.token}`
     if (this.deviceId) headers['x-device'] = this.deviceId
-    // Teile sind bis zu einige MB groß: großzügigere Zeitgrenze als bei JSON
+    // Parts are up to a few MB in size: more generous time limit than for JSON
     const timeout = AbortSignal.timeout(Math.max(this.timeoutMs, 120_000))
     let res: Response
     try {
@@ -245,7 +245,7 @@ export class SyncClient {
       try {
         e = (await res.json()) as ErrorWire
       } catch {
-        /* kein JSON */
+        /* not JSON */
       }
       throw httpError(res.status, e)
     }
@@ -255,7 +255,7 @@ export class SyncClient {
   async info(): Promise<ServerInfo> {
     const i = await this.req<ServerInfo>('GET', '/v1/info')
     if (!i || typeof i.protocol !== 'number') throw new Error(t('No {product} server is running at this address', { product: PRODUCT_NAME }))
-    // Bereiche [protocolMin, protocol] beider Seiten müssen sich überschneiden; dazu die Mindest-App-Version des Servers
+    // Ranges [protocolMin, protocol] of both sides must overlap; plus the server's minimum app version
     const c = checkCompatibility(i, { appVersion, product: PRODUCT_NAME })
     if (!c.ok) throw new SyncHttpError(compatibilityMessage(c), 426, c.reason === 'app_outdated' ? 'upgrade' : undefined)
     return i

@@ -1,13 +1,13 @@
-// Kontingent-Parser – rein funktional (testbar). Nur Zahlen und Zeitpunkte, nie Inhalte oder Geheimnisse.
+// Quota parser – purely functional (testable). Only numbers and points in time, never contents or secrets.
 import type { HarnessUsage, QuotaWindow } from '@shared/api/phase2'
 import type { AppEventRecord, HarnessId } from '@shared/types'
 
 export interface QuotaSnapshot {
-  /** 'allowed' | 'allowed_warning' | 'rejected' … wie von der CLI gemeldet. */
+  /** 'allowed' | 'allowed_warning' | 'rejected' … as reported by the CLI. */
   status: string | null
   windows: QuotaWindow[]
   plan: string | null
-  /** Gesetzt, wenn die CLI meldet, dass das Limit erreicht ist. */
+  /** Set when the CLI reports that the limit has been reached. */
   limitedUntil: string | null
   source: string
   observedAt: string
@@ -23,7 +23,7 @@ const WINDOW_LABELS: Record<string, string> = {
 
 const isoFromSec = (v: unknown): string | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? new Date(v * 1000).toISOString() : null)
 
-/** Anteil 0..1 → Prozent; Werte über 1 gelten schon als Prozent. */
+/** Fraction 0..1 → percent; values above 1 are already treated as percent. */
 function percent(v: unknown): number | null {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return null
   const p = v <= 1 ? v * 100 : v
@@ -31,10 +31,10 @@ function percent(v: unknown): number | null {
 }
 
 /**
- * Claude Code stream-json `rate_limit_event` (live geprüft mit claude 2.1.348):
+ * Claude Code stream-json `rate_limit_event` (checked live with claude 2.1.348):
  * {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1797577200,"rateLimitType":"seven_day",
  *  "unifiedWindows":{"seven_day":{"utilization":0.09,"resetsAt":1797577200,"status":"allowed"}}, …}}
- * utilization wird als Anteil (0..1) gelesen.
+ * utilization is read as a fraction (0..1).
  */
 export function parseClaudeRateLimitEvent(o: Record<string, any>, now = new Date()): QuotaSnapshot | null {
   if (o?.type !== 'rate_limit_event') return null
@@ -69,7 +69,7 @@ export function windowLabelFromMinutes(min: unknown): string {
 }
 
 /**
- * Codex: `token_count`-Event in ~/.codex/sessions/…/rollout-*.jsonl (live gelesen mit codex 0.178.0):
+ * Codex: `token_count` event in ~/.codex/sessions/…/rollout-*.jsonl (read live with codex 0.178.0):
  * {"type":"event_msg","payload":{"type":"token_count","info":{…},"rate_limits":{"primary":{"used_percent":0.0,
  *  "window_minutes":43200,"resets_at":1800031718},"secondary":null,"plan_type":"free","rate_limit_reached_type":null}}}
  */
@@ -103,7 +103,7 @@ export function parseCodexTokenCountLine(line: string): QuotaSnapshot | null {
   }
 }
 
-/** Letzter verwertbarer token_count aus einem Log-Ausschnitt (von hinten gesucht). */
+/** Last usable token_count from a log excerpt (searched from the end). */
 export function lastCodexSnapshot(text: string): QuotaSnapshot | null {
   const lines = text.split('\n')
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -113,7 +113,7 @@ export function lastCodexSnapshot(text: string): QuotaSnapshot | null {
   return null
 }
 
-/** Verbrauch der letzten 7 Tage aus eigenen Events (thread.run: Kosten; harness.usage: Token). */
+/** Usage of the last 7 days from own events (thread.run: costs; harness.usage: tokens). */
 export function weekUsage(events: AppEventRecord[], harness: HarnessId, now = Date.now()): HarnessUsage {
   const since = now - 7 * 24 * 3600 * 1000
   let runs = 0

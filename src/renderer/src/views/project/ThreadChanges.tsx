@@ -1,5 +1,5 @@
-// Tab „Änderungen“ der Thread-Ansicht: Dateiliste und Unified-Diff je Datei (Thread-Branch inkl. uncommitteter
-// Änderungen gegenüber dem Basis-Commit), dazu Übernehmen, Verwerfen und Pull Request.
+// "Changes" tab of the thread view: file list and unified diff per file (thread branch incl. uncommitted
+// changes against the base commit), plus merge, discard and pull request.
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, Copy, GitMerge, RefreshCw, Trash2 } from 'lucide-react'
 import type { DiffFileSummary, ThreadDiff, ThreadFileDiff } from '@shared/api/review'
@@ -14,7 +14,7 @@ import { t, tn } from '@shared/i18n'
 
 const PAGE = 400
 
-// Wunsch-Tab beim Öffnen eines Threads (z. B. aus der Frage unter der Fertig-Meldung im Projekt-Chat)
+// Requested tab when opening a thread (e.g. from the question below the completion message in the project chat)
 const pendingTab = new Map<string, 'changes'>()
 export const THREAD_TAB_EVENT = 'leitstand:thread-tab'
 export function requestThreadTab(threadId: string, tab: 'changes'): void {

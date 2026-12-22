@@ -1,4 +1,4 @@
-// Ablage auf dem Gerät: SecureStore (Schlüsselbund) auf iOS/Android, localStorage im Web.
+// Storage on the device: SecureStore (keychain) on iOS/Android, localStorage on the web.
 import { Platform } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 
@@ -17,7 +17,7 @@ export async function writeJson(key: string, value: unknown): Promise<void> {
   else await SecureStore.setItemAsync(key, raw)
 }
 
-// Objekte mit Standardwerten auffüllen (neue Einstellungen in älteren Ständen); Listen unverändert.
+// Fill objects with default values (new settings in older states); lists unchanged.
 function fallbackShape<T>(fallback: T): object {
   return fallback && typeof fallback === 'object' && !Array.isArray(fallback) ? fallback : {}
 }

@@ -1,5 +1,5 @@
-// Thread-Aktionen als Sheets: Modell und Aufwand wechseln (Harness des Threads, Modelle aus harness.list) und den
-// Thread in ein anderes Projekt verschieben (gesperrte Ziele mit Grund ausgegraut).
+// Thread actions as sheets: switch model and effort (the thread's harness, models from harness.list) and move the
+// thread to another project (locked targets greyed out with a reason).
 import { useState } from 'react'
 import { Alert, View } from 'react-native'
 import type { HarnessInfo, Thread, ThreadMoveResult, ThreadMoveTarget } from '@/api/contract'
@@ -20,7 +20,7 @@ export function ModelSheet({ visible, onClose, macId, thread, transport, onDone 
   const [effort, setEffort] = useState<string>('')
   const [busy, setBusy] = useState(false)
 
-  // Beim Öffnen mit dem aktuellen Stand des Threads beginnen
+  // On opening, start with the thread's current state
   const [wasVisible, setWasVisible] = useState(false)
   if (visible !== wasVisible) {
     setWasVisible(visible)

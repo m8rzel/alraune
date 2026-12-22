@@ -1,5 +1,5 @@
-// App-Steuerung per Bedienungshilfen: Berechtigung nur prüfen, Rechte-Karte je App, Aktionen über einen gemockten Helfer,
-// Aktivitätskarten im Thread und die MCP-Werkzeuge über den echten Leitstand-MCP-Server.
+// App control via accessibility: only check the permission, rights card per app, actions through a mocked helper,
+// activity cards in the thread and the MCP tools through the real Alraune MCP server.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { mkdtempSync } from 'node:fs'
@@ -45,7 +45,7 @@ const APPS = [
   { name: 'Notizen', bundleId: 'com.apple.Notes', pid: 501, active: false, hidden: false },
   { name: 'Finder', bundleId: 'com.apple.finder', pid: 400, active: true, hidden: false }
 ]
-/** Gesperrte Apps in der Liste: Terminal, Leitstand selbst (eigene PID, Dev-Bundle-ID), ein Kindprozess von Leitstand. */
+/** Blocked apps in the list: Terminal, Alraune itself (own PID, dev bundle ID), a child process of Alraune. */
 const SELF_PID = 7000
 const BLOCKED_APPS = [
   { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 600, active: false, hidden: false },
@@ -70,7 +70,7 @@ const TREE = {
   ]
 }
 
-/** Gemockter Swift-Helfer. */
+/** Mocked Swift helper. */
 let backend: (req: AxRequest) => AxResponse = (req) => {
   switch (req.op) {
     case 'list':
@@ -121,8 +121,8 @@ beforeEach(() => {
   calls.length = 0
 })
 
-describe('App-Steuerung: Status', () => {
-  it('beschreibt, was fehlt', () => {
+describe('App control: status', () => {
+  it('describes what is missing', () => {
     expect(describeAppControl({ platform: 'linux', trusted: null })).toMatchObject({ supported: false, trusted: false, actionsBuilt: true })
     const no = describeAppControl({ platform: 'darwin', trusted: false })
     expect(no.trusted).toBe(false)
@@ -130,7 +130,7 @@ describe('App-Steuerung: Status', () => {
     expect(describeAppControl({ platform: 'darwin', trusted: true })).toEqual({ supported: true, trusted: true, missing: [], actionsBuilt: true })
   })
 
-  it('prüft nur – die Prüffunktion bekommt kein "fragen"', () => {
+  it('only checks – the check function does not get "prompt"', () => {
     let n = 0
     setTrustCheck(() => {
       n++
@@ -141,8 +141,8 @@ describe('App-Steuerung: Status', () => {
   })
 })
 
-describe('App-Steuerung ohne Berechtigung', () => {
-  it('lehnt alle Aktionen klar ab, ohne Rechte-Karte und ohne den Helfer zu starten; Statuskarte nur einmal', async () => {
+describe('App control without permission', () => {
+  it('clearly rejects all actions, without a rights card and without starting the helper; status card only once', async () => {
     setTrustCheck(() => false, 'darwin')
     const s = { projectId, threadId }
     await expect(listApps(s)).rejects.toThrow(/Berechtigung fehlt/)
@@ -158,8 +158,8 @@ describe('App-Steuerung ohne Berechtigung', () => {
   })
 })
 
-describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
-  it('listet Apps und findet sie über Name, Bundle-ID, Anfang oder PID', async () => {
+describe('App control with permission (mocked helper)', () => {
+  it('lists apps and finds them by name, bundle ID, prefix or PID', async () => {
     setTrustCheck(() => true, 'darwin')
     const apps = await listApps({ projectId, threadId })
     expect(apps.filter((a) => !a.blocked).map((a) => a.name)).toEqual(['Notizen', 'Finder'])
@@ -170,7 +170,7 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
     expect(matchApp(apps, 'Mail')).toBeNull()
   })
 
-  it('Rechte-Karte je App: ablehnen, dann für den Thread erlauben (keine zweite Karte)', async () => {
+  it('rights card per app: deny, then allow for the thread (no second card)', async () => {
     const s = { projectId, threadId }
     answers = ['o4']
     await expect(axPress(s, 'Notizen', '0/0')).rejects.toThrow(/Denied by the user/)
@@ -185,11 +185,11 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
     const n = questions.length
     expect(await axPress(s, 'Notizen', '0/0')).toMatch(/Pressed: \[0\/0\] AXButton “Neue Notiz”/)
     expect(await axType(s, 'notizen', 'Milch', { path: '0/1', submit: true })).toMatch(/Typed into Notizen .*pressed Enter/)
-    expect(questions.length).toBe(n) // für diesen Thread gemerkt
+    expect(questions.length).toBe(n) // remembered for this thread
     expect(calls.find((c) => c.op === 'type')).toMatchObject({ pid: 501, path: '0/1', text: 'Milch', submit: true })
   })
 
-  it('Fehler des Helfers kommen als klare Meldung an', async () => {
+  it('helper errors arrive as a clear message', async () => {
     const s = { projectId, threadId }
     await expect(axType(s, 'Notizen', 'geheim', { path: '0/2' })).rejects.toThrow('In Passwortfelder wird nie getippt')
     await expect(axPress(s, 'Notizen', '0/9')).rejects.toThrow(/nicht gefunden/)
@@ -197,7 +197,7 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
     await expect(axTree(s, 'Mail')).rejects.toThrow(/“Mail” is not running.*Notizen, Finder/)
   })
 
-  it('Helfer sagt "nicht vertraut" → Ablehnung wie ohne Berechtigung', async () => {
+  it('helper says "not trusted" → rejection as without permission', async () => {
     const old = backend
     backend = (req) => (req.op === 'list' ? { apps: APPS } : { error: 'not_trusted', message: 'Bedienungshilfen-Berechtigung fehlt' })
     try {
@@ -207,14 +207,14 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
     }
   })
 
-  it('„Immer für dieses Projekt“ speichert eine dauerhafte Erlaubnis, Entziehen fragt wieder', async () => {
+  it('"Always for this project" stores a permanent permission, revoking asks again', async () => {
     const other = getRepo().createThread({ projectId, title: 'Zweiter', harness: 'codex', status: 'running' }).id
     const s = { projectId, threadId: other }
     answers = ['o3']
     expect(await focusApp(s, 'Finder')).toBe('Finder is now frontmost.')
     expect(listAppGrants(projectId)).toMatchObject([{ app: 'com.apple.finder', label: 'Finder', createdBy: `thread:${other}` }])
     const n = questions.length
-    await focusApp({ projectId, threadId: null }, 'Finder') // auch ohne Thread: Projekt-Erlaubnis greift
+    await focusApp({ projectId, threadId: null }, 'Finder') // even without a thread: project permission applies
     expect(questions.length).toBe(n)
     revokeAppGrant(projectId, 'com.apple.finder')
     answers = ['o1']
@@ -223,29 +223,29 @@ describe('App-Steuerung mit Berechtigung (gemockter Helfer)', () => {
     expect(listAppGrants(projectId)).toEqual([])
   })
 
-  it('Aktivitätskarten: Schritte derselben App in einer Karte', () => {
+  it('activity cards: steps of the same app in one card', () => {
     const cards = activities().filter((c) => c.action !== 'status')
     const notes = cards.find((c) => c.app === 'Notizen' && (c.steps?.length ?? 0) > 1)
     expect(notes?.steps?.map((x) => x.action)).toEqual(expect.arrayContaining(['tree', 'click', 'type']))
     expect(cards.some((c) => c.action === 'blocked')).toBe(true)
-    // neue Karte bei anderer App
+    // new card for a different app
     const now = new Date()
     const last = { kind: 'activity' as const, meta: { activity: 'app', action: 'click', app: 'Notizen', steps: [{ action: 'click', at: now.toISOString() }] } }
     expect(mergeAppActivity(last, { action: 'tree', app: 'Finder' }, now).mode).toBe('new')
     expect(mergeAppActivity(last, { action: 'tree', app: 'Notizen' }, now).mode).toBe('append')
   })
 
-  it('formatTree zeigt Hinweise für leere und gekürzte Bäume', () => {
+  it('formatTree shows hints for empty and truncated trees', () => {
     expect(formatTree('X', [], true)).toMatch(/no windows[\s\S]*truncated/)
   })
 })
 
-describe('Harte Sperren', () => {
+describe('Hard blocks', () => {
   const self = { pids: descendantPids(10, '10 1\n11 10\n12 11\n20 1'), bundleIds: [] }
-  it('descendantPids findet Kinder und Enkel', () => {
+  it('descendantPids finds children and grandchildren', () => {
     expect([...self.pids].sort()).toEqual([10, 11, 12])
   })
-  it('sperrt Leitstand selbst, Kindprozesse und die gelernte eigene Bundle-ID samt Helpern', () => {
+  it('blocks Alraune itself, child processes and the learned own bundle ID including helpers', () => {
     const own = { name: 'Leitstand', bundleId: 'com.example.dev', pid: 10 }
     expect(blockReason(own, self)).toBe('self')
     expect(blockReason({ name: 'Helfer', bundleId: null, pid: 12 }, self)).toBe('self')
@@ -253,7 +253,7 @@ describe('Harte Sperren', () => {
     expect(blockReason({ name: 'Leitstand', bundleId: 'io.spacelane.leitstand', pid: 98 }, self)).toBe('blocked')
     expect(blockReason({ name: 'Electron', bundleId: 'com.github.Electron', pid: 97 }, self)).toBe('blocked')
   })
-  it('sperrt Terminals, Automatisierung, Systemeinstellungen, Passwort- und KI-Desktop-Apps', () => {
+  it('blocks terminals, automation, System Settings, password and AI desktop apps', () => {
     const ids = [
       'com.apple.Terminal',
       'com.googlecode.iterm2',
@@ -279,7 +279,7 @@ describe('Harte Sperren', () => {
       expect(blockReason({ name: n, bundleId: null, pid: 50 }, self), n).toBe('blocked')
     expect(blockReason({ name: 'Notizen', bundleId: 'com.apple.Notes', pid: 50 }, self)).toBeNull()
   })
-  it('lehnt hart ab – ohne Rechte-Karte, auch mit Projekt-Erlaubnis, mit Meldung im Thread', async () => {
+  it('rejects hard – without a rights card, even with project permission, with a message in the thread', async () => {
     setTrustCheck(() => true, 'darwin')
     const s = { projectId, threadId }
     getRepo().db.prepare("INSERT OR IGNORE INTO app_control_grants (project_id, app, label, created_at) VALUES (?, 'com.apple.terminal', 'Terminal', 'x')").run(projectId)
@@ -288,7 +288,7 @@ describe('Harte Sperren', () => {
     await expect(axType(s, 'Terminal', 'rm -rf ~', { submit: true })).rejects.toThrow(BLOCKED_MESSAGE)
     await expect(axTree(s, 'Electron')).rejects.toThrow(/Alraune itself/)
     await expect(focusApp(s, String(SELF_PID))).rejects.toThrow(BLOCKED_MESSAGE)
-    await expect(axPress(s, 'Spielwiese', '0/0')).rejects.toThrow(/Alraune itself/) // Kindprozess
+    await expect(axPress(s, 'Spielwiese', '0/0')).rejects.toThrow(/Alraune itself/) // child process
     await expect(ensureAppControlAllowed(s, 'Claude', 'lesen')).rejects.toThrow(BLOCKED_MESSAGE)
     expect(questions.length).toBe(n)
     expect(calls.map((c) => c.op)).toEqual(['list', 'list', 'list', 'list'])
@@ -298,7 +298,7 @@ describe('Harte Sperren', () => {
   })
 })
 
-describe('MCP-Werkzeuge der App-Steuerung', () => {
+describe('MCP tools of app control', () => {
   let srv: RunningMcpServer
   beforeAll(async () => {
     srv = await startMcpServer()
@@ -308,7 +308,7 @@ describe('MCP-Werkzeuge der App-Steuerung', () => {
     await srv.close()
   })
 
-  it('sind registriert und laufen über den Server', async () => {
+  it('are registered and run through the server', async () => {
     const ep = getMcpEndpoint({ projectId, threadId })
     const client = new Client({ name: 'test', version: '1.0.0' })
     await client.connect(new StreamableHTTPClientTransport(new URL(ep.url), { requestInit: { headers: { Authorization: `Bearer ${ep.token}` } } }))

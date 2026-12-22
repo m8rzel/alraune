@@ -1,5 +1,5 @@
-// Migrationen für Speicherort/Sync (src/main/sync/). Nur anhängen, nie einen Eintrag ändern.
-// Legt nur leere Tabellen an: vorhandene Daten bleiben unberührt, „Nur lokal“ verhält sich wie bisher.
+// Migrations for storage location/sync (src/main/sync/). Only append, never change an entry.
+// Only creates empty tables: existing data stays untouched, "Local only" behaves as before.
 import type { FeatureMigration } from './types'
 
 export const migrations: FeatureMigration[] = [

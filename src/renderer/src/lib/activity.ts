@@ -1,4 +1,4 @@
-// Status je Projekt für die Seitenleiste: laufende Threads, „braucht dich“, ungelesen, Koordinator arbeitet.
+// Status per project for the sidebar: running threads, "needs you", unread, coordinator working.
 import { useEffect, useRef, useState } from 'react'
 import type { Project, Thread } from '@shared/types'
 import { invoke, onUiEvent } from './api'

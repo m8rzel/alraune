@@ -1,9 +1,9 @@
-// Ende-zu-Ende: Lese-Links mit Docs und Designs gegen den echten Server (server/dist/server.js, SQLite im Wegwerf-Ordner).
-// Anlegen (Doc, Design, ganzes Projekt) → Rumpf öffnen → „Aus Link übernehmen“ (fremd gekennzeichnet).
-// Mit Chromium (Playwright): Web-Ansicht zeigt Doc und Board, Skripte im Board laufen NICHT – mit eingebauter Gegenprobe
-// (derselbe Inhalt ohne sandbox führt das Skript aus, die Probe erkennt Ausführung also wirklich).
-// Chromium nur, wenn ALRAUNE_PLAYWRIGHT auf ein playwright-core zeigt (kein Paket dieses Repos); Bildschirmfotos nach
-// ALRAUNE_SHOT_DIR, falls gesetzt. Ohne gebauten Server wird übersprungen.
+// End to end: read links with docs and designs against the real server (server/dist/server.js, SQLite in a throwaway folder).
+// Create (doc, design, whole project) → open the body → "Import from link" (marked as foreign).
+// With Chromium (Playwright): web view shows doc and board, scripts in the board do NOT run – with a built-in counter-check
+// (the same content without sandbox runs the script, so the probe really detects execution).
+// Chromium only if ALRAUNE_PLAYWRIGHT points to a playwright-core (not a package of this repo); screenshots go to
+// ALRAUNE_SHOT_DIR, if set. Skipped without a built server.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -29,12 +29,12 @@ let proc: ChildProcess | null = null
 let log = ''
 const root = tempRoot()
 
-/** 1×1-PNG (rot) als eigenes Bild des Boards */
+/** 1×1 PNG (red) as the board's own image */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64')
 
 /**
- * Board mit Proben: Inline-Skript, Event-Handler und ein Skript aus demselben Origin (/l/assets/probe.js – liefert der Test
- * per Abfang). Jede Ausführung meldet sich mit einem Abruf von /probe-hit?… – den zählt der Test.
+ * Board with probes: inline script, event handler and a script from the same origin (/l/assets/probe.js – the test serves it
+ * via interception). Every execution reports with a request to /probe-hit?… – the test counts those.
  */
 const BOARD_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;background:#f4efe6;font:28px/1.4 system-ui,sans-serif;color:#1d1d1f}
@@ -58,7 +58,7 @@ async function codeFor(email: string, after: number): Promise<string> {
   throw new Error('Kein Anmeldecode im Server-Log')
 }
 
-/** Design wie aus der App: Ordner artifacts/<projekt>/<artefakt>/v1 mit Manifest, Boards und einem Bild neben dem Board */
+/** Design as from the app: folder artifacts/<project>/<artifact>/v1 with manifest, boards and an image next to the board */
 function addDesign(d: Device, projectId: string, title: string): string {
   const { manifest, html } = designFilesFor(title, [
     { name: 'Startseite', html: BOARD_HTML, width: 1440, height: 900 },
@@ -80,7 +80,7 @@ function addDoc(d: Device, projectId: string, title: string, content: string): s
   return id
 }
 
-describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links mit Docs und Designs (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Read links with docs and designs (real server)', () => {
   let a: { d: Device; e: SyncEngine; links: LinkService }
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -109,20 +109,20 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links mit Docs un
     proc?.kill()
   })
 
-  it('Doc, Design und ganzes Projekt: anlegen, öffnen, übernehmen (fremd), im Browser ohne Skriptausführung', async () => {
+  it('doc, design and whole project: create, open, import (foreign), in the browser without script execution', async () => {
     const p = a.d.repo.createProject({ name: 'Kundenportal', path: join(root, 'p') })
     const t = a.d.repo.createThread({ projectId: p.id, title: 'Planung', harness: 'claude-code' })
     a.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Wie sieht die Startseite aus?' })
     const docId = addDoc(a.d, p.id, 'Lastenheft', DOC_MD)
     const designId = addDesign(a.d, p.id, 'App-Design')
 
-    // Auswahl im Dialog: Thread, Doc, Design
+    // Selection in the dialog: thread, doc, design
     expect(a.links.targets(p.id).map((o) => `${o.kind}:${o.title}`)).toEqual(['thread:Planung', 'doc:Lastenheft', 'design:App-Design'])
 
     const docLink = await a.links.create(p.id, 7, { kind: 'doc', id: docId })
     expect(docLink.target).toEqual({ kind: 'doc', id: docId, title: 'Lastenheft' })
-    // Option „Skripte ausführen“ aus: hier wird geprüft, dass Board-Skripte nicht laufen (mit Option:
-    // link-scripts-e2e.test.ts); mit Option (Standard) trägt das Design den Schalter
+    // Option "Run scripts" off: here we check that board scripts do not run (with the option:
+    // link-scripts-e2e.test.ts); with the option (default) the design carries the switch
     const designLink = await a.links.create(p.id, 7, { kind: 'design', id: designId }, null, { scripts: false })
     const scripted = await a.links.create(p.id, 7, { kind: 'design', id: designId })
     const projectLink = await a.links.create(p.id, null, null, null, { scripts: false })
@@ -149,11 +149,11 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links mit Docs un
     expect(ps.docs).toHaveLength(1)
     expect(ps.designs).toHaveLength(1)
 
-    // Server sieht keinen Klartext
+    // Server sees no plaintext
     const raw = readFileSync(join(root, 'server.db')).toString('latin1')
     for (const secret of ['Lastenheft', 'Startseite Kundenportal', 'offene Anträge']) expect(raw).not.toContain(secret)
 
-    // Aus Link übernehmen: Doc und Design kommen mit, als fremd gekennzeichnet
+    // Import from link: doc and design come along, marked as foreign
     const b = makeDevice(root, 'ben')
     const r = await importLink(b.repo, b.dataDir, projectLink.url!, null)
     expect(r).toMatchObject({ status: 'imported', threads: 1, docs: 1, designs: 1 })
@@ -175,9 +175,9 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links mit Docs un
   }, 120_000)
 })
 
-/** Chromium: Inhalte sichtbar, Board-Skripte laufen nicht, Gegenprobe ohne sandbox läuft */
+/** Chromium: content visible, board scripts do not run, counter-check without sandbox runs */
 async function browserChecks(projectUrl: string, docUrl: string, designUrl: string): Promise<void> {
-  // playwright-core ist kein Paket dieses Repos: lose getypt
+  // playwright-core is not a package of this repo: loosely typed
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { chromium } = createRequire(join(PW!, 'package.json'))(PW!) as { chromium: { launch: () => Promise<any> } }
   const browser = await chromium.launch()
@@ -200,7 +200,7 @@ async function browserChecks(projectUrl: string, docUrl: string, designUrl: stri
       await page.screenshot({ path: join(SHOTS, name), fullPage: true })
     }
 
-    // Ganzes Projekt: Thread, Doc und Design
+    // Whole project: thread, doc and design
     await page.goto(projectUrl)
     await page.getByRole('heading', { name: 'Kundenportal', level: 1 }).waitFor()
     await page.getByText('Wie sieht die Startseite aus?').waitFor()
@@ -209,26 +209,26 @@ async function browserChecks(projectUrl: string, docUrl: string, designUrl: stri
     await page.getByRole('button', { name: /Startseite/ }).click()
     const frame = page.locator('.board-stage iframe')
     await frame.waitFor()
-    // Board ist sichtbar gerendert (Text im Rahmen)
+    // Board is visibly rendered (text in the frame)
     await page.frameLocator('.board-stage iframe').getByText('Startseite Kundenportal').waitFor()
     await page.waitForTimeout(800)
     await shot('projekt-hell-desktop.png')
-    // Kein Skript des Boards lief (weder inline, noch Event-Handler, noch Skript aus demselben Origin)
+    // No script of the board ran (neither inline, nor event handler, nor script from the same origin)
     expect(hits).toEqual([])
     expect(await page.title()).not.toBe('PWNED')
-    // Attribute: leere sandbox-Liste, Inhalt nur per srcdoc
-    // Seiten-Code als Text (die Node-Typen dieses Projekts kennen kein DOM)
+    // Attributes: empty sandbox list, content only via srcdoc
+    // Page code as text (this project's Node types know no DOM)
     const attrs = await page.evaluate("(() => { const f = document.querySelector('.board-stage iframe'); return { sandbox: f.getAttribute('sandbox'), src: f.getAttribute('src'), srcdoc: (f.getAttribute('srcdoc') || '').length } })()")
     expect(attrs).toEqual({ sandbox: '', src: null, srcdoc: expect.any(Number) })
     expect(attrs.srcdoc).toBeGreaterThan(100)
 
-    // Gegenprobe: derselbe Inhalt OHNE sandbox führt das Skript aus demselben Origin aus (Probe erkennt Ausführung)
+    // Counter-check: the same content WITHOUT sandbox runs the script from the same origin (probe detects execution)
     await page.evaluate("(() => { const f = document.createElement('iframe'); f.srcdoc = document.querySelector('.board-stage iframe').getAttribute('srcdoc'); document.body.append(f) })()")
     await expect.poll(() => hits.includes('?src'), { timeout: 5000 }).toBe(true)
-    // Inline-Skript und Event-Handler blockt zusätzlich die vererbte CSP der Seite
+    // Inline script and event handler are additionally blocked by the page's inherited CSP
     expect(hits.filter((h) => h !== '?src')).toEqual([])
 
-    // Schmal (360 px), hell: Doc-Link und Design-Link
+    // Narrow (360 px), light: doc link and design link
     await page.setViewportSize({ width: 360, height: 780 })
     hits.length = 0
     await page.goto(docUrl)

@@ -1,9 +1,9 @@
-// Einzelseiten des Servers (Rücksprung vom Bezahlen, Attrappe, Firmen-Anmeldung) im Look von alraune.work.
-// Stile, Schriften und Bilder liegen unter /konto/assets/brand/ (ausgeliefert von den Konto-Routen).
+// Single pages of the server (return from payment, mock, company sign-in) in the look of alraune.work.
+// Styles, fonts and images live under /konto/assets/brand/ (served by the account routes).
 
 export const BRAND_ASSET_PREFIX = '/konto/assets/brand/'
 
-/** Dateien unter web/brand mit ihrem Inhaltstyp – nur diese werden ausgeliefert */
+/** Files under web/brand with their content type – only these are served */
 export const BRAND_ASSETS: Readonly<Record<string, string>> = {
   'brand.css': 'text/css; charset=utf-8',
   'sg.woff2': 'font/woff2',
@@ -11,10 +11,10 @@ export const BRAND_ASSETS: Readonly<Record<string, string>> = {
   'clouds.webp': 'image/webp',
   'torus.webp': 'image/webp',
   'k1.svg': 'image/svg+xml',
-  'OFL.txt': 'text/plain; charset=utf-8', // Lizenz der beiden Schriften (SIL OFL 1.1) liegt mit aus
+  'OFL.txt': 'text/plain; charset=utf-8', // license of the two fonts (SIL OFL 1.1) is served alongside
 }
 
-/** CSP für die Einzelseiten: nur eigene Stile, Schriften und Bilder; Formulare nur an sich selbst */
+/** CSP for the single pages: only own styles, fonts and images; forms only to itself */
 export const BRAND_PAGE_CSP =
   "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
@@ -24,13 +24,13 @@ export type BrandMark = 'done' | 'off' | null
 
 export interface BrandPage {
   title: string
-  /** fertiges HTML (vom Aufrufer escaped) */
+  /** finished HTML (escaped by the caller) */
   body: string
-  /** kleine Zeile über der Überschrift, z. B. „Alraune Cloud“ */
+  /** small line above the heading, e.g. "Alraune Cloud" */
   kicker?: string
-  /** Kreis-Symbol über der Überschrift: Haken (done) oder neutral (off) */
+  /** circle icon above the heading: check mark (done) or neutral (off) */
   mark?: BrandMark
-  /** Hinweis „Testzahlung“ */
+  /** "Test payment" notice */
   testMode?: boolean
 }
 

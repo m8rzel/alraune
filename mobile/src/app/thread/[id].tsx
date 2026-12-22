@@ -1,6 +1,6 @@
-// Thread im Stil der Claude-iOS-App: kleiner Titel mit Projekt · Mac, Verlauf als Fließtext und Blasen, Eingabe unten.
-// Mac, Branch, Status und Modell sowie Stoppen und „als gelesen markieren“ liegen im „…“-Sheet. Stoppen mit Face ID.
-// „+“ hängt Fotos und Dateien an; Modell wechseln und Verschieben gibt es in „+“ und „…“.
+// Thread in the style of the Claude iOS app: small title with project · Mac, history as running text and bubbles, input at the bottom.
+// Mac, branch, status and model as well as stop and "Mark as read" are in the "…" sheet. Stop with Face ID.
+// "+" attaches photos and files; switching the model and moving are available in "+" and "…".
 import { useEffect, useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -43,7 +43,7 @@ export default function ThreadScreen() {
   const th = detail.data?.thread
   const projects = useMacData<Project[]>(mac, 'projects', (tr) => tr.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const project = projects.data?.find((p) => p.id === th?.projectId)
-  // „Ohne Projekt“ steht nicht in projects.list
+  // 'Ohne Projekt' is not in projects.list
   const projectLabel = th?.projectId === INBOX_PROJECT_ID ? t(INBOX_LABEL) : project?.name
   const artifacts = useMacData<Artifact[]>(mac, `artifacts:${th?.projectId ?? ''}`, (tr) => (th?.projectId ? tr.call('artifacts.list', th.projectId) : Promise.resolve([])), (e) => e.type === 'message.created' && e.projectId === th?.projectId)
   const messages = useLiveMessages(mac, th?.projectId, id, detail.data?.messages, () => void detail.reload())
@@ -53,7 +53,7 @@ export default function ThreadScreen() {
   const simReady = !!sim && (!!sim.session || !!sim.opening || sim.devices.some((d) => !d.blocked))
   const openSimulator = () => router.push({ pathname: '/simulator/[id]', params: { id, mac } })
 
-  // Beim Öffnen als gelesen markieren
+  // Mark as read on opening
   const unread = !!th?.unread
   useEffect(() => {
     if (unread && tp) void tp.call('threads.markRead', id).catch(() => {})
@@ -71,7 +71,7 @@ export default function ThreadScreen() {
   const model = th ? [harnessMeta(th.harness).label, th.model, th.effort ? effortLabel(th.effort) : null].filter(Boolean).join(' · ') : ''
   const where = [projectLabel, cn?.mac.name, demo ? 'Demo' : null].filter(Boolean).join(' · ')
 
-  // Gemeinsame Aktionen für „+“ und „…“; das zweite Sheet erst öffnen, wenn das erste zu ist
+  // Shared actions for "+" and "…"; only open the second sheet once the first one is closed
   const threadActions = [
     { id: 'model', label: t('Change model'), subtitle: model || null, disabledHint: th ? undefined : t('loading …') },
     { id: 'move', label: t('Move to another project'), subtitle: projectLabel ?? null, disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },

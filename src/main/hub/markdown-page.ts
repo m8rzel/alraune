@@ -1,5 +1,5 @@
-// Markdown als lesbare HTML-Seite: Vorschauseite eines Markdown-Artefakts (iframe, iPhone-Vorschau) und HTML-Export.
-// GFM (Tabellen, Aufgaben, Durchgestrichen, Autolinks); rohes HTML im Text und javascript:-Links setzt micromark nicht um.
+// Markdown as a readable HTML page: preview page of a Markdown artifact (iframe, iPhone preview) and HTML export.
+// GFM (tables, tasks, strikethrough, autolinks); micromark does not render raw HTML in the text or javascript: links.
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { micromark } from 'micromark'
@@ -11,7 +11,7 @@ export function markdownToHtml(md: string): string {
   return micromark(md, { extensions: [gfm()], htmlExtensions: [gfmHtml()] })
 }
 
-/** Ganze Seite um bereits gesetztes HTML (hell und dunkel). */
+/** Full page around already rendered HTML (light and dark). */
 export function markdownDocument(title: string, body: string): string {
   return `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
@@ -25,17 +25,17 @@ ${body}
 `
 }
 
-/** Vorschauseite eines Markdown-Artefakts: gerendert statt Rohtext. */
+/** Preview page of a Markdown artifact: rendered instead of raw text. */
 export function markdownPage(title: string, md: string): string {
   return markdownDocument(title, markdownToHtml(md))
 }
 
-// Frühere Vorschauseiten zeigten den Markdown-Quelltext nur als <pre> – erkennbar an genau diesem Stil
+// Earlier preview pages showed the Markdown source only as <pre> – recognizable by exactly this style
 const LEGACY_MARK = 'pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}</style></head>\n<body><pre>'
 
 /**
- * Ältere Markdown-Artefakte haben noch die Rohtext-Seite: beim Ausliefern aus der Quelle daneben neu setzen.
- * null: keine solche Seite (oder keine Quelle), dann bleibt die Datei, wie sie ist.
+ * Older Markdown artifacts still have the raw text page: when serving, render it anew from the source next to it.
+ * null: no such page (or no source), then the file stays as it is.
  */
 export function upgradeLegacyMarkdownPage(file: string, body: Buffer | string): string | null {
   if (!/^(index|vorschau)\.html$/.test(basename(file))) return null

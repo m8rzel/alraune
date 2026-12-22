@@ -1,4 +1,4 @@
-// Zentrale Kürzel-Tabelle: Zuordnung der Tasten, Terminal-Regel, Anzeige.
+// Central shortcut table: key mapping, terminal rule, display.
 import { describe, expect, it } from 'vitest'
 import { keyLabel, keysOf, matchShortcut, pinnedKey, SHORTCUTS, withKeys } from '../src/renderer/src/lib/shortcuts'
 
@@ -11,25 +11,25 @@ const key = (k: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altK
   shiftKey: !!mods.shiftKey
 })
 
-describe('Kürzel', () => {
-  it('ordnet ⌘-Kombinationen zu', () => {
+describe('shortcuts', () => {
+  it('maps ⌘ combinations', () => {
     expect(matchShortcut(key('k', { metaKey: true }))).toEqual({ id: 'search' })
     expect(matchShortcut(key('n', { metaKey: true }))).toEqual({ id: 'new' })
     expect(matchShortcut(key('N', { metaKey: true, shiftKey: true }))).toEqual({ id: 'newProject' })
     expect(matchShortcut(key(',', { metaKey: true }))).toEqual({ id: 'settings' })
     expect(matchShortcut(key('.', { metaKey: true }))).toEqual({ id: 'toggleRight' })
-    // Deutsche Tastatur: „/“ = ⇧7, „\“ = ⌥⇧7
+    // German keyboard: "/" = ⇧7, "\" = ⌥⇧7
     expect(matchShortcut(key('/', { metaKey: true, shiftKey: true }))).toEqual({ id: 'help' })
     expect(matchShortcut(key('\\', { metaKey: true, altKey: true, shiftKey: true }))).toEqual({ id: 'toggleSidebar' })
     expect(matchShortcut(key('3', { metaKey: true, code: 'Digit3' }))).toEqual({ id: 'pinnedProject', index: 2 })
     expect(matchShortcut(key('Escape'))).toEqual({ id: 'escape' })
-    // Zurück/Vor: deutsche Tastatur „[“ = ⌥5, „]“ = ⌥6; US ohne ⌥
+    // Back/forward: German keyboard "[" = ⌥5, "]" = ⌥6; US without ⌥
     expect(matchShortcut(key('[', { metaKey: true, altKey: true, code: 'Digit5' }))).toEqual({ id: 'navBack' })
     expect(matchShortcut(key(']', { metaKey: true, altKey: true, code: 'Digit6' }))).toEqual({ id: 'navForward' })
     expect(matchShortcut(key('[', { metaKey: true, code: 'BracketLeft' }))).toEqual({ id: 'navBack' })
   })
 
-  it('lässt Strg, ⌥ und Tasten ohne ⌘ in Ruhe', () => {
+  it('leaves Ctrl, ⌥ and keys without ⌘ alone', () => {
     expect(matchShortcut(key('k', { ctrlKey: true }))).toBeNull()
     expect(matchShortcut(key('n', { ctrlKey: true }))).toBeNull()
     expect(matchShortcut(key('k', { metaKey: true, altKey: true }))).toBeNull()
@@ -38,7 +38,7 @@ describe('Kürzel', () => {
     expect(matchShortcut(key('0', { metaKey: true, code: 'Digit0' }))).toBeNull()
   })
 
-  it('Terminal behält Esc, ⌘K und ⌘N; Anzeige kommt aus derselben Tabelle', () => {
+  it('terminal keeps Esc, ⌘K and ⌘N; display comes from the same table', () => {
     const term = Object.fromEntries(SHORTCUTS.map((s) => [s.id, s.inTerminal]))
     expect(term.escape).toBe(false)
     expect(term.search).toBe(false)
@@ -50,8 +50,8 @@ describe('Kürzel', () => {
   })
 })
 
-describe('Windows und Linux', () => {
-  it('Strg übernimmt die Rolle von ⌘, die Windows-Taste löst nichts aus', () => {
+describe('Windows and Linux', () => {
+  it('Ctrl takes over the role of ⌘, the Windows key triggers nothing', () => {
     expect(matchShortcut(key('k', { ctrlKey: true }), false)).toEqual({ id: 'search' })
     expect(matchShortcut(key('N', { ctrlKey: true, shiftKey: true }), false)).toEqual({ id: 'newProject' })
     expect(matchShortcut(key('2', { ctrlKey: true, code: 'Digit2' }), false)).toEqual({ id: 'pinnedProject', index: 1 })
@@ -59,7 +59,7 @@ describe('Windows und Linux', () => {
     expect(matchShortcut(key('Escape'), false)).toEqual({ id: 'escape' })
   })
 
-  it('zeigt Strg statt ⌘', () => {
+  it('shows Ctrl instead of ⌘', () => {
     expect(keyLabel('⌘K', false)).toBe('Strg+K')
     expect(keyLabel('⇧⌘N', false)).toBe('Strg+Umschalt+N')
     expect(keyLabel('⌘↩', false)).toBe('Strg+Enter')

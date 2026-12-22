@@ -1,4 +1,4 @@
-// Geräte (Devices.dc.html, Kopf im Claude-Stil): eingetragene Macs mit Läufen und Last, weitere Geräte im Tailnet zum Hinzufügen.
+// Devices (Devices.dc.html, header in the Claude style): registered Macs with runs and load, more devices in the tailnet to add.
 import { useState } from 'react'
 import { Alert, View } from 'react-native'
 import { router } from 'expo-router'
@@ -17,7 +17,7 @@ import { t, tn } from '@/i18n'
 
 const deviceIcon = (name: string, os?: string | null) => (os === 'linux' ? Server : /book|air/i.test(name) ? Laptop : Monitor)
 
-/** Ist dieses Tailnet-Gerät einer der eingetragenen Macs? */
+/** Is this tailnet device one of the registered Macs? */
 const isKnown = (d: Device, conns: MacConn[]) => conns.some((c) => deviceMatches(d, c.mac))
 
 export default function Devices() {
@@ -35,7 +35,7 @@ export default function Devices() {
   const waitingCount = allActive.filter((th) => needsYou(th.status)).length
   const offlineCount = conns.filter((x) => x.state === 'offline').length
 
-  // Weitere Geräte aus devices.list aller Macs, ohne die schon eingetragenen
+  // More devices from devices.list of all Macs, without the ones already registered
   const others = new Map<string, Device>()
   for (const r of devices.results) for (const d of r.data ?? []) if (!isKnown(d, conns) && !others.has(d.id)) others.set(d.id, d)
 

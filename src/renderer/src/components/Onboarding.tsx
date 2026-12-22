@@ -1,6 +1,6 @@
-// Erster Start: Willkommen → erkannte Harnesses mit Logo und Anmeldestatus → Rechte-Stufe → erstes Projekt → fertig.
-// Erscheint nur bei leerer Projektliste (frische Datenbank) oder auf Wunsch (Palette „Einrichtung erneut zeigen“).
-// Überspringbar; „erledigt“ steht in den lokalen Einstellungen. Leitstand meldet nie selbst an: Login-Befehle nur anzeigen/kopieren.
+// First launch: welcome → detected harnesses with logo and login status → permission level → first project → done.
+// Only appears with an empty project list (fresh database) or on request (palette "Show setup again").
+// Skippable; "done" is stored in the local settings. Leitstand never logs in by itself: login commands are only shown/copied.
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderOpen, FolderSearch, RefreshCw, RotateCcw } from 'lucide-react'
@@ -22,7 +22,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 
 const STEPS = ['Welcome', 'Harnesses', 'Permissions', 'First project', 'Done'] as const
 
-/** Zeigt den Ablauf, solange er nötig ist. Einmal sichtbar, bleibt er bis „Fertig“ oder „Überspringen“. */
+/** Shows the flow as long as it's needed. Once visible, it stays until "Done" or "Skip". */
 export function OnboardingGate() {
   const s = useStore()
   const [done, setDone] = usePref<boolean | undefined>(PREF.onboardingDone, undefined)
@@ -41,7 +41,7 @@ function Onboarding({ onFinish }: { onFinish: () => void }) {
   const [created, setCreated] = useState<Project | null>(null)
   const next = () => setStep((v) => Math.min(STEPS.length - 1, v + 1))
   const back = () => setStep((v) => Math.max(0, v - 1))
-  // Fokus in den Ablauf holen, sonst tippt man in den verdeckten Composer darunter
+  // Pull focus into the flow, otherwise you type into the hidden composer underneath
   useEffect(() => {
     const id = requestAnimationFrame(() => {
       const root = document.querySelector('[data-testid="onboarding"]')

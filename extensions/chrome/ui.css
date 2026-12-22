@@ -1,4 +1,4 @@
-/* Gemeinsames Aussehen von Seitenleiste und Popup – Farben und Schriften wie in der Alraune-App (styles.css). */
+/* Shared look of side panel and popup – colors and fonts as in the Alraune app (styles.css). */
 @font-face {
   font-family: 'Inter';
   src: url('fonts/inter-latin-wght-normal.woff2') format('woff2');
@@ -82,7 +82,7 @@ textarea {
   display: none !important;
 }
 
-/* ---------- Kopf ---------- */
+/* ---------- Header ---------- */
 .head {
   display: flex;
   align-items: center;
@@ -139,7 +139,7 @@ textarea {
   background: var(--warn);
 }
 
-/* ---------- Karten ---------- */
+/* ---------- Cards ---------- */
 .list {
   padding: 12px;
   display: flex;
@@ -301,7 +301,7 @@ textarea {
   color: var(--faint);
 }
 
-/* ---------- Knöpfe ---------- */
+/* ---------- Buttons ---------- */
 .actions {
   display: flex;
   gap: 8px;
@@ -388,7 +388,7 @@ textarea {
   height: 14px;
 }
 
-/* ---------- Leer / nicht verbunden ---------- */
+/* ---------- Empty / not connected ---------- */
 .empty {
   padding: 40px 24px;
   text-align: center;

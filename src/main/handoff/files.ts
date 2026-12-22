@@ -1,4 +1,4 @@
-// Dateisystem-Helfer: Bäume einlesen, Prüfsummen (mit Cache nach Größe+Änderungszeit).
+// File system helpers: read trees, checksums (with a cache keyed by size+modification time).
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, lstatSync, readdirSync, readlinkSync, statfsSync, statSync, type Stats } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -31,7 +31,7 @@ export async function sha256File(abs: string, st?: Stats): Promise<string> {
 export interface WalkOptions {
   excludeDirs: string[]
   excludeFiles?: string[]
-  /** Nur diese Einträge der obersten Ebene (für Teilbäume wie Claude-Transkripte). */
+  /** Only these top-level entries (for subtrees like Claude transcripts). */
   only?: string[]
 }
 
@@ -42,7 +42,7 @@ export interface WalkedEntry {
   stat: Stats
 }
 
-/** Liest einen Baum rekursiv ein (ohne Symlinks zu folgen). Ordner werden mitgeliefert (auch leere). */
+/** Reads a tree recursively (without following symlinks). Folders are included (empty ones too). */
 export function walkTree(root: string, opts: WalkOptions): WalkedEntry[] {
   const out: WalkedEntry[] = []
   if (!existsSync(root)) return out
@@ -75,7 +75,7 @@ export function walkTree(root: string, opts: WalkOptions): WalkedEntry[] {
         if (exFiles.has(name)) continue
         out.push({ rel, abs, type: 'file', stat: st })
       }
-      // Sockets, FIFOs usw. werden übersprungen.
+      // Sockets, FIFOs etc. are skipped.
     }
   }
   visit(root, '', true)
@@ -93,7 +93,7 @@ export async function toManifestEntry(rootKey: string, w: WalkedEntry): Promise<
   return { path, type: 'file', size: w.stat.size, sha256: await sha256File(w.abs, w.stat), mode }
 }
 
-/** Hat die Datei am Ziel schon genau diesen Inhalt? */
+/** Does the file at the target already have exactly this content? */
 export async function fileMatches(abs: string, size: number, sha: string): Promise<boolean> {
   try {
     const st = lstatSync(abs)
@@ -104,7 +104,7 @@ export async function fileMatches(abs: string, size: number, sha: string): Promi
   }
 }
 
-/** Nächster existierender Ordner auf dem Weg nach oben (Zielordner gibt es vor dem Import oft noch nicht). */
+/** Nearest existing folder on the way up (target folders often don't exist yet before the import). */
 function existingAncestor(p: string): string {
   let cur = p
   while (!existsSync(cur)) {
@@ -116,14 +116,14 @@ function existingAncestor(p: string): string {
 }
 
 export interface VolumeSpace {
-  /** Gerätenummer des Dateisystems (gleiches Volume = gleiche Nummer). */
+  /** Device number of the file system (same volume = same number). */
   dev: number
   free: number
 }
 
 /**
- * Freier Platz auf dem Volume, auf dem `p` liegt (bzw. liegen wird).
- * LEITSTAND_HANDOFF_FREE_BYTES ersetzt den gemessenen Wert – nur zum Simulieren einer vollen Platte.
+ * Free space on the volume where `p` lies (or will lie).
+ * LEITSTAND_HANDOFF_FREE_BYTES replaces the measured value – only for simulating a full disk.
  */
 export function volumeSpace(p: string, env: NodeJS.ProcessEnv = process.env): VolumeSpace {
   const dir = existingAncestor(p)

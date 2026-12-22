@@ -1,4 +1,4 @@
-// Vier Tabs unten (Start, Projekte, Geräte, Bibliothek) mit eigener Leiste im Claude-Stil.
+// Four tabs at the bottom (Home, Projects, Devices, Library) with a custom bar in the Claude style.
 import { Tabs } from 'expo-router/js-tabs'
 import { TabBar } from '@/components/TabBar'
 import { t } from '@/i18n'

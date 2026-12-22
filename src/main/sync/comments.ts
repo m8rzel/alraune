@@ -1,13 +1,13 @@
-// Kommentare an Docs, Designs, Whiteboards und einfachen Seiten (HTML, Markdown, PDF) im Abgleich: lokale Kommentare (hub_doc_comments, hub_artifact_comments)
-// als Datensätze einsammeln, Autor stempeln und signieren, eingetroffene prüfen und übernehmen. Reine Datenbank-Logik ohne
-// Netz; Kennung, Marke und Server-Regeln: packages/protocol/src/wire-share.ts (COMMENT_ENTRY_PREFIX), Format docs/CRYPTO.md.
+// Comments on docs, designs, whiteboards and simple pages (HTML, Markdown, PDF) in the sync: collect local comments (hub_doc_comments, hub_artifact_comments)
+// as records, stamp and sign the author, verify and take over arriving ones. Pure database logic without
+// network; identifier, tag and server rules: packages/protocol/src/wire-share.ts (COMMENT_ENTRY_PREFIX), format docs/CRYPTO.md.
 //
-// Drei Arten, jede mit eigener Kennung im Log (recordId = `<t>:<kommentar-id>`):
-//   comment        – Text, Stelle, Antwort-auf, Autor; ändern darf nur der Autor (Signatur des Autors)
-//   comment-state  – erledigt/offen samt Notiz; setzen darf jeder, der kommentieren darf (signiert von dem, der es setzt)
-//   comment-del    – Löschvermerk; vom Autor oder einem Besitzer/Admin des Bereichs (signiert)
-// In geteilten Bereichen gilt ein Eintrag nur mit gültiger Signatur eines bekannten Mitglieds; im privaten Bereich (eigene
-// Geräte) gibt es keinen Autor. Gesammelte, noch nicht gesendete Kommentare (draft) gehen nicht mit.
+// Three kinds, each with its own identifier in the log (recordId = `<t>:<comment-id>`):
+//   comment        – text, location, reply-to, author; only the author may change it (author's signature)
+//   comment-state  – resolved/open including note; anyone who may comment may set it (signed by whoever sets it)
+//   comment-del    – deletion marker; by the author or an owner/admin of the space (signed)
+// In shared spaces an entry only counts with a valid signature of a known member; in the private space (own
+// devices) there is no author. Collected, not yet sent comments (draft) do not go along.
 import type { Sodium } from '@protocol'
 import { b64, unb64, utf8 } from '@protocol'
 import type { Repo } from '../db/repo'
@@ -21,13 +21,13 @@ export interface CommentRecordV {
   project_id: string
   doc: DocKey
   parent_id: string | null
-  /** Antwort der Harness (über design_reply_comment) auf dem Gerät des Autors */
+  /** The harness's reply (via design_reply_comment) on the author's device */
   kind: 'user' | 'harness'
   body: string
   version: number
-  /** Docs: zitierte Textstelle */
+  /** Docs: quoted text passage */
   quote: string
-  /** Designs: Stelle im Board */
+  /** Designs: location in the board */
   pin: CommentPinRecord | null
   created_at: string
   edited_at: string | null
@@ -52,9 +52,9 @@ const SIG_PREFIX = 'alraune-comment-v1\n'
 
 type Row = Record<string, any>
 
-// ---------- Kanonische Form und Signatur ----------
+// ---------- Canonical form and signature ----------
 
-/** Feste Feldreihenfolge, nur bekannte Felder – Grundlage für Prüfsumme und Signatur (Fremdfelder fallen weg) */
+/** Fixed field order, only known fields – basis for checksum and signature (foreign fields are dropped) */
 export function canonical(r: CommentSyncRecord): CommentSyncRecord {
   const at = r.at !== undefined ? { at: r.at } : {}
   if (r.t === 'comment') {
@@ -77,10 +77,10 @@ export function canonical(r: CommentSyncRecord): CommentSyncRecord {
   return { t: 'comment-del', v: { id: v.id, project_id: v.project_id, doc: v.doc, deleted_at: v.deleted_at, by: v.by ?? '', sig: v.sig ?? '' }, ...at }
 }
 
-/** Wer signiert: Autor (comment) bzw. wer den Status/Löschvermerk gesetzt hat */
+/** Who signs: author (comment) or whoever set the status/deletion marker */
 export const signerOf = (r: CommentSyncRecord): string => (r.t === 'comment' ? r.v.author : r.v.by)
 
-/** Signierte Bytes: Präfix, Art, Signierer, BLAKE2b-256 über die kanonische Fassung ohne Signatur */
+/** Signed bytes: prefix, kind, signer, BLAKE2b-256 over the canonical version without signature */
 export function commentSigBytes(s: Sodium, r: CommentSyncRecord): Uint8Array {
   const c = canonical(r)
   const { sig: _sig, ...rest } = c.v as unknown as Record<string, unknown>
@@ -113,17 +113,17 @@ export function verifyCommentSig(s: Sodium, signPublic: Uint8Array, r: CommentSy
   }
 }
 
-// ---------- Form prüfen ----------
+// ---------- Check form ----------
 
 const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const optStr = (v: unknown, max: number): boolean => v === null || v === undefined || str(v, max)
 
-/** Formprüfung eines eingetroffenen Datensatzes (Inhalt ist verschlüsselt geprüft, aber von einem Mitglied frei wählbar) */
+/** Form check of an arriving record (content is checked encrypted, but freely choosable by a member) */
 export function wellFormed(r: unknown): r is CommentSyncRecord {
   const x = r as CommentSyncRecord
   if (!x || typeof x !== 'object' || !isCommentType(x.t) || !x.v || typeof x.v !== 'object') return false
   const v = x.v as unknown as Row
-  if (!str(v.id, 80) || !ID_RE.test(v.id) || !str(v.project_id, 80) || !str(v.doc, 90) || !DOC_KEY_RE.test(v.doc) || !/^(doc|design):/.test(v.doc)) return false // Kommentare nur an Docs/Designs, nie am Speicher einer Seite
+  if (!str(v.id, 80) || !ID_RE.test(v.id) || !str(v.project_id, 80) || !str(v.doc, 90) || !DOC_KEY_RE.test(v.doc) || !/^(doc|design):/.test(v.doc)) return false // Comments only on docs/designs, never on a page's store
   if (x.t === 'comment') {
     if (!str(v.body, MAX_BODY) || !v.body.trim() || !Number.isSafeInteger(v.version) || !str(v.created_at, 40) || !optStr(v.edited_at, 40)) return false
     if (v.parent_id !== null && v.parent_id !== undefined && (!str(v.parent_id, 80) || !ID_RE.test(v.parent_id))) return false
@@ -138,27 +138,27 @@ export function wellFormed(r: unknown): r is CommentSyncRecord {
   return str(v.deleted_at, 40) && optStr(v.by, 160) && optStr(v.sig, 200)
 }
 
-// ---------- Lokale Tabellen ----------
+// ---------- Local tables ----------
 
 interface Target { table: 'hub_doc_comments' | 'hub_artifact_comments'; parentCol: 'doc_id' | 'artifact_id' }
 const targetOf = (doc: DocKey): Target => (doc.startsWith('doc:') ? { table: 'hub_doc_comments', parentCol: 'doc_id' } : { table: 'hub_artifact_comments', parentCol: 'artifact_id' })
 const idOf = (doc: DocKey): string => doc.slice(doc.indexOf(':') + 1)
 
 /**
- * Artefakte, deren Kommentare mitgehen: HTML, Markdown und von den Dateien nur PDFs (nur die gleicht pageSource ab –
- * Kommentare an Bildern o. ä. warteten beim Empfänger sonst ewig auf ein Artefakt, das nie kommt)
+ * Artifacts whose comments go along: HTML, Markdown and of the files only PDFs (only those are synced by pageSource –
+ * comments on images or similar would otherwise wait forever at the recipient for an artifact that never comes)
  */
 const SYNCED_KINDS = "(kind IN ('html', 'markdown') OR (kind = 'file' AND lower(path) LIKE '%.pdf'))"
 
-/** Gibt es das Doc/Design/die Seite in diesem Projekt (sonst kommt es noch – Kommentar wartet) */
+/** Does the doc/design/page exist in this project (otherwise it is still coming – the comment waits) */
 export function docExists(repo: Repo, projectId: string, doc: DocKey): boolean {
   const id = idOf(doc)
   if (doc.startsWith('doc:')) return !!repo.db.prepare('SELECT 1 FROM hub_docs WHERE id = ? AND project_id = ?').get(id, projectId)
-  // Designs, Whiteboards und einfache Seiten (HTML, Markdown, PDF) – alle unter design:<artefakt-id>
+  // Designs, whiteboards and simple pages (HTML, Markdown, PDF) – all under design:<artifact-id>
   return !!repo.db.prepare(`SELECT 1 FROM artifacts WHERE id = ? AND project_id = ? AND ${SYNCED_KINDS}`).get(id, projectId)
 }
 
-/** Kommentar suchen (beide Tabellen); doc = zugehöriges Doc/Design */
+/** Look up a comment (both tables); doc = associated doc/design */
 export function findComment(repo: Repo, id: string): (Row & { doc: DocKey; project_id: string; table: Target['table'] }) | null {
   const d = repo.db.prepare('SELECT c.*, d.project_id AS project_id FROM hub_doc_comments c JOIN hub_docs d ON d.id = c.doc_id WHERE c.id = ?').get(id) as Row | undefined
   if (d) return { ...d, project_id: String(d.project_id), doc: `doc:${d.doc_id}` as DocKey, table: 'hub_doc_comments' }
@@ -190,7 +190,7 @@ function delFromRow(r: Row): CommentSyncRecord {
   return canonical({ t: 'comment-del', v: { id: r.id, project_id: r.project_id, doc: r.doc_key, deleted_at: r.deleted_at, by: r.by_account ?? '', sig: r.sig ?? '' } })
 }
 
-/** Lokale Zeilen aller Kommentare eines Projekts (ohne gesammelte Entwürfe), mit Doc-Schlüssel */
+/** Local rows of all comments of a project (without collected drafts), with doc key */
 function rowsOf(repo: Repo, projectId: string): { r: Row; doc: DocKey }[] {
   const out: { r: Row; doc: DocKey }[] = []
   const docs = repo.db.prepare('SELECT c.* FROM hub_doc_comments c JOIN hub_docs d ON d.id = c.doc_id WHERE d.project_id = ? ORDER BY c.created_at, c.id').all(projectId) as Row[]
@@ -203,8 +203,8 @@ function rowsOf(repo: Repo, projectId: string): { r: Row; doc: DocKey }[] {
 }
 
 /**
- * Alle Kommentar-Datensätze eines Projekts in ihrer jetzigen Fassung. isSynced: nur Docs/Designs, die auch abgeglichen
- * werden (Designs: nur echte Designs mit design.json – der Aufrufer filtert über die Liste der Docs).
+ * All comment records of a project in their current version. isSynced: only docs/designs that are also synced
+ * (designs: only real designs with design.json – the caller filters via the list of docs).
  */
 export function collectComments(repo: Repo, projectId: string, docs?: Set<DocKey>): CommentSyncRecord[] {
   const out: CommentSyncRecord[] = []
@@ -222,7 +222,7 @@ export function collectComments(repo: Repo, projectId: string, docs?: Set<DocKey
   return out
 }
 
-/** Jetzige lokale Fassung desselben Datensatzes (null: gibt es hier nicht) */
+/** Current local version of the same record (null: does not exist here) */
 export function localComment(repo: Repo, r: CommentSyncRecord): CommentSyncRecord | null {
   if (r.t === 'comment-del') {
     const t = repo.db.prepare('SELECT * FROM hub_comment_tombstones WHERE id = ?').get(r.v.id) as Row | undefined
@@ -235,10 +235,10 @@ export function localComment(repo: Repo, r: CommentSyncRecord): CommentSyncRecor
 }
 
 /**
- * Geteilte Bereiche: eigene Kommentare tragen Konto, E-Mail und Signatur. Ohne Autor = hier entstanden (oder von eigenen
- * Geräten im privaten Bereich) → eigenes Konto. Eigene mit fehlender Signatur (lokal bearbeitet) werden neu signiert.
- * Status und Löschvermerke ohne Signatur (lokal gesetzt) signiert, wer sie gesetzt hat – dieses Konto.
- * Fremde Kommentare werden nie neu signiert.
+ * Shared spaces: own comments carry account, email and signature. Without author = created here (or from own
+ * devices in the private space) → own account. Own ones with a missing signature (edited locally) are re-signed.
+ * Status and deletion markers without signature (set locally) are signed by whoever set them – this account.
+ * Others' comments are never re-signed.
  */
 export function stampComments(repo: Repo, projectId: string, signer: CommentSigner): number {
   let n = 0
@@ -264,26 +264,26 @@ export function stampComments(repo: Repo, projectId: string, signer: CommentSign
   return n
 }
 
-// ---------- Übernehmen ----------
+// ---------- Taking over ----------
 
 export interface CommentApplyCtx {
-  /** Geteilter Bereich: Autor und Signatur prüfen (privat: eigene Geräte, kein Autor) */
+  /** Shared space: verify author and signature (private: own devices, no author) */
   shared: boolean
-  /** Signaturschlüssel eines Mitglieds (null: unbekannt → Eintrag gilt nicht) */
+  /** A member's signing key (null: unknown → entry does not count) */
   keyOf(account: string): Uint8Array | null
-  /** Besitzer/Admin des Bereichs (darf fremde Kommentare löschen) */
+  /** Owner/admin of the space (may delete others' comments) */
   isModerator(account: string): boolean
   verify(key: Uint8Array, r: CommentSyncRecord): boolean
 }
 
-/** unknownSigner: geparkt, weil der Signierer (noch) unbekannt ist – getrennt und knapper begrenzt aufheben */
+/** unknownSigner: parked because the signer is (still) unknown – keep separately and with a tighter limit */
 export type CommentApplyResult = { changed: boolean; orphan?: true; unknownSigner?: true; rejected?: string }
 
 const reject = (why: string): CommentApplyResult => ({ changed: false, rejected: why })
 
 /**
- * Signatur eines geteilten Eintrags prüfen. 'unknown': Schlüssel des Signierers hier (noch) nicht bekannt – etwa Mitgliederliste
- * nicht erreichbar oder als Gast nicht vollständig: nicht verwerfen, sondern später erneut versuchen.
+ * Verify the signature of a shared entry. 'unknown': the signer's key is not (yet) known here – e.g. member list
+ * unreachable or incomplete as a guest: do not discard, but retry later.
  */
 function signedOk(ctx: CommentApplyCtx, r: CommentSyncRecord): boolean | 'unknown' {
   if (!ctx.shared) return true
@@ -295,8 +295,8 @@ function signedOk(ctx: CommentApplyCtx, r: CommentSyncRecord): boolean | 'unknow
 }
 
 /**
- * Eingetroffenen Kommentar-Datensatz übernehmen. Die Marke der Eintrags-Kennung prüft der Aufrufer (muss zu r.v.doc
- * passen). orphan: Doc/Design oder Kommentar ist hier noch nicht da – später noch einmal versuchen.
+ * Take over an arriving comment record. The caller checks the tag of the entry ID (must match r.v.doc).
+ * orphan: doc/design or comment is not here yet – retry later.
  */
 export function applyComment(repo: Repo, projectId: string, raw: CommentSyncRecord, ctx: CommentApplyCtx): CommentApplyResult {
   if (!wellFormed(raw)) return reject('malformed')
@@ -317,7 +317,7 @@ export function applyComment(repo: Repo, projectId: string, raw: CommentSyncReco
     if (tomb) return { changed: false }
     if (ctx.shared) {
       const author = cur ? (cur.author_account ?? '') : null
-      // Unbekannter Kommentar: nur Besitzer/Admin (sonst warten, bis der Kommentar selbst da ist)
+      // Unknown comment: only owner/admin (otherwise wait until the comment itself is here)
       if (author === null && !ctx.isModerator(r.v.by)) return { changed: false, orphan: true }
       if (author !== null && author !== r.v.by && !ctx.isModerator(r.v.by)) return reject('only the author or an owner/admin may delete')
       if (author === '') return reject('own comment, not yet synced')
@@ -352,7 +352,7 @@ export function applyComment(repo: Repo, projectId: string, raw: CommentSyncReco
   const v = r.v
   if (!docExists(repo, projectId, v.doc)) return { changed: false, orphan: true }
   if (ctx.shared) {
-    // Autor ist fest: niemand übernimmt einen fremden oder eigenen, noch nicht abgeglichenen Kommentar
+    // The author is fixed: nobody takes over someone else's or their own not yet synced comment
     if (cur && (cur.author_account ?? '') !== v.author) return reject('different author')
   }
   if (v.parent_id) {
@@ -394,15 +394,15 @@ function deleteWithReplies(repo: Repo, table: Target['table'], id: string): void
   repo.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id)
 }
 
-// ---------- Lokal: Autor, Rechte, Löschen ----------
+// ---------- Local: author, permissions, deletion ----------
 
-/** Kommentar lokal löschen (samt Antworten) und einen Löschvermerk für den Abgleich hinterlegen */
+/** Delete a comment locally (including replies) and leave a deletion marker for the sync */
 export function deleteCommentLocal(repo: Repo, id: string): void {
   const c = findComment(repo, id)
   if (!c) throw new Error(t('This comment no longer exists'))
   repo.db.transaction(() => {
-    // Nur für Kommentare, die schon abgeglichen sind (gesendet oder empfangen) – sonst bliebe der Vermerk bei anderen
-    // ohne passenden Kommentar dauerhaft liegen. Entwürfe gingen ohnehin nie hinaus.
+    // Only for comments that are already synced (sent or received) – otherwise the marker would stay with others
+    // forever without a matching comment. Drafts never went out anyway.
     const synced = repo.db.prepare('SELECT 1 FROM sync_pushed WHERE record_id = ? LIMIT 1').get(`comment:${c.id}`)
     if (c.draft !== 1 && synced) repo.db.prepare('INSERT OR REPLACE INTO hub_comment_tombstones (id, project_id, doc_key, deleted_at, by_account, sig) VALUES (?, ?, ?, ?, NULL, NULL)').run(c.id, c.project_id, c.doc, new Date().toISOString())
     deleteWithReplies(repo, c.table, c.id)

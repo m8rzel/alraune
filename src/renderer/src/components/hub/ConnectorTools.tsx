@@ -1,6 +1,6 @@
-// Werkzeuge eines Connectors: Schalter je Werkzeug, Kennzeichen „schreibt“/„löscht“, geschätzte Kontextkosten,
-// dazu die Harnesses, die den Connector bekommen. Abgeschaltete Werkzeuge sind überall gesperrt; bei HTTP-Connectors
-// blendet der Proxy sie zusätzlich aus der Werkzeugliste aus (lokale stdio-Server zeigen sie weiter an).
+// Tools of a connector: toggle per tool, "writes"/"deletes" labels, estimated context cost,
+// plus the harnesses that get the connector. Disabled tools are blocked everywhere; for HTTP connectors
+// the proxy additionally hides them from the tool list (local stdio servers still show them).
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { ConnectorView } from '@shared/api/hub'

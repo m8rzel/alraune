@@ -1,4 +1,4 @@
-// Ergebnis-Dateien im Chat (src/main/threads/result-files.ts). Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// Result files in the chat (src/main/threads/result-files.ts). Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { ResultFile, ResultFileKind } from '../result-files'
 
 export interface ResultFileInfo {
@@ -7,13 +7,13 @@ export interface ResultFileInfo {
   kind: ResultFileKind
   size: number
   mtime: number
-  /** Liegt auf diesem SSH-Ziel (Vorschau über ssh geholt) */
+  /** Located on this SSH target (preview fetched via ssh) */
   remote?: string
-  /** Kopie liegt schon hier (Vorschau und Öffnen ohne Warten) */
+  /** A copy is already here (preview and opening without waiting) */
   cached?: boolean
 }
 
-/** Ergebnis-Dateien eines Chats oder Projekts, neueste zuerst; threadId für die Zuordnung in der Bibliothek */
+/** Result files of a chat or project, newest first; threadId for the assignment in the library */
 export interface ResultFileEntry extends ResultFile {
   threadId: string | null
   root: string | null
@@ -21,25 +21,25 @@ export interface ResultFileEntry extends ResultFile {
 }
 
 export interface FilesApi {
-  /** Stand der Dateien (gibt es sie auf diesem Gerät noch, Größe) – nur für erlaubte Pfade, sonst exists: false */
+  /** State of the files (do they still exist on this device, size) – only for allowed paths, otherwise exists: false */
   'files.info': (paths: string[], root: string | null) => ResultFileInfo[]
-  /** Vorschaubild (Quick Look) als data-URL oder null */
+  /** Thumbnail (Quick Look) as a data URL or null */
   'files.thumbnail': (path: string, size?: number) => string | null
-  /** Anfang einer Textdatei */
+  /** Beginning of a text file */
   'files.textHead': (path: string) => string | null
-  /** Datei von einem SSH-Ziel holen (große Dateien erst auf Klick); true = Kopie liegt jetzt hier */
+  /** Fetch a file from an SSH target (large files only on click); true = a copy is now here */
   'files.fetch': (path: string) => boolean
   'files.reveal': (path: string) => boolean
-  /** Mit der Standard-App öffnen – nur Dokumente, Bilder und Medien */
+  /** Open with the default app – only documents, images and media */
   'files.open': (path: string) => boolean
-  /** Ordner wählen und die Dateien hineinkopieren; Zahl der kopierten (0 = abgebrochen) */
+  /** Choose a folder and copy the files into it; number of copied files (0 = cancelled) */
   'files.saveTo': (paths: string[]) => number
-  /** In den Projektordner kopieren (Unterordner „Ergebnisse“) */
+  /** Copy into the project folder (subfolder `Ergebnisse`) */
   'files.copyToProject': (paths: string[], projectId: string) => number
-  /** Alle Ergebnis-Dateien eines Chats */
+  /** All result files of a chat */
   'files.ofThread': (threadId: string) => ResultFileEntry[]
-  /** Alle Ergebnis-Dateien eines Projekts (Bibliothek „Dateien“) */
+  /** All result files of a project (library "Files") */
   'files.ofProject': (projectId: string) => ResultFileEntry[]
-  /** Ältere Antworten ohne Kacheln: vorhandene Dateien, die im Text genannt sind (nur gelesen, nichts gespeichert) */
+  /** Older answers without tiles: existing files mentioned in the text (only read, nothing stored) */
   'files.inText': (threadId: string) => { messageId: string; files: ResultFile[] }[]
 }

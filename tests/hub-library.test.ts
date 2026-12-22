@@ -1,4 +1,4 @@
-// Bibliothek: Import (Datei, HTML, Link), Quelle, Versionen (hochladen, ansehen, wiederherstellen), Kommentare → Thread/Chat.
+// Library: import (file, HTML, link), source, versions (upload, view, restore), comments → thread/chat.
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -45,15 +45,15 @@ beforeAll(() => {
 })
 afterAll(() => setDispatcherForTests())
 
-describe('Bibliothek', () => {
-  it('erkennt die Art aus der Dateiendung', () => {
+describe('Library', () => {
+  it('detects the kind from the file extension', () => {
     expect(kindForFile('a.HTML')).toBe('html')
     expect(kindForFile('notiz.md')).toBe('markdown')
     expect(kindForFile('bild.png')).toBe('image')
     expect(kindForFile('daten.zip')).toBe('file')
   })
 
-  it('importiert HTML mit gewählter Quelle und legt Version 1 an', () => {
+  it('imports HTML with the chosen source and creates version 1', () => {
     const f = join(files, 'entwurf.html')
     writeFileSync(f, '<h1>v1</h1>')
     const a = importFile({ projectId, filePath: f, source: 'chatgpt' })
@@ -66,14 +66,14 @@ describe('Bibliothek', () => {
     expect(() => importFile({ projectId, filePath: f, source: 'thread' })).toThrow(/nicht wählbar/)
   })
 
-  it('importiert Markdown mit Vorschau-Seite und beliebige Dateien', () => {
+  it('imports Markdown with a preview page and arbitrary files', () => {
     const md = join(files, 'notiz.md')
     writeFileSync(md, '# Titel\n<script>x</script>')
     const a = importFile({ projectId, filePath: md })
     expect(a.kind).toBe('markdown')
     expect(a.path.endsWith('index.html')).toBe(true)
     expect(versionPreview(a.id, 1).html).toContain('&lt;script&gt;')
-    // Quelltext für die gerenderte Vorschau (react-markdown ohne rohes HTML)
+    // Source text for the rendered preview (react-markdown without raw HTML)
     expect(versionPreview(a.id, 1).markdown).toBe('# Titel\n<script>x</script>')
     const bin = join(files, 'daten.bin')
     writeFileSync(bin, Buffer.from([1, 2, 3]))
@@ -82,7 +82,7 @@ describe('Bibliothek', () => {
     expect(versionPreview(b.id, 1).fileName).toBe('daten.bin')
   })
 
-  it('importiert Links nur mit http(s)', () => {
+  it('imports links only with http(s)', () => {
     const l = importLink({ projectId, url: 'https://v0.dev/chat/abc', source: 'v0' })
     expect(l.kind).toBe('link')
     expect(l.source).toBe('v0')
@@ -94,7 +94,7 @@ describe('Bibliothek', () => {
     expect(setSource(l.id, 'gemini').source).toBe('gemini')
   })
 
-  it('Versionen: hochladen, alte ansehen, wiederherstellen', () => {
+  it('versions: upload, view old ones, restore', () => {
     const f1 = join(files, 'seite.html')
     writeFileSync(f1, '<p>eins</p>')
     const a = importFile({ projectId, filePath: f1, source: 'upload' })
@@ -114,20 +114,20 @@ describe('Bibliothek', () => {
     expect(() => versionPreview(a.id, 9)).toThrow(/Version 9/)
   })
 
-  it('übernimmt per MCP veröffentlichte Artefakte mit Quelle Thread und Version 1', () => {
+  it('takes over artifacts published via MCP with source thread and version 1', () => {
     const art = publishArtifact({ projectId, threadId }, { title: 'Hero', html: '<b>hero</b>' })
     const row = listHubArtifacts(projectId).find((x) => x.id === art.id)!
     expect(row.source).toBe('thread')
     expect(listVersions(art.id)).toHaveLength(1)
     expect(() => setSource(art.id, 'upload')).toThrow()
-    // neue Version auf ein MCP-Artefakt
+    // new version on an MCP artifact
     const f = join(files, 'hero2.html')
     writeFileSync(f, '<b>hero2</b>')
     expect(uploadVersion(art.id, f).version).toBe(2)
     expect(versionPreview(art.id, 1).html).toBe('<b>hero</b>')
   })
 
-  it('Kommentare gehen an den erzeugenden Thread, sonst in den Projekt-Chat', async () => {
+  it('comments go to the creating thread, otherwise to the project chat', async () => {
     const art = publishArtifact({ projectId, threadId }, { title: 'Pricing', html: '<i>x</i>', newArtifact: true })
     sent.length = 0
     const c = await addComment(art.id, '  Button größer  ')
@@ -145,7 +145,7 @@ describe('Bibliothek', () => {
     expect(artifactCommentText({ title: 'X', version: 3 }, 'a')).toBe('Kommentar zu Artefakt „X“ v3: a')
   })
 
-  it('vermerkt Zustellfehler am Kommentar', async () => {
+  it('notes delivery errors on the comment', async () => {
     const art = publishArtifact({ projectId, threadId }, { title: 'Fehler', html: '<i>x</i>', newArtifact: true })
     setDispatcherForTests({
       sendToThread: async () => {
@@ -162,8 +162,8 @@ describe('Bibliothek', () => {
   })
 })
 
-describe('Artefakte unabhängig von der Harness', () => {
-  it('liest Markdown-Quelle und HTML, schreibt neue Versionen aus Text', () => {
+describe('Artifacts independent of the harness', () => {
+  it('reads Markdown source and HTML, writes new versions from text', () => {
     const md = publishArtifact({ projectId, threadId }, { title: 'Notiz', markdown: '# Hallo', newArtifact: true })
     expect(readArtifactText(md.id)).toMatchObject({ format: 'markdown', text: '# Hallo', version: 1, truncated: false })
     const v2 = addVersionFromText(md.id, { markdown: '# Hallo 2' }, 'Überschrift')
@@ -175,7 +175,7 @@ describe('Artefakte unabhängig von der Harness', () => {
     expect(readArtifactText(html.id)).toMatchObject({ format: 'html', text: '<p>a</p>' })
   })
 
-  it('MCP-Werkzeuge: Liste, Lesen und Fortschreiben nur im eigenen Projekt', () => {
+  it('MCP tools: list, read and update only in the own project', () => {
     const a = publishArtifact({ projectId, threadId }, { title: 'Bericht', html: '<h1>1</h1>', newArtifact: true })
     expect(listArtifactsText(projectId)).toContain(`${a.id} · Bericht · html · Version 1`)
     expect(readArtifactForTool(projectId, a.id)).toContain('<h1>1</h1>')
@@ -187,7 +187,7 @@ describe('Artefakte unabhängig von der Harness', () => {
     expect(() => updateArtifactForTool({ projectId, threadId }, a.id, {})).toThrow(/html or markdown/)
   })
 
-  it('übernimmt Dateien aus .leitstand/artifacts/ des Arbeitsordners, gleiche Datei → neue Version', () => {
+  it('takes over files from .leitstand/artifacts/ of the working folder, same file → new version', () => {
     const wt = mkdtempSync(join(tmpdir(), 'leitstand-wt-'))
     const t = getRepo().createThread({ projectId, title: 'Grok-Thread', harness: 'grok', status: 'review' })
     getRepo().updateThread(t.id, { worktreePath: wt })
@@ -206,7 +206,7 @@ describe('Artefakte unabhängig von der Harness', () => {
     expect(a2.version).toBe(2)
     expect(readArtifactText(a.id).text).toBe('<h1>v2</h1>')
     expect(() => adoptWorkdirArtifact(t.id, '../geheim.html')).toThrow(/Nur Dateien direkt/)
-    // .leitstand/artifacts als Verknüpfung nach außen: nichts anbieten, nichts übernehmen
+    // .leitstand/artifacts as a link pointing outside: offer nothing, take over nothing
     const wt2 = mkdtempSync(join(tmpdir(), 'leitstand-wt2-'))
     const outside = mkdtempSync(join(tmpdir(), 'leitstand-out-'))
     writeFileSync(join(outside, 'privat.html'), 'privat')
@@ -216,14 +216,14 @@ describe('Artefakte unabhängig von der Harness', () => {
     getRepo().updateThread(t2.id, { worktreePath: wt2 })
     expect(listWorkdirArtifacts(t2.id)).toEqual([])
     expect(() => adoptWorkdirArtifact(t2.id, join('.leitstand', 'artifacts', 'privat.html'))).toThrow(/Verknüpfung nach außen/)
-    // SSH-Projekt: lokaler Pfad wäre die falsche Kopie → nichts anbieten, nichts übernehmen
+    // SSH project: the local path would be the wrong copy → offer nothing, take over nothing
     const sshProject = getRepo().createProject({ name: 'Fern', path: '/tmp' }).id
     getRepo().updateProject(sshProject, { location: 'ssh:mini' })
     const st = getRepo().createThread({ projectId: sshProject, title: 'Fern', harness: 'grok', status: 'review' })
     getRepo().updateThread(st.id, { worktreePath: wt })
     expect(listWorkdirArtifacts(st.id)).toEqual([])
     expect(() => adoptWorkdirArtifact(st.id, f.relPath)).toThrow(/SSH target/)
-    // Verknüpfung auf eine Datei außerhalb: weder angeboten noch übernommen
+    // Link to a file outside: neither offered nor taken over
     writeFileSync(join(wt, 'geheim.txt'), 'geheim')
     symlinkSync(join(wt, 'geheim.txt'), join(wt, '.leitstand', 'artifacts', 'link.txt'))
     expect(listWorkdirArtifacts(t.id).map((x) => x.relPath)).not.toContain(join('.leitstand', 'artifacts', 'link.txt'))

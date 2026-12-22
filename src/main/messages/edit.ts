@@ -1,6 +1,6 @@
-// Eigene Nachricht an Ort und Stelle bearbeiten (Stift in der Hover-Leiste, wie bei claude.ai). Nur der sichtbare Text
-// ändert sich; Aufträge (Pillen) und Anhänge der Nachricht bleiben. Die Sitzung der Harness bzw. des Koordinators lässt sich
-// nicht zurückspulen: die Änderung geht deshalb beim nächsten Zug einmal als Hinweis mit (meta.edit.noted, wie Reaktionen).
+// Edit your own message in place (pencil in the hover bar, as on claude.ai). Only the visible text
+// changes; the message's tasks (pills) and attachments stay. The harness's or coordinator's session can't
+// be rewound: the change therefore goes along once as a note with the next turn (meta.edit.noted, like reactions).
 import { joinAttachments, splitAttachments } from '@shared/attachments'
 import { joinTags, splitTags } from '@shared/tags'
 import type { Message } from '@shared/types'
@@ -17,7 +17,7 @@ interface EditMeta {
   noted?: boolean
 }
 
-/** Sichtbarer Text einer Nutzer-Nachricht (ohne Aufträge und Anhänge) */
+/** Visible text of a user message (without tasks and attachments) */
 export function visibleText(content: string): string {
   return splitTags(splitAttachments(content).text).text
 }
@@ -36,7 +36,7 @@ export function editUserMessage(messageId: string, text: string): Message {
   const tagged = splitTags(withFiles.text)
   if (tagged.text === text) return m
   const content = joinAttachments(joinTags(text, tagged.tags), withFiles.attachments)
-  // Die erste Fassung bleibt der Bezug, solange der Hinweis noch nicht weitergegeben wurde
+  // The first version stays the reference as long as the note hasn't been passed on yet
   const prev = m.meta.edit as EditMeta | undefined
   const before = prev && !prev.noted ? prev.before : tagged.text
   const edit: EditMeta = { before, at: new Date().toISOString(), noted: false }
@@ -52,7 +52,7 @@ const cut = (s: string, n = 200) => {
   return t.length > n ? `${t.slice(0, n)}…` : t
 }
 
-/** Noch nicht weitergegebene Bearbeitungen eines Verlaufs als Hinweise; markiert sie als weitergegeben. */
+/** Edits of a history not yet passed on, as notes; marks them as passed on. */
 export function takeEditHints(projectId: string, threadId: string | null): string[] {
   const repo = getRepo()
   const out: string[] = []

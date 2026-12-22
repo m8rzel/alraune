@@ -1,6 +1,6 @@
-// Einmaliger Hinweis in der Seitenleiste nach einem Neustart: Threads, die beim Beenden liefen und jetzt „Gestoppt“ sind.
-// „Alle fortsetzen“ oder „Einzeln ansehen“ (Liste, Klick öffnet den Thread). × blendet ihn dauerhaft aus; fortgesetzte
-// Threads fallen von selbst heraus, ohne verbleibende verschwindet der Hinweis.
+// One-time notice in the sidebar after a restart: threads that were running at shutdown and are now "Stopped".
+// "Resume all" or "View individually" (list, click opens the thread). × hides it permanently; resumed
+// threads drop out on their own, with none left the notice disappears.
 import { useState } from 'react'
 import { t, tn } from '@shared/i18n'
 import { ChevronDown, ChevronRight, CirclePause, Play, X } from 'lucide-react'
@@ -61,7 +61,7 @@ export function InterruptedNotice() {
               <li key={th.threadId}>
                 <button className="flex w-full min-w-0 flex-col rounded-md px-1.5 py-1 text-left hover:bg-hover" onClick={() => {
                     s.openThread(th.projectId, th.threadId, th.title)
-                    // Angesehen: verlässt den Hinweis (Fortsetzen geht dann im Thread selbst)
+                    // Viewed: leaves the notice (resuming then happens in the thread itself)
                     void act('threads.dismissInterrupted', [th.threadId]).then(() => notice.reload())
                   }}
                 >

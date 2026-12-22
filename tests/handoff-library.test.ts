@@ -1,5 +1,5 @@
-// Gerätewechsel v3: Bibliothek (Skills, Plugins, Connectors ohne Geheimnisse), Auswahl je Projekt/Thread,
-// Rechte-Stufe. Hin und zurück darf die Gerätesache der Quelle (ID, enabled, Token, Definition) nicht ändern.
+// Device switch v3: library (skills, plugins, connectors without secrets), selection per project/thread,
+// permission level. There and back must not change the source's device-owned data (ID, enabled, token, definition).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -83,8 +83,8 @@ async function transfer(from: Device, to: Device, projectId: string, resumeThrea
 
 const setting = (d: Device, key: string) => d.repo.getSetting<unknown>(key, null)
 
-describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
-  it('nimmt genutzte Skills/Plugins/Connectors mit, ohne Geheimnisse, und spiegelt die Auswahl per Name', async () => {
+describe('Device switch v3: library and selection', () => {
+  it('takes used skills/plugins/connectors along, without secrets, and mirrors the selection by name', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
@@ -112,10 +112,10 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     const { bundle, result } = await transfer(A, B, src.projectId)
     const json = JSON.stringify(bundle.data)
     expect(json).not.toContain('GEHEIM')
-    expect(bundle.data.library!.connectors.map((c) => c.name)).toEqual(['docs', 'lokal']) // „fremd“ gilt hier nicht
+    expect(bundle.data.library!.connectors.map((c) => c.name)).toEqual(['docs', 'lokal']) // "fremd" does not count here
     expect(bundle.data.library!.connectorPicks[`threads.connectorsOff.${src.threadId}`]).toEqual(['docs'])
 
-    // Skills/Plugins am Ziel
+    // Skills/plugins on the target
     expect(existsSync(join(B.dataDir, 'skills', 'review-hilfe', 'SKILL.md'))).toBe(true)
     const skill = B.repo.db.prepare('SELECT * FROM hub_skills WHERE name = ?').get('review-hilfe') as { enabled: number; source: string }
     expect(skill.enabled).toBe(1)
@@ -127,7 +127,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     ])
     expect(readFileSync(join(B.dataDir, 'plugins', 'markt', 'werkzeug', 'commands', 'hallo.md'), 'utf8')).toBe('Sag hallo\n')
 
-    // Connectors: aus, ohne Geheimnisse, Client-ID öffentlich, Pfade umgeschrieben, Hinweis gesetzt
+    // Connectors: off, without secrets, client ID public, paths rewritten, notice set
     const cons = B.repo.db.prepare('SELECT * FROM hub_connectors ORDER BY name').all() as Record<string, string | number>[]
     expect(cons.map((c) => [c.name, c.enabled, c.scope])).toEqual([
       ['docs', 0, 'all'],
@@ -137,19 +137,19 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(String(lokal.command)).toBe(join(B.home, 'bin', 'server'))
     expect(JSON.parse(String(lokal.args))).toEqual([join(B.home, 'cfg.json'), '--port', '3'])
     expect(JSON.parse(String(cons[0].auth_meta))).toEqual({ clientId: 'oeffentlich-123' })
-    // Client-Secret wandert nicht, der Hinweis nennt es aber
+    // Client secret does not move, but the notice names it
     expect(setting(B, `connectors.handoffNote.${cons[0].id}`)).toMatchObject({ masked: ['OAuth-Client-Secret'] })
     expect(JSON.parse(String(cons[0].disabled_tools))).toEqual(['loeschen'])
     expect(B.repo.db.prepare('SELECT COUNT(*) AS n FROM hub_connector_secrets').get()).toEqual({ n: 0 })
     expect(setting(B, `connectors.handoffNote.${lokal.id}`)).toMatchObject({ from: 'A', headers: ['Authorization'], env: ['API_KEY'] })
-    // Projekt-Freischaltung in der Bedeutung des Ziels
+    // Project enablement in the target's meaning
     expect(B.repo.db.prepare('SELECT mode FROM hub_connector_scopes WHERE connector_id = ? AND project_id = ?').get(lokal.id, src.projectId)).toEqual({
       mode: 'only'
     })
-    // Auswahl per Name auf die IDs des Ziels
+    // Selection by name onto the target's IDs
     expect(setting(B, `threads.connectorsOff.${src.threadId}`)).toEqual([cons[0].id])
     expect(setting(B, `projects.coordinatorConnectors.${src.projectId}`)).toEqual([lokal.id])
-    // einfache Schlüssel
+    // simple keys
     expect(setting(B, `threads.skillsOff.${src.threadId}`)).toEqual(['review-hilfe'])
     expect(setting(B, `threads.pluginsOff.${src.threadId}`)).toEqual(['werkzeug@markt'])
     expect(setting(B, `drafts.skillsOff.${src.projectId}`)).toEqual(['review-hilfe'])
@@ -163,7 +163,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(result.warnings.some((w) => w.includes('docs, lokal'))).toBe(true)
   })
 
-  it('hin und zurück: Quelle behält ID, enabled, Token und Definition; Auswahl kommt geändert zurück', async () => {
+  it('there and back: source keeps ID, enabled, token and definition; selection comes back changed', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
@@ -175,11 +175,11 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
 
     await transfer(A, B, src.projectId)
     const bId = (B.repo.db.prepare("SELECT id FROM hub_connectors WHERE name = 'docs'").get() as { id: string }).id
-    // Drüben: Connector im Thread wieder an, im Projekt aus, Rechte-Stufe geändert
+    // Over there: connector on again in the thread, off in the project, permission level changed
     B.repo.setSetting(`threads.connectorsOff.${src.threadId}`, [])
     B.repo.db.prepare("INSERT INTO hub_connector_scopes (connector_id, project_id, mode) VALUES (?, ?, 'off')").run(bId, src.projectId)
     B.repo.setSetting(`permissions.level.${src.projectId}`, 'ask')
-    // Projekt wieder „aktiv“ machen wie nach einem echten Wechsel (Sperre liegt sonst auf A)
+    // Make the project "active" again as after a real switch (otherwise the lock sits on A)
     await transfer(B, A, src.projectId)
 
     expect(A.repo.db.prepare('SELECT * FROM hub_connectors').all()).toEqual(before)
@@ -192,7 +192,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(setting(A, `permissions.level.${src.projectId}`)).toBe('ask')
   })
 
-  it('Namensgleichheit: Ziel gewinnt, Dateien des Ziels bleiben unangetastet und werden nicht angefordert', async () => {
+  it('name clash: target wins, target\'s files stay untouched and are not requested', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
@@ -203,7 +203,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     addConnector(B, 'con_B1', 'docs', { command: '/opt/b', enabled: false })
     const { missing, plan, bundle } = await transfer(A, B, src.projectId)
     expect(readFileSync(join(B.dataDir, 'skills', 'gemeinsam', 'SKILL.md'), 'utf8')).toContain('Version B')
-    // Skill-Datei der Quelle wird weder angefordert noch geschrieben
+    // Source's skill file is neither requested nor written
     expect(plan.skipRoots).toContain('skill-1')
     const skillFile = bundle.manifest.find((e) => e.path === 'skill-1/SKILL.md')!
     expect(missing.some((m) => m.sha256 === skillFile.sha256)).toBe(false)
@@ -213,7 +213,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(setting(B, 'connectors.handoffNote.con_B1')).toBeNull()
   })
 
-  it('Quelle v2 (ohne Bibliothek): Ziel lässt Bibliothek und neue Schlüssel stehen', async () => {
+  it('source v2 (without library): target leaves library and new keys in place', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
@@ -236,7 +236,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(B.repo.db.prepare("SELECT name FROM hub_skills WHERE name = 'nur-b'").get()).toBeTruthy()
   })
 
-  it('leert Zugangsdaten in Adresse und Argumenten und vermerkt sie am Ziel', async () => {
+  it('clears credentials in address and arguments and notes them on the target', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
@@ -288,7 +288,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(setting(B, `connectors.handoffNote.${rows[1].id}`)).toMatchObject({ masked: ['?api_key'] })
   })
 
-  it('weist Bibliotheksnamen ab, die aus dem Ordner führen', async () => {
+  it('rejects library names that lead out of the folder', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
@@ -322,7 +322,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(() => planImport(evil({ connectorPicks: { k: [1] } }) as never, target, B.repo)).toThrow(/Auswahl/)
   })
 
-  it('verwaister Ordner am Ziel: dessen Inhalt gilt, Eintrag wird angelegt', async () => {
+  it('orphaned folder on the target: its content counts, entry is created', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
@@ -336,7 +336,7 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(result.warnings.some((w) => w.includes('waise') && w.includes('gab es hier schon'))).toBe(true)
   })
 
-  it('„Ohne Projekt“ wandert nur als einzelne Chats (siehe handoff-inbox.test.ts)', async () => {
+  it('"Ohne Projekt" moves only as individual chats (see handoff-inbox.test.ts)', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
     await expect(exportBundle({ repo: A.repo, projectId: 'prj_inbox', dataDir: A.dataDir, home: A.home, deviceName: 'A' })).rejects.toThrow(/Keine Chats ohne Projekt/)

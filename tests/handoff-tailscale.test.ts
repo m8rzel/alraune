@@ -1,4 +1,4 @@
-// Tailscale-Auswertung (ohne CLI) und Geräteliste in der DB.
+// Tailscale parsing (without CLI) and device list in the DB.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,20 +19,20 @@ const STATUS = {
 }
 
 describe('Tailscale', () => {
-  it('erzwingt den CLI-Modus des App-Bundles, auch ohne Terminal-Umgebung', () => {
+  it('forces the app bundle\'s CLI mode, even without a terminal environment', () => {
     const env = cliEnv({ PATH: '/usr/bin:/bin', HOME: '/Users/x' })
     expect(env.TAILSCALE_BE_CLI).toBe('1')
     expect(env.PATH).toBe('/usr/bin:/bin')
   })
 
-  it('liest Self, Peers und Login', () => {
+  it('reads self, peers and login', () => {
     const s = parseStatus(STATUS)
     expect(s.self).toMatchObject({ id: 'nSelf', name: 'MacBook Pro', ipv4: '100.1.1.1', hostname: 'macbook-pro' })
     expect(s.selfLogin).toBe('me@example.com')
     expect(s.peers.map((p) => p.name)).toEqual(['Mac mini', 'Alt', 'Fremd'])
   })
 
-  it('schreibt eigene Geräte in die DB und prüft Leitstand nur bei erreichbaren', async () => {
+  it('writes own devices into the DB and checks Leitstand only for reachable ones', async () => {
     const repo = new Repo(openDatabase(join(mkdtempSync(join(tmpdir(), 'leitstand-ts-')), 't.db')))
     const probed: string[] = []
     const r = await refreshDevices({
@@ -54,15 +54,15 @@ describe('Tailscale', () => {
     ])
   })
 
-  it('ohne Tailscale: leer mit Hinweis', async () => {
+  it('without Tailscale: empty with notice', async () => {
     const repo = new Repo(openDatabase(join(mkdtempSync(join(tmpdir(), 'leitstand-ts-')), 't.db')))
     const r = await refreshDevices({ repo, port: 1, selfServerRunning: false, readStatusImpl: async () => Promise.reject(new Error('Tailscale ist nicht installiert')) })
     expect(r.devices).toEqual([])
     expect(r.hint).toMatch(/Tailscale/)
   })
 
-  // Nur lesend gegen die echte CLI, wenn ausdrücklich gewünscht: LEITSTAND_TAILSCALE_LIVE=1
-  it.skipIf(!process.env.LEITSTAND_TAILSCALE_LIVE)('liest das echte Tailnet (nur lesend)', async () => {
+  // Read-only against the real CLI, only when explicitly requested: LEITSTAND_TAILSCALE_LIVE=1
+  it.skipIf(!process.env.LEITSTAND_TAILSCALE_LIVE)('reads the real tailnet (read-only)', async () => {
     expect(findTailscaleCli()).toBeTruthy()
     const s = await readStatus()
     console.log(

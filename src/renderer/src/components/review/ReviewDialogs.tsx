@@ -1,4 +1,4 @@
-// Dialoge für Übernehmen, Verwerfen und Pull Request eines Threads. Jede Aktion nur nach ausdrücklicher Bestätigung.
+// Dialogs for applying, discarding and pull request of a thread. Each action only after explicit confirmation.
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Copy, GitMerge, GitPullRequest, Trash2 } from 'lucide-react'
 import type { DiffFileSummary, GhStatus, MergeMode, MergePreview } from '@shared/api/review'

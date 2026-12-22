@@ -1,38 +1,38 @@
-// Dateien eines Designs (Bilder, Schriften, Stile …), die beim gemeinsamen Bearbeiten mitgehen: Pfadregeln, Grenzen und
-// die Prüfung fremder Verweise. Reine Logik; Ablage, Abgleich und Übertragung: src/main/sync/design-assets.ts.
-// Im Yjs-Inhalt eines Designs stehen nur Verweise (Pfad → Blob, Schlüssel, Größe, Prüfsumme), nie der Inhalt selbst.
+// Files of a design (images, fonts, styles …) that travel along during collaborative editing: path rules, limits and
+// the check of foreign references. Pure logic; storage, sync and transfer: src/main/sync/design-assets.ts.
+// The Yjs content of a design holds only references (path → blob, key, size, checksum), never the content itself.
 import { BLOB_ID_RE, FILE_KEY_RE, PART_MAX, PART_MIN, SHA256_RE } from './synced-files'
 
-/** Verweis auf eine verschlüsselte Datei beim Server (wie SyncedFileRef, der Name ist der Pfad im Versionsordner) */
+/** Reference to an encrypted file on the server (like SyncedFileRef, the name is the path in the version folder) */
 export interface DesignAssetRef {
-  /** Blob-Kennung beim Server */
+  /** Blob ID on the server */
   b: string
-  /** Schlüssel der Datei (32 Byte, base64url) */
+  /** Key of the file (32 bytes, base64url) */
   k: string
-  /** Größe des Klartexts in Byte */
+  /** Size of the plaintext in bytes */
   s: number
-  /** SHA-256 des Klartexts (hex) */
+  /** SHA-256 of the plaintext (hex) */
   h: string
-  /** Klartext-Bytes je Teil */
+  /** Plaintext bytes per part */
   p: number
 }
 
 /**
- * Größte einzelne Datei eines Designs. Eigene Grenze der Designs (zusammen mit Anzahl und Summe je Design): Ein Design
- * wird bei jeder Fassung vollständig abgeglichen, Bilder darin sind Teil der Seite – keine Anhänge, für die es keine
- * feste Grenze mehr gibt.
+ * Largest single file of a design. A limit specific to designs (together with count and total per design): a design
+ * is fully synced on every version, images in it are part of the page – not attachments, which no longer have a
+ * fixed limit.
  */
 export const DESIGN_ASSET_MAX_BYTES = 30 * 1024 * 1024
-/** Höchstens so viele Dateien je Design */
+/** At most this many files per design */
 export const DESIGN_ASSETS_MAX_FILES = 200
-/** Höchstens so viele Byte je Design (Summe) */
+/** At most this many bytes per design (total) */
 export const DESIGN_ASSETS_MAX_TOTAL = 200 * 1024 * 1024
-/** Tiefe im Versionsordner (z. B. boards/img/icons/x.svg = 4) */
+/** Depth in the version folder (e.g. boards/img/icons/x.svg = 4) */
 export const DESIGN_ASSET_MAX_DEPTH = 6
 
 /**
- * Erlaubte Endungen. Kein HTML (Boards gehen über den Yjs-Text, ein fremder Verweis darf nie ein Board überschreiben),
- * nichts Ausführbares außerhalb der abgeschotteten Vorschau.
+ * Allowed extensions. No HTML (boards go through the Yjs text, a foreign reference must never overwrite a board),
+ * nothing executable outside the sandboxed preview.
  */
 export const DESIGN_ASSET_EXTS: ReadonlySet<string> = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.ico', '.bmp',
@@ -41,12 +41,12 @@ export const DESIGN_ASSET_EXTS: ReadonlySet<string> = new Set([
   '.mp4', '.webm', '.mp3', '.wav', '.ogg'
 ])
 
-/** Bilder: für sie zeigt die Vorschau einen Platzhalter, solange die Datei noch geholt wird */
+/** Images: for these the preview shows a placeholder while the file is still being fetched */
 export const DESIGN_IMAGE_EXTS: ReadonlySet<string> = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.ico', '.bmp'])
 
-/** Dateien des Designs selbst – nie ein Asset */
+/** Files of the design itself – never an asset */
 const RESERVED = new Set(['design.json', 'index.html'])
-/** Ein Pfadteil: beginnt mit Buchstabe oder Ziffer (also nie „.“, „..“ oder versteckt), danach übliche Zeichen */
+/** A path segment: starts with a letter or digit (so never ".", ".." or hidden), then common characters */
 const SEGMENT_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._()+@,-]{0,119}$/u
 
 export const assetExt = (path: string): string => {
@@ -56,9 +56,9 @@ export const assetExt = (path: string): string => {
 }
 
 /**
- * Pfad eines Assets relativ zum Versionsordner prüfen (aus eigener Ablage wie aus fremdem Verweis). null: ungültig –
- * absolut, mit „..“/„.“, Rückwärtsstrich, Doppelpunkt, Steuerzeichen, versteckten Teilen, zu tief, zu lang, nicht
- * normalisiert, unerlaubte Endung oder eine Datei des Designs selbst.
+ * Check the path of an asset relative to the version folder (from own storage as well as from a foreign reference). null: invalid –
+ * absolute, with ".."/".", backslash, colon, control characters, hidden segments, too deep, too long, not
+ * normalized, disallowed extension or a file of the design itself.
  */
 export function cleanAssetPath(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw || raw.length > 240) return null
@@ -72,7 +72,7 @@ export function cleanAssetPath(raw: unknown): string | null {
   return raw
 }
 
-/** Ein Verweis aus fremder Hand: alle Felder in Form, sonst null */
+/** A reference from a foreign source: all fields well-formed, otherwise null */
 export function cleanAssetRef(v: unknown): DesignAssetRef | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
   const r = v as Record<string, unknown>
@@ -85,9 +85,9 @@ export function cleanAssetRef(v: unknown): DesignAssetRef | null {
 }
 
 /**
- * Verweise (Pfad → Verweis) aus fremder Hand: ungültige Pfade und Verweise fallen weg, ebenso Pfade, die sich nur in
- * Groß-/Kleinschreibung unterscheiden (würden auf macOS dieselbe Datei treffen). Grenzen: Anzahl und Summe – was darüber
- * hinausgeht, fällt in fester Reihenfolge (nach Pfad) weg, damit alle Geräte dasselbe Ergebnis haben.
+ * References (path → reference) from a foreign source: invalid paths and references are dropped, as are paths that differ
+ * only in upper/lower case (they would hit the same file on macOS). Limits: count and total – whatever exceeds them
+ * is dropped in a fixed order (by path), so all devices get the same result.
  */
 export function cleanAssetRefs(v: unknown): Record<string, DesignAssetRef> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {}

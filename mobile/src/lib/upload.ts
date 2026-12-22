@@ -1,6 +1,6 @@
-// Anhänge vom iPhone auswählen (Kamera, Fotos, Dateien) und in Stücken an den Mac hochladen.
-// Ablauf wie in der Schnittstelle: attachments.dataStart → dataAppend (≤ ATTACHMENT_CHUNK_BYTES roh) → dataFinish;
-// bei Fehler oder Abbruch dataAbort, damit der Platz am Mac frei wird.
+// Pick attachments on the iPhone (camera, photos, files) and upload them to the Mac in chunks.
+// Flow as in the interface: attachments.dataStart → dataAppend (≤ ATTACHMENT_CHUNK_BYTES raw) → dataFinish;
+// on error or abort dataAbort, so the space on the Mac is freed.
 import { Alert } from 'react-native'
 import * as DocumentPicker from 'expo-document-picker'
 import { getInfoAsync, readAsStringAsync } from 'expo-file-system/legacy'
@@ -10,7 +10,7 @@ import type { Transport } from '@/api/transport'
 import { isImagePath } from './attachments'
 import { t } from '@/i18n'
 
-/** Fehlermeldung, wenn der Nutzer den Anhang vor dem Abschluss entfernt hat. */
+/** Error message when the user removed the attachment before it finished. */
 export const UPLOAD_CANCELLED = 'Upload cancelled'
 
 export type PickSource = 'camera' | 'photos' | 'file'
@@ -29,7 +29,7 @@ function imageName(asset: ImagePicker.ImagePickerAsset): string {
   return `foto-${stamp}.${ext}`
 }
 
-/** Auswahl öffnen; null = abgebrochen oder keine Berechtigung (dann mit Hinweis). */
+/** Open the picker; null = cancelled or no permission (then with a hint). */
 export async function pickFile(source: PickSource): Promise<PickedFile | null> {
   if (source === 'file') {
     const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false })
@@ -58,8 +58,8 @@ export interface UploadedFile {
 }
 
 /**
- * Datei an den Mac hochladen; onProgress bekommt 0…1. isCancelled wird vor jedem Stück gefragt (Nutzer hat den
- * Anhang entfernt). Wirft mit deutscher Meldung, wenn es nicht klappt; ein begonnener Upload wird dann abgebrochen.
+ * Upload a file to the Mac; onProgress gets 0…1. isCancelled is asked before every chunk (user has removed the
+ * attachment). Throws with a German message if it fails; an upload that was started is then aborted.
  */
 export async function uploadFile(
   transport: Transport,
@@ -93,7 +93,7 @@ export async function uploadFile(
     onProgress(1)
     return { path: done.path, name: done.name || file.name, image: file.image }
   } catch (err) {
-    // Platz am Mac freigeben; ein Fehler dabei ändert nichts mehr am Ergebnis
+    // Free the space on the Mac; an error here no longer changes the result
     void transport.call('attachments.dataAbort', start.id).catch(() => {})
     throw err
   }

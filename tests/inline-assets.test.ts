@@ -17,8 +17,8 @@ function workdir(): string {
   return d
 }
 
-describe('Lokale Verweise in Artefakten einbetten', () => {
-  it('erkennt lokale Verweise', () => {
+describe('Embedding local references in artifacts', () => {
+  it('detects local references', () => {
     expect(isLocalRef('dist/a.css')).toBe(true)
     expect(isLocalRef('/abs/a.css')).toBe(true)
     expect(isLocalRef('file:///x.css')).toBe(true)
@@ -27,7 +27,7 @@ describe('Lokale Verweise in Artefakten einbetten', () => {
     }
   })
 
-  it('bettet Stylesheet (mit url()), Skript und Bild ein, relativ zum Arbeitsordner und absolut', () => {
+  it('embeds stylesheet (with url()), script and image, relative to the working folder and absolute', () => {
     const d = workdir()
     const html = `<html><head><link rel="stylesheet" href="dist/dyno.css?v=2"><link rel="stylesheet" href="https://fonts.googleapis.com/x"><script src="${join(d, 'app.js')}"></script></head><body><img src="logo.svg" alt=""></body></html>`
     const r = inlineLocalAssets(html, d)
@@ -41,14 +41,14 @@ describe('Lokale Verweise in Artefakten einbetten', () => {
     expect(r.inlined).toHaveLength(4)
   })
 
-  it('meldet fehlende, versteckte und Nicht-Asset-Dateien, statt sie einzulesen', () => {
+  it('reports missing, hidden and non-asset files instead of reading them', () => {
     const d = workdir()
     const r = inlineLocalAssets('<link rel="stylesheet" href="gibtsnicht.css"><link rel="stylesheet" href=".secret/a.css"><img src="notes.txt">', d)
     expect(r.missing).toEqual(['gibtsnicht.css', '.secret/a.css', 'notes.txt'])
     expect(r.html).not.toContain('geheim')
   })
 
-  it('lässt eigenständiges HTML unverändert', () => {
+  it('leaves standalone HTML unchanged', () => {
     const html = '<html><head><style>.a{color:red}</style></head><body><a href="boards/b2.html">weiter</a><svg width="16" height="16"><use href="#i"/></svg></body></html>'
     const r = inlineLocalAssets(html, null)
     expect(r).toEqual({ html, inlined: [], missing: [] })

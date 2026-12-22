@@ -1,6 +1,6 @@
-// Projekt-Rechte speichern und lesen (Tabelle project_permissions, JSON je Projekt).
-// Globale Rechte (Stufe, Heikel-Liste, „überall erlaubt“) und die Stufe je Projekt liegen in der Tabelle settings:
-// beides ändert nur die Oberfläche (IPC), kein MCP-Werkzeug und kein Koordinator; settings gehen nicht in den Handoff.
+// Store and read project permissions (table project_permissions, JSON per project).
+// Global permissions (level, sensitive list, "allowed everywhere") and the level per project are in the settings table:
+// both are changed only by the UI (IPC), no MCP tool and no coordinator; settings don't go into the handoff.
 import {
   DEFAULT_PERMISSION_LEVEL,
   SENSITIVE_ITEMS,
@@ -45,19 +45,19 @@ function storedPermissions(projectId: string): ProjectPermissions {
   }
 }
 
-/** Projekt-Rechte wie gespeichert (für die Oberfläche), mit der Stufe des Projekts, falls abweichend. */
+/** Project permissions as stored (for the UI), with the project's level if different. */
 export function getPermissions(projectId: string): ProjectPermissions {
   return { ...storedPermissions(projectId), levelOverride: getProjectLevel(projectId) }
 }
 
-// ---------- Stufen und globale Rechte ----------
+// ---------- Levels and global permissions ----------
 
 const GLOBAL_KEY = 'permissions.global'
 const levelKey = (projectId: string) => `permissions.level.${projectId}`
 const LEVELS: PermissionLevel[] = ['free', 'workspace', 'ask']
 const isLevel = (v: unknown): v is PermissionLevel => LEVELS.includes(v as PermissionLevel)
 
-/** Standard ohne gespeicherte Werte: „Frei im Arbeitsordner“, alle Heikel-Einträge an (gilt für neue und bestehende Installationen). */
+/** Default without stored values: "Frei im Arbeitsordner", all sensitive entries on (applies to new and existing installations). */
 export function defaultGlobalPermissions(): GlobalPermissions {
   return {
     level: DEFAULT_PERMISSION_LEVEL,
@@ -88,25 +88,25 @@ export function getGlobalPermissions(): GlobalPermissions {
   return cleanGlobal(getRepo().getSetting<Partial<GlobalPermissions> | null>(GLOBAL_KEY, null))
 }
 
-/** Nur über die Oberfläche (IPC „permissions.global.save“) bzw. „überall erlauben“ auf einer Rechtekarte. */
+/** Only via the UI (IPC "permissions.global.save") or "allow everywhere" on a permission card. */
 export function saveGlobalPermissions(patch: Partial<Omit<GlobalPermissions, 'updatedAt'>>, actor = 'user'): GlobalPermissions {
   const repo = getRepo()
   const cur = getGlobalPermissions()
   const next = cleanGlobal({ ...cur, ...patch, sensitive: { ...cur.sensitive, ...(patch.sensitive ?? {}) }, updatedAt: nowIso() })
   repo.setSetting(GLOBAL_KEY, next)
   repo.addEvent('permissions.global.changed', { actor, keys: Object.keys(patch) })
-  // Alle Projekte neu laden lassen (Rechte-Übersicht, Harness-Abbildung)
+  // Have all projects reload (permissions overview, harness mapping)
   emitUi({ type: 'projects.changed' })
   return next
 }
 
-/** Stufe des Projekts, falls sie von der globalen abweicht (null = global). */
+/** Level of the project if it differs from the global one (null = global). */
 export function getProjectLevel(projectId: string): PermissionLevel | null {
   const v = getRepo().getSetting<unknown>(levelKey(projectId), null)
   return isLevel(v) ? v : null
 }
 
-/** Nur über die Oberfläche (IPC „permissions.setLevel“). */
+/** Only via the UI (IPC "permissions.setLevel"). */
 export function setProjectLevel(projectId: string, level: PermissionLevel | null): ProjectPermissions {
   const repo = getRepo()
   if (!repo.getProject(projectId)) throw new Error(t('Project not found'))
@@ -117,7 +117,7 @@ export function setProjectLevel(projectId: string, level: PermissionLevel | null
   return getPermissions(projectId)
 }
 
-/** Wirksame Rechte für Prüfung und Harness: Projekt-Rechte + „überall erlaubt“, mit wirksamer Stufe und Heikel-Liste. */
+/** Effective permissions for checks and harness: project permissions + "allowed everywhere", with effective level and sensitive list. */
 export function effectivePermissions(projectId: string): ProjectPermissions {
   const p = getPermissions(projectId)
   const g = getGlobalPermissions()
@@ -127,7 +127,7 @@ export function effectivePermissions(projectId: string): ProjectPermissions {
     autoAllow: merge(p.autoAllow, g.autoAllow),
     allowedDirs: merge(p.allowedDirs, g.allowedDirs),
     allowTools: merge(p.allowTools, g.allowTools),
-    // Abgeschaltete Werkzeuge lokaler Connectors gelten wie „ablehnen“ (HTTP sperrt der Proxy)
+    // Disabled tools of local connectors count as "reject" (the proxy blocks HTTP)
     denyTools: merge(p.denyTools ?? [], disabledToolKeys(projectId)),
     level: p.levelOverride ?? g.level,
     sensitive: g.sensitive
@@ -149,13 +149,13 @@ export function savePermissions(projectId: string, patch: Partial<Omit<ProjectPe
   return { ...next, levelOverride: getProjectLevel(projectId) }
 }
 
-/** „Immer erlauben in diesem Projekt“ von einer Rechtekarte. */
+/** "Always allow in this project" from a permission card. */
 export function rememberPermission(projectId: string, remember: NonNullable<PermissionCheck['remember']>): ProjectPermissions {
   const next = applyRemember(storedPermissions(projectId), remember)
   return savePermissions(projectId, next, 'permission_card')
 }
 
-/** „Immer erlauben – überall“ von einer Rechtekarte (Befehlsmuster, Ordner, Werkzeug; Netzwerk bleibt je Projekt). */
+/** "Always allow – everywhere" from a permission card (command pattern, folder, tool; network stays per project). */
 export function rememberPermissionGlobal(remember: NonNullable<PermissionCheck['remember']>): GlobalPermissions {
   if (remember.kind === 'network') throw new Error(t('Network can only be allowed per project'))
   const g = getGlobalPermissions()
@@ -163,7 +163,7 @@ export function rememberPermissionGlobal(remember: NonNullable<PermissionCheck['
   return saveGlobalPermissions({ autoAllow: lists.autoAllow, allowedDirs: lists.allowedDirs, allowTools: lists.allowTools }, 'permission_card')
 }
 
-/** Ordner, die für einen Thread immer erlaubt sind (Projekt- und Thread-Arbeitsordner). */
+/** Folders that are always allowed for a thread (project and thread work folders). */
 export function permissionContext(projectId: string, threadId: string | null): PermissionContext {
   const repo = getRepo()
   const project = repo.getProject(projectId)
@@ -172,7 +172,7 @@ export function permissionContext(projectId: string, threadId: string | null): P
   return { roots, cwd: thread?.worktreePath ?? project?.path ?? process.cwd(), readRoots: [skillsRoot()] }
 }
 
-/** Für Adapter: Rechte, falls der Kontext steht (in reinen Parser-Tests nicht) – sonst null. */
+/** For adapters: permissions if the context is set up (not in pure parser tests) – otherwise null. */
 export function permissionsForRun(projectId: string): ProjectPermissions | null {
   try {
     getCtx()

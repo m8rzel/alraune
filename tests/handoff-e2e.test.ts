@@ -1,4 +1,4 @@
-// End-to-end: Gerätewechsel zwischen zwei lokalen "Geräten" über den echten Peer-Server auf 127.0.0.1.
+// End-to-end: device handoff between two local "devices" via the real peer server on 127.0.0.1.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -42,8 +42,8 @@ async function serve(dev: Device, resumed: string[] = []) {
 
 const isGitWorktreeRef = (rel: string) => /^\.git\/worktrees\/[^/]+\/gitdir$/.test(rel) || rel === '.git'
 
-describe('Gerätewechsel end-to-end', () => {
-  it('überträgt Projekt, Worktree, DB, Transkripte; zweiter Lauf nur Geänderte', async () => {
+describe('Device handoff end-to-end', () => {
+  it('transfers project, worktree, DB, transcripts; second run only changed ones', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const B = makeDevice(root, 'Mac-mini')
@@ -63,13 +63,13 @@ describe('Gerätewechsel end-to-end', () => {
       { baseUrl: serverB.url, name: 'Mac mini' }
     )
 
-    // Ablauf
+    // flow
     expect(threadsA.calls.stopped).toEqual([src.threadId])
     expect(resumedOnB).toEqual([src.threadId])
     expect(phases).toEqual(expect.arrayContaining(['pausing', 'packing', 'transferring', 'importing', 'done']))
     expect(A.repo.getProject(src.projectId)).toMatchObject({ lockedByDevice: 'Mac mini' })
 
-    // Pfade auf B
+    // paths on B
     const pB = B.repo.getProject(src.projectId)!
     const projB = join(B.home, 'Projekte', 'demo')
     expect(pB.path).toBe(projB)
@@ -79,7 +79,7 @@ describe('Gerätewechsel end-to-end', () => {
     expect(tB.worktreePath).toBe(wtB)
     expect(tB.sessionId).toBe(src.threadSession)
 
-    // Dateien identisch (sha256), Build-Ordner nicht übertragen, git-Verweise angepasst
+    // files identical (sha256), build folder not transferred, git references adjusted
     expect(treeHashes(projB, isGitWorktreeRef)).toEqual(treeHashes(src.projectPath, isGitWorktreeRef))
     expect(treeHashes(wtB, isGitWorktreeRef)).toEqual(treeHashes(src.worktreePath, isGitWorktreeRef))
     expect(existsSync(join(projB, 'node_modules'))).toBe(false)
@@ -88,14 +88,14 @@ describe('Gerätewechsel end-to-end', () => {
     expect(readFileSync(join(wtB, '.git'), 'utf8')).toContain(projB)
     expect(out.commit.warnings.join(' ')).toContain('.env')
 
-    // Git-Status gleich, Worktree funktionsfähig
+    // git status equal, worktree functional
     expect(git(projB, 'status', '--porcelain')).toBe(statusA)
     expect(git(wtB, 'status', '--porcelain')).toBe(wtStatusA)
     expect(git(wtB, 'rev-parse', '--show-toplevel').trim()).toBe(wtB)
     expect(git(projB, 'worktree', 'list')).toContain(wtB)
     expect(git(projB, 'worktree', 'list')).not.toContain(src.worktreePath)
 
-    // DB-Zeilen
+    // DB rows
     expect(B.repo.listMessages(src.projectId, null)).toHaveLength(1)
     const tMsgs = B.repo.listMessages(src.projectId, src.threadId)
     expect(tMsgs[0].meta).toEqual({ cwd: wtB })
@@ -110,7 +110,7 @@ describe('Gerätewechsel end-to-end', () => {
     expect(B.repo.listArtifacts(src.projectId)).toHaveLength(1)
     expect(readFileSync(join(B.dataDir, 'artifacts', src.projectId, 'bericht.html'), 'utf8')).toBe('<h1>Bericht</h1>')
 
-    // Transkripte am neu kodierten Ort, Pfade darin angepasst; Logins nie übertragen
+    // transcripts at the newly encoded location, paths in them adjusted; logins never transferred
     const coordT = join(B.home, '.claude', 'projects', claudeProjectDirName(projB), `${src.coordSession}.jsonl`)
     const threadT = join(B.home, '.claude', 'projects', claudeProjectDirName(wtB), `${src.threadSession}.jsonl`)
     expect(JSON.parse(readFileSync(coordT, 'utf8')).cwd).toBe(projB)
@@ -118,7 +118,7 @@ describe('Gerätewechsel end-to-end', () => {
     expect(existsSync(join(B.home, '.claude', 'projects', claudeProjectDirName(projB), 'fremde-sitzung.jsonl'))).toBe(false)
     expect(existsSync(join(B.home, '.claude.json'))).toBe(false)
 
-    // ---- Zurück (B → A): nur Geänderte, Löschungen werden nachgezogen
+    // ---- back (B → A): only changed ones, deletions are carried over
     writeFileSync(join(projB, 'src', 'app.ts'), 'export const x = 3 // auf B geändert\n')
     rmSync(join(projB, 'notes.txt'))
     const resumedOnA: string[] = []
@@ -136,7 +136,7 @@ describe('Gerätewechsel end-to-end', () => {
     expect(back.transfer.sentBytes).toBeLessThan(out.transfer.sentBytes / 4)
     expect(readFileSync(join(src.projectPath, 'src', 'app.ts'), 'utf8')).toContain('auf B geändert')
     expect(existsSync(join(src.projectPath, 'notes.txt'))).toBe(false)
-    expect(existsSync(join(src.projectPath, 'node_modules', 'lib', 'index.js'))).toBe(true) // Build-Ordner am Ziel bleibt
+    expect(existsSync(join(src.projectPath, 'node_modules', 'lib', 'index.js'))).toBe(true) // build folder at the target stays
     expect(A.repo.getProject(src.projectId)).toMatchObject({ lockedByDevice: null, path: src.projectPath })
     expect(B.repo.getProject(src.projectId)!.lockedByDevice).toBe('MacBook')
     expect(git(src.projectPath, 'status', '--porcelain')).toBe(git(projB, 'status', '--porcelain'))
@@ -144,7 +144,7 @@ describe('Gerätewechsel end-to-end', () => {
     expect(A.repo.getThread(src.threadId)!.worktreePath).toBe(src.worktreePath)
   })
 
-  it('abgebrochene Übertragung lässt sich fortsetzen', async () => {
+  it('an aborted transfer can be resumed', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const B = makeDevice(root, 'Mac-mini')
@@ -155,7 +155,7 @@ describe('Gerätewechsel end-to-end', () => {
     const threadsA = threadStub()
     threadsA.setRunning([src.threadId])
 
-    // Lauf 1: nach drei Teilen der großen Datei abbrechen
+    // run 1: abort after three parts of the large file
     const ac = new AbortController()
     let bigChunks = 0
     await expect(
@@ -176,11 +176,11 @@ describe('Gerätewechsel end-to-end', () => {
         { baseUrl: serverB.url, name: 'Mac mini' }
       )
     ).rejects.toThrow()
-    expect(threadsA.calls.resumed).toEqual([src.threadId]) // läuft auf A weiter
+    expect(threadsA.calls.resumed).toEqual([src.threadId]) // continues on A
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeNull()
     expect(B.repo.getProject(src.projectId)).toBeNull()
 
-    // Lauf 2: setzt beim gemeldeten Versatz fort, kleine Dateien liegen schon im Zwischenlager
+    // run 2: resumes at the reported offset, small files are already in the staging area
     let bigBytes = 0
     const out = await performHandoff(
       {
@@ -202,10 +202,10 @@ describe('Gerätewechsel end-to-end', () => {
     const projB = join(B.home, 'Projekte', 'demo')
     expect(treeHashes(projB, isGitWorktreeRef)).toEqual(treeHashes(src.projectPath, isGitWorktreeRef))
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBe('Mac mini')
-    expect(existsSync(join(B.dataDir, 'handoff', 'incoming', src.projectId))).toBe(false) // Zwischenlager aufgeräumt
+    expect(existsSync(join(B.dataDir, 'handoff', 'incoming', src.projectId))).toBe(false) // staging area cleaned up
   })
 
-  it('Ziel lehnt ab, wenn es das Projekt ungesperrt und neuer hat; fremde Gegenstellen werden abgewiesen', async () => {
+  it('target rejects if it has the project unlocked and newer; foreign peers are rejected', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const B = makeDevice(root, 'Mac-mini')
@@ -216,7 +216,7 @@ describe('Gerätewechsel end-to-end', () => {
       baseUrl: serverB.url,
       name: 'Mac mini'
     })
-    // A entsperrt künstlich (zwei Geräte aktiv) – B ist neuer → Konflikt
+    // A artificially unlocked (two devices active) – B is newer → conflict
     A.repo.updateProject(src.projectId, { lockedByDevice: null, lockedAt: null })
     A.repo.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run('2000-01-01T00:00:00.000Z', src.projectId)
     await expect(
@@ -226,17 +226,17 @@ describe('Gerätewechsel end-to-end', () => {
       })
     ).rejects.toThrow(/Konflikt/)
 
-    // Verifier lehnt ab → 403
+    // verifier rejects → 403
     const strict = await startPeerServer({ host: '127.0.0.1', port: 0, repo: B.repo, dataDir: B.dataDir, home: B.home, deviceName: 'x', verifier: async () => null })
     servers.push(strict)
     const res = await fetch(`${peerUrl('127.0.0.1', strict.port)}/leitstand/hello`, { headers: { 'x-leitstand': '1' } })
     expect(res.status).toBe(403)
-    // Browser-Anfrage (Origin) → 403, auch mit gültigem Verifier
+    // browser request (Origin) → 403, even with a valid verifier
     const res2 = await fetch(`${serverB.url}/leitstand/hello`, { headers: { 'x-leitstand': '1', origin: 'https://evil.example' } })
     expect(res2.status).toBe(403)
     await expect(startPeerServer({ host: '0.0.0.0', port: 0, repo: B.repo, dataDir: B.dataDir, home: B.home, deviceName: 'x', verifier: testVerifier })).rejects.toThrow()
   })
-  it('Ziel mit Protokoll v2: Quelle (v3) bricht vor dem Anhalten ab', async () => {
+  it('target with protocol v2: source (v3) aborts before pausing', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const src = setupSource(A)
@@ -261,11 +261,11 @@ describe('Gerätewechsel end-to-end', () => {
     expect(threadsA.calls.stopped).toEqual([])
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeFalsy()
   })
-  it('altes Ziel (Protokoll v1): Quelle bricht vor dem Anhalten ab, nichts gesperrt', async () => {
+  it('old target (protocol v1): source aborts before pausing, nothing locked', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const src = setupSource(A)
-    // Gegenstelle wie Leitstand bis ecfd788: hello ohne protocol, version 1
+    // peer like Alraune up to ecfd788: hello without protocol, version 1
     const old = createServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ app: 'leitstand', version: 1, deviceName: 'Alt' }))
@@ -288,14 +288,14 @@ describe('Gerätewechsel end-to-end', () => {
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeNull()
   })
 
-  it('Ziel mit älterem Schema lehnt das Angebot ab, statt Felder still zu verwerfen', async () => {
+  it('target with an older schema rejects the offer instead of silently discarding fields', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const B = makeDevice(root, 'Mac-mini')
     const src = setupSource(A)
     const bundle = await exportBundle({ repo: A.repo, projectId: src.projectId, dataDir: A.dataDir, home: A.home, deviceName: A.name })
     expect(schemaGaps(B.repo, bundle.data)).toEqual([])
-    // Neuere Quelle: zusätzliche Spalte mit Inhalt und eine Tabelle, die B nicht kennt
+    // newer source: additional column with content and a table that B does not know
     const data = { ...bundle.data, tables: { ...bundle.data.tables, projects: bundle.data.tables.projects.map((r) => ({ ...r, future_col: 'x', empty_col: null })), future_table: [{ id: 1 }] } }
     expect(schemaGaps(B.repo, data as typeof bundle.data)).toEqual(['projects.future_col', 'future_table'])
     const serverB = await serve(B)
@@ -311,7 +311,7 @@ describe('Gerätewechsel end-to-end', () => {
     expect(B.repo.getProject(src.projectId)).toBeNull()
   })
 
-  it('zu wenig Platz am Ziel (simuliert): Abbruch vor der Übertragung, Quelle läuft weiter', async () => {
+  it('too little space at the target (simulated): abort before the transfer, source keeps running', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const B = makeDevice(root, 'Mac-mini')
@@ -333,7 +333,7 @@ describe('Gerätewechsel end-to-end', () => {
       delete process.env.LEITSTAND_HANDOFF_FREE_BYTES
     }
     expect(sent).toEqual([])
-    // Auch das Ziel meldet die Ablehnung (sonst stünde eine eigene Rückholung dort ewig bei 5 %)
+    // the target also reports the rejection (otherwise its own retrieval would stay at 5 % forever there)
     expect(serverB.progress.at(-1)).toMatchObject({ phase: 'failed', detail: expect.stringMatching(/Zu wenig Platz/) })
     expect(threadsA.calls.resumed).toEqual([src.threadId])
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeNull()
@@ -341,14 +341,14 @@ describe('Gerätewechsel end-to-end', () => {
     const staging = join(B.dataDir, 'handoff', 'incoming', src.projectId)
     expect(existsSync(join(staging, 'offer.json'))).toBe(false)
     expect(existsSync(join(staging, 'blobs')) ? readdirSync(join(staging, 'blobs')) : []).toEqual([])
-    // Mit genug Platz klappt es danach
+    // with enough space it works afterwards
     await performHandoff({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadsA.control }, src.projectId, {
       baseUrl: serverB.url,
       name: 'Mac mini'
     })
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBe('Mac mini')
   })
-  it('Rückweg: neuer Pfad mit Inhalt, den das Ziel schon unter anderem Pfad hat (git-Ref auf denselben Commit)', async () => {
+  it('way back: new path with content the target already has under another path (git ref to the same commit)', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const B = makeDevice(root, 'Mac-mini')
@@ -357,7 +357,7 @@ describe('Gerätewechsel end-to-end', () => {
     const serverA = await serve(A)
     await performHandoff({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadStub().control }, src.projectId, { baseUrl: serverB.url, name: 'Mac mini' })
     const projB = B.repo.getProject(src.projectId)!.path
-    // Auf B: neuer Branch auf denselben Commit (Ref-Datei mit identischem Inhalt wie refs/heads/main) und eine Kopie
+    // on B: new branch on the same commit (ref file with identical content to refs/heads/main) and a copy
     git(projB, 'branch', 'neu-auf-b')
     writeFileSync(join(projB, 'README-kopie.md'), readFileSync(join(projB, 'README.md')))
     const sent: string[] = []
@@ -372,14 +372,14 @@ describe('Gerätewechsel end-to-end', () => {
     expect(git(src.projectPath, 'rev-parse', 'neu-auf-b').trim()).toBe(git(src.projectPath, 'rev-parse', 'main').trim())
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeNull()
   })
-  it('Netzfehler werden verständlich gemeldet', async () => {
+  it('network errors are reported understandably', async () => {
     const refused = new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) })
     expect(explainNetworkError(refused, 'Mac mini').message).toMatch(/^Übertragung zu Mac mini unterbrochen: Alraune dort ist nicht \(mehr\) erreichbar\. .*neuer Versuch setzt/)
     const reset = new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNRESET' }) })
     expect(explainNetworkError(reset, 'Mac mini').message).toContain('Verbindung abgebrochen (ECONNRESET)')
     const other = new Error('Konflikt: …')
     expect(explainNetworkError(other, 'Mac mini')).toBe(other)
-    // Gegenstelle stirbt mitten im Lauf: Port ohne Server
+    // peer dies in the middle of the run: port without a server
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const src = setupSource(A)

@@ -1,5 +1,5 @@
-// Sperre nach Gerätewechsel: Ein Projekt, das auf ein anderes Gerät umgezogen ist, darf hier nicht weiterarbeiten.
-// Nie zwei Geräte gleichzeitig am selben Stand.
+// Lock after a device switch: a project that has moved to another device must not keep working here.
+// Never two devices at the same state at the same time.
 import { getRepo } from '../context'
 import { t } from '@shared/i18n'
 
@@ -12,7 +12,7 @@ export function assertProjectUnlocked(projectId: string): void {
   }
 }
 
-/** Chats ohne Projekt ziehen einzeln um: dann ist nur dieser Thread gesperrt, nicht das ganze (versteckte) Projekt. */
+/** Chats without a project move individually: then only this thread is locked, not the whole (hidden) project. */
 export function assertThreadUnlocked(threadId: string): void {
   const th = getRepo().getThread(threadId)
   if (th?.lockedByDevice) {

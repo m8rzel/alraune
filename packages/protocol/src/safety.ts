@@ -1,7 +1,7 @@
-// Sicherheitscode zum Vergleichen zwischen zwei Personen (wie Signal): 60 Ziffern in 12 Fünfergruppen,
-// je 30 Ziffern pro Person aus ihrem Signatur- UND Box-Schlüssel, sortiert, damit beide denselben Code sehen.
-// Der Box-Schlüssel gehört dazu, weil an ihn verschlossen wird: sonst könnte der Server bei passendem Code einen
-// eigenen Box-Schlüssel unterschieben.
+// Safety code for comparison between two people (like Signal): 60 digits in 12 groups of five,
+// 30 digits per person from their signing AND box key, sorted so both see the same code.
+// The box key is included because things are sealed to it: otherwise the server could slip in a box key of its own
+// with a matching code.
 import { sodium, unb64, utf8 } from './sodium'
 
 export interface SafetyKeys { signPublic: string; boxPublic: string }

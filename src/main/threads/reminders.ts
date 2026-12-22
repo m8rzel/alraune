@@ -1,9 +1,9 @@
-// Erinnerungen: Threads im Status „Erinnerung gesetzt“ werden zum Zeitpunkt wieder zu „Braucht dich“.
+// Reminders: threads with status "Erinnerung gesetzt" become "Braucht dich" again at the set time.
 import type { Thread } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 
-/** Fällige Erinnerungen auslösen; gibt die ausgelösten Threads zurück. */
+/** Fire due reminders; returns the fired threads. */
 export function fireDueReminders(now = new Date()): Thread[] {
   const repo = getRepo()
   const due = repo.listThreadsByStatus(['reminder']).filter((t) => t.reminderAt && new Date(t.reminderAt) <= now)

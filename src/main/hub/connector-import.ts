@@ -1,13 +1,13 @@
-// Import vorhandener MCP-Server aus den Konfigurationen der CLIs – NUR LESEND:
-//   Claude Code: ~/.claude.json (mcpServers global, projects[<pfad>].mcpServers), <projekt>/.mcp.json
-//   Codex:       $CODEX_HOME/config.toml bzw. ~/.codex/config.toml ([mcp_servers.*])
-//   Gemini CLI:  ~/.gemini/settings.json und <projekt>/.gemini/settings.json (mcpServers)
-//   OpenCode:    ~/.config/opencode/opencode.json[c] bzw. config.json und <projekt>/opencode.json[c] (mcp)
-//   Grok Build:  $GROK_HOME/config.toml bzw. ~/.grok/config.toml und <projekt>/.grok/config.toml ([mcp_servers.*])
-// Werte von Kopfzeilen/Umgebung gehen nur in den verschlüsselten Speicher (saveConnector), nie in DB-Klartext, Logs oder
-// an die Oberfläche (Vorschau maskiert). Verweise auf Umgebungsvariablen (${VAR}, $VAR, {env:VAR}, env_http_headers …)
-// werden beim Übernehmen aus der Umgebung der App aufgelöst. Argumente/URLs, die wie Geheimnisse aussehen, werden nicht
-// übernommen (sie stünden sonst im Klartext in der DB).
+// Import of existing MCP servers from the CLIs' configurations – READ ONLY:
+//   Claude Code: ~/.claude.json (mcpServers global, projects[<path>].mcpServers), <project>/.mcp.json
+//   Codex:       $CODEX_HOME/config.toml or ~/.codex/config.toml ([mcp_servers.*])
+//   Gemini CLI:  ~/.gemini/settings.json and <project>/.gemini/settings.json (mcpServers)
+//   OpenCode:    ~/.config/opencode/opencode.json[c] or config.json and <project>/opencode.json[c] (mcp)
+//   Grok Build:  $GROK_HOME/config.toml or ~/.grok/config.toml and <project>/.grok/config.toml ([mcp_servers.*])
+// Header/environment values only go into the encrypted store (saveConnector), never into DB plaintext, logs or
+// the UI (preview masked). References to environment variables (${VAR}, $VAR, {env:VAR}, env_http_headers …)
+// are resolved from the app's environment when importing. Arguments/URLs that look like secrets are not
+// imported (they would otherwise be in plaintext in the DB).
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -39,7 +39,7 @@ interface RawServer {
 
 export interface ImportContext {
   home: string
-  /** Projektordner (Leitstand-Projekte) für projektbezogene Dateien. */
+  /** Project folders (Leitstand projects) for project-specific files. */
   projectPaths: string[]
   env: Record<string, string | undefined>
   codexHome?: string
@@ -54,24 +54,24 @@ export function defaultImportContext(): ImportContext {
       .map((p) => p.path)
       .filter(Boolean)
   } catch {
-    /* ohne Kontext keine Projekte */
+    /* without context no projects */
   }
   return { home: homedir(), projectPaths, env: process.env, codexHome: process.env.CODEX_HOME, grokHome: process.env.GROK_HOME }
 }
 
-// ---------- Werte, Verweise, Geheimnisse ----------
+// ---------- Values, references, secrets ----------
 
-/** Verweis-Schreibweisen je Quelle: Claude ${VAR}/${VAR:-x}, Gemini zusätzlich $VAR, OpenCode {env:VAR}, Codex keine. */
+/** Reference syntaxes per source: Claude ${VAR}/${VAR:-x}, Gemini additionally $VAR, OpenCode {env:VAR}, Codex none. */
 const REF_SYNTAX: Record<Source, { braces: boolean; dollar: boolean; opencode: boolean }> = {
   'claude-code': { braces: true, dollar: false, opencode: false },
   gemini: { braces: true, dollar: true, opencode: false },
   opencode: { braces: false, dollar: false, opencode: true },
   codex: { braces: false, dollar: false, opencode: false },
-  // Grok expandiert ${VAR} und ${VAR:-x} in url, command, args, env und headers (user-guide 07)
+  // Grok expands ${VAR} and ${VAR:-x} in url, command, args, env and headers (user-guide 07)
   grok: { braces: true, dollar: false, opencode: false }
 }
 
-/** Verweise auflösen (Schreibweise je Quelle). value null = ein Verweis ist nicht auflösbar. */
+/** Resolve references (syntax per source). value null = a reference cannot be resolved. */
 export function resolveRefs(raw: string, env: ImportContext['env'], source: Source = 'claude-code'): Val {
   const syn = REF_SYNTAX[source]
   const refs: string[] = []
@@ -97,7 +97,7 @@ const SECRET_NAME = /(api[-_]?key|apikey|token|secret|password|passwd|pwd|auth|b
 const TOKEN_LIKE = /^(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}$|^gh[pousr]_[A-Za-z0-9]{20,}$|^xox[abpors]-[A-Za-z0-9-]{10,}$|^glpat-[A-Za-z0-9_-]{16,}$|^ya29\.[A-Za-z0-9._-]{20,}$|^eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/
 const HIGH_ENTROPY = /^[A-Za-z0-9+/_=-]{32,}$/
 
-/** Sieht ein Argument (bzw. das Argument nach einer Option) wie ein Geheimnis aus? */
+/** Does an argument (or the argument after an option) look like a secret? */
 export function secretArgIndexes(args: string[]): number[] {
   const out: number[] = []
   args.forEach((a, i) => {
@@ -112,7 +112,7 @@ export function secretArgIndexes(args: string[]): number[] {
   return out
 }
 
-/** URL mit geheim aussehenden Query-Parametern (?token=…, ?api_key=…) oder Zugangsdaten? */
+/** URL with secret-looking query parameters (?token=…, ?api_key=…) or credentials? */
 export function urlSecretReason(url: string): string | null {
   try {
     const u = new URL(url)
@@ -144,7 +144,7 @@ const maskUrl = (url: string) => {
   }
 }
 
-// ---------- Quellen lesen ----------
+// ---------- Reading sources ----------
 
 const vals = (o: unknown, env: ImportContext['env'], source: Source): Record<string, Val> => {
   const out: Record<string, Val> = {}
@@ -154,7 +154,7 @@ const vals = (o: unknown, env: ImportContext['env'], source: Source): Record<str
 const strs = (a: unknown): string[] => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' || typeof x === 'number').map(String) : [])
 const tilde = (p: string, home: string) => (p.startsWith(home) ? '~' + p.slice(home.length) : p)
 
-/** Lese-/Syntaxfehler einer Datei: Meldung nur mit Pfad (~), Zeile und Spalte – nie mit Dateiinhalt. */
+/** Read/syntax error of a file: message only with path (~), line and column – never with file content. */
 class ConfigFileError extends Error {}
 
 function parseFile<T>(path: string, home: string, parse: (txt: string) => T): T {
@@ -177,7 +177,7 @@ function readJson(path: string, home: string, jsonc = false): unknown | null {
   return parseFile(path, home, jsonc ? parseJsonc : parseJson)
 }
 
-/** Claude Code / Gemini: mcpServers-Objekt. */
+/** Claude Code / Gemini: mcpServers object. */
 function fromMcpServers(source: Source, origin: string, servers: unknown, ctx: ImportContext): RawServer[] {
   const out: RawServer[] = []
   if (!servers || typeof servers !== 'object') return out
@@ -242,7 +242,7 @@ function readCodex(ctx: ImportContext): RawServer[] {
     if (!def || typeof def !== 'object') continue
     const warnings: string[] = []
     const env = vals(def.env, ctx.env, 'codex')
-    // env_vars: aus der Umgebung durchgereichte Variablen
+    // env_vars: variables passed through from the environment
     for (const n of strs(def.env_vars)) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) && !env[n]) env[n] = envRef(n, ctx.env)
     const headers = vals(def.http_headers, ctx.env, 'codex')
     for (const [h, n] of Object.entries((def.env_http_headers ?? {}) as Record<string, string>)) headers[h] = envRef(String(n), ctx.env)
@@ -317,7 +317,7 @@ function readGemini(ctx: ImportContext): RawServer[] {
 
 function readOpenCode(ctx: ImportContext): RawServer[] {
   const out: RawServer[] = []
-  // OpenCode liest die globale Konfiguration aus $XDG_CONFIG_HOME/opencode (sonst ~/.config/opencode) und zusätzlich $OPENCODE_CONFIG
+  // OpenCode reads the global configuration from $XDG_CONFIG_HOME/opencode (otherwise ~/.config/opencode) and additionally $OPENCODE_CONFIG
   const dir = join(ctx.env.XDG_CONFIG_HOME || join(ctx.home, '.config'), 'opencode')
   const files = [
     ...['opencode.json', 'opencode.jsonc', 'config.json'].map((n) => join(dir, n)),
@@ -350,7 +350,7 @@ function readOpenCode(ctx: ImportContext): RawServer[] {
   return out
 }
 
-// ---------- Kandidaten ----------
+// ---------- Candidates ----------
 
 export function normalizeName(n: string): string {
   let s = n
@@ -397,7 +397,7 @@ function readAll(ctx: ImportContext): { raws: RawServer[]; errors: string[] } {
     try {
       raws.push(...fn(ctx))
     } catch (err) {
-      // Nur Datei, Zeile und Spalte – nie Ausschnitte oder sonstige Fehlertexte (könnten Geheimnisse enthalten)
+      // Only file, line and column – never excerpts or other error texts (could contain secrets)
       errors.push(err instanceof ConfigFileError ? `${label}: ${err.message}` : `${label}: ${t('Configuration not readable')}`)
     }
   }
@@ -413,9 +413,9 @@ const READERS: Record<HarnessId, (ctx: ImportContext) => RawServer[]> = {
 }
 
 /**
- * Eigene MCP-Server je Harness für die Anzeige in den Einstellungen: nur Name, Art, Fundort und abgeschaltet.
- * Befehle, URLs, Kopfzeilen und Umgebung verlassen diese Funktion nicht. Kaputte/unlesbare Dateien → errors
- * (nur Pfad, Zeile, Spalte), die übrigen Harnesses werden trotzdem gelesen.
+ * Own MCP servers per harness for display in the settings: only name, kind, location and switched off.
+ * Commands, URLs, headers and environment do not leave this function. Broken/unreadable files → errors
+ * (only path, line, column), the remaining harnesses are still read.
  */
 export function listHarnessUserMcp(ctx: ImportContext = defaultImportContext()): HarnessUserMcp[] {
   return (Object.keys(READERS) as HarnessId[]).map((harness) => {
@@ -430,7 +430,7 @@ export function listHarnessUserMcp(ctx: ImportContext = defaultImportContext()):
 
 function prepare(ctx: ImportContext, existing: ConnectorView[]): { items: Prepared[]; errors: string[] } {
   const { raws, errors } = readAll(ctx)
-  const byPrint = new Map<string, string>() // fingerprint → vorhandener Name bzw. Kandidatenname
+  const byPrint = new Map<string, string>() // fingerprint → existing name or candidate name
   for (const c of existing) byPrint.set(fingerprint({ transport: c.transport, url: c.url, command: c.command, args: c.args }), c.name)
   const existingPrints = new Set(byPrint.keys())
   const takenNames = new Set(existing.map((c) => c.name))
@@ -530,27 +530,27 @@ function prepare(ctx: ImportContext, existing: ConnectorView[]): { items: Prepar
   return { items, errors }
 }
 
-/** Vorschau: alle gefundenen Server, Werte maskiert, Dubletten markiert. */
+/** Preview: all servers found, values masked, duplicates marked. */
 export function scanImportCandidates(ctx: ImportContext = defaultImportContext()): ConnectorImportCandidate[] {
   return prepare(ctx, listConnectors()).items.map((x) => x.candidate)
 }
 
-/** Übernimmt die gewählten Kandidaten (liest die Quellen neu). Werte nur in den verschlüsselten Speicher. */
+/** Imports the selected candidates (rereads the sources). Values only into the encrypted store. */
 export function applyImport(ids: string[], ctx: ImportContext = defaultImportContext()): ConnectorImportResult {
   const { items } = prepare(ctx, listConnectors())
   const want = new Set(ids)
   const imported: ConnectorView[] = []
   const skipped: ConnectorImportResult['skipped'] = []
   for (const id of ids) if (!items.some((x) => x.candidate.id === id)) skipped.push({ id, reason: t('No longer found in the source') })
-  // Server, die in diesem Durchgang wirklich gespeichert wurden (Fingerabdruck → Name)
+  // Servers that were actually saved in this pass (fingerprint → name)
   const importedPrints = new Map<string, string>()
   const taken = new Set(listConnectors().map((x) => x.name))
   for (const { candidate: c, raw } of items) {
     if (!want.has(c.id)) continue
     let name = c.name
     if (c.status === 'duplicate' && c.duplicateInScan) {
-      // Gleicher Server aus einer anderen Quelle: nur übernehmen, wenn er in diesem Durchgang nicht schon gespeichert wurde
-      // (das Original abgewählt oder beim Speichern gescheitert)
+      // Same server from another source: only import it if it was not already saved in this pass
+      // (the original deselected or failed to save)
       const done = importedPrints.get(fingerprint(raw))
       if (done) {
         skipped.push({ id: c.id, reason: t('Already imported as “{name}”', { name: done }) })
@@ -562,7 +562,7 @@ export function applyImport(ids: string[], ctx: ImportContext = defaultImportCon
       skipped.push({ id: c.id, reason: c.status === 'duplicate' ? t('Already exists as “{name}”', { name: c.duplicateOf }) : c.warnings[0] ?? t('Cannot be imported') })
       continue
     }
-    // Ein ersatzweise übernommener Server kann den vorgeschlagenen Namen eines späteren Kandidaten belegt haben
+    // A server imported as a substitute may have taken the suggested name of a later candidate
     for (let k = 2; taken.has(name); k++) name = `${normalizeName(raw.originalName).slice(0, 36)}-${k}`
     const entries = (o: Record<string, Val>) => Object.entries(o).filter(([k, v]) => v.value !== null && /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(k)).map(([key, v]) => ({ key, value: v.value! }))
     try {

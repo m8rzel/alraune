@@ -1,11 +1,11 @@
-/* Popup am Symbol (340 px): Kopf mit Status, je Zustand Liste oder Leerzustand, Knopf zur Seitenleiste, ruhiger Fuß.
-   Farben und Schriften aus ui.css (wie die App: Graphit kühl, Akzent #3E63FF, Space Grotesk / Inter / Space Mono). */
+/* Popup on the icon (340 px): header with status, list or empty state per state, button to the side panel, calm footer.
+   Colors and fonts from ui.css (like the app: cool graphite, accent #3E63FF, Space Grotesk / Inter / Space Mono). */
 body.popup {
   width: 340px;
   background: var(--bg);
 }
 
-/* ---------- Kopf ---------- */
+/* ---------- Header ---------- */
 .p-head {
   display: flex;
   align-items: center;
@@ -50,7 +50,7 @@ body.popup {
   background: var(--run);
   color: var(--run);
 }
-/* verbunden: ruhiger, langsamer Puls; arbeitet/verbinde: schneller */
+/* connected: calm, slow pulse; working/connecting: faster */
 .p-pill[data-state='connected'] .p-dot::after {
   content: '';
   position: absolute;
@@ -105,7 +105,7 @@ body.popup {
   }
 }
 
-/* ---------- Inhalt ---------- */
+/* ---------- Content ---------- */
 .p-main {
   padding: 6px 0 12px;
 }
@@ -238,7 +238,7 @@ body.popup {
   cursor: default;
 }
 
-/* ---------- Leer-, Getrennt- und Einrichten-Zustand ---------- */
+/* ---------- Empty, disconnected and setup states ---------- */
 .p-empty {
   display: flex;
   flex-direction: column;
@@ -310,7 +310,7 @@ body.popup {
   }
 }
 
-/* ---------- Knöpfe ---------- */
+/* ---------- Buttons ---------- */
 .p-actions {
   display: flex;
   flex-direction: column;
@@ -361,7 +361,7 @@ body.popup {
   background: var(--raised);
 }
 
-/* ---------- Fuß ---------- */
+/* ---------- Footer ---------- */
 .p-foot {
   display: flex;
   align-items: center;

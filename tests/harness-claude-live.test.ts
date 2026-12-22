@@ -1,7 +1,7 @@
-// Echter Kurztest gegen die installierte Claude-Code-CLI. Läuft nur mit LEITSTAND_LIVE=1 und LEITSTAND_ALLOW_REAL_HARNESS=1:
+// Real short test against the installed Claude Code CLI. Runs only with LEITSTAND_LIVE=1 and LEITSTAND_ALLOW_REAL_HARNESS=1:
 //   LEITSTAND_LIVE=1 LEITSTAND_ALLOW_REAL_HARNESS=1 npm test -- tests/harness-claude-live.test.ts
-// Legt ein Temp-Git-Repo an, lässt Claude hallo.txt schreiben und gibt alle Events aus.
-// Ohne MCP-Server, deshalb --permission-mode acceptEdits für die Schreibrechte.
+// Creates a temp git repo, has Claude write hallo.txt and prints all events.
+// No MCP server, hence --permission-mode acceptEdits for write permissions.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,7 @@ import { getRepo, initContext } from '../src/main/context'
 import { startThread, waitForThreadIdle } from '../src/main/threads/manager'
 
 describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1')('Claude Code live', () => {
-  it('legt hallo.txt an und antwortet mit fertig', async () => {
+  it('creates hallo.txt and answers with fertig', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-live-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })
     writeFileSync(join(dir, 'README.md'), '# Test\n')
@@ -50,7 +50,7 @@ describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_
     expect(existsSync(file)).toBe(true)
   }, 180000)
 
-  it('ganzer Thread über den ThreadManager (Worktree, Nachrichten, Status)', async () => {
+  it('whole thread via the ThreadManager (worktree, messages, status)', async () => {
     const repoDir = mkdtempSync(join(tmpdir(), 'leitstand-live-mgr-'))
     execFileSync('git', ['init', '-q'], { cwd: repoDir })
     writeFileSync(join(repoDir, 'README.md'), '# Test\n')

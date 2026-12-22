@@ -1,4 +1,4 @@
-// Anzeige von Project.location ('local' | 'docker:<container>' | 'ssh:<host>').
+// Display of Project.location ('local' | 'docker:<container>' | 'ssh:<host>').
 import type { LocationKind } from '@shared/api/locations'
 import { t } from '@shared/i18n'
 

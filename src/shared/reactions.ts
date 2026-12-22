@@ -1,4 +1,4 @@
-// Reaktionen an Nachrichten (gespeichert in meta.reactions) – eine Fassung für Main und Oberfläche.
+// Reactions on messages (stored in meta.reactions) – one version for main and UI.
 import type { Message, MessageReaction } from './types'
 
 export function reactionsOf(m: Message): MessageReaction[] {

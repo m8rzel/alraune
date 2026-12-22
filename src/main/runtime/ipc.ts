@@ -1,5 +1,5 @@
-// IPC der Live-Artefakte (Oberfläche ↔ Vermittler). Artefakt und Version ergänzt die Oberfläche für genau das iframe,
-// aus dem die Nachricht kam; das Projekt bestimmt der Vermittler selbst.
+// IPC of the live artifacts (UI ↔ broker). The UI adds artifact and version for exactly the iframe
+// the message came from; the broker determines the project itself.
 import { app, type WebContents } from 'electron'
 import { handle, handleWithSender } from '../ipc/handle'
 import { closeRuntimeInstance, confirmRuntimeWrite, refreshLiveArtifacts, revokeRuntimeConsent, runtimeCall, runtimeInfo, saveRuntimeConsent, setRuntimeRefresh } from './broker'
@@ -11,8 +11,8 @@ import { listSecrets, removeSecret, saveSecret } from './secrets'
 import { getRepo } from '../context'
 import { readLiveWriteSetting, writeLiveWriteSetting } from '../sync/artifact-policy'
 
-// Offene Seiten (Instanzen für Raum und Antworten) je Fenster: Fenster zu, neu geladen oder abgestürzt → Instanzen weg.
-// Das Aufräumen in React allein reicht nicht (Cmd+W lässt die App laufen, ein Reload räumt nicht auf).
+// Open pages (instances for room and answers) per window: window closed, reloaded or crashed → instances gone.
+// Cleanup in React alone is not enough (Cmd+W leaves the app running, a reload doesn't clean up).
 const INSTANCE_OPS = new Set(['room.join', 'room.emit', 'room.presence', 'ask'])
 const byWindow = new Map<number, Set<string>>()
 function track(sender: WebContents | null, req: unknown): void {
@@ -53,7 +53,7 @@ export function registerRuntimeIpc(): void {
   })
   handle('hub.runtime.revoke', (artifactId) => revokeRuntimeConsent(artifactId))
   handle('hub.runtime.setRefresh', (artifactId, version, everyMin) => setRuntimeRefresh(artifactId, version, everyMin))
-  // Geplantes Auffrischen läuft im Takt der Zeitpläne (30 s), nur solange die App läuft
+  // Scheduled refreshing runs at the schedules' tick (30 s), only while the app is running
   onSchedulerTick(() => refreshLiveArtifacts())
   handle('hub.runtime.log', (artifactId) => readLog(artifactId))
   handle('hub.runtime.writeSetting', () => readLiveWriteSetting(getRepo()))

@@ -1,5 +1,5 @@
-// Leiste im Thread: Dateien, die eine Harness ohne Leitstand-Werkzeuge unter .leitstand/artifacts/ abgelegt hat,
-// mit einem Klick als Artefakt ins Projekt übernehmen (schon übernommen → neue Version).
+// Bar in the thread: files a harness without Leitstand tools has dropped under .leitstand/artifacts/,
+// adopt them into the project as an artifact with one click (already adopted → new version).
 import { useState } from 'react'
 import { FileUp } from 'lucide-react'
 import { act, useApi } from '../../lib/api'

@@ -1,5 +1,5 @@
-// Zeichen K1 – Kopie aus src/shared/brand.ts des Desktops (Metro löst Dateien außerhalb von mobile/ nicht auf).
-// Bei Änderungen am Zeichen dort hier nachziehen.
+// Mark K1 – copy of the desktop's src/shared/brand.ts (Metro does not resolve files outside mobile/).
+// When the mark changes there, update it here as well.
 export const PRODUCT_NAME = 'Alraune'
 export const MARK_VIEWBOX = '0 0 120 120'
 export const MARK_HALO_WIDTH = 20

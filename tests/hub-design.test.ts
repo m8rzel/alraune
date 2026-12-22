@@ -1,4 +1,4 @@
-// Designs: mehrseitige Artefakte (Boards) – Anlegen, Lesen, Ändern als Versionen, Sperren, Wiederherstellen, Protokoll mit Version.
+// Designs: multi-page artifacts (boards) – create, read, change as versions, lock, restore, log with version.
 import { DRAFT_BOARD_ID, PAGE_PIN_BOARD } from '@shared/api/hub'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -51,7 +51,7 @@ function make() {
 }
 
 describe('Designs', () => {
-  it('Anlegen: v1-Ordner mit Manifest, Boards und Übersicht; erkennbar als Design', () => {
+  it('create: v1 folder with manifest, boards and overview; recognizable as a design', () => {
     const a = make()
     expect(a.path).toMatch(/\/v1\/index\.html$/)
     const dir = join(root(), dirname(a.path))
@@ -70,7 +70,7 @@ describe('Designs', () => {
     expect(readArtifactForTool(projectId, a.id)).toContain('Design, version 1')
   })
 
-  it('Abspielen: Prototyp und „füllt das Fenster“ je Board, nur true wird gespeichert; Link-Skript nur für Boards', () => {
+  it('play: prototype and "fills the window" per board, only true is stored; link script only for boards', () => {
     const a = make()
     changeDesign(a.id, { update: [{ id: 'login', interactive: true, fill: true }] })
     let b = readDesign(a.id).manifest.boards.find((x) => x.id === 'login')!
@@ -88,14 +88,14 @@ describe('Designs', () => {
     expect(isBoardPath('/boards/../x.html')).toBe(false)
   })
 
-  it('Board-Schalter: gesperrt und Vorschaubild (nur eins); alter HTML-Entwurf wird als neue Version ein Design', () => {
+  it('board switches: locked and preview image (only one); old HTML draft becomes a design as a new version', () => {
     const a = make()
     changeDesign(a.id, { update: [{ id: 'login', locked: true, cover: true }] })
     changeDesign(a.id, { update: [{ id: 'startseite', cover: true }] })
     const bs = readDesign(a.id).manifest.boards
     expect(bs.filter((b) => b.cover).map((b) => b.id)).toEqual(['startseite'])
     expect(bs.find((b) => b.id === 'login')?.locked).toBe(true)
-    // Harnesses dürfen gesperrte Boards nicht ändern oder löschen, wohl aber kopieren
+    // Harnesses may not change or delete locked boards, but may copy them
     expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('X') }] })).toThrow(/locked/)
     expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { update: [{ id: 'login', locked: false }] })).toThrow(/locked/)
     expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { remove: ['login'] })).toThrow(/locked/)
@@ -111,31 +111,31 @@ describe('Designs', () => {
     expect(existsSync(join(dirname(join(getCtx().dataDir, 'artifacts', getHubArtifact(draft.id).path)), 'boards', 'logo.png'))).toBe(true)
     expect(getHubArtifact(draft.id).isDesign).toBe(true)
     expect(readArtifactText(draft.id, 1).text).toContain('ENTWURF')
-    expect(convertToDesign(draft.id).version).toBe(2) // schon ein Design: nichts Neues
+    expect(convertToDesign(draft.id).version).toBe(2) // already a design: nothing new
   })
 
-  it('Alter Entwurf in der Bearbeitungsfläche: eine Seite, die erste Änderung aus der App wandelt um, Harness nicht', async () => {
+  it('old draft in the editing canvas: one page, the first change from the app converts, the harness does not', async () => {
     const draft = publishArtifact({ projectId, threadId: null }, { title: 'Entwurf ohne Knopf', html: '<!DOCTYPE html><html><body><h1>ALT</h1></body></html>' })
     expect(getDesignOrNull(draft.id)).toBeNull()
     const view = getDesignOrNull(draft.id, undefined, true)!
     expect(view.draft).toBe(true)
     expect(view.manifest.boards.map((b) => b.id)).toEqual([DRAFT_BOARD_ID])
     expect(readBoardHtml(draft.id, DRAFT_BOARD_ID)).toContain('ALT')
-    expect(designPrintBoards(draft.id).boards.map((b) => b.id)).toEqual([DRAFT_BOARD_ID]) // PNG-Export der Seite
-    // Kommentar auf die Seite des Entwurfs bleibt ein Seiten-Pin
+    expect(designPrintBoards(draft.id).boards.map((b) => b.id)).toEqual([DRAFT_BOARD_ID]) // PNG export of the page
+    // Comment on the draft's page stays a page pin
     const c = await addDesignComment(draft.id, 'Farbe?', { board: DRAFT_BOARD_ID, x: 10, y: 20 }, { draft: true })
     expect(c.pin?.board).toBe(PAGE_PIN_BOARD)
-    // Harness: kein stilles Umwandeln
+    // Harness: no silent conversion
     expect(() => changeDesign(draft.id, { notes: [] })).toThrow(/kein Design/)
     const after = changeDesignFromApp(draft.id, { setHtml: [{ id: DRAFT_BOARD_ID, html: '<!DOCTYPE html><html><body><h1>NEU</h1></body></html>' }], baseVersion: 1 }, 'Text geändert', 'Du')
     expect(after.draft).toBeUndefined()
-    expect(after.version).toBe(3) // 2 = umgewandelt, 3 = die Änderung
+    expect(after.version).toBe(3) // 2 = converted, 3 = the change
     expect(readBoardHtml(draft.id, DRAFT_BOARD_ID)).toContain('NEU')
-    expect(readArtifactText(draft.id, 1).text).toContain('ALT') // das Original bleibt im Verlauf
+    expect(readArtifactText(draft.id, 1).text).toContain('ALT') // the original stays in the history
     expect(getDesignOrNull(draft.id, 1, true)?.draft).toBe(true)
   })
 
-  it('Leinwand: Formen und Stiftzeichnungen werden geprüft gespeichert und gehen in die Kurzbeschreibung', () => {
+  it('canvas: shapes and pen drawings are stored validated and go into the short description', () => {
     const a = make()
     changeDesign(a.id, {
       notes: [
@@ -155,7 +155,7 @@ describe('Designs', () => {
     expect(text).toContain('"points":[0,0,11,10,30,30]')
   })
 
-  it('Leinwand: Formfarben nur als #rrggbb, neue Zeichenfläche an der aufgezogenen Stelle', () => {
+  it('canvas: shape colors only as #rrggbb, new artboard at the dragged-out spot', () => {
     const a = make()
     changeDesign(a.id, { notes: [{ id: 'r1', group: null, kind: 'shape', shape: 'rect', text: '', x: 0, y: 0, width: 50, height: 50, fill: '#FFAA00', stroke: '#112233' }] })
     expect(readDesign(a.id).manifest.notes![0]).toMatchObject({ fill: '#ffaa00', stroke: '#112233' })
@@ -167,7 +167,7 @@ describe('Designs', () => {
     expect(() => changeDesign(a.id, { add: [{ name: 'Halb', html: page('H'), x: 5 }] })).toThrow(/x und y nur zusammen/)
   })
 
-  it('Leinwand: Gruppen (cluster) an Boards und Elementen, Kopie gehört nicht dazu', () => {
+  it('canvas: groups (cluster) on boards and elements, a copy does not belong to them', () => {
     const a = make()
     changeDesign(a.id, { update: [{ id: 'login', cluster: 'g1' }], notes: [{ id: 'r1', group: null, kind: 'shape', text: '', x: 0, y: 0, cluster: 'g1' }] })
     let m = readDesign(a.id).manifest
@@ -182,7 +182,7 @@ describe('Designs', () => {
     expect(m.boards.find((b) => b.id === 'login')!.cluster).toBeUndefined()
   })
 
-  it('Ändern: Board ersetzen, hinzufügen, umbenennen, verschieben – je eine Version, IDs bleiben', () => {
+  it('change: replace, add, rename, move board – one version each, IDs stay', () => {
     const a = make()
     changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('LOGIN-NEU') }] }, 'Login neu')
     expect(readBoardHtml(a.id, 'login')).toContain('LOGIN-NEU')
@@ -197,7 +197,7 @@ describe('Designs', () => {
     expect(listVersions(a.id)[0].note).toBe('umbenannt')
   })
 
-  it('Grenzen: unbekanntes Board, letztes Board, doppelte Reihenfolge, falsche Größe', () => {
+  it('limits: unknown board, last board, duplicate order, wrong size', () => {
     const a = make()
     expect(() => changeDesign(a.id, { setHtml: [{ id: 'gibtsnicht', html: page('x') }] })).toThrow(/gibt es nicht/)
     expect(() => changeDesign(a.id, { remove: ['startseite', 'login', 'registrierung'] })).toThrow(/mindestens ein Board/)
@@ -208,7 +208,7 @@ describe('Designs', () => {
     expect(boardIdFor('Über uns & Kontakt', new Set())).toBe('uber-uns-kontakt')
   })
 
-  it('Sperre: artifact_update und Datei-Upload zerstören ein Design nicht', () => {
+  it('lock: artifact_update and file upload do not destroy a design', () => {
     const a = make()
     expect(() => updateArtifactForTool({ projectId, threadId: null }, a.id, { html: page('x') })).toThrow(/design_set_board/)
     expect(() => uploadVersion(a.id, join(root(), a.path))).toThrow(/Design/)
@@ -217,7 +217,7 @@ describe('Designs', () => {
     expect(artifactCommentText(getRepo().getArtifact(a.id)!, 'Logo größer')).toContain('design_set_board')
   })
 
-  it('Wiederherstellen und Duplizieren nehmen den ganzen Ordner mit', () => {
+  it('restoring and duplicating take the whole folder along', () => {
     const a = make()
     changeDesign(a.id, { remove: ['registrierung'] })
     restoreVersion(a.id, 1)
@@ -230,26 +230,26 @@ describe('Designs', () => {
     expect(readBoardHtml(copy.id, 'registrierung')).toContain('REG')
   })
 
-  it('Versionen ansehen legt nichts an; Wiederherstellen nur bei echtem Unterschied, genau einmal', () => {
+  it('viewing versions creates nothing; restore only on a real difference, exactly once', () => {
     const a = make()
     changeDesign(a.id, { setHtml: [{ id: 'login', html: page('LOGIN 2') }] }, 'Login überarbeitet', 'Claude Code')
     changeDesign(a.id, { remove: ['registrierung'] }, undefined, 'Du')
     expect(getHubArtifact(a.id).version).toBe(3)
-    // Zehnmal verschiedene Versionen ansehen: null neue Versionen
+    // View different versions ten times: zero new versions
     for (let i = 0; i < 10; i++) {
       versionPreview(a.id, (i % 3) + 1)
       readDesign(a.id, (i % 3) + 1)
     }
     expect(listVersions(a.id)).toHaveLength(3)
-    // Wiederherstellen legt genau eine an, dieselbe Quelle noch einmal nichts
+    // Restoring creates exactly one, the same source again nothing
     restoreVersion(a.id, 1)
     expect(getHubArtifact(a.id).version).toBe(4)
     restoreVersion(a.id, 1)
     expect(getHubArtifact(a.id).version).toBe(4)
-    // Inhaltsgleich mit dem aktuellen Stand (v1 = v4): auch nichts
+    // Same content as the current state (v1 = v4): nothing either
     restoreVersion(a.id, 4)
     expect(listVersions(a.id)).toHaveLength(4)
-    // Lesbare Einträge: wer und was
+    // Readable entries: who and what
     const list = listVersionsDescribed(a.id)
     const byV = new Map(list.map((v) => [v.version, v]))
     expect(byV.get(1)!.summary).toBe('Erste Fassung, 3 Boards')
@@ -261,7 +261,7 @@ describe('Designs', () => {
     expect(byV.get(4)!.summary).toBe('Wiederhergestellt aus Version 1')
   })
 
-  it('Ältere Version als neue Boards daneben legen ersetzt nichts', () => {
+  it('placing an older version as new boards alongside replaces nothing', () => {
     const a = make()
     changeDesign(a.id, { setHtml: [{ id: 'startseite', html: page('START NEU') }] })
     const v = addBoardsFromVersion(a.id, 1)
@@ -269,7 +269,7 @@ describe('Designs', () => {
     const names = v.manifest.boards.map((b) => b.name)
     expect(names).toContain('Startseite')
     expect(names).toContain('Startseite (Version 1)')
-    // Unveränderte Boards kommen nicht doppelt
+    // Unchanged boards do not come twice
     expect(names).not.toContain('Login (Version 1)')
     expect(() => addBoardsFromVersion(a.id, 3)).toThrow(/keine Boards/)
     expect(readBoardHtml(a.id, 'startseite')).toContain('START NEU')
@@ -278,13 +278,13 @@ describe('Designs', () => {
     expect(readBoardHtml(a.id, old.id)).not.toContain('START NEU')
   })
 
-  it('Werkzeug-Änderungen tragen die Harness bzw. den Koordinator als Urheber', () => {
+  it('tool changes carry the harness or the coordinator as author', () => {
     const a = make()
     changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('L3') }] }, 'Login')
     expect(listVersions(a.id).find((v) => v.version === 2)!.author).toBe('Koordinator')
   })
 
-  it('Ältere Version: Vorschau über @v<n> im Schema, Protokoll löst die Version auf', () => {
+  it('older version: preview via @v<n> in the scheme, log resolves the version', () => {
     const a = make()
     changeDesign(a.id, { setHtml: [{ id: 'login', html: page('NEU') }] })
     expect(versionPreview(a.id, 1)).toEqual({ kind: 'html', designUrl: `leitstand-artifact://${a.id}/@v1/` })
@@ -302,14 +302,14 @@ describe('Designs', () => {
     expect(resolveArtifactFile(`leitstand-artifact://${a.id}/@v1/..%2F..%2Fv2%2Fboards%2Flogin.html`, root(), lookup)).toBeNull()
   })
 
-  it('Kommentar zu einem Design geht mit den Design-Werkzeugen an den Projekt-Chat', async () => {
+  it('comment on a design goes to the project chat with the design tools', async () => {
     const a = make()
     sent.length = 0
     await addComment(a.id, 'Seite Kontakt ergänzen')
     expect(sent[0]).toMatch(/design_read.*design_add_board/)
   })
 
-  it('Kommentar-Pins: Stelle und Element gehen an die Harness, sie erledigt mit Notiz; Zähler nur offene', async () => {
+  it('comment pins: spot and element go to the harness, it resolves with a note; counter only open ones', async () => {
     const a = make()
     sent.length = 0
     const c = await addDesignComment(a.id, 'Überschrift größer', { board: 'login', x: 9999, y: 40.4, anchor: 'e2', target: 'h1 „LOGIN“' })
@@ -318,7 +318,7 @@ describe('Designs', () => {
     expect(sent[0]).toMatch(/Board „Login“ \(board_id login\), am Element h1 „LOGIN“ \(data-ls-id="e2"/)
     expect(sent[0]).toContain(`design_resolve_comment mit artifact_id ${a.id}, comment_id ${c.id}`)
     await expect(addDesignComment(a.id, 'x', { board: 'gibtsnicht', x: 1, y: 1 })).rejects.toThrow(/Board/)
-    // unsauberer Anker wird verworfen
+    // sloppy anchor is discarded
     expect((await addDesignComment(a.id, 'Abstand', { board: 'login', x: 1, y: 1, anchor: '"><x' })).pin?.anchor).toBeNull()
     expect(getHubArtifact(a.id).commentCount).toBe(2)
     expect(readDesignForTool(projectId, a.id)).toContain(`Open comments (2)`)
@@ -331,12 +331,12 @@ describe('Designs', () => {
     expect(getHubArtifact(a.id).commentCount).toBe(1)
     expect(designCommentsForTool(projectId, a.id, false)).not.toContain(c.id)
     expect(designCommentsForTool(projectId, a.id, true)).toContain('resolved: Auf 48 px vergrößert')
-    // wieder öffnen löscht die Notiz
+    // reopening deletes the note
     expect(resolveComment(c.id, false).resolution).toBeNull()
     expect(getHubArtifact(a.id).commentCount).toBe(2)
   })
 
-  it('Leinwand: Lage, Notizen und Folien bleiben über Inhaltsänderungen erhalten; ohne Lage automatisch in einer Reihe', () => {
+  it('canvas: position, notes and slides survive content changes; without position automatically in a row', () => {
     const a = make()
     const auto = designLayout(readDesign(a.id).manifest.boards)
     expect(auto.get('login')).toEqual({ x: 0, y: 0 })
@@ -351,7 +351,7 @@ describe('Designs', () => {
     expect(m.mode).toBe('slides')
     expect(m.boards.find((b) => b.id === 'login')).toMatchObject({ x: 800, y: 40 })
     expect(m.notes).toEqual([{ id: 'n1', group: 'Onboarding', kind: 'note', text: 'Passkey zuerst', x: 0, y: -300, width: 240 }])
-    // Freie Boards rücken rechts neben die festen
+    // Free boards move to the right of the fixed ones
     expect(designLayout(m.boards).get('registrierung')).toEqual({ x: 800 + 390 + 120, y: 0 })
     expect(readDesignForTool(projectId, a.id)).toMatch(/slides[\s\S]*Passkey zuerst/)
     expect(() => changeDesign(a.id, { update: [{ id: 'login', x: 5 }] })).toThrow(/zusammen/)
@@ -361,59 +361,59 @@ describe('Designs', () => {
     expect(readDesign(a.id).manifest.notes).toBeUndefined()
   })
 
-  it('Darstellung Leinwand/Folien ist eine Ansichts-Einstellung: keine neue Version; Miniatur zeigt das geänderte Board', () => {
+  it('canvas/slides display is a view setting: no new version; thumbnail shows the changed board', () => {
     const a = make()
     const before = listVersions(a.id).length
     const v = readDesign(a.id).version
     expect(changeDesignFromApp(a.id, { mode: 'slides', baseVersion: v }, 'Als Folien', 'Marcel').manifest.mode).toBe('slides')
-    expect(changeDesignFromApp(a.id, { mode: 'slides' }, 'Als Folien', 'Marcel').version).toBe(v) // gleich: nichts
+    expect(changeDesignFromApp(a.id, { mode: 'slides' }, 'Als Folien', 'Marcel').version).toBe(v) // same: nothing
     expect(readDesign(a.id).version).toBe(v)
     expect(listVersions(a.id)).toHaveLength(before)
     changeDesignFromApp(a.id, { mode: 'canvas' }, 'Als Leinwand', 'Marcel')
     expect(readDesign(a.id).manifest.mode).toBeUndefined()
     expect(listVersions(a.id)).toHaveLength(before)
-    // mit anderen Änderungen zusammen bleibt es eine Version
+    // together with other changes it stays one version
     expect(changeDesign(a.id, { mode: 'slides', notes: [] }).view.version).toBe(v + 1)
     expect(() => changeDesign(a.id, { mode: 'quer' as never })).toThrow(/canvas, slides oder whiteboard/)
-    // geändertes Board je Version
+    // changed board per version
     const n = changeDesign(a.id, { setHtml: [{ id: 'registrierung', html: page('NEU') }] }).view.version
     expect(changedBoard(a.id, n)).toBe('registrierung')
     expect(changedBoard(a.id, 1)).toBeNull()
-    // Wiederherstellen behält die aktuelle Darstellung (v1 war Leinwand, jetzt Folien)
+    // Restoring keeps the current display (v1 was canvas, now slides)
     expect(readDesign(a.id).manifest.mode).toBe('slides')
     restoreVersion(a.id, 1)
     expect(readDesign(a.id).manifest.mode).toBe('slides')
   })
 
-  it('Editor: veraltete Basis wird zusammengeführt, ein Bearbeitungsgang bleibt eine Version', () => {
+  it('editor: stale base is merged, one editing pass stays one version', () => {
     const a = make()
     const v2 = changeDesign(a.id, { setHtml: [{ id: 'login', html: page('A') }], baseVersion: 1, amend: true }, 'Board „Login“ bearbeitet').view.version
-    expect(v2).toBe(2) // v1 wird nie überschrieben
+    expect(v2).toBe(2) // v1 is never overwritten
     const v = changeDesign(a.id, { setHtml: [{ id: 'login', html: page('B') }], baseVersion: 2, amend: true }, 'Board „Login“ bearbeitet').view.version
     expect(v).toBe(2)
     expect(readBoardHtml(a.id, 'login')).toContain('>B<')
     expect(listVersions(a.id).map((x) => x.version)).toEqual([2, 1])
-    // Fremder Schreiber dazwischen (anderes Board): eigene Änderung landet trotzdem, die fremde bleibt – neue Version
+    // Foreign writer in between (other board): own change still lands, the foreign one stays – new version
     changeDesign(a.id, { setHtml: [{ id: 'startseite', html: page('H') }] }, 'von der Harness')
     const r = changeDesign(a.id, { setHtml: [{ id: 'login', html: page('C') }], baseVersion: 2, amend: true }, 'Board „Login“ bearbeitet').view
     expect(r.version).toBe(4)
     expect(r.merge).toMatchObject({ from: 2, conflicts: [], rebased: [] })
     expect(readBoardHtml(a.id, 'login')).toContain('>C<')
     expect(readBoardHtml(a.id, 'startseite')).toContain('>H<')
-    // Notizen: Leinwand auf altem Stand überschreibt fremde Notizen nicht (sie hat sie nie gesehen → bleiben)
+    // Notes: canvas on an old state does not overwrite foreign notes (it never saw them → they stay)
     changeDesign(a.id, { notes: [{ id: 'h1', group: null, kind: 'note', text: 'von der Harness', x: 0, y: 0 }] }, 'Notiz der Harness')
     const mine = changeDesign(a.id, { notes: [{ id: 'm1', group: null, kind: 'note', text: 'meine', x: 5, y: 5 }], baseVersion: 4, amend: true }, 'Notizen geändert').view
     expect(mine.manifest.notes?.map((n) => n.text).sort()).toEqual(['meine', 'von der Harness'])
-    // Dasselbe Element: eigene Fassung gilt, Konflikt mit lesbarem Namen
+    // Same element: own version applies, conflict with a readable name
     changeDesign(a.id, { notes: [{ id: 'h1', group: null, kind: 'note', text: 'von der Harness', x: 0, y: 900 }, { id: 'm1', group: null, kind: 'note', text: 'meine', x: 5, y: 5 }] }, 'Harness schiebt')
     const c = changeDesign(a.id, { notes: [{ id: 'h1', group: null, kind: 'note', text: 'von der Harness', x: 700, y: 0 }, { id: 'm1', group: null, kind: 'note', text: 'meine', x: 5, y: 5 }], baseVersion: mine.version, amend: true }, 'Notizen geändert').view
     expect(c.manifest.notes?.find((n) => n.id === 'h1')).toMatchObject({ x: 700, y: 0 })
     expect(c.merge?.conflicts).toEqual([{ kind: 'note', id: 'h1', label: 'Notiz „von der Harness“', kept: 'mine' }])
-    // Lage auf neuerem Stand (keine HTML-Änderung)
+    // Position on a newer state (no HTML change)
     expect(changeDesign(a.id, { update: [{ id: 'login', x: 1, y: 2 }], baseVersion: 2, amend: true }, 'Anordnung geändert').view.manifest.boards.find((b) => b.id === 'login')).toMatchObject({ x: 1, y: 2 })
   })
 
-  it('Löschen gegen Verschieben: Board bleibt mit Inhalt; ohne lesbaren alten Stand wird abgelehnt', () => {
+  it('delete vs. move: board stays with content; without a readable old state it is rejected', () => {
     const a = make()
     changeDesign(a.id, { setHtml: [{ id: 'login', html: page('Inhalt') }] }, 'Ausgang')
     const base = readDesign(a.id).version
@@ -424,7 +424,7 @@ describe('Designs', () => {
     expect(() => changeDesign(a.id, { update: [{ id: 'login', x: 1, y: 1 }], baseVersion: 999, amend: true }, 'Anordnung geändert')).toThrow(/inzwischen geändert/)
   })
 
-  it('Board-HTML auf beiden Seiten geändert: zeichengenau zusammengeführt, Editor bekommt „rebased“; baseHtml danach', () => {
+  it('board HTML changed on both sides: merged character-exactly, editor gets "rebased"; baseHtml afterwards', () => {
     const a = make()
     const two = (x: string, y: string) => `<!DOCTYPE html><html><body><h1>${x}</h1><p>${y}</p></body></html>`
     changeDesign(a.id, { setHtml: [{ id: 'login', html: two('Titel', 'Text') }] }, 'Ausgang')
@@ -434,13 +434,13 @@ describe('Designs', () => {
     const r = changeDesign(a.id, { setHtml: [{ id: 'login', html: sent }], baseVersion: base, amend: true }, 'Board „Login“ bearbeitet').view
     expect(readBoardHtml(a.id, 'login')).toBe(two('Titel von Ali', 'Text von Bea'))
     expect(r.merge).toMatchObject({ mergedHtml: ['login'], rebased: ['login'] })
-    // Weitergetippt, bevor neu geladen wurde: baseHtml = gesendeter Text → nichts verdoppelt, nichts zurückgedreht
+    // Kept typing before reloading: baseHtml = sent text → nothing duplicated, nothing reverted
     const r2 = changeDesign(a.id, { setHtml: [{ id: 'login', html: two('Titel von Ali!', 'Text'), baseHtml: sent }], baseVersion: base, amend: true }, 'Board „Login“ bearbeitet').view
     expect(readBoardHtml(a.id, 'login')).toBe(two('Titel von Ali!', 'Text von Bea'))
     expect(r2.merge?.rebased).toEqual(['login'])
   })
 
-  it('Editor-Skript: nur bei aktuellen Boards, Quelltext eingebettet und sicher maskiert', () => {
+  it('editor script: only for current boards, source embedded and safely escaped', () => {
     expect(isEditableBoard('/boards/login.html', '/x/v2/boards/login.html')).toBe(true)
     expect(isEditableBoard('/index.html', '/x/v2/index.html')).toBe(false)
     expect(isEditableBoard('/@v1/boards/login.html', '/x/v1/boards/login.html')).toBe(false)
@@ -453,7 +453,7 @@ describe('Designs', () => {
     expect(withEditor('<p>ohne body</p>')).toMatch(/^<p>ohne body<\/p><script/)
   })
 
-  it('Export: ZIP mit allen Boards (auch ältere Version), gültig für unzip; Druckreihenfolge; Chat-Ziel', () => {
+  it('export: ZIP with all boards (also older version), valid for unzip; print order; chat target', () => {
     expect(crc32(Buffer.from('123456789'))).toBe(0xcbf43926)
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-zip-'))
     const raw = join(dir, 'roh.zip')
@@ -477,26 +477,26 @@ describe('Designs', () => {
     expect(p.version).toBe(2)
     expect(p.boards.map((b) => b.id)).toEqual(['startseite', 'login', 'registrierung'])
     expect(designChatTarget(a.id)).toEqual({ projectId, threadId: null, title: 'Banking-App' })
-    // Druckseite: je Board eine Seite in Boardgröße, Boards relativ (gleicher Ursprung)
+    // Print page: one page per board in board size, boards relative (same origin)
     const html = printPageHtml(readDesign(a.id).manifest)
     expect(html.match(/@page p\d/g)).toHaveLength(3)
     expect(html).toContain('size: 390px 844px')
     expect(html).toContain('src="boards/login.html"')
   })
 
-  it('Kommentare sammeln und gebündelt senden; Faden am Pin mit Antworten von Nutzer und Harness', async () => {
+  it('collect comments and send them bundled; thread on the pin with replies from user and harness', async () => {
     const a = make()
     const n0 = sent.length
     const d1 = await addDesignComment(a.id, 'Logo größer', { board: 'login', x: 10, y: 20 }, { draft: true })
     const d2 = await addDesignComment(a.id, 'Abstand oben', { board: 'startseite', x: 5, y: 5 }, { draft: true })
     const d3 = await addDesignComment(a.id, 'doch nicht', { board: 'login', x: 1, y: 1 }, { draft: true })
-    expect(sent.length).toBe(n0) // gesammelt, nichts gesendet
+    expect(sent.length).toBe(n0) // collected, nothing sent
     expect(d1.draft && d2.draft).toBe(true)
-    expect(designCommentsForTool(projectId, a.id, false)).not.toContain('Logo größer') // Harness sieht Ungesendetes nicht
+    expect(designCommentsForTool(projectId, a.id, false)).not.toContain('Logo größer') // harness does not see unsent ones
     discardDraft(d3.id)
     expect(listComments(a.id).some((c) => c.id === d3.id)).toBe(false)
     expect(await sendDesignDrafts(a.id)).toEqual({ sent: 2, error: null })
-    expect(sent.length).toBe(n0 + 1) // eine Nachricht
+    expect(sent.length).toBe(n0 + 1) // one message
     expect(sent.at(-1)).toMatch(/2 gesammelte Kommentare/)
     expect(sent.at(-1)).toContain('Board „Login“')
     expect(sent.at(-1)).toContain(d2.id)
@@ -504,7 +504,7 @@ describe('Designs', () => {
     expect((await sendDesignDrafts(a.id)).sent).toBe(0)
     expect(() => discardDraft(d1.id)).toThrow(/Nur gesammelte/)
 
-    // Faden: Harness fragt nach, Nutzer antwortet (geht an die Harness), Antwort öffnet Erledigtes wieder
+    // Thread: harness asks, user replies (goes to the harness), reply reopens resolved
     expect(await replyDesignCommentForTool(projectId, a.id, d1.id, 'Wie groß genau?')).toMatch(/saved/)
     expect(sent.length).toBe(n0 + 1)
     const r = await replyComment(d1.id, 'Doppelt so groß')
@@ -515,22 +515,22 @@ describe('Designs', () => {
     const txt = designCommentsForTool(projectId, a.id, false)
     expect(txt).toContain('↳ Harness: Wie groß genau?')
     expect(txt).toContain('↳ User: Doppelt so groß')
-    expect(getHubArtifact(a.id).commentCount).toBe(2) // Antworten zählen nicht
+    expect(getHubArtifact(a.id).commentCount).toBe(2) // replies do not count
     resolveComment(d1.id, true, 'erledigt')
     await replyComment(d1.id, 'Noch etwas größer bitte')
     expect(listComments(a.id).find((c) => c.id === d1.id)!.resolvedAt).toBeNull()
   })
 
-  it('Pins auf Markdown und PDF: Stelle im Text bzw. Seite in PDF-Punkten', async () => {
+  it('pins on Markdown and PDF: spot in the text or page in PDF points', async () => {
     const md = publishArtifact({ projectId, threadId: null }, { title: 'Notiz', markdown: '# Titel\n\nErster Absatz.' })
     const m = await addPageComment(md.id, 'Kürzer', { board: '_page', x: 40, y: 80, anchor: 'page:2', target: 'Absatz „Erster Absatz.“' })
     expect(m.pin).toEqual({ board: '_page', x: 40, y: 80, anchor: null, target: 'Absatz „Erster Absatz.“' })
     expect(sent.at(-1)).toContain('Stelle im Text bei Absatz „Erster Absatz.“')
-    expect(sent.at(-1)).not.toMatch(/\d px|\dpx/) // keine Pixel-Angabe (Kennungen enthalten zufällig „px“)
+    expect(sent.at(-1)).not.toMatch(/\d px|\dpx/) // no pixel value (IDs contain "px" by chance)
     expect((await addPageComment(md.id, 'Block', { board: '_page', x: 500, y: 4, anchor: 'block:3', target: 'Listenpunkt „A“' })).pin?.anchor).toBe('block:3')
     expect(designCommentsForTool(projectId, md.id, false)).toContain('· Text · Listenpunkt „A“')
     await expect(addPageComment(make().id, 'x', { board: '_page', x: 1, y: 1, anchor: 'page:0' })).rejects.toThrow()
-    // PDF: Seite im Anker, ohne gültige Seite abgelehnt
+    // PDF: page in the anchor, rejected without a valid page
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-pdf-'))
     const file = join(dir, 'Bericht.pdf')
     writeFileSync(file, '%PDF-1.4\n%%EOF\n')
@@ -546,7 +546,7 @@ describe('Designs', () => {
     expect(() => pdfData(md.id)).toThrow(/Kein PDF/)
   })
 
-  it('Pins auf einfachen HTML-Seiten: Stelle, Text an die Harness, nur für HTML ohne Design', async () => {
+  it('pins on plain HTML pages: spot, text to the harness, only for HTML without design', async () => {
     const page = publishArtifact({ projectId, threadId: null }, { title: 'Landingpage', html: '<!DOCTYPE html><html><body><h1>Hallo</h1></body></html>' })
     const n0 = sent.length
     const c = await addPageComment(page.id, 'Überschrift größer', { board: '_page', x: 120.4, y: -5, anchor: 'x', target: 'h1 „Hallo“' })
@@ -563,7 +563,7 @@ describe('Designs', () => {
     const html = withPagePins('<html><body><p>a</p></body></html>')
     expect(html.indexOf(EDITOR_MARK)).toBeLessThan(html.indexOf('</body>'))
     expect(html).toContain('__lsPins')
-    // Beide eingesetzten Skripte müssen sich parsen lassen (gemeinsamer Pin-Teil eingesetzt)
+    // Both inserted scripts must parse (shared pin part inserted)
     const scripts = (h: string) => [...h.matchAll(/<script data-ls-editor>([\s\S]*?)<\/script>/g)].map((m) => m[1])
     const all = [...scripts(html), ...scripts(withEditor('<html><body></body></html>'))]
     expect(all).toHaveLength(2)

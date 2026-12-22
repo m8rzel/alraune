@@ -1,19 +1,19 @@
-// Zuordnung einer Anfrage der Browser-Sitzung zu ihrem Fenster und Entscheidung „laden oder sperren“.
-// Ohne Electron, damit testbar; window.ts ruft das aus session.webRequest.onBeforeRequest auf.
+// Mapping a request of the browser session to its window and deciding "load or block".
+// Without Electron, so it is testable; window.ts calls this from session.webRequest.onBeforeRequest.
 
 export interface RequestPolicyWindow {
   webContentsId: number
-  /** Regel des Fensters (fehlt sie: frei). */
+  /** The window's rule (if missing: allowed). */
   isRequestAllowed?(url: string): boolean
 }
 
 /**
- * Darf die Anfrage geladen werden?
- * - Mit Fenster-Zuordnung: die Regel dieses Fensters.
- * - Ohne Zuordnung (Service Worker u. Ä., oder Fenster schon zu): strengste Regel – alle übergebenen Fenster (der
- *   Aufrufer reicht nur die derselben Sitzung) und `unowned` müssen zustimmen; window.ts übergibt dafür `() => true`,
- *   die Offline-Sitzung sperrt Nicht-Lokales schon vorher.
- * - Fehler in einer Regel: sperren.
+ * May the request be loaded?
+ * - With a window mapping: that window's rule.
+ * - Without a mapping (service workers and the like, or window already closed): strictest rule – all passed windows (the
+ *   caller only passes those of the same session) and `unowned` must agree; window.ts passes `() => true` for that,
+ *   the offline session already blocks non-local requests beforehand.
+ * - Error in a rule: block.
  */
 export function decideRequest(
   windows: RequestPolicyWindow[],

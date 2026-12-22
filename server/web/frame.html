@@ -5,12 +5,12 @@
     <meta name="referrer" content="no-referrer" />
     <title>Page</title>
     <!--
-      Rahmen für geteilte Seiten mit Skripten (board-frame.js scriptFrame). Läuft nur in <iframe sandbox="allow-scripts">
-      (undurchsichtiger Origin: kein Zugriff auf die Web-Ansicht, ihre Adresse mit dem Schlüssel oder Speicher).
-      Die CSP dieser Antwort (share-routes.ts FRAME_CSP) gilt auch für die hineingeschriebene Seite: Bibliotheken und
-      Netz über https wie in der App, keine Formulare nach außen. Den Inhalt nimmt der Rahmen genau einmal an, nur vom
-      einbettenden Fenster. Bringt der Link Dateien der Seite mit (files, path), schreibt frame-vfs.js das HTML so um,
-      dass relative Adressen auf diese Dateien zeigen (build.mjs setzt das Bündel unten an der Marke FRAME_VFS ein).
+      Frame for shared pages with scripts (board-frame.js scriptFrame). Runs only in <iframe sandbox="allow-scripts">
+      (opaque origin: no access to the web view, its address with the key, or storage).
+      The CSP of this response (share-routes.ts FRAME_CSP) also applies to the page written into it: libraries and
+      network over https as in the app, no forms to the outside. The frame accepts the content exactly once, only from
+      the embedding window. If the link brings files of the page along (files, path), frame-vfs.js rewrites the HTML so
+      that relative addresses point to these files (build.mjs inserts the bundle below at the FRAME_VFS marker).
     -->
     <script>
       /*FRAME_VFS*/

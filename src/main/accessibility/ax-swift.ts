@@ -1,7 +1,7 @@
-// Quelltext des kleinen Swift-Helfers für die App-Steuerung (Bedienungshilfen-API).
-// Wird beim ersten Gebrauch mit dem vorhandenen swiftc in den Datenordner kompiliert (keine Installation, keine neue Abhängigkeit).
-// Protokoll: eine JSON-Anfrage auf stdin, eine JSON-Antwort auf stdout. Fehler als {"error": code, "message": text}.
-// Der Helfer läuft als Kindprozess von Leitstand und nutzt damit dessen Bedienungshilfen-Berechtigung; er fragt sie nie an.
+// Source of the small Swift helper for app control (accessibility API).
+// Compiled into the data folder with the existing swiftc on first use (no installation, no new dependency).
+// Protocol: one JSON request on stdin, one JSON response on stdout. Errors as {"error": code, "message": text}.
+// The helper runs as a child process of Leitstand and thus uses its accessibility permission; it never requests it.
 
 export const AX_SWIFT_SOURCE = String.raw`
 import AppKit
@@ -47,7 +47,7 @@ func clip(_ s: String?, _ n: Int) -> String? {
   return s.count > n ? String(s.prefix(n)) + "…" : s
 }
 
-/** Wurzeln: Fenster 0..n, "m" = Menüleiste. */
+/** Roots: windows 0..n, "m" = menu bar. */
 func roots(_ app: AXUIElement) -> [(String, AXUIElement)] {
   var out: [(String, AXUIElement)] = []
   let wins = (attr(app, kAXWindowsAttribute as String) as? [AXUIElement]) ?? []
@@ -152,7 +152,7 @@ case "tree":
   } else {
     for (key, el) in roots(app) {
       if nodeCount >= maxNodes { truncated = true; break }
-      // Menüleiste nur oberste Ebene, sonst wird der Baum riesig
+      // Menu bar top level only, otherwise the tree gets huge
       list.append(node(el, key, 0, key == "m" ? 1 : maxDepth, maxNodes))
     }
   }

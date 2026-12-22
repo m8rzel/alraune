@@ -1,6 +1,6 @@
-// Koordinator mit jeder Harness: Wählbarkeit, Koordinator-Bezug des MCP-Servers, Argumente je CLI (nur lesend),
-// Start mit Codex gegen eine Fake-CLI (ruft thread_start und memory_write über den echten MCP-Server) und
-// Harness-Wechsel mit Übergabe des Chat-Verlaufs.
+// Coordinator with every harness: selectability, coordinator scope of the MCP server, arguments per CLI (read-only),
+// start with Codex against a fake CLI (calls thread_start and memory_write via the real MCP server) and
+// harness switch with handoff of the chat history.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -39,7 +39,7 @@ const info = (id: HarnessId, status: HarnessInfo['status'], extra: Partial<Harne
   ...extra
 })
 
-/** Fake-Adapter: spielt je Lauf ein Skript ab und merkt sich die Eingaben. */
+/** Fake adapter: plays a script per run and remembers the inputs. */
 class FakeAdapter implements HarnessAdapter {
   inputs: HarnessRunInput[] = []
   scripts: HarnessEvent[][] = []
@@ -65,15 +65,15 @@ class FakeAdapter implements HarnessAdapter {
   }
 }
 
-describe('Wählbarkeit einer Harness', () => {
-  it('sperrt nur „nicht installiert“ und „nicht angemeldet“ – mit Grund und Hinweis', () => {
+describe('Selectability of a harness', () => {
+  it('blocks only "not installed" and "not signed in" – with reason and hint', () => {
     expect(harnessPickability('gemini', info('gemini', 'not_installed'))).toMatchObject({ pickable: false, reason: 'Gemini CLI ist nicht installiert' })
     const nl = harnessPickability('codex', info('codex', 'not_logged_in'))
     expect(nl.pickable).toBe(false)
     expect(nl.reason).toBe('Codex ist nicht angemeldet')
     expect(nl.hint).toContain('`codex login`')
   })
-  it('lässt Limit, Erkennungsfehler, unbekannten Status und Ortsgrenzen wählbar und nennt sie', () => {
+  it('leaves limit, detection errors, unknown status and location limits selectable and names them', () => {
     expect(harnessPickability('grok', info('grok', 'error', { detail: 'Zeitüberschreitung' }))).toMatchObject({ pickable: true, warning: 'Erkennung unsicher: Zeitüberschreitung' })
     expect(harnessPickability('codex', info('codex', 'connected'), { limited: true }).warning).toMatch(/Limit erreicht/)
     expect(harnessPickability('opencode', undefined)).toMatchObject({ pickable: true, warning: null })
@@ -82,7 +82,7 @@ describe('Wählbarkeit einer Harness', () => {
   })
 })
 
-describe('Koordinator-Argumente je CLI: nur lesend, nur Leitstand-Werkzeuge', () => {
+describe('Coordinator arguments per CLI: read-only, only Alraune tools', () => {
   const base: HarnessRunInput = {
     threadId: 'coordinator:prj_1',
     projectId: 'prj_1',
@@ -95,7 +95,7 @@ describe('Koordinator-Argumente je CLI: nur lesend, nur Leitstand-Werkzeuge', ()
     mcp: { url: 'http://127.0.0.1:5000/mcp?project=prj_1&role=coordinator', token: 'geheim' },
     extraMcp: []
   }
-  it('Claude Code: eingebaute Werkzeuge nur lesend, Koordinator-Werkzeuge vorab erlaubt, keine Rechte-Abfrage', () => {
+  it('Claude Code: built-in tools read-only, coordinator tools allowed in advance, no permission prompt', () => {
     const a = buildClaudeCoordinatorArgs(base, '/tmp/mcp.json')
     expect(a).toEqual(expect.arrayContaining(['--model', 'm1', '--effort', 'low', '--mcp-config', '/tmp/mcp.json', '--strict-mcp-config', '--setting-sources', 'project']))
     expect(a[a.indexOf('--tools') + 1]).toBe('Read,Glob,Grep,WebSearch,WebFetch')
@@ -106,31 +106,31 @@ describe('Koordinator-Argumente je CLI: nur lesend, nur Leitstand-Werkzeuge', ()
     expect(a).not.toContain('--permission-prompt-tool')
     expect(a.join(' ')).not.toContain('geheim')
   })
-  it('Codex: Sandbox read-only, Modell, Aufwand, Leitstand-MCP mit Token aus der Umgebung', () => {
+  it('Codex: sandbox read-only, model, effort, Alraune MCP with token from the environment', () => {
     const a = buildCodexArgs(base, null)
     expect(a).toEqual(expect.arrayContaining(['-m', 'm1', '-c', 'sandbox_mode="read-only"', '-c', 'model_reasoning_effort="low"']))
     expect(a).toContain(`mcp_servers.leitstand.url=${JSON.stringify(base.mcp.url)}`)
     expect(a.join(' ')).not.toContain('geheim')
-    // Thread bleibt bei workspace-write
+    // thread stays at workspace-write
     expect(buildCodexArgs({ ...base, role: undefined }, null)).toContain('sandbox_mode="workspace-write"')
   })
-  it('Gemini: Freigabe-Modus default (Schreiben wird im Hintergrund abgelehnt), Thread: auto_edit', () => {
+  it('Gemini: approval mode default (writing is rejected in the background), thread: auto_edit', () => {
     const a = buildGeminiArgs(base, null)
     expect(a[a.indexOf('--approval-mode') + 1]).toBe('default')
     const t = buildGeminiArgs({ ...base, role: undefined }, null)
     expect(t[t.indexOf('--approval-mode') + 1]).toBe('auto_edit')
   })
-  it('Grok: dontAsk, Lesen/Web/Leitstand erlaubt, Schreiben und Shell gesperrt', () => {
+  it('Grok: dontAsk, read/web/Alraune allowed, write and shell blocked', () => {
     const a = buildGrokArgs(base, null, 'sid', '/tmp/plugin')
     expect(a).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--allow', 'MCPTool(leitstand__*)', '--deny', 'Edit', '--deny', 'Write', '--deny', 'Bash']))
     expect(a).not.toContain('Edit(./**)')
   })
-  it('OpenCode: Schreiben und Shell abgelehnt', () => {
+  it('OpenCode: write and shell denied', () => {
     expect(OPENCODE_COORDINATOR_PERMISSION).toMatchObject({ edit: 'deny', bash: 'deny' })
   })
 })
 
-describe('Koordinator über den Leitstand-MCP-Server', () => {
+describe('Coordinator via the Alraune MCP server', () => {
   let srv: RunningMcpServer
   const adapters: Partial<Record<HarnessId, FakeAdapter>> = {}
   const fakeDir = mkdtempSync(join(tmpdir(), 'leitstand-codex-fake-'))
@@ -159,7 +159,7 @@ describe('Koordinator über den Leitstand-MCP-Server', () => {
 
   const project = () => getRepo().createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-koharness-p-')) })
 
-  it('Koordinator-Bezug: eigene Werkzeuge, eigenes Token, kein Zugriff mit Thread-Token', async () => {
+  it('coordinator scope: own tools, own token, no access with thread token', async () => {
     const p = project()
     const ep = getMcpEndpoint({ projectId: p.id, role: 'coordinator' })
     expect(ep.url).toContain('role=coordinator')
@@ -173,11 +173,11 @@ describe('Koordinator über den Leitstand-MCP-Server', () => {
     expect(names).toEqual([...COORDINATOR_MCP_TOOL_NAMES].sort())
     expect(names).not.toContain(MCP_TOOL_NAMES.permissionRequest)
     await c.close()
-    // Token des Projekts ohne Rolle (bzw. eines Threads) öffnet den Koordinator-Bezug nicht
+    // token of the project without a role (or of a thread) does not open the coordinator scope
     await expect(connect(getMcpEndpoint({ projectId: p.id }).token)).rejects.toThrow()
   })
 
-  it('jede installierte und angemeldete Harness ist als Koordinator wählbar – je Projekt und als Standard', async () => {
+  it('every installed and signed-in harness is selectable as coordinator – per project and as default', async () => {
     const p = project()
     expect(coordinatorChoiceFor(p)).toMatchObject({ harness: 'claude-code', inherited: true })
     for (const h of ['codex', 'gemini', 'opencode', 'grok', 'claude-code'] as HarnessId[]) {
@@ -187,7 +187,7 @@ describe('Koordinator über den Leitstand-MCP-Server', () => {
     const u = setProjectCoordinator(p.id, { harness: 'codex', model: 'gpt-5.6-luna', effort: 'xhigh' })
     expect(coordinatorChoiceFor(u)).toEqual({ harness: 'codex', model: 'gpt-5.6-luna', effort: 'xhigh', inherited: false })
     expect(() => setProjectCoordinator(p.id, { harness: 'gemini', effort: 'high' })).toThrow(/Aufwand „high“ gibt es bei Gemini CLI nicht/)
-    // Globaler Standard gilt für Projekte ohne eigene Wahl
+    // global default applies to projects without their own choice
     setCoordinatorDefault({ harness: 'opencode', model: null, effort: 'low' })
     const q = project()
     expect(coordinatorChoiceFor(q)).toEqual({ harness: 'opencode', model: null, effort: 'low', inherited: true })
@@ -196,7 +196,7 @@ describe('Koordinator über den Leitstand-MCP-Server', () => {
     expect(getCoordinatorDefault().harness).toBe('claude-code')
   })
 
-  it('nicht angemeldet oder nicht installiert bleibt gesperrt – mit Login-Hinweis', async () => {
+  it('not signed in or not installed stays blocked – with sign-in hint', async () => {
     adapters.grok!.status = 'not_logged_in'
     adapters.gemini!.status = 'not_installed'
     await refreshHarnesses()
@@ -205,8 +205,8 @@ describe('Koordinator über den Leitstand-MCP-Server', () => {
     expect(() => setCoordinatorDefault({ harness: 'gemini', model: null, effort: null })).toThrow(/nicht installiert/)
   })
 
-  it('Start mit Codex (Fake-CLI): startet einen Thread und schreibt Memory über den MCP-Server, nur lesend', async () => {
-    // Fake-Codex: liest Auftrag und Argumente, ruft die Leitstand-Werkzeuge per HTTP und gibt codex-JSONL aus
+  it('start with Codex (fake CLI): starts a thread and writes memory via the MCP server, read-only', async () => {
+    // fake Codex: reads task and arguments, calls the Alraune tools via HTTP and outputs codex JSONL
     const script = join(fakeDir, 'codex.mjs')
     writeFileSync(
       script,
@@ -269,7 +269,7 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     expect(coordinatorSessions(p.id).codex?.sessionId).toBe('codex-sess-1')
   })
 
-  it('Harness-Wechsel behält den Chat: neue Sitzung mit Übergabe, Rückkehr setzt die alte Sitzung mit Kurzfassung fort', async () => {
+  it('harness switch keeps the chat: new session with handoff, returning resumes the old session with a summary', async () => {
     const p = project()
     setProjectCoordinator(p.id, { harness: 'codex' })
     adapters.codex!.scripts.push([{ type: 'session', sessionId: 'cx-1' }, { type: 'text', text: 'Zielbild notiert.' }, { type: 'result', text: 'Zielbild notiert.' }, { type: 'exit', code: 0 }])
@@ -290,7 +290,7 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     expect(oc.prompt).toContain('Wie ist der Stand?')
     expect(oc.prompt).toContain('<context>')
 
-    // Zurück zu Codex: alte Sitzung fortsetzen, mit Kurzfassung dessen, was OpenCode inzwischen gemacht hat
+    // back to Codex: resume the old session, with a summary of what OpenCode has done in the meantime
     setProjectCoordinator(p.id, { harness: 'codex' })
     sendChat(p.id, 'Weiter.')
     await waitForCoordinatorIdle(p.id)
@@ -302,7 +302,7 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     expect(getRepo().listMessages(p.id, null).filter((m) => m.role === 'coordinator').map((m) => m.meta.harness)).toEqual(['codex', 'opencode', 'codex'])
   })
 
-  it('gleiche Harness, aber Chat-Einträge von einem anderen Gerät: Kurzfassung statt stiller Lücke; eigene Antwort nie', async () => {
+  it('same harness, but chat entries from another device: summary instead of a silent gap; never the own answer', async () => {
     const p = project()
     setProjectCoordinator(p.id, { harness: 'codex' })
     adapters.codex!.scripts.push([{ type: 'session', sessionId: 'cx-a' }, { type: 'text', text: 'Erster Zug.' }, { type: 'result', text: 'Erster Zug.' }, { type: 'exit', code: 0 }])
@@ -312,9 +312,9 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     adapters.codex!.scripts.push([{ type: 'text', text: 'Zweiter Zug.' }, { type: 'result', text: 'Zweiter Zug.' }, { type: 'exit', code: 0 }])
     sendChat(p.id, 'Zwei')
     await waitForCoordinatorIdle(p.id)
-    // Folgezug ohne fremde Einträge: keine Kurzfassung (auch nicht der eigenen Antwort)
+    // follow-up turn without foreign entries: no summary (not of the own answer either)
     expect(adapters.codex!.inputs[n].prompt).not.toContain('Kurzfassung')
-    // Eintrag, den die Sitzung nicht kennt (z. B. auf dem anderen Gerät entstanden)
+    // entry the session does not know (e.g. created on the other device)
     await new Promise((r) => setTimeout(r, 5))
     getRepo().addMessage({ projectId: p.id, threadId: null, role: 'coordinator', kind: 'text', content: 'Auf dem Mac mini erledigt.', meta: { harness: 'codex' } })
     adapters.codex!.scripts.push([{ type: 'text', text: 'Ok.' }, { type: 'result', text: 'Ok.' }, { type: 'exit', code: 0 }])
@@ -326,7 +326,7 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     expect(third.prompt).not.toContain('Zweiter Zug.')
   })
 
-  it('verlorene Sitzung: einmal frisch mit Verlauf statt Fehler', async () => {
+  it('lost session: once fresh with history instead of an error', async () => {
     const p = project()
     setProjectCoordinator(p.id, { harness: 'grok' })
     adapters.grok!.scripts.push([{ type: 'session', sessionId: 'g-1' }, { type: 'text', text: 'Hallo.' }, { type: 'result', text: 'Hallo.' }, { type: 'exit', code: 0 }])
@@ -344,7 +344,7 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
     expect(getRepo().listMessages(p.id, null).some((m) => m.kind === 'error')).toBe(false)
   })
 
-  it('nicht angemeldete Harness: Zug bricht mit Grund und Login-Befehl ab, statt still zu hängen', async () => {
+  it('harness not signed in: turn aborts with reason and sign-in command instead of hanging silently', async () => {
     const p = project()
     setProjectCoordinator(p.id, { harness: 'codex' })
     adapters.codex!.status = 'not_logged_in'
@@ -358,17 +358,17 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
   })
 })
 
-describe('Koordinator ohne fremde MCP-Server', () => {
-  it('Codex: Server aus config.toml und Plugins aus, Leitstand bleibt', async () => {
+describe('Coordinator without foreign MCP servers', () => {
+  it('Codex: servers from config.toml and plugins off, Alraune stays', async () => {
     const { codexConfiguredMcpServers, codexCoordinatorConnectors, codexUserMcpOffArgs } = await import('../src/main/harness/codex')
     expect(codexConfiguredMcpServers('[mcp_servers.blender]\ncommand="x"\n[mcp_servers.blender.env]\nA="1"\n[mcp_servers."mein server"]\nurl="u"\n[mcp_servers.leitstand]\nurl="v"\n')).toEqual(['blender', 'mein server'])
     const home = mkdtempSync(join(tmpdir(), 'codex-home-'))
     writeFileSync(join(home, 'config.toml'), '[mcp_servers.rounds]\ncommand = "r"\n')
     expect(codexUserMcpOffArgs(home)).toEqual(['-c', 'features.plugins=false', '-c', 'features.apps=false', '-c', 'mcp_servers.rounds.enabled=false'])
-    // Gleichnamiger Leitstand-Connector bekommt im Koordinator einen eigenen Schlüssel, der des Nutzers bleibt aus
+    // a same-named Alraune connector gets its own key in the coordinator, the user one stays off
     expect(codexCoordinatorConnectors([{ name: 'rounds', transport: 'http', url: 'http://127.0.0.1:1/connector/c' }, { name: 'echo', transport: 'http', url: 'http://127.0.0.1:1/connector/d' }] as never, home).map((c) => c.name)).toEqual(['rounds-leitstand', 'echo'])
   })
-  it('OpenCode: alles verboten außer Lesen, Web und Leitstand', async () => {
+  it('OpenCode: everything forbidden except read, web and Alraune', async () => {
     const { OPENCODE_COORDINATOR_PERMISSION: p } = await import('../src/main/harness/opencode')
     expect(Object.keys(p)[0]).toBe('*')
     expect(p['*']).toBe('deny')
@@ -377,7 +377,7 @@ describe('Koordinator ohne fremde MCP-Server', () => {
     expect(p.edit).toBe('deny')
   })
 
-  it('Koordinator: Adapter nehmen nur Connectors über den Proxy (zweite Sicherung)', async () => {
+  it('coordinator: adapters only take connectors via the proxy (second safeguard)', async () => {
     const { coordinatorExtraMcp } = await import('../src/main/harness/types')
     const extraMcp = [
       { name: 'web', transport: 'http', url: 'http://127.0.0.1:1/connector/con_a?project=p&role=coordinator', headers: {} },
@@ -386,7 +386,7 @@ describe('Koordinator ohne fremde MCP-Server', () => {
     ]
     const mcp = { url: 'http://127.0.0.1:1/mcp?project=p&role=coordinator', token: 't' }
     expect(coordinatorExtraMcp({ extraMcp, mcp } as never)?.map((c) => c.name)).toEqual(['web'])
-    // Fremder Host mit gleichem Pfad: nicht
+    // foreign host with the same path: no
     expect(coordinatorExtraMcp({ extraMcp: [{ name: 'x', transport: 'http', url: 'https://fremd.invalid/connector/con_a' }], mcp } as never)).toEqual([])
   })
 })

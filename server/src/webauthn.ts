@@ -1,6 +1,6 @@
-// Passkeys (WebAuthn Level 2) ohne Bibliothek: nur was der Server für „attestation: none“ braucht – CBOR lesen,
-// Authenticator-Daten zerlegen, COSE-Schlüssel in SPKI umwandeln, Signaturen mit node:crypto prüfen.
-// Bewusst ohne Attestierung (kein Hersteller-Nachweis): wir wollen nur wissen, dass derselbe Schlüssel wiederkommt.
+// Passkeys (WebAuthn Level 2) without a library: only what the server needs for "attestation: none" – read CBOR,
+// parse authenticator data, convert COSE keys to SPKI, verify signatures with node:crypto.
+// Deliberately without attestation (no manufacturer proof): we only want to know that the same key comes back.
 import { createHash, createPublicKey, verify as cryptoVerify, type KeyObject } from 'node:crypto'
 
 export class WebAuthnError extends Error {}
@@ -8,7 +8,7 @@ const fail = (msg: string): never => {
   throw new WebAuthnError(msg)
 }
 
-// ---------- CBOR (RFC 8949, nur definite Längen; reicht für attestationObject und COSE-Schlüssel) ----------
+// ---------- CBOR (RFC 8949, definite lengths only; enough for attestationObject and COSE keys) ----------
 type Cbor = number | bigint | string | Uint8Array | boolean | null | undefined | Cbor[] | Map<Cbor, Cbor>
 const MAX_DEPTH = 8
 
@@ -105,7 +105,7 @@ export function unb64u(s: unknown, what: string): Buffer {
 }
 const sha256 = (b: Uint8Array | string): Buffer => createHash('sha256').update(b).digest()
 
-// ---------- Authenticator-Daten ----------
+// ---------- Authenticator data ----------
 export interface AuthData {
   rpIdHash: Buffer
   userPresent: boolean
@@ -147,7 +147,7 @@ function bytes(m: Map<Cbor, Cbor>, k: number, len?: number): Buffer {
   return Buffer.from(v as Uint8Array)
 }
 
-/** COSE-Schlüssel (RFC 9053) in einen öffentlichen Schlüssel; nur ES256 (P-256), EdDSA (Ed25519), RS256 */
+/** COSE key (RFC 9053) to a public key; only ES256 (P-256), EdDSA (Ed25519), RS256 */
 export function coseToKey(cose: Map<Cbor, Cbor>): { key: KeyObject; alg: CoseAlg } {
   const kty = cose.get(1)
   const alg = cose.get(3)
@@ -168,7 +168,7 @@ export function coseToKey(cose: Map<Cbor, Cbor>): { key: KeyObject; alg: CoseAlg
   return fail('Key type not supported (ES256, EdDSA or RS256)')
 }
 
-// ---------- Client-Daten ----------
+// ---------- Client data ----------
 interface ClientData {
   type: string
   challenge: string
@@ -189,9 +189,9 @@ function checkClientData(raw: Buffer, type: 'webauthn.create' | 'webauthn.get', 
 }
 
 export interface RpInfo {
-  /** Relying-Party-ID: Hostname der öffentlichen Adresse (ohne Port) */
+  /** Relying party ID: hostname of the public address (without port) */
   id: string
-  /** erwartete Herkunft, z. B. https://cloud.example.org */
+  /** expected origin, e.g. https://cloud.example.org */
   origin: string
 }
 
@@ -200,7 +200,7 @@ export function rpFromPublicUrl(publicUrl: string): RpInfo {
   return { id: u.hostname, origin: u.origin }
 }
 
-/** Registrierung prüfen; liefert ID und öffentlichen Schlüssel (SPKI DER, base64url) */
+/** Verify registration; returns ID and public key (SPKI DER, base64url) */
 export function verifyRegistration(
   input: { clientDataJSON: unknown; attestationObject: unknown },
   expect: { challenge: string; rp: RpInfo },
@@ -219,7 +219,7 @@ export function verifyRegistration(
   return { id: b64u(ad.credential!.id), publicKey: b64u(key.export({ format: 'der', type: 'spki' })), alg, signCount: ad.signCount }
 }
 
-/** Anmeldung prüfen; liefert den neuen Signaturzähler */
+/** Verify sign-in; returns the new signature counter */
 export function verifyAssertion(
   input: { clientDataJSON: unknown; authenticatorData: unknown; signature: unknown },
   expect: { challenge: string; rp: RpInfo; publicKey: string; alg: number },

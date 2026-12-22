@@ -1,7 +1,7 @@
-// Ende-zu-Ende: Lese-Links auf einzelne Artefakte gegen den echten Server (server/dist/server.js, SQLite im Wegwerf-Ordner).
-// Anlegen (Seite, PDF, Bild), „Link folgt der neuesten Version“ (neue Version → gleiche Adresse, neuer Inhalt; ohne
-// Änderung kein Hochladen), Ablehnung bei Servern ohne die Fähigkeit. Mit Chromium (ALRAUNE_PLAYWRIGHT wie in
-// link-docs-e2e.test.ts): Seite im Rahmen ohne Skriptausführung, Hinweis zum Stand, PDF im Rahmen, Bild, Herunterladen.
+// End to end: read links to individual artifacts against the real server (server/dist/server.js, SQLite in a throwaway folder).
+// Create (page, PDF, image), "link follows the latest version" (new version → same address, new content; without a
+// change no upload), rejection on servers without the capability. With Chromium (ALRAUNE_PLAYWRIGHT as in
+// link-docs-e2e.test.ts): page in the frame without script execution, notice about the state, PDF in the frame, image, download.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -28,7 +28,7 @@ const root = tempRoot()
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64')
 
-/** Kleinstes gültiges PDF mit einer Seite und dem Text „Angebot 2026“ */
+/** Smallest valid PDF with one page and the text "Angebot 2026" */
 function tinyPdf(): Buffer {
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -51,7 +51,7 @@ function tinyPdf(): Buffer {
   return Buffer.from(out, 'latin1')
 }
 
-/** Seite mit Proben: Inline-Skript und Handler melden sich mit /probe-hit – laufen sie, zählt der Test */
+/** Page with probes: inline script and handler report via /probe-hit – if they run, the test counts them */
 const PAGE_V1 = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"></head><body>
 <h1 id="titel">Sprint-Tickets</h1><p class="n">Offen: 3</p><img src="logo.png" alt="Logo" width="48" height="48">
 <script>fetch('/probe-hit?inline');document.title='PWNED'</script><img src="nicht-da.gif" onerror="fetch('/probe-hit?onerror')" alt="">
@@ -79,7 +79,7 @@ function writeVersion(d: Device, projectId: string, id: string, v: number, files
   for (const [n, data] of Object.entries(files)) writeFileSync(join(dir, n), data)
 }
 
-describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links auf einzelne Artefakte (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Read links to individual artifacts (real server)', () => {
   let a: { d: Device; e: SyncEngine; links: LinkService }
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -115,7 +115,7 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links auf einzeln
     return openLink(key, id, body)
   }
 
-  it('Seite, PDF und Bild: nur das Artefakt; folgender Link übernimmt neue Versionen unter derselben Adresse', async () => {
+  it('page, PDF and image: only the artifact; a following link picks up new versions under the same address', async () => {
     expect(((await (await fetch(`${URL_}/v1/info`)).json()) as { features: string[] }).features).toContain(SERVER_FEATURE_ARTIFACT_LINKS)
     const p = a.d.repo.createProject({ name: 'Sprint', path: join(root, 'p') })
     const t = a.d.repo.createThread({ projectId: p.id, title: 'Intern', harness: 'claude-code' })
@@ -124,7 +124,7 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links auf einzeln
     const pdfId = addArtifact(a.d, p.id, 'Angebot', 'file', 'angebot.pdf', { 'angebot.pdf': tinyPdf() })
     const imgId = addArtifact(a.d, p.id, 'Logo', 'image', 'logo.png', { 'logo.png': PNG })
 
-    // Option „Skripte ausführen“ aus: Seite ohne Skripte wie früher (mit Skripten: link-scripts-e2e.test.ts)
+    // Option "Run scripts" off: page without scripts as before (with scripts: link-scripts-e2e.test.ts)
     const pageLink = await a.links.create(p.id, 7, { kind: 'artifact', id: pageId }, null, { follow: true, scripts: false })
     expect(pageLink).toMatchObject({ target: { kind: 'artifact', id: pageId, title: 'Sprint-Tickets' }, follow: true })
     const pdfLink = await a.links.create(p.id, 7, { kind: 'artifact', id: pdfId })
@@ -139,12 +139,12 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links auf einzeln
     expect((await open(pdfLink.url!)).artifact).toMatchObject({ type: 'pdf', mime: 'application/pdf' })
     expect((await open(imgLink.url!)).artifact).toMatchObject({ type: 'image', mime: 'image/png' })
 
-    // ohne neue Version: nichts hochzuladen
+    // without a new version: nothing to upload
     const before = (await a.e.http().req<{ id: string; updatedAt: string }[]>('GET', '/v1/links')).find((l) => l.id === pageLink.id)!.updatedAt
     await a.links.followChanges()
     expect((await a.e.http().req<{ id: string; updatedAt: string }[]>('GET', '/v1/links')).find((l) => l.id === pageLink.id)!.updatedAt).toBe(before)
 
-    // neue Version: gleiche Adresse, neuer Inhalt; der nicht folgende PDF-Link bleibt
+    // new version: same address, new content; the non-following PDF link stays
     writeVersion(a.d, p.id, pageId, 2, { 'index.html': PAGE_V1.replace('Offen: 3', 'Offen: 5'), 'style.css': 'h1{color:#2f6b4f}', 'logo.png': PNG })
     a.d.repo.db.prepare('UPDATE artifacts SET version = 2, path = ? WHERE id = ?').run(join(p.id, pageId, 'v2', 'index.html'), pageId)
     await new Promise((r) => setTimeout(r, 20))
@@ -152,7 +152,7 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links auf einzeln
     const s2 = await open(pageLink.url!)
     expect(s2.artifact!.html).toContain('Offen: 5')
 
-    // erfasster Stand aus der Vorschau beim Aktualisieren
+    // captured state from the preview when updating
     const r = await a.links.refresh(pageLink.id, { html: '<h1>Sprint-Tickets</h1><p class="n">Offen: 7 (live)</p><script>x()</script>', at: '2026-12-21T09:15:00.000Z' })
     expect(r.url).toBe(pageLink.url)
     const s3 = await open(pageLink.url!)
@@ -163,7 +163,7 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links auf einzeln
     await browserChecks(s2 && pageLink.url!, pdfLink.url!, imgLink.url!)
   }, 120_000)
 
-  it('Server ohne die Fähigkeit: klare Meldung, nichts angelegt', async () => {
+  it('server without the capability: clear message, nothing created', async () => {
     const p = a.d.repo.createProject({ name: 'Alt', path: join(root, 'alt') })
     const id = addArtifact(a.d, p.id, 'Seite', 'html', 'index.html', { 'index.html': '<h1>x</h1>' })
     const old = Object.assign(Object.create(Object.getPrototypeOf(a.e)), a.e, { serverFeature: async () => false }) as SyncEngine
@@ -174,8 +174,8 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links auf einzeln
   })
 })
 
-describe.skipIf(!PW)('Stand einer Seite erfassen (Chromium)', () => {
-  it('Eingaben, Canvas, CSSOM-Stile; Antwort nur an das Elternfenster mit passender Kennung', async () => {
+describe.skipIf(!PW)('Capturing a page\'s state (Chromium)', () => {
+  it('inputs, canvas, CSSOM styles; response only to the parent window with a matching ID', async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { chromium } = createRequire(join(PW!, 'package.json'))(PW!) as { chromium: { launch: () => Promise<any> } }
     const browser = await chromium.launch()
@@ -198,10 +198,10 @@ describe.skipIf(!PW)('Stand einer Seite erfassen (Chromium)', () => {
       expect(html).toContain('42 Tickets')
       expect(html).not.toContain('<script')
 
-      // Vorschau-Rahmen ohne same-origin: Anfrage → Antwort mit derselben Kennung
+      // Preview frame without same-origin: request → response with the same ID
       await page.setContent(`<!doctype html><body><iframe id="f" sandbox="allow-scripts" srcdoc="${`<p id=x>Live-Stand</p><script>${SNAPSHOT_RESPONDER}<\/script>`.replace(/"/g, '&quot;')}"></iframe></body>`)
       await page.waitForTimeout(300)
-      // als Text ausgewertet: die Tests haben keine DOM-Typen
+      // evaluated as text: the tests have no DOM types
       const reply = (await page.evaluate(`new Promise((resolve) => {
         const f = document.getElementById('f')
         window.addEventListener('message', (e) => e.source === f.contentWindow && resolve(e.data))
@@ -216,11 +216,11 @@ describe.skipIf(!PW)('Stand einer Seite erfassen (Chromium)', () => {
   })
 })
 
-/** Chromium: Seite im Rahmen ohne Skripte (mit Hinweis), PDF im blob:-Rahmen, Bild, Knopf zum Herunterladen */
+/** Chromium: page in the frame without scripts (with notice), PDF in the blob: frame, image, download button */
 async function browserChecks(pageUrl: string, pdfUrl: string, imgUrl: string): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { chromium } = createRequire(join(PW!, 'package.json'))(PW!) as { chromium: { launch: (o?: object) => Promise<any> } }
-  // ALRAUNE_PW_CHANNEL=chromium: volles Chromium (neuer Headless-Modus) mit PDF-Betrachter; die Headless-Shell hat keinen
+  // ALRAUNE_PW_CHANNEL=chromium: full Chromium (new headless mode) with PDF viewer; the headless shell has none
   const browser = await chromium.launch(process.env.ALRAUNE_PW_CHANNEL ? { channel: process.env.ALRAUNE_PW_CHANNEL } : undefined)
   try {
     const ctx = await browser.newContext({ colorScheme: 'light', viewport: { width: 1180, height: 900 } })
@@ -262,7 +262,7 @@ async function browserChecks(pageUrl: string, pdfUrl: string, imgUrl: string): P
     expect(await page.getByRole('link', { name: 'Herunterladen' }).getAttribute('download')).toBe('angebot.pdf')
     await page.waitForTimeout(1500)
     await shot('artefakt-pdf.png')
-    // der PDF-Rahmen wird von der CSP nicht blockiert
+    // the PDF frame is not blocked by the CSP
     expect(csp).toEqual([])
 
     await page.goto('about:blank')

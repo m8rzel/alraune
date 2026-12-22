@@ -1,6 +1,6 @@
-// Teilen mit Personen und Links (Phase 2), Vertrag: packages/protocol/src/wire-share.ts.
-// Der Server prüft Rollen, Signaturen der Freigaben und Schlüssel-Versionen – Inhalte und Schlüssel bleiben für ihn
-// undurchsichtig. Die Web-Ansicht für Links (server/web) entschlüsselt im Browser; der Schlüssel steht nur im Fragment.
+// Sharing with people and links (phase 2), contract: packages/protocol/src/wire-share.ts.
+// The server checks roles, signatures of grants and key versions – contents and keys stay opaque
+// to it. The web view for links (server/web) decrypts in the browser; the key is only in the fragment.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyInstance, FastifyReply } from 'fastify'
@@ -43,47 +43,47 @@ import type { AccountRow, LinkRow, MemberRow, MembershipRow, SpaceRow, Store } f
 const ROLES: SpaceRole[] = ['owner', 'admin', 'editor', 'commenter', 'guest', 'viewer']
 
 /**
- * Gäste sehen genau ein Projekt: Hat ein Bereich einen Gast und schon ein (anderes) lebendes Objekt, nimmt er kein
- * weiteres auf. Prüfung vor dem Schreiben (nicht in derselben Transaktion) – der Client legt ohnehin je geteiltem
- * Projekt einen eigenen Bereich an; das hier verhindert nur, dass ein Gast später mehr zu sehen bekommt.
+ * Guests see exactly one project: if a space has a guest and already a (different) live object, it accepts no
+ * further one. Check before writing (not in the same transaction) – the client creates its own space per shared
+ * project anyway; this only prevents a guest from getting to see more later.
  */
 export async function guestBlocksObject(store: Store, spaceId: string, objectId: string): Promise<boolean> {
   const members = await store.listMembers(spaceId)
   if (!members.some((x) => x.role === 'guest')) return false
   return (await store.listObjects(spaceId)).some((o) => o.id !== objectId && !Number(o.deleted))
 }
-/** Konto-IDs: UUIDs und Pseudo-Konten der Notfall-Identität (org-recovery:<org>) */
+/** Account IDs: UUIDs and pseudo accounts of the emergency identity (org-recovery:<org>) */
 const ACCOUNT = /^[A-Za-z0-9_:-]{1,160}$/
-/** Link-IDs sind Teil einer öffentlichen Adresse: lang genug, um nicht erraten zu werden */
+/** Link IDs are part of a public address: long enough not to be guessed */
 const LINK_ID = /^[A-Za-z0-9_-]{16,64}$/
 const LOOKUP_WINDOW_MS = 15 * 60_000
 const LINK_BODY_WINDOW_MS = 10 * 60_000
-/** Abfragen unbekannter Link-IDs je IP, danach 429 bis zum Ende des Fensters (gegen Durchprobieren) */
+/** Queries of unknown link IDs per IP, then 429 until the end of the window (against brute-forcing) */
 export const LINK_MISS_MAX = 30
 export const LINK_MISS_WINDOW_MS = 10 * 60_000
-/** Abrufe eines einzelnen Links je 10 Minuten über alle Adressen zusammen */
+/** Fetches of a single link per 10 minutes across all addresses combined */
 export const LINK_ID_MAX = 600
 
 /**
- * Content-Security-Policy der Web-Ansicht: nur eigene Skripte (libsodium braucht WebAssembly), kein Nachladen von außen.
- * Board-HTML aus Designs läuft in <iframe sandbox srcdoc> (ohne Skripte, eigener Origin) und erbt diese Richtlinie:
- * deshalb Inline-Stile und data:-Bilder/-Schriften (eingebettete Bilder der Boards), aber nie Inline-Skripte und keine
- * fremden Adressen. frame-src/object-src nur blob:: die Web-Ansicht zeigt ein geteiltes PDF als blob:-Adresse im Rahmen
- * (Typ fest application/pdf, vorher auf %PDF- geprüft); Boards ohne Skripte können keine blob:-Adressen erzeugen und keine
- * fremden Seiten einbetten (srcdoc lädt nichts und bleibt erlaubt). frame-src 'self': der Rahmen für Seiten mit Skripten
- * (/l/assets/frame.html, eigene CSP FRAME_CSP, sandbox="allow-scripts" ohne allow-same-origin).
+ * Content Security Policy of the web view: only own scripts (libsodium needs WebAssembly), no loading from outside.
+ * Board HTML from designs runs in <iframe sandbox srcdoc> (without scripts, own origin) and inherits this policy:
+ * hence inline styles and data: images/fonts (embedded images of the boards), but never inline scripts and no
+ * foreign addresses. frame-src/object-src only blob:: the web view shows a shared PDF as a blob: address in the frame
+ * (type fixed to application/pdf, checked for %PDF- beforehand); boards without scripts cannot create blob: addresses or
+ * embed foreign pages (srcdoc loads nothing and stays allowed). frame-src 'self': the frame for pages with scripts
+ * (/l/assets/frame.html, own CSP FRAME_CSP, sandbox="allow-scripts" without allow-same-origin).
  */
 export const LINK_CSP =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
   "connect-src 'self'; frame-src 'self' blob:; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 /**
- * CSP des Rahmens für geteilte Seiten mit Skripten (/l/assets/frame.html) – gilt auch für die per document.write
- * hineingeschriebene Seite. Wie die Vorschau der App (artifact-protocol.ts, OPEN_CSP): Inline-Skripte, data:/blob: und
- * alles über https (Bibliotheken von CDNs wie three.js, Schriften, Bilder, Texturen, Netz), aber keine Formulare, kein
- * <base>, keine eingebetteten Rahmen. Live-Seiten kommen nie mit Skripten in einen Link. Nur von der eigenen Web-Ansicht
- * einbettbar. Der Rahmen hat einen undurchsichtigen Origin (sandbox ohne allow-same-origin): er liest weder die Adresse
- * mit dem Schlüssel noch die Seite außen herum.
+ * CSP of the frame for shared pages with scripts (/l/assets/frame.html) – also applies to the page written in via
+ * document.write. Like the app's preview (artifact-protocol.ts, OPEN_CSP): inline scripts, data:/blob: and
+ * everything over https (libraries from CDNs like three.js, fonts, images, textures, network), but no forms, no
+ * <base>, no embedded frames. Live pages never get into a link with scripts. Embeddable only by the own web
+ * view. The frame has an opaque origin (sandbox without allow-same-origin): it reads neither the address
+ * with the key nor the surrounding page.
  */
 export const FRAME_CSP =
   "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https: data: blob:; style-src 'unsafe-inline' https: data: blob:; " +
@@ -141,7 +141,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return a
   }
 
-  /** Freigabe aus dem Rumpf lesen; sie muss von der Identität des angemeldeten Kontos für genau diesen Bereich signiert sein */
+  /** Read grant from the body; it must be signed by the identity of the signed-in account for exactly this space */
   async function readGrant(b: Body, spaceId: string, by: AccountRow): Promise<MemberGrant> {
     const g: MemberGrant = {
       account: accountParam(b.account),
@@ -157,7 +157,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return g
   }
 
-  /** Org-/Team-Bereiche: wer darf dort Mitglied werden? */
+  /** Org/team spaces: who may become a member there? */
   async function checkOrgTarget(space: Pick<SpaceRow, 'kind' | 'org_id'>, account: string): Promise<void> {
     if (!space.org_id) {
       if (account.startsWith(RECOVERY_PREFIX)) throw forbidden('The recovery identity only belongs in spaces of its organization')
@@ -171,14 +171,14 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     if (!policiesOf(org?.policies).allowExternalSharing) throw forbidden('The organization does not allow sharing with people outside it')
   }
 
-  /** rc.membership liefert schon die wirksame Rolle (in Org-Bereichen durch die Org-Rolle gedeckelt, S-2) */
+  /** rc.membership already returns the effective role (in org spaces capped by the org role, S-2) */
   async function requireManager(spaceId: string, accountId: string): Promise<MembershipRow> {
     const m = await rc.membership(spaceId, accountId)
     if (rank(m.role) < ROLE_RANK.admin) throw forbidden('Only owner and admin manage members and keys')
     return m
   }
 
-  // ---------- Konten finden ----------
+  // ---------- Find accounts ----------
   app.get<{ Querystring: { email?: string } }>('/v1/accounts/lookup', auth, async (req) => {
     const c = rc.ctx(req)
     rc.rate(`lookup-ip:${rc.ip(req)}`, 30, LOOKUP_WINDOW_MS)
@@ -191,22 +191,22 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return { account: a.id, email: a.email, identity } satisfies AccountLookup
   })
 
-  // ---------- Mitglieder ----------
+  // ---------- Members ----------
   app.get<{ Params: { space: string } }>('/v1/spaces/:space/members', auth, async (req) => {
     const accountId = rc.ctx(req).accountId
     const m = await rc.membership(id(req.params.space, 'space ID'), accountId)
     const due = Boolean(Number(m.rotation_due))
     const rows = await store.listMembers(m.id)
-    // Gäste sehen keine Mitgliederliste mit E-Mail-Adressen – nur die Besitzer (Ansprechpartner) und sich selbst
+    // Guests see no member list with email addresses – only the owners (contacts) and themselves
     const visible = m.role === 'guest' ? rows.filter((r) => r.role === 'owner' || r.account_id === accountId) : rows
     return visible.map((r) => memberWire(r, due))
   })
 
-  // Signaturschlüssel und Rollen ohne E-Mail-Adressen – auch für Gäste (Prüfen signierter Kommentare anderer Mitglieder)
+  // Signing keys and roles without email addresses – also for guests (verifying signed comments of other members)
   app.get<{ Params: { space: string } }>('/v1/spaces/:space/signers', auth, async (req) => {
     const m = await rc.membership(id(req.params.space, 'space ID'), rc.ctx(req).accountId)
     const rows = await store.listMembers(m.id)
-    // Nur, was zum Prüfen von Signaturen nötig ist: kein Schlüssel zum Verschlüsseln, keine Adresse
+    // Only what is needed for verifying signatures: no key for encryption, no address
     return rows.map((r): SignerWire => {
       const i = identityOf(r)
       return { account: r.account_id, role: r.role, identity: i ? { id: i.id, signPublic: i.signPublic } : null }
@@ -249,7 +249,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     const members = await store.listMembers(spaceId)
     const t = members.find((x) => x.account_id === target)
     if (!t) throw notFound('Not a member of this space')
-    // Verlassen darf jeder; andere entfernen nur owner/admin, und nur Gleich- oder Niedrigergestellte
+    // Anyone may leave; only owner/admin remove others, and only those of equal or lower rank
     if (target !== c.accountId) {
       if (rank(m.role) < ROLE_RANK.admin) throw forbidden('Only owner and admin remove members')
       if (rank(await rc.effectiveRole(m, t.role, t.account_id)) > rank(m.role)) throw forbidden('A higher-ranked member cannot be removed')
@@ -261,7 +261,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return reply.status(204).send()
   })
 
-  // ---------- Schlüsselwechsel ----------
+  // ---------- Key rotation ----------
   app.post<{ Params: { space: string } }>('/v1/spaces/:space/rotate', auth, async (req) => {
     const c = rc.ctx(req)
     const m = await requireManager(id(req.params.space, 'space ID'), c.accountId)
@@ -295,7 +295,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return { keyVersion }
   })
 
-  // ---------- Objekt-Schlüssel und Verschieben ----------
+  // ---------- Object keys and moving ----------
   app.get<{ Params: { id: string } }>('/v1/objects/:id/keys', auth, async (req) => {
     const { o } = await rc.objectFor(id(req.params.id, 'object ID'), rc.ctx(req).accountId)
     return (await store.getObjectKeys(o.id)).map((k) => ({ object: k.object_id, keyVersion: Number(k.key_version), wrappedKey: k.wrapped_key }) satisfies ObjectKeyWire)
@@ -315,8 +315,8 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
       throw forbidden('The organization does not allow moving projects outside it')
     if (await guestBlocksObject(store, to.id, o.id)) throw conflict('There is a guest in the target space – they may only see the one shared project')
     const before = await store.memberAccounts(from.id)
-    // Aus dem privaten Bereich auf Wunsch des Clients: bisherige Einträge löschen (private Fassungen mit lokalen Pfaden);
-    // der Client sendet danach den ganzen Stand neu. Ohne die Angabe (ältere Clients) bleibt das Log, wie es war.
+    // From the private space at the client's request: delete previous entries (private versions with local paths);
+    // the client then sends the whole state anew. Without the flag (older clients) the log stays as it was.
     const purgeLog = b.purgeHistory === true && from.kind === 'private' ? { accountId: c.accountId } : undefined
     const r = await store.moveObject({ objectId: o.id, toSpace: to.id, wrappedKey, keyVersion, purgeLog })
     if (r === 'not_found') throw notFound('Object not found')
@@ -335,9 +335,9 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     if (t <= now()) throw invalid('"expiresAt" is in the past')
     return t
   }
-  /** Links nur für Schreibberechtigte und nur, wenn eine Organisation sie erlaubt */
+  /** Links only for those with write access and only if an organization allows them */
   async function checkLinkAllowed(m: MembershipRow): Promise<void> {
-    // Gäste ausdrücklich: sie sollen genau ein Projekt sehen, nicht es nach außen weitergeben
+    // Guests explicitly: they are supposed to see exactly one project, not pass it on to the outside
     if (m.role === 'guest') throw forbidden('Guests cannot create links')
     if (rank(m.role) < ROLE_RANK.editor) throw forbidden('Only members with write access may create links')
     if (m.org_id && !policiesOf((await store.getOrg(m.org_id))?.policies).allowLinks) throw forbidden('The organization does not allow external links')
@@ -347,7 +347,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return v
   }
 
-  // Links dürfen Dateien einer Seite mitnehmen (SERVER_FEATURE_LINK_FILES): eigene, größere Grenze für den Rumpf
+  // Links may carry files of a page (SERVER_FEATURE_LINK_FILES): own, larger limit for the body
   const linkBodyLimit = rc.config.maxLinkBytes + 1024 * 1024
   app.post('/v1/links', { ...auth, bodyLimit: linkBodyLimit }, async (req, reply) => {
     const c = rc.ctx(req)
@@ -371,12 +371,12 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     if (!l || l.account_id !== c.accountId) throw notFound('Link not found')
     const { m } = await rc.objectFor(l.object_id, c.accountId)
     await checkLinkAllowed(m)
-    // Abgelaufen: Inhalt ist (spätestens beim Aufräumen) weg – weder aktualisieren noch verlängern, neu anlegen
+    // Expired: content is gone (at the latest at cleanup) – neither update nor extend, create anew
     if (l.expires_at !== null && Number(l.expires_at) <= now()) throw expired('The link has expired – create a new one')
     const b = bodyOf(req)
     const expiresAt = 'expiresAt' in b ? expiry(b.expiresAt) : undefined
     if (!('body' in b)) {
-      // nur den Ablauf ändern (verlängern, verkürzen, aufheben)
+      // only change the expiry (extend, shorten, remove)
       if (expiresAt === undefined) throw invalid('"body" or "expiresAt" is missing')
       if (!(await store.setLinkExpiry(l.id, c.accountId, expiresAt))) throw notFound('Link not found')
       return linkWire((await store.getLink(l.id))!)
@@ -393,10 +393,10 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return reply.status(204).send()
   })
 
-  // öffentlich: verschlossene Momentaufnahme – ohne Anmeldung, ratenbegrenzt
+  // public: sealed snapshot – without sign-in, rate-limited
   app.get<{ Params: { id: string } }>('/v1/links/:id/body', async (req, reply) => {
     const addr = rc.ip(req)
-    // wer schon oft unbekannte Link-IDs abgefragt hat, wird vor jedem Speicherzugriff abgewiesen (Durchprobieren)
+    // whoever has already queried unknown link IDs often is rejected before any storage access (brute-forcing)
     rc.strikes.check(`link-miss:${addr}`, LINK_MISS_MAX)
     rc.rate(`link-ip:${addr}`, 120, LINK_BODY_WINDOW_MS)
     reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').header('X-Robots-Tag', 'noindex')
@@ -406,20 +406,20 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
       return gone
     }
     if (!LINK_ID.test(req.params.id)) throw miss()
-    // ein einzelner Link über alle Adressen zusammen (verteiltes Abgreifen eines bekannten Links)
+    // a single link across all addresses combined (distributed scraping of a known link)
     rc.rate(`link-id:${req.params.id}`, LINK_ID_MAX, LINK_BODY_WINDOW_MS)
     const l = await store.publicLink(req.params.id)
     if (!l) throw miss()
-    // abgelaufen (auch bevor das Aufräumen den Inhalt entfernt hat): 410, nie den Rumpf
+    // expired (even before cleanup has removed the content): 410, never the body
     if (l.expires_at !== null && Number(l.expires_at) <= now()) throw expired()
     if (l.policies !== null && !policiesOf(l.policies).allowLinks) throw gone
-    // nur solange der Ersteller noch Schreibrecht hat: wer zum Gast oder Leser herabgestuft wurde, dessen Links ruhen
+    // only as long as the creator still has write access: links of whoever was demoted to guest or reader are dormant
     if (rank(await rc.effectiveRole({ org_id: l.org_id }, l.role, l.account_id)) < ROLE_RANK.editor) throw gone
-    // Ablauf für den Hinweis in der Web-Ansicht (kein Geheimnis: der Server setzt ihn durch)
+    // Expiry for the notice in the web view (not a secret: the server enforces it)
     return { body: l.body, expiresAt: iso(l.expires_at) }
   })
 
-  // ---------- Web-Ansicht (statisch, entschlüsselt im Browser) ----------
+  // ---------- Web view (static, decrypts in the browser) ----------
   const files = new Map<string, Buffer>()
   async function webFile(name: string): Promise<Buffer | null> {
     const hit = files.get(name)
@@ -448,9 +448,9 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   }
   app.get('/l/assets/link.js', serve('dist/link.js', 'text/javascript; charset=utf-8', 'public, max-age=300'))
   app.get('/l/assets/link.css', serve('link.css', 'text/css; charset=utf-8', 'public, max-age=300'))
-  // Rahmen für Seiten mit Skripten: eigene, strengere CSP und einbettbar nur von der eigenen Web-Ansicht
+  // Frame for pages with scripts: own, stricter CSP and embeddable only by the own web view
   app.get('/l/assets/frame.html', async (_req, reply) => {
-    // gebaut mit frame-vfs.js (build.mjs); ältere Ordner ohne Bau: die reine Rahmenseite
+    // built with frame-vfs.js (build.mjs); older folders without build: the plain frame page
     const data = (await webFile('dist/frame.html')) ?? (await webFile('frame.html'))
     if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Web view is not built')
     return reply

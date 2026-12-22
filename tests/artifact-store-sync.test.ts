@@ -1,6 +1,6 @@
-// Speicher der Live-Seiten über den Abgleich (echter Server aus server/dist/server.js): Alice und Bob ändern verschiedene
-// Einträge desselben Speichers zwischen zwei Abgleichen – danach haben beide alles, Gelöschtes bleibt gelöscht; der
-// Admin-Bereich (storeadmin:) läuft als eigenes Dokument mit.
+// Storage of live pages via sync (real server from server/dist/server.js): Alice and Bob change different
+// entries of the same store between two syncs – afterwards both have everything, deleted stays deleted; the
+// admin area (storeadmin:) runs along as its own document.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -61,7 +61,7 @@ async function settle(...ps: Person[]): Promise<void> {
 
 const ART = 'art_live1'
 const page: DesignContent = { kind: 'design', title: 'Board', mode: null, boards: [{ id: 'start', name: 'Start', group: null, width: 800, height: 600 }], notes: [], html: { start: '<p>Board</p>\n' } }
-// Konto-ID wie in datastore.put (storeUserId); signiert wird beim Senden (store-sig.ts)
+// account ID as in datastore.put (storeUserId); signing happens on send (store-sig.ts)
 const idOf = (p: Person) => p.d.repo.getSetting<{ id: string } | null>(ACCOUNT_KEY, null)!.id
 let tick = Date.now()
 const at = () => new Date(++tick).toISOString()
@@ -73,7 +73,7 @@ function put(p: Person, path: string, value: string, scope = 'store'): void {
 }
 const store = (p: Person, key: DocKey, projectId: string) => (readLocal(p.d.repo, p.d.dataDir, key, projectId) as StoreContent | null)?.records ?? {}
 
-describe.skipIf(!existsSync(SERVER))('Speicher der Live-Seiten im Abgleich (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('Storage of live pages in sync (real server)', () => {
   const people: Person[] = []
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -94,7 +94,7 @@ describe.skipIf(!existsSync(SERVER))('Speicher der Live-Seiten im Abgleich (echt
     proc?.kill()
   })
 
-  it('Einträge beider Seiten kommen zusammen, Löschen gilt, Admin-Bereich eigenes Dokument', async () => {
+  it('entries from both sides come together, deletion applies, admin area own document', async () => {
     const a = person(makeDevice(root, 'alice'))
     const b = person(makeDevice(root, 'bob'))
     people.push(a, b)
@@ -110,18 +110,18 @@ describe.skipIf(!existsSync(SERVER))('Speicher der Live-Seiten im Abgleich (echt
     await settle(a, b)
     expect(Object.keys(store(b, `store:${ART}`, p.id))).toEqual(['notizen/n1'])
     expect(Object.keys(store(b, `storeadmin:${ART}`, p.id))).toEqual(['ankuendigungen/a1'])
-    // Admin-Speicher geht als yjs-s hinaus (der Server nimmt es nur von owner/admin an), der übrige als yjs-a
+    // admin store goes out as yjs-s (the server only accepts it from owner/admin), the rest as yjs-a
     const ids = (q: Person, doc: string) => (q.d.repo.db.prepare('SELECT entry_id FROM sync_crdt_entries WHERE doc_key = ?').all(doc) as { entry_id: string }[]).map((r) => r.entry_id)
     expect(ids(a, `storeadmin:${ART}`).length).toBeGreaterThan(0)
     expect(ids(a, `storeadmin:${ART}`).every((id) => id.startsWith('yjs-s'))).toBe(true)
     expect(ids(a, `store:${ART}`).every((id) => id.startsWith('yjs-a'))).toBe(true)
 
-    // beide ändern ohne Abgleich dazwischen
+    // both change without a sync in between
     put(a, 'notizen/n2', rec('Zwei von Alice', idOf(a)))
     put(b, 'notizen/n3', rec('Drei von Bob', idOf(b)))
-    // Bob (editor) löscht Alices Notiz: Grabstein (Regel interact – erlaubt)
+    // Bob (editor) deletes Alice's note: tombstone (rule interact – allowed)
     put(b, 'notizen/n1', JSON.stringify({ data: {}, owner: idOf(a), by: idOf(b), at: at(), deleted: true }))
-    // Bob fälscht einen Admin-Eintrag: kommt bei Alice nicht an
+    // Bob forges an admin entry: does not arrive at Alice
     put(b, 'ankuendigungen/a1', rec('gefälscht', idOf(b)), 'storeadmin')
     await settle(a, b)
     const live = (q: Person) =>
@@ -134,7 +134,7 @@ describe.skipIf(!existsSync(SERVER))('Speicher der Live-Seiten im Abgleich (echt
     expect(JSON.parse(store(a, `store:${ART}`, p.id)['notizen/n3']).owner).toBe(idOf(b))
     expect(JSON.parse(store(a, `store:${ART}`, p.id)['notizen/n3']).sig).toBeTruthy()
     expect(JSON.parse(store(a, `storeadmin:${ART}`, p.id)['ankuendigungen/a1']).data.text).toBe('Hallo Team')
-    // Neue Seite: beide schreiben, bevor einer den Speicher je abgeglichen hat – nichts geht verloren
+    // new page: both write before either has ever synced the store – nothing gets lost
     const ART2 = 'art_live2'
     expect(writeLocal(a.d.repo, a.d.dataDir, `design:${ART2}`, p.id, { ...page, title: 'Zweite' }, { author: 'Du' })).toBe(true)
     await settle(a, b)
@@ -146,7 +146,7 @@ describe.skipIf(!existsSync(SERVER))('Speicher der Live-Seiten im Abgleich (echt
     expect(Object.keys(store(a, `store:${ART2}`, p.id)).sort()).toEqual(['liste/a', 'liste/b'])
     expect(Object.keys(store(b, `store:${ART2}`, p.id)).sort()).toEqual(['liste/a', 'liste/b'])
 
-    // Der Server sieht keine Pfade oder Inhalte
+    // the server sees no paths or contents
     expect(log).not.toContain('notizen/n2')
   })
 })

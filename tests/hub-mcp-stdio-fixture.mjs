@@ -1,4 +1,4 @@
-// Mini-MCP-Server über stdio für tests/hub-connectors.test.ts. Verlangt HUB_TEST_TOKEN=geheim-123 in der Umgebung.
+// Mini MCP server over stdio for tests/hub-connectors.test.ts. Requires HUB_TEST_TOKEN=geheim-123 in the environment.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 

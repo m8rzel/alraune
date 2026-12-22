@@ -1,5 +1,5 @@
-// PDF eines Designs: ein verstecktes Fenster lädt die Druckseite (design-print.ts, je Board eine Seite in Boardgröße)
-// über das Artefakt-Protokoll und druckt sie in eine Datei. Einzelne Boards zusätzlich als PNG.
+// PDF of a design: a hidden window loads the print page (design-print.ts, one page per board at board size)
+// via the artifact protocol and prints it to a file. Individual boards additionally as PNG.
 import { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
@@ -9,7 +9,7 @@ import { t } from '@shared/i18n'
 export async function exportDesignPdf(artifactId: string, dest: string, version?: number): Promise<string> {
   const { version: v, boards } = designPrintBoards(artifactId, version)
   if (!boards.length) throw new Error(t('The design has no boards'))
-  // So groß wie das größte Board: sonst rendert Chromium breitere Boards beim Drucken nicht
+  // As large as the largest board: otherwise Chromium does not render wider boards when printing
   const win = new BrowserWindow({
     show: false,
     width: Math.min(8000, Math.max(...boards.map((b) => b.width))),
@@ -23,8 +23,8 @@ export async function exportDesignPdf(artifactId: string, dest: string, version?
       win.webContents.on('page-title-updated', (_e, t2) => t2 === '__ls_ready' && resolve())
       win.webContents.on('did-fail-load', (_e, code, desc, _url, isMain) => isMain && reject(new Error(t('Print page does not load ({reason})', { reason: desc || code }))))
     })
-    ready.catch(() => undefined) // Ablehnung nach Abbruch nicht als unbehandelt melden
-    // Nur die Druckseite und die Boards selbst laden; Links nie öffnen
+    ready.catch(() => undefined) // do not report a rejection after an abort as unhandled
+    // Only load the print page and the boards themselves; never open links
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     await win.loadURL(`${ARTIFACT_SCHEME}://${encodeURIComponent(artifactId)}/@v${v}/?ls-print=1`)
@@ -39,9 +39,9 @@ export async function exportDesignPdf(artifactId: string, dest: string, version?
 }
 
 /**
- * Sichtbaren Bereich width×height (CSS-px) als PNG in genau scale-facher Auflösung. Die Seite rendert dafür mit
- * devicePixelRatio = scale; capturePage liefert je nach Bildschirm (Retina oder nicht) eine andere Größe, deshalb wird
- * am Ende auf die Zielgröße gebracht – so ist 1× immer 1× und 2× immer 2×, auf jedem Gerät.
+ * Visible area width×height (CSS px) as PNG at exactly scale-times resolution. The page renders with
+ * devicePixelRatio = scale for this; capturePage returns a different size depending on the screen (Retina or not), so it
+ * is brought to the target size at the end – that way 1× is always 1× and 2× always 2×, on every device.
  */
 export async function capturePng(win: BrowserWindow, width: number, height: number, scale: 1 | 2): Promise<Buffer> {
   win.webContents.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: { width, height }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: scale, viewSize: { width, height }, scale: 1 })
@@ -53,7 +53,7 @@ export async function capturePng(win: BrowserWindow, width: number, height: numb
   return got.width === want.width && got.height === want.height ? img.toPNG() : img.resize({ ...want, quality: 'best' }).toPNG()
 }
 
-/** Ein Board als PNG, standardmäßig in doppelter Auflösung */
+/** A board as PNG, at double resolution by default */
 export async function exportBoardPng(artifactId: string, boardId: string, dest: string, version?: number, scale: 1 | 2 = 2): Promise<string> {
   const { version: v, boards } = designPrintBoards(artifactId, version)
   const b = boards.find((x) => x.id === boardId)
@@ -71,7 +71,7 @@ export async function exportBoardPng(artifactId: string, boardId: string, dest: 
   try {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
-    // Laden mit Zeitlimit, dann Schriften und zwei Frames abwarten, damit auch per Skript erzeugte Inhalte stehen
+    // Load with a time limit, then wait for fonts and two frames so that content created by scripts is in place too
     let timer: ReturnType<typeof setTimeout> | undefined
     const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error(t('The board did not load in time'))), 30_000)))
     try {

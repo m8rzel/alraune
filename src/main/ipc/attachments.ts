@@ -1,4 +1,4 @@
-// Anhänge: Kopie im Datenordner, Infos für die Kacheln, Vorschau und sicheres Öffnen.
+// Attachments: copy in the data folder, info for the tiles, preview and safe opening.
 import { protocol, shell } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
@@ -16,16 +16,16 @@ const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.
 const TEXT_EXT = new Set(['.txt', '.md', '.csv', '.tsv', '.json', '.yaml', '.yml', '.xml', '.log', '.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rs', '.java', '.css', '.html', '.sql', '.toml', '.ini', '.sh'])
 const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp' }
 /**
- * Grenzen nur für die Vorschau, nicht fürs Anhängen: Ein Bild geht als data-URL (Base64, ganz im Speicher von Haupt-
- * und Oberflächenprozess) in die Vorschau – darüber gibt es keine Vorschau, die Datei lässt sich aber öffnen. Text wird
- * nur als Auszug gelesen. PDFs gehen als Strom über das eigene Protokoll und haben keine Grenze.
+ * Limits only for the preview, not for attaching: an image goes into the preview as a data URL (Base64, entirely in the
+ * memory of the main and UI processes) – above that there is no preview, but the file can be opened. Text is
+ * only read as an excerpt. PDFs go as a stream via the own protocol and have no limit.
  */
 const PREVIEW_IMAGE_MAX = 12 * 1024 * 1024
 const PREVIEW_TEXT_MAX = 200_000
-/** Seitenzahl nur aus PDFs bis zu dieser Größe (die Datei wird dafür ganz gelesen); größere zeigen keine Seitenzahl */
+/** Page count only from PDFs up to this size (the file is read entirely for it); larger ones show no page count */
 const PDF_PAGES_MAX = 50 * 1024 * 1024
 
-/** Ablage: <dataDir>/attachments/<projekt>/<JJJJ-MM>; ohne Projekt „_“. Das Projekt nimmt sie beim Gerätewechsel mit. */
+/** Storage: <dataDir>/attachments/<project>/<YYYY-MM>; without a project "_". The project takes them along on a device switch. */
 export function attachmentsDir(projectId?: string | null): string {
   const now = new Date()
   const pid = projectId && /^[A-Za-z0-9_-]{1,80}$/.test(projectId) ? projectId : '_'
@@ -34,7 +34,7 @@ export function attachmentsDir(projectId?: string | null): string {
   return dir
 }
 
-/** Ablagepfad: eigener Zufallsordner gegen Kollisionen, darin der Originalname (ohne Pfadanteile und Steuerzeichen) – so zeigt die Kachel den echten Namen. */
+/** Storage path: own random folder against collisions, containing the original name (without path parts and control characters) – so the tile shows the real name. */
 export function storedPath(name: string, projectId?: string | null): string {
   const clean = basename(name).replace(/[\u0000-\u001f/\\:]/g, '_').slice(-120) || 'anhang'
   const dir = join(attachmentsDir(projectId), randomBytes(6).toString('hex'))
@@ -50,7 +50,7 @@ function typeOf(path: string): AttachmentInfo['type'] {
   return 'file'
 }
 
-/** Seitenzahl aus dem PDF-Inhalt (Seitenbaum, sonst Seitenobjekte zählen); null, wenn nicht erkennbar. */
+/** Page count from the PDF content (page tree, otherwise count page objects); null if not recognizable. */
 export function pdfPagesFrom(s: string): number | null {
   const counts = [...s.matchAll(/\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)/g)].map((m) => Number(m[1]))
   if (counts.length) return Math.max(...counts)
@@ -58,7 +58,7 @@ export function pdfPagesFrom(s: string): number | null {
   return n || null
 }
 
-/** Seitenzahlen je Pfad und Änderungszeit: die Kacheln fragen bei jedem Einhängen neu. */
+/** Page counts per path and modification time: the tiles ask again on every mount. */
 const pageCache = new Map<string, number | null>()
 async function pdfPages(path: string, size: number, mtimeMs: number): Promise<number | null> {
   const key = `${path}|${mtimeMs}`
@@ -71,23 +71,23 @@ async function pdfPages(path: string, size: number, mtimeMs: number): Promise<nu
 }
 
 /**
- * Nur Dateien, die Leitstand als Anhang kennt: Kopien im Anhang-Ordner oder Pfade, die in einer gespeicherten
- * Nachricht als Anhang stehen (ältere Nachrichten verweisen auf das Original). Sonst könnte die Oberfläche
- * beliebige Dateien der Platte lesen.
+ * Only files Leitstand knows as attachments: copies in the attachment folder or paths that appear as an attachment in a
+ * stored message (older messages refer to the original). Otherwise the UI could read
+ * arbitrary files on the disk.
  */
 const knownCache = new Map<string, boolean>()
 export function isKnownAttachment(path: string): boolean {
   if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) return false
   const p = resolve(path)
-  if (p !== path) return false // keine ../-Tricks
+  if (p !== path) return false // no ../ tricks
   const root = join(getCtx().dataDir, 'attachments') + sep
   if (p.startsWith(root)) return true
   const cached = knownCache.get(p)
   if (cached !== undefined) return cached
   let ok = false
   try {
-    // Nur Nachrichten des Nutzers: Ausgaben von Harness oder Koordinator ließen sich per Prompt-Injection steuern.
-    // Treffer exakt prüfen (sonst gäbe „/x/.env.local“ auch „/x/.env“ frei).
+    // Only the user's messages: outputs of a harness or the coordinator could be steered via prompt injection.
+    // Check matches exactly (otherwise "/x/.env.local" would also unlock "/x/.env").
     const rows = getRepo().db.prepare("SELECT content FROM messages WHERE role = 'user' AND instr(content, ?) > 0 LIMIT 20").all(`\n- ${p}`) as { content: string }[]
     ok = rows.some((r) => splitAttachments(r.content).attachments.some((a) => a.kind !== 'doc' && a.path === p))
   } catch {
@@ -104,7 +104,7 @@ export async function importOne(source: string, projectId?: string | null): Prom
     if (!isAbsolute(source) || !existsSync(source)) return { source, name, error: t('File not found') }
     const st = await stat(source)
     if (!st.isFile()) return { source, name, error: t('Folders cannot be attached') }
-    // keine Größengrenze: copyFile kopiert im Betriebssystem (APFS: Klon), nichts davon landet im Speicher der App
+    // no size limit: copyFile copies within the operating system (APFS: clone), none of it ends up in the app's memory
     const dest = storedPath(name, projectId)
     try {
       await copyFile(source, dest)
@@ -120,8 +120,8 @@ export async function importOne(source: string, projectId?: string | null): Prom
 }
 
 /**
- * Daten ohne Pfad (Einfügen aus der Zwischenablage, Ziehen aus dem Browser) kommen in Stücken (ATTACHMENT_DATA_CHUNK)
- * und werden direkt in die Ablage geschrieben – keine Größengrenze, nie die ganze Datei im Speicher.
+ * Data without a path (paste from the clipboard, drag from the browser) arrives in chunks (ATTACHMENT_DATA_CHUNK)
+ * and is written directly to storage – no size limit, never the whole file in memory.
  */
 interface DataUpload {
   path: string
@@ -131,7 +131,7 @@ interface DataUpload {
   touched: number
 }
 const dataUploads = new Map<string, DataUpload>()
-/** gleichzeitig offene Schreibvorgänge und wie lange einer ohne neues Stück offen bleiben darf */
+/** concurrently open write operations and how long one may stay open without a new chunk */
 const DATA_UPLOADS_MAX = 20
 const DATA_UPLOAD_IDLE_MS = 10 * 60_000
 
@@ -159,11 +159,11 @@ export async function dataStart(name: unknown, projectId: unknown): Promise<{ id
   try {
     fh = await open(path, 'wx', 0o600)
   } catch (err) {
-    // leeren Zufallsordner von storedPath nicht liegen lassen
+    // do not leave the empty random folder of storedPath behind
     await rm(dirname(path), { recursive: true, force: true })
     throw err
   }
-  // Aufräumen auch ohne neues Einfügen (z. B. Fenster mitten im Einfügen neu geladen)
+  // Clean up even without a new paste (e.g. window reloaded in the middle of pasting)
   if (!sweepTimer) {
     sweepTimer = setInterval(() => {
       void sweepUploads().catch(() => undefined).then(() => {
@@ -210,13 +210,13 @@ export const dataAbort = (id: unknown): Promise<void> => (typeof id === 'string'
 
 export const ATTACHMENT_SCHEME = 'leitstand-attachment'
 
-/** URL für die PDF-Vorschau im iframe (Chromiums PDF-Betrachter). */
+/** URL for the PDF preview in the iframe (Chromium's PDF viewer). */
 export function attachmentUrl(path: string): string {
-  // Pfad kodiert im ersten Segment, Dateiname zuletzt – den zeigt der PDF-Betrachter als Titel (nicht den ganzen Pfad)
+  // Path encoded in the first segment, file name last – the PDF viewer shows that as the title (not the whole path)
   return `${ATTACHMENT_SCHEME}://file/${Buffer.from(path, 'utf8').toString('base64url')}/${encodeURIComponent(basename(path))}`
 }
 
-/** Liefert nur bekannte Anhänge, nur PDFs, ohne Skripte – Ziel des iframes in der Vorschau. */
+/** Only serves known attachments, only PDFs, without scripts – target of the iframe in the preview. */
 export function handleAttachmentProtocol(): void {
   protocol.handle(ATTACHMENT_SCHEME, async (req) => {
     let path = ''
@@ -225,12 +225,12 @@ export function handleAttachmentProtocol(): void {
       const seg = u.pathname.split('/').filter(Boolean)[0] ?? ''
       path = u.hostname === 'file' && seg ? Buffer.from(seg, 'base64url').toString('utf8') : ''
     } catch {
-      /* ungültig */
+      /* invalid */
     }
     if (!path || extname(path).toLowerCase() !== '.pdf' || !isKnownAttachment(path)) return new Response('Nicht gefunden', { status: 404 })
     const st = await stat(path).catch(() => null)
     if (!st?.isFile()) return new Response('Nicht gefunden', { status: 404 })
-    // als Strom: auch sehr große PDFs landen nie ganz im Speicher
+    // as a stream: even very large PDFs never end up entirely in memory
     const body = Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>
     return new Response(body, {
       status: 200,
@@ -240,7 +240,7 @@ export function handleAttachmentProtocol(): void {
 }
 
 export function registerAttachmentsIpc(): void {
-  // Importieren darf jeden Pfad lesen: der Nutzer hat die Datei selbst gewählt, gezogen oder eingefügt
+  // Importing may read any path: the user chose, dragged or pasted the file themselves
   handle('attachments.import', async (paths, projectId) => {
     const pid = typeof projectId === 'string' ? projectId : null
     const out: AttachmentImport[] = []
@@ -300,7 +300,7 @@ export function registerAttachmentsIpc(): void {
 
   handle('attachments.open', async (path) => {
     if (!isKnownAttachment(path) || !existsSync(path) || !statSync(path).isFile()) return false
-    // Endung von Link und Ziel zählt (gemeinsame Liste mit den Ergebnis-Dateien)
+    // The extension of the link and of the target counts (shared list with the result files)
     const real = realpathSync(path)
     if (!isOpenable(path) || !isOpenable(real)) return false
     return (await shell.openPath(real)) === ''

@@ -1,4 +1,4 @@
-// Gemeinsame Bausteine für Teilen, Abo und Organisation.
+// Shared building blocks for sharing, billing and organization.
 import { useState, type ReactNode } from 'react'
 import { KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { cx } from '../../lib/format'
@@ -7,7 +7,7 @@ import { Button } from '../ui'
 import { safetyGroups, usagePercent, usageTone } from './shareModel'
 import { t } from '@shared/i18n'
 
-/** Zeile wie in Speicherort & Schlüssel: im schmalen Container untereinander, breit nebeneinander. Eltern brauchen @container. */
+/** Row like in Storage & key: stacked in a narrow container, side by side when wide. Parents need @container. */
 export function SettingsRow({ label, hint, children, id }: { label: string; hint?: ReactNode; children: ReactNode; id?: string }) {
   return (
     <div id={id} className="flex flex-col gap-3 border-b border-line-soft py-4 last:border-0 @[600px]:flex-row @[600px]:items-start @[600px]:gap-6">
@@ -20,7 +20,7 @@ export function SettingsRow({ label, hint, children, id }: { label: string; hint
   )
 }
 
-/** Hinweis, solange Speicherort und Schlüssel fehlen – mit Weg dorthin */
+/** Notice while storage and key are missing – with the way there */
 export function NeedsSetup({ what }: { what?: string }) {
   const s = useStore()
   return (
@@ -38,7 +38,7 @@ export function NeedsSetup({ what }: { what?: string }) {
   )
 }
 
-/** Sicherheitscode in Fünfergruppen, umbrechend */
+/** Safety code in groups of five, wrapping */
 export function SafetyCode({ code, className }: { code: string; className?: string }) {
   return (
     <span className={cx('flex flex-wrap gap-x-2.5 gap-y-1 font-mono text-[14px] tracking-wider text-ink', className)} aria-label={t('Safety code {code}', { code: safetyGroups(code).join(' ') })}>
@@ -49,7 +49,7 @@ export function SafetyCode({ code, className }: { code: string; className?: stri
   )
 }
 
-/** Status des Sicherheitscodes; aufklappbar zum Vergleichen und Bestätigen */
+/** Status of the safety code; expandable for comparing and confirming */
 export function SafetyStatus({ code, verified, onVerify }: { code: string | null; verified: boolean; onVerify?: () => Promise<unknown> }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -90,7 +90,7 @@ export function SafetyStatus({ code, verified, onVerify }: { code: string | null
   )
 }
 
-/** Füllstand mit Zahl */
+/** Fill level with number */
 export function Meter({ label, used, limit, format = String }: { label: string; used: number; limit: number | null; format?: (n: number) => string }) {
   const pct = usagePercent(used, limit)
   const tone = usageTone(pct)

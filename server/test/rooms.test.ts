@@ -1,5 +1,5 @@
-// Räume von Live-Seiten (Stufe 4): Weiterreichen über den Live-Kanal mit echten WebSockets – nur an andere
-// Verbindungen im selben Raum, nur für Mitglieder (keine Gäste), nichts gespeichert, Absender vom Server gestempelt.
+// Rooms of live pages (stage 4): relaying over the live channel with real WebSockets – only to other
+// connections in the same room, only for members (no guests), nothing stored, sender stamped by the server.
 import { SERVER_FEATURE_ROOM_RELAY, type MemberGrant } from '@alraune/protocol'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import WebSocket from 'ws'
@@ -26,7 +26,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
   const req = requester(() => h)
 
-  /** Angemeldeter Live-Kanal; messages sammelt alles nach hello */
+  /** Authenticated live channel; messages collects everything after hello */
   async function live(p: Person) {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/live`)
     open.push(ws)
@@ -35,7 +35,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     ws.on('message', (d) => {
       const m = JSON.parse(d.toString()) as Record<string, unknown>
       if (m.type === 'hello') hello = m
-      else if (String(m.type).startsWith('room.')) messages.push(m) // Feed-/Teilen-Meldungen gehören nicht zum Test
+      else if (String(m.type).startsWith('room.')) messages.push(m) // feed/sharing notifications are not part of the test
     })
     await new Promise((r) => ws.on('open', r))
     ws.send(JSON.stringify({ type: 'auth', token: p.s.token }))
@@ -52,12 +52,12 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     return { anna, ben, ...sp }
   }
 
-  it('meldet die Fähigkeit und reicht an andere im selben Raum weiter, Absender gestempelt', async () => {
+  it('reports the capability and relays to others in the same room, sender stamped', async () => {
     const { anna, ben, object } = await team('viewer')
     expect((await req(anna.s, 'GET', '/v1/info')).json().features).toContain(SERVER_FEATURE_ROOM_RELAY)
     const a = await live(anna)
     const b = await live(ben)
-    const b2 = await live(ben) // zweites Gerät von ben, anderer Raum
+    const b2 = await live(ben) // second device of ben, different room
     expect(a.hello?.features).toEqual([SERVER_FEATURE_ROOM_RELAY])
     a.send({ type: 'room.join', object, tag: TAG })
     b.send({ type: 'room.join', object, tag: TAG })
@@ -66,15 +66,15 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     a.send({ type: 'room.send', object, tag: TAG, kv: 1, body: 'a1.verschlossen' })
     await settle()
     expect(b.messages).toEqual([{ type: 'room.msg', object, tag: TAG, kv: 1, body: 'a1.verschlossen', from: { account: anna.s.accountId, conn: expect.any(String) } }])
-    expect(a.messages).toEqual([]) // nicht an sich selbst
-    expect(b2.messages).toEqual([]) // anderer Raum
-    // Lesende dürfen im Raum senden (Anwesenheit); was sie senden dürfen, prüfen die Apps
+    expect(a.messages).toEqual([]) // not to itself
+    expect(b2.messages).toEqual([]) // different room
+    // readers may send in the room (presence); what they may send is checked by the apps
     b.send({ type: 'room.send', object, tag: TAG, kv: 1, body: 'a1.von-ben' })
     await settle()
     expect(a.messages.map((m) => m.body)).toEqual(['a1.von-ben'])
-    // nichts gespeichert: das Log des Objekts bleibt leer
+    // nothing stored: the object's log stays empty
     expect((await req(anna.s, 'GET', `/v1/objects/${object}/log`)).json().entries).toEqual([])
-    // Verbindung zu: die anderen im Raum erfahren es
+    // connection closed: the others in the room are notified
     const conn = (b.messages[0].from as { conn: string }).conn
     a.ws.close()
     await settle()
@@ -82,26 +82,26 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(b2.messages).toEqual([])
   })
 
-  it('kein Raum für Fremde, Gäste, unbekannte Objekte, falsche Marken; ohne Betreten kein Senden', async () => {
+  it('no room for strangers, guests, unknown objects, wrong tags; no sending without entering', async () => {
     const { anna, ben, object, space, key } = await team('editor')
     const cleo = await person(h, 'cleo@example.org')
     const a = await live(anna)
     const c = await live(cleo)
     a.send({ type: 'room.join', object, tag: TAG })
-    c.send({ type: 'room.join', object, tag: TAG }) // kein Mitglied
+    c.send({ type: 'room.join', object, tag: TAG }) // not a member
     c.send({ type: 'room.join', object: 'gibt-es-nicht', tag: TAG })
     await settle()
     c.send({ type: 'room.send', object, tag: TAG, kv: 1, body: 'a1.fremd' })
     await settle()
     expect(a.messages).toEqual([])
-    // Gast
+    // guest
     const dora = await person(h, 'dora@example.org')
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(anna.id, space, target(dora), 'guest', 1, key))).statusCode).toBe(201)
     const d = await live(dora)
     d.send({ type: 'room.join', object, tag: TAG })
     await settle()
     d.send({ type: 'room.send', object, tag: TAG, kv: 1, body: 'a1.gast' })
-    // kaputte Marke, kaputtes JSON, zu groß
+    // broken tag, broken JSON, too large
     const b = await live(ben)
     b.send({ type: 'room.join', object, tag: 'kurz' })
     b.ws.send('{kaputt')
@@ -111,14 +111,14 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     b.send({ type: 'room.send', object, tag: TAG, kv: 'eins', body: 'a1.x' })
     await settle()
     expect(a.messages).toEqual([])
-    // Verbindung bleibt brauchbar
+    // connection stays usable
     b.send({ type: 'room.send', object, tag: TAG, kv: 2, body: 'a1.ok' })
     await settle()
     expect(a.messages.map((m) => m.body)).toEqual(['a1.ok'])
     expect(b.ws.readyState).toBe(WebSocket.OPEN)
   })
 
-  it('der Reihe nach: Senden direkt nach dem Betreten kommt an', async () => {
+  it('in order: sending directly after entering arrives', async () => {
     const { anna, ben, object } = await team('editor')
     const a = await live(anna)
     a.send({ type: 'room.join', object, tag: TAG })
@@ -130,7 +130,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(a.messages.map((m) => m.body)).toEqual(['a1.sofort'])
   })
 
-  it('vor der Anmeldung: große Nachricht schließt die Verbindung', async () => {
+  it('before authentication: a large message closes the connection', async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/live`)
     open.push(ws)
     await new Promise((r) => ws.on('open', r))
@@ -140,15 +140,15 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
 }
 
-describe('Räume (SQLite)', () => suite('sqlite'))
-describe.skipIf(!PG_URL)('Räume (Postgres)', () => suite('postgres'))
+describe('Rooms (SQLite)', () => suite('sqlite'))
+describe.skipIf(!PG_URL)('Rooms (Postgres)', () => suite('postgres'))
 
 describe('RoomHub', () => {
   const sock = () => {
     const sent: string[] = []
     return { sent, socket: { send: (d: string) => sent.push(d), readyState: 1 } }
   }
-  it('Grenzen: Takt, Räume je Verbindung, Größe; erneute Prüfung nach 60 s', () => {
+  it('limits: rate, rooms per connection, size; recheck after 60 s', () => {
     const hub = new RoomHub()
     const x = sock()
     const y = sock()
@@ -159,7 +159,7 @@ describe('RoomHub', () => {
     let ok = 0
     for (let i = 0; i < ROOM_LIMITS.burst + 20; i++) if (hub.send(cx, 'o', TAG, 1, 'b', 0)) ok++
     expect(ok).toBe(ROOM_LIMITS.burst)
-    expect(hub.send(cx, 'o', TAG, 1, 'b', 1000)).toBe(true) // Eimer füllt sich wieder
+    expect(hub.send(cx, 'o', TAG, 1, 'b', 1000)).toBe(true) // bucket refills
     expect(hub.send(cx, 'o', TAG, 1, 'x'.repeat(24 * 1024 + 1), 5000)).toBe(false)
     expect(hub.needsRecheck(cx, 'o', TAG, 30_000)).toBe(false)
     expect(hub.needsRecheck(cx, 'o', TAG, 61_000)).toBe(true)
@@ -170,7 +170,7 @@ describe('RoomHub', () => {
     expect(cx.rooms.size).toBe(0)
     expect(JSON.parse(y.sent.at(-1)!)).toEqual({ type: 'room.left', conn: cx.id })
   })
-  it('Zuhörer: regelmäßig neu zu prüfen, ungeprüft nach 3 Minuten taub; geschlossene Verbindung betritt nichts mehr', () => {
+  it('listeners: to be rechecked regularly, deaf after 3 minutes unchecked; a closed connection enters nothing anymore', () => {
     const hub = new RoomHub()
     const x = sock()
     const y = sock()
@@ -180,7 +180,7 @@ describe('RoomHub', () => {
     hub.join(cy, 'o', TAG, 0)
     expect(hub.stale(30_000)).toEqual([])
     expect(hub.stale(61_000).map((s) => s.conn.id).sort()).toEqual([cx.id, cy.id].sort())
-    // x sendet weiter (und wird dabei neu geprüft), y wird nie neu geprüft
+    // x keeps sending (and is rechecked in the process), y is never rechecked
     hub.join(cx, 'o', TAG, 170_000)
     expect(hub.send(cx, 'o', TAG, 1, 'b', 170_000)).toBe(true)
     expect(y.sent.length).toBe(1)
@@ -189,7 +189,7 @@ describe('RoomHub', () => {
     expect(y.sent.length).toBe(1)
     hub.drop(cy)
     expect(hub.join(cy, 'o', TAG, 200_000)).toBe(false)
-    // Auffrischen holt einen verlassenen Raum nicht zurück
+    // refreshing does not bring back a left room
     hub.leave(cx, 'o', TAG)
     hub.refresh(cx, 'o', TAG, 210_000)
     expect(cx.rooms.size).toBe(0)

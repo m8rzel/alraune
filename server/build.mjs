@@ -1,5 +1,5 @@
-// Bündelt den Server samt packages/protocol zu dist/server.js (läuft ohne den Rest des Repos)
-// und die Web-Ansicht für Links zu web/dist/link.js (Browser, libsodium aus server/node_modules).
+// Bundles the server together with packages/protocol into dist/server.js (runs without the rest of the repo)
+// and the web view for links into web/dist/link.js (browser, libsodium from server/node_modules).
 import { build } from 'esbuild'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,17 +16,17 @@ await build({
   sourcemap: true,
   legalComments: 'linked',
   alias: { '@alraune/protocol': resolve(here, '../packages/protocol/src/index.ts') },
-  // Abhängigkeiten von packages/protocol aus server/node_modules auflösen
+  // resolve dependencies of packages/protocol from server/node_modules
   nodePaths: [resolve(here, 'node_modules')],
-  // pg-native ist optional und wird nicht genutzt
+  // pg-native is optional and not used
   external: ['pg-native'],
-  // CommonJS-Pakete im ESM-Bündel brauchen require
+  // CommonJS packages in the ESM bundle need require
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   logLevel: 'info',
 })
 
-// Web-Ansicht für Links: entschlüsselt im Browser. Die Node-Zweige von libsodium (fs, path, crypto) werden im Browser
-// nie ausgeführt und bleiben deshalb außen vor.
+// Web view for links: decrypts in the browser. The Node branches of libsodium (fs, path, crypto) never run in the
+// browser and are therefore left out.
 await build({
   entryPoints: [resolve(here, 'web/link.js')],
   outfile: resolve(here, 'web/dist/link.js'),
@@ -42,8 +42,8 @@ await build({
   logLevel: 'info',
 })
 
-// Rahmen für Seiten mit Skripten: frame.html mit eingebettetem frame-vfs.js (die CSP des Rahmens lässt keine Skripte
-// vom eigenen Server zu, nur Inline-Skripte) → web/dist/frame.html
+// Frame for pages with scripts: frame.html with embedded frame-vfs.js (the frame's CSP allows no scripts from its
+// own server, only inline scripts) → web/dist/frame.html
 {
   const { readFile, writeFile, mkdir } = await import('node:fs/promises')
   const vfs = await build({

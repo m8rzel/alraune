@@ -1,5 +1,5 @@
-// Zielgerät aus einer freien Angabe finden („mach auf dem Mac mini weiter“). Der Koordinator kennt die
-// genauen Tailscale-Namen („Mac mini von …“) nicht; deshalb erst exakt, dann tolerant, nie raten bei Mehrdeutigkeit.
+// Find the target device from a free-form description ("continue on the Mac mini"). The coordinator doesn't know the
+// exact Tailscale names ("Mac mini of …"); therefore exact first, then tolerant, never guess when ambiguous.
 import type { Device } from '@shared/types'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -31,7 +31,7 @@ export function resolveDevice(devices: Device[], query: string): DeviceMatch {
       return words.every((w) => hay.includes(` ${w} `) || hay.includes(` ${w}`))
     })
   }
-  // Mehrere Treffer: die erreichbaren mit laufendem Leitstand bevorzugen
+  // Several matches: prefer the reachable ones with Leitstand running
   if (hits.length > 1) {
     const ready = hits.filter((d) => d.online && d.leitstandRunning)
     if (ready.length === 1) hits = ready

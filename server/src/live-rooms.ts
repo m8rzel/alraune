@@ -1,20 +1,20 @@
-// Räume von Live-Seiten (Stufe 4): Weiterreichen verschlossener Kurznachrichten zwischen den Verbindungen, die denselben
-// Raum (Objekt + Marke) betreten haben. Nichts wird gespeichert. Mitgliedschaft prüft app.ts beim Betreten, beim Senden
-// nach mehr als 60 s und für alle Zuhörer regelmäßig (stale → recheck); wer länger als 3 Minuten ungeprüft ist, bekommt
-// nichts mehr. Themen-Rechte setzen die Apps durch (der Server sieht keine Inhalte).
+// Rooms of live pages (stage 4): relaying sealed short messages between the connections that have entered the same
+// room (object + tag). Nothing is stored. app.ts checks membership on entry, on sending
+// after more than 60 s and regularly for all listeners (stale → recheck); whoever has been unchecked for longer than 3 minutes gets
+// nothing anymore. Topic permissions are enforced by the apps (the server sees no contents).
 import { randomBytes } from 'node:crypto'
 import { ROOM_BODY_MAX, type RoomServerMessage } from '@alraune/protocol'
 
 export const ROOM_LIMITS = {
   roomsPerConn: 20,
   connsPerRoom: 200,
-  /** Nachrichten je Verbindung: Eimer mit 100, füllt sich mit 50 pro Sekunde */
+  /** Messages per connection: bucket of 100, refills at 50 per second */
   burst: 100,
   perSecond: 50,
   recheckMs: 60_000,
-  /** ungeprüft länger als das: bekommt keine Nachrichten mehr (falls die regelmäßige Prüfung hängt) */
+  /** unchecked for longer than this: receives no more messages (in case the regular check hangs) */
   deafMs: 180_000,
-  /** wartende Nachrichten je Verbindung (app.ts verarbeitet der Reihe nach) */
+  /** pending messages per connection (app.ts processes them in order) */
   queue: 200
 }
 
@@ -29,11 +29,11 @@ export interface RoomConn {
   id: string
   accountId: string
   socket: RoomSocket
-  /** Raum → Zeitpunkt der letzten Mitgliedschaftsprüfung */
+  /** room → time of the last membership check */
   rooms: Map<string, number>
   tokens: number
   at: number
-  /** Verbindung zu: nimmt keinen Raum mehr an (auch nicht nach einer noch laufenden Prüfung) */
+  /** connection closed: accepts no more rooms (not even after a check still in progress) */
   closed: boolean
 }
 
@@ -52,7 +52,7 @@ export class RoomHub {
     return true
   }
 
-  /** false: zu viele Räume oder voller Raum */
+  /** false: too many rooms or room full */
   join(c: RoomConn, object: string, tag: string, now = Date.now()): boolean {
     const key = `${object}/${tag}`
     if (c.closed) return false
@@ -75,17 +75,17 @@ export class RoomHub {
     const set = this.rooms.get(key)
     set?.delete(c)
     if (set && !set.size) this.rooms.delete(key)
-    // kein room.left: die App meldet das Verlassen eines Raums selbst (verschlossen); room.left heißt „Verbindung weg“
+    // no room.left: the app reports leaving a room itself (sealed); room.left means "connection gone"
   }
 
-  /** Muss die Mitgliedschaft neu geprüft werden (Raum betreten, aber länger her)? null = nicht im Raum */
+  /** Does membership need to be rechecked (room entered, but a while ago)? null = not in the room */
   needsRecheck(c: RoomConn, object: string, tag: string, now = Date.now()): boolean | null {
     const at = c.rooms.get(`${object}/${tag}`)
     if (at === undefined) return null
     return now - at > ROOM_LIMITS.recheckMs
   }
 
-  /** An alle anderen Verbindungen im Raum; false = nicht im Raum, zu groß oder zu schnell */
+  /** To all other connections in the room; false = not in the room, too large or too fast */
   send(c: RoomConn, object: string, tag: string, kv: number, body: string, now = Date.now()): boolean {
     const set = this.rooms.get(`${object}/${tag}`)
     if (!set?.has(c) || body.length > ROOM_BODY_MAX || !this.take(c, now)) return false
@@ -99,13 +99,13 @@ export class RoomHub {
     return true
   }
 
-  /** Prüfung bestanden: nur auffrischen, nie neu betreten (ein room.leave während der Prüfung bleibt gültig) */
+  /** Check passed: only refresh, never re-enter (a room.leave during the check stays valid) */
   refresh(c: RoomConn, object: string, tag: string, now = Date.now()): void {
     const key = `${object}/${tag}`
     if (!c.closed && c.rooms.has(key)) c.rooms.set(key, now)
   }
 
-  /** Räume, deren Mitgliedschaftsprüfung älter als recheckMs ist (für die regelmäßige Prüfung) */
+  /** Rooms whose membership check is older than recheckMs (for the regular check) */
   stale(now = Date.now()): { conn: RoomConn; object: string; tag: string }[] {
     const out: { conn: RoomConn; object: string; tag: string }[] = []
     for (const set of this.rooms.values())
@@ -115,11 +115,11 @@ export class RoomHub {
           const i = key.lastIndexOf('/')
           out.push({ conn: c, object: key.slice(0, i), tag: key.slice(i + 1) })
         }
-    // eine Verbindung steht in mehreren Räumen: doppelte Einträge entfernen
+    // a connection is in several rooms: remove duplicate entries
     return [...new Map(out.map((x) => [`${x.conn.id}/${x.object}/${x.tag}`, x])).values()]
   }
 
-  /** Verbindung zu: aus allen Räumen, die anderen dort erfahren es */
+  /** Connection closed: out of all rooms, the others there are notified */
   drop(c: RoomConn): void {
     c.closed = true
     const others = new Set<RoomConn>()

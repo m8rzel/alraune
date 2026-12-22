@@ -1,6 +1,6 @@
-// Gemeinsame Anweisungen des Koordinators – für jede Harness gleich (Claude Code, Codex, Gemini CLI, OpenCode, Grok).
-// Die Werkzeuge kommen vom lokalen Leitstand-MCP-Server (Servername „leitstand“); je nach CLI heißen sie
-// mcp__leitstand__thread_start, leitstand__thread_start oder leitstand.thread_start.
+// Shared coordinator instructions – the same for every harness (Claude Code, Codex, Gemini CLI, OpenCode, Grok).
+// The tools come from the local Leitstand MCP server (server name "leitstand"); depending on the CLI they are called
+// mcp__leitstand__thread_start, leitstand__thread_start or leitstand.thread_start.
 import { HARNESS_LABELS, type HarnessId } from '@shared/types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { userLanguageRule } from '@shared/i18n'
@@ -38,7 +38,7 @@ Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. thread finished, mess
 The <context> block contains the current state of instructions, vision and memory; it replaces earlier versions.`
 }
 
-/** Systemkontext eines Koordinator-Laufs: gemeinsame Rolle, Harness, optional der übergebene Verlauf. */
+/** System context of a coordinator run: shared role, harness, optionally the handed-over history. */
 export function buildCoordinatorSystemContext(harness: HarnessId, history?: string | null): string {
   const parts = [coordinatorRole(), `You are currently running on ${HARNESS_LABELS[harness]}.`]
   if (history?.trim()) parts.push(`## Previous history in the project chat (handover)\n${history.trim()}`)

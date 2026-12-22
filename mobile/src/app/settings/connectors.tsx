@@ -1,4 +1,4 @@
-// Connectors (MCP-Server) des Macs: Name, Status, Werkzeuge, an/aus. Befehle, URLs und Umgebungsvariablen bleiben am Mac.
+// The Mac's connectors (MCP servers): name, status, tools, on/off. Commands, URLs and environment variables stay on the Mac.
 import type { ConnectorSummary } from '@/api/contract'
 import { DataState, DetailRow, MacSwitch, SettingsPage, useRemoteToggles, useSelectedMacData } from '@/components/SettingsPage'
 import { Dot, Group, Toggle, Txt } from '@/components/ui'

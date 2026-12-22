@@ -1,9 +1,9 @@
-// Koordinator: pro Projekt ein Agent, der mit dir spricht, Threads startet, zusammenfasst und Memory pflegt.
-// Er läuft mit jeder Harness über deren CLI-Adapter (wie Threads) und arbeitet ausschließlich über die Werkzeuge des
-// lokalen Leitstand-MCP-Servers im Koordinator-Bezug. Selbst liest er nur; Arbeit am Projekt geht über Threads.
+// Coordinator: one agent per project that talks to you, starts threads, summarizes and maintains memory.
+// It runs with any harness via its CLI adapter (like threads) and works exclusively through the tools of the
+// local Leitstand MCP server in coordinator scope. It only reads itself; work on the project goes through threads.
 //
-// Harness-Wechsel: Der Projekt-Chat bleibt. Gab es mit der neuen Harness schon eine Sitzung, wird sie fortgesetzt
-// (mit Kurzfassung dessen, was inzwischen passiert ist); sonst startet eine neue Sitzung mit dem Verlauf als Übergabe.
+// Harness switch: the project chat stays. If there already was a session with the new harness, it is resumed
+// (with a summary of what has happened since); otherwise a new session starts with the history as handover.
 import { neutralizeForeign } from '../sync/authorship'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -36,13 +36,13 @@ import { t } from '@shared/i18n'
 
 export { coordinatorRole } from './prompt'
 
-/** Sitzungen des Koordinators je Harness (für Anzeige und Tests). */
+/** Coordinator sessions per harness (for display and tests). */
 export function coordinatorSessions(projectId: string): SessionMap {
   return loadSessions(projectId)
 }
 
 // ---------------------------------------------------------------------------------------------
-// Einstellungen: Harness, Modell, Aufwand – je Projekt, sonst globaler Standard
+// Settings: harness, model, effort – per project, otherwise global default
 
 export type { CoordinatorChoice }
 
@@ -57,7 +57,7 @@ function validEffort(h: HarnessId, e: string | null | undefined): string | null 
 
 function assertChoice(c: CoordinatorChoice): CoordinatorChoice {
   if (!HARNESS_IDS.includes(c.harness)) throw new Error(t('Unknown harness: {harness}', { harness: c.harness }))
-  // Gesperrt ist nur, was wirklich nicht geht (laut letzter Erkennung nicht installiert oder nicht angemeldet)
+  // Only what really doesn't work is blocked (not installed or not signed in according to the last detection)
   const pick = harnessPickability(c.harness, cachedHarness(c.harness))
   if (!pick.pickable) throw new Error(`${pick.reason}. ${pick.hint ?? ''}`.trim())
   const effort = c.effort?.trim() || null
@@ -66,7 +66,7 @@ function assertChoice(c: CoordinatorChoice): CoordinatorChoice {
   return { harness: c.harness, model: c.model?.trim() || null, effort }
 }
 
-/** Globaler Standard für Projekte ohne eigene Wahl. */
+/** Global default for projects without their own choice. */
 export function getCoordinatorDefault(): CoordinatorChoice {
   const raw = getRepo().getSetting<Partial<CoordinatorChoice> | null>(DEFAULT_KEY, null)
   if (!raw?.harness || !HARNESS_IDS.includes(raw.harness)) return { ...FALLBACK_CHOICE }
@@ -81,7 +81,7 @@ export function setCoordinatorDefault(choice: CoordinatorChoice): CoordinatorCho
   return c
 }
 
-/** Wirksame Wahl eines Projekts: eigene Harness (mit eigenem Modell/Aufwand) oder der globale Standard. */
+/** Effective choice of a project: its own harness (with its own model/effort) or the global default. */
 export function coordinatorChoiceFor(project: Pick<Project, 'coordinatorHarness' | 'coordinatorModel' | 'coordinatorEffort'>): CoordinatorChoice & { inherited: boolean } {
   if (project.coordinatorHarness && HARNESS_IDS.includes(project.coordinatorHarness))
     return { harness: project.coordinatorHarness, model: project.coordinatorModel, effort: validEffort(project.coordinatorHarness, project.coordinatorEffort), inherited: false }
@@ -89,8 +89,8 @@ export function coordinatorChoiceFor(project: Pick<Project, 'coordinatorHarness'
 }
 
 /**
- * Koordinator eines Projekts einstellen. harness null = wieder dem globalen Standard folgen.
- * Ein Harness-Wechsel steht als Statuszeile im Chat; der Verlauf bleibt und geht beim nächsten Zug als Übergabe mit.
+ * Configure a project's coordinator. harness null = follow the global default again.
+ * A harness switch appears as a status line in the chat; the history stays and goes along as handover with the next turn.
  */
 export function setProjectCoordinator(projectId: string, choice: { harness: HarnessId | null; model?: string | null; effort?: string | null }): Project {
   const repo = getRepo()
@@ -106,10 +106,10 @@ export function setProjectCoordinator(projectId: string, choice: { harness: Harn
   const updated = repo.updateProject(projectId, patch)
   const after = coordinatorChoiceFor(updated)
   repo.addEvent('coordinator.choice', { harness: after.harness, model: after.model, effort: after.effort, inherited: after.inherited }, projectId)
-  // Anderes Modell/andere Harness: ein vorgewärmter Prozess passt nicht mehr – gleich beenden statt einen Platz zu halten
+  // Different model/harness: a prewarmed process no longer fits – end it right away instead of holding a slot
   if (after.harness !== before.harness || after.model !== before.model || after.effort !== before.effort)
     void Promise.all(HARNESS_IDS.map((id) => getAdapter(id).discardWarm?.(`coordinator:${projectId}`))).catch(() => undefined)
-  // Statuszeile nur, wenn es schon einen Verlauf gibt, der übergeben wird
+  // Status line only if there is already a history that gets handed over
   if (after.harness !== before.harness && repo.listMessages(projectId, null, 1).length) {
     const known = loadSessions(projectId)[after.harness]
     postMessage({
@@ -128,15 +128,15 @@ export function setProjectCoordinator(projectId: string, choice: { harness: Harn
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sitzungen je Harness
+// Sessions per harness
 
 type SessionMap = Partial<Record<HarnessId, { sessionId: string; updatedAt: string }>>
 
 function loadSessions(projectId: string): SessionMap {
   const repo = getRepo()
   const map = { ...repo.getSetting<SessionMap>(sessionsKey(projectId), {}) }
-  // Bestand: bisher nur eine Claude-Sitzung am Projekt
-  // Das Projektfeld zieht beim Gerätewechsel mit und gewinnt (die Einstellungen bleiben auf dem Gerät)
+  // Legacy: previously only one Claude session per project
+  // The project field moves along on device switch and wins (the settings stay on the device)
   const legacy = repo.getProject(projectId)?.coordinatorSessionId
   if (legacy && map['claude-code']?.sessionId !== legacy) map['claude-code'] = { sessionId: legacy, updatedAt: map['claude-code']?.updatedAt ?? repo.getProject(projectId)!.updatedAt }
   return map
@@ -148,7 +148,7 @@ function saveSession(projectId: string, harness: HarnessId, sessionId: string): 
   map[harness] = { sessionId, updatedAt: nowIso() }
   repo.setSetting(toolsSigKey(projectId, harness), coordinatorToolsSignature())
   repo.setSetting(sessionsKey(projectId), map)
-  // Projektfeld nur für Claude Code: der Gerätewechsel nimmt dessen Transkript mit (handoff/bundle.ts)
+  // Project field only for Claude Code: the device switch takes its transcript along (handoff/bundle.ts)
   if (harness === 'claude-code' && repo.getProject(projectId)?.coordinatorSessionId !== sessionId) {
     repo.updateProject(projectId, { coordinatorSessionId: sessionId })
     emitUi({ type: 'project.updated', projectId })
@@ -164,11 +164,11 @@ function dropSession(projectId: string, harness: HarnessId): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Verlauf als Übergabe
+// History as handover
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-/** Kurzfassung des Projekt-Chats für eine neue Sitzung (andere Harness oder verlorene Sitzung). */
+/** Summary of the project chat for a new session (different harness or lost session). */
 export function buildCoordinatorHistory(messages: Message[], maxChars = 9000): string {
   const lines: string[] = []
   for (const m of messages) {
@@ -187,15 +187,15 @@ export function buildCoordinatorHistory(messages: Message[], maxChars = 9000): s
 }
 
 // ---------------------------------------------------------------------------------------------
-// Lauf
+// Run
 
 interface ProjectRun {
   busy: boolean
   run: HarnessRun | null
   queue: string[]
-  /** Hash des zuletzt mitgeschickten Kontexts (nur neu senden, wenn geändert) – gilt für die laufende Sitzung. */
+  /** Hash of the last sent context (only resend when changed) – applies to the running session. */
   contextHash: string | null
-  /** Harness, für die contextHash gilt. */
+  /** Harness that contextHash applies to. */
   contextHarness: HarnessId | null
   stopped: boolean
 }
@@ -214,7 +214,7 @@ export function isCoordinatorBusy(projectId: string): boolean {
   return runs.get(projectId)?.busy ?? false
 }
 
-/** Für Tests: wartet, bis der Koordinator des Projekts fertig ist. */
+/** For tests: waits until the project's coordinator is done. */
 export async function waitForCoordinatorIdle(projectId: string, timeoutMs = 20_000): Promise<void> {
   const t0 = Date.now()
   while (isCoordinatorBusy(projectId) && Date.now() - t0 < timeoutMs) await new Promise((r) => setTimeout(r, 10))
@@ -225,7 +225,7 @@ function setBusy(projectId: string, busy: boolean): void {
   emitUi({ type: 'coordinator.busy', projectId, busy })
 }
 
-/** Nachricht des Nutzers im Projekt-Chat. Startet den Koordinator (oder reiht ein, wenn er gerade arbeitet). */
+/** User message in the project chat. Starts the coordinator (or queues if it is currently working). */
 export function sendChat(projectId: string, text: string): void {
   const repo = getRepo()
   const project = repo.getProject(projectId)
@@ -240,7 +240,7 @@ export function sendChat(projectId: string, text: string): void {
   if (!run.busy) void drain(projectId)
 }
 
-/** Bricht den laufenden Zug ab und verwirft wartende Nachrichten. */
+/** Aborts the running turn and discards waiting messages. */
 export function stopChat(projectId: string): void {
   const run = runs.get(projectId)
   if (!run) return
@@ -259,7 +259,7 @@ async function drain(projectId: string): Promise<void> {
   try {
     while (run.queue.length) {
       const texts = run.queue.splice(0)
-      // Herkunft des Zugs: thread_start/thread_message vermerken an dieser Nutzer-Nachricht, wohin sie ging
+      // Origin of the turn: thread_start/thread_message record on this user message where it went
       beginTurnOrigin(projectId)
       try {
         await runTurn(projectId, texts)
@@ -273,7 +273,7 @@ async function drain(projectId: string): Promise<void> {
   } finally {
     setBusy(projectId, false)
   }
-  // Nächster Zug startet ohne Wartezeit (Fehler beim Vorwärmen sind egal: der Zug startet dann normal)
+  // Next turn starts without waiting (prewarm errors don't matter: the turn then starts normally)
   try {
     prewarmChat(projectId)
   } catch (err) {
@@ -281,7 +281,7 @@ async function drain(projectId: string): Promise<void> {
   }
 }
 
-/** Baut den Prompt eines Zugs: Hinweise, Kontext (wenn geändert), Nachrichten des Nutzers. */
+/** Builds the prompt of a turn: notes, context (if changed), user messages. */
 export function buildTurnPrompt(projectId: string, texts: string[], run: Pick<ProjectRun, 'contextHash'>): { prompt: string; contextHash: string | null } {
   const parts: string[] = []
   const notes = [...takeCoordinatorNotes(projectId), ...takeReactionHints(projectId, null)]
@@ -295,20 +295,20 @@ export function buildTurnPrompt(projectId: string, texts: string[], run: Pick<Pr
 
 interface TurnPlan {
   resumeSessionId: string | null
-  /** Vorangestellte Kurzfassung (Rückkehr zu einer früheren Sitzung nach einem Wechsel). */
+  /** Prepended summary (return to an earlier session after a switch). */
   catchUp: string | null
-  /** Verlauf als Übergabe (neue Sitzung). */
+  /** History as handover (new session). */
   history: string | null
 }
 
 const toolsSigKey = (projectId: string, harness: HarnessId) => `coordinator.toolsSig.${projectId}.${harness}`
 
-/** Wie startet der Zug mit dieser Harness: Sitzung fortsetzen (ggf. mit Kurzfassung) oder neu mit Übergabe? */
+/** How does the turn start with this harness: resume the session (possibly with summary) or fresh with handover? */
 function planTurn(projectId: string, harness: HarnessId, pending: string[]): TurnPlan {
   const repo = getRepo()
   const sessions = loadSessions(projectId)
   const last = repo.getSetting<HarnessId | null>(lastHarnessKey(projectId), null)
-  // Die gerade gesendeten Nachrichten sind der Auftrag selbst, nicht Teil des Verlaufs (die jüngsten passenden entfernen)
+  // The messages just sent are the task itself, not part of the history (remove the most recent matching ones)
   const history = neutralizeForeign(repo.listMessages(projectId, null, 100_000))
   const open = [...pending]
   for (let i = history.length - 1; i >= 0 && open.length; i--) {
@@ -319,11 +319,11 @@ function planTurn(projectId: string, harness: HarnessId, pending: string[]): Tur
       history.splice(i, 1)
     }
   }
-  // Werkzeuge seit dieser Sitzung geändert (Leitstand-Update): die Sitzung kennt im Verlauf noch die alten Schemas und
-  // verlässt sich darauf („das Werkzeug hat keinen Parameter harness“) – dann neu beginnen, mit dem Verlauf als Übergabe
+  // Tools changed since this session (Leitstand update): the session still knows the old schemas from its history and
+  // relies on them ("the tool has no parameter harness") – then start over, with the history as handover
   const prev = repo.getSetting<string | null>(toolsSigKey(projectId, harness), null) === coordinatorToolsSignature() ? sessions[harness] : undefined
   if (prev) {
-    // Alles, was diese Sitzung noch nicht gesehen hat: Züge einer anderen Harness oder auf einem anderen Gerät
+    // Everything this session hasn't seen yet: turns of another harness or on another device
     const since = history.filter((m) => m.createdAt > prev.updatedAt)
     if (since.length) return { resumeSessionId: prev.sessionId, catchUp: buildCatchUpNote(last && last !== harness ? last : harness, since, 12).replace('in this thread', 'in the project chat') || null, history: null }
     return { resumeSessionId: prev.sessionId, catchUp: null, history: null }
@@ -332,23 +332,23 @@ function planTurn(projectId: string, harness: HarnessId, pending: string[]): Tur
   return { resumeSessionId: null, catchUp: null, history: text || null }
 }
 
-/** Projektordner fehlt (z. B. SSH-Projekt): leerer eigener Ordner statt Home – dort lägen Schlüssel und ~/.claude-Einstellungen. */
+/** Project folder missing (e.g. SSH project): empty own folder instead of home – keys and ~/.claude settings would be there. */
 function emptyCoordinatorDir(projectId: string): string {
   const dir = join(getCtx().dataDir, 'coordinator-cwd', projectId.replace(/[^A-Za-z0-9_-]/g, '_'))
   mkdirSync(dir, { recursive: true })
   return dir
 }
 
-/** Lauf-Eingabe eines Koordinator-Zugs; Zug und Vorwärmen bauen sie gleich, damit der vorgewärmte Prozess passt. */
+/** Run input of a coordinator turn; turn and prewarm build it the same way so the prewarmed process fits. */
 function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: TurnPlan, mcp: { url: string; token: string }, prompt: string): HarnessRunInput {
-  // Skills sind Anleitungen (keine Werkzeuge): der Koordinator bekommt sie wie Threads, im Plus-Menü abwählbar
+  // Skills are instructions (not tools): the coordinator gets them like threads, deselectable in the plus menu
   const skills = activeSkills({ kind: 'coordinator', projectId: project.id }, choice.harness)
   const ctx = buildCoordinatorSystemContext(choice.harness, plan.history)
   return {
     threadId: `coordinator:${project.id}`,
     projectId: project.id,
     role: 'coordinator',
-    // Der Koordinator läuft immer auf diesem Mac (nur lesend); Threads gehen an den Arbeitsort des Projekts
+    // The coordinator always runs on this Mac (read-only); threads go to the project's work location
     location: { kind: 'local', cwd: existsSync(project.path) ? project.path : emptyCoordinatorDir(project.id) },
     prompt,
     systemContext: choice.harness === 'claude-code' || !skills.length ? ctx : `${ctx}\n\n${skillsContextNote(skills)}`,
@@ -357,20 +357,20 @@ function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: 
     effort: choice.effort,
     resumeSessionId: plan.resumeSessionId,
     mcp,
-    // Nur ausdrücklich im Plus-Menü eingeschaltete Web-Connectors, über den Proxy und dort nur lesend
+    // Only web connectors explicitly switched on in the plus menu, via the proxy and read-only there
     extraMcp: mcp.url ? coordinatorConnectors(project.id, choice.harness, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token })) : []
   }
 }
 
 /**
- * Startet den Koordinator-Prozess für den nächsten Zug schon vorab (nur Harnesses mit Vorwärmen, z. B. Claude Code):
- * beim Fokus auf das Eingabefeld und nach jedem Zug. Passt beim Senden etwas nicht mehr (Harness, Modell, Sitzung),
- * startet der Zug wie bisher neu.
+ * Starts the coordinator process for the next turn in advance (only harnesses with prewarm, e.g. Claude Code):
+ * on focus of the input field and after each turn. If something no longer fits on send (harness, model, session),
+ * the turn starts fresh as before.
  */
 export function prewarmChat(projectId: string): void {
   const project = getRepo().getProject(projectId)
   const run = runs.get(projectId)
-  // Gesperrt (läuft auf einem anderen Gerät): kein Zug möglich, also auch nicht vorwärmen
+  // Locked (runs on another device): no turn possible, so no prewarm either
   if (!project || project.lockedByDevice || run?.busy || run?.queue.length) return
   const choice = coordinatorChoiceFor(project)
   const adapter = getAdapter(choice.harness)
@@ -394,13 +394,13 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   const choice = coordinatorChoiceFor(project)
   const harness = choice.harness
 
-  // Nur was wirklich nicht geht, hält den Zug auf: nicht installiert oder nicht angemeldet
+  // Only what really doesn't work holds up the turn: not installed or not signed in
   const pick = harnessPickability(harness, cachedHarness(harness))
   if (!pick.pickable) {
     postMessage({ projectId, role: 'system', kind: 'error', content: t('The coordinator cannot reply: {reason}. {hint}', { reason: pick.reason, hint: pick.hint ?? '' }).trim(), meta: { harness } })
     return
   }
-  // Organisations-Richtlinie „Erlaubte Harnesses“
+  // Organization policy "Erlaubte Harnesses"
   const policyBlock = harnessPolicyBlock(repo, projectId, harness)
   if (policyBlock) {
     postMessage({ projectId, role: 'system', kind: 'error', content: t('The coordinator cannot reply: {harness} is blocked. {policy}. Please choose an allowed harness for this project.', { harness: HARNESS_LABELS[harness], policy: policyBlock }), meta: { harness } })
@@ -415,7 +415,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     return
   }
 
-  // Kontext-Hash gilt nur innerhalb derselben Harness-Sitzung
+  // Context hash only applies within the same harness session
   if (run.contextHarness !== harness) {
     run.contextHash = null
     run.contextHarness = harness
@@ -459,7 +459,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
           } else flush(e.text)
           break
         case 'tool_use':
-          // Werkzeug-Aufrufe zeigen sich über ihre Folgen (Thread-Karte, Routing-Karte, Entscheidung); Text davor abschließen
+          // Tool calls show through their effects (thread card, routing card, decision); finish the text before them
           if (streamBuf.trim()) flush()
           break
         case 'retry':
@@ -526,7 +526,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     else flush()
     const failed = res ? res.isError : exitCode !== 0 || errors.length > 0
     if (failed) {
-      if (limitNoted) return { ok: true } // Limit ist schon gemeldet
+      if (limitNoted) return { ok: true } // Limit has already been reported
       const error = [res?.isError ? res.text : '', ...errors].filter((x) => x?.trim()).join('; ') || t('{harness} exited with code {code}', { harness: HARNESS_LABELS[harness], code: exitCode })
       return { ok: false, error, sessionLost: !!plan.resumeSessionId && /session|resume|conversation|thread .*not found|no rollout/i.test(error) }
     }
@@ -537,14 +537,14 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
 
   let plan = planTurn(projectId, harness, texts.map((x) => x.trim()))
   let res = await attempt(plan)
-  // Sitzung nicht mehr fortsetzbar (z. B. nach Gerätewechsel) → einmal frisch starten, mit dem Verlauf als Übergabe
+  // Session can no longer be resumed (e.g. after device switch) → start fresh once, with the history as handover
   if (!res.ok && res.sessionLost && !run.stopped) {
     dropSession(projectId, harness)
     plan = planTurn(projectId, harness, texts.map((x) => x.trim()))
     res = await attempt(plan)
   }
   repo.setSetting(lastHarnessKey(projectId), harness)
-  // Stand der Sitzung: alles bis hier hat sie gesehen (sonst käme die eigene Antwort beim nächsten Zug als Nachtrag)
+  // Session state: it has seen everything up to here (otherwise its own answer would come as an addendum next turn)
   const seen = loadSessions(projectId)[harness]
   if (seen) saveSession(projectId, harness, seen.sessionId)
   if (run.stopped) {
@@ -557,19 +557,19 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   }
 }
 
-// ---------- Interne Events ----------
+// ---------- Internal events ----------
 export interface ThreadFinishedEvent {
   projectId: string
   threadId: string
   status: string
-  /** Kurzfassung des Ergebnisses (letzte Antwort der Harness), optional. */
+  /** Summary of the result (last answer of the harness), optional. */
   summary?: string
-  /** Wer den Lauf angestoßen hat (threads/manager threadRunOrigin); fehlt = unbekannt. */
+  /** Who started the run (threads/manager threadRunOrigin); missing = unknown. */
   origin?: 'user' | 'coordinator'
 }
 
 let initialized = false
-/** Abonniert interne Events (siehe docs/ARCHITECTURE.md, „Interne Events“). */
+/** Subscribes to internal events (see docs/ARCHITECTURE.md, "Interne Events"). */
 export function initCoordinator(): void {
   const harnessOf = (projectId: string) => {
     const p = getRepo().getProject(projectId)
@@ -584,7 +584,7 @@ export function initCoordinator(): void {
       const t = getRepo().getThread(e.threadId)
       const title = t?.title ?? e.threadId
       const summary = e.summary?.trim() ? `: ${e.summary.trim().slice(0, 4000)}` : ''
-      // threadId + finished: nimmt ein Zug des Nutzers diesen Hinweis mit, entfällt die eigene Rückmeldung zu diesem Thread
+      // threadId + finished: if a user turn takes this note along, the own reply about this thread is dropped
       pushCoordinatorNote(e.projectId, `Thread "${title}" (${e.threadId}) has ended, status ${e.status}${e.status === 'review' ? ' (if it changed files, the chat asks the user whether to apply them)' : ''}${summary}`, { threadId: e.threadId, finished: true })
     } catch (err) {
       console.warn('[koordinator] thread.finished not handled:', err)

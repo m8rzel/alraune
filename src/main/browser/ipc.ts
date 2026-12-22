@@ -1,4 +1,4 @@
-// IPC und Hintergrunddienste für Browser und Bedienungshilfen. Wird in src/main/index.ts aufgerufen.
+// IPC and background services for the browser and accessibility. Called in src/main/index.ts.
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -40,13 +40,13 @@ const readWindowPerThread = (): boolean => getRepo().getSetting<unknown>(CHROME_
 const readIdleMinutes = (): number => normalizeTestChromeIdleMinutes(getRepo().getSetting<unknown>(TEST_CHROME_IDLE_SETTING_KEY, null))
 
 /**
- * Profilordner des eigenen Test-Chrome. Neu statt des früheren „chrome-profile“: das alte Profil stammt vom installierten
- * Google Chrome (dessen Schlüsselbund-Eintrag), Chrome for Testing könnte seine Anmeldungen nicht lesen. Es bleibt liegen.
+ * Profile folder of our own test Chrome. New instead of the former "chrome-profile": the old profile comes from the installed
+ * Google Chrome (its keychain entry), Chrome for Testing could not read its sign-ins. It is left in place.
  */
 const testChromeProfileDir = () => join(app.getPath('userData'), 'test-chrome-profile')
 
 let installer: TestChromeInstaller | null = null
-/** userData zeigt in Test-Instanzen (LEITSTAND_DATA_DIR) schon auf deren eigenen Ordner (index.ts) */
+/** In test instances (LEITSTAND_DATA_DIR) userData already points to their own folder (index.ts) */
 const testChrome = (): TestChromeInstaller => (installer ??= new TestChromeInstaller({ rootDir: join(app.getPath('userData'), 'chrome-for-testing') }))
 
 const engineInfo = (): BrowserEngineInfo => ({
@@ -58,7 +58,7 @@ const engineInfo = (): BrowserEngineInfo => ({
   overlay: overlayEnabled()
 })
 
-/** Test-Chrome im Hintergrund laden; der Fehler steht dann im Status (Einstellungen zeigen ihn). */
+/** Download the test Chrome in the background; the error then shows in the status (settings show it). */
 const installInBackground = () => void testChrome().ensure().catch(() => {})
 
 export function registerBrowserIpc(): void {
@@ -78,12 +78,12 @@ export function registerBrowserIpc(): void {
     readEngine
   )
   setBrowserDriver(router)
-  // Projekt auf „Netzwerk: ablehnen“ gewechselt → dessen Chrome-Tabs schließen (danach nur noch eingebauter Browser)
+  // Project switched to "Network: deny" → close its Chrome tabs (only the built-in browser afterwards)
   internal.on('ui', (ev: UiEvent) => {
     if (ev.type === 'project.updated') router.enforceNetwork()
   })
-  // Beim Beenden nur eigene Tabs schließen; das eigene Test-Chrome immer beenden (zur Not per kill in chrome-launch.ts),
-  // das Chrome des Nutzers nicht
+  // On quit only close our own tabs; always quit our own test Chrome (if need be via kill in chrome-launch.ts),
+  // not the user's Chrome
   app.on('will-quit', () => void router.shutdown())
   handle('browser.engine', () => engineInfo())
   handle('browser.setEngine', async (v) => {
@@ -113,7 +113,7 @@ export function registerBrowserIpc(): void {
     if (!on) await removeOverlays()
     return engineInfo()
   })
-  // Nur auf Klick des Nutzers: öffnet chrome://inspect/#remote-debugging in Chrome (dort schaltet er die Fernsteuerung selbst ein)
+  // Only on the user's click: opens chrome://inspect/#remote-debugging in Chrome (they turn on remote control themselves there)
   handle('browser.openChromeInspect', async () => {
     const chrome = findChrome()
     if (!chrome) return false
@@ -123,7 +123,7 @@ export function registerBrowserIpc(): void {
   })
   registerExtensionBridge()
 
-  // false = NICHT nachfragen, nur nachsehen. Kein Dialog, keine Änderung an den Systemeinstellungen.
+  // false = do NOT prompt, only check. No dialog, no change to the system settings.
   setTrustCheck(() => (process.platform === 'darwin' ? systemPreferences.isTrustedAccessibilityClient(false) : false))
 
   handle('browser.focus', (windowKey) => (hasBrowserDriver() ? getBrowserDriver().focus(String(windowKey)) : false))
@@ -132,7 +132,7 @@ export function registerBrowserIpc(): void {
   handle('appControl.status', () => appControlStatus())
   handle('appControl.grants', (projectId) => listAppGrants(projectId))
   handle('appControl.revokeGrant', (projectId, app) => revokeAppGrant(projectId, app))
-  // Nur auf Klick des Nutzers: öffnet die Seite „Bedienungshilfen“ in den Systemeinstellungen, ändert nichts
+  // Only on the user's click: opens the "Accessibility" page in the system settings, changes nothing
   handle('appControl.openSettings', async () => {
     if (process.platform === 'darwin') await shell.openExternal(SETTINGS_URL)
   })
@@ -142,7 +142,7 @@ export function registerBrowserIpc(): void {
 
 const extensionsRoot = () => (app.isPackaged ? join(process.resourcesPath, 'extensions') : join(app.getAppPath(), 'extensions'))
 let shippedVersion: string | null | undefined
-/** Version der Erweiterung, die diese App mitbringt (extensions/chrome/manifest.json) */
+/** Version of the extension this app ships (extensions/chrome/manifest.json) */
 function shippedExtensionVersion(): string | null {
   if (shippedVersion === undefined) {
     try {
@@ -158,9 +158,9 @@ const hostSource = () => join(extensionsRoot(), 'native-host', 'alraune-bridge-h
 const isTestInstance = () => process.env.LEITSTAND_TEST === '1' || !!process.env.LEITSTAND_DATA_DIR
 
 /**
- * NativeMessagingHosts-Ordner für das Host-Manifest (macOS/Linux): das eigene Test-Chrome von Alraune und – nur in der
- * echten App – jeder installierte Chromium-Browser (Chrome samt Beta/Dev/Canary, Chromium, Edge, Brave, Vivaldi, Arc;
- * Google Chrome immer). Test-Instanzen schreiben nie in echte Browser (LEITSTAND_NATIVE_HOST_DIRS für Prüfläufe).
+ * NativeMessagingHosts folders for the host manifest (macOS/Linux): Alraune's own test Chrome and – only in the
+ * real app – every installed Chromium browser (Chrome including Beta/Dev/Canary, Chromium, Edge, Brave, Vivaldi, Arc;
+ * Google Chrome always). Test instances never write into real browsers (LEITSTAND_NATIVE_HOST_DIRS for test runs).
  */
 function nativeHostDirs(): string[] {
   const own = join(testChromeProfileDir(), 'NativeMessagingHosts')
@@ -172,7 +172,7 @@ function nativeHostDirs(): string[] {
   return [own, ...browsers, ...extra]
 }
 
-/** Alles, was Einrichten, Auffrischen und Status brauchen. Windows: Registry statt Ordner (nie in Test-Instanzen). */
+/** Everything setup, refresh and status need. Windows: registry instead of folders (never in test instances). */
 function hostOptions(dataDir: string) {
   const storeId = process.env.ALRAUNE_STORE_EXTENSION_ID
   return {
@@ -229,8 +229,8 @@ function registerExtensionBridge(): void {
   })
   app.on('will-quit', () => void server?.close())
   if (readBridgeConfig(dataDir)) {
-    // Eingerichtet wurde früher: Kopplung, Erweiterung, Host-Programm, Start-Skript und Host-Manifeste still auf den Stand
-    // dieser App bringen (Update, App verschoben/umbenannt, dev ↔ gepackt, neuer Datenordner nach dem Umzug).
+    // Was set up earlier: silently bring pairing, extension, host program, start script and host manifests up to the state
+    // of this app (update, app moved/renamed, dev ↔ packaged, new data folder after the move).
     try {
       refreshNativeHost(hostOptions(dataDir))
     } catch {
@@ -257,7 +257,7 @@ function registerExtensionBridge(): void {
     }
   }
   handle('browser.extensionStatus', () => status())
-  // Nur auf Klick des Nutzers
+  // Only on the user's click
   handle('browser.installExtensionHost', async () => {
     installNativeHost(hostOptions(dataDir))
     await start()

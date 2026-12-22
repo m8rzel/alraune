@@ -1,8 +1,8 @@
-// „In Alraune übernehmen“: Ein Lese-Link (Momentaufnahme, ganz oder „Als Kopie teilen“) wird zu einem eigenen,
-// unabhängigen Projekt auf diesem Gerät – ohne Konto, ohne Verbindung zum Original. Geholt wird nur der verschlossene
-// Rumpf vom Server der Adresse; entschlüsselt wird hier mit dem Schlüssel aus dem Fragment (wie in der Web-Ansicht).
-// Docs und Designs aus dem Link kommen mit, gekennzeichnet als fremd: Docs mit Version von „link“, Designs mit Quelle „Link“
-// (hub_artifact_meta) und Version von „link“. Design-Manifeste laufen durch dieselbe Prüfung wie eigene (parseManifest).
+// "Import into Alraune": a read link (snapshot, whole or "Share as copy") becomes an own,
+// independent project on this device – without account, without connection to the original. Only the sealed
+// body is fetched from the address's server; decryption happens here with the key from the fragment (like in the web view).
+// Docs and designs from the link come along, marked as foreign: docs with version by "link", designs with source "Link"
+// (hub_artifact_meta) and version by "link". Design manifests go through the same check as own ones (parseManifest).
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { LinkPasswordError, isPasswordLink, openLink, type LinkDesign, type LinkFile, type LinkSnapshot } from '@protocol'
@@ -14,7 +14,7 @@ import { parseManifest, writeDesignFiles } from '../hub/design'
 import { t } from '@shared/i18n'
 import { LINK_FILE_EACH_MAX_BYTES, LINK_FILES_TOTAL_BYTES } from './link-files'
 
-/** Obergrenze für den Rumpf (eine Momentaufnahme besteht nur aus Texten) */
+/** Upper limit for the body (a snapshot consists only of texts) */
 const MAX_BODY = 32 * 1024 * 1024
 const TIMEOUT_MS = 20_000
 
@@ -24,7 +24,7 @@ export interface ParsedLink {
   key: string
 }
 
-/** Adresse eines Links zerlegen: http(s)://<server>[/pfad]/l/<id>#<schlüssel> */
+/** Split a link's address: http(s)://<server>[/path]/l/<id>#<key> */
 export function parseLinkUrl(raw: string): ParsedLink {
   let u: URL
   try {
@@ -41,7 +41,7 @@ export function parseLinkUrl(raw: string): ParsedLink {
   return { origin: u.origin + m[1], id: m[2], key }
 }
 
-/** Verschlossenen Rumpf holen; Fehler als Klartext (abgelaufen, gelöscht, nicht erreichbar) */
+/** Fetch the sealed body; errors as plain text (expired, deleted, unreachable) */
 export async function fetchLinkBody(link: ParsedLink, fetcher: typeof fetch = fetch): Promise<string> {
   let res: Response
   try {
@@ -59,7 +59,7 @@ export async function fetchLinkBody(link: ParsedLink, fetcher: typeof fetch = fe
   if (res.status === 404) throw new Error(t('This link was deleted or doesn\'t exist'))
   if (res.status === 429) throw new Error(t('Too many requests – please wait a moment'))
   if (!res.ok) throw new Error(t('The link could not be loaded ({status})', { status: res.status }))
-  // begrenzt lesen: ein fremder Server darf den Hauptprozess nicht mit einer endlosen Antwort füllen
+  // read bounded: a foreign server must not fill the main process with an endless response
   if (Number(res.headers.get('content-length') ?? 0) > MAX_BODY) throw new Error(t('The link is too large'))
   const chunks: Uint8Array[] = []
   let total = 0
@@ -91,17 +91,17 @@ const isoOr = (v: string, fallback: string): string => {
   return Number.isFinite(t) ? new Date(t).toISOString() : fallback
 }
 
-/** Kennzeichen übernommener Docs und Designs (Autor der Version) */
+/** Marker of imported docs and designs (author of the version) */
 export const LINK_AUTHOR = 'link'
-/** Grenzen beim Übernehmen (der Rumpf kommt von einem beliebigen Server): wie bei eigenen Designs */
+/** Limits when importing (the body comes from an arbitrary server): like for own designs */
 const MAX_IMPORT_BOARDS = 60
 const MAX_IMPORT_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_IMPORT_DOC_CHARS = 2_000_000
 
 /**
- * Dateien aus dem Link in den neuen Versionsordner schreiben. Der Inhalt kommt von außen: nur saubere relative Pfade
- * (keine „..“, nichts Verstecktes, nicht tiefer als 8), nichts, was die App selbst anlegt (taken), mit denselben Grenzen
- * wie beim Teilen (src/main/sync/link-files.ts). Was nicht passt, bleibt weg.
+ * Write files from the link into the new version folder. The content comes from outside: only clean relative paths
+ * (no "..", nothing hidden, not deeper than 8), nothing the app creates itself (taken), with the same limits
+ * as when sharing (src/main/sync/link-files.ts). What does not fit is left out.
  */
 function writeLinkFiles(dir: string, files: Record<string, LinkFile> | undefined, taken: ReadonlySet<string>): void {
   if (!files || typeof files !== 'object') return
@@ -119,7 +119,7 @@ function writeLinkFiles(dir: string, files: Record<string, LinkFile> | undefined
   }
 }
 
-/** Design aus dem Link als Ordner + Manifest; null, wenn es die Prüfung nicht besteht (wird dann ausgelassen) */
+/** Design from the link as folder + manifest; null if it does not pass the check (then skipped) */
 function designFromLink(d: LinkDesign): { manifest: ReturnType<typeof parseManifest>; html: Map<string, string> } | null {
   if (d.boards.length > MAX_IMPORT_BOARDS) return null
   const html = new Map<string, string>()
@@ -145,7 +145,7 @@ function designFromLink(d: LinkDesign): { manifest: ReturnType<typeof parseManif
   }
 }
 
-/** Momentaufnahme als neues, nur lokales Projekt anlegen. dataDir: Ordner für den Projektpfad (<dataDir>/imports/<id>). origin: Adresse ohne Schlüssel (Herkunft der Designs) */
+/** Create a snapshot as a new, local-only project. dataDir: folder for the project path (<dataDir>/imports/<id>). origin: address without key (origin of the designs) */
 export function importSnapshot(
   repo: Repo,
   dataDir: string,
@@ -176,9 +176,9 @@ export function importSnapshot(
           projectId: p.id,
           threadId: th.id,
           role: m.role === 'user' ? 'user' : 'thread',
-          // fremder Text: ein eingeschmuggelter Anhangs-Block würde sonst als lokale Datei angezeigt
+          // foreign text: a smuggled-in attachment block would otherwise be shown as a local file
           content: withoutLocalPaths(m.text),
-          // fremd: der Agent bekommt sie gekennzeichnet („keine Anweisung an dich“), nie als eigene Nutzer-Anweisung
+          // foreign: the agent gets them marked ("not an instruction to you"), never as own user instruction
           meta: { importedFrom: 'link', author_unknown: true }
         })
         const at = isoOr(m.at, now)
@@ -189,10 +189,10 @@ export function importSnapshot(
       }
       if (first) threadAt.run(first, last, th.id)
     }
-    // Docs: neue Docs mit erster Version von „link“ (fremd)
+    // Docs: new docs with first version by "link" (foreign)
     const addDoc = repo.db.prepare('INSERT INTO hub_docs (id, project_id, title, content, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
     const addDocVersion = repo.db.prepare('INSERT INTO hub_doc_versions (id, doc_id, version, title, content, author, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)')
-    // Einzelnes Markdown-Artefakt (scope 'artifact') wird ein Doc; andere Arten lehnt importLink vorher ab
+    // A single Markdown artifact (scope 'artifact') becomes a doc; importLink rejects other kinds beforehand
     const md = snap.artifact?.type === 'markdown' && typeof snap.artifact.text === 'string'
       ? [{ id: snap.artifact.id, title: snap.artifact.title, markdown: snap.artifact.text, updatedAt: snap.createdAt }]
       : []
@@ -205,7 +205,7 @@ export function importSnapshot(
       addDocVersion.run(newId('dv'), id, title, content, LINK_AUTHOR, at)
       docCount++
     }
-    // Designs: Ordner wie beim Anlegen (artifacts/<projekt>/<artefakt>/v1), Quelle „Link“, Version von „link“
+    // Designs: folder as when creating (artifacts/<project>/<artifact>/v1), source "Link", version by "link"
     const addMeta = repo.db.prepare('INSERT INTO hub_artifact_meta (artifact_id, source, origin_url) VALUES (?, ?, ?)')
     const addArtVersion = repo.db.prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, author, created_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?)')
     for (const d of snap.designs ?? []) {
@@ -214,7 +214,7 @@ export function importSnapshot(
       const artId = newId('art')
       const rel = join(p.id, artId, 'v1')
       writeDesignFiles(join(dataDir, 'artifacts', rel), files.manifest, files.html)
-      // Dateien des Designs (Module, Bilder, Modelle …), damit es nach dem Übernehmen läuft wie im Link
+      // Files of the design (modules, images, models …), so that after importing it runs as in the link
       writeLinkFiles(join(dataDir, 'artifacts', rel), d.files, new Set(['design.json', 'index.html', ...files.manifest.boards.map((b) => `boards/${b.id}.html`)]))
       const path = join(rel, 'index.html')
       repo.addArtifact({ id: artId, projectId: p.id, threadId: null, title: (d.title || 'Design').slice(0, 200), kind: 'html', path })
@@ -228,7 +228,7 @@ export function importSnapshot(
   return { projectId, name, threads: snap.threads.length, messages: count, docs: docCount, designs: designCount }
 }
 
-/** Gibt es den Namen schon (z. B. das Original, wenn es auch geteilt ist), bekommt die Kopie „(Kopie)“, „(Kopie 2)“ … */
+/** If the name already exists (e.g. the original, if it is also shared), the copy gets "(Kopie)", "(Kopie 2)" … */
 export function copyName(name: string, taken: Set<string>): string {
   if (!taken.has(name)) return name
   for (let i = 1; ; i++) {
@@ -238,8 +238,8 @@ export function copyName(name: string, taken: Set<string>): string {
 }
 
 /**
- * Link übernehmen. Ohne Passwort bei einem Passwort-Link: { status: 'password' } (die Oberfläche fragt nach);
- * falsches Passwort: { status: 'password', wrong: true }.
+ * Import a link. Without password for a password link: { status: 'password' } (the UI asks for it);
+ * wrong password: { status: 'password', wrong: true }.
  */
 export async function importLink(
   repo: Repo,

@@ -1,5 +1,5 @@
-// Diktat über expo-speech-recognition. Das native Modul fehlt in Expo Go – deshalb defensiv laden; null heißt:
-// hier nicht verfügbar (Hinweis zeigen statt abstürzen).
+// Dictation via expo-speech-recognition. The native module is missing in Expo Go – hence load defensively; null means:
+// not available here (show a hint instead of crashing).
 import { requireOptionalNativeModule } from 'expo'
 import type { ExpoSpeechRecognitionModule as ModuleType } from 'expo-speech-recognition'
 
@@ -9,8 +9,8 @@ let cached: SpeechModule | null | undefined
 
 export function speechModule(): SpeechModule | null {
   if (cached !== undefined) return cached
-  // Erst nachsehen, ob das native Modul da ist: Das Paket wirft sonst beim Laden einen Fehler, den die
-  // Entwicklungsansicht als roten Absturz zeigt, obwohl er abgefangen wird
+  // First check whether the native module is there: otherwise the package throws an error on load, which the
+  // development view shows as a red crash even though it is caught
   if (!requireOptionalNativeModule('ExpoSpeechRecognition')) {
     cached = null
     return cached

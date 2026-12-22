@@ -1,5 +1,5 @@
-// Einstellungen (Settings.dc.html): Name, Macs, Harnesses, Face ID, Darstellung, Sprache, Demo-Modus.
-// Routing, Connectors, Skills, Plugins, Mitteilungen, Kontingente und Berechtigungen führen auf eigene Seiten (app/settings/).
+// Settings (Settings.dc.html): name, Macs, harnesses, Face ID, appearance, language, demo mode.
+// Routing, connectors, skills, plugins, notifications, quotas and permissions lead to their own pages (app/settings/).
 import { useState } from 'react'
 import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'

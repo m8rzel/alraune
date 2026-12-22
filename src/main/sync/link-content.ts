@@ -1,7 +1,7 @@
-// Inhalt eines Lese-Links neben den Threads: Markdown-Docs und Designs (Manifest-Auszug + Board-HTML).
-// Eigene Bilder eines Boards (relative Adressen neben dem Board) werden bis zu festen Grenzen als data:-Adresse
-// eingebettet, alles darüber hinaus wird ein Platzhalter. Grenzen und Begründung: docs/CRYPTO.md („Lese-Links“).
-// Die Web-Ansicht zeigt Board-HTML nur in <iframe sandbox> ohne Skripte (server/web/board-frame.js).
+// Content of a read link next to the threads: Markdown docs and designs (manifest excerpt + board HTML).
+// A board's own images (relative addresses next to the board) are embedded as data: addresses up to fixed limits,
+// everything beyond that becomes a placeholder. Limits and rationale: docs/CRYPTO.md ("Read links").
+// The web view shows board HTML only in <iframe sandbox> without scripts (server/web/board-frame.js).
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { LinkDesign, LinkDoc, LinkScope } from '@protocol'
@@ -14,16 +14,16 @@ import { collectLinkFiles, LINK_FILE_EACH_MAX_BYTES, LINK_FILES_TOTAL_BYTES, typ
 import { t } from '@shared/i18n'
 
 /**
- * Obergrenze der Momentaufnahme als JSON (vor dem Verschließen). Verschlossen wird sie base64 (×4/3) und muss unter der
- * Feldgrenze des Servers bleiben (MAX_ENTRY_BYTES, Standard 4 MiB) – 3 000 000 Byte ergeben verschlossen knapp 4 000 000.
+ * Upper limit of the snapshot as JSON (before sealing). Sealed, it is base64 (×4/3) and must stay below the
+ * server's field limit (MAX_ENTRY_BYTES, default 4 MiB) – 3 000 000 bytes sealed amount to just under 4 000 000.
  */
 export const LINK_SNAPSHOT_MAX_BYTES = 3_000_000
-/** Größtes einzelnes Bild, das eingebettet wird (Rohbytes; base64 kommt ein Drittel dazu) */
+/** Largest single image that gets embedded (raw bytes; base64 adds a third) */
 export const LINK_IMAGE_MAX_BYTES = 256 * 1024
-/** Alle eingebetteten Bilder eines Links zusammen (Rohbytes) */
+/** All embedded images of a link together (raw bytes) */
 export const LINK_IMAGES_TOTAL_BYTES = 1024 * 1024
 
-/** Platzhalter für nicht eingebettete Bilder: graue Fläche mit „Bild nicht im Link“ (data:, kein Nachladen) */
+/** Placeholder for non-embedded images: grey area with "Image not in link" (data:, no loading) */
 export function imagePlaceholder(): string {
   const label = t('Image not in link').replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`)
   return (
@@ -45,35 +45,35 @@ const IMAGE_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml'
 }
 
-/** Restbudget für eingebettete Bilder über den ganzen Link; images=false: nur Platzhalter */
+/** Remaining budget for embedded images across the whole link; images=false: placeholders only */
 export interface ImageBudget {
   left: number
-  /** größtes einzelnes Bild (Rohbytes) */
+  /** largest single image (raw bytes) */
   each: number
-  /** Server nimmt große Links an: auch PDFs, Bilder und erfasste Stände dürfen größer sein */
+  /** Server accepts large links: PDFs, images and captured states may also be larger */
   large: boolean
   images: boolean
 }
 
 /**
- * large: Server nimmt große Links an (SERVER_FEATURE_LINK_FILES) – dann gelten die Grenzen der Link-Dateien (24 MB je Bild,
- * 30 MB zusammen) statt 256 KB bzw. 1 MB.
+ * large: server accepts large links (SERVER_FEATURE_LINK_FILES) – then the limits of the link files apply (24 MB per image,
+ * 30 MB in total) instead of 256 KB and 1 MB respectively.
  */
 export const newImageBudget = (images = true, large = false): ImageBudget =>
   large
     ? { left: LINK_FILES_TOTAL_BYTES, each: LINK_FILE_EACH_MAX_BYTES, images, large }
     : { left: LINK_IMAGES_TOTAL_BYTES, each: LINK_IMAGE_MAX_BYTES, images, large }
 
-/** Adresse mit Schema (http:, data:, blob: …), protokoll-relativ oder nur Sprungmarke: bleibt, wie sie ist */
+/** Address with scheme (http:, data:, blob: …), protocol-relative or just an anchor: stays as it is */
 const isForeignRef = (ref: string): boolean => /^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith('//') || ref.startsWith('#') || ref === ''
 
-/** Eingebettete Skriptdateien einer Seite zusammen (Rohbytes) */
+/** Embedded script files of a page together (raw bytes) */
 const SCRIPTS_TOTAL_BYTES = 1024 * 1024
 
 /**
- * Eigene Skriptdateien (<script src="relativ.js">) einbetten – in der Web-Ansicht lädt nichts nach (wie bei den
- * Stylesheets: nur Dateien im Versionsordner, keine Verknüpfungen, zusammen höchstens SCRIPTS_TOTAL_BYTES). Fremde
- * Adressen (CDN) bleiben stehen: die Web-Ansicht lädt sie wie die Vorschau der App (OPEN_CSP/FRAME_CSP). <base> fällt weg.
+ * Embed own script files (<script src="relative.js">) – nothing loads later in the web view (as with the
+ * stylesheets: only files in the version folder, no symlinks, at most SCRIPTS_TOTAL_BYTES together). Foreign
+ * addresses (CDN) stay: the web view loads them like the app's preview (OPEN_CSP/FRAME_CSP). <base> is dropped.
  */
 export function inlineScripts(html: string, dir: string, root: string): string {
   let left = SCRIPTS_TOTAL_BYTES
@@ -94,15 +94,15 @@ export function inlineScripts(html: string, dir: string, root: string): string {
       if (js.length > left) return ''
       left -= js.length
       const rest = attrs.replace(/\s*\bsrc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i, '')
-      // </script> im Skript würde das Element vorzeitig schließen
+      // </script> in the script would close the element prematurely
       return `<script${rest}>${js.toString('utf8').replace(/<\/script/gi, '<\\/script')}</script>`
     })
 }
 
-/** Hat eine Seite Skripte (Element oder Event-Handler)? */
+/** Does a page have scripts (element or event handler)? */
 export const hasPageScripts = (html: string): boolean => /<script\b/i.test(html) || /\son[a-z]+\s*=/i.test(html)
 
-/** Liegt file (nach Verknüpfungen) innerhalb von root? */
+/** Does file lie (after resolving symlinks) inside root? */
 export function inside(root: string, file: string): boolean {
   try {
     const rel = relative(realpathSync(root), realpathSync(file))
@@ -113,8 +113,8 @@ export function inside(root: string, file: string): boolean {
 }
 
 /**
- * Relative Bildadressen eines Boards einbetten. boardsDir: Ordner des Board-HTML; root: Versionsordner (nichts außerhalb
- * wird gelesen, keine Verknüpfungen). Gibt das neue HTML und die Zahl der Platzhalter zurück.
+ * Embed a board's relative image addresses. boardsDir: folder of the board HTML; root: version folder (nothing outside
+ * is read, no symlinks). Returns the new HTML and the number of placeholders.
  */
 export function inlineBoardImages(html: string, boardsDir: string, root: string, budget: ImageBudget): { html: string; omitted: number } {
   let omitted = 0
@@ -138,7 +138,7 @@ export function inlineBoardImages(html: string, boardsDir: string, root: string,
       return raw
     }
     const type = IMAGE_TYPES[extname(clean).toLowerCase()]
-    // nur Bilder: Skripte, Stile, Rahmen bleiben stehen (laufen in der Web-Ansicht ohnehin nicht, sandbox + CSP)
+    // images only: scripts, styles, frames stay (they do not run in the web view anyway, sandbox + CSP)
     if (!type) return raw
     let out = placeholder
     try {
@@ -163,7 +163,7 @@ export function inlineBoardImages(html: string, boardsDir: string, root: string,
     .replace(/(\bsrc\s*=\s*)(["'])([^"']*)\2/gi, (_m, pre: string, q: string, ref: string) => `${pre}${q}${embed(ref)}${q}`)
     .replace(/(\bsrc\s*=\s*)([^\s"'>]+)/gi, (m, pre: string, ref: string) => (ref.startsWith('data:') ? m : `${pre}"${embed(ref)}"`))
     .replace(/url\(\s*(["']?)([^"')]*)\1\s*\)/gi, (_m, q: string, ref: string) => `url(${q || '"'}${embed(ref)}${q || '"'})`)
-    // srcset ließe sich nicht verlässlich umschreiben: weg damit, src bleibt
+    // srcset cannot be rewritten reliably: drop it, src stays
     .replace(/\s\bsrcset\s*=\s*(["'])[^"']*\1/gi, '')
   return { html: next, omitted }
 }
@@ -189,7 +189,7 @@ interface DesignRow {
   path: string
 }
 
-/** Ordner der aktuellen Version eines Designs (null: kein Design, sondern einzelne Seite oder andere Datei) */
+/** Folder of the current version of a design (null: not a design, but a single page or another file) */
 export function designDir(dataDir: string, a: Pick<DesignRow, 'kind' | 'path'>): string | null {
   if (a.kind !== 'html' || !dataDir) return null
   const dir = join(dataDir, 'artifacts', dirname(a.path))
@@ -206,9 +206,9 @@ function designRows(repo: Repo, dataDir: string, projectId: string, artifactId: 
 }
 
 /**
- * scripts: Option „Skripte ausführen“ – Boards mit Skripten laufen in der Web-Ansicht im abgeschotteten Rahmen (Bibliotheken
- * übers Netz wie in der App). files: Server nimmt Dateien mit (SERVER_FEATURE_LINK_FILES) – Boards mit Skripten kommen dann
- * unverändert in den Link, dazu alle Dateien des Versionsordners; die Web-Ansicht lenkt relative Adressen darauf.
+ * scripts: option "Run scripts" – boards with scripts run in the web view in the isolated frame (libraries
+ * over the network as in the app). files: server takes files along (SERVER_FEATURE_LINK_FILES) – boards with scripts then go
+ * into the link unchanged, plus all files of the version folder; the web view redirects relative addresses to them.
  */
 export function designsFor(
   repo: Repo,
@@ -233,7 +233,7 @@ export function designsFor(
         return ''
       }
     })
-    // Mit Dateien: Boards wie in der App (unverändert), die Dateien des Versionsordners daneben
+    // With files: boards as in the app (unchanged), the files of the version folder next to them
     if (scripts && files && m.mode !== 'whiteboard' && raw.some(hasPageScripts)) {
       const own = new Set(m.boards.map((b) => `boards/${b.id}.html`))
       const f = collectLinkFiles(dir, files, own)
@@ -255,7 +255,7 @@ export function designsFor(
     }
     const boards = m.boards.map((b, i) => {
       const html = raw[i]
-      // Mit „Skripte ausführen“: eigene Skriptdateien des Boards einbetten (im Rahmen lädt nichts nach)
+      // With "Run scripts": embed the board's own script files (nothing loads later in the frame)
       const r = inlineBoardImages(scripts ? inlineScripts(html, boardsDir, dir) : html, boardsDir, dir, budget)
       omitted += r.omitted
       return {
@@ -276,9 +276,9 @@ export function designsFor(
   })
 }
 
-// ---------- Auswahl im Teilen-Dialog ----------
+// ---------- Selection in the share dialog ----------
 
-/** Was ein Link zeigen kann: Threads, Docs und Designs des Projekts (Projekt selbst ist immer möglich) */
+/** What a link can show: threads, docs and designs of the project (the project itself is always possible) */
 export function linkTargetOptions(repo: Repo, dataDir: string, projectId: string): LinkTargetOption[] {
   const threads = repo.db.prepare('SELECT id, title FROM threads WHERE project_id = ? ORDER BY created_at').all(projectId) as { id: string; title: string }[]
   const docs = repo.db.prepare('SELECT id, title FROM hub_docs WHERE project_id = ? ORDER BY created_at').all(projectId) as { id: string; title: string }[]
@@ -289,7 +289,7 @@ export function linkTargetOptions(repo: Repo, dataDir: string, projectId: string
   ]
 }
 
-/** Titel des Ziels eines Links (null: inzwischen gelöscht) */
+/** Title of a link's target (null: deleted in the meantime) */
 export function targetTitle(repo: Repo, kind: Exclude<LinkScope, 'project'>, id: string): string | null {
   const sql =
     kind === 'thread' ? 'SELECT title FROM threads WHERE id = ?' : kind === 'doc' ? 'SELECT title FROM hub_docs WHERE id = ?' : 'SELECT title FROM artifacts WHERE id = ?'

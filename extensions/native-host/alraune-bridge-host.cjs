@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Native-Messaging-Host der Alraune-Chrome-Erweiterung: reicht Nachrichten zwischen der Erweiterung (stdio, je Nachricht
-// 4 Byte Länge + JSON) und der laufenden Alraune-App (Unix-Socket bzw. unter Windows benannte Pipe, eine JSON-Zeile je Nachricht) durch.
+// Native Messaging host of the Alraune Chrome extension: passes messages between the extension (stdio, per message
+// 4 bytes length + JSON) and the running Alraune app (Unix socket, or a named pipe on Windows, one JSON line per message).
 //
-// Chrome startet dieses Programm nur für die in allowed_origins eingetragene Erweiterung. Der Socket liegt im
-// App-Datenordner (nur für den Nutzer zugänglich); zusätzlich weist sich der Host mit dem Kopplungs-Token aus der
-// Konfigurationsdatei aus (ALRAUNE_BRIDGE_CONFIG, gesetzt vom Start-Skript, das Alraune beim Einrichten schreibt).
-// Die Erweiterung selbst bekommt das Token nie zu sehen. Ohne Abhängigkeiten, läuft mit Node oder ELECTRON_RUN_AS_NODE.
+// Chrome starts this program only for the extension listed in allowed_origins. The socket lives in the
+// app data folder (accessible only to the user); in addition the host identifies itself with the pairing token from the
+// config file (ALRAUNE_BRIDGE_CONFIG, set by the launcher script that Alraune writes during setup).
+// The extension itself never gets to see the token. No dependencies, runs with Node or ELECTRON_RUN_AS_NODE.
 //
-// Gegenseitiger Nachweis statt Token im Klartext (wichtig für die benannte Pipe unter Windows, deren Name vorhersagbar
-// ist): Host schickt {type:'auth', nonce}, Alraune antwortet mit {type:'auth', nonce, proof: HMAC(token, 'app|'+nonce)}.
-// Erst wenn das stimmt, kommt hello mit proof = HMAC(token, 'host|'+nonce von Alraune). Wer die Pipe vorher anlegt,
-// sieht so nur Zufallszahlen und HMACs, nie das Token.
+// Mutual proof instead of a plaintext token (important for the named pipe on Windows, whose name is predictable):
+// host sends {type:'auth', nonce}, Alraune replies with {type:'auth', nonce, proof: HMAC(token, 'app|'+nonce)}.
+// Only if that checks out does hello follow with proof = HMAC(token, 'host|'+nonce from Alraune). Whoever creates the
+// pipe beforehand thus only sees random numbers and HMACs, never the token.
 'use strict'
 const crypto = require('node:crypto')
 const fs = require('node:fs')
@@ -27,7 +27,7 @@ function sameHex(a, b) {
 
 const MAX = 900_000
 
-/** Eine Nachricht für Chrome verpacken (Länge als uint32, little endian). */
+/** Package a message for Chrome (length as uint32, little endian). */
 function encodeNative(obj) {
   const body = Buffer.from(JSON.stringify(obj), 'utf8')
   const head = Buffer.alloc(4)
@@ -35,7 +35,7 @@ function encodeNative(obj) {
   return Buffer.concat([head, body])
 }
 
-/** Liest Nachrichten aus dem stdin-Strom von Chrome. Gibt einen Puffer-Verarbeiter zurück. */
+/** Reads messages from Chrome's stdin stream. Returns a buffer processor. */
 function nativeDecoder(onMessage, onError) {
   let buf = Buffer.alloc(0)
   return (chunk) => {
@@ -59,7 +59,7 @@ function nativeDecoder(onMessage, onError) {
   }
 }
 
-/** Zeilen-Decoder für den Socket zur App. */
+/** Line decoder for the socket to the app. */
 function lineDecoder(onMessage) {
   let buf = ''
   return (chunk) => {
@@ -73,16 +73,16 @@ function lineDecoder(onMessage) {
       try {
         onMessage(JSON.parse(line))
       } catch {
-        /* kaputte Zeile verwerfen */
+        /* discard broken line */
       }
     }
   }
 }
 
-/** Nur mit einem Socket in einem eigenen Ordner sprechen (kein Symlink, gehört uns) – sonst bekäme ein Fremder das Token. */
+/** Only talk to a socket in its own folder (no symlink, owned by us) – otherwise a stranger would get the token. */
 function ownDir(socket) {
-  // Windows: benannte Pipe (\\.\pipe\…), kein Ordner zum Prüfen. Wer sie vorher anlegt, bekommt trotzdem kein Token:
-  // die Anmeldung läuft über HMAC-Nachweise (siehe oben und docs/DISTRIBUTING-EXTENSIONS.md)
+  // Windows: named pipe (\\.\pipe\…), no folder to check. Whoever creates it beforehand still gets no token:
+  // sign-in runs via HMAC proofs (see above and docs/DISTRIBUTING-EXTENSIONS.md)
   if (socket.startsWith('\\\\.\\pipe\\')) return true
   try {
     const st = fs.lstatSync(require('node:path').dirname(socket))
@@ -109,9 +109,9 @@ function main() {
   let sock = null
   let connected = false
   let hello = null
-  /** Zufallszahl von Alraune (aus deren auth-Antwort) */
+  /** Random number from Alraune (from its auth reply) */
   let appNonce = null
-  /** hello ist auf dieser Verbindung raus: erst dann dürfen andere Nachrichten folgen (sonst trennt Alraune) */
+  /** hello has been sent on this connection: only then may other messages follow (otherwise Alraune disconnects) */
   let ready = false
   const queue = []
   let retry = null
@@ -138,12 +138,12 @@ function main() {
     sock = s
     s.setEncoding('utf8')
     const myNonce = crypto.randomBytes(32).toString('hex')
-    // Antwortet niemand auf auth (fremde Pipe, hängende App), nicht ewig warten: trennen, lost() versucht es neu
+    // If nobody answers auth (foreign pipe, hung app), do not wait forever: disconnect, lost() retries
     const authTimer = setTimeout(() => {
       if (!connected) s.destroy()
     }, 5000)
     s.on('connect', () => s.write(JSON.stringify({ type: 'auth', nonce: myNonce }) + '\n'))
-    // „verbunden“ erst, wenn Alraune sich ausgewiesen (auth) und unseren Nachweis angenommen hat (welcome)
+    // "connected" only once Alraune has identified itself (auth) and accepted our proof (welcome)
     s.on('data', lineDecoder((m) => {
       if (!connected) {
         if (!m || m.type !== 'auth' || typeof m.nonce !== 'string' || !sameHex(m.proof, proof(config.token, 'app', myNonce))) {
@@ -180,7 +180,7 @@ function main() {
       (msg) => {
         if (!msg || typeof msg !== 'object') return
         if (msg.type === 'hello') {
-          // Token nur hier einsetzen; was die Erweiterung selbst als Token schickt, zählt nicht
+          // Only insert the token here; whatever the extension itself sends as a token does not count
           hello = { type: 'hello', extensionVersion: String(msg.extensionVersion || ''), protocol: Number(msg.protocol) || 0 }
           if (typeof msg.location === 'string') hello.location = msg.location.slice(0, 1000)
           if (connected && sock) sendHello(sock)

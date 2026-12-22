@@ -1,6 +1,6 @@
-// Bildschirm-Rahmen wie in der Claude-iOS-App: schwebende Kopfknöpfe über dem Inhalt (links rund: Menü, Zurück
-// oder Schließen; rechts eine Pille mit Neu und „…“), optional ein kleiner Titel mittig. Darunter scrollt der Inhalt,
-// oben blendet ein Verlauf ihn sanft aus. Unten optional das Eingabefeld über der Tastatur.
+// Screen frame like in the Claude iOS app: floating header buttons above the content (on the left round: menu, back
+// or close; on the right a pill with New and "…"), optionally a small title in the middle. Below it the content scrolls,
+// at the top a gradient fades it out softly. At the bottom optionally the input field above the keyboard.
 import { useContext, type ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { router } from 'expo-router'
@@ -13,10 +13,10 @@ import { useDrawer } from '@/state/drawer'
 import { Txt } from './ui'
 import { t } from '@/i18n'
 
-/** Höhe der Kopfzone unter der Safe-Area. */
+/** Height of the header zone below the safe area. */
 export const HEADER_H = 56
 
-/** Fläche der schwebenden Knöpfe: hell, leicht transparent, feiner Rand, weicher Schatten. */
+/** Surface of the floating buttons: light, slightly transparent, fine border, soft shadow. */
 export function floatSurface(c: Palette, isDark: boolean) {
   return {
     backgroundColor: isDark ? 'rgba(31,31,35,0.86)' : 'rgba(255,255,255,0.88)',
@@ -29,7 +29,7 @@ export function floatSurface(c: Palette, isDark: boolean) {
   } as const
 }
 
-/** Runder schwebender Knopf (links im Kopf). */
+/** Round floating button (on the left in the header). */
 export function FloatButton({ icon, label, onPress }: { icon: ReactNode; label: string; onPress: () => void }) {
   const { c, isDark } = useTheme()
   return (
@@ -45,7 +45,7 @@ export function FloatButton({ icon, label, onPress }: { icon: ReactNode; label: 
   )
 }
 
-/** Pille rechts im Kopf: mehrere Symbole nebeneinander in einer Fläche. */
+/** Pill on the right in the header: several icons side by side in one surface. */
 export function FloatPill({ items }: { items: { icon: ReactNode; label: string; onPress: () => void }[] }) {
   const { c, isDark } = useTheme()
   return (
@@ -68,8 +68,8 @@ export function FloatPill({ items }: { items: { icon: ReactNode; label: string; 
 export type NavKind = 'menu' | 'back' | 'close'
 
 /**
- * Schwebender Kopf. `nav` bestimmt den linken Knopf; `onNew`/`onMore` bilden die Pille rechts
- * (Standard für `onNew`: neuen Thread öffnen; `onNew={null}` blendet Neu aus).
+ * Floating header. `nav` determines the left button; `onNew`/`onMore` form the pill on the right
+ * (default for `onNew`: open a new thread; `onNew={null}` hides New).
  */
 export function Header({
   nav = 'menu',
@@ -87,9 +87,9 @@ export function Header({
   subtitle?: string | null
   onNew?: (() => void) | null
   onMore?: () => void
-  /** Weitere Knöpfe vor „Neu“ und „…“. */
+  /** More buttons before "New" and "…". */
   tools?: { label: string; onPress: () => void; icon: ReactNode }[]
-  /** Ersetzt die Pille rechts vollständig. */
+  /** Replaces the pill on the right completely. */
   right?: ReactNode
 }) {
   const { c } = useTheme()
@@ -128,12 +128,12 @@ export function Header({
   )
 }
 
-/** Verlauf hinter dem Kopf: blendet scrollenden Inhalt unter den Knöpfen aus. */
+/** Gradient behind the header: fades out scrolling content below the buttons. */
 function TopFade({ color }: { color: string }) {
   const insets = useSafeAreaInsets()
   const solid = insets.top + HEADER_H - 4
   const fade = 24
-  // Deckende Fläche hinter den Knöpfen, darunter ein kurzer Verlauf
+  // Opaque surface behind the buttons, below it a short gradient
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: solid + fade }}>
       <View style={{ height: solid, backgroundColor: color }} />
@@ -173,7 +173,7 @@ export function Screen({
   const insets = useSafeAreaInsets()
   const background = bg ?? c.bg
   const topPad = insets.top + HEADER_H + 8
-  // Innerhalb der Tabs liegt die Tab-Leiste schon über der Safe-Area unten
+  // Inside the tabs the tab bar already sits above the bottom safe area
   const inTabs = useContext(BottomTabBarHeightContext) !== undefined
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

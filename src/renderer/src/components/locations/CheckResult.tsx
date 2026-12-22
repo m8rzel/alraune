@@ -9,7 +9,7 @@ const ok = { bg: 'var(--c-ok-bg)', fg: 'var(--c-ok)' }
 const bad = { bg: 'var(--c-danger-bg2)', fg: 'var(--c-danger)' }
 const neutral = { bg: 'var(--c-hover)', fg: 'var(--c-text2)' }
 
-/** Ergebnis der Ort-Prüfung: erreichbar, CLIs am Ort, Arbeitsordner. */
+/** Result of the location check: reachable, CLIs at the location, working folder. */
 export function CheckResult({ check }: { check: LocationCheck }) {
   const reach = check.reachable ? ok : bad
   const folder = check.folder === 'exists' ? ok : check.folder === 'missing' ? bad : neutral
@@ -51,7 +51,7 @@ export function CheckResult({ check }: { check: LocationCheck }) {
   )
 }
 
-/** Harnesses am SSH-Ziel: installiert, Version, angemeldet (nur lesend geprüft). */
+/** Harnesses at the SSH target: installed, version, signed in (checked read-only). */
 export function RemoteHarnessList({ list }: { list: RemoteHarnessStatus[] }) {
   return (
     <div className="flex flex-col gap-1" data-testid="remote-harnesses">

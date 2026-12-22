@@ -1,6 +1,6 @@
-// Geheimnisse des Sync (Personen-Schlüssel, Geräte-Schlüssel, Anmelde-Token): nur verschlossen in den Einstellungen.
-// Im Hauptprozess über safeStorage (Schlüssel im macOS-Schlüsselbund), in Tests und Testinstanzen (LEITSTAND_TEST)
-// über eine Klartext-Kodierung, damit dort nie ein Schlüsselbund-Dialog erscheint.
+// Sync secrets (personal keys, device keys, sign-in tokens): stored only encrypted in the settings.
+// In the main process via safeStorage (key in the macOS keychain), in tests and test instances (LEITSTAND_TEST)
+// via a plaintext encoding, so that no keychain dialog ever appears there.
 import type { Repo } from '../db/repo'
 import { t } from '@shared/i18n'
 
@@ -17,7 +17,7 @@ export const testVaultCipher: VaultCipher = {
   }
 }
 
-/** Ohne ausdrücklich gesetzten Tresor wird nichts gespeichert (nie versehentlich Klartext) */
+/** Without an explicitly set vault nothing is stored (never plaintext by accident) */
 const noVault: VaultCipher = {
   encrypt() {
     throw new Error(t('Key storage not ready'))
@@ -32,8 +32,8 @@ export function setVaultCipher(c: VaultCipher | null): void {
   cipher = c ?? noVault
 }
 
-/** spaces: selbst erzeugte oder per gültiger Freigabe angenommene Bereichs-Schlüssel; links: Link-Schlüssel (nur dieses Gerät);
- *  store: „Nur Speicher“ – Geräte-Schlüssel und S3-Zugangsdaten */
+/** spaces: space keys created by us or accepted via a valid share; links: link keys (this device only);
+ *  store: "Storage only" – device keys and S3 credentials */
 export type VaultKey = 'identity' | 'token' | 'device' | 'spaces' | 'links' | 'store'
 const keyOf = (k: VaultKey) => `sync.vault.${k}`
 

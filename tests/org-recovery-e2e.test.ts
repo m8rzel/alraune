@@ -1,8 +1,8 @@
-// Notfall-Zugang einer Organisation in 3 Teilen gegen den echten Server (server/dist/server.js, SQLite im Wegwerf-Ordner):
-// einrichten, aufteilen, mit Teil-Kontrolle bestätigen, aus 2 Teilen wiederherstellen; fremde oder falsche Teile werden
-// abgelehnt, weil die abgeleitete Identität nicht zur hinterlegten passt. Dazu: Inhaber weg → ein Admin übernimmt mit
-// 2 Teilen den Zugriff und liest die Projekte; ein Server, der eine fremde Notfall-Identität unterschiebt, wird abgelehnt.
-// Ohne gebauten Server wird übersprungen.
+// Emergency access of an organization in 3 parts against the real server (server/dist/server.js, SQLite in a throwaway folder):
+// set up, split, confirm with part check, restore from 2 parts; foreign or wrong parts are
+// rejected because the derived identity does not match the stored one. Plus: owner gone → an admin takes over access
+// with 2 parts and reads the projects; a server that slips in a foreign emergency identity is rejected.
+// Skipped without a built server.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -61,7 +61,7 @@ async function settle(...ps: Person[]): Promise<void> {
     }
 }
 
-/** Organisation von `owner`, `other` eingeladen und angenommen (wartet auf Schlüssel) */
+/** Organization of `owner`, `other` invited and accepted (waiting for keys) */
 async function orgWith(owner: Person, name: string, other: Person, email: string, role: 'admin' | 'member'): Promise<string> {
   const org = await owner.orgs.create(name)
   await owner.orgs.invite(org.id, email, role)
@@ -69,7 +69,7 @@ async function orgWith(owner: Person, name: string, other: Person, email: string
   return org.id
 }
 
-/** Server-Datenbank direkt ändern – steht für einen bösartigen Server */
+/** Change the server database directly – stands in for a malicious server */
 async function serverDb<T>(fn: (db: import('node:sqlite').DatabaseSync) => T): Promise<T> {
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(join(root, 'server.db'))
@@ -84,7 +84,7 @@ async function serverDb<T>(fn: (db: import('node:sqlite').DatabaseSync) => T): P
 const msgs = (p: Person, projectId: string): string[] =>
   (p.d.repo.db.prepare('SELECT content FROM messages WHERE project_id = ? ORDER BY created_at').all(projectId) as { content: string }[]).map((r) => r.content)
 
-describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('emergency access in 3 parts (real server)', () => {
   let e: SyncEngine | null = null
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -106,7 +106,7 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     proc?.kill()
   })
 
-  it('aufteilen, bestätigen, mit 2 Teilen wiederherstellen', async () => {
+  it('split, confirm, restore with 2 parts', async () => {
     const d = makeDevice(root, 'A')
     e = new SyncEngine({ repo: d.repo, dataDir: d.dataDir, deviceName: 'Gerät A', emitStatus: () => undefined, emitApplied: () => undefined })
     const share = new ShareService(e, { repo: d.repo, emit: () => undefined })
@@ -123,15 +123,15 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     expect(orgs.recoveryWords(org.id)).toEqual(words)
     const { parts } = await orgs.splitRecovery(org.id)
     expect(parts).toHaveLength(3)
-    // Zweiter Aufruf liefert dieselben Teile (sonst passten verteilte PDFs nicht zusammen)
+    // Second call returns the same parts (otherwise distributed PDFs would not fit together)
     expect((await orgs.splitRecovery(org.id)).parts).toEqual(parts)
     expect(orgs.recoveryPart(org.id, 2)?.tag).toBe(parts[2].tag)
-    // Kontrolle gegen Teil 2: Wörter der 24 gelten dort nicht
+    // Check against part 2: the 24 words do not count there
     await expect(orgs.confirmRecovery(org.id, { 0: words[0], 1: words[1], 2: words[2] }, 1)).rejects.toThrow(/stimmen nicht/)
     const p = parts[1].words
     const detail = await orgs.confirmRecovery(org.id, { 3: p[3], 10: p[10], 20: p[20] }, 1)
     expect(detail.hasRecovery).toBe(true)
-    // Nach dem Einrichten liegt nichts mehr im Speicher
+    // After setup nothing is left in memory
     expect(orgs.recoveryWords(org.id)).toBeNull()
     expect(orgs.recoveryPart(org.id, 0)).toBeNull()
 
@@ -139,12 +139,12 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     expect((await orgs.restoreRecovery(org.id, [input[2], input[0]])).words).toEqual(words)
     expect((await orgs.restoreRecovery(org.id, [input[1], input[2]])).words).toEqual(words)
     await expect(orgs.restoreRecovery(org.id, [input[0]])).rejects.toThrow(/mindestens 2/)
-    // Auch mit den 24 Wörtern am Stück (wer den Notfall-Zugang nicht aufgeteilt verwahrt hat)
+    // Also with the 24 words in one piece (for whoever kept the emergency access unsplit)
     expect((await orgs.restoreRecoveryWords(org.id, words.join(' '))).words).toEqual(words)
     await expect(orgs.restoreRecoveryWords(org.id, input[0].words)).rejects.toThrow(/gehören nicht zum Notfall-Zugang/)
     await expect(orgs.restoreRecoveryWords(org.id, words.slice(0, 23).join(' '))).rejects.toThrow(/Tippfehler/)
 
-    // Teile einer anderen Einrichtung (hier: neu eingerichtet) passen nicht mehr
+    // Parts of another setup (here: newly set up) no longer fit
     await orgs.createRecovery(org.id)
     const fresh = (await orgs.splitRecovery(org.id)).parts
     const f = fresh.map((x) => ({ tag: x.tag, words: x.words.join(' ') }))
@@ -154,12 +154,12 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     await expect(orgs.restoreRecovery(org.id, [input[0], other])).rejects.toThrow(/passen nicht zum Notfall-Zugang/)
     expect((await orgs.restoreRecovery(org.id, [f[0], f[2]])).words).toHaveLength(24)
   })
-  it('Inhaber weg: Admin setzt 2 Teile zusammen, bekommt die Schlüssel und liest die Projekte der Organisation', async () => {
+  it('owner gone: admin combines 2 parts, gets the keys and reads the organization\'s projects', async () => {
     const owner = await person('owner2', 'inhaber@example.invalid')
-    // Uhr des Admin-Geräts geht zwei Stunden vor: der Nachweis (5 Minuten gültig) richtet sich nach der Uhr des Servers
+    // The admin device's clock runs two hours ahead: the proof (valid for 5 minutes) follows the server's clock
     const admin = await person('admin2', 'admin@example.invalid', () => Date.now() + 2 * 3_600_000)
     const orgId = await orgWith(owner, 'Weiterfirma', admin, 'admin@example.invalid', 'admin')
-    // Projekt mit Nachricht in die Organisation
+    // Project with a message into the organization
     const p = owner.d.repo.createProject({ name: 'Firmengeheimnis', path: join(root, 'owner2-projekt') })
     const t = owner.d.repo.createThread({ projectId: p.id, title: 'Plan', harness: 'claude-code' })
     owner.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Nur für die Firma' })
@@ -168,17 +168,17 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     const parts = (await owner.orgs.splitRecovery(orgId)).parts
     await owner.orgs.confirmRecovery(orgId, { 2: parts[0].words[2], 7: parts[0].words[7], 11: parts[0].words[11] }, 0)
     await settle(owner, admin)
-    // Die Notfall-Identität ist Mitglied des Bereichs, erscheint aber nicht als Person im Teilen-Dialog
+    // The emergency identity is a member of the space but does not appear as a person in the share dialog
     expect((await owner.share.members(owner.e.objectRow(p.id)!.space_id)).map((m) => m.account)).toContain(`org-recovery:${orgId}`)
     expect((await owner.share.get(p.id)).members.map((m) => m.account)).not.toContain(`org-recovery:${orgId}`)
-    // Sicherheitscode nie verglichen: der Admin wartet auf Schlüssel und sieht nichts
+    // Security code never compared: the admin waits for keys and sees nothing
     expect((await owner.orgs.get(orgId)).members.find((m) => !m.self)?.awaitingKeys).toBe(true)
     expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toBeUndefined()
 
-    // Inhaber weg (Gerät verloren)
+    // Owner gone (device lost)
     owner.e.stop()
     const input = parts.map((x) => ({ tag: x.tag, words: x.words.join(' ') }))
-    // falscher Teil: nichts passiert
+    // wrong part: nothing happens
     const foreign = { tag: input[1].tag, words: input[0].words }
     await expect(admin.orgs.restoreRecovery(orgId, [input[0], foreign])).rejects.toThrow(/passen nicht|Tippfehler/)
     const r = await admin.orgs.restoreRecovery(orgId, [input[2], input[1]])
@@ -186,30 +186,30 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     expect(r.regained.spaces).toBe(1)
     expect(r.regained.projects).toBe(1)
 
-    // Zugriff ist zurück: Projekt und Nachricht lesbar, Name der Organisation entschlüsselt, Schlüssel eingetragen
+    // Access is back: project and message readable, organization name decrypted, keys stored
     expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toEqual({ name: 'Firmengeheimnis' })
     expect(msgs(admin, p.id)).toContain('Nur für die Firma')
     const d = await admin.orgs.get(orgId)
     expect(d.name).toBe('Weiterfirma')
     expect(d.members.find((m) => m.self)?.awaitingKeys).toBe(false)
     expect(d.recoveryProblem).toBeNull()
-    // Der Server hat dabei keinen Klartext gesehen
+    // The server saw no plaintext in the process
     const raw = await serverDb((db) => JSON.stringify([db.prepare('SELECT * FROM log').all(), db.prepare('SELECT * FROM orgs').all(), db.prepare('SELECT * FROM space_members').all()]))
     expect(raw).not.toContain('Firmengeheimnis')
     expect(raw).not.toContain('Nur für die Firma')
     expect(raw).not.toContain('Weiterfirma')
-    // Und der Admin kann wieder verwalten: Team anlegen, die Notfall-Identität kommt mit hinein
+    // And the admin can manage again: create a team, the emergency identity comes along into it
     const withTeam = await admin.orgs.createTeam(orgId, 'Neues Team')
     const team = withTeam.teams.find((x) => x.name === 'Neues Team')!
     expect((await admin.share.members(team.id)).map((m) => m.account)).toContain(`org-recovery:${orgId}`)
-    // Notzugang noch einmal: im selbst angelegten Team bleibt der Admin owner (keine Herabstufung, kein Abbruch)
+    // Emergency access once more: in the team it created itself the admin stays owner (no downgrade, no abort)
     const again = await admin.orgs.restoreRecovery(orgId, [input[0], input[2]])
     expect(again.regained.spaces).toBe(2)
     const roles = await serverDb((db) => db.prepare("SELECT role FROM space_members WHERE space_id = ? AND account_id NOT LIKE 'org-recovery:%'").all(team.id))
     expect(roles).toEqual([{ role: 'owner' }])
   })
 
-  it('Inhaber weg: Admin übernimmt mit den vollen 24 Wörtern; falsche Wörter geben keinen Zugriff', async () => {
+  it('owner gone: admin takes over with the full 24 words; wrong words give no access', async () => {
     const owner = await person('owner4', 'gruender@example.invalid')
     const admin = await person('admin4', 'stellv@example.invalid')
     const orgId = await orgWith(owner, 'Wortfirma', admin, 'stellv@example.invalid', 'admin')
@@ -223,8 +223,8 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toBeUndefined()
     owner.e.stop()
 
-    // Tippfehler (Prüfsumme) → abgelehnt
-    // ein vertauschtes Wort, das die Prüfsumme wirklich verletzt (zufällig passt sie in etwa 1 von 256 Fällen)
+    // Typo (checksum) → rejected
+    // a swapped word that really violates the checksum (by chance it matches in about 1 in 256 cases)
     const typo = [...words]
     for (const w of ['abandon', 'ability', 'able', 'about', 'above', 'absent', 'absorb', 'abstract']) {
       if (w === words[5]) continue
@@ -237,14 +237,14 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     }
     expect(() => recoveryToEntropy(typo.join(' '))).toThrow()
     await expect(admin.orgs.restoreRecoveryWords(orgId, typo.join(' '))).rejects.toThrow(/Tippfehler/)
-    // Gültige 24 Wörter, aber andere (z. B. alte Abschrift) → abgelehnt, nichts übernommen
+    // Valid 24 words, but different ones (e.g. old copy) → rejected, nothing taken over
     await expect(admin.orgs.restoreRecoveryWords(orgId, entropyToWords(randomBytes(32)))).rejects.toThrow(/gehören nicht zum Notfall-Zugang/)
-    // Zu wenige Wörter
+    // Too few words
     await expect(admin.orgs.restoreRecoveryWords(orgId, words.slice(0, 23).join(' '))).rejects.toThrow(/Tippfehler/)
     expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toBeUndefined()
     expect((await admin.orgs.get(orgId)).members.find((m) => m.self)?.awaitingKeys).toBe(true)
 
-    // Richtige Wörter, auch mit Großschreibung und zusätzlichen Leerzeichen
+    // Correct words, also with capitalization and extra spaces
     const r = await admin.orgs.restoreRecoveryWords(orgId, `  ${words.join('   ').toUpperCase()} `)
     expect(r.words).toEqual(words)
     expect(r.regained).toEqual({ spaces: 1, projects: 1 })
@@ -255,7 +255,7 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     expect(d.members.find((m) => m.self)?.awaitingKeys).toBe(false)
   })
 
-  it('24 Wörter: ein einfaches Mitglied darf den Notfall-Zugang nicht nutzen', async () => {
+  it('24 words: a plain member may not use the emergency access', async () => {
     const owner = await person('owner5', 'leitung@example.invalid')
     const member = await person('member5', 'mitglied@example.invalid')
     const orgId = await orgWith(owner, 'Rollenfirma', member, 'mitglied@example.invalid', 'member')
@@ -265,17 +265,17 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     await expect(member.orgs.restoreRecoveryWords(orgId, words.join(' '))).rejects.toThrow(/nur Besitzer und Admins/)
   })
 
-  it('Server schiebt eine fremde Notfall-Identität unter: Admin-Gerät lehnt ab und gibt ihr keine Schlüssel', async () => {
+  it('server slips in a foreign emergency identity: admin device rejects it and gives it no keys', async () => {
     const owner = await person('owner3', 'chefin@example.invalid')
     const admin = await person('admin3', 'vize@example.invalid')
     const orgId = await orgWith(owner, 'Prüffirma', admin, 'vize@example.invalid', 'admin')
     await settle(owner, admin)
-    // Code verglichen → der Admin bekommt den Org-Schlüssel vom Inhaber (Aussteller wird festgehalten)
+    // Code compared → the admin gets the org key from the owner (issuer is recorded)
     const m = (await owner.orgs.get(orgId)).members.find((x) => !x.self)!
     await owner.share.verify(m.account, m.safetyCode!)
     await settle(owner, admin)
     expect((await admin.orgs.get(orgId)).name).toBe('Prüffirma')
-    // Admin-Gerät ohne Live-Verbindung: sonst merkt es sich die echte Notfall-Identität schon, bevor der Server tauscht
+    // Admin device without live connection: otherwise it would remember the real emergency identity before the server swaps it
     admin.e.stop()
 
     await owner.orgs.createRecovery(orgId)
@@ -285,7 +285,7 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     const original = await serverDb((db) => db.prepare('SELECT identity_id, box_public, sign_public FROM accounts WHERE id = ?').get(account) as { identity_id: string; box_public: string; sign_public: string })
     const endorsed = await serverDb((db) => (db.prepare('SELECT recovery_endorsement AS e FROM orgs WHERE id = ?').get(orgId) as { e: string }).e)
 
-    // 1) fremde Identität, Signatur des Inhabers bleibt (passt nicht mehr) → ungültig
+    // 1) foreign identity, owner's signature stays (no longer matches) → invalid
     const evil = await publicIdentity(await deriveIdentity(randomBytes(32)))
     const swap = (i: { id: string; boxPublic: string; signPublic: string }, e: string) =>
       serverDb((db) => {
@@ -297,29 +297,29 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     const t1 = (await admin.orgs.createTeam(orgId, 'Team Eins')).teams.find((x) => x.name === 'Team Eins')!
     expect((await admin.share.members(t1.id)).map((x) => x.account)).not.toContain(account)
 
-    // 2) fremde Identität, gültig signiert – aber von einem Schlüssel, der nicht der Inhaber ist
+    // 2) foreign identity, validly signed – but by a key that is not the owner
     const mallory = await deriveIdentity(randomBytes(32))
     await swap(evil, JSON.stringify(await endorseRecovery(mallory, orgId, evil)))
     expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(t(RECOVERY_UNTRUSTED))
     const t2 = (await admin.orgs.createTeam(orgId, 'Team Zwei')).teams.find((x) => x.name === 'Team Zwei')!
     expect((await admin.share.members(t2.id)).map((x) => x.account)).not.toContain(account)
 
-    // 3) Signatur fehlt ganz → ebenfalls abgelehnt
+    // 3) signature missing entirely → also rejected
     await swap(evil, '')
     expect((await admin.orgs.get(orgId)).recoveryProblem).toMatch(/nicht vom Besitzer signiert/)
 
-    // Gegenprobe: die echte, vom Inhaber signierte Identität nimmt das Admin-Gerät an
+    // Counter-check: the admin device accepts the real identity signed by the owner
     await swap({ id: original.identity_id, boxPublic: original.box_public, signPublic: original.sign_public }, endorsed)
     expect((await admin.orgs.get(orgId)).recoveryProblem).toBeNull()
     const t3 = (await admin.orgs.createTeam(orgId, 'Team Drei')).teams.find((x) => x.name === 'Team Drei')!
     const rec = (await admin.share.members(t3.id)).find((x) => x.account === account)
     expect(rec?.identity?.signPublic).toBe(original.sign_public)
-    // Danach gemerkt: ein späteres Unterschieben fällt weiter auf
+    // Remembered afterwards: a later swap is still noticed
     await swap(evil, endorsed)
     expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(t(RECOVERY_BAD_SIG))
 
-    // Inhaber richtet neu ein (neue Wörter): das Admin-Gerät nimmt die neue an – und danach nie wieder die alte,
-    // auch nicht mit ihrer alten, gültigen Signatur des Inhabers
+    // Owner sets up again (new words): the admin device accepts the new one – and afterwards never the old one again,
+    // not even with its old, valid owner signature
     await owner.orgs.createRecovery(orgId)
     const w2 = owner.orgs.recoveryWords(orgId)!
     await owner.orgs.confirmRecovery(orgId, { 3: w2[3], 4: w2[4], 5: w2[5] })

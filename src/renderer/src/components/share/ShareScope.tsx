@@ -1,6 +1,6 @@
-// Teilen-Dialog, oben: der Stand (geteilt mit wem oder nicht geteilt), darunter klein, was auf diesem Rechner bleibt (Dateien).
-// Aus einem Thread oder Artefakt heraus zusätzlich „Als Kopie teilen“: Link nur mit diesem Thread, den die andere Person
-// lesen oder als eigenes, unabhängiges Projekt übernehmen kann (link-import.ts).
+// Share dialog, top: the status (shared with whom, or not shared), below it small, what stays on this computer (files).
+// From a thread or artifact additionally "Share as a copy": a link with only this thread, which the other person
+// can read or import as their own, independent project (link-import.ts).
 import { useState } from 'react'
 import { Building2, Copy, Info, Lock, Users } from 'lucide-react'
 import type { OrgDetail, ProjectShare } from '@shared/api/share'
@@ -17,8 +17,8 @@ import { t, tn } from '@shared/i18n'
 const expiryOptions = () => EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : tn(o.days ?? 0, 'Expires after 1 day', 'Expires after {count} days') }))
 
 /**
- * Kopf des Dialogs: zuerst der Stand („Geteilt mit Organisation …“ oder „Nicht geteilt“), darunter klein,
- * was nicht mitgeht. Der Datei-Hinweis ist Nebeninfo und darf nicht wie „nicht geteilt“ wirken.
+ * Header of the dialog: first the status ("Shared with organization …" or "Not shared"), below it small,
+ * what is not included. The file hint is side info and must not look like "not shared".
  */
 export function ScopeNote({ share, org, fromThread, piece = null }: { share: ProjectShare; org: OrgDetail | null; fromThread: boolean; piece?: string | null }) {
   const files = useApi('share.localFiles', [share.projectId], (e) => e.type === 'project.updated')
@@ -29,7 +29,7 @@ export function ScopeNote({ share, org, fromThread, piece = null }: { share: Pro
     others: share.members.filter((m) => !m.self).length,
     orgName: org?.name,
     teamName: team?.name,
-    // Nur andere zählen (auch wenn du selbst nicht im Team bist), dich einmal dazu – shareStatus zieht dich wieder ab
+    // Count only others (even if you're not in the team yourself), add you once – shareStatus subtracts you again
     audience: org ? otherPeopleCount(team ? team.members : org.members, me) + 1 : null
   })
   const Icon = status.shared ? (share.scope === 'org' ? Building2 : Users) : Lock
@@ -68,7 +68,7 @@ export function ScopeNote({ share, org, fromThread, piece = null }: { share: Pro
   )
 }
 
-/** Nur diesen Thread als Lese-Link teilen (Momentaufnahme nur dieses Threads) */
+/** Share only this thread as a read link (snapshot of only this thread) */
 export function ThreadCopy({ projectId, threadId, onCreated }: { projectId: string; threadId: string; onCreated: () => void }) {
   const call = useShareAct()
   const [expiry, setExpiry] = useState<ExpiryChoice>('7')

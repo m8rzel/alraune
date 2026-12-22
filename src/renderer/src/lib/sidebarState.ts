@@ -1,4 +1,4 @@
-// Zustand der Seitenleiste: eingeklappt gemerkt, und wann die aufgeglittene Überlagerung bleiben muss.
+// Sidebar state: collapsed remembered, and when the slid-out overlay has to stay.
 
 type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -12,7 +12,7 @@ export function writeSidebarCollapsed(store: KeyValueStore, collapsed: boolean):
   store.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0')
 }
 
-/** Überlagerung bleibt, solange ein Menü daraus offen ist, der Fokus darin liegt oder darin gezogen wird. */
+/** Overlay stays while a menu from it is open, focus is inside it or something is being dragged in it. */
 export function peekBusy(s: { popoverOpen: boolean; focusInside: boolean; pointerHeld: boolean }): boolean {
   return s.popoverOpen || s.focusInside || s.pointerHeld
 }

@@ -1,6 +1,6 @@
-// Dünne HTTP-Schicht zur Stripe-API (statt des offiziellen SDK): Formular-Kodierung mit Klammer-Schlüsseln
-// (line_items[0][price]), Bearer-Schlüssel, Idempotenz-Schlüssel, Fehler als HttpError. fetch und Basis-Adresse sind
-// injizierbar – die Tests laufen gegen einen lokalen Nachbau (test/fake-stripe.ts), nie gegen Stripe.
+// Thin HTTP layer to the Stripe API (instead of the official SDK): form encoding with bracket keys
+// (line_items[0][price]), bearer key, idempotency key, errors as HttpError. fetch and base address are
+// injectable – the tests run against a local replica (test/fake-stripe.ts), never against Stripe.
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../http'
 
@@ -12,7 +12,7 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 export type StripeParams = { [key: string]: StripeValue }
 type StripeValue = string | number | boolean | null | undefined | StripeParams | StripeValue[]
 
-/** { a: { b: [ { c: 1 } ] } } → a[b][0][c]=1 – das Format, das Stripe für verschachtelte Parameter erwartet */
+/** { a: { b: [ { c: 1 } ] } } → a[b][0][c]=1 – the format Stripe expects for nested parameters */
 export function encodeForm(params: StripeParams): string {
   const out: string[] = []
   const walk = (prefix: string, v: StripeValue): void => {
@@ -29,7 +29,7 @@ export function encodeForm(params: StripeParams): string {
 }
 
 export const STRIPE_API_BASE = 'https://api.stripe.com'
-/** feste API-Version, damit sich Felder nicht unbemerkt verschieben */
+/** fixed API version so that fields do not shift unnoticed */
 export const STRIPE_API_VERSION = '2025-03-31.basil'
 
 export class StripeApi {
@@ -49,7 +49,7 @@ export class StripeApi {
     }
     if (method === 'POST') {
       headers['content-type'] = 'application/x-www-form-urlencoded'
-      // Wiederholungen derselben Absicht dürfen bei Stripe nichts doppelt anlegen
+      // repetitions of the same intent must not create anything twice at Stripe
       headers['idempotency-key'] = idempotencyKey ?? randomUUID()
     }
     let res: { status: number; text(): Promise<string> }
@@ -68,7 +68,7 @@ export class StripeApi {
     if (res.status >= 200 && res.status < 300 && data && typeof data === 'object') return data as T
     const err = (data as { error?: { message?: unknown } } | null)?.error
     const msg = typeof err?.message === 'string' ? err.message : `HTTP ${res.status}`
-    // Meldung des Anbieters nur ins Log/an den Aufrufer, keine Schlüssel – Stripe gibt keine zurück
+    // provider's message only to the log/the caller, no keys – Stripe does not return any
     throw new HttpError(502, 'conflict', `Payment provider reported an error: ${msg}`)
   }
 }

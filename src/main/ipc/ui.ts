@@ -1,4 +1,4 @@
-// IPC für Oberflächen-Funktionen (Darstellung, Konto, Dateiauswahl, Finder, Repos, Projekt löschen).
+// IPC for UI functions (appearance, account, file picker, Finder, repos, delete project).
 import { BrowserWindow, dialog, nativeTheme, shell } from 'electron'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
@@ -15,17 +15,17 @@ import { saveLocale } from '../locale'
 import { t, tn } from '@shared/i18n'
 
 const THEMES: ThemeSource[] = ['system', 'light', 'dark']
-/** Übliche Ordner für Repos; nur eine Ebene tief, nur gelesen. */
+/** Usual folders for repos; only one level deep, read-only. */
 const REPO_ROOTS = ['Projekte', 'Projects', 'Developer', 'dev', 'code', 'src', 'GitHub', 'repos', 'git']
 
-/** Nur Pfade, die Leitstand selbst kennt: Projektordner, Datenordner, Worktrees von Threads. */
+/** Only paths Leitstand itself knows: project folders, data folder, worktrees of threads. */
 function isKnownPath(path: string): boolean {
   if (!isAbsolute(path)) return false
   const target = resolve(path)
   const repo = getRepo()
   const roots = [getCtx().dataDir, ...repo.listProjects(true).map((p) => p.path)]
   for (const p of repo.listProjects(true)) for (const t of repo.listThreads(p.id)) if (t.worktreePath) roots.push(t.worktreePath)
-  // Nur genau diese Ordner, nichts darunter: sonst ließen sich .app-Bundles oder Symlinks im Projekt öffnen
+  // Only exactly these folders, nothing below them: otherwise .app bundles or symlinks in the project could be opened
   const real = (p: string): string => {
     try {
       return realpathSync(p)
@@ -44,7 +44,7 @@ function fullName(): string | null {
   try {
     if (process.platform === 'darwin') cachedFullName = execFileSync('/usr/bin/id', ['-F'], { encoding: 'utf8', timeout: 2000 }).trim() || null
     else if (process.platform === 'linux') {
-      // GECOS-Feld aus passwd („Vorname Nachname,Raum,…“)
+      // GECOS field from passwd ("First Last,Room,…")
       const line = execFileSync('getent', ['passwd', userInfo().username], { encoding: 'utf8', timeout: 2000 })
       cachedFullName = line.split(':')[4]?.split(',')[0]?.trim() || null
     } else cachedFullName = null
@@ -61,7 +61,7 @@ function gitTime(dir: string): number | null {
     try {
       return statSync(f ? join(git, f) : git).mtimeMs
     } catch {
-      /* nächster Versuch */
+      /* next attempt */
     }
   }
   return null
@@ -118,8 +118,8 @@ export function registerUiIpc(): void {
   })
 
   handle('ui.openFolder', async (path) => {
-    // Nur Ordner: eine Datei per openPath zu öffnen könnte ein Programm starten
-    // .app-Bundles sind auch Ordner: deshalb nur genau bekannte Orte (Projekte, Datenordner, Worktrees)
+    // Folders only: opening a file via openPath could launch a program
+    // .app bundles are folders too: hence only exactly known places (projects, data folder, worktrees)
     if (!path || !isKnownPath(path) || !existsSync(path) || !statSync(path).isDirectory()) return false
     return (await shell.openPath(path)) === ''
   })
@@ -136,24 +136,24 @@ export function registerUiIpc(): void {
     const project = repo.getProject(projectId)
     if (!project) throw new Error(t('Project not found'))
     if (project.lockedByDevice) throw new Error(t('The project is running on {device} right now. Bring it back first, then delete it.', { device: project.lockedByDevice }))
-    // Auch Threads, die auf eine Karte warten (needs_you), haben einen lebenden Harness-Prozess
+    // Threads waiting on a card (needs_you) also have a live harness process
     const active = new Set([...runningThreadIds(projectId, true), ...repo.listThreads(projectId).filter((t) => t.status === 'running' || t.status === 'queued').map((t) => t.id)])
     if (isCoordinatorBusy(projectId)) throw new Error(t('The coordinator is working in this project right now. Wait or stop it first, then delete.'))
     if (active.size) throw new Error(tn(active.size, '{count} thread is still running in this project. Stop it first, then delete.', '{count} threads are still running in this project. Stop them first, then delete.'))
-    // Vorgewärmte Harness-Prozesse der Threads gleich beenden statt erst nach Ablauf
+    // End the threads' pre-warmed harness processes right away instead of only after they expire
     for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
     void discardWarmRuns(`coordinator:${projectId}`)
-    // für das Aufräumen der Werkzeug-Bilder nach dem Löschen
+    // for cleaning up the tool images after deletion
     const threadIds = repo.listThreads(projectId).map((t) => t.id)
     repo.db.transaction(() => {
-      // Tabellen ohne Fremdschlüssel von Hand, der Rest folgt per ON DELETE CASCADE
+      // Tables without foreign keys by hand, the rest follows via ON DELETE CASCADE
       repo.db.prepare('DELETE FROM location_checks WHERE project_id = ?').run(projectId)
       repo.db.prepare('DELETE FROM location_containers WHERE project_id = ?').run(projectId)
       repo.db.prepare('DELETE FROM projects WHERE id = ?').run(projectId)
-      // Abgleich für dieses Projekt aus, sonst legt die nächste Änderung eines anderen Geräts es neu an
+      // Sync off for this project, otherwise the next change from another device recreates it
       repo.db.prepare("UPDATE sync_objects SET active = 0 WHERE local_kind = 'project' AND local_id = ?").run(projectId)
     })()
-    // Bilder aus Werkzeug-Ergebnissen liegen im Datenordner, nicht in der DB: mit entfernen
+    // Images from tool results live in the data folder, not in the DB: remove them as well
     try {
       removeToolImages(getCtx().dataDir, projectId, threadIds)
     } catch (err) {

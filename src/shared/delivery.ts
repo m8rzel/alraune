@@ -1,24 +1,24 @@
-// Zustellung einer Nachricht, die während eines laufenden Thread-Laufs geschrieben wurde (meta.delivery an der
-// Nutzer-Nachricht). Gemeinsam für Thread-Manager (setzt den Zustand) und Oberfläche (zeigt ihn unter der Nachricht).
+// Delivery of a message written during a running thread run (meta.delivery on the
+// user message). Shared by the thread manager (sets the state) and the UI (shows it below the message).
 import { t } from './i18n'
 
 /**
- * - 'step': kommt nach dem laufenden Werkzeugschritt an (im Eingabestrom der CLI oder per Unterbrechen und Fortsetzen)
- * - 'end': kommt erst nach dem Ende des laufenden Zugs an (Harness kann während des Laufs nichts annehmen)
- * - 'delivered': bei der Harness angekommen
- * - 'dropped': nicht zugestellt, weil der Lauf gestoppt wurde
+ * - 'step': arrives after the current tool step (in the CLI's input stream or by interrupting and resuming)
+ * - 'end': arrives only after the end of the current turn (the harness cannot accept anything during the run)
+ * - 'delivered': arrived at the harness
+ * - 'dropped': not delivered because the run was stopped
  */
 export type DeliveryState = 'step' | 'end' | 'delivered' | 'dropped'
 
 const STATES: readonly DeliveryState[] = ['step', 'end', 'delivered', 'dropped']
 
-/** Zustand aus meta lesen; Nachrichten ohne Zustand (normal abgeschickt) zeigen nichts. */
+/** Read the state from meta; messages without a state (sent normally) show nothing. */
 export function deliveryOf(meta: Record<string, unknown> | null | undefined): DeliveryState | null {
   const v = meta?.delivery
   return typeof v === 'string' && (STATES as readonly string[]).includes(v) ? (v as DeliveryState) : null
 }
 
-/** Text unter der Nachricht. */
+/** Text below the message. */
 export function deliveryLabel(state: DeliveryState): string {
   switch (state) {
     case 'step':
@@ -32,12 +32,12 @@ export function deliveryLabel(state: DeliveryState): string {
   }
 }
 
-/** Wartet die Nachricht noch (für die Darstellung: ruhig pulsierender Punkt statt Haken)? */
+/** Is the message still waiting (for display: calmly pulsing dot instead of a check mark)? */
 export function deliveryPending(state: DeliveryState): boolean {
   return state === 'step' || state === 'end'
 }
 
-/** Zulässige Übergänge: einmal zugestellt oder verworfen bleibt es so (späte Rückmeldungen ändern nichts mehr). */
+/** Allowed transitions: once delivered or dropped it stays that way (late feedback no longer changes anything). */
 export function nextDelivery(cur: DeliveryState | null, next: DeliveryState): DeliveryState {
   if (cur === 'delivered' || cur === 'dropped') return cur
   return next

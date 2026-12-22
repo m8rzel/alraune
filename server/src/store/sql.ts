@@ -1,11 +1,11 @@
-// Minimaler Treiber-Vertrag: Platzhalter sind immer „?“, der Postgres-Treiber setzt sie in $1… um.
+// Minimal driver contract: placeholders are always "?", the Postgres driver converts them to $1….
 export interface Sql {
   readonly dialect: 'sqlite' | 'postgres'
   all<T>(sql: string, params?: unknown[]): Promise<T[]>
   run(sql: string, params?: unknown[]): Promise<number>
-  /** mehrere Anweisungen ohne Parameter (Migrationen) */
+  /** several statements without parameters (migrations) */
   exec(script: string): Promise<void>
-  /** führt fn in einer Transaktion aus (Rollback bei Fehler) */
+  /** runs fn in a transaction (rollback on error) */
   tx<T>(fn: (sql: Sql) => Promise<T>): Promise<T>
   close(): Promise<void>
 }

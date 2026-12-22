@@ -1,5 +1,5 @@
-// Auswahl des Browsers für die Browser-Werkzeuge: Einstellung → Treiber, „Netzwerk: ablehnen“ erzwingt den eingebauten
-// Browser, Wechsel schließt offene Fenster; DevToolsActivePort lesen; Fehlermeldungen für „Mein Chrome“.
+// Choice of browser for the browser tools: setting → driver, "Network: deny" forces the built-in
+// browser, switching closes open windows; reading DevToolsActivePort; error messages for "My Chrome".
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -12,14 +12,14 @@ import { chromeCandidates, connectUserChrome, defaultChromeProfileDir, findChrom
 import type { BrowserDriver, PageState, WindowOptions } from '../src/main/browser/driver'
 import { RoutingBrowserDriver } from '../src/main/browser/router'
 
-describe('Einstellung', () => {
-  it('normalisiert unbekannte Werte auf „Eingebaut“', () => {
+describe('Setting', () => {
+  it('normalizes unknown values to "Built-in"', () => {
     expect(normalizeBrowserEngine('chrome-profile')).toBe('chrome-profile')
     expect(normalizeBrowserEngine('chrome-user')).toBe('chrome-user')
     expect(normalizeBrowserEngine(null)).toBe('builtin')
     expect(normalizeBrowserEngine('firefox')).toBe('builtin')
   })
-  it('„Netzwerk: ablehnen“ erzwingt den eingebauten Browser', () => {
+  it('"Network: deny" forces the built-in browser', () => {
     expect(effectiveBrowserEngine('chrome-user', true)).toBe('builtin')
     expect(effectiveBrowserEngine('chrome-profile', true)).toBe('builtin')
     expect(effectiveBrowserEngine('chrome-user', false)).toBe('chrome-user')
@@ -27,7 +27,7 @@ describe('Einstellung', () => {
   })
 })
 
-// ---------- Ersatz-Treiber ----------
+// ---------- Stub drivers ----------
 function fakeDriver(name: string, log: string[]): BrowserDriver & { shutdown(): Promise<void>; open_: Map<string, WindowOptions> } {
   const open_ = new Map<string, WindowOptions>()
   const page = (key: string): PageState => ({ url: `https://${name}/${key}`, title: name })
@@ -99,8 +99,8 @@ function setup(initial: BrowserEngine) {
   }
 }
 
-describe('Verteilung auf die Treiber', () => {
-  it('nutzt den eingestellten Treiber', async () => {
+describe('Distribution to the drivers', () => {
+  it('uses the configured driver', async () => {
     const s = setup('chrome-profile')
     await s.router.open(s.opts('a'), 'https://x', 1000)
     expect(s.router.engineOf('a')).toBe('chrome-profile')
@@ -108,7 +108,7 @@ describe('Verteilung auf die Treiber', () => {
     expect(s.log).toEqual(['profile.open a https://x', 'profile.eval a'])
   })
 
-  it('„ablehnen“ öffnet im eingebauten Browser, egal was eingestellt ist', async () => {
+  it('"deny" opens in the built-in browser, no matter what is configured', async () => {
     const s = setup('chrome-user')
     s.deny(true)
     await s.router.open(s.opts('a'), 'http://localhost:3000', 1000)
@@ -116,7 +116,7 @@ describe('Verteilung auf die Treiber', () => {
     expect(s.drivers['chrome-user'].open_.size).toBe(0)
   })
 
-  it('schließt einen Chrome-Tab, sobald das Projekt auf „ablehnen“ wechselt', async () => {
+  it('closes a Chrome tab as soon as the project switches to "deny"', async () => {
     const s = setup('chrome-user')
     await s.router.open(s.opts('a'), 'https://x', 1000)
     s.deny(true)
@@ -124,12 +124,12 @@ describe('Verteilung auf die Treiber', () => {
     expect(s.log).toContain('user.close a')
     expect(s.closed).toEqual(['a'])
     await expect(s.router.evaluate('a', '1', 1000)).rejects.toThrow(/No browser window/)
-    // nächstes Öffnen landet im eingebauten Browser
+    // next open lands in the built-in browser
     await s.router.open(s.opts('a'), 'http://localhost', 1000)
     expect(s.router.engineOf('a')).toBe('builtin')
   })
 
-  it('enforceNetwork schließt solche Tabs auch ohne Zugriff', async () => {
+  it('enforceNetwork closes such tabs even without access', async () => {
     const s = setup('chrome-profile')
     await s.router.open(s.opts('a'), 'https://x', 1000)
     s.deny(true)
@@ -137,19 +137,19 @@ describe('Verteilung auf die Treiber', () => {
     expect(s.drivers['chrome-profile'].open_.size).toBe(0)
   })
 
-  it('wechselt ein Fenster in den neuen Treiber, ohne die Sitzung des neuen Öffnens zu beenden', async () => {
+  it('moves a window to the new driver without ending the session of the new open', async () => {
     const s = setup('builtin')
     await s.router.open(s.opts('a'), 'https://x', 1000)
     s.set('chrome-profile')
     await s.router.open(s.opts('a'), 'https://y', 1000)
     expect(s.log).toContain('builtin.close a')
     expect(s.router.engineOf('a')).toBe('chrome-profile')
-    // verspätetes onClosed des alten Fensters beendet die neue Sitzung nicht
+    // late onClosed of the old window does not end the new session
     expect(s.closed).toEqual([])
     expect(s.router.has('a')).toBe(true)
   })
 
-  it('Wechsel der Einstellung schließt alle offenen Fenster und trennt nicht mehr gebrauchte Chrome-Verbindungen', async () => {
+  it('changing the setting closes all open windows and disconnects Chrome connections no longer needed', async () => {
     const s = setup('chrome-user')
     await s.router.open(s.opts('a'), 'https://x', 1000)
     s.deny(true)
@@ -164,7 +164,7 @@ describe('Verteilung auf die Treiber', () => {
     expect(s.log).not.toContain('builtin.shutdown')
   })
 
-  it('close() beendet die Sitzung (Einmal-Erlaubnisse verfallen)', async () => {
+  it('close() ends the session (one-time permissions expire)', async () => {
     const s = setup('builtin')
     await s.router.open(s.opts('a'), 'https://x', 1000)
     s.router.close('a')
@@ -172,7 +172,7 @@ describe('Verteilung auf die Treiber', () => {
     expect(s.router.has('a')).toBe(false)
   })
 
-  it('Beenden schließt nur Chrome-Treiber', async () => {
+  it('quitting closes only Chrome drivers', async () => {
     const s = setup('chrome-user')
     await s.router.open(s.opts('a'), 'https://x', 1000)
     await s.router.shutdown()
@@ -180,7 +180,7 @@ describe('Verteilung auf die Treiber', () => {
     expect(s.log).not.toContain('builtin.shutdown')
   })
 
-  it('lässt keine Zuordnung stehen, wenn das Öffnen scheitert', async () => {
+  it('leaves no mapping behind when opening fails', async () => {
     const s = setup('chrome-profile')
     s.drivers['chrome-profile'].open = async () => {
       throw new Error('Google Chrome ist auf diesem Rechner nicht installiert.')
@@ -192,14 +192,14 @@ describe('Verteilung auf die Treiber', () => {
 })
 
 describe('DevToolsActivePort', () => {
-  it('liest Port und Pfad', () => {
+  it('reads port and path', () => {
     expect(parseDevToolsActivePort('9222\n/devtools/browser/0b5c4a8e-1234-4f00-9abc-def012345678\n')).toEqual({
       port: 9222,
       path: '/devtools/browser/0b5c4a8e-1234-4f00-9abc-def012345678'
     })
     expect(parseDevToolsActivePort('51234\r\n/devtools/browser/abc\r\n')).toEqual({ port: 51234, path: '/devtools/browser/abc' })
   })
-  it('lehnt Ungültiges ab', () => {
+  it('rejects invalid input', () => {
     expect(parseDevToolsActivePort('')).toBeNull()
     expect(parseDevToolsActivePort('abc\n/devtools/browser/x')).toBeNull()
     expect(parseDevToolsActivePort('70000\n/devtools/browser/x')).toBeNull()
@@ -207,7 +207,7 @@ describe('DevToolsActivePort', () => {
     expect(parseDevToolsActivePort('9222')).toBeNull()
     expect(parseDevToolsActivePort('9222\n/devtools/browser/x?y=1')).toBeNull()
   })
-  it('liest die Datei aus dem Profilordner', () => {
+  it('reads the file from the profile folder', () => {
     const dir = mkdtempSync(join(tmpdir(), 'alraune-dtap-'))
     try {
       expect(readDevToolsActivePort(dir)).toBeNull()
@@ -219,13 +219,13 @@ describe('DevToolsActivePort', () => {
   })
 })
 
-describe('Mein Chrome: Fehlermeldungen (ohne echtes Chrome)', () => {
+describe('My Chrome: error messages (without real Chrome)', () => {
   const dirs: string[] = []
   afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
   })
 
-  it('erklärt, was in chrome://inspect einzuschalten ist', () => {
+  it('explains what to switch on in chrome://inspect', () => {
     for (const r of ['no-port', 'refused', 'timeout'] as const) {
       const m = userChromeHelp(r)
       expect(m).toContain(CHROME_INSPECT_URL)
@@ -235,16 +235,16 @@ describe('Mein Chrome: Fehlermeldungen (ohne echtes Chrome)', () => {
     expect(userChromeHelp('timeout')).toMatch(/consent/)
   })
 
-  it('ohne DevToolsActivePort: klare Meldung', async () => {
+  it('without DevToolsActivePort: clear message', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'alraune-userchrome-'))
     dirs.push(dir)
     await expect(connectUserChrome(dir, 2000)).rejects.toThrow(/Remote debugging.*not turned on/)
   })
 
-  it('veraltete Datei (Chrome zu): Meldung statt Hängen', async () => {
+  it('stale file (Chrome closed): message instead of hanging', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'alraune-userchrome-'))
     dirs.push(dir)
-    // freien Port finden und wieder schließen → niemand hört dort
+    // find a free port and close it again → nobody listens there
     const port = await new Promise<number>((resolve) => {
       const srv = createServer().listen(0, '127.0.0.1', () => {
         const p = (srv.address() as { port: number }).port
@@ -256,14 +256,14 @@ describe('Mein Chrome: Fehlermeldungen (ohne echtes Chrome)', () => {
   })
 })
 
-describe('Chrome finden und starten', () => {
-  it('kennt die üblichen Orte und Profilordner', () => {
+describe('Finding and starting Chrome', () => {
+  it('knows the usual locations and profile folders', () => {
     expect(chromeCandidates('darwin', {}, '/Users/x')[0]).toBe('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     expect(chromeCandidates('win32', { PROGRAMFILES: 'C:\\PF' }, 'C:\\U')[0]).toContain('chrome.exe')
     expect(defaultChromeProfileDir('darwin', {}, '/Users/x')).toBe('/Users/x/Library/Application Support/Google/Chrome')
     expect(defaultChromeProfileDir('linux', {}, '/home/x')).toBe('/home/x/.config/google-chrome')
   })
-  it('meldet fehlendes Chrome', () => {
+  it('reports missing Chrome', () => {
     const prev = process.env.LEITSTAND_CHROME_PATH
     try {
       delete process.env.LEITSTAND_CHROME_PATH
@@ -275,7 +275,7 @@ describe('Chrome finden und starten', () => {
       else process.env.LEITSTAND_CHROME_PATH = prev
     }
   })
-  it('startet mit eigenem Profil, Pipe und ohne Erststart-Dialoge', () => {
+  it('starts with its own profile, pipe and without first-run dialogs', () => {
     const args = profileChromeArgs('/tmp/p')
     expect(args).toContain('--user-data-dir=/tmp/p')
     expect(args).toContain('--remote-debugging-pipe')
@@ -285,14 +285,14 @@ describe('Chrome finden und starten', () => {
   })
 })
 
-describe('Downloads im Chrome des Nutzers', () => {
+describe('Downloads in the user Chrome', () => {
   const h = (o: Record<string, string>) => Object.entries(o).map(([name, value]) => ({ name, value }))
-  it('erkennt Anhänge und nicht anzeigbare Typen', () => {
+  it('recognizes attachments and non-displayable types', () => {
     expect(isDownloadResponse(h({ 'Content-Disposition': 'attachment; filename=a.zip' }), 200)).toBe(true)
     expect(isDownloadResponse(h({ 'content-type': 'application/zip' }), 200)).toBe(true)
     expect(isDownloadResponse(h({ 'content-type': 'application/octet-stream' }), 200)).toBe(true)
   })
-  it('lässt Seiten, Bilder, JSON, PDF und Weiterleitungen durch', () => {
+  it('lets pages, images, JSON, PDF and redirects through', () => {
     expect(isDownloadResponse(h({ 'content-type': 'text/html; charset=utf-8' }), 200)).toBe(false)
     expect(isDownloadResponse(h({ 'content-type': 'image/png' }), 200)).toBe(false)
     expect(isDownloadResponse(h({ 'content-type': 'application/json' }), 200)).toBe(false)

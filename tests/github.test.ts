@@ -1,4 +1,4 @@
-// GitHub-Anbindung gegen eine gh-Attrappe (LEITSTAND_GH_BIN) – es geht nichts an GitHub.
+// GitHub integration against a gh dummy (LEITSTAND_GH_BIN) – nothing goes to GitHub.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +9,7 @@ import { bindProject, cloneRepo, defaultCloneDir, githubStatus, listOwners, list
 
 const root = mkdtempSync(join(tmpdir(), 'leitstand-gh-'))
 const log = join(root, 'gh.log')
-// Quelle für „klonen“: ein lokales Repo, das die Attrappe per git clone kopiert
+// source for "clone": a local repo that the dummy copies via git clone
 const source = join(root, 'source')
 mkdirSync(source)
 execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: source })
@@ -44,8 +44,8 @@ beforeEach(() => {
   initContext({ dataDir: mkdtempSync(join(root, 'data-')), deviceName: 'test' })
 })
 
-describe('GitHub über gh', () => {
-  it('Status: angemeldet mit Konto, abgemeldet mit Hinweis', async () => {
+describe('GitHub via gh', () => {
+  it('status: signed in with account, signed out with hint', async () => {
     expect(await githubStatus()).toMatchObject({ installed: true, loggedIn: true, account: 'testkonto' })
     writeFileSync(join(root, 'loggedout'), '')
     const s = await githubStatus()
@@ -54,7 +54,7 @@ describe('GitHub über gh', () => {
     execFileSync('rm', [join(root, 'loggedout')])
   })
 
-  it('Repos: neueste zuerst, ungültige Namen verworfen, Organisationen gelistet', async () => {
+  it('repos: newest first, invalid names discarded, organizations listed', async () => {
     const repos = await listRepos()
     expect(repos.map((r) => r.nameWithOwner)).toEqual(['testkonto/neu', 'testkonto/alt'])
     expect(repos[0]).toMatchObject({ isPrivate: true, nameWithOwner: 'testkonto/neu' })
@@ -65,7 +65,7 @@ describe('GitHub über gh', () => {
     await expect(listRepos('a b; rm')).rejects.toThrow(/Ungültig/)
   })
 
-  it('Klonen nach <Ziel>/<name>, nie über einen vorhandenen Ordner', async () => {
+  it('clone into <target>/<name>, never over an existing folder', async () => {
     const parent = join(root, 'ziel')
     const dest = await cloneRepo('testkonto/neu', parent)
     expect(dest).toBe(join(parent, 'neu'))
@@ -75,7 +75,7 @@ describe('GitHub über gh', () => {
     await expect(cloneRepo('a/b', 'relativ')).rejects.toThrow(/absoluter Pfad/)
   })
 
-  // Lokale Kopie der Quelle; github.com wird per insteadOf auf die Quelle umgelenkt (kein Netz)
+  // local copy of the source; github.com is redirected to the source via insteadOf (no network)
   const localClone = () => {
     const dir = mkdtempSync(join(root, 'proj-'))
     execFileSync('git', ['clone', '-q', source, dir])
@@ -84,20 +84,20 @@ describe('GitHub über gh', () => {
     return dir
   }
 
-  it('Repo anbinden: origin nur setzen, wenn keiner da ist; nichts wird gepusht', async () => {
+  it('connect repo: only set origin if there is none; nothing is pushed', async () => {
     const dir = localClone()
     const p = getRepo().createProject({ name: 'P', path: dir })
     expect(await projectBinding(p.id)).toEqual({ isRepo: true, remote: null })
     const b = await bindProject(p.id, 'testkonto/neu')
     expect(b.remote).toMatchObject({ name: 'origin', nameWithOwner: 'testkonto/neu' })
     await expect(bindProject(p.id, 'testkonto/alt')).rejects.toThrow(/Schon verbunden/)
-    // fremder origin (z. B. Gitea) bleibt unangetastet, GitHub kommt als „github“ dazu
+    // foreign origin (e.g. Gitea) stays untouched, GitHub is added as "github"
     const other = localClone()
     execFileSync('git', ['remote', 'add', 'origin', 'https://gitea.example/x/y.git'], { cwd: other })
     const q = getRepo().createProject({ name: 'Q', path: other })
     expect((await bindProject(q.id, 'testkonto/neu')).remote).toMatchObject({ name: 'github', nameWithOwner: 'testkonto/neu' })
     expect(execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: other, encoding: 'utf8' }).trim()).toBe('https://gitea.example/x/y.git')
-    // keine gemeinsame Geschichte: nichts eingetragen
+    // no common history: nothing entered
     const foreign = mkdtempSync(join(root, 'proj-'))
     execFileSync('git', ['init', '-q'], { cwd: foreign })
     writeFileSync(join(foreign, 'a.txt'), 'x')
@@ -112,7 +112,7 @@ describe('GitHub über gh', () => {
     expect(readFileSync(log, 'utf8')).not.toMatch(/push|repo create/)
   })
 
-  it('Hilfsfunktionen', () => {
+  it('helper functions', () => {
     expect(nameFromUrl('git@github.com:a/b.git')).toBe('a/b')
     expect(nameFromUrl('https://github.com/a/b')).toBe('a/b')
     expect(nameFromUrl('https://gitlab.com/a/b')).toBeNull()

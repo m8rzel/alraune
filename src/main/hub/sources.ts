@@ -1,5 +1,5 @@
-// Skills und Connectors aus eingetragenen Quellen (hub_marketplaces) übernehmen. Plugins laufen weiter über plugins.ts.
-// Übernommen wird nur auf Klick; Connectors kommen ausgeschaltet an, damit nichts Fremdes von selbst startet.
+// Take over skills and connectors from registered sources (hub_marketplaces). Plugins keep going through plugins.ts.
+// Taking over only happens on click; connectors arrive switched off so that nothing third-party starts on its own.
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -28,7 +28,7 @@ export function installSourceSkill(source: string, name: string): SkillView {
   const def = sourceSkills(dir).find((s) => s.name === name)
   if (!def) throw new Error(t('Skill “{name}” does not exist in “{source}”', { name, source }))
   const from = join(dir, 'skills', name)
-  // Beschreibung frisch aus der Datei (die Liste kürzt)
+  // Description fresh from the file (the list truncates)
   const description = existsSync(join(from, 'SKILL.md')) ? parseSkillMd(readFileSync(join(from, 'SKILL.md'), 'utf8')).description : def.description
   return addSkillFromDir(from, name, description, t('Source {name}', { name: source }), copyTree)
 }
@@ -38,7 +38,7 @@ export function listSourceConnectors(): SourceConnector[] {
   return sourceNames().flatMap((source) => sourceConnectors(marketDir(source)).map((c) => ({ ...c, source, installed: have.has(c.name) })))
 }
 
-/** Legt den Connector ausgeschaltet an. Platzhalter-Werte bleiben weg und werden als „missing“ gemeldet. */
+/** Creates the connector switched off. Placeholder values stay out and are reported as "missing". */
 export function installSourceConnector(source: string, name: string): { connector: ConnectorView; missing: string[] } {
   const def = sourceConnectors(knownSource(source)).find((c) => c.name === name)
   if (!def) throw new Error(t('Connector “{name}” does not exist in “{source}”', { name, source }))

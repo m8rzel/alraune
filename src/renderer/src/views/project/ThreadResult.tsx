@@ -1,7 +1,7 @@
-// Fertig-Meldung eines Threads im Projekt-Chat (Review bereit): normaler Text statt Karte. Das Kurzfazit kommt aus der
-// letzten Antwort des Threads (kein zusätzlicher Modellaufruf); gibt es Änderungen, folgt eine einfache Frage. Der Nutzer
-// antwortet im Chat, der Koordinator übernimmt oder verwirft (thread_merge/thread_discard). Dateiliste, Kosten und
-// Knöpfe stehen im Thread selbst.
+// Completion message of a thread in the project chat (review ready): normal text instead of a card. The short summary comes from the
+// thread's last reply (no extra model call); if there are changes, a simple question follows. The user
+// replies in the chat, the coordinator merges or discards (thread_merge/thread_discard). File list, costs and
+// buttons are in the thread itself.
 import { useState } from 'react'
 import type { Message } from '@shared/types'
 import { Markdown } from '../../components/Markdown'
@@ -16,7 +16,7 @@ import { t } from '@shared/i18n'
 
 const SUMMARY_MAX = 420
 
-/** Kurzfazit: Text der Fertig-Meldung ohne die Kopfzeile, auf ein paar Sätze gekürzt. */
+/** Short summary: text of the completion message without the header, trimmed to a few sentences. */
 export function shortSummary(content: string): string {
   const body = stripFinishedHead(content)
   if (body.length <= SUMMARY_MAX) return body
@@ -25,7 +25,7 @@ export function shortSummary(content: string): string {
   return (at > 160 ? cut.slice(0, at + 1) : cut).trimEnd() + ' …'
 }
 
-/** latest: jüngste Fertig-Meldung dieses Threads – nur sie fragt, ältere zeigen nur ihren Text. */
+/** latest: most recent completion message of this thread – only it asks, older ones just show their text. */
 export function ThreadResult({ m, latest }: { m: Message; latest: boolean }) {
   const { threads, project } = useProjectData()
   const s = useStore()

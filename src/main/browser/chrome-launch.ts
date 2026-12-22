@@ -1,6 +1,6 @@
-// Google Chrome des Nutzers finden und verbinden („Mein Chrome“) sowie das eigene Test-Chrome (Chrome for Testing,
-// chrome-for-testing.ts) mit eigenem Profil starten (Pipe). Das installierte Google Chrome wird hier nie gestartet.
-// Ohne Electron, damit testbar. Die Fehlermeldungen gehen so an die Threads (und damit an den Nutzer) weiter.
+// Find and connect to the user's Google Chrome ("My Chrome") and start our own test Chrome (Chrome for Testing,
+// chrome-for-testing.ts) with its own profile (pipe). The installed Google Chrome is never started here.
+// Without Electron, so it is testable. The error messages are passed on like this to the threads (and thus to the user).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -12,7 +12,7 @@ import { CdpConnection, pipeTransport, readDevToolsActivePort, websocketTranspor
 
 export { CHROME_INSPECT_URL }
 
-/** Mögliche Orte von Google Chrome (stabile Version) je Plattform. */
+/** Possible locations of Google Chrome (stable version) per platform. */
 export function chromeCandidates(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home = homedir()): string[] {
   if (platform === 'darwin')
     return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome')]
@@ -23,7 +23,7 @@ export function chromeCandidates(platform: NodeJS.Platform = process.platform, e
   return ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/opt/google/chrome/chrome']
 }
 
-/** Pfad zu Google Chrome (nur für „Mein Chrome“) oder null. LEITSTAND_CHROME_PATH überschreibt (für Tests). */
+/** Path to Google Chrome (only for "My Chrome") or null. LEITSTAND_CHROME_PATH overrides (for tests). */
 export function findChrome(exists: (p: string) => boolean = existsSync): string | null {
   const override = process.env.LEITSTAND_CHROME_PATH
   if (override) return exists(override) ? override : null
@@ -37,7 +37,7 @@ export function defaultChromeProfileDir(platform: NodeJS.Platform = process.plat
   return join(home, '.config', 'google-chrome')
 }
 
-/** Von Alraune gestartete Test-Chrome-Prozesse: werden beim Ende des Prozesses in jedem Fall beendet. */
+/** Test Chrome processes started by Alraune: always killed when the process ends. */
 const launched = new Set<ChildProcess>()
 let exitHook = false
 
@@ -46,22 +46,22 @@ function track(proc: ChildProcess): void {
   proc.once('exit', () => launched.delete(proc))
   if (exitHook) return
   exitHook = true
-  // will-quit wartet nicht auf das saubere Browser.close – hier bleibt nur noch das synchrone kill
+  // will-quit doesn't wait for the clean Browser.close – only the synchronous kill is left here
   process.once('exit', killLaunchedChromes)
 }
 
-/** Beendet alle noch laufenden, von hier gestarteten Test-Chrome-Prozesse (synchron). */
+/** Kills all still-running test Chrome processes started from here (synchronously). */
 export function killLaunchedChromes(): void {
   for (const p of launched) if (p.exitCode === null && p.signalCode === null) p.kill()
   launched.clear()
 }
 
-/** Anzahl laufender, von hier gestarteter Test-Chrome-Prozesse (Tests). */
+/** Number of running test Chrome processes started from here (tests). */
 export function launchedChromeCount(): number {
   return [...launched].filter((p) => p.exitCode === null && p.signalCode === null).length
 }
 
-/** Meldung, wenn „Mein Chrome“ keine Verbindung bekommt. */
+/** Message when "My Chrome" cannot get a connection. */
 export function userChromeHelp(reason: 'no-port' | 'refused' | 'timeout'): string {
   const steps =
     `How to fix it: open ${CHROME_INSPECT_URL} in Chrome and turn on "Remote debugging" ` +
@@ -74,16 +74,16 @@ export function userChromeHelp(reason: 'no-port' | 'refused' | 'timeout'): strin
   return `No connection to the user's Chrome: Chrome is not running or "Remote debugging" is not turned on. ${steps} Do not retry on your own; ask the user instead.`
 }
 
-/** Startargumente für das Test-Chrome mit eigenem Profil (ohne --use-mock-keychain, siehe chrome-for-testing.ts). */
+/** Launch arguments for the test Chrome with its own profile (without --use-mock-keychain, see chrome-for-testing.ts). */
 export function profileChromeArgs(profileDir: string): string[] {
   return [
     `--user-data-dir=${profileDir}`,
     '--remote-debugging-pipe',
     '--no-first-run',
     '--no-default-browser-check',
-    // kein leeres Startfenster: Alraune öffnet je Thread ein eigenes Fenster (dort kann man sich auch anmelden)
+    // no empty start window: Alraune opens a separate window per thread (you can also sign in there)
     '--no-startup-window',
-    // Bildschirmfotos und Skripte auch in Fenstern im Hintergrund
+    // Screenshots and scripts also in background windows
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding'
@@ -96,8 +96,8 @@ export interface LaunchedChrome {
 }
 
 /**
- * Startet das Test-Chrome mit eigenem Profil und verbindet über die Pipe. Läuft dasselbe Profil schon (ohne Verbindung zu uns),
- * reicht Chrome den Start an die laufende Instanz weiter und beendet sich gleich – dann gibt es eine klare Meldung.
+ * Starts the test Chrome with its own profile and connects via the pipe. If the same profile is already running (without a connection to us),
+ * Chrome hands the start over to the running instance and exits right away – then there is a clear message.
  */
 export async function launchProfileChrome(chromePath: string, profileDir: string, extraArgs: string[] = [], timeoutMs = 20_000): Promise<LaunchedChrome> {
   mkdirSync(profileDir, { recursive: true })
@@ -130,7 +130,7 @@ export async function launchProfileChrome(chromePath: string, profileDir: string
   return { conn, proc }
 }
 
-/** Verbindet mit dem laufenden Chrome des Nutzers (Chrome 144+: chrome://inspect/#remote-debugging). */
+/** Connects to the user's running Chrome (Chrome 144+: chrome://inspect/#remote-debugging). */
 export async function connectUserChrome(profileDir = defaultChromeProfileDir(), timeoutMs = 60_000): Promise<CdpConnection> {
   const port = readDevToolsActivePort(profileDir)
   if (!port) throw new Error(userChromeHelp('no-port'))

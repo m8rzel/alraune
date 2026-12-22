@@ -1,6 +1,6 @@
-// Seitenleiste wie in der Claude-iOS-App: Suche, angepinnte Projekte, die letzten Threads über alle Projekte und
-// Macs mit „Alle Threads“ dahinter, unten Links (Connectors, Plugins, Skills, Kontingente) und die Profilzeile.
-// Eigenes Overlay-Panel von links über dem Stack; Wischen nach links oder Tippen daneben schließt.
+// Sidebar like in the Claude iOS app: search, pinned projects, the latest threads across all projects and
+// Macs with "All threads" behind them, at the bottom links (connectors, plugins, skills, quotas) and the profile row.
+// Custom overlay panel from the left above the stack; swiping left or tapping beside it closes it.
 import { useEffect, useState } from 'react'
 import { Animated, BackHandler, Easing, PanResponder, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
 import { router, usePathname } from 'expo-router'
@@ -20,7 +20,7 @@ export function DrawerOverlay() {
   const panelW = Math.min(322, width - 68)
   const [x] = useState(() => new Animated.Value(-panelW))
   const [mounted, setMounted] = useState(open)
-  // Beim Öffnen sofort einhängen (Anpassung während des Renderns statt im Effekt)
+  // Mount immediately on opening (adjustment during render instead of in an effect)
   if (open && !mounted) setMounted(true)
 
   useEffect(() => {
@@ -70,7 +70,7 @@ function ScrimLayer({ opacity, onPress }: { opacity: Animated.AnimatedInterpolat
   )
 }
 
-/** So viele Threads zeigt die Leiste; der Rest steht unter „Alle Threads“. Bei Suche mehr. */
+/** This many threads are shown in the sidebar; the rest is under "All threads". More when searching. */
 const RECENT_MAX = 8
 const SEARCH_MAX = 40
 
@@ -93,7 +93,7 @@ function DrawerPanel({ close }: { close: () => void }) {
   const needle = q.trim().toLowerCase()
   const matches = all.threads.filter((x) => matchesThread(x, needle))
   const list = matches.slice(0, needle ? SEARCH_MAX : RECENT_MAX)
-  // Ohne Suche immer der Weg zur ganzen Liste (mit angepinnten Projekten), bei Suche nur, wenn Treffer fehlen
+  // Without a search always the way to the full list (with pinned projects), when searching only if hits are missing
   const showAll = all.threads.length > 0 && (!needle || matches.length > list.length)
 
   const go = (href: Parameters<typeof router.navigate>[0]) => {

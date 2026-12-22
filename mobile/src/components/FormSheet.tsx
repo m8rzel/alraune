@@ -1,5 +1,5 @@
-// Sheet von unten mit Eingabefeld: wie BottomSheet, aber weicht der Tastatur aus und hält eine feste Fußzeile
-// (Eingabe + Absenden) unter dem scrollbaren Inhalt.
+// Sheet from the bottom with an input field: like BottomSheet, but avoids the keyboard and keeps a fixed footer
+// (input + submit) below the scrollable content.
 import type { ReactNode } from 'react'
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'

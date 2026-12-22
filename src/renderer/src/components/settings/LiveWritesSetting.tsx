@@ -1,6 +1,6 @@
-// Einstellungen › Live-Seiten: ob Seiten Daten in Connectors und über Internet-Adressen ohne Nachfrage ändern dürfen.
-// Standard: jede Änderung bestätigen. „Ohne Nachfrage“ wirkt erst mit dem Häkchen im Zustimmungsdialog einer Seite;
-// in Projekten einer Organisation muss zusätzlich deren Richtlinie es erlauben (shared/live-write.ts).
+// Settings › Live pages: whether pages may change data in connectors and via internet addresses without asking.
+// Default: confirm every change. "Without asking" only takes effect with the checkbox in a page's consent dialog;
+// in projects of an organization its policy must allow it as well (shared/live-write.ts).
 import { useState } from 'react'
 import type { LiveWriteSetting } from '@shared/live-write'
 import { act, useApi } from '../../lib/api'

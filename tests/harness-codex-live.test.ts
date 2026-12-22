@@ -1,6 +1,6 @@
-// Echter Kurztest gegen die installierte Codex-CLI (Login des Nutzers). Läuft nur mit LEITSTAND_LIVE=1 und LEITSTAND_ALLOW_REAL_HARNESS=1:
+// Real short test against the installed Codex CLI (user's login). Runs only with LEITSTAND_LIVE=1 and LEITSTAND_ALLOW_REAL_HARNESS=1:
 //   LEITSTAND_LIVE=1 LEITSTAND_ALLOW_REAL_HARNESS=1 npm test -- tests/harness-codex-live.test.ts
-// Zwei Züge: Datei anlegen, dann per resume nachfragen (prüft Sitzungs-Fortsetzung).
+// Two turns: create a file, then ask a follow-up via resume (checks session continuation).
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -19,7 +19,7 @@ async function collect(run: { events: AsyncIterable<HarnessEvent> }): Promise<Ha
 }
 
 describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1')('Codex live', () => {
-  it('legt eine Datei an und setzt die Sitzung fort', async () => {
+  it('creates a file and continues the session', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-codex-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })
     writeFileSync(join(dir, 'README.md'), '# Test\n')
@@ -35,8 +35,8 @@ describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_
       prompt: 'Lege die Datei hallo.txt mit dem Inhalt Hallo an. Antworte danach nur mit: fertig',
       systemContext: 'Du bist ein Test-Thread im Leitstand. Antworte knapp auf Deutsch.',
       mcp: { url: '', token: '' },
-      // Modell aus der Erkennung (der Standard in ~/.codex/config.toml kann für das Abo gesperrt sein)
-      model: process.env.LEITSTAND_LIVE_CODEX_MODEL || null // null → Adapter wählt ein freigegebenes Modell
+      // Model from detection (the default in ~/.codex/config.toml may be blocked for the subscription)
+      model: process.env.LEITSTAND_LIVE_CODEX_MODEL || null // null → adapter picks an allowed model
     }
     const ev1 = await collect(adapter.start(base))
     const session = ev1.find((e) => e.type === 'session') as { sessionId: string } | undefined

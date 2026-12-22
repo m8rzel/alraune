@@ -1,6 +1,6 @@
-// Autorenangaben in geteilten Bereichen signieren und prüfen (Ed25519 mit dem Signaturschlüssel der Identität, libsodium).
-// Signiert wird: "alraune-author-v1\n" + Nachricht + "\n" + Projekt + "\n" + Konto + "\n" + BLAKE2b-256(Inhalt).
-// Die E-Mail ist nur Anzeige und nicht Teil der Signatur (siehe docs/CRYPTO.md).
+// Sign and verify author info in shared spaces (Ed25519 with the identity's signing key, libsodium).
+// Signed is: "alraune-author-v1\n" + message + "\n" + project + "\n" + account + "\n" + BLAKE2b-256(content).
+// The email is display only and not part of the signature (see docs/CRYPTO.md).
 import { sharedContent } from '@shared/attachments'
 import type { Sodium } from '@protocol'
 import { b64, unb64, utf8 } from '@protocol'
@@ -19,7 +19,7 @@ export function authorSigBytes(s: Sodium, messageId: string, projectId: string, 
   return out
 }
 
-/** Signierer für stampAuthors: synchron, sobald libsodium geladen ist */
+/** Signer for stampAuthors: synchronous as soon as libsodium is loaded */
 export interface AuthorSigner {
   sign(messageId: string, projectId: string, content: string): string
   valid(messageId: string, projectId: string, content: string, sig: unknown): boolean
@@ -42,8 +42,8 @@ export function verifyAuthorSig(s: Sodium, signPublic: Uint8Array, messageId: st
 }
 
 /**
- * Urteil für eine Nachricht. Ohne bekannten Schlüssel des Autors oder ohne Signatur (ältere Nachrichten): nicht prüfbar.
- * Signatur vorhanden, Schlüssel bekannt, passt aber nicht zum Inhalt: ungültig (gefälscht oder nachträglich verändert).
+ * Verdict for a message. Without a known key of the author or without a signature (older messages): not verifiable.
+ * Signature present, key known, but does not match the content: invalid (forged or modified afterwards).
  */
 export function authorVerdict(
   s: Sodium,
@@ -65,7 +65,7 @@ export function authorVerdict(
   return verifyAuthorSig(s, key, m.id, m.project_id, author, m.content, sig) ? 'verified' : 'invalid'
 }
 
-/** Urteile für alle Nachrichten eines Projekts, die einen Autor tragen (nur Personen-Nachrichten: nur dort zeigt die Oberfläche ihn) */
+/** Verdicts for all messages of a project that carry an author (person messages only: only there does the UI show it) */
 export function projectAuthorVerdicts(s: Sodium, repo: Repo, projectId: string, keyOf: (account: string) => string | null | undefined): Record<string, AuthorVerdict> {
   const rows = repo.db
     .prepare("SELECT id, project_id, kind, content, meta FROM messages WHERE project_id = ? AND role = 'user' AND meta LIKE '%\"author\"%'")
@@ -79,7 +79,7 @@ export function projectAuthorVerdicts(s: Sodium, repo: Repo, projectId: string, 
       continue
     }
     if (typeof meta.author !== 'string') continue
-    // Signiert ist die geteilte Fassung (ohne lokale Pfade) – so stimmt sie auf allen Geräten überein
+    // Signed is the shared version (without local paths) – that way it matches on all devices
     out[r.id] = authorVerdict(s, { id: r.id, project_id: r.project_id, content: sharedContent(r.kind, r.content), meta }, keyOf)
   }
   return out

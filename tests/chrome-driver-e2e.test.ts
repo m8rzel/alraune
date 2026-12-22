@@ -1,7 +1,7 @@
-// Integrationstest des Chrome-Treibers im Modus „Chrome mit Alraune-Profil“ gegen eine lokale Testseite.
-// Läuft mit einem Chrome for Testing, das schon auf dem Rechner liegt (Playwright-Chromium oder LEITSTAND_TEST_CHROME_PATH) –
-// nie mit dem installierten Google Chrome. Eigener temporärer Profilordner, headless – nie das echte Profil, nie das
-// laufende Chrome des Nutzers. Am Ende läuft kein von hier gestarteter Prozess mehr.
+// Integration test of the Chrome driver in "Chrome with Alraune profile" mode against a local test page.
+// Runs with a Chrome for Testing already present on the machine (Playwright Chromium or LEITSTAND_TEST_CHROME_PATH) –
+// never with the installed Google Chrome. Own temporary profile folder, headless – never the real profile, never the
+// user's running Chrome. At the end no process started from here is still running.
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -15,7 +15,7 @@ import type { WindowOptions } from '../src/main/browser/driver'
 import { buildOverlayScript, CURSOR_MOVE_MIN_MS, OVERLAY_TAG, TIP_X, TIP_Y } from '../src/main/browser/overlay'
 import { buildElementScript, buildSnapshotScript, sanitizeRawSnapshot, formatSnapshot, type ElementInfo } from '../src/main/browser/snapshot'
 
-/** Chrome for Testing aus dem Playwright-Zwischenspeicher (neueste chromium-NNNN), nie Google Chrome. */
+/** Chrome for Testing from the Playwright cache (newest chromium-NNNN), never Google Chrome. */
 function testChromePath(): string | null {
   const env = process.env.LEITSTAND_TEST_CHROME_PATH
   if (env) return existsSync(env) ? env : null
@@ -61,7 +61,7 @@ function opts(key = 't1'): WindowOptions {
     key,
     projectId: 'p1',
     title: 'Test',
-    // „/raus“ steht für eine Website ohne Erlaubnis
+    // "/raus" stands for a website without permission
     isUrlAllowed: (u) => u === 'about:blank' || (u.startsWith(base) && !u.includes('/raus')),
     isRequestAllowed: (u) => {
       if (u.includes('verboten')) {
@@ -75,7 +75,7 @@ function opts(key = 't1'): WindowOptions {
   }
 }
 
-describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
+describe.skipIf(!chrome)('Chrome driver (own profile, headless)', () => {
   beforeAll(async () => {
     server = createServer((req, res) => {
       const path = (req.url ?? '/').split('?')[0]
@@ -108,12 +108,12 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(launchedChromeCount()).toBe(0)
   })
 
-  it('öffnet eine Seite, liest sie in der isolierten Welt und klickt', async () => {
+  it('opens a page, reads it in the isolated world and clicks', async () => {
     const page = await driver.open(opts(), `${base}/`, 25_000)
     expect(page.url).toBe(`${base}/`)
     expect(page.title).toBe('Start')
     expect(driver.has('t1')).toBe(true)
-    // isolierte Welt: Variablen der Seite sind nicht sichtbar
+    // isolated world: variables of the page are not visible
     expect(await driver.evaluate('t1', 'typeof window.pageSecret', 5_000)).toBe('undefined')
     const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
     expect(snap).toContain('Hallo Test')
@@ -127,7 +127,7 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(back?.url).toBe(`${base}/`)
   })
 
-  it('tippt Text ins fokussierte Feld', async () => {
+  it('types text into the focused field', async () => {
     const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
     const ref = /(e\d+)[^\n]*Suche/.exec(snap)?.[1]
     expect(ref).toBeTruthy()
@@ -136,7 +136,7 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(await driver.evaluate('t1', 'document.getElementById("q").value', 5_000)).toBe('abc')
   })
 
-  it('blockiert Weiterleitungen und Seitenwechsel ohne Erlaubnis', async () => {
+  it('blocks redirects and page changes without permission', async () => {
     await expect(driver.open(opts(), `${base}/umleitung`, 25_000)).rejects.toThrow(/Redirect blocked/)
     expect(driver.takeBlocked('t1')).toContain('/raus')
     await driver.open(opts(), `${base}/`, 25_000)
@@ -146,19 +146,19 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(driver.takeBlocked('t1')).toContain('/raus')
   })
 
-  it('prüft Unterressourcen über isRequestAllowed', async () => {
+  it('checks subresources via isRequestAllowed', async () => {
     await driver.evaluate('t1', 'fetch("/verboten").catch(() => null).then(() => 1)', 5_000)
     expect(blockedRequests.some((u) => u.includes('/verboten'))).toBe(true)
   })
 
-  it('lädt nichts herunter', async () => {
+  it('downloads nothing', async () => {
     await driver.open(opts(), `${base}/`, 25_000).catch(() => {})
     await driver.open(opts(), `${base}/datei`, 25_000).catch(() => {})
-    // Seite bleibt, wo sie war (kein Download-Tab, keine Datei im Profil)
+    // page stays where it was (no download tab, no file in the profile)
     expect(driver.state('t1')?.url).not.toContain('/datei')
   })
 
-  it('öffnet neue Fenster der Seite im selben Tab', async () => {
+  it('opens new windows of the page in the same tab', async () => {
     await driver.open(opts(), `${base}/`, 25_000)
     await driver.evaluate('t1', 'document.getElementById("pop").click()', 5_000)
     const deadline = Date.now() + 5_000
@@ -166,7 +166,7 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(driver.state('t1')?.url).toBe(`${base}/zwei`)
   })
 
-  it('macht ein Bildschirmfoto (PNG 1024 px, Vorschau-JPEG)', async () => {
+  it('takes a screenshot (PNG 1024 px, preview JPEG)', async () => {
     const shot = await driver.capture('t1')
     expect(shot.width).toBeLessThanOrEqual(1024)
     expect(shot.width).toBeGreaterThan(100)
@@ -174,69 +174,69 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(shot.thumbnailDataUrl.startsWith('data:image/jpeg;base64,')).toBe(true)
   })
 
-  it('Overlay: erscheint, steht nicht im Snapshot und nicht im Bildschirmfoto für den Agenten', async () => {
+  it('overlay: appears, is not in the snapshot and not in the screenshot for the agent', async () => {
     await driver.open(opts(), `${base}/zwei`, 25_000)
     const clean = await driver.capture('t1')
     await driver.open(opts(), `${base}/`, 25_000)
     await driver.open(opts(), `${base}/zwei`, 25_000)
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'status', title: 'Alraune steuert diesen Tab – Test', step: 'Liest die Seite' }), 3_000)).toBe(true)
-    // im DOM (Host), aber geschlossen: die Seite kommt nicht hinein
+    // in the DOM (host), but closed: the page cannot get in
     expect(await driver.evaluate('t1', `!!document.querySelector('${OVERLAY_TAG}') && document.querySelector('${OVERLAY_TAG}').shadowRoot === null`, 3_000)).toBe(true)
     const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
     expect(snap).toContain('Seite zwei')
     expect(snap).not.toContain('steuert diesen Tab')
     expect(snap).not.toContain('Liest die Seite')
-    // mit Overlay sieht das Bild anders aus, ausgeblendet wie ohne Overlay
+    // with overlay the image looks different, hidden like without overlay
     const withOverlay = await driver.capture('t1')
     expect(withOverlay.pngBase64).not.toBe(clean.pngBase64)
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'hide' }), 3_000)).toBe(true)
     const hidden = await driver.capture('t1')
     await driver.evaluate('t1', buildOverlayScript({ op: 'show' }), 3_000)
     expect(hidden.pngBase64).toBe(clean.pngBase64)
-    // nach einer Navigation ist es weg, bis der nächste Schritt es wieder einsetzt
+    // after a navigation it is gone until the next step inserts it again
     await driver.open(opts(), `${base}/`, 25_000)
     expect(await driver.evaluate('t1', `!!document.querySelector('${OVERLAY_TAG}')`, 3_000)).toBe(false)
   })
 
-  it('Overlay: Cursor gleitet zum Element, ohne es einzurahmen', async () => {
+  it('overlay: cursor glides to the element without framing it', async () => {
     const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
     const ref = /(e\d+)[^\n]*Suche/.exec(snap)![1]
-    // headless ist der Tab verborgen: dort springt der Cursor (niemand schaut zu), sichtbar gleitet er
+    // headless the tab is hidden: there the cursor jumps (nobody is watching), visible it glides
     const visible = await driver.evaluate<boolean>('t1', `document.visibilityState === 'visible'`, 3_000)
     const t0 = Date.now()
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'Tippt in „Suche“', ref, animate: true, mode: 'type' }), 3_000)).toBe(true)
     if (visible) expect(Date.now() - t0).toBeGreaterThanOrEqual(CURSOR_MOVE_MIN_MS)
-    // Spitze des Pfeils steht im Feld, das Schild zeigt den Tipp-Zustand
+    // tip of the arrow is in the field, the tag shows the typing state
     const tip = `(() => { const r = window.__leitstand.overlay.root; const c = r.querySelector('.cursor').getBoundingClientRect(); const i = document.getElementById('q').getBoundingClientRect();
       return { inside: c.left + ${TIP_X} >= i.left && c.left <= i.right && c.top + ${TIP_Y} >= i.top && c.top <= i.bottom, typing: r.querySelector('.pill').classList.contains('typing'), name: r.querySelector('.name').textContent } })()`
     expect(await driver.evaluate('t1', tip, 3_000)).toEqual({ inside: true, typing: true, name: 'tippt' })
     const t1 = Date.now()
     await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref, animate: false }), 3_000)
     expect(Date.now() - t1).toBeLessThan(300)
-    // gezeichnet werden nur Cursor (mit Schild) und Statusleiste
+    // only cursor (with tag) and status bar are drawn
     const parts = `[...window.__leitstand.overlay.root.children].map((e) => e.className.split(' ')[0] || e.tagName.toLowerCase())`
     expect(await driver.evaluate('t1', parts, 3_000)).toEqual(['style', 'cursor', 'bar'])
-    // Fenster schmaler / Element verschoben (z. B. Seitenleiste geöffnet): der Cursor folgt dem Element
+    // window narrower / element moved (e.g. sidebar opened): the cursor follows the element
     await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = '180px'; dispatchEvent(new Event('resize')); true`, 3_000)
     expect(await driver.evaluate('t1', tip, 3_000)).toMatchObject({ inside: true })
     await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = ''; true`, 3_000)
-    // unbekannte ref: kein Fehler, nur false
+    // unknown ref: no error, only false
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref: 'e9999', animate: true }), 3_000)).toBe(false)
-    // Klick-Rückmeldung: nur der Pfeil drückt ein, kein Kreis oder Ring um den Cursor
+    // click feedback: only the arrow presses in, no circle or ring around the cursor
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'pulse' }), 3_000)).toBe(true)
     const round = `(() => { const r = window.__leitstand.overlay.root; return { rings: r.querySelectorAll('.ring').length, press: r.querySelector('.arrow').classList.contains('press'),
       round: [...r.querySelectorAll('*')].filter((e) => e.closest('.bar') === null && e.closest('.pill') === null && getComputedStyle(e).borderRadius === '50%').length } })()`
     expect(await driver.evaluate('t1', round, 3_000)).toEqual({ rings: 0, press: true, round: 0 })
-    // Tab stammt von vor einem Update: das alte Overlay mit Rahmen wird ersetzt, auch wenn nur noch sein Host in der Seite steht
+    // tab comes from before an update: the old overlay with frame is replaced, even if only its host is still in the page
     await driver.evaluate('t1', `(() => { const f = document.createElement('div'); f.className = 'frame on'; window.__leitstand.overlay.root.prepend(f); document.documentElement.appendChild(document.createElement('${OVERLAY_TAG}')); return true })()`, 3_000)
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'status', title: 'T', step: 'S' }), 3_000)).toBe(true)
     expect(await driver.evaluate('t1', parts, 3_000)).toEqual(['style', 'cursor', 'bar'])
     expect(await driver.evaluate('t1', `document.querySelectorAll('${OVERLAY_TAG}').length`, 3_000)).toBe(1)
-    // Klicks gehen durch das Overlay hindurch
+    // clicks go through the overlay
     expect(await driver.evaluate('t1', `document.elementFromPoint(innerWidth / 2, innerHeight - 20)?.tagName.toLowerCase()`, 3_000)).not.toBe(OVERLAY_TAG)
   })
 
-  it('Tab-Modus (Standard): zweiter Thread bekommt einen Tab im Hintergrund mit Kennung, Bildschirmfoto geht auch dort', async () => {
+  it('tab mode (default): second thread gets a background tab with identifier, screenshot works there too', async () => {
     await driver.open(opts('t1'), `${base}/`, 25_000)
     await driver.open(opts('bg'), `${base}/zwei`, 25_000)
     const m1 = driver.tabMarkerOf('t1')
@@ -244,7 +244,7 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(m1).toMatch(/^alraune-[0-9a-f]{18}$/)
     expect(m2).toMatch(/^alraune-[0-9a-f]{18}$/)
     expect(m1).not.toBe(m2)
-    // beide Tabs im selben Fenster (kein eigenes Fenster je Thread)
+    // both tabs in the same window (no own window per thread)
     expect(await driver.windowIdOf('bg')).toBe(await driver.windowIdOf('t1'))
     const shot = await driver.capture('bg')
     expect(shot.width).toBeGreaterThan(100)
@@ -252,17 +252,17 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     driver.close('bg')
   })
 
-  it('schließt nur den eigenen Tab und meldet das', async () => {
+  it('closes only its own tab and reports that', async () => {
     const before = closed
     driver.close('t1')
     expect(driver.has('t1')).toBe(false)
     expect(closed).toBe(before + 1)
-    // zweiter Schlüssel bekommt einen eigenen Tab
+    // second key gets its own tab
     await driver.open(opts('t2'), `${base}/zwei`, 25_000)
     expect(driver.keys()).toEqual(['t2'])
   })
 
-  it('eigenes Fenster je Thread auf Wunsch: ohne Kennung, eigenes Fenster', async () => {
+  it('own window per thread on request: without identifier, own window', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'alraune-chrome-win-'))
     const d = new ChromeDriver({ mode: 'profile', profileDir: dir, chromePath: () => chrome, windowPerThread: () => true, extraArgs: ['--headless=new'] })
     try {
@@ -278,8 +278,8 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
   })
 })
 
-describe.skipIf(!chrome)('Test-Chrome: Leerlauf', () => {
-  it('beendet sich nach der eingestellten Zeit ohne Werkzeug-Aufruf und startet beim nächsten open neu', async () => {
+describe.skipIf(!chrome)('Test Chrome: idle', () => {
+  it('quits after the configured time without a tool call and restarts on the next open', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'alraune-chrome-idle-'))
     const srv = createServer((_req, res) => res.end('<title>Leer</title>'))
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()))
@@ -290,24 +290,24 @@ describe.skipIf(!chrome)('Test-Chrome: Leerlauf', () => {
     try {
       await d.open(o, url, 20_000)
       expect(d.running()).toBe(true)
-      // Leerlauf 1,5 s; danach schließt Chrome sich (Browser.close, unter Last etwas später)
+      // idle 1.5 s; afterwards Chrome closes itself (Browser.close, a bit later under load)
       for (let i = 0; i < 100 && (d.running() || launchedChromeCount() > 0 || d.has('idle')); i++) await new Promise((r) => setTimeout(r, 100))
       expect(d.running()).toBe(false)
       expect(d.has('idle')).toBe(false)
       expect(closedCount).toBe(1)
       expect(launchedChromeCount()).toBe(0)
-      // nächster Aufruf startet wieder
+      // next call starts again
       await d.open(o, url, 20_000)
       expect(d.running()).toBe(true)
     } finally {
       await d.shutdown()
       await new Promise<void>((r) => srv.close(() => r()))
-      // Chrome schreibt beim Beenden noch ins Profil: Aufräumen erst danach, Fehler dabei sind egal
+      // Chrome still writes to the profile when quitting: clean up only afterwards, errors there do not matter
       for (let i = 0; i < 50 && launchedChromeCount() > 0; i++) await new Promise((r) => setTimeout(r, 100))
       try {
         rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
       } catch {
-        /* temporärer Ordner */
+        /* temporary folder */
       }
     }
     expect(launchedChromeCount()).toBe(0)

@@ -1,6 +1,6 @@
-// Speicher für große Dateien (Phase 2: Anhänge, Artefakte): Schnittstelle, Ordner-Umsetzung und S3 (auch MinIO,
-// Ceph, R2 …). Noch nicht an Endpunkte angeschlossen. S3 spricht AWS Signature V4 direkt über fetch – ohne SDK.
-// Die Blobs sind wie alle Inhalte vom Client verschlüsselt; der Speicher sieht nur undurchsichtige Bytes.
+// Storage for large files (phase 2: attachments, artifacts): interface, folder implementation and S3 (also MinIO,
+// Ceph, R2 …). Not yet connected to endpoints. S3 speaks AWS Signature V4 directly via fetch – without SDK.
+// Like all contents, the blobs are encrypted by the client; the storage only sees opaque bytes.
 import { createHash, createHmac } from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -11,11 +11,11 @@ export interface BlobStore {
   put(key: string, data: Uint8Array): Promise<void>
   get(key: string): Promise<Uint8Array | null>
   delete(key: string): Promise<void>
-  /** Speicher erreichbar und beschreibbar bzw. Zugang gültig (für /readyz); wirft sonst */
+  /** Storage reachable and writable or access valid (for /readyz); throws otherwise */
   ping?(): Promise<void>
 }
 
-/** Schlüssel für die Bereitschaftsprüfung (existiert nie; 404 heißt „Zugang gültig“) */
+/** Key for the readiness check (never exists; 404 means "access valid") */
 const PROBE_KEY = '_readyz-probe'
 
 const KEY = /^[A-Za-z0-9_-]{1,128}$/
@@ -57,17 +57,17 @@ export function dirBlobStore(dir: string): BlobStore {
 // ---------- S3 ----------
 
 export interface S3Config {
-  /** z. B. https://s3.eu-central-1.amazonaws.com oder https://minio.example.org; http nur für localhost. Standard: AWS-Endpunkt der Region */
+  /** e.g. https://s3.eu-central-1.amazonaws.com or https://minio.example.org; http only for localhost. Default: AWS endpoint of the region */
   endpoint: string
   region: string
   bucket: string
   accessKeyId: string
   secretAccessKey: string
-  /** für temporäre Zugangsdaten (STS) */
+  /** for temporary credentials (STS) */
   sessionToken: string | null
-  /** true: https://endpoint/bucket/key (MinIO, die meisten Nachbauten); false: https://bucket.endpoint/key */
+  /** true: https://endpoint/bucket/key (MinIO, most replicas); false: https://bucket.endpoint/key */
   pathStyle: boolean
-  /** optionaler Ordner im Bucket, ohne führenden/abschließenden Schrägstrich */
+  /** optional folder in the bucket, without leading/trailing slash */
   prefix: string
 }
 
@@ -75,13 +75,13 @@ const hex = (b: Buffer): string => b.toString('hex')
 const sha256hex = (data: Uint8Array | string): string => createHash('sha256').update(data).digest('hex')
 const hmac = (key: Buffer | string, data: string): Buffer => createHmac('sha256', key).update(data).digest()
 
-/** RFC 3986 wie von SigV4 verlangt (encodeURIComponent lässt !'()* stehen) */
+/** RFC 3986 as required by SigV4 (encodeURIComponent leaves !'()* alone) */
 const uriEncode = (s: string): string => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
 
 export interface SignInput {
   method: string
   url: URL
-  /** Kopfzeilen, die signiert werden (host wird ergänzt) */
+  /** Headers that are signed (host is added) */
   headers: Record<string, string>
   payloadHash: string
   date: Date
@@ -91,7 +91,7 @@ export interface SignInput {
   secretAccessKey: string
 }
 
-/** AWS Signature Version 4: liefert den Authorization-Kopf. Exportiert für den Test gegen die Beispielwerte von AWS. */
+/** AWS Signature Version 4: returns the Authorization header. Exported for the test against AWS's example values. */
 export function signV4(input: SignInput): { authorization: string; amzDate: string } {
   const service = input.service ?? 's3'
   const amzDate = input.date.toISOString().replace(/[:-]|\.\d{3}/g, '')
@@ -101,7 +101,7 @@ export function signV4(input: SignInput): { authorization: string; amzDate: stri
   const names = Object.keys(headers).sort()
   const canonicalHeaders = names.map((n) => `${n}:${headers[n]}\n`).join('')
   const signedHeaders = names.join(';')
-  // Pfad ist bereits segmentweise kodiert (S3: keine Doppelkodierung)
+  // Path is already encoded per segment (S3: no double encoding)
   const query = [...input.url.searchParams.entries()]
     .map(([k, v]) => [uriEncode(k), uriEncode(v)] as const)
     .sort(([a, x], [b, y]) => (a === b ? (x < y ? -1 : 1) : a < b ? -1 : 1))
@@ -145,13 +145,13 @@ export function s3BlobStore(cfg: S3Config, opts: { fetch?: typeof fetch; now?: (
     const reqHeaders: Record<string, string> = { ...headers, authorization }
     if (body) reqHeaders['content-type'] = 'application/octet-stream'
     try {
-      // keine Umleitungen: das Session-Token ginge sonst an einen anderen Host mit (und https könnte zu http werden)
+      // no redirects: the session token would otherwise go along to another host (and https could become http)
       return await doFetch(url, { method, headers: reqHeaders, body: body as BodyInit | undefined, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
     } catch (e) {
       throw new Error(`S3 not reachable (${(e as Error).message})`)
     }
   }
-  /** Fehlertext ohne Geheimnisse: nur Status und S3-Fehlercode */
+  /** Error text without secrets: only status and S3 error code */
   async function fail(op: string, res: Response): Promise<never> {
     const text = await res.text().catch(() => '')
     const code = /<Code>([^<]{1,64})<\/Code>/.exec(text)?.[1] ?? ''
@@ -180,7 +180,7 @@ export function s3BlobStore(cfg: S3Config, opts: { fetch?: typeof fetch; now?: (
     },
     async delete(key) {
       const res = await send('DELETE', key)
-      // S3 meldet beim Löschen auch für fehlende Objekte 204; manche Nachbauten 404 – beides ist „weg“
+      // S3 reports 204 on delete even for missing objects; some replicas 404 – both mean "gone"
       if (!res.ok && res.status !== 404) return fail('DELETE', res)
       await res.arrayBuffer().catch(() => undefined)
     },
@@ -189,9 +189,9 @@ export function s3BlobStore(cfg: S3Config, opts: { fetch?: typeof fetch; now?: (
 
 export type BlobConfig = { kind: 'dir'; dir: string } | { kind: 's3'; s3: S3Config }
 
-/** BLOB_S3_PREFIX: Ordner im Bucket. Segmente aus A–Z, a–z, 0–9, „_“, „-“, „.“, getrennt durch „/“; kein führender
- *  Schrägstrich, keine leeren Segmente, keine „.“/„..“-Segmente (kein Ausbruch aus dem Ordner). Ein abschließender
- *  Schrägstrich wird weggelassen. */
+/** BLOB_S3_PREFIX: folder in the bucket. Segments of A–Z, a–z, 0–9, "_", "-", ".", separated by "/"; no leading
+ *  slash, no empty segments, no "."/".." segments (no escape from the folder). A trailing
+ *  slash is dropped. */
 export function parseS3Prefix(raw: string | undefined): string {
   const v = (raw ?? '').trim().replace(/\/+$/, '')
   if (!v) return ''
@@ -205,7 +205,7 @@ export function parseS3Prefix(raw: string | undefined): string {
   return v
 }
 
-/** BLOB_STORE=dir (Standard, BLOB_DIR) oder s3 (BLOB_S3_*) */
+/** BLOB_STORE=dir (default, BLOB_DIR) or s3 (BLOB_S3_*) */
 export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   const kind = (env.BLOB_STORE || 'dir').toLowerCase()
   if (kind === 'dir') return { kind: 'dir', dir: env.BLOB_DIR || './data/blobs' }
@@ -224,10 +224,10 @@ export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   } catch {
     throw new Error(`BLOB_S3_ENDPOINT "${endpoint}" is not a valid URL`)
   }
-  // Zugangsdaten und Signaturen gehen über diese Verbindung: nur https; http allein für einen Dienst auf demselben Rechner
+  // Credentials and signatures go over this connection: https only; http solely for a service on the same machine
   const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'
-  // BLOB_S3_ALLOW_HTTP=true: ausdrücklich für einen Dienst im selben privaten Docker-Netz (z. B. MinIO im Cloud-Profil),
-  // nie über fremde Netze – die Inhalte sind zwar Chiffrat, die Signaturen aber wiederholbar
+  // BLOB_S3_ALLOW_HTTP=true: explicitly for a service in the same private Docker network (e.g. MinIO in the cloud profile),
+  // never over foreign networks – the contents are ciphertext, but the signatures are replayable
   const allowHttp = /^(1|true|yes|ja)$/i.test(env.BLOB_S3_ALLOW_HTTP?.trim() ?? '')
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && (local || allowHttp)))
     throw new Error('BLOB_S3_ENDPOINT must use https:// (http:// only for localhost, 127.0.0.1, [::1] or with BLOB_S3_ALLOW_HTTP=true on a private network)')
@@ -236,7 +236,7 @@ export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   const bucket = need('BLOB_S3_BUCKET')
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error(`BLOB_S3_BUCKET "${bucket}" is not a valid bucket name`)
   const ps = env.BLOB_S3_PATH_STYLE?.trim()
-  // eigener Endpunkt (MinIO u. a.): Standard Path-Style; AWS: virtuelle Hosts
+  // own endpoint (MinIO etc.): default path style; AWS: virtual hosts
   const pathStyle = ps ? /^(1|true|yes|ja)$/i.test(ps) : !!endpointRaw
   const prefix = parseS3Prefix(env.BLOB_S3_PREFIX)
   return {
@@ -258,7 +258,7 @@ export function openBlobStore(cfg: BlobConfig): BlobStore {
   return cfg.kind === 's3' ? s3BlobStore(cfg.s3) : dirBlobStore(cfg.dir)
 }
 
-/** für das Start-Log: ohne Zugangsdaten */
+/** for the startup log: without credentials */
 export function describeBlobConfig(cfg: BlobConfig): string {
   return cfg.kind === 's3' ? `S3 (${cfg.s3.endpoint}, bucket ${cfg.s3.bucket}${cfg.s3.pathStyle ? ', path-style' : ''})` : `Directory (${cfg.dir})`
 }

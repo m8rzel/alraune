@@ -1,9 +1,9 @@
-/* Umleitung der älteren festen Farbklassen (bg-[#…] usw.) auf die Farbrollen – hell und dunkel.
- * Die alten Werte waren warme Grautöne; über die Tokens werden sie neutral und folgen dem Modus.
- * In @layer utilities, damit Hover-/Fokus-Klassen (höhere Spezifität) weiter greifen.
- * Neue Komponenten nutzen die Tokens direkt; diese Liste schrumpft, wenn alte Ansichten umgestellt werden. */
+/* Redirect the older fixed color classes (bg-[#…] etc.) to the color roles – light and dark.
+ * The old values were warm grays; via the tokens they become neutral and follow the mode.
+ * In @layer utilities so that hover/focus classes (higher specificity) still apply.
+ * New components use the tokens directly; this list shrinks as old views are migrated. */
 @layer utilities {
-  /* Flächen */
+  /* Surfaces */
   .bg-\[\#F3F1EC\], .hover\:bg-\[\#F3F1EC\]:hover, .bg-\[\#F7F6F3\], .hover\:bg-\[\#F7F6F3\]:hover,
   .hover\:bg-\[\#F0EEEA\]:hover, .hover\:bg-\[\#EFEDE8\]:hover, .hover\:bg-\[\#FAF9F6\]:hover,
   .hover\:bg-\[\#F9F8F5\]:hover { background-color: var(--c-hover); }
@@ -14,7 +14,7 @@
   .bg-\[\#8A8985\] { background-color: var(--c-faint); }
   .bg-\[\#5A5954\] { background-color: var(--c-muted); }
 
-  /* Linien */
+  /* Lines */
   .border-\[\#F0EEEA\] { border-color: var(--c-line-soft); }
   .border-\[\#E3E1DB\], .hover\:border-\[\#E3E1DB\]:hover, .border-\[\#E9E7E1\], .border-\[\#EDEBE6\],
   .border-\[\#E8E6E1\] { border-color: var(--c-line2); }
@@ -29,7 +29,7 @@
   .text-\[\#4A4945\] { color: var(--c-text2); }
   .text-\[\#3559B8\] { color: var(--c-link); }
 
-  /* Akzent und Status */
+  /* Accent and status */
   .bg-\[\#2F6FEB\], .bg-\[\#2E7D57\] { background-color: var(--c-run); }
   .bg-\[\#D97706\] { background-color: var(--c-wait); }
   .border-\[\#D97706\] { border-color: var(--c-wait); }
@@ -49,7 +49,7 @@
   .border-\[\#F1D2CD\] { border-color: var(--c-danger-line); }
 }
 
-/* Nur dunkel: helle Grundfarben, die im Hellen richtig sind */
+/* Dark only: light base colors that are correct in light mode */
 .dark .bg-white { background-color: var(--c-raised); }
 .dark .hover\:bg-white:hover { background-color: var(--c-raised); }
 .dark .bg-ink.text-white, .dark .bg-ink .text-white { color: var(--c-bg); }

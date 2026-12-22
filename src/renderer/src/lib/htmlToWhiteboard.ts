@@ -1,6 +1,6 @@
-// „In Whiteboard umwandeln“: aus einer HTML-Seite, die ein Whiteboard nachbaut (Karten, Spalten, Legende, eigene
-// Zoomleiste), werden native Elemente – Bereiche aus Spalten/Abschnitten, Notizen aus Karten. Bedienteile der Seite
-// (Werkzeugleiste, Suche, Zoom, Legende, Hilfe) fallen weg; die App stellt das selbst. Läuft in der Oberfläche (DOMParser).
+// "Convert to whiteboard": an HTML page that imitates a whiteboard (cards, columns, legend, its own
+// zoom bar) is turned into native elements – areas from columns/sections, notes from cards. The page's controls
+// (toolbar, search, zoom, legend, help) are dropped; the app provides those itself. Runs in the UI (DOMParser).
 import { DRAFT_BOARD_ID, type DesignView, type NoteColor } from '@shared/api/hub'
 import { applyWhiteboardOps, type WhiteboardItemInput } from '@shared/whiteboard-ops'
 import { invoke } from './api'
@@ -18,7 +18,7 @@ const COLORS: [RegExp, NoteColor][] = [
   [/pink|rosa|rose|red|rot/i, 'pink'],
   [/gray|grey|grau/i, 'gray']
 ]
-// Nur Schutz gegen absurde Seiten (keine künstliche Grenze): große Whiteboards zeichnet die Leinwand ohnehin nur im Ausschnitt
+// Only a guard against absurd pages (no artificial limit): the canvas only draws the visible part of large whiteboards anyway
 const MAX_CARDS = 5000
 
 const clean = (s: string | null | undefined, max = 300) => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -31,7 +31,7 @@ function colorOf(el: Element): NoteColor | undefined {
   return undefined
 }
 
-/** Text einer Karte: Titel (h3/strong) und Rest als zwei Zeilen */
+/** Text of a card: title (h3/strong) and the rest as two lines */
 function cardText(el: Element): string {
   const head = el.querySelector('h1,h2,h3,h4,h5,strong,b,.title,[class*="title"]')
   const title = clean(head?.textContent, 120)
@@ -52,14 +52,14 @@ export interface WhiteboardExtract {
   notes: number
 }
 
-/** Liest Bereiche, Notizen und – wenn die Seite sie als data-from/data-to angibt – Verbinder aus einer HTML-Seite. */
+/** Reads areas, notes and – if the page provides them as data-from/data-to – connectors from an HTML page. */
 export function extractWhiteboard(html: string): WhiteboardExtract {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   for (const el of [...doc.querySelectorAll('script,style,noscript,template,button,input,select,textarea,nav,[role="toolbar"],[aria-hidden="true"]')]) el.remove()
   for (const el of [...doc.querySelectorAll('[class],[id]')]) if (CONTROL.test(marks(el)) && !CARD.test(marks(el))) el.remove()
   const title = clean(doc.querySelector('h1')?.textContent ?? doc.title, 120) || null
 
-  // Karten: innerste Elemente mit Karten-Klasse; sonst Listenpunkte
+  // Cards: innermost elements with a card class; otherwise list items
   let cards = [...doc.body.querySelectorAll('*')].filter((el) => CARD.test(marks(el)) && clean(el.textContent))
   cards = cards.filter((el) => !cards.some((o) => o !== el && el.contains(o)))
   if (!cards.length) cards = [...doc.body.querySelectorAll('li')].filter((el) => clean(el.textContent))
@@ -83,7 +83,7 @@ export function extractWhiteboard(html: string): WhiteboardExtract {
       }
       el = el.parentElement
     }
-    // Sonst die letzte Überschrift davor
+    // Otherwise the last heading before it
     const all = [...doc.body.querySelectorAll('h2,h3')]
     const before = all.filter((h) => h.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).pop()
     if (!before || !clean(before.textContent)) return undefined
@@ -102,26 +102,26 @@ export function extractWhiteboard(html: string): WhiteboardExtract {
     for (const key of [c.id, c.getAttribute('data-id')]) if (key) sourceIds.set(key, id)
     items.push({ id, kind: 'note', text, color: colorOf(c), frame: frameFor(c) })
   }
-  // Verbinder, wenn die Seite sie als Daten führt
+  // Connectors, if the page carries them as data
   let v = 0
   for (const el of [...doc.querySelectorAll('[data-from][data-to]')]) {
     const from = sourceIds.get(el.getAttribute('data-from') ?? '')
     const to = sourceIds.get(el.getAttribute('data-to') ?? '')
     if (from && to && from !== to) items.push({ id: `v${++v}`, kind: 'connector', from, to, text: clean(el.getAttribute('data-label') ?? el.textContent, 60) })
   }
-  // Bereiche zuerst (Kinder verweisen darauf)
+  // Areas first (children refer to them)
   items.sort((a, b) => (a.kind === 'frame' ? 0 : a.kind === 'connector' ? 2 : 1) - (b.kind === 'frame' ? 0 : b.kind === 'connector' ? 2 : 1))
   return { title, items, frames: frameIds.size, notes: n }
 }
 
 /**
- * Wandelt ein Design (bzw. einen alten HTML-Entwurf) in ein Whiteboard um – als neue Version; die Seiten bleiben in den
- * früheren Versionen erhalten. Findet sich nichts Sinnvolles, bleibt alles, wie es ist (Rückgabe null mit Grund).
+ * Converts a design (or an old HTML draft) into a whiteboard – as a new version; the pages remain in the
+ * earlier versions. If nothing useful is found, everything stays as it is (returns null with a reason).
  */
 export async function convertToWhiteboard(view: DesignView): Promise<{ view: DesignView | null; reason?: string; failed?: boolean; current?: DesignView }> {
   let converted = false
   try {
-    // Erst lesen, dann ändern: findet sich nichts, bleibt das Artefakt unberührt (auch ein alter Entwurf bleibt Entwurf)
+    // Read first, then change: if nothing is found, the artifact stays untouched (an old draft also stays a draft)
     const boards = view.draft ? [{ id: DRAFT_BOARD_ID }] : view.manifest.boards
     const items: WhiteboardItemInput[] = []
     for (const [i, b] of boards.entries()) {
@@ -129,7 +129,7 @@ export async function convertToWhiteboard(view: DesignView): Promise<{ view: Des
       items.push(...prefixed(boards.length > 1 ? i + 1 : 0, extractWhiteboard(html).items))
     }
     if (!items.some((x) => x.kind === 'note')) return { view: null, reason: t('No cards or notes found on the page – it stays a page.') }
-    // Vorhandene Elemente bleiben; im Whiteboard gibt es keine Leinwand-Gruppen, sonst wären sie unsichtbar
+    // Existing elements stay; the whiteboard has no canvas groups, otherwise they would be invisible
     const kept = (view.manifest.notes ?? []).filter((n) => n.kind !== 'connector').map((n) => ({ ...n, group: null }))
     const notes = applyWhiteboardOps(kept, { add: items }).notes
     let ids = boards.map((b) => b.id)
@@ -141,13 +141,13 @@ export async function convertToWhiteboard(view: DesignView): Promise<{ view: Des
     const next = await invoke('hub.design.change', view.artifactId, { notes, mode: 'whiteboard', remove: ids }, t('Converted to whiteboard'))
     return { view: next }
   } catch (e) {
-    // Halb fertig (Entwurf schon zum Design gemacht): den neuen Stand zeigen statt des alten Entwurfs
+    // Half done (draft already turned into a design): show the new state instead of the old draft
     const now = converted ? await invoke('hub.design.get', view.artifactId).catch(() => null) : null
     return { view: null, failed: true, current: now ?? undefined, reason: t('Conversion failed: {error}', { error: (e as Error).message }) }
   }
 }
 
-/** IDs je Board eindeutig machen (mehrere Boards in einem Whiteboard) */
+/** Make IDs unique per board (several boards in one whiteboard) */
 function prefixed(i: number, items: WhiteboardItemInput[]): WhiteboardItemInput[] {
   if (!i) return items
   const p = (id?: string) => (id ? `s${i}-${id}` : id)

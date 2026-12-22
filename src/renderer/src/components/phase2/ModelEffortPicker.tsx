@@ -1,5 +1,5 @@
-// Modell und Aufwand im Thread umschalten. Gilt für die nächste Nachricht und wird am Thread gespeichert.
-// Bei vorgemerktem Harness-Wechsel wird für die Ziel-Harness vorgemerkt.
+// Switch model and effort in the thread. Applies to the next message and is stored on the thread.
+// With a pending harness switch, the choice is noted for the target harness.
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { EFFORT_LABELS, HARNESS_EFFORTS } from '@shared/api/phase2'
@@ -18,10 +18,10 @@ export function ModelEffortPicker({
   onSaved
 }: {
   thread: Thread
-  /** Harness der nächsten Nachricht (bei vorgemerktem Wechsel die neue). */
+  /** Harness of the next message (with a pending switch, the new one). */
   harness: HarnessId
   info: HarnessInfo | undefined
-  /** Vorgemerkte Wahl für einen Wechsel (noch nicht am Thread). */
+  /** Pending choice for a switch (not on the thread yet). */
   pending: { model: string | null; effort: string | null } | null
   onPending: (v: { model: string | null; effort: string | null }) => void
   onSaved: () => void

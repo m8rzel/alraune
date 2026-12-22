@@ -1,7 +1,7 @@
-// Projekt-Rechte auf die Optionen der einzelnen CLIs abbilden – rein funktional (testbar).
-// Claude Code und OpenCode fragen je Aufruf beim Leitstand nach (volle Durchsetzung: Shell und Schreibzugriffe
-// gehen alle über die Rechte-Abfrage, die CLIs bekommen keine Pauschalfreigabe für Befehle).
-// Codex und Gemini CLI können im Hintergrundbetrieb nicht nachfragen → nur Sandbox/Listen, ehrlich benannt.
+// Map project permissions to the options of the individual CLIs – purely functional (testable).
+// Claude Code and OpenCode ask Leitstand per call (full enforcement: shell and write access
+// all go through the permission prompt, the CLIs get no blanket approval for commands).
+// Codex and Gemini CLI can't ask in background mode → only sandbox/lists, honestly labeled.
 import type { HarnessEnforcement, ProjectPermissions } from '@shared/api/phase2'
 import type { HarnessId } from '@shared/types'
 import { serverPolicy, splitMcpToolName, type ServerPolicy } from '@shared/connector-policy'
@@ -10,26 +10,26 @@ import { isBlanketProgram, isNetworkCommand, isSimpleCommand, lexWords, normCmd,
 import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
 
-/** Stufe „Frei“ ohne jede Sperre (keine abgelehnten Muster/Werkzeuge, Netzwerk nicht „ablehnen“)? Dann darf die CLI alles selbst. */
+/** Level "Frei" without any block (no rejected patterns/tools, network not "reject")? Then the CLI may do everything itself. */
 export function isUnrestrictedFree(perms: ProjectPermissions): boolean {
   return levelOf(perms) === 'free' && perms.deny.length === 0 && (perms.denyTools ?? []).length === 0 && perms.network !== 'deny'
 }
 
-/** Netzwerk für CLIs ohne Rückfrage: in „Nachfragen“ nur bei „erlauben“, in den freien Stufen außer bei „ablehnen“. */
+/** Network for CLIs without prompting: in "Nachfragen" only with "allow", in the free levels except with "reject". */
 const networkOn = (perms: ProjectPermissions) => (levelOf(perms) === 'ask' ? perms.network === 'allow' : perms.network !== 'deny')
 
 /**
- * Nur lesende Befehle ohne Optionen, die Programme starten oder Dateien schreiben – für CLIs, die nicht nachfragen
- * können (Gemini, Grok) in der Stufe „Frei im Arbeitsordner“. Bewusst ohne cat/head/tail/grep: die CLIs vergleichen nur
- * den Anfang und könnten damit Schlüssel (~/.ssh …) lesen.
+ * Only read-only commands without options that start programs or write files – for CLIs that can't ask
+ * (Gemini, Grok) in the level "Frei im Arbeitsordner". Deliberately without cat/head/tail/grep: the CLIs only compare
+ * the beginning and could read keys (~/.ssh …) with them.
  */
-// echo fehlt bewusst: ein Präfix-Vergleich ließe „echo … >> ~/.zshrc“ durch
+// echo is deliberately missing: a prefix comparison would let "echo … >> ~/.zshrc" through
 export const CLI_READONLY_PREFIXES = ['ls', 'pwd', 'which', 'file', 'stat', 'wc', 'git status', 'git rev-parse', 'git ls-files']
 
-/** Schlüssel und Anmeldedaten als Pfad-Muster (Grok --deny Read(…)). */
+/** Keys and credentials as path patterns (Grok --deny Read(…)). */
 const CREDENTIAL_GLOBS = ['~/.ssh/**', '~/.aws/**', '~/.gnupg/**', '~/.netrc', '~/.git-credentials', '~/.pypirc', '~/.npmrc', '~/.docker/config.json', '~/.kube/**', '~/.config/gh/**', '~/.config/gcloud/**', '~/Library/Keychains/**']
 
-/** Heikle Befehle als Präfix-Sperren für CLIs ohne Rückfrage (Grok); Wrapper (bash -c …) fängt das nicht ab – ehrlich benannt. */
+/** Sensitive commands as prefix blocks for CLIs without prompting (Grok); wrappers (bash -c …) don't catch this – honestly labeled. */
 const SENSITIVE_PREFIXES: Record<string, string[]> = {
   sudo: ['sudo', 'doas', 'su', 'pkexec'],
   publish: ['git push', 'npm publish', 'pnpm publish', 'yarn publish', 'cargo publish', 'docker push', 'gh release', 'gh pr merge'],
@@ -40,7 +40,7 @@ const SENSITIVE_PREFIXES: Record<string, string[]> = {
 
 const SAFE = /^[^,()]+$/
 
-/** Ein Muster „ohne Rückfrage“ darf nicht als CLI-Freigabe raus, wenn es ein „immer fragen“/„abgelehnt“-Muster mit abdeckt. */
+/** A "without asking" pattern must not go out as a CLI approval if it also covers an "always ask"/"rejected" pattern. */
 export function coversStricter(pattern: string, perms: ProjectPermissions): boolean {
   const p = normCmd(pattern).replace(/\s*\*$/, '')
   return [...perms.alwaysAsk, ...perms.deny].some((x) => {
@@ -49,7 +49,7 @@ export function coversStricter(pattern: string, perms: ProjectPermissions): bool
   })
 }
 
-/** Muster ohne Platzhalter oder mit „*“ nur am Ende → Präfix; sonst null (bleibt der Rückfrage überlassen). */
+/** Pattern without wildcards or with "*" only at the end → prefix; otherwise null (left to the prompt). */
 function prefixOf(pattern: string): string | null {
   const p = normCmd(pattern)
   if (!SAFE.test(p)) return null
@@ -58,18 +58,18 @@ function prefixOf(pattern: string): string | null {
   return m && !m[1].includes('*') && m[1] ? m[1] : null
 }
 
-// Programme, deren Optionen Befehle starten oder Dateien schreiben (git diff --output, find -exec, rg --pre …).
-// Die CLIs vergleichen nur den Anfang des Befehls → solche Muster nie als CLI-Freigabe, sondern über die Rückfrage.
+// Programs whose options start commands or write files (git diff --output, find -exec, rg --pre …).
+// The CLIs only compare the beginning of the command → never such patterns as CLI approval, but via the prompt.
 const OPTION_RISKY_PROGRAMS = new Set(['find', 'rg', 'fd', 'tar', 'gtar', 'npm', 'pnpm', 'yarn', 'bun', 'deno', 'docker', 'podman', 'kubectl', 'oc', 'sed', 'gsed', 'awk', 'xargs', 'make', 'gmake'])
-// git-Unterbefehle ohne Optionen, die Programme starten, Dateien schreiben oder Zweige löschen
+// git subcommands without options that start programs, write files or delete branches
 const GIT_CLI_SAFE = new Set(['status', 'rev-parse', 'ls-files', 'describe', 'merge-base', 'blame', 'cat-file'])
 
-/** Darf ein Präfix als Pauschalfreigabe an eine CLI gehen (keine gefährlichen Optionen möglich)? */
+/** May a prefix go to a CLI as a blanket approval (no dangerous options possible)? */
 export function isCliSafePrefix(pre: string): boolean {
   const words = lexWords(pre)
   if (!words.length || words.some((w) => w.dyn)) return false
   const first = words[0].text
-  // Pfade (/usr/bin/x, ./x) und \x vergleicht die CLI wörtlich → nicht freigeben
+  // The CLI compares paths (/usr/bin/x, ./x) and \x literally → don't approve
   if (first.includes('/') || first.startsWith('\\')) return false
   const name = resolveProgram(first).name.toLowerCase()
   if (isBlanketProgram(name) || OPTION_RISKY_PROGRAMS.has(name)) return false
@@ -77,7 +77,7 @@ export function isCliSafePrefix(pre: string): boolean {
   return true
 }
 
-/** Shell-Muster, die eine CLI ohne Rückfrage freigeben darf. */
+/** Shell patterns a CLI may approve without asking. */
 export function cliAutoAllowPrefixes(perms: ProjectPermissions): string[] {
   const out: string[] = []
   for (const pat of perms.autoAllow) {
@@ -93,22 +93,22 @@ export interface ClaudePermissionArgs {
   allowedTools: string[]
   disallowedTools: string[]
   addDirs: string[]
-  /** Rechte-Modus für Claude Code (fehlt = „default“ mit Rückfrage über den Leitstand). */
+  /** Permission mode for Claude Code (missing = "default" with prompting via Leitstand). */
   permissionMode?: 'bypassPermissions' | 'default'
   /**
-   * Read/Glob/Grep nicht vorab erlauben: Lesen außerhalb des Arbeitsordners geht dann über permission_request, damit der
-   * Leitstand Schlüssel und Anmeldedaten (~/.ssh …) fragen kann („Frei im Arbeitsordner“). Im Arbeitsordner liest
-   * Claude Code ohnehin ohne Rückfrage.
+   * Don't allow Read/Glob/Grep up front: reading outside the work folder then goes via permission_request so that
+   * Leitstand can ask about keys and credentials (~/.ssh …) ("Frei im Arbeitsordner"). Inside the work folder
+   * Claude Code reads without asking anyway.
    */
   readsViaLeitstand?: boolean
 }
 
 /**
- * Claude Code: --allowedTools Bash(muster:*) (nur sichere Präfixe; mit Leitstand-MCP lässt buildClaudeArgs sie weg,
- * dann geht jeder Befehl über permission_request), --disallowedTools für Abgelehntes, --add-dir für erlaubte Ordner.
+ * Claude Code: --allowedTools Bash(pattern:*) (only safe prefixes; with the Leitstand MCP buildClaudeArgs omits them,
+ * then every command goes via permission_request), --disallowedTools for rejected ones, --add-dir for allowed folders.
  */
 export function claudePermissionArgs(perms: ProjectPermissions, bypassAllowed = true): ClaudePermissionArgs {
-  // Exakt (ohne „:*“): Claude lässt dann keine Zusatzargumente zu. Mit Leitstand-MCP lässt buildClaudeArgs Bash(…) ganz weg.
+  // Exact (without ":*"): Claude then allows no extra arguments. With the Leitstand MCP buildClaudeArgs omits Bash(…) entirely.
   const allowedTools = cliAutoAllowPrefixes(perms).map((p) => `Bash(${p})`)
   for (const t of perms.allowTools) {
     if (!SAFE.test(t)) continue
@@ -121,8 +121,8 @@ export function claudePermissionArgs(perms: ProjectPermissions, bypassAllowed = 
     .filter((p): p is string => !!p)
     .map((p) => `Bash(${p}:*)`)
   if (perms.network === 'deny') disallowedTools.push('WebFetch', 'WebSearch')
-  // Connector-Rechte: „ablehnen“ als --disallowedTools. Einen ganzen Connector nur sperren, wenn keines seiner Werkzeuge
-  // einzeln erlaubt ist (Claude: Sperre geht vor Freigabe) – sonst lehnt die Rückfrage (permission_request) den Rest ab.
+  // Connector permissions: "reject" as --disallowedTools. Only block a whole connector if none of its tools
+  // is individually allowed (Claude: block takes precedence over approval) – otherwise the prompt (permission_request) rejects the rest.
   for (const t of perms.denyTools ?? []) {
     if (!SAFE.test(t)) continue
     const m = splitMcpToolName(t)
@@ -141,21 +141,21 @@ export function claudePermissionArgs(perms: ProjectPermissions, bypassAllowed = 
 
 const tomlStr = (s: string) => JSON.stringify(s)
 
-// ---------- Connector-Werkzeuge (MCP-Server des Nutzers) je CLI ----------
+// ---------- Connector tools (the user's MCP servers) per CLI ----------
 
-/** Werkzeugnamen, die eine Regel haben. */
+/** Tool names that have a rule. */
 const toolsWith = (sp: ServerPolicy, p: string) => Object.entries(sp.tools).filter(([, v]) => v === p).map(([k]) => k)
 
-/** Connector-Regel für die Abbildung; ohne Projekt-Rechte (Tests ohne Kontext): „fragen“. */
+/** Connector rule for the mapping; without project permissions (tests without context): "ask". */
 export function connectorServerPolicy(perms: ProjectPermissions | null | undefined, server: string): ServerPolicy {
   return serverPolicy(perms ?? null, server)
 }
 
 /**
- * Codex (approval_policy=never, kann nicht nachfragen): geprüft mit codex 0.178.0.
- * Standard „auto“ lässt nur Werkzeuge mit readOnlyHint durch und blockiert den Rest („requires approval, but approval
- * policy is never“); „approve“ lässt alle durch. Abbildung: erlauben → approve, fragen → auto (lesend ja, schreibend
- * blockiert), ablehnen → Connector nicht einbinden bzw. disabled_tools. null = Connector weglassen.
+ * Codex (approval_policy=never, can't ask): checked with codex 0.178.0.
+ * Default "auto" only lets tools with readOnlyHint through and blocks the rest ("requires approval, but approval
+ * policy is never"); "approve" lets all through. Mapping: allow → approve, ask → auto (reading yes, writing
+ * blocked), reject → don't include the connector or disabled_tools. null = omit the connector.
  */
 export function codexConnectorConfig(sp: ServerPolicy): { enabledTools?: string[]; disabledTools: string[]; defaultApproval: 'approve' | 'auto'; toolApprove: string[] } | null {
   const allowed = toolsWith(sp, 'allow')
@@ -165,8 +165,8 @@ export function codexConnectorConfig(sp: ServerPolicy): { enabledTools?: string[
 }
 
 /**
- * Gemini CLI (kann im Hintergrundbetrieb nicht nachfragen): erlauben → trust, ablehnen → Server weglassen bzw.
- * excludeTools; werkzeuggenaues „erlauben“ unter gesperrtem Connector → includeTools + trust. null = weglassen.
+ * Gemini CLI (can't ask in background mode): allow → trust, reject → omit server or
+ * excludeTools; tool-specific "allow" under a blocked connector → includeTools + trust. null = omit.
  */
 export function geminiConnectorConfig(sp: ServerPolicy): { trust?: boolean; includeTools?: string[]; excludeTools?: string[] } | null {
   const allowed = toolsWith(sp, 'allow')
@@ -175,12 +175,12 @@ export function geminiConnectorConfig(sp: ServerPolicy): { trust?: boolean; incl
   return { ...(sp.server === 'allow' ? { trust: true } : {}), ...(denied.length ? { excludeTools: denied } : {}) }
 }
 
-/** OpenCode benennt MCP-Werkzeuge <server>_<werkzeug>, Sonderzeichen → „_“ (geprüft im Binary 1.19.6). */
+/** OpenCode names MCP tools <server>_<tool>, special characters → "_" (checked in binary 1.19.6). */
 export const opencodeToolName = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, '_')
 
 /**
- * OpenCode-permission-Einträge je Connector: „<server>_*“ und „<server>_<werkzeug>“ → ask/allow/deny (spätere Einträge
- * gehen vor). Ohne Eintrag führt OpenCode MCP-Werkzeuge ohne Rückfrage aus – deshalb steht „fragen“ ausdrücklich drin.
+ * OpenCode permission entries per connector: "<server>_*" and "<server>_<tool>" → ask/allow/deny (later entries
+ * take precedence). Without an entry OpenCode runs MCP tools without asking – that's why "ask" is stated explicitly.
  */
 export function opencodeConnectorPermissions(perms: ProjectPermissions | null | undefined, servers: string[]): Record<string, string> {
   const out: Record<string, string> = {}
@@ -193,7 +193,7 @@ export function opencodeConnectorPermissions(perms: ProjectPermissions | null | 
   return out
 }
 
-/** OpenCode-Werkzeugname (<server>_<werkzeug>) → mcp__<server>__<werkzeug> für die Rechteprüfung; längster Connector-Name gewinnt. */
+/** OpenCode tool name (<server>_<tool>) → mcp__<server>__<tool> for the permission check; the longest connector name wins. */
 export function opencodeToolToMcp(name: string, servers: string[]): string | null {
   const hit = servers
     .map((s) => opencodeToolName(s))
@@ -204,22 +204,22 @@ export function opencodeToolToMcp(name: string, servers: string[]): string | nul
   return `mcp__${server}__${name.slice(hit.length + 1)}`
 }
 
-/** Codex (approval_policy=never): Sandbox-Schreibordner und Netzwerk an/aus. Befehlsmuster kann Codex hier nicht prüfen. */
+/** Codex (approval_policy=never): sandbox write folders and network on/off. Codex can't check command patterns here. */
 export function codexPermissionArgs(perms: ProjectPermissions): string[] {
   const args: string[] = []
   if (perms.allowedDirs.length) args.push('-c', `sandbox_workspace_write.writable_roots=[${perms.allowedDirs.map(tomlStr).join(',')}]`)
-  // Codex kann nicht nachfragen: im Arbeitsordner-Modus Netz nur bei ausdrücklichem „erlauben“ (sonst liefen git push,
-  // ssh und das Hochladen von Dateien ohne Karte); in „Frei“ alles außer „ablehnen“
+  // Codex can't ask: in work folder mode network only with explicit "allow" (otherwise git push,
+  // ssh and file uploads would run without a card); in "Frei" everything except "reject"
   const codexNet = levelOf(perms) === 'free' ? perms.network !== 'deny' : perms.network === 'allow'
   args.push('-c', `sandbox_workspace_write.network_access=${codexNet}`)
   return args
 }
 
-/** Gemini CLI: --include-directories und --allowed-tools (Web); lesende Shell-Befehle über die Richtlinie (geminiReadonlyPolicy). */
+/** Gemini CLI: --include-directories and --allowed-tools (web); read-only shell commands via the policy (geminiReadonlyPolicy). */
 export function geminiPermissionArgs(perms: ProjectPermissions): string[] {
   const args: string[] = []
   if (perms.allowedDirs.length) args.push('--include-directories', perms.allowedDirs.join(','))
-  // Keine Präfix-Freigaben (run_shell_command(…)): Gemini ließe beliebige Zusatzargumente zu (git branch --del …).
+  // No prefix approvals (run_shell_command(…)): Gemini would allow arbitrary extra arguments (git branch --del …).
   const tools: string[] = []
   if (networkOn(perms)) tools.push('web_fetch', 'google_web_search')
   if (tools.length) args.push('--allowed-tools', ...tools)
@@ -227,38 +227,38 @@ export function geminiPermissionArgs(perms: ProjectPermissions): string[] {
 }
 
 /**
- * Lesende Befehle für Gemini in „Frei im Arbeitsordner“ (Gemini prüft jeden Teil einer Pipe/Kette einzeln).
- * Namen und Metadaten dürfen überall nachgesehen werden (ls /Applications, ls ~/Downloads); Inhalte nur im Arbeitsordner.
+ * Read-only commands for Gemini in "Frei im Arbeitsordner" (Gemini checks each part of a pipe/chain individually).
+ * Names and metadata may be looked up anywhere (ls /Applications, ls ~/Downloads); contents only in the work folder.
  */
-// wc/du lesen über --files0-from=<datei> Inhalte in Fehlermeldungen, date -f ebenso → als Inhalt behandelt bzw. weggelassen
+// wc/du read contents into error messages via --files0-from=<file>, date -f likewise → treated as content or omitted
 export const GEMINI_METADATA_COMMANDS = ['ls', 'pwd', 'which', 'stat', 'basename', 'dirname', 'echo', 'printf', 'uname', 'whoami']
 export const GEMINI_CONTENT_COMMANDS = ['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'cut', 'tr', 'wc', 'du', 'git status', 'git rev-parse', 'git ls-files']
 
-// Genau ein Leerzeichen zwischen git und Unterbefehl: „git +status“ gälte für Geminis ReDoS-Prüfung als verschachtelt
+// Exactly one space between git and subcommand: "git +status" would count as nested for Gemini's ReDoS check
 const geminiAlt = (l: string[]) => l.join('|')
 
 /**
- * Freigabe (RE2) für einen einzelnen lesenden Befehl. Gemini prüft gegen `\0"command":"<JSON-kodiert>"\0`, jeden Teil
- * einer Pipe/Kette einzeln, und stuft Umleitungen und $( ) selbst auf „nachfragen“ (= ablehnen) herunter.
- * Gemini verwirft Muster mit verschachtelten Quantoren (ReDoS-Schutz) – deshalb nur Zeichenklassen-Wiederholungen.
+ * Approval (RE2) for a single read-only command. Gemini checks against `\0"command":"<JSON-encoded>"\0`, each part
+ * of a pipe/chain individually, and downgrades redirects and $( ) to "ask" (= reject) itself.
+ * Gemini discards patterns with nested quantifiers (ReDoS protection) – hence only character class repetitions.
  */
 export function geminiReadonlyAllowRegex(): string {
-  // Klammern in der Klasse als „{}()“: ein „)“ vor einem Quantor-Zeichen ({) hielte Geminis ReDoS-Prüfung für verschachtelt
+  // Brackets in the class as "{}()": a ")" before a quantifier character ({) would make Gemini's ReDoS check consider it nested
   return `(${geminiAlt([...GEMINI_METADATA_COMMANDS, ...GEMINI_CONTENT_COMMANDS])})( [^\\x00$\x60<>|;&{}()]*|)"\\x00`
 }
 
 /**
- * Sperre (höhere Priorität) für Inhalte lesende Befehle mit Pfaden außerhalb des Arbeitsordners: / oder ~ am Anfang
- * eines Arguments (auch in Anführungszeichen oder nach --opt=), .., Globs direkt nach einem Punkt (.* träfe ..) und
- * Shell-Escapes (\x im Befehl; JSON kodiert einen Backslash als \\, ein Anführungszeichen als \").
+ * Block (higher priority) for content-reading commands with paths outside the work folder: / or ~ at the start
+ * of an argument (also in quotes or after --opt=), .., globs directly after a dot (.* would match ..) and
+ * shell escapes (\x in the command; JSON encodes a backslash as \\, a quote as \").
  */
 export function geminiReadonlyDenyRegex(): string {
-  // auch Option und Pfad zusammengeschrieben (grep -f/…, du -X~/…)
+  // also option and path written together (grep -f/…, du -X~/…)
   const outside = `[ =]['"\\\\]*[~/]| -[A-Za-z]+['"\\\\]*[~/]`
   return `(${geminiAlt(GEMINI_CONTENT_COMMANDS)})[^\\x00]*(${outside}|\\.\\.|[ =/'"\\\\]\\.[*?[]|\\\\[^"])`
 }
 
-/** Richtliniendatei (TOML) für Gemini: lesende Befehle frei – nur in „Frei im Arbeitsordner“, sonst null. */
+/** Policy file (TOML) for Gemini: read-only commands free – only in "Frei im Arbeitsordner", otherwise null. */
 export function geminiReadonlyPolicy(perms: ProjectPermissions | null): string | null {
   if (!perms || levelOf(perms) !== 'workspace') return null
   const rule = (regex: string, decision: string, priority: number, msg?: string) =>
@@ -270,8 +270,8 @@ export function geminiReadonlyPolicy(perms: ProjectPermissions | null): string |
   ].join('\n')
 }
 
-// Ausführungsrelevante Pfade (siehe protectedPathReason in rules.ts), für Grok als Deny-Regeln. Unverwurzelte Muster
-// („**/…“) greifen laut Doku in jeder Tiefe; Read/Edit-Sperren gelten auch für Pfade in Shell-Befehlen.
+// Execution-relevant paths (see protectedPathReason in rules.ts), as deny rules for Grok. Unrooted patterns
+// ("**/…") apply at any depth according to the docs; Read/Edit blocks also apply to paths in shell commands.
 const GROK_PROTECTED_GLOBS = [
   '**/.git/**',
   '**/.husky/**',
@@ -298,16 +298,16 @@ const GROK_PROTECTED_GLOBS = [
 ]
 
 /**
- * Grok Build (headless kann nicht nachfragen, der Strom ist nur lesend): --permission-mode dontAsk = nur Freigegebenes
- * und Grok-eigene Nur-lese-Werkzeuge laufen, alles andere wird abgelehnt. Schreiben im Arbeitsordner und in erlaubten
- * Ordnern per --allow Edit/Write, ausführungsrelevante Dateien per --deny. Shell: nur sichere Präfixe als
- * „Bash(<präfix> *)“ (Grok vergleicht Präfixe ohne Wortgrenze, deshalb immer mit Leerzeichen); „immer fragen“ und
- * „abgelehnt“ werden zu --deny. Nach Doku (user-guide 14/22), Flags gegen `grok --help` 1.0.100 abgeglichen; Wirkung im echten Lauf noch ungeprüft.
+ * Grok Build (headless can't ask, the stream is read-only): --permission-mode dontAsk = only approved items
+ * and Grok's own read-only tools run, everything else is rejected. Writing in the work folder and in allowed
+ * folders via --allow Edit/Write, execution-relevant files via --deny. Shell: only safe prefixes as
+ * "Bash(<prefix> *)" (Grok compares prefixes without word boundary, hence always with a space); "always ask" and
+ * "rejected" become --deny. According to the docs (user-guide 14/22), flags matched against `grok --help` 1.0.100; effect in a real run still unverified.
  */
 export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitstandMcp = false, readDirs: string[] = []): string[] {
   const level = perms ? levelOf(perms) : 'ask'
   if (perms && level === 'free') {
-    // „Frei“: Grok darf alles selbst; ausdrücklich Abgelehntes bleibt gesperrt
+    // "Frei": Grok may do everything itself; explicitly rejected items stay blocked
     const deny: string[] = []
     for (const p of perms.deny) {
       const pre = prefixOf(p)
@@ -323,12 +323,12 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
     return args
   }
   const allow: string[] = ['Edit(./**)', 'Write(./**)']
-  // Skills des Laufs liegen in Leitstands Bibliothek außerhalb des Projekts: nur lesen (Grok kann nicht nachfragen)
+  // The run's skills are in Leitstand's library outside the project: read only (Grok can't ask)
   for (const d of readDirs) {
     const dir = d.replace(/\/+$/, '')
     if (dir && !/[()]/.test(dir)) allow.push(`Read(${dir}/**)`)
   }
-  // Leitstand-Werkzeuge (Checkliste, Entscheidungen, Artefakte …) prüfen ihre Rechte selbst
+  // Leitstand tools (checklist, decisions, artifacts …) check their permissions themselves
   if (withLeitstandMcp) allow.push('MCPTool(leitstand__*)')
   const deny: string[] = []
   for (const g of GROK_PROTECTED_GLOBS) deny.push(`Edit(${g})`, `Write(${g})`)
@@ -344,7 +344,7 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
       if (pre) deny.push(`Bash(${pre}*)`)
     }
     if (level === 'workspace') {
-      // Grok kann nicht nachfragen: Heikles wird zur Sperre, lesende Befehle sind frei
+      // Grok can't ask: sensitive items become blocks, read-only commands are free
       for (const pre of CLI_READONLY_PREFIXES) allow.push(`Bash(${pre})`, `Bash(${pre} *)`)
       for (const [id, pres] of Object.entries(SENSITIVE_PREFIXES)) {
         if (perms.sensitive?.[id as keyof typeof perms.sensitive] === false) continue
@@ -352,9 +352,9 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
       }
       if (perms.sensitive?.credentials !== false) for (const g of CREDENTIAL_GLOBS) deny.push(`Read(${g})`)
     }
-    // Connectors bindet der Adapter nicht an; MCP-Server aus der Grok-Konfiguration des Nutzers mit gleichem Namen
-    // bekommen die Regeln trotzdem (Grok-Werkzeugnamen: server__werkzeug ohne mcp__). „Immer erlauben“ wird zu --allow,
-    // sonst lehnt dontAsk jedes Werkzeug der eigenen Server ab (Grok kann nicht nachfragen); Sperren gehen vor.
+    // The adapter doesn't attach connectors; MCP servers from the user's Grok configuration with the same name
+    // still get the rules (Grok tool names: server__tool without mcp__). "Always allow" becomes --allow,
+    // otherwise dontAsk rejects every tool of the user's own servers (Grok can't ask); blocks take precedence.
     for (const t of perms.allowTools ?? []) {
       const m = splitMcpToolName(t)
       if (m && SAFE.test(t)) allow.push(`MCPTool(${m.server}__${m.tool ?? '*'})`)
@@ -373,31 +373,31 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
 }
 
 /**
- * OpenCode: alles Fragwürdige auf „ask“ stellen; die Rückfrage kommt beim Leitstand an (permission.asked) und
- * wird dort gegen die Projekt-Rechte geprüft. Abgelehnte Muster zusätzlich direkt in OpenCode sperren.
+ * OpenCode: set everything questionable to "ask"; the prompt arrives at Leitstand (permission.asked) and
+ * is checked there against the project permissions. Rejected patterns are additionally blocked directly in OpenCode.
  */
 export function opencodePermissionConfig(perms: ProjectPermissions, connectorServers: string[] = []): Record<string, unknown> {
   const free = levelOf(perms) === 'free'
-  // „Frei“: OpenCode darf alles selbst (abgelehnte Muster bleiben gesperrt); sonst entscheidet der Leitstand je Aufruf
+  // "Frei": OpenCode may do everything itself (rejected patterns stay blocked); otherwise Leitstand decides per call
   const bash: Record<string, string> = { '*': free ? 'allow' : 'ask' }
   for (const p of perms.deny) {
     const pre = prefixOf(p)
     if (pre) bash[`${pre}*`] = 'deny'
   }
   const web = perms.network === 'deny' ? 'deny' : free ? 'allow' : 'ask'
-  // Schreibzugriffe ebenfalls über die Rückfrage: der Leitstand erlaubt im Arbeitsordner ohne Karte und fragt bei
-  // ausführungsrelevanten Dateien (.git/, Hooks, .envrc …) und bei package.json-Skripten.
+  // Write access also via the prompt: Leitstand allows in the work folder without a card and asks for
+  // execution-relevant files (.git/, hooks, .envrc …) and for package.json scripts.
   const ask = free ? 'allow' : 'ask'
   return { bash, edit: ask, read: 'allow', external_directory: ask, webfetch: web, websearch: web, ...opencodeConnectorPermissions(perms, connectorServers) }
 }
 
-/** „Ohne Rückfrage“-Muster, die Projektcode starten (npm test, make …): der Inhalt (package.json, Makefile, Tests) ist frei änderbar. */
+/** "Without asking" patterns that start project code (npm test, make …): the content (package.json, Makefile, tests) can be freely changed. */
 export function projectCodeRunners(perms: ProjectPermissions): string[] {
   const re = /^((npm|pnpm|yarn|bun)( (test|start|run|run-script|t)\b|$)|(make|just|task|rake|gradle|gradlew|mvn)\b|(cargo|go|swift|dotnet) (test|run|build)\b|(pytest|vitest|jest|mocha|tox)\b)/
   return perms.autoAllow.filter((p) => re.test(normCmd(p)))
 }
 
-/** Was je Harness durchgesetzt wird – für die Oberfläche (Abschnitt „Rechte“). */
+/** What is enforced per harness – for the UI (section "Rechte"). */
 export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): HarnessEnforcement {
   const e = enforcementBase(harness, perms)
   const level = levelOf(perms)
@@ -405,7 +405,7 @@ export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): H
     const notes = levelNotes(harness, perms)
     e.enforced.unshift(...notes.enforced)
     e.notEnforced.unshift(...notes.notEnforced)
-    // In den freien Stufen läuft Projektcode ohnehin ohne Rückfrage – der Hinweis zu „ohne Rückfrage“-Mustern entfällt
+    // In the free levels project code runs without asking anyway – the notice about "without asking" patterns is dropped
     return e
   }
   const runners = projectCodeRunners(perms)
@@ -423,7 +423,7 @@ export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): H
   return e
 }
 
-/** Was die Stufe „Frei“ bzw. „Frei im Arbeitsordner“ je Harness bedeutet (für die Rechte-Übersicht). */
+/** What the level "Frei" or "Frei im Arbeitsordner" means per harness (for the permissions overview). */
 function levelNotes(harness: HarnessId, perms: ProjectPermissions): { enforced: string[]; notEnforced: string[] } {
   const free = levelOf(perms) === 'free'
   const opaque = tr('The content of python -c, node -e, scripts and the like is only roughly searched for sensitive words – {product} does not check what a script itself does. Recursive reading above a parent folder (grep -r … ~, tar … ~) also covers ~/.ssh without a card', { product: PRODUCT_NAME })
@@ -489,14 +489,14 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           tr('Connector tools: “ask” via the permission card, “always allow” as --allowedTools, “deny” as --disallowedTools')
         ],
         notEnforced: [
-          // Echt geprüft: permissions.allow aus .claude/settings.local.json des Projektordners greift im Worktree-Thread
+          // Actually checked: permissions.allow from .claude/settings.local.json of the project folder applies in the worktree thread
           tr('Approvals (“permissions.allow”) from ~/.claude/settings.json and from the project\'s .claude/settings.json and .claude/settings.local.json still apply in Claude Code and bypass {product} without a card', { product: PRODUCT_NAME })
         ]
       }
     case 'opencode':
       return {
         harness,
-        // nicht „full“: ein erlaubter Shell-Befehl kann das Server-Passwort lesen (siehe notEnforced)
+        // not "full": an allowed shell command can read the server password (see notEnforced)
         level: 'partial',
         enforced: [
           tr('Asking for each shell command, write, network access and outside folder via {product} (permission.asked)', { product: PRODUCT_NAME }),
@@ -505,7 +505,7 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           tr('Connector tools via the permission configuration (<connector>_*: ask/allow/deny), asking in {product}', { product: PRODUCT_NAME })
         ],
         notEnforced: [
-          // Live geprüft (OpenCode 1.19.6): `ps -E -ww -p $PPID` aus einem Shell-Befehl zeigt die Start-Umgebung des Servers
+          // Checked live (OpenCode 1.19.6): `ps -E -ww -p $PPID` from a shell command shows the server's start environment
           tr('Server password of “opencode serve”: OpenCode only accepts it via an environment variable; {product} removes it from the environment of shell commands, but an allowed shell command can read it via “ps -E” and use it to control the OpenCode API (e.g. answer its own permission requests)', { product: PRODUCT_NAME }),
           tr('Connector secrets and the {product} token are stored during the run in 0600 files whose paths are in OPENCODE_CONFIG_CONTENT – an allowed shell command can read them', { product: PRODUCT_NAME })
         ]

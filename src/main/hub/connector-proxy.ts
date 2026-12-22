@@ -1,7 +1,7 @@
-// Connector-Proxy: Harnesses sprechen HTTP-Connectors über Leitstands eigenen MCP-Endpunkt an
-// (http://127.0.0.1:<port>/connector/<id>?project=…&thread=…, Bearer = Thread-Token). Leitstand setzt die gespeicherten
-// Kopfzeilen und das OAuth-Token ein, frischt es bei Bedarf auf und reicht Anfrage und Antwort (auch SSE) durch.
-// Damit landen keine Zugangsdaten in Harness-Konfigurationen, und gesperrte Werkzeuge werden hier abgewiesen.
+// Connector proxy: harnesses address HTTP connectors via Leitstand's own MCP endpoint
+// (http://127.0.0.1:<port>/connector/<id>?project=…&thread=…, Bearer = thread token). Leitstand inserts the stored
+// headers and the OAuth token, refreshes it when needed and passes request and response (including SSE) through.
+// This way no credentials end up in harness configurations, and blocked tools are rejected here.
 import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
@@ -16,7 +16,7 @@ import { connectorDisabledTools, connectorUpstream, coordinatorConnectorTools, t
 import { needsRefresh, refreshConnectorToken } from './connector-oauth'
 import { PRODUCT_NAME } from '@shared/brand'
 
-/** Kopfzeilen, die zwischen Harness und Server durchgereicht werden (alles andere bleibt hier). */
+/** Headers passed through between harness and server (everything else stays here). */
 const PASS_REQUEST = ['accept', 'content-type', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id']
 const PASS_RESPONSE = ['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control']
 const MAX_BODY = 8 * 1024 * 1024
@@ -44,7 +44,7 @@ function readRaw(req: IncomingMessage): Promise<Buffer> {
   })
 }
 
-/** Gesperrte Werkzeugaufrufe in der Anfrage (Rechte des Projekts: „ablehnen“ je Connector bzw. Werkzeug). */
+/** Blocked tool calls in the request (project permissions: "deny" per connector or tool). */
 export function blockedCalls(body: unknown, server: string, lists: { allowTools: string[]; denyTools?: string[] }): RpcMessage[] {
   const msgs = (Array.isArray(body) ? body : [body]) as RpcMessage[]
   return msgs.filter((m) => m && m.method === 'tools/call' && typeof m.params?.name === 'string' && connectorPolicy(lists, server, m.params.name as string).policy === 'deny')
@@ -59,7 +59,7 @@ function rpcBlocked(m: RpcMessage, server: string) {
   }
 }
 
-/** tools/list-Antwort nur mit erlaubten Werkzeugen (JSON oder SSE-Strom mit data:-Zeilen). */
+/** tools/list response with only allowed tools (JSON or SSE stream with data: lines). */
 export function filterToolList(body: string, contentType: string, keep: (name: string) => boolean): string {
   const strip = (json: string): string => {
     try {
@@ -75,10 +75,10 @@ export function filterToolList(body: string, contentType: string, keep: (name: s
   return strip(body)
 }
 
-/** Enthält der SSE-Text ein abgeschlossenes Ereignis mit einer JSON-RPC-Antwort (id + result/error)? */
+/** Does the SSE text contain a completed event with a JSON-RPC response (id + result/error)? */
 export function hasRpcAnswer(text: string): boolean {
   const events = text.split(/\r?\n\r?\n/)
-  events.pop() // letztes Stück ist noch nicht abgeschlossen
+  events.pop() // the last piece is not complete yet
   return events.some((ev) => {
     const data = ev
       .split(/\r?\n/)
@@ -99,7 +99,7 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 }
 
 export async function proxyConnectorRequest(req: IncomingMessage, res: ServerResponse, connectorId: string, projectId: string, threadId?: string | null, coordinator = false): Promise<void> {
-  // Koordinator: nur eingeschaltete Connectors, nur ihre lesenden Werkzeuge (unbekannte gelten als schreibend)
+  // Coordinator: only enabled connectors, only their read-only tools (unknown ones count as writing)
   const coordinatorTools = coordinator ? coordinatorConnectorTools(connectorId, projectId) : null
   if (coordinator && !coordinatorTools) return send(res, 404, { error: 'Connector not enabled for the coordinator' })
   let up = connectorUpstream(connectorId, projectId, threadId)
@@ -110,8 +110,8 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
   let body = method === 'POST' ? await readRaw(req) : undefined
   let listsTools = false
 
-  // Gesperrte Werkzeuge gar nicht erst weitergeben. MCP verlangt JSON: was sich nicht lesen lässt, geht nicht weiter
-  // (sonst ließe sich die Sperre z. B. mit einem BOM vor dem JSON umgehen, das die Gegenseite verzeiht).
+  // Do not pass blocked tools on at all. MCP requires JSON: whatever cannot be parsed does not go on
+  // (otherwise the block could be bypassed e.g. with a BOM before the JSON, which the other side tolerates).
   if (body?.length) {
     let parsed: unknown
     try {
@@ -119,16 +119,16 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     } catch {
       return send(res, 400, { error: 'Request is not valid JSON' })
     }
-    // Rechte des Projekts plus die unter Connectors abgeschalteten Werkzeuge
+    // Project permissions plus the tools switched off under Connectors
     const perms = effectivePermissions(projectId)
     const off = [...disabledNow].map((t) => `mcp__${up!.name}__${t}`)
     const blocked = [
       ...blockedCalls(parsed, up.name, { allowTools: perms.allowTools, denyTools: [...(perms.denyTools ?? []), ...off] }),
-      // Koordinator: alles außer den lesenden Werkzeugen
+      // Coordinator: everything except the read-only tools
       ...(coordinatorTools ? (Array.isArray(parsed) ? parsed : [parsed]).filter((m: RpcMessage) => m?.method === 'tools/call' && typeof m.params?.name === 'string' && !allowed(m.params.name as string)) : [])
     ].filter((m, i, a) => a.indexOf(m) === i)
     if (blocked.length) {
-      // Stapel mit gesperrtem Aufruf: als Ganzes ablehnen, nichts davon läuft
+      // Batch with a blocked call: reject as a whole, none of it runs
       if (Array.isArray(parsed)) {
         const answers = blocked.filter((m) => m.id !== undefined).map((m) => rpcBlocked(m, up!.name))
         return answers.length ? send(res, 200, answers) : void res.writeHead(202).end()
@@ -137,11 +137,11 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
       return send(res, 200, rpcBlocked(blocked[0], up.name))
     }
     listsTools = !Array.isArray(parsed) && (parsed as RpcMessage)?.method === 'tools/list'
-    // Weiter geht genau das, was geprüft wurde (doppelte Schlüssel, BOM o. Ä. kann die Gegenseite nicht anders lesen)
+    // Exactly what was checked goes on (the other side cannot read duplicate keys, a BOM or similar differently)
     body = Buffer.from(JSON.stringify(parsed), 'utf8')
   }
 
-  // stdio und SSE: Leitstands Brücke statt Weiterleitung (Sperren oben gelten genauso)
+  // stdio and SSE: Leitstand's bridge instead of forwarding (the blocks above apply just the same)
   if (up.transport !== 'http') return bridged(req, res, up, projectId, threadId, coordinator, method, body, listsTools, (n) => allowed(n), disabledNow.size > 0 || !!coordinatorTools)
 
   const abort = new AbortController()
@@ -163,7 +163,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
   let r: Response
   try {
     r = await call()
-    // Token abgelaufen oder widerrufen: einmal auffrischen und wiederholen
+    // Token expired or revoked: refresh once and retry
     if (r.status === 401 && up.auth === 'oauth') {
       await r.body?.cancel().catch(() => undefined)
       const ok = await refreshConnectorToken(up.id).then(
@@ -180,13 +180,13 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     return send(res, 502, { error: `"${up.name}" is not reachable: ${(err as Error).message}` })
   }
 
-  // Weiterleitungen nicht folgen: gespeicherte Kopfzeilen dürfen nicht an einen anderen Host gehen
+  // Do not follow redirects: stored headers must not go to another host
   if (r.status >= 300 && r.status < 400) {
     await r.body?.cancel().catch(() => undefined)
     return send(res, 502, { error: `"${up.name}" redirects. Please check the connector's address.` })
   }
   if (r.status === 401) {
-    // Die Anmeldung gehört Leitstand – die Harness soll keinen eigenen OAuth-Ablauf gegen den Server starten
+    // The sign-in belongs to Leitstand – the harness should not start its own OAuth flow against the server
     await r.body?.cancel().catch(() => undefined)
     return send(res, 502, { error: `"${up.name}" requires signing in again: in ${PRODUCT_NAME}, under Connectors, click "Reconnect".` })
   }
@@ -195,8 +195,8 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     const v = r.headers.get(h)
     if (v) out[h] = v
   }
-  // Abgeschaltete Werkzeuge gar nicht erst zeigen (spart Kontext). Gepuffert wird höchstens MAX_BODY und bei SSE nur bis
-  // zur Antwort – bleibt der Strom danach offen, hängt die Liste nicht. Zu groß: ungefiltert weiter (Aufrufe bleiben gesperrt).
+  // Do not even show switched-off tools (saves context). At most MAX_BODY is buffered, and for SSE only up to
+  // the response – if the stream stays open afterwards, the list does not hang. Too large: passed on unfiltered (calls stay blocked).
   const filtering = listsTools && (disabledNow.size > 0 || !!coordinatorTools)
   let source: ReadableStream<Uint8Array> | null = r.body
   if (filtering && r.ok && r.body) {
@@ -211,7 +211,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
       const c = await reader.read()
       done = c.done
       if (c.value) (chunks.push(c.value), (size += c.value.length))
-      // SSE: fertig, sobald das Ereignis mit der Antwort abgeschlossen ist (data-Zeile + Leerzeile)
+      // SSE: done as soon as the event with the response is complete (data line + blank line)
       if (sse && !done && c.value && hasRpcAnswer(Buffer.concat(chunks, size).toString('utf8'))) complete = true
       if (complete) break
     }
@@ -222,7 +222,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
       if (!done) await reader.cancel().catch(() => undefined)
       return
     }
-    // Über der Grenze: Gelesenes plus Rest unverändert durchreichen
+    // Over the limit: pass on what was read plus the rest unchanged
     source = new ReadableStream<Uint8Array>({
       start: (ctl) => ctl.enqueue(new Uint8Array(head)),
       pull: async (ctl) => {
@@ -234,24 +234,24 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     })
   }
   res.writeHead(r.status, out)
-  // Kopfzeilen sofort schicken (SSE-Strom kann lange still sein)
+  // Send headers immediately (an SSE stream can be silent for a long time)
   res.flushHeaders()
   if (!source) return void res.end()
   try {
     await pipeline(Readable.fromWeb(source as unknown as WebReadableStream), res)
   } catch {
-    /* Verbindung von einer Seite beendet */
+    /* connection ended by one side */
     abort.abort()
   }
 }
 
-/** Vorgemerkter Arbeitsordner eines vorgewärmten, noch nicht angelegten Threads (setzt threads/manager.ts). */
+/** Staged working folder of a prewarmed thread not yet created (set by threads/manager.ts). */
 let pendingWorkdir: (threadId: string) => string | null = () => null
 export function setPendingWorkdirResolver(fn: (threadId: string) => string | null): void {
   pendingWorkdir = fn
 }
 
-/** Arbeitsordner für einen stdio-Server: Worktree des Threads (auch vorgewärmt), sonst der Projektordner (falls vorhanden). */
+/** Working folder for a stdio server: the thread's worktree (prewarmed too), otherwise the project folder (if any). */
 export function bridgeCwd(projectId: string, threadId?: string | null): string {
   const repo = getRepo()
   const t = threadId ? repo.getThread(threadId) : null
@@ -277,17 +277,17 @@ async function bridged(
   const acceptsSse = String(req.headers.accept ?? '').includes('text/event-stream')
   const event = (m: unknown) => {
     let text = JSON.stringify(m)
-    // Abgeschaltete Werkzeuge auch in Antworten im Strom nicht zeigen
+    // Do not show switched-off tools in responses within the stream either
     if (listsTools && filtering) text = filterToolList(text, 'application/json', allowed)
     res.write(`event: message\ndata: ${text}\n\n`)
   }
 
-  // Rückkanal: Benachrichtigungen des Servers außerhalb einer Antwort
+  // Back channel: server notifications outside a response
   if (method === 'GET') {
     if (!acceptsSse) return send(res, 406, { error: 'Return channel only as text/event-stream' })
     const listen = bridgeListen({ connectorId: up.id, scope }, typeof sid === 'string' ? sid : undefined)
     if (listen.status !== 200) return send(res, 404, { error: 'Session expired. Please reconnect' })
-    // Erst der Kopf, dann der Rückstand (sonst schickt das erste write einen Kopf ohne text/event-stream)
+    // First the head, then the backlog (otherwise the first write sends a head without text/event-stream)
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
     res.write(': verbunden\n\n')
     const beat = setInterval(() => res.write(': \n\n'), 25_000)
@@ -315,7 +315,7 @@ async function bridged(
     {
       connectorId: up.id,
       name: up.name,
-      // Sitzung gehört genau diesem Bezug (das Token ist an Projekt, Thread und Rolle gebunden)
+      // The session belongs to exactly this scope (the token is bound to project, thread and role)
       scope,
       open: (stderr) => transportFor(spec, stderr, cwd),
       secrets: [...Object.values(up.env), ...Object.values(up.headers)]
@@ -323,7 +323,7 @@ async function bridged(
     method,
     typeof sid === 'string' ? sid : undefined,
     body?.length ? JSON.parse(body.toString('utf8')) : undefined,
-    // Harness nimmt SSE an: Antwort als Strom, Fortschritt davor
+    // Harness accepts SSE: response as a stream, progress before it
     acceptsSse && method === 'POST'
       ? {
           begin: () => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }),
@@ -339,7 +339,7 @@ async function bridged(
   const headers: Record<string, string> = { ...(reply.headers ?? {}) }
   if (reply.body === undefined) return void res.writeHead(reply.status, headers).end()
   let text = JSON.stringify(reply.body)
-  // Abgeschaltete Werkzeuge auch hier nicht zeigen
+  // Do not show switched-off tools here either
   if (listsTools && filtering && reply.status === 200) text = filterToolList(text, 'application/json', allowed)
   res.writeHead(reply.status, { ...headers, 'content-type': 'application/json' })
   res.end(text)

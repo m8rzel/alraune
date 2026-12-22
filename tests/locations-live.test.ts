@@ -1,7 +1,7 @@
-// Live-Prüfung der Arbeitsorte gegen echte Ziele. Läuft nur mit
-//   LEITSTAND_LIVE_SSH=<host>   (z. B. mini; arbeitet nur in ~/Projekte/leitstand/.locations-test am Ziel)
-//   LEITSTAND_LIVE_DOCKER=<image> (lokal vorhandenes kleines Image, z. B. nginx:stable-alpine; wird nie gezogen)
-// Eine Fake-„CLI“ (Shellskript) gibt JSONL aus, weil am Ziel keine echten CLIs installiert sind.
+// Live check of the work locations against real targets. Runs only with
+//   LEITSTAND_LIVE_SSH=<host>   (e.g. mini; works only in ~/Projekte/leitstand/.locations-test on the target)
+//   LEITSTAND_LIVE_DOCKER=<image> (small image present locally, e.g. nginx:stable-alpine; never pulled)
+// A fake "CLI" (shell script) prints JSONL because no real CLIs are installed on the target.
 import { execFileSync } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -44,7 +44,7 @@ beforeAll(async () => {
   mkdirSync(SCRATCH, { recursive: true })
   oldTmp = process.env.TMPDIR
   process.env.TMPDIR = mkdtempSync(join(SCRATCH, 'loc-live-tmp-'))
-  // Stellvertreter für den Leitstand-MCP-Server (nur 127.0.0.1)
+  // Stand-in for the Leitstand MCP server (127.0.0.1 only)
   mcpServer = createServer((_req, res) => res.end('mcp-ok'))
   await new Promise<void>((r) => mcpServer.listen(0, '127.0.0.1', () => r()))
   mcpPort = (mcpServer.address() as { port: number }).port
@@ -91,7 +91,7 @@ async function ptyRun(cmd: string, args: string[], input: string, until: RegExp)
         resolve(out)
       }
     })
-    // Strg-U vorweg: beantwortet ggf. eine Rückfrage der Login-Shell (z. B. oh-my-zsh-Update) mit „nein“, sonst leert es nur die Zeile
+    // Ctrl-U first: answers a possible prompt of the login shell (e.g. oh-my-zsh update) with "no", otherwise it just clears the line
     setTimeout(() => p.write("\u0015"), 1200)
     setTimeout(() => p.write(input), 1800)
   })
@@ -109,7 +109,7 @@ describe.skipIf(!SSH_HOST)('SSH live', () => {
     delete process.env.LEITSTAND_REMOTE_RUN_BASE
   })
 
-  it('erkennt Host, CLIs und Ordner; legt Arbeitsordner an', async () => {
+  it('detects host, CLIs and folders; creates the working folder', async () => {
     const before = await probeSsh(host, `${base}/repo`)
     expect(before.reachable).toBe(true)
     expect(before.git).toBe(true)
@@ -123,7 +123,7 @@ describe.skipIf(!SSH_HOST)('SSH live', () => {
     expect(bad.reachable).toBe(false)
   })
 
-  it('legt Worktree per git über ssh an und nutzt ihn weiter', async () => {
+  it('creates a worktree via git over ssh and keeps using it', async () => {
     const setup = await runRemoteScript(
       { kind: 'ssh', host },
       [
@@ -143,7 +143,7 @@ describe.skipIf(!SSH_HOST)('SSH live', () => {
     expect(again.branch).toBe('leitstand/live-test-01')
   })
 
-  it('Lauf über spawnJsonlRun: cwd, Umgebung, stdin, Konfigdatei und MCP-Tunnel', async () => {
+  it('run via spawnJsonlRun: cwd, environment, stdin, config file and MCP tunnel', async () => {
     const cwd = `${base}/repo.leitstand-worktrees/thr_live01`
     const run = spawnJsonlRun({
       label: 'FakeCLI',
@@ -164,10 +164,10 @@ describe.skipIf(!SSH_HOST)('SSH live', () => {
     expect(events.at(-1)).toEqual({ type: 'exit', code: 0 })
     await new Promise((r) => setTimeout(r, 1500))
     const left = await runRemoteScript({ kind: 'ssh', host }, `ls ${shq(base)}/runs 2>/dev/null | wc -l`)
-    expect(left!.stdout.trim()).toBe('0') // Laufordner aufgeräumt
+    expect(left!.stdout.trim()).toBe('0') // run folder cleaned up
   })
 
-  it('Abbruch beendet den Prozess am Ziel', async () => {
+  it('abort terminates the process on the target', async () => {
     const cwd = `${base}/repo`
     const run = spawnJsonlRun({
       label: 'FakeCLI',
@@ -191,7 +191,7 @@ describe.skipIf(!SSH_HOST)('SSH live', () => {
     expect(ps!.stdout.trim()).toBe('')
   })
 
-  it('Terminal per ssh -t im Arbeitsordner', async () => {
+  it('terminal via ssh -t in the working folder', async () => {
     const cwd = `${base}/repo`
     const t = terminalCommand({ kind: 'ssh', host, cwd })!
     const out = await ptyRun(t.cmd, t.args, 'echo "PW""D=$(pwd)"; exit\r', /PWD=\S+/)
@@ -218,13 +218,13 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
   })
   afterAll(() => {
     try {
-      execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' }) // eigener Testcontainer
+      execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' }) // own test container
     } catch {
-      /* schon weg */
+      /* already gone */
     }
   })
 
-  it('erkennt Docker, legt Container ohne Pull an und prüft ihn', async () => {
+  it('detects Docker, creates the container without pull and checks it', async () => {
     const st = await dockerStatus()
     console.log('[live docker]', JSON.stringify(st))
     expect(st.available).toBe(true)
@@ -240,7 +240,7 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
     expect(p.folder).toBe('exists')
   })
 
-  it('Worktree lokal, im Container sichtbar; Lauf mit MCP über host.docker.internal', async () => {
+  it('worktree locally, visible in the container; run with MCP via host.docker.internal', async () => {
     const wd = await prepareWorkdir({ projectPath: project, dataDir, projectId: 'prj_live', threadId: 'thr_dock01', title: 'Docker Test', location: `docker:${name}` })
     expect(wd.kind).toBe('worktree')
     const run = spawnJsonlRun({
@@ -262,7 +262,7 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
     expect(events.at(-1)).toEqual({ type: 'exit', code: 0 })
   })
 
-  it('Abbruch und Terminal im Container', async () => {
+  it('abort and terminal in the container', async () => {
     const run = spawnJsonlRun({
       label: 'FakeCLI',
       cmd: 'fakecli',
@@ -283,13 +283,13 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
     expect(out).toContain(`PWD=${project}`)
   })
 
-  it('Ergebnis-Dateien am Ziel: Markierung, neue Dateien gefiltert, Holen über den Kanal', async () => {
+  it('result files on the target: marker, new files filtered, fetching via the channel', async () => {
     const t = { kind: 'docker' as const, host: name }
     const tid = 'thr_res01'
-    // Vorher schon da: zählt nicht
+    // Already there before: does not count
     const pre = await runRemoteScript(t, `cd ${shq(project)} && mkdir -p alt && printf alt > alt/vorher.png`)
     expect(pre?.code).toBe(0)
-    await new Promise((r) => setTimeout(r, 1100)) // -newer vergleicht sekundengenau
+    await new Promise((r) => setTimeout(r, 1100)) // -newer compares to the second
     expect(await remoteMark(t, tid)).toBe(true)
     await new Promise((r) => setTimeout(r, 1100))
     const make = [
@@ -299,7 +299,7 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
       'head -c 300000 /dev/zero > renders/gross.zip',
       'printf x > node_modules/x/nicht.png',
       'printf x > .cache/nicht.png',
-      'printf "console.log(1)" > neu.js' // Git-Projekt: Quelltext zeigt der Reiter Änderungen, keine Kachel
+      'printf "console.log(1)" > neu.js' // Git project: the Changes tab shows source code, no tile
     ].join(' && ')
     expect((await runRemoteScript(t, make))?.code).toBe(0)
     const files = await remoteCollect(t, project, tid, ['renders/frame_001.png', '/etc/hosts'], new Set())
@@ -307,29 +307,29 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
     console.log('[live docker] Ergebnisse:', JSON.stringify(names))
     expect(names).toEqual(['renders/frame_001.png', 'renders/gross.zip'])
     expect(files[1].size).toBe(300000)
-    // Markierung ist weg: ein zweites Sammeln findet nur noch Gemeldetes
+    // Marker is gone: a second collection finds only reported ones
     expect((await remoteCollect(t, project, tid, [], new Set())).length).toBe(0)
-    // Geteilter Ordner: trotz Markierung nur Gemeldetes, Markierung danach weg
+    // Shared folder: despite the marker only reported ones, marker gone afterwards
     expect(await remoteMark(t, 'thr_res02')).toBe(true)
     await new Promise((r) => setTimeout(r, 1100))
     await runRemoteScript(t, `cd ${shq(project)} && printf y > renders/fremd.png && printf z > renders/meins.png`)
     const own = await remoteCollect(t, project, 'thr_res02', ['renders/meins.png'], new Set(), { scan: false })
     expect(own.map((f) => f.path.split('/').pop())).toEqual(['meins.png'])
     expect((await runRemoteScript(t, 'ls "${TMPDIR:-/tmp}"/leitstand-mark-thr_res02 2>/dev/null'))?.code).not.toBe(0)
-    // Holen über den Kanal, Größe geprüft
+    // Fetching via the channel, size checked
     const target = parseRemoteUrl(files[0].path)!
     const dest = join(dataDir, 'geholt', 'frame_001.png')
     expect(await fetchRemoteFile(t, target.path, dest, 7)).toBe(dest)
     expect(readFileSync(dest, 'utf8')).toBe('PNGDATA')
-    // Falsche Größe (Datei inzwischen geändert) oder Link: nichts behalten
+    // Wrong size (file changed in the meantime) or link: keep nothing
     expect(await fetchRemoteFile(t, target.path, join(dataDir, 'geholt', 'falsch.png'), 99)).toBeNull()
     expect(existsSync(join(dataDir, 'geholt', 'falsch.png'))).toBe(false)
     await runRemoteScript(t, `cd ${shq(project)} && ln -sf /etc/hosts renders/link.png`)
     expect(await fetchRemoteFile(t, `${project}/renders/link.png`, join(dataDir, 'geholt', 'link.png'), 1)).toBeNull()
   })
 
-  it('räumt Reste abgebrochener Läufe weg und entfernt nur eigene Container', async () => {
-    // Laufordner im Container: alt ohne Prozess (weg), alt mit lebendem Prozess (bleibt), neu (bleibt)
+  it('cleans up leftovers of aborted runs and removes only own containers', async () => {
+    // Run folders in the container: old without process (gone), old with a live process (stays), new (stays)
     const seed = [
       'd="${TMPDIR:-/tmp}"; mkdir -p "$d/leitstand-run-alt" "$d/leitstand-run-lebt" "$d/leitstand-run-neu"',
       'sleep 300 >/dev/null 2>&1 & echo $! > "$d/leitstand-run-lebt/pid"',
@@ -341,14 +341,14 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
     expect(r?.stdout).not.toMatch(/leitstand-run-alt/)
     expect(r?.stdout).toMatch(/leitstand-run-lebt/)
     expect(r?.stdout).toMatch(/leitstand-run-neu/)
-    // Fremder Container (ohne Label) bleibt, eigener wird entfernt
+    // Foreign container (without label) stays, own one is removed
     const foreign = `${name}-fremd`
     execFileSync('docker', ['create', '--pull', 'never', '--name', foreign, '--entrypoint', 'true', image], { stdio: 'ignore' })
     try {
       await expect(removeContainer(foreign)).rejects.toThrow(/nicht angelegt/)
       expect((await inspectContainer(foreign)).exists).toBe(true)
     } finally {
-      execFileSync('docker', ['rm', '-f', foreign], { stdio: 'ignore' }) // eigener Testcontainer
+      execFileSync('docker', ['rm', '-f', foreign], { stdio: 'ignore' }) // own test container
     }
     await removeContainer(name)
     expect((await inspectContainer(name)).exists).toBe(false)

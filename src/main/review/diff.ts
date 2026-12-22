@@ -1,6 +1,6 @@
-// Änderungen eines Threads: Thread-Branch samt uncommitteter Änderungen im Worktree gegenüber dem Basis-Commit
-// (merge-base mit dem aktuellen Stand des Projektordners). Uncommittetes wird über einen temporären Index erfasst –
-// der echte Index des Worktrees bleibt unberührt.
+// Changes of a thread: thread branch including uncommitted changes in the worktree compared with the base commit
+// (merge-base with the current state of the project folder). Uncommitted changes are captured via a temporary index –
+// the worktree's real index stays untouched.
 import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -16,9 +16,9 @@ import { t } from '@shared/i18n'
 export const DEFAULT_MAX_LINES = 400
 
 // ---------------------------------------------------------------------------------------------
-// Parser (rein, getestet)
+// Parser (pure, tested)
 
-/** `git diff --numstat -z -M`: Zeilen +/− je Pfad (Binärdateien: null). */
+/** `git diff --numstat -z -M`: lines +/− per path (binary files: null). */
 export function parseNumstatZ(out: string): Map<string, { additions: number | null; deletions: number | null }> {
   const res = new Map<string, { additions: number | null; deletions: number | null }>()
   const parts = out.split('\0')
@@ -29,7 +29,7 @@ export function parseNumstatZ(out: string): Map<string, { additions: number | nu
     if (!m) continue
     let path = m[3]
     if (path === '') {
-      // Umbenennung: alter und neuer Pfad folgen als eigene Einträge
+      // Rename: old and new path follow as separate entries
       path = parts[i + 2] ?? ''
       i += 2
     }
@@ -38,7 +38,7 @@ export function parseNumstatZ(out: string): Map<string, { additions: number | nu
   return res
 }
 
-/** `git diff --name-status -z -M`: Status und ggf. alter Pfad. */
+/** `git diff --name-status -z -M`: status and old path, if any. */
 export function parseNameStatusZ(out: string): { path: string; oldPath: string | null; status: DiffFileStatus }[] {
   const res: { path: string; oldPath: string | null; status: DiffFileStatus }[] = []
   const parts = out.split('\0')
@@ -69,7 +69,7 @@ export function combineFileLists(nameStatus: string, numstat: string): DiffFileS
   })
 }
 
-/** Unified-Diff einer Datei in Zeilen mit Zeilennummern zerlegen; kürzt auf maxLines. */
+/** Split a file's unified diff into lines with line numbers; truncates to maxLines. */
 export function parseUnifiedDiff(text: string, maxLines = DEFAULT_MAX_LINES): { lines: DiffLine[]; totalLines: number; binary: boolean } {
   const lines: DiffLine[] = []
   let total = 0
@@ -93,7 +93,7 @@ export function parseUnifiedDiff(text: string, maxLines = DEFAULT_MAX_LINES): { 
         binary = true
         continue
       }
-      if (!line.startsWith('@@')) continue // Kopfzeilen (index, ---, +++, mode, rename …)
+      if (!line.startsWith('@@')) continue // Header lines (index, ---, +++, mode, rename …)
     }
     const h = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
     if (h) {
@@ -113,19 +113,19 @@ export function parseUnifiedDiff(text: string, maxLines = DEFAULT_MAX_LINES): { 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Arbeitsordner eines Threads (nur Pfade aus der DB)
+// A thread's working folder (only paths from the DB)
 
 export interface ThreadWorkdir {
   thread: Thread
   project: Project
-  /** Wurzel des Thread-Worktrees (<dataDir>/worktrees/<projectId>/<threadId>). */
+  /** Root of the thread worktree (<dataDir>/worktrees/<projectId>/<threadId>). */
   root: string
-  /** Wurzel des Projekt-Repos. */
+  /** Root of the project repo. */
   repoTop: string
   branch: string
-  /** Wo git läuft: lokal oder am SSH-Ziel (Pfade root/repoTop sind dann Pfade am Ziel). */
+  /** Where git runs: locally or at the SSH target (paths root/repoTop are then paths at the target). */
   host: GitHost
-  /** SSH-Ziel, null = lokal. */
+  /** SSH target, null = local. */
   remote: RemoteTarget | null
 }
 
@@ -143,7 +143,7 @@ const real = (p: string) => {
   }
 }
 
-/** Prüft, dass der Thread einen eigenen leitstand/*-Worktree des Projekt-Repos hat; wirft ReviewUnavailable sonst. */
+/** Checks that the thread has its own leitstand/* worktree of the project repo; throws ReviewUnavailable otherwise. */
 export async function resolveThreadWorkdir(threadId: string): Promise<ThreadWorkdir> {
   const repo = getRepo()
   const thread = repo.getThread(threadId)
@@ -163,7 +163,7 @@ export async function resolveThreadWorkdir(threadId: string): Promise<ThreadWork
   const top = await git(project.path, ['rev-parse', '--show-toplevel'])
   if (!top.ok) throw new ReviewUnavailable(t('The project folder is not a Git repo.'))
   const repoTop = top.out.trim()
-  // Worktree muss zum selben Repo gehören wie der Projektordner
+  // The worktree must belong to the same repo as the project folder
   const [a, b] = await Promise.all([gitOut(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']), gitOut(repoTop, ['rev-parse', '--path-format=absolute', '--git-common-dir'])])
   if (real(a) !== real(b)) throw new ReviewUnavailable(t('The worktree does not belong to the project’s repo.'))
   const head = await git(root, ['symbolic-ref', '--short', '-q', 'HEAD'])
@@ -171,7 +171,7 @@ export async function resolveThreadWorkdir(threadId: string): Promise<ThreadWork
   return { thread, project, root, repoTop, branch, host: LOCAL_GIT, remote: null }
 }
 
-/** SSH: Worktree am Ziel (<repo>.leitstand-worktrees/<threadId>) prüfen; git läuft dann per ssh. Docker: noch nicht. */
+/** SSH: check the worktree at the target (<repo>.leitstand-worktrees/<threadId>); git then runs via ssh. Docker: not yet. */
 async function resolveRemoteWorkdir(thread: Thread, project: Project, branch: string, location: string): Promise<ThreadWorkdir> {
   let target: RemoteTarget | null = null
   try {
@@ -202,17 +202,17 @@ async function resolveRemoteWorkdir(thread: Thread, project: Project, branch: st
 }
 
 // ---------------------------------------------------------------------------------------------
-// Stand des Worktrees inkl. uncommitteter Änderungen
+// State of the worktree incl. uncommitted changes
 
 export interface WorktreeSnapshot {
-  /** Letzter Commit des Thread-Branches. */
+  /** Last commit of the thread branch. */
   tip: string
-  /** Baum mit allen Änderungen (auch uncommittet, ohne ignorierte Dateien). */
+  /** Tree with all changes (uncommitted too, without ignored files). */
   tree: string
   dirtyFiles: string[]
 }
 
-/** Stand des Worktrees eines Threads – lokal oder am SSH-Ziel (dort ein einziger Aufruf). */
+/** State of a thread's worktree – locally or at the SSH target (a single call there). */
 export async function snapshotFor(wd: Pick<ThreadWorkdir, 'root' | 'remote'>): Promise<WorktreeSnapshot> {
   if (!wd.remote) return snapshotWorktree(wd.root)
   const r = await remoteSnapshot(wd.remote, wd.root)
@@ -240,7 +240,7 @@ export async function snapshotWorktree(root: string): Promise<WorktreeSnapshot> 
   }
 }
 
-/** Basis = merge-base(HEAD des Projektordners, Thread-Branch). */
+/** Base = merge-base(HEAD of the project folder, thread branch). */
 export async function baseCommit(repoTop: string, tip: string, host: GitHost = LOCAL_GIT): Promise<string> {
   return gitOutAt(host, repoTop, ['merge-base', 'HEAD', tip])
 }
@@ -251,7 +251,7 @@ export async function diffFiles(cwd: string, base: string, tree: string, host: G
 }
 
 export function latestOutcome(threadId: string, projectId: string): ThreadOutcome | null {
-  // Nur die drei Ergebnis-Ereignisse lesen, sonst verdrängen thread.run/thread.status ältere Ergebnisse
+  // Only read the three result events, otherwise thread.run/thread.status crowd out older results
   const repo = getRepo()
   const events = ['thread.merged', 'thread.discarded', 'thread.pr']
     .flatMap((type) => repo.listEvents({ projectId, type, limit: 500 }))
@@ -308,7 +308,7 @@ export async function threadFileDiff(threadId: string, path: string, maxLines = 
   const wd = await resolveThreadWorkdir(threadId)
   const snap = await snapshotFor(wd)
   const base = await baseCommit(wd.repoTop, snap.tip, wd.host)
-  // Nur Pfade aus der eigenen Dateiliste (keine freien Pfade aus der Oberfläche)
+  // Only paths from the own file list (no free paths from the UI)
   const files = await diffFiles(wd.root, base, snap.tree, wd.host)
   const f = files.find((x) => x.path === path)
   if (!f) throw new Error(t('The file is not part of this thread’s changes'))

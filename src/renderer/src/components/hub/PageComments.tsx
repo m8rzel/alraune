@@ -1,5 +1,5 @@
-// Einfache HTML-Seite mit Kommentar-Pins (wie auf Design-Boards): Werkzeug „Kommentar“ oben rechts, Klick auf eine Stelle
-// öffnet die Eingabe; Pins, Faden, Sammeln und „Alle senden“ wie bei Designs. Die Seite bleibt sonst bedienbar.
+// Simple HTML page with comment pins (as on design boards): "Comment" tool at the top right, a click on a spot
+// opens the input; pins, thread, collecting and "Send all" as with designs. Otherwise the page stays usable.
 import { useEffect, useRef, useState } from 'react'
 import { LayoutGrid, MessageSquarePlus } from 'lucide-react'
 import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
@@ -14,7 +14,7 @@ type PageMsg =
   | { type: 'key'; key: string }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
-/** Nachrichten der Seite prüfen: Skripte der Seite können sie fälschen, also nur erwartete Felder und Typen */
+/** Validate messages from the page: the page's scripts can forge them, so only expected fields and types */
 function cleanPageMsg(raw: unknown): PageMsg | null {
   const d = raw as Record<string, unknown> | null
   if (!d || typeof d !== 'object' || d.__ls !== 1 || typeof d.type !== 'string' || 'cmd' in d) return null
@@ -26,8 +26,8 @@ function cleanPageMsg(raw: unknown): PageMsg | null {
 }
 
 /**
- * Seite in voller Breite, im Rahmen scrollbar – wie ein Artefakt bei Claude. pins=false (Seite eines Designs): ohne
- * Kommentar-Werkzeug, Kommentare gibt es dort auf der Leinwand. onCanvas: Knopf „Leinwand“ zum Bearbeiten.
+ * Page at full width, scrollable within the frame – like an artifact in Claude. pins=false (page of a design): without
+ * the comment tool, comments live on the canvas there. onCanvas: "Canvas" button for editing.
  */
 export function PageWithPins({
   artifact,
@@ -42,12 +42,12 @@ export function PageWithPins({
   hasThread: boolean
   pins?: boolean
   onCanvas?: () => void
-  /** Offene Kommentare, die nur auf der Leinwand stehen (Design mit einer Seite) */
+  /** Open comments that only exist on the canvas (design with one page) */
   canvasComments?: number
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const comments = useDesignComments(artifact.id)
-  // Live-Seite (Manifest): Brücke zum Vermittler, Zustimmung, Anzeige „Live“
+  // Live page (manifest): bridge to the broker, consent, "Live" indicator
   const runtime = useArtifactRuntime(frame, artifact)
   const [on, setOn] = useState(false)
   const [composer, setComposer] = useState<{ x: number; y: number; sx: number; sy: number; target: string | null } | null>(null)
@@ -55,7 +55,7 @@ export function PageWithPins({
   const sendTo: SendTo = hasThread ? 'thread' : 'chat'
   const send = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ ...m, __ls: 1 }, '*')
 
-  // useDesignComments legt Seiten-Pins auf die Entwurfs-Seite (DRAFT_BOARD_ID), damit Seite und Leinwand dieselben zeigen
+  // useDesignComments puts page pins on the draft page (DRAFT_BOARD_ID) so page and canvas show the same ones
   const mine = comments.all.filter((c) => (c.pin?.board === PAGE_PIN_BOARD || c.pin?.board === DRAFT_BOARD_ID) && !c.parentId)
   const pins = mine.map((c) => ({ id: c.id, n: comments.numbers.get(c.id) ?? 0, x: c.pin!.x, y: c.pin!.y, done: !!c.resolvedAt, draft: c.draft, active: card?.id === c.id }))
   if (composer) pins.push({ id: 'neu', n: comments.numbers.size + 1, x: composer.x, y: composer.y, done: false, draft: false, active: true })
@@ -70,13 +70,13 @@ export function PageWithPins({
       if (!frame.current || e.source !== frame.current.contentWindow) return
       const d = cleanPageMsg(e.data)
       if (!d) return
-      // Stellen im iframe → Bildschirm (für Eingabe und Karte)
+      // Positions in the iframe → screen (for input and card)
       const r = frame.current.getBoundingClientRect()
       if (d.type === 'ready') {
         send({ cmd: 'mode', on: state.current.on })
         send({ cmd: 'pins', pins: state.current.pins })
       } else if (d.type === 'pin') {
-        if (!state.current.on) return // nur im Kommentar-Modus (sonst könnte ein Seitenskript die Eingabe öffnen)
+        if (!state.current.on) return // only in comment mode (otherwise a page script could open the input)
         setCard(null)
         setComposer({ x: d.x, y: d.y, sx: r.left + d.cx, sy: r.top + d.cy, target: d.target })
       } else if (d.type === 'pinClick') {

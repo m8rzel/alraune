@@ -1,4 +1,4 @@
-// Plugins des Macs: Name, Marktplatz, Version, Beschreibung, Warnungen, an/aus.
+// The Mac's plugins: name, marketplace, version, description, warnings, on/off.
 import type { PluginView } from '@/api/contract'
 import { DataState, DetailRow, MacSwitch, SettingsPage, useRemoteToggles, useSelectedMacData } from '@/components/SettingsPage'
 import { Group, Tag, Toggle, Txt } from '@/components/ui'

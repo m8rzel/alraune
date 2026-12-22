@@ -1,19 +1,19 @@
-// Connector-Brücke: stdio- und SSE-Connectors (alter MCP-Transport) startet bzw. verbindet Leitstand selbst und bietet sie
-// den Harnesses über denselben Proxy-Endpunkt wie HTTP-Connectors an (Streamable HTTP). Antworten kommen als JSON oder –
-// wenn die Harness text/event-stream annimmt – als SSE mit den Fortschritts-Meldungen davor. Andere Benachrichtigungen
-// des Servers (z. B. geänderte Werkzeugliste) gehen über den Rückkanal per GET; ohne offenen Rückkanal werden die
-// letzten 50 aufbewahrt und beim Öffnen nachgeliefert.
-// Je Harness-Sitzung (initialize) ein eigener Prozess bzw. eine eigene Verbindung; Leerlauf und App-Ende beenden sie.
-// Geheime Umgebungswerte und Kopfzeilen bleiben damit im Hauptprozess, und gesperrte Werkzeuge prüft der Proxy davor.
+// Connector bridge: Leitstand starts stdio connectors and connects SSE connectors (old MCP transport) itself and offers them
+// to the harnesses via the same proxy endpoint as HTTP connectors (Streamable HTTP). Responses come as JSON or –
+// if the harness accepts text/event-stream – as SSE with the progress messages before them. Other notifications
+// from the server (e.g. a changed tool list) go through the back channel via GET; without an open back channel the
+// last 50 are kept and delivered when it opens.
+// One process or connection per harness session (initialize); idleness and app exit end them.
+// Secret environment values and headers thus stay in the main process, and the proxy checks blocked tools beforehand.
 import { randomUUID } from 'node:crypto'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { redact } from './redact'
 import { PRODUCT_NAME } from '@shared/brand'
 
-/** Leerlauf, nach dem eine Sitzung (samt Prozess) endet; die Harness bekommt dann 404 und meldet sich neu an. */
+/** Idle time after which a session (including its process) ends; the harness then gets 404 and signs in again. */
 export const BRIDGE_IDLE_MS = 10 * 60_000
-/** Höchstens so viele Sitzungen je Connector und Bezug (Thread); darüber fliegt die am längsten unbenutzte ohne offene Anfrage. */
+/** At most this many sessions per connector and scope (thread); beyond that the least recently used one without an open request is dropped. */
 export const BRIDGE_MAX_SESSIONS = 8
 const START_TIMEOUT_MS = 60_000
 const CALL_TIMEOUT_MS = 10 * 60_000
@@ -21,11 +21,11 @@ const CALL_TIMEOUT_MS = 10 * 60_000
 export interface BridgeTarget {
   connectorId: string
   name: string
-  /** Bezug (Projekt/Thread/Rolle): eine Sitzung gilt nur für den Bezug, der sie angelegt hat. */
+  /** Scope (project/thread/role): a session only applies to the scope that created it. */
   scope: string
-  /** Baut Prozess bzw. Verbindung; stderr bekommt die letzten Zeilen für Fehlermeldungen. */
+  /** Builds the process or connection; stderr gets the last lines for error messages. */
   open: (stderr: { text: string }) => Transport
-  /** Werte, die in Fehlermeldungen nicht auftauchen dürfen. */
+  /** Values that must not appear in error messages. */
   secrets: string[]
 }
 
@@ -54,19 +54,19 @@ interface Session {
   secrets: string[]
   lastUsed: number
   closed: boolean
-  /** Fortschritts-Empfänger laufender POST-Anfragen (Stream-Antwort), nach progressToken */
+  /** Progress receivers of running POST requests (stream response), by progressToken */
   progress: Map<string, (m: RpcLike) => void>
-  /** Rückkanal (GET), höchstens einer je Sitzung */
+  /** Back channel (GET), at most one per session */
   listener: { notify: (m: RpcLike) => void; end: () => void } | null
-  /** Benachrichtigungen ohne offenen Rückkanal */
+  /** Notifications without an open back channel */
   backlog: RpcLike[]
 }
 
 export const BRIDGE_BACKLOG = 50
 
-/** Für die Harness bestimmte Benachrichtigung des Servers zustellen (Fortschritt an die laufende Anfrage, Rest an den Rückkanal). */
+/** Deliver a server notification meant for the harness (progress to the running request, the rest to the back channel). */
 function deliver(s: Session, m: RpcLike): void {
-  // Fortschritt gehört zu genau einer laufenden Anfrage; ohne Empfänger ist er wertlos (nicht aufbewahren)
+  // Progress belongs to exactly one running request; without a receiver it is worthless (do not keep it)
   if (m.method === 'notifications/progress') return void s.progress.get(key(m.params?.progressToken))?.(m)
   if (s.listener) return s.listener.notify(m)
   s.backlog.push(m)
@@ -108,7 +108,7 @@ function ensureReaper(): void {
   reaper.unref?.()
 }
 
-/** Antwort auf eine Anfrage abwarten (oder Fehler bei Zeitablauf bzw. Ende der Sitzung). */
+/** Wait for the response to a request (or an error on timeout or when the session ends). */
 function awaitReply(s: Session, m: RpcLike, timeoutMs: number): Promise<RpcLike> {
   return new Promise((resolve) => {
     const k = key(m.id)
@@ -126,8 +126,8 @@ function awaitReply(s: Session, m: RpcLike, timeoutMs: number): Promise<RpcLike>
 }
 
 async function openSession(target: BridgeTarget): Promise<Session> {
-  // Zu viele Sitzungen dieses Connectors im selben Thread: die am längsten unbenutzte ohne laufende Anfrage beenden
-  // (ein Server mitten in der Arbeit bleibt; ein anderer Thread verdrängt hier nie etwas)
+  // Too many sessions of this connector in the same thread: end the least recently used one without a running request
+  // (a server in the middle of work stays; another thread never displaces anything here)
   const mine = [...sessions.values()].filter((s) => s.connectorId === target.connectorId && s.scope === target.scope)
   const idle = mine.filter((s) => s.pending.size === 0).sort((a, b) => a.lastUsed - b.lastUsed)
   for (let n = mine.length; n >= BRIDGE_MAX_SESSIONS && idle.length; n--) closeSession(idle.shift()!, 'Too many sessions: oldest closed')
@@ -153,7 +153,7 @@ async function openSession(target: BridgeTarget): Promise<Session> {
       s.pending.get(key(m.id))?.(m)
       return
     }
-    // Anfragen des Servers (Sampling, Rückfragen …) kann die Brücke nicht an die Harness weitergeben
+    // The bridge cannot pass server requests (sampling, follow-up questions …) on to the harness
     if (isRequest(m)) void transport.send(rpcError(m.id, -32601, `Not available through ${PRODUCT_NAME}`) as JSONRPCMessage).catch(() => undefined)
     else if (typeof m.method === 'string') deliver(s, m)
   }
@@ -168,7 +168,7 @@ async function openSession(target: BridgeTarget): Promise<Session> {
   return s
 }
 
-/** Fähigkeiten, die die Brücke nicht bedienen kann, aus dem initialize der Harness streichen (sonst fragt der Server nach). */
+/** Strip capabilities the bridge cannot serve from the harness's initialize (otherwise the server asks for them). */
 function withoutClientFeatures(m: RpcLike): RpcLike {
   const params = { ...(m.params ?? {}) }
   const caps = {
@@ -182,15 +182,15 @@ function withoutClientFeatures(m: RpcLike): RpcLike {
 }
 
 export interface BridgeStream {
-  /** Wird aufgerufen, bevor auf Antworten gewartet wird: ab hier ist die Antwort ein SSE-Strom. */
+  /** Called before waiting for responses: from here on the response is an SSE stream. */
   begin: () => void
   notify: (m: RpcLike) => void
 }
 
 /**
- * Eine Anfrage der Harness an einen stdio- oder SSE-Connector. `parsed` ist das schon geprüfte JSON (Sperren erledigt der
- * Proxy vorher). Antwort als JSON, bei initialize mit neuer Mcp-Session-Id; mit `stream` (Harness nimmt SSE an) als Strom
- * mit dem Fortschritt der eigenen Anfragen davor (`streamed: true`).
+ * A harness request to a stdio or SSE connector. `parsed` is the already checked JSON (the proxy handles blocks
+ * beforehand). Response as JSON, for initialize with a new Mcp-Session-Id; with `stream` (harness accepts SSE) as a stream
+ * with the progress of its own requests before it (`streamed: true`).
  */
 export async function bridgeRequest(target: BridgeTarget, method: string, sessionId: string | undefined, parsed: unknown, stream?: BridgeStream): Promise<BridgeReply & { streamed?: boolean }> {
   const known = sessionId ? sessions.get(sessionId) : undefined
@@ -199,7 +199,7 @@ export async function bridgeRequest(target: BridgeTarget, method: string, sessio
     if (session) closeSession(session, 'Sitzung beendet')
     return { status: 200 }
   }
-  // Rückkanal (GET) öffnet bridgeListen
+  // bridgeListen opens the back channel (GET)
   if (method !== 'POST') return { status: 405, headers: { Allow: 'GET, POST, DELETE' } }
   const msgs = (Array.isArray(parsed) ? parsed : [parsed]) as RpcLike[]
   if (!msgs.length || msgs.some((m) => !m || typeof m !== 'object')) return { status: 400, body: rpcError(null, -32600, 'Invalid request') }
@@ -240,7 +240,7 @@ export async function bridgeRequest(target: BridgeTarget, method: string, sessio
     }
   }
 
-  // Abgelaufene oder fremde Sitzung: 404 – die Harness meldet sich laut MCP neu an
+  // Expired or foreign session: 404 – per MCP the harness signs in again
   if (!session || session.closed)
     return {
       status: 404,
@@ -272,9 +272,9 @@ export async function bridgeRequest(target: BridgeTarget, method: string, sessio
 }
 
 /**
- * Rückkanal (GET mit Mcp-Session-Id): liefert aufbewahrte und künftige Benachrichtigungen des Servers. Ein zweiter
- * Rückkanal derselben Sitzung ersetzt den ersten. Erst prüfen (Status), dann – nach dem Antwortkopf – `attach`, das den
- * Rückstand nachliefert und eine Funktion zum Abmelden zurückgibt.
+ * Back channel (GET with Mcp-Session-Id): delivers kept and future notifications from the server. A second
+ * back channel of the same session replaces the first. Check first (status), then – after the response head – `attach`, which
+ * delivers the backlog and returns a function to unsubscribe.
  */
 export function bridgeListen(
   target: Pick<BridgeTarget, 'connectorId' | 'scope'>,
@@ -300,22 +300,22 @@ export function bridgeListen(
   }
 }
 
-/** Sitzungen eines Connectors beenden (Einstellungen geändert, abgeschaltet, gelöscht) – die nächste Anfrage startet neu. */
+/** End a connector's sessions (settings changed, switched off, deleted) – the next request starts afresh. */
 export function closeBridgeSessions(connectorId: string): void {
   for (const s of [...sessions.values()]) if (s.connectorId === connectorId) closeSession(s, 'Connector changed')
 }
 
-/** Sitzungen eines Connectors nur in einem Thread beenden (dort abgewählt). Der Bezug lautet Projekt|Thread|Rolle. */
+/** End a connector's sessions only in one thread (deselected there). The scope is project|thread|role. */
 export function closeThreadBridgeSessions(connectorId: string, threadId: string): void {
   for (const s of [...sessions.values()]) if (s.connectorId === connectorId && s.scope.split('|')[1] === threadId) closeSession(s, 'Deselected in the thread')
 }
 
-/** Alle Sitzungen beenden (App-Ende). */
+/** End all sessions (app exit). */
 export function closeAllBridgeSessions(): void {
   for (const s of [...sessions.values()]) closeSession(s, `${PRODUCT_NAME} is quitting`)
 }
 
-/** Laufende Sitzungen (für Tests und die Anzeige). */
+/** Running sessions (for tests and the display). */
 export function bridgeSessionCount(connectorId?: string): number {
   return [...sessions.values()].filter((s) => !connectorId || s.connectorId === connectorId).length
 }

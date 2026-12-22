@@ -1,4 +1,4 @@
-// Umzug des Datenordners „leitstand“ → „Alraune“, nur in temporären Ordnern (nie der echte Datenordner).
+// Migration of the data folder "leitstand" → "Alraune", only in temporary folders (never the real data folder).
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,7 +14,7 @@ let appData = ''
 let oldDir = ''
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim()
 
-/** Alter Datenordner wie in echt: DB im WAL-Modus mit offenen Änderungen, Partition, Kopplung, Erweiterung, Cache, Worktree. */
+/** Old data folder as in reality: DB in WAL mode with open changes, partition, pairing, extension, cache, worktree. */
 function buildOld(withWorktree = false): { repo?: string } {
   oldDir = join(appData, INTERNAL_NAME)
   mkdirSync(join(oldDir, 'data', 'attachments'), { recursive: true })
@@ -27,7 +27,7 @@ function buildOld(withWorktree = false): { repo?: string } {
   for (let i = 0; i < 50; i++) ins.run(`t${i}`, join(oldDir, 'data', 'worktrees', 'p', `t${i}`), JSON.stringify({ file: join(oldDir, 'data', 'attachments', `a${i}.png`) }), i)
   db.prepare('INSERT INTO secrets VALUES (?, ?)').run('token', 'ss:' + Buffer.from('verschlüsselt-mit-leitstand-safe-storage').toString('base64'))
   db.prepare('INSERT INTO fts VALUES (?)').run('hallo welt')
-  // nicht schließen vor dem Kopieren: Änderungen liegen (teils) noch im WAL
+  // do not close before copying: changes are (partly) still in the WAL
   writeFileSync(join(oldDir, 'data', 'attachments', 'a1.png'), Buffer.alloc(2048, 7))
   mkdirSync(join(oldDir, 'Partitions', 'leitstand-browser', 'Local Storage'), { recursive: true })
   writeFileSync(join(oldDir, 'Partitions', 'leitstand-browser', 'Local Storage', 'x.ldb'), 'ls')
@@ -62,10 +62,10 @@ afterEach(() => {
 const run = (extra: Partial<Parameters<typeof migrateUserData>[0]> = {}) =>
   migrateUserData({ appData, from: INTERNAL_NAME, to: DATA_FOLDER_NAME, now: () => new Date('2026-12-21T13:00:00Z'), oldInstanceRunning: () => false, home: join(appData, 'home'), ...extra })
 
-describe('Datenordner-Umzug', () => {
-  it('kopiert alles, prüft, schreibt Pfade um, lässt den alten Ordner unverändert (plus Hinweis)', () => {
+describe('data folder migration', () => {
+  it('copies everything, verifies, rewrites paths, leaves the old folder unchanged (plus hint)', () => {
     const { repo } = buildOld(true)
-    // Claude-Code-Sitzung des Worktrees unter dem alten Pfad
+    // Claude Code session of the worktree under the old path
     const enc = (p: string) => p.replace(/[^a-zA-Z0-9]/g, '-')
     const sessions = join(appData, 'home', '.claude', 'projects')
     mkdirSync(join(sessions, enc(join(oldDir, 'data', 'worktrees', 'p', 't1'))), { recursive: true })
@@ -76,7 +76,7 @@ describe('Datenordner-Umzug', () => {
     const newDir = join(appData, DATA_FOLDER_NAME)
     expect(r).toEqual({ userData: newDir, status: 'migrated' })
     expect(existsSync(join(newDir, MIGRATION_MARKER))).toBe(true)
-    // Dateien, Partition, Kopplung, Erweiterung, Symlink da; Cache, Laufzeit-Dateien nicht
+    // Files, partition, pairing, extension, symlink there; cache, runtime files not
     expect(readFileSync(join(newDir, 'data', 'attachments', 'a1.png')).length).toBe(2048)
     expect(readFileSync(join(newDir, 'Partitions', 'leitstand-browser', 'Local Storage', 'x.ldb'), 'utf8')).toBe('ls')
     expect(existsSync(join(newDir, 'extension-bridge.json'))).toBe(true)
@@ -86,7 +86,7 @@ describe('Datenordner-Umzug', () => {
     expect(existsSync(join(newDir, 'run'))).toBe(false)
     expect(existsSync(join(newDir, 'SingletonLock'))).toBe(false)
     expect(existsSync(join(newDir, 'data', 'leitstand.db-wal'))).toBe(false)
-    // Datenbank vollständig, Pfade umgeschrieben, verschlüsselte Werte unverändert, FTS intakt
+    // Database complete, paths rewritten, encrypted values unchanged, FTS intact
     const db = new Database(join(newDir, 'data', 'leitstand.db'), { readonly: true })
     expect((db.prepare('SELECT count(*) n FROM threads').get() as { n: number }).n).toBe(50)
     const t1 = db.prepare(`SELECT worktree_path, meta FROM threads WHERE id = 't1'`).get() as { worktree_path: string; meta: string }
@@ -96,23 +96,23 @@ describe('Datenordner-Umzug', () => {
     expect((db.prepare(`SELECT count(*) n FROM fts WHERE fts MATCH 'hallo'`).get() as { n: number }).n).toBe(1)
     expect(db.pragma('integrity_check', { simple: true })).toBe('ok')
     db.close()
-    // alter Ordner: Datenbank unverändert, Hinweisdatei liegt
+    // old folder: database unchanged, hint file exists
     expect(readFileSync(join(oldDir, 'data', 'leitstand.db')).equals(oldDbBefore)).toBe(true)
     expect(readFileSync(join(oldDir, OLD_FOLDER_NOTE), 'utf8')).toMatch(/Backup since the move to “Alraune”/)
     expect(existsSync(join(oldDir, 'Cache', 'Cache_Data', 'big'))).toBe(true)
-    // Worktree: Git kennt den neuen Ort
+    // Worktree: git knows the new location
     const list = git(repo!, 'worktree', 'list', '--porcelain')
     expect(list).toContain(join(newDir, 'data', 'worktrees', 'p', 't1'))
     expect(git(join(newDir, 'data', 'worktrees', 'p', 't1'), 'branch', '--show-current')).toBe('thread-1')
-    // Sitzung auch unter dem neuen Pfad (Kopie), fremder Ordner mit ähnlichem Namen nicht
+    // Session also under the new path (copy), a foreign folder with a similar name not
     expect(existsSync(join(sessions, enc(join(newDir, 'data', 'worktrees', 'p', 't1')), 's1.jsonl'))).toBe(true)
     expect(existsSync(join(sessions, enc(join(oldDir, 'data', 'worktrees', 'p', 't1')), 's1.jsonl'))).toBe(true)
     expect(readdirSync(sessions).filter((n) => n.startsWith(enc(newDir) + '2'))).toEqual([])
-    // keine Zwischenordner übrig
+    // no intermediate folders left
     expect(readdirSync(appData).filter((n) => n.includes('.umzug-'))).toEqual([])
   })
 
-  it('Fehler mitten im Kopieren: Kopie wird verworfen, der alte Ordner bleibt in Gebrauch', () => {
+  it('error in the middle of copying: copy is discarded, the old folder stays in use', () => {
     buildOld()
     const r = run({ failAfterFiles: 2 })
     expect(r.status).toBe('failed')
@@ -121,27 +121,27 @@ describe('Datenordner-Umzug', () => {
     expect(existsSync(join(appData, DATA_FOLDER_NAME))).toBe(false)
     expect(readdirSync(appData).filter((n) => n.includes('.umzug-'))).toEqual([])
     expect(existsSync(join(oldDir, OLD_FOLDER_NOTE))).toBe(false)
-    // nächster Start versucht es erneut und schafft es
+    // next start tries again and succeeds
     expect(run().status).toBe('migrated')
   })
 
-  it('nach MAX_ATTEMPTS Fehlversuchen kein automatischer Versuch mehr; liegengebliebene Zwischenordner werden entfernt', () => {
+  it('after MAX_ATTEMPTS failed attempts no automatic attempt anymore; leftover intermediate folders are removed', () => {
     buildOld()
     for (let i = 0; i < MAX_ATTEMPTS; i++) expect(run({ failAfterFiles: 1 })).toMatchObject({ status: 'failed', userData: oldDir })
-    // Absturz mitten im Kopieren hinterlässt einen Zwischenordner
+    // Crash in the middle of copying leaves an intermediate folder behind
     mkdirSync(join(appData, `${DATA_FOLDER_NAME}.umzug-alt`, 'data'), { recursive: true })
     const r = run()
     expect(r).toMatchObject({ status: 'failed', userData: oldDir, gaveUp: true })
     expect(r.error).toMatch(/Testfehler/)
     expect(existsSync(join(appData, DATA_FOLDER_NAME))).toBe(false)
-    // Zähler löschen = neu versuchen; dabei wird der alte Zwischenordner aufgeräumt
+    // Delete counter = try again; the old intermediate folder is cleaned up in the process
     rmSync(join(oldDir, ATTEMPTS_FILE))
     expect(run().status).toBe('migrated')
     expect(readdirSync(appData).filter((n) => n.includes('.umzug-'))).toEqual([])
     expect(existsSync(join(appData, DATA_FOLDER_NAME, ATTEMPTS_FILE))).toBe(false)
   })
 
-  it('SQLite-Dateien in Worktrees werden byte-genau kopiert (kein VACUUM)', () => {
+  it('SQLite files in worktrees are copied byte-exactly (no VACUUM)', () => {
     buildOld()
     const wt = join(oldDir, 'data', 'worktrees', 'p', 't9')
     mkdirSync(wt, { recursive: true })
@@ -153,7 +153,7 @@ describe('Datenordner-Umzug', () => {
     expect(readFileSync(copy).equals(readFileSync(join(wt, 'fixture.db')))).toBe(true)
   })
 
-  it('zweiter Start: kein erneuter Umzug', () => {
+  it('second start: no repeated migration', () => {
     buildOld()
     expect(run().status).toBe('migrated')
     writeFileSync(join(appData, DATA_FOLDER_NAME, 'neu-seit-umzug.txt'), 'x')
@@ -162,17 +162,17 @@ describe('Datenordner-Umzug', () => {
     expect(existsSync(join(appData, DATA_FOLDER_NAME, 'neu-seit-umzug.txt'))).toBe(true)
   })
 
-  it('Neuinstallation ohne alten Ordner: gleich der neue Ordner', () => {
+  it('fresh install without old folder: straight to the new folder', () => {
     expect(run()).toEqual({ userData: join(appData, DATA_FOLDER_NAME), status: 'current' })
   })
 
-  it('läuft noch eine alte Instanz, wird diesmal nicht umgezogen', () => {
+  it('if an old instance is still running, no migration this time', () => {
     buildOld()
     expect(run({ oldInstanceRunning: () => true })).toEqual({ userData: oldDir, status: 'deferred' })
     expect(existsSync(join(appData, DATA_FOLDER_NAME))).toBe(false)
   })
 
-  it('ein neuer Ordner ohne Marke (abgebrochener Versuch) wird beiseitegelegt, nicht gelöscht', () => {
+  it('a new folder without marker (aborted attempt) is set aside, not deleted', () => {
     buildOld()
     mkdirSync(join(appData, DATA_FOLDER_NAME))
     writeFileSync(join(appData, DATA_FOLDER_NAME, 'rest.txt'), 'r')
@@ -181,7 +181,7 @@ describe('Datenordner-Umzug', () => {
     expect(readFileSync(join(appData, aside, 'rest.txt'), 'utf8')).toBe('r')
   })
 
-  it('rewritePaths ändert nur Text mit dem genauen Präfix', () => {
+  it('rewritePaths only changes text with the exact prefix', () => {
     const f = join(appData, 'x.db')
     const db = new Database(f)
     db.exec(`CREATE TABLE a (p TEXT, n INTEGER, b BLOB)`)
@@ -194,7 +194,7 @@ describe('Datenordner-Umzug', () => {
     d2.close()
   })
 
-  it('Host-Manifest und Kopplung zeigen nach dem Umzug beim nächsten Start auf den neuen Ordner', () => {
+  it('host manifest and pairing point to the new folder on the next start after the migration', () => {
     buildOld()
     const chromeHosts = join(appData, 'Google', 'Chrome', 'NativeMessagingHosts')
     mkdirSync(chromeHosts, { recursive: true })
@@ -212,7 +212,7 @@ describe('Datenordner-Umzug', () => {
       expect(JSON.parse(readFileSync(join(userData, 'extension-bridge.json'), 'utf8')).socket.startsWith(join(userData))).toBe(true)
       expect(readFileSync(join(userData, 'native-host', 'alraune-bridge-host'), 'utf8')).toContain(`'/Applications/Alraune Test.app/Contents/MacOS/Alraune'`)
       expect(JSON.parse(readFileSync(join(userData, 'chrome-extension', 'manifest.json'), 'utf8')).version).toBe('0.2.0')
-      // zweiter Start: nichts zu schreiben
+      // second start: nothing to write
       expect(refreshNativeHost({ dataDir: userData, execPath: '/Applications/Alraune Test.app/Contents/MacOS/Alraune', hostSource: join(src, 'host.cjs'), extensionSource: join(src, 'chrome'), hostDirs: [chromeHosts] })).toEqual([])
       expect(lstatSync(join(userData, 'native-host', 'alraune-bridge-host')).mode & 0o777).toBe(0o700)
     } finally {

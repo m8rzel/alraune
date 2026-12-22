@@ -1,7 +1,7 @@
-// Threads wie bei claude.ai: Zeile „An Thread … weitergegeben“ / „Neuer Thread … gestartet“ unter der Nutzer-Nachricht im
-// Projekt-Chat, Kennzeichnung „vom Koordinator“ samt Nutzerworten im Thread, und Kurzfassung direkter Thread-Nachrichten
-// im Kontext des nächsten Koordinator-Zugs. Der Koordinator ist ein Ersatz-Adapter, der die echten Koordinator-Werkzeuge
-// (thread_start, thread_message) aufruft – kein echtes Modell.
+// Threads like on claude.ai: line "Passed on to thread …" / "New thread … started" under the user message in the
+// project chat, marking "from the coordinator" including user words in the thread, and summary of direct thread messages
+// in the context of the next coordinator turn. The coordinator is a stand-in adapter that calls the real coordinator tools
+// (thread_start, thread_message) – no real model.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,11 +23,11 @@ import { sendToThread, startThread, waitForThreadIdle } from '../src/main/thread
 
 type ToolCall = { name: string; args: Record<string, unknown> }
 
-/** Ersatz-Harness: als Koordinator ruft sie je Zug die vorgegebenen Werkzeuge auf, als Thread antwortet sie nur. */
+/** Stand-in harness: as coordinator it calls the given tools per turn, as a thread it only answers. */
 class FakeHarness implements HarnessAdapter {
   readonly id = 'claude-code' as const
   coordinatorInputs: HarnessRunInput[] = []
-  /** Werkzeug-Aufrufe je Koordinator-Zug; Funktion bekommt die Projekt-Kennung (für thread_id aus der Liste) */
+  /** Tool calls per coordinator turn; the function receives the project ID (for thread_id from the list) */
   turns: Array<(projectId: string) => ToolCall[]> = []
   async detect() {
     return { id: this.id, label: 'Ersatz', installed: true, binaryPath: null, version: '1', loggedIn: true, plan: null, status: 'connected' as const, detail: null, models: [] }
@@ -77,8 +77,8 @@ afterAll(() => {
 const project = () => getRepo().createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-route-p-')) })
 const userMessages = (projectId: string) => getRepo().listMessages(projectId, null).filter((m) => m.role === 'user')
 
-describe('Logik: Weitergabe-Zeilen', () => {
-  it('liest nur gültige Einträge, je Thread eine Zeile, „gestartet“ bleibt gestartet', () => {
+describe('logic: passing-on lines', () => {
+  it('reads only valid entries, one line per thread, "started" stays started', () => {
     expect(routedThreadsOf({ routedThreads: [{ threadId: 'thr_1', title: 'A', action: 'started' }, { threadId: 2 }, null, { threadId: 'x', action: 'gelöscht' }] })).toEqual([
       { threadId: 'thr_1', title: 'A', action: 'started' }
     ])
@@ -96,14 +96,14 @@ describe('Logik: Weitergabe-Zeilen', () => {
     expect(userWordsOf({ userWords: 'mach das' })).toBe('mach das')
   })
 
-  it('Kurzfassung direkter Nachrichten: wer, welcher Thread, ein Satz', () => {
+  it('summary of direct messages: who, which thread, one sentence', () => {
     expect(firstSentence('Bitte die Tests reparieren. Danach den Build prüfen und alles committen.')).toBe('Bitte die Tests reparieren.')
     expect(firstSentence('x'.repeat(500))).toHaveLength(200)
     expect(directThreadNote({ title: 'Login', threadId: 'thr_9', text: 'Nimm OAuth.\nUnd dann …' })).toBe('The user wrote directly in the thread: “Login” (thr_9) – Nimm OAuth.')
     expect(directThreadNote({ title: 'Neu', threadId: 'thr_8', text: 'Bau X', started: true })).toBe('The user started a thread directly: “Neu” (thr_8) – Bau X')
   })
 
-  it('Herkunft: Vermerk an der jüngsten Nutzer-Nachricht des laufenden Zugs, ohne Zug nichts', () => {
+  it('origin: note on the latest user message of the running turn, nothing without a turn', () => {
     const p = project()
     const repo = getRepo()
     const a = repo.addMessage({ projectId: p.id, role: 'user', content: 'eins' })
@@ -117,23 +117,23 @@ describe('Logik: Weitergabe-Zeilen', () => {
     expect(noteRoutedThread(p.id, { threadId: 'thr_y', title: 'Y', action: 'messaged' })).toBe(false)
     expect(routedThreadsOf(repo.getMessage(a.id)!.meta)).toEqual([])
     expect(routedThreadsOf(repo.getMessage(b.id)!.meta)).toEqual([{ threadId: 'thr_x', title: 'X', action: 'started' }])
-    // Oberfläche bekommt die geänderte Nachricht (ersetzt sie in der Liste)
+    // The UI gets the changed message (replaces it in the list)
     expect(ui.some((e) => e.type === 'message.created' && e.message.id === b.id && Array.isArray(e.message.meta.routedThreads))).toBe(true)
   })
 })
 
-describe('Ablauf mit Ersatz-Harness als Koordinator', () => {
-  it('eine Nachricht, zwei Themen: neuer Thread und bestehender Thread – Zeilen am Auslöser, Kennzeichnung im Thread', async () => {
+describe('flow with stand-in harness as coordinator', () => {
+  it('one message, two topics: new thread and existing thread – lines at the trigger, marking in the thread', async () => {
     const p = project()
     const repo = getRepo()
-    // Zug 1: startet „Login prüfen“
+    // Turn 1: starts "Login prüfen"
     fake.turns.push(() => [{ name: 'thread_start', args: { title: 'Login prüfen', prompt: 'Prüfe den Login-Ablauf.', user_words: 'Schau dir den Login an' } }])
     sendChat(p.id, 'Schau dir den Login an')
     await waitForCoordinatorIdle(p.id)
     const login = repo.listThreads(p.id).find((t) => t.title === 'Login prüfen')!
     await waitForThreadIdle(login.id)
 
-    // Zug 2: Folgeauftrag an „Login prüfen“ und parallel neuer Thread „Doku“
+    // Turn 2: follow-up task to "Login prüfen" and in parallel new thread "Doku"
     fake.turns.push((pid) => {
       const tid = getRepo().listThreads(pid).find((t) => t.title === 'Login prüfen')!.id
       return [
@@ -154,7 +154,7 @@ describe('Ablauf mit Ersatz-Harness als Koordinator', () => {
       { threadId: doku.id, title: 'Doku schreiben', action: 'started' }
     ])
 
-    // Im Thread: Nachrichten des Koordinators mit Rolle coordinator; Nutzerworte nur, wo er sie mitgegeben hat
+    // In the thread: coordinator messages with role coordinator; user words only where it passed them along
     const loginMsgs = repo.listMessages(p.id, login.id).filter((m) => m.kind === 'text' && m.role === 'coordinator')
     expect(loginMsgs.map((m) => [m.content, userWordsOf(m.meta)])).toEqual([
       ['Prüfe den Login-Ablauf.', 'Schau dir den Login an'],
@@ -162,18 +162,18 @@ describe('Ablauf mit Ersatz-Harness als Koordinator', () => {
     ])
     const dokuStart = repo.listMessages(p.id, doku.id).find((m) => m.kind === 'text' && m.role === 'coordinator')!
     expect(userWordsOf(dokuStart.meta)).toBeNull()
-    // Der Koordinator schreibt nie als Nutzer in den Thread
+    // The coordinator never writes into the thread as the user
     expect(repo.listMessages(p.id, login.id).some((m) => m.role === 'user')).toBe(false)
   })
 
-  it('Zug ohne Weitergabe: keine Zeile; zwei eingereihte Nachrichten: Zeile an der letzten', async () => {
+  it('turn without passing on: no line; two queued messages: line at the last one', async () => {
     const p = project()
     fake.turns.push(() => [])
     sendChat(p.id, 'Nur eine Frage')
     await waitForCoordinatorIdle(p.id)
     expect(routedThreadsOf(userMessages(p.id)[0].meta)).toEqual([])
 
-    // Zwei Nachrichten, während der Koordinator schon arbeitet → ein Zug für beide
+    // Two messages while the coordinator is already working → one turn for both
     fake.turns.push(() => [])
     fake.turns.push(() => [{ name: 'thread_start', args: { title: 'Sammelauftrag', prompt: 'Mach A und B.' } }])
     sendChat(p.id, 'Hallo')
@@ -187,7 +187,7 @@ describe('Ablauf mit Ersatz-Harness als Koordinator', () => {
     expect(routed.map((m) => m.content)).toEqual(['B'])
   })
 
-  it('thread_start außerhalb eines Zugs (kein Auslöser): Thread startet, keine Zeile, kein Fehler', async () => {
+  it('thread_start outside a turn (no trigger): thread starts, no line, no error', async () => {
     const p = project()
     const def = coordinatorToolDefs(p.id).find((d) => d.name === 'thread_start')!
     const res = await def.handler({ title: 'Ohne Zug', prompt: 'x' } as never, {})
@@ -198,8 +198,8 @@ describe('Ablauf mit Ersatz-Harness als Koordinator', () => {
   })
 })
 
-describe('Direkt im Thread geschrieben → Koordinator weiß es beim nächsten Zug', () => {
-  it('ein Satz mit Thread und Titel im <hinweise>-Block, nicht die Historie; Koordinator-Nachrichten melden nichts', async () => {
+describe('written directly in the thread → coordinator knows it on the next turn', () => {
+  it('one sentence with thread and title in the <hinweise> block, not the history; coordinator messages report nothing', async () => {
     const p = project()
     const wakes: boolean[] = []
     onCoordinatorNote((pid, o) => pid === p.id && wakes.push(o.wake))
@@ -211,11 +211,11 @@ describe('Direkt im Thread geschrieben → Koordinator weiß es beim nächsten Z
     const long = 'Nimm Semikolon als Trenner. ' + 'Geheimes Detail aus dem Verlauf. '.repeat(40)
     await sendToThread(t.id, long, { from: 'user' })
     await waitForThreadIdle(t.id)
-    // Vom Koordinator: kein Hinweis an ihn selbst
+    // From the coordinator: no hint to itself
     await sendToThread(t.id, 'Und Kopfzeile dazu.', { from: 'coordinator' })
     await waitForThreadIdle(t.id)
     expect(peekCoordinatorNotes(p.id)).toEqual([`The user wrote directly in the thread: “Export bauen” (${t.id}) – Nimm Semikolon als Trenner.`])
-    // Reiner Kontext: stößt keinen eigenen Zug an
+    // Pure context: does not trigger its own turn
     expect(wakes).toEqual([false, false])
 
     fake.turns.push(() => [])
@@ -224,11 +224,11 @@ describe('Direkt im Thread geschrieben → Koordinator weiß es beim nächsten Z
     const prompt = fake.coordinatorInputs.at(-1)!.prompt
     expect(prompt).toMatch(new RegExp(`<notes>\\n- The user wrote directly in the thread: “Export bauen” \\(${t.id}\\) – Nimm Semikolon als Trenner\\.\\n</notes>`))
     expect(prompt).not.toContain('Geheimes Detail')
-    expect(prompt).not.toContain('Baue den CSV-Export') // schon im vorigen Zug abgeholt (hier aus dem Test genommen)
+    expect(prompt).not.toContain('Baue den CSV-Export') // already picked up in the previous turn (taken out of the test here)
     expect(peekCoordinatorNotes(p.id)).toEqual([])
   })
 
-  it('Anhang-Block und Pfade gehen nicht in den Hinweis', async () => {
+  it('attachment block and paths do not go into the hint', async () => {
     const p = project()
     const t = await startThread({ projectId: p.id, title: 'Bilder', prompt: 'x', startedBy: 'coordinator' })
     await waitForThreadIdle(t.id)
@@ -241,8 +241,8 @@ describe('Direkt im Thread geschrieben → Koordinator weiß es beim nächsten Z
   })
 })
 
-describe('Abgleich: Weitergabe-Zeilen und Nutzerworte bleiben bewusst lokal', () => {
-  it('gehen nicht in den Datensatz, ein empfangenes Update löscht sie nicht', () => {
+describe('sync: passing-on lines and user words deliberately stay local', () => {
+  it('do not go into the record, a received update does not delete them', () => {
     const p = project()
     const repo = getRepo()
     const m = repo.addMessage({ projectId: p.id, role: 'user', content: 'hallo', meta: { routedThreads: [{ threadId: 'thr_1', title: 'A', action: 'started' }], userWords: 'w' } })
@@ -256,7 +256,7 @@ describe('Abgleich: Weitergabe-Zeilen und Nutzerworte bleiben bewusst lokal', ()
 })
 
 describe('withoutRoutedThreadCards', () => {
-  it('blendet die Thread-Karte aus, wenn der Thread schon unter der Nutzer-Nachricht steht', () => {
+  it('hides the thread card when the thread is already shown under the user message', () => {
     const msgs = [
       { id: 'u', kind: 'text', meta: { routedThreads: [{ threadId: 't1', title: 'A', action: 'started' }] } },
       { id: 'c1', kind: 'thread_card', meta: { threadId: 't1' } },
@@ -265,14 +265,14 @@ describe('withoutRoutedThreadCards', () => {
     ]
     expect(withoutRoutedThreadCards(msgs).map((m) => m.id)).toEqual(['u', 'c2', 'x'])
   })
-  it('behält die Karte, wenn der Thread nur weitergegeben, nicht hier gestartet wurde', () => {
+  it('keeps the card when the thread was only passed on, not started here', () => {
     const msgs = [
       { id: 'c', kind: 'thread_card', meta: { threadId: 't1' } },
       { id: 'u', kind: 'text', meta: { routedThreads: [{ threadId: 't1', title: 'A', action: 'messaged' }] } }
     ]
     expect(withoutRoutedThreadCards(msgs).map((m) => m.id)).toEqual(['c', 'u'])
   })
-  it('lässt Verläufe ohne Weitergabe-Zeilen unverändert', () => {
+  it('leaves histories without passing-on lines unchanged', () => {
     const msgs = [{ id: 'c', kind: 'thread_card', meta: { threadId: 't1' } }]
     expect(withoutRoutedThreadCards(msgs)).toBe(msgs)
   })

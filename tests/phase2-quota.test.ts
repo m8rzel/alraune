@@ -1,4 +1,4 @@
-// Kontingent-Parser (echte Ausgabeformen von Claude Code 2.1.348 und Codex 0.178.0), Verbrauch, Ollama-Aufteilung.
+// Quota parsers (real output forms of Claude Code 2.1.348 and Codex 0.178.0), usage, Ollama split.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,8 +30,8 @@ const CODEX_LINE = JSON.stringify({
   }
 })
 
-describe('Kontingent-Parser', () => {
-  it('Claude rate_limit_event → Füllstand 7 Tage', () => {
+describe('quota parsers', () => {
+  it('Claude rate_limit_event → fill level 7 days', () => {
     const s = parseClaudeRateLimitEvent(CLAUDE_EVENT)!
     expect(s.status).toBe('allowed')
     expect(s.windows).toEqual([{ label: '7 Tage', usedPercent: 9, resetsAt: new Date(1797577200 * 1000).toISOString() }])
@@ -42,7 +42,7 @@ describe('Kontingent-Parser', () => {
     expect(parseClaudeRateLimitEvent({ type: 'result' })).toBeNull()
   })
 
-  it('Claude-Parser meldet Füllstand und Token über den Seitenkanal', () => {
+  it('Claude parser reports fill level and tokens via the side channel', () => {
     const got: unknown[] = []
     setQuotaSink({ snapshot: (h, s) => got.push([h, s.windows.length]), usage: (h, u) => got.push([h, u]) })
     const p = new ClaudeStreamParser()
@@ -55,7 +55,7 @@ describe('Kontingent-Parser', () => {
     ])
   })
 
-  it('Codex token_count → Fenster 30 Tage, Plan, Limit erreicht', () => {
+  it('Codex token_count → window 30 days, plan, limit reached', () => {
     const s = parseCodexTokenCountLine(CODEX_LINE)!
     expect(s.windows).toEqual([{ label: '30 Tage', usedPercent: 12.5, resetsAt: new Date(1800031718 * 1000).toISOString() }])
     expect(s.plan).toBe('free')
@@ -68,7 +68,7 @@ describe('Kontingent-Parser', () => {
     expect(windowLabelFromMinutes(10080)).toBe('7 Tage')
   })
 
-  it('liest die neueste Codex-Logdatei', () => {
+  it('reads the newest Codex log file', () => {
     const home = mkdtempSync(join(tmpdir(), 'codex-home-'))
     const dir = join(home, 'sessions', '2026', '12', '16')
     mkdirSync(dir, { recursive: true })
@@ -78,7 +78,7 @@ describe('Kontingent-Parser', () => {
     expect(readCodexQuota(join(home, 'gibtsnicht'))).toBeNull()
   })
 
-  it('Verbrauch der Woche aus eigenen Events, ohne Daten null statt 0', () => {
+  it('usage of the week from own events, null instead of 0 without data', () => {
     const now = Date.parse('2026-12-16T12:00:00Z')
     const ev = (type: string, payload: Record<string, unknown>, daysAgo: number) => ({ id: 'e', projectId: null, threadId: null, type, payload, createdAt: new Date(now - daysAgo * 86400000).toISOString() })
     const events = [
@@ -92,7 +92,7 @@ describe('Kontingent-Parser', () => {
     expect(weekUsage(events, 'codex', now)).toEqual({ runs: 1, costUsd: null, inputTokens: null, outputTokens: null })
   })
 
-  it('Ollama: reine Embedding-Modelle zählen nicht als Chat-Modelle', () => {
+  it('Ollama: pure embedding models do not count as chat models', () => {
     expect(
       splitOllamaModels({ models: [{ name: 'qwen3-embedding:0.6b', capabilities: ['tools', 'thinking', 'embedding'] }, { name: 'qwen3-coder', capabilities: ['completion', 'tools'] }, { name: 'alt' }] })
     ).toEqual({ models: ['qwen3-coder', 'alt'], embeddingOnly: ['qwen3-embedding:0.6b'] })

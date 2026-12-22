@@ -1,5 +1,5 @@
-// Testaufbau für den Gerätewechsel: zwei "Geräte" (je HOME + Datenordner + Datenbank) auf einem Rechner.
-// Fasst nie das echte ~/.claude an – HOME ist immer ein Temp-Ordner.
+// Test setup for the device handoff: two "devices" (each HOME + data folder + database) on one machine.
+// Never touches the real ~/.claude – HOME is always a temp folder.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ import { walkTree } from '../src/main/handoff/files'
 import { claudeProjectDirName } from '../src/main/handoff/paths'
 import { DEFAULT_EXCLUDE_DIRS } from '../src/main/handoff/types'
 
-// git im Test ohne Nutzer-/Systemkonfiguration (keine Hooks, keine Signatur)
+// git in the test without user/system configuration (no hooks, no signature)
 process.env.GIT_CONFIG_GLOBAL = '/dev/null'
 process.env.GIT_CONFIG_NOSYSTEM = '1'
 
@@ -50,7 +50,7 @@ export interface SourceSetup {
   threadSession: string
 }
 
-/** Projekt mit Git-Repo (Commit + Änderung + nicht versionierte Datei), Thread mit Worktree, Memory, Routing, Transkripte. */
+/** Project with a Git repo (commit + change + unversioned file), thread with worktree, memory, routing, transcripts. */
 export function setupSource(a: Device, opts: { bigFileBytes?: number } = {}): SourceSetup {
   const projectPath = join(a.home, 'Projekte', 'demo')
   mkdirSync(join(projectPath, 'src'), { recursive: true })
@@ -62,7 +62,7 @@ export function setupSource(a: Device, opts: { bigFileBytes?: number } = {}): So
   writeFileSync(join(projectPath, '.gitignore'), 'node_modules\n.env\n')
   git(projectPath, 'add', '.')
   git(projectPath, 'commit', '-q', '-m', 'Start')
-  // nicht committete Änderung + nicht versionierte Datei + ignorierte Dateien
+  // uncommitted change + unversioned file + ignored files
   writeFileSync(join(projectPath, 'README.md'), '# Demo\n\nGeändert, nicht committet.\n')
   writeFileSync(join(projectPath, 'notes.txt'), 'nicht versioniert\n')
   writeFileSync(join(projectPath, '.env'), 'API_KEY=nur-projektinhalt\n')
@@ -105,7 +105,7 @@ export function setupSource(a: Device, opts: { bigFileBytes?: number } = {}): So
   writeFileSync(join(a.dataDir, 'artifacts', project.id, 'bericht.html'), '<h1>Bericht</h1>')
   repo.addArtifact({ projectId: project.id, threadId: thread.id, title: 'Bericht', kind: 'html', path: 'bericht.html' })
 
-  // gefälschte Claude-Code-Transkripte + Login-Datei, die nie mitwandern darf
+  // fake Claude Code transcripts + login file that must never move along
   const coordDir = join(a.home, '.claude', 'projects', claudeProjectDirName(projectPath))
   const wtDir = join(a.home, '.claude', 'projects', claudeProjectDirName(worktreePath))
   mkdirSync(coordDir, { recursive: true })
@@ -118,7 +118,7 @@ export function setupSource(a: Device, opts: { bigFileBytes?: number } = {}): So
   return { projectId: project.id, threadId: thread.id, projectPath, worktreePath, coordSession, threadSession }
 }
 
-/** Relativer Pfad → sha256 aller Dateien eines Baums (ohne Build-Ordner). */
+/** Relative path → sha256 of all files of a tree (without build folder). */
 export function treeHashes(root: string, skip: (rel: string) => boolean = () => false): Record<string, string> {
   const out: Record<string, string> = {}
   for (const w of walkTree(root, { excludeDirs: DEFAULT_EXCLUDE_DIRS })) {

@@ -8,15 +8,15 @@ import { BrandSvg } from '../HarnessLogo'
 import { t, tn } from '@shared/i18n'
 
 /**
- * Docker-Ort wählen: vorhandenen Container nehmen oder aus einem lokalen Image einen anlegen.
- * Images werden nur auf Klick auf „Image laden“ gezogen.
+ * Choose a Docker location: take an existing container or create one from a local image.
+ * Images are only pulled on a click on "Pull image".
  */
 export function DockerPanel({ projectId, value, onChange }: { projectId: string; value: string; onChange: (container: string) => void }) {
   const status = useApi('locations.dockerStatus', [])
   const containers = useApi('locations.dockerContainers', status.data?.available ? [] : null)
   const images = useApi('locations.dockerImages', status.data?.available ? [] : null)
   const [image, setImage] = useState('')
-  // Standard aus: Login-Dateien nur auf ausdrücklichen Haken read-only einhängen
+  // Off by default: mount login files read-only only when explicitly ticked
   const [mountLogins, setMountLogins] = useState(false)
   const loginMounts = useApi('locations.loginMounts', [])
   const [busy, setBusy] = useState<null | 'pull' | 'create' | 'start' | 'remove'>(null)

@@ -1,5 +1,5 @@
-// Startseite: wohin die Nachricht geht – Koordinator des Projekts, automatisch (Routing) oder eine feste Harness
-// (mit Logo und Anmeldestatus), dazu optional das Modell. Funktioniert auch ganz ohne Projekt.
+// Home page: where the message goes – the project's coordinator, automatic (routing) or a fixed harness
+// (with logo and sign-in status), plus the model optionally. Also works entirely without a project.
 import { useRef, useState } from 'react'
 import { Check, ChevronDown, Sparkles, Waypoints } from 'lucide-react'
 import type { HarnessQuota } from '@shared/api/phase2'
@@ -17,7 +17,7 @@ export function homeTargetLabel(target: HomeTarget): string {
   return target === 'coordinator' ? t('Coordinator') : target === 'auto' ? t('Automatic') : HARNESS_LABELS[target]
 }
 
-/** Nicht wählbar: nur nicht installiert oder nicht angemeldet – mit Grund und Hinweis. Limit und Erkennungsfehler bleiben wählbar. */
+/** Not selectable: only not installed or not signed in – with reason and hint. Limit and detection errors stay selectable. */
 export function harnessBlocked(info: HarnessInfo | undefined, quota: HarnessQuota | undefined): string | null {
   if (!info) return null
   const pick = harnessPickability(info.id, info, { limited: harnessState(info, quota) === 'limited' })
@@ -27,9 +27,9 @@ export function harnessBlocked(info: HarnessInfo | undefined, quota: HarnessQuot
 export function HomeTargetPicker(p: {
   target: HomeTarget
   model: string | null
-  /** Mit Projekt gibt es den Eintrag „Koordinator“. */
+  /** With a project there is the entry "Coordinator". */
   withCoordinator: boolean
-  /** Harness, mit der der Koordinator des Projekts läuft (frei wählbar im Projekt-Chat). */
+  /** Harness the project's coordinator runs with (freely selectable in the project chat). */
   coordinatorHarness?: HarnessId | null
   list: HarnessInfo[] | undefined
   quotas: HarnessQuota[] | undefined

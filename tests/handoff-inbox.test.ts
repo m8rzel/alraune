@@ -1,5 +1,5 @@
-// Chats ohne Projekt beim Gerätewechsel: einzelne Chats ziehen samt Ordner und Transkript um, werden auf der Quelle
-// einzeln gesperrt und lassen andere Chats ohne Projekt auf beiden Geräten unberührt – hin und zurück.
+// Chats without a project on device switch: individual chats move along with their folder and transcript, are
+// locked individually on the source and leave other chats without a project untouched on both devices – there and back.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -24,7 +24,7 @@ async function serve(dev: Device): Promise<string> {
   return peerUrl('127.0.0.1', s.port)
 }
 
-/** Chat ohne Projekt mit eigenem Ordner, Nachricht, Einstellung und (optional) Claude-Transkript. */
+/** Chat without a project with its own folder, message, setting and (optionally) Claude transcript. */
 function chat(dev: Device, title: string, opts: { session?: string } = {}): string {
   if (!dev.repo.getProject(INBOX_PROJECT_ID)) dev.repo.createProject({ id: INBOX_PROJECT_ID, name: 'Ohne Projekt', path: join(dev.dataDir, 'scratch') })
   const t = dev.repo.createThread({ projectId: INBOX_PROJECT_ID, title, harness: 'claude-code', status: 'review' })
@@ -45,8 +45,8 @@ function chat(dev: Device, title: string, opts: { session?: string } = {}): stri
 const deps = (d: Device) => ({ repo: d.repo, dataDir: d.dataDir, home: d.home, deviceName: d.name, threads: threadStub().control })
 const messages = (d: Device, tid: string) => d.repo.listMessages(INBOX_PROJECT_ID, tid).map((m) => m.content)
 
-describe('Chats ohne Projekt beim Gerätewechsel', () => {
-  it('zieht einen Chat um, sperrt nur ihn und lässt andere Chats auf beiden Seiten unberührt – und zurück', async () => {
+describe('Chats without a project on device switch', () => {
+  it('moves a chat, locks only it and leaves other chats untouched on both sides – and back', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
     const B = makeDevice(root, 'Mac-mini')
@@ -55,13 +55,13 @@ describe('Chats ohne Projekt beim Gerätewechsel', () => {
     const y = chat(A, 'Bleibt hier')
     const z = chat(B, 'Schon drüben')
     B.repo.setSetting(`permissions.level.${INBOX_PROJECT_ID}`, 'frei')
-    // Connector-Auswahl für neue Chats ohne Projekt: Sache des Geräts, ein Chat-Wechsel überschreibt sie nicht
+    // Connector selection for new chats without a project: belongs to the device, a chat switch does not overwrite it
     B.repo.setSetting(`drafts.connectorsOff.${INBOX_PROJECT_ID}`, ['con_b'])
     const urlB = await serve(B)
 
     await performHandoff(deps(A), INBOX_PROJECT_ID, { baseUrl: urlB, name: 'Mac mini' }, { threadIds: [x] })
 
-    // Ziel: Chat x mit Ordner, Nachricht, Einstellung und umgeschriebenem Transkript
+    // Target: chat x with folder, message, setting and rewritten transcript
     const xb = B.repo.getThread(x)!
     expect(xb.worktreePath).toBe(join(B.dataDir, 'scratch', x))
     expect(xb.lockedByDevice).toBeNull()
@@ -70,20 +70,20 @@ describe('Chats ohne Projekt beim Gerätewechsel', () => {
     expect(B.repo.getSetting(`threads.nextModel.${x}`, null)).toBe('haiku')
     const transcript = join(B.home, '.claude', 'projects', claudeProjectDirName(join(B.dataDir, 'scratch', x)), `${session}.jsonl`)
     expect(readFileSync(transcript, 'utf8')).toContain(join(B.dataDir, 'scratch', x))
-    // Ziel: fremder Chat z, seine Dateien und die geräteeigene Rechte-Stufe bleiben; y kam nicht mit
+    // Target: foreign chat z, its files and the device's own permission level stay; y did not come along
     expect(B.repo.getThread(z)).not.toBeNull()
     expect(messages(B, z)).toEqual(['Frage in Schon drüben'])
     expect(existsSync(join(B.dataDir, 'scratch', z, 'notiz.md'))).toBe(true)
     expect(B.repo.getSetting(`permissions.level.${INBOX_PROJECT_ID}`, null)).toBe('frei')
     expect(B.repo.getSetting(`drafts.connectorsOff.${INBOX_PROJECT_ID}`, null)).toEqual(['con_b'])
     expect(B.repo.getThread(y)).toBeNull()
-    // Quelle: nur x gesperrt, das Inbox-Projekt selbst nicht
+    // Source: only x locked, not the inbox project itself
     expect(A.repo.getThread(x)!.lockedByDevice).toBe('Mac mini')
     expect(A.repo.getThread(y)!.lockedByDevice).toBeNull()
     expect(A.repo.getProject(INBOX_PROJECT_ID)!.lockedByDevice).toBeNull()
     await expect(performHandoff(deps(A), INBOX_PROJECT_ID, { baseUrl: urlB, name: 'Mac mini' }, { threadIds: [x] })).rejects.toThrow(/läuft gerade auf Mac mini/)
 
-    // Drüben weitergearbeitet, dann zurück
+    // Continued working over there, then back
     B.repo.addMessage({ projectId: INBOX_PROJECT_ID, threadId: x, role: 'thread', content: 'Antwort vom Mac mini' })
     writeFileSync(join(B.dataDir, 'scratch', x, 'neu.txt'), 'drüben entstanden\n')
     const urlA = await serve(A)
@@ -98,7 +98,7 @@ describe('Chats ohne Projekt beim Gerätewechsel', () => {
     expect(B.repo.getThread(z)!.lockedByDevice).toBeNull()
   })
 
-  it('ohne Auswahl, mit Projekt-Threads oder als ganzes Projekt: abgelehnt', async () => {
+  it('without a selection, with project threads or as a whole project: rejected', async () => {
     const A = makeDevice(tempRoot(), 'MacBook')
     chat(A, 'Eins')
     const base = { repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name }
@@ -108,7 +108,7 @@ describe('Chats ohne Projekt beim Gerätewechsel', () => {
     await expect(exportBundle({ ...base, projectId: INBOX_PROJECT_ID, threadIds: [pt.id] })).rejects.toThrow(/nicht gefunden/)
   })
 
-  it('manipuliertes Chat-Bündel: fremde IDs, Zeilen und Einstellungen werden abgelehnt, Ordner bleibt scratch/<id>', async () => {
+  it('tampered chat bundle: foreign IDs, rows and settings are rejected, folder stays scratch/<id>', async () => {
     const A = makeDevice(tempRoot(), 'MacBook')
     const B = makeDevice(tempRoot(), 'Mac-mini')
     const x = chat(A, 'Rezept')
@@ -117,19 +117,19 @@ describe('Chats ohne Projekt beim Gerätewechsel', () => {
     const p = B.repo.createProject({ name: 'Projekt B', path: B.home })
     const pt = B.repo.createThread({ projectId: p.id, title: 'Projekt-Chat', harness: 'claude-code' })
     const clone = () => JSON.parse(JSON.stringify(data)) as typeof data
-    // ID eines Projekt-Threads am Ziel in der Auswahl, ohne passende Zeile
+    // ID of a project thread on the target in the selection, without a matching row
     const a = clone()
     a.threadScope = [x, pt.id]
     expect(() => planImport(a, target, B.repo)).toThrow(/passt nicht zur Auswahl/)
-    // Nachricht, die zu einem anderen Thread gehört
+    // Message that belongs to another thread
     const b = clone()
     b.tables.messages = [...b.tables.messages, { ...b.tables.messages[0], id: 'msg_fremd', thread_id: pt.id }]
     expect(() => planImport(b, target, B.repo)).toThrow(/fremde Zeilen \(messages\)/)
-    // Einstellung außerhalb der Chats (Rechte-Stufe)
+    // Setting outside the chats (permission level)
     const c = clone()
     c.tables.settings = [...(c.tables.settings ?? []), { key: `permissions.level.${INBOX_PROJECT_ID}`, value: '"frei"' }]
     expect(() => planImport(c, target, B.repo)).toThrow(/fremde Zeilen \(settings\)/)
-    // Ordner des Chats zeigt auf den ganzen Scratch-Ordner: Ziel bleibt trotzdem scratch/<id>
+    // Chat folder points to the whole scratch folder: target still stays scratch/<id>
     const d = clone()
     const root = d.roots.find((r) => r.kind === 'worktree')!
     root.sourcePath = join(A.dataDir, 'scratch')
@@ -139,7 +139,7 @@ describe('Chats ohne Projekt beim Gerätewechsel', () => {
     expect(B.repo.getThread(pt.id)!.projectId).toBe(p.id)
   })
 
-  it('Chat-Bündel mit der ID einer Projekt-Nachricht am Ziel: Import bricht ab, nichts wird überschrieben', async () => {
+  it('chat bundle with the ID of a project message on the target: import aborts, nothing is overwritten', async () => {
     const A = makeDevice(tempRoot(), 'MacBook')
     const B = makeDevice(tempRoot(), 'Mac-mini')
     const x = chat(A, 'Rezept')
@@ -160,7 +160,7 @@ describe('Chats ohne Projekt beim Gerätewechsel', () => {
     expect(B.repo.getThread(x)).toBeNull()
   })
 
-  it('Konflikt je Chat: hier aktiv und neuer gewinnt, gesperrt wird überschrieben', () => {
+  it('conflict per chat: active here and newer wins, locked gets overwritten', () => {
     const B = makeDevice(tempRoot(), 'Mac-mini')
     const z = chat(B, 'Hier aktiv')
     const row = { id: z, project_id: INBOX_PROJECT_ID, updated_at: '2000-01-01T00:00:00.000Z' }

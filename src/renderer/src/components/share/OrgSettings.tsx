@@ -1,5 +1,5 @@
-// Einstellungen → Organisation: eingehende Einladungen, anlegen, Name, Mitglieder (Rollen, Sicherheitscodes,
-// „wartet auf Schlüssel“), einladen/zurückziehen, Teams, Projekte (zurück in privat), Richtlinien, Notfall-Zugang (24 Wörter), verlassen.
+// Settings → Organization: incoming invitations, create, name, members (roles, safety codes,
+// "waiting for key"), invite/withdraw, teams, projects (back to private), policies, emergency access (24 words), leave.
 import { useState } from 'react'
 import { Building2, CreditCard, FileDown, FolderLock, Hourglass, KeyRound, LogOut, Mail, Plus, Puzzle, Trash2, Users } from 'lucide-react'
 import type { IncomingInvite, OrgDetail, OrgMember, OrgPolicies, OrgRecoveryPart, OrgRole } from '@shared/api/share'
@@ -19,7 +19,7 @@ import { t, tn } from '@shared/i18n'
 
 const INVITE_ROLES: OrgRole[] = ['member', 'admin']
 const roleOptions = () => INVITE_ROLES.map((r) => ({ value: r, label: ORG_ROLE_LABELS[r] }))
-/** Besitzer können die Rolle Besitzer weitergeben (Übergabe vor dem Verlassen) */
+/** Owners can hand over the owner role (handover before leaving) */
 const ownerRoleOptions = () => [...roleOptions(), { value: 'owner' as OrgRole, label: ORG_ROLE_LABELS.owner }]
 
 export function OrgSettings() {
@@ -99,7 +99,7 @@ function IncomingRow({ inv, onAccepted }: { inv: IncomingInvite; onAccepted: (or
           const r = await call('org.accept', inv.id)
           setBusy(false)
           if (r) {
-            // Meist fehlt der Schlüssel noch: erst nach dem Code-Vergleich gibt ein Admin ihn frei
+            // Usually the key is still missing: an admin releases it only after the code comparison
             toast.success(
               r.locked
                 ? t('Invitation accepted. As soon as {name} has confirmed your safety code, you’ll see the name and projects.', { name: inv.invitedBy })
@@ -120,8 +120,8 @@ function CreateOrg({ onCreated }: { onCreated: (id: string) => void }) {
   const call = useShareAct()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
-  // Ohne Abo-Stufe mit Organisationen (Free) erst gar kein Formular, das dann am Server scheitert;
-  // ohne Abrechnung (eigener Server) bleibt es wie bisher
+  // Without a plan tier that has organizations (Free), no form at all that would then fail at the server;
+  // without billing (own server) it stays as before
   const billing = useApi('billing.get', [], onShareEvent)
   if (billing.data?.limits.orgs === false) {
     return (
@@ -156,7 +156,7 @@ function CreateOrg({ onCreated }: { onCreated: (id: string) => void }) {
   )
 }
 
-// ---------------------------------------------------------------- eine Organisation
+// ---------------------------------------------------------------- one organization
 
 function OrgDetailView({ orgId, onLeft }: { orgId: string; onLeft: () => void }) {
   const call = useShareAct()
@@ -222,7 +222,7 @@ function OrgDetailView({ orgId, onLeft }: { orgId: string; onLeft: () => void })
   )
 }
 
-/** Beigetreten, aber noch ohne Schlüssel: was jetzt zu tun ist */
+/** Joined, but no key yet: what to do now */
 function WaitingForKeys({ o }: { o: OrgDetail }) {
   const approver = o.members.find((m) => !m.self && !m.awaitingKeys && isOrgAdmin(m.role))
   return (
@@ -322,7 +322,7 @@ function OrgName({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
 function OrgMemberRow({ o, m, onChanged }: { o: OrgDetail; m: OrgMember; onChanged: () => void }) {
   const call = useShareAct()
   const [busy, setBusy] = useState(false)
-  // Eigentümer bleibt Eigentümer; Admins verwalten nur andere
+  // The owner stays owner; admins only manage others
   const editable = isOrgAdmin(o.role) && !m.self && m.role !== 'owner'
   return (
     <div className="flex flex-col gap-2 border-b border-line-soft py-2.5 last:border-0 @[480px]:flex-row @[480px]:items-start @[480px]:gap-3">
@@ -554,7 +554,7 @@ const ARTIFACT_MODES: [OrgPolicies['artifactConnectors']['mode'], string][] = [
   ['auto', 'Read and change without asking (agree once per page)']
 ]
 
-/** Richtlinie „Artefakt-Connectors“: aus / nur lesend (Standard) / an / ohne Nachfrage, dazu optional erlaubte Connector-Adressen */
+/** Policy "Artifact connectors": off / read only (default) / on / without asking, plus optionally allowed connector addresses */
 function ArtifactConnectors({ o, admin, busy, setBusy, onChanged }: { o: OrgDetail; admin: boolean; busy: boolean; setBusy: (b: boolean) => void; onChanged: () => void }) {
   const call = useShareAct()
   const p = o.policies.artifactConnectors
@@ -632,7 +632,7 @@ function ArtifactConnectors({ o, admin, busy, setBusy, onChanged }: { o: OrgDeta
   )
 }
 
-/** Richtlinie „Erlaubte Harnesses“: Standard alle; sonst nur die angehakten (mindestens eine) */
+/** Policy "Allowed harnesses": all by default; otherwise only the ticked ones (at least one) */
 function AllowedHarnesses({ o, admin, busy, setBusy, onChanged }: { o: OrgDetail; admin: boolean; busy: boolean; setBusy: (b: boolean) => void; onChanged: () => void }) {
   const call = useShareAct()
   const list = o.policies.allowedHarnesses

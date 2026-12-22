@@ -1,47 +1,47 @@
-// IPC-Kanäle und Typen für Phase 3: Arbeitsorte Docker und SSH.
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels and types for phase 3: working locations Docker and SSH.
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { Project } from '../types'
 
 /** Project.location: 'local' | 'docker:<container>' | 'ssh:<host>' */
 export type LocationKind = 'local' | 'docker' | 'ssh'
 
-/** Ergebnis der Prüfung eines Arbeitsorts. */
+/** Result of checking a working location. */
 export interface LocationCheck {
   location: string
-  /** Erreichbar, Ordner da und mindestens eine CLI gefunden. */
+  /** Reachable, folder present and at least one CLI found. */
   ok: boolean
   reachable: boolean
-  /** Fehler oder Hinweis in einem Satz. */
+  /** Error or note in one sentence. */
   detail: string | null
-  /** Gefundene CLIs am Ort (id = Programmname, z. B. claude). Login wird nicht geprüft. */
+  /** CLIs found at the location (id = program name, e.g. claude). Login is not checked. */
   clis: { id: string; path: string }[]
   folder: 'exists' | 'missing' | 'unknown'
   folderPath: string
   writable: boolean
   os: string | null
-  /** Docker: Container läuft / Projektordner per Bind-Mount sichtbar. */
+  /** Docker: container running / project folder visible via bind mount. */
   running?: boolean
   mounted?: boolean
   image?: string | null
-  /** Docker: CLIs, deren Login read-only eingehängt ist (z. B. ['codex']). */
+  /** Docker: CLIs whose login is mounted read-only (e.g. ['codex']). */
   logins?: string[]
-  /** SSH: Harness-Status am Ziel (installiert, Version, angemeldet?) – nur lesend ermittelt. */
+  /** SSH: harness status at the target (installed, version, signed in?) – determined read-only. */
   harnesses?: RemoteHarnessStatus[]
   checkedAt: string
 }
 
-/** Harness am entfernten Ort. loggedIn null = unbekannt. */
+/** Harness at the remote location. loggedIn null = unknown. */
 export interface RemoteHarnessStatus {
   harness: 'claude-code' | 'codex' | 'gemini' | 'opencode' | 'grok'
   installed: boolean
   path: string | null
   version: string | null
   loggedIn: boolean | null
-  /** Hinweis in einem Satz (z. B. „Login vermutlich abgelaufen“). */
+  /** Note in one sentence (e.g. "Login probably expired"). */
   detail: string | null
 }
 
-/** Login-Datei, die auf Wunsch read-only in einen Container eingehängt wird. */
+/** Login file that is mounted read-only into a container on request. */
 export interface DockerLoginMount {
   cli: 'codex' | 'claude' | 'gemini' | 'opencode'
   hostPath: string
@@ -51,7 +51,7 @@ export interface DockerLoginMount {
 }
 
 export interface SshHostOption {
-  /** Wert für ssh:<host> */
+  /** Value for ssh:<host> */
   host: string
   label: string
   source: 'ssh-config' | 'tailscale'
@@ -77,30 +77,30 @@ export interface DockerContainer {
   running: boolean
   status: string
   leitstandProject: string | null
-  /** Von der App angelegt, das Projekt gibt es aber nicht mehr. */
+  /** Created by the app, but the project no longer exists. */
   orphan?: boolean
 }
 
 export interface LocationsApi {
-  /** Hosts aus ~/.ssh/config (ohne Muster) und Tailscale-Geräte. */
+  /** Hosts from ~/.ssh/config (without patterns) and Tailscale devices. */
   'locations.sshHosts': () => Promise<SshHostOption[]>
   'locations.dockerStatus': () => Promise<DockerStatus>
   'locations.dockerImages': () => Promise<DockerImage[]>
   'locations.dockerContainers': () => Promise<DockerContainer[]>
-  /** Image ziehen – nur auf ausdrücklichen Klick. */
+  /** Pull an image – only on explicit click. */
   'locations.dockerPull': (image: string) => Promise<{ ok: boolean; detail: string }>
-  /** Container für das Projekt aus einem lokal vorhandenen Image anlegen und starten. */
+  /** Create and start a container for the project from a locally available image. */
   'locations.dockerCreate': (projectId: string, image: string, opts?: { mountLogins?: boolean }) => Promise<DockerContainer>
-  /** Welche Login-Dateien sich read-only einhängen ließen (nur lesend, für den Haken im Ortsdialog). */
+  /** Which login files could be mounted read-only (read-only check, for the checkbox in the location dialog). */
   'locations.loginMounts': () => Promise<DockerLoginMount[]>
   'locations.dockerStart': (container: string) => Promise<void>
-  /** Von der App angelegten Container entfernen (nur nach Rückfrage in der Oberfläche). */
+  /** Remove a container created by the app (only after confirmation in the UI). */
   'locations.dockerRemove': (container: string) => Promise<void>
-  /** Ort prüfen (erreichbar, CLIs, Ordner); Ergebnis wird gemerkt. */
+  /** Check a location (reachable, CLIs, folder); the result is remembered. */
   'locations.check': (projectId: string, location: string) => Promise<LocationCheck>
   'locations.lastCheck': (projectId: string, location: string) => Promise<LocationCheck | null>
-  /** Arbeitsordner am SSH-Ziel anlegen (mkdir -p), danach erneut prüfen. */
+  /** Create the working folder at the SSH target (mkdir -p), then check again. */
   'locations.ensureFolder': (projectId: string, location: string) => Promise<LocationCheck>
-  /** Project.location setzen. */
+  /** Set Project.location. */
   'locations.set': (projectId: string, location: string) => Promise<Project>
 }

@@ -1,4 +1,4 @@
-// Zustellstand unter einer Nachricht, die während eines Laufs geschrieben wurde: ruhig, eine Zeile, Theme-Farben.
+// Delivery status below a message that was written during a run: calm, one line, theme colors.
 import { Check, CircleSlash } from 'lucide-react'
 import { type DeliveryState, deliveryLabel, deliveryOf, deliveryPending } from '@shared/delivery'
 

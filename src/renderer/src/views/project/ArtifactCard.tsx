@@ -1,6 +1,6 @@
-// Karte im Verlauf, wenn ein Lauf ein Artefakt angelegt oder geändert hat – kompakt wie in claude.ai: eine flache Zeile
-// mit kleiner Miniatur links, Titel und Art daneben; die ganze Karte öffnet das Artefakt rechts.
-// Daten kommen frisch aus dem Hauptprozess (Titel/Version/Boards ändern sich während des Laufs mit).
+// Card in the history when a run created or changed an artifact – compact like on claude.ai: a flat row
+// with a small thumbnail on the left, title and kind next to it; the whole card opens the artifact on the right.
+// Data comes fresh from the main process (title/version/boards change during the run).
 import { Trash2 } from 'lucide-react'
 import type { Message } from '@shared/types'
 import { useApi } from '../../lib/api'
@@ -24,7 +24,7 @@ export function ArtifactCard({ m }: { m: Message }) {
       (e.type === 'project.updated' && e.projectId === project.id)
   )
   const a = info.data
-  // Gelöscht (oder nie da gewesen): ruhig sagen, nichts zum Anklicken
+  // Deleted (or never existed): say so calmly, nothing to click
   if (!artifactId || (a === null && !info.loading))
     return (
       <div data-testid="artifact-card-gone" className="flex h-[68px] w-full max-w-[360px] items-center gap-3 rounded-xl border border-dashed border-line3 bg-raised px-2.5">
@@ -69,7 +69,7 @@ export function ArtifactCard({ m }: { m: Message }) {
   )
 }
 
-/** Titel aus dem Karten-Text („Titel · Version 3“ → „Titel“) für den Gelöscht-Zustand. */
+/** Title from the card text ("Title · Version 3" → "Title") for the deleted state. */
 function titleOf(content: string): string {
   return content.replace(/ · Version \d+$/, '') || t('Artifact')
 }

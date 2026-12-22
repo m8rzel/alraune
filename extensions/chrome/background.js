@@ -1,6 +1,6 @@
-// Hintergrund der Alraune-Erweiterung: hält die Verbindung zur App (Native Messaging), zeigt das Abzeichen am Symbol
-// und fasst die Tabs, in denen Agenten arbeiten, in der Tab-Gruppe „Alraune“ zusammen.
-// Die Erweiterung steuert keine Seiten und zeichnet nichts hinein – Cursor und Statusleiste setzt Alraune selbst.
+// Background of the Alraune extension: keeps the connection to the app (Native Messaging), shows the badge on the icon
+// and gathers the tabs in which agents work into the "Alraune" tab group.
+// The extension does not control any pages and draws nothing into them – Alraune sets cursor and status bar itself.
 import { HOST_NAME, PROTOCOL, groupPlan, badgeFor, hostErrorReason, msg, tabMarkerFromUrl } from './lib.js'
 
 const state = { app: null, reason: 'connecting', sessions: [], appVersion: null }
@@ -9,11 +9,11 @@ const pending = new Map()
 let port = null
 let retryMs = 2000
 let retryTimer = null
-/** windowId → Tab-Gruppe, die wir angelegt haben */
+/** windowId → tab group we created */
 const groups = new Map()
 /**
- * Tab-Modus: Startkennung (about:blank#alraune-…) → Tab-ID. Nur im Speicher: solange die Native-Messaging-Verbindung
- * steht, bleibt der Service Worker wach; ohne zusätzliches Recht („storage“).
+ * Tab mode: start marker (about:blank#alraune-…) → tab ID. In memory only: as long as the Native Messaging connection
+ * is up, the service worker stays awake; no additional permission ("storage").
  */
 const markers = new Map()
 
@@ -31,7 +31,7 @@ chrome.tabs.onRemoved.addListener((id) => {
   for (const [m, t] of markers) if (t === id) markers.delete(m)
 })
 
-/** Aus welchem Alraune-Datenordner diese Kopie stammt (legt Alraune beim Kopieren an; fehlt bei Entwickler-Kopien) */
+/** Which Alraune data folder this copy comes from (Alraune creates it when copying; missing in developer copies) */
 const location = fetch(chrome.runtime.getURL('alraune-location.json'))
   .then((r) => (r.ok ? r.json() : null))
   .then((j) => (j && typeof j.dataDir === 'string' ? j.dataDir : null))
@@ -109,16 +109,16 @@ function onHostMessage(msg) {
 }
 
 /**
- * Agenten-Tabs in die Gruppe „Alraune“ (blau) legen, eine Gruppe je Fenster: übersichtlicher als eine Gruppe je Thread,
- * welcher Tab zu welchem Thread gehört, zeigen Tab-Titel und Seitenleiste. Eigenes Fenster je Agent: alle Tabs darin;
- * Tab-Modus: nur die über ihre Startkennung erkannten Tabs.
+ * Put agent tabs into the "Alraune" group (blue), one group per window: clearer than one group per thread;
+ * which tab belongs to which thread is shown by tab titles and the side panel. Own window per agent: all tabs in it;
+ * tab mode: only the tabs recognized by their start marker.
  */
 async function syncGroups() {
   const windows = new Map()
   for (const s of state.sessions) {
     if (typeof s.chromeWindowId !== 'number') continue
     const w = windows.get(s.chromeWindowId) || { own: null }
-    // Ganzes Fenster nur, wenn Alraune es ausdrücklich als eigenes meldet; sonst nur über die Kennung erkannte Tabs
+    // Whole window only if Alraune explicitly reports it as its own; otherwise only tabs recognized by the marker
     if (s.chromeOwnWindow === true) w.all = true
     else if (s.chromeTabMarker) {
       w.own = w.own || new Set()
@@ -136,7 +136,7 @@ async function syncGroups() {
       groups.set(windowId, groupId)
       await chrome.tabGroups.update(groupId, { title: 'Alraune', color: 'blue' })
     } catch {
-      /* Fenster schon zu o. Ä. */
+      /* window already closed or similar */
     }
   }
 }

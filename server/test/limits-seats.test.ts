@@ -1,4 +1,4 @@
-// Meldung an der Platzgrenze: Team mit zu wenig gebuchten Plätzen braucht mehr Plätze, kein Upgrade
+// Message at the seat limit: a team with too few booked seats needs more seats, not an upgrade
 import { describe, expect, it } from 'vitest'
 import { LimitChecker } from '../src/billing/limits'
 import { DEFAULT_PLANS } from '../src/billing/plans'
@@ -14,13 +14,13 @@ function checker(seats: number | null, tier = 'team') {
   }
 }
 
-describe('Platzgrenze der Organisation', () => {
-  it('1 gebuchter Platz belegt: Hinweis auf weitere Plätze, nicht auf ein Upgrade', async () => {
+describe('Seat limit of the organization', () => {
+  it('1 booked seat occupied: hint at more seats, not at an upgrade', async () => {
     await expect(checker(1)(1)).rejects.toThrow('Your plan includes 1 seat and all are taken – add more seats under Billing')
     await expect(checker(3)(3)).rejects.toThrow(/includes 3 seats/)
     await expect(checker(3)(2)).resolves.toBeUndefined()
   })
-  it('an der Grenze der Stufe selbst bleibt es beim Upgrade-Hinweis', async () => {
+  it('at the limit of the tier itself it stays with the upgrade hint', async () => {
     const cap = DEFAULT_PLANS.find((p) => p.tier === 'team')!.limits.seats!
     await expect(checker(cap)(cap)).rejects.toThrow(`Team allows ${cap} seats per organization – upgrade under Billing`)
   })

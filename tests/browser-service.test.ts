@@ -20,7 +20,7 @@ import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
 import { answerDecision } from '../src/main/services/decisions'
 import { savePermissions } from '../src/main/permissions/store'
 
-// ---------- Ersatz-Treiber ----------
+// ---------- Stub drivers ----------
 const elements: Record<string, ElementInfo> = {
   e1: { found: true, tag: 'a', role: 'link', name: 'Mehr' },
   e2: { found: true, tag: 'input', role: 'textbox', name: 'Suche', editable: true },
@@ -29,9 +29,9 @@ const elements: Record<string, ElementInfo> = {
   e5: { found: true, tag: 'input', role: 'textbox', name: 'E-Mail', editable: true, inLoginForm: true }
 }
 const calls: string[] = []
-/** Overlay-Befehle (Cursor, Statusleiste), getrennt von den eigentlichen Seitenaktionen. */
+/** Overlay commands (cursor, status bar), separate from the actual page actions. */
 const overlayCalls: string[] = []
-/** Simuliert eine Seite, die den Fokus beim Fokussieren auf ein anderes Feld umlenkt. */
+/** Simulates a page that redirects focus to another field when focusing. */
 let stealFocus = false
 const windows = new Map<string, { opts: WindowOptions; page: PageState }>()
 const fake: BrowserDriver = {
@@ -85,7 +85,7 @@ const fake: BrowserDriver = {
   }
 }
 
-// ---------- Entscheidungen automatisch beantworten ----------
+// ---------- Answer decisions automatically ----------
 let nextAnswers: string[] = []
 const questions: string[] = []
 
@@ -123,24 +123,24 @@ beforeEach(() => {
 const scope = () => ({ projectId, threadId })
 const activities = () => getRepo().listMessages(projectId, threadId).filter((m) => m.kind === 'activity')
 
-describe('Browser-Dienst', () => {
-  it('fragt vor der ersten Website, "immer" wird je Projekt gespeichert', async () => {
+describe('Browser service', () => {
+  it('asks before the first website, "always" is stored per project', async () => {
     nextAnswers = ['o2']
     const out = await browserOpen(scope(), 'example.com')
     expect(out).toContain('https://example.com/')
     expect(questions[0]).toBe('Thread „Recherche“ will example.com öffnen (https://example.com/).')
     expect(listGrants(projectId).map((g) => g.site)).toEqual(['example.com'])
-    // zweites Mal: keine Karte
+    // second time: no card
     await browserOpen(scope(), 'https://www.example.com/seite')
     expect(questions).toHaveLength(1)
-    // Navigationswächter des Fensters kennt die Erlaubnis
+    // the window navigation guard knows the permission
     const w = windows.get(threadId)!
     expect(w.opts.isUrlAllowed('https://example.com/x')).toBe(true)
     expect(w.opts.isUrlAllowed('https://evil.test/')).toBe(false)
     expect(w.opts.isUrlAllowed('javascript:alert(1)')).toBe(false)
   })
 
-  it('"ablehnen" lädt nichts und fragt in diesem Fenster nicht erneut', async () => {
+  it('"deny" loads nothing and does not ask again in this window', async () => {
     nextAnswers = ['o3']
     await expect(browserOpen(scope(), 'https://nein.de')).rejects.toThrow(/denied/)
     await expect(browserOpen(scope(), 'https://nein.de/anders')).rejects.toThrow(/denied/)
@@ -148,7 +148,7 @@ describe('Browser-Dienst', () => {
     expect(calls.filter((c) => c.startsWith('open'))).toHaveLength(0)
   })
 
-  it('"einmal" verfällt mit dem Fenster', async () => {
+  it('"once" expires with the window', async () => {
     nextAnswers = ['o1']
     await browserOpen(scope(), 'https://einmal.de')
     expect(listGrants(projectId).map((g) => g.site)).not.toContain('einmal.de')
@@ -158,7 +158,7 @@ describe('Browser-Dienst', () => {
     expect(questions).toHaveLength(2)
   })
 
-  it('Seitenauszug, Klick, Tippen', async () => {
+  it('page extract, click, typing', async () => {
     await browserOpen(scope(), 'https://example.com')
     expect(await browserSnapshot(scope())).toContain('[e1] link "Mehr"')
     expect(await browserClick(scope(), 'e1')).toContain('Clicked: „Mehr“')
@@ -170,13 +170,13 @@ describe('Browser-Dienst', () => {
     await expect(browserClick(scope(), 'bla')).rejects.toThrow(/not a valid ref/)
   })
 
-  it('tippt nie in Passwortfelder, auch nicht nach Karte', async () => {
+  it('never types into password fields, not even after a card', async () => {
     await expect(browserType(scope(), 'e3', 'geheim')).rejects.toThrow(/password or payment field/)
     expect(calls).not.toContain('insert geheim')
     expect(questions).toHaveLength(0)
   })
 
-  it('Formular absenden und Anmeldeformular nur nach Extra-Karte', async () => {
+  it('submitting a form and a sign-in form only after an extra card', async () => {
     nextAnswers = ['o2']
     await expect(browserClick(scope(), 'e4')).rejects.toThrow(/Denied by the user/)
     expect(calls).not.toContain('click e4')
@@ -191,7 +191,7 @@ describe('Browser-Dienst', () => {
     expect(calls.slice(-2)).toEqual(['insert a@b.de', 'enter'])
   })
 
-  it('Aktivitätskarten werden zusammengefasst, Screenshot hat Vorschaubild', async () => {
+  it('activity cards are summarized, screenshot has a preview image', async () => {
     getRepo().addMessage({ projectId, threadId, role: 'thread', kind: 'text', content: 'Zwischentext' })
     const before = activities().length
     await browserSnapshot(scope())
@@ -205,7 +205,7 @@ describe('Browser-Dienst', () => {
     expect(meta.windowKey).toBe(threadId)
   })
 
-  it('Live-Sitzung für die Chrome-Erweiterung: Schritte, Vorschaubild, Ende mit dem Fenster', async () => {
+  it('live session for the Chrome extension: steps, preview image, end with the window', async () => {
     clearLive()
     nextAnswers = ['o2']
     await browserOpen(scope(), 'https://example.com')
@@ -219,20 +219,20 @@ describe('Browser-Dienst', () => {
     expect(listLive().find((x) => x.key === threadId)).toBeUndefined()
   })
 
-  it('Overlay: Cursor vor dem Klick, Bildschirmfoto für den Agenten ohne Overlay', async () => {
+  it('overlay: cursor before the click, screenshot for the agent without overlay', async () => {
     await browserOpen(scope(), 'https://example.com')
     expect(overlayCalls).toEqual(['status'])
     overlayCalls.length = 0
     calls.length = 0
     await browserClick(scope(), 'e1')
-    // erst zeigen und pulsieren, dann klicken, danach Status (neue Seite)
+    // first show and pulse, then click, afterwards status (new page)
     expect(overlayCalls).toEqual(['point', 'pulse', 'status'])
     overlayCalls.length = 0
     await browserScreenshot(scope())
     expect(overlayCalls).toEqual(['status', 'hide', 'capture', 'show'])
   })
 
-  it('Overlay aus: keine Overlay-Skripte', async () => {
+  it('overlay off: no overlay scripts', async () => {
     getRepo().setSetting(BROWSER_OVERLAY_SETTING_KEY, false)
     try {
       await browserOpen(scope(), 'https://example.com')
@@ -245,7 +245,7 @@ describe('Browser-Dienst', () => {
     }
   })
 
-  it('tippt nicht, wenn die Seite den Fokus umlenkt', async () => {
+  it('does not type if the page redirects the focus', async () => {
     await browserOpen(scope(), 'https://example.com')
     stealFocus = true
     try {
@@ -256,13 +256,13 @@ describe('Browser-Dienst', () => {
     expect(calls).not.toContain('insert abgelenkt')
   })
 
-  it('„Netzwerk: ablehnen“ sperrt Websites (auch erlaubte), lokale Adressen bleiben', async () => {
+  it('"Network: deny" blocks websites (even allowed ones), local addresses stay', async () => {
     savePermissions(projectId, { network: 'deny' })
     try {
       await expect(browserOpen(scope(), 'https://example.com')).rejects.toThrow(/Network access is denied in this project/)
       await expect(browserOpen(scope(), 'https://neu.de')).rejects.toThrow(/network "deny"/)
-      expect(questions).toHaveLength(0) // keine Karte
-      // offenes Fenster einer erlaubten Website: Werkzeuge und Seitenwechsel gesperrt
+      expect(questions).toHaveLength(0) // no card
+      // open window of an allowed website: tools and page changes blocked
       await expect(browserSnapshot(scope())).rejects.toThrow(/denied/)
       expect(windows.get(threadId)!.opts.isUrlAllowed('https://example.com/x')).toBe(false)
       nextAnswers = ['o1', 'o1', 'o1']
@@ -275,17 +275,17 @@ describe('Browser-Dienst', () => {
     }
   })
 
-  it('„Netzwerk: ablehnen“ sperrt auch Unterressourcen lokaler Seiten nach draußen; sonst bleiben sie frei', async () => {
+  it('"Network: deny" also blocks subresources of local pages going outside; otherwise they stay free', async () => {
     nextAnswers = ['o1']
     await browserOpen(scope(), 'http://localhost:5173/')
     const req = (u: string) => windows.get(threadId)!.opts.isRequestAllowed!(u)
-    // „fragen“: Unterressourcen wie bisher frei (geprüft wird nur der Seitenwechsel)
+    // "ask": subresources free as before (only the page change is checked)
     expect(req('https://example.org/bild.png')).toBe(true)
     expect(windows.get(threadId)!.opts.isNetworkDenied!()).toBe(false)
     savePermissions(projectId, { network: 'deny' })
     try {
       expect(windows.get(threadId)!.opts.isNetworkDenied!()).toBe(true)
-      // wirkt sofort für das offene Fenster
+      // takes effect immediately for the open window
       for (const u of ['https://example.org/bild.png', 'https://example.org/', 'wss://example.org/ws', 'http://192.168.1.5/', 'ftp://example.org/x', 'file:///etc/hosts', 'kaputt'])
         expect(req(u), u).toBe(false)
       for (const u of ['http://localhost:5173/app.js', 'ws://localhost:5173/hmr', 'http://127.0.0.1:8080/api', 'http://[::1]:3000/', 'http://app.localhost/', 'data:image/png;base64,AA', 'blob:http://localhost:5173/abc', 'devtools://devtools/x', 'about:blank'])
@@ -298,14 +298,14 @@ describe('Browser-Dienst', () => {
     expect(isOfflineRequestAllowed('http://127.0.0.1.nip.io/')).toBe(false)
   })
 
-  it('ohne Fenster: verständlicher Fehler', async () => {
+  it('without a window: understandable error', async () => {
     browserClose(scope())
     await expect(browserSnapshot(scope())).rejects.toThrow(/Call browser_open/)
   })
 })
 
-describe('MCP-Werkzeuge', () => {
-  it('sind registriert; Screenshot liefert ein Bild; app_control_status fragt nicht nach', async () => {
+describe('MCP tools', () => {
+  it('are registered; screenshot returns an image; app_control_status does not ask', async () => {
     const ep = getMcpEndpoint({ projectId, threadId })
     const client = new Client({ name: 'test', version: '1.0.0' })
     await client.connect(new StreamableHTTPClientTransport(new URL(ep.url), { requestInit: { headers: { Authorization: `Bearer ${ep.token}` } } }))

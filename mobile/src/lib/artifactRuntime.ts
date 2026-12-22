@@ -1,8 +1,8 @@
-// Brücke für Live-Seiten in der Vorschau-WebView. Der Mac liefert die Seite mit demselben Laufzeit-Skript wie am
-// Desktop (window.alraune.use); das schickt seine Verbindungsanfrage an window.parent – in der WebView ist das die
-// Seite selbst. Dieses Skript (vor dem Inhalt eingesetzt) nimmt sie an, meldet die erlaubten Fähigkeiten und reicht
-// jede Anfrage über ReactNativeWebView an die App, die sie per Fernsteuerung auf dem Mac ausführt (nur lesend).
-// Nur die Seite selbst, keine eingebetteten Rahmen, bekommt eine Verbindung.
+// Bridge for live pages in the preview WebView. The Mac delivers the page with the same runtime script as on the
+// desktop (window.alraune.use); it sends its connection request to window.parent – in the WebView that is the
+// page itself. This script (inserted before the content) accepts it, reports the allowed capabilities and passes
+// every request via ReactNativeWebView to the app, which runs it on the Mac via remote control (read only).
+// Only the page itself, no embedded frames, gets a connection.
 import type { ArtifactRuntime } from '@/api/transport'
 
 export function runtimeBridgeScript(rt: ArtifactRuntime): string {

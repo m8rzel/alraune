@@ -10,17 +10,17 @@ import { toast } from '../lib/toast'
 import { HarnessTile, Spinner } from './ui'
 import { PRODUCT_NAME } from '@shared/brand'
 
-/** Wie oft geprüft wird, solange eine Login-Karte sichtbar ist. */
+/** How often to check while a login card is visible. */
 const RECHECK_MS = 5000
 
-/** Login-Hinweise aller nicht angemeldeten Harnesses; lädt bei harness.updated neu. */
+/** Login hints for all harnesses that aren't logged in; reloads on harness.updated. */
 export function useLoginHints() {
   return useApi('harness.loginHints', [], (e) => e.type === 'harness.updated')
 }
 
 /**
- * Solange Karten sichtbar sind: alle paar Sekunden und beim Fensterfokus nur diese Harnesses neu prüfen.
- * Der Hauptprozess meldet harness.updated bei Änderung, damit laden die Listen neu.
+ * While cards are visible: every few seconds and on window focus, re-check only these harnesses.
+ * The main process reports harness.updated on a change, so the lists reload.
  */
 export function useLoginRecheck(ids: HarnessId[]): void {
   const key = [...ids].sort().join(',')
@@ -35,7 +35,7 @@ export function useLoginRecheck(ids: HarnessId[]): void {
         const r = await invoke('harness.recheck', list)
         for (const id of r.loggedIn) toast.success(t('{harness} is now signed in', { harness: HARNESS_LABELS[id] }))
       } catch {
-        /* Dienst noch nicht da – nächster Versuch */
+        /* Service not there yet – next attempt */
       } finally {
         busy = false
       }
@@ -50,7 +50,7 @@ export function useLoginRecheck(ids: HarnessId[]): void {
   }, [key])
 }
 
-/** Befehl mit Kopier-Knopf. */
+/** Command with a copy button. */
 export function CommandLine({ command }: { command: string }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
@@ -80,8 +80,8 @@ export function CommandLine({ command }: { command: string }) {
 }
 
 /**
- * Karte „Nicht angemeldet“: genauer Befehl für das eigene Terminal, Kopier-Knopf, Hinweis auf automatische Erkennung.
- * Leitstand meldet nie selbst an.
+ * Card "Not logged in": exact command for your own terminal, copy button, hint about automatic detection.
+ * Leitstand never logs in by itself.
  */
 export function HarnessLoginCard({ hint, compact = false, className }: { hint: HarnessLoginHint; compact?: boolean; className?: string }) {
   return (
@@ -108,7 +108,7 @@ export function HarnessLoginCard({ hint, compact = false, className }: { hint: H
   )
 }
 
-/** Alle Login-Karten (z. B. auf der Harness-Seite), mit Neuprüfen solange sichtbar. */
+/** All login cards (e.g. on the harness page), with re-checking while visible. */
 export function HarnessLoginCards({ only, includeOptional = true }: { only?: HarnessId[]; includeOptional?: boolean }) {
   const hints = useLoginHints()
   const list = (hints.data ?? []).filter((h) => (!only || only.includes(h.harness)) && (includeOptional || !h.optional))

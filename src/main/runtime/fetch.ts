@@ -1,7 +1,7 @@
-// Netzzugang für Live-Seiten (Stufe 5): Der Vermittler holt nur https-Adressen aus der Liste im Manifest (Host +
-// Pfadpräfix), setzt Geheimnisse aus dem Tresor des Betrachters ({{secret:NAME}}) erst hier ein und schwärzt sie in der
-// Antwort. Schutz vor SSRF: nur öffentliche Adressen, die geprüfte IP wird für die Verbindung festgehalten (kein DNS-
-// Rebinding), Weiterleitungen nur innerhalb der Liste und jede neu geprüft. Rein bis auf doFetch (Netz) und resolve (DNS).
+// Network access for live pages (stage 5): the broker only fetches https addresses from the list in the manifest (host +
+// path prefix), inserts secrets from the viewer's vault ({{secret:NAME}}) only here and redacts them in the
+// response. SSRF protection: only public addresses, the checked IP is pinned for the connection (no DNS
+// rebinding), redirects only within the list and each one checked anew. Pure except for doFetch (network) and resolve (DNS).
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
@@ -10,9 +10,9 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
 export const FETCH_LIMITS = {
-  /** Anfrage-Körper */
+  /** Request body */
   maxBodyBytes: 64 * 1024,
-  /** Antwort (wie bei mcp) */
+  /** Response (as with mcp) */
   maxResultBytes: 256 * 1024,
   timeoutMs: 15_000,
   maxRedirects: 5,
@@ -28,10 +28,10 @@ export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,39}$/
 const PLACEHOLDER_RE = /\{\{secret:([A-Z][A-Z0-9_]{0,39})\}\}/g
 export const REDACTED = '[redacted]'
 
-/** Header, die die Seite nicht setzen darf (Verbindung, Cookies, Proxy, Browser-eigene) */
+/** Headers the page may not set (connection, cookies, proxy, browser-owned) */
 const FORBIDDEN_HEADERS = new Set(['host', 'cookie', 'cookie2', 'connection', 'content-length', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'keep-alive', 'expect', 'origin', 'referer', 'via', 'accept-encoding', 'range', 'if-range'])
 const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/
-/** Antwort-Header, die die Seite sieht (keine Cookies, nichts zur Verbindung) */
+/** Response headers the page sees (no cookies, nothing about the connection) */
 const RESPONSE_HEADERS = ['content-type', 'content-language', 'etag', 'last-modified', 'cache-control', 'link', 'retry-after', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'x-total-count']
 
 export class FetchError extends Error {
@@ -43,9 +43,9 @@ export class FetchError extends Error {
   }
 }
 
-// ---------- Liste im Manifest ----------
+// ---------- List in the manifest ----------
 
-/** Adresse aus dem Manifest: https, Host (ohne Port, ohne Zugangsdaten), Pfadpräfix; liefert die normale Form */
+/** Address from the manifest: https, host (without port, without credentials), path prefix; returns the normal form */
 export function normalizeEntryUrl(raw: string): { host: string; prefix: string } | null {
   let u: URL
   try {
@@ -59,12 +59,12 @@ export function normalizeEntryUrl(raw: string): { host: string; prefix: string }
   return { host, prefix: u.pathname }
 }
 
-/** Passt die Adresse zu einem Eintrag? Pfadpräfix an einer Grenze (/v1 passt zu /v1 und /v1/x, nicht zu /v10) */
+/** Does the address match an entry? Path prefix at a boundary (/v1 matches /v1 and /v1/x, not /v10) */
 export function entryFor(entries: readonly RuntimeFetchEntry[], url: URL): RuntimeFetchEntry | null {
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return null
   const host = url.hostname.toLowerCase()
   const path = url.pathname
-  // kodierte Schrägstriche/Backslashes: der Server könnte sie als Pfadtrenner lesen und aus dem Präfix ausbrechen
+  // encoded slashes/backslashes: the server could read them as path separators and break out of the prefix
   if (/%2f|%5c|\\/i.test(path)) return null
   for (const e of entries) {
     const n = normalizeEntryUrl(e.url)
@@ -76,7 +76,7 @@ export function entryFor(entries: readonly RuntimeFetchEntry[], url: URL): Runti
   return null
 }
 
-// ---------- SSRF: nur öffentliche Adressen ----------
+// ---------- SSRF: only public addresses ----------
 
 function v4ToInt(ip: string): number {
   return ip.split('.').reduce((n, p) => (n << 8) + Number(p), 0) >>> 0
@@ -84,7 +84,7 @@ function v4ToInt(ip: string): number {
 const V4_BLOCKED: [string, number][] = [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
-  ['100.64.0.0', 10], // CGNAT, auch Tailscale
+  ['100.64.0.0', 10], // CGNAT, also Tailscale
   ['127.0.0.0', 8],
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
@@ -99,7 +99,7 @@ const V4_BLOCKED: [string, number][] = [
   ['240.0.0.0', 4]
 ]
 
-/** Ist die IP öffentlich erreichbar (kein localhost, kein privates Netz, kein Link-Local, kein Multicast …)? */
+/** Is the IP publicly reachable (no localhost, no private network, no link-local, no multicast …)? */
 export function isPublicIp(ip: string): boolean {
   const kind = isIP(ip)
   if (kind === 4) {
@@ -108,7 +108,7 @@ export function isPublicIp(ip: string): boolean {
   }
   if (kind !== 6) return false
   const s = ip.toLowerCase()
-  // IPv4 in IPv6 (::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::a.b.c.d): nach der IPv4 urteilen
+  // IPv4 in IPv6 (::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::a.b.c.d): judge by the IPv4
   const v4 = /(?:^::ffff:|^::|^64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(s)
   if (v4) return isPublicIp(v4[1])
   const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(s)
@@ -126,7 +126,7 @@ export function isPublicIp(ip: string): boolean {
   if (s.startsWith('2001:db8') || s.startsWith('2001:0db8')) return false // Dokumentation
   if (s.startsWith('64:ff9b:1:')) return false
   if (s.startsWith('2002:')) {
-    // 6to4: eingebettete IPv4 prüfen
+    // 6to4: check the embedded IPv4
     const p = s.split(':')
     const a = parseInt(p[1] || '0', 16)
     const b = parseInt(p[2] || '0', 16)
@@ -138,7 +138,7 @@ export function isPublicIp(ip: string): boolean {
 export type Resolver = (host: string) => Promise<{ address: string; family: number }[]>
 const realResolve: Resolver = (host) => dnsLookup(host, { all: true, verbatim: true })
 
-/** Host auflösen; alle Adressen müssen öffentlich sein (sonst blocked), die erste wird für die Verbindung genommen */
+/** Resolve the host; all addresses must be public (otherwise blocked), the first is used for the connection */
 export async function resolvePublic(host: string, resolve: Resolver = realResolve): Promise<{ address: string; family: number }> {
   let list: { address: string; family: number }[]
   try {
@@ -154,9 +154,9 @@ export async function resolvePublic(host: string, resolve: Resolver = realResolv
 // ---------- Geheimnisse ----------
 
 export interface SecretSource {
-  /** Wert, wenn es das Geheimnis gibt und es an diesen Host darf; sonst null */
+  /** Value if the secret exists and may go to this host; otherwise null */
   valueFor(name: string, host: string): string | null
-  /** alle Werte (zum Schwärzen) */
+  /** all values (for redaction) */
   allValues(): string[]
 }
 
@@ -166,8 +166,8 @@ export function placeholdersIn(text: string): string[] {
 }
 
 /**
- * Platzhalter einsetzen. Erlaubt nur Geheimnisse, die der Eintrag erklärt und die im Tresor für diesen Host freigegeben
- * sind; sonst secret_missing bzw. blocked. Liefert den Text und die eingesetzten Werte (zum Schwärzen).
+ * Insert placeholders. Only allows secrets that the entry declares and that are released in the vault for this host;
+ * otherwise secret_missing or blocked. Returns the text and the inserted values (for redaction).
  */
 export function fillSecrets(text: string, entry: RuntimeFetchEntry, host: string, secrets: SecretSource, used: Set<string>): string {
   return text.replace(PLACEHOLDER_RE, (_m, name: string) => {
@@ -179,13 +179,13 @@ export function fillSecrets(text: string, entry: RuntimeFetchEntry, host: string
   })
 }
 
-/** Alle Formen eines Werts, die in einer Antwort auftauchen können */
+/** All forms of a value that can show up in a response */
 function forms(v: string): string[] {
   const out = new Set([v, encodeURIComponent(v), Buffer.from(v, 'utf8').toString('base64'), JSON.stringify(v).slice(1, -1)])
   return [...out].filter((x) => x.length >= 4)
 }
 
-/** Geheimnisse in einem Text schwärzen (eingesetzte und alle aus dem Tresor; längste zuerst) */
+/** Redact secrets in a text (inserted ones and all from the vault; longest first) */
 export function redact(text: string, values: Iterable<string>): { text: string; hits: number } {
   const all = [...new Set([...values].filter((v) => v.length >= 4).flatMap(forms))].sort((a, b) => b.length - a.length)
   let hits = 0
@@ -199,7 +199,7 @@ export function redact(text: string, values: Iterable<string>): { text: string; 
   return { text: out, hits }
 }
 
-// ---------- Anfrage aus der Seite ----------
+// ---------- Request from the page ----------
 
 export interface FetchRequestInit {
   url: string
@@ -208,7 +208,7 @@ export interface FetchRequestInit {
   body?: string
 }
 
-/** Header aus der Seite: erlaubte Namen, Text-Werte, höchstens 20 */
+/** Headers from the page: allowed names, text values, at most 20 */
 export function cleanHeaders(raw: unknown): Record<string, string> | null {
   if (raw === undefined || raw === null) return {}
   if (typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -224,7 +224,7 @@ export function cleanHeaders(raw: unknown): Record<string, string> | null {
   return out
 }
 
-// ---------- Ausführen ----------
+// ---------- Execution ----------
 
 export interface FetchResult {
   status: number
@@ -232,14 +232,14 @@ export interface FetchResult {
   url: string
   headers: Record<string, string>
   body: string
-  /** text: UTF-8; base64: Binärdaten */
+  /** text: UTF-8; base64: binary data */
   encoding: 'text' | 'base64'
   redacted: number
 }
 
 export interface FetchDeps {
   resolve?: Resolver
-  /** Netz (austauschbar für Tests): schickt die Anfrage an die geprüfte IP */
+  /** Network (replaceable for tests): sends the request to the checked IP */
   send?: (req: { url: URL; method: string; headers: Record<string, string>; body?: Buffer; address: string; family: number; timeoutMs: number }) => Promise<{
     status: number
     statusText: string
@@ -251,10 +251,10 @@ export interface FetchDeps {
 const isText = (type: string | undefined) => !type || /^(text\/|application\/([a-z0-9.+-]*\+)?(json|xml|javascript|x-www-form-urlencoded)|application\/(ld\+json|geo\+json))/i.test(type)
 
 /**
- * Anfrage ausführen. Prüft jede Station (Liste, Methode, SSRF), setzt Geheimnisse je Station neu ein (eine Weiterleitung
- * auf einen anderen Host bekommt nur Geheimnisse, die auch dafür freigegeben sind) und schwärzt die Antwort.
- * hostCheck: zusätzliche Prüfung je Station (Zustimmung je Host, Org-Hosts) – gibt einen Grund zurück, wenn der Host
- * gesperrt ist. Gilt auch für jede Weiterleitung.
+ * Run the request. Checks every hop (list, method, SSRF), inserts secrets anew per hop (a redirect
+ * to another host only gets secrets that are released for it too) and redacts the response.
+ * hostCheck: additional check per hop (consent per host, org hosts) – returns a reason if the host
+ * is blocked. Also applies to every redirect.
  */
 export async function doFetch(
   entries: readonly RuntimeFetchEntry[],
@@ -280,14 +280,14 @@ export async function doFetch(
     const host = url.hostname.toLowerCase()
     const denied = hostCheck?.(host)
     if (denied) throw new FetchError('blocked', hop ? `Weiterleitung: ${denied}` : denied)
-    // Platzhalter nur in Header-Werten und Körper – nie in der Adresse (landet in Logs und Weiterleitungen)
+    // Placeholders only in header values and body – never in the address (ends up in logs and redirects)
     if (/\{\{secret:|%7B%7Bsecret:/i.test(url.toString())) throw new FetchError('invalid_request', t('Secrets belong in headers or the body, not in the address'))
     const target = url
     const headers: Record<string, string> = {}
     for (const [k, v] of Object.entries(init.headers)) {
       const before = used.size
       headers[k] = fillSecrets(v, entry, host, secrets, used)
-      // eingesetzte Header ganz und in Teilen schwärzen (z. B. „Basic <base64(user:wert)>“)
+      // redact inserted headers in full and in parts (e.g. "Basic <base64(user:value)>")
       if (used.size > before || placeholdersIn(v).length) {
         used.add(headers[k])
         for (const part of headers[k].split(/\s+/)) if (part.length >= 8) used.add(part)
@@ -304,7 +304,7 @@ export async function doFetch(
       } catch {
         throw new FetchError('unavailable', t('Invalid redirect', undefined, 'fetch'))
       }
-      // bestätigt wurde ein Senden an diesen Host: mit Körper nie an einen anderen weiter
+      // what was confirmed is sending to this host: with a body never on to another one
       if (res.status >= 307 && !READ_METHODS.includes(method as FetchMethod) && url.hostname !== from)
         throw new FetchError('blocked', t('Redirect to “{host}”. Requests only go to the confirmed host', { host: url.hostname }))
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
@@ -332,7 +332,7 @@ export async function doFetch(
       out = r.text
       encoding = 'text'
     } else {
-      // Binärdaten lassen sich nicht sicher schwärzen: mit eingesetztem Geheimnis oder Treffer abgelehnt
+      // Binary data can't be redacted safely: rejected with an inserted secret or a match
       if (used.size || redact(res.body.toString('latin1'), all).hits) throw new FetchError('blocked', t('The response isn’t text. With secrets, only text responses are allowed'))
       out = res.body.toString('base64')
       encoding = 'base64'
@@ -343,7 +343,7 @@ export async function doFetch(
   throw new FetchError('unavailable', t('Too many redirects (at most {count})', { count: FETCH_LIMITS.maxRedirects }))
 }
 
-/** Echte Anfrage an die geprüfte IP (SNI und Zertifikat für den Hostnamen), Größe und Zeit begrenzt */
+/** Real request to the checked IP (SNI and certificate for the host name), size and time limited */
 const realSend: NonNullable<FetchDeps['send']> = (r) =>
   new Promise((resolve, reject) => {
     const req = httpsRequest(
@@ -357,12 +357,12 @@ const realSend: NonNullable<FetchDeps['send']> = (r) =>
         headers: {
           ...r.headers,
           'user-agent': r.headers['user-agent'] ?? `${PRODUCT_NAME}-Live-Page`,
-          // unkomprimiert: Schwärzen sieht sonst nur gepackte Bytes
+          // uncompressed: otherwise redaction only sees packed bytes
           'accept-encoding': 'identity',
           ...(r.body ? { 'content-length': String(r.body.length) } : {})
         },
         family: r.family,
-        // feste, vorher geprüfte Adresse: kein zweites Auflösen (DNS-Rebinding). Node 20+ fragt mit all: true (autoSelectFamily)
+        // fixed, previously checked address: no second resolution (DNS rebinding). Node 20+ asks with all: true (autoSelectFamily)
         lookup: (_h, opts, cb) => {
           const done = cb as (e: Error | null, a: string | { address: string; family: number }[], f?: number) => void
           if ((opts as { all?: boolean }).all) done(null, [{ address: r.address, family: r.family }])

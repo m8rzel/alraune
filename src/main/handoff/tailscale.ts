@@ -1,5 +1,5 @@
-// Tailscale anbinden: CLI finden, Geräte lesen, Gegenstellen per whois prüfen, Leitstand dort anpingen.
-// Liest nur – ändert nie Tailscale-Einstellungen.
+// Tailscale binding: find the CLI, read devices, verify peers via whois, ping Leitstand there.
+// Only reads – never changes Tailscale settings.
 import { execFile } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { request } from 'node:http'
@@ -12,7 +12,7 @@ import { t } from '@shared/i18n'
 
 const APP_BUNDLE_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 
-/** Sucht die Tailscale-CLI: LEITSTAND_TAILSCALE_CLI, dann PATH, dann App-Bundle. */
+/** Looks for the Tailscale CLI: LEITSTAND_TAILSCALE_CLI, then PATH, then the app bundle. */
 export function findTailscaleCli(env: NodeJS.ProcessEnv = process.env): string | null {
   const candidates: string[] = []
   if (env.LEITSTAND_TAILSCALE_CLI) candidates.push(env.LEITSTAND_TAILSCALE_CLI)
@@ -30,9 +30,9 @@ export function findTailscaleCli(env: NodeJS.ProcessEnv = process.env): string |
 }
 
 /**
- * Umgebung für die CLI. Die Tailscale-App (App Store/Standalone) hat nur ihr Bundle-Binary; das startet ohne
- * Terminal (kein TERM, wie bei einer per Finder/Login geöffneten App) als GUI und scheitert mit „CLIError 3“.
- * TAILSCALE_BE_CLI=1 erzwingt den CLI-Modus – sonst sieht die installierte App nie das Tailnet.
+ * Environment for the CLI. The Tailscale app (App Store/standalone) only has its bundle binary; without a
+ * terminal (no TERM, as with an app opened via Finder/login) it starts as a GUI and fails with "CLIError 3".
+ * TAILSCALE_BE_CLI=1 forces CLI mode – otherwise the installed app never sees the tailnet.
  */
 export function cliEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return { ...env, TAILSCALE_BE_CLI: '1' }
@@ -93,7 +93,7 @@ function mapNode(n: RawNode): TailnetNode {
   }
 }
 
-/** Reine Auswertung von `tailscale status --json` (testbar ohne CLI). */
+/** Pure evaluation of `tailscale status --json` (testable without the CLI). */
 export function parseStatus(json: unknown): TailnetStatus {
   const j = (json ?? {}) as { BackendState?: string; Self?: RawNode; Peer?: Record<string, RawNode>; User?: Record<string, { LoginName?: string }> }
   const self = j.Self ? mapNode(j.Self) : null
@@ -108,7 +108,7 @@ export async function readStatus(cli = findTailscaleCli()): Promise<TailnetStatu
   return parseStatus(JSON.parse(await run(cli, ['status', '--json'])))
 }
 
-/** `tailscale whois --json <ip>` → Login und Gerät. */
+/** `tailscale whois --json <ip>` → login and device. */
 export async function whois(ip: string, cli = findTailscaleCli()): Promise<PeerIdentity | null> {
   if (!cli) return null
   if (!/^[0-9a-fA-F.:]+$/.test(ip)) return null
@@ -129,8 +129,8 @@ export async function whois(ip: string, cli = findTailscaleCli()): Promise<PeerI
 }
 
 /**
- * Standard-Prüfer für den Peer-Server: Gegenstelle muss im Tailnet demselben Login gehören
- * wie dieses Gerät. Ergebnisse werden 60 s zwischengespeichert.
+ * Default verifier for the peer server: the peer must belong to the same login in the tailnet
+ * as this device. Results are cached for 60 s.
  */
 export function tailscaleVerifier(selfLogin: string, cli = findTailscaleCli()): PeerVerifier {
   const cache = new Map<string, { at: number; id: PeerIdentity | null }>()
@@ -145,7 +145,7 @@ export function tailscaleVerifier(selfLogin: string, cli = findTailscaleCli()): 
   }
 }
 
-/** Antwortet dort ein Leitstand? GET /leitstand/hello mit kurzem Timeout. */
+/** Is a Leitstand answering there? GET /leitstand/hello with a short timeout. */
 export function probeLeitstand(host: string, port: number, timeoutMs = 1500): Promise<{ deviceName: string } | null> {
   return new Promise((res) => {
     const req = request({ host, port, path: '/leitstand/hello', method: 'GET', timeout: timeoutMs, headers: { 'x-leitstand': '1' } }, (r) => {
@@ -169,12 +169,12 @@ export function probeLeitstand(host: string, port: number, timeoutMs = 1500): Pr
 
 export interface RefreshResult {
   devices: Device[]
-  /** Hinweis für die Oberfläche, wenn Tailscale fehlt oder nicht verbunden ist. */
+  /** Notice for the UI when Tailscale is missing or not connected. */
   hint: string | null
   status: TailnetStatus | null
 }
 
-/** Liest das Tailnet, schreibt Self + Peers in die devices-Tabelle und prüft, wo Leitstand läuft. */
+/** Reads the tailnet, writes self + peers into the devices table and checks where Leitstand runs. */
 export async function refreshDevices(opts: {
   repo: Repo
   port: number
@@ -194,7 +194,7 @@ export async function refreshDevices(opts: {
   const probe = opts.probe ?? probeLeitstand
   const now = nowIso()
   const self = status.self
-  // Nur eigene Geräte (gleicher Nutzer); geteilte Geräte anderer bleiben außen vor.
+  // Only own devices (same user); other people's shared devices are left out.
   const peers = status.peers.filter((p) => !self.userId || p.userId === self.userId)
   const running = await Promise.all(peers.map((p) => (p.online && p.ipv4 ? probe(p.ipv4, opts.port) : Promise.resolve(null))))
   opts.repo.upsertDevice({
@@ -221,7 +221,7 @@ export async function refreshDevices(opts: {
       lastSeen: p.online ? now : p.lastSeen
     })
   )
-  // Früher als "self" gemerkte Einträge (z. B. nach Neuanmeldung) zurücksetzen
+  // Reset entries previously remembered as "self" (e.g. after signing in again)
   opts.repo.db.prepare('UPDATE devices SET is_self = 0 WHERE is_self = 1 AND id <> ?').run(self.id)
   return { devices: opts.repo.listDevices(), hint: null, status }
 }

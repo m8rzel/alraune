@@ -1,4 +1,4 @@
-// Ausgabe des Diktat-Helfers (NDJSON auf stdout) lesen und Fehlercodes in deutsche Hinweise übersetzen.
+// Read the output of the dictation helper (NDJSON on stdout) and translate error codes into German hints.
 import type { DictationEvent } from '@shared/api/dictation'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
@@ -23,8 +23,8 @@ export function dictationErrorText(code: string, detail?: string): string {
 }
 
 /**
- * Ereignis des Helfers: wie DictationEvent, dazu die Nummer der Erkennungsaufgabe (task) an Teil- und Endergebnissen
- * und 'segment', wenn eine Aufgabe abgeschlossen hat und der Helfer mit einer neuen weitermacht.
+ * Helper event: like DictationEvent, plus the number of the recognition task (task) on partial and final results
+ * and 'segment' when a task has finished and the helper continues with a new one.
  */
 export type HelperEvent =
   | Exclude<DictationEvent, { kind: 'partial' } | { kind: 'final' }>
@@ -32,7 +32,7 @@ export type HelperEvent =
   | { kind: 'final'; text: string; task?: number }
   | { kind: 'segment'; text: string; task?: number }
 
-/** Eine Zeile des Helfers → Ereignis. Unbekanntes oder Kaputtes → null (wird ignoriert). */
+/** One line from the helper → event. Unknown or broken → null (ignored). */
 export function parseHelperLine(line: string): HelperEvent | null {
   const s = line.trim()
   if (!s.startsWith('{')) return null
@@ -66,7 +66,7 @@ export function parseHelperLine(line: string): HelperEvent | null {
   }
 }
 
-/** Zerlegt einen Byte-Strom in Zeilen; unvollständige Reste bleiben bis zum nächsten Stück liegen. */
+/** Splits a byte stream into lines; incomplete remainders stay until the next chunk. */
 export class LineSplitter {
   private rest = ''
   push(chunk: string): string[] {

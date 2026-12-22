@@ -1,8 +1,8 @@
-// Anhänge über den Sync-Server: zwei Personen (je eigener App-Kern) und ein zweites Gerät gegen den echten Server aus
-// server/dist/server.js. Immer mit Ordner-Speicher (BLOB_STORE=dir); zusätzlich gegen MinIO/S3, wenn
-// ALRAUNE_TEST_MINIO (z. B. http://127.0.0.1:55540), ALRAUNE_TEST_MINIO_USER und ALRAUNE_TEST_MINIO_PASSWORD gesetzt sind.
-// Geprüft: mehrere MB hin und zurück, im Speicher nur Chiffrat, Wiederaufnahme nach Abbruch, Abbrechen/Wiederholen,
-// verändertes Teil wird abgelehnt, Dateien außerhalb des Anhang-Ordners gehen nicht mit.
+// Attachments via the sync server: two people (each with their own app core) and a second device against the real server from
+// server/dist/server.js. Always with folder storage (BLOB_STORE=dir); additionally against MinIO/S3 if
+// ALRAUNE_TEST_MINIO (e.g. http://127.0.0.1:55540), ALRAUNE_TEST_MINIO_USER and ALRAUNE_TEST_MINIO_PASSWORD are set.
+// Checked: several MB there and back, only ciphertext in storage, resume after abort, cancel/retry,
+// a modified part is rejected, files outside the attachment folder do not travel along.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -31,7 +31,7 @@ interface Person {
 
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex')
 
-/** Zugang zum Wegwerf-Bucket für die Prüfungen (die App selbst spricht nie mit S3) */
+/** Access to the throwaway bucket for the checks (the app itself never talks to S3) */
 interface S3Test {
   endpoint: string
   bucket: string
@@ -41,7 +41,7 @@ interface S3Test {
 
 const hmac = (key: Buffer | string, data: string): Buffer => createHmac('sha256', key).update(data).digest()
 
-/** Kleine eigene SigV4 (Path-Style, Region us-east-1) – unabhängig von der Umsetzung im Server */
+/** Small own SigV4 (path style, region us-east-1) – independent of the implementation in the server */
 async function s3Raw(c: S3Test, method: 'PUT' | 'GET', path: string, body?: Uint8Array): Promise<Response> {
   const url = new URL(c.endpoint + path)
   const payloadHash = sha(body ?? new Uint8Array())
@@ -70,7 +70,7 @@ function scenario(mode: 'dir' | 's3'): void {
   let log = ''
   const people: Person[] = []
 
-  /** Inhalt eines Teils so, wie er im Speicher liegt */
+  /** Content of a part as it lies in storage */
   async function stored(key: string): Promise<Uint8Array | null> {
     if (mode === 's3') {
       const r = await s3Raw(s3, 'GET', `/${bucket}/alraune/${key}`)
@@ -122,7 +122,7 @@ function scenario(mode: 'dir' | 's3'): void {
       }
   }
 
-  /** Datei als Kopie im Anhang-Ordner ablegen (wie attachments.import) */
+  /** Store a file as a copy in the attachment folder (like attachments.import) */
   function attach(d: Device, projectId: string, name: string, data: Uint8Array): string {
     const dir = join(d.dataDir, 'attachments', projectId, '2026-12', randomBytes(6).toString('hex'))
     mkdirSync(dir, { recursive: true })
@@ -168,13 +168,13 @@ function scenario(mode: 'dir' | 's3'): void {
     proc?.kill()
   })
 
-  it(`mehrere MB verschlüsselt hin und zurück (${mode}), Wiederaufnahme, Abbruch, Manipulation`, { timeout: 120_000 }, async () => {
+  it(`several MB encrypted there and back (${mode}), resume, abort, tampering`, { timeout: 120_000 }, async () => {
     const a = person(makeDevice(root, 'alice'))
     const b = person(makeDevice(root, 'bob'))
     await setup(a, ALICE)
     await setup(b, BOB)
 
-    // Alice: Projekt mit einer angehängten Datei von 9 MB (3 Teile) und einem Verweis auf eine Datei außerhalb des Anhang-Ordners
+    // Alice: project with an attached file of 9 MB (3 parts) and a reference to a file outside the attachment folder
     const p = a.d.repo.createProject({ name: 'Anhang-Projekt', path: join(root, 'a-projekt') })
     const t = a.d.repo.createThread({ projectId: p.id, title: 'Faden', harness: 'claude-code' })
     const big = randomBytes(9 * 1024 * 1024)
@@ -192,14 +192,14 @@ function scenario(mode: 'dir' | 's3'): void {
     })
     await a.e.setProject(p.id, true)
     expect(a.e.status().error).toBeNull()
-    // nur die Kopie im Anhang-Ordner ging hoch
+    // only the copy in the attachment folder was uploaded
     const refs = refsOf(a.d, m1.id)
     expect(refs).toHaveLength(1)
     expect(refs[0]).toMatchObject({ s: big.length, p: PART_PLAIN })
     expect(a.d.repo.db.prepare('SELECT COUNT(*) AS n FROM sync_files').get()).toEqual({ n: 1 })
     expect(a.e.transfers()).toEqual([])
 
-    // im Speicher: genau drei Teile, nur Chiffrat (kein Stück Klartext, Länge = Klartext + 40)
+    // in storage: exactly three parts, only ciphertext (no piece of plaintext, length = plaintext + 40)
     const blobId = refs[0].b
     for (let i = 0; i < 3; i++) {
       const part = await stored(`${blobId}_${i}`)
@@ -211,7 +211,7 @@ function scenario(mode: 'dir' | 's3'): void {
     }
     expect(await stored(`${blobId}_3`)).toBeNull()
 
-    // Teilen mit Bob: er holt, entschlüsselt und prüft die Datei
+    // sharing with Bob: he fetches, decrypts and verifies the file
     expect((await a.share.add(p.id, BOB, 'editor')).scope).toBe('shared')
     await settle(a, b)
     const atBob = localOf(b.d, m1.id)
@@ -219,11 +219,11 @@ function scenario(mode: 'dir' | 's3'): void {
     expect(atBob[0].name).toBe('bericht.bin')
     expect(atBob[0].path.startsWith(join(b.d.dataDir, 'attachments', p.id, 'sync') + '/')).toBe(true)
     expect(sha(readFileSync(atBob[0].path))).toBe(sha(big))
-    // files_local bleibt lokal: Bob schickt die Nachricht nicht als geändert zurück
+    // files_local stays local: Bob does not send the message back as changed
     await settle(b, a)
     expect(metaOf(a.d, m1.id).files_local).toBeUndefined()
 
-    // Rückweg mit Wiederaufnahme: Bobs Upload bricht nach dem ersten Teil ab (Netz), der nächste Abgleich macht weiter
+    // way back with resume: Bob's upload aborts after the first part (network), the next sync continues
     const reply = randomBytes(5 * 1024 * 1024 + 123)
     const m2 = b.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: joinAttachments('Zurück', [{ kind: 'file', path: attach(b.d, p.id, 'antwort.pdf', reply) }]) })
     const orig = SyncClient.prototype.putBytes
@@ -237,22 +237,22 @@ function scenario(mode: 'dir' | 's3'): void {
     }
     try {
       await b.e.syncNow()
-      expect(refsOf(b.d, m2.id)).toHaveLength(0) // noch nicht fertig: die Nachricht geht ohne Verweis
+      expect(refsOf(b.d, m2.id)).toHaveLength(0) // not finished yet: the message goes without a reference
       expect(b.e.transfers()).toMatchObject([{ direction: 'up', name: 'antwort.pdf', state: 'pending', done: PART_PLAIN }])
       failAt = -1
       await b.e.syncNow()
     } finally {
       SyncClient.prototype.putBytes = orig
     }
-    expect(sent.map((s) => s.split('/').pop())).toEqual(['0', '1']) // Teil 0 nicht doppelt
+    expect(sent.map((s) => s.split('/').pop())).toEqual(['0', '1']) // part 0 not twice
     expect(refsOf(b.d, m2.id)).toHaveLength(1)
     await settle(a, b)
     const atAlice = localOf(a.d, m2.id)
     expect(atAlice).toHaveLength(1)
     expect(sha(readFileSync(atAlice[0].path))).toBe(sha(reply))
 
-    // Abbrechen während des Hochladens: der Server verwirft den Upload, die Datei bleibt lokal; Wiederholen lädt neu.
-    // Zweiter Anhang derselben Nachricht geht durch: Wiederholen muss die schon eingetragenen Verweise ergänzen
+    // cancel during upload: the server discards the upload, the file stays local; retry uploads again.
+    // second attachment of the same message goes through: retry must add to the references already entered
     const third = randomBytes(PART_PLAIN + 10)
     const side = randomBytes(500)
     const m3 = a.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: joinAttachments('Noch eine', [{ kind: 'image', path: attach(a.d, p.id, 'bild.png', third) }, { kind: 'file', path: attach(a.d, p.id, 'neben.txt', side) }]) })
@@ -279,7 +279,7 @@ function scenario(mode: 'dir' | 's3'): void {
     const bobM3 = localOf(b.d, m3.id)
     expect(bobM3.map((f) => sha(readFileSync(f.path))).sort()).toEqual([sha(third), sha(side)].sort())
 
-    // Verändertes Teil im Speicher: Bob lehnt die Datei ab (nichts wird abgelegt)
+    // modified part in storage: Bob rejects the file (nothing is stored)
     const evil = randomBytes(1000)
     const m4 = a.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: joinAttachments('Klein', [{ kind: 'file', path: attach(a.d, p.id, 'klein.txt', evil) }]) })
     await a.e.syncNow()
@@ -293,10 +293,10 @@ function scenario(mode: 'dir' | 's3'): void {
     expect(b.e.transfers()).toMatchObject([{ id: evilId, direction: 'down', state: 'failed' }])
     expect(readdirSync(join(b.d.dataDir, 'attachments', p.id, 'sync', evilId))).toEqual([])
 
-    // Speicher enthält nirgends Klartext der Dateien (Ordner-Speicher: alles durchsuchen)
+    // storage contains no plaintext of the files anywhere (folder storage: search everything)
     if (mode === 'dir') {
       const files = readdirSync(blobDir, { recursive: true }).map(String).filter((f) => statSync(join(blobDir, f)).isFile())
-      expect(files.length).toBe(3 + 2 + 2 + 1 + 1) // + neben.txt aus der Nachricht mit Wiederholen
+      expect(files.length).toBe(3 + 2 + 2 + 1 + 1) // + neben.txt from the message with retry
       for (const f of files) {
         const c = readFileSync(join(blobDir, f))
         for (const plain of [big, reply, third]) expect(c.indexOf(plain.subarray(5000, 5064))).toBe(-1)
@@ -307,5 +307,5 @@ function scenario(mode: 'dir' | 's3'): void {
   })
 }
 
-describe.skipIf(!existsSync(SERVER))('Anhänge über den Sync-Server (Ordner-Speicher)', () => scenario('dir'))
-describe.skipIf(!existsSync(SERVER) || !MINIO || !MINIO_USER || !MINIO_PASSWORD)('Anhänge über den Sync-Server (MinIO/S3)', () => scenario('s3'))
+describe.skipIf(!existsSync(SERVER))('Attachments via the sync server (folder storage)', () => scenario('dir'))
+describe.skipIf(!existsSync(SERVER) || !MINIO || !MINIO_USER || !MINIO_PASSWORD)('Attachments via the sync server (MinIO/S3)', () => scenario('s3'))

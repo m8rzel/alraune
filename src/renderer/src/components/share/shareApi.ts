@@ -1,5 +1,5 @@
-// Aufrufe für Teilen, Abo und Organisation: Fehler als Klartext-Toast; verweist der Fehler auf ein Upgrade,
-// bekommt der Toast einen Weg zu Einstellungen → Abo.
+// Calls for sharing, billing and organization: errors as plain-text toast; if the error points to an upgrade,
+// the toast gets a way to Settings → Billing.
 import { useCallback } from 'react'
 import type { ApiArgs, ApiChannel, ApiResult } from '@shared/ipc'
 import { friendlyError, invoke, useApi } from '../../lib/api'
@@ -13,7 +13,7 @@ export function reportShareError(err: unknown, openBilling: () => void): void {
   else toast.error(msg)
 }
 
-/** Wie act(): Ergebnis oder undefined bei Fehler */
+/** Like act(): result or undefined on error */
 export function useShareAct(): <K extends ApiChannel>(channel: K, ...args: ApiArgs<K>) => Promise<ApiResult<K> | undefined> {
   const s = useStore()
   const openSettings = s.openSettings
@@ -30,7 +30,7 @@ export function useShareAct(): <K extends ApiChannel>(channel: K, ...args: ApiAr
   )
 }
 
-/** Ist Speicherort & Schlüssel eingerichtet? (Teilen setzt phase 'ready' voraus) */
+/** Is storage & key set up? (sharing requires phase 'ready') */
 export function useSyncReady(): { loaded: boolean; ready: boolean } {
   const st = useApi('sync.status', [], (e) => e.type === 'sync.updated')
   return { loaded: st.data !== undefined || st.error !== null, ready: st.data?.phase === 'ready' }

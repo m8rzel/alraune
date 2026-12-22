@@ -1,8 +1,8 @@
-// App-Steuerung per macOS-Bedienungshilfen: Apps auflisten, nach vorn holen, Bedienbaum lesen, Elemente drücken, tippen.
-// Ablauf jeder Aktion: 1. Bedienungshilfen-Berechtigung nur PRÜFEN (nie anfordern) – fehlt sie, klare Ablehnung plus
-// Karte „Berechtigung fehlt“ im Thread. 2. Rechte-Karte je App (einmal / für den Thread / immer fürs Projekt / ablehnen).
-// 3. Ausführung über den Swift-Helfer (ax-backend.ts). 4. Aktivitätskarte im Thread.
-// Ohne Electron: die Berechtigungsprüfung wird in registerBrowserIpc() gesetzt (setTrustCheck).
+// App control via macOS accessibility: list apps, bring to front, read the UI tree, press elements, type.
+// Flow of every action: 1. only CHECK the accessibility permission (never request it) – if it is missing, a clear refusal plus
+// a "Permission missing" card in the thread. 2. Permission card per app (once / for the thread / always for the project / deny).
+// 3. Execution via the Swift helper (ax-backend.ts). 4. Activity card in the thread.
+// Without Electron: the permission check is set in registerBrowserIpc() (setTrustCheck).
 import { execFileSync } from 'node:child_process'
 import type { AppControlAction, AppControlGrant, AppControlStatus } from '@shared/api/browser'
 import { getRepo } from '../context'
@@ -13,18 +13,18 @@ import { runAx, type AxRequest, type AxResponse } from './ax-backend'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
-/** Früher für noch nicht gebaute Aktionen; bleibt für ältere Importe bestehen. */
+/** Formerly for actions not yet built; kept for older imports. */
 export class NotBuiltError extends Error {
   constructor(what: string) {
     super(`${what}: not built yet.`)
   }
 }
 
-/** Abgelehnt: Berechtigung fehlt oder der Nutzer hat nein gesagt. */
+/** Refused: permission missing or the user said no. */
 export class AppControlDenied extends Error {}
-/** Grundsätzlich gesperrte App (Leitstand selbst, Terminals, Sicherheits- und Passwort-Apps, KI-Desktop-Apps). */
+/** App that is blocked on principle (Leitstand itself, terminals, security and password apps, AI desktop apps). */
 export class AppControlBlocked extends AppControlDenied {}
-/** Erwarteter Fehler einer Aktion (App läuft nicht, Element weg …), Meldung geht so an die Harness. */
+/** Expected error of an action (app not running, element gone …), the message goes to the harness as is. */
 export class AppControlToolError extends Error {}
 
 export const SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
@@ -34,7 +34,7 @@ export function settingsPath(): string {
   return t(SETTINGS_PATH_EN, { product: PRODUCT_NAME })
 }
 
-/** Prüft die Bedienungshilfen-Berechtigung. Muss OHNE Nachfrage prüfen (isTrustedAccessibilityClient(false)). */
+/** Checks the accessibility permission. Must check WITHOUT prompting (isTrustedAccessibilityClient(false)). */
 export type TrustCheck = () => boolean
 
 let trustCheck: TrustCheck | null = null
@@ -45,7 +45,7 @@ export function setTrustCheck(fn: TrustCheck | null, plat: string = process.plat
   platform = plat
 }
 
-/** Reine Auswertung, testbar. */
+/** Pure evaluation, testable. */
 export function describeAppControl(input: { platform: string; trusted: boolean | null }): AppControlStatus {
   const supported = input.platform === 'darwin'
   const missing: string[] = []
@@ -72,7 +72,7 @@ export function formatAppControlStatus(s: AppControlStatus): string {
   return [head, ...s.missing.map((m) => `- ${m}`)].join('\n')
 }
 
-// ---------- Typen ----------
+// ---------- Types ----------
 
 export interface AppInfo {
   name: string
@@ -80,12 +80,12 @@ export interface AppInfo {
   pid: number
   active?: boolean
   hidden?: boolean
-  /** Grundsätzlich gesperrt (Leitstand selbst, Terminals, Passwort-Apps …). */
+  /** Blocked on principle (Leitstand itself, terminals, password apps …). */
   blocked?: boolean
 }
 
 export interface AxNode {
-  /** Pfad zum Element: erstes Glied = Fenster-Index (0, 1 …) oder "m" (Menüleiste), dann Kind-Indizes, z. B. "0/3/1". */
+  /** Path to the element: first link = window index (0, 1 …) or "m" (menu bar), then child indices, e.g. "0/3/1". */
   path: string
   role: string
   subrole?: string
@@ -94,7 +94,7 @@ export interface AxNode {
   secure?: boolean
   enabled?: boolean
   focused?: boolean
-  /** Weitere Kinder jenseits der Tiefe (mit path erneut lesen). */
+  /** More children beyond the depth (read again with path). */
   more?: number
   children: AxNode[]
 }
@@ -104,19 +104,19 @@ export interface AppControlScope {
   threadId: string | null
 }
 
-// ---------- Harte Sperren ----------
-// Unabhängig von jeder Freigabe, auch nicht als Rechte-Karte angeboten: sonst ließen sich die Rechte des Projekts
-// umgehen (Shell in einem Terminal, Freigaben in Leitstand selbst klicken, Systemeinstellungen, Passwörter).
+// ---------- Hard blocks ----------
+// Independent of any grant, not even offered as a permission card: otherwise the project's permissions could be
+// bypassed (shell in a terminal, clicking grants in Leitstand itself, System Settings, passwords).
 
 export const BLOCKED_MESSAGE = `${PRODUCT_NAME} never controls this app.`
 const blockedText = () => t('{product} never controls this app.', { product: PRODUCT_NAME })
 
-/** Bundle-IDs (klein); gesperrt bei Gleichheit oder als Präfix vor einem Punkt (z. B. com.github.electron.helper). */
+/** Bundle IDs (lowercase); blocked on equality or as a prefix before a dot (e.g. com.github.electron.helper). */
 export const BLOCKED_BUNDLE_IDS = [
-  // Leitstand selbst (gebaut und im Dev-Lauf)
+  // Leitstand itself (built and in the dev run)
   'io.spacelane.leitstand',
   'com.github.electron',
-  // Terminals und Shells
+  // Terminals and shells
   'com.apple.terminal',
   'com.googlecode.iterm2',
   'dev.warp',
@@ -126,13 +126,13 @@ export const BLOCKED_BUNDLE_IDS = [
   'io.alacritty',
   'com.github.wez.wezterm',
   'co.zeit.hyper',
-  // Automatisierung und System
+  // Automation and system
   'com.apple.scripteditor2',
   'com.apple.automator',
   'com.apple.systempreferences',
   'com.apple.settings',
   'com.apple.keychainaccess',
-  // Passwörter
+  // Passwords
   'com.apple.passwords',
   'com.1password',
   'com.agilebits',
@@ -140,12 +140,12 @@ export const BLOCKED_BUNDLE_IDS = [
   'com.nordsec.nordpass',
   'com.bitwarden',
   'com.8bit.bitwarden',
-  // KI-Desktop-Apps (Claude, ChatGPT/Codex)
+  // AI desktop apps (Claude, ChatGPT/Codex)
   'com.anthropic',
   'com.openai'
 ]
 
-/** Namen (klein), falls eine App ohne oder mit unbekannter Bundle-ID läuft. */
+/** Names (lowercase), in case an app runs without or with an unknown bundle ID. */
 export const BLOCKED_APP_NAMES = [
   'alraune',
   'konrad',
@@ -179,13 +179,13 @@ export const BLOCKED_APP_NAMES = [
   'codex'
 ]
 
-/** Leitstand selbst: eigene PID und alle Kindprozesse (Electron-Helper, gestartete Programme), eigene Bundle-IDs. */
+/** Leitstand itself: own PID and all child processes (Electron helpers, launched programs), own bundle IDs. */
 export interface SelfInfo {
   pids: Set<number>
   bundleIds: string[]
 }
 
-/** Aus `ps -A -o pid=,ppid=`: alle Nachkommen von root (inkl. root). Rein, testbar. */
+/** From `ps -A -o pid=,ppid=`: all descendants of root (incl. root). Pure, testable. */
 export function descendantPids(root: number, psOutput: string): Set<number> {
   const children = new Map<number, number[]>()
   for (const line of psOutput.split('\n')) {
@@ -206,14 +206,14 @@ function defaultSelfInfo(): SelfInfo {
   try {
     pids = descendantPids(process.pid, execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 5000 }))
   } catch {
-    /* nur eigene PID */
+    /* only own PID */
   }
   return { pids, bundleIds: [] }
 }
 
 let selfInfoProvider: () => SelfInfo = defaultSelfInfo
 
-/** Nur für Tests. */
+/** For tests only. */
 export function setSelfInfoProviderForTests(fn: (() => SelfInfo) | null): void {
   selfInfoProvider = fn ?? defaultSelfInfo
 }
@@ -221,8 +221,8 @@ export function setSelfInfoProviderForTests(fn: (() => SelfInfo) | null): void {
 const bundleBlocked = (id: string, list: string[]) => list.some((b) => id === b || id.startsWith(`${b}.`))
 
 /**
- * Warum eine App gesperrt ist (null = nicht gesperrt). apps = aktuelle Liste: daraus wird die Bundle-ID des eigenen
- * Prozesses gelernt (z. B. eine umbenannte Electron-Bundle-ID im Dev-Lauf), damit auch deren Helper gesperrt sind.
+ * Why an app is blocked (null = not blocked). apps = current list: the bundle ID of the own process is learned
+ * from it (e.g. a renamed Electron bundle ID in the dev run), so that its helpers are blocked too.
  */
 export function blockReason(app: Pick<AppInfo, 'name' | 'bundleId' | 'pid'>, self: SelfInfo, apps: AppInfo[] = []): 'self' | 'blocked' | null {
   const ownIds = [...self.bundleIds, ...apps.filter((a) => self.pids.has(a.pid) && a.bundleId).map((a) => a.bundleId!.toLowerCase())]
@@ -240,9 +240,9 @@ function assertNotBlocked(scope: AppControlScope | null, app: Pick<AppInfo, 'nam
   throw new AppControlBlocked(`${BLOCKED_MESSAGE} (${app.name}${why === 'self' ? ` – this is ${PRODUCT_NAME} itself` : ''}) Do not retry and do not look for other ways.`)
 }
 
-// ---------- Erlaubnisse ----------
+// ---------- Permissions ----------
 
-/** Antwortmöglichkeiten der App-Karte; Reihenfolge = Options-IDs o1..o4. */
+/** Answer options of the app card; order = option IDs o1..o4. */
 export const APP_OPTIONS = ['Allow once', 'Allow for this thread', 'Always allow for this project', 'Deny'] as const
 export type AppChoice = 'once' | 'thread' | 'always' | 'deny'
 
@@ -252,10 +252,10 @@ export function appChoiceFromAnswer(answer: string): AppChoice {
   if (is(0)) return 'once'
   if (is(1)) return 'thread'
   if (is(2)) return 'always'
-  return 'deny' // o4 und Freitext
+  return 'deny' // o4 and free text
 }
 
-/** Schlüssel einer App: Bundle-ID, sonst Name klein. */
+/** Key of an app: bundle ID, otherwise name in lowercase. */
 export function appKey(app: Pick<AppInfo, 'name' | 'bundleId'> | string): string {
   return typeof app === 'string' ? app.trim().toLowerCase() : (app.bundleId ?? app.name).trim().toLowerCase()
 }
@@ -294,7 +294,7 @@ function who(scope: AppControlScope): string {
   return th ? t('Thread “{title}”', { title: th.title }) : t('The coordinator')
 }
 
-/** Berechtigung nur prüfen; fehlt sie: Karte „Berechtigung fehlt“ im Thread und klare Ablehnung. */
+/** Only check the permission; if it is missing: "Permission missing" card in the thread and a clear refusal. */
 export function ensureTrusted(scope: AppControlScope | null): void {
   const status = appControlStatus()
   if (status.supported && status.trusted) return
@@ -305,12 +305,12 @@ export function ensureTrusted(scope: AppControlScope | null): void {
 }
 
 /**
- * Rechte-Karte vor der Nutzung einer App: "Thread X will die App „Y“ steuern: <Aktion>".
- * Prüft vorher die Bedienungshilfen-Berechtigung (ohne nachzufragen).
+ * Permission card before an app is used: "Thread X wants to control the app "Y": <action>".
+ * Checks the accessibility permission beforehand (without prompting).
  */
 export async function ensureAppControlAllowed(scope: AppControlScope, app: string | AppInfo, action: string, signal?: AbortSignal): Promise<void> {
   ensureTrusted(scope)
-  // Gesperrte Apps nie als Rechte-Karte anbieten
+  // Never offer blocked apps as a permission card
   assertNotBlocked(scope, typeof app === 'string' ? { name: app, bundleId: null, pid: -1 } : app)
   const label = typeof app === 'string' ? app : app.name
   const key = appKey(app)
@@ -347,12 +347,12 @@ export async function ensureAppControlAllowed(scope: AppControlScope, app: strin
   }
 }
 
-// ---------- Ausführung ----------
+// ---------- Execution ----------
 
 async function call(req: AxRequest, scope: AppControlScope | null): Promise<AxResponse> {
   const r = await runAx(req)
   if (r.error === 'not_trusted') {
-    // Prüfung im Hauptprozess sagte ja, der Helfer nein (z. B. Berechtigung gerade entzogen)
+    // The check in the main process said yes, the helper said no (e.g. permission just revoked)
     if (scope) recordAppControlActivity(scope, describeAppControl({ platform, trusted: false }))
     throw new AppControlDenied(`${t('App control: permission missing.')}\n- ${settingsPath()}.`)
   }
@@ -367,7 +367,7 @@ function parseApps(r: AxResponse): AppInfo[] {
     .map((a) => ({ name: a.name as string, bundleId: typeof a.bundleId === 'string' ? a.bundleId : null, pid: a.pid as number, active: !!a.active, hidden: !!a.hidden }))
 }
 
-/** Findet eine laufende App über Bundle-ID, Namen (genau, dann Anfang) oder PID. */
+/** Finds a running app by bundle ID, name (exact, then prefix) or PID. */
 export function matchApp(apps: AppInfo[], query: string): AppInfo | null {
   const q = query.trim().toLowerCase()
   if (!q) return null
@@ -419,7 +419,7 @@ export async function focusApp(scope: AppControlScope, query: string, signal?: A
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-/** Bedienbaum als eingerückter Text: "[0/3/1] AXButton „OK“ = Wert". */
+/** UI tree as indented text: "[0/3/1] AXButton "OK" = value". */
 export function formatTree(appName: string, roots: AxNode[], truncated: boolean): string {
   const lines: string[] = [`UI tree of ${appName} (path in square brackets for app_click / app_type):`]
   const walk = (n: AxNode, depth: number) => {
@@ -494,5 +494,5 @@ export async function axType(
   return `Typed into ${app.name} (${where}${r.how === 'keys' ? ', via key presses' : ''})${opts.submit ? ', pressed Enter' : ''}.`
 }
 
-/** Nur für Typen in Aktivitätskarten. */
+/** Only for types in activity cards. */
 export type { AppControlAction }

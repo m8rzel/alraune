@@ -1,5 +1,5 @@
-// Seitenleiste: je Thread, der gerade den Browser nutzt, eine Karte mit aktuellem Schritt, Vorschaubildern, Verlauf,
-// Stopp-Knopf und einem Feld für eine Nachricht an den Thread.
+// Side panel: for each thread currently using the browser, a card with the current step, thumbnails, history,
+// stop button and a field for a message to the thread.
 import { connectUi, el, localizePage, logo, syncToolbarIcon } from './client.js'
 import { metaLine, msg, orderSessions, relTime, shortUrl, statusPill } from './lib.js'
 
@@ -28,7 +28,7 @@ const CURSOR_SVG =
 
 function svg(markup) {
   const t = document.createElement('template')
-  t.innerHTML = markup // fester Text aus dieser Datei, keine Daten
+  t.innerHTML = markup // fixed text from this file, no data
   return t.content.firstElementChild
 }
 
@@ -211,7 +211,7 @@ function render() {
   focusFromHash()
 }
 
-/** Aus dem Popup geöffnet (sidepanel.html#<Schlüssel>): diese Karte einmal hervorheben und hinscrollen. */
+/** Opened from the popup (sidepanel.html#<key>): highlight this card once and scroll to it. */
 let focusedHash = ''
 function focusFromHash() {
   const key = decodeURIComponent(location.hash.slice(1))
@@ -226,7 +226,7 @@ function focusFromHash() {
 }
 window.addEventListener('hashchange', focusFromHash)
 
-// Zeitangaben („vor 12 s“) laufen weiter
+// Time labels ("12 s ago") keep updating
 setInterval(() => {
   for (const t of document.querySelectorAll('.steps time')) t.textContent = relTime(t.getAttribute('datetime'))
 }, 5000)

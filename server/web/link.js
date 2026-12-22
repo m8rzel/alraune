@@ -1,8 +1,8 @@
-// Web-Ansicht eines Links: holt die verschlossene Momentaufnahme und entschlüsselt sie hier im Browser.
-// Der Schlüssel steht nur im Fragment (#…) und verlässt den Browser nie. Inhalte werden ausschließlich per
-// textContent/createElement eingesetzt – nie als HTML (Markdown: markdown.js). Einzige Ausnahme: Board-HTML aus Designs,
-// und Seiten, und das nur in <iframe sandbox="" srcdoc> bzw. – mit „Skripte ausführen“ – im Rahmen mit nur allow-scripts
-// und eigener CSP (board-frame.js). Gebündelt von build.mjs nach web/dist/link.js.
+// Web view of a link: fetches the sealed snapshot and decrypts it here in the browser.
+// The key is only in the fragment (#…) and never leaves the browser. Content is inserted exclusively via
+// textContent/createElement – never as HTML (Markdown: markdown.js). Only exception: board HTML from designs,
+// and pages, and only in <iframe sandbox="" srcdoc> or – with "Run scripts" – in the frame with only allow-scripts
+// and its own CSP (board-frame.js). Bundled by build.mjs into web/dist/link.js.
 import { LinkPasswordError, isPasswordLink, openLink } from '../../packages/protocol/src/share.ts'
 import { appLink } from './app-link.js'
 import { boardFrame, scriptFrame } from './board-frame.js'
@@ -24,7 +24,7 @@ function showStatus(text, error = false) {
   app.replaceChildren(el('p', error ? 'status error' : 'status', text))
 }
 
-/** Hinweis-Seite (abgelaufen, gelöscht, unvollständige Adresse …) mit Titel und Erklärung */
+/** Notice page (expired, deleted, incomplete address …) with title and explanation */
 function showNotice(title, text) {
   const box = el('div', 'notice')
   box.append(el('h1', '', title), el('p', 'meta', text))
@@ -41,8 +41,8 @@ function day(iso) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-/** Text einer Nachricht als Markdown; fällt bei Fehlern auf reinen Text zurück */
-/** Länger als das zeigt die Seite als reinen Text: der Leser ist nicht linear, ein präparierter Text fröre den Tab ein */
+/** Text of a message as Markdown; falls back to plain text on errors */
+/** The page shows anything longer than this as plain text: the reader is not linear, a crafted text would freeze the tab */
 const MARKDOWN_MAX = 100_000
 
 function markdown(text) {
@@ -61,7 +61,7 @@ function markdown(text) {
   return box
 }
 
-/** „In Alraune übernehmen“: unabhängige Kopie in der eigenen App (direkt öffnen oder Adresse kopieren und dort einfügen) */
+/** "Copy to Alraune": independent copy in your own app (open directly or copy the address and paste it there) */
 function importBox(snap, withPassword) {
   const box = el('section', 'import')
   box.append(
@@ -99,7 +99,7 @@ function importBox(snap, withPassword) {
   return box
 }
 
-/** Doc: Titel (außer es ist der Seitentitel), Stand, Markdown */
+/** Doc: title (unless it is the page title), last updated, Markdown */
 function docSection(d, single) {
   const section = el('section', 'doc')
   if (!single) section.append(el('h2', '', d.title || 'Doc'))
@@ -111,12 +111,12 @@ function docSection(d, single) {
   return section
 }
 
-/** Whiteboard als ein Board (fertige, skriptfreie Seite aus der App) */
+/** Whiteboard as a single board (finished, script-free page from the app) */
 const WHITEBOARD = { id: 'whiteboard', name: 'Whiteboard', group: null, width: 1440, height: 900 }
 
 /**
- * Design: Kacheln mit den Board-Namen, Klick öffnet das Board darunter – nur in <iframe sandbox> (board-frame.js),
- * auf die verfügbare Breite verkleinert.
+ * Design: tiles with the board names, a click opens the board below – only in <iframe sandbox> (board-frame.js),
+ * scaled down to the available width.
  */
 function designSection(d, single) {
   const section = el('section', 'design')
@@ -172,7 +172,7 @@ function showBoard(viewer, b, close, scripts, files) {
   const frame = scripts ? scriptFrame(document, b.html, b.name || b.id, { files, path: b.path }) : boardFrame(document, b.html, b.name || b.id)
   const w = Math.max(1, b.width)
   const h = Math.max(1, b.height)
-  // Maße über CSSOM (erlaubt unter der CSP, anders als style-Attribute im HTML)
+  // Dimensions via CSSOM (allowed under the CSP, unlike style attributes in HTML)
   frame.style.width = `${w}px`
   frame.style.height = `${h}px`
   const fit = () => {
@@ -188,10 +188,10 @@ function showBoard(viewer, b, close, scripts, files) {
   viewer.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
 
-/** Größte Datei, die als data:/blob:-Adresse gezeigt wird (Schutz vor präparierten Riesen-Links; die App bleibt weit darunter) */
+/** Largest file shown as a data:/blob: address (protection against crafted giant links; the app stays far below) */
 const ARTIFACT_DATA_MAX = 8_000_000
 
-/** base64 → Bytes (ohne atob-Grenzen bei großen Dateien) */
+/** base64 → bytes (without atob limits for large files) */
 function bytesOf(b64) {
   const bin = atob(b64)
   const out = new Uint8Array(bin.length)
@@ -201,14 +201,14 @@ function bytesOf(b64) {
 
 function downloadButton(a, bytes) {
   const link = el('a', 'button secondary', t('Download'))
-  // neutraler Typ: der Blob wird nur heruntergeladen, nie hier als Seite oder Bild geöffnet
+  // neutral type: the blob is only downloaded, never opened here as a page or image
   link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
   link.download = a.fileName || a.title || t('File')
   link.rel = 'noreferrer'
   return link
 }
 
-/** Hinweiszeile über der Seite: woher der Stand kommt */
+/** Notice line above the page: where the snapshot comes from */
 function sourceNote(a) {
   if (a.scripts) return t('Interactive as in the app – scripts run isolated, without access to this page.')
   if (a.source === 'rendered') {
@@ -221,8 +221,8 @@ function sourceNote(a) {
 }
 
 /**
- * Einzelnes Artefakt: Seite (<iframe sandbox> ohne Skripte; mit a.scripts im Rahmen mit allow-scripts), Markdown, Text, Bild (data:), PDF (blob:-Rahmen plus
- * Herunterladen – manche Browser zeigen PDFs nicht eingebettet).
+ * Single artifact: page (<iframe sandbox> without scripts; with a.scripts in the frame with allow-scripts), Markdown, text, image (data:), PDF (blob: frame plus
+ * download – some browsers do not show PDFs embedded).
  */
 function artifactSection(a) {
   const section = el('section', 'artifact')
@@ -264,7 +264,7 @@ function artifactSection(a) {
   }
   if (a.type === 'pdf') {
     const bytes = bytesOf(a.data)
-    // nur echte PDFs: der Rahmen zeigt die Datei mit dem PDF-Betrachter des Browsers, nie als Seite
+    // only real PDFs: the frame shows the file with the browser's PDF viewer, never as a page
     if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') {
       section.append(el('p', 'status error', t('The file is not a valid PDF.')))
       return section
@@ -287,7 +287,7 @@ function artifactSection(a) {
 // English source texts; translated with t() where they are shown
 const KICKER = { doc: 'Shared doc', design: 'Shared design' }
 const ARTIFACT_KICKER = { html: 'Shared page', markdown: 'Shared document', pdf: 'Shared PDF', image: 'Shared image', text: 'Shared file' }
-/** Bekannte Arten; ein neuerer Link mit unbekannter Art bekommt einen klaren Hinweis statt einer leeren Seite */
+/** Known kinds; a newer link with an unknown kind gets a clear notice instead of an empty page */
 const KNOWN_SCOPES = ['project', 'thread', 'doc', 'design', 'artifact']
 
 function render(snap, expiresAt, withPassword) {
@@ -343,10 +343,10 @@ function renderArtifact(snap, expiresAt, withPassword) {
   const head = el('header', 'page-head')
   head.append(el('p', 'kicker', t(ARTIFACT_KICKER[a.type] ?? 'Shared content')), el('h1', '', snap.title || t('Untitled')))
   if (facts.length) head.append(el('p', 'meta', facts.join(' · ')))
-  // Seiten und PDFs brauchen Breite; Text, Markdown und Bilder bleiben in der Lesebreite
+  // Pages and PDFs need width; text, Markdown and images stay in the reading width
   app.classList.toggle('wide', a.type === 'html' || a.type === 'pdf')
   const parts = [head, artifactSection(a)]
-  // Übernehmen geht nur für Markdown (wird ein Doc); Seiten, PDFs und Bilder bleiben Ansicht
+  // Copying only works for Markdown (becomes a doc); pages, PDFs and images stay a view
   if (a.type === 'markdown') parts.push(importBox(snap, withPassword))
   app.replaceChildren(...parts)
 }
@@ -385,7 +385,7 @@ async function main() {
   }
 }
 
-/** Passwort-Link: Passwort abfragen; die Ableitung (Argon2id) und das Entschlüsseln laufen nur hier im Browser */
+/** Password link: ask for the password; the derivation (Argon2id) and decryption run only here in the browser */
 function askPassword(key, id, body, expiresAt, hint) {
   const form = el('form', 'unlock')
   const label = el('label', '', t('Password'))
@@ -424,7 +424,7 @@ function askPassword(key, id, body, expiresAt, hint) {
 }
 
 main()
-// anderer Schlüssel in derselben Adresse (nur das Fragment geändert) → neu entschlüsseln
+// different key in the same address (only the fragment changed) → decrypt again
 window.addEventListener('hashchange', () => {
   showStatus(t('Decrypting …'))
   main()

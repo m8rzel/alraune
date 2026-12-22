@@ -1,30 +1,30 @@
-// IPC-Kanäle und Typen: Login-Zustände der Harnesses (Karte mit Befehl, automatisches Neuprüfen).
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels and types: login states of the harnesses (card with command, automatic rechecking).
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { HarnessId, HarnessInfo } from '../types'
 
-/** Hinweis für eine nicht angemeldete Harness. Leitstand meldet nie selbst an. */
+/** Note for a harness that is not signed in. Leitstand never signs in by itself. */
 export interface HarnessLoginHint {
   harness: HarnessId
   label: string
-  /** Genau dieser Befehl wird im eigenen Terminal ausgeführt, z. B. `opencode auth login`. */
+  /** Exactly this command is run in the user's own terminal, e.g. `opencode auth login`. */
   command: string
-  /** Was danach zu tun ist, ein Satz. */
+  /** What to do afterwards, one sentence. */
   after: string
-  /** true = Harness geht auch ohne Login (z. B. OpenCode mit lokalen Modellen). */
+  /** true = harness also works without a login (e.g. OpenCode with local models). */
   optional: boolean
 }
 
 export interface HarnessRecheckResult {
   list: HarnessInfo[]
-  /** Harnesses, deren Erkennung sich geändert hat. */
+  /** Harnesses whose detection has changed. */
   changed: HarnessId[]
-  /** Harnesses, die gerade angemeldet wurden (vorher Login nötig, jetzt nicht mehr). */
+  /** Harnesses that have just been signed in (login needed before, not anymore). */
   loggedIn: HarnessId[]
 }
 
 export interface HarnessLoginApi {
-  /** Login-Hinweise aller installierten, nicht angemeldeten Harnesses (aus dem Cache). */
+  /** Login notes of all installed harnesses that are not signed in (from the cache). */
   'harness.loginHints': () => HarnessLoginHint[]
-  /** Nur diese Harnesses neu erkennen (billig, für periodisches Neuprüfen). Meldet harness.updated nur bei Änderung. */
+  /** Re-detect only these harnesses (cheap, for periodic rechecking). Reports harness.updated only on change. */
   'harness.recheck': (ids: HarnessId[]) => HarnessRecheckResult
 }

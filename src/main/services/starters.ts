@@ -1,5 +1,5 @@
-// Liste der Dienste, die beim App-Start laufen. Jedes Modul fügt hier eine Import-Zeile hinzu,
-// deren Datei registerStarter(...) aufruft.
+// List of services that run at app start. Each module adds an import line here,
+// whose file calls registerStarter(...).
 import '../threads/startup'
 import '../threads/notify'
 export {}

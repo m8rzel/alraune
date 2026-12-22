@@ -1,6 +1,6 @@
-// Konto löschen mit Karenzzeit: vormerken sperrt die App (klare Meldung, Live-Kanal 4403), die Konto-Seiten zeigen
-// Datum und „Löschen zurücknehmen“; nach Ablauf löscht der Aufräum-Lauf endgültig – nur fällige Konten, derselbe
-// Löschweg wie sofort (Blobs, Rechte je Artefakt). Gegen SQLite und mit ALRAUNE_TEST_PG gegen Postgres.
+// Delete account with grace period: scheduling locks the app (clear message, live channel 4403), the account pages show
+// the date and "Undo deletion"; after expiry the cleanup run deletes permanently – only due accounts, the same
+// deletion path as immediately (blobs, permissions per artifact). Against SQLite and with ALRAUNE_TEST_PG against Postgres.
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -26,7 +26,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'alraune-grace-'))
     blobs = dirBlobStore(dir)
-    // ohne ACCOUNT_DELETE_GRACE_DAYS: Standard 14 Tage
+    // without ACCOUNT_DELETE_GRACE_DAYS: default 14 days
     h = await harness(kind, { PUBLIC_URL: PUBLIC, BLOB_PART_MAX_BYTES: '1024' }, { blobs })
   })
   afterEach(async () => {
@@ -46,7 +46,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     return `${WEB_COOKIE}=${new RegExp(`${WEB_COOKIE}=([A-Za-z0-9_-]{43})`).exec(raw)![1]}`
   }
 
-  /** eigener Bereich mit Objekt, zwei Einträgen und einer Datei in zwei Teilen */
+  /** own space with object, two entries and a file in two parts */
   async function privateData(p: Person) {
     const space = rid()
     const object = rid()
@@ -66,7 +66,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
 
   const schedule = (cookie: string, email: string) => web(cookie, 'DELETE', '/v1/web/account', { confirm: email })
 
-  it('vormerken sperrt die App mit klarer Meldung; zurücknehmen gibt sie frei, Daten bleiben', async () => {
+  it('scheduling locks the app with a clear message; undoing unlocks it, data stays', async () => {
     const anna = await person(h, 'anna@example.org')
     const a = await privateData(anna)
     const cookie = await webLogin('anna@example.org')
@@ -75,10 +75,10 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(r.statusCode, r.body).toBe(200)
     const deleteAt = h.clock.t + 14 * DAY
     expect(r.json()).toEqual({ scheduled: true, deleteAt: new Date(deleteAt).toISOString() })
-    // Mail mit Datum und Link aus PUBLIC_URL
+    // mail with date and link from PUBLIC_URL
     expect(h.mailer.deletion).toEqual([{ email: 'anna@example.org', kind: 'scheduled', deleteAt: formatDeleteAt(deleteAt), url: `${PUBLIC}/konto` }])
 
-    // App: gesperrt – Lesen und Schreiben, mit Datum in der Meldung
+    // App: locked – reading and writing, with date in the message
     for (const [method, url, payload] of [
       ['GET', '/v1/me'],
       ['GET', '/v1/spaces'],
@@ -91,18 +91,18 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       expect(x.json().error).toContain(`Account scheduled for deletion on ${formatDeleteAt(deleteAt)}`)
       expect(x.json().error).toContain(`${PUBLIC}/konto`)
     }
-    // auch die Übergabe aus der App ist gesperrt (zurücknehmen nur nach Anmeldung per E-Mail-Link oder Passkey)
+    // the hand-off from the app is locked too (undo only after sign-in via email link or passkey)
     expect((await req(anna.s, 'POST', '/v1/web/auth/handoff', {})).json().code).toBe('deletion_pending')
-    // Konto-Seiten: Datum sichtbar, Abo/Organisationen gesperrt, Export geht
+    // account pages: date visible, subscription/organizations locked, export works
     expect((await web(cookie, 'GET', '/v1/web/session')).json().deletion).toEqual({ deleteAt: new Date(deleteAt).toISOString() })
     expect((await web(cookie, 'GET', '/v1/web/account/deletion')).json().deleteAt).toBe(new Date(deleteAt).toISOString())
     expect((await web(cookie, 'GET', '/v1/orgs')).json().code).toBe('deletion_pending')
     expect((await web(cookie, 'GET', '/v1/billing')).json().code).toBe('deletion_pending')
     expect((await h.app.inject({ method: 'GET', url: '/v1/web/account/export', headers: { cookie } })).statusCode).toBe(200)
-    // zweimal vormerken: 409
+    // scheduling twice: 409
     expect((await schedule(cookie, 'anna@example.org')).statusCode).toBe(409)
 
-    // zurücknehmen: braucht den Kennungs-Kopf (CSRF) und eine Browser-Sitzung
+    // undo: needs the marker header (CSRF) and a browser session
     expect((await web(cookie, 'POST', '/v1/web/account/restore', {}, {})).statusCode).toBe(403)
     expect((await h.app.inject({ method: 'POST', url: '/v1/web/account/restore', payload: {} })).statusCode).toBe(401)
     h.clock.t += 60_000
@@ -111,18 +111,18 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(back.statusCode, back.body).toBe(200)
     expect(h.mailer.deletion.at(-1)).toEqual({ email: 'anna@example.org', kind: 'canceled' })
     expect((await web(fresh, 'POST', '/v1/web/account/restore', {})).statusCode).toBe(409)
-    // dieselbe App-Sitzung geht wieder, Daten sind da, Schreiben geht
+    // the same app session works again, data is there, writing works
     expect((await req(anna.s, 'GET', '/v1/me')).statusCode).toBe(200)
     expect((await req(anna.s, 'GET', `/v1/objects/${a.object}/log`)).json().entries).toHaveLength(2)
     expect((await req(anna.s, 'POST', `/v1/objects/${a.object}/log`, { entries: [{ id: 'e3', body: 'a1.drei' }] })).statusCode).toBe(200)
     expect((await web(fresh, 'GET', '/v1/web/session')).json().deletion).toBeNull()
-    // Aufräumen nach Ablauf der alten Frist: nichts passiert
+    // cleanup after expiry of the old deadline: nothing happens
     h.clock.t += 15 * DAY
     expect(await h.app.sweepAccounts()).toBe(0)
     expect(await h.store.getAccount(anna.s.accountId)).not.toBeNull()
   })
 
-  it('nach Ablauf löscht der Aufräum-Lauf endgültig – nur fällige Konten, samt Blobs und Rechten', async () => {
+  it('after expiry the cleanup run deletes permanently – only due accounts, including blobs and permissions', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const cleo = await person(h, 'cleo@example.org')
@@ -133,16 +133,16 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     await h.store.setObjectRight(b.object, TAG, anna.s.accountId, 'viewer')
     await h.store.setObjectRight(b.object, TAG, '*', 'commenter')
     expect((await schedule(await webLogin('anna@example.org'), 'anna@example.org')).statusCode).toBe(200)
-    // Cleo merkt eine Woche später vor – ihre Frist läuft später ab
+    // Cleo schedules a week later – her deadline expires later
     h.clock.t += 7 * DAY
     expect((await schedule(await webLogin('cleo@example.org'), 'cleo@example.org')).statusCode).toBe(200)
-    // kurz vor Annas Ablauf: nichts
+    // shortly before Anna's expiry: nothing
     h.clock.t += 7 * DAY - 1000
     expect(await h.app.sweepAccounts()).toBe(0)
     expect(await h.store.getAccount(anna.s.accountId)).not.toBeNull()
     h.clock.t += 1000
     expect(await h.app.sweepAccounts()).toBe(1)
-    // Anna ist weg: Konto, Bereich, Objekt, Blob-Dateien, Recht auf Bens Objekt; Mail „gelöscht“
+    // Anna is gone: account, space, object, blob files, permission on Ben's object; mail "deleted"
     expect(await h.store.getAccount(anna.s.accountId)).toBeNull()
     expect(await h.store.getSpace(a.space)).toBeNull()
     expect(await h.store.getObject(a.object)).toBeNull()
@@ -150,14 +150,14 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(files).not.toContain(a.blob)
     expect(h.mailer.deletion.filter((m) => m.kind === 'deleted')).toEqual([{ email: 'anna@example.org', kind: 'deleted' }])
     expect((await h.store.listObjectRights(b.object)).map((r) => r.account_id)).toEqual(['*'])
-    // Ben (nicht vorgemerkt) und Cleo (noch in der Karenzzeit) sind unberührt
+    // Ben (not scheduled) and Cleo (still in the grace period) are unaffected
     expect(await h.store.getAccount(ben.s.accountId)).not.toBeNull()
     expect(await h.store.getAccount(cleo.s.accountId)).not.toBeNull()
     expect(await h.store.getSpace(b.space)).not.toBeNull()
     expect(await h.store.getSpace(c.space)).not.toBeNull()
     expect(files).toContain(b.blob)
     expect(files).toContain(c.blob)
-    // Cleos Frist läuft ab
+    // Cleo's deadline expires
     h.clock.t += 7 * DAY
     expect(await h.app.sweepAccounts()).toBe(1)
     expect(await h.store.getAccount(cleo.s.accountId)).toBeNull()
@@ -166,24 +166,24 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(benAgain, 'GET', `/v1/objects/${b.object}/log`)).json().entries).toHaveLength(2)
   })
 
-  it('vormerken und zurücknehmen wirken nur auf das eigene Konto', async () => {
+  it('scheduling and undoing only affect the own account', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const cleo = await person(h, 'cleo@example.org')
     const annaCookie = await webLogin('anna@example.org')
     expect((await schedule(annaCookie, 'anna@example.org')).statusCode).toBe(200)
-    // Ben und Cleo arbeiten weiter
+    // Ben and Cleo keep working
     expect((await req(ben.s, 'GET', '/v1/me')).statusCode).toBe(200)
     expect((await req(cleo.s, 'GET', '/v1/me')).statusCode).toBe(200)
     expect((await schedule(await webLogin('ben@example.org'), 'ben@example.org')).statusCode).toBe(200)
-    // Anna nimmt zurück: Ben bleibt vorgemerkt
+    // Anna undoes: Ben stays scheduled
     expect((await web(annaCookie, 'POST', '/v1/web/account/restore', {})).statusCode).toBe(200)
     expect((await req(anna.s, 'GET', '/v1/me')).statusCode).toBe(200)
     expect((await req(ben.s, 'GET', '/v1/me')).json().code).toBe('deletion_pending')
     expect((await req(cleo.s, 'GET', '/v1/me')).statusCode).toBe(200)
   })
 
-  it('Hindernisse gelten beim Vormerken: laufendes Abo, einziger Besitzer mit anderen Mitgliedern', async () => {
+  it('obstacles apply when scheduling: running subscription, sole owner with other members', async () => {
     const anna = await person(h, 'anna@example.org')
     const ben = await person(h, 'ben@example.org')
     const sp = await sharedSpace(req, anna)
@@ -199,20 +199,20 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(r.json().blockers.map((b: { kind: string }) => b.kind).sort()).toEqual(['space', 'subscription'])
     expect((await req(anna.s, 'GET', '/v1/me')).statusCode).toBe(200)
     expect(h.mailer.deletion).toEqual([])
-    // Bestätigung und frische Anmeldung gelten weiter
+    // confirmation and fresh sign-in still apply
     expect((await schedule(await webLogin('ben@example.org'), 'anna@example.org')).statusCode).toBe(400)
     h.clock.t += FRESH_AUTH_MS + 1
     expect((await schedule(cookie, 'anna@example.org')).statusCode).toBe(403)
   })
 
-  it('Einladungen in eine Organisation, die mit dem Konto verschwindet, fallen beim Vormerken weg', async () => {
+  it('invitations to an organization that disappears with the account are dropped when scheduling', async () => {
     const anna = await person(h, 'anna@example.org')
     const org = rid()
     expect((await req(anna.s, 'POST', '/v1/orgs', { id: org, meta: 'a1.org', space: { id: rid(), sealedKey: 'a1.k' } })).statusCode).toBe(201)
     const inv = await req(anna.s, 'POST', `/v1/orgs/${org}/invites`, { email: 'ben@example.org', role: 'member' })
     expect(inv.statusCode).toBe(201)
     expect((await schedule(await webLogin('anna@example.org'), 'anna@example.org')).statusCode).toBe(200)
-    // Ben kann nicht mehr beitreten (sonst blockierte er die endgültige Löschung)
+    // Ben can no longer join (otherwise he would block the final deletion)
     const ben = await login(h, 'ben@example.org')
     expect((await req(ben, 'POST', `/v1/invites/${inv.json().id}/accept`)).statusCode).toBe(404)
     h.clock.t += 14 * DAY
@@ -220,18 +220,18 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(await h.store.getOrg(org)).toBeNull()
   })
 
-  it('Zurücknehmen gewinnt gegen einen gleichzeitigen Aufräum-Lauf (nur fällige Vormerkungen werden gelöscht)', async () => {
+  it('undo wins against a simultaneous cleanup run (only due schedulings are deleted)', async () => {
     const anna = await person(h, 'anna@example.org')
     expect((await schedule(await webLogin('anna@example.org'), 'anna@example.org')).statusCode).toBe(200)
     h.clock.t += 14 * DAY
     expect(await h.store.web.dueDeletions(h.clock.t)).toEqual([{ id: anna.s.accountId }])
-    // zurückgenommen, bevor der Lauf löscht: deleteAccount mit dueBy lässt das Konto stehen
+    // undone before the run deletes: deleteAccount with dueBy leaves the account in place
     expect(await h.store.web.cancelDeletion(anna.s.accountId)).toEqual({ email: 'anna@example.org' })
     expect(await h.store.web.deleteAccount(anna.s.accountId, { dueBy: h.clock.t })).toBeNull()
     expect(await h.store.getAccount(anna.s.accountId)).not.toBeNull()
   })
 
-  it('Live-Kanal: beim Vormerken geschlossen (4403), neue Verbindung ebenso – ohne als Fehlversuch zu zählen', async () => {
+  it('live channel: closed on scheduling (4403), a new connection as well – without counting as a failed attempt', async () => {
     const anna = await person(h, 'anna@example.org')
     await h.app.listen({ host: '127.0.0.1', port: 0 })
     const addr = h.app.server.address()
@@ -253,11 +253,11 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   })
 }
 
-describe('Konto löschen mit Karenzzeit (SQLite)', () => suite('sqlite'))
-describe.skipIf(!PG_URL)('Konto löschen mit Karenzzeit (Postgres)', () => suite('postgres'))
+describe('Delete account with grace period (SQLite)', () => suite('sqlite'))
+describe.skipIf(!PG_URL)('Delete account with grace period (Postgres)', () => suite('postgres'))
 
-describe('Karenzzeit: 0 Tage, Einstellung, Mails', () => {
-  it('ACCOUNT_DELETE_GRACE_DAYS=0 löscht sofort wie bisher (mit Mail „gelöscht“)', async () => {
+describe('Grace period: 0 days, setting, mails', () => {
+  it('ACCOUNT_DELETE_GRACE_DAYS=0 deletes immediately as before (with mail "deleted")', async () => {
     const h = await harness('sqlite', { PUBLIC_URL: PUBLIC, ACCOUNT_DELETE_GRACE_DAYS: '0' })
     try {
       const s = await login(h, 'anna@example.org')
@@ -276,7 +276,7 @@ describe('Karenzzeit: 0 Tage, Einstellung, Mails', () => {
     }
   })
 
-  it('ACCOUNT_DELETE_GRACE_DAYS: Standard 14, 0 erlaubt, sonst ganze Tage bis 365', () => {
+  it('ACCOUNT_DELETE_GRACE_DAYS: default 14, 0 allowed, otherwise whole days up to 365', () => {
     expect(parseGraceDays(undefined)).toBe(14)
     expect(parseGraceDays('')).toBe(14)
     expect(parseGraceDays('0')).toBe(0)
@@ -285,7 +285,7 @@ describe('Karenzzeit: 0 Tage, Einstellung, Mails', () => {
     expect(loadConfig({ MAIL_MODE: 'log' }).accountDeleteGraceDays).toBe(14)
   })
 
-  it('MAIL_MODE=log: alle drei Mails landen im Log, Datum deutsch', async () => {
+  it('MAIL_MODE=log: all three mails end up in the log, date in German', async () => {
     const lines: string[] = []
     const mailer = createMailer(loadConfig({ MAIL_MODE: 'log' }), { info: (m) => lines.push(m) })
     const at = formatDeleteAt(Date.parse('2027-01-01T10:00:00Z'))

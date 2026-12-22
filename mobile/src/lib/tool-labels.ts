@@ -1,6 +1,6 @@
-// Kopie von src/shared/tool-labels.ts (Metro löst Pfade außerhalb von mobile/ nicht auf). Nur dort ändern und hierher
-// übernehmen – tests/mobile-tool-labels.test.ts hält beide gleich.
-// Lesbare Namen für Werkzeugaufrufe im Verlauf („Dateien auflisten“ statt „$ ls -la …“). Details erst beim Aufklappen.
+// Copy of src/shared/tool-labels.ts (Metro does not resolve paths outside mobile/). Only change it there and copy it
+// over here – tests/mobile-tool-labels.test.ts keeps both the same.
+// Readable names for tool calls in the history ("List files" instead of "$ ls -la …"). Details only when expanded.
 import { t } from '@/i18n'
 import { PRODUCT_NAME } from './brand'
 
@@ -28,7 +28,7 @@ const SHELL: [RegExp, string][] = [
   [/^(cd|pwd|echo|printf|date|env)\b/, 'Check environment']
 ]
 
-/** Lesbarer Name eines Shell-Befehls; erster erkannter Teil einer Kette zählt. */
+/** Readable name of a shell command; the first recognized part of a chain counts. */
 export function describeShell(command: string): string {
   const parts = command
     .replace(/\\\n/g, ' ')
@@ -49,7 +49,7 @@ const NAMED: Record<string, string> = {
   task: 'Subtask', agent: 'Subtask', todowrite: 'Checklist', write_todos: 'Checklist'
 }
 
-/** Eigene Werkzeuge der App (MCP-Server „leitstand“): deutsche Namen statt Kennungen */
+/** The app's own tools (MCP server "leitstand"): readable names instead of identifiers */
 const OWN: Record<string, string> = {
   artifact_publish: 'Create artifact', artifact_update: 'Edit artifact', artifact_read: 'Read artifact', artifact_list: 'List artifacts',
   artifact_export: 'Export artifact', artifact_declare: 'Declare live data', result_attach: 'Show result files', checklist_set: 'Checklist', decision_request: 'Question',
@@ -67,26 +67,26 @@ const OWN: Record<string, string> = {
 }
 
 /**
- * Eigenes Werkzeug der App? Liefert den Kurznamen. Der MCP-Server heißt intern weiter „leitstand“; je Harness steht er
- * anders davor (mcp__leitstand__x, mcp_leitstand_x, leitstand__x, leitstand_x, leitstand.x) – sichtbar sein soll er nie.
+ * One of the app's own tools? Returns the short name. Internally the MCP server is still called "leitstand"; depending
+ * on the harness it is prefixed differently (mcp__leitstand__x, mcp_leitstand_x, leitstand__x, leitstand_x, leitstand.x) – it should never be visible.
  */
 export function ownTool(name: string): string | null {
   return /^(?:mcp_{1,2})?leitstand(?:_{1,2}|[./])([a-z][a-z0-9_]*)$/i.exec(name)?.[1].toLowerCase() ?? null
 }
 
-/** Zeile über Bildern aus Werkzeugen; ältere Nachrichten nennen noch den internen Servernamen („Bild aus leitstand: browser_screenshot“) */
+/** Line above images from tools; older messages still name the internal server name ("Bild aus leitstand: browser_screenshot") */
 export function toolImageNote(content: string): string {
   const own = /(?:^|\s)leitstand: ([a-z][a-z0-9_]*)$/i.exec(content)
   return own ? toolLabel(`mcp__leitstand__${own[1]}`) : content
 }
 
-/** Lesbarer Name eines Werkzeugaufrufs aus Name und Eingabe (Eingabe als JSON-Text oder Objekt). */
+/** Readable name of a tool call from name and input (input as JSON text or object). */
 export function toolLabel(name: string, input?: unknown): string {
   let i: Record<string, unknown> = {}
   try {
     i = typeof input === 'string' ? (JSON.parse(input) as Record<string, unknown>) : ((input as Record<string, unknown>) ?? {})
   } catch {
-    /* gekürzte Eingabe */
+    /* truncated input */
   }
   const n = name.toLowerCase()
   if (n === 'bash' || n === 'shell' || n === 'run_shell_command' || n === 'exec_command' || n === 'command_execution' || n === 'local_shell') {

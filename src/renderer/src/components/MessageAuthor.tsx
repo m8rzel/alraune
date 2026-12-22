@@ -1,5 +1,5 @@
-// Autor fremder Nachrichten in geteilten Projekten: Initialen-Avatar und Name über der Nachricht, dazu das
-// Prüfergebnis der Signatur. Eigene Nachrichten bleiben unverändert.
+// Author of other people's messages in shared projects: initials avatar and name above the message, plus the
+// signature verification result. Your own messages stay unchanged.
 import { createContext, useContext, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { AlertTriangle, BadgeCheck } from 'lucide-react'
@@ -11,7 +11,7 @@ import { AUTHOR_PALETTE, authorView, VERDICT_LABEL } from '../lib/messageAuthor'
 
 const Ctx = createContext<MessageAuthors | null>(null)
 
-/** Einmal je Projekt laden (nicht je Nachricht); neu bei neuen Nachrichten, Abgleich und Änderungen am Teilen */
+/** Load once per project (not per message); again on new messages, sync and sharing changes */
 export function MessageAuthorsProvider({ projectId, children }: { projectId: string; children: ReactNode }) {
   const st = useApi(
     'sync.messageAuthors',

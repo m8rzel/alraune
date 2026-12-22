@@ -1,6 +1,6 @@
-// Stufen und Bezahlen (Phase 3), Vertrag in packages/protocol/src/wire-share.ts (BillingWire, InvoiceWire).
-// Selbst gehostet (HOSTED=false) gibt es kein Abo: GET /v1/billing meldet 'enterprise' ohne Grenzen, alles andere 404.
-// Zustandsänderungen kommen nur über den Webhook in die Datenbank – auch die, die der Server selbst anstößt.
+// Tiers and payment (phase 3), contract in packages/protocol/src/wire-share.ts (BillingWire, InvoiceWire).
+// Self-hosted (HOSTED=false) there is no subscription: GET /v1/billing reports 'enterprise' without limits, everything else 404.
+// State changes reach the database only via the webhook – including those the server triggers itself.
 import type { BillingWire, InvoiceWire, Tier } from '@alraune/protocol'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { readOnlyMessage, type EffectiveTier, type LimitChecker } from '../billing/limits'
@@ -22,16 +22,16 @@ export interface BillingRouteDeps {
   limits: LimitChecker
   hub: LiveHub
   now: () => number
-  /** preHandler aus app.ts: setzt req.ctx oder wirft 401 */
+  /** preHandler from app.ts: sets req.ctx or throws 401 */
   requireAuth: (req: FastifyRequest) => Promise<void>
-  /** nur Tests: Stripe-Aufrufe gegen einen lokalen Nachbau */
+  /** tests only: Stripe calls against a local replica */
   stripeHttp?: { fetch?: FetchLike; apiBase?: string }
 }
 
 const DAY = 24 * 60 * 60_000
 const MAX_SEATS = 1000
 
-/** Anbieter nur beim gehosteten Dienst; selbst gehostet gibt es keine Abo-Seite */
+/** Provider only for the hosted service; self-hosted there is no subscription page */
 export function createProvider(hosted: boolean, billing: BillingConfig, now: () => number, stripeHttp?: BillingRouteDeps['stripeHttp']): BillingProvider | null {
   if (!hosted || billing.provider === 'none') return null
   if (billing.provider === 'mock') return new MockProvider(billing.mockSecret, now, billing.plans)
@@ -89,7 +89,7 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
     if (!req.ctx) throw new HttpError(401, 'auth', 'Not signed in')
     return req.ctx.accountId
   }
-  // Host-Kopf nur in Entwicklung/selbst gehostet; in Produktion erzwingt loadConfig PUBLIC_URL
+  // Host header only in development/self-hosted; in production loadConfig enforces PUBLIC_URL
   const baseUrl = (req: FastifyRequest): string => config.billing.publicUrl ?? `${req.protocol}://${req.host}`
 
   async function wire(accountId: string): Promise<BillingWire> {
@@ -116,7 +116,7 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
     }
   }
 
-  /** laufendes Abo (nicht gekündigt) oder 409 */
+  /** running subscription (not canceled) or 409 */
   async function running(accountId: string): Promise<{ eff: EffectiveTier; ref: SubscriptionRef }> {
     const eff = await limits.effective(accountId)
     if (eff.subscribedTier === null || eff.status === 'none' || eff.status === 'canceled') throw new HttpError(409, 'conflict', 'No active subscription')
@@ -154,14 +154,14 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
       throw new HttpError(400, 'invalid', `${plan.name} is only available on request`)
     let seats = 1
     if (plan.perSeat) {
-      // Standard: so viele Plätze, wie die größte eigene Organisation schon belegt
+      // Default: as many seats as the largest own organization already occupies
       seats = b.seats === undefined ? Math.max(1, await store.billing.maxOwnedOrgMembers(accountId)) : (b.seats as number)
       if (!Number.isSafeInteger(seats) || seats < 1 || seats > MAX_SEATS) throw new HttpError(400, 'invalid', `Seats must be between 1 and ${MAX_SEATS}`)
       if (plan.limits.seats !== null && seats > plan.limits.seats) throw new HttpError(400, 'invalid', `${plan.name} allows at most ${plan.limits.seats} seats`)
     } else if (b.seats !== undefined && b.seats !== 1) throw new HttpError(400, 'invalid', `${plan.name} is not billed per seat`)
     const eff = await limits.effective(accountId)
     if (eff.tier === plan.tier) throw new HttpError(409, 'conflict', `${plan.name} is already active`)
-    // kein zweites Abo neben einem laufenden: beim Anbieter würde sonst doppelt abgebucht
+    // no second subscription next to a running one: the provider would otherwise charge twice
     if (eff.subscribedTier !== null && eff.status !== 'none' && eff.status !== 'canceled' && !eff.downgraded && !eff.cancelAtPeriodEnd)
       throw new HttpError(409, 'conflict', `A subscription is already active (${planFor(plans, eff.subscribedTier)?.name ?? eff.subscribedTier}) – change the plan via "Manage payment" or cancel first`)
     const account = await store.getAccount(accountId)
@@ -215,7 +215,7 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
     })
   }
 
-  // Rücksprung von der Zahlungsseite (Stripe success_url/cancel_url/return_url)
+  // Return from the payment page (Stripe success_url/cancel_url/return_url)
   app.get<{ Querystring: { status?: string } }>('/billing/return', async (req, reply) => {
     reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('content-security-policy', BRAND_PAGE_CSP).header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
     const st = req.query.status
@@ -229,7 +229,7 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
     )
   })
 
-  // Webhook ohne Anmeldung: die Signatur braucht den unveränderten Rohbody, daher eigener Parser in diesem Teilbereich
+  // Webhook without sign-in: the signature needs the unchanged raw body, hence a dedicated parser in this sub-scope
   await app.register(async (sub) => {
     sub.removeAllContentTypeParsers()
     sub.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
@@ -248,7 +248,7 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
 
   if (!(provider instanceof MockProvider)) return
   const mock = provider
-  // Attrappe stellt ihre Webhooks im Prozess zu – derselbe Weg samt Signaturprüfung wie bei einem echten Anbieter
+  // The mock delivers its webhooks in-process – the same path including signature verification as with a real provider
   mock.setDeliver(async (body, signature) => {
     const r = await app.inject({
       method: 'POST',
@@ -259,7 +259,7 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
     if (r.statusCode !== 200) throw new HttpError(502, 'conflict', 'The mock webhook was rejected')
   })
 
-  // Testseite der Attrappe: Bezahlen, Kündigen usw. löst einen signierten Webhook aus (im Prozess, ohne Netz)
+  // Test page of the mock: pay, cancel etc. triggers a signed webhook (in-process, without network)
   await app.register(async (sub) => {
     sub.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
       done(null, Object.fromEntries(new URLSearchParams(body as string))),
@@ -298,7 +298,7 @@ ${btn('fail', 'Make payment fail (test)')}${btn('settle', 'Settle outstanding pa
       if (!s) return reply.status(404).send(page('Session expired', '<p>Please start again in Alraune.</p>'))
       const done = actions.includes(b.action as MockAction) ? mock.complete(s.id, b.action as MockAction) : null
       if (!done) {
-        if (s.kind === 'checkout') mock.discard(s.id) // Abbrechen auf der Zahlungsseite verbraucht die Sitzung
+        if (s.kind === 'checkout') mock.discard(s.id) // canceling on the payment page uses up the session
         return page('Canceled', '<p>Nothing changed. You can close this window.</p>', true, 'off')
       }
       const r = await app.inject({

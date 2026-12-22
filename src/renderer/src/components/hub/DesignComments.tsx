@@ -17,13 +17,13 @@ function goesTo(to: SendTo): string {
   return to === 'thread' ? t('goes to the thread') : to === 'designThread' ? t('goes to the design’s thread') : t('goes to the project chat')
 }
 
-/** Wer schrieb: du, die Harness oder (geteiltes Projekt) ein anderes Mitglied mit E-Mail */
+/** Who wrote it: you, the harness or (shared project) another member with an email */
 export function commentAuthorLabel(c: Pick<ArtifactComment, 'author' | 'own' | 'by'>): string {
   if (c.author === 'harness') return c.own ? t('Harness') : t('Harness of {name}', { name: c.by?.email ?? t('Member') })
   return c.own ? t('You') : (c.by?.email ?? t('Member'))
 }
 
-/** Kommentar samt Antworten löschen (mit Rückfrage) */
+/** Delete a comment together with its replies (with confirmation) */
 async function deleteComment(c: ArtifactComment): Promise<boolean> {
   const ok = await confirmDialog(c.parentId ? t('The reply will be deleted for everyone in the project.') : t('The comment and its replies will be deleted for everyone in the project.'), {
     title: c.parentId ? t('Delete reply?') : t('Delete comment?'),
@@ -40,30 +40,30 @@ async function deleteComment(c: ArtifactComment): Promise<boolean> {
   }
 }
 
-/** Kommentare eines Designs; lädt nach, wenn sich im Projekt etwas ändert (z. B. eine Harness erledigt einen). */
+/** Comments of a design; reloads when something changes in the project (e.g. a harness resolves one). */
 export function useDesignComments(artifactId: string) {
   const res = useApi('hub.artifacts.comments', [artifactId], (e) => e.type === 'project.updated')
-  // Seiten-Pins eines alten Entwurfs gehören zu dessen einer Seite (auch nach dem Umwandeln)
+  // Page pins of an old draft belong to its single page (also after converting)
   const all = useMemo(() => (res.data ?? []).map((c) => (c.pin?.board === PAGE_PIN_BOARD ? { ...c, pin: { ...c.pin, board: DRAFT_BOARD_ID } } : c)), [res.data])
-  // Nummern wie in Claude Design: in der Reihenfolge des Anlegens, nur Kommentare mit Pin (Antworten nicht)
+  // Numbers as in Claude Design: in order of creation, only comments with a pin (not replies)
   const numbers = new Map<string, number>()
   all.filter((c) => c.pin && !c.parentId).forEach((c, i) => numbers.set(c.id, i + 1))
   const drafts = all.filter((c) => c.draft).length
   return { all, numbers, drafts, reload: res.reload }
 }
 
-/** Kommentar anlegen: sofort an den Thread des Designs bzw. den Projekt-Chat – oder gesammelt für „Alle senden“ */
+/** Create a comment: immediately to the design's thread or the project chat – or collected for "Send all" */
 export async function sendPinComment(artifactId: string, text: string, pin: CommentPin, draft = false): Promise<ArtifactComment | null> {
   const c = await act('hub.artifacts.comment', artifactId, text, pin, { draft })
   if (!c) return null
-  if (c.draft) return c // die Leiste „N Kommentare gesammelt“ zeigt es
+  if (c.draft) return c // the "N comments collected" bar shows it
   if (c.error) toast.error(t('Saved, but not delivered: {error}', { error: c.error }))
   else toast.success(c.deliveredTo === 'thread' ? t('Comment sent to the thread') : t('Comment sent to the project chat'))
   return c
 }
 
-/** Nummerierter Pin in fester Bildschirmgröße */
-/** dimmed: das Element, an dem der Pin hing, gibt es nicht mehr – Pin steht an der letzten bekannten Stelle */
+/** Numbered pin in fixed screen size */
+/** dimmed: the element the pin was attached to no longer exists – the pin stands at the last known position */
 export function PinDot({ n, resolved, active, onClick, label, draft = false, dimmed = false }: { n: number; resolved: boolean; active: boolean; onClick: (e: React.MouseEvent) => void; label: string; draft?: boolean; dimmed?: boolean }) {
   return (
     <button
@@ -84,12 +84,12 @@ export function PinDot({ n, resolved, active, onClick, label, draft = false, dim
   )
 }
 
-/** Schwebendes Feld an einer Bildschirmstelle – das Popover der App (Portal, Klick daneben und Esc schließen) */
+/** Floating field at a screen position – the app's popover (portal, click outside and Esc close it) */
 function Floating({ x, y, children, onClose, label }: { x: number; y: number; children: React.ReactNode; onClose: () => void; label: string }) {
   return (
     <Popover anchor={{ point: { x: x + 12, y: y - 10 } }} placement="right-start" onClose={onClose} label={label} className="w-[min(340px,calc(100vw-16px))] p-3">
-      {/* React reicht Zeiger-Ereignisse aus dem Portal an die Leinwand weiter: dort finge der Auswahlrahmen den Zeiger
-          ein (setPointerCapture) und Klicks auf Ändern, Löschen, Erledigt kämen nie an */}
+      {/* React passes pointer events from the portal on to the canvas: there the selection rectangle would capture the pointer
+          (setPointerCapture) and clicks on Edit, Delete, Resolve would never arrive */}
       <div onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         {children}
       </div>
@@ -128,11 +128,11 @@ export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: 
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
-            void send(e.metaKey || e.ctrlKey) // ⌘↩ sammelt
+            void send(e.metaKey || e.ctrlKey) // ⌘↩ collects
           }
         }}
       />
-      {/* Abbrechen links, Sammeln und Senden rechts – alles innerhalb des Fensters, auch bei schmalem Platz */}
+      {/* Cancel on the left, collect and send on the right – all within the window, even when space is narrow */}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button size="sm" variant="ghost" className="whitespace-nowrap" onClick={onClose}>
           {t('Cancel')}
@@ -164,10 +164,10 @@ export function CommentCard({
   y: number
   n: number
   comment: ArtifactComment
-  /** Antworten im Faden, älteste zuerst */
+  /** Replies in the thread, oldest first */
   thread?: ArtifactComment[]
   boardName?: string
-  /** „Nur lesen“ im geteilten Projekt: nicht antworten, nicht erledigen */
+  /** "Read only" in a shared project: no replying, no resolving */
   readOnly?: boolean
   onClose: () => void
   onChanged: () => void
@@ -208,7 +208,7 @@ export function CommentCard({
       </div>
     </div>
   )
-  /** Ändern/Löschen an einem Eintrag: nur eigene ändern, löschen auch Besitzer/Admin */
+  /** Edit/delete on an entry: only edit your own, owner/admin can also delete */
   const ownActions = (c: ArtifactComment) =>
     readOnly || c.draft ? null : (
       <span className="ml-1 inline-flex gap-0.5 align-middle">
@@ -318,7 +318,7 @@ export function CommentCard({
   )
 }
 
-/** Leiste unten: gesammelte Kommentare gebündelt senden */
+/** Bottom bar: send collected comments as a batch */
 export function DraftsBar({ artifactId, count, sendTo, onSent }: { artifactId: string; count: number; sendTo: SendTo; onSent: () => void }) {
   const [busy, setBusy] = useState(false)
   if (!count) return null

@@ -1,9 +1,9 @@
-// Verfügbarkeit der Harnesses für den Router.
-// Quelle 1: ein ausdrücklich gesetzter Anbieter (setHarnessInfoProvider, z. B. aus dem Harness-Modul).
-// Quelle 2: das Harness-Register des Thread-Moduls (src/main/harness/registry.ts), robust per import.meta.glob –
-//           fehlt die Datei, liefert der Glob nichts und der Build bricht nicht.
-// Fehlt beides, gelten alle Harnesses als verfügbar.
-// Limits meldet markHarnessLimited (z. B. aus einem 'limit'-HarnessEvent oder routing_feedback).
+// Availability of the harnesses for the router.
+// Source 1: an explicitly set provider (setHarnessInfoProvider, e.g. from the harness module).
+// Source 2: the harness registry of the thread module (src/main/harness/registry.ts), robust via import.meta.glob –
+//           if the file is missing, the glob yields nothing and the build doesn't break.
+// If both are missing, all harnesses count as available.
+// Limits are reported by markHarnessLimited (e.g. from a 'limit' HarnessEvent or routing_feedback).
 import type { RemoteHarnessStatus } from '@shared/api/locations'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { availabilityFromInfos, type HarnessAvailability } from './router'
@@ -22,20 +22,20 @@ export function setHarnessInfoProvider(fn: InfoProvider | null): void {
   provider = fn
 }
 
-/** Harness → Zeitpunkt (ms), bis zu dem sie als im Limit gilt. */
+/** Harness → time (ms) until which it counts as limited. */
 const limitedUntil = new Map<HarnessId, number>()
 
 export function markHarnessLimited(h: HarnessId, until?: string | number): void {
   const t = typeof until === 'string' ? Date.parse(until) : typeof until === 'number' ? until : NaN
   limitedUntil.set(h, Number.isFinite(t) ? t : Date.now() + 60 * 60 * 1000)
 }
-/** Harnesses, die nur lokal laufen (OpenCode startet seinen Server selbst), für entfernte Arbeitsorte sperren. */
+/** Harnesses that only run locally (OpenCode starts its server itself), blocked for remote work locations. */
 export const LOCAL_ONLY_HARNESSES: HarnessId[] = ['opencode']
 export function availabilityForLocation(av: HarnessAvailability, location: string | null | undefined, remote?: RemoteHarnessStatus[] | null): HarnessAvailability {
   const kind = (location || 'local').split(':')[0]
   if (kind === 'local') return av
   const out: HarnessAvailability = { ...av }
-  // SSH: zuletzt am Ziel geprüfter Stand (installiert/angemeldet) ersetzt den lokalen; Limits bleiben (gelten je Konto)
+  // SSH: the state last checked on the target (installed/signed in) replaces the local one; limits stay (apply per account)
   for (const r of remote ?? []) {
     if (av[r.harness]?.reason === 'limit') continue
     if (!r.installed) out[r.harness] = { available: false, reason: 'not_installed', detail: r.detail ?? t('not installed on the target') }
@@ -46,7 +46,7 @@ export function availabilityForLocation(av: HarnessAvailability, location: strin
   return out
 }
 
-/** Bis wann die Harness im Limit gilt (ms), null = nicht im Limit. */
+/** Until when the harness counts as limited (ms), null = not limited. */
 export function harnessLimitedUntil(h: HarnessId): number | null {
   const t = limitedUntil.get(h)
   if (t === undefined) return null
@@ -70,7 +70,7 @@ function limitedNow(): HarnessId[] {
   return out
 }
 
-/** Namen, unter denen das Harness-Register seine Liste exportieren könnte. */
+/** Names under which the harness registry might export its list. */
 const CANDIDATE_EXPORTS = ['listHarnessInfos', 'getHarnessInfos', 'listHarnesses', 'detectHarnesses', 'detectAll', 'getHarnessList']
 
 async function fromRegistry(): Promise<HarnessInfo[] | null> {

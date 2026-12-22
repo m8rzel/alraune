@@ -1,5 +1,5 @@
-// Laufende Browser-Sitzungen der Agenten für Zuschauer außerhalb des Threads (Chrome-Erweiterung, extension-bridge.ts).
-// Ohne Electron, testbar. service.ts meldet jeden Schritt; geschlossene Fenster fallen heraus.
+// The agents' running browser sessions for viewers outside the thread (Chrome extension, extension-bridge.ts).
+// Without Electron, testable. service.ts reports every step; closed windows drop out.
 import type { LiveBrowserSession, LiveStep } from '@shared/extension-bridge'
 
 const MAX_STEPS = 20
@@ -9,7 +9,7 @@ const sessions = new Map<string, LiveBrowserSession>()
 const listeners = new Set<() => void>()
 
 export type LivePatch = Partial<Omit<LiveBrowserSession, 'key' | 'steps' | 'thumbnails' | 'updatedAt'>> & {
-  /** Neuer Schritt (wird an die Liste gehängt). */
+  /** New step (appended to the list). */
   addStep?: { action: string; text: string }
   /** Neue Vorschau (JPEG data:-URL). */
   addThumbnail?: string
@@ -20,12 +20,12 @@ function notify(): void {
     try {
       fn()
     } catch {
-      /* Zuhörer-Fehler stören die Werkzeuge nicht */
+      /* listener errors don't disturb the tools */
     }
   }
 }
 
-/** Legt die Sitzung an oder aktualisiert sie. `base` liefert die Felder für eine neue Sitzung. */
+/** Creates or updates the session. `base` provides the fields for a new session. */
 export function updateLive(key: string, base: () => Omit<LiveBrowserSession, 'key' | 'steps' | 'thumbnails' | 'updatedAt'>, patch: LivePatch): void {
   const now = new Date().toISOString()
   const prev = sessions.get(key)
@@ -54,7 +54,7 @@ export function getLive(key: string): LiveBrowserSession | null {
   return sessions.get(key) ?? null
 }
 
-/** Ändert ein Feld ohne neuen Schritt (z. B. running nach Thread-Ende). */
+/** Changes a field without a new step (e.g. running after the thread ends). */
 export function setLiveField(key: string, fields: Partial<Pick<LiveBrowserSession, 'running' | 'threadTitle' | 'chromeWindowId' | 'chromeTabMarker' | 'chromeOwnWindow'>>): void {
   const s = sessions.get(key)
   if (!s) return
@@ -67,7 +67,7 @@ export function onLiveChange(fn: () => void): () => void {
   return () => listeners.delete(fn)
 }
 
-/** Nur für Tests. */
+/** Tests only. */
 export function clearLive(): void {
   sessions.clear()
 }

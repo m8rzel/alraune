@@ -1,108 +1,108 @@
-// Speicherort für Geteiltes, Schlüssel und Sync (src/main/sync/). Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
-// „Nur lokal“ ist der Standard und heißt: kein Netzverkehr, kein Schlüssel-Dialog – genau das bisherige Verhalten.
+// Storage location for shared data, keys and sync (src/main/sync/). Mixed into LeitstandApi (src/shared/ipc.ts).
+// "Local only" is the default and means: no network traffic, no key dialog – exactly the previous behavior.
 
 export type StorageMode = 'local' | 'storage' | 'server' | 'cloud'
 
-/** „Nur Speicher“: wohin die eigenen Geräte ihre verschlüsselten Logs legen (ohne Geheimnisse) */
+/** "Storage only": where the own devices put their encrypted logs (without secrets) */
 export type StoreTarget =
   | { kind: 'folder'; path: string }
   | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix: string; pathStyle: boolean; accessKeyId: string }
 
-/** Eingabe beim Verbinden; das S3-Geheimnis geht nur hinein (verschlüsselt im Schlüsselbund), nie zurück */
+/** Input when connecting; the S3 secret only goes in (encrypted in the keychain), never back out */
 export type StoreTargetInput = StoreTarget | (Extract<StoreTarget, { kind: 's3' }> & { secretAccessKey: string })
 
 export interface StoreStatus {
   target: StoreTarget | null
-  /** Abstand zwischen zwei Lesedurchgängen in Sekunden */
+  /** Interval between two read passes in seconds */
   intervalSec: number
-  /** Bekannte eigene Geräte im Speicher (ohne dieses) */
+  /** Known own devices in the storage (excluding this one) */
   otherDevices: number
-  /** Hinweise zu einzelnen Geräten (verändert, zurückgesetzt, Daten fehlen noch) */
+  /** Notes about individual devices (modified, reset, data still missing) */
   warnings: string[]
 }
 
-/** Nach einem Wechsel des Speicherorts: was am neuen Ort von selbst wieder eingeschaltet wird, und ob der alte geleert werden kann */
+/** After changing the storage location: what is switched back on by itself at the new location, and whether the old one can be emptied */
 export interface StorageMigration {
   from: StorageMode
   projects: number
-  /** Alter Speicher („Nur Speicher“) lässt sich auf Wunsch leeren */
+  /** Old storage ("Storage only") can be emptied on request */
   canClearOld: boolean
   oldLabel: string | null
 }
 
 export interface StorageSetting {
   mode: StorageMode
-  /** Adresse des eigenen Servers (nur bei mode 'server') */
+  /** Address of the own server (only with mode 'server') */
   url: string | null
 }
 
 export type SyncPhase =
-  /** Nur lokal: nichts verbunden */
+  /** Local only: nothing connected */
   | 'off'
-  /** Server eingetragen, noch nicht angemeldet */
+  /** Server entered, not yet signed in */
   | 'signed_out'
-  /** Anmeldecode verschickt, wartet auf Eingabe */
+  /** Sign-in code sent, waiting for input */
   | 'code_sent'
-  /** Angemeldet, aber noch kein Schlüssel auf dem Konto: Einrichten */
+  /** Signed in, but no key on the account yet: set up */
   | 'needs_setup'
-  /** Konto hat einen Schlüssel, dieses Gerät noch nicht: koppeln oder Wiederherstellungs-Schlüssel */
+  /** Account has a key, this device does not yet: pair or use the recovery key */
   | 'needs_key'
-  /** Bereit */
+  /** Ready */
   | 'ready'
 
 export interface SyncStatus {
   storage: StorageSetting
   phase: SyncPhase
-  /** Für die gehostete Cloud: gibt es den Dienst schon (Adresse konfiguriert)? */
+  /** For the hosted cloud: does the service exist yet (address configured)? */
   cloudAvailable: boolean
   email: string | null
-  /** Kurze Kennung des Personen-Schlüssels (zum Vergleichen) */
+  /** Short ID of the person key (for comparison) */
   identityId: string | null
   deviceName: string
   online: boolean
   lastSyncAt: string | null
-  /** Letzter Fehler in Klartext für Menschen (kein Rohtext) */
+  /** Last error in plain language for humans (no raw text) */
   error: string | null
-  /** Konto beim Server zum Löschen vorgemerkt (Karenzzeit): kein Abgleich; `error` nennt Datum und Weg zum Zurücknehmen */
+  /** Account scheduled for deletion on the server (grace period): no sync; `error` names the date and how to revoke it */
   deletionPending?: boolean
-  /** Projekte, die auf den eigenen Geräten synchronisiert werden */
+  /** Projects that are synced across the own devices */
   projects: { id: string; name: string; since: string }[]
-  /** Nur bei „Nur Speicher“ */
+  /** Only with "Storage only" */
   store?: StoreStatus | null
-  /** Umzug zwischen Speicherorten (falls einer läuft) */
+  /** Move between storage locations (if one is running) */
   migration?: StorageMigration | null
 }
 
-/** Übertragung eines abgeglichenen Anhangs (verschlüsselt in Teilen über den Sync-Server) */
+/** Transfer of a synced attachment (encrypted in parts via the sync server) */
 export interface SyncTransfer {
-  /** Blob-Kennung beim Server */
+  /** Blob ID on the server */
   id: string
   direction: 'up' | 'down'
   projectId: string
   messageId: string
   name: string
-  /** Größe der Datei in Byte */
+  /** Size of the file in bytes */
   size: number
-  /** schon übertragen (Byte, ungefähr: in ganzen Teilen) */
+  /** already transferred (bytes, approximately: in whole parts) */
   done: number
-  /** pending: wartet · running: läuft · done: fertig · skipped: zu groß, bleibt lokal */
+  /** pending: waiting · running: in progress · done: finished · skipped: too large, stays local */
   state: 'pending' | 'running' | 'done' | 'cancelled' | 'failed' | 'skipped'
   error: string | null
-  /** letzte Änderung (ISO) */
+  /** last change (ISO) */
   updatedAt: string
 }
 
 /**
- * Fortschritt beim Abgleich vieler Datensätze (Nachrichten, Fäden, Änderungen an Docs/Designs) – nur gemeldet ab einer
- * Schwelle (viele Einträge oder ein Durchgang dauert länger), gedrosselt (src/main/sync/progress.ts)
+ * Progress when syncing many records (messages, threads, changes to docs/designs) – only reported above a
+ * threshold (many entries or a pass takes longer), throttled (src/main/sync/progress.ts)
  */
 export interface SyncProgress {
   key: string
-  /** Projekt, um das es geht; null: mehrere bzw. noch unbekannt (Anzeige nur im Sync-Status) */
+  /** Project concerned; null: several or not yet known (shown only in the sync status) */
   projectId: string | null
   direction: 'up' | 'down'
   done: number
-  /** null: Gesamtzahl unbekannt (älterer Server, „Nur Speicher“ beim Lesen) */
+  /** null: total unknown (older server, "Storage only" when reading) */
   total: number | null
 }
 
@@ -114,90 +114,90 @@ export interface SyncDevice {
   current: boolean
 }
 
-/** verified: Signatur passt zum bekannten Schlüssel des Autors · unverifiable: keine Signatur oder Schlüssel unbekannt · invalid: passt nicht */
+/** verified: signature matches the author's known key · unverifiable: no signature or key unknown · invalid: does not match */
 export type AuthorVerdict = 'verified' | 'unverifiable' | 'invalid'
 
-/** Änderung von einem anderen Gerät oder einer anderen Person an einem gemeinsam bearbeiteten Doc/Design */
+/** Change from another device or another person to a collaboratively edited doc/design */
 export interface CollabActivity {
   doc: string
-  /** E-Mail laut Änderung (nicht signiert, nur zur Anzeige); null: unbekannt */
+  /** Email according to the change (not signed, display only); null: unknown */
   by: string | null
   at: string
 }
 
 export interface MessageAuthors {
-  /** Eigenes Konto; null ohne Sync (dann gibt es keine fremden Nachrichten) */
+  /** Own account; null without sync (then there are no foreign messages) */
   me: string | null
   verdicts: Record<string, AuthorVerdict>
-  /** Konto → E-Mail laut Mitgliederliste des Bereichs (Anzeige nie aus der Nachricht selbst, die schreibt der Absender) */
+  /** Account → email according to the space's member list (display never from the message itself, the sender writes that) */
   emails: Record<string, string>
 }
 
 export interface SyncApi {
   'sync.status': () => SyncStatus
-  /** Speicherort wechseln; zurück auf „Nur lokal“ trennt nur, lokale Daten bleiben vollständig */
+  /** Change the storage location; back to "Local only" only disconnects, local data stays complete */
   'sync.setStorage': (s: StorageSetting) => SyncStatus
-  /** Server prüfen, ohne etwas zu speichern; Fehlertext oder null */
+  /** Check a server without storing anything; error text or null */
   'sync.checkServer': (url: string) => string | null
   'sync.requestCode': (email: string) => void
   'sync.verifyCode': (code: string) => SyncStatus
-  /** Anmeldewege des eingestellten Servers ('email', 'oidc' …) */
+  /** Sign-in methods of the configured server ('email', 'oidc' …) */
   'sync.authMethods': () => string[]
-  /** Anmeldung mit Firmenkonto: öffnet den Browser, liefert den Vergleichs-Code */
+  /** Sign-in with a company account: opens the browser, returns the comparison code */
   'sync.oidcStart': () => { userCode: string }
-  /** Abholen der Anmeldung (alle 2 s); done = angemeldet */
+  /** Pick up the sign-in (every 2 s); done = signed in */
   'sync.oidcPoll': () => { done: boolean }
   'sync.oidcCancel': () => void
-  /** Neuen Wiederherstellungs-Schlüssel erzeugen – die Wörter gibt es genau einmal, gespeichert wird nur der Schlüssel */
+  /** Generate a new recovery key – the words are available exactly once, only the key is stored */
   'sync.createKey': () => { words: string[] }
-  /** Einrichten abschließen: Wörter zur Kontrolle (3 zufällige Stellen) */
+  /** Finish setup: words for verification (3 random positions) */
   'sync.confirmKey': (check: Record<number, string>) => SyncStatus
-  /** Abbrechen vor dem Bestätigen: erzeugter Schlüssel wird verworfen */
+  /** Cancel before confirming: the generated key is discarded */
   'sync.cancelKey': () => void
-  /** Wiederherstellungs-Kit als PDF sichern (Speichern-Dialog); nur während des Einrichtens */
+  /** Save the recovery kit as a PDF (save dialog); only during setup */
   'sync.saveRecoveryPdf': () => boolean
-  /** Auf neuem Gerät: mit den 24 Wörtern wiederherstellen */
+  /** On a new device: restore with the 24 words */
   'sync.restore': (words: string) => SyncStatus
-  /** Neues Gerät: Kopplung beginnen → Text für QR/Einfügen (der Vergleichscode kommt erst über pairPoll) */
+  /** New device: start pairing → text for QR/pasting (the comparison code only comes via pairPoll) */
   'sync.pairStart': () => { text: string; qr: string }
-  /** Neues Gerät: weiter warten → code, sobald das alte Gerät den Text hat; done = gekoppelt */
+  /** New device: keep waiting → code as soon as the old device has the text; done = paired */
   'sync.pairPoll': () => { done: boolean; code: string | null }
   'sync.pairCancel': () => void
-  /** Neues Gerät: Code stimmt mit dem anderen Gerät überein (erst danach wird die Antwort übernommen) */
+  /** New device: code matches the other device (only then is the answer accepted) */
   'sync.pairConfirm': () => boolean
-  /** Altes Gerät: Kopplungs-Text prüfen (wiederholt aufrufen) → Vergleichscode, sobald das neue Gerät geantwortet hat */
+  /** Old device: check the pairing text (call repeatedly) → comparison code as soon as the new device has answered */
   'sync.pairInspect': (text: string) => { code: string | null; server: string }
-  /** Altes Gerät: nach Code-Vergleich freigeben */
+  /** Old device: approve after comparing codes */
   'sync.pairApprove': (text: string) => boolean
   'sync.devices': () => SyncDevice[]
-  /** Autoren in einem geteilten Projekt: eigenes Konto (zum Unterscheiden) und je Nachricht das Prüfergebnis der Signatur */
+  /** Authors in a shared project: own account (to tell apart) and per message the result of checking the signature */
   'sync.messageAuthors': (projectId: string) => MessageAuthors
   'sync.removeDevice': (id: string) => boolean
-  /** Projekt auf den eigenen Geräten synchronisieren (an/aus); aus = nichts wird gelöscht */
+  /** Sync a project across the own devices (on/off); off = nothing is deleted */
   'sync.setProject': (projectId: string, on: boolean) => SyncStatus
   'sync.now': () => SyncStatus
   /**
-   * Übertragungen abgeglichener Anhänge: laufende, wartende, abgebrochene, fehlgeschlagene; recent: dazu kürzlich fertige
-   * (Übersicht); projectId: alle dieses Projekts, auch erledigte (Anzeige am Verlauf).
+   * Transfers of synced attachments: running, waiting, cancelled, failed; recent: plus recently finished ones
+   * (overview); projectId: all of this project, including finished ones (display in the history).
    */
   'sync.transfers': (opts?: { projectId?: string; recent?: boolean }) => SyncTransfer[]
-  /** Laufender Abgleich vieler Einträge (über der Schwelle); live über das Ereignis 'sync.progress' */
+  /** Ongoing sync of many entries (above the threshold); live via the 'sync.progress' event */
   'sync.progress': () => SyncProgress[]
-  /** Übertragung abbrechen (bleibt liegen, bis sie wiederholt wird) */
+  /** Cancel a transfer (it stays put until it is retried) */
   'sync.cancelTransfer': (id: string) => boolean
-  /** Abgebrochene oder fehlgeschlagene Übertragung beim nächsten Abgleich neu versuchen */
+  /** Retry a cancelled or failed transfer at the next sync */
   'sync.retryTransfer': (id: string) => boolean
-  /** Wer in den letzten Minuten anderswo an Docs/Designs eines Projekts geändert hat (doc: 'doc:<id>' oder 'design:<id>') */
+  /** Who changed docs/designs of a project elsewhere in the last few minutes (doc: 'doc:<id>' or 'design:<id>') */
   'sync.collabActivity': (projectId: string) => CollabActivity[]
   'sync.signOut': () => SyncStatus
-  /** „Nur Speicher“: Ordner über den Systemdialog wählen (Test-Instanzen: LEITSTAND_TEST_STORE_DIR, nie ein Dialog) */
+  /** "Storage only": choose a folder via the system dialog (test instances: LEITSTAND_TEST_STORE_DIR, never a dialog) */
   'sync.storeChooseFolder': () => string | null
-  /** „Nur Speicher“: Ordner oder Bucket verbinden (prüft den Zugriff, erkennt einen vorhandenen Speicher) */
+  /** "Storage only": connect a folder or bucket (checks access, detects an existing storage) */
   'sync.storeConnect': (t: StoreTargetInput) => SyncStatus
-  /** „Nur Speicher“: Abstand zwischen zwei Lesedurchgängen (Sekunden) */
+  /** "Storage only": interval between two read passes (seconds) */
   'sync.storeInterval': (sec: number) => SyncStatus
-  /** Umzug: alten Speicher („Nur Speicher“) leeren */
+  /** Move: empty the old storage ("Storage only") */
   'sync.migrationClearOld': () => SyncStatus
-  /** Umzug: Hinweis schließen, alten Ort unverändert lassen */
+  /** Move: close the note, leave the old location unchanged */
   'sync.migrationDismiss': () => SyncStatus
 }

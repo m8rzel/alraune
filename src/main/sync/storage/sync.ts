@@ -1,8 +1,8 @@
-// „Nur Speicher“: Abgleich der eigenen Geräte über einen gemeinsamen Ordner oder Bucket, ohne Server.
-// Jedes Gerät hängt seine Änderungen als verschlüsselte, signierte Segmente an sein eigenes Log (store.ts, format.ts)
-// und liest die Logs der anderen eigenen Geräte. Inhalt der Segmente: dieselben verschlossenen Einträge wie beim Server
-// (Projekte, Threads, Nachrichten, Yjs-Änderungen; Inhalts-Schlüssel je Projekt) – zusammengeführt wird mit dem
-// vorhandenen Verfahren der SyncEngine (applyEntry, adoptObject, Yjs). Aufbau und Grenzen: docs/CRYPTO.md.
+// "Storage only": sync of one's own devices via a shared folder or bucket, without a server.
+// Each device appends its changes as encrypted, signed segments to its own log (store.ts, format.ts)
+// and reads the logs of the other own devices. Content of the segments: the same sealed entries as with the server
+// (projects, threads, messages, Yjs changes; content key per project) – merging uses the
+// SyncEngine's existing procedure (applyEntry, adoptObject, Yjs). Structure and limits: docs/CRYPTO.md.
 import { randomBytes } from 'node:crypto'
 import {
   b64, certifyDevice, createDeviceKeys, privateSpaceOf, sealJson, unb64, wipe,
@@ -30,22 +30,22 @@ import type { SyncProgressTracker } from '../progress'
 import { t } from '@shared/i18n'
 
 const STATE_KEY = 'sync.store'
-/** Einträge, deren Projekt/Thread noch fehlt (anderes Gerät noch nicht gelesen): später erneut anwenden */
+/** Entries whose project/thread is still missing (other device not read yet): apply again later */
 const PARKED_KEY = 'sync.store.parked'
 const PARKED_MAX = 2000
 export const MIGRATE_KEY = 'sync.migrate'
 export const DEFAULT_INTERVAL_SEC = 60
-/** Höchstens so viel verschlossener Text je Segment (Zeichen) bzw. so viele Einträge */
+/** At most this much sealed text per segment (characters) or this many entries */
 const SEG_MAX_CHARS = 4 * 1024 * 1024
 const SEG_MAX_ENTRIES = 500
-/** Wie lange fehlende Segmente still abgewartet werden, bevor ein Hinweis erscheint */
+/** How long missing segments are silently waited for before a note appears */
 const PENDING_WARN_MS = 15 * 60_000
 
 type Touched = Map<string, { threads: Set<string>; created: boolean }>
 type ObjectRow = { object_id: string; space_id: string; local_kind: string; local_id: string; wrapped_key: string; active: number; created_at: string }
 
 export interface StoreEntryWire { object: string; id: string; body: string; keyVersion: number }
-/** Inhalt eines Segments bzw. einer Momentaufnahme (verschlüsselt mit dem Speicher-Schlüssel) */
+/** Content of a segment or a snapshot (encrypted with the storage key) */
 export interface StorePayload { objects: ObjectWire[]; entries: StoreEntryWire[] }
 type ParkedEntry = StoreEntryWire & { dev: string }
 
@@ -63,21 +63,21 @@ interface StoreState {
   warnings: string[]
   pendingSince: Record<string, string>
   otherDevices: number
-  /** Segment geschrieben, Manifest gerade im Schreiben (harter Abbruch dazwischen: beim nächsten Abgleich übernehmen) */
+  /** Segment written, manifest currently being written (hard abort in between: take over on the next sync) */
   appending?: ChainPos | null
 }
 
 interface StoreSecrets {
-  /** S3: geheimer Zugangsschlüssel */
+  /** S3: secret access key */
   secret?: string
   device?: { id: string; signPublic: string; signSecret: string }
-  /** Alter Speicher nach einem Umzug (zum Leeren auf Wunsch) */
+  /** Old storage after a move (for emptying on request) */
   old?: { target: StoreTarget; secret?: string }
 }
 
 interface Migration { from: StorageMode; projects: string[]; old: StoreTarget | null; enabled: boolean; at: string }
 
-/** Was der Abgleich aus der SyncEngine braucht (dort private Bausteine, hier als Funktionen hereingereicht) */
+/** What the sync needs from the SyncEngine (private building blocks there, passed in here as functions) */
 export interface StoreHost {
   repo: Repo
   deviceName: string
@@ -89,17 +89,17 @@ export interface StoreHost {
   sealRecord(row: ObjectRow, r: AnyRecord, key: Uint8Array): Promise<{ id: string; body: string }>
   sealCrdt(row: ObjectRow, rec: CrdtRecord, update: Uint8Array, key: Uint8Array): Promise<{ id: string; body: string }>
   adoptObject(ob: ObjectWire): Promise<boolean>
-  /** 'orphan': Projekt/Thread fehlt hier noch – Eintrag später erneut anwenden */
+  /** 'orphan': project/thread still missing here – apply the entry again later */
   applyEntry(e: FeedPage['entries'][number], own: string, touched: Touched): Promise<'orphan' | void>
   materializeCrdt(touched: Touched): Promise<void>
-  /** Datensätze samt Kommentaren an abgeglichenen Docs/Designs */
+  /** Records including comments on synced docs/designs */
   collectRecords(projectId: string): AnyRecord[]
   emitTouched(touched: Touched): void
   markKnown(objectId: string, r: AnyRecord): void
-  /** Zeitpunkt für eine neue eigene Fassung (nie vor der hier bekannten, siehe clock.ts) */
+  /** Timestamp for a new own version (never before the one known here, see clock.ts) */
   stampAt(objectId: string, r: AnyRecord): string
   uploadFiles(objectId: string, projectId: string): Promise<void>
-  /** Fortschritt vieler Einträge (Anzeige ab einer Schwelle, siehe progress.ts) */
+  /** Progress of many entries (display above a threshold, see progress.ts) */
   progress?: SyncProgressTracker
   projectOf?(objectId: string): string | null
 }
@@ -108,7 +108,7 @@ const fresh = (target: StoreTarget | null = null, intervalSec = DEFAULT_INTERVAL
   target, storeId: null, deviceId: null, head: START, snap: null, sinceSnap: 0, read: {}, announced: [], intervalSec, lastSyncAt: null, warnings: [], pendingSince: {}, otherDevices: 0
 })
 
-/** Gerätename; tragen mehrere Geräte denselben (gleicher Rechnername), mit dem Ende der Kennung unterscheidbar */
+/** Device name; if several devices carry the same one (same computer name), distinguishable by the end of the ID */
 export function peerLabel(p: Peer, peers: Peer[]): string {
   return peers.some((o) => o.dev !== p.dev && o.name === p.name) ? `${p.name} (…${p.dev.slice(-4)})` : p.name
 }
@@ -119,8 +119,8 @@ export function describeTarget(t: StoreTarget | null): string | null {
 }
 
 /**
- * Meldung, wenn ein Speicher beim Verbinden die Probe (schreiben, lesen, löschen) nicht besteht: S3 liefert schon
- * Klartext (s3ErrorText); Rohtexte des Dateisystems (EACCES, ENOSPC …) gehen nur ins Log.
+ * Message when a storage fails the probe (write, read, delete) on connecting: S3 already delivers
+ * plain text (s3ErrorText); raw file system texts (EACCES, ENOSPC …) only go into the log.
  */
 export function storeConnectError(kind: StoreTarget['kind'], e: unknown): string {
   const code = typeof (e as { code?: unknown })?.code === 'string' ? (e as { code: string }).code : ''
@@ -132,7 +132,7 @@ export function storeConnectError(kind: StoreTarget['kind'], e: unknown): string
   return t("{product} can't write to this storage – check the location and permissions", { product: PRODUCT_NAME })
 }
 
-/** Ordner-Ziel prüfen: absoluter Pfad, existiert, ist ein Ordner */
+/** Check a folder target: absolute path, exists, is a folder */
 function normalizeFolder(path: string): string {
   const p = normalize(path.trim()).replace(/\/+$/, '')
   if (!p || !isAbsolute(p)) throw new Error(t('Please choose a complete folder path'))
@@ -147,18 +147,18 @@ function normalizeFolder(path: string): string {
 }
 
 export class StoreSync {
-  /** Ab so vielen eigenen Segmenten seit der letzten Momentaufnahme wird verdichtet (Tests setzen kleiner) */
+  /** Compaction starts at this many own segments since the last snapshot (tests set it smaller) */
   compactAfter = 100
   private peers: Peer[] = []
   private pairing: NewDevicePairing | null = null
   private inspecting: OldDeviceInspect | null = null
-  /** Für Anhänge: angekündigte Größe je Datei (POST …/blobs → …/complete) und wo eine Datei gefunden wurde */
+  /** For attachments: announced size per file (POST …/blobs → …/complete) and where a file was found */
   private blobSizes = new Map<string, { size: number; parts: number }>()
   private blobHomes = new Map<string, string>()
 
   constructor(private host: StoreHost) {}
 
-  // ---------- Zustand ----------
+  // ---------- State ----------
 
   state(): StoreState {
     return { ...fresh(), ...this.host.repo.getSetting<Partial<StoreState>>(STATE_KEY, {}) }
@@ -213,7 +213,7 @@ export class StoreSync {
     return this.state().lastSyncAt
   }
 
-  /** Verbindung dieses Geräts lösen: Geräte-Schlüssel und Lesestände vergessen; der Speicher selbst bleibt unverändert */
+  /** Disconnect this device: forget device keys and read positions; the storage itself stays unchanged */
   forget(): void {
     const sec = this.secrets()
     if (sec.device) wipe(unb64(sec.device.signSecret))
@@ -225,7 +225,7 @@ export class StoreSync {
     this.peers = []
   }
 
-  // ---------- Ziel ----------
+  // ---------- Target ----------
 
   private backendFor(target: StoreTarget, secret?: string): StoreBackend {
     if (target.kind === 'folder') return folderBackend(target.path)
@@ -239,7 +239,7 @@ export class StoreSync {
     return this.backendFor(st.target, this.secrets().secret)
   }
 
-  /** Ordner oder Bucket verbinden: Schreibzugriff prüfen, vorhandenen Speicher erkennen */
+  /** Connect a folder or bucket: check write access, detect an existing storage */
   async connect(input: StoreTargetInput): Promise<void> {
     let target: StoreTarget
     let secret: string | undefined
@@ -250,7 +250,7 @@ export class StoreSync {
       if (!secret) throw new Error(t('Please enter the secret access key'))
     }
     const b = this.backendFor(target, secret)
-    // Schreiben, lesen, löschen: erst dann gilt der Ort als brauchbar
+    // Write, read, delete: only then does the location count as usable
     const probe = `${STORE_DIR}/probe-${randomBytes(6).toString('hex')}`
     try {
       await b.put(probe, new Uint8Array([1]))
@@ -267,7 +267,7 @@ export class StoreSync {
     this.setSecrets({ ...(secret ? { secret } : {}), ...(sec.old ? { old: sec.old } : {}) })
   }
 
-  /** Erstes Gerät: Speicher anlegen (oder einen inzwischen angelegten erkennen) und dieses Gerät eintragen */
+  /** First device: create a storage (or detect one created in the meantime) and register this device */
   async create(id: Identity): Promise<void> {
     const b = this.backend()
     const space = await privateSpaceOf(id)
@@ -285,7 +285,7 @@ export class StoreSync {
     await this.registerDevice(id, b, info.store)
   }
 
-  /** Mit den 24 Wörtern: passen sie zu diesem Speicher? */
+  /** With the 24 words: do they match this storage? */
   async restore(id: Identity): Promise<void> {
     const b = this.backend()
     const info = await DeviceStore.info(b)
@@ -323,7 +323,7 @@ export class StoreSync {
     return { b, id, store: new DeviceStore(b, await this.storeKey(id, st.storeId), id.signPublic), me: { id: dev.id, signPublic: unb64(dev.signPublic), signSecret: unb64(dev.signSecret) } }
   }
 
-  // ---------- Kopplung ----------
+  // ---------- Pairing ----------
 
   async pairStart(): Promise<string> {
     const st = this.state()
@@ -373,7 +373,7 @@ export class StoreSync {
     return true
   }
 
-  // ---------- Geräte ----------
+  // ---------- Devices ----------
 
   async devices(): Promise<SyncDevice[]> {
     const c = await this.ctx()
@@ -381,7 +381,7 @@ export class StoreSync {
     return this.peers.map((p) => ({ id: p.dev, name: peerLabel(p, this.peers), createdAt: p.createdAt, lastSeenAt: p.manifest?.at ?? null, current: p.dev === c.me.id }))
   }
 
-  /** Gerät aus dem Speicher entfernen (sein Ordner wird gelöscht; ein noch laufendes Gerät kann ohne Server nicht ausgesperrt werden) */
+  /** Remove a device from the storage (its folder is deleted; a still running device cannot be locked out without a server) */
   async removeDevice(dev: string): Promise<void> {
     const c = await this.ctx()
     if (dev === c.me.id) throw new Error(t('Disconnect this device with “Disconnect”'))
@@ -391,29 +391,29 @@ export class StoreSync {
     this.save(st)
   }
 
-  /** Projekt wieder eingeschaltet: alles noch einmal lesen (übersprungene Einträge kommen so nach; doppelt schadet nicht) */
+  /** Project switched on again: read everything once more (skipped entries come in that way; duplicates do no harm) */
   rereadAll(): void {
     this.patch({ read: {}, pendingSince: {} })
   }
 
-  // ---------- Abgleich ----------
+  // ---------- Sync ----------
 
-  /** Ein Durchgang: eigene Konfliktkopien weg, andere lesen, eigenes schreiben, verdichten, Lesestand ablegen */
+  /** One pass: own conflict copies gone, read others, write own, compact, store read position */
   async sync(): Promise<{ wrote: boolean }> {
     let c = await this.ctx()
     await c.store.cleanupConflicts(c.me).catch((e) => console.warn('[sync] Conflict copies not removed:', e instanceof Error ? e.message : e))
     await pairCleanup(c.b).catch(() => undefined)
     let st = this.state()
     const own = await c.store.ownManifest(c.me)
-    // Harter Abbruch zwischen Manifest und eigenem Stand: das Manifest ist das eigene – übernehmen (Einträge dieses
-    // Segments gelten noch nicht als gesendet und gehen erneut mit; doppelt schadet nicht)
+    // Hard abort between manifest and own state: the manifest is our own – take it over (entries of this
+    // segment do not count as sent yet and go along again; duplicates do no harm)
     if (st.appending) {
       if (own && own.head === st.appending.seq && own.hash === st.appending.hash) st = this.patch({ head: st.appending, sinceSnap: st.sinceSnap + 1 })
       st = this.patch({ appending: null })
     }
     let full = false
-    // Eigene Kennung schreibt anderswo weiter (Datenordner kopiert) oder eigener Ordner ist verschwunden: als neues
-    // Gerät mit dem vollen Stand weiterschreiben – nie zwei Ketten unter einer Kennung
+    // Own ID keeps writing elsewhere (data folder copied) or own folder has disappeared: continue writing as a new
+    // device with the full state – never two chains under one ID
     if ((own && (own.head > st.head.seq || own.hash !== st.head.hash)) || (!own && st.head.seq > 0)) {
       console.warn('[sync] Own log in the storage does not match this device – continuing as a new device')
       await this.registerDevice(c.id, c.b, st.storeId!)
@@ -425,7 +425,7 @@ export class StoreSync {
     const readBefore = JSON.stringify(Object.fromEntries(Object.entries(this.state().read).map(([k, v]) => [k, v.seq])))
     const priv = await this.host.privateSpaceId()
     const active = this.activeRows(priv)
-    // Eigene, noch nicht übernommene Doc-/Design-Änderungen zuerst ins Yjs-Dokument (wie beim Server)
+    // Own doc/design changes not yet taken over go into the Yjs document first (like with the server)
     for (const o of active) this.host.collab.ingestProject(o.object_id, o.local_id, true)
     await this.pull(c, peers)
     if (full) await this.appendFull(c, priv)
@@ -447,9 +447,9 @@ export class StoreSync {
   }
 
   /**
-   * Andere Geräte lesen. Die Logs sind je Gerät geordnet, untereinander aber nicht: liest ein neues Gerät B vor A,
-   * fehlt für Bs Nachrichten noch das Projekt aus As Log. Solche Einträge werden geparkt und nach dem Lesen aller
-   * Geräte (und in späteren Durchgängen) erneut angewendet – sonst wären sie verloren, der Lesestand ist ja weiter.
+   * Read other devices. The logs are ordered per device, but not among each other: if a new device B reads before A,
+   * the project from A's log is still missing for B's messages. Such entries are parked and applied again after reading all
+   * devices (and in later passes) – otherwise they would be lost, since the read position has moved on.
    */
   private async pull(c: { store: DeviceStore; me: LocalDevice }, peers: Peer[]): Promise<void> {
     const warnings: string[] = []
@@ -461,7 +461,7 @@ export class StoreSync {
       if (p.dev === c.me.id) continue
       const touched: Touched = new Map()
       const pos = this.state().read[p.dev] ?? START
-      // Fortschritt: die Zahl der Einträge steht erst in den Segmenten – angezeigt wird, wie viele schon übernommen sind
+      // Progress: the number of entries is only in the segments – what is shown is how many have already been taken over
       const pkey = `down:store:${p.dev}`
       const objects = new Set<string>()
       progress?.begin(pkey, null, 'down', null)
@@ -494,7 +494,7 @@ export class StoreSync {
       const w = this.warning(p, res.status, peers)
       if (w) warnings.push(w)
     }
-    // Geparkte erneut versuchen, solange es vorangeht (ein Projekt kann einen Thread freischalten, der weitere Nachrichten)
+    // Retry parked ones as long as there is progress (a project can unlock a thread that unlocks further messages)
     let rest = parked
     for (let round = 0; round < 5 && rest.length; round++) {
       const touched: Touched = new Map()
@@ -560,7 +560,7 @@ export class StoreSync {
     }
   }
 
-  /** Eigene neue Fassungen als Segmente anhängen */
+  /** Append own new versions as segments */
   private async push(c: { store: DeviceStore; me: LocalDevice }, priv: string): Promise<boolean> {
     const db = this.host.repo.db
     let wrote = false
@@ -581,7 +581,7 @@ export class StoreSync {
       after = []
       chars = 0
     }
-    // Fortschritt je Projekt: gezählt wird, was in einem geschriebenen Segment steht
+    // Progress per project: what is in a written segment is counted
     const progress = this.host.progress
     const runs: string[] = []
     const add = async (e: StoreEntryWire, done: (seq: number) => void): Promise<void> => {
@@ -632,7 +632,7 @@ export class StoreSync {
     return wrote
   }
 
-  /** Voller eigener Stand aller abgeglichenen Projekte (Momentaufnahme; neues Gerät nach Kennungswechsel) */
+  /** Full own state of all synced projects (snapshot; new device after ID change) */
   private async fullState(priv: string): Promise<StorePayload> {
     const db = this.host.repo.db
     const objects: ObjectWire[] = []
@@ -643,7 +643,7 @@ export class StoreSync {
       const known = new Map((db.prepare('SELECT record_id, hash, at FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string; at: string }[]).map((r) => [r.record_id, r]))
       for (const r of this.host.collectRecords(o.local_id)) {
         const k = known.get(recordId(r))
-        // Nur Fassungen, die schon im Log stehen (mit ihrem Zeitpunkt); Ungesendetes geht mit dem nächsten Segment
+        // Only versions already in the log (with their timestamp); unsent ones go with the next segment
         if (!k || k.hash !== recordHash(r)) continue
         r.at = k.at
         const s = await this.host.sealRecord(o, r, key)
@@ -666,9 +666,9 @@ export class StoreSync {
     this.patch({ head, appending: null, sinceSnap: st.sinceSnap + 1, announced: payload.objects.map((o) => o.id) })
   }
 
-  // ---------- Anhänge ----------
+  // ---------- Attachments ----------
 
-  /** Anhänge über den Speicher: dieselben Aufrufe wie beim Server (FileSync), abgebildet auf Dateien im eigenen Ordner */
+  /** Attachments via the storage: the same calls as with the server (FileSync), mapped onto files in the own folder */
   blobApi(): BlobApi {
     const self = this
     const blobPath = /^\/v1\/blobs\/([A-Za-z0-9_-]{16,64})(?:\/(complete)|\/parts\/(\d{1,6}))?$/
@@ -693,7 +693,7 @@ export class StoreSync {
         if (method === 'GET' && !m[2] && !m[3]) {
           if (!self.peers.length) self.peers = await c.store.peers()
           const found = await c.store.blobFind(id, self.peers)
-          // noch nicht (vollständig) im Speicher: später erneut, ohne die übrigen Anhänge aufzuhalten
+          // not (fully) in the storage yet: retry later, without holding up the other attachments
           if (!found) throw new SyncHttpError(t('File is not in the storage yet'), 409)
           self.blobHomes.set(id, found.dev)
           return { id, object: '', size: found.size, parts: found.parts, complete: true, uploaded: [], createdAt: '' } as T
@@ -722,21 +722,21 @@ export class StoreSync {
     }
   }
 
-  // ---------- Umzug ----------
+  // ---------- Move ----------
 
-  /** Vor dem Wechsel weg von „Nur Speicher“: Ziel (und S3-Geheimnis) als „alten Speicher“ merken */
+  /** Before switching away from "Storage only": remember the target (and S3 secret) as "old storage" */
   rememberOld(): StoreTarget | null {
     const st = this.state()
     if (!st.target) return null
     const sec = this.secrets()
-    // Nur einen Speicher, in dem dieses Gerät eingetragen war: wer nur den Ordner gewählt (und sich nie gekoppelt) hat,
-    // darf die Daten der anderen Geräte dort nicht über „Alten Speicher leeren“ löschen können
+    // Only a storage this device was registered in: whoever only chose the folder (and never paired)
+    // must not be able to delete the other devices' data there via "Empty old storage"
     if (!st.storeId || !st.deviceId || sec.device?.id !== st.deviceId) return null
     this.setSecrets({ ...sec, old: { target: st.target, ...(sec.secret ? { secret: sec.secret } : {}) } })
     return st.target
   }
 
-  /** Alten Speicher leeren (nur auf ausdrücklichen Wunsch); nie den gerade benutzten */
+  /** Empty the old storage (only on explicit request); never the one currently in use */
   async clearOld(current: StorageMode): Promise<void> {
     const old = this.secrets().old
     if (!old) throw new Error(t('There\'s no old storage to empty'))
@@ -757,7 +757,7 @@ export class StoreSync {
   }
 }
 
-// ---------- Umzug zwischen Speicherorten (in der Engine benutzt) ----------
+// ---------- Moving between storage locations (used in the engine) ----------
 
 export function readMigration(repo: Repo): Migration | null {
   return repo.getSetting<Migration | null>(MIGRATE_KEY, null)

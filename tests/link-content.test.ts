@@ -1,5 +1,5 @@
-// Lese-Links mit Docs und Designs, reine Teile: Momentaufnahme (Doc, Design, ganzes Projekt), Bilder einbetten mit
-// Grenzen, Größenlimit, Formprüfung beim Öffnen, Übernehmen (fremd). Ende-zu-Ende mit Server und Chromium:
+// Read links with docs and designs, pure parts: snapshot (doc, design, whole project), embedding images with
+// limits, size limit, shape check on opening, import (foreign). End to end with server and Chromium:
 // tests/link-docs-e2e.test.ts.
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -35,8 +35,8 @@ function addDesign(d: Device, projectId: string, title: string, boards: { name: 
 
 const png = (n: number): Buffer => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(Math.max(0, n - 8), 1)])
 
-describe('Momentaufnahme mit Docs und Designs', () => {
-  it('ein Doc: nur dieses, Pfade gekürzt, scope doc', () => {
+describe('Snapshot with docs and designs', () => {
+  it('one doc: only this one, paths shortened, scope doc', () => {
     const a = makeDevice(tempRoot(), 'a')
     const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
     const t = a.repo.createThread({ projectId: p.id, title: 'T', harness: 'claude-code' })
@@ -46,12 +46,12 @@ describe('Momentaufnahme mit Docs und Designs', () => {
     const snap = buildSnapshot(a.repo, p.id, NOW, { kind: 'doc', id: doc }, a.dataDir)
     expect(snap).toEqual({ v: 1, title: 'Plan', createdAt: NOW, threads: [], scope: 'doc', docs: [{ id: doc, title: 'Plan', markdown: '# Plan\nSiehe x.md', updatedAt: NOW }] })
     expect(() => buildSnapshot(a.repo, p.id, NOW, { kind: 'doc', id: 'doc_fremd' }, a.dataDir)).toThrow('Doc nicht gefunden')
-    // Doc eines anderen Projekts
+    // Doc of another project
     const q = a.repo.createProject({ name: 'Q', path: '/Users/test/q' })
     expect(() => buildSnapshot(a.repo, q.id, NOW, { kind: 'doc', id: doc }, a.dataDir)).toThrow('Doc nicht gefunden')
   })
 
-  it('ein Design: Manifest-Auszug und Board-HTML, eigene Bilder eingebettet, fremde Adressen bleiben', () => {
+  it('one design: manifest excerpt and board HTML, own images embedded, foreign addresses stay', () => {
     const a = makeDevice(tempRoot(), 'a')
     const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
     const html = '<h1>Start</h1><img src="logo.png"><img src=\'fehlt.png\'><img src="https://example.invalid/x.png"><div style="background:url(bg.png)"></div><script src="app.js"></script>'
@@ -71,7 +71,7 @@ describe('Momentaufnahme mit Docs und Designs', () => {
     expect(() => buildSnapshot(a.repo, p.id, NOW, { kind: 'design', id: 'art_fremd' }, a.dataDir)).toThrow('Design nicht gefunden')
   })
 
-  it('ganzes Projekt: Threads, Docs und Designs; ohne Docs/Designs unverändert wie bisher', () => {
+  it('whole project: threads, docs and designs; without docs/designs unchanged as before', () => {
     const a = makeDevice(tempRoot(), 'a')
     const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
     a.repo.createThread({ projectId: p.id, title: 'T', harness: 'claude-code' })
@@ -82,20 +82,20 @@ describe('Momentaufnahme mit Docs und Designs', () => {
     expect(snap.scope).toBeUndefined()
     expect(snap.docs).toHaveLength(1)
     expect(snap.designs).toHaveLength(1)
-    // ohne Datenordner (älterer Aufruf): keine Designs
+    // without data folder (older call): no designs
     expect(buildSnapshot(a.repo, p.id, NOW).designs).toBeUndefined()
     expect(linkTargetOptions(a.repo, a.dataDir, p.id).map((o) => o.kind)).toEqual(['thread', 'doc', 'design'])
   })
 
-  it('Ziel: Text = Thread (älterer Aufruf), unbekannte Art wird abgelehnt', () => {
+  it('target: text = thread (older call), unknown kind is rejected', () => {
     expect(toTarget('thr_1')).toEqual({ kind: 'thread', id: 'thr_1' })
     expect(toTarget(null)).toBeNull()
     expect(() => toTarget({ kind: 'datei' as 'doc', id: 'x' })).toThrow('Ungültiges Ziel')
   })
 })
 
-describe('Bilder einbetten: Grenzen', () => {
-  it('einzelnes Bild über der Grenze → Platzhalter; Gesamtbudget wird eingehalten', () => {
+describe('Embedding images: limits', () => {
+  it('single image over the limit → placeholder; total budget is respected', () => {
     const root = tempRoot()
     const boards = join(root, 'boards')
     mkdirSync(boards, { recursive: true })
@@ -107,17 +107,17 @@ describe('Bilder einbetten: Grenzen', () => {
     expect(r.html).toContain(`src="${imagePlaceholder()}"`)
     expect(r.html).toContain('src="data:image/png;base64,')
     expect(budget.left).toBe(LINK_IMAGES_TOTAL_BYTES - LINK_IMAGE_MAX_BYTES)
-    // Budget aufgebraucht: weitere Bilder nur noch als Platzhalter
+    // Budget used up: further images only as placeholders
     const many = Array.from({ length: 6 }, (_, i) => `<img src="b${i}.png">`).join('')
     for (let i = 0; i < 6; i++) writeFileSync(join(boards, `b${i}.png`), png(LINK_IMAGE_MAX_BYTES))
     const r2 = inlineBoardImages(many, boards, root, budget)
     expect(r2.omitted).toBe(3)
     expect(budget.left).toBeGreaterThanOrEqual(0)
-    // images=false: alles Platzhalter
+    // images=false: all placeholders
     expect(inlineBoardImages('<img src="ok.png">', boards, root, newImageBudget(false)).omitted).toBe(1)
   })
 
-  it('nichts außerhalb des Versionsordners, keine Verknüpfungen, keine absoluten Pfade', () => {
+  it('nothing outside the version folder, no links, no absolute paths', () => {
     const root = tempRoot()
     const ver = join(root, 'v1')
     const boards = join(ver, 'boards')
@@ -137,10 +137,10 @@ describe('Bilder einbetten: Grenzen', () => {
     expect(r.html).not.toContain(root)
   })
 
-  it('zu groß: erst ohne Bilder, dann klarer Fehler', () => {
+  it('too large: first without images, then a clear error', () => {
     const a = makeDevice(tempRoot(), 'a')
     const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
-    // Bilder machen die Momentaufnahme zu groß, ohne Bilder passt sie
+    // Images make the snapshot too large, without images it fits
     const filler = 'x'.repeat(LINK_SNAPSHOT_MAX_BYTES - 1_000_000)
     const imgs = Array.from({ length: 4 }, (_, i) => `<img src="i${i}.png">`).join('')
     const files = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`i${i}.png`, png(LINK_IMAGE_MAX_BYTES)]))
@@ -148,19 +148,19 @@ describe('Bilder einbetten: Grenzen', () => {
     const snap = buildSnapshot(a.repo, p.id, NOW, { kind: 'design', id }, a.dataDir)
     expect(snap.designs![0].imagesOmitted).toBe(4)
     expect(snap.designs![0].boards[0].html).not.toContain('base64')
-    // ganzes Projekt: zwei solche Designs passen auch ohne Bilder nicht
+    // whole project: two such designs do not fit even without images
     addDesign(a, p.id, 'Gross 2', [{ name: 'B', html: `<p>${filler}</p>` }])
     expect(() => buildSnapshot(a.repo, p.id, NOW, null, a.dataDir)).toThrow(/zu groß .*höchstens 3 MB.*nur einen Thread, ein Doc oder ein Design/)
   })
 })
 
-describe('Formprüfung beim Öffnen', () => {
+describe('Shape check on opening', () => {
   const base: LinkSnapshot = { v: 1, title: 'T', createdAt: NOW, threads: [] }
   const roundTrip = async (snap: unknown) => {
     const key = b64(await newKey())
     return openLink(key, 'lnk_aaaaaaaaaaaaaaaa', await sealLink(key, 'lnk_aaaaaaaaaaaaaaaa', snap as LinkSnapshot))
   }
-  it('gültige Docs und Designs kommen durch, kaputte Formen nicht', async () => {
+  it('valid docs and designs get through, broken shapes do not', async () => {
     const ok = { ...base, scope: 'design', docs: [{ id: 'd', title: 'D', markdown: 'm', updatedAt: NOW }], designs: [{ id: 'g', title: 'G', boards: [{ id: 'b', name: 'B', group: null, width: 1, height: 1, html: '<p>' }] }] }
     expect(await roundTrip(ok)).toEqual(ok)
     for (const bad of [
@@ -174,8 +174,8 @@ describe('Formprüfung beim Öffnen', () => {
   })
 })
 
-describe('Aus Link übernehmen: Docs und Designs, fremd gekennzeichnet', () => {
-  it('legt Docs (Version von „link“) und Designs (Quelle Link) an; kaputte Designs werden ausgelassen', () => {
+describe('Import from link: docs and designs, marked as foreign', () => {
+  it('creates docs (version from "link") and designs (source link); broken designs are skipped', () => {
     const b = makeDevice(tempRoot(), 'b')
     const snap: LinkSnapshot = {
       v: 1, title: 'Übernahme', createdAt: NOW, threads: [],
@@ -199,8 +199,8 @@ describe('Aus Link übernehmen: Docs und Designs, fremd gekennzeichnet', () => {
   })
 })
 
-describe('Teilen-Dialog: Auswahl und Texte', () => {
-  it('Auswahl → Ziel, Anzeige des Ziels, Meldung nach dem Übernehmen', () => {
+describe('Share dialog: selection and texts', () => {
+  it('selection → target, display of the target, message after importing', () => {
     const opts = linkTargetSelectOptions([{ kind: 'doc', id: 'doc_1', title: 'Plan' }, { kind: 'design', id: 'art_1', title: 'App' }])
     expect(opts.map((o) => o.label)).toEqual(['Ganzes Projekt', 'Doc · Plan', 'Design · App'])
     expect(linkTargetOf('project')).toBeNull()

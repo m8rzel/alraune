@@ -1,5 +1,5 @@
-// Aktivitätskarten der App-Steuerung im Thread (Nachricht kind 'activity', meta.activity 'app').
-// Statuskarte „Berechtigung fehlt“ höchstens einmal hintereinander; Aktionen derselben App werden zu einer Karte zusammengefasst.
+// Activity cards of app control in the thread (message kind 'activity', meta.activity 'app').
+// Status card "Permission missing" at most once in a row; actions of the same app are merged into one card.
 import type { AppControlAction, AppControlActivityMeta, AppControlStatus, AppControlStep } from '@shared/api/browser'
 import type { Message } from '@shared/types'
 import { emitUi } from '../bus'
@@ -36,7 +36,7 @@ function lastThreadMessage(threadId: string): Message | null {
 
 const isAppCard = (m: Message | null): m is Message => !!m && m.kind === 'activity' && m.meta?.activity === 'app'
 
-/** Statuskarte (z. B. „Berechtigung fehlt“). Steht dieselbe Karte schon zuletzt im Thread, keine zweite. */
+/** Status card (e.g. "Permission missing"). If the same card is already the last one in the thread, no second one. */
 export function recordAppControlActivity(scope: { projectId: string; threadId: string | null }, status: AppControlStatus): Message | null {
   if (!scope.threadId) return null
   const last = lastThreadMessage(scope.threadId)
@@ -54,7 +54,7 @@ export function recordAppControlActivity(scope: { projectId: string; threadId: s
   return m
 }
 
-/** Reine Entscheidung: an die letzte Karte anhängen oder neue Karte. */
+/** Pure decision: append to the last card or create a new card. */
 export function mergeAppActivity(
   last: Pick<Message, 'kind' | 'meta'> | null,
   step: { action: AppControlAction; app: string | null; detail?: string },
@@ -88,7 +88,7 @@ export function appActivityContent(meta: AppControlActivityMeta): string {
   return steps.length > 1 ? `${head} (${tn(steps.length, '{count} step', '{count} steps')})` : last?.detail ? `${head} – ${last.detail}` : head
 }
 
-/** Aktion als Aktivitätskarte im Thread (zusammengefasst je App). */
+/** Action as an activity card in the thread (merged per app). */
 export function recordAppAction(scope: { projectId: string; threadId: string | null }, step: { action: AppControlAction; app: string | null; detail?: string }): Message | null {
   if (!scope.threadId) return null
   const repo = getRepo()

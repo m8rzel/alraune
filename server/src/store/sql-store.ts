@@ -1,4 +1,4 @@
-// Gemeinsame Store-Logik für SQLite und Postgres (nur portables SQL: ON CONFLICT, RETURNING).
+// Shared store logic for SQLite and Postgres (only portable SQL: ON CONFLICT, RETURNING).
 import { BillingStore } from './billing-store'
 import { migrate } from './migrations'
 import { openPostgres } from './postgres'
@@ -41,20 +41,20 @@ const MEMBERSHIP = `SELECT s.id, s.kind, s.created_at, s.key_version, s.meta, s.
        m.key_version AS member_key_version, m.grant_json,
        (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count
   FROM spaces s JOIN space_members m ON m.space_id = s.id`
-/** So lange bleibt ein abgelaufener Link als Grabstein (ohne Inhalt) stehen */
+/** An expired link stays as a tombstone (without content) for this long */
 export const LINK_TOMBSTONE_MS = 30 * 86_400_000
 const LOG_COLS = 'l.seq, l.object_id, l.entry_id, l.body, l.device_id, l.size, l.at, l.key_version'
 const INVITE_VIEW = `SELECT i.*, g.meta AS org_meta, COALESCE(a.email, '') AS invited_by_email
   FROM invites i JOIN orgs g ON g.id = i.org_id LEFT JOIN accounts a ON a.id = i.invited_by`
 
-/** Bereichs-Zeile für die Dauer der Transaktion sperren (Postgres; SQLite sperrt mit BEGIN IMMEDIATE ohnehin alles) */
+/** Lock the space row for the duration of the transaction (Postgres; SQLite locks everything with BEGIN IMMEDIATE anyway) */
 function lockSpace(t: Sql, id: string): Promise<{ key_version: number } | null> {
   return one<{ key_version: number }>(t, `SELECT key_version FROM spaces WHERE id = ?${t.dialect === 'postgres' ? ' FOR UPDATE' : ''}`, [id])
 }
 async function ownerCount(t: Sql, spaceId: string): Promise<number> {
   return Number((await one<{ n: number }>(t, "SELECT COUNT(*) AS n FROM space_members WHERE space_id = ? AND role = 'owner'", [spaceId]))?.n ?? 0)
 }
-/** Mitglied entfernen: rotation_due setzen, wenn noch jemand übrig ist, und seine Links auf Objekte des Bereichs löschen */
+/** Remove member: set rotation_due if someone is still left, and delete their links to objects of the space */
 async function dropMember(t: Sql, spaceId: string, accountId: string): Promise<void> {
   await t.run('DELETE FROM space_members WHERE space_id = ? AND account_id = ?', [spaceId, accountId])
   await t.run('UPDATE spaces SET rotation_due = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM space_members WHERE space_id = ?)', [spaceId, spaceId])
@@ -83,7 +83,7 @@ export class SqlStore implements Store {
     await this.sql.all('SELECT 1')
   }
 
-  // ---------- Anmeldung ----------
+  // ---------- Sign-in ----------
   async createPending(p: Omit<PendingRow, 'attempts'>): Promise<void> {
     await this.sql.run('INSERT INTO auth_pending (id, email, code_hash, expires_at, attempts) VALUES (?, ?, ?, ?, 0)', [p.id, p.email, p.code_hash, p.expires_at])
   }
@@ -142,7 +142,7 @@ export class SqlStore implements Store {
     return (await this.sql.run('DELETE FROM sessions WHERE token_hash = ?', [tokenHash])) > 0
   }
 
-  // ---------- Geräte ----------
+  // ---------- Devices ----------
   async insertDevice(d: DeviceRow): Promise<'created' | 'exists' | 'conflict'> {
     const n = await this.sql.run(
       'INSERT INTO devices (id, account_id, name, certificate, created_at, last_seen_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, NULL) ON CONFLICT (id) DO NOTHING',
@@ -162,7 +162,7 @@ export class SqlStore implements Store {
     return this.sql.tx(async (t) => {
       const n = await t.run('UPDATE devices SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL', [now, id, accountId])
       if (n === 0) return null
-      // eigene Sitzungen und alle, die das Gerät ausgestellt hat (z. B. für ein gerade gekoppeltes Gerät)
+      // own sessions and all that the device issued (e.g. for a freshly paired device)
       const gone = await t.all<{ token_hash: string }>('DELETE FROM sessions WHERE device_id = ? OR issued_by_device = ? RETURNING token_hash', [id, id])
       return gone.map((r) => r.token_hash)
     })
@@ -171,7 +171,7 @@ export class SqlStore implements Store {
     await this.sql.run('UPDATE devices SET last_seen_at = ? WHERE id = ?', [now, id])
   }
 
-  // ---------- Bereiche ----------
+  // ---------- Spaces ----------
   createSpace(s: { id: string; kind: string; accountId: string; sealedKey: string; now: number; meta?: string; orgId?: string | null }): Promise<'created' | 'exists'> {
     return this.sql.tx(async (t) => {
       const n = await t.run('INSERT INTO spaces (id, kind, created_at, key_version, meta, org_id) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT (id) DO NOTHING', [
@@ -203,7 +203,7 @@ export class SqlStore implements Store {
     return (await this.sql.all<{ account_id: string }>('SELECT account_id FROM space_members WHERE space_id = ?', [spaceId])).map((r) => r.account_id)
   }
 
-  // ---------- Objekte und Log ----------
+  // ---------- Objects and log ----------
   createObject(o: Omit<ObjectRow, 'deleted'>): Promise<'created' | 'exists' | 'conflict'> {
     return this.sql.tx(async (t) => {
       const n = await t.run(
@@ -211,7 +211,7 @@ export class SqlStore implements Store {
         [o.id, o.space_id, o.kind, o.wrapped_key, o.meta, o.created_at],
       )
       if (n > 0) {
-        // Inhalts-Schlüssel gehört zur aktuellen Version des Bereichs
+        // content key belongs to the current version of the space
         await t.run('INSERT INTO object_keys (object_id, key_version, wrapped_key) SELECT ?, key_version, ? FROM spaces WHERE id = ?', [o.id, o.wrapped_key, o.space_id])
         return 'created'
       }
@@ -238,16 +238,16 @@ export class SqlStore implements Store {
     keyVersion: number | null = null,
   ): Promise<number[] | 'quota' | 'version'> {
     return this.sql.tx(async (t) => {
-      // Postgres: Anhänge hintereinander festschreiben, damit seq in Festschreib-Reihenfolge steigt und der Feed nichts überspringt.
-      // Dieselbe Sperre macht die Kontingent-Prüfung unten frei von Wettläufen (SQLite: BEGIN IMMEDIATE).
+      // Postgres: commit appends one after another so that seq increases in commit order and the feed skips nothing.
+      // The same lock makes the quota check below free of races (SQLite: BEGIN IMMEDIATE).
       if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
-      // Schlüssel-Version: Schlüsselwechsel und Verschieben nehmen dieselbe Sperre, die Version ist also bis zum Ende fest
+      // Key version: key rotation and moving take the same lock, so the version is fixed until the end
       const cur = await one<{ key_version: number }>(t, 'SELECT s.key_version FROM objects o JOIN spaces s ON s.id = o.space_id WHERE o.id = ?', [objectId])
       if (!cur) throw new Error('Object missing while appending')
       const version = Number(cur.key_version)
       if (keyVersion !== null && keyVersion !== version) return 'version'
       if (quotaBytes > 0) {
-        // nur neue Einträge zählen; bereits vorhandene (idempotente Wiederholung) kosten nichts
+        // only new entries count; already existing ones (idempotent repetition) cost nothing
         const ids = entries.map((e) => e.id)
         const have = new Set(
           (await t.all<{ entry_id: string }>(`SELECT entry_id FROM log WHERE object_id = ? AND entry_id IN (${ids.map(() => '?').join(', ')})`, [objectId, ...ids])).map(
@@ -299,15 +299,15 @@ export class SqlStore implements Store {
     keyVersion: number | null = null,
   ): Promise<{ seq: number; removed: number } | 'quota' | 'version'> {
     return this.sql.tx(async (t) => {
-      // Gleiche Sperre wie beim Anhängen: seq steigt in Festschreib-Reihenfolge, die Schlüssel-Version bleibt fest
+      // Same lock as when appending: seq increases in commit order, the key version stays fixed
       if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
       const cur = await one<{ key_version: number }>(t, 'SELECT s.key_version FROM objects o JOIN spaces s ON s.id = o.space_id WHERE o.id = ?', [objectId])
       if (!cur) throw new Error('Object missing while compacting')
       const version = Number(cur.key_version)
       if (keyVersion !== null && keyVersion !== version) return 'version'
-      // Kontingent wie beim Anhängen (vor dem Löschen gezählt): Verdichten ist kein Weg an der Grenze vorbei.
-      // Ausnahme: die Momentaufnahme ist nicht größer als das, was sie ersetzt – das gibt Platz frei und muss auch
-      // über der Grenze (nur lesend nach Herabstufung) gehen.
+      // Quota as when appending (counted before deleting): compaction is no way around the limit.
+      // Exception: the snapshot is not larger than what it replaces – that frees up space and must also work
+      // above the limit (read-only after downgrade).
       const ids = [...new Set(remove)].filter((x) => x !== entry.id && x.startsWith(COMPACTABLE_PREFIX))
       let freed = 0
       for (let i = 0; i < ids.length && freed < entry.size; i += 500) {
@@ -333,7 +333,7 @@ export class SqlStore implements Store {
       )
       const seq = r ?? (await one<{ seq: number }>(t, 'SELECT seq FROM log WHERE object_id = ? AND entry_id = ?', [objectId, entry.id]))
       if (!seq) throw new Error('Snapshot missing after appending')
-      // Nur verdichtbare Einträge (Präfix), nie die eben angehängte Momentaufnahme (ids oben gefiltert)
+      // Only compactable entries (prefix), never the snapshot just appended (ids filtered above)
       let removed = 0
       for (let i = 0; i < ids.length; i += 500) {
         const part = ids.slice(i, i + 500)
@@ -370,7 +370,7 @@ export class SqlStore implements Store {
     )
   }
 
-  // ---------- Kopplung ----------
+  // ---------- Pairing ----------
   async createPairing(p: { id: string; accountId: string; createdAt: number; expiresAt: number }): Promise<boolean> {
     return (
       (await this.sql.run('INSERT INTO pairing (id, account_id, created_at, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING', [
@@ -386,7 +386,7 @@ export class SqlStore implements Store {
   }
   setPairingField(id: string, accountId: string, field: PairingField, value: string, now: number): Promise<'ok' | 'not_found' | 'conflict' | 'order'> {
     const before = PAIRING_BEFORE[field]
-    const col = PAIRING_COLS[field] // feste Spaltennamen, nie aus der Anfrage
+    const col = PAIRING_COLS[field] // fixed column names, never from the request
     return this.sql.tx(async (t) => {
       const n = await t.run(
         `UPDATE pairing SET ${col} = ? WHERE id = ? AND account_id = ? AND expires_at > ? AND ${col} IS NULL${before ? ` AND ${PAIRING_COLS[before]} IS NOT NULL` : ''}`,
@@ -410,7 +410,7 @@ export class SqlStore implements Store {
     })
   }
 
-  // ---------- Firmenkonto-Anmeldung (OIDC) ----------
+  // ---------- Company account sign-in (OIDC) ----------
   async createOidcFlow(f: Parameters<Store['createOidcFlow']>[0]): Promise<void> {
     await this.sql.run('INSERT INTO oidc_flows (id, poll_hash, user_code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', [
       f.id, f.poll_hash, f.user_code_hash, f.created_at, f.expires_at,
@@ -452,10 +452,10 @@ export class SqlStore implements Store {
     return Number((await one<{ n: number }>(this.sql, 'SELECT COUNT(*) AS n FROM oidc_flows WHERE expires_at > ?', [now]))?.n ?? 0)
   }
 
-  // ---------- Große Dateien ----------
+  // ---------- Large files ----------
   createBlob(b: { id: string; objectId: string; accountId: string; size: number; parts: number; now: number }, quotaBytes = 0): Promise<BlobCreateResult> {
     return this.sql.tx(async (t) => {
-      // dieselbe Sperre wie appendLog: Kontingent-Prüfung und Anlegen ohne Wettlauf mit anderen Schreibern
+      // the same lock as appendLog: quota check and creation without a race with other writers
       if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
       const e = await one<{ object_id: string; account_id: string; size: number; parts: number }>(t, 'SELECT object_id, account_id, size, parts FROM blobs WHERE id = ?', [b.id])
       if (e) return e.object_id === b.objectId && e.account_id === b.accountId && Number(e.size) === b.size && Number(e.parts) === b.parts ? 'exists' : 'conflict'
@@ -514,7 +514,7 @@ export class SqlStore implements Store {
     return this.sql.tx(async (t) => {
       const b = await one<{ parts: number }>(t, 'SELECT parts FROM blobs WHERE id = ?', [id])
       if (!b) return null
-      // alle angekündigten Nummern: ein Teil kann im Speicher liegen, ohne dass sein Vermerk geschrieben wurde (Abbruch dazwischen)
+      // all announced numbers: a part can be in storage without its record having been written (abort in between)
       const parts = Array.from({ length: Number(b.parts) }, (_, i) => i)
       await t.run('DELETE FROM blob_parts WHERE blob_id = ?', [id])
       await t.run('DELETE FROM blobs WHERE id = ?', [id])
@@ -530,14 +530,14 @@ export class SqlStore implements Store {
     await this.sql.run('DELETE FROM oidc_flows WHERE expires_at <= ?', [now])
     await this.sql.run('DELETE FROM pairing WHERE expires_at <= ?', [now])
     await this.sql.run('DELETE FROM sessions WHERE expires_at <= ?', [now])
-    // Abgelaufene Links: Inhalt sofort weg, die Zeile bleibt als Grabstein (Web-Ansicht zeigt „abgelaufen“, nicht
-    // „unbekannt“) und wird LINK_TOMBSTONE_MS nach dem Ablauf ganz gelöscht
+    // Expired links: content gone immediately, the row stays as a tombstone (web view shows "expired", not
+    // "unknown") and is deleted entirely LINK_TOMBSTONE_MS after expiry
     await this.sql.run("UPDATE links SET body = '', size = 0 WHERE expires_at IS NOT NULL AND expires_at <= ? AND size > 0", [now])
     await this.sql.run('DELETE FROM links WHERE expires_at IS NOT NULL AND expires_at <= ?', [now - LINK_TOMBSTONE_MS])
     await this.sql.run('DELETE FROM invites WHERE expires_at <= ?', [now])
   }
 
-  // ---------- Teilen ----------
+  // ---------- Sharing ----------
   findAccountByEmail(email: string): Promise<AccountRow | null> {
     return one<AccountRow>(this.sql, 'SELECT * FROM accounts WHERE email = ?', [email])
   }
@@ -578,7 +578,7 @@ export class SqlStore implements Store {
   }
   rotateSpace(r: RotationInput): Promise<'ok' | 'version' | 'members' | 'objects'> {
     return this.sql.tx(async (t) => {
-      // dieselbe Sperre wie beim Anhängen: kein Eintrag rutscht mit der alten Version hinter den Wechsel
+      // the same lock as when appending: no entry slips in with the old version behind the rotation
       if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
       const sp = await lockSpace(t, r.spaceId)
       if (!sp || Number(sp.key_version) + 1 !== r.keyVersion) return 'version'
@@ -619,8 +619,8 @@ export class SqlStore implements Store {
       if (!o || !target) return 'not_found'
       if (Number(target.key_version) !== m.keyVersion) return 'version'
       const from = await lockSpace(t, o.space_id)
-      // Nur wenn jeder Eintrag von einem Gerät des anfragenden Kontos stammt: ein Admin eines geteilten Bereichs kann
-      // sonst über den Umweg „erst privat, dann zurück“ den Verlauf anderer Mitglieder löschen (dann bleibt das Log)
+      // Only if every entry comes from a device of the requesting account: an admin of a shared space could
+      // otherwise delete other members' history via the detour "first private, then back" (then the log stays)
       if (m.purgeLog) {
         const foreign = await one<{ x: number }>(
           t,
@@ -629,8 +629,8 @@ export class SqlStore implements Store {
         )
         if (!foreign) await t.run('DELETE FROM log WHERE object_id = ?', [m.objectId])
       }
-      // Der Inhalts-Schlüssel wird nur neu gewickelt. Einträge unter älteren Schlüsseln (vor einem Schlüsselwechsel)
-      // ließen sich danach nicht mehr öffnen – solche Objekte werden nicht verschoben.
+      // The content key is only rewrapped. Entries under older keys (before a key rotation)
+      // could no longer be opened afterwards – such objects are not moved.
       const old = await one<{ n: number }>(t, 'SELECT COUNT(*) AS n FROM log WHERE object_id = ? AND key_version <> ?', [m.objectId, Number(from?.key_version ?? 0)])
       if (Number(old?.n ?? 0) > 0) return 'history'
       await t.run('UPDATE objects SET space_id = ?, wrapped_key = ? WHERE id = ?', [m.toSpace, m.wrappedKey, m.objectId])
@@ -677,7 +677,7 @@ export class SqlStore implements Store {
     return n > 0
   }
   async setLinkExpiry(id: string, accountId: string, expiresAt: number | null): Promise<boolean> {
-    // updated_at bleibt: es nennt den Stand der Momentaufnahme
+    // updated_at stays: it names the state of the snapshot
     return (await this.sql.run('UPDATE links SET expires_at = ? WHERE id = ? AND account_id = ?', [expiresAt, id, accountId])) > 0
   }
   async deleteLink(id: string, accountId: string): Promise<boolean> {
@@ -696,7 +696,7 @@ export class SqlStore implements Store {
     )
   }
 
-  // ---------- Organisationen ----------
+  // ---------- Organizations ----------
   createOrg(o: { id: string; meta: string; spaceId: string; sealedKey: string; accountId: string; policies: string; now: number }): Promise<'created' | 'exists'> {
     return this.sql.tx(async (t) => {
       const n = await t.run('INSERT INTO orgs (id, meta, space_id, policies, recovery_account, created_at) VALUES (?, ?, ?, ?, NULL, ?) ON CONFLICT (id) DO NOTHING', [
@@ -769,7 +769,7 @@ export class SqlStore implements Store {
         [orgId, accountId],
       )
       for (const s of spaces) {
-        // war es der letzte owner eines Team-Bereichs, bleibt der Bereich ohne owner – Org-admins verwalten ihn weiter
+        // if it was the last owner of a team space, the space remains without owner – org admins continue to manage it
         await dropMember(t, s.id, accountId)
       }
       return spaces.map((s) => s.id)
@@ -837,7 +837,7 @@ export class SqlStore implements Store {
       const a = await one<AccountRow>(t, 'SELECT * FROM accounts WHERE id = ?', [accountId])
       let removedFrom: string[] = []
       if (!a) {
-        // Pseudo-Konto: die „E-Mail“ ist keine Adresse (kein @) – anmelden lässt sich damit niemand
+        // pseudo account: the "email" is not an address (no @) – nobody can sign in with it
         await t.run('INSERT INTO accounts (id, email, identity_id, box_public, sign_public, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
           accountId,
           accountId,
@@ -847,7 +847,7 @@ export class SqlStore implements Store {
           now,
         ])
       } else if (a.identity_id !== identity.id || a.box_public !== identity.boxPublic || a.sign_public !== identity.signPublic) {
-        // ersetzte Notfall-Identität: aus allen Bereichen nehmen, die Schlüssel müssen dort gewechselt werden
+        // replaced emergency identity: remove from all spaces, the keys must be rotated there
         const spaces = await t.all<{ space_id: string }>('SELECT space_id FROM space_members WHERE account_id = ? ORDER BY space_id', [accountId])
         for (const s of spaces) await dropMember(t, s.space_id, accountId)
         removedFrom = spaces.map((s) => s.space_id)
@@ -859,7 +859,7 @@ export class SqlStore implements Store {
   }
 }
 
-/** Bereichs-ID der neuen Organisation ist schon vergeben (Transaktion zurückrollen) */
+/** Space ID of the new organization is already taken (roll back transaction) */
 class SpaceTaken extends Error {}
 
 async function orgOwnerCount(t: Sql, orgId: string): Promise<number> {
@@ -883,7 +883,7 @@ async function usageParts(sql: Sql, accountId: string): Promise<{ logBytes: numb
      WHERE m.account_id = ?`,
     [accountId],
   )
-  // Blobs zählen mit ihrer angekündigten Größe, auch solange sie noch hochgeladen werden (Platz ist reserviert)
+  // Blobs count with their announced size, even while they are still being uploaded (space is reserved)
   const b = await one<{ used: number | string | null }>(
     sql,
     `SELECT COALESCE(SUM(b.size), 0) AS used FROM blobs b
@@ -895,7 +895,7 @@ async function usageParts(sql: Sql, accountId: string): Promise<{ logBytes: numb
   return { logBytes: Number(r?.used ?? 0), fileBytes: Number(b?.used ?? 0) }
 }
 
-/** Speicher öffnen und Migrationen einspielen */
+/** Open storage and apply migrations */
 export async function openStore(opts: { databaseUrl: string | null; sqlitePath: string }): Promise<Store> {
   const sql = opts.databaseUrl ? openPostgres(opts.databaseUrl) : openSqlite(opts.sqlitePath)
   await migrate(sql)

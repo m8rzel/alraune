@@ -1,4 +1,4 @@
-// IPC github.*: GitHub über die gh-CLI des Nutzers (siehe service.ts).
+// IPC github.*: GitHub via the user's gh CLI (see service.ts).
 import { handle } from '../ipc/handle'
 import { bindProject, cloneAsProject, defaultCloneDir, githubStatus, listOwners, listRepos, projectBinding } from './service'
 

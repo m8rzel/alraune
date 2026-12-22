@@ -1,6 +1,6 @@
-// Kommentar-Pins auf Markdown und PDF (wie auf HTML-Seiten): Werkzeug „Kommentar“ oben rechts, Klick auf eine Stelle
-// öffnet die Eingabe; Pins, Faden, Sammeln und „Alle senden“ wie bei Designs. Markdown wird hier selbst gerendert,
-// PDFs zeichnet pdf.js Seite für Seite (der Chromium-Betrachter gibt keine Stellen heraus).
+// Comment pins on Markdown and PDF (as on HTML pages): "Comment" tool at the top right, a click on a spot
+// opens the input; pins, thread, collecting and "Send all" as with designs. Markdown is rendered here ourselves,
+// PDFs are drawn page by page by pdf.js (the Chromium viewer does not expose positions).
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MessageSquarePlus } from 'lucide-react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
@@ -15,10 +15,10 @@ import { t } from '@shared/i18n'
 type PinPick = { x: number; y: number; anchor: string | null; target: string | null; sx: number; sy: number }
 type Art = Pick<HubArtifact, 'id' | 'version' | 'title' | 'threadId'> & { projectId?: string }
 
-/** Gemeinsamer Zustand: Kommentare, Modus, Eingabe und Karte. Liefert die Pins und die schwebenden Teile. */
+/** Shared state: comments, mode, input and card. Provides the pins and the floating parts. */
 function usePagePins(artifact: Art) {
   const comments = useDesignComments(artifact.id)
-  // „Nur lesen“ (Rechte je Artefakt im geteilten Projekt): Pins sehen, aber nicht kommentieren
+  // "Read only" (permissions per artifact in a shared project): see pins, but don't comment
   const canComment = useArtifactLock(artifact.projectId, `design:${artifact.id}`) !== 'viewer'
   const [on, setOn] = useState(false)
   const [composer, setComposer] = useState<PinPick | null>(null)
@@ -41,7 +41,7 @@ function usePagePins(artifact: Art) {
     setComposer(p)
   }
 
-  /** Pin an einer Stelle des Inhalts (left/top in px relativ zum umgebenden, relativ positionierten Element). */
+  /** Pin at a spot in the content (left/top in px relative to the surrounding, relatively positioned element). */
   const dot = (c: ArtifactComment | 'neu', left: number, top: number) => {
     if (c === 'neu')
       return (
@@ -129,7 +129,7 @@ const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,td,th,img'
 // English labels; translated where shown (blockLabel)
 const LABELS: Record<string, string> = { H1: 'Heading', H2: 'Heading', H3: 'Heading', H4: 'Heading', H5: 'Heading', H6: 'Heading', P: 'Paragraph', LI: 'List item', PRE: 'Code', BLOCKQUOTE: 'Quote', TD: 'Cell', TH: 'Column header', IMG: 'Image' }
 
-/** Lesbare Stelle im Markdown: Art des Blocks und sein Anfang, z. B. Absatz „Die Kosten steigen …“ */
+/** Readable spot in the Markdown: kind of block and its beginning, e.g. paragraph "Costs are rising …" */
 export function blockLabel(tag: string, text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   const short = flat.length > 60 ? `${flat.slice(0, 60)} …` : flat
@@ -144,8 +144,8 @@ const blockIndex = (anchor: string | null | undefined) => {
 }
 
 /**
- * Markdown-Artefakt gerendert wie im Chat, mit Kommentar-Pins. Eine Stelle hängt am Block (Anker „block:N“, y ab dessen
- * Oberkante), damit sie bei anderer Spaltenbreite mitwandert; x ist ein Anteil der Spaltenbreite (in Tausendsteln).
+ * Markdown artifact rendered as in the chat, with comment pins. A spot is attached to the block (anchor "block:N", y from its
+ * top edge) so it moves along with a different column width; x is a fraction of the column width (in thousandths).
  */
 export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: string }) {
   const pins = usePagePins(artifact)
@@ -163,7 +163,7 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
     ro.observe(el)
     return () => ro.disconnect()
   }, [text])
-  // Stelle → px in der Spalte (Pins ohne Block-Anker wie früher: px)
+  // Spot → px in the column (pins without a block anchor as before: px)
   const at = (anchor: string | null | undefined, x: number, y: number): [number, number] => {
     const i = blockIndex(anchor)
     if (i === null) return [x, y]
@@ -187,7 +187,7 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
             const i = inside ? blocksIn(box.current).indexOf(inside) : -1
             const x = Math.round(((e.clientX - r.left) / Math.max(1, box.current.clientWidth)) * 1000)
             if (i >= 0) pins.pick({ x, y: e.clientY - inside!.getBoundingClientRect().top, anchor: `block:${i}`, target: label, sx: e.clientX, sy: e.clientY })
-            // zwischen den Blöcken: am vorigen Block festmachen (oder am Anfang)
+            // between blocks: attach to the previous block (or to the start)
             else {
               const all = blocksIn(box.current)
               let k = -1
@@ -213,23 +213,23 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
 const PAGE_GAP = 16
 const MAX_PAGE_WIDTH = 900
 
-/** Eine PDF-Seite: Leinwand in Breite der Spalte (gestochen scharf mit devicePixelRatio). */
+/** One PDF page: canvas at the column's width (crisp with devicePixelRatio). */
 function PdfPage({ doc, n, width, root, children, onPick }: { doc: PDFDocumentProxy; n: number; width: number; root: HTMLElement | null; children: React.ReactNode; onPick?: (x: number, y: number, e: React.MouseEvent) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ w: number; h: number; scale: number } | null>(null)
-  // Erst zeichnen, wenn die Seite in die Nähe des sichtbaren Bereichs kommt (große PDFs sonst Hunderte MB Leinwand);
-  // weit weg gescrollte Seiten geben die Leinwand wieder frei
+  // Only draw once the page comes near the visible area (large PDFs would otherwise mean hundreds of MB of canvas);
+  // pages scrolled far away release their canvas again
   const [near, setNear] = useState(false)
   useEffect(() => {
     const el = wrap.current
     if (!el) return
-    // root = der Scroll-Container, sonst schneidet er vorher ab und der Vorlauf wirkt nicht
+    // root = the scroll container, otherwise it clips earlier and the lead margin has no effect
     const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { root, rootMargin: '1200px 0px' })
     io.observe(el)
     return () => io.disconnect()
   }, [root])
-  // Maße der Seite schon vorher (für Platzhalter und Pins)
+  // Page dimensions already beforehand (for placeholders and pins)
   useEffect(() => {
     let cancelled = false
     doc
@@ -295,7 +295,7 @@ function PdfPage({ doc, n, width, root, children, onPick }: { doc: PDFDocumentPr
 }
 
 const PdfScale = createContext(1)
-/** Pin einer PDF-Seite: x/y in PDF-Punkten, hier in px der gezeichneten Seite umgerechnet. */
+/** Pin on a PDF page: x/y in PDF points, converted here to px of the drawn page. */
 function ScaledDot({ x, y, render }: { x: number; y: number; render: (left: number, top: number) => React.ReactNode }) {
   const scale = useContext(PdfScale)
   return <>{render(x * scale, y * scale)}</>
@@ -303,7 +303,7 @@ function ScaledDot({ x, y, render }: { x: number; y: number; render: (left: numb
 
 const pageOf = (anchor: string | null | undefined) => Number(/^page:(\d{1,5})$/.exec(anchor ?? '')?.[1] ?? 0)
 
-/** PDF mit Kommentar-Pins: Seiten über pdf.js (Worker aus dem eigenen Paket, keine Skripte des Dokuments). */
+/** PDF with comment pins: pages via pdf.js (worker from our own package, no scripts from the document). */
 export function PdfWithPins({ artifact }: { artifact: Art }) {
   const pins = usePagePins(artifact)
   const scroller = useRef<HTMLDivElement>(null)
@@ -321,7 +321,7 @@ export function PdfWithPins({ artifact }: { artifact: Art }) {
         const [pdfjs, worker, data] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url'), invoke('hub.artifacts.pdfData', artifact.id)])
         pdfjs.GlobalWorkerOptions.workerSrc = worker.default
         if (!alive) return
-        // Hilfsdateien aus dem eigenen Build (electron.vite.config.ts): Schriften, CMaps, Farbprofile, Bild-Decoder
+        // Helper files from our own build (electron.vite.config.ts): fonts, CMaps, color profiles, image decoders
         const assets = new URL('pdfjs/', document.baseURI).href
         const t = pdfjs.getDocument({
           data,
@@ -349,7 +349,7 @@ export function PdfWithPins({ artifact }: { artifact: Art }) {
     const el = scroller.current
     if (!el) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    // auf 20 px gerundet und kurz entprellt: Ziehen an der Spalte zeichnet nicht jede Seite bei jedem Pixel neu
+    // rounded to 20 px and briefly debounced: dragging the column doesn't redraw every page on every pixel
     const apply = () => setWidth(Math.min(MAX_PAGE_WIDTH, Math.max(200, Math.floor((el.clientWidth - 48) / 20) * 20)))
     const ro = new ResizeObserver(() => {
       clearTimeout(timer)
@@ -393,7 +393,7 @@ export function PdfWithPins({ artifact }: { artifact: Art }) {
   )
 }
 
-/** Markdown-Quelltext der aktuellen Version holen und mit Pins zeigen. */
+/** Fetch the Markdown source of the current version and show it with pins. */
 export function CurrentMarkdown({ artifact }: { artifact: Art }) {
   const { data, error } = useApi('hub.artifacts.versionPreview', [artifact.id, artifact.version])
   if (error) return <div className="m-auto text-[13px] text-muted">{error}</div>

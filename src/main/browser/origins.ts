@@ -1,5 +1,5 @@
-// Website-Rechte für den eingebauten Browser: Adressen prüfen, Website-Schlüssel bilden, Erlaubnisse nachsehen.
-// Ohne Electron, testbar.
+// Website permissions for the built-in browser: check addresses, build website keys, look up permissions.
+// Without Electron, testable.
 import { t } from '@shared/i18n'
 
 export class BrowserToolError extends Error {}
@@ -7,21 +7,21 @@ export class BrowserToolError extends Error {}
 export interface BrowserTarget {
   /** Normalisierte, ladbare Adresse. */
   url: string
-  /** Website-Schlüssel für die Rechte, z. B. "example.com" oder "localhost:5173". */
+  /** Website key for permissions, e.g. "example.com" or "localhost:5173". */
   site: string
 }
 
 /**
- * Website-Schlüssel: Hostname klein, ohne führendes "www.", mit Port nur wenn nicht Standard.
- * http und https derselben Website teilen sich die Erlaubnis, damit die übliche Weiterleitung
- * http → https bzw. example.com → www.example.com keine zweite Karte auslöst.
+ * Website key: hostname lowercase, without a leading "www.", with port only if non-default.
+ * http and https of the same website share the permission, so that the usual redirect
+ * http → https or example.com → www.example.com doesn't trigger a second card.
  */
 export function siteKey(url: URL): string {
   const host = url.hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '')
   return url.port ? `${host}:${url.port}` : host
 }
 
-/** Prüft und normalisiert eine Adresse. Nur http(s); "example.com" wird zu https://example.com/. */
+/** Checks and normalizes an address. Only http(s); "example.com" becomes https://example.com/. */
 export function parseTarget(raw: string): BrowserTarget {
   const input = String(raw ?? '').trim()
   if (!input) throw new BrowserToolError('No address given.')
@@ -39,7 +39,7 @@ export function parseTarget(raw: string): BrowserTarget {
   return { url: url.toString(), site: siteKey(url) }
 }
 
-/** Website-Schlüssel einer beliebigen Adresse oder null (about:blank, data:, …). */
+/** Website key of any address, or null (about:blank, data:, …). */
 export function siteOf(raw: string | null | undefined): string | null {
   if (!raw) return null
   try {
@@ -58,8 +58,8 @@ export interface GrantStore {
 }
 
 /**
- * Erlaubnisse: dauerhaft je Projekt (GrantStore) und vorübergehend je Browser-Fenster
- * ("einmal erlauben" gilt, bis das Fenster geschlossen wird; "ablehnen" ebenso – keine Kartenflut).
+ * Permissions: persistent per project (GrantStore) and temporary per browser window
+ * ("allow once" applies until the window is closed; "deny" likewise – no flood of cards).
  */
 export class SiteAccess {
   private session = new Map<string, Map<string, 'allow' | 'deny'>>()
@@ -89,7 +89,7 @@ export class SiteAccess {
     this.sessionMap(windowKey).set(site, 'allow')
   }
 
-  /** Fenster zu: vorübergehende Erlaubnisse und Ablehnungen verfallen. */
+  /** Window closed: temporary permissions and denials expire. */
   endSession(windowKey: string): void {
     this.session.delete(windowKey)
   }
@@ -101,7 +101,7 @@ export class SiteAccess {
   }
 }
 
-/** Antwortmöglichkeiten der Website-Karte (englische Quelltexte); Reihenfolge = Options-IDs o1..o3 von openDecision. */
+/** Answer options of the website card (English source texts); order = option IDs o1..o3 of openDecision. */
 export const SITE_OPTIONS = ['Allow once', 'Always allow for this project', 'Deny'] as const
 export type SiteChoice = 'once' | 'always' | 'deny'
 
@@ -110,7 +110,7 @@ export function siteOptions(): string[] {
   return SITE_OPTIONS.map((o) => t(o))
 }
 
-/** Übersetzt die Antwort (Options-ID o1..o3 oder Freitext) in eine Wahl. Freitext gilt als Ablehnung. */
+/** Translates the answer (option ID o1..o3 or free text) into a choice. Free text counts as a denial. */
 export function siteChoiceFromAnswer(answer: string): SiteChoice {
   const a = answer.trim()
   if (a === 'o1' || a === SITE_OPTIONS[0] || a === t(SITE_OPTIONS[0])) return 'once'

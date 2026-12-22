@@ -1,23 +1,23 @@
-// Welche Nutzer-Nachricht hat den laufenden Koordinator-Zug ausgelöst? thread_start und thread_message vermerken an ihr,
-// wohin sie ging (meta.routedThreads), damit der Projekt-Chat darunter „Neuer Thread … gestartet“ bzw. „An Thread …
-// weitergegeben“ zeigt. Ein Zug ohne Nutzer-Nachricht (z. B. automatisch angestoßen) hat keine Herkunft: dann bleibt es
-// bei der Thread-Karte.
+// Which user message triggered the running coordinator turn? thread_start and thread_message record on it
+// where it went (meta.routedThreads), so the project chat shows "Neuer Thread … gestartet" or "An Thread …
+// weitergegeben" below it. A turn without a user message (e.g. started automatically) has no origin: then it stays
+// with the thread card.
 import { addRoutedThread, routedThreadsOf, type RoutedThread } from '@shared/thread-routing'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { markRoutedWorking } from '../messages/reactions'
 
-/** Nutzer-Nachrichten, die auf den nächsten Zug warten (je Projekt) */
+/** User messages waiting for the next turn (per project) */
 const queued = new Map<string, string[]>()
-/** Nutzer-Nachrichten des gerade laufenden Zugs (je Projekt) */
+/** User messages of the currently running turn (per project) */
 const current = new Map<string, string[]>()
 
-/** sendChat: diese Nutzer-Nachricht wartet auf den Koordinator. */
+/** sendChat: this user message waits for the coordinator. */
 export function queueTurnOrigin(projectId: string, messageId: string): void {
   queued.set(projectId, [...(queued.get(projectId) ?? []), messageId])
 }
 
-/** Zug beginnt: alle wartenden Nachrichten gehören zu ihm (der Koordinator bekommt sie zusammen). */
+/** Turn begins: all waiting messages belong to it (the coordinator gets them together). */
 export function beginTurnOrigin(projectId: string): string[] {
   const ids = queued.get(projectId) ?? []
   queued.delete(projectId)
@@ -25,7 +25,7 @@ export function beginTurnOrigin(projectId: string): string[] {
   return ids
 }
 
-/** Läuft gerade ein Zug, den eine Nachricht im Projekt-Chat ausgelöst hat? */
+/** Is a turn running that a message in the project chat triggered? */
 export function hasTurnOrigin(projectId: string): boolean {
   return !!current.get(projectId)?.length
 }
@@ -34,14 +34,14 @@ export function endTurnOrigin(projectId: string): void {
   current.delete(projectId)
 }
 
-/** Stopp verwirft wartende Nachrichten – ihre Herkunft auch. */
+/** Stop discards waiting messages – their origin too. */
 export function clearQueuedOrigins(projectId: string): void {
   queued.delete(projectId)
 }
 
 /**
- * Weitergabe vermerken – an der jüngsten Nutzer-Nachricht des laufenden Zugs (bei mehreren eingereihten Nachrichten
- * steht die Zeile unter der letzten, wie die Antwort des Koordinators auch). false, wenn der Zug keine Herkunft hat.
+ * Record forwarding – on the most recent user message of the running turn (with several queued messages
+ * the line is under the last one, like the coordinator's answer). false if the turn has no origin.
  */
 export function noteRoutedThread(projectId: string, entry: RoutedThread): boolean {
   const ids = current.get(projectId)
@@ -52,9 +52,9 @@ export function noteRoutedThread(projectId: string, entry: RoutedThread): boolea
   if (!m || m.projectId !== projectId || m.threadId !== null || m.role !== 'user') return false
   const meta = { ...m.meta, routedThreads: addRoutedThread(routedThreadsOf(m.meta), entry) }
   repo.updateMessage(m.id, { meta })
-  // Wie bei Reaktionen: dieselbe Nachricht noch einmal melden, die Oberfläche ersetzt sie
+  // As with reactions: report the same message again, the UI replaces it
   emitUi({ type: 'message.created', projectId, threadId: null, message: { ...m, meta } })
-  // Wie bei Claude: 👀 an der Nachricht, solange ihre Threads arbeiten (wird zu ✅, siehe messages/reactions)
+  // As with Claude: 👀 on the message while its threads are working (becomes ✅, see messages/reactions)
   try {
     markRoutedWorking(projectId, m.id)
   } catch (err) {

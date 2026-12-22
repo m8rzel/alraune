@@ -1,18 +1,18 @@
-// Grenzen der Stufen durchsetzen – NUR beim gehosteten Dienst (HOSTED=true). Selbst gehostet gibt es keine Prüfung:
-// die Stufe ist dort immer 'enterprise' ohne Grenzen (Speicher regelt weiter QUOTA_BYTES).
-// Grundsatz bei Herabstufung: Vorhandenes bleibt, begrenzt wird nur Neues.
+// Enforce tier limits – ONLY for the hosted service (HOSTED=true). Self-hosted there is no check:
+// the tier there is always 'enterprise' without limits (storage is still governed by QUOTA_BYTES).
+// Principle on downgrade: existing things stay, only new things are limited.
 import type { BillingWire, Tier, TierLimits } from '@alraune/protocol'
 import type { Store } from '../store/types'
 import { LimitError } from './errors'
 import { planFor, UNLIMITED, type BillingInterval, type Plan } from './plans'
 
 export type LimitKind = 'devices' | 'storage' | 'shareMembers' | 'links' | 'orgs' | 'seats'
-/** zählt den aktuellen Stand; scopeId je nach Art: Bereich (shareMembers), Organisation (seats) */
+/** counts the current state; scopeId depending on kind: space (shareMembers), organization (seats) */
 export type LimitCounter = (accountId: string, scopeId?: string) => Promise<number>
 
-/** Vertrag für Routen: wirft LimitError (402), wenn das Konto mit einem weiteren Element über der Grenze läge.
- *  accountId = das zahlende Konto: bei shareMembers der Besitzer des Bereichs (scopeId = Bereich),
- *  bei seats der Besitzer der Organisation (scopeId = Organisation). */
+/** Contract for routes: throws LimitError (402) if the account would be over the limit with one more element.
+ *  accountId = the paying account: for shareMembers the owner of the space (scopeId = space),
+ *  for seats the owner of the organization (scopeId = organization). */
 export interface Limits {
   check(accountId: string, kind: LimitKind, scopeId?: string): Promise<void>
 }
@@ -23,15 +23,15 @@ export interface EffectiveTier {
   renewsAt: number | null
   providerRef: string | null
   plan: Plan
-  /** Abo-Einzelheiten; bei Konten ohne Abo leer bzw. null */
+  /** Subscription details; empty or null for accounts without subscription */
   customerRef: string | null
   interval: BillingInterval | null
   seats: number | null
   cancelAtPeriodEnd: boolean
   graceUntil: number | null
-  /** gebuchte Stufe gilt nicht mehr, obwohl das Abo beim Anbieter noch steht */
+  /** booked tier no longer applies although the subscription still exists at the provider */
   downgraded: { from: Tier; reason: 'grace_expired' | 'period_ended' } | null
-  /** gebuchte Stufe (auch wenn sie gerade nicht gilt); null = kein Abo */
+  /** booked tier (even if it does not apply right now); null = no subscription */
   subscribedTier: Tier | null
 }
 
@@ -64,12 +64,12 @@ export function limitMessage(planName: string, kind: LimitKind, limit: number | 
   }
 }
 
-/** Stufe je Platz, Grenze kommt von den gebuchten Plätzen (nicht von der Stufe): mehr Plätze statt Upgrade */
+/** Per-seat tier, the limit comes from the booked seats (not from the tier): more seats instead of upgrade */
 export function bookedSeatsMessage(booked: number): string {
   return `Your plan includes ${booked === 1 ? '1 seat' : `${booked} seats`} and all are taken – add more seats under Billing`
 }
 
-/** Konto liegt über der Speichergrenze: Lesen und Export gehen, Neues wird abgelehnt */
+/** Account is over the storage limit: reading and export work, new things are rejected */
 export function readOnlyMessage(planName: string, used: number, limit: number): string {
   return `Read-only: ${formatBytes(used)} used, ${planName} allows ${formatBytes(limit)} – reading and export still work. Free up space or upgrade under Billing`
 }
@@ -103,7 +103,7 @@ export class LimitChecker implements Limits {
     return this.opts.hosted
   }
 
-  /** Zähler für Arten, deren Tabellen andere Phasen anlegen (links, seats) – oder zum Ersetzen in Tests */
+  /** Counters for kinds whose tables other phases create (links, seats) – or for replacing in tests */
   setCounter(kind: LimitKind, fn: LimitCounter): void {
     this.counters.set(kind, fn)
   }
@@ -124,16 +124,16 @@ export class LimitChecker implements Limits {
       graceUntil: sub.grace_until,
       subscribedTier: sub.tier,
     }
-    // gekündigt (oder Stufe nicht mehr angeboten): zurück auf free
+    // canceled (or tier no longer offered): back to free
     if (sub.status === 'canceled' || !plan)
       return { tier: 'free', status: sub.status, renewsAt: null, providerRef: sub.provider_ref, plan: free, ...details, cancelAtPeriodEnd: false, downgraded: null }
-    // Kündigung zum Periodenende: ab dem Ende gilt free, auch wenn die Abschluss-Meldung des Anbieters (noch) fehlt
+    // cancellation at period end: from the end free applies, even if the provider's completion notice is (still) missing
     if (details.cancelAtPeriodEnd && sub.renews_at !== null && sub.renews_at <= now)
       return { tier: 'free', status: 'canceled', renewsAt: null, providerRef: sub.provider_ref, plan: free, ...details, downgraded: { from: sub.tier, reason: 'period_ended' } }
-    // fehlgeschlagene Zahlung: Stufe gilt bis zum Ende der Schonfrist, danach free (nur lesend über den Grenzen)
+    // failed payment: tier applies until the end of the grace period, then free (read-only above the limits)
     if (sub.status === 'past_due' && sub.grace_until !== null && sub.grace_until <= now)
       return { tier: 'free', status: 'past_due', renewsAt: null, providerRef: sub.provider_ref, plan: free, ...details, downgraded: { from: sub.tier, reason: 'grace_expired' } }
-    // Stufen je Person: Plätze = gebuchte Anzahl (höchstens die Grenze der Stufe, falls gesetzt)
+    // per-person tiers: seats = booked count (at most the tier's limit, if set)
     const seatLimit = plan.perSeat && sub.seats !== null ? (plan.limits.seats === null ? sub.seats : Math.min(sub.seats, plan.limits.seats)) : plan.limits.seats
     return {
       tier: sub.tier,
@@ -162,7 +162,7 @@ export class LimitChecker implements Limits {
     const count = this.counters.get(kind)
     if (!count) throw new Error(`No counter registered for the limit "${kind}" (LimitChecker.setCounter)`)
     if ((await count(accountId, scopeId)) < limit) return
-    // Plätze je Person: liegt die Grenze unter der der Stufe, fehlen gebuchte Plätze – kein Upgrade nötig
+    // per-person seats: if the limit is below the tier's, booked seats are missing – no upgrade needed
     if (kind === 'seats' && plan.perSeat) {
       const tierCap = planFor(this.opts.plans, plan.tier)?.limits.seats ?? null
       if (tierCap === null || limit < tierCap) throw new LimitError(bookedSeatsMessage(limit))
@@ -170,8 +170,8 @@ export class LimitChecker implements Limits {
     throw new LimitError(limitMessage(plan.name, kind, limit))
   }
 
-  /** Speichergrenze für Anhänge in einen Bereich (für store.appendLog): kleinste Grenze unter den Besitzern.
-   *  Selbst gehostet: QUOTA_BYTES (selfHostedQuota). bytes = 0 heißt unbegrenzt. */
+  /** Storage limit for appends to a space (for store.appendLog): smallest limit among the owners.
+   *  Self-hosted: QUOTA_BYTES (selfHostedQuota). bytes = 0 means unlimited. */
   async storageQuota(spaceId: string, selfHostedQuota: number): Promise<{ bytes: number; error: LimitError | null }> {
     if (!this.opts.hosted) return { bytes: selfHostedQuota, error: null }
     let best: { bytes: number; name: string; owner: string } | null = null
@@ -181,15 +181,15 @@ export class LimitChecker implements Limits {
       if (b !== null && (!best || b < best.bytes)) best = { bytes: b, name: plan.name, owner }
     }
     if (!best) return { bytes: 0, error: null }
-    // schon über der Grenze (z. B. nach Herabstufung): nur lesend – eigene, klare Meldung
+    // already over the limit (e.g. after a downgrade): read-only – own, clear message
     const owner = best.owner
     const used = await this.opts.store.usageBytes(owner)
     const error = used > best.bytes ? new LimitError(readOnlyMessage(best.name, used, best.bytes)) : new LimitError(limitMessage(best.name, 'storage', best.bytes))
-    // 0 hieße für appendLog „unbegrenzt“ – eine Grenze von 0 Byte als 1 Byte durchsetzen
+    // 0 would mean "unlimited" for appendLog – enforce a limit of 0 bytes as 1 byte
     return { bytes: Math.max(1, best.bytes), error }
   }
 
-  /** Größte Datei für Anhänge in einem Bereich: kleinste Grenze unter den Besitzern (nur gehostet; sonst null) */
+  /** Largest file for attachments in a space: smallest limit among the owners (hosted only; otherwise null) */
   async fileMax(spaceId: string): Promise<{ bytes: number | null; error: LimitError | null }> {
     if (!this.opts.hosted) return { bytes: null, error: null }
     let best: { bytes: number; name: string } | null = null
@@ -202,7 +202,7 @@ export class LimitChecker implements Limits {
     return { bytes: best.bytes, error: new LimitError(`${best.name} allows files up to ${formatBytes(best.bytes)}${UPGRADE}`) }
   }
 
-  /** Belegter Speicher des Kontos (nur eigene Bereiche), gesamt und aufgeteilt */
+  /** Storage used by the account (own spaces only), total and broken down */
   private async storage(accountId: string): Promise<Pick<BillingWire['usage'], 'storageBytes' | 'storageLogBytes' | 'storageFileBytes'>> {
     const d = await this.opts.store.usageDetail(accountId)
     return { storageBytes: d.logBytes + d.fileBytes, storageLogBytes: d.logBytes, storageFileBytes: d.fileBytes }

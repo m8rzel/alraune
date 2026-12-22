@@ -1,5 +1,5 @@
-// Ruhiger Hinweis oben im Projekt: Dieses Konto wurde aus dem geteilten Projekt (oder der Organisation) entfernt.
-// Die lokale Kopie bleibt, wird aber nicht mehr abgeglichen. „Als eigenes Projekt behalten“ blendet den Hinweis aus.
+// Calm notice at the top of the project: this account was removed from the shared project (or the organization).
+// The local copy stays but is no longer synced. "Keep as your own project" hides the notice.
 import { useState } from 'react'
 import { Unlink } from 'lucide-react'
 import { useApi } from '../../lib/api'

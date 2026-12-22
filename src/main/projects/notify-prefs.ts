@@ -1,4 +1,4 @@
-// Mitteilungen je Projekt: welche System-Mitteilungen ein Projekt auslöst. Ohne Eintrag gilt alles an.
+// Notifications per project: which system notifications a project triggers. Without an entry, everything is on.
 import type { ProjectNotifyPrefs } from '@shared/api/project-tools'
 import { getRepo } from '../context'
 import { t } from '@shared/i18n'
@@ -27,7 +27,7 @@ export function setNotifyPrefs(projectId: string, patch: Partial<ProjectNotifyPr
   const next = { ...getNotifyPrefs(projectId) }
   for (const k of Object.keys(NOTIFY_DEFAULTS) as (keyof ProjectNotifyPrefs)[]) if (typeof patch?.[k] === 'boolean') next[k] = patch[k] as boolean
   const map = all()
-  // Nur Abweichungen speichern; ganz an = kein Eintrag
+  // Only store deviations; all on = no entry
   if (Object.values(next).every(Boolean)) delete map[projectId]
   else map[projectId] = next
   getRepo().setSetting(KEY, map)

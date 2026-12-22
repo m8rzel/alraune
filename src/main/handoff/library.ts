@@ -1,9 +1,9 @@
-// Gerätewechsel: Bibliothek des Geräts (Skills, Plugins, Connectors), soweit das Projekt sie nutzt, und die
-// Connector-Auswahl je Projekt/Thread. Trennung (Spec-Prüfung Block A):
-//  - Gerätesache, wird am Ziel nie überschrieben: Definition, enabled, Bereich all/only, Geheimnisse, OAuth-Daten.
-//  - Projektsache, das Paket gewinnt: an/aus für dieses Projekt, Off-Listen der Threads, Auswahl des Koordinators.
-// Fehlt am Ziel ein Eintrag (per Name), wird er angelegt: Skills an, Plugins mit Befehlen aus, Connectors aus und
-// mit Hinweis „übernommen von …“ – Werte von Kopfzeilen/Umgebung und OAuth-Token wandern nie.
+// Device handoff: the device's library (skills, plugins, connectors) as far as the project uses it, and the
+// connector selection per project/thread. Separation (spec review block A):
+//  - Device matter, never overwritten at the target: definition, enabled, scope all/only, secrets, OAuth data.
+//  - Project matter, the package wins: on/off for this project, off lists of the threads, the coordinator's selection.
+// If an entry (by name) is missing at the target, it is created: skills on, plugins with commands off, connectors off and
+// with the note "taken over from …" – header/environment values and OAuth tokens never move.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { connectorHandoffNoteKey, pluginRunsCommands, SKILL_NAME_RE, type ConnectorHandoffNote } from '@shared/api/hub'
@@ -15,7 +15,7 @@ import { t } from '@shared/i18n'
 export interface LibrarySkill {
   name: string
   description: string
-  /** Wurzel-Schlüssel der Dateien im Paket. */
+  /** Root key of the files in the package. */
   rootKey: string
 }
 
@@ -35,17 +35,17 @@ export interface LibraryConnector {
   command: string | null
   args: string[]
   auth: string
-  /** Öffentliche Client-ID (OAuth), kein Geheimnis. */
+  /** Public client ID (OAuth), not a secret. */
   clientId: string | null
-  /** Zur Client-ID gab es ein Client-Secret (der Wert wandert nie; am Ziel neu eintragen). Fehlt bei älteren Quellen. */
+  /** There was a client secret for the client ID (the value never moves; re-enter it at the target). Missing for older sources. */
   clientSecret?: boolean
   scope: 'all' | 'only'
   disabledTools: string[]
   offHarnesses: string[]
-  /** Nur die Namen, nie die Werte. */
+  /** Only the names, never the values. */
   headerKeys: string[]
   envKeys: string[]
-  /** Im Projekt eingeschaltet (wirksam, unabhängig vom globalen Schalter). */
+  /** Enabled in the project (effective, independent of the global switch). */
   activeInProject: boolean
   /** In Adresse/Argumenten geleerte Werte (Namen), am Ziel neu einzutragen. */
   masked?: string[]
@@ -55,7 +55,7 @@ export interface BundleLibrary {
   skills: LibrarySkill[]
   plugins: LibraryPlugin[]
   connectors: LibraryConnector[]
-  /** Connector-Auswahl als Namen: Einstellungs-Schlüssel → Namen (siehe PICK_KEYS). */
+  /** Connector selection as names: settings key → names (see PICK_KEYS). */
   connectorPicks: Record<string, string[]>
 }
 
@@ -70,7 +70,7 @@ const list = (v: unknown): string[] => {
 }
 const pluginNameOk = (n: string) => PLUGIN_NAME_RE.test(n) && !n.includes('..')
 
-/** Namen aus dem Paket werden zu Ordnernamen: dieselben Regeln wie beim Anlegen (hub/skills.ts, hub/plugins.ts). */
+/** Names from the package become folder names: the same rules as when creating (hub/skills.ts, hub/plugins.ts). */
 export function validateLibrary(lib: BundleLibrary | undefined): void {
   if (!lib) return
   const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string')
@@ -99,7 +99,7 @@ export function validateLibrary(lib: BundleLibrary | undefined): void {
       throw new Error(t('Invalid plugin: {id}', { id: p.id }))
 }
 
-// Werte, die wie Zugangsdaten aussehen, in Adresse und Argumenten leeren (Pfad-Geheimnisse wie /s/<token>/ erkennt das nicht)
+// Clear values that look like credentials in the address and arguments (path secrets like /s/<token>/ aren't detected)
 const SECRET_NAME_RE = /(token|secret|password|passwd|api[-_]?key|access[-_]?key|auth|bearer|sig(nature)?|credential|^key$)/i
 
 function maskUrl(url: string | null, masked: string[]): string | null {
@@ -114,7 +114,7 @@ function maskUrl(url: string | null, masked: string[]): string | null {
         hit = true
       }
     if (u.password || u.username) {
-      // https://<token>@host trägt das Geheimnis oft im Benutzernamen
+      // https://<token>@host often carries the secret in the user name
       u.password = ''
       u.username = ''
       masked.push('credentials in the URL')
@@ -126,10 +126,10 @@ function maskUrl(url: string | null, masked: string[]): string | null {
   }
 }
 
-/** Kopfzeile „Name: Wert“ (mcp-remote --header, curl -H): Wert leeren, wenn Name oder Wert nach Zugangsdaten aussieht. */
+/** Header "Name: Value" (mcp-remote --header, curl -H): clear the value if the name or value looks like credentials. */
 function maskHeader(v: string, masked: string[]): string {
   const m = /^([^:]+):\s*(.*)$/.exec(v)
-  // ${VAR} ist ein Verweis auf eine Umgebungsvariable, kein Geheimnis
+  // ${VAR} is a reference to an environment variable, not a secret
   if (!m || !m[2] || /^\$\{\w+\}$/.test(m[2].trim())) return v
   if (!SECRET_NAME_RE.test(m[1]) && !/^(bearer|basic|token)\s/i.test(m[2])) return v
   masked.push(m[1].trim())
@@ -148,11 +148,11 @@ function maskArgs(args: string[], masked: string[]): string[] {
     if (/^https?:\/\//i.test(a)) out.push(maskUrl(a, masked) ?? a)
     else if (flagEq && /^(--header|-H)$/i.test(flagEq[1])) out.push(`${flagEq[1]}=${maskHeader(flagEq[2], masked)}`)
     else if (kv && SECRET_NAME_RE.test(kv[1])) {
-      // --token=… und Docker-Muster -e GITHUB_TOKEN=…: ganzer Wert weg, auch wenn er eine Adresse ist
+      // --token=… and Docker pattern -e GITHUB_TOKEN=…: whole value gone, even if it is an address
       out.push(`${kv[1]}=`)
       masked.push(kv[1])
     } else if (kv && /^https?:\/\//i.test(kv[2])) {
-      // Adresse als Wert eines harmlosen Namens (--url=…): Query-Werte und Zugang leeren
+      // Address as the value of a harmless name (--url=…): clear query values and credentials
       out.push(`${kv[1]}=${maskUrl(kv[2], masked)}`)
     } else if (isFlag && /^(--header|-H)$/i.test(a) && next !== undefined) {
       out.push(a, maskHeader(next, masked))
@@ -168,14 +168,14 @@ function maskArgs(args: string[], masked: string[]): string[] {
 
 const hasTable = (repo: Repo, t: string) => !!repo.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)
 
-/** Schlüssel der Connector-Auswahl dieses Projekts (Werte sind Connector-IDs); gleich wie threadKey/draftKey/coordinatorKey in hub/connectors.ts (Test: handoff-library). */
-// scoped: nur einzelne Chats wandern (Chats ohne Projekt) – Projekt-Schlüssel bleiben Sache des jeweiligen Geräts
+/** Keys of this project's connector selection (values are connector IDs); same as threadKey/draftKey/coordinatorKey in hub/connectors.ts (test: handoff-library). */
+// scoped: only individual chats move (chats without a project) – project keys stay the respective device's matter
 function pickKeys(projectId: string, threadIds: string[], scoped = false): string[] {
   const own = threadIds.map((t) => `threads.connectorsOff.${t}`)
   return scoped ? own : [`drafts.connectorsOff.${projectId}`, `projects.coordinatorConnectors.${projectId}`, ...own]
 }
 
-/** Wirksam im Projekt? (wie activeIn in hub/connectors.ts, ohne den globalen Schalter) */
+/** Effective in the project? (like activeIn in hub/connectors.ts, without the global switch) */
 function activeInProject(repo: Repo, r: Row, projectId: string): boolean {
   const m = repo.db.prepare('SELECT mode FROM hub_connector_scopes WHERE connector_id = ? AND project_id = ?').get(r.id, projectId) as
     { mode: string } | undefined
@@ -184,11 +184,11 @@ function activeInProject(repo: Repo, r: Row, projectId: string): boolean {
 
 export interface ExportedLibrary {
   library: BundleLibrary
-  /** Ordner, die als eigene Wurzeln (partial) mitgehen: Schlüssel → Quellpfad. */
+  /** Folders that go along as their own roots (partial): key → source path. */
   roots: { key: string; kind: 'skill' | 'plugin'; sourcePath: string }[]
 }
 
-/** Liest die vom Projekt genutzte Bibliothek. Fehlen die Tabellen (ältere Datenbank), bleibt alles leer. */
+/** Reads the library used by the project. If the tables are missing (older database), everything stays empty. */
 export function exportLibrary(repo: Repo, projectId: string, threadIds: string[], dataDir: string, scoped = false): ExportedLibrary {
   const lib: BundleLibrary = { skills: [], plugins: [], connectors: [], connectorPicks: {} }
   const roots: ExportedLibrary['roots'] = []
@@ -197,7 +197,7 @@ export function exportLibrary(repo: Repo, projectId: string, threadIds: string[]
     for (const s of db.prepare('SELECT * FROM hub_skills WHERE enabled = 1 ORDER BY name').all() as Row[]) {
       const dir = join(dataDir, 'skills', String(s.name))
       if (!existsSync(join(dir, 'SKILL.md'))) continue
-      // Laufende Nummer statt Name: eindeutig, auch wenn Namen sich nur in Sonderzeichen unterscheiden
+      // Sequence number instead of name: unique even if names differ only in special characters
       const rootKey = `skill-${lib.skills.length + 1}`
       lib.skills.push({ name: String(s.name), description: String(s.description ?? ''), rootKey })
       roots.push({ key: rootKey, kind: 'skill', sourcePath: dir })
@@ -235,15 +235,15 @@ export function exportLibrary(repo: Repo, projectId: string, threadIds: string[]
     const hasScopeRow = db.prepare('SELECT 1 FROM hub_connector_scopes WHERE connector_id = ? AND project_id = ?')
     for (const r of rows) {
       const active = activeInProject(repo, r, projectId)
-      // Auch ausdrücklich im Projekt abgeschaltete: die Abschaltung ist Projektsache und soll am Ziel gelten
+      // Also those explicitly turned off in the project: turning off is a project matter and should apply at the target
       if (!active && !named.has(String(r.name)) && !hasScopeRow.get(r.id, projectId)) continue
-      // Einzelne Chats: nur Connectors, die ein Chat ausdrücklich nennt (an/aus im Projekt bleibt beim Gerät)
+      // Individual chats: only connectors a chat names explicitly (on/off in the project stays with the device)
       if (scoped && !named.has(String(r.name))) continue
       let clientId: string | null = null
       try {
         clientId = (JSON.parse(String(r.auth_meta ?? '{}')) as { clientId?: string }).clientId ?? null
       } catch {
-        /* leer */
+        /* empty */
       }
       const masked: string[] = []
       lib.connectors.push({
@@ -268,11 +268,11 @@ export function exportLibrary(repo: Repo, projectId: string, threadIds: string[]
   return { library: lib, roots }
 }
 
-/** Welche Bibliotheks-Wurzeln braucht das Ziel nicht (Eintrag mit gleichem Namen vorhanden → Ziel gewinnt)? */
+/** Which library roots does the target not need (entry with the same name exists → target wins)? */
 export function libraryRootsToSkip(repo: Repo, lib: BundleLibrary | undefined, dataDir: string): Set<string> {
   const skip = new Set<string>()
   if (!lib) return skip
-  // Eintrag vorhanden oder ein (verwaister) Ordner gleichen Namens: das Ziel gewinnt, nichts wird überschrieben
+  // Entry exists or an (orphaned) folder of the same name: the target wins, nothing is overwritten
   for (const s of lib.skills)
     if (!hasTable(repo, 'hub_skills') || repo.db.prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(s.name) || existsSync(join(dataDir, 'skills', s.name)))
       skip.add(s.rootKey)
@@ -294,8 +294,8 @@ export interface LibraryImportResult {
 }
 
 /**
- * Am Ziel einspielen (nach den Tabellen, Dateien liegen schon). rewrite: Pfade der Quelle auf das Ziel (Befehle, Args).
- * threadIds: Threads des Projekts laut Paket (ihre Auswahl-Schlüssel werden gespiegelt).
+ * Apply at the target (after the tables, files are already in place). rewrite: source paths to the target (commands, args).
+ * threadIds: the project's threads according to the package (their selection keys are mirrored).
  */
 export function importLibrary(
   repo: Repo,
@@ -305,13 +305,13 @@ export function importLibrary(
   const res: LibraryImportResult = { addedSkills: [], addedPlugins: [], addedConnectors: [], warnings: [] }
   const db = repo.db
   const now = nowIso()
-  // Herkunft wie bei übernommenen CLI-Skills: Oberfläche zeigt „aus <Gerät>“
+  // Origin as with taken-over CLI skills: the UI shows "from <device>"
   const origin = o.sourceDevice
   db.transaction(() => {
     if (hasTable(repo, 'hub_skills'))
       for (const s of lib.skills) {
         if (db.prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(s.name)) continue
-        // Ordner lag schon da (verwaist oder aus einem abgebrochenen Versuch): dessen Inhalt gilt, Eintrag wird angelegt
+        // Folder was already there (orphaned or from an aborted attempt): its content applies, the entry is created
         if (o.skipRoots?.includes(s.rootKey)) res.warnings.push(t('Skill “{name}”: the folder already existed here. Its content applies', { name: s.name }))
         if (!existsSync(join(o.dataDir, 'skills', s.name, 'SKILL.md'))) {
           res.warnings.push(t('Skill “{name}”: files missing on the target', { name: s.name }))
@@ -336,7 +336,7 @@ export function importLibrary(
           res.warnings.push(t('Plugin “{name}”: files missing on the target', { name: p.id }))
           continue
         }
-        // Hooks, MCP- und LSP-Server starten Befehle: am Ziel erst nach ausdrücklichem Einschalten (wie beim Übernehmen)
+        // Hooks, MCP and LSP servers start commands: at the target only after being explicitly turned on (as when taking over)
         const runs = pluginRunsCommands(componentsOf(dir))
         db.prepare(
           'INSERT INTO hub_plugins (id, name, marketplace, version, description, source, enabled, off_harnesses, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -349,7 +349,7 @@ export function importLibrary(
     const named = new Set(Object.values(lib.connectorPicks).flat())
     for (const c of lib.connectors) {
       let id = idByName.get(c.name)
-      // Nur abgeschaltet und nirgends gewählt: am Ziel nichts anlegen, nur eine vorhandene Freischaltung anpassen
+      // Only turned off and selected nowhere: create nothing at the target, only adjust an existing enablement
       if (!id && (o.scoped || !c.activeInProject) && !named.has(c.name)) continue
       if (!id) {
         id = newId('con')
@@ -379,9 +379,9 @@ export function importLibrary(
         idByName.set(c.name, id)
         res.addedConnectors.push(c.name)
       }
-      // Einzelne Chats: die Freischaltung im (Inbox-)Projekt des Ziels bleibt, wie sie ist
+      // Individual chats: the enablement in the target's (inbox) project stays as it is
       if (o.scoped) continue
-      // Projektsache: an/aus in diesem Projekt in der Bedeutung des Ziels (Bereich all/only bleibt dessen Sache)
+      // Project matter: on/off in this project in the target's meaning (scope all/only stays its matter)
       const scope = (db.prepare('SELECT scope FROM hub_connectors WHERE id = ?').get(id) as { scope: string }).scope
       db.prepare('DELETE FROM hub_connector_scopes WHERE connector_id = ? AND project_id = ?').run(id, o.projectId)
       if (scope === 'only' && c.activeInProject)
@@ -389,7 +389,7 @@ export function importLibrary(
       if (scope !== 'only' && !c.activeInProject)
         db.prepare("INSERT INTO hub_connector_scopes (connector_id, project_id, mode) VALUES (?, ?, 'off')").run(id, o.projectId)
     }
-    // Auswahl-Schlüssel: Paket gewinnt; Namen, die das Ziel nicht kennt, fallen weg
+    // Selection keys: the package wins; names the target doesn't know are dropped
     for (const key of pickKeys(o.projectId, o.threadIds, o.scoped)) {
       const names = lib.connectorPicks[key]
       if (!names) {

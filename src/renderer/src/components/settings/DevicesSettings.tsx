@@ -1,4 +1,4 @@
-// Einstellungen → Geräte: Geräte im Tailnet, auf denen die App laufen kann (früher eigener Dialog und Teil der Harness-Seite).
+// Settings → Devices: devices in the tailnet the app can run on (formerly a separate dialog and part of the harness page).
 import { useState } from 'react'
 import { Monitor, RefreshCw } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'

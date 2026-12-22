@@ -1,4 +1,4 @@
-// Hintergrunddienst der geplanten Aufgaben: Takt alle 30 s, verpasste Läufe einmal nachholen.
+// Background service for scheduled tasks: tick every 30 s, catch up missed runs once.
 import { registerStarter } from '../services/startup'
 import { refreshExpiringTokens } from './connector-oauth'
 import { checkMarketplacesInBackground } from './plugins'
@@ -6,14 +6,14 @@ import { startScheduler } from './scheduler'
 
 registerStarter('hub-scheduler', () => startScheduler())
 
-// OAuth-Connectors: Zugriffstoken vor Ablauf auffrischen (Takt 60 s, Puffer 5 min)
+// OAuth connectors: refresh access tokens before expiry (tick 60 s, buffer 5 min)
 registerStarter('hub-connector-oauth', () => {
   const tick = () => void refreshExpiringTokens().catch(() => undefined)
   tick()
   setInterval(tick, 60_000).unref?.()
 })
 
-// Marktplätze mit https-Quelle: still auf Änderungen prüfen (1 min nach Start, dann alle 6 h). Übernommen wird nur auf Klick.
+// Marketplaces with an https source: silently check for changes (1 min after start, then every 6 h). Taking over only happens on click.
 registerStarter('hub-marketplace-check', () => {
   if (process.env.LEITSTAND_TEST === '1' && process.env.LEITSTAND_MARKET_CHECK !== '1') return
   const tick = () => void checkMarketplacesInBackground().catch(() => undefined)

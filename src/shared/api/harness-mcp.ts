@@ -1,25 +1,25 @@
-// IPC-Kanäle und Typen: eigene MCP-Server, die eine Harness aus der Konfiguration des Nutzers mitbringt.
-// Nur Name, Art und Fundort – keine Befehle, URLs, Kopfzeilen, Umgebungsvariablen oder Tokens.
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+// IPC channels and types: own MCP servers that a harness brings along from the user's configuration.
+// Only name, kind and location – no commands, URLs, headers, environment variables or tokens.
+// Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { HarnessId } from '../types'
 
 export interface HarnessUserMcpServer {
   name: string
   transport: 'http' | 'stdio' | 'sse' | 'unknown'
-  /** Fundort, z. B. „~/.gemini/settings.json“ (Home als ~). */
+  /** Location, e.g. "~/.gemini/settings.json" (home as ~). */
   origin: string
-  /** In der Quelle abgeschaltet (enabled = false / disabled = true). */
+  /** Turned off in the source (enabled = false / disabled = true). */
   disabled: boolean
 }
 
 export interface HarnessUserMcp {
   harness: HarnessId
   servers: HarnessUserMcpServer[]
-  /** Nicht lesbare/kaputte Dateien: nur Pfad, Zeile, Spalte – nie Inhalt. */
+  /** Unreadable/broken files: only path, line, column – never content. */
   errors: string[]
 }
 
 export interface HarnessMcpApi {
-  /** Eigene MCP-Server je Harness (nur lesend, aus den Konfigurationsdateien der CLIs). */
+  /** Own MCP servers per harness (read-only, from the CLIs' configuration files). */
   'harness.userMcp': () => HarnessUserMcp[]
 }

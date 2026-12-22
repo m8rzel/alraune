@@ -1,4 +1,4 @@
-// Typen für board-frame.js (Web-Ansicht bleibt reines JavaScript; Tests und tsc brauchen die Signaturen)
+// Types for board-frame.js (the web view stays plain JavaScript; tests and tsc need the signatures)
 export const BOARD_SANDBOX: string
 export function boardFrame(doc: Document, html: string, title: string): HTMLIFrameElement
 export const SCRIPT_SANDBOX: string

@@ -1,6 +1,6 @@
-// „Gerade auch bearbeitet von …“: wer in den letzten Minuten anderswo an diesem Doc/Design geändert hat (Quelle:
-// sync.collabActivity, dieselbe wie im Doc-Editor). Neu gelesen bei jedem eingetroffenen Abgleich und alle 30 s,
-// damit der Hinweis nach Ablauf (2 Minuten ohne Änderung) auch ohne neues Ereignis verschwindet.
+// "Also being edited by …": who has changed this doc/design elsewhere in the last few minutes (source:
+// sync.collabActivity, the same as in the doc editor). Re-read on every incoming sync and every 30 s,
+// so the notice disappears after expiry (2 minutes without a change) even without a new event.
 import { useEffect } from 'react'
 import { Users } from 'lucide-react'
 import { useApi } from '../../lib/api'

@@ -1,6 +1,6 @@
-// Gerüst für die Robustheits-Tests des Abgleichs: echter Sync-Server als eigener Prozess (SQLite oder – mit
-// ALRAUNE_TEST_PG – Postgres in eigenem Schema), der sich hart beenden und auf denselben Daten neu starten lässt, dazu
-// Geräte, Kopplung und ein Abgleich-Prozess (tests/fixtures/sync-worker.ts), den die Tests mit SIGKILL abbrechen.
+// Scaffold for the sync robustness tests: real sync server as its own process (SQLite or – with
+// ALRAUNE_TEST_PG – Postgres in its own schema) that can be killed hard and restarted on the same data, plus
+// devices, pairing and a sync process (tests/fixtures/sync-worker.ts) that the tests abort with SIGKILL.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -14,7 +14,7 @@ export const SERVER = join(__dirname, '..', 'server', 'dist', 'server.js')
 export const PG_URL = process.env.ALRAUNE_TEST_PG || ''
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-/** Sync-Server-Prozess auf festem Port und festen Daten: kill() + start() = Neustart mit allem, was er schon hatte */
+/** Sync server process on a fixed port and fixed data: kill() + start() = restart with everything it already had */
 export class TestServer {
   readonly port = 46000 + Math.floor(Math.random() * 1500)
   readonly url = `http://127.0.0.1:${this.port}`
@@ -59,7 +59,7 @@ export class TestServer {
     throw new Error('Server startet nicht:\n' + this.log)
   }
 
-  /** Hart beenden (SIGKILL, kein sauberes Herunterfahren) und warten, bis der Port frei ist */
+  /** Kill hard (SIGKILL, no clean shutdown) and wait until the port is free */
   async kill(signal: NodeJS.Signals = 'SIGKILL'): Promise<void> {
     const p = this.proc
     if (!p) return
@@ -74,7 +74,7 @@ export class TestServer {
     await this.start()
   }
 
-  /** Anzahl Einträge im Log des Servers (für „mitten im Hochladen“) */
+  /** Number of entries in the server's log (for "in the middle of uploading") */
   async logCount(): Promise<number> {
     if (this.db === 'postgres') {
       const c = new (this.pg().Client)({ connectionString: this.pgUrl! })
@@ -125,7 +125,7 @@ export async function signIn(e: SyncEngine, s: TestServer, email: string): Promi
   await e.verifyCode(await s.codeFor(email, at))
 }
 
-/** Konto mit neuem Schlüssel einrichten */
+/** Set up an account with a new key */
 export async function setupAccount(e: SyncEngine, s: TestServer, email: string): Promise<void> {
   await signIn(e, s, email)
   const { words } = await e.createKey()
@@ -133,7 +133,7 @@ export async function setupAccount(e: SyncEngine, s: TestServer, email: string):
   expect(e.status().phase).toBe('ready')
 }
 
-/** Zweites Gerät desselben Kontos koppeln (Code-Vergleich wie in der App) */
+/** Pair a second device of the same account (code comparison as in the app) */
 export async function pair(oldDev: SyncEngine, newDev: SyncEngine, s: TestServer, email: string): Promise<void> {
   await signIn(newDev, s, email)
   const offer = await newDev.pairStart()
@@ -146,7 +146,7 @@ export async function pair(oldDev: SyncEngine, newDev: SyncEngine, s: TestServer
   expect(newDev.status().phase).toBe('ready')
 }
 
-/** Datei als Kopie im Anhang-Ordner ablegen (wie attachments.import) */
+/** Store a file as a copy in the attachments folder (like attachments.import) */
 export function attach(d: Device, projectId: string, name: string, data: Uint8Array): string {
   const dir = join(d.dataDir, 'attachments', projectId, '2026-12', randomBytes(6).toString('hex'))
   mkdirSync(dir, { recursive: true })
@@ -155,7 +155,7 @@ export function attach(d: Device, projectId: string, name: string, data: Uint8Ar
   return p
 }
 
-/** Abgleich-Prozess bauen (rolldown, Abhängigkeiten aus node_modules bleiben draußen) */
+/** Build the sync process (rolldown, dependencies from node_modules stay outside) */
 export async function bundleWorker(outDir: string): Promise<string> {
   const req = createRequire(__filename)
   const { build } = req('rolldown') as { build(o: unknown): Promise<unknown> }
@@ -176,7 +176,7 @@ export interface WorkerRun {
   proc: ChildProcess
   out: string
   last: { msgs: number; up: number; down: number; pending: number } | null
-  /** wartet, bis die Bedingung auf einer Fortschrittszeile zutrifft (true) oder der Prozess endet (false) */
+  /** waits until the condition holds on a progress line (true) or the process ends (false) */
   until(pred: (p: { msgs: number; up: number; down: number; pending: number }) => boolean, timeoutMs?: number): Promise<boolean>
   done: Promise<number | null>
   kill(): Promise<void>

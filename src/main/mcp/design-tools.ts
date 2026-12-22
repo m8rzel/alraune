@@ -1,4 +1,4 @@
-// Design-Werkzeuge (mehrseitige Artefakte mit Boards) – dieselben für Threads jeder Harness und den Koordinator.
+// Design tools (multi-page artifacts with boards) – the same for threads of every harness and the coordinator.
 import { PRODUCT_NAME } from '@shared/brand'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
@@ -25,7 +25,7 @@ function def<S extends z.ZodRawShape>(name: string, description: string, inputSc
   return { name, description, inputSchema, handler: (async (a: z.infer<z.ZodObject<S>>) => run(() => handler(a))) as CoordinatorToolDef['handler'] }
 }
 
-// Whiteboard: Elemente wie die Harness sie angibt (Lage optional, dann automatisch)
+// Whiteboard: elements as the harness specifies them (position optional, otherwise automatic)
 const colorIn = z.enum(NOTE_COLORS as unknown as [string, ...string[]])
 const itemIn = z.object({
   id: z.string().optional().describe('Your own short ID (a-z, 0-9, -), needed when connectors or children point to it; otherwise automatic'),

@@ -1,6 +1,6 @@
-// Ende-zu-Ende für gleichzeitiges Bearbeiten (Yjs): zwei Personen bearbeiten dasselbe Doc und dasselbe Design zwischen
-// zwei Abgleichen, beide sehen danach denselben Stand mit allen Änderungen. Dazu Verdichten (Momentaufnahme) und eine
-// dritte Person, die erst danach dazukommt. Echter Server aus server/dist/server.js (SQLite im Wegwerf-Ordner).
+// End-to-end for simultaneous editing (Yjs): two people edit the same doc and the same design between
+// two syncs, both then see the same state with all changes. Plus compaction (snapshot) and a
+// third person who only joins afterwards. Real server from server/dist/server.js (SQLite in a throwaway folder).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -65,7 +65,7 @@ async function settle(...ps: Person[]): Promise<void> {
 }
 
 const doc = (p: Person, key: DocKey, projectId: string) => readLocal(p.d.repo, p.d.dataDir, key, projectId)
-/** Bearbeiten wie im Editor: neue Version des Docs/Designs */
+/** Editing like in the editor: new version of the doc/design */
 const edit = (p: Person, key: DocKey, projectId: string, c: DocContent | DesignContent) => expect(writeLocal(p.d.repo, p.d.dataDir, key, projectId, c, { author: 'Du' })).toBe(true)
 
 const baseDesign = (): DesignContent => ({
@@ -80,7 +80,7 @@ const baseDesign = (): DesignContent => ({
   html: { start: '<h1>Willkommen</h1>\n<p>Einleitung</p>\n', login: '<form>\n<input name="mail">\n</form>\n' }
 })
 
-describe.skipIf(!existsSync(SERVER))('Gleichzeitiges Bearbeiten (echter Server)', () => {
+describe.skipIf(!existsSync(SERVER))('Simultaneous editing (real server)', () => {
   const people: Person[] = []
   beforeAll(async () => {
     setVaultCipher(testVaultCipher)
@@ -101,7 +101,7 @@ describe.skipIf(!existsSync(SERVER))('Gleichzeitiges Bearbeiten (echter Server)'
     proc?.kill()
   })
 
-  it('zwei Personen bearbeiten Doc und Design gleichzeitig – beide haben danach alle Änderungen; Verdichten; Neuzugang', async () => {
+  it('two people edit doc and design simultaneously – both have all changes afterwards; compaction; newcomer', async () => {
     const a = person(makeDevice(root, 'alice'))
     const b = person(makeDevice(root, 'bob'))
     people.push(a, b)
@@ -120,7 +120,7 @@ describe.skipIf(!existsSync(SERVER))('Gleichzeitiges Bearbeiten (echter Server)'
     expect(doc(b, DES, p.id)).toEqual(baseDesign())
     expect(b.applied).toContain(p.id)
 
-    // Beide ändern, ohne dazwischen abzugleichen
+    // both change without syncing in between
     edit(a, DOC, p.id, { kind: 'doc', title: 'Spec Geheimtitel', text: 'Zeile A von Alice\nZeile B\nZeile C\n' })
     edit(b, DOC, p.id, { kind: 'doc', title: 'Spec Geheimtitel', text: 'Zeile A\nZeile B\nZeile C von Bob\nZeile D von Bob\n' })
     const da = baseDesign()
@@ -144,15 +144,15 @@ describe.skipIf(!existsSync(SERVER))('Gleichzeitiges Bearbeiten (echter Server)'
     expect(ra.boards.map((x) => `${x.id}:${x.name}`)).toEqual(['start:Start', 'login:Anmelden', 'preise:Preise'])
     expect(ra.html.preise).toBe('<h2>Preise</h2>\n')
     expect(ra.notes.map((n) => `${n.id}:${n.x}:${n.text}`)).toEqual(['n1:480:Erste Notiz (verschoben)', 'n2:10:Notiz von Bob'])
-    // Jede eingetroffene Fassung ist eine eigene Version (Verlauf bleibt)
+    // every arrived version is its own version (history stays)
     expect((a.d.repo.db.prepare('SELECT COUNT(*) AS n FROM hub_doc_versions WHERE doc_id = ?').get('doc_spec1') as { n: number }).n).toBeGreaterThanOrEqual(3)
     expect(a.e.collabActivity(p.id).map((x) => x.by)).toContain(BOB)
 
-    // Server sieht keinen Klartext
+    // server sees no plaintext
     const raw = readFileSync(join(root, 'server.db')).toString('latin1')
     for (const secret of ['Geheimtitel', 'Zeile A von Alice', 'Notiz von Bob', 'Willkommen']) expect(raw).not.toContain(secret)
 
-    // Verdichten: viele kleine Änderungen, danach liegt für das Doc eine Momentaufnahme statt vieler Einträge auf dem Server
+    // compaction: many small changes, afterwards the server holds a snapshot for the doc instead of many entries
     const count = () => {
       const s = new Database(join(root, 'server.db'), { readonly: true })
       try {
@@ -178,12 +178,12 @@ describe.skipIf(!existsSync(SERVER))('Gleichzeitiges Bearbeiten (echter Server)'
     await settle(a, b)
     expect(doc(b, DOC, p.id)).toEqual({ ...wantDoc, text: text + 'Schluss\n' })
 
-    // Bob ändert nach dem Verdichten weiter: kommt bei Alice an
+    // Bob keeps changing after compaction: arrives at Alice
     edit(b, DOC, p.id, { ...wantDoc, text: 'Bob vorne\n' + text + 'Schluss\n' })
     await settle(b, a)
     expect((doc(a, DOC, p.id) as DocContent).text).toBe('Bob vorne\n' + text + 'Schluss\n')
 
-    // Neue Person nach dem Verdichten: bekommt den vollständigen Stand (Momentaufnahme + spätere Änderungen)
+    // new person after compaction: gets the complete state (snapshot + later changes)
     const c = person(makeDevice(root, 'carol'))
     people.push(c)
     await setup(c, CAROL)

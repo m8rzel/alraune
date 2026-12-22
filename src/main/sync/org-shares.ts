@@ -1,8 +1,8 @@
-// Notfall-Wörter einer Organisation in 3 Teile aufteilen, 2 genügen zum Wiederherstellen.
-// Gerechnet wird ausschließlich mit der geprüften Bibliothek shamir-secret-sharing (privy-io, Apache 2.0, Audits von
-// Cure53 und Zellic). Hier wird nur kodiert: Ein Teil ist 33 Byte – 32 Byte werden zu 24 Wörtern (mit BIP39-Prüfsumme,
-// damit Tippfehler auffallen), das letzte Byte ist die Kennziffer des Teils (die x-Stelle des Polynoms).
-// Die Bibliothek prüft das Ergebnis nicht: Wer zusammensetzt, vergleicht die abgeleitete Identität mit der hinterlegten.
+// Split an organization's emergency words into 3 parts, 2 suffice to recover.
+// Computation is done exclusively with the audited library shamir-secret-sharing (privy-io, Apache 2.0, audits by
+// Cure53 and Zellic). Only encoding happens here: a part is 33 bytes – 32 bytes become 24 words (with BIP39 checksum,
+// so typos get noticed), the last byte is the part's index number (the x position of the polynomial).
+// The library does not check the result: whoever combines compares the derived identity with the stored one.
 import { combine, split } from 'shamir-secret-sharing'
 import { entropyToWords, recoveryToEntropy, wipe } from '@protocol'
 import { t } from '@shared/i18n'
@@ -11,12 +11,12 @@ export const SHARE_COUNT = 3
 export const SHARE_THRESHOLD = 2
 
 export interface RecoveryPart {
-  /** Kennziffer 1–255; gehört zu den Wörtern dazu */
+  /** Index number 1–255; belongs to the words */
   tag: number
   words: string[]
 }
 
-/** 32 Byte Wiederherstellungs-Schlüssel → 3 Teile */
+/** 32-byte recovery key → 3 parts */
 export async function splitRecovery(entropy: Uint8Array): Promise<RecoveryPart[]> {
   if (entropy.length !== 32) throw new Error(t('Recovery key has the wrong length'))
   const shares = await split(entropy, SHARE_COUNT, SHARE_THRESHOLD)
@@ -30,7 +30,7 @@ export async function splitRecovery(entropy: Uint8Array): Promise<RecoveryPart[]
   }
 }
 
-/** Mindestens 2 Teile → 32 Byte. Wirft bei Tippfehlern; ein falscher Teil liefert unbemerkt einen anderen Schlüssel. */
+/** At least 2 parts → 32 bytes. Throws on typos; a wrong part silently yields a different key. */
 export async function combineRecovery(parts: { tag: number; words: string }[]): Promise<Uint8Array> {
   if (parts.length < SHARE_THRESHOLD) throw new Error(t('At least {count} parts are needed', { count: SHARE_THRESHOLD }))
   const tags = new Set<number>()

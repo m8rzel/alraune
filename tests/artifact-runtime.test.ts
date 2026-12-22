@@ -1,6 +1,6 @@
-// Live-Artefakte (Stufe 1): Manifest, Vermittler, Einsetzen des Laufzeit-Skripts, Navigationssperre, artifact_declare und
-// Ende zu Ende mit einem echten MCP-Server über HTTP: Seite (Laufzeit-Skript) → Oberfläche (nachgestellt) → Vermittler →
-// Connector → Antwort.
+// Live artifacts (stage 1): manifest, broker, injection of the runtime script, navigation lock, artifact_declare and
+// end to end with a real MCP server over HTTP: page (runtime script) → UI (simulated) → broker →
+// connector → response.
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -30,12 +30,12 @@ const { setCommentAuthority } = await import('../src/main/sync/artifact-guard')
 const caps = (tools: string[], extra: Record<string, unknown> = {}) => ({ mcp: { servers: [{ server: 'fake', tools, ...extra }] } })
 
 describe('Manifest', () => {
-  it('nimmt ein gültiges Manifest und normalisiert es', () => {
+  it('accepts a valid manifest and normalizes it', () => {
     const m = validateManifest({ runtime: 1, capabilities: caps(['echo'], { match: '*.example.com', write: ['delete_all'] }) })
     expect(m.capabilities.mcp?.servers[0]).toEqual({ server: 'fake', match: '*.example.com', tools: ['echo'], write: ['delete_all'] })
     expect(manifestChecksum(m)).toHaveLength(32)
   })
-  it('lehnt unbekannte Angaben, falsche Namen und Widersprüche ab', () => {
+  it('rejects unknown values, wrong names and contradictions', () => {
     const bad = [
       { runtime: 2, capabilities: caps(['echo']) },
       { runtime: 1, capabilities: caps(['echo']), extra: 1 },
@@ -54,31 +54,31 @@ describe('Manifest', () => {
     expect(() => parseManifestText('{kaputt')).toThrow(ManifestError)
     expect(() => parseManifestText(' '.repeat(17 * 1024))).toThrow(/too large/)
   })
-  it('liegt nur in einem eigenen Versionsordner', () => {
+  it('lives only in its own version folder', () => {
     expect(manifestPathFor('/d/artifacts/p/a/v3/index.html')).toBe('/d/artifacts/p/a/v3/alraune.json')
     expect(manifestPathFor('/d/artifacts/p/a/index.html')).toBeNull()
   })
 })
 
-describe('Laufzeit-Skript und Navigation', () => {
-  it('setzt das Skript vor die Skripte der Seite', () => {
+describe('Runtime script and navigation', () => {
+  it('puts the script before the page scripts', () => {
     const out = withRuntime('<!doctype html><html><head><script>own()</script></head><body></body></html>')
     expect(out.indexOf('data-ls-runtime')).toBeLessThan(out.indexOf('own()'))
     expect(withRuntime('<p>x</p>').startsWith('<script')).toBe(true)
   })
-  it('sperrt Navigation einer Live-Seite nach außen, auf ein anderes Artefakt und eine andere Version', () => {
+  it('blocks navigation of a live page to the outside, to another artifact and another version', () => {
     const from = 'leitstand-artifact://art_a/?v=2'
     expect(blockRuntimeNavigation(from, 'https://evil.example/?d=geheim', true)).toBe(true)
     expect(blockRuntimeNavigation(from, 'leitstand-artifact://art_b/', true)).toBe(true)
     expect(blockRuntimeNavigation(from, 'leitstand-artifact://art_a/@v1/', true)).toBe(true)
     expect(blockRuntimeNavigation(from, 'leitstand-artifact://art_a/seite2.html', true)).toBe(false)
     expect(blockRuntimeNavigation(from, 'kaputt', true)).toBe(true)
-    // ohne Manifest bleibt alles wie bisher
+    // without a manifest everything stays as before
     expect(blockRuntimeNavigation(from, 'https://example.com/', false)).toBe(false)
   })
 })
 
-// ---------- mit Datenbank, Connector und echtem MCP-Server ----------
+// ---------- with database, connector and real MCP server ----------
 
 let upstream: Server
 let projectId: string
@@ -125,10 +125,10 @@ const current = () => getRepo().getArtifact(artifactId)!
 const scope = () => ({ projectId, threadId: null })
 
 describe('artifact_declare', () => {
-  it('heißt so in der Werkzeugliste', () => {
+  it('is called that in the tool list', () => {
     expect(MCP_TOOL_NAMES.artifactDeclare).toBe('artifact_declare')
   })
-  it('legt eine neue Version mit Manifest an, die Seite bekommt das Skript nur dann', () => {
+  it('creates a new version with a manifest, the page gets the script only then', () => {
     expect(urlHasRuntimeManifest(`leitstand-artifact://${artifactId}/`)).toBe(false)
     const before = current().version
     const { artifact } = declareArtifactForTool(scope(), artifactId, { capabilities: caps(['echo', 'sneaky', 'big'], { write: ['delete_all', 'remove_all'] }) })
@@ -137,10 +137,10 @@ describe('artifact_declare', () => {
     expect(existsSync(join(dirname(file), 'alraune.json'))).toBe(true)
     expect(readFileSync(file, 'utf8')).toContain('<ul id="l">')
     expect(urlHasRuntimeManifest(`leitstand-artifact://${artifactId}/`)).toBe(true)
-    // ältere Version ohne Manifest bleibt ohne
+    // older version without a manifest stays without
     expect(urlHasRuntimeManifest(`leitstand-artifact://${artifactId}/@v${before}/`)).toBe(false)
   })
-  it('prüft streng und nur für eigene HTML-Artefakte', () => {
+  it('checks strictly and only for own HTML artifacts', () => {
     expect(() => declareArtifactForTool(scope(), artifactId, { capabilities: { mcp: { servers: [{ server: 'fake', tools: ['x'], url: 'https://evil' }] } } })).toThrow(ToolError)
     const other = getRepo().createProject({ name: 'Anderes', path: '/tmp' }).id
     expect(() => declareArtifactForTool({ projectId: other, threadId: null }, artifactId, { capabilities: caps(['echo']) })).toThrow(/does not exist in this project/)
@@ -149,30 +149,30 @@ describe('artifact_declare', () => {
   })
 })
 
-describe('Vermittler', () => {
+describe('Broker', () => {
   const v = () => current().version
-  it('ohne Manifest oder mit kaputter Anfrage: verständlicher Fehler', async () => {
+  it('without a manifest or with a broken request: understandable error', async () => {
     expect(await runtimeCall(artifactId, 1, { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } })).toMatchObject({ ok: false, code: 'no_manifest' })
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: [1] })).toMatchObject({ ok: false, code: 'invalid_request' })
     expect(cleanRequest({ op: 'callTool', server: 'fake', tool: 'echo', input: { x: 'y'.repeat(LIMITS.maxInputBytes) } })).toBeNull()
     expect(cleanRequest({ op: 'fetch', url: 'https://evil' })).toBeNull()
   })
-  it('fragt zuerst nach Zustimmung, ruft vorher nichts auf', async () => {
+  it('asks for consent first, calls nothing before that', async () => {
     ran.length = 0
     const r = await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } })
     expect(r).toMatchObject({ ok: false, code: 'consent_required' })
     expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: null, servers: [{ server: 'fake', connector: 'fake', write: ['delete_all', 'remove_all'] }] })
     expect(ran).toEqual([])
   })
-  it('Ablehnen und abgewählte Werkzeuge gelten', async () => {
+  it('denial and deselected tools apply', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: false, tools: [] })
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } })).toMatchObject({ code: 'consent_denied' })
-    // nicht erklärte Werkzeuge lassen sich nicht erlauben
+    // undeclared tools cannot be allowed
     const info = saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/delete_all', 'fake/big', 'fake/geheim'] })
     expect(info?.consent?.tools).toEqual(['fake/delete_all', 'fake/big'])
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } })).toMatchObject({ code: 'consent_denied' })
   })
-  it('liest mit Zustimmung über den echten Connector, speichert verschlüsselt und protokolliert', async () => {
+  it('reads with consent through the real connector, stores encrypted and logs', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all', 'fake/big'] })
     const r = await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'hallo' } })
     expect(r).toMatchObject({ ok: true, result: { structuredContent: { text: 'hallo' } } })
@@ -183,17 +183,17 @@ describe('Vermittler', () => {
     for (const f of readdirSync(cacheDir)) expect(readFileSync(join(cacheDir, f), 'utf8')).not.toContain('echo:hallo')
     expect(readLog(artifactId)[0]).toMatchObject({ server: 'fake', tool: 'echo', status: 'ok' })
   })
-  it('schreibende Werkzeuge: nur erlaubt, jeder Aufruf bestätigt, „immer“ nur ausdrücklich', async () => {
+  it('writing tools: only allowed ones, every call confirmed, "always" only explicitly', async () => {
     ran.length = 0
-    // im Manifest unter tools, aber ohne readOnlyHint: abgelehnt (gehört unter write)
+    // in the manifest under tools, but without readOnlyHint: rejected (belongs under write)
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/sneaky', 'fake/delete_all', 'fake/big'] })
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'sneaky' })).toMatchObject({ code: 'write_not_allowed' })
-    // unter write erklärt und erlaubt: ohne Bestätigung läuft nichts
+    // declared and allowed under write: nothing runs without confirmation
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { x: 1 } })).toMatchObject({ code: 'confirm_required', server: 'fake' })
-    // unter write erklärt, beim Zustimmen nicht erlaubt
+    // declared under write, not allowed when consenting
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'remove_all' })).toMatchObject({ code: 'consent_denied' })
     expect(ran).toEqual([])
-    // Freigabe gilt einmal und nur für genau diese Eingabe
+    // approval applies once and only for exactly this input
     confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: { x: 2 } })
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { x: 1 } })).toMatchObject({ code: 'confirm_required' })
     confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: { x: 1 } })
@@ -201,10 +201,10 @@ describe('Vermittler', () => {
     expect(ran).toEqual(['delete_all'])
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { x: 1 } })).toMatchObject({ code: 'confirm_required' })
     expect(readLog(artifactId)[0]).toMatchObject({ tool: 'delete_all', status: 'write' })
-    // nicht erlaubtes Werkzeug lässt sich auch nicht freigeben
+    // a tool that is not allowed cannot be approved either
     confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'remove_all', input: {}, always: true })
     expect(runtimeInfo(artifactId, v())?.consent?.autoWrite).toBeUndefined()
-    // „künftig ohne Nachfrage“ ohne erlaubende Einstellung: zählt nur als einmalige Freigabe
+    // "from now on without asking" without a permitting setting: counts only as a one-time approval
     expect(runtimeInfo(artifactId, v())?.autoWrite).toBe(false)
     confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: { y: 1 }, always: true })
     expect(runtimeInfo(artifactId, v())?.consent?.autoWrite).toBeUndefined()
@@ -212,7 +212,7 @@ describe('Vermittler', () => {
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { y: 1 } })).toMatchObject({ code: 'confirm_required' })
     expect(ran).toEqual(['delete_all', 'delete_all'])
   })
-  it('ohne Nachfrage: nur mit Einstellung und Häkchen, Org-Richtlinie kann es nur strenger machen, alles im Protokoll', async () => {
+  it('without asking: only with setting and checkbox, org policy can only make it stricter, everything in the log', async () => {
     const { HARNESS_POLICY_KEY } = await import('../src/main/sync/harness-policy')
     const { ARTIFACT_POLICY_KEY, writeLiveWriteSetting } = await import('../src/main/sync/artifact-policy')
     const repo = getRepo()
@@ -220,22 +220,22 @@ describe('Vermittler', () => {
     ran.length = 0
     resetRuntimeLimits()
     try {
-      // Häkchen ohne erlaubende Einstellung wird nicht gespeichert
+      // checkbox without a permitting setting is not stored
       expect(saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all'], autoWrite: true })?.consent?.autoWrite).toBeUndefined()
       expect(await del(1)).toMatchObject({ code: 'confirm_required' })
-      // Einstellung „ohne Nachfrage“, aber Seite ohne Häkchen: fragt weiter
+      // setting "without asking", but page without checkbox: keeps asking
       writeLiveWriteSetting(repo, 'auto')
       expect(runtimeInfo(artifactId, v())?.autoWrite).toBe(true)
       saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all'] })
       expect(await del(2)).toMatchObject({ code: 'confirm_required' })
-      // mit Häkchen: läuft ohne Bestätigung, nur erlaubte Werkzeuge, alles im Protokoll
+      // with checkbox: runs without confirmation, only allowed tools, everything in the log
       expect(saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all'], autoWrite: true })?.consent?.autoWrite).toBe(true)
       expect(await del(3)).toMatchObject({ ok: true })
       expect(await del(4)).toMatchObject({ ok: true })
       expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'remove_all', input: {} })).toMatchObject({ code: 'consent_denied' })
       expect(ran).toEqual(['delete_all', 'delete_all'])
       expect(readLog(artifactId)[1]).toMatchObject({ tool: 'delete_all', status: 'write' })
-      // Organisation: „mit Bestätigung“ und „nur lesen“ machen es strenger, „ohne Nachfrage“ lässt es
+      // organization: "with confirmation" and "read only" make it stricter, "without asking" leaves it
       repo.setSetting(HARNESS_POLICY_KEY, { orgs: {}, projects: { [projectId]: 'org1' } })
       repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'on', hosts: null } })
       expect(runtimeInfo(artifactId, v())?.autoWrite).toBe(false)
@@ -244,10 +244,10 @@ describe('Vermittler', () => {
       expect(await del(5)).toMatchObject({ code: 'write_not_allowed' })
       repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'auto', hosts: null } })
       expect(await del(6)).toMatchObject({ ok: true })
-      // eigene Einstellung zurück auf „bestätigen“: auch mit Org „ohne Nachfrage“ wird wieder gefragt
+      // own setting back to "confirm": even with org "without asking" it asks again
       writeLiveWriteSetting(repo, 'confirm')
       expect(await del(7)).toMatchObject({ code: 'confirm_required' })
-      // im Bestätigungsdialog „künftig ohne Nachfrage“ (wenn erlaubt) schaltet es für die Seite ein
+      // in the confirmation dialog "from now on without asking" (if allowed) switches it on for the page
       writeLiveWriteSetting(repo, 'auto')
       saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all'] })
       confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: { auto: 8 }, always: true })
@@ -260,7 +260,7 @@ describe('Vermittler', () => {
       saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all', 'fake/big'] })
     }
   })
-  it('Zustimmung gilt je Person', async () => {
+  it('consent applies per person', async () => {
     expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: { account: 'local' } })
     setCommentAuthority(() => ({ me: 'anna', moderator: true }))
     try {
@@ -275,7 +275,7 @@ describe('Vermittler', () => {
       saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all', 'fake/big'] })
     }
   })
-  it('Org-Richtlinie „Artefakt-Connectors“: aus, nur lesend, Hosts', async () => {
+  it('org policy "artifact connectors": off, read-only, hosts', async () => {
     const { HARNESS_POLICY_KEY } = await import('../src/main/sync/harness-policy')
     const { ARTIFACT_POLICY_KEY } = await import('../src/main/sync/artifact-policy')
     const repo = getRepo()
@@ -283,17 +283,17 @@ describe('Vermittler', () => {
     resetRuntimeLimits()
     try {
       repo.setSetting(HARNESS_POLICY_KEY, { orgs: {}, projects: { [projectId]: 'org1' } })
-      // ohne Eintrag (älterer Server): nur lesend
+      // without an entry (older server): read-only
       repo.setSetting(ARTIFACT_POLICY_KEY, {})
       expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'p' } })).toMatchObject({ ok: true })
       expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: {} })).toMatchObject({ code: 'write_not_allowed' })
-      // an: schreibend mit Bestätigung
+      // on: writing with confirmation
       repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'on', hosts: null } })
       expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { z: 1 } })).toMatchObject({ code: 'confirm_required' })
-      // Hosts: der Testserver läuft auf 127.0.0.1 – nicht in der Liste
+      // hosts: the test server runs on 127.0.0.1 – not in the list
       repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'on', hosts: ['mcp.example.com'] } })
       expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'p' } })).toMatchObject({ code: 'blocked' })
-      // aus: keine Connectors – die Seite hat dann keine Fähigkeit mehr (nur mcp erklärt)
+      // off: no connectors – the page then has no capability left (only mcp declared)
       repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'off', hosts: null } })
       expect(runtimeInfo(artifactId, v())).toBeNull()
       expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'p' } })).toMatchObject({ ok: false, code: 'no_manifest' })
@@ -303,7 +303,7 @@ describe('Vermittler', () => {
     }
   })
 
-  it('Gäste und Seiten aus Lese-Links: keine Fähigkeiten', async () => {
+  it('guests and pages from read links: no capabilities', async () => {
     setCommentAuthority(() => ({ me: 'gast', moderator: false, guest: true }))
     try {
       expect(runtimeInfo(artifactId, v())).toBeNull()
@@ -316,7 +316,7 @@ describe('Vermittler', () => {
     getRepo().db.prepare('DELETE FROM hub_artifact_meta WHERE artifact_id = ?').run(artifactId)
     expect(runtimeInfo(artifactId, v())).not.toBeNull()
   })
-  it('Projekt-Sperren, nicht erklärte Werkzeuge und fehlende Connectors', async () => {
+  it('project blocks, undeclared tools and missing connectors', async () => {
     savePermissions(projectId, { denyTools: ['mcp__fake__echo'] })
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } })).toMatchObject({ code: 'blocked' })
     savePermissions(projectId, { denyTools: [] })
@@ -331,12 +331,12 @@ describe('Vermittler', () => {
     const { artifact } = declareArtifactForTool(scope(), lin.id, { capabilities: { mcp: { servers: [{ server: 'linear', tools: ['issues'] }] } } })
     saveRuntimeConsent(lin.id, artifact.version, { allow: true, tools: ['linear/issues'] })
     expect(await runtimeCall(lin.id, artifact.version, { op: 'callTool', server: 'linear', tool: 'issues' })).toMatchObject({ ok: false, code: 'server_not_connected', server: 'linear' })
-    // match über den Host der Connector-Adresse
+    // match via the host of the connector address
     const { artifact: m } = declareArtifactForTool(scope(), lin.id, { capabilities: { mcp: { servers: [{ server: 'linear', match: '127.0.0.1', tools: ['echo'] }] } } })
     saveRuntimeConsent(lin.id, m.version, { allow: true, tools: ['linear/echo'] })
     expect(await runtimeCall(lin.id, m.version, { op: 'callTool', server: 'linear', tool: 'echo', input: { text: 'm' } })).toMatchObject({ ok: true })
   })
-  it('Grenzen: Antwortgröße, Zeitlimit, Aufrufe pro Minute', async () => {
+  it('limits: response size, timeout, calls per minute', async () => {
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'big' })).toMatchObject({ code: 'too_large' })
     const deps = {
       listTools: async () => [{ name: 'echo', description: '', readOnly: true }],
@@ -351,7 +351,7 @@ describe('Vermittler', () => {
     for (let i = 0; i < LIMITS.callsPerMinute; i++) expect((await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } }, quick)).ok).toBe(true)
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } }, quick)).toMatchObject({ code: 'rate_limited' })
   })
-  it('listTools zeigt nur Erklärtes mit Lese-Kennzeichen', async () => {
+  it('listTools shows only declared ones with read flag', async () => {
     const r = await runtimeCall(artifactId, v(), { op: 'listTools' })
     expect(r).toMatchObject({ ok: true, result: [{ server: 'fake', connected: true }] })
     const tools = (r as { result: { tools: { name: string; readOnly: boolean }[] }[] }).result[0].tools
@@ -361,22 +361,22 @@ describe('Vermittler', () => {
       ['big', true]
     ])
   })
-  it('artifact_update und Wiederherstellen behalten das Manifest – und damit die Zustimmung', async () => {
+  it('artifact_update and restore keep the manifest – and with it the consent', async () => {
     const before = runtimeInfo(artifactId, v())!.checksum
     const a = updateArtifactForTool(scope(), artifactId, { html: '<html><head></head><body>neu</body></html>' })
     expect(runtimeInfo(artifactId, a.version)?.checksum).toBe(before)
     expect(runtimeInfo(artifactId, a.version)?.consent?.allow).toBe(true)
     const r = restoreVersion(artifactId, a.version - 1)
     expect(runtimeInfo(artifactId, r.version)?.checksum).toBe(before)
-    // remove: neue Version ohne Fähigkeiten
+    // remove: new version without capabilities
     const { artifact } = declareArtifactForTool(scope(), artifactId, { remove: true })
     expect(runtimeInfo(artifactId, artifact.version)).toBeNull()
     restoreVersion(artifactId, r.version)
   })
-  it('Fassung von jemand anderem aus dem Team: neu fragen, danach gelten beide', async () => {
+  it('version by someone else from the team: ask again, afterwards both apply', async () => {
     const own = v()
     expect(runtimeInfo(artifactId, own)?.consent?.allow).toBe(true)
-    // wie collab-local.ts: neue Version mit mitgenommenem Manifest, Notiz „Gemeinsam bearbeitet“, Autor aus dem Team
+    // like collab-local.ts: new version with carried-over manifest, note "Gemeinsam bearbeitet", author from the team
     const a = updateArtifactForTool(scope(), artifactId, { html: '<html><head></head><body>von Anna</body></html>' })
     getRepo().db.prepare("UPDATE hub_artifact_versions SET note = 'Gemeinsam bearbeitet', author = 'Anna' WHERE artifact_id = ? AND version = ?").run(artifactId, a.version)
     const info = runtimeInfo(artifactId, a.version)!
@@ -386,7 +386,7 @@ describe('Vermittler', () => {
     expect(runtimeInfo(artifactId, a.version)?.consent?.allow).toBe(true)
     expect(runtimeInfo(artifactId, own)?.consent?.origins).toEqual(['local', 'team:Anna'])
     restoreVersion(artifactId, own)
-    // Wiederhergestellte Team-Fassung bleibt eine Team-Fassung (Herkunft der Quelle)
+    // a restored team version stays a team version (origin of the source)
     const b = updateArtifactForTool(scope(), artifactId, { html: '<html><head></head><body>von Ben</body></html>' })
     getRepo().db.prepare("UPDATE hub_artifact_versions SET note = 'Gemeinsam bearbeitet', author = 'Ben' WHERE artifact_id = ? AND version = ?").run(artifactId, b.version)
     restoreVersion(artifactId, own)
@@ -394,26 +394,26 @@ describe('Vermittler', () => {
     expect(runtimeInfo(artifactId, r.version)).toMatchObject({ consent: null, askAgain: 'author', fromTeam: true })
     restoreVersion(artifactId, own)
   })
-  it('anderer oder neu gefundener Connector: neu fragen', async () => {
+  it('different or newly found connector: ask again', async () => {
     const lin = publishArtifact(scope(), { title: 'Neu verbunden', html: '<html><head></head><body></body></html>' })
     const { artifact } = declareArtifactForTool(scope(), lin.id, { capabilities: { mcp: { servers: [{ server: 'linear2', tools: ['echo'] }] } } })
     saveRuntimeConsent(lin.id, artifact.version, { allow: true, tools: ['linear2/echo'] })
     expect(await runtimeCall(lin.id, artifact.version, { op: 'callTool', server: 'linear2', tool: 'echo', input: { text: 'a' } })).toMatchObject({ code: 'server_not_connected' })
-    // später kommt ein Connector mit diesem Namen dazu: die alte Zustimmung gilt nicht für ihn
+    // later a connector with this name is added: the old consent does not apply to it
     saveConnector({ name: 'linear2', transport: 'http', url: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/mcp` })
     expect(runtimeInfo(lin.id, artifact.version)).toMatchObject({ consent: null, askAgain: 'connector' })
     expect(await runtimeCall(lin.id, artifact.version, { op: 'callTool', server: 'linear2', tool: 'echo', input: { text: 'a' } })).toMatchObject({ code: 'consent_required' })
     saveRuntimeConsent(lin.id, artifact.version, { allow: true, tools: ['linear2/echo'] })
     expect(await runtimeCall(lin.id, artifact.version, { op: 'callTool', server: 'linear2', tool: 'echo', input: { text: 'b' } })).toMatchObject({ ok: true })
   })
-  it('listTools zählt zum Aufruflimit', async () => {
+  it('listTools counts towards the call limit', async () => {
     resetRuntimeLimits()
     const deps = { listTools: async () => [], callTool: async () => ({ content: [] }), now: () => Date.now() }
     for (let i = 0; i < LIMITS.callsPerMinute; i++) expect((await runtimeCall(artifactId, v(), { op: 'listTools' }, deps)).ok).toBe(true)
     expect(await runtimeCall(artifactId, v(), { op: 'listTools' }, deps)).toMatchObject({ code: 'rate_limited' })
     resetRuntimeLimits()
   })
-  it('Widerruf: wieder fragen, gespeicherte Antworten weg', async () => {
+  it('revocation: ask again, stored answers gone', async () => {
     revokeRuntimeConsent(artifactId)
     expect(runtimeInfo(artifactId, v())?.consent).toBeNull()
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'hallo' }, cache: 'only' })).toMatchObject({ code: 'consent_required' })
@@ -421,8 +421,8 @@ describe('Vermittler', () => {
   })
 })
 
-describe('Ende zu Ende: Seite → Oberfläche → Vermittler → Connector', () => {
-  /** Lässt das echte Laufzeit-Skript in einem nachgestellten Fenster laufen; „parent“ spielt die Oberfläche. */
+describe('End to end: page → UI → broker → connector', () => {
+  /** Runs the real runtime script in a simulated window; "parent" plays the UI. */
   function page(onRequest: (body: unknown) => Promise<unknown>, capabilities: string[] = ['mcp']) {
     const opened: MessagePort[] = []
     const win: Record<string, unknown> = {
@@ -443,7 +443,7 @@ describe('Ende zu Ende: Seite → Oberfläche → Vermittler → Connector', () 
     return { win: win as { alraune: { use: (n: string) => Promise<any> }; claude: { use: (n: string) => Promise<any> } }, close: () => opened.forEach((p) => p.close()) }
   }
 
-  it('use("mcp") → callTool liefert die Antwort des Connectors', async () => {
+  it('use("mcp") → callTool returns the connector response', async () => {
     saveRuntimeConsent(artifactId, current().version, { allow: true, tools: ['fake/echo'] })
     const { win, close } = page((body) => runtimeCall(artifactId, current().version, body))
     try {
@@ -455,7 +455,7 @@ describe('Ende zu Ende: Seite → Oberfläche → Vermittler → Connector', () 
       const res = await mcp.callTool('fake', 'echo', { text: 'seite' })
       expect(res.structuredContent).toEqual({ text: 'seite' })
       await expect(mcp.callTool('fake', 'delete_all', {})).rejects.toMatchObject({ code: 'consent_denied' })
-      // watchTool: erst gespeicherter Stand, dann frisch
+      // watchTool: first the stored state, then fresh
       const seen: { stale: boolean }[] = []
       await new Promise<void>((resolve) => {
         const stop = mcp.watchTool('fake', 'echo', { text: 'seite' }, (_r: unknown, meta: { stale: boolean }) => {
@@ -472,7 +472,7 @@ describe('Ende zu Ende: Seite → Oberfläche → Vermittler → Connector', () 
       close()
     }
   })
-  it('ohne Fähigkeiten oder ohne Antwort liefert use() null', async () => {
+  it('without capabilities or without an answer use() returns null', async () => {
     const { win, close } = page(async () => ({}), [])
     expect(await win.alraune.use('mcp')).toBeNull()
     close()

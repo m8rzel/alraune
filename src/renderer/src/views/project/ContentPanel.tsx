@@ -1,5 +1,5 @@
-// Inhalts-Panel wie bei claude.ai: Artefakte, Anhänge und Änderungen eines Threads öffnen als Tabs rechts neben dem
-// Gespräch statt als Dialog. Kopfzeile mit Tab-Pillen (Symbol, Titel, ×), rechts „Erweitern“ und „Panel ausblenden“.
+// Content panel like on claude.ai: artifacts, attachments and changes of a thread open as tabs to the right of the
+// conversation instead of as a dialog. Header with tab pills (icon, title, ×), on the right "Expand" and "Hide panel".
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ExternalLink, FileText, GitCompare, History, LayoutTemplate, Maximize2, Minimize2, MoreHorizontal, PanelRightClose, Paperclip, RotateCw, Smartphone, X } from 'lucide-react'
 import type { HubArtifact } from '@shared/api/hub'
@@ -37,11 +37,11 @@ function tabIcon(t: ContentTab): ReactNode {
 function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: string; tabId: string; title: string; artifactId: string; board?: { id: string; n: number } }) {
   const { project, artifacts, artifactsLoaded } = useProjectData()
   const a = artifacts.find((x) => x.id === artifactId)
-  // „Letzte Elemente“ der Seitenleiste und Sortierung der Bibliothek kennen auch Öffnungen aus dem Panel
+  // The sidebar's "Recent items" and the library's sorting also know about opens from the panel
   useEffect(() => {
     if (a) noteOpened({ key: a.id, title: a.title, projectId: project.id, type: typeOf({ kind: a.kind, fileName: null, path: a.path, docId: undefined }) })
   }, [a?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Umbenannt → Tab-Titel nachziehen
+  // Renamed → update the tab title
   useEffect(() => {
     if (a && a.title !== title) retitleContent(scope, tabId, a.title)
   }, [a?.title, title, scope, tabId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,10 +49,10 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
   const [err, setErr] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
   const [detail, setDetail] = useState<HubArtifact | null>(null)
-  // Design (mehrere Boards): eigene Ansicht mit Seitenliste statt der Übersichtsseite
+  // Design (multiple boards): own view with page list instead of the overview page
   const [design, setDesign] = useState<boolean | null>(null)
-  // Nur bei einem anderen Artefakt neu ermitteln lassen (Spinner); eine neue Version (z. B. gemeinsam bearbeitet) lässt die
-  // Ansicht stehen, damit Auswahl, Zoom und Scroll bleiben – geprüft wird trotzdem (ein Entwurf kann zum Design werden)
+  // Only re-detect for a different artifact (spinner); a new version (e.g. edited together) keeps the
+  // view in place so selection, zoom and scroll stay – it is still checked (a draft can become a design)
   const designFor = useRef<string | null>(null)
   useEffect(() => {
     if (!a || a.kind !== 'html') return setDesign(false)
@@ -73,7 +73,7 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
     invoke('artifacts.url', a.id)
       .then(setUrl)
       .catch((e) => setErr(friendlyError(e)))
-    // neue Version → neu laden
+    // new version → reload
   }, [a?.id, a?.version, a?.kind, a?.path]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!a) return <div className="m-auto text-[13px] text-muted">{artifactsLoaded ? t('This artifact no longer exists.') : <Spinner />}</div>
   const openDetail = async () => {
@@ -108,11 +108,11 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
           <ExternalLink size={14} /> {url}
         </a>
       )}
-      {/* Abgeschottet: eigenes Schema, ohne allow-same-origin */}
+      {/* Sandboxed: own scheme, without allow-same-origin */}
       {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} showBoard={board} />}
-      {/* Alter HTML-Entwurf: dieselbe Bearbeitungsfläche, die erste Änderung wandelt ihn um */}
+      {/* Old HTML draft: the same editing surface, the first change converts it */}
       {url && a.kind === 'html' && design === false && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} asDraft />}
-      {/* Markdown gerendert wie im Chat (mit Kommentar-Pins) statt der Vorschauseite im iframe */}
+      {/* Markdown rendered like in the chat (with comment pins) instead of the preview page in the iframe */}
       {url && a.kind === 'markdown' && <CurrentMarkdown key={`${a.id}#${nonce}`} artifact={a} />}
       {url && a.kind !== 'link' && a.kind !== 'html' && a.kind !== 'markdown' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
       {detail && <ArtifactDetail artifact={detail} onClose={() => setDetail(null)} onChanged={() => setNonce((n) => n + 1)} />}
@@ -120,7 +120,7 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
   )
 }
 
-/** „···“ im Inhalts-Panel: dieselben Einträge wie das Titel-Menü der Artefakt-Seite (artifactMenu.tsx) */
+/** "···" in the content panel: the same entries as the artifact page's title menu (artifactMenu.tsx) */
 function PanelArtifactMenu({ artifact, version, onGone }: { artifact: Parameters<typeof useArtifactMenu>[0]; version: number; onGone: () => void }) {
   const s = useStore()
   const menu = useArtifactMenu(artifact, { version, onMoved: onGone, onDeleted: onGone })
@@ -149,11 +149,11 @@ function ChangesContent({ threadId }: { threadId: string }) {
 export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string; chatHidden: boolean; onShowChat: () => void }) {
   const st = useContent(scope)
   const ref = useRef<HTMLElement>(null)
-  // Tabs per Ziehen umsortieren (Einfügemarke links bzw. hinter dem letzten Tab)
+  // Reorder tabs by dragging (insertion marker on the left or after the last tab)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dropAt, setDropAt] = useState<number | null>(null)
   const active = st.tabs.find((t) => t.id === st.active) ?? st.tabs[0]
-  // Esc schließt den aktiven Tab, solange der Fokus im Panel liegt (nicht in einem Dialog darüber)
+  // Esc closes the active tab as long as focus is in the panel (not in a dialog above it)
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -263,7 +263,7 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
   )
 }
 
-/** Knopf in der Kopfzeile, um ein ausgeblendetes Panel mit offenen Tabs wieder zu zeigen. */
+/** Button in the header to show a hidden panel with open tabs again. */
 export function ShowContentButton({ scope }: { scope: string }) {
   const st = useContent(scope)
   if (!st.tabs.length || !st.hidden) return null

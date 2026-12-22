@@ -1,6 +1,6 @@
-// Gemeinsames Menü eines Artefakts: Titel-Menü der Artefakt-Seite, „···“ im Inhalts-Panel neben dem Thread.
-// Teilen (ganzes Projekt oder nur dieses Stück, ohne Projekt immer einzeln), Lese-Link, Kopieren, Herunterladen,
-// Finder, Projekt öffnen, Verschieben, Löschen. Der Lese-Link-Dialog hängt am Aufrufer (dialogs).
+// Shared menu of an artifact: title menu of the artifact page, "···" in the content panel next to the thread.
+// Share (whole project or only this piece, always individually without a project), read link, copy, download,
+// Finder, open project, move, delete. The read link dialog is attached to the caller (dialogs).
 import { useState, type ReactNode } from 'react'
 import { Copy, FolderInput, FolderKanban, FolderOpen, Link2, Trash2, Users } from 'lucide-react'
 import type { HubArtifact } from '@shared/api/hub'
@@ -19,12 +19,12 @@ type MenuArtifact = Pick<Artifact, 'id' | 'kind' | 'title' | 'projectId' | 'thre
 export function useArtifactMenu(
   artifact: MenuArtifact,
   opts: {
-    /** angezeigte Version (Herunterladen) */
+    /** displayed version (download) */
     version?: number
     onMoved?: (a: HubArtifact) => void
     onDeleted?: () => void
     onChanged?: () => void
-    /** Lese-Link-Dialog von außen gesteuert (Artefakt-Seite: Knopf „Link“ und Menü teilen sich einen) */
+    /** Read link dialog controlled from outside (artifact page: the "Link" button and the menu share one) */
     link?: { open: boolean; setOpen: (v: boolean) => void }
   } = {}
 ): { entries: MenuEntry[]; dialogs: ReactNode } {
@@ -32,7 +32,7 @@ export function useArtifactMenu(
   const [linkInside, setLinkInside] = useState(false)
   const linkOpen = opts.link?.open ?? linkInside
   const setLinkOpen = opts.link?.setOpen ?? setLinkInside
-  // Einzeln geteiltes Artefakt: gehört zu seiner Stelle (Projekt bzw. „Ohne Projekt“), nicht zur Hülle
+  // Individually shared artifact: belongs to its location (project or "Ohne Projekt"), not to the shell
   const at = pieceOf(s, artifact.projectId)?.shownIn ?? artifact.projectId
   const project = s.projects.find((p) => p.id === at)
   const others = s.projects.filter((p) => p.id !== at && !p.archived)

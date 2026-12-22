@@ -1,5 +1,5 @@
-// Projekte-Seite nach claude.ai: Serif-Titel, Suche, Sortieren, „Neues Projekt“ mit Pfeil-Menü
-// (kürzlich verwendete Repositorys, Aus Repository starten), zweispaltiges Kartenraster mit Pin.
+// Projects page modeled on claude.ai: serif title, search, sort, "New project" with arrow menu
+// (recently used repositories, start from repository), two-column card grid with pin.
 import { useMemo, useRef, useState } from 'react'
 import { ArrowUpDown, ChevronDown, FolderGit2, FolderOpen, MoreHorizontal, Pin, Plus, Search } from 'lucide-react'
 import type { Project } from '@shared/types'
@@ -29,7 +29,7 @@ function ago(iso: string, bare = false): string {
   return new Date(iso).toLocaleDateString(localeTag(), { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-/** Grobe Projektart für „Nach Typ gruppieren“: Git-Repo, Docker/SSH oder Ordner. */
+/** Rough project kind for "Group by type": Git repo, Docker/SSH or folder. */
 function typeOf(p: Project): string {
   if (p.location.startsWith('ssh:')) return t('On a server (SSH)')
   if (p.location.startsWith('docker:')) return t('In Docker')

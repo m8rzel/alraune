@@ -1,5 +1,5 @@
-// MCP-Clients des Vermittlers: je Connector und Projekt eine Verbindung über die vorhandenen Transporte
-// (HTTP, SSE, stdio aus connectors.ts), mit Token-Auffrischung und Ende nach Leerlauf. Zugangsdaten bleiben hier.
+// The broker's MCP clients: one connection per connector and project over the existing transports
+// (HTTP, SSE, stdio from connectors.ts), with token refresh and shutdown after idle. Credentials stay here.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { PRODUCT_NAME } from '@shared/brand'
 import { bridgeCwd } from '../hub/connector-proxy'
@@ -13,7 +13,7 @@ const TOOLS_TTL_MS = 5 * 60_000
 export interface RemoteTool {
   name: string
   description: string
-  /** MCP-Annotation readOnlyHint === true (sonst gilt das Werkzeug als schreibend). */
+  /** MCP annotation readOnlyHint === true (otherwise the tool counts as writing). */
   readOnly: boolean
 }
 
@@ -42,7 +42,7 @@ function drop(key: string): void {
   void e?.client.close().catch(() => undefined)
 }
 
-/** Alle Verbindungen schließen (Beenden der App, Tests). */
+/** Close all connections (app quit, tests). */
 export async function closeRuntimeClients(): Promise<void> {
   const all = [...pool.values()]
   pool.clear()
@@ -61,7 +61,7 @@ async function entryFor(connectorId: string, projectId: string): Promise<Entry> 
     drop(key)
   }
   const hit = pool.get(key)
-  // Einstellungen geändert (Adresse, Kopfzeilen, Befehl): neu verbinden
+  // Settings changed (address, headers, command): reconnect
   if (hit && JSON.stringify(hit.up) === JSON.stringify(up)) {
     hit.lastUsed = Date.now()
     return hit
@@ -88,7 +88,7 @@ async function entryFor(connectorId: string, projectId: string): Promise<Entry> 
   return e
 }
 
-/** Werkzeuge des Connectors (live, kurz zwischengespeichert). */
+/** The connector's tools (live, briefly cached). */
 export async function listRemoteTools(connectorId: string, projectId: string): Promise<RemoteTool[]> {
   const e = await entryFor(connectorId, projectId)
   if (e.tools && Date.now() - e.tools.at < TOOLS_TTL_MS) return e.tools.list
@@ -103,7 +103,7 @@ export async function listRemoteTools(connectorId: string, projectId: string): P
   }
 }
 
-/** Ein Werkzeug aufrufen; bricht nach timeoutMs ab (die Verbindung wird dann verworfen). */
+/** Call a tool; aborts after timeoutMs (the connection is then discarded). */
 export async function callRemoteTool(connectorId: string, projectId: string, tool: string, input: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
   const e = await entryFor(connectorId, projectId)
   const abort = new AbortController()

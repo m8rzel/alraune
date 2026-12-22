@@ -1,4 +1,4 @@
-// Abos, Webhook-Ereignisse und Rechnungen (Migrationen 5, 6, 10). Portables SQL wie in sql-store.ts, für SQLite und Postgres.
+// Subscriptions, webhook events and invoices (migrations 5, 6, 10). Portable SQL as in sql-store.ts, for SQLite and Postgres.
 import type { Tier } from '@alraune/protocol'
 import type { BillingInterval } from '../billing/plans'
 import type { BillingEvent, InvoiceInfo, SubscriptionStatus } from '../billing/provider'
@@ -12,13 +12,13 @@ export interface SubscriptionRow {
   provider_ref: string | null
   renews_at: number | null
   updated_at: number
-  /** Zeitpunkt (ms) des zuletzt angewandten Anbieter-Ereignisses (Migration 6); null = unbekannt */
+  /** Time (ms) of the last applied provider event (migration 6); null = unknown */
   event_at: number | null
   billing_interval: BillingInterval | null
   seats: number | null
-  /** 1 = gekündigt zum Periodenende (renews_at) */
+  /** 1 = canceled at period end (renews_at) */
   cancel_at_period_end: number
-  /** Ende der Schonfrist nach fehlgeschlagener Zahlung (ms); null = keine offene Zahlung */
+  /** End of the grace period after a failed payment (ms); null = no open payment */
   grace_until: number | null
   provider_customer: string | null
 }
@@ -61,14 +61,14 @@ export class BillingStore {
     return r && subRow(r)
   }
 
-  /** verarbeitet ein Ereignis genau einmal: 'duplicate' wenn die Ereignis-ID schon bekannt ist,
-   *  'unknown_account' wenn das Konto fehlt bzw. sich nicht über das Abo auflösen lässt (Ereignis wird trotzdem vermerkt),
-   *  'stale' wenn es älter ist als das zuletzt angewandte (S-4: Webhooks außer der Reihe; ebenfalls vermerkt –
-   *  eine mitgelieferte Rechnung wird trotzdem gespeichert).
-   *  graceMs: Schonfrist ab der ersten fehlgeschlagenen Zahlung; danach gilt free (siehe LimitChecker.effective). */
+  /** processes an event exactly once: 'duplicate' if the event ID is already known,
+   *  'unknown_account' if the account is missing or cannot be resolved via the subscription (event is recorded anyway),
+   *  'stale' if it is older than the last applied one (S-4: out-of-order webhooks; also recorded –
+   *  an included invoice is stored anyway).
+   *  graceMs: grace period from the first failed payment; afterwards free applies (see LimitChecker.effective). */
   applyEvent(provider: string, e: BillingEvent, now: number, opts: { graceMs: number } = { graceMs: 7 * 24 * 60 * 60_000 }): Promise<{ result: ApplyResult; accountId: string | null }> {
     return this.sql.tx(async (t) => {
-      // Konto auflösen: direkt aus dem Ereignis oder über die Abo-Kennung beim Anbieter
+      // resolve account: directly from the event or via the provider's subscription identifier
       let accountId = e.accountId
       if (!accountId && e.providerRef) {
         const r = await one<{ account_id: string }>(t, 'SELECT account_id FROM subscriptions WHERE provider = ? AND provider_ref = ?', [provider, e.providerRef])
@@ -88,24 +88,24 @@ export class BillingStore {
       const at = e.createdAt ?? null
       const payment = e.type === 'payment.succeeded' || e.type === 'payment.failed'
       if (cur) {
-        // älter als das zuletzt angewandte Ereignis → verwerfen
+        // older than the last applied event → discard
         if (at !== null && cur.event_at !== null && at < cur.event_at) return { result: 'stale', accountId }
-        // ein gekündigtes Abo lebt beim Anbieter nicht wieder auf: gleichzeitige oder zeitlose Ereignisse desselben Abos
-        // dürfen es nicht zurück auf aktiv setzen (Stripe-Zeitstempel haben nur Sekunden)
+        // a canceled subscription does not come back to life at the provider: simultaneous or timeless events of the same subscription
+        // must not set it back to active (Stripe timestamps only have seconds)
         const sameSub = e.providerRef !== null && e.providerRef === cur.provider_ref
         if (sameSub && cur.status === 'canceled' && (payment || e.status !== 'canceled') && (at === null || cur.event_at === null || at === cur.event_at))
           return { result: 'stale', accountId }
-        // Zahlung zu einem anderen (altes, abgelöstes) Abo ändert den Stand nicht
+        // payment for a different (old, superseded) subscription does not change the state
         if (payment && e.providerRef !== null && cur.provider_ref !== null && e.providerRef !== cur.provider_ref) return { result: 'applied', accountId }
       }
 
       let next: Omit<SubscriptionRow, 'account_id' | 'provider' | 'updated_at'>
       if (payment) {
-        if (!cur) return { result: 'applied', accountId } // Rechnung ohne bekanntes Abo: nur die Rechnung zählt
+        if (!cur) return { result: 'applied', accountId } // invoice without known subscription: only the invoice counts
         if (cur.status === 'canceled') return { result: 'applied', accountId }
         next =
           e.type === 'payment.failed'
-            ? // Schonfrist beginnt mit der ersten fehlgeschlagenen Zahlung und verlängert sich durch weitere Fehlschläge nicht
+            ? // grace period starts with the first failed payment and is not extended by further failures
               { ...cur, status: 'past_due', grace_until: cur.grace_until ?? now + opts.graceMs, event_at: at ?? cur.event_at }
             : { ...cur, status: cur.status === 'past_due' ? 'active' : cur.status, grace_until: null, event_at: at ?? cur.event_at }
       } else {
@@ -120,11 +120,11 @@ export class BillingStore {
           billing_interval: e.interval ?? (newSub ? null : (cur?.billing_interval ?? null)),
           seats: e.seats ?? (newSub ? null : (cur?.seats ?? null)),
           cancel_at_period_end: status === 'canceled' ? 0 : e.cancelAtPeriodEnd === true ? 1 : e.cancelAtPeriodEnd === false || newSub ? 0 : (cur?.cancel_at_period_end ?? 0),
-          // past_due: Schonfrist läuft (ggf. ab jetzt); jeder andere Status beendet sie
+          // past_due: grace period runs (possibly from now); any other status ends it
           grace_until: status === 'past_due' ? (cur?.grace_until ?? now + opts.graceMs) : null,
           provider_customer: e.customerRef ?? cur?.provider_customer ?? null,
         }
-        // gekündigt: Periode endet, Ende nicht mehr als „Verlängerung“ melden
+        // canceled: period ends, no longer report the end as a "renewal"
         if (status === 'canceled') next.renews_at = null
       }
       await t.run(
@@ -153,7 +153,7 @@ export class BillingStore {
     })
   }
 
-  /** Rechnung speichern; eine bezahlte Rechnung wird durch spätere Meldungen nicht wieder „offen“ */
+  /** Store invoice; a paid invoice does not become "open" again through later notifications */
   private async putInvoice(t: Sql, provider: string, accountId: string, i: InvoiceInfo): Promise<void> {
     await t.run(
       `INSERT INTO invoices (provider, id, account_id, number, status, amount_cents, tax_cents, currency, period_start, period_end, url, created_at)
@@ -181,26 +181,26 @@ export class BillingStore {
     }))
   }
 
-  /** nicht widerrufene Geräte des Kontos */
+  /** non-revoked devices of the account */
   async countDevices(accountId: string): Promise<number> {
     const r = await one<{ n: number | string }>(this.sql, 'SELECT COUNT(*) AS n FROM devices WHERE account_id = ? AND revoked_at IS NULL', [accountId])
     return Number(r?.n ?? 0)
   }
 
-  /** Besitzer eines Bereichs (zahlen den Speicher) */
+  /** Owners of a space (pay for the storage) */
   async spaceOwners(spaceId: string): Promise<string[]> {
     return (await this.sql.all<{ account_id: string }>("SELECT account_id FROM space_members WHERE space_id = ? AND role = 'owner' ORDER BY account_id", [spaceId])).map(
       (r) => r.account_id,
     )
   }
 
-  /** Mitglieder eines Bereichs außer dem angegebenen Konto (Personen, mit denen geteilt wird) */
+  /** Members of a space except the given account (people it is shared with) */
   async countSpaceMembers(spaceId: string, exceptAccountId: string): Promise<number> {
     const r = await one<{ n: number | string }>(this.sql, 'SELECT COUNT(*) AS n FROM space_members WHERE space_id = ? AND account_id <> ?', [spaceId, exceptAccountId])
     return Number(r?.n ?? 0)
   }
 
-  /** größte Mitgliederzahl unter den Organisationen, deren owner das Konto ist (belegte Plätze) */
+  /** largest member count among the organizations whose owner the account is (occupied seats) */
   async maxOwnedOrgMembers(accountId: string): Promise<number> {
     const r = await one<{ n: number | string | null }>(
       this.sql,

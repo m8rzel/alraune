@@ -1,10 +1,10 @@
-// Fortsetzen nach dem Einspielen: fehlende/abgemeldete Harness → Thread wartet sichtbar statt „Fehlgeschlagen“.
+// Resume after import: missing/logged-out harness → thread waits visibly instead of "Failed".
 import { describe, expect, it } from 'vitest'
 import { resumeAfterHandoff } from '../src/main/handoff/resume'
 import { makeDevice, setupSource, tempRoot } from './handoff-fixture'
 
 describe('resumeAfterHandoff', () => {
-  it('setzt fort, wenn die Harness bereit ist', async () => {
+  it('resumes when the harness is ready', async () => {
     const A = makeDevice(tempRoot(), 'Mac-mini')
     const src = setupSource(A)
     const resumed: string[] = []
@@ -17,7 +17,7 @@ describe('resumeAfterHandoff', () => {
     expect(resumed).toEqual([src.threadId])
   })
 
-  it('nicht angemeldet: kein Start, Thread bleibt gestoppt mit Hinweis und Sitzung', async () => {
+  it('not logged in: no start, thread stays stopped with notice and session', async () => {
     const A = makeDevice(tempRoot(), 'Mac-mini')
     const src = setupSource(A)
     const before = A.repo.getThread(src.threadId)!
@@ -46,7 +46,7 @@ describe('resumeAfterHandoff', () => {
     expect(msgs.at(-1)!.content).toMatch(/Von MacBook übernommen, aber noch nicht fortgesetzt.*Fortsetzen/)
   })
 
-  it('Prüfung wirft → wartet ebenfalls', async () => {
+  it('check throws → also waits', async () => {
     const A = makeDevice(tempRoot(), 'Mac-mini')
     const src = setupSource(A)
     const r = await resumeAfterHandoff(

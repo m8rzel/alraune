@@ -1,8 +1,8 @@
-// Eigenständiger Prozess mit einer SyncEngine auf einem Testgerät (Datenordner aus WORKER_DATA_DIR): gleicht ab, bis
-// nichts mehr wartet, und meldet laufend den Stand auf stdout. Die Robustheits-Tests beenden ihn mittendrin hart
-// (SIGKILL) – wie eine App, die abstürzt oder zwangsbeendet wird – und starten ihn neu.
-// Gebaut wird er im Test (tests/robust-fixture.ts, bundleWorker); Zeilen: „P {…}“ Fortschritt, „S {…}“ nach jedem
-// Abgleich, „DONE“ am Ende.
+// Standalone process with a SyncEngine on a test device (data folder from WORKER_DATA_DIR): syncs until
+// nothing is waiting anymore, and continuously reports the state on stdout. The robustness tests kill it hard midway
+// (SIGKILL) – like an app that crashes or is force-quit – and restart it.
+// It is built in the test (tests/robust-fixture.ts, bundleWorker); lines: "P {…}" progress, "S {…}" after every
+// sync, "DONE" at the end.
 import { join } from 'node:path'
 import { openDatabase } from '../../src/main/db/db'
 import { Repo } from '../../src/main/db/repo'

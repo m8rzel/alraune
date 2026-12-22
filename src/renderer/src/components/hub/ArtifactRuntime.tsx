@@ -1,7 +1,7 @@
-// Live-Artefakte in der Oberfläche: Brücke zwischen dem Laufzeit-Skript im iframe und dem Vermittler im Hauptprozess,
-// Zustimmungsdialog, Hinweis bei fehlendem Connector und die Anzeige „Live“ mit Protokoll und Widerruf.
-// Nachrichten zählen nur aus dem eigenen iframe (event.source); Artefakt und Version setzt diese Komponente selbst.
-// Der Kanal (MessageChannel) kommt bei jedem Seitenaufruf neu; ältere Kanäle werden geschlossen.
+// Live artifacts in the UI: bridge between the runtime script in the iframe and the broker in the main process,
+// consent dialog, notice for a missing connector and the "Live" indicator with log and revocation.
+// Only messages from our own iframe count (event.source); this component sets artifact and version itself.
+// The channel (MessageChannel) is new on every page load; older channels are closed.
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Radio } from 'lucide-react'
 import type { RuntimeInfo, RuntimeLogEntry, RuntimeReply } from '@shared/api/runtime'
@@ -35,7 +35,7 @@ const STATUS_LABELS: Record<string, string> = {
   secret_missing: 'secret missing'
 }
 
-/** Fähigkeiten, die die Seite nach dem Manifest nutzen darf */
+/** Capabilities the page may use according to the manifest */
 function capsOf(i: RuntimeInfo | null): string[] {
   if (!i) return []
   return [
@@ -43,25 +43,25 @@ function capsOf(i: RuntimeInfo | null): string[] {
     ...(i.store ? ['store'] : []),
     ...(i.downloads ? ['downloads'] : []),
     ...(i.room ? ['room'] : []),
-    // ohne passende Harness (oder von der Organisation gesperrt) gibt es ask nicht: use('ask') → null
+    // without a matching harness (or if blocked by the organization) there is no ask: use('ask') → null
     ...(i.ask?.harness ? ['ask'] : []),
     ...(i.fetch?.length ? ['fetch'] : [])
   ]
 }
 
-/** Anfragen, die eine Seiten-Instanz brauchen (Raum, Antworten): die Oberfläche setzt sie, nie die Seite */
+/** Requests that need a page instance (room, answers): the UI sets it, never the page */
 const INSTANCE_OPS = new Set(['room.join', 'room.leave', 'room.emit', 'room.presence', 'ask', 'ask.cancel'])
 
 const toolKey = (server: string, tool: string) => `${server}/${tool}`
 
-// ---------- Erfasster Stand für Lese-Links ----------
+// ---------- Captured state for read links ----------
 
-/** Offene Vorschau-Rahmen je Artefakt (nur Live-Seiten antworten auf die Anfrage, page-snapshot.ts im Hauptprozess) */
+/** Open preview frames per artifact (only live pages answer the request, page-snapshot.ts in the main process) */
 const openFrames = new Map<string, Set<RefObject<HTMLIFrameElement | null>>>()
 
 /**
- * Fertig gerenderten Stand einer geöffneten Live-Seite holen: Anfrage an den Rahmen (postMessage, die Seite bleibt
- * ohne same-origin), Antwort nur vom selben Rahmen mit passender Kennung. null: keine Vorschau offen oder keine Antwort.
+ * Get the fully rendered state of an open live page: request to the frame (postMessage, the page stays
+ * without same-origin), answer only from the same frame with a matching id. null: no preview open or no answer.
  */
 export function captureRendered(artifactId: string, timeoutMs = 3000): Promise<RenderedPage | null> {
   const frames = [...(openFrames.get(artifactId) ?? [])].map((r) => r.current?.contentWindow).filter((w): w is Window => !!w)
@@ -85,10 +85,10 @@ export function captureRendered(artifactId: string, timeoutMs = 3000): Promise<R
   })
 }
 
-/** „Link folgt der neuesten Version“ bei Live-Seiten: so oft fragt die offene Vorschau, ob eine Aktualisierung fällig ist */
+/** "Link follows the latest version" for live pages: how often the open preview asks whether a refresh is due */
 const FOLLOW_CHECK_MS = 60_000
 
-/** Brücke für ein iframe mit Artefakt-Seite. Liefert die Fähigkeiten und die nötigen Overlays (Dialog, Hinweis, Anzeige). */
+/** Bridge for an iframe with an artifact page. Provides the capabilities and the needed overlays (dialog, notice, indicator). */
 export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, artifact: { id: string; version: number; title: string }) {
   const [info, setInfo] = useState<RuntimeInfo | null>(null)
   const infoRef = useRef<RuntimeInfo | null>(null)
@@ -100,7 +100,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
   const decide = useRef<((ok: boolean) => void) | null>(null)
   const waiting = useRef<Promise<boolean> | null>(null)
   const ports = useRef<MessagePort[]>([])
-  /** Seiten-Instanz des aktuellen Kanals (je Seitenaufruf neu) */
+  /** Page instance of the current channel (new on every page load) */
   const instance = useRef<string | null>(null)
   const key = useRef(artifact)
   key.current = artifact
@@ -118,7 +118,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
     void loadInfo()
   }, [artifact.id, artifact.version, loadInfo])
 
-  // Rahmen für captureRendered anmelden, solange diese Vorschau offen ist
+  // Register the frame for captureRendered while this preview is open
   useEffect(() => {
     const set = openFrames.get(artifact.id) ?? new Set()
     set.add(frame)
@@ -129,8 +129,8 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
     }
   }, [artifact.id, frame])
 
-  // Live-Seite mit folgendem Lese-Link: fällig (höchstens alle 15 Minuten)? Dann Stand erfassen; der Hauptprozess lädt
-  // nur hoch, wenn er sich geändert hat
+  // Live page with a following read link: due (at most every 15 minutes)? Then capture the state; the main process uploads
+  // only if it has changed
   const live = !!info
   useEffect(() => {
     if (!live) return
@@ -151,7 +151,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
     }
   }, [artifact.id, live])
 
-  /** Zustimmung erfragen; gleichzeitige Aufrufe teilen sich einen Dialog. */
+  /** Ask for consent; concurrent calls share one dialog. */
   const askConsent = useCallback((): Promise<boolean> => {
     if (waiting.current) return waiting.current
     waiting.current = (async () => {
@@ -179,13 +179,13 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       let r = await run()
       if (!r.ok && r.code === 'consent_required') {
         r = (await askConsent()) ? await run() : { ok: false, code: 'consent_denied', message: t('Access was denied') }
-        // Abgelehnt oder Teil abgewählt: der zweite Versuch kann erneut „fehlt“ melden – nicht noch einmal fragen
+        // Declined or part deselected: the second attempt may report "missing" again – do not ask again
         if (!r.ok && r.code === 'consent_required') r = { ok: false, code: 'consent_denied', message: t('Access was denied') }
       }
-      // Schreibender Aufruf: jedes Mal mit Vorschau fragen (nacheinander, nie zwei Dialoge zugleich)
+      // Writing call: ask every time with a preview (one after another, never two dialogs at once)
       if (!r.ok && r.code === 'confirm_required') {
         const b = (body ?? {}) as { server?: unknown; tool?: unknown; input?: unknown }
-        // fetch: was zu bestätigen ist, sagt der Vermittler (Methode, Host, Adresse, Körper)
+        // fetch: the broker says what needs confirming (method, host, address, body)
         const req = r.confirm ?? { server: String(b.server ?? ''), tool: String(b.tool ?? ''), input: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }
         const ask = confirmQueue.current.then(() => new Promise<'once' | 'always' | null>((resolve) => setConfirming({ ...req, done: resolve })))
         confirmQueue.current = ask.catch(() => null)
@@ -210,7 +210,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       if (!d || typeof d !== 'object' || d.__ls !== 1 || d.type !== 'runtime' || 'cmd' in d) return
       const port = e.ports?.[0]
       if (!port) return
-      // Neuer Seitenaufruf: alte Kanäle gelten nicht mehr (Räume verlassen, laufende Antworten abbrechen)
+      // New page load: old channels are no longer valid (leave rooms, abort running answers)
       for (const p of ports.current) p.close()
       if (instance.current) void invoke('hub.runtime.closeInstance', instance.current).catch(() => undefined)
       ports.current = [port]
@@ -241,7 +241,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
     }
   }, [frame, call, loadInfo])
 
-  // Speicher geändert (diese oder eine andere Seite, ein anderes Fenster, der Abgleich): Seite liest neu (onSnapshot)
+  // Storage changed (this or another page, another window, the sync): the page re-reads (onSnapshot)
   useEffect(
     () =>
       onUiEvent((e) => {
@@ -301,7 +301,7 @@ function ConsentDialog({
   title: string
   onDecide: (allow: boolean, tools: string[], ask: boolean, hosts: string[], autoWrite: boolean) => Promise<void>
 }) {
-  // Lesende Werkzeuge vorausgewählt, schreibende nur ausdrücklich
+  // Reading tools preselected, writing ones only explicitly
   const all = info.servers.flatMap((s) => s.tools.map((tool) => toolKey(s.server, tool)))
   const [picked, setPicked] = useState<Set<string>>(() => new Set(all))
   const toggle = (k: string, v: boolean) =>
@@ -316,9 +316,9 @@ function ConsentDialog({
   const crossing = [...writeTo].some((w) => [...readFrom].some((r) => r !== w))
   const [busy, setBusy] = useState(false)
   const canAsk = !!info.ask?.harness
-  // Antworten kosten Kontingent: nur auf ausdrückliches Häkchen
+  // Answers cost quota: only with an explicit checkmark
   const [ask, setAsk] = useState(false)
-  // Adressen je Host, einzeln abwählbar (vorausgewählt wie lesende Werkzeuge)
+  // Addresses per host, individually deselectable (preselected like reading tools)
   const [hosts, setHosts] = useState<Set<string>>(() => new Set((info.fetch ?? []).map((h) => h.host)))
   const toggleHost = (h: string, v: boolean) =>
     setHosts((p) => {
@@ -327,8 +327,8 @@ function ConsentDialog({
       else n.delete(h)
       return n
     })
-  // Ändert die Seite etwas (Werkzeuge unter write, Methoden außer GET/HEAD)? Dann – wenn Einstellung und Richtlinie es
-  // zulassen – das Häkchen „ohne Nachfrage“ anbieten; nur ausdrücklich (Adressen mit Senden sind vorausgewählt)
+  // Does the page change something (tools under write, methods other than GET/HEAD)? Then – if setting and policy
+  // allow it – offer the "without asking" checkbox; only explicitly (addresses with sending are preselected)
   const changes = info.servers.some((s) => s.write.length > 0) || (info.fetch ?? []).some((h) => h.methods.some((m) => m !== 'GET' && m !== 'HEAD'))
   const offerAuto = changes && info.autoWrite
   const [autoWrite, setAutoWrite] = useState(false)
@@ -482,7 +482,7 @@ function ConsentDialog({
   )
 }
 
-// Verbunden wird immer mit dem eigenen Konto: jede Person im Team braucht den Connector selbst (Zugangsdaten bleiben auf ihrem Gerät)
+// Connecting always uses your own account: every person on the team needs the connector themselves (credentials stay on their device)
 function MissingConnector({ server, match, inactive, onClose }: { server: string; match?: string; inactive: boolean; onClose: () => void }) {
   const s = useStore()
   return (
@@ -636,10 +636,10 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
   )
 }
 
-/** Methode für Menschen: „abrufen“ statt GET */
+/** Method for humans: "fetch" instead of GET */
 const METHOD_LABELS: Record<string, string> = { GET: 'fetch', HEAD: 'check', POST: 'send', PUT: 'replace', PATCH: 'change', DELETE: 'delete' }
 const methodLabel = (m: string) => (METHOD_LABELS[m] ? t(METHOD_LABELS[m], undefined, 'http method') : m.toLowerCase())
-/** „POST api.example.com“ (Protokoll, Bestätigung) → „api.example.com · senden“ */
+/** "POST api.example.com" (log, confirmation) → "api.example.com · send" */
 const fetchToolLabel = (tool: string) => {
   const [m, h] = tool.split(' ')
   return `${h ?? ''} · ${methodLabel(m ?? '')}`
@@ -656,8 +656,8 @@ const refreshLabel = (min: number) => {
 }
 
 /**
- * Geplantes Auffrischen: ausdrücklich einschalten (mit eigener Zustimmung, was dann ohne offene Seite passiert). Die App
- * wiederholt nur die beobachteten, lesenden Aufrufe und legt die Antworten in den verschlüsselten Speicher.
+ * Scheduled refresh: switch on explicitly (with separate consent for what then happens without an open page). The app
+ * only repeats the observed, reading calls and puts the answers into the encrypted storage.
  */
 function RefreshSetting({ info, onChanged }: { info: RuntimeInfo; onChanged: () => void }) {
   const current = info.consent?.refresh?.everyMin ?? null
@@ -717,7 +717,7 @@ function RefreshSetting({ info, onChanged }: { info: RuntimeInfo; onChanged: () 
   )
 }
 
-/** Bestätigung eines schreibenden Aufrufs mit Vorschau dessen, was geschickt wird. */
+/** Confirmation of a writing call with a preview of what will be sent. */
 function WriteConfirm({
   title,
   connector,
@@ -732,7 +732,7 @@ function WriteConfirm({
   description: string | null
   tool: string
   input: Record<string, unknown>
-  /** Ändern ohne Nachfrage ist erlaubt: Häkchen „künftig ohne Nachfrage“ anbieten */
+  /** Changing without asking is allowed: offer the "from now on without asking" checkbox */
   offerAuto: boolean
   onDecide: (a: 'once' | 'always' | null) => void
 }) {

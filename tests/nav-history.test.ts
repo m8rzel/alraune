@@ -1,11 +1,11 @@
-// Zurück/Vor in der Titelleiste: Verlauf wie im Browser.
+// Back/forward in the title bar: history like in the browser.
 import { describe, expect, it } from 'vitest'
 import { canBack, canForward, emptyHistory, prune, step, visit, type NavPlace } from '../src/renderer/src/lib/navHistory'
 
 const at = (view: string, projectId: string | null = null, threadId: string | null = null): NavPlace => ({ view, projectId, threadId, focus: null })
 
-describe('Navigationsverlauf', () => {
-  it('zurück und vor, gleiche Orte nicht doppelt', () => {
+describe('Navigation history', () => {
+  it('back and forward, same places not twice', () => {
     let h = emptyHistory()
     h = visit(h, at('home'))
     h = visit(h, at('home'))
@@ -22,7 +22,7 @@ describe('Navigationsverlauf', () => {
     expect(step(h, 1)).toBeNull()
   })
 
-  it('neuer Ort nach dem Zurückgehen schneidet den Vor-Teil ab', () => {
+  it('a new place after going back cuts off the forward part', () => {
     let h = emptyHistory()
     for (const v of ['home', 'library', 'harness']) h = visit(h, at(v))
     h = step(h, -1)!.history
@@ -33,7 +33,7 @@ describe('Navigationsverlauf', () => {
     expect(step(emptyHistory(), -1)).toBeNull()
   })
 
-  it('gelöschte Projekte fallen heraus, Doppelte werden zusammengelegt', () => {
+  it('deleted projects drop out, duplicates are merged', () => {
     let h = emptyHistory()
     for (const p of [at('home'), at('project', 'weg'), at('home'), at('library')]) h = visit(h, p)
     h = prune(h, (p) => p.projectId !== 'weg')

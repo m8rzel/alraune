@@ -1,4 +1,4 @@
-// Kleiner ZIP-Schreiber (Deflate, ohne Zip64) für Exporte – reicht für Design-Ordner mit wenigen MB.
+// Small ZIP writer (Deflate, without Zip64) for exports – enough for design folders of a few MB.
 import { deflateRawSync } from 'node:zlib'
 import { t } from '@shared/i18n'
 
@@ -18,7 +18,7 @@ export function crc32(buf: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0
 }
 
-/** DOS-Zeit/-Datum für die Einträge */
+/** DOS time/date for the entries */
 function dosTime(d: Date): { time: number; date: number } {
   return {
     time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2),
@@ -26,7 +26,7 @@ function dosTime(d: Date): { time: number; date: number } {
   }
 }
 
-/** Baut ein ZIP aus Einträgen (Pfad mit „/“, ohne führenden Schrägstrich). */
+/** Builds a ZIP from entries (path with "/", without a leading slash). */
 export function buildZip(entries: { name: string; data: Buffer }[], when = new Date()): Buffer {
   const { time, date } = dosTime(when)
   const locals: Buffer[] = []
@@ -42,7 +42,7 @@ export function buildZip(entries: { name: string; data: Buffer }[], when = new D
     const local = Buffer.alloc(30)
     local.writeUInt32LE(0x04034b50, 0)
     local.writeUInt16LE(20, 4)
-    local.writeUInt16LE(0x0800, 6) // UTF-8-Namen
+    local.writeUInt16LE(0x0800, 6) // UTF-8 names
     local.writeUInt16LE(stored ? 0 : 8, 8)
     local.writeUInt16LE(time, 10)
     local.writeUInt16LE(date, 12)

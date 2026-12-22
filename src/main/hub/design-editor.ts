@@ -1,18 +1,18 @@
-// Board-Editor: Skript, das das Protokoll bei ?ls-edit=1 in ein Board einsetzt. Es läuft im abgeschotteten iframe
-// (sandbox ohne same-origin) und spricht nur per postMessage mit dem Fenster darüber: Auswahl, Ebenen, Stil- und
-// Textänderungen, Einfügen, Rückgängig. Jeder Befehl wirkt zweimal: auf das sichtbare DOM und auf eine Kopie des
-// Quelltexts (DOMParser, dort laufen keine Skripte). Gespeichert wird nur die Kopie – was Skripte des Boards zur
-// Laufzeit erzeugen, landet nie im HTML. data-ls-id bleibt im HTML (stabile Kennung für Auswahl und Kommentare).
-// Gespeichert wird im Renderer über hub.design.change – das Skript selbst schreibt nichts.
-// Vertrauensgrenze: Skripte des Boards laufen im selben Fenster und können Nachrichten fälschen. Mehr als das eigene,
-// gerade geöffnete Board ändern können sie damit nicht (der Renderer speichert nur dieses Board, prüft jede Nachricht
-// und drosselt Speicherungen) – genau so viel, wie ihnen als Inhalt des Boards ohnehin zusteht.
+// Board editor: script that the protocol inserts into a board at ?ls-edit=1. It runs in the isolated iframe
+// (sandbox without same-origin) and talks to the window above only via postMessage: selection, layers, style and
+// text changes, insertion, undo. Every command acts twice: on the visible DOM and on a copy of the
+// source (DOMParser, no scripts run there). Only the copy is saved – whatever the board's scripts create at
+// runtime never ends up in the HTML. data-ls-id stays in the HTML (stable identifier for selection and comments).
+// Saving happens in the renderer via hub.design.change – the script itself writes nothing.
+// Trust boundary: the board's scripts run in the same window and can forge messages. They cannot change more than
+// the board currently open with them (the renderer only saves this board, checks every message
+// and throttles saves) – exactly as much as they are entitled to anyway as the board's content.
 import { t } from '@shared/i18n'
 
-/** Markiert alles, was nur der Editor einsetzt; beim Speichern wird es entfernt. */
+/** Marks everything that only the editor inserts; it is removed when saving. */
 export const EDITOR_MARK = 'data-ls-editor'
 
-/** Pins und Element-Namen: gemeinsam für den Board-Editor und das Pin-Skript einfacher Seiten (braucht MARK) */
+/** Pins and element names: shared by the board editor and the pin script of simple pages (needs MARK) */
 export const PIN_JS = String.raw`
   var PIN_CSS = '[' + MARK + '-pin]{position:absolute;z-index:2147483645;transform:translate(-50%,-100%);min-width:24px;height:24px;padding:0 6px;box-sizing:border-box;border-radius:12px 12px 12px 0;' +
     'display:flex;align-items:center;justify-content:center;font:600 11.5px/1 -apple-system,system-ui,sans-serif;color:#fff;background:#3e63ff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer!important}' +
@@ -24,7 +24,7 @@ export const PIN_JS = String.raw`
     var txt = (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)
     return txt ? t + ' „' + txt + '“' : t + (e.classList.length ? '.' + e.classList[0] : '')
   }
-  // Kommentar-Pins: nur Anzeige (Editor-Markierung, landen nie im HTML)
+  // Comment pins: display only (editor marking, never end up in the HTML)
   var pinLayer = null
   function drawPins(list) {
     if (pinLayer) pinLayer.remove()
@@ -58,14 +58,14 @@ ${PIN_JS}
   function post(m) { m.__ls = 1; parentWin.postMessage(m, '*') }
   var tool = 'select'
   var selected = null
-  var extra = [] // weitere gewählte Elemente (Umschalt-Klick); selected bleibt das erste
+  var extra = [] // further selected elements (Shift-click); selected stays the first
   var editing = null
   var undo = []
   var redo = []
   var seq = 0
   var root = document.documentElement
 
-  // ---------- Quelltext und Kennungen ----------
+  // ---------- Source and IDs ----------
   var srcEl = document.querySelector('script[' + MARK + '-src]')
   var srcDoc = new DOMParser().parseFromString(srcEl ? JSON.parse(srcEl.textContent) : '<!DOCTYPE html><html><body></body></html>', 'text/html')
   var hadDoctype = srcEl ? /^\s*(<!--[\s\S]*?-->\s*)*<!doctype/i.test(JSON.parse(srcEl.textContent)) : true
@@ -77,9 +77,9 @@ ${PIN_JS}
     for (var i = 0; i < e.children.length; i++) if (!e.children[i].matches(SKIP)) out.push(e.children[i])
     return out
   }
-  // Erst hier vergebene Kennungen (noch nicht gespeichert): nach einem Neuladen können sie anders ausfallen
+  // IDs assigned only here (not saved yet): after a reload they may come out differently
   var autoIds = {}
-  // Quelle: fehlende oder doppelte Kennungen vergeben
+  // Source: assign missing or duplicate IDs
   function idSource(e, used) {
     var ks = kids(e)
     for (var i = 0; i < ks.length; i++) {
@@ -89,7 +89,7 @@ ${PIN_JS}
       idSource(ks[i], used)
     }
   }
-  // Sichtbares DOM der Quelle zuordnen: gleiche Tags in gleicher Reihenfolge; alles andere hat ein Skript erzeugt
+  // Map the visible DOM to the source: same tags in the same order; everything else was created by a script
   var generated = new WeakSet()
   function match(live, src) {
     var ls = kids(live)
@@ -177,7 +177,7 @@ ${PIN_JS}
     refresh()
     post({ type: 'multi', ids: selected && extra.length ? [selected].concat(extra).map(function (x) { return x.getAttribute('data-ls-id') }) : [] })
   }
-  /** Umschalt-Klick: Element zur Auswahl dazu oder wieder heraus */
+  /** Shift-click: add the element to the selection or remove it again */
   function toggle(e) {
     if (!e || e === document.body || !srcOf(e)) return
     if (!selected || selected === document.body) { select(e); return }
@@ -252,14 +252,14 @@ ${PIN_JS}
     match(document.body, srcDoc.body)
     select(byId(keep), true)
   }
-  /** Gespeicherter Quelltext (ohne Editor-Zusätze) */
+  /** Saved source (without editor additions) */
   function source() { return (hadDoctype ? '<!DOCTYPE html>\n' : '') + srcDoc.documentElement.outerHTML + '\n' }
   function changed() {
-    autoIds = {} // der Quelltext mit allen Kennungen geht jetzt zum Speichern
+    autoIds = {} // the source with all IDs now goes to saving
     refresh()
     tree()
     history()
-    // aktueller Quelltext gleich mit: geht der Editor ohne Speichern zu (Ansicht gewechselt, Fenster zu), sichert die Oberfläche ihn
+    // current source along with it: if the editor closes without saving (view switched, window closed), the UI keeps it safe
     post({ type: 'changed', html: source() })
     if (selected) post({ type: 'select', info: info(selected) })
   }
@@ -281,7 +281,7 @@ ${PIN_JS}
       changed()
     } else undo.pop()
   }
-  // Formen zum Einfügen: Tag, Stil, Text
+  // Shapes to insert: tag, style, text
   var SHAPES = {
     text: ['p', 'margin:0', L.newText],
     box: ['div', 'width:160px;height:96px;background:#e8e8eb;border-radius:8px'],
@@ -314,7 +314,7 @@ ${PIN_JS}
     sc.appendChild(make(srcDoc))
     changed()
     select(n)
-    if (n.scrollIntoView) n.scrollIntoView({ block: 'nearest' }) // Eingefügtes sichtbar machen (z. B. unten an der Seite)
+    if (n.scrollIntoView) n.scrollIntoView({ block: 'nearest' }) // make the inserted element visible (e.g. at the bottom of the page)
     setTool('select')
     post({ type: 'tool', tool: 'select' })
   }
@@ -323,7 +323,7 @@ ${PIN_JS}
     root.setAttribute(MARK + '-tool', tool)
   }
 
-  // ---------- Maus und Tastatur im Board ----------
+  // ---------- Mouse and keyboard in the board ----------
   document.addEventListener('mousemove', function (ev) {
     if (editing) return
     place(hoverBox, selectable(ev.target))
@@ -345,7 +345,7 @@ ${PIN_JS}
     if (pinEl) { post({ type: 'pinClick', id: pinEl.getAttribute(MARK + '-pin'), cx: ev.clientX, cy: ev.clientY }); return }
     var e = selectable(ev.target)
     if (tool === 'comment') {
-      // Stelle im Dokument; das Element ist nur ein Hinweis für die Harness
+      // Position in the document; the element is only a hint for the harness
       var src = e && e !== document.body ? srcOf(e) : null
       post({ type: 'pin', anchor: src ? e.getAttribute('data-ls-id') : null, target: e && e !== document.body ? targetName(e) : null, x: ev.pageX, y: ev.pageY, cx: ev.clientX, cy: ev.clientY })
       return
@@ -385,14 +385,14 @@ ${PIN_JS}
     if (ev.key === 'Escape' && extra.length) { ev.preventDefault(); extra = []; multi(); return }
     if (ev.key === 'Escape') {
       ev.preventDefault()
-      if (!selected) post({ type: 'key', key: 'Escape' }) // nichts gewählt: zurück zur Leinwand
+      if (!selected) post({ type: 'key', key: 'Escape' }) // nothing selected: back to the canvas
       else select(selected !== document.body ? selectable(selected.parentElement) : null)
       return
     }
     if (!mod && !ev.altKey) post({ type: 'key', key: ev.key })
   }, true)
 
-  // ---------- Anpassungen (CSS-Variablen) und Code ----------
+  // ---------- Adjustments (CSS variables) and code ----------
   function vars() {
     var out = {}
     function scan(rules) {
@@ -425,7 +425,7 @@ ${PIN_JS}
     match(document.body, srcDoc.body)
   }
 
-  // Ausrichten im Elternelement (Fluss-Layout): Ränder für Blöcke, align-self für Flex-Kinder
+  // Align within the parent (flow layout): margins for blocks, align-self for flex children
   var ALIGN = {
     left: { marginLeft: '0', marginRight: 'auto', alignSelf: 'flex-start' },
     center: { marginLeft: 'auto', marginRight: 'auto', alignSelf: 'center' },
@@ -433,17 +433,17 @@ ${PIN_JS}
     stretch: { marginLeft: '', marginRight: '', alignSelf: 'stretch' }
   }
 
-  // ---------- Befehle vom Renderer ----------
+  // ---------- Commands from the renderer ----------
   function kebab(p) { return p.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase() }) }
   function cmd(m) {
     var e = m.id ? byId(m.id) : null
     var s = srcOf(e)
     var edits = { style: 1, text: 1, src: 1, href: 1, delete: 1, duplicate: 1, order: 1, setCode: 1 }
-    if (edits[m.cmd] && (!e || !s)) return // Von einem Skript erzeugt: nicht bearbeitbar
+    if (edits[m.cmd] && (!e || !s)) return // Created by a script: not editable
     switch (m.cmd) {
       case 'tool': setTool(m.tool); break
       case 'select': select(e); break
-      // Auswahl nach dem Neuladen wiederherstellen: erstes Element ist das Hauptelement, die übrigen die Mehrfachauswahl
+      // Restore the selection after a reload: the first element is the main element, the rest the multi-selection
       case 'selectMany':
         if (!Array.isArray(m.ids)) break
         var picked = m.ids.map(function (x) { return byId(String(x)) }).filter(function (x) { return !!x })
@@ -451,7 +451,7 @@ ${PIN_JS}
         extra = picked.slice(1).filter(function (x) { return x !== document.body && srcOf(x) })
         multi()
         break
-      // Doppelklick auf der Leinwand: das Element an dieser Stelle des Boards wählen
+      // Double-click on the canvas: select the element at this position of the board
       case 'selectAt': if (Number.isFinite(m.x) && Number.isFinite(m.y)) select(selectable(document.elementFromPoint(m.x, m.y))); break
       case 'hover': place(hoverBox, e); break
       case 'style':
@@ -468,7 +468,7 @@ ${PIN_JS}
         })
         changed()
         break
-      // Link-Ziel: anderes Board (boards/<id>.html) oder eine Adresse; nur Links, nur ohne Skript-Schema
+      // Link target: another board (boards/<id>.html) or an address; links only, only without a script scheme
       case 'href':
         if (!e || !s || e.tagName !== 'A' || typeof m.value !== 'string' || /^\s*(javascript|data|vbscript):/i.test(m.value)) break
         checkpoint()
@@ -536,7 +536,7 @@ ${PIN_JS}
       case 'align':
         var list = (Array.isArray(m.ids) ? m.ids : []).slice(0, 200).map(byId).filter(function (x) { return x && x !== document.body && srcOf(x) })
         var st = m.cmd === 'align' ? ALIGN[m.how] : null
-        if (!list.length || (m.cmd === 'align' && !st)) break // vor dem Checkpoint prüfen: Wiederholen bleibt erhalten
+        if (!list.length || (m.cmd === 'align' && !st)) break // check before the checkpoint: redo stays available
         checkpoint()
         if (m.cmd === 'deleteMany') {
           var after = selectable(list[0].parentElement)
@@ -642,7 +642,7 @@ ${PIN_JS}
   else start()
 })()`
 
-/** Setzt das Editor-Skript in ein Board-Dokument (vor </body>, sonst ans Ende). */
+/** Inserts the editor script into a board document (before </body>, otherwise at the end). */
 export function withEditor(html: string): string {
   const src = JSON.stringify(html).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
   // Texts the editor shows, in the app language (the script itself is a constant)

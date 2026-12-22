@@ -1,4 +1,4 @@
-// Verbindung der Seitenleiste/des Popups zum Hintergrund (background.js).
+// Connection of the side panel/popup to the background (background.js).
 
 /** Static texts of the page (elements with a data-i18n message key) and its lang attribute from chrome.i18n. */
 export function localizePage() {
@@ -19,9 +19,9 @@ export function connectUi(onState) {
         waiting.delete(m.req)
       }
     })
-    // Hintergrund wurde neu gestartet: wieder verbinden
+    // Background was restarted: reconnect
     port.onDisconnect.addListener(() => {
-      // offene Anfragen nicht hängen lassen (sonst bleibt z. B. ein Stopp-Knopf gesperrt)
+      // do not leave open requests hanging (otherwise e.g. a stop button stays disabled)
       for (const done of waiting.values()) done({ ok: false, error: chrome.i18n.getMessage('extensionConnectionLost') })
       waiting.clear()
       setTimeout(open, 500)
@@ -39,7 +39,7 @@ export function connectUi(onState) {
   }
 }
 
-/** Kleines Element bauen. Texte immer über textContent – Inhalte kommen aus Webseiten und Threads. */
+/** Build a small element. Texts always via textContent – content comes from web pages and threads. */
 export function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs)) {
@@ -54,8 +54,8 @@ export function el(tag, attrs = {}, ...children) {
 }
 
 /**
- * Symbol in der Symbolleiste passend zum System (hell: dunkles Zeichen, dunkel: helles). Der Hintergrund-Worker kennt das
- * Farbschema nicht; Popup und Seitenleiste setzen es, sobald sie offen sind, und bei jedem Wechsel.
+ * Toolbar icon matching the system (light: dark mark, dark: light mark). The background worker does not know the
+ * color scheme; popup and side panel set it as soon as they are open, and on every change.
  */
 export function syncToolbarIcon() {
   const mq = matchMedia('(prefers-color-scheme: dark)')

@@ -9,7 +9,7 @@ import { ARTIFACT_LINK_PREFIX, parseArtifactLink } from '@shared/artifact-links'
 import { remarkArtifactTitles, useArtifactLinks, useLinkedBoards } from '../lib/artifactLinks'
 import { FileMark } from './ResultFiles'
 
-/** Reiner Text eines React-Knotens (für den Kopieren-Knopf am Codeblock). */
+/** Plain text of a React node (for the copy button on the code block). */
 function textOf(node: ReactNode): string {
   if (node == null || typeof node === 'boolean') return ''
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -18,7 +18,7 @@ function textOf(node: ReactNode): string {
   return ''
 }
 
-/** Codeblock wie bei claude.ai: Kopfzeile mit Sprache und Kopieren, darunter der hervorgehobene Code. */
+/** Code block like claude.ai: header with language and copy, below it the highlighted code. */
 function CodeBlock({ children }: { children?: ReactNode }) {
   const [copied, setCopied] = useState(false)
   const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children : null
@@ -43,7 +43,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   )
 }
 
-/** Verweis auf ein Artefakt: öffnet in der App; ohne Projekt-Umgebung (z. B. Startseite) nur als Text. */
+/** Reference to an artifact: opens in the app; without a project environment (e.g. home page) only as text. */
 function ArtifactAnchor({ href, children }: { href: string; children?: ReactNode }) {
   const links = useArtifactLinks()
   const target = parseArtifactLink(href)
@@ -70,12 +70,12 @@ function safeDecode(s: string): string {
   }
 }
 
-/** Artefakt-Links (leitstand://artifact/…) durchlassen, alles andere wie gewohnt säubern (javascript: u. ä. fallen weg). */
+/** Let artifact links (leitstand://artifact/…) through, sanitize everything else as usual (javascript: and the like are dropped). */
 const urlTransform = (url: string) => (url.startsWith(ARTIFACT_LINK_PREFIX) ? url : defaultUrlTransform(url))
 
 const components: Components = {
-  // Links öffnen extern (der Hauptprozess leitet http(s) an den Standardbrowser); Artefakt-Verweise in der App
-  // Relative oder absolute Dateipfade als Link: Dateimarke, wenn der Chat die Datei kennt
+  // Links open externally (the main process forwards http(s) to the default browser); artifact references in the app
+  // Relative or absolute file paths as a link: file chip if the chat knows the file
   a: ({ href, children }) =>
     href?.startsWith(ARTIFACT_LINK_PREFIX) ? (
       <ArtifactAnchor href={href}>{children}</ArtifactAnchor>
@@ -91,7 +91,7 @@ const components: Components = {
         {children}
       </FileMark>
     ),
-  // Inline-Code mit einem Dateipfad (`renders/a.png`): Dateimarke; Codeblöcke (mit Sprache oder mehrzeilig) bleiben Code
+  // Inline code with a file path (`renders/a.png`): file chip; code blocks (with a language or multi-line) stay code
   code: ({ className, children }) => {
     const raw = typeof children === 'string' && !className && !children.includes('\n') ? children : ''
     const plain = <code className={className}>{children}</code>
@@ -104,7 +104,7 @@ const components: Components = {
     )
   },
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-  // Breite Tabellen scrollen quer statt die Spalte zu sprengen
+  // Wide tables scroll horizontally instead of blowing up the column
   table: ({ children }) => (
     <div className="md-table">
       <table>{children}</table>
@@ -114,12 +114,12 @@ const components: Components = {
 }
 
 const remarkPlugins = [remarkGfm]
-// Nur ausgezeichnete Sprachen hervorheben (detect aus): halbfertige Blöcke beim Streamen nicht raten
+// Only highlight languages that are marked (detect off): don't guess half-finished blocks while streaming
 const rehypePlugins: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [[rehypeHighlight, { detect: false }]]
 
 /**
- * Markdown im Chat-Stil (Verlauf, Koordinator, Docs, Memory, Artefakte).
- * linkTitles: genannte Artefakt-Titel des Projekts klickbar machen (nur für Antworten, nicht für Nutzertext).
+ * Markdown in chat style (history, coordinator, docs, memory, artifacts).
+ * linkTitles: make the project's mentioned artifact titles clickable (only for replies, not for user text).
  */
 export const Markdown = memo(function Markdown({ text, className, linkTitles }: { text: string; className?: string; linkTitles?: boolean }) {
   const links = useArtifactLinks()

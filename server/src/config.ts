@@ -1,4 +1,4 @@
-// Konfiguration ausschließlich aus Umgebungsvariablen.
+// Configuration exclusively from environment variables.
 import { randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { parseVersion } from '@alraune/protocol'
@@ -12,71 +12,71 @@ export interface Config {
   port: number
   name: string
   hosted: boolean
-  /** postgres://… – sonst SQLite */
+  /** postgres://… – otherwise SQLite */
   databaseUrl: string | null
   sqlitePath: string
-  /** Server-Pepper für Anmeldecode-Hashes */
+  /** Server pepper for sign-in code hashes */
   pepper: string
   pepperIsRandom: boolean
   mailMode: MailMode
-  /** MAIL_MODE war nicht ausdrücklich gesetzt (Standard je nach NODE_ENV gewählt) */
+  /** MAIL_MODE was not set explicitly (default chosen depending on NODE_ENV) */
   mailModeDefaulted: boolean
   smtpUrl: string | null
   mailFrom: string
-  /** erlaubte Anmelde-Adressen: `name@domain` oder `@domain`; leer = alle */
+  /** allowed sign-in addresses: `name@domain` or `@domain`; empty = all */
   allowedEmails: string[]
-  /** Speicher-Obergrenze je Konto in Byte (Summe der Log-Größen in eigenen Bereichen); 0 = unbegrenzt */
+  /** Storage upper bound per account in bytes (sum of log sizes in own spaces); 0 = unlimited */
   quotaBytes: number
-  /** Obergrenze je undurchsichtigem Feld (body, meta, wrappedKey, sealedKey, sealed) in Byte */
+  /** Upper bound per opaque field (body, meta, wrappedKey, sealedKey, sealed) in bytes */
   maxEntryBytes: number
-  /** Obergrenze je Anfrage in Byte */
+  /** Upper bound per request in bytes */
   bodyLimit: number
   /**
-   * Obergrenze für den verschlossenen Rumpf eines Lese-Links in Byte (Links mit Dateien: Module, Bilder, Modelle einer
-   * Seite). Gilt nur für POST/PUT /v1/links; alle anderen Felder bleiben bei maxEntryBytes.
+   * Upper bound for the sealed body of a read link in bytes (links with files: modules, images, models of a
+   * page). Applies only to POST/PUT /v1/links; all other fields stay at maxEntryBytes.
    */
   maxLinkBytes: number
-  /** Rate-Limits ein/aus (Tests schalten sie gezielt) */
+  /** Rate limits on/off (tests switch them selectively) */
   rateLimits: boolean
-  /** hinter einem Reverse-Proxy: Zahl der vertrauten Proxy-Stufen oder Liste vertrauter Adressen (IP/CIDR); false = keiner */
+  /** behind a reverse proxy: number of trusted proxy hops or list of trusted addresses (IP/CIDR); false = none */
   trustProxy: false | number | string[]
-  /** höchstens so viele noch nicht angemeldete WebSockets je IP gleichzeitig */
+  /** at most this many not-yet-authenticated WebSockets per IP at the same time */
   liveMaxPendingPerIp: number
-  /** so lange darf ein WebSocket bis zum Anmelde-Frame brauchen */
+  /** a WebSocket may take this long until the auth frame */
   liveAuthTimeoutMs: number
-  /** Speicher für große Dateien: Ordner (BLOB_DIR) oder S3 (BLOB_S3_*) */
+  /** Storage for large files: folder (BLOB_DIR) or S3 (BLOB_S3_*) */
   blob: BlobConfig
-  /** größte Datei (Chiffrat) je Blob in Byte (BLOB_MAX_BYTES); null = keine Grenze (Standard) */
+  /** largest file (ciphertext) per blob in bytes (BLOB_MAX_BYTES); null = no limit (default) */
   blobMaxBytes: number | null
-  /** größtes Teilstück je Anfrage in Byte (BLOB_PART_MAX_BYTES) */
+  /** largest part per request in bytes (BLOB_PART_MAX_BYTES) */
   blobPartMaxBytes: number
-  /** Anmeldung über den Firmen-Identitätsanbieter (OpenID Connect); null = aus */
+  /** Sign-in via the company identity provider (OpenID Connect); null = off */
   oidc: OidcConfig | null
-  /** Stufen, Preise und Zahlungsanbieter (nur wirksam mit HOSTED=true) */
+  /** Tiers, prices and payment provider (only effective with HOSTED=true) */
   billing: BillingConfig
-  /** älteste App-Version (x.y.z), die angenommen wird (MIN_APP_VERSION); null = jede */
+  /** oldest app version (x.y.z) that is accepted (MIN_APP_VERSION); null = any */
   minAppVersion: string | null
-  /** Karenzzeit beim Konto löschen in Tagen (ACCOUNT_DELETE_GRACE_DAYS, Standard 14); 0 = sofort löschen */
+  /** Grace period for account deletion in days (ACCOUNT_DELETE_GRACE_DAYS, default 14); 0 = delete immediately */
   accountDeleteGraceDays: number
 }
 
 export interface OidcConfig {
-  /** Aussteller, genau wie im Discovery-Dokument und im `iss` der Tokens */
+  /** Issuer, exactly as in the discovery document and in the tokens' `iss` */
   issuer: string
   clientId: string
-  /** leer = öffentlicher Client (nur PKCE) */
+  /** empty = public client (PKCE only) */
   clientSecret: string | null
-  /** Rücksprung-Adresse beim Anbieter: <PUBLIC_URL>/v1/auth/oidc/callback */
+  /** Redirect address at the provider: <PUBLIC_URL>/v1/auth/oidc/callback */
   redirectUri: string
-  /** erlaubte Domains der E-Mail (klein, ohne @); leer = jede vom Anbieter bestätigte Adresse */
+  /** allowed email domains (lowercase, without @); empty = any address confirmed by the provider */
   allowedDomains: string[]
   scopes: string
-  /** E-Mail auch ohne `email_verified: true` übernehmen (nur für Anbieter, die das Feld nie liefern); nur mit allowedDomains */
+  /** Accept email even without `email_verified: true` (only for providers that never send the field); only with allowedDomains */
   trustUnverifiedEmail: boolean
 }
 
-/** Speicher je Konto im Selbstbetrieb: standardmäßig keine Grenze (0) – der eigene Server soll nichts künstlich begrenzen;
- *  wer mehrere Konten auf einem Server hat, setzt QUOTA_BYTES selbst. Gehostet gilt ohnehin die Stufe. */
+/** Storage per account when self-hosting: no limit by default (0) – your own server should not limit anything artificially;
+ *  whoever has several accounts on one server sets QUOTA_BYTES themselves. Hosted, the tier applies anyway. */
 export const DEFAULT_QUOTA_BYTES = 0
 
 const bool = (v: string | undefined, d: boolean): boolean => (v === undefined || v === '' ? d : /^(1|true|yes|ja)$/i.test(v))
@@ -86,8 +86,8 @@ const int = (v: string | undefined, d: number): number => {
 }
 
 /**
- * BLOB_MAX_BYTES: größte Datei je Upload in Byte. Leer, „none“, „keine“ oder 0 = keine Grenze (Standard) – die Datei geht in
- * Teilen und liegt nie ganz im Speicher. Gehostet setzen die Stufen ihre eigene Grenze (limits.fileBytes) zusätzlich.
+ * BLOB_MAX_BYTES: largest file per upload in bytes. Empty, "none", "keine" or 0 = no limit (default) – the file goes in
+ * parts and is never entirely in memory. Hosted, the tiers additionally set their own limit (limits.fileBytes).
  */
 export function parseBlobMaxBytes(raw: string | undefined): number | null {
   const v = raw?.trim().toLowerCase() ?? ''
@@ -98,7 +98,7 @@ export function parseBlobMaxBytes(raw: string | undefined): number | null {
 
 export const DEFAULT_ACCOUNT_DELETE_GRACE_DAYS = 14
 
-/** ACCOUNT_DELETE_GRACE_DAYS: ganze Tage 0–365; leer = 14, 0 = sofort löschen wie ohne Karenzzeit */
+/** ACCOUNT_DELETE_GRACE_DAYS: whole days 0–365; empty = 14, 0 = delete immediately as without grace period */
 export function parseGraceDays(raw: string | undefined): number {
   const v = raw?.trim()
   if (!v) return DEFAULT_ACCOUNT_DELETE_GRACE_DAYS
@@ -106,7 +106,7 @@ export function parseGraceDays(raw: string | undefined): number {
   return Number(v)
 }
 
-/** TRUST_PROXY: leer/false/0 = aus; Zahl = so viele Proxy-Stufen; sonst kommagetrennte IP/CIDR-Liste. `true` ist zu weit. */
+/** TRUST_PROXY: empty/false/0 = off; number = that many proxy hops; otherwise comma-separated IP/CIDR list. `true` is too broad. */
 export function parseTrustProxy(raw: string | undefined): false | number | string[] {
   const v = (raw ?? '').trim()
   if (v === '' || /^(false|no|nein|off|0)$/i.test(v)) return false
@@ -132,7 +132,7 @@ export function parseTrustProxy(raw: string | undefined): false | number | strin
   return list
 }
 
-/** MIN_APP_VERSION: x.y.z oder leer */
+/** MIN_APP_VERSION: x.y.z or empty */
 export function parseMinAppVersion(raw: string | undefined): string | null {
   const v = (raw ?? '').trim()
   if (!v) return null
@@ -140,7 +140,7 @@ export function parseMinAppVersion(raw: string | undefined): string | null {
   return v
 }
 
-/** ALLOWED_EMAILS: kommagetrennt, Einträge `name@domain` oder `@domain` */
+/** ALLOWED_EMAILS: comma-separated, entries `name@domain` or `@domain` */
 export function parseAllowedEmails(raw: string | undefined): string[] {
   const list = (raw ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
   for (const e of list) {
@@ -157,7 +157,7 @@ export function isEmailAllowed(allowed: string[], email: string): boolean {
 
 const isLocalHost = (h: string): boolean => h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
 
-/** OIDC_* lesen; ohne OIDC_ISSUER ist die Anmeldung über den Firmenanbieter aus */
+/** Read OIDC_*; without OIDC_ISSUER sign-in via the company provider is off */
 export function parseOidcConfig(env: NodeJS.ProcessEnv, publicUrl: string | null): OidcConfig | null {
   const issuerRaw = env.OIDC_ISSUER?.trim()
   if (!issuerRaw) return null
@@ -167,25 +167,25 @@ export function parseOidcConfig(env: NodeJS.ProcessEnv, publicUrl: string | null
   } catch {
     throw new Error(`OIDC_ISSUER "${issuerRaw}" is not a valid URL`)
   }
-  // Discovery und Schlüssel nur über https – http allein für einen Anbieter auf demselben Rechner (Entwicklung, Tests)
+  // Discovery and keys only over https – http solely for a provider on the same machine (development, tests)
   if (iss.protocol !== 'https:' && !(iss.protocol === 'http:' && isLocalHost(iss.hostname))) throw new Error('OIDC_ISSUER must use https')
   const clientId = env.OIDC_CLIENT_ID?.trim()
   if (!clientId) throw new Error('OIDC_ISSUER is set but OIDC_CLIENT_ID is missing')
-  // Die Rücksprung-Adresse nie aus dem Host-Kopf der Anfrage bauen (fälschbar)
+  // Never build the redirect address from the request's Host header (forgeable)
   if (!publicUrl) throw new Error('OIDC_ISSUER requires PUBLIC_URL (public URL of this server, used to build the redirect URL)')
   const domains = (env.OIDC_ALLOWED_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean)
   for (const d of domains) if (!/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d)) throw new Error(`OIDC_ALLOWED_DOMAINS: "${d}" is not a domain`)
   const scopes = env.OIDC_SCOPES?.trim() || 'openid email profile'
   if (!scopes.split(/\s+/).includes('openid')) throw new Error('OIDC_SCOPES must contain "openid"')
   const trustUnverifiedEmail = bool(env.OIDC_TRUST_UNVERIFIED_EMAIL, false)
-  // Ohne Domain-Liste könnte jede beim Anbieter eingetragene (unbestätigte) Adresse ein fremdes Konto übernehmen
+  // Without a domain list any (unconfirmed) address registered at the provider could take over someone else's account
   if (trustUnverifiedEmail && domains.length === 0)
     throw new Error(
       'OIDC_TRUST_UNVERIFIED_EMAIL=true requires OIDC_ALLOWED_DOMAINS: unverified email addresses are only accepted for the ' +
         'provider\'s own domains (e.g. OIDC_ALLOWED_DOMAINS=company.example)',
     )
   return {
-    // ohne abschließenden Schrägstrich vergleichen wir nicht: `iss` muss exakt dem konfigurierten Wert entsprechen
+    // we do not compare without the trailing slash: `iss` must match the configured value exactly
     issuer: issuerRaw,
     clientId,
     clientSecret: env.OIDC_CLIENT_SECRET?.trim() || null,
@@ -201,7 +201,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const production = env.NODE_ENV === 'production'
   const hosted = bool(env.HOSTED, false)
   const mailModeDefaulted = !env.MAIL_MODE
-  // ohne ausdrückliche Wahl: mit SMTP_URL smtp, in Produktion oder gehostet aus (Codes nie ins Log), sonst log
+  // without an explicit choice: with SMTP_URL smtp, in production or hosted off (codes never in the log), otherwise log
   const modeRaw = (env.MAIL_MODE || (smtpUrl ? 'smtp' : production || hosted ? 'off' : 'log')).toLowerCase()
   if (modeRaw !== 'log' && modeRaw !== 'smtp' && modeRaw !== 'off') throw new Error(`MAIL_MODE must be log, smtp or off, not "${modeRaw}"`)
   if (modeRaw === 'smtp' && !smtpUrl) throw new Error('MAIL_MODE=smtp requires SMTP_URL')
@@ -214,7 +214,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     quotaBytes = Number(quotaRaw)
   }
   const billing = loadBillingConfig(env, { production })
-  // Rücksprung-Adressen von Checkout und Portal nie aus dem Host-Kopf der Anfrage bauen (fälschbar) – in Produktion Pflicht
+  // Never build return addresses of checkout and portal from the request's Host header (forgeable) – mandatory in production
   if (production && hosted && billing.provider !== 'none' && !billing.publicUrl)
     throw new Error(`HOSTED=true with BILLING_PROVIDER=${billing.provider} requires PUBLIC_URL in production (public URL of the server, e.g. https://sync.example.org)`)
   return {

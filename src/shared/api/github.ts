@@ -1,16 +1,16 @@
-// GitHub über die vorhandene gh-CLI des Nutzers: Repos auflisten, klonen, an ein Projekt binden.
-// Leitstand meldet nie selbst an, legt keine Repos auf GitHub an und pusht hier nichts.
+// GitHub via the user's existing gh CLI: list repos, clone, bind to a project.
+// Leitstand never signs in by itself, creates no repos on GitHub and pushes nothing here.
 
 import type { Project } from '../types'
 
 export interface GithubStatus {
-  /** gh gefunden */
+  /** gh found */
   installed: boolean
-  /** gh auth status erfolgreich */
+  /** gh auth status successful */
   loggedIn: boolean
-  /** angemeldetes Konto, wenn bekannt */
+  /** signed-in account, if known */
   account: string | null
-  /** Hinweis für die Oberfläche (z. B. Befehl zum Anmelden) */
+  /** Note for the UI (e.g. command to sign in) */
   hint: string | null
 }
 
@@ -22,28 +22,28 @@ export interface GithubRepo {
   isFork: boolean
   updatedAt: string | null
   url: string
-  /** Standard-Branch, wenn gh ihn liefert */
+  /** Default branch, if gh provides it */
 }
 
 export interface GithubBinding {
-  /** Projektordner ist ein Git-Repo */
+  /** Project folder is a Git repo */
   isRepo: boolean
-  /** GitHub-Remote (origin bevorzugt) */
+  /** GitHub remote (origin preferred) */
   remote: { name: string; url: string; nameWithOwner: string | null } | null
 }
 
 export interface GithubApi {
   'github.status': () => GithubStatus
-  /** Eigene Repos und die der Organisationen (nur lesend). owner leer = eigenes Konto. */
+  /** Own repos and those of the organizations (read-only). owner empty = own account. */
   'github.repos': (owner?: string | null) => GithubRepo[]
-  /** Organisationen des Kontos (für die Auswahl in der Liste). */
+  /** Organizations of the account (for the selection in the list). */
   'github.owners': () => string[]
-  /** Klont nach <parentDir>/<name> (bricht ab, wenn der Ordner schon existiert) und legt das Projekt an. */
+  /** Clones to <parentDir>/<name> (aborts if the folder already exists) and creates the project. */
   'github.clone': (nameWithOwner: string, parentDir: string, color?: string | null) => Project
-  /** GitHub-Anbindung des Projektordners. */
+  /** GitHub binding of the project folder. */
   'github.binding': (projectId: string) => GithubBinding
-  /** Trägt das GitHub-Repo als Remote ein (origin, oder „github“ neben fremdem origin; nur lokal, nichts gepusht). */
+  /** Adds the GitHub repo as a remote (origin, or "github" next to a foreign origin; local only, nothing pushed). */
   'github.bind': (projectId: string, nameWithOwner: string) => GithubBinding
-  /** Vorschlag für den Zielordner beim Klonen (Elternordner bekannter Projekte, sonst ~/Projekte bzw. ~). */
+  /** Suggestion for the target folder when cloning (parent folder of known projects, otherwise ~/Projekte or ~). */
   'github.defaultCloneDir': () => string
 }

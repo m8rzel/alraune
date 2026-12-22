@@ -1,4 +1,4 @@
-// Kontext-Tab: angeheftete Dateien und Speicher des Projekts (mit Aufräumen verwaister Worktrees nach Rückfrage).
+// Context tab: pinned files and project memory (with cleanup of orphaned worktrees after confirmation).
 import { useState } from 'react'
 import { FileText, Folder, HardDrive, Pin, RefreshCw, Trash2, X } from 'lucide-react'
 import type { Project } from '@shared/types'

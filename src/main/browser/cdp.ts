@@ -1,6 +1,6 @@
-// Schlanke Anbindung an das Chrome DevTools Protocol (CDP), ohne Electron und ohne zusätzliche Abhängigkeit.
-// Zwei Wege: über die Pipe eines selbst gestarteten Chrome (--remote-debugging-pipe, Nachrichten mit \0 getrennt)
-// oder per WebSocket zu einem laufenden Chrome (DevToolsActivePort). Sitzungen je Tab im „flatten“-Modus (sessionId).
+// Lean binding to the Chrome DevTools Protocol (CDP), without Electron and without an extra dependency.
+// Two ways: via the pipe of a Chrome we started ourselves (--remote-debugging-pipe, messages separated by \0)
+// or via WebSocket to a running Chrome (DevToolsActivePort). Per-tab sessions in "flatten" mode (sessionId).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
@@ -29,7 +29,7 @@ export class CdpError extends Error {
   }
 }
 
-/** Eine CDP-Verbindung (Browser-Ebene). Sitzungen einzelner Tabs über das sessionId-Argument. */
+/** A CDP connection (browser level). Sessions of individual tabs via the sessionId argument. */
 export class CdpConnection {
   private nextId = 1
   private pending = new Map<number, Pending>()
@@ -89,7 +89,7 @@ export class CdpConnection {
     try {
       this.transport.close()
     } catch {
-      /* schon zu */
+      /* already closed */
     }
     this.handleClose('closed')
   }
@@ -116,7 +116,7 @@ export class CdpConnection {
         try {
           fn(msg.params ?? {}, msg.sessionId)
         } catch {
-          /* ein kaputter Zuhörer darf die Verbindung nicht stören */
+          /* a broken listener must not disturb the connection */
         }
       }
     }
@@ -131,7 +131,7 @@ export class CdpConnection {
   }
 }
 
-/** Transport über die Pipe von --remote-debugging-pipe: wir schreiben auf fd 3 von Chrome, lesen von fd 4. */
+/** Transport over the pipe of --remote-debugging-pipe: we write to Chrome's fd 3 and read from fd 4. */
 export function pipeTransport(toChrome: Writable, fromChrome: Readable): CdpTransport {
   let buf = ''
   let open = true
@@ -168,7 +168,7 @@ export function pipeTransport(toChrome: Writable, fromChrome: Readable): CdpTran
   return t
 }
 
-/** Transport per WebSocket (globales WebSocket von Node/Electron). Löst erst auf, wenn die Verbindung steht. */
+/** Transport via WebSocket (global WebSocket of Node/Electron). Resolves only once the connection is up. */
 export function websocketTransport(url: string, timeoutMs: number): Promise<CdpTransport> {
   return new Promise((resolve, reject) => {
     let settled = false
@@ -226,11 +226,11 @@ export function websocketTransport(url: string, timeoutMs: number): Promise<CdpT
 
 export interface DevToolsActivePort {
   port: number
-  /** Pfad der Browser-Verbindung, z. B. /devtools/browser/<id>. */
+  /** Path of the browser connection, e.g. /devtools/browser/<id>. */
   path: string
 }
 
-/** Liest den Inhalt einer DevToolsActivePort-Datei: Zeile 1 Port, Zeile 2 Pfad. null bei ungültigem Inhalt. */
+/** Reads the content of a DevToolsActivePort file: line 1 port, line 2 path. null for invalid content. */
 export function parseDevToolsActivePort(text: string): DevToolsActivePort | null {
   const lines = text.split(/\r?\n/).map((l) => l.trim())
   const port = Number(lines[0])
@@ -240,7 +240,7 @@ export function parseDevToolsActivePort(text: string): DevToolsActivePort | null
   return { port, path }
 }
 
-/** DevToolsActivePort im Profilordner lesen. null = Datei fehlt oder ungültig. */
+/** Read DevToolsActivePort in the profile folder. null = file missing or invalid. */
 export function readDevToolsActivePort(profileDir: string): DevToolsActivePort | null {
   try {
     return parseDevToolsActivePort(readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8'))

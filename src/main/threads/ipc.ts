@@ -1,4 +1,4 @@
-// IPC des Thread-Moduls: threads.*, pty.*, harness.*
+// IPC of the thread module: threads.*, pty.*, harness.*
 import { shell } from 'electron'
 import type { ThreadDetail } from '@shared/ipc'
 import { displayTitle } from '@shared/notice-text'
@@ -15,11 +15,11 @@ import { prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread,
 import { closePty, openPty, resizePty, writePty } from './pty'
 import { t as tr } from '@shared/i18n'
 
-/** Titel nur zur Anzeige ohne Markdown – ältere Threads tragen ihn noch so in der Datenbank, die bleibt unverändert */
+/** Title for display only, without Markdown – older threads still carry it that way in the database, which stays unchanged */
 const shown = (t: Thread): Thread => ({ ...t, title: displayTitle(t.title) })
 
 export function registerThreadIpc(): void {
-  // „Ohne Projekt“ zeigt auch einzeln geteilte Chats (eigene Hülle, sync/pieces.ts; projectId bleibt die Hülle)
+  // "Ohne Projekt" also shows individually shared chats (own shell, sync/pieces.ts; projectId stays the shell)
   handle('threads.list', (projectId) => {
     const repo = getRepo()
     const own = repo.listThreads(projectId)
@@ -56,7 +56,7 @@ export function registerThreadIpc(): void {
   handle('threads.dismissInterrupted', (threadIds) => dismissInterrupted(threadIds))
   handle('threads.resumeInterrupted', (threadIds) => resumeInterrupted(threadIds))
   handle('threads.setStatus', (threadId, status) => {
-    // Gesperrter Chat (läuft auf einem anderen Gerät): die Änderung ginge beim Zurückholen verloren
+    // Locked chat (runs on another device): the change would be lost when fetching it back
     assertThreadUnlocked(threadId)
     const t = getRepo().updateThread(threadId, { status })
     getRepo().addEvent('thread.status', { status, by: 'user' }, t.projectId, threadId)

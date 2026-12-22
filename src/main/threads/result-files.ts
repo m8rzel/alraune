@@ -1,7 +1,7 @@
-// Ergebnis-Dateien im Chat: Schnappschuss des Arbeitsordners zu Beginn eines Laufs, am Ende die neuen bzw. geänderten
-// Dateien (dazu, was die Harness als geändert meldet oder ausdrücklich anhängt) als Nachricht „result_files“. Dateien
-// bleiben, wo sie sind – der Chat verweist nur darauf. Vorschaubilder: Bilder direkt,
-// anderes über macOS Quick Look (qlmanage), sonst Symbol.
+// Result files in the chat: snapshot of the work folder at the start of a run, at the end the new or changed
+// files (plus what the harness reports as changed or explicitly attaches) as a "result_files" message. Files
+// stay where they are – the chat only references them. Thumbnails: images directly,
+// others via macOS Quick Look (qlmanage), otherwise an icon.
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -16,11 +16,11 @@ import { getCtx, getRepo } from '../context'
 import { changedSince, isBuildOutput, isLocal, isOpenable, isResultCandidate, kindOf, pathsInText, showAsResult, type ResultFile, type ResultFilesMeta, type Snapshot } from '@shared/result-files'
 import { t as tr } from '@shared/i18n'
 
-/** Grenzen, damit ein riesiger Ordner (Home, Laufwerk) den Lauf nicht aufhält */
+/** Limits so a huge folder (home, drive) doesn't hold up the run */
 const SNAPSHOT_MAX_ENTRIES = 40_000
 const SNAPSHOT_MAX_DEPTH = 8
 const SNAPSHOT_MAX_MS = 2500
-/** Höchstens so viele Dateien je Lauf als Kacheln; darüber hinaus wird nichts verzeichnet */
+/** At most this many files per run as tiles; beyond that nothing is recorded */
 export const RESULT_FILES_MAX = 200
 
 export async function takeSnapshot(root: string): Promise<Snapshot | null> {
@@ -47,14 +47,14 @@ export async function takeSnapshot(root: string): Promise<Snapshot | null> {
       }
       if (st.isSymbolicLink()) continue
       if (st.isDirectory()) {
-        // Ausgeschlossene Ordner gar nicht erst betreten (Prüfung über einen Platzhalter-Dateinamen)
+        // Don't even enter excluded folders (check via a placeholder file name)
         if (!isResultCandidate(join(rel, 'x')) || isBuildOutput(join(rel, 'x.png'))) continue
         if (!(await walk(abs, depth + 1))) return false
       } else if (st.isFile() && isResultCandidate(rel) && !isBuildOutput(rel)) snap[rel] = { mtime: Math.round(st.mtimeMs), size: st.size }
     }
     return true
   }
-  // Zu groß oder zu langsam: lieber keine Kacheln als ein halber Vergleich, der alles als neu meldet
+  // Too large or too slow: rather no tiles than a half comparison that reports everything as new
   return (await walk(root, 0)) ? snap : null
 }
 
@@ -79,7 +79,7 @@ function fileOf(path: string): ResultFile | null {
   }
 }
 
-/** Absoluter Pfad aus einer Angabe der Harness (relativ zum Arbeitsordner, ~ für den Benutzerordner) */
+/** Absolute path from a harness specification (relative to the work folder, ~ for the home folder) */
 export function resolveFor(root: string | null, p: string): string {
   const t = p.trim()
   if (t === '~' || t.startsWith('~/')) return join(homedir(), t.slice(1))
@@ -88,8 +88,8 @@ export function resolveFor(root: string | null, p: string): string {
 }
 
 /**
- * Ergebnis eines Laufs: neue oder geänderte Dateien seit dem Schnappschuss plus von der Harness gemeldete Pfade, gefiltert
- * (Abhängigkeiten, Temp, Build-Nebenprodukte, in Git-Projekten nur Nicht-Quelltext), ohne die schon angehängten.
+ * Result of a run: new or changed files since the snapshot plus paths reported by the harness, filtered
+ * (dependencies, temp, build byproducts, in git projects only non-source), without the already attached ones.
  */
 export async function collectResultFiles(root: string, before: Snapshot | null, reported: string[], exclude: Set<string>): Promise<ResultFile[]> {
   const git = isGitRepo(root)
@@ -101,7 +101,7 @@ export async function collectResultFiles(root: string, before: Snapshot | null, 
   for (const p of reported) {
     const abs = resolveFor(root, p)
     const rel = relative(root, abs)
-    // Gemeldete Dateien außerhalb des Arbeitsordners zählen auch – aber nur auf Schreibtisch/Downloads (mayRecord)
+    // Reported files outside the work folder count too – but only on Desktop/Downloads (mayRecord)
     if ((!rel.startsWith('..') ? isResultCandidate(rel) : isResultCandidate(basename(abs))) && mayRecord(abs)) paths.add(abs)
   }
   const out: ResultFile[] = []
@@ -118,13 +118,13 @@ export function resultFilesMeta(files: ResultFile[], root: string | null): Resul
   return { files, root, device: getCtx().deviceName }
 }
 
-/** Ausdrücklich angehängte Dateien (Werkzeug result_attach): müssen existieren; Ordner werden abgelehnt */
+/** Explicitly attached files (tool result_attach): must exist; folders are rejected */
 export function attachFiles(root: string | null, paths: string[]): { files: ResultFile[]; missing: string[] } {
   const files: ResultFile[] = []
   const missing: string[] = []
   for (const p of paths.slice(0, RESULT_FILES_MAX)) {
     const abs = resolveFor(root, p)
-    // Keine versteckten Dateien (~/.ssh, .env), keine Symlinks, nichts in Bundles – angehängt heißt in der Oberfläche lesbar
+    // No hidden files (~/.ssh, .env), no symlinks, nothing inside bundles – attached means readable in the UI
     const f = mayRecord(abs) ? fileOf(abs) : null
     if (f) files.push(f)
     else missing.push(p)
@@ -133,7 +133,7 @@ export function attachFiles(root: string | null, paths: string[]): { files: Resu
 }
 
 // ---------------------------------------------------------------------------------------------
-// Zugriff aus der Oberfläche: nur auf Dateien, die ein Chat als Ergebnis kennt oder die in einem Projekt-/Chat-Ordner liegen
+// Access from the UI: only to files a chat knows as a result or that are in a project/chat folder
 
 function realOr(p: string): string {
   try {
@@ -143,8 +143,8 @@ function realOr(p: string): string {
   }
 }
 
-// Wurzeln und verzeichnete Ergebnisse kurz zwischenspeichern: eine Kachelreihe fragt je Datei nach (sonst je Aufruf alle
-// Projekte, Threads und Ergebnis-Nachrichten aus der DB)
+// Briefly cache roots and recorded results: a row of tiles asks per file (otherwise all
+// projects, threads and result messages from the DB per call)
 const ACCESS_CACHE_MS = 3000
 let accessCache: { at: number; roots: string[]; recorded: Set<string> } | null = null
 
@@ -152,21 +152,21 @@ function accessState(): { roots: string[]; recorded: Set<string> } {
   if (accessCache && Date.now() - accessCache.at < ACCESS_CACHE_MS) return accessCache
   const repo = getRepo()
   const roots = new Set<string>()
-  // Lokale und Docker-Projekte (Bind-Mount: derselbe Pfad auf diesem Mac); SSH-Pfade liegen auf einem anderen Rechner
+  // Local and Docker projects (bind mount: the same path on this Mac); SSH paths are on another machine
   for (const p of repo.listProjects(true)) {
-    // Docker nur mit echtem Ordner hier, nie / oder das ganze Home (falsch eingebundener Container)
+    // Docker only with a real folder here, never / or the whole home (incorrectly mounted container)
     const here = isLocal(p.location) || (!!p.location?.startsWith('docker:') && !!p.path && dockerRootOk(p.path))
     if (p.path && here) roots.add(realOr(p.path))
     for (const t of repo.listThreads(p.id)) if (t.worktreePath && here) roots.add(realOr(t.worktreePath))
   }
-  // Kopien von SSH-Ergebnissen (nur verzeichnete werden geholt)
+  // Copies of SSH results (only recorded ones are fetched)
   roots.add(realOr(remoteCacheDir()))
   const recorded = new Set(repo.listMessagesByKind('result_files').flatMap((m) => ((m.meta as unknown as ResultFilesMeta).files ?? []).map((f) => f.path)))
   accessCache = { at: Date.now(), roots: [...roots], recorded }
   return accessCache
 }
 
-/** Docker-Projektordner als Zugriffswurzel: muss hier existieren und darf weder / noch das Home oder ein Ordner darüber sein */
+/** Docker project folder as access root: must exist here and must be neither / nor home nor a folder above it */
 function dockerRootOk(path: string): boolean {
   const real = realOr(path)
   if (!existsSync(real)) return false
@@ -174,12 +174,12 @@ function dockerRootOk(path: string): boolean {
   return !home.startsWith(real.endsWith(sep) ? real : real + sep)
 }
 
-/** Außerhalb der Projekt-/Chat-Ordner nur diese üblichen Ablageorte (Export auf den Schreibtisch, Downloads) */
+/** Outside the project/chat folders only these common storage locations (export to Desktop, Downloads) */
 function outsideAllowed(real: string): boolean {
   return ['Desktop', 'Downloads'].map((d) => realOr(join(homedir(), d))).some((r) => real.startsWith(r + sep))
 }
 
-/** Ergebnis darf verzeichnet werden: unter einer Wurzel oder auf Schreibtisch/Downloads, nichts Verstecktes, kein Symlink */
+/** Result may be recorded: under a root or on Desktop/Downloads, nothing hidden, no symlink */
 function mayRecord(abs: string): boolean {
   const real = realOr(abs)
   if (BUNDLE.test(real) || isSymlink(abs)) return false
@@ -187,17 +187,17 @@ function mayRecord(abs: string): boolean {
   return root ? !hasHiddenPart(relative(root, real)) : outsideAllowed(real) && !hasHiddenPart(real)
 }
 
-/** Versteckte Ordner/Dateien (~/.ssh, .env …) sind nie Ergebnisse; Alrauns eigene Ablage .leitstand ausgenommen */
+/** Hidden folders/files (~/.ssh, .env …) are never results; except Alraune's own storage .leitstand */
 function hasHiddenPart(rel: string): boolean {
   return rel.split(sep).some((part) => part.startsWith('.') && part !== '.leitstand' && part !== '..')
 }
 
-/** Bundles (.app usw.) sind Ordner – Ordner lehnt fileOf ohnehin ab; zusätzlich nie etwas in einem Bundle */
+/** Bundles (.app etc.) are folders – fileOf rejects folders anyway; additionally never anything inside a bundle */
 const BUNDLE = /\.(app|bundle|framework|plugin|kext|pkg|mpkg|prefPane|appex|xpc)(\/|$)/i
 
 /**
- * Zugriff der Oberfläche (Vorschau, Im Finder zeigen, Kopieren): nur echte Dateien, deren aufgelöster Pfad (Symlinks
- * aufgelöst) unter einem Projekt-, Worktree- oder Chat-Ordner liegt oder die ein Chat als Ergebnis verzeichnet hat.
+ * UI access (preview, Show in Finder, copy): only real files whose resolved path (symlinks
+ * resolved) is under a project, worktree or chat folder or that a chat recorded as a result.
  */
 export function mayAccess(path: string): boolean {
   if (!isAbsolute(path)) return false
@@ -207,7 +207,7 @@ export function mayAccess(path: string): boolean {
   const { roots, recorded } = accessState()
   const root = roots.find((r) => real === r || real.startsWith(r.endsWith(sep) ? r : r + sep))
   if (root) return !hasHiddenPart(relative(root, real))
-  // verzeichnet (macOS: /tmp ↔ /private/tmp), keine Datei als Symlink und nichts Verstecktes auf dem Weg
+  // recorded (macOS: /tmp ↔ /private/tmp), no file as a symlink and nothing hidden along the way
   return (recorded.has(abs) || recorded.has(real)) && !isSymlink(abs) && !hasHiddenPart(real)
 }
 
@@ -219,14 +219,14 @@ function isSymlink(p: string): boolean {
   }
 }
 
-/** Der Pfad, der wirklich geöffnet/gezeigt wird: Symlinks aufgelöst, damit Endungsprüfung und Öffnen dieselbe Datei meinen */
+/** The path that is actually opened/shown: symlinks resolved so extension check and opening mean the same file */
 export function realTarget(path: string): string | null {
   if (!mayAccess(path)) return null
   const real = realOr(resolve(path))
   return fileOf(real) ? real : null
 }
 
-/** Nach dem Verzeichnen neuer Ergebnisse gilt der Zugriff sofort */
+/** After recording new results, access applies immediately */
 export function forgetAccessCache(): void {
   accessCache = null
 }
@@ -236,7 +236,7 @@ export function requireAccess(path: string): string {
   return resolve(path)
 }
 
-/** „Öffnen“: Endung des aufgelösten Ziels zählt (bild.png → start.command wird abgelehnt) */
+/** "Open": the extension of the resolved target counts (bild.png → start.command is rejected) */
 export function openTarget(path: string): string | null {
   const real = realTarget(path)
   return real && isOpenable(real) && isOpenable(path) ? real : null
@@ -250,12 +250,12 @@ export function fileInfos(paths: string[], root: string | null): ResultFileInfo[
   })
 }
 
-/** Bilder, die das Fenster selbst anzeigen kann (im <img> laufen auch in SVG keine Skripte) */
+/** Images the window can display itself (inside <img> no scripts run, even in SVG) */
 const WEB_IMAGES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.avif': 'image/avif' }
-/** Bis zu dieser Größe geht ein nicht verkleinerbares Bild unverändert ans Fenster */
+/** Up to this size an image that can't be shrunk goes to the window unchanged */
 export const RAW_IMAGE_MAX = 10 * 1024 * 1024
 
-/** Gedrehtes Foto (EXIF-Ausrichtung ≠ 1)? Das Fenster dreht es selbst richtig, beim Verkleinern ginge die Angabe verloren. */
+/** Rotated photo (EXIF orientation ≠ 1)? The window rotates it correctly itself; shrinking would lose the information. */
 export function isRotatedJpeg(bytes: Buffer): boolean {
   if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8) return false
   for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff && bytes[at + 1] !== 0xda; ) {
@@ -278,12 +278,12 @@ export function isRotatedJpeg(bytes: Buffer): boolean {
   return false
 }
 
-/** Verkleinert PNG/JPEG auf höchstens size Pixel Kantenlänge (PNG-Bytes); null = nicht lesbar */
+/** Shrinks PNG/JPEG to at most size pixels edge length (PNG bytes); null = not readable */
 export type ShrinkImage = (path: string, size: number) => Buffer | null
 
 /**
- * Vorschaubild als data-URL. PNG und JPEG verkleinert Alraune selbst (shrink), andere Web-Bilder gehen unverändert ans
- * Fenster; nur der Rest (PDF, Video, HEIC …) braucht Quick Look. Zwischengespeichert nach Pfad, Größe und Änderungszeit.
+ * Thumbnail as a data URL. Alraune shrinks PNG and JPEG itself (shrink), other web images go to the window
+ * unchanged; only the rest (PDF, video, HEIC …) needs Quick Look. Cached by path, size and modification time.
  */
 export async function thumbnail(path: string, size = 480, shrink?: ShrinkImage): Promise<string | null> {
   const abs = requireAccess(path)
@@ -320,7 +320,7 @@ export async function thumbnail(path: string, size = 480, shrink?: ShrinkImage):
   return `data:image/png;base64,${readFileSync(out).toString('base64')}`
 }
 
-/** Anfang einer Textdatei (Vorschau); Markdown deutlich länger, weil die Vorschau es gerendert als Ganzes zeigt */
+/** Beginning of a text file (preview); Markdown considerably longer because the preview shows it rendered as a whole */
 export function textHead(path: string, maxBytes?: number): string | null {
   const abs = requireAccess(path)
   const f = fileOf(abs)
@@ -329,7 +329,7 @@ export function textHead(path: string, maxBytes?: number): string | null {
   return buf.toString('utf8')
 }
 
-/** Kopie in einen Ordner; vorhandene Namen bekommen „ (2)“ usw. */
+/** Copy into a folder; existing names get " (2)" etc. */
 export function copyInto(paths: string[], target: string): string[] {
   mkdirSync(target, { recursive: true })
   const done: string[] = []
@@ -346,7 +346,7 @@ export function copyInto(paths: string[], target: string): string[] {
   return done
 }
 
-/** Werkzeug result_attach: Dateien als Ergebnis an den Chat hängen (Verweis, die Datei bleibt, wo sie ist) */
+/** Tool result_attach: attach files to the chat as results (reference, the file stays where it is) */
 export function attachToThread(threadId: string, paths: string[], note?: string): { files: ResultFile[]; missing: string[] } {
   const repo = getRepo()
   const t = repo.getThread(threadId)
@@ -362,7 +362,7 @@ export function attachToThread(threadId: string, paths: string[], note?: string)
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sammlungen (Chat, Projekt) und nachträgliche Kacheln für ältere Antworten
+// Collections (chat, project) and retroactive tiles for older answers
 
 function entriesOf(messages: Message[]): ResultFileEntry[] {
   const seen = new Set<string>()
@@ -372,7 +372,7 @@ function entriesOf(messages: Message[]): ResultFileEntry[] {
     for (const f of meta.files ?? []) {
       if (seen.has(f.path)) continue
       seen.add(f.path)
-      // SSH-Ergebnisse liegen am Ziel: gelten als vorhanden (die Vorschau holt der Kanal), lokale werden geprüft
+      // SSH results are on the target: considered present (the channel fetches the preview), local ones are checked
       if (f.path.startsWith(REMOTE_PREFIX)) {
         out.push({ ...f, threadId: m.threadId, root: meta.root ?? null, exists: true })
         continue
@@ -395,8 +395,8 @@ export function filesOfProject(projectId: string): ResultFileEntry[] {
 }
 
 /**
- * Ältere Antworten (vor den Kacheln): im Text genannte Dateien, die es im Arbeitsordner gibt. Nur gelesen – nichts wird
- * gespeichert, verschoben oder gelöscht. Antworten, auf die schon eine Kachel-Nachricht folgt, bleiben außen vor.
+ * Older answers (before tiles): files named in the text that exist in the work folder. Read only – nothing is
+ * stored, moved or deleted. Answers already followed by a tile message are left out.
  */
 export function filesInText(threadId: string): { messageId: string; files: ResultFile[] }[] {
   const repo = getRepo()

@@ -1,5 +1,5 @@
-// Grundbausteine nach alraune-mobile.css: Text, Knöpfe, Chips, Karten, Gruppen, Zeilen, Segmente, Schalter.
-// Styling inline aus den Theme-Tokens, keine StyleSheet-Objekte.
+// Basic building blocks after alraune-mobile.css: text, buttons, chips, cards, groups, rows, segments, switches.
+// Styling inline from the theme tokens, no StyleSheet objects.
 import type { ReactNode } from 'react'
 import { ActivityIndicator, Pressable, Switch, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { ChevronRight } from 'lucide-react-native'
@@ -35,7 +35,7 @@ export function Txt({
   )
 }
 
-/** Überschrift in Space Grotesk (.disp). */
+/** Heading in Space Grotesk (.disp). */
 export function Display({ children, size = 34, weight = 'medium', style, lines }: { children: ReactNode; size?: number; weight?: 'medium' | 'semibold' | 'bold'; style?: StyleProp<TextStyle>; lines?: number }) {
   const { c } = useTheme()
   const family = weight === 'bold' ? fonts.displayBold : weight === 'semibold' ? fonts.display : fonts.displayMedium
@@ -46,13 +46,13 @@ export function Display({ children, size = 34, weight = 'medium', style, lines }
   )
 }
 
-/** Abschnittslabel in Space Mono, Großbuchstaben (.lbl). */
+/** Section label in Space Mono, uppercase (.lbl). */
 export function Label({ children, style }: { children: string; style?: StyleProp<TextStyle> }) {
   const { c } = useTheme()
   return <Text style={[{ fontFamily: fonts.label, fontSize: 11, letterSpacing: 0.44, color: c.muted, textTransform: 'uppercase' }, style]}>{children}</Text>
 }
 
-/** Label links, optionaler Link rechts (z. B. „Alle Geräte“). */
+/** Label on the left, optional link on the right (e.g. "All devices"). */
 export function SectionHeader({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   const { c } = useTheme()
   return (
@@ -69,7 +69,7 @@ export function SectionHeader({ title, action, onAction }: { title: string; acti
   )
 }
 
-/** Runder 44-pt-Knopf mit Icon (.ib). */
+/** Round 44 pt button with an icon (.ib). */
 export function IconButton({
   icon,
   label,
@@ -127,7 +127,7 @@ export function Dot({ kind, size = 8 }: { kind: DotKind; size?: number }) {
   )
 }
 
-/** Chip (.chip): neutral, an (.on) oder Akzent (.acc). */
+/** Chip (.chip): neutral, on (.on) or accent (.acc). */
 export function Chip({ children, icon, variant = 'default', onPress, label }: { children: ReactNode; icon?: ReactNode; variant?: 'default' | 'on' | 'acc'; onPress?: () => void; label?: string }) {
   const { c } = useTheme()
   const bg = variant === 'on' ? c.ink : variant === 'acc' ? c.accentSoft : c.bg
@@ -155,7 +155,7 @@ export function Chip({ children, icon, variant = 'default', onPress, label }: { 
   )
 }
 
-/** Pille in der Eingabeleiste (.pill). */
+/** Pill in the input bar (.pill). */
 export function Pill({ children, icon, onPress, label, style }: { children: string; icon?: ReactNode; onPress?: () => void; label?: string; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme()
   return (
@@ -201,7 +201,7 @@ export function Tag({ children, variant = 'default', dot }: { children: string; 
   )
 }
 
-/** Karte (.card); mit onPress als Knopf. */
+/** Card (.card); a button with onPress. */
 export function Card({
   children,
   onPress,
@@ -233,15 +233,15 @@ export function Card({
   )
 }
 
-/** Gruppe von Zeilen (.group). */
+/** Group of rows (.group). */
 export function Group({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme()
   return <View style={[{ backgroundColor: c.raised, borderRadius: radius.group, overflow: 'hidden' }, style]}>{children}</View>
 }
 
 /**
- * Zeile in einer Gruppe (.row). `first` unterdrückt die Trennlinie oben.
- * `disabledHint` zeigt den Eintrag ausgegraut mit Hinweis (z. B. „kommt später“).
+ * Row in a group (.row). `first` suppresses the separator at the top.
+ * `disabledHint` shows the entry greyed out with a hint (e.g. "coming later").
  */
 export function Row({
   title,
@@ -305,7 +305,7 @@ export function Row({
   )
 }
 
-/** Farbiges Quadrat-Icon in Einstellungs-Zeilen (.ico). */
+/** Colored square icon in settings rows (.ico). */
 export function IconTile({ children, color }: { children: ReactNode; color: string }) {
   return <View style={{ width: 30, height: 30, borderRadius: 8, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>{children}</View>
 }
@@ -365,7 +365,7 @@ export function Button({
   )
 }
 
-/** Segment-Umschalter (.seg). */
+/** Segmented control (.seg). */
 export function Segmented<T extends string>({ options, value, onChange }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   const { c } = useTheme()
   return (
@@ -407,7 +407,7 @@ export function Radio({ on }: { on: boolean }) {
   return <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: on ? 7 : 2, borderColor: on ? c.accent : c.line2 }} />
 }
 
-/** Auswahlkarte mit Radio (Entscheidung, Gerätewahl). */
+/** Choice card with a radio (decision, device choice). */
 export function OptionCard({ on, onPress, title, subtitle, left, disabled, label }: { on: boolean; onPress?: () => void; title: string; subtitle?: string | null; left?: ReactNode; disabled?: boolean; label?: string }) {
   const { c } = useTheme()
   return (
@@ -452,11 +452,11 @@ export function Toggle({ value, onChange, label, disabled }: { value: boolean; o
   return <Switch value={value} onValueChange={onChange} disabled={disabled} accessibilityLabel={label} trackColor={{ true: c.run, false: c.line2 }} ios_backgroundColor={c.line2} />
 }
 
-/** Harness-Kachel (.hl), z. B. „C“ für Claude Code. */
+/** Harness tile (.hl), e.g. "C" for Claude Code. */
 export function HarnessBadge({ harness, size = 30 }: { harness: string; size?: number }) {
   const { c, isDark } = useTheme()
   const m = harnessMeta(harness)
-  // Dunkle Kacheln (Codex, Grok) brauchen im Dunkelmodus eine Kante, sonst verschwinden sie
+  // Dark tiles (Codex, Grok) need an edge in dark mode, otherwise they disappear
   return (
     <View style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center', borderWidth: isDark ? 1 : 0, borderColor: c.line2 }}>
       <Text style={{ fontFamily: fonts.displayBold, fontSize: size * 0.43, color: '#ffffff' }}>{m.short}</Text>
@@ -464,7 +464,7 @@ export function HarnessBadge({ harness, size = 30 }: { harness: string; size?: n
   )
 }
 
-/** Fortschrittsbalken (.bar). */
+/** Progress bar (.bar). */
 export function Bar({ value }: { value: number }) {
   const { c } = useTheme()
   const pct = Math.max(0, Math.min(1, value))
@@ -475,7 +475,7 @@ export function Bar({ value }: { value: number }) {
   )
 }
 
-/** Hinweis- oder Fehlerzeile. */
+/** Hint or error row. */
 export function Notice({ text, tone = 'info', action, onAction }: { text: string; tone?: 'info' | 'error' | 'warn'; action?: string; onAction?: () => void }) {
   const { c } = useTheme()
   const bg = tone === 'error' ? c.dangerBg : tone === 'warn' ? c.warnBg : c.accentSoft

@@ -1,4 +1,4 @@
-// Projekteinstellungen: alle früheren Einstellungen bleiben erreichbar, Mitteilungen lassen sich je Projekt abschalten.
+// Project settings: all earlier settings stay reachable, notifications can be switched off per project.
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,13 +9,13 @@ import { getNotifyPrefs, setNotifyPrefs } from '../src/main/projects/notify-pref
 const SRC = join(__dirname, '..', 'src', 'renderer', 'src')
 const dialog = readFileSync(join(SRC, 'components', 'project', 'ProjectSettingsDialog.tsx'), 'utf8')
 
-describe('Projekteinstellungen', () => {
-  it('Navigation wie in Claude: drei Gruppen, acht Bereiche', () => {
+describe('project settings', () => {
+  it('navigation like in Claude: three groups, eight sections', () => {
     for (const label of ['General', 'Notifications', 'Memory', 'Routing', 'Environment', 'Tools', 'Usage', 'Advanced']) expect(dialog).toContain(`label: '${label}'`)
     expect(dialog).toMatch(/width=\{810\} height=\{675\}/)
   })
 
-  it('jede frühere Einstellung ist im Dialog erreichbar', () => {
+  it('every earlier setting is reachable in the dialog', () => {
     const reachable = {
       'Name': "act('projects.update', p.id, { name",
       'Anweisungen': 'instructions',
@@ -39,21 +39,21 @@ describe('Projekteinstellungen', () => {
     for (const [name, anchor] of Object.entries(reachable)) expect(dialog, name).toContain(anchor)
   })
 
-  it('der Kontext-Tab verweist auf die Einstellungen statt sie zu doppeln', () => {
+  it('the context tab points to the settings instead of duplicating them', () => {
     const ctx = readFileSync(join(SRC, 'views', 'project', 'ContextTab.tsx'), 'utf8')
     expect(ctx).toContain("kind: 'projectSettings'")
     for (const moved of ['<PermissionsSection', '<CostGrid', '<StorageSection', '<LocationSettings']) expect(ctx).not.toContain(moved)
   })
 })
 
-describe('Mitteilungen je Projekt', () => {
+describe('notifications per project', () => {
   let projectId = ''
   beforeAll(() => {
     initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-notify-')), deviceName: 'Test' })
     projectId = getRepo().createProject({ name: 'App', path: mkdtempSync(join(tmpdir(), 'leitstand-notify-p-')) }).id
   })
 
-  it('ohne Eintrag ist alles an; Abweichungen werden gespeichert, „alles an“ räumt den Eintrag weg', () => {
+  it('without an entry everything is on; deviations are saved, "all on" removes the entry', () => {
     expect(getNotifyPrefs(projectId)).toEqual({ decisions: true, finished: true, failed: true, reminders: true, coordinatorAuto: true })
     expect(setNotifyPrefs(projectId, { finished: false })).toEqual({ decisions: true, finished: false, failed: true, reminders: true, coordinatorAuto: true })
     expect(getNotifyPrefs(projectId).finished).toBe(false)

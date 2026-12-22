@@ -17,7 +17,7 @@ import { t } from '@shared/i18n'
 const GROUP_ORDER: StatusGroup[] = ['needs', 'running', 'review', 'reminder', 'done']
 const reasonCache = new Map<string, string>()
 
-/** Harness-Abzeichen, das beim Darüberfahren die Routing-Begründung lädt. */
+/** Harness badge that loads the routing rationale on hover. */
 function ReasonBadge({ thread }: { thread: Thread }) {
   const [reason, setReason] = useState(reasonCache.get(thread.id))
   return (
@@ -46,7 +46,7 @@ export function ThreadsTab() {
   const [artOpen, setArtOpen] = useState(true)
   const [preview, setPreviewDialog] = useState<Artifact | null>(null)
   const openContent = useOpenContent()
-  // Im Projekt als Tab im Inhalts-Panel, sonst als Dialog
+  // In a project as a tab in the content panel, otherwise as a dialog
   const setPreview = (a: Artifact) => openContent({ kind: 'artifact', artifactId: a.id, title: a.title }) || setPreviewDialog(a)
 
   const groups = useMemo(() => {
@@ -59,7 +59,7 @@ export function ThreadsTab() {
     for (const k of GROUP_ORDER) g[k].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     return g
   }, [threads, q])
-  // Nicht unter der Maus umsortieren (neue Aktivität rückt erst nach, wenn die Maus ruht oder die Liste verlässt)
+  // Don't reorder under the mouse (new activity only moves up when the mouse rests or leaves the list)
   const stable = useStableOrder(
     GROUP_ORDER.flatMap((k) => groups[k]),
     (t) => t.id
@@ -93,7 +93,7 @@ export function ThreadsTab() {
                   title={a.title}
                   className="flex h-[84px] min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-line bg-raised text-left transition-colors hover:border-line3"
                 >
-                  {/* Kachel in der bisherigen Größe: Miniatur füllt den oberen Teil, darunter Titel und Alter in einer Zeile */}
+                  {/* Tile at the previous size: thumbnail fills the top part, below it title and age on one line */}
                   <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} label={KIND_TINT[a.kind].label} className="min-h-0 w-full flex-1 border-b border-line" />
                   <span className="flex items-baseline gap-1 px-2 py-1 text-xs">
                     <span className="min-w-0 truncate text-ink">{a.title}</span>

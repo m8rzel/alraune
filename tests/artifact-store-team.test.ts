@@ -1,5 +1,5 @@
-// Live-Artefakte (Stufe 3, Team): signierte Speicher-Einträge, Prüfung beim Eintreffen (owner, admin, Rolle,
-// Wiedereinspielen), Grabsteine statt Fehlen, Grenzen beim Eintreffen und private Daten je Person.
+// Live artifacts (stage 3, team): signed store entries, check on arrival (owner, admin, role,
+// replay), tombstones instead of absence, limits on arrival and private data per person.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -53,15 +53,15 @@ afterEach(() => {
   resetStoreLimits()
 })
 
-describe('Signaturen und Prüfung beim Eintreffen', () => {
-  it('eigene Einträge werden signiert; fremde, gefälschte und alte werden verworfen', async () => {
+describe('Signatures and check on arrival', () => {
+  it('own entries are signed; foreign, forged and old ones are discarded', async () => {
     const s = await sodium()
     setCommentAuthority(() => ({ me: 'anna', moderator: false }))
     await ok({ op: 'store.set', path: 'posts/p1', data: { text: 'von Anna' } })
     expect(stampStoreRecords(s, getRepo(), projectId, 'anna', anna.signSecret)).toBe(1)
     const signed = valueOf('posts/p1')!
     expect(verifyStoreSig(s, anna.signPublic, projectId, artifactId, 'store', 'posts/p1', signed)).toBe(true)
-    // anderer Bereich, anderer Pfad: passt nicht
+    // different area, different path: does not match
     expect(verifyStoreSig(s, anna.signPublic, projectId, artifactId, 'storeadmin', 'posts/p1', signed)).toBe(false)
     expect(verifyStoreSig(s, anna.signPublic, projectId, artifactId, 'store', 'posts/p2', signed)).toBe(false)
 
@@ -78,36 +78,36 @@ describe('Signaturen und Prüfung beim Eintreffen', () => {
     const storeSigBytesOf = (s2: typeof s, r: Rec) => storeSig.storeSigBytes(s2, projectId, artifactId, 'store', 'posts/p1', r)
     const later = new Date(Date.parse(signed.at) + 1000).toISOString()
 
-    // Bob überschreibt Annas Eintrag (gültig signiert von Bob): verworfen (owner-Sammlung)
+    // Bob overwrites Anna's entry (validly signed by Bob): discarded (owner collection)
     const bobs = sign(bob, { data: { text: 'überschrieben' }, owner: 'anna', by: 'bob', at: later })
     expect(checkIncomingStore(s, ctx, bobs, signed, (a) => members.get(a))).toBe('reject')
-    // Bob übernimmt den Eintrag (owner = bob): verworfen
+    // Bob takes over the entry (owner = bob): discarded
     expect(checkIncomingStore(s, ctx, sign(bob, { data: {}, owner: 'bob', by: 'bob', at: later }), signed, (a) => members.get(a))).toBe('reject')
-    // Bob löscht Annas Eintrag per Grabstein: verworfen
+    // Bob deletes Anna's entry via tombstone: discarded
     expect(checkIncomingStore(s, ctx, sign(bob, { data: {}, owner: 'anna', by: 'bob', at: later, deleted: true }), signed, (a) => members.get(a))).toBe('reject')
-    // Anna ändert ihren eigenen: angenommen
+    // Anna changes her own: accepted
     expect(checkIncomingStore(s, ctx, sign(anna, { data: { text: 'neu' }, owner: 'anna', by: 'anna', at: later }), signed, (a) => members.get(a))).toBe('accept')
-    // gefälscht: „by: anna“, aber von Bob signiert
+    // forged: "by: anna", but signed by Bob
     expect(checkIncomingStore(s, ctx, sign(bob, { data: { text: 'neu' }, owner: 'anna', by: 'anna', at: later }), signed, (a) => members.get(a))).toBe('reject')
-    // Wiedereinspielen einer älteren, gültig signierten Fassung
+    // replay of an older, validly signed version
     expect(checkIncomingStore(s, ctx, signed, { ...signed, at: later }, (a) => members.get(a))).toBe('reject')
-    // ohne Signatur: Überschreiben nie
+    // without signature: never overwrite
     expect(checkIncomingStore(s, ctx, { data: {}, owner: 'anna', by: 'anna', at: later }, signed, (a) => members.get(a))).toBe('reject')
-    // unbekannter Signierer: später erneut, solange die Mitgliederliste unvollständig ist – sonst verworfen
+    // unknown signer: retry later while the member list is incomplete – otherwise discarded
     expect(checkIncomingStore(s, ctx, sign(bob, { data: {}, owner: 'x', by: 'x', at: later }), null, (a) => members.get(a))).toBe('later')
     expect(checkIncomingStore(s, { ...ctx, complete: true }, sign(bob, { data: {}, owner: 'x', by: 'x', at: later }), null, (a) => members.get(a))).toBe('reject')
-    // unsigniert unter eigenem Namen oder „local“: nie (sonst signierte dieses Gerät fremde Einträge)
+    // unsigned under own name or "local": never (otherwise this device would sign foreign entries)
     const ictx = { ...ctx, rule: 'interact', path: 'posts/neu' }
     expect(checkIncomingStore(s, ictx, { data: {}, owner: 'carl', by: 'carl', at: later }, null, (a) => members.get(a))).toBe('reject')
     expect(checkIncomingStore(s, ictx, { data: {}, owner: 'local', by: 'local', at: later }, null, (a) => members.get(a))).toBe('reject')
     expect(checkIncomingStore(s, ictx, { data: {}, owner: 'bob', by: 'bob', at: later }, null, (a) => members.get(a))).toBe('accept')
-    // Zeit weit in der Zukunft: verworfen
+    // time far in the future: discarded
     const far = new Date(Date.now() + 3 * 86_400_000).toISOString()
     expect(checkIncomingStore(s, ctx, sign(anna, { data: {}, owner: 'anna', by: 'anna', at: far }), signed, (a) => members.get(a))).toBe('reject')
-    // Lesende schreiben nicht
+    // readers do not write
     const ctx2 = { ...ctx, rule: 'interact', path: 'posts/p1' }
     expect(checkIncomingStore(s, ctx2, sign(bob, { data: {}, owner: 'viewer', by: 'viewer', at: later }), null, (a) => members.get(a))).toBe('reject')
-    // admin-Sammlung: nur owner/admin
+    // admin collection: only owner/admin
     const actx = { projectId, artifactId, scope: 'storeadmin', path: 'info/i1', rule: 'admin', me: 'carl', complete: true }
     const asig = (who: Identity, by: string) => {
       const r: Rec = { data: { t: 1 }, owner: by, by, at: later }
@@ -117,7 +117,7 @@ describe('Signaturen und Prüfung beim Eintreffen', () => {
     expect(checkIncomingStore(s, actx, asig(bob, 'bob'), null, (a) => (a === 'bob' ? { key: bob.signPublic, role: 'admin' } : undefined))).toBe('accept')
   })
 
-  it('writeLocal übernimmt nur, was die Prüfung annimmt; Fehlen löscht nichts', () => {
+  it('writeLocal only takes over what the check accepts; absence deletes nothing', () => {
     const repo = getRepo()
     const before = valueOf('posts/p1')!
     const content = readLocal(repo, dataDir, `store:${artifactId}`, projectId) as { kind: 'store'; title: string; records: Record<string, string> }
@@ -129,15 +129,15 @@ describe('Signaturen und Prüfung beim Eintreffen', () => {
     expect(ok2).toBe(true)
     expect(valueOf('posts/p1')).toEqual(before)
     expect(valueOf('posts/p9')?.owner).toBe('bob')
-    // leerer Stand: nichts gelöscht
+    // empty state: nothing deleted
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { kind: 'store', title: '', records: {} })).toBe(true)
     expect(valueOf('posts/p1')).toEqual(before)
-    // „later“: false, damit der Stand erneut geschrieben wird
+    // "later": false, so that the state is written again
     const other = JSON.stringify({ data: {}, owner: 'x', by: 'x', at: new Date().toISOString() })
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { kind: 'store', title: '', records: { 'posts/px': other } }, { storeCheck: () => 'later' })).toBe(false)
   })
 
-  it('Grenzen beim Eintreffen: älteste zuerst, auf allen Geräten gleich', () => {
+  it('limits on arrival: oldest first, the same on all devices', () => {
     const repo = getRepo()
     const used = repo.db.prepare("SELECT COUNT(*) AS n FROM artifact_store WHERE artifact_id = ? AND scope <> 'private'").get(artifactId) as { n: number }
     const records: Record<string, string> = {}
@@ -146,22 +146,22 @@ describe('Signaturen und Prüfung beim Eintreffen', () => {
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { kind: 'store', title: '', records })).toBe(true)
     const n = repo.db.prepare("SELECT COUNT(*) AS n FROM artifact_store WHERE artifact_id = ? AND scope <> 'private'").get(artifactId) as { n: number }
     expect(n.n).toBe(10_000)
-    // die jüngsten fehlen
+    // the newest are missing
     expect(valueOf(`viel/${String(10_009 - used.n).padStart(5, '0')}`)).toBeNull()
     expect(valueOf('viel/00000')).not.toBeNull()
     repo.db.prepare("DELETE FROM artifact_store WHERE artifact_id = ? AND path LIKE 'viel/%'").run(artifactId)
   })
 })
 
-describe('Zurückschreiben ins gemeinsame Dokument', () => {
-  it('ein nicht übernommener, neuerer Eintrag wird vom alten lokalen Stand nicht überschrieben', async () => {
+describe('Writing back into the shared document', () => {
+  it('a newer entry that was not taken over is not overwritten by the old local state', async () => {
     const Y = await import('yjs')
     const { ingest, render } = await import('../src/main/sync/collab-model')
     const old = JSON.stringify({ data: { v: 1 }, owner: 'anna', by: 'anna', at: new Date(1000).toISOString() })
     const neu = JSON.stringify({ data: { v: 2 }, owner: 'anna', by: 'anna', at: new Date(2000).toISOString() })
     const d = new Y.Doc()
     ingest(d, { kind: 'store', title: '', records: { 'a/1': neu } }, 'remote')
-    // lokal steht noch die alte Fassung (z. B. „later“), daneben eine neue eigene Änderung
+    // locally there is still the old version (e.g. "later"), next to it a new own change
     const mine = JSON.stringify({ data: {}, owner: 'me', by: 'me', at: new Date(3000).toISOString() })
     ingest(d, { kind: 'store', title: '', records: { 'a/1': old, 'b/1': mine } }, 'local')
     const r = render(d) as { records: Record<string, string> }
@@ -170,8 +170,8 @@ describe('Zurückschreiben ins gemeinsame Dokument', () => {
   })
 })
 
-describe('Kein Einfrieren von Pfaden', () => {
-  it('Zeit weit in der Zukunft oder verworfene Fassung: der eigene Stand gewinnt beim Zurückschreiben', async () => {
+describe('No freezing of paths', () => {
+  it('time far in the future or discarded version: own state wins when writing back', async () => {
     const Y = await import('yjs')
     const { ingest, render } = await import('../src/main/sync/collab-model')
     const { storeRejected, storeValueHash } = await import('../src/main/sync/collab-local')
@@ -180,7 +180,7 @@ describe('Kein Einfrieren von Pfaden', () => {
     const mine = JSON.stringify({ data: { v: 'meins' }, owner: 'me', by: 'me', at: new Date().toISOString() })
     const d = new Y.Doc()
     ingest(d, { kind: 'store', title: '', records: { 'a/1': future, 'a/2': soon } }, 'remote')
-    // verworfene Fassung merken (wie writeStore bei „reject“)
+    // remember discarded version (like writeStore on "reject")
     const repo = getRepo()
     const key = `store:${artifactId}` as const
     writeLocal(repo, dataDir, key, projectId, { kind: 'store', title: '', records: { 'a/2': soon } }, { storeCheck: () => 'reject' })
@@ -193,24 +193,24 @@ describe('Kein Einfrieren von Pfaden', () => {
     const r = render(d) as { records: Record<string, string> }
     expect(r.records['a/1']).toBe(mine)
     expect(r.records['a/2']).toBe(mine)
-    // eine neuere, andere Fassung am gemerkten Pfad wird nicht überschrieben
+    // a newer, different version at the remembered path is not overwritten
     const newer = JSON.stringify({ data: { v: 'neuer' }, owner: 'x', by: 'x', at: new Date(Date.now() + 7_200_000).toISOString() })
     ingest(d, { kind: 'store', title: '', records: { 'a/2': newer } }, 'remote')
     ingest(d, { kind: 'store', title: '', records: { 'a/2': mine } }, 'local', over())
     expect((render(d) as { records: Record<string, string> }).records['a/2']).toBe(newer)
-    // angenommen: nicht mehr gemerkt
+    // accepted: no longer remembered
     writeLocal(repo, dataDir, key, projectId, { kind: 'store', title: '', records: { 'a/2': soon } }, { storeCheck: () => 'accept' })
     expect(storeRejected(repo, key).has('a/2')).toBe(false)
     repo.db.prepare("DELETE FROM artifact_store WHERE artifact_id = ? AND path LIKE 'a/%'").run(artifactId)
   })
 })
 
-describe('Grenzen und gleiche Zeit', () => {
-  it('Änderungen zählen mit ihrem Zuwachs gegen 5 MB; schrumpfende gehen durch', () => {
+describe('Limits and equal time', () => {
+  it('changes count with their growth against 5 MB; shrinking ones go through', () => {
     const repo = getRepo()
     const base = new Date(Date.now() - 60_000).getTime()
     const big = (i: number, n: number, t: number) => JSON.stringify({ data: { x: 'y'.repeat(n) }, owner: 'x', by: 'x', at: new Date(t).toISOString(), i })
-    // 80 Einträge à ~68 KB ≈ 5,4 MB → nur so viele, wie unter 5 MB passen (Rest frei < 68 KB)
+    // 80 entries of ~68 KB each ≈ 5.4 MB → only as many as fit under 5 MB (rest free < 68 KB)
     const records: Record<string, string> = {}
     for (let i = 0; i < 80; i++) records[`gross/${String(i).padStart(3, '0')}`] = big(i, 68_000, base + i)
     writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { kind: 'store', title: '', records })
@@ -218,7 +218,7 @@ describe('Grenzen und gleiche Zeit', () => {
     expect(size()).toBeLessThanOrEqual(5 * 1024 * 1024)
     const first = 'gross/000'
     const small = JSON.stringify({ data: { x: 'kurz' }, owner: 'x', by: 'x', at: new Date(base + 1000).toISOString() })
-    // wächst ein kleiner Eintrag über die Grenze: nicht übernommen
+    // a small entry growing over the limit: not taken over
     const smallPath = 'gross/klein'
     repo.db.prepare("INSERT OR REPLACE INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, 'store', ?, 'x')").run(artifactId, smallPath, small)
     const before = size()
@@ -226,13 +226,13 @@ describe('Grenzen und gleiche Zeit', () => {
     writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { kind: 'store', title: '', records: { [smallPath]: big(0, Math.min(free + 1000, 69_000), base + 2000) } })
     expect(free + 1000).toBeLessThan(69_000)
     expect(valueOf(smallPath)).toEqual(JSON.parse(small))
-    // schrumpfen geht immer
+    // shrinking always works
     writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { kind: 'store', title: '', records: { [first]: JSON.stringify({ data: {}, owner: 'x', by: 'x', at: new Date(base + 3000).toISOString() }) } })
     expect(valueOf(first)?.data).toEqual({})
     repo.db.prepare("DELETE FROM artifact_store WHERE artifact_id = ? AND path LIKE 'gross/%'").run(artifactId)
   })
 
-  it('gleiche Zeit: die signierte Fassung ersetzt die unsignierte, nicht umgekehrt', async () => {
+  it('equal time: the signed version replaces the unsigned one, not the other way round', async () => {
     const s = await sodium()
     const Y = await import('yjs')
     const { ingest, render } = await import('../src/main/sync/collab-model')
@@ -253,36 +253,36 @@ describe('Grenzen und gleiche Zeit', () => {
   })
 })
 
-describe('Löschen als Grabstein', () => {
-  it('delete hinterlässt einen Grabstein, den Lesen und Abfragen nicht zeigen', async () => {
+describe('Deletion as tombstone', () => {
+  it('delete leaves a tombstone that reading and queries do not show', async () => {
     await ok({ op: 'store.set', path: 'notizen/n1', data: { a: 1 } })
     expect(await ok({ op: 'store.delete', path: 'notizen/n1' })).toBe(true)
     expect(valueOf('notizen/n1')?.deleted).toBe(true)
     expect(await ok({ op: 'store.get', path: 'notizen/n1' })).toBeNull()
     expect(await ok({ op: 'store.query', collection: 'notizen' })).toEqual([])
     expect(await ok({ op: 'store.delete', path: 'notizen/n1' })).toBe(false)
-    // neu anlegen geht, Zeit liegt nach dem Grabstein
+    // creating anew works, time is after the tombstone
     const t = valueOf('notizen/n1')!.at
     await ok({ op: 'store.set', path: 'notizen/n1', data: { a: 2 } })
     expect(Date.parse(valueOf('notizen/n1')!.at)).toBeGreaterThan(Date.parse(t))
   })
 })
 
-describe('Private Daten je Person', () => {
-  it('users/<ich>/… nur für mich, nie im Abgleich', async () => {
+describe('Private data per person', () => {
+  it('users/<me>/… only for me, never in sync', async () => {
     setCommentAuthority(() => ({ me: 'anna', moderator: false }))
     await ok({ op: 'store.set', path: 'users/anna/notizen/n1', data: { geheim: true } })
     expect((await ok({ op: 'store.get', path: 'users/anna/notizen/n1' })).data).toEqual({ geheim: true })
-    // auch wer nur lesen darf, schreibt seine eigenen privaten Daten
+    // even someone who may only read writes their own private data
     setArtifactGuard(() => 'viewer')
     await ok({ op: 'store.set', path: 'users/anna/notizen/n2', data: { x: 1 } })
     setArtifactGuard(null)
-    // Admins sehen fremde private Daten nicht
+    // admins do not see others' private data
     setCommentAuthority(() => ({ me: 'chef', moderator: true }))
     expect(await call({ op: 'store.get', path: 'users/anna/notizen/n1' })).toMatchObject({ ok: false, code: 'forbidden' })
     expect(await call({ op: 'store.query', collection: 'users/anna/notizen' })).toMatchObject({ ok: false, code: 'forbidden' })
     expect(await call({ op: 'store.set', path: 'users/anna/notizen/n3', data: {} })).toMatchObject({ ok: false, code: 'forbidden' })
-    // nicht im gemeinsamen Stand, eingeschleust wird es auch nicht
+    // not in the shared state, and it is not smuggled in either
     const repo = getRepo()
     for (const key of [`store:${artifactId}`, `storeadmin:${artifactId}`] as const) {
       const c = readLocal(repo, dataDir, key, projectId) as { records: Record<string, string> }

@@ -1,7 +1,7 @@
-// Bibliothek: Angepinntes und Ordner-Zuordnung je Artefakt/Doc in der Tabelle settings, damit beides beim
-// Gerätewechsel mitzieht (handoff/bundle.ts nimmt die Schlüssel der Artefakte und Docs des Projekts mit).
-// Schlüssel: library.pin.<eintrag> (Wert { type, at }) und library.folder.<eintrag> (Wert: Ordnername).
-// <eintrag> ist die Artefakt-ID bzw. „doc:<docId>“ – wie in der Oberfläche (LibraryEntry.id).
+// Library: pinned items and folder assignment per artifact/doc in the settings table, so both move along on a
+// device switch (handoff/bundle.ts takes the keys of the project's artifacts and docs along).
+// Keys: library.pin.<entry> (value { type, at }) and library.folder.<entry> (value: folder name).
+// <entry> is the artifact ID or "doc:<docId>" – as in the UI (LibraryEntry.id).
 import type { LibraryPin, LibraryPrefs } from '@shared/api/hub'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
@@ -18,7 +18,7 @@ const MAX_TYPE = 40
 
 const docIdOf = (key: string): string | null => (key.startsWith('doc:') ? key.slice(4) : null)
 
-/** Projekt und Titel des Eintrags oder null, wenn es ihn nicht (mehr) gibt. */
+/** Project and title of the entry, or null if it does not exist (any more). */
 function targetOf(key: string): { projectId: string; title: string } | null {
   const docId = docIdOf(key)
   const r = docId
@@ -35,7 +35,7 @@ function parse(raw: unknown): unknown {
   }
 }
 
-/** Angepinntes (älteste zuerst) und Ordner-Zuordnung; Einträge ohne Artefakt/Doc fallen weg. */
+/** Pinned items (oldest first) and folder assignment; entries without an artifact/doc are dropped. */
 export function getLibraryPrefs(): LibraryPrefs {
   const rows = db().prepare("SELECT key, value FROM settings WHERE key LIKE 'library.pin.%' OR key LIKE 'library.folder.%'").all() as Row[]
   const pins: LibraryPin[] = []
@@ -66,7 +66,7 @@ function changed(): void {
   emitUi({ type: 'library.updated' })
 }
 
-/** Anpinnen (pin = { type, at }) oder lösen (null). */
+/** Pin (pin = { type, at }) or unpin (null). */
 export function setLibraryPin(key: string, pin: { type: string; at: string } | null, notify = true): void {
   if (pin === null) db().prepare('DELETE FROM settings WHERE key = ?').run(LIBRARY_PIN_PREFIX + key)
   else {
@@ -78,7 +78,7 @@ export function setLibraryPin(key: string, pin: { type: string; at: string } | n
   if (notify) changed()
 }
 
-/** In einen Ordner legen (Name) oder auf die oberste Ebene nehmen (null). */
+/** Put into a folder (name) or move to the top level (null). */
 export function setLibraryFolder(key: string, folder: string | null, notify = true): void {
   const name = folder?.replace(/\s+/g, ' ').trim() ?? ''
   if (!name) db().prepare('DELETE FROM settings WHERE key = ?').run(LIBRARY_FOLDER_PREFIX + key)
@@ -91,8 +91,8 @@ export function setLibraryFolder(key: string, folder: string | null, notify = tr
 }
 
 /**
- * Einmalige Übernahme der früheren localStorage-Werte. Vorhandene DB-Werte gewinnen (z. B. schon von einem anderen
- * Gerät übertragen); Einträge, die es nicht mehr gibt, werden übersprungen. Liefert die Zahl übernommener Werte.
+ * One-time migration of the former localStorage values. Existing DB values win (e.g. already transferred from another
+ * device); entries that no longer exist are skipped. Returns the number of migrated values.
  */
 export function importLocalLibraryPrefs(input: { pins?: { key: string; type: string; at: string }[]; folders?: Record<string, string> }): number {
   let n = 0
@@ -113,7 +113,7 @@ export function importLocalLibraryPrefs(input: { pins?: { key: string; type: str
   return n
 }
 
-/** Nach dem Löschen eines Artefakts/Docs: seine Schlüssel entfernen. */
+/** After deleting an artifact/doc: remove its keys. */
 export function forgetLibraryKeys(key: string): void {
   db().prepare('DELETE FROM settings WHERE key IN (?, ?)').run(LIBRARY_PIN_PREFIX + key, LIBRARY_FOLDER_PREFIX + key)
   changed()

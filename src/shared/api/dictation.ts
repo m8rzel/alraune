@@ -1,27 +1,27 @@
-// Diktat über den nativen macOS-Helfer (Spracherkennung auf dem Gerät, ohne Schlüssel).
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt; Ereignisse kommen als UiEvent 'dictation.event'.
+// Dictation via the native macOS helper (on-device speech recognition, without keys).
+// Mixed into LeitstandApi (src/shared/ipc.ts); events arrive as UiEvent 'dictation.event'.
 
 export interface DictationAvailability {
   available: boolean
-  /** Deutscher Grund, wenn nicht verfügbar. */
+  /** German reason if not available. */
   reason?: string
 }
 
-/** Ereignisse einer Diktat-Sitzung. partial/final enthalten jeweils den ganzen bisher erkannten Text. */
+/** Events of a dictation session. partial/final each contain the whole text recognized so far. */
 export type DictationEvent =
   | { kind: 'ready' }
   | { kind: 'partial'; text: string }
-  /** Eingangspegel 0…1, etwa 25 Werte je Sekunde */
+  /** Input level 0…1, about 25 values per second */
   | { kind: 'level'; value: number }
   | { kind: 'final'; text: string }
   | { kind: 'error'; code: string; message: string }
-  /** Der Helfer ist beendet; danach kommt nichts mehr. */
+  /** The helper has ended; nothing more comes after that. */
   | { kind: 'end' }
 
 export interface DictationApi {
   'dictation.available': () => DictationAvailability
-  /** Startet eine Sitzung (läuft schon eine, wird sie vorher beendet). Ereignisse tragen diese sessionId. */
+  /** Starts a session (if one is already running, it is ended first). Events carry this sessionId. */
   'dictation.start': () => { sessionId: string }
-  /** Beendet die Aufnahme; der Helfer schickt dann noch 'final'. */
+  /** Ends the recording; the helper then still sends 'final'. */
   'dictation.stop': (sessionId: string) => void
 }

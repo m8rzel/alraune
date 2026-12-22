@@ -1,12 +1,12 @@
-// Prüfen und Übernehmen für Projekte am SSH-Ort: dieselben git-Schritte wie lokal (diff.ts, merge.ts), nur am Ziel
-// ausgeführt – über runRemoteScript aus locations/remote.ts (derselbe Weg wie Worktree-Anlage und Läufe).
-// Jeder git-Aufruf ist ein eigenes `ssh -T … exec /bin/sh -c '<skript>'`; alle Argumente sind POSIX-gequotet.
-// Der Worktree eines Threads liegt am Ziel unter <repo>.leitstand-worktrees/<threadId> (remoteWorktreeScript).
+// Review and apply for projects at an SSH location: the same git steps as locally (diff.ts, merge.ts), only executed
+// at the target – via runRemoteScript from locations/remote.ts (the same path as worktree creation and runs).
+// Every git call is its own `ssh -T … exec /bin/sh -c '<script>'`; all arguments are POSIX-quoted.
+// A thread's worktree lives at the target under <repo>.leitstand-worktrees/<threadId> (remoteWorktreeScript).
 import { REMOTE_PATH_EXPORT, runRemoteScript, shq, type RemoteTarget } from '../locations/remote'
 import type { GitHost, GitResult } from './git'
 import { t as tr } from '@shared/i18n'
 
-/** Diffs können groß sein (lokal 64 MB). */
+/** Diffs can be large (locally 64 MB). */
 const REMOTE_MAX_BUFFER = 64 * 1024 * 1024
 
 function envLines(env?: Record<string, string>): string[] {
@@ -15,7 +15,7 @@ function envLines(env?: Record<string, string>): string[] {
     .map(([k, v]) => `${k}=${shq(v)}; export ${k}`)
 }
 
-/** Skript für einen git-Aufruf am Ziel (für Tests sichtbar). */
+/** Script for a git call at the target (visible for tests). */
 export function remoteGitScript(cwd: string, args: string[], env?: Record<string, string>): string {
   return [
     REMOTE_PATH_EXPORT,
@@ -36,7 +36,7 @@ export function remoteGitHost(t: RemoteTarget): GitHost {
     async run(cwd, args, env, timeoutMs) {
       const r = await runRemoteScript(t, remoteGitScript(cwd, args, env), { timeoutMs: timeoutMs ?? 60000, maxBuffer: REMOTE_MAX_BUFFER })
       if (!r) return unreachable(t)
-      // 255 = ssh selbst ist gescheitert (Verbindung, Schlüssel)
+      // 255 = ssh itself failed (connection, key)
       const err = r.stderr.trim() || (r.code === 255 ? tr('ssh connection to {host} failed', { host: t.host }) : r.code ? `Code ${r.code}` : '')
       return { ok: r.code === 0, code: r.code, out: r.stdout, err }
     }
@@ -44,7 +44,7 @@ export function remoteGitHost(t: RemoteTarget): GitHost {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Arbeitsordner des Threads am Ziel prüfen (ein Aufruf)
+// Check the thread's working folder at the target (one call)
 
 export interface RemoteWorkdirProbe {
   state: 'ok' | 'noproject' | 'norepo' | 'noworktree' | 'foreign' | 'wrongbranch' | 'unreachable'
@@ -55,8 +55,8 @@ export interface RemoteWorkdirProbe {
 }
 
 /**
- * Prüft am Ziel: Projektordner ist ein Repo, der Worktree des Threads liegt genau unter
- * <repo>.leitstand-worktrees/<threadId> (nie der Projektordner selbst), gehört zum selben Repo, ausgecheckter Branch.
+ * Checks at the target: the project folder is a repo, the thread's worktree lies exactly under
+ * <repo>.leitstand-worktrees/<threadId> (never the project folder itself), belongs to the same repo, checked-out branch.
  */
 export function remoteWorkdirScript(projectPath: string, worktreePath: string | null, threadId: string): string {
   const id = threadId.replace(/[^A-Za-z0-9_-]/g, '')
@@ -68,7 +68,7 @@ export function remoteWorkdirScript(projectPath: string, worktreePath: string | 
     'topreal=$(cd "$top" && pwd -P)',
     'echo "TOP=$topreal"',
     `exp="$topreal.leitstand-worktrees/${id}"`,
-    // Der gespeicherte Arbeitsordner kann ein Unterordner des Worktrees sein (Projekt in einem Unterordner des Repos)
+    // The stored working folder can be a subfolder of the worktree (project in a subfolder of the repo)
     ...(worktreePath ? [`w=${shq(worktreePath)}`, '[ -d "$w" ] || w="$exp"'] : ['w="$exp"']),
     '[ -d "$w" ] || { echo R=noworktree; exit 0; }',
     'root=$(git -C "$w" rev-parse --show-toplevel 2>/dev/null) || { echo R=noworktree; exit 0; }',
@@ -102,7 +102,7 @@ export async function probeRemoteWorkdir(t: RemoteTarget, projectPath: string, w
 }
 
 // ---------------------------------------------------------------------------------------------
-// Stand des Worktrees am Ziel: HEAD, Baum inkl. uncommitteter Änderungen (temporärer Index am Ziel), geänderte Dateien
+// State of the worktree at the target: HEAD, tree incl. uncommitted changes (temporary index at the target), changed files
 
 export function remoteSnapshotScript(root: string): string {
   return [
@@ -124,7 +124,7 @@ export function remoteSnapshotScript(root: string): string {
   ].join('\n')
 }
 
-/** Ausgabe: Zeile 1 tip, Zeile 2 tree, danach `status --porcelain -z`. */
+/** Output: line 1 tip, line 2 tree, then `status --porcelain -z`. */
 export function parseRemoteSnapshot(out: string): { tip: string; tree: string; status: string } | null {
   const a = out.indexOf('\n')
   const b = a < 0 ? -1 : out.indexOf('\n', a + 1)

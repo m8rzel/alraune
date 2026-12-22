@@ -1,5 +1,5 @@
-// „In Alraune öffnen“: Adresse der Link-Seite als App-Link. Format wie src/main/app-link.ts (parseAppLink):
-// alraune://link/<https|http>/<server>[/pfad]/l/<id>#<schlüssel> – der Schlüssel bleibt im Fragment.
+// "Open in Alraune": address of the link page as an app link. Format as in src/main/app-link.ts (parseAppLink):
+// alraune://link/<https|http>/<server>[/path]/l/<id>#<key> – the key stays in the fragment.
 export const APP_SCHEME = 'alraune'
 
 /** @param {{ protocol: string, host: string, pathname: string, hash: string }} loc */

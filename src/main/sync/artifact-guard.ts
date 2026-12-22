@@ -1,7 +1,7 @@
-// Rechte je Artefakt: Speichern lokal sperren, wenn dieses Konto an einem Doc/Design/Whiteboard eines geteilten Projekts
-// nur lesen oder kommentieren darf. Die Sperre setzt der Server durch (er nimmt die Änderung nicht an); hier verhindert
-// sie nur, dass lokal eine Fassung entsteht, die nie hinausgeht und beim nächsten Abgleich überschrieben wird.
-// Gesetzt wird die Prüfung einmal in der App (registerShareIpc); Tests mit mehreren Engines setzen keine.
+// Per-artifact permissions: block saving locally when this account may only read or comment on a doc/design/whiteboard
+// of a shared project. The server enforces the block (it does not accept the change); here it only prevents
+// a version from being created locally that never goes out and gets overwritten on the next sync.
+// The check is set once in the app (registerShareIpc); tests with multiple engines set none.
 import type { DocKey } from './collab-local'
 import { t } from '@shared/i18n'
 
@@ -12,26 +12,26 @@ export function setArtifactGuard(c: Check | null): void {
   check = c ?? (() => null)
 }
 
-/** Einschränkung an einem Artefakt (null = frei) */
+/** Restriction on an artifact (null = free) */
 export function artifactRestriction(projectId: string | null | undefined, doc: DocKey): 'viewer' | 'commenter' | null {
   return projectId ? check(projectId, doc) : null
 }
 
-/** Wirft mit verständlicher Meldung, wenn das Artefakt hier nur gelesen/kommentiert werden darf */
+/** Throws with an understandable message if the artifact may only be read/commented on here */
 export function assertArtifactWritable(projectId: string | null | undefined, doc: DocKey): void {
   const r = artifactRestriction(projectId, doc)
   if (r === 'viewer') throw new Error(t('You can only view this artifact in this shared project'))
   if (r === 'commenter') throw new Error(t('You can only comment on this artifact in this shared project, not edit it'))
 }
 
-/** Kommentieren: „Nur lesen“ (am Artefakt oder Leserolle im Projekt) sperrt es, „Nur kommentieren“ nicht */
+/** Commenting: "Read only" (on the artifact or reader role in the project) blocks it, "Comment only" does not */
 export function assertCanComment(projectId: string | null | undefined, doc: DocKey): void {
   if (artifactRestriction(projectId, doc) === 'viewer') throw new Error(t('You can only view this artifact in this shared project – commenting is not allowed'))
 }
 
-// Wer bin ich in einem Projekt (Konto, nur bei abgeglichenen Projekten) und darf ich fremde Kommentare löschen
-// (Besitzer/Admin im Bereich; lokal und privat: ja). Gesetzt in registerShareIpc; Tests setzen es selbst.
-// guest: Gast im Bereich (Live-Seiten bekommen dann keine Fähigkeiten)
+// Who am I in a project (account, only for synced projects) and may I delete others' comments
+// (owner/admin in the space; local and private: yes). Set in registerShareIpc; tests set it themselves.
+// guest: guest in the space (live pages then get no capabilities)
 type Authority = (projectId: string) => { me: string | null; moderator: boolean; guest?: boolean }
 let authority: Authority = () => ({ me: null, moderator: true })
 
@@ -43,7 +43,7 @@ export function commentAuthority(projectId: string | null | undefined): { me: st
   return projectId ? authority(projectId) : { me: null, moderator: true }
 }
 
-/** Eigener Kommentar? Ohne Konto am Kommentar: hier entstanden (oder von eigenen Geräten) */
+/** Own comment? Without an account on the comment: created here (or from own devices) */
 export function ownComment(author: string | null | undefined, me: string | null): boolean {
   return !author || author === me
 }

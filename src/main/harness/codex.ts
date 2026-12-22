@@ -1,7 +1,7 @@
-// Adapter für die Codex CLI: `codex exec --json` (JSONL-Events), Fortsetzen mit `codex exec resume <id>`.
-// Live geprüft mit codex 0.178.0 (tests/harness-codex-live.test.ts: Lauf und Fortsetzen); gebaut nach der offiziellen Doku
-// (developers.openai.com/codex, "Non-interactive mode"): Events thread.started, turn.started/completed/failed,
-// item.started/updated/completed mit item.type agent_message, reasoning, command_execution, file_change,
+// Adapter for the Codex CLI: `codex exec --json` (JSONL events), resume with `codex exec resume <id>`.
+// Checked live with codex 0.178.0 (tests/harness-codex-live.test.ts: run and resume); built according to the official docs
+// (developers.openai.com/codex, "Non-interactive mode"): events thread.started, turn.started/completed/failed,
+// item.started/updated/completed with item.type agent_message, reasoning, command_execution, file_change,
 // mcp_tool_call, web_search, todo_list, error.
 import { imagePathsOf } from '@shared/attachments'
 import { createHash } from 'node:crypto'
@@ -21,9 +21,9 @@ import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun,
 import { t as tr } from '@shared/i18n'
 
 const TOKEN_ENV = 'LEITSTAND_MCP_TOKEN'
-const tomlStr = (s: string) => JSON.stringify(s) // TOML-Basic-Strings sind mit JSON-Strings kompatibel
+const tomlStr = (s: string) => JSON.stringify(s) // TOML basic strings are compatible with JSON strings
 
-/** Sichtbare Modelle aus dem Modell-Cache der Codex-CLI (nur Namen, nur lesend). */
+/** Visible models from the Codex CLI's model cache (names only, read-only). */
 export function codexListedModels(codexHome: string): string[] {
   try {
     const d = JSON.parse(readFileSync(join(codexHome, 'models_cache.json'), 'utf8')) as { models?: Array<{ slug?: string; visibility?: string }> }
@@ -34,10 +34,10 @@ export function codexListedModels(codexHome: string): string[] {
 }
 
 /**
- * Ohne ausdrückliches Modell nimmt Codex das aus ~/.codex/config.toml. Ist das für das Abo nicht freigegeben
- * (nicht in der sichtbaren Modell-Liste), nehmen wir das erste freigegebene, statt mit Fehler abzubrechen.
- * Steht dort kein Modell, bleibt es bei Codex' eigenem Standard (null).
- * Der Regex nimmt die erste `model =`-Zeile; ein Modell nur in einem [profiles.x]-Block würde fälschlich greifen.
+ * Without an explicit model, Codex takes the one from ~/.codex/config.toml. If that isn't enabled for the subscription
+ * (not in the visible model list), we take the first enabled one instead of aborting with an error.
+ * If no model is set there, it stays with Codex's own default (null).
+ * The regex takes the first `model =` line; a model only in a [profiles.x] block would wrongly match.
  */
 export function codexFallbackModel(codexHome: string): string | null {
   const listed = codexListedModels(codexHome)
@@ -46,31 +46,31 @@ export function codexFallbackModel(codexHome: string): string | null {
   try {
     configured = /^\s*model\s*=\s*"([^"]+)"/m.exec(readFileSync(join(codexHome, 'config.toml'), 'utf8'))?.[1] ?? null
   } catch {
-    /* keine Konfiguration */
+    /* no configuration */
   }
   return configured && !listed.includes(configured) ? listed[0] : null
 }
 
-// Namen mit „SECRET“ filtert Codex aus der Umgebung seiner Shell-Befehle (Standard-Ausschluss *KEY*/*SECRET*/*TOKEN*
-// in shell_environment_policy, geprüft im Binary 0.178.0). Zusätzlich setzt codexSecretEnvArgs sie dort auf "".
-// Namen mit - oder _ bekommen ein kurzes Hash-Suffix, sonst ergäben „a-b“ und „a_b“ dieselbe Variable
+// Codex filters names containing "SECRET" out of the environment of its shell commands (default exclusion *KEY*/*SECRET*/*TOKEN*
+// in shell_environment_policy, checked in the 0.178.0 binary). Additionally codexSecretEnvArgs sets them to "" there.
+// Names with - or _ get a short hash suffix, otherwise "a-b" and "a_b" would yield the same variable
 const envName = (name: string, suffix: string) =>
   `LEITSTAND_MCP_SECRET_${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}${/[^a-z0-9]/.test(name) ? '_' + createHash('sha256').update(name).digest('hex').slice(0, 6).toUpperCase() : ''}_${suffix}`
 
-/** Variablen, die nie geleert werden (sonst findet die Shell von Codex keine Programme mehr o. ä.). */
+/** Variables that are never cleared (otherwise Codex's shell no longer finds programs or similar). */
 const NEVER_CLEAR = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TERM', 'TMPDIR', 'PWD', 'SSH_AUTH_SOCK', 'GPG_AGENT_INFO'])
 /**
- * Darf die Variable für die Shell geleert werden? Alle Namen aus extra.env stammen aus hub_connector_secrets
- * (stdio-env, auch harmlos benannte wie DATABASE_URL) bzw. sind LEITSTAND_MCP_SECRET_* – geleert wird alles außer
- * den Variablen, ohne die die Shell nicht funktioniert.
+ * May the variable be cleared for the shell? All names from extra.env come from hub_connector_secrets
+ * (stdio env, also harmlessly named ones like DATABASE_URL) or are LEITSTAND_MCP_SECRET_* – everything is cleared except
+ * the variables without which the shell doesn't work.
  */
 export const isClearableEnvName = (n: string) => !NEVER_CLEAR.has(n) && !/^LC_/.test(n)
 
 /**
- * Geheimnis-Variablen für die Shell-Befehle von Codex leeren: `shell_environment_policy.set.NAME=""`.
- * Bewusst nicht `exclude=[…]`: das würde eine eigene exclude-Liste des Nutzers ersetzen und bricht Codex, wenn
- * dessen Konfiguration `filters` nutzt („cannot mix filters with legacy exclude“). `set.NAME` ergänzt nur einen Schlüssel.
- * Die MCP-Server selbst bekommen ihre Werte weiter aus der Codex-Umgebung (env_http_headers, bearer_token_env_var, env_vars).
+ * Clear secret variables for Codex's shell commands: `shell_environment_policy.set.NAME=""`.
+ * Deliberately not `exclude=[…]`: that would replace a user's own exclude list and breaks Codex if
+ * its configuration uses `filters` ("cannot mix filters with legacy exclude"). `set.NAME` only adds a key.
+ * The MCP servers themselves keep getting their values from the Codex environment (env_http_headers, bearer_token_env_var, env_vars).
  */
 export function codexSecretEnvArgs(names: string[]): string[] {
   return [...new Set(names)].filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) && isClearableEnvName(n)).flatMap((n) => ['-c', `shell_environment_policy.set.${n}=""`])
@@ -78,15 +78,15 @@ export function codexSecretEnvArgs(names: string[]): string[] {
 const tomlKey = (k: string) => JSON.stringify(k)
 
 /**
- * Connectors (extraMcp) als Codex-`-c mcp_servers.<name>.…`. Geheimnisse nie in die Argumente:
- * Kopfzeilen über env_http_headers (Wert in einer Umgebungsvariable), stdio-Umgebung über env_vars (Durchreichen).
+ * Connectors (extraMcp) as Codex `-c mcp_servers.<name>.…`. Never secrets in the arguments:
+ * headers via env_http_headers (value in an environment variable), stdio environment via env_vars (pass-through).
  */
 export function codexExtraMcp(extra: McpServerSpec[] = [], perms?: ProjectPermissions | null): { args: string[]; env: Record<string, string> } {
   const args: string[] = []
   const env: Record<string, string> = {}
   for (const c of extra) {
     if (c.name === MCP_SERVER_NAME || !/^[a-z0-9_-]+$/.test(c.name)) continue
-    // Connector-Rechte (siehe codexConnectorConfig): abgelehnt → gar nicht einbinden
+    // Connector permissions (see codexConnectorConfig): rejected → don't include at all
     const pol = codexConnectorConfig(connectorServerPolicy(perms, c.name))
     if (!pol) continue
     const k = `mcp_servers.${c.name}`
@@ -112,7 +112,7 @@ export function codexExtraMcp(extra: McpServerSpec[] = [], perms?: ProjectPermis
       }
     }
     if (args.length === before) continue
-    // Ohne „approve“ blockiert Codex (approval_policy=never) jedes Werkzeug ohne readOnlyHint
+    // Without "approve", Codex (approval_policy=never) blocks every tool without readOnlyHint
     args.push('-c', `${k}.default_tools_approval_mode=${tomlStr(pol.defaultApproval)}`)
     if (pol.enabledTools) args.push('-c', `${k}.enabled_tools=[${pol.enabledTools.map(tomlStr).join(',')}]`)
     if (pol.disabledTools.length) args.push('-c', `${k}.disabled_tools=[${pol.disabledTools.map(tomlStr).join(',')}]`)
@@ -121,13 +121,13 @@ export function codexExtraMcp(extra: McpServerSpec[] = [], perms?: ProjectPermis
   return { args, env }
 }
 
-/** Codex meldet manche Hinweise (z. B. gekürzte Hook-Zeitlimits eigener Plugins) als error-Item, obwohl der Lauf weitergeht. */
+/** Codex reports some notices (e.g. shortened hook timeouts of its own plugins) as an error item although the run continues. */
 export function isCodexNotice(msg: string): boolean {
-  // „Model metadata for `x` not found. Defaulting to fallback metadata …“ ist eine Warnung; der echte Fehler folgt getrennt
+  // "Model metadata for `x` not found. Defaulting to fallback metadata …" is a warning; the real error follows separately
   return /^\s*(warning:|clamping .*hook timeout|model metadata for .* not found\. defaulting to fallback)/i.test(msg)
 }
 
-/** Abgelaufene oder fehlende Anmeldung (z. B. ChatGPT-Token nicht erneuerbar) → deutscher Hinweis mit dem Login-Befehl. */
+/** Expired or missing sign-in (e.g. ChatGPT token not renewable) → German notice with the login command. */
 const CODEX_AUTH_RE = /access token could not be refreshed|please log out and sign in again|not logged in to (codex|chatgpt)/i
 
 export function codexAuthHint(msg: string): string {
@@ -135,7 +135,7 @@ export function codexAuthHint(msg: string): string {
   return `${msg}\n${tr('Codex is no longer signed in at the work location – run `codex login` in the terminal there (for SSH on the target machine).')}`
 }
 
-/** Namen der MCP-Server aus der Codex-Konfiguration (nur lesend; [mcp_servers.<name>] bzw. [mcp_servers."<name>"] – Inline-Tabellen und '…'-Namen erkennt das nicht). */
+/** Names of the MCP servers from the Codex configuration (read-only; [mcp_servers.<name>] or [mcp_servers."<name>"] – inline tables and '…' names aren't recognized). */
 export function codexConfiguredMcpServers(toml: string): string[] {
   const names = new Set<string>()
   for (const m of toml.matchAll(/^\s*\[mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))(?:\]|\.)/gm)) names.add(m[1] ?? m[2])
@@ -147,21 +147,21 @@ function codexConfigToml(codexHome: string): string {
   try {
     return readFileSync(join(codexHome, 'config.toml'), 'utf8')
   } catch {
-    return '' // keine Konfiguration
+    return '' // no configuration
   }
 }
 
 /**
- * Koordinator: Connectors, die so heißen wie ein eigener Server in config.toml (z. B. aus Codex übernommen), bekommen
- * einen eigenen Schlüssel – sonst würde der abgeschaltete Eintrag des Nutzers sie mit abschalten oder Codex beide Einträge
- * (command + url) zusammenführen.
+ * Coordinator: connectors named like a user's own server in config.toml (e.g. taken over from Codex) get
+ * their own key – otherwise the user's disabled entry would disable them too or Codex would merge both entries
+ * (command + url).
  */
 export function codexCoordinatorConnectors(extra: McpServerSpec[], codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')): McpServerSpec[] {
   const own = new Set(codexConfiguredMcpServers(codexConfigToml(codexHome)))
   const taken = new Set([...own, ...extra.map((c) => c.name)])
   return extra.map((c) => {
     if (!own.has(c.name)) return c
-    // Ausweichname, der weder beim Nutzer noch bei einem anderen Connector vergeben ist
+    // Fallback name that is taken neither by the user nor by another connector
     let name = `${c.name}-leitstand`
     for (let i = 2; taken.has(name); i++) name = `${c.name}-leitstand-${i}`
     taken.add(name)
@@ -170,8 +170,8 @@ export function codexCoordinatorConnectors(extra: McpServerSpec[], codexHome = p
 }
 
 /**
- * Schaltet für den Koordinator alle MCP-Server des Nutzers ab: die aus config.toml per enabled=false, die aus Plugins
- * und Apps über die Feature-Schalter (per `codex mcp list` geprüft; Plugin-Server lassen sich nicht einzeln abschalten).
+ * Disables all of the user's MCP servers for the coordinator: those from config.toml via enabled=false, those from plugins
+ * and apps via the feature switches (checked with `codex mcp list`; plugin servers can't be disabled individually).
  */
 export function codexUserMcpOffArgs(codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')): string[] {
   const toml = codexConfigToml(codexHome)
@@ -183,30 +183,30 @@ export function codexUserMcpOffArgs(codexHome = process.env.CODEX_HOME || join(h
 export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check']
   if (input.model) args.push('-m', input.model)
-  // Docker: der Container ist die Grenze. Codex' eigene Sandbox (bwrap) braucht Namespaces, die ein Container ohne
-  // Zusatzrechte nicht hat (belegt mit codex exec im Container) → dort ohne eigene Sandbox. Lokal und SSH: workspace-write.
-  // Koordinator: nur lesen (Codex-Sandbox read-only); seine Arbeit läuft über die Leitstand-Werkzeuge.
-  // Stufe „Frei“: ohne Sandbox (Codex kann ohnehin nicht nachfragen)
+  // Docker: the container is the boundary. Codex's own sandbox (bwrap) needs namespaces that a container without
+  // extra privileges doesn't have (confirmed with codex exec in the container) → no own sandbox there. Local and SSH: workspace-write.
+  // Coordinator: read only (Codex sandbox read-only); its work runs via the Leitstand tools.
+  // Level "Frei": without sandbox (Codex can't ask anyway)
   const sandbox = isCoordinatorRun(input) ? 'read-only' : input.location.kind === 'docker' || perms?.level === 'free' ? 'danger-full-access' : 'workspace-write'
   args.push('-c', `sandbox_mode="${sandbox}"`, '-c', 'approval_policy="never"')
   if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
-  // Koordinator: MCP-Server des Nutzers aus (die read-only-Sandbox gilt nicht für MCP-Aufrufe) – nur die Leitstand-Werkzeuge
+  // Coordinator: the user's MCP servers off (the read-only sandbox doesn't apply to MCP calls) – only the Leitstand tools
   if (isCoordinatorRun(input)) args.push(...codexUserMcpOffArgs())
-  // Projekt-Rechte, soweit Codex sie ohne Rückfrage abbilden kann (Schreibordner, Netzwerk)
+  // Project permissions, as far as Codex can map them without asking (write folders, network)
   if (perms) args.push(...codexPermissionArgs(perms))
   if (input.mcp?.url) {
     args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.url=${tomlStr(input.mcp.url)}`)
     args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.bearer_token_env_var=${tomlStr(TOKEN_ENV)}`)
-    // Leitstand-Werkzeuge (Checkliste, Entscheidungen, Browser) prüfen ihre Rechte selbst; ohne „approve“ blockiert Codex sie
+    // Leitstand tools (checklist, decisions, browser) check their permissions themselves; without "approve" Codex blocks them
     args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.default_tools_approval_mode="approve"`)
   }
   const extra = codexExtraMcp(input.extraMcp, perms)
   args.push(...extra.args)
   args.push(...codexSecretEnvArgs([...Object.keys(extra.env), ...(input.mcp?.url ? [TOKEN_ENV] : [])]))
   if (input.resumeSessionId) args.push('resume', input.resumeSessionId)
-  // Angehängte Bilder nativ übergeben (nur lokal, nur vorhandene Dateien). `--image=` statt `-i`: die Option ist variadisch.
+  // Pass attached images natively (local only, only existing files). `--image=` instead of `-i`: the option is variadic.
   if (input.location.kind === 'local') for (const img of imagePathsOf(input.prompt).filter((p) => existsSync(p))) args.push(`--image=${img}`)
-  args.push('-') // Auftrag von stdin
+  args.push('-') // Task from stdin
   return args
 }
 
@@ -288,7 +288,7 @@ export class CodexJsonParser {
         const name = `mcp__${it.server ?? 'mcp'}__${it.tool ?? 'tool'}`
         useOnce(name, it.arguments ?? {})
         if (done) {
-          // MCP-Ergebnis: Text der Blöcke; Bilder getrennt (nie als Base64 im Text)
+          // MCP result: text of the blocks; images separately (never as Base64 in the text)
           const output = it.error?.message ?? (it.result ? toolOutputText(it.result.content ?? it.result) : '')
           out.push(withImages({ type: 'tool_result', id, output: String(output), isError: it.status === 'failed' || !!it.error }, it.result ? toolOutputImages(it.result.content ?? it.result) : []))
         }
@@ -296,11 +296,11 @@ export class CodexJsonParser {
       }
       case 'web_search':
         useOnce('web_search', { query: it.query })
-        // Abschluss melden (ohne Text): sonst bliebe der Schritt offen und eine wartende Nachricht käme erst am Ende an
+        // Report completion (without text): otherwise the step would stay open and a waiting message would only arrive at the end
         if (done) out.push({ type: 'tool_result', id, output: '' })
         break
       case 'todo_list':
-        // Laufend aktualisierte Liste → als Checklisten-Werkzeug melden (der ThreadManager übernimmt sie)
+        // Continuously updated list → report as a checklist tool (the ThreadManager takes it over)
         out.push({ type: 'tool_use', id: `${id}:${phase}`, name: 'todo_list', input: { items: it.items ?? [] }, summary: tr('Updates the checklist') })
         break
       case 'error':
@@ -314,9 +314,9 @@ export class CodexJsonParser {
 export class CodexAdapter implements HarnessAdapter {
   readonly id = 'codex' as const
   /**
-   * Nachrichten während des Laufs: nach dem Werkzeugschritt unterbrechen und mit `codex exec resume` fortsetzen.
-   * `codex exec` beantwortet SIGINT/SIGTERM mit `turn/interrupt` (wie Esc in der TUI): fertige Schritte bleiben in der
-   * Sitzung (codex-rs/exec/src/lib.rs, Dezember 2026).
+   * Messages during the run: interrupt after the tool step and resume with `codex exec resume`.
+   * `codex exec` answers SIGINT/SIGTERM with `turn/interrupt` (like Esc in the TUI): finished steps stay in the
+   * session (codex-rs/exec/src/lib.rs, December 2026).
    */
   readonly midRunInput = 'after_step' as const
   constructor(private opts: { binary?: string } = {}) {}
@@ -343,7 +343,7 @@ export class CodexAdapter implements HarnessAdapter {
     info.binaryPath = bin
     const v = await runQuiet(bin, ['--version'])
     info.version = v ? extractVersion(v.stdout) : null
-    // Nur lesend: Login-Datei (ChatGPT-Anmeldung oder API-Key)
+    // Read only: login file (ChatGPT sign-in or API key)
     const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
     info.loggedIn = existsSync(join(codexHome, 'auth.json')) || !!process.env.OPENAI_API_KEY
     info.plan = existsSync(join(codexHome, 'auth.json')) ? 'ChatGPT' : process.env.OPENAI_API_KEY ? 'API-Key' : null
@@ -356,8 +356,8 @@ export class CodexAdapter implements HarnessAdapter {
 
   start(runInput: HarnessRunInput): HarnessRun {
     const parser = new CodexJsonParser()
-    // Koordinator: keine Projekt-Rechte (die gelten für Threads, die schreiben). Connectors nur die im Plus-Menü
-    // eingeschalteten, über den Proxy und dort nur lesend; ohne Rechte gilt „auto“ (nur readOnlyHint läuft).
+    // Coordinator: no project permissions (they apply to threads that write). Connectors only those enabled in the plus
+    // menu, via the proxy and read-only there; without permissions "auto" applies (only readOnlyHint runs).
     const coordinator = isCoordinatorRun(runInput)
     const input = coordinator ? { ...runInput, extraMcp: codexCoordinatorConnectors(coordinatorExtraMcp(runInput) ?? []) } : runInput
     const model = input.model ?? codexFallbackModel(process.env.CODEX_HOME || join(homedir(), '.codex'))
@@ -372,7 +372,7 @@ export class CodexAdapter implements HarnessAdapter {
       stdin: promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId),
       onJson: (o) => {
         const evs = parser.parse(o)
-        // SSH: abgelaufener Login am Ziel → im Prüfergebnis vermerken, damit das Routing Codex dort nicht mehr wählt
+        // SSH: expired login on the target → note it in the check result so routing no longer picks Codex there
         if (input.location.kind === 'ssh' && input.location.host && evs.some((e) => (e.type === 'error' && CODEX_AUTH_RE.test(e.message)) || (e.type === 'result' && e.isError && CODEX_AUTH_RE.test(e.text))))
           noteRemoteLoginFailure(input.projectId, `ssh:${input.location.host}`, 'codex', tr('Last run on the target: login expired – run `codex login` in the terminal there'))
         return evs

@@ -1,5 +1,5 @@
-// macOS-Mitteilungen: wenn ein Thread auf dich wartet (Entscheidung, Frage) oder fertig/fehlgeschlagen ist.
-// Klick holt das Fenster nach vorn. Mitteilungen erscheinen nur, wenn kein Leitstand-Fenster den Fokus hat.
+// macOS notifications: when a thread is waiting for you (decision, question) or is done/failed.
+// Click brings the window to the front. Notifications only appear when no Leitstand window has focus.
 import { app, BrowserWindow, Notification } from 'electron'
 import { HARNESS_LABELS, INBOX_PROJECT_ID } from '@shared/types'
 import { getRepo } from '../context'
@@ -24,7 +24,7 @@ function focusApp(): void {
 }
 
 function notify(title: string, body: string): void {
-  // Test-Instanzen (LEITSTAND_TEST=1) melden sich nie per System-Mitteilung
+  // Test instances (LEITSTAND_TEST=1) never notify via system notification
   if (!Notification.isSupported() || process.env.LEITSTAND_TEST === '1') return
   if (BrowserWindow.getAllWindows().some((w) => w.isFocused())) return
   const n = new Notification({ title, body: body.slice(0, 240), silent: false })
@@ -46,14 +46,14 @@ registerStarter('notify', () => {
     if (!(a.kind === 'finished' ? prefs.finished : a.kind === 'failed' ? prefs.failed : prefs.decisions)) return
     const p = getRepo().getProject(a.thread.projectId)
     const who = `${HARNESS_LABELS[a.thread.harness]} · ${p?.name ?? ''}`.trim()
-    // Mitteilungen zeigen kein Markdown: Titel und erste Zeile als reiner Text
+    // Notifications show no Markdown: title and first line as plain text
     const title = plainTitle(a.thread.title)
     const text = plainInline(a.text)
     if (a.kind === 'finished') notify(tr('“{title}” is done', { title }), `${who}\n${text}`)
     else if (a.kind === 'failed') notify(tr('“{title}” has failed', { title }), `${who}\n${text}`)
     else notify(tr('“{title}” needs you', { title }), text)
   })
-  // Erinnerungen: jede halbe Minute fällige auslösen
+  // Reminders: fire due ones every half minute
   const tick = () => {
     for (const t of fireDueReminders()) if (getNotifyPrefs(t.projectId).reminders) notify(tr('Reminder: “{title}”', { title: plainTitle(t.title) }), t.stepText ?? tr('You wanted to take another look at this thread.'))
   }

@@ -1,13 +1,13 @@
-// Inkognito-Chat (wie bei claude.ai): lebt nur im Arbeitsspeicher des Hauptprozesses. Nichts davon landet in der
-// Datenbank, in der Seitenleiste, im Abgleich, im Gerätewechsel oder im Projektgedächtnis. Beim Verlassen räumt
-// der Leitstand die Sitzungsdateien weg, die die Harness selbst angelegt hat (src/main/incognito/).
+// Incognito chat (as on claude.ai): lives only in the main process's memory. None of it ends up in the
+// database, the sidebar, sync, device switching or project memory. On leaving, Leitstand
+// cleans up the session files the harness itself created (src/main/incognito/).
 import type { HarnessId } from '../types'
 
 /**
- * Harnesses für den Inkognito-Chat: nur, wo der lesende Lauf nachweislich ohne MCP-Server und Hooks aus der
- * Nutzer-Konfiguration startet und sich die Sitzungsdateien sicher löschen lassen. Gemini lädt im lesenden Modus noch
- * die MCP-Server und Hooks aus ~/.gemini/settings.json; OpenCode speichert in einer Datenbank. Das Aufräumen kennt
- * Gemini trotzdem schon (src/main/incognito/session-files.ts). Grok läuft dafür mit eigenem HOME (grokIsolationEnv).
+ * Harnesses for the incognito chat: only where the read-only run demonstrably starts without MCP servers and hooks from the
+ * user configuration and the session files can be deleted safely. In read-only mode Gemini still loads
+ * the MCP servers and hooks from ~/.gemini/settings.json; OpenCode stores into a database. The cleanup already knows
+ * Gemini anyway (src/main/incognito/session-files.ts). Grok runs with its own HOME for this (grokIsolationEnv).
  */
 export const INCOGNITO_HARNESSES: HarnessId[] = ['claude-code', 'codex', 'grok']
 
@@ -15,7 +15,7 @@ export interface IncognitoMessage {
   id: string
   role: 'user' | 'assistant' | 'tool' | 'error' | 'status'
   text: string
-  /** Antwort wird noch geschrieben */
+  /** Answer is still being written */
   streaming?: boolean
 }
 
@@ -24,16 +24,16 @@ export interface IncognitoChat {
   harness: HarnessId
   model: string | null
   status: 'running' | 'idle' | 'failed'
-  /** Kurze Zeile, was gerade passiert (null = nichts) */
+  /** Short line about what is happening right now (null = nothing) */
   step: string | null
   messages: IncognitoMessage[]
 }
 
 export interface IncognitoApi {
-  /** Neuen Inkognito-Chat mit der ersten Nachricht starten. harness null = automatisch (erste angemeldete). */
+  /** Start a new incognito chat with the first message. harness null = automatic (first signed-in one). */
   'incognito.start': (input: { prompt: string; harness?: HarnessId | null; model?: string | null }) => IncognitoChat
   'incognito.send': (chatId: string, text: string) => void
   'incognito.stop': (chatId: string) => void
-  /** Chat verlassen: Lauf beenden, Sitzungsdateien der Harness und Arbeitsordner löschen, Zustand vergessen. */
+  /** Leave the chat: end the run, delete the harness's session files and the working folder, forget the state. */
   'incognito.end': (chatId: string) => void
 }

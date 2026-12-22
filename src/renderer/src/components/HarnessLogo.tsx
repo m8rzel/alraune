@@ -1,5 +1,5 @@
-// Harness- und Anbieter-Logos in einheitlicher Kachel, mit Name und Status.
-// Symbole aus den Icon-Paketen (siehe lib/brand-icons.ts und docs/BRANDING.md); ohne Symbol: Initialen-Kachel.
+// Harness and provider logos in a uniform tile, with name and status.
+// Symbols from the icon packages (see lib/brand-icons.ts and docs/BRANDING.md); without a symbol: initials tile.
 import type React from 'react'
 import { t } from '@shared/i18n'
 import { useId } from 'react'
@@ -12,7 +12,7 @@ import { BRAND_ICONS, type BrandIcon } from '../lib/brand-icons'
 import { modelBrandId } from '../lib/model-brand'
 import { cx, harnessStyle, ld } from '../lib/format'
 
-/** Füllfarbe einfarbiger Symbole: fast schwarze Marken in Textfarbe, sonst Markenfarbe (im Dunkeln etwas heller). */
+/** Fill color of monochrome symbols: near-black brands in the text color, otherwise the brand color (a bit lighter in dark mode). */
 function monoFill(icon: BrandIcon): string {
   const h = icon.hex.replace('#', '')
   const lum = (parseInt(h.slice(0, 2), 16) + parseInt(h.slice(2, 4), 16) + parseInt(h.slice(4, 6), 16)) / 3
@@ -20,12 +20,12 @@ function monoFill(icon: BrandIcon): string {
   return ld(icon.hex, `color-mix(in srgb, ${icon.hex} 75%, white)`)
 }
 
-/** Nur das Symbol als SVG (Markup statisch aus brand-icons.ts, kein Fremdinhalt). */
+/** Only the symbol as SVG (markup static from brand-icons.ts, no third-party content). */
 export function BrandSvg({ id, size, className }: { id: string; size: number; className?: string }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const icon = BRAND_ICONS[id]
   if (!icon) return null
-  // Verlaufs-IDs je Instanz eindeutig (doppelte IDs im DOM: Chromium nähme die erste, auch aus verborgenen Zweigen)
+  // Gradient IDs unique per instance (duplicate IDs in the DOM: Chromium would take the first, even from hidden branches)
   const inner = icon.inner.includes('id="') ? icon.inner.replace(/(id="|url\(#)(ld-[a-z0-9-]+)/g, `$1$2-${uid}`) : icon.inner
   return (
     <svg
@@ -35,14 +35,14 @@ export function BrandSvg({ id, size, className }: { id: string; size: number; cl
       aria-hidden
       className={cx('flex-none', className)}
       fill={icon.kind === 'mono' ? monoFill(icon) : undefined}
-      // lobe-icons sind mit evenodd gezeichnet, simple-icons mit der Standardregel
+      // lobe-icons are drawn with evenodd, simple-icons with the default rule
       fillRule={icon.source.startsWith('@lobehub') ? 'evenodd' : undefined}
       dangerouslySetInnerHTML={{ __html: inner }}
     />
   )
 }
 
-/** Anbieter-Symbol zu einem Modell der Harness (siehe lib/model-brand.ts); nur ohne Harness evtl. null. */
+/** Provider symbol for a model of the harness (see lib/model-brand.ts); only possibly null without a harness. */
 export function modelBrand(model: string, harness?: string | null): string | null {
   return modelBrandId(model, harness, (id) => !!BRAND_ICONS[id])
 }
@@ -53,7 +53,7 @@ export function harnessName(id: string): string {
   return HARNESS_LABELS[id as keyof typeof HARNESS_LABELS] ?? id
 }
 
-/** Logo-Kachel; size = Kantenlänge in px. plain = nur das Symbol ohne Kachel. */
+/** Logo tile; size = edge length in px. plain = only the symbol without a tile. */
 export function HarnessLogo({ harness, size = 20, plain, className, title }: { harness: string; size?: number; plain?: boolean; className?: string; title?: string }) {
   const icon = BRAND_ICONS[harness]
   const radius = Math.max(4, Math.round(size * 0.26))
@@ -108,7 +108,7 @@ export const HARNESS_STATE_LABEL: Record<HarnessState, string> = {
   unknown: 'Status unknown'
 }
 
-/** „Angemeldet“ nur, wenn die CLI einen Login meldet; ohne Login-Pflicht (z. B. OpenCode mit lokalen Modellen) heißt es „Bereit“. */
+/** "Logged in" only if the CLI reports a login; without a login requirement (e.g. OpenCode with local models) it says "Ready". */
 export function harnessStateLabel(info: HarnessInfo | undefined, state: HarnessState): string {
   return state === 'connected' && info?.loggedIn === null ? t('Ready') : t(HARNESS_STATE_LABEL[state])
 }
@@ -126,7 +126,7 @@ export function HarnessStateDot({ state, className }: { state: HarnessState; cla
   return <span title={t(HARNESS_STATE_LABEL[state])} className={cx('inline-block h-[7px] w-[7px] flex-none rounded-full', STATE_DOT[state], className)} />
 }
 
-/** Logo + Name (+ optional Status) in einer Zeile. */
+/** Logo + name (+ optional status) in one line. */
 export function HarnessIdentity({
   harness,
   info,
@@ -163,8 +163,8 @@ export function HarnessIdentity({
 }
 
 /**
- * Harness-Auswahl als Logo-Chips (statt <select>), mit Statuspunkt.
- * autoLabel gesetzt = zusätzlicher Chip „Automatisch“ (Wert '').
+ * Harness selection as logo chips (instead of <select>), with a status dot.
+ * autoLabel set = additional chip "Automatic" (value '').
  */
 export function HarnessChoice({
   value,
@@ -179,9 +179,9 @@ export function HarnessChoice({
   onChange: (v: string) => void
   list: HarnessInfo[] | undefined
   autoLabel?: string
-  /** Auch nicht verbundene wählbar (z. B. für Regeln). */
+  /** Also selectable when not connected (e.g. for rules). */
   allowUnavailable?: boolean
-  /** Auch nicht angemeldete sperren (z. B. Koordinator: dort gibt es keine Login-Karte vor dem Lauf). */
+  /** Also lock harnesses that aren't logged in (e.g. coordinator: there is no login card before the run there). */
   strict?: boolean
   exclude?: string[]
 }) {
@@ -219,8 +219,8 @@ export function HarnessChoice({
       {ids.map((id) => {
         const info = list?.find((h) => h.id === id)
         const st = harnessState(info)
-        // Gesperrt nur, was nicht installiert ist. Nicht angemeldet bleibt wählbar (Login-Karte erscheint),
-        // Erkennungsfehler ebenso (mit Hinweis) – der Lauf zeigt, ob es klappt.
+        // Only what isn't installed is locked. Not logged in stays selectable (login card appears),
+        // detection errors too (with a hint) – the run shows whether it works.
         const pick = harnessPickability(id as HarnessId, info)
         const unavailable = strict ? !pick.pickable : st === 'not_installed'
         return chip(

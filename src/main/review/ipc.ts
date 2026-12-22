@@ -1,4 +1,4 @@
-// IPC für Block 4: Änderungen, Übernehmen/Verwerfen, Pull Request, Kosten. Pfade kommen nur aus der DB.
+// IPC for block 4: changes, apply/discard, pull request, costs. Paths only come from the DB.
 import { handle } from '../ipc/handle'
 import { projectCosts, threadCosts } from './costs'
 import { threadDiff, threadFileDiff } from './diff'

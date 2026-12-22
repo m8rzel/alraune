@@ -1,5 +1,5 @@
-// Direkter Weg im Tailnet: http zum Peer-Server von Alraune auf dem Mac (WireGuard verschlüsselt den Weg).
-// Ohne Origin-Header, mit x-leitstand: 1 – so erkennt der Mac die App; wer zugreifen darf, prüft er per tailscale whois.
+// Direct path in the tailnet: http to Alraune's peer server on the Mac (WireGuard encrypts the path).
+// Without an Origin header, with x-leitstand: 1 – that is how the Mac recognizes the app; it checks who may access via tailscale whois.
 import { DEFAULT_PEER_PORT, type EventsResponse, type Hello, type RemoteChannel } from './contract'
 import { ABORTED, RemoteCallError, UnreachableError, type Args, type ArtifactRuntime, type PollOptions, type Result, type Transport } from './transport'
 import { t } from '@/i18n'
@@ -7,7 +7,7 @@ import { t } from '@/i18n'
 const CALL_TIMEOUT_MS = 15_000
 const HELLO_TIMEOUT_MS = 6_000
 
-/** Adresse wie „100.84.12.7“, „mac-mini.tail1234.ts.net“ oder „mac-mini:47821“ in eine Basis-URL wandeln. */
+/** Turn an address like "100.84.12.7", "mac-mini.tail1234.ts.net" or "mac-mini:47821" into a base URL. */
 export function baseUrlFor(address: string): string {
   let a = address.trim().replace(/\/+$/, '')
   if (!/^https?:\/\//i.test(a)) a = `http://${a}`
@@ -15,7 +15,7 @@ export function baseUrlFor(address: string): string {
   return /:\d+$/.test(hostPort) ? a : `${a}:${DEFAULT_PEER_PORT}`
 }
 
-/** Fehlermeldung des Macs je HTTP-Status in einen Satz für die App übersetzen. */
+/** Translate the Mac's error message per HTTP status into a sentence for the app. */
 function statusMessage(status: number, serverError: string | null): string {
   if (status === 403)
     return serverError
@@ -40,7 +40,7 @@ export class TailnetTransport implements Transport {
     outer?.addEventListener('abort', onOuter)
     let res: Response
     try {
-      // Bewusst kein Origin-Header: React Native setzt keinen, und der Mac lehnt Anfragen mit Origin ab.
+      // Deliberately no Origin header: React Native does not set one, and the Mac rejects requests with an Origin.
       res = await fetch(`${this.baseUrl}${path}`, {
         ...init,
         headers: { 'x-leitstand': '1', accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}) },

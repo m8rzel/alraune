@@ -1,8 +1,8 @@
-// Vermittler der Live-Artefakte: jede Anfrage einer Seite läuft hier durch, in dieser Reihenfolge –
-// Anfrage prüfen → Manifest der Version → erklärt? → schreibend? → Zustimmung → Connector im Projekt →
-// Projekt-Sperren → Grenzen → Aufruf (nur lesende Werkzeuge) → Antwortgröße → Speicher und Protokoll.
-// Artefakt, Version und Projekt kommen nie aus der Seite: Version/Artefakt ergänzt die Oberfläche, das Projekt kommt
-// aus der Datenbank.
+// Broker of the live artifacts: every request of a page passes through here, in this order –
+// check request → manifest of the version → declared? → writing? → consent → connector in the project →
+// project locks → limits → call (read-only tools only) → response size → storage and log.
+// Artifact, version and project never come from the page: the UI adds version/artifact, the project comes
+// from the database.
 import { join } from 'node:path'
 import { connectorPolicy } from '@shared/connector-policy'
 import type { RuntimeConsent, RuntimeConsentDecision, RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimePush, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
@@ -32,17 +32,17 @@ export const LIMITS = {
   maxDownloadBytes: 25 * 1024 * 1024
 }
 
-/** Dateiendungen, die eine Seite speichern darf (keine Programme, Skripte oder Verknüpfungen). */
+/** File extensions a page may save (no programs, scripts or shortcuts). */
 export const DOWNLOAD_EXTENSIONS = ['txt', 'csv', 'tsv', 'json', 'md', 'xml', 'ics', 'vcf', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'xlsx', 'docx', 'pptx']
 
-/** Austauschbar für Tests; sonst die echten Clients aus client.ts. */
+/** Replaceable for tests; otherwise the real clients from client.ts. */
 export interface RuntimeDeps {
   listTools: (connectorId: string, projectId: string) => Promise<RemoteTool[]>
   callTool: (connectorId: string, projectId: string, tool: string, input: Record<string, unknown>, timeoutMs: number) => Promise<unknown>
   now: () => number
-  /** Speichern-Dialog und Schreiben (null: abgebrochen) */
+  /** Save dialog and writing (null: cancelled) */
   saveFile?: (filename: string, data: Uint8Array) => Promise<string | null>
-  /** Netz für fetch (Tests: DNS und Antworten nachgestellt) */
+  /** Network for fetch (tests: DNS and responses simulated) */
   fetch?: FetchDeps
 }
 const realDeps: RuntimeDeps = {
@@ -61,27 +61,27 @@ interface VersionCtx {
   manifest: RuntimeManifest
   checksum: string
   author: string | null
-  /** 'local' oder 'team:<Autor>' (Fassung kam über den Abgleich von jemand anderem) */
+  /** 'local' or 'team:<author>' (the version came via sync from someone else) */
   origin: string
 }
 
-/** Notiz, mit der collab-local.ts Fassungen aus dem Team-Abgleich anlegt. */
+/** Note with which collab-local.ts creates versions from the team sync. */
 const TEAM_NOTE = 'Gemeinsam bearbeitet'
 
-/** Manifest einer bestimmten Version (null: kein Artefakt, keine Version, kein oder ungültiges Manifest). */
+/** Manifest of a specific version (null: no artifact, no version, no or invalid manifest). */
 function versionCtx(artifactId: string, version: number): VersionCtx | null {
   if (typeof artifactId !== 'string' || !Number.isInteger(version) || version < 1) return null
   const repo = getRepo()
   const a = repo.getArtifact(artifactId)
   if (!a || !a.projectId) return null
-  // Gäste und aus einem Lese-Link übernommene Seiten: keine Fähigkeiten (use() → null)
+  // Guests and pages taken over from a read link: no capabilities (use() → null)
   if (commentAuthority(a.projectId).guest) return null
   const meta = repo.db.prepare('SELECT source FROM hub_artifact_meta WHERE artifact_id = ?').get(artifactId) as { source: string | null } | undefined
   if (meta?.source === 'link') return null
   const v = repo.db.prepare('SELECT kind, path, author, note FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(artifactId, version) as
     | { kind: string; path: string; author: string | null; note: string | null }
     | undefined
-  // Alte Artefakte ohne Versionsliste: aktueller Stand
+  // Old artifacts without a version list: current state
   const row = v ?? (version === a.version ? { kind: a.kind, path: a.path, author: null, note: null } : null)
   if (!row || row.kind !== 'html') return null
   const root = join(getCtx().dataDir, 'artifacts')
@@ -89,7 +89,7 @@ function versionCtx(artifactId: string, version: number): VersionCtx | null {
   if (!file.startsWith(root)) return null
   const declared = readManifestFor(file)
   if (!declared) return null
-  // Org-Richtlinie „aus“: keine Connectors und kein Netz (use('mcp'/'fetch') → null); Prüfsumme bleibt die des erklärten Manifests
+  // Org policy "off": no connectors and no network (use('mcp'/'fetch') → null); the checksum stays that of the declared manifest
   const policy = artifactPolicyFor(repo, a.projectId)
   const manifest = policy?.mode === 'off' ? withoutMcp(declared) : declared
   if (!manifest) return null
@@ -103,8 +103,8 @@ function withoutMcp(m: RuntimeManifest): RuntimeManifest | null {
 }
 
 /**
- * Herkunft einer Fassung. Wiederhergestellt („Wiederhergestellt aus Version n“) zählt wie die Quelle – sonst würde eine
- * Team-Fassung durchs Wiederherstellen zur eigenen und erbte die lokale Zustimmung.
+ * Origin of a version. Restored ("Wiederhergestellt aus Version n") counts like the source – otherwise a
+ * team version would become one's own by restoring and inherit the local consent.
  */
 function originOf(artifactId: string, row: { author: string | null; note: string | null }): string {
   let cur = row
@@ -121,7 +121,7 @@ function originOf(artifactId: string, row: { author: string | null; note: string
   return 'local'
 }
 
-/** Connector-ID je erklärtem Server, soweit im Projekt gefunden. */
+/** Connector ID per declared server, as far as found in the project. */
 function resolvedConnectors(c: VersionCtx): Record<string, string> {
   const out: Record<string, string> = {}
   for (const s of c.manifest.capabilities.mcp?.servers ?? []) {
@@ -132,15 +132,15 @@ function resolvedConnectors(c: VersionCtx): Record<string, string> {
 }
 
 /**
- * Gültige Zustimmung für diese Fassung: gleiches Manifest (Prüfsumme), Herkunft schon bestätigt (eine Fassung von jemand
- * anderem aus dem Team fragt neu) und dieselben Connectors wie beim Zustimmen (ein anderer oder neu gefundener fragt neu).
+ * Valid consent for this version: same manifest (checksum), origin already confirmed (a version from someone
+ * else on the team asks anew) and the same connectors as when consenting (a different or newly found one asks anew).
  */
 function consentFor(c: VersionCtx): { consent: RuntimeConsent | null; askAgain: 'author' | 'connector' | 'account' | null } {
   const stored = getConsent(c.artifactId, c.checksum)
   if (!stored) return { consent: null, askAgain: null }
-  // Zustimmung gilt je Person (Konto im Abgleich); ältere ohne Konto gelten für die Person, die jetzt angemeldet ist
+  // Consent applies per person (account in the sync); older ones without an account apply to the person signed in now
   if (stored.account && stored.account !== storeUserId(c.projectId)) return { consent: null, askAgain: 'account' }
-  // ältere Zustimmung ohne Herkunft: einfach neu fragen
+  // older consent without origin: simply ask again
   if (!stored.origins) return { consent: null, askAgain: null }
   if (!stored.origins.includes(c.origin)) return { consent: null, askAgain: 'author' }
   const known = stored.connectors ?? {}
@@ -156,12 +156,12 @@ const hostOf = (url: string | null): string | null => {
   }
 }
 
-/** Passender, im Projekt aktiver Connector: zuerst nach Namen, dann über match (Host der Adresse). */
+/** Matching connector active in the project: first by name, then via match (host of the address). */
 export function resolveConnector(entry: RuntimeMcpServer, projectId: string): { id: string; name: string; url: string | null } | null {
   return findConnector(entry, listConnectors().filter((c) => connectorUpstream(c.id, projectId)))
 }
 
-/** Gibt es den Connector auf diesem Gerät, nur in diesem Projekt nicht eingeschaltet? (Hinweis statt „verbinden“) */
+/** Does the connector exist on this device, just not enabled in this project? (Hint instead of "connect") */
 function connectorInactive(entry: RuntimeMcpServer): boolean {
   return !!findConnector(entry, listConnectors())
 }
@@ -179,7 +179,7 @@ function findConnector(entry: RuntimeMcpServer, active: ReturnType<typeof listCo
   return hit ? { id: hit.id, name: hit.name, url: hit.url ?? null } : null
 }
 
-// Aufrufe je Artefakt in der letzten Minute (nur im Speicher)
+// Calls per artifact in the last minute (in memory only)
 const recent = new Map<string, number[]>()
 function overLimit(artifactId: string, now: number): boolean {
   const list = (recent.get(artifactId) ?? []).filter((t) => now - t < 60_000)
@@ -199,7 +199,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
-/** Form der Anfrage aus der Seite (über die Oberfläche): nur erwartete Felder und Typen. */
+/** Shape of the request from the page (via the UI): only expected fields and types. */
 export function cleanRequest(raw: unknown): RuntimeRequest | null {
   if (!isPlainObject(raw)) return null
   if (raw.op === 'listTools') {
@@ -220,14 +220,14 @@ export function cleanRequest(raw: unknown): RuntimeRequest | null {
     const cache = raw.cache === 'only' ? 'only' : raw.cache === 'watch' ? 'watch' : 'fresh'
     return { op: 'callTool', server: raw.server, tool: raw.tool, input: input as Record<string, unknown>, cache }
   }
-  // Speicher: Pfade, Daten und Abfrage prüft datastore.ts genauer
+  // Storage: datastore.ts checks paths, data and query more closely
   const str = (v: unknown, max = 600): v is string => typeof v === 'string' && v.length <= max
   if (raw.op === 'store.get' || raw.op === 'store.delete') return str(raw.path) ? { op: raw.op, path: raw.path } : null
   if (raw.op === 'store.query') return str(raw.collection) ? { op: 'store.query', collection: raw.collection, query: raw.query } : null
   if (raw.op === 'store.set')
     return str(raw.path) && isPlainObject(raw.data) ? { op: 'store.set', path: raw.path, data: raw.data, merge: raw.merge === true } : null
   if (raw.op === 'store.add') return str(raw.collection) && isPlainObject(raw.data) ? { op: 'store.add', collection: raw.collection, data: raw.data } : null
-  // Raum und Antworten: instance setzt die Oberfläche (nie die Seite)
+  // Room and answers: the UI sets instance (never the page)
   const inst = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(v)
   if (raw.op === 'room.join' || raw.op === 'room.leave')
     return inst(raw.instance) && str(raw.room, 64) ? { op: raw.op, instance: raw.instance, room: raw.room } : null
@@ -260,7 +260,7 @@ export function cleanRequest(raw: unknown): RuntimeRequest | null {
   return null
 }
 
-/** Dateiname aus der Seite: ohne Pfad und Steuerzeichen, erlaubte Endung (sonst null). */
+/** File name from the page: without path and control characters, allowed extension (otherwise null). */
 export function safeDownloadName(name: string): string | null {
   const base = name.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/^\.+/, '').trim().slice(0, 100)
   const dot = base.lastIndexOf('.')
@@ -268,7 +268,7 @@ export function safeDownloadName(name: string): string | null {
   return DOWNLOAD_EXTENSIONS.includes(base.slice(dot + 1).toLowerCase()) ? base : null
 }
 
-/** Beschreibungen der erklärten Werkzeuge aus der letzten Prüfung des Connectors (ohne Verbindungsaufbau). */
+/** Descriptions of the declared tools from the connector's last check (without connecting). */
 function toolDescriptions(s: RuntimeMcpServer, projectId: string): Record<string, string> {
   const conn = resolveConnector(s, projectId)
   if (!conn) return {}
@@ -307,7 +307,7 @@ export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | 
   }
 }
 
-/** fetch je Host gebündelt (für den Zustimmungsdialog) */
+/** fetch grouped per host (for the consent dialog) */
 function fetchHosts(c: VersionCtx): NonNullable<RuntimeInfo['fetch']> {
   const by = new Map<string, { host: string; paths: string[]; methods: Set<string>; secrets: Set<string> }>()
   for (const e of c.manifest.capabilities.fetch?.allow ?? []) {
@@ -321,19 +321,19 @@ function fetchHosts(c: VersionCtx): NonNullable<RuntimeInfo['fetch']> {
   return [...by.values()].map((h) => ({ host: h.host, paths: h.paths, methods: [...h.methods], secrets: [...h.secrets], missing: missingSecrets([...h.secrets], h.host) }))
 }
 
-/** Zustimmung zum Manifest der Version speichern; nur erklärte, lesende Werkzeuge lassen sich erlauben. */
+/** Store consent to the version's manifest; only declared, read-only tools can be allowed. */
 export function saveRuntimeConsent(artifactId: string, version: number, decision: RuntimeConsentDecision): RuntimeInfo | null {
   const c = versionCtx(artifactId, version)
   if (!c) return null
   const declared = new Set((c.manifest.capabilities.mcp?.servers ?? []).flatMap((s) => [...s.tools, ...(s.write ?? [])].map((t) => `${s.server}/${t}`)))
   const tools = decision.allow && Array.isArray(decision.tools) ? [...new Set(decision.tools.filter((t) => typeof t === 'string' && declared.has(t)))] : []
-  // Herkunft dazu: frühere Bestätigungen derselben Prüfsumme bleiben (z. B. eigene Fassung und die von Anna)
+  // Plus origin: earlier confirmations of the same checksum stay (e.g. own version and Anna's)
   const prev = getConsent(artifactId, c.checksum)
   const origins = [...new Set([...(prev?.origins ?? []), c.origin])]
   const ask = !!decision.allow && decision.ask === true && !!c.manifest.capabilities.ask
   const declaredHosts = new Set((c.manifest.capabilities.fetch?.allow ?? []).map((e) => new URL(e.url).hostname))
   const hosts = decision.allow && Array.isArray(decision.hosts) ? [...new Set(decision.hosts.filter((h) => typeof h === 'string' && declaredHosts.has(h)))] : []
-  // Häkchen „ohne Nachfrage“ nur, wenn es hier gerade erlaubt ist (sonst wird es nicht gespeichert)
+  // Checkbox "without asking" only if it is currently allowed here (otherwise it isn't stored)
   const autoWrite = !!decision.allow && decision.autoWrite === true && autoWriteFor(getRepo(), c.projectId)
   setConsent(artifactId, c.checksum, {
     allow: !!decision.allow && (tools.length > 0 || ask || hosts.length > 0),
@@ -354,9 +354,9 @@ export function revokeRuntimeConsent(artifactId: string): void {
   lastRefresh.delete(artifactId)
 }
 
-// ---------- iPhone (Fernsteuerung, handoff/remote.ts): nur lesend, ausgeführt auf dem Mac ----------
+// ---------- iPhone (remote control, handoff/remote.ts): read-only, run on the Mac ----------
 
-/** Fähigkeiten einer Live-Seite in der iPhone-Vorschau: nur die lesenden (keine Downloads, Räume, Antworten). */
+/** Capabilities of a live page in the iPhone preview: only the read-only ones (no downloads, rooms, answers). */
 export function remoteRuntimeOpen(artifactId: string): { version: number; capabilities: string[]; userId: string | null } | null {
   const a = getRepo().getArtifact(artifactId)
   if (!a) return null
@@ -369,8 +369,8 @@ export function remoteRuntimeOpen(artifactId: string): { version: number; capabi
 const READONLY_OPS = new Set(['listTools', 'callTool', 'store.get', 'store.query', 'fetch'])
 
 /**
- * Anfrage aus der iPhone-Vorschau. Nur lesen: erklärte Schreib-Werkzeuge, schreibende Methoden und Speicher-Änderungen
- * werden abgelehnt (auch mit „ohne Nachfrage“ am Mac). Zustimmen geht nur am Mac.
+ * Request from the iPhone preview. Read only: declared write tools, writing methods and storage changes
+ * are rejected (even with "without asking" on the Mac). Consent is only possible on the Mac.
  */
 export async function remoteRuntimeCall(artifactId: string, version: number, raw: unknown, deps: RuntimeDeps = realDeps): Promise<RuntimeReply> {
   const req = cleanRequest(raw)
@@ -383,7 +383,7 @@ export async function remoteRuntimeCall(artifactId: string, version: number, raw
     if (entry?.write?.includes(req.tool)) return err('write_not_allowed', t('Read-only on the iPhone. Make changes on the Mac'), req.server)
   }
   if (req.op === 'fetch' && !(READ_METHODS as readonly string[]).includes(req.method)) return err('write_not_allowed', t('Read-only on the iPhone. Send from the Mac'))
-  // 'watch' nur am Mac merken (das Auffrischen gehört zur Zustimmung dort)
+  // Remember 'watch' only on the Mac (the refreshing belongs to the consent there)
   const r = await runtimeCall(artifactId, version, req.op === 'callTool' && req.cache === 'watch' ? { ...req, cache: 'fresh' } : req, deps)
   if (!r.ok && r.code === 'consent_required') return { ...r, message: t('Open the page once on the Mac and give your consent there') }
   return r
@@ -395,7 +395,7 @@ export const REFRESH_MIN_MINUTES = 15
 export const REFRESH_MAX_MINUTES = 24 * 60
 const lastRefresh = new Map<string, number>()
 
-/** Auffrischen ein/aus. Nur mit gültiger Zustimmung (allow) zu dieser Fassung; gilt bis zum Widerruf oder einem neuen Manifest. */
+/** Refresh on/off. Only with valid consent (allow) to this version; applies until revoked or a new manifest. */
 export function setRuntimeRefresh(artifactId: string, version: number, everyMin: number | null, now = Date.now()): RuntimeInfo | null {
   const c = versionCtx(artifactId, version)
   if (!c) return null
@@ -412,16 +412,16 @@ export function setRuntimeRefresh(artifactId: string, version: number, everyMin:
   return runtimeInfo(artifactId, version)
 }
 
-/** Projekt gerade auf einem anderen Gerät (übergeben): dort frischt es auf, hier nicht. */
+/** Project currently on another device (handed off): it refreshes there, not here. */
 function lockedElsewhere(projectId: string): boolean {
   return !!getRepo().getProject(projectId)?.lockedByDevice
 }
 
 /**
- * Ein Takt (aus hub/scheduler.ts): Für jedes Artefakt mit eingeschaltetem Auffrischen und fälligem Intervall die
- * beobachteten Aufrufe der aktuellen Fassung über runtimeCall wiederholen – mit allen Prüfungen (Zustimmung, Org,
- * Sperren, nur lesend, Grenzen); Ergebnisse landen nur im verschlüsselten Speicher. Kein Nachholen: Das erste Intervall
- * läuft ab dem Einschalten bzw. App-Start.
+ * One tick (from hub/scheduler.ts): for every artifact with refreshing turned on and a due interval, repeat the
+ * watched calls of the current version via runtimeCall – with all checks (consent, org,
+ * locks, read-only, limits); results land only in the encrypted storage. No catching up: the first interval
+ * runs from turning it on or from app start.
  */
 export async function refreshLiveArtifacts(now = Date.now(), deps: RuntimeDeps = realDeps): Promise<string[]> {
   const done: string[] = []
@@ -467,7 +467,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   if (req.op === 'listTools') {
     if (!consent) return err('consent_required', t('Consent missing'))
     if (!consent.allow) return err('consent_denied', t('Access was denied'))
-    // zählt mit: baut Verbindungen auf (bei stdio ein Prozess)
+    // counts too: opens connections (with stdio a process)
     if (overLimit(artifactId, deps.now())) return err('rate_limited', t('Too many calls (at most {count} per minute)', { count: LIMITS.callsPerMinute }))
     const pick = req.server ? servers.filter((s) => s.server === req.server) : servers
     if (req.server && !pick.length) return err('not_declared', t('“{name}” isn’t declared in the manifest', { name: req.server }), req.server)
@@ -515,7 +515,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
     }
     return fail('server_not_connected', t('“{server}” isn’t connected in this project', { server }))
   }
-  // Org-Richtlinie „Artefakt-Connectors“ (sync/artifact-policy.ts): nur lesend und/oder nur bestimmte Hosts
+  // Org policy "artifact connectors" (sync/artifact-policy.ts): read-only and/or only certain hosts
   const org = artifactPolicyFor(getRepo(), c.projectId)
   if (org?.hosts && !hostAllowed(org.hosts, hostOf(conn.url))) return fail('blocked', t('Your organization doesn’t allow “{name}” in live pages', { name: conn.name }))
   if (declaredWrite && !orgAllowsWrite(org)) return fail('write_not_allowed', t('Your organization only allows live pages to read'))
@@ -523,7 +523,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   if (connectorPolicy({ allowTools: perms.allowTools, denyTools: perms.denyTools }, conn.name, tool).policy === 'deny' || connectorDisabledTools(conn.id).includes(tool))
     return fail('blocked', t('“{tool}” from “{server}” is blocked for this project', { tool, server: conn.name }))
 
-  // Antworten gehören zum Connector, nicht zum Namen im Manifest
+  // Answers belong to the connector, not to the name in the manifest
   const key = cacheKey(conn.id, tool, input)
   if (req.cache === 'only' && !declaredWrite) {
     const hit = readCache(artifactId, key, deps.now())
@@ -539,8 +539,8 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   }
   const liveTool = live.find((x) => x.name === tool)
   if (!liveTool) return fail('tool_error', t('“{server}” has no tool “{tool}”', { server: conn.name, tool }))
-  // Ohne ausdrückliches readOnlyHint gilt ein Werkzeug als schreibend (MCP-Vorgabe). Unter `tools` (lesend, beim Zustimmen
-  // vorausgewählt) bleibt es abgelehnt – ändernde Werkzeuge gehören unter `write`, dort fragt jeder Aufruf nach
+  // Without an explicit readOnlyHint a tool counts as writing (MCP default). Under `tools` (read-only, preselected
+  // when consenting) it stays rejected – modifying tools belong under `write`, where every call asks
   if (!declaredWrite && !liveTool.readOnly) return fail('write_not_allowed', t('“{tool}” isn’t marked as read-only. Tools that change data belong under “write”', { tool }))
   if (declaredWrite) {
     if (req.cache === 'only') return { ok: true, result: null }
@@ -571,7 +571,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   }
   if (!declaredWrite) {
     writeCache(artifactId, key, result, deps.now())
-    // watchTool: Aufruf merken, damit geplantes Auffrischen ihn wiederholen kann (nur lesende, nur mit Zustimmung bis hier)
+    // watchTool: remember the call so scheduled refreshing can repeat it (read-only only, only with consent up to here)
     if (req.cache === 'watch') recordWatched(artifactId, c.checksum, { server, tool, input })
   }
   log(declaredWrite ? 'write' : 'ok', bytes)
@@ -581,9 +581,9 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
 type FetchRequest = Extract<RuntimeRequest, { op: 'fetch' }>
 
 /**
- * Netz: Liste im Manifest → Zustimmung je Host → Org-Richtlinie (aus/nur lesend/Hosts) → Grenzen → schreibende
- * Methoden einzeln bestätigen → Anfrage (runtime/fetch.ts: SSRF, Weiterleitungen, Geheimnisse, Schwärzen).
- * Antworten werden nicht zwischengespeichert; ins Protokoll kommen Methode und Host, nie Pfad oder Query.
+ * Network: list in the manifest → consent per host → org policy (off/read-only/hosts) → limits → confirm writing
+ * methods individually → request (runtime/fetch.ts: SSRF, redirects, secrets, redaction).
+ * Responses are not cached; the log gets method and host, never path or query.
  */
 async function fetchOp(c: VersionCtx, req: FetchRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
   const entries = c.manifest.capabilities.fetch?.allow
@@ -604,7 +604,7 @@ async function fetchOp(c: VersionCtx, req: FetchRequest, deps: RuntimeDeps): Pro
     return err(code, message)
   }
   const write = !READ_METHODS.includes(method)
-  // erst die Liste: nicht erklärte Adresse oder Methode fragt nie nach Zustimmung oder Bestätigung
+  // the list first: an undeclared address or method never asks for consent or confirmation
   const entry = entryFor(entries, url)
   if (!entry) return fail('not_declared', t('“{name}” isn’t declared in the manifest', { name: `${host}${url.pathname}` }))
   if (!(entry.methods ?? ['GET']).includes(method)) return fail('not_declared', t('{method} isn’t declared for this address in the manifest', { method }))
@@ -616,16 +616,16 @@ async function fetchOp(c: VersionCtx, req: FetchRequest, deps: RuntimeDeps): Pro
   if (write && !orgAllowsWrite(org)) return fail('write_not_allowed', t('Your organization only allows live pages to read'))
   if (overLimit(c.artifactId, deps.now())) return fail('rate_limited', t('Too many calls (at most {count} per minute)', { count: LIMITS.callsPerMinute }))
   if (write) {
-    // wie schreibende Werkzeuge: jeder Aufruf mit Vorschau (Adresse und Körper, Platzhalter statt Werten)
+    // like writing tools: every call with a preview (address and body, placeholders instead of values)
     const tool = `${method} ${host}`
-    // mit Query: „?id=5“ und „?id=*“ sind verschiedene Freigaben
+    // with query: "?id=5" and "?id=*" are different grants
     const input = { Adresse: `${url.origin}${url.pathname}${url.search}`, ...(req.body !== undefined ? { Inhalt: req.body } : {}) }
     if (!writesWithoutAsking(c, consent, `fetch/${tool}`) && !takeWriteGrant(c.artifactId, c.checksum, 'fetch', tool, input, deps.now())) {
       return { ok: false, code: 'confirm_required', message: t('{method} to “{host}” may change data. Please confirm', { method, host }), server: 'fetch', confirm: { server: 'fetch', tool, input } }
     }
   }
   try {
-    // Zustimmung und Org-Hosts gelten für jede Station, auch nach Weiterleitungen
+    // Consent and org hosts apply to every hop, also after redirects
     const hostCheck = (h: string): string | null =>
       !consent.hosts?.includes(h) ? t('Access to “{host}” wasn’t allowed', { host: h }) : org?.hosts && !hostAllowed(org.hosts, h) ? t('Your organization doesn’t allow “{name}” in live pages', { name: h }) : null
     const r = await doFetch(entries, { url: req.url, method, headers: req.headers ?? {}, ...(req.body !== undefined ? { body: req.body } : {}) }, vaultSource(), deps.fetch, hostCheck)
@@ -639,7 +639,7 @@ async function fetchOp(c: VersionCtx, req: FetchRequest, deps: RuntimeDeps): Pro
 
 const downloads = new Map<string, number[]>()
 
-/** Speicher und Dateien: keine Zustimmung nötig (Daten der Seite selbst; Speichern nur über den Dialog), aber erklärt. */
+/** Storage and files: no consent needed (the page's own data; saving only via the dialog), but declared. */
 async function pageOp(c: VersionCtx, req: RuntimeRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
   if (req.op === 'download') {
     if (!c.manifest.capabilities.downloads) return err('not_declared', t('Saving files isn’t declared in the manifest'))
@@ -654,7 +654,7 @@ async function pageOp(c: VersionCtx, req: RuntimeRequest, deps: RuntimeDeps): Pr
     downloads.set(c.artifactId, recent)
     const saved = await (deps.saveFile ?? realDeps.saveFile!)(name, data)
     appendLog(c.artifactId, { at: new Date(now).toISOString(), server: 'downloads', tool: name, status: saved ? 'ok' : 'cancelled', ms: Math.max(0, deps.now() - now), bytes: data.byteLength })
-    // Den Speicherort erfährt die Seite nicht
+    // The page doesn't learn the storage location
     return { ok: true, result: { saved: !!saved } }
   }
   if (!c.manifest.capabilities.store) return err('not_declared', t('Storage isn’t declared in the manifest'))
@@ -685,7 +685,7 @@ type AskRequest = Extract<RuntimeRequest, { op: 'ask' | 'ask.cancel' | 'ask.limi
 
 const pushTo = (instance: string) => (push: RuntimePush) => emitUi({ type: 'artifact.push', instance, push })
 
-/** Raum: wer die Seite sieht, ist dabei (Anwesenheit); Ereignisse senden nur Bearbeitende (Themen laut Manifest) */
+/** Room: whoever sees the page is in it (presence); only editors send events (topics per manifest) */
 function roomOp(c: VersionCtx, req: RoomRequest, deps: RuntimeDeps): RuntimeReply {
   const cap = c.manifest.capabilities.room
   if (!cap) return err('not_declared', t('Rooms aren’t declared in the manifest'))
@@ -704,7 +704,7 @@ function roomOp(c: VersionCtx, req: RoomRequest, deps: RuntimeDeps): RuntimeRepl
   }
 }
 
-/** Kurze Antwort: eigene Zustimmung (Häkchen „Antworten erzeugen“), Grenzen in ask.ts */
+/** Short answer: its own consent (checkbox "Generate answers"), limits in ask.ts */
 async function askOp(c: VersionCtx, req: AskRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
   if (!c.manifest.capabilities.ask) return err('not_declared', t('Answers aren’t declared in the manifest'))
   if (req.op === 'ask.limits') {
@@ -731,7 +731,7 @@ async function askOp(c: VersionCtx, req: AskRequest, deps: RuntimeDeps): Promise
   return { ok: false, code: r.code, message: r.message, ...(r.text ? { text: r.text } : {}) } as RuntimeReply
 }
 
-/** Seiten-Instanz zu (Kanal weg, neue Seite geladen): Räume verlassen, laufende Antworten abbrechen */
+/** Page instance closed (channel gone, new page loaded): leave rooms, cancel running answers */
 export function closeRuntimeInstance(instance: unknown): void {
   if (typeof instance !== 'string') return
   leaveAllRooms(instance)
@@ -742,22 +742,22 @@ export function resetDownloadLimits(): void {
   downloads.clear()
 }
 
-/** Org-Richtlinie erlaubt Ändern (mit oder ohne Nachfrage); kein Org-Projekt = ja */
+/** Org policy allows changes (with or without asking); no org project = yes */
 function orgAllowsWrite(org: { mode: string } | null): boolean {
   return !org || org.mode === 'on' || org.mode === 'auto'
 }
 
 /**
- * Darf dieser schreibende Aufruf ohne Bestätigung laufen? Nur mit dem Häkchen bei der Zustimmung (oder dem älteren
- * „immer erlauben“ je Werkzeug) und nur, solange Einstellung und Org-Richtlinie es gerade zulassen – wird eins davon
- * strenger, fragt jeder Aufruf wieder. Ins Protokoll kommt der Aufruf so oder so.
+ * May this writing call run without confirmation? Only with the checkbox at consent (or the older
+ * "always allow" per tool) and only as long as the setting and org policy currently allow it – if one of them gets
+ * stricter, every call asks again. The call goes into the log either way.
  */
 function writesWithoutAsking(c: VersionCtx, consent: RuntimeConsent, key: string): boolean {
   if (!consent.autoWrite && !consent.alwaysWrite?.includes(key)) return false
   return autoWriteFor(getRepo(), c.projectId)
 }
 
-// Einmalige Freigaben für schreibende Aufrufe (Oberfläche → confirmWrite), je Artefakt, Manifest, Werkzeug und Eingabe
+// One-time grants for writing calls (UI → confirmWrite), per artifact, manifest, tool and input
 const WRITE_GRANT_MS = 60_000
 const writeGrants = new Map<string, number>()
 const grantKey = (artifactId: string, checksum: string, server: string, tool: string, input: Record<string, unknown>) =>
@@ -771,16 +771,16 @@ function takeWriteGrant(artifactId: string, checksum: string, server: string, to
 }
 
 /**
- * Antwort der Oberfläche auf confirm_required. Nur für Werkzeuge, denen beim Zustimmen erlaubt wurde. „always“ schaltet
- * für die ganze Seite „ohne Nachfrage“ ein (in der Zustimmung gespeichert, Widerruf löscht es mit) – nur, wenn das hier
- * erlaubt ist; sonst gilt die Freigabe wie ohne „always“ einmal.
+ * The UI's answer to confirm_required. Only for tools that were allowed at consent. "always" turns on
+ * "without asking" for the whole page (stored in the consent, revoking deletes it too) – only if that is
+ * allowed here; otherwise the grant applies once, as without "always".
  */
 export function confirmRuntimeWrite(artifactId: string, version: number, d: unknown, now = Date.now()): void {
   const c = versionCtx(artifactId, version)
   if (!c || !isPlainObject(d) || typeof d.server !== 'string' || typeof d.tool !== 'string' || !isPlainObject(d.input ?? {})) return
   const { consent } = consentFor(c)
   const k = `${d.server}/${d.tool}`
-  // fetch: tool = „METHODE host“, der Host muss bei der Zustimmung erlaubt worden sein
+  // fetch: tool = "METHOD host", the host must have been allowed at consent
   const fetchHost = d.server === 'fetch' ? /^[A-Z]+ ([a-z0-9.-]+)$/.exec(d.tool)?.[1] : null
   if (!consent?.allow || !(fetchHost ? consent.hosts?.includes(fetchHost) : consent.tools.includes(k))) return
   if (d.always === true && autoWriteFor(getRepo(), c.projectId)) {

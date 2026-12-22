@@ -1,6 +1,6 @@
-// Speicher der Live-Artefakte: Datensätze in artifact_store, abgeglichen über die Yjs-Dokumente store:<artefakt> und
-// storeadmin:<artefakt> (collab-local.ts). Wer was darf, steht als Regel je Sammlung im Manifest der angezeigten Fassung;
-// die Stufe des Nutzers kommt aus den Rechten am Artefakt (artifact-guard.ts) – nie aus der Seite.
+// Storage of the live artifacts: records in artifact_store, synced via the Yjs documents store:<artifact> and
+// storeadmin:<artifact> (collab-local.ts). Who may do what is a rule per collection in the manifest of the displayed version;
+// the user's level comes from the permissions on the artifact (artifact-guard.ts) – never from the page.
 import { randomBytes } from 'node:crypto'
 import type { StoreDoc, StoreLevel, StoreRecord, StoreRule } from '@shared/api/runtime'
 import { emitUi, internal } from '../bus'
@@ -34,21 +34,21 @@ export interface StoreCtx {
 
 type Level = Exclude<StoreLevel, 'owner'>
 
-/** Stufe dieses Nutzers an der Seite: „Nur lesen“ → view; Besitzer/Admin im Bereich (lokal: immer) → admin; sonst interact. */
+/** This user's level on the page: "Read only" → view; owner/admin in the space (local: always) → admin; otherwise interact. */
 export function storeLevel(projectId: string, artifactId: string): Level {
-  // „Nur lesen“ und „Nur kommentieren“ am Artefakt: in den Speicher schreiben nur, wer die Seite bearbeiten darf
-  // (die Einschränkung liegt auch an den Speicher-Marken, share.ts setArtifactRight – der Server setzt sie dort durch)
+  // "Read only" and "Comment only" on the artifact: only those who may edit the page write to the storage
+  // (the restriction also sits on the storage marks, share.ts setArtifactRight – the server enforces it there)
   const r = artifactRestriction(projectId, `design:${artifactId}`)
   if (r === 'viewer' || r === 'commenter') return 'view'
-  // Der Abgleich nimmt den Speicher dieses Kontos nicht mit (Rolle im Bereich nur lesen/kommentieren): nicht lokal
-  // schreiben lassen, sonst verschwänden die Einträge beim nächsten eingetroffenen Stand
-  // (storeadmin: ist für Nicht-Admins immer gesperrt – Admin-Sammlungen schreiben ohnehin nur Admins)
+  // The sync doesn't take this account's storage along (role in the space read/comment only): don't let it write
+  // locally, otherwise the entries would vanish with the next incoming state
+  // (storeadmin: is always locked for non-admins – admin collections are written only by admins anyway)
   if (artifactRestriction(projectId, `store:${artifactId}`)) return 'view'
   if (!r && commentAuthority(projectId).moderator) return 'admin'
   return 'interact'
 }
 
-/** user.id() in der Seite: Konto im Abgleich, sonst „local“ (eigene Geräte ohne Konto gibt es nicht). */
+/** user.id() in the page: account in the sync, otherwise "local" (own devices without an account don't exist). */
 export function storeUserId(projectId: string): string {
   return commentAuthority(projectId).me ?? 'local'
 }
@@ -61,9 +61,9 @@ function readRecord(artifactId: string, path: string): StoreRecord | null {
 }
 
 /**
- * Private Daten je Person: Sammlungen unter users/<eigene Kennung>/… – nur diese Person liest und schreibt (auch Admins
- * nicht fremde), Manifest-Regeln gelten dort nicht. Sie bleiben auf diesem Gerät (Bereich „private“, gehen nie in den
- * Abgleich des Projekts) und zählen zu einer eigenen, gleich großen Grenze.
+ * Private data per person: collections under users/<own ID>/… – only this person reads and writes (not even admins
+ * others' data), manifest rules don't apply there. They stay on this device (space "private", never go into the
+ * project's sync) and count toward a separate limit of the same size.
  */
 const PRIVATE_RULE: StoreRule = { read: 'view', write: 'view' }
 function isPrivatePath(path: string): boolean {
@@ -99,7 +99,7 @@ export function storeQuery(c: StoreCtx, rawCollection: unknown, rawQuery: unknow
   const rule = effectiveRule(c, collection)
   const level = storeLevel(c.projectId, c.artifactId)
   const me = storeUserId(c.projectId)
-  // owner beim Lesen: Abfragen liefern nur eigene Datensätze; sonst muss die Stufe reichen
+  // owner when reading: queries return only one's own records; otherwise the level must suffice
   if (rule.read !== 'owner' && !allowed(rule.read, level, me, null)) throw new StoreError('forbidden', t('You may not read this collection'))
   const depth = collection.split('/').length + 1
   const rows = getRepo()
@@ -146,16 +146,16 @@ function changed(c: StoreCtx): void {
 
 function put(c: StoreCtx, path: string, prev: StoreRecord | null, data: Record<string, unknown>, rule: StoreRule, deleted = false): StoreDoc {
   const me = storeUserId(c.projectId)
-  // Neue Zeit immer nach der vorigen (Empfänger nehmen nur Neueres an; Uhren gehen nicht überall gleich)
+  // New time always after the previous one (receivers only accept newer; clocks don't run the same everywhere)
   const after = prev ? Date.parse(prev.at) + 1 : 0
   const at = new Date(Math.max(Date.now(), Number.isFinite(after) && after < Date.now() + 86_400_000 ? after : 0)).toISOString()
   const rec: StoreRecord = { data, owner: prev?.owner ?? me, by: me, at, ...(deleted ? { deleted: true as const } : {}) }
   const value = JSON.stringify(rec)
   const db = getRepo().db
   const scope = scopeOfPath(path, rule)
-  // Grenzen: gemeinsamer Speicher (store + storeadmin) und private Daten getrennt
+  // Limits: shared storage (store + storeadmin) and private data separately
   const total = db
-    // Grabsteine zählen zur Größe, nicht zur Zahl (sonst wäre eine Seite nach 10 000 jemals angelegten Einträgen voll)
+    // Tombstones count toward the size, not the number (otherwise a page would be full after 10,000 entries ever created)
     .prepare(
       `SELECT COALESCE(SUM(CASE WHEN json_extract(value, '$.deleted') = 1 THEN 0 ELSE 1 END), 0) AS n, COALESCE(SUM(LENGTH(value)), 0) AS size FROM artifact_store WHERE artifact_id = ? AND path <> ? AND (scope = 'private') = ?`
     )
@@ -172,7 +172,7 @@ function put(c: StoreCtx, path: string, prev: StoreRecord | null, data: Record<s
   return toDoc(path, rec)
 }
 
-/** Datensatz setzen; merge: Felder zusammenführen (Punkt-Pfade erlaubt), legt an, wenn es ihn nicht gibt. */
+/** Set a record; merge: merge fields (dot paths allowed), creates it if it doesn't exist. */
 export function storeSet(c: StoreCtx, rawPath: unknown, rawData: unknown, merge: boolean, now = Date.now()): StoreDoc {
   const path = checkDocPath(rawPath)
   const patch = checkData(rawData)
@@ -196,12 +196,12 @@ export function storeDelete(c: StoreCtx, rawPath: unknown, now = Date.now()): bo
   const prev = readRecord(c.artifactId, path)
   const rule = checkWrite(c, path, prev, now)
   if (!prev || prev.deleted) return false
-  // Grabstein statt Löschen: der Abgleich gibt Löschungen nur so weiter (signiert, wie jede Änderung)
+  // Tombstone instead of deleting: that's the only way the sync passes on deletions (signed, like every change)
   put(c, path, prev, {}, rule, true)
   return true
 }
 
-/** Abgleich hat den Speicher geändert: offene Seiten neu lesen lassen. */
+/** The sync changed the storage: let open pages reread. */
 export function initDatastore(): void {
   setStoreChangeListener((artifactId) => emitUi({ type: 'artifact.store', artifactId }))
   setStoreScopeCheck((artifactId) => {

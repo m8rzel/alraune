@@ -1,25 +1,25 @@
-// Wo Chromium-Browser das Host-Manifest von Native Messaging suchen, je Betriebssystem. Ohne Electron, damit testbar.
-// macOS/Linux: eine Datei <Ordner>/work.alraune.bridge.json je Browser. Windows: ein Registry-Schlüssel unter HKCU, dessen
-// Standardwert auf eine Manifest-Datei zeigt (die liegt dann im Datenordner).
-// Quellen: developer.chrome.com/docs/extensions/develop/concepts/native-messaging (Chrome, Chromium), Edge-Doku
-// (learn.microsoft.com, „Native messaging“); Brave, Vivaldi und Arc folgen dem Chromium-Muster mit eigenem Profilordner.
+// Where Chromium browsers look for the native messaging host manifest, per operating system. Without Electron, so it is testable.
+// macOS/Linux: one file <folder>/work.alraune.bridge.json per browser. Windows: a registry key under HKCU whose
+// default value points to a manifest file (which then lives in the data folder).
+// Sources: developer.chrome.com/docs/extensions/develop/concepts/native-messaging (Chrome, Chromium), Edge docs
+// (learn.microsoft.com, "Native messaging"); Brave, Vivaldi and Arc follow the Chromium pattern with their own profile folder.
 import { join } from 'node:path'
 import { NATIVE_HOST_NAME } from '@shared/extension-bridge'
 
 export type HostPlatform = 'darwin' | 'linux' | 'win32'
 
 export interface BrowserHostTarget {
-  /** kurzer Schlüssel, z. B. chrome, edge-beta */
+  /** short key, e.g. chrome, edge-beta */
   id: string
-  /** Name für die Oberfläche */
+  /** Name for the UI */
   label: string
   /** macOS/Linux: NativeMessagingHosts-Ordner */
   dir?: string
-  /** Windows: Registry-Schlüssel (ohne Wert), dessen Standardwert der Manifest-Pfad ist */
+  /** Windows: registry key (without value) whose default value is the manifest path */
   registryKey?: string
 }
 
-/** [id, Name, Ordner unter ~/Library/Application Support, Ordner unter ~/.config] – null = gibt es dort nicht */
+/** [id, name, folder under ~/Library/Application Support, folder under ~/.config] – null = doesn't exist there */
 const UNIX_BROWSERS: [string, string, string | null, string | null][] = [
   ['chrome', 'Google Chrome', 'Google/Chrome', 'google-chrome'],
   ['chrome-beta', 'Chrome Beta', 'Google/Chrome Beta', 'google-chrome-beta'],
@@ -36,8 +36,8 @@ const UNIX_BROWSERS: [string, string, string | null, string | null][] = [
 ]
 
 /**
- * Windows: Chrome (alle Kanäle), Brave, Vivaldi und Arc lesen den Google-Schlüssel, Edge und Chromium eigene.
- * HKCU genügt (nur dieser Nutzer, keine Adminrechte).
+ * Windows: Chrome (all channels), Brave, Vivaldi and Arc read the Google key, Edge and Chromium their own.
+ * HKCU is enough (only this user, no admin rights).
  */
 const WIN_KEYS: [string, string, string][] = [
   ['chrome', 'Chrome, Brave, Vivaldi, Arc', 'Software\\Google\\Chrome\\NativeMessagingHosts'],
@@ -57,7 +57,7 @@ export function browserHostTargets(platform: HostPlatform, home: string): Browse
   return out
 }
 
-/** Argumente für `reg.exe`: Standardwert eines Schlüssels setzen. */
+/** Arguments for `reg.exe`: set the default value of a key. */
 export function regAddArgs(key: string, manifestPath: string): string[] {
   return ['add', key, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f']
 }

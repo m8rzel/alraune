@@ -1,6 +1,6 @@
-// Kontingente je Harness: echte Füllstände nur aus dem, was die CLIs selbst melden (Claude Code rate_limit_event,
-// Codex token_count in ~/.codex/sessions). Limits aus den Läufen (harness.limit-Events). Verbrauch aus eigenen Daten.
-// Wo nichts Verlässliches lesbar ist: status 'unknown', keine Schätzung.
+// Quotas per harness: real fill levels only from what the CLIs report themselves (Claude Code rate_limit_event,
+// Codex token_count in ~/.codex/sessions). Limits from the runs (harness.limit events). Usage from own data.
+// Where nothing reliable can be read: status 'unknown', no estimate.
 import type { HarnessQuota } from '@shared/api/phase2'
 import type { HarnessId } from '@shared/types'
 import { HARNESS_IDS } from '@shared/types'
@@ -13,7 +13,7 @@ import { readCodexQuota } from './codex'
 import { type QuotaSnapshot, weekUsage } from './parse'
 import { setQuotaSink } from './sink'
 
-/** Ohne resetsAt gilt ein Limit so lange (wie in routing/availability.ts). */
+/** Without resetsAt a limit applies for this long (as in routing/availability.ts). */
 const DEFAULT_LIMIT_MS = 60 * 60 * 1000
 
 function loadSnapshot(h: HarnessId): QuotaSnapshot | null {
@@ -35,13 +35,13 @@ export function storeSnapshot(h: HarnessId, snap: QuotaSnapshot): void {
 
 let lastEmit = 0
 function notify(): void {
-  // Füllstände kommen bei jedem Lauf – Oberfläche höchstens alle 5 s anstoßen
+  // Fill levels arrive with every run – nudge the UI at most every 5 s
   if (Date.now() - lastEmit < 5000) return
   lastEmit = Date.now()
   emitUi({ type: 'harness.updated' })
 }
 
-/** Einmal beim Start: Seitenkanal der Parser anschließen, Limits aus den letzten Läufen wiederherstellen. */
+/** Once at startup: attach the parsers' side channel, restore limits from the last runs. */
 export function initQuota(): void {
   setQuotaSink({
     snapshot(h, snap) {
@@ -56,10 +56,10 @@ export function initQuota(): void {
   restoreLimits()
 }
 
-/** Limits überleben einen Neustart: aus den harness.limit-Events der letzten Tage. */
+/** Limits survive a restart: from the harness.limit events of the last days. */
 export function restoreLimits(now = Date.now()): void {
   const events = getRepo().listEvents({ type: 'harness.limit', limit: 200 })
-  // Ein späterer erfolgreicher Lauf (harness.limit_cleared) hebt ältere Limits auf
+  // A later successful run (harness.limit_cleared) lifts older limits
   const cleared = new Map<string, number>()
   for (const c of getRepo().listEvents({ type: 'harness.limit_cleared', limit: 200 })) {
     const h = String(c.payload.harness)
@@ -82,7 +82,7 @@ function lastLimitOf(h: HarnessId): HarnessQuota['lastLimit'] {
   return { message: String(e.payload.message ?? 'Limit erreicht').slice(0, 300), at: e.createdAt, resetsAt: typeof e.payload.resetsAt === 'string' ? e.payload.resetsAt : null }
 }
 
-/** Kontingente aller Harnesses. Codex wird bei jedem Aufruf frisch aus den Logs gelesen. */
+/** Quotas of all harnesses. Codex is read fresh from the logs on every call. */
 export function listQuotas(): HarnessQuota[] {
   const repo = getRepo()
   const events = [...repo.listEvents({ type: 'thread.run', limit: 5000 }), ...repo.listEvents({ type: 'harness.usage', limit: 5000 })]

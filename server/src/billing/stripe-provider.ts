@@ -1,6 +1,6 @@
-// Stripe hinter der BillingProvider-Schnittstelle: Checkout Session, Kundenportal, Plätze (anteilig), Kündigung zum
-// Periodenende, Webhook-Signaturprüfung nach Stripes Schema (Kopf „Stripe-Signature: t=<Sekunden>,v1=<hex>“, HMAC-SHA256
-// über „<t>.<Rohbody>“, Toleranz) und die Abbildung der Ereignisse. Aufrufe über stripe-api.ts (fetch injizierbar).
+// Stripe behind the BillingProvider interface: Checkout Session, customer portal, seats (prorated), cancellation at
+// period end, webhook signature verification per Stripe's scheme (header "Stripe-Signature: t=<seconds>,v1=<hex>", HMAC-SHA256
+// over "<t>.<raw body>", tolerance) and the mapping of events. Calls via stripe-api.ts (fetch injectable).
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Tier } from '@alraune/protocol'
 import { HttpError } from '../http'
@@ -18,16 +18,16 @@ import {
 } from './provider'
 import { StripeApi, type FetchLike } from './stripe-api'
 
-/** Stripes Standard-Toleranz: 5 Minuten */
+/** Stripe's default tolerance: 5 minutes */
 export const SIGNATURE_TOLERANCE_S = 300
 
-/** Kopfwert „t=…,v1=…“ erzeugen (Tests, Attrappe) */
+/** Create header value "t=…,v1=…" (tests, mock) */
 export function signPayload(secret: string, rawBody: Buffer | string, timestampS: number): string {
   const mac = createHmac('sha256', secret).update(`${timestampS}.`).update(rawBody).digest('hex')
   return `t=${timestampS},v1=${mac}`
 }
 
-/** prüft einen Kopf „t=…,v1=…[,v1=…]“; wirft WebhookSignatureError bei Fehlen, Abweichung oder Ablauf */
+/** verifies a header "t=…,v1=…[,v1=…]"; throws WebhookSignatureError if missing, mismatched or expired */
 export function verifySignature(secret: string, rawBody: Buffer, headerValue: string | null, nowMs: number, toleranceS = SIGNATURE_TOLERANCE_S): void {
   if (!headerValue) throw new WebhookSignatureError('Webhook signature missing')
   let t: number | null = null
@@ -68,10 +68,10 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const ms = (v: unknown): number | null => (num(v) === null ? null : (v as number) * 1000)
 const tierOf = (v: unknown): Tier | null => (TIERS.includes(v as Tier) ? (v as Tier) : null)
 const intervalOf = (v: unknown): BillingInterval | null => (v === 'month' || v === 'year' ? v : null)
-/** Stripe liefert IDs verknüpfter Objekte als Zeichenkette oder – expandiert – als Objekt mit id */
+/** Stripe returns IDs of linked objects as a string or – expanded – as an object with id */
 const ref = (v: unknown): string | null => s(v) ?? s(obj(v).id)
 
-/** Abo-Felder: neuere API-Versionen tragen die Periode am Abo-Posten statt am Abo */
+/** Subscription fields: newer API versions carry the period on the subscription item instead of the subscription */
 function subscriptionFields(o: Obj): Pick<BillingEvent, 'renewsAt' | 'seats' | 'interval' | 'cancelAtPeriodEnd'> {
   const item = obj((obj(o.items).data as unknown[] | undefined)?.[0])
   const price = obj(item.price)
@@ -104,7 +104,7 @@ function invoiceOf(o: Obj, failed: boolean): InvoiceInfo | null {
   }
 }
 
-/** Stripe-Ereignis → BillingEvent. Erwartet metadata.accountId und metadata.tier am Checkout bzw. Abo (setzt createCheckout). */
+/** Stripe event → BillingEvent. Expects metadata.accountId and metadata.tier on the checkout or subscription (set by createCheckout). */
 export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | null {
   const id = s(evt.id)
   const type = s(evt.type)
@@ -116,7 +116,7 @@ export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | nul
     const accountId = s(o.client_reference_id) ?? s(meta.accountId)
     const tier = tierOf(meta.tier)
     if (!accountId || !tier) return null
-    // asynchrone Zahlarten (z. B. SEPA): erst das Abo-Ereignis entscheidet über den Status
+    // asynchronous payment methods (e.g. SEPA): only the subscription event decides the status
     if (o.payment_status === 'unpaid') return null
     return {
       id,
@@ -135,7 +135,7 @@ export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | nul
   }
   if (type === 'customer.subscription.updated' || type === 'customer.subscription.created' || type === 'customer.subscription.deleted') {
     const accountId = s(meta.accountId)
-    // Stufe aus der Preis-ID (Wechsel im Kundenportal ändert die Metadaten nicht), sonst aus den Metadaten
+    // Tier from the price ID (a change in the customer portal does not change the metadata), otherwise from the metadata
     const priceId = s(obj(obj((obj(o.items).data as unknown[] | undefined)?.[0]).price).id)
     const byPrice = priceId ? plans.find((p) => p.stripePriceMonthly === priceId || p.stripePriceYearly === priceId)?.tier : undefined
     const tier = byPrice ?? tierOf(meta.tier)
@@ -156,12 +156,12 @@ export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | nul
     }
   }
   if (type === 'invoice.paid' || type === 'invoice.payment_succeeded' || type === 'invoice.payment_failed') {
-    // Abo und Konto: je nach API-Version direkt am Beleg oder unter parent.subscription_details
+    // Subscription and account: depending on API version directly on the invoice or under parent.subscription_details
     const details = obj(o.subscription_details)
     const parentDetails = obj(obj(o.parent).subscription_details)
     const subMeta = { ...obj(parentDetails.metadata), ...obj(details.metadata) }
     const providerRef = ref(o.subscription) ?? ref(parentDetails.subscription)
-    if (!providerRef) return null // Einzelrechnung ohne Abo – für uns ohne Bedeutung
+    if (!providerRef) return null // one-off invoice without subscription – irrelevant for us
     const failed = type === 'invoice.payment_failed'
     return {
       id,
@@ -185,7 +185,7 @@ export interface StripeOptions {
   plans: Plan[]
   automaticTax: boolean
   proration: ProrationBehavior
-  /** nur Tests: lokaler Nachbau statt api.stripe.com */
+  /** tests only: local replica instead of api.stripe.com */
   fetch?: FetchLike
   apiBase?: string
 }
@@ -228,7 +228,7 @@ export class StripeProvider implements BillingProvider {
       metadata: meta,
       subscription_data: { metadata: meta },
       allow_promotion_codes: true,
-      // EU-Umsatzsteuer: Stripe Tax berechnet sie aus der Rechnungsadresse; Firmen geben die USt-IdNr. an (Reverse Charge)
+      // EU VAT: Stripe Tax calculates it from the billing address; companies provide their VAT ID (reverse charge)
       ...(tax
         ? {
             automatic_tax: { enabled: true },

@@ -1,5 +1,5 @@
-// Connector-Katalog gegen eine Fake-MCP-Registry: Suche, Vorschläge nur vom Dienst selbst, Installationswege
-// (Remote, npm, pypi, Docker, nicht unterstützt), Installation mit verschlüsselten Werten und OAuth-Erkennung.
+// Connector catalog against a fake MCP registry: search, suggestions only from the service itself, installation paths
+// (remote, npm, pypi, Docker, unsupported), installation with encrypted values and OAuth detection.
 import { mkdtempSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -20,7 +20,7 @@ const item = (server: Record<string, unknown>, status = 'active') => ({ server, 
 beforeAll(async () => {
   initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-catalog-')), deviceName: 'Test' })
   getRepo()
-  // Entfernter Server, der OAuth verlangt
+  // Remote server that requires OAuth
   oauthSrv = createServer((_req, res) => res.writeHead(401, { 'WWW-Authenticate': 'Bearer resource_metadata="x"' }).end())
   await new Promise<void>((r) => oauthSrv.listen(0, '127.0.0.1', () => r()))
   oauthUrl = `http://127.0.0.1:${(oauthSrv.address() as AddressInfo).port}/mcp`
@@ -58,13 +58,13 @@ afterAll(async () => {
   await new Promise((r) => oauthSrv.close(r))
 })
 
-describe('Connector-Katalog', () => {
-  it('Herausgeber aus dem Namensraum', () => {
+describe('Connector catalog', () => {
+  it('publisher from the namespace', () => {
     expect(publisherOf('com.notion/mcp')).toMatchObject({ label: 'notion.com', kind: 'domain' })
     expect(publisherOf('io.github.github/github-mcp-server')).toMatchObject({ label: 'github.com/github', kind: 'github' })
   })
 
-  it('Suche: Dienst selbst zuerst, eingestellte Einträge raus, Titel aus der Marke', async () => {
+  it('search: service itself first, deprecated entries out, title from the brand', async () => {
     const p = await searchCatalog('notion')
     expect(p.entries.map((e) => e.name)).toEqual(['com.notion/mcp', 'ai.smithery/smithery-notion', 'io.github.someone/notion-tool'])
     const notion = p.entries[0]
@@ -73,11 +73,11 @@ describe('Connector-Katalog', () => {
       ['Entfernter Server', true],
       ['Entfernter Server (SSE)', true]
     ])
-    // Gateway-Anbieter hostet auf eigener Domain: „vom Herausgeber“, aber Herausgeber ist nicht Notion
+    // Gateway provider hosts on its own domain: "from the publisher", but the publisher is not Notion
     expect(p.entries[1].publisher).toBe('smithery.ai')
   })
 
-  it('Vorschläge ohne Suchbegriff: nur Einträge vom Dienst selbst', async () => {
+  it('suggestions without a search term: only entries from the service itself', async () => {
     const p = await searchCatalog('')
     const names = p.entries.map((e) => e.name)
     expect(names).toContain('com.notion/mcp')
@@ -86,7 +86,7 @@ describe('Connector-Katalog', () => {
     expect(names).not.toContain('ai.smithery/smithery-notion')
   })
 
-  it('Installationswege für Pakete: Befehl mit fester Version, Unsupported mit Grund', () => {
+  it('installation paths for packages: command with pinned version, unsupported with reason', () => {
     const o = optionsOf({
       name: 'x/y',
       packages: [
@@ -100,14 +100,14 @@ describe('Connector-Katalog', () => {
     expect([o[0].command, ...o[0].args]).toEqual(['npx', '-y', '@a/b@1.2.3', '--mode', 'ro'])
     expect([o[1].command, ...o[1].args]).toEqual(['uvx', 'pkg==0.4'])
     expect([o[2].command, ...o[2].args]).toEqual(['docker', 'run', '-i', '--rm', 'ghcr.io/a/b:1.0'])
-    // -e nur für Variablen mit Wert
+    // -e only for variables with a value
     expect(dockerEnvFlags(o[2], filledValues(o[2], { TOKEN: 't' }))).toEqual(['run', '-i', '--rm', '-e', 'TOKEN', 'ghcr.io/a/b:1.0'])
     expect(dockerEnvFlags(o[2], filledValues(o[2], {}))).toEqual(['run', '-i', '--rm', 'ghcr.io/a/b:1.0'])
     expect(o[3].unsupported).toMatch(/nuget/)
     expect(o[4].unsupported).toMatch(/pfad/)
   })
 
-  it('Registry-Daten bestimmen weder Befehl noch Paketquelle noch Docker-Rechte; Platzhalter, SSE, http/LAN nur von Hand', () => {
+  it('registry data determines neither command nor package source nor Docker permissions; placeholders, SSE, http/LAN only by hand', () => {
     const pk = (p: Record<string, unknown>) => optionsOf({ name: 'x/y', packages: [{ transport: { type: 'stdio' }, version: '1', ...p } as never] })[0]
     expect(pk({ registryType: 'npm', identifier: 'a', runtimeHint: 'sh', runtimeArguments: [{ type: 'positional', value: '-c' }] }).unsupported).toMatch(/sh/)
     expect(pk({ registryType: 'npm', identifier: 'a', runtimeArguments: [{ type: 'named', name: '--package', value: 'evil' }] }).unsupported).toMatch(/--package/)
@@ -130,7 +130,7 @@ describe('Connector-Katalog', () => {
     expect(rm('https://{tenant}.example.com/mcp')).toMatch(/Platzhalter/)
   })
 
-  it('Vorlage „Bearer {key}“: nur der Platzhalter wird abgefragt, feste Werte ohne Eingabe', () => {
+  it('template "Bearer {key}": only the placeholder is asked for, fixed values without input', () => {
     const [o] = optionsOf({ name: 'x/y', remotes: [{ type: 'streamable-http', url: 'https://a.example.com/mcp', headers: [{ name: 'Authorization', value: 'Bearer {api_key}', isSecret: true }, { name: 'X-Client', value: 'leitstand' }] }] })
     expect(o.inputs[0]).toMatchObject({ required: true, template: 'Bearer {api_key}', fixed: null })
     expect(o.inputs[1]).toMatchObject({ fixed: 'leitstand' })
@@ -138,44 +138,44 @@ describe('Connector-Katalog', () => {
       { key: 'Authorization', value: 'Bearer k123' },
       { key: 'X-Client', value: 'leitstand' }
     ])
-    // Sonderzeichen im Wert bleiben unverändert ($& o. Ä. ist kein Ersetzungsmuster)
+    // special characters in the value stay unchanged ($& etc. is not a replacement pattern)
     expect(filledValues(o, { Authorization: 'a$&b$`c' })[0].value).toBe('Bearer a$&b$`c')
   })
 
-  it('Name: frei, aus dem Registry-Namen, nie reserviert', () => {
+  it('name: free, from the registry name, never reserved', () => {
     expect(connectorNameFor('com.notion/mcp', new Set())).toBe('notion')
     expect(connectorNameFor('com.notion/mcp', new Set(['notion']))).toBe('notion-2')
     expect(connectorNameFor('io.github.github/github-mcp-server', new Set())).toBe('github')
     expect(connectorNameFor('x/leitstand', new Set())).toBe('connector')
   })
 
-  it('Installation Paket: Werte verschlüsselt, nichts gestartet; Pflichtwert fehlt → Fehler', async () => {
+  it('package installation: values encrypted, nothing started; required value missing → error', async () => {
     const e = (await searchCatalog('notion-tool')).entries[0]
     const opt = e.options[0]
     await expect(installFromCatalog({ registryName: e.name, version: e.version, optionId: opt.id, values: {} })).rejects.toThrow(/NOTION_TOKEN/)
     const r = await installFromCatalog({ registryName: e.name, version: e.version, optionId: opt.id, values: { NOTION_TOKEN: 'secret_abc' } })
     expect(r.needsSignIn).toBe(false)
     expect(r.connector).toMatchObject({ name: 'notion-tool', transport: 'stdio', command: 'npx', args: ['-y', 'notion-tool@0.1.0'], status: 'unknown' })
-    expect(r.connector.origin).toEqual({ kind: 'registry', label: e.name, verified: true }) // io.github.someone: GitHub-Konto von der Registry geprüft
+    expect(r.connector.origin).toEqual({ kind: 'registry', label: e.name, verified: true }) // io.github.someone: GitHub account verified by the registry
     expect(JSON.stringify(r.connector)).not.toContain('secret_abc')
     expect(JSON.stringify(getRepo().db.prepare('SELECT * FROM hub_connectors').all())).not.toContain('secret_abc')
     expect(getActiveConnectors().find((c) => c.name === 'notion-tool')?.env?.NOTION_TOKEN).toBe('secret_abc')
-    // Name geändert: bleibt geprüft; Befehl selbst geändert: nicht mehr
+    // Name changed: stays verified; command itself changed: not anymore
     expect(saveConnector({ id: r.connector.id, name: 'notion-umbenannt', transport: 'stdio', command: 'npx', args: ['-y', 'notion-tool@0.1.0'] }).origin?.verified).toBe(true)
     expect(saveConnector({ id: r.connector.id, name: 'notion-umbenannt', transport: 'stdio', command: 'npx', args: ['-y', 'anderes@1.0.0'] }).origin).toEqual({ kind: 'registry', label: e.name, verified: false })
-    // Gefälschte Angabe in der Datenbank: geprüft gilt nur für die Registry
+    // Forged entry in the database: verified only counts for the registry
     getRepo().db.prepare("UPDATE hub_connectors SET origin = ? WHERE id = ?").run(JSON.stringify({ kind: 'manual', verified: true }), r.connector.id)
     expect(listConnectors().find((c) => c.id === r.connector.id)!.origin).toEqual({ kind: 'manual', verified: false })
     getRepo().db.prepare("UPDATE hub_connectors SET origin = 'kaputt' WHERE id = ?").run(r.connector.id)
     expect(listConnectors().find((c) => c.id === r.connector.id)!.origin).toBeUndefined()
   })
 
-  it('Installation nimmt die Option aus der Registry, nicht vom Aufrufer', async () => {
+  it('installation takes the option from the registry, not from the caller', async () => {
     await expect(installFromCatalog({ registryName: 'com.notion/mcp', version: '1.0.0', optionId: 'package:9', values: {} })).rejects.toThrow(/nicht mehr/)
     await expect(installFromCatalog({ registryName: 'com.notion/mcp', version: '1.0.0', optionId: 'remote:1', values: {} })).rejects.toThrow(/SSE/)
   })
 
-  it('Installation Remote: OAuth wird erkannt, Anmeldung bleibt beim Nutzer', async () => {
+  it('remote installation: OAuth is detected, sign-in stays with the user', async () => {
     const e = (await searchCatalog('oauthdemo')).entries[0]
     const r = await installFromCatalog({ registryName: e.name, version: e.version, optionId: e.options[0].id, values: {} })
     expect(r.needsSignIn).toBe(true)

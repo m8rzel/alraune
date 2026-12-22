@@ -1,5 +1,5 @@
-// Migrationen: nur anhängen, nie bestehende Einträge ändern. Beide Listen bilden dasselbe Schema ab.
-// Zeitpunkte sind Millisekunden seit 1970 (Ganzzahl), damit beide Datenbanken gleich rechnen.
+// Migrations: only append, never change existing entries. Both lists describe the same schema.
+// Timestamps are milliseconds since 1970 (integer) so that both databases compute the same way.
 import type { Sql } from './sql'
 
 const sqlite: (string | undefined)[] = [
@@ -20,7 +20,7 @@ const sqlite: (string | undefined)[] = [
    CREATE INDEX log_object_seq ON log(object_id, seq);
    CREATE TABLE pairing (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, answer TEXT, picked_up INTEGER);
    CREATE INDEX pairing_expires ON pairing(expires_at);`,
-  // 2: Sitzungen mit Ablauf und ausstellendem Gerät; Kopplung an ein Konto gebunden, mit Commit/Reveal-Nonces
+  // 2: sessions with expiry and issuing device; pairing bound to an account, with commit/reveal nonces
   `ALTER TABLE sessions ADD COLUMN issued_by_device TEXT;
    ALTER TABLE sessions ADD COLUMN expires_at INTEGER;
    UPDATE sessions SET expires_at = CASE WHEN device_id IS NULL THEN created_at + 900000 ELSE last_seen_at + 15552000000 END;
@@ -30,7 +30,7 @@ const sqlite: (string | undefined)[] = [
    ALTER TABLE pairing ADD COLUMN account_id TEXT;
    ALTER TABLE pairing ADD COLUMN challenge TEXT;
    ALTER TABLE pairing ADD COLUMN reveal TEXT;`,
-  // 3: Teilen und Links – Freigaben je Mitglied, verschlossener Name, Schlüsselwechsel, Inhalts-Schlüssel je Version
+  // 3: sharing and links – grants per member, sealed name, key rotation, content key per version
   `ALTER TABLE spaces ADD COLUMN meta TEXT NOT NULL DEFAULT '';
    ALTER TABLE spaces ADD COLUMN rotation_due INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE space_members ADD COLUMN grant_json TEXT;
@@ -41,7 +41,7 @@ const sqlite: (string | undefined)[] = [
    CREATE TABLE links (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, body TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER);
    CREATE INDEX links_account ON links(account_id);
    CREATE INDEX links_object ON links(object_id);`,
-  // 4: Organisationen – Mitglieder, Einladungen, Teams (Bereiche kind 'team' mit org_id), Notfall-Konto
+  // 4: organizations – members, invitations, teams (spaces kind 'team' with org_id), emergency account
   `CREATE TABLE orgs (id TEXT PRIMARY KEY, meta TEXT NOT NULL, space_id TEXT NOT NULL, policies TEXT NOT NULL, recovery_account TEXT, created_at INTEGER NOT NULL);
    CREATE TABLE org_members (org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, role TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (org_id, account_id));
    CREATE INDEX org_members_account ON org_members(account_id);
@@ -70,7 +70,7 @@ const postgres: (string | undefined)[] = [
    CREATE INDEX log_object_seq ON log(object_id, seq);
    CREATE TABLE pairing (id TEXT PRIMARY KEY, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, answer TEXT, picked_up BIGINT);
    CREATE INDEX pairing_expires ON pairing(expires_at);`,
-  // 2: Sitzungen mit Ablauf und ausstellendem Gerät; Kopplung an ein Konto gebunden, mit Commit/Reveal-Nonces
+  // 2: sessions with expiry and issuing device; pairing bound to an account, with commit/reveal nonces
   `ALTER TABLE sessions ADD COLUMN issued_by_device TEXT;
    ALTER TABLE sessions ADD COLUMN expires_at BIGINT;
    UPDATE sessions SET expires_at = CASE WHEN device_id IS NULL THEN created_at + 900000 ELSE last_seen_at + 15552000000 END;
@@ -80,7 +80,7 @@ const postgres: (string | undefined)[] = [
    ALTER TABLE pairing ADD COLUMN account_id TEXT;
    ALTER TABLE pairing ADD COLUMN challenge TEXT;
    ALTER TABLE pairing ADD COLUMN reveal TEXT;`,
-  // 3: Teilen und Links – Freigaben je Mitglied, verschlossener Name, Schlüsselwechsel, Inhalts-Schlüssel je Version
+  // 3: sharing and links – grants per member, sealed name, key rotation, content key per version
   `ALTER TABLE spaces ADD COLUMN meta TEXT NOT NULL DEFAULT '';
    ALTER TABLE spaces ADD COLUMN rotation_due INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE space_members ADD COLUMN grant_json TEXT;
@@ -91,7 +91,7 @@ const postgres: (string | undefined)[] = [
    CREATE TABLE links (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, body TEXT NOT NULL, size INTEGER NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, expires_at BIGINT);
    CREATE INDEX links_account ON links(account_id);
    CREATE INDEX links_object ON links(object_id);`,
-  // 4: Organisationen – Mitglieder, Einladungen, Teams (Bereiche kind 'team' mit org_id), Notfall-Konto
+  // 4: organizations – members, invitations, teams (spaces kind 'team' with org_id), emergency account
   `CREATE TABLE orgs (id TEXT PRIMARY KEY, meta TEXT NOT NULL, space_id TEXT NOT NULL, policies TEXT NOT NULL, recovery_account TEXT, created_at BIGINT NOT NULL);
    CREATE TABLE org_members (org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, role TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY (org_id, account_id));
    CREATE INDEX org_members_account ON org_members(account_id);
@@ -102,30 +102,30 @@ const postgres: (string | undefined)[] = [
    CREATE INDEX spaces_org ON spaces(org_id);`,
 ]
 
-// 5: Abos und Webhook-Ereignisse des gehosteten Dienstes (Phase 3). Fest auf Nummer 5 gesetzt – 3 und 4 gehören
-// den Phasen 2/4; Lücken überspringt migrate(), ohne sie als erledigt zu vermerken.
+// 5: subscriptions and webhook events of the hosted service (phase 3). Fixed at number 5 – 3 and 4 belong to
+// phases 2/4; migrate() skips gaps without recording them as done.
 sqlite[4] = `CREATE TABLE subscriptions (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, tier TEXT NOT NULL, status TEXT NOT NULL, provider TEXT NOT NULL, provider_ref TEXT, renews_at INTEGER, updated_at INTEGER NOT NULL);
    CREATE TABLE billing_events (provider TEXT NOT NULL, id TEXT NOT NULL, type TEXT NOT NULL, account_id TEXT, received_at INTEGER NOT NULL, PRIMARY KEY (provider, id));`
 postgres[4] = `CREATE TABLE subscriptions (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, tier TEXT NOT NULL, status TEXT NOT NULL, provider TEXT NOT NULL, provider_ref TEXT, renews_at BIGINT, updated_at BIGINT NOT NULL);
    CREATE TABLE billing_events (provider TEXT NOT NULL, id TEXT NOT NULL, type TEXT NOT NULL, account_id TEXT, received_at BIGINT NOT NULL, PRIMARY KEY (provider, id));`
 
-// 6: Zeitpunkt des zuletzt angewandten Anbieter-Ereignisses je Abo – ältere Webhooks werden verworfen (S-4)
+// 6: time of the last applied provider event per subscription – older webhooks are discarded (S-4)
 sqlite[5] = `ALTER TABLE subscriptions ADD COLUMN event_at INTEGER;`
 postgres[5] = `ALTER TABLE subscriptions ADD COLUMN event_at BIGINT;`
 
-// 7: laufende Firmenkonto-Anmeldungen (OIDC) in der Datenbank statt im Speicher – überstehen einen Neustart,
-// gelten für alle Instanzen hinter einem Lastverteiler. Nur Hashes der Geheimnisse; nonce/verifier bis zum Rücksprung.
+// 7: pending company account sign-ins (OIDC) in the database instead of in memory – survive a restart,
+// apply to all instances behind a load balancer. Only hashes of the secrets; nonce/verifier until the return.
 const oidcFlows = (int: string): string => `CREATE TABLE oidc_flows (id TEXT PRIMARY KEY, poll_hash TEXT NOT NULL UNIQUE, user_code_hash TEXT NOT NULL,
      created_at ${int} NOT NULL, expires_at ${int} NOT NULL, binding_hash TEXT, state_hash TEXT UNIQUE, nonce TEXT, verifier TEXT,
      account_email TEXT, confirm_hash TEXT, confirmed INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, error TEXT);
    CREATE INDEX oidc_flows_expires ON oidc_flows(expires_at);`
 sqlite[6] = oidcFlows('INTEGER')
 postgres[6] = oidcFlows('BIGINT')
-// 8: Signatur des Besitzers über die Notfall-Identität einer Organisation (JSON RecoveryEndorsement)
+// 8: owner's signature over an organization's emergency identity (JSON RecoveryEndorsement)
 sqlite[7] = `ALTER TABLE orgs ADD COLUMN recovery_endorsement TEXT;`
 postgres[7] = `ALTER TABLE orgs ADD COLUMN recovery_endorsement TEXT;`
-// 9: Große Dateien (verschlüsselte Anhänge) in Teilen – Inhalt im Blob-Speicher (Ordner oder S3), hier nur Verwaltung.
-// Ein Blob gehört zu einem Objekt (Projekt) und folgt ihm beim Verschieben; size = angekündigte Chiffrat-Größe.
+// 9: large files (encrypted attachments) in parts – content in blob storage (folder or S3), only management here.
+// A blob belongs to an object (project) and follows it when moved; size = announced ciphertext size.
 sqlite[8] = `CREATE TABLE blobs (id TEXT PRIMARY KEY, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, account_id TEXT NOT NULL, size INTEGER NOT NULL, parts INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, completed_at INTEGER);
    CREATE INDEX blobs_object ON blobs(object_id);
    CREATE INDEX blobs_incomplete ON blobs(complete, created_at);
@@ -135,14 +135,14 @@ postgres[8] = `CREATE TABLE blobs (id TEXT PRIMARY KEY, object_id TEXT NOT NULL 
    CREATE INDEX blobs_incomplete ON blobs(complete, created_at);
    CREATE TABLE blob_parts (blob_id TEXT NOT NULL REFERENCES blobs(id) ON DELETE CASCADE, idx INTEGER NOT NULL, size BIGINT NOT NULL, PRIMARY KEY (blob_id, idx));`
 
-// 10: Rechte je Artefakt (Doc/Design/Whiteboard) im Log eines Objekts – Marke (tag) aus der Yjs-Kennung, Konto oder '*'
-// (alle Schreibberechtigten außer owner/admin), Rolle 'viewer' | 'commenter'. Nur Einschränkungen, nie mehr Rechte.
+// 10: permissions per artifact (doc/design/whiteboard) in an object's log – tag from the Yjs identifier, account or '*'
+// (all with write access except owner/admin), role 'viewer' | 'commenter'. Only restrictions, never more permissions.
 const objectRights = `CREATE TABLE object_rights (object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, tag TEXT NOT NULL, account_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (object_id, tag, account_id));
    CREATE INDEX object_rights_account ON object_rights(account_id);`
 sqlite[9] = objectRights
 postgres[9] = objectRights
-// 11: Bezahlen-Ausbau – Zeitraum, Plätze, Kündigung zum Periodenende, Schonfrist nach fehlgeschlagener Zahlung,
-// Kunde beim Anbieter; Rechnungen (aus Webhooks gespiegelt, je Anbieter und ID genau einmal)
+// 11: billing expansion – period, seats, cancellation at period end, grace period after a failed payment,
+// customer at the provider; invoices (mirrored from webhooks, exactly once per provider and ID)
 const billingV2 = (int: string): string => `ALTER TABLE subscriptions ADD COLUMN billing_interval TEXT;
    ALTER TABLE subscriptions ADD COLUMN seats INTEGER;
    ALTER TABLE subscriptions ADD COLUMN cancel_at_period_end INTEGER NOT NULL DEFAULT 0;
@@ -155,9 +155,9 @@ const billingV2 = (int: string): string => `ALTER TABLE subscriptions ADD COLUMN
    CREATE INDEX invoices_account ON invoices(account_id, created_at);`
 sqlite[10] = billingV2('INTEGER')
 postgres[10] = billingV2('BIGINT')
-// 12: Konto-Seiten im Web (gehosteter Dienst): Browser-Sitzungen (Cookie), einmalige Anmeldelinks (E-Mail und Übergabe
-// aus der App), WebAuthn-Herausforderungen und Passkeys. Alle Geheimnisse nur als Hash; Passkeys speichern nur den
-// öffentlichen Schlüssel (SPKI, base64url).
+// 12: account pages on the web (hosted service): browser sessions (cookie), single-use sign-in links (email and hand-off
+// from the app), WebAuthn challenges and passkeys. All secrets only as hashes; passkeys store only the
+// public key (SPKI, base64url).
 const webAccount = (int: string): string => `CREATE TABLE web_sessions (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
      method TEXT NOT NULL, created_at ${int} NOT NULL, last_seen_at ${int} NOT NULL, expires_at ${int} NOT NULL);
    CREATE INDEX web_sessions_account ON web_sessions(account_id);
@@ -171,15 +171,15 @@ const webAccount = (int: string): string => `CREATE TABLE web_sessions (token_ha
    CREATE INDEX passkeys_account ON passkeys(account_id);`
 sqlite[11] = webAccount('INTEGER')
 postgres[11] = webAccount('BIGINT')
-// 13: Konto löschen mit Karenzzeit – vorgemerkt am (delete_requested_at), endgültig gelöscht ab (delete_after).
-// Solange delete_after gesetzt ist, ist das Konto für die App gesperrt; der Aufräum-Lauf löscht nach Ablauf.
+// 13: delete account with a grace period – scheduled at (delete_requested_at), permanently deleted from (delete_after).
+// As long as delete_after is set, the account is locked for the app; the cleanup run deletes after expiry.
 const accountDeletion = (int: string): string => `ALTER TABLE accounts ADD COLUMN delete_requested_at ${int};
    ALTER TABLE accounts ADD COLUMN delete_after ${int};
    CREATE INDEX accounts_delete_after ON accounts(delete_after);`
 sqlite[12] = accountDeletion('INTEGER')
 postgres[12] = accountDeletion('BIGINT')
 
-/** Ausstehende Migrationen einspielen; jede in eigener Transaktion. upTo begrenzt die Version (nur für Tests alter Stände) */
+/** Apply pending migrations; each in its own transaction. upTo limits the version (only for tests of old states) */
 export async function migrate(sql: Sql, upTo = Infinity): Promise<number> {
   const list = sql.dialect === 'sqlite' ? sqlite : postgres
   await sql.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at BIGINT NOT NULL)')

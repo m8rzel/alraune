@@ -12,7 +12,7 @@ import { Select } from './controls'
 
 const HARNESSES = Object.keys(HARNESS_LABELS) as HarnessId[]
 
-/** Regel anlegen oder bearbeiten (routing.saveRule). */
+/** Create or edit a rule (routing.saveRule). */
 export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?: RoutingRule; defaultProjectId?: string | null; onClose: () => void; onSaved?: (r: RoutingRule) => void }) {
   const harnessList = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const s = useStore()

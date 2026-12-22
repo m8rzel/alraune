@@ -1,5 +1,5 @@
-// Globale Suche (⌘K): Projekte, Thread-Titel, Docs (Titel und Inhalt), Artefakt-Titel über alle aktiven Projekte.
-// Ohne Electron, damit testbar. Nur lesend; ASCII-Begriffe filtert SQL vor, die genaue Prüfung (Groß/Klein, Umlaute) läuft in JS.
+// Global search (⌘K): projects, thread titles, docs (title and content), artifact titles across all active projects.
+// Without Electron, so it is testable. Read-only; SQL pre-filters ASCII terms, the exact check (case, umlauts) runs in JS.
 import type { SearchHit, SearchHitKind } from '@shared/api/search'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { t } from '@shared/i18n'
@@ -19,7 +19,7 @@ export function searchTerms(query: string): string[] {
     .filter(Boolean)
 }
 
-/** Punkte für einen Titel: 0 = passt nicht. Alle Begriffe müssen vorkommen. */
+/** Points for a title: 0 = does not match. All terms must occur. */
 export function scoreTitle(title: string, terms: string[]): number {
   if (!terms.length) return 1
   const t = title.toLocaleLowerCase('de-DE')
@@ -34,14 +34,14 @@ export function scoreTitle(title: string, terms: string[]): number {
   return score
 }
 
-/** Ausschnitt um den ersten Begriff im Inhalt, null = kein Begriff im Inhalt. */
+/** Excerpt around the first term in the content, null = no term in the content. */
 export function snippetFor(content: string, terms: string[], radius = 48): string | null {
   if (!terms.length) return null
   const lower = content.toLocaleLowerCase('de-DE')
   if (!terms.every((term) => lower.includes(term))) return null
   const i = lower.indexOf(terms[0])
   let start = Math.max(0, i - radius)
-  // Nicht mitten im Wort beginnen
+  // Do not start in the middle of a word
   if (start > 0 && !/\s/.test(content[start - 1])) {
     const sp = content.slice(start, i).search(/\s/)
     if (sp !== -1) start += sp + 1
@@ -63,12 +63,12 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
   const terms = searchTerms(String(query ?? ''))
   const repo = getRepo()
   const hulls = new Map(listPieces(repo).map((x) => [x.projectId, x.shownIn]))
-  // auch geleerte Hüllen (Stück wieder herausgezogen): nie ein Projekt-Treffer
+  // also emptied shells (piece pulled out again): never a project hit
   const allHulls = hullIds(repo)
   const projects = repo.listProjects()
   const inboxName = t('No project')
   const names = new Map(projects.map((p) => [p.id, p.id === INBOX_PROJECT_ID ? inboxName : p.name]))
-  // Einzeln geteilte Stücke: unter dem Namen ihrer Stelle (Projekt bzw. „Ohne Projekt“), die Hülle selbst ist kein Treffer
+  // Individually shared pieces: under the name of their place (project or 'Ohne Projekt'), the shell itself is not a hit
   for (const [hull, at] of hulls) if (names.has(hull)) names.set(hull, at === INBOX_PROJECT_ID ? inboxName : (names.get(at) ?? inboxName))
   const live = (pid: string) => names.has(pid)
   const scored: { hit: SearchHit; score: number }[] = []
@@ -77,13 +77,13 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
     scored.push({ hit: { kind, id: r.id, projectId: r.project_id, projectName: names.get(r.project_id) ?? '', title: r.title, snippet, updatedAt: r.updated_at }, score })
   }
 
-  // „Ohne Projekt“ ist kein Projekt zum Öffnen; seine Chats bleiben als Thread-Treffer auffindbar
+  // 'Ohne Projekt' is not a project to open; its chats remain findable as thread hits
   for (const p of projects) if (p.id !== INBOX_PROJECT_ID && !allHulls.has(p.id)) push('project', { id: p.id, project_id: p.id, title: p.name, updated_at: p.updatedAt }, scoreTitle(p.name, terms))
-  // Leere Anfrage: die Palette zeigt dann nur Projekte – Threads, Docs und Artefakte gar nicht erst laden
+  // Empty query: the palette then only shows projects – do not even load threads, docs and artifacts
   if (!terms.length) return finish(scored, terms, limit)
 
-  // Nur aktive Projekte; ASCII-Begriffe schon in SQL eingrenzen (lower() in SQLite kennt nur ASCII,
-  // Umlaute prüft JS danach genau). Synchrones better-sqlite3 soll nicht alle Doc-Inhalte lesen.
+  // Only active projects; narrow down ASCII terms already in SQL (lower() in SQLite only knows ASCII,
+  // JS then checks umlauts exactly). Synchronous better-sqlite3 should not read all doc contents.
   const ascii = terms.filter((t) => /^[\x00-\x7f]+$/.test(t))
   const docFilter = ascii.map(() => " AND instr(lower(d.title || ' ' || d.content), ?) > 0").join('')
   const threads = repo.db.prepare('SELECT t.id, t.project_id, t.title, t.updated_at FROM threads t JOIN projects p ON p.id = t.project_id AND p.archived = 0').all() as Row[]
@@ -96,7 +96,7 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
     const byTitle = scoreTitle(d.title, terms)
     if (byTitle > 0) push('doc', d, byTitle + 0.5)
     else {
-      // Inhaltstreffer zählen weniger als Titeltreffer
+      // Content hits count less than title hits
       const snip = snippetFor(d.content, terms)
       if (snip) push('doc', d, 0.5, snip)
     }

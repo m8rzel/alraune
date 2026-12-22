@@ -1,11 +1,11 @@
-// Globaler Oberflächen-Zustand: Ansicht, gewähltes Projekt, rechtes Panel, Dialoge.
+// Global UI state: view, selected project, right panel, dialogs.
 import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebarState'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { AppInfo } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import type { PieceKind, SharePiece } from '@shared/api/share'
 
-/** Stück, das sich einzeln teilen lässt (Teilen-Dialog) */
+/** Piece that can be shared individually (share dialog) */
 export interface PieceRef {
   kind: PieceKind
   itemId: string
@@ -16,7 +16,7 @@ import { getPref, PREF, setPref } from './prefs'
 import { canBack, canForward, emptyHistory, prune, step, visit, type NavHistory, type NavPlace } from './navHistory'
 import { settingsAfterOpen, type SettingsSection } from './settingsSections'
 
-/** Lokales „als ungelesen markiert“ eines Projekts beim Öffnen zurücksetzen. */
+/** Reset a project's local "marked as unread" when opening it. */
 function clearProjectUnread(id: string): void {
   const map = getPref<Record<string, boolean>>(PREF.projectUnread, {})
   if (map[id]) {
@@ -26,13 +26,13 @@ function clearProjectUnread(id: string): void {
   }
 }
 
-/** Startseite erneut aufgerufen (Seitenleiste „Neu“, Befehlspalette) */
+/** Home page opened again (sidebar "New", command palette) */
 export const HOME_AGAIN_EVENT = 'leitstand:home-again'
 
 export type View = 'home' | 'project' | 'projects' | 'shared' | 'library' | 'docs' | 'schedule'
-// Harnesses, Routing, Connectors, Skills, Plugins und Geräte sind Bereiche der Einstellungen (openSettings), keine Seiten mehr.
+// Harnesses, routing, connectors, skills, plugins and devices are sections of the settings (openSettings), no longer pages.
 const VIEWS: readonly string[] = ['home', 'project', 'projects', 'shared', 'library', 'docs', 'schedule'] satisfies View[]
-/** Bereiche der Projekteinstellungen (components/project/ProjectSettingsDialog.tsx). */
+/** Sections of the project settings (components/project/ProjectSettingsDialog.tsx). */
 export type ProjectSettingsSection = 'general' | 'notifications' | 'memory' | 'routing' | 'environment' | 'tools' | 'usage' | 'advanced'
 export type { SettingsSection } from './settingsSections'
 export type RightTab = 'threads' | 'context'
@@ -66,21 +66,21 @@ interface Store {
   rightOpen: boolean
   sidebarCollapsed: boolean
   dialog: DialogState
-  /** Offener Einstellungsdialog mit Bereich, sonst null. Eigener Platz neben dialog: Geräte, Suche oder Hilfe öffnen darüber. */
+  /** Open settings dialog with section, otherwise null. Its own slot next to dialog: devices, search or help open on top of it. */
   settings: SettingsSection | null
-  /** Ohne Bereich: offener Dialog bleibt, wo er ist, sonst „Allgemein“ (lib/settingsSections.ts). */
+  /** Without section: an open dialog stays where it is, otherwise "General" (lib/settingsSections.ts). */
   openSettings: (section?: SettingsSection) => void
   closeSettings: () => void
   recents: Recent[]
   projects: Project[]
-  /** Eingebautes „Ohne Projekt“ für Chats (null, solange es noch keinen Chat gab). Nie Teil von projects. */
+  /** Built-in "Ohne Projekt" for chats (null as long as there hasn't been a chat yet). Never part of projects. */
   inbox: Project | null
-  /** Einzeln geteilte Stücke (Hüll-Projekte, sync/pieces.ts). Nie Teil von projects; angezeigt an ihrer Stelle (shownIn). */
+  /** Individually shared pieces (wrapper projects, sync/pieces.ts). Never part of projects; shown in their place (shownIn). */
   pieces: SharePiece[]
-  /** Einzeln geteiltes Stück öffnen (Artefakt, Doc oder Chat) */
+  /** Open an individually shared piece (artifact, doc or chat) */
   openPiece: (p: Pick<SharePiece, 'projectId' | 'kind' | 'itemId' | 'title'>) => void
   projectsMissing: boolean
-  /** true, sobald projects.list einmal geantwortet hat. */
+  /** true once projects.list has answered once. */
   projectsLoaded: boolean
   reloadProjects: () => void
   info: AppInfo | undefined
@@ -92,15 +92,15 @@ interface Store {
   setRightOpen: (v: boolean) => void
   toggleSidebar: () => void
   setDialog: (d: DialogState) => void
-  /** Ziel aus der Suche: DocsView/LibraryView öffnen es einmal und rufen dann clearFocus. */
+  /** Target from the search: DocsView/LibraryView open it once and then call clearFocus. */
   focus: FocusTarget | null
   openDoc: (projectId: string, docId: string) => void
   openArtifact: (artifactId: string) => void
   clearFocus: () => void
-  /** Lokal geöffnetes Artefakt/Doc (Bibliotheksraster) bzw. null nach dem Schließen – für Zurück/Vor */
+  /** Locally opened artifact/doc (library grid) or null after closing – for back/forward */
   openedFocus: FocusTarget | null
   setOpenedFocus: (t: FocusTarget | null) => void
-  /** Zurück/Vor (Titelleiste, ⌘[ ⌘], Wischgeste) */
+  /** Back/forward (title bar, ⌘[ ⌘], swipe gesture) */
   canGoBack: boolean
   canGoForward: boolean
   goBack: () => void
@@ -130,14 +130,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [dialog, setDialog] = useState<DialogState>(null)
   const [recents, setRecents] = useState<Recent[]>(loadRecents)
   const [settings, setSettings] = useState<SettingsSection | null>(null)
-  // stabil halten: Modal fokussiert neu, wenn sich onClose ändert – sonst spränge der Fokus bei jedem Hintergrund-Ereignis
+  // keep stable: Modal refocuses when onClose changes – otherwise the focus would jump on every background event
   const closeSettings = useCallback(() => setSettings(null), [])
   const [focus, setFocus] = useState<FocusTarget | null>(null)
-  // Geöffnetes Artefakt/Doc für den Verlauf (focus selbst wird nach dem Öffnen geleert)
+  // Opened artifact/doc for the history (focus itself is cleared after opening)
   const [navFocus, setNavFocus] = useState<FocusTarget | null>(null)
   const [history, setHistory] = useState<NavHistory>(emptyHistory)
 
-  // neue Nachricht = Aktivität: Reihenfolge „zuletzt“ in der Seitenleiste nachziehen
+  // new message = activity: update the "recent" order in the sidebar
   const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated' || e.type === 'message.created')
   const infoApi = useApi('app.info', [])
   const inboxApi = useApi('projects.get', [INBOX_PROJECT_ID], (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === INBOX_PROJECT_ID))
@@ -153,13 +153,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const projects = projectsApi.data ?? []
 
-  // Jeder neue Ort kommt in den Verlauf; nach Zurück/Vor ist der Ort schon der aktuelle Eintrag (visit tut dann nichts)
+  // Every new place goes into the history; after back/forward the place is already the current entry (visit then does nothing)
   const focusKey = navFocus ? `${navFocus.kind}:${navFocus.id}` : null
   useEffect(() => {
     const place: NavPlace = { view, projectId: view === 'project' || view === 'docs' ? projectId : null, threadId: view === 'project' ? threadId : null, focus: view === 'library' || view === 'docs' ? focusKey : null }
     setHistory((h) => visit(h, place))
   }, [view, projectId, threadId, focusKey])
-  // Gelöschte Projekte aus dem Verlauf nehmen
+  // Remove deleted projects from the history
   useEffect(() => {
     if (!projectsApi.data) return
     const ids = new Set(projectsApi.data.map((p) => p.id))
@@ -171,7 +171,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!r) return
       const p = r.place
       setHistory(r.history)
-      // Verlauf aus der Zeit vor dem Umzug in die Einstellungen kann noch frühere Seiten enthalten
+      // History from before the move into the settings can still contain former pages
       setView(VIEWS.includes(p.view) ? (p.view as View) : 'home')
       if (p.projectId) setProjectId(p.projectId)
       setThreadId(p.threadId)
@@ -201,7 +201,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       settings,
       openSettings: (section) => {
         setSettings((cur) => settingsAfterOpen(cur, section))
-        // Die Suche schließt sich selbst; andere Dialoge (z. B. Teilen) bleiben darunter und sind nach dem Schließen wieder da
+        // The search closes itself; other dialogs (e.g. share) stay underneath and are there again after closing
         setDialog((d) => (d?.kind === 'search' ? null : d))
       },
       closeSettings,
@@ -234,7 +234,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       reloadProjects: projectsApi.reload,
       info: infoApi.data,
       go: (v) => {
-        // „Neu“ bei schon offener Startseite: ein laufender Inkognito-Chat wird damit verlassen (HomeView hört zu)
+        // "New" while the home page is already open: a running incognito chat is left (HomeView listens)
         if (v === 'home') window.dispatchEvent(new Event(HOME_AGAIN_EVENT))
         setView(v)
         setNavFocus(null)
@@ -315,12 +315,12 @@ export function useCurrentProject(): Project | null {
   return projects.find((p) => p.id === projectId) ?? pieces.find((x) => x.projectId === projectId)?.project ?? null
 }
 
-/** Hülle eines einzeln geteilten Stücks? */
+/** Wrapper of an individually shared piece? */
 export function pieceOf(s: Pick<Store, 'pieces'>, projectId: string | null | undefined): SharePiece | null {
   return projectId ? (s.pieces.find((x) => x.projectId === projectId) ?? null) : null
 }
 
-/** „Ohne Projekt“ oder ein einzeln geteilter Chat (der wie ein Chat ohne Projekt arbeitet und aussieht) */
+/** "Ohne Projekt" or an individually shared chat (which works and looks like a chat without a project) */
 export function isLooseChat(s: Pick<Store, 'pieces'>, projectId: string | null | undefined): boolean {
   return projectId === INBOX_PROJECT_ID || pieceOf(s, projectId)?.kind === 'thread'
 }

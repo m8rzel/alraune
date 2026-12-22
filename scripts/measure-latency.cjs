@@ -50,7 +50,7 @@ if (process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1') {
   const w = await app.firstWindow()
   await sleep(3000)
   const inv = (c, ...a) => w.evaluate(([c, a]) => window.leitstand.invoke(c, ...a), [c, a])
-  // Ereignisse im Fenster mitschneiden: Zeitpunkt des ersten sichtbaren Textes
+  // Record events in the window: time of the first visible text
   await w.evaluate(() => {
     window.__marks = []
     window.leitstand.onEvent((e) => { if (e.type === 'message.delta' || (e.type === 'message.created' && e.message?.role === 'thread')) window.__marks.push({ t: performance.now(), threadId: e.threadId }) })

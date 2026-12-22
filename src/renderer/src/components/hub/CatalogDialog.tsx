@@ -1,5 +1,5 @@
-// Katalog: MCP-Server aus der offiziellen MCP-Registry suchen und mit einem Klick als Connector anlegen.
-// Vor dem Klick sichtbar: Herausgeber, Quelle, Version und genau der Befehl bzw. die Adresse, die Leitstand einträgt.
+// Catalog: search MCP servers from the official MCP Registry and add them as a connector with one click.
+// Visible before the click: publisher, source, version and exactly the command or address that Leitstand enters.
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, BadgeCheck, ExternalLink, Globe, Package, Search, TriangleAlert } from 'lucide-react'
 import type { CatalogEntry, CatalogOption, CatalogPage, ConnectorView } from '@shared/api/hub'
@@ -12,7 +12,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
 const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)
-/** Angezeigter Befehl; Docker bekommt -e NAME wie beim Installieren nur für Variablen mit Wert. */
+/** Displayed command; Docker gets -e NAME, as during installation, only for variables with a value. */
 const commandLine = (o: CatalogOption, values: Record<string, string>) => {
   if (o.kind === 'remote') return o.url ?? ''
   const withValue = o.inputs.filter((i) => i.fixed || (values[i.name] ?? '').trim() || i.default).map((i) => ['-e', i.name])

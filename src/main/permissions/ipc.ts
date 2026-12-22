@@ -1,4 +1,4 @@
-// IPC und Hintergrunddienste für Phase 2 (Rechte, Kontingente, Thread-Steuerung). Wird in src/main/index.ts aufgerufen.
+// IPC and background services for phase 2 (permissions, quotas, thread control). Called in src/main/index.ts.
 import { HARNESS_IDS } from '@shared/types'
 import { emitUi } from '../bus'
 import { handle } from '../ipc/handle'
@@ -14,7 +14,7 @@ import { effectivePermissions, getGlobalPermissions, getPermissions, permissionC
 
 export function registerPhase2Ipc(): void {
   handle('permissions.get', (projectId) => getPermissions(projectId))
-  // Nach jeder Änderung: offene Karten, die jetzt ohne Rückfrage gingen, gleich beantworten
+  // After every change: answer open cards that would now go through without asking right away
   const recheck = <T>(v: T, projectId?: string): T => {
     recheckOpenPermissionCards(projectId)
     return v
@@ -23,7 +23,7 @@ export function registerPhase2Ipc(): void {
   handle('permissions.check', (projectId, toolName, input) => evaluateWithLevel(effectivePermissions(projectId), permissionContext(projectId, null), toolName, input ?? {}))
   handle('permissions.enforcement', (projectId) => {
     const perms = effectivePermissions(projectId)
-    // ~/.claude/settings.json wird nur gelesen, nie geändert
+    // ~/.claude/settings.json is only read, never changed
     const claudeHints = claudeUserSettingsHints(readClaudeUserSettings(), perms.level ?? 'ask')
     return HARNESS_IDS.map((h) => {
       const e = enforcementFor(h, perms)
@@ -31,7 +31,7 @@ export function registerPhase2Ipc(): void {
       return e
     })
   })
-  // Stufe und Heikel-Liste: nur hier (Oberfläche). Kein MCP-Werkzeug und kein Koordinator-Pfad ruft diese Funktionen auf.
+  // Level and sensitive list: only here (UI). No MCP tool and no coordinator path calls these functions.
   handle('permissions.setLevel', (projectId, level) => recheck(setProjectLevel(projectId, level), projectId))
   handle('permissions.global.get', () => getGlobalPermissions())
   handle('permissions.global.save', (patch) => recheck(saveGlobalPermissions(patch, 'user')))

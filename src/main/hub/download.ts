@@ -1,6 +1,6 @@
-// Herunterladen in allen Formaten: eigenständige HTML-Datei, ZIP mit allem (plus index.html und README), PDF, PNG,
-// Markdown-Quelle oder Originaldatei. Exporte enthalten keine internen Kennungen, keine lokalen Pfade und laden nichts aus
-// der App nach: Bilder, Stile und Skripte aus dem Versionsordner werden eingebettet, Verweise aufs Artefakt-Schema entfernt.
+// Download in all formats: standalone HTML file, ZIP with everything (plus index.html and README), PDF, PNG,
+// Markdown source or original file. Exports contain no internal identifiers, no local paths and load nothing from
+// the app: images, styles and scripts from the version folder are embedded, references to the artifact scheme removed.
 import { BrowserWindow, dialog } from 'electron'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,7 +54,7 @@ function requireArtifact(id: string): Artifact {
   return a
 }
 
-/** Ordner und Hauptdatei einer Version (nie außerhalb der Artefakt-Ablage). */
+/** Folder and main file of a version (never outside the artifact storage). */
 function versionFiles(a: Artifact, version: number): { dir: string; main: string } {
   const main = resolve(artifactsRoot(), getVersionPath(a.id, version))
   if (!main.startsWith(artifactsRoot() + sep)) throw new Error(t('Invalid path'))
@@ -64,7 +64,7 @@ function versionFiles(a: Artifact, version: number): { dir: string; main: string
 
 const versionOf = (a: Artifact, version?: number) => (version && version >= 1 && version <= a.version ? version : a.version)
 
-/** Dateiname ohne Endung: Titel, bei älteren Versionen mit „vN“. */
+/** File name without extension: title, for older versions with "vN". */
 export function downloadBaseName(a: Artifact, version?: number): string {
   const v = versionOf(a, version)
   return designExportBase(a.title) + (v === a.version ? '' : ` v${v}`)
@@ -82,7 +82,7 @@ function readInside(root: string, fromDir: string, ref: string): { file: string;
   const file = resolve(fromDir, clean)
   if (!file.startsWith(root + sep)) return null
   try {
-    // Nie Verknüpfungen folgen: auch der echte Pfad muss im Versionsordner liegen
+    // Never follow links: the real path must also lie in the version folder
     const st = lstatSync(file)
     if (!st.isFile() || st.size > MAX_INLINE || !realpathSync(file).startsWith(realpathSync(root) + sep)) return null
     return { file, data: readFileSync(file) }
@@ -93,7 +93,7 @@ function readInside(root: string, fromDir: string, ref: string): { file: string;
 
 const dataUrl = (file: string, data: Buffer) => `data:${MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'};base64,${data.toString('base64')}`
 
-/** url(…) in CSS einbetten (relativ zur CSS-Datei). */
+/** Embed url(…) in CSS (relative to the CSS file). */
 function inlineCss(css: string, fromDir: string, root: string): string {
   return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, _q, ref: string) => {
     if (!isRelativeRef(ref.trim())) return m
@@ -102,7 +102,7 @@ function inlineCss(css: string, fromDir: string, root: string): string {
   })
 }
 
-/** Bettet alle relativen Verweise einer HTML-Seite ein, entfernt Verweise aufs Artefakt-Schema. */
+/** Embeds all relative references of an HTML page, removes references to the artifact scheme. */
 export function inlineHtml(html: string, fromDir: string, root: string): string {
   let out = html.replace(/<link\b[^>]*>/gi, (tag) => {
     if (!/\brel\s*=\s*["']?stylesheet/i.test(tag)) return tag
@@ -121,12 +121,12 @@ export function inlineHtml(html: string, fromDir: string, root: string): string 
   return stripInternal(out)
 }
 
-/** Nichts, was nur in der App funktioniert oder sie verrät: Verweise aufs Artefakt-Schema, Editor-Markierungen. */
+/** Nothing that only works in the app or gives it away: references to the artifact scheme, editor markers. */
 export function stripInternal(html: string): string {
   return html.replace(new RegExp(`${ARTIFACT_SCHEME}://[^"'\\s)<>]*`, 'g'), '').replace(/\sdata-ls-id\s*=\s*(["'])[^"']*\1/g, '')
 }
 
-/** Eigenständige Ansicht eines Designs: alle Boards, Pfeiltasten/Bild auf-ab blättern, Folien einzeln. */
+/** Standalone view of a design: all boards, page with arrow keys/Page Up-Down, slides individually. */
 function designHtml(a: Artifact, version: number): string {
   const d = readDesign(a.id, version)
   const { dir } = versionFiles(a, version)
@@ -181,7 +181,7 @@ function markdownSource(dir: string): string {
   return readFileSync(join(dir, md), 'utf8')
 }
 
-/** Eigenständige HTML-Datei des Artefakts. */
+/** Standalone HTML file of the artifact. */
 export function selfContainedHtml(artifactId: string, version?: number): string {
   const a = requireArtifact(artifactId)
   const v = versionOf(a, version)
@@ -191,7 +191,7 @@ export function selfContainedHtml(artifactId: string, version?: number): string 
     return inlineHtml(readFileSync(main, 'utf8'), dir, dir)
   }
   if (a.kind === 'markdown') {
-    // Vollständig gesetzt (GFM: Tabellen, Aufgaben, Links, Bilder), rohes HTML im Text wird nicht übernommen
+    // Fully rendered (GFM: tables, tasks, links, images), raw HTML in the text is not taken over
     const { dir } = versionFiles(a, v)
     const body = markdownToHtml(markdownSource(dir))
     return inlineHtml(markdownDocument(a.title, body), dir, dir)
@@ -222,7 +222,7 @@ function walkFiles(dir: string): { rel: string; data: Buffer }[] {
     for (const name of readdirSync(d).sort()) {
       if (name.startsWith('.')) continue
       const p = join(d, name)
-      const st = lstatSync(p) // Verknüpfungen werden übersprungen, nie verfolgt
+      const st = lstatSync(p) // links are skipped, never followed
       if (st.isDirectory()) walk(p)
       else if (st.isFile()) {
         total += st.size
@@ -239,11 +239,11 @@ function zipAll(a: Artifact, version: number): Buffer {
   return buildZip(zipEntries(a, version, designExportBase(a.title)))
 }
 
-/** Einträge für das ZIP eines Artefakts unter dem Ordner base (auch für das ZIP eines ganzen Projekts). */
+/** Entries for an artifact's ZIP under the folder base (also for the ZIP of a whole project). */
 function zipEntries(a: Artifact, version: number, base: string): { name: string; data: Buffer }[] {
   const { dir, main } = versionFiles(a, version)
   const design = !!designDirOf(a.kind, getVersionPath(a.id, version))
-  // Die eigene Übersichtsseite des Designs bzw. die erzeugte Markdown-Seite ersetzt eine eigenständige index.html
+  // The design's own overview page or the generated Markdown page replaces a standalone index.html
   const files = walkFiles(dir).filter((f) => !((a.kind === 'markdown' || design) && f.rel === basename(main)))
   const entries = files.map((f) => ({ name: `${base}/${f.rel}`, data: /\.html?$/i.test(f.rel) ? Buffer.from(stripInternal(f.data.toString('utf8'))) : f.data }))
   const names = new Set(files.map((f) => f.rel))
@@ -263,7 +263,7 @@ function zipEntries(a: Artifact, version: number, base: string): { name: string;
   return entries
 }
 
-/** Dateiname des Projekt-ZIPs (für den Speichern-Dialog, bevor gepackt wird). */
+/** File name of the project ZIP (for the save dialog, before packing). */
 export function projectZipName(projectId: string): string {
   const project = getRepo().getProject(projectId)
   if (!project) throw new Error(t('Project not found'))
@@ -271,8 +271,8 @@ export function projectZipName(projectId: string): string {
 }
 
 /**
- * Alle Artefakte eines Projekts (jeweils aktueller Stand) in einem ZIP: je Artefakt ein Ordner wie beim einzelnen ZIP,
- * Dateien und Bilder als Original, Links in der README. Höchstens 200 MB.
+ * All artifacts of a project (each at its current state) in one ZIP: one folder per artifact as in the single ZIP,
+ * files and images as originals, links in the README. At most 200 MB.
  */
 export function projectZip(projectId: string): { name: string; data: Buffer } {
   const repo = getRepo()
@@ -301,7 +301,7 @@ export function projectZip(projectId: string): { name: string; data: Buffer } {
         part = [{ name: `${root}/${dir}/${basename(main)}`, data: readFileSync(main) }]
       }
     } catch (err) {
-      // Ein Artefakt, das sich nicht packen lässt, hält das ganze ZIP nicht auf – es steht mit Grund in der README unter „Fehlt“
+      // An artifact that cannot be packed does not hold up the whole ZIP – it is listed with a reason in the README under "Missing"
       missing.push(`- ${a.title} (v${a.version}): ${(err as Error).message}`)
       continue
     }
@@ -318,7 +318,7 @@ export function projectZip(projectId: string): { name: string; data: Buffer } {
   return { name: `${root}.zip`, data: buildZip(entries) }
 }
 
-/** Seite in einem versteckten Fenster laden (Sandbox, keine Navigation, keine Fenster). */
+/** Load a page in a hidden window (sandbox, no navigation, no windows). */
 async function withPage<T>(a: Artifact, version: number, width: number, height: number, fn: (win: BrowserWindow) => Promise<T>): Promise<T> {
   const win = new BrowserWindow({
     show: false,
@@ -355,7 +355,7 @@ async function pagePdf(a: Artifact, version: number): Promise<Buffer> {
 async function pagePng(a: Artifact, version: number, scale: 1 | 2): Promise<Buffer> {
   return withPage(a, version, 1280, 900, async (win) => {
     const h = Number(await win.webContents.executeJavaScript('Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)').catch(() => 900))
-    // Bildhöhe in Pixeln bleibt unter 16 000 (Grenze der Bildfläche)
+    // Image height in pixels stays below 16,000 (limit of the image surface)
     const height = Math.max(400, Math.min(Math.floor(16000 / scale), Math.round(h) || 900))
     win.setContentSize(1280, height)
     await new Promise((r) => setTimeout(r, 400))
@@ -385,7 +385,7 @@ async function designPngs(a: Artifact, version: number, scale: 1 | 2): Promise<B
   }
 }
 
-/** Schreibt das Artefakt im gewünschten Format nach dest. */
+/** Writes the artifact to dest in the requested format. */
 export async function writeDownload(artifactId: string, format: DownloadFormat, dest: string, version?: number): Promise<string> {
   const a = requireArtifact(artifactId)
   const v = versionOf(a, version)
@@ -410,7 +410,7 @@ export async function writeDownload(artifactId: string, format: DownloadFormat, 
       break
     }
     case 'md':
-      writeFileSync(dest, markdownSource(versionFiles(a, v).dir)) // die Quelle selbst, ungekürzt
+      writeFileSync(dest, markdownSource(versionFiles(a, v).dir)) // the source itself, unabridged
       break
     case 'original':
       if (v !== a.version) throw new Error(t('The original file is only available for the current version'))
@@ -420,7 +420,7 @@ export async function writeDownload(artifactId: string, format: DownloadFormat, 
   return dest
 }
 
-/** Vorgeschlagener Dateiname mit Endung. */
+/** Suggested file name with extension. */
 export function downloadFileName(artifactId: string, format: DownloadFormat, version?: number): string {
   const a = requireArtifact(artifactId)
   const v = versionOf(a, version)
@@ -433,7 +433,7 @@ export function downloadFileName(artifactId: string, format: DownloadFormat, ver
   return `${downloadBaseName(a, v)}${suffix}.${opt?.ext ?? format}`
 }
 
-/** Bestes Format für „in den Projektordner“: alles in einem, sonst das Original. */
+/** Best format for "into the project folder": everything in one, otherwise the original. */
 export function bestFormat(artifactId: string): DownloadFormat {
   const a = requireArtifact(artifactId)
   const opts = downloadOptions(a.kind, !!designDirOf(a.kind, a.path))
@@ -458,7 +458,7 @@ export async function downloadToProjectFolder(artifactId: string, format?: Downl
   const dir = join(project.path, 'Exporte')
   const ext = extname(name)
   mkdirSync(dir, { recursive: true })
-  // Namen mit „wx“ reservieren: ein zweiter Klick während eines langsamen PDFs bekommt „… 2“, nichts wird überschrieben
+  // Reserve names with "wx": a second click during a slow PDF gets "… 2", nothing is overwritten
   for (let n = 1; ; n++) {
     const dest = n === 1 ? join(dir, name) : join(dir, `${name.slice(0, name.length - ext.length)} ${n}${ext}`)
     try {
@@ -476,7 +476,7 @@ export async function downloadToProjectFolder(artifactId: string, format?: Downl
   }
 }
 
-/** Speichern-Dialog am Fenster im Vordergrund (abgebrochen: null). Gemeinsam für Herunterladen und Live-Seiten. */
+/** Save dialog on the window in the foreground (cancelled: null). Shared by download and live pages. */
 export async function askSavePath(title: string, defaultPath: string): Promise<string | null> {
   const win = BrowserWindow.getFocusedWindow()
   const ext = defaultPath.includes('.') ? defaultPath.slice(defaultPath.lastIndexOf('.') + 1) : ''
@@ -485,7 +485,7 @@ export async function askSavePath(title: string, defaultPath: string): Promise<s
   return res.canceled || !res.filePath ? null : res.filePath
 }
 
-/** Datei aus einer Live-Seite speichern – immer über den Speichern-Dialog, nie still. */
+/** Save a file from a live page – always via the save dialog, never silently. */
 export async function savePageFile(filename: string, data: Uint8Array): Promise<string | null> {
   const dest = await askSavePath(t('Save file from the page'), filename)
   if (!dest) return null

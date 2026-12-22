@@ -1,6 +1,6 @@
-// MCP-Werkzeuge für Browser-Steuerung und App-Steuerung (Bedienungshilfen).
-// Wird in buildThreadMcpServer (mcp/server.ts) für jeden Thread-Bezug aufgerufen.
-// Kein Electron-Import hier: das Fenster steckt hinter driver.ts und wird in registerBrowserIpc() gesetzt.
+// MCP tools for browser control and app control (accessibility).
+// Called in buildThreadMcpServer (mcp/server.ts) for every thread context.
+// No Electron import here: the window sits behind driver.ts and is set in registerBrowserIpc().
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
@@ -16,7 +16,7 @@ export interface BrowserToolScope {
   threadId: string | null
 }
 
-/** Werkzeugnamen (Präfix in Claude Code: mcp__leitstand__<name>). */
+/** Tool names (prefix in Claude Code: mcp__leitstand__<name>). */
 export const BROWSER_TOOL_NAMES = {
   open: MCP_TOOL_NAMES.browserOpen,
   snapshot: MCP_TOOL_NAMES.browserSnapshot,

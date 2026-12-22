@@ -1,6 +1,6 @@
-// Fortschritt beim Abgleich vieler Datensätze: Schwelle (erst ab vielen Einträgen oder längerer Dauer), Drosselung
-// (höchstens vier Meldungen je Sekunde), Zählung beim Senden/Holen über einen echten Server-Prozess und über „Nur Speicher“
-// (Ordner), dazu der Klartext der Anzeige.
+// Progress while syncing many records: threshold (only from many entries or a longer duration), throttling
+// (at most four messages per second), counting on send/fetch via a real server process and via "storage only"
+// (folder), plus the plain text of the display.
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -15,7 +15,7 @@ import { pair, SERVER, setupAccount, TestServer } from './robust-fixture'
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-/** Uhr und Zeitgeber von Hand: Zeit läuft nur, wenn der Test sie vorstellt */
+/** Clock and timers by hand: time only passes when the test advances it */
 function fakeClock() {
   let t = 1_000_000
   const timers: { at: number; fn: () => void; id: number }[] = []
@@ -47,8 +47,8 @@ function fakeClock() {
   }
 }
 
-describe('Fortschritt: Schwelle und Drosselung', () => {
-  it('ein kleiner, schneller Abgleich meldet gar nichts', () => {
+describe('progress: threshold and throttling', () => {
+  it('a small, fast sync reports nothing at all', () => {
     const c = fakeClock()
     const emits: SyncProgress[][] = []
     const p = new SyncProgressTracker((x) => emits.push(x), c)
@@ -63,33 +63,33 @@ describe('Fortschritt: Schwelle und Drosselung', () => {
     expect(c.pending()).toBe(0)
   })
 
-  it('viele Einträge: sichtbar, höchstens vier Meldungen je Sekunde, am Ende eine leere Meldung', () => {
+  it('many entries: visible, at most four messages per second, an empty message at the end', () => {
     const c = fakeClock()
     const emits: { at: number; items: SyncProgress[] }[] = []
     const p = new SyncProgressTracker((items) => emits.push({ at: c.now(), items }), c)
     p.begin('down:feed', null, 'down', 3000)
-    // 3 000 Einträge in Stapeln zu 10 über 3 s: 300 Schritte
+    // 3 000 entries in batches of 10 over 3 s: 300 steps
     for (let i = 0; i < 300; i++) {
       c.advance(10)
       p.step('down:feed', 10)
     }
     p.end('down:feed')
     c.advance(1000)
-    // nie zwei Meldungen näher als 250 ms
+    // never two messages closer than 250 ms
     for (let i = 1; i < emits.length; i++) expect(emits[i].at - emits[i - 1].at).toBeGreaterThanOrEqual(250)
-    // 3 s Lauf: höchstens eine Meldung je 250 ms (12) plus die erste und die leere am Ende
+    // 3 s run: at most one message per 250 ms (12) plus the first and the empty one at the end
     expect(emits.length).toBeLessThanOrEqual(14)
     expect(emits.length).toBeGreaterThanOrEqual(8)
-    // Anzahl steigt, Gesamtzahl steht
+    // Count rises, total stays fixed
     const dones = emits.filter((e) => e.items.length).map((e) => e.items[0].done)
     expect([...dones].sort((a, b) => a - b)).toEqual(dones)
     expect(emits[0].items[0]).toMatchObject({ key: 'down:feed', direction: 'down', total: 3000, projectId: null })
-    // fertig: eine leere Meldung, danach nichts mehr
+    // done: one empty message, nothing afterwards
     expect(emits[emits.length - 1].items).toEqual([])
     expect(emits.filter((e) => !e.items.length)).toHaveLength(1)
   })
 
-  it('wenige Einträge, aber langsam: nach 2 s sichtbar, auch ohne weiteren Schritt', () => {
+  it('few entries, but slow: visible after 2 s, even without a further step', () => {
     const c = fakeClock()
     const emits: SyncProgress[][] = []
     const p = new SyncProgressTracker((x) => emits.push(x), c)
@@ -104,7 +104,7 @@ describe('Fortschritt: Schwelle und Drosselung', () => {
     expect(emits[emits.length - 1]).toEqual([])
   })
 
-  it('unbekannte Gesamtzahl: zählt bisherige Einträge gegen die Schwelle; Gesamtzahl nie unter erledigt', () => {
+  it('unknown total: counts previous entries against the threshold; total never below done', () => {
     const c = fakeClock()
     const emits: SyncProgress[][] = []
     const p = new SyncProgressTracker((x) => emits.push(x), c)
@@ -122,8 +122,8 @@ describe('Fortschritt: Schwelle und Drosselung', () => {
   })
 })
 
-describe('Fortschritt: Anzeige', () => {
-  it('fasst Läufe je Projekt zusammen und schreibt Klartext ohne Fachwörter', () => {
+describe('progress: display', () => {
+  it('merges runs per project and writes plain text without jargon', () => {
     const items: SyncProgress[] = [
       { key: 'down:o1', projectId: 'p1', direction: 'down', done: 1200, total: 3000 },
       { key: 'up:o2', projectId: 'p2', direction: 'up', done: 250, total: 400 }
@@ -146,7 +146,7 @@ describe('Fortschritt: Anzeige', () => {
 
 interface CountedRun { key: string; projectId: string | null; total: number | null; done: number }
 
-/** Zählt, was der Abgleich dem Fortschritt meldet: Gesamtzahl beim Beginn und Summe der Schritte je Lauf; Läufe mit Einträgen */
+/** Counts what the sync reports to the progress: total at the start and sum of steps per run; runs with entries */
 function count(e: SyncEngine): () => CountedRun[] {
   const runs: CountedRun[] = []
   const cur = (key: string) => runs.findLast((r) => r.key === key)
@@ -181,7 +181,7 @@ function fill(d: Device, root: string, name: string, threads: number, perThread:
   return p
 }
 
-describe.skipIf(!existsSync(SERVER))('Fortschritt: Zählung gegen einen echten Server', () => {
+describe.skipIf(!existsSync(SERVER))('progress: counting against a real server', () => {
   const root = tempRoot()
   const server = new TestServer(root)
   beforeAll(async () => {
@@ -192,7 +192,7 @@ describe.skipIf(!existsSync(SERVER))('Fortschritt: Zählung gegen einen echten S
     await server.stop()
   })
 
-  it('Senden zählt jeden Datensatz; das neue Gerät bekommt die Gesamtzahl vom Server und zählt bis dahin', { timeout: 120_000 }, async () => {
+  it('sending counts every record; the new device gets the total from the server and counts up to it', { timeout: 120_000 }, async () => {
     const A = makeDevice(root, 'zaehl-a')
     const B = makeDevice(root, 'zaehl-b')
     const emitsA: SyncProgress[][] = []
@@ -208,11 +208,11 @@ describe.skipIf(!existsSync(SERVER))('Fortschritt: Zählung gegen einen echten S
     const up = runsA().filter((r) => r.key.startsWith('up:'))
     expect(up).toHaveLength(1)
     const ua = up[0]
-    // 1 Projekt + 12 Fäden + 1 200 Nachrichten (dazu ggf. Projekt-Einträge wie Gedächtnis)
+    // 1 project + 12 threads + 1 200 messages (plus possibly project entries like memory)
     expect(ua.total).toBeGreaterThanOrEqual(1213)
     expect(ua.done).toBe(ua.total)
     expect(ua.projectId).toBe(p.id)
-    // A hat über der Schwelle gemeldet, an der Projektzeile, am Ende leer
+    // A reported above the threshold, at the project row, empty at the end
     expect(emitsA.some((x) => x.some((i) => i.projectId === p.id && i.direction === 'up'))).toBe(true)
     await sleep(400)
     expect(emitsA.at(-1)).toEqual([])
@@ -229,13 +229,13 @@ describe.skipIf(!existsSync(SERVER))('Fortschritt: Zählung gegen einen echten S
     const feed = feeds[0]
     expect(feed.total).toBe(serverEntries)
     expect(feed.done).toBe(feed.total)
-    // Alles gehörte zu einem Projekt: die Anzeige hing an dessen Zeile
+    // Everything belonged to one project: the display was attached to its row
     expect(emitsB.some((x) => x.some((i) => i.key === 'down:feed' && i.projectId === p.id && i.total === serverEntries))).toBe(true)
     await sleep(400)
     expect(emitsB.at(-1)).toEqual([])
-    // Nachladen derselben Geschichte beginnt keinen zweiten, wieder bei null startenden Lauf
+    // Reloading the same history does not start a second run starting at zero again
     expect(emitsB.flat().every((i) => i.key === 'down:feed')).toBe(true)
-    // Abgleich ohne Änderung: kein Ereignis
+    // Sync without change: no event
     const before = emitsB.length
     await b.syncNow()
     await sleep(400)
@@ -245,7 +245,7 @@ describe.skipIf(!existsSync(SERVER))('Fortschritt: Zählung gegen einen echten S
   })
 })
 
-describe.skipIf(!existsSync(SERVER))('Fortschritt: geteiltes Projekt bei einem Konto mit eigenem Verlauf', () => {
+describe.skipIf(!existsSync(SERVER))('progress: shared project for an account with its own history', () => {
   const root = tempRoot()
   const server = new TestServer(root)
   beforeAll(async () => {
@@ -256,7 +256,7 @@ describe.skipIf(!existsSync(SERVER))('Fortschritt: geteiltes Projekt bei einem K
     await server.stop()
   })
 
-  it('Empfang eines geteilten Projekts: Anzeige an dessen Zeile, auch wenn eigene Einträge im selben Feed stehen', { timeout: 120_000 }, async () => {
+  it('receiving a shared project: display at its row, even if own entries are in the same feed', { timeout: 120_000 }, async () => {
     const A = makeDevice(root, 'teil-a')
     const B = makeDevice(root, 'teil-b')
     const emitsB: SyncProgress[][] = []
@@ -270,7 +270,7 @@ describe.skipIf(!existsSync(SERVER))('Fortschritt: geteiltes Projekt bei einem K
     b.stop()
     const p = fill(A, root, 'Geteiltes Zählprojekt', 6, 100)
     await a.setProject(p.id, true)
-    // B hat danach eigenen Verlauf: sein Feed-Stand liegt hinter allen Einträgen von A
+    // B then has its own history: its feed state lies behind all entries of A
     const own = B.repo.createProject({ name: 'Eigenes', path: join(root, 'eigenes') })
     await b.setProject(own.id, true)
     expect((await sa.add(p.id, 'teil-b@example.invalid', 'editor')).scope).toBe('shared')
@@ -282,8 +282,8 @@ describe.skipIf(!existsSync(SERVER))('Fortschritt: geteiltes Projekt bei einem K
       await sb.maintain(true)
     }
     expect(B.repo.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE project_id = ?').get(p.id)).toEqual({ n: 600 })
-    // Beim Teilen zieht das Projekt in einen neuen Bereich und kommt über den Feed: ein Lauf, Gesamtzahl vom Server,
-    // an der Zeile des geteilten Projekts – obwohl im selben Feed auch die eigenen Einträge von B stehen
+    // When sharing, the project moves into a new space and comes via the feed: one run, total from the server,
+    // at the row of the shared project – although B's own entries are also in the same feed
     const runs = runsB().filter((r) => r.key.startsWith('down:'))
     expect(runs).toHaveLength(1)
     expect(runs[0].total).toBeGreaterThanOrEqual(607)
@@ -294,8 +294,8 @@ describe.skipIf(!existsSync(SERVER))('Fortschritt: geteiltes Projekt bei einem K
   })
 })
 
-describe('Fortschritt: „Nur Speicher“ (Ordner)', () => {
-  it('Ablegen zählt jeden Eintrag eines Segments; Lesen zählt übernommene Einträge ohne Gesamtzahl', { timeout: 120_000 }, async () => {
+describe('progress: "storage only" (folder)', () => {
+  it('storing counts every entry of a segment; reading counts taken-over entries without a total', { timeout: 120_000 }, async () => {
     setVaultCipher(testVaultCipher)
     const root = tempRoot()
     const dir = join(root, 'speicher')
@@ -319,7 +319,7 @@ describe('Fortschritt: „Nur Speicher“ (Ordner)', () => {
     expect(up[0].projectId).toBe(p.id)
 
     await b.storeConnect({ kind: 'folder', path: dir })
-    // vor dem Koppeln zählen: das neue Gerät liest gleich nach der Kopplung
+    // count before pairing: the new device reads right after pairing
     const runsB = count(b)
     const { text } = await b.pairStart()
     await a.pairInspect(text)
@@ -332,7 +332,7 @@ describe('Fortschritt: „Nur Speicher“ (Ordner)', () => {
     await b.syncNow()
     expect(b.status().error).toBeNull()
     expect(B.repo.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE project_id = ?').get(p.id)).toEqual({ n: 400 })
-    // gelesen wird ggf. in mehreren Durchgängen (Kopplung, Abgleich): zusammen genau, was A abgelegt hat
+    // reading may happen in several passes (pairing, sync): together exactly what A stored
     const down = runsB().filter((r) => r.key.startsWith('down:store:'))
     expect(down.length).toBeGreaterThanOrEqual(1)
     expect(down.every((r) => r.total === null)).toBe(true)

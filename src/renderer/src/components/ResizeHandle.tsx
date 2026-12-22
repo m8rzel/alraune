@@ -1,24 +1,24 @@
-// Ziehbarer Spaltentrenner: dünne blaue Linie bei Hover/Fokus/Ziehen, col-resize-Cursor,
-// Doppelklick setzt zurück, Pfeiltasten ändern die Breite (Umschalt = große Schritte).
+// Draggable column divider: thin blue line on hover/focus/drag, col-resize cursor,
+// double-click resets, arrow keys change the width (Shift = large steps).
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { cx } from '../lib/format'
 
 interface ResizeHandleProps {
-  /** Wo die Spalte liegt, deren Breite der Trenner ändert: links (Seitenleiste) oder rechts (Seitenpanel). */
+  /** Where the column whose width the divider changes lies: left (sidebar) or right (side panel). */
   panel: 'left' | 'right'
-  /** Aktuelle Breite in px. */
+  /** Current width in px. */
   width: number
   min: number
   max: number
-  /** Breite nach Doppelklick bzw. Enter. */
+  /** Width after double-click or Enter. */
   defaultWidth: number
-  /** Live beim Ziehen und bei Tasten. */
+  /** Live while dragging and on keys. */
   onWidth: (w: number) => void
-  /** Unterhalb dieser Breite (beim Loslassen) wird die Spalte eingeklappt. */
+  /** Below this width (on release) the column collapses. */
   collapseBelow?: number
   onCollapse?: () => void
-  /** Liefert die echte Breite beim Start (z. B. wenn die Spalte gerade per Prozent breit ist). */
+  /** Returns the real width at the start (e.g. if the column is currently sized by percent). */
   measure?: () => number
   label: string
   className?: string
@@ -31,7 +31,7 @@ export function ResizeHandle(p: ResizeHandleProps) {
   const [dragging, setDragging] = useState(false)
   const [ghostCollapse, setGhostCollapse] = useState(false)
   const start = useRef<{ x: number; w: number } | null>(null)
-  // Wird der Griff mitten im Ziehen ausgehängt (Seitenleiste per Kürzel eingeklappt), Cursor/Markierung freigeben
+  // If the handle is unmounted mid-drag (sidebar collapsed via shortcut), release cursor/selection
   useEffect(() => () => document.body.classList.remove('col-resizing'), [])
   const clamp = (w: number) => Math.round(Math.min(p.max, Math.max(p.min, w)))
 
@@ -60,7 +60,7 @@ export function ResizeHandle(p: ResizeHandleProps) {
     document.body.classList.remove('col-resizing')
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     if (p.collapseBelow && p.onCollapse && raw < p.collapseBelow) {
-      // Einklappen merkt sich die letzte sinnvolle Breite nicht als Minimum
+      // Collapsing doesn't remember the last sensible width as the minimum
       p.onWidth(clamp(Math.max(p.min, p.defaultWidth)))
       p.onCollapse()
     }
@@ -98,7 +98,7 @@ export function ResizeHandle(p: ResizeHandleProps) {
       onDoubleClick={() => p.onWidth(clamp(p.defaultWidth))}
       onKeyDown={onKeyDown}
       className={cx(
-        // no-drag: liegt oben über den Fenster-Zieh-Regionen der Kopfzeilen
+        // no-drag: lies on top of the window drag regions of the headers
         'no-drag group absolute inset-y-0 z-30 w-[9px] cursor-col-resize touch-none outline-none',
         p.panel === 'left' ? '-right-[5px]' : '-left-[5px]',
         p.className

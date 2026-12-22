@@ -1,5 +1,5 @@
-// Projekt + Koordinator (Project.dc.html, Kopf im Claude-Stil): Chat mit Entscheidungskarten, Threads, Dateien;
-// Eingabe an den Koordinator. Menü über „…“; „+“ hängt Fotos und Dateien an.
+// Project + coordinator (Project.dc.html, header in the Claude style): chat with decision cards, threads, files;
+// input to the coordinator. Menu via "…"; "+" attaches photos and files.
 import { useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'

@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- In den Helfer eingebettet (__TEXT,__info_plist): macOS verlangt die Begründungen auch vom Prozess selbst. -->
+  <!-- Embedded into the helper (__TEXT,__info_plist): macOS also requires the usage descriptions from the process itself. -->
   <key>CFBundleIdentifier</key><string>io.spacelane.leitstand.dictation</string>
   <key>CFBundleName</key><string>Alraune Diktat</string>
   <key>NSMicrophoneUsageDescription</key><string>Alraune nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.</string>

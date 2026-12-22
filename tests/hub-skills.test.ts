@@ -1,4 +1,4 @@
-// Skills: Bibliothek, Übernahme aus den CLI-Ordnern (nur lesend), Auswahl wie bei Connectors, Weitergabe an die Harnesses.
+// Skills: library, import from the CLI folders (read-only), selection as with connectors, passing on to the harnesses.
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,7 +32,7 @@ beforeAll(() => {
   initContext({ dataDir, deviceName: 'Test' })
   projectId = getRepo().createProject({ name: 'Demo', path: '/tmp' }).id
   threadId = getRepo().createThread({ projectId, title: 'T', harness: 'codex', status: 'review' }).id
-  // Gefälschtes Home mit Skill-Ordnern zweier CLIs
+  // Fake home with skill folders of two CLIs
   home = mkdtempSync(join(tmpdir(), 'leitstand-skills-home-'))
   const a = join(home, '.claude', 'skills', 'kranich')
   mkdirSync(join(a, 'node_modules', 'x'), { recursive: true })
@@ -43,20 +43,20 @@ beforeAll(() => {
   mkdirSync(b, { recursive: true })
   writeFileSync(join(b, 'SKILL.md'), '---\nname: Falsch Benannt\ndescription: "x"\n---\n')
   mkdirSync(join(home, '.agents', 'skills', 'ohne-skill-md'), { recursive: true })
-  // derselbe Skill liegt auch unter ~/.agents (echte Kopie) – nur einer ist übernehmbar
+  // the same skill also lies under ~/.agents (real copy) – only one is importable
   const d = join(home, '.agents', 'skills', 'kranich')
   mkdirSync(d, { recursive: true })
   writeFileSync(join(d, 'SKILL.md'), '---\nname: kranich\ndescription: Kopie\n---\n')
 })
 
 describe('Skills', () => {
-  it('SKILL.md: einzeilig, in Anführungszeichen und als Block', () => {
+  it('SKILL.md: single-line, in quotes and as a block', () => {
     expect(parseSkillMd('---\nname: a\ndescription: "Tut x: y"\n---\nText')).toMatchObject({ name: 'a', description: 'Tut x: y', body: 'Text' })
     expect(parseSkillMd('---\nname: a\ndescription: >\n  Zeile eins\n  Zeile zwei\nlicense: MIT\n---\n').description).toBe('Zeile eins Zeile zwei')
     expect(parseSkillMd('ohne Kopf').name).toBeNull()
   })
 
-  it('Übernehmen: nur gültige Funde, Quellen bleiben unberührt, node_modules bleibt draußen', () => {
+  it('import: only valid finds, sources stay untouched, node_modules stays out', () => {
     const found = scanSkillSources(home)
     expect(found.map((c) => [c.name, c.problem])).toEqual([
       ['kranich', null],
@@ -69,7 +69,7 @@ describe('Skills', () => {
     expect(existsSync(join(dataDir, 'skills', 'kranich', 'node_modules'))).toBe(false)
     expect(existsSync(join(home, '.claude', 'skills', 'kranich', 'SKILL.md'))).toBe(true)
     expect(scanSkillSources(home)[0].exists).toBe(true)
-    // Verknüpfung auf einen großen Ordner zählt beim Größenlimit mit
+    // A link to a large folder counts toward the size limit
     const big = join(home, 'gross')
     mkdirSync(big)
     writeFileSync(join(big, 'blob.bin'), Buffer.alloc(65 * 1024 * 1024))
@@ -79,7 +79,7 @@ describe('Skills', () => {
     symlinkSync(big, join(c, 'daten'))
     expect(scanSkillSources(home).find((x) => x.name === 'riese')?.problem).toBe('größer als 64 MB')
     expect(importSkills([c], home).imported).toEqual([])
-    // tote Verknüpfung: Fehler gemeldet, keine halbe Kopie
+    // dead link: error reported, no half copy
     const t = join(home, '.claude', 'skills', 'tot')
     mkdirSync(t)
     writeFileSync(join(t, 'SKILL.md'), '---\nname: tot\ndescription: x\n---\n')
@@ -87,15 +87,15 @@ describe('Skills', () => {
     const r = importSkills([t], home)
     expect(r.failed.map((f) => f.name)).toEqual(['tot'])
     expect(existsSync(join(dataDir, 'skills', 'tot'))).toBe(false)
-    // Nicht gefundene Pfade (z. B. untergeschoben) werden nicht kopiert
+    // Paths not found (e.g. slipped in) are not copied
     expect(importSkills(['/etc'], home).imported).toEqual([])
   })
 
-  it('Anlegen, Umbenennen, Entfernen (wiederherstellbar)', () => {
+  it('create, rename, remove (restorable)', () => {
     expect(() => saveSkill({ name: 'Mit Leerzeichen', description: 'x', body: '' })).toThrow()
     saveSkill({ name: 'notiz', description: 'Schreibt Notizen', body: '# Notiz\nSo geht es.' })
     expect(getSkill('notiz').body).toBe('# Notiz\nSo geht es.')
-    // Bearbeiten behält übrige Kopfzeilen
+    // Editing keeps the remaining header lines
     const md = join(dataDir, 'skills', 'notiz', 'SKILL.md')
     writeFileSync(md, readFileSync(md, 'utf8').replace('---\n\n', 'license: MIT\nmetadata:\n  author: x\n---\n\n'))
     saveSkill({ name: 'notiz', description: 'Schreibt Notizen', body: 'x', originalName: 'notiz' })
@@ -103,7 +103,7 @@ describe('Skills', () => {
     setSkillInPick({ kind: 'thread', threadId }, 'notiz', false)
     saveSkill({ name: 'notizen', description: 'Schreibt Notizen', body: 'neu', originalName: 'notiz' })
     expect(skillsForPick({ kind: 'thread', threadId }).find((s) => s.name === 'notizen')?.on).toBe(false)
-    // Entfernen räumt die Abwahl mit auf
+    // Removing also cleans up the deselection
     expect(listSkills().map((s) => s.name)).toEqual(['kranich', 'notizen'])
     expect(readFileSync(join(dataDir, 'skills', 'notizen', 'SKILL.md'), 'utf8')).toContain('name: notizen')
     deleteSkill('notizen')
@@ -112,7 +112,7 @@ describe('Skills', () => {
     expect(existsSync(join(dataDir, 'skills-entfernt'))).toBe(true)
   })
 
-  it('Auswahl je Thread, Entwurf und Harness', () => {
+  it('selection per thread, draft and harness', () => {
     const thread = { kind: 'thread' as const, threadId }
     expect(activeSkills(thread, 'codex').map((s) => s.name)).toEqual(['kranich'])
     setSkillInPick(thread, 'kranich', false)
@@ -132,7 +132,7 @@ describe('Skills', () => {
     expect(skillsForPick(draft)[0].on).toBe(true)
   })
 
-  it('Weitergabe: Claude als --add-dir mit Verknüpfungen, andere als Übersicht, Gemini mit lesbarem Ordner', () => {
+  it('passing on: Claude as --add-dir with links, others as an overview, Gemini with a readable folder', () => {
     const skills = activeSkills({ kind: 'thread', threadId }, 'claude-code')
     const dir = claudeSkillsDir(skills)!
     const link = join(dir, '.claude', 'skills', 'kranich')

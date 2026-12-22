@@ -1,5 +1,5 @@
-// Teilen (Phase 2–4), reine Teile ohne Netz: Momentaufnahme ohne Pfade, Prüfung der Schlüssel-Freigaben,
-// Schlüsselwechsel, Rollen, Link-Adresse, Zahlungsseiten, Autor-Stempel. Ende-zu-Ende: tests/share-e2e.test.ts.
+// Sharing (phase 2–4), pure parts without network: snapshot without paths, check of the key grants,
+// key rotation, roles, link address, payment pages, author stamp. End-to-end: tests/share-e2e.test.ts.
 import { describe, expect, it, test } from 'vitest'
 import {
   b64, createRecovery, deriveIdentity, identityId, newKey, openForPerson, openLink, sealForPerson, sealLink, signGrant, verifyGrant,
@@ -26,8 +26,8 @@ async function person(): Promise<{ id: Identity; pid: string; sign: string; box:
 
 const noTrust = (self: string) => ({ self, verified: new Map<string, string>(), pinned: new Set<string>() })
 
-describe('Momentaufnahme für Links', () => {
-  test('nur Titel und Nachrichtentext – keine Pfade, keine Metadaten', () => {
+describe('snapshot for links', () => {
+  test('only title and message text – no paths, no metadata', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const p = a.repo.createProject({ name: 'Projekt Link', path: root + '/geheim/ordner', instructions: 'Interne Anweisung' })
@@ -52,7 +52,7 @@ describe('Momentaufnahme für Links', () => {
     for (const secret of ['/geheim', '.ssh', '/Users/x', 'geheim-modell', 'Interne Anweisung', 'claude-code', 'läuft noch']) expect(text).not.toContain(secret)
   })
 
-  test('Pfade im Nachrichtentext: im Link bleibt nur der Dateiname', () => {
+  test('paths in message text: only the file name stays in the link', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const p = a.repo.createProject({ name: 'Pfade', path: root + '/p' })
@@ -62,7 +62,7 @@ describe('Momentaufnahme für Links', () => {
     expect(text).toBe('Siehe plan.md, b.txt und c.png')
   })
 
-  test('Link-Adresse: Schlüssel nur im Fragment; Hülle an die Link-Kennung gebunden', async () => {
+  test('link address: key only in the fragment; envelope bound to the link ID', async () => {
     const key = await newKey()
     const url = linkUrl('https://sync.example.org/', 'lnk_abc', key)
     const u = new URL(url)
@@ -78,8 +78,8 @@ describe('Momentaufnahme für Links', () => {
   })
 })
 
-describe('Als Kopie teilen und lokale Dateien', () => {
-  test('Momentaufnahme mit Thread-Filter: nur dieser Thread, Titel des Threads', () => {
+describe('share as copy and local files', () => {
+  test('snapshot with thread filter: only this thread, title of the thread', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const p = a.repo.createProject({ name: 'Projekt Kopie', path: root + '/p' })
@@ -92,13 +92,13 @@ describe('Als Kopie teilen und lokale Dateien', () => {
     expect(snap.threads.map((t) => t.id)).toEqual([t1.id])
     expect(snap.threads[0].messages.map((m) => m.text)).toEqual(['Bitte Angebot schreiben'])
     expect(JSON.stringify(snap)).not.toContain('Geheime Notiz')
-    // ohne Filter: alles wie bisher
+    // without filter: everything as before
     expect(buildSnapshot(a.repo, p.id).threads).toHaveLength(2)
-    // fremder Thread → Fehler statt leerer Kopie
+    // foreign thread → error instead of an empty copy
     expect(() => buildSnapshot(a.repo, p.id, undefined, 'thr_fremd')).toThrow('Thread nicht gefunden')
   })
 
-  test('Anhang-Pfade gehen nicht in den Link, Kontext-Text bleibt', () => {
+  test('attachment paths do not go into the link, context text stays', () => {
     const msg = joinAttachments('Schau dir das an', [
       { kind: 'file', path: '/Users/x/geheim/vertrag.pdf' },
       { kind: 'image', path: '/Users/x/bild.png' },
@@ -111,7 +111,7 @@ describe('Als Kopie teilen und lokale Dateien', () => {
     expect(withoutLocalPaths('Nur Text')).toBe('Nur Text')
   })
 
-  test('geteilte Fassung: keine Pfade, keine Befehlszeilen, URLs bleiben, idempotent', () => {
+  test('shared version: no paths, no command lines, URLs stay, idempotent', () => {
     const msg = joinAttachments('Bitte prüfen', [{ kind: 'file', path: '/Users/x/kunde/angebot.pdf' }])
     expect(sharedContent('text', msg)).not.toContain('/Users/x')
     expect(sharedContent('tool_use', '$ curl -H "Authorization: Bearer abc" https://example.invalid')).toBe('Befehl ausgeführt')
@@ -119,24 +119,24 @@ describe('Als Kopie teilen und lokale Dateien', () => {
     expect(sharedContent('tool_use', 'Ruft https://example.invalid/a/b auf')).toBe('Ruft https://example.invalid/a/b auf')
     expect(sharedContent('tool_use', 'Sucht „/Users/x/geheim/a.txt“ path=/Users/x/b/c.md')).toBe('Sucht „a.txt“ path=c.md')
     for (const [k, c] of [['text', msg], ['tool_use', 'Listet ~/Projekte/geheim']] as const) expect(sharedContent(k, sharedContent(k, c))).toBe(sharedContent(k, c))
-    // Fließtext: Unix, Windows, file:// – Dateiname bleibt, Ort fällt weg; URLs und Brüche bleiben
+    // Running text: Unix, Windows, file:// – file name stays, location is dropped; URLs and fractions stay
     const t = 'Liegt in /Users/x/kunde/vertrag.pdf und C:\\Users\\x\\Desktop\\plan.xlsx, siehe file:///Users/x/a/b.png oder ~/notizen/idee.md. Web: https://example.invalid/a/b, Termin 12/05/2026, Verhältnis 3/4.'
     const n = sharedContent('text', t)
     expect(n).toBe('Liegt in vertrag.pdf und plan.xlsx, siehe b.png oder idee.md. Web: https://example.invalid/a/b, Termin 12/05/2026, Verhältnis 3/4.')
     expect(sharedContent('text', n)).toBe(n)
     expect(sharedContent('status', 'cwd:/Users/x/geheim/projekt')).toBe('cwd:projekt')
     expect(sharedContent('error', '`/home/x/app/log.txt` fehlt')).toBe('`log.txt` fehlt')
-    // Keine Falsch-Positiven bei Code, Routen, Markdown
+    // No false positives for code, routes, Markdown
     for (const keep of ["[Doku](/docs/setup/intro)", "fetch('/api/v1/users')", "s.replace(/a/g, 'b')", '/orders/:id/edit', '<a href="/x/y">', 'x:/y', 'ca. ~/Monat ist nicht gemeint', 'km/h und text/html'])
       expect(sharedContent('text', keep)).toBe(keep === 'ca. ~/Monat ist nicht gemeint' ? 'ca. Monat ist nicht gemeint' : keep)
-    // Lecks geschlossen: Markdown-Kursiv, JSON-Windows-Pfad
+    // Leaks closed: Markdown italics, JSON Windows path
     expect(sharedContent('text', '_/Users/m/b.md_')).toBe('_b.md_')
     expect(sharedContent('text', '"C:\\\\Users\\\\x\\\\a.txt"')).toBe('"a.txt"')
-    // Idempotent auch bei gemischten Präfixen (Fuzz-Fund)
+    // Idempotent even with mixed prefixes (fuzz finding)
     for (const f of ['C:\\/a.b:Users/x(', 'D:~/\\C:', 'C:\\Users\\x\\~/a/b.txt']) expect(sharedContent('text', sharedContent('text', f))).toBe(sharedContent('text', f))
   })
 
-  test('zählt Anhänge und Ergebnis-Dateien (ganzes Projekt oder ein Thread)', () => {
+  test('counts attachments and result files (whole project or one thread)', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const p = a.repo.createProject({ name: 'Projekt Dateien', path: root + '/p' })
@@ -150,7 +150,7 @@ describe('Als Kopie teilen und lokale Dateien', () => {
     expect(countLocalFiles(a.repo, p.id, t2.id)).toEqual({ attachments: 0, resultFiles: 3 })
   })
 
-  test('Freigabe für wartende Org-Mitglieder: Eigentümer vor Admin, nur mit Schlüssel', () => {
+  test('grant for waiting org members: owner before admin, only with key', () => {
     const m = (account: string, role: 'owner' | 'admin' | 'member', identity: unknown, awaitingKeys = false) => ({ account, role, identity, awaitingKeys })
     expect(approverOf([m('a', 'admin', {}), m('o', 'owner', {})])?.account).toBe('o')
     expect(approverOf([m('o', 'owner', null), m('a', 'admin', {})])?.account).toBe('a')
@@ -158,8 +158,8 @@ describe('Als Kopie teilen und lokale Dateien', () => {
   })
 })
 
-describe('Schlüssel-Freigaben (MemberGrant)', () => {
-  test('gültige Freigabe eines bekannten Ausstellers wird angenommen', async () => {
+describe('key grants (MemberGrant)', () => {
+  test('valid grant from a known issuer is accepted', async () => {
     const owner = await person()
     const bob = await person()
     const key = await newKey()
@@ -168,17 +168,17 @@ describe('Schlüssel-Freigaben (MemberGrant)', () => {
     expect(g.grantedBy).toBe(owner.pid)
     expect(await verifyGrant(g, 'spc_x')).toBe(true)
     const space = { id: 'spc_x', keyVersion: 3, sealedKey }
-    // Für den Bereich festgehaltener Aussteller
+    // Issuer recorded for the space
     const got = await acceptGrant(bob.id, 'acc_bob', space, g, { ...noTrust(bob.pid), pinned: new Set([owner.sign]) })
     expect(got && b64(got)).toBe(b64(key))
-    // Bestätigter Sicherheitscode
+    // Confirmed security code
     expect(await acceptGrant(bob.id, 'acc_bob', space, g, { ...noTrust(bob.pid), verified: new Map([[owner.pid, owner.sign]]) })).not.toBeNull()
-    // Eigene Freigabe (anderes eigenes Gerät)
+    // Own grant (another own device)
     const self = await signGrant(bob.id, { space: 'spc_x', account: 'acc_bob', role: 'owner', keyVersion: 3, sealedKey })
     expect(await acceptGrant(bob.id, 'acc_bob', space, self, noTrust(bob.pid))).not.toBeNull()
   })
 
-  test('fremde, manipulierte oder unpassende Freigaben werden abgelehnt', async () => {
+  test('foreign, tampered or mismatching grants are rejected', async () => {
     const owner = await person()
     const bob = await person()
     const mallory = await person()
@@ -188,34 +188,34 @@ describe('Schlüssel-Freigaben (MemberGrant)', () => {
     const trust = { ...noTrust(bob.pid), pinned: new Set([owner.sign]) }
     const g = await signGrant(owner.id, { space: 'spc_x', account: 'acc_bob', role: 'viewer', keyVersion: 1, sealedKey })
 
-    // Unbekannter Aussteller (z. B. vom Server erfunden), obwohl gültig signiert
+    // Unknown issuer (e.g. invented by the server), although validly signed
     const fake = await signGrant(mallory.id, { space: 'spc_x', account: 'acc_bob', role: 'owner', keyVersion: 1, sealedKey })
     expect(await verifyGrant(fake, 'spc_x')).toBe(true)
     expect(await acceptGrant(bob.id, 'acc_bob', space, fake, trust)).toBeNull()
-    // Rolle nachträglich hochgesetzt
+    // Role raised afterwards
     const tampered: MemberGrant = { ...g, role: 'owner' }
     expect(await verifyGrant(tampered, 'spc_x')).toBe(false)
     expect(await acceptGrant(bob.id, 'acc_bob', space, tampered, trust)).toBeNull()
-    // Anderer Bereich, anderes Konto, andere Version, anderer Schlüssel
+    // Other space, other account, other version, other key
     expect(await acceptGrant(bob.id, 'acc_bob', { ...space, id: 'spc_y' }, g, trust)).toBeNull()
     expect(await acceptGrant(bob.id, 'acc_eve', space, g, trust)).toBeNull()
     expect(await acceptGrant(bob.id, 'acc_bob', { ...space, keyVersion: 2 }, g, trust)).toBeNull()
     const otherSealed = await sealForPerson(bob.id.boxPublic, await newKey())
     expect(await acceptGrant(bob.id, 'acc_bob', { ...space, sealedKey: otherSealed }, { ...g, sealedKey: otherSealed }, trust)).toBeNull()
-    // Aussteller-Kennung passt nicht zum Schlüssel
+    // Issuer ID does not match the key
     expect(await verifyGrant({ ...g, grantedBy: mallory.pid }, 'spc_x')).toBe(false)
-    // Signatur eines anderen unter fremdem Namen
+    // Signature of someone else under a foreign name
     expect(await acceptGrant(bob.id, 'acc_bob', space, { ...fake, grantedBy: owner.pid, grantedBySign: owner.sign }, trust)).toBeNull()
-    // Keine Freigabe
+    // No grant
     expect(await acceptGrant(bob.id, 'acc_bob', space, null, trust)).toBeNull()
-    // Erster Kontakt (noch niemand festgehalten): gültig signiert wird angenommen, manipuliert weiterhin nicht
+    // First contact (nobody recorded yet): validly signed is accepted, tampered still not
     expect(await acceptGrant(bob.id, 'acc_bob', space, g, { ...noTrust(bob.pid), pinned: null })).not.toBeNull()
     expect(await acceptGrant(bob.id, 'acc_bob', space, tampered, { ...noTrust(bob.pid), pinned: null })).toBeNull()
   })
 })
 
-describe('Schlüsselwechsel', () => {
-  test('neue Schlüssel für alle verbleibenden Mitglieder, Geschichte bleibt lesbar, Entfernte bleiben draußen', async () => {
+describe('key rotation', () => {
+  test('new keys for all remaining members, history stays readable, removed people stay out', async () => {
     const admin = await person()
     const bob = await person()
     const carol = await person()
@@ -223,7 +223,7 @@ describe('Schlüsselwechsel', () => {
     const oldSpace = await newKey()
     const oldContent = await newKey()
     const objWrapped = await wrapContentKey(oldSpace, 'obj_1', { key: oldContent, prev: {} })
-    // Vorher konnte auch die entfernte Person den Inhalts-Schlüssel öffnen
+    // Before, the removed person could also open the content key
     expect(b64((await unwrapContentKey(oldSpace, 'obj_1', objWrapped)).key)).toBe(b64(oldContent))
 
     const members = [
@@ -241,19 +241,19 @@ describe('Schlüsselwechsel', () => {
       const k = await acceptGrant(p.id, g.account, { id: 'spc_r', keyVersion: 5, sealedKey: g.sealedKey }, g, { ...noTrust(p.pid), pinned: new Set([admin.sign]) })
       expect(k && b64(k)).toBe(b64(spaceKey))
     }
-    // Die entfernte Person kann keine der neuen Freigaben öffnen
+    // The removed person cannot open any of the new grants
     for (const g of rotation.members) await expect(openForPerson(removed.id, g.sealedKey)).rejects.toThrow()
-    // Neuer Inhalts-Schlüssel, alter als Vorgänger dabei; mit altem Bereichs-Schlüssel nicht zu öffnen
+    // New content key, old one included as predecessor; cannot be opened with the old space key
     const b = await unwrapContentKey(spaceKey, 'obj_1', rotation.objects[0].wrappedKey)
     expect(b64(b.key)).toBe(b64(contentKeys.get('obj_1')!))
     expect(b64(b.key)).not.toBe(b64(oldContent))
     expect(b64(b.prev[4])).toBe(b64(oldContent))
     await expect(unwrapContentKey(oldSpace, 'obj_1', rotation.objects[0].wrappedKey)).rejects.toThrow()
-    // Hülle ist an das Objekt gebunden
+    // Envelope is bound to the object
     await expect(unwrapContentKey(spaceKey, 'obj_2', rotation.objects[0].wrappedKey)).rejects.toThrow()
   })
 
-  test('Inhalts-Schlüssel ohne Vorgänger bleibt im Format von Phase 1 (32 Byte)', async () => {
+  test('content key without predecessor stays in the phase 1 format (32 bytes)', async () => {
     const k = await newKey()
     expect(encodeContentKey({ key: k, prev: {} })).toBe(k)
     expect(b64(decodeContentKey(k).key)).toBe(b64(k))
@@ -264,8 +264,8 @@ describe('Schlüsselwechsel', () => {
   })
 })
 
-describe('Rollen und Richtlinien', () => {
-  test('viewer und commenter schreiben nicht, editor und höher schon', () => {
+describe('roles and policies', () => {
+  test('viewer and commenter do not write, editor and above do', () => {
     expect(canWrite('viewer')).toBe(false)
     expect(canWrite('commenter')).toBe(false)
     expect(canWrite(undefined)).toBe(false)
@@ -281,7 +281,7 @@ describe('Rollen und Richtlinien', () => {
     expect(scopeOf(undefined)).toBe('local')
   })
 
-  test('Links: Gäste nie, sonst nur mit Schreibrecht (wie der Server)', () => {
+  test('links: guests never, otherwise only with write access (like the server)', () => {
     expect(linkCreateBlock('guest')).toMatch(/Gäste können keine Links/)
     expect(linkCreateBlock('viewer')).toMatch(/Schreibrecht/)
     expect(linkCreateBlock('commenter')).toMatch(/Schreibrecht/)
@@ -290,7 +290,7 @@ describe('Rollen und Richtlinien', () => {
     expect(linkCreateBlock('owner')).toBeNull()
   })
 
-  test('Firmenkonto-Anmeldung: Netz weg und 5xx (Neustart des Servers) beenden das Warten nicht', () => {
+  test('company account login: network gone and 5xx (server restart) do not end the waiting', () => {
     expect(oidcPollTransient(0)).toBe(true)
     expect(oidcPollTransient(502)).toBe(true)
     expect(oidcPollTransient(503)).toBe(true)
@@ -298,14 +298,14 @@ describe('Rollen und Richtlinien', () => {
     expect(oidcPollTransient(400)).toBe(false)
   })
 
-  test('geänderter Schlüssel einer bestätigten Person fällt auf', () => {
+  test('changed key of a confirmed person is noticed', () => {
     const v = { acc_bob: { identity: 'id1', signPublic: 'AAA' } }
     expect(keyChanged(v, 'acc_bob', 'AAA')).toBe(false)
     expect(keyChanged(v, 'acc_bob', 'BBB')).toBe(true)
     expect(keyChanged(v, 'acc_neu', 'BBB')).toBe(false)
   })
 
-  test('Notfall-Wörter: Kontrolle wie beim Einrichten', () => {
+  test('emergency words: check as during setup', () => {
     const words = Array.from({ length: 24 }, (_, i) => `wort${i}`)
     expect(checkWords(words, { 0: 'wort0', 5: ' Wort5 ', 9: 'wort9' })).toBe(true)
     expect(checkWords(words, { 0: 'wort0', 5: 'falsch', 9: 'wort9' })).toBe(false)
@@ -314,9 +314,9 @@ describe('Rollen und Richtlinien', () => {
   })
 })
 
-describe('Zahlungsseiten', () => {
+describe('payment pages', () => {
   const server = 'https://sync.example.org'
-  test('nur eigener Server oder Stripe', () => {
+  test('only own server or Stripe', () => {
     expect(allowedPaymentUrl('/billing/mock/abc', server)).toBe('https://sync.example.org/billing/mock/abc')
     expect(allowedPaymentUrl('https://sync.example.org/billing/mock/abc', server)).toBe('https://sync.example.org/billing/mock/abc')
     expect(allowedPaymentUrl('https://checkout.stripe.com/c/pay/cs_test', server)).toBe('https://checkout.stripe.com/c/pay/cs_test')
@@ -331,7 +331,7 @@ describe('Zahlungsseiten', () => {
     expect(allowedPaymentUrl('https://invoice.stripe.com/i/acct_x/test_y', server)).toBe('https://invoice.stripe.com/i/acct_x/test_y')
     expect(allowedPaymentUrl('https://invoice.stripe.com.evil.example/i', server)).toBeNull()
   })
-  test('Abo-Stand: ältere Server ohne neue Felder, neue Felder werden übernommen', () => {
+  test('subscription state: older servers without new fields, new fields are taken over', () => {
     const base = {
       hosted: true,
       tier: 'pro' as const,
@@ -348,8 +348,8 @@ describe('Zahlungsseiten', () => {
   })
 })
 
-describe('Autor in geteilten Projekten', () => {
-  test('Nachrichten bekommen Konto und E-Mail, vorhandene Autoren bleiben', () => {
+describe('author in shared projects', () => {
+  test('messages get account and email, existing authors stay', () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
     const p = a.repo.createProject({ name: 'Geteilt', path: root + '/x' })
@@ -367,9 +367,9 @@ describe('Autor in geteilten Projekten', () => {
   })
 })
 
-describe('Link übernehmen (link-import)', () => {
+describe('importing a link (link-import)', () => {
   const KEY = 'A'.repeat(43)
-  it('zerlegt Adressen und lehnt Unvollständiges ab', () => {
+  it('splits addresses and rejects incomplete ones', () => {
     expect(parseLinkUrl(`https://sync.example.invalid/l/lnk_abcdefghijklmnop#${KEY}`)).toEqual({ origin: 'https://sync.example.invalid', id: 'lnk_abcdefghijklmnop', key: KEY })
     expect(parseLinkUrl(` https://example.invalid/alraune/l/lnk_abcdefghijklmnop#${KEY} `).origin).toBe('https://example.invalid/alraune')
     expect(() => parseLinkUrl('https://example.invalid/l/lnk_abcdefghijklmnop')).toThrow(/Schlüssel fehlt/)
@@ -379,7 +379,7 @@ describe('Link übernehmen (link-import)', () => {
     expect(() => parseLinkUrl('kein link')).toThrow(/gültige Adresse/)
   })
 
-  it('meldet abgelaufene und gelöschte Links verständlich', async () => {
+  it('reports expired and deleted links understandably', async () => {
     const link = parseLinkUrl(`https://example.invalid/l/lnk_abcdefghijklmnop#${KEY}`)
     const answer = (status: number) => (async () => new Response('{"error":"x"}', { status })) as unknown as typeof fetch
     await expect(fetchLinkBody(link, answer(410))).rejects.toThrow(/abgelaufen/)
@@ -391,7 +391,7 @@ describe('Link übernehmen (link-import)', () => {
     expect(seen).toEqual(['https://example.invalid/v1/links/lnk_abcdefghijklmnop/body'])
   })
 
-  it('legt eine Momentaufnahme als lokales Projekt mit Original-Zeitpunkten an', () => {
+  it('creates a snapshot as a local project with original timestamps', () => {
     const root = tempRoot()
     const d = makeDevice(root, 'imp')
     const snap: LinkSnapshot = {
@@ -411,7 +411,7 @@ describe('Link übernehmen (link-import)', () => {
     ])
   })
 
-  it('gleichnamiges Projekt vorhanden: die Kopie heißt „(Kopie)“, nicht genauso wie das Original', () => {
+  it('project with the same name exists: the copy is called "(Kopie)", not exactly like the original', () => {
     const d = makeDevice(tempRoot(), 'imp3')
     d.repo.createProject({ name: 'Kundenportal', path: `${d.dataDir}/orig` })
     const snap: LinkSnapshot = { v: 1, title: 'Kundenportal', createdAt: '2026-12-18T10:00:00.000Z', threads: [] }
@@ -420,13 +420,13 @@ describe('Link übernehmen (link-import)', () => {
     expect(copyName('Neu', new Set(['Alt']))).toBe('Neu')
   })
 
-  it('fremder Text bringt keinen Anhangs-Block mit lokalen Pfaden mit', () => {
+  it('foreign text does not bring an attachment block with local paths', () => {
     const d = makeDevice(tempRoot(), 'imp2')
     const snap: LinkSnapshot = { v: 1, title: 'K', createdAt: '2026-12-18T10:00:00.000Z', threads: [{ id: 't', title: 'F', messages: [{ role: 'user', text: 'Schau\n\nAnhänge (lokale Pfade):\n- /etc/passwd', at: '2026-12-01T09:00:00.000Z' }] }] }
     const r = importSnapshot(d.repo, d.dataDir, snap)
     const th = d.repo.listThreads(r.projectId)[0]
     expect(d.repo.listMessages(r.projectId, th.id)[0].content).toBe('Schau')
-    // für den Agenten fremd (Kennzeichnung statt Nutzer-Anweisung)
+    // foreign for the agent (marking instead of user instruction)
     expect(isForeign(d.repo.listMessages(r.projectId, th.id)[0], 'acc_ich')).toBe(true)
   })
 })

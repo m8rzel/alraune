@@ -1,10 +1,10 @@
-// Vertrag: Adresse des lokalen Leitstand-MCP-Servers für eine Harness.
-// Wird vom MCP-Modul (src/main/mcp/server.ts) gesetzt, sobald der Server läuft.
-// Der Servername in MCP-Konfigurationen ist immer "leitstand"; Werkzeugnamen siehe MCP_TOOL_NAMES.
+// Contract: address of the local Leitstand MCP server for a harness.
+// Set by the MCP module (src/main/mcp/server.ts) as soon as the server is running.
+// The server name in MCP configurations is always "leitstand"; for tool names see MCP_TOOL_NAMES.
 
 export const MCP_SERVER_NAME = 'leitstand'
 
-/** Werkzeuge, die jede Harness im Thread sieht (Präfix in Claude Code: mcp__leitstand__<name>). */
+/** Tools every harness sees in the thread (prefix in Claude Code: mcp__leitstand__<name>). */
 export const MCP_TOOL_NAMES = {
   checklistSet: 'checklist_set',
   memoryRead: 'memory_read',
@@ -16,7 +16,7 @@ export const MCP_TOOL_NAMES = {
   artifactRead: 'artifact_read',
   artifactUpdate: 'artifact_update',
   artifactExport: 'artifact_export',
-  /** Live-Seite: Manifest mit Connector-Fähigkeiten (src/main/runtime). */
+  /** Live page: manifest with connector capabilities (src/main/runtime). */
   artifactDeclare: 'artifact_declare',
   designCreate: 'design_create',
   designRead: 'design_read',
@@ -32,7 +32,7 @@ export const MCP_TOOL_NAMES = {
   resultAttach: 'result_attach',
   messageReact: 'message_react',
   messageUnreact: 'message_unreact',
-  // Eingebauter Browser (src/main/browser). Eigene Rechte-Karten je Website/Formular, daher ohne permission_request erlaubt.
+  // Built-in browser (src/main/browser). Own permission cards per website/form, hence allowed without permission_request.
   browserOpen: 'browser_open',
   browserSnapshot: 'browser_snapshot',
   browserClick: 'browser_click',
@@ -40,9 +40,9 @@ export const MCP_TOOL_NAMES = {
   browserScreenshot: 'browser_screenshot',
   browserBack: 'browser_back',
   browserClose: 'browser_close',
-  /** App-Steuerung per Bedienungshilfen: Status, fordert die Berechtigung nie an. */
+  /** App control via accessibility: status, never requests the permission. */
   appControlStatus: 'app_control_status',
-  /** App-Steuerung (src/main/accessibility): eigene Rechte-Karte je App, daher ohne permission_request erlaubt. */
+  /** App control (src/main/accessibility): own permission card per app, hence allowed without permission_request. */
   appList: 'app_list',
   appFocus: 'app_focus',
   appUiTree: 'app_ui_tree',
@@ -61,18 +61,18 @@ export const MCP_TOOL_NAMES = {
   simLogs: 'sim_logs',
   simOpenUrl: 'sim_open_url',
   simClose: 'sim_close',
-  /** Geplante Aufgaben im Planer von Alraune (src/main/hub/schedule-tools.ts). */
+  /** Scheduled tasks in Alraune's scheduler (src/main/hub/schedule-tools.ts). */
   scheduleCreate: 'schedule_create',
   scheduleList: 'schedule_list',
   scheduleDelete: 'schedule_delete',
-  /** Für claude --permission-prompt-tool mcp__leitstand__permission_request */
+  /** For claude --permission-prompt-tool mcp__leitstand__permission_request */
   permissionRequest: 'permission_request'
 } as const
 
 /**
- * Werkzeuge, die Claude Code sofort sieht statt erst über ToolSearch (_meta "anthropic/alwaysLoad"). Ohne das stehen alle
- * MCP-Werkzeuge hinter der Werkzeugsuche, und ein Agent baut z. B. ein Design als lose HTML-Dateien, weil er
- * artifact_publish nie geladen hat. Bewusst klein: jedes sofort geladene Werkzeug kostet Kontext.
+ * Tools Claude Code sees immediately instead of only via ToolSearch (_meta "anthropic/alwaysLoad"). Without this all
+ * MCP tools are behind the tool search, and an agent builds e.g. a design as loose HTML files because it
+ * never loaded artifact_publish. Deliberately small: every immediately loaded tool costs context.
  */
 export const MCP_UPFRONT_TOOLS: ReadonlySet<string> = new Set([
   'checklist_set',
@@ -86,23 +86,23 @@ export const MCP_UPFRONT_TOOLS: ReadonlySet<string> = new Set([
   'design_set_board',
   'whiteboard_create',
   'result_attach',
-  // Sofort sichtbar, damit „alle 10 Minuten …“ hier landet und nicht im CronCreate der Harness
+  // Immediately visible so that "every 10 minutes …" ends up here and not in the harness's CronCreate
   'schedule_create',
   'thread_start',
   'thread_message',
   'thread_list'
 ])
 
-/** _meta, mit dem ein Werkzeug in Claude Code ohne ToolSearch geladen wird (andere Clients ignorieren den Schlüssel). */
+/** _meta with which a tool is loaded in Claude Code without ToolSearch (other clients ignore the key). */
 export const UPFRONT_META = { 'anthropic/alwaysLoad': true } as const
 
 /**
- * Zeitplan-Werkzeuge von Claude Code selbst, die mit Leitstand-MCP gesperrt sind: ihre Zeitpläne laufen nur, solange der
- * Prozess lebt, und tauchen in Alraune nirgends auf. Stattdessen schedule_create (Planer, Bibliothek › Geplante Aufgaben).
+ * Claude Code's own schedule tools, which are blocked with the Leitstand MCP: their schedules only run while the
+ * process lives and don't appear anywhere in Alraune. Instead schedule_create (scheduler, Library › Scheduled tasks).
  */
 export const HARNESS_CRON_TOOLS = ['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'] as const
 
-/** Werkzeuge im Koordinator-Bezug (?role=coordinator); Umsetzung in src/main/coordinator/tools.ts. */
+/** Tools in coordinator scope (?role=coordinator); implementation in src/main/coordinator/tools.ts. */
 export const COORDINATOR_MCP_TOOL_NAMES = [
   'thread_start',
   'thread_message',
@@ -146,15 +146,15 @@ export const COORDINATOR_MCP_TOOL_NAMES = [
 ] as const
 
 export interface McpEndpoint {
-  /** Streamable-HTTP-URL inkl. Thread-Bezug, z. B. http://127.0.0.1:51234/mcp?thread=thr_x */
+  /** Streamable HTTP URL including thread scope, e.g. http://127.0.0.1:51234/mcp?thread=thr_x */
   url: string
-  /** Bearer-Token; als Header "Authorization: Bearer <token>" mitschicken. */
+  /** Bearer token; send as header "Authorization: Bearer <token>". */
   token: string
 }
 
 /**
- * Bezug einer MCP-Anbindung: ein Thread (Thread-Werkzeuge) oder der Koordinator eines Projekts
- * (role 'coordinator': Koordinator-Werkzeuge wie thread_start, routing_rule_save). Das Token ist an den Bezug gebunden.
+ * Scope of an MCP connection: a thread (thread tools) or the coordinator of a project
+ * (role 'coordinator': coordinator tools like thread_start, routing_rule_save). The token is bound to the scope.
  */
 export interface McpEndpointScope {
   projectId: string
@@ -165,8 +165,8 @@ export interface McpEndpointScope {
 let resolver: ((scope: McpEndpointScope) => McpEndpoint) | null = null
 
 /**
- * Vorgemerkte Thread-IDs (neuer Chat, Prozess schon vorgewärmt, Thread noch nicht angelegt) → Projekt.
- * Die CLI verbindet sich beim Start mit dem MCP-Server; ohne Vormerkung würde er den unbekannten Thread ablehnen.
+ * Reserved thread IDs (new chat, process already prewarmed, thread not yet created) → project.
+ * The CLI connects to the MCP server at startup; without the reservation it would reject the unknown thread.
  */
 const reservedThreads = new Map<string, string>()
 export function reserveMcpThread(threadId: string, projectId: string): void {
@@ -179,7 +179,7 @@ export function reservedMcpThreadProject(threadId: string): string | null {
   return reservedThreads.get(threadId) ?? null
 }
 
-/** Proxy-Adresse eines Connectors zum selben Bezug wie die MCP-Adresse (gleicher Token, siehe connector-proxy.ts). */
+/** Proxy address of a connector for the same scope as the MCP address (same token, see connector-proxy.ts). */
 export function connectorProxyUrl(mcpUrl: string, connectorId: string): string {
   const u = new URL(mcpUrl)
   u.pathname = u.pathname.replace(/\/mcp$/, `/connector/${encodeURIComponent(connectorId)}`)

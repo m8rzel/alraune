@@ -1,5 +1,5 @@
-/* Alraune-Look der Server-Seiten (Konto, Bezahlen, Anmelden) – Farben, Schriften und Himmel wie auf alraune.work.
-   Liegt über link.css/account.css und ersetzt deren Variablen; die Seiten sind bewusst nur hell wie die Website. */
+/* Alraune look of the server pages (account, payment, sign-in) – colors, fonts and sky as on alraune.work.
+   Sits on top of link.css/account.css and replaces their variables; the pages are deliberately light-only like the website. */
 @font-face { font-family: "Space Grotesk"; src: url("/konto/assets/brand/sg.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
 @font-face { font-family: "Space Mono"; src: url("/konto/assets/brand/sm.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 
@@ -28,7 +28,7 @@ body.alraune {
   color: var(--ink);
   font: 16px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
-  /* Himmel oben, Wolken unten (fest, damit lange Seiten nicht „wandern“) */
+  /* Sky at the top, clouds at the bottom (fixed so that long pages do not "wander") */
   background:
     url("/konto/assets/brand/clouds.webp") center bottom / min(1800px, 160vw) auto no-repeat fixed,
     radial-gradient(120% 60% at 80% 0%, rgba(123, 147, 255, 0.28), transparent 60%),
@@ -36,7 +36,7 @@ body.alraune {
   background-color: #f4f5f9;
 }
 
-/* Kopf: Logo + Wortmarke, rechts eine Mono-Pille */
+/* Header: logo + wordmark, a mono pill on the right */
 .alraune .brand {
   max-width: 880px; margin: 0 auto; padding: 22px 24px 0;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -66,7 +66,7 @@ body.alraune {
 .alraune .kicker { display: inline-flex; align-items: center; gap: 8px; }
 .alraune .kicker::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(62, 99, 255, 0.18); }
 
-/* Milchglas-Karten */
+/* Frosted glass cards */
 .alraune .card, .alraune .notice, .alraune .doc-body, .alraune .message {
   background: var(--card);
   border: 1px solid rgba(255, 255, 255, 0.85);
@@ -77,7 +77,7 @@ body.alraune {
 .alraune .card { padding: 22px 24px; margin-bottom: 18px; }
 .alraune .card.danger { border-color: rgba(212, 55, 44, 0.35); }
 
-/* Pillen-Knöpfe wie auf der Website */
+/* Pill buttons as on the website */
 .alraune button, .alraune a.button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 42px; padding: 0 20px; border-radius: 999px;
@@ -100,7 +100,7 @@ body.alraune {
 }
 .alraune a { color: var(--accent); }
 
-/* Konto: Reiter, Pläne, Zähler */
+/* Account: tabs, plans, counters */
 .alraune .tabs a { border-color: rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.55); padding: 7px 14px; font-size: 14px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .alraune .tabs a[aria-current="page"] { background: var(--ink); color: #fff; border-color: var(--ink); }
 .alraune .plan { border-radius: 18px; border-color: rgba(18, 19, 38, 0.08); background: rgba(255, 255, 255, 0.6); padding: 16px; }
@@ -114,7 +114,7 @@ body.alraune {
 .alraune .mono { font-family: var(--mono); }
 .alraune footer { max-width: 880px; padding: 24px 24px 48px; font: 12.5px/1.6 var(--mono); color: var(--muted); }
 
-/* Einzelseiten (Danke, Abgebrochen, Code-Eingabe): mittige Glaskarte über dem Himmel */
+/* Single pages (thank you, canceled, code entry): centered glass card over the sky */
 .alraune .solo { max-width: 520px; margin: 0 auto; padding: clamp(40px, 12vh, 120px) 20px 48px; position: relative; isolation: isolate; }
 .alraune .solo .card { padding: 34px 32px 30px; }
 .alraune .solo h1 { font-size: clamp(30px, 4.4vw, 42px); }
@@ -146,7 +146,7 @@ body.alraune {
   .alraune .brand { padding: 16px 16px 0; }
 }
 
-/* Firmen-Anmeldung: Code aus der App */
+/* Company sign-in: code from the app */
 .alraune .code-label { display: flex; flex-direction: column; gap: 8px; font: 12.5px var(--mono); color: var(--muted); }
 .alraune input.code { font: 500 26px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; text-align: center; padding: 14px 16px; width: 100%; }
 .alraune .err { color: var(--danger); background: rgba(212, 55, 44, 0.07); border-radius: 12px; padding: 8px 12px; }

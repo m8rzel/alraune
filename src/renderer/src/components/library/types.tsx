@@ -1,4 +1,4 @@
-// Bibliothek: Farbe und Symbol je inhaltlicher Art (wie die Kacheln „Etwas Neues erstellen“ bei claude.ai).
+// Library: color and icon per content kind (like the "Create something new" tiles on claude.ai).
 import { PRODUCT_NAME } from '@shared/brand'
 import type { ComponentType, ReactNode } from 'react'
 import { ChartColumn, File, FileText, Globe, Image as ImageIcon, Palette, Plus, Presentation, Shapes, Sheet, type LucideProps } from 'lucide-react'
@@ -8,7 +8,7 @@ import { createKindSlots } from '../../lib/create-kinds'
 import { t } from '@shared/i18n'
 
 export interface TypeStyle {
-  /** Kräftige Grundfarbe (Kachel, Symbol in Listen). */
+  /** Strong base color (tile, icon in lists). */
   color: string
   icon: ComponentType<LucideProps>
 }
@@ -24,18 +24,18 @@ export const TYPE_STYLE: Record<LibraryType, TypeStyle> = {
   other: { color: '#76767E', icon: File }
 }
 
-/** Kacheln „Etwas Neues erstellen“: Art, Farbe, Symbol und Entwurf für die Startseite. */
+/** "Create something new" tiles: kind, color, icon and draft for the home page. */
 export interface CreateTile {
   id: 'document' | 'slides' | 'table' | 'design' | 'data' | 'whiteboard' | 'custom'
   label: string
   color: string
   icon: ComponentType<LucideProps>
   beta?: boolean
-  /** Anweisung an die Harness; leer = keine Pille (freier Entwurf). */
+  /** Instruction to the harness; empty = no pill (free draft). */
   instruction: string
-  /** Kurz und ohne Werkzeugnamen: was die Pille bewirkt (Hover-Karte). */
+  /** Short and without tool names: what the pill does (hover card). */
   hint: string
-  /** Platzhalter im Eingabefeld, solange die Pille steht. */
+  /** Placeholder in the input field while the pill is there. */
   placeholder: string
 }
 
@@ -114,15 +114,15 @@ export const CREATE_TILES: CreateTile[] = TILE_TABLE.map((tile) => ({
   }
 }))
 
-/** Kleines Typ-Symbol in Typfarbe (Listen, Seitenleiste, Menüs). */
+/** Small type icon in the type color (lists, sidebar, menus). */
 export function TypeIcon({ type, size = 15, className }: { type: LibraryType; size?: number; className?: string }) {
-  // Unbekannter Typ (z. B. Pin aus einer neueren Version, per Gerätewechsel gekommen): neutral statt Absturz
+  // Unknown type (e.g. a pin from a newer version, arrived via device switch): neutral instead of a crash
   const style = TYPE_STYLE[type] ?? TYPE_STYLE.other
   const Icon = style.icon
   return <Icon size={size} strokeWidth={1.9} className={cx('flex-none', className)} style={{ color: style.color }} aria-hidden />
 }
 
-/** Gefülltes Quadrat mit weißem Symbol (Neu-Menü). */
+/** Filled square with a white icon (New menu). */
 export function TypeSwatch({ color, icon: Icon, size = 20 }: { color: string; icon: ComponentType<LucideProps>; size?: number }) {
   return (
     <span className="flex flex-none items-center justify-center rounded-[5px] text-white" style={{ width: size, height: size, background: color }} aria-hidden>
@@ -132,8 +132,8 @@ export function TypeSwatch({ color, icon: Icon, size = 20 }: { color: string; ic
 }
 
 /**
- * Menüeinträge „Etwas Neues erstellen“ – dieselben Arten, Farben und Symbole wie die Kachelreihe (CREATE_TILES), die Pillen
- * im Eingabefeld und die Schrägstrich-Liste. „Eigenes erstellen“ steht nach einer Trennlinie am Ende.
+ * Menu entries "Create something new" – the same kinds, colors and icons as the tile row (CREATE_TILES), the pills
+ * in the input field and the slash list. "Create your own" comes after a divider at the end.
  */
 export function createTileEntries(onPick: (tile: CreateTile) => void): CreateTileEntry[] {
   const item = (tile: CreateTile): CreateTileEntry => ({
@@ -145,5 +145,5 @@ export function createTileEntries(onPick: (tile: CreateTile) => void): CreateTil
   })
   return createKindSlots(CREATE_TILES).map((x) => (x.kind === 'separator' ? x : item(x.tile)))
 }
-/** Struktur wie MenuEntry (components/Menu), ohne die Abhängigkeit hierher zu ziehen. */
+/** Structure like MenuEntry (components/Menu), without pulling the dependency in here. */
 export type CreateTileEntry = { kind: 'separator' } | { id: string; label: string; icon: ReactNode; hint?: ReactNode; onSelect: () => void }

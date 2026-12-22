@@ -1,4 +1,4 @@
-// Markdown-Docs je Projekt: Editor + Vorschau, Versionen, Kommentare an Textstellen (Anker = Zitat), optional an einen Thread.
+// Markdown docs per project: editor + preview, versions, comments on text passages (anchor = quote), optionally to a thread.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, FileText, MessageSquareText, Pencil, Plus, RotateCcw, Send, Trash2 } from 'lucide-react'
 import type { HubDoc, HubDocComment } from '@shared/api/hub'
@@ -53,10 +53,10 @@ function NewComment({ quote, threads, onCancel, onSave }: { quote: string; threa
   )
 }
 
-/** Wer schrieb: du oder (geteiltes Projekt) ein anderes Mitglied */
+/** Who wrote it: you or (shared project) another member */
 const authorOf = (c: HubDocComment): string => (c.own ? t('You') : (c.by?.email ?? t('Member')))
 
-/** Ändern (nur eigene) und Löschen (eigene; Besitzer/Admin auch fremde) an einem Kommentar oder einer Antwort */
+/** Edit (own only) and delete (own; owner/admin also others') on a comment or reply */
 function CommentActions({ c, readOnly, onEdit, onChanged }: { c: HubDocComment; readOnly: boolean; onEdit: () => void; onChanged: () => void }) {
   if (readOnly) return null
   return (
@@ -122,7 +122,7 @@ function CommentItem({
   replies: HubDocComment[]
   content: string
   threads: { id: string; title: string }[]
-  /** „Nur lesen“ im geteilten Projekt: nicht antworten, ändern, erledigen */
+  /** "Read only" in a shared project: no replying, editing, resolving */
   readOnly: boolean
   onSelect: () => void
   onChanged: () => void
@@ -148,7 +148,7 @@ function CommentItem({
       )}
       {lost && <span className="text-[11px] text-[#B5611E]">{t('Passage is no longer in the text')}</span>}
       {editing === c.id ? <EditBox initial={c.body} onCancel={() => setEditing(null)} onSave={(t) => saveEdit(c.id, t)} /> : <span className="whitespace-pre-wrap">{c.body}</span>}
-      {/* Schmale Spalte: Kopfzeile darf umbrechen, „Erledigt“/„Wieder öffnen“ bleibt in einer Zeile */}
+      {/* Narrow column: header may wrap, "Resolve"/"Reopen" stays on one line */}
       <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
         <span className="font-medium text-text2">{authorOf(c)}</span> · v{c.version} · {agoShort(c.createdAt)}
         {c.editedAt && ` · ${t('edited')}`}
@@ -238,8 +238,8 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   const s = useStore()
   const [title, setTitle] = useState(doc.title)
   const [draft, setDraft] = useState(doc.content)
-  // Stand, von dem die Bearbeitung ausging: kommt eine neuere Fassung von anderswo, bleibt der Entwurf und wird beim
-  // Speichern mit ihr zusammengeführt (hub.docs.save mit baseVersion)
+  // Version the edit started from: if a newer version arrives from elsewhere, the draft stays and is
+  // merged with it on save (hub.docs.save with baseVersion)
   const [base, setBase] = useState({ version: doc.version, title: doc.title, content: doc.content })
   const [mode, setMode] = useState<Mode>('split')
   const [side, setSide] = useState<Side>('comments')
@@ -247,7 +247,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   const [viewVersion, setViewVersion] = useState<number | null>(null)
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
-  // Neu laden, wenn der Abgleich etwas am Projekt übernommen hat (Kommentare anderer Personen und Geräte)
+  // Reload when sync has applied something to the project (comments from other people and devices)
   const comments = useApi('hub.docs.comments', [doc.id], (e) => e.type === 'project.updated' && e.projectId === doc.projectId)
   const roots = (comments.data ?? []).filter((c) => !c.parentId)
   const versions = useApi('hub.docs.versions', [doc.id])
@@ -259,12 +259,12 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   const activity = useApi('sync.collabActivity', [doc.projectId], (e) => e.type === 'project.updated' && e.projectId === doc.projectId)
   const others = [...new Set((activity.data ?? []).filter((a) => a.doc === `doc:${doc.id}`).map((a) => a.by ?? t('another device')))]
 
-  // Geteiltes Projekt, Rechte je Artefakt: nur lesen/kommentieren → Editor schreibgeschützt (Speichern sperrt auch der Hauptprozess)
+  // Shared project, permissions per artifact: read/comment only → editor read-only (the main process also blocks saving)
   const locked = useArtifactLock(doc.projectId, `doc:${doc.id}`)
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
   useEffect(() => {
-    // Ohne eigene Änderung: neuere Fassung (z. B. gemeinsam bearbeitet) direkt übernehmen
+    // No local change: take over the newer version (e.g. edited together) directly
     if (dirtyRef.current) return
     setTitle(doc.title)
     setDraft(doc.content)
@@ -282,7 +282,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
       versions.reload()
     }
   }
-  // Ungespeicherten Stand beim Verlassen sichern: Fenster zu, anderes Doc, andere Ansicht
+  // Save unsaved state on leaving: window closed, other doc, other view
   const pending = useRef({ id: doc.id, title, draft, dirty, onSaved, baseVersion: base.version, locked: !!locked })
   pending.current = { id: doc.id, title, draft, dirty, onSaved, baseVersion: base.version, locked: !!locked }
   useEffect(() => {
@@ -290,7 +290,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
       const p = pending.current
       if (!p.dirty || p.id !== doc.id || p.locked) return
       pending.current = { ...p, dirty: false }
-      // Liste danach auffrischen, sonst zeigt das Doc beim Zurückkehren den alten Stand
+      // Refresh the list afterwards, otherwise the doc shows the old state when coming back
       invoke('hub.docs.save', p.id, { content: p.draft, title: p.title, baseVersion: p.baseVersion })
         .then((d) => p.onSaved(d))
         .catch((e) => toast.error(t('“{title}” not saved: {error}', { title: p.title, error: friendlyError(e) })))
@@ -314,7 +314,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   })
 
   const quoteFromSelection = (): string => {
-    // Markierung in der Vorschau hat Vorrang, sonst die im Editor
+    // Selection in the preview takes precedence, otherwise the one in the editor
     const sel = window.getSelection()
     if (sel && previewRef.current && sel.rangeCount && !sel.isCollapsed && previewRef.current.contains(sel.anchorNode)) return sel.toString()
     const ta = editorRef.current
@@ -348,7 +348,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   }
 
   return (
-    // Schmal (Container = Bereich neben der Seitenleiste): Kommentare/Versionen unter den Editor statt darüber zu liegen
+    // Narrow (container = area next to the sidebar): comments/versions below the editor instead of on top of it
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 @[960px]:flex-row">
       <section className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -380,10 +380,10 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
               {t('Save')}
             </Button>
           )}
-          {/* Teilen und Rechte wie im Kopf von Designs und Artefakten: das ganze Projekt oder nur dieses Doc (ohne Projekt immer nur dieses) */}
+          {/* Sharing and permissions as in the header of designs and artifacts: the whole project or just this doc (without a project always just this one) */}
           <span className="ml-auto flex flex-none items-center gap-1">
             <ShareButton projectId={doc.projectId} piece={{ kind: 'doc', itemId: doc.id, title: doc.title }} />
-            {/* Lese-Link nur für dieses Doc (ArtifactLink.tsx), auch ohne Projekt */}
+            {/* Read link just for this doc (ArtifactLink.tsx), also without a project */}
             <ArtifactLinkButton projectId={doc.projectId} target={{ kind: 'doc', id: doc.id }} title={doc.title} />
             {doc.projectId && doc.projectId !== INBOX_PROJECT_ID && <ArtifactRightsButton projectId={doc.projectId} artifact={`doc:${doc.id}`} title={doc.title} />}
           </span>
@@ -515,7 +515,7 @@ export function DocsView() {
   const s = useStore()
   const projects = s.projects.filter((p) => !p.archived)
   const [projectId, setProjectId] = useState<string>(s.projectId ?? projects[0]?.id ?? '')
-  // Abgleich und gemeinsames Bearbeiten melden neue Fassungen als project.updated
+  // Sync and collaborative editing report new versions as project.updated
   const docs = useApi('hub.docs.list', projectId ? [projectId] : null, (e) => e.type === 'project.updated' && e.projectId === projectId)
   const [docId, setDocId] = useState<string | null>(null)
   const [local, setLocal] = useState<HubDoc | null>(null)
@@ -533,20 +533,20 @@ export function DocsView() {
   useEffect(() => {
     if (!docId && list[0]) setDocId(list[0].id)
   }, [docId, list])
-  // Aus der Suche (⌘K): Projekt wechseln, dann das Doc wählen, sobald die Liste da ist
+  // From search (⌘K): switch project, then select the doc once the list is there
   const { focus, clearFocus } = s
   useEffect(() => {
     if (focus?.kind === 'doc' && focus.projectId !== projectId) setProjectId(focus.projectId)
   }, [focus, projectId])
   useEffect(() => {
     if (focus?.kind !== 'doc' || focus.projectId !== projectId || !docs.data || docs.loading) return
-    // Liste noch vom vorigen Projekt: warten
+    // List still from the previous project: wait
     if (docs.data.some((d) => d.projectId !== projectId && !pieceOf(s, d.projectId))) return
     if (list.some((d) => d.id === focus.id)) setDocId(focus.id)
     clearFocus()
   }, [focus, projectId, docs.data, docs.loading, list, clearFocus])
 
-  // ← / → blättert zum vorigen/nächsten Doc der Liste (wie in Folien), solange kein Textfeld den Fokus hat
+  // ← / → pages to the previous/next doc in the list (like in slides), as long as no text field has focus
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.shiftKey || keyBelongsElsewhere(e) || list.length < 2) return
@@ -600,7 +600,7 @@ export function DocsView() {
             ))}
           </div>
         </nav>
-        {/* Ein einzeln geteiltes Doc (z. B. „Mit mir geteilt“) geht auch ganz ohne eigene Projekte auf */}
+        {/* A doc shared individually (e.g. "Shared with me") opens even without any own projects */}
         {projects.length === 0 && !doc ? (
           <div className="flex-1 pt-14">
             <Empty title={t('No projects yet')}>{t('Docs belong to a project. Create a project first.')}</Empty>

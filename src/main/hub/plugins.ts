@@ -1,7 +1,7 @@
-// Plugins im Format von Claude Code (.claude-plugin/plugin.json mit skills/, commands/, agents/, hooks/, .mcp.json) und
-// Marktplätze (.claude-plugin/marketplace.json). Leitstand hält eigene Kopien unter <dataDir>/marketplaces und
-// <dataDir>/plugins und gibt aktive Plugins jedem Claude-Lauf per --plugin-dir mit. Skills aus Plugins bekommen auch die
-// übrigen Harnesses (über die Skill-Übersicht). Die Konfiguration von Claude Code wird nur gelesen, nie geschrieben.
+// Plugins in Claude Code's format (.claude-plugin/plugin.json with skills/, commands/, agents/, hooks/, .mcp.json) and
+// marketplaces (.claude-plugin/marketplace.json). Leitstand keeps its own copies under <dataDir>/marketplaces and
+// <dataDir>/plugins and passes active plugins to every Claude run via --plugin-dir. The other harnesses also get the
+// skills from plugins (via the skill overview). Claude Code's configuration is only read, never written.
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createReadStream, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -33,7 +33,7 @@ import { parseSkillMd, type SkillRef } from './skills'
 import { hasSourceContent, sourceConnectors, sourceSkills } from './source-contents'
 
 const db = () => getRepo().db
-/** Namen von Marktplätzen und Plugins: werden zu Ordnernamen, also streng. */
+/** Names of marketplaces and plugins: they become folder names, hence strict. */
 export const PLUGIN_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
 const MAX_PLUGIN_BYTES = 200 * 1024 * 1024
 const GIT_TIMEOUT_MS = 180_000
@@ -58,14 +58,14 @@ interface PluginRow {
   updated_at: string
 }
 
-/** Quelle eines Marktplatzes bzw. Plugins (Teilmenge des Formats von Claude Code). */
+/** Source of a marketplace or plugin (subset of Claude Code's format). */
 type Source =
   | { source: 'github'; repo: string; ref?: string; sha?: string }
   | { source: 'url'; url: string; ref?: string; sha?: string }
   | { source: 'git-subdir'; url: string; path: string; ref?: string; sha?: string }
   | { source: 'local'; path: string }
 
-/** Weitere Quellarten, die nur Plugins (nicht Marktplätze) haben können. */
+/** Further source kinds that only plugins (not marketplaces) can have. */
 type ExtraSource =
   | { source: 'npm'; package: string; version?: string; registry?: string }
   | { source: 'archive'; url: string; sha256?: string }
@@ -100,7 +100,7 @@ const checkName = (n: string, what: 'marketplace' | 'plugin') => {
     throw new Error(what === 'marketplace' ? t('Marketplace “{name}” is not a valid name', { name: n }) : t('Plugin “{name}” is not a valid name', { name: n }))
 }
 
-/** p liegt innerhalb von root (nach Auflösen von Verknüpfungen, soweit vorhanden). */
+/** p lies within root (after resolving links, where present). */
 function inside(root: string, p: string): boolean {
   const real = (x: string) => {
     try {
@@ -114,11 +114,11 @@ function inside(root: string, p: string): boolean {
 }
 
 // ---------- Git ----------
-// Quellen, die du selbst einträgst (Marktplätze), dürfen privat sein: dann gilt deine vorhandene Git-Anmeldung
-// (Credential-Helfer bzw. SSH-Schlüssel), nie mit Dialog. Quellen, die ein Marktplatz für seine Plugins nennt, bleiben
-// öffentlich und ohne Anmeldung – ein fremder Katalog soll deine Zugangsdaten nicht benutzen können.
+// Sources you add yourself (marketplaces) may be private: then your existing Git sign-in applies
+// (credential helper or SSH key), never with a dialog. Sources that a marketplace names for its plugins stay
+// public and without sign-in – a third-party catalog must not be able to use your credentials.
 
-/** git@host:pfad oder ssh://… (nur mit Anmeldung, also nur für selbst eingetragene Quellen) */
+/** git@host:path or ssh://… (only with sign-in, so only for sources added by yourself) */
 const SSH_URL_RE = /^(?:ssh:\/\/[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?\/[^\s]+|[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^\s/-][^\s]*)$/
 
 export function gitUrlOf(src: Source, auth = false): string {
@@ -129,21 +129,21 @@ export function gitUrlOf(src: Source, auth = false): string {
   throw new Error(auth ? t('Please enter “owner/repo”, an https address (without credentials) or an SSH address (git@…)') : t('Only public https addresses (without credentials) are supported'))
 }
 
-/** SSH ohne Rückfragen – aber nur, wenn du nicht selbst einen SSH-Befehl eingestellt hast (Umgebung oder core.sshCommand). */
+/** SSH without prompts – but only if you have not configured an SSH command yourself (environment or core.sshCommand). */
 function batchSsh(): Record<string, string> {
   if (process.env.GIT_SSH_COMMAND || process.env.GIT_SSH) return {}
   try {
     if (execFileSync('git', ['config', '--get', 'core.sshCommand'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()) return {}
   } catch {
-    /* nicht gesetzt */
+    /* not set */
   }
   return { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=20' }
 }
 
 function git(args: string[], cwd?: string, auth = false): Promise<void> {
-  // nie ein Dialog oder eine Passwortabfrage; nur https und ssh als Transport (kein ext::, file:// o. Ä.)
-  // Ohne Anmeldung nur https: sonst könnte ein „insteadOf“ in deiner gitconfig eine fremde https-Adresse auf SSH (mit
-  // deinem Schlüssel) umschreiben. Mit Anmeldung bleibt deine eigene SSH-Einrichtung (core.sshCommand, Agent) unangetastet.
+  // never a dialog or a password prompt; only https and ssh as transport (no ext::, file:// or similar)
+  // Without sign-in only https: otherwise an "insteadOf" in your gitconfig could rewrite a third-party https address to SSH (with
+  // your key). With sign-in your own SSH setup (core.sshCommand, agent) stays untouched.
   const quiet = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ALLOW_PROTOCOL: auth ? 'https:ssh' : 'https' }
   const env = auth ? { ...process.env, ...quiet, ...batchSsh() } : { ...process.env, ...quiet, GIT_ASKPASS: 'echo' }
   return new Promise((ok, fail) => {
@@ -166,7 +166,7 @@ function git(args: string[], cwd?: string, auth = false): Promise<void> {
   })
 }
 
-/** Holt eine Quelle in einen frischen temporären Ordner (flach, ohne Verlauf) und gibt ihn zurück. */
+/** Fetches a source into a fresh temporary folder (shallow, without history) and returns it. */
 async function fetchSource(src: Source, auth = false): Promise<string> {
   const url = gitUrlOf(src, auth)
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-git-'))
@@ -176,7 +176,7 @@ async function fetchSource(src: Source, auth = false): Promise<string> {
     await git(['clone', '--depth', '1', '--quiet', ...(auth ? [] : ['-c', 'credential.helper=']), ...(ref ? ['--branch', ref] : []), '--', url, dest], undefined, auth)
     const sha = 'sha' in src ? src.sha?.toLowerCase() : undefined
     if (sha) {
-      // fest angegebener Stand: genau diesen holen, sonst abbrechen (nie still den aktuellen nehmen)
+      // pinned state: fetch exactly this one, otherwise abort (never silently take the current one)
       if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(t('The given revision (sha) is invalid'))
       await git(['checkout', '--quiet', sha], dest, auth).catch(async () => {
         await git(['fetch', '--depth', '1', '--quiet', 'origin', sha], dest, auth)
@@ -190,7 +190,7 @@ async function fetchSource(src: Source, auth = false): Promise<string> {
   }
 }
 
-// ---------- Weitere Plugin-Quellen: npm, Archiv, Befehl ----------
+// ---------- Further plugin sources: npm, archive, command ----------
 
 export const NPM_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
 const NPM_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/
@@ -208,10 +208,10 @@ function run(file: string, args: string[], cwd: string, timeout: number, extraEn
 }
 
 /**
- * Entpackt .tgz/.tar.gz/.zip mit bsdtar (lehnt Pfade mit „..“ und absolute Pfade ab). Vorher wird die ausgepackte
- * Größe ermittelt (tar.gz: gzip-Strom gezählt, Zip: zentrales Verzeichnis) – über 200 MB wird nicht entpackt.
+ * Extracts .tgz/.tar.gz/.zip with bsdtar (rejects paths with ".." and absolute paths). Beforehand the extracted
+ * size is determined (tar.gz: gzip stream counted, zip: central directory) – above 200 MB nothing is extracted.
  */
-/** bsdtar je System: macOS /usr/bin/tar, Windows tar.exe aus System32, Linux bsdtar (libarchive-tools), sonst GNU tar (ohne Zip). */
+/** bsdtar per system: macOS /usr/bin/tar, Windows tar.exe from System32, Linux bsdtar (libarchive-tools), otherwise GNU tar (without zip). */
 function tarBinary(): string {
   if (process.platform === 'darwin') return '/usr/bin/tar'
   if (process.platform === 'win32') return join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
@@ -222,10 +222,10 @@ async function extract(file: string, into: string): Promise<void> {
   mkdirSync(into, { recursive: true })
   const head = readFileSync(file).subarray(0, 2)
   if (head[0] === 0x1f && head[1] === 0x8b) {
-    // tar.gz: der ausgepackte Tar-Strom ist eine obere Grenze für alles, was entsteht – zählen, ohne zu schreiben
+    // tar.gz: the extracted tar stream is an upper bound for everything that gets created – count it without writing
     await gunzipWithin(file, MAX_PLUGIN_BYTES)
   } else {
-    // Zip: Größen aus dem zentralen Verzeichnis; jede Zeile muss streng passen, sonst wird nicht entpackt
+    // Zip: sizes from the central directory; every line must match strictly, otherwise nothing is extracted
     const listing = await run(tarBinary(), ['-tvf', file], into, 120_000)
     let total = 0
     for (const line of listing.split('\n').filter((l) => l.trim())) {
@@ -240,7 +240,7 @@ async function extract(file: string, into: string): Promise<void> {
 
 const LISTING_RE = /^[-dlhbcps][rwxsStT-]{9}[@+]?\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{1,2}:\d{2}|\d{4})\s/
 
-/** Zählt die ausgepackten Bytes eines gzip-Stroms und bricht über der Grenze ab. */
+/** Counts the extracted bytes of a gzip stream and aborts above the limit. */
 function gunzipWithin(file: string, limit: number): Promise<void> {
   return new Promise((ok, fail) => {
     let n = 0
@@ -262,7 +262,7 @@ function gunzipWithin(file: string, limit: number): Promise<void> {
   })
 }
 
-/** https-Abruf, bei dem jede Weiterleitung https bleiben muss (höchstens 5). */
+/** https fetch where every redirect must stay https (at most 5). */
 async function fetchHttps(url: string): Promise<Response> {
   let next = url
   for (let hop = 0; hop < 6; hop++) {
@@ -276,10 +276,10 @@ async function fetchHttps(url: string): Promise<Response> {
   throw new Error(t('Too many redirects'))
 }
 
-/** Befehl in eigener Prozessgruppe: beim Zeitlimit endet auch alles, was er gestartet hat. */
+/** Command in its own process group: on timeout everything it started ends too. */
 function runGroup(command: string, cwd: string, timeout: number): Promise<void> {
   return new Promise((ok, fail) => {
-    // Windows: über cmd.exe (shell: true) und ohne eigene Prozessgruppe; das Zeitlimit beendet dort den Baum per taskkill
+    // Windows: via cmd.exe (shell: true) and without its own process group; there the timeout ends the tree via taskkill
     const win = process.platform === 'win32'
     const child = win
       ? spawn(command, { cwd, shell: true, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PATH: childPathEnv() } })
@@ -293,7 +293,7 @@ function runGroup(command: string, cwd: string, timeout: number): Promise<void> 
         if (child.pid && win) execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], () => undefined)
         else if (child.pid) process.kill(-child.pid, 'SIGKILL')
       } catch {
-        /* schon beendet */
+        /* already ended */
       }
       fail(new Error(t('The command took longer than 5 minutes and was stopped')))
     }, timeout)
@@ -309,14 +309,14 @@ function runGroup(command: string, cwd: string, timeout: number): Promise<void> 
   })
 }
 
-/** Ein einzelner Ordner ohne eigenes Manifest daneben: der ist das Plugin (übliche Archiv-Form). */
+/** A single folder without its own manifest next to it: that is the plugin (common archive form). */
 function unwrapSingle(dir: string): string {
   const entries = readdirSync(dir).filter((n) => n !== '__MACOSX' && n !== '.DS_Store')
   if (entries.length === 1 && statSync(join(dir, entries[0])).isDirectory()) return join(dir, entries[0])
   return dir
 }
 
-/** Holt eine Nicht-Git-Quelle in einen frischen temporären Ordner. Gibt Wurzel und den aufzuräumenden Ordner zurück. */
+/** Fetches a non-Git source into a fresh temporary folder. Returns the root and the folder to clean up. */
 async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<{ root: string; tmp: string }> {
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-quelle-'))
   try {
@@ -326,7 +326,7 @@ async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<
       if (src.registry && !/^https:\/\/[^\s@]+$/.test(src.registry)) throw new Error(t('The npm registry must be an https address without credentials'))
       const npm = findBinary('npm')
       if (!npm) throw new Error(t('npm is not installed on this computer'))
-      // nur das Paket-Archiv holen, keine Skripte ausführen, keine Abhängigkeiten installieren
+      // only fetch the package archive, run no scripts, install no dependencies
       const out = await run(
         npm,
         ['pack', src.version ? `${src.package}@${src.version}` : src.package, '--ignore-scripts', '--silent', '--pack-destination', tmp, ...(src.registry ? ['--registry', src.registry] : [])],
@@ -358,7 +358,7 @@ async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<
       await extract(file, join(tmp, 'x'))
       return { root: unwrapSingle(join(tmp, 'x')), tmp }
     }
-    // Befehl aus dem Katalog: nur, wenn du genau diesen Befehl vorher bestätigt hast
+    // Command from the catalog: only if you confirmed exactly this command beforehand
     if (confirmedCommand !== src.command) throw new Error(t('This entry runs a command. Please confirm first'))
     const work = join(tmp, 'x')
     mkdirSync(work)
@@ -372,7 +372,7 @@ async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<
   }
 }
 
-/** Kopiert ohne .git und ohne Verknüpfungen: fremde Repos dürfen nicht über Links auf andere Ordner zeigen. */
+/** Copies without .git and without links: third-party repos must not point to other folders via links. */
 export function copyTree(from: string, to: string): void {
   mkdirSync(dirname(to), { recursive: true })
   cpSync(from, to, {
@@ -411,9 +411,9 @@ function treeSize(dir: string, depth = 0): number {
   return n
 }
 
-// ---------- Marktplätze ----------
+// ---------- Marketplaces ----------
 
-// Namen, die Claude Code für offizielle Marktplätze reserviert – nur aus dem Repo-Besitzer „anthropics“ zulässig.
+// Names Claude Code reserves for official marketplaces – only allowed from the repo owner "anthropics".
 const RESERVED_MARKET_NAMES = new Set([
   'claude-code-marketplace',
   'claude-code-plugins',
@@ -426,7 +426,7 @@ const RESERVED_MARKET_NAMES = new Set([
 ])
 const OFFICIAL_OWNER = 'anthropics'
 
-/** Ein Name, der offiziell aussieht: reserviert, enthält „anthropic“ oder „claude“ zusammen mit „official“. */
+/** A name that looks official: reserved, contains "anthropic" or "claude" together with "official". */
 export function looksOfficial(name: string): boolean {
   const n = name.toLowerCase()
   return RESERVED_MARKET_NAMES.has(n) || /anthropic/.test(n) || (/claude/.test(n) && /official/.test(n))
@@ -436,7 +436,7 @@ const fromOfficialOwner = (src: Source) =>
     ? src.repo.split('/')[0].toLowerCase() === OFFICIAL_OWNER
     : src.source === 'url' && /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)anthropics\//i.test(src.url)
 
-/** Prüft den Namen eines neuen Marktplatzes: gültig, nicht vorgetäuscht offiziell, nicht doppelt (auch nicht in anderer Schreibung). */
+/** Checks the name of a new marketplace: valid, not faking being official, not a duplicate (not even in different casing). */
 export function checkMarketName(name: string, src: Source, replacing: string | null = null): void {
   checkName(name, 'marketplace')
   if (looksOfficial(name) && !fromOfficialOwner(src)) throw new Error(t('“{name}” is reserved for official marketplaces. This repo may not use the name', { name }))
@@ -460,7 +460,7 @@ const sourceText = (src: Source) => (src.source === 'github' ? src.repo : src.so
 const ORIGIN_LABELS: Record<string, string> = { 'aus Claude Code': 'from Claude Code', hinzugefügt: 'added', Marktplatz: 'Marketplace' }
 const originLabel = (origin: string): string => (ORIGIN_LABELS[origin] ? t(ORIGIN_LABELS[origin]) : origin)
 
-/** Alles, was eine Quelle anbietet, als vergleichbare Liste (für „Prüfen“): Plugins, Skills, Connectors. */
+/** Everything a source offers, as a comparable list (for "Check"): plugins, skills, connectors. */
 function sourceItems(dir: string, m = readMarketplace(dir)): Record<string, unknown>[] {
   return [
     ...(m?.plugins ?? []),
@@ -469,7 +469,7 @@ function sourceItems(dir: string, m = readMarketplace(dir)): Record<string, unkn
   ]
 }
 
-/** Name einer Quelle ohne marketplace.json: Repo-Name aus der Adresse. */
+/** Name of a source without marketplace.json: repo name from the address. */
 function sourceNameOf(src: Source): string | null {
   const base = (src.source === 'github' ? src.repo : src.source === 'url' ? src.url : '').replace(/\.git$/, '').split(/[/:]/).pop() ?? ''
   return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(base) ? base : null
@@ -498,7 +498,7 @@ export function listMarketplaces(): MarketplaceView[] {
   return (db().prepare('SELECT * FROM hub_marketplaces ORDER BY name').all() as MarketRow[]).map(marketView)
 }
 
-/** „besitzer/repo“, https-Adresse oder SSH-Adresse (git@host:pfad) eines Git-Repos, öffentlich oder privat. */
+/** "owner/repo", https address or SSH address (git@host:path) of a Git repo, public or private. */
 export function parseMarketplaceInput(input: string): Source {
   const s = input.trim().replace(/\/+$/, '')
   if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s)) return { source: 'github', repo: s.replace(/\.git$/, '') }
@@ -509,7 +509,7 @@ export function parseMarketplaceInput(input: string): Source {
   throw new Error(t('Please enter “owner/repo” (GitHub), an https address or an SSH address (git@…) of a Git repo'))
 }
 
-/** Name der Quelle im Verzeichnis: aus marketplace.json, sonst aus der Adresse – wenn sie überhaupt etwas anbietet. */
+/** Name of the source in the directory: from marketplace.json, otherwise from the address – if it offers anything at all. */
 function nameIn(dir: string, src: Source): string {
   const m = readMarketplace(dir)
   if (m) return m.name
@@ -551,7 +551,7 @@ export async function addMarketplace(input: string): Promise<MarketplaceView> {
   }
 }
 
-// ---------- Quellen: erst Vorschau, dann Hinzufügen ----------
+// ---------- Sources: preview first, then add ----------
 
 const previews = new Map<string, { dir: string; src: Source; at: number }>()
 
@@ -564,7 +564,7 @@ process.on('exit', () => {
   for (const t of [...previews.keys()]) dropPreview(t)
 })
 
-/** Holt die Quelle in einen Temp-Ordner und zeigt, was drin ist. Hinzugefügt wird erst mit addPreviewedSource. */
+/** Fetches the source into a temp folder and shows what is in it. It is only added with addPreviewedSource. */
 export async function previewSource(input: string): Promise<SourcePreview> {
   const src = parseMarketplaceInput(input)
   const repo = await fetchSource(src, true)
@@ -590,12 +590,12 @@ export async function previewSource(input: string): Promise<SourcePreview> {
   }
 }
 
-/** Vorschau verwerfen (Dialog geschlossen oder Adresse geändert). */
+/** Discard the preview (dialog closed or address changed). */
 export function discardPreview(token: string): void {
   dropPreview(token)
 }
 
-/** Fügt genau den Stand hinzu, der in der Vorschau gezeigt wurde. */
+/** Adds exactly the state that was shown in the preview. */
 export function addPreviewedSource(token: string): MarketplaceView {
   const p = previews.get(token)
   if (!p || Date.now() - p.at > FETCHED_TTL_MS) {
@@ -612,9 +612,9 @@ export function addPreviewedSource(token: string): MarketplaceView {
   }
 }
 
-// ---------- Aktualisieren ----------
-// Erst prüfen (Quelle holen, Unterschied zeigen), dann auf Klick übernehmen. Der geholte Stand wird kurz aufbewahrt,
-// damit „Übernehmen“ genau das übernimmt, was angezeigt wurde. Installierte Plugins ändern sich dabei nie von selbst.
+// ---------- Updating ----------
+// Check first (fetch the source, show the difference), then apply on click. The fetched state is kept briefly
+// so that "Apply" applies exactly what was shown. Installed plugins never change on their own in the process.
 
 const checks = new Map<string, MarketplaceCheck>()
 const fetched = new Map<string, { dir: string; at: number; source: string }>()
@@ -627,7 +627,7 @@ function dropFetched(name: string): void {
   if (f) rmSync(dirname(f.dir), { recursive: true, force: true })
   fetched.delete(name)
 }
-/** Geholten Stand merken; nach 15 min räumt ein Zeitgeber ihn weg (und beim Beenden der App alle). */
+/** Remember the fetched state; after 15 min a timer clears it away (and all of them when the app quits). */
 function keepFetched(name: string, dir: string, source: string): void {
   dropFetched(name)
   const entry = { dir, at: Date.now(), source }
@@ -640,7 +640,7 @@ process.on('exit', () => {
   for (const n of [...fetched.keys()]) dropFetched(n)
 })
 
-/** Unterschied zweier Kataloge nach Eintragsnamen; „geändert“ heißt andere Version, Quelle oder Beschreibung. */
+/** Difference between two catalogs by entry name; "changed" means a different version, source or description. */
 export function diffCatalog(before: Record<string, unknown>[], after: Record<string, unknown>[]): MarketplaceChanges {
   const byName = (l: Record<string, unknown>[]) => new Map(l.flatMap((e) => (str(e.name) ? [[str(e.name)!, e] as const] : [])))
   const a = byName(before)
@@ -653,22 +653,22 @@ export function diffCatalog(before: Record<string, unknown>[], after: Record<str
   }
 }
 
-/** Git-Quelle eines Marktplatzes laut Claude Codes Liste (nur lesend). */
+/** Git source of a marketplace according to Claude Code's list (read only). */
 function claudeGitSourceFor(name: string, home = homedir()): Source | null {
   const e = (readJson(join(claudePluginsDir(home), 'known_marketplaces.json')) ?? {})[name]
   return e && typeof e === 'object' ? claudeGitSource((e as Record<string, unknown>).source) : null
 }
 
 /**
- * Quelle zum Aktualisieren. Früher lokal übernommene Marktplätze aus Claude Code (z. B. mit SSH-Adresse) bekommen
- * ihre Git-Quelle aus Claude Codes Liste nachgetragen, sofern sie dort eine hat.
+ * Source for updating. Marketplaces previously taken over locally from Claude Code (e.g. with an SSH address) get
+ * their Git source filled in from Claude Code's list, provided they have one there.
  */
 function updateSource(r: MarketRow, home = homedir()): Source {
   const src = JSON.parse(r.source) as Source
   if (src.source !== 'local') return src
   if (r.origin === 'aus Claude Code') {
     const git = claudeGitSourceFor(r.name, home)
-    // gespeichert wird die Quelle erst, wenn die Übernahme klappt (storeMarketplace)
+    // the source is only stored once the update succeeds (storeMarketplace)
     if (git) return git
   }
   throw new Error(t('This marketplace was imported locally. Import it again to update'))
@@ -680,7 +680,7 @@ const rowOf = (name: string) => {
   return r
 }
 
-/** Quelle holen und den Unterschied zum eingetragenen Katalog merken (selbst eingetragen bzw. übernommen: mit deiner Git-Anmeldung). */
+/** Fetch the source and remember the difference to the registered catalog (added by yourself or taken over: with your Git sign-in). */
 export async function checkMarketplace(name: string, home = homedir()): Promise<MarketplaceCheck> {
   const r = rowOf(name)
   let result: MarketplaceCheck
@@ -698,7 +698,7 @@ export async function checkMarketplace(name: string, home = homedir()): Promise<
       rmSync(dirname(repo), { recursive: true, force: true })
       throw new Error(t('The repo is now called “{name}”. Please add it again', { name: nextName }))
     }
-    // während des Holens entfernt? Dann nichts merken
+    // removed while fetching? Then remember nothing
     if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) {
       rmSync(dirname(repo), { recursive: true, force: true })
       throw new Error(t('Marketplace not found'))
@@ -706,7 +706,7 @@ export async function checkMarketplace(name: string, home = homedir()): Promise<
     keepFetched(name, repo, JSON.stringify(src))
     result = { at: nowIso(), changes: diffCatalog(sourceItems(marketDir(name)), sourceItems(repo)), error: null }
   } catch (e) {
-    // ein älterer geholter Stand darf nach einer gescheiterten Prüfung nicht mehr übernommen werden
+    // an older fetched state must no longer be applied after a failed check
     dropFetched(name)
     if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) throw e
     result = { at: nowIso(), changes: null, error: e instanceof Error ? e.message : String(e) }
@@ -716,11 +716,11 @@ export async function checkMarketplace(name: string, home = homedir()): Promise<
   return result
 }
 
-/** Übernimmt den zuletzt geprüften Stand (oder holt neu, wenn keiner da oder älter als 15 min ist). */
+/** Applies the most recently checked state (or fetches anew if there is none or it is older than 15 min). */
 export async function updateMarketplace(name: string, home = homedir()): Promise<MarketplaceView> {
   const r = rowOf(name)
   const src = updateSource(r, home)
-  // geholten Stand sofort aus der Merkliste nehmen (eine gleichzeitige Prüfung legt dann einen eigenen an)
+  // take the fetched state out of the list immediately (a concurrent check then creates its own)
   const f = fetched.get(name)
   fetched.delete(name)
   const fresh = f && Date.now() - f.at < FETCHED_TTL_MS && f.source === JSON.stringify(src)
@@ -738,7 +738,7 @@ export async function updateMarketplace(name: string, home = homedir()): Promise
   }
 }
 
-/** Hintergrund-Prüfung aller https-Marktplätze (SSH nur auf Klick). Ändert nichts, merkt sich nur den Unterschied. */
+/** Background check of all https marketplaces (SSH only on click). Changes nothing, only remembers the difference. */
 export async function checkMarketplacesInBackground(): Promise<void> {
   const rows = db().prepare('SELECT * FROM hub_marketplaces ORDER BY name').all() as MarketRow[]
   for (const r of rows) {
@@ -747,7 +747,7 @@ export async function checkMarketplacesInBackground(): Promise<void> {
   }
 }
 
-/** Was beim Entfernen eines Marktplatzes verschwindet. */
+/** What disappears when a marketplace is removed. */
 export function marketplaceRemovalInfo(name: string): { entries: number; installed: string[] } {
   rowOf(name)
   checkName(name, 'marketplace')
@@ -755,7 +755,7 @@ export function marketplaceRemovalInfo(name: string): { entries: number; install
   return { entries: readMarketplace(marketDir(name))?.plugins.length ?? 0, installed }
 }
 
-/** Entfernt nur den Marktplatz; installierte Plugins daraus bleiben. */
+/** Removes only the marketplace; plugins installed from it stay. */
 export function removeMarketplace(name: string): void {
   if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) throw new Error(t('Marketplace not found'))
   checkName(name, 'marketplace')
@@ -770,7 +770,7 @@ export function removeMarketplace(name: string): void {
 
 const claudePluginsDir = (home: string) => join(home, '.claude', 'plugins')
 
-/** Git-Quelle aus Claude Codes Eintrag: github, oder git/url mit https- bzw. SSH-Adresse (nicht eine einzelne marketplace.json). */
+/** Git source from Claude Code's entry: github, or git/url with an https or SSH address (not a single marketplace.json). */
 function claudeGitSource(v: unknown): Source | null {
   const s = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   if (s.source === 'github' && str(s.repo)) return { source: 'github', repo: str(s.repo)!, ref: str(s.ref) }
@@ -779,7 +779,7 @@ function claudeGitSource(v: unknown): Source | null {
   return null
 }
 
-/** Marktplätze, die Claude Code kennt (nur lesend). */
+/** Marketplaces Claude Code knows (read only). */
 export function scanClaudeMarketplaces(home = homedir()): MarketplaceCandidate[] {
   const known = readJson(join(claudePluginsDir(home), 'known_marketplaces.json')) ?? {}
   const have = new Set((db().prepare('SELECT name FROM hub_marketplaces').all() as { name: string }[]).map((r) => r.name))
@@ -801,7 +801,7 @@ export function scanClaudeMarketplaces(home = homedir()): MarketplaceCandidate[]
   })
 }
 
-/** Übernimmt Marktplätze aus der lokalen Kopie von Claude Code (kein Netz). Die Quelle bleibt für „Aktualisieren“. */
+/** Takes over marketplaces from Claude Code's local copy (no network). The source stays for "Update". */
 export function importClaudeMarketplaces(names: string[], home = homedir()): { imported: MarketplaceView[]; failed: { name: string; reason: string }[] } {
   const known = readJson(join(claudePluginsDir(home), 'known_marketplaces.json')) ?? {}
   const ok = new Set(scanClaudeMarketplaces(home).filter((c) => !c.problem && !c.exists).map((c) => c.name))
@@ -821,9 +821,9 @@ export function importClaudeMarketplaces(names: string[], home = homedir()): { i
   return { imported: out, failed }
 }
 
-// ---------- Katalog und Installation ----------
+// ---------- Catalog and installation ----------
 
-/** git-subdir: „besitzer/repo“ als Kurzform wie bei Claude Code wird zur GitHub-Adresse. */
+/** git-subdir: "owner/repo" as shorthand as in Claude Code becomes the GitHub address. */
 export const gitSubdirUrl = (u: string) => (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(u) ? `https://github.com/${u}.git` : u)
 
 function entrySource(e: Record<string, unknown>): { kind: string; src: PluginSource | null; rel: string | null } {
@@ -848,7 +848,7 @@ function entrySource(e: Record<string, unknown>): { kind: string; src: PluginSou
   return { kind: 'unknown', src: null, rel: null }
 }
 
-/** Festgelegter Stand einer Quelle zur Anzeige (Tag/Zweig, Commit, npm-Version, Prüfsumme). */
+/** Pinned state of a source for display (tag/branch, commit, npm version, checksum). */
 function pinOf(src: PluginSource | null): string | null {
   if (!src) return null
   if (src.source === 'npm') return src.version ? `Version ${src.version}` : null
@@ -862,7 +862,7 @@ export function marketplaceCatalog(name: string): MarketplaceEntry[] {
   checkName(name, 'marketplace')
   const m = readMarketplace(marketDir(name))
   if (!m) {
-    // Quelle nur mit Skills/Connectors: keine Plugins
+    // Source with only skills/connectors: no plugins
     if (db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) return []
     throw new Error(t('Marketplace not found'))
   }
@@ -878,7 +878,7 @@ export function marketplaceCatalog(name: string): MarketplaceEntry[] {
       }
     })
   )
-  // neue Fassung: Eintrag hat sich seit der Installation geändert; ältere Installationen ohne Fingerabdruck nur nach Version
+  // new version: the entry has changed since installation; older installations without a fingerprint only by version
   const newer = (pn: string, e: Record<string, unknown>) => {
     const sig = installedSig.get(pn)
     if (sig) return sig !== entrySig(e)
@@ -913,7 +913,7 @@ export function marketplaceCatalog(name: string): MarketplaceEntry[] {
   })
 }
 
-/** Warnung, wenn das Manifest des Plugins einen anderen Namen trägt als sein Eintrag im Marktplatz. */
+/** Warning if the plugin's manifest carries a different name than its entry in the marketplace. */
 function manifestNameWarning(entryName: string, root: string): string | null {
   const mn = str(readJson(join(root, '.claude-plugin', 'plugin.json'))?.name)
   return mn && mn !== entryName ? t('The plugin calls itself “{manifest}” in its own manifest and “{entry}” in the marketplace. It runs as “{entry}”', { manifest: mn, entry: entryName }) : null
@@ -921,12 +921,12 @@ function manifestNameWarning(entryName: string, root: string): string | null {
 
 const COMPONENT_KEYS = ['skills', 'commands', 'agents', 'hooks', 'mcpServers', 'outputStyles', 'lspServers'] as const
 
-/** Plugin-Ordner aus einem Marktplatz-Eintrag bauen. strict:false-Einträge bringen ihr Manifest im Eintrag mit. */
+/** Build the plugin folder from a marketplace entry. strict:false entries bring their manifest in the entry. */
 function stagePlugin(entry: Record<string, unknown>, root: string, target: string): void {
   const manifest = readJson(join(root, '.claude-plugin', 'plugin.json'))
   const declared = COMPONENT_KEYS.filter((k) => entry[k] !== undefined)
   if (entry.strict === false && declared.length) {
-    // nur die angegebenen Teile kopieren (Quelle ist oft das ganze Marktplatz-Repo)
+    // only copy the specified parts (the source is often the whole marketplace repo)
     mkdirSync(target, { recursive: true })
     for (const k of declared) {
       const v = entry[k]
@@ -947,7 +947,7 @@ function stagePlugin(entry: Record<string, unknown>, root: string, target: strin
   }
 }
 
-/** Fingerabdruck eines Katalog-Eintrags: ändert er sich, gibt es eine neue Fassung (auch ohne Versionsnummer). */
+/** Fingerprint of a catalog entry: if it changes, there is a new version (even without a version number). */
 const entrySig = (e: Record<string, unknown>) => JSON.stringify([e.version ?? null, e.source ?? null, e.strict ?? null, ...COMPONENT_KEYS.map((k) => e[k] ?? null)])
 
 function insertPlugin(name: string, marketplace: string, dir: string, source: unknown, origin: string, entry?: Record<string, unknown>): PluginView {
@@ -956,7 +956,7 @@ function insertPlugin(name: string, marketplace: string, dir: string, source: un
   const now = nowIso()
   db()
     .prepare('INSERT INTO hub_plugins (id, name, marketplace, version, description, source, enabled, off_harnesses, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    // Hooks, MCP- und LSP-Server starten Befehle ohne Rückfrage: erst nach ausdrücklichem Einschalten aktiv
+    // Hooks, MCP and LSP servers start commands without asking: only active after being explicitly switched on
     .run(
       `${name}@${marketplace}`,
       name,
@@ -981,7 +981,7 @@ function moveIn(staged: string, marketplace: string, name: string): string {
   return target
 }
 
-/** Holt ein Plugin laut Katalog in einen Ordner neben dem Ziel; der Aufrufer verschiebt ihn hinein. */
+/** Fetches a plugin per the catalog into a folder next to the target; the caller moves it in. */
 async function buildPlugin(
   marketplace: string,
   name: string,
@@ -1041,8 +1041,8 @@ export async function installPlugin(marketplace: string, name: string, confirmed
 }
 
 /**
- * Bringt ein installiertes Plugin auf den Stand des Katalogs (nur auf Klick). Der alte Stand wandert in den Papierkorb.
- * Startet die neue Fassung Befehle, die die alte nicht startete, wird es ausgeschaltet – Einschalten bestätigst du neu.
+ * Brings an installed plugin up to the catalog's state (only on click). The old state goes to the trash.
+ * If the new version starts commands the old one did not start, it is switched off – you confirm switching it on anew.
  */
 export async function updatePlugin(id: string, confirmedCommand?: string): Promise<PluginView> {
   const r = row(id)
@@ -1055,7 +1055,7 @@ export async function updatePlugin(id: string, confirmedCommand?: string): Promi
     const b = await buildPlugin(r.marketplace, r.name, stage, confirmedCommand)
     try {
       if (treeSize(b.staged) > MAX_PLUGIN_BYTES) throw new Error(t('“{name}” is larger than 200 MB', { name: r.name }))
-      // alten Stand erst beiseitelegen, wenn der neue bereitliegt; scheitert das Einsetzen, kommt der alte zurück
+      // only set the old state aside once the new one is ready; if inserting fails, the old one comes back
       const old = join(trashDir(), `${r.name}@${r.marketplace}-${Date.now()}`)
       if (existsSync(dir)) {
         mkdirSync(trashDir(), { recursive: true })
@@ -1099,7 +1099,7 @@ export async function updatePlugin(id: string, confirmedCommand?: string): Promi
   }
 }
 
-/** In Claude Code installierte Plugins (nur lesend). */
+/** Plugins installed in Claude Code (read only). */
 export function scanClaudePlugins(home = homedir()): PluginCandidate[] {
   const inst = readJson(join(claudePluginsDir(home), 'installed_plugins.json'))
   const plugins = (inst?.plugins && typeof inst.plugins === 'object' ? inst.plugins : {}) as Record<string, unknown>
@@ -1138,10 +1138,10 @@ export function importClaudePlugins(ids: string[], home = homedir()): { imported
     const from = str(e.installPath)!
     const stage = mkdtempSync(join(tmpdir(), 'leitstand-plugin-'))
     try {
-      // Einträge ohne eigenes Manifest (strict:false) bringen ihre Angaben in entryDeclarations mit
+      // Entries without their own manifest (strict:false) bring their details in entryDeclarations
       const decl = (e.entryDeclarations && typeof e.entryDeclarations === 'object' ? e.entryDeclarations : null) as Record<string, unknown> | null
       stagePlugin(decl ? { ...decl, name: c.name, version: c.version ?? undefined } : { name: c.name }, from, join(stage, 'p'))
-      // Marker von Claude Code nicht mitnehmen
+      // Do not take Claude Code's markers along
       rmSync(join(stage, 'p', '.in_use'), { force: true, recursive: true })
       const dir = moveIn(join(stage, 'p'), c.marketplace, c.name)
       imported.push(insertPlugin(c.name, c.marketplace, dir, { source: 'claude-code', id }, 'aus Claude Code'))
@@ -1154,7 +1154,7 @@ export function importClaudePlugins(ids: string[], home = homedir()): { imported
   return { imported, failed }
 }
 
-// ---------- Bestand ----------
+// ---------- Inventory ----------
 
 function row(id: string): PluginRow {
   const r = db().prepare('SELECT * FROM hub_plugins WHERE id = ?').get(id) as PluginRow | undefined
@@ -1170,7 +1170,7 @@ const mdFiles = (dir: string): number => {
   }
 }
 
-/** Skill-Ordner eines Plugins: skills/<name>/SKILL.md plus im Manifest angegebene Pfade. */
+/** Skill folders of a plugin: skills/<name>/SKILL.md plus paths given in the manifest. */
 function pluginSkillDirs(dir: string): string[] {
   const pj = readJson(join(dir, '.claude-plugin', 'plugin.json')) ?? {}
   const roots = new Set<string>([join(dir, 'skills')])
@@ -1185,7 +1185,7 @@ function pluginSkillDirs(dir: string): string[] {
     try {
       for (const e of readdirSync(r)) if (existsSync(join(r, e, 'SKILL.md'))) out.add(join(r, e))
     } catch {
-      /* fehlt */
+      /* missing */
     }
   }
   return [...out].sort()
@@ -1210,7 +1210,7 @@ function pluginView(r: PluginRow): PluginView {
   try {
     origin = String((JSON.parse(r.source) as { origin?: string }).origin ?? '')
   } catch {
-    /* alt */
+    /* old */
   }
   return {
     id: r.id,
@@ -1244,7 +1244,7 @@ export function setPluginOffHarnesses(id: string, harnesses: string[]): PluginVi
   return pluginView(row(id))
 }
 
-/** Entfernen: Ordner nach <dataDir>/plugins-entfernt (wiederherstellbar), Abwahl-Listen aufräumen. */
+/** Remove: folder to <dataDir>/plugins-entfernt (restorable), clean up deselection lists. */
 export function uninstallPlugin(id: string): void {
   const r = row(id)
   const dir = pluginDir(r.marketplace, r.name)
@@ -1260,7 +1260,7 @@ export function uninstallPlugin(id: string): void {
   }
 }
 
-// ---------- Auswahl im Plus-Menü (nur Threads und neuer Chat) ----------
+// ---------- Selection in the plus menu (threads and new chat only) ----------
 
 const offKey = (pick: ConnectorPick): string | null =>
   pick.kind === 'thread' ? `threads.pluginsOff.${pick.threadId}` : pick.kind === 'draft' ? `drafts.pluginsOff.${pick.projectId}` : null
@@ -1271,7 +1271,7 @@ const offList = (pick: ConnectorPick): string[] => {
 }
 
 export function pluginsForPick(pick: ConnectorPick): PluginPickItem[] {
-  // Der Koordinator bekommt keine Plugins (Hooks und Befehle passen nicht zu seinen eingeschränkten Rechten)
+  // The coordinator gets no plugins (hooks and commands do not fit its restricted permissions)
   if (pick.kind === 'coordinator') return []
   if (pick.kind === 'thread' && !getRepo().getThread(pick.threadId)) throw new Error(t('Thread not found'))
   const off = offList(pick)
@@ -1315,7 +1315,7 @@ export function adoptDraftPlugins(projectId: string, threadId: string): void {
   getRepo().setSetting(`drafts.pluginsOff.${projectId}`, [])
 }
 
-/** Alle Plugins, die Leitstand verwaltet: in Claude-Läufen wird ihre Fassung aus der Claude-Konfiguration abgeschaltet. */
+/** All plugins Leitstand manages: in Claude runs their version from the Claude configuration is switched off. */
 export function managedPluginIds(): string[] {
   return (db().prepare('SELECT id FROM hub_plugins ORDER BY id').all() as { id: string }[]).map((r) => r.id)
 }
@@ -1326,7 +1326,7 @@ export interface ActivePlugin {
   skills: SkillRef[]
 }
 
-/** Plugins für einen Thread-Lauf: Claude Code lädt die Ordner, die übrigen Harnesses bekommen deren Skills. */
+/** Plugins for a thread run: Claude Code loads the folders, the other harnesses get their skills. */
 export function activePlugins(pick: ConnectorPick, harness: string): ActivePlugin[] {
   if (pick.kind === 'coordinator') return []
   const off = offList(pick)

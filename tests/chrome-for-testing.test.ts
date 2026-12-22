@@ -1,6 +1,6 @@
-// Eigenes Test-Chrome (Chrome for Testing): Plattform, Index-Datei, Prüfsumme und der Installer als Integrationstest
-// gegen einen lokalen Server mit einem kleinen Ersatz-Archiv in einem temporären Ordner. Lädt nichts aus dem Netz,
-// startet kein Chrome und fasst weder Google Chrome noch dessen Profile an.
+// Own test Chrome (Chrome for Testing): platform, index file, checksum and the installer as an integration test
+// against a local server with a small stub archive in a temporary folder. Downloads nothing from the network,
+// starts no Chrome and touches neither Google Chrome nor its profiles.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,21 +18,21 @@ const index = (url: string, version = '159.0.8154.112') => ({
   channels: { Stable: { version, downloads: { chrome: [{ platform: 'mac-arm64', url }, { platform: 'linux64', url: url + '?l' }] } } }
 })
 
-describe('Chrome for Testing: Grundlagen', () => {
-  it('kennt die Plattformen', () => {
+describe('Chrome for Testing: basics', () => {
+  it('knows the platforms', () => {
     expect(cftPlatform('darwin', 'arm64')).toBe('mac-arm64')
     expect(cftPlatform('darwin', 'x64')).toBe('mac-x64')
     expect(cftPlatform('win32', 'x64')).toBe('win64')
     expect(cftPlatform('linux', 'x64')).toBe('linux64')
     expect(cftPlatform('linux', 'arm64')).toBeNull()
   })
-  it('Programm ist ein eigenes Paket, nie Google Chrome.app', () => {
+  it('program is its own package, never Google Chrome.app', () => {
     const mac = cftExecutableRelPath('mac-arm64')
     expect(mac).toContain('Google Chrome for Testing.app')
     expect(mac).not.toMatch(/Google Chrome\.app/)
     expect(cftExecutableRelPath('win64')).toMatch(/chrome-win64[\\/]chrome\.exe$/)
   })
-  it('liest die stabile Version und lehnt fremde Adressen ab', () => {
+  it('reads the stable version and rejects foreign addresses', () => {
     const ok = 'https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-arm64/chrome-mac-arm64.zip'
     expect(pickCftDownload(index(ok), 'mac-arm64')).toEqual({ version: '159.0.8154.112', url: ok })
     expect(() => pickCftDownload(index('https://evil.example/chrome.zip'), 'mac-arm64')).toThrow(/offiziellen Speicher/)
@@ -40,25 +40,25 @@ describe('Chrome for Testing: Grundlagen', () => {
     expect(() => pickCftDownload({ channels: {} }, 'mac-arm64')).toThrow(/Format/)
     expect(() => pickCftDownload(index(ok, '1.2; rm -rf'), 'mac-arm64')).toThrow(/Format/)
   })
-  it('liest MD5 aus x-goog-hash', () => {
+  it('reads MD5 from x-goog-hash', () => {
     expect(md5FromGoogHash('crc32c=7UfpzQ==, md5=Y9VfEc3ruqUGjXdEEQlbsw==')).toBe('Y9VfEc3ruqUGjXdEEQlbsw==')
     expect(md5FromGoogHash('crc32c=7UfpzQ==')).toBeNull()
     expect(md5FromGoogHash(null)).toBeNull()
   })
-  it('Leerlauf-Minuten: Standard 10, begrenzt', () => {
+  it('idle minutes: default 10, limited', () => {
     expect(normalizeTestChromeIdleMinutes(undefined)).toBe(10)
     expect(normalizeTestChromeIdleMinutes(0)).toBe(1)
     expect(normalizeTestChromeIdleMinutes('30')).toBe(30)
     expect(normalizeTestChromeIdleMinutes(9999)).toBe(240)
   })
-  it('Regel für eigene Browser-Tests nennt Google Chrome als verboten und verlangt das Beenden', () => {
+  it('rule for own browser tests names Google Chrome as forbidden and requires quitting', () => {
     expect(OWN_BROWSER_TEST_RULE).toContain('/Applications/Google Chrome.app')
     expect(OWN_BROWSER_TEST_RULE).toMatch(/Chrome for Testing/)
     expect(OWN_BROWSER_TEST_RULE).toMatch(/quit the browser/)
     expect(OWN_BROWSER_TEST_RULE).toContain('browser_open')
     expect(OWN_BROWSER_TEST_RULE).toMatch(/Claude in Chrome.*not an option/s)
   })
-  it('Claude Code startet in Threads und beim Koordinator ohne „Claude in Chrome“', () => {
+  it('Claude Code starts in threads and for the coordinator without "Claude in Chrome"', () => {
     const base = { threadId: 't', projectId: 'p', location: { kind: 'local' as const, cwd: '/wt' }, prompt: 'x', systemContext: '', mcp: { url: '', token: '' } }
     expect(buildClaudeArgs(base)).toContain('--no-chrome')
     expect(buildClaudeArgs(base)).not.toContain('--chrome')
@@ -66,9 +66,9 @@ describe('Chrome for Testing: Grundlagen', () => {
   })
 })
 
-// Ersatz-Archiv im CfT-Aufbau: chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing
+// stub archive in CfT layout: chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing
 const P: CftPlatform = 'mac-arm64'
-describe.skipIf(process.platform !== 'darwin')('Chrome for Testing: Installer (lokaler Server, temporärer Ordner)', () => {
+describe.skipIf(process.platform !== 'darwin')('Chrome for Testing: installer (local server, temporary folder)', () => {
   let server: Server
   let base = ''
   let zip: Buffer
@@ -83,7 +83,7 @@ describe.skipIf(process.platform !== 'darwin')('Chrome for Testing: Installer (l
     writeFileSync(exe, '#!/bin/sh\necho ersatz\n')
     chmodSync(exe, 0o755)
     execFileSync('ditto', ['-c', '-k', join(src, 'chrome-mac-arm64'), join(work, 'a.zip'), '--keepParent'])
-    // ditto -c mit --keepParent nimmt den Ordner selbst mit
+    // ditto -c with --keepParent includes the folder itself
     zip = readFileSync(join(work, 'a.zip'))
     server = createServer((req, res) => {
       mode.requests++
@@ -112,7 +112,7 @@ describe.skipIf(process.platform !== 'darwin')('Chrome for Testing: Installer (l
   const make = (root: string, states: string[] = []) =>
     new TestChromeInstaller({ rootDir: root, platform: P, indexUrl: `${base}/index.json`, allowedPrefix: `${base}/dl/`, onChange: (s) => states.push(s.state) })
 
-  it('lädt, prüft, entpackt und merkt sich die Version; gleichzeitige Aufrufe teilen einen Download', async () => {
+  it('downloads, verifies, unpacks and remembers the version; concurrent calls share one download', async () => {
     mode.md5 = 'ok'
     const root = join(work, 'ok')
     const states: string[] = []
@@ -122,7 +122,7 @@ describe.skipIf(process.platform !== 'darwin')('Chrome for Testing: Installer (l
     const before = mode.requests
     const [a, b] = await Promise.all([inst.ensure(), inst.ensure()])
     expect(a).toBe(b)
-    expect(mode.requests - before).toBe(2) // Index + Archiv, nur einmal
+    expect(mode.requests - before).toBe(2) // index + archive, only once
     expect(a).toBe(join(root, '159.0.8154.112', cftExecutableRelPath(P)))
     expect(existsSync(a)).toBe(true)
     expect(inst.status()).toEqual({ state: 'ready', version: '159.0.8154.112' })
@@ -130,7 +130,7 @@ describe.skipIf(process.platform !== 'darwin')('Chrome for Testing: Installer (l
     expect(states.at(-1)).toBe('ready')
     expect(existsSync(join(root, '159.0.8154.112.zip.part'))).toBe(false)
     expect(existsSync(join(root, '159.0.8154.112.tmp'))).toBe(false)
-    // neuer Installer (App-Neustart): erkennt die Installation ohne Download
+    // new installer (app restart): recognizes the installation without download
     const again = make(root)
     expect(again.status().state).toBe('ready')
     const n = mode.requests
@@ -138,7 +138,7 @@ describe.skipIf(process.platform !== 'darwin')('Chrome for Testing: Installer (l
     expect(mode.requests).toBe(n)
   })
 
-  it('falsche Prüfsumme: nichts installiert, Fehler im Status', async () => {
+  it('wrong checksum: nothing installed, error in the status', async () => {
     mode.md5 = 'wrong'
     const root = join(work, 'wrong')
     const inst = make(root)
@@ -149,14 +149,14 @@ describe.skipIf(process.platform !== 'darwin')('Chrome for Testing: Installer (l
     expect(existsSync(join(root, 'installed.json'))).toBe(false)
   })
 
-  it('ohne Prüfsumme vom Server: nicht installiert', async () => {
+  it('without checksum from the server: not installed', async () => {
     mode.md5 = 'none'
     const inst = make(join(work, 'none'))
     await expect(inst.ensure()).rejects.toThrow(/keine Prüfsumme/)
     expect(inst.installedPath()).toBeNull()
   })
 
-  it('nicht unterstützte Plattform: klare Meldung, kein Download', async () => {
+  it('unsupported platform: clear message, no download', async () => {
     const inst = new TestChromeInstaller({ rootDir: join(work, 'none2'), platform: null })
     expect(inst.status().state).toBe('unsupported')
     await expect(inst.ensure()).rejects.toThrow(/Eingebaut/)

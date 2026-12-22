@@ -1,5 +1,5 @@
-// Einheitliche Bedienelemente statt nativer Browser-Elemente: Auswahlliste (mit Suche bei langen Listen),
-// Kontrollkästchen, Uhrzeit-Auswahl, Bestätigungsdialog und Tooltips. Optik wie Popover/Menüs (Menu.tsx).
+// Uniform controls instead of native browser elements: select list (with search for long lists),
+// checkbox, time picker, confirmation dialog and tooltips. Look like popovers/menus (Menu.tsx).
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { createPortal } from 'react-dom'
@@ -18,7 +18,7 @@ export interface SelectOption<T extends string = string> {
   disabled?: boolean | string
 }
 
-/** Ab so vielen Optionen gibt es ein Suchfeld. */
+/** From this many options on there is a search field. */
 const SEARCH_FROM = 10
 
 export function Select<T extends string = string>({
@@ -38,7 +38,7 @@ export function Select<T extends string = string>({
   value: T
   onChange: (v: T) => void
   options: SelectOption<T>[]
-  /** Name für Screenreader (sichtbares Feld-Label reicht nicht, weil der Auslöser ein Knopf ist). */
+  /** Name for screen readers (the visible field label isn't enough because the trigger is a button). */
   label: string
   placeholder?: string
   className?: string
@@ -46,9 +46,9 @@ export function Select<T extends string = string>({
   searchable?: boolean
   disabled?: boolean
   testId?: string
-  /** Mindestbreite der Liste; sonst so breit wie der Auslöser. */
+  /** Minimum width of the list; otherwise as wide as the trigger. */
   width?: number
-  /** field = wie ein Eingabefeld, ghost = nur Text mit Pfeil (z. B. Projektwahl unter dem Composer). */
+  /** field = like an input field, ghost = only text with an arrow (e.g. project picker below the composer). */
   variant?: 'field' | 'ghost'
 }) {
   const btn = useRef<HTMLButtonElement>(null)
@@ -56,7 +56,7 @@ export function Select<T extends string = string>({
   const current = options.find((o) => o.value === value)
   const close = () => {
     setOpen(false)
-    // Fokus zurück an den Auslöser – außer der Nutzer hat danebengeklickt (z. B. in ein Textfeld)
+    // Focus back to the trigger – unless the user clicked elsewhere (e.g. into a text field)
     requestAnimationFrame(() => {
       const a = document.activeElement
       if (!a || a === document.body) btn.current?.focus()
@@ -144,7 +144,7 @@ function SelectList<T extends string>(p: {
     if (p.searchable) search.current?.focus()
     else list.current?.focus()
   }, [p.searchable])
-  // Nach einer Suche steht die erste passende Option bereit (Enter wählt sie)
+  // After a search the first matching option is ready (Enter selects it)
   useEffect(() => {
     if (query.trim()) setActive(Math.max(0, shown.findIndex((o) => !o.disabled)))
     else setActive((a) => Math.min(a, Math.max(0, shown.length - 1)))
@@ -170,7 +170,7 @@ function SelectList<T extends string>(p: {
       if (o && !o.disabled) p.onPick(o.value)
     } else if (e.key === 'Tab') p.onClose()
     else if (!p.searchable && e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
-      // Tippen springt zur ersten passenden Option
+      // Typing jumps to the first matching option
       const now = Date.now()
       typed.current = {
         text: (now - typed.current.at < 700 ? typed.current.text : '') + e.key.toLowerCase(),
@@ -252,7 +252,7 @@ function SelectList<T extends string>(p: {
   )
 }
 
-/** Uhrzeit im 15-Minuten-Raster (mit Suche: „7:3“ findet 07:30); ein abweichender gespeicherter Wert bleibt wählbar. */
+/** Time in a 15-minute grid (with search: "7:3" finds 07:30); a different stored value stays selectable. */
 export function TimeSelect({
   value,
   onChange,
@@ -278,7 +278,7 @@ export function TimeSelect({
 
 // ---------------------------------------------------------------- Combobox
 
-/** Freie Eingabe mit Vorschlagsliste (Ersatz für <input list> + <datalist>): Pfeile, Enter übernimmt, Esc schließt. */
+/** Free input with a suggestion list (replacement for <input list> + <datalist>): arrows, Enter accepts, Esc closes. */
 export function Combobox({
   value,
   onChange,
@@ -387,7 +387,7 @@ export function Checkbox({
 }: {
   checked: boolean
   onChange: (v: boolean) => void
-  /** Name für Screenreader, falls kein sichtbares Label daneben steht. */
+  /** Name for screen readers, if there is no visible label next to it. */
   label?: string
   disabled?: boolean
   className?: string
@@ -402,7 +402,7 @@ export function Checkbox({
       disabled={disabled}
       data-testid={testId}
       onClick={(e) => {
-        // in einem <label> nicht doppelt auslösen
+        // don't trigger twice inside a <label>
         e.preventDefault()
         onChange(!checked)
       }}
@@ -419,7 +419,7 @@ export function Checkbox({
 
 // ---------------------------------------------------------------- Radio
 
-/** Gruppe für Radio: Pfeiltasten wählen die nächste/vorige Option (wie native Radios). */
+/** Group for radios: arrow keys select the next/previous option (like native radios). */
 export function RadioGroup({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
     <div
@@ -443,7 +443,7 @@ export function RadioGroup({ label, children, className }: { label: string; chil
   )
 }
 
-/** Runder Auswahlknopf; gehört in eine RadioGroup. */
+/** Round radio button; belongs in a RadioGroup. */
 export function Radio({ checked, onSelect, label, className }: { checked: boolean; onSelect: () => void; label?: string; className?: string }) {
   return (
     <button
@@ -467,7 +467,7 @@ export function Radio({ checked, onSelect, label, className }: { checked: boolea
   )
 }
 
-// ---------------------------------------------------------------- Bestätigen
+// ---------------------------------------------------------------- Confirm
 
 interface ConfirmRequest {
   text: ReactNode
@@ -478,7 +478,7 @@ interface ConfirmRequest {
 }
 let pushConfirm: ((r: ConfirmRequest) => void) | null = null
 
-/** Ersatz für window.confirm: eigener Dialog, liefert true bei „Bestätigen“. */
+/** Replacement for window.confirm: its own dialog, returns true on "Confirm". */
 export function confirmDialog(text: ReactNode, opts: { title?: string; confirmLabel?: string; danger?: boolean } = {}): Promise<boolean> {
   return new Promise((resolve) => {
     if (!pushConfirm) return resolve(false)
@@ -486,14 +486,14 @@ export function confirmDialog(text: ReactNode, opts: { title?: string; confirmLa
   })
 }
 
-/** Einmal in App einhängen. */
+/** Mount once in App. */
 export function ConfirmHost() {
   const [req, setReq] = useState<ConfirmRequest | null>(null)
   const back = useRef<HTMLElement | null>(null)
   useEffect(() => {
     pushConfirm = (r) => {
       back.current = document.activeElement as HTMLElement | null
-      // Eine noch offene Frage gilt als abgebrochen
+      // A question still open counts as cancelled
       setReq((prev) => {
         prev?.resolve(false)
         return r
@@ -507,7 +507,7 @@ export function ConfirmHost() {
   const done = (ok: boolean) => {
     req.resolve(ok)
     setReq(null)
-    // Fokus zurück an den Auslöser
+    // Focus back to the trigger
     requestAnimationFrame(() => back.current?.focus?.())
   }
   return (
@@ -535,14 +535,14 @@ export function ConfirmHost() {
 // ---------------------------------------------------------------- Tooltips
 
 /**
- * Ersetzt native title-Tooltips app-weit: beim Überfahren wird title in data-tip verschoben (der Browser zeigt
- * dann nichts) und ein eigener Tooltip erscheint nach kurzer Verzögerung, auch bei Tastaturfokus.
+ * Replaces native title tooltips app-wide: on hover, title is moved into data-tip (the browser then
+ * shows nothing) and a custom tooltip appears after a short delay, also on keyboard focus.
  */
 export function TooltipLayer() {
   const [tip, setTip] = useState<{ text: string; rect: DOMRect } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
-    // Entfernt React ein title (z. B. Knopf wieder aktiv), muss auch der verschobene Text weg
+    // If React removes a title (e.g. button active again), the moved text has to go too
     const origRemove = Element.prototype.removeAttribute
     Element.prototype.removeAttribute = function (this: Element, name: string) {
       if (name === 'title') {
@@ -559,7 +559,7 @@ export function TooltipLayer() {
       if (title !== null) {
         if (title) tgt.setAttribute('data-tip', title)
         else origRemove.call(tgt, 'data-tip')
-        // Original nutzen: der Patch oben würde data-tip gleich wieder löschen
+        // Use the original: the patch above would delete data-tip again right away
         origRemove.call(tgt, 'title')
       }
       return tgt.getAttribute('data-tip') ? tgt : null
@@ -569,7 +569,7 @@ export function TooltipLayer() {
       timer.current = setTimeout(() => {
         shownFor = tgt
         setTip({ text: tgt.getAttribute('data-tip') ?? '', rect: tgt.getBoundingClientRect() })
-        // Verschwindet das Element (z. B. Knopf wird ausgetauscht), kommt kein mouseout mehr: Tipp selbst schließen
+        // If the element disappears (e.g. a button is swapped), no mouseout comes anymore: close the tip ourselves
         const watch = setInterval(() => {
           if (shownFor !== tgt) clearInterval(watch)
           else if (!tgt.isConnected) {

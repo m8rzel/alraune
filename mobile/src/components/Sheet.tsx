@@ -1,4 +1,4 @@
-// Sheets von unten (.sheet): Auswahlliste und Aktionsmenü. RN-Modal, damit es über allem liegt.
+// Sheets from the bottom (.sheet): choice list and action menu. RN modal, so it lies above everything.
 import type { ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -35,11 +35,11 @@ export interface SheetItem {
   label: string
   subtitle?: string | null
   danger?: boolean
-  /** Ausgegraut mit Hinweis, z. B. „kommt später“. */
+  /** Greyed out with a hint, e.g. "coming later". */
   disabledHint?: string
 }
 
-/** Liste zum Auswählen oder als Aktionsmenü; `selected` zeigt einen Haken. */
+/** List for choosing or as an action menu; `selected` shows a check mark. */
 export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; selected?: string | null; onSelect: (id: string) => void }) {
   const { c } = useTheme()
   return (
@@ -82,7 +82,7 @@ export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; s
   )
 }
 
-/** Angaben als Zeilen „Bezeichnung … Wert“ (z. B. Mac, Branch, Status); mit onPress antippbar. */
+/** Details as rows "label … value" (e.g. Mac, branch, status); tappable with onPress. */
 export function SheetInfo({ rows }: { rows: { label: string; value: string; onPress?: () => void }[] }) {
   const { c } = useTheme()
   return (

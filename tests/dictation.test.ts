@@ -1,30 +1,30 @@
-// Diktat: Ausgabe des Swift-Helfers lesen und den Prozess steuern (gegen ein Ersatz-Skript statt des echten Helfers).
+// Dictation: read the output of the Swift helper and control the process (against a stub script instead of the real helper).
 import { describe, expect, it } from 'vitest'
 import type { DictationEvent } from '@shared/api/dictation'
 import { DictationController, type HelperCommand } from '../src/main/dictation/controller'
 import { LineSplitter, dictationErrorText, parseHelperLine } from '../src/main/dictation/protocol'
 
 describe('parseHelperLine', () => {
-  it('liest ready, partial, final', () => {
+  it('reads ready, partial, final', () => {
     expect(parseHelperLine('{"type":"ready","locale":"de-DE","onDevice":true}')).toEqual({ kind: 'ready' })
     expect(parseHelperLine('{"type":"partial","text":"Hallo"}')).toEqual({ kind: 'partial', text: 'Hallo' })
     expect(parseHelperLine('  {"type":"final","text":"Hallo Welt."}\r')).toEqual({ kind: 'final', text: 'Hallo Welt.' })
   })
-  it('übersetzt Fehlercodes in deutsche Hinweise', () => {
+  it('translates error codes into German hints', () => {
     const e = parseHelperLine('{"type":"error","code":"mic_denied","message":"x"}')
     expect(e).toMatchObject({ kind: 'error', code: 'mic_denied' })
     expect(e && e.kind === 'error' && e.message).toContain('Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → Alraune erlauben')
     expect(dictationErrorText('speech_denied')).toContain('Spracherkennung')
     expect(dictationErrorText('recognition_failed', 'Fehler X')).toBe('Fehler X')
   })
-  it('ignoriert Müll, Unbekanntes und Probe-Zeilen', () => {
+  it('ignores garbage, unknown input and probe lines', () => {
     expect(parseHelperLine('')).toBeNull()
     expect(parseHelperLine('2026-01-01 Logzeile')).toBeNull()
     expect(parseHelperLine('{"type":')).toBeNull()
     expect(parseHelperLine('{"type":"probe","mic":"authorized"}')).toBeNull()
     expect(parseHelperLine('[1,2]')).toBeNull()
   })
-  it('setzt Zeilen über Stückgrenzen zusammen', () => {
+  it('joins lines across chunk boundaries', () => {
     const s = new LineSplitter()
     expect(s.push('{"type":"par')).toEqual([])
     expect(s.push('tial","text":"a"}\n{"type":"final"')).toEqual(['{"type":"partial","text":"a"}'])
@@ -33,14 +33,14 @@ describe('parseHelperLine', () => {
   })
 })
 
-/** Ersatz-Helfer in Node: verhält sich wie der Swift-Helfer (ready, partial, bei stdin-EOF/SIGTERM final). */
+/** Stub helper in Node: behaves like the Swift helper (ready, partial, on stdin EOF/SIGTERM final). */
 const FAKE = String.raw`
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const mode = process.argv[1]
 if (mode === 'denied') { out({ type: 'error', code: 'mic_denied', message: 'verweigert' }); process.exit(2) }
 if (mode === 'abort') { process.kill(process.pid, 'SIGABRT') }
 if (mode === 'pause') {
-  // wie die macOS-Erkennung: nach der Pause beginnt das Teilergebnis neu, dann endet die Aufgabe und eine neue beginnt
+  // like the macOS recognizer: after the pause the partial result starts over, then the task ends and a new one begins
   let last = { text: '', task: 0 }
   const seq = [
     { type: 'partial', text: 'Erst', task: 0 }, { type: 'partial', text: 'Erst der Anfang.', task: 0 },
@@ -61,7 +61,7 @@ else {
   let done = false
   const finish = () => { if (done) return; done = true; out({ type: 'final', text }); process.exit(0) }
   out({ type: 'ready' })
-  // halbe Zeile, um das Zusammensetzen zu prüfen
+  // half a line, to check the joining
   process.stdout.write('{"type":"partial",')
   setTimeout(() => { text = 'Hallo Welt'; process.stdout.write('"text":"Hallo"}\n'); out({ type: 'partial', text }) }, 30)
   process.stdin.on('end', finish)
@@ -101,7 +101,7 @@ function setup(mode?: string, stopGraceMs?: number, maxDurationMs?: number) {
 }
 
 describe('DictationController', () => {
-  it('Pause und neue Erkennungsaufgabe: der Text wächst nur, nichts verschwindet', async () => {
+  it('pause and new recognition task: the text only grows, nothing disappears', async () => {
     const { c, events, waitFor } = setup('pause')
     const id = c.start()
     await waitFor('ready')
@@ -120,7 +120,7 @@ describe('DictationController', () => {
   })
 
 
-  it('partial → stop → final → end, mit Sitzungs-ID', async () => {
+  it('partial → stop → final → end, with session ID', async () => {
     const { c, events, waitFor } = setup()
     const id = c.start()
     expect(c.running).toBe(true)
@@ -138,7 +138,7 @@ describe('DictationController', () => {
     ])
   })
 
-  it('höchstens ein Prozess: neuer Start beendet den alten', async () => {
+  it('at most one process: a new start ends the old one', async () => {
     const { c, events, waitFor, ended } = setup()
     const a = c.start()
     await waitFor('ready')
@@ -147,14 +147,14 @@ describe('DictationController', () => {
     expect(b).not.toBe(a)
     await firstEnd
     expect(c.sessionId).toBe(b)
-    // die alte Sitzung meldet nur noch ihr Ende, kein final
+    // the old session only reports its end, no final
     expect(events.filter((x) => x.id === a).map((x) => x.e.kind)).toEqual(['ready', 'end'])
     await c.stop(b)
-    // Stopp mit fremder ID tut nichts
+    // stop with a foreign ID does nothing
     await c.stop('gibt-es-nicht')
   })
 
-  it('Fehler vom Helfer kommt mit deutschem Hinweis, danach end', async () => {
+  it('error from the helper comes with a German hint, then end', async () => {
     const { c, events, ended } = setup('denied')
     c.start()
     await ended()
@@ -163,7 +163,7 @@ describe('DictationController', () => {
     expect(err.kind === 'error' && err.message).toMatch(/Mikrofon → Alraune erlauben/)
   })
 
-  it('Absturz ohne Ausgabe wird als Fehler gemeldet', async () => {
+  it('crash without output is reported as an error', async () => {
     const { c, events, ended } = setup('abort')
     c.start()
     await ended()
@@ -173,17 +173,17 @@ describe('DictationController', () => {
     expect(err.kind === 'error' && err.message).toMatch(/SIGABRT|134/)
   })
 
-  it('reagiert der Helfer nicht, wird er nach der Frist beendet', async () => {
+  it('if the helper does not respond, it is terminated after the deadline', async () => {
     const { c, events, waitFor } = setup('deaf', 150)
     const id = c.start()
     await waitFor('ready')
     await c.stop(id)
     expect(c.running).toBe(false)
-    // gewollter Stopp: kein Absturz-Fehler, sondern leeres Ergebnis
+    // intended stop: no crash error, but an empty result
     expect(events.map((x) => x.e)).toEqual([{ kind: 'ready' }, { kind: 'final', text: '' }, { kind: 'end' }])
   })
 
-  it('Höchstdauer: Aufnahme endet von selbst mit Endergebnis', async () => {
+  it('maximum duration: recording ends by itself with a final result', async () => {
     const { c, events, waitFor } = setup(undefined, undefined, 300)
     c.start()
     await waitFor('end')
@@ -191,7 +191,7 @@ describe('DictationController', () => {
     expect(events.some((x) => x.e.kind === 'final')).toBe(true)
   })
 
-  it('ohne Helfer: verständlicher Fehler beim Start', () => {
+  it('without helper: understandable error on start', () => {
     const { c } = setup('missing')
     expect(() => c.start()).toThrow(/Diktat-Helfer fehlt/)
   })

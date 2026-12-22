@@ -1,15 +1,15 @@
-// Einzeln geteilte Stücke (Artefakt, Doc, Chat) – ohne Projekt oder „Nur dieses Stück“ aus einem Projekt.
+// Individually shared pieces (artifact, doc, chat) – without a project or "Only this piece" from a project.
 //
-// Geteilt wird in Alraune technisch immer ein Sync-Objekt mit eigenem Inhalts-Schlüssel. Ein einzelnes Stück bekommt
-// dafür ein verstecktes Hüll-Projekt: das Stück zieht hinein, die Hülle läuft durch denselben Weg wie jedes Projekt
-// (privater Bereich → eigener geteilter Bereich bzw. Organisation/Team, Freigabe mit Sicherheitscode, Rollen, Lese-Links,
-// Entfernen mit Schlüsselwechsel). Der Server sieht ein Objekt mehr, sonst nichts – Ende-zu-Ende bleibt unverändert.
+// Technically, Alraune always shares a sync object with its own content key. For that, a single piece gets
+// a hidden wrapper project: the piece moves into it, the wrapper goes through the same path as any project
+// (private space → own shared space or organization/team, share with security code, roles, read links,
+// removal with key change). The server sees one more object, nothing else – end-to-end stays unchanged.
 //
-// Die Hülle steht in keiner Projektliste. Angezeigt wird das Stück an seiner alten Stelle (shownIn): im Projekt, aus
-// dem es kam, sonst unter „Ohne Projekt“ (so auch bei Empfängern, die das Projekt nicht haben). Welches Stück eine Hülle
-// trägt und woher es kam, steht im verschlüsselten Projekt-Datensatz (records.ts, Feld piece) – eigene Geräte und
-// Empfänger zeigen es also gleich. Angezeigt wird es nur, solange das Stück wirklich in der Hülle liegt; liegt das
-// Stück nicht (mehr) darin, zeigt die Hülle nichts an (sie bleibt unsichtbar). Technik: docs/CRYPTO.md „Einzelne Stücke“.
+// The wrapper is in no project list. The piece is shown at its old place (shownIn): in the project
+// it came from, otherwise under "No project" (also for recipients who do not have the project). Which piece a wrapper
+// carries and where it came from is in the encrypted project record (records.ts, field piece) – own devices and
+// recipients thus show it the same way. It is shown only as long as the piece really lives in the wrapper; if the
+// piece is not (or no longer) in it, the wrapper shows nothing (it stays invisible). Technique: docs/CRYPTO.md "Individual pieces".
 import { mkdirSync } from 'node:fs'
 import type { PieceKind, PieceOption, ProjectShare, SharePiece } from '@shared/api/share'
 import { INBOX_PROJECT_ID } from '@shared/types'
@@ -28,13 +28,13 @@ export function isPieceKind(v: unknown): v is PieceKind {
 
 interface HullRow { project_id: string; kind: PieceKind; item_id: string; origin_id: string; trusted: number; title: string }
 
-/** Wo ein Stück gerade liegt (Projekt-ID) und wie es heißt; null = gibt es nicht */
+/** Where a piece currently lives (project ID) and what it is called; null = does not exist */
 export function itemOf(repo: Repo, kind: PieceKind, itemId: string): { projectId: string; title: string } | null {
   const r = repo.db.prepare(`SELECT project_id, title FROM ${TABLE[kind]} WHERE id = ?`).get(itemId) as { project_id: string | null; title: string } | undefined
   return r?.project_id ? { projectId: r.project_id, title: r.title } : null
 }
 
-/** Alle gültigen Hüllen: Zeile in share_pieces und das Stück liegt wirklich darin */
+/** All valid wrappers: row in share_pieces and the piece really lives in it */
 export function activeHulls(repo: Repo): HullRow[] {
   const out: HullRow[] = []
   for (const kind of PIECE_KINDS) {
@@ -54,21 +54,21 @@ export function hullRow(repo: Repo, projectId: string): HullRow | null {
 }
 
 /**
- * Hülle (auch eine geleerte, z. B. nachdem der Chat in ein Projekt verschoben wurde): steht nie als Projekt in Listen.
- * Zur Hülle wird ein Projekt nur beim Anlegen – hier oder mit dem ersten Datensatz (records.ts) –, nie nachträglich.
+ * Wrapper (also an emptied one, e.g. after the chat was moved into a project): never appears as a project in lists.
+ * A project becomes a wrapper only on creation – here or with the first record (records.ts) –, never afterwards.
  */
 export function isHull(repo: Repo, projectId: string | null | undefined): boolean {
   return !!projectId && !!repo.db.prepare('SELECT 1 FROM share_pieces WHERE project_id = ?').get(projectId)
 }
 
-/** Menge der Hüllen-IDs (für Listen, die viele Projekte filtern) */
+/** Set of wrapper IDs (for lists that filter many projects) */
 export function hullIds(repo: Repo): Set<string> {
   return new Set((repo.db.prepare('SELECT project_id FROM share_pieces').all() as { project_id: string }[]).map((r) => r.project_id))
 }
 
 /**
- * Wo das Stück angezeigt wird: das Ursprungsprojekt, wenn die Hülle von mir stammt und es hier ein gewöhnliches gibt,
- * sonst „Ohne Projekt“. Von anderen geteilte Stücke landen nie in einem meiner Projekte (die Herkunft wählt der Absender).
+ * Where the piece is shown: the origin project, if the wrapper comes from me and there is an ordinary one here,
+ * otherwise "No project". Pieces shared by others never land in one of my projects (the sender chooses the origin).
  */
 export function shownIn(repo: Repo, h: { origin_id: string; trusted: number }): string {
   const originId = h.origin_id
@@ -87,7 +87,7 @@ export function listPieces(repo: Repo): SharePiece[] {
   return out
 }
 
-/** Hülle, in der dieses Stück gerade liegt (null = liegt nicht einzeln geteilt) */
+/** Wrapper in which this piece currently lives (null = not individually shared) */
 export function hullOf(repo: Repo, kind: PieceKind, itemId: string): string | null {
   const it = itemOf(repo, kind, itemId)
   if (!it) return null
@@ -95,7 +95,7 @@ export function hullOf(repo: Repo, kind: PieceKind, itemId: string): string | nu
   return h && h.kind === kind && h.item_id === itemId ? h.project_id : null
 }
 
-/** Neue, leere Hülle (ohne Standard-Docs wie Zielbild/Memory – mit geht nur das Stück) */
+/** New, empty wrapper (without default docs like target picture/memory – only the piece goes along) */
 export function createHull(repo: Repo, dataDir: string, kind: PieceKind, itemId: string, originId: string, title: string): string {
   const id = newId('prj')
   const dir = syncedProjectDir(dataDir, id)
@@ -111,7 +111,7 @@ export function createHull(repo: Repo, dataDir: string, kind: PieceKind, itemId:
   return id
 }
 
-/** Leere Hülle entfernen; liegt noch etwas darin, bleibt sie (nie still Inhalte mitlöschen) */
+/** Remove an empty wrapper; if something still lives in it, it stays (never silently delete contents along with it) */
 export function dropHull(repo: Repo, projectId: string): boolean {
   if (!repo.db.prepare('SELECT 1 FROM share_pieces WHERE project_id = ?').get(projectId)) return false
   for (const t of ['artifacts', 'hub_docs', 'threads', 'messages']) if (repo.db.prepare(`SELECT 1 FROM ${t} WHERE project_id = ? LIMIT 1`).get(projectId)) return false
@@ -119,12 +119,12 @@ export function dropHull(repo: Repo, projectId: string): boolean {
   return true
 }
 
-// ---------------------------------------------------------------- Ablauf (mit Verschieben)
+// ---------------------------------------------------------------- Flow (with moving)
 
 export interface PieceMoves {
   artifact(itemId: string, projectId: string): void
   doc(itemId: string, projectId: string): void
-  /** Chat ohne Projekt in die Hülle und zurück; wirft mit Begründung, wenn er gerade nicht umziehen kann */
+  /** Chat without project into the wrapper and back; throws with reason if it cannot move right now */
   thread(itemId: string, projectId: string): void
 }
 
@@ -132,9 +132,9 @@ export interface PieceDeps {
   repo: Repo
   dataDir: string
   moves: PieceMoves
-  /** Teilen-Stand eines Projekts (lokal, privat, geteilt, Organisation) */
+  /** Sharing state of a project (local, private, shared, organization) */
   scope(projectId: string): Promise<ProjectShare['scope']>
-  /** Hat die Hülle schon ein Sync-Objekt? Dann wird sie nie mehr still aufgelöst. */
+  /** Does the wrapper already have a sync object? Then it is never silently dissolved anymore. */
   synced(projectId: string): boolean
   changed(): void
 }
@@ -160,7 +160,7 @@ export async function pieceOption(d: PieceDeps, kind: PieceKind, itemId: string)
   return { allowed: true, reason: null, projectId: null }
 }
 
-/** Stück in seine eigene Hülle legen (oder die vorhandene liefern) */
+/** Put a piece into its own wrapper (or return the existing one) */
 export async function pieceStart(d: PieceDeps, kind: PieceKind, itemId: string): Promise<{ projectId: string }> {
   const opt = await pieceOption(d, kind, itemId)
   if (opt.projectId) return { projectId: opt.projectId }
@@ -178,8 +178,8 @@ export async function pieceStart(d: PieceDeps, kind: PieceKind, itemId: string):
 }
 
 /**
- * Hülle auflösen, solange sie nie abgeglichen wurde (Dialog geöffnet und ohne Teilen geschlossen): Stück zurück an
- * seine Stelle, Hülle weg. Mit Sync-Objekt bleibt sie – andere Geräte oder Personen könnten sie schon haben.
+ * Dissolve a wrapper as long as it was never synced (dialog opened and closed without sharing): piece back to
+ * its place, wrapper gone. With a sync object it stays – other devices or people could already have it.
  */
 export function pieceRelease(d: PieceDeps, projectId: string): boolean {
   const h = hullRow(d.repo, projectId)
@@ -191,9 +191,9 @@ export function pieceRelease(d: PieceDeps, projectId: string): boolean {
 }
 
 /**
- * Beim Start (nur mit eingerichtetem Abgleich – nach dem Abmelden fehlen alle Sync-Objekte): hier angelegte Hüllen ohne
- * Sync-Objekt sind nie geteilt worden (Dialog abgestürzt oder während des Anlegens verschwunden). Stück zurück an seine
- * Stelle, Hülle weg; eine leere Hülle verschwindet einfach. Empfangene Hüllen bleiben immer.
+ * At startup (only with sync set up – after signing out all sync objects are missing): wrappers created here without
+ * a sync object have never been shared (dialog crashed or disappeared during creation). Piece back to its
+ * place, wrapper gone; an empty wrapper simply disappears. Received wrappers always stay.
  */
 export function releaseStale(d: PieceDeps): number {
   let n = 0

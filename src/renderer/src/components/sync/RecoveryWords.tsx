@@ -1,5 +1,5 @@
-// 24 Wiederherstellungs-Wörter: Raster zum Aufschreiben und Kontrolle an drei zufälligen Stellen.
-// Genutzt vom eigenen Schlüssel (SyncSettings) und vom Notfall-Zugang einer Organisation (share/OrgSettings).
+// 24 recovery words: grid for writing down and a check at three random positions.
+// Used by the own key (SyncSettings) and by an organization's emergency access (share/OrgSettings).
 import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import { checkWordInput } from '@shared/recovery-words'
@@ -7,7 +7,7 @@ import { cx } from '../../lib/format'
 import { Button, Spinner, inputCls, textareaCls } from '../ui'
 import { t } from '@shared/i18n'
 
-/** Drei zufällige Stellen zum Abfragen */
+/** Three random positions to ask for */
 export function pickCheck(count = 24): number[] {
   const all = Array.from({ length: count }, (_, i) => i)
   for (let i = all.length - 1; i > 0; i--) {
@@ -30,7 +30,7 @@ export function WordGrid({ words }: { words: string[] }) {
   )
 }
 
-/** Abfrage an drei Stellen; onConfirm liefert true bei Erfolg */
+/** Check at three positions; onConfirm returns true on success */
 export function WordCheck({ onConfirm, onBack, prompt }: { onConfirm: (check: Record<number, string>) => Promise<boolean>; onBack: () => void; prompt?: string }) {
   const check = useMemo(() => pickCheck(), [])
   const [answers, setAnswers] = useState<Record<number, string>>({})
@@ -67,8 +67,8 @@ export function WordCheck({ onConfirm, onBack, prompt }: { onConfirm: (check: Re
 }
 
 /**
- * Eingabe der 24 Wörter mit Tipphilfe: zählt mit, markiert Wörter, die nicht in der Liste stehen, und schlägt
- * ähnliche vor (Klick ersetzt). onChange liefert den Text; fertig ist er, wenn `wordsReady(text)` gilt.
+ * Input of the 24 words with typing help: counts along, marks words that are not in the list and suggests
+ * similar ones (a click replaces). onChange returns the text; it's complete when `wordsReady(text)` holds.
  */
 export function WordsInput({ value, onChange, autoFocus, label }: { value: string; onChange: (text: string) => void; autoFocus?: boolean; label?: string }) {
   const { words, issues } = useMemo(() => checkWordInput(value), [value])
@@ -115,13 +115,13 @@ export function WordsInput({ value, onChange, autoFocus, label }: { value: strin
   )
 }
 
-/** 24 bekannte Wörter eingegeben (die Prüfsumme prüft erst der Hauptprozess) */
+/** 24 known words entered (the checksum is only checked by the main process) */
 export function wordsReady(text: string): boolean {
   const { words, issues } = checkWordInput(text)
   return words.length === 24 && issues.length === 0
 }
 
-/** Gesäuberter Text zum Absenden (ohne Nummern, einfache Leerzeichen) */
+/** Cleaned text for submitting (without numbers, single spaces) */
 export function cleanWords(text: string): string {
   return checkWordInput(text).words.join(' ')
 }

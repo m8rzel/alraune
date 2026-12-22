@@ -1,4 +1,4 @@
-// Ein Menüpunkt „Herunterladen“ mit allen Formaten – derselbe in Artefaktseite, Bibliothek und Design-Ansicht
+// One "Download" menu item with all formats – the same in artifact page, library and design view
 import { Download, FileArchive, FileCode2, FileImage, FileText, FolderDown, File as FileIcon } from 'lucide-react'
 import { downloadOptions, type DownloadFormat } from '@shared/download'
 import type { Artifact } from '@shared/types'
@@ -27,7 +27,7 @@ export async function downloadArtifact(id: string, format: DownloadFormat | null
   }
 }
 
-/** Menüpunkt mit Untermenü; null, wenn es nichts herunterzuladen gibt (Links). */
+/** Menu item with a submenu; null if there is nothing to download (links). */
 export function downloadMenuEntry(a: { id: string; kind: Artifact['kind']; isDesign?: boolean }, version?: number, iconSize = 14): MenuEntry | null {
   const opts = downloadOptions(a.kind, !!a.isDesign)
   if (!opts.length) return null

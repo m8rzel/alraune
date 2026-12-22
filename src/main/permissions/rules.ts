@@ -1,15 +1,15 @@
-// Rechte-Abgleich je Projekt – rein funktional, ohne DB (testbar).
-// Reihenfolge je Shell-Teilbefehl: abgelehnt → immer fragen → verschachtelte Befehle → Netzwerk „ablehnen“ →
-// grundsätzlich fragen (Interpreter, Wrapper, gefährliche Optionen) → ohne Rückfrage → Netzwerk-Regel → sonst fragen.
-// Ordner: Projekt- und Thread-Arbeitsordner und die erlaubten Ordner sind frei, außerhalb wird gefragt.
-// Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) werden beim Schreiben immer gefragt.
+// Permission matching per project – purely functional, without DB (testable).
+// Order per shell subcommand: rejected → always ask → nested commands → network "reject" →
+// always ask on principle (interpreters, wrappers, dangerous options) → without asking → network rule → otherwise ask.
+// Folders: project and thread work folders and the allowed folders are free, outside is asked.
+// Execution-relevant files (.git/, hooks, .envrc …) are always asked when writing.
 import { basename, dirname, isAbsolute, normalize, resolve, sep } from 'node:path'
 import type { NetworkPolicy, PermissionCheck, PermissionVerdict, ProjectPermissions } from '@shared/api/phase2'
 import { connectorPolicy, splitMcpToolName } from '@shared/connector-policy'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
 
-// git diff/log/show/branch sind „ohne Rückfrage“, aber nur ohne gefährliche Optionen (--output, -D, -c … → gitRisk).
+// git diff/log/show/branch are "without asking", but only without dangerous options (--output, -D, -c … → gitRisk).
 export const DEFAULT_AUTO_ALLOW = [
   'git status',
   'git diff',
@@ -39,7 +39,7 @@ export function defaultPermissions(projectId: string): ProjectPermissions {
   }
 }
 
-/** Muster säubern: Leerraum zusammenziehen, leere und doppelte entfernen. */
+/** Clean up patterns: collapse whitespace, remove empty and duplicate ones. */
 export function normalizePatterns(list: unknown): string[] {
   if (!Array.isArray(list)) return []
   const out = list.map((p) => String(p ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)
@@ -48,7 +48,7 @@ export function normalizePatterns(list: unknown): string[] {
 
 export const normCmd = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-/** Liest ein Wort ab Position j (bis zu Leerraum oder Shell-Steuerzeichen außerhalb von Anführungszeichen). */
+/** Reads a word from position j (up to whitespace or shell control characters outside quotes). */
 function readWordAt(cmd: string, j: number): string {
   let w = ''
   let q: '"' | "'" | null = null
@@ -71,8 +71,8 @@ function readWordAt(cmd: string, j: number): string {
 }
 
 /**
- * Befehlsersetzungen `…` und $(…) – auch innerhalb von "…" – als eigene Befehle (werden rekursiv geprüft).
- * In '…' wird nichts ersetzt. Verschachtelte $(…) liefert der rekursive Aufruf.
+ * Command substitutions `…` and $(…) – also inside "…" – as separate commands (checked recursively).
+ * Nothing is substituted in '…'. Nested $(…) are returned by the recursive call.
  */
 export function extractSubstitutions(cmd: string): string[] {
   const out: string[] = []
@@ -109,7 +109,7 @@ export function extractSubstitutions(cmd: string): string[] {
       continue
     }
     if (c === '$' && cmd[i + 1] === '(') {
-      // bis zur passenden Klammer (Anführungszeichen innen beachtet)
+      // up to the matching parenthesis (quotes inside respected)
       let depth = 0
       let iq: '"' | "'" | null = null
       let j = i + 1
@@ -128,7 +128,7 @@ export function extractSubstitutions(cmd: string): string[] {
         else if (d === '(') depth++
         else if (d === ')' && --depth === 0) break
       }
-      const inner = cmd.slice(i + 2, j).replace(/^\(/, '').replace(/\)$/, '') // $((…)) Arithmetik: Klammer weg
+      const inner = cmd.slice(i + 2, j).replace(/^\(/, '').replace(/\)$/, '') // $((…)) arithmetic: drop the parenthesis
       out.push(inner)
       i = j
     }
@@ -137,17 +137,17 @@ export function extractSubstitutions(cmd: string): string[] {
 }
 
 /**
- * Heredocs (<<EOF … EOF, <<-'EOF' …) aus einem Shell-Befehl lösen: Der Text ist Eingabe des Programms, keine Befehle –
- * ohne das prüfte splitCommand jede Zeile (z. B. Python-Code an python3) als eigenen Shell-Befehl. Bei Trennwort ohne
- * Anführungszeichen ersetzt die Shell $(…) und `…` im Text trotzdem: diese Ersetzungen bleiben als eigene Zeilen
- * („echo $(…)“) stehen und werden wie sonst geprüft. bodies = der entfernte Text (für die grobe Heikel-Suche).
- * Vorsichtig: Steht im Shell-Teil (nicht im Heredoc-Text) Arithmetik (( … )) – dort ist << ein Bit-Schieben –, bleibt der
- * Befehl unverändert (→ wie bisher).
+ * Extract heredocs (<<EOF … EOF, <<-'EOF' …) from a shell command: the text is input to the program, not commands –
+ * without this, splitCommand checked each line (e.g. Python code to python3) as a separate shell command. With an unquoted
+ * delimiter the shell still substitutes $(…) and `…` in the text: these substitutions remain as separate lines
+ * ("echo $(…)") and are checked as usual. bodies = the removed text (for the rough sensitive search).
+ * Careful: if the shell part (not the heredoc text) contains arithmetic (( … )) – where << is a bit shift –, the
+ * command stays unchanged (→ as before).
  */
 export function stripHeredocs(cmd: string): { command: string; bodies: string[]; unsure?: boolean } {
   if (!cmd.includes('<<')) return { command: cmd, bodies: [] }
-  // Liest eine Shell (bash <<EOF, cat <<EOF | sh, eval, source /dev/stdin …) den Text, sind es Befehle: dann bleibt alles,
-  // wie es ist (jede Zeile wird wie bisher geprüft). Grob über den Shell-Teil ohne Heredoc-Text entschieden (unten).
+  // If a shell reads the text (bash <<EOF, cat <<EOF | sh, eval, source /dev/stdin …), it's commands: then everything stays
+  // as it is (each line is checked as before). Decided roughly from the shell part without heredoc text (below).
   const plain = stripHeredocsRaw(cmd)
   const bare = plain.command.replace(/['"\\]/g, '')
   if (plain.bodies.length && SHELL_READER.test(bare)) return { command: cmd, bodies: [] }
@@ -155,21 +155,21 @@ export function stripHeredocs(cmd: string): { command: string; bodies: string[];
   return plain
 }
 
-/** Programme, die Text von stdin oder einer Datei als Shell-Befehle ausführen. */
-// auch mit Pfad (/bin/sh) und Programme mit eingebauter Shell-Flucht (ed: !cmd, sqlite3: .shell, vim: :!, gdb: shell …)
+/** Programs that execute text from stdin or a file as shell commands. */
+// also with a path (/bin/sh) and programs with a built-in shell escape (ed: !cmd, sqlite3: .shell, vim: :!, gdb: shell …)
 const SHELL_READER =
   /(^|[^\w.-])(bash|sh|zsh|dash|ksh|mksh|fish|csh|tcsh|eval|source|exec|xargs|env|sudo|doas|command|builtin|nohup|time|osascript)(?=$|[\s;&|)])|(^|[\s;&|(])\.\s/
-/** Programme mit eingebauter Shell-Flucht: ihr Heredoc-Text kann Befehle starten, ist aber keine Shell-Zeile. */
+/** Programs with a built-in shell escape: their heredoc text can start commands, but isn't a shell line. */
 const SHELL_ESCAPE = /(^|[^\w.-])(ed|red|ex|vi|vim|nvim|view|sqlite3|gdb|lldb|ftp|sftp|mail|mailx|less|more|man|awk|gawk|nawk|perl|expect|tclsh|wish|script)(?=$|[\s;&|)])/
 
 /**
- * Fail-closed: Nur wenn der Befehl eindeutig zu lesen ist, wird der Heredoc-Text entfernt. Bei allem, was die Shell
- * anders lesen könnte als dieser Scanner (Ersetzungen im Shell-Teil, Zeilenfortsetzung, CR, ungewöhnliches Ende-Wort,
- * nicht geschlossener Heredoc, Ersetzungen in einem Heredoc ohne Anführungszeichen), bleibt der Befehl unverändert
- * und wird wie bisher Zeile für Zeile geprüft.
+ * Fail-closed: the heredoc text is only removed if the command can be read unambiguously. For anything the shell
+ * could read differently than this scanner (substitutions in the shell part, line continuation, CR, unusual end word,
+ * unclosed heredoc, substitutions in an unquoted heredoc), the command stays unchanged
+ * and is checked line by line as before.
  */
 function stripHeredocsRaw(cmd: string): { command: string; bodies: string[]; unsure?: boolean } {
-  // unsure: Es gibt ein <<, aber nicht eindeutig lesbar → Aufrufer fragen nach, statt selbst auszulegen
+  // unsure: there is a <<, but not unambiguously readable → callers ask instead of interpreting themselves
   const keep = { command: cmd, bodies: [] as string[], unsure: true }
   if (cmd.includes('\r')) return keep
   let out = ''
@@ -200,10 +200,10 @@ function stripHeredocsRaw(cmd: string): { command: string; bodies: string[]; uns
       continue
     }
     if (c === '(' && cmd[i + 1] === '(') return keep
-    // ( nach etwas anderem als Befehlsanfang: Prozess-Ersetzung <( >( =( @( … – ein Heredoc darin endet an der
-    // Klammer, die Folgezeilen sind Befehle. Ausnahme: name() für Funktionsdefinitionen.
+    // ( after something other than a command start: process substitution <( >( =( @( … – a heredoc inside ends at the
+    // parenthesis, the following lines are commands. Exception: name() for function definitions.
     if (c === '(' && cmd[i + 1] !== ')' && i > 0 && !/[\s;&|(]/.test(cmd[i - 1])) return keep
-    // Kommentar bis Zeilenende: dort ist << kein Heredoc
+    // Comment until end of line: there << is not a heredoc
     if (c === '#' && (i === 0 || /[\s;&|()]/.test(cmd[i - 1]))) {
       const end = cmd.indexOf('\n', i)
       out += cmd.slice(i, end < 0 ? cmd.length : end)
@@ -261,7 +261,7 @@ function stripHeredocsRaw(cmd: string): { command: string; bodies: string[]; uns
           if (nl < 0) break
         }
         const body = lines.join('\n')
-        // offen geblieben oder (ohne Anführungszeichen) mit Ersetzung/Fortsetzung im Text: nicht selbst auslegen
+        // left open or (unquoted) with substitution/continuation in the text: don't interpret ourselves
         if (!closed || (!h.quoted && /[`\\]|\$[({[']/.test(body))) return keep
         bodies.push(body)
       }
@@ -271,20 +271,20 @@ function stripHeredocsRaw(cmd: string): { command: string; bodies: string[]; uns
     }
     out += c
   }
-  // Ersetzungen im Shell-Teil (auch in "…"): dort könnte ein << stehen, das die Shell anders liest
+  // Substitutions in the shell part (also in "…"): there could be a << that the shell reads differently
   if (pending.length || /[`]|\$[({[']/.test(out)) return keep
   return { command: out, bodies }
 }
 
 /**
- * Zerlegt eine Shell-Zeile an &&, ||, ;, | und Zeilenumbrüchen (außerhalb von Anführungszeichen).
- * complex = enthält Umleitungen in Dateien, Eingabe-Umleitung, Befehlsersetzung oder Hintergrund-& → nie ohne Rückfrage
- * (2>&1 u. ä. schreibt in keine Datei und zählt nicht). Klammern ( ) trennen ebenfalls und machen den Befehl complex.
- * redirects = Ziele von Ausgabe-Umleitungen (> datei, >> datei, &> datei), für die Prüfung geschützter Dateien.
+ * Splits a shell line at &&, ||, ;, | and line breaks (outside quotes).
+ * complex = contains redirects into files, input redirects, command substitution or background & → never without asking
+ * (2>&1 and the like write into no file and don't count). Parentheses ( ) also split and make the command complex.
+ * redirects = targets of output redirects (> file, >> file, &> file), for the protected files check.
  */
 export function splitCommand(cmd: string): { parts: string[]; complex: boolean; redirects: string[]; piped: boolean[] } {
   const rawParts: string[] = []
-  // je Teil: steht er hinter einer einfachen Pipe „|“ (liest also stdin des vorigen Befehls)?
+  // per part: is it after a simple pipe "|" (i.e. reads stdin of the previous command)?
   const rawPiped: boolean[] = []
   let nextPiped = false
   const parts = {
@@ -312,7 +312,7 @@ export function splitCommand(cmd: string): { parts: string[]; complex: boolean; 
       continue
     }
     if (c === '\\') {
-      if (cmd[i + 1] !== '\n') cur += c + (cmd[i + 1] ?? '') // \ + Umbruch = Zeilenfortsetzung, fällt weg
+      if (cmd[i + 1] !== '\n') cur += c + (cmd[i + 1] ?? '') // \ + line break = line continuation, dropped
       i++
       continue
     }
@@ -323,7 +323,7 @@ export function splitCommand(cmd: string): { parts: string[]; complex: boolean; 
     }
     if (c === '`' || (c === '$' && cmd[i + 1] === '(')) complex = true
     if (c === '(' || c === ')') {
-      // Subshell (…), $(…), <(…), Funktionsdefinition, case-Muster: trennen, damit der Inhalt geprüft wird, und nie merken
+      // Subshell (…), $(…), <(…), function definition, case pattern: split so the content is checked, and never remember
       complex = true
       parts.push(cur)
       cur = ''
@@ -334,7 +334,7 @@ export function splitCommand(cmd: string): { parts: string[]; complex: boolean; 
       let j = i + 1
       if (cmd[j] === '>' || cmd[j] === '|') j++
       if (cmd[j] === '&') {
-        // >&2 / >&- = Umlenken auf einen Dateideskriptor; „>& datei“ schreibt in eine Datei
+        // >&2 / >&- = redirect to a file descriptor; ">& file" writes into a file
         if (/[0-9-]/.test(cmd[j + 1] ?? '')) {
           cur += cmd.slice(i, j + 2)
           i = j + 1
@@ -347,7 +347,7 @@ export function splitCommand(cmd: string): { parts: string[]; complex: boolean; 
       while (cmd[k] === ' ' || cmd[k] === '\t') k++
       const target = readWordAt(cmd, k)
       if (target) redirects.push(target)
-      if (target !== '/dev/null') complex = true // Ausgabe wegwerfen schreibt keine Datei
+      if (target !== '/dev/null') complex = true // Discarding output writes no file
       i = j - 1
       continue
     }
@@ -381,9 +381,9 @@ export function splitCommand(cmd: string): { parts: string[]; complex: boolean; 
 }
 
 /**
- * Filter hinter einer Pipe, die nur stdin lesen und auf stdout schreiben: head/tail/wc/grep/uniq ohne Dateiargumente
- * und nur mit bekannten, harmlosen Optionen. Für sie fragt „npm test 2>&1 | tail -40“ nicht nach, wenn „npm test“
- * ohne Rückfrage läuft. Alles mit Sonderzeichen, Dateinamen oder anderen Optionen fällt durch (→ normale Prüfung).
+ * Filters after a pipe that only read stdin and write to stdout: head/tail/wc/grep/uniq without file arguments
+ * and only with known, harmless options. For them "npm test 2>&1 | tail -40" doesn't ask if "npm test"
+ * runs without asking. Anything with special characters, file names or other options falls through (→ normal check).
  */
 export function isStdinFilter(part: string): boolean {
   if (!/^[A-Za-z0-9 ._-]+$/.test(part)) return false
@@ -420,7 +420,7 @@ function wildcardRe(pattern: string): RegExp {
   return new RegExp(`^${esc}$`)
 }
 
-/** „ohne Rückfrage“: Befehl beginnt mit dem Muster (an Wortgrenze); „*“ = beliebig. */
+/** "Without asking": command starts with the pattern (at a word boundary); "*" = anything. */
 export function matchesPrefix(pattern: string, command: string): boolean {
   const p = normCmd(pattern)
   const c = normCmd(command)
@@ -429,7 +429,7 @@ export function matchesPrefix(pattern: string, command: string): boolean {
   return c === p || c.startsWith(p + ' ')
 }
 
-/** „immer fragen“/„abgelehnt“: Muster kommt irgendwo im Befehl an Wortgrenzen vor (auch hinter sudo, env …). */
+/** "Always ask"/"rejected": pattern occurs anywhere in the command at word boundaries (also after sudo, env …). */
 export function matchesAnywhere(pattern: string, command: string): boolean {
   const p = normCmd(pattern)
   const c = normCmd(command)
@@ -442,15 +442,15 @@ export function matchesAnywhere(pattern: string, command: string): boolean {
   return ` ${c} `.includes(` ${p} `)
 }
 
-// ---------- Shell-Wörter und Programme ----------
+// ---------- Shell words and programs ----------
 
-/** Ein Shell-Wort ohne Anführungszeichen; dyn = enthält Variablen, Befehlsersetzung oder Platzhalter (Wert erst zur Laufzeit bekannt). */
+/** A shell word without quotes; dyn = contains variables, command substitution or wildcards (value only known at runtime). */
 export interface ShellWord {
   text: string
   dyn: boolean
 }
 
-/** Zerlegt einen einzelnen Befehl in Wörter (Anführungszeichen und \ wie in der Shell aufgelöst). */
+/** Splits a single command into words (quotes and \ resolved as in the shell). */
 export function lexWords(s: string): ShellWord[] {
   const out: ShellWord[] = []
   let cur = ''
@@ -472,7 +472,7 @@ export function lexWords(s: string): ShellWord[] {
     }
     if (q === '"') {
       if (c === '"') q = null
-      else if (c === '\\' && s[i + 1] === '\n') i++ // Zeilenfortsetzung: \ + Umbruch fällt weg
+      else if (c === '\\' && s[i + 1] === '\n') i++ // Line continuation: \ + line break is dropped
       else if (c === '\\' && i + 1 < s.length && '"\\$`'.includes(s[i + 1])) cur += s[++i]
       else {
         if (c === '$' || c === '`') dyn = true
@@ -483,12 +483,12 @@ export function lexWords(s: string): ShellWord[] {
     if (c === "'" || c === '"') {
       q = c
       has = true
-      if (c === "'" && s[i - 1] === '$') dyn = true // $'…' (ANSI-C-Quoting) wird erst von der Shell aufgelöst
+      if (c === "'" && s[i - 1] === '$') dyn = true // $'…' (ANSI-C quoting) is only resolved by the shell
       continue
     }
     if (c === '\\') {
       if (s[i + 1] === '\n') {
-        i++ // Zeilenfortsetzung: cu\⏎rl = curl
+        i++ // Line continuation: cu\⏎rl = curl
         continue
       }
       if (i + 1 < s.length) cur += s[++i]
@@ -507,19 +507,19 @@ export function lexWords(s: string): ShellWord[] {
   return out
 }
 
-// Programme, die anderen Code ausführen (Inhalt für den Leitstand nicht prüfbar) → immer fragen, nie „immer erlauben“
+// Programs that execute other code (content not checkable for Leitstand) → always ask, never "always allow"
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'mksh', 'tcsh', 'csh', 'ash', 'busybox'])
 const INTERPRETER_RE =
   /^(python[0-9.]*|pypy[0-9.]*|node|nodejs|ruby|irb|perl[0-9.]*|php[0-9.]*|lua[0-9.]*|luajit|tclsh|wish|rscript|julia|osascript|pwsh|powershell|awk|gawk|mawk|nawk|groovy|jshell|ts-node|tsx|vite-node|esno)$/i
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx', 'pnpx', 'uvx', 'pipx'])
-/** Wrapper, die den folgenden Befehl unverändert ausführen → der innere Befehl wird geprüft. */
+/** Wrappers that execute the following command unchanged → the inner command is checked. */
 const TRANSPARENT = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'gtimeout', 'stdbuf', 'ionice', 'caffeinate', 'chronic', 'unbuffer', 'setsid', 'arch', 'noglob', 'nocorrect', '-'])
 /**
- * Starten Befehle später, woanders oder in einer anderen Umgebung (Terminal-Multiplexer, Zeitplaner, launchd, chroot,
- * Sandbox-Profil, direnv, flock -c …): was am Ende läuft, ist nicht sicher prüfbar → immer fragen, nie merken.
+ * Start commands later, elsewhere or in another environment (terminal multiplexers, schedulers, launchd, chroot,
+ * sandbox profile, direnv, flock -c …): what runs in the end can't be checked reliably → always ask, never remember.
  */
 const DEFERRED_RUNNERS = new Set(['xcrun', 'hyperfine', 'nodemon', 'watchexec', 'tmux', 'screen', 'script', 'flock', 'direnv', 'open', 'launchctl', 'at', 'batch', 'crontab', 'chroot', 'sandbox-exec', 'systemd-run', 'nsenter', 'unshare'])
-/** Unterbefehle von Umgebungs-Managern, die einen beliebigen Befehl in ihrer Umgebung starten (uv run bash …). */
+/** Subcommands of environment managers that start an arbitrary command in their environment (uv run bash …). */
 const RUNNER_SUBCOMMANDS: Record<string, string[]> = {
   uv: ['run', 'tool'],
   poetry: ['run', 'shell'],
@@ -549,14 +549,14 @@ function runnerSubcommand(name: string, rest: ShellWord[]): string | null {
   return subs.includes(sub) ? `${name} ${sub}` : null
 }
 
-// Shell-Schlüsselwörter und Gruppierung am Anfang eines Teilbefehls: durchsichtig, der Befehl dahinter wird geprüft
+// Shell keywords and grouping at the start of a subcommand: transparent, the command behind them is checked
 const SHELL_KEYWORDS = new Set(['!', '{', '}', 'if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac', 'function', 'select', 'in', 'coproc'])
 const ELEVATE = new Set(['sudo', 'doas', 'su', 'pkexec', 'run0'])
-/** Führen den inneren Befehl mit Argumenten aus, die erst zur Laufzeit feststehen (stdin, wiederholt …). */
+/** Execute the inner command with arguments only known at runtime (stdin, repeated …). */
 const REPEATERS = new Set(['xargs', 'watch', 'parallel', 'entr'])
 const REMOTE_EXEC = new Set(['ssh', 'mosh', 'telnet', 'rsh'])
 
-/** Programm, das als „ohne Rückfrage“-Muster eine Pauschale wäre (Shell, Interpreter, Wrapper …). */
+/** Program that would be a blanket rule as a "without asking" pattern (shell, interpreter, wrapper …). */
 export function isBlanketProgram(name: string): boolean {
   const n = name.toLowerCase()
   return (
@@ -579,24 +579,24 @@ export function isBlanketProgram(name: string): boolean {
 const SYSTEM_BIN_DIRS = new Set(['/bin', '/usr/bin', '/usr/local/bin', '/opt/homebrew/bin', '/sbin', '/usr/sbin', '/usr/local/sbin'])
 
 /**
- * Programmname auflösen: /usr/bin/curl, ./node_modules/.bin/x, \curl → curl/x.
- * unambiguous = für „ohne Rückfrage“ eindeutig (bloßer Name oder Systemordner). Ein Pfad im Projekt
- * (./x, node_modules/.bin/x) könnte ein anderes Programm sein → nur für abgelehnt/fragen/Netzwerk gleichgesetzt.
+ * Resolve the program name: /usr/bin/curl, ./node_modules/.bin/x, \curl → curl/x.
+ * unambiguous = unambiguous for "without asking" (bare name or system folder). A path in the project
+ * (./x, node_modules/.bin/x) could be a different program → only treated as equal for rejected/ask/network.
  */
 export function resolveProgram(token: string): { name: string; unambiguous: boolean } {
-  const t = token.replace(/^\\+/, '').replace(/^=(?=[^=])/, '') // zsh: =curl = Pfad von curl
-  // Programmnamen klein: macOS-Dateisysteme unterscheiden nicht, CURL startet curl
+  const t = token.replace(/^\\+/, '').replace(/^=(?=[^=])/, '') // zsh: =curl = path of curl
+  // Program names lowercase: macOS file systems don't distinguish, CURL starts curl
   if (!t.includes('/')) return { name: t.toLowerCase(), unambiguous: true }
   const name = basename(t).toLowerCase()
   return { name, unambiguous: isAbsolute(t) && SYSTEM_BIN_DIRS.has(dirname(normalize(t))) }
 }
 
-// Umgebungsvariablen vor einem Befehl, die nichts ausführen können. Andere (GIT_EXTERNAL_DIFF, NODE_OPTIONS, PATH,
-// LD_PRELOAD, DYLD_*, BASH_ENV, GIT_SSH_COMMAND …) können beliebigen Code nachladen → immer fragen.
+// Environment variables before a command that can't execute anything. Others (GIT_EXTERNAL_DIFF, NODE_OPTIONS, PATH,
+// LD_PRELOAD, DYLD_*, BASH_ENV, GIT_SSH_COMMAND …) can load arbitrary code → always ask.
 const SAFE_ENV =
   /^(CI|NODE_ENV|FORCE_COLOR|NO_COLOR|TZ|LANG|LANGUAGE|LC_[A-Z]+|TERM|COLUMNS|LINES|DEBUG|VERBOSE|RUST_BACKTRACE|RUST_LOG|PYTHONUNBUFFERED|PYTHONDONTWRITEBYTECODE|HUSKY|SKIP_ENV_VALIDATION)$/
 
-/** Optionen mit eigenem Argument je Wrapper (das nächste Wort gehört zur Option, nicht zum Befehl). */
+/** Options with their own argument per wrapper (the next word belongs to the option, not the command). */
 const OPTS_WITH_ARG: Record<string, Set<string>> = {
   nice: new Set(['-n', '--adjustment']),
   timeout: new Set(['-s', '--signal', '-k', '--kill-after']),
@@ -627,16 +627,16 @@ function skipOptions(name: string, words: ShellWord[]): ShellWord[] {
     }
     i += withArg.has(t) ? 2 : 1
   }
-  if (name === 'timeout' || name === 'gtimeout') i++ // Dauer
+  if (name === 'timeout' || name === 'gtimeout') i++ // Duration
   return words.slice(i)
 }
 
 const DIFFLIKE = new Set(['diff', 'log', 'show', 'format-patch', 'whatchanged', 'range-diff', 'diff-tree', 'diff-files', 'diff-index', 'shortlog'])
 const GIT_GLOBAL_RISKY = /^(-c.*|-C.*|--config-env(=.*)?|--exec-path(=.*)?|--git-dir(=.*)?|--work-tree(=.*)?|--namespace(=.*)?|--super-prefix(=.*)?|--attr-source(=.*)?)$/
-// Konfigurationsschlüssel, über die git Programme startet
+// Configuration keys through which git starts programs
 export const GIT_EXEC_KEY = /(^|[=\s])(core\.|alias\.|credential\.|include\.|includeif\.|protocol\.)|\.(sshcommand|pager|editor|hookspath|fsmonitor|textconv|clean|smudge|process|driver|helper|command|cmd|external|uploadpack|receivepack|program|askpass)\b/i
 
-/** Gefährliche git-Optionen (führen Programme aus, schreiben Dateien, löschen Zweige) → immer fragen. */
+/** Dangerous git options (execute programs, write files, delete branches) → always ask. */
 export function gitRisk(args: ShellWord[]): string | null {
   let i = 0
   for (; i < args.length && args[i].text.startsWith('-'); i++) {
@@ -673,7 +673,7 @@ export function gitRisk(args: ShellWord[]): string | null {
   return null
 }
 
-/** Gefährliche Optionen anderer Programme (führen Befehle aus oder schreiben Dateien). */
+/** Dangerous options of other programs (execute commands or write files). */
 function programRisk(name: string, args: ShellWord[]): string | null {
   const texts = args.map((w) => w.text)
   switch (name) {
@@ -716,15 +716,15 @@ function programRisk(name: string, args: ShellWord[]): string | null {
   return null
 }
 
-// ---------- ausführungsrelevante Dateien ----------
-// Wer diese Dateien schreibt, lässt später Code laufen, ohne dass ein Befehl dafür gefragt wird:
-//  .git/ (config: core.hooksPath/pager/fsmonitor/sshCommand, Aliase; hooks/*; info/attributes: Filter-Treiber),
-//  .gitattributes (Filter-/Diff-Treiber), .gitmodules (Submodul-URLs, update=!befehl), .husky/, .githooks/,
-//  .pre-commit-config.yaml, lefthook (Git-Hooks), .envrc (direnv beim Betreten des Ordners), .npmrc/.yarnrc*
-//  (script-shell, yarnPath = JS beim nächsten yarn), .pnpmfile.cjs, .vscode/tasks.json (runOn: folderOpen),
-//  .claude/settings*.json + .claude/hooks (Hooks, Rechte der Claude-CLI), .mcp.json (MCP-Server = Programme),
-//  .codex/, .gemini/settings.json, opencode.json/.opencode/, .grok/ (Konfiguration, MCP-Server und Plugins der anderen CLIs).
-// Makefile u. ä. bewusst nicht: deren Inhalt läuft nur über einen Befehl, der selbst geprüft wird.
+// ---------- execution-relevant files ----------
+// Whoever writes these files gets code to run later without a command being asked for it:
+//  .git/ (config: core.hooksPath/pager/fsmonitor/sshCommand, aliases; hooks/*; info/attributes: filter drivers),
+//  .gitattributes (filter/diff drivers), .gitmodules (submodule URLs, update=!command), .husky/, .githooks/,
+//  .pre-commit-config.yaml, lefthook (git hooks), .envrc (direnv on entering the folder), .npmrc/.yarnrc*
+//  (script-shell, yarnPath = JS on the next yarn), .pnpmfile.cjs, .vscode/tasks.json (runOn: folderOpen),
+//  .claude/settings*.json + .claude/hooks (hooks, permissions of the Claude CLI), .mcp.json (MCP servers = programs),
+//  .codex/, .gemini/settings.json, opencode.json/.opencode/, .grok/ (configuration, MCP servers and plugins of the other CLIs).
+// Deliberately not Makefile and the like: their content only runs via a command that is itself checked.
 const PROTECTED_DIRS = new Set(['.git', '.husky', '.githooks', '.codex', '.opencode', '.grok'])
 const PROTECTED_FILES = new Set([
   '.gitattributes',
@@ -742,7 +742,7 @@ const PROTECTED_FILES = new Set([
   'opencode.jsonc'
 ])
 
-/** Grund, falls ein Pfad eine ausführungsrelevante Datei ist (Schreiben → immer fragen), sonst null. */
+/** Reason if a path is an execution-relevant file (writing → always ask), otherwise null. */
 export function protectedPathReason(p: string): string | null {
   if (!p) return null
   const segs = normalize(p).split(/[\\/]+/).filter(Boolean)
@@ -760,36 +760,36 @@ export function protectedPathReason(p: string): string | null {
 
 const WRITERS = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'rsync', 'dd', 'touch', 'truncate', 'sed', 'gsed', 'perl', 'chmod', 'patch', 'unzip', 'tar'])
 
-// ---------- Teilbefehl analysieren ----------
+// ---------- Analyze subcommand ----------
 
 export interface PartInfo {
-  /** Programm (aufgelöst) + Argumente nach Abwickeln von Wrappern und Variablen-Zuweisungen. */
+  /** Program (resolved) + arguments after unwrapping wrappers and variable assignments. */
   tokens: string[]
-  /** Programmname für „ohne Rückfrage“ eindeutig? */
+  /** Is the program name unambiguous for "without asking"? */
   autoOk: boolean
-  /** Verschachtelte Shell-Befehle (bash -c, eval, find -exec), werden rekursiv geprüft. */
+  /** Nested shell commands (bash -c, eval, find -exec), checked recursively. */
   nested: string[]
-  /** Die Shell selbst (bash -c …) – Ergebnis = Ergebnis der verschachtelten Befehle. */
+  /** The shell itself (bash -c …) – result = result of the nested commands. */
   shellOnly: boolean
-  /** Grund für „immer fragen, nie merken“. */
+  /** Reason for "always ask, never remember". */
   hard: string | null
-  /** Interpreter: ein „ohne Rückfrage“-Muster greift nur bei exakt gleichem Befehl. */
+  /** Interpreter: a "without asking" pattern only applies to the exact same command. */
   interpreter: boolean
-  /** git ohne globale Optionen (git -C x push → git push) für abgelehnt/immer fragen/Netzwerk. */
+  /** git without global options (git -C x push → git push) for rejected/always ask/network. */
   alt: string[] | null
-  /** Für die Stufe „Frei im Arbeitsordner“ (levels.ts): sudo/doas/su …, falls vorangestellt. */
+  /** For the level "Frei im Arbeitsordner" (levels.ts): sudo/doas/su …, if prefixed. */
   elevated?: string
-  /** Programmname steht erst zur Laufzeit fest ($CMD …) bzw. eval mit Variablen. */
+  /** Program name only determined at runtime ($CMD …) or eval with variables. */
   dynProgram?: boolean
-  /** Inhalt nicht prüfbar (Interpreter, Skript, Paket-Runner, verzögerte Runner …) – Ausführung ohne Einblick. */
+  /** Content not checkable (interpreter, script, package runner, deferred runners …) – execution without insight. */
   opaque?: boolean
-  /** xargs/parallel/watch/entr davor: Argumente kommen erst zur Laufzeit. */
+  /** xargs/parallel/watch/entr in front: arguments only come at runtime. */
   repeater?: string
-  /** Schreibt in eine ausführungsrelevante Datei (.git/, Hooks, .envrc …). */
+  /** Writes to an execution-relevant file (.git/, hooks, .envrc …). */
   protectedWrite?: boolean
 }
 
-/** Wörter wieder zu einem Muster-Text; Leerzeichen innerhalb eines Worts werden ersetzt, damit Muster nur an Wortgrenzen greifen. */
+/** Words back into a pattern text; spaces inside a word are replaced so patterns only match at word boundaries. */
 const WORD_SPACE = '\u2423'
 export const joinWords = (ws: string[]) => ws.map((w) => w.replace(/\s+/g, WORD_SPACE)).join(' ')
 
@@ -798,11 +798,11 @@ export function analyzePart(part: string): PartInfo {
   const info: PartInfo = { tokens: [], autoOk: true, nested: [], shellOnly: false, hard: null, interpreter: false, alt: null }
   const hard = (r: string) => (info.hard = info.hard ?? r)
   for (let guard = 0; guard < 12; guard++) {
-    // Schlüsselwörter (!, if, then, do, {, …) überspringen; for/select/case: Kopf ist kein Befehl → nur Rückfrage
+    // Skip keywords (!, if, then, do, {, …); for/select/case: the head is not a command → only prompt
     while (words.length && SHELL_KEYWORDS.has(words[0].text)) {
       const kw = words[0].text
       words = words.slice(1)
-      // function f { … } / coproc NAME { … }: Rumpf ab „{“ als eigenen Befehl prüfen
+      // function f { … } / coproc NAME { … }: check the body from "{" as a separate command
       const brace = words.findIndex((w) => w.text === '{')
       if ((kw === 'function' || kw === 'coproc') && brace >= 0) {
         hard(tr('Shell construct “{keyword}” – never without asking', { keyword: kw }))
@@ -819,7 +819,7 @@ export function analyzePart(part: string): PartInfo {
         return info
       }
     }
-    // Variablen-Zuweisungen vor dem Befehl
+    // Variable assignments before the command
     while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0].text)) {
       const name = words[0].text.split('=')[0]
       if (!SAFE_ENV.test(name)) {
@@ -829,7 +829,7 @@ export function analyzePart(part: string): PartInfo {
       words = words.slice(1)
     }
     if (!words.length) {
-      // nur Zuweisungen oder nur Schlüsselwörter (fi, done, }) – kein eigener Befehl
+      // only assignments or only keywords (fi, done, }) – not a command of its own
       info.tokens = lexWords(part)
         .map((w) => w.text)
         .filter((t) => !SHELL_KEYWORDS.has(t))
@@ -846,7 +846,7 @@ export function analyzePart(part: string): PartInfo {
       return info
     }
     const { name, unambiguous } = resolveProgram(w0.text)
-    // Großbuchstaben im Programmnamen (GIT status): kein „ohne Rückfrage“, nichts merken
+    // Uppercase letters in the program name (GIT status): no "without asking", remember nothing
     if (/[A-Z]/.test(w0.text)) info.autoOk = false
     if (!unambiguous) info.autoOk = false
     const rest = words.slice(1)
@@ -903,7 +903,7 @@ export function analyzePart(part: string): PartInfo {
         info.tokens = [name, ...rest.map((w) => w.text)]
         return info
       }
-      if (lname === 'watch') info.nested.push(after.map((w) => w.text).join(' ')) // watch übergibt an sh -c
+      if (lname === 'watch') info.nested.push(after.map((w) => w.text).join(' ')) // watch passes on to sh -c
       words = after
       continue
     }
@@ -919,7 +919,7 @@ export function analyzePart(part: string): PartInfo {
     }
     info.tokens = [name, ...rest.map((w) => w.text)]
     if (SHELLS.has(lname)) {
-      // bash -c 'skript' → Skript prüfen; bash datei.sh / bash < x → nicht prüfbar
+      // bash -c 'script' → check the script; bash file.sh / bash < x → not checkable
       let i = 0
       let hasC = false
       for (; i < rest.length && /^[-+]/.test(rest[i].text); i++) {
@@ -979,7 +979,7 @@ export function analyzePart(part: string): PartInfo {
     const risk = programRisk(lname, rest)
     if (risk) hard(risk)
     if (lname === 'find') {
-      // find … -exec befehl {} ; → befehl zusätzlich prüfen (abgelehnt/immer fragen)
+      // find … -exec command {} ; → additionally check command (rejected/always ask)
       const texts = rest.map((w) => w.text)
       texts.forEach((t, k) => {
         if (['-exec', '-execdir', '-ok', '-okdir'].includes(t)) {
@@ -1007,11 +1007,11 @@ export function analyzePart(part: string): PartInfo {
 
 const NETWORK_CMDS = new Set(['curl', 'wget', 'ssh', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'telnet', 'ftp', 'http', 'https', 'ping'])
 /**
- * git-Unterbefehle mit eigenen Unter-Unterbefehlen (git remote add, git stash drop …): ein Muster „git remote“ deckt nur
- * die lesenden ab (erstes Wort dahinter aus dieser Liste, bzw. gar keins). Leere Liste = nur ohne weiteres Wort.
+ * git subcommands with their own sub-subcommands (git remote add, git stash drop …): a pattern "git remote" only covers
+ * the read-only ones (first word after it from this list, or none at all). Empty list = only without a further word.
  */
 export const GIT_MULTI: Record<string, Set<string>> = {
-  // „show“ fragt ohne -n den Server ab (Netzwerk), daher nicht lesend
+  // "show" queries the server without -n (network), hence not read-only
   remote: new Set(['get-url']),
   stash: new Set(['list', 'show']),
   submodule: new Set(['status', 'summary']),
@@ -1030,14 +1030,14 @@ export const GIT_MULTI: Record<string, Set<string>> = {
   rerere: new Set(['status', 'diff', 'remaining']),
   credential: new Set([])
 }
-/** Schalter, die vor dem Unter-Unterbefehl stehen dürfen (git remote -v set-url … bleibt schreibend). */
+/** Switches that may precede the sub-subcommand (git remote -v set-url … stays writing). */
 const GIT_MULTI_FLAGS: Record<string, Set<string>> = { remote: new Set(['-v', '--verbose']) }
-/** Hier sind die lesenden Einträge selbst Optionen (git tag -l <muster>), dahinter folgen nur Muster oder Schlüssel. */
+/** Here the read-only entries are options themselves (git tag -l <pattern>), only patterns or keys follow. */
 const GIT_MULTI_OPTION_MODE = new Set(['config', 'tag', 'replace'])
 
 /**
- * Prüft „git <sub> …“ mit Unter-Unterbefehlen: führende Schalter überspringen, dann muss das nächste Wort lesend sein
- * (bzw. gar keins folgen). Liefert den Index hinter dem geprüften Wort oder null (nicht lesend).
+ * Checks "git <sub> …" with sub-subcommands: skip leading switches, then the next word must be read-only
+ * (or none follow at all). Returns the index after the checked word or null (not read-only).
  */
 function gitMultiReadEnd(lcTokens: string[], multi: Set<string>): number | null {
   const sub = lcTokens[1]
@@ -1050,10 +1050,10 @@ function gitMultiReadEnd(lcTokens: string[], multi: Set<string>): number | null 
   return multi.has(next) ? i + 1 : null
 }
 
-/** Ohne weiteres Wort nicht lesend (git stash = git stash push). */
+/** Without a further word not read-only (git stash = git stash push). */
 const GIT_MULTI_BARE_WRITES = new Set(['stash', 'update-ref', 'maintenance', 'bisect', 'worktree', 'lfs', 'sparse-checkout', 'symbolic-ref', 'credential', 'rerere'])
 
-/** Netzwerk über Unter-Unterbefehle (Programm, Unterbefehl, Unter-Unterbefehl). */
+/** Network via sub-subcommands (program, subcommand, sub-subcommand). */
 const NETWORK_TRIPLES: string[][] = [
   ['git', 'submodule', 'update'],
   ['git', 'submodule', 'init'],
@@ -1082,7 +1082,7 @@ const NETWORK_SUB: Record<string, string[]> = {
   npx: []
 }
 
-/** Greift der Befehl aufs Netz zu? (Heuristik nach Programm und Unterbefehl; Wrapper und Pfade werden aufgelöst) */
+/** Does the command access the network? (heuristic by program and subcommand; wrappers and paths are resolved) */
 export function isNetworkCommand(part: string): boolean {
   const info = analyzePart(part)
   const tokens = info.alt ?? info.tokens
@@ -1093,7 +1093,7 @@ export function isNetworkCommand(part: string): boolean {
   if (bin === 'npx' || bin === 'bunx' || bin === 'pnpx' || bin === 'uvx') return true
   const subs = NETWORK_SUB[bin]
   if (!subs) return false
-  // git -C x push u. ä.: erster Nicht-Options-Token
+  // git -C x push and the like: first non-option token
   const b = tokens.slice(1).find((t) => !t.startsWith('-'))
   if (b && subs.includes(b)) return true
   const nonOpt = tokens.filter((t) => !t.startsWith('-'))
@@ -1101,18 +1101,18 @@ export function isNetworkCommand(part: string): boolean {
 }
 
 /**
- * Vorschlag, was „immer erlauben“ für einen Befehl merkt: Programm + Unterbefehle bis zur ersten Option/Datei (max. 3 Wörter).
- * Mindestens zwei Wörter (Programm + Unterbefehl): ein einzelnes „npm“/„git“/„make“ wäre eine Pauschale für alles.
- * Leer (= nichts merken), wenn das Programm eine Pauschale wäre (Shell, Interpreter, Wrapper, sudo, xargs …).
+ * Suggestion of what "always allow" remembers for a command: program + subcommands up to the first option/file (max. 3 words).
+ * At least two words (program + subcommand): a single "npm"/"git"/"make" would be a blanket rule for everything.
+ * Empty (= remember nothing) if the program would be a blanket rule (shell, interpreter, wrapper, sudo, xargs …).
  */
 export function rememberPatternFor(part: string): string {
   const a = analyzePart(part)
   const tokens = a.tokens
   if (!tokens.length || a.hard || a.nested.length || isBlanketProgram(tokens[0])) return ''
-  // git remote/stash/submodule …: nur das 3-Wort-Muster mit lesendem Unter-Unterbefehl merken, sonst nichts
+  // git remote/stash/submodule …: only remember the 3-word pattern with a read-only sub-subcommand, otherwise nothing
   const multi = tokens[0] === 'git' ? GIT_MULTI[tokens[1] ?? ''] : undefined
   if (multi) {
-    // nur „git <sub> <lesendes Wort>“ ohne vorangestellte Schalter – ein Muster, das auf einen Schalter endet, merken wir nicht
+    // only "git <sub> <read-only word>" without preceding switches – we don't remember a pattern ending in a switch
     const third = tokens[2]
     if (!third || !multi.has(third) || (third.startsWith('-') && !GIT_MULTI_OPTION_MODE.has(tokens[1]))) return ''
     if (/[A-Z]/.test(lexWords(part).map((w) => w.text).join(' '))) return ''
@@ -1124,8 +1124,8 @@ export function rememberPatternFor(part: string): string {
     if (out.length > 0 && (t.startsWith('-') || /[/.=:"'$*?[{~\\\s]/.test(t))) break
     out.push(t)
   }
-  // kein gemerktes Wort darf selbst ein Wrapper/Interpreter sein (z. B. „uv run bash“)
-  // Muster mit Großbuchstaben nie merken (auch wenn der Programmname für den Vergleich kleingeschrieben wurde)
+  // no remembered word may itself be a wrapper/interpreter (e.g. "uv run bash")
+  // Never remember patterns with uppercase letters (even if the program name was lowercased for the comparison)
   const rawWords = lexWords(part).map((w) => w.text)
   if (out.some((w) => /[A-Z]/.test(w) || rawWords.some((r) => r !== w && r.toLowerCase() === w))) return ''
   if (out.some((w) => isBlanketProgram(resolveProgram(w).name)) || out.some((w, k) => k > 0 && RUNNER_SUBCOMMANDS[out[k - 1]]?.includes(w))) return ''
@@ -1133,22 +1133,22 @@ export function rememberPatternFor(part: string): string {
   return out.length >= 2 ? out.join(' ') : ''
 }
 
-/** Greift ein „ohne Rückfrage“-Muster für den (abgewickelten) Befehl? Pauschalen für Wrapper/Shells nie, Interpreter nur exakt. */
+/** Does a "without asking" pattern apply to the (unwrapped) command? Never blanket rules for wrappers/shells, interpreters only exact. */
 export function autoAllowMatches(pattern: string, canon: string, interpreter: boolean): boolean {
   let p = normCmd(pattern)
   const first = resolveProgram(lexWords(p)[0]?.text ?? '').name
   if (!first) return false
   const rest = p.split(' ').slice(1)
-  p = [first, ...rest].join(' ') // Programmname des Musters klein (Argumente bleiben, npm run TEST ≠ npm run test)
+  p = [first, ...rest].join(' ') // The pattern's program name lowercase (arguments stay, npm run TEST ≠ npm run test)
   if (isBlanketProgram(first)) return interpreter && INTERPRETER_RE.test(first) && p.split(' ').length > 1 && joinWords(lexWords(p).map((w) => w.text)) === canon
   return matchesPrefix(p, canon)
 }
 
 /**
- * Positivliste der Optionen, die hinter einem „ohne Rückfrage“-Präfix stehen dürfen (je Programm/Unterbefehl, längster
- * Treffer gilt). Grundsatz: Argumente hinter dem Präfix sind nur Wörter ohne führendes „-“ und ohne „=“ oder Optionen aus
- * dieser Liste. Alles andere wird gefragt – damit sind abgekürzte Langoptionen (git branch --del = --delete, getopt_long),
- * --userconfig/--script-shell bei npm, make --ev=/-C/X::= u. ä. auf einmal erledigt, ohne jedes Programm zu kennen.
+ * Allow list of options that may follow a "without asking" prefix (per program/subcommand, longest
+ * match applies). Principle: arguments after the prefix are only words without a leading "-" and without "=" or options from
+ * this list. Everything else is asked – this handles abbreviated long options (git branch --del = --delete, getopt_long),
+ * --userconfig/--script-shell for npm, make --ev=/-C/X::= and the like all at once, without knowing every program.
  */
 const SAFE_OPTIONS: Record<string, RegExp> = {
   'git status': /^(-s|--short|-b|--branch|--porcelain|-sb)$/,
@@ -1162,33 +1162,33 @@ const SAFE_OPTIONS: Record<string, RegExp> = {
 }
 
 /**
- * Programme, für die „immer erlauben“ das einzelne Programmwort merken darf: sie legen nur Ordner/leere Dateien an
- * (keine Inhalte lesen, nichts ausführen, nichts löschen). Ohne diese Liste bot eine Karte für „mkdir -p test“ nie
- * „Immer erlauben“ an, weil Einzelwörter sonst als Pauschale gelten (npm, git, make …).
+ * Programs for which "always allow" may remember the single program word: they only create folders/empty files
+ * (read no contents, execute nothing, delete nothing). Without this list a card for "mkdir -p test" never offered
+ * "Immer erlauben", because single words otherwise count as blanket rules (npm, git, make …).
  */
 const SINGLE_WORD_REMEMBER = new Set(['mkdir', 'touch'])
 
 /**
- * „Ohne Rückfrage“ für einen abgewickelten Befehl: 'allow', ein Grund (Muster passt, aber ein Argument ist nicht
- * erlaubt → fragen, nicht merkbar) oder null (kein Muster passt).
+ * "Without asking" for an unwrapped command: 'allow', a reason (pattern matches, but an argument isn't
+ * allowed → ask, not rememberable) or null (no pattern matches).
  */
 function autoAllowArgs(patterns: string[], tokens: string[], canon: string): 'allow' | string | null {
   let reason: string | null = null
   for (const pat of patterns) {
     if (!autoAllowMatches(pat, canon, false)) continue
     const pw = normCmd(pat).split(' ')
-    if (pw.slice(0, -1).includes('*')) continue // Platzhalter mitten im Muster: nie ohne Rückfrage
+    if (pw.slice(0, -1).includes('*')) continue // Wildcard in the middle of the pattern: never without asking
     const fixed = pw.filter((w) => w !== '*').length
     const lcTokens = tokens.map((t) => t.toLowerCase())
     const key = Object.keys(SAFE_OPTIONS)
       .filter((k) => k.split(' ').every((w, i) => lcTokens[i] === w))
       .sort((a, b) => b.length - a.length)[0]
-    // „*“ am Ende steht für genau ein Wort (Skriptname o. ä.), das denselben Regeln folgt
+    // "*" at the end stands for exactly one word (script name or the like) that follows the same rules
     let extra = tokens.slice(fixed)
-    // git remote/stash/…: deckt das Muster nur „git <sub>“ ab, muss das nächste Wort lesend sein (sonst git remote add …)
+    // git remote/stash/…: if the pattern only covers "git <sub>", the next word must be read-only (otherwise git remote add …)
     const multi = lcTokens[0] === 'git' ? GIT_MULTI[lcTokens[1] ?? ''] : undefined
     if (multi) {
-      // unabhängig von der Musterlänge: auch ein gemerktes „git remote -v“ darf kein „git remote -v set-url …“ decken
+      // regardless of pattern length: even a remembered "git remote -v" must not cover "git remote -v set-url …"
       const end = gitMultiReadEnd(lcTokens, multi)
       if (end === null) {
         reason = reason ?? tr('‚{command}‘ is not read-only – only with asking', { command: tokens.slice(0, 4).join(' ') })
@@ -1204,11 +1204,11 @@ function autoAllowArgs(patterns: string[], tokens: string[], canon: string): 'al
 }
 
 export interface PermissionContext {
-  /** Projektordner und Thread-Arbeitsordner (Worktree). */
+  /** Project folder and thread work folder (worktree). */
   roots: string[]
-  /** Basis für relative Pfade (Arbeitsordner des Threads). */
+  /** Base for relative paths (the thread's work folder). */
   cwd: string
-  /** Nur lesend freie Ordner (Leitstands Skill-Bibliothek): Lesen ohne Karte, Schreiben fragt weiter. */
+  /** Folders free for reading only (Leitstand's skill library): reading without a card, writing still asks. */
   readRoots?: string[]
 }
 
@@ -1253,7 +1253,7 @@ export function pathOf(input: Record<string, unknown>): string | null {
   return null
 }
 
-/** Liegt p in einem der Ordner (oder ist es einer davon)? */
+/** Is p inside one of the folders (or is it one of them)? */
 export function isInside(p: string, dirs: string[]): boolean {
   return dirs.some((d) => {
     const dd = resolve(d)
@@ -1264,20 +1264,20 @@ export function isInside(p: string, dirs: string[]): boolean {
 const networkVerdict = (n: NetworkPolicy): PermissionVerdict => (n === 'allow' ? 'allow' : n === 'deny' ? 'deny' : 'ask')
 const networkDenied = (): PermissionCheck => ({ verdict: 'deny', reason: tr('Network access is denied in this project'), canRemember: false, remember: null })
 
-// Trenner für die Rohtext-Prüfung: Leerraum und Shell-Zeichen (Wort = alles dazwischen)
+// Separators for the raw text check: whitespace and shell characters (word = everything in between)
 const RAW_SEP = /[\s`(){};|&<>"'=$#]+/
 
 /**
- * Netz gegen künftige Parser-Lücken: grobe Prüfung des Rohtexts nach Wörtern aus „abgelehnt“-Regeln (alle Wörter der Regel
- * zusammenhängend, „*“ und alles danach ignoriert) und – bei „Netzwerk: ablehnen“ – nach Netzwerk-Programmen.
- * Falsch-Positive (echo curl, Commit-Nachricht mit „curl“) sind bewusst in Kauf genommen.
+ * Safety net against future parser gaps: rough check of the raw text for words from "rejected" rules (all words of the rule
+ * contiguous, "*" and everything after ignored) and – with "Netzwerk: ablehnen" – for network programs.
+ * False positives (echo curl, commit message with "curl") are deliberately accepted.
  */
 function rawTextNet(perms: ProjectPermissions, command: string): PermissionCheck | null {
-  // zwei Lesarten, beide ohne Quote-Logik: Anführungszeichen als Trenner und Anführungszeichen (samt $ davor) entfernt
+  // two readings, both without quote logic: quotes as separators and quotes (including a preceding $) removed
   // (r""m → rm, cu''rl → curl, cu$'r'l → curl)
   const base = command.replace(/\\\n/g, '').replace(/\\/g, '').toLowerCase()
   const words = [...base.split(RAW_SEP), '\u0000', ...base.replace(/\$?["']/g, '').split(RAW_SEP)].filter(Boolean)
-  // erstes Wort als Programm aufgelöst (/usr/bin/curl, =curl), die übrigen wörtlich
+  // first word resolved as program (/usr/bin/curl, =curl), the rest literally
   const hasSeq = (seq: string[]) =>
     seq.length > 0 && words.some((_, i) => seq.every((s, k) => (k === 0 ? resolveProgram(words[i]).name === resolveProgram(s).name : words[i + k] === s)))
   for (const rule of perms.deny) {
@@ -1299,12 +1299,12 @@ function rawTextNet(perms: ProjectPermissions, command: string): PermissionCheck
 }
 
 /**
- * „Einfacher“ Befehl: nur Buchstaben, Ziffern, Leerzeichen und - _ . / , : = + @ %, Teile getrennt durch &&, ; oder |;
- * am Ende erlaubt: 2>&1, >/dev/null, 2>/dev/null. Nur solche Befehle können „ohne Rückfrage“ laufen oder gemerkt werden –
- * so bleibt jede künftige Lücke im Shell-Parser (Quotes, $'…', #-Kommentare …) für ALLOW folgenlos.
+ * "Simple" command: only letters, digits, spaces and - _ . / , : = + @ %, parts separated by &&, ; or |;
+ * allowed at the end: 2>&1, >/dev/null, 2>/dev/null. Only such commands can run "without asking" or be remembered –
+ * so any future gap in the shell parser (quotes, $'…', # comments …) has no consequence for ALLOW.
  */
 export function isSimpleCommand(command: string): boolean {
-  // 2>&1 und >/dev/null am Ende eines Teils (auch vor „| tail“) sind harmlos
+  // 2>&1 and >/dev/null at the end of a part (also before "| tail") are harmless
   const strip = (x: string) => {
     let c = x.trim()
     for (let prev = ''; prev !== c; ) {
@@ -1327,11 +1327,11 @@ const notSimple = (): PermissionCheck => ({
   remember: null
 })
 
-/** Prüft einen Shell-Befehl gegen die Projekt-Rechte (verschachtelte Befehle in bash -c, eval, find -exec rekursiv). */
+/** Checks a shell command against the project permissions (nested commands in bash -c, eval, find -exec recursively). */
 export function checkCommand(perms: ProjectPermissions, command: string, depth = 0): PermissionCheck {
   if (depth > 4) return { verdict: 'ask', reason: tr('Command nested too deeply'), canRemember: false, remember: null }
-  // Heredoc-Text ist Eingabe, keine Befehle (Ersetzungen darin bleiben als eigene Zeilen); abgelehnte Muster prüft die
-  // Rohtext-Prüfung unten weiter am Originaltext – auch im Heredoc (python3 - <<EOF … os.system('rm -rf /') …)
+  // Heredoc text is input, not commands (substitutions in it remain as separate lines); rejected patterns are still checked by
+  // the raw text check below on the original text – also in the heredoc (python3 - <<EOF … os.system('rm -rf /') …)
   const original = command
   if (depth === 0) command = stripHeredocs(command).command
   const { parts, complex, redirects, piped } = splitCommand(command)
@@ -1349,7 +1349,7 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
     const r = protectedPathReason(target)
     if (r) addAsk({ reason: tr('Redirect into an execution-relevant file: {file}', { file: r }), forced: true, remember: '' })
   }
-  // Befehlsersetzungen (`…`, $(…), auch in "…") als eigene Befehle prüfen
+  // Check command substitutions (`…`, $(…), also in "…") as separate commands
   for (const sub of extractSubstitutions(command)) {
     const r = checkCommand(perms, sub, depth + 1)
     if (r.verdict === 'deny') return r
@@ -1359,7 +1359,7 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
     const a = analyzePart(part)
     const canon = joinWords(a.tokens)
     const alt = a.alt ? joinWords(a.alt) : null
-    // abgelehnt/immer fragen: ohne Groß-/Kleinschreibung (strenger, CURL = curl)
+    // rejected/always ask: case-insensitive (stricter, CURL = curl)
     const lc = (x: string) => x.toLowerCase()
     const hit = (p: string) =>
       matchesAnywhere(lc(p), lc(part)) || matchesAnywhere(lc(p), lc(canon)) || (alt !== null && matchesAnywhere(lc(p), lc(alt)))
@@ -1376,8 +1376,8 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
       addAsk({ reason: tr('‚{pattern}‘ is always asked', { pattern: al }), forced: true, remember: '' })
       continue
     }
-    if (piped[idx] && isStdinFilter(part)) continue // liest nur die Ausgabe des vorigen Befehls
-    if (a.shellOnly && !a.hard) continue // Ergebnis = verschachtelte Befehle
+    if (piped[idx] && isStdinFilter(part)) continue // only reads the output of the previous command
+    if (a.shellOnly && !a.hard) continue // Result = nested commands
     if (a.hard) {
       if (a.interpreter && perms.autoAllow.some((p) => autoAllowMatches(p, canon, true))) continue
       addAsk({ reason: a.hard, forced: true, remember: '' })
@@ -1400,7 +1400,7 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
     }
     addAsk({ reason: a.autoOk ? tr('No matching pattern “without asking”') : tr('Program with path – only with asking'), forced: !remember, remember })
   }
-  // Netz: findet die grobe Rohtext-Prüfung ein abgelehntes Wort, gilt „abgelehnt“ auch ohne Treffer der Zerlegung
+  // Network: if the rough raw text check finds a rejected word, "rejected" applies even without a match from parsing
   if (depth === 0) {
     const net = rawTextNet(perms, original)
     if (net) return net
@@ -1414,10 +1414,10 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
   return { verdict: 'ask', reason: fin.reason, canRemember, remember: canRemember ? { kind: 'command', value: fin.remember } : null }
 }
 
-// Lebenszyklus-Skripte, die npm/pnpm/yarn ohne eigenen Befehl starten
+// Lifecycle scripts that npm/pnpm/yarn start without their own command
 const LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare', 'preprepare', 'postprepare', 'prepublish', 'prepublishOnly', 'prepack', 'postpack', 'uninstall']
 
-/** Skript-Namen, die über ein „ohne Rückfrage“-Muster laufen (npm test, npm run lint …): deren Änderung = Code ohne Rückfrage. */
+/** Script names that run via a "without asking" pattern (npm test, npm run lint …): changing them = code without asking. */
 function autoAllowedScriptNames(perms: ProjectPermissions): string[] {
   const out = new Set<string>()
   for (const p of perms.autoAllow) {
@@ -1432,7 +1432,7 @@ function autoAllowedScriptNames(perms: ProjectPermissions): string[] {
   return [...out]
 }
 
-/** Ändert ein Schreibzugriff auf package.json Skripte, die ohne Rückfrage laufen würden? */
+/** Does a write to package.json change scripts that would run without asking? */
 function touchesAutoScripts(perms: ProjectPermissions, input: Record<string, unknown>): boolean {
   const texts: string[] = []
   const collect = (v: unknown) => {
@@ -1441,7 +1441,7 @@ function touchesAutoScripts(perms: ProjectPermissions, input: Record<string, unk
     else if (v && typeof v === 'object') Object.values(v).forEach(collect)
   }
   for (const k of ['content', 'new_string', 'newString', 'edits', 'new_source', 'patch']) collect(input[k])
-  // Unified Diff (OpenCode): nur hinzugefügte Zeilen
+  // Unified diff (OpenCode): only added lines
   if (typeof input.diff === 'string') texts.push(input.diff.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n'))
   const t = texts.join('\n')
   if (!t) return false
@@ -1452,10 +1452,10 @@ function touchesAutoScripts(perms: ProjectPermissions, input: Record<string, unk
   return keys.some((k) => new RegExp(`"${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*:`).test(t))
 }
 
-/** Prüft einen beliebigen Werkzeug-Aufruf (Name wie von der Harness gemeldet). */
+/** Checks an arbitrary tool call (name as reported by the harness). */
 export function evaluatePermission(perms: ProjectPermissions, ctx: PermissionContext, toolName: string, input: Record<string, unknown>): PermissionCheck {
   const cat = toolCategory(toolName)
-  // Connector-Werkzeuge (mcp__<connector>__<werkzeug>): werkzeuggenaue Regel vor Connector-Regel, „ablehnen“ ohne Karte
+  // Connector tools (mcp__<connector>__<tool>): tool-specific rule before connector rule, "reject" without a card
   const mcp = splitMcpToolName(toolName)
   if (mcp?.tool) {
     const { policy, source } = connectorPolicy(perms, mcp.server, mcp.tool)
@@ -1467,7 +1467,7 @@ export function evaluatePermission(perms: ProjectPermissions, ctx: PermissionCon
     return { verdict: 'ask', reason: tr('Connector tool ({connector} → {tool})', vars), canRemember: true, remember: { kind: 'tool', value: toolName } }
   }
   if ((perms.denyTools ?? []).includes(toolName)) return { verdict: 'deny', reason: tr('‚{tool}‘ is denied in this project', { tool: toolName }), canRemember: false, remember: null }
-  // „mcp__github“ erlaubt alle Werkzeuge dieses Connectors (mcp__github__*)
+  // "mcp__github" allows all tools of this connector (mcp__github__*)
   if (cat !== 'shell' && cat !== 'file' && perms.allowTools.some((t) => t === toolName || (t.startsWith('mcp__') && toolName.startsWith(t + '__')))) {
     if (cat === 'web' && perms.network === 'deny') return networkDenied()
     return { verdict: 'allow', reason: tr('‚{tool}‘ is allowed in this project', { tool: toolName }), canRemember: false, remember: null }
@@ -1504,12 +1504,12 @@ export function evaluatePermission(perms: ProjectPermissions, ctx: PermissionCon
   return { verdict: 'ask', reason: tr('Tool without a project rule'), canRemember: true, remember: { kind: 'tool', value: toolName } }
 }
 
-/** Wendet „immer erlauben“ auf die Rechte an (liefert neue Rechte). */
+/** Applies "always allow" to the permissions (returns new permissions). */
 export function applyRemember(perms: ProjectPermissions, remember: NonNullable<PermissionCheck['remember']>): ProjectPermissions {
   const add = (list: string[], v: string) => (list.includes(v) ? list : [...list, v])
   switch (remember.kind) {
     case 'command':
-      // Pauschalen für Shells/Interpreter/Wrapper nie speichern (auch wenn eine alte Karte sie anbietet)
+      // Never store blanket rules for shells/interpreters/wrappers (even if an old card offers them)
       if (!remember.value || isBlanketProgram(resolveProgram(remember.value.split(' ')[0]).name)) return perms
       return { ...perms, autoAllow: add(perms.autoAllow, remember.value) }
     case 'dir':

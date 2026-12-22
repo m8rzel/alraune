@@ -1,4 +1,4 @@
-// Herunterladen: welche Formate es je Artefakt-Art gibt (eine Liste für Menüs, IPC und das Harness-Werkzeug)
+// Downloading: which formats exist per artifact kind (one list for menus, IPC and the harness tool)
 import type { Artifact } from './types'
 import { t } from './i18n'
 

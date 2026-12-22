@@ -1,11 +1,11 @@
-// Speicheranzeige je Projekt im Datenordner und Aufräumen verwaister Worktrees.
-// Größen per `du -sk` (eigener Prozess, blockiert den Hauptprozess nicht; folgt keinen Symlinks).
-// Aufräumen entfernt ausschließlich Ordner unter <dataDir>/worktrees/<projectId>/, die
-//   - von keinem Thread mehr genutzt werden,
-//   - von git als Neben-Worktree registriert sind (nie der Haupt-Worktree, nie der Projektordner),
-//   - einen eigenen leitstand/*-Branch ausgecheckt haben,
-//   - keine uncommitteten oder ungetrackten Dateien haben.
-// Entfernt wird mit `git worktree remove` ohne --force; der Branch bleibt erhalten (Commits gehen nicht verloren).
+// Storage display per project in the data folder and cleanup of orphaned worktrees.
+// Sizes via `du -sk` (own process, does not block the main process; follows no symlinks).
+// Cleanup removes only folders under <dataDir>/worktrees/<projectId>/ that
+//   - are no longer used by any thread,
+//   - are registered by git as a secondary worktree (never the main worktree, never the project folder),
+//   - have their own leitstand/* branch checked out,
+//   - have no uncommitted or untracked files.
+// Removal uses `git worktree remove` without --force; the branch is kept (commits are not lost).
 import { execFile } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
@@ -28,14 +28,14 @@ const real = (p: string): string => {
 }
 const inside = (p: string, root: string) => p === root || p.startsWith(root + sep)
 
-/** Größe mehrerer Pfade in Byte per `du -sk` (fehlende Pfade = 0). Läuft als eigener Prozess. */
+/** Size of several paths in bytes via `du -sk` (missing paths = 0). Runs as its own process. */
 export function duBytes(paths: string[]): Promise<Map<string, number>> {
   const existing = paths.filter((p) => existsSync(p))
   const res = new Map<string, number>(paths.map((p) => [p, 0]))
   if (!existing.length) return Promise.resolve(res)
   return new Promise((done) => {
     execFile('/usr/bin/du', ['-sk', '--', ...existing], { timeout: 120000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, PATH: childPathEnv() } }, (_err, stdout) => {
-      // du meldet bei unlesbaren Unterordnern einen Fehlercode, liefert aber trotzdem Summen
+      // du reports an error code for unreadable subfolders, but still returns sums
       for (const line of String(stdout).split('\n')) {
         const m = line.match(/^(\d+)\t(.+)$/)
         if (m && res.has(m[2])) res.set(m[2], Number(m[1]) * 1024)
@@ -52,13 +52,13 @@ async function fileBytes(paths: string[]): Promise<number> {
       const st = await stat(p)
       if (st.isFile()) sum += st.size
     } catch {
-      /* fehlt – zählt nicht */
+      /* missing – does not count */
     }
   }
   return sum
 }
 
-/** Neben-Worktrees laut git (ohne den ersten = Haupt-Worktree), realpath. */
+/** Secondary worktrees according to git (without the first = main worktree), realpath. */
 async function registeredWorktrees(cwd: string): Promise<{ main: string | null; others: Map<string, string | null> } | null> {
   const r = await git(cwd, ['worktree', 'list', '--porcelain'])
   if (!r.ok) return null
@@ -75,7 +75,7 @@ async function registeredWorktrees(cwd: string): Promise<{ main: string | null; 
   return { main, others }
 }
 
-/** Prüft einen Worktree-Ordner auf Entfernbarkeit (ohne etwas zu ändern). */
+/** Checks whether a worktree folder can be removed (without changing anything). */
 export async function inspectWorktree(dir: string, threads: Thread[], projectPath: string): Promise<Omit<WorktreeInfo, 'bytes'> & { repoMain?: string }> {
   const name = basename(dir)
   const realDir = real(dir)
@@ -113,7 +113,7 @@ function worktreeDirs(projectId: string): string[] {
     })
 }
 
-/** Alle Threads (aller Projekte): ein Worktree kann nach dem Verschieben noch von einem Thread anderswo genutzt werden. */
+/** All threads (of all projects): after a move, a worktree may still be used by a thread elsewhere. */
 function allThreads(): Thread[] {
   const repo = getRepo()
   return repo.listProjects(true).flatMap((p) => repo.listThreads(p.id))
@@ -130,7 +130,7 @@ export async function projectStorage(projectId: string): Promise<ProjectStorage>
   const handoffDir = join(dataDir, 'handoff', 'incoming', projectId)
   const dirs = worktreeDirs(projectId)
 
-  // Artefakt-Dateien des Projekts, die außerhalb des eigenen Artefaktordners liegen (z. B. nach dem Verschieben eines Threads)
+  // Artifact files of the project that lie outside its own artifact folder (e.g. after moving a thread)
   const arts = repo.listArtifacts(projectId)
   const outside = new Set<string>()
   for (const a of arts) {
@@ -153,7 +153,7 @@ export async function projectStorage(projectId: string): Promise<ProjectStorage>
         .filter((n) => n.endsWith('.png') && ids.has(n.replace(/-v\d+\.png$/, '')))
         .map((n) => join(thumbsDir, n))
     } catch {
-      /* Cache nicht lesbar */
+      /* cache not readable */
     }
   }
   const thumbs = await fileBytes(thumbFiles)
@@ -185,7 +185,7 @@ export async function projectStorage(projectId: string): Promise<ProjectStorage>
   return { projectId, entries, total: entries.reduce((s, e) => s + e.bytes, 0), worktrees, computedAt: new Date().toISOString() }
 }
 
-/** Entfernt die genannten Worktrees nach erneuter Prüfung. Pfade außerhalb von worktrees/<projectId>/ werden übergangen. */
+/** Removes the given worktrees after checking again. Paths outside worktrees/<projectId>/ are skipped. */
 export async function cleanWorktrees(projectId: string, paths: string[]): Promise<WorktreeCleanResult> {
   const repo = getRepo()
   const project = repo.getProject(projectId)
@@ -205,7 +205,7 @@ export async function cleanWorktrees(projectId: string, paths: string[]): Promis
       skipped.push({ path: dir, reason: info.reason })
       continue
     }
-    // Aus dem Haupt-Worktree heraus, ohne --force: git verweigert selbst, falls doch etwas Ungesichertes da ist
+    // From within the main worktree, without --force: git itself refuses if something unsaved is there after all
     const rm = await git(info.repoMain, ['worktree', 'remove', dir])
     if (!rm.ok) {
       skipped.push({ path: dir, reason: `git worktree remove: ${rm.err.split('\n')[0]}` })

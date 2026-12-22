@@ -1,8 +1,8 @@
-// Richtlinie „Artefakt-Connectors“ einer Organisation (OrgPolicies.artifactConnectors): ob Live-Seiten in Projekten der
-// Organisation Connectors nutzen dürfen – aus, nur lesend (Standard), auch schreibend (mit Bestätigung je Aufruf) oder
-// schreibend ohne Nachfrage ('auto', siehe shared/live-write.ts) – und welche Connector-Hosts. Wie „Erlaubte Harnesses“ (harness-policy.ts): Der Server speichert und verteilt sie nur,
-// diese App hält sich daran (runtime/broker.ts). Eine Regel für kooperative Clients, keine Sperre gegen veränderte Apps.
-// Zwischenspeicher in den Einstellungen; Projekt → Organisation kommt aus dem Zwischenspeicher der Harness-Richtlinie.
+// An organization's "Artifact connectors" policy (OrgPolicies.artifactConnectors): whether live pages in the
+// organization's projects may use connectors – off, read-only (default), also writing (with confirmation per call) or
+// writing without asking ('auto', see shared/live-write.ts) – and which connector hosts. Like "Allowed harnesses" (harness-policy.ts): the server only stores and distributes it,
+// this app abides by it (runtime/broker.ts). A rule for cooperative clients, not a lock against modified apps.
+// Cache in the settings; project → organization comes from the cache of the harness policy.
 import { DEFAULT_ARTIFACT_CONNECTORS, parseArtifactConnectors } from '@protocol'
 import { autoWritePermitted, LIVE_WRITE_SETTING_KEY, normalizeLiveWriteSetting, type LiveConnectorPolicy, type LiveWriteSetting } from '@shared/live-write'
 import { readHarnessPolicy } from './harness-policy'
@@ -15,9 +15,9 @@ interface SettingsRepo {
 }
 
 /**
- * Eingang prüfen wie parseArtifactConnectors, dazu die Stufe 'auto' (ändern ohne Nachfrage). Eigene Hülle, damit die
- * App 'auto' schon versteht, bevor das Protokoll-Paket des Servers es kennt; null = ungültig.
- * TODO: zurück auf parseArtifactConnectors (und LiveConnectorMode auf den Protokoll-Typ), sobald das Protokoll 'auto' kennt.
+ * Check input like parseArtifactConnectors, plus the level 'auto' (change without asking). Own wrapper so the
+ * app already understands 'auto' before the server's protocol package knows it; null = invalid.
+ * TODO: back to parseArtifactConnectors (and LiveConnectorMode to the protocol type) once the protocol knows 'auto'.
  */
 export function parseLivePolicy(v: unknown): LiveConnectorPolicy | null {
   if (v && typeof v === 'object' && !Array.isArray(v) && (v as { mode?: unknown }).mode === 'auto') {
@@ -27,7 +27,7 @@ export function parseLivePolicy(v: unknown): LiveConnectorPolicy | null {
   return parseArtifactConnectors(v)
 }
 
-/** Wert vom Server → gültige Richtlinie; fehlt sie (älterer Server) oder ist sie kaputt: nur lesend, alle Hosts */
+/** Value from the server → valid policy; if it is missing (older server) or broken: read-only, all hosts */
 export function normalizeArtifactPolicy(v: unknown): LiveConnectorPolicy {
   return parseLivePolicy(v) ?? DEFAULT_ARTIFACT_CONNECTORS
 }
@@ -36,21 +36,21 @@ export function readArtifactPolicies(repo: SettingsRepo): Record<string, LiveCon
   return repo.getSetting<Record<string, LiveConnectorPolicy>>(ARTIFACT_POLICY_KEY, {}) ?? {}
 }
 
-/** Liefert true, wenn sich etwas geändert hat */
+/** Returns true if something changed */
 export function writeArtifactPolicies(repo: SettingsRepo, orgs: Record<string, LiveConnectorPolicy>): boolean {
   if (JSON.stringify(orgs) === JSON.stringify(readArtifactPolicies(repo))) return false
   repo.setSetting(ARTIFACT_POLICY_KEY, orgs)
   return true
 }
 
-/** Richtlinie für ein Projekt; null = keine Einschränkung (kein Projekt einer Organisation) */
+/** Policy for a project; null = no restriction (not a project of an organization) */
 export function artifactPolicyFor(repo: SettingsRepo, projectId: string): LiveConnectorPolicy | null {
   const org = readHarnessPolicy(repo).projects[projectId]
   if (!org) return null
   return readArtifactPolicies(repo)[org] ?? DEFAULT_ARTIFACT_CONNECTORS
 }
 
-/** Eigene Einstellung „Änderungen in Live-Seiten“ (Einstellungen › Live-Seiten) */
+/** Own setting "Changes in live pages" (Settings › Live pages) */
 export function readLiveWriteSetting(repo: SettingsRepo): LiveWriteSetting {
   return normalizeLiveWriteSetting(repo.getSetting<unknown>(LIVE_WRITE_SETTING_KEY, 'confirm'))
 }
@@ -61,12 +61,12 @@ export function writeLiveWriteSetting(repo: SettingsRepo, v: unknown): LiveWrite
   return next
 }
 
-/** Dürfen Seiten dieses Projekts ohne Bestätigung je Aufruf ändern? Eigene Einstellung und Org-Richtlinie zugleich */
+/** May pages of this project change without confirmation per call? Own setting and org policy combined */
 export function autoWriteFor(repo: SettingsRepo, projectId: string): boolean {
   return autoWritePermitted(artifactPolicyFor(repo, projectId), readLiveWriteSetting(repo))
 }
 
-/** Passt der Host eines Connectors zur Liste? (exakt oder *.domain; ohne Host – lokale Connectors – nie) */
+/** Does a connector's host match the list? (exact or *.domain; without host – local connectors – never) */
 export function hostAllowed(hosts: readonly string[], host: string | null): boolean {
   if (!host) return false
   const h = host.toLowerCase()

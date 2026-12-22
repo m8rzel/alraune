@@ -1,5 +1,5 @@
-// Datenzugriff. Eine Instanz je Datenbank; der Hauptprozess nutzt die Instanz aus getRepo().
-// Alle Methoden sind synchron (better-sqlite3).
+// Data access. One instance per database; the main process uses the instance from getRepo().
+// All methods are synchronous (better-sqlite3).
 import type {
   AppEventRecord,
   Artifact,
@@ -205,14 +205,14 @@ export function defaultGoal(): string {
   return `# ${t('Goal', undefined, 'doc')}\n\n${t('What should exist in the end, in two or three sentences.')}\n\n## ${t('Milestones')}\n- [ ] …\n`
 }
 
-/** Thread-Felder, deren Änderung als Aktivität zählt (sortiert „zuletzt“-Listen). */
-// (stepText nicht: er ändert sich bei jedem Werkzeugschritt eines Laufs und würde die Listen dauernd bewegen)
+/** Thread fields whose change counts as activity (sorts "recent" lists). */
+// (not stepText: it changes with every tool step of a run and would keep moving the lists)
 const ACTIVITY_KEYS = ['status', 'lockedByDevice'] as const
 
 export class Repo {
   constructor(readonly db: DB) {}
 
-  // ---------- Projekte ----------
+  // ---------- Projects ----------
   listProjects(includeArchived = false): Project[] {
     const rows = this.db
       .prepare(`SELECT * FROM projects ${includeArchived ? '' : 'WHERE archived = 0'} ORDER BY pinned DESC, updated_at DESC`)
@@ -233,7 +233,7 @@ export class Repo {
         `INSERT INTO projects (id, name, path, color, instructions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
       .run(id, input.name, input.path, color, input.instructions ?? '', now, now)
-    // Standard-Dokumente: Zielbild und Memory-Index
+    // Default documents: target picture and memory index
     this.createDoc(id, t('Goal', undefined, 'doc'), 'goal', defaultGoal(), 'system', 'zielbild')
     this.createDoc(id, 'Memory', 'memory', `# Memory\n\n${t('What the coordinator and the threads should know about this project.')}\n`, 'system', 'memory')
     return this.getProject(id)!
@@ -262,9 +262,9 @@ export class Repo {
       sets.push(`${c} = ?`)
       vals.push(typeof v === 'boolean' ? (v ? 1 : 0) : v)
     }
-    // updated_at = letzte echte Aktivität (neuer Thread, neue Nachricht, Umzug): Umbenennen, Anpinnen, Einstellungen
-    // sortieren die Liste nicht um. Gerätewechsel (handoff/peer-server checkConflict) vergleicht damit „dort neuer“ –
-    // reine Einstellungsänderungen am Ziel zählen dafür bewusst nicht.
+    // updated_at = last real activity (new thread, new message, move): renaming, pinning, settings
+    // do not reorder the list. Device switch (handoff/peer-server checkConflict) uses it to compare "newer there" –
+    // mere settings changes at the target deliberately do not count for that.
     if (!sets.length) return this.getProject(id)!
     if ('lockedByDevice' in patch) {
       sets.push('updated_at = ?')
@@ -341,8 +341,8 @@ export class Repo {
       sets.push(`${c} = ?`)
       vals.push(typeof v === 'boolean' ? (v ? 1 : 0) : v)
     }
-    // updated_at = letzte echte Aktivität: Laufstatus, Umzug (dazu jede neue Nachricht, siehe addMessage). Öffnen (gelesen), Umbenennen, Erinnerung,
-    // Modellwahl sortieren die Listen nicht um.
+    // updated_at = last real activity: run status, move (plus every new message, see addMessage). Opening (read), renaming, reminder,
+    // model choice do not reorder the lists.
     const prev = this.getThread(id)
     const active = ACTIVITY_KEYS.some((k) => k in patch && (prev as unknown as Record<string, unknown> | null)?.[k] !== (patch as Record<string, unknown>)[k])
     if (active) {
@@ -354,7 +354,7 @@ export class Repo {
     return this.getThread(id)!
   }
 
-  // ---------- Nachrichten ----------
+  // ---------- Messages ----------
   listMessages(projectId: string, threadId: string | null, limit = 500): Message[] {
     const rows = threadId
       ? this.db.prepare('SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at, rowid LIMIT ?').all(threadId, limit)
@@ -363,7 +363,7 @@ export class Repo {
           .all(projectId, limit)
     return rows.map((r) => mapMessage(r as Row))
   }
-  /** Nachrichten einer Art, neueste zuerst (z. B. Ergebnis-Dateien eines Projekts oder aller Chats) */
+  /** Messages of one kind, newest first (e.g. result files of a project or of all chats) */
   listMessagesByKind(kind: MessageKind, projectId?: string, limit = 2000): Message[] {
     const rows = projectId
       ? this.db.prepare('SELECT * FROM messages WHERE kind = ? AND project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(kind, projectId, limit)
@@ -384,13 +384,13 @@ export class Repo {
         `INSERT INTO messages (id, project_id, thread_id, role, kind, content, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(id, input.projectId, input.threadId ?? null, input.role, input.kind ?? 'text', input.content, JSON.stringify(input.meta ?? {}), nowIso())
-    // Neue Nachricht = Aktivität: Thread und Projekt rücken in „zuletzt“-Listen nach oben
+    // New message = activity: thread and project move up in "recent" lists
     const now = nowIso()
     if (input.threadId) this.db.prepare('UPDATE threads SET updated_at = ? WHERE id = ?').run(now, input.threadId)
     this.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(now, input.projectId)
     return mapMessage(this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row)
   }
-  /** Letzte Nachrichten, neueste zuerst (Thread oder, mit threadId null, Projekt-Chat). */
+  /** Latest messages, newest first (thread or, with threadId null, project chat). */
   recentMessages(projectId: string, threadId: string | null, limit = 50): Message[] {
     const rows = threadId
       ? this.db.prepare('SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(threadId, limit)
@@ -407,19 +407,19 @@ export class Repo {
     if (patch.meta !== undefined) this.db.prepare('UPDATE messages SET meta = ? WHERE id = ?').run(JSON.stringify(patch.meta), id)
     if (patch.content !== undefined) {
       this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(patch.content, id)
-      // Lokale Bearbeitung merken: nur dann signiert der Abgleich eine eigene Nachricht neu (nie eine empfangene Fassung)
+      // Remember local edits: only then does sync re-sign an own message (never a received version)
       this.db.prepare("UPDATE messages SET meta = json_set(COALESCE(NULLIF(meta, ''), '{}'), '$.author_resign', json('true')) WHERE id = ?").run(id)
     }
   }
 
-  // ---------- Checkliste ----------
+  // ---------- Checklist ----------
   getChecklist(threadId: string): ChecklistItem[] {
     return this.db
       .prepare('SELECT * FROM checklist_items WHERE thread_id = ? ORDER BY position')
       .all(threadId)
       .map((r) => mapChecklist(r as Row))
   }
-  /** Ersetzt die ganze Checkliste (so melden es die Harnesses). */
+  /** Replaces the whole checklist (that is how the harnesses report it). */
   setChecklist(threadId: string, items: { text: string; state: ChecklistState }[]): ChecklistItem[] {
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM checklist_items WHERE thread_id = ?').run(threadId)
@@ -429,7 +429,7 @@ export class Repo {
     return this.getChecklist(threadId)
   }
 
-  // ---------- Entscheidungen ----------
+  // ---------- Decisions ----------
   listDecisions(projectId: string, onlyOpen = false): Decision[] {
     return this.db
       .prepare(`SELECT * FROM decisions WHERE project_id = ? ${onlyOpen ? "AND status = 'open'" : ''} ORDER BY created_at`)
@@ -504,7 +504,7 @@ export class Repo {
       .run(newId('ver'), id, content, author, now)
     return this.getDoc(id)!
   }
-  /** Speichert eine neue Version (nur wenn sich der Inhalt geändert hat). */
+  /** Stores a new version (only if the content has changed). */
   saveDoc(id: string, content: string, author: string): MemoryDoc {
     const doc = this.getDoc(id)
     if (!doc) throw new Error(`Memory document ${id} does not exist`)
@@ -644,7 +644,7 @@ export class Repo {
       .map((r) => mapRoutingDecision(r as Row))
   }
 
-  // ---------- Events (Protokoll) ----------
+  // ---------- Events (log) ----------
   addEvent(type: string, payload: Record<string, unknown>, projectId: string | null = null, threadId: string | null = null): AppEventRecord {
     const id = newId('evt')
     this.db
@@ -673,7 +673,7 @@ export class Repo {
       .map((r) => mapEvent(r as Row))
   }
 
-  // ---------- Geräte ----------
+  // ---------- Devices ----------
   listDevices(): Device[] {
     return this.db.prepare('SELECT * FROM devices ORDER BY is_self DESC, online DESC, name').all().map((r) => mapDevice(r as Row))
   }
@@ -689,7 +689,7 @@ export class Repo {
     return mapDevice(this.db.prepare('SELECT * FROM devices WHERE id = ?').get(d.id) as Row)
   }
 
-  // ---------- Artefakte ----------
+  // ---------- Artifacts ----------
   listArtifacts(projectId: string): Artifact[] {
     return this.db.prepare('SELECT * FROM artifacts WHERE project_id = ? ORDER BY created_at DESC').all(projectId).map((r) => mapArtifact(r as Row))
   }
@@ -705,7 +705,7 @@ export class Repo {
     return this.getArtifact(id)!
   }
 
-  // ---------- Einstellungen ----------
+  // ---------- Settings ----------
   getSetting<T>(key: string, fallback: T): T {
     const r = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as Row | undefined
     return r ? json<T>(r.value, fallback) : fallback

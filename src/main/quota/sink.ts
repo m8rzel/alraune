@@ -1,5 +1,5 @@
-// Seitenkanal von den Adapter-Parsern zum Kontingent-Dienst. Ohne Abhängigkeiten, damit Parser-Tests nichts initialisieren müssen.
-// HarnessEvent kennt (noch) keinen 'quota'-Typ; bis dahin melden Parser Füllstände und Token hierüber.
+// Side channel from the adapter parsers to the quota service. No dependencies, so parser tests need not initialize anything.
+// HarnessEvent has no 'quota' type (yet); until then parsers report fill levels and tokens through this.
 import type { HarnessId } from '@shared/types'
 import type { QuotaSnapshot } from './parse'
 

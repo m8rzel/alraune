@@ -1,5 +1,5 @@
-// Start des Thread-Moduls: abgestürzte Läufe aufräumen, Hooks setzen, Harness-Erkennung im Hintergrund,
-// (Anhalten beim Beenden: installQuitHook in index.ts)
+// Startup of the thread module: clean up crashed runs, set hooks, harness detection in the background,
+// (pausing on quit: installQuitHook in index.ts)
 import { refreshHarnesses } from '../harness/registry'
 import { registerStarter } from '../services/startup'
 import { collectInterruptedAtStartup } from './interrupted'
@@ -7,10 +7,10 @@ import { initThreadManager } from './manager'
 
 registerStarter('threads', () => {
   initThreadManager()
-  // Absturz-Reste anhalten und zusammen mit den beim Beenden laufenden Threads als Hinweis merken
+  // Pause crash leftovers and remember them together with the threads running at quit as a notice
   const n = collectInterruptedAtStartup()
   if (n) console.log(`[threads] ${n} interrupted threads set to "stopped"`)
-  // Nicht blockieren: Erkennung ruft CLIs auf
+  // Don't block: detection calls CLIs
   void refreshHarnesses().catch((err) => console.error('[harness] Detection failed:', err))
 
 })

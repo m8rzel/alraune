@@ -1,4 +1,4 @@
-// Ereignis-Bus: verteilt Live-Events an alle Fenster und optional an Listener im Hauptprozess.
+// Event bus: distributes live events to all windows and optionally to listeners in the main process.
 import { EventEmitter } from 'node:events'
 import type { UiEvent } from '@shared/types'
 
@@ -17,15 +17,15 @@ export function emitUi(e: UiEvent): void {
     try {
       s(e)
     } catch {
-      /* Fenster geschlossen */
+      /* window closed */
     }
   }
   internal.emit('ui', e)
 }
 
 /**
- * Nur an die Fenster dieses Macs, an keine anderen Zuhörer (Fernsteuerung, Abgleich, interne Listener).
- * Für flüchtige Inhalte wie den Inkognito-Chat, die den Hauptprozess nie über den Bus verlassen dürfen.
+ * Only to the windows of this Mac, to no other listeners (remote control, sync, internal listeners).
+ * For transient content such as the incognito chat, which must never leave the main process via the bus.
  */
 const windowSinks = new Set<Sink>()
 export function addWindowSink(sink: Sink): () => void {
@@ -37,7 +37,7 @@ export function emitToWindows(e: UiEvent): void {
     try {
       s(e)
     } catch {
-      /* Fenster geschlossen */
+      /* window closed */
     }
   }
 }

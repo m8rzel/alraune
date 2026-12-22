@@ -1,5 +1,5 @@
-// Werkzeug artifact_declare (Thread und Koordinator): macht eine HTML-Seite zur Live-Seite. Die Beschreibung ist
-// zugleich die Kurz-Anleitung für Harnesses – sie sehen sie in der Werkzeugliste.
+// Tool artifact_declare (thread and coordinator): turns an HTML page into a live page. The description is
+// also the short guide for harnesses – they see it in the tool list.
 import { z } from 'zod'
 import { PRODUCT_NAME } from '@shared/brand'
 import { declareArtifactForTool, linkHint } from '../mcp/tools'

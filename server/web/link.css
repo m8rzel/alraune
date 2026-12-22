@@ -58,7 +58,7 @@ h2 { font-size: 1.1rem; line-height: 1.35; margin: 0 0 12px; overflow-wrap: anyw
 .who { display: flex; gap: 8px; align-items: baseline; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
 .who .role { font-weight: 600; color: var(--text2); }
 
-/* Markdown im Text */
+/* Markdown in the text */
 .text { overflow-wrap: anywhere; min-width: 0; }
 .text.plain { white-space: pre-wrap; }
 .text > :first-child { margin-top: 0; }
@@ -85,7 +85,7 @@ h2 { font-size: 1.1rem; line-height: 1.35; margin: 0 0 12px; overflow-wrap: anyw
 .text .align-center { text-align: center; }
 .text .align-right { text-align: right; }
 
-/* Docs und Designs */
+/* Docs and designs */
 h2.part { margin-top: 36px; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .doc, .design { margin-top: 16px; min-width: 0; }
 .doc + .doc, .design + .design { padding-top: 20px; border-top: 1px solid var(--line); }
@@ -111,7 +111,7 @@ h2.part { margin-top: 36px; font-size: 0.78rem; font-weight: 600; letter-spacing
 .board-stage { position: relative; width: 100%; overflow: hidden; background: #fff; }
 .board-stage iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; display: block; background: #fff; }
 
-/* Hinweise, Passwort */
+/* Notices, password */
 .notice { max-width: 460px; margin: 6vh auto 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 22px 20px; }
 .notice h1 { font-size: 1.3rem; }
 .notice .status { margin-top: 12px; }
@@ -122,7 +122,7 @@ button { font: inherit; padding: 8px 14px; border: 0; border-radius: 8px; backgr
 button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
 button:disabled { opacity: 0.6; cursor: default; }
 
-/* In Alraune übernehmen */
+/* Copy to Alraune */
 .import { margin-top: 32px; padding: 16px 18px; border: 1px dashed var(--line); border-radius: 12px; }
 .import h2 { margin-bottom: 6px; }
 .import .meta { margin-bottom: 12px; }
@@ -139,7 +139,7 @@ footer { max-width: 780px; margin: 0 auto; padding: 16px 20px 40px; }
   .notice { margin-top: 3vh; padding: 18px 16px; }
 }
 
-/* Einzelnes Artefakt: Seite im Rahmen ohne Skripte, PDF, Bild, Textdatei */
+/* Single artifact: page in the frame without scripts, PDF, image, text file */
 .artifact { display: flex; flex-direction: column; gap: 12px; }
 .artifact .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .page-stage { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }

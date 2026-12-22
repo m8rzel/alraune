@@ -1,5 +1,5 @@
-// Einstellungen → Abo: aktuelle Stufe, Periode, Kündigung, Schonfrist, Nur-Lesen, Plätze, Nutzung, Rechnungen,
-// Stufen-Vergleich und Wechsel. Eigener Server: keine Grenzen, nichts zu bezahlen. Attrappe ('mock'): sichtbarer Testmodus.
+// Settings → Billing: current plan, period, cancellation, grace period, read-only, seats, usage, invoices,
+// plan comparison and switching. Own server: no limits, nothing to pay. Mock ('mock'): visible test mode.
 import { useState } from 'react'
 import { AlertTriangle, Check, CreditCard, ExternalLink, FlaskConical, Lock, Minus, Plus, Server } from 'lucide-react'
 import type { BillingInfo, BillingInvoice, Tier } from '@shared/api/share'
@@ -56,7 +56,7 @@ function BillingBody() {
   )
 }
 
-/** Speicher beim Server: belegt gegen die Grenze der Stufe, aufgeteilt in Projekte/Nachrichten und Dateien */
+/** Storage on the server: used against the plan's limit, split into projects/messages and files */
 function StorageMeter({ b }: { b: BillingInfo }) {
   const limit = b.limits.storageBytes
   const s = storageSplit(b.usage, limit)
@@ -97,7 +97,7 @@ function StorageMeter({ b }: { b: BillingInfo }) {
   )
 }
 
-/** Hinweise, die über allem stehen: Zahlung fehlgeschlagen (Schonfrist), herabgestuft, nur lesend */
+/** Notices that stand above everything: payment failed (grace period), downgraded, read-only */
 function Notices({ b }: { b: BillingInfo }) {
   const fromName = b.downgraded ? (b.plans.find((p) => p.tier === b.downgraded!.from)?.name ?? b.downgraded.from) : ''
   const items: { tone: 'danger' | 'warn'; icon: typeof Lock; text: string }[] = []
@@ -184,7 +184,7 @@ function Current({ b, onChanged }: { b: BillingInfo; onChanged: () => void }) {
   )
 }
 
-/** Plätze einer Stufe je Person: Änderung wird anteilig abgerechnet */
+/** Seats of a per-person plan: changes are billed pro rata */
 function Seats({ b, onChanged }: { b: BillingInfo; onChanged: () => void }) {
   const call = useShareAct()
   const current = b.seats ?? 1
@@ -270,12 +270,12 @@ function Invoices() {
 
 function Plans({ b, onChanged }: { b: BillingInfo; onChanged: () => void }) {
   const call = useShareAct()
-  // wer jährlich zahlt, sieht zuerst die Jahrespreise
+  // those who pay yearly see the yearly prices first
   const [interval, setBillingInterval] = useState<'month' | 'year'>(b.interval === 'year' ? 'year' : 'month')
   const [busy, setBusy] = useState<Tier | null>(null)
   const plans = [...b.plans].sort((x, y) => TIER_ORDER.indexOf(x.tier) - TIER_ORDER.indexOf(y.tier))
   const rank = (tier: Tier) => TIER_ORDER.indexOf(tier)
-  // neben einem laufenden Abo kein zweites buchen: Wechsel über die Zahlungsverwaltung (bzw. nach Kündigung)
+  // don't book a second plan next to a running one: switch via payment management (or after cancellation)
   const subscribed = b.tier !== 'free' && b.status !== 'canceled' && b.status !== 'none' && !b.cancelAtPeriodEnd && !b.downgraded
   return (
     <SettingsRow label={t('Tiers')}>

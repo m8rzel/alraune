@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-/** Gemessene Größe eines Elements (für das Einpassen der Folie). */
+/** Measured size of an element (for fitting the slide). */
 export function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null)
   const [s, setS] = useState({ w: 0, h: 0 })

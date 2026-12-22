@@ -7,7 +7,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@alraune/protocol', replacement: resolve(here, '../packages/protocol/src/index.ts') },
-      // packages/protocol hat keine eigenen node_modules – die Pakete kommen aus server/node_modules
+      // packages/protocol has no node_modules of its own – the packages come from server/node_modules
       { find: /^libsodium-wrappers-sumo$/, replacement: resolve(here, 'node_modules/libsodium-wrappers-sumo') },
       { find: /^@scure\/bip39(.*)$/, replacement: resolve(here, 'node_modules/@scure/bip39') + '$1' },
     ],

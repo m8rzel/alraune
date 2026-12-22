@@ -1,5 +1,5 @@
-// IPC-Kanal und Typen: globale Suche über alle Projekte (Befehls-Palette ⌘K).
-// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt. Nur lesend.
+// IPC channel and types: global search across all projects (command palette ⌘K).
+// Mixed into LeitstandApi (src/shared/ipc.ts). Read-only.
 
 export type SearchHitKind = 'project' | 'thread' | 'doc' | 'artifact'
 
@@ -9,13 +9,13 @@ export interface SearchHit {
   projectId: string
   projectName: string
   title: string
-  /** Kurzer Ausschnitt um den Treffer (nur Docs, wenn der Inhalt passt). */
+  /** Short excerpt around the hit (only docs, if the content matches). */
   snippet: string | null
-  /** Zuletzt geändert (ISO). */
+  /** Last modified (ISO). */
   updatedAt: string
 }
 
 export interface SearchApi {
-  /** Sucht in Projektnamen, Thread-Titeln, Doc-Titeln und -Inhalten sowie Artefakt-Titeln (ohne archivierte Projekte). */
+  /** Searches project names, thread titles, doc titles and contents as well as artifact titles (without archived projects). */
   'search.query': (query: string, opts?: { limit?: number }) => SearchHit[]
 }

@@ -1,5 +1,5 @@
-// Einzeln geteilte Stücke im echten App-Kontext: Chat ohne Projekt in seine Hülle und zurück (moveLooseThread, mit
-// Ordner-Prüfung), Hüllen nie als Verschieben-Ziel oder Projekt-Treffer, Docs/Artefakte nur als Stück in eine Hülle.
+// Individually shared pieces in the real app context: chat without project into its hull and back (moveLooseThread, with
+// folder check), hulls never as move target or project hit, docs/artifacts only as a piece into a hull.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,13 +32,13 @@ function looseChat(title = 'Notiz') {
   return repo.getThread(t.id)!
 }
 
-describe('Chat ohne Projekt einzeln teilen (moveLooseThread)', () => {
-  it('zieht in die eigene, noch leere Hülle und zurück; bleibt dabei „ohne Projekt“', () => {
+describe('sharing a chat without project individually (moveLooseThread)', () => {
+  it('moves into its own, still empty hull and back; stays "without project" in the process', () => {
     const repo = getRepo()
     const t = looseChat()
     repo.addMessage({ projectId: INBOX_PROJECT_ID, threadId: t.id, role: 'user', kind: 'text', content: 'hallo' })
     const hull = createHull(repo, getCtx().dataDir, 'thread', t.id, INBOX_PROJECT_ID, t.title)
-    expect(isInbox(hull)).toBe(false) // leer zählt sie noch nicht
+    expect(isInbox(hull)).toBe(false) // empty it does not count yet
     moveLooseThread(t.id, hull)
     expect(repo.getThread(t.id)!.projectId).toBe(hull)
     expect(isInbox(hull)).toBe(true)
@@ -47,7 +47,7 @@ describe('Chat ohne Projekt einzeln teilen (moveLooseThread)', () => {
     expect(repo.getThread(t.id)!.projectId).toBe(INBOX_PROJECT_ID)
   })
 
-  it('nicht in fremde Hüllen, nicht in Projekte, nicht mit Ordner außerhalb des Chat-Ordners', () => {
+  it('not into foreign hulls, not into projects, not with a folder outside the chat folder', () => {
     const repo = getRepo()
     const t = looseChat()
     const other = looseChat('Andere')
@@ -62,8 +62,8 @@ describe('Chat ohne Projekt einzeln teilen (moveLooseThread)', () => {
   })
 })
 
-describe('Aufräumen beim Start (releaseStale)', () => {
-  it('löst nur hier angelegte, nie geteilte Hüllen auf; geteilte und empfangene bleiben', () => {
+describe('cleanup at startup (releaseStale)', () => {
+  it('only dissolves hulls created here and never shared; shared and received ones stay', () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Kunde', path: tmp('pieces-p-') })
     const d1 = createDoc(p.id, 'Liegen geblieben', 'x')
@@ -72,7 +72,7 @@ describe('Aufräumen beim Start (releaseStale)', () => {
     const h2 = createHull(repo, getCtx().dataDir, 'doc', d2.id, p.id, d2.title)
     const empty = createHull(repo, getCtx().dataDir, 'doc', 'dweg', p.id, 'Weg')
     for (const [id, h] of [[d1.id, h1], [d2.id, h2]]) moveDoc(id, h, { piece: true })
-    // empfangen (local = 0), ohne Sync-Objekt, z. B. nach dem Abmelden
+    // received (local = 0), without sync object, e.g. after logging out
     repo.db.prepare("INSERT INTO projects (id, name, path, color, instructions, location, created_at, updated_at) VALUES ('prj_empf1', 'E', '/tmp/e', '#000', '', 'local', ?, ?)").run(now(), now())
     repo.db.prepare("INSERT INTO share_pieces (project_id, kind, item_id, origin_id, created_at, trusted, local) VALUES ('prj_empf1', 'doc', 'dempf1', ?, ?, 0, 0)").run(INBOX_PROJECT_ID, now())
     const moves = { artifact: () => undefined, doc: (id: string, pid: string) => void moveDoc(id, pid, { piece: true }), thread: () => undefined }
@@ -86,8 +86,8 @@ describe('Aufräumen beim Start (releaseStale)', () => {
   })
 })
 
-describe('Hüllen tauchen nicht als Projekt auf', () => {
-  it('kein Verschieben-Ziel, kein Projekt-Treffer in der Suche, kein Ziel für Docs und Artefakte', async () => {
+describe('hulls do not show up as projects', () => {
+  it('no move target, no project hit in search, no target for docs and artifacts', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Kunde', path: tmp('pieces-p-') })
     const doc = createDoc(p.id, 'Hüllentest Angebot', 'x')

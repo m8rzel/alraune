@@ -1,5 +1,5 @@
-// Inkognito-Chat: nichts landet in der Datenbank oder auf dem Bus, Folge-Nachrichten setzen die Sitzung fort,
-// Verlassen und der Start nach einem Absturz löschen genau die Sitzungsdateien der Harness (Temp-HOME, Ersatz-Harness).
+// Incognito chat: nothing ends up in the database or on the bus, follow-up messages continue the session,
+// leaving and the start after a crash delete exactly the harness's session files (temp HOME, stand-in harness).
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +22,7 @@ import {
 } from '../src/main/incognito/chat'
 import { claudeProjectDirName, incognitoLeftoverPaths, isIncognitoCwd, removeIncognitoLeftovers } from '../src/main/incognito/session-files'
 
-/** Ersatz-Harness: meldet je Lauf eine Sitzung, schreibt wie Claude Code eine Sitzungsdatei ins Temp-HOME und antwortet. */
+/** Stand-in harness: reports a session per run, writes a session file into the temp HOME like Claude Code and answers. */
 class FakeAdapter implements HarnessAdapter {
   inputs: HarnessRunInput[] = []
   constructor(
@@ -66,7 +66,7 @@ class FakeAdapter implements HarnessAdapter {
 
 const IDS: HarnessId[] = ['claude-code', 'codex', 'gemini', 'grok', 'opencode']
 
-/** Zeilen aller Tabellen der Datenbank */
+/** Rows of all tables in the database */
 function rowCounts(): Record<string, number> {
   const db = getRepo().db
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]
@@ -107,8 +107,8 @@ afterEach(() => {
   setIncognitoForTests({})
 })
 
-describe('Inkognito-Chat', () => {
-  it('zwei Nachrichten: nichts in der Datenbank, nichts auf dem Bus, zweite Nachricht setzt die Sitzung fort', async () => {
+describe('Incognito chat', () => {
+  it('two messages: nothing in the database, nothing on the bus, second message continues the session', async () => {
     const before = rowCounts()
     const c = await startIncognito({ prompt: 'Hallo' })
     expect(c.harness).toBe('claude-code')
@@ -117,7 +117,7 @@ describe('Inkognito-Chat', () => {
     sendIncognito(c.id, 'Und weiter?')
     const after2 = await waitIdle(c.id)
 
-    // Lesender Lauf ohne Leitstand-MCP, Connectors, Skills
+    // Read-only run without Leitstand MCP, connectors, skills
     expect(fake.inputs[0]).toMatchObject({ role: 'coordinator', mcp: { url: '' }, extraMcp: [], skills: [], resumeSessionId: null })
     expect(fake.inputs[1].resumeSessionId).toBe('sess-1-aaaaaaaa')
     expect(fake.inputs[1].location.cwd).toBe(fake.inputs[0].location.cwd)
@@ -129,11 +129,11 @@ describe('Inkognito-Chat', () => {
     ])
 
     expect(rowCounts()).toEqual(before)
-    // Einzig erlaubt: die Harness-Erkennung beim Auswählen (kein Inhalt des Chats)
+    // The only thing allowed: harness detection when selecting (no chat content)
     expect(bus.filter((e) => e.type !== 'harness.updated')).toEqual([])
     expect(windows.length).toBeGreaterThan(0)
     expect(windows.every((e) => e.type === 'incognito.updated')).toBe(true)
-    // Für den Absturzfall nur IDs und Ordner, keine Inhalte
+    // For the crash case only IDs and folders, no content
     const pending = readFileSync(join(getCtx().dataDir, 'incognito-pending.json'), 'utf8')
     expect(readPending()).toEqual([{ chatId: c.id, harness: 'claude-code', cwd: fake.inputs[0].location.cwd, sessionIds: ['sess-1-aaaaaaaa'] }])
     expect(pending).not.toContain('Hallo')
@@ -143,7 +143,7 @@ describe('Inkognito-Chat', () => {
     expect(rowCounts()).toEqual(before)
   })
 
-  it('Verlassen löscht Sitzungsdatei, Ablage-Ordner und Arbeitsordner, sonst nichts', async () => {
+  it('leaving deletes session file, storage folder and working folder, nothing else', async () => {
     const other = join(home, '.claude', 'projects', '-Users-x-projekt')
     mkdirSync(other, { recursive: true })
     writeFileSync(join(other, 'fremd.jsonl'), 'x')
@@ -165,12 +165,12 @@ describe('Inkognito-Chat', () => {
     expect(() => sendIncognito(c.id, 'noch da?')).toThrow(/beendet/)
   })
 
-  it('Gemini und OpenCode sind nicht wählbar (Gemini lädt Nutzer-MCP und Hooks, OpenCode speichert in einer Datenbank)', async () => {
+  it('Gemini and OpenCode are not selectable (Gemini loads user MCP and hooks, OpenCode stores in a database)', async () => {
     for (const h of ['opencode', 'gemini'] as HarnessId[]) await expect(startIncognito({ prompt: 'x', harness: h })).rejects.toThrow(/nicht verfügbar/)
     expect(readPending()).toEqual([])
   })
 
-  it('Grok ist wählbar und bekommt ein eigenes HOME im Arbeitsordner, das beim Verlassen verschwindet', async () => {
+  it('Grok is selectable and gets its own HOME in the working folder, which disappears on leaving', async () => {
     const grok = new FakeAdapter('grok', home)
     setAdapterForTests('grok', grok)
     const c = await startIncognito({ prompt: 'Hallo', harness: 'grok' })
@@ -178,7 +178,7 @@ describe('Inkognito-Chat', () => {
     sendIncognito(c.id, 'Und weiter?')
     await waitIdle(c.id)
     const { cwd } = grok.inputs[0].location as { cwd: string }
-    // Beide Nachrichten im selben HOME, sonst fände --resume die Sitzung nicht
+    // Both messages in the same HOME, otherwise --resume would not find the session
     expect(grok.inputs.map((i) => i.isolatedHome)).toEqual([join(cwd, '.leitstand-home'), join(cwd, '.leitstand-home')])
     mkdirSync(join(cwd, '.leitstand-home', '.grok', 'sessions'), { recursive: true })
     await endIncognito(c.id)
@@ -186,15 +186,15 @@ describe('Inkognito-Chat', () => {
     expect(readPending()).toEqual([])
   })
 
-  it('Start nach Absturz: offene Einträge werden aufgeräumt und aus der Liste genommen', async () => {
+  it('start after crash: open entries are cleaned up and removed from the list', async () => {
     const c = await startIncognito({ prompt: 'Vor dem Absturz' })
     await waitIdle(c.id)
     const entry = readPending()[0]
-    // Absturz simulieren: Zustand im Arbeitsspeicher weg, Liste und Dateien bleiben
+    // Simulate a crash: in-memory state gone, list and files stay
     const cwd = entry.cwd
     const file = join(home, '.claude', 'projects', claudeProjectDirName(cwd), 'sess-1-aaaaaaaa.jsonl')
     expect(existsSync(file)).toBe(true)
-    // Neuer „Prozess“: Liste mit einem fremden Chat-Eintrag (nicht im Speicher)
+    // New "process": list with a foreign chat entry (not in memory)
     writeFileSync(join(getCtx().dataDir, 'incognito-pending.json'), JSON.stringify({ entries: [{ ...entry, chatId: 'ink_abgestuerzt1' }] }))
     expect(cleanupLeftoverIncognito()).toBe(1)
     expect(existsSync(file)).toBe(false)
@@ -204,7 +204,7 @@ describe('Inkognito-Chat', () => {
   })
 })
 
-describe('Aufräumen der Harness-Sitzungsdateien', () => {
+describe('Cleaning up the harness session files', () => {
   const cwdIn = (base: string) => {
     const root = join(base, 'leitstand-incognito')
     mkdirSync(root, { recursive: true })
@@ -216,7 +216,7 @@ describe('Aufräumen der Harness-Sitzungsdateien', () => {
     return p
   }
 
-  it('Claude Code: nur Dateien der Sitzungs-ID und der Ordner des eigenen Arbeitsordners', () => {
+  it('Claude Code: only files of the session ID and the folder of the own working folder', () => {
     const h = mkdtempSync(join(tmpdir(), 'ink-h-'))
     const cwd = cwdIn(mkdtempSync(join(tmpdir(), 'ink-t-')))
     const id = '11111111-2222-3333-4444-555555555555'
@@ -243,7 +243,7 @@ describe('Aufräumen der Harness-Sitzungsdateien', () => {
     expect(existsSync(join(h, '.claude/projects/-Users-x-anderes'))).toBe(true)
   })
 
-  it('Codex: nur rollout-Dateien mit genau dieser ID', () => {
+  it('Codex: only rollout files with exactly this ID', () => {
     const h = mkdtempSync(join(tmpdir(), 'ink-h-'))
     const cwd = cwdIn(mkdtempSync(join(tmpdir(), 'ink-t-')))
     const id = '01a2881f-0103-7ab2-aba9-7b8cf3814ee6'
@@ -259,7 +259,7 @@ describe('Aufräumen der Harness-Sitzungsdateien', () => {
     expect(existsSync(join(h, '.codex/sessions/2026/12/21'))).toBe(true)
   })
 
-  it('Gemini: Ordner mit .project_root = eigener Arbeitsordner und Chat-Datei mit passender sessionId', () => {
+  it('Gemini: folder with .project_root = own working folder and chat file with matching sessionId', () => {
     const h = mkdtempSync(join(tmpdir(), 'ink-h-'))
     const cwd = cwdIn(mkdtempSync(join(tmpdir(), 'ink-t-')))
     const id = 'abcdef12-3456-7890-abcd-ef1234567890'
@@ -277,7 +277,7 @@ describe('Aufräumen der Harness-Sitzungsdateien', () => {
     expect(existsSync(join(h, '.gemini/tmp/anders/.project_root'))).toBe(true)
   })
 
-  it('Grok: Sitzungsordner der ID und Ordner des eigenen Arbeitsordners', () => {
+  it('Grok: session folder of the ID and folder of the own working folder', () => {
     const h = mkdtempSync(join(tmpdir(), 'ink-h-'))
     const cwd = cwdIn(mkdtempSync(join(tmpdir(), 'ink-t-')))
     const id = '01a1abae-6f8d-7100-9e91-c32ed867b067'
@@ -291,7 +291,7 @@ describe('Aufräumen der Harness-Sitzungsdateien', () => {
     expect(existsSync(foreignSession)).toBe(true)
   })
 
-  it('unsichere IDs und fremde Arbeitsordner werden nie angefasst', () => {
+  it('unsafe IDs and foreign working folders are never touched', () => {
     const h = mkdtempSync(join(tmpdir(), 'ink-h-'))
     const projects = join(h, '.claude/projects/-x')
     touch(join(projects, 'a.jsonl'))

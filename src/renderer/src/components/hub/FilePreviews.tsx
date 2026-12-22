@@ -1,5 +1,5 @@
-// Vorschau hochgeladener Dateien, die das abgeschottete iframe nicht zeigen kann:
-// CSV als Tabelle (selbst eingelesen) und PDF in Chromiums eingebautem Betrachter.
+// Preview of uploaded files that the sandboxed iframe cannot show:
+// CSV as a table (parsed ourselves) and PDF in Chromium's built-in viewer.
 import { useMemo } from 'react'
 import { localeTag, t, tn } from '@shared/i18n'
 import { parseCsv } from '../../lib/csv'
@@ -9,17 +9,17 @@ export const MAX_CSV_ROWS = 2000
 export const isCsvPath = (p: string | undefined | null): boolean => !!p && /\.(csv|tsv)$/i.test(p)
 export const isPdfPath = (p: string | undefined | null): boolean => !!p && /\.pdf$/i.test(p)
 
-/** Adresse einer Version im Artefakt-Schema (ohne Version: aktueller Stand). */
+/** Address of a version in the artifact scheme (without version: current state). */
 export const artifactFileUrl = (artifactId: string, version?: number): string => `leitstand-artifact://${artifactId}/${version ? `@v${version}/` : ''}`
 
 /**
- * PDF ohne sandbox: Chromiums PDF-Betrachter startet in einem abgeschotteten iframe nicht.
- * Unbedenklich, weil nur Dateien mit .pdf-Endung aus dem eigenen Schema hier landen – das Protokoll liefert sie
- * als application/pdf mit nosniff und CSP default-src 'none' aus, eigene Skripte des Artefakts laufen also nicht,
- * und die fremde Herkunft (leitstand-artifact://<id>) hat keinen Zugriff auf die App.
+ * PDF without sandbox: Chromium's PDF viewer does not start in a sandboxed iframe.
+ * Harmless, because only files with a .pdf extension from our own scheme end up here – the protocol serves them
+ * as application/pdf with nosniff and CSP default-src 'none', so the artifact's own scripts don't run,
+ * and the foreign origin (leitstand-artifact://<id>) has no access to the app.
  */
 export function PdfFrame({ artifactId, atVersion, version, title }: { artifactId: string; atVersion?: number; version: number; title: string }) {
-  // Version im Query-Teil, damit das iframe nach einer neuen Version wirklich neu lädt
+  // Version in the query part so the iframe really reloads after a new version
   const src = `${artifactFileUrl(artifactId, atVersion)}?v=${version}`
   return <iframe key={src} title={title} src={src} className="h-full w-full flex-1 border-0 bg-white" />
 }

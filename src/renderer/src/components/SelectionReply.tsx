@@ -1,7 +1,7 @@
-// Auf markierten Text antworten wie bei claude.ai: Text im Verlauf markieren, darüber erscheint ein kleines Eingabefeld.
-// Enter legt die Antwort als Karte ins Eingabefeld (mehrere sammeln), ⌘Enter schickt sie sofort mit der Stelle als Zitat;
-// „Standard“ im Menü tauscht beides. Das Feld nimmt sich den Fokus nicht, damit ⌘C weiter die Auswahl
-// kopiert; Lostippen landet trotzdem darin.
+// Reply to selected text like claude.ai: select text in the history, a small input field appears above it.
+// Enter puts the reply as a card into the input field (collect several), ⌘Enter sends it immediately with the passage as a quote;
+// "Default" in the menu swaps both. The field doesn't take focus, so that ⌘C still copies the
+// selection; typing still lands in it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUp, ChevronDown, Mic } from 'lucide-react'
@@ -25,7 +25,7 @@ interface Picked {
   text: string
 }
 
-/** Markierter Text im Verlauf; null, wenn nichts oder etwas anderes (Eingabefeld, andere Spalte) markiert ist. */
+/** Selected text in the history; null if nothing or something else (input field, other column) is selected. */
 function pickSelection(root: HTMLElement): Picked | null {
   const sel = window.getSelection()
   if (!sel || sel.isCollapsed || !sel.rangeCount) return null
@@ -43,7 +43,7 @@ export function SelectionReply({
   onSend
 }: {
   scrollRef: RefObject<HTMLElement | null>
-  /** Eingabefeld, das hinzugefügte Antworten sammelt. */
+  /** Input field that collects added replies. */
   composer: RefObject<ComposerHandle | null>
   onSend: (text: string) => Promise<unknown> | unknown
 }) {
@@ -57,7 +57,7 @@ export function SelectionReply({
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    // Erst nach dem Ereignis lesen: ein Klick in die Auswahl hebt sie erst danach auf
+    // Read only after the event: a click into the selection only clears it afterwards
     const read = () => {
       clearTimeout(timer)
       timer = setTimeout(() => {
@@ -66,14 +66,14 @@ export function SelectionReply({
       }, 0)
     }
     const onDown = (e: MouseEvent) => {
-      // Rechtsklick und Umschalt-Klick arbeiten mit der Auswahl weiter; angefangene Antwort nicht durch einen Klick daneben verlieren
+      // Right-click and Shift-click keep working with the selection; don't lose a started reply through a click next to it
       if (e.button !== 0 || e.shiftKey || !openRef.current || box.current?.contains(e.target as Node) || textRef.current.trim()) return
-      // Neben dem Text (user-select: none) hebt der Browser die Auswahl nicht selbst auf
+      // Next to the text (user-select: none) the browser doesn't clear the selection itself
       window.getSelection()?.removeAllRanges()
       setPicked(null)
     }
     const onUp = (e: MouseEvent) => {
-      // Auch das Menü des Felds zählt nicht als neue Auswahl
+      // The field's menu doesn't count as a new selection either
       if (e.button === 0 && !(e.target as Element).closest?.('[data-popover-layer]')) read()
     }
     const onKeyUp = (e: KeyboardEvent) => {
@@ -101,7 +101,7 @@ export function SelectionReply({
     close()
     if (mode === 'add') return composer.current?.addReply(answer)
     const res = await onSend(joinReplies([answer]))
-    // Nicht angekommen: Feld mit der Antwort wieder zeigen
+    // Didn't arrive: show the field with the reply again
     if (res === false) {
       setPicked(picked)
       setText(reply)
@@ -149,14 +149,14 @@ function ReplyBox({
   const live = display(dictation.state)
   const shown = dictation.active ? live.before + live.interim + live.after : text
 
-  // Über der Auswahl (sonst darunter), beim Scrollen mit; verlässt sie den Verlauf, schließt ein leeres Feld
+  // Above the selection (otherwise below), moves along when scrolling; if it leaves the history, an empty field closes
   useLayoutEffect(() => {
     const el = boxRef.current
     const root = scrollRef.current
     if (!el || !root) return
     const place = () => {
       const rects = [...picked.range.getClientRects()].filter((r) => r.width > 0 && r.height > 0)
-      // Nachricht neu gezeichnet oder aus der virtuellen Liste gefallen: Feld bleibt, wo es ist
+      // Message redrawn or dropped out of the virtual list: the field stays where it is
       if (!rects.length) return
       const view = root.getBoundingClientRect()
       const first = rects[0]
@@ -183,7 +183,7 @@ function ReplyBox({
     }
   }, [picked, boxRef, scrollRef])
 
-  // Die Auswahl des Browsers verschwindet, sobald das Feld den Fokus hat – die Stelle bleibt über eine eigene Hervorhebung sichtbar
+  // The browser's selection disappears as soon as the field has focus – the passage stays visible via its own highlight
   useEffect(() => {
     CSS.highlights.set(HIGHLIGHT, new Highlight(picked.range))
     return () => void CSS.highlights.delete(HIGHLIGHT)
@@ -191,7 +191,7 @@ function ReplyBox({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Bei offenem Menü schließt Escape nur das Menü
+      // With the menu open, Escape only closes the menu
       if (menuOpen.current) return
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -200,7 +200,7 @@ function ReplyBox({
         else closeRef.current()
         return
       }
-      // Ein Klick in den Verlauf fokussiert seinen Container (stickToBottom)
+      // A click into the history focuses its container (stickToBottom)
       const at = document.activeElement
       const nowhere = !at || at === document.body || at === scrollRef.current
       if (nowhere && e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey) field.current?.focus({ preventScroll: true })

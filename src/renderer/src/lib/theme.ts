@@ -1,4 +1,4 @@
-// Darstellung Hell/Dunkel/System: Klasse .dark an <html>, nativeTheme im Hauptprozess folgt.
+// Appearance light/dark/system: class .dark on <html>, nativeTheme in the main process follows.
 import { useEffect, useState } from 'react'
 import type { ThemeSource } from '@shared/api/ui'
 import { invoke } from './api'
@@ -11,7 +11,7 @@ function apply(source: ThemeSource): void {
   document.documentElement.classList.toggle('dark', dark)
 }
 
-/** Einmal beim Start: gespeicherte Wahl anwenden und Systemwechsel verfolgen. */
+/** Once at startup: apply the stored choice and track system changes. */
 export function initTheme(): void {
   const source = getPref<ThemeSource>(PREF.theme, 'system')
   apply(source)
@@ -34,7 +34,7 @@ export function useTheme(): [ThemeSource, (s: ThemeSource) => void] {
   return [source, setTheme]
 }
 
-/** true, wenn gerade dunkel dargestellt wird. */
+/** true if currently displayed dark. */
 export function useIsDark(): boolean {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
   useEffect(() => {

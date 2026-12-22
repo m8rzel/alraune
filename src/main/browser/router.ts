@@ -1,12 +1,12 @@
-// Verteilt die Browser-Werkzeuge auf den eingestellten Treiber (eingebaut, Chrome mit eigenem Profil, Chrome des
-// Nutzers). Ohne Electron, testbar mit Ersatz-Treibern. service.ts sieht nur diesen einen BrowserDriver.
+// Distributes the browser tools to the configured driver (built-in, Chrome with its own profile, the user's
+// Chrome). Without Electron, testable with substitute drivers. service.ts only sees this one BrowserDriver.
 //
-// Regeln:
-// - Je Fensterschlüssel entscheidet browser_open, welcher Treiber gilt (Einstellung, bei „Netzwerk: ablehnen“ immer
-//   eingebaut). Liegt der Schlüssel noch in einem anderen Treiber, wird das alte Fenster dort geschlossen.
-// - Wechselt ein Projekt auf „ablehnen“, während ein Chrome-Tab offen ist, wird der Tab beim nächsten Zugriff (und per
-//   enforceNetwork) geschlossen.
-// - Wechselt die Einstellung, werden alle offenen Fenster und Tabs geschlossen (switchEngine).
+// Rules:
+// - Per window key, browser_open decides which driver applies (setting; with "Network: deny" always
+//   built-in). If the key is still in another driver, the old window there is closed.
+// - If a project switches to "deny" while a Chrome tab is open, the tab is closed on the next access (and via
+//   enforceNetwork).
+// - If the setting changes, all open windows and tabs are closed (switchEngine).
 import { effectiveBrowserEngine, type BrowserEngine } from '@shared/browser-engine'
 import type { BrowserDriver, CaptureResult, PageState, WindowOptions } from './driver'
 
@@ -17,7 +17,7 @@ export interface ShutdownableDriver extends BrowserDriver {
 interface Owned {
   engine: BrowserEngine
   opts: WindowOptions
-  /** Zähler gegen verspätete onClosed eines schon ersetzten Fensters. */
+  /** Counter against late onClosed of an already replaced window. */
   gen: number
 }
 
@@ -45,7 +45,7 @@ export class RoutingBrowserDriver implements BrowserDriver {
     return d
   }
 
-  /** Eintrag des Schlüssels; ein Chrome-Tab eines inzwischen „ablehnen“-Projekts wird dabei geschlossen. */
+  /** The key's entry; a Chrome tab of a project that has meanwhile switched to "deny" is closed in the process. */
   private current(key: string): { o: Owned; d: ShutdownableDriver } | null {
     const o = this.owned.get(key)
     if (!o) return null
@@ -71,12 +71,12 @@ export class RoutingBrowserDriver implements BrowserDriver {
     return c.d
   }
 
-  /** Welcher Treiber gilt für ein neues open() mit diesen Optionen? */
+  /** Which driver applies to a new open() with these options? */
   engineFor(opts: WindowOptions): BrowserEngine {
     return effectiveBrowserEngine(this.setting(), deniedOf(opts))
   }
 
-  /** Treiber, in dem der Schlüssel gerade offen ist (für Tests und Anzeige). */
+  /** Driver in which the key is currently open (for tests and display). */
   engineOf(key: string): BrowserEngine | null {
     return this.owned.get(key)?.engine ?? null
   }
@@ -85,7 +85,7 @@ export class RoutingBrowserDriver implements BrowserDriver {
     const engine = this.engineFor(opts)
     const prev = this.owned.get(opts.key)
     if (prev && prev.engine !== engine) {
-      // altes Fenster im anderen Treiber zu, ohne die Sitzung (Einmal-Erlaubnisse) des neuen Öffnens zu beenden
+      // close the old window in the other driver without ending the session (one-time permissions) of the new open
       this.owned.delete(opts.key)
       this.driver(prev.engine).close(opts.key)
     }
@@ -104,7 +104,7 @@ export class RoutingBrowserDriver implements BrowserDriver {
     try {
       return await this.driver(engine).open(wrapped, url, timeoutMs)
     } catch (err) {
-      // Fenster kam gar nicht zustande (z. B. Chrome fehlt): Zuordnung nicht stehen lassen
+      // Window never came about (e.g. Chrome missing): don't leave the mapping in place
       if (this.owned.get(opts.key)?.gen === gen && !this.driver(engine).has(opts.key)) this.owned.delete(opts.key)
       throw err
     }
@@ -172,12 +172,12 @@ export class RoutingBrowserDriver implements BrowserDriver {
     return c?.d.tabMarkerOf ? c.d.tabMarkerOf(key) : null
   }
 
-  /** Chrome-Tabs von Projekten, die inzwischen auf „ablehnen“ stehen, schließen. */
+  /** Close Chrome tabs of projects that are now set to "deny". */
   enforceNetwork(): void {
     for (const key of [...this.owned.keys()]) this.current(key)
   }
 
-  /** Einstellung gewechselt: alle offenen Fenster und Tabs schließen, nicht mehr gebrauchte Chrome-Verbindungen trennen. */
+  /** Setting changed: close all open windows and tabs, disconnect Chrome connections no longer needed. */
   async switchEngine(next: BrowserEngine): Promise<void> {
     for (const [key, o] of [...this.owned]) this.closeOwned(key, o)
     for (const [engine, d] of [...this.created]) {
@@ -187,7 +187,7 @@ export class RoutingBrowserDriver implements BrowserDriver {
     }
   }
 
-  /** App wird beendet: Chrome-Tabs schließen (eigenes Chrome beenden, das des Nutzers nicht). */
+  /** App is quitting: close Chrome tabs (quit our own Chrome, not the user's). */
   async shutdown(): Promise<void> {
     for (const [engine, d] of [...this.created]) if (engine !== 'builtin') await d.shutdown?.().catch(() => {})
   }
