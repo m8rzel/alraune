@@ -27,6 +27,12 @@ describe('Inhalts-Tabs je Projekt', () => {
     expect(s.tabs[0].title).toBe('Eins (neu)')
     expect(ct.getContent('p2').tabs).toEqual([])
   })
+  it('Simulator: ein Tab je Thread, neben den Änderungen', () => {
+    ct.openContent('p1', { kind: 'changes', threadId: 't1', title: 'Änderungen' })
+    ct.openContent('p1', { kind: 'simulator', threadId: 't1', title: 'Simulator' })
+    ct.openContent('p1', { kind: 'simulator', threadId: 't1', title: 'Simulator' })
+    expect(ct.getContent('p1').tabs.map((t) => t.id)).toEqual(['changes:t1', 'simulator:t1'])
+  })
   it('schließen wählt den rechten Nachbarn, letzter Tab schließt das Panel samt Erweitert/Ausgeblendet', () => {
     for (const id of ['a', 'b', 'c']) ct.openContent('p1', { kind: 'artifact', artifactId: id, title: id })
     ct.selectContent('p1', 'artifact:b')

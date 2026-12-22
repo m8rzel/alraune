@@ -21,6 +21,7 @@ import type {
   UiEvent
 } from './types'
 import type { BrowserApi } from './api/browser'
+import type { SimFrameEvent, SimulatorApi } from './api/simulator'
 import type { CoordinatorChoice } from './api/coordinator'
 import type { DictationApi } from './api/dictation'
 import type { GithubApi } from './api/github'
@@ -95,7 +96,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi {
   'app.info': () => AppInfo
   'update.state': () => UpdateState
   'update.check': () => UpdateState
@@ -205,6 +206,8 @@ export interface PreloadBridge {
   invoke<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): Promise<ApiResult<K>>
   onEvent(cb: (e: UiEvent) => void): () => void
   onPty(cb: (e: PtyDataEvent) => void): () => void
+  /** Live picture of a simulator, only for windows that called sim.watch */
+  onSim(cb: (e: SimFrameEvent) => void): () => void
   /** Pfad einer gezogenen Datei (Electron webUtils); leer, wenn sie keinen hat (z. B. aus der Zwischenablage). */
   pathForFile(file: File): string
 }

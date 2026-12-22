@@ -5,7 +5,7 @@ import { invoke } from './api'
 import { openContent, setContentExpanded } from './contentTabs'
 import type { useStore } from './store'
 
-export type ChatContext = { label: string; content: string }
+export type ChatContext = { label: string; content: string; /** Picture that goes along as its own attachment (already stored in the attachments folder) */ image?: { path: string; name: string } }
 
 /** Nicht abgeholt nach 60 s: verfällt (z. B. wenn der Ansichtswechsel scheiterte) */
 const TTL = 60_000
@@ -19,7 +19,7 @@ export const chatKey = (pick: ConnectorPick | null | undefined): string | null =
 export function takeChatContext(key: string): ChatContext[] {
   const list = pending.get(key) ?? []
   pending.delete(key)
-  return list.filter((c) => Date.now() - c.at < TTL).map(({ label, content }) => ({ label, content }))
+  return list.filter((c) => Date.now() - c.at < TTL).map(({ label, content, image }) => ({ label, content, image }))
 }
 
 export function onChatContext(fn: (key: string) => void): () => void {
@@ -30,6 +30,11 @@ export function onChatContext(fn: (key: string) => void): () => void {
 function queue(key: string, ctx: ChatContext): void {
   pending.set(key, [...(pending.get(key) ?? []), { ...ctx, at: Date.now() }].slice(-5))
   listeners.forEach((fn) => fn(key))
+}
+
+/** Context for a thread's composer without changing the view (e.g. an element from the simulator). */
+export function addToThreadChat(threadId: string, ctx: ChatContext): void {
+  queue(`t:${threadId}`, ctx)
 }
 
 /** Wechselt ins Projekt des Artefakts: Chat links, Artefakt rechts als Tab. */

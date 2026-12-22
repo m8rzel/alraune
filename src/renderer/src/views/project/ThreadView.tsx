@@ -30,6 +30,7 @@ import {
   PanelRight,
   Play,
   Route,
+  Smartphone,
   Square,
   TerminalSquare,
   Trash2,
@@ -43,6 +44,7 @@ import { ActivityCard } from '../../components/ActivityCard'
 import { FromCoordinator } from '../../components/FromCoordinator'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { useOpenContent } from '../../lib/contentTabs'
+import { useSimulatorTab } from '../../components/simulator/useSimulatorTab'
 import { Composer } from '../../components/Composer'
 import { HarnessPicker } from '../../components/composer/HarnessPicker'
 import { UsageRing } from '../../components/composer/UsageRing'
@@ -273,6 +275,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   // Im Projekt als Tab im Inhalts-Panel, sonst als Dialog
   const setPreview = (a: Artifact) => openContent({ kind: 'artifact', artifactId: a.id, title: a.title }) || setPreviewDialog(a)
   const [moving, setMoving] = useState(false)
+  const openSimulator = useSimulatorTab(threadId, openContent)
   // Details rechts: bei Chats ohne Projekt zu (ruhige Spalte), bei Projekt-Threads auf Abruf
   const [showDetails, setShowDetails] = useState(false)
   // Ergebnis-Dateien: gespeicherte Kacheln und – für ältere Antworten – im Text genannte, vorhandene Dateien (nur gelesen)
@@ -625,6 +628,11 @@ export function ThreadView({ threadId }: { threadId: string }) {
         {inbox && fileCount > 0 && (
           <IconButton label={t('Files in this chat ({count})', { count: fileCount })} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
             <Files size={15} />
+          </IconButton>
+        )}
+        {openSimulator && (
+          <IconButton label={t('Open iPhone simulator')} className="h-7 w-7" onClick={openSimulator}>
+            <Smartphone size={15} />
           </IconButton>
         )}
         <IconButton label={showDetails ? t('Hide details') : t('Show details')} className={cx('h-7 w-7', showDetails && 'bg-hover text-ink')} aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>

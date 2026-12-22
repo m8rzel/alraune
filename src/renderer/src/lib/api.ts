@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiArgs, ApiChannel, ApiResult, PtyDataEvent } from '@shared/ipc'
 import type { UiEvent } from '@shared/types'
+import type { SimFrameEvent } from '@shared/api/simulator'
 import { toast } from './toast'
 import { t } from '@shared/i18n'
 
@@ -52,6 +53,16 @@ export function onPtyData(l: PtyListener): () => void {
   ptyListeners.add(l)
   if (!ptyUnsub && bridge) ptyUnsub = bridge.onPty((e) => ptyListeners.forEach((fn) => fn(e)))
   return () => ptyListeners.delete(l)
+}
+
+type SimListener = (e: SimFrameEvent) => void
+const simListeners = new Set<SimListener>()
+let simUnsub: (() => void) | null = null
+/** Live picture of simulators this window watches (sim.watch) */
+export function onSimFrame(l: SimListener): () => void {
+  simListeners.add(l)
+  if (!simUnsub && bridge) simUnsub = bridge.onSim((e) => simListeners.forEach((fn) => fn(e)))
+  return () => simListeners.delete(l)
 }
 
 export interface ApiState<T> {

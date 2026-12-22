@@ -18,6 +18,7 @@ import { appLinkFromArgv, isOpenAppLink, receiveAppLink } from './app-link'
 import { addUiSink, addWindowSink, emitUi } from './bus'
 import { initContext } from './context'
 import { registerBrowserIpc } from './browser/ipc'
+import { registerSimulatorIpc } from './simulator/ipc'
 import { registerCoordinatorIpc } from './coordinator/ipc'
 import { registerHandoffIpc } from './handoff/ipc'
 import { registerHubIpc } from './hub/ipc'
@@ -242,6 +243,7 @@ app.whenReady().then(async () => {
   registerHandoffIpc()
   registerPhase2Ipc()
   registerBrowserIpc()
+  registerSimulatorIpc()
   registerLocationsIpc()
   registerHubIpc()
   registerRuntimeIpc()

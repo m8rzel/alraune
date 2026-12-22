@@ -313,6 +313,13 @@ describe('Erweiterte Kanäle der App', () => {
     expect((await t.call('permissions.global.get')).body).toEqual({ result: { level: 'workspace', sensitive: { sudo: false }, updatedAt: null } })
   })
 
+  it('gibt den Simulator dieses Macs nicht aus der Ferne frei', async () => {
+    const t = setup({ 'sim.input': () => 'nie', 'sim.attach': () => 'nie', 'sim.photo': () => 'nie' })
+    bridges.push(t.bridge)
+    for (const c of ['sim.input', 'sim.attach', 'sim.photo']) expect((await t.call(c, ['t1'])).status).toBe(403)
+    expect(t.calls).toEqual([])
+  })
+
   it('schaltet Plugins, die Befehle ausführen, vom iPhone nur aus', async () => {
     const comps = (hooks: boolean) => ({ skills: 1, commands: 0, agents: 0, hooks, mcp: false, lsp: false })
     const t = setup({

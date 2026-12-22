@@ -1,0 +1,483 @@
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { UiEvent } from '@shared/types'
+import { internal } from '../src/main/bus'
+import { getRepo, initContext } from '../src/main/context'
+import { savePermissions } from '../src/main/permissions/store'
+import { answerDecision } from '../src/main/services/decisions'
+import type { DriverDevice, SimulatorDriver, UiTree } from '../src/main/simulator/driver'
+import { deleteSimGrant, listSimGrants } from '../src/main/simulator/grants-repo'
+import * as sim from '../src/main/simulator/service'
+
+const calls: string[] = []
+let runs = 0
+let shutdownFails = false
+let list: DriverDevice[] = []
+let tree: UiTree
+let onFrame: ((tag: number, data: Buffer) => void) | null = null
+const dev = (udid: string, name: string, state: DriverDevice['state'] = 'shutdown'): DriverDevice => ({ udid, name, state, runtime: 'iOS 27.2', family: 'iphone', boot: state === 'shutdown' ? null : `run-${++runs}` })
+const set = (udid: string, state: DriverDevice['state']) => void (list = list.map((d) => (d.udid === udid ? { ...d, state, boot: state === 'shutdown' ? null : `run-${++runs}` } : d)))
+/** Shut down and started again in Xcode, without this app noticing */
+const restartElsewhere = (udid: string) => (set(udid, 'shutdown'), set(udid, 'booted'))
+const bootOf = (udid: string) => list.find((d) => d.udid === udid)?.boot ?? null
+const fake: SimulatorDriver = {
+  setup: async () => ({ supported: true, xcode: true, runtime: true, helper: true, helperVersion: '0.6.0' }),
+  list: async () => list,
+  bootId: async (u) => bootOf(u),
+  boot: async (u) => (calls.push(`boot ${u}`), set(u, 'booted'), true),
+  ready: async () => undefined,
+  shutdown: async (u, boot) => {
+    if (bootOf(u) !== boot) return false
+    if (shutdownFails) throw new Error('simctl')
+    calls.push(`shutdown ${u}`)
+    set(u, 'shutdown')
+    return true
+  },
+  shutdownDetached: (r) => void calls.push(`quit ${r.filter((x) => bootOf(x.udid) === x.boot).map((x) => x.udid).join(',')}`),
+  frame: async () => null,
+  tree: async () => tree,
+  size: async () => ({ width: 402, height: 874 }),
+  inputBlocked: async () => false,
+  repairInput: async () => void calls.push('repair'),
+  input: async (_u, _s, i) => void calls.push(`input ${i.type}${'x' in i ? ` ${i.x},${i.y}` : ''}`),
+  paste: async (_u, text) => void calls.push(`paste ${text}`),
+  rotate: async (_u, o) => void calls.push(`rotate ${o}`),
+  appearance: async () => undefined,
+  screenshot: async () => Buffer.from('jpg'),
+  stream: (_u, f) => ((onFrame = f), calls.push('stream'), { keyframe: () => void calls.push('keyframe'), stop: () => void calls.push('stream stop') }),
+  record: () => ({ stop: async () => undefined }),
+  appInfo: async (p) => ({ bundleId: 'demo.app', name: 'Demo', executable: 'Demo', simulator: !p.includes('Echt') }),
+  install: async () => void calls.push('install'),
+  launch: async (_u, b) => void calls.push(`launch ${b}`),
+  openUrl: async (_u, url) => void calls.push(`url ${url}`),
+  logs: async () => 'eins\nzwei',
+  release: () => undefined
+}
+
+let answers: string[] = []
+const questions: { text: string; options: string[] }[] = []
+let projectId: string
+let a: sim.SimScope
+let b: sim.SimScope
+const root = mkdtempSync(join(tmpdir(), 'leitstand-sim-'))
+
+beforeAll(() => {
+  initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-simdb-')), deviceName: 'Test' })
+  projectId = getRepo().createProject({ name: 'Demo', path: root }).id
+  const thread = (title: string) => ({ projectId, threadId: getRepo().createThread({ projectId, title, harness: 'claude-code', status: 'running' }).id })
+  a = thread('Bauen')
+  b = thread('Testen')
+  mkdirSync(join(root, 'Demo.app'))
+  mkdirSync(join(root, 'Echt.app'))
+  sim.setSimulatorDriver(fake)
+  internal.on('ui', (e: UiEvent) => {
+    if (e.type !== 'decision.updated') return
+    const d = getRepo().getDecision(e.decisionId)
+    if (!d || d.status !== 'open') return
+    questions.push({ text: d.question, options: d.options.map((o) => o.label) })
+    const next = answers.shift()
+    if (next) setTimeout(() => answerDecision(d.id, next), 0)
+  })
+})
+afterAll(() => sim.setSimulatorDriver(null))
+beforeEach(() => {
+  sim.resetForTest()
+  savePermissions(projectId, { network: 'ask', alwaysAsk: [] })
+  for (const g of listSimGrants(projectId)) deleteSimGrant(projectId, g.udid)
+  calls.length = 0
+  questions.length = 0
+  answers = []
+  shutdownFails = false
+  list = [dev('AAA', 'iPhone 18'), dev('BBB', 'iPhone 17'), dev('FFF', 'My iPhone', 'booted')]
+  const at = (y: number) => ({ x: 20, y, width: 100, height: 40 })
+  tree = {
+    screen: { width: 402, height: 874, orientation: 'portrait' },
+    root: { role: 'AXApplication', label: 'Demo', frame: { x: 0, y: 0, width: 402, height: 874 }, children: [{ role: 'AXButton', label: 'Weiter', frame: at(100), children: [] }, { role: 'AXTextField', label: 'Name', frame: at(200), children: [] }] }
+  }
+})
+
+describe('permission per device', () => {
+  it('asks before the first use, "always" is stored and revoking applies at once', async () => {
+    answers = ['o2']
+    expect(await sim.agentOpen(a, 'iPhone 18')).toContain('402×874')
+    expect(questions[0].text).toContain('Thread „Bauen“ möchte den Simulator iPhone 18 (iOS 27.2) bedienen.')
+    expect(questions[0].options).toHaveLength(3)
+    expect(listSimGrants(projectId).map((g) => g.udid)).toEqual(['AAA'])
+    await sim.agentTap(a, { label: 'Weiter' })
+    expect(questions).toHaveLength(1)
+    sim.revoke(projectId, 'AAA')
+    answers = ['o3']
+    await expect(sim.agentTap(a, { label: 'Weiter' })).rejects.toThrow(/denied/)
+    expect(questions).toHaveLength(2)
+  })
+  it('"deny" starts nothing', async () => {
+    answers = ['o3']
+    await expect(sim.agentOpen(a, 'iPhone 18')).rejects.toThrow(/denied/)
+    expect(calls).toEqual([])
+  })
+  it('a device started elsewhere is asked for every time, without "always", and is never picked by itself', async () => {
+    answers = ['o1']
+    await sim.agentOpen(a, 'My iPhone')
+    expect(questions[0].options).toHaveLength(2)
+    expect(questions[0].text).toContain('außerhalb von')
+    await sim.agentClose(a)
+    answers = ['o2']
+    await expect(sim.agentOpen(a, 'My iPhone')).rejects.toThrow(/denied/)
+    answers = ['o1']
+    expect(await sim.agentOpen(b, undefined)).toContain('iPhone 18')
+  })
+  it('"once" ends with the release of the device', async () => {
+    answers = ['o1']
+    await sim.agentOpen(a, 'iPhone 18')
+    await sim.agentTap(a, { label: 'Weiter' })
+    expect(questions).toHaveLength(1)
+    await sim.agentClose(a)
+    answers = ['o3']
+    await expect(sim.agentOpen(a, 'iPhone 18')).rejects.toThrow(/denied/)
+  })
+  it('a device opened by the user is not free for the agent', async () => {
+    await sim.attach(a, 'AAA')
+    answers = ['o3']
+    await expect(sim.agentTap(a, { label: 'Weiter' })).rejects.toThrow(/denied/)
+    expect(calls.filter((c) => c.startsWith('input'))).toEqual([])
+  })
+})
+
+describe('devices and threads', () => {
+  it('one thread per device, one device per thread', async () => {
+    await sim.attach(a, 'AAA')
+    await expect(sim.attach(b, 'AAA')).rejects.toThrow(/Bauen/)
+    await sim.attach(a, 'BBB')
+    expect(sim.session(a.threadId)?.device.udid).toBe('BBB')
+    await sim.attach(b, 'AAA')
+    expect((await sim.devices()).find((d) => d.udid === 'AAA')).toMatchObject({ threadId: b.threadId, startedHere: true })
+  })
+  it('does not start more devices than the Mac can take', async () => {
+    expect([sim.deviceLimit(8 * 1024 ** 3), sim.deviceLimit(64 * 1024 ** 3), sim.deviceLimit(1)]).toEqual([1, 8, 1])
+    list = [dev('AAA', 'iPhone 18'), ...Array.from({ length: sim.deviceLimit() }, (_, i) => dev(`R${i}`, `R${i}`, 'booted'))]
+    await expect(sim.attach(a, 'AAA')).rejects.toThrow(/Simulatoren/)
+    expect(calls).toEqual([])
+  })
+  it('shuts down only its own devices, after a while and at quit', async () => {
+    await sim.attach(a, 'AAA')
+    await sim.attach(b, 'FFF')
+    const now = Date.now()
+    await sim.reapIdle(now + sim.IDLE_MS + 1000)
+    expect(sim.session(a.threadId)).toBeNull()
+    expect(sim.session(b.threadId)).toBeNull()
+    await sim.reapIdle(now + sim.IDLE_MS * 2)
+    expect(calls.filter((c) => c.startsWith('shutdown'))).toEqual(['shutdown AAA'])
+    await sim.attach(a, 'BBB')
+    sim.quit()
+    expect(calls.at(-1)).toBe('quit BBB')
+  })
+  it('streams only while somebody watches and gives the second viewer a complete start', async () => {
+    await sim.attach(a, 'AAA')
+    const got: string[] = []
+    const [k1, k2] = [{}, {}]
+    sim.watch(a.threadId, k1, { send: (tag) => got.push(`1:${tag}`) })
+    onFrame!(1, Buffer.from('cfg'))
+    sim.watch(a.threadId, k2, { send: (tag) => got.push(`2:${tag}`) })
+    expect(got).toEqual(['1:1', '2:1'])
+    expect(calls).toContain('keyframe')
+    sim.unwatch(a.threadId, k1)
+    expect(calls).not.toContain('stream stop')
+    sim.unwatchAll(k2)
+    expect(calls).toContain('stream stop')
+  })
+})
+
+describe('devices started elsewhere', () => {
+  const later = (n: number) => Date.now() + sim.IDLE_MS + n * 60_000
+  it('never shuts down a device that was restarted elsewhere, neither idle nor at quit', async () => {
+    await sim.attach(a, 'AAA')
+    await sim.detach(a.threadId)
+    await sim.reapIdle(later(0))
+    restartElsewhere('AAA')
+    await sim.reapIdle(later(30))
+    expect((await sim.devices()).find((d) => d.udid === 'AAA')).toMatchObject({ state: 'booted', startedHere: false })
+    sim.quit()
+    expect(calls.filter((c) => /shutdown|quit \w/.test(c))).toEqual([])
+  })
+  it('also when the restart happens unnoticed right before quitting', async () => {
+    await sim.attach(a, 'AAA')
+    restartElsewhere('AAA')
+    sim.quit()
+    expect(calls.at(-1)).toBe('quit ')
+  })
+  it('keeps responsibility for its own device when shutting down failed once', async () => {
+    await sim.attach(a, 'AAA')
+    await sim.detach(a.threadId)
+    shutdownFails = true
+    await sim.reapIdle(later(0))
+    await sim.reapIdle(later(10))
+    shutdownFails = false
+    await sim.reapIdle(later(20))
+    await sim.reapIdle(later(30))
+    expect(calls).toContain('shutdown AAA')
+  })
+  it('the menu does not shut it down either', async () => {
+    await sim.attach(a, 'FFF')
+    await expect(sim.shutdown('FFF')).rejects.toThrow(/außerhalb/)
+    expect(calls).not.toContain('shutdown FFF')
+    expect(sim.session(a.threadId)).not.toBeNull()
+  })
+  it('starts the waiting time again when the device was used in between', async () => {
+    const t0 = Date.now()
+    await sim.attach(a, 'AAA')
+    await sim.detach(a.threadId)
+    await sim.reapIdle(t0)
+    await sim.attach(a, 'AAA')
+    await sim.detach(a.threadId)
+    await sim.reapIdle(t0 + sim.KEEP_MS + 1000)
+    expect(calls).not.toContain('shutdown AAA')
+    await sim.reapIdle(t0 + sim.KEEP_MS * 2 + 2000)
+    expect(calls).toContain('shutdown AAA')
+  })
+  it('asks the agent also when the user has opened a foreign device in the tab', async () => {
+    await sim.attach(a, 'FFF')
+    answers = ['o1']
+    await sim.agentTap(a, { label: 'Weiter' })
+    expect(questions[0].options).toHaveLength(2)
+    expect(questions[0].text).toContain('außerhalb von')
+    expect(listSimGrants(projectId)).toEqual([])
+  })
+  it('a device that somebody else starts a moment earlier is not ours', async () => {
+    const orig = fake.boot
+    fake.boot = async (u) => (set(u, 'booted'), false)
+    await sim.attach(a, 'AAA')
+    expect(sim.session(a.threadId)?.device.startedHere).toBe(false)
+    answers = ['o1']
+    await expect(sim.agentOpen(b, 'iPhone 17')).rejects.toThrow(/woanders gestartet/)
+    fake.boot = orig
+    sim.quit()
+    expect(calls.at(-1)).toBe('quit ')
+  })
+  it('asks without "always" after a restart elsewhere and ignores an old permission', async () => {
+    answers = ['o2']
+    await sim.agentOpen(a, 'iPhone 18')
+    expect(listSimGrants(projectId)).toHaveLength(1)
+    restartElsewhere('AAA')
+    answers = ['o1']
+    await sim.agentTap(a, { label: 'Weiter' })
+    expect(questions[1].options).toHaveLength(2)
+    expect(questions[1].text).toContain('außerhalb von')
+    await sim.agentTap(a, { label: 'Weiter' })
+    expect(questions).toHaveLength(2)
+    restartElsewhere('AAA')
+    answers = ['o2']
+    await expect(sim.agentTap(a, { label: 'Weiter' })).rejects.toThrow(/denied/)
+  })
+  it('a device that somebody else is just starting does not become ours', async () => {
+    set('AAA', 'booting')
+    setTimeout(() => (list = list.map((d) => (d.udid === 'AAA' ? { ...d, state: 'booted' as const } : d))), 50)
+    await sim.attach(a, 'AAA')
+    expect(sim.session(a.threadId)?.device.startedHere).toBe(false)
+    expect(calls).not.toContain('boot AAA')
+  })
+  it('takes over its own devices after a crash, but only the same run', async () => {
+    await sim.attach(a, 'AAA')
+    await sim.attach(b, 'BBB')
+    const saved = getRepo().getSetting('simulator.startedRuns', {})
+    sim.resetForTest()
+    getRepo().setSetting('simulator.startedRuns', saved)
+    restartElsewhere('BBB')
+    await sim.adoptStarted()
+    expect((await sim.devices()).filter((d) => d.startedHere).map((d) => d.udid)).toEqual(['AAA'])
+  })
+})
+
+describe('changes while a step is waiting', () => {
+  const deleteThread = (id: string) => void getRepo().db.prepare('DELETE FROM threads WHERE id = ?').run(id)
+  const waitFor = async (n: number) => {
+    while (questions.length < n) await new Promise((r) => setTimeout(r, 5))
+    return getRepo().listDecisions(projectId).find((d) => d.status === 'open')!
+  }
+  it('installs nothing on the old device when the user switched meanwhile', async () => {
+    answers = ['o2']
+    await sim.agentOpen(a, 'iPhone 18')
+    savePermissions(projectId, { alwaysAsk: ['simctl install'] })
+    const run = sim.agentRun(a, 'Demo.app')
+    const card = await waitFor(2)
+    await sim.attach(a, 'BBB')
+    await sim.attach(b, 'AAA')
+    answerDecision(card.id, 'o1')
+    await expect(run).rejects.toThrow(/closed or changed/)
+    expect(calls).not.toContain('install')
+  })
+  it('a parallel step does not smuggle a restarted device past its card', async () => {
+    answers = ['o2']
+    await sim.agentOpen(a, 'iPhone 18')
+    savePermissions(projectId, { alwaysAsk: ['simctl install'] })
+    const run = sim.agentRun(a, 'Demo.app')
+    const install = await waitFor(2)
+    restartElsewhere('AAA')
+    const snap = sim.agentSnapshot(a)
+    await waitFor(3)
+    answerDecision(install.id, 'o1')
+    await expect(run).rejects.toThrow(/restarted/)
+    expect(calls).not.toContain('install')
+    answerDecision(getRepo().listDecisions(projectId).find((d) => d.status === 'open')!.id, 'o2')
+    await expect(snap).rejects.toThrow(/denied/)
+  })
+  it('sim_open does not take away what the user has opened meanwhile', async () => {
+    const open = sim.agentOpen(a, 'iPhone 18')
+    const card = await waitFor(1)
+    await sim.attach(a, 'BBB')
+    answerDecision(card.id, 'o1')
+    await expect(open).rejects.toThrow(/another simulator/)
+    expect(sim.session(a.threadId)?.device.udid).toBe('BBB')
+  })
+  it('sim_open also respects a device the user has chosen that is still starting', async () => {
+    const orig = fake.ready
+    fake.ready = () => new Promise((r) => setTimeout(r, 60))
+    const mine = sim.attach(a, 'BBB')
+    answers = ['o1']
+    await expect(sim.agentOpen(a, 'iPhone 18')).rejects.toThrow(/another simulator/)
+    fake.ready = orig
+    await mine
+    expect(sim.session(a.threadId)?.device.udid).toBe('BBB')
+    expect(calls).not.toContain('boot AAA')
+    // With nothing in between the agent may change the device
+    answers = ['o1']
+    await sim.agentOpen(a, 'iPhone 18')
+    expect(sim.session(a.threadId)?.device.udid).toBe('AAA')
+  })
+  it('taps nowhere when the device was switched while its own card was open', async () => {
+    await sim.attach(a, 'AAA')
+    const tap = sim.agentTap(a, { label: 'Weiter' })
+    const card = await waitFor(1)
+    await sim.attach(a, 'BBB')
+    answerDecision(card.id, 'o1')
+    await expect(tap).rejects.toThrow(/closed or changed/)
+    expect(calls.filter((c) => c.startsWith('input'))).toEqual([])
+  })
+  it('does not shut down a device that a thread opens while another one is shutting down', async () => {
+    await sim.attach(a, 'AAA')
+    await sim.attach(b, 'BBB')
+    await sim.detach(a.threadId)
+    await sim.detach(b.threadId)
+    const t0 = Date.now()
+    await sim.reapIdle(t0)
+    const orig = fake.shutdown
+    let open: Promise<unknown> | null = null
+    // While AAA shuts down, a thread asks for BBB
+    fake.shutdown = async (u, boot) => {
+      open ??= sim.attach(b, 'BBB')
+      await new Promise((r) => setTimeout(r, 30))
+      return orig(u, boot)
+    }
+    await sim.reapIdle(t0 + sim.KEEP_MS + 1000)
+    fake.shutdown = orig
+    await open
+    expect(sim.session(b.threadId)).not.toBeNull()
+    expect(calls.filter((c) => c.startsWith('shutdown'))).toEqual(['shutdown AAA'])
+    expect(calls.filter((c) => c === 'boot BBB')).toHaveLength(1)
+  })
+  it('the hint stays until the step has ended', async () => {
+    answers = ['o2']
+    await sim.agentOpen(a, 'iPhone 18')
+    let finish!: () => void
+    const orig = fake.install
+    fake.install = () => new Promise((r) => (finish = r))
+    const run = sim.agentRun(a, 'Demo.app')
+    await new Promise((r) => setTimeout(r, 3400))
+    expect(sim.session(a.threadId)?.agentStep).toBe('startet die App')
+    finish()
+    fake.install = orig
+    await run
+    await new Promise((r) => setTimeout(r, 3200))
+    expect(sim.session(a.threadId)?.agentStep).toBeNull()
+  }, 12_000)
+  it('a deleted thread gives its device back, also when it is deleted during the start', async () => {
+    const gone = (title: string) => ({ projectId, threadId: getRepo().createThread({ projectId, title, harness: 'claude-code', status: 'running' }).id })
+    const c = gone('Weg')
+    await sim.attach(c, 'AAA')
+    deleteThread(c.threadId)
+    sim.dropOrphans()
+    expect((await sim.devices()).find((d) => d.udid === 'AAA')?.threadId).toBeNull()
+    const e = gone('Auch weg')
+    const orig = fake.ready
+    fake.ready = async () => deleteThread(e.threadId)
+    await expect(sim.attach(e, 'BBB')).rejects.toThrow(/Thread/)
+    fake.ready = orig
+    expect(sim.session(e.threadId)).toBeNull()
+    expect((await sim.devices()).find((d) => d.udid === 'BBB')).toMatchObject({ threadId: null, startedHere: true })
+  })
+})
+
+describe('agent steps', () => {
+  beforeEach(async () => {
+    answers = ['o2']
+    await sim.agentOpen(a, 'iPhone 18')
+    calls.length = 0
+  })
+  it('a ref follows its element and is not tapped blindly when it is gone', async () => {
+    expect(await sim.agentSnapshot(a)).toContain('Weiter')
+    tree.root.children[0].frame.y = 300
+    await sim.agentTap(a, { ref: 'e1' })
+    expect(calls).toEqual(['input tap 70,320'])
+    tree.root.children.shift()
+    await expect(sim.agentTap(a, { ref: 'e1' })).rejects.toThrow(/not on the screen/)
+    await expect(sim.agentTap(a, { x: 999, y: 1 })).rejects.toThrow(/Outside/)
+  })
+  it('never types into password fields, also not via the focus', async () => {
+    const field = tree.root.children[1]
+    Object.assign(field, { subrole: 'AXSecureTextField', focused: true })
+    await sim.agentSnapshot(a)
+    await expect(sim.agentType(a, { text: 'x', ref: 'e2' })).rejects.toThrow(/password/)
+    await expect(sim.agentType(a, { text: 'x' })).rejects.toThrow(/password/)
+    expect(calls.filter((c) => c.startsWith('paste'))).toEqual([])
+  })
+  it('uses no on-screen keyboard while the cursor is in a password field', async () => {
+    Object.assign(tree.root.children[1], { subrole: 'AXSecureTextField', focused: true })
+    await expect(sim.agentTap(a, { x: 200, y: 700 })).rejects.toThrow(/password/)
+    await expect(sim.agentSwipe(a, { from: { x: 40, y: 700 }, to: { x: 200, y: 700 } })).rejects.toThrow(/password/)
+    expect(calls).toEqual([])
+    // Something described behind the keyboard changes nothing, neither by point nor by name
+    tree.root.children.push({ role: 'AXCell', label: 'Zeile', frame: { x: 0, y: 650, width: 402, height: 120 }, children: [] })
+    await expect(sim.agentTap(a, { x: 200, y: 700 })).rejects.toThrow(/password/)
+    await expect(sim.agentTap(a, { label: 'Zeile' })).rejects.toThrow(/password/)
+    const ref = (await sim.agentSnapshot(a)).match(/(e\d+) \S+ "Zeile"/)![1]
+    await expect(sim.agentType(a, { ref, text: 'x' })).rejects.toThrow(/password/)
+    await expect(sim.agentSwipe(a, { ref, direction: 'left' })).rejects.toThrow(/password/)
+    expect(calls).toEqual([])
+    tree.screen.orientation = 'landscape-left'
+    await expect(sim.agentTap(a, { x: 60, y: 120 })).rejects.toThrow(/password/)
+    tree.screen.orientation = 'portrait'
+    // A button at the top, for example "Next", still works
+    await sim.agentTap(a, { x: 60, y: 120 })
+    expect(calls).toEqual(['input tap 60,120'])
+  })
+  it('a tap on a point does not renumber the refs the agent knows', async () => {
+    await sim.agentSnapshot(a)
+    tree.root.children.unshift({ role: 'AXButton', label: 'Hinweis', frame: { x: 0, y: 40, width: 402, height: 30 }, children: [] })
+    await sim.agentTap(a, { x: 300, y: 500 })
+    await sim.agentTap(a, { ref: 'e1' })
+    expect(calls.at(-1)).toBe('input tap 70,120')
+  })
+  it('installs only simulator builds, under the same rules as a command', async () => {
+    await expect(sim.agentRun(a, 'Fehlt.app')).rejects.toThrow(/not a built app/)
+    await expect(sim.agentRun(a, 'Echt.app')).rejects.toThrow(/real iPhone/)
+    savePermissions(projectId, { alwaysAsk: ['simctl install'] })
+    answers = ['o1']
+    const before = questions.length
+    expect(await sim.agentRun(a, 'Demo.app')).toContain('demo.app')
+    expect(questions.length).toBe(before + 1)
+    expect(calls).toEqual(['install', 'launch demo.app'])
+  })
+  it('opens no files and respects a blocked network', async () => {
+    await expect(sim.agentOpenUrl(a, 'file:///etc/passwd')).rejects.toThrow(/not opened/)
+    savePermissions(projectId, { network: 'deny' })
+    await expect(sim.agentOpenUrl(a, 'https://example.com')).rejects.toThrow()
+    expect(calls).toEqual([])
+  })
+  it('steps between tool calls share one card', () => {
+    const cards = () => getRepo().listMessages(projectId, a.threadId).filter((m) => m.kind === 'activity' && m.meta?.activity === 'simulator')
+    const n = cards().length
+    getRepo().addMessage({ projectId, threadId: a.threadId, role: 'thread', kind: 'tool_use', content: 'sim_snapshot' })
+    return sim.agentSnapshot(a).then(() => expect(cards()).toHaveLength(n))
+  })
+})

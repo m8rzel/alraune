@@ -132,6 +132,7 @@ export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   hub_connector_scopes: 'Assignment depends on the device’s connectors; the target uses its own assignment',
   hub_connector_secrets: 'encrypted with safeStorage and bound to the device’s keychain',
   app_control_grants: 'App control applies to this Mac’s apps and Accessibility permission',
+  simulator_device_grants: 'Simulators exist only on this Mac (device ids of its Xcode)',
   sync_objects: 'Device’s sync mapping; the target device syncs through its own account',
   sync_pushed: 'Device’s sync state (checksums); the target device keeps its own',
   sync_files: 'Device’s transfer state of synced attachments; the references themselves are in the messages',

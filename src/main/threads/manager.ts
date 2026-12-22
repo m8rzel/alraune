@@ -49,6 +49,7 @@ import { stripArtifactLinks } from '@shared/artifact-links'
 import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
 import { withReactionHints } from '../messages/reactions'
 import { OWN_BROWSER_TEST_RULE } from '../browser/own-browser-rule'
+import { simulatorRule } from '../simulator/simulator-rule'
 import { PRODUCT_NAME } from '@shared/brand'
 import { collectResultFiles, forgetAccessCache, resultFilesMeta, takeSnapshot } from './result-files'
 import { hadArtifactWorkSince } from './artifact-activity'
@@ -243,7 +244,7 @@ export function recoverCrashedThreads(): number {
 // System-Kontext
 
 /** Rules for a thread with the leitstand tools. A function: the language rule depends on the app language at the time of the run. */
-function threadRules(): string {
+function threadRules(projectId: string): string {
   return `# Rules for this thread (${PRODUCT_NAME})
 - You are working as a thread in ${PRODUCT_NAME}. The user sees your progress in an overview.
 - At the start, create a short checklist with the tool mcp__leitstand__checklist_set and keep it up to date (todo/doing/done).
@@ -288,7 +289,7 @@ function threadRules(): string {
   with sleep): only then does it keep running after this run and the user sees it under Library › Scheduled tasks.
   Change or end them with schedule_list and schedule_delete.
 ${OWN_BROWSER_TEST_RULE}
-- End your work with a short summary (2–5 sentences): what is done, what remains open.
+${simulatorRule(projectId)}- End your work with a short summary (2–5 sentences): what is done, what remains open.
 - ${userLanguageRule()}`
 }
 
@@ -311,7 +312,7 @@ function buildSystemContext(
   t: Thread,
   opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean; warmStart?: boolean }
 ): string {
-  const parts = [buildProjectContext(t.projectId), opts.withMcp ? threadRules() : threadRulesNoMcp(ABLAGE_LOCAL)]
+  const parts = [buildProjectContext(t.projectId), opts.withMcp ? threadRules(t.projectId) : threadRulesNoMcp(ABLAGE_LOCAL)]
   // Chat ohne Projekt: kein Titel (er stammt aus dem Auftrag und stünde dem vorgewärmten Start im Weg)
   // Vorgewärmter Start: Titel und Branch-Name ergeben sich erst aus dem Auftrag (der Branch wird dann umbenannt)
   const info: string[] = isInbox(t.projectId) || opts.warmStart ? [] : [`Thread: ${t.title}`]

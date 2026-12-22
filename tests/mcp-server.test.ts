@@ -63,7 +63,8 @@ describe('Leitstand-MCP-Server', () => {
   it('listet alle Werkzeuge', async () => {
     const c = await connect()
     const names = (await c.listTools()).tools.map((t) => t.name).sort()
-    expect(names).toEqual(Object.values(MCP_TOOL_NAMES).sort())
+    // The simulator tools exist only on macOS
+    expect(names).toEqual(Object.values(MCP_TOOL_NAMES).filter((n) => process.platform === 'darwin' || !n.startsWith('sim_')).sort())
     await c.close()
   })
 

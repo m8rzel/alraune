@@ -31,6 +31,7 @@ src/main/handoff/          service.ts (contract), device handoff via Tailscale, 
                            remote.ts (remote control by the iPhone app on the peer server)
 src/main/permissions/      Permissions per project (rules.ts matching, store.ts, harness-args.ts mapping to the CLIs), ipc.ts (phase 2)
 src/main/quota/            Quotas from stream events and CLI files (read-only), Ollama detection
+src/main/simulator/        iPhone simulator sim_*: service (devices per thread, permission), iOS driver, picture stream
 src/main/browser/          Browser tools browser_*: built-in window (window.ts) or Chrome via CDP (chrome-driver.ts),
                            dispatched by router.ts; website permissions, activity cards, overlay for watching (overlay.ts)
 src/main/accessibility/    App control via accessibility APIs (MCP app_*, permission card per app, Swift helper with JXA fallback;
@@ -269,6 +270,10 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
 - **Result files after artifacts:** if a run created or changed an artifact or design
   (`threads/artifact-activity.ts`), it shows no automatically found result files – only what the harness attaches with
   `result_attach`. Otherwise intermediate states (HTML drafts, check screenshots) would flood the chat as tiles.
+- **Result files after builds:** the folder comparison skips what only build tools write (`isBuildOutput` in
+  `shared/result-files.ts`: Xcode intermediates, bundles, `build/intermediates`, `build/generated`). In `build`, `dist` and
+  `target` it still shows pictures, PDFs, archives, app packages and the like. Files the harness wrote or attached itself do not
+  go through this filter. `Pods`, `node_modules` and caches (`SKIP_DIRS`) never count.
 - **Whiteboards** are designs without boards in `whiteboard` mode: all content is native elements in the manifest (notes with
   a color from `NOTE_COLORS`, texts, shapes, areas `frame`, connectors `connector` with `from`/`to`). Tools
   `whiteboard_create`/`whiteboard_read`/`whiteboard_edit`; layout and validation purely in `src/shared/whiteboard*.ts`
@@ -839,3 +844,32 @@ extension into `<data folder>/chrome-extension` for loading in developer mode. A
 under HKCU, `.bat` as the launch script, named pipe instead of a socket. `allowed_origins` additionally accepts a store ID
 (`ALRAUNE_STORE_EXTENSION_ID`). What is tested and what is missing for the Web Store: `docs/DISTRIBUTING-EXTENSIONS.md`.
 Test instances never write into real browsers. Check run: `scripts/check-chrome-extension.cjs` (Chrome for Testing, own profile).
+
+## iPhone simulator (`src/main/simulator/`)
+
+Tab "Simulator" next to the chat (`src/renderer/src/components/simulator/`) plus the tools `sim_*` for threads. macOS only,
+only for projects on this Mac. Needs Xcode, an iOS runtime and the helper program Baguette (Homebrew, Apache 2.0); if one is
+missing, the tab shows the setup steps. The app installs nothing itself.
+
+- `driver.ts` is the contract, `ios-driver.ts` the only implementation: `xcrun simctl` for devices and apps, `baguette` as a
+  child process for picture, input and element tree. No open port. Tests replace it with `setSimulatorDriver()`.
+- **Never send Baguette's `scroll`** (it restarts the home screen) **or `type`** (assumes a US keyboard): scrolling is a finger
+  drag, text goes through `paste`.
+- **Ownership**: one device per thread, one thread per device; opening, shutting down and cleaning up run in one queue. The app
+  shuts down only runs it has started itself. A run is identified by pid and start time of the device's `launchd_sim`
+  (`DriverDevice.boot`): a device restarted elsewhere is a different run and no longer ours. The driver compares the run again
+  right before every shutdown, also at quit; if it is unknown, nothing is shut down. After 30 minutes without use a device is
+  released, about 5 minutes after its release it is shut down (also after a crash, the runs are kept in the settings). Devices started
+  elsewhere are never picked by themselves and only released. At most one running device per 8 GB of memory.
+- **Permission**: a card per project and device (`simulator_device_grants`, revocable in the project settings), checked again on
+  every call. For a run started elsewhere the card always comes and offers only "once", also when the user has opened the device in
+  the tab. `sim_run` and `sim_open_url` also go through `requestPermission`; after every card the step checks that session and run
+  are still the same. If the network is denied, the tools are off. The agent never types into password fields and never reads them
+  out; while the cursor is in one, it can only tap described
+  elements in the upper half of the upright screen, because the on-screen keyboard is not in the tree and may cover the rest (a swipe
+  that names only a direction stays possible: its path is fixed and cannot be aimed at a key).
+  Not enforced: a thread that calls `xcrun simctl` in the shell bypasses the card; there the shell permissions apply.
+- **Picture**: H.264 (avcC) over the channel `leitstand:sim`, only to the window that watches, never over the event bus.
+  `decoder.ts` decodes with WebCodecs onto a canvas. The stream stops when the tab closes or the window is hidden or covered.
+- Picture, elements and input stay in portrait axes; the view turns the whole device and leads the pointer back (`geometry.ts`).
+- `sim.*` is not open to remote control. The permission card can be answered from the iPhone like any other card.

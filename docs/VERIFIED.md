@@ -57,6 +57,7 @@ environment variable), `electron-vite build` clean, first-start check of the pac
 | First start, all views | empty data folder, setup, first project, all menus and dialogs in light and dark (packaged app) | – | – |
 | Offline | sidebar notice on and off (network switched off in the test instance) | errors of local/Docker runs start with "No internet connection" | real Wi-Fi off, VPN, captive portal; automatic resending is not built |
 | Dictation | UI with injected data | process limits | real microphone, speech pauses with a real voice |
+| iPhone simulator | Own test devices (iOS 27.2, Baguette 0.6.0) in the test instance: picture, touch, pinch, ⌘V, side buttons, photo; a Claude thread built the iPhone app, started and described it; permission card, device restarted elsewhere while the card was open (nothing happens), device started elsewhere stays on at idle and quit, shutdown and opening at the same time, starting and error display | Cleanup order, wrong or ended runs, no tapping behind the keyboard while a password field is active | the password rule with a real model, iOS 26, other Baguette versions, iPad, Macs without Xcode |
 | Signing, notarization, auto-update | – | – | requires an Apple Developer account |
 
 ## Sharing and sync (phase 1)

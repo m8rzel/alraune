@@ -393,7 +393,13 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     const take = () => {
       const list = takeChatContext(ctxKey)
       if (!list.length) return
-      setAttachments((a) => [...a, ...list.map<Attachment>((c, i) => ({ id: `ctx:${Date.now()}:${i}`, kind: 'doc', label: c.label, content: c.content }))])
+      setAttachments((a) => [
+        ...a,
+        ...list.flatMap<Attachment>((c, i) => [
+          ...(c.image ? [{ id: c.image.path, kind: 'image', path: c.image.path, name: c.image.name } satisfies Attachment] : []),
+          { id: `ctx:${Date.now()}:${i}`, kind: 'doc', label: c.label, content: c.content }
+        ])
+      ])
       requestAnimationFrame(() => ref.current?.focus())
     }
     take()

@@ -1,10 +1,11 @@
 // Inhalts-Panel wie bei claude.ai: Artefakte, Anhänge und Änderungen eines Threads öffnen als Tabs rechts neben dem
 // Gespräch statt als Dialog. Kopfzeile mit Tab-Pillen (Symbol, Titel, ×), rechts „Erweitern“ und „Panel ausblenden“.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ExternalLink, FileText, GitCompare, History, LayoutTemplate, Maximize2, Minimize2, MoreHorizontal, PanelRightClose, Paperclip, RotateCw, X } from 'lucide-react'
+import { ExternalLink, FileText, GitCompare, History, LayoutTemplate, Maximize2, Minimize2, MoreHorizontal, PanelRightClose, Paperclip, RotateCw, Smartphone, X } from 'lucide-react'
 import type { HubArtifact } from '@shared/api/hub'
 import { AttachmentContent } from '../../components/Attachments'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
+import { SimulatorPane } from '../../components/simulator/SimulatorPane'
 import { ArtifactDetail } from '../../components/hub/ArtifactDetail'
 import { DesignViewer } from '../../components/hub/DesignViewer'
 import { CurrentMarkdown } from '../../components/hub/DocPins'
@@ -29,6 +30,7 @@ const TAB_DRAG_TYPE = 'application/x-leitstand-tab'
 function tabIcon(t: ContentTab): ReactNode {
   if (t.kind === 'attachment') return <Paperclip size={13} />
   if (t.kind === 'changes') return <GitCompare size={13} />
+  if (t.kind === 'simulator') return <Smartphone size={13} />
   return <LayoutTemplate size={13} />
 }
 
@@ -251,6 +253,8 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
           <ArtifactContent key={active.id} scope={scope} tabId={active.id} title={active.title} artifactId={active.artifactId} board={active.boardId ? { id: active.boardId, n: active.boardNonce ?? 0 } : undefined} />
         ) : active.kind === 'attachment' ? (
           <AttachmentContent key={active.id} a={active.attachment} />
+        ) : active.kind === 'simulator' ? (
+          <SimulatorPane key={active.id} threadId={active.threadId} />
         ) : (
           <ChangesContent key={active.id} threadId={active.threadId} />
         )}

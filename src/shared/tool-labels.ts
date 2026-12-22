@@ -61,7 +61,8 @@ const OWN: Record<string, string> = {
   routing_feedback: 'Routing feedback', permission_request: 'Request approval', browser_open: 'Open web page',
   browser_click: 'Click in browser', browser_type: 'Type in browser', browser_snapshot: 'Read web page', browser_screenshot: 'Screenshot',
   browser_back: 'Go back in browser', browser_close: 'Close browser', app_list: 'List apps', app_focus: 'Bring app to front',
-  app_click: 'Click in app', app_type: 'Type in app', app_ui_tree: 'Read app UI', app_control_status: 'Check app control'
+  app_click: 'Click in app', app_type: 'Type in app', app_ui_tree: 'Read app UI', app_control_status: 'Check app control',
+  sim_devices: 'List simulators', sim_open: 'Open simulator', sim_run: 'Start app in simulator', sim_snapshot: 'Read simulator screen', sim_tap: 'Tap in simulator', sim_swipe: 'Swipe in simulator', sim_type: 'Type in simulator', sim_button: 'Press simulator button', sim_screenshot: 'Simulator screenshot', sim_logs: 'Read simulator log', sim_open_url: 'Open address in simulator', sim_close: 'Close simulator'
 }
 
 /**

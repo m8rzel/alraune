@@ -1,0 +1,150 @@
+// IPC channels and types of the simulator tab and the sim_* tools (src/main/simulator). Mixed into LeitstandApi.
+
+export type SimOrientation = 'portrait' | 'landscape-left' | 'landscape-right' | 'portrait-upside-down'
+
+export interface SimDevice {
+  udid: string
+  name: string
+  /** e.g. "iOS 27.2" */
+  runtime: string
+  state: 'booted' | 'booting' | 'shutdown' | 'shutting-down'
+  family: 'iphone' | 'ipad' | 'other'
+  /** Thread that currently uses the device in this app, if any. */
+  threadId: string | null
+  threadTitle: string | null
+  /** Started by this app: only these are ever shut down automatically. */
+  startedHere: boolean
+}
+
+/** What is missing before the simulator can be used. */
+export interface SimSetup {
+  supported: boolean
+  xcode: boolean
+  runtime: boolean
+  helper: boolean
+  helperVersion: string | null
+}
+
+export interface SimFrameButton {
+  /** Name understood by the driver, e.g. "power", "volume-up" */
+  name: string
+  side: 'left' | 'right'
+  /** Centre of the button in frame points */
+  y: number
+}
+
+/** Device frame, rendered from the user's own Xcode at runtime (nothing of it is shipped with the app). */
+export interface SimFrame {
+  width: number
+  height: number
+  screen: { x: number; y: number; width: number; height: number }
+  cornerRadius: number
+  image: string | null
+  buttons: SimFrameButton[]
+}
+
+export interface SimSession {
+  threadId: string
+  projectId: string
+  device: SimDevice
+  /** Screen size in device points, always in the unrotated (portrait) axes. */
+  screen: { width: number; height: number }
+  orientation: SimOrientation
+  frame: SimFrame | null
+  /** Changes whenever a device is attached; the tab opens by itself once per value. */
+  openedAt: string
+  /** true = opened by the agent (sim_open) */
+  byAgent: boolean
+  /** What the agent is doing right now; null = it is not using the device. */
+  agentStep: string | null
+  recording: boolean
+  /** Input is swallowed by Xcode's Device Hub until the input surface is repaired. */
+  inputBlocked: boolean
+}
+
+export type SimInput =
+  /** edge: the finger started at the edge of the screen (system gesture such as home or back) */
+  | { type: 'down' | 'move' | 'up'; x: number; y: number; edge?: 'left' | 'top' | 'right' | 'bottom' }
+  /** Two fingers (pinch) */
+  | { type: 'down2' | 'move2' | 'up2'; x1: number; y1: number; x2: number; y2: number }
+  /** Complete finger movement */
+  | { type: 'swipe'; x: number; y: number; x2: number; y2: number; seconds: number }
+  /** Physical key (KeyboardEvent.code) */
+  | { type: 'key'; code: string; modifiers: ('shift' | 'control' | 'option' | 'command')[] }
+  | { type: 'button'; name: string }
+
+export interface SimElementInfo {
+  role: string
+  label: string
+  value: string
+  identifier: string
+  frame: { x: number; y: number; width: number; height: number }
+}
+
+/** Saved picture or video of the device */
+export interface SimCapture {
+  path: string
+  name: string
+}
+
+export interface SimGrant {
+  projectId: string
+  udid: string
+  label: string
+  createdAt: string
+  createdBy: string | null
+}
+
+export interface SimulatorApi {
+  'sim.setup': () => SimSetup
+  'sim.devices': () => SimDevice[]
+  'sim.session': (threadId: string) => SimSession | null
+  /** The user picks a device for the thread (starts it if necessary). */
+  'sim.attach': (threadId: string, udid: string) => SimSession
+  'sim.detach': (threadId: string) => void
+  'sim.shutdown': (threadId: string, udid: string) => void
+  /** Live picture to the calling window until sim.unwatch (frames arrive via PreloadBridge.onSim). */
+  'sim.watch': (threadId: string) => void
+  'sim.unwatch': (threadId: string) => void
+  /** Ask for a complete picture (after dropped frames). */
+  'sim.keyframe': (threadId: string) => void
+  'sim.input': (threadId: string, input: SimInput) => void
+  /** null = text from the Mac's clipboard */
+  'sim.paste': (threadId: string, text: string | null) => void
+  'sim.rotate': (threadId: string, orientation: SimOrientation) => void
+  'sim.appearance': (threadId: string, mode: 'light' | 'dark') => void
+  /** Restarts the device's home screen so that input works again; running apps in the simulator close. */
+  'sim.repairInput': (threadId: string) => void
+  /** Saves a picture and also copies it to the clipboard. */
+  'sim.photo': (threadId: string, copy: boolean) => SimCapture
+  'sim.record': (threadId: string, on: boolean) => SimCapture | null
+  'sim.elementAt': (threadId: string, x: number, y: number) => SimElementInfo | null
+  'sim.reveal': (path: string) => void
+  'sim.grants': (projectId: string) => SimGrant[]
+  'sim.revokeGrant': (projectId: string, udid: string) => void
+}
+
+/** 'avc1.640033' from the avcC record (profile, constraints, level) */
+export function codecOf(avcc: Uint8Array): string {
+  return 'avc1.' + [avcc[1], avcc[2], avcc[3]].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Tags of the H.264 stream (binary, only to windows that watch). */
+export const SIM_TAG = { config: 1, key: 2, delta: 3, still: 4 } as const
+export const SIM_FRAME_CHANNEL = 'leitstand:sim'
+export interface SimFrameEvent {
+  threadId: string
+  tag: number
+  data: Uint8Array
+}
+
+export type SimAction = 'open' | 'run' | 'snapshot' | 'tap' | 'swipe' | 'type' | 'button' | 'screenshot' | 'logs' | 'url' | 'close'
+
+/** meta of a message kind 'activity' with activity 'simulator' */
+export interface SimActivityMeta {
+  activity: 'simulator'
+  action: SimAction
+  device: string
+  thumbnail?: string
+  steps: { action: SimAction; detail?: string; at: string }[]
+}

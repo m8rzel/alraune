@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net'
 import { z } from 'zod'
 import { registerAppControlMcpTools } from '../accessibility/mcp-tools'
 import { registerBrowserMcpTools } from '../browser/mcp-tools'
+import { registerSimulatorMcpTools } from '../simulator/mcp-tools'
 import { getRepo } from '../context'
 import { addAgentReaction, removeAgentReaction } from '../messages/reactions'
 import { HARNESS_LABELS } from '@shared/types'
@@ -325,6 +326,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
 
   registerBrowserMcpTools(server, scope)
   registerAppControlMcpTools(server, scope)
+  registerSimulatorMcpTools(server, scope)
   return server
 }
 

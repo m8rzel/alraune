@@ -367,6 +367,9 @@ export type UiEvent =
   /** Wischgeste bzw. Maustasten Zurück/Vor – nur an das betroffene Fenster */
   | { type: 'nav.step'; dir: -1 | 1 }
   | { type: 'devices.updated' }
+  /** Simulator of a thread opened, closed or changed (src/main/simulator) */
+  /** devices: a device was opened, released or shut down (otherwise only the state of the open one changed) */
+  | { type: 'sim.updated'; projectId: string; threadId: string; devices?: boolean }
   /** Datei wird von einem SSH-Ziel geholt (Bytes bisher / gesamt) */
   | { type: 'files.progress'; path: string; received: number; total: number }
   /** Speicherort, Anmeldung oder Sync-Stand geändert (src/main/sync/) */

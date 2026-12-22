@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { PreloadBridge, PtyDataEvent } from '../shared/ipc'
 import type { UiEvent } from '../shared/types'
+import type { SimFrameEvent } from '../shared/api/simulator'
 
 const bridge: PreloadBridge = {
   platform: process.platform,
@@ -21,6 +22,11 @@ const bridge: PreloadBridge = {
     const l = (_: unknown, e: PtyDataEvent) => cb(e)
     ipcRenderer.on('leitstand:pty', l)
     return () => ipcRenderer.removeListener('leitstand:pty', l)
+  },
+  onSim(cb) {
+    const l = (_: unknown, e: SimFrameEvent) => cb(e)
+    ipcRenderer.on('leitstand:sim', l)
+    return () => ipcRenderer.removeListener('leitstand:sim', l)
   }
 }
 

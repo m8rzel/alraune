@@ -8,6 +8,7 @@ export type ContentTab =
   | { id: string; kind: 'artifact'; artifactId: string; title: string; /** Board eines Designs, das gezeigt werden soll (Verweis aus dem Text) */ boardId?: string; boardNonce?: number }
   | { id: string; kind: 'attachment'; path: string; title: string; attachment: MessageAttachment }
   | { id: string; kind: 'changes'; threadId: string; title: string }
+  | { id: string; kind: 'simulator'; threadId: string; title: string }
 
 /** Tab ohne id: die id ergibt sich aus dem Inhalt (derselbe Inhalt öffnet denselben Tab). */
 export type ContentTabInput = ContentTab extends infer T ? (T extends ContentTab ? Omit<T, 'id'> : never) : never
@@ -31,6 +32,7 @@ export const CHAT_COLUMN_MIN = 320
 export function tabIdOf(t: ContentTabInput): string {
   if (t.kind === 'artifact') return `artifact:${t.artifactId}`
   if (t.kind === 'attachment') return `attachment:${t.path}`
+  if (t.kind === 'simulator') return `simulator:${t.threadId}`
   return `changes:${t.threadId}`
 }
 
