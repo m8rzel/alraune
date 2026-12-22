@@ -144,7 +144,7 @@ export function ChatPane() {
         className="min-h-0 flex-1 overflow-y-auto"
         {...scrollProps}
       >
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-[22px] px-11 pt-[22px] pb-6">
+        <div className="mx-auto flex w-full max-w-[min(65rem,calc(50%+424px))] flex-col gap-[22px] px-11 pt-[22px] pb-6">
           {chat.loading && !chat.data && !chat.missing && (
             <div className="flex justify-center py-10">
               <Spinner />
@@ -221,7 +221,7 @@ export function ChatPane() {
           <ChevronDown size={16} />
         </button>
       )}
-      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-1.5 px-11 pb-[18px]">
+      <div className="mx-auto flex w-full max-w-[min(65rem,calc(50%+424px))] flex-col gap-1.5 px-11 pb-[18px]">
         <Composer
           handle={composer}
           placeholder={locked ? t('Currently running on {device}', { device: project.lockedByDevice }) : t('Ask the coordinator a question or start a task …')}

@@ -263,7 +263,7 @@ export function HomeView() {
           </div>
         </div>
         <IncognitoMessages chat={chat} composer={composerHandle} onSend={sendIncognito} />
-        <div className="mx-auto flex w-full max-w-[720px] flex-none flex-col gap-2 px-6 pb-5">
+        <div className="mx-auto flex w-full max-w-[min(65rem,calc(50%+384px))] flex-none flex-col gap-2 px-6 pb-5">
           {composer}
           <IncognitoNote />
         </div>

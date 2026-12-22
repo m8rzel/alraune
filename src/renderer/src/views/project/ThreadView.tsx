@@ -703,7 +703,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           {...scrollProps}
         >
           <FileMarksProvider files={markFiles} root={th.worktreePath ?? project.path ?? null}>
-          <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-4 px-[22px] py-[18px]">
+          <div className="mx-auto flex w-full max-w-[min(65rem,calc(50%+406px))] flex-col gap-4 px-[22px] py-[18px]">
             {items.length === 0 && <div className="text-[13px] text-muted">{t('No history yet. The thread is about to start.')}</div>}
             {items.length > 0 && (
               <VirtualList
@@ -763,7 +763,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       )}
       {filesOpen && <ChatFilesDialog threadId={threadId} projects={inbox ? (projectList.data ?? []).filter((p) => p.id !== project.id && !p.archived && !!p.path && isLocal(p.location)) : undefined} onClose={() => setFilesOpen(false)} />}
 
-      <div className="relative mx-auto flex w-full max-w-[48rem] flex-col gap-1.5 px-3 pt-2 pb-3">
+      <div className="relative mx-auto flex w-full max-w-[min(65rem,calc(50%+406px))] flex-col gap-1.5 px-3 pt-2 pb-3">
         {showJump && tab === 'log' && (
           <button
             aria-label={t('Jump to end')}

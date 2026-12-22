@@ -29,7 +29,7 @@ export function IncognitoMessages({ chat, composer, onSend }: { chat: Chat; comp
   const waiting = chat.status === 'running' && !chat.messages.some((m, i) => i === chat.messages.length - 1 && m.role !== 'user')
   return (
     <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 px-6 pt-2 pb-6">
+      <div className="mx-auto flex w-full max-w-[min(65rem,calc(50%+384px))] flex-col gap-4 px-6 pt-2 pb-6">
         {chat.messages.map((m) => {
           if (m.role === 'user')
             return (
