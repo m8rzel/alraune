@@ -1,11 +1,11 @@
-// The Mac's iPhone simulator of a thread, full screen: live picture to touch, below it Home, rotate, keyboard and photo.
+// The Mac's simulator (iPhone or Android) of a thread, full screen: live picture to touch, below it Home, rotate, keyboard and photo.
 // Without a device the ones on the Mac are listed. Approvals of the agent can be answered here as well.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, ScrollView, Share, TextInput, View } from 'react-native'
 import { cacheDirectory, writeAsStringAsync } from 'expo-file-system/legacy'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ArrowUp, Camera, CornerDownLeft, Delete, House, Keyboard as KeyboardIcon, RotateCw, Smartphone } from 'lucide-react-native'
+import { ArrowLeft, ArrowUp, Camera, CornerDownLeft, Delete, House, Keyboard as KeyboardIcon, RotateCw, Smartphone, Square } from 'lucide-react-native'
 import type { SimInput, SimRemoteDevice, SimRemoteState, ThreadDetail } from '@/api/contract'
 import { errorText } from '@/api/transport'
 import { DecisionCard } from '@/components/Messages'
@@ -39,6 +39,7 @@ export default function SimulatorScreen() {
   const state = useSimulator(mac, id)
   const sim = state.data
   const session = sim?.session ?? null
+  const android = session?.platform === 'android'
   const thread = useMacData<ThreadDetail>(mac, `thread:${id}`, (tr) => tr.call('threads.get', id), (e) => e.type === 'decision.updated' && e.threadId === id)
   const open = thread.data?.decisions.filter((d) => d.status === 'open') ?? []
 
@@ -90,7 +91,24 @@ export default function SimulatorScreen() {
     ])
 
   const offline = cn?.state === 'offline'
-  const items = [...(sim?.devices ?? [])].sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked)).map((d) => deviceItem(d))
+  const free = [...(sim?.devices ?? [])].sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked))
+  // One list per platform, with a heading as soon as there are both; the shorter one first, it would not be seen below the other
+  const groups = [
+    { title: 'iPhone', items: free.filter((d) => d.platform !== 'android').map(deviceItem) },
+    { title: 'Android', items: free.filter((d) => d.platform === 'android').map(deviceItem) },
+  ]
+    .filter((g) => g.items.length)
+    .sort((x, y) => x.items.length - y.items.length)
+  const lists = groups.map((g) => (
+    <View key={g.title} style={{ gap: 4 }}>
+      {groups.length > 1 ? (
+        <Txt size={13} color={c.muted} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+          {g.title}
+        </Txt>
+      ) : null}
+      <SheetList items={g.items} selected={session?.udid} onSelect={choose} />
+    </View>
+  ))
   const usable = !!session && !offline
 
   const bar = usable ? (
@@ -119,7 +137,9 @@ export default function SimulatorScreen() {
         </View>
       ) : null}
       <View style={{ flexDirection: 'row', justifyContent: 'space-evenly' }}>
+        {android ? <IconButton label={t('Back')} filled onPress={() => push.current({ type: 'button', name: 'back' })} icon={<ArrowLeft size={20} color={c.ink} strokeWidth={1.9} />} /> : null}
         <IconButton label="Home" filled onPress={() => push.current({ type: 'button', name: 'home' })} icon={<House size={20} color={c.ink} strokeWidth={1.9} />} />
+        {android ? <IconButton label={t('Recent apps')} filled onPress={() => push.current({ type: 'button', name: 'app-switcher' })} icon={<Square size={18} color={c.ink} strokeWidth={1.9} />} /> : null}
         <IconButton label={t('Rotate')} filled disabled={busy === 'rotate'} onPress={rotate} icon={<RotateCw size={20} color={c.ink} strokeWidth={1.9} />} />
         <IconButton label={typing ? t('Hide keyboard') : t('Show keyboard')} filled onPress={() => setTyping((x) => !x)} icon={<KeyboardIcon size={20} color={typing ? c.accent : c.ink} strokeWidth={1.9} />} />
         <IconButton label={t('Take photo')} filled disabled={busy === 'photo'} onPress={photo} icon={busy === 'photo' ? <ActivityIndicator size="small" color={c.ink} /> : <Camera size={20} color={c.ink} strokeWidth={1.9} />} />
@@ -134,7 +154,7 @@ export default function SimulatorScreen() {
         <Header
           nav="close"
           onNew={null}
-          title={session?.name ?? t('iPhone simulator')}
+          title={session?.name ?? t('Simulator')}
           subtitle={[session?.runtime, cn?.mac.name].filter(Boolean).join(' · ')}
           right={session ? <FloatPill items={[{ label: t('Choose device'), onPress: () => setSheet(true), icon: <Smartphone size={18} color={c.ink} strokeWidth={1.9} /> }]} /> : undefined}
         />
@@ -171,7 +191,7 @@ export default function SimulatorScreen() {
         ) : state.loading && !sim ? (
           <Loading />
         ) : sim && !sim.available ? (
-          <Empty text={t('There is no simulator for this thread. It needs a Mac with Xcode and a thread that works directly on it.')} />
+          <Empty text={t('There is no simulator for this thread. It needs a computer with Xcode or the Android SDK and a thread that works directly on it.')} />
         ) : sim?.missing ? (
           <Notice tone="warn" text={t(MISSING[sim.missing])} action={t('Retry')} onAction={() => void state.reload()} />
         ) : sim && !session ? (
@@ -180,7 +200,7 @@ export default function SimulatorScreen() {
             <Txt size={14} color={c.muted} style={{ marginBottom: 8 }}>
               {t('It starts on {mac}; you see and operate it here.', { mac: cn?.mac.name ?? 'Mac' })}
             </Txt>
-            {items.length ? <SheetList items={items} onSelect={choose} /> : <Empty text={t('No iPhone simulator on this Mac.')} />}
+            {lists.length ? lists : <Empty text={t('No simulator on this computer.')} />}
           </ScrollView>
         ) : null}
       </View>
@@ -196,7 +216,7 @@ export default function SimulatorScreen() {
       ) : null}
 
       <BottomSheet visible={sheet} onClose={() => setSheet(false)} title={t('Choose device')}>
-        <SheetList items={items} selected={session?.udid} onSelect={choose} />
+        {lists}
         <View style={{ padding: 12 }}>
           <Button
             title={t('Close simulator')}

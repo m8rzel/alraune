@@ -74,10 +74,10 @@ in the foreground. Events trigger a reload of the affected data; `message.delta`
 Projects with `lockedByDevice` are currently running on another Mac: input is then off, the app shows
 “Running on X” and offers to switch if X has been added.
 
-## iPhone simulator
+## Simulator
 
-The phone button in a thread shows the iPhone simulator that runs on the Mac: live picture, tapping, swiping, text, Home,
-rotate and photo. It appears when the thread uses a
+The phone button in a thread shows the simulator (iPhone or Android) that runs on the Mac: live picture, tapping, swiping, text, Home,
+rotate and photo, for Android also Back and recent apps. It appears when the thread uses a
 simulator or one can be chosen; if Xcode or Baguette is missing on the Mac, the "…" menu leads to the explanation. With an
 older Alraune on the Mac both stay hidden.
 

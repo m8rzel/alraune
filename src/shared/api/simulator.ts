@@ -2,13 +2,18 @@
 
 export type SimOrientation = 'portrait' | 'landscape-left' | 'landscape-right' | 'portrait-upside-down'
 
+export type SimPlatform = 'ios' | 'android'
+/** Ids of Android devices begin with this; all others are iOS simulators */
+export const ANDROID_PREFIX = 'avd:'
+export const simPlatform = (udid: string): SimPlatform => (udid.startsWith(ANDROID_PREFIX) ? 'android' : 'ios')
+
 export interface SimDevice {
   udid: string
   name: string
-  /** e.g. "iOS 27.2" */
+  /** e.g. "iOS 27.2", "Android 17" */
   runtime: string
   state: 'booted' | 'booting' | 'shutdown' | 'shutting-down'
-  family: 'iphone' | 'ipad' | 'other'
+  family: 'iphone' | 'ipad' | 'android' | 'other'
   /** Thread that currently uses the device in this app, if any. */
   threadId: string | null
   threadTitle: string | null
@@ -16,8 +21,9 @@ export interface SimDevice {
   startedHere: boolean
 }
 
-/** What is missing before the simulator can be used. */
-export interface SimSetup {
+/** What is missing before the iPhone simulator can be used. */
+export interface SimSetupIos {
+  /** false = not a Mac */
   supported: boolean
   xcode: boolean
   runtime: boolean
@@ -25,15 +31,34 @@ export interface SimSetup {
   helperVersion: string | null
 }
 
+/** What is missing before an Android emulator can be used. */
+export interface SimSetupAndroid {
+  /** Folder of the SDK */
+  sdk: string | null
+  adb: boolean
+  emulator: boolean
+  /** Is there at least one virtual phone or tablet? */
+  device: boolean
+}
+
+export interface SimSetup {
+  ios: SimSetupIos
+  android: SimSetupAndroid
+}
+export const iosReady = ({ ios: s }: SimSetup): boolean => s.supported && s.xcode && s.runtime && s.helper
+export const androidReady = ({ android: s }: SimSetup): boolean => !!s.sdk && s.adb && s.emulator && s.device
+
 export interface SimFrameButton {
   /** Name understood by the driver, e.g. "power", "volume-up" */
   name: string
   side: 'left' | 'right'
-  /** Centre of the button in frame points */
+  /** Upper end of the button in frame points */
   y: number
+  /** Without: the usual length on an iPhone */
+  length?: number
 }
 
-/** Device frame, rendered from the user's own Xcode at runtime (nothing of it is shipped with the app). */
+/** Device frame. iPhone: rendered from the user's own Xcode at runtime (nothing of it is shipped with the app). Android: drawn by this app. */
 export interface SimFrame {
   width: number
   height: number
@@ -69,8 +94,8 @@ export type SimInput =
   | { type: 'down2' | 'move2' | 'up2'; x1: number; y1: number; x2: number; y2: number }
   /** Complete finger movement */
   | { type: 'swipe'; x: number; y: number; x2: number; y2: number; seconds: number }
-  /** Physical key (KeyboardEvent.code) */
-  | { type: 'key'; code: string; modifiers: ('shift' | 'control' | 'option' | 'command')[] }
+  /** Physical key (KeyboardEvent.code). text: the character it typed; Android uses it, because the device does not know the keyboard */
+  | { type: 'key'; code: string; modifiers: ('shift' | 'control' | 'option' | 'command')[]; text?: string }
   | { type: 'button'; name: string }
 
 export interface SimElementInfo {
@@ -103,10 +128,12 @@ export interface SimRemoteDevice {
   running: boolean
   /** Why it cannot be opened from the iPhone; null = it can */
   blocked: 'in-use' | 'elsewhere' | null
+  platform: SimPlatform
 }
 
 export interface SimRemoteSession {
   udid: string
+  platform: SimPlatform
   name: string
   runtime: string
   screen: { width: number; height: number }
@@ -119,8 +146,9 @@ export interface SimRemoteSession {
 }
 
 export interface SimRemoteState {
-  /** false = no simulator for this thread (no Mac with Xcode support, or the thread works in Docker or over SSH) */
+  /** false = no simulator for this thread (neither a Mac nor an Android SDK, or the thread works in Docker or over SSH) */
   available: boolean
+  /** What is missing for the iPhone simulator; null also if Android can be used */
   missing: 'xcode' | 'runtime' | 'helper' | null
   session: SimRemoteSession | null
   /** Name of the device that is being started from the iPhone */

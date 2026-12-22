@@ -1,4 +1,4 @@
-// iPhone simulator of a thread on the Mac: state and events.
+// Simulator of a thread on the Mac: state and events.
 import { useMacData } from './data'
 
 export const useSimulator = (mac: string | undefined, threadId: string) =>

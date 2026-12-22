@@ -631,7 +631,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           </IconButton>
         )}
         {openSimulator && (
-          <IconButton label={t('Open iPhone simulator')} className="h-7 w-7" onClick={openSimulator}>
+          <IconButton label={t('Open simulator')} className="h-7 w-7" onClick={openSimulator}>
             <Smartphone size={15} />
           </IconButton>
         )}

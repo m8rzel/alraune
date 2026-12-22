@@ -9,11 +9,11 @@ const shown = new Set<string>()
 
 /**
  * Tab of this thread's simulator: opens by itself when the agent opens a device while the thread is on screen.
- * Returns the function for the button, or null where there is no simulator (other system, project on another machine).
+ * Returns the function for the button, or null where there is no simulator (project on another machine).
  */
 export function useSimulatorTab(threadId: string, openContent: (input: ContentTabInput) => boolean): (() => void) | null {
   const { project } = useProjectData()
-  const possible = window.leitstand?.platform === 'darwin' && (!project.location || project.location === 'local')
+  const possible = !!window.leitstand?.platform && (!project.location || project.location === 'local')
   const open = () => void openContent({ kind: 'simulator', threadId, title: t('Simulator') })
   useEffect(() => {
     if (!possible) return

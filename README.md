@@ -24,6 +24,8 @@ Linux (x64). The app updates itself in the background.
 - Optional, for the iPhone simulator: a Mac with Apple Silicon and macOS 26 or newer, Xcode 26 or newer with an iOS 26 or newer
   simulator, and the free helper program [Baguette](https://tddworks.github.io/baguette/) (`brew install baguette`). The
   simulator tab tells you if Xcode, the simulator or Baguette is missing; Alraune installs nothing itself.
+- Optional, for the Android emulator (macOS, Windows, Linux): the Android SDK with platform tools and emulator and one virtual phone,
+  easiest through [Android Studio](https://developer.android.com/studio). Alraune finds it on its own, also through `ANDROID_HOME`.
 
 ## Getting started
 
@@ -79,10 +81,10 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
   (Claude Code runs in threads with `--no-chrome`). Either in the built-in browser or in "Chrome with Alraune profile"
   (Chrome for Testing with its own profile, downloaded on demand). Each thread gets a tab there in the
   "Alraune" group without stealing focus; "Separate window per thread" can be enabled.
-- **iPhone simulator (Mac only):** the "Simulator" tab next to the chat shows an iPhone live and takes clicks, typing, gestures,
-  the side buttons, pictures and videos. Threads can build an app, start it there, look at it, tap and type. A card asks first,
+- **Simulator for iPhone (Mac only) and Android:** the "Simulator" tab next to the chat shows an iPhone or an Android phone live and takes clicks, typing, gestures,
+  the device buttons, pictures and videos. Threads can build an app, start it there, look at it, tap and type. A card asks first,
   per project and device. Alraune only shuts down devices it has started itself; for a device started elsewhere, for example in
-  Xcode, it asks again each time a thread opens it and offers no permanent permission. Pictures and texts from the screen go to the provider of the chosen model.
+  Xcode or Android Studio, it asks again each time a thread opens it and offers no permanent permission. Pictures and texts from the screen go to the provider of the chosen model.
   In the iPhone app the same device can be watched and operated from the thread (phone button at the top).
 - **Chrome extension:** Settings → Browser for testing → Chrome extension → "Set up connection", then load the
   folder shown as an unpacked extension in `chrome://extensions`. The popup shows which agent is currently working in the
@@ -137,8 +139,11 @@ Found a vulnerability? Please do not open a public issue; report it privately, s
 
 - **Windows and Linux** (x64) are less tested than macOS: not signed (Windows SmartScreen warns on first start),
   no dictation and app control, shortcuts use Ctrl instead of ⌘. Details in `docs/PACKAGING.md`.
-- **iPhone simulator:** only for projects on this Mac, no real devices and no Android yet. Tested with iOS 27.2 and
-  Baguette 0.6.0. Agents that call `xcrun simctl` in the shell bypass the simulator card; there the shell permissions apply.
+- **Simulator:** only for projects on this computer, no real devices. Tested on a Mac with iOS 27.2 and Baguette 0.6.0, and with
+  Android 17 on emulator 37.3; on Windows and Linux the Android
+  part has only been checked by automated tests. A password made visible with the eye symbol may not be recognized as one in React Native
+  apps, so a thread could read it: use test accounts only. An Android recording that is still running when Alraune quits is lost.
+  Agents that call `xcrun simctl` or `adb` in the shell bypass the simulator card; there the shell permissions apply.
   In the iPhone app without side buttons and video; devices started outside Alraune have to be opened on the Mac first.
 - **SSH locations:** MCP tunnels and live output over SSH have not been tested with a real harness; pull requests over SSH
   are deliberately disabled.

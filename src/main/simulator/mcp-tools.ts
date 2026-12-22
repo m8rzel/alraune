@@ -26,22 +26,25 @@ export function registerSimulatorMcpTools(server: McpServer, scope: { projectId:
   const ref = z.string().regex(/^e\d+$/).describe('ref of an element from sim_snapshot, e.g. "e12"')
   const point = z.object({ x: z.number(), y: z.number() }).describe('Point in device points, origin top left')
 
-  server.registerTool(T.simDevices, { description: 'Lists the iPhone and iPad simulators of this Mac with their state, and says what is missing if the simulator is not set up.', inputSchema: {} }, async () => run(() => sim.agentDevices(s)))
+  server.registerTool(T.simDevices, { description: 'Lists the iPhone and iPad simulators and the Android emulators of this computer with their state, and says what is missing for a platform that is not set up.', inputSchema: {} }, async () => run(() => sim.agentDevices(s)))
 
   server.registerTool(
     T.simOpen,
     {
-      description: 'Opens an iPhone simulator for this thread (one per thread) and shows it to the user next to the chat; starts it if necessary. Before a device is used for the first time, the user is asked and the call waits for the answer.',
-      inputSchema: { device: z.string().optional().describe('Name or id from sim_devices; without it, a free iPhone is chosen') }
+      description: 'Opens an iPhone simulator or Android emulator for this thread (one per thread) and shows it to the user next to the chat; starts it if necessary. Before a device is used for the first time, the user is asked and the call waits for the answer.',
+      inputSchema: {
+        device: z.string().optional().describe('Name or id from sim_devices; without it, a free phone is chosen'),
+        platform: z.enum(['ios', 'android']).optional().describe('For which system a device is needed. Without device and platform: an iPhone if there is one, otherwise Android')
+      }
     },
-    async ({ device }, extra) => run(() => sim.agentOpen(s, device, extra.signal))
+    async ({ device, platform }, extra) => run(() => sim.agentOpen(s, device, extra.signal, platform))
   )
 
   server.registerTool(
     T.simRun,
     {
-      description: 'Installs a finished simulator build on the open device and starts it (a running copy is restarted). Does not build: do that in the shell first, e.g. xcodebuild -sdk iphonesimulator -derivedDataPath build.',
-      inputSchema: { app: z.string().min(1).describe('Path of the .app folder, absolute or relative to the working folder') }
+      description: 'Installs a finished simulator build on the open device and starts it (a running copy is restarted). Does not build: do that in the shell first, e.g. xcodebuild -sdk iphonesimulator -derivedDataPath build, or ./gradlew assembleDebug for Android.',
+      inputSchema: { app: z.string().min(1).describe('Path of the .app folder (iPhone) or the .apk file (Android), absolute or relative to the working folder') }
     },
     async ({ app }, extra) => run(() => sim.agentRun(s, app, extra.signal))
   )
@@ -87,7 +90,7 @@ export function registerSimulatorMcpTools(server: McpServer, scope: { projectId:
 
   server.registerTool(
     T.simButton,
-    { description: 'Presses a button of the device.', inputSchema: { button: z.enum(['home', 'lock', 'app-switcher', 'volume-up', 'volume-down', 'action']) } },
+    { description: 'Presses a button of the device. back: only Android; action: only iPhone.', inputSchema: { button: z.enum(['home', 'back', 'lock', 'app-switcher', 'volume-up', 'volume-down', 'action']) } },
     async ({ button }, extra) => run(() => sim.agentButton(s, button, extra.signal))
   )
 
@@ -112,7 +115,7 @@ export function registerSimulatorMcpTools(server: McpServer, scope: { projectId:
 
   server.registerTool(
     T.simOpenUrl,
-    { description: 'Opens an address on the device: https://… in Safari or a deep link such as myapp://path.', inputSchema: { url: z.string().min(1) } },
+    { description: 'Opens an address on the device: https://… in its browser or a deep link such as myapp://path.', inputSchema: { url: z.string().min(1) } },
     async ({ url }, extra) => run(() => sim.agentOpenUrl(s, url, extra.signal))
   )
 

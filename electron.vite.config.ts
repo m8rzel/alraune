@@ -40,7 +40,7 @@ export default defineConfig({
     resolve: { alias: { '@shared': resolve('src/shared') } },
     build: {
       rollupOptions: {
-        input: { index: resolve('src/preload/index.ts') },
+        input: { index: resolve('src/preload/index.ts'), 'sim-jpeg': resolve('src/preload/sim-jpeg.ts') },
         output: { format: 'cjs', entryFileNames: '[name].cjs' }
       }
     }

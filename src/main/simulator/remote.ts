@@ -2,7 +2,7 @@
 // the device and cleaned the arguments. Not the sim.* channels of the tab: the phone gets less (no Mac clipboard, no files, no
 // titles of other threads, no devices that were started elsewhere) and only operates a device while it is watching it.
 import { randomUUID } from 'node:crypto'
-import type { SimInput, SimOrientation, SimRemoteState, SimSetup } from '@shared/api/simulator'
+import { androidReady, iosReady, simPlatform, type SimInput, type SimOrientation, type SimRemoteState, type SimSetup } from '@shared/api/simulator'
 import { t } from '@shared/i18n'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
@@ -80,7 +80,7 @@ export function createSimulatorRemote(opts: { enabled: () => boolean }): Simulat
   const setupNow = async (): Promise<SimSetup> => {
     if (complete && Date.now() - complete.at < SETUP_MS) return complete.setup
     const setup = await sim.setup()
-    complete = setup.supported && setup.xcode && setup.runtime && setup.helper ? { setup, at: Date.now() } : null
+    complete = iosReady(setup) || (!setup.ios.supported && androidReady(setup)) ? { setup, at: Date.now() } : null
     return setup
   }
 
@@ -125,8 +125,10 @@ export function createSimulatorRemote(opts: { enabled: () => boolean }): Simulat
       const none: SimRemoteState = { available: false, missing: null, session: null, opening: null, error: null, devices: [] }
       if (!usable(threadId)) return none
       const setup = await setupNow()
-      if (!setup.supported) return none
-      const missing = !setup.xcode ? 'xcode' : !setup.runtime ? 'runtime' : !setup.helper ? 'helper' : null
+      const { ios } = setup
+      const android = androidReady(setup)
+      if (!ios.supported && !android) return none
+      const missing = android || iosReady(setup) ? null : !ios.xcode ? 'xcode' : !ios.runtime ? 'runtime' : 'helper'
       if (missing) return { ...none, available: true, missing }
       const devices = await sim.devices()
       const s = sim.session(threadId)
@@ -136,6 +138,7 @@ export function createSimulatorRemote(opts: { enabled: () => boolean }): Simulat
         missing,
         session: s && {
           udid: s.device.udid,
+          platform: simPlatform(s.device.udid),
           name: s.device.name,
           runtime: s.device.runtime,
           screen: s.screen,
@@ -148,20 +151,25 @@ export function createSimulatorRemote(opts: { enabled: () => boolean }): Simulat
         opening: opening.get(threadId) ?? null,
         error: errors.get(threadId)?.text ?? null,
         devices: devices
-          .filter((d) => d.family === 'iphone')
+          .filter((d) => d.family === 'iphone' || d.family === 'android')
+          .filter((d) => (simPlatform(d.udid) === 'android' ? android : iosReady(setup)))
           .map((d) => {
             const running = d.state === 'booted' || d.state === 'booting'
             const blocked = d.threadId === threadId ? null : d.threadId ? 'in-use' : running && !d.startedHere ? 'elsewhere' : null
-            return { udid: d.udid, name: d.name, runtime: d.runtime, running, blocked }
+            return { udid: d.udid, name: d.name, runtime: d.runtime, running, blocked, platform: simPlatform(d.udid) }
           })
       }
     },
 
-    frame: (threadId) => (usable(threadId) ? (sim.session(threadId)?.frame?.image ?? null) : null),
+    frame(threadId) {
+      const image = usable(threadId) ? (sim.session(threadId)?.frame?.image ?? null) : null
+      // The app cannot show drawings (SVG) and then draws a plain frame itself
+      return image?.startsWith('data:image/svg') ? null : image
+    },
 
     open(threadId, udid) {
       const scope = scopeOf(threadId)
-      if (!sim.simulatorToolsAvailable(scope.projectId)) throw new SimError(t('The simulator is only available for threads that work on this Mac.'))
+      if (!sim.simulatorToolsAvailable(scope.projectId)) throw new SimError(t('The simulator is only available for threads that work on this computer.'))
       if (opening.has(threadId)) return
       const tell = () => emitUi({ type: 'sim.updated', projectId: scope.projectId, threadId, devices: true })
       errors.delete(threadId)

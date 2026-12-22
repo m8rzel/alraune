@@ -5,10 +5,9 @@ import { act, useApi } from '../../lib/api'
 /** Lasting simulator permissions of a project, revocable (counterpart of AppGrants). */
 export function SimulatorGrants({ projectId }: { projectId: string }) {
   const grants = useApi('sim.grants', [projectId], (e) => e.type === 'decision.updated' && e.projectId === projectId)
-  if (window.leitstand?.platform !== 'darwin') return null
   return (
     <div className="flex flex-col gap-1.5 border-t border-line-soft pt-2.5">
-      <span className="text-[13px] font-medium">{t('iPhone simulators')}</span>
+      <span className="text-[13px] font-medium">{t('Simulators')}</span>
       <span className="text-xs text-muted">{t('Always allowed for this project. Revoking applies from the next step of the agent.')}</span>
       {(grants.data ?? []).length === 0 && <span className="text-xs text-faint">{t('No simulator always allowed yet.')}</span>}
       {(grants.data ?? []).map((g) => (

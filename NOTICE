@@ -5,6 +5,10 @@ This product includes software licensed under the Apache License 2.0 (see LICENS
 The sync server under server/ is instead licensed under the GNU Affero General Public License 3.0
 (see server/LICENSE).
 
+It also contains the unmodified server program of scrcpy 5.1 (build/android/scrcpy-server-v5.1), which transmits picture and
+input of an Android emulator: Copyright (C) 2018 Genymobile, Copyright (C) 2018-2026 Romain Vimont, licensed under the Apache
+License 2.0 (build/android/LICENSE.scrcpy.txt), https://github.com/Genymobile/scrcpy
+
 License notices for bundled third-party software: build/licenses/THIRD_PARTY_NOTICES.md
 (app), server/THIRD_PARTY_NOTICES.md (server), mobile/THIRD_PARTY_NOTICES.md (mobile app).
 

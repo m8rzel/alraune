@@ -283,8 +283,9 @@ export interface AttachmentImport {
   error?: string
 }
 
-// iPhone simulator of the Mac in a thread (src/main/simulator/remote.ts). Macs with an older Alraune refuse these channels.
+// Simulator (iPhone, Android) of the computer in a thread (src/main/simulator/remote.ts). Macs with an older Alraune refuse these channels.
 export type SimOrientation = 'portrait' | 'landscape-left' | 'landscape-right' | 'portrait-upside-down'
+export type SimPlatform = 'ios' | 'android'
 export interface SimRemoteDevice {
   udid: string
   name: string
@@ -292,9 +293,12 @@ export interface SimRemoteDevice {
   running: boolean
   /** Why it cannot be opened from the iPhone; null = it can */
   blocked: 'in-use' | 'elsewhere' | null
+  /** Not sent by an older Alraune, which only knows iPhones */
+  platform: SimPlatform
 }
 export interface SimRemoteSession {
   udid: string
+  platform: SimPlatform
   name: string
   runtime: string
   /** Device points in portrait axes, whatever the orientation */
@@ -309,6 +313,7 @@ export interface SimRemoteSession {
 }
 export interface SimRemoteState {
   available: boolean
+  /** What is missing for the iPhone simulator; null also if Android can be used */
   missing: 'xcode' | 'runtime' | 'helper' | null
   session: SimRemoteSession | null
   /** Name of the device that is starting */
@@ -321,7 +326,7 @@ export type SimInput =
   | { type: 'down' | 'move' | 'up'; x: number; y: number; edge?: Edge }
   | { type: 'down2' | 'move2' | 'up2'; x1: number; y1: number; x2: number; y2: number }
   | { type: 'key'; code: 'Enter' | 'Backspace' }
-  | { type: 'button'; name: 'home' }
+  | { type: 'button'; name: 'home' | 'back' | 'app-switcher' }
 
 /** Wie src/shared/attachments.ts im Desktop: Anhänge reisen als Pfadliste am Ende der Nachricht. */
 export const ATTACHMENTS_HEADER = 'Anhänge (lokale Pfade):'

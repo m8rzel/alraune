@@ -1,13 +1,14 @@
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { simPlatform, type SimPlatform } from '@shared/api/simulator'
 import type { UiEvent } from '@shared/types'
 import { internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
 import { savePermissions } from '../src/main/permissions/store'
 import { answerDecision } from '../src/main/services/decisions'
-import type { DriverDevice, SimulatorDriver, UiTree } from '../src/main/simulator/driver'
+import { MovingScreenError, type DriverDevice, type SimulatorDriver, type UiTree } from '../src/main/simulator/driver'
 import { deleteSimGrant, listSimGrants } from '../src/main/simulator/grants-repo'
 import { ALIVE_MS, createSimulatorRemote, FINGER_MS, SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../src/main/simulator/remote'
 import * as sim from '../src/main/simulator/service'
@@ -16,6 +17,12 @@ const calls: string[] = []
 let runs = 0
 let shutdownFails = false
 let list: DriverDevice[] = []
+/** Platforms whose devices cannot be read right now */
+let unread: SimPlatform[] = []
+/** Runs whose device is not in the list although they go on */
+let hiddenRuns: string[] = []
+/** The screen keeps moving; true/false/null: what the device says about the cursor */
+let moving: { secret: boolean | null } | null = null
 let tree: UiTree
 let onFrame: ((tag: number, data: Buffer) => void) | null = null
 let preview: { image: (jpg: Buffer) => void; end: () => void } | null = null
@@ -25,8 +32,8 @@ const set = (udid: string, state: DriverDevice['state']) => void (list = list.ma
 const restartElsewhere = (udid: string) => (set(udid, 'shutdown'), set(udid, 'booted'))
 const bootOf = (udid: string) => list.find((d) => d.udid === udid)?.boot ?? null
 const fake: SimulatorDriver = {
-  setup: async () => ({ supported: true, xcode: true, runtime: true, helper: true, helperVersion: '0.6.0' }),
-  list: async () => list,
+  setup: async () => ({ ios: { supported: true, xcode: true, runtime: true, helper: true, helperVersion: '0.6.0' }, android: { sdk: null, adb: false, emulator: false, device: false } }),
+  list: async () => ({ devices: list.filter((d) => !unread.includes(simPlatform(d.udid)) && !hiddenRuns.includes(d.boot ?? '-')), unread, runs: hiddenRuns }),
   bootId: async (u) => bootOf(u),
   boot: async (u) => (calls.push(`boot ${u}`), set(u, 'booted'), true),
   ready: async () => undefined,
@@ -39,7 +46,11 @@ const fake: SimulatorDriver = {
   },
   shutdownDetached: (r) => void calls.push(`quit ${r.filter((x) => bootOf(x.udid) === x.boot).map((x) => x.udid).join(',')}`),
   frame: async () => null,
-  tree: async () => tree,
+  tree: async () => {
+    if (moving) throw new MovingScreenError('keeps moving')
+    return tree
+  },
+  secretFocus: async () => moving?.secret ?? null,
   size: async () => ({ width: 402, height: 874 }),
   inputBlocked: async () => false,
   repairInput: async () => void calls.push('repair'),
@@ -93,12 +104,148 @@ beforeEach(() => {
   questions.length = 0
   answers = []
   shutdownFails = false
+  unread = []
+  hiddenRuns = []
+  moving = null
   list = [dev('AAA', 'iPhone 18'), dev('BBB', 'iPhone 17'), dev('FFF', 'My iPhone', 'booted')]
   const at = (y: number) => ({ x: 20, y, width: 100, height: 40 })
   tree = {
     screen: { width: 402, height: 874, orientation: 'portrait' },
     root: { role: 'AXApplication', label: 'Demo', frame: { x: 0, y: 0, width: 402, height: 874 }, children: [{ role: 'AXButton', label: 'Weiter', frame: at(100), children: [] }, { role: 'AXTextField', label: 'Name', frame: at(200), children: [] }] }
   }
+})
+
+describe('Android next to the iPhone', () => {
+  const pixel = 'avd:Pixel_9:1a2b3c4d'
+  beforeEach(() => void (list = [...list, { ...dev(pixel, 'Pixel 9'), runtime: 'Android 17', family: 'android' }]))
+
+  it('without a wish it is an iPhone, with one an Android device, also instead of the open one', async () => {
+    answers = ['o1', 'o1']
+    expect(await sim.agentOpen(a, undefined)).toContain('Opened: iPhone')
+    expect(await sim.agentOpen(a, undefined, undefined, 'android')).toMatch(/Opened: Pixel 9[^]*\.apk/)
+    expect(sim.session(a.threadId)?.device).toMatchObject({ udid: pixel, family: 'android' })
+    // Another platform is never taken by mistake
+    await expect(sim.agentOpen(a, 'Pixel 9', undefined, 'ios')).rejects.toThrow('no simulator')
+  })
+  it('without any iPhone it is the Android device', async () => {
+    list = list.filter((d) => d.udid === pixel)
+    answers = ['o1']
+    expect(await sim.agentOpen(a, undefined)).toContain('Pixel 9')
+  })
+  it('an own Android device that is on is not taken for an iPhone', async () => {
+    await sim.attach(b, pixel)
+    await sim.detach(b.threadId)
+    answers = ['o1']
+    expect(await sim.agentOpen(a, undefined)).toContain('Opened: iPhone')
+  })
+  it('installs one .apk file after the question of the project, and has the buttons of its system', async () => {
+    savePermissions(projectId, { alwaysAsk: ['adb -s'] })
+    writeFileSync(join(root, 'demo.apk'), 'x')
+    writeFileSync(join(root, 'demo.aab'), 'x')
+    answers = ['o2']
+    await sim.agentOpen(a, 'Pixel 9')
+    await expect(sim.agentRun(a, 'Demo.app')).rejects.toThrow('.apk')
+    await expect(sim.agentRun(a, 'demo.aab')).rejects.toThrow('.aab')
+    const run = sim.agentRun(a, 'demo.apk')
+    while (questions.length < 2) await new Promise((r) => setTimeout(r, 5))
+    const installedBefore = calls.includes('install')
+    answerDecision(getRepo().listDecisions(projectId).find((d) => d.status === 'open')!.id, 'o1')
+    await run
+    expect(installedBefore).toBe(false)
+    expect(JSON.stringify(getRepo().listDecisions(projectId))).toContain('install -r -t')
+    expect(calls.filter((c) => /install|launch/.test(c))).toEqual(['install', 'launch demo.app'])
+    expect(await sim.agentButton(a, 'back')).toBe('Pressed: back')
+    await expect(sim.agentButton(a, 'action')).rejects.toThrow('no action button')
+    await sim.attach(b, 'AAA')
+  })
+  it('an iPhone has no back button', async () => {
+    answers = ['o1']
+    await sim.agentOpen(a, 'iPhone 18')
+    await expect(sim.agentButton(a, 'back')).rejects.toThrow('no back button')
+  })
+  it('a platform that cannot be read for a moment does not lose the runs started here', async () => {
+    await sim.attach(a, pixel)
+    await sim.detach(a.threadId)
+    unread = ['android']
+    await sim.devices()
+    // Also not after a crash: the stored runs stay
+    sim.resetForTest()
+    await sim.adoptStarted()
+    unread = []
+    expect((await sim.devices()).find((d) => d.udid === pixel)?.startedHere).toBe(true)
+    await sim.shutdown(pixel)
+    expect(calls).toContain(`shutdown ${pixel}`)
+  })
+  it('a device that is missing from the list while its run goes on stays ours', async () => {
+    await sim.attach(a, pixel)
+    await sim.detach(a.threadId)
+    hiddenRuns = [bootOf(pixel)!]
+    await sim.devices()
+    sim.resetForTest()
+    await sim.adoptStarted()
+    hiddenRuns = []
+    expect((await sim.devices()).find((d) => d.udid === pixel)?.startedHere).toBe(true)
+  })
+  it('a screen that keeps moving opens, and can be operated by points unless the cursor is in a password field', async () => {
+    moving = { secret: false }
+    answers = ['o1']
+    expect(await sim.agentOpen(a, 'Pixel 9')).toContain('Opened')
+    expect(await sim.agentTap(a, { x: 50, y: 60 })).toContain('Sent a tap')
+    expect(await sim.agentType(a, { text: 'abc' })).toContain('Typed')
+    calls.length = 0
+    for (const secret of [true, null]) {
+      moving = { secret }
+      await expect(sim.agentTap(a, { x: 50, y: 60 })).rejects.toThrow(secret ? 'password' : 'keeps moving')
+      await expect(sim.agentType(a, { text: 'abc' })).rejects.toThrow(secret ? 'password' : 'keeps moving')
+    }
+    expect(calls.filter((c) => /input|paste/.test(c))).toEqual([])
+  })
+  it('types nothing when the device reports a password field, also if no element has the focus', async () => {
+    answers = ['o1']
+    await sim.agentOpen(a, 'Pixel 9')
+    tree = { ...tree, secretFocus: true }
+    await expect(sim.agentType(a, { text: 'abc' })).rejects.toThrow('password field')
+    // Nor key by key on the on-screen keyboard
+    await expect(sim.agentTap(a, { x: 100, y: 800 })).rejects.toThrow('password field')
+    expect(calls.some((c) => /paste|input/.test(c))).toBe(false)
+  })
+  it('takes the Android device by itself when only Android is set up, and offers the phone no iPhones then', async () => {
+    const all = await fake.setup()
+    const setup = vi.spyOn(fake, 'setup').mockResolvedValue({ ios: { ...all.ios, helper: false }, android: { sdk: '/sdk', adb: true, emulator: true, device: true } })
+    const remote = createSimulatorRemote({ enabled: () => true })
+    answers = ['o1']
+    expect(await sim.agentOpen(a, undefined)).toContain('Pixel 9')
+    expect(new Set((await remote.state(a.threadId)).devices.map((d) => d.platform))).toEqual(new Set(['android']))
+    setup.mockRestore()
+    remote.shutdown()
+  })
+  it('shows the phone both systems and tells them apart; a drawn frame stays on the computer', async () => {
+    const remote = createSimulatorRemote({ enabled: () => true })
+    const frame = vi.spyOn(fake, 'frame').mockResolvedValue({ width: 441, height: 945, screen: { x: 15, y: 11, width: 411, height: 923 }, cornerRadius: 38, image: 'data:image/svg+xml;base64,AA', buttons: [] })
+    await sim.attach(a, pixel)
+    const state = await remote.state(a.threadId)
+    expect(state.session).toMatchObject({ platform: 'android', frame: { cornerRadius: 38 } })
+    expect(state.devices.map((d) => d.platform)).toContain('ios')
+    expect(remote.frame(a.threadId)).toBeNull()
+    frame.mockRestore()
+    remote.shutdown()
+  })
+  it('without Xcode, but with an Android SDK the iPhone app can go on', async () => {
+    const all = await fake.setup()
+    const remote = createSimulatorRemote({ enabled: () => true })
+    const setup = vi.spyOn(fake, 'setup').mockResolvedValue({ ios: { ...all.ios, xcode: false }, android: { sdk: '/sdk', adb: true, emulator: true, device: true } })
+    expect(await remote.state(a.threadId)).toMatchObject({ available: true, missing: null })
+    expect(await sim.agentDevices(a)).toMatch(/Pixel 9[^]*iPhone simulator not set up/)
+    setup.mockRestore()
+    remote.shutdown()
+  })
+  it('Windows and Linux get the tools as soon as there is an SDK, a Mac always', () => {
+    for (const p of ['win32', 'linux'] as const) {
+      expect(sim.simulatorToolsAvailable(projectId, p, () => false)).toBe(false)
+      expect(sim.simulatorToolsAvailable(projectId, p, () => true)).toBe(true)
+    }
+    expect(sim.simulatorToolsAvailable(projectId, 'darwin', () => false)).toBe(true)
+  })
 })
 
 describe('permission per device', () => {
@@ -568,10 +715,10 @@ describe('iPhone app', () => {
     const all = await fake.setup()
     const setup = vi.spyOn(fake, 'setup')
     for (const [part, missing] of [['xcode', 'xcode'], ['runtime', 'runtime'], ['helper', 'helper']] as const) {
-      setup.mockResolvedValue({ ...all, [part]: false })
+      setup.mockResolvedValue({ ...all, ios: { ...all.ios, [part]: false } })
       expect(await remote.state(a.threadId)).toMatchObject({ available: true, missing, devices: [], session: null })
     }
-    setup.mockResolvedValue({ ...all, supported: false })
+    setup.mockResolvedValue({ ...all, ios: { ...all.ios, supported: false } })
     expect((await remote.state(a.threadId)).available).toBe(false)
     setup.mockRestore()
   })

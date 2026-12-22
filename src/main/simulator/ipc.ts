@@ -13,6 +13,9 @@ import { handle, handleWithSender } from '../ipc/handle'
 import { isKnownAttachment, storedPath } from '../ipc/attachments'
 import { SimError } from './driver'
 import { listSimGrants } from './grants-repo'
+import { combineDrivers } from './combined-driver'
+import { androidTools } from './android-tools'
+import { createAndroidDriver } from './android-driver'
 import { iosDriver } from './ios-driver'
 import * as sim from './service'
 
@@ -32,7 +35,7 @@ const stamp = () => {
 const capture = (path: string): SimCapture => ({ path, name: basename(path) })
 
 export function registerSimulatorIpc(): void {
-  if (process.platform === 'darwin') sim.setSimulatorDriver(iosDriver)
+  sim.setSimulatorDriver(combineDrivers({ ios: process.platform === 'darwin' ? iosDriver : null, android: createAndroidDriver(androidTools) }))
 
   handle('sim.setup', () => sim.setup())
   handle('sim.devices', () => sim.devices())
@@ -94,7 +97,6 @@ export function registerSimulatorIpc(): void {
     if (isKnownAttachment(path) && existsSync(path)) shell.showItemInFolder(path)
   })
 
-  if (process.platform !== 'darwin') return
   void sim.adoptStarted().catch(() => undefined)
   const timer = setInterval(() => void sim.reapIdle().catch(() => undefined), 60_000)
   timer.unref()

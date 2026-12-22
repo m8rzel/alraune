@@ -48,7 +48,7 @@ export const MCP_TOOL_NAMES = {
   appUiTree: 'app_ui_tree',
   appClick: 'app_click',
   appType: 'app_type',
-  /** iPhone simulator (src/main/simulator), only on macOS for local projects. Own card per device; sim_run/sim_open_url ask the project permissions themselves. */
+  /** iPhone simulator (only macOS) and Android emulator (src/main/simulator), for local projects. Own card per device; sim_run/sim_open_url ask the project permissions themselves. */
   simDevices: 'sim_devices',
   simOpen: 'sim_open',
   simRun: 'sim_run',

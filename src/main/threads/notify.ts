@@ -3,6 +3,7 @@
 import { app, BrowserWindow, Notification } from 'electron'
 import { HARNESS_LABELS, INBOX_PROJECT_ID } from '@shared/types'
 import { getRepo } from '../context'
+import { appWindows } from '../windows'
 import { onDecisionCreated } from '../services/decisions'
 import { registerStarter } from '../services/startup'
 import { onThreadAttention } from './events'
@@ -13,7 +14,7 @@ import { plainInline, plainTitle } from '@shared/notice-text'
 import { t as tr } from '@shared/i18n'
 
 function focusApp(): void {
-  const w = BrowserWindow.getAllWindows()[0]
+  const w = appWindows()[0]
   if (w) {
     if (w.isMinimized()) w.restore()
     w.show()

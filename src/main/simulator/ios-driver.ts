@@ -8,10 +8,10 @@
 import { execFile, execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SimFrame, SimInput, SimOrientation, SimSetup } from '@shared/api/simulator'
+import type { SimFrame, SimInput, SimOrientation, SimSetupIos } from '@shared/api/simulator'
 import { searchPath } from '../harness/util'
 import { t } from '@shared/i18n'
-import { SimError, type DriverDevice, type SimulatorDriver, type StreamHandle, type UiTree } from './driver'
+import { SimError, type DriverDevice, type PlatformDriver, type StreamHandle, type UiTree } from './driver'
 import type { UiNode } from './elements'
 import { FrameSplitter, JpegSplitter } from './stream'
 
@@ -44,7 +44,13 @@ function exec(cmd: string, args: string[], opts: RunOptions = {}): Promise<Buffe
   })
 }
 
-const simctl = (args: string[], opts?: RunOptions) => exec(XCRUN, ['simctl', ...args], opts)
+let hasTools = false
+/** Asked first, because without the command line tools every call of xcrun opens the installer of macOS */
+async function simctl(args: string[], opts?: RunOptions) {
+  if (!hasTools) await exec('/usr/bin/xcode-select', ['-p'], { timeout: 8000 })
+  hasTools = true
+  return exec(XCRUN, ['simctl', ...args], opts)
+}
 
 interface SimctlList {
   runtimes: { identifier: string; name: string; isAvailable?: boolean; platform?: string }[]
@@ -251,9 +257,9 @@ const check = (udid: string): string => {
   return udid
 }
 
-export const iosDriver: SimulatorDriver = {
-  async setup(): Promise<SimSetup> {
-    const none: SimSetup = { supported: process.platform === 'darwin', xcode: false, runtime: false, helper: false, helperVersion: null }
+export const iosDriver: PlatformDriver<SimSetupIos> = {
+  async setup() {
+    const none: SimSetupIos = { supported: process.platform === 'darwin', xcode: false, runtime: false, helper: false, helperVersion: null }
     if (!none.supported) return none
     const bin = findHelper()
     const [list, version] = await Promise.all([
@@ -360,7 +366,9 @@ export const iosDriver: SimulatorDriver = {
   async appearance(udid, mode) {
     await simctl(['ui', check(udid), 'appearance', mode])
   },
-  async screenshot(udid, { scale, format }) {
+  async screenshot(udid, { points, format }) {
+    // Divisor of the real pixels: about one image point per device point
+    const scale = !points ? 1 : points.width >= 600 ? 2 : 3
     return exec(helper(), ['screenshot', '--udid', check(udid), '--scale', String(scale), '--format', format])
   },
   stream(udid, onFrame, onEnd) {

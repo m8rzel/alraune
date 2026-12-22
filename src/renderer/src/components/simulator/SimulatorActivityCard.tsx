@@ -30,8 +30,8 @@ export function SimulatorActivityCard({ meta }: { meta: SimActivityMeta }) {
       <div className="flex items-center gap-2.5">
         <button
           type="button"
-          aria-label={t('Open iPhone simulator')}
-          title={t('Open iPhone simulator')}
+          aria-label={t('Open simulator')}
+          title={t('Open simulator')}
           onClick={() => threadId && openContent({ kind: 'simulator', threadId, title: t('Simulator') })}
           className="flex h-11 w-7 flex-none items-center justify-center overflow-hidden rounded-md bg-raised2 text-text2"
         >

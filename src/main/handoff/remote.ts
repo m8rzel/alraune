@@ -232,7 +232,7 @@ const bool = (v: unknown): boolean => {
 const ORIENTATIONS = new Set<unknown>(['portrait', 'landscape-left', 'landscape-right', 'portrait-upside-down'] satisfies SimOrientation[])
 const EDGES = new Set<unknown>(['left', 'top', 'right', 'bottom'])
 const SIM_KEYS = new Set<unknown>(['Enter', 'Backspace'])
-const SIM_BUTTONS = new Set<unknown>(['home'])
+const SIM_BUTTONS = new Set<unknown>(['home', 'back', 'app-switcher'])
 const MAX_INPUTS = 60
 /** Eingaben für den Simulator: nur bekannte Arten, nur ihre Felder, nur endliche Zahlen. */
 function simInputs(v: unknown): SimInput[] {

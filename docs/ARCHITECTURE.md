@@ -31,7 +31,7 @@ src/main/handoff/          service.ts (contract), device handoff via Tailscale, 
                            remote.ts (remote control by the iPhone app on the peer server)
 src/main/permissions/      Permissions per project (rules.ts matching, store.ts, harness-args.ts mapping to the CLIs), ipc.ts (phase 2)
 src/main/quota/            Quotas from stream events and CLI files (read-only), Ollama detection
-src/main/simulator/        iPhone simulator sim_*: service (devices per thread, permission), iOS driver, picture stream
+src/main/simulator/        Simulator sim_*: service (devices per thread, permission), iPhone and Android driver, picture stream
 src/main/browser/          Browser tools browser_*: built-in window (window.ts) or Chrome via CDP (chrome-driver.ts),
                            dispatched by router.ts; website permissions, activity cards, overlay for watching (overlay.ts)
 src/main/accessibility/    App control via accessibility APIs (MCP app_*, permission card per app, Swift helper with JXA fallback;
@@ -694,7 +694,7 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   Tailscale node. `GET /leitstand/artifact/<token>/<path>` needs no `x-leitstand` header, because the
   app's WebView cannot set a header for subresources; `whois` still applies. Resolution and CSP as with the
   `leitstand-artifact://` scheme (`readArtifactForRemote` in `artifact-protocol.ts`), without editor, playback and print additions.
-- iPhone simulator: channels `remote.sim.*` and the live picture, see "iPhone simulator".
+- Simulator: channels `remote.sim.*` and the live picture, see "Simulator".
 - Writing calls are logged as event `remote.call` (channel, device name), but not touches, texts and rotation for the simulator.
 - **Trust model (decision 2026-12-19):** every device with the same Tailscale login may control, i.e. start threads
   (= execute code) and answer approval cards. This is the same boundary as for device handoff, which already
@@ -853,18 +853,23 @@ under HKCU, `.bat` as the launch script, named pipe instead of a socket. `allowe
 (`ALRAUNE_STORE_EXTENSION_ID`). What is tested and what is missing for the Web Store: `docs/DISTRIBUTING-EXTENSIONS.md`.
 Test instances never write into real browsers. Check run: `scripts/check-chrome-extension.cjs` (Chrome for Testing, own profile).
 
-## iPhone simulator (`src/main/simulator/`)
+## Simulator: iPhone and Android (`src/main/simulator/`)
 
-Tab "Simulator" next to the chat (`src/renderer/src/components/simulator/`) plus the tools `sim_*` for threads. macOS only,
-only for projects on this Mac. Needs Xcode, an iOS runtime and the helper program Baguette (Homebrew, Apache 2.0); if one is
-missing, the tab shows the setup steps. The app installs nothing itself.
+Tab "Simulator" next to the chat (`src/renderer/src/components/simulator/`) plus the tools `sim_*` for threads, only
+for projects on this computer. iPhone (macOS only) needs Xcode, an iOS runtime and the helper program Baguette (Homebrew, Apache 2.0),
+Android (macOS, Windows, Linux) the Android SDK with an emulator and one virtual phone. If something is missing, the tab shows the setup
+steps per platform. The app installs nothing itself. On Windows and Linux threads get the tools only if an SDK is there.
 
-- `driver.ts` is the contract, `ios-driver.ts` the only implementation: `xcrun simctl` for devices and apps, `baguette` as a
-  child process for picture, input and element tree. No open port. Tests replace it with `setSimulatorDriver()`.
+- `driver.ts` is the contract. `combined-driver.ts` sends every call to the platform of the device (`avd:…` = Android) and keeps the
+  other platform usable when one cannot be read (`unread`: its runs started here are then not forgotten). Tests replace it with
+  `setSimulatorDriver()`.
+- `ios-driver.ts`: `xcrun simctl` for devices and apps, `baguette` as a child process for picture, input and element tree. No open port.
+- `android-driver.ts`, see "Android" below.
 - **Never send Baguette's `scroll`** (it restarts the home screen) **or `type`** (assumes a US keyboard): scrolling is a finger
   drag, text goes through `paste`.
 - **Ownership**: one device per thread, one thread per device; opening, shutting down and cleaning up run in one queue. The app
-  shuts down only runs it has started itself. A run is identified by pid and start time of the device's `launchd_sim`
+  shuts down only runs it has started itself. A run is identified by pid and start time of the device's `launchd_sim`, on Android by the
+  announcement of the emulator (see below)
   (`DriverDevice.boot`): a device restarted elsewhere is a different run and no longer ours. The driver compares the run again
   right before every shutdown, also at quit; if it is unknown, nothing is shut down. After 30 minutes without use a device is
   released, about 5 minutes after its release it is shut down (also after a crash, the runs are kept in the settings). Devices started
@@ -876,19 +881,41 @@ missing, the tab shows the setup steps. The app installs nothing itself.
   out; while the cursor is in one, it can only tap described
   elements in the upper half of the upright screen, because the on-screen keyboard is not in the tree and may cover the rest (a swipe
   that names only a direction stays possible: its path is fixed and cannot be aimed at a key).
-  Not enforced: a thread that calls `xcrun simctl` in the shell bypasses the card; there the shell permissions apply.
+  Not enforced: a thread that calls `xcrun simctl`, `adb` or `gradlew installDebug` in the shell bypasses the card; there the shell permissions apply.
 - **Picture**: H.264 (avcC) over the channel `leitstand:sim`, only to the window that watches, never over the event bus.
   `decoder.ts` decodes with WebCodecs onto a canvas. The stream stops when the tab closes or the window is hidden or covered.
 - Picture, elements and input stay in portrait axes; the view turns the whole device and leads the pointer back (`geometry.ts`).
+- **Android** (`android-sdk.ts`, `adb.ts`, `scrcpy.ts`, `uiautomator.ts`, Electron part in `android-tools.ts`):
+  - SDK: `ANDROID_HOME`, `ANDROID_SDK_ROOT` (in the packaged app also from the login shell, `login-env.ts`), then the usual folder of the
+    system. Virtual phones are read from the `.ini` files of the
+    AVD folder; watches, TVs and cars are left out. The id contains a hash of the folder's creation, so a device created again under the
+    same name does not inherit a permission.
+  - Run: the emulator announces itself in `avd/running/pid_*.ini`; pid plus its token (only hashed) identify the run. Two runs of the same
+    AVD are ambiguous and count as started elsewhere. Shutdown is `adb -s emulator-N emu kill` after comparing the run and the name of the
+    device again. Of two announcements for one port only the newer counts. A run that goes on while its device cannot be read stays ours.
+  - Commands speak the adb protocol directly with the server on 127.0.0.1 (never `adb kill-server`, no version conflict with Android
+    Studio) and always name one `emulator-N`. Real phones on the cable never appear. Everything that reaches the shell of the device is
+    quoted; `content:`, `intent:` and `file:` addresses are refused.
+  - The emulator runs without a window and always starts cold (`-no-snapshot`), so Android Studio's quick boot state stays untouched. An
+    app installed here can therefore be missing after a quick boot in Studio.
+  - Picture and input: the unmodified server of scrcpy (Apache 2.0, fixed version, `build/android/`, SHA-256 checked before every
+    transfer). One connection per device, closed 30 s after the last use. Points are dp in portrait axes.
+  - Elements: `uiautomator dump` (1–4 s). The content of password fields is dropped while reading; for the field with the
+    cursor `dumpsys input_method` decides as well, because a password made visible is an ordinary text for uiautomator. (Visible and
+    without the cursor, or in an app that then declares an ordinary text field, it cannot be told apart.) While the picture keeps moving there is no tree: points then work as long as the device
+    says that the cursor is in no password field. The on-screen keyboard is not in the tree.
+  - iPhone app: the device only sends H.264. A hidden window (`src/preload/sim-jpeg.ts`, a page of its own because WebCodecs needs a
+    secure context) turns a second, smaller stream into JPEGs, only while a phone is watching. The frame is drawn by the phone itself.
+  - App switcher, Back and Home are key events; there is no "Repair input", no Xcode notice.
 - **iPhone app** (`simulator/remote.ts`, channels `remote.sim.*`): the `sim.*` channels of the tab stay closed to remote control. The
   phone gets fewer things: no text from the Mac's clipboard, no saved files (a photo travels as data), no titles of other threads,
   only listed keys and buttons. It opens devices that are off or that this app has started; one started elsewhere only as exactly the
   run the thread already shows on the Mac. No repeat of the agent's permission: the user operates it, the agent still needs its card.
   - Picture: `remote.sim.ticket` gives an address `/leitstand/sim/<token>/` that works once, for 30 s and only for the Tailscale node
     that asked; besides the artifact preview the only path without the `x-leitstand` header (WebView). Answer: JPEGs as
-    `multipart/x-mixed-replace` from a Baguette stream of its own (`PREVIEW_ARGS`: half size, at most 12 per second), so the tab on the Mac
+    `multipart/x-mixed-replace` from a stream of its own (iPhone: Baguette with `PREVIEW_ARGS`, half size; Android: scrcpy with `PHONE_VIDEO`; at most 12 per second), so the tab on the Mac
     keeps its full picture. Not H.264, because WebCodecs only exists on secure pages (https) and single JPEGs can be left out when the network
-    is slow. Measured: about 0 KB/s at rest, 250–350 KB/s while scrolling.
+    is slow. Measured with an iPhone: about 0 KB/s at rest, 250–350 KB/s while scrolling.
   - It ends when the view closes or the app goes to the background, at the latest 25 s after the last `remote.sim.alive`, within a second
     when remote control is turned off, and when the device is released. Every `alive` also checks the run: Baguette keeps streaming the last
     picture when a device is ended elsewhere.

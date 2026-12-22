@@ -23,6 +23,9 @@ extraResources:
   # during setup)
   - from: extensions
     to: extensions
+  # scrcpy server (Apache 2.0) for the Android simulator, its license, and the empty page for the hidden picture window
+  - from: build/android
+    to: android
 # Read links from the web view ("Open in Alraune"): alraune://link/… → CFBundleURLTypes. Registered only here,
 # never at runtime (src/main/app-link.ts); the app pre-fills the address, it is only adopted after confirmation.
 protocols:

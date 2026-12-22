@@ -41,6 +41,8 @@ import { registerFilesIpc } from './threads/files-ipc'
 import { registerThreadIpc } from './threads/ipc'
 import { registerIncognitoIpc } from './incognito/ipc'
 import { endAllIncognito, incognitoCount } from './incognito/chat'
+import { appWindows, closeHelpers } from './windows'
+import { LOGIN_ENV_COMMAND, loginEnv } from './login-env'
 import { rememberRunningAtQuit } from './threads/interrupted'
 import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmRunCount } from './threads/manager'
 import { closeAllPtys } from './threads/pty'
@@ -76,16 +78,15 @@ adoptLoginShellPath()
 
 /**
  * Aus dem Finder gestartet erbt die App nur einen kargen PATH; die CLIs (claude, codex, gemini, opencode, grok)
- * liegen aber oft in Ordnern, die erst die Login-Shell setzt. Deshalb deren PATH einmal übernehmen.
+ * liegen aber oft in Ordnern, die erst die Login-Shell setzt. Deshalb deren PATH einmal übernehmen, ebenso den Ort des Android SDK.
  */
 function adoptLoginShellPath(): void {
   // Linux: aus dem Startmenü gestartet fehlt ebenso, was erst .zshrc/.bashrc setzt; Windows hat keinen Login-Shell-PATH
   if (process.platform === 'win32' || !app.isPackaged) return
   try {
     const shellBin = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
-    const out = execFileSync(shellBin, ['-ilc', 'printf "__PATH__%s" "$PATH"'], { encoding: 'utf8', timeout: 5000 })
-    const p = out.split('__PATH__').pop()?.trim()
-    if (p) process.env.PATH = [...new Set([...p.split(':'), ...(process.env.PATH ?? '').split(':')])].filter(Boolean).join(':')
+    const out = execFileSync(shellBin, ['-ilc', LOGIN_ENV_COMMAND], { encoding: 'utf8', timeout: 5000 })
+    Object.assign(process.env, loginEnv(out, process.env))
   } catch (err) {
     console.warn('[start] login shell PATH not readable:', err)
   }
@@ -201,6 +202,8 @@ function createWindow(): BrowserWindow {
     mainWindows.delete(win)
     // Letztes Fenster zu (macOS: App läuft weiter): Inkognito-Chats sind damit verlassen
     if (![...mainWindows].some((w) => !w.isDestroyed())) void endAllIncognito()
+    // Windows/Linux: ein verstecktes Hilfsfenster hielte sonst window-all-closed und damit das Beenden auf
+    if (process.platform !== 'darwin' && !appWindows().length) closeHelpers()
   })
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -278,7 +281,7 @@ app.whenReady().then(async () => {
   createWindow()
   installQuitHook()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (appWindows().length === 0) createWindow()
   })
 })
 

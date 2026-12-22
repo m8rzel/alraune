@@ -4,7 +4,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs'
 import { totalmem } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import { PRODUCT_NAME } from '@shared/brand'
-import { SIM_TAG, type SimDevice, type SimElementInfo, type SimFrame, type SimInput, type SimOrientation, type SimSession, type SimSetup } from '@shared/api/simulator'
+import { androidReady, iosReady, SIM_TAG, simPlatform, type SimDevice, type SimElementInfo, type SimFrame, type SimInput, type SimOrientation, type SimPlatform, type SimSession, type SimSetup } from '@shared/api/simulator'
 import { t } from '@shared/i18n'
 import { emitUi } from '../bus'
 import { siteChoiceFromAnswer, siteOptions } from '../browser/origins'
@@ -14,7 +14,8 @@ import { shq } from '../locations/remote'
 import { requestDecisionAndWait, requestPermission } from '../mcp/tools'
 import { getPermissions } from '../permissions/store'
 import { recordSimActivity, type SimStep } from './activity'
-import { SimError, type DriverDevice, type SimulatorDriver, type StreamHandle, type UiTree } from './driver'
+import { androidInstalled } from './android-sdk'
+import { MovingScreenError, SimError, type DriverDevice, type SimulatorDriver, type StreamHandle, type UiTree } from './driver'
 import { elementAtPoint, formatElements, isSecure, listElements, tapPoint, type UiElement } from './elements'
 import { addSimGrant, deleteSimGrant, hasSimGrant } from './grants-repo'
 
@@ -44,6 +45,7 @@ interface Session extends SimScope {
   boot: string | null
   name: string
   runtime: string
+  family: DriverDevice['family']
   screen: { width: number; height: number }
   orientation: SimOrientation
   frame: SimFrame | null
@@ -80,7 +82,7 @@ export function setSimulatorDriver(d: SimulatorDriver | null): void {
   driver = d
 }
 const drv = (): SimulatorDriver => {
-  if (!driver) throw new SimError(t('The iPhone simulator is only available on a Mac.'))
+  if (!driver) throw new SimError(t('The simulator is not available here.'))
   return driver
 }
 
@@ -95,10 +97,10 @@ const isOwn = (d: Pick<DriverDevice, 'udid' | 'boot'>): boolean => !!d.boot && s
 async function listDevices(): Promise<DriverDevice[]> {
   // Runs that are added while the list is being read are not in it yet
   const before = new Map(started)
-  const list = await drv().list()
+  const { devices: list, unread, runs = [] } = await drv().list()
   const boots = new Map(list.map((d) => [d.udid, d.boot]))
   let ended = false
-  for (const [udid, boot] of before) if (boots.get(udid) !== boot && started.get(udid) === boot) ended = started.delete(udid)
+  for (const [udid, boot] of before) if (!unread.includes(simPlatform(udid)) && boots.get(udid) !== boot && !runs.includes(boot) && started.get(udid) === boot) ended = started.delete(udid)
   if (ended) saveStarted()
   return list
 }
@@ -107,15 +109,21 @@ async function listDevices(): Promise<DriverDevice[]> {
 export async function adoptStarted(): Promise<void> {
   const saved = getRepo().getSetting<Record<string, string>>(STARTED_KEY, {})
   if (!saved || typeof saved !== 'object' || !Object.keys(saved).length) return
-  for (const d of await drv().list()) if (d.boot && saved[d.udid] === d.boot) started.set(d.udid, d.boot)
+  const { devices: list, unread, runs = [] } = await drv().list()
+  for (const d of list) if (d.boot && saved[d.udid] === d.boot) started.set(d.udid, d.boot)
+  // Not readable right now: keep them, the run is compared again before anything is shut down
+  for (const [udid, boot] of Object.entries(saved)) if (unread.includes(simPlatform(udid)) || runs.includes(boot)) started.set(udid, boot)
   saveStarted()
 }
 
 // ── Where the tools exist ────────────────────────────────────────────────────────────────────────────────────
 
-/** Threads in Docker or over SSH do not get the tools: their app is not built on this Mac. */
-export function simulatorToolsAvailable(projectId: string, platform: NodeJS.Platform = process.platform): boolean {
-  if (platform !== 'darwin') return false
+/**
+ * Threads in Docker or over SSH do not get the tools: their app is not built on this computer. Windows and Linux only have the
+ * Android emulator, so without its SDK the agent gets no tools there (the tab still explains how to set it up).
+ */
+export function simulatorToolsAvailable(projectId: string, platform: NodeJS.Platform = process.platform, android: () => boolean = androidInstalled): boolean {
+  if (platform !== 'darwin' && !android()) return false
   try {
     return workLocationFor(getRepo().getProject(projectId)?.location ?? 'local', '/').kind === 'local'
   } catch {
@@ -124,7 +132,7 @@ export function simulatorToolsAvailable(projectId: string, platform: NodeJS.Plat
 }
 
 function assertAllowedHere(scope: SimScope): void {
-  if (!simulatorToolsAvailable(scope.projectId)) throw new SimError('The simulator is only available for threads that work on this Mac.')
+  if (!simulatorToolsAvailable(scope.projectId)) throw new SimError('The simulator is only available for threads that work on this computer.')
   let network: string
   try {
     network = getPermissions(scope.projectId).network
@@ -147,7 +155,7 @@ function publicDevice({ boot, ...d }: DriverDevice): SimDevice {
 }
 
 export async function setup(): Promise<SimSetup> {
-  if (!driver) return { supported: false, xcode: false, runtime: false, helper: false, helperVersion: null }
+  if (!driver) return { ios: { supported: false, xcode: false, runtime: false, helper: false, helperVersion: null }, android: { sdk: null, adb: false, emulator: false, device: false } }
   return driver.setup()
 }
 
@@ -159,7 +167,7 @@ function toPublic(s: Session): SimSession {
   return {
     threadId: s.threadId,
     projectId: s.projectId,
-    device: { udid: s.udid, name: s.name, runtime: s.runtime, state: 'booted', family: 'iphone', threadId: s.threadId, threadTitle: null, startedHere: isOwn(s) },
+    device: { udid: s.udid, name: s.name, runtime: s.runtime, state: 'booted', family: s.family, threadId: s.threadId, threadTitle: null, startedHere: isOwn(s) },
     screen: s.screen,
     orientation: s.orientation,
     frame: s.frame,
@@ -208,7 +216,7 @@ export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean;
     if (!wasRunning) {
       const running = list.filter((x) => x.state === 'booted' || x.state === 'booting').length
       const limit = deviceLimit()
-      if (running >= limit) throw new SimError(t('{count} simulators are already running, more would slow this Mac down. Shut one down first.', { count: running }))
+      if (running >= limit) throw new SimError(t('{count} simulators are already running, more would slow this computer down. Shut one down first.', { count: running }))
       const ours = await drv().boot(udid)
       boot = await freshBootId(udid)
       // Remembered at once: also a device that never gets ready is shut down again
@@ -220,10 +228,19 @@ export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean;
     }
     // A running device is shown at once with the size of its type; the slow element tree then corrects size and rotation.
     // After a start the tree is awaited instead: only when it answers is the device really usable.
-    const quick = wasRunning ? await drv().size(udid) : null
+    // Android says by itself when it is ready: a screen that keeps moving, and so hides its elements, does not hold up the start.
+    let quick = wasRunning ? await drv().size(udid) : null
+    const first = async (): Promise<UiTree['screen']> => {
+      if (d.family !== 'android') return firstTree(udid)
+      const late = new Promise<null>((r) => setTimeout(r, FIRST_TREE_MS, null))
+      const seen = await Promise.race([firstTree(udid).catch(() => null), late])
+      if (seen) return seen
+      quick = await drv().size(udid)
+      return quick ? { ...quick, orientation: 'portrait' } : firstTree(udid)
+    }
     const [frame, tree, inputBlocked] = await Promise.all([
       drv().frame(udid),
-      quick ? { ...quick, orientation: 'portrait' as const } : firstTree(udid),
+      quick ? { ...quick, orientation: 'portrait' as const } : first(),
       drv().inputBlocked(udid)
     ])
     const prev = sessions.get(scope.threadId)
@@ -245,6 +262,7 @@ export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean;
       boot,
       name: d.name,
       runtime: d.runtime,
+      family: d.family,
       screen: { width: tree.width, height: tree.height },
       orientation: tree.orientation,
       frame,
@@ -271,6 +289,8 @@ export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean;
     return toPublic(s)
   }).finally(() => wanted.splice(wanted.indexOf(udid), 1))
 }
+
+const FIRST_TREE_MS = 20_000
 
 /** Devices somebody is waiting for in the queue: the cleanup leaves them alone */
 const wanted: string[] = []
@@ -324,7 +344,7 @@ async function firstTree(udid: string): Promise<UiTree['screen']> {
     try {
       return (await drv().tree(udid)).screen
     } catch (err) {
-      if (i >= 12) throw err
+      if (i >= 12 || err instanceof MovingScreenError) throw err
       await new Promise((r) => setTimeout(r, 1000))
     }
   }
@@ -549,7 +569,7 @@ export async function elementAt(threadId: string, x: number, y: number): Promise
 
 export async function photo(threadId: string, format: 'png' | 'jpg' = 'png'): Promise<{ data: Buffer; device: string }> {
   const s = need(threadId)
-  return { data: await drv().screenshot(s.udid, { scale: 1, format }), device: s.name }
+  return { data: await drv().screenshot(s.udid, { format }), device: s.name }
 }
 
 export async function startRecording(threadId: string, path: string): Promise<void> {
@@ -617,19 +637,32 @@ async function ensureDevice(scope: SimScope, d: DriverDevice, signal?: AbortSign
 /** Is the cursor in a password field? */
 function secureFocus({ tree, list }: { tree: UiTree; list: UiElement[] }): boolean {
   const walk = (n: UiTree['root']): boolean => (!!n.focused && isSecure(n)) || (n.children ?? []).some(walk)
-  return list.some((e) => e.secure && e.focused) || walk(tree.root)
+  return !!tree.secretFocus || list.some((e) => e.secure && e.focused) || walk(tree.root)
 }
 
 /** Could the on-screen keyboard be here? It is not in the element tree, so the whole lower half counts, and everything in landscape. */
 export const keyboardArea = (p: { y: number }, screen: { height: number; orientation: SimOrientation }): boolean => screen.orientation !== 'portrait' || p.y > screen.height / 2
+
+/** The screen, or null if its elements cannot be read but the device says for certain that the cursor is in no password field. */
+async function screenOrFocus(s: Session): Promise<{ tree: UiTree; list: UiElement[] } | null> {
+  try {
+    return await readScreen(s)
+  } catch (err) {
+    if (!(err instanceof MovingScreenError)) throw err
+    const secret = await drv().secretFocus?.(s.udid).catch(() => null)
+    on(s)
+    if (secret === false) return null
+    throw secret ? new SimError(`The cursor is in a password field. ${PRODUCT_NAME} types no passwords. Ask the user to enter it in the simulator themselves and to continue from there.`) : err
+  }
+}
 
 /**
  * With the cursor in a password field the on-screen keyboard is off limits as well: only described elements in the upper half may
  * be touched then, no matter whether the agent names a point or an element (the keyboard may cover it).
  */
 async function assertNoSecretKey(s: Session, points: { x: number; y: number }[], screen?: { tree: UiTree; list: UiElement[] }): Promise<void> {
-  const now = screen ?? (await readScreen(s))
-  if (!secureFocus(now)) return
+  const now = screen ?? (await screenOrFocus(s))
+  if (!now || !secureFocus(now)) return
   const ok = (p: { x: number; y: number }) => {
     const el = elementAtPoint(now.list, p.x, p.y)
     return !!el && !/key/.test(el.role) && !keyboardArea(p, now.tree.screen)
@@ -637,14 +670,18 @@ async function assertNoSecretKey(s: Session, points: { x: number; y: number }[],
   if (!points.every(ok)) throw new SimError(`The cursor is in a password field, the on-screen keyboard may be here. ${PRODUCT_NAME} types no passwords. Ask the user to enter it in the simulator themselves and to continue from there.`)
 }
 
-function pickDevice(list: DriverDevice[], wanted: string | undefined, threadId: string): DriverDevice {
+function pickDevice(all: DriverDevice[], wanted: string | undefined, platform: SimPlatform | undefined, threadId: string, setup: SimSetup): DriverDevice {
   const own = sessions.get(threadId)
+  const list = platform ? all.filter((d) => simPlatform(d.udid) === platform) : all
   if (!wanted) {
     const cur = own && list.find((d) => d.udid === own.udid)
     if (cur) return cur
+    // Without a stated platform an iPhone, unless only Android is set up here
+    const p = platform ?? (list.some((d) => d.family === 'iphone') && (iosReady(setup) || !androidReady(setup)) ? 'ios' : 'android')
+    const those = list.filter((d) => simPlatform(d.udid) === p)
     // Never take a running device by itself: it belongs to somebody else
-    const free = list.find((d) => d.state === 'booted' && isOwn(d) && !threadOf(d.udid)) ?? list.find((d) => d.state === 'shutdown' && d.family === 'iphone')
-    if (!free) throw new SimError('No free iPhone simulator. Use sim_devices and name one, or ask the user.')
+    const free = those.find((d) => d.state === 'booted' && isOwn(d) && !threadOf(d.udid)) ?? those.find((d) => d.state === 'shutdown' && (d.family === 'iphone' || d.family === 'android'))
+    if (!free) throw new SimError(`No free ${p === 'ios' ? 'iPhone simulator' : 'Android emulator'}. Use sim_devices and name one, or ask the user.`)
     return free
   }
   const w = wanted.trim().toLowerCase()
@@ -722,25 +759,27 @@ function hintEnds(s: Session): void {
 }
 
 const record = (s: Session, step: SimStep) => recordSimActivity(s, s.name, step)
+const isAndroid = (d: { udid: string }) => simPlatform(d.udid) === 'android'
 const quoted = (x: string) => t('“{text}”', { text: x.length > 60 ? x.slice(0, 59) + '…' : x })
 
 export async function agentDevices(scope: SimScope): Promise<string> {
   assertAllowedHere(scope)
   const s = await setup()
-  if (!s.xcode || !s.runtime || !s.helper) {
-    const missing = [!s.xcode && 'Xcode with command line tools', s.xcode && !s.runtime && 'an iOS simulator runtime (Xcode › Settings › Components)', !s.helper && 'the helper program: brew install baguette'].filter(Boolean)
-    return `The simulator is not set up. Missing: ${missing.join('; ')}. Tell the user; do not install anything without asking.`
-  }
+  const notes: string[] = []
+  const missing = (what: string, list: (string | false)[]) => notes.push(`${what} not set up. Missing: ${list.filter(Boolean).join('; ')}. Tell the user if they need it; do not install anything without asking.`)
+  if (s.ios.supported && !iosReady(s)) missing('iPhone simulator', [!s.ios.xcode && 'Xcode with command line tools', s.ios.xcode && !s.ios.runtime && 'an iOS simulator runtime (Xcode › Settings › Components)', !s.ios.helper && 'the helper program: brew install baguette'])
+  if (!androidReady(s)) missing('Android emulator', s.android.sdk ? [!s.android.adb && 'SDK Platform-Tools', !s.android.emulator && 'Android Emulator (Android Studio › SDK Manager)', !s.android.device && 'a virtual phone (Android Studio › Device Manager)'] : ['the Android SDK (Android Studio)'])
+  if (!iosReady(s) && !androidReady(s)) return notes.join('\n')
   const lines = (await devices()).map((d) => {
     const who = d.threadId === scope.threadId ? 'open in this thread' : d.threadId ? 'used by another thread' : d.state === 'booted' && !d.startedHere ? 'running, started outside the app (the user has to agree)' : d.state
     return `- ${d.name} · ${d.runtime} · ${who} · ${d.udid}`
   })
-  return lines.length ? lines.join('\n') : 'No simulators. The user can create one in Xcode (Window › Devices and Simulators).'
+  return [...(lines.length ? lines : ['No simulators. The user can create one in Xcode (Window › Devices and Simulators) or in Android Studio (Device Manager).']), ...notes].join('\n')
 }
 
-export async function agentOpen(scope: SimScope, wanted: string | undefined, signal?: AbortSignal): Promise<string> {
+export async function agentOpen(scope: SimScope, wanted: string | undefined, signal?: AbortSignal, platform?: SimPlatform): Promise<string> {
   assertAllowedHere(scope)
-  const d = pickDevice(await listDevices(), wanted, scope.threadId)
+  const d = pickDevice(await listDevices(), wanted, platform, scope.threadId, await setup())
   const before = sessions.get(scope.threadId)
   const once = await ensureDevice(scope, d, signal)
   if (before && sessions.get(scope.threadId) === before) hint(before, t('Opens the simulator'))
@@ -749,7 +788,7 @@ export async function agentOpen(scope: SimScope, wanted: string | undefined, sig
   hint(s, t('Opens the simulator'))
   hintEnds(s)
   record(s, { action: 'open' })
-  return `Opened: ${d.name} (${d.runtime}), ${pub.screen.width}×${pub.screen.height} points. The user sees it next to the chat.${pub.inputBlocked ? '\nWarning: Xcode Device Hub currently swallows input on this device. The user can fix it in the simulator tab (Device › Repair input).' : ''}\nNext: sim_run with a built .app, or sim_snapshot to see what is on the screen.`
+  return `Opened: ${d.name} (${d.runtime}), ${pub.screen.width}×${pub.screen.height} points. The user sees it next to the chat.${pub.inputBlocked ? '\nWarning: Xcode Device Hub currently swallows input on this device. The user can fix it in the simulator tab (Device › Repair input).' : ''}\nNext: sim_run with a built ${isAndroid(d) ? '.apk' : '.app'}, or sim_snapshot to see what is on the screen.`
 }
 
 async function projectPermission(s: Session, run: string, tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
@@ -763,12 +802,14 @@ export async function agentRun(scope: SimScope, appPath: string, signal?: AbortS
     const thread = getRepo().getThread(scope.threadId)
     const base = thread?.worktreePath ?? getRepo().getProject(scope.projectId)?.path ?? '/'
     const wanted = isAbsolute(appPath) ? appPath : resolve(base, appPath)
-    if (!existsSync(wanted) || !statSync(wanted).isDirectory() || !/\.app\/?$/.test(wanted)) throw new SimError(`${wanted} is not a built app (.app folder). Build it for the simulator first, e.g. xcodebuild -sdk iphonesimulator.`)
+    if (isAndroid(s)) {
+      if (!existsSync(wanted) || !statSync(wanted).isFile() || !/\.apk$/i.test(wanted)) throw new SimError(`${wanted} is not a built Android app (one .apk file; .aab and split APKs cannot be installed directly). Build it first, e.g. ./gradlew assembleDebug.`)
+    } else if (!existsSync(wanted) || !statSync(wanted).isDirectory() || !/\.app\/?$/.test(wanted)) throw new SimError(`${wanted} is not a built app (.app folder). Build it for the simulator first, e.g. xcodebuild -sdk iphonesimulator.`)
     // The real path goes onto the card and into the command: a link cannot be swapped to another app in between
     const path = realpathSync(wanted)
     const info = await on(s).appInfo(path)
     if (!info.simulator) throw new SimError('This app was built for a real iPhone. Build it with -sdk iphonesimulator.')
-    await projectPermission(s, run, 'Bash', { command: `xcrun simctl install ${s.udid} ${shq(path)}` }, signal)
+    await projectPermission(s, run, 'Bash', { command: isAndroid(s) ? `adb -s ${shq(s.name)} install -r -t ${shq(path)}` : `xcrun simctl install ${s.udid} ${shq(path)}` }, signal)
     await on(s).install(s.udid, path)
     await sameRun(s, run)
     await on(s).launch(s.udid, info.bundleId)
@@ -789,7 +830,7 @@ export async function agentOpenUrl(scope: SimScope, url: string, signal?: AbortS
   return agentStep(scope, t('Opens an address'), signal, async (s, run) => {
     const web = u.protocol === 'http:' || u.protocol === 'https:'
     if (web) await projectPermission(s, run, 'WebFetch', { url: u.href }, signal)
-    else await projectPermission(s, run, 'Bash', { command: `xcrun simctl openurl ${s.udid} ${shq(u.href)}` }, signal)
+    else await projectPermission(s, run, 'Bash', { command: isAndroid(s) ? `adb -s ${shq(s.name)} shell am start -a android.intent.action.VIEW -d ${shq(u.href)}` : `xcrun simctl openurl ${s.udid} ${shq(u.href)}` }, signal)
     await on(s).openUrl(s.udid, u.href)
     record(s, { action: 'url', detail: u.href.slice(0, 80) })
     return `Opened: ${u.href}`
@@ -800,6 +841,11 @@ async function readScreen(s: Session): Promise<{ tree: UiTree; list: UiElement[]
   const tree = await on(s).tree(s.udid)
   on(s)
   const list = listElements(tree.root, tree.screen)
+  // A foldable was opened or closed
+  if (tree.screen.width !== s.screen.width || tree.screen.height !== s.screen.height) {
+    s.screen = { width: tree.screen.width, height: tree.screen.height }
+    changed(s)
+  }
   if (tree.screen.orientation !== s.orientation) {
     s.orientation = tree.screen.orientation
     changed(s)
@@ -914,7 +960,8 @@ export async function agentType(scope: SimScope, a: { text: string; ref?: string
       await new Promise((r) => setTimeout(r, 600))
     }
     // Check right before typing: the focus may have moved to a password field
-    if (secureFocus(await readScreen(s))) throw new SimError(`The focus is on a password field. ${PRODUCT_NAME} never types there. Ask the user to enter it in the simulator themselves.`)
+    const now = await screenOrFocus(s)
+    if (now && secureFocus(now)) throw new SimError(`The focus is on a password field. ${PRODUCT_NAME} never types there. Ask the user to enter it in the simulator themselves.`)
     if (a.replace) await on(s).input(s.udid, s.screen, { type: 'key', code: 'KeyA', modifiers: ['command'] })
     await on(s).paste(s.udid, a.text)
     if (a.submit) {
@@ -928,6 +975,8 @@ export async function agentType(scope: SimScope, a: { text: string; ref?: string
 
 export async function agentButton(scope: SimScope, name: string, signal?: AbortSignal): Promise<string> {
   return agentStep(scope, t('Presses a button'), signal, async (s) => {
+    if (name === 'back' && !isAndroid(s)) throw new SimError('An iPhone has no back button: tap the one of the app, or swipe from the left edge (sim_swipe from x 1).')
+    if (name === 'action' && isAndroid(s)) throw new SimError('This device has no action button.')
     await on(s).input(s.udid, s.screen, { type: 'button', name })
     record(s, { action: 'button', detail: name })
     return `Pressed: ${name}`
@@ -936,9 +985,8 @@ export async function agentButton(scope: SimScope, name: string, signal?: AbortS
 
 export async function agentScreenshot(scope: SimScope, signal?: AbortSignal): Promise<{ jpg: string; text: string }> {
   return agentStep(scope, t('Takes a screenshot'), signal, async (s) => {
-    // Divisor of the real pixels: about one image point per device point, so coordinates can be used for sim_tap as they are
-    const px = s.screen.width >= 600 ? 2 : 3
-    const jpg = await on(s).screenshot(s.udid, { scale: px, format: 'jpg' })
+    // About one image point per device point, so coordinates can be used for sim_tap as they are
+    const jpg = await on(s).screenshot(s.udid, { points: s.screen, format: 'jpg' })
     const base64 = jpg.toString('base64')
     record(s, { action: 'screenshot', ...(jpg.length < 200_000 ? { thumbnail: `data:image/jpeg;base64,${base64}` } : {}) })
     return { jpg: base64, text: `Screenshot of ${s.name}, screen ${s.screen.width}×${s.screen.height} points${s.orientation === 'portrait' ? '' : ` (${s.orientation}; picture and coordinates stay in portrait axes)`}.` }

@@ -1,14 +1,15 @@
 // The device itself: frame, live picture and direct operation with mouse, wheel and keyboard.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import type { SimElementInfo, SimInput, SimSession } from '@shared/api/simulator'
+import { simPlatform, type SimElementInfo, type SimInput, type SimSession } from '@shared/api/simulator'
 import { t } from '@shared/i18n'
 import { Spinner } from '../ui'
 import { invoke, onSimFrame } from '../../lib/api'
 import { cx } from '../../lib/format'
+import { IS_MAC } from '../../lib/platform'
 import { ScreenDecoder } from './decoder'
 import { ANGLE, edgeAt, isLandscape, toDeviceDelta, toDevicePoint, type Edge } from './geometry'
 
-/** ⌘ shortcuts that go to the device; all others stay with the app (⌘W, ⌘, …) */
+/** ⌘ shortcuts (Windows, Linux: Ctrl) that go to the device; all others stay with the app (⌘W, ⌘, …) */
 const DEVICE_COMMANDS = new Set(['KeyA', 'KeyC', 'KeyX', 'KeyZ'])
 const DEVICE_KEYS = /^(Key[A-Z]|Digit\d|Enter|Escape|Backspace|Tab|Space|Arrow(Up|Down|Left|Right)|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|Delete|Home|End|PageUp|PageDown)$/
 const WHEEL_END_MS = 140
@@ -17,6 +18,7 @@ const BUTTON_LABELS: Record<string, string> = { power: 'Side button', 'volume-up
 
 export function SimulatorScreen({ session, scale, showFrame, picking, highlight, onPick }: { session: SimSession; scale: number; showFrame: boolean; picking: boolean; highlight: SimElementInfo['frame'] | null; onPick: (p: { x: number; y: number }) => void }) {
   const { threadId, screen, orientation, frame, openedAt } = session
+  const android = simPlatform(session.device.udid) === 'android'
   const canvas = useRef<HTMLCanvasElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
@@ -140,17 +142,21 @@ export function SimulatorScreen({ session, scale, showFrame, picking, highlight,
 
   const onKey = (e: ReactKeyboardEvent) => {
     if (picking) return
-    if (e.metaKey && e.code === 'KeyV') {
+    const command = IS_MAC ? e.metaKey : e.ctrlKey && !e.altKey
+    if (command && e.code === 'KeyV') {
       e.preventDefault()
       return void invoke('sim.paste', threadId, null).catch(() => undefined)
     }
-    if (e.metaKey ? !DEVICE_COMMANDS.has(e.code) : !DEVICE_KEYS.test(e.code)) return
+    // Android gets the character that was typed; e.key is a single one then (AltGr included), otherwise the name of the key
+    const typed = android && !command && e.key.length === 1 && (IS_MAC ? !e.ctrlKey : !e.ctrlKey || e.altKey) ? e.key : undefined
+    if (command ? !DEVICE_COMMANDS.has(e.code) : !typed && !DEVICE_KEYS.test(e.code)) return
     e.preventDefault()
     e.stopPropagation()
-    const modifiers = [e.shiftKey && 'shift', e.ctrlKey && 'control', e.altKey && 'option', e.metaKey && 'command'].filter(Boolean) as ('shift' | 'control' | 'option' | 'command')[]
-    send({ type: 'key', code: e.code, modifiers })
+    const modifiers = [e.shiftKey && 'shift', e.ctrlKey && !(command && !IS_MAC) && 'control', e.altKey && 'option', command && 'command'].filter(Boolean) as ('shift' | 'control' | 'option' | 'command')[]
+    send({ type: 'key', code: e.code, modifiers, ...(typed ? { text: typed } : {}) })
   }
 
+  const labelOf = (name: string) => (android && name === 'power' ? t('Power button') : t(BUTTON_LABELS[name] ?? name))
   const f = showFrame && frame ? frame : null
   const box = f ?? { width: screen.width, height: screen.height, screen: { x: 0, y: 0, width: screen.width, height: screen.height }, cornerRadius: frame?.cornerRadius ?? 24 }
   const land = isLandscape(orientation)
@@ -164,11 +170,11 @@ export function SimulatorScreen({ session, scale, showFrame, picking, highlight,
           <button
             key={b.name}
             type="button"
-            aria-label={t(BUTTON_LABELS[b.name] ?? b.name)}
-            title={t(BUTTON_LABELS[b.name] ?? b.name)}
+            aria-label={labelOf(b.name)}
+            title={labelOf(b.name)}
             onClick={() => send({ type: 'button', name: b.name })}
             className="absolute rounded-sm hover:bg-accent/40"
-            style={{ [b.side]: 0, width: Math.max(8, 13 * scale), top: b.y * scale, height: (b.name === 'action' ? 34 : b.name === 'power' ? 100 : 63) * scale }}
+            style={{ [b.side]: 0, width: Math.max(8, 13 * scale), top: b.y * scale, height: (b.length ?? (b.name === 'action' ? 34 : b.name === 'power' ? 100 : 63)) * scale }}
           />
         ))}
         <div
