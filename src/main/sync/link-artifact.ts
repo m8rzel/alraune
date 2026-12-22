@@ -8,13 +8,13 @@
 // Grenzen: LINK_SNAPSHOT_MAX_BYTES für die ganze Momentaufnahme; Dateien (PDF, Bild) höchstens LINK_FILE_MAX_BYTES roh.
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { LinkArtifact } from '@protocol'
+import { LINK_FILES_SNAPSHOT_MAX_BYTES, type LinkArtifact } from '@protocol'
 import type { ArtifactLinkInfo, RenderedPage } from '@shared/api/share'
 import type { Repo } from '../db/repo'
 import { readManifestFor } from '../runtime/manifest'
 import { designDir, inlineBoardImages, inlineScripts, inside, LINK_SNAPSHOT_MAX_BYTES, type ImageBudget } from './link-content'
 import { localeTag, t } from '@shared/i18n'
-import { collectLinkFiles, type FileBudget } from './link-files'
+import { collectLinkFiles, LINK_FILE_EACH_MAX_BYTES, type FileBudget } from './link-files'
 
 /**
  * Größte Datei (PDF, Bild), die in einen Link passt: base64 macht ein Drittel mehr, dazu kommen Titel und JSON-Rahmen.
@@ -163,10 +163,12 @@ function infoFor(a: ArtifactRow, dataDir: string): ArtifactLinkInfo {
 }
 
 /** Größe einer Datei prüfen, bevor sie gelesen wird (klare Meldung statt eines zu großen Links) */
-function readLimited(file: string, what: 'file' | 'image' | 'pdf'): Buffer {
+function readLimited(file: string, what: 'file' | 'image' | 'pdf', large = false): Buffer {
   const size = statSync(file).size
-  if (size > LINK_FILE_MAX_BYTES) {
-    const vars = { size: mb(size), max: mb(LINK_FILE_MAX_BYTES) }
+  // große Links (SERVER_FEATURE_LINK_FILES): wie eine Link-Datei bis 24 MB
+  const max = large ? LINK_FILE_EACH_MAX_BYTES : LINK_FILE_MAX_BYTES
+  if (size > max) {
+    const vars = { size: mb(size), max: mb(max) }
     const text = {
       file: t('The file is too large for a read link ({size} MB, at most {max} MB). Please make it smaller or share it another way.', vars),
       image: t('The image is too large for a read link ({size} MB, at most {max} MB). Please make it smaller or share it another way.', vars),
@@ -201,10 +203,10 @@ export function artifactFor(
   const title = a.title || basename(file)
   const base = { id: a.id, title, fileName: basename(file) }
   if (info.type === 'markdown') return { ...base, type: 'markdown', text: markdownSource(file) }
-  if (info.type === 'text') return { ...base, type: 'text', text: readLimited(file, 'file').toString('utf8') }
-  if (info.type === 'image') return { ...base, type: 'image', mime: IMAGE_MIME[extname(file).toLowerCase()], data: readLimited(file, 'image').toString('base64') }
+  if (info.type === 'text') return { ...base, type: 'text', text: readLimited(file, 'file', budget.large).toString('utf8') }
+  if (info.type === 'image') return { ...base, type: 'image', mime: IMAGE_MIME[extname(file).toLowerCase()], data: readLimited(file, 'image', budget.large).toString('base64') }
   if (info.type === 'pdf') {
-    const data = readLimited(file, 'pdf')
+    const data = readLimited(file, 'pdf', budget.large)
     if (data.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error(t('The file is not a valid PDF'))
     return { ...base, type: 'pdf', mime: 'application/pdf', data: data.toString('base64') }
   }
@@ -234,7 +236,8 @@ export function artifactFor(
     return out
   }
   if (rendered && typeof rendered.html === 'string' && rendered.html.trim()) {
-    if (rendered.html.length > RENDERED_MAX_CHARS) throw new Error(t('The captured page is too large ({size} MB, at most {max} MB).', { size: mb(rendered.html.length), max: mb(LINK_SNAPSHOT_MAX_BYTES) }))
+    const maxChars = budget.large ? LINK_FILES_SNAPSHOT_MAX_BYTES : RENDERED_MAX_CHARS
+    if (rendered.html.length > maxChars) throw new Error(t('The captured page is too large ({size} MB, at most {max} MB).', { size: mb(rendered.html.length), max: mb(maxChars) }))
     html = rendered.html
     source = 'rendered'
     renderedAt = isIso(rendered.at) ? rendered.at : new Date().toISOString()

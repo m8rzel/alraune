@@ -84,9 +84,10 @@ export function buildSnapshot(
   dataDir = '',
   rendered: RenderedPage | null = null,
   scripts = false,
-  withFiles = false
+  large = false
 ): LinkSnapshot {
-  const files = (): FileBudget | null => (scripts && withFiles ? newFileBudget() : null)
+  // large: Server nimmt große Links an (SERVER_FEATURE_LINK_FILES) – höhere Grenzen für alles, Dateien nur mit Skripten
+  const files = (): FileBudget | null => (scripts && large ? newFileBudget() : null)
   let tgt = toTarget(target)
   const p = repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined
   if (!p) throw new Error(t('Project not found'))
@@ -96,42 +97,42 @@ export function buildSnapshot(
     if (a.kind === 'html' && designDir(dataDir, a)) tgt = { kind: 'design', id: tgt.id }
     else {
       for (const images of [true, false]) {
-        const artifact = artifactFor(repo, dataDir, projectId, tgt.id, rendered, newImageBudget(images), scripts, files())
+        const artifact = artifactFor(repo, dataDir, projectId, tgt.id, rendered, newImageBudget(images, large), scripts, files())
         const snap: LinkSnapshot = { v: 1, title: artifact.title, createdAt: now, threads: [], scope: 'artifact', artifact }
-        if (fits(snap, images && artifact.type === 'html')) return snap
+        if (fits(snap, images && artifact.type === 'html', large)) return snap
       }
       throw new Error(t('The snapshot is too large'))
     }
   }
   if (tgt?.kind === 'doc') {
     const docs = docsFor(repo, projectId, tgt.id)
-    return checkSize({ v: 1, title: docs[0].title, createdAt: now, threads: [], scope: 'doc', docs })
+    return checkSize({ v: 1, title: docs[0].title, createdAt: now, threads: [], scope: 'doc', docs }, large)
   }
   if (tgt?.kind === 'design') {
     for (const images of [true, false]) {
-      const designs = designsFor(repo, dataDir, projectId, tgt.id, newImageBudget(images), scripts, files())
+      const designs = designsFor(repo, dataDir, projectId, tgt.id, newImageBudget(images, large), scripts, files())
       const snap: LinkSnapshot = { v: 1, title: designs[0].title, createdAt: now, threads: [], scope: 'design', designs }
-      if (fits(snap, images)) return snap
+      if (fits(snap, images, large)) return snap
     }
     throw new Error(t('The snapshot is too large'))
   }
   const base = threadSnapshot(repo, projectId, p.name, now, tgt?.id ?? null)
-  if (tgt) return checkSize(base)
+  if (tgt) return checkSize(base, large)
   const docs = docsFor(repo, projectId)
   if (docs.length) base.docs = docs
   for (const images of [true, false]) {
-    const designs = designsFor(repo, dataDir, projectId, null, newImageBudget(images), scripts, files())
+    const designs = designsFor(repo, dataDir, projectId, null, newImageBudget(images, large), scripts, files())
     const snap: LinkSnapshot = designs.length ? { ...base, designs } : base
-    if (fits(snap, images && designs.length > 0)) return snap
+    if (fits(snap, images && designs.length > 0, large)) return snap
   }
   throw new Error(t('The snapshot is too large'))
 }
 
 /** Passt die Momentaufnahme? retry: es gibt noch eine Fassung ohne Bilder, die kleiner sein kann (dann false statt Fehler) */
-function fits(snap: LinkSnapshot, retry: boolean): boolean {
+function fits(snap: LinkSnapshot, retry: boolean, large = false): boolean {
   const size = Buffer.byteLength(JSON.stringify(snap), 'utf8')
   // mit Dateien nimmt der Server größere Links an (SERVER_FEATURE_LINK_FILES)
-  const max = snapshotHasFiles(snap) ? LINK_FILES_SNAPSHOT_MAX_BYTES : LINK_SNAPSHOT_MAX_BYTES
+  const max = large || snapshotHasFiles(snap) ? LINK_FILES_SNAPSHOT_MAX_BYTES : LINK_SNAPSHOT_MAX_BYTES
   if (size <= max) return true
   if (retry) return false
   throw new Error(
@@ -143,8 +144,8 @@ function fits(snap: LinkSnapshot, retry: boolean): boolean {
 
 const snapshotHasFiles = (snap: LinkSnapshot): boolean => !!snap.artifact?.files || !!snap.designs?.some((d) => d.files)
 
-function checkSize(snap: LinkSnapshot): LinkSnapshot {
-  fits(snap, false)
+function checkSize(snap: LinkSnapshot, large = false): LinkSnapshot {
+  fits(snap, false, large)
   return snap
 }
 
@@ -412,7 +413,7 @@ export class LinkService {
     // Erst die Momentaufnahme (prüft auch, ob Thread, Doc oder Design zum Projekt gehören), dann erst etwas auf dem Server anlegen
     const wanted = options?.scripts !== false
     const scripts = await this.scriptsUsable(wanted)
-    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, options?.rendered ?? null, scripts), scripts, await this.filesUsable(scripts))
+    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, options?.rendered ?? null, scripts), scripts, await this.largeLinks())
     const row = await this.engine.ensureObject(projectId)
     // Rolle im Bereich bekannt (geteiltes Projekt): vorab prüfen, statt erst den Server ablehnen zu lassen
     const role = this.engine.space(row.space_id)?.role
@@ -456,11 +457,11 @@ export class LinkService {
   }
 
   /**
-   * Dateien der Seite mitnehmen (eigene Module, Bilder, Modelle …), damit sie im Link läuft wie in der App: nur mit
-   * Skripten und nur, wenn der Server solche Links annimmt und die Web-Ansicht sie einbindet (SERVER_FEATURE_LINK_FILES).
+   * Server nimmt große Links an und die Web-Ansicht bindet Dateien ein (SERVER_FEATURE_LINK_FILES): dann gelten die großen
+   * Grenzen für jede Momentaufnahme (Bilder, PDFs, erfasste Stände), mit Skripten kommen die Dateien der Seite mit.
    */
-  private async filesUsable(scripts: boolean): Promise<boolean> {
-    return scripts && (await this.engine.serverFeature(SERVER_FEATURE_LINK_FILES)) === true
+  private async largeLinks(): Promise<boolean> {
+    return (await this.engine.serverFeature(SERVER_FEATURE_LINK_FILES)) === true
   }
 
   /** Server zeigt Links auf einzelne Artefakte? Sonst klare Meldung statt eines Links, den die Web-Ansicht nicht kennt */
@@ -486,7 +487,7 @@ export class LinkService {
     const target = this.target(linkId)
     const projectId = await this.projectOf(linkId)
     const scripts = await this.scriptsUsable(this.scriptsOf(linkId))
-    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, rendered, scripts), scripts, await this.filesUsable(scripts))
+    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, rendered, scripts), scripts, await this.largeLinks())
     if (snapshot.scope === 'artifact') await this.requireArtifactLinks()
     const l = await this.upload(linkId, snapshot)
     const f = this.follows()[linkId]
@@ -560,7 +561,7 @@ export class LinkService {
           list ??= await this.engine.http().req<LinkWire[]>('GET', '/v1/links')
           const projectId = await this.projectOf(linkId, list)
           const scripts = await this.scriptsUsable(this.scriptsOf(linkId))
-          const snapshot = buildSnapshot(this.repo, projectId, undefined, t, this.dataDir, await this.autoRender(t, null, scripts), scripts, await this.filesUsable(scripts))
+          const snapshot = buildSnapshot(this.repo, projectId, undefined, t, this.dataDir, await this.autoRender(t, null, scripts), scripts, await this.largeLinks())
           const hash = snapshotHash(snapshot)
           if (hash !== f.hash) await this.upload(linkId, snapshot)
           this.setFollow(linkId, { version, hash, at: now })
@@ -599,7 +600,7 @@ export class LinkService {
       if (!t || !f) continue
       try {
         const scripts = await this.scriptsUsable(this.scriptsOf(linkId))
-        const snapshot = buildSnapshot(this.repo, await this.projectOf(linkId), undefined, t, this.dataDir, rendered, scripts, await this.filesUsable(scripts))
+        const snapshot = buildSnapshot(this.repo, await this.projectOf(linkId), undefined, t, this.dataDir, rendered, scripts, await this.largeLinks())
         const hash = snapshotHash(snapshot)
         if (hash !== f.hash) {
           await this.upload(linkId, snapshot)

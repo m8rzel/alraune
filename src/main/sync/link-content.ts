@@ -10,7 +10,7 @@ import { neutralizePaths } from '@shared/attachments'
 import { whiteboardHtml } from '@shared/whiteboard'
 import type { Repo } from '../db/repo'
 import { parseManifest } from '../hub/design'
-import { collectLinkFiles, type FileBudget } from './link-files'
+import { collectLinkFiles, LINK_FILE_EACH_MAX_BYTES, LINK_FILES_TOTAL_BYTES, type FileBudget } from './link-files'
 import { t } from '@shared/i18n'
 
 /**
@@ -48,10 +48,21 @@ const IMAGE_TYPES: Record<string, string> = {
 /** Restbudget für eingebettete Bilder über den ganzen Link; images=false: nur Platzhalter */
 export interface ImageBudget {
   left: number
+  /** größtes einzelnes Bild (Rohbytes) */
+  each: number
+  /** Server nimmt große Links an: auch PDFs, Bilder und erfasste Stände dürfen größer sein */
+  large: boolean
   images: boolean
 }
 
-export const newImageBudget = (images = true): ImageBudget => ({ left: LINK_IMAGES_TOTAL_BYTES, images })
+/**
+ * large: Server nimmt große Links an (SERVER_FEATURE_LINK_FILES) – dann gelten die Grenzen der Link-Dateien (24 MB je Bild,
+ * 30 MB zusammen) statt 256 KB bzw. 1 MB.
+ */
+export const newImageBudget = (images = true, large = false): ImageBudget =>
+  large
+    ? { left: LINK_FILES_TOTAL_BYTES, each: LINK_FILE_EACH_MAX_BYTES, images, large }
+    : { left: LINK_IMAGES_TOTAL_BYTES, each: LINK_IMAGE_MAX_BYTES, images, large }
 
 /** Adresse mit Schema (http:, data:, blob: …), protokoll-relativ oder nur Sprungmarke: bleibt, wie sie ist */
 const isForeignRef = (ref: string): boolean => /^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith('//') || ref.startsWith('#') || ref === ''
@@ -136,7 +147,7 @@ export function inlineBoardImages(html: string, boardsDir: string, root: string,
       const inside = file !== null && rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('..')
       if (budget.images && inside && existsSync(file!) && !lstatSync(file!).isSymbolicLink()) {
         const data = readFileSync(file!)
-        if (data.length <= LINK_IMAGE_MAX_BYTES && data.length <= budget.left) {
+        if (data.length <= budget.each && data.length <= budget.left) {
           budget.left -= data.length
           out = `data:${type};base64,${data.toString('base64')}`
         }

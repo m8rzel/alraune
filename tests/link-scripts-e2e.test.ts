@@ -4,6 +4,7 @@
 // noch deren Adresse mit dem Schlüssel, lädt nichts nach außen (fetch, Bild, Formular, Navigation oben) und erreicht
 // keine Cookies/Speicher. Ohne Option bleibt alles wie bisher (link-artifact-e2e.test.ts).
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -186,6 +187,18 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     expect(sd.files!['assets/tex.png'].t).toBe('image/png')
     expect(sd.boards[0].path).toBe(`boards/${sd.boards[0].id}.html`)
     expect(sd.boards[0].html).toContain("fetch('/probe-hit?board')")
+    // Große Seite ohne Skripte (z. B. viele eingebettete Screenshots): früher „höchstens 3 MB“, mit link-files bis ~45 MB
+    const shot = randomBytes(5_500_000).toString('base64')
+    const big = addPage(a.d, p.id, 'Screenshots', { 'index.html': `<!doctype html><h1>Screenshots</h1><img src="data:image/png;base64,${shot}">` })
+    const bl = await a.links.create(p.id, 7, { kind: 'artifact', id: big })
+    expect((await open(bl.url!)).artifact!.html).toContain(shot.slice(0, 100))
+    // Bild neben der Seite über 256 KB: kommt jetzt eingebettet statt als Platzhalter
+    const pic = addPage(a.d, p.id, 'Bild', { 'index.html': '<!doctype html><img src="gross.png">', 'gross.png': randomBytes(2_000_000).toString('latin1') })
+    const pl = await a.links.create(p.id, 7, { kind: 'artifact', id: pic })
+    const pa = (await open(pl.url!)).artifact!
+    expect(pa.imagesOmitted).toBeUndefined()
+    expect(pa.html).toContain('data:image/png;base64,')
+
     // Übernehmen in eine andere App: die Dateien landen wieder im Versionsordner des neuen Designs
     const other = makeDevice(root, 'otto')
     const r = await importLink(other.repo, other.dataDir, sl.url!, null)
