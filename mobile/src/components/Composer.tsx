@@ -1,7 +1,7 @@
 // Input field like in the Claude iOS app: on the left a round "+" button (sheet with attachments and more actions),
 // on the right a mic (dictation) and a filled round send button (accent, pale when disabled). Uploaded attachments
 // sit as chips above the field; on sending, the attachment block is appended. While something runs, send becomes stop.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Alert, Pressable, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ArrowUp, File as FileIcon, Image as ImageIcon, Lock, Mic, Plus, Square, X } from 'lucide-react-native'
@@ -11,6 +11,7 @@ import { localeTag, t } from '@/i18n'
 import { afterSheet } from '@/lib/afterSheet'
 import { joinAttachments, ONLY_ATTACHMENTS_TEXT } from '@/lib/attachments'
 import { speechModule } from '@/lib/speech'
+import { readDraft, saveDraft } from '@/lib/drafts'
 import { pickFile, UPLOAD_CANCELLED, uploadFile, type PickSource } from '@/lib/upload'
 import { fonts, useTheme } from '@/theme'
 import { BottomSheet, SheetList, type SheetItem } from './Sheet'
@@ -54,6 +55,8 @@ export function Composer({
   lockedAction,
   inline,
   minLines = 1,
+  draftKey,
+  insert,
 }: {
   placeholder: string
   /** Small line above the field, e.g. "alraune · Mac mini · sonnet". Tapping it also opens the "+" sheet. */
@@ -79,10 +82,36 @@ export function Composer({
   /** Inside the page content instead of docked at the bottom (home page). */
   inline?: boolean
   minLines?: number
+  /** Keep what was typed per chat (survives leaving, restarts and crashes). */
+  draftKey?: string | null
+  /** Text to put in front of the field, e.g. the quote of a reply; a new seq inserts again and focuses. */
+  insert?: { text: string; seq: number } | null
 }) {
   const { c, isDark } = useTheme()
   const insets = useSafeAreaInsets()
-  const [text, setText] = useState('')
+  const [text, setTextRaw] = useState(() => (draftKey ? readDraft(draftKey) : ''))
+  const setText = (next: string) => {
+    setTextRaw(next)
+    if (draftKey) saveDraft(draftKey, next)
+  }
+  // Other chat in the same field: take its draft
+  const [prevDraftKey, setPrevDraftKey] = useState(draftKey)
+  if (prevDraftKey !== draftKey) {
+    setPrevDraftKey(draftKey)
+    setTextRaw(draftKey ? readDraft(draftKey) : '')
+  }
+  // Reply: quote in front of what is already there
+  const input = useRef<ComponentRef<typeof TextInput>>(null)
+  const [insertSeq, setInsertSeq] = useState(insert?.seq ?? 0)
+  if (insert && insert.seq !== insertSeq) {
+    setInsertSeq(insert.seq)
+    const next = insert.text + text
+    setTextRaw(next)
+    if (draftKey) saveDraft(draftKey, next)
+  }
+  useEffect(() => {
+    if (insertSeq) afterSheet(() => input.current?.focus())
+  }, [insertSeq])
   const [sending, setSending] = useState(false)
   const [sheet, setSheet] = useState(false)
   const [files, setFiles] = useState<PendingFile[]>([])
@@ -125,7 +154,8 @@ export function Composer({
     const ok = await onSend(body)
     setSending(false)
     if (ok) {
-      setText('')
+      setTextRaw('')
+      if (draftKey) saveDraft(draftKey, '', true)
       setFiles([])
     }
   }
@@ -203,6 +233,7 @@ export function Composer({
             </View>
           ) : null}
           <TextInput
+            ref={input}
             value={text}
             onChangeText={setText}
             placeholder={dictation.recording ? t('Listening …') : placeholder}

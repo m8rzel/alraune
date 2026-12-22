@@ -138,6 +138,7 @@ export default function Home() {
         minLines={2}
         placeholder={t('What should Alraune do?')}
         onSend={send}
+        draftKey="home"
         context={context}
         attach={attachTarget}
         plusTitle={t('Where should the message go?')}

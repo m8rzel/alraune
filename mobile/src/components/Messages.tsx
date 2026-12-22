@@ -1,18 +1,21 @@
 // Messages in the coordinator chat and in the thread, in the style of the Claude iOS app: user as a light accent-tinted bubble
 // on the right, answers as running text without avatar and name row. Plus thread and artifact cards, decisions
-// (with a custom answer) and plain activity rows.
-import { useState } from 'react'
+// (with a custom answer) and plain activity rows. Long press on a message opens the menu (MessageMenu):
+// react, reply, copy, select, delete and edit your own; reactions show as pills below the message.
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
+import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
 import { ChevronDown, ChevronRight, File as FileIcon, FileText, Image as ImageIcon, Wrench } from 'lucide-react-native'
 import type { Artifact, Decision, Message, Thread } from '@/api/contract'
 import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
-import { harnessMeta, threadDot } from '@/lib/format'
+import { harnessMeta, plainText, quoteFor, threadDot } from '@/lib/format'
 import { toolImageNote, toolLabel } from '@/lib/tool-labels'
 import { useAction } from '@/lib/useAction'
 import type { Transport } from '@/api/transport'
 import { fonts, useTheme } from '@/theme'
 import { ArtifactCard } from './ArtifactThumb'
+import { MessageMenu, type MenuTarget } from './MessageMenu'
 import { Button, Dot, HarnessBadge, Radio, Txt } from './ui'
 import { t } from '@/i18n'
 
@@ -33,6 +36,8 @@ export function MessageList({
   artifacts,
   transport,
   onDecided,
+  onReply,
+  locked,
 }: {
   messages: Message[]
   macId: string
@@ -42,8 +47,20 @@ export function MessageList({
   artifacts?: Artifact[]
   transport?: Transport
   onDecided?: () => void
+  /** Reply: the quote goes into the input field. */
+  onReply?: (quote: string) => void
+  /** Runs on another device: only copy and select, no reactions, no changes. */
+  locked?: boolean
 }) {
   const { c } = useTheme()
+  const act = useAction()
+  const [menu, setMenu] = useState<MenuTarget | null>(null)
+  const writable = !!transport && !locked
+  const react = (m: Message, emoji: string) => transport && void act(() => transport.call('messages.react', m.id, emoji))
+  const hold = (m: Message, text: string) => (rect: { y: number; height: number }) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
+    setMenu({ message: m, text, own: m.role === 'user', ...rect })
+  }
   const shownDecisions = new Set<string>()
   const out = groupTools(withoutCovered(messages)).map((item) => {
     if (Array.isArray(item)) return <ToolRun key={`tools-${item[0].id}`} list={item} />
@@ -56,11 +73,13 @@ export function MessageList({
       return (
         <View key={m.id} style={{ alignSelf: 'flex-end', maxWidth: '84%', alignItems: 'flex-end', gap: 6 }}>
           {shown || !attachments.length ? (
-            <View style={{ backgroundColor: c.accentSoft, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 16 }}>
-              <Txt size={16} selectable style={{ lineHeight: 23 }}>
-                {shown || m.content}
-              </Txt>
-            </View>
+            <Hold onHold={hold(m, shown || m.content)} label={shown || m.content}>
+              <View style={{ backgroundColor: c.accentSoft, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 16 }}>
+                <Txt size={16} style={{ lineHeight: 23 }}>
+                  {shown || m.content}
+                </Txt>
+              </View>
+            </Hold>
           ) : null}
           {attachments.length ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
@@ -69,6 +88,7 @@ export function MessageList({
               ))}
             </View>
           ) : null}
+          <Reactions m={m} align="end" onToggle={writable ? (e) => react(m, e) : undefined} />
         </View>
       )
     }
@@ -154,9 +174,14 @@ export function MessageList({
         )
       default:
         return (
-          <Txt key={m.id} size={16} color={c.ink} selectable style={{ lineHeight: 24 }}>
-            {m.content || '…'}
-          </Txt>
+          <View key={m.id} style={{ gap: 6 }}>
+            <Hold onHold={hold(m, plainText(m.content))} label={m.content}>
+              <Txt size={16} color={c.ink} style={{ lineHeight: 24 }}>
+                {m.content || '…'}
+              </Txt>
+            </Hold>
+            <Reactions m={m} align="start" onToggle={writable ? (e) => react(m, e) : undefined} />
+          </View>
         )
     }
   })
@@ -167,7 +192,83 @@ export function MessageList({
     <>
       {out}
       {transport ? extra.map((d) => <DecisionCard key={d.id} decision={d} transport={transport} threads={threads} onDecided={onDecided} />) : null}
+      <MessageMenu
+        target={menu}
+        onClose={() => setMenu(null)}
+        mine={menu ? reactionsOf(menu.message).filter((r) => r.by === 'user').map((r) => r.emoji) : []}
+        onReact={writable ? react : undefined}
+        onReply={onReply && !locked ? (text) => onReply(quoteFor(text)) : undefined}
+        onDelete={writable ? (m) => transport && void act(() => transport.call('messages.delete', m.id)) : undefined}
+        onEdit={writable ? (m, text) => transport && void act(() => transport.call('messages.edit', m.id, text)) : undefined}
+      />
     </>
+  )
+}
+
+/** Long press (with a light tap of the Taptic Engine) opens the message menu at the message's position. */
+function Hold({ children, onHold, label }: { children: ReactNode; onHold: (rect: { y: number; height: number }) => void; label: string }) {
+  const ref = useRef<ComponentRef<typeof View>>(null)
+  return (
+    <Pressable
+      ref={ref}
+      delayLongPress={320}
+      onLongPress={() => ref.current?.measureInWindow((_x, y, _w, height) => onHold({ y, height }))}
+      accessibilityLabel={label}
+      accessibilityHint={t('Long press for reactions, reply and copy')}
+      accessibilityActions={[{ name: 'longpress', label: t('Message actions') }]}
+      onAccessibilityAction={() => ref.current?.measureInWindow((_x, y, _w, height) => onHold({ y, height }))}
+    >
+      {children}
+    </Pressable>
+  )
+}
+
+interface Reaction {
+  emoji: string
+  by: 'user' | 'agent'
+  name?: string
+}
+
+/** Reactions stored on the message (meta.reactions), as on the Mac. */
+function reactionsOf(m: Message): Reaction[] {
+  const raw = m.meta?.reactions
+  if (!Array.isArray(raw)) return []
+  return raw.filter((r): r is Reaction => !!r && typeof r === 'object' && typeof (r as Reaction).emoji === 'string' && ((r as Reaction).by === 'user' || (r as Reaction).by === 'agent'))
+}
+
+/** Pills below the message: emoji with count; your own is highlighted. Tapping takes yours back or joins in, as on the Mac. */
+function Reactions({ m, align, onToggle }: { m: Message; align: 'start' | 'end'; onToggle?: (emoji: string) => void }) {
+  const { c } = useTheme()
+  const list = reactionsOf(m)
+  if (!list.length) return null
+  const groups = new Map<string, { count: number; mine: boolean; names: string[] }>()
+  for (const r of list) {
+    const g = groups.get(r.emoji) ?? { count: 0, mine: false, names: [] }
+    g.count += 1
+    if (r.by === 'user') g.mine = true
+    else if (r.name) g.names.push(r.name)
+    groups.set(r.emoji, g)
+  }
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignSelf: align === 'end' ? 'flex-end' : 'flex-start' }}>
+      {[...groups].map(([emoji, g]) => (
+        <Pressable
+          key={emoji}
+          disabled={!onToggle}
+          onPress={() => onToggle?.(emoji)}
+          accessibilityRole="button"
+          accessibilityLabel={[emoji, g.count > 1 ? String(g.count) : null, g.mine ? t('from you') : null, g.names.length ? g.names.join(', ') : null].filter(Boolean).join(', ')}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, height: 30, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: g.mine ? c.accent : c.line, backgroundColor: g.mine ? c.accentSoft : pressed ? c.hover : c.raised2 })}
+        >
+          <Txt size={15}>{emoji}</Txt>
+          {g.count > 1 ? (
+            <Txt size={13} color={c.muted}>
+              {String(g.count)}
+            </Txt>
+          ) : null}
+        </Pressable>
+      ))}
+    </View>
   )
 }
 

@@ -8,6 +8,7 @@ import { Check, Smartphone } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Artifact, type Project, type ThreadDetail } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/Messages'
+import { SafeBoundary } from '@/components/SafeBoundary'
 import { ModelSheet, MoveSheet } from '@/components/ThreadSheets'
 import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetInfo, SheetList } from '@/components/Sheet'
@@ -31,6 +32,7 @@ export default function ThreadScreen() {
   const act = useAction()
   const scrollRef = useRef<ScrollViewInstance>(null)
   const [sheet, setSheet] = useState(false)
+  const [quote, setQuote] = useState<{ text: string; seq: number } | null>(null)
   const [modelSheet, setModelSheet] = useState(false)
   const [moveSheet, setMoveSheet] = useState(false)
 
@@ -105,6 +107,8 @@ export default function ThreadScreen() {
           plusActions={threadActions}
           onPlusAction={runThreadAction}
           onSend={send}
+          draftKey={`${mac}:thread:${id}`}
+          insert={quote}
           busy={running}
           onStop={stop}
           lockedText={locked ? t('Running on {device} – read-only here.', { device: locked }) : null}
@@ -137,7 +141,20 @@ export default function ThreadScreen() {
         </View>
       ) : null}
 
-      {th ? <MessageList messages={messages} macId={mac} decisions={detail.data?.decisions} artifacts={artifacts.data} transport={tp} onDecided={() => void detail.reload()} /> : null}
+      {th ? (
+        <SafeBoundary where="thread-messages">
+          <MessageList
+            messages={messages}
+            macId={mac}
+            decisions={detail.data?.decisions}
+            artifacts={artifacts.data}
+            transport={tp}
+            locked={!!locked}
+            onDecided={() => void detail.reload()}
+            onReply={(text) => setQuote((q) => ({ text, seq: (q?.seq ?? 0) + 1 }))}
+          />
+        </SafeBoundary>
+      ) : null}
 
       {running && th?.stepText ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

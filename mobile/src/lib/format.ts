@@ -74,3 +74,24 @@ export function greeting(name: string): string {
   const base = h < 5 ? t('Good night') : h < 11 ? t('Good morning') : h < 18 ? t('Good afternoon') : t('Good evening')
   return name.trim() ? t('{greeting}, {name}.', { greeting: base, name: name.trim() }) : t('{greeting}.', { greeting: base })
 }
+
+/** Markdown to plain text for copying and quoting (same rules as on the Mac, MessageActions.tsx). */
+export function plainText(md: string): string {
+  return md
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(^|[^*\w])[*_]([^*_\n]+)[*_](?=[^*\w]|$)/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim()
+}
+
+/** Quote for a reply into the input field, as on the Mac: one line, at most 200 characters. */
+export function quoteFor(text: string): string {
+  const plain = plainText(text).replace(/\s+/g, ' ').trim()
+  const cut = plain.length > 200 ? `${plain.slice(0, 197).trimEnd()}…` : plain
+  return `> ${cut}\n\n`
+}

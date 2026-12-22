@@ -7,6 +7,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import type { Artifact, Decision, Device, Message, Project, Thread } from '@/api/contract'
 import { ListTodo } from 'lucide-react-native'
 import { Composer } from '@/components/Composer'
+import { SafeBoundary } from '@/components/SafeBoundary'
 import { needsYou } from '@/lib/format'
 import { MessageList } from '@/components/Messages'
 import { FloatButton, Header, Screen } from '@/components/Screen'
@@ -30,6 +31,7 @@ export default function ProjectScreen() {
   const act = useAction()
   const [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [quote, setQuote] = useState<{ text: string; seq: number } | null>(null)
   const [handoffSheet, setHandoffSheet] = useState(false)
   const [handoff, setHandoff] = useState<{ phase: string; percent: number } | null>(null)
   const scrollRef = useRef<ScrollViewInstance>(null)
@@ -105,6 +107,8 @@ export default function ProjectScreen() {
               if (k === 'more') afterSheet(() => setMenu(true))
             }}
             onSend={send}
+            draftKey={`${mac}:project:${id}`}
+            insert={quote}
             busy={busy}
             onStop={stop}
             lockedText={locked ? t('Running on {device} – read-only here.', { device: locked }) : !cn ? t('Mac not added.') : null}
@@ -126,7 +130,19 @@ export default function ProjectScreen() {
       {chat.loading && !chat.data ? (
         <Loading />
       ) : messages.length ? (
-        <MessageList messages={messages} macId={mac} threads={list} decisions={decisions.data} artifacts={artifacts.data} transport={tp} onDecided={() => void decisions.reload()} />
+        <SafeBoundary where="project-messages">
+          <MessageList
+            messages={messages}
+            macId={mac}
+            threads={list}
+            decisions={decisions.data}
+            artifacts={artifacts.data}
+            transport={tp}
+            locked={!!locked}
+            onDecided={() => void decisions.reload()}
+            onReply={(text) => setQuote((q) => ({ text, seq: (q?.seq ?? 0) + 1 }))}
+          />
+        </SafeBoundary>
       ) : (
         <Empty text={t('No messages yet. Tell the coordinator what needs to get done.')} />
       )}

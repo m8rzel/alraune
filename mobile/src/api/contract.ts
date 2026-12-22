@@ -348,6 +348,12 @@ export interface RemoteApi {
   'threads.send': (threadId: string, text: string) => void
   'threads.stop': (threadId: string) => void
   'threads.markRead': (threadId: string) => void
+  /** Toggle your own reaction (emoji) on a message; returns the message with meta.reactions. */
+  'messages.react': (messageId: string, emoji: string) => Message
+  /** Delete your own message (not while it is still being written). */
+  'messages.delete': (messageId: string) => void
+  /** Change the text of your own message. */
+  'messages.edit': (messageId: string, text: string) => Message
   'decisions.list': (projectId: string) => Decision[]
   'decisions.answer': (decisionId: string, answer: string) => void
   'harness.list': () => HarnessInfo[]

@@ -393,6 +393,25 @@ export class DemoTransport implements Transport {
       case 'chat.stop':
         this.emit({ type: 'coordinator.busy', projectId: s(0), busy: false })
         return null
+      case 'messages.react': {
+        const m = w.messages.find((x) => x.id === s(0))
+        if (!m) throw new Error(t('Message not found'))
+        const list = Array.isArray(m.meta.reactions) ? (m.meta.reactions as { emoji: string; by: string }[]) : []
+        const had = list.some((r) => r.by === 'user' && r.emoji === s(1))
+        m.meta = { ...m.meta, reactions: had ? list.filter((r) => !(r.by === 'user' && r.emoji === s(1))) : [...list, { emoji: s(1), by: 'user' }] }
+        this.emit({ type: 'message.created', projectId: m.projectId, threadId: m.threadId, message: { ...m } })
+        return { ...m }
+      }
+      case 'messages.delete':
+      case 'messages.edit': {
+        const m = w.messages.find((x) => x.id === s(0))
+        if (!m || m.role !== 'user') throw new Error(t('You can only change your own messages.'))
+        if (channel === 'messages.delete') w.messages = w.messages.filter((x) => x.id !== m.id)
+        else m.content = s(1)
+        if (m.threadId) this.emit({ type: 'thread.updated', projectId: m.projectId, threadId: m.threadId })
+        else this.emit({ type: 'chat.changed', projectId: m.projectId })
+        return channel === 'messages.delete' ? null : { ...m }
+      }
       case 'threads.list':
         return w.threads.filter((th) => th.projectId === s(0))
       case 'threads.get': {

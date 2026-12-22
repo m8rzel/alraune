@@ -1,7 +1,7 @@
 // Root: load fonts, hold the splash, providers (settings → Macs → sidebar). Stack without a header:
 // the tabs at the bottom, above them detail screens, sheets and the artifact as a full-screen modal.
 import { useEffect, useRef } from 'react'
-import { View } from 'react-native'
+import { Alert, View } from 'react-native'
 import { router, Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
@@ -19,12 +19,19 @@ import { SpaceMono_400Regular } from '@expo-google-fonts/space-mono/400Regular'
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400Regular'
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono/500Medium'
 import { DrawerOverlay } from '@/components/Drawer'
+import { RootError } from '@/components/SafeBoundary'
+import { installCrashLog, readLastError, markLastErrorShown } from '@/lib/crashLog'
 import { DrawerProvider } from '@/state/drawer'
 import { RemoteProvider } from '@/state/remote'
 import { SettingsProvider, useSettings } from '@/state/settings'
 import { useTheme } from '@/theme'
+import { t } from '@/i18n'
 
 void SplashScreen.preventAutoHideAsync()
+installCrashLog()
+
+/** Last net: a render error anywhere shows a notice with "Try again" instead of ending the app. */
+export const ErrorBoundary = RootError
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -63,6 +70,15 @@ function Shell({ ready }: { ready: boolean }) {
 
   useEffect(() => {
     if (show) void SplashScreen.hideAsync()
+  }, [show])
+
+  // Ended unexpectedly last time: say so once, with the reason (stays in the file for diagnosis)
+  useEffect(() => {
+    if (!show) return
+    const last = readLastError()
+    if (!last || last.shown || !last.fatal) return
+    markLastErrorShown()
+    Alert.alert(t('Alraune was closed unexpectedly'), t('Last time the app ended because of an error: {message}', { message: last.message.slice(0, 300) }))
   }, [show])
 
   // Language change: the tree below is rebuilt via key (so every text is translated again), then we go back to

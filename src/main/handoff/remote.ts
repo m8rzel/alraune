@@ -26,6 +26,10 @@ export const REMOTE_CHANNELS = [
   'threads.send',
   'threads.stop',
   'threads.markRead',
+  // Long press on a message in the app: react, delete or edit your own (the main process checks role and locks)
+  'messages.react',
+  'messages.delete',
+  'messages.edit',
   'decisions.list',
   'decisions.answer',
   'harness.list',
@@ -74,6 +78,9 @@ const WRITE_CHANNELS = new Set<RemoteChannel>([
   'threads.send',
   'threads.stop',
   'decisions.answer',
+  'messages.react',
+  'messages.delete',
+  'messages.edit',
   'handoff.start',
   'threads.setModel',
   'threads.move',
@@ -376,6 +383,12 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       return [str(args[0], 'threadId')]
     case 'chat.send':
       return [str(args[0], 'projectId'), text(args[1])]
+    case 'messages.react':
+      return [str(args[0], 'messageId'), str(args[1], 'emoji', 32)]
+    case 'messages.delete':
+      return [str(args[0], 'messageId')]
+    case 'messages.edit':
+      return [str(args[0], 'messageId'), text(args[1])]
     case 'threads.send':
       // Switching the harness (third parameter) is reserved for the Mac
       return [str(args[0], 'threadId'), text(args[1])]

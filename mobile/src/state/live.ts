@@ -1,4 +1,5 @@
-// Keep messages live: message.created appends, message.delta extends the text (increment, possibly several tokens).
+// Keep messages live: message.created appends (or replaces a known message, e.g. after a reaction),
+// message.delta extends the text (increment, possibly several tokens).
 import { useEffect, useRef, useState } from 'react'
 import type { Message } from '@/api/contract'
 import { useMacEvents } from './data'
@@ -25,7 +26,7 @@ export function useLiveMessages(macId: string | undefined, projectId: string | u
   useMacEvents(macId, (e) => {
     if (e.type === 'message.created') {
       if (e.projectId !== projectId || (e.threadId ?? null) !== threadId) return
-      setMessages((prev) => (prev.some((m) => m.id === e.message.id) ? prev : [...prev, e.message]))
+      setMessages((prev) => (prev.some((m) => m.id === e.message.id) ? prev.map((m) => (m.id === e.message.id ? e.message : m)) : [...prev, e.message]))
     } else if (e.type === 'message.delta') {
       if (e.projectId !== projectId || (e.threadId ?? null) !== threadId) return
       // Message still unknown (e.g. missed created): reload instead of guessing

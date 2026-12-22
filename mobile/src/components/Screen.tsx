@@ -1,8 +1,8 @@
 // Screen frame like in the Claude iOS app: floating header buttons above the content (on the left round: menu, back
 // or close; on the right a pill with New and "…"), optionally a small title in the middle. Below it the content scrolls,
 // at the top a gradient fades it out softly. At the bottom optionally the input field above the keyboard.
-import { useContext, type ReactNode } from 'react'
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
+import { useContext, useEffect, type ReactNode } from 'react'
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { router } from 'expo-router'
 import { BottomTabBarHeightContext } from 'expo-router/js-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -175,6 +175,15 @@ export function Screen({
   const topPad = insets.top + HEADER_H + 8
   // Inside the tabs the tab bar already sits above the bottom safe area
   const inTabs = useContext(BottomTabBarHeightContext) !== undefined
+  // Chats (scrollRef + onContentSizeChange): when the keyboard opens, the newest messages slide up with the
+  // input field instead of disappearing behind the keyboard
+  const chat = !!scrollRef && !!onContentSizeChange
+  useEffect(() => {
+    if (!chat || !scrollRef) return
+    const toEnd = () => requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }))
+    const subs = [Keyboard.addListener('keyboardWillShow', toEnd), Keyboard.addListener('keyboardDidShow', toEnd)]
+    return () => subs.forEach((s) => s.remove())
+  }, [chat, scrollRef])
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={{ flex: 1 }}>
