@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import type { HarnessId } from '@shared/types'
+import type { HarnessId, Thread } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
@@ -18,7 +18,8 @@ import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
 import { emitUi } from '../bus'
 import { plainInline, plainTitle } from '@shared/notice-text'
 import { postMessage } from './chat'
-import { noteRoutedThread } from './turn-origin'
+import { hasTurnOrigin, noteRoutedThread } from './turn-origin'
+import { discardThread, mergeThread } from '../review/merge'
 import { addAgentReaction, COORDINATOR_REACTOR, removeAgentReaction } from '../messages/reactions'
 import { designToolDefs } from '../mcp/design-tools'
 import { coordinatorScheduleToolDefs } from '../hub/schedule-tools'
@@ -80,6 +81,16 @@ export function coordinatorToolsSignature(): string {
     toolsSig = 'unknown'
   }
   return toolsSig
+}
+
+/** Thread, dessen Änderungen übernommen oder verworfen werden dürfen: fertig zur Prüfung, und der Nutzer hat gerade geschrieben. */
+function settleableThread(projectId: string, threadId: string): Thread {
+  const th = threadOfProject(projectId, threadId)
+  assertProjectUnlocked(projectId)
+  assertThreadUnlocked(th.id)
+  if (!hasTurnOrigin(projectId)) throw new ToolError('Only possible in reply to a message from the user.')
+  if (isThreadActive(th.id) || th.status !== 'review') throw new ToolError(`Thread "${plainTitle(th.title)}" has no changes waiting for review (status ${th.status}).`)
+  return th
 }
 
 /** Die Werkzeuge des Koordinators als Liste (für den MCP-Server und für Tests). signal: Abbruch von außen, falls der Aufruf keinen eigenen mitbringt. */
@@ -201,6 +212,29 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           repo.addEvent('thread.renamed', { from: t.title, to: title, by: 'coordinator' }, projectId, t.id)
           emitUi({ type: 'thread.updated', projectId, threadId: t.id })
           return text(`Thread renamed to "${title}".`)
+        })
+    ),
+    tool(
+      'thread_merge',
+      "Applies a finished thread's changes to the project folder (one commit on its current branch, no push). Only when the user agrees to it in this message, e.g. \"yes\" to the question under the thread's result. On conflicts or uncommitted changes in the project folder nothing is changed and you get the reason.",
+      { thread_id: z.string() },
+      async (a) =>
+        run(async () => {
+          const th = settleableThread(projectId, a.thread_id)
+          const r = await mergeThread(th.id, 'squash')
+          if (!r.ok) throw new ToolError(`Nothing applied: ${r.message}${r.conflicts.length ? ` (${r.conflicts.join(', ')})` : ''}`)
+          return text(`Changes from "${plainTitle(th.title)}" applied. ${r.message}. The chat already shows a status line.`)
+        })
+    ),
+    tool(
+      'thread_discard',
+      "Permanently deletes a finished thread's changes (its worktree and branch, including uncommitted work). Cannot be undone. Only when the user clearly says in this message that this thread's changes should be discarded; a plain \"no\" or \"not yet\" is not enough – then leave them in place.",
+      { thread_id: z.string() },
+      async (a) =>
+        run(async () => {
+          const th = settleableThread(projectId, a.thread_id)
+          await discardThread(th.id)
+          return text(`Changes from "${plainTitle(th.title)}" discarded. The chat already shows a status line.`)
         })
     ),
     tool(

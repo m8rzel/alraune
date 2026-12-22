@@ -585,7 +585,7 @@ export function initCoordinator(): void {
       const title = t?.title ?? e.threadId
       const summary = e.summary?.trim() ? `: ${e.summary.trim().slice(0, 4000)}` : ''
       // threadId + finished: nimmt ein Zug des Nutzers diesen Hinweis mit, entfällt die eigene Rückmeldung zu diesem Thread
-      pushCoordinatorNote(e.projectId, `Thread "${title}" (${e.threadId}) has ended, status ${e.status}${summary}`, { threadId: e.threadId, finished: true })
+      pushCoordinatorNote(e.projectId, `Thread "${title}" (${e.threadId}) has ended, status ${e.status}${e.status === 'review' ? ' (if it changed files, the chat asks the user whether to apply them)' : ''}${summary}`, { threadId: e.threadId, finished: true })
     } catch (err) {
       console.warn('[koordinator] thread.finished not handled:', err)
     }

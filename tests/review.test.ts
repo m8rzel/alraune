@@ -14,6 +14,8 @@ import { createPr, isGithubUrl, prStatus, resetGhCacheForTests } from '../src/ma
 import { parsePorcelainZ } from '../src/main/review/git'
 import { discardThread, mergePreview, mergeThread, parseMergeTree } from '../src/main/review/merge'
 import { prepareWorkdir } from '../src/main/threads/worktree'
+import { coordinatorToolDefs } from '../src/main/coordinator/tools'
+import { beginTurnOrigin, endTurnOrigin, queueTurnOrigin } from '../src/main/coordinator/turn-origin'
 
 const SCRATCH = process.env.LEITSTAND_TEST_SCRATCH || tmpdir()
 mkdirSync(SCRATCH, { recursive: true })
@@ -402,5 +404,53 @@ describe('Kosten', () => {
     expect(threadCosts(t1.id)).toEqual({ runs: 1, costUsd: 0.2, inputTokens: 100, outputTokens: 10 })
     expect(threadCosts(repo.createThread({ projectId: p.id, title: 'C', harness: 'gemini' }).id)).toEqual({ runs: 0, costUsd: null, inputTokens: null, outputTokens: null })
     expect(projectCosts(p.id).total).toEqual({ runs: 2, costUsd: 0.2, inputTokens: 150, outputTokens: 15 })
+  })
+})
+
+describe('Übernehmen/Verwerfen aus dem Projekt-Chat', () => {
+  const call = async (projectId: string, name: string, threadId: string) => {
+    const def = coordinatorToolDefs(projectId).find((d) => d.name === name)!
+    return (await def.handler({ thread_id: threadId } as never, {})) as { content: Array<{ text: string }>; isError?: boolean }
+  }
+  const userTurn = (projectId: string, content: string) => {
+    queueTurnOrigin(projectId, getRepo().addMessage({ projectId, threadId: null, role: 'user', kind: 'text', content, meta: {} }).id)
+    beginTurnOrigin(projectId)
+  }
+
+  it('thread_merge übernimmt nur in einem Zug des Nutzers und nur einmal', async () => {
+    const { repoDir, project, thread, wt } = await threadWithWorktree()
+    writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\n')
+    expect((await call(project.id, 'thread_merge', thread.id)).isError).toBe(true)
+    expect(readFileSync(join(repoDir, 'app.txt'), 'utf8')).toContain('zwei')
+    userTurn(project.id, 'ja')
+    const r = await call(project.id, 'thread_merge', thread.id)
+    expect(r.isError).toBeFalsy()
+    expect(readFileSync(join(repoDir, 'app.txt'), 'utf8')).toContain('ZWEI')
+    expect(getRepo().getThread(thread.id)!.status).toBe('done')
+    expect((await call(project.id, 'thread_merge', thread.id)).isError).toBe(true)
+    endTurnOrigin(project.id)
+  })
+
+  it('thread_merge nennt den Grund und ändert nichts, wenn der Projektordner offene Änderungen hat', async () => {
+    const { repoDir, project, thread, wt } = await threadWithWorktree()
+    writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\n')
+    writeFileSync(join(repoDir, 'README.md'), 'offen\n')
+    userTurn(project.id, 'ja')
+    const r = await call(project.id, 'thread_merge', thread.id)
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/Nothing applied/)
+    expect(getRepo().getThread(thread.id)!.status).toBe('review')
+    endTurnOrigin(project.id)
+  })
+
+  it('thread_discard löscht Worktree und Branch, aber nicht ohne Nachricht des Nutzers', async () => {
+    const { project, thread, wt } = await threadWithWorktree()
+    writeFileSync(join(wt, 'app.txt'), 'x\n')
+    expect((await call(project.id, 'thread_discard', thread.id)).isError).toBe(true)
+    expect(existsSync(wt)).toBe(true)
+    userTurn(project.id, 'verwirf das')
+    expect((await call(project.id, 'thread_discard', thread.id)).isError).toBeFalsy()
+    expect(existsSync(wt)).toBe(false)
+    endTurnOrigin(project.id)
   })
 })

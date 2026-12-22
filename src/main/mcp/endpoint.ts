@@ -97,6 +97,8 @@ export const COORDINATOR_MCP_TOOL_NAMES = [
   'thread_stop',
   'thread_resume',
   'thread_rename',
+  'thread_merge',
+  'thread_discard',
   'decision_request',
   'memory_read',
   'memory_write',

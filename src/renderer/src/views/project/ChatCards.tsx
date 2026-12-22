@@ -20,7 +20,7 @@ import { act, invoke, run } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
-import { ThreadSummaryCard } from './ThreadSummaryCard'
+import { ThreadResult } from './ThreadResult'
 import { ArtifactCard } from './ArtifactCard'
 import { t } from '@shared/i18n'
 import { toolLabel } from '@shared/tool-labels'
@@ -60,6 +60,7 @@ export function ChatMessage({
   m,
   streaming,
   locked = false,
+  latestNotice = false,
   onEdit,
   onRetry,
   onReply
@@ -67,6 +68,8 @@ export function ChatMessage({
   m: Message
   streaming?: boolean
   locked?: boolean
+  /** Jüngste Fertig-Meldung ihres Threads (nur sie fragt nach dem Übernehmen). */
+  latestNotice?: boolean
   onEdit?: (text: string, tags: MessageTag[]) => void
   onRetry?: () => void
   /** Antworten: Zitat ins Eingabefeld. */
@@ -154,8 +157,8 @@ export function ChatMessage({
       // Fertig-/Fehler-Hinweise älterer Läufe hatten den Titel fett mitten im Satz – ruhig anzeigen
       body = <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} />
   }
-  // Fertig-Meldung eines Threads (Review bereit) als Zusammenfassungskarte
-  if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadSummaryCard m={m} />
+  // Fertig-Meldung eines Threads (Review bereit): Kurzfazit und Frage als normaler Text
+  if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadResult m={m} latest={latestNotice} />
   if (m.content === '' && m.kind === 'text' && streaming) body = <span className="caret text-[15px] text-faint" />
   const inner = (
     <div className="flex flex-col gap-2.5 animate-fade-in">

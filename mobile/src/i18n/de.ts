@@ -511,6 +511,8 @@ export default {
   'Pause thread': 'Thread anhalten',
   'Resume thread': 'Thread fortsetzen',
   'Rename thread': 'Thread umbenennen',
+  'Apply changes': 'Änderungen übernehmen',
+  'Discard changes': 'Änderungen verwerfen',
   'Write to coordinator': 'An Koordinator schreiben',
   'Device handoff': 'Gerätewechsel',
   'Choose routing': 'Routing wählen',

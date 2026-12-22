@@ -13,6 +13,7 @@ import { reloadsProjectChat } from './chatReload'
 import { useStickToBottom } from '../../lib/stickToBottom'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
+import { latestThreadNotices } from '@shared/thread-result'
 import { ChatMessage } from './ChatCards'
 import { withoutRoutedThreadCards } from '@shared/thread-routing'
 import { useProjectData } from './ProjectData'
@@ -105,6 +106,8 @@ export function ChatPane() {
     return withoutRoutedThreadCards(merged)
   }, [chat.data, pending, live, pid])
 
+  const latestNotices = useMemo(() => latestThreadNotices(messages), [messages])
+
   // gelesen merken
   useEffect(() => {
     const last = messages[messages.length - 1]
@@ -181,6 +184,7 @@ export function ChatPane() {
                       m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
                       streaming={live[m.id] !== undefined}
                       locked={locked}
+                      latestNotice={latestNotices.has(m.id)}
                       onReply={locked ? undefined : setQuote}
                       onRetry={
                         locked || m.role !== 'coordinator'

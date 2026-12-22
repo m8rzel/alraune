@@ -14,7 +14,7 @@ import { t, tn } from '@shared/i18n'
 
 const PAGE = 400
 
-// Wunsch-Tab beim Öffnen eines Threads (z. B. aus der Zusammenfassungskarte „Änderungen ansehen“)
+// Wunsch-Tab beim Öffnen eines Threads (z. B. aus der Frage unter der Fertig-Meldung im Projekt-Chat)
 const pendingTab = new Map<string, 'changes'>()
 export const THREAD_TAB_EVENT = 'leitstand:thread-tab'
 export function requestThreadTab(threadId: string, tab: 'changes'): void {

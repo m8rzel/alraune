@@ -25,6 +25,11 @@ export function beginTurnOrigin(projectId: string): string[] {
   return ids
 }
 
+/** Läuft gerade ein Zug, den eine Nachricht im Projekt-Chat ausgelöst hat? */
+export function hasTurnOrigin(projectId: string): boolean {
+  return !!current.get(projectId)?.length
+}
+
 export function endTurnOrigin(projectId: string): void {
   current.delete(projectId)
 }

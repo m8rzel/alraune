@@ -593,7 +593,11 @@ Coordinator tools for threads (`tools.ts`): `thread_stop` (reason optional; calm
 "Thread "X" paused – reason", meta `stoppedBy: 'coordinator'`), `thread_resume` (only status `stopped`/`failed`, otherwise
 a hint to use `thread_message`; calm line in the project chat "Thread "X" resumed", meta `resumedBy: 'coordinator'`; in the
 thread the status line "Resumed by the coordinator." and the hint as a coordinator message – "from the coordinator" like
-`thread_message`; with a hint additionally the handoff note `messaged` below the user message), `thread_rename` (Markdown is dropped as on creation, `plainInline`, at most 120 characters). All check
+`thread_message`; with a hint additionally the handoff note `messaged` below the user message), `thread_rename` (Markdown is dropped as on creation, `plainInline`, at most 120 characters), `thread_merge` (squash
+via `review/merge.ts`) and `thread_discard`. The last two only work for status `review` and only in a turn triggered by a
+chat message (`hasTurnOrigin`). A finished thread shows as plain text in the project chat (`ThreadResult.tsx`): short
+summary plus the question whether to apply the changes, only under the thread's latest notice (`shared/thread-result.ts`).
+The user answers in the chat; file list, cost and buttons are in the thread. All check
 project membership and locks (project and thread, device handoff).
 
 Reactions (`messages/reactions.ts`, stored in `meta.reactions`): the user toggles their own; the coordinator and
