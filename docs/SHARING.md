@@ -218,6 +218,9 @@ setters, `setAttribute`, Audio, Worker, FontFace) – so three.js loaders, local
 `new URL(…, import.meta.url)` work unchanged. Limits: 24 MB per file, 30 MB together (`src/main/sync/link-files.ts`),
 the rest counts as "files too large for the link"; the server accepts link bodies up to `MAX_LINK_BYTES` (64 MB).
 Older servers: the app falls back to inlining as before.
+Since 22.12.2026 the large limits apply to every read link on such servers, with or without scripts: snapshot up to
+45 MB of JSON (`LINK_FILES_SNAPSHOT_MAX_BYTES`, was 3 MB), embedded images 24 MB each and 30 MB together (was 256 KB /
+1 MB), PDFs, images and text files up to 24 MB (was 2.2 MB), captured pages up to 45 MB.
 Live pages and script pages without the option: the link contains the fully rendered state without scripts, with the notice "State as of …". Pages with
 live runtime (`alraune.json`, data from connectors) are delivered by the open preview via the bridge (`postMessage`,
 `runtime/page-snapshot.ts`, the page stays without same-origin) – the dialog warns that this sends connector data
