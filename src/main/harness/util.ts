@@ -9,6 +9,7 @@ import { planRemoteRun, type RemoteRunPlan, targetOf } from '../locations/remote
 import type { HarnessEvent, HarnessRun, ToolImage, WorkLocation } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
+import { ownTool } from '@shared/tool-labels'
 
 /** Zerlegt einen Byte-/Text-Strom in vollständige Zeilen; unvollständige Reste bleiben bis zum nächsten Stück liegen. */
 export class LineSplitter {
@@ -247,7 +248,8 @@ export function summarizeToolUse(name: string, input: unknown): string {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>
   const file = (i.file_path ?? i.path ?? i.filePath ?? i.absolute_path ?? i.notebook_path) as string | undefined
   const n = name.toLowerCase()
-  if (name.startsWith('mcp__leitstand__')) return `${PRODUCT_NAME}: ${name.slice('mcp__leitstand__'.length)}`
+  const own = ownTool(name)
+  if (own) return `${PRODUCT_NAME}: ${own}`
   if (name.startsWith('mcp__')) return `MCP: ${name.slice(5).replace('__', ' → ')}`
   if (n === 'bash' || n === 'shell' || n === 'run_shell_command' || n === 'command_execution') {
     const cmd = Array.isArray(i.command) ? i.command.join(' ') : String(i.command ?? i.cmd ?? '')

@@ -65,6 +65,20 @@ const OWN: Record<string, string> = {
   app_click: 'Click in app', app_type: 'Type in app', app_ui_tree: 'Read app UI', app_control_status: 'Check app control'
 }
 
+/**
+ * Eigenes Werkzeug der App? Liefert den Kurznamen. Der MCP-Server heißt intern weiter „leitstand“; je Harness steht er
+ * anders davor (mcp__leitstand__x, mcp_leitstand_x, leitstand__x, leitstand_x, leitstand.x) – sichtbar sein soll er nie.
+ */
+export function ownTool(name: string): string | null {
+  return /^(?:mcp_{1,2})?leitstand(?:_{1,2}|[./])([a-z][a-z0-9_]*)$/i.exec(name)?.[1].toLowerCase() ?? null
+}
+
+/** Zeile über Bildern aus Werkzeugen; ältere Nachrichten nennen noch den internen Servernamen („Bild aus leitstand: browser_screenshot“) */
+export function toolImageNote(content: string): string {
+  const own = /(?:^|\s)leitstand: ([a-z][a-z0-9_]*)$/i.exec(content)
+  return own ? toolLabel(`mcp__leitstand__${own[1]}`) : content
+}
+
 /** Lesbarer Name eines Werkzeugaufrufs aus Name und Eingabe (Eingabe als JSON-Text oder Objekt). */
 export function toolLabel(name: string, input?: unknown): string {
   let i: Record<string, unknown> = {}
@@ -79,10 +93,8 @@ export function toolLabel(name: string, input?: unknown): string {
     return describeShell(Array.isArray(cmd) ? cmd.join(' ') : String(cmd ?? ''))
   }
   if (NAMED[n]) return t(NAMED[n])
-  if (n.startsWith('mcp__leitstand__')) {
-    const own = OWN[n.slice(16)]
-    return own ? t(own) : `${PRODUCT_NAME}: ${n.slice(16).replace(/_/g, ' ')}`
-  }
+  const own = ownTool(name)
+  if (own) return OWN[own] ? t(OWN[own]) : `${PRODUCT_NAME}: ${own.replace(/_/g, ' ')}`
   if (n.startsWith('mcp__')) {
     const [server, tool] = name.slice(5).split('__')
     return `${server}: ${(tool ?? '').replace(/_/g, ' ')}`

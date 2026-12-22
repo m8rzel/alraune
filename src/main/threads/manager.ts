@@ -59,6 +59,7 @@ import type { ResultFilesMeta } from '@shared/result-files'
 import { cleanUserWords, directThreadNote } from '@shared/thread-routing'
 import { pushCoordinatorNote } from '../coordinator/chat'
 import { t as tr, tn, userLanguageRule } from '@shared/i18n'
+import { ownTool, toolLabel } from '@shared/tool-labels'
 
 export interface StartThreadOptions extends StartThreadInput {
   /** Bereits getroffene Routing-Entscheidung (sonst löst der Manager selbst auf). */
@@ -739,7 +740,9 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       if (!files.length) return
       forgetAccessCache()
       const label = name.startsWith('mcp__') ? name.split('__').slice(1).join(': ') : name
-      addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'result_files', content: label ? tr('Image from {tool}', { tool: label }) : '', meta: { ...resultFilesMeta(files, null), toolImages: true, toolId } })
+      // Eigene Werkzeuge mit lesbarem Namen („Bildschirmfoto“), nie mit dem internen Servernamen
+      const note = ownTool(name) ? toolLabel(name) : label ? tr('Image from {tool}', { tool: label }) : ''
+      addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'result_files', content: note, meta: { ...resultFilesMeta(files, null), toolImages: true, toolId } })
     } catch (err) {
       console.error('[threads] Image from tool result not saved:', err)
     }

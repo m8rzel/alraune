@@ -22,6 +22,7 @@ import { useProjectData } from './ProjectData'
 import { ThreadSummaryCard } from './ThreadSummaryCard'
 import { ArtifactCard } from './ArtifactCard'
 import { t } from '@shared/i18n'
+import { toolLabel } from '@shared/tool-labels'
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
@@ -144,7 +145,7 @@ export function ChatMessage({
     case 'tool_result':
       body = (
         <div className="flex items-center gap-1.5 text-xs text-muted">
-          <Wrench size={12} /> <span className="truncate">{str(m.meta.name) ?? m.content.split('\n')[0]}</span>
+          <Wrench size={12} /> <span className="truncate">{str(m.meta.name) ? toolLabel(str(m.meta.name)!, m.meta.input) : m.content.split('\n')[0]}</span>
         </div>
       )
       break

@@ -1,6 +1,6 @@
 import { DeliveryNote } from '../../components/DeliveryNote'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { toolLabel } from '@shared/tool-labels'
+import { toolImageNote, toolLabel } from '@shared/tool-labels'
 import { HarnessLogo } from '../../components/HarnessLogo'
 import { splitAttachments } from '@shared/attachments'
 import { withSyncedFiles } from '@shared/synced-files'
@@ -497,7 +497,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     if (m.kind === 'artifact') return <ArtifactCard key={m.id} m={m} />
     if (m.kind === 'result_files') {
       const meta = m.meta as unknown as ResultFilesMeta
-      return <ResultFilesBlock key={m.id} files={meta.files ?? []} root={meta.root ?? null} device={meta.device} note={m.content || undefined} />
+      return <ResultFilesBlock key={m.id} files={meta.files ?? []} root={meta.root ?? null} device={meta.device} note={(m.meta.toolImages ? toolImageNote(m.content) : m.content) || undefined} />
     }
     if (m.role === 'user') {
       // Anhänge als Kacheln über der Blase, nie als Pfad-Text

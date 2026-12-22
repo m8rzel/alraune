@@ -8,7 +8,7 @@ import { ChevronDown, ChevronRight, File as FileIcon, FileText, Image as ImageIc
 import type { Artifact, Decision, Message, Thread } from '@/api/contract'
 import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
 import { harnessMeta, statusDot } from '@/lib/format'
-import { toolLabel } from '@/lib/tool-labels'
+import { toolImageNote, toolLabel } from '@/lib/tool-labels'
 import { useAction } from '@/lib/useAction'
 import type { Transport } from '@/api/transport'
 import { fonts, useTheme } from '@/theme'
@@ -143,7 +143,7 @@ export function MessageList({
       case 'result_files':
         return (
           <Txt key={m.id} size={13} color={c.muted}>
-            {m.content}
+            {m.kind === 'result_files' ? toolImageNote(m.content) : m.content}
           </Txt>
         )
       case 'error':

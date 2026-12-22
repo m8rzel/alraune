@@ -30,6 +30,7 @@ import { noteArtifactWork } from '../threads/artifact-activity'
 import { markdownPage } from '../hub/markdown-page'
 import { belongsTo, piecesShownIn } from '../sync/pieces'
 import { t } from '@shared/i18n'
+import { ownTool, toolLabel } from '@shared/tool-labels'
 
 export class ToolError extends Error {}
 
@@ -311,11 +312,13 @@ async function askPermissionCard(
   const repo = getRepo()
   const thread = scope.threadId ? repo.getThread(scope.threadId) : null
   const options = permissionCardOptions(check)
+  // Der interne Servername („leitstand“) gehört nicht auf die Karte
+  const shownTool = ownTool(toolName) ? toolLabel(toolName) : toolName
   const d = openDecision({
     projectId: scope.projectId,
     threadId: scope.threadId,
     kind: 'permission',
-    question: thread ? t('Thread “{title}” wants to run “{tool}”: {what}', { title: thread.title, tool: toolName, what }) : t('The agent wants to run “{tool}”: {what}', { tool: toolName, what }),
+    question: thread ? t('Thread “{title}” wants to run “{tool}”: {what}', { title: thread.title, tool: shownTool, what }) : t('The agent wants to run “{tool}”: {what}', { tool: shownTool, what }),
     options: options.map((o) => o.label),
     recommendation: null,
     meta: { toolName, input, reason: check.reason, remember: check.remember, sensitive: check.sensitive ?? null }
