@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 /** Abstand zum Ende, ab dem „unten“ gilt (Rundung, Subpixel). */
 export const BOTTOM_SLACK = 4
+const SCROLL_STYLE = { overflowAnchor: 'none' } as const
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
 
 export function isAtBottom(el: HTMLElement, slack = BOTTOM_SLACK): boolean {
@@ -21,9 +22,12 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
   const [showJump, setShowJump] = useState(false)
   const lastTop = useRef(0)
 
-  const release = useCallback(() => {
-    if (!stick.current) return
+  const release = useCallback((el: HTMLElement) => {
+    // Schon ganz oben (oder alles passt ins Fenster): nichts zu lösen, sonst ginge das Folgen grundlos aus
+    if (!stick.current || el.scrollTop <= 0) return
     stick.current = false
+    // Ab hier zählt nur eine echte Bewegung nach unten; das verspätete Scroll-Ereignis des letzten Nachziehens nicht
+    lastTop.current = el.scrollTop
     setShowJump(true)
   }, [])
 
@@ -31,10 +35,15 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
   // dem Laden, ein einmaliger Effekt fände ihn dann nicht
   const dragging = useRef(false)
   const onWheel = useCallback((e: React.WheelEvent<HTMLElement>) => {
-    if (e.deltaY < 0) release()
+    if (e.deltaY < 0) release(e.currentTarget)
+    // Schon am Ende: Weiterscrollen löst kein Scroll-Ereignis mehr aus, soll aber wieder folgen
+    else if (e.deltaY > 0 && !stick.current && isAtBottom(e.currentTarget)) {
+      stick.current = true
+      setShowJump(false)
+    }
   }, [release])
   const onKeyDown = useCallback((e: React.KeyboardEvent<HTMLElement>) => {
-    if (UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) release()
+    if (UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) release(e.currentTarget)
   }, [release])
   // Scrollbalken oder Touch: Zeiger direkt auf dem Container (nicht auf einem Eintrag) → die Bewegung entscheidet
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
@@ -58,12 +67,13 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
 
   const onScroll = useCallback((e: React.UIEvent<HTMLElement>) => {
     const el = e.currentTarget
-    if (dragging.current && el.scrollTop < lastTop.current) release()
+    const before = lastTop.current
+    if (dragging.current && el.scrollTop < before) release(el)
     lastTop.current = el.scrollTop
-    if (isAtBottom(el)) {
-      if (!stick.current) stick.current = true
-      setShowJump(false)
-    } else if (!stick.current) setShowJump(true)
+    // Nur nach unten wieder ankleben: Langsames Hochscrollen (1–3 px je Ereignis) bleibt innerhalb von BOTTOM_SLACK und
+    // würde sonst sofort zurückgezogen
+    if (isAtBottom(el) && el.scrollTop > before) stick.current = true
+    setShowJump(!stick.current)
   }, [release])
 
   const jumpToEnd = useCallback(() => {
@@ -75,6 +85,7 @@ export function useStickToBottom(scrollRef: RefObject<HTMLElement | null>, reset
 
   /** An den Scroll-Container hängen: {...scrollProps} */
   // tabIndex -1: Klick in den Verlauf fokussiert den Container, damit Bild↑/Pfeil↑ hier ankommen (ohne Tab-Stopp)
-  const scrollProps = { onScroll, onWheel, onKeyDown, onPointerDown, tabIndex: -1 }
+  // overflow-anchor aus: VirtualList gleicht Höhenänderungen selbst aus; der Browser täte es ein zweites Mal
+  const scrollProps = { onScroll, onWheel, onKeyDown, onPointerDown, tabIndex: -1, style: SCROLL_STYLE }
   return { stick, showJump, scrollProps, jumpToEnd }
 }

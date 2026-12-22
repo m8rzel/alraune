@@ -36,6 +36,16 @@ function VirtualListInner<T>({ items, itemKey, render, scrollRef, stickRef, esti
     getItemKey: (i) => keys[i],
     overscan
   })
+  // Auch beim Hochscrollen ausgleichen (Vorgabe der Bibliothek: dann nicht), wenn ein Eintrag über dem Sichtbereich
+  // nachträglich wächst, z. B. weil sein Bild erst nach dem Einhängen lädt. Sonst springt der Verlauf um dessen Höhe.
+  const measured = useRef(new Set<string>())
+  v.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, inst) => {
+    const key = String(item.key)
+    const first = !measured.current.has(key)
+    measured.current.add(key)
+    const top = inst.scrollOffset ?? 0
+    return first ? item.start < top : item.end <= top
+  }
   const innerRef = useRef<HTMLDivElement>(null)
 
   const toEnd = () => {

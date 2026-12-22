@@ -138,6 +138,8 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
   or paused for device handoff drop out.
 - Long lists (thread transcript, project chat) use `components/VirtualList.tsx` (`@tanstack/react-virtual`);
   state that has to survive unmounting (expanded tool groups, free text in cards) lives outside the row.
+  The list compensates height changes above the viewport itself, so the scroll container needs `overflow-anchor: none`
+  (part of `scrollProps` from `lib/stickToBottom.ts`); otherwise the browser corrects a second time and the view jumps.
 
 ## Grok adapter (src/main/harness/grok.ts)
 
