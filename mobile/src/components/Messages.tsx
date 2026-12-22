@@ -7,7 +7,7 @@ import { router } from 'expo-router'
 import { ChevronDown, ChevronRight, File as FileIcon, FileText, Image as ImageIcon, Wrench } from 'lucide-react-native'
 import type { Artifact, Decision, Message, Thread } from '@/api/contract'
 import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
-import { harnessMeta, statusDot } from '@/lib/format'
+import { harnessMeta, threadDot } from '@/lib/format'
 import { toolImageNote, toolLabel } from '@/lib/tool-labels'
 import { useAction } from '@/lib/useAction'
 import type { Transport } from '@/api/transport'
@@ -93,7 +93,7 @@ export function MessageList({
                 {th ? [harnessMeta(th.harness).label, th.stepText].filter(Boolean).join(' · ') : 'Thread'}
               </Txt>
             </View>
-            {th ? <Dot kind={statusDot(th.status)} /> : <ChevronRight size={18} color={c.muted} strokeWidth={1.8} />}
+            {th ? <Dot kind={threadDot(th)} /> : <ChevronRight size={18} color={c.muted} strokeWidth={1.8} />}
           </Pressable>
         )
       }

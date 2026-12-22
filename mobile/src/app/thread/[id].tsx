@@ -124,7 +124,7 @@ export default function ThreadScreen() {
                 {item.state === 'done' ? (
                   <Check size={15} color={c.ok} strokeWidth={2} />
                 ) : item.state === 'doing' ? (
-                  <Dot kind="run" size={7} />
+                  <Dot kind="busy" size={7} />
                 ) : (
                   <View style={{ width: 13, height: 13, borderRadius: 7, borderWidth: 1.5, borderColor: c.line2 }} />
                 )}
@@ -141,7 +141,7 @@ export default function ThreadScreen() {
 
       {running && th?.stepText ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Dot kind="run" size={7} />
+          <Dot kind="busy" size={7} />
           <Txt size={13.5} color={c.muted} lines={1} style={{ flex: 1 }}>{t('Working … {step}', { step: th.stepText })}</Txt>
         </View>
       ) : null}

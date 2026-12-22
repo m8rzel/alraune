@@ -672,4 +672,14 @@ export default {
   'in use by another thread': 'von einem anderen Thread benutzt',
   'started outside Alraune; open it on the Mac first': 'außerhalb von Alraune gestartet; zuerst am Mac öffnen',
   'Not available in demo mode.': 'Im Demo-Modus nicht verfügbar.',
+  // Threads of a project (list button in the coordinator chat)
+  'Threads': 'Threads',
+  'Waiting for you': 'Warten auf dich',
+  'Inactive': 'Inaktiv',
+  'Close search': 'Suche schließen',
+  '{count} artifact': '{count} Artefakt',
+  '{count} artifacts': '{count} Artefakte',
+  'Show threads': 'Threads anzeigen',
+  'Show threads, something new': 'Threads anzeigen, es gibt Neues',
+  'unread': 'ungelesen',
 } satisfies Record<string, string>

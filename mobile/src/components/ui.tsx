@@ -1,7 +1,7 @@
 // Basic building blocks after alraune-mobile.css: text, buttons, chips, cards, groups, rows, segments, switches.
 // Styling inline from the theme tokens, no StyleSheet objects.
-import type { ReactNode } from 'react'
-import { ActivityIndicator, Pressable, Switch, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
+import { useEffect, useState, type ReactNode } from 'react'
+import { AccessibilityInfo, ActivityIndicator, Animated, Pressable, Switch, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { ChevronRight } from 'lucide-react-native'
 import { fonts, radius, useTheme } from '@/theme'
 import type { DotKind } from '@/lib/format'
@@ -110,6 +110,9 @@ export function IconButton({
 
 export function Dot({ kind, size = 8 }: { kind: DotKind; size?: number }) {
   const { c } = useTheme()
+  if (kind === 'busy') return <PulseDot size={size} color={c.muted} />
+  if (kind === 'none') return <View style={{ width: size, height: size }} />
+  if (kind === 'new') return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.accent }} />
   const bg = kind === 'run' ? c.run : kind === 'wait' ? c.wait : kind === 'err' ? c.danger : c.line2
   return (
     <View
@@ -125,6 +128,30 @@ export function Dot({ kind, size = 8 }: { kind: DotKind; size?: number }) {
       <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg }} />
     </View>
   )
+}
+
+/** Grauer, pulsierender Punkt: arbeitet gerade (ohne Animation bei „Bewegung reduzieren“). */
+function PulseDot({ size, color }: { size: number; color: string }) {
+  const [opacity] = useState(() => new Animated.Value(1))
+  useEffect(() => {
+    let loop: Animated.CompositeAnimation | null = null
+    let alive = true
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (!alive || reduce) return
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(opacity, { toValue: 0.35, duration: 800, useNativeDriver: true }),
+          Animated.timing(opacity, { toValue: 1, duration: 800, useNativeDriver: true }),
+        ])
+      )
+      loop.start()
+    })
+    return () => {
+      alive = false
+      loop?.stop()
+    }
+  }, [opacity])
+  return <Animated.View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color, opacity }} />
 }
 
 /** Chip (.chip): neutral, on (.on) or accent (.acc). */

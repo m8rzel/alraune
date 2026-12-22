@@ -1,18 +1,18 @@
-// Project + coordinator (Project.dc.html, header in the Claude style): chat with decision cards, threads, files;
-// input to the coordinator. Menu via "…"; "+" attaches photos and files.
+// Project + coordinator (header in the Claude style): chat with decision cards and input to the coordinator.
+// The list button at the top right opens the project's threads and artifacts (blue dot = something new there);
+// "+" attaches photos and files and offers a new thread or a transfer.
 import { useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import type { Artifact, Decision, Device, Message, Project, Thread } from '@/api/contract'
-import { THREAD_STATUS_LABELS } from '@/api/contract'
-import { ArtifactCard } from '@/components/ArtifactThumb'
+import { ListTodo } from 'lucide-react-native'
 import { Composer } from '@/components/Composer'
+import { needsYou } from '@/lib/format'
 import { MessageList } from '@/components/Messages'
-import { Header, Screen } from '@/components/Screen'
+import { FloatButton, Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
-import { Bar, Button, Dot, Empty, Group, HarnessBadge, Loading, Notice, Row, Segmented, Txt } from '@/components/ui'
+import { Bar, Button, Dot, Empty, Loading, Notice, Txt } from '@/components/ui'
 import { afterSheet } from '@/lib/afterSheet'
-import { harnessMeta, relTime, statusDot } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { macIdByName } from '@/state/aggregate'
 import { useMacData, useMacEvents } from '@/state/data'
@@ -21,8 +21,6 @@ import { useRemote } from '@/state/remote'
 import { useTheme } from '@/theme'
 import { t, tn } from '@/i18n'
 
-type Tab = 'chat' | 'threads' | 'files'
-
 export default function ProjectScreen() {
   const { c } = useTheme()
   const { id, mac } = useLocalSearchParams<{ id: string; mac: string }>()
@@ -30,7 +28,6 @@ export default function ProjectScreen() {
   const cn = conn(mac)
   const tp = cn?.transport
   const act = useAction()
-  const [tab, setTab] = useState<Tab>('chat')
   const [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState(false)
   const [handoffSheet, setHandoffSheet] = useState(false)
@@ -55,6 +52,10 @@ export default function ProjectScreen() {
   const lockedMac = macIdByName(conns.map((x) => ({ conn: x })), locked)
   const list = threads.data ?? []
   const deviceName = cn?.mac.name ?? ''
+  // Punkt am Listen-Knopf wie am Mac: bernstein, wenn ein Thread auf dich wartet, sonst blau bei Neuem
+  const waiting = list.some((th) => needsYou(th.status))
+  const fresh = waiting || list.some((th) => th.unread)
+  const openThreads = () => router.push({ pathname: '/project-threads', params: { id, mac } })
 
   const send = async (text: string) => {
     if (!tp) return false
@@ -72,19 +73,22 @@ export default function ProjectScreen() {
   return (
     <Screen
       scrollRef={scrollRef}
-      onContentSizeChange={() => tab === 'chat' && scrollRef.current?.scrollToEnd({ animated: false })}
-      gap={tab === 'chat' ? 16 : 12}
+      onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+      gap={16}
       header={
         <Header
           nav="back"
           title={p?.name ?? t('Project')}
           subtitle={`${t('Coordinator')} · ${tn(list.length, '{count} thread', '{count} threads')}${deviceName ? ` · ${deviceName}` : ''}`}
-          onNew={locked ? null : () => router.push({ pathname: '/new-thread', params: { mac, project: id } })}
-          onMore={() => setMenu(true)}
+          right={
+            <View>
+              <FloatButton icon={<ListTodo size={20} color={c.ink} strokeWidth={1.9} />} label={fresh ? t('Show threads, something new') : t('Show threads')} onPress={openThreads} />
+              {fresh ? <View pointerEvents="none" style={{ position: 'absolute', top: 7, right: 7, width: 9, height: 9, borderRadius: 5, backgroundColor: waiting ? c.wait : c.accent, borderWidth: 1.5, borderColor: c.bg }} /> : null}
+            </View>
+          }
         />
       }
       footer={
-        tab === 'chat' ? (
           <Composer
             placeholder={t('Write to the coordinator …')}
             context={[p?.name, deviceName].filter(Boolean).join(' · ') || null}
@@ -93,10 +97,12 @@ export default function ProjectScreen() {
             plusActions={[
               { id: 'new', label: t('New thread in this project'), disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
               { id: 'handoff', label: t('Transfer to another device'), subtitle: t('Take the working state and worktrees along'), disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
+              { id: 'more', label: t('More') },
             ]}
             onPlusAction={(k) => {
               if (k === 'new') router.push({ pathname: '/new-thread', params: { mac, project: id } })
               if (k === 'handoff') afterSheet(() => setHandoffSheet(true))
+              if (k === 'more') afterSheet(() => setMenu(true))
             }}
             onSend={send}
             busy={busy}
@@ -106,18 +112,8 @@ export default function ProjectScreen() {
               lockedMac ? <Button title={t('Go to {device}', { device: locked })} height={36} variant="sec" onPress={() => router.replace({ pathname: '/project/[id]', params: { id, mac: lockedMac } })} /> : null
             }
           />
-        ) : undefined
       }
     >
-      <Segmented<Tab>
-        value={tab}
-        onChange={setTab}
-        options={[
-          { id: 'chat', label: 'Chat' },
-          { id: 'threads', label: 'Threads' },
-          { id: 'files', label: t('Files') },
-        ]}
-      />
       {cn?.state === 'offline' ? <Notice tone="error" text={cn.error ?? t('Mac unreachable.')} /> : null}
       {chat.error && !chat.data ? <Notice tone="error" text={chat.error} action={t('Retry')} onAction={() => void chat.reload()} /> : null}
       {handoff ? (
@@ -127,67 +123,20 @@ export default function ProjectScreen() {
         </View>
       ) : null}
 
-      {tab === 'chat' ? (
-        chat.loading && !chat.data ? (
-          <Loading />
-        ) : messages.length ? (
-          <MessageList messages={messages} macId={mac} threads={list} decisions={decisions.data} artifacts={artifacts.data} transport={tp} onDecided={() => void decisions.reload()} />
-        ) : (
-          <Empty text={t('No messages yet. Tell the coordinator what needs to get done.')} />
-        )
-      ) : null}
-      {tab === 'chat' && busy ? (
+      {chat.loading && !chat.data ? (
+        <Loading />
+      ) : messages.length ? (
+        <MessageList messages={messages} macId={mac} threads={list} decisions={decisions.data} artifacts={artifacts.data} transport={tp} onDecided={() => void decisions.reload()} />
+      ) : (
+        <Empty text={t('No messages yet. Tell the coordinator what needs to get done.')} />
+      )}
+      {busy ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Dot kind="run" />
+          <Dot kind="busy" />
           <Txt size={13} color={c.muted}>
             {t('Coordinator is working …')}
           </Txt>
         </View>
-      ) : null}
-
-      {tab === 'threads' ? (
-        list.length ? (
-          <Group>
-            {[...list]
-              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-              .map((th, i) => (
-                <Row
-                  key={th.id}
-                  first={i === 0}
-                  left={<HarnessBadge harness={th.harness} />}
-                  title={th.title}
-                  subtitle={[t(THREAD_STATUS_LABELS[th.status]), harnessMeta(th.harness).label, relTime(th.updatedAt)].join(' · ')}
-                  right={<Dot kind={statusDot(th.status)} />}
-                  onPress={() => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac } })}
-                />
-              ))}
-          </Group>
-        ) : threads.loading ? (
-          <Loading />
-        ) : (
-          <Empty text={t('No threads in this project yet.')} />
-        )
-      ) : null}
-
-      {tab === 'files' ? (
-        artifacts.loading && !artifacts.data ? (
-          <Loading />
-        ) : artifacts.data?.length ? (
-          artifacts.data.map((a) => (
-            <ArtifactCard
-              key={a.id}
-              title={a.title}
-              kind={a.kind}
-              meta={`${t('Version {version}', { version: a.version })} · ${relTime(a.createdAt)}`}
-              macId={mac}
-              artifactId={a.id}
-              version={a.version}
-              onPress={() => router.push({ pathname: '/artifact/[id]', params: { id: a.id, mac, project: id } })}
-            />
-          ))
-        ) : (
-          <Empty text={artifacts.error ?? t('No artifacts in this project yet.')} />
-        )
       ) : null}
 
       <BottomSheet visible={menu} onClose={() => setMenu(false)} title={p?.name}>

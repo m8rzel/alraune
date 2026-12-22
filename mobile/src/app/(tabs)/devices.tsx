@@ -8,7 +8,7 @@ import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
 import { Button, Card, Display, Dot, IconTile, Tag, Txt } from '@/components/ui'
 import { errorText } from '@/api/transport'
-import { harnessMeta, needsYou, relAgo, statusDot } from '@/lib/format'
+import { harnessMeta, needsYou, relAgo, threadDot } from '@/lib/format'
 import { deviceMatches } from '@/state/aggregate'
 import { useMacsData } from '@/state/data'
 import { useRemote, type MacConn } from '@/state/remote'
@@ -119,7 +119,7 @@ export default function Devices() {
               <View style={{ gap: 6, paddingLeft: 42 }}>
                 {s.activeThreads.slice(0, 4).map((th) => (
                   <View key={th.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Dot kind={statusDot(th.status)} />
+                    <Dot kind={threadDot(th)} />
                     <Txt size={13.5} lines={1} style={{ flex: 1 }}>
                       {th.title}
                     </Txt>
