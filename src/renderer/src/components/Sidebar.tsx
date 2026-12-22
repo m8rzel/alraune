@@ -44,7 +44,6 @@ import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './M
 import { projectMenuItems } from './projectMenu'
 import { confirmDeleteThread } from './deleteThread'
 import { MoveThreadDialog } from './MoveThreadDialog'
-import { quotaColor, quotaPercent } from './composer/UsageRing'
 import { ProjectIcon } from './ui'
 import { HarnessLogo } from './HarnessLogo'
 import { mixRecents, togglePinned, type LibraryRef } from '../lib/library'
@@ -384,42 +383,6 @@ function OfflineNotice() {
   )
 }
 
-/** Card "Subscriptions today" as in the mockup: logged-in subscriptions with the real fill level (only what the CLI reports). */
-function SubscriptionsToday() {
-  const s = useStore()
-  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
-  const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
-  const connected = (harness.data ?? []).filter((h) => h.status === 'connected')
-  if (!connected.length) return null
-  return (
-    <div className="flex-none px-3 pt-2 pb-1">
-      <button
-        onClick={() => s.openSettings('usage')}
-        aria-label={t('Subscriptions today – open usage')}
-        data-testid="subscriptions-today"
-        className="flex w-full flex-col gap-1.5 rounded-[10px] border border-line bg-surface px-2.5 py-2 text-left hover:bg-hover"
-      >
-        <span className="flex text-xs font-semibold text-ink">
-          {t('Subscriptions today')}<span className="ml-auto font-normal text-muted">{t('{count} active', { count: connected.length })}</span>
-        </span>
-        {connected.slice(0, 4).map((h) => {
-          const q = quotas.data?.find((x) => x.harness === h.id)
-          const pct = quotaPercent(q)
-          const color = quotaColor(pct, 'var(--c-line3)')
-          return (
-            <span key={h.id} className="flex items-center gap-1.5 text-xs text-text2" title={pct === null ? t('Usage level unknown') : t('{percent} % used', { percent: Math.round(pct) })}>
-              <span className="w-[86px] truncate">{h.plan ?? h.label}</span>
-              <span className="h-1 flex-1 overflow-hidden rounded-sm bg-line">
-                <span className="block h-full rounded-sm" style={{ width: pct === null ? '0%' : `${Math.max(3, Math.round(pct))}%`, background: color }} />
-              </span>
-            </span>
-          )
-        })}
-      </button>
-    </div>
-  )
-}
-
 /** overlay: collapsed sidebar that slides in over the content (TitleBar/usePeek). */
 export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean } = {}) {
   const s = useStore()
@@ -544,7 +507,6 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
       </div>
       <OfflineNotice />
       <UpdateNotice />
-      <SubscriptionsToday />
       <AccountRow />
     </nav>
   )
