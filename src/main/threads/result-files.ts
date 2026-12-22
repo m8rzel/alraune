@@ -13,7 +13,7 @@ import type { Message } from '@shared/types'
 import { emitUi } from '../bus'
 import { REMOTE_PREFIX, remoteCacheDir } from './remote-result-files'
 import { getCtx, getRepo } from '../context'
-import { changedSince, isLocal, isOpenable, isResultCandidate, kindOf, pathsInText, showAsResult, type ResultFile, type ResultFilesMeta, type Snapshot } from '@shared/result-files'
+import { changedSince, isBuildOutput, isLocal, isOpenable, isResultCandidate, kindOf, pathsInText, showAsResult, type ResultFile, type ResultFilesMeta, type Snapshot } from '@shared/result-files'
 import { t as tr } from '@shared/i18n'
 
 /** Grenzen, damit ein riesiger Ordner (Home, Laufwerk) den Lauf nicht aufhält */
@@ -48,9 +48,9 @@ export async function takeSnapshot(root: string): Promise<Snapshot | null> {
       if (st.isSymbolicLink()) continue
       if (st.isDirectory()) {
         // Ausgeschlossene Ordner gar nicht erst betreten (Prüfung über einen Platzhalter-Dateinamen)
-        if (!isResultCandidate(join(rel, 'x'))) continue
+        if (!isResultCandidate(join(rel, 'x')) || isBuildOutput(join(rel, 'x.png'))) continue
         if (!(await walk(abs, depth + 1))) return false
-      } else if (st.isFile() && isResultCandidate(rel)) snap[rel] = { mtime: Math.round(st.mtimeMs), size: st.size }
+      } else if (st.isFile() && isResultCandidate(rel) && !isBuildOutput(rel)) snap[rel] = { mtime: Math.round(st.mtimeMs), size: st.size }
     }
     return true
   }
@@ -89,7 +89,7 @@ export function resolveFor(root: string | null, p: string): string {
 
 /**
  * Ergebnis eines Laufs: neue oder geänderte Dateien seit dem Schnappschuss plus von der Harness gemeldete Pfade, gefiltert
- * (Abhängigkeiten, Temp, in Git-Projekten nur Nicht-Quelltext), ohne die schon angehängten.
+ * (Abhängigkeiten, Temp, Build-Nebenprodukte, in Git-Projekten nur Nicht-Quelltext), ohne die schon angehängten.
  */
 export async function collectResultFiles(root: string, before: Snapshot | null, reported: string[], exclude: Set<string>): Promise<ResultFile[]> {
   const git = isGitRepo(root)

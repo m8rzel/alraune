@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
-import { isResultCandidate, kindOf, showAsResult, type ResultFile, type ResultFilesMeta } from '@shared/result-files'
+import { BUILD_RESULT_EXT, PRUNE_PATTERNS, isBuildOutput, isResultCandidate, kindOf, showAsResult, type ResultFile, type ResultFilesMeta } from '@shared/result-files'
 import type { ResultFileInfo } from '@shared/api/files'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
@@ -21,6 +21,8 @@ export const REMOTE_PREVIEW_MAX = 8 * 1024 * 1024
 /** Obergrenze für das Holen auf Klick */
 export const REMOTE_FETCH_MAX = 2 * 1024 * 1024 * 1024
 const LIST_MAX = 2000
+/** Build-Nebenprodukte schon am Ziel aussortieren, damit sie LIST_MAX nicht aufbrauchen (genau prüft danach isBuildOutput) */
+const SKIP_BUILD = `awk '{ l = tolower($0) } l !~ /\\/build\\/(intermediates|generated)\\// && (l !~ /\\/(build|dist|target)\\// || l ~ /\\.(${BUILD_RESULT_EXT.join('|')})$/)'`
 
 export function remoteUrl(host: string, path: string): string {
   return `${REMOTE_PREFIX}${host}${path.startsWith('/') ? '' : '/'}${path}`
@@ -77,12 +79,12 @@ export async function remoteCollect(t: RemoteTarget, root: string, threadId: str
     `m=${m}`,
     `cd ${shq(root)} || exit 3`,
     `if [ -e .git ]; then echo git=1; else echo git=0; fi`,
-    `if ${scan ? 'true' : 'false'} && [ -f "$m" ]; then find . \\( -type d \\( -name node_modules -o -name '.?*' \\) \\) -prune -o -type f -newer "$m" -print 2>/dev/null | head -n ${LIST_MAX} | while IFS= read -r f; do s=$(wc -c < "$f" 2>/dev/null | tr -d ' '); [ -n "$s" ] && printf '%s\\t%s\\n' "$s" "$f"; done; fi`,
+    `if ${scan ? 'true' : 'false'} && [ -f "$m" ]; then find . \\( -type d \\( ${PRUNE_PATTERNS.map((p) => `-name '${p}'`).join(' -o ')} \\) \\) -prune -o -type f -newer "$m" -print 2>/dev/null | ${SKIP_BUILD} | head -n ${LIST_MAX} | while IFS= read -r f; do s=$(wc -c < "$f" 2>/dev/null | tr -d ' '); [ -n "$s" ] && printf '%s\\t%s\\n' "$s" "$f"; done; fi`,
     // Gemeldete Pfade (stdin, je Zeile einer): nur echte Dateien, keine Links
     `while IFS= read -r p; do [ -f "$p" ] && [ ! -L "$p" ] && printf '%s\\t%s\\n' "$(wc -c < "$p" | tr -d ' ')" "$p"; done`,
     `rm -f "$m"`
   ].join('\n')
-  const r = await runRemoteScript(t, script, { timeoutMs: 30_000, stdin: reported.slice(0, 200).join('\n') + '\n', maxBuffer: 8 * 1024 * 1024 })
+  const r = await runRemoteScript(t, script, { timeoutMs: 30_000, stdin: reported.slice(0, 200).map((p) => p.replace(/^(\.\/)+/, '')).join('\n') + '\n', maxBuffer: 8 * 1024 * 1024 })
   if (!r || r.code !== 0) return []
   const { git, files } = parseRemoteList(r.stdout)
   const base = root.replace(/\/+$/, '')
@@ -94,6 +96,8 @@ export async function remoteCollect(t: RemoteTarget, root: string, threadId: str
     if (!abs.startsWith(base + '/') || abs.split('/').includes('..')) continue
     const rel = abs.slice(base.length + 1)
     const url = remoteUrl(t.host, abs)
+    // „./“ heißt: vom Vergleich gefunden, nicht von der Harness gemeldet
+    if (f.path.startsWith('./') && isBuildOutput(rel)) continue
     if (seen.has(url) || exclude.has(url) || !isResultCandidate(rel) || !showAsResult(rel, git)) continue
     seen.add(url)
     out.push({ path: url, kind: kindOf(rel), size: f.size, mtime: Date.now() })

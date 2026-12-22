@@ -64,6 +64,31 @@ export function isResultCandidate(relPath: string): boolean {
   return true
 }
 
+/** Ordner, in die nur Build-Werkzeuge schreiben: Xcode-Zwischenstände, Bundles, Projektdateien, geladene Pakete */
+const BUILD_ONLY_SUFFIXES = ['noindex', 'build', 'app', 'framework', 'xcframework', 'bundle', 'appex', 'xctest', 'dSYM', 'xcarchive', 'xcresult', 'xcodeproj', 'xcworkspace', 'swiftmodule']
+const BUILD_ONLY_NAMES = ['SourcePackages', 'CMakeFiles']
+/** Dieselben Ordner (und die großen aus SKIP_DIRS) als Namensmuster für find am SSH-Ziel */
+export const PRUNE_PATTERNS = ['node_modules', 'Pods', 'DerivedData', ...BUILD_ONLY_NAMES, ...BUILD_ONLY_SUFFIXES.map((x) => `*.${x}`), '.?*']
+const BUILD_ONLY_DIR = new RegExp(`\\.(${BUILD_ONLY_SUFFIXES.join('|')})$|^(${BUILD_ONLY_NAMES.join('|')})$`, 'i')
+/** Übliche Ausgabeordner: Dort liegen auch gewollte Ergebnisse (build/bericht.pdf, dist/app.zip) … */
+const BUILD_DIR = /^(build|dist|target)$/i
+/** … und fertige Pakete oder Auswertungen, die sonst als „other“ bzw. Text gelten */
+const DELIVERABLE = new Set('apk aab ipa exe msi pkg deb rpm appimage whl jar csv tsv'.split(' '))
+/** Endungen, die in build/dist/target als Ergebnis zählen */
+export const BUILD_RESULT_EXT: string[] = [...Object.keys(EXT).filter((e) => EXT[e] !== 'text'), ...DELIVERABLE]
+
+/**
+ * Nebenprodukt eines Builds? Gilt nur für Dateien, die der Vergleich des Arbeitsordners findet. Was die Harness selbst
+ * geschrieben oder angehängt hat, ist Absicht und bleibt.
+ */
+export function isBuildOutput(relPath: string): boolean {
+  const dirs = relPath.split(/[\\/]/).filter(Boolean).slice(0, -1)
+  if (dirs.some((d) => BUILD_ONLY_DIR.test(d))) return true
+  // Gradle: build/intermediates und build/generated enthalten Kopien aller App-Bilder
+  if (dirs.some((d, i) => /^build$/i.test(d) && /^(intermediates|generated)$/i.test(dirs[i + 1] ?? ''))) return true
+  return dirs.some((d) => BUILD_DIR.test(d)) && !BUILD_RESULT_EXT.includes(extOf(relPath))
+}
+
 /**
  * In Git-Projekten zeigt der Reiter „Änderungen“ den Quelltext; als Kachel erscheinen dort nur Ergebnisse, die kein
  * Quelltext sind (Bilder, PDFs, Videos, 3D, Archive, Office). Ohne Git zählt jede neue oder geänderte Datei.

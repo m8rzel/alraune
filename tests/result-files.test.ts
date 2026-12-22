@@ -1,11 +1,11 @@
 // Ergebnis-Dateien: Einordnung, Filter (Abhängigkeiten, Temp, Git-Quelltext), Differenz, Pfade im Antworttext und Zugriff.
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { getRepo, initContext } from '../src/main/context'
-import { attachFiles, isRotatedJpeg, mayAccess, openTarget, thumbnail } from '../src/main/threads/result-files'
+import { attachFiles, collectResultFiles, forgetAccessCache, isRotatedJpeg, mayAccess, openTarget, takeSnapshot, thumbnail } from '../src/main/threads/result-files'
 import { describe, expect, it } from 'vitest'
-import { changedSince, displayPath, formatSize, isResultCandidate, kindOf, pathsInText, showAsResult } from '../src/shared/result-files'
+import { changedSince, displayPath, formatSize, isBuildOutput, isResultCandidate, kindOf, pathsInText, showAsResult } from '../src/shared/result-files'
 
 describe('Ergebnis-Dateien', () => {
   it('ordnet nach Endung ein', () => {
@@ -26,6 +26,22 @@ describe('Ergebnis-Dateien', () => {
     expect(isResultCandidate('~$bericht.docx')).toBe(false)
     expect(isResultCandidate('.hidden/x.png')).toBe(false)
     expect(isResultCandidate('.leitstand/artifacts/bericht.html')).toBe(true)
+  })
+
+  it('erkennt Nebenprodukte eines Builds, nicht aber gewollte Ergebnisse', () => {
+    expect(isBuildOutput('ios/build/Build/Intermediates.noindex/A.build/all-product-headers.yaml')).toBe(true)
+    expect(isBuildOutput('ios/build/Build/Products/Release-iphonesimulator/A.app/AppIcon60x60@2x.png')).toBe(true)
+    expect(isBuildOutput('dd/SourcePackages/checkouts/lib/logo.png')).toBe(true)
+    expect(isBuildOutput('ios/A.xcodeproj/project.pbxproj')).toBe(true)
+    expect(isBuildOutput('dist/assets/index-abc.js')).toBe(true)
+    expect(isBuildOutput('build/bericht.pdf')).toBe(false)
+    expect(isBuildOutput('dist/app.zip')).toBe(false)
+    expect(isBuildOutput('android/app/build/outputs/apk/release/app-release.apk')).toBe(false)
+    expect(isBuildOutput('build/auswertung.csv')).toBe(false)
+    expect(isBuildOutput('android/app/build/intermediates/res/icon.png')).toBe(true)
+    expect(isBuildOutput('bericht.html')).toBe(false)
+    expect(isBuildOutput('building/plan.md')).toBe(false)
+    expect(isBuildOutput('build')).toBe(false)
   })
 
   it('in Git-Projekten nur Ergebnisse, kein Quelltext', () => {
@@ -71,6 +87,29 @@ describe('Ergebnis-Dateien: Zugriff', () => {
   symlinkSync(join(proj, 'start.command'), join(proj, 'falsch.png'))
   writeFileSync(join(base, 'draussen.png'), 'x')
   getRepo().createProject({ name: 'P', path: proj })
+
+  it('zeigt nach einem Build ohne Git nur gewollte Dateien', async () => {
+    const root = join(proj, 'app')
+    const put = (p: string) => {
+      mkdirSync(dirname(join(root, p)), { recursive: true })
+      writeFileSync(join(root, p), 'x')
+    }
+    put('App.tsx')
+    const before = await takeSnapshot(root)
+    for (let i = 0; i < 300; i++) put(`ios/build/Build/Intermediates.noindex/A.build/Objects/f${i}.yaml`)
+    put('ios/build/Build/Products/Release/A.app/icon.png')
+    put('ios/build/info.plist')
+    put('ios/Pods/Headers/a.h')
+    put('node_modules/x/logo.png')
+    put('build/bericht.pdf')
+    put('notizen.md')
+    put('dist/index.html')
+    put('build/selbst.md')
+    forgetAccessCache()
+    // build/selbst.md hat die Harness selbst geschrieben, dist/index.html nur ein Build-Werkzeug
+    const files = await collectResultFiles(root, before, ['build/selbst.md'], new Set())
+    expect(files.map((f) => relative(root, f.path))).toEqual(['build/bericht.pdf', 'build/selbst.md', 'notizen.md'])
+  })
 
   it('erlaubt Dateien im Projekt, nicht außerhalb oder versteckt', () => {
     expect(mayAccess(join(proj, 'bild.png'))).toBe(true)
