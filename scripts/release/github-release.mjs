@@ -6,7 +6,7 @@
 // Env: GITHUB_TOKEN (contents: write), GITHUB_REPOSITORY (owner/repo)
 // The files themselves stay in object storage; the release links to them. An existing release is never changed,
 // so notes edited by hand on GitHub are kept.
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const PLATFORMS = {
@@ -97,4 +97,5 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main()
+// realpath: on macOS /tmp is a symlink, so the paths would differ and the script would silently do nothing
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await main()

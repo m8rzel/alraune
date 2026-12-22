@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -89,4 +89,12 @@ it('notes list changes and all downloads, without mentions or markup from commit
   expect(body).toContain('- Ask @\u200bsomeone about &lt;b>\\*this\\*&lt;/b>')
   expect(body).toContain('| macOS (Apple Silicon) | [Alraune-0.1.3-arm64.dmg](https://files.test/Alraune-0.1.3-arm64.dmg) | 150 MB | `sum3` |')
   expect(body).toContain('| Windows (x64) | [A.exe](https://files.test/A.exe) | 100 MB | `w` |')
+})
+
+it('also runs when started through a symlink (like /tmp on macOS)', async () => {
+  const link = join(dir, 'release-scripts')
+  symlinkSync(resolve('scripts/release'), link)
+  writeFileSync(list, JSON.stringify({ releases: [version(3)] }))
+  const { stdout } = await run(process.execPath, [join(link, 'github-release.mjs'), list, '--dry-run'])
+  expect(stdout).toContain('# v0.1.3')
 })
