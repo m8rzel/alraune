@@ -15,6 +15,7 @@ import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
 import { latestThreadNotices } from '@shared/thread-result'
 import { ChatMessage } from './ChatCards'
+import { withoutCoveredNotices } from '@shared/thread-digest'
 import { withoutRoutedThreadCards } from '@shared/thread-routing'
 import { useProjectData } from './ProjectData'
 import { t } from '@shared/i18n'
@@ -94,7 +95,7 @@ export function ChatPane() {
     [pid]
   )
 
-  const messages = useMemo(() => {
+  const allMessages = useMemo(() => {
     const base = chat.data ?? []
     const ids = new Set(base.map((m) => m.id))
     const merged = [...base, ...pending.filter((m) => !ids.has(m.id))]
@@ -107,7 +108,9 @@ export function ChatPane() {
     return withoutRoutedThreadCards(merged)
   }, [chat.data, pending, live, pid])
 
-  const latestNotices = useMemo(() => latestThreadNotices(messages), [messages])
+  // Notices that a grouped update contains are hidden – but they still count as the latest one, so no older one asks again
+  const messages = useMemo(() => withoutCoveredNotices(allMessages), [allMessages])
+  const latestNotices = useMemo(() => latestThreadNotices(allMessages), [allMessages])
 
   // remember as read
   useEffect(() => {

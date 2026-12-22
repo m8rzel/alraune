@@ -6,7 +6,7 @@ import { calmNotice, displayTitle, hideInternalIds } from '@shared/notice-text'
 import { routedLabel, routedThreadsOf } from '@shared/thread-routing'
 import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { AlertTriangle, CornerDownRight, Info, MessageCircle, Wrench } from 'lucide-react'
 import type { Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
@@ -22,7 +22,8 @@ import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ThreadResult } from './ThreadResult'
 import { ArtifactCard } from './ArtifactCard'
-import { t } from '@shared/i18n'
+import { threadRefsOf } from '@shared/thread-links'
+import { t, tn } from '@shared/i18n'
 import { toolLabel } from '@shared/tool-labels'
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
@@ -82,6 +83,13 @@ export function ChatMessage({
     str(m.meta.threadTitle) ?? (m.role === 'thread' || m.kind === 'decision_card' ? threads.find((t) => t.id === (str(m.meta.threadId) ?? decisionThreadId))?.title : undefined)
   const threadTitle = rawThreadTitle === undefined ? undefined : displayTitle(rawThreadTitle)
   const thread = threads.find((t) => t.id === (str(m.meta.threadId) ?? decisionThreadId ?? m.threadId))
+
+  // Thread titles in coordinator text become links: the ones it was written with first, then all current titles
+  const titleKey = m.role === 'coordinator' && m.kind === 'text' && !streaming ? threads.map((x) => `${x.id}\u0000${displayTitle(x.title)}`).join('\u0001') : ''
+  const threadRefs = useMemo(
+    () => (titleKey ? [...threadRefsOf(m.meta), ...titleKey.split('\u0001').map((x) => ({ id: x.split('\u0000')[0], title: x.split('\u0000')[1] }))] : undefined),
+    [titleKey, m.meta]
+  )
 
   if (m.role === 'user' && m.kind === 'text') {
     const withTags = splitAttachments(m.content)
@@ -155,7 +163,7 @@ export function ChatMessage({
       break
     default:
       // Completion/error notes of older runs had the title in bold mid-sentence – display it plainly
-      body = <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} />
+      body = <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} threads={threadRefs} />
   }
   // Completion message of a thread (review ready): short summary and question as normal text
   if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadResult m={m} latest={latestNotice} />
@@ -231,6 +239,8 @@ function AutoThreadLinks({ m }: { m: Message }) {
   const ids = (m.meta.threadIds as unknown[]).filter((x): x is string => typeof x === 'string')
   const titles = Array.isArray(m.meta.threadTitles) ? (m.meta.threadTitles as unknown[]) : []
   if (!ids.length) return null
+  // Grouped update: the threads are linked in the text, the head line only says how many
+  if (m.meta.digest === true) return <ThreadLabel className="-mb-1.5" title={tn(ids.length, '{count} thread', '{count} threads')} />
   return (
     <div className="-mb-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
       {ids.map((id, i) => {

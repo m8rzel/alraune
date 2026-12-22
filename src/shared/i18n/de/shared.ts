@@ -1,5 +1,9 @@
 // German catalog for this area (English source → German). Keep keys unique across catalogs where possible.
 export default {
+  'Should I apply the changes to the project?': 'Soll ich die Änderungen ins Projekt übernehmen?',
+  'thread update\u0004Done': 'Fertig',
+  'thread update\u0004Still working': 'Läuft noch',
+  'thread update\u0004Needs you': 'Braucht dich',
   'HTML file': 'HTML-Datei',
   'ZIP with everything': 'ZIP mit allem',
   'Original file': 'Originaldatei',

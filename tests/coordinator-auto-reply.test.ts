@@ -1,13 +1,15 @@
 // Coordinator reports on its own (auto-reply.ts): bundling, throttling, kill switch, loop protection with
 // fake clock; flow with a stub adapter (thread finished → own coordinator turn with short message); tools
 // thread_stop, thread_resume, thread_rename.
-import { mkdtempSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
-import { AutoReplyScheduler, autoReplyRunInput, initAutoReply, pickSmallModel, stopAutoReply, type AutoEvent, type AutoReplyDeps } from '../src/main/coordinator/auto-reply'
+import { AutoReplyScheduler, autoReplyRunInput, buildDigest, initAutoReply, pickSmallModel, stopAutoReply, type AutoEvent, type AutoReplyDeps } from '../src/main/coordinator/auto-reply'
 import { beginTurnOrigin, endTurnOrigin, queueTurnOrigin } from '../src/main/coordinator/turn-origin'
+import { withoutCoveredNotices } from '@shared/thread-digest'
 import { routedThreadsOf } from '@shared/thread-routing'
 import { pushCoordinatorNote, takeCoordinatorNotes } from '../src/main/coordinator/chat'
 import { initCoordinator } from '../src/main/coordinator/coordinator'
@@ -300,6 +302,66 @@ describe('Own feedback in the project chat (stub adapter)', () => {
     await sleep(200)
     expect(autoRuns()).toHaveLength(1)
     expect(autoMessages(p.id)).toHaveLength(1)
+  })
+
+  it('several threads → grouped update by real status; the notices it contains are covered, plain titles in the text', async () => {
+    const p = project()
+    claude.scripts.push(finishScript('Logo in drei Varianten angelegt. Mehr Details.'), [{ type: 'error', message: 'Modul fehlt' }, { type: 'exit', code: 1 }])
+    claude.scripts.push(finishScript('```json\n{"intro":"Das Logo steht, der Build hakt.","updates":[{"event":2,"text":"Es fehlt ein Modul."}],"recommendation":"Ich würde das Modul nachinstallieren."}\n```'))
+    const a = await startThread({ projectId: p.id, title: 'Logo', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
+    await waitForThreadIdle(a.id)
+    const b = await startThread({ projectId: p.id, title: 'Build reparieren', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
+    await waitForThreadIdle(b.id)
+    const c = getRepo().createThread({ projectId: p.id, title: 'Doku', harness: 'claude-code', status: 'running' } as never)
+    await until(() => autoMessages(p.id).length > 0)
+
+    expect(autoRuns()).toHaveLength(1)
+    expect(autoRuns()[0].systemContext).toContain('"updates"')
+    const m = autoMessages(p.id)[0]
+    expect(m.content).toBe(
+      'Das Logo steht, der Build hakt.\n\n**Fertig**\n\n- Logo: Logo in drei Varianten angelegt.\n\n**Läuft noch**\n\n- Doku\n\n**Braucht dich**\n\n- Build reparieren: Es fehlt ein Modul.\n\nIch würde das Modul nachinstallieren.'
+    )
+    expect(m.meta).toMatchObject({ digest: true, threadIds: [a.id, b.id, c.id] })
+    const all = getRepo().listMessages(p.id, null)
+    expect(m.meta.covers).toHaveLength(2)
+    expect(withoutCoveredNotices(all).filter((x) => x.role === 'thread')).toHaveLength(0)
+    expect(all.filter((x) => x.role === 'thread')).toHaveLength(2)
+  })
+
+  it('broken JSON for a grouped update: no message, the notices stay', async () => {
+    const p = project()
+    claude.scripts.push(finishScript('A.'), finishScript('B.'), finishScript('{"intro": "Halb'))
+    for (const title of ['Eins', 'Zwei']) await waitForThreadIdle((await startThread({ projectId: p.id, title, prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })).id)
+    await until(() => autoRuns().length > 0)
+    await sleep(80)
+    expect(autoMessages(p.id)).toHaveLength(0)
+  })
+
+  it('open changes are asked about under "needs you"; if the user wrote in the meantime, nothing is covered', async () => {
+    const p = project()
+    const dir = getRepo().getProject(p.id)!.path
+    const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd })
+    git(dir, 'init', '-q', '-b', 'main')
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'init')
+    claude.scripts.push(finishScript('Seite steht.'))
+    // long window: the test builds the update itself
+    initAutoReply({ windowMs: 60_000, maxPerHour: 6 })
+    const t = await startThread({ projectId: p.id, title: 'Startseite', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
+    await waitForThreadIdle(t.id)
+    writeFileSync(join(getRepo().getThread(t.id)!.worktreePath!, 'index.html'), 'x')
+    getRepo().updateThread(t.id, { status: 'review' })
+    const words = { intro: 'Neu.', updates: new Map([[1, 'Seite steht.']]), recommendation: '' }
+    const events: AutoEvent[] = [{ kind: 'finished', threadId: t.id, title: 'Startseite', text: 'Seite steht.' }]
+    await sleep(5)
+    const start = new Date().toISOString()
+    const asked = await buildDigest(p.id, events, words, start)
+    expect(asked!.content).toBe('Neu.\n\n**Braucht dich**\n\n- Startseite: Seite steht. Soll ich die Änderungen ins Projekt übernehmen?')
+    expect(asked!.meta.covers).toHaveLength(1)
+    await sleep(5)
+    getRepo().addMessage({ projectId: p.id, threadId: null, role: 'user', content: 'ja' })
+    const talked = await buildDigest(p.id, events, words, start)
+    expect(talked!.content).toContain('**Fertig**')
+    expect(talked!.meta.covers).toEqual([])
   })
 
   it('Claude Code without Alraune endpoint: also no MCP servers from the user configuration, no Alraune tools allowed', () => {

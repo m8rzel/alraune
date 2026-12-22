@@ -587,7 +587,7 @@ via the save dialog.
 When a thread is finished (`review`/`done`), fails (`failed`) or has a question (`needs_you` or a thread's `decision_request`,
 decision `kind: 'choice'`; permission requests don't count), the coordinator writes a
 short message in the project chat without any user action (role `coordinator`, meta `auto: true`, `threadIds`, `threadTitles`; the UI
-appends a link per thread below it, `AutoThreadLinks` in `ChatCards.tsx`). It is only triggered by its own
+shows a link per thread above it, `AutoThreadLinks` in `ChatCards.tsx`). It is only triggered by its own
 events (`thread.finished`, `onDecisionCreated`), never by `onCoordinatorNote` – notes without a wake request trigger nothing.
 
 - **Origin:** only runs that the coordinator triggered get their own follow-up. The thread manager remembers
@@ -600,6 +600,14 @@ events (`thread.finished`, `onDecisionCreated`), never by `onCoordinatorNote` �
 
 - **Bundling:** a window of 25 s from the first event; per thread the last event counts. When triggering, it checks
   whether it is still worth mentioning (question still open, thread still in the project).
+- **Grouped update** (from two events, `DIGEST_MIN_EVENTS`): one sentence, then "Done", "Still working" and "Needs you" with
+  one line per thread, then a recommendation. The model only writes the sentences (JSON, `digestRole`,
+  `parseDigestWords`); `buildDigest` sorts the threads by their status when the message is posted, adds other running or
+  waiting threads (up to 5 each) and asks whether to apply open changes. Meta `digest: true` and `covers` (IDs of the
+  done/error notices it contains): the chat hides these notices (`withoutCoveredNotices`), they stay stored. If the user
+  wrote in the meantime, nothing is covered. Unusable JSON → no message, the notices stay.
+- **Thread titles as links** (`shared/thread-links.ts`): stored text contains the plain title; the project chat turns
+  titles in coordinator text into links with a symbol. Short one-word titles only in quotation marks or at the start of a line.
 - **Never in between:** if a coordinator turn of the user is currently running, it retries after another window. If a
   user turn takes the notes along (`takeCoordinatorNotes` → `onCoordinatorNotesTaken(projectId, taken)`), the
   own follow-up is dropped **only for the threads whose note "Thread … has finished" it took along** (notes carry

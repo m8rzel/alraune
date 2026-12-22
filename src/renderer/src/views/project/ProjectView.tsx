@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BookText, ListTodo, Maximize2, MessageSquareText, Minimize2, PanelRight, PanelRightClose, Plus, Settings } from 'lucide-react'
 import { PREF, usePref } from '../../lib/prefs'
 import { ResizeHandle } from '../../components/ResizeHandle'
@@ -14,6 +14,7 @@ import { ChatPane } from './ChatPane'
 import { ContextTab } from './ContextTab'
 import { ProjectDataProvider, useProjectData } from './ProjectData'
 import { ArtifactLinkProvider } from '../../lib/artifactLinks'
+import { ThreadLinkProvider, type ThreadLinkApi } from '../../lib/threadLinks'
 import { ThreadsTab } from './ThreadsTab'
 import { ThreadView } from './ThreadView'
 import { ContentPanel, ShowContentButton } from './ContentPanel'
@@ -288,8 +289,22 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   )
 }
 
-/** Open references to artifacts in the history (card, artifact links, mentioned titles). */
+/** Open references to artifacts and threads in the history (card, links, mentioned titles). */
 function ProjectArtifactLinks({ children }: { children: ReactNode }) {
-  const { artifacts } = useProjectData()
-  return <ArtifactLinkProvider projectArtifacts={artifacts}>{children}</ArtifactLinkProvider>
+  const { artifacts, threads, project } = useProjectData()
+  const s = useStore()
+  const links = useMemo<ThreadLinkApi>(
+    () => ({
+      find: (id) => {
+        const th = threads.find((x) => x.id === id)
+        return th && { done: th.status === 'done' || th.status === 'review', open: () => s.openThread(project.id, th.id, th.title) }
+      }
+    }),
+    [threads, project.id, s]
+  )
+  return (
+    <ThreadLinkProvider value={links}>
+      <ArtifactLinkProvider projectArtifacts={artifacts}>{children}</ArtifactLinkProvider>
+    </ThreadLinkProvider>
+  )
 }

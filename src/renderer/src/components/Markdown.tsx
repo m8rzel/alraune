@@ -6,6 +6,8 @@ import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { cx } from '../lib/format'
 import { ARTIFACT_LINK_PREFIX, parseArtifactLink } from '@shared/artifact-links'
+import { parseThreadLink, remarkThreadTitles, THREAD_LINK_PREFIX, type ThreadRef } from '@shared/thread-links'
+import { ThreadAnchor } from './ThreadAnchor'
 import { remarkArtifactTitles, useArtifactLinks, useLinkedBoards } from '../lib/artifactLinks'
 import { FileMark } from './ResultFiles'
 
@@ -70,8 +72,8 @@ function safeDecode(s: string): string {
   }
 }
 
-/** Let artifact links (leitstand://artifact/…) through, sanitize everything else as usual (javascript: and the like are dropped). */
-const urlTransform = (url: string) => (url.startsWith(ARTIFACT_LINK_PREFIX) ? url : defaultUrlTransform(url))
+/** Let artifact and thread links (leitstand://artifact/…, leitstand://thread/…) through, sanitize everything else as usual (javascript: and the like are dropped). */
+const urlTransform = (url: string) => (url.startsWith(ARTIFACT_LINK_PREFIX) || url.startsWith(THREAD_LINK_PREFIX) ? url : defaultUrlTransform(url))
 
 const components: Components = {
   // Links open externally (the main process forwards http(s) to the default browser); artifact references in the app
@@ -79,6 +81,8 @@ const components: Components = {
   a: ({ href, children }) =>
     href?.startsWith(ARTIFACT_LINK_PREFIX) ? (
       <ArtifactAnchor href={href}>{children}</ArtifactAnchor>
+    ) : href?.startsWith(THREAD_LINK_PREFIX) ? (
+      <ThreadAnchor threadId={parseThreadLink(href)}>{children}</ThreadAnchor>
     ) : (
       <FileMark
         raw={href && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') ? safeDecode(href) : ''}
@@ -121,11 +125,14 @@ const rehypePlugins: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [[re
  * Markdown in chat style (history, coordinator, docs, memory, artifacts).
  * linkTitles: make the project's mentioned artifact titles clickable (only for replies, not for user text).
  */
-export const Markdown = memo(function Markdown({ text, className, linkTitles }: { text: string; className?: string; linkTitles?: boolean }) {
+export const Markdown = memo(function Markdown({ text, className, linkTitles, threads }: { text: string; className?: string; linkTitles?: boolean; threads?: ThreadRef[] }) {
   const links = useArtifactLinks()
   const boards = useLinkedBoards(text, !!linkTitles && !!links)
   const titles = useMemo(() => (linkTitles && links ? [...links.titles, ...boards] : undefined), [linkTitles, links, boards])
-  const plugins = useMemo(() => (titles?.length ? [...remarkPlugins, [remarkArtifactTitles, { titles }] as never] : remarkPlugins), [titles])
+  const plugins = useMemo(
+    () => [...remarkPlugins, ...(threads?.length ? [[remarkThreadTitles, { threads }] as never] : []), ...(titles?.length ? [[remarkArtifactTitles, { titles }] as never] : [])],
+    [titles, threads]
+  )
   return (
     <div className={cx('md', className)}>
       <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components} urlTransform={urlTransform}>

@@ -23,8 +23,12 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { harnessPickability } from '@shared/harness-pick'
 import { plainInline, plainTitle } from '@shared/notice-text'
 import { stripArtifactLinks } from '@shared/artifact-links'
+import { composeDigest, parseDigestWords, type DigestItem, type DigestWords } from '@shared/thread-digest'
+import { latestThreadNotices, threadResultState } from '@shared/thread-result'
+import { firstSentence } from '@shared/thread-routing'
 import { internal } from '../bus'
 import { getCtx, getRepo } from '../context'
+import { nowIso } from '../db/db'
 import { resolveAccount, runAccount } from '../harness/accounts'
 import { cachedHarness, cachedHarnessFor, getAdapter } from '../harness/registry'
 import type { HarnessEvent, HarnessRunInput } from '../harness/types'
@@ -36,7 +40,8 @@ import { harnessPolicyBlock } from '../sync/harness-policy'
 import { threadRunOrigin } from '../threads/manager'
 import { type CoordinatorNote, onCoordinatorNotesTaken, postMessage } from './chat'
 import { coordinatorChoiceFor, isCoordinatorBusy, type ThreadFinishedEvent } from './coordinator'
-import { userLanguageRule } from '@shared/i18n'
+import { threadDiff } from '../review/diff'
+import { t as tr, userLanguageRule } from '@shared/i18n'
 
 export type AutoEventKind = 'finished' | 'failed' | 'question'
 
@@ -230,22 +235,38 @@ export function autoReplyRole(): string {
 - No headings, no lists for a single event, no questions to yourself, no tools. Do not make up anything that is not in the events.`
 }
 
+/** From this many events on, the message is a grouped update instead of a short text. */
+export const DIGEST_MIN_EVENTS = 2
+
+/** Role for a grouped update: the model only writes the sentences as JSON, grouping and links come from the app. */
+export function digestRole(): string {
+  return `You are the coordinator of this project in ${PRODUCT_NAME} and report on several threads at once in the project chat. ${userLanguageRule()}
+Answer only with JSON, no code block, no other text:
+{"intro": "…", "updates": [{"event": 1, "text": "…"}], "recommendation": "…"}
+- intro: one sentence with the most important news across all events. No thread titles, no greeting.
+- updates: exactly one entry per event, "event" is its number. text: one, at most two short sentences – what came out of it, why it failed, or which question the user has to answer. Do not repeat the title; it is already in front of the text.
+- If a thread changed files, ${PRODUCT_NAME} adds the question whether to apply them itself. Do not ask it.
+- recommendation: one sentence on what you suggest to the user next; empty string if the events do not support one.
+- Plain text without Markdown and without IDs, no tools. Do not make up anything that is not in the events.`
+}
+
 /** Prompt of the turn: only the batched events and a brief project status (no history). */
 export function buildAutoReplyPrompt(projectId: string, events: AutoEvent[]): string {
   const repo = getRepo()
   const project = repo.getProject(projectId)
-  const lines = events.map((e) => `- Thread "${plainTitle(e.title)}" ${KIND_TEXT[e.kind]}${e.text.trim() ? `: ${clip(plainInline(stripArtifactLinks(e.text)), 700)}` : ''}`)
+  const digest = events.length >= DIGEST_MIN_EVENTS
+  const lines = events.map((e, i) => `${digest ? `${i + 1}.` : '-'} Thread "${plainTitle(e.title)}" ${KIND_TEXT[e.kind]}${e.text.trim() ? `: ${clip(plainInline(stripArtifactLinks(e.text)), 700)}` : ''}`)
   const open = repo
     .listThreads(projectId)
     .filter((t) => ['running', 'queued', 'needs_you'].includes(t.status) && !events.some((e) => e.threadId === t.id))
     .slice(0, 5)
     .map((t) => `"${plainTitle(t.title)}" (${t.status.replace(/_/g, ' ')})`)
   const state = [`Project: ${project?.name ?? projectId}`, open.length ? `Still open: ${open.join(', ')}` : 'Nothing else is running right now.'].join('\n')
-  return `<events>\n${lines.join('\n')}\n</events>\n\n<project_state>\n${state}\n</project_state>\n\nNow write the short update for the project chat.`
+  return `<events>\n${lines.join('\n')}\n</events>\n\n<project_state>\n${state}\n</project_state>\n\n${digest ? 'Now write the JSON for the grouped update.' : 'Now write the short update for the project chat.'}`
 }
 
 /** Run input: own throwaway session, read-only, without Leitstand tools and without connectors (loop protection). */
-export function autoReplyRunInput(projectId: string, cwd: string, harness: HarnessId, prompt: string): HarnessRunInput {
+export function autoReplyRunInput(projectId: string, cwd: string, harness: HarnessId, prompt: string, systemContext = autoReplyRole()): HarnessRunInput {
   const m = autoReplyModel(projectId, harness)
   return {
     threadId: `coordinator-auto:${projectId}`,
@@ -253,7 +274,7 @@ export function autoReplyRunInput(projectId: string, cwd: string, harness: Harne
     role: 'coordinator',
     location: { kind: 'local', cwd },
     prompt,
-    systemContext: autoReplyRole(),
+    systemContext,
     skills: [],
     model: m.model,
     effort: m.effort,
@@ -265,6 +286,54 @@ export function autoReplyRunInput(projectId: string, cwd: string, harness: Harne
 }
 
 const RUN_TIMEOUT_MS = 120_000
+
+/**
+ * Sorts the threads of a grouped update by their status now, not by the status when the event came in: a thread that is
+ * working again is not "done", an answered question is gone. Also lists what else is running or waiting for the user.
+ */
+export async function buildDigest(projectId: string, events: AutoEvent[], words: DigestWords, startedAt: string): Promise<{ content: string; meta: Record<string, unknown> } | null> {
+  const repo = getRepo()
+  const messages = repo.recentMessages(projectId, null, 200).reverse()
+  // The user wrote in the meantime: they may be answering a notice, so the notices stay and keep asking
+  const talked = messages.some((m) => m.role === 'user' && m.createdAt >= startedAt)
+  const latest = latestThreadNotices(messages)
+  const covers: string[] = []
+  const items: Array<DigestItem & { id: string }> = []
+  for (const [i, e] of events.entries()) {
+    const th = repo.getThread(e.threadId)
+    if (!th || th.projectId !== projectId) continue
+    const item = { id: th.id, title: plainTitle(th.title), text: words.updates.get(i + 1) ?? firstSentence(plainInline(stripArtifactLinks(e.text))) }
+    if (e.kind === 'question') {
+      if (relevantNow(projectId, e)) items.push({ ...item, group: 'needs_you' })
+      else if (th.status === 'running' || th.status === 'queued') items.push({ ...item, group: 'working', text: th.stepText ?? '' })
+      continue
+    }
+    const notice = messages.find((m) => latest.has(m.id) && m.meta.threadId === th.id)
+    // Started again since the event: its notice belongs to the earlier run and stays where it is
+    if (th.status === 'running' || th.status === 'queued') {
+      items.push({ ...item, group: 'working', text: th.stepText ?? '' })
+      continue
+    }
+    const covered = !talked && !!notice && notice.createdAt < startedAt
+    if (covered) covers.push(notice.id)
+    if (e.kind === 'failed') {
+      items.push({ ...item, group: 'needs_you' })
+      continue
+    }
+    const diff = covered ? await threadDiff(th.id).catch(() => undefined) : undefined
+    const ask = covered && threadResultState(th.status, diff, notice.createdAt) === 'ask'
+    items.push({ ...item, group: ask ? 'needs_you' : 'done', text: ask ? `${item.text} ${tr('Should I apply the changes to the project?')}`.trim() : item.text })
+  }
+  if (!items.length) return null
+  const seen = new Set(events.map((e) => e.threadId))
+  const others = repo.listThreads(projectId).filter((x) => !seen.has(x.id))
+  const waiting = others.filter((x) => x.status === 'needs_you').slice(0, 5)
+  const working = others.filter((x) => x.status === 'running' || x.status === 'queued').slice(0, 5)
+  const open = repo.listDecisions(projectId, true)
+  for (const x of waiting) items.push({ id: x.id, group: 'needs_you', title: plainTitle(x.title), text: plainInline(open.find((d) => d.threadId === x.id)?.question ?? '') })
+  for (const x of working) items.push({ id: x.id, group: 'working', title: plainTitle(x.title), text: plainInline(x.stepText ?? '') })
+  return { content: composeDigest(words, items), meta: { digest: true, covers, threadIds: items.map((x) => x.id), threadTitles: items.map((x) => x.title) } }
+}
 
 /** Runs the turn and writes the answer into the project chat. Failures stay silent (log only). */
 export async function runAutoReply(projectId: string, events: AutoEvent[]): Promise<boolean> {
@@ -280,7 +349,9 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
     cwd = join(getCtx().dataDir, 'coordinator-cwd', projectId.replace(/[^A-Za-z0-9_-]/g, '_'))
     mkdirSync(cwd, { recursive: true })
   }
-  const input = autoReplyRunInput(projectId, cwd, harness, buildAutoReplyPrompt(projectId, events))
+  const grouped = events.length >= DIGEST_MIN_EVENTS
+  const startedAt = nowIso()
+  const input = autoReplyRunInput(projectId, cwd, harness, buildAutoReplyPrompt(projectId, events), grouped ? digestRole() : undefined)
   const handle = getAdapter(harness).start(input)
   const timer = setTimeout(() => void handle.stop().catch(() => undefined), RUN_TIMEOUT_MS)
   let last = ''
@@ -311,11 +382,18 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
   }
   // A thread that has disappeared meanwhile gets no reference
   const threads = events.map((e) => repo.getThread(e.threadId)).filter((t): t is NonNullable<typeof t> => !!t && t.projectId === projectId)
+  const words = grouped ? parseDigestWords(text) : null
+  const digest = words && (await buildDigest(projectId, events, words, startedAt))
+  // Broken JSON is not worth showing; a model that wrote plain sentences instead still gives a usable short message
+  if (grouped && !digest && (words || text.includes('{'))) {
+    console.warn('[koordinator] Grouped update not usable; keeping the done notices.')
+    return false
+  }
   postMessage({
     projectId,
     role: 'coordinator',
-    content: clip(text, 1500),
-    meta: { auto: true, harness, threadIds: threads.map((t) => t.id), threadTitles: threads.map((t) => plainTitle(t.title)) }
+    content: digest ? digest.content : clip(text, 1500),
+    meta: { auto: true, harness, ...(digest ? digest.meta : { threadIds: threads.map((t) => t.id), threadTitles: threads.map((t) => plainTitle(t.title)) }) }
   })
   repo.addEvent('coordinator.auto', { events: events.length, harness, model: input.model, effort: input.effort, costUsd: res?.costUsd, inputTokens: res?.inputTokens, outputTokens: res?.outputTokens }, projectId)
   return true
