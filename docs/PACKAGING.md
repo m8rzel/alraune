@@ -65,6 +65,12 @@ own Linux runner (netcup) in the build image `electronuserland/builder:wine`; Gi
 `size`, `sha256`, `signed`) remain those of the Mac DMG. The list is written in the `manifest` job as soon as the Mac app is
 uploaded; if Windows or Linux fails, the version still appears, just without those downloads.
 
+**GitHub releases:** the last step of the `manifest` job creates a release with the tag `v<version>` for every published
+version (`scripts/release/github-release.mjs`): the changes from `releases.json`, plus size, SHA-256 and a link for each file. The
+files stay in the bucket. Existing releases are never overwritten, so notes can be edited by hand on GitHub. If versions
+are missing, `node scripts/release/github-release.mjs releases.json --all` adds them (`--dry-run` only prints the notes;
+needs `GITHUB_TOKEN` and `GITHUB_REPOSITORY`).
+
 **Native modules without a Windows machine:** better-sqlite3 ships prebuilt N-API binaries for all platforms, node-pty
 for Windows and macOS. Only node-pty for Linux is built in the job (against the Node headers; N-API also runs in Electron that way).
 `electron-builder.yml` packs only the matching binary for each platform.

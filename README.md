@@ -45,7 +45,8 @@ npm run dist:dir
 The app is then at `dist/mac-arm64/Alraune.app`. Local builds are not signed, so open it the first time with
 right-click → Open. `npm run dist:mac` additionally builds a DMG; `npm run dist:win` and `npm run dist:linux` build
 for Windows and Linux. Official releases are built, signed and notarized in CI on every push to `main`
-(`.github/workflows/release-mac.yml`, details in `docs/PACKAGING.md`).
+(`.github/workflows/release-mac.yml`, details in `docs/PACKAGING.md`). Every version with its changes and
+downloads is listed under [Releases](https://github.com/m8rzel/alraune/releases).
 
 Data lives in `~/Library/Application Support/Alraune/data` on macOS (SQLite; `%APPDATA%\Alraune` on Windows,
 `~/.config/Alraune` on Linux). A second, separate instance, for example for testing or for device handoff on a single
