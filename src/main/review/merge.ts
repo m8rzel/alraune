@@ -1,7 +1,7 @@
 // Apply and discard the thread's changes.
 // Apply: preview via `git merge-tree --write-tree` (without touching the project folder), then after confirmation
 // build the finished tree as a commit (commit-tree) and bring it via `git merge --ff-only` into the project folder's current branch.
-// Never with uncommitted changes in the project folder, never force, never push. On conflict everything stays unchanged.
+// Never over uncommitted changes in the project folder (open files the thread did not change stay as they are), never force, never push. On conflict everything stays unchanged.
 import { existsSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { MergeMode, MergePreview, MergeResult } from '@shared/api/review'
@@ -41,6 +41,19 @@ export function parseMergeTree(out: string, code: number): { tree: string | null
     if (!conflicts.includes(l)) conflicts.push(l)
   }
   return { tree, conflicts }
+}
+
+/** Open paths that a merge writing `changed` would touch: the same path, or a file where the other side has a folder. */
+export function overlappingPaths(open: string[], changed: string[]): string[] {
+  const files = new Set(changed)
+  const folders = new Set<string>()
+  for (const c of changed) for (let i = c.indexOf('/'); i > 0; i = c.indexOf('/', i + 1)) folders.add(c.slice(0, i))
+  return open.filter((raw) => {
+    const p = raw.replace(/\/$/, '') // nested repos are reported as "folder/"
+    if (files.has(p) || folders.has(p)) return true
+    for (let i = p.indexOf('/'); i > 0; i = p.indexOf('/', i + 1)) if (files.has(p.slice(0, i))) return true
+    return false
+  })
 }
 
 async function mergeTree(host: GitHost, repoTop: string, ours: string, theirs: string): Promise<{ tree: string | null; conflicts: string[] }> {
@@ -83,12 +96,11 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
 
   const h = wd.host
   const [status, target, snap, projectHead] = await Promise.all([
-    gitOutAt(h, wd.repoTop, ['status', '--porcelain', '-z', '--untracked-files=all']),
+    gitOutAt(h, wd.repoTop, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']),
     h.run(wd.repoTop, ['symbolic-ref', '--short', '-q', 'HEAD']),
     snapshotFor(wd),
     gitOutAt(h, wd.repoTop, ['rev-parse', 'HEAD'])
   ])
-  preview.dirtyFiles = parsePorcelainZ(status)
   preview.targetBranch = target.ok ? target.out.trim() : null
   preview.worktreeUncommitted = snap.dirtyFiles.length
   out.projectHead = projectHead
@@ -100,7 +112,6 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
   if (RUNNING.has(wd.thread.status) || isThreadActive(wd.thread.id)) return block(t('The thread is still working – merge after the run.'))
   if (!preview.targetBranch) return block(t('No branch is checked out in the project folder (detached HEAD).'))
   if (preview.targetBranch === wd.branch) return block(t('The thread branch itself is checked out in the project folder.'))
-  if (preview.dirtyFiles.length) return block(tn(preview.dirtyFiles.length, 'The project folder has uncommitted changes ({count} file). Commit or stash them first, then merge.', 'The project folder has uncommitted changes ({count} files). Commit or stash them first, then merge.'))
   if (!preview.files.length) return block(t('No changes compared to the project.'))
 
   // Probe commit for uncommitted worktree changes: only an object, no ref is changed
@@ -111,6 +122,11 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
   if (mt.conflicts.length) return block(tn(mt.conflicts.length, 'Conflict in {count} file – cannot merge.', 'Conflict in {count} files – cannot merge.'))
   // Result equals the project state (e.g. already applied after a squash): no empty commit
   if (mt.tree === (await gitOutAt(h, wd.repoTop, ['rev-parse', `${projectHead}^{tree}`]))) return block(t('The changes are already in the project.'))
+  // Open changes in the project folder only matter where the merge would write; everything else stays as it is
+  const changed = (await gitOutAt(h, wd.repoTop, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', projectHead, mt.tree!])).split('\0').filter(Boolean)
+  preview.dirtyFiles = overlappingPaths(parsePorcelainZ(status), changed)
+  if (preview.dirtyFiles.length)
+    return block(tn(preview.dirtyFiles.length, 'The project folder has uncommitted changes in {count} file that this thread also changes. Commit or stash it first, then merge.', 'The project folder has uncommitted changes in {count} files that this thread also changes. Commit or stash them first, then merge.'))
   preview.ok = true
   return out
 }
@@ -141,13 +157,13 @@ export async function mergeThread(threadId: string, mode: MergeMode, message?: s
   if (mode !== 'merge' && mode !== 'squash') throw new Error(t('Unknown merge mode'))
   const first = await prepare(threadId)
   if ('unavailable' in first) return { ok: false, commit: null, conflicts: [], message: first.unavailable }
-  if (!first.preview.ok) return { ok: false, commit: null, conflicts: first.preview.conflicts, message: first.preview.blocker ?? t('Cannot merge') }
+  if (!first.preview.ok) return { ok: false, commit: null, conflicts: first.preview.conflicts, dirtyFiles: first.preview.dirtyFiles, message: first.preview.blocker ?? t('Cannot merge') }
   const wd = first.wd
   await commitWorktreeChanges(wd)
   // Check again after recording (the project folder might have changed in the meantime)
   const p = await prepare(threadId)
   if ('unavailable' in p) return { ok: false, commit: null, conflicts: [], message: p.unavailable }
-  if (!p.preview.ok || !p.tree || !p.projectHead || !p.source) return { ok: false, commit: null, conflicts: p.preview.conflicts, message: p.preview.blocker ?? t('Cannot merge') }
+  if (!p.preview.ok || !p.tree || !p.projectHead || !p.source) return { ok: false, commit: null, conflicts: p.preview.conflicts, dirtyFiles: p.preview.dirtyFiles, message: p.preview.blocker ?? t('Cannot merge') }
 
   const title = wd.thread.title
   const msg = (message?.trim() || (mode === 'squash' ? title : `Merge thread “${title}” (${wd.branch})`)) + `\n\n${PRODUCT_NAME} thread ${wd.thread.id}, branch ${wd.branch}`
