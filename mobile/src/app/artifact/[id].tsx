@@ -1,6 +1,7 @@
 // Artifact as a full-screen modal like in the Claude iOS app: X on the left, on the right a pill of Share and "…".
 // The preview runs in a WebView (address on the Mac with a short-lived token, in demo mode finished HTML).
 // In the "…" sheet: versions, comments and "Request changes" (goes as a comment to the thread or the coordinator).
+// Designs: tapping a board in the overview opens it large (BoardViewer).
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { ActivityIndicator, Alert, Linking, Share, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -10,6 +11,8 @@ import { Ellipsis, Share as ShareIcon } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, type Artifact, type ArtifactComment, type ArtifactVersion, type Project } from '@/api/contract'
 import { errorText, type ArtifactRuntime } from '@/api/transport'
 import { runtimeBridgeScript } from '@/lib/artifactRuntime'
+import { designOverviewScript, parseBoardMessage, type Board } from '@/lib/designBoards'
+import { BoardViewer } from '@/components/BoardViewer'
 import { ArtifactThumb, kindLabel } from '@/components/ArtifactThumb'
 import { FormSheet } from '@/components/FormSheet'
 import { FloatPill, Header, Screen } from '@/components/Screen'
@@ -91,14 +94,17 @@ export default function ArtifactScreen() {
   // Live parts: the page's requests go via the remote control to the Mac (read only); responses go back into the page
   const web = useRef<ComponentRef<typeof WebView>>(null)
   const runtime = preview.state === 'ready' ? preview.runtime : null
+  const [boards, setBoards] = useState<{ list: Board[]; index: number | null }>({ list: [], index: null })
   const onRuntimeMessage = (data: string) => {
-    if (!runtime || !transport) return
     let m: { __lsMobile?: unknown; id?: unknown; body?: unknown }
     try {
       m = JSON.parse(data) as typeof m
     } catch {
       return
     }
+    const board = previewPrefix ? parseBoardMessage(m) : null
+    if (board) return setBoards({ list: board.boards, index: board.index })
+    if (!runtime || !transport) return
     if (m.__lsMobile !== 1 || typeof m.id !== 'number' || !Number.isInteger(m.id)) return
     const id = m.id
     const answer = (reply: unknown) => web.current?.injectJavaScript(`window.__lsMobileReply && window.__lsMobileReply(${id}, ${JSON.stringify(reply ?? null)}); true;`)
@@ -157,6 +163,7 @@ export default function ArtifactScreen() {
               ref={web}
               source={preview.source}
               {...(preview.runtime ? { injectedJavaScriptBeforeContentLoaded: runtimeBridgeScript(preview.runtime) } : {})}
+              {...(previewPrefix ? { injectedJavaScript: designOverviewScript } : {})}
               onMessage={(e) => onRuntimeMessage(e.nativeEvent.data)}
               // Everything goes through onShouldStartLoadWithRequest: with a narrow list the library opened foreign URLs itself and unasked
               originWhitelist={['*']}
@@ -174,6 +181,8 @@ export default function ArtifactScreen() {
               onShouldStartLoadWithRequest={(req) => {
                 // Only the preview itself may load; outbound links at most after asking, in Safari
                 if (allowedInPreview(req.url)) return true
+                // Board tiles of a design are shown as srcdoc (designBoards.ts)
+                if (!req.isTopFrame && req.url === 'about:srcdoc' && previewPrefix) return true
                 if (req.isTopFrame) askOpenExternal(req.url)
                 return false
               }}
@@ -239,6 +248,19 @@ export default function ArtifactScreen() {
         />
       </BottomSheet>
 
+      {previewPrefix ? (
+        <BoardViewer
+          boards={boards.list}
+          index={boards.index}
+          prefix={previewPrefix}
+          onIndex={(i) => setBoards((b) => ({ ...b, index: i }))}
+          onClose={() => setBoards((b) => ({ ...b, index: null }))}
+          onReload={() => {
+            setBoards({ list: [], index: null })
+            retry()
+          }}
+        />
+      ) : null}
       <VersionsSheet visible={sub === 'versions'} onClose={() => setSub(null)} macId={mac} artifactId={id} />
       <CommentsSheet visible={sub === 'comments'} onClose={() => setSub(null)} macId={mac} artifactId={id} />
       <EditSheet visible={sub === 'edit'} onClose={() => setSub(null)} macId={mac} artifact={a} />

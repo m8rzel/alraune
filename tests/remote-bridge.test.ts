@@ -310,7 +310,7 @@ describe('remote control on the peer server', () => {
     expect(await page.text()).toBe('<p>hi</p>')
     expect((await fetch(`${url}/leitstand/artifact/falsch/`)).status).toBe(403)
     expect((await fetch(`${url}${result.path}fehlt.css`)).status).toBe(404)
-    expect(page.headers.get('content-security-policy')).toBe("default-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
+    expect(page.headers.get('content-security-policy')).toBe("default-src 'self'; form-action 'none'; frame-ancestors 'self'; base-uri 'none'")
     // other paths still need the header, also via detours behind the preview prefix
     expect((await fetch(`${url}/leitstand/remote/events`)).status).toBe(403)
     const sneaky = await fetch(`${url}/leitstand/artifact/${result.token}/../../remote/call`, { method: 'GET' })

@@ -682,4 +682,9 @@ export default {
   'Show threads': 'Threads anzeigen',
   'Show threads, something new': 'Threads anzeigen, es gibt Neues',
   'unread': 'ungelesen',
+  // Board of a design, opened large
+  'Board': 'Board',
+  '{index} of {count}': '{index} von {count}',
+  'Previous board': 'Vorheriges Board',
+  'Next board': 'Nächstes Board',
 } satisfies Record<string, string>

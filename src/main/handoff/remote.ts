@@ -203,9 +203,10 @@ export const ARTIFACT_PREVIEW_PREFIX = '/leitstand/artifact/'
 const MAX_TOKENS = 100
 /**
  * In the app all artifacts share one origin with /leitstand/remote/*: in addition to the artifact's CSP
- * no forms, no framing, no base redirection, no referrer.
+ * no forms, no base redirection, no referrer. Framing only by the same origin: designs show their boards
+ * (boards/*.html) as iframes in the overview; foreign pages still may not embed the preview.
  */
-const PREVIEW_CSP_EXTRA = "; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+const PREVIEW_CSP_EXTRA = "; form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
 const MAX_TEXT = 200_000
 
 const str = (v: unknown, name: string, max = 200): string => {
