@@ -49,6 +49,8 @@ import { UsageRing } from '../../components/composer/UsageRing'
 import { DecisionCard } from '../../components/DecisionCard'
 import { Markdown } from '../../components/Markdown'
 import { MenuButton, type MenuEntry } from '../../components/Menu'
+import { UserText } from '../../components/UserText'
+import { SelectionReply } from '../../components/SelectionReply'
 import { continueInNewThread, MessageShell, quoteFor } from '../../components/MessageActions'
 import { MoveThreadDialog } from '../../components/MoveThreadDialog'
 import { confirmDeleteThread } from '../../components/deleteThread'
@@ -509,7 +511,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         <MessageShell key={m.id} m={m} text={parts.text} align="end" locked={!!lockedBy} onReply={() => setDraft(quoteFor(parts.text))}>
           <MessageTags list={tagged.tags} />
           <MessageFiles list={parts.attachments} meta={m.meta} messageId={m.id} projectId={m.projectId} />
-          {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap">{parts.text}</div>}
+          {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap"><UserText text={parts.text} /></div>}
           <DeliveryNote meta={m.meta} />
           {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? (
             <span className="flex items-center gap-1 text-xs text-faint">
@@ -728,6 +730,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
             )}
           </div>
           </FileMarksProvider>
+          {!lockedBy && <SelectionReply key={threadId} scrollRef={scroller} onSend={send} />}
         </div>
       )}
       {filesOpen && <ChatFilesDialog threadId={threadId} projects={inbox ? (projectList.data ?? []).filter((p) => p.id !== project.id && !p.archived && !!p.path && isLocal(p.location)) : undefined} onClose={() => setFilesOpen(false)} />}

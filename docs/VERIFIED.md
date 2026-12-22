@@ -176,6 +176,7 @@ model: whether Claude Code, Codex & co. really set the `user_words` parameter an
 | Deleting a chat (sidebar "···", right-click, title menu) | – | data gone, artifact stays, chat folder moved to the trash, locks for a running run/another device/own worktree, sync does not recreate the chat (`thread-delete.test.ts`); typecheck | menu and confirmation not clicked through in the app; on other devices the chat deliberately remains |
 | Deleting your own message ("···" in the hover bar) | – | only your own messages, others stay, lock for another device, sync does not recreate it (`thread-delete.test.ts`); typecheck | not clicked through in the app; harness/coordinator keep the text in their session |
 | Editing your own message in place (pencil) | – | only your own text changes, tasks and attachments stay, notice to the agent exactly once (`thread-delete.test.ts`); typecheck | field not clicked through in the app; no new run after saving |
+| Replying to selected text | Test instance with the fake harness: selecting in a chat and in the project chat opens the field, typing lands in it, Enter sends quote plus reply, Esc and a click next to it close it, a started reply stays | quote and display split (`quote.test.ts`) | dictation in the field, incognito chat and scrolling with the field open not clicked through |
 
 ## Sync robustness
 

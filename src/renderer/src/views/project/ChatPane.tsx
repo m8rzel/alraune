@@ -3,6 +3,7 @@ import type { MessageTag } from '@shared/tags'
 import { ChevronDown } from 'lucide-react'
 import type { Message } from '@shared/types'
 import { Composer } from '../../components/Composer'
+import { SelectionReply } from '../../components/SelectionReply'
 import { CoordinatorFooter } from '../../components/composer/CoordinatorFooter'
 import { Spinner } from '../../components/ui'
 import { BrandMark } from '../../components/BrandMark'
@@ -202,6 +203,7 @@ export function ChatPane() {
           )}
         </div>
       </div>
+      {!locked && <SelectionReply key={pid} scrollRef={scroller} onSend={send} />}
       {showJump && (
         <button
           aria-label={t('Jump to end')}

@@ -255,7 +255,7 @@ export function HomeView() {
             {ghost}
           </div>
         </div>
-        <IncognitoMessages chat={chat} />
+        <IncognitoMessages chat={chat} onSend={sendIncognito} />
         <div className="mx-auto flex w-full max-w-[720px] flex-none flex-col gap-2 px-6 pb-5">
           {composer}
           <IncognitoNote />

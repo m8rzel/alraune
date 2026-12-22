@@ -390,6 +390,8 @@ export default {
   'Continue in new thread': 'In neuem Thread fortsetzen',
   'Message actions': 'Nachrichtenaktionen',
   'Reply': 'Antworten',
+  'Reply to selection': 'Auf Auswahl antworten',
+  'Write a reply': 'Antwort schreiben',
   'More': 'Mehr',
   'Edit message': 'Nachricht bearbeiten',
   'The message disappears from the history. Whatever the agent has already read, it still knows.': 'Die Nachricht verschwindet aus dem Verlauf. Was der Agent schon gelesen hat, weiß er weiterhin.',

@@ -744,6 +744,10 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   `role = user`, not while writing, not if the project or chat is on another device. The row disappears
   from `messages`; the harness's or coordinator's session still knows the text. Event `message.deleted` (provisional
   lists), plus `thread.updated` or `chat.changed`; deletion marker `deleted_messages` as for threads.
+- **Replying to selected text** (`components/SelectionReply.tsx`, `lib/quote.ts`): selecting text in a transcript (thread, project chat,
+  incognito) opens a small reply field at the selection. It sends an ordinary message through the same `send` as the composer, with the
+  selection as a leading Markdown quote (`> …`, max. 2000 characters); there is no separate reference to the message. `UserText` shows a
+  leading quote set apart. The field does not take the focus, so ⌘C still copies the selection; typing goes into it.
 - **Editing your own message** (`messages/edit.ts`, `messages.edit`; the pencil in the hover bar opens a field in place of the
   bubble with "Cancel"/"Save", Enter saves, Escape cancels): only `role = user`/`kind = text`, same locks as
   deleting. Only the visible text changes, tasks and attachments stay. The session cannot be rewound and

@@ -11,6 +11,7 @@ import { AlertTriangle, CornerDownRight, Info, MessageCircle, Wrench } from 'luc
 import type { Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { DecisionCard } from '../../components/DecisionCard'
+import { UserText } from '../../components/UserText'
 import { continueInNewThread, MessageShell, quoteFor } from '../../components/MessageActions'
 import { Markdown } from '../../components/Markdown'
 import { RuleDialog } from '../../components/RuleDialog'
@@ -94,7 +95,7 @@ export function ChatMessage({
       >
         <MessageTags list={tagged.tags} />
         <MessageFiles list={parts.attachments} meta={m.meta} messageId={m.id} projectId={m.projectId} />
-        {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in">{parts.text}</div>}
+        {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in"><UserText text={parts.text} /></div>}
         <RoutedThreads m={m} />
       </MessageShell>
     )

@@ -5,6 +5,8 @@ import { AlertCircle, Ghost, Wrench } from 'lucide-react'
 import type { IncognitoChat as Chat } from '@shared/api/incognito'
 import { HARNESS_LABELS } from '@shared/types'
 import { Markdown } from './Markdown'
+import { SelectionReply } from './SelectionReply'
+import { UserText } from './UserText'
 import { Spinner } from './ui'
 import { useStickToBottom } from '../lib/stickToBottom'
 
@@ -20,7 +22,7 @@ export function IncognitoNote() {
   )
 }
 
-export function IncognitoMessages({ chat }: { chat: Chat }) {
+export function IncognitoMessages({ chat, onSend }: { chat: Chat; onSend: (text: string) => Promise<unknown> | unknown }) {
   const scroller = useRef<HTMLDivElement>(null)
   useStickToBottom(scroller, chat.id)
   const waiting = chat.status === 'running' && !chat.messages.some((m, i) => i === chat.messages.length - 1 && m.role !== 'user')
@@ -31,7 +33,7 @@ export function IncognitoMessages({ chat }: { chat: Chat }) {
           if (m.role === 'user')
             return (
               <div key={m.id} className="flex justify-end">
-                <div className="selectable max-w-[480px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap">{m.text}</div>
+                <div className="selectable max-w-[480px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap"><UserText text={m.text} /></div>
               </div>
             )
           if (m.role === 'tool')
@@ -61,6 +63,7 @@ export function IncognitoMessages({ chat }: { chat: Chat }) {
           </div>
         )}
       </div>
+      <SelectionReply key={chat.id} scrollRef={scroller} onSend={onSend} />
     </div>
   )
 }

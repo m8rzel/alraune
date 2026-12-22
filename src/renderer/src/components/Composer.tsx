@@ -94,7 +94,7 @@ interface DictationHost {
  * (vorläufig, kursiv), dazu der echte Eingangspegel. Stopp übernimmt den Text, Escape verwirft nur den diktierten Teil.
  * Web Speech nur als Rückfall, wenn der Helfer fehlt (z. B. außerhalb von macOS).
  */
-function useDictation(host: DictationHost) {
+export function useDictation(host: DictationHost) {
   const [native, setNative] = useState<DictationAvailability | null>(null)
   const [state, setState] = useState<DictationState>(IDLE)
   const stateRef = useRef(state)
