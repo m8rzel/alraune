@@ -10,6 +10,8 @@
 #   updates/latest.yml + EXE                    auto-update Windows
 #   updates/latest-linux.yml + AppImage         auto-update Linux (AppImage; the .deb is updated by installing the new .deb)
 # Every version also gets a GitHub release (tag v<version>) with its changes and links to the files above.
+# Users only ever see alraune.work: the website passes builds/ through as /download/<file> and updates/ as /updates/<file>.
+# Versions up to 0.1.77 still read updates/ directly from the bucket, so it must stay public.
 # Repo secrets: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY
 # When started via workflow_dispatch on another branch, only Windows and Linux are built, without upload.
 name: App Build
@@ -404,7 +406,7 @@ jobs:
             cat err.txt; exit 1
           fi
           export ARTIFACTS="[$MAC${WINDOWS:+,${WINDOWS:1:-1}}${LINUX:+,${LINUX:1:-1}}]"
-          node scripts/release/manifest.mjs releases.json "$version" "$S3_ENDPOINT" "$S3_BUCKET"
+          node scripts/release/manifest.mjs releases.json "$version"
           aws --endpoint-url "$S3_ENDPOINT" s3 cp releases.json "s3://$S3_BUCKET/releases.json" --acl public-read \
             --content-type application/json --cache-control "max-age=60"
           echo "### Alraune $version" >> "$GITHUB_STEP_SUMMARY"

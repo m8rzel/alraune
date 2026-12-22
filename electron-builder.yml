@@ -119,8 +119,9 @@ dmg:
       y: 215
       type: link
       path: /Applications
-# Update source: ends up in the app as app-update.yml; CI uploads latest-mac.yml and the ZIP there
+# Update source: ends up in the app as app-update.yml; CI uploads latest-mac.yml and the ZIP to
+# updates/ in the bucket, the website passes them through under alraune.work/updates (up to 0.1.77 the app read the bucket directly)
 publish:
   provider: generic
-  url: https://alraune.nbg1.your-objectstorage.com/updates
+  url: https://alraune.work/updates
   channel: latest

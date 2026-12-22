@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -27,21 +27,29 @@ let list: string
 let server: Server
 let url: string
 let existing: string[]
+let existingBody: string
+let patched: string[]
 let created: { tag_name: string; target_commitish: string; make_latest: string; body: string }[]
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'gh-release-'))
   list = join(dir, 'releases.json')
   existing = []
+  existingBody = 'Edited by hand'
+  patched = []
   created = []
   server = createServer((req, res) => {
     if (req.method === 'GET') {
       res.statusCode = existing.includes(req.url!.split('/').pop()!) ? 200 : 404
-      return void res.end('{}')
+      return void res.end(JSON.stringify({ id: 7, body: existingBody }))
     }
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
+      if (req.method === 'PATCH') {
+        patched.push(JSON.parse(body).body)
+        return void res.end('{}')
+      }
       created.push(JSON.parse(body))
       res.statusCode = 201
       res.end('{"html_url":"ok"}')
@@ -71,6 +79,7 @@ it('leaves an existing release alone', async () => {
   existing = ['v0.1.3']
   await release([version(3)])
   expect(created).toEqual([])
+  expect(patched).toEqual([])
 })
 
 it('--all adds the missing versions, oldest first, and only the newest is "latest"', async () => {
@@ -87,6 +96,22 @@ it('notes list changes and all downloads, without mentions or markup from commit
   await release([version(3, { changes: ['Ask @someone about <b>*this*</b>'], downloads: [version(3), win] })])
   const { body } = created[0]
   expect(body).toContain('- Ask @\u200bsomeone about &lt;b>\\*this\\*&lt;/b>')
-  expect(body).toContain('| macOS (Apple Silicon) | [Alraune-0.1.3-arm64.dmg](https://files.test/Alraune-0.1.3-arm64.dmg) | 150 MB | `sum3` |')
-  expect(body).toContain('| Windows (x64) | [A.exe](https://files.test/A.exe) | 100 MB | `w` |')
+  expect(body).toContain('| macOS (Apple Silicon) | [Alraune-0.1.3-arm64.dmg](https://alraune.work/download/Alraune-0.1.3-arm64.dmg) | 150 MB | `sum3` |')
+  expect(body).toContain('| Windows (x64) | [A.exe](https://alraune.work/download/A.exe) | 100 MB | `w` |')
+})
+
+it('also runs when started through a symlink (like /tmp on macOS)', async () => {
+  const link = join(dir, 'release-scripts')
+  symlinkSync(resolve('scripts/release'), link)
+  writeFileSync(list, JSON.stringify({ releases: [version(3)] }))
+  const { stdout } = await run(process.execPath, [join(link, 'github-release.mjs'), list, '--dry-run'])
+  expect(stdout).toContain('# v0.1.3')
+})
+
+it('changes only the bucket links of an existing release', async () => {
+  existing = ['v0.1.3']
+  existingBody = 'Edited by hand [x.dmg](https://alraune.nbg1.your-objectstorage.com/builds/x.dmg) kept'
+  await release([version(3)])
+  expect(created).toEqual([])
+  expect(patched).toEqual(['Edited by hand [x.dmg](https://alraune.work/download/x.dmg) kept'])
 })

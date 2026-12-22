@@ -1,15 +1,15 @@
 // Updates releases.json: new version first, with the commit subjects since the previous version.
-// Usage (CI, job "manifest" in release-mac.yml): node scripts/release/manifest.mjs <releases.json> <version> <s3-endpoint> <bucket>
+// Usage (CI, job "manifest" in release-mac.yml): node scripts/release/manifest.mjs <releases.json> <version>
 // The version's files arrive as JSON in ARTIFACTS, one entry each { platform, file, size, sha256, stable, signed? }:
 //   platform  macos-arm64 | windows-x64 | linux-x64-appimage | linux-x64-deb
-//   file      file name under builds/, stable the fixed name under latest/
+//   file      file name under builds/, stable the fixed name under latest/ (both in the bucket)
 // The fields file/url/size/sha256/platform/signed of the version itself remain those of the Mac DMG (that is how the website reads them so far);
 // all platforms are listed under downloads as well.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const [manifestPath, version, endpoint, bucket] = process.argv.slice(2)
-if (!bucket) throw new Error('Usage: manifest.mjs <releases.json> <version> <endpoint> <bucket> (files in ARTIFACTS)')
+const [manifestPath, version] = process.argv.slice(2)
+if (!version) throw new Error('Usage: manifest.mjs <releases.json> <version> (files in ARTIFACTS)')
 const artifacts = JSON.parse(process.env.ARTIFACTS ?? '[]').filter((a) => a && a.file)
 const mac = artifacts.find((a) => a.platform === 'macos-arm64')
 if (!mac) throw new Error('ARTIFACTS without macos-arm64')
@@ -40,13 +40,14 @@ const changes = git('log', '--no-merges', '--format=%s', ...range, '--', '.', ':
   .filter(Boolean)
   .slice(0, MAX_CHANGES)
 
-const host = new URL(endpoint).host
-const base = `https://${bucket}.${host}`
+// Public addresses go through alraune.work (website repo: src/lib/download.ts), never directly to the bucket
+const base = 'https://alraune.work/download'
+const OS = { 'macos-arm64': 'mac', 'windows-x64': 'windows', 'linux-x64-appimage': 'linux', 'linux-x64-deb': 'deb' }
 const downloads = artifacts.map((a) => ({
   platform: a.platform,
   file: a.file,
-  url: `${base}/builds/${a.file}`,
-  stableUrl: `${base}/latest/${a.stable}`,
+  url: `${base}/${a.file}`,
+  stableUrl: `${base}?os=${OS[a.platform]}`,
   size: Number(a.size),
   sha256: a.sha256,
   signed: a.signed === true || a.signed === '1',

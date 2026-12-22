@@ -1,13 +1,17 @@
 // Creates a GitHub release (tag v<version>, notes, download links) for versions listed in releases.json.
 // Usage: node scripts/release/github-release.mjs <releases.json> [--all] [--dry-run]
 //   default    only the newest version (CI, job "github-release" in release-mac.yml)
-//   --all      every version in the list that has no release yet, oldest first
+//   --all      every version in the list that has no release yet, oldest first; releases that still link
+//              to the bucket get their links changed to alraune.work
 //   --dry-run  print the notes, create nothing
 // Env: GITHUB_TOKEN (contents: write), GITHUB_REPOSITORY (owner/repo)
-// The files themselves stay in object storage; the release links to them. An existing release is never changed,
-// so notes edited by hand on GitHub are kept.
-import { readFileSync } from 'node:fs'
+// The files themselves stay in object storage; the release links to them through alraune.work/download/<file>.
+// Apart from those links an existing release is never changed, so notes edited by hand on GitHub are kept.
+import { readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+
+const DOWNLOAD_BASE = 'https://alraune.work/download/'
+const BUCKET_LINK = /https:\/\/[\w.-]+\.your-objectstorage\.com\/builds\//g
 
 const PLATFORMS = {
   'macos-arm64': 'macOS (Apple Silicon)',
@@ -38,7 +42,7 @@ export function releaseNotes(entry) {
     '| --- | --- | --- | --- |',
     ...downloads.map(
       (d) =>
-        `| ${PLATFORMS[d.platform] ?? d.platform} | [${d.file}](${d.url}) | ${(d.size / 1e6).toFixed(0)} MB | \`${d.sha256}\` |`
+        `| ${PLATFORMS[d.platform] ?? d.platform} | [${d.file}](${DOWNLOAD_BASE}${d.file}) | ${(d.size / 1e6).toFixed(0)} MB | \`${d.sha256}\` |`
     ),
     '',
     `Built on ${entry.date.slice(0, 10)}.`,
@@ -82,19 +86,32 @@ async function main() {
       },
     })
 
+  // GitHub limits bursts of new content
+  const pause = () => (todo.length > 1 ? new Promise((r) => setTimeout(r, 1500)) : undefined)
+
   for (const entry of todo) {
     const tag = `v${entry.version}`
     const found = await api(`releases/tags/${tag}`)
     if (found.ok) {
-      console.log(`${tag}: already there`)
+      const { id, body } = await found.json()
+      const fixed = (body ?? '').replace(BUCKET_LINK, DOWNLOAD_BASE)
+      if (fixed === (body ?? '')) {
+        console.log(`${tag}: already there`)
+        continue
+      }
+      const res = await api(`releases/${id}`, { method: 'PATCH', body: JSON.stringify({ body: fixed }) })
+      if (!res.ok) throw new Error(`${tag}: ${res.status} ${await res.text()}`)
+      console.log(`${tag}: links changed to alraune.work`)
+      await pause()
       continue
     }
     if (found.status !== 404) throw new Error(`${tag}: ${found.status} ${await found.text()}`)
     const res = await api('releases', { method: 'POST', body: JSON.stringify(releaseBody(entry, entry === releases[0])) })
     if (!res.ok) throw new Error(`${tag}: ${res.status} ${await res.text()}`)
     console.log(`${tag}: ${(await res.json()).html_url}`)
-    if (todo.length > 1) await new Promise((r) => setTimeout(r, 1500)) // GitHub limits bursts of new content
+    await pause()
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main()
+// realpath: on macOS /tmp is a symlink, so the paths would differ and the script would silently do nothing
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await main()

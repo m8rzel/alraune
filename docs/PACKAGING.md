@@ -30,6 +30,8 @@ start and every 30 minutes and downloads in the background. If an update has bee
 after start and no thread is running, it restarts immediately; otherwise the sidebar (bottom left) and Settings → General
 show "Restart", and at the latest it is installed on quit. Versions up to 0.1.16 could not update themselves and must be
 installed once by hand from the DMG. Nobody cleans up old ZIPs under `updates/` yet.
+The app reads the feed from `https://alraune.work/updates`; the website passes it through from the bucket. Versions up to
+0.1.77 read the bucket directly, so `updates/` there must stay public.
 
 ## Dictation (native helper)
 
@@ -67,7 +69,8 @@ uploaded; if Windows or Linux fails, the version still appears, just without tho
 
 **GitHub releases:** the last step of the `manifest` job creates a release with the tag `v<version>` for every published
 version (`scripts/release/github-release.mjs`): the changes from `releases.json`, plus size, SHA-256 and a link for each file. The
-files stay in the bucket. Existing releases are never overwritten, so notes can be edited by hand on GitHub. If versions
+files stay in the bucket, all links go through `https://alraune.work/download/<file>`. Apart from old bucket links, existing
+releases are never changed, so notes can be edited by hand on GitHub. If versions
 are missing, `node scripts/release/github-release.mjs releases.json --all` adds them (`--dry-run` only prints the notes;
 needs `GITHUB_TOKEN` and `GITHUB_REPOSITORY`).
 
