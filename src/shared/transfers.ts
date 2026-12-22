@@ -2,7 +2,7 @@
 // welche Zeilen/Platzhalter an einer Nachricht stehen. Reine Logik, getestet in tests/transfers-view.test.ts.
 import type { MessageAttachment } from './attachments'
 import type { SyncTransfer } from './api/sync'
-import { cleanFileRefs, localFiles } from './synced-files'
+import { cleanFileRefs, localFiles, safeFileName } from './synced-files'
 import { localeTag, t as tr } from './i18n'
 
 export type TransferTone = 'muted' | 'active' | 'ok' | 'danger'
@@ -104,7 +104,7 @@ export interface MessageFileItem {
 
 /**
  * Was an einer Nachricht zu Anhängen steht: die Kacheln (ohne Pfade des anderen Geräts) und darunter je Datei eine
- * Zeile – laufende/fehlgeschlagene Übertragungen sowie Platzhalter für angekündigte, noch nicht geholte Dateien.
+ * Zeile – laufende/fehlgeschlagene Übertragungen (bei Bildern mit Vorschau nur fehlgeschlagene/abgebrochene) sowie Platzhalter für angekündigte, noch nicht geholte Dateien.
  * rows: Übertragungen dieses Projekts (alle Zustände), now: für „kürzlich fertig“.
  */
 export function messageFileView(
@@ -122,7 +122,10 @@ export function messageFileView(
   const items: MessageFileItem[] = []
   // Eigene Uploads dieses Geräts
   const ups = mine.filter((r) => r.direction === 'up')
-  for (const t of ups) if (recent(t)) items.push({ id: t.id, name: t.name, size: t.size, transfer: t })
+  // Ein Bild ist schon als Vorschau zu sehen: eine Zeile braucht es nur, wenn etwas nicht geklappt hat (oder abgebrochen ist)
+  const previews = new Set(attachments.flatMap((a) => (a.kind === 'image' ? [safeFileName(a.path)] : [])))
+  const quiet = (t: SyncTransfer) => (t.state === 'done' || t.state === 'running' || t.state === 'pending') && previews.has(t.name)
+  for (const t of ups) if (recent(t) && !quiet(t)) items.push({ id: t.id, name: t.name, size: t.size, transfer: t })
   // Von anderswo: Verweise ohne eigenen Upload. Die Pfade im Text gehören dann zum anderen Gerät – nicht als Kachel zeigen.
   const upIds = new Set(ups.map((r) => r.id))
   const foreign = refs.length > 0 && !refs.some((r) => upIds.has(r.b))

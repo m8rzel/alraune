@@ -112,6 +112,19 @@ describe('An der Nachricht', () => {
     expect(messageFileView({ files: [ref(B1, 'a.pdf')] }, fromText, 'm1', [done], NOW + DONE_VISIBLE_MS).attachments).toBe(fromText)
   })
 
+  it('eigenes Bild mit Vorschau: keine Zeile darunter, außer es klappt nicht', () => {
+    const list: MessageAttachment[] = [
+      { kind: 'image', path: '/Users/test/data/attachments/image.png', name: 'image.png' },
+      { kind: 'file', path: '/Users/test/data/attachments/a.pdf', name: 'a.pdf' }
+    ]
+    const img = (state: SyncTransfer['state']) => t({ id: B1, name: 'image.png', state })
+    const items = (...rows: SyncTransfer[]) => messageFileView({}, list, 'm1', rows, NOW).items.map((i) => i.name)
+    for (const state of ['pending', 'running', 'done'] as const) expect(items(img(state))).toEqual([])
+    for (const state of ['failed', 'cancelled', 'skipped'] as const) expect(items(img(state))).toEqual(['image.png'])
+    // andere Dateien behalten ihre Zeile
+    expect(items(img('done'), t({ id: B2, name: 'a.pdf', state: 'done' }))).toEqual(['a.pdf'])
+  })
+
   it('von anderswo: Platzhalter „wird geholt“, laufendes Holen, keine Pfade des anderen Geräts', () => {
     const meta = { files: [ref(B1, 'a.pdf'), ref(B2, 'b.png', 2 * MB)] }
     const v = messageFileView(meta, fromText, 'm1', [], NOW)
