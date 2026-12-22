@@ -63,6 +63,7 @@ import { TerminalView } from '../../components/TerminalView'
 import { Button, Chip, Empty, IconButton, Spinner } from '../../components/ui'
 import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
 import { useStickToBottom } from '../../lib/stickToBottom'
+import { useWindowFocused } from '../../lib/seen'
 import { cx, STATUS_CHIP } from '../../lib/format'
 import { isLooseChat, useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
@@ -312,7 +313,6 @@ export function ThreadView({ threadId }: { threadId: string }) {
     setPendingSwitch(null)
     setPendingModel(null)
     setLive({})
-    invoke('threads.markRead', threadId).catch(() => {})
     // Start the harness for the next message already (saves the CLI start on send) – only once the thread
     // stays open for a while, so clicking through doesn't start processes and end them right away
     const warmTimer = setTimeout(() => invoke('threads.prewarm', threadId).catch(() => {}), 2500)
@@ -343,6 +343,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
   )
 
   const d = detail.data
+  // Read as soon as the chat is open in the focused window, also when a run finishes while you are watching
+  const unread = !!d && d.thread.id === threadId && d.thread.unread
+  const focused = useWindowFocused()
+  useEffect(() => {
+    if (unread && focused) invoke('threads.markRead', threadId).catch(() => {})
+  }, [unread, focused, threadId])
+
   // Routine notes (routing, own worktree, own chat folder) are in the detail panel; warnings like
   // "works directly in the project folder" stay in the history
   const items = useMemo(
@@ -661,7 +668,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       </div>
       {inbox && th.lockedByDevice && (
         <div className="flex items-center gap-3 border-y border-[#E6D3A8] bg-[#FFFBF0] px-4 py-2.5 text-[13px]">
-          <span className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />
+          <span className="h-[7px] w-[7px] flex-none rounded-full bg-faint" />
           <span className="flex-1">
             <b className="font-medium">{t('Now running on {device}.', { device: th.lockedByDevice })}</b> <span className="text-muted">{t('The chat is locked here so that two devices never work on the same state.')}</span>
           </span>

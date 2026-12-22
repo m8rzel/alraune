@@ -56,6 +56,8 @@ export const PREF = {
   sidebarSize: 'sidebarSize',
   projectOrder: 'projectOrder',
   projectUnread: 'projectUnread',
+  /** Per project: time of the latest unread thread that was already there while the project was open (lib/statusDots.ts). */
+  projectSeen: 'projectSeen',
   projectSort: 'projectsSort',
   projectGroupByType: 'projectsGroupByType',
   sidebarGroups: 'sidebarGroups',

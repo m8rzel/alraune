@@ -216,13 +216,14 @@ export function initThreadManager(): void {
   })
 }
 
-/** On app start: set threads that were still running or waiting on a card at crash time to 'stopped'. */
+/** On app start: set threads that were still running, waiting to start or waiting on a card at crash time to 'stopped'. */
 export function recoverCrashedThreads(): number {
   const repo = getRepo()
   // needs_you only with an open card: then a run was waiting for the answer. Without a card it is a question in the text
   // after a cleanly finished run – that one stays.
   const waiting = new Set(repo.listThreadsByStatus(['needs_you']).filter((t) => repo.listThreadDecisions(t.id).some((d) => d.status === 'open')).map((t) => t.id))
-  const crashed = repo.listThreadsByStatus(['running', 'needs_you']).filter((t) => t.status === 'running' || waiting.has(t.id))
+  // queued: quit before the run began; nothing would ever start it, it would show as working forever
+  const crashed = repo.listThreadsByStatus(['running', 'queued', 'needs_you']).filter((t) => t.status !== 'needs_you' || waiting.has(t.id))
   // At startup no run is waiting on a card: open thread cards are orphaned (also for already stopped threads)
   const orphaned = new Set(
     repo

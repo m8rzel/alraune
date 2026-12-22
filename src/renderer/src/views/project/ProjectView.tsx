@@ -72,7 +72,7 @@ function LockedBanner() {
   if (!project.lockedByDevice) return null
   return (
     <div className="flex items-center gap-3 border-b border-[#E6D3A8] bg-[#FFFBF0] px-4 py-2.5 text-[13px]">
-      <span className="h-[7px] w-[7px] rounded-full bg-[#2F6FEB]" />
+      <span className="h-[7px] w-[7px] rounded-full bg-faint" />
       <span className="flex-1">
         <b className="font-medium">{t('Now running on {device}.', { device: project.lockedByDevice })}</b> <span className="text-muted">{t('The project is locked here so that two devices never work on the same state.')}</span>
       </span>

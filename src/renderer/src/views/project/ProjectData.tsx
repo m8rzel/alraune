@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Artifact, Decision, Project, RoutingRule, RoutingSuggestion, Thread } from '@shared/types'
 import { onUiEvent, useApi } from '../../lib/api'
+import { useMarkProjectSeen } from '../../lib/seen'
 import { MessageAuthorsProvider } from '../../components/MessageAuthor'
 
 interface ProjectData {
@@ -31,6 +32,7 @@ onUiEvent((e) => {
 export function ProjectDataProvider({ project, children }: { project: Project; children: ReactNode }) {
   const pid = project.id
   const threads = useApi('threads.list', [pid], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || (e.type === 'message.created' && e.message.kind === 'thread_card')) && e.projectId === pid)
+  useMarkProjectSeen(pid, threads.data ?? [])
   const decisions = useApi('decisions.list', [pid], (e) => e.type === 'decision.updated' && e.projectId === pid)
   // project.updated comes, among others, after deleting an artifact and after moving a thread
   const artifacts = useApi('artifacts.list', [pid], (e) => (e.type === 'message.created' && e.projectId === pid && e.message.kind === 'artifact') || (e.type === 'project.updated' && e.projectId === pid))

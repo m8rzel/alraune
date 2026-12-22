@@ -1,25 +1,10 @@
 // Status per project for the sidebar: running threads, "needs you", unread, coordinator working.
 import { useEffect, useRef, useState } from 'react'
-import type { Project, Thread } from '@shared/types'
+import type { Project } from '@shared/types'
 import { invoke, onUiEvent } from './api'
+import { summarizeThreads, type ProjectActivity } from './statusDots'
 
-export interface ProjectActivity {
-  running: number
-  needsYou: number
-  unread: boolean
-  coordinatorBusy: boolean
-}
-
-const EMPTY: ProjectActivity = { running: 0, needsYou: 0, unread: false, coordinatorBusy: false }
-
-function summarize(threads: Thread[], busy: boolean): ProjectActivity {
-  return {
-    running: threads.filter((t) => t.status === 'running' || t.status === 'queued').length,
-    needsYou: threads.filter((t) => t.status === 'needs_you').length,
-    unread: threads.some((t) => t.unread),
-    coordinatorBusy: busy
-  }
-}
+const EMPTY: ProjectActivity = { running: 0, needsYou: 0, unreadAt: null, coordinatorBusy: false }
 
 export function useProjectActivity(projects: Project[]): Record<string, ProjectActivity> {
   const [map, setMap] = useState<Record<string, ProjectActivity>>({})
@@ -31,7 +16,7 @@ export function useProjectActivity(projects: Project[]): Record<string, ProjectA
     const timers = new Map<string, ReturnType<typeof setTimeout>>()
     const load = (pid: string) =>
       invoke('threads.list', pid)
-        .then((list) => alive && setMap((m) => ({ ...m, [pid]: summarize(list, !!busy.current[pid]) })))
+        .then((list) => alive && setMap((m) => ({ ...m, [pid]: summarizeThreads(list, !!busy.current[pid]) })))
         .catch(() => {})
     const list = ids ? ids.split(',') : []
     list.forEach((pid) => void load(pid))

@@ -36,7 +36,7 @@ export function rememberRunningAtQuit(): void {
  */
 export function collectInterruptedAtStartup(): number {
   const repo = getRepo()
-  const before = new Set(repo.listThreadsByStatus(['running', 'needs_you']).map((t) => t.id))
+  const before = new Set(repo.listThreadsByStatus(['running', 'queued', 'needs_you']).map((t) => t.id))
   const n = recoverCrashedThreads()
   const crashed = [...before].filter((id) => repo.getThread(id)?.status === 'stopped')
   const atQuit = repo.getSetting<string[]>(QUIT_KEY, [])

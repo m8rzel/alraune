@@ -31,7 +31,8 @@ import {
 import { toastUpdateResult, UpdateNotice, useUpdateState } from './UpdateNotice'
 import { INBOX_PROJECT_ID, type Project, type Thread } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
-import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
+import { activityOf, useProjectActivity } from '../lib/activity'
+import { chatDot, isNewSince, projectDot, type DotKind, type ProjectActivity } from '../lib/statusDots'
 import { cx, initials } from '../lib/format'
 import { PREF, SIDEBAR_WIDTH, setPref, usePref } from '../lib/prefs'
 import { ResizeHandle } from './ResizeHandle'
@@ -86,31 +87,42 @@ function SharedCount() {
   )
 }
 
-/** Status dot of a project row: needs you > running > other device. */
-function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
-  if (a.needsYou)
+/** Status dot of a row (meaning and order: lib/statusDots.ts). */
+function StatusDot({ kind, title, count }: { kind: DotKind; title?: string; count?: number }) {
+  if (!kind) return null
+  if (kind === 'needs_you' && count)
     return (
-      <span title={tn(a.needsYou, '{count} thread needs you', '{count} threads need you')} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-wait px-1 side-[11px] leading-none font-semibold text-wait-fg tabular-nums">
-        {a.needsYou > 99 ? '99+' : a.needsYou}
+      <span title={title} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-wait px-1 text-[11px] leading-none font-semibold text-wait-fg tabular-nums">
+        {count > 99 ? '99+' : count}
       </span>
     )
-  if (a.running || a.coordinatorBusy)
-    return (
-      <span title={a.running ? tn(a.running, 'Running · {count} thread', 'Running · {count} threads') : t('Coordinator is working')} className="relative flex h-[7px] w-[7px] flex-none">
-        <span className="absolute inset-0 animate-ping rounded-full bg-[#2F6FEB] opacity-40" />
-        <span className="relative h-[7px] w-[7px] rounded-full bg-[#2F6FEB]" />
-      </span>
-    )
-  if (p.lockedByDevice) return <span title={t('Running on {device}', { device: p.lockedByDevice })} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />
-  return null
+  const color = { needs_you: 'bg-wait', running: 'bg-faint animate-pulse motion-reduce:animate-none', elsewhere: 'bg-faint', unread: 'bg-info' }[kind]
+  return <span title={title} role="img" aria-label={title} data-testid="status-dot" data-kind={kind} className={cx('h-2 w-2 flex-none rounded-full', color)} />
+}
+
+function projectDotTitle(kind: DotKind, p: Project, a: ProjectActivity): string | undefined {
+  if (kind === 'needs_you') return tn(a.needsYou, '{count} thread needs you', '{count} threads need you')
+  if (kind === 'running') return a.running ? tn(a.running, 'Running · {count} thread', 'Running · {count} threads') : t('Coordinator is working')
+  if (kind === 'elsewhere') return t('Running on {device}', { device: p.lockedByDevice ?? '' })
+  return kind ? t('Unread') : undefined
+}
+
+function chatDotTitle(kind: DotKind, th: Thread): string | undefined {
+  if (kind === 'needs_you') return t('waiting for you')
+  if (kind === 'running') return t('running')
+  if (kind === 'elsewhere') return t('Running on {device}', { device: th.lockedByDevice ?? '' })
+  return kind ? t('Unread') : undefined
 }
 
 function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; hotkey?: string; share?: ShareBadge }) {
   const s = useStore()
   const [unreadPrefs] = usePref<Record<string, boolean>>(PREF.projectUnread, {})
-  const unread = !!unreadPrefs[p.id] || a.unread
+  const [seen] = usePref<Record<string, string>>(PREF.projectSeen, {})
+  const fresh = isNewSince(a.unreadAt, seen[p.id])
+  const unread = !!unreadPrefs[p.id] || fresh
+  const dot = projectDot(p, a, unread)
   const active = s.view === 'project' && s.projectId === p.id
-  const items = () => projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: a.unread })
+  const items = () => projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: fresh })
   const ctx = useContextMenu(items, 250)
   const [menuOpen, setMenuOpen] = useState(false)
   return (
@@ -132,7 +144,7 @@ function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; h
       {/* Sync progress stays put on hover (its tooltip names the numbers) */}
       <ProjectSyncProgress projectId={p.id} />
       <span className={cx('flex items-center', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
-        {unread && !a.needsYou && !a.running ? <span title={t('Unread')} className="h-2 w-2 rounded-full bg-info" /> : <StatusDot p={p} a={a} />}
+        <StatusDot kind={dot} title={projectDotTitle(dot, p, a)} count={a.needsYou} />
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
         <MenuButton
@@ -231,6 +243,7 @@ function ChatRow({ t: thread, active, rowRef }: { t: Thread; active: boolean; ro
     { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteThread(thread, s) }
   ]
   const ctx = useContextMenu(items, 240)
+  const dot = chatDot(thread)
   return (
     <div
       ref={rowRef}
@@ -244,11 +257,9 @@ function ChatRow({ t: thread, active, rowRef }: { t: Thread; active: boolean; ro
       onContextMenu={ctx.onContextMenu}
     >
       <HarnessLogo harness={thread.harness} size={18} />
-      <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+      <span className={cx('min-w-0 flex-1 truncate', thread.unread && 'font-semibold')}>{thread.title}</span>
       <span className={cx('flex items-center gap-1.5', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
-        {thread.status === 'running' && <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-accent" aria-label={t('running')} />}
-        {thread.status === 'needs_you' && <span className="h-1.5 w-1.5 flex-none rounded-full bg-[#D97706]" aria-label={t('waiting for you')} />}
-        {thread.lockedByDevice && <span title={t('Running on {device}', { device: thread.lockedByDevice })} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />}
+        <StatusDot kind={dot} title={chatDotTitle(dot, thread)} />
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
         <MenuButton label={t('More options')} items={items} width={240} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">

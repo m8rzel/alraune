@@ -106,6 +106,7 @@ classes onto the tokens.
 
 - **Accent signal blue `#3E63FF`** with white text (contrast 4.7:1), only for the primary button, active selection,
   focus ring and links. As text/link in dark mode `#7B93FF` (6.9:1), because `#3E63FF` would only reach 4.1:1 there.
+- **Sidebar dots** as in Claude: working gray and pulsing, unread blue, needs you `#F5A524`.
 - **Status** as dot/area: running `#2FBF71`, waiting `#F5A524` (text on it `#111113`), error `#F0524F`.
   As text color in light mode, darker shades of the same color (`#177A45`, `#9A5B00`, `#BF2B28`, each ≥ 5:1 on white).
 - The logo stays ink/white. Harness colors (e.g. Claude Code's orange) are the vendors' brand colors
