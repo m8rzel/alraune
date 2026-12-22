@@ -188,7 +188,7 @@ export function ChatPane() {
                       m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
                       streaming={live[m.id] !== undefined}
                       locked={locked}
-                      latestNotice={latestNotices.has(m.id)}
+                      latestNotice={latestNotices.has(m.id) || (Array.isArray(m.meta.covers) && m.meta.covers.some((id) => latestNotices.has(id as string)))}
                       onReply={locked ? undefined : setQuote}
                       onRetry={
                         locked || m.role !== 'coordinator'

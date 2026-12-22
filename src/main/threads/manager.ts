@@ -40,6 +40,7 @@ import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../r
 import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decisions'
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
+import { briefResult } from '@shared/thread-result'
 import { failedHead, finishedHead, plainInline } from '@shared/notice-text'
 import { rmdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -293,7 +294,7 @@ function threadRules(projectId: string): string {
   with sleep): only then does it keep running after this run and the user sees it under Library › Scheduled tasks.
   Change or end them with schedule_list and schedule_delete.
 ${OWN_BROWSER_TEST_RULE}
-${simulatorRule(projectId)}- End your work with a short summary (2–5 sentences): what is done, what remains open.
+${simulatorRule(projectId)}- End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, if they matter, go in a second paragraph (at most 5 sentences); that one is only shown in the thread.
 - ${userLanguageRule()}`
 }
 
@@ -305,7 +306,7 @@ function threadRulesNoMcp(storage: string): string {
 ${storage}
 - Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. the user's reactions to your replies), not as a new task.
 ${OWN_BROWSER_TEST_RULE}
-- End your work with a short summary (2–5 sentences): what is done, what remains open.
+- End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, if they matter, go in a second paragraph (at most 5 sentences); that one is only shown in the thread.
 - ${userLanguageRule()}`
 }
 
@@ -1071,7 +1072,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     role: 'thread',
     kind: 'text',
     // Quiet sentence: title as plain text in quotes, no bold in the middle of a sentence (shared/notice-text.ts)
-    content: failed ? `${failedHead(t.title)} ${clip(summary, 600)}` : `${finishedHead(t.title)}\n\n${clip(summary, 1500)}`,
+    content: failed ? `${failedHead(t.title)} ${briefResult(summary)}` : `${finishedHead(t.title)}\n\n${briefResult(summary)}`,
     meta: { threadId: t.id, threadTitle: t.title, status: done.status, harness: t.harness }
   })
   emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: firstLine(stripArtifactLinks(summary)) || (failed ? 'Fehlgeschlagen' : 'Fertig') })

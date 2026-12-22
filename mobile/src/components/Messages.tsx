@@ -45,7 +45,7 @@ export function MessageList({
 }) {
   const { c } = useTheme()
   const shownDecisions = new Set<string>()
-  const out = groupTools(messages).map((item) => {
+  const out = groupTools(withoutCovered(messages)).map((item) => {
     if (Array.isArray(item)) return <ToolRun key={`tools-${item[0].id}`} list={item} />
     const m = item
     const meta = m.meta ?? {}
@@ -169,6 +169,12 @@ export function MessageList({
       {transport ? extra.map((d) => <DecisionCard key={d.id} decision={d} transport={transport} threads={threads} onDecided={onDecided} />) : null}
     </>
   )
+}
+
+/** Done notices of threads that a coordinator message already contains (meta.covers) are not shown twice (as on the desktop). */
+function withoutCovered(messages: Message[]): Message[] {
+  const covered = new Set<unknown>(messages.flatMap((m) => (m.role === 'coordinator' && Array.isArray(m.meta?.covers) ? m.meta.covers : [])))
+  return covered.size ? messages.filter((m) => !(m.role === 'thread' && covered.has(m.id))) : messages
 }
 
 /** Combine consecutive tool calls and results into one block (as on the desktop). */

@@ -337,6 +337,22 @@ describe('Own feedback in the project chat (stub adapter)', () => {
     expect(autoMessages(p.id)).toHaveLength(0)
   })
 
+  it('single result: if the user wrote while the message was being made, the notice is enough', async () => {
+    const p = project()
+    claude.scripts.push(finishScript('Erledigt.'), [{ type: 'text', text: 'Alles da.' }])
+    const t = await startThread({ projectId: p.id, title: 'Aufgabe', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
+    await waitForThreadIdle(t.id)
+    const stub = claude.start.bind(claude)
+    claude.start = (input) => {
+      getRepo().addMessage({ projectId: p.id, threadId: null, role: 'user', content: 'ja' })
+      claude.scripts = [finishScript('Alles da.')]
+      return stub(input)
+    }
+    await until(() => autoRuns().length > 0)
+    await sleep(80)
+    expect(autoMessages(p.id)).toHaveLength(0)
+  })
+
   it('open changes are asked about under "needs you"; if the user wrote in the meantime, nothing is covered', async () => {
     const p = project()
     const dir = getRepo().getProject(p.id)!.path
@@ -459,6 +475,9 @@ describe('Own feedback in the project chat (stub adapter)', () => {
     expect(msgs).toHaveLength(1)
     expect(msgs[0].meta.threadIds).toEqual([t.id])
     expect(msgs[0].meta.threadTitles).toEqual(['Build'])
+    // one result, one message: the thread's own notice is covered
+    expect(msgs[0].meta.covers).toHaveLength(1)
+    expect(withoutCoveredNotices(getRepo().listMessages(p.id, null)).filter((m) => m.role === 'thread')).toHaveLength(0)
   })
 
   it('started directly by the user or last written to in the thread: silent; written to by the coordinator: reports', async () => {

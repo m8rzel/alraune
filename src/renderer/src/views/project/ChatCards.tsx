@@ -20,7 +20,7 @@ import { act, invoke, run } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
-import { ThreadResult } from './ThreadResult'
+import { ApplyQuestion, ThreadResult } from './ThreadResult'
 import { ArtifactCard } from './ArtifactCard'
 import { threadRefsOf } from '@shared/thread-links'
 import { t, tn } from '@shared/i18n'
@@ -166,7 +166,7 @@ export function ChatMessage({
       body = <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} threads={threadRefs} />
   }
   // Completion message of a thread (review ready): short summary and question as normal text
-  if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadResult m={m} latest={latestNotice} />
+  if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && (m.meta.status === 'review' || m.meta.status === 'done')) body = <ThreadResult m={m} latest={latestNotice} />
   if (m.content === '' && m.kind === 'text' && streaming) body = <span className="caret read-[15px] text-faint" />
   const inner = (
     <div className="flex flex-col gap-2.5 animate-fade-in">
@@ -174,6 +174,10 @@ export function ChatMessage({
       {/* Like in Claude: the reference sits as a header above the message, the arc leads into the text below */}
       {m.role === 'coordinator' && Array.isArray(m.meta.threadIds) && <AutoThreadLinks m={m} />}
       {body}
+      {/* Takes the place of the thread's own notice, so it also asks in its place */}
+      {m.role === 'coordinator' && m.meta.digest !== true && Array.isArray(m.meta.covers) && Array.isArray(m.meta.threadIds) && (
+        <ApplyQuestion threadId={str(m.meta.threadIds[0]) ?? ''} at={m.createdAt} latest={latestNotice} />
+      )}
     </div>
   )
   if (m.kind === 'text' && !streaming && m.content)

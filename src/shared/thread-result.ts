@@ -2,6 +2,28 @@
 import type { ThreadDiff } from './api/review'
 import type { Message, ThreadStatus } from './types'
 
+const BRIEF_MAX = 280
+
+/**
+ * A thread's result in brief for the project chat: the first paragraph, cut at a sentence end. Threads write the result
+ * there and the details below; whoever wants those opens the thread.
+ */
+export function briefResult(text: string, max = BRIEF_MAX): string {
+  const parts = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter((p) => p && !/^(#{1,6}\s.*|\*\*[^*\n]+\*\*:?|```[\s\S]*|-{3,})$/.test(p))
+  let out = parts[0] ?? ''
+  // "Done." or "Here is what changed:" alone says nothing yet
+  if (parts[1] && (out.length < 40 || out.endsWith(':'))) out += `\n\n${parts[1]}`
+  if (out.length <= max) return out
+  const cut = out.slice(0, max)
+  const ends = [...cut.matchAll(/[.!?](?=\s)/g)].map((m) => m.index + 1)
+  const at = ends.at(-1) ?? 0
+  if (at >= 60) return cut.slice(0, at)
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 60)).trimEnd()} …`
+}
+
 const threadIdOf = (m: Message): string | null =>
   m.role === 'thread' && m.kind === 'text' && m.threadId === null && typeof m.meta.threadId === 'string' && m.meta.threadId ? m.meta.threadId : null
 

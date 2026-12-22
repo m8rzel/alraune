@@ -606,6 +606,11 @@ events (`thread.finished`, `onDecisionCreated`), never by `onCoordinatorNote` â€
   waiting threads (up to 5 each) and asks whether to apply open changes. Meta `digest: true` and `covers` (IDs of the
   done/error notices it contains): the chat hides these notices (`withoutCoveredNotices`), they stay stored. If the user
   wrote in the meantime, nothing is covered. Unusable JSON â†’ no message, the notices stay.
+- **One result, one message:** a message about a single thread also covers that thread's notice (`meta.covers`) and shows the
+  question about its changes itself (`ApplyQuestion`). If it cannot (the user wrote in the meantime, the thread is working
+  again), it is dropped and the notice stays.
+- **Short:** notices only carry the first paragraph of the thread's result (`briefResult`); the thread rules ask for one or
+  two plain sentences there and details below. The coordinator leaves paths, commands and intermediate steps to the thread.
 - **Thread titles as links** (`shared/thread-links.ts`): stored text contains the plain title; the project chat turns
   titles in coordinator text into links with a symbol. Short one-word titles only in quotation marks or at the start of a line.
 - **Never in between:** if a coordinator turn of the user is currently running, it retries after another window. If a

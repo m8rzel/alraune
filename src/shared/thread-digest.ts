@@ -59,8 +59,8 @@ export function composeDigest(words: Pick<DigestWords, 'intro' | 'recommendation
 }
 
 /**
- * Done/error notices that a grouped update already contains (meta.covers) are not shown a second time. They stay stored:
- * if the grouped update is deleted, they are back.
+ * Done/error notices that a coordinator message already contains (meta.covers) are not shown a second time. They stay
+ * stored: if that message is deleted, they are back.
  */
 export function withoutCoveredNotices(messages: Message[]): Message[] {
   const covered = new Set<unknown>()

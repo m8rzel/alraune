@@ -24,7 +24,7 @@ import { harnessPickability } from '@shared/harness-pick'
 import { plainInline, plainTitle } from '@shared/notice-text'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { composeDigest, parseDigestWords, type DigestItem, type DigestWords } from '@shared/thread-digest'
-import { latestThreadNotices, threadResultState } from '@shared/thread-result'
+import { briefResult, latestThreadNotices, threadResultState } from '@shared/thread-result'
 import { firstSentence } from '@shared/thread-routing'
 import { internal } from '../bus'
 import { getCtx, getRepo } from '../context'
@@ -226,13 +226,17 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…'
 
 const KIND_TEXT: Record<AutoEventKind, string> = { finished: 'is done', failed: 'has failed', question: 'needs a decision' }
 
+/** The user reads these messages in passing; everything technical is in the thread. */
+const PLAIN_WORDS = 'Leave out paths, commands, file, branch and commit names, numbers of tests and intermediate steps; whoever wants details opens the thread.'
+
 /** Role of the auto reply. A function: the language rule depends on the app language at the time of the run. */
 export function autoReplyRole(): string {
   return `You are the coordinator of this project in ${PRODUCT_NAME} and report on your own in the project chat because threads are done, have a question or have failed. ${userLanguageRule()}
-- Write a short message: one, at most two sentences per event – what came out of it or what is needed – and, if obvious, the next step as a suggestion.
-- Refer to threads by their title in quotation marks, without IDs. ${PRODUCT_NAME} adds the links to the threads itself.
+- Write one, at most two short sentences in total: the result in plain words and, only if there is something, what the user has to do or your suggestion for the next step.
+- ${PLAIN_WORDS}
+- The thread's title is already shown above your message: do not repeat it and do not write that the thread is done.
 - If a thread changed files, the chat already asks the user whether to apply them. Do not ask that again.
-- No headings, no lists for a single event, no questions to yourself, no tools. Do not make up anything that is not in the events.`
+- No headings, no lists, no IDs, no questions to yourself, no tools. Do not make up anything that is not in the events.`
 }
 
 /** From this many events on, the message is a grouped update instead of a short text. */
@@ -244,9 +248,10 @@ export function digestRole(): string {
 Answer only with JSON, no code block, no other text:
 {"intro": "…", "updates": [{"event": 1, "text": "…"}], "recommendation": "…"}
 - intro: one sentence with the most important news across all events. No thread titles, no greeting.
-- updates: exactly one entry per event, "event" is its number. text: one, at most two short sentences – what came out of it, why it failed, or which question the user has to answer. Do not repeat the title; it is already in front of the text.
+- updates: exactly one entry per event, "event" is its number. text: one short sentence, two only if the user has to do something – what came out of it, why it failed, or which question the user has to answer. Do not repeat the title; it is already in front of the text.
 - If a thread changed files, ${PRODUCT_NAME} adds the question whether to apply them itself. Do not ask it.
 - recommendation: one sentence on what you suggest to the user next; empty string if the events do not support one.
+- ${PLAIN_WORDS}
 - Plain text without Markdown and without IDs, no tools. Do not make up anything that is not in the events.`
 }
 
@@ -286,6 +291,19 @@ export function autoReplyRunInput(projectId: string, cwd: string, harness: Harne
 }
 
 const RUN_TIMEOUT_MS = 120_000
+
+/** Notice that a message about a single thread replaces; null = there is none, 'skip' = leave it at the notice. */
+function coverSingle(projectId: string, e: AutoEvent, startedAt: string): string | null | 'skip' {
+  if (e.kind === 'question') return null
+  const repo = getRepo()
+  const messages = repo.recentMessages(projectId, null, 200).reverse()
+  const latest = latestThreadNotices(messages)
+  const notice = messages.find((m) => latest.has(m.id) && m.meta.threadId === e.threadId)
+  if (!notice) return null
+  const working = ['running', 'queued'].includes(repo.getThread(e.threadId)?.status ?? '')
+  const talked = messages.some((m) => m.role === 'user' && m.createdAt >= startedAt)
+  return working || talked || notice.createdAt >= startedAt ? 'skip' : notice.id
+}
 
 /**
  * Sorts the threads of a grouped update by their status now, not by the status when the event came in: a thread that is
@@ -389,11 +407,15 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
     console.warn('[koordinator] Grouped update not usable; keeping the done notices.')
     return false
   }
+  // One result, one message: a single update replaces the thread's own notice. If that is not possible (the user wrote in
+  // the meantime, the thread is working again), the notice is enough.
+  const single = grouped ? null : coverSingle(projectId, events[0], startedAt)
+  if (single === 'skip') return false
   postMessage({
     projectId,
     role: 'coordinator',
-    content: digest ? digest.content : clip(text, 1500),
-    meta: { auto: true, harness, ...(digest ? digest.meta : { threadIds: threads.map((t) => t.id), threadTitles: threads.map((t) => plainTitle(t.title)) }) }
+    content: digest ? digest.content : grouped ? clip(text, 1500) : briefResult(text, 400),
+    meta: { auto: true, harness, ...(single ? { covers: [single] } : {}), ...(digest ? digest.meta : { threadIds: threads.map((t) => t.id), threadTitles: threads.map((t) => plainTitle(t.title)) }) }
   })
   repo.addEvent('coordinator.auto', { events: events.length, harness, model: input.model, effort: input.effort, costUsd: res?.costUsd, inputTokens: res?.inputTokens, outputTokens: res?.outputTokens }, projectId)
   return true

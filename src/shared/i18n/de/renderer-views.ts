@@ -807,8 +807,6 @@ export default {
   'thread\u0004Usage': 'Verbrauch',
   'Runs on your subscription ({plan}) – the list price is only a reference value.': 'Läuft über dein Abo ({plan}) – der Listenpreis ist nur ein Rechenwert.',
   'List price as reported by the harness – nothing estimated.': 'Listenpreis laut Harness – nichts geschätzt.',
-  'Less': 'Weniger',
-  'Full answer': 'Ganze Antwort',
   '{count} file changed': '{count} Datei geändert',
   '{count} files changed': '{count} Dateien geändert',
   'unknown': 'unbekannt',
