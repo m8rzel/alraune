@@ -9,7 +9,7 @@ import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
 import { resolveDevice } from '../handoff/devices'
 import { startHandoff } from '../handoff/service'
-import { linkHint, listArtifactsText, publishArtifact, readArtifactForTool, readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, updateArtifactForTool, exportArtifactForTool, writeMemory } from '../mcp/tools'
+import { listArtifactsText, readArtifactForTool, readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, exportArtifactForTool, writeMemory } from '../mcp/tools'
 import { DOWNLOAD_FORMATS, type DownloadFormat } from '@shared/download'
 import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
 import { ruleLabel } from '../routing/router'
@@ -22,8 +22,8 @@ import { hasTurnOrigin, noteRoutedThread } from './turn-origin'
 import { discardThread, mergeThread } from '../review/merge'
 import { addAgentReaction, COORDINATOR_REACTOR, removeAgentReaction } from '../messages/reactions'
 import { designToolDefs } from '../mcp/design-tools'
+import { COORDINATOR_MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { coordinatorScheduleToolDefs } from '../hub/schedule-tools'
-import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 import { t } from '@shared/i18n'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
@@ -98,7 +98,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
   return [
     tool(
       'thread_start',
-      'Starts a thread (a task for a harness). Only for a task of its own: follow-ups and answers to an existing thread go through thread_message, and a failed thread_merge is never a reason for a new thread. The router picks the harness according to the routing rules, unless you specify harness explicitly (only if the user asks for it in this message). The prompt must be understandable on its own.',
+      'Starts a thread (a task for a harness). For everything that takes longer than a quick answer (documents, designs, research, changes), if no existing thread fits. Only for a task of its own: follow-ups and answers to an existing thread go through thread_message, and a failed thread_merge is never a reason for a new thread. The router picks the harness according to the routing rules, unless you specify harness explicitly (only if the user asks for it in this message). The prompt must be understandable on its own.',
       {
         title: z.string().min(1).describe('Short title, e.g. "Fix login bug"'),
         prompt: z.string().min(1).describe('Complete brief for the thread'),
@@ -138,7 +138,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
             : thread.worktreePath
               ? ` Works directly in the project folder ${thread.worktreePath} (no Git worktree) – concurrent threads can get in each other's way there.`
               : ''
-          return text(`Thread started: ${thread.id} "${thread.title}" with ${HARNESS_LABELS[thread.harness]}${thread.model ? ` (${thread.model})` : ''}. ${res.reason}.${where}`)
+          return text(`Thread started: ${thread.id} "${thread.title}" with ${HARNESS_LABELS[thread.harness]}${thread.model ? ` (${thread.model})` : ''}. ${res.reason}.${where} It works on its own and reports when it is done: tell the user in one short sentence and end your turn.`)
         })
     ),
     tool(
@@ -304,8 +304,8 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           return text(m ? `Reaction ${a.emoji} removed.` : `No reaction ${a.emoji} from you found.`)
         })
     ),
-    tool('artifact_list', 'Lists the project\'s artifacts (id, title, kind, version) – no matter which harness created them.', {}, async () =>
-      run(() => text(listArtifactsText(projectId)))
+    tool('artifact_list', 'Lists the project\'s artifacts (id, title, kind, version, thread that made it) – no matter which harness created them.', {}, async () =>
+      run(() => text(listArtifactsText(projectId, true)))
     ),
     tool(
       'artifact_read',
@@ -314,33 +314,14 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
       async (a) => run(() => text(readArtifactForTool(projectId, a.artifact_id, a.version)))
     ),
     tool(
-      'artifact_publish',
-      'Publishes a NEW artifact (standalone HTML page or Markdown) in the project. To change or extend an existing one or add another take on it, ALWAYS use artifact_update with its id (artifact_list shows all), never create a new one.',
-      { title: z.string().min(1), html: z.string().optional(), markdown: z.string().optional() },
-      async (a) =>
-        run(() => {
-          const art = publishArtifact({ projectId, threadId: null }, a)
-          return text(`Artifact published: ${art.title} (${art.id}). ${linkHint(art)}`)
-        })
-    ),
-    tool(
-      'artifact_update',
-      'Saves a new version of an existing artifact (complete new content). Older versions are kept.',
-      { artifact_id: z.string().min(1), html: z.string().optional(), markdown: z.string().optional(), note: z.string().optional() },
-      async (a) =>
-        run(() => {
-          const art = updateArtifactForTool({ projectId, threadId: null }, a.artifact_id, a)
-          return text(`Saved: ${art.title} (${art.id}) is now version ${art.version}. ${linkHint(art)}`)
-        })
-    ),
-    tool('artifact_declare', ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, async (a) => run(() => text(runArtifactDeclare({ projectId, threadId: null }, a)))),
-    tool(
       'artifact_export',
       'Saves an artifact as a file in the "Exporte" folder of the project folder: html (one standalone file), zip (everything with index.html and README), pdf, png (1×), png2x (double resolution), md (Markdown source) or original. Without format, the most complete one. Replies with the path.',
       { artifact_id: z.string().min(1), format: z.enum(DOWNLOAD_FORMATS as [DownloadFormat, ...DownloadFormat[]]).optional(), version: z.number().int().positive().optional() },
       async (a) => run(async () => text(await exportArtifactForTool(projectId, a.artifact_id, a.format, a.version)))
     ),
-    ...designToolDefs({ projectId, threadId: null }),
+    // Without the tools that write whole pages (design_create, design_set_board …): that takes minutes and would block the
+    // project chat, so it is a thread's work (prompt.ts, "Keep this chat free")
+    ...designToolDefs({ projectId, threadId: null }).filter((d) => (COORDINATOR_MCP_TOOL_NAMES as readonly string[]).includes(d.name)),
     ...coordinatorScheduleToolDefs(projectId),
     tool(
       'checklist_set',

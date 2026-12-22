@@ -17,6 +17,11 @@ export function queueTurnOrigin(projectId: string, messageId: string): void {
   queued.set(projectId, [...(queued.get(projectId) ?? []), messageId])
 }
 
+/** Does this user message still wait, i.e. the running turn does not answer it yet? */
+export function isQueuedOrigin(projectId: string, messageId: string): boolean {
+  return !!queued.get(projectId)?.includes(messageId)
+}
+
 /** Turn begins: all waiting messages belong to it (the coordinator gets them together). */
 export function beginTurnOrigin(projectId: string): string[] {
   const ids = queued.get(projectId) ?? []

@@ -3,10 +3,11 @@
 import type { DownloadFormat } from '@shared/download'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Artifact, ChecklistItem, ChecklistState, Decision, DecisionKind, DecisionOption, MemoryDoc } from '@shared/types'
+import type { Artifact, ChecklistItem, ChecklistState, Decision, DecisionKind, DecisionOption, MemoryDoc, Message } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { postMessage, pushCoordinatorNote } from '../coordinator/chat'
+import { isQueuedOrigin } from '../coordinator/turn-origin'
 import { newId } from '../db/db'
 import { slugify } from '../db/repo'
 import { answerDecision, createDecision, waitForDecision } from '../services/decisions'
@@ -443,10 +444,14 @@ function upsertArtifactCard(
   extra: { threadId?: string; threadTitle?: string }
 ): void {
   const repo = getRepo()
-  // Card of a thread in the project chat: the answer begins with the last user message in the thread itself
-  const since = !threadId && extra.threadId ? repo.recentMessages(projectId, extra.threadId, 200).find((m) => m.role === 'user')?.createdAt : undefined
-  for (const m of repo.recentMessages(projectId, threadId, 60)) {
-    if (m.role === 'user') break
+  // What starts a new answer: in a thread a message from the user or the coordinator, in the project chat only the user's
+  const asks = (m: Message, inThread: boolean) => m.kind === 'text' && (m.role === 'user' || (inThread && m.role === 'coordinator'))
+  // Card of a thread in the project chat: the answer begins with the last task or follow-up in the thread itself
+  const since = !threadId && extra.threadId ? repo.recentMessages(projectId, extra.threadId, 200).find((m) => asks(m, true))?.createdAt : undefined
+  for (const m of repo.recentMessages(projectId, threadId, 200)) {
+    // The user keeps writing in the project chat while a thread or the coordinator works: that does not start a new
+    // answer. For a thread, `since` is the limit; for the coordinator, messages still waiting for their turn don't count.
+    if (asks(m, !!threadId) && !since && !(!threadId && isQueuedOrigin(projectId, m.id))) break
     if (since && m.createdAt < since) break
     // In the project chat only merge the card of the same sender (thread or coordinator)
     const sameSource = threadId ? true : (m.meta.threadId ?? null) === (extra.threadId ?? null)
@@ -468,10 +473,15 @@ function artifactsShownIn(projectId: string): Artifact[] {
 }
 
 /** Artifacts of the project as a short list for harnesses (id, title, kind, version). */
-export function listArtifactsText(projectId: string): string {
+export function listArtifactsText(projectId: string, withThread = false): string {
   const arts = artifactsShownIn(projectId)
   if (!arts.length) return 'No artifacts in this project yet.'
-  return arts.map((a) => `${a.id} · ${a.title} · ${a.kind} · Version ${a.version}`).join('\n')
+  // For the coordinator: which thread made it, so that changes go there
+  const thread = (a: Artifact) => {
+    const th = withThread && a.threadId ? getRepo().getThread(a.threadId) : null
+    return th?.projectId === projectId ? ` · from thread ${th.id} "${th.title}"` : ''
+  }
+  return arts.map((a) => `${a.id} · ${a.title} · ${a.kind} · Version ${a.version}${thread(a)}`).join('\n')
 }
 
 /** Pages, Markdown and designs this thread created – including individually shared ones that are shown here */

@@ -102,7 +102,7 @@ export const UPFRONT_META = { 'anthropic/alwaysLoad': true } as const
  */
 export const HARNESS_CRON_TOOLS = ['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'] as const
 
-/** Tools in coordinator scope (?role=coordinator); implementation in src/main/coordinator/tools.ts. */
+/** Tools in coordinator scope (?role=coordinator); implementation in src/main/coordinator/tools.ts. Deliberately without tools that write whole pages (artifact_publish, design_create …): threads do that, so the project chat stays free. */
 export const COORDINATOR_MCP_TOOL_NAMES = [
   'thread_start',
   'thread_message',
@@ -118,19 +118,12 @@ export const COORDINATOR_MCP_TOOL_NAMES = [
   'checklist_set',
   'artifact_list',
   'artifact_read',
-  'artifact_publish',
-  'artifact_update',
   'artifact_export',
-  'artifact_declare',
-  'design_create',
   'design_read',
-  'design_set_board',
-  'design_add_board',
   'design_update',
   'design_comments',
   'design_resolve_comment',
   'design_reply_comment',
-  'whiteboard_create',
   'whiteboard_read',
   'whiteboard_edit',
   'message_react',

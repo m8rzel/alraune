@@ -295,7 +295,7 @@ restoring create a new version – unless the content equals the current state (
 anything. Each version carries its author (`author`: "You", harness name or "Coordinator"); an older target without this
 column rejects the bundle during device handoff via `schemaGaps` (deliberately without a new protocol version). Device handoff carries files and tables along (handoff/bundle.ts).
 
-- **Tools for all harnesses** (Leitstand MCP, also for the coordinator): `artifact_publish` (new), `artifact_list`,
+- **Tools for all harnesses** (Leitstand MCP; the coordinator only reads and exports): `artifact_publish` (new), `artifact_list`,
   `artifact_read` (HTML or Markdown source, 1 MB), `artifact_update` (new version), `artifact_export` (file in
   `<project folder>/Exporte/`: html, zip, pdf, png, md, original – the same formats as "Download", src/main/hub/download.ts). Scope: only artifacts of the own project,
   plus those you shared individually that are shown there (SHARING.md). If a thread
@@ -585,6 +585,19 @@ via the save dialog.
   are never used for others (fetch with `{{secret:…}}` stays with the owner). Needs no new
   server service, only one message type in the room; open: the owner's device must be online, responses via the relay
   count against its limits, and the server sees the size and timing of the requests.
+
+## The project chat stays free (`src/main/coordinator/prompt.ts`)
+
+While a coordinator turn runs, new messages in the project chat wait. So the coordinator only does what is quick (answers,
+passing on, memory, schedules, small steps) and hands everything else to a thread: first the one the task belongs to
+(`thread_message`; `artifact_list` names the thread that made an artifact), otherwise a new one.
+
+- **Enforced by the tools:** the coordinator has no tools that write whole pages (`artifact_publish`, `artifact_update`,
+  `artifact_declare`, `design_create`, `design_set_board`, `design_add_board`, `whiteboard_create`). It can still read, export,
+  answer comments, rename or arrange boards (`design_update`) and edit a few notes (`whiteboard_edit`).
+  `COORDINATOR_MCP_TOOL_NAMES` in `src/main/mcp/endpoint.ts` is the list.
+- **One card per answer:** messages the user writes in the project chat while a thread or the coordinator is working do not
+  split its artifact card (`upsertArtifactCard`); only a new task does.
 
 ## The coordinator reports on its own (`src/main/coordinator/auto-reply.ts`)
 
