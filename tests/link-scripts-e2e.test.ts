@@ -4,13 +4,14 @@
 // noch deren Adresse mit dem Schlüssel, lädt nichts nach außen (fetch, Bild, Formular, Navigation oben) und erreicht
 // keine Cookies/Speicher. Ohne Option bleibt alles wie bisher (link-artifact-e2e.test.ts).
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { openLink, SERVER_FEATURE_LINK_SCRIPTS } from '@protocol'
+import { openLink, SERVER_FEATURE_LINK_FILES, SERVER_FEATURE_LINK_SCRIPTS } from '@protocol'
 import { SyncEngine } from '../src/main/sync/engine'
 import { LinkService } from '../src/main/sync/links'
+import { importLink } from '../src/main/sync/link-import'
 import { setVaultCipher, testVaultCipher } from '../src/main/sync/vault'
 import { designFilesFor, writeDesignFiles } from '../src/main/hub/design'
 import { makeDevice, tempRoot, type Device } from './handoff-fixture'
@@ -124,15 +125,20 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
   }
 
   it('Rechner kommt mit Skripten in den Link (Standard), ohne Option wie bisher; Rahmen mit eigener CSP', async () => {
-    expect(((await (await fetch(`${URL_}/v1/info`)).json()) as { features: string[] }).features).toContain(SERVER_FEATURE_LINK_SCRIPTS)
+    const features = ((await (await fetch(`${URL_}/v1/info`)).json()) as { features: string[] }).features
+    expect(features).toContain(SERVER_FEATURE_LINK_SCRIPTS)
+    expect(features).toContain(SERVER_FEATURE_LINK_FILES)
     const p = a.d.repo.createProject({ name: 'Werkzeuge', path: join(root, 'p') })
     const id = addPage(a.d, p.id, 'Rechner', { 'index.html': CALC_HTML, 'calc.js': CALC_JS_SAFE })
 
     const on = await a.links.create(p.id, 7, { kind: 'artifact', id })
     const s = await open(on.url!)
-    expect(s.artifact).toMatchObject({ type: 'html', source: 'page', scripts: true })
-    expect(s.artifact!.html).toContain('function equals()') // calc.js eingebettet
-    expect(s.artifact!.html).not.toMatch(/src="calc\.js"/)
+    expect(s.artifact).toMatchObject({ type: 'html', source: 'page', scripts: true, path: 'index.html' })
+    // Server mit link-files: die Seite bleibt wie in der App, calc.js kommt als Datei mit (frame-vfs.js bindet sie ein)
+    expect(Buffer.from(s.artifact!.files!['calc.js'].d, 'base64').toString('utf8')).toBe(CALC_JS_SAFE)
+    expect(s.artifact!.files!['calc.js'].t).toBe('text/javascript')
+    expect(s.artifact!.files!['index.html']).toBeUndefined()
+    expect(s.artifact!.html).toMatch(/src="calc\.js"/)
     expect(s.artifact!.html).not.toContain('<base')
     expect(s.artifact!.html).toContain(`onclick="press('2')"`)
 
@@ -153,12 +159,41 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     expect(fcsp).toContain("form-action 'none'")
     expect(fcsp).toContain("frame-ancestors 'self'")
     expect(fr.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    // gebaute Rahmenseite mit frame-vfs.js (Dateien der Seite einbinden)
+    expect(await fr.text()).toContain('var __alrauneVfs=')
     const view = await fetch(on.url!.split('#')[0])
     expect(view.headers.get('content-security-policy') ?? '').toMatch(/frame-src 'self' blob:/)
 
     const designId = addDesign(a.d, p.id)
     const dl = await a.links.create(p.id, 7, { kind: 'design', id: designId })
     expect((await open(dl.url!)).designs![0]).toMatchObject({ scripts: true })
+
+    // Design mit eigenen Dateien wie ein three.js-Entwurf: Modul mit Import, Import-Map auf eine lokale Bibliothek,
+    // Textur, JSON und Schrift. Alles kommt mit, die Boards bleiben unverändert, Manifest und Übersicht nicht.
+    const shader = addDesign(a.d, p.id)
+    const dir = join(a.d.dataDir, 'artifacts', p.id, shader, 'v1')
+    mkdirSync(join(dir, 'boards', 'lib'), { recursive: true })
+    mkdirSync(join(dir, 'assets'), { recursive: true })
+    writeFileSync(join(dir, 'boards', 'lib', 'scene.js'), "import { add } from './math.js'\nexport const n = add(1, 2)\n")
+    writeFileSync(join(dir, 'boards', 'lib', 'math.js'), 'export const add = (a, b) => a + b\n')
+    writeFileSync(join(dir, 'assets', 'tex.png'), Buffer.from('iVBORw0KGgo=', 'base64'))
+    writeFileSync(join(dir, 'assets', 'data.json'), '{"ok":true}')
+    writeFileSync(join(dir, '.geheim'), 'nicht mitnehmen')
+    const sl = await a.links.create(p.id, 7, { kind: 'design', id: shader })
+    const sd = (await open(sl.url!)).designs![0]
+    expect(sd.scripts).toBe(true)
+    expect(Object.keys(sd.files!).sort()).toEqual(['assets/data.json', 'assets/tex.png', 'boards/lib/math.js', 'boards/lib/scene.js', 'index.html'])
+    expect(sd.files!['assets/tex.png'].t).toBe('image/png')
+    expect(sd.boards[0].path).toBe(`boards/${sd.boards[0].id}.html`)
+    expect(sd.boards[0].html).toContain("fetch('/probe-hit?board')")
+    // Übernehmen in eine andere App: die Dateien landen wieder im Versionsordner des neuen Designs
+    const other = makeDevice(root, 'otto')
+    const r = await importLink(other.repo, other.dataDir, sl.url!, null)
+    expect(r.status).toBe('imported')
+    const imported = other.repo.db.prepare("SELECT path FROM artifacts WHERE kind = 'html'").get() as { path: string }
+    const idir = join(other.dataDir, 'artifacts', dirname(imported.path))
+    expect(readFileSync(join(idir, 'boards', 'lib', 'math.js'), 'utf8')).toBe('export const add = (a, b) => a + b\n')
+    expect(existsSync(join(idir, 'assets', 'tex.png'))).toBe(true)
 
     if (PW) await browserChecks(on.url!, dl.url!)
   }, 120_000)

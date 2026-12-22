@@ -201,6 +201,8 @@ const DE = {
   'Interactive as in the app': 'Interaktiv wie in der App',
   'Preview without scripts – interactive parts don’t run here': 'Vorschau ohne Skripte – interaktive Teile laufen hier nicht',
   '{count} image shown only as a placeholder': '{count} Bild nur als Platzhalter',
+  '{count} file was too large for the link': '{count} Datei war zu groß für den Link',
+  '{count} files were too large for the link': '{count} Dateien waren zu groß für den Link',
   '{count} images shown only as placeholders': '{count} Bilder nur als Platzhalter',
   'This design contains no boards.': 'Dieses Design enthält keine Boards.',
   'Close': 'Schließen',

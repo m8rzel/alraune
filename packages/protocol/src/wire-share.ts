@@ -156,6 +156,24 @@ export const SERVER_FEATURE_ARTIFACT_LINKS = 'artifact-links'
  */
 export const SERVER_FEATURE_LINK_SCRIPTS = 'link-scripts'
 
+/**
+ * Web-Ansicht nimmt Dateien einer Seite bzw. eines Designs mit in den Link (LinkFile: eigene Module, Stylesheets, Bilder,
+ * Schriften, Texturen, 3D-Modelle, JSON …) und lässt die Seite im Rahmen darauf zugreifen wie in der Vorschau der App:
+ * relative Adressen in HTML, CSS, Modulen, fetch/XHR, Bild-, Ton- und Video-Quellen zeigen auf diese Dateien. Dafür nimmt
+ * der Server größere Links an (bis LINK_FILES_SNAPSHOT_MAX_BYTES vor dem Verschließen). Ältere Server: wie bisher.
+ */
+export const SERVER_FEATURE_LINK_FILES = 'link-files'
+/** Obergrenze der Momentaufnahme mit Dateien (JSON vor dem Verschließen); verschlossen base64 knapp ×4/3 */
+export const LINK_FILES_SNAPSHOT_MAX_BYTES = 45_000_000
+/** Größte verschlossene Momentaufnahme, die ein Server mit SERVER_FEATURE_LINK_FILES annimmt (Standard MAX_LINK_BYTES) */
+export const LINK_FILES_SEALED_MAX_BYTES = 64 * 1024 * 1024
+
+/** Datei einer Seite oder eines Designs im Link: MIME-Typ und Inhalt base64 (ohne data:-Vorspann) */
+export interface LinkFile {
+  t: string
+  d: string
+}
+
 /** Art des Inhalts eines Artefakt-Links */
 export type LinkArtifactType = 'html' | 'markdown' | 'pdf' | 'image' | 'text'
 
@@ -183,9 +201,15 @@ export interface LinkArtifact {
   imagesOmitted?: number
   /**
    * html: Skripte sind drin und sollen laufen (Option „Skripte ausführen“ des Links). Die Web-Ansicht zeigt die Seite dann
-   * in <iframe sandbox="allow-scripts"> ohne Netz (SERVER_FEATURE_LINK_SCRIPTS), sonst wie bisher ohne Skripte.
+   * in <iframe sandbox="allow-scripts"> (SERVER_FEATURE_LINK_SCRIPTS), sonst wie bisher ohne Skripte.
    */
   scripts?: true
+  /** html mit Skripten: Dateien aus dem Ordner der Seite (Pfad relativ zum Versionsordner, „/“ als Trenner) */
+  files?: Record<string, LinkFile>
+  /** html: Pfad der Seite selbst im Versionsordner (z. B. index.html) – Ausgangspunkt relativer Adressen */
+  path?: string
+  /** Dateien, die wegen der Grenzen nicht mitkamen */
+  filesOmitted?: number
 }
 
 export interface LinkDoc {
@@ -206,6 +230,8 @@ export interface LinkDesignBoard {
   y?: number
   /** Board-HTML; eigene Bilder als data:-Adresse eingebettet oder durch einen Platzhalter ersetzt (docs/CRYPTO.md) */
   html: string
+  /** Mit Dateien (LinkDesign.files): Pfad des Boards im Versionsordner (z. B. boards/start.html), HTML unverändert */
+  path?: string
 }
 
 export interface LinkDesign {
@@ -221,6 +247,10 @@ export interface LinkDesign {
   imagesOmitted?: number
   /** Boards dürfen ihre Skripte ausführen (wie LinkArtifact.scripts) */
   scripts?: true
+  /** Dateien des Designs (wie LinkArtifact.files), nur mit scripts */
+  files?: Record<string, LinkFile>
+  /** Dateien, die wegen der Grenzen nicht mitkamen */
+  filesOmitted?: number
 }
 
 // =====================================================================

@@ -35,7 +35,7 @@ export const SCRIPT_FRAME_SRC = '/l/assets/frame.html'
  * Rahmen für eine Seite mit Skripten. Der Inhalt geht per postMessage hinein, sobald die Rahmenseite sich meldet – nur
  * an genau dieses Fenster und nur einmal. Die Adresse des Rahmens trägt weder Link-ID noch Schlüssel.
  */
-export function scriptFrame(doc, html, title) {
+export function scriptFrame(doc, html, title, extra = {}) {
   const f = doc.createElement('iframe')
   f.setAttribute('sandbox', SCRIPT_SANDBOX)
   f.setAttribute('referrerpolicy', 'no-referrer')
@@ -47,7 +47,13 @@ export function scriptFrame(doc, html, title) {
     sent = true
     win.removeEventListener('message', onMessage)
     // Undurchsichtiger Origin: Ziel '*' ist nötig, der Empfänger ist über e.source festgelegt
-    f.contentWindow.postMessage({ type: 'alraune-page', html }, '*')
+    // Dateien der Seite (Module, Bilder, Modelle …) und ihr Pfad im Versionsordner: frame-vfs.js im Rahmen bindet sie ein
+    const msg = { type: 'alraune-page', html }
+    if (extra.files && typeof extra.files === 'object') {
+      msg.files = extra.files
+      msg.path = typeof extra.path === 'string' ? extra.path : 'index.html'
+    }
+    f.contentWindow.postMessage(msg, '*')
   }
   win.addEventListener('message', onMessage)
   f.setAttribute('src', SCRIPT_FRAME_SRC)

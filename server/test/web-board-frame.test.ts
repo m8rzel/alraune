@@ -62,7 +62,7 @@ describe('Board-Rahmen der Link-Ansicht', () => {
     expect(frame).toContain("SCRIPT_SANDBOX = 'allow-scripts'")
     // iframes entstehen nur in board-frame.js
     expect(src).not.toMatch(/createElement\(['"]iframe/)
-    expect(src).toMatch(/scriptFrame : boardFrame\)\(/)
+    expect(src).toMatch(/\? scriptFrame\(document, [^\n]*\) : boardFrame\(/)
   })
 
   it('Rahmen für Seiten mit Skripten: nur allow-scripts, eigene Rahmenseite ohne Schlüssel in der Adresse, Inhalt nur an diesen Rahmen', () => {

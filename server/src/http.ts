@@ -109,7 +109,8 @@ export interface RouteContext {
   /** Fehlversuche zählen (hit) und bei zu vielen ablehnen (check, 429) – ohne erfolgreiche Anfragen mitzuzählen */
   strikes: { check(key: string, max: number): void; hit(key: string, max: number, windowMs: number): void }
   ip: (req: FastifyRequest) => string
-  opaque: (b: Body, key: string) => string
+  /** Pflichtfeld als Text; max: eigene Obergrenze in Byte (Standard maxEntryBytes) */
+  opaque: (b: Body, key: string, max?: number) => string
   membership: (spaceId: string, accountId: string) => Promise<MembershipRow>
   objectFor: (objectId: string, accountId: string) => Promise<{ o: ObjectRow; m: MembershipRow }>
   /** wirksame Rolle eines Kontos in einem Bereich (Org-Bereiche: gedeckelt durch die Org-Rolle, siehe capRole) */

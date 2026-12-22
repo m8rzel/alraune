@@ -209,6 +209,15 @@ live runtime and design boards run in the link just as in the app – a calculat
 in a frame with only `allow-scripts` and their own CSP, libraries and network over https like in the app (details and threat model in CRYPTO.md, "Pages
 and boards with scripts in a read link"); the web view says "Interactive as in the app". Server capability
 `link-scripts`. Option off: as before, without scripts.
+Since 22.12.2026 (server capability `link-files`): with "Run scripts" the link also carries the files of the page's
+version folder – own modules, stylesheets, images, fonts, textures, 3D models, JSON, WebAssembly, audio, video – and the
+page/boards stay exactly as in the app (nothing inlined or cut). The frame (`server/web/frame-vfs.js`, bundled into
+`web/dist/frame.html`) turns every file into a `blob:` address, rewrites relative references in the HTML, CSS, modules
+and import maps, and installs a small shim first that redirects relative URLs at runtime (fetch, XHR, `src`/`href`
+setters, `setAttribute`, Audio, Worker, FontFace) – so three.js loaders, local libraries via import map and
+`new URL(…, import.meta.url)` work unchanged. Limits: 24 MB per file, 30 MB together (`src/main/sync/link-files.ts`),
+the rest counts as "files too large for the link"; the server accepts link bodies up to `MAX_LINK_BYTES` (64 MB).
+Older servers: the app falls back to inlining as before.
 Live pages and script pages without the option: the link contains the fully rendered state without scripts, with the notice "State as of …". Pages with
 live runtime (`alraune.json`, data from connectors) are delivered by the open preview via the bridge (`postMessage`,
 `runtime/page-snapshot.ts`, the page stays without same-origin) – the dialog warns that this sends connector data

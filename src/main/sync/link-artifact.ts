@@ -6,14 +6,15 @@
 // Live-Seiten (Connectors, Speicher, Fragen) und Links ohne die Option: ohne Skripte – der fertig gerenderte Stand aus
 // der Vorschau (RenderedPage), sonst der Quelltext ohne Skripte mit Hinweis; gezeigt in <iframe sandbox> ohne Skripte.
 // Grenzen: LINK_SNAPSHOT_MAX_BYTES für die ganze Momentaufnahme; Dateien (PDF, Bild) höchstens LINK_FILE_MAX_BYTES roh.
-import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { LinkArtifact } from '@protocol'
 import type { ArtifactLinkInfo, RenderedPage } from '@shared/api/share'
 import type { Repo } from '../db/repo'
 import { readManifestFor } from '../runtime/manifest'
 import { designDir, inlineBoardImages, inlineScripts, inside, LINK_SNAPSHOT_MAX_BYTES, type ImageBudget } from './link-content'
 import { localeTag, t } from '@shared/i18n'
+import { collectLinkFiles, type FileBudget } from './link-files'
 
 /**
  * Größte Datei (PDF, Bild), die in einen Link passt: base64 macht ein Drittel mehr, dazu kommen Titel und JSON-Rahmen.
@@ -188,7 +189,8 @@ export function artifactFor(
   id: string,
   rendered: RenderedPage | null,
   budget: ImageBudget,
-  scripts = false
+  scripts = false,
+  files: FileBudget | null = null
 ): LinkArtifact {
   const a = artifactRow(repo, id)
   if (!a || a.project_id !== projectId) throw new Error(t('Artifact not found'))
@@ -215,6 +217,15 @@ export function artifactFor(
   if (scripts && !info.runtime) {
     // Seite mit Skripten, aber ohne Live-Daten: läuft im Link wie in der App (nicht der erfasste Stand – sonst liefen die
     // Skripte ein zweites Mal über eine schon veränderte Seite)
+    const own = readFileSync(file, 'utf8')
+    // Mit Dateien (SERVER_FEATURE_LINK_FILES): Seite unverändert, Dateien des Versionsordners daneben – wie in der App
+    if (files && hasScripts(own) && inside(root, file)) {
+      const path = relative(realpathSync(root), realpathSync(file)).split(sep).join('/')
+      const f = collectLinkFiles(root, files, new Set([path]))
+      const out: LinkArtifact = { ...base, type: 'html', html: own.replace(/<base\b[^>]*>/gi, ''), source: 'page', scripts: true, path, files: f.files }
+      if (f.omitted) out.filesOmitted = f.omitted
+      return out
+    }
     const page = inlineScripts(inlineStylesheets(readFileSync(file, 'utf8'), dir, root), dir, root)
     const r = inlineBoardImages(page, dir, root, budget)
     const out: LinkArtifact = { ...base, type: 'html', html: r.html, source: 'page' }

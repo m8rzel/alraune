@@ -127,6 +127,7 @@ function designSection(d, single) {
     d.scripts ? t('Interactive as in the app') : t('Preview without scripts – interactive parts don’t run here'),
   ]
   if (d.imagesOmitted) facts.push(tn(d.imagesOmitted, '{count} image shown only as a placeholder', '{count} images shown only as placeholders'))
+  if (d.filesOmitted) facts.push(tn(d.filesOmitted, '{count} file was too large for the link', '{count} files were too large for the link'))
   section.append(el('p', 'meta', facts.join(' · ')))
   if (!boards.length) {
     section.append(el('p', 'status', t('This design contains no boards.')))
@@ -152,7 +153,7 @@ function designSection(d, single) {
       if (open === i) return close()
       open = i
       for (const x of tiles.children) x.setAttribute('aria-pressed', x === tile ? 'true' : 'false')
-      showBoard(viewer, b, close, !!d.scripts)
+      showBoard(viewer, b, close, !!d.scripts, d.files)
     })
     tiles.append(tile)
   })
@@ -160,7 +161,7 @@ function designSection(d, single) {
   return section
 }
 
-function showBoard(viewer, b, close, scripts) {
+function showBoard(viewer, b, close, scripts, files) {
   const head = el('div', 'board-head')
   head.append(el('strong', '', b.name || b.id))
   const x = el('button', 'secondary', t('Close'))
@@ -168,7 +169,7 @@ function showBoard(viewer, b, close, scripts) {
   x.addEventListener('click', close)
   head.append(x)
   const stage = el('div', 'board-stage')
-  const frame = (scripts ? scriptFrame : boardFrame)(document, b.html, b.name || b.id)
+  const frame = scripts ? scriptFrame(document, b.html, b.name || b.id, { files, path: b.path }) : boardFrame(document, b.html, b.name || b.id)
   const w = Math.max(1, b.width)
   const h = Math.max(1, b.height)
   // Maße über CSSOM (erlaubt unter der CSP, anders als style-Attribute im HTML)
@@ -228,9 +229,10 @@ function artifactSection(a) {
   if (a.type === 'html') {
     const facts = [sourceNote(a)]
     if (a.imagesOmitted) facts.push(tn(a.imagesOmitted, '{count} image shown only as a placeholder', '{count} images shown only as placeholders'))
+    if (a.filesOmitted) facts.push(tn(a.filesOmitted, '{count} file was too large for the link', '{count} files were too large for the link'))
     section.append(el('p', 'meta', facts.join(' · ')))
     const stage = el('div', 'page-stage')
-    const frame = (a.scripts ? scriptFrame : boardFrame)(document, a.html, a.title || t('Page'))
+    const frame = a.scripts ? scriptFrame(document, a.html, a.title || t('Page'), { files: a.files, path: a.path }) : boardFrame(document, a.html, a.title || t('Page'))
     frame.className = 'page-frame'
     stage.append(frame)
     section.append(stage)

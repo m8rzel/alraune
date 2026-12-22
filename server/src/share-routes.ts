@@ -86,8 +86,8 @@ export const LINK_CSP =
  * mit dem Schlüssel noch die Seite außen herum.
  */
 export const FRAME_CSP =
-  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https: data: blob:; style-src 'unsafe-inline' https: data:; " +
-  "img-src https: data: blob:; font-src https: data:; media-src https: data: blob:; worker-src https: blob: data:; connect-src https: wss: data: blob:; " +
+  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https: data: blob:; style-src 'unsafe-inline' https: data: blob:; " +
+  "img-src https: data: blob:; font-src https: data: blob:; media-src https: data: blob:; worker-src https: blob: data:; connect-src https: wss: data: blob:; " +
   "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 export function parseGrant(json: string | null | undefined): MemberGrant | null {
@@ -347,13 +347,15 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return v
   }
 
-  app.post('/v1/links', auth, async (req, reply) => {
+  // Links dürfen Dateien einer Seite mitnehmen (SERVER_FEATURE_LINK_FILES): eigene, größere Grenze für den Rumpf
+  const linkBodyLimit = rc.config.maxLinkBytes + 1024 * 1024
+  app.post('/v1/links', { ...auth, bodyLimit: linkBodyLimit }, async (req, reply) => {
     const c = rc.ctx(req)
     const b = bodyOf(req)
     const lid = linkId(b.id)
     const { o, m } = await rc.objectFor(id(b.object, 'object ID'), c.accountId)
     await checkLinkAllowed(m)
-    const body = rc.opaque(b, 'body')
+    const body = rc.opaque(b, 'body', rc.config.maxLinkBytes)
     const expiresAt = expiry(b.expiresAt)
     rc.rate(`links-acct:${c.accountId}`, 120, 60 * 60_000)
     await rc.limits?.check(c.accountId, 'links', o.space_id)
@@ -363,7 +365,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     return reply.status(201).send(linkWire(row))
   })
 
-  app.put<{ Params: { id: string } }>('/v1/links/:id', auth, async (req) => {
+  app.put<{ Params: { id: string } }>('/v1/links/:id', { ...auth, bodyLimit: linkBodyLimit }, async (req) => {
     const c = rc.ctx(req)
     const l = await store.getLink(linkId(req.params.id))
     if (!l || l.account_id !== c.accountId) throw notFound('Link not found')
@@ -379,7 +381,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
       if (!(await store.setLinkExpiry(l.id, c.accountId, expiresAt))) throw notFound('Link not found')
       return linkWire((await store.getLink(l.id))!)
     }
-    const body = rc.opaque(b, 'body')
+    const body = rc.opaque(b, 'body', rc.config.maxLinkBytes)
     if (!(await store.updateLink(l.id, c.accountId, body, Buffer.byteLength(body, 'utf8'), expiresAt, now()))) throw notFound('Link not found')
     return linkWire((await store.getLink(l.id))!)
   })
@@ -448,7 +450,8 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   app.get('/l/assets/link.css', serve('link.css', 'text/css; charset=utf-8', 'public, max-age=300'))
   // Rahmen für Seiten mit Skripten: eigene, strengere CSP und einbettbar nur von der eigenen Web-Ansicht
   app.get('/l/assets/frame.html', async (_req, reply) => {
-    const data = await webFile('frame.html')
+    // gebaut mit frame-vfs.js (build.mjs); ältere Ordner ohne Bau: die reine Rahmenseite
+    const data = (await webFile('dist/frame.html')) ?? (await webFile('frame.html'))
     if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Web view is not built')
     return reply
       .header('Content-Security-Policy', FRAME_CSP)

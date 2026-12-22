@@ -265,6 +265,16 @@ function checkSnapshot(snap: LinkSnapshot): LinkSnapshot {
   }
   const str = (v: unknown): boolean => typeof v === 'string'
   const num = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v)
+  // Dateien: Pfad ohne „..“ und ohne führenden „/“, MIME-Typ und base64-Inhalt als Text
+  const filesOk = (f: unknown): boolean =>
+    f === undefined ||
+    (!!f &&
+      typeof f === 'object' &&
+      !Array.isArray(f) &&
+      Object.entries(f as Record<string, unknown>).every(([k, v]) => {
+        const e = v as { t?: unknown; d?: unknown } | null
+        return k !== '' && !k.startsWith('/') && !k.split('/').includes('..') && !!e && str(e.t) && str(e.d)
+      }))
   // 'artifact' kennen ältere Apps und Web-Ansichten nicht: dort endet es hier mit „Unbekanntes Format“ statt leer
   if (snap.scope !== undefined && !['project', 'thread', 'doc', 'design', 'artifact'].includes(snap.scope)) bad()
   if (snap.artifact !== undefined || snap.scope === 'artifact') {
@@ -280,6 +290,7 @@ function checkSnapshot(snap: LinkSnapshot): LinkSnapshot {
     // nur Bildtypen bzw. PDF: die Web-Ansicht baut daraus data:- und blob:-Adressen
     if (a!.type === 'image' && !/^image\/(png|jpeg|gif|webp|avif|svg\+xml)$/.test(a!.mime!)) bad()
     if (a!.type === 'pdf' && a!.mime !== 'application/pdf') bad()
+    if (!opt(a!.path) || (a!.filesOmitted !== undefined && !num(a!.filesOmitted)) || !filesOk(a!.files)) bad()
   }
   if (snap.docs !== undefined) {
     if (!Array.isArray(snap.docs)) bad()
@@ -292,8 +303,9 @@ function checkSnapshot(snap: LinkSnapshot): LinkSnapshot {
       if (d.mode !== undefined && d.mode !== 'slides' && d.mode !== 'canvas' && d.mode !== 'whiteboard') bad()
       if ((d.notes !== undefined && !Array.isArray(d.notes)) || (d.whiteboard !== undefined && !str(d.whiteboard))) bad()
       if (d.imagesOmitted !== undefined && !num(d.imagesOmitted)) bad()
+      if ((d.filesOmitted !== undefined && !num(d.filesOmitted)) || !filesOk(d.files)) bad()
       for (const b of d.boards)
-        if (!b || !str(b.id) || !str(b.name) || !str(b.html) || !num(b.width) || !num(b.height) || (b.group !== null && !str(b.group))) bad()
+        if (!b || !str(b.id) || !str(b.name) || !str(b.html) || !num(b.width) || !num(b.height) || (b.group !== null && !str(b.group)) || (b.path !== undefined && !str(b.path))) bad()
     }
   }
   return snap

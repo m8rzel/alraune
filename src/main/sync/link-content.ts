@@ -10,6 +10,7 @@ import { neutralizePaths } from '@shared/attachments'
 import { whiteboardHtml } from '@shared/whiteboard'
 import type { Repo } from '../db/repo'
 import { parseManifest } from '../hub/design'
+import { collectLinkFiles, type FileBudget } from './link-files'
 import { t } from '@shared/i18n'
 
 /**
@@ -86,6 +87,9 @@ export function inlineScripts(html: string, dir: string, root: string): string {
       return `<script${rest}>${js.toString('utf8').replace(/<\/script/gi, '<\\/script')}</script>`
     })
 }
+
+/** Hat eine Seite Skripte (Element oder Event-Handler)? */
+export const hasPageScripts = (html: string): boolean => /<script\b/i.test(html) || /\son[a-z]+\s*=/i.test(html)
 
 /** Liegt file (nach Verknüpfungen) innerhalb von root? */
 export function inside(root: string, file: string): boolean {
@@ -190,8 +194,20 @@ function designRows(repo: Repo, dataDir: string, projectId: string, artifactId: 
   return rows.filter((r) => designDir(dataDir, r) !== null)
 }
 
-/** scripts: Option „Skripte ausführen“ – Boards mit Skripten laufen in der Web-Ansicht im abgeschotteten Rahmen (Bibliotheken übers Netz wie in der App) */
-export function designsFor(repo: Repo, dataDir: string, projectId: string, artifactId: string | null, budget: ImageBudget, scripts = false): LinkDesign[] {
+/**
+ * scripts: Option „Skripte ausführen“ – Boards mit Skripten laufen in der Web-Ansicht im abgeschotteten Rahmen (Bibliotheken
+ * übers Netz wie in der App). files: Server nimmt Dateien mit (SERVER_FEATURE_LINK_FILES) – Boards mit Skripten kommen dann
+ * unverändert in den Link, dazu alle Dateien des Versionsordners; die Web-Ansicht lenkt relative Adressen darauf.
+ */
+export function designsFor(
+  repo: Repo,
+  dataDir: string,
+  projectId: string,
+  artifactId: string | null,
+  budget: ImageBudget,
+  scripts = false,
+  files: FileBudget | null = null
+): LinkDesign[] {
   const rows = designRows(repo, dataDir, projectId, artifactId)
   if (artifactId && !rows.length) throw new Error(t('Design not found'))
   return rows.map((a) => {
@@ -199,13 +215,35 @@ export function designsFor(repo: Repo, dataDir: string, projectId: string, artif
     const m = parseManifest(readFileSync(join(dir, 'design.json'), 'utf8'))
     const boardsDir = join(dir, 'boards')
     let omitted = 0
-    const boards = m.boards.map((b) => {
-      let html = ''
+    const raw = m.boards.map((b) => {
       try {
-        html = readFileSync(join(boardsDir, `${b.id}.html`), 'utf8')
+        return readFileSync(join(boardsDir, `${b.id}.html`), 'utf8')
       } catch {
-        html = ''
+        return ''
       }
+    })
+    // Mit Dateien: Boards wie in der App (unverändert), die Dateien des Versionsordners daneben
+    if (scripts && files && m.mode !== 'whiteboard' && raw.some(hasPageScripts)) {
+      const own = new Set(m.boards.map((b) => `boards/${b.id}.html`))
+      const f = collectLinkFiles(dir, files, own)
+      const d: LinkDesign = {
+        id: a.id,
+        title: a.title || m.title,
+        boards: m.boards.map((b, i) => ({
+          id: b.id, name: b.name, group: b.group, width: b.width, height: b.height,
+          ...(b.x !== undefined && b.y !== undefined ? { x: b.x, y: b.y } : {}),
+          html: raw[i].replace(/<base\b[^>]*>/gi, ''),
+          path: `boards/${b.id}.html`
+        })),
+        scripts: true,
+        files: f.files
+      }
+      if (m.mode) d.mode = m.mode
+      if (f.omitted) d.filesOmitted = f.omitted
+      return d
+    }
+    const boards = m.boards.map((b, i) => {
+      const html = raw[i]
       // Mit „Skripte ausführen“: eigene Skriptdateien des Boards einbetten (im Rahmen lädt nichts nach)
       const r = inlineBoardImages(scripts ? inlineScripts(html, boardsDir, dir) : html, boardsDir, dir, budget)
       omitted += r.omitted
@@ -222,7 +260,7 @@ export function designsFor(repo: Repo, dataDir: string, projectId: string, artif
       d.whiteboard = whiteboardHtml(d.title, m.notes ?? [])
     }
     if (omitted) d.imagesOmitted = omitted
-    if (scripts && boards.some((b) => /<script\b/i.test(b.html) || /\son[a-z]+\s*=/i.test(b.html))) d.scripts = true
+    if (scripts && boards.some((b) => hasPageScripts(b.html))) d.scripts = true
     return d
   })
 }

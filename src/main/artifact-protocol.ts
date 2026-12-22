@@ -35,7 +35,7 @@ export function registerArtifactScheme(): void {
  */
 export const OPEN_CSP =
   "default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https: data: blob:; " +
-  "style-src 'self' 'unsafe-inline' https: data:; img-src 'self' https: data: blob:; font-src 'self' https: data:; " +
+  "style-src 'self' 'unsafe-inline' https: data: blob:; img-src 'self' https: data: blob:; font-src 'self' https: data: blob:; " +
   "media-src 'self' https: data: blob:; connect-src 'self' https: wss: data: blob:; worker-src 'self' https: data: blob:"
 /**
  * Live-Seiten (gültiges alraune.json) lesen Daten aus den Connectors des Nutzers – die dürfen nicht ins Netz abfließen:

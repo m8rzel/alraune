@@ -292,7 +292,9 @@ paste it in the app. `/l/*` uses a strict CSP
 (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
 frame-src blob:; object-src blob:; …` – PDF frames only from blob:; the boards, which inherit the CSP, need inline styles and `data:` images; scripts stay strict)
 and `Referrer-Policy: no-referrer`. A snapshot with docs and designs stays below 4 MB (app limit 3,000,000
-bytes of JSON); if you set `MAX_ENTRY_BYTES` lower, large links are rejected with 413. Only
+bytes of JSON); if you set `MAX_ENTRY_BYTES` lower, large links are rejected with 413. Links with "run scripts"
+also carry the page's own files (modules, stylesheets, images, fonts, textures, 3D models, JSON – feature `link-files`)
+so the page runs exactly as in the app; their body may grow up to `MAX_LINK_BYTES` (64 MB). Only
 members with write access create links; when their membership ends, the link ends.
 
 **Language:** the web pages (link view and account pages) are in English by default and switch to German when the
@@ -377,6 +379,7 @@ fetching the body; the protection is the strength of the password plus the fragm
 | `AUTH_PEPPER` | random per start | secret for code hashes |
 | `MAX_ENTRY_BYTES` | 4 MB | upper limit per encrypted field |
 | `BODY_LIMIT` | 16 MB | upper limit per request |
+| `MAX_LINK_BYTES` | 64 MB | upper limit for the encrypted body of a read link with the page's files (`POST`/`PUT /v1/links`); behind a proxy, allow at least this request size |
 | `QUOTA_BYTES` | 0 (no limit) | storage per account: sum of entries in spaces owned by the account (including what members write there); `0` = unlimited. Above it → HTTP 413 |
 | `TRUST_PROXY` | – (off) | number of proxy hops (behind nginx: `1`) or IP/CIDR list of the proxy; `true` is rejected |
 | `LIVE_MAX_PENDING_PER_IP` | `50` | simultaneously open, not yet authenticated WebSockets per IP |

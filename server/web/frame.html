@@ -7,16 +7,27 @@
     <!--
       Rahmen für geteilte Seiten mit Skripten (board-frame.js scriptFrame). Läuft nur in <iframe sandbox="allow-scripts">
       (undurchsichtiger Origin: kein Zugriff auf die Web-Ansicht, ihre Adresse mit dem Schlüssel oder Speicher).
-      Die CSP dieser Antwort (share-routes.ts FRAME_CSP) gilt auch für die hineingeschriebene Seite: kein Netz, keine
-      Formulare nach außen. Den Inhalt nimmt der Rahmen genau einmal an, nur vom einbettenden Fenster.
+      Die CSP dieser Antwort (share-routes.ts FRAME_CSP) gilt auch für die hineingeschriebene Seite: Bibliotheken und
+      Netz über https wie in der App, keine Formulare nach außen. Den Inhalt nimmt der Rahmen genau einmal an, nur vom
+      einbettenden Fenster. Bringt der Link Dateien der Seite mit (files, path), schreibt frame-vfs.js das HTML so um,
+      dass relative Adressen auf diese Dateien zeigen (build.mjs setzt das Bündel unten an der Marke FRAME_VFS ein).
     -->
     <script>
+      /*FRAME_VFS*/
       ;(function () {
         function take(e) {
           if (e.source !== window.parent || !e.data || e.data.type !== 'alraune-page' || typeof e.data.html !== 'string') return
           window.removeEventListener('message', take)
+          var html = e.data.html
+          if (e.data.files && typeof window.__alrauneVfs === 'object') {
+            try {
+              html = window.__alrauneVfs.preparePage(html, e.data.path, e.data.files)
+            } catch (err) {
+              console.error('Alraune: Dateien der Seite konnten nicht eingebunden werden', err)
+            }
+          }
           document.open()
-          document.write(e.data.html)
+          document.write(html)
           document.close()
         }
         window.addEventListener('message', take)

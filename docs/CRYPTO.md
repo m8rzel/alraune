@@ -558,7 +558,9 @@ The building blocks remain libsodium; nothing home-made.
   `share.linkScripts` in the creating device's settings, also applies to updating and following; links from
   before the option stay without scripts; cannot be toggled after creation – create a new link instead). With the option,
   an HTML page without live runtime keeps its scripts (own script files from the version folder embedded, no
-  links, together at most 1 MiB, `<base>` removed; for boards from the board folder; foreign `src` stay and load over https), field
+  links, together at most 1 MiB, `<base>` removed; for boards from the board folder; foreign `src` stay and load over https;
+  with server capability `link-files` instead: page unchanged plus the version folder's files as `LinkFile` inside the
+  same sealed body – no new plaintext for the server, only a larger opaque body up to `MAX_LINK_BYTES`), field
   `artifact.scripts` or `design.scripts`. The web view shows them in `<iframe sandbox="allow-scripts">` – **without**
   `allow-same-origin`, `allow-top-navigation`, `allow-popups`, `allow-forms`, `allow-modals` – with the frame page
   `/l/assets/frame.html` (`scriptFrame` in `server/web/board-frame.js`). It has its own CSP (`FRAME_CSP` in

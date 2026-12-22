@@ -3,15 +3,16 @@
 // Rumpf vom Server der Adresse; entschlüsselt wird hier mit dem Schlüssel aus dem Fragment (wie in der Web-Ansicht).
 // Docs und Designs aus dem Link kommen mit, gekennzeichnet als fremd: Docs mit Version von „link“, Designs mit Quelle „Link“
 // (hub_artifact_meta) und Version von „link“. Design-Manifeste laufen durch dieselbe Prüfung wie eigene (parseManifest).
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
-import { LinkPasswordError, isPasswordLink, openLink, type LinkDesign, type LinkSnapshot } from '@protocol'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { LinkPasswordError, isPasswordLink, openLink, type LinkDesign, type LinkFile, type LinkSnapshot } from '@protocol'
 import type { LinkImportResult } from '@shared/api/share'
 import { withoutLocalPaths } from '@shared/attachments'
 import { newId } from '../db/db'
 import type { Repo } from '../db/repo'
 import { parseManifest, writeDesignFiles } from '../hub/design'
 import { t } from '@shared/i18n'
+import { LINK_FILE_EACH_MAX_BYTES, LINK_FILES_TOTAL_BYTES } from './link-files'
 
 /** Obergrenze für den Rumpf (eine Momentaufnahme besteht nur aus Texten) */
 const MAX_BODY = 32 * 1024 * 1024
@@ -96,6 +97,27 @@ export const LINK_AUTHOR = 'link'
 const MAX_IMPORT_BOARDS = 60
 const MAX_IMPORT_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_IMPORT_DOC_CHARS = 2_000_000
+
+/**
+ * Dateien aus dem Link in den neuen Versionsordner schreiben. Der Inhalt kommt von außen: nur saubere relative Pfade
+ * (keine „..“, nichts Verstecktes, nicht tiefer als 8), nichts, was die App selbst anlegt (taken), mit denselben Grenzen
+ * wie beim Teilen (src/main/sync/link-files.ts). Was nicht passt, bleibt weg.
+ */
+function writeLinkFiles(dir: string, files: Record<string, LinkFile> | undefined, taken: ReadonlySet<string>): void {
+  if (!files || typeof files !== 'object') return
+  let left = LINK_FILES_TOTAL_BYTES
+  for (const [rel, f] of Object.entries(files)) {
+    const segs = rel.split('/')
+    if (!rel || taken.has(rel) || segs.length > 8 || segs.some((x) => !x || x === '.' || x === '..' || x.startsWith('.') || /[\\:\0]/.test(x))) continue
+    if (!f || typeof f.d !== 'string') continue
+    const data = Buffer.from(f.d, 'base64')
+    if (data.length > LINK_FILE_EACH_MAX_BYTES || data.length > left) continue
+    left -= data.length
+    const file = join(dir, ...segs)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, data)
+  }
+}
 
 /** Design aus dem Link als Ordner + Manifest; null, wenn es die Prüfung nicht besteht (wird dann ausgelassen) */
 function designFromLink(d: LinkDesign): { manifest: ReturnType<typeof parseManifest>; html: Map<string, string> } | null {
@@ -192,6 +214,8 @@ export function importSnapshot(
       const artId = newId('art')
       const rel = join(p.id, artId, 'v1')
       writeDesignFiles(join(dataDir, 'artifacts', rel), files.manifest, files.html)
+      // Dateien des Designs (Module, Bilder, Modelle …), damit es nach dem Übernehmen läuft wie im Link
+      writeLinkFiles(join(dataDir, 'artifacts', rel), d.files, new Set(['design.json', 'index.html', ...files.manifest.boards.map((b) => `boards/${b.id}.html`)]))
       const path = join(rel, 'index.html')
       repo.addArtifact({ id: artId, projectId: p.id, threadId: null, title: (d.title || 'Design').slice(0, 200), kind: 'html', path })
       addMeta.run(artId, 'link', origin)

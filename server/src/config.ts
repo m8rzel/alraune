@@ -31,6 +31,11 @@ export interface Config {
   maxEntryBytes: number
   /** Obergrenze je Anfrage in Byte */
   bodyLimit: number
+  /**
+   * Obergrenze für den verschlossenen Rumpf eines Lese-Links in Byte (Links mit Dateien: Module, Bilder, Modelle einer
+   * Seite). Gilt nur für POST/PUT /v1/links; alle anderen Felder bleiben bei maxEntryBytes.
+   */
+  maxLinkBytes: number
   /** Rate-Limits ein/aus (Tests schalten sie gezielt) */
   rateLimits: boolean
   /** hinter einem Reverse-Proxy: Zahl der vertrauten Proxy-Stufen oder Liste vertrauter Adressen (IP/CIDR); false = keiner */
@@ -229,6 +234,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     quotaBytes,
     maxEntryBytes,
     bodyLimit: int(env.BODY_LIMIT, Math.max(16 * 1024 * 1024, maxEntryBytes * 2)),
+    maxLinkBytes: Math.max(maxEntryBytes, int(env.MAX_LINK_BYTES, 64 * 1024 * 1024)),
     rateLimits: bool(env.RATE_LIMITS, true),
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     liveMaxPendingPerIp: int(env.LIVE_MAX_PENDING_PER_IP, 50),

@@ -17,6 +17,7 @@ import {
   SERVER_FEATURE_ROOM_RELAY,
   SERVER_FEATURE_ARTIFACT_LINKS,
   SERVER_FEATURE_LINK_SCRIPTS,
+  SERVER_FEATURE_LINK_FILES,
   compareVersions,
   identityId,
   unb64,
@@ -341,10 +342,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       limiter.hit(key, max, windowMs)
     },
   }
-  const opaque = (b: Body, key: string): string => {
+  const opaque = (b: Body, key: string, max = config.maxEntryBytes): string => {
     const v = b[key]
     if (typeof v !== 'string' || v.length === 0) throw invalid(`Field "${key}" is missing or empty`)
-    if (Buffer.byteLength(v, 'utf8') > config.maxEntryBytes) throw new HttpError(413, 'limit', `Field "${key}" is too large`)
+    if (Buffer.byteLength(v, 'utf8') > max) throw new HttpError(413, 'limit', `Field "${key}" is too large`)
     return v
   }
   /** wirksame Rolle (S-2): in Org-Bereichen gedeckelt durch die aktuelle Org-Rolle */
@@ -380,7 +381,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------- Info ----------
   const authMethods: ServerInfo['auth'] = config.oidc ? ['email', 'oidc'] : ['email']
   app.get('/v1/info', async () =>
-    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods, features: [SERVER_FEATURE_STORE_ADMIN, SERVER_FEATURE_ROOM_RELAY, SERVER_FEATURE_ARTIFACT_LINKS, SERVER_FEATURE_LINK_SCRIPTS] }) satisfies ServerInfo,
+    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods, features: [SERVER_FEATURE_STORE_ADMIN, SERVER_FEATURE_ROOM_RELAY, SERVER_FEATURE_ARTIFACT_LINKS, SERVER_FEATURE_LINK_SCRIPTS, SERVER_FEATURE_LINK_FILES] }) satisfies ServerInfo,
   )
 
   // ---------- Anmeldung ----------
