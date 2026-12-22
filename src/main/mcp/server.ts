@@ -209,16 +209,19 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     MCP_TOOL_NAMES.artifactPublish,
     {
       description:
-        'Publishes a NEW result to view (self-contained HTML page or Markdown) as an artifact in the project. To change an existing artifact, use artifact_update.',
+        'Publishes a NEW result to view (self-contained HTML page or Markdown) as an artifact in the project. ' +
+        'To change or extend an existing artifact or add another take on it – even for large rewrites – ALWAYS use artifact_update with its id (creates a new version in the same artifact), never create a new one. ' +
+        'If this thread already has artifacts, the tool refuses until you set new_artifact: true – only if the user explicitly wants an additional, separate artifact.',
       inputSchema: {
         title: z.string().min(1),
         html: z.string().optional().describe('Complete HTML document'),
-        markdown: z.string().optional()
+        markdown: z.string().optional(),
+        new_artifact: z.boolean().optional().describe('Only true if the user explicitly wants an additional, separate artifact although the thread already has one')
       }
     },
-    async ({ title, html, markdown }) =>
+    async ({ title, html, markdown, new_artifact }) =>
       run(() => {
-        const art = publishArtifact(scope, { title, html, markdown })
+        const art = publishArtifact(scope, { title, html, markdown, newArtifact: new_artifact })
         return text(`Artifact published: ${art.title} (${art.id}). ${linkHint(art)}`)
       })
   )

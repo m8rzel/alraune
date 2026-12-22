@@ -372,8 +372,23 @@ function rememberAssetWarnings(artifactId: string, warnings: string[]): void {
   else assetWarnings.delete(artifactId)
 }
 
-export function publishArtifact(scope: { projectId: string; threadId: string | null }, input: { title: string; html?: string; markdown?: string }): Artifact {
+export function publishArtifact(
+  scope: { projectId: string; threadId: string | null },
+  input: { title: string; html?: string; markdown?: string; newArtifact?: boolean }
+): Artifact {
   if (!input.html && !input.markdown) throw new ToolError('Pass html or markdown.')
+  // Agents tend to create a new artifact where the user wanted a new version of the existing one: if this thread already
+  // has pages, refuse and point to artifact_update (new_artifact: true only if the user explicitly wants another one).
+  // Designs don't count – artifact_update must never overwrite them; they have their own guard (createDesignForTool)
+  if (scope.threadId && !input.newArtifact) {
+    const mine = threadArtifacts(scope.projectId, scope.threadId).filter((a) => !designDirOf(a.kind, a.path))
+    if (mine.length)
+      throw new ToolError(
+        `This thread already has ${mine.length === 1 ? 'an artifact' : `${mine.length} artifacts`}: ${namedArtifacts(mine)}. ` +
+          'To change or extend one of them or to add another take on it, use artifact_update with its id (new version in the same artifact). ' +
+          'Only if the user explicitly wants an additional, separate artifact: call artifact_publish again with new_artifact: true.'
+      )
+  }
   const warnings: string[] = []
   if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'The HTML', warnings) }
   const repo = getRepo()
@@ -455,6 +470,13 @@ export function listArtifactsText(projectId: string): string {
   if (!arts.length) return 'No artifacts in this project yet.'
   return arts.map((a) => `${a.id} · ${a.title} · ${a.kind} · Version ${a.version}`).join('\n')
 }
+
+/** Pages, Markdown and designs this thread created – including individually shared ones that are shown here */
+function threadArtifacts(projectId: string, threadId: string): Artifact[] {
+  return artifactsShownIn(projectId).filter((a) => a.threadId === threadId && (a.kind === 'html' || a.kind === 'markdown'))
+}
+
+const namedArtifacts = (arts: Artifact[]): string => arts.map((a) => `"${a.title}" (${a.id}, version ${a.version})`).join(', ')
 
 export function artifactOfProject(projectId: string, artifactId: string): void {
   const a = getRepo().getArtifact(artifactId)
@@ -601,7 +623,18 @@ const asTool = <T>(fn: () => T): T => {
 }
 
 /** Neues Design; Version 1 liegt wie alle späteren in einem eigenen v1-Ordner (Gerätewechsel nimmt ihn so mit). */
-export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[]; mode?: DesignMode; notes?: DesignNote[] }): Artifact {
+export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[]; mode?: DesignMode; notes?: DesignNote[]; newDesign?: boolean }): Artifact {
+  // As in publishArtifact: changes, pages and variants belong into the existing design. Whiteboards are exempt (own tools,
+  // several per thread are common) and don't count as a design either.
+  if (scope.threadId && !input.newDesign && input.mode !== 'whiteboard') {
+    const mine = threadArtifacts(scope.projectId, scope.threadId).filter((a) => designDirOf(a.kind, a.path) && readDesign(a.id).manifest.mode !== 'whiteboard')
+    if (mine.length)
+      throw new ToolError(
+        `This thread already has ${mine.length === 1 ? 'a design' : `${mine.length} designs`}: ${namedArtifacts(mine)}. ` +
+          'Changes, further pages and variants belong there: design_set_board (change a board), design_add_board (page or variant next to it), design_update (structure). ' +
+          'Only if the user explicitly wants an additional, separate design: call design_create again with new_design: true.'
+      )
+  }
   const warnings: string[] = []
   const boards = input.boards.map((b) => ({ ...b, html: selfContainedHtml(scope, b.html, `Board "${b.name}"`, warnings) }))
   return asTool(() => {

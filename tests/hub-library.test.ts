@@ -128,7 +128,7 @@ describe('Bibliothek', () => {
   })
 
   it('Kommentare gehen an den erzeugenden Thread, sonst in den Projekt-Chat', async () => {
-    const art = publishArtifact({ projectId, threadId }, { title: 'Pricing', html: '<i>x</i>' })
+    const art = publishArtifact({ projectId, threadId }, { title: 'Pricing', html: '<i>x</i>', newArtifact: true })
     sent.length = 0
     const c = await addComment(art.id, '  Button größer  ')
     expect(c.deliveredTo).toBe('thread')
@@ -146,7 +146,7 @@ describe('Bibliothek', () => {
   })
 
   it('vermerkt Zustellfehler am Kommentar', async () => {
-    const art = publishArtifact({ projectId, threadId }, { title: 'Fehler', html: '<i>x</i>' })
+    const art = publishArtifact({ projectId, threadId }, { title: 'Fehler', html: '<i>x</i>', newArtifact: true })
     setDispatcherForTests({
       sendToThread: async () => {
         throw new Error('Projekt läuft auf anderem Gerät')
@@ -164,7 +164,7 @@ describe('Bibliothek', () => {
 
 describe('Artefakte unabhängig von der Harness', () => {
   it('liest Markdown-Quelle und HTML, schreibt neue Versionen aus Text', () => {
-    const md = publishArtifact({ projectId, threadId }, { title: 'Notiz', markdown: '# Hallo' })
+    const md = publishArtifact({ projectId, threadId }, { title: 'Notiz', markdown: '# Hallo', newArtifact: true })
     expect(readArtifactText(md.id)).toMatchObject({ format: 'markdown', text: '# Hallo', version: 1, truncated: false })
     const v2 = addVersionFromText(md.id, { markdown: '# Hallo 2' }, 'Überschrift')
     expect(v2.version).toBe(2)
@@ -176,7 +176,7 @@ describe('Artefakte unabhängig von der Harness', () => {
   })
 
   it('MCP-Werkzeuge: Liste, Lesen und Fortschreiben nur im eigenen Projekt', () => {
-    const a = publishArtifact({ projectId, threadId }, { title: 'Bericht', html: '<h1>1</h1>' })
+    const a = publishArtifact({ projectId, threadId }, { title: 'Bericht', html: '<h1>1</h1>', newArtifact: true })
     expect(listArtifactsText(projectId)).toContain(`${a.id} · Bericht · html · Version 1`)
     expect(readArtifactForTool(projectId, a.id)).toContain('<h1>1</h1>')
     expect(updateArtifactForTool({ projectId, threadId }, a.id, { html: '<h1>2</h1>', note: 'neu' }).version).toBe(2)

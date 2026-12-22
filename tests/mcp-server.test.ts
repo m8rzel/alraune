@@ -222,7 +222,7 @@ describe('Leitstand-MCP-Server', () => {
 
   it('Artefakt-Karte im Thread und im Projekt-Chat, eine je Artefakt und Antwort, Verweis in der Antwort', async () => {
     const c = await connect()
-    const r = await c.callTool({ name: 'artifact_publish', arguments: { title: 'Karte', markdown: '# Eins' } })
+    const r = await c.callTool({ name: 'artifact_publish', arguments: { title: 'Karte', markdown: '# Eins', new_artifact: true } })
     const art = getRepo().listArtifacts(projectId).find((a) => a.title === 'Karte')!
     expect(JSON.stringify(r.content)).toContain(`leitstand://artifact/${art.id}`)
     await c.callTool({ name: 'artifact_update', arguments: { artifact_id: art.id, markdown: '# Zwei' } })

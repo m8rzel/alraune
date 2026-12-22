@@ -66,14 +66,15 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
   return [
     def(
       MCP_TOOL_NAMES.designCreate,
-      'Creates a NEW design with several pages (boards), e.g. an app design with home, login and subpages, or slides on a topic. Each board is a self-contained HTML document; groups organize them. For a single page, use artifact_publish.',
+      'Creates a NEW design with several pages (boards), e.g. an app design with home, login and subpages, or slides on a topic. Each board is a self-contained HTML document; groups organize them. For a single page, use artifact_publish. Changes, further pages and variants go into the existing design (design_set_board, design_add_board, design_update); if this thread already has a design, the tool refuses until you set new_design: true.',
       {
         title: z.string().min(1),
         boards: z.array(boardIn).min(1),
-        mode: z.enum(['canvas', 'slides']).optional().describe('slides for a slide deck (one after the other, presentable); default canvas: boards of a group side by side on a canvas')
+        mode: z.enum(['canvas', 'slides']).optional().describe('slides for a slide deck (one after the other, presentable); default canvas: boards of a group side by side on a canvas'),
+        new_design: z.boolean().optional().describe('Only true if the user explicitly wants an additional, separate design although the thread already has one')
       },
-      (a) => {
-        const art = createDesignForTool(scope, a)
+      ({ new_design, ...a }) => {
+        const art = createDesignForTool(scope, { ...a, newDesign: new_design })
         const boards = readDesign(art.id).manifest.boards
         const boardLinks = boards.map((b) => `${b.name}: ${artifactLink(art.id, b.id)}`).join('\n')
         return text(`Design created: ${art.title} (${art.id}). Boards: design_read with artifact_id. ${linkHint(art)}\nYou can link individual boards the same way:\n${boardLinks}`)

@@ -29,7 +29,7 @@ beforeAll(() => {
 
 /** Thread-Artefakt: v1 per MCP (Markdown direkt im Artefakt-Ordner), v2 HTML mit Nachbardatei im Versionsordner. */
 function threadArtifact(title: string) {
-  const art = publishArtifact({ projectId, threadId }, { title, markdown: '# Erste Fassung' })
+  const art = publishArtifact({ projectId, threadId }, { title, markdown: '# Erste Fassung', newArtifact: true })
   const f = join(files, `${title}.html`)
   writeFileSync(f, '<img src="bild.png"><h1>v2</h1>')
   const v2 = uploadVersion(art.id, f, 'zweite')

@@ -278,7 +278,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'artifact_publish',
-      'Publishes a NEW artifact (standalone HTML page or Markdown) in the project. For changes use artifact_update.',
+      'Publishes a NEW artifact (standalone HTML page or Markdown) in the project. To change or extend an existing one or add another take on it, ALWAYS use artifact_update with its id (artifact_list shows all), never create a new one.',
       { title: z.string().min(1), html: z.string().optional(), markdown: z.string().optional() },
       async (a) =>
         run(() => {
