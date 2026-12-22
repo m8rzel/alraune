@@ -137,7 +137,7 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
   })
 
   it('blockiert Weiterleitungen und Seitenwechsel ohne Erlaubnis', async () => {
-    await expect(driver.open(opts(), `${base}/umleitung`, 25_000)).rejects.toThrow(/blockiert/)
+    await expect(driver.open(opts(), `${base}/umleitung`, 25_000)).rejects.toThrow(/Redirect blocked/)
     expect(driver.takeBlocked('t1')).toContain('/raus')
     await driver.open(opts(), `${base}/`, 25_000)
     await driver.evaluate('t1', 'location.href = "/raus"', 5_000)
@@ -198,7 +198,7 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(await driver.evaluate('t1', `!!document.querySelector('${OVERLAY_TAG}')`, 3_000)).toBe(false)
   })
 
-  it('Overlay: Cursor gleitet zum Element und rahmt es ein', async () => {
+  it('Overlay: Cursor gleitet zum Element, ohne es einzurahmen', async () => {
     const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
     const ref = /(e\d+)[^\n]*Suche/.exec(snap)![1]
     // headless ist der Tab verborgen: dort springt der Cursor (niemand schaut zu), sichtbar gleitet er
@@ -213,11 +213,12 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     const t1 = Date.now()
     await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref, animate: false }), 3_000)
     expect(Date.now() - t1).toBeLessThan(300)
-    // Fenster schmaler / Element verschoben (z. B. Seitenleiste geöffnet): Rahmen folgt dem Element
-    const frameVsInput = `(() => { const f = window.__leitstand.overlay.root.querySelector('.frame').getBoundingClientRect(); const i = document.getElementById('q').getBoundingClientRect(); return Math.round(f.left - i.left) })()`
-    expect(await driver.evaluate('t1', frameVsInput, 3_000)).toBe(-4)
+    // gezeichnet werden nur Cursor (mit Schild) und Statusleiste
+    const parts = `[...window.__leitstand.overlay.root.children].map((e) => e.className.split(' ')[0] || e.tagName.toLowerCase())`
+    expect(await driver.evaluate('t1', parts, 3_000)).toEqual(['style', 'cursor', 'bar'])
+    // Fenster schmaler / Element verschoben (z. B. Seitenleiste geöffnet): der Cursor folgt dem Element
     await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = '180px'; dispatchEvent(new Event('resize')); true`, 3_000)
-    expect(await driver.evaluate('t1', frameVsInput, 3_000)).toBe(-4)
+    expect(await driver.evaluate('t1', tip, 3_000)).toMatchObject({ inside: true })
     await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = ''; true`, 3_000)
     // unbekannte ref: kein Fehler, nur false
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref: 'e9999', animate: true }), 3_000)).toBe(false)
@@ -226,6 +227,11 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     const round = `(() => { const r = window.__leitstand.overlay.root; return { rings: r.querySelectorAll('.ring').length, press: r.querySelector('.arrow').classList.contains('press'),
       round: [...r.querySelectorAll('*')].filter((e) => e.closest('.bar') === null && e.closest('.pill') === null && getComputedStyle(e).borderRadius === '50%').length } })()`
     expect(await driver.evaluate('t1', round, 3_000)).toEqual({ rings: 0, press: true, round: 0 })
+    // Tab stammt von vor einem Update: das alte Overlay mit Rahmen wird ersetzt, auch wenn nur noch sein Host in der Seite steht
+    await driver.evaluate('t1', `(() => { const f = document.createElement('div'); f.className = 'frame on'; window.__leitstand.overlay.root.prepend(f); document.documentElement.appendChild(document.createElement('${OVERLAY_TAG}')); return true })()`, 3_000)
+    expect(await driver.evaluate('t1', buildOverlayScript({ op: 'status', title: 'T', step: 'S' }), 3_000)).toBe(true)
+    expect(await driver.evaluate('t1', parts, 3_000)).toEqual(['style', 'cursor', 'bar'])
+    expect(await driver.evaluate('t1', `document.querySelectorAll('${OVERLAY_TAG}').length`, 3_000)).toBe(1)
     // Klicks gehen durch das Overlay hindurch
     expect(await driver.evaluate('t1', `document.elementFromPoint(innerWidth / 2, innerHeight - 20)?.tagName.toLowerCase()`, 3_000)).not.toBe(OVERLAY_TAG)
   })

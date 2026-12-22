@@ -1,5 +1,6 @@
 // Zuschauen, während ein Agent im Browser arbeitet: ein sichtbarer Alraune-Cursor, der vor Klick und Tippen zum Ziel
-// gleitet, ein Klick-Puls, ein Rahmen um das Ziel-Element und eine schmale Statusleiste („Alraune steuert diesen Tab“).
+// gleitet und beim Klick kurz eindrückt, sein Namens-Schild („tippt …“) und eine schmale Statusleiste („Alraune steuert
+// diesen Tab“). Mehr wird nicht gezeichnet, insbesondere kein Rahmen um das Ziel-Element.
 // Ohne Electron, testbar. Die Skripte laufen wie die Snapshot-Skripte in der isolierten Welt (snapshot.ts) und finden
 // Elemente über dieselbe Ref-Tabelle (window.__leitstand).
 //
@@ -68,7 +69,7 @@ export type OverlayPointMode = 'click' | 'type' | 'select'
 export type OverlayCommand =
   /** Statusleiste setzen (Overlay anlegen, falls es fehlt – etwa nach einer Navigation). */
   | { op: 'status'; title: string; step: string }
-  /** Cursor zum Element gleiten lassen, Rahmen setzen; löst nach der Bewegung auf. */
+  /** Cursor zum Element gleiten lassen; löst nach der Bewegung auf. */
   | { op: 'point'; title: string; step: string; ref: string; animate: boolean; mode?: OverlayPointMode }
   /** Klick: der Pfeil drückt kurz ein (keine Ringe, kein Kreis um den Cursor). */
   | { op: 'pulse' }
@@ -144,20 +145,12 @@ const CSS = `
 .pill .kbd { display: none; width: 13px; height: 13px; flex: none; }
 .pill.typing .kbd { display: block; } .pill.typing .mark { display: none; }
 
-.frame { position: fixed; border: 2px solid #3E63FF; border-radius: 9px; background: rgba(62,99,255,.06);
-  box-shadow: 0 0 0 4px rgba(62,99,255,.14), 0 0 22px rgba(62,99,255,.30); opacity: 0;
-  transition: opacity .25s ease, left .3s cubic-bezier(.2,.8,.2,1), top .3s cubic-bezier(.2,.8,.2,1),
-    width .3s cubic-bezier(.2,.8,.2,1), height .3s cubic-bezier(.2,.8,.2,1); }
-.frame.on { opacity: 1; }
-.frame.typing { animation: glow 1.4s ease-in-out infinite; }
-
 @keyframes press { 0% { transform: scale(1); } 40% { transform: scale(.88); } 100% { transform: scale(1); } }
 @keyframes breathe { 50% { box-shadow: 0 0 0 5px rgba(62,99,255,0); } 0%, 100% { box-shadow: 0 0 0 0 rgba(62,99,255,.45); } }
 @keyframes dot { 0%, 100% { opacity: .35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-1.5px); } }
-@keyframes glow { 50% { box-shadow: 0 0 0 5px rgba(62,99,255,.20), 0 0 30px rgba(62,99,255,.45); } }
 @media (prefers-reduced-motion: reduce) {
-  .tilt, .frame, .pill { transition: opacity .2s ease; }
-  .arrow.press, .badge, .dots i, .frame.typing { animation: none; }
+  .tilt, .pill { transition: opacity .2s ease; }
+  .arrow.press, .badge, .dots i { animation: none; }
 }
 `
 
@@ -166,7 +159,6 @@ const KEYBOARD_SVG =
   '<path d="M4.3 7h.01M6.8 7h.01M9.3 7h.01M11.8 7h.01M5.5 9.7h5" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>'
 
 const OVERLAY_HTML =
-  '<div class="frame"></div>' +
   '<div class="cursor"><div class="tilt"><div class="arrow">' + CURSOR_SVG + '</div>' +
   `<div class="pill">${markSvg('alr-k1-pill', 13)}${KEYBOARD_SVG}<span class="name"></span><span class="dots"><i></i><i></i><i></i></span></div></div></div>` +
   `<div class="bar"><span class="badge">${markSvg('alr-k1-bar', 15)}</span><span class="title"></span><span class="sep">·</span><span class="step"></span></div>`
@@ -186,10 +178,14 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   const raf2 = () => Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 120))]);
   const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
   let o = S.overlay;
-  if (cmd.op === 'remove') { if (o && o.host) { clearTimeout(o.idle); o.host.remove(); } S.overlay = null; return true; }
+  const purge = () => document.querySelectorAll(TAG).forEach((h) => h.remove());
+  if (cmd.op === 'remove') { if (o && o.host) { clearTimeout(o.idle); o.host.remove(); } purge(); S.overlay = null; return true; }
+  // Tab war schon vor einem Alraune-Update offen: altes Overlay (mit Rahmen) verwerfen und neu aufbauen
+  if (o && o.root && o.root.querySelector('.frame')) { clearTimeout(o.idle); o.host.remove(); o = S.overlay = null; }
   if (!o || !o.host || !o.host.isConnected) {
     if (cmd.op === 'hide' || cmd.op === 'show' || cmd.op === 'pulse') return false;
     if (!document.documentElement) return false;
+    if (!o) purge(); // nie zwei Overlays in einer Seite
     const host = (o && o.host) || document.createElement(TAG);
     host.setAttribute('aria-hidden', 'true');
     host.style.cssText = 'all: initial !important; position: fixed !important; inset: 0 !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important;';
@@ -200,19 +196,15 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
     }
     document.documentElement.appendChild(host);
     const first = !o;
-    o = S.overlay = { host, root, x: o ? o.x : null, y: o ? o.y : null, el: o ? o.el : null, anim: o ? o.anim : 0, idle: o ? o.idle : 0, moving: false };
+    // „target“, nicht „el“: Scroll-Listener älterer Versionen lesen S.overlay.el und liefen sonst ohne .frame in einen Fehler
+    o = S.overlay = { host, root, x: o ? o.x : null, y: o ? o.y : null, target: o ? o.target : null, anim: o ? o.anim : 0, idle: o ? o.idle : 0, moving: false };
     if (first) {
-      // Fenster schmaler (z. B. Seitenleiste geöffnet) oder Seite gescrollt: Rahmen und Cursor wandern mit
+      // Fenster schmaler (z. B. Seitenleiste geöffnet) oder Seite gescrollt: der Cursor wandert mit dem Element
       const follow = () => {
         const ov = S.overlay;
-        const t = ov && ov.el && ov.el.deref ? ov.el.deref() : null;
+        const t = ov && ov.target ? ov.target.deref() : null;
         if (!t || !t.isConnected) return;
-        const fr = ov.root.querySelector('.frame');
-        if (!fr.classList.contains('on')) return;
         const b = t.getBoundingClientRect();
-        fr.style.transition = 'opacity .25s'; // ohne Gleiten: der Rahmen soll am Element kleben
-        fr.style.left = (b.left - 4) + 'px'; fr.style.top = (b.top - 4) + 'px';
-        fr.style.width = (b.width + 4) + 'px'; fr.style.height = (b.height + 4) + 'px';
         if (ov.moving) return; // eigene Bewegung läuft (auch: Scroll aus scrollIntoView), sie endet am Ziel
         ov.anim++; // ruhender Cursor: ohne Gleiten mitwandern
         ov.x = Math.round(b.left + Math.min(b.width / 2, Math.max(12, b.width * 0.3))); ov.y = Math.round(b.top + b.height / 2);
@@ -238,7 +230,6 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   const setMode = (mode) => {
     const pill = q('.pill'), name = q('.name');
     pill.classList.toggle('typing', mode === 'type');
-    q('.frame').classList.toggle('typing', mode === 'type');
     name.textContent = mode === 'type' ? TYPING : mode === 'select' ? SELECTING : NAME;
   };
   if (cmd.op === 'hide') { o.host.style.setProperty('display', 'none', 'important'); await raf2(); return true; }
@@ -252,22 +243,17 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   }
   q('.title').textContent = cmd.title;
   q('.step').textContent = cmd.step;
-  const frame = q('.frame');
-  if (cmd.op === 'status') { frame.classList.remove('on'); o.el = null; setMode(null); return true; }
+  if (cmd.op === 'status') { o.target = null; setMode(null); return true; }
   // point
   const ref = S.byRef && S.byRef.get(cmd.ref);
   const el = ref && ref.deref ? ref.deref() : null;
-  if (!el || !el.isConnected) { frame.classList.remove('on'); o.el = null; return false; }
-  o.el = new WeakRef(el);
-  frame.style.transition = '';
+  if (!el || !el.isConnected) { o.target = null; return false; }
+  o.target = new WeakRef(el);
   let r = el.getBoundingClientRect();
   if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) {
     el.scrollIntoView({ block: 'center', inline: 'center' });
     r = el.getBoundingClientRect();
   }
-  frame.style.left = (r.left - 4) + 'px'; frame.style.top = (r.top - 4) + 'px';
-  frame.style.width = (r.width + 4) + 'px'; frame.style.height = (r.height + 4) + 'px';
-  frame.classList.add('on');
   setMode(cmd.mode || null);
   const tx = Math.round(r.left + Math.min(r.width / 2, Math.max(12, r.width * 0.3)));
   const ty = Math.round(r.top + r.height / 2);

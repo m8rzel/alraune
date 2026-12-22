@@ -818,12 +818,12 @@ Google Chrome. Claude Code starts in threads and for the coordinator with `--no-
 
 Setting `browser.overlay` (on by default, "Show cursor and status"): service.ts places a
 status bar ("Alraune is controlling this tab – <thread>" + step) in the page before every step and lets a cursor glide
-to the element before a click/typing (420 ms), with a frame and a click pulse. The same path in all drivers: script in the isolated world,
+to the element before a click/typing (250–600 ms); on a click the arrow presses in briefly. Nothing else is drawn, in particular no frame around the element. The same path in all drivers: script in the isolated world,
 host `<alraune-overlay>` on `<html>` with a closed shadow root, `pointer-events: none`. Not in the snapshot
 (which reads `body`), hidden before the screenshot for the agent. After a navigation the next step
 inserts it again. Errors in the overlay never make a tool fail; off = no scripts, no waiting time. The page can see the
 host in the DOM (but not inside it).
-If the window gets narrower or the page is scrolled, the frame and cursor move with the element.
+If the window gets narrower or the page is scrolled, the cursor moves with the element. An overlay left over from an older version (tab was open during an update) is replaced on the next step.
 
 ### Chrome extension (`extensions/chrome`, `src/main/browser/extension-bridge.ts`)
 

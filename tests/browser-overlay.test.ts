@@ -84,6 +84,12 @@ describe('Skripte', () => {
     expect(s).toContain('"mode":"type"')
     expect(s).toContain('backdrop-filter')
   })
+  it('zeichnet nur Cursor, Schild und Statusleiste – keinen Rahmen um das Element', () => {
+    const s = buildOverlayScript({ op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true, mode: 'type' })
+    expect(s).not.toContain('class=\\"frame')
+    expect(s).not.toContain('.frame {')
+    expect(s).not.toContain('glow')
+  })
 })
 
 describe('Cursor-Bewegung', () => {
