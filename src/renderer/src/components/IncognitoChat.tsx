@@ -1,10 +1,11 @@
 // Laufender Inkognito-Chat auf der Startseite: Verlauf nur aus dem Arbeitsspeicher des Hauptprozesses (incognito.*).
-import { useRef } from 'react'
+import { useRef, type RefObject } from 'react'
 import { t } from '@shared/i18n'
 import { AlertCircle, Ghost, Wrench } from 'lucide-react'
 import type { IncognitoChat as Chat } from '@shared/api/incognito'
 import { HARNESS_LABELS } from '@shared/types'
 import { Markdown } from './Markdown'
+import type { ComposerHandle } from './Composer'
 import { SelectionReply } from './SelectionReply'
 import { UserText } from './UserText'
 import { Spinner } from './ui'
@@ -22,7 +23,7 @@ export function IncognitoNote() {
   )
 }
 
-export function IncognitoMessages({ chat, onSend }: { chat: Chat; onSend: (text: string) => Promise<unknown> | unknown }) {
+export function IncognitoMessages({ chat, composer, onSend }: { chat: Chat; composer: RefObject<ComposerHandle | null>; onSend: (text: string) => Promise<unknown> | unknown }) {
   const scroller = useRef<HTMLDivElement>(null)
   useStickToBottom(scroller, chat.id)
   const waiting = chat.status === 'running' && !chat.messages.some((m, i) => i === chat.messages.length - 1 && m.role !== 'user')
@@ -63,7 +64,7 @@ export function IncognitoMessages({ chat, onSend }: { chat: Chat; onSend: (text:
           </div>
         )}
       </div>
-      <SelectionReply key={chat.id} scrollRef={scroller} onSend={onSend} />
+      <SelectionReply key={chat.id} scrollRef={scroller} composer={composer} onSend={onSend} />
     </div>
   )
 }

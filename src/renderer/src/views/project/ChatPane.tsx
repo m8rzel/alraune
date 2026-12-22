@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MessageTag } from '@shared/tags'
 import { ChevronDown } from 'lucide-react'
 import type { Message } from '@shared/types'
-import { Composer } from '../../components/Composer'
+import { Composer, type ComposerHandle } from '../../components/Composer'
 import { SelectionReply } from '../../components/SelectionReply'
 import { CoordinatorFooter } from '../../components/composer/CoordinatorFooter'
 import { Spinner } from '../../components/ui'
@@ -45,6 +45,7 @@ export function ChatPane() {
   const [pending, setPending] = useState<Message[]>([])
   const [seenAt] = useState(() => localStorage.getItem(SEEN_KEY(pid)))
   const scroller = useRef<HTMLDivElement>(null)
+  const composer = useRef<ComposerHandle>(null)
   const { stick, showJump, scrollProps, jumpToEnd } = useStickToBottom(scroller, pid)
   const list = useRef<VirtualListHandle>(null)
   // Bearbeiten: Text und Pillen der Nachricht zurück ins Eingabefeld (einmalig, dann wieder frei)
@@ -207,7 +208,7 @@ export function ChatPane() {
           )}
         </div>
       </div>
-      {!locked && <SelectionReply key={pid} scrollRef={scroller} onSend={send} />}
+      {!locked && <SelectionReply key={pid} scrollRef={scroller} composer={composer} onSend={send} />}
       {showJump && (
         <button
           aria-label={t('Jump to end')}
@@ -222,6 +223,7 @@ export function ChatPane() {
       )}
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-1.5 px-11 pb-[18px]">
         <Composer
+          handle={composer}
           placeholder={locked ? t('Currently running on {device}', { device: project.lockedByDevice }) : t('Ask the coordinator a question or start a task …')}
           onSend={send}
           busy={busy}

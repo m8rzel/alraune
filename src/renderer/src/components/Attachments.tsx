@@ -7,6 +7,7 @@ import { fileName, type MessageAttachment } from '@shared/attachments'
 import { invoke, useApi } from '../lib/api'
 import { useOpenContent } from '../lib/contentTabs'
 import { cx } from '../lib/format'
+import type { SelectionAnswer } from '../lib/quote'
 import { toast } from '../lib/toast'
 import { Markdown } from './Markdown'
 import { MenuButton } from './Menu'
@@ -78,6 +79,19 @@ export function AttachmentTile({ a, info, onRemove, onOpen }: { a: MessageAttach
         </span>
       </button>
       {onRemove && <RemoveButton name={name} onRemove={onRemove} />}
+    </div>
+  )
+}
+
+/** Karte einer hinzugefügten Antwort im Eingabefeld; die markierte Stelle steht im Hinweis. */
+export function ReplyTile({ answer, onRemove }: { answer: SelectionAnswer; onRemove: () => void }) {
+  return (
+    <div className="group relative flex-none" title={answer.selected.trim().slice(0, 300)}>
+      <div className="flex h-[64px] max-w-[240px] min-w-[64px] flex-col justify-center rounded-[10px] bg-hover px-3">
+        <span className="truncate text-[13.5px] text-ink">{answer.reply}</span>
+        <span className="text-[11.5px] text-muted">{t('Reply', undefined, 'card')}</span>
+      </div>
+      <RemoveButton name={answer.reply} onRemove={onRemove} />
     </div>
   )
 }

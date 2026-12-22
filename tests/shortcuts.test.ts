@@ -68,3 +68,17 @@ describe('Windows und Linux', () => {
     expect(keyLabel('⌘K', true)).toBe('⌘K')
   })
 })
+
+describe('real keyboard events on Windows/Linux', () => {
+  it('reads fields that live on the prototype', () => {
+    class Ev {
+      get key() { return 'k' }
+      get code() { return 'KeyK' }
+      get ctrlKey() { return true }
+      get metaKey() { return false }
+      get altKey() { return false }
+      get shiftKey() { return false }
+    }
+    expect(matchShortcut(new Ev(), false)).toEqual({ id: 'search' })
+  })
+})

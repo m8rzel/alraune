@@ -45,7 +45,7 @@ import { FromCoordinator } from '../../components/FromCoordinator'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { useOpenContent } from '../../lib/contentTabs'
 import { useSimulatorTab } from '../../components/simulator/useSimulatorTab'
-import { Composer } from '../../components/Composer'
+import { Composer, type ComposerHandle } from '../../components/Composer'
 import { HarnessPicker } from '../../components/composer/HarnessPicker'
 import { UsageRing } from '../../components/composer/UsageRing'
 import { DecisionCard } from '../../components/DecisionCard'
@@ -294,6 +294,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const projectList = useApi('projects.list', inbox ? [] : null)
   const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
+  const composer = useRef<ComposerHandle>(null)
   // Unten kleben, solange der Nutzer nicht nach oben gescrollt hat (Thread-Wechsel/Reiter: wieder unten)
   const { stick, showJump, scrollProps, jumpToEnd } = useStickToBottom(scroller, threadId)
   const [openTools, setOpenTools] = useState<Set<string>>(() => new Set())
@@ -738,7 +739,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
             )}
           </div>
           </FileMarksProvider>
-          {!lockedBy && <SelectionReply key={threadId} scrollRef={scroller} onSend={send} />}
+          {!lockedBy && <SelectionReply key={threadId} scrollRef={scroller} composer={composer} onSend={send} />}
         </div>
       )}
       {filesOpen && <ChatFilesDialog threadId={threadId} projects={inbox ? (projectList.data ?? []).filter((p) => p.id !== project.id && !p.archived && !!p.path && isLocal(p.location)) : undefined} onClose={() => setFilesOpen(false)} />}
@@ -771,6 +772,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           </div>
         )}
         <Composer
+          handle={composer}
           size="sm"
           placeholder={lockedBy ? t('Currently running on {device}', { device: lockedBy }) : t('Reply in the thread')}
           disabled={!!lockedBy}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Ghost, MessageSquare, SquarePen } from 'lucide-react'
-import { Composer } from '../components/Composer'
+import { Composer, type ComposerHandle } from '../components/Composer'
 import { HomeTargetPicker, harnessBlocked, homeTargetLabel, type HomeTarget } from '../components/composer/HomeTargetPicker'
 import { UsageRing } from '../components/composer/UsageRing'
 import { ArtifactPreview } from '../components/ArtifactPreview'
@@ -38,6 +38,7 @@ export function HomeView() {
   const [pid, setPid] = useState<string>(() => (s.projectId && active.some((p) => p.id === s.projectId) ? s.projectId : ''))
   // Inkognito-Chat (Geist oben rechts): ohne Projekt, ohne Speichern; der Verlauf lebt nur im Hauptprozess
   const [incognito, setIncognito] = useState(false)
+  const composerHandle = useRef<ComposerHandle>(null)
   const [chat, setChat] = useState<IncognitoChat | null>(null)
   const chatRef = useRef<string | null>(null)
   const project = incognito ? undefined : active.find((p) => p.id === pid)
@@ -191,6 +192,7 @@ export function HomeView() {
 
   const composer = (
     <Composer
+      handle={composerHandle}
       size="lg"
       autoFocus
       key={chat?.id ?? 'home'}
@@ -255,7 +257,7 @@ export function HomeView() {
             {ghost}
           </div>
         </div>
-        <IncognitoMessages chat={chat} onSend={sendIncognito} />
+        <IncognitoMessages chat={chat} composer={composerHandle} onSend={sendIncognito} />
         <div className="mx-auto flex w-full max-w-[720px] flex-none flex-col gap-2 px-6 pb-5">
           {composer}
           <IncognitoNote />

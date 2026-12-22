@@ -18,20 +18,57 @@ export function quoteSelection(selected: string): string {
     .join('\n')
 }
 
-/** Nachricht aus Zitat und Antwort. */
-export const replyToSelection = (selected: string, reply: string): string => `${quoteSelection(selected)}\n\n${reply.trim()}`
+/** Eine Antwort auf eine markierte Stelle. */
+export interface SelectionAnswer {
+  selected: string
+  reply: string
+}
 
-/** Zitat am Anfang einer Nachricht abtrennen; ohne Zitat (oder ohne Text danach) null. */
-export function splitQuote(text: string): { quote: string; rest: string } | null {
+const RULE = '---'
+
+/** Nachricht aus Antworten (je Zitat und Antwort) und dem übrigen Text; der steht hinter einer Trennlinie, damit er nicht zur letzten Stelle zählt. */
+export function joinReplies(replies: SelectionAnswer[], text = ''): string {
+  if (!replies.length) return text
+  const out = replies.map((r) => `${quoteSelection(r.selected)}\n\n${r.reply.trim()}`)
+  if (text.trim()) out.push(RULE, text.trim())
+  return out.join('\n\n')
+}
+
+export interface QuotePart {
+  kind: 'quote' | 'text' | 'rule'
+  text: string
+}
+
+/** Nachricht mit Zitat am Anfang in Zitate, Antworten und Trennlinie zerlegen; ohne Zitat (oder ohne Text danach) null. */
+export function splitQuotes(text: string): QuotePart[] | null {
+  const isQuote = (l: string) => /^>( |$)/.test(l)
   const lines = text.split('\n')
-  let n = 0
-  while (n < lines.length && /^>( |$)/.test(lines[n])) n++
-  if (!n) return null
-  const quote = lines
-    .slice(0, n)
-    .map((l) => l.slice(2))
-    .join('\n')
-    .trim()
-  const rest = lines.slice(n).join('\n').trim()
-  return quote && rest ? { quote, rest } : null
+  if (!isQuote(lines[0])) return null
+  const parts: QuotePart[] = []
+  let kind: 'quote' | 'text' = 'quote'
+  let buf: string[] = []
+  const flush = () => {
+    const body = buf.map((l) => (kind === 'quote' ? l.slice(2) : l)).join('\n').trim()
+    if (body) parts.push({ kind, text: body })
+    buf = []
+  }
+  lines.forEach((l, i) => {
+    const afterBlank = i === 0 || !lines[i - 1].trim()
+    if (kind === 'quote' && !isQuote(l)) {
+      flush()
+      kind = 'text'
+    }
+    if (kind === 'text' && afterBlank && isQuote(l)) {
+      flush()
+      kind = 'quote'
+    }
+    if (kind === 'text' && afterBlank && l === RULE && lines[i + 1] === '') {
+      flush()
+      parts.push({ kind: 'rule', text: '' })
+      return
+    }
+    buf.push(l)
+  })
+  flush()
+  return parts.some((p) => p.kind === 'quote') && parts.some((p) => p.kind === 'text') ? parts : null
 }

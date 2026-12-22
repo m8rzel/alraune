@@ -115,7 +115,8 @@ export interface KeyLike {
 /** Ordnet ein keydown einem globalen Kürzel zu. null = nicht unseres. */
 export function matchShortcut(ev: KeyLike, mac: boolean = IS_MAC): ShortcutHit | null {
   // Windows/Linux: Strg übernimmt die Rolle von ⌘ (die Windows-Taste gehört dem System)
-  const e = mac ? ev : { ...ev, metaKey: ev.ctrlKey, ctrlKey: ev.metaKey }
+  // Felder einzeln: bei echten KeyboardEvents liegen sie am Prototyp, { ...ev } ließe key und code weg
+  const e: KeyLike = mac ? ev : { key: ev.key, code: ev.code, altKey: ev.altKey, shiftKey: ev.shiftKey, metaKey: ev.ctrlKey, ctrlKey: ev.metaKey }
   if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === 'Escape') return { id: 'escape' }
   // Nur ⌘ (ohne Strg): Strg-Tasten gehören Eingabefeldern und dem Terminal
   if (!e.metaKey || e.ctrlKey) return null

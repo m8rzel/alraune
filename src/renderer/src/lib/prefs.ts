@@ -69,6 +69,8 @@ export const PREF = {
   homeDraft: 'homeDraft',
   /** Einmalige Pille für die Startseite (ID einer Kachel aus „Etwas Neues erstellen“). */
   homeDraftTag: 'homeDraftTag',
+  /** Antworten auf markierten Text: was Enter tut – 'add' (zur Nachricht hinzufügen) oder 'send' (jetzt senden). */
+  replyDefault: 'replyDefault',
   /** Breite der Seitenleiste in px (ziehbar). */
   sidebarWidth: 'sidebarWidth',
   /** Breiten des rechten Panels je Ansicht in px; fehlt ein Wert, gilt die Standardbreite. */

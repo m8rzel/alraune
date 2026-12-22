@@ -1,6 +1,6 @@
 // Eingabefeld nach claude.ai: Textfeld oben, darunter links „+“ (Dateien, Bilder, Kontext), rechts die Fußzeile
 // (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '@shared/i18n'
 import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus, Puzzle, Sparkles } from 'lucide-react'
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
@@ -11,7 +11,8 @@ import { act, friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
 import { chatKey, onChatContext, takeChatContext } from '../lib/chatContext'
 import { useStore } from '../lib/store'
 import type { ConnectorPick, PluginPickItem, SkillPickItem, ThreadConnector } from '@shared/api/hub'
-import { AttachmentTile } from './Attachments'
+import { AttachmentTile, ReplyTile } from './Attachments'
+import { joinReplies, type SelectionAnswer } from '../lib/quote'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
@@ -24,7 +25,13 @@ import { connectorTag, createTag, pluginTag, skillTag, TAG_TILES, TagPill, tagLo
 /** Anhang im Eingabefeld: Datei/Bild (schon in den Anhang-Ordner kopiert) oder Kontext-Dokument. */
 type Attachment = MessageAttachment & { id: string; size?: number; pages?: number | null }
 
+/** Zugriff von außen: Antworten auf markierte Stellen sammeln. */
+export interface ComposerHandle {
+  addReply: (answer: SelectionAnswer) => void
+}
+
 interface Props {
+  handle?: RefObject<ComposerHandle | null>
   placeholder: string
   onSend: (text: string) => Promise<unknown> | unknown
   busy?: boolean
@@ -286,7 +293,7 @@ export function useDictation(host: DictationHost) {
   return { active, state, levels: levelSource, listening: active || webListening, broken, hint, start, stop, discard, takeNow }
 }
 
-export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, addInitialTags, projectId, onFocus, connectorPick, noFiles }: Props) {
+export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, addInitialTags, projectId, onFocus, connectorPick, noFiles }: Props) {
   const store = useStore()
   const [pickConnectors, setPickConnectors] = useState<ThreadConnector[] | null>(null)
   const [pickSkills, setPickSkills] = useState<SkillPickItem[] | null>(null)
@@ -318,6 +325,18 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   const [text, setText] = useState(initial ?? '')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [tags, setTags] = useState<MessageTag[]>(initialTags ?? [])
+  const [replies, setReplies] = useState<(SelectionAnswer & { id: number })[]>([])
+  const replyId = useRef(0)
+  useImperativeHandle(
+    handle,
+    () => ({
+      addReply: (answer) => {
+        setReplies((list) => [...list, { ...answer, id: ++replyId.current }])
+        requestAnimationFrame(() => ref.current?.focus())
+      }
+    }),
+    []
+  )
   const ref = useRef<HTMLTextAreaElement>(null)
   const textRef = useRef(text)
   textRef.current = text
@@ -409,18 +428,21 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   const send = async () => {
     // Senden während des Diktats: aktuellen Stand übernehmen und die Aufnahme beenden
     const said = dictation.takeNow().trim()
-    if ((!said && !attachments.length) || disabled) return
-    const full = joinAttachments(joinTags(said || 'Siehe Anhänge.', tags), attachments)
+    if ((!said && !attachments.length && !replies.length) || disabled) return
+    const full = joinAttachments(joinTags(joinReplies(replies, said) || 'Siehe Anhänge.', tags), attachments)
     const keep = attachments
     const keepTags = tags
+    const keepReplies = replies
     setText('')
     setAttachments([])
     setTags([])
+    setReplies([])
     const res = await onSend(full)
     if (res === false) {
       setText(said)
       setAttachments(keep)
       setTags(keepTags)
+      setReplies(keepReplies)
     }
   }
 
@@ -632,8 +654,8 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     return [{ label: 'Connectors', icon: <Plug size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }
 
-  const showStop = busy && onStop && !text.trim() && !dictation.active
-  const canSend = (!!text.trim() || attachments.length > 0 || (dictation.active && !!dictation.state.interim.trim())) && !disabled
+  const showStop = busy && onStop && !text.trim() && !replies.length && !dictation.active
+  const canSend = (!!text.trim() || attachments.length > 0 || replies.length > 0 || (dictation.active && !!dictation.state.interim.trim())) && !disabled
   const live = display(dictation.state)
   const lg = size === 'lg'
   const sm = size === 'sm'
@@ -675,8 +697,11 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         void addDropped(files)
       }}
     >
-      {attachments.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-1">
+      {(attachments.length > 0 || replies.length > 0) && (
+        <div className="flex max-h-[220px] flex-wrap gap-2 overflow-y-auto pt-1.5 pr-1.5">
+          {replies.map((r) => (
+            <ReplyTile key={r.id} answer={r} onRemove={() => setReplies((l) => l.filter((x) => x.id !== r.id))} />
+          ))}
           {attachments.map((a) => (
             <AttachmentTile key={a.id} a={a} info={a.kind === 'doc' ? undefined : { path: a.path, exists: true, size: a.size ?? null, type: a.kind === 'image' ? 'image' : 'file', pages: a.pages ?? null }} onRemove={() => setAttachments((l) => l.filter((x) => x.id !== a.id))} />
           ))}

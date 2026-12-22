@@ -1,14 +1,20 @@
 // Auf markierten Text antworten wie bei claude.ai: Text im Verlauf markieren, darüber erscheint ein kleines Eingabefeld.
-// Enter schickt die Antwort mit der Stelle als Zitat. Das Feld nimmt sich den Fokus nicht, damit ⌘C weiter die Auswahl
+// Enter legt die Antwort als Karte ins Eingabefeld (mehrere sammeln), ⌘Enter schickt sie sofort mit der Stelle als Zitat;
+// „Standard“ im Menü tauscht beides. Das Feld nimmt sich den Fokus nicht, damit ⌘C weiter die Auswahl
 // kopiert; Lostippen landet trotzdem darin.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUp, Mic } from 'lucide-react'
+import { ArrowUp, ChevronDown, Mic } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { cx } from '../lib/format'
 import { display } from '../lib/dictation'
-import { replyToSelection } from '../lib/quote'
-import { useDictation } from './Composer'
+import { PREF, usePref } from '../lib/prefs'
+import { joinReplies } from '../lib/quote'
+import { keyLabel } from '../lib/shortcuts'
+import { useDictation, type ComposerHandle } from './Composer'
+import { MenuButton, type MenuEntry } from './Menu'
+
+type ReplyMode = 'add' | 'send'
 
 const HIGHLIGHT = 'reply-selection'
 const WIDTH = 320
@@ -31,7 +37,16 @@ function pickSelection(root: HTMLElement): Picked | null {
   return text.trim() ? { range: range.cloneRange(), text } : null
 }
 
-export function SelectionReply({ scrollRef, onSend }: { scrollRef: RefObject<HTMLElement | null>; onSend: (text: string) => Promise<unknown> | unknown }) {
+export function SelectionReply({
+  scrollRef,
+  composer,
+  onSend
+}: {
+  scrollRef: RefObject<HTMLElement | null>
+  /** Eingabefeld, das hinzugefügte Antworten sammelt. */
+  composer: RefObject<ComposerHandle | null>
+  onSend: (text: string) => Promise<unknown> | unknown
+}) {
   const [picked, setPicked] = useState<Picked | null>(null)
   const [text, setText] = useState('')
   const box = useRef<HTMLDivElement>(null)
@@ -58,7 +73,8 @@ export function SelectionReply({ scrollRef, onSend }: { scrollRef: RefObject<HTM
       setPicked(null)
     }
     const onUp = (e: MouseEvent) => {
-      if (e.button === 0 && !box.current?.contains(e.target as Node)) read()
+      // Auch das Menü des Felds zählt nicht als neue Auswahl
+      if (e.button === 0 && !(e.target as Element).closest?.('[data-popover-layer]')) read()
     }
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.shiftKey && /^(Arrow|Home|End|Page)/.test(e.key) && !box.current?.contains(e.target as Node)) read()
@@ -80,16 +96,18 @@ export function SelectionReply({ scrollRef, onSend }: { scrollRef: RefObject<HTM
     setPicked(null)
     setText('')
   }
-  const send = async (reply: string) => {
+  const submit = async (reply: string, mode: ReplyMode) => {
+    const answer = { selected: picked.text, reply }
     close()
-    const res = await onSend(replyToSelection(picked.text, reply))
+    if (mode === 'add') return composer.current?.addReply(answer)
+    const res = await onSend(joinReplies([answer]))
     // Nicht angekommen: Feld mit der Antwort wieder zeigen
     if (res === false) {
       setPicked(picked)
       setText(reply)
     }
   }
-  return <ReplyBox boxRef={box} scrollRef={scrollRef} picked={picked} text={text} setText={setText} onClose={close} onSend={send} />
+  return <ReplyBox boxRef={box} scrollRef={scrollRef} picked={picked} text={text} setText={setText} onClose={close} onSubmit={(reply, mode) => void submit(reply, mode)} />
 }
 
 function ReplyBox({
@@ -99,7 +117,7 @@ function ReplyBox({
   text,
   setText,
   onClose,
-  onSend
+  onSubmit
 }: {
   boxRef: RefObject<HTMLDivElement | null>
   scrollRef: RefObject<HTMLElement | null>
@@ -107,9 +125,11 @@ function ReplyBox({
   text: string
   setText: (text: string) => void
   onClose: () => void
-  onSend: (reply: string) => void
+  onSubmit: (reply: string, mode: ReplyMode) => void
 }) {
   const field = useRef<HTMLTextAreaElement>(null)
+  const [preferred, setPreferred] = usePref<ReplyMode>(PREF.replyDefault, 'add')
+  const menuOpen = useRef(false)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const textRef = useRef(text)
   textRef.current = text
@@ -171,6 +191,8 @@ function ReplyBox({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Bei offenem Menü schließt Escape nur das Menü
+      if (menuOpen.current) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -198,10 +220,23 @@ function ReplyBox({
     pendingCaret.current = null
   }, [shown, dictation.active])
 
-  const submit = () => {
+  const submit = (mode: ReplyMode) => {
     const reply = dictation.takeNow().trim()
-    if (reply) onSend(reply)
+    if (reply) onSubmit(reply, mode)
   }
+  const other: ReplyMode = preferred === 'add' ? 'send' : 'add'
+  const labels: Record<ReplyMode, string> = { add: t('Add to message'), send: t('Send now') }
+  const keys = (mode: ReplyMode) => keyLabel(mode === preferred ? '↩' : '⌘↩')
+  const items: MenuEntry[] = [
+    { label: labels.add, hint: keys('add'), onSelect: () => submit('add') },
+    { label: labels.send, hint: keys('send'), onSelect: () => submit('send') },
+    { kind: 'separator' },
+    {
+      label: t('Default', undefined, 'reply'),
+      hint: labels[preferred],
+      submenu: (['add', 'send'] as const).map((mode) => ({ label: labels[mode], checked: mode === preferred, onSelect: () => setPreferred(mode) }))
+    }
+  ]
   const btn = 'flex h-7 w-7 flex-none items-center justify-center rounded-lg'
   return createPortal(
     <div
@@ -223,11 +258,11 @@ function ReplyBox({
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
           e.preventDefault()
-          submit()
+          submit(e.metaKey || e.ctrlKey ? other : preferred)
         }}
         className="min-w-0 flex-1 resize-none bg-transparent py-[3px] text-[14px] leading-[1.55] outline-none placeholder:text-faint"
       />
-      {!dictation.broken && (
+      {!dictation.broken && (dictation.listening || !shown.trim()) && (
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
@@ -240,9 +275,31 @@ function ReplyBox({
         </button>
       )}
       {!!shown.trim() && (
-        <button type="button" onMouseDown={(e) => e.preventDefault()} aria-label={t('Send')} title={t('Send (Enter)')} onClick={submit} className={cx(btn, 'bg-accent text-accent-fg hover:brightness-110')}>
-          <ArrowUp size={15} strokeWidth={2.4} />
-        </button>
+        <>
+          <MenuButton
+            label={t('More ways to reply')}
+            items={items}
+            placement="bottom-end"
+            width={270}
+            onOpenChange={(open) => {
+              menuOpen.current = open
+              if (!open) requestAnimationFrame(() => field.current?.focus({ preventScroll: true }))
+            }}
+            className={cx(btn, 'text-text2 hover:bg-hover hover:text-ink aria-expanded:bg-hover')}
+          >
+            <ChevronDown size={15} />
+          </MenuButton>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            aria-label={labels[preferred]}
+            title={`${labels[preferred]} (${keys(preferred)})`}
+            onClick={() => submit(preferred)}
+            className={cx(btn, 'bg-accent text-accent-fg hover:brightness-110')}
+          >
+            <ArrowUp size={15} strokeWidth={2.4} />
+          </button>
+        </>
       )}
     </div>,
     document.body
