@@ -116,8 +116,9 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
   (worktree under `<dataDir>/worktrees/<projectId>/<threadId>`, same repo, branch `leitstand/*`); the base is
   `merge-base(HEAD of the project folder, thread branch)`; uncommitted changes via a temporary index, the real one stays untouched.
 - `merge.ts`: preview via `merge-tree --write-tree` without touching the project folder; apply via `commit-tree` +
-  `merge --ff-only` (squash or merge), never force, never push; blocked while the thread is running, on conflict, changes or
-  untracked files in the project folder, detached HEAD. Open worktree changes are first recorded as a commit on the
+  `merge --ff-only` (squash or merge), never force, never push; blocked while the thread is running, on conflict, detached HEAD or
+  when an open (changed, staged or untracked) file in the project folder is one the merge would write (`overlappingPaths`);
+  other open files do not matter and stay as they are. Open worktree changes are first recorded as a commit on the
   thread branch (`--no-verify`, without hooks). A run waiting on a card counts as running. Discard: close the terminal, only remove the worktree if git knows it as a
   linked worktree, only delete its own `leitstand/*` branch.
 - `gh.ts`: PR only when `gh auth status` is ok and there is a GitHub remote, only on click; only pushes `refs/heads/<leitstand-branch>`
@@ -648,7 +649,8 @@ a hint to use `thread_message`; calm line in the project chat "Thread "X" resume
 thread the status line "Resumed by the coordinator." and the hint as a coordinator message – "from the coordinator" like
 `thread_message`; with a hint additionally the handoff note `messaged` below the user message), `thread_rename` (Markdown is dropped as on creation, `plainInline`, at most 120 characters), `thread_merge` (squash
 via `review/merge.ts`) and `thread_discard`. The last two only work for status `review` and only in a turn triggered by a
-chat message (`hasTurnOrigin`). A finished thread shows as plain text in the project chat (`ThreadResult.tsx`): short
+chat message (`hasTurnOrigin`). Answers to a thread's result stay with that thread; a failed `thread_merge` never leads to a
+new thread (rule in `coordinator/prompt.ts`, repeated in the tool texts): conflicts go back to the same thread, open files in the way go to the user. A finished thread shows as plain text in the project chat (`ThreadResult.tsx`): short
 summary plus the question whether to apply the changes, only under the thread's latest notice (`shared/thread-result.ts`).
 The user answers in the chat; file list, cost and buttons are in the thread. All check
 project membership and locks (project and thread, device handoff).

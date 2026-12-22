@@ -98,7 +98,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
   return [
     tool(
       'thread_start',
-      'Starts a thread (a task for a harness). The router picks the harness according to the routing rules, unless you specify harness explicitly (only if the user asks for it in this message). The prompt must be understandable on its own.',
+      'Starts a thread (a task for a harness). Only for a task of its own: follow-ups and answers to an existing thread go through thread_message, and a failed thread_merge is never a reason for a new thread. The router picks the harness according to the routing rules, unless you specify harness explicitly (only if the user asks for it in this message). The prompt must be understandable on its own.',
       {
         title: z.string().min(1).describe('Short title, e.g. "Fix login bug"'),
         prompt: z.string().min(1).describe('Complete brief for the thread'),
@@ -216,13 +216,16 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'thread_merge',
-      "Applies a finished thread's changes to the project folder (one commit on its current branch, no push). Only when the user agrees to it in this message, e.g. \"yes\" to the question under the thread's result. On conflicts or uncommitted changes in the project folder nothing is changed and you get the reason.",
+      "Applies a finished thread's changes to the project folder (one commit on its current branch, no push). Only when the user agrees to it in this message, e.g. \"yes\" to the question under the thread's result. On conflicts, or when files the thread changed also have uncommitted changes in the project folder, nothing is changed and you get the reason; other uncommitted files do not matter and stay as they are.",
       { thread_id: z.string() },
       async (a) =>
         run(async () => {
           const th = settleableThread(projectId, a.thread_id)
           const r = await mergeThread(th.id, 'squash')
-          if (!r.ok) throw new ToolError(`Nothing applied: ${r.message}${r.conflicts.length ? ` (${r.conflicts.join(', ')})` : ''}`)
+          if (!r.ok) {
+            const files = r.conflicts.length ? r.conflicts : (r.dirtyFiles ?? [])
+            throw new ToolError(`Nothing applied: ${r.message}${files.length ? ` (${files.join(', ')})` : ''} Do not start a new thread for this.`)
+          }
           return text(`Changes from "${plainTitle(th.title)}" applied. ${r.message}. The chat already shows a status line.`)
         })
     ),

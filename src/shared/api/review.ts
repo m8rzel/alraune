@@ -62,7 +62,7 @@ export interface ThreadFileDiff {
 }
 
 export interface MergePreview {
-  /** true = applying is possible (clean project folder, no conflicts, there are changes). */
+  /** true = applying is possible (no conflicts, no open changes in the same files of the project folder, there are changes). */
   ok: boolean
   /** Explanation why not (German, for the UI). */
   blocker: string | null
@@ -71,7 +71,7 @@ export interface MergePreview {
   branch: string | null
   files: DiffFileSummary[]
   conflicts: string[]
-  /** Uncommitted files in the project folder (then no applying). */
+  /** Uncommitted files in the project folder that applying would overwrite (then no applying). Other open files do not matter. */
   dirtyFiles: string[]
   /** Uncommitted files in the worktree: committed to the thread branch first when applying. */
   worktreeUncommitted: number
@@ -85,6 +85,8 @@ export interface MergeResult {
   /** New commit in the project folder. */
   commit: string | null
   conflicts: string[]
+  /** Uncommitted files in the project folder that are in the way. */
+  dirtyFiles?: string[]
   message: string
 }
 

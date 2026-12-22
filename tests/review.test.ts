@@ -12,7 +12,7 @@ import { aggregateCosts, projectCosts, threadCosts } from '../src/main/review/co
 import { parseNameStatusZ, parseNumstatZ, parseUnifiedDiff, threadDiff, threadFileDiff } from '../src/main/review/diff'
 import { createPr, isGithubUrl, prStatus, resetGhCacheForTests } from '../src/main/review/gh'
 import { parsePorcelainZ } from '../src/main/review/git'
-import { discardThread, mergePreview, mergeThread, parseMergeTree } from '../src/main/review/merge'
+import { discardThread, mergePreview, mergeThread, overlappingPaths, parseMergeTree } from '../src/main/review/merge'
 import { prepareWorkdir } from '../src/main/threads/worktree'
 import { coordinatorToolDefs } from '../src/main/coordinator/tools'
 import { beginTurnOrigin, endTurnOrigin, queueTurnOrigin } from '../src/main/coordinator/turn-origin'
@@ -223,22 +223,49 @@ describe('merge', () => {
     expect(getRepo().getThread(thread.id)!.status).toBe('review')
   })
 
-  it('dirty project folder: no merge, clear message', async () => {
+  it('open changes in the same files: no merge, only those files named', async () => {
     const { repoDir, thread, wt } = await threadWithWorktree()
+    writeFileSync(join(wt, 'README.md'), 'thread\n')
     writeFileSync(join(wt, 'neu.txt'), 'x\n')
     writeFileSync(join(repoDir, 'README.md'), 'lokal geändert\n')
+    writeFileSync(join(repoDir, 'neu.txt'), 'eigene\n')
     writeFileSync(join(repoDir, 'notiz.txt'), 'untracked\n')
     const head = g(repoDir, 'rev-parse', 'HEAD')
     const pv = await mergePreview(thread.id)
     expect(pv.ok).toBe(false)
-    expect(pv.blocker).toMatch(/uncommittete Änderungen/)
-    expect(pv.dirtyFiles.sort()).toEqual(['README.md', 'notiz.txt'])
+    expect(pv.blocker).toMatch(/uncommittete Änderungen in 2 Dateien/)
+    expect(pv.dirtyFiles.sort()).toEqual(['README.md', 'neu.txt'])
     const r = await mergeThread(thread.id, 'squash')
     expect(r.ok).toBe(false)
+    expect(r.dirtyFiles?.sort()).toEqual(['README.md', 'neu.txt'])
     expect(g(repoDir, 'rev-parse', 'HEAD')).toBe(head)
     expect(readFileSync(join(repoDir, 'README.md'), 'utf8')).toBe('lokal geändert\n')
+    expect(readFileSync(join(repoDir, 'neu.txt'), 'utf8')).toBe('eigene\n')
     // Thread worktree was not touched
     expect(g(wt, 'status', '--porcelain')).toContain('?? neu.txt')
+  })
+
+  it('open changes in other files: merges and leaves them exactly as they are', async () => {
+    const { repoDir, thread, wt } = await threadWithWorktree()
+    writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\n')
+    writeFileSync(join(repoDir, 'README.md'), 'lokal geändert\n')
+    writeFileSync(join(repoDir, 'staged.txt'), 'vorgemerkt\n')
+    g(repoDir, 'add', 'staged.txt')
+    writeFileSync(join(repoDir, 'shot.png'), 'bild\n')
+    const before = g(repoDir, 'status', '--porcelain')
+    const pv = await mergePreview(thread.id)
+    expect(pv.blocker).toBeNull()
+    expect(pv.dirtyFiles).toEqual([])
+    expect((await mergeThread(thread.id, 'squash')).ok).toBe(true)
+    expect(readFileSync(join(repoDir, 'app.txt'), 'utf8')).toContain('ZWEI')
+    expect(g(repoDir, 'status', '--porcelain')).toBe(before)
+    expect(readFileSync(join(repoDir, 'README.md'), 'utf8')).toBe('lokal geändert\n')
+    expect(g(repoDir, 'show', '--name-only', '--format=', 'HEAD')).toBe('app.txt')
+  })
+
+  it('overlappingPaths: same path, file against folder in both directions, similar names do not count', () => {
+    expect(overlappingPaths(['a.txt', 'b/c.txt', 'x', 'nested/', 'src2/y'], ['a.txt', 'b', 'x/y/z', 'nested/f', 'src/y'])).toEqual(['a.txt', 'b/c.txt', 'x', 'nested/'])
+    expect(overlappingPaths(['shot.png'], ['specs/roadmap.md'])).toEqual([])
   })
 
   it('thread still running: no merge', async () => {
@@ -431,14 +458,14 @@ describe('merge/discard from the project chat', () => {
     endTurnOrigin(project.id)
   })
 
-  it('thread_merge names the reason and changes nothing when the project folder has open changes', async () => {
+  it('thread_merge names the file and changes nothing when the project folder has open changes in it', async () => {
     const { repoDir, project, thread, wt } = await threadWithWorktree()
     writeFileSync(join(wt, 'app.txt'), 'eins\nZWEI\ndrei\n')
-    writeFileSync(join(repoDir, 'README.md'), 'offen\n')
+    writeFileSync(join(repoDir, 'app.txt'), 'offen\n')
     userTurn(project.id, 'ja')
     const r = await call(project.id, 'thread_merge', thread.id)
     expect(r.isError).toBe(true)
-    expect(r.content[0].text).toMatch(/Nothing applied/)
+    expect(r.content[0].text).toMatch(/Nothing applied.*\(app\.txt\).*Do not start a new thread/)
     expect(getRepo().getThread(thread.id)!.status).toBe('review')
     endTurnOrigin(project.id)
   })
