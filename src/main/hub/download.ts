@@ -6,7 +6,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { downloadOptions, type DownloadFormat } from '@shared/download'
-import type { Artifact } from '@shared/types'
+import { INBOX_PROJECT_ID, type Artifact } from '@shared/types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
 import { getCtx, getRepo } from '../context'
@@ -17,6 +17,8 @@ import { exportArtifact } from './library-browse'
 import { buildZip } from './zip'
 import { markdownDocument, markdownToHtml } from './markdown-page'
 import { getLocale, localeTag, t } from '@shared/i18n'
+import { hullRow, shownIn } from '../sync/pieces'
+import { ensureInbox } from '../threads/inbox'
 
 const MAX_TOTAL = 200 * 1024 * 1024
 const MAX_INLINE = 25 * 1024 * 1024
@@ -439,10 +441,16 @@ export function bestFormat(artifactId: string): DownloadFormat {
   return opts.some((o) => o.format === 'zip') ? 'zip' : opts[0].format
 }
 
-/** Legt den Export im Ordner des Projekts ab (Unterordner „Exporte“), ohne Vorhandenes zu überschreiben. */
+/**
+ * Puts the export into the project's folder (subfolder "Exporte") without overwriting anything. Individually shared pieces
+ * live in a hidden wrapper: their export goes to where the piece is shown (sync/pieces.ts shownIn).
+ */
 export async function downloadToProjectFolder(artifactId: string, format?: DownloadFormat, version?: number): Promise<string> {
   const a = requireArtifact(artifactId)
-  const project = getRepo().getProject(a.projectId)
+  const hull = hullRow(getRepo(), a.projectId)
+  const target = hull ? shownIn(getRepo(), hull) : a.projectId
+  // "No project" is only created with the first chat – a received piece can be there earlier
+  const project = target === INBOX_PROJECT_ID ? ensureInbox() : getRepo().getProject(target)
   if (!project?.path) throw new Error(t('The project has no working folder'))
   if (!existsSync(project.path)) throw new Error(t('The project folder is not reachable'))
   const f = format ?? bestFormat(artifactId)

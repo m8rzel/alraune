@@ -252,7 +252,8 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
 
 - **Tools for all harnesses** (Leitstand MCP, also for the coordinator): `artifact_publish` (new), `artifact_list`,
   `artifact_read` (HTML or Markdown source, 1 MB), `artifact_update` (new version), `artifact_export` (file in
-  `<project folder>/Exporte/`: html, zip, pdf, png, md, original – the same formats as "Download", src/main/hub/download.ts). Scope: only artifacts of the own project.
+  `<project folder>/Exporte/`: html, zip, pdf, png, md, original – the same formats as "Download", src/main/hub/download.ts). Scope: only artifacts of the own project,
+  plus those you shared individually that are shown there (SHARING.md).
 - **Tools loaded upfront:** by default Claude Code puts MCP tools behind tool search (ToolSearch). The
   core tools in `MCP_UPFRONT_TOOLS` (src/main/mcp/endpoint.ts: checklist, question, create artifact/design, whiteboard,
   result_attach, the coordinator's thread tools) therefore carry `_meta["anthropic/alwaysLoad"] = true`

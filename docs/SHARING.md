@@ -352,6 +352,17 @@ The cryptography has **not yet been externally audited**.
   also available in the library's context menu (artifacts and docs) and in the "···" of the content panel next to the thread (there the
   shared menu `components/hub/artifactMenu.tsx`, the same entries as in the artifact page's title menu).
   "Only this piece" is also disabled while the project is running on another device.
+  For agents, a piece you shared individually stays where it is shown: threads of the original project (or chats in
+  "No project") see it in `artifact_list` and continue it with `artifact_update` instead of creating a new one
+  (`belongsTo` in `sync/pieces.ts`). Artifacts and docs in an individually shared chat live in its wrapper and are shown
+  where the chat is shown; agents outside that chat only see artifacts the chat itself created on this device. Exports go to
+  the "Exporte" folder of the project where the piece is shown.
+  Agents don't see pieces shared by others by themselves (foreign content must not enter their context unasked); in the
+  interface they still appear under "No project". If you give others write access to your own piece, agents do read their
+  changes to it. Locally, a wrapper is only certain to be yours if it was created on this
+  device or came from your private space. Limitation: agents therefore also miss your own pieces on another device of yours
+  that only fetched them after sharing, and pieces that were already synced before this ownership was recorded (migration
+  `sync-6-share-pieces-trusted`).
 - Imported links with an already existing project name are called "… (copy)".
 - Shared projects show a small, muted icon in "Projects", "Pinned" and "Recent" (people;
   a building for organization projects) with the tooltip "Shared with …" (two to three addresses, then "and N more"),

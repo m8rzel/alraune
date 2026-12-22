@@ -28,6 +28,7 @@ import { listConnectors } from '../hub/connectors'
 import { inlineLocalAssets, missingAssetsMessage } from './inline-assets'
 import { noteArtifactWork } from '../threads/artifact-activity'
 import { markdownPage } from '../hub/markdown-page'
+import { belongsTo, piecesShownIn } from '../sync/pieces'
 import { t } from '@shared/i18n'
 
 export class ToolError extends Error {}
@@ -441,16 +442,23 @@ function upsertArtifactCard(
   postMessage({ projectId, threadId, role, kind: 'artifact', content, meta: { artifactId, changes: 1, ...extra } })
 }
 
+/** Artifacts of the project plus those I shared individually that are shown here (they live in their wrapper, sync/pieces.ts) */
+function artifactsShownIn(projectId: string): Artifact[] {
+  const repo = getRepo()
+  const loose = piecesShownIn(repo, projectId, 'artifact', { ownOnly: true }).flatMap((x) => repo.listArtifacts(x.hull).filter((a) => a.id === x.itemId))
+  return [...repo.listArtifacts(projectId), ...loose]
+}
+
 /** Artefakte des Projekts als kurze Liste für Harnesses (id, Titel, Art, Version). */
 export function listArtifactsText(projectId: string): string {
-  const arts = getRepo().listArtifacts(projectId)
+  const arts = artifactsShownIn(projectId)
   if (!arts.length) return 'No artifacts in this project yet.'
   return arts.map((a) => `${a.id} · ${a.title} · ${a.kind} · Version ${a.version}`).join('\n')
 }
 
 export function artifactOfProject(projectId: string, artifactId: string): void {
   const a = getRepo().getArtifact(artifactId)
-  if (!a || a.projectId !== projectId) throw new ToolError(`Artifact ${artifactId} does not exist in this project (artifact_list shows all of them).`)
+  if (!a || !belongsTo(getRepo(), 'artifact', a, projectId)) throw new ToolError(`Artifact ${artifactId} does not exist in this project (artifact_list shows all of them).`)
 }
 
 /** Exportiert ein Artefakt in den Ordner „Exporte“ des Projekts; Antwort mit dem absoluten Pfad (Threads arbeiten oft im Worktree). */

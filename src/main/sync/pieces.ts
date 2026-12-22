@@ -208,9 +208,37 @@ export function releaseStale(d: PieceDeps): number {
   return n
 }
 
-/** Einzeln geteilte Stücke einer Art, die an dieser Stelle (Projekt oder „Ohne Projekt“) angezeigt werden */
-export function piecesShownIn(repo: Repo, projectId: string, kind: PieceKind): { hull: string; itemId: string }[] {
-  return activeHulls(repo)
-    .filter((h) => h.kind === kind && shownIn(repo, h) === projectId)
-    .map((h) => ({ hull: h.project_id, itemId: h.item_id }))
+/**
+ * Individually shared pieces of one kind that are shown at this place (project or "No project"). This includes artifacts
+ * and docs that live in the wrapper of an individually shared chat: they are shown where the chat is shown.
+ * ownOnly (for agents, see belongsTo): only wrappers that are provably mine, and from a shared chat only artifacts the chat
+ * itself created here. Synced ones arrive without thread_id and may come from other members; docs don't record the chat that created them.
+ */
+export function piecesShownIn(repo: Repo, projectId: string, kind: PieceKind, opts: { ownOnly?: boolean } = {}): { hull: string; itemId: string }[] {
+  const out: { hull: string; itemId: string }[] = []
+  for (const h of activeHulls(repo)) {
+    if (shownIn(repo, h) !== projectId || (opts.ownOnly && !h.trusted)) continue
+    if (h.kind === kind) out.push({ hull: h.project_id, itemId: h.item_id })
+    else if (h.kind === 'thread' && kind !== 'thread') {
+      if (opts.ownOnly && kind !== 'artifact') continue
+      const rows = opts.ownOnly
+        ? repo.db.prepare('SELECT id FROM artifacts WHERE project_id = ? AND thread_id = ?').all(h.project_id, h.item_id)
+        : repo.db.prepare(`SELECT id FROM ${TABLE[kind]} WHERE project_id = ?`).all(h.project_id)
+      for (const r of rows as { id: string }[]) out.push({ hull: h.project_id, itemId: r.id })
+    }
+  }
+  return out
+}
+
+/**
+ * Does the piece belong to this project for tools and comments? Yes if it lives there or is shown there as an individually
+ * shared piece of mine – sharing must not move an artifact away from the thread it came from.
+ * Pieces shared by others don't count: their content must not end up in an agent's context by itself. Locally, only a
+ * wrapper created on this device or received from my private space is certain to be mine (trusted). The role "owner" is not
+ * enough: it comes from the server and others can assign it. When in doubt the answer is no – also for my own pieces that
+ * another device of mine only fetched after they were shared.
+ */
+export function belongsTo(repo: Repo, kind: PieceKind, item: { id: string; projectId: string }, projectId: string): boolean {
+  if (item.projectId === projectId) return true
+  return piecesShownIn(repo, projectId, kind, { ownOnly: true }).some((x) => x.hull === item.projectId && x.itemId === item.id)
 }

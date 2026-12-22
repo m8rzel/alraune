@@ -6,7 +6,7 @@ import { assertArtifactWritable, assertCanComment, commentAuthority, ownComment 
 import { deleteCommentLocal } from '../sync/comments'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
-import { isHull, piecesShownIn } from '../sync/pieces'
+import { belongsTo, isHull, piecesShownIn } from '../sync/pieces'
 import { getDispatcher } from './dispatch'
 import { forgetLibraryKeys } from './library-prefs'
 import { t } from '@shared/i18n'
@@ -268,7 +268,7 @@ export async function sendDocComment(commentId: string, threadId: string): Promi
   const c = getComment(commentId)
   const doc = getDoc(c.docId)
   const thread = getRepo().getThread(threadId)
-  if (!thread || thread.projectId !== doc.projectId) throw new Error(t('Thread not found or from another project'))
+  if (!thread || !belongsTo(getRepo(), 'doc', doc, thread.projectId)) throw new Error(t('Thread not found or from another project'))
   await getDispatcher().sendToThread(threadId, docCommentText(doc, c))
   db().prepare('UPDATE hub_doc_comments SET thread_id = ?, sent_at = ? WHERE id = ?').run(threadId, nowIso(), commentId)
   return getComment(commentId)
