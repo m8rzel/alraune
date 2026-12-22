@@ -95,6 +95,41 @@ export interface SimGrant {
   createdBy: string | null
 }
 
+/** Device as the iPhone app sees it (src/main/simulator/remote.ts); without titles of other threads */
+export interface SimRemoteDevice {
+  udid: string
+  name: string
+  runtime: string
+  running: boolean
+  /** Why it cannot be opened from the iPhone; null = it can */
+  blocked: 'in-use' | 'elsewhere' | null
+}
+
+export interface SimRemoteSession {
+  udid: string
+  name: string
+  runtime: string
+  screen: { width: number; height: number }
+  orientation: SimOrientation
+  /** Without the picture, which is fetched once per device */
+  frame: Omit<SimFrame, 'image' | 'buttons'> | null
+  openedAt: string
+  agentStep: string | null
+  inputBlocked: boolean
+}
+
+export interface SimRemoteState {
+  /** false = no simulator for this thread (no Mac with Xcode support, or the thread works in Docker or over SSH) */
+  available: boolean
+  missing: 'xcode' | 'runtime' | 'helper' | null
+  session: SimRemoteSession | null
+  /** Name of the device that is being started from the iPhone */
+  opening: string | null
+  /** Why the last start from the iPhone failed */
+  error: string | null
+  devices: SimRemoteDevice[]
+}
+
 export interface SimulatorApi {
   'sim.setup': () => SimSetup
   'sim.devices': () => SimDevice[]

@@ -61,6 +61,8 @@ interface Session extends SimScope {
   process: string | null
   lastUse: number
   viewers: Map<object, Viewer>
+  /** Ends the pictures that go to the iPhone app */
+  previews: Set<() => void>
   stream: StreamHandle | null
   config: Buffer | null
   recording: { path: string; stop(): Promise<void> } | null
@@ -182,7 +184,7 @@ function need(threadId: string): Session {
 }
 
 /** Starts the device if necessary and ties it to the thread. A previous device of the thread is released. */
-export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean; allowedOnce?: boolean; /** Foreign run the user has just agreed to */ foreignBoot?: string | null; /** Device the agent may replace in this thread */ replaces?: string } = {}): Promise<SimSession> {
+export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean; allowedOnce?: boolean; /** Foreign run the user has just agreed to */ foreignBoot?: string | null; /** Device the agent may replace in this thread */ replaces?: string; /** From the iPhone app: a device started elsewhere only if the thread already shows exactly that run */ remote?: boolean } = {}): Promise<SimSession> {
   wanted.push(udid)
   return inQueue(async () => {
     assertThread(scope)
@@ -194,9 +196,13 @@ export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean;
     const d = list.find((x) => x.udid === udid)
     if (!d) throw new SimError(t('This simulator no longer exists.'))
     const owner = threadOf(udid)
+    if (owner && owner !== scope.threadId && opts.remote) throw new SimError(t('{device} is in use by another thread.', { device: d.name }))
     if (owner && owner !== scope.threadId) throw new SimError(t('{device} is in use by the thread “{title}”.', { device: d.name, title: getRepo().getThread(owner)?.title ?? owner }))
     const wasRunning = d.state !== 'shutdown'
     const elsewhere = () => new SimError(t('{device} was started elsewhere in the meantime. Open it again.', { device: d.name }))
+    const shown = sessions.get(scope.threadId)
+    if (opts.remote && wasRunning && !isOwn(d) && !(d.boot && shown?.udid === udid && shown.boot === d.boot))
+      throw new SimError(t('{device} was started outside {product}. Open it in this thread on the Mac first.', { device: d.name, product: PRODUCT_NAME }))
     if (opts.byAgent && wasRunning && !isOwn(d) && (!d.boot || d.boot !== opts.foreignBoot)) throw elsewhere()
     let boot = d.boot
     if (!wasRunning) {
@@ -209,7 +215,7 @@ export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean;
       if (ours && boot) {
         started.set(udid, boot)
         saveStarted()
-      } else if (opts.byAgent) throw elsewhere()
+      } else if (opts.byAgent || opts.remote) throw elsewhere()
       await drv().ready(udid)
     }
     // A running device is shown at once with the size of its type; the slow element tree then corrects size and rotation.
@@ -253,6 +259,7 @@ export function attach(scope: SimScope, udid: string, opts: { byAgent?: boolean;
       process: null,
       lastUse: Date.now(),
       viewers: prev?.viewers ?? new Map(),
+      previews: new Set(),
       stream: null,
       config: null,
       recording: null
@@ -327,6 +334,7 @@ async function release(s: Session): Promise<void> {
   if (s.agentTimer) clearTimeout(s.agentTimer)
   s.stream?.stop()
   s.stream = null
+  for (const end of [...s.previews]) end()
   drv().release(s.udid)
   if (sessions.get(s.threadId) === s) sessions.delete(s.threadId)
   // Last: closing the video file takes a moment, the device may already belong to somebody else by then
@@ -464,6 +472,45 @@ export function unwatchAll(key: object): void {
 
 export const keyframe = (threadId: string): void => void sessions.get(threadId)?.stream?.keyframe()
 
+/** What the thread shows: changes with the device and with every restart of it */
+export const runKey = (threadId: string): string | null => {
+  const s = sessions.get(threadId)
+  return s ? `${s.openedAt}|${s.boot}` : null
+}
+
+/** For the iPhone app, counts as use: the device must still be the run the thread shows, not one that was ended or restarted elsewhere. */
+export async function shownRun(threadId: string): Promise<Session> {
+  const s = need(threadId)
+  const boot = await drv().bootId(s.udid)
+  if (sessions.get(threadId) !== s) throw new SimError(t('No simulator is open in this thread.'))
+  if (!boot) throw new SimError(t('{device} is not running anymore. Open it again.', { device: s.name }))
+  if (boot !== s.boot) throw new SimError(t('{device} was started outside {product}. Open it in this thread on the Mac first.', { device: s.name, product: PRODUCT_NAME }))
+  return s
+}
+
+/** Pictures for the iPhone app. onEnd comes once: device released, shut down or stream broken. */
+export async function preview(threadId: string, onImage: (jpg: Buffer) => void, onEnd: () => void): Promise<() => void> {
+  const s = await shownRun(threadId)
+  let handle: StreamHandle | null = null
+  const stop = () => {
+    s.previews.delete(end)
+    handle?.stop()
+  }
+  const end = () => {
+    if (!s.previews.has(end)) return
+    stop()
+    onEnd()
+  }
+  s.previews.add(end)
+  try {
+    handle = drv().preview(s.udid, onImage, end)
+  } catch (err) {
+    s.previews.delete(end)
+    throw err
+  }
+  return stop
+}
+
 // ── The user operates the device directly ────────────────────────────────────────────────────────────────────
 
 export async function userInput(threadId: string, input: SimInput): Promise<void> {
@@ -500,9 +547,9 @@ export async function elementAt(threadId: string, x: number, y: number): Promise
   return e ? { role: e.role, label: e.label, value: e.value, identifier: e.identifier, frame: e.frame } : null
 }
 
-export async function photo(threadId: string): Promise<{ png: Buffer; device: string }> {
+export async function photo(threadId: string, format: 'png' | 'jpg' = 'png'): Promise<{ data: Buffer; device: string }> {
   const s = need(threadId)
-  return { png: await drv().screenshot(s.udid, { scale: 1, format: 'png' }), device: s.name }
+  return { data: await drv().screenshot(s.udid, { scale: 1, format }), device: s.name }
 }
 
 export async function startRecording(threadId: string, path: string): Promise<void> {
@@ -587,7 +634,7 @@ async function assertNoSecretKey(s: Session, points: { x: number; y: number }[],
     const el = elementAtPoint(now.list, p.x, p.y)
     return !!el && !/key/.test(el.role) && !keyboardArea(p, now.tree.screen)
   }
-  if (!points.every(ok)) throw new SimError(`The cursor is in a password field, the on-screen keyboard may be here. ${PRODUCT_NAME} types no passwords. Ask the user to enter it in the simulator tab and to continue from there.`)
+  if (!points.every(ok)) throw new SimError(`The cursor is in a password field, the on-screen keyboard may be here. ${PRODUCT_NAME} types no passwords. Ask the user to enter it in the simulator themselves and to continue from there.`)
 }
 
 function pickDevice(list: DriverDevice[], wanted: string | undefined, threadId: string): DriverDevice {
@@ -861,13 +908,13 @@ export async function agentType(scope: SimScope, a: { text: string; ref?: string
   return agentStep(scope, t('Types text'), signal, async (s) => {
     if (a.ref) {
       const { point, element, screen } = await locate(s, { ref: a.ref })
-      if (element?.secure) throw new SimError(`This is a password field. ${PRODUCT_NAME} never types there. Ask the user to enter it in the simulator tab.`)
+      if (element?.secure) throw new SimError(`This is a password field. ${PRODUCT_NAME} never types there. Ask the user to enter it in the simulator themselves.`)
       await assertNoSecretKey(s, [point], screen)
       await on(s).input(s.udid, s.screen, { type: 'tap', ...point })
       await new Promise((r) => setTimeout(r, 600))
     }
     // Check right before typing: the focus may have moved to a password field
-    if (secureFocus(await readScreen(s))) throw new SimError(`The focus is on a password field. ${PRODUCT_NAME} never types there. Ask the user to enter it in the simulator tab.`)
+    if (secureFocus(await readScreen(s))) throw new SimError(`The focus is on a password field. ${PRODUCT_NAME} never types there. Ask the user to enter it in the simulator themselves.`)
     if (a.replace) await on(s).input(s.udid, s.screen, { type: 'key', code: 'KeyA', modifiers: ['command'] })
     await on(s).paste(s.udid, a.text)
     if (a.submit) {

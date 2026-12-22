@@ -691,10 +691,11 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   file name without path and without a leading dot). `trimResult` sends connectors without commands, URLs and environment, and
   permissions without folder and tool lists.
 - Artifact preview: `POST /leitstand/remote/artifact-token {artifactId}` (with header) → token for 10 min, bound to the
-  Tailscale node. `GET /leitstand/artifact/<token>/<path>` is the only path without the `x-leitstand` requirement, because the
+  Tailscale node. `GET /leitstand/artifact/<token>/<path>` needs no `x-leitstand` header, because the
   app's WebView cannot set a header for subresources; `whois` still applies. Resolution and CSP as with the
   `leitstand-artifact://` scheme (`readArtifactForRemote` in `artifact-protocol.ts`), without editor, playback and print additions.
-- Writing calls are logged as event `remote.call` (channel, device name).
+- iPhone simulator: channels `remote.sim.*` and the live picture, see "iPhone simulator".
+- Writing calls are logged as event `remote.call` (channel, device name), but not touches, texts and rotation for the simulator.
 - **Trust model (decision 2026-12-19):** every device with the same Tailscale login may control, i.e. start threads
   (= execute code) and answer approval cards. This is the same boundary as for device handoff, which already
   lets you import projects and resume threads. To switch off: Settings → Devices → "Control from iPhone"
@@ -879,4 +880,17 @@ missing, the tab shows the setup steps. The app installs nothing itself.
 - **Picture**: H.264 (avcC) over the channel `leitstand:sim`, only to the window that watches, never over the event bus.
   `decoder.ts` decodes with WebCodecs onto a canvas. The stream stops when the tab closes or the window is hidden or covered.
 - Picture, elements and input stay in portrait axes; the view turns the whole device and leads the pointer back (`geometry.ts`).
-- `sim.*` is not open to remote control. The permission card can be answered from the iPhone like any other card.
+- **iPhone app** (`simulator/remote.ts`, channels `remote.sim.*`): the `sim.*` channels of the tab stay closed to remote control. The
+  phone gets fewer things: no text from the Mac's clipboard, no saved files (a photo travels as data), no titles of other threads,
+  only listed keys and buttons. It opens devices that are off or that this app has started; one started elsewhere only as exactly the
+  run the thread already shows on the Mac. No repeat of the agent's permission: the user operates it, the agent still needs its card.
+  - Picture: `remote.sim.ticket` gives an address `/leitstand/sim/<token>/` that works once, for 30 s and only for the Tailscale node
+    that asked; besides the artifact preview the only path without the `x-leitstand` header (WebView). Answer: JPEGs as
+    `multipart/x-mixed-replace` from a Baguette stream of its own (`PREVIEW_ARGS`: half size, at most 12 per second), so the tab on the Mac
+    keeps its full picture. Not H.264, because WebCodecs only exists on secure pages (https) and single JPEGs can be left out when the network
+    is slow. Measured: about 0 KB/s at rest, 250–350 KB/s while scrolling.
+  - It ends when the view closes or the app goes to the background, at the latest 25 s after the last `remote.sim.alive`, within a second
+    when remote control is turned off, and when the device is released. Every `alive` also checks the run: Baguette keeps streaming the last
+    picture when a device is ended elsewhere.
+  - Input only counts while that phone is watching this thread. Requests go one after another and are never repeated; a finger the Mac
+    has not heard of for 2 s is lifted.

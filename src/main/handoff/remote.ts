@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto'
 import type { ApiChannel } from '@shared/ipc'
 import { pluginRunsCommands, type PluginView } from '@shared/api/hub'
 import { HARNESS_IDS, type Thread, type UiEvent } from '@shared/types'
+import type { SimInput, SimOrientation } from '@shared/api/simulator'
+import { SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../simulator/remote'
 import type { PeerIdentity } from './types'
 import { t } from '@shared/i18n'
 
@@ -50,8 +52,19 @@ export const REMOTE_CHANNELS = [
   'attachments.dataStart',
   'attachments.dataAppend',
   'attachments.dataFinish',
-  'attachments.dataAbort'
-] as const satisfies readonly (ApiChannel | 'remote.status')[]
+  'attachments.dataAbort',
+  'remote.sim.state',
+  'remote.sim.frame',
+  'remote.sim.open',
+  'remote.sim.close',
+  'remote.sim.ticket',
+  'remote.sim.alive',
+  'remote.sim.input',
+  'remote.sim.text',
+  'remote.sim.rotate',
+  'remote.sim.repair',
+  'remote.sim.photo'
+] as const satisfies readonly (ApiChannel | 'remote.status' | `remote.sim.${keyof SimulatorRemote & string}`)[]
 
 /** Relevante Änderungen (nicht „gelesen“ oder Geräteliste auffrischen): landen im Ereignisprotokoll des Macs (remote.call). */
 const WRITE_CHANNELS = new Set<RemoteChannel>([
@@ -68,7 +81,13 @@ const WRITE_CHANNELS = new Set<RemoteChannel>([
   'hub.connectors.setEnabled',
   'hub.skills.setEnabled',
   'hub.plugins.setEnabled',
-  'attachments.dataFinish'
+  'attachments.dataFinish',
+  'remote.sim.open',
+  'remote.sim.close',
+  // Beginn des Zuschauens; einzelne Eingaben werden nicht protokolliert
+  'remote.sim.ticket',
+  'remote.sim.repair',
+  'remote.sim.photo'
 ])
 export type RemoteChannel = (typeof REMOTE_CHANNELS)[number]
 
@@ -85,7 +104,9 @@ const FORWARDED_EVENTS = new Set<UiEvent['type']>([
   'harness.updated',
   'devices.updated',
   'coordinator.busy',
-  'handoff.progress'
+  'handoff.progress',
+  // Nur der Hinweis, nie ein Bild
+  'sim.updated'
 ])
 
 export interface RemoteStatus {
@@ -132,6 +153,8 @@ export interface RemoteDeps {
     open: (artifactId: string) => { version: number; capabilities: string[]; userId: string | null } | null
     call: (artifactId: string, version: number, req: unknown) => Promise<unknown>
   }
+  /** iPhone-Simulator dieses Macs (simulator/remote.ts). Ohne: die App blendet ihn aus. */
+  simulator?: SimulatorRemote
 }
 
 export interface ArtifactFile {
@@ -159,6 +182,8 @@ export interface RemoteBridge {
    * x-leitstand-Header setzen; stattdessen gilt ein kurzlebiges Token, das die App vorher mit Header geholt hat.
    */
   artifact(path: string, who: PeerIdentity): Promise<RemoteRawResult>
+  /** Live-Bild des Simulators: GET /leitstand/sim/<token>/, Einmal-Token wie bei der Vorschau. Schreibt, bis es endet. */
+  simStream(path: string, who: PeerIdentity, out: PictureSink): Promise<void>
   close(): void
 }
 
@@ -203,6 +228,38 @@ const HARNESSES = new Set<string>(HARNESS_IDS)
 const bool = (v: unknown): boolean => {
   if (typeof v !== 'boolean') throw new RemoteError(400, t('Switch must be on or off'))
   return v
+}
+const ORIENTATIONS = new Set<unknown>(['portrait', 'landscape-left', 'landscape-right', 'portrait-upside-down'] satisfies SimOrientation[])
+const EDGES = new Set<unknown>(['left', 'top', 'right', 'bottom'])
+const SIM_KEYS = new Set<unknown>(['Enter', 'Backspace'])
+const SIM_BUTTONS = new Set<unknown>(['home'])
+const MAX_INPUTS = 60
+/** Eingaben für den Simulator: nur bekannte Arten, nur ihre Felder, nur endliche Zahlen. */
+function simInputs(v: unknown): SimInput[] {
+  const bad = (): never => {
+    throw new RemoteError(400, t('Invalid value for {name}', { name: 'input' }))
+  }
+  if (!Array.isArray(v) || !v.length || v.length > MAX_INPUTS) return bad()
+  return v.map((raw: unknown): SimInput => {
+    const o = (raw && typeof raw === 'object' ? raw : bad()) as Record<string, unknown>
+    const num = (k: string): number => (typeof o[k] === 'number' && Number.isFinite(o[k]) ? (o[k] as number) : bad())
+    switch (o.type) {
+      case 'down':
+      case 'move':
+      case 'up':
+        return { type: o.type, x: num('x'), y: num('y'), ...(EDGES.has(o.edge) ? { edge: o.edge as 'left' } : {}) }
+      case 'down2':
+      case 'move2':
+      case 'up2':
+        return { type: o.type, x1: num('x1'), y1: num('y1'), x2: num('x2'), y2: num('y2') }
+      case 'key':
+        return SIM_KEYS.has(o.code) ? { type: 'key', code: o.code as string, modifiers: [] } : bad()
+      case 'button':
+        return SIM_BUTTONS.has(o.name) ? { type: 'button', name: o.name as string } : bad()
+      default:
+        return bad()
+    }
+  })
 }
 /** Rohgröße eines Anhang-Stücks; als Base64 samt JSON-Hülle bleibt es sicher unter der Rumpf-Grenze von 256 KiB. */
 export const ATTACHMENT_CHUNK_BYTES = 128 * 1024
@@ -283,6 +340,26 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       if (typeof args[1] !== 'string' || args[1].length > MAX_CHUNK_B64 || args[1].length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(args[1])) throw new RemoteError(400, t('Invalid data chunk'))
       return [str(args[0], 'id'), new Uint8Array(Buffer.from(args[1], 'base64'))]
     }
+    case 'remote.sim.state':
+    case 'remote.sim.frame':
+    case 'remote.sim.close':
+    case 'remote.sim.ticket':
+    case 'remote.sim.alive':
+    case 'remote.sim.repair':
+    case 'remote.sim.photo':
+      return [str(args[0], 'threadId')]
+    case 'remote.sim.open':
+      return [str(args[0], 'threadId'), str(args[1], 'udid')]
+    case 'remote.sim.input':
+      return [str(args[0], 'threadId'), simInputs(args[1])]
+    case 'remote.sim.text': {
+      // Leerzeichen allein sind erlaubt; ohne Text nähme der Mac sonst seine eigene Zwischenablage
+      if (typeof args[1] !== 'string' || !args[1] || args[1].length > 5000) throw new RemoteError(400, t('Text missing'))
+      return [str(args[0], 'threadId'), args[1]]
+    }
+    case 'remote.sim.rotate':
+      if (!ORIENTATIONS.has(args[1])) throw new RemoteError(400, t('Invalid value for {name}', { name: 'orientation' }))
+      return [str(args[0], 'threadId'), args[1]]
     case 'attachments.dataFinish':
     case 'attachments.dataAbort':
       return [str(args[0], 'id')]
@@ -379,11 +456,50 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
     return collect(after, boot)
   }
 
+  /** Alles zum Simulator braucht eine Knoten-Kennung: Bild und Eingaben hängen am Gerät. */
+  async function callSimulator(channel: RemoteChannel, args: unknown[], who: PeerIdentity): Promise<unknown> {
+    const sim = deps.simulator
+    if (!sim) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
+    const node = who.nodeId
+    if (!node) throw new RemoteError(403, t('Device not clearly identified in the tailnet'))
+    const id = args[0] as string
+    switch (channel) {
+      case 'remote.sim.state':
+        return sim.state(id)
+      case 'remote.sim.frame':
+        return sim.frame(id)
+      case 'remote.sim.open':
+        return sim.open(id, args[1] as string)
+      case 'remote.sim.close':
+        return sim.close(id)
+      case 'remote.sim.ticket':
+        return sim.ticket(id, node)
+      case 'remote.sim.alive':
+        return sim.alive(id, node)
+      case 'remote.sim.input':
+        return sim.input(id, node, args[1] as SimInput[])
+      case 'remote.sim.text':
+        return sim.text(id, node, args[1] as string)
+      case 'remote.sim.rotate':
+        return sim.rotate(id, node, args[1] as SimOrientation)
+      case 'remote.sim.repair':
+        return sim.repair(id, node)
+      case 'remote.sim.photo':
+        return sim.photo(id)
+      default:
+        return null
+    }
+  }
+
   async function call(channel: string, args: unknown, who: PeerIdentity): Promise<unknown> {
     if (!allowed.has(channel)) throw new RemoteError(403, t('Not allowed from the iPhone: {channel}', { channel }))
     if (!Array.isArray(args)) throw new RemoteError(400, t('args must be a list'))
     const clean = sanitizeArgs(channel as RemoteChannel, args)
     if (channel === 'remote.status') return deps.status()
+    if (channel.startsWith('remote.sim.')) {
+      if (WRITE_CHANNELS.has(channel as RemoteChannel)) deps.audit?.(channel, who)
+      return callSimulator(channel as RemoteChannel, clean, who)
+    }
     const fn = deps.handler(channel)
     if (!fn) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
     // Plugins mit Hooks, MCP oder LSP führen Befehle aus: einschalten nur am Mac mit dessen Warnung, ausschalten geht
@@ -480,7 +596,16 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
         body: file.body
       }
     },
+    async simStream(path, who, out) {
+      if (!deps.simulator || !path.startsWith(SIM_STREAM_PREFIX) || (deps.enabled && !deps.enabled())) {
+        out.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+        out.end(t('Not found'))
+        return
+      }
+      await deps.simulator.stream(path, who.nodeId ?? null, out)
+    },
     close() {
+      deps.simulator?.shutdown()
       unsubscribe()
       for (const w of [...waiters]) w()
     }

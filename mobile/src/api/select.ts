@@ -53,6 +53,10 @@ export class FallbackTransport implements Transport {
   artifactCall(token: string, req: unknown): Promise<unknown> {
     return this.run((t) => t.artifactCall(token, req))
   }
+
+  simPicture(threadId: string): Promise<string> {
+    return this.run((t) => t.simPicture(threadId))
+  }
 }
 
 export function transportForAddress(address: string): Transport {

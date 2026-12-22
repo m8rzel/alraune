@@ -2,6 +2,7 @@
 const simulator: Record<string, string> = {
   // Main process
   'This simulator no longer exists.': 'Diesen Simulator gibt es nicht mehr.',
+  '{device} is in use by another thread.': '{device} wird gerade in einem anderen Thread benutzt.',
   '{device} is in use by the thread “{title}”.': '{device} wird gerade im Thread „{title}“ benutzt.',
   '{count} simulators are already running, more would slow this Mac down. Shut one down first.': 'Es laufen schon {count} Simulatoren, mehr würden diesen Mac ausbremsen. Fahr zuerst einen herunter.',
   'Thread “{title}” wants to operate the simulator {device}.': 'Thread „{title}“ möchte den Simulator {device} bedienen.',
@@ -19,6 +20,12 @@ const simulator: Record<string, string> = {
   'Presses a button': 'drückt eine Taste',
   'Takes a screenshot': 'macht ein Bild',
   'Reads the log': 'liest das Protokoll',
+  // iPhone app
+  '{device} was started outside {product}. Open it in this thread on the Mac first.': '{device} wurde außerhalb von {product} gestartet. Öffne ihn zuerst am Mac in diesem Thread.',
+  '{device} is not running anymore. Open it again.': '{device} läuft nicht mehr. Öffne ihn erneut.',
+  'The picture of the simulator has ended. Open it again.': 'Das Bild des Simulators ist beendet. Öffne es erneut.',
+  'Too many iPhones are watching.': 'Es schauen schon zu viele iPhones zu.',
+  'The simulator is only available for threads that work on this Mac.': 'Den Simulator gibt es nur für Threads, die auf diesem Mac arbeiten.',
   // Steps in the thread
   'Opened simulator': 'Simulator geöffnet',
   'Started app': 'App gestartet',

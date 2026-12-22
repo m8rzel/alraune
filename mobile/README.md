@@ -74,6 +74,18 @@ in the foreground. Events trigger a reload of the affected data; `message.delta`
 Projects with `lockedByDevice` are currently running on another Mac: input is then off, the app shows
 “Running on X” and offers to switch if X has been added.
 
+## iPhone simulator
+
+The phone button in a thread shows the iPhone simulator that runs on the Mac: live picture, tapping, swiping, text, Home,
+rotate and photo. It appears when the thread uses a
+simulator or one can be chosen; if Xcode or Baguette is missing on the Mac, the "…" menu leads to the explanation. With an
+older Alraune on the Mac both stay hidden.
+
+- `src/app/simulator/[id].tsx` is the screen, `src/state/simulator.ts` the state, `src/components/SimulatorDevice.tsx` the
+  picture and touches, `src/lib/simInput.ts` the order of the input.
+- The picture is a stream of JPEGs in a WebView and only runs while the screen is open and the app is in the foreground.
+- Devices that were started outside Alraune have to be opened in the thread on the Mac first.
+
 ## Demo mode
 
 As long as no Mac has been added, the app shows sample data (two demo Macs, “Mac mini” and “MacBook Pro”, with

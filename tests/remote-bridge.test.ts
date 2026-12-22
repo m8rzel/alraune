@@ -3,6 +3,8 @@ import { rmSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
 import { ATTACHMENT_CHUNK_BYTES, createRemoteBridge, sanitizeArgs, type RemoteBridge, type RemoteStatus } from '../src/main/handoff/remote'
+import type { SimInput, SimRemoteState } from '../src/shared/api/simulator'
+import type { PictureSink, SimulatorRemote } from '../src/main/simulator/remote'
 import type { PeerVerifier } from '../src/main/handoff/types'
 import { INBOX_NAME, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type HarnessId, type ThreadStatus, type UiEvent } from '../src/shared/types'
 import { DEFAULT_PEER_PORT } from '../src/main/handoff/types'
@@ -187,9 +189,13 @@ describe('Vertrag App ↔ Mac (mobile/src/api/contract.ts)', () => {
   const events: mobile.RemoteEvent['type'] extends UiEvent['type'] ? true : false = true
   const levels: Same<mobile.PermissionLevel, PermissionLevel> = true
   const sensitive: Same<mobile.SensitiveId, SensitiveId> = true
+  const simState: Same<mobile.SimRemoteState, SimRemoteState> = true
+  // Every kind of input on its own: Omit on the whole union would only compare the fields they share
+  type Bare<T> = T extends unknown ? Omit<T, 'modifiers'> : never
+  const simInput: mobile.SimInput extends Bare<SimInput> ? true : false = true
 
   it('stimmt mit den Typen und Werten des Desktops überein', () => {
-    expect([channels, harnesses, statuses, events, levels, sensitive]).toEqual([true, true, true, true, true, true])
+    expect([channels, harnesses, statuses, events, levels, sensitive, simState, simInput]).toEqual(Array(8).fill(true))
     expect(mobile.ATTACHMENTS_HEADER).toBe(ATTACHMENTS_HEADER)
     expect(mobile.ATTACHMENT_CHUNK_BYTES).toBe(ATTACHMENT_CHUNK_BYTES)
     expect(mobile.THREAD_STATUS_LABELS).toEqual(THREAD_STATUS_LABELS)
@@ -252,6 +258,40 @@ describe('Fernsteuerung am Peer-Server', () => {
     expect(noHeader.status).toBe(403)
     const withOrigin = await fetch(`${url}/leitstand/remote/events`, { headers: { 'x-leitstand': '1', origin: 'http://evil.example' } })
     expect(withOrigin.status).toBe(403)
+  })
+
+  it('gibt das Live-Bild des Simulators ohne Header nur mit Einmal-Token heraus', async () => {
+    const root = tempRoot()
+    roots.push(root)
+    const dev = makeDevice(root, 'mac')
+    let inputs = 0
+    const simulator = {
+      input: async () => void inputs++,
+      stream: async (path: string, node: string, out: PictureSink) => void (out.writeHead(200, { 'content-type': 'text/plain' }), out.end(`${path} ${node}`)),
+      shutdown: () => undefined
+    } as unknown as SimulatorRemote
+    let on = true
+    let known = true
+    const guard: PeerVerifier = async (ip) => (known ? verifier(ip) : null)
+    const bridge = createRemoteBridge({ handler: () => null, subscribe: () => () => undefined, status: () => status, enabled: () => on, simulator })
+    bridges.push(bridge)
+    const s = await startPeerServer({ host: '127.0.0.1', port: 0, repo: dev.repo, dataDir: dev.dataDir, home: dev.home, deviceName: 'mac', verifier: guard, remote: bridge })
+    servers.push(s)
+    const get = () => fetch(`http://127.0.0.1:${s.port}/leitstand/sim/abc/`)
+    expect(await (await get()).text()).toBe('/leitstand/sim/abc/ n')
+    const input = () => fetch(`http://127.0.0.1:${s.port}/leitstand/remote/call`, { method: 'POST', headers: { 'x-leitstand': '1', 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'remote.sim.input', args: ['t1', [{ type: 'button', name: 'home' }]] }) })
+    expect((await input()).status).toBe(200)
+    // Gerät ohne Berechtigung: weder Bild noch Eingabe
+    known = false
+    expect((await get()).status).toBe(403)
+    expect((await input()).status).toBe(403)
+    expect(inputs).toBe(1)
+    known = true
+    // Fernsteuerung aus: ebenso
+    on = false
+    expect((await get()).status).toBe(404)
+    expect((await input()).status).toBe(404)
+    expect(inputs).toBe(1)
   })
 
   it('antwortet 404, wenn die Fernsteuerung nicht eingehängt ist', async () => {
@@ -318,6 +358,34 @@ describe('Erweiterte Kanäle der App', () => {
     bridges.push(t.bridge)
     for (const c of ['sim.input', 'sim.attach', 'sim.photo']) expect((await t.call(c, ['t1'])).status).toBe(403)
     expect(t.calls).toEqual([])
+  })
+
+  it('prüft Eingaben für den Simulator und lässt nur bekannte durch', () => {
+    const input = (...i: unknown[]) => sanitizeArgs('remote.sim.input', ['t1', i])[1]
+    expect(input({ type: 'down', x: 1, y: 2, edge: 'left', cmd: 'x' }, { type: 'button', name: 'home', seconds: 9 }, { type: 'key', code: 'Enter', modifiers: ['command'] })).toEqual([
+      { type: 'down', x: 1, y: 2, edge: 'left' },
+      { type: 'button', name: 'home' },
+      { type: 'key', code: 'Enter', modifiers: [] }
+    ])
+    for (const bad of [{ type: 'down', x: '1', y: 2 }, { type: 'move', x: NaN, y: 2 }, { type: 'button', name: 'lock' }, { type: 'key', code: 'KeyV' }, { type: 'swipe' }, null]) expect(() => input(bad)).toThrow()
+    expect(() => sanitizeArgs('remote.sim.input', ['t1', []])).toThrow()
+    // Ohne Text nähme der Mac seine eigene Zwischenablage
+    for (const bad of [null, '', undefined, 5]) expect(() => sanitizeArgs('remote.sim.text', ['t1', bad])).toThrow()
+    expect(() => sanitizeArgs('remote.sim.rotate', ['t1', 'schräg'])).toThrow()
+  })
+
+  it('kennt den Simulator nur mit Gegenstück und nur für erkannte Geräte', async () => {
+    const t = setup()
+    bridges.push(t.bridge)
+    expect((await t.call('remote.sim.state', ['t1'])).status).toBe(503)
+    const asked: unknown[] = []
+    const simulator = { state: async (id: string) => (asked.push(id), { available: true }), shutdown: () => asked.push('zu') } as unknown as SimulatorRemote
+    const b = createRemoteBridge({ handler: () => null, subscribe: () => () => undefined, status: () => status, simulator })
+    const ask = (w: typeof who | { loginName: string }) => b.handle('POST', '/leitstand/remote/call', new URLSearchParams(), async () => ({ channel: 'remote.sim.state', args: ['t1'] }), w as typeof who)
+    expect((await ask({ loginName: 'x' })).status).toBe(403)
+    expect((await ask(who)).body).toEqual({ result: { available: true } })
+    b.close()
+    expect(asked).toEqual(['t1', 'zu'])
   })
 
   it('schaltet Plugins, die Befehle ausführen, vom iPhone nur aus', async () => {

@@ -344,6 +344,11 @@ export class DemoTransport implements Transport {
     }, 90)
   }
 
+  /** No simulator in demo mode: remote.sim.state reports none, so nothing asks for it. */
+  async simPicture(): Promise<string> {
+    throw new RemoteCallError(t('Not available in demo mode.'), 404)
+  }
+
   async hello(): Promise<Hello> {
     return { app: 'leitstand', version: 1, protocol: 1, deviceName: this.name }
   }
@@ -565,6 +570,8 @@ export class DemoTransport implements Transport {
         return demoQuota()
       case 'permissions.global.get':
         return { level: 'workspace', sensitive: { outsideWrite: false, sudo: false, publish: false, credentials: false, system: false, remote: true }, updatedAt: ago(60 * 24) }
+      case 'remote.sim.state':
+        return { available: false, missing: null, session: null, opening: null, error: null, devices: [] }
       case 'attachments.dataStart':
         return { id: newId('up') }
       case 'attachments.dataAppend':

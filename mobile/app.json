@@ -30,6 +30,7 @@
             }
           }
         },
+        "NSPhotoLibraryAddUsageDescription": "Alraune saves pictures of the simulator to your photos when you choose Save Image.",
         "NSLocalNetworkUsageDescription": "Alraune connects to Alraune on your Macs over your network and Tailscale.",
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleAllowMixedLocalizations": true

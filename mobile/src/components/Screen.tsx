@@ -78,6 +78,7 @@ export function Header({
   subtitle,
   onNew,
   onMore,
+  tools = [],
   right,
 }: {
   nav?: NavKind
@@ -86,6 +87,8 @@ export function Header({
   subtitle?: string | null
   onNew?: (() => void) | null
   onMore?: () => void
+  /** Weitere Knöpfe vor „Neu“ und „…“. */
+  tools?: { label: string; onPress: () => void; icon: ReactNode }[]
   /** Ersetzt die Pille rechts vollständig. */
   right?: ReactNode
 }) {
@@ -100,6 +103,7 @@ export function Header({
 
   const newPress = onNew === undefined ? () => router.push('/new-thread') : onNew
   const pillItems = [
+    ...tools,
     ...(newPress ? [{ label: t('New thread'), onPress: newPress, icon: <SquarePen size={18} color={c.ink} strokeWidth={1.9} /> }] : []),
     ...(onMore ? [{ label: t('More'), onPress: onMore, icon: <Ellipsis size={19} color={c.ink} strokeWidth={1.9} /> }] : []),
   ]

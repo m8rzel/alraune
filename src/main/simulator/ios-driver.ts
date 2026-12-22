@@ -13,7 +13,7 @@ import { searchPath } from '../harness/util'
 import { t } from '@shared/i18n'
 import { SimError, type DriverDevice, type SimulatorDriver, type StreamHandle, type UiTree } from './driver'
 import type { UiNode } from './elements'
-import { FrameSplitter } from './stream'
+import { FrameSplitter, JpegSplitter } from './stream'
 
 const XCRUN = '/usr/bin/xcrun'
 const UDID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i
@@ -215,6 +215,37 @@ function inputSession(udid: string): InputSession {
   return next
 }
 
+/** Measured on an iPhone 18 Pro: 250 to 350 KB/s while scrolling, close to nothing while the picture stands still. */
+const PREVIEW_ARGS = ['--format', 'mjpeg', '--fps', '12', '--scale', '2', '--quality', '0.5']
+
+/** `baguette stream` until stop(); feed returns false when the data is damaged. */
+function follow(udid: string, args: string[], feed: (chunk: Buffer) => boolean, onEnd: () => void): StreamHandle {
+  const child = spawn(helper(), ['stream', '--udid', udid, ...args], { stdio: 'pipe' })
+  let over = false
+  const handle: StreamHandle = {
+    keyframe: () => void (!over && child.stdin.write('{"cmd":"force_idr"}\n')),
+    stop: () => {
+      if (over) return
+      over = true
+      streams.get(udid)?.delete(handle)
+      child.kill()
+    }
+  }
+  const end = () => {
+    if (over) return
+    handle.stop()
+    onEnd()
+  }
+  child.stdout.on('data', (d: Buffer) => void (!over && !feed(d) && end()))
+  child.stderr.resume()
+  child.stdin.on('error', () => undefined)
+  child.on('error', end)
+  child.on('exit', end)
+  if (!streams.has(udid)) streams.set(udid, new Set())
+  streams.get(udid)!.add(handle)
+  return handle
+}
+
 const check = (udid: string): string => {
   if (!UDID.test(udid)) throw new SimError('Invalid device id')
   return udid
@@ -333,31 +364,12 @@ export const iosDriver: SimulatorDriver = {
     return exec(helper(), ['screenshot', '--udid', check(udid), '--scale', String(scale), '--format', format])
   },
   stream(udid, onFrame, onEnd) {
-    const child = spawn(helper(), ['stream', '--udid', check(udid), '--format', 'avcc', '--fps', '60'], { stdio: 'pipe' })
-    let over = false
     const splitter = new FrameSplitter(onFrame)
-    const handle: StreamHandle = {
-      keyframe: () => void (!over && child.stdin.write('{"cmd":"force_idr"}\n')),
-      stop: () => {
-        if (over) return
-        over = true
-        streams.get(udid)?.delete(handle)
-        child.kill()
-      }
-    }
-    const end = () => {
-      if (over) return
-      handle.stop()
-      onEnd()
-    }
-    child.stdout.on('data', (d: Buffer) => void (!over && !splitter.push(d) && end()))
-    child.stderr.resume()
-    child.stdin.on('error', () => undefined)
-    child.on('error', end)
-    child.on('exit', end)
-    if (!streams.has(udid)) streams.set(udid, new Set())
-    streams.get(udid)!.add(handle)
-    return handle
+    return follow(check(udid), ['--format', 'avcc', '--fps', '60'], (d) => splitter.push(d), onEnd)
+  },
+  preview(udid, onImage, onEnd) {
+    const splitter = new JpegSplitter(onImage)
+    return follow(check(udid), PREVIEW_ARGS, (d) => splitter.push(d), onEnd)
   },
   record(udid, path) {
     const child = spawn(helper(), ['record', '--udid', check(udid), '--output', path], { stdio: 'ignore' })

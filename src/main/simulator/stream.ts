@@ -25,3 +25,36 @@ export class FrameSplitter {
     return true
   }
 }
+
+const BLANK_LINE = Buffer.from('\r\n\r\n')
+const MAX_HEAD = 8 * 1024
+
+/** Takes the pictures out of Baguette's `stream --format mjpeg` output (HTTP answer with multipart parts). */
+export class JpegSplitter {
+  private buf: Buffer = Buffer.alloc(0)
+  /** Bytes of the current picture; null = reading a head */
+  private length: number | null = null
+
+  constructor(private onImage: (jpg: Buffer) => void) {}
+
+  /** Returns false when the stream is damaged. */
+  push(chunk: Buffer): boolean {
+    this.buf = Buffer.concat([this.buf, chunk])
+    for (;;) {
+      if (this.length === null) {
+        const end = this.buf.indexOf(BLANK_LINE)
+        if (end < 0) return this.buf.length <= MAX_HEAD
+        // The very first head (of the HTTP answer) runs into the head of the first picture or has no length
+        const m = /content-length:\s*(\d+)/i.exec(this.buf.toString('latin1', 0, end))
+        this.buf = this.buf.subarray(end + BLANK_LINE.length)
+        if (!m) continue
+        this.length = Number(m[1])
+        if (this.length < 1 || this.length > MAX_CHUNK) return false
+      }
+      if (this.buf.length < this.length) return true
+      this.onImage(this.buf.subarray(0, this.length))
+      this.buf = this.buf.subarray(this.length)
+      this.length = null
+    }
+  }
+}

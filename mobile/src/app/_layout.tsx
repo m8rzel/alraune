@@ -88,6 +88,7 @@ function Shell({ ready }: { ready: boolean }) {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="artifact/[id]" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="simulator/[id]" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="new-thread" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
         <Stack.Screen name="add-mac" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
         <Stack.Screen name="threads" options={{ contentStyle: { backgroundColor: c.side } }} />

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiEvent } from '@shared/types'
 import { internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
@@ -9,6 +9,7 @@ import { savePermissions } from '../src/main/permissions/store'
 import { answerDecision } from '../src/main/services/decisions'
 import type { DriverDevice, SimulatorDriver, UiTree } from '../src/main/simulator/driver'
 import { deleteSimGrant, listSimGrants } from '../src/main/simulator/grants-repo'
+import { ALIVE_MS, createSimulatorRemote, FINGER_MS, SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../src/main/simulator/remote'
 import * as sim from '../src/main/simulator/service'
 
 const calls: string[] = []
@@ -17,6 +18,7 @@ let shutdownFails = false
 let list: DriverDevice[] = []
 let tree: UiTree
 let onFrame: ((tag: number, data: Buffer) => void) | null = null
+let preview: { image: (jpg: Buffer) => void; end: () => void } | null = null
 const dev = (udid: string, name: string, state: DriverDevice['state'] = 'shutdown'): DriverDevice => ({ udid, name, state, runtime: 'iOS 27.2', family: 'iphone', boot: state === 'shutdown' ? null : `run-${++runs}` })
 const set = (udid: string, state: DriverDevice['state']) => void (list = list.map((d) => (d.udid === udid ? { ...d, state, boot: state === 'shutdown' ? null : `run-${++runs}` } : d)))
 /** Shut down and started again in Xcode, without this app noticing */
@@ -47,6 +49,7 @@ const fake: SimulatorDriver = {
   appearance: async () => undefined,
   screenshot: async () => Buffer.from('jpg'),
   stream: (_u, f) => ((onFrame = f), calls.push('stream'), { keyframe: () => void calls.push('keyframe'), stop: () => void calls.push('stream stop') }),
+  preview: (_u, image, end) => ((preview = { image, end }), calls.push('preview'), { keyframe: () => undefined, stop: () => void calls.push('preview stop') }),
   record: () => ({ stop: async () => undefined }),
   appInfo: async (p) => ({ bundleId: 'demo.app', name: 'Demo', executable: 'Demo', simulator: !p.includes('Echt') }),
   install: async () => void calls.push('install'),
@@ -479,5 +482,165 @@ describe('agent steps', () => {
     const n = cards().length
     getRepo().addMessage({ projectId, threadId: a.threadId, role: 'thread', kind: 'tool_use', content: 'sim_snapshot' })
     return sim.agentSnapshot(a).then(() => expect(cards()).toHaveLength(n))
+  })
+})
+
+describe('iPhone app', () => {
+  let enabled = true
+  let remote: SimulatorRemote
+  const sink = () => {
+    const on: Record<string, (() => void)[]> = {}
+    const out = { status: 0, body: '', destroyed: false, writableLength: 0, fire: (e: string) => on[e]?.forEach((f) => f()) }
+    const res: PictureSink = {
+      get writableLength() {
+        return out.writableLength
+      },
+      writeHead: (s) => void (out.status = s),
+      write: (d) => void (out.body += d.toString()),
+      end: (d) => void (out.body += d ?? ''),
+      destroy: () => void (out.destroyed = true),
+      on: (e, f) => void (on[e] ??= []).push(f)
+    }
+    return { out, res }
+  }
+  const watch = async (threadId = a.threadId, node = 'phone') => {
+    const s = sink()
+    await remote.stream((await remote.ticket(threadId, node)).path, node, s.res)
+    return s.out
+  }
+  beforeEach(() => {
+    enabled = true
+    preview = null
+    remote = createSimulatorRemote({ enabled: () => enabled })
+  })
+  afterEach(() => {
+    remote.shutdown()
+    vi.useRealTimers()
+  })
+
+  it('opens devices that are off or its own, but none that were started elsewhere', async () => {
+    remote.open(a.threadId, 'FFF')
+    await vi.waitFor(async () => expect((await remote.state(a.threadId)).error).toContain('außerhalb'))
+    expect((await remote.state(a.threadId)).devices.find((d) => d.udid === 'FFF')?.blocked).toBe('elsewhere')
+    remote.open(a.threadId, 'AAA')
+    expect((await remote.state(a.threadId)).opening).not.toBeNull()
+    await vi.waitFor(async () => expect((await remote.state(a.threadId)).session?.udid).toBe('AAA'))
+    const st = await remote.state(b.threadId)
+    expect(st.devices.find((d) => d.udid === 'AAA')?.blocked).toBe('in-use')
+    expect(JSON.stringify(st)).not.toContain('Bauen')
+  })
+  it('shows a device from elsewhere only as the run the thread has opened on the Mac', async () => {
+    await sim.attach(a, 'FFF')
+    expect((await watch()).status).toBe(0)
+    expect(preview).not.toBeNull()
+    const { path } = await remote.ticket(a.threadId, 'phone')
+    restartElsewhere('FFF')
+    await expect(remote.alive(a.threadId, 'phone')).rejects.toThrow('außerhalb')
+    expect(await remote.alive(a.threadId, 'phone')).toBe(false)
+    const { out, res } = sink()
+    await remote.stream(path, 'phone', res)
+    expect(out.status).toBe(410)
+    await expect(remote.ticket(a.threadId, 'phone')).rejects.toThrow('außerhalb')
+    await expect(remote.photo(a.threadId)).rejects.toThrow('außerhalb')
+    remote.open(a.threadId, 'FFF')
+    await vi.waitFor(async () => expect((await remote.state(a.threadId)).error).toContain('außerhalb'))
+  })
+  it('refuses a device that was started elsewhere in the very moment of the start', async () => {
+    const boot = vi.spyOn(fake, 'boot').mockImplementationOnce(async (u) => (set(u, 'booted'), false))
+    remote.open(a.threadId, 'AAA')
+    await vi.waitFor(async () => expect((await remote.state(a.threadId)).error).toContain('gestartet'))
+    boot.mockRestore()
+    expect(sim.session(a.threadId)).toBeNull()
+    // Opened on the Mac afterwards: the old message is gone
+    await sim.attach(a, 'AAA')
+    expect((await remote.state(a.threadId)).error).toBeNull()
+    // Not the title of the other thread
+    remote.open(b.threadId, 'AAA')
+    await vi.waitFor(async () => expect((await remote.state(b.threadId)).error).toContain('anderen Thread'))
+  })
+  it('does not bind a device whose start was cancelled by closing', async () => {
+    remote.open(a.threadId, 'AAA')
+    await remote.close(a.threadId)
+    await vi.waitFor(async () => expect((await remote.state(a.threadId)).opening).toBeNull())
+    expect(sim.session(a.threadId)).toBeNull()
+  })
+  it('says what is missing on a Mac without Xcode or Baguette and offers no device', async () => {
+    const all = await fake.setup()
+    const setup = vi.spyOn(fake, 'setup')
+    for (const [part, missing] of [['xcode', 'xcode'], ['runtime', 'runtime'], ['helper', 'helper']] as const) {
+      setup.mockResolvedValue({ ...all, [part]: false })
+      expect(await remote.state(a.threadId)).toMatchObject({ available: true, missing, devices: [], session: null })
+    }
+    setup.mockResolvedValue({ ...all, supported: false })
+    expect((await remote.state(a.threadId)).available).toBe(false)
+    setup.mockRestore()
+  })
+  it('uses an address once, only for the phone that asked, and leaves pictures out when the phone is slow', async () => {
+    await sim.attach(a, 'AAA')
+    const { path } = await remote.ticket(a.threadId, 'phone')
+    expect(path.startsWith(SIM_STREAM_PREFIX)).toBe(true)
+    const other = sink()
+    await remote.stream(path, 'other', other.res)
+    expect(other.out.status).toBe(403)
+    const s = sink()
+    await remote.stream(path, 'phone', s.res)
+    preview!.image(Buffer.from('one'))
+    s.out.writableLength = 1e6
+    preview!.image(Buffer.from('two'))
+    preview!.image(Buffer.from('three'))
+    s.out.writableLength = 0
+    s.out.fire('drain')
+    expect(s.out.status).toBe(200)
+    expect(s.out.body.match(/one|two|three/g)).toEqual(['one', 'three'])
+    const again = sink()
+    await remote.stream(path, 'phone', again.res)
+    expect(again.out.status).toBe(403)
+  })
+  it('ends the picture without a sign of life, when remote control is turned off and when the device is released', async () => {
+    await sim.attach(a, 'AAA')
+    vi.useFakeTimers()
+    remote.shutdown()
+    remote = createSimulatorRemote({ enabled: () => enabled })
+    const show = async () => {
+      const out = await watch()
+      preview!.image(Buffer.from('x'))
+      return out
+    }
+    let out = await show()
+    vi.advanceTimersByTime(ALIVE_MS - 2000)
+    expect(await remote.alive(a.threadId, 'phone')).toBe(true)
+    vi.advanceTimersByTime(ALIVE_MS - 2000)
+    expect(out.destroyed).toBe(false)
+    vi.advanceTimersByTime(4000)
+    expect(out.destroyed).toBe(true)
+    expect(calls).toContain('preview stop')
+    expect(await remote.alive(a.threadId, 'phone')).toBe(false)
+    out = await show()
+    enabled = false
+    vi.advanceTimersByTime(1500)
+    expect(out.destroyed).toBe(true)
+    enabled = true
+    out = await show()
+    await sim.detach(a.threadId)
+    expect(out.destroyed).toBe(true)
+  })
+  it('takes input only while watching, stays on the screen and lifts a lost finger', async () => {
+    await sim.attach(a, 'AAA')
+    await expect(remote.input(a.threadId, 'phone', [{ type: 'down', x: 1, y: 1 }])).rejects.toThrow('beendet')
+    await expect(remote.text(a.threadId, 'phone', 'hi')).rejects.toThrow('beendet')
+    vi.useFakeTimers()
+    remote.shutdown()
+    remote = createSimulatorRemote({ enabled: () => enabled })
+    await watch()
+    calls.length = 0
+    // The movement of a gesture whose beginning was lost does nothing
+    await remote.input(a.threadId, 'phone', [{ type: 'move', x: 5, y: 5 }, { type: 'down', x: 50, y: 60 }, { type: 'move', x: 9999, y: -4 }])
+    expect(calls).toEqual(['input down 50,60', 'input move 401.5,0.5'])
+    vi.advanceTimersByTime(FINGER_MS + 1500)
+    expect(calls.at(-1)).toBe('input up 401.5,0.5')
+    calls.length = 0
+    await remote.input(a.threadId, 'phone', [{ type: 'down', x: 1, y: 1 }, { type: 'down', x: 9, y: 9 }, { type: 'up', x: 9, y: 9 }])
+    expect(calls).toEqual(['input down 1,1', 'input up 1,1', 'input down 9,9', 'input up 9,9'])
+    await expect(remote.input(b.threadId, 'phone', [{ type: 'button', name: 'home' }])).rejects.toThrow('beendet')
   })
 })

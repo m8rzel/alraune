@@ -283,6 +283,46 @@ export interface AttachmentImport {
   error?: string
 }
 
+// iPhone simulator of the Mac in a thread (src/main/simulator/remote.ts). Macs with an older Alraune refuse these channels.
+export type SimOrientation = 'portrait' | 'landscape-left' | 'landscape-right' | 'portrait-upside-down'
+export interface SimRemoteDevice {
+  udid: string
+  name: string
+  runtime: string
+  running: boolean
+  /** Why it cannot be opened from the iPhone; null = it can */
+  blocked: 'in-use' | 'elsewhere' | null
+}
+export interface SimRemoteSession {
+  udid: string
+  name: string
+  runtime: string
+  /** Device points in portrait axes, whatever the orientation */
+  screen: { width: number; height: number }
+  orientation: SimOrientation
+  frame: { width: number; height: number; screen: { x: number; y: number; width: number; height: number }; cornerRadius: number } | null
+  /** Changes whenever a device is attached */
+  openedAt: string
+  /** What the agent is doing on the device right now */
+  agentStep: string | null
+  inputBlocked: boolean
+}
+export interface SimRemoteState {
+  available: boolean
+  missing: 'xcode' | 'runtime' | 'helper' | null
+  session: SimRemoteSession | null
+  /** Name of the device that is starting */
+  opening: string | null
+  error: string | null
+  devices: SimRemoteDevice[]
+}
+type Edge = 'left' | 'top' | 'right' | 'bottom'
+export type SimInput =
+  | { type: 'down' | 'move' | 'up'; x: number; y: number; edge?: Edge }
+  | { type: 'down2' | 'move2' | 'up2'; x1: number; y1: number; x2: number; y2: number }
+  | { type: 'key'; code: 'Enter' | 'Backspace' }
+  | { type: 'button'; name: 'home' }
+
 /** Wie src/shared/attachments.ts im Desktop: Anhänge reisen als Pfadliste am Ende der Nachricht. */
 export const ATTACHMENTS_HEADER = 'Anhänge (lokale Pfade):'
 /** Rohgröße eines Upload-Stücks (128 KiB); als Base64 mit JSON-Hülle bleibt es unter der Rumpf-Grenze des Macs. */
@@ -337,6 +377,24 @@ export interface RemoteApi {
   'attachments.dataFinish': (id: string) => AttachmentImport
   /** Abgebrochenen Upload am Mac sofort freigeben. */
   'attachments.dataAbort': (id: string) => void
+  'remote.sim.state': (threadId: string) => SimRemoteState
+  /** Device frame as data URL; null = draw a plain one */
+  'remote.sim.frame': (threadId: string) => string | null
+  /** Returns at once; the result arrives with sim.updated in remote.sim.state. */
+  'remote.sim.open': (threadId: string, udid: string) => void
+  'remote.sim.close': (threadId: string) => void
+  /** One-time address of the live picture (path below the Mac's address), valid for 30 s. */
+  'remote.sim.ticket': (threadId: string) => { path: string }
+  /** Every few seconds while the picture is open; false = it has ended. Without it the Mac stops after 25 s. */
+  'remote.sim.alive': (threadId: string) => boolean
+  /** Only while the picture is open. A held finger is repeated as move, otherwise the Mac lifts it after 2 s. */
+  'remote.sim.input': (threadId: string, inputs: SimInput[]) => void
+  'remote.sim.text': (threadId: string, text: string) => void
+  'remote.sim.rotate': (threadId: string, orientation: SimOrientation) => void
+  /** Restarts the home screen of the device so that input works again */
+  'remote.sim.repair': (threadId: string) => void
+  /** JPEG as Base64 */
+  'remote.sim.photo': (threadId: string) => { name: string; data: string }
 }
 export type RemoteChannel = keyof RemoteApi
 
@@ -355,6 +413,8 @@ export type RemoteEvent =
   | { type: 'devices.updated' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string }
+  /** devices: the list of devices has changed, also for other threads */
+  | { type: 'sim.updated'; projectId: string; threadId: string; devices?: boolean }
 
 export interface EventsResponse {
   /** Start-Kennung der Fernsteuerung auf dem Mac; beim nächsten Poll als boot mitschicken. */

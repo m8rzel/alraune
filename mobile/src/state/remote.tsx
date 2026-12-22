@@ -59,9 +59,9 @@ const SEEDED_KEY = 'alraune.macs.seeded'
  * Macs, mit denen die App beim ersten Start schon verbunden ist (Tailscale-Adressen, kommagetrennt). Kommt beim Bauen
  * aus EXPO_PUBLIC_DEFAULT_MACS, z. B. in mobile/.env.local – so startet die eigene App direkt mit echten Daten.
  */
-const DEFAULT_MACS = (process.env.EXPO_PUBLIC_DEFAULT_MACS ?? '')
+const DEFAULT_MACS: string[] = (process.env.EXPO_PUBLIC_DEFAULT_MACS ?? '')
   .split(',')
-  .map((a) => a.trim())
+  .map((a: string) => a.trim())
   .filter(Boolean)
 const Ctx = createContext<RemoteCtx | null>(null)
 

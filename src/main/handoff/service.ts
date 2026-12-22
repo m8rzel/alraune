@@ -19,6 +19,7 @@ import { DEFAULT_EXCLUDE_DIRS, peerPort } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { readArtifactForRemote } from '../artifact-protocol'
 import { remoteRuntimeCall, remoteRuntimeOpen } from '../runtime/broker'
+import { createSimulatorRemote } from '../simulator/remote'
 import { t } from '@shared/i18n'
 
 const statuses = new Map<string, HandoffStatus>()
@@ -232,6 +233,7 @@ async function ensurePeerServer(): Promise<void> {
         enabled: isRemoteEnabled,
         artifactFile: readArtifactForRemote,
         artifactRuntime: { open: remoteRuntimeOpen, call: remoteRuntimeCall },
+        simulator: createSimulatorRemote({ enabled: isRemoteEnabled }),
         audit: (channel, who) => repo.addEvent('remote.call', { channel, node: who.nodeName ?? who.nodeId ?? null })
       })
       server = await startPeerServer({

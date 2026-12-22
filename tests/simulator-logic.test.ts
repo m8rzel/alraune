@@ -4,7 +4,9 @@ import de from '@shared/i18n/de'
 import { mergeSimActivity, SIM_ACTION_LABELS } from '../src/main/simulator/activity'
 import { elementAtPoint, formatElements, listElements, tapPoint, type UiNode } from '../src/main/simulator/elements'
 import { inputLine, isRun, parseBootIds, parseDeviceList, parseFrame } from '../src/main/simulator/ios-driver'
-import { FrameSplitter } from '../src/main/simulator/stream'
+import { Fingers, InputQueue } from '../mobile/src/lib/simInput'
+import type { SimInput } from '../mobile/src/api/contract'
+import { FrameSplitter, JpegSplitter } from '../src/main/simulator/stream'
 import { edgeAt, fitScale, toDeviceDelta, toDevicePoint, turned, zoomStep } from '../src/renderer/src/components/simulator/geometry'
 
 const screen = { width: 402, height: 874 }
@@ -25,6 +27,17 @@ describe('picture stream', () => {
       for (let i = 0; i < data.length; i += size) expect(s.push(data.subarray(i, i + size))).toBe(true)
       expect(got).toEqual([[1, 4], [2, 300], [3, 0]])
     }
+  })
+  it('takes the small pictures for the iPhone out of the multipart answer', () => {
+    const part = (body: string) => `--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${body.length}\r\n\r\n${body}\r\n`
+    const data = Buffer.from(`HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n\r\n${part('eins')}${part('a\r\n\r\nb')}`, 'latin1')
+    for (const size of [1, 7, data.length]) {
+      const got: string[] = []
+      const s = new JpegSplitter((d) => got.push(d.toString('latin1')))
+      for (let i = 0; i < data.length; i += size) expect(s.push(data.subarray(i, i + size))).toBe(true)
+      expect(got).toEqual(['eins', 'a\r\n\r\nb'])
+    }
+    expect(new JpegSplitter(() => {}).push(Buffer.alloc(20_000, 65))).toBe(false)
   })
   it('reports a damaged stream', () => {
     expect(new FrameSplitter(() => {}).push(Buffer.from([0xff, 0xff, 0xff, 0xff, 1]))).toBe(false)
@@ -143,5 +156,39 @@ describe('step cards', () => {
   })
   it('has a German label for every step', () => {
     for (const l of Object.values(SIM_ACTION_LABELS)) expect(de[l], l).toBeTruthy()
+  })
+})
+
+describe('fingers on the iPhone', () => {
+  const run = (steps: ({ x: number; y: number }[] | 'end' | 'hold')[]) => {
+    const got: string[] = []
+    const f = new Fingers(screen, (i) => got.push('edge' in i && i.edge ? `${i.type}@${i.edge}` : i.type))
+    for (const s of steps) s === 'end' ? f.end() : s === 'hold' ? f.hold() : f.update(s)
+    return got
+  }
+  const p = { x: 100, y: 200 }
+  it('turns touches into one finger, a pinch and gestures from the edge', () => {
+    expect(run([[p], [p], 'hold', 'end'])).toEqual(['down', 'move', 'move', 'up'])
+    expect(run([[p], [p, p], [p, p], [p], [p], 'end', [p], 'end'])).toEqual(['down', 'up', 'down2', 'move2', 'up2', 'down', 'up'])
+    expect(run([[{ x: 200, y: 870 }], [p], 'end'])).toEqual(['down@bottom', 'move@bottom', 'up@bottom'])
+    expect(run(['hold', 'end'])).toEqual([])
+  })
+  it('sends one request at a time, merges waiting movements and drops the rest after an error', async () => {
+    const batches: SimInput[][] = []
+    let done: ((err?: Error) => void) | null = null
+    const errors: unknown[] = []
+    const q = new InputQueue((b) => (batches.push(b), new Promise<void>((res, rej) => (done = (e) => (e ? rej(e) : res())))), (e) => errors.push(e))
+    q.push({ type: 'down', ...p })
+    q.push({ type: 'move', x: 1, y: 1 })
+    q.push({ type: 'move', x: 2, y: 2 })
+    q.push({ type: 'up', x: 2, y: 2 })
+    done!()
+    await new Promise((r) => setTimeout(r))
+    expect(batches.map((b) => b.map((i) => i.type))).toEqual([['down'], ['move', 'up']])
+    q.push({ type: 'key', code: 'Enter' })
+    done!(new Error('weg'))
+    await new Promise((r) => setTimeout(r))
+    expect(batches).toHaveLength(2)
+    expect(errors).toHaveLength(1)
   })
 })

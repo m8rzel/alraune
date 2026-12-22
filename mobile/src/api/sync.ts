@@ -32,4 +32,8 @@ export class SyncTransport implements Transport {
   async artifactCall(): Promise<unknown> {
     throw new UnreachableError(notYet())
   }
+
+  async simPicture(): Promise<string> {
+    throw new UnreachableError(notYet())
+  }
 }

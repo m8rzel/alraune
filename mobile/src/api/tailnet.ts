@@ -101,6 +101,11 @@ export class TailnetTransport implements Transport {
     return body?.result ?? null
   }
 
+  async simPicture(threadId: string): Promise<string> {
+    const { path } = await this.call('remote.sim.ticket', threadId)
+    return `${this.baseUrl}${path}`
+  }
+
   async poll(after: number, wait: number, opts?: PollOptions): Promise<EventsResponse> {
     const w = Math.max(0, Math.min(25, Math.round(wait)))
     const boot = opts?.boot ? `&boot=${encodeURIComponent(opts.boot)}` : ''

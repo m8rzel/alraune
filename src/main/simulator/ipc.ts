@@ -76,7 +76,7 @@ export function registerSimulatorIpc(): void {
   // Pictures and videos are stored like attachments of the project, so they can go into the chat right away
   handle('sim.photo', async (threadId, copy) => {
     const { projectId } = scopeOf(threadId)
-    const { png, device } = await sim.photo(threadId)
+    const { data: png, device } = await sim.photo(threadId)
     const path = storedPath(`${device} ${stamp()}.png`, projectId)
     await writeFile(path, png)
     if (copy) await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])

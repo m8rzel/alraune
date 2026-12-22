@@ -25,6 +25,8 @@ export interface Transport {
   artifactPreview(artifactId: string): Promise<{ uri: string; runtime?: ArtifactRuntime | null } | { html: string } | null>
   /** Anfrage einer Live-Seite aus der Vorschau; läuft auf dem Mac, nur lesend. Liefert die Antwort des Vermittlers. */
   artifactCall(token: string, req: unknown): Promise<unknown>
+  /** Address of the simulator's live picture (JPEGs as multipart) for an <img> in a WebView; every call gives a new one. */
+  simPicture(threadId: string): Promise<string>
 }
 
 /** Live-Teile einer Vorschau: Token für Anfragen und was die Seite nutzen darf (nur lesend). */

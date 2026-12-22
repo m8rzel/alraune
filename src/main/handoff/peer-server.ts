@@ -21,6 +21,7 @@ import { formatBytes, sha256File } from './files'
 import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { ARTIFACT_PREVIEW_PREFIX, type RemoteBridge } from './remote'
+import { SIM_STREAM_PREFIX } from '../simulator/remote'
 import { t } from '@shared/i18n'
 
 export interface PeerServerOptions {
@@ -271,8 +272,10 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       try {
         // Artefakt-Vorschau der iPhone-App: die WebView setzt keinen Header, dafür gilt ein kurzlebiges Token (remote.ts)
         const preview = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(ARTIFACT_PREVIEW_PREFIX)
+        // Live-Bild des Simulators: ebenso eine WebView, mit Einmal-Token
+        const picture = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(SIM_STREAM_PREFIX)
         // Browser-Anfragen (CSRF aus einer Webseite im Tailnet) abweisen
-        if (!preview && (req.headers.origin || req.headers['x-leitstand'] !== '1')) throw new HttpError(403, t('Not allowed'))
+        if (!preview && !picture && (req.headers.origin || req.headers['x-leitstand'] !== '1')) throw new HttpError(403, t('Not allowed'))
         const who = await opts.verifier(req.socket.remoteAddress ?? '')
         if (!who) throw new HttpError(403, t('The other device doesn’t belong to your Tailscale account'))
         if (preview && opts.remote) {
@@ -281,6 +284,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
           res.end(r.body)
           return
         }
+        if (picture && opts.remote) return await opts.remote.simStream(new URL(req.url ?? '/', 'http://peer').pathname, who, res)
         await route(req, res, who)
       } catch (err) {
         const e = err instanceof HttpError ? err : new HttpError(500, (err as Error).message)

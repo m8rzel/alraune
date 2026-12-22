@@ -50,6 +50,8 @@ export interface SimulatorDriver {
   appearance(udid: string, mode: 'light' | 'dark'): Promise<void>
   screenshot(udid: string, opts: { scale: number; format: 'png' | 'jpg' }): Promise<Buffer>
   stream(udid: string, onFrame: (tag: number, data: Buffer) => void, onEnd: () => void): StreamHandle
+  /** Small still pictures (JPEG) while something changes, for the iPhone app: every picture stands alone, so any may be left out. */
+  preview(udid: string, onImage: (jpg: Buffer) => void, onEnd: () => void): StreamHandle
   record(udid: string, path: string): { stop(): Promise<void> }
   appInfo(appPath: string): Promise<{ bundleId: string; name: string; executable: string; simulator: boolean }>
   install(udid: string, appPath: string): Promise<void>

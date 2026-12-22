@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Check } from 'lucide-react-native'
+import { Check, Smartphone } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Artifact, type Project, type ThreadDetail } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/Messages'
@@ -17,6 +17,7 @@ import { effortLabel, harnessMeta } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
 import { useLiveMessages } from '@/state/live'
+import { useSimulator } from '@/state/simulator'
 import { useRemote } from '@/state/remote'
 import { useTheme } from '@/theme'
 import { t } from '@/i18n'
@@ -46,6 +47,11 @@ export default function ThreadScreen() {
   const projectLabel = th?.projectId === INBOX_PROJECT_ID ? t(INBOX_LABEL) : project?.name
   const artifacts = useMacData<Artifact[]>(mac, `artifacts:${th?.projectId ?? ''}`, (tr) => (th?.projectId ? tr.call('artifacts.list', th.projectId) : Promise.resolve([])), (e) => e.type === 'message.created' && e.projectId === th?.projectId)
   const messages = useLiveMessages(mac, th?.projectId, id, detail.data?.messages, () => void detail.reload())
+
+  // iPhone simulator of the Mac: button when this thread uses a device or could open one; older Macs do not know it
+  const sim = useSimulator(mac, id).data
+  const simReady = !!sim && (!!sim.session || !!sim.opening || sim.devices.some((d) => !d.blocked))
+  const openSimulator = () => router.push({ pathname: '/simulator/[id]', params: { id, mac } })
 
   // Beim Öffnen als gelesen markieren
   const unread = !!th?.unread
@@ -86,6 +92,7 @@ export default function ThreadScreen() {
           title={th?.title ?? 'Thread'}
           subtitle={where}
           onNew={() => router.push({ pathname: '/new-thread', params: { mac, ...(th?.projectId ? { project: th.projectId } : {}) } })}
+          tools={simReady ? [{ label: sim?.session ? t('Simulator {device}', { device: sim.session.name }) : t('iPhone simulator'), onPress: openSimulator, icon: <Smartphone size={18} color={sim?.session ? c.accent : c.ink} strokeWidth={1.9} /> }] : []}
           onMore={() => setSheet(true)}
         />
       }
@@ -164,12 +171,14 @@ export default function ThreadScreen() {
             { id: 'read', label: t('Mark as read'), disabledHint: th && !th.unread ? t('already read') : undefined },
             ...(project ? [{ id: 'project', label: t('Open project'), subtitle: project.name }] : []),
             ...threadActions,
+            ...(sim?.available ? [{ id: 'sim', label: t('iPhone simulator'), subtitle: sim.session?.name ?? null }] : []),
             { id: 'stop', label: t('Stop thread'), danger: true, disabledHint: running ? undefined : t('not running right now') },
           ]}
           onSelect={(k) => {
             setSheet(false)
             if (k === 'read') markRead()
             if (k === 'project' && project) router.push({ pathname: '/project/[id]', params: { id: project.id, mac } })
+            if (k === 'sim') afterSheet(openSimulator)
             if (k === 'stop') stop()
             runThreadAction(k)
           }}

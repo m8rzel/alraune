@@ -83,6 +83,7 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
   the side buttons, pictures and videos. Threads can build an app, start it there, look at it, tap and type. A card asks first,
   per project and device. Alraune only shuts down devices it has started itself; for a device started elsewhere, for example in
   Xcode, it asks again each time a thread opens it and offers no permanent permission. Pictures and texts from the screen go to the provider of the chosen model.
+  In the iPhone app the same device can be watched and operated from the thread (phone button at the top).
 - **Chrome extension:** Settings → Browser for testing → Chrome extension → "Set up connection", then load the
   folder shown as an unpacked extension in `chrome://extensions`. The popup shows which agent is currently working in the
   browser, with a stop button; the side panel shows steps and a summary. Works in Chrome, Edge, Brave,
@@ -138,6 +139,7 @@ Found a vulnerability? Please do not open a public issue; report it privately, s
   no dictation and app control, shortcuts use Ctrl instead of ⌘. Details in `docs/PACKAGING.md`.
 - **iPhone simulator:** only for projects on this Mac, no real devices and no Android yet. Tested with iOS 27.2 and
   Baguette 0.6.0. Agents that call `xcrun simctl` in the shell bypass the simulator card; there the shell permissions apply.
+  In the iPhone app without side buttons and video; devices started outside Alraune have to be opened on the Mac first.
 - **SSH locations:** MCP tunnels and live output over SSH have not been tested with a real harness; pull requests over SSH
   are deliberately disabled.
 - **After a restart**, running threads show "Stopped" and can be resumed; the hint about this is missing
