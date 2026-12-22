@@ -290,6 +290,7 @@ or format with the same ID.
 Images from tool results (e.g. an MCP server's screenshot) are stored as files under
 `<data folder>/tool-images/<project>/<thread>/` and are attached to the transcript as result files (`result_files`). Like all
 result files they stay on this machine: only the text is shared, and the notice about local files counts them.
+The chat shows them as an image preview; Alraune scales PNG and JPEG itself, without Quick Look.
 When a project is deleted, the images of its threads go with it (including those of a thread moved in that
 are still in the old project's folder); threads themselves cannot be deleted individually.
 

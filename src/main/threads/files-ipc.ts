@@ -1,5 +1,5 @@
 // IPC der Ergebnis-Dateien (files.*); Logik und Zugriffsprüfung in ./result-files
-import { BrowserWindow, dialog, shell } from 'electron'
+import { BrowserWindow, dialog, nativeImage, shell } from 'electron'
 import { join } from 'node:path'
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
@@ -20,6 +20,15 @@ async function localAll(paths: string[]): Promise<string[]> {
   return (await Promise.all(paths.map((p) => local(p)))).filter((p): p is string => !!p)
 }
 
+/** PNG/JPEG für die Vorschau verkleinern, Seitenverhältnis bleibt; kleinere Bilder werden nicht vergrößert */
+function shrinkImage(path: string, size: number): Buffer | null {
+  const img = nativeImage.createFromPath(path)
+  if (img.isEmpty()) return null
+  const { width, height } = img.getSize()
+  const small = Math.max(width, height) <= size ? img : img.resize(width >= height ? { width: size, quality: 'good' } : { height: size, quality: 'good' })
+  return small.toPNG()
+}
+
 export function registerFilesIpc(): void {
   // Zwischenspeicher für Dateien von SSH-Zielen kurz nach dem Start aufräumen (Größe, Alter)
   setTimeout(() => pruneRemoteCache(), 30_000).unref?.()
@@ -31,7 +40,7 @@ export function registerFilesIpc(): void {
   })
   handle('files.thumbnail', async (path, size) => {
     const p = await local(path, REMOTE_PREVIEW_MAX)
-    return p && mayAccess(p) ? thumbnail(p, size) : null
+    return p && mayAccess(p) ? thumbnail(p, size, shrinkImage) : null
   })
   handle('files.textHead', async (path) => {
     if (isRemoteUrl(path)) {

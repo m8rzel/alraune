@@ -1,9 +1,10 @@
 // Ergebnis-Dateien im Chat: Schnappschuss des Arbeitsordners zu Beginn eines Laufs, am Ende die neuen bzw. geänderten
 // Dateien (dazu, was die Harness als geändert meldet oder ausdrücklich anhängt) als Nachricht „result_files“. Dateien
-// bleiben, wo sie sind – der Chat verweist nur darauf. Vorschaubilder über macOS Quick Look (qlmanage), sonst Symbol.
+// bleiben, wo sie sind – der Chat verweist nur darauf. Vorschaubilder: Bilder direkt,
+// anderes über macOS Quick Look (qlmanage), sonst Symbol.
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -249,8 +250,42 @@ export function fileInfos(paths: string[], root: string | null): ResultFileInfo[
   })
 }
 
-/** Vorschaubild als data-URL (Quick Look, zwischengespeichert nach Pfad, Größe und Änderungszeit) */
-export async function thumbnail(path: string, size = 480): Promise<string | null> {
+/** Bilder, die das Fenster selbst anzeigen kann (im <img> laufen auch in SVG keine Skripte) */
+const WEB_IMAGES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.avif': 'image/avif' }
+/** Bis zu dieser Größe geht ein nicht verkleinerbares Bild unverändert ans Fenster */
+export const RAW_IMAGE_MAX = 10 * 1024 * 1024
+
+/** Gedrehtes Foto (EXIF-Ausrichtung ≠ 1)? Das Fenster dreht es selbst richtig, beim Verkleinern ginge die Angabe verloren. */
+export function isRotatedJpeg(bytes: Buffer): boolean {
+  if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8) return false
+  for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff && bytes[at + 1] !== 0xda; ) {
+    const end = at + 2 + bytes.readUInt16BE(at + 2)
+    if (bytes[at + 1] === 0xe1 && bytes.toString('latin1', at + 4, at + 10) === 'Exif\0\0') {
+      const tiff = bytes.subarray(at + 10, end)
+      if (tiff.length < 10) return false
+      const le = tiff.toString('latin1', 0, 2) === 'II'
+      const u16 = (o: number) => (le ? tiff.readUInt16LE(o) : tiff.readUInt16BE(o))
+      const ifd = le ? tiff.readUInt32LE(4) : tiff.readUInt32BE(4)
+      const count = ifd + 2 <= tiff.length ? u16(ifd) : 0
+      for (let i = 0; i < count && ifd + 2 + i * 12 + 12 <= tiff.length; i++) {
+        const entry = ifd + 2 + i * 12
+        if (u16(entry) === 0x0112) return u16(entry + 8) > 1
+      }
+      return false
+    }
+    at = end
+  }
+  return false
+}
+
+/** Verkleinert PNG/JPEG auf höchstens size Pixel Kantenlänge (PNG-Bytes); null = nicht lesbar */
+export type ShrinkImage = (path: string, size: number) => Buffer | null
+
+/**
+ * Vorschaubild als data-URL. PNG und JPEG verkleinert Alraune selbst (shrink), andere Web-Bilder gehen unverändert ans
+ * Fenster; nur der Rest (PDF, Video, HEIC …) braucht Quick Look. Zwischengespeichert nach Pfad, Größe und Änderungszeit.
+ */
+export async function thumbnail(path: string, size = 480, shrink?: ShrinkImage): Promise<string | null> {
   const abs = requireAccess(path)
   const f = fileOf(abs)
   if (!f) return null
@@ -259,6 +294,17 @@ export async function thumbnail(path: string, size = 480): Promise<string | null
   const key = createHash('sha1').update(`${abs}|${f.size}|${f.mtime}|${size}`).digest('hex')
   const out = join(dir, `${key}.png`)
   if (!existsSync(out)) {
+    const ext = extname(abs).toLowerCase()
+    const webType = WEB_IMAGES[ext]
+    if (webType) {
+      const shrinkable = webType === 'image/png' || (webType === 'image/jpeg' && !isRotatedJpeg(readFileSync(abs)))
+      const small = shrinkable ? shrink?.(abs, size) : null
+      if (small?.length) {
+        writeFileSync(out, small)
+        return `data:image/png;base64,${small.toString('base64')}`
+      }
+      if (f.size > 0 && f.size <= RAW_IMAGE_MAX) return `data:${webType};base64,${readFileSync(abs).toString('base64')}`
+    }
     if (process.platform !== 'darwin') return null
     const tmp = join(dir, `tmp-${key}`)
     mkdirSync(tmp, { recursive: true })

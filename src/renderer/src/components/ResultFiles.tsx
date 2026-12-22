@@ -30,7 +30,7 @@ const KIND_ICON: Record<ResultFileKind, typeof File> = {
   other: File
 }
 
-/** Vorschaubild über Quick Look – für Bilder, PDFs, Videos, 3D und Office; je Pfad und Größe einmal geladen */
+/** Vorschaubild vom Hauptprozess – für Bilder, PDFs, Videos, 3D und Office; je Pfad und Größe einmal geladen */
 const thumbCache = new Map<string, Promise<string | null>>()
 const THUMB_KINDS = new Set<ResultFileKind>(['image', 'pdf', 'video', 'model', 'office'])
 

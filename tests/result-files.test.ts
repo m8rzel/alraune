@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getRepo, initContext } from '../src/main/context'
-import { attachFiles, mayAccess, openTarget } from '../src/main/threads/result-files'
+import { attachFiles, isRotatedJpeg, mayAccess, openTarget, thumbnail } from '../src/main/threads/result-files'
 import { describe, expect, it } from 'vitest'
 import { changedSince, displayPath, formatSize, isResultCandidate, kindOf, pathsInText, showAsResult } from '../src/shared/result-files'
 
@@ -89,5 +89,26 @@ describe('Ergebnis-Dateien: Zugriff', () => {
     const r = attachFiles(proj, ['bild.png', '.geheim/key.png', 'falsch.png', 'fehlt.png'])
     expect(r.files.map((f) => f.path)).toEqual([join(proj, 'bild.png')])
     expect(r.missing).toEqual(['.geheim/key.png', 'falsch.png', 'fehlt.png'])
+  })
+
+  it('Bilder bekommen auch ohne Quick Look eine Vorschau', async () => {
+    const small = Buffer.from('klein')
+    // verkleinert und zwischengespeichert
+    expect(await thumbnail(join(proj, 'bild.png'), 480, () => small)).toBe(`data:image/png;base64,${small.toString('base64')}`)
+    expect(await thumbnail(join(proj, 'bild.png'), 480, () => null)).toBe(`data:image/png;base64,${small.toString('base64')}`)
+    // nicht verkleinerbar: unverändert
+    expect(await thumbnail(join(proj, 'bild.png'), 200, () => null)).toBe(`data:image/png;base64,${Buffer.from('x').toString('base64')}`)
+    writeFileSync(join(proj, 'anim.webp'), 'w')
+    expect(await thumbnail(join(proj, 'anim.webp'), 480, () => small)).toBe(`data:image/webp;base64,${Buffer.from('w').toString('base64')}`)
+  })
+
+  it('erkennt gedrehte Fotos und lässt sie unverändert', async () => {
+    const jpeg = (orientation: number) =>
+      Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0, 34, ...Buffer.from('Exif\0\0MM\0*', 'latin1'), 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0, 0xff, 0xda])
+    expect(isRotatedJpeg(jpeg(6))).toBe(true)
+    expect(isRotatedJpeg(jpeg(1))).toBe(false)
+    expect(isRotatedJpeg(Buffer.from('x'))).toBe(false)
+    writeFileSync(join(proj, 'foto.jpg'), jpeg(6))
+    expect(await thumbnail(join(proj, 'foto.jpg'), 480, () => Buffer.from('falsch'))).toBe(`data:image/jpeg;base64,${jpeg(6).toString('base64')}`)
   })
 })

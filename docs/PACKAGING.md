@@ -86,7 +86,8 @@ What is different on Windows and Linux:
   Alraune starts npm shims (`codex.cmd`, `gemini.cmd`) directly with node instead of via cmd.exe (`launchable` in
   `src/main/harness/util.ts`). On Linux, as on the Mac, the app adopts the login shell's PATH.
 - **Terminal in a thread:** Windows PowerShell; on Linux the login shell (`$SHELL`, otherwise bash).
-- **Mac only:** dictation, app control (accessibility), thumbnails via Quick Look.
+- **Mac only:** dictation, app control (accessibility), thumbnails via Quick Look (PDF, video, Office, HEIC; common image
+  formats get their preview without it on every platform).
 - **Keys:** `safeStorage` uses DPAPI on Windows and the session keyring on Linux (libsecret/kwallet).
   Without a running keyring, connector values and sync keys cannot be stored securely.
 - **Plugins from zip archives** need `bsdtar` on Linux (package `libarchive-tools`); .tgz always works.
