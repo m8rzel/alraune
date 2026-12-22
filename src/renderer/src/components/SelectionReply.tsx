@@ -260,7 +260,7 @@ function ReplyBox({
           e.preventDefault()
           submit(e.metaKey || e.ctrlKey ? other : preferred)
         }}
-        className="min-w-0 flex-1 resize-none bg-transparent py-[3px] text-[14px] leading-[1.55] outline-none placeholder:text-faint"
+        className="min-w-0 flex-1 resize-none bg-transparent py-[3px] read-[14px] leading-[1.55] outline-none placeholder:text-faint"
       />
       {!dictation.broken && (dictation.listening || !shown.trim()) && (
         <button

@@ -50,6 +50,10 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T | ((prev: T) => 
 // ---- named keys ----
 export const PREF = {
   theme: 'theme',
+  /** Font size of messages, input and documents in px (lib/fontSize.ts). */
+  readSize: 'readSize',
+  /** Font size of the sidebar in px (lib/fontSize.ts). */
+  sidebarSize: 'sidebarSize',
   projectOrder: 'projectOrder',
   projectUnread: 'projectUnread',
   projectSort: 'projectsSort',
@@ -78,5 +82,20 @@ export const PREF = {
 } as const
 
 export const SIDEBAR_WIDTH = { default: 264, min: 208, max: 440, collapseBelow: 160 } as const
+
+/** Font sizes in px (applied by lib/fontSize.ts); cssVar is the scale styles.css multiplies with. */
+export const FONT_SIZES = {
+  read: { pref: PREF.readSize, cssVar: '--read-scale', default: 15, min: 12, max: 22 },
+  side: { pref: PREF.sidebarSize, cssVar: '--side-scale', default: 14, min: 11, max: 20 }
+} as const
+
+export type FontSizeKind = keyof typeof FONT_SIZES
+
+/** Whole px within the allowed range; anything unreadable falls back to the default. */
+export function clampFontSize(kind: FontSizeKind, value: unknown): number {
+  const f = FONT_SIZES[kind]
+  if (typeof value !== 'number' || !Number.isFinite(value)) return f.default
+  return Math.min(f.max, Math.max(f.min, Math.round(value)))
+}
 
 export type ProjectSort = 'updated' | 'created' | 'alpha'

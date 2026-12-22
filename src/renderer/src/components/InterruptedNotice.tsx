@@ -33,7 +33,7 @@ export function InterruptedNotice() {
 
   return (
     <div className="flex-none px-3 pt-1 pb-2" data-testid="interrupted-notice">
-      <div role="status" className="flex flex-col gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-2 text-xs">
+      <div role="status" className="flex flex-col gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-2 side-[12px] leading-[1.35]">
         <div className="flex items-start gap-2">
           <CirclePause size={14} className="mt-px flex-none text-warn" />
           <span className="min-w-0 flex-1 leading-snug text-ink">
@@ -47,11 +47,11 @@ export function InterruptedNotice() {
           <button
             disabled={busy}
             onClick={() => void resumeAll()}
-            className="inline-flex h-6 flex-none items-center gap-1 rounded-md bg-ink px-2 text-[11.5px] font-medium whitespace-nowrap text-surface hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-6 flex-none items-center gap-1 rounded-md bg-ink px-2 side-[11.5px] font-medium whitespace-nowrap text-surface hover:opacity-90 disabled:opacity-50"
           >
             <Play size={11} /> {n === 1 ? t('Resume') : t('Resume all')}
           </button>
-          <button aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex h-6 flex-none items-center gap-0.5 rounded-md px-1.5 text-[11.5px] whitespace-nowrap text-text2 hover:bg-hover hover:text-ink">
+          <button aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex h-6 flex-none items-center gap-0.5 rounded-md px-1.5 side-[11.5px] whitespace-nowrap text-text2 hover:bg-hover hover:text-ink">
             {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} {t('View one by one')}
           </button>
         </div>
@@ -65,8 +65,8 @@ export function InterruptedNotice() {
                     void act('threads.dismissInterrupted', [th.threadId]).then(() => notice.reload())
                   }}
                 >
-                  <span className="truncate text-[12.5px] text-ink">{th.title}</span>
-                  <span className="truncate text-[11px] text-muted">{th.projectName}</span>
+                  <span className="truncate side-[12.5px] text-ink">{th.title}</span>
+                  <span className="truncate side-[11px] text-muted">{th.projectName}</span>
                 </button>
               </li>
             ))}

@@ -17,6 +17,9 @@
  */
 :root {
   color-scheme: light;
+  /* Font sizes from Settings → General (set by lib/fontSize.ts): 1 = default */
+  --read-scale: 1;
+  --side-scale: 1;
   --c-bg: #ffffff;
   --c-sidebar: #f5f5f6;
   --c-raised: #f5f5f6;
@@ -102,6 +105,15 @@
   --c-shadow-pop: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.03);
   --c-scroll: #4a4a51;
   --c-code-bg: #2b2b30;
+}
+
+/* Font sizes that follow the settings: read-[15px] for messages and input, side-[14px] for the sidebar.
+   The px value is the size at the default setting. */
+@utility read-* {
+  font-size: calc(--value([length]) * var(--read-scale));
+}
+@utility side-* {
+  font-size: calc(--value([length]) * var(--side-scale));
 }
 
 @theme inline {
@@ -218,7 +230,7 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 * { scrollbar-width: thin; scrollbar-color: var(--c-scroll) transparent; }
 
 /* Markdown in chat */
-.md { font-size: 15px; line-height: 1.6; color: var(--c-ink); overflow-wrap: anywhere; }
+.md { font-size: calc(15px * var(--read-scale)); line-height: 1.6; color: var(--c-ink); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 0.7em; }
@@ -248,11 +260,11 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .md code { font-family: var(--font-mono); font-size: 0.85em; padding: 1px 5px; border-radius: 5px; background: var(--c-code-bg); }
 .md code { overflow-wrap: anywhere; }
 .md-code { margin: 0 0 0.8em; border-radius: 10px; background: var(--c-raised); border: 1px solid var(--c-line); overflow: hidden; }
-.md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 12px; font-size: 12px; color: var(--c-muted); border-bottom: 1px solid var(--c-line); }
+.md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 12px; font-size: calc(12px * var(--read-scale)); color: var(--c-muted); border-bottom: 1px solid var(--c-line); }
 .md-code-head button { display: flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; color: var(--c-muted); }
 .md-code-head button:hover { background: var(--c-hover); color: var(--c-ink); }
 .md pre { margin: 0; padding: 12px 14px; overflow-x: auto; }
-.md pre code { padding: 0; background: transparent; font-size: 12.5px; line-height: 1.55; overflow-wrap: normal; white-space: pre; }
+.md pre code { padding: 0; background: transparent; font-size: calc(12.5px * var(--read-scale)); line-height: 1.55; overflow-wrap: normal; white-space: pre; }
 /* Highlighting (highlight.js classes) in the color roles, light and dark */
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-built_in, .md .hljs-meta .hljs-keyword { color: #a3489f; }
 .md .hljs-string, .md .hljs-regexp, .md .hljs-attr-value, .md .hljs-template-string { color: #3f7d3a; }
@@ -274,7 +286,7 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .md th, .md td { border: 1px solid var(--c-line); padding: 5px 9px; text-align: left; }
 .md th { background: var(--c-raised); font-weight: 500; }
 .md hr { border: 0; border-top: 1px solid var(--c-line); margin: 1em 0; }
-.md-sm { font-size: 14px; }
+.md-sm { font-size: calc(14px * var(--read-scale)); }
 
 .caret::after { content: '▍'; margin-left: 1px; color: var(--c-ink); animation: var(--animate-blink); }
 

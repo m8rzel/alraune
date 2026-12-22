@@ -16,7 +16,7 @@ export const INCOGNITO_NOTE = 'Incognito chat: not saved, not synced and not add
 /** Hint line below the input (before and during the chat). */
 export function IncognitoNote() {
   return (
-    <p className="flex items-start gap-2 px-3 text-[13px] leading-[1.45] text-muted">
+    <p className="flex items-start gap-2 px-3 read-[13px] leading-[1.45] text-muted">
       <Ghost size={14} className="mt-[2px] flex-none text-ink2" aria-hidden />
       <span>{t(INCOGNITO_NOTE)}</span>
     </p>
@@ -34,32 +34,32 @@ export function IncognitoMessages({ chat, composer, onSend }: { chat: Chat; comp
           if (m.role === 'user')
             return (
               <div key={m.id} className="flex justify-end">
-                <div className="selectable max-w-[480px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap"><UserText text={m.text} /></div>
+                <div className="selectable max-w-[480px] rounded-[18px] bg-userbubble px-4 py-[11px] read-[15px] leading-[1.55] break-words whitespace-pre-wrap"><UserText text={m.text} /></div>
               </div>
             )
           if (m.role === 'tool')
             return (
-              <div key={m.id} className="flex items-center gap-1.5 text-[13px] text-muted">
+              <div key={m.id} className="flex items-center gap-1.5 read-[13px] text-muted">
                 <Wrench size={13} aria-hidden /> <span className="truncate">{m.text}</span>
               </div>
             )
           if (m.role === 'error')
             return (
-              <div key={m.id} className="selectable flex items-start gap-2 rounded-xl border border-line bg-raised px-3 py-2.5 text-[13px] text-ink2">
+              <div key={m.id} className="selectable flex items-start gap-2 rounded-xl border border-line bg-raised px-3 py-2.5 read-[13px] text-ink2">
                 <AlertCircle size={14} className="mt-[2px] flex-none text-danger" aria-hidden />
                 <span>{m.text}</span>
               </div>
             )
           if (m.role === 'status')
             return (
-              <div key={m.id} className="text-[13px] text-muted">
+              <div key={m.id} className="read-[13px] text-muted">
                 {m.text}
               </div>
             )
           return <Markdown key={m.id} text={m.text} className={m.streaming ? 'caret' : undefined} />
         })}
         {waiting && (
-          <div className="flex items-center gap-2 text-[13px] text-muted">
+          <div className="flex items-center gap-2 read-[13px] text-muted">
             <Spinner /> {chat.step ?? t('{harness} is thinking …', { harness: HARNESS_LABELS[chat.harness] })}
           </div>
         )}

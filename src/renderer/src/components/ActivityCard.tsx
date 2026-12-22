@@ -11,5 +11,5 @@ export function ActivityCard({ message }: { message: Message }) {
   if (kind === 'browser') return <BrowserActivityCard meta={message.meta as unknown as BrowserActivityMeta} />
   if (kind === 'app') return <AppControlCard meta={message.meta as unknown as AppControlActivityMeta} />
   if (kind === 'simulator') return <SimulatorActivityCard meta={message.meta as unknown as SimActivityMeta} />
-  return <div className="text-[13px] text-muted">{message.content}</div>
+  return <div className="read-[13px] text-muted">{message.content}</div>
 }

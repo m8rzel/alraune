@@ -50,13 +50,13 @@ export function ThreadResult({ m, latest }: { m: Message; latest: boolean }) {
       <div>
         <Markdown text={fullBody ? (full ? fullBody : summary) : calmNotice(m.content)} linkTitles />
         {fullBody.length > summary.length && (
-          <button className="mt-1 text-xs text-muted hover:text-ink" onClick={() => setFull((v) => !v)}>
+          <button className="mt-1 read-[12px] leading-[1.35] text-muted hover:text-ink" onClick={() => setFull((v) => !v)}>
             {full ? t('Less') : t('Full answer')}
           </button>
         )}
       </div>
       {state === 'ask' && (
-        <div className="text-[15px] leading-[1.6]" data-testid="thread-result-question">
+        <div className="read-[15px] leading-[1.6]" data-testid="thread-result-question">
           {before}
           <button className="underline decoration-line3 underline-offset-2 hover:decoration-current" title={t('View changes')} onClick={openChanges}>
             {t('changes', undefined, 'apply question')}
@@ -65,7 +65,7 @@ export function ThreadResult({ m, latest }: { m: Message; latest: boolean }) {
         </div>
       )}
       {state === 'settled' && outcome && (
-        <span className="text-xs text-muted">
+        <span className="read-[12px] leading-[1.35] text-muted">
           {outcome.kind === 'merged' ? (outcome.detail ? t('Merged into {branch}', { branch: outcome.detail }) : t('Merged into the project branch')) : outcome.kind === 'discarded' ? t('Discarded') : t('Pull request created')} · {relTime(outcome.at)}
         </span>
       )}

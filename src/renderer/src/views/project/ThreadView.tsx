@@ -98,7 +98,7 @@ function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; o
   const shown = names.slice(0, 3)
   return (
     <div className="flex flex-col gap-1">
-      <button onClick={onToggle} aria-expanded={open} title={names.join(', ')} className="flex max-w-full items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-left text-[13px] text-muted hover:bg-hover hover:text-ink">
+      <button onClick={onToggle} aria-expanded={open} title={names.join(', ')} className="flex max-w-full items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-left read-[13px] text-muted hover:bg-hover hover:text-ink">
         <Wrench size={13} className="flex-none" />
         <span className="min-w-0 truncate">
           {shown.join(', ') || t('Tools')}
@@ -111,8 +111,8 @@ function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; o
         <div className="flex flex-col gap-1 rounded-[10px] border border-line-soft bg-raised p-2">
           {list.map((m) => (
             <div key={m.id} className="flex flex-col gap-0.5">
-              {m.kind === 'tool_use' && <span className="text-[12px] font-medium text-text2">{labelOf(m)}</span>}
-              <pre className={cx('selectable m-0 max-h-[160px] overflow-auto font-mono text-[11.5px] leading-[1.5] break-words whitespace-pre-wrap', m.kind === 'tool_result' ? 'text-muted' : 'text-ink2')}>
+              {m.kind === 'tool_use' && <span className="read-[12px] font-medium text-text2">{labelOf(m)}</span>}
+              <pre className={cx('selectable m-0 max-h-[160px] overflow-auto font-mono read-[11.5px] leading-[1.5] break-words whitespace-pre-wrap', m.kind === 'tool_result' ? 'text-muted' : 'text-ink2')}>
                 {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
               </pre>
             </div>
@@ -153,7 +153,7 @@ function ChecklistDock({ items, running }: { items: ChecklistItem[]; running: bo
       {open && (
         <div className="flex max-h-[38vh] flex-col gap-2 overflow-y-auto border-b border-line-soft px-3.5 pt-3 pb-2.5" aria-label={t('All steps')}>
           {items.map((c) => (
-            <div key={c.id} className={cx('flex items-start gap-2.5 text-[13.5px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
+            <div key={c.id} className={cx('flex items-start gap-2.5 read-[13.5px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
               <StepIcon state={c.state} running={running} />
               <span className="min-w-0">{c.text}</span>
             </div>
@@ -165,11 +165,11 @@ function ChecklistDock({ items, running }: { items: ChecklistItem[]; running: bo
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         title={open ? t('Collapse steps') : t('Show all steps')}
-        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] hover:bg-hover"
+        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left read-[13px] hover:bg-hover"
       >
         {allDone ? <StepIcon state="done" running={false} /> : <StepIcon state={current.state === 'todo' && running ? 'doing' : current.state} running={running} />}
         <span className={cx('min-w-0 flex-1 truncate', allDone ? 'text-muted' : 'text-ink')}>{allDone ? t('All steps done') : current.text}</span>
-        <span className="flex-none text-xs text-muted tabular-nums">
+        <span className="flex-none read-[12px] leading-[1.35] text-muted tabular-nums">
           {done}/{items.length}
         </span>
         {open ? <ChevronDown size={14} className="flex-none text-muted" /> : <ChevronUp size={14} className="flex-none text-muted" />}
@@ -188,17 +188,17 @@ function Checklist({ items, running = true }: { items: ChecklistItem[]; running?
   const rest = items.length - 1
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line-soft bg-raised px-4 py-3">
-      <span className="text-xs text-muted">
+      <span className="read-[12px] leading-[1.35] text-muted">
         {t('{done} of {total} done', { done, total: items.length })}
       </span>
       {shown.map((c) => (
-        <div key={c.id} className={cx('flex items-start gap-2.5 text-[14px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
+        <div key={c.id} className={cx('flex items-start gap-2.5 read-[14px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
           <StepIcon state={c.state} running={running} />
           <span className="min-w-0">{c.text}</span>
         </div>
       ))}
       {rest > 0 && (
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-1 self-start text-[13px] text-muted hover:text-ink">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-1 self-start read-[13px] text-muted hover:text-ink">
           {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           {open ? t('Show less') : tn(rest, 'Show {count} more step', 'Show {count} more steps')}
         </button>
@@ -533,10 +533,10 @@ export function ThreadView({ threadId }: { threadId: string }) {
         <MessageShell key={m.id} m={m} text={parts.text} align="end" locked={!!lockedBy} onReply={() => setDraft(quoteFor(parts.text))}>
           <MessageTags list={tagged.tags} />
           <MessageFiles list={parts.attachments} meta={m.meta} messageId={m.id} projectId={m.projectId} />
-          {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap"><UserText text={parts.text} /></div>}
+          {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] read-[15px] leading-[1.55] break-words whitespace-pre-wrap"><UserText text={parts.text} /></div>}
           <DeliveryNote meta={m.meta} />
           {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? (
-            <span className="flex items-center gap-1 text-xs text-faint">
+            <span className="flex items-center gap-1 read-[12px] leading-[1.35] text-faint">
               <CornerDownRight size={12} /> {t('Forwarded from the project chat')}
             </span>
           ) : null}
@@ -546,13 +546,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
     if (m.kind === 'activity') return <ActivityCard key={m.id} message={m} />
     if (m.kind === 'status')
       return (
-        <div key={m.id} className="flex items-center gap-1.5 text-[13px] text-muted">
+        <div key={m.id} className="flex items-center gap-1.5 read-[13px] text-muted">
           <Info size={13} /> {content}
         </div>
       )
     if (m.kind === 'error')
       return (
-        <div key={m.id} className="selectable rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 text-[13px] text-[#A33A31]">
+        <div key={m.id} className="selectable rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 read-[13px] text-[#A33A31]">
           {content}
           {m.id === lastLimitId && <LimitAccounts message={m} harness={harness.data} fixed={accounts.data} onPick={continueWith} />}
         </div>
@@ -704,7 +704,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         >
           <FileMarksProvider files={markFiles} root={th.worktreePath ?? project.path ?? null}>
           <div className="mx-auto flex w-full max-w-[min(65rem,calc(50%+406px))] flex-col gap-4 px-[22px] py-[18px]">
-            {items.length === 0 && <div className="text-[13px] text-muted">{t('No history yet. The thread is about to start.')}</div>}
+            {items.length === 0 && <div className="read-[13px] text-muted">{t('No history yet. The thread is about to start.')}</div>}
             {items.length > 0 && (
               <VirtualList
                 key={threadId}
@@ -745,14 +745,14 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 <Markdown key={id} text={live[id]} className="caret" />
               ))}
             {th.status === 'needs_you' && (
-              <div className="flex items-center gap-2 text-[13px] text-muted">
+              <div className="flex items-center gap-2 read-[13px] text-muted">
                 <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                 {t('{harness} is waiting for you', { harness: hl })}
               </div>
             )}
             {th.status === 'running' && Object.keys(live).length === 0 && (
               // Just a plain row; what exactly is running is in the run's tool calls
-              <div className="flex items-center gap-2 text-[13px] text-muted">
+              <div className="flex items-center gap-2 read-[13px] text-muted">
                 <HarnessLogo harness={th.harness} size={16} className="animate-pulse" /> {t('{harness} is working …', { harness: hl })}
               </div>
             )}
@@ -776,7 +776,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         )}
         <WorkdirArtifactsBar threadId={threadId} />
         {pendingSwitch && (
-          <span className="flex items-center gap-1.5 self-start rounded-md bg-[#FFFBF0] px-2 py-0.5 text-xs text-[#7A5B12]">
+          <span className="flex items-center gap-1.5 self-start rounded-md bg-[#FFFBF0] px-2 py-0.5 read-[12px] leading-[1.35] text-[#7A5B12]">
             {t('Next message: {harness}', { harness: HARNESS_LABELS[pendingSwitch.harness] })} · {pendingSwitch.mode === 'rule' ? t('as a rule') : t('just this once')} ·{' '}
             {sessions.data?.some((x) => x.harness === pendingSwitch.harness) ? t('continues the earlier session') : t('with handoff')}
             <button aria-label={t('Discard switch')} className="ml-1 hover:text-ink" onClick={() => (setPendingSwitch(null), setPendingModel(null))}>

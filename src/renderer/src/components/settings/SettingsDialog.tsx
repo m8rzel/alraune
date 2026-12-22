@@ -18,6 +18,7 @@ import { HarnessView, RoutingView } from '../../views/HarnessView'
 import { PluginsView } from '../../views/PluginsView'
 import { SkillsView } from '../../views/SkillsView'
 import { BrowserEngineSetting } from './BrowserEngineSetting'
+import { FontSizeSetting } from './FontSizeSetting'
 import { DevicesSettings } from './DevicesSettings'
 import { LiveSecretsSettings } from './LiveSecretsSettings'
 import { LiveWritesSetting } from './LiveWritesSetting'
@@ -146,6 +147,9 @@ function General() {
           <ThemeCard id="light" label={t('Light', undefined, 'theme')} icon={<Sun size={14} />} current={theme} onPick={setTheme} />
           <ThemeCard id="dark" label={t('Dark')} icon={<Moon size={14} />} current={theme} onPick={setTheme} />
         </div>
+      </Row>
+      <Row label={t('Font size')} hint={t('Applies to this device only.')}>
+        <FontSizeSetting />
       </Row>
     </>
   )

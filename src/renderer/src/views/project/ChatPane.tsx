@@ -153,7 +153,7 @@ export function ChatPane() {
           {(chat.data || chat.missing) && messages.length === 0 && (
             <div className="flex flex-col gap-3 animate-fade-in">
               <BrandMark size={26} className="text-ink" />
-              <div className="text-[15px] leading-[1.6]">{t('Hi, I’m looking forward to getting started with {project}. Here are a few ways to begin.', { project: project.name })}</div>
+              <div className="read-[15px] leading-[1.6]">{t('Hi, I’m looking forward to getting started with {project}. Here are a few ways to begin.', { project: project.name })}</div>
               <div className="flex flex-wrap gap-2">
                 {chips.map((c) => (
                   <button key={c.label} disabled={locked} onClick={c.onClick} className="rounded-full border border-[#E8E6E1] px-3 py-[7px] text-[13px] text-[#33322F] transition-colors hover:border-[#D6D3CC] hover:bg-hover disabled:opacity-50">

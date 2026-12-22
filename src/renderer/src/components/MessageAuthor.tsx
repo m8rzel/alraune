@@ -30,10 +30,10 @@ export function MessageAuthorLine({ m, align }: { m: Message; align: 'start' | '
   if (!view) return null
   const tone = AUTHOR_PALETTE[view.tone]
   return (
-    <div className={cx('flex max-w-[520px] items-center gap-2 text-[13px]', align === 'end' ? 'flex-row-reverse' : '')} title={view.email ?? undefined}>
+    <div className={cx('flex max-w-[520px] items-center gap-2 read-[13px]', align === 'end' ? 'flex-row-reverse' : '')} title={view.email ?? undefined}>
       <span
         aria-hidden
-        className="flex h-6 w-6 flex-none items-center justify-center rounded-full text-[11px] font-semibold"
+        className="flex h-6 w-6 flex-none items-center justify-center rounded-full read-[11px] font-semibold"
         style={{ background: tone.bg, color: tone.fg }}
       >
         {view.initials}
@@ -45,19 +45,19 @@ export function MessageAuthorLine({ m, align }: { m: Message; align: 'start' | '
         </span>
       ) : null}
       {view.mismatch === 'self' ? (
-        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title={t('The message claims to be yours but doesn’t carry your signature')}>
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px read-[12px] leading-[1.35] text-warn" title={t('The message claims to be yours but doesn’t carry your signature')}>
           <AlertTriangle size={12} /> {t('Not from you')}
         </span>
       ) : view.mismatch === 'email' ? (
-        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title={t('The message names a different address than the member list')}>
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px read-[12px] leading-[1.35] text-warn" title={t('The message names a different address than the member list')}>
           <AlertTriangle size={12} /> {t('Address doesn’t match')}
         </span>
       ) : view.verdict === 'invalid' ? (
-        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title={t('The signature doesn’t match the content or this person’s key')}>
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px read-[12px] leading-[1.35] text-warn" title={t('The signature doesn’t match the content or this person’s key')}>
           <AlertTriangle size={12} /> {VERDICT_LABEL.invalid}
         </span>
       ) : view.verdict === 'unverifiable' ? (
-        <span className="flex-none text-xs text-muted" title={t('No signature, or this person’s key is unknown')}>
+        <span className="flex-none read-[12px] leading-[1.35] text-muted" title={t('No signature, or this person’s key is unknown')}>
           {t('not verified')}
         </span>
       ) : null}

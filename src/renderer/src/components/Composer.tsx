@@ -14,6 +14,7 @@ import type { ConnectorPick, PluginPickItem, SkillPickItem, ThreadConnector } fr
 import { AttachmentTile, ReplyTile } from './Attachments'
 import { joinReplies, type SelectionAnswer } from '../lib/quote'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { useFontSize } from '../lib/fontSize'
 import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, type MenuEntry } from './Menu'
@@ -381,12 +382,13 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     return () => window.removeEventListener('keydown', onKey)
   }, [dictation.active])
 
+  const [readSize] = useFontSize('read')
   useEffect(() => {
     const el = ref.current
     if (!el) return
     el.style.height = '0px'
     el.style.height = Math.min(size === 'lg' ? 260 : 220, el.scrollHeight) + 'px'
-  }, [text, size, dictation.active])
+  }, [text, size, dictation.active, readSize])
   useEffect(() => {
     if (autoFocus) ref.current?.focus()
   }, [autoFocus])
@@ -664,7 +666,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   const shownPlaceholder = createPlaceholder ?? placeholder
   const fieldCls = cx(
           'min-w-0 resize-none border-0 bg-transparent px-1 text-ink outline-none placeholder:text-faint disabled:cursor-not-allowed',
-          lg ? 'min-h-[48px] text-[16px] leading-[1.5]' : sm ? 'text-[14px] leading-[1.45]' : 'min-h-[26px] text-[15px] leading-[1.5]'
+          lg ? 'min-h-[48px] read-[16px] leading-[1.5]' : sm ? 'read-[14px] leading-[1.45]' : 'min-h-[26px] read-[15px] leading-[1.5]'
         )
 
   return (

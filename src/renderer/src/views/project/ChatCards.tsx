@@ -35,7 +35,7 @@ function ThreadLabel({ title, done, onOpen, className = '', arc = true }: { titl
       disabled={!onOpen}
       onClick={onOpen}
       title={onOpen ? t('Open thread') : undefined}
-      className={`flex w-fit items-start gap-1.5 rounded text-xs text-faint enabled:hover:text-ink ${className}`}
+      className={`flex w-fit items-start gap-1.5 rounded read-[12px] leading-[1.35] text-faint enabled:hover:text-ink ${className}`}
     >
       {/* Arc from the text edge of the message below up to the title: shows that the message belongs to this thread */}
       {arc && (
@@ -98,7 +98,7 @@ export function ChatMessage({
       >
         <MessageTags list={tagged.tags} />
         <MessageFiles list={parts.attachments} meta={m.meta} messageId={m.id} projectId={m.projectId} />
-        {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in"><UserText text={parts.text} /></div>}
+        {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] read-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in"><UserText text={parts.text} /></div>}
         <RoutedThreads m={m} />
       </MessageShell>
     )
@@ -133,14 +133,14 @@ export function ChatMessage({
       break
     case 'status':
       body = (
-        <div className="flex items-center gap-1.5 text-[13px] text-muted">
+        <div className="flex items-center gap-1.5 read-[13px] text-muted">
           <Info size={13} className="flex-none" /> {m.content}
         </div>
       )
       break
     case 'error':
       body = (
-        <div className="flex items-start gap-2 rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 text-[13px] text-[#A33A31]">
+        <div className="flex items-start gap-2 rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 read-[13px] text-[#A33A31]">
           <AlertTriangle size={15} className="mt-px flex-none" /> <span className="selectable">{m.content}</span>
         </div>
       )
@@ -148,7 +148,7 @@ export function ChatMessage({
     case 'tool_use':
     case 'tool_result':
       body = (
-        <div className="flex items-center gap-1.5 text-xs text-muted">
+        <div className="flex items-center gap-1.5 read-[12px] leading-[1.35] text-muted">
           <Wrench size={12} /> <span className="truncate">{str(m.meta.name) ? toolLabel(str(m.meta.name)!, m.meta.input) : m.content.split('\n')[0]}</span>
         </div>
       )
@@ -159,7 +159,7 @@ export function ChatMessage({
   }
   // Completion message of a thread (review ready): short summary and question as normal text
   if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadResult m={m} latest={latestNotice} />
-  if (m.content === '' && m.kind === 'text' && streaming) body = <span className="caret text-[15px] text-faint" />
+  if (m.content === '' && m.kind === 'text' && streaming) body = <span className="caret read-[15px] text-faint" />
   const inner = (
     <div className="flex flex-col gap-2.5 animate-fade-in">
       {threadTitle && <ThreadLabel className="-mb-1.5" title={threadTitle} done={thread?.status === 'done' || thread?.status === 'review'} onOpen={thread ? () => store.openThread(project.id, thread.id, thread.title) : undefined} />}
@@ -213,7 +213,7 @@ export function RoutedThreads({ m }: { m: Message }) {
             type="button"
             onClick={() => open(r.threadId, title)}
             title={t('Open thread')}
-            className="flex max-w-[520px] items-center gap-1 rounded text-xs text-faint transition-colors hover:text-ink"
+            className="flex max-w-[520px] items-center gap-1 rounded read-[12px] leading-[1.35] text-faint transition-colors hover:text-ink"
           >
             <CornerDownRight size={12} className="flex-none" />
             <span className="truncate">{routedLabel({ action: r.action, title })}</span>
@@ -271,15 +271,15 @@ function ThreadCard({ m }: { m: Message }) {
       >
         {th && (th.status === 'needs_you' || th.status === 'failed' || th.status === 'stopped') ? <StatusIcon status={th.status} /> : <ProgressRing value={progress} spin={th?.status === 'running' && !(step && total)} />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-[14px] font-medium">{title}</span>
-          {sub && <span className="truncate text-xs text-muted">{sub}</span>}
+          <span className="truncate read-[14px] font-medium">{title}</span>
+          {sub && <span className="truncate read-[12px] leading-[1.35] text-muted">{sub}</span>}
         </span>
         {(th?.harness || str(m.meta.harness)) && (
           <span title={str(m.meta.reason)}>
             <HarnessBadge harness={(th?.harness ?? str(m.meta.harness)) as string} />
           </span>
         )}
-        {th?.unread && <span className="flex-none rounded-md bg-[#FBE3E1] px-[7px] py-0.5 text-[11px] font-semibold text-[#A33A31]">{t('New messages')}</span>}
+        {th?.unread && <span className="flex-none rounded-md bg-[#FBE3E1] px-[7px] py-0.5 read-[11px] font-semibold text-[#A33A31]">{t('New messages')}</span>}
       </button>
     </>
   )
@@ -308,20 +308,20 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
         <div className="flex items-center gap-2.5">
           <HarnessTile harness={r?.harness ?? 'claude-code'} />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <b className="text-[14px] font-medium">{undone ? t('Routing undone') : weakened ? t('Rule often overridden – is it still right?') : t('Routing remembered')}</b>
-            <span className="text-[13px] text-muted">{r ? ruleText(r) : t('Rule no longer exists')}</span>
+            <b className="read-[14px] font-medium">{undone ? t('Routing undone') : weakened ? t('Rule often overridden – is it still right?') : t('Routing remembered')}</b>
+            <span className="read-[13px] text-muted">{r ? ruleText(r) : t('Rule no longer exists')}</span>
           </div>
           {r && (r.source === 'detected' ? <span className="ml-auto"><Pill bg="var(--c-accent-soft)" fg="var(--c-link)">{t('Detected')}</Pill></span> : <span className="ml-auto"><Pill bg="var(--c-raised2)" fg="var(--c-text2)">{t('By you')}</Pill></span>)}
         </div>
         {r && !undone && (
           <>
-            <div className="flex flex-wrap gap-2 text-[13px] text-[#4A4945]">
+            <div className="flex flex-wrap gap-2 read-[13px] text-[#4A4945]">
               <span className="rounded-md bg-[#F3F1EC] px-2 py-[3px]">{r.projectId ? t('Applies to: this project') : t('Applies to: all projects')}</span>
               <span className="rounded-md bg-[#F3F1EC] px-2 py-[3px]">{t('Saved in Memory › Routing')}</span>
             </div>
             <div className="flex gap-2">
               <button
-                className="h-[30px] rounded-lg border border-[#DEDBD4] bg-white px-3 text-[13px] font-medium hover:bg-hover"
+                className="h-[30px] rounded-lg border border-[#DEDBD4] bg-white px-3 read-[13px] font-medium hover:bg-hover"
                 onClick={async () => {
                   if (!rule) return
                   if (await run('routing.deleteRule', rule.id)) {
@@ -334,7 +334,7 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
               </button>
               {rule?.projectId && (
                 <button
-                  className="h-[30px] rounded-lg border border-[#DEDBD4] bg-white px-3 text-[13px] font-medium hover:bg-hover"
+                  className="h-[30px] rounded-lg border border-[#DEDBD4] bg-white px-3 read-[13px] font-medium hover:bg-hover"
                   onClick={async () => {
                     const res = await act('routing.saveRule', { ...rule, projectId: null })
                     if (res) {
@@ -346,7 +346,7 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
                   {t('For all projects')}
                 </button>
               )}
-              <button className="h-[30px] rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-hover hover:text-ink" disabled={!rule} onClick={() => setEditing(true)}>
+              <button className="h-[30px] rounded-lg px-3 read-[13px] font-medium text-muted hover:bg-hover hover:text-ink" disabled={!rule} onClick={() => setEditing(true)}>
                 {t('Edit', undefined, 'change')}
               </button>
             </div>
@@ -386,7 +386,7 @@ function SuggestionCard({ m }: { m: Message }) {
       {m.content && !sug && !decided && <Markdown text={m.content} />}
       <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-[#E6D3A8] bg-[#FFFBF0] p-3.5">
         <div className="flex items-center gap-2.5">
-          <b className="text-[14px] font-medium">
+          <b className="read-[14px] font-medium">
             {state === 'accepted' ? t('Saved as a rule') : state === 'rejected' ? t('Not saved') : decided ? t('Suggestion decided') : t('Save as a rule?')}
           </b>
           <span className="ml-auto">
@@ -395,9 +395,9 @@ function SuggestionCard({ m }: { m: Message }) {
             </Pill>
           </span>
         </div>
-        {sug && <span className="text-[14px]">{ruleText(sug.rule)}</span>}
+        {sug && <span className="read-[14px]">{ruleText(sug.rule)}</span>}
         {sug?.evidence && (
-          <div className="flex flex-col gap-1 text-[13px] text-muted">
+          <div className="flex flex-col gap-1 read-[13px] text-muted">
             {sug.evidence
               .split('\n')
               .filter(Boolean)
@@ -406,19 +406,19 @@ function SuggestionCard({ m }: { m: Message }) {
               ))}
           </div>
         )}
-        {decided && <span className="text-[13px] text-muted">{m.content}</span>}
+        {decided && <span className="read-[13px] text-muted">{m.content}</span>}
         {state === 'open' && !decided && (
           <div className="flex gap-2">
-            <button className="h-[30px] rounded-lg bg-ink px-3 text-[13px] font-medium text-white hover:bg-black" onClick={accept}>
+            <button className="h-[30px] rounded-lg bg-ink px-3 read-[13px] font-medium text-white hover:bg-black" onClick={accept}>
               {t('Yes, save')}
             </button>
-            <button className="h-[30px] rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-[#F6EBCF] hover:text-ink" onClick={reject}>
+            <button className="h-[30px] rounded-lg px-3 read-[13px] font-medium text-muted hover:bg-[#F6EBCF] hover:text-ink" onClick={reject}>
               {t('No, don’t suggest')}
             </button>
           </div>
         )}
       </div>
-      {state === 'open' && !decided && <span className="text-xs text-muted">{t('A suggestion never silently becomes a rule. Only your yes saves it, with origin “Detected”.')}</span>}
+      {state === 'open' && !decided && <span className="read-[12px] leading-[1.35] text-muted">{t('A suggestion never silently becomes a rule. Only your yes saves it, with origin “Detected”.')}</span>}
     </>
   )
 }
@@ -434,7 +434,7 @@ function DecisionFromMessage({ m }: { m: Message }) {
           <DecisionCard decision={d} onAnswered={reloadDecisions} />
         </div>
       ) : (
-        <span className="text-[13px] text-muted">{t('Loading decision …')}</span>
+        <span className="read-[13px] text-muted">{t('Loading decision …')}</span>
       )}
     </>
   )

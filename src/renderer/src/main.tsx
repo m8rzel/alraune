@@ -3,6 +3,7 @@ import './styles.css'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { initTheme } from './lib/theme'
+import { initFontSizes } from './lib/fontSize'
 import { initLocale } from './lib/locale'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -10,6 +11,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 document.title = PRODUCT_NAME
 
 initTheme()
+initFontSizes()
 // Language before the first render: every t() call reads it
 initLocale()
 

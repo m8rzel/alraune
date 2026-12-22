@@ -56,7 +56,7 @@ import { ShareMark, useShareBadges } from './share/ShareMark'
 import type { ShareBadge } from '@shared/api/share'
 import { ProjectSyncProgress } from './sync/SyncProgress'
 
-const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
+const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left side-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
 
 function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; kbd?: string; extra?: ReactNode }) {
@@ -66,7 +66,7 @@ function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode
         <span className="flex w-4 flex-none justify-center text-text2">{icon}</span>
         <span className="truncate">{label}</span>
       </button>
-      {kbd && !extra && <span className="ml-auto text-[11px] text-faint opacity-0 transition-opacity group-hover:opacity-100">{kbd}</span>}
+      {kbd && !extra && <span className="ml-auto side-[11px] text-faint opacity-0 transition-opacity group-hover:opacity-100">{kbd}</span>}
       {extra}
     </div>
   )
@@ -80,7 +80,7 @@ function SharedCount() {
   const n = sync.ready ? (list.data?.length ?? 0) + (waiting.data?.length ?? 0) : 0
   if (!n) return null
   return (
-    <span className="ml-auto text-[12px] text-muted tabular-nums" aria-label={t('{count} shared with you', { count: n })}>
+    <span className="ml-auto side-[12px] text-muted tabular-nums" aria-label={t('{count} shared with you', { count: n })}>
       {n > 99 ? '99+' : n}
     </span>
   )
@@ -90,7 +90,7 @@ function SharedCount() {
 function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
   if (a.needsYou)
     return (
-      <span title={tn(a.needsYou, '{count} thread needs you', '{count} threads need you')} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-wait px-1 text-[11px] leading-none font-semibold text-wait-fg tabular-nums">
+      <span title={tn(a.needsYou, '{count} thread needs you', '{count} threads need you')} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-wait px-1 side-[11px] leading-none font-semibold text-wait-fg tabular-nums">
         {a.needsYou > 99 ? '99+' : a.needsYou}
       </span>
     )
@@ -207,7 +207,7 @@ function Group({ id, label, children, count }: { id: string; label: string; chil
     <div className="flex flex-col gap-px px-2 pt-3 pb-1">
       <button
         aria-expanded={!collapsed}
-        className="group flex items-center gap-1 rounded-md px-2 py-1 text-left text-xs text-muted hover:text-ink"
+        className="group flex items-center gap-1 rounded-md px-2 py-1 text-left side-[12px] leading-[1.35] text-muted hover:text-ink"
         onClick={() => setGroups({ ...groups, [id]: !collapsed })}
       >
         {label}
@@ -353,10 +353,10 @@ function AccountRow() {
         className={cx('flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-hover', open && 'bg-hover')}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-text2 text-[12px] font-semibold text-surface">{initials(name).slice(0, 1)}</span>
+        <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-text2 side-[12px] font-semibold text-surface">{initials(name).slice(0, 1)}</span>
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="truncate text-[14px] font-medium">{name}</span>
-          <span className={cx('truncate text-xs', none ? 'text-[#B45309]' : 'text-muted')}>{harness.data ? plan : '…'}</span>
+          <span className="truncate side-[14px] font-medium">{name}</span>
+          <span className={cx('truncate side-[12px] leading-[1.35]', none ? 'text-[#B45309]' : 'text-muted')}>{harness.data ? plan : '…'}</span>
         </span>
         <ChevronDown size={14} className="flex-none text-muted" />
       </button>
@@ -373,7 +373,7 @@ function OfflineNotice() {
   if (useOnline()) return null
   return (
     <div className="flex-none px-3 pt-2" role="status" data-testid="offline-notice">
-      <div className="flex items-start gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-2 text-xs leading-snug text-muted">
+      <div className="flex items-start gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-2 side-[12px] leading-snug text-muted">
         <WifiOff size={14} className="mt-[1px] flex-none text-ink" />
         <span>
           <b className="font-medium text-ink">{t('Offline')}</b> {t('– Chats with harnesses need a network. Library, docs and files keep working.')}
@@ -497,7 +497,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
           )}
         </Group>
         {s.projects.length === 0 && (
-          <div className="px-4 pt-4 text-[13px] leading-normal text-muted">
+          <div className="px-4 pt-4 side-[13px] leading-normal text-muted">
             {t('No projects yet.')}{' '}
             <button className="text-ink underline decoration-line3 underline-offset-2 hover:decoration-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
               {t('Create first project')}

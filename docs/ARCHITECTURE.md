@@ -96,6 +96,9 @@ mobile/                    iPhone app (Expo, expo-router), its own package.json,
 - Rename check helper: `LEITSTAND_PRINT_PATHS=1 Alraune.app/Contents/MacOS/Alraune` prints the internal name, `userData` and
   data folder and exits immediately without opening anything (packaged: `leitstand` under Application Support, Electron name
   `leitstand` – the keychain entry "leitstand Safe Storage" depends on it).
+- Font sizes (Settings → General, `lib/fontSize.ts`): text (messages, input field, documents) and sidebar, stored per
+  device. They set `--read-scale` and `--side-scale` on `<html>`. Write text there as `read-[15px]` or `side-[14px]`
+  instead of `text-[15px]`, with the px value at the default setting; `.md` follows on its own. Everything else stays fixed.
 
 ## Internal events
 
