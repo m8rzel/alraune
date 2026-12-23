@@ -1,8 +1,8 @@
 // Screen frame like in the Claude iOS app: floating header buttons above the content (on the left round: menu, back
 // or close; on the right a pill with New and "…"), optionally a small title in the middle. Below it the content scrolls,
 // at the top a gradient fades it out softly. At the bottom optionally the input field above the keyboard.
-import { useContext, useEffect, type ReactNode } from 'react'
-import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
+import { isValidElement, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Keyboard, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { router } from 'expo-router'
 import { BottomTabBarHeightContext } from 'expo-router/js-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -128,6 +128,32 @@ export function Header({
   )
 }
 
+/**
+ * Main views (header with the menu button): swiping in from the left screen edge opens the sidebar, as in the
+ * Claude iOS app. Only takes over a horizontal move that starts at the edge, so taps and scrolling stay untouched.
+ */
+function useEdgeSwipe(header: ReactNode) {
+  const { setOpen } = useDrawer()
+  const props = isValidElement<{ nav?: NavKind; onNav?: unknown }>(header) ? header.props : null
+  const enabled = !!props && (props.nav ?? 'menu') === 'menu' && !props.onNav
+  const [pan] = useState(() => {
+    let opened = false
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, g) => g.x0 < 24 && g.dx > 8 && Math.abs(g.dy) < Math.abs(g.dx),
+      onPanResponderGrant: () => {
+        opened = false
+      },
+      onPanResponderMove: (_, g) => {
+        if (!opened && (g.dx > 28 || g.vx > 0.4)) {
+          opened = true
+          setOpen(true)
+        }
+      },
+    })
+  })
+  return enabled ? pan.panHandlers : undefined
+}
+
 /** Gradient behind the header: fades out scrolling content below the buttons. */
 function TopFade({ color }: { color: string }) {
   const insets = useSafeAreaInsets()
@@ -175,6 +201,7 @@ export function Screen({
   const topPad = insets.top + HEADER_H + 8
   // Inside the tabs the tab bar already sits above the bottom safe area
   const inTabs = useContext(BottomTabBarHeightContext) !== undefined
+  const edge = useEdgeSwipe(header)
   // Chats (scrollRef + onContentSizeChange): when the keyboard opens, the newest messages slide up with the
   // input field instead of disappearing behind the keyboard
   const chat = !!scrollRef && !!onContentSizeChange
@@ -186,7 +213,7 @@ export function Screen({
   }, [chat, scrollRef])
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} {...edge}>
         {scroll ? (
           <ScrollView
             ref={scrollRef}

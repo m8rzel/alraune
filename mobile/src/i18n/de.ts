@@ -710,6 +710,8 @@ export default {
   'Long press for reactions, reply and copy': 'Lange drücken für Reaktionen, Antworten und Kopieren',
   'Message actions': 'Aktionen zur Nachricht',
   'from you': 'von dir',
+  'Started new thread “{title}”': 'Neuer Thread „{title}“ gestartet',
+  'Passed on to thread “{title}”': 'An Thread „{title}“ weitergegeben',
   'Message not found': 'Nachricht nicht gefunden',
   'You can only change your own messages.': 'Du kannst nur deine eigenen Nachrichten ändern.',
 } satisfies Record<string, string>

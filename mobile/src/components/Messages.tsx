@@ -6,7 +6,7 @@ import { useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
-import { ChevronDown, ChevronRight, File as FileIcon, FileText, Image as ImageIcon, Wrench } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, CornerDownRight, File as FileIcon, MessageCircle, FileText, Image as ImageIcon, Wrench } from 'lucide-react-native'
 import type { Artifact, Decision, Message, Thread } from '@/api/contract'
 import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
 import { harnessMeta, plainText, quoteFor, threadDot } from '@/lib/format'
@@ -16,8 +16,10 @@ import type { Transport } from '@/api/transport'
 import { fonts, useTheme } from '@/theme'
 import { ArtifactCard } from './ArtifactThumb'
 import { MessageMenu, type MenuTarget } from './MessageMenu'
+import { Markdown } from './Markdown'
+import { plainTitle, routedLabel, routedThreadsOf, withoutRoutedThreadCards } from '@/lib/threadRouting'
 import { Button, Dot, HarnessBadge, Radio, Txt } from './ui'
-import { t } from '@/i18n'
+import { t, tn } from '@/i18n'
 
 const ARTIFACT_KINDS: Artifact['kind'][] = ['html', 'markdown', 'image', 'file', 'link']
 
@@ -61,8 +63,15 @@ export function MessageList({
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
     setMenu({ message: m, text, own: m.role === 'user', ...rect })
   }
+  // Internal links in agent text: artifact or thread inside the app, as on the Mac
+  const openLink = (href: string) => {
+    const art = /^leitstand:\/\/artifact\/([A-Za-z0-9_-]{1,80})(?:\?|$)/.exec(href)
+    const th = /^leitstand:\/\/thread\/([A-Za-z0-9_-]{1,80})$/.exec(href)
+    if (art) router.push({ pathname: '/artifact/[id]', params: { id: art[1], mac: macId, project: messages[0]?.projectId ?? '' } })
+    else if (th) router.push({ pathname: '/thread/[id]', params: { id: th[1], mac: macId } })
+  }
   const shownDecisions = new Set<string>()
-  const out = groupTools(withoutCovered(messages)).map((item) => {
+  const out = groupTools(withoutRoutedThreadCards(withoutCovered(messages))).map((item) => {
     if (Array.isArray(item)) return <ToolRun key={`tools-${item[0].id}`} list={item} />
     const m = item
     const meta = m.meta ?? {}
@@ -89,6 +98,7 @@ export function MessageList({
             </View>
           ) : null}
           <Reactions m={m} align="end" onToggle={writable ? (e) => react(m, e) : undefined} />
+          <RoutedLines m={m} threads={threads} macId={macId} />
         </View>
       )
     }
@@ -123,9 +133,7 @@ export function MessageList({
         return d && transport ? (
           <DecisionCard key={m.id} decision={d} transport={transport} threads={threads} onDecided={onDecided} />
         ) : (
-          <Txt key={m.id} size={16} color={c.ink} style={{ lineHeight: 24 }}>
-            {m.content}
-          </Txt>
+          <Markdown key={m.id} text={m.content} onLink={openLink} />
         )
       }
       case 'artifact': {
@@ -175,10 +183,15 @@ export function MessageList({
       default:
         return (
           <View key={m.id} style={{ gap: 6 }}>
-            <Hold onHold={hold(m, plainText(m.content))} label={m.content}>
-              <Txt size={16} color={c.ink} style={{ lineHeight: 24 }}>
-                {m.content || '…'}
-              </Txt>
+            {m.role === 'coordinator' ? <ThreadRefs m={m} threads={threads} macId={macId} /> : null}
+            <Hold onHold={hold(m, plainText(m.content))} label={plainText(m.content)}>
+              {m.content ? (
+                <Markdown text={m.content} onLink={openLink} />
+              ) : (
+                <Txt size={16} color={c.ink} style={{ lineHeight: 24 }}>
+                  …
+                </Txt>
+              )}
             </Hold>
             <Reactions m={m} align="start" onToggle={writable ? (e) => react(m, e) : undefined} />
           </View>
@@ -489,6 +502,66 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
         <Button title={t('Submit')} onPress={() => void submit()} busy={busy} disabled={!answer} style={{ flex: 1, borderRadius: 22 }} />
         <Button title={t('Later')} variant="sec" onPress={() => setLater(true)} style={{ borderRadius: 22 }} />
       </View>
+    </View>
+  )
+}
+
+const openThread = (id: string, macId: string) => router.push({ pathname: '/thread/[id]', params: { id, mac: macId } })
+
+/** Below a user message: where the coordinator passed it (new thread or existing one), one tap to the thread. */
+function RoutedLines({ m, threads, macId }: { m: Message; threads?: Thread[]; macId: string }) {
+  const { c } = useTheme()
+  const list = routedThreadsOf(m.meta)
+  if (!list.length) return null
+  return (
+    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+      {list.map((r) => {
+        const title = threads?.find((x) => x.id === r.threadId)?.title ?? r.title
+        const label = routedLabel({ action: r.action, title })
+        return (
+          <Pressable key={r.threadId} onPress={() => openThread(r.threadId, macId)} accessibilityRole="link" accessibilityLabel={label} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 2 }}>
+            <CornerDownRight size={13} color={c.muted} strokeWidth={1.8} />
+            <Txt size={12.5} color={c.muted} lines={1}>
+              {label}
+            </Txt>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
+/** Above a coordinator message about threads (done, question, error): the affected threads as small references. */
+function ThreadRefs({ m, threads, macId }: { m: Message; threads?: Thread[]; macId: string }) {
+  const { c } = useTheme()
+  const raw = m.meta?.threadIds
+  const ids = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []
+  if (!ids.length) return null
+  const titles = Array.isArray(m.meta?.threadTitles) ? (m.meta.threadTitles as unknown[]) : []
+  if (m.meta?.digest === true)
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+        <MessageCircle size={12} color={c.muted} strokeWidth={1.8} />
+        <Txt size={12.5} color={c.muted}>
+          {tn(ids.length, '{count} thread', '{count} threads')}
+        </Txt>
+      </View>
+    )
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 2 }}>
+      {ids.map((id, i) => {
+        const th = threads?.find((x) => x.id === id)
+        const title = plainTitle(th?.title ?? (typeof titles[i] === 'string' ? (titles[i] as string) : 'Thread'))
+        return (
+          <Pressable key={id} onPress={() => openThread(id, macId)} accessibilityRole="link" accessibilityLabel={t('Open thread {title}', { title })} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' }}>
+            <MessageCircle size={12} color={c.muted} strokeWidth={1.8} />
+            <Txt size={12.5} color={c.muted} lines={1}>
+              {title}
+            </Txt>
+            {th ? <Dot kind={threadDot(th)} size={6} /> : null}
+          </Pressable>
+        )
+      })}
     </View>
   )
 }

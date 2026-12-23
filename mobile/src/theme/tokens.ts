@@ -109,6 +109,7 @@ export const fonts = {
   medium: 'Inter_500Medium',
   semibold: 'Inter_600SemiBold',
   bold: 'Inter_700Bold',
+  italic: 'Inter_400Regular_Italic',
   displayMedium: 'SpaceGrotesk_500Medium',
   display: 'SpaceGrotesk_600SemiBold',
   displayBold: 'SpaceGrotesk_700Bold',
