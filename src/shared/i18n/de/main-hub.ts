@@ -467,4 +467,13 @@ export default {
   'There is already an account “{name}” for {service}': 'Es gibt schon ein Konto „{name}“ für {service}',
   'Please give the account a name, e.g. Personal or Work': 'Bitte dem Konto einen Namen geben, z. B. Privat oder Arbeit',
   'Please enter the credentials of the new account – otherwise both connections would use the same one': 'Bitte die Zugangsdaten des neuen Kontos eintragen – sonst nutzen beide Verbindungen dasselbe',
+  // src/main/hub/google-connectors.ts
+  'Search and read mail, write drafts, send and label messages': 'Mails suchen und lesen, Entwürfe schreiben, Nachrichten senden und mit Labels versehen',
+  'Read, create and change events, find free times': 'Termine lesen, anlegen und ändern, freie Zeiten finden',
+  'Search and read files, create new ones': 'Dateien suchen und lesen, neue anlegen',
+  'Read and edit documents': 'Dokumente lesen und bearbeiten',
+  'Read and edit spreadsheets': 'Tabellen lesen und bearbeiten',
+  'Read and edit presentations': 'Präsentationen lesen und bearbeiten',
+  'Read, create and complete tasks': 'Aufgaben lesen, anlegen und abhaken',
+  'Search contacts and the company directory': 'Kontakte und das Firmenverzeichnis durchsuchen',
 } satisfies Record<string, string>

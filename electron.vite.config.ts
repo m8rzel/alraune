@@ -33,6 +33,8 @@ export default defineConfig({
     // Likewise Yjs including lib0 (concurrent editing): a single copy in the main process, nothing missing from the package
     plugins: [externalizeDepsPlugin({ exclude: ['libsodium-wrappers-sumo', 'libsodium-sumo', '@scure/bip39', '@noble/hashes', 'shamir-secret-sharing', 'yjs', 'lib0'] })],
     resolve: { alias: { '@shared': resolve('src/shared'), '@protocol': resolve('packages/protocol/src') } },
+    // Secret of the Google desktop client (src/main/hub/google-connectors.ts); without it, Google is missing from the catalog
+    define: { __GOOGLE_OAUTH_CLIENT_SECRET__: JSON.stringify(process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? '') },
     build: { rollupOptions: { input: { index: resolve('src/main/index.ts') } } }
   },
   preload: {

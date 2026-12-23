@@ -13,6 +13,7 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
 import { CONNECTOR_CLIENT_METADATA_URL_KEY, type ConnectorView } from '@shared/api/hub'
 import { getRepo } from '../context'
+import { builtInClient, googleScope, requestOfflineAccess } from './google-connectors'
 import { nowIso } from '../db/db'
 import {
   checkConnector,
@@ -77,10 +78,13 @@ export function setClientMetadataUrl(raw: string): string {
   return url
 }
 
-/** Own client ID (created at the provider), with secret if stored (confidential client). */
+/**
+ * Client created at the provider: the user's own (with secret if stored), otherwise the one Alraune ships for this
+ * server. The shipped one is only used on "automatic" and never written to the connector.
+ */
 function ownClient(id: string): OAuthClientInformationMixed | undefined {
-  const clientId = getAuthMeta(id).clientId
-  if (!clientId) return undefined
+  const { clientId, clientMode } = getAuthMeta(id)
+  if (!clientId) return !clientMode || clientMode === 'auto' ? builtInClient(connectorRow(id).url) : undefined
   const secret = getConnectorSecret(id, 'client', 'secret')
   return secret ? { client_id: clientId, client_secret: secret } : { client_id: clientId }
 }
@@ -148,7 +152,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
     // Own client: registration is blocked, we remember the binding to the issuer ourselves. The published
     // identity (address) applies to every issuer – no binding, otherwise "sign in again" would get stuck after a change.
     const issuer = (this.staged.tokens as StoredTokens | undefined)?.issuer
-    const own = getAuthMeta(this.id).clientId
+    const own = ownClient(this.id)?.client_id
     if (!this.staged.client && own && issuer) setConnectorSecret(this.id, 'oauth', 'client', JSON.stringify({ client_id: own, issuer }))
     // Published identity (storing was switched off): remember it for refreshing, without issuer
     else if (!this.staged.client && !own && this.sentClientId) setConnectorSecret(this.id, 'oauth', 'client', JSON.stringify({ client_id: this.sentClientId }))
@@ -159,7 +163,8 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
   /** Client ID that must never be replaced by a registration: own, or the address of the published identity. */
   fixedClientId(): string | undefined {
     const m = getAuthMeta(this.id)
-    if (m.clientId) return m.clientId
+    const own = ownClient(this.id)
+    if (own) return own.client_id
     if (m.clientMode === 'published') return getClientMetadataUrl() || undefined
     return undefined
   }
@@ -183,7 +188,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
   /** Published identity: only if an address is configured and the client kind allows it. */
   get clientMetadataUrl(): string | undefined {
     const m = getAuthMeta(this.id)
-    if (m.clientId || m.clientMode === 'dynamic') return undefined
+    if (ownClient(this.id) || m.clientMode === 'dynamic') return undefined
     return getClientMetadataUrl() || undefined
   }
 
@@ -221,7 +226,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 
   saveClientInformation(info: OAuthClientInformationMixed): void {
     const m = getAuthMeta(this.id)
-    const own = m.clientId
+    const own = ownClient(this.id)?.client_id
     // Safeguard: doSignIn/doRefresh remove this method for a fixed client ID; in case a future caller
     // forgets that, an own or published ID is still never silently replaced by a registration
     if (own && info.client_id !== own)
@@ -257,6 +262,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
     if (!this.interactive) throw new NeedsSignInError()
     const cid = url.searchParams.get('client_id')
     if (cid && cid === getClientMetadataUrl()) this.sentClientId = cid
+    requestOfflineAccess(url)
     // Several accounts: Google and Microsoft would otherwise silently take the account already signed in in the browser
     if (connectorRow(this.id).service) offerAccountChoice(url)
     await this.open(url.toString())
@@ -362,7 +368,9 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
   if (!meta.clientId && meta.clientMode === 'published' && !getClientMetadataUrl())
     throw new Error(t('No address is set for “Published identity” yet. Enter one in the connector under “OAuth client” or choose another type'))
   // Fixed redirect where it has to be registered at the provider (own client, published document)
-  const own = !!meta.clientId || (meta.clientMode !== 'dynamic' && !!getClientMetadataUrl())
+  // (a shipped client is a desktop client, there every loopback port is allowed)
+  const shipped = !meta.clientId && !!ownClient(id)
+  const own = !!meta.clientId || (!shipped && meta.clientMode !== 'dynamic' && !!getClientMetadataUrl())
   const state = randomBytes(16).toString('base64url')
   let lb: Awaited<ReturnType<typeof startLoopback>>
   try {
@@ -382,6 +390,8 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
     // Order per MCP authorization: first ask without a token; the 401 response names the protected resource
     // metadata (RFC 9728) and the required scope in WWW-Authenticate. If that is missing, auth() looks under /.well-known/.
     const challenge = await probeChallenge(r.url)
+    const scope = googleScope(r.url)
+    if (scope) challenge.scope = scope
     const first = await auth(provider, { serverUrl: r.url, ...challenge })
     if (first === 'REDIRECT') {
       const timeout = new Promise<never>((_, rej) => {

@@ -12,7 +12,8 @@
 # Every version also gets a GitHub release (tag v<version>) with its changes and links to the files above.
 # Users only ever see alraune.work: the website passes builds/ through as /download/<file> and updates/ as /updates/<file>.
 # Versions up to 0.1.77 still read updates/ directly from the bucket, so it must stay public.
-# Repo secrets: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY
+# Repo secrets: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
+#   GOOGLE_OAUTH_CLIENT_SECRET (Google desktop client; without it the catalog has no Google services)
 # When started via workflow_dispatch on another branch, only Windows and Linux are built, without upload.
 name: App Build
 
@@ -68,6 +69,8 @@ jobs:
 
       - name: Build app
         shell: bash
+        env:
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
           npm run build:native
           npx electron-vite build
@@ -232,6 +235,8 @@ jobs:
 
       - name: Build and package app
         shell: bash
+        env:
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
           npx electron-vite build
           npx electron-builder --win nsis --x64 --publish never \
@@ -313,6 +318,8 @@ jobs:
 
       - name: Build and package app
         shell: bash
+        env:
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
           npx electron-vite build
           npx electron-builder --linux AppImage deb --x64 --publish never \

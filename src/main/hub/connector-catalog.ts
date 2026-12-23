@@ -6,6 +6,7 @@ import type { CatalogEntry, CatalogInputField, CatalogInstallInput, CatalogOptio
 import { listConnectors, saveConnector } from './connectors'
 import { accountConnectorName, cleanAccountLabel, connectorService } from '@shared/connector-accounts'
 import { PRODUCT_NAME } from '@shared/brand'
+import { googleCatalog, googleCatalogEntry } from './google-connectors'
 import { t } from '@shared/i18n'
 
 // Test instances (LEITSTAND_TEST) may use a fake registry; otherwise always the official one
@@ -297,7 +298,9 @@ export async function searchCatalog(query: string, cursor?: string | null): Prom
     // From the service itself (publisher contains the search term) first, then by usable route
     const term = q.toLowerCase()
     const own = (e: CatalogEntry) => (publisherWords(e).includes(term) ? 0 : 1)
-    return { ...page, entries: [...page.entries].sort((a, b) => own(a) - own(b) || rank(a) - rank(b)) }
+    const google = cursor ? [] : googleCatalog(q)
+    const rest = page.entries.filter((e) => !google.some((g) => g.name === e.name))
+    return { ...page, entries: [...google, ...rest.sort((a, b) => own(a) - own(b) || rank(a) - rank(b))] }
   }
   // Without a search term: suggestions (per service the best hit, provider first)
   const results = await Promise.allSettled(FEATURED.map((f) => fetchPage(f, null, 50)))
@@ -315,7 +318,7 @@ export async function searchCatalog(query: string, cursor?: string | null): Prom
     }
   })
   if (!entries.length && results.every((r) => r.status === 'rejected')) throw new Error(t('MCP Registry not reachable'))
-  return { entries, nextCursor: null }
+  return { entries: [...googleCatalog(), ...entries], nextCursor: null }
 }
 
 /** Connector name from the registry name: lowercase, only allowed characters, unused. */
@@ -355,6 +358,8 @@ export async function detectOAuth(url: string): Promise<boolean> {
 
 /** Entry fresh from the registry (cache where possible): the option never comes from the renderer. */
 async function resolveEntry(name: string, version: string | null): Promise<CatalogEntry | null> {
+  const google = googleCatalogEntry(name)
+  if (google) return google
   for (const { page } of cache.values()) {
     const e = page.entries.find((x) => x.name === name && (!version || x.version === version))
     if (e) return e
@@ -398,7 +403,8 @@ export async function installFromCatalog(input: CatalogInstallInput): Promise<{ 
   const entries = filledValues(opt, input.values)
   const origin = { kind: 'registry' as const, label: entry.name, verified: entry.publisherKind !== 'other' }
   if (opt.kind === 'remote') {
-    const needsSignIn = entries.length === 0 && (await detectOAuth(opt.url!))
+    // Google lists its tools without a sign-in, so asking the server would not reveal that one is needed
+    const needsSignIn = !!googleCatalogEntry(entry.name) || (entries.length === 0 && (await detectOAuth(opt.url!)))
     const connector = saveConnector({ name, transport: 'http', url: opt.url, headers: entries, auth: needsSignIn ? 'oauth' : 'none', account }, origin, service)
     return { connector, needsSignIn }
   }

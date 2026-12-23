@@ -355,6 +355,18 @@ stays separate: sign-in, values, scope, tool switches, permissions, selection pe
   unknown value, there the dialog says to switch accounts in the browser.
 - Check run: `scripts/check-connector-accounts.cjs`.
 
+## Google Workspace connectors (`src/main/hub/google-connectors.ts`)
+
+Google runs the MCP servers for Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks and Contacts itself, but offers neither
+dynamic registration nor a published identity. Alraune therefore ships a client (type desktop app, any loopback port).
+
+- **Client:** the ID is in the code, the secret comes from `GOOGLE_OAUTH_CLIENT_SECRET` at build time. Without it the catalog
+  shows no Google services; a user's own client ID still works. Only the exact Google hosts ever get the shipped client.
+- **Permissions:** a fixed minimal set per service instead of everything the server advertises (`scopes_supported`). New scopes
+  must also be registered in the Google console and affect Google's app verification.
+- **Lasting sign-in:** `access_type=offline` and `prompt=consent`, otherwise Google issues no refresh token. While the Google app is
+  in "Testing", refresh tokens expire after 7 days and only registered test users can sign in.
+
 ## Live artifacts (stage 1, `src/main/runtime/`)
 
 An HTML page may read data from the user's connectors without being allowed onto the network itself: the iframe stays
