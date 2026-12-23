@@ -128,6 +128,14 @@ Dictation, camera and file picking need a native build (not Expo Go).
 Interaction modeled on the Claude iOS app: tab bar at the bottom (Home, Projects, Devices, Library), floating header
 buttons (menu/back on the left, New and “…” on the right), side menu with the latest threads.
 
+## Artifacts
+
+An artifact fills the whole screen; only the close button and the pill (request changes, comments, share, “…”) float above
+it. The area behind them and the status bar take the page's own background color. Markdown documents get the app's reading
+layout (large title, chips, sections that fold up, scrolling tables) by script in the WebView, so documents saved by any
+version of Alraune look the same: `src/lib/artifactPage.ts`. Under “…” → Versions, a tap shows an older version; when a
+newer one arrives while the artifact is open, a bar offers it instead of replacing the page.
+
 ## Structure
 
 ```
@@ -143,7 +151,7 @@ src/
               on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),
               new-thread (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
               usage, permissions, notifications), add-mac (sheet)
-  lib/        brand (mark K1, copy of src/shared/brand.ts), attachments (copy of src/shared/attachments.ts),
+  lib/        artifactPage (page color, document layout), displayFont (headline font for documents), brand (mark K1, copy of src/shared/brand.ts), attachments (copy of src/shared/attachments.ts),
               tool-labels (copy of src/shared/tool-labels.ts), upload (chunked), speech (dictation), thumbs (thumbnail
               cache), notifications (local), afterSheet, format, auth (Face ID), storage, useAction
 ```

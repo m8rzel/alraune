@@ -1,25 +1,31 @@
-// Artifact as a full-screen modal like in the Claude iOS app: X on the left, on the right a pill of Share and "…".
+// Artifact as a full-screen modal like in the Claude iOS app: the page fills the whole screen, above it only the X on the
+// left and a pill with comments, share and "…" on the right. The area behind the buttons takes the page's own color.
+// Documents (Markdown) get the app's reading layout (artifactPage.ts) and a floating pencil for "Request changes";
+// for pages the pencil sits in the pill, so it never covers the page's own controls.
 // The preview runs in a WebView (address on the Mac with a short-lived token, in demo mode finished HTML).
-// In the "…" sheet: versions, comments and "Request changes" (goes as a comment to the thread or the coordinator).
+// Versions: tapping one shows it, a bar leads back; if a newer one arrives while reading, the bar offers it.
 // Designs: tapping a board in the overview opens it large (BoardViewer).
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
-import { ActivityIndicator, Alert, Linking, Share, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Pressable, Share, TextInput, View } from 'react-native'
+import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Ellipsis, Share as ShareIcon } from 'lucide-react-native'
+import { Check, Ellipsis, MessageCircle, Pencil, Share as ShareIcon } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, type Artifact, type ArtifactComment, type ArtifactVersion, type Project } from '@/api/contract'
 import { errorText, type ArtifactRuntime } from '@/api/transport'
+import { documentScript, imageScript, isDarkColor, pageColorScript, parsePageMessage } from '@/lib/artifactPage'
 import { runtimeBridgeScript } from '@/lib/artifactRuntime'
 import { designOverviewScript, parseBoardMessage, type Board } from '@/lib/designBoards'
 import { BoardViewer } from '@/components/BoardViewer'
 import { ArtifactThumb, kindLabel } from '@/components/ArtifactThumb'
 import { FormSheet } from '@/components/FormSheet'
-import { FloatPill, Header, Screen } from '@/components/Screen'
+import { FloatPill, floatSurface, Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetInfo, SheetList } from '@/components/Sheet'
-import { Button, Display, Empty, Loading, Notice, Txt } from '@/components/ui'
+import { Button, Empty, Loading, Notice, Txt } from '@/components/ui'
 import { afterSheet } from '@/lib/afterSheet'
-import { t } from '@/i18n'
+import { useDisplayFont } from '@/lib/displayFont'
+import { localeTag, t } from '@/i18n'
 import { relAgo } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
@@ -34,15 +40,18 @@ type Preview =
 type Sub = 'versions' | 'comments' | 'edit' | null
 
 export default function ArtifactScreen() {
-  const { c } = useTheme()
+  const { c, isDark } = useTheme()
   const insets = useSafeAreaInsets()
+  const font = useDisplayFont()
   const { id, mac, project } = useLocalSearchParams<{ id: string; mac: string; project: string }>()
   const { conn } = useRemote()
   const transport = conn(mac)?.transport
   const [sheet, setSheet] = useState(false)
   const [sub, setSub] = useState<Sub>(null)
-  const list = useMacData<Artifact[]>(mac, `artifacts:${project}`, (t) => t.call('artifacts.list', project), () => false)
-  const projects = useMacData<Project[]>(mac, 'projects', (t) => t.call('projects.list'), () => false)
+  const list = useMacData<Artifact[]>(mac, `artifacts:${project}`, (tr) => tr.call('artifacts.list', project), (e) =>
+    'projectId' in e && e.projectId === project && (e.type === 'project.updated' || e.type === 'chat.changed' || e.type === 'message.created')
+  )
+  const projects = useMacData<Project[]>(mac, 'projects', (tr) => tr.call('projects.list'), () => false)
   const a = list.data?.find((x) => x.id === id)
   const pName = project === INBOX_PROJECT_ID ? t(INBOX_LABEL) : projects.data?.find((p) => p.id === project)?.name
 
@@ -73,15 +82,32 @@ export default function ArtifactScreen() {
       alive = false
     }
   }, [transport, id, attempt])
+  // The version on screen: an older one picked from the list, otherwise the current one from when the preview was loaded
+  const [oldVersion, setOldVersion] = useState<number | null>(null)
+  const [seen, setSeen] = useState<number | null>(null)
+  if (a && seen === null) setSeen(a.version)
+  const newer = a && seen !== null && oldVersion === null && a.version > seen ? a.version : null
+  const [pageColor, setPageColor] = useState<string | null>(null)
+  const [boards, setBoards] = useState<{ list: Board[]; index: number | null }>({ list: [], index: null })
   const retry = () => {
     setWebLoading(true)
     setWebError(null)
+    setBoards({ list: [], index: null })
+    if (a) setSeen(a.version)
     setAttempt((n) => n + 1)
+  }
+  const showVersion = (v: number | null) => {
+    setOldVersion(v !== null && v !== a?.version ? v : null)
+    setPageColor(null)
+    retry()
   }
 
   // Security frame of the preview: only addresses below the preview's token path (or about:blank/data: in the demo)
   const previewUri = preview.state === 'ready' && 'uri' in preview.source ? preview.source.uri : null
   const previewPrefix = previewUri ? previewPrefixOf(previewUri) : null
+  // Files of the version on screen (the Mac serves older ones below @v<n>/)
+  const versionPrefix = previewPrefix && oldVersion !== null ? `${previewPrefix}@v${oldVersion}/` : previewPrefix
+  const source = preview.state !== 'ready' ? null : versionPrefix && oldVersion !== null ? { uri: versionPrefix } : preview.source
   const allowedInPreview = (u: string) => (previewPrefix ? u.startsWith(previewPrefix) : !previewUri && (u === 'about:blank' || u.startsWith('data:')))
   const askOpenExternal = (u: string) => {
     if (!/^https?:\/\//i.test(u)) return
@@ -94,7 +120,6 @@ export default function ArtifactScreen() {
   // Live parts: the page's requests go via the remote control to the Mac (read only); responses go back into the page
   const web = useRef<ComponentRef<typeof WebView>>(null)
   const runtime = preview.state === 'ready' ? preview.runtime : null
-  const [boards, setBoards] = useState<{ list: Board[]; index: number | null }>({ list: [], index: null })
   const onRuntimeMessage = (data: string) => {
     let m: { __lsMobile?: unknown; id?: unknown; body?: unknown }
     try {
@@ -102,6 +127,8 @@ export default function ArtifactScreen() {
     } catch {
       return
     }
+    const color = parsePageMessage(m)
+    if (color) return setPageColor(color)
     const board = previewPrefix ? parseBoardMessage(m) : null
     if (board) return setBoards({ list: board.boards, index: board.index })
     if (!runtime || !transport) return
@@ -114,6 +141,31 @@ export default function ArtifactScreen() {
       .catch((err: unknown) => answer({ ok: false, code: 'unavailable', message: errorText(err) }))
   }
 
+  // Documents in the reading layout, pictures centered; everything else stays as its author built it
+  const isDocument = a?.kind === 'markdown'
+  const docScript =
+    a && isDocument
+      ? documentScript({
+          title: a.title,
+          chips: [oldVersion === null && new Date(a.createdAt).toLocaleDateString(localeTag(), { day: 'numeric', month: 'short', year: 'numeric' }), pName, t('Version {version}', { version: oldVersion ?? a.version })].filter((x): x is string => !!x),
+          colors: c,
+          isDark,
+          font: font ?? null,
+          bottom: insets.bottom + 96,
+        })
+      : null
+  const pageScript = [previewPrefix && !isDocument ? designOverviewScript : '', docScript ?? '', a?.kind === 'image' ? imageScript(c.bg) : '', pageColorScript].join('\n')
+  // Light/dark switched while reading: only the colors change, the position in the text stays
+  const docReady = !webLoading
+  useEffect(() => {
+    if (docReady && docScript) web.current?.injectJavaScript(docScript)
+  }, [docReady, docScript])
+  // The kind decides how the page is shown, so wait for it (and for the font of a document)
+  const canShow = (!!a || !list.loading) && (!isDocument || font !== undefined)
+  const own = a?.kind === 'html'
+  const band = preview.state === 'ready' && !webError && own && pageColor ? pageColor : c.bg
+  const barBottom = insets.bottom + 14
+
   const share = () => {
     if (!a) return
     void Share.share({ title: a.title, message: pName
@@ -125,6 +177,8 @@ export default function ArtifactScreen() {
   return (
     <Screen
       scroll={false}
+      bg={band}
+      fade={isDocument}
       header={
         <Header
           nav="close"
@@ -132,6 +186,8 @@ export default function ArtifactScreen() {
           right={
             <FloatPill
               items={[
+                ...(isDocument ? [] : [{ label: t('Request changes'), onPress: () => setSub('edit'), icon: <Pencil size={17} color={c.ink} strokeWidth={1.9} /> }]),
+                { label: t('Comments'), onPress: () => setSub('comments'), icon: <MessageCircle size={19} color={c.ink} strokeWidth={1.9} /> },
                 { label: t('Share'), onPress: share, icon: <ShareIcon size={18} color={c.ink} strokeWidth={1.9} /> },
                 { label: t('More'), onPress: () => setSheet(true), icon: <Ellipsis size={19} color={c.ink} strokeWidth={1.9} /> },
               ]}
@@ -140,37 +196,28 @@ export default function ArtifactScreen() {
         />
       }
     >
-      <View style={{ flex: 1, paddingHorizontal: 18, paddingBottom: insets.bottom + 12, gap: 14 }}>
-        {list.loading && !a ? <Loading /> : null}
-        {list.error ? <Notice tone="error" text={list.error} /> : null}
-        {a ? (
-          <View style={{ paddingTop: 8, gap: 4 }}>
-            <Display size={26} lines={2}>
-              {a.title}
-            </Display>
-            <Txt size={13.5} color={c.muted}>
-              {[kindLabel(a.kind), t('Version {version}', { version: a.version }), pName, relAgo(a.createdAt)].filter(Boolean).join(' · ')}
-            </Txt>
+      <StatusBar style={isDarkColor(band) ? 'light' : 'dark'} />
+      <View style={{ flex: 1 }}>
+        {(list.error && !a) || (!a && !list.loading) ? (
+          <View style={{ paddingHorizontal: 18, paddingBottom: 10 }}>
+            <Notice tone={list.error ? 'error' : 'warn'} text={list.error ?? t('Artifact not found.')} />
           </View>
-        ) : !list.loading ? (
-          <Notice tone="warn" text={t('Artifact not found.')} />
         ) : null}
-
-        <View style={{ flex: 1, borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.raised, overflow: 'hidden' }}>
-          {preview.state === 'ready' && !webError ? (
+        <View style={{ flex: 1, backgroundColor: band }}>
+          {preview.state === 'ready' && source && canShow && !webError ? (
             <WebView
               key={attempt}
               ref={web}
-              source={preview.source}
-              {...(preview.runtime ? { injectedJavaScriptBeforeContentLoaded: runtimeBridgeScript(preview.runtime) } : {})}
-              {...(previewPrefix ? { injectedJavaScript: designOverviewScript } : {})}
+              source={source}
+              {...(preview.runtime && oldVersion === null ? { injectedJavaScriptBeforeContentLoaded: runtimeBridgeScript(preview.runtime) } : {})}
+              injectedJavaScript={pageScript}
               onMessage={(e) => onRuntimeMessage(e.nativeEvent.data)}
               // Everything goes through onShouldStartLoadWithRequest: with a narrow list the library opened foreign URLs itself and unasked
               originWhitelist={['*']}
               javaScriptCanOpenWindowsAutomatically={false}
               allowsLinkPreview={false}
-              style={{ flex: 1, backgroundColor: c.raised }}
-              containerStyle={{ backgroundColor: c.raised }}
+              style={{ flex: 1, backgroundColor: band }}
+              containerStyle={{ backgroundColor: band }}
               allowsInlineMediaPlayback
               setSupportMultipleWindows={false}
               // No onLoadStart: anchors (#…) in the page trigger it, but no onLoadEnd – the loading indicator would stay up
@@ -188,8 +235,8 @@ export default function ArtifactScreen() {
               }}
             />
           ) : null}
-          {preview.state === 'loading' || (preview.state === 'ready' && webLoading && !webError) ? (
-            <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: c.raised }}>
+          {preview.state === 'loading' || (preview.state === 'ready' && (webLoading || !canShow) && !webError) ? (
+            <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: band }}>
               <ActivityIndicator color={c.muted} />
               <Txt size={13} color={c.muted}>
                 {t('Loading preview …')}
@@ -208,12 +255,32 @@ export default function ArtifactScreen() {
             </View>
           ) : null}
           {preview.state === 'none' ? (
-            <View style={{ flex: 1, padding: 8, gap: 12 }}>
+            <View style={{ flex: 1, paddingHorizontal: 18, gap: 12 }}>
               {a ? <ArtifactThumb kind={a.kind} height={200} /> : null}
               <Txt size={13} color={c.muted} style={{ textAlign: 'center', paddingHorizontal: 12 }}>
                 {t('The Mac provides no preview for this artifact. Comments and “Request changes” still work.')}
               </Txt>
             </View>
+          ) : null}
+        </View>
+
+        <View pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: barBottom, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View pointerEvents="box-none" style={{ flex: 1, alignItems: 'flex-start' }}>
+            {oldVersion !== null ? (
+              <VersionBar text={t('Version {version}', { version: oldVersion })} action={t('Show current')} onPress={() => showVersion(null)} />
+            ) : newer !== null ? (
+              <VersionBar text={t('Version {version} is ready', { version: newer })} action={t('Show')} onPress={() => showVersion(null)} />
+            ) : null}
+          </View>
+          {isDocument ? (
+            <Pressable
+              onPress={() => setSub('edit')}
+              accessibilityRole="button"
+              accessibilityLabel={t('Request changes')}
+              style={({ pressed }) => [floatSurface(c, isDark), { width: 52, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 }]}
+            >
+              <Pencil size={20} color={c.ink} strokeWidth={1.9} />
+            </Pressable>
           ) : null}
         </View>
       </View>
@@ -223,7 +290,8 @@ export default function ArtifactScreen() {
           <SheetInfo
             rows={[
               { label: t('Type'), value: kindLabel(a.kind) },
-              { label: t('Version'), value: String(a.version) },
+              { label: t('Version'), value: String(oldVersion ?? a.version) },
+              { label: t('Created'), value: relAgo(a.createdAt) },
               ...(pName ? [{ label: t('Project'), value: pName }] : []),
             ]}
           />
@@ -252,16 +320,16 @@ export default function ArtifactScreen() {
         <BoardViewer
           boards={boards.list}
           index={boards.index}
-          prefix={previewPrefix}
+          prefix={versionPrefix ?? previewPrefix}
           onIndex={(i) => setBoards((b) => ({ ...b, index: i }))}
           onClose={() => setBoards((b) => ({ ...b, index: null }))}
-          onReload={() => {
-            setBoards({ list: [], index: null })
-            retry()
-          }}
+          onReload={retry}
         />
       ) : null}
-      <VersionsSheet visible={sub === 'versions'} onClose={() => setSub(null)} macId={mac} artifactId={id} />
+      <VersionsSheet visible={sub === 'versions'} onClose={() => setSub(null)} macId={mac} artifactId={id} shown={oldVersion ?? a?.version ?? null} onPick={(v) => {
+          setSub(null)
+          showVersion(v)
+        }} />
       <CommentsSheet visible={sub === 'comments'} onClose={() => setSub(null)} macId={mac} artifactId={id} />
       <EditSheet visible={sub === 'edit'} onClose={() => setSub(null)} macId={mac} artifact={a} />
     </Screen>
@@ -274,7 +342,27 @@ function previewPrefixOf(uri: string): string | null {
   return m ? m[1] : null
 }
 
-function VersionsSheet({ visible, onClose, macId, artifactId }: { visible: boolean; onClose: () => void; macId: string; artifactId: string }) {
+/** Floating bar at the bottom: which version is on screen, and the way to the current one. */
+function VersionBar({ text, action, onPress }: { text: string; action: string; onPress: () => void }) {
+  const { c, isDark } = useTheme()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${text}, ${action}`}
+      style={({ pressed }) => [floatSurface(c, isDark), { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, borderRadius: 22, paddingHorizontal: 16, opacity: pressed ? 0.7 : 1 }]}
+    >
+      <Txt size={14} color={c.text2} lines={1}>
+        {text}
+      </Txt>
+      <Txt size={14} weight="semibold" color={c.link} lines={1}>
+        {action}
+      </Txt>
+    </Pressable>
+  )
+}
+
+function VersionsSheet({ visible, onClose, macId, artifactId, shown, onPick }: { visible: boolean; onClose: () => void; macId: string; artifactId: string; shown: number | null; onPick: (version: number) => void }) {
   const { c } = useTheme()
   const versions = useMacData<ArtifactVersion[]>(macId, `versions:${artifactId}:${visible}`, (tp) => (visible ? tp.call('hub.artifacts.versions', artifactId) : Promise.resolve([])), () => false)
   const list = [...(versions.data ?? [])].sort((x, y) => y.version - x.version)
@@ -285,7 +373,13 @@ function VersionsSheet({ visible, onClose, macId, artifactId }: { visible: boole
       {versions.error ? <Notice tone="error" text={versions.error} /> : null}
       {!versions.loading && !versions.error && !list.length ? <Empty text={t('No versions saved.')} /> : null}
       {list.map((v, i) => (
-        <View key={v.id} style={{ flexDirection: 'row', gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: c.line }}>
+        <Pressable
+          key={v.id}
+          onPress={() => onPick(v.version)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: v.version === shown }}
+          style={({ pressed }) => ({ flexDirection: 'row', gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: c.line, backgroundColor: pressed ? c.hover : 'transparent' })}
+        >
           <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: v.version === newest ? c.accentSoft : c.raised2, alignItems: 'center', justifyContent: 'center' }}>
             <Txt size={13} weight="semibold" color={v.version === newest ? c.link : c.text2}>{`v${v.version}`}</Txt>
           </View>
@@ -302,7 +396,8 @@ function VersionsSheet({ visible, onClose, macId, artifactId }: { visible: boole
               {[v.version === newest ? t('current') : null, v.author, relAgo(v.createdAt)].filter(Boolean).join(' · ')}
             </Txt>
           </View>
-        </View>
+          {v.version === shown ? <Check size={18} color={c.accent} strokeWidth={2} style={{ alignSelf: 'center' }} /> : null}
+        </Pressable>
       ))}
     </BottomSheet>
   )

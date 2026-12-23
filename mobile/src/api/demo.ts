@@ -243,6 +243,21 @@ h1{font-size:22px;margin:0 0 6px}p{color:#5b5f6a;margin:0 0 20px}
 <div class="bars"><div style="height:40%"></div><div style="height:72%"></div><div style="height:58%"></div><div style="height:95%"></div></div></body></html>`
 }
 
+/** Document as the Mac delivers it: plain rendered Markdown, the app adds the reading layout (artifactPage.ts). */
+function demoDocumentHtml(): string {
+  const p = (text: string) => t(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<h2>${t('What this is about')}</h2>
+<p>${p('Your iPhone talks **directly** to Alraune on your Macs. Nothing runs on the phone itself, so your code stays where it is.')}</p>
+<h2>${t('Ways to the Mac')}</h2>
+<table><thead><tr><th>${t('Way')}</th><th>${t('When')}</th><th>${t('Status')}</th></tr></thead><tbody>
+<tr><td>Tailscale</td><td>${t('At home and on the road')}</td><td>${t('works')}</td></tr>
+<tr><td>${t('Sync server')}</td><td>${t('Without Tailscale on the iPhone')}</td><td>${t('planned')}</td></tr></tbody></table>
+<h2>${t('Next steps')}</h2>
+<ul><li><input type="checkbox" disabled checked> ${t('Test the connection over mobile data')}</li><li><input type="checkbox" disabled> ${t('Write down the sync route')}</li></ul>
+</body></html>`
+}
+
 export class DemoTransport implements Transport {
   readonly kind = 'demo' as const
   private world: World
@@ -280,7 +295,7 @@ export class DemoTransport implements Transport {
   async artifactPreview(artifactId: string): Promise<{ html: string } | null> {
     const art = this.world.artifacts.find((x) => x.id === artifactId)
     if (!art) return null
-    return { html: demoArtifactHtml(art.title) }
+    return { html: art.kind === 'markdown' ? demoDocumentHtml() : demoArtifactHtml(art.title) }
   }
 
   private emit(e: RemoteEvent) {

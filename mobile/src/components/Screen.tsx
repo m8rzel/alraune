@@ -183,6 +183,7 @@ export function Screen({
   scroll = true,
   gap = 18,
   bg,
+  fade = true,
   scrollRef,
   onContentSizeChange,
 }: {
@@ -192,6 +193,8 @@ export function Screen({
   scroll?: boolean
   gap?: number
   bg?: string
+  /** Soft gradient below the header (off when the content is a page with its own look). */
+  fade?: boolean
   scrollRef?: React.RefObject<ScrollViewInstance | null>
   onContentSizeChange?: () => void
 }) {
@@ -228,7 +231,7 @@ export function Screen({
         ) : (
           <View style={{ flex: 1, paddingTop: topPad }}>{children}</View>
         )}
-        <TopFade color={background} />
+        {fade ? <TopFade color={background} /> : null}
         {header}
       </View>
       {footer}
