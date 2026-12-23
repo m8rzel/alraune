@@ -5,6 +5,7 @@ import { MAX_CONNECTOR_HEADERS, type ConnectorClientMode, type ConnectorImportCa
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { selectCls } from '../components/hub/ImportDialog'
 import { CatalogDialog } from '../components/hub/CatalogDialog'
+import { AccountDialog } from '../components/hub/AccountDialog'
 import { ConnectorTools } from '../components/hub/ConnectorTools'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
@@ -15,6 +16,7 @@ import { toast } from '../lib/toast'
 import { Checkbox, confirmDialog, Radio, RadioGroup, Select } from '../components/controls'
 import { SourcesSection } from '../components/hub/SourcesSection'
 import { PRODUCT_NAME } from '@shared/brand'
+import { connectorService, connectorTitle, MAX_ACCOUNT_LABEL } from '@shared/connector-accounts'
 import { localeTag, t, tn } from '@shared/i18n'
 
 interface EntryDraft {
@@ -77,6 +79,7 @@ type SignInMode = 'none' | 'onDemand' | 'now'
 
 function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | null; onClose: () => void; onSaved: (c: Connector, signInNow: boolean) => void }) {
   const [name, setName] = useState(initial?.name ?? '')
+  const [account, setAccount] = useState(initial?.account ?? '')
   const [transport, setTransport] = useState<Transport>(initial?.transport ?? 'http')
   // Remote server: transport is under "Advanced"; as long as it isn't chosen by hand, the URL decides (/sse → SSE)
   const [transportPicked, setTransportPicked] = useState(!!initial)
@@ -114,6 +117,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
     const input: ConnectorInput = {
       id: initial?.id,
       name: name.trim(),
+      account,
       transport,
       url: web ? url : null,
       command: transport === 'stdio' ? command : null,
@@ -145,7 +149,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   }
   return (
     <Modal
-      title={initial ? t('Edit connector “{name}”', { name: initial.name }) : t('Add connector')}
+      title={initial ? t('Edit connector “{name}”', { name: connectorTitle(initial) }) : t('Add connector')}
       onClose={onClose}
       width={580}
       footer={
@@ -180,6 +184,9 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
             />
           </Field>
         </div>
+        <Field label={t('Account name (optional)')} hint={t('If you connect several accounts, e.g. Personal and Work. Agents see this name too.')}>
+          <input className={inputCls} maxLength={MAX_ACCOUNT_LABEL} value={account} onChange={(e) => setAccount(e.target.value)} placeholder={t('e.g. Personal')} />
+        </Field>
         {web ? (
           <>
             <Field label="URL" hint={transport === 'sse' ? t('{product} connects by itself and passes the server on to every harness.', { product: PRODUCT_NAME }) : undefined}>
@@ -476,6 +483,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (impor
 export function ConnectorsView() {
   const list = useApi('hub.connectors.list', [])
   const [edit, setEdit] = useState<Connector | null | 'new'>(null)
+  const [adding, setAdding] = useState<Connector | null>(null)
   const [importing, setImporting] = useState(false)
   const [catalog, setCatalog] = useState(false)
   const [checking, setChecking] = useState<string | null>(null)
@@ -490,7 +498,7 @@ export function ConnectorsView() {
     const text = (
       <div className="flex flex-col gap-2">
         <span>
-          {t('“{name}” was taken over from {from} and has never run here.', { name: c.name, from: c.handoffFrom })} {c.transport === 'stdio' ? t('This command will be started:') : t('This address will be called:')}
+          {t('“{name}” was taken over from {from} and has never run here.', { name: connectorTitle(c), from: c.handoffFrom })} {c.transport === 'stdio' ? t('This command will be started:') : t('This address will be called:')}
         </span>
         <code className="break-all rounded-md bg-raised2 px-2 py-1.5 font-mono text-xs">{target}</code>
         <span>
@@ -517,25 +525,25 @@ export function ConnectorsView() {
     const r = await act('hub.connectors.check', c.id)
     setChecking(null)
     list.reload()
-    if (r?.status === 'ok') toast.success(t('“{name}” connected · {detail}', { name: c.name, detail: r.statusDetail }))
-    else if (r) toast.error(t('“{name}”: {detail}', { name: c.name, detail: r.statusDetail ?? t('not reachable') }))
+    if (r?.status === 'ok') toast.success(t('“{name}” connected · {detail}', { name: connectorTitle(c), detail: r.statusDetail }))
+    else if (r) toast.error(t('“{name}”: {detail}', { name: connectorTitle(c), detail: r.statusDetail ?? t('not reachable') }))
   }
   const signIn = async (c: Connector) => {
     if (!(await releaseHandoff(c))) return list.reload()
     setChecking(c.id)
-    toast.success(t('Sign-in for “{name}” opened in the browser …', { name: c.name }))
+    toast.success(t('Sign-in for “{name}” opened in the browser …', { name: connectorTitle(c) }))
     const r = await act('hub.connectors.oauthSignIn', c.id)
     setChecking(null)
     list.reload()
-    if (r?.status === 'ok') toast.success(t('“{name}” signed in · {detail}', { name: c.name, detail: r.statusDetail }))
-    else if (r) toast.error(t('“{name}”: {detail}', { name: c.name, detail: r.statusDetail ?? t('not reachable') }))
+    if (r?.status === 'ok') toast.success(t('“{name}” signed in · {detail}', { name: connectorTitle(c), detail: r.statusDetail }))
+    else if (r) toast.error(t('“{name}”: {detail}', { name: connectorTitle(c), detail: r.statusDetail ?? t('not reachable') }))
   }
   const signOut = async (c: Connector) => {
     await act('hub.connectors.oauthSignOut', c.id)
     list.reload()
   }
   const remove = async (c: Connector) => {
-    if (!(await confirmDialog(t('Remove connector “{name}”? Saved values will be deleted.', { name: c.name }), { title: t('Remove connector'), confirmLabel: t('Remove'), danger: true }))) return
+    if (!(await confirmDialog(t('Remove connector “{name}”? Saved values will be deleted.', { name: connectorTitle(c) }), { title: t('Remove connector'), confirmLabel: t('Remove'), danger: true }))) return
     await act('hub.connectors.delete', c.id)
     list.reload()
   }
@@ -561,7 +569,7 @@ export function ConnectorsView() {
             </Empty>
           )}
           <div className="flex flex-col">
-            {items.map((c) => (
+            {items.map((c, i) => (
               <div key={c.id} className="flex items-start gap-3 border-b border-[#F0EEEA] py-3.5">
                 <div className="pt-0.5">
                   <Switch checked={c.enabled} label={c.enabled ? t('Turn off') : t('Turn on')} onChange={(on) => void toggle(c, on)} />
@@ -572,7 +580,8 @@ export function ConnectorsView() {
                       className={cx('h-[7px] w-[7px] flex-none rounded-full', c.status === 'ok' ? 'bg-[#2E7D57]' : c.status === 'error' ? 'bg-[#C0392B]' : 'bg-[#B5B2AA]')}
                       title={c.status === 'ok' ? t('Connected') : c.status === 'error' ? t('Error') : t('Not checked')}
                     />
-                    <span className="text-[14px] font-medium">{c.name}</span>
+                    <span className="flex-none text-[14px] font-medium">{connectorTitle(c)}</span>
+                    {connectorTitle(c) !== c.name && c.name !== connectorService(c) && <span className="truncate font-mono text-[11px] text-muted">{c.name}</span>}
                     <span className="rounded-md bg-[#F3F1EC] px-1.5 text-[11px] text-[#4A4945]">{c.transport === 'http' ? 'HTTP' : c.transport === 'sse' ? 'SSE' : 'stdio'}</span>
                     <span className="truncate text-xs text-muted">{scopeText(c, projectNames)}</span>
                   </div>
@@ -608,6 +617,12 @@ export function ConnectorsView() {
                       {c.oauth.error && <span> · {c.oauth.error}</span>}
                     </div>
                   )}
+                  {/* Once per service, below its last account */}
+                  {!c.handoffFrom && (!items[i + 1] || connectorService(items[i + 1]) !== connectorService(c)) && (
+                    <button type="button" className="mt-0.5 flex w-fit items-center gap-1 text-xs text-muted hover:text-ink" onClick={() => setAdding(c)}>
+                      <Plus size={12} /> {t('Connect another account')}
+                    </button>
+                  )}
                 </div>
                 <div className="flex flex-none items-center gap-1">
                   {c.auth === 'oauth' && (
@@ -637,7 +652,7 @@ export function ConnectorsView() {
           {items.length > 0 && s.inbox && (
             <section className="flex flex-col gap-2 pt-2">
               <h2 className="m-0 text-[15px] font-medium">{t('In chats without a project')}</h2>
-              <ProjectConnectors key={list.data?.map((c) => `${c.id}:${c.enabled}:${c.scope}:${c.onlyIn.join('|')}:${c.offIn.join('|')}`).join()} projectId={INBOX_PROJECT_ID} hideManage onChanged={list.reload} />
+              <ProjectConnectors key={list.data?.map((c) => `${c.id}:${connectorTitle(c)}:${c.enabled}:${c.scope}:${c.onlyIn.join('|')}:${c.offIn.join('|')}`).join()} projectId={INBOX_PROJECT_ID} hideManage onChanged={list.reload} />
             </section>
           )}
           <SourcesSection kind="connectors" onInstalled={list.reload} />
@@ -648,9 +663,21 @@ export function ConnectorsView() {
             setCatalog(false)
             list.reload()
             // Remote servers with OAuth: offer sign-in right away (opens the browser only on click)
-            if (needsSignIn) void confirmDialog(t('“{name}” requires signing in with the provider. Sign in in the browser now?', { name: c.name }), { title: t('Sign in'), confirmLabel: t('Sign in') }).then((ok) => {
+            if (needsSignIn) void confirmDialog(t('“{name}” requires signing in with the provider. Sign in in the browser now?', { name: connectorTitle(c) }), { title: t('Sign in'), confirmLabel: t('Sign in') }).then((ok) => {
               if (ok) void signIn(c)
             })
+          }}
+        />
+      )}
+      {adding && (
+        <AccountDialog
+          from={adding}
+          onClose={() => setAdding(null)}
+          onAdded={(c) => {
+            setAdding(null)
+            list.reload()
+            // OAuth: sign in the new account right away, otherwise check its values
+            void (c.auth === 'oauth' ? signIn(c) : check(c))
           }}
         />
       )}
@@ -675,7 +702,7 @@ export function ConnectorsView() {
             list.reload()
             if (signInNow) return void signIn(c)
             if (c.status === 'error') toast.error(t('Saved, but not reachable: {detail}', { detail: c.statusDetail ?? '' }))
-            else toast.success(t('“{name}” saved', { name: c.name }))
+            else toast.success(t('“{name}” saved', { name: connectorTitle(c) }))
           }}
         />
       )}

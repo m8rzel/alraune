@@ -16,6 +16,8 @@ const statusText = (x: ConnectorSummary) =>
         ? t('Status unknown')
         : t('off')
 
+const titleOf = (x: ConnectorSummary) => (x.account ? `${x.service || x.name} · ${x.account}` : x.name)
+
 export default function ConnectorsScreen() {
   const { c } = useTheme()
   const d = useSelectedMacData<ConnectorSummary[]>('connectors', (tp) => tp.call('hub.connectors.list'))
@@ -36,9 +38,9 @@ export default function ConnectorsScreen() {
                 key={x.id}
                 first={i === 0}
                 left={<Dot kind={!on ? 'off' : x.status === 'ok' ? 'run' : x.status === 'error' ? 'err' : 'wait'} />}
-                title={x.name}
+                title={titleOf(x)}
                 meta={statusText(x)}
-                right={tp ? <Toggle value={on} label={on ? t('Turn off {name}', { name: x.name }) : t('Turn on {name}', { name: x.name })} onChange={(v) => void sw.toggle(x.id, v, () => tp.call('hub.connectors.setEnabled', x.id, v))} /> : null}
+                right={tp ? <Toggle value={on} label={on ? t('Turn off {name}', { name: titleOf(x) }) : t('Turn on {name}', { name: titleOf(x) })} onChange={(v) => void sw.toggle(x.id, v, () => tp.call('hub.connectors.setEnabled', x.id, v))} /> : null}
               />
             )
           })}

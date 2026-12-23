@@ -8,12 +8,13 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { connectorHandoffNoteKey, type ConnectorClientMode, type ConnectorHandoffNote } from '@shared/api/hub'
-import type { ConnectorAuth, ConnectorInput, ConnectorOrigin, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
+import type { ConnectorAccountInput, ConnectorAuth, ConnectorInput, ConnectorOrigin, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { setConnectorReadOnlyLookup } from '../permissions/levels'
 import { closeBridgeSessions, closeThreadBridgeSessions } from './connector-bridge'
 import { redact } from './redact'
+import { accountConnectorName, cleanAccountLabel, connectorService } from '@shared/connector-accounts'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t, tn } from '@shared/i18n'
 
@@ -244,6 +245,8 @@ function toView(r: Row): ConnectorView {
     ...(originOf(r.origin) ? { origin: originOf(r.origin) } : {}),
     id: r.id,
     name: r.name,
+    account: r.account ?? '',
+    service: r.service ?? '',
     transport: r.transport,
     url: r.url ?? null,
     command: r.command ?? null,
@@ -278,7 +281,7 @@ export function getConnector(id: string): ConnectorView {
 }
 
 export function listConnectors(): ConnectorView[] {
-  return (db().prepare('SELECT * FROM hub_connectors ORDER BY name').all() as Row[]).map(toView)
+  return (db().prepare("SELECT * FROM hub_connectors ORDER BY CASE service WHEN '' THEN name ELSE service END, name").all() as Row[]).map(toView)
 }
 
 function writeSecrets(connectorId: string, kind: SecretKind, entries: { key: string; value?: string | null }[] | undefined): void {
@@ -316,12 +319,17 @@ function originOf(raw: unknown): ConnectorOrigin | undefined {
  * Saves a connector. origin only from the main process (catalog, import); anything created via IPC counts as
  * "added by the user". When editing, the origin stays as it was.
  */
-export function saveConnector(input: ConnectorInput, origin: ConnectorOrigin = { kind: 'manual', verified: false }): ConnectorView {
+export function saveConnector(input: ConnectorInput, origin: ConnectorOrigin = { kind: 'manual', verified: false }, service?: string): ConnectorView {
   validateConnector(input)
   const name = input.name.trim()
   const ts = nowIso()
   const clash = db().prepare('SELECT id FROM hub_connectors WHERE name = ?').get(name) as Row | undefined
   if (clash && clash.id !== input.id) throw new Error(t('A connector “{name}” already exists', { name }))
+  const before = input.id ? row(input.id) : null
+  const account = input.account === undefined ? String(before?.account ?? '') : cleanAccountLabel(input.account)
+  // The group keeps its name even if this connector is renamed or its siblings go away
+  const group = service ?? (String(before?.service ?? '') || (account ? String(before?.name ?? name) : ''))
+  if (account && group) assertAccountFree(group, account, input.id)
   const web = input.transport === 'http' || input.transport === 'sse'
   const url = web ? (input.url ?? '').trim() : null
   const command = input.transport === 'stdio' ? (input.command ?? '').trim() : null
@@ -352,6 +360,7 @@ export function saveConnector(input: ConnectorInput, origin: ConnectorOrigin = {
         .prepare('INSERT INTO hub_connectors (id, name, transport, url, command, args, enabled, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(id, name, input.transport, url, command, JSON.stringify(args), input.enabled === false ? 0 : 1, JSON.stringify(origin), ts, ts)
     }
+    db().prepare('UPDATE hub_connectors SET account = ?, service = ? WHERE id = ?').run(account, group, id)
     writeSecrets(id!, 'header', headers)
     writeSecrets(id!, 'env', env)
     // Whoever saves the connector here has seen the command and values: the import notice is done
@@ -377,6 +386,66 @@ export function saveConnector(input: ConnectorInput, origin: ConnectorOrigin = {
   // Running bridge sessions still work with the old values: end them, the harness reconnects
   closeBridgeSessions(id!)
   return getConnector(id!)
+}
+
+/** Two accounts of a service must not have the same name (neither the user nor the agent could tell them apart). */
+function assertAccountFree(service: string, account: string, ownId?: string): void {
+  const same = (db().prepare('SELECT id, name, service, account FROM hub_connectors').all() as Row[]).some(
+    (r) => r.id !== ownId && connectorService(r as { name: string }) === service && String(r.account).toLowerCase() === account.toLowerCase()
+  )
+  if (same) throw new Error(t('There is already an account “{name}” for {service}', { name: account, service }))
+}
+
+/**
+ * Another account of the same service: takes over server, client data, tool switches and scope, but never the sign-in.
+ * Values left empty stay as in the existing connection; without OAuth at least one must differ, otherwise both
+ * connections would silently use the same account.
+ */
+export function addConnectorAccount(input: ConnectorAccountInput): ConnectorView {
+  const src = row(input.id)
+  assertNoHandoffNote(src.id)
+  const account = cleanAccountLabel(input.account)
+  if (!account) throw new Error(t('Please give the account a name, e.g. Personal or Work'))
+  const current = src.account || cleanAccountLabel(input.currentAccount)
+  const service = connectorService(src as { name: string })
+  if (current.toLowerCase() === account.toLowerCase()) throw new Error(t('There is already an account “{name}” for {service}', { name: account, service }))
+  assertAccountFree(service, account)
+  if (current) assertAccountFree(service, current, src.id)
+  const view = toView(src)
+  const kind: SecretKind = src.transport === 'stdio' ? 'env' : 'header'
+  const old = decryptAll(src.id, kind)
+  const given = new Map((input.values ?? []).filter((v) => typeof v.value === 'string' && v.value !== '').map((v) => [v.key, v.value as string]))
+  const entries = Object.entries(old).map(([key, value]) => ({ key, value: given.get(key) ?? value }))
+  const args = src.transport === 'stdio' ? (input.args ?? view.args) : []
+  const differs = entries.some((e) => e.value !== old[e.key]) || JSON.stringify(args) !== JSON.stringify(view.args)
+  if (view.auth !== 'oauth' && (entries.length || src.transport === 'stdio') && !differs)
+    throw new Error(t('Please enter the credentials of the new account – otherwise both connections would use the same one'))
+  const meta = getAuthMeta(src.id)
+  const names = new Set((db().prepare('SELECT name FROM hub_connectors').all() as { name: string }[]).map((x) => x.name))
+  return db().transaction(() => {
+    db().prepare('UPDATE hub_connectors SET account = ?, service = ? WHERE id = ?').run(current, service, src.id)
+    const added = saveConnector(
+      {
+        name: accountConnectorName(service, account, names),
+        account,
+        transport: src.transport,
+        url: src.url,
+        command: src.command,
+        args,
+        headers: kind === 'header' ? entries : [],
+        env: kind === 'env' ? entries : [],
+        auth: view.auth,
+        // The client belongs to the app at the provider, not to the account: the same one works for every account
+        ...(view.auth === 'oauth' ? { oauthClientMode: meta.clientId ? 'own' : (meta.clientMode ?? 'auto'), oauthClientId: meta.clientId ?? null, oauthClientSecret: getConnectorSecret(src.id, 'client', 'secret') } : {})
+      },
+      originOf(src.origin),
+      service
+    )
+    // Tools the user switched off stay off for the new account too
+    db().prepare('UPDATE hub_connectors SET disabled_tools = ?, off_harnesses = ?, scope = ? WHERE id = ?').run(src.disabled_tools, src.off_harnesses, src.scope, added.id)
+    db().prepare('INSERT INTO hub_connector_scopes (connector_id, project_id, mode) SELECT ?, project_id, mode FROM hub_connector_scopes WHERE connector_id = ?').run(added.id, src.id)
+    return getConnector(added.id)
+  })()
 }
 
 export function setConnectorEnabled(id: string, enabled: boolean): ConnectorView {
@@ -421,6 +490,11 @@ function upstreamHeaders(r: Row): Record<string, string> {
 export type ConnectorProxy = (connectorId: string) => { url: string; token: string }
 
 function specOf(r: Row, proxy?: ConnectorProxy, remote = false): McpServerSpec {
+  const spec = connectionOf(r, proxy, remote)
+  return r.account || r.service ? { ...spec, account: r.account, service: r.service } : spec
+}
+
+function connectionOf(r: Row, proxy?: ConnectorProxy, remote = false): McpServerSpec {
   // stdio and SSE run via Leitstand's bridge (connector-bridge.ts): the harness only sees the proxy address.
   // Exception: stdio for workplaces via ssh/docker still starts where the harness runs (files, localhost).
   if (proxy && (r.transport === 'sse' || (r.transport === 'stdio' && !remote))) {
@@ -455,7 +529,7 @@ function specOf(r: Row, proxy?: ConnectorProxy, remote = false): McpServerSpec {
 export function getActiveConnectors(projectId?: string | null, proxy?: ConnectorProxy, ctx: { threadId?: string | null; harness?: string | null; draft?: boolean; remote?: boolean } = {}): McpServerSpec[] {
   const out: McpServerSpec[] = []
   const threadOff = ctx.threadId ? threadOffList(ctx.threadId) : ctx.draft && projectId ? draftOffList(projectId) : []
-  for (const r of db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[]) {
+  for (const r of db().prepare("SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY CASE service WHEN '' THEN name ELSE service END, name").all() as Row[]) {
     if (projectId !== undefined && !activeIn(r, projectId)) continue
     if (ctx.harness && jsonList(r.off_harnesses).includes(ctx.harness)) continue
     if (threadOff.includes(r.id)) continue
@@ -479,6 +553,8 @@ export function getActiveConnectors(projectId?: string | null, proxy?: Connector
 export interface ConnectorUpstream {
   id: string
   name: string
+  /** Account name given by the user, '' = none (goes into the tool descriptions). */
+  account: string
   transport: 'http' | 'sse' | 'stdio'
   /** http/sse */
   url: string
@@ -501,8 +577,8 @@ export function connectorUpstream(id: string, projectId: string, threadId?: stri
     if (h && jsonList(r.off_harnesses).includes(h)) return null
   }
   if (r.transport === 'stdio')
-    return { id: r.id, name: r.name, transport: 'stdio', url: '', auth: 'none', headers: {}, command: r.command, args: JSON.parse(r.args || '[]') as string[], env: decryptAll(r.id, 'env') }
-  return { id: r.id, name: r.name, transport: r.transport === 'sse' ? 'sse' : 'http', url: r.url, auth: r.auth, headers: upstreamHeaders(r), command: '', args: [], env: {} }
+    return { id: r.id, name: r.name, account: r.account, transport: 'stdio', url: '', auth: 'none', headers: {}, command: r.command, args: JSON.parse(r.args || '[]') as string[], env: decryptAll(r.id, 'env') }
+  return { id: r.id, name: r.name, account: r.account, transport: r.transport === 'sse' ? 'sse' : 'http', url: r.url, auth: r.auth, headers: upstreamHeaders(r), command: '', args: [], env: {} }
 }
 
 // ---------- Scope: all projects or only specific ones ----------
@@ -635,7 +711,7 @@ const readOnlyTools = (r: Row): string[] => {
 }
 
 function pickRows(projectId: string): Row[] {
-  return (db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[]).filter((r) => activeIn(r, projectId))
+  return (db().prepare("SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY CASE service WHEN '' THEN name ELSE service END, name").all() as Row[]).filter((r) => activeIn(r, projectId))
 }
 
 /** Connectors for the plus menu: active in the project; unavailable ones with a reason. */
@@ -653,6 +729,8 @@ export function connectorsForPick(pick: ConnectorPick): ThreadConnector[] {
     return pickRows(pick.projectId).map((r) => ({
       id: r.id,
       name: r.name,
+      account: r.account,
+      service: r.service,
       on: on.includes(r.id),
       unavailable:
         r.transport !== 'http'
@@ -675,6 +753,8 @@ export function connectorsForPick(pick: ConnectorPick): ThreadConnector[] {
   return pickRows(projectId).map((r) => ({
     id: r.id,
     name: r.name,
+    account: r.account,
+    service: r.service,
     on: !off.includes(r.id),
     unavailable: harness && jsonList(r.off_harnesses).includes(harness) ? t('Turned off for this harness') : broken(r),
     ...summary(r, usable(r))
@@ -739,7 +819,7 @@ export function coordinatorConnectorTools(id: string, projectId: string): Set<st
 
 /** All connectors with "applies here?" for a project (also "No project"). */
 export function connectorsForProject(projectId: string): ProjectConnector[] {
-  return (db().prepare('SELECT * FROM hub_connectors ORDER BY name').all() as Row[]).map((r) => ({ connector: toView(r), inProject: activeIn(r, projectId) }))
+  return (db().prepare("SELECT * FROM hub_connectors ORDER BY CASE service WHEN '' THEN name ELSE service END, name").all() as Row[]).map((r) => ({ connector: toView(r), inProject: activeIn(r, projectId) }))
 }
 
 // ---------- Status check ----------

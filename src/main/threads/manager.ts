@@ -64,6 +64,7 @@ import { cleanUserWords, directThreadNote } from '@shared/thread-routing'
 import { pushCoordinatorNote } from '../coordinator/chat'
 import { t as tr, tn, userLanguageRule } from '@shared/i18n'
 import { ownTool, toolLabel } from '@shared/tool-labels'
+import { connectorAccountsNote } from '@shared/connector-accounts'
 
 export interface StartThreadOptions extends StartThreadInput {
   /** Routing decision already made (otherwise the manager resolves it itself). */
@@ -465,7 +466,9 @@ function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSes
   const plugins = local ? activePlugins(pick, t.harness) : []
   // Claude Code loads plugins completely; the other harnesses get the skills from them
   const skills = local ? [...activeSkills(pick, t.harness), ...(t.harness === 'claude-code' ? [] : plugins.flatMap((p) => p.skills))] : []
-  const base = buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local'), warmStart: opts.warmStart })
+  const rules = buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local'), warmStart: opts.warmStart })
+  const accounts = connectorAccountsNote(extraMcp)
+  const base = accounts ? `${rules}\n\n${accounts}` : rules
   return {
     threadId: t.id,
     projectId: t.projectId,

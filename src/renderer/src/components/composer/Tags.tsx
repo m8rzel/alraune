@@ -5,6 +5,7 @@ import { BookOpen, Plug, Puzzle, X } from 'lucide-react'
 import { useId, type ComponentType } from 'react'
 import type { LucideProps } from 'lucide-react'
 import type { MessageTag } from '@shared/tags'
+export { connectorTag } from '@shared/tags'
 import { cx } from '../../lib/format'
 import { CREATE_TILES, TypeSwatch, type CreateTile } from '../library/types'
 import { MenuButton, type MenuEntry } from '../Menu'
@@ -25,10 +26,6 @@ export function skillTag(name: string): MessageTag {
 /** id: name@marketplace (unique), label: name of the plugin. */
 export function pluginTag(id: string, name: string): MessageTag {
   return { kind: 'plugin', id, label: name, instruction: `Use the plugin "${name}" for this message (${id}: its skills, commands and tools).` }
-}
-
-export function connectorTag(name: string): MessageTag {
-  return { kind: 'connector', id: name, label: name, instruction: `Use the tools of the connector "${name}" for this message.` }
 }
 
 interface Look {

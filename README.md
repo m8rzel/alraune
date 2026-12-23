@@ -75,6 +75,7 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
   or a whole project as ZIP from the project menu.
 - **Docs:** Markdown documents per project with preview, comments and versions; ←/→ pages between docs.
 - **Connectors and permissions:** MCP servers are only read from the CLI configurations and enabled per project;
+  several accounts of the same service can be connected under their own names (e.g. Gmail Personal and Work);
   tool, website and app permissions are granted via cards. Under "Sources" you can add plugins, skills and connectors from
   marketplaces (including private ones), with a preview before adding; connectors run through the app's bridge, secrets
   never appear in harness configurations.

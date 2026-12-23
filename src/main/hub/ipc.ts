@@ -11,6 +11,7 @@ import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
 import { getClientMetadataUrl, needsRefresh, refreshConnectorToken, setClientMetadataUrl, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
 import {
+  addConnectorAccount,
   checkConnector,
   connectorsForProject,
   connectorsForPick,
@@ -254,6 +255,7 @@ export function registerHubIpc(): void {
   // ---------- Connectors ----------
   handle('hub.connectors.list', () => listConnectors())
   handle('hub.connectors.save', (input) => saveConnector(input)) // origin: added by the user
+  handle('hub.connectors.addAccount', (input) => addConnectorAccount(input))
   handle('hub.connectors.setEnabled', (id, enabled) => setConnectorEnabled(id, enabled))
   handle('hub.connectors.check', async (id) => {
     // OAuth: refresh an expired token beforehand (errors end up in the state, the check then shows 401)

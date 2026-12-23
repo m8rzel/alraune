@@ -463,4 +463,8 @@ export default {
   // leftovers
   'Project {path}': 'Projekt {path}',
   'Revision {ref}': 'Stand {ref}',
+  // several accounts per connector
+  'There is already an account “{name}” for {service}': 'Es gibt schon ein Konto „{name}“ für {service}',
+  'Please give the account a name, e.g. Personal or Work': 'Bitte dem Konto einen Namen geben, z. B. Privat oder Arbeit',
+  'Please enter the credentials of the new account – otherwise both connections would use the same one': 'Bitte die Zugangsdaten des neuen Kontos eintragen – sonst nutzen beide Verbindungen dasselbe',
 } satisfies Record<string, string>

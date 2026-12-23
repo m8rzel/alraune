@@ -654,5 +654,22 @@ export default {
   '“Create empty” creates the page right away. “Let the harness build it” sends the request to the thread that built the design (otherwise to the project chat); the page is made in the same style.': '„Leer anlegen“ legt die Seite sofort an. „Von der Harness bauen lassen“ schickt den Auftrag an den Thread, der das Design gebaut hat (sonst in den Projekt-Chat) – die Seite entsteht im selben Stil.',
   'e.g. Sign-up': 'z. B. Registrierung',
   'What should be on it?': 'Was soll drauf?',
-  'Content, purpose, specifics …': 'Inhalt, Zweck, Besonderheiten …'
+  'Content, purpose, specifics …': 'Inhalt, Zweck, Besonderheiten …',
+  // several accounts per connector
+  'Another account for “{name}”': 'Weiteres Konto für „{name}“',
+  'Add and sign in': 'Hinzufügen und anmelden',
+  'Add and check': 'Hinzufügen und prüfen',
+  'Name of the new account': 'Name des neuen Kontos',
+  'This name is already taken.': 'Diesen Namen gibt es schon.',
+  'This is how you and the agents tell the accounts apart.': 'Daran unterscheidest du die Konten, und die Agenten auch.',
+  'e.g. Work': 'z. B. Arbeit',
+  'e.g. Personal': 'z. B. Privat',
+  'Name of the account connected so far (optional)': 'Name des bisher verbundenen Kontos (optional)',
+  'Empty = same as the existing account': 'Leer = wie beim bisherigen Konto',
+  'Sign-in opens in your browser. If you are still signed in there with the other account, switch accounts on that page first.': 'Die Anmeldung öffnet sich im Browser. Bist du dort noch mit dem anderen Konto angemeldet, wechsle auf der Seite zuerst das Konto.',
+  'Enter the credentials of the new account. They are stored encrypted, separately from the other account.': 'Trage die Zugangsdaten des neuen Kontos ein. Sie werden verschlüsselt und getrennt vom anderen Konto gespeichert.',
+  'Account name (optional)': 'Kontoname (optional)',
+  'If you connect several accounts, e.g. Personal and Work. Agents see this name too.': 'Falls du mehrere Konten verbindest, z. B. Privat und Arbeit. Auch die Agenten sehen diesen Namen.',
+  'Connect another account': 'Weiteres Konto verbinden',
+  'Already connected: {list}. This adds another account.': 'Schon verbunden: {list}. Damit kommt ein weiteres Konto dazu.',
 } satisfies Record<string, string>

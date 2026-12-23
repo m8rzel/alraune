@@ -91,6 +91,18 @@ describe('Connector proxy', () => {
     expect(seenAuth.every((a) => a === `Bearer ${SECRET}`)).toBe(true)
   })
 
+  it('with an account name every tool description says which account it reaches', async () => {
+    getRepo().db.prepare("UPDATE hub_connectors SET account = 'Arbeit' WHERE id = ?").run(connectorId)
+    const mcp = getMcpEndpoint({ projectId, threadId })
+    const c = await client(connectorProxyUrl(mcp.url, connectorId), mcp.token)
+    const { tools } = await c.listTools()
+    expect(tools.length).toBe(2)
+    for (const x of tools) expect(x.description).toMatch(/^\[Account "Arbeit"\]/)
+    expect((await c.callTool({ name: 'echo', arguments: { text: 'hallo' } })).content).toEqual([{ type: 'text', text: 'echo:hallo' }])
+    await c.close()
+    getRepo().db.prepare("UPDATE hub_connectors SET account = '' WHERE id = ?").run(connectorId)
+  })
+
   it('rejects blocked tools without forwarding them', async () => {
     savePermissions(projectId, { denyTools: ['mcp__fake__delete_all'] })
     const mcp = getMcpEndpoint({ projectId, threadId })

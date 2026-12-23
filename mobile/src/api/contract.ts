@@ -225,6 +225,9 @@ export interface ArtifactComment {
 export interface ConnectorSummary {
   id: string
   name: string
+  /** Several accounts per service ("gmail · Privat"); missing without an account name and on older Macs. */
+  account?: string
+  service?: string
   enabled: boolean
   status: 'unknown' | 'ok' | 'error'
   statusDetail: string | null

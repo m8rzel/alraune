@@ -23,6 +23,9 @@ export interface ArtifactCardInfo {
 export interface McpServerSpec {
   /** Unique name, only [a-z0-9_-]. */
   name: string
+  /** Several accounts per service: account name given by the user and the common service name (system context). */
+  account?: string
+  service?: string
   /** sse = old MCP transport (2024-11-05); only works via Leitstand's bridge, harnesses then get http */
   transport: 'http' | 'stdio' | 'sse'
   /** http/sse: URL */
@@ -497,6 +500,10 @@ export interface ConnectorOrigin {
 export interface ConnectorView {
   id: string
   name: string
+  /** Account name given by the user ("Privat"); '' = none. */
+  account: string
+  /** Common base name of the accounts that belong together; '' = stands alone. */
+  service: string
   transport: 'http' | 'stdio' | 'sse'
   url: string | null
   command: string | null
@@ -757,6 +764,8 @@ export interface PluginPickItem {
 export interface ThreadConnector {
   id: string
   name: string
+  account: string
+  service: string
   on: boolean
   /** Reason why it is not available here (harness excluded, broken …). */
   unavailable: string | null
@@ -889,6 +898,22 @@ export interface CatalogInstallInput {
   values: Record<string, string>
   /** Own connector name (otherwise from the registry name). */
   name?: string
+  /** Account name; if the entry is already connected, this becomes another account of it. */
+  account?: string
+}
+
+/** Another account for an existing connector: same server and settings, its own sign-in and values. */
+export interface ConnectorAccountInput {
+  /** Connector whose server the new account uses. */
+  id: string
+  /** Name of the new account. */
+  account: string
+  /** Also name the existing connection (only if it has no name yet). */
+  currentAccount?: string
+  /** stdio: changed arguments (otherwise as in the existing connection). */
+  args?: string[]
+  /** Headers or environment variables; empty value = same as the existing connection. */
+  values?: { key: string; value?: string | null }[]
 }
 
 export interface ConnectorImportResult {
@@ -899,6 +924,8 @@ export interface ConnectorImportResult {
 export interface ConnectorInput {
   id?: string
   name: string
+  /** Account name; missing = unchanged (new: none). */
+  account?: string
   transport: 'http' | 'stdio' | 'sse'
   url?: string | null
   command?: string | null
@@ -1038,6 +1065,8 @@ export interface HubApi {
 
   'hub.connectors.list': () => ConnectorView[]
   'hub.connectors.save': (input: ConnectorInput) => ConnectorView
+  /** Connect another account of the same service; starts nothing, signing in/checking follows. */
+  'hub.connectors.addAccount': (input: ConnectorAccountInput) => ConnectorView
   'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorView
   /** Check status or "Reconnect": initialize + tools/list. */
   'hub.connectors.check': (id: string) => ConnectorView

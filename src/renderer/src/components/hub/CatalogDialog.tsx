@@ -5,10 +5,11 @@ import { ArrowLeft, BadgeCheck, ExternalLink, Globe, Package, Search, TriangleAl
 import type { CatalogEntry, CatalogOption, CatalogPage, ConnectorView } from '@shared/api/hub'
 import { Button, Field, inputCls, Modal, Spinner } from '../ui'
 import { Radio, RadioGroup } from '../controls'
-import { act, friendlyError, invoke } from '../../lib/api'
+import { act, friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { PRODUCT_NAME } from '@shared/brand'
+import { cleanAccountLabel, connectorTitle, MAX_ACCOUNT_LABEL } from '@shared/connector-accounts'
 import { t } from '@shared/i18n'
 
 const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)
@@ -53,6 +54,9 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
   const [values, setValues] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [showOptional, setShowOptional] = useState(false)
+  const [account, setAccount] = useState('')
+  // Already connected: this one becomes another account and needs a name to tell them apart
+  const connected = (useApi('hub.connectors.list', []).data ?? []).filter((c) => c.origin?.kind === 'registry' && c.origin.label === entry.name)
   if (!opt) return null
   const editable = opt.inputs.filter((i) => !i.fixed)
   const optional = editable.filter((i) => !i.required)
@@ -60,7 +64,7 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
   const missing = opt.inputs.filter((i) => i.required && !i.fixed && !((values[i.name] ?? '').trim() || i.default))
   const install = async () => {
     setBusy(true)
-    const r = await act('hub.catalog.install', { registryName: entry.name, version: entry.version, optionId: opt.id, values })
+    const r = await act('hub.catalog.install', { registryName: entry.name, version: entry.version, optionId: opt.id, values, account })
     setBusy(false)
     if (r) onInstalled(r.connector, r.needsSignIn)
   }
@@ -161,11 +165,18 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
         </div>
       )}
 
+      <Field
+        label={connected.length ? t('Name of the new account') : t('Account name (optional)')}
+        hint={connected.length ? t('Already connected: {list}. This adds another account.', { list: connected.map(connectorTitle).join(', ') }) : t('If you connect several accounts, e.g. Personal and Work. Agents see this name too.')}
+      >
+        <input className={inputCls} maxLength={MAX_ACCOUNT_LABEL} value={account} onChange={(e) => setAccount(e.target.value)} placeholder={connected.length ? t('e.g. Work') : t('e.g. Personal')} />
+      </Field>
+
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="ghost" onClick={onBack}>
           {t('Cancel')}
         </Button>
-        <Button variant="primary" disabled={busy || !!opt.unsupported || missing.length > 0} onClick={() => void install()}>
+        <Button variant="primary" disabled={busy || !!opt.unsupported || missing.length > 0 || (connected.length > 0 && !cleanAccountLabel(account))} onClick={() => void install()}>
           {busy && <Spinner />} {t('Add')}
         </Button>
       </div>
@@ -214,7 +225,7 @@ export function CatalogDialog({ onClose, onInstalled }: { onClose: () => void; o
           entry={picked}
           onBack={() => setPicked(null)}
           onInstalled={(c, needsSignIn) => {
-            toast.success(t('“{name}” added', { name: c.name }))
+            toast.success(t('“{name}” added', { name: connectorTitle(c) }))
             onInstalled(c, needsSignIn)
           }}
         />

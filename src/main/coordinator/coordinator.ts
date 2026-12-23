@@ -4,6 +4,7 @@
 //
 // Harness switch: the project chat stays. If there already was a session with the new harness, it is resumed
 // (with a summary of what has happened since); otherwise a new session starts with the history as handover.
+import { connectorAccountsNote } from '@shared/connector-accounts'
 import { neutralizeForeign } from '../sync/authorship'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -347,7 +348,9 @@ export const coordinatorAccount = (projectId: string, harness: HarnessId): strin
 function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: TurnPlan, mcp: { url: string; token: string }, prompt: string): HarnessRunInput {
   // Skills are instructions (not tools): the coordinator gets them like threads, deselectable in the plus menu
   const skills = activeSkills({ kind: 'coordinator', projectId: project.id }, choice.harness)
-  const ctx = buildCoordinatorSystemContext(choice.harness, plan.history)
+  // Only web connectors explicitly switched on in the plus menu, via the proxy and read-only there
+  const extraMcp = mcp.url ? coordinatorConnectors(project.id, choice.harness, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token })) : []
+  const ctx = [buildCoordinatorSystemContext(choice.harness, plan.history), connectorAccountsNote(extraMcp)].filter(Boolean).join('\n\n')
   return {
     threadId: `coordinator:${project.id}`,
     projectId: project.id,
@@ -361,8 +364,7 @@ function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: 
     effort: choice.effort,
     resumeSessionId: plan.resumeSessionId,
     mcp,
-    // Only web connectors explicitly switched on in the plus menu, via the proxy and read-only there
-    extraMcp: mcp.url ? coordinatorConnectors(project.id, choice.harness, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token })) : [],
+    extraMcp,
     account: runAccount(choice.harness, coordinatorAccount(project.id, choice.harness))
   }
 }

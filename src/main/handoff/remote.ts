@@ -282,6 +282,7 @@ export function trimResult(channel: RemoteChannel, result: unknown): unknown {
     return result.map((c: Record<string, unknown>) => ({
       id: c.id,
       name: c.name,
+      ...(c.account ? { account: c.account, service: c.service } : {}),
       enabled: c.enabled,
       status: c.status,
       // Error texts of the check can contain URLs including keys, or command lines

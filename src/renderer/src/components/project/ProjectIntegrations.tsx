@@ -1,4 +1,5 @@
 // Project settings: GitHub connection and connectors (MCP) in this project.
+import { connectorTitle } from '@shared/connector-accounts'
 import { useState } from 'react'
 import { ExternalLink, Plug } from 'lucide-react'
 import type { Project } from '@shared/types'
@@ -124,14 +125,14 @@ export function ProjectConnectors({ projectId, onManage, hideManage, onChanged }
               className={cx('h-[7px] w-[7px] flex-none rounded-full', c.status === 'ok' ? 'bg-[#2E7D57]' : c.status === 'error' ? 'bg-danger' : 'bg-faint')}
             />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-mono text-[13px]">{c.name}</span>
+              <span className="truncate font-mono text-[13px]">{connectorTitle(c)}</span>
               <span className="truncate text-xs text-muted">
                 {!c.enabled ? t('Turned off globally') : c.scope === 'only' ? t('Only in selected projects') : t('In all projects')}
                 {c.tools.length ? ` · ${tn(c.tools.length, '{count} tool', '{count} tools')}` : ''}
               </span>
             </span>
             {c.enabled ? (
-              <Switch checked={inProject} onChange={(v) => void (busy ? undefined : toggle(c.id, v))} label={t('{name} in this project', { name: c.name })} />
+              <Switch checked={inProject} onChange={(v) => void (busy ? undefined : toggle(c.id, v))} label={t('{name} in this project', { name: connectorTitle(c) })} />
             ) : (
               <span className="text-xs text-muted" title={t('Turn on under “Connectors”')}>
                 {t('off')}

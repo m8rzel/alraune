@@ -4,6 +4,7 @@
 //  - Project matter, the package wins: on/off for this project, off lists of the threads, the coordinator's selection.
 // If an entry (by name) is missing at the target, it is created: skills on, plugins with commands off, connectors off and
 // with the note "taken over from …" – header/environment values and OAuth tokens never move.
+import { cleanAccountLabel } from '@shared/connector-accounts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { connectorHandoffNoteKey, pluginRunsCommands, SKILL_NAME_RE, type ConnectorHandoffNote } from '@shared/api/hub'
@@ -30,6 +31,9 @@ export interface LibraryPlugin {
 
 export interface LibraryConnector {
   name: string
+  /** Account name and common service name (several accounts per connector). Missing for older sources. */
+  account?: string
+  service?: string
   transport: string
   url: string | null
   command: string | null
@@ -248,6 +252,8 @@ export function exportLibrary(repo: Repo, projectId: string, threadIds: string[]
       const masked: string[] = []
       lib.connectors.push({
         name: String(r.name),
+        ...(r.account ? { account: String(r.account) } : {}),
+        ...(r.service ? { service: String(r.service) } : {}),
         transport: String(r.transport),
         url: maskUrl((r.url as string | null) ?? null, masked),
         command: (r.command as string | null) ?? null,
@@ -376,6 +382,7 @@ export function importLibrary(
         )
         const note: ConnectorHandoffNote = { from: o.sourceDevice, at: now, headers: c.headerKeys, env: c.envKeys, masked: [...(c.masked ?? []), ...(c.clientSecret ? ['OAuth-Client-Secret'] : [])] }
         repo.setSetting(connectorHandoffNoteKey(id), note)
+        db.prepare('UPDATE hub_connectors SET account = ?, service = ? WHERE id = ?').run(cleanAccountLabel(c.account), /^[a-z0-9_-]{1,40}$/.test(c.service ?? '') ? c.service : '', id)
         idByName.set(c.name, id)
         res.addedConnectors.push(c.name)
       }

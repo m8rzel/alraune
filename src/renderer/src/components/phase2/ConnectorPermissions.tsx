@@ -1,5 +1,6 @@
 // Permissions for connector tools in this project: per connector ask / always allow / deny,
 // optionally different per tool. Stored in the project permissions (allowTools/denyTools, mcp__<connector>[__<tool>]).
+import { connectorTitle } from '@shared/connector-accounts'
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { ProjectPermissions } from '@shared/api/phase2'
@@ -51,7 +52,7 @@ export function ConnectorPermissions({ perms, onSave }: { perms: ProjectPermissi
             <div className="flex items-center gap-2 text-xs">
               <button className="flex min-w-0 items-center gap-1 text-left" onClick={() => setOpen(open === c.id ? null : c.id)} disabled={tools.length === 0} title={tools.length ? t('Tools one by one') : t('Tools unknown – check the connector')}>
                 {tools.length > 0 ? open === c.id ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : <span className="w-3" />}
-                <span className="truncate rounded-md bg-[#F3F1EC] px-1.5 py-[1px] font-mono text-[#4A4945]">{c.name}</span>
+                <span className="truncate rounded-md bg-[#F3F1EC] px-1.5 py-[1px] font-mono text-[#4A4945]">{connectorTitle(c)}</span>
                 {!c.enabled && <span className="text-faint">{t('off')}</span>}
                 {n > 0 && <span className="text-muted">{t('{n} differ', { n })}</span>}
               </button>

@@ -284,5 +284,14 @@ export const migrations: FeatureMigration[] = [
   ALTER TABLE hub_schedules ADD COLUMN target_thread_id TEXT;
   ALTER TABLE hub_schedules ADD COLUMN created_by TEXT;
   `
+  },
+  {
+    // Several accounts per connector: account = name given by the user ("Privat"), service = common base name of the
+    // accounts that belong together. Empty = a single connector as before.
+    name: 'hub-14-connector-accounts',
+    sql: `
+  ALTER TABLE hub_connectors ADD COLUMN account TEXT NOT NULL DEFAULT '';
+  ALTER TABLE hub_connectors ADD COLUMN service TEXT NOT NULL DEFAULT '';
+  `
   }
 ]

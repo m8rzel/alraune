@@ -59,13 +59,15 @@ function rpcBlocked(m: RpcMessage, server: string) {
   }
 }
 
-/** tools/list response with only allowed tools (JSON or SSE stream with data: lines). */
-export function filterToolList(body: string, contentType: string, keep: (name: string) => boolean): string {
+/** tools/list response with only allowed tools (JSON or SSE stream with data: lines); account: name it in each description. */
+export function filterToolList(body: string, contentType: string, keep: (name: string) => boolean, account = ''): string {
   const strip = (json: string): string => {
     try {
-      const m = JSON.parse(json) as { result?: { tools?: { name: string }[] } }
+      const m = JSON.parse(json) as { result?: { tools?: { name: string; description?: string }[] } }
       if (!Array.isArray(m?.result?.tools)) return json
       m.result.tools = m.result.tools.filter((t) => keep(t.name))
+      // Several accounts offer the same tools: say in every description whose data they reach
+      if (account) for (const t of m.result.tools) t.description = `[Account "${account}"] ${t.description ?? ''}`.trim()
       return JSON.stringify(m)
     } catch {
       return json
@@ -142,7 +144,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
   }
 
   // stdio and SSE: Leitstand's bridge instead of forwarding (the blocks above apply just the same)
-  if (up.transport !== 'http') return bridged(req, res, up, projectId, threadId, coordinator, method, body, listsTools, (n) => allowed(n), disabledNow.size > 0 || !!coordinatorTools)
+  if (up.transport !== 'http') return bridged(req, res, up, projectId, threadId, coordinator, method, body, listsTools, (n) => allowed(n), disabledNow.size > 0 || !!coordinatorTools || !!up.account)
 
   const abort = new AbortController()
   res.on('close', () => abort.abort())
@@ -197,7 +199,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
   }
   // Do not even show switched-off tools (saves context). At most MAX_BODY is buffered, and for SSE only up to
   // the response – if the stream stays open afterwards, the list does not hang. Too large: passed on unfiltered (calls stay blocked).
-  const filtering = listsTools && (disabledNow.size > 0 || !!coordinatorTools)
+  const filtering = listsTools && (disabledNow.size > 0 || !!coordinatorTools || !!up.account)
   let source: ReadableStream<Uint8Array> | null = r.body
   if (filtering && r.ok && r.body) {
     const ct = out['content-type'] ?? ''
@@ -218,7 +220,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     const head = Buffer.concat(chunks)
     if (done || complete) {
       res.writeHead(r.status, out)
-      res.end(filterToolList(head.toString('utf8'), ct, allowed))
+      res.end(filterToolList(head.toString('utf8'), ct, allowed, up.account))
       if (!done) await reader.cancel().catch(() => undefined)
       return
     }
@@ -278,7 +280,7 @@ async function bridged(
   const event = (m: unknown) => {
     let text = JSON.stringify(m)
     // Do not show switched-off tools in responses within the stream either
-    if (listsTools && filtering) text = filterToolList(text, 'application/json', allowed)
+    if (listsTools && filtering) text = filterToolList(text, 'application/json', allowed, up.account)
     res.write(`event: message\ndata: ${text}\n\n`)
   }
 
@@ -340,7 +342,7 @@ async function bridged(
   if (reply.body === undefined) return void res.writeHead(reply.status, headers).end()
   let text = JSON.stringify(reply.body)
   // Do not show switched-off tools here either
-  if (listsTools && filtering && reply.status === 200) text = filterToolList(text, 'application/json', allowed)
+  if (listsTools && filtering && reply.status === 200) text = filterToolList(text, 'application/json', allowed, up.account)
   res.writeHead(reply.status, { ...headers, 'content-type': 'application/json' })
   res.end(text)
 }

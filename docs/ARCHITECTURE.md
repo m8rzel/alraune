@@ -336,6 +336,24 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
   "Continue editing" with a freely selectable harness (new thread with a task that refers to
   `artifact_read`/`artifact_update`). Import from ChatGPT/Gemini/v0/file/link stays manual.
 
+## Several accounts per connector
+
+"gmail · Privat" and "gmail · Arbeit" are two connectors (`hub_connectors`) with the same `service` and their own `account`
+name (migration `hub-14-connector-accounts`, helpers in `shared/connector-accounts.ts`). Everything that hangs on a connector
+stays separate: sign-in, values, scope, tool switches, permissions, selection per chat.
+
+- **Adding** (`addConnectorAccount`, "Connect another account" or the catalog for an entry already connected): takes over address,
+  OAuth client, switched-off tools, harnesses and scope, never the tokens. Without OAuth at least one value must differ.
+- **Names:** the technical name (`gmail-arbeit`) stays when the account is renamed, because permissions and tool names
+  (`mcp__gmail-arbeit__…`) hang on it. Account names are unique per service.
+- **What the agent knows:** `connectorAccountsNote` in the system context of threads and coordinator, plus
+  `[Account "Arbeit"]` in front of every tool description in the connector proxy (reaches all harnesses and resumed sessions;
+  local commands on ssh/docker workplaces do not go through the proxy, there only the system context applies).
+  Permission cards name the account.
+- **Sign-in:** for Google and Microsoft the account chooser is requested (`prompt=select_account`); other providers may reject an
+  unknown value, there the dialog says to switch accounts in the browser.
+- Check run: `scripts/check-connector-accounts.cjs`.
+
 ## Live artifacts (stage 1, `src/main/runtime/`)
 
 An HTML page may read data from the user's connectors without being allowed onto the network itself: the iframe stays

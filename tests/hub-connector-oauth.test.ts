@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
 import { needsRefresh, probeChallenge, refreshConnectorToken, refreshExpiringTokens, setClientMetadataUrl, signInConnector, signOutConnector } from '../src/main/hub/connector-oauth'
-import { checkConnector, getActiveConnectors, getConnector, getConnectorSecret, probeMcpServer, saveConnector, setConnectorSecret } from '../src/main/hub/connectors'
+import { addConnectorAccount, checkConnector, deleteConnector, getActiveConnectors, getConnector, getConnectorSecret, probeMcpServer, saveConnector, setConnectorSecret } from '../src/main/hub/connectors'
 
 const FIXTURE = resolve(__dirname, 'fixtures/echo-mcp.mjs')
 let proc: ChildProcess
@@ -121,6 +121,27 @@ describe('Connector OAuth', () => {
     expect(v.status).toBe('ok')
     expect(header()).not.toBe(old)
     expect(v.oauth).toMatchObject({ signedIn: true, error: null })
+  })
+
+  it('two accounts of one service: separate sign-ins, signing one out leaves the other', async () => {
+    const open = async (url: string) => void (await fakeBrowser(url))
+    const a = saveConnector({ name: 'post', transport: 'http', url: mcpUrl, auth: 'oauth' })
+    await signInConnector(a.id, { open })
+    const b = addConnectorAccount({ id: a.id, account: 'Arbeit', currentAccount: 'Privat' })
+    expect(b.oauth?.signedIn).toBe(false)
+    expect((await signInConnector(b.id, { open })).status).toBe('ok')
+    const header = (name: string) => getActiveConnectors().find((x) => x.name === name)?.headers?.Authorization
+    expect(header('post')).toMatch(/^Bearer at_/)
+    expect(header('post-arbeit')).toMatch(/^Bearer at_/)
+    expect(header('post')).not.toBe(header('post-arbeit'))
+    // Refreshing and signing out only concern the one account
+    const keep = header('post')
+    await refreshConnectorToken(b.id)
+    signOutConnector(b.id)
+    expect(header('post')).toBe(keep)
+    expect(await probeMcpServer(getActiveConnectors().find((x) => x.name === 'post')!)).toContain('leitstand_echo')
+    deleteConnector(a.id)
+    deleteConnector(b.id)
   })
 
   it('redirect with wrong state or without code: 400, keep waiting; only the correct state finishes', async () => {

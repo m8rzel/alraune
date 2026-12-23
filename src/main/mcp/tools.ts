@@ -26,6 +26,7 @@ import { ManifestError, manifestPathFor, readManifestFor, validateManifest } fro
 import { manifestFromClaude } from '../runtime/claude-import'
 import { resolveConnector } from '../runtime/broker'
 import { listConnectors } from '../hub/connectors'
+import { connectorTitle } from '@shared/connector-accounts'
 import { inlineLocalAssets, missingAssetsMessage } from './inline-assets'
 import { noteArtifactWork } from '../threads/artifact-activity'
 import { markdownPage } from '../hub/markdown-page'
@@ -301,6 +302,13 @@ function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
   })
 }
 
+/** Connector tool on the card: name the account ("gmail · Arbeit: send_mail"), otherwise unchanged. */
+function withAccount(toolName: string): string {
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(toolName) ?? []
+  const c = server ? listConnectors().find((x) => x.name === server && x.account) : undefined
+  return c ? `${connectorTitle(c)}: ${tool}` : toolName
+}
+
 /** Opens the permission card, waits for the answer and remembers "always allow". Returns the chosen option ID. */
 async function askPermissionCard(
   scope: { projectId: string; threadId: string | null },
@@ -314,7 +322,7 @@ async function askPermissionCard(
   const thread = scope.threadId ? repo.getThread(scope.threadId) : null
   const options = permissionCardOptions(check)
   // The internal server name ("leitstand") doesn't belong on the card
-  const shownTool = ownTool(toolName) ? toolLabel(toolName) : toolName
+  const shownTool = ownTool(toolName) ? toolLabel(toolName) : withAccount(toolName)
   const d = openDecision({
     projectId: scope.projectId,
     threadId: scope.threadId,

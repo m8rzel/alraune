@@ -4,6 +4,7 @@
 // Third-party code never runs when searching or installing, only when the user checks or a thread uses the connector.
 import type { CatalogEntry, CatalogInputField, CatalogInstallInput, CatalogOption, CatalogPage, ConnectorView } from '@shared/api/hub'
 import { listConnectors, saveConnector } from './connectors'
+import { accountConnectorName, cleanAccountLabel, connectorService } from '@shared/connector-accounts'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
@@ -387,15 +388,20 @@ export async function installFromCatalog(input: CatalogInstallInput): Promise<{ 
   if (!entry || !opt) throw new Error(t('Entry no longer in the MCP Registry. Please search again.'))
   if (opt.unsupported) throw new Error(opt.unsupported)
   for (const i of opt.inputs) if (i.required && !i.fixed && !((input.values[i.name] ?? '').trim() || i.default)) throw new Error(t('Please enter “{name}”', { name: i.name }))
-  const taken = new Set(listConnectors().map((c) => c.name))
-  const name = input.name?.trim() || connectorNameFor(entry.name, taken)
+  const all = listConnectors()
+  const taken = new Set(all.map((c) => c.name))
+  const account = cleanAccountLabel(input.account)
+  // Already connected and a name given: another account of the same service
+  const sibling = account ? all.find((c) => c.origin?.kind === 'registry' && c.origin.label === entry.name) : undefined
+  const service = sibling ? connectorService(sibling) : undefined
+  const name = input.name?.trim() || (service ? accountConnectorName(service, account, taken) : connectorNameFor(entry.name, taken))
   const entries = filledValues(opt, input.values)
   const origin = { kind: 'registry' as const, label: entry.name, verified: entry.publisherKind !== 'other' }
   if (opt.kind === 'remote') {
     const needsSignIn = entries.length === 0 && (await detectOAuth(opt.url!))
-    const connector = saveConnector({ name, transport: 'http', url: opt.url, headers: entries, auth: needsSignIn ? 'oauth' : 'none' }, origin)
+    const connector = saveConnector({ name, transport: 'http', url: opt.url, headers: entries, auth: needsSignIn ? 'oauth' : 'none', account }, origin, service)
     return { connector, needsSignIn }
   }
-  const connector = saveConnector({ name, transport: 'stdio', command: opt.command, args: dockerEnvFlags(opt, entries), env: entries }, origin)
+  const connector = saveConnector({ name, transport: 'stdio', command: opt.command, args: dockerEnvFlags(opt, entries), env: entries, account }, origin, service)
   return { connector, needsSignIn: false }
 }

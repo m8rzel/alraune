@@ -1,5 +1,6 @@
 // Input field after claude.ai: text field on top, below it on the left "+" (files, images, context), on the right the footer
 // (harness/model/effort, usage ring), dictation and send or stop. Enter sends, Shift+Enter breaks the line.
+import { connectorTitle } from '@shared/connector-accounts'
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '@shared/i18n'
 import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus, Puzzle, Sparkles } from 'lucide-react'
@@ -487,7 +488,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
             .map<SlashItem>((p) => ({ key: `plugin:${p.id}`, label: p.name, sub: p.onlyClaude ? t('Plugin · Claude Code only') : 'Plugin', swatch: <Puzzle size={15} className="text-text2" />, pick: () => (p.on || enableFor('plugin', p.id), addTag(pluginTag(p.id, p.name))) })),
           ...(pickConnectors ?? [])
             .filter((c) => !c.unavailable)
-            .map<SlashItem>((c) => ({ key: `connector:${c.id}`, label: c.name, sub: 'Connector', swatch: <Plug size={15} className="text-text2" />, pick: () => (c.on || enableFor('connector', c.id), addTag(connectorTag(c.name))) }))
+            .map<SlashItem>((c) => ({ key: `connector:${c.id}`, label: connectorTitle(c), sub: 'Connector', swatch: <Plug size={15} className="text-text2" />, pick: () => (c.on || enableFor('connector', c.id), addTag(connectorTag(c.name, connectorTitle(c)))) }))
         ].filter((x) => !slashQuery || x.label.toLowerCase().includes(slashQuery.toLowerCase()) || x.sub.toLowerCase().startsWith(slashQuery.toLowerCase()))
   const slashOpen = slashItems.length > 0 && !slashClosed && !disabled
   const slashListId = `slash-${useId().replace(/:/g, '')}`
@@ -640,7 +641,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
           ...list.map(
             (c): MenuEntry => ({
               id: `con-${c.id}`,
-              label: c.name,
+              label: connectorTitle(c),
               checked: c.on && !c.unavailable,
               keepOpen: true,
               disabled: c.unavailable ?? false,

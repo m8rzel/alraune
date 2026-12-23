@@ -40,3 +40,9 @@ export function splitTags(content: string): { text: string; tags: MessageTag[] }
   }
   return { text: tags.length ? rest : content, tags }
 }
+
+/** title: visible name with account ("gmail · Arbeit"); the tag format uses " · " as a separator, so the pill shows a dash. */
+export function connectorTag(name: string, title = name): MessageTag {
+  const which = title === name ? '' : ` (${title}; not another account of the same service)`
+  return { kind: 'connector', id: name, label: title.replace(/ · /g, ' – '), instruction: `Use the tools of the connector "${name}"${which} for this message.` }
+}

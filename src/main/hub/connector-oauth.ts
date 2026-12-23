@@ -111,6 +111,15 @@ function persistTokens(id: string, tokens: OAuthTokens): void {
   })
 }
 
+/** Ask for the account chooser where the provider documents it; others may reject an unknown prompt value. */
+export function offerAccountChoice(url: URL): void {
+  if (!['accounts.google.com', 'login.microsoftonline.com'].includes(url.hostname)) return
+  const prompt = (url.searchParams.get('prompt') ?? '').split(' ').filter(Boolean)
+  // Microsoft only takes a single value: the choice of account matters more than asking for consent again
+  const next = url.hostname === 'accounts.google.com' ? [...new Set([...prompt.filter((p) => p !== 'none'), 'select_account'])] : ['select_account']
+  url.searchParams.set('prompt', next.join(' '))
+}
+
 class ConnectorOAuthProvider implements OAuthClientProvider {
   private verifier: string | null = null
   readonly expectedState: string
@@ -248,6 +257,8 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
     if (!this.interactive) throw new NeedsSignInError()
     const cid = url.searchParams.get('client_id')
     if (cid && cid === getClientMetadataUrl()) this.sentClientId = cid
+    // Several accounts: Google and Microsoft would otherwise silently take the account already signed in in the browser
+    if (connectorRow(this.id).service) offerAccountChoice(url)
     await this.open(url.toString())
   }
 
