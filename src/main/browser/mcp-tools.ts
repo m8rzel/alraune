@@ -8,7 +8,9 @@ import { AppControlDenied, appControlStatus, formatAppControlStatus, NotBuiltErr
 import { recordAppControlActivity } from '../accessibility/activity'
 import { MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { ToolError } from '../mcp/tools'
+import { getConnectorSetup } from '../hub/connector-setup-state'
 import { BrowserToolError } from './origins'
+import { maskSecrets } from './secret-mask'
 import { browserBack, browserClick, browserClose, browserOpen, browserScreenshot, browserSnapshot, browserType } from './service'
 
 export interface BrowserToolScope {
@@ -45,6 +47,9 @@ async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<
 export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolScope): void {
   if (!scope.projectId) return
   const s = { projectId: scope.projectId, threadId: scope.threadId }
+  // Setup chat for a connector: keys on provider pages never reach the agent, it gets placeholders
+  const setup = !!getConnectorSetup(s.threadId)
+  const page = (out: string) => text(setup ? maskSecrets(s.threadId!, out).text : out)
   const ref = z.string().min(1).describe('ref of an element from browser_snapshot, e.g. "e12"')
 
   server.registerTool(
@@ -54,7 +59,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
         'Opens an address in the app\'s built-in browser window (one window per thread; the user sees it). Before a website is used for the first time, the app asks the user and the call waits for the answer. Use browser_snapshot afterwards.',
       inputSchema: { url: z.string().min(1).describe('http(s) address; "example.com" becomes https://example.com') }
     },
-    async ({ url }, extra) => run(async () => text(await browserOpen(s, url, extra.signal)))
+    async ({ url }, extra) => run(async () => page(await browserOpen(s, url, extra.signal)))
   )
 
   server.registerTool(
@@ -63,7 +68,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
       description: 'Reads the current page: visible text and a list of controls with refs (for browser_click / browser_type). Call it again after every navigation.',
       inputSchema: {}
     },
-    async () => run(async () => text(await browserSnapshot(s)))
+    async () => run(async () => page(await browserSnapshot(s, { fullFields: setup })))
   )
 
   server.registerTool(
@@ -72,7 +77,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
       description: 'Clicks an element (ref from browser_snapshot). Submitting a form needs an extra confirmation from the user; the call waits for it.',
       inputSchema: { ref }
     },
-    async ({ ref: r }, extra) => run(async () => text(await browserClick(s, r, extra.signal)))
+    async ({ ref: r }, extra) => run(async () => page(await browserClick(s, r, extra.signal)))
   )
 
   server.registerTool(
@@ -86,7 +91,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
         submit: z.boolean().optional().describe('Press Enter afterwards (usually submits the form)')
       }
     },
-    async ({ ref: r, text: t, submit }, extra) => run(async () => text(await browserType(s, r, t, { submit: !!submit }, extra.signal)))
+    async ({ ref: r, text: t, submit }, extra) => run(async () => page(await browserType(s, r, t, { submit: !!submit }, extra.signal)))
   )
 
   server.registerTool(
@@ -94,6 +99,8 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
     { description: 'Screenshot of the visible part of the page (PNG, at most 1024 px wide).', inputSchema: {} },
     async () =>
       run(async () => {
+        if (setup && maskSecrets(s.threadId!, await browserSnapshot(s, { fullFields: true })).count)
+          throw new BrowserToolError('No screenshot: the page may be showing a key. Use browser_snapshot, which replaces keys with placeholders.')
         const r = await browserScreenshot(s)
         return { content: [{ type: 'image', data: r.pngBase64, mimeType: 'image/png' }, { type: 'text', text: r.text }] }
       })
@@ -102,7 +109,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
   server.registerTool(
     BROWSER_TOOL_NAMES.back,
     { description: 'Goes back one page in the browser window\'s history.', inputSchema: {} },
-    async () => run(async () => text(await browserBack(s)))
+    async () => run(async () => page(await browserBack(s)))
   )
 
   server.registerTool(

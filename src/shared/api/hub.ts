@@ -1,7 +1,9 @@
 // IPC channels and types for phase 4: library, docs, scheduled tasks, connectors.
 // Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { DownloadFormat } from '../download'
-import type { Artifact, HarnessId } from '../types'
+import type { BrowserEngine } from '../browser-engine'
+import type { ConnectorSetupInput } from '../connector-setup'
+import type { Artifact, HarnessId, Thread } from '../types'
 
 /** Artifact card in the history (thread, project chat): state, location and, for designs, the boards. */
 export interface ArtifactCardInfo {
@@ -1067,6 +1069,10 @@ export interface HubApi {
   'hub.connectors.save': (input: ConnectorInput) => ConnectorView
   /** Connect another account of the same service; starts nothing, signing in/checking follows. */
   'hub.connectors.addAccount': (input: ConnectorAccountInput) => ConnectorView
+  /** "Set up with agent": starts a chat that creates what the connector needs at the provider and enters it. */
+  'hub.connectors.setupWithAgent': (input: ConnectorSetupInput) => Thread
+  /** Browser chosen last for setup chats, null = never chosen. */
+  'hub.connectors.setupBrowser': () => BrowserEngine | null
   'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorView
   /** Check status or "Reconnect": initialize + tools/list. */
   'hub.connectors.check': (id: string) => ConnectorView

@@ -15,6 +15,7 @@ import { addAgentReaction, removeAgentReaction } from '../messages/reactions'
 import { HARNESS_LABELS } from '@shared/types'
 import { coordinatorToolDefs } from '../coordinator/tools'
 import { designToolDefs } from './design-tools'
+import { connectorSetupToolDefs } from '../hub/connector-setup'
 import { threadScheduleToolDefs } from '../hub/schedule-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 import { attachToThread } from '../threads/result-files'
@@ -255,6 +256,13 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   // Scheduled tasks in Alraune's scheduler (instead of the harness's CronCreate, which ends with the process)
   for (const def of threadScheduleToolDefs(scope.projectId, scope.threadId)) {
     server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown) => def.handler(args as never))
+  }
+
+  // Chat that sets up a connector ("Set up with agent"), nowhere else
+  for (const def of connectorSetupToolDefs(scope.projectId, scope.threadId)) {
+    server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown, extra: { signal?: AbortSignal }) =>
+      def.handler(args as never, { signal: extra.signal })
+    )
   }
 
   server.registerTool(

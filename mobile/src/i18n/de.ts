@@ -545,6 +545,9 @@ export default {
   'Check app control': 'App-Steuerung prüfen',
   'Schedule task': 'Aufgabe planen',
   'View scheduled tasks': 'Geplante Aufgaben ansehen',
+  'Check connector': 'Connector prüfen',
+  'Set up connector': 'Connector einrichten',
+  'Sign in to connector': 'Beim Connector anmelden',
   'Delete scheduled task': 'Geplante Aufgabe löschen',
   // Demo data (api/demo.ts)
   ' and looking for the peer server …': ' und suche den Peer-Server …',

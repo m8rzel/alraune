@@ -19,6 +19,7 @@ import type { UiEvent } from '@shared/types'
 import { internal } from '../bus'
 import { getRepo } from '../context'
 import { appControlStatus, listAppGrants, revokeAppGrant, SETTINGS_URL, setTrustCheck } from '../accessibility/app-control'
+import { getConnectorSetup } from '../hub/connector-setup-state'
 import { handle } from '../ipc/handle'
 import { getBrowserDriver, hasBrowserDriver, setBrowserDriver } from './driver'
 import { listGrants } from './grants-repo'
@@ -75,7 +76,8 @@ export function registerBrowserIpc(): void {
         }),
       'chrome-user': () => new ChromeDriver({ mode: 'user', windowPerThread: readWindowPerThread })
     },
-    readEngine
+    // Setup chats for connectors use the browser chosen when they were started
+    (key) => getConnectorSetup(key)?.browser ?? readEngine()
   )
   setBrowserDriver(router)
   // Project switched to "Network: deny" → close its Chrome tabs (only the built-in browser afterwards)

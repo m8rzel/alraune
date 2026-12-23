@@ -7,7 +7,7 @@ import { recordBrowserActivity } from './activity'
 import { getBrowserDriver, type PageState } from './driver'
 import { revokeGrant, sqliteGrantStore } from './grants-repo'
 import { BrowserToolError, parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf, siteOptions } from './origins'
-import { buildElementScript, buildSnapshotScript, formatSnapshot, sanitizeRawSnapshot, type ElementInfo } from './snapshot'
+import { buildElementScript, buildSnapshotScript, FIELD_LIMITS, formatSnapshot, FULL_FIELD_LIMITS, MAX_ELEMENTS, MAX_TEXT, sanitizeRawSnapshot, type ElementInfo } from './snapshot'
 import { PRODUCT_NAME } from '@shared/brand'
 import { BROWSER_OVERLAY_SETTING_KEY, normalizeOverlaySetting } from '@shared/browser-engine'
 import type { LiveBrowserSession } from '@shared/extension-bridge'
@@ -320,10 +320,12 @@ export async function browserOpen(scope: BrowserScope, rawUrl: string, signal?: 
   return `${pageLine(page)}${note}\nUse browser_snapshot to read the content and controls.`
 }
 
-export async function browserSnapshot(scope: BrowserScope): Promise<string> {
+/** fullFields: names and values of controls uncut (only for callers that replace keys before passing the text on). */
+export async function browserSnapshot(scope: BrowserScope, opts: { fullFields?: boolean } = {}): Promise<string> {
   const { key } = requireWindow(scope)
   await overlayStatus(scope, key, { action: 'snapshot' })
-  const raw = sanitizeRawSnapshot(await getBrowserDriver().evaluate<unknown>(key, buildSnapshotScript(), TIMEOUTS.script))
+  const fields = opts.fullFields ? FULL_FIELD_LIMITS : FIELD_LIMITS
+  const raw = sanitizeRawSnapshot(await getBrowserDriver().evaluate<unknown>(key, buildSnapshotScript(MAX_ELEMENTS, MAX_TEXT, fields), TIMEOUTS.script), fields)
   recordBrowserActivity(scope, key, { action: 'snapshot', url: raw.url, title: raw.title })
   return formatSnapshot(raw)
 }

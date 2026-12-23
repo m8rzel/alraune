@@ -6,6 +6,7 @@ import { INBOX_PROJECT_ID } from '@shared/types'
 import { selectCls } from '../components/hub/ImportDialog'
 import { CatalogDialog } from '../components/hub/CatalogDialog'
 import { AccountDialog } from '../components/hub/AccountDialog'
+import { AgentSetupButton, AgentSetupDialog, type AgentSetupTarget } from '../components/hub/AgentSetupDialog'
 import { ConnectorTools } from '../components/hub/ConnectorTools'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
@@ -17,6 +18,7 @@ import { Checkbox, confirmDialog, Radio, RadioGroup, Select } from '../component
 import { SourcesSection } from '../components/hub/SourcesSection'
 import { PRODUCT_NAME } from '@shared/brand'
 import { connectorService, connectorTitle, MAX_ACCOUNT_LABEL } from '@shared/connector-accounts'
+import { needsManualSetup } from '@shared/connector-setup'
 import { localeTag, t, tn } from '@shared/i18n'
 
 interface EntryDraft {
@@ -485,6 +487,7 @@ export function ConnectorsView() {
   const [edit, setEdit] = useState<Connector | null | 'new'>(null)
   const [adding, setAdding] = useState<Connector | null>(null)
   const [importing, setImporting] = useState(false)
+  const [agent, setAgent] = useState<{ title: string; target: AgentSetupTarget } | null>(null)
   const [catalog, setCatalog] = useState(false)
   const [checking, setChecking] = useState<string | null>(null)
   const items = list.data ?? []
@@ -513,6 +516,13 @@ export function ConnectorsView() {
       confirmLabel: t('Approve')
     })
     return ok && !!(await act('hub.connectors.confirmHandoff', c.id))
+  }
+  const setUpWithAgent = async (c: Connector) => {
+    // Approving clears the names of the missing values: pass them on
+    const fields = [...c.headers, ...c.env].filter((e) => !e.hasValue).map((e) => e.key)
+    if (!(await releaseHandoff(c))) return
+    list.reload()
+    setAgent({ title: connectorTitle(c), target: { connectorId: c.id, fields } })
   }
   const toggle = async (c: Connector, on: boolean) => {
     if (on && !(await releaseHandoff(c))) return
@@ -625,6 +635,7 @@ export function ConnectorsView() {
                   )}
                 </div>
                 <div className="flex flex-none items-center gap-1">
+                  {needsManualSetup(c) && <AgentSetupButton onClick={() => void setUpWithAgent(c)} />}
                   {c.auth === 'oauth' && (
                     <Button size="sm" onClick={() => void signIn(c)} disabled={checking === c.id}>
                       <KeyRound size={12} /> {c.oauth?.signedIn ? t('Sign in again') : t('Sign in')}
@@ -669,6 +680,7 @@ export function ConnectorsView() {
           }}
         />
       )}
+      {agent && <AgentSetupDialog {...agent} onClose={() => setAgent(null)} />}
       {adding && (
         <AccountDialog
           from={adding}

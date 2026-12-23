@@ -47,7 +47,7 @@ function answer(raw) {
   }
   out({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: session, tools: [], model: 'ersatz' })
   if (process.env.FAKE_HARNESS_SCENARIO === 'mcp-image') return mcpImageScenario(prompt)
-  if (process.env.FAKE_HARNESS_SCENARIO === 'browser-tour') return browserTourScenario(prompt)
+  if (['browser-tour', 'connector-setup'].includes(process.env.FAKE_HARNESS_SCENARIO)) return browserTourScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'coordinator-route' && coordinatorSpec()) return coordinatorRouteScenario(prompt)
   // The coordinator's own acknowledgement (auto-reply.ts): short message from the first event line
   const event = /<ereignisse>\n- ([^\n]+)/.exec(prompt)
@@ -110,7 +110,7 @@ async function runTurns() {
       await mcpImageScenario(textOf(batch[0]), true)
       continue
     }
-    if (process.env.FAKE_HARNESS_SCENARIO === 'browser-tour') {
+    if (['browser-tour', 'connector-setup'].includes(process.env.FAKE_HARNESS_SCENARIO)) {
       await browserTourScenario(textOf(batch[0]), true)
       continue
     }
@@ -357,7 +357,9 @@ function leitstandSpec() {
 
 async function browserTourScenario(prompt, stream = false) {
   const spec = leitstandSpec()
-  const url = /Tour: (\S+)/.exec(prompt)?.[1]
+  // connector-setup: like the agent behind "Set up with agent" – create a key on the page, enter it by its placeholder
+  const setup = process.env.FAKE_HARNESS_SCENARIO === 'connector-setup'
+  const url = setup ? process.env.FAKE_HARNESS_SETUP_URL : /Tour: (\S+)/.exec(prompt)?.[1]
   const pause = Number(process.env.FAKE_HARNESS_TOUR_MS ?? 2500)
   let k = 0
   const log = []
@@ -375,7 +377,14 @@ async function browserTourScenario(prompt, stream = false) {
     await sleep(pause)
     return String(r)
   }
-  if (spec && url) {
+  if (spec && url && setup) {
+    await step('connector_setup_status', {})
+    await step('browser_open', { url })
+    const create = (await step('browser_snapshot', {})).match(/\[(e\d+)\] link "Create key"/)?.[1]
+    await step('browser_click', { ref: create })
+    const hidden = (await step('browser_snapshot', {})).match(/\{\{hidden-\d+\}\}/)?.[0]
+    await step('connector_setup_save', { values: [{ name: 'Authorization', value: hidden ?? 'none' }] })
+  } else if (spec && url) {
     await step('browser_open', { url })
     const snap = await step('browser_snapshot', {})
     const refFor = (word) => snap.split('\n').find((l) => l.includes(word) && /\be\d+\b/.test(l))?.match(/\b(e\d+)\b/)?.[1]

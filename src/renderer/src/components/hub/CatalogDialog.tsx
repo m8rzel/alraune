@@ -5,6 +5,7 @@ import { ArrowLeft, BadgeCheck, ExternalLink, Globe, Package, Search, TriangleAl
 import type { CatalogEntry, CatalogOption, CatalogPage, ConnectorView } from '@shared/api/hub'
 import { Button, Field, inputCls, Modal, Spinner } from '../ui'
 import { Radio, RadioGroup } from '../controls'
+import { AgentSetupButton, AgentSetupDialog } from './AgentSetupDialog'
 import { act, friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
@@ -55,6 +56,7 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
   const [busy, setBusy] = useState(false)
   const [showOptional, setShowOptional] = useState(false)
   const [account, setAccount] = useState('')
+  const [agent, setAgent] = useState(false)
   // Already connected: this one becomes another account and needs a name to tell them apart
   const connected = (useApi('hub.connectors.list', []).data ?? []).filter((c) => c.origin?.kind === 'registry' && c.origin.label === entry.name)
   if (!opt) return null
@@ -62,6 +64,7 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
   const optional = editable.filter((i) => !i.required)
   const shown = editable.filter((i) => i.required || showOptional)
   const missing = opt.inputs.filter((i) => i.required && !i.fixed && !((values[i.name] ?? '').trim() || i.default))
+  const needsName = connected.length > 0 && !cleanAccountLabel(account)
   const install = async () => {
     setBusy(true)
     const r = await act('hub.catalog.install', { registryName: entry.name, version: entry.version, optionId: opt.id, values, account })
@@ -172,11 +175,19 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
         <input className={inputCls} maxLength={MAX_ACCOUNT_LABEL} value={account} onChange={(e) => setAccount(e.target.value)} placeholder={connected.length ? t('e.g. Work') : t('e.g. Personal')} />
       </Field>
 
+      {(editable.length > 0 || opt.unsupported) && (
+        <div className="flex items-center gap-3 rounded-[10px] border border-line2 px-3 py-2.5">
+          <span className="min-w-0 flex-1 text-[13px] leading-normal text-text2">{opt.unsupported ? t('An agent can work out the missing details and set this up for you.') : t('Don’t have these values yet? An agent can get them for you in the browser.')}</span>
+          <AgentSetupButton disabled={needsName} title={needsName ? t('Enter a name for the new account first') : undefined} onClick={() => setAgent(true)} />
+        </div>
+      )}
+      {agent && <AgentSetupDialog title={entry.title} target={{ catalog: { registryName: entry.name, version: entry.version, optionId: opt.id, account } }} onClose={() => setAgent(false)} />}
+
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="ghost" onClick={onBack}>
           {t('Cancel')}
         </Button>
-        <Button variant="primary" disabled={busy || !!opt.unsupported || missing.length > 0 || (connected.length > 0 && !cleanAccountLabel(account))} onClick={() => void install()}>
+        <Button variant="primary" disabled={busy || !!opt.unsupported || missing.length > 0 || needsName} onClick={() => void install()}>
           {busy && <Spinner />} {t('Add')}
         </Button>
       </div>

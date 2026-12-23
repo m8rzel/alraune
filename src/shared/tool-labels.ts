@@ -57,6 +57,7 @@ const OWN: Record<string, string> = {
   design_resolve_comment: 'Resolve comment', whiteboard_create: 'Create whiteboard', whiteboard_edit: 'Edit whiteboard',
   whiteboard_read: 'Read whiteboard', memory_read: 'Read memory', memory_write: 'Save memory', message_react: 'React', message_unreact: 'Remove reaction',
   thread_start: 'Start thread', thread_message: 'Write to thread', thread_list: 'List threads', thread_stop: 'Pause thread', thread_resume: 'Resume thread', thread_rename: 'Rename thread', thread_merge: 'Apply changes', thread_discard: 'Discard changes', message_coordinator: 'Write to coordinator', handoff_start: 'Device handoff', schedule_create: 'Schedule task', schedule_list: 'View scheduled tasks', schedule_delete: 'Delete scheduled task',
+  connector_setup_status: 'Check connector', connector_setup_save: 'Set up connector', connector_setup_sign_in: 'Sign in to connector',
   routing_resolve: 'Choose routing', routing_suggest: 'Suggest routing', routing_rule_save: 'Save routing rule',
   routing_feedback: 'Routing feedback', permission_request: 'Request approval', browser_open: 'Open web page',
   browser_click: 'Click in browser', browser_type: 'Type in browser', browser_snapshot: 'Read web page', browser_screenshot: 'Screenshot',

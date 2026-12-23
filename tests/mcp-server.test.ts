@@ -63,8 +63,8 @@ describe('Leitstand MCP server', () => {
   it('lists all tools', async () => {
     const c = await connect()
     const names = (await c.listTools()).tools.map((t) => t.name).sort()
-    // The simulator tools exist only on macOS
-    expect(names).toEqual(Object.values(MCP_TOOL_NAMES).filter((n) => process.platform === 'darwin' || !n.startsWith('sim_')).sort())
+    // The simulator tools exist only on macOS, the connector setup only in its own chats (connector-setup.test.ts)
+    expect(names).toEqual(Object.values(MCP_TOOL_NAMES).filter((n) => (process.platform === 'darwin' || !n.startsWith('sim_')) && !n.startsWith('connector_setup_')).sort())
     await c.close()
   })
 

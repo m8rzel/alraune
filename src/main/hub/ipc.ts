@@ -4,11 +4,15 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
 import { t } from '@shared/i18n'
+import type { BrowserEngine } from '@shared/browser-engine'
+import { CONNECTOR_SETUP_BROWSER_KEY } from '@shared/connector-setup'
+import { getRepo } from '../context'
 import { PAGE_PIN_BOARD } from '@shared/api/hub'
 import { addBoardsFromVersion, addDesignComment, changeDesignFromApp, listVersionsDescribed, designChatTarget, designExportBase, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard, readBoardHtml, convertToDesign } from './design'
 import { exportBoardPng } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
+import { startConnectorSetup } from './connector-setup-start'
 import { getClientMetadataUrl, needsRefresh, refreshConnectorToken, setClientMetadataUrl, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
 import {
   addConnectorAccount,
@@ -256,6 +260,8 @@ export function registerHubIpc(): void {
   handle('hub.connectors.list', () => listConnectors())
   handle('hub.connectors.save', (input) => saveConnector(input)) // origin: added by the user
   handle('hub.connectors.addAccount', (input) => addConnectorAccount(input))
+  handle('hub.connectors.setupWithAgent', (input) => startConnectorSetup(input))
+  handle('hub.connectors.setupBrowser', () => getRepo().getSetting<BrowserEngine | null>(CONNECTOR_SETUP_BROWSER_KEY, null))
   handle('hub.connectors.setEnabled', (id, enabled) => setConnectorEnabled(id, enabled))
   handle('hub.connectors.check', async (id) => {
     // OAuth: refresh an expired token beforehand (errors end up in the state, the check then shows 401)

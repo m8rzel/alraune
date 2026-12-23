@@ -355,6 +355,23 @@ stays separate: sign-in, values, scope, tool switches, permissions, selection pe
   unknown value, there the dialog says to switch accounts in the browser.
 - Check run: `scripts/check-connector-accounts.cjs`.
 
+## Setting up a connector with an agent (`src/main/hub/connector-setup*.ts`)
+
+"Set up with agent" (catalog entries that need values, connectors in the list that are not working) starts a chat without a
+project whose agent creates the key or app at the provider in the browser and enters it. The thread setting
+`threads.connectorSetup.<id>` ties the chat to exactly one connector; only there do the rules (`connectorSetupRules`) and the
+tools `connector_setup_status`, `connector_setup_save` and `connector_setup_sign_in` exist.
+
+- **Browser:** chosen in the start dialog (suggestion: the user's Chrome) and valid for this chat only; "Browser for tests" stays
+  as it is. "Network: deny" still forces the built-in browser.
+- **Keys:** in setup chats `browser/secret-mask.ts` replaces key-like words in everything the browser tools return with
+  `{{hidden-N}}`; the values stay in the main process's memory until `connector_setup_save` stores them encrypted. No
+  screenshots while such a word is on the page. This is a heuristic (length, prefixes, character mix), not a guarantee, and the
+  harness's own tools are not covered.
+- **Limits for the agent:** a new address or command needs the user's yes on a card, and stored values are dropped when the
+  server or program changes. Website and form cards apply as everywhere. Passwords are typed by the user.
+- Check run: `scripts/check-connector-setup.cjs`.
+
 ## Google Workspace connectors (`src/main/hub/google-connectors.ts`)
 
 Google runs the MCP servers for Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks and Contacts itself, but offers neither

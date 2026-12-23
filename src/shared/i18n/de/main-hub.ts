@@ -476,4 +476,8 @@ export default {
   'Read and edit presentations': 'Präsentationen lesen und bearbeiten',
   'Read, create and complete tasks': 'Aufgaben lesen, anlegen und abhaken',
   'Search contacts and the company directory': 'Kontakte und das Firmenverzeichnis durchsuchen',
+  'Set up {name}': '{name} einrichten',
+  'Set up the connector “{name}” for me: create what it needs at the provider and enter it here.': 'Richte den Connector „{name}“ für mich ein: Leg beim Anbieter an, was er braucht, und trag es hier ein.',
+  'The connector “{name}” should start this command on your computer: {target}': 'Der Connector „{name}“ soll diesen Befehl auf deinem Computer starten: {target}',
+  'The connector “{name}” should connect to this address: {target}': 'Der Connector „{name}“ soll sich mit dieser Adresse verbinden: {target}',
 } satisfies Record<string, string>

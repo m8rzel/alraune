@@ -51,6 +51,8 @@ import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
 import { withReactionHints } from '../messages/reactions'
+import { connectorSetupRules } from '../hub/connector-setup'
+import { setConnectorSetup, type ConnectorSetup } from '../hub/connector-setup-state'
 import { OWN_BROWSER_TEST_RULE } from '../browser/own-browser-rule'
 import { simulatorRule } from '../simulator/simulator-rule'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -73,6 +75,8 @@ export interface StartThreadOptions extends StartThreadInput {
   startedBy?: 'user' | 'coordinator'
   /** Coordinator only: the user's words it passes on (meta.userWords, expandable in the thread). */
   userWords?: string
+  /** Chat that sets up a connector (hub/connector-setup-start.ts). */
+  connectorSetup?: ConnectorSetup
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -340,6 +344,7 @@ function buildSystemContext(
   if (isInbox(t.projectId))
     info.push('Chat without a project: there is no coordinator and no repo. Reply directly to the user; only create files in the working folder.')
   parts.push(`## Thread\n${info.join('\n')}`)
+  if (opts.withMcp) parts.push(connectorSetupRules(t.id))
   if (opts.history) parts.push(`## Previous history (handover from another harness)\n${opts.history}`)
   return parts.filter(Boolean).join('\n\n')
 }
@@ -1291,6 +1296,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   startClock(t.id, t0)
   mark(t.id, 'routing')
   repo.setSetting(fallbackKey(t.id), routing.fallback ?? [])
+  if (opts.connectorSetup) setConnectorSetup(t.id, opts.connectorSetup)
   // Connectors deselected in the plus menu of the start page apply from the first message
   if (opts.fromDraft) {
     adoptDraftConnectors(t.projectId, t.id)

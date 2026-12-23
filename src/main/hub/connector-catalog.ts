@@ -357,7 +357,7 @@ export async function detectOAuth(url: string): Promise<boolean> {
 }
 
 /** Entry fresh from the registry (cache where possible): the option never comes from the renderer. */
-async function resolveEntry(name: string, version: string | null): Promise<CatalogEntry | null> {
+export async function catalogEntry(name: string, version: string | null): Promise<CatalogEntry | null> {
   const google = googleCatalogEntry(name)
   if (google) return google
   for (const { page } of cache.values()) {
@@ -388,7 +388,7 @@ export function dockerEnvFlags(opt: CatalogOption, env: { key: string }[]): stri
 
 /** Creates the connector from a catalog entry. Starts nothing; checking/signing in follows on a click in the UI. */
 export async function installFromCatalog(input: CatalogInstallInput): Promise<{ connector: ConnectorView; needsSignIn: boolean }> {
-  const entry = await resolveEntry(input.registryName, input.version ?? null)
+  const entry = await catalogEntry(input.registryName, input.version ?? null)
   const opt = entry?.options.find((o) => o.id === input.optionId)
   if (!entry || !opt) throw new Error(t('Entry no longer in the MCP Registry. Please search again.'))
   if (opt.unsupported) throw new Error(opt.unsupported)

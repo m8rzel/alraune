@@ -65,6 +65,10 @@ export const MCP_TOOL_NAMES = {
   scheduleCreate: 'schedule_create',
   scheduleList: 'schedule_list',
   scheduleDelete: 'schedule_delete',
+  /** Only in chats started with "Set up with agent" (src/main/hub/connector-setup.ts). */
+  connectorSetupStatus: 'connector_setup_status',
+  connectorSetupSave: 'connector_setup_save',
+  connectorSetupSignIn: 'connector_setup_sign_in',
   /** For claude --permission-prompt-tool mcp__leitstand__permission_request */
   permissionRequest: 'permission_request'
 } as const
@@ -88,6 +92,10 @@ export const MCP_UPFRONT_TOOLS: ReadonlySet<string> = new Set([
   'result_attach',
   // Immediately visible so that "every 10 minutes …" ends up here and not in the harness's CronCreate
   'schedule_create',
+  // Exist only in setup chats, so they cost nothing elsewhere
+  'connector_setup_status',
+  'connector_setup_save',
+  'connector_setup_sign_in',
   'thread_start',
   'thread_message',
   'thread_list'

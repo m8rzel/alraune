@@ -36,7 +36,7 @@ export class RoutingBrowserDriver implements BrowserDriver {
 
   constructor(
     private factories: Record<BrowserEngine, () => ShutdownableDriver>,
-    private setting: () => BrowserEngine
+    private setting: (key: string) => BrowserEngine
   ) {}
 
   private driver(engine: BrowserEngine): ShutdownableDriver {
@@ -73,7 +73,7 @@ export class RoutingBrowserDriver implements BrowserDriver {
 
   /** Which driver applies to a new open() with these options? */
   engineFor(opts: WindowOptions): BrowserEngine {
-    return effectiveBrowserEngine(this.setting(), deniedOf(opts))
+    return effectiveBrowserEngine(this.setting(opts.key), deniedOf(opts))
   }
 
   /** Driver in which the key is currently open (for tests and display). */

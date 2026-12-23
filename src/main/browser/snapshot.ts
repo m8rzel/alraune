@@ -138,8 +138,12 @@ const PRELUDE = String.raw`
 const SELECTOR =
   'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=""],[contenteditable=true],[onclick]'
 
+/** Longest name and value of a control. Setup chats need whole keys, which are replaced before the agent sees them. */
+export const FIELD_LIMITS = { name: 80, value: 60 }
+export const FULL_FIELD_LIMITS = { name: 2000, value: 2000 }
+
 /** Script: readable text + clickable elements with refs. */
-export function buildSnapshotScript(maxElements = MAX_ELEMENTS, maxText = MAX_TEXT): string {
+export function buildSnapshotScript(maxElements = MAX_ELEMENTS, maxText = MAX_TEXT, fields = FIELD_LIMITS): string {
   return `(() => {${PRELUDE}
   const all = Array.from(document.querySelectorAll(${JSON.stringify(SELECTOR)}));
   const out = [];
@@ -151,10 +155,10 @@ export function buildSnapshotScript(maxElements = MAX_ELEMENTS, maxText = MAX_TE
     if (out.length >= ${maxElements}) { more++; continue; }
     const tag = el.tagName.toLowerCase();
     const sensitive = isSensitive(el);
-    const item = { ref: refOf(el), role, name: clip(nameOf(el), 80), tag };
+    const item = { ref: refOf(el), role, name: clip(nameOf(el), ${fields.name}), tag };
     if (el.type && tag === 'input') item.type = String(el.type).toLowerCase();
     if (tag === 'a' && el.href) item.href = clip(el.href, 200);
-    if ((tag === 'input' || tag === 'textarea') && !sensitive && el.value && role === 'textbox') item.value = clip(String(el.value), 60);
+    if ((tag === 'input' || tag === 'textarea') && !sensitive && el.value && role === 'textbox') item.value = clip(String(el.value), ${fields.value});
     if (tag === 'select' && el.selectedOptions && el.selectedOptions[0]) item.value = clip(clean(el.selectedOptions[0].text), 60);
     if (role === 'checkbox' || role === 'radio' || role === 'switch') item.checked = !!(el.checked || el.getAttribute('aria-checked') === 'true');
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') item.disabled = true;
@@ -249,7 +253,7 @@ export function formatSnapshot(raw: RawSnapshot, opts: { maxText?: number } = {}
 }
 
 /** Validates the return value from the page, so a hostile page can't slip in broken structures. */
-export function sanitizeRawSnapshot(v: unknown): RawSnapshot {
+export function sanitizeRawSnapshot(v: unknown, fields = FIELD_LIMITS): RawSnapshot {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   const str = (x: unknown, n: number) => clipText(typeof x === 'string' ? x : '', n)
   const els = Array.isArray(o.elements) ? o.elements : []
@@ -261,10 +265,10 @@ export function sanitizeRawSnapshot(v: unknown): RawSnapshot {
     elements: els.slice(0, MAX_ELEMENTS).flatMap((x) => {
       const e = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
       if (typeof e.ref !== 'string' || !/^e\d+$/.test(e.ref)) return []
-      const out: SnapshotElement = { ref: e.ref, role: str(e.role, 30) || 'clickable', name: str(e.name, 80), tag: str(e.tag, 20) }
+      const out: SnapshotElement = { ref: e.ref, role: str(e.role, 30) || 'clickable', name: str(e.name, fields.name), tag: str(e.tag, 20) }
       if (typeof e.type === 'string') out.type = str(e.type, 20)
       if (typeof e.href === 'string') out.href = str(e.href, 200)
-      if (typeof e.value === 'string') out.value = str(e.value, 60)
+      if (typeof e.value === 'string') out.value = str(e.value, fields.value)
       if (typeof e.checked === 'boolean') out.checked = e.checked
       if (e.disabled === true) out.disabled = true
       if (e.sensitive === true) out.sensitive = true
