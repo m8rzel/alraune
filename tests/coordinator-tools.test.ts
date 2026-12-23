@@ -54,6 +54,15 @@ describe('Coordinator tool thread_list', () => {
 })
 
 describe('Long work goes to threads', () => {
+  it('independent tasks start next to a working thread, changes go into the running one', () => {
+    const role = coordinatorRole()
+    expect(role).toMatch(/belongs to that task[^\n]*thread_message[^\n]*while it is working/)
+    expect(role).toMatch(/task of its own: thread_start[^\n]*still working/)
+    const desc = (n: string) => coordinatorToolDefs(projectId).find((d) => d.name === n)!.description
+    expect(desc('thread_start')).toContain('side by side')
+    expect(desc('thread_message')).toMatch(/still working – use thread_start/)
+  })
+
   it('has no tools that write whole pages, but can still look, export and arrange', () => {
     const names = coordinatorToolDefs(projectId).map((t) => t.name)
     for (const n of ['artifact_publish', 'artifact_update', 'artifact_declare', 'design_create', 'design_set_board', 'design_add_board', 'whiteboard_create']) {
