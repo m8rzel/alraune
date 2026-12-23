@@ -1,15 +1,16 @@
 // Messages in the coordinator chat and in the thread, in the style of the Claude iOS app: user as a light accent-tinted bubble
 // on the right, answers as running text without avatar and name row. Plus thread and artifact cards, decisions
-// (with a custom answer) and plain activity rows. Long press on a message opens the menu (MessageMenu):
+// (with a custom answer) and one quiet line for the technical steps between two answers. Long press on a message opens the menu (MessageMenu):
 // react, reply, copy, select, delete and edit your own; reactions show as pills below the message.
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
-import { ChevronDown, ChevronRight, CornerDownRight, File as FileIcon, MessageCircle, FileText, Image as ImageIcon, Wrench } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, CornerDownRight, File as FileIcon, MessageCircle, FileText, Image as ImageIcon } from 'lucide-react-native'
 import type { Artifact, Decision, Message, Thread } from '@/api/contract'
 import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
 import { harnessMeta, plainText, quoteFor, threadDot } from '@/lib/format'
+import { groupSteps, stepCount, stepRows, type StepRow } from '@/lib/steps'
 import { toolImageNote, toolLabel } from '@/lib/tool-labels'
 import { useAction } from '@/lib/useAction'
 import type { Transport } from '@/api/transport'
@@ -71,8 +72,8 @@ export function MessageList({
     else if (th) router.push({ pathname: '/thread/[id]', params: { id: th[1], mac: macId } })
   }
   const shownDecisions = new Set<string>()
-  const out = groupTools(withoutRoutedThreadCards(withoutCovered(messages))).map((item) => {
-    if (Array.isArray(item)) return <ToolRun key={`tools-${item[0].id}`} list={item} />
+  const out = groupSteps(withoutRoutedThreadCards(withoutCovered(messages)).filter(hasText)).map((item) => {
+    if (Array.isArray(item)) return <StepsLine key={`steps-${item[0].id}`} list={item} />
     const m = item
     const meta = m.meta ?? {}
     if (m.role === 'user') {
@@ -156,22 +157,11 @@ export function MessageList({
           />
         )
       }
-      case 'activity':
-        return (
-          <View key={m.id} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-            <View style={{ paddingTop: 3 }}>
-              <Wrench size={13} color={c.muted} strokeWidth={1.8} />
-            </View>
-            <Txt size={13} color={c.muted} lines={2} style={{ flex: 1, fontFamily: fonts.regular }}>
-              {m.content}
-            </Txt>
-          </View>
-        )
       case 'status':
       case 'result_files':
         return (
           <Txt key={m.id} size={13} color={c.muted}>
-            {m.kind === 'result_files' ? toolImageNote(m.content) : m.content}
+            {m.content}
           </Txt>
         )
       case 'error':
@@ -291,65 +281,73 @@ function withoutCovered(messages: Message[]): Message[] {
   return covered.size ? messages.filter((m) => !(m.role === 'thread' && covered.has(m.id))) : messages
 }
 
-/** Combine consecutive tool calls and results into one block (as on the desktop). */
-function groupTools(messages: Message[]): (Message | Message[])[] {
-  const out: (Message | Message[])[] = []
-  for (const m of messages) {
-    if (m.role !== 'user' && (m.kind === 'tool_use' || m.kind === 'tool_result')) {
-      const last = out[out.length - 1]
-      if (Array.isArray(last)) last.push(m)
-      else out.push([m])
-    } else out.push(m)
-  }
-  return out
-}
+/** Result files come without a note most of the time; the phone shows only the note, so such a message would be an empty gap. */
+const hasText = (m: Message) => m.kind !== 'result_files' || !!m.content.trim()
 
 const labelOf = (m: Message) => {
+  if (m.kind === 'activity') return m.content
+  if (m.kind === 'result_files') return toolImageNote(m.content)
   const meta = m.meta ?? {}
-  return toolLabel(typeof meta.name === 'string' ? meta.name : m.content.split(/[\s(]/)[0], meta.input)
+  return toolLabel(typeof meta.name === 'string' && meta.name ? meta.name : m.content.split(/[\s(]/)[0], meta.input)
 }
 
-/** One subtle line "Read file, Search code · 5×"; commands and output only after tapping. */
-function ToolRun({ list }: { list: Message[] }) {
+/** One quiet line "23 steps" for everything between two answers. Tapping lists the steps in plain words, tapping a step shows its command and output. */
+function StepsLine({ list }: { list: Message[] }) {
   const { c } = useTheme()
   const [open, setOpen] = useState(false)
-  const uses = list.filter((m) => m.kind === 'tool_use')
-  const names = [...new Set(uses.map(labelOf))]
-  const shown = names.slice(0, 3)
+  const count = stepCount(list)
+  const label = tn(count, '{count} step', '{count} steps')
   const Chevron = open ? ChevronDown : ChevronRight
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 4 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={t('{tools}, {count} steps', { tools: names.join(', ') || t('Tools'), count: uses.length || list.length })}
+        accessibilityLabel={label}
         onPress={() => setOpen((o) => !o)}
-        hitSlop={6}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '100%', opacity: pressed ? 0.6 : 1 })}
+        hitSlop={12}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', opacity: pressed ? 0.6 : 1 })}
       >
-        <Wrench size={13} color={c.muted} strokeWidth={1.8} />
-        <Txt size={13} color={c.muted} lines={1} style={{ flexShrink: 1 }}>
-          {shown.join(', ') || t('Tools')}
-          {names.length > shown.length ? t(' and {count} more', { count: names.length - shown.length }) : ''}
+        <Txt size={14} color={c.muted}>
+          {label}
         </Txt>
-        <Txt size={13} color={c.muted}>
-          · {uses.length || list.length}×
-        </Txt>
-        <Chevron size={12} color={c.muted} strokeWidth={1.8} />
+        <Chevron size={14} color={c.muted} strokeWidth={1.8} />
       </Pressable>
       {open ? (
-        <View style={{ gap: 8, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.pop }}>
-          {list.map((m) => (
-            <View key={m.id} style={{ gap: 2 }}>
-              {m.kind === 'tool_use' ? (
-                <Txt size={12} weight="semibold" color={c.text2}>
-                  {labelOf(m)}
-                </Txt>
-              ) : null}
-              <Txt size={11.5} color={m.kind === 'tool_result' ? c.muted : c.ink} selectable lines={8} style={{ fontFamily: fonts.mono, lineHeight: 17 }}>
-                {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
-              </Txt>
-            </View>
+        <View style={{ paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: c.line2 }}>
+          {stepRows(list, labelOf).map((r) => (
+            <StepLine key={r.id} row={r} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+function StepLine({ row }: { row: StepRow }) {
+  const { c } = useTheme()
+  const [open, setOpen] = useState(false)
+  const text = row.count > 1 ? `${row.label} · ${row.count}×` : row.label
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={text}
+        disabled={!row.details.length}
+        onPress={() => setOpen((o) => !o)}
+        style={({ pressed }) => ({ minHeight: 36, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+      >
+        <Txt size={14} color={open ? c.ink : c.muted} lines={1}>
+          {text}
+        </Txt>
+      </Pressable>
+      {open ? (
+        <View style={{ gap: 8, marginBottom: 8, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.pop }}>
+          {row.details.map((m) => (
+            <Txt key={m.id} size={11.5} color={m.kind === 'tool_result' ? c.muted : c.ink} selectable lines={8} style={{ fontFamily: fonts.mono, lineHeight: 17 }}>
+              {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
+            </Txt>
           ))}
         </View>
       ) : null}
