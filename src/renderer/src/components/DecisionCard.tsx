@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { t } from '@shared/i18n'
-import { Check, ShieldQuestion } from 'lucide-react'
-import { SENSITIVE_ITEMS } from '@shared/api/phase2'
+import { Check } from 'lucide-react'
 import type { Decision } from '@shared/types'
 import { run } from '../lib/api'
 import { cx } from '../lib/format'
-import { useStore } from '../lib/store'
+import { PermissionCard } from './PermissionCard'
 
 /** Started free texts per decision: survive unmounting the card in virtualized lists. */
 const drafts = new Map<string, string | null>()
@@ -20,9 +19,6 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
     setFreeState(v)
   }
   const open = decision.status === 'open'
-  const s = useStore()
-  // Permission request from the sensitive list: hint where the entry can be switched off
-  const sensitive = decision.kind === 'permission' ? SENSITIVE_ITEMS.find((x) => x.id === decision.meta?.sensitive) : undefined
   const answer = async (a: string) => {
     setSending(a)
     await run('decisions.answer', decision.id, a)
@@ -56,27 +52,17 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
     )
   }
 
+  if (decision.kind === 'permission') return <PermissionCard decision={decision} sending={sending} free={free} setFree={setFree} answer={answer} />
+
   const letter = (i: number) => String.fromCharCode(65 + i)
   const chosenIdx = decision.options.findIndex((o) => o.id === decision.answer)
   return (
-    <div className={cx('flex flex-col gap-2.5 rounded-[14px] border p-3.5', decision.kind === 'permission' ? 'border-[#E6D3A8] bg-[#FFFBF0]' : 'border-line2 bg-surface')}>
+    <div className="flex flex-col gap-2.5 rounded-[14px] border border-line2 bg-surface p-3.5">
       <div className="flex items-start gap-2 read-[14px] font-medium">
-        {decision.kind === 'permission' && <ShieldQuestion size={16} className="mt-0.5 flex-none text-[#7A5B12]" />}
-        <span className="flex-1">
-          {decision.kind === 'permission' && <span className="mr-1 text-[#7A5B12]">{t('Permission request:')}</span>}
-          {decision.question}
-        </span>
+        <span className="flex-1">{decision.question}</span>
         {!open && <span className="flex-none read-[12px] leading-[1.35] font-normal text-muted">{decision.status === 'cancelled' ? t('Cancelled') : t('Answered')}</span>}
       </div>
       {decision.recommendation && open && <span className="read-[13px] leading-normal text-muted">{decision.recommendation}</span>}
-      {sensitive && open && (
-        <span className="read-[12.5px] text-muted">
-          {t('Sensitive: {item}', { item: t(sensitive.label) })} ·{' '}
-          <button className="underline decoration-line3 underline-offset-2 hover:text-ink" onClick={() => s.openSettings('permissions')}>
-            {t('can be turned off in Settings')}
-          </button>
-        </span>
-      )}
       {decision.options.map((o, i) => {
         const isChosen = !open && i === chosenIdx
         return (

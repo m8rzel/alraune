@@ -1,5 +1,6 @@
 // Setup chat for a connector: rules for the agent and its tools (connector_setup_*). They exist only in chats started
 // with "Set up with agent" and only for that one connector; a new address or command always needs the user's yes.
+import type { PermissionCardView } from '@shared/permission-card'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { CatalogEntry, CatalogOption, ConnectorInput, ConnectorView } from '@shared/api/hub'
@@ -124,7 +125,8 @@ async function confirmTarget(projectId: string, threadId: string, title: string,
       question: local
         ? t('The connector “{name}” should start this command on your computer: {target}', { name: title, target })
         : t('The connector “{name}” should connect to this address: {target}', { name: title, target }),
-      options: [t('Allow'), t('Deny')]
+      options: [t('Allow'), t('Deny')],
+      meta: { card: { title: local ? t('Start command on your computer') : t('Connect to this address'), target, note: t('Connector “{name}”', { name: title }) } satisfies PermissionCardView }
     },
     signal
   )

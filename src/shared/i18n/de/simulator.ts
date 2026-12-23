@@ -5,6 +5,8 @@ const simulator: Record<string, string> = {
   '{device} is in use by another thread.': '{device} wird gerade in einem anderen Thread benutzt.',
   '{device} is in use by the thread “{title}”.': '{device} wird gerade im Thread „{title}“ benutzt.',
   '{count} simulators are already running, more would slow this computer down. Shut one down first.': 'Es laufen schon {count} Simulatoren, mehr würden diesen Computer ausbremsen. Fahr zuerst einen herunter.',
+  'Operate simulator {device}': 'Simulator {device} bedienen',
+  'It was started outside {product} and may show something you are working on.': 'Er wurde außerhalb von {product} gestartet und zeigt vielleicht etwas, an dem du gerade arbeitest.',
   'Thread “{title}” wants to operate the simulator {device}.': 'Thread „{title}“ möchte den Simulator {device} bedienen.',
   'Thread “{title}” wants to operate the simulator {device}. It was started outside {product} and may show something you are working on.':
     'Thread „{title}“ möchte den Simulator {device} bedienen. Er wurde außerhalb von {product} gestartet und zeigt vielleicht etwas, woran du gerade arbeitest.',

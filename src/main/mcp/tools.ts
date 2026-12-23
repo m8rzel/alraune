@@ -10,6 +10,7 @@ import { postMessage, pushCoordinatorNote } from '../coordinator/chat'
 import { isQueuedOrigin } from '../coordinator/turn-origin'
 import { newId } from '../db/db'
 import { slugify } from '../db/repo'
+import type { PermissionCardView } from '@shared/permission-card'
 import { answerDecision, createDecision, waitForDecision } from '../services/decisions'
 import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
@@ -309,6 +310,13 @@ function withAccount(toolName: string): string {
   return c ? `${connectorTitle(c)}: ${tool}` : toolName
 }
 
+/** Short form of the request for the card (shared/permission-card.ts); the target is always complete. */
+export function toolCard(toolName: string, input: Record<string, unknown>, shownTool: string, what: string): PermissionCardView {
+  if (toolName === 'Bash' && typeof input.command === 'string') return { title: t('Run command'), target: what }
+  if (['Edit', 'MultiEdit', 'Write'].includes(toolName) && typeof input.file_path === 'string') return { title: t('Change file'), target: what }
+  return { title: t('Use “{tool}”', { tool: shownTool }), target: what }
+}
+
 /** Opens the permission card, waits for the answer and remembers "always allow". Returns the chosen option ID. */
 async function askPermissionCard(
   scope: { projectId: string; threadId: string | null },
@@ -330,7 +338,7 @@ async function askPermissionCard(
     question: thread ? t('Thread “{title}” wants to run “{tool}”: {what}', { title: thread.title, tool: shownTool, what }) : t('The agent wants to run “{tool}”: {what}', { tool: shownTool, what }),
     options: options.map((o) => o.label),
     recommendation: null,
-    meta: { toolName, input, reason: check.reason, remember: check.remember, sensitive: check.sensitive ?? null }
+    meta: { toolName, input, reason: check.reason, remember: check.remember, sensitive: check.sensitive ?? null, card: toolCard(toolName, input, shownTool, what) }
   })
   // openDecision assigns o1..oN → map to meaningful IDs via the position
   const answer = await waitForDecision(d.id, signal)

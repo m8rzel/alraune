@@ -1,5 +1,6 @@
 // Browser logic for the MCP tools: website permissions, extra cards for forms, activity cards.
 // Without Electron (the window sits behind BrowserDriver), testable with a substitute driver.
+import type { PermissionCardView } from '@shared/permission-card'
 import { getRepo } from '../context'
 import { requestDecisionAndWait } from '../mcp/tools'
 import { getPermissions } from '../permissions/store'
@@ -235,7 +236,7 @@ export async function ensureSiteAllowed(scope: BrowserScope, site: string, url: 
           kind: 'permission',
           question: askOpen(scope, site, clip(url, 120)),
           options: siteOptions(),
-          meta: { browserSite: site, url }
+          meta: { browserSite: site, url, card: { title: t('Open {site}', { site }), target: url } satisfies PermissionCardView }
         },
         signal
       )
@@ -348,7 +349,12 @@ export async function browserClick(scope: BrowserScope, ref: string, signal?: Ab
       scope,
       askSubmit(scope, site, label, !!info.inLoginForm),
       t('Allow submitting'),
-      { browserSite: site, url: page.url, ref },
+      {
+        browserSite: site,
+        url: page.url,
+        ref,
+        card: { title: info.inLoginForm ? t('Submit sign-in form on {site}', { site }) : t('Submit form on {site}', { site }), note: t('Button {label}', { label }) } satisfies PermissionCardView
+      },
       signal
     )
   }
@@ -392,7 +398,17 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
       scope,
       askType(scope, site, label, info.inLoginForm ? (opts.submit ? 'login-submit' : 'login') : 'submit', clip(text, 60)),
       opts.submit ? t('Allow submitting') : t('Allow typing'),
-      { browserSite: site, url: page.url, ref },
+      {
+        browserSite: site,
+        url: page.url,
+        ref,
+        card: {
+          title: !info.inLoginForm ? t('Submit form on {site}', { site }) : opts.submit ? t('Fill in and submit sign-in form on {site}', { site }) : t('Type into sign-in form on {site}', { site }),
+          note: t('Field {label}', { label }),
+          // Text for a sign-in form stays off the card, as in the question
+          ...(info.inLoginForm ? {} : { target: text })
+        } satisfies PermissionCardView
+      },
       signal
     )
   }

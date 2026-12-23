@@ -23,6 +23,7 @@ export default {
   'Deny': 'Ablehnen',
   'Thread “{title}”': 'Thread „{title}“',
   'The coordinator': 'Der Koordinator',
+  'Control app “{app}”': 'App „{app}“ steuern',
   '{who} wants to control the app “{app}”: {action}': '{who} will die App „{app}“ steuern: {action}',
   'denied: {action}': 'abgelehnt: {action}',
   '{count} apps': '{count} Apps',

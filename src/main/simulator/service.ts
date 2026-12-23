@@ -1,5 +1,6 @@
 // Simulator logic for the tab and the sim_* tools: one device per thread, permissions, limits, live picture, cleanup.
 // No Electron import (the driver sits behind SimulatorDriver); testable with a fake driver.
+import type { PermissionCardView } from '@shared/permission-card'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { totalmem } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
@@ -614,11 +615,15 @@ async function ensureDevice(scope: SimScope, d: DriverDevice, signal?: AbortSign
     const question = foreign
       ? t('Thread “{title}” wants to operate the simulator {device}. It was started outside {product} and may show something you are working on.', vars)
       : t('Thread “{title}” wants to operate the simulator {device}.', vars)
+    const card: PermissionCardView = {
+      title: t('Operate simulator {device}', vars),
+      note: foreign ? `${t('It was started outside {product} and may show something you are working on.', vars)}\n\n${note}` : note
+    }
     const [allowOnce, always, deny] = siteOptions()
     p = (async () => {
       const r = await requestDecisionAndWait(
         // Deliberately without meta.toolName: a later change of the permission level must not answer this card
-        { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question: `${question}\n\n${note}`, options: foreign ? [allowOnce, deny] : [allowOnce, always, deny], meta: { simulator: d.udid } },
+        { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question: `${question}\n\n${note}`, options: foreign ? [allowOnce, deny] : [allowOnce, always, deny], meta: { simulator: d.udid, card } },
         signal
       )
       const choice = foreign ? (r.answer === 'o1' || r.label === allowOnce ? 'once' : 'deny') : siteChoiceFromAnswer(r.answer)

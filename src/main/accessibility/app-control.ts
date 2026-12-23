@@ -3,6 +3,7 @@
 // a "Permission missing" card in the thread. 2. Permission card per app (once / for the thread / always for the project / deny).
 // 3. Execution via the Swift helper (ax-backend.ts). 4. Activity card in the thread.
 // Without Electron: the permission check is set in registerBrowserIpc() (setTrustCheck).
+import type { PermissionCardView } from '@shared/permission-card'
 import { execFileSync } from 'node:child_process'
 import type { AppControlAction, AppControlGrant, AppControlStatus } from '@shared/api/browser'
 import { getRepo } from '../context'
@@ -327,7 +328,7 @@ export async function ensureAppControlAllowed(scope: AppControlScope, app: strin
         kind: 'permission',
         question: t('{who} wants to control the app “{app}”: {action}', { who: who(scope), app: label, action }),
         options: APP_OPTIONS.map((o) => t(o)),
-        meta: { appControl: true, app: label, appKey: key, action }
+        meta: { appControl: true, app: label, appKey: key, action, card: { title: t('Control app “{app}”', { app: label }), target: action } satisfies PermissionCardView }
       },
       signal
     )

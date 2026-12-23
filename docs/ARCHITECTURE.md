@@ -54,6 +54,13 @@ mobile/                    iPhone app (Expo, expo-router), its own package.json,
                            contract mobile/src/api/contract.ts, README there
 ```
 
+## Permission cards
+
+`Decision.kind: 'permission'` is drawn by `components/PermissionCard.tsx`: short question, exact target, buttons; once
+answered, one line that can be opened. Whoever opens a card passes `meta.card` (`shared/permission-card.ts`: title without
+a question mark, complete `target`, `note`) next to the full sentence in `question` (notifications, phone, older versions).
+Denying is always the last option.
+
 ## Rules
 
 - Language: identifiers (files, variables, functions, types) in **English**. UI texts are translated: **English** is the
