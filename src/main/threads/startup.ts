@@ -3,13 +3,14 @@
 import { refreshHarnesses } from '../harness/registry'
 import { registerStarter } from '../services/startup'
 import { collectInterruptedAtStartup } from './interrupted'
-import { initThreadManager } from './manager'
+import { initThreadManager, settleDirectThreads } from './manager'
 
 registerStarter('threads', () => {
   initThreadManager()
   // Pause crash leftovers and remember them together with the threads running at quit as a notice
   const n = collectInterruptedAtStartup()
   if (n) console.log(`[threads] ${n} interrupted threads set to "stopped"`)
+  settleDirectThreads()
   // Don't block: detection calls CLIs
   void refreshHarnesses().catch((err) => console.error('[harness] Detection failed:', err))
 

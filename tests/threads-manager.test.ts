@@ -21,6 +21,7 @@ import { setOnlineProbe } from '../src/main/net/online'
 import {
   prewarmNewChat,
   recoverCrashedThreads,
+  settleDirectThreads,
   resumeThread,
   runningThreadIds,
   sendToThread,
@@ -169,6 +170,21 @@ describe('ThreadManager', () => {
     expect(repo.getThread(t.id)).toMatchObject({ status: 'done', stepText: 'Fertig – nichts geändert' })
   })
 
+  it('on app start: finished threads without an own branch leave "Ready for review", the order stays', () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Alt', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
+    const make = (patch: object) => repo.updateThread(repo.createThread({ projectId: p.id, title: 'A', harness: 'claude-code', status: 'review' }).id, { stepText: 'Fertig – Review bereit', ...patch })
+    const direct = make({})
+    const own = make({ branch: 'leitstand/a-1' })
+    const away = make({ lockedByDevice: 'Mac mini' })
+    const asks = make({ status: 'needs_you', stepText: 'Welche Farbe?' })
+    settleDirectThreads()
+    expect(repo.getThread(direct.id)).toMatchObject({ status: 'done', stepText: 'Fertig', updatedAt: direct.updatedAt })
+    expect(repo.getThread(own.id)).toMatchObject({ status: 'review', stepText: 'Fertig – Review bereit' })
+    expect(repo.getThread(away.id)!.status).toBe('review')
+    expect(repo.getThread(asks.id)!.status).toBe('needs_you')
+  })
+
   it('follow-up message resumes the session; during a run it lands in the queue', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
@@ -182,7 +198,8 @@ describe('ThreadManager', () => {
     await waitForThreadIdle(t.id)
     expect(claude.inputs).toHaveLength(2)
     expect(claude.inputs[1]).toMatchObject({ prompt: 'und weiter', resumeSessionId: 'sess-a' })
-    expect(repo.getThread(t.id)!.status).toBe('review')
+    // works directly in the project folder: nothing to apply, so it does not wait for a review
+    expect(repo.getThread(t.id)).toMatchObject({ status: 'done', stepText: 'Fertig', unread: true })
     // coordinator start: no thread_card, but summary
     expect(repo.listMessages(p.id, null).map((m) => m.kind)).toEqual(['text'])
     expect(repo.listMessages(p.id, t.id).find((m) => m.content === 'los')?.role).toBe('coordinator')
@@ -203,7 +220,7 @@ describe('ThreadManager', () => {
     await sendToThread(t.id, 'versuch du es', { harness: 'codex', switchMode: 'once' })
     await waitForThreadIdle(t.id)
     const after = repo.getThread(t.id)!
-    expect(after).toMatchObject({ harness: 'codex', sessionId: 'cx-1', status: 'review' })
+    expect(after).toMatchObject({ harness: 'codex', sessionId: 'cx-1', status: 'done' })
     expect(codex.inputs[0].resumeSessionId).toBeNull()
     expect(codex.inputs[0].systemContext).toContain('Previous history')
     expect(codex.inputs[0].systemContext).toContain('mach was')
@@ -236,7 +253,7 @@ describe('ThreadManager', () => {
     await waitForThreadIdle(t.id)
     expect(claude.inputs[1]).toMatchObject({ resumeSessionId: 'sess-h', prompt: 'Continue where you left off.' })
     expect(threadsPausedForHandoff(p.id)).toEqual([])
-    expect(repo.getThread(t.id)!.status).toBe('review')
+    expect(repo.getThread(t.id)!.status).toBe('done')
 
     const crashed = repo.createThread({ projectId: p.id, title: 'C', harness: 'claude-code', status: 'running' })
     const half = repo.addMessage({ projectId: p.id, threadId: crashed.id, role: 'thread', kind: 'text', content: 'Ich schrei', meta: { streaming: true } })

@@ -67,7 +67,7 @@ export function registerThreadIpc(): void {
     const cur = repo.getThread(threadId)
     if (!cur) throw new Error(tr('Thread not found'))
     assertThreadUnlocked(threadId)
-    const t = repo.updateThread(threadId, at ? { reminderAt: at, status: 'reminder' } : { reminderAt: null, status: cur.status === 'reminder' ? 'review' : cur.status })
+    const t = repo.updateThread(threadId, at ? { reminderAt: at, status: 'reminder' } : { reminderAt: null, status: cur.status === 'reminder' ? (cur.branch ? 'review' : 'done') : cur.status })
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
   })
   handle('threads.delete', (threadId) => deleteThread(threadId, { trash: (path) => shell.trashItem(path) }))

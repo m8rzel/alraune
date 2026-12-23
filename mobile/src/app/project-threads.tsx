@@ -1,5 +1,5 @@
 // Threads of a project, opened from the coordinator chat (list button at the top right), laid out like in Claude:
-// artifact previews in a row at the top, then collapsible groups "Waiting for you", "In progress", "Inactive".
+// artifact previews in a row at the top, then collapsible groups "Waiting for you", "In progress", "Ready for review", "Inactive".
 import { useState } from 'react'
 import { Pressable, ScrollView, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -14,17 +14,19 @@ import { useMacData } from '@/state/data'
 import { fonts, useTheme } from '@/theme'
 import { t, tn } from '@/i18n'
 
-type GroupId = 'waiting' | 'running' | 'inactive'
+type GroupId = 'waiting' | 'running' | 'review' | 'inactive'
 
 function groupOf(th: Thread): GroupId {
   if (needsYou(th.status)) return 'waiting'
   if (th.status === 'running' || th.status === 'queued') return 'running'
+  if (th.status === 'review') return 'review'
   return 'inactive'
 }
 
 const GROUPS: { id: GroupId; label: string }[] = [
   { id: 'waiting', label: 'Waiting for you' },
   { id: 'running', label: 'In progress' },
+  { id: 'review', label: 'Ready for review' },
   { id: 'inactive', label: 'Inactive' },
 ]
 

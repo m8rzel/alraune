@@ -216,6 +216,16 @@ export function initThreadManager(): void {
   })
 }
 
+/**
+ * On app start: finished threads without an own branch from before this rule go from "Review bereit" to "Erledigt", since
+ * there is nothing to apply. Written directly, so that updated_at and with it the order of the lists stays.
+ */
+export function settleDirectThreads(): number {
+  return getRepo()
+    .db.prepare("UPDATE threads SET status = 'done', step_text = CASE WHEN step_text IN ('Done – ready for review', 'Fertig – Review bereit') THEN ? ELSE step_text END WHERE status = 'review' AND branch IS NULL AND locked_by_device IS NULL")
+    .run(tr('Done', undefined, 'finished')).changes
+}
+
 /** On app start: set threads that were still running, waiting to start or waiting on a card at crash time to 'stopped'. */
 export function recoverCrashedThreads(): number {
   const repo = getRepo()
@@ -1059,12 +1069,14 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     repo.addEvent('harness.limit_cleared', { harness: t.harness, ...accountMeta }, t.projectId, t.id)
     emitUi({ type: 'harness.updated' })
   }
-  // Only read (no file changed, no commit): nothing to review – straight to "Erledigt" instead of "Review bereit"
-  const untouched = !failed && (await threadDiff(t.id).then((d) => d.available && !d.files.length && !d.commits && !d.uncommitted, () => false))
-  const status: ThreadStatus = failed ? 'failed' : untouched ? 'done' : 'review'
+  // Without an own branch (chat, project folder) there is nothing to apply; only read (no file changed, no commit): nothing
+  // to review either. Both go straight to "Erledigt" instead of "Review bereit".
+  const direct = !cur.branch
+  const untouched = !failed && !direct && (await threadDiff(t.id).then((d) => d.available && !d.files.length && !d.commits && !d.uncommitted, () => false))
+  const status: ThreadStatus = failed ? 'failed' : direct || untouched ? 'done' : 'review'
   const done = patchThread(t.id, {
     status: cur.status === 'needs_you' && !failed ? 'needs_you' : status,
-    stepText: failed ? (limitHit ? tr('Limit reached') : tr('Failed')) : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
+    stepText: failed ? (limitHit ? tr('Limit reached') : tr('Failed')) : direct ? tr('Done', undefined, 'finished') : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
     unread: true
   })
   addMsg({

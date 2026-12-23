@@ -50,6 +50,8 @@ export default function Home() {
     id === INBOX_PROJECT_ID ? t(INBOX_LABEL) : (projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((p) => p.id === id)?.name ?? '')
   const openThread = (th: Thread, macId: string) => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac: macId } })
 
+  // A question with a card is already listed as a decision, so its thread is not listed a second time
+  const asked = new Set(decisions.results.flatMap((r) => (r.data ?? []).map((x) => `${r.conn.mac.id}:${x.decision.threadId}`)))
   const waiting: Item[] = [
     ...decisions.results.flatMap((r) =>
       (r.data ?? []).map((x) => ({
@@ -62,7 +64,7 @@ export default function Home() {
     ),
     ...status.results.flatMap((r) =>
       (r.data?.activeThreads ?? [])
-        .filter((th) => needsYou(th.status))
+        .filter((th) => needsYou(th.status) && !asked.has(`${r.conn.mac.id}:${th.id}`))
         .map((th) => ({
           key: `t:${r.conn.mac.id}:${th.id}`,
           dot: threadDot(th),
