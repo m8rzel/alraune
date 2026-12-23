@@ -132,7 +132,7 @@ async function uiAudit(app, w, data) {
 
     const picker = w.getByRole('button', { name: /Message target/ })
     check((await picker.count()) === 1 && !(await picker.isDisabled()), 'Harness picker on the home screen is usable (without a project)')
-    const placeholder = (await w.locator('textarea').first().getAttribute('placeholder')) ?? ''
+    const placeholder = (await w.locator('[contenteditable][role=combobox]').first().getAttribute('aria-placeholder')) ?? ''
     check(!/project first/i.test(placeholder), `Input possible without a project ("${placeholder}")`)
     await picker.click()
     await sleep(400)
@@ -152,7 +152,7 @@ async function uiAudit(app, w, data) {
       const haiku = dialog.getByRole('button', { name: /haiku/i }).first()
       if (await haiku.count()) await haiku.click()
       await w.keyboard.press('Escape')
-      await w.locator('textarea').first().fill('Reply only with the word OK. No tools, no files.')
+      await w.locator('[contenteditable][role=combobox]').first().fill('Reply only with the word OK. No tools, no files.')
       await w.keyboard.press('Enter')
       const inv = (c, ...a) => w.evaluate(([c, a]) => window.leitstand.invoke(c, ...a), [c, a])
       let d

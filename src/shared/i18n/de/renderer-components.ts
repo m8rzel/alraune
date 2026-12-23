@@ -541,6 +541,7 @@ export default {
   'Doc “{title}” created': 'Doc „{title}“ angelegt',
   'Templates for documents': 'Vorlagen für Dokumente',
   'Template:': 'Vorlage:',
+  'Claude artifact': 'Claude-Artefakt',
   // Integration pass
   'Local on this Mac': 'Lokal auf diesem Mac',
   'relocate\u0004Move': 'Umziehen',

@@ -64,7 +64,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     await w.getByText('Demo', { exact: true }).first().click()
     await sleep(1000)
     // Input field: pick one account with "/"
-    const field = w.locator('textarea').last()
+    const field = w.locator('[contenteditable][role=combobox]').last()
     await field.click()
     await w.keyboard.type('/gmail')
     await sleep(600)

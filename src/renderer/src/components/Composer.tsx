@@ -15,12 +15,12 @@ import type { ConnectorPick, PluginPickItem, SkillPickItem, ThreadConnector } fr
 import { AttachmentTile, ReplyTile } from './Attachments'
 import { joinReplies, type SelectionAnswer } from '../lib/quote'
 import { INBOX_PROJECT_ID } from '@shared/types'
-import { useFontSize } from '../lib/fontSize'
 import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, type MenuEntry } from './Menu'
 import { TypeSwatch } from './library/types'
 import { DOC_TEMPLATES } from './docTemplates'
+import { LinkField, type LinkFieldHandle } from './composer/LinkField'
 import { LevelMeter, type LevelSource } from './composer/LevelMeter'
 import { connectorTag, createTag, pluginTag, skillTag, TAG_TILES, TagPill, tagLook } from './composer/Tags'
 
@@ -339,7 +339,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     }),
     []
   )
-  const ref = useRef<HTMLTextAreaElement>(null)
+  const ref = useRef<LinkFieldHandle>(null)
   const textRef = useRef(text)
   textRef.current = text
   const liveRef = useRef<HTMLDivElement>(null)
@@ -351,7 +351,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     get: () => {
       const el = ref.current
       const txt = textRef.current
-      const caret = el && document.activeElement === el ? el.selectionStart : (caretRef.current ?? txt.length)
+      const caret = el?.focused ? el.selectionStart : (caretRef.current ?? txt.length)
       return { text: txt, caret: Math.min(caret, txt.length) }
     },
     set: (txt, caret) => {
@@ -366,7 +366,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     if (dictation.active || caret === null || !el) return
     pendingCaret.current = null
     // Only bring the focus back if it isn't somewhere else by now (late final result after a click into another field)
-    const elsewhere = document.activeElement && document.activeElement !== document.body && document.activeElement !== el
+    const elsewhere = document.activeElement && document.activeElement !== document.body && !el.focused
     if (!elsewhere) el.focus()
     el.setSelectionRange(caret, caret)
   }, [dictation.active, text])
@@ -383,13 +383,6 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
     return () => window.removeEventListener('keydown', onKey)
   }, [dictation.active])
 
-  const [readSize] = useFontSize('read')
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = '0px'
-    el.style.height = Math.min(size === 'lg' ? 260 : 220, el.scrollHeight) + 'px'
-  }, [text, size, dictation.active, readSize])
   useEffect(() => {
     if (autoFocus) ref.current?.focus()
   }, [autoFocus])
@@ -666,8 +659,8 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
   const createPlaceholder = tags.map((x) => tagLook(x).placeholder).find(Boolean)
   const shownPlaceholder = createPlaceholder ?? placeholder
   const fieldCls = cx(
-          'min-w-0 resize-none border-0 bg-transparent px-1 text-ink outline-none placeholder:text-faint disabled:cursor-not-allowed',
-          lg ? 'min-h-[48px] read-[16px] leading-[1.5]' : sm ? 'read-[14px] leading-[1.45]' : 'min-h-[26px] read-[15px] leading-[1.5]'
+          'min-w-0 px-1 text-ink outline-none',
+          lg ? 'max-h-[260px] min-h-[48px] read-[16px] leading-[1.5]' : sm ? 'max-h-[220px] read-[14px] leading-[1.45]' : 'max-h-[220px] min-h-[26px] read-[15px] leading-[1.5]'
         )
 
   return (
@@ -760,7 +753,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
               void send()
             }
           }}
-          className={cx(fieldCls, 'cursor-text overflow-y-auto break-words whitespace-pre-wrap', lg ? 'max-h-[260px]' : 'max-h-[220px]')}
+          className={cx(fieldCls, 'cursor-text overflow-y-auto break-words whitespace-pre-wrap')}
         >
           {live.before}
           {live.interim && <span className="text-muted italic">{live.interim}</span>}
@@ -768,21 +761,18 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
           {!live.before && !live.interim && !live.after && <span className="text-faint">{t('Speak now …')}</span>}
         </div>
       ) : (
-      <textarea
+      <LinkField
         ref={ref}
-        rows={1}
         value={text}
         disabled={disabled}
         aria-label={shownPlaceholder}
         placeholder={shownPlaceholder}
-        role="combobox"
-        aria-multiline
         aria-autocomplete="list"
         aria-expanded={slashOpen}
         aria-controls={slashOpen ? slashListId : undefined}
         aria-activedescendant={slashOpen ? `${slashListId}-${Math.min(slashIndex, slashItems.length - 1)}` : undefined}
-        onChange={(e) => setText(e.target.value)}
-        onSelect={(e) => (caretRef.current = e.currentTarget.selectionStart)}
+        onChange={setText}
+        onCaret={(at) => (caretRef.current = at)}
         onFocus={onFocus}
         onKeyDown={(e) => {
           if (slashOpen && !e.nativeEvent.isComposing) {
@@ -804,7 +794,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
             }
           }
           // Backspace with the cursor at the very start removes the last pill (like recipients in Mail)
-          if (e.key === 'Backspace' && tags.length && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+          if (e.key === 'Backspace' && tags.length && ref.current?.selectionStart === 0 && ref.current.selectionEnd === 0) {
             e.preventDefault()
             removeTag(tags.length - 1)
             return

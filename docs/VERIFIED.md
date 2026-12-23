@@ -182,6 +182,7 @@ model: whether Claude Code, Codex & co. really set the `user_words` parameter an
 | Deleting your own message ("···" in the hover bar) | – | only your own messages, others stay, lock for another device, sync does not recreate it (`thread-delete.test.ts`); typecheck | not clicked through in the app; harness/coordinator keep the text in their session |
 | Editing your own message in place (pencil) | – | only your own text changes, tasks and attachments stay, notice to the agent exactly once (`thread-delete.test.ts`); typecheck | field not clicked through in the app; no new run after saving |
 | Replying to selected text | Test instance with the fake harness (Linux): selecting in a chat and in the project chat opens the field, Enter adds a card, two cards plus text go out as one message, Ctrl+Enter sends at once, menu and changing the default, Esc closes only the menu | quotes, several replies, attachments behind them, display split (`quote.test.ts`) | dictation in the field, incognito chat and scrolling with the field open not clicked through |
+| Links as tags | Test instance with the fake harness (Linux, `scripts/check-link-tags.cjs`): typing, pasting, arrow keys, clicks, deleting, undo/redo, line breaks, copy/cut, "/" list, IME, long text, sending, copying the sent message | detection, short names, unchanged text (`links.test.ts`) | macOS: dictation, dead keys and spelling corrections not tried on a real Mac |
 
 ## Sync robustness
 

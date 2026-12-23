@@ -206,8 +206,8 @@ export function Menu({
   useEffect(() => {
     if (sub) return
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement).tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      const from = e.target as HTMLElement
+      if (from.tagName === 'INPUT' || from.tagName === 'TEXTAREA' || from.isContentEditable) return
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
         e.stopPropagation()

@@ -1,9 +1,11 @@
-// Text of your own message: raw, only replies to selected passages show their quote set apart instead of with ">".
+// Text of your own message: raw, only replies to selected passages show their quote set apart instead of with ">",
+// and web addresses are tags.
+import { LinkedText } from './LinkTag'
 import { splitQuotes } from '../lib/quote'
 
 export function UserText({ text }: { text: string }) {
   const parts = splitQuotes(text)
-  if (!parts) return <>{text}</>
+  if (!parts) return <LinkedText text={text} />
   return (
     <div className="flex flex-col gap-1.5">
       {parts.map((p, i) =>
@@ -14,7 +16,7 @@ export function UserText({ text }: { text: string }) {
         ) : p.kind === 'rule' ? (
           <hr key={i} className="my-1 w-full border-0 border-t border-line3" />
         ) : (
-          <div key={i}>{p.text}</div>
+          <div key={i}><LinkedText text={p.text} /></div>
         )
       )}
     </div>

@@ -888,6 +888,11 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   collected), ⌘Enter sends it right away; "Default" in the field's menu swaps the two (`PREF.replyDefault`, per device). Everything goes out as an
   ordinary message: per reply the selection as a Markdown quote (`> …`, max. 2000 characters) and the answer, the remaining text after `---`; there
   is no separate reference to the message. `UserText` shows quotes set apart. The field does not take the focus, so ⌘C still copies the selection.
+- **Links as tags** (`lib/links.ts`, `components/LinkTag.tsx`, `components/composer/LinkField.tsx`): web addresses (http/https) appear in the
+  composer and in your own messages as a small tag with icon and short name (`claude.ai` artifact, `owner/repo#12`, otherwise host and path);
+  the full address is in the tooltip. Nothing is fetched for it. The text stays plain text: sending, copying and drafts carry the full address.
+  Pasted addresses become a tag at once, typed ones after the next space or when leaving the field; Backspace/Delete remove the whole tag.
+  The composer is therefore no `textarea` but a `contenteditable` with its own undo; from outside it behaves like one (`LinkFieldHandle`).
 - **Editing your own message** (`messages/edit.ts`, `messages.edit`; the pencil in the hover bar opens a field in place of the
   bubble with "Cancel"/"Save", Enter saves, Escape cancels): only `role = user`/`kind = text`, same locks as
   deleting. Only the visible text changes, tasks and attachments stay. The session cannot be rewound and
