@@ -137,6 +137,10 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
     await expect('click on the left of a tag, typing directly in front', `Da${URL2}, x`, 1)
     await clear()
 
+    await w.keyboard.insertText('eins\n\nzwei')
+    await expect('several lines inserted at once', 'eins\n\nzwei', 0)
+    await clear()
+
     // IME (dead keys, Chinese …)
     const cdp = await w.context().newCDPSession(w)
     await paste(URL1)

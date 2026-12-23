@@ -312,6 +312,12 @@ export function LinkField({
         return
       }
       if (type === 'insertText') {
+        // Several lines at once (system dictation, text snippets): the browser would break them with <br>
+        if (e.data && /[\r\n]/.test(e.data)) {
+          e.preventDefault()
+          replace(current(), e.data.replace(/\r\n?/g, '\n'), 'edit')
+          return
+        }
         remember('type', current())
         return
       }
