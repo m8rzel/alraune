@@ -5,6 +5,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { LinkDesign, LinkDoc, LinkScope } from '@protocol'
+import type { DesignBoard } from '@shared/api/hub'
 import type { LinkTargetOption } from '@shared/api/share'
 import { neutralizePaths } from '@shared/attachments'
 import { whiteboardHtml } from '@shared/whiteboard'
@@ -205,6 +206,13 @@ function designRows(repo: Repo, dataDir: string, projectId: string, artifactId: 
   return rows.filter((r) => designDir(dataDir, r) !== null)
 }
 
+/** Position and behavior of a board on the canvas, so that the link view shows it like the app */
+const boardPlace = (b: DesignBoard): Pick<LinkDesign['boards'][number], 'x' | 'y' | 'fill' | 'interactive'> => ({
+  ...(b.x !== undefined && b.y !== undefined ? { x: b.x, y: b.y } : {}),
+  ...(b.fill ? { fill: true as const } : {}),
+  ...(b.interactive ? { interactive: true as const } : {})
+})
+
 /**
  * scripts: option "Run scripts" – boards with scripts run in the web view in the isolated frame (libraries
  * over the network as in the app). files: server takes files along (SERVER_FEATURE_LINK_FILES) – boards with scripts then go
@@ -233,8 +241,9 @@ export function designsFor(
         return ''
       }
     })
-    // With files: boards as in the app (unchanged), the files of the version folder next to them
-    if (scripts && files && m.mode !== 'whiteboard' && raw.some(hasPageScripts)) {
+    // With files: boards as in the app (unchanged), the files of the version folder next to them – also without scripts
+    // of their own: only the frame for pages with scripts may load web fonts and images over the network like the app
+    if (scripts && files && m.mode !== 'whiteboard') {
       const own = new Set(m.boards.map((b) => `boards/${b.id}.html`))
       const f = collectLinkFiles(dir, files, own)
       const d: LinkDesign = {
@@ -242,7 +251,7 @@ export function designsFor(
         title: a.title || m.title,
         boards: m.boards.map((b, i) => ({
           id: b.id, name: b.name, group: b.group, width: b.width, height: b.height,
-          ...(b.x !== undefined && b.y !== undefined ? { x: b.x, y: b.y } : {}),
+          ...boardPlace(b),
           html: raw[i].replace(/<base\b[^>]*>/gi, ''),
           path: `boards/${b.id}.html`
         })),
@@ -250,6 +259,7 @@ export function designsFor(
         files: f.files
       }
       if (m.mode) d.mode = m.mode
+      if (m.notes?.length) d.notes = m.notes
       if (f.omitted) d.filesOmitted = f.omitted
       return d
     }
@@ -260,12 +270,13 @@ export function designsFor(
       omitted += r.omitted
       return {
         id: b.id, name: b.name, group: b.group, width: b.width, height: b.height,
-        ...(b.x !== undefined && b.y !== undefined ? { x: b.x, y: b.y } : {}),
+        ...boardPlace(b),
         html: r.html
       }
     })
     const d: LinkDesign = { id: a.id, title: a.title || m.title, boards }
     if (m.mode) d.mode = m.mode
+    if (m.notes?.length) d.notes = m.notes
     if (m.mode === 'whiteboard') {
       d.notes = m.notes ?? []
       d.whiteboard = whiteboardHtml(d.title, m.notes ?? [])

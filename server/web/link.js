@@ -6,6 +6,7 @@
 import { LinkPasswordError, isPasswordLink, openLink } from '../../packages/protocol/src/share.ts'
 import { appLink } from './app-link.js'
 import { boardFrame, scriptFrame } from './board-frame.js'
+import { designView, iconButton } from './design-view.js'
 import { localeTag, localizeDocument, t, tn } from './i18n.js'
 import { parseMarkdown, toDom } from './markdown.js'
 
@@ -111,81 +112,77 @@ function docSection(d, single) {
   return section
 }
 
-/** Whiteboard as a single board (finished, script-free page from the app) */
-const WHITEBOARD = { id: 'whiteboard', name: 'Whiteboard', group: null, width: 1440, height: 900 }
-
-/**
- * Design: tiles with the board names, a click opens the board below – only in <iframe sandbox> (board-frame.js),
- * scaled down to the available width.
- */
-function designSection(d, single) {
-  const section = el('section', 'design')
-  if (!single) section.append(el('h2', '', d.title || 'Design'))
-  const boards = d.mode === 'whiteboard' && typeof d.whiteboard === 'string' ? [{ ...WHITEBOARD, html: d.whiteboard }] : d.boards
-  const facts = [
-    tn(boards.length, '{count} board', '{count} boards'),
-    d.scripts ? t('Interactive as in the app') : t('Preview without scripts – interactive parts don’t run here'),
-  ]
+/** What a viewer should know about a design besides its content */
+function designFacts(d) {
+  const facts = []
+  if (d.boards.length) facts.push(tn(d.boards.length, '{count} board', '{count} boards'))
+  if (d.boards.length) facts.push(d.scripts ? t('Interactive as in the app') : t('Preview without scripts – interactive parts don’t run here'))
   if (d.imagesOmitted) facts.push(tn(d.imagesOmitted, '{count} image shown only as a placeholder', '{count} images shown only as placeholders'))
   if (d.filesOmitted) facts.push(tn(d.filesOmitted, '{count} file was too large for the link', '{count} files were too large for the link'))
-  section.append(el('p', 'meta', facts.join(' · ')))
-  if (!boards.length) {
-    section.append(el('p', 'status', t('This design contains no boards.')))
+  return facts
+}
+
+/** Frame of a board: with the link's "Run scripts" as in the app, otherwise without scripts */
+const frameOf = (d) => (b, play) =>
+  d.scripts ? scriptFrame(document, b.html, b.name || b.id, { files: d.files, path: b.path, play }) : boardFrame(document, b.html, b.name || b.id)
+
+/** Design within a longer page (whole project): the same view in a box, can be enlarged to the whole window */
+function designSection(d) {
+  const section = el('section', 'design')
+  section.append(el('h2', '', d.title || 'Design'), el('p', 'meta', designFacts(d).join(' · ')))
+  const view = designView(d, frameOf(d), { embedded: true })
+  if (view.kind === 'empty') {
+    section.append(view.element)
     return section
   }
-  const tiles = el('div', 'tiles')
-  const viewer = el('div', 'board-view')
-  viewer.hidden = true
-  let open = null
-  const close = () => {
-    open = null
-    viewer.hidden = true
-    viewer.replaceChildren()
-    for (const x of tiles.children) x.setAttribute('aria-pressed', 'false')
-  }
-  boards.forEach((b, i) => {
-    const tile = el('button', 'tile')
-    tile.type = 'button'
-    tile.setAttribute('aria-pressed', 'false')
-    tile.append(el('span', 'tile-name', b.name || b.id))
-    tile.append(el('span', 'tile-meta', [b.group, `${Math.round(b.width)} × ${Math.round(b.height)}`].filter(Boolean).join(' · ')))
-    tile.addEventListener('click', () => {
-      if (open === i) return close()
-      open = i
-      for (const x of tiles.children) x.setAttribute('aria-pressed', x === tile ? 'true' : 'false')
-      showBoard(viewer, b, close, !!d.scripts, d.files)
-    })
-    tiles.append(tile)
+  const box = el('div', 'design-box')
+  const bar = el('div', 'design-bar')
+  const size = iconButton('expand', t('Whole window'), () => {
+    const large = box.classList.toggle('large')
+    size.setAttribute('aria-pressed', String(large))
   })
-  section.append(tiles, viewer)
+  size.setAttribute('aria-pressed', 'false')
+  box.addEventListener('keydown', (e) => e.key === 'Escape' && box.classList.contains('large') && size.click())
+  bar.append(el('span', 'grow'), ...view.tools, size)
+  box.append(bar, view.element)
+  section.append(box)
   return section
 }
 
-function showBoard(viewer, b, close, scripts, files) {
-  const head = el('div', 'board-head')
-  head.append(el('strong', '', b.name || b.id))
-  const x = el('button', 'secondary', t('Close'))
-  x.type = 'button'
-  x.addEventListener('click', close)
-  head.append(x)
-  const stage = el('div', 'board-stage')
-  const frame = scripts ? scriptFrame(document, b.html, b.name || b.id, { files, path: b.path }) : boardFrame(document, b.html, b.name || b.id)
-  const w = Math.max(1, b.width)
-  const h = Math.max(1, b.height)
-  // Dimensions via CSSOM (allowed under the CSP, unlike style attributes in HTML)
-  frame.style.width = `${w}px`
-  frame.style.height = `${h}px`
-  const fit = () => {
-    const scale = Math.min(1, (stage.clientWidth || w) / w)
-    frame.style.transform = `scale(${scale})`
-    stage.style.height = `${Math.ceil(h * scale)}px`
+/**
+ * Design or page as the only content: fills the window like in the app, with a narrow bar on top. Everything about the link
+ * (state, expiry, encryption, import) is behind the info button.
+ */
+function showFull({ title, kicker, facts, element, tools, extra }) {
+  document.body.classList.add('viewer')
+  const bar = el('header', 'viewer-bar')
+  const info = el('div', 'viewer-info')
+  info.id = 'link-info'
+  info.hidden = true
+  info.append(el('p', 'kicker', kicker), ...facts.map((f) => el('p', 'meta', f)))
+  if (extra) info.append(extra)
+  info.append(el('p', 'meta', t('End-to-end encrypted with Alraune. The key is only in the address after “#” and is never sent to the server.')))
+  const button = el('button', 'tool', t('Info'))
+  button.type = 'button'
+  button.setAttribute('aria-expanded', 'false')
+  button.setAttribute('aria-controls', info.id)
+  const toggle = (open) => {
+    info.hidden = !open
+    button.setAttribute('aria-expanded', String(open))
   }
-  stage.append(frame)
-  viewer.replaceChildren(head, stage)
-  viewer.hidden = false
-  fit()
-  if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(stage)
-  viewer.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  button.addEventListener('click', () => toggle(info.hidden))
+  element.addEventListener('pointerdown', () => toggle(false))
+  bar.addEventListener('keydown', (e) => e.key === 'Escape' && toggle(false))
+  bar.append(el('strong', 'viewer-brand', PRODUCT), el('h1', '', title), el('span', 'grow'), ...tools, button, info)
+  const stage = el('div', 'viewer-stage')
+  stage.append(element)
+  app.replaceChildren(bar, stage)
+}
+
+function linkFacts(snap, expiresAt) {
+  const facts = [t('As of {date}', { date: when(snap.createdAt) })]
+  if (expiresAt) facts.push(t('Link expires on {date}', { date: day(expiresAt) }))
+  return facts
 }
 
 /** Largest file shown as a data:/blob: address (protection against crafted giant links; the app stays far below) */
@@ -220,24 +217,23 @@ function sourceNote(a) {
   return t('Preview without scripts – interactive parts don’t run here.')
 }
 
+/** Page: fills the window; <iframe sandbox> without scripts, with a.scripts in the frame with allow-scripts */
+function showPage(snap, a, expiresAt) {
+  const facts = [sourceNote(a), ...(a.source === 'rendered' ? linkFacts(snap, expiresAt).slice(1) : linkFacts(snap, expiresAt))]
+  if (a.imagesOmitted) facts.push(tn(a.imagesOmitted, '{count} image shown only as a placeholder', '{count} images shown only as placeholders'))
+  if (a.filesOmitted) facts.push(tn(a.filesOmitted, '{count} file was too large for the link', '{count} files were too large for the link'))
+  const title = a.title || t('Page')
+  const frame = a.scripts ? scriptFrame(document, a.html, title, { files: a.files, path: a.path }) : boardFrame(document, a.html, title)
+  frame.className = 'page-frame'
+  showFull({ title: snap.title || t('Untitled'), kicker: t('Shared page'), facts, element: frame, tools: [] })
+}
+
 /**
- * Single artifact: page (<iframe sandbox> without scripts; with a.scripts in the frame with allow-scripts), Markdown, text, image (data:), PDF (blob: frame plus
+ * Single artifact (pages: showPage): Markdown, text, image (data:), PDF (blob: frame plus
  * download – some browsers do not show PDFs embedded).
  */
 function artifactSection(a) {
   const section = el('section', 'artifact')
-  if (a.type === 'html') {
-    const facts = [sourceNote(a)]
-    if (a.imagesOmitted) facts.push(tn(a.imagesOmitted, '{count} image shown only as a placeholder', '{count} images shown only as placeholders'))
-    if (a.filesOmitted) facts.push(tn(a.filesOmitted, '{count} file was too large for the link', '{count} files were too large for the link'))
-    section.append(el('p', 'meta', facts.join(' · ')))
-    const stage = el('div', 'page-stage')
-    const frame = a.scripts ? scriptFrame(document, a.html, a.title || t('Page'), { files: a.files, path: a.path }) : boardFrame(document, a.html, a.title || t('Page'))
-    frame.className = 'page-frame'
-    stage.append(frame)
-    section.append(stage)
-    return section
-  }
   if (a.type === 'markdown') {
     const body = markdown(a.text)
     body.classList.add('doc-body')
@@ -295,6 +291,19 @@ function render(snap, expiresAt, withPassword) {
   if (snap.scope !== undefined && !KNOWN_SCOPES.includes(snap.scope))
     return showNotice(t('Newer kind of link'), t('This link contains content this view doesn’t know yet. Please update the server or open the link in the app.'))
   if (snap.scope === 'artifact') return renderArtifact(snap, expiresAt, withPassword)
+  document.body.classList.remove('viewer')
+  if (snap.scope === 'design' && snap.designs?.length === 1) {
+    const d = snap.designs[0]
+    const view = designView(d, frameOf(d))
+    return showFull({
+      title: snap.title || t('Untitled'),
+      kicker: t('Shared design'),
+      facts: [...designFacts(d), ...linkFacts(snap, expiresAt)],
+      element: view.element,
+      tools: view.tools,
+      extra: importBox(snap, withPassword),
+    })
+  }
   const count = snap.threads.length
   const docs = Array.isArray(snap.docs) ? snap.docs : []
   const designs = Array.isArray(snap.designs) ? snap.designs : []
@@ -330,21 +339,23 @@ function render(snap, expiresAt, withPassword) {
   if (docs.length && !single) parts.push(el('h2', 'part', docs.length === 1 ? 'Doc' : 'Docs'))
   for (const d of docs) parts.push(docSection(d, single))
   if (designs.length && !single) parts.push(el('h2', 'part', designs.length === 1 ? 'Design' : 'Designs'))
-  for (const d of designs) parts.push(designSection(d, single))
+  for (const d of designs) parts.push(designSection(d))
   parts.push(importBox(snap, withPassword))
   app.replaceChildren(...parts)
 }
 
 function renderArtifact(snap, expiresAt, withPassword) {
   const a = snap.artifact
+  if (a.type === 'html') return showPage(snap, a, expiresAt)
+  document.body.classList.remove('viewer')
   const facts = []
-  if (a.source !== 'rendered') facts.push(t('As of {date}', { date: when(snap.createdAt) }))
+  facts.push(t('As of {date}', { date: when(snap.createdAt) }))
   if (expiresAt) facts.push(t('Link expires on {date}', { date: day(expiresAt) }))
   const head = el('header', 'page-head')
   head.append(el('p', 'kicker', t(ARTIFACT_KICKER[a.type] ?? 'Shared content')), el('h1', '', snap.title || t('Untitled')))
   if (facts.length) head.append(el('p', 'meta', facts.join(' · ')))
-  // Pages and PDFs need width; text, Markdown and images stay in the reading width
-  app.classList.toggle('wide', a.type === 'html' || a.type === 'pdf')
+  // PDFs need width; text, Markdown and images stay in the reading width
+  app.classList.toggle('wide', a.type === 'pdf')
   const parts = [head, artifactSection(a)]
   // Copying only works for Markdown (becomes a doc); pages, PDFs and images stay a view
   if (a.type === 'markdown') parts.push(importBox(snap, withPassword))
@@ -426,6 +437,7 @@ function askPassword(key, id, body, expiresAt, hint) {
 main()
 // different key in the same address (only the fragment changed) → decrypt again
 window.addEventListener('hashchange', () => {
+  document.body.classList.remove('viewer')
   showStatus(t('Decrypting …'))
   main()
 })

@@ -131,7 +131,8 @@ export function createVfs(files, env = globalThis) {
         blob = new env.Blob([code], { type: 'text/javascript' })
       } else if (CSS_EXT.test(p) || /^text\/css/i.test(f.t)) {
         blob = new env.Blob([rewriteCss(utf8(f.d), (ref) => urlFor(resolveVirtual(ref, self)))], { type: 'text/css' })
-      } else blob = new env.Blob([base64Bytes(f.d)], { type: f.t || 'application/octet-stream' })
+      } else if (f.b) blob = f.b // already a Blob (board-frame.js frameFiles)
+      else blob = new env.Blob([base64Bytes(f.d)], { type: f.t || 'application/octet-stream' })
     } finally {
       busy.delete(p)
     }

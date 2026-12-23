@@ -223,7 +223,7 @@ async function browserChecks(pageUrl: string, pdfUrl: string, imgUrl: string): P
   // ALRAUNE_PW_CHANNEL=chromium: full Chromium (new headless mode) with PDF viewer; the headless shell has none
   const browser = await chromium.launch(process.env.ALRAUNE_PW_CHANNEL ? { channel: process.env.ALRAUNE_PW_CHANNEL } : undefined)
   try {
-    const ctx = await browser.newContext({ colorScheme: 'light', viewport: { width: 1180, height: 900 } })
+    const ctx = await browser.newContext({ locale: 'de-DE', colorScheme: 'light', viewport: { width: 1180, height: 900 } })
     const page = await ctx.newPage()
     const hits: string[] = []
     const errors: string[] = []
@@ -243,6 +243,7 @@ async function browserChecks(pageUrl: string, pdfUrl: string, imgUrl: string): P
 
     await page.goto(pageUrl)
     await page.getByRole('heading', { name: 'Sprint-Tickets', level: 1 }).waitFor()
+    await page.getByRole('button', { name: 'Info' }).click()
     await page.getByText('Geteilte Seite').waitFor()
     await page.getByText(/Stand von .* – so, wie die Seite in Alraune aussah/).waitFor()
     const frame = page.frameLocator('iframe.page-frame')

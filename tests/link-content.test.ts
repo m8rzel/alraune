@@ -1,13 +1,14 @@
 // Read links with docs and designs, pure parts: snapshot (doc, design, whole project), embedding images with
 // limits, size limit, shape check on opening, import (foreign). End to end with server and Chromium:
 // tests/link-docs-e2e.test.ts.
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { newKey, b64, openLink, sealLink, type LinkSnapshot } from '@protocol'
 import { designFilesFor, writeDesignFiles } from '../src/main/hub/design'
+import { newFileBudget } from '../src/main/sync/link-files'
 import {
-  imagePlaceholder, LINK_IMAGE_MAX_BYTES, LINK_IMAGES_TOTAL_BYTES, LINK_SNAPSHOT_MAX_BYTES, inlineBoardImages, linkTargetOptions, newImageBudget
+  designsFor, imagePlaceholder, LINK_IMAGE_MAX_BYTES, LINK_IMAGES_TOTAL_BYTES, LINK_SNAPSHOT_MAX_BYTES, inlineBoardImages, linkTargetOptions, newImageBudget
 } from '../src/main/sync/link-content'
 import { LINK_AUTHOR, importSnapshot } from '../src/main/sync/link-import'
 import { buildSnapshot, toTarget } from '../src/main/sync/links'
@@ -49,6 +50,30 @@ describe('Snapshot with docs and designs', () => {
     // Doc of another project
     const q = a.repo.createProject({ name: 'Q', path: '/Users/test/q' })
     expect(() => buildSnapshot(a.repo, q.id, NOW, { kind: 'doc', id: doc }, a.dataDir)).toThrow('Doc nicht gefunden')
+  })
+
+  it('one design as in the app: boards unchanged also without scripts, plus notes, size behavior and prototype', () => {
+    const a = makeDevice(tempRoot(), 'a')
+    const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
+    const html = '<link rel="stylesheet" href="https://fonts.example.invalid/a.css"><img src="logo.png"><h1>Start</h1>'
+    const { id, dir } = addDesign(a, p.id, 'App', [{ name: 'Start', html }], { 'logo.png': png(100) })
+    const file = join(dir, 'design.json')
+    const m = JSON.parse(readFileSync(file, 'utf8'))
+    Object.assign(m.boards[0], { fill: true, interactive: true })
+    m.notes = [{ id: 'n1', group: null, kind: 'note', text: 'Hinweis', x: 0, y: -200, width: 240 }]
+    writeFileSync(file, JSON.stringify(m))
+    const [d] = designsFor(a.repo, a.dataDir, p.id, id, newImageBudget(true, true), true, newFileBudget())
+    expect(d.scripts).toBe(true)
+    expect(d.boards[0].html).toContain('fonts.example.invalid/a.css')
+    expect(d.boards[0].html).toContain('src="logo.png"')
+    expect(d.boards[0]).toMatchObject({ fill: true, interactive: true, path: 'boards/start.html' })
+    expect(d.files!['boards/logo.png'].t).toBe('image/png')
+    expect(d.notes).toMatchObject([{ id: 'n1', text: 'Hinweis' }])
+    // Option off: no scripts, but the same canvas
+    const [off] = designsFor(a.repo, a.dataDir, p.id, id, newImageBudget())
+    expect(off.scripts).toBeUndefined()
+    expect(off.boards[0].fill).toBe(true)
+    expect(off.notes).toHaveLength(1)
   })
 
   it('one design: manifest excerpt and board HTML, own images embedded, foreign addresses stay', () => {

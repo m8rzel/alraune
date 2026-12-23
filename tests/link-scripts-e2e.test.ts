@@ -197,7 +197,10 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Read link with scripts
     const pl = await a.links.create(p.id, 7, { kind: 'artifact', id: pic })
     const pa = (await open(pl.url!)).artifact!
     expect(pa.imagesOmitted).toBeUndefined()
-    expect(pa.html).toContain('data:image/png;base64,')
+    // also without scripts: page unchanged, its files next to it – only this frame loads web fonts and images like the app
+    expect(pa.scripts).toBe(true)
+    expect(pa.html).toContain('src="gross.png"')
+    expect(pa.files!['gross.png'].t).toBe('image/png')
 
     // Import into another app: the files land in the new design's version folder again
     const other = makeDevice(root, 'otto')
@@ -218,7 +221,7 @@ async function browserChecks(url: string, designUrl: string): Promise<void> {
   const { chromium } = createRequire(join(PW!, 'package.json'))(PW!) as { chromium: { launch: (o?: object) => Promise<any> } }
   const browser = await chromium.launch()
   try {
-    const ctx = await browser.newContext({ colorScheme: 'light', viewport: { width: 1180, height: 900 } })
+    const ctx = await browser.newContext({ locale: 'de-DE', colorScheme: 'light', viewport: { width: 1180, height: 900 } })
     const page = await ctx.newPage()
     const hits: string[] = []
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -228,10 +231,12 @@ async function browserChecks(url: string, designUrl: string): Promise<void> {
     })
     await page.goto(url)
     await page.getByRole('heading', { name: 'Rechner', level: 1 }).waitFor()
+    await page.getByRole('button', { name: 'Info' }).click()
     await page.getByText(/Interaktiv wie in der App/).waitFor()
+    await page.keyboard.press('Escape')
     const el = page.locator('iframe.page-frame')
     expect(await el.getAttribute('sandbox')).toBe('allow-scripts')
-    expect(await el.getAttribute('src')).toBe('/l/assets/frame.html')
+    expect(await el.getAttribute('src')).toBe('/l/assets/frame.html?v=2')
     const frame = page.frameLocator('iframe.page-frame')
     await frame.getByRole('heading', { name: 'Rechner' }).waitFor()
     for (const k of ['2', '3', '*', '3', '=']) await frame.getByRole('button', { name: k, exact: true }).click()
@@ -252,12 +257,12 @@ async function browserChecks(url: string, designUrl: string): Promise<void> {
     // A design's board: counts per click, its fetch stays blocked
     await page.goto('about:blank')
     await page.goto(designUrl)
-    await page.getByText(/Interaktiv wie in der App/).waitFor()
-    await page.getByRole('button', { name: /Zähler/ }).click()
-    const board = page.locator('.board-stage iframe')
+    await page.locator('.canvas .board-stage iframe').waitFor()
+    await page.getByRole('button', { name: 'Abspielen', exact: true }).click()
+    const board = page.locator('.player iframe')
     await board.waitFor()
     expect(await board.getAttribute('sandbox')).toBe('allow-scripts')
-    const bf = page.frameLocator('.board-stage iframe')
+    const bf = page.frameLocator('.player iframe')
     await bf.getByRole('button', { name: 'Plus' }).click()
     await bf.getByRole('button', { name: 'Plus' }).click()
     await expect.poll(async () => bf.locator('#n').textContent()).toBe('2')

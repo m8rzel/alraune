@@ -3,7 +3,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BOARD_SANDBOX, SCRIPT_FRAME_SRC, SCRIPT_SANDBOX, boardFrame, scriptFrame } from '../web/board-frame.js'
+import { BOARD_SANDBOX, SCRIPT_FRAME_SRC, SCRIPT_SANDBOX, boardFrame, scriptFrame, withPlayLinks } from '../web/board-frame.js'
+import { cleanNotes } from '../web/design-view.js'
 import { FRAME_CSP, LINK_CSP } from '../src/share-routes'
 
 /** Smallest mock of document: remembers attributes and order */
@@ -52,22 +53,24 @@ describe('Board frame of the link view', () => {
     const code = (f: string) => readFileSync(join(import.meta.dirname, '..', 'web', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
     const src = code('link.js')
     const frame = code('board-frame.js')
-    for (const s of [src, frame]) {
+    const design = code('design-view.js')
+    for (const s of [src, frame, design]) {
       expect(s).not.toMatch(/allow-same-origin|allow-popups|allow-top-navigation|allow-forms|allow-modals/)
       expect(s).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/)
     }
     // allow-scripts exactly once: as the list of the isolated frame (scriptFrame), nowhere else
-    expect(src).not.toMatch(/allow-scripts/)
+    expect(src + design).not.toMatch(/allow-scripts/)
     expect(frame.match(/allow-scripts/g)).toHaveLength(1)
     expect(frame).toContain("SCRIPT_SANDBOX = 'allow-scripts'")
     // iframes are only created in board-frame.js
     expect(src).not.toMatch(/createElement\(['"]iframe/)
+    expect(design).not.toMatch(/iframe/)
     expect(src).toMatch(/\? scriptFrame\(document, [^\n]*\) : boardFrame\(/)
   })
 
   it('frame for pages with scripts: only allow-scripts, own frame page without key in the address, content only to this frame', () => {
     expect(SCRIPT_SANDBOX).toBe('allow-scripts')
-    expect(SCRIPT_FRAME_SRC).toBe('/l/assets/frame.html')
+    expect(SCRIPT_FRAME_SRC).toBe('/l/assets/frame.html?v=2')
     const listeners: ((e: unknown) => void)[] = []
     const posted: unknown[] = []
     const content = { postMessage: (m: unknown, o: string) => posted.push([m, o]) }
@@ -81,7 +84,7 @@ describe('Board frame of the link view', () => {
     } as unknown as Document
     const f = scriptFrame(doc, '<h1>Rechner</h1>', 'Rechner') as unknown as { attrs: Map<string, string>; order: string[] }
     expect(f.attrs.get('sandbox')).toBe('allow-scripts')
-    expect(f.attrs.get('src')).toBe('/l/assets/frame.html')
+    expect(f.attrs.get('src')).toBe('/l/assets/frame.html?v=2')
     expect(f.attrs.get('referrerpolicy')).toBe('no-referrer')
     expect(f.attrs.has('srcdoc')).toBe(false)
     expect(f.order.indexOf('sandbox')).toBeLessThan(f.order.indexOf('src'))
@@ -91,6 +94,16 @@ describe('Board frame of the link view', () => {
     listeners[0]?.({ source: content, data: { type: 'alraune-frame-ready' } })
     expect(posted).toEqual([[{ type: 'alraune-page', html: '<h1>Rechner</h1>' }, '*']])
     expect(listeners).toEqual([])
+  })
+
+  it('playing: script for links between boards goes before </body>, elements of the canvas are checked', () => {
+    expect(withPlayLinks('<body><p>x</p></BODY>')).toMatch(/^<body><p>x<\/p><script>[\s\S]+play-go[\s\S]+<\/script><\/BODY>$/)
+    expect(withPlayLinks('<p>x</p>')).toMatch(/^<p>x<\/p><script>/)
+    const ok = { id: 'n1', group: null, kind: 'note', text: 'Hallo', x: 1, y: 2, width: 240, color: 'blue' }
+    expect(cleanNotes([ok])).toEqual([ok])
+    expect(cleanNotes([{ ...ok, color: 'url(https://x)', stroke: 'url(#a)', onclick: 'x' }])).toEqual([{ id: 'n1', group: null, kind: 'note', text: 'Hallo', x: 1, y: 2, width: 240 }])
+    expect(cleanNotes([null, 5, { ...ok, kind: 'script' }, { ...ok, x: 'auto' }, { ...ok, width: NaN }, { ...ok, id: 7 }])).toEqual([])
+    expect(cleanNotes('nix')).toEqual([])
   })
 
   it('CSP of the frame page: inline scripts and libraries over the network, no forms, embeddable only here', () => {

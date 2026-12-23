@@ -305,7 +305,7 @@ function checkSnapshot(snap: LinkSnapshot): LinkSnapshot {
       if (d.imagesOmitted !== undefined && !num(d.imagesOmitted)) bad()
       if ((d.filesOmitted !== undefined && !num(d.filesOmitted)) || !filesOk(d.files)) bad()
       for (const b of d.boards)
-        if (!b || !str(b.id) || !str(b.name) || !str(b.html) || !num(b.width) || !num(b.height) || (b.group !== null && !str(b.group)) || (b.path !== undefined && !str(b.path))) bad()
+        if (!b || !str(b.id) || !str(b.name) || !str(b.html) || !num(b.width) || !num(b.height) || (b.group !== null && !str(b.group)) || (b.path !== undefined && !str(b.path)) || (b.fill !== undefined && b.fill !== true) || (b.interactive !== undefined && b.interactive !== true)) bad()
     }
   }
   return snap

@@ -220,8 +220,9 @@ export function artifactFor(
     // Page with scripts but without live data: runs in the link as in the app (not the captured state – otherwise the
     // scripts would run a second time over an already modified page)
     const own = readFileSync(file, 'utf8')
-    // With files (SERVER_FEATURE_LINK_FILES): page unchanged, files of the version folder next to it – as in the app
-    if (files && hasScripts(own) && inside(root, file)) {
+    // With files (SERVER_FEATURE_LINK_FILES): page unchanged, files of the version folder next to it – as in the app. Also for
+    // pages without scripts: only this frame may load web fonts, stylesheets and images over the network like the app
+    if (files && inside(root, file)) {
       const path = relative(realpathSync(root), realpathSync(file)).split(sep).join('/')
       const f = collectLinkFiles(root, files, new Set([path]))
       const out: LinkArtifact = { ...base, type: 'html', html: own.replace(/<base\b[^>]*>/gi, ''), source: 'page', scripts: true, path, files: f.files }

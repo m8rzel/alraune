@@ -11,6 +11,8 @@ on:
     paths:
       - "server/**"
       - "packages/protocol/**"
+      - "src/shared/whiteboard.ts"
+      - "src/shared/api/hub.ts"
       - ".github/workflows/sync-deploy.yml"
   workflow_dispatch:
 

@@ -228,6 +228,10 @@ export interface LinkDesignBoard {
   height: number
   x?: number
   y?: number
+  /** Fills the window as in the app (responsive page) instead of a fixed size */
+  fill?: true
+  /** Prototype: when playing, clicks go to the page */
+  interactive?: true
   /** Board HTML; own images embedded as a data: address or replaced by a placeholder (docs/CRYPTO.md) */
   html: string
   /** With files (LinkDesign.files): path of the board in the version folder (e.g. boards/start.html), HTML unchanged */
@@ -239,7 +243,7 @@ export interface LinkDesign {
   title: string
   mode?: 'slides' | 'canvas' | 'whiteboard'
   boards: LinkDesignBoard[]
-  /** Whiteboard elements (shape like the app's DesignNote; checked again when taken over) */
+  /** Elements of the canvas or whiteboard: notes, headings, shapes (shape like the app's DesignNote; checked again when taken over) */
   notes?: unknown[]
   /** Whiteboard as a finished, script-free page (only for the web view) */
   whiteboard?: string

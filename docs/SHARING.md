@@ -188,8 +188,8 @@ Read links with docs and designs: when creating, choose "Whole project" (threads
 or a design (`share.linkTargets`, picker `LinkTarget.tsx`; only the creating device remembers the target). The
 snapshot carries docs as Markdown and designs as a manifest excerpt + board HTML (`src/main/sync/link-content.ts`);
 the boards' own images embedded up to limits, otherwise placeholders (limits in `docs/CRYPTO.md`). Web view: docs
-as Markdown, designs as tiles with board names, clicking shows the board scaled down – only in an `<iframe sandbox>` without
-scripts and without same origin (`server/web/board-frame.js`). "Import from link" also creates docs (version from "link",
+as Markdown, designs like in the app (see below), boards only in an `<iframe sandbox>` without same origin
+(`server/web/board-frame.js`). "Import from link" also creates docs (version from "link",
 history entry "Imported from link – external content") and designs (source "Link", version from "link").
 
 Read link for a single artifact or doc directly from its header: the "Link" button (in the artifact also the title menu
@@ -207,8 +207,16 @@ Web view: page in an isolated frame (with or without scripts, see below), Markdo
 "Run scripts" (option per link, on by default, in the artifact's read link dialog and in the share dialog): pages without
 live runtime and design boards run in the link just as in the app – a calculator calculates, switches switch. They run
 in a frame with only `allow-scripts` and their own CSP, libraries and network over https like in the app (details and threat model in CRYPTO.md, "Pages
-and boards with scripts in a read link"); the web view says "Interactive as in the app". Server capability
+and boards with scripts in a read link"); the web view says "Interactive as in the app" (behind "Info"). Server capability
 `link-scripts`. Option off: as before, without scripts.
+Since 23.12.2026 a shared design looks like in the app (`server/web/design-view.js`): canvas with all boards at their
+position plus notes, shapes and connectors, a picker for further canvases, zoom and pan, slides with thumbnails,
+whiteboard, "Play" in full screen with links between boards; a single board that fills the window and HTML pages take the
+whole window. State, expiry, encryption notice and import are behind "Info". Layout and geometry come from the app's
+own code (`src/shared/whiteboard.ts`, `src/shared/api/hub.ts`; both are part of the server's Docker build). Notes on the canvas are
+therefore part of the link. With "Run scripts", pages and boards without scripts of their own also go into the link unchanged with their
+files – only that frame may load web fonts and images over the network. Links created before need "Update" once.
+Test: `tests/link-design-view-e2e.test.ts`.
 Since 22.12.2026 (server capability `link-files`): with "Run scripts" the link also carries the files of the page's
 version folder – own modules, stylesheets, images, fonts, textures, 3D models, JSON, WebAssembly, audio, video – and the
 page/boards stay exactly as in the app (nothing inlined or cut). The frame (`server/web/frame-vfs.js`, bundled into

@@ -1,10 +1,13 @@
-# Sync server for Alraune. The build context is the repository root (needs packages/protocol):
+# Sync server for Alraune. The build context is the repository root (needs packages/protocol and two files of src/shared):
 #   docker build -f server/Dockerfile .
 FROM node:24-alpine AS build
 WORKDIR /repo/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY packages/protocol /repo/packages/protocol
+# Layout and geometry of designs, shared by the app and the link view (web/design-view.js)
+COPY src/shared/whiteboard.ts /repo/src/shared/whiteboard.ts
+COPY src/shared/api/hub.ts /repo/src/shared/api/hub.ts
 COPY server/ ./
 RUN npm run build
 

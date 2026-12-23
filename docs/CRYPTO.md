@@ -578,7 +578,7 @@ The building blocks remain libsodium; nothing home-made.
   What remains: CPU time (an infinite loop hangs the frame), network over https (the page can send content of the
   snapshot outside and reveals the reader's IP to the target – the reader has the snapshot anyway,
   the key stays outside) and phishing looks within the frame – the web view
-  says "Interactive as in the app" above it. `postMessage` to the parent window is possible; the web view only evaluates
+  says "Interactive as in the app" behind "Info" in its bar. `postMessage` to the parent window is possible; the web view only evaluates
   the one ready message from there. Live pages (`alraune.json`, connectors, storage, questions to Claude) never run
   in a link: they stay at the captured state without scripts, with a notice. The frame may navigate itself to other
   addresses of the server (still in the sandbox, without the key): link and account pages forbid

@@ -182,7 +182,7 @@ async function browserChecks(projectUrl: string, docUrl: string, designUrl: stri
   const { chromium } = createRequire(join(PW!, 'package.json'))(PW!) as { chromium: { launch: () => Promise<any> } }
   const browser = await chromium.launch()
   try {
-    const ctx = await browser.newContext({ colorScheme: 'light', viewport: { width: 1180, height: 900 } })
+    const ctx = await browser.newContext({ locale: 'de-DE', colorScheme: 'light', viewport: { width: 1180, height: 900 } })
     const page = await ctx.newPage()
     const hits: string[] = []
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -206,11 +206,10 @@ async function browserChecks(projectUrl: string, docUrl: string, designUrl: stri
     await page.getByText('Wie sieht die Startseite aus?').waitFor()
     await page.getByRole('heading', { name: 'Lastenheft' }).first().waitFor()
     await page.getByText('Übersicht', { exact: true }).waitFor()
-    await page.getByRole('button', { name: /Startseite/ }).click()
-    const frame = page.locator('.board-stage iframe')
+    const frame = page.locator('.board-stage iframe').first()
     await frame.waitFor()
     // Board is visibly rendered (text in the frame)
-    await page.frameLocator('.board-stage iframe').getByText('Startseite Kundenportal').waitFor()
+    await page.frameLocator('.board-stage iframe').first().getByText('Startseite Kundenportal').waitFor()
     await page.waitForTimeout(800)
     await shot('projekt-hell-desktop.png')
     // No script of the board ran (neither inline, nor event handler, nor script from the same origin)
@@ -239,8 +238,7 @@ async function browserChecks(projectUrl: string, docUrl: string, designUrl: stri
     await page.goto('about:blank')
     await page.goto(designUrl)
     await page.getByRole('heading', { name: 'App-Design', level: 1 }).waitFor()
-    await page.getByRole('button', { name: /Startseite/ }).click()
-    await page.frameLocator('.board-stage iframe').getByText('Startseite Kundenportal').waitFor()
+    await page.frameLocator('.board-stage iframe').first().getByText('Startseite Kundenportal').waitFor()
     await page.waitForTimeout(800)
     expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true)
     await shot('design-hell-360.png')
