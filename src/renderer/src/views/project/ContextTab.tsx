@@ -1,19 +1,18 @@
 import { useState } from 'react'
 import { ResultFilesBlock } from '../../components/ResultFiles'
-import { FolderOpen, Plus, Settings2, X } from 'lucide-react'
+import { ChevronRight, FolderOpen, Plus, Settings2, X } from 'lucide-react'
 import type { Artifact, MemoryDoc } from '@shared/types'
-import { HARNESS_LABELS } from '@shared/types'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { useOpenContent } from '../../lib/contentTabs'
 import { MemoryEditor } from '../../components/MemoryEditor'
 import { Button, Empty, textareaCls } from '../../components/ui'
 import { act, useApi } from '../../lib/api'
-import { KIND_TINT } from '../../lib/artifacts'
+import { listArtifacts, OVERVIEW_MAX } from '../../lib/projectArtifacts'
 import { useStore } from '../../lib/store'
 import { agoShort } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
-import { HarnessLogo } from '../../components/HarnessLogo'
+import { ArtifactListPage, ArtifactRows } from './ArtifactList'
 import { PinnedFilesSection } from './ContextExtras'
 import { t, tn } from '@shared/i18n'
 
@@ -21,7 +20,7 @@ const HINT_KEY = 'leitstand.hint.files'
 
 export function ContextTab() {
   const s = useStore()
-  const { project, artifacts, threads } = useProjectData()
+  const { project, artifacts } = useProjectData()
   const memory = useApi('memory.list', [project.id], (e) => e.type === 'memory.updated' && (e.projectId === project.id || e.projectId === null))
   const [editInstr, setEditInstr] = useState<string | null>(null)
   const [openDoc, setOpenDoc] = useState<MemoryDoc | null>(null)
@@ -68,6 +67,15 @@ export function ContextTab() {
       setOpenDoc(d)
     }
   }
+
+  const previewDialog = preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />
+  if (s.contextPage === 'artifacts')
+    return (
+      <div className="flex min-h-0 flex-1 flex-col animate-fade-in">
+        <ArtifactListPage onOpen={setPreview} />
+        {previewDialog}
+      </div>
+    )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-fade-in">
@@ -159,36 +167,15 @@ export function ContextTab() {
         <ProjectResultFiles projectId={project.id} root={project.path} />
 
         {artifacts.length > 0 ? (
-          <table className="w-full border-separate border-spacing-0 text-[14px]">
-            <thead>
-              <tr>
-                <th className="w-[74%] border-b border-line px-1 py-2 text-left text-[13px] font-normal text-muted">{t('Name')}</th>
-                <th className="w-[26%] border-b border-line px-1 py-2 text-left text-[13px] font-normal text-muted">{t('Edited ↓')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {artifacts.map((a) => {
-                const th = threads.find((t) => t.id === a.threadId)
-                return (
-                  <tr key={a.id} className="cursor-default hover:bg-hover" onClick={() => setPreview(a)}>
-                    <td className="border-b border-[#F0EEEA] px-1 py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <span className="h-[30px] w-[30px] flex-none rounded-md border border-line" style={{ background: KIND_TINT[a.kind].tint }} />
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate font-medium">{a.title}</span>
-                          <span className="flex items-center gap-1 text-xs text-muted">
-                            {KIND_TINT[a.kind].label} ·{th && <HarnessLogo harness={th.harness} size={14} plain />}
-                            {th ? HARNESS_LABELS[th.harness] : t('imported')}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="border-b border-[#F0EEEA] px-1 py-2.5 text-[13px] text-muted">{agoShort(a.createdAt)}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center text-[13px] text-muted">
+              {t('Artifacts')} · {artifacts.length}
+              <button type="button" onClick={() => s.setRightTab('context', 'artifacts')} className="ml-auto flex items-center gap-0.5 hover:text-ink">
+                {t('Show all')} <ChevronRight size={13} />
+              </button>
+            </div>
+            <ArtifactRows artifacts={listArtifacts(artifacts).slice(0, OVERVIEW_MAX)} onOpen={setPreview} />
+          </div>
         ) : (
           !hint && <Empty title={t('No files yet')}>{t('Artifacts from the threads end up here.')}</Empty>
         )}
@@ -224,7 +211,7 @@ export function ContextTab() {
         </Button>
       </div>
       {openDoc && <MemoryEditor doc={openDoc} onClose={() => setOpenDoc(null)} onSaved={() => memory.reload()} />}
-      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
+      {previewDialog}
     </div>
   )
 }

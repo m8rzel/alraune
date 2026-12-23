@@ -6,12 +6,11 @@ import { useOpenContent } from '../../lib/contentTabs'
 import { DecisionCard } from '../../components/DecisionCard'
 import { Empty, HarnessBadge, StatusIcon } from '../../components/ui'
 import { invoke, useApi } from '../../lib/api'
-import { KIND_TINT } from '../../lib/artifacts'
 import { useStore } from '../../lib/store'
 import { useStableOrder } from '../../lib/stableOrder'
 import { cx, GROUP_LABELS, relTime, STATUS_GROUP, type StatusGroup } from '../../lib/format'
 import { useProjectData } from './ProjectData'
-import { ArtifactThumbnail } from '../../components/hub/ArtifactThumbnail'
+import { ArtifactCarousel } from './ArtifactCarousel'
 import { t } from '@shared/i18n'
 
 const GROUP_ORDER: StatusGroup[] = ['needs', 'running', 'review', 'reminder', 'done']
@@ -43,7 +42,6 @@ export function ThreadsTab() {
   const { project, threads, threadsMissing, decisions, artifacts, reloadDecisions } = useProjectData()
   const [q, setQ] = useState('')
   const [collapsed, setCollapsed] = useState<Record<StatusGroup, boolean>>({ needs: false, running: false, review: false, reminder: true, done: true })
-  const [artOpen, setArtOpen] = useState(true)
   const [preview, setPreviewDialog] = useState<Artifact | null>(null)
   const openContent = useOpenContent()
   // In a project as a tab in the content panel, otherwise as a dialog
@@ -79,35 +77,7 @@ export function ThreadsTab() {
         <input aria-label={t('Search threads')} placeholder={t('Search threads')} value={q} onChange={(e) => setQ(e.target.value)} className="flex-1 border-0 bg-transparent text-ink outline-none placeholder:text-faint" />
       </label>
 
-      {artifacts.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <button className="flex items-center gap-1 self-start text-[13px] text-muted hover:text-ink" onClick={() => setArtOpen((v) => !v)}>
-            {t('Artifacts')} {artOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          </button>
-          {artOpen && (
-            <div className="flex items-stretch gap-2">
-              {artifacts.slice(0, 2).map((a) => (
-                <button
-                  key={a.id}
-                  onClick={() => setPreview(a)}
-                  title={a.title}
-                  className="flex h-[84px] min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-line bg-raised text-left transition-colors hover:border-line3"
-                >
-                  {/* Tile at the previous size: thumbnail fills the top part, below it title and age on one line */}
-                  <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} label={KIND_TINT[a.kind].label} className="min-h-0 w-full flex-1 border-b border-line" />
-                  <span className="flex items-baseline gap-1 px-2 py-1 text-xs">
-                    <span className="min-w-0 truncate text-ink">{a.title}</span>
-                    <span className="ml-auto flex-none pl-1 text-[11px] text-faint">{relTime(a.createdAt)}</span>
-                  </span>
-                </button>
-              ))}
-              <button className="flex h-[84px] flex-1 items-center justify-center rounded-[10px] border border-line text-[13px] text-text2 hover:bg-hover" onClick={() => s.go('library')}>
-                {t('Show all')}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {artifacts.length > 0 && <ArtifactCarousel artifacts={artifacts} onOpen={setPreview} onShowAll={() => s.setRightTab('context', 'artifacts')} />}
 
       {threads.length === 0 && (
         <Empty title={threadsMissing ? t('Threads are not available yet') : t('No threads yet')}>

@@ -845,6 +845,14 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 - `src/renderer/src/components/hub/PageComments.tsx` (`PageWithPins`) has been unused since f8e2583: old HTML drafts open
   in the editing canvas (`DesignViewer` with `asDraft`). Deletion pending, waiting for Marcel's go-ahead.
 
+## Artifacts of a project (src/renderer/src/views/project/)
+
+- Threads tab: `ArtifactCarousel.tsx` shows the latest 8 artifacts as tiles to flip through (arrows, trackpad); the last tile
+  "Show all" opens the page "All files › Artifacts" in the Context tab (`ArtifactList.tsx`, store `contextPage`), not the library:
+  the library shows all projects, this list only the open one. Search, sorting, type filter and import are on that page.
+- "New" = created in the last 7 days and never opened on this computer (local "recently opened" list, `lib/projectArtifacts.ts`).
+- Check run: `scripts/check-project-artifacts.cjs`.
+
 ## Library vs. the draft (docs/design/Library.dc.html)
 
 - Adopted: title, search (title and content, with highlighting), tabs Recent/Artifacts/Chats/Scheduled tasks/Imported

@@ -17,6 +17,7 @@ interface ProjectData {
   suggestions: RoutingSuggestion[]
   busy: boolean
   reloadThreads: () => void
+  reloadArtifacts: () => void
   reloadDecisions: () => void
   reloadRouting: () => void
 }
@@ -60,6 +61,7 @@ export function ProjectDataProvider({ project, children }: { project: Project; c
         suggestions: suggestions.data ?? [],
         busy,
         reloadThreads: threads.reload,
+        reloadArtifacts: artifacts.reload,
         reloadDecisions: decisions.reload,
         reloadRouting: () => {
           rules.reload()

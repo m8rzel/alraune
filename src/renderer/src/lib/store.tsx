@@ -36,6 +36,8 @@ const VIEWS: readonly string[] = ['home', 'project', 'projects', 'shared', 'libr
 export type ProjectSettingsSection = 'general' | 'notifications' | 'memory' | 'routing' | 'environment' | 'tools' | 'usage' | 'advanced'
 export type { SettingsSection } from './settingsSections'
 export type RightTab = 'threads' | 'context'
+/** Page within the Context tab: overview ("All files") or the project's artifacts as a list. */
+export type ContextPage = 'files' | 'artifacts'
 export type DialogState =
   | { kind: 'newProject'; path?: string }
   | { kind: 'search' }
@@ -62,6 +64,7 @@ interface Store {
   view: View
   projectId: string | null
   rightTab: RightTab
+  contextPage: ContextPage
   threadId: string | null
   rightOpen: boolean
   sidebarCollapsed: boolean
@@ -88,7 +91,8 @@ interface Store {
   openProject: (projectId: string) => void
   openThread: (projectId: string, threadId: string, title?: string) => void
   closeThread: () => void
-  setRightTab: (t: RightTab) => void
+  /** page only matters for the Context tab; without it the tab opens on the overview. */
+  setRightTab: (t: RightTab, page?: ContextPage) => void
   setRightOpen: (v: boolean) => void
   toggleSidebar: () => void
   setDialog: (d: DialogState) => void
@@ -124,6 +128,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<View>('home')
   const [projectId, setProjectId] = useState<string | null>(null)
   const [rightTab, setRightTab] = useState<RightTab>('threads')
+  const [contextPage, setContextPage] = useState<ContextPage>('files')
   const [threadId, setThreadId] = useState<string | null>(null)
   const [rightOpen, setRightOpen] = useState(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed(localStorage))
@@ -194,6 +199,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       view,
       projectId,
       rightTab,
+      contextPage,
       threadId,
       rightOpen,
       sidebarCollapsed,
@@ -247,6 +253,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setProjectId(id)
         setView('project')
         setThreadId(null)
+        setContextPage('files')
         clearProjectUnread(id)
         const p = projects.find((x) => x.id === id)
         if (p) remember({ type: 'project', id, projectId: id, title: p.name })
@@ -262,8 +269,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (title) remember({ type: 'thread', id: tid, projectId: pid, title })
       },
       closeThread: () => setThreadId(null),
-      setRightTab: (t) => {
+      setRightTab: (t, page = 'files') => {
         setRightTab(t)
+        setContextPage(page)
         setRightOpen(true)
         if (t === 'context') setThreadId(null)
       },
@@ -298,7 +306,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       goBack: () => navigate(-1),
       goForward: () => navigate(1)
     }),
-    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settings, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, piecesApi.data, remember, history, navigate, navFocus, closeSettings]
+    [view, projectId, rightTab, contextPage, threadId, rightOpen, sidebarCollapsed, dialog, settings, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, piecesApi.data, remember, history, navigate, navFocus, closeSettings]
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
