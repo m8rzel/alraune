@@ -264,6 +264,11 @@ export function recoverCrashedThreads(): number {
 // ---------------------------------------------------------------------------------------------
 // System context
 
+/** A message during the run: goes into the current work instead of waiting behind it (as in Claude Code). */
+const MID_RUN_RULE = `- If a message arrives while you are working, it usually changes or adds to the current task: take it into account from the next step on,
+  adjust the checklist and what you have already done if it no longer fits, and finish the rest of the task as well. Drop the previous
+  task only if the message says so. Your final summary covers the task including the change.`
+
 /** Rules for a thread with the leitstand tools. A function: the language rule depends on the app language at the time of the run. */
 function threadRules(projectId: string): string {
   return `# Rules for this thread (${PRODUCT_NAME})
@@ -302,6 +307,7 @@ function threadRules(projectId: string): string {
 - Files you produce as a result (images, renderings, PDFs, exports, 3D models, spreadsheets – not HTML drafts, those are artifacts) you attach with result_attach
   to the chat – they appear there as tiles with a preview. Do not just list their paths; at most mention them by name.
 - After creating or changing an artifact, link it at the start of your reply with the reference from the tool response (Markdown link, leitstand://…); do not show IDs to the user.
+${MID_RUN_RULE}
 - Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. the user's reactions to your replies), not as a new task.
 - Reactions as in Claude: if the user writes something in the thread that needs work first, react with message_react 👀 and remove it with
   message_unreact as soon as your reply is there. If a message needs no answer (thanks, ok), a reaction like 👍 is enough.
@@ -320,6 +326,7 @@ function threadRulesNoMcp(storage: string): string {
 - You are working as a thread in ${PRODUCT_NAME}. The user sees your progress in an overview.
 - The ${PRODUCT_NAME} tools (mcp__leitstand__*) are not available in this run. Keep your checklist with your own todo tool, if there is one.
 ${storage}
+${MID_RUN_RULE}
 - Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. the user's reactions to your replies), not as a new task.
 ${OWN_BROWSER_TEST_RULE}
 - End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, if they matter, go in a second paragraph (at most 5 sentences); that one is only shown in the thread.

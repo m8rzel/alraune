@@ -647,8 +647,14 @@ via the save dialog.
 ## The project chat stays free (`src/main/coordinator/prompt.ts`)
 
 While a coordinator turn runs, new messages in the project chat wait. So the coordinator only does what is quick (answers,
-passing on, memory, schedules, small steps) and hands everything else to a thread: first the one the task belongs to
-(`thread_message`; `artifact_list` names the thread that made an artifact), otherwise a new one.
+passing on, memory, schedules, small steps) and hands everything else to a thread:
+
+- **Belongs to a task a thread already has** (change, correction, addition, answer, builds on its result): `thread_message` to
+  that thread, also while it is working. The message goes into the running work (see "Messages during a run"), and the thread
+  rules (`MID_RUN_RULE` in `threads/manager.ts`) say to adjust the current task instead of treating it as the next one.
+- **A task of its own:** `thread_start`, also when a working thread covers a similar topic. There is no limit on parallel
+  threads; within one thread, work is sequential. Exceptions: the task needs changes that are not applied yet, or would
+  change the same files in a project without Git worktrees.
 
 - **Enforced by the tools:** the coordinator has no tools that write whole pages (`artifact_publish`, `artifact_update`,
   `artifact_declare`, `design_create`, `design_set_board`, `design_add_board`, `whiteboard_create`). It can still read, export,

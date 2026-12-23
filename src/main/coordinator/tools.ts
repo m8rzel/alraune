@@ -98,7 +98,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
   return [
     tool(
       'thread_start',
-      'Starts a thread (a task for a harness). For everything that takes longer than a quick answer (documents, designs, research, changes), if no existing thread fits. Only for a task of its own: follow-ups and answers to an existing thread go through thread_message, and a failed thread_merge is never a reason for a new thread. The router picks the harness according to the routing rules, unless you specify harness explicitly (only if the user asks for it in this message). The prompt must be understandable on its own.',
+      'Starts a thread (a task for a harness). For everything that takes longer than a quick answer (documents, designs, research, changes) and is a task of its own – also while other threads are working, they run side by side. Changes, additions and answers to a task a thread already has go through thread_message, and a failed thread_merge is never a reason for a new thread. The router picks the harness according to the routing rules, unless you specify harness explicitly (only if the user asks for it in this message). The prompt must be understandable on its own.',
       {
         title: z.string().min(1).describe('Short title, e.g. "Fix login bug"'),
         prompt: z.string().min(1).describe('Complete brief for the thread'),
@@ -143,7 +143,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'thread_message',
-      'Sends a message to a running or finished thread (follow-up task, answer, correction). With harness, the thread switches harness from this message on (history and work state come along) – only if the user asks for it.',
+      'Sends a message to a running or finished thread: a change, addition, correction or answer to its task. A working thread reads it during the run and adjusts. An independent new task does not belong in a thread that is still working – use thread_start for it. With harness, the thread switches harness from this message on (history and work state come along) – only if the user asks for it.',
       { thread_id: z.string(), text: z.string().min(1), harness: z.enum(HARNESS_IDS).optional(), user_words: z.string().optional().describe(USER_WORDS_HINT) },
       async (a) =>
         run(async () => {
