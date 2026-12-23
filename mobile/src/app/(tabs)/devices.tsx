@@ -20,6 +20,9 @@ const deviceIcon = (name: string, os?: string | null) => (os === 'linux' ? Serve
 /** Is this tailnet device one of the registered Macs? */
 const isKnown = (d: Device, conns: MacConn[]) => conns.some((c) => deviceMatches(d, c.mac))
 
+/** What is really going on there: the Mac also reports finished threads (review) as active. */
+const activeOf = (s: RemoteStatus | undefined) => (s?.activeThreads ?? []).filter((th) => th.status !== 'review')
+
 export default function Devices() {
   const { c } = useTheme()
   const { conns, demo, addMac } = useRemote()
@@ -115,16 +118,16 @@ export default function Devices() {
                 {cn.error}
               </Txt>
             ) : null}
-            {s?.activeThreads.length ? (
+            {activeOf(s).length ? (
               <View style={{ gap: 6, paddingLeft: 42 }}>
-                {s.activeThreads.slice(0, 4).map((th) => (
+                {activeOf(s).slice(0, 4).map((th) => (
                   <View key={th.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <Dot kind={threadDot(th)} />
                     <Txt size={13.5} lines={1} style={{ flex: 1 }}>
                       {th.title}
                     </Txt>
                     <Txt size={12} color={c.muted}>
-                      {needsYou(th.status) ? t('review') : harnessMeta(th.harness).label}
+                      {needsYou(th.status) ? t('waiting for you') : harnessMeta(th.harness).label}
                     </Txt>
                   </View>
                 ))}

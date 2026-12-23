@@ -103,6 +103,9 @@ mobile/                    iPhone app (Expo, expo-router), its own package.json,
   device. They set `--read-scale` and `--side-scale` on `<html>`. Write text there as `read-[15px]` or `side-[14px]`
   instead of `text-[15px]`, with the px value at the default setting; `.md` follows on its own. Everything else stays fixed.
 
+- Thread status after a run: `review` only if the thread has its own branch with changes to apply, otherwise `done` (chats,
+  threads directly in the project folder, nothing changed). Only `needs_you` counts as "waiting for you", also in the iPhone app.
+
 ## Internal events
 
 Within the main process via `internal` from `src/main/bus.ts` (EventEmitter, not sent to the UI).

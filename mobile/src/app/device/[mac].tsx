@@ -27,7 +27,8 @@ export default function DeviceScreen() {
   const status = useMacData<RemoteStatus>(mac, 'status', (tr) => tr.call('remote.status'), (e) => e.type === 'thread.updated')
   const projects = useMacData<Project[]>(mac, 'projects', (tr) => tr.call('projects.list'), (e) => e.type === 'projects.changed')
   const s = status.data
-  const active = s?.activeThreads ?? []
+  // The Mac also reports finished threads (review) as active; they are not running and do not wait for you
+  const active = (s?.activeThreads ?? []).filter((th) => th.status !== 'review')
   const liveThread = active.find((x) => x.status === 'running')
 
   // Live output: last message of the running thread, then increments from message.delta

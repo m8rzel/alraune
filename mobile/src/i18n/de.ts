@@ -310,7 +310,6 @@ export default {
   'plural\u0004waiting for you': 'warten auf dich',
   'Open {name}': '{name} öffnen',
   'Alraune running': 'Alraune läuft',
-  'review': 'prüfen',
   'offline · last seen {time}': 'offline · zuletzt {time}',
   'Alraune running · not added yet': 'Alraune läuft · noch nicht eingetragen',
   'online · without Alraune': 'online · ohne Alraune',

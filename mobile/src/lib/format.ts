@@ -1,6 +1,8 @@
-// Display helpers: times, status, harness abbreviations.
-import type { HarnessId, Thread, ThreadStatus } from '@/api/contract'
+// Display helpers: times, harness abbreviations; the thread status is in threadStatus.ts.
+import type { HarnessId } from '@/api/contract'
 import { t, tn } from '@/i18n'
+
+export { needsYou, threadDot, type DotKind } from './threadStatus'
 
 export const HARNESS_META: Record<HarnessId, { label: string; short: string; color: string }> = {
   'claude-code': { label: 'Claude Code', short: 'C', color: '#c96442' },
@@ -27,22 +29,6 @@ export const EFFORT_LABELS: Record<string, string> = { low: 'Low', medium: 'Medi
 export const effortLabel = (e: string | null | undefined) => (e ? (EFFORT_LABELS[e] ? t(EFFORT_LABELS[e]) : e) : t('Default'))
 
 export const harnessMeta = (id: string) => HARNESS_META[id as HarnessId] ?? { label: id, short: id.slice(0, 2).toUpperCase(), color: '#5f5f67' }
-
-/**
- * run/wait/off/err: Verbindungs- und Connector-Status. Für Threads die Punkte wie auf dem Mac (lib/statusDots.ts):
- * busy = grau pulsierend (arbeitet), new = blau (Neues, noch nicht geöffnet), wait = bernstein (wartet auf dich oder
- * auf deine Prüfung), none = kein Punkt. „Auf anderem Gerät“ fehlt, weil der Thread-Vertrag lockedByDevice nicht kennt.
- */
-export type DotKind = 'run' | 'wait' | 'off' | 'err' | 'busy' | 'new' | 'none'
-
-/** Punkt einer Thread-Zeile, Bedeutung und Reihenfolge wie chatDot auf dem Mac. */
-export function threadDot(th: Pick<Thread, 'status' | 'unread'>): DotKind {
-  if (needsYou(th.status)) return 'wait'
-  if (th.status === 'running' || th.status === 'queued') return 'busy'
-  return th.unread ? 'new' : 'none'
-}
-
-export const needsYou = (s: ThreadStatus) => s === 'needs_you' || s === 'review'
 
 function relParts(iso: string): { text: string; absolute: boolean } {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000))
