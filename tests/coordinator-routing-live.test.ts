@@ -82,7 +82,9 @@ describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_
 
   it.each([
     ['unrelated', 'Schreib bitte noch eine Anleitung, wie man den Shop installiert.'],
-    ['same area, own task', 'Prüf mal, ob die Passwörter beim Login sicher gespeichert werden, und schreib mir einen kurzen Bericht.']
+    ['same area, own task', 'Prüf mal, ob die Passwörter beim Login sicher gespeichert werden, und schreib mir einen kurzen Bericht.'],
+    ['same kind of work, other page', 'Gestalte bitte auch die Registrierungsseite neu.'],
+    ['same page, own bug', 'Beim Login kommt bei falschem Passwort ein Fehler 500, bitte beheben.']
   ])('independent task, %s: new thread', async (_n, text) => {
     expect(await route(text)).toEqual({ started: 1, passedOn: 0 })
   }, 180_000)
@@ -92,6 +94,10 @@ describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_
     ['addition', 'Und auf der Login-Seite soll auch noch ein Link „Passwort vergessen“ rein.']
   ])('%s to the running task: same thread', async (_n, text) => {
     expect(await route(text)).toEqual({ started: 0, passedOn: 1 })
+  }, 180_000)
+
+  it('change and independent task in one message: split', async () => {
+    expect(await route('Mach den Knopf grün, und bau außerdem eine Suche in den Shop ein.')).toEqual({ started: 1, passedOn: 1 })
   }, 180_000)
 
   it('a thread adjusts its running task to a message in the middle of the work', async () => {
