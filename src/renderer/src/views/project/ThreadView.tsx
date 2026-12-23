@@ -1,5 +1,6 @@
 import { DeliveryNote } from '../../components/DeliveryNote'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { groupSteps, stepCount, stepRows, type StepRow } from '@shared/steps'
 import { toolImageNote, toolLabel } from '@shared/tool-labels'
 import { HarnessLogo } from '../../components/HarnessLogo'
 import { splitAttachments } from '@shared/attachments'
@@ -35,7 +36,6 @@ import {
   Square,
   TerminalSquare,
   Trash2,
-  Wrench,
   X
 } from 'lucide-react'
 import { WorkdirArtifactsBar } from '../../components/hub/WorkdirArtifacts'
@@ -76,47 +76,67 @@ import { HeaderLead } from '../../components/HeaderLead'
 import { ShareButton } from '../../components/share/ShareDialog'
 import { localeTag, t, tn } from '@shared/i18n'
 
-type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
+type Item = { type: 'msg'; m: Message } | { type: 'steps'; list: Message[] }
 
-function group(messages: Message[]): Item[] {
-  const out: Item[] = []
-  for (const m of messages) {
-    if (m.kind === 'tool_use' || m.kind === 'tool_result') {
-      const last = out[out.length - 1]
-      if (last && last.type === 'tools') last.list.push(m)
-      else out.push({ type: 'tools', list: [m] })
-    } else out.push({ type: 'msg', m })
-  }
-  return out
+const group = (messages: Message[]): Item[] => groupSteps(messages).map((x) => (Array.isArray(x) ? { type: 'steps', list: x } : { type: 'msg', m: x }))
+
+/** Readable names ("List files") instead of raw commands. */
+const stepLabel = (m: Message) => {
+  if (m.kind === 'activity') return m.content
+  if (m.kind === 'result_files') return toolImageNote(m.content)
+  return toolLabel(typeof m.meta.name === 'string' && m.meta.name ? m.meta.name : m.content.split(/[\s(]/)[0], m.meta.input)
 }
 
-/** open/onToggle from outside: the state survives unmounting and remounting by the virtualization. */
-function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; onToggle: () => void }) {
-  const uses = list.filter((m) => m.kind === 'tool_use')
-  // Readable names ("List files") instead of raw commands; the commands themselves only when expanded
-  const labelOf = (m: Message) => toolLabel(typeof m.meta.name === 'string' ? m.meta.name : m.content.split(/[\s(]/)[0], m.meta.input)
-  const names = [...new Set(uses.map(labelOf))]
-  const shown = names.slice(0, 3)
+/**
+ * One quiet line "23 steps" for everything between two answers, as in the Claude app. Opened: the steps in plain words, then
+ * the browser and simulator cards and the images. Commands and output only after a click on a step.
+ * open/onToggle from outside: the state survives unmounting and remounting by the virtualization.
+ */
+function StepsLine({ list, open, onToggle }: { list: Message[]; open: boolean; onToggle: () => void }) {
+  const count = stepCount(list)
+  const cards = list.filter((m) => m.kind === 'activity' || m.kind === 'result_files')
+  // Without tool calls the cards say it all themselves
+  const rows = list.some((m) => m.kind === 'tool_use' || m.kind === 'tool_result') ? stepRows(list, stepLabel) : []
   return (
-    <div className="flex flex-col gap-1">
-      <button onClick={onToggle} aria-expanded={open} title={names.join(', ')} className="flex max-w-full items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-left read-[13px] text-muted hover:bg-hover hover:text-ink">
-        <Wrench size={13} className="flex-none" />
-        <span className="min-w-0 truncate">
-          {shown.join(', ') || t('Tools')}
-          {names.length > shown.length ? ` ${t('and {count} more', { count: names.length - shown.length })}` : ''}
-        </span>
-        <span className="flex-none text-faint">· {uses.length || list.length}×</span>
-        {open ? <ChevronDown size={12} className="flex-none" /> : <ChevronRight size={12} className="flex-none" />}
+    <div className="flex flex-col gap-1.5">
+      <button onClick={onToggle} aria-expanded={open} data-testid="steps-line" className="-ml-1.5 flex items-center gap-1 self-start rounded-md px-1.5 py-0.5 text-left read-[13px] text-muted hover:bg-hover hover:text-ink">
+        {tn(count, '{count} step', '{count} steps')}
+        {open ? <ChevronDown size={13} className="flex-none" /> : <ChevronRight size={13} className="flex-none" />}
       </button>
       {open && (
-        <div className="flex flex-col gap-1 rounded-[10px] border border-line-soft bg-raised p-2">
-          {list.map((m) => (
-            <div key={m.id} className="flex flex-col gap-0.5">
-              {m.kind === 'tool_use' && <span className="read-[12px] font-medium text-text2">{labelOf(m)}</span>}
-              <pre className={cx('selectable m-0 max-h-[160px] overflow-auto font-mono read-[11.5px] leading-[1.5] break-words whitespace-pre-wrap', m.kind === 'tool_result' ? 'text-muted' : 'text-ink2')}>
-                {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
-              </pre>
+        <div className="flex flex-col gap-2 border-l-2 border-line-soft pl-3">
+          {rows.length > 0 && (
+            <div className="flex flex-col">
+              {rows.map((r) => (
+                <StepLine key={r.id} row={r} />
+              ))}
             </div>
+          )}
+          {cards.map((m) => {
+            if (m.kind === 'activity') return <ActivityCard key={m.id} message={m} />
+            const meta = m.meta as unknown as ResultFilesMeta
+            return <ResultFilesBlock key={m.id} files={meta.files ?? []} root={meta.root ?? null} device={meta.device} note={toolImageNote(m.content) || undefined} />
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function StepLine({ row }: { row: StepRow }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex flex-col gap-1">
+      <button type="button" disabled={!row.details.length} onClick={() => setOpen((o) => !o)} aria-expanded={open} className={cx('-ml-1.5 max-w-full self-start truncate rounded-md px-1.5 py-0.5 text-left read-[13px] enabled:hover:bg-hover enabled:hover:text-ink', open ? 'text-ink' : 'text-muted')}>
+        {row.label}
+        {row.count > 1 && <span className="text-faint"> · {row.count}×</span>}
+      </button>
+      {open && (
+        <div className="mb-1 flex flex-col gap-1 rounded-[10px] border border-line-soft bg-raised p-2">
+          {row.details.map((m) => (
+            <pre key={m.id} className={cx('selectable m-0 max-h-[160px] overflow-auto font-mono read-[11.5px] leading-[1.5] break-words whitespace-pre-wrap', m.kind === 'tool_result' ? 'text-muted' : 'text-ink2')}>
+              {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
+            </pre>
           ))}
         </div>
       )}
@@ -353,7 +373,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   // Routine notes (routing, own worktree, own chat folder) are in the detail panel; warnings like
   // "works directly in the project folder" stay in the history
   const items = useMemo(
-    () => group((d?.messages ?? []).filter((m) => !(m.kind === 'status' && (m.meta.routing || m.meta.workdir === 'worktree' || (inbox && m.meta.workdir))))),
+    () => group((d?.messages ?? []).filter((m) => !(inbox && m.kind === 'status' && m.meta.workdir))),
     [d?.messages, inbox]
   )
   useEffect(() => {
@@ -528,7 +548,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     if (m.kind === 'artifact') return <ArtifactCard key={m.id} m={m} />
     if (m.kind === 'result_files') {
       const meta = m.meta as unknown as ResultFilesMeta
-      return <ResultFilesBlock key={m.id} files={meta.files ?? []} root={meta.root ?? null} device={meta.device} note={(m.meta.toolImages ? toolImageNote(m.content) : m.content) || undefined} />
+      return <ResultFilesBlock key={m.id} files={meta.files ?? []} root={meta.root ?? null} device={meta.device} note={m.content || undefined} />
     }
     if (m.role === 'user') {
       // Attachments as tiles above the bubble, never as path text
@@ -550,7 +570,6 @@ export function ThreadView({ threadId }: { threadId: string }) {
         </MessageShell>
       )
     }
-    if (m.kind === 'activity') return <ActivityCard key={m.id} message={m} />
     if (m.kind === 'status')
       return (
         <div key={m.id} className="flex items-center gap-1.5 read-[13px] text-muted">
@@ -720,11 +739,11 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 stickRef={stick}
                 gap={16}
                 estimate={90}
-                itemKey={(it) => (it.type === 'msg' ? it.m.id : 'tools-' + it.list[0].id)}
+                itemKey={(it) => (it.type === 'msg' ? it.m.id : 'steps-' + it.list[0].id)}
                 render={(it, i) => (
                   <div className="flex flex-col gap-4">
-                    {it.type === 'tools' ? (
-                      <ToolGroup
+                    {it.type === 'steps' ? (
+                      <StepsLine
                         list={it.list}
                         open={openTools.has(it.list[0].id)}
                         onToggle={() =>
