@@ -15,6 +15,7 @@ import { BottomSheet, SheetInfo, SheetList } from '@/components/Sheet'
 import { Dot, Loading, Notice, Txt } from '@/components/ui'
 import { afterSheet } from '@/lib/afterSheet'
 import { effortLabel, harnessMeta } from '@/lib/format'
+import { plainStepText } from '@/lib/steps'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
 import { useLiveMessages } from '@/state/live'
@@ -64,6 +65,8 @@ export default function ThreadScreen() {
   const checklist = detail.data?.checklist ?? []
   const done = checklist.filter((x) => x.state === 'done').length
   const running = th?.status === 'running' || th?.status === 'queued'
+  // Progress in plain words: a readable step text, otherwise the current checklist item
+  const step = plainStepText(th?.stepText) ?? checklist.find((x) => x.state === 'doing')?.text
   const locked = project?.lockedByDevice ?? null
 
   const send = async (text: string) => (tp ? act(() => tp.call('threads.send', id, text)) : false)
@@ -156,10 +159,10 @@ export default function ThreadScreen() {
         </SafeBoundary>
       ) : null}
 
-      {running && th?.stepText ? (
+      {running ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Dot kind="busy" size={7} />
-          <Txt size={13.5} color={c.muted} lines={1} style={{ flex: 1 }}>{t('Working … {step}', { step: th.stepText })}</Txt>
+          <Txt size={13.5} color={c.muted} lines={1} style={{ flex: 1 }}>{step ? t('Working … {step}', { step }) : t('Working …')}</Txt>
         </View>
       ) : null}
 

@@ -90,7 +90,9 @@ function macMiniWorld(): World {
       msg({ id: 'm3', projectId: P, role: 'coordinator', kind: 'thread_card', content: t('Design mobile version'), meta: { threadId: 't-mobile' }, createdAt: ago(13) }),
       msg({ id: 'm4', projectId: P, role: 'coordinator', kind: 'decision_card', content: t('How does the iPhone app talk to your Macs?'), meta: { decisionId: 'd-sync' }, createdAt: ago(4) }),
       msg({ id: 'tm1', projectId: P, threadId: 't-mobile', role: 'user', content: t('Design the screens for the iPhone app: home, sidebar, project, thread, devices.'), createdAt: ago(12) }),
-      msg({ id: 'tm2', projectId: P, threadId: 't-mobile', role: 'thread', kind: 'activity', content: t('14 tool calls · 6 files read'), createdAt: ago(9) }),
+      ...['Read', 'Read', 'Grep', 'Edit', 'Edit', 'mcp__leitstand__sim_tap', 'mcp__leitstand__sim_screenshot'].map((name, i) =>
+        msg({ id: `tm2-${i}`, projectId: P, threadId: 't-mobile', role: 'thread', kind: 'tool_use', content: name.startsWith('mcp__') ? name : `${name} mobile/src/app/index.tsx`, meta: { name, toolId: `tm2-${i}` }, createdAt: ago(9) })
+      ),
       msg({ id: 'tm3', projectId: P, threadId: 't-mobile', role: 'thread', kind: 'artifact', content: t('Alraune Mobile – screens'), meta: { artifactId: 'a-screens' }, createdAt: ago(6) }),
       msg({ id: 'tm4', projectId: P, threadId: 't-mobile', role: 'user', content: t('Please also show the “Mac asleep” state.'), createdAt: ago(3) }),
       msg({ id: 'tm5', projectId: P, threadId: 't-mobile', role: 'thread', content: t('The screens are done. Now I’m writing down how the app connects via the sync server and Tailscale.'), createdAt: ago(2) }),

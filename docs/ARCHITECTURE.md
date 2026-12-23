@@ -11,6 +11,8 @@ Data in SQLite (better-sqlite3) in the main process. Plan: `docs/plan.txt`. Desi
 ```
 src/shared/types.ts        Domain types (Project, Thread, Message, Decision, RoutingRule, Device, UiEvent …)
 src/shared/ipc.ts          IPC contract LeitstandApi: channel name → signature. The UI calls window.leitstand.invoke(channel, …)
+src/shared/steps.ts        Thread history: tool calls, their output, browser/simulator cards and tool images between two answers
+                           become one line ("23 steps"); copy for the iPhone in mobile/src/lib/steps.ts, tests/steps.test.ts compares
 src/shared/api/*.ts        Channels and types per feature area (phase2, browser, locations, hub), mixed into LeitstandApi
 src/preload/               Bridge (invoke, onEvent, onPty)
 src/main/index.ts          App start, windows, registers IPC modules

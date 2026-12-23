@@ -52,6 +52,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     await w.getByTitle(title).first().click({ timeout: 5000 }).catch((e) => console.log('Thread not clicked:', e.message))
     await sleep(2500)
     await w.screenshot({ path: join(out, 'verlauf.png') })
+    // Pictures from tools are inside the steps line
+    await w.getByTestId('steps-line').first().click({ timeout: 5000 }).catch((e) => console.log('No steps line:', e.message))
+    await sleep(800)
+    await w.screenshot({ path: join(out, 'schritte.png') })
     // Large view: click the first image in the transcript
     const tile = w.locator('button[aria-label^="View "]').first()
     if (await tile.count()) {
