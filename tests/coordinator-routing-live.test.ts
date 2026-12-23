@@ -59,7 +59,17 @@ describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_
   function project() {
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-routing-repo-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })
-    writeFileSync(join(dir, 'README.md'), '# Shop\nWeb shop with a cart, a checkout and a login page.\n')
+    // A little real code: with an empty project the coordinator asks where the shop is instead of passing work on
+    const page = (title: string, body: string) => `<!doctype html>\n<title>${title}</title>\n<link rel="stylesheet" href="style.css">\n<h1>${title}</h1>\n${body}\n`
+    const files: Record<string, string> = {
+      'README.md': '# Shop\nWeb shop: static pages plus a small Node server (node server.js).\n',
+      'index.html': page('Shop', '<ul id="products"><li>Becher</li><li>Kanne</li></ul>\n<a href="login.html">Anmelden</a>'),
+      'login.html': page('Anmelden', '<form method="post" action="/login"><input name="email"><input name="password" type="password"><button class="primary">Anmelden</button></form>'),
+      'register.html': page('Registrieren', '<form method="post" action="/register"><input name="email"><input name="password" type="password"><input type="submit" value="Konto anlegen"></form>'),
+      'style.css': 'body { font-family: sans-serif }\n.primary { background: blue; color: white }\n',
+      'server.js': "const http = require('node:http')\nconst users = new Map()\nfunction login(email, password) {\n  const user = users.get(email)\n  if (user.password !== password) throw new Error('wrong password')\n  return user\n}\nhttp.createServer((req, res) => res.end('ok')).listen(3000)\nmodule.exports = { login }\n"
+    }
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content)
     execFileSync('git', ['add', '.'], { cwd: dir })
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], { cwd: dir })
     const p = getRepo().createProject({ name: 'Shop', path: dir })

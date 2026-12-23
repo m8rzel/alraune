@@ -58,6 +58,7 @@ describe('Long work goes to threads', () => {
     const role = coordinatorRole()
     expect(role).toMatch(/belongs to that task[^\n]*thread_message[^\n]*while it is working/)
     expect(role).toMatch(/task of its own: thread_start[^\n]*still working/)
+    expect(role).toContain('"The same for page B"')
     const desc = (n: string) => coordinatorToolDefs(projectId).find((d) => d.name === n)!.description
     expect(desc('thread_start')).toContain('side by side')
     expect(desc('thread_message')).toMatch(/still working – use thread_start/)
