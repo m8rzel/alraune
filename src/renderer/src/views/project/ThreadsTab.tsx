@@ -144,7 +144,7 @@ export function ThreadsTab() {
                     <StatusIcon status={th.status} />
                     <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
                       <span className="flex items-baseline gap-2">
-                        <span className={cx('min-w-0 truncate text-[14px]', th.unread ? 'font-semibold' : 'font-medium')}>{th.title}</span>
+                        <span className={cx('min-w-0 truncate text-[14px]', th.status === 'needs_you' ? 'font-semibold' : 'font-normal')}>{th.title}</span>
                         <ReasonBadge thread={th} />
                         <span className="label-mono ml-auto flex flex-none items-center gap-1.5 text-xs whitespace-nowrap text-faint">
                           {th.unread && <span className="h-[7px] w-[7px] rounded-full bg-accent" title={t('Unread')} />}

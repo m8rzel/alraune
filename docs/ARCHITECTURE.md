@@ -105,6 +105,7 @@ mobile/                    iPhone app (Expo, expo-router), its own package.json,
 
 - Thread status after a run: `review` only if the thread has its own branch with changes to apply, otherwise `done` (chats,
   threads directly in the project folder, nothing changed). Only `needs_you` counts as "waiting for you", also in the iPhone app.
+  Only then is the title in lists bold; something unread just gets the blue dot.
 
 ## Internal events
 

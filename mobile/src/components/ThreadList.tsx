@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native'
 import { Pin } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, type Thread } from '@/api/contract'
 import { getLocale, t } from '@/i18n'
-import { relTime, threadDot } from '@/lib/format'
+import { needsYou, relTime, threadDot } from '@/lib/format'
 import type { ProjectRef } from '@/state/aggregate'
 import { useMacsData } from '@/state/data'
 import { useTheme } from '@/theme'
@@ -82,7 +82,7 @@ export function ThreadRow({ x, active, showDevice, onPress }: { x: ThreadEntry; 
       })}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt size={15} weight={x.thread.unread ? 'semibold' : 'regular'} lines={1}>
+        <Txt size={15} weight={needsYou(x.thread.status) ? 'semibold' : 'regular'} lines={1}>
           {x.thread.title}
         </Txt>
         <Txt size={12.5} color={c.muted} lines={1}>

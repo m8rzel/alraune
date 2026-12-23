@@ -138,7 +138,7 @@ function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; h
     >
       <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className={cx('min-w-0 truncate', unread && 'font-semibold')}>{p.name}</span>
+        <span className={cx('min-w-0 truncate', a.needsYou > 0 && 'font-semibold')}>{p.name}</span>
         <ShareMark badge={share} />
       </span>
       {/* Sync progress stays put on hover (its tooltip names the numbers) */}
@@ -257,7 +257,7 @@ function ChatRow({ t: thread, active, rowRef }: { t: Thread; active: boolean; ro
       onContextMenu={ctx.onContextMenu}
     >
       <HarnessLogo harness={thread.harness} size={18} />
-      <span className={cx('min-w-0 flex-1 truncate', thread.unread && 'font-semibold')}>{thread.title}</span>
+      <span className={cx('min-w-0 flex-1 truncate', thread.status === 'needs_you' && 'font-semibold')}>{thread.title}</span>
       <span className={cx('flex items-center gap-1.5', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
         <StatusDot kind={dot} title={chatDotTitle(dot, thread)} />
       </span>

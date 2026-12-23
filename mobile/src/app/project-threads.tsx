@@ -152,7 +152,7 @@ function ThreadItem({ th, artifacts, onPress }: { th: Thread; artifacts: number;
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
-          <Txt size={17} weight={th.unread ? 'semibold' : 'regular'} lines={1} style={{ flex: 1 }}>
+          <Txt size={17} weight={needsYou(th.status) ? 'semibold' : 'regular'} lines={1} style={{ flex: 1 }}>
             {th.title}
           </Txt>
           <Txt size={14} color={c.muted}>
