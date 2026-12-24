@@ -22,6 +22,8 @@ import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ApplyQuestion, ThreadResult } from './ThreadResult'
 import { ArtifactCard } from './ArtifactCard'
+import { ResultFilesBlock } from '../../components/ResultFiles'
+import type { ResultFilesMeta } from '@shared/result-files'
 import { threadRefsOf } from '@shared/thread-links'
 import { t, tn } from '@shared/i18n'
 import { toolLabel } from '@shared/tool-labels'
@@ -139,6 +141,11 @@ export function ChatMessage({
         <ArtifactCard m={m} />
       )
       break
+    case 'result_files': {
+      const meta = m.meta as unknown as ResultFilesMeta
+      body = <ResultFilesBlock files={meta.files ?? []} root={meta.root ?? null} device={meta.device} note={m.content || undefined} attached={meta.attached} />
+      break
+    }
     case 'status':
       body = (
         <div className="flex items-center gap-1.5 read-[13px] text-muted">

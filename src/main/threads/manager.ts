@@ -61,7 +61,7 @@ import { hadArtifactWorkSince } from './artifact-activity'
 import { saveToolImages, toolImagesDir } from './tool-images'
 import { handoffContextKey } from '../handoff/resume'
 import { forgetRemoteCache, remoteCollect as collectRemoteResultFiles, remoteMark, remoteResultFilesMeta } from './remote-result-files'
-import type { ResultFilesMeta } from '@shared/result-files'
+import { pathsOf, type ResultFilesMeta } from '@shared/result-files'
 import { cleanUserWords, directThreadNote } from '@shared/thread-routing'
 import { pushCoordinatorNote } from '../coordinator/chat'
 import { t as tr, tn, userLanguageRule } from '@shared/i18n'
@@ -304,8 +304,12 @@ function threadRules(projectId: string): string {
 - Whiteboards (brainstorming, overviews, flows, mind maps) you create with whiteboard_create directly on the canvas: areas,
   sticky notes with colors, connectors with labels; omit positions, ${PRODUCT_NAME} arranges them. Continue with whiteboard_read and
   whiteboard_edit. Never rebuild a whiteboard as an HTML page.
-- Files you produce as a result (images, renderings, PDFs, exports, 3D models, spreadsheets – not HTML drafts, those are artifacts) you attach with result_attach
-  to the chat – they appear there as tiles with a preview. Do not just list their paths; at most mention them by name.
+- Images and videos (screenshots the user should see, renderings, photos, recordings, clips) you attach directly with result_attach:
+  they appear large in the chat, videos with a player, in the thread and in the project chat. Never build an HTML page or artifact just
+  to show an image or a video, and do not embed one as a data: URL; a new version is simply attached again. A page only if the
+  user asks for one or the image is part of a design.
+- Other files you produce as a result (PDFs, exports, 3D models, spreadsheets – not HTML drafts, those are artifacts) you attach with
+  result_attach too – they appear as tiles with a preview. Do not just list paths; at most mention files by name.
 - After creating or changing an artifact, link it at the start of your reply with the reference from the tool response (Markdown link, leitstand://…); do not show IDs to the user.
 ${MID_RUN_RULE}
 - Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. the user's reactions to your replies), not as a new task.
@@ -1017,7 +1021,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         repo
           .listMessages(t.projectId, t.id, 5000)
           .filter((m) => m.kind === 'result_files' && m.createdAt >= runStartedAt)
-          .flatMap((m) => (m.meta as unknown as ResultFilesMeta).files.map((f) => f.path))
+          .flatMap((m) => (m.meta as unknown as ResultFilesMeta).files.flatMap(pathsOf))
       )
       const before = sharedRuns.has(t.id) ? null : await snapshotBefore
       const files = await collectResultFiles(resultRoot, before, reportedFiles, attached)
@@ -1036,7 +1040,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         repo
           .listMessages(t.projectId, t.id, 5000)
           .filter((m) => m.kind === 'result_files' && m.createdAt >= runStartedAt)
-          .flatMap((m) => (m.meta as unknown as ResultFilesMeta).files.map((f) => f.path))
+          .flatMap((m) => (m.meta as unknown as ResultFilesMeta).files.flatMap(pathsOf))
       )
       // Shared folder (even if the other run came later) or no marker: only reported files
       await remoteMarked

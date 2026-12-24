@@ -33,6 +33,10 @@ export class SyncTransport implements Transport {
     throw new UnreachableError(notYet())
   }
 
+  async mediaUrl(): Promise<string> {
+    throw new UnreachableError(notYet())
+  }
+
   async simPicture(): Promise<string> {
     throw new UnreachableError(notYet())
   }

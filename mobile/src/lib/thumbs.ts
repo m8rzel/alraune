@@ -1,6 +1,7 @@
-// Load artifact thumbnails (data URL from the Mac) sparingly: one cache per Mac, artifact and version,
+// Load thumbnails of artifacts and chat files (data URL from the Mac) sparingly: one cache per Mac, item and version,
 // running requests are shared, at most three at the same time.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { Transport } from '@/api/transport'
 import { useRemote } from '@/state/remote'
 
 const cache = new Map<string, string | null>()
@@ -27,17 +28,31 @@ function slot<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Data URL of the thumbnail or null (none, or not loaded yet). */
 export function useArtifactThumb(macId: string | undefined, artifactId: string | undefined, version: number | undefined): string | null {
+  const key = macId && artifactId ? `${macId}:${artifactId}:${version ?? 0}` : null
+  return useThumb(macId, key, (tp) => tp.call('hub.artifacts.thumbnail', artifactId!, version))
+}
+
+/** The same for an image or video in the chat; mtime tells versions of the same file apart. */
+export function useFileThumb(macId: string, path: string, mtime: number, size: number): string | null {
+  return useThumb(macId, `${macId}:file:${path}:${mtime}:${size}`, (tp) => tp.call('files.thumbnail', path, size))
+}
+
+function useThumb(macId: string | undefined, key: string | null, load: (t: Transport) => Promise<string | null>): string | null {
   const { conn } = useRemote()
   const transport = conn(macId)?.transport
-  const key = macId && artifactId ? `${macId}:${artifactId}:${version ?? 0}` : null
   const [loaded, setLoaded] = useState<{ key: string; uri: string | null } | null>(null)
+  // The key names everything load depends on
+  const latest = useRef(load)
+  useEffect(() => {
+    latest.current = load
+  })
 
   useEffect(() => {
-    if (!key || !transport || !artifactId || cache.has(key)) return
+    if (!key || !transport || cache.has(key)) return
     let alive = true
     let p = pending.get(key)
     if (!p) {
-      p = slot(() => transport.call('hub.artifacts.thumbnail', artifactId, version))
+      p = slot(() => latest.current(transport))
         .then(
           (uri) => {
             // Only remember real answers; after a network error try again the next time it is shown
@@ -54,7 +69,7 @@ export function useArtifactThumb(macId: string | undefined, artifactId: string |
     return () => {
       alive = false
     }
-  }, [key, transport, artifactId, version])
+  }, [key, transport])
 
   if (!key) return null
   if (cache.has(key)) return cache.get(key) ?? null

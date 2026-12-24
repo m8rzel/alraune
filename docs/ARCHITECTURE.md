@@ -11,6 +11,8 @@ Data in SQLite (better-sqlite3) in the main process. Plan: `docs/plan.txt`. Desi
 ```
 src/shared/types.ts        Domain types (Project, Thread, Message, Decision, RoutingRule, Device, UiEvent …)
 src/shared/ipc.ts          IPC contract LeitstandApi: channel name → signature. The UI calls window.leitstand.invoke(channel, …)
+src/shared/steps.ts        Thread history: tool calls, their output, browser/simulator cards and tool images between two answers
+                           become one line ("23 steps"); copy for the iPhone in mobile/src/lib/steps.ts, tests/steps.test.ts compares
 src/shared/api/*.ts        Channels and types per feature area (phase2, browser, locations, hub), mixed into LeitstandApi
 src/preload/               Bridge (invoke, onEvent, onPty)
 src/main/index.ts          App start, windows, registers IPC modules
@@ -306,7 +308,7 @@ restoring create a new version – unless the content equals the current state (
 anything. Each version carries its author (`author`: "You", harness name or "Coordinator"); an older target without this
 column rejects the bundle during device handoff via `schemaGaps` (deliberately without a new protocol version). Device handoff carries files and tables along (handoff/bundle.ts).
 
-- **Tools for all harnesses** (Leitstand MCP; the coordinator only reads and exports): `artifact_publish` (new), `artifact_list`,
+- **Tools for all harnesses** (Leitstand MCP; the coordinator only reads, exports and shows files): `artifact_publish` (new), `artifact_list`,
   `artifact_read` (HTML or Markdown source, 1 MB), `artifact_update` (new version), `artifact_export` (file in
   `<project folder>/Exporte/`: html, zip, pdf, png, md, original – the same formats as "Download", src/main/hub/download.ts). Scope: only artifacts of the own project,
   plus those you shared individually that are shown there (SHARING.md). If a thread
@@ -325,6 +327,13 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
 - **Result files after artifacts:** if a run created or changed an artifact or design
   (`threads/artifact-activity.ts`), it shows no automatically found result files – only what the harness attaches with
   `result_attach`. Otherwise intermediate states (HTML drafts, check screenshots) would flood the chat as tiles.
+- **Images and videos directly in the chat:** what a harness attaches with `result_attach` is shown large (`LargeMedia` in
+  `components/ResultFiles.tsx`), videos with a player, in the thread and – for images and videos – as a second message in the
+  project chat (`meta.threadId`). The coordinator has the same tool for files of the project folder. Images and videos are
+  copied to `<dataDir>/attachments/<project>/` (`keepMedia`, `source` = original path): the worktree disappears when the changes are
+  applied. They may also come from the system's temp folder; everything else stays a reference and must be in the project, on the Desktop or in Downloads.
+  The player streams from `leitstand-attachment://media/…` with ranges (`threads/media.ts`), the iPhone app from
+  `/leitstand/media/<token>/…` on the peer server. Formats Chromium cannot play fall back to the tile.
 - **Result files after builds:** the folder comparison skips what only build tools write (`isBuildOutput` in
   `shared/result-files.ts`: Xcode intermediates, bundles, `build/intermediates`, `build/generated`). In `build`, `dist` and
   `target` it still shows pictures, PDFs, archives, app packages and the like. Files the harness wrote or attached itself do not

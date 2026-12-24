@@ -19,6 +19,7 @@ import { emitUi } from '../bus'
 import { plainInline, plainTitle } from '@shared/notice-text'
 import { postMessage } from './chat'
 import { hasTurnOrigin, noteRoutedThread } from './turn-origin'
+import { attachedText, attachToProjectChat } from '../threads/result-files'
 import { discardThread, mergeThread } from '../review/merge'
 import { addAgentReaction, COORDINATOR_REACTOR, removeAgentReaction } from '../messages/reactions'
 import { designToolDefs } from '../mcp/design-tools'
@@ -312,6 +313,15 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
       'Reads the content of an artifact (HTML or Markdown source), the current version by default.',
       { artifact_id: z.string().min(1), version: z.number().int().positive().optional() },
       async (a) => run(() => text(readArtifactForTool(projectId, a.artifact_id, a.version)))
+    ),
+    tool(
+      'result_attach',
+      'Shows existing files from the project folder directly in this chat, e.g. when the user wants to see an image or a video: images large, videos with a player, other files as tiles. What a thread attaches appears here by itself – do not attach it again.',
+      {
+        paths: z.array(z.string().min(1)).min(1).max(50).describe('Paths: absolute or relative to the project folder'),
+        note: z.string().max(500).optional().describe('Optional: one sentence on what the files are')
+      },
+      async (a) => run(async () => text(attachedText(await attachToProjectChat(projectId, a.paths, a.note))))
     ),
     tool(
       'artifact_export',

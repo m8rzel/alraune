@@ -5,7 +5,7 @@ import { Box, ChevronLeft, ChevronRight, ExternalLink, File, FileArchive, FileAu
 import { t, tn } from '@shared/i18n'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ResultFileEntry, ResultFileInfo } from '@shared/api/files'
-import { displayPath, formatSize, isOpenable, type ResultFile, type ResultFileKind } from '@shared/result-files'
+import { displayPath, formatSize, isMedia, isOpenable, isPlayable, mediaUrl, pathsOf, type ResultFile, type ResultFileKind } from '@shared/result-files'
 import { friendlyError, invoke, onUiEvent, useApi } from '../lib/api'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
@@ -94,7 +94,7 @@ function FileTile({ f, info, root, missingNote, onOpen }: { f: ResultFile; info?
   const name = nameOf(f.path)
   // SSH results: add the host (the file stays there, the preview comes via ssh)
   const sub = exists ? formatSize(info?.size ?? f.size) + (info?.remote ? t(' · on {host}', { host: info.remote }) : '') : missingNote
-  const title = displayPath(f.path, root)
+  const title = displayPath(f.source ?? f.path, root)
   // Images: large preview without frame text
   if (f.kind === 'image' && exists && thumb !== null)
     return (
@@ -127,8 +127,33 @@ function FileTile({ f, info, root, missingNote, onOpen }: { f: ResultFile; info?
   )
 }
 
-/** Tiles of a reply; bundled from BUNDLE_AT files on */
-export function ResultFilesBlock({ files, root, device, note }: { files: ResultFile[]; root: string | null; device?: string; note?: string }) {
+/** Can the built-in player play it right away? Videos on an SSH target only once a copy is here. */
+const playsHere = (f: ResultFile, info?: ResultFileInfo) => (f.kind === 'video' || f.kind === 'audio') && isPlayable(f.path) && (info?.exists ?? true) && (!info?.remote || !!info.cached)
+
+/**
+ * An attached image or video, large in the chat. The height is fixed before anything is loaded, otherwise the history
+ * jumps while scrolling; the width follows the picture. What cannot be shown falls back to the tile.
+ */
+function LargeMedia({ f, info, single, onOpen, fallback }: { f: ResultFile; info?: ResultFileInfo; single: boolean; onOpen: () => void; fallback: ReactNode }) {
+  const exists = info?.exists ?? true
+  const mtime = info?.mtime ?? f.mtime
+  const image = f.kind === 'image'
+  const src = useThumb(f.path, f.kind, exists && image, mtime, 1400)
+  const [failed, setFailed] = useState(false)
+  const name = nameOf(f.path)
+  if (!exists || failed || (image ? src === null : !playsHere(f, info))) return <>{fallback}</>
+  const box = cx('max-w-full flex-none overflow-hidden rounded-[14px] border border-line bg-raised2', single ? 'h-[360px]' : 'h-[240px]')
+  if (!image)
+    return <video data-testid="chat-video" src={mediaUrl(f.path, mtime)} controls playsInline preload="metadata" aria-label={name} title={name} onError={() => setFailed(true)} className={cx(box, 'min-w-[200px] object-contain')} />
+  return (
+    <button type="button" data-testid="chat-image" onClick={onOpen} title={name} aria-label={t('View {name}', { name })} className={cx(box, 'flex min-w-[120px] items-center justify-center hover:border-line3')}>
+      {src ? <img src={src} alt={name} className="h-full max-w-full object-scale-down" /> : <Spinner />}
+    </button>
+  )
+}
+
+/** Tiles of a reply; bundled from BUNDLE_AT files on. attached: images and videos large instead of as tiles */
+export function ResultFilesBlock({ files, root, device, note, attached }: { files: ResultFile[]; root: string | null; device?: string; note?: string; attached?: boolean }) {
   const paths = useMemo(() => files.map((f) => f.path), [files])
   const infos = useApi('files.info', paths.length ? [paths, root] : null)
   const [all, setAll] = useState(false)
@@ -142,9 +167,10 @@ export function ResultFilesBlock({ files, root, device, note }: { files: ResultF
     <div className="flex flex-col gap-1.5">
       {note && <div className="text-[13px] text-muted">{note}</div>}
       <div className="flex flex-wrap gap-2" aria-label={t('Result files')}>
-        {shown.map((f, i) => (
-          <FileTile key={f.path} f={f} info={infoOf(f.path)} root={root} missingNote={missingNote} onOpen={() => setOpen(i)} />
-        ))}
+        {shown.map((f, i) => {
+          const tile = <FileTile key={f.path} f={f} info={infoOf(f.path)} root={root} missingNote={missingNote} onOpen={() => setOpen(i)} />
+          return attached && isMedia(f) ? <LargeMedia key={f.path} f={f} info={infoOf(f.path)} single={files.length === 1} onOpen={() => setOpen(i)} fallback={tile} /> : tile
+        })}
         {rest > 0 && (
           <button type="button" onClick={() => setAll(true)} className="flex h-[132px] w-[110px] flex-none flex-col items-center justify-center gap-1 rounded-[12px] border border-dashed border-line2 text-[13px] text-muted hover:bg-hover hover:text-ink">
             <span className="text-[18px] font-medium text-ink2">+{rest}</span>
@@ -203,16 +229,20 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
   const Icon = KIND_ICON[f.kind]
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // In the player the arrow keys seek
+      if (e.target instanceof HTMLMediaElement) return
       if (e.key === 'ArrowRight') setI((x) => Math.min(files.length - 1, x + 1))
       if (e.key === 'ArrowLeft') setI((x) => Math.max(0, x - 1))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [files.length])
+  const [unplayable, setUnplayable] = useState<string | null>(null)
+  const plays = unplayable !== f.path && playsHere(f, state === 'done' && info ? { ...info, cached: true } : info)
   const navBtn = 'flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface text-muted hover:text-ink disabled:opacity-30'
   return (
     <Modal
-      title={<span className="truncate" title={displayPath(f.path, root)}>{nameOf(f.path)}</span>}
+      title={<span className="truncate" title={displayPath(f.source ?? f.path, root)}>{nameOf(f.path)}</span>}
       onClose={onClose}
       width={900}
       footer={
@@ -251,6 +281,8 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
             <Icon size={32} strokeWidth={1.4} className="text-faint" />
             {missingNote}
           </div>
+        ) : plays ? (
+          <video key={f.path} src={mediaUrl(f.path, info?.mtime ?? f.mtime)} controls autoPlay playsInline aria-label={nameOf(f.path)} onError={() => setUnplayable(f.path)} className="max-h-full max-w-full" />
         ) : big ? (
           <img src={big} alt={nameOf(f.path)} className="max-h-full max-w-full object-contain" />
         ) : head !== null && f.kind === 'text' && /\.(md|markdown)$/i.test(f.path) ? (
@@ -360,7 +392,7 @@ const FileMarksContext = createContext<FileMarks | null>(null)
 export function FileMarksProvider({ files, root, children }: { files: ResultFile[]; root: string | null; children: ReactNode }) {
   const [open, setOpen] = useState<ResultFile | null>(null)
   const value = useMemo<FileMarks>(() => {
-    const byPath = new Map(files.map((f) => [f.path, f]))
+    const byPath = new Map(files.flatMap((f) => pathsOf(f).map((p) => [p, f] as const)))
     const byName = new Map<string, ResultFile | null>()
     for (const f of files) byName.set(nameOf(f.path), byName.has(nameOf(f.path)) ? null : f)
     return {

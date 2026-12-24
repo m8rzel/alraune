@@ -127,6 +127,7 @@ export const COORDINATOR_MCP_TOOL_NAMES = [
   'artifact_list',
   'artifact_read',
   'artifact_export',
+  'result_attach',
   'design_read',
   'design_update',
   'design_comments',

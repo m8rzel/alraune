@@ -14,13 +14,14 @@ import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
+import { pipeline } from 'node:stream'
 import type { Repo } from '../db/repo'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { checkFreeSpace, clearBlobDir, computeMissing, importBundle, planImport, schemaGaps, type ImportResult } from './bundle'
 import { formatBytes, sha256File } from './files'
 import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
-import { ARTIFACT_PREVIEW_PREFIX, type RemoteBridge } from './remote'
+import { ARTIFACT_PREVIEW_PREFIX, MEDIA_PREFIX, type RemoteBridge } from './remote'
 import { SIM_STREAM_PREFIX } from '../simulator/remote'
 import { t } from '@shared/i18n'
 
@@ -274,8 +275,10 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
         const preview = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(ARTIFACT_PREVIEW_PREFIX)
         // Live image of the simulator: likewise a WebView, with a one-time token
         const picture = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(SIM_STREAM_PREFIX)
+        // Video of the chat: the player sets no header either, token as with the preview
+        const media = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(MEDIA_PREFIX)
         // Reject browser requests (CSRF from a web page in the tailnet)
-        if (!preview && !picture && (req.headers.origin || req.headers['x-leitstand'] !== '1')) throw new HttpError(403, t('Not allowed'))
+        if (!preview && !picture && !media && (req.headers.origin || req.headers['x-leitstand'] !== '1')) throw new HttpError(403, t('Not allowed'))
         const who = await opts.verifier(req.socket.remoteAddress ?? '')
         if (!who) throw new HttpError(403, t('The other device doesn’t belong to your Tailscale account'))
         if (preview && opts.remote) {
@@ -285,6 +288,14 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
           return
         }
         if (picture && opts.remote) return await opts.remote.simStream(new URL(req.url ?? '/', 'http://peer').pathname, who, res)
+        if (media && opts.remote) {
+          const r = await opts.remote.media(new URL(req.url ?? '/', 'http://peer').pathname, req.headers.range ?? null, who)
+          res.writeHead(r.status, r.headers)
+          if (!r.stream) return void res.end()
+          // Closes the file too when the player stops in the middle
+          pipeline(r.stream, res, () => undefined)
+          return
+        }
         await route(req, res, who)
       } catch (err) {
         const e = err instanceof HttpError ? err : new HttpError(500, (err as Error).message)

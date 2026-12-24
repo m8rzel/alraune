@@ -375,6 +375,8 @@ export interface RemoteApi {
   'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
   /** Thumbnail as a data URL; null = none. */
   'hub.artifacts.thumbnail': (artifactId: string, version?: number) => string | null
+  /** Preview of a file in the chat (images, first frame of videos) as a data URL; null = none. */
+  'files.thumbnail': (path: string, size?: number) => string | null
   'hub.connectors.list': () => ConnectorSummary[]
   'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorSummary
   'hub.skills.list': () => SkillView[]

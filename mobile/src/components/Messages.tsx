@@ -18,6 +18,7 @@ import { fonts, useTheme } from '@/theme'
 import { ArtifactCard } from './ArtifactThumb'
 import { MessageMenu, type MenuTarget } from './MessageMenu'
 import { Markdown } from './Markdown'
+import { attachedMedia, ChatMedia } from './ChatMedia'
 import { plainTitle, routedLabel, routedThreadsOf, withoutRoutedThreadCards } from '@/lib/threadRouting'
 import { Button, Dot, HarnessBadge, Radio, Txt } from './ui'
 import { t, tn } from '@/i18n'
@@ -157,8 +158,9 @@ export function MessageList({
           />
         )
       }
-      case 'status':
       case 'result_files':
+        return <ChatMedia key={m.id} m={m} macId={macId} threadTitle={m.threadId === null ? plainTitle(String(meta.threadTitle ?? '')) : ''} />
+      case 'status':
         return (
           <Txt key={m.id} size={13} color={c.muted}>
             {m.content}
@@ -281,8 +283,8 @@ function withoutCovered(messages: Message[]): Message[] {
   return covered.size ? messages.filter((m) => !(m.role === 'thread' && covered.has(m.id))) : messages
 }
 
-/** Result files come without a note most of the time; the phone shows only the note, so such a message would be an empty gap. */
-const hasText = (m: Message) => m.kind !== 'result_files' || !!m.content.trim()
+/** The phone shows attached images and videos and the note; a message with neither would be an empty gap. */
+const hasText = (m: Message) => m.kind !== 'result_files' || !!m.content.trim() || attachedMedia(m).length > 0
 
 const labelOf = (m: Message) => {
   if (m.kind === 'activity') return m.content

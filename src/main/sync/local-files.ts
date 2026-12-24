@@ -14,6 +14,8 @@ export function countLocalFiles(repo: Repo, projectId: string, threadId?: string
     .all(...args) as { kind: string; content: string; meta: string }[]
   let attachments = 0
   let resultFiles = 0
+  // Attached images and videos are in the thread and in the project chat: one file, counted once
+  const seen = new Set<string>()
   for (const r of rows) {
     if (r.kind === 'text') {
       attachments += splitAttachments(r.content).attachments.filter((a) => a.kind !== 'doc').length
@@ -21,7 +23,14 @@ export function countLocalFiles(repo: Repo, projectId: string, threadId?: string
     }
     try {
       const files = (JSON.parse(r.meta || '{}') as { files?: unknown }).files
-      if (Array.isArray(files)) resultFiles += files.length
+      if (!Array.isArray(files)) continue
+      for (const f of files as { path?: unknown }[]) {
+        if (typeof f?.path === 'string') {
+          if (seen.has(f.path)) continue
+          seen.add(f.path)
+        }
+        resultFiles++
+      }
     } catch {
       // broken metadata does not count
     }

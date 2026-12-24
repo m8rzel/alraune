@@ -330,6 +330,20 @@ function collectArtifactFileRoots(tables: Record<TableName, Row[]>, dataDir: str
   return out
 }
 
+/** Files a message refers to: attachments of the user, images and videos a harness attached */
+function attachedPaths(m: Row): string[] {
+  if (m.kind === 'result_files') {
+    try {
+      const files = (JSON.parse(String(m.meta || '{}')) as { files?: unknown }).files
+      return Array.isArray(files) ? files.map((f) => (f as { path?: unknown } | null)?.path).filter((p): p is string => typeof p === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  if (m.role !== 'user' || typeof m.content !== 'string') return []
+  return splitAttachments(m.content).attachments.flatMap((a) => (a.kind === 'doc' ? [] : [a.path]))
+}
+
 /**
  * Attachments referenced by the project's messages that sit as a copy in the data folder
  * (<dataDir>/attachments/…/<random>/<name>). Every storage folder goes along entirely; at the target it lands under the same
@@ -341,12 +355,11 @@ export function collectAttachmentRoots(tables: Record<TableName, Row[]>, dataDir
   const out: (BundleRoot & { only?: string[] })[] = []
   const seen = new Set<string>()
   for (const m of tables.messages ?? []) {
-    if (m.role !== 'user' || typeof m.content !== 'string') continue
-    for (const a of splitAttachments(m.content).attachments) {
-      if (a.kind === 'doc' || !isInside(a.path, base)) continue
-      const dir = dirname(normalizeDir(a.path))
+    for (const path of attachedPaths(m)) {
+      if (!isInside(path, base)) continue
+      const dir = dirname(normalizeDir(path))
       // Only real storage folders (<project>/<month>/<random> or old-style <month>/<random>), never a whole collection folder
-      if (relative(base, dir).split(sep).length < 2 || !/^[0-9a-f]{12}$/.test(basename(dir)) || seen.has(dir) || [...roots, ...out].some((r) => isInside(dir, r.sourcePath)) || !safeLstat(a.path)?.isFile()) continue
+      if (relative(base, dir).split(sep).length < 2 || !/^[0-9a-f]{12}$/.test(basename(dir)) || seen.has(dir) || [...roots, ...out].some((r) => isInside(dir, r.sourcePath)) || !safeLstat(path)?.isFile()) continue
       seen.add(dir)
       out.push({ key: `att-${out.length + 1}`, kind: 'artifact-file', sourcePath: dir, partial: true })
     }
