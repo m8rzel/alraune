@@ -62,7 +62,12 @@ export class Stage {
     this.controls = new OrbitControls(this.camera, this.gl.domElement)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.12
-    this.controls.addEventListener('change', () => (this.dirty = true))
+    this.controls.addEventListener('change', () => {
+      // Near plane as far away as possible: keeps thin layers (pictures on walls) apart
+      this.camera.near = Math.max(4, this.camera.position.distanceTo(this.controls.target) / 25)
+      this.camera.updateProjectionMatrix()
+      this.dirty = true
+    })
   }
 
   load(spec: ModelScene): void {

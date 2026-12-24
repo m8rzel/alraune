@@ -300,6 +300,8 @@ export class Simulation {
     const touching = this.world.touching()
     for (const i of this.items) {
       const b = i.body
+      const placed = this.scene.actions?.find((a) => a.type === 'place' && a.target === i.name)
+      if (b.held || (placed && !i.loose)) text.push(`${i.name}: ${b.held ? 'held by the hand' : 'in its place, firm'}.`)
       if (!i.loose || b.held) continue
       const from = this.start.get(i)
       const moved = from ? b.x.clone().sub(from) : new Vector3()
@@ -311,6 +313,7 @@ export class Simulation {
       if (from && moved.z < -150 && partners.some((p) => p === 'floor' || p === 'table')) problems.push(`${i.name} has fallen ${n(-moved.z)} mm to the ${b.x.z < low ? 'floor' : partners.find((p) => p === 'floor' || p === 'table')}. If that is not intended, correct its place.`)
       else if (!partners.length && speed > 1500) problems.push(`${i.name} is falling and touches nothing.`)
     }
+    if (!text.length) text.push('Nothing here can move freely.')
     return { text, problems }
   }
 

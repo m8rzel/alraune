@@ -166,7 +166,7 @@ function drill(): Group {
 function lamp(): Group {
   const m = material({ color: '#2d2f34', rough: 0.4, metal: 0.5 })
   const g = group(mesh(lathe([[0, 0], [85, 0], [85, 12], [78, 18], [0, 18]]), m), mesh(tube([[0, 0, 15], [-30, 0, 230], [-42, 0, 330]], 6), m), mesh(tube([[-42, 0, 330], [60, -20, 440], [150, -40, 485]], 6), m), mesh(ball(12), m, [-42, 0, 330]))
-  const head = group(mesh(lathe([[14, 60], [22, 56], [70, 0], [68, 0], [20, 52], [14, 55]]), m), mesh(ball(24), new MeshStandardMaterial({ color: '#fff6df', emissive: '#ffe2ae', emissiveIntensity: 2.4 }), [0, 0, 18]))
+  const head = group(mesh(lathe([[14, 55], [20, 52], [68, 0], [70, 0], [22, 56], [14, 60]]), m), mesh(ball(24), new MeshStandardMaterial({ color: '#fff6df', emissive: '#ffe2ae', emissiveIntensity: 2.4 }), [0, 0, 18]))
   head.position.set(172, -46, 440)
   head.rotation.set(0.1, 0.35, 0)
   for (const c of head.children) c.castShadow = false
@@ -195,7 +195,7 @@ function frameOnWall(w: number, h: number, colors: string[]): Group {
   m.map = t
   const pic = new Mesh(new PlaneGeometry(w - 60, h - 60), m)
   pic.rotation.x = H
-  pic.position.y = -19.3
+  pic.position.y = -20.5
   return group(mesh(wrap(roundBox(w, 18, h, 2), [500, 200]), material({ surface: wood('#a9784a', 1, 3), rough: 0.6 }), [0, -9, 0]), mesh(roundBox(w - 24, 14, h - 24, 0.5), material({ color: '#f4f1ea', rough: 0.95 }), [0, -12, 0]), pic)
 }
 
@@ -230,7 +230,7 @@ function desk(): RoomView {
     g.add(place(thingView({ name: '', prop: 'book', at: [0, 0, 0], size: [160 - i * 8, 225 - i * 12, h], color: c }), 470, -190, z, 0.1 - i * 0.09))
     z += h
   }
-  const cup = group(mesh(lathe([[0, 3], [36, 3], [38, 95], [41, 95], [39, 0], [0, 0]]), material({ surface: rough('#c9c5bb'), rough: 0.7 })))
+  const cup = group(mesh(lathe([[0, 0], [39, 0], [41, 95], [38, 95], [36, 3], [0, 3]]), material({ surface: rough('#c9c5bb'), rough: 0.7 })))
   for (const [i, c] of ['#d9a92e', '#2f5f9e', '#b3372c', '#2b2b2e'].entries()) cup.add(mesh(rod(3.6, 175), plastic(c), [-14 + i * 9, (i % 2) * 14 - 7, 92], [(i % 2 ? -1 : 1) * 0.1, (i - 1.5) * 0.11, 0]))
   g.add(place(cup, -390, -130, 0))
   return { node: g, sky: '#cfd4d0', ambient: 0.54, sun: { from: [-0.8, -0.7, 0.9], strength: 2.4, color: '#fff3e2' } }

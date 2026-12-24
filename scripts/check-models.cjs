@@ -24,6 +24,11 @@ const HOSTILE = `const tries = {
 }
 for (const [k, f] of Object.entries(tries)) await Promise.race([Promise.resolve().then(f), new Promise((_, no) => setTimeout(no, 1500, 'timeout'))]).then(() => console.log(k + ' OPEN'), () => console.log(k + ' closed'))
 return box(1, 1, 1)`
+const PLACE = { type: 'place', label: 'Hinstellen', back: 'Wegnehmen', target: 'Haltewinkel', from: [0, -120, 80], start: 'away' }
+const SCENES = [
+  { name: 'Auf dem Tisch', room: 'workshop', model: { at: [0, -250, 0] }, objects: [{ name: 'Tasse', prop: 'mug', at: [150, -250, 0.5] }], actions: [PLACE, { type: 'push', label: 'Tasse anstoßen', target: 'Tasse', direction: [1, 0, 0] }] },
+  { name: 'Fallen lassen', room: 'desk', model: { at: [0, -300, 0.5] }, loose: ['Haltewinkel'], actions: [{ type: 'drop', label: 'Fallen lassen', target: 'Haltewinkel', height: 120 }] }
+]
 
 ;(async () => {
   const data = mkdtempSync(join(out, 'data-'))
@@ -67,12 +72,15 @@ return box(1, 1, 1)`
         call('model_create', { title: 'Haltewinkel', source: SOURCE }),
         call('model_create', { title: 'Noch einer', source: SOURCE }),
         call('model_update', { artifact_id: '$ID', edits: [{ old_text: 'hole = 6', new_text: 'hole = 8' }], note: 'Bohrungen 8 mm' }),
+        call('model_scenes', { artifact_id: '$ID', check_only: true, scenes: [{ name: 'Luft', room: 'desk', model: { at: [0, -300, 0] }, objects: [{ name: 'Buch', prop: 'book', at: [2000, -300, 0] }] }] }),
+        call('model_scenes', { artifact_id: '$ID', scenes: [{ ...SCENES[0], objects: [{ name: 'Tasse', prop: 'mug', at: [0, 0, 0], size: [3] }] }] }),
+        call('model_scenes', { artifact_id: '$ID', scenes: SCENES }),
         call('artifact_read', { artifact_id: '$ID' }),
         call('artifact_update', { artifact_id: '$ID', html: '<h1>x</h1>' }),
         call('model_read', { artifact_id: '$ID' })
       ].join('\n')
     })
-    for (let k = 0; k < 240; k++) {
+    for (let k = 0; k < 600; k++) {
       await sleep(250)
       if (!['running', 'queued'].includes((await inv('threads.get', th.id)).thread.status)) break
     }
@@ -86,7 +94,10 @@ return box(1, 1, 1)`
     check('second model refused', /already has a 3D model/.test(said))
     check('page tools point to the model tools', /with model_read/.test(said) && /Change it with model_update/.test(said))
     const a = (await inv('hub.artifacts.list', p.id))[0]
-    check('one artifact, version 2, model', a && a.version === 2 && a.isModel === true && a.kind === 'html', a)
+    check('scenes: what falls is reported', /Checked, not saved\.[\s\S]*Buch has fallen/.test(said), said.slice(-3000))
+    check('scenes: wrong input is named', /the size of mug is fixed/.test(said), said.slice(-3000))
+    check('scenes: saved, film possible, no problems', /Version 3[\s\S]*No problems found/.test(said) && !/No pictures/.test(said), said.slice(-3000))
+    check('one artifact, version 3, model', a && a.version === 3 && a.isModel === true && a.kind === 'html', a)
 
     await w.reload()
     await sleep(2000)
@@ -106,7 +117,7 @@ return box(1, 1, 1)`
     }
     let f = await frame()
     await shot('2-view')
-    check('German controls', (await f.locator('.m-bar').innerText()).includes('Messen'))
+    check('German controls', (await f.locator('.m-bar').first().innerText()).includes('Messen'))
     const box = await f.locator('canvas').boundingBox()
     // More than background: the picture has the color of the part
     const colors = await f.evaluate(() => {
@@ -155,6 +166,15 @@ return box(1, 1, 1)`
     await f.getByRole('button', { name: 'Zeichnung', exact: true }).click()
     await sleep(600)
     await shot('5-drawing')
+    // Scenes: the hand puts the part down, the button then offers the way back; the second scene has another button
+    await f.getByRole('button', { name: 'Ausprobieren', exact: true }).click()
+    await f.getByRole('button', { name: 'Hinstellen', exact: true }).click({ timeout: 40000 })
+    await f.getByRole('button', { name: 'Wegnehmen', exact: true }).waitFor({ timeout: 60000 })
+    await shot('7-try')
+    check('scene has an action at each thing', (await f.locator('.m-act button:visible').allInnerTexts()).join() === 'Wegnehmen,Tasse anstoßen')
+    await f.locator('.m-bar:visible').getByRole('button', { name: 'Fallen lassen', exact: true }).click()
+    await f.locator('.m-act button').first().waitFor({ timeout: 20000 })
+    await shot('8-try-drop')
     // Library and full page, older version with its scripts
     await w.getByText('Deine Bibliothek', { exact: true }).first().click()
     await sleep(2500)

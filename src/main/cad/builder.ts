@@ -8,12 +8,14 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { Script } from 'node:vm'
 import { t } from '@shared/i18n'
-import { MODEL_PAGE_MAX_BYTES, MODEL_SOURCE_MAX, modelPage, type BuildRequest, type BuildResult, type ModelInfo, type SnapshotOptions } from '@shared/model3d'
+import type { FilmAnswer, FilmOptions, ModelScene } from '@shared/model-scene'
+import { MODEL_PAGE_MAX_BYTES, MODEL_SOURCE_MAX, modelPage, withScenes, type BuildRequest, type BuildResult, type ModelInfo, type SnapshotOptions } from '@shared/model3d'
 import { parseBuildAnswer } from './answer'
 
 export const CAD_SCHEME = 'alraune-cad'
 const BUILD_MS = 90_000
 const PICTURE_MS = 30_000
+const FILM_MS = 90_000
 
 /** The build is wrong because of the model's code: text for the agent, no stack */
 export class ModelBuildError extends Error {}
@@ -116,33 +118,54 @@ export interface BuiltModel {
 }
 
 /** Builds the part and puts the page together. */
-export async function buildModelPage(title: string, source: string): Promise<BuiltModel> {
+export async function buildModelPage(title: string, source: string, scenes?: ModelScene[]): Promise<BuiltModel> {
   const code = await viewerCode().catch(() => {
     throw new Error(t('The 3D files of the app are missing. Reinstall the app.'))
   })
-  const rest = Buffer.byteLength(JSON.stringify(source)) * 1.2 + code.length + 40_000
+  const rest = Buffer.byteLength(JSON.stringify([source, scenes ?? []])) * 1.2 + code.length + 40_000
   const maxBytes = Math.floor((MODEL_PAGE_MAX_BYTES - rest) * 0.74)
   const r = await runBuild({ source, title, want: 'view', maxBytes })
-  const info: ModelInfo = { format: 1, unit: 'mm', title, source, size: r.size, min: r.min, volume: r.volume, area: r.area, parts: r.parts, warnings: r.warnings }
+  const info: ModelInfo = { format: 1, unit: 'mm', title, source, size: r.size, min: r.min, volume: r.volume, area: r.area, parts: r.parts, warnings: r.warnings, ...(scenes?.length ? { scenes } : {}) }
   const html = modelPage(info, r.data, code)
   if (Buffer.byteLength(html) > MODEL_PAGE_MAX_BYTES + 60_000) throw new ModelBuildError('The model is too large to save. Simplify it.')
   return { info, html, logs: r.logs }
 }
 
-/** Picture of a model page with four views (PNG in base64); null if this device cannot draw 3D in the background. */
-export async function modelPicture(html: string, options: SnapshotOptions = {}): Promise<string | null> {
-  const code = `(async()=>{for(let i=0;i<200&&!window.AlrauneModelViewer?.snapshot({width:2,height:2});i++)await new Promise(r=>setTimeout(r,50));return window.AlrauneModelViewer?.snapshot(${JSON.stringify(options)})??''})()`
+/** The saved page with other scenes; mesh and source stay as they are. */
+export async function pageWithScenes(html: string, scenes: ModelScene[]): Promise<BuiltModel> {
+  const m = withScenes(html, scenes, await viewerCode())
+  if (!m) throw new Error(t('This 3D model is damaged'))
+  if (Buffer.byteLength(m.html) > MODEL_PAGE_MAX_BYTES + 60_000) throw new ModelBuildError('The model is too large to save. Simplify the scenes.')
+  return { ...m, logs: [] }
+}
+
+/** Calls a function of the viewer in the finished page; null if this device cannot draw 3D in the background. */
+async function inPage(html: string, ms: number, call: string): Promise<unknown> {
+  const code = `(async()=>{for(let i=0;i<200&&!window.AlrauneModelViewer?.snapshot({width:2,height:2});i++)await new Promise(r=>setTimeout(r,50));return window.AlrauneModelViewer?.${call}??null})()`
   try {
-    const url = await queued(() => {
+    return await queued(() => {
       page = html
-      return inWindow<unknown>('page', PICTURE_MS, 'The picture took too long.', code)
+      return inWindow<unknown>('page', ms, 'The picture took too long.', code)
     })
-    const m = typeof url === 'string' ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(url) : null
-    return m ? m[1] : null
   } catch (e) {
     console.warn('[cad] picture:', e instanceof Error ? e.message : e)
     return null
   } finally {
     page = ''
   }
+}
+
+const pngOf = (url: unknown): string | null => (typeof url === 'string' ? (/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(url)?.[1] ?? null) : null)
+
+/** Picture of a model page with four views (PNG in base64) */
+export async function modelPicture(html: string, options: SnapshotOptions = {}): Promise<string | null> {
+  return pngOf(await inPage(html, PICTURE_MS, `snapshot(${JSON.stringify(options)})`))
+}
+
+/** Plays one scene of the page: eight pictures in one (PNG in base64) and what happened. The answer comes from the page, so it is checked. */
+export async function modelFilm(html: string, options: FilmOptions): Promise<{ picture: string | null; report: string[]; problems: string[] } | null> {
+  const a = (await inPage(html, FILM_MS, `film(${JSON.stringify(options)})`)) as Partial<FilmAnswer> | null
+  if (!a || typeof a !== 'object') return null
+  const lines = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s) => typeof s === 'string').slice(0, 60).map((s: string) => s.slice(0, 500)) : [])
+  return { picture: pngOf(a.picture), report: lines(a.report?.text), problems: [...new Set([...lines(a.report?.problems), ...lines(a.all)])] }
 }

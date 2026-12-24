@@ -508,6 +508,7 @@ export default {
   'Edit 3D model': '3D-Modell ändern',
   'Read 3D model': '3D-Modell lesen',
   'Check 3D model': '3D-Modell prüfen',
+  'Try out 3D model': '3D-Modell ausprobieren',
   'Read memory': 'Gedächtnis lesen',
   'Save memory': 'Gedächtnis speichern',
   'React': 'Reagieren',

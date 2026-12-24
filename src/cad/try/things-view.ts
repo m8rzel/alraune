@@ -41,7 +41,7 @@ function backpack(color: string): Group {
   const g = group(
     mesh(wrap(slab(pack(284, 402, 150, 42), 134, 46), [50, 50]), body, [0, -35, -40]),
     // Leather base
-    mesh(wrap(slab(pack(290, 92, 14, 40), 140, 46), [160, 160]), leather, [0, -35, -353]),
+    mesh(wrap(slab(pack(292, 96, 12, 40), 144, 44), [160, 160]), leather, [0, -35, -351]),
     // Front pocket with flap and tab
     mesh(wrap(slab(pack(224, 168, 36, 30), 62, 24), [50, 50]), body, [0, -100, -238]),
     mesh(tube([[-104, -128, -258], [-60, -133, -254], [0, -134, -253], [60, -133, -254], [104, -128, -258]], 2.6), dark),
@@ -114,7 +114,7 @@ function weight(kg: number): Group {
 function mug(color: string): Group {
   const c = material({ color, rough: 0.28, coat: 0.7 })
   return group(
-    mesh(lathe([[0, 5], [30, 5], [37, 9], [37.5, 92], [38.5, 94.5], [40.5, 94.5], [41.5, 92], [41.5, 8], [39, 2], [34, 0], [0, 0]], 64), c),
+    mesh(lathe([[0, 0], [34, 0], [39, 2], [41.5, 8], [41.5, 92], [40.5, 94.5], [38.5, 94.5], [37.5, 92], [37, 9], [30, 5], [0, 5]], 64), c),
     mesh(ring(25, 5.6, Math.PI * 1.24).rotateZ(-Math.PI * 0.62).rotateX(H), c, [44, 0, 50]),
     mesh(rod(37, 0.6), material({ color: '#3a2012', rough: 0.15 }), [0, 0, 80])
   )
