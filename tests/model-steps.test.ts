@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { instructionPages } from '../src/main/cad/instructions'
 import { stepsIn } from '../src/main/mcp/steps-schema'
-import { checkSteps, fillSizes, partList, type ModelSteps } from '../src/shared/model-steps'
+import { checkSteps, fillSizes, hasFixedSizes, otherSizes, partList, type ModelSteps } from '../src/shared/model-steps'
 import { modelPage, readModelInfo, withExtras, type ModelInfo, type ModelPartInfo, type Vec3 } from '../src/shared/model3d'
 
 const part = (name: string, size: Vec3): ModelPartInfo => ({ name, size, color: '#aabbcc', volume: 1, area: 1, solids: 1, valid: true })
@@ -25,6 +25,14 @@ describe('building instructions', () => {
   })
   it('writes current slider values into the text', () => {
     expect(fillSizes('{Breite} breit, {x}', info.sizes)).toBe('436.5 mm breit, {x}')
+    expect(fillSizes('{Breite - 36}, {(Breite - 2 * 18) / 2 + 1}, {Breite / 0}, {alert(1)}, {5 + 5}', info.sizes)).toBe('400.5 mm, 201.3 mm, {Breite / 0}, {alert(1)}, {5 + 5}')
+  })
+  it('notices sizes that do not follow the sliders', () => {
+    const plain: ModelSteps = { sizes: { Breite: 400 }, steps: [{ title: 'Sägen', text: 'Boden 400 mm, Seite {Breite - 36}', shows: ['Boden'] }, { title: 'Bauen', text: 'Leimen', parts: ['Boden', 'Seite 1', 'Seite 2'] }] }
+    expect(checkSteps(plain, info).hints.join()).toContain('"Sägen": 400 will be wrong')
+    expect(otherSizes(plain, info.sizes)).toEqual([{ label: 'Breite', value: 400, unit: 'mm' }])
+    expect(plain.steps.map(hasFixedSizes)).toEqual([true, false])
+    expect(instructionPages({ ...info, steps: plain }, [], 'de').match(/Geschrieben für Breite 400 mm/g)).toHaveLength(1)
   })
   it('stays in the page when something else changes, and can be removed', () => {
     const html = modelPage({ ...info, steps }, 'AAAA', 'BBBB')

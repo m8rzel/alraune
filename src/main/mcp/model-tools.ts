@@ -126,7 +126,7 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
         unchanged(a.artifact_id, saved.version)
         const art = saveModelVersion(scope, a.artifact_id, m.html, a.note)
         const wrong = m.info.steps ? checkSteps(m.info.steps, m.info) : null
-        const guide = wrong ? `\nThe building instructions stay.${[...wrong.errors, ...wrong.hints].length ? ` They no longer fit, correct them with model_steps:\n${[...wrong.errors, ...wrong.hints].map((e) => `- ${e}`).join('\n')}` : ' Check whether their texts are still right.'}` : ''
+        const guide = wrong ? `\nThe building instructions stay.${[...wrong.errors, ...wrong.hints].length ? ` They no longer fit, correct them with model_steps:\n${[...wrong.errors, ...wrong.hints].map((e) => `- ${e}`).join('\n')}` : ' Check whether their texts are still right, and send them again with model_steps if sizes in them have changed.'}` : ''
         const again = m.info.scenes ? ' Its scenes in "Try it" stay: check them with model_scenes (artifact_id alone), the shape has changed.' : ''
         return shown(m, `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}${again}${guide}${tests}`)
       }
@@ -208,7 +208,7 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
       },
       async (a) => {
         const saved = modelOf(scope, a.artifact_id)
-        const steps = a.instructions ? asSteps(a.instructions) : saved.info.steps
+        const steps = a.instructions ? { ...asSteps(a.instructions), ...(saved.info.sizes ? { sizes: Object.fromEntries(saved.info.sizes.map((x) => [x.label, x.value])) } : {}) } : saved.info.steps
         if (!steps) throw new ToolError('This model has no building instructions yet. Pass instructions.')
         const { errors, hints } = checkSteps(steps, saved.info)
         if (errors.length) throw new ToolError(`Nothing saved.\n${errors.map((e) => `- ${e}`).join('\n')}`)

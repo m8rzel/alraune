@@ -107,7 +107,10 @@ const ROW = 10
 /** Two places closer together than this share of the part are one for the drawing */
 const CLOSE = 0.007
 
-export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, circles: ModelCircle[]): string {
+/** Places per axis that get no dimension: screws and other small things in a larger one */
+export type Places = [number[], number[], number[]]
+
+export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, circles: ModelCircle[], small: Places = [[], [], []]): string {
   const X: Vec3 = [1, 0, 0]
   const Y: Vec3 = [0, 1, 0]
   const Z: Vec3 = [0, 0, 1]
@@ -162,7 +165,7 @@ export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, 
     }
   }
   // Edges of holes and ends of roundings are no steps
-  const ignored: [number[], number[], number[]] = [[], [], []]
+  const ignored: Places = [[...small[0]], [...small[1]], [...small[2]]]
   for (const c of circles) for (const k of [0, 1, 2]) if (Math.abs(c.n[k]) < 0.999) ignored[k].push(c.c[k] - c.r, c.c[k] + c.r)
   for (const a of arcs) for (const k of [0, 1, 2]) if (Math.abs(a.n[k]) < 0.999) ignored[k].push(a.c[k])
   for (const lines of ['visible', 'hidden'] as const)
@@ -196,6 +199,8 @@ export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, 
   const sc = drawingScale(Math.min(roomW / (w(front.v) + Math.max(w(left.v), w(iso) * 0.45)), roomH / (h(front.v) + Math.max(h(top.v), h(iso) * 0.45))))
   const k = sc.k
   const out: string[] = []
+  // Numbers last: they stand on top of the lines, which leave a small gap around them
+  const words: string[] = []
   const path = (l: Pt[], f: (p: Pt) => Pt): string => l.map((p, i) => `${i ? 'L' : 'M'}${f(p).map((n) => Math.round(n * 1000) / 1000).join(' ')}`).join('')
   /** Puts a view with its top left corner at x/y; returns the mapping into the sheet */
   const place = (v: View, x: number, y: number, scale = k): ((p: Pt) => Pt) => {
@@ -204,7 +209,7 @@ export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, 
     out.push(`<path class="v" d="${v.visible.map((l) => path(l, f)).join('')}"/>`)
     return f
   }
-  const text = (x: number, y: number, t: string, cls = '', extra = ''): number => out.push(`<text x="${fmt(x)}" y="${fmt(y)}"${cls ? ` class="${cls}"` : ''}${extra}>${esc(t)}</text>`)
+  const text = (x: number, y: number, t: string, cls = '', extra = ''): number => words.push(`<text x="${fmt(x)}" y="${fmt(y)}"${cls ? ` class="${cls}"` : ''}${extra}>${esc(t)}</text>`)
   const arrow = (x: number, y: number, dx: number, dy: number): string => `M${fmt(x)} ${fmt(y)}l${fmt(dx * 3 - dy * 0.7)} ${fmt(dy * 3 + dx * 0.7)}l${fmt(dy * 1.4)} ${fmt(-dx * 1.4)}z`
 
   /** A chain of dimensions; `line`: its place on the sheet (y below the view, x left of it) */
@@ -289,5 +294,5 @@ export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, 
   text(bx + 96, by + 7, 'mm')
   text(bx + 96, by + 14, sc.text)
   out.push(`<g class="s" transform="translate(${bx + 126} ${by + 9})"><path d="M0 -2.2L8 -4V4L0 2.2z"/><circle cx="15" cy="0" r="4"/><circle cx="15" cy="0" r="2.2"/></g>`)
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><style>svg{background:#fff}path,circle{fill:none;stroke:#1d1d21;stroke-linecap:round;stroke-linejoin:round}.v{stroke-width:.5}.h{stroke-width:.25;stroke-dasharray:2 1;stroke:#6b6b73}.d{stroke-width:.18}.a{fill:#1d1d21;stroke:none}.c{stroke-width:.18;stroke-dasharray:4 1 .6 1}.f{stroke-width:.35}.s *{stroke-width:.3}text{font:4px system-ui,sans-serif;fill:#1d1d21}.m{text-anchor:middle}.t{font-weight:600;font-size:4.6px}</style><rect width="${W}" height="${H}" fill="#fff"/>${out.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><style>svg{background:#fff}path,circle{fill:none;stroke:#1d1d21;stroke-linecap:round;stroke-linejoin:round}.v{stroke-width:.5}.h{stroke-width:.25;stroke-dasharray:2 1;stroke:#6b6b73}.d{stroke-width:.18}.a{fill:#1d1d21;stroke:none}.c{stroke-width:.18;stroke-dasharray:4 1 .6 1}.f{stroke-width:.35}.s *{stroke-width:.3}text{font:4px system-ui,sans-serif;fill:#1d1d21;stroke:#fff;stroke-width:1.1;stroke-linejoin:round;paint-order:stroke}.m{text-anchor:middle}.t{font-weight:600;font-size:4.6px}</style><rect width="${W}" height="${H}" fill="#fff"/>${out.join('')}${words.join('')}</svg>`
 }

@@ -15,6 +15,7 @@ const DE: Record<string, string> = {
   Parts: 'Teile',
   Fit: 'Einpassen',
   Instructions: 'Anleitung',
+  'Written for {sizes}. Sizes in the text can be wrong now, the list of parts is right.': 'Geschrieben für {sizes}. Maße im Text können jetzt falsch sein, die Teileliste stimmt.',
   'What you need': 'Das brauchst du',
   Material: 'Material',
   Tools: 'Werkzeug',
