@@ -19,7 +19,7 @@ export function downloadOptions(kind: Artifact['kind'], isDesign: boolean, isMod
       { format: 'step', label: 'STEP', description: t('Exact shape for CAD programs and workshops'), ext: 'step' },
       { format: '3mf', label: '3MF', description: t('For 3D printing, with parts and colors'), ext: '3mf' },
       { format: 'stl', label: 'STL', description: t('For 3D printing, all parts in one mesh'), ext: 'stl' },
-      { format: 'pdf', label: t('Drawing (PDF)'), description: t('Technical drawing on one A3 page'), ext: 'pdf' },
+      { format: 'pdf', label: t('Drawing (PDF)'), description: t('Technical drawing in A3, with the building instructions if there are any'), ext: 'pdf' },
       { format: 'png', label: t('Picture (PNG)'), description: t('Four views of the model'), ext: 'png' },
       { format: 'html', label: t('HTML file'), description: t('3D view that opens in any browser'), ext: 'html' }
     ]

@@ -226,7 +226,7 @@ export default {
   'For 3D printing, with parts and colors': 'Für den 3D-Druck, mit Teilen und Farben',
   'For 3D printing, all parts in one mesh': 'Für den 3D-Druck, alle Teile in einem Netz',
   'Drawing (PDF)': 'Zeichnung (PDF)',
-  'Technical drawing on one A3 page': 'Technische Zeichnung auf einer A3-Seite',
+  'Technical drawing in A3, with the building instructions if there are any': 'Technische Zeichnung in A3, mit Bauanleitung, wenn es eine gibt',
   'Picture (PNG)': 'Bild (PNG)',
   'Four views of the model': 'Vier Ansichten des Modells',
   '3D view that opens in any browser': '3D-Ansicht, die in jedem Browser aufgeht',
@@ -237,4 +237,5 @@ export default {
   'Check 3D model': '3D-Modell prüfen',
   'Try out 3D model': '3D-Modell ausprobieren',
   'Load test 3D model': '3D-Modell belasten',
+  'Write building instructions': 'Bauanleitung schreiben',
 } satisfies Record<string, string>

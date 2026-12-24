@@ -68,7 +68,7 @@ Wrap in \`shape(x)\`, chain, finish with \`.val\`: \`.fuse(b)\`, \`.cut(b)\`, \`
 - Parts that are to be fitted together need clearance: about 0.2 mm for printing. Walls for printing at least 1.2 mm.
 - Model screws as holes: M3 3.4, M4 4.5, M5 5.5, M6 6.6 mm. No modeled threads, they make the model heavy.
 - Use model_check first and look at the picture and the numbers: size, volume, one body per part, no overlaps. Only then model_create or model_update.
-- If the part holds, carries, clips onto or moves something, show it in use afterwards with model_scenes; its description explains the scenes. Compute with model_loads how much it can take, and strengthen the weak point if a case does not pass.
+- If the part holds, carries, clips onto or moves something, show it in use afterwards with model_scenes; its description explains the scenes. Compute with model_loads how much it can take, and strengthen the weak point if a case does not pass. If it is put together from several parts or with screws or glue, add building instructions with model_steps; model it as separate parts for that, in their final position.
 - State assumed dimensions in your reply. Load tests are estimates, not proof of strength or safety; for load-bearing parts say so.
 
 ${MODEL_BOUNDARY}

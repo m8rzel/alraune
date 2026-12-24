@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { editSource, type ModelInfo } from '@shared/model3d'
+import { checkSteps } from '@shared/model-steps'
 import type { LoadCase, LoadResult } from '@shared/model-load'
-import { buildModelPage, computeLoads, loadPicture, modelFilm, modelPicture, pageWith, type BuiltModel } from '../cad/builder'
+import { buildModelPage, computeLoads, loadPicture, modelFilm, modelPicture, pageWith, stepPictures, type BuiltModel } from '../cad/builder'
 import { isModelArtifact, modelInfoOf } from '../cad/models'
 import { plainCases, rebuild } from '../cad/sizes'
 import type { CoordinatorToolDef } from '../coordinator/tools'
@@ -15,6 +16,7 @@ import { MCP_TOOL_NAMES } from './endpoint'
 import { asLoads, LOAD_GUIDE, loadsIn, loadText } from './load-schema'
 import { MODEL_BOUNDARY, modelGuide, SCENE_GUIDE } from './model-guide'
 import { asScenes, scenesIn } from './scene-schema'
+import { asSteps, stepsIn } from './steps-schema'
 import { artifactOfProject, linkHint, publishModel, refuseSecondModel, saveModelVersion, ToolError } from './tools'
 
 type Scope = { projectId: string; threadId: string | null }
@@ -123,8 +125,10 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
           : ''
         unchanged(a.artifact_id, saved.version)
         const art = saveModelVersion(scope, a.artifact_id, m.html, a.note)
+        const wrong = m.info.steps ? checkSteps(m.info.steps, m.info) : null
+        const guide = wrong ? `\nThe building instructions stay.${[...wrong.errors, ...wrong.hints].length ? ` They no longer fit, correct them with model_steps:\n${[...wrong.errors, ...wrong.hints].map((e) => `- ${e}`).join('\n')}` : ' Check whether their texts are still right.'}` : ''
         const again = m.info.scenes ? ' Its scenes in "Try it" stay: check them with model_scenes (artifact_id alone), the shape has changed.' : ''
-        return shown(m, `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}${again}${tests}`)
+        return shown(m, `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}${again}${guide}${tests}`)
       }
     ),
     def(
@@ -195,6 +199,32 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
       }
     ),
     def(
+      MCP_TOOL_NAMES.modelSteps,
+      `Adds building instructions to a saved 3D model: the tab "Instructions" (in German "Anleitung"; name it to the user in their language) with what is needed and one step after the other, in which the new parts slide to their place; they are also in the PDF. Use it when a model has several parts, needs screws, glue or cutting, or the user asks how to build it. The instructions replace the old ones completely. The answer is one picture with all steps: check that the new parts (orange, at their distance) come from a direction in which they really fit, that nothing hides them and that the order works (nothing is locked in before its content is there). With check_only: true nothing is saved; artifact_id alone shows the saved ones. Write like a good furniture manual: one action per step, real sizes and screws, no steps without content. Preparations (printing with position and settings, cutting, drilling) come first. If the parts of a screwed thing are not separate parts of the model, separate them first with model_update. ${MODEL_BOUNDARY}`,
+      {
+        artifact_id: z.string().min(1),
+        instructions: stepsIn.optional().describe('Complete instructions; steps: [] removes the tab'),
+        check_only: z.boolean().optional()
+      },
+      async (a) => {
+        const saved = modelOf(scope, a.artifact_id)
+        const steps = a.instructions ? asSteps(a.instructions) : saved.info.steps
+        if (!steps) throw new ToolError('This model has no building instructions yet. Pass instructions.')
+        const { errors, hints } = checkSteps(steps, saved.info)
+        if (errors.length) throw new ToolError(`Nothing saved.\n${errors.map((e) => `- ${e}`).join('\n')}`)
+        const m = await pageWith(readFileSync(saved.file, 'utf8'), { steps })
+        const [picture] = steps.steps.length ? await stepPictures(m.html, true) : []
+        let head = a.instructions ? 'Checked, not saved.' : 'Saved instructions.'
+        if (a.instructions && !a.check_only) {
+          unchanged(a.artifact_id, saved.version)
+          const art = saveModelVersion(scope, a.artifact_id, m.html)
+          head = `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}`
+        }
+        const words = [head, ...hints, ...(steps.steps.length && !picture ? ['No pictures: this device cannot draw 3D in the background.'] : [])].join('\n')
+        return { content: [{ type: 'text', text: words }, ...(picture ? [{ type: 'image' as const, data: picture, mimeType: 'image/png' }] : [])] }
+      }
+    ),
+    def(
       MCP_TOOL_NAMES.modelRead,
       'Reads a 3D model: source code, dimensions, parts and warnings. For the picture use model_check with artifact_id.',
       { artifact_id: z.string().min(1), version: z.number().int().positive().optional() },
@@ -213,5 +243,6 @@ export const modelText = (title: string, id: string, version: number, info: Mode
     `# ${title} (${id}, Version ${version}, 3D model)\n${modelSummary(info)}\n\n\`\`\`js\n${info.source}\n\`\`\``,
     info.scenes ? json('Scenes in "Try it"', info.scenes) : '',
     info.loads ? `${json('Load cases', plainCases(info.loads))}\n${info.loads.map(loadText).join('\n')}` : '',
-    `\n\nChange it with model_update${info.scenes ? ', its scenes with model_scenes' : ''}${info.loads ? ', its load cases with model_loads' : ''}.`
+    info.steps ? json('Building instructions', info.steps) : '',
+    `\n\nChange it with model_update${info.scenes ? ', its scenes with model_scenes' : ''}${info.loads ? ', its load cases with model_loads' : ''}${info.steps ? ', its instructions with model_steps' : ''}.`
   ].join('')

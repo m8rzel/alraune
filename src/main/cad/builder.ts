@@ -9,6 +9,7 @@ import { gzipSync } from 'node:zlib'
 import { Script } from 'node:vm'
 import { t } from '@shared/i18n'
 import type { LoadCase, ModelLoads } from '@shared/model-load'
+import { STEPS_MAX, type ModelSteps } from '@shared/model-steps'
 import type { FilmAnswer, FilmOptions, ModelScene } from '@shared/model-scene'
 import { MODEL_PAGE_MAX_BYTES, MODEL_SOURCE_MAX, modelPage, readModelData, readModelInfo, withExtras, type BuildRequest, type BuildResult, type ModelInfo, type SnapshotOptions } from '@shared/model3d'
 import { parseBuildAnswer, parseLoadAnswer } from './answer'
@@ -121,21 +122,21 @@ export interface BuiltModel {
 }
 
 /** Builds the part and puts the page together. spare: bytes to leave free, for load tests */
-export async function buildModelPage(title: string, source: string, scenes?: ModelScene[], spare = 0): Promise<BuiltModel> {
+export async function buildModelPage(title: string, source: string, { scenes, steps }: Pick<ModelInfo, 'scenes' | 'steps'> = {}, spare = 0): Promise<BuiltModel> {
   const code = await viewerCode().catch(() => {
     throw new Error(t('The 3D files of the app are missing. Reinstall the app.'))
   })
-  const rest = Buffer.byteLength(JSON.stringify([source, scenes ?? []])) * 1.2 + code.length + 40_000 + spare
+  const rest = Buffer.byteLength(JSON.stringify([source, scenes ?? [], steps ?? {}])) * 1.2 + code.length + 40_000 + spare
   const maxBytes = Math.floor((MODEL_PAGE_MAX_BYTES - rest) * 0.74)
   const r = await runBuild({ source, title, want: 'view', maxBytes })
-  const info: ModelInfo = { format: 1, unit: 'mm', title, source, size: r.size, min: r.min, volume: r.volume, area: r.area, parts: r.parts, warnings: r.warnings, ...(r.sizes.length ? { sizes: r.sizes } : {}), ...(scenes?.length ? { scenes } : {}) }
+  const info: ModelInfo = { format: 1, unit: 'mm', title, source, size: r.size, min: r.min, volume: r.volume, area: r.area, parts: r.parts, warnings: r.warnings, ...(r.sizes.length ? { sizes: r.sizes } : {}), ...(scenes?.length ? { scenes } : {}), ...(steps?.steps.length ? { steps } : {}) }
   const html = modelPage(info, r.data, code)
   if (Buffer.byteLength(html) > MODEL_PAGE_MAX_BYTES + 60_000) throw new ModelBuildError('The model is too large to save. Simplify it.')
   return { info, html, logs: r.logs }
 }
 
 /** The finished page with other scenes or load tests; mesh and source stay as they are. */
-export async function pageWith(html: string, more: { scenes?: ModelScene[]; loads?: ModelLoads }): Promise<BuiltModel> {
+export async function pageWith(html: string, more: { scenes?: ModelScene[]; steps?: ModelSteps; loads?: ModelLoads }): Promise<BuiltModel> {
   const m = withExtras(html, more, await viewerCode())
   if (!m) throw new Error(t('This 3D model is damaged'))
   if (Buffer.byteLength(m.html) > MODEL_PAGE_MAX_BYTES + 60_000) throw new ModelBuildError(`The model is too large to save. ${more.loads ? 'Use fewer load tests or simplify the model.' : 'Simplify the scenes.'}`)
@@ -180,6 +181,13 @@ export async function modelPicture(html: string, options: SnapshotOptions = {}):
 /** Four pictures of a load test (PNG in base64) */
 export async function loadPicture(html: string, index: number): Promise<string | null> {
   return pngOf(await inPage(html, PICTURE_MS, `loadPicture(${Math.trunc(index)})`))
+}
+
+/** Pictures of the building steps in base64: one JPEG per step, or with sheet all in one PNG. Empty if this device cannot draw 3D. */
+export async function stepPictures(html: string, sheet: boolean): Promise<string[]> {
+  const a = await inPage(html, FILM_MS, `stepPictures(${sheet})`)
+  const list = Array.isArray(a) ? a.slice(0, STEPS_MAX).map((x) => (typeof x === 'string' ? (/^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(x)?.[1] ?? '') : '')) : []
+  return list.every(Boolean) ? list : []
 }
 
 /** Plays one scene of the page: eight pictures in one (PNG in base64) and what happened. The answer comes from the page, so it is checked. */

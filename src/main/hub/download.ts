@@ -13,7 +13,7 @@ import { getCtx, getRepo } from '../context'
 import { designExportBase, readDesign } from './design'
 import { capturePng, exportBoardPng, exportDesignPdf } from './design-pdf'
 import { designDirOf, getVersionPath } from './library'
-import { isModelArtifact, modelDrawingPdf, modelPng, modelPrintFile, modelStep } from '../cad/models'
+import { isModelArtifact, modelPdf, modelPng, modelPrintFile, modelStep } from '../cad/models'
 import { exportArtifact } from './library-browse'
 import { buildZip } from './zip'
 import { markdownDocument, markdownToHtml } from './markdown-page'
@@ -399,7 +399,7 @@ export async function writeDownload(artifactId: string, format: DownloadFormat, 
     const data =
       format === 'step' ? await modelStep(main)
       : format === 'stl' || format === '3mf' ? await modelPrintFile(main, format)
-      : format === 'pdf' ? await modelDrawingPdf(main)
+      : format === 'pdf' ? await modelPdf(main)
       : format === 'png' ? await modelPng(main, 1)
       : readFileSync(main)
     writeFileSync(dest, data)

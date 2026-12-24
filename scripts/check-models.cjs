@@ -32,6 +32,14 @@ const SCENES = [
 
 const LOADS = [{ name: '3 kg vorn', fixed: [{ label: 'Wand', area: { min: [-1, 0, 5], max: [1, 30, 45], facing: [-1, 0, 0] } }], loads: [{ label: 'Tasche', kg: 3, area: { min: [40, 0, 4], max: [60, 30, 6], facing: [0, 0, 1] } }], material: { id: 'petg', print: { walls: 4, infill: 0.3 }, temperature: 40 } }]
 
+const STEPS = {
+  minutes: 15,
+  materials: [{ name: 'Schraube 4 × 40 mit Dübel', amount: '2' }],
+  steps: [
+    { title: 'Drucken', text: 'Der Winkel liegt auf der Seite, {Breite} lang, ohne Stützen.', parts: ['Haltewinkel'], from: [0, -60, 0] },
+    { title: 'Anschrauben', text: 'Durch beide Löcher in die Wand schrauben.', view: 'top', uses: ['2× Schraube 4 × 40'], warning: 'Vorher auf Leitungen prüfen.' }
+  ]
+}
 ;(async () => {
   const data = mkdtempSync(join(out, 'data-'))
   const folder = mkdtempSync(join(out, 'project-'))
@@ -80,6 +88,8 @@ const LOADS = [{ name: '3 kg vorn', fixed: [{ label: 'Wand', area: { min: [-1, 0
         call('model_loads', { artifact_id: '$ID', cases: [{ ...LOADS[0], fixed: [{ label: 'Wand', area: { at: [900, 0, 0], radius: 5 } }] }] }),
         call('model_loads', { artifact_id: '$ID', cases: LOADS }),
         call('model_update', { artifact_id: '$ID', edits: [{ old_text: 'wall = 5', new_text: 'wall = 6' }], note: 'Dicker' }),
+        call('model_steps', { artifact_id: '$ID', instructions: { steps: [{ title: 'Falsch', text: 'x', parts: ['Deckel'] }] } }),
+        call('model_steps', { artifact_id: '$ID', instructions: STEPS }),
         call('artifact_read', { artifact_id: '$ID' }),
         call('artifact_update', { artifact_id: '$ID', html: '<h1>x</h1>' }),
         call('model_read', { artifact_id: '$ID' })
@@ -105,7 +115,9 @@ const LOADS = [{ name: '3 kg vorn', fixed: [{ label: 'Wand', area: { min: [-1, 0
     check('loads: an area beside the part is named', /Nothing saved\. These cases cannot be computed/.test(said), said.slice(-5000))
     check('loads: computed, pictures possible', /Version 4[\s\S]*"3 kg vorn": safety factor [\d.]+/.test(said) && /The pictures show "3 kg vorn"/.test(said), said.slice(-5000))
     check('loads: computed again after a change', /Version 5[\s\S]*Load tests computed again:\n"3 kg vorn"/.test(said), said.slice(-5000))
-    check('one artifact, version 5, model', a && a.version === 5 && a.isModel === true && a.kind === 'html', a)
+    check('steps: unknown part is named', /Nothing saved\.\n- "Falsch": there is no part "Deckel"/.test(said), said.slice(-3000))
+    check('steps: saved with pictures', /Version 6/.test(said) && !/No pictures/.test(said), said.slice(-3000))
+    check('one artifact, version 6, model', a && a.version === 6 && a.isModel === true && a.kind === 'html', a)
 
     await w.reload()
     await sleep(2000)
@@ -202,17 +214,24 @@ const LOADS = [{ name: '3 kg vorn', fixed: [{ label: 'Wand', area: { min: [-1, 0
     await f.locator('.m-sizes input[type=range]').fill('100')
     await f.locator('.m-size', { hasText: '100 × 30 × 45 mm' }).waitFor({ timeout: 20000 })
     await f.getByRole('button', { name: 'Übernehmen', exact: true }).isEnabled()
-    check('size slider: nothing saved yet', (await inv('hub.artifacts.list', p.id))[0].version === 5)
+    check('size slider: nothing saved yet', (await inv('hub.artifacts.list', p.id))[0].version === 6)
     await sleep(800)
     await shot('11-sizes-changed')
     await f.getByRole('button', { name: 'Übernehmen', exact: true }).click()
-    for (let k = 0; k < 240 && (await inv('hub.artifacts.list', p.id))[0].version < 6; k++) await sleep(250)
+    for (let k = 0; k < 240 && (await inv('hub.artifacts.list', p.id))[0].version < 7; k++) await sleep(250)
     await sleep(2500)
     f = await frame()
     check('size slider: new version is shown', /100 × 30 × 45 mm/.test(await f.locator('.m-size').innerText()))
     await f.getByRole('button', { name: '3 kg vorn', exact: true }).click()
     check('size slider: load test computed again', (await factor()) !== before, [before, await factor()])
     await shot('12-sizes-saved')
+    // Building instructions, with the new width from the slider in the text
+    await f.getByRole('button', { name: 'Anleitung', exact: true }).click()
+    await shot('13-steps')
+    await f.getByRole('button', { name: 'Los geht’s', exact: true }).click()
+    check('steps: current size in the text', /Schritt 1 von 2[\s\S]*100 mm lang/.test(await f.locator('.m-steps').innerText()))
+    await sleep(600)
+    await shot('14-step')
     // Library and full page, older version with its scripts
     await w.getByText('Deine Bibliothek', { exact: true }).first().click()
     await sleep(2500)
@@ -228,6 +247,7 @@ const LOADS = [{ name: '3 kg vorn', fixed: [{ label: 'Wand', area: { min: [-1, 0
     console.log('    ', JSON.stringify(sizes))
     check('six files', files.length === 6 && Object.values(sizes).every((n) => n > 1000), sizes)
     check('STEP content', readFileSync(join(folder, 'Exporte', 'Haltewinkel.step'), 'utf8').includes("PRODUCT('Haltewinkel'"))
+    check('PDF: drawing and instructions', (readFileSync(join(folder, 'Exporte', 'Haltewinkel.pdf'), 'latin1').match(/\/Type\s*\/Page\b/g) || []).length === 3)
     if (errors.length) failed.push(`page errors: ${errors.join(' | ')}`)
     if (failed.length) throw new Error(`${failed.length} failed: ${failed.join(', ')}`)
   } catch (e) {
