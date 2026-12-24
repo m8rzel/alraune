@@ -32,6 +32,8 @@ export interface FilesApi {
   'files.reveal': (path: string) => boolean
   /** Open with the default app – only documents, images and media */
   'files.open': (path: string) => boolean
+  /** Right-click menu for the file (copy, save, share, show); x/y = clicked spot in the window. false = not on this device */
+  'files.menu': (path: string, x: number, y: number) => boolean
   /** Choose a folder and copy the files into it; number of copied files (0 = cancelled) */
   'files.saveTo': (paths: string[]) => number
   /** Copy into the project folder (subfolder `Ergebnisse`) */

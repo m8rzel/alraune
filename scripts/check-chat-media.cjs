@@ -4,7 +4,7 @@
 //   PLAYWRIGHT_PATH=<playwright> CHECK_OUT=<folder> ELECTRON_BIN=node_modules/electron/dist/electron xvfb-run -a node scripts/check-chat-media.cjs
 const { join } = require('path')
 const { execFileSync } = require('child_process')
-const { mkdirSync, mkdtempSync, rmSync } = require('fs')
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } = require('fs')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-media-'))
@@ -18,6 +18,7 @@ const ffmpeg = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...
   ffmpeg('-f', 'lavfi', '-i', 'testsrc2=s=390x844:r=30:d=8', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(folder, 'zwischenstand.mp4'))
   ffmpeg('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:d=1', '-frames:v', '1', join(folder, 'breit.png'))
   ffmpeg('-f', 'lavfi', '-i', 'smptebars=s=390x844:d=1', '-frames:v', '1', join(folder, 'hoch.png'))
+  const original = readFileSync(join(folder, 'breit.png'))
   const app = await _electron.launch({
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
@@ -75,6 +76,36 @@ const ffmpeg = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...
     const chat = await playback()
     check('project chat: video plays and seeks', good(chat), chat)
     await shot('1-project-chat')
+    // Right click: keep the menu and the dialog instead of showing them, native ones cannot be driven from here
+    const saved = join(out, 'saved.png')
+    rmSync(saved, { force: true })
+    await app.evaluate(({ Menu, dialog, clipboard }, saved) => {
+      Menu.prototype.popup = function () { globalThis.lastMenu = this }
+      dialog.showSaveDialog = async (_win, o) => ((globalThis.saveName = o.defaultPath), { canceled: false, filePath: saved })
+      clipboard.clear()
+    }, saved)
+    const run = (label) => app.evaluate(({ BrowserWindow }, label) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      globalThis.lastMenu.items.find((i) => i.label === label).click({}, win, win.webContents)
+    }, label)
+    const labels = () => app.evaluate(() => globalThis.lastMenu?.items.map((i) => i.label || '-') ?? [])
+    await w.getByTestId('chat-image').first().click({ button: 'right' })
+    await sleep(400)
+    const forImage = await labels()
+    check('right click on an image: menu', forImage.includes('Bild kopieren') && forImage.includes('Bild sichern unter …'), forImage)
+    await run('Bild sichern unter …')
+    await run('Bild kopieren')
+    await sleep(500)
+    check('saves the original', existsSync(saved) && readFileSync(saved).equals(original), await app.evaluate(() => globalThis.saveName))
+    const size = await app.evaluate(async ({ clipboard, nativeImage }) => {
+      const item = (await clipboard.read())[0]
+      return item ? nativeImage.createFromBuffer(Buffer.from(await (await item.getType('image/png')).arrayBuffer())).getSize() : {}
+    })
+    check('copies the original', size.width === 1280 && size.height === 720, size)
+    await w.getByTestId('chat-video').first().click({ button: 'right', position: { x: 60, y: 60 } })
+    await sleep(400)
+    const forVideo = await labels()
+    check('right click on a video: menu', forVideo.includes('Video sichern unter …') && !forVideo.includes('Bild kopieren'), forVideo)
     await w.getByTestId('chat-image').first().click()
     await sleep(1200)
     await shot('2-image-large')
