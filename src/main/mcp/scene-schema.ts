@@ -54,7 +54,8 @@ const action = z.discriminatedUnion('type', [
     via: z.array(point).max(4).optional().describe('Offsets on the way, e.g. straight in front of the pipe'),
     back: z.string().trim().min(1).max(40).optional().describe('Text of the button that takes it off again'),
     start: z.enum(['away', 'placed']).optional().describe('Default: placed'),
-    hand_from: direction.optional().describe('Direction from the thing to the arm, default from the front left below')
+    hand_from: direction.optional().describe('Direction from the thing to the arm, default from the front left'),
+    hand_at: point.optional().describe('Where the hand holds it, from the origin of the target; default: the loop, or the surface facing the arm')
   }),
   z.object({ type: z.literal('drop'), ...base, height: z.number().min(1).max(2000) })
 ])

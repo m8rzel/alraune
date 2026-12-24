@@ -37,7 +37,7 @@ export interface SceneObject {
 export type SceneAction = { label: string; target: string } & (
   | { type: 'push'; direction: Vec3; strength?: 'light' | 'medium' | 'strong' }
   /** The hand moves the target from `from` (offset to its place in the scene) to its place (`label`) and away again (`back`) */
-  | { type: 'place'; from: Vec3; turn?: Vec3; via?: Vec3[]; back?: string; start?: 'away' | 'placed'; hand_from?: Vec3 }
+  | { type: 'place'; from: Vec3; turn?: Vec3; via?: Vec3[]; back?: string; start?: 'away' | 'placed'; hand_from?: Vec3; hand_at?: Vec3 }
   | { type: 'drop'; height: number }
 )
 

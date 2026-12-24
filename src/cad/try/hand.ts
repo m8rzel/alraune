@@ -48,7 +48,7 @@ function fingers(pose: HandPose): Finger[] {
     { at: [35, -27, -2.5], bones: [34, 20, 17], r: 7.9 }
   ]
   const bends: Record<HandPose, [number, number, number][]> = {
-    grip: [[34, 46, 28], [42, 48, 28], [50, 50, 30], [56, 50, 32]],
+    grip: [[36, 52, 26], [52, 60, 34], [62, 66, 38], [68, 70, 40]],
     point: [[4, 7, 5], [72, 88, 50], [76, 90, 52], [76, 88, 52]]
   }
   const spreads: Record<HandPose, number[]> = { grip: [5, 1, -3, -8], point: [2, 1, -1, -4] }
@@ -263,6 +263,9 @@ export class Hand {
     // Comes in from outside the picture; a pointing finger already brings its own way
     const away = s.kind === 'grip' ? 420 * (1 - s.near) : 260 * Math.max(0, 0.25 - s.near) * 4
     this.node.quaternion.copy(q)
-    this.node.position.copy(HAND_POINT[s.kind]).applyQuaternion(q).negate().add(s.at).addScaledVector(s.from, away)
+    // From the right comes a left hand: the same one mirrored, so its back always looks to the viewer
+    const side = s.from.x > 0 ? -1 : 1
+    this.node.scale.z = side
+    this.node.position.copy(HAND_POINT[s.kind]).setZ(HAND_POINT[s.kind].z * side).applyQuaternion(q).negate().add(s.at).addScaledVector(s.from, away)
   }
 }

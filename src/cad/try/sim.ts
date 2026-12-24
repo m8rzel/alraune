@@ -1,6 +1,6 @@
 // A scene as a simulation: bodies, actions and the report for the agent. No DOM and no drawing, so tests can run it.
 import { Quaternion, Vector3 } from 'three'
-import type { ModelScene, SceneAction, SceneObject, SceneReport } from '@shared/model-scene'
+import type { ModelScene, PropName, SceneAction, SceneObject, SceneReport } from '@shared/model-scene'
 import type { MeshPart, Vec3 } from '@shared/model3d'
 import { World, type Body, type Grip } from './physics'
 import { meshField, meshMass, meshPoints, primitivesField, primitivesMass, primitivesPoints } from './shapes'
@@ -44,7 +44,10 @@ interface Running {
 
 const ease = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 const REACH = 0.55
-const PUSH_SPEED = { light: 220, medium: 480, strong: 950 }
+const LIGHTEST = 8
+/** Where hanging things are taken, from their origin */
+const LOOPS: Partial<Record<PropName, Vec3>> = { backpack: [24, -6, -28], bag: [62, -14, -45], weight: [16, 0, -20], keys: [0, -3, -50] }
+const PUSH_SPEED = { light: 330, medium: 600, strong: 1000 }
 
 /** Mesh fields are expensive and the same in all scenes of a model */
 export interface PartShapes {
@@ -67,6 +70,7 @@ export class Simulation {
   readonly away = new Set<SceneAction>()
   readonly problems: string[] = []
   private readonly start = new Map<Item, Vector3>()
+  private readonly held = new Map<SceneAction, Vector3>()
 
   constructor(readonly scene: ModelScene, parts: { name: string; shapes: PartShapes }[]) {
     const { world } = this
@@ -85,6 +89,10 @@ export class Simulation {
       this.items.push({ body, kind: 'part', index, name: p.name, home: { position: base.position.clone(), rotation: base.rotation.clone() }, loose })
     })
     ;(scene.objects ?? []).forEach((o, index) => this.addObject(o, index))
+    // A clip of 20 g between a pipe and a bag of 6 kg would be squeezed through one of them: the solver copes with a ratio of
+    // about ten. Light things therefore resist like heavier ones; falling and hanging stay the same, the report keeps the real mass.
+    const heaviest = Math.max(0, ...this.items.map((i) => i.body.mass))
+    for (const i of this.items) i.body.resistLike(heaviest / LIGHTEST)
     for (const a of scene.actions ?? []) {
       const item = this.find(a.target)
       if (!item) this.problems.push(`Action "${a.label}": there is no part or object "${a.target}".`)
@@ -143,14 +151,35 @@ export class Simulation {
   }
 
   private gripHand(a: SceneAction & { type: 'place' }, item: Item, near: number): HandState {
-    const from = a.hand_from ? new Vector3(...a.hand_from) : new Vector3(-0.75, -0.6, -0.35)
-    return { kind: 'grip', at: item.body.x.clone(), from: from.normalize(), near }
+    const from = a.hand_from ? new Vector3(...a.hand_from) : this.armFrom(item)
+    from.normalize()
+    let local = this.held.get(a)
+    if (!local) this.held.set(a, (local = this.holdPoint(a, item, from)))
+    return { kind: 'grip', at: item.body.toWorld(local), from, near }
+  }
+
+  /** Where the hand holds a thing, seen from its center of mass: given, at the loop, or where the arm meets the surface */
+  private holdPoint(a: SceneAction & { type: 'place' }, item: Item, from: Vector3): Vector3 {
+    const { body } = item
+    const prop = item.kind === 'object' ? this.scene.objects![item.index].prop : null
+    if (a.hand_at) return new Vector3(...a.hand_at).sub(body.center)
+    // At the sides of the loop, so the fingers stay clear of the hook
+    if (prop && LOOPS[prop]) return new Vector3(...LOOPS[prop]).sub(body.center)
+    const d = from.clone().negate()
+    const hit = this.surfacePoint(body, d)
+    if (hit) return hit.local.addScaledVector(d.applyQuaternion(body.q.clone().conjugate()), Math.min(14, body.radius / 3))
+    return body.points.reduce((x, p) => (p.lengthSq() < x.lengthSq() ? p : x)).clone()
   }
 
   /** What the button of an action says now; null = there is nothing to do */
   labelOf(a: SceneAction): string | null {
     if (a.type !== 'place') return a.label
     return this.away.has(a) ? a.label : (a.back ?? (a.start === 'away' ? null : a.label))
+  }
+
+  /** The arm comes from the front left below, to a loop from the right: there it hides neither the hook nor the bag */
+  private armFrom(item: Item): Vector3 {
+    return item.kind === 'object' && LOOPS[this.scene.objects![item.index].prop] ? new Vector3(0.9, -0.25, 0.3) : new Vector3(-0.7, -0.7, -0.35)
   }
 
   canRun(a: SceneAction): boolean {
@@ -165,20 +194,20 @@ export class Simulation {
     this.running = { action: a, item, t: 0, there: this.away.has(a), done: false }
     if (a.type === 'push') {
       const d = new Vector3(...a.direction).normalize()
-      this.running.hit = this.surfacePoint(item.body, d)
+      this.running.hit = this.surfacePoint(item.body, d) ?? { point: item.body.x.clone(), local: new Vector3() }
     }
     return true
   }
 
   /** Where a finger coming along d meets the body: straight through its center of mass */
-  private surfacePoint(b: Body, d: Vector3): { point: Vector3; local: Vector3 } {
+  private surfacePoint(b: Body, d: Vector3): { point: Vector3; local: Vector3 } | null {
     const p = b.x.clone().addScaledVector(d, -b.radius * 1.1)
     for (let i = 0; i < 80; i++) {
       const f = b.field.distance(b.toLocal(p).add(b.center))
-      if (f < 0.3) break
+      if (f < 0.3) return { point: p.clone(), local: b.toLocal(p) }
       p.addScaledVector(d, Math.min(f, b.radius / 10))
     }
-    return { point: p.clone(), local: b.toLocal(p) }
+    return null
   }
 
   step(): void {
@@ -287,9 +316,14 @@ export class Simulation {
   }
 
   /** Lets everything come to rest and notes the start for the report */
-  settle(seconds = 2.5): void {
+  settle(longest = 8): void {
     for (const i of this.items) this.start.set(i, i.body.x.clone())
-    for (let t = 0; t < seconds; t += STEP) this.step()
+    this.untilStill(longest)
+  }
+
+  /** Runs until nothing moves any more, at most this many seconds */
+  untilStill(longest: number): void {
+    for (let t = 0; t < longest && (this.running || this.world.awake || !t); t += STEP) this.step()
   }
 
   report(): SceneReport {
@@ -308,7 +342,7 @@ export class Simulation {
       const speed = b.v.length()
       const partners = touching.filter((c) => c.a === b || c.b === b).map((c) => `${(c.a === b ? c.b : c.a).name}`)
       const at = b.origin()
-      text.push(`${i.name} (${n(b.mass)} kg): origin at ${[at.x, at.y, at.z].map(n).join(', ')}; moved ${n(moved.length())} mm since the start (${moved.toArray().map(n).join(', ')}); ${speed < 15 ? 'at rest' : `still moving with ${n(speed)} mm/s`}; touches ${partners.join(', ') || 'nothing'}.`)
+      text.push(`${i.name} (${b.mass < 1 ? `${n(b.mass * 1000)} g` : `${n(b.mass)} kg`}): origin at ${[at.x, at.y, at.z].map(n).join(', ')}; moved ${n(moved.length())} mm since the start (${moved.toArray().map(n).join(', ')}); ${speed < 15 ? 'at rest' : `still moving with ${n(speed)} mm/s`}; touches ${partners.join(', ') || 'nothing'}.`)
       const low = room.table ? 0 : room.floor
       if (from && moved.z < -150 && partners.some((p) => p === 'floor' || p === 'table')) problems.push(`${i.name} has fallen ${n(-moved.z)} mm to the ${b.x.z < low ? 'floor' : partners.find((p) => p === 'floor' || p === 'table')}. If that is not intended, correct its place.`)
       else if (!partners.length && speed > 1500) problems.push(`${i.name} is falling and touches nothing.`)

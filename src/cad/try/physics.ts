@@ -46,9 +46,9 @@ export class Body {
   readonly through = new Set<Body>()
   /** Seconds it has hardly moved; sleeping bodies cost nothing */
   still = 0
-  private readonly im: number
-  private readonly inv: number[]
-  private readonly inertia: number[]
+  private im: number
+  private inv: number[]
+  private inertia: number[]
 
   constructor(b: BodyInput) {
     this.name = b.name
@@ -66,6 +66,15 @@ export class Body {
     this.inv = b.mass > 0 && det > 0 ? [(e * i - f * f) / det, (a * i - c * c) / det, (a * e - d * d) / det, (c * f - d * i) / det, (c * d - a * f) / det, (d * f - c * e) / det] : [0, 0, 0, 0, 0, 0]
     this.q.copy(b.rotation ?? new Quaternion())
     this.moveTo(b.position ?? new Vector3(), this.q)
+  }
+
+  /** Calculates with at least this mass, with the turning resistance to match; `mass` stays the real one */
+  resistLike(kg: number): void {
+    if (!this.im || kg * this.im <= 1) return
+    const k = kg * this.im
+    this.im /= k
+    this.inv = this.inv.map((x) => x / k)
+    this.inertia = this.inertia.map((x) => x * k)
   }
 
   get movable(): boolean {
@@ -262,7 +271,7 @@ export class World {
       b.w.set(dq.x * s, dq.y * s, dq.z * s)
       // Air and joints of real things: movement fades
       b.v.multiplyScalar(1 - 0.12 * h)
-      b.w.multiplyScalar(1 - 0.35 * h)
+      b.w.multiplyScalar(1 - 0.8 * h)
     }
     // A hand does not swing: brake at the point where it holds
     for (const { body, local } of this.grips) {
@@ -287,7 +296,7 @@ export class World {
     const w = b.weight(r, n)
     if (!w) return
     // Soft, so the object follows the finger without jerking; never stronger than a hand
-    const soft = 1 / (b.mass * 900 * h * h)
+    const soft = 1 / (900 * h * h * Math.max(b.mass, 0.05))
     const lambda = Math.min(len / (w + soft), e.force * 1000 * h * h)
     b.shift(n.multiplyScalar(lambda), r, 1)
   }

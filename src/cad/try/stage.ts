@@ -15,6 +15,11 @@ export interface StagePart {
   geometry: BufferGeometry
 }
 
+const CHECK_MS = 40_000
+/** Half the angle of view at which the picture is laid out, and the width to height for which that is meant */
+const HALF = Math.tan((16 * Math.PI) / 180)
+const WIDE = 1.45
+
 type Meshes = Parameters<typeof partShapes>[0][]
 
 // Outline of the thing under the pointer: first a mask of it, then a slightly inflated copy wherever the mask is not
@@ -70,7 +75,7 @@ export class Stage {
     })
   }
 
-  load(spec: ModelScene): void {
+  load(spec: ModelScene, atRest = false): void {
     this.spec = spec
     this.shapes ??= this.meshes.map(partShapes)
     this.free(this.scene)
@@ -96,7 +101,7 @@ export class Stage {
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = reach / 900
     scene.add(sun, sun.target)
-    this.reset()
+    this.reset(atRest)
     this.first = { from, to }
     this.home()
     this.controls.minDistance = 60
@@ -111,8 +116,8 @@ export class Stage {
     this.dirty = true
   }
 
-  /** Back to the start of the scene */
-  reset(): void {
+  /** Back to the start of the scene; at rest = without the first swinging, as the user sees it */
+  reset(atRest = false): void {
     const spec = this.spec!
     this.mark(null)
     for (const o of this.views.values()) {
@@ -134,6 +139,7 @@ export class Stage {
       this.views.set(i, o)
       this.scene.add(o)
     }
+    if (atRest) this.sim.settle(4)
     this.sync()
   }
 
@@ -206,8 +212,8 @@ export class Stage {
     this.gl.setPixelRatio(ratio)
     this.gl.setSize(w, h, false)
     this.camera.aspect = w / h
-    // Upright pictures: keep the width instead of cutting off the sides
-    this.camera.fov = w < h ? Math.min(62, (2 * Math.atan(Math.tan((32 * Math.PI) / 360) / Math.max(0.42, w / h)) * 180) / Math.PI) : 32
+    // The agent looks at wide pictures; narrower windows open the angle, so the sides stay visible
+    this.camera.fov = Math.min(64, (2 * Math.atan(HALF * Math.max(1, WIDE / this.camera.aspect)) * 180) / Math.PI)
     this.camera.updateProjectionMatrix()
     this.dirty = true
   }
@@ -266,6 +272,15 @@ export class Stage {
     this.ray.ray.intersectPlane(g.plane, g.grip.target)
     this.dirty = true
   }
+  /** Right edge of a thing on the screen, at the height of its middle, in −1 … 1 */
+  edge(item: Item): Vector2 | null {
+    const { points, x } = item.body
+    const at = this.project(x)
+    if (!at) return null
+    const p = new Vector3()
+    for (let i = 0; i < points.length; i += Math.ceil(points.length / 60)) at.x = Math.max(at.x, this.project(item.body.toWorld(points[i], p))?.x ?? -1)
+    return at
+  }
   /** Position on the screen in −1 … 1; null = behind the camera */
   project(p: Vector3): Vector2 | null {
     const v = p.clone().project(this.camera)
@@ -317,6 +332,7 @@ export class Stage {
     this.shapes ??= this.meshes.map(partShapes)
     const parts = this.parts.map((p, i) => ({ name: p.name, shapes: this.shapes![i] }))
     const out: string[] = []
+    const until = performance.now() + CHECK_MS
     for (const scene of scenes) {
       const found = (sim: Simulation, when: string, known: Set<string>): void => {
         for (const p of sim.report().problems) if (!known.has(p)) known.add(p), out.push(`"${scene.name}"${when}: ${p}`)
@@ -327,10 +343,15 @@ export class Stage {
       first.settle()
       found(first, '', known)
       for (const a of scene.actions ?? []) {
+        if (performance.now() > until) {
+          out.push(`"${scene.name}": "${a.label}" was not checked, the scenes take too long to compute. Look at it with show.`)
+          continue
+        }
         const sim = new Simulation(scene, parts)
         sim.settle()
         if (!sim.run(a)) continue
-        for (let i = 0; i < 240; i++) sim.step()
+        // Slow slipping shows only after a while
+        sim.untilStill(12)
         found(sim, ` after "${a.label}"`, new Set(known))
       }
     }

@@ -42,6 +42,22 @@ describe('scenes', () => {
     expect(s.report().problems).toEqual([])
   })
 
+  it('a loose clip of some grams carries a heavy backpack on its pipe', async () => {
+    const r = await buildModel({ title: 'Clip', want: 'view', source: `const ring = shape(cylinder(18, 34, { at: [-17, 0, 0], axis: [1, 0, 0] })).cut(cylinder(12.7, 36, { at: [-18, 0, 0], axis: [1, 0, 0] })).cut(box(36, 20, 19, { at: [0, 17, 0] })).val
+return shape(ring).fuse(box(34, 8, 40, { at: [0, -14, -30] })).fuse(box(16, 52, 10, { at: [0, -40, -46] })).fuse(box(16, 7, 26, { at: [0, -63, -38] })).val` })
+    const clip = unpackGeometry(gunzipSync(Buffer.from(r.data, 'base64'))).parts.map((p) => ({ name: 'Clip', shapes: partShapes(p) }))
+    const at: [number, number, number] = [0, -200, 1500]
+    const push = { type: 'push' as const, label: 'x', target: 'Rucksack', direction: [1, 0, 0] as [number, number, number] }
+    const s = new Simulation(scene({ model: { at }, loose: ['Clip'], objects: [{ name: 'Stange', prop: 'rod', at, size: [25, 600], fixed: true }, { ...backpack, at: [0, -242, 1461], mass: 6 }], actions: [push] }), clip)
+    expect(s.find('Clip')!.body.mass).toBeLessThan(0.1)
+    s.settle()
+    s.run(push)
+    s.untilStill(12)
+    expect(s.report().problems).toEqual([])
+    expect(s.find('Rucksack')!.body.x.z).toBeGreaterThan(1100)
+    expect(Math.abs(s.find('Clip')!.body.x.x)).toBeLessThan(60)
+  })
+
   it('without the hook in the right place it falls and the report says so', () => {
     const s = new Simulation(scene({ objects: [{ ...backpack, at: [200, -35, 1507] }] }), hook)
     s.settle()

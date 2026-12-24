@@ -1,5 +1,5 @@
 // The tab "Try it" of a model page: scene, buttons at the things, pulling with the pointer, bar with pause, restart and sound.
-import { Vector3, type BufferGeometry, type Plane } from 'three'
+import { Vector3, type BufferGeometry, type Plane, type Vector2 } from 'three'
 import type { FilmAnswer, FilmOptions, ModelScene, SceneAction } from '@shared/model-scene'
 import type { MeshPart, ModelInfo } from '@shared/model3d'
 import type { Grip } from './physics'
@@ -66,16 +66,16 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
   /** A part on its way to its place: clicks when it arrives */
   let waiting: SceneAction | null = null
   const p = new Vector3()
-  const put = (e: HTMLElement, at: Vector3, above: number): void => {
-    const s = stage!.project(at)
+  /** Puts a label at a point of the screen: above it, or to the right of it */
+  const put = (e: HTMLElement, s: Vector2 | null, beside = false): void => {
     e.style.visibility = s ? '' : 'hidden'
     if (!s) return
-    const w = node.clientWidth
-    const half = e.offsetWidth / 2 + 6
-    const x = Math.max(half, Math.min(w - half, ((s.x + 1) / 2) * w))
+    const [w, h] = [node.clientWidth, node.clientHeight]
+    const [ew, eh] = [e.offsetWidth, e.offsetHeight]
+    const x = ((s.x + 1) / 2) * w + (beside ? 12 : -ew / 2)
+    const y = ((1 - s.y) / 2) * h - (beside ? eh / 2 : eh + 14)
     // Below the tabs, above the bar
-    const y = Math.max(100 + e.offsetHeight, Math.min(node.clientHeight - 74, ((1 - s.y) / 2) * node.clientHeight - above))
-    e.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`
+    e.style.transform = `translate(${Math.max(8, Math.min(w - ew - 8, x))}px,${Math.max(100, Math.min(h - eh - 74, y))}px)`
   }
   const frame = (): void => {
     const sim = stage!.sim!
@@ -89,9 +89,9 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
         b.disabled = !text
         if (text && b.textContent !== text) b.textContent = text
       }
-      put(box, p.copy(item.body.x).add(new Vector3(0, 0, item.body.radius * 0.55)), 8)
+      put(box, stage!.edge(item), true)
     }
-    if (held) put(hint, held.grip.body.toWorld(held.grip.local, p), 14)
+    if (held) put(hint, stage!.project(held.grip.body.toWorld(held.grip.local, p)))
   }
 
   // ---------- Pulling ----------
@@ -107,7 +107,7 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
     stage.mark(item)
     node.style.cursor = item ? 'grab' : ''
     hint.hidden = !item
-    if (item) put(hint, hit!.point, 14)
+    if (item) put(hint, stage.project(hit!.point))
   }
   const listen = (c: HTMLCanvasElement, s: Stage): void => {
     // Capture: before the camera controls see the event
@@ -158,7 +158,7 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
     if (!stage) return
     held = waiting = null
     hint.hidden = true
-    stage.reset()
+    stage.reset(true)
     setPaused(false)
     makeLabels()
   }
@@ -189,7 +189,7 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
     const s = make()
     held = waiting = null
     hint.hidden = true
-    s.load(scenes[i])
+    s.load(scenes[i], true)
     setPaused(false)
     makeLabels()
     resize()
@@ -220,7 +220,8 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
       if (!spec) return null
       const s = new Stage(parts, meshes)
       try {
-        return { ...s.film(spec, action === undefined ? null : (spec.actions?.[action] ?? null), seconds ?? 3), all: s.check(scenes) }
+        const act = action === undefined ? null : (spec.actions?.[action] ?? null)
+        return { ...s.film(spec, act, seconds ?? (act?.type === 'place' ? 5 : 3)), all: s.check(scenes) }
       } finally {
         s.gl.dispose()
         s.gl.forceContextLoss()
