@@ -2,6 +2,8 @@
 // part in one self-contained page. Everything here is pure (no DOM, no Node), so the builder window, the viewer, the main
 // process and the tests share it.
 
+import type { ModelScene } from './model-scene'
+
 /** Marker near the top of the page; the only thing that tells a model from any other HTML page. */
 export const MODEL_MARKER = '<meta name="alraune-model" content="1">'
 /** The marker has to be within the first bytes of the file */
@@ -48,6 +50,8 @@ export interface ModelInfo {
   parts: ModelPartInfo[]
   /** Hints from the build (separate bodies, overlaps, coarser mesh …), English, for the agent */
   warnings: string[]
+  /** Scenes for "Try it"; missing = the page has no such tab */
+  scenes?: ModelScene[]
 }
 
 /** Full circle on the part: for snapping to centers and showing diameters. */
@@ -205,6 +209,15 @@ export function readModelInfo(html: string): ModelInfo | null {
 }
 
 export const readModelData = (html: string): string | null => between(html, MODEL_DATA_ID)
+
+/** The same model with other scenes, without building it again */
+export function withScenes(html: string, scenes: ModelScene[], viewer: string): { info: ModelInfo; html: string } | null {
+  const [old, data] = [readModelInfo(html), readModelData(html)]
+  if (!old || !data) return null
+  const { scenes: _old, ...rest } = old
+  const info: ModelInfo = scenes.length ? { ...rest, scenes } : rest
+  return { info, html: modelPage(info, data, viewer) }
+}
 
 /** Replaces exact pieces of the source; each has to occur exactly once. */
 export function editSource(source: string, edits: { old_text: string; new_text: string }[]): string {

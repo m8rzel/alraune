@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { editSource, type ModelInfo } from '@shared/model3d'
-import { buildModelPage, modelPicture, type BuiltModel } from '../cad/builder'
+import { buildModelPage, modelFilm, modelPicture, pageWithScenes, type BuiltModel } from '../cad/builder'
 import { isModelArtifact, modelInfoOf } from '../cad/models'
 import type { CoordinatorToolDef } from '../coordinator/tools'
 import { getCtx, getRepo } from '../context'
 import { getVersionPath } from '../hub/library'
 import { MCP_TOOL_NAMES } from './endpoint'
-import { MODEL_BOUNDARY, modelGuide } from './model-guide'
+import { MODEL_BOUNDARY, modelGuide, SCENE_GUIDE } from './model-guide'
+import { asScenes, scenesIn } from './scene-schema'
 import { artifactOfProject, linkHint, publishModel, refuseSecondModel, saveModelVersion, ToolError } from './tools'
 
 type Scope = { projectId: string; threadId: string | null }
@@ -50,13 +51,19 @@ async function shown(m: BuiltModel, before: string, section?: z.infer<typeof sec
   return { content: [{ type: 'text', text: words }, ...(picture ? [{ type: 'image' as const, data: picture, mimeType: 'image/png' }] : [])] }
 }
 
-function modelOf(scope: Scope, id: string, version?: number): { title: string; version: number; info: ModelInfo } {
+function modelOf(scope: Scope, id: string, version?: number): { title: string; version: number; info: ModelInfo; file: string } {
   artifactOfProject(scope.projectId, id)
   const a = getRepo().getArtifact(id)!
   const v = version ?? a.version
   const path = getVersionPath(id, v)
   if (!isModelArtifact(a.kind, path)) throw new ToolError(`"${a.title}" is not a 3D model. Read it with artifact_read.`)
-  return { title: a.title, version: v, info: modelInfoOf(join(getCtx().dataDir, 'artifacts', path)) }
+  const file = join(getCtx().dataDir, 'artifacts', path)
+  return { title: a.title, version: v, info: modelInfoOf(file), file }
+}
+
+/** Builds and checks take seconds: do not overwrite what someone else has saved in the meantime */
+function unchanged(id: string, version: number): void {
+  if (getRepo().getArtifact(id)?.version !== version) throw new ToolError('The model was changed in the meantime. Read it again with model_read and repeat the change.')
 }
 
 const source = z.string().min(1).describe('JavaScript that builds the part and ends with return; read model_guide first')
@@ -106,11 +113,48 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
       { artifact_id: z.string().min(1), source: source.optional(), edits, note: z.string().optional().describe('Briefly: what changed') },
       async (a) => {
         const saved = modelOf(scope, a.artifact_id)
-        const m = await buildModelPage(saved.title, nextSource(saved.info.source, a))
-        // The build takes seconds: do not overwrite what someone else has saved in the meantime
-        if (getRepo().getArtifact(a.artifact_id)?.version !== saved.version) throw new ToolError('The model was changed in the meantime. Read it again with model_read and repeat the change.')
+        const m = await buildModelPage(saved.title, nextSource(saved.info.source, a), saved.info.scenes)
+        unchanged(a.artifact_id, saved.version)
         const art = saveModelVersion(scope, a.artifact_id, m.html, a.note)
-        return shown(m, `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}`)
+        const again = m.info.scenes ? ' Its scenes in "Try it" stay: check them with model_scenes (artifact_id alone), the shape has changed.' : ''
+        return shown(m, `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}${again}`)
+      }
+    ),
+    def(
+      MCP_TOOL_NAMES.modelScenes,
+      `Shows a saved 3D model in use: the tab "Try it" (in German "Ausprobieren"; name it to the user in their language) with a room, everyday things and actions the user can start; gravity, contact and friction are simulated. scenes replaces ALL scenes of the model (send the unchanged ones again, model_read has them). The answer is a film strip of one action with a report of what fell, moved or overlaps, and the problems of all scenes. Look at the pictures: does the thing hang where it should, does the hand reach it, is everything in view? With check_only: true nothing is saved; save only when it looks right. artifact_id alone plays the saved scenes. Use two or three scenes with one or two actions each, taken from what the part is for.\n${SCENE_GUIDE}\n${MODEL_BOUNDARY} This also applies to objects.`,
+      {
+        artifact_id: z.string().min(1),
+        scenes: scenesIn.optional().describe('All scenes of the model; [] removes the tab'),
+        check_only: z.boolean().optional(),
+        show: z.object({ scene: z.string(), action: z.string().optional().describe('Label of the action'), seconds: z.number().min(0.5).max(12).optional() }).optional().describe('What the film strip shows; default: first scene, its first action, 3 seconds (5 for place and move)')
+      },
+      async (a) => {
+        const saved = modelOf(scope, a.artifact_id)
+        const html = readFileSync(saved.file, 'utf8')
+        // An old page may carry an older viewer, so it is put together anew in any case
+        const m = await pageWithScenes(html, a.scenes ? asScenes(a.scenes) : (saved.info.scenes ?? []))
+        const scenes = m.info.scenes ?? []
+        if (!scenes.length && !a.scenes) throw new ToolError('This model has no scenes yet. Pass scenes.')
+        const at = a.show ? scenes.findIndex((s) => s.name === a.show!.scene) : 0
+        if (at < 0) throw new ToolError(`There is no scene "${a.show!.scene}". Scenes: ${scenes.map((s) => s.name).join(', ')}`)
+        const actions = scenes[at]?.actions ?? []
+        const act = a.show?.action === undefined ? (actions.length ? 0 : undefined) : actions.findIndex((x) => x.label === a.show!.action)
+        if (act === -1) throw new ToolError(`"${scenes[at].name}" has no action "${a.show!.action}". Actions: ${actions.map((x) => x.label).join(', ') || 'none'}`)
+        const film = scenes.length ? await modelFilm(m.html, { scene: at, action: act, seconds: a.show?.seconds }) : null
+        let head = a.scenes ? 'Checked, not saved.' : 'Saved scenes.'
+        if (a.scenes && !a.check_only) {
+          unchanged(a.artifact_id, saved.version)
+          const art = saveModelVersion(scope, a.artifact_id, m.html)
+          head = `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}`
+        }
+        const words = [
+          head,
+          ...(film ? [`"${scenes[at].name}":`, ...film.report] : []),
+          ...(film?.problems.length ? ['Problems:', ...film.problems.map((p) => `- ${p}`)] : film ? ['No problems found.'] : []),
+          ...(scenes.length && !film?.picture ? ['No pictures: this device cannot draw 3D in the background.'] : [])
+        ].join('\n')
+        return { content: [{ type: 'text', text: words }, ...(film?.picture ? [{ type: 'image' as const, data: film.picture, mimeType: 'image/png' }] : [])] }
       }
     ),
     def(
@@ -126,4 +170,4 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
 }
 
 export const modelText = (title: string, id: string, version: number, info: ModelInfo): string =>
-  `# ${title} (${id}, Version ${version}, 3D model)\n${modelSummary(info)}\n\n\`\`\`js\n${info.source}\n\`\`\`\n\nChange it with model_update.`
+  `# ${title} (${id}, Version ${version}, 3D model)\n${modelSummary(info)}\n\n\`\`\`js\n${info.source}\n\`\`\`${info.scenes ? `\n\nScenes in "Try it":\n\`\`\`json\n${JSON.stringify(info.scenes, null, 1)}\n\`\`\`` : ''}\n\nChange it with model_update${info.scenes ? ', its scenes with model_scenes' : ''}.`

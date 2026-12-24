@@ -28,6 +28,14 @@ const DE: Record<string, string> = {
   Show: 'Einblenden',
   Hide: 'Ausblenden',
   Close: 'Schließen',
+  'Try it': 'Ausprobieren',
+  Pull: 'Ziehen',
+  Pause: 'Pause',
+  Continue: 'Weiter',
+  Restart: 'Neu starten',
+  Sound: 'Ton',
+  'Reset view': 'Ansicht zurücksetzen',
+  'Preparing the scene …': 'Szene wird vorbereitet …',
   'There is no drawing for this model.': 'Für dieses Modell gibt es keine Zeichnung.',
   'This device cannot show the 3D view (no WebGL).': 'Dieses Gerät kann die 3D-Ansicht nicht zeigen (kein WebGL).'
 }

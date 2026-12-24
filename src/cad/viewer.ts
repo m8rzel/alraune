@@ -7,6 +7,8 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { MODEL_DRAWN, unpackGeometry, type ModelCircle, type ModelInfo, type SectionSetting, type SnapshotOptions } from '@shared/model3d'
+import type { FilmAnswer, FilmOptions } from '@shared/model-scene'
+import { TRY_CSS, tryView } from './try/view'
 import { nearestOnSegment, onCircle } from './pick'
 import { translator, viewerLanguage } from './viewer-text'
 
@@ -81,9 +83,12 @@ interface Pick {
   normal?: Vector3
 }
 
-let current: { snapshot: (o: SnapshotOptions) => string } | null = null
+let current: { snapshot: (o: SnapshotOptions) => string; film: (o: FilmOptions) => FilmAnswer | null } | null = null
 /** Four views in one picture (data URL) for the agent; only the app calls this in its hidden window. */
 export const snapshot = (o: SnapshotOptions = {}): string => current?.snapshot(o) ?? ''
+
+/** One scene as eight pictures with a report, for the agent as well */
+export const film = (o: FilmOptions): FilmAnswer | null => current?.film(o) ?? null
 
 export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): void {
   const lang = viewerLanguage(location.hash, navigator.language)
@@ -93,7 +98,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   const model = unpackGeometry(data)
   host.replaceChildren()
   const style = el('style')
-  style.textContent = CSS
+  style.textContent = CSS + TRY_CSS
   // Thumbnails show only the part (hub/thumbnail-render.ts)
   const root = el('div', /[#&]thumb/.test(location.hash) ? 'm-root m-thumb' : 'm-root')
   host.append(style, root)
@@ -439,24 +444,26 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   bar.append(views, button('Fit', () => look(camera.position.clone().sub(controls.target).toArray())), sectionButton, measureButton, edgeButton, listButton)
   const three = [gl.domElement, bar, list, sectionPanel, measurePanel]
   const tabs = el('div', 'm-tabs m-card')
-  const showDrawing = (on: boolean): void => {
-    sheet.node.hidden = !on
-    tab3d.setAttribute('aria-pressed', String(!on))
-    tab2d.setAttribute('aria-pressed', String(on))
-    for (const e of three) e.style.visibility = on ? 'hidden' : ''
-    if (on) sheet.fit()
+  const scenes = info.scenes?.length ? tryView(info.scenes, info, parts.map((p) => p.body.geometry), model.parts, { t, button }) : null
+  type Tab = '3D' | 'Drawing' | 'Try it'
+  const show = (tab: Tab): void => {
+    sheet.node.hidden = tab !== 'Drawing'
+    for (const [name, b] of tabButtons) b.setAttribute('aria-pressed', String(name === tab))
+    for (const e of [...three, total]) e.style.visibility = tab === '3D' ? '' : 'hidden'
+    if (tab === 'Drawing') sheet.fit()
+    scenes?.show(tab === 'Try it')
   }
-  const tab3d = button('3D', () => showDrawing(false), true)
-  const tab2d = button('Drawing', () => showDrawing(true), false)
-  tabs.append(tab3d, tab2d)
+  const tabButtons = (scenes ? ['3D', 'Drawing', 'Try it'] : ['3D', 'Drawing']).map((n) => [n as Tab, button(n, () => show(n as Tab), n === '3D')] as const)
+  tabs.append(...tabButtons.map(([, b]) => b))
   sheet.node.hidden = true
   const total = el('div', 'm-size', `${info.size.map((n) => num(n, 1)).join(' × ')} mm`)
   gl.domElement.setAttribute('aria-label', info.title)
-  root.append(gl.domElement, total, list, sectionPanel, measurePanel, bar, sheet.node, tabs)
+  root.append(gl.domElement, total, list, sectionPanel, measurePanel, bar, sheet.node, ...(scenes ? [scenes.node] : []), tabs)
   window.addEventListener('keydown', (e) => e.key === 'Escape' && measuring && setMeasuring(false))
   new ResizeObserver(() => {
     resize()
     if (!sheet.node.hidden) sheet.fit()
+    scenes?.resize()
   }).observe(root)
   paper()
   applySection()
@@ -494,7 +501,8 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
       paper()
       resize()
       return out.toDataURL('image/png')
-    }
+    },
+    film: (o) => scenes?.film(o) ?? null
   }
 }
 
