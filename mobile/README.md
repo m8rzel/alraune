@@ -149,7 +149,7 @@ schedule are removed from the side menu until the interface provides them. Notif
 the app is running and fetching events; real push notifications with the app closed would need APNs and a server.
 Dictation, camera and file picking need a native build (not Expo Go).
 
-Interaction modeled on the Claude iOS app: tab bar at the bottom (Home, Projects, Devices, Library), floating header
+Interaction modeled on the Claude iOS app: tab bar at the bottom (Home, Chats, Projects, Devices, Library), floating header
 buttons (menu/back on the left, New and “…” on the right), side menu with the latest threads.
 
 ## Artifacts
@@ -170,8 +170,8 @@ src/
   i18n/       index.ts (t, tn, setLocale, localeTag – copy of the desktop module), de.ts (German catalog)
   components/ ui.tsx (building blocks), Screen (header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
               ArtifactThumb, FormSheet, SheetPage (frame of modal screens), SettingsPage (building blocks of the settings pages), ThreadSheets (model, move),
-              ThreadList (threads of all Macs for the sidebar and “All threads”)
-  app/        (tabs)/ with _layout, index (home), projects, devices, library;
+              ThreadList (threads of all Macs for the sidebar, “Chats” and “All threads”)
+  app/        (tabs)/ with _layout, index (home), chats (without a project), projects, devices, library;
               on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),
               new-thread (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
               usage, permissions, notifications), add-mac (sheet)

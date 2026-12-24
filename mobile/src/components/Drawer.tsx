@@ -1,5 +1,5 @@
-// Sidebar like in the Claude iOS app: search, pinned projects, the latest threads across all projects and
-// Macs with "All threads" behind them, at the bottom links (connectors, plugins, skills, quotas) and the profile row.
+// Sidebar like in the Claude iOS app: search, pinned projects, the latest chats without a project ("All chats"
+// behind them), the latest threads across all projects and Macs with "All threads" behind them, at the bottom links (connectors, plugins, skills, quotas) and the profile row.
 // Custom overlay panel from the left above the stack; swiping left or tapping beside it closes it.
 import { useEffect, useState } from 'react'
 import { Animated, BackHandler, Easing, PanResponder, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
@@ -11,7 +11,7 @@ import { useRemote } from '@/state/remote'
 import { useSettings } from '@/state/settings'
 import { fonts, useTheme } from '@/theme'
 import { BrandMark } from './BrandMark'
-import { matchesThread, PinnedRow, ThreadRow, useAllThreads } from './ThreadList'
+import { matchesThread, PinnedRow, ThreadRow, useAllThreads, type ThreadEntry } from './ThreadList'
 import { Display, IconButton, Label, Txt } from './ui'
 import { t } from '@/i18n'
 export function DrawerOverlay() {
@@ -72,6 +72,8 @@ function ScrimLayer({ opacity, onPress }: { opacity: Animated.AnimatedInterpolat
 
 /** This many threads are shown in the sidebar; the rest is under "All threads". More when searching. */
 const RECENT_MAX = 8
+/** Chats without a project have their own group, so busy projects don't push them out of the list. */
+const CHATS_MAX = 5
 const SEARCH_MAX = 40
 
 const LINKS = [
@@ -80,6 +82,24 @@ const LINKS = [
   { href: '/settings/skills', label: 'Skills', Icon: Sparkles },
   { href: '/settings/usage', label: 'Limits', Icon: Gauge },
 ] as const
+
+/** Last row of a group: opens the full list. */
+function MoreRow({ text, label, onPress }: { text: string; label: string; onPress: () => void }) {
+  const { c } = useTheme()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
+    >
+      <Txt size={14.5} color={c.text2} style={{ flex: 1 }}>
+        {text}
+      </Txt>
+      <ChevronRight size={16} color={c.muted} strokeWidth={1.8} />
+    </Pressable>
+  )
+}
 
 function DrawerPanel({ close }: { close: () => void }) {
   const { c } = useTheme()
@@ -92,7 +112,9 @@ function DrawerPanel({ close }: { close: () => void }) {
   const all = useAllThreads('drawer-threads')
   const needle = q.trim().toLowerCase()
   const matches = all.threads.filter((x) => matchesThread(x, needle))
-  const list = matches.slice(0, needle ? SEARCH_MAX : RECENT_MAX)
+  // A search goes through everything in one list
+  const list = needle ? matches.slice(0, SEARCH_MAX) : matches.filter((x) => !x.chat).slice(0, RECENT_MAX)
+  const allChats = needle ? [] : all.threads.filter((x) => x.chat)
   // Without a search always the way to the full list (with pinned projects), when searching only if hits are missing
   const showAll = all.threads.length > 0 && (!needle || matches.length > list.length)
 
@@ -100,6 +122,17 @@ function DrawerPanel({ close }: { close: () => void }) {
     close()
     router.navigate(href)
   }
+
+  const row = (x: ThreadEntry, hideProject = false) => (
+    <ThreadRow
+      key={`${x.macId}:${x.thread.id}`}
+      x={x}
+      active={pathname === `/thread/${x.thread.id}`}
+      hideProject={hideProject}
+      showDevice={conns.length > 1}
+      onPress={() => go({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
+    />
+  )
 
   const online = conns.filter((x) => x.state === 'online').length
   const name = settings.userName.trim()
@@ -120,9 +153,9 @@ function DrawerPanel({ close }: { close: () => void }) {
           <TextInput
             value={q}
             onChangeText={setQ}
-            placeholder={t('Search threads')}
+            placeholder={t('Search chats and threads')}
             placeholderTextColor={c.muted}
-            accessibilityLabel={t('Search threads')}
+            accessibilityLabel={t('Search chats and threads')}
             returnKeyType="search"
             style={{ flex: 1, fontFamily: fonts.regular, fontSize: 15, color: c.ink, height: 42 }}
           />
@@ -137,33 +170,22 @@ function DrawerPanel({ close }: { close: () => void }) {
             ))}
           </>
         ) : null}
-        <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{needle ? t('Results') : t('Recent')}</Label>
-        {list.map((x) => (
-          <ThreadRow
-            key={`${x.macId}:${x.thread.id}`}
-            x={x}
-            active={pathname === `/thread/${x.thread.id}`}
-            showDevice={conns.length > 1}
-            onPress={() => go({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
-          />
-        ))}
+        {allChats.length ? (
+          <>
+            <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{t('Chats')}</Label>
+            {allChats.slice(0, CHATS_MAX).map((x) => row(x, true))}
+            <MoreRow text={t('All chats ({count})', { count: allChats.length })} label={t('Show all chats')} onPress={() => go('/chats')} />
+          </>
+        ) : null}
+        <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{needle ? t('Results') : t('Threads')}</Label>
+        {list.map((x) => row(x))}
         {!list.length && !all.loading ? (
           <Txt size={13.5} color={c.muted} style={{ paddingHorizontal: 14, paddingTop: 8 }}>
             {needle ? t('No thread found.') : (all.error ?? t('No threads yet.'))}
           </Txt>
         ) : null}
         {showAll ? (
-          <Pressable
-            onPress={() => go('/threads')}
-            accessibilityRole="button"
-            accessibilityLabel={t('Show all threads')}
-            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
-          >
-            <Txt size={14.5} color={c.text2} style={{ flex: 1 }}>
-              {t('All threads ({count})', { count: all.threads.length })}
-            </Txt>
-            <ChevronRight size={16} color={c.muted} strokeWidth={1.8} />
-          </Pressable>
+          <MoreRow text={t('All threads ({count})', { count: all.threads.length })} label={t('Show all threads')} onPress={() => go('/threads')} />
         ) : null}
       </ScrollView>
       <View style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 6, paddingHorizontal: 8, flexDirection: 'row' }}>

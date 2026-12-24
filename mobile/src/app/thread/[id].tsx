@@ -96,7 +96,7 @@ export default function ThreadScreen() {
           nav="back"
           title={th?.title ?? 'Thread'}
           subtitle={where}
-          onNew={() => router.push({ pathname: '/new-thread', params: { mac, ...(th?.projectId ? { project: th.projectId } : {}) } })}
+          onNew={() => router.push({ pathname: '/new-thread', params: { mac, ...(project ? { project: project.id } : {}) } })}
           tools={simReady ? [{ label: sim?.session ? t('Simulator {device}', { device: sim.session.name }) : t('Simulator'), onPress: openSimulator, icon: <Smartphone size={18} color={sim?.session ? c.accent : c.ink} strokeWidth={1.9} /> }] : []}
           onMore={() => setSheet(true)}
         />

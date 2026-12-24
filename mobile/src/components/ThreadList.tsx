@@ -1,5 +1,5 @@
 // Threads across all Macs and projects, for the sidebar and the "All threads" page: one load per Mac,
-// plus the pinned projects. Inbox chats are called "No project".
+// plus the pinned projects. Inbox chats are called "No project"; the "Chats" tab lists only them.
 import { Pressable, View } from 'react-native'
 import { Pin } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, type Thread } from '@/api/contract'
@@ -13,6 +13,8 @@ import { Dot, Txt } from './ui'
 export interface ThreadEntry {
   thread: Thread
   project: string
+  /** Chat without a project (from the built-in project, incl. individually shared chats). */
+  chat: boolean
   macId: string
   deviceName: string
 }
@@ -23,6 +25,8 @@ interface MacThreads {
   threads: ThreadEntry[]
   pinned: PinnedProject[]
 }
+
+const newestFirst = (a: ThreadEntry, b: ThreadEntry) => b.thread.updatedAt.localeCompare(a.thread.updatedAt)
 
 /** All threads (newest first) and pinned projects; locked projects come from the Mac they run on. */
 export function useAllThreads(key: string) {
@@ -37,6 +41,7 @@ export function useAllThreads(key: string) {
           (await tp.call('threads.list', p.id).catch((err: unknown) => (p.id === INBOX_PROJECT_ID ? [] : Promise.reject(err)))).map((thread) => ({
             thread,
             project: p.id === INBOX_PROJECT_ID ? t(INBOX_LABEL) : p.name,
+            chat: p.id === INBOX_PROJECT_ID,
             macId: conn.mac.id,
             deviceName: conn.mac.name,
           }))
@@ -47,7 +52,7 @@ export function useAllThreads(key: string) {
     },
     (e) => e.type === 'thread.updated' || e.type === 'projects.changed' || e.type === 'project.updated'
   )
-  const threads = r.results.flatMap((x) => x.data?.threads ?? []).sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt))
+  const threads = r.results.flatMap((x) => x.data?.threads ?? []).sort(newestFirst)
   // A project that is free on several Macs only once (like mergeProjects)
   const seen = new Set<string>()
   const pinned = r.results
@@ -58,11 +63,25 @@ export function useAllThreads(key: string) {
   return { threads, pinned, loading: r.loading, error }
 }
 
+/** Only the chats without a project, newest first. */
+export function useChats() {
+  const r = useMacsData<ThreadEntry[]>(
+    'chats',
+    async (tp, conn) =>
+      (await tp.call('threads.list', INBOX_PROJECT_ID)).map((thread) => ({ thread, project: t(INBOX_LABEL), chat: true, macId: conn.mac.id, deviceName: conn.mac.name })),
+    (e) => e.type === 'thread.updated' || e.type === 'projects.changed'
+  )
+  const threads = r.results.flatMap((x) => x.data ?? []).sort(newestFirst)
+  const error = r.results.find((x) => x.error)?.error ?? null
+  return { threads, loading: r.loading, error, reload: r.reload }
+}
+
 export function matchesThread(x: ThreadEntry, needle: string): boolean {
   return !needle || x.thread.title.toLowerCase().includes(needle) || x.project.toLowerCase().includes(needle)
 }
 
-export function ThreadRow({ x, active, showDevice, onPress }: { x: ThreadEntry; active?: boolean; showDevice: boolean; onPress: () => void }) {
+/** `hideProject`: in lists that only hold chats, "No project" on every row says nothing. */
+export function ThreadRow({ x, active, showDevice, hideProject, onPress }: { x: ThreadEntry; active?: boolean; showDevice: boolean; hideProject?: boolean; onPress: () => void }) {
   const { c } = useTheme()
   return (
     <Pressable
@@ -86,7 +105,7 @@ export function ThreadRow({ x, active, showDevice, onPress }: { x: ThreadEntry; 
           {x.thread.title}
         </Txt>
         <Txt size={12.5} color={c.muted} lines={1}>
-          {[x.project, showDevice ? x.deviceName : null, relTime(x.thread.updatedAt)].filter(Boolean).join(' · ')}
+          {[hideProject ? null : x.project, showDevice ? x.deviceName : null, relTime(x.thread.updatedAt)].filter(Boolean).join(' · ')}
         </Txt>
       </View>
       <Dot kind={threadDot(x.thread)} size={7} />
