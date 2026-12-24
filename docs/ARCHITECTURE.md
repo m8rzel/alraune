@@ -928,7 +928,7 @@ coarser, which only affects the view.
   the build tries both ends of every slider and warns the agent. The sandboxed page cannot build, so it asks the app by `postMessage`
   (`useModelSizes`, only from the own iframe; without an answer, as in a share link, there are no sliders). Preview builds from the stored
   source with other numbers, clamped to the declared limits. "Apply" writes the numbers into the source and saves a version; load tests are
-  computed again, their areas grow with the bounding box.
+  computed again, their areas go along with the faces and holes they lie on (`src/shared/model-move.ts`).
 - **Drawing** (`src/cad/drawing.ts`): A3, first-angle projection, with overall sizes, steps and wall thicknesses, hole positions (equal distances summed up,
   pitch circles), diameters and radii. `src/cad/dimensions.ts` decides what gets a number and keeps numbers apart; each size appears once. No tolerances.
   Patterns such as teeth and depths of blind holes in crowded views get no numbers.

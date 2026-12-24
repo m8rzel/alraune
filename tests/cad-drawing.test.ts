@@ -7,7 +7,7 @@ const said = (at: number[], open: boolean) => equalSteps(marks(...at), open).map
 
 describe('dimensions', () => {
   it('finds steps, also rims seen from the side, but not the outline', () => {
-    const lines: [number, number][][] = [[[0, 0], [0, 40]], [[5, 5], [5, 40]], [[60, 0], [60, 5]], [[10, 20], [12, 25]], [[30, 0], [30, 2], [30, 5], [30, 1]]]
+    const lines: [number, number][][] = [[[0, 0], [0, 40]], [[5, 5], [5, 40]], [[60, 0], [60, 5]], [[10, 20], [12, 25]], [[30, 0], [30, 7], [30, 15], [30, 1]], [[45, 0], [45, 2], [45, 4]]]
     expect(stepsOf(lines, [0, 0], [60, 40], 0)).toEqual([{ at: 5, near: 5 }, { at: 30, near: 0 }])
   })
   it('leaves a pattern of many edges alone', () => {

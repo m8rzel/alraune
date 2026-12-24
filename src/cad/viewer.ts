@@ -21,8 +21,8 @@ const VIEWS: Record<string, [number, number, number]> = {
 }
 
 const CSS = `
-.m-root{position:absolute;inset:0;--bg:#f3f3f1;--card:#ffffffee;--ink:#26262a;--mute:#6c6c75;--line:#0000001c;--on:#26262a;--onink:#fff;background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-user-select:none;user-select:none}
-@media(prefers-color-scheme:dark){.m-root{--bg:#1d1d20;--card:#2a2a2eee;--ink:#ececef;--mute:#a2a2ab;--line:#ffffff22;--on:#ececef;--onink:#1d1d20}}
+.m-root{position:absolute;inset:0;--bg:#f3f3f1;--card:#ffffffee;--solid:#fff;--ink:#26262a;--mute:#6c6c75;--line:#0000001c;--on:#26262a;--onink:#fff;background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-user-select:none;user-select:none}
+@media(prefers-color-scheme:dark){.m-root{--bg:#1d1d20;--card:#2a2a2eee;--solid:#2a2a2e;--ink:#ececef;--mute:#a2a2ab;--line:#ffffff22;--on:#ececef;--onink:#1d1d20}}
 .m-root canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
 .m-bar{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:2px;padding:4px;max-width:calc(100% - 20px);box-sizing:border-box;overflow-x:auto;scrollbar-width:none}
 .m-card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 10px #0000001a}
@@ -39,6 +39,7 @@ const CSS = `
 .m-part small{color:var(--mute);display:block;overflow:hidden;text-overflow:ellipsis}
 .m-part.off{opacity:.45}
 .m-size{position:absolute;right:14px;top:16px;color:var(--mute);font-variant-numeric:tabular-nums}
+.m-size.low{top:56px}
 .m-panel{position:absolute;left:50%;bottom:calc(64px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 10px;display:flex;gap:8px;align-items:center;max-width:calc(100% - 20px);box-sizing:border-box}
 .m-panel input{width:min(240px,40vw);accent-color:var(--on)}
 .m-panel output{font-variant-numeric:tabular-nums;min-width:64px;text-align:right}
@@ -50,7 +51,7 @@ const CSS = `
 .m-note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--mute)}
 .m-root [hidden]{display:none!important}
 .m-thumb>*:not(canvas){display:none!important}
-@media(max-width:620px){.m-size{top:62px;right:0;left:0;text-align:center;pointer-events:none}.m-panel{width:max-content;gap:4px;padding:5px 6px;bottom:calc(68px + env(safe-area-inset-bottom))}.m-panel button{padding:0 9px}.m-panel input{width:auto;flex:1 1 90px;min-width:60px}.m-panel output{min-width:54px}.m-side{top:56px;max-height:45%}.m-root button,.m-root select{height:38px}.m-bar button,.m-bar select{padding:0 7px;font-size:12px}.m-bar{left:10px;right:10px;transform:none;width:max-content;margin:0 auto}}
+@media(max-width:620px){.m-size,.m-size.low{top:62px;right:0;left:0;text-align:center;pointer-events:none}.m-panel{width:max-content;gap:4px;padding:5px 6px;bottom:calc(68px + env(safe-area-inset-bottom))}.m-panel button{padding:0 9px}.m-panel input{width:auto;flex:1 1 90px;min-width:60px}.m-panel output{min-width:54px}.m-side{top:56px;max-height:45%}.m-root button,.m-root select{height:38px}.m-bar button,.m-bar select{padding:0 7px;font-size:12px}.m-bar{left:10px;right:10px;transform:none;width:max-content;margin:0 auto}}
 `
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
@@ -213,30 +214,56 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
     clip()
     draw()
   })
-  const look = (dir: [number, number, number], aspect = camera.aspect): void => {
+  /** The whole model in the picture, or a box around parts of it; room: share of the picture that is free, across and down */
+  const look = (dir: [number, number, number], aspect = camera.aspect, box = { center, size }, room = [1, 1]): void => {
     const d = new Vector3(...dir).normalize()
     // Straight from above or below the camera needs a small tilt, otherwise "up" is undefined
     if (Math.abs(d.z) > 0.999) d.set(0, -0.0005 * Math.sign(d.z), d.z).normalize()
     // From the front, side or top almost without perspective, as in a drawing: walls of a hole do not hide it
     camera.fov = d.toArray().filter((x) => Math.abs(x) > 0.01).length === 1 ? 3 : 30
     camera.aspect = aspect
-    camera.position.copy(center).add(d)
-    camera.lookAt(center)
+    camera.position.copy(box.center).add(d)
+    camera.lookAt(box.center)
     camera.updateMatrixWorld()
     // Distance at which all eight corners are in the picture
     const inv = camera.matrixWorld.clone().setPosition(0, 0, 0).invert()
     const tan = Math.tan((camera.fov * Math.PI) / 360)
-    let dist = diag * 0.6
+    let dist = box.size.length() * 0.6
     for (let i = 0; i < 8; i++) {
-      const c = new Vector3((i & 1 ? 0.5 : -0.5) * size.x, (i & 2 ? 0.5 : -0.5) * size.y, (i & 4 ? 0.5 : -0.5) * size.z).applyMatrix4(inv)
-      dist = Math.max(dist, c.z + Math.abs(c.y) / tan, c.z + Math.abs(c.x) / (tan * aspect))
+      const c = new Vector3((i & 1 ? 0.5 : -0.5) * box.size.x, (i & 2 ? 0.5 : -0.5) * box.size.y, (i & 4 ? 0.5 : -0.5) * box.size.z).applyMatrix4(inv)
+      dist = Math.max(dist, c.z + Math.abs(c.y) / tan / room[1], c.z + Math.abs(c.x) / (tan * aspect) / room[0])
     }
-    camera.position.copy(center).addScaledVector(d, dist * 1.22)
+    camera.position.copy(box.center).addScaledVector(d, dist * 1.22)
     clip()
-    controls.target.copy(center)
+    controls.target.copy(box.center)
     seen = diag
     controls.update()
   }
+
+  /** The user has turned or zoomed: the view is theirs until "Fit" */
+  let own = false
+  controls.addEventListener('start', () => (own = true))
+  /** Part of the picture that the open panel with the sizes leaves free: beside it, or below it in a narrow window */
+  const free = (): { room: [number, number]; x: number; y: number } => {
+    const [w, h] = [root.clientWidth, root.clientHeight]
+    const panel = root.querySelector<HTMLElement>('.m-sizes')
+    if (!panel || panel.hidden || panel.style.visibility === 'hidden' || !w || !h) return { room: [1, 1], x: 0, y: 0 }
+    if (w > 620) return { room: [Math.max(0.3, (w - panel.offsetWidth - 12) / w), 1], x: -(panel.offsetWidth + 12) / 2, y: 0 }
+    const [top, below] = [panel.offsetTop + panel.offsetHeight, 70]
+    return { room: [1, Math.max(0.2, (h - top - below) / h)], x: 0, y: (below - top) / 2 }
+  }
+  /** Moves the picture into the free part; fit: the whole model again */
+  const settle = (fit: boolean, dir?: [number, number, number]): void => {
+    const { room, x, y } = free()
+    if (fit) {
+      own = false
+      look(dir ?? camera.position.clone().sub(controls.target).toArray(), camera.aspect, undefined, room)
+    }
+    if (x || y) camera.setViewOffset(root.clientWidth, root.clientHeight, x, y, root.clientWidth, root.clientHeight)
+    else camera.clearViewOffset()
+    draw()
+  }
+  let plain = true
 
   let tests: LoadTabs | null = null
   let queued = false
@@ -276,6 +303,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
       fitted = true
       look(VIEWS.Iso)
     }
+    if (plain) settle(!own)
     draw()
   }
 
@@ -400,7 +428,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
   const views = el('select')
   views.setAttribute('aria-label', t('View'))
   for (const v of Object.keys(VIEWS)) views.append(Object.assign(el('option', '', t(v)), { value: v }))
-  views.addEventListener('change', () => look(VIEWS[views.value]))
+  views.addEventListener('change', () => settle(true, VIEWS[views.value]))
   const sectionPanel = el('div', 'm-panel m-card')
   const measurePanel = el('div', 'm-panel m-card m-measure')
   measurePanel.setAttribute('role', 'status')
@@ -457,6 +485,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
     sizes.node.hidden = open !== 'sizes'
     listButton.setAttribute('aria-pressed', String(open === 'parts'))
     sizesButton.setAttribute('aria-pressed', String(open === 'sizes'))
+    settle(!own)
   }
   const listButton = button('Parts', () => side(list.hidden ? 'parts' : null), false)
   const sizesButton = button('Sizes', () => side(sizes.node.hidden ? 'sizes' : null), false)
@@ -487,7 +516,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
     return b
   }))
   listParts(info.parts)
-  bar.append(views, button('Fit', () => look(camera.position.clone().sub(controls.target).toArray())), sectionButton, measureButton, edgeButton, listButton, sizesButton)
+  bar.append(views, button('Fit', () => settle(true)), sectionButton, measureButton, edgeButton, listButton, sizesButton)
   const three = [gl.domElement, bar, list, sizes.node, sectionPanel, measurePanel]
   const tabs = el('div', 'm-tabs m-card')
   const scenes = info.scenes?.length ? tryView(info.scenes, info, parts.map((p) => p.body.geometry), model.parts, { t, button }) : null
@@ -496,8 +525,11 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
   function toChosen(): void {
     const b = tabs.querySelector<HTMLElement>('[aria-pressed=true]')
     if (b) tabs.scrollLeft = b.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2
+    // Both next to each other do not always fit
+    total.classList.toggle('low', tabs.offsetLeft + tabs.offsetWidth / 2 > total.offsetLeft - 8)
   }
   const show = (tab: Tab): void => {
+    plain = tab === '3D'
     const test = typeof tab === 'number' ? tab : null
     sheet.node.hidden = tab !== 'Drawing'
     for (const [name, b] of tabButtons) b.setAttribute('aria-pressed', String(name === tab))
@@ -510,6 +542,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
     tests?.show(test)
     toChosen()
     scenes?.show(tab === 'Try it')
+    if (plain) settle(!own)
   }
   const tabButtons = (scenes ? ['3D', 'Drawing', 'Try it'] : ['3D', 'Drawing']).map((n): [Tab, HTMLButtonElement] => [n as Tab, button(n, () => show(n as Tab), n === '3D')])
   info.loads?.forEach((c, i) => {
@@ -578,6 +611,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
 
   current = {
     snapshot: ({ width = 1200, height = 900, section: cut = null }) => {
+      camera.clearViewOffset()
       const before = section
       setSection(cut)
       const out = el('canvas')

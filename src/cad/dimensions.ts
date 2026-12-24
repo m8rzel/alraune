@@ -21,6 +21,8 @@ export function stepsOf(lines: Pt[][], min: Pt, max: Pt, k: 0 | 1): Mark[] {
     if (l.some((p) => Math.abs(p[k] - at) > 1e-3)) continue
     const from = Math.min(...l.map((p) => p[o]))
     const long = Math.max(...l.map((p) => p[o])) - from
+    // The rim of a small countersink is not a step
+    if (l.length > 2 && long < across * 0.25) continue
     // Too close to an end or to be seen at all
     if (long < 1e-3 || at - min[k] < size * 1e-3 || max[k] - at < size * 1e-3) continue
     const f = found.find((x) => Math.abs(x.at - at) < 0.005)
