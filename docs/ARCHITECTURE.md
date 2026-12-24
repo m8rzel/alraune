@@ -333,7 +333,7 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
   copied to `<dataDir>/attachments/<project>/` (`keepMedia`, `source` = original path): the worktree disappears when the changes are
   applied. They may also come from the system's temp folder; everything else stays a reference and must be in the project, on the Desktop or in Downloads.
   The player streams from `leitstand-attachment://media/…` with ranges (`threads/media.ts`), the iPhone app from
-  `/leitstand/media/<token>/…` on the peer server. Formats Chromium cannot play fall back to the tile.
+  `/leitstand/media/<token>/…` on the peer server; there the phone also fetches originals of images to save or share them. Formats Chromium cannot play fall back to the tile.
 - **Result files after builds:** the folder comparison skips what only build tools write (`isBuildOutput` in
   `shared/result-files.ts`: Xcode intermediates, bundles, `build/intermediates`, `build/generated`). In `build`, `dist` and
   `target` it still shows pictures, PDFs, archives, app packages and the like. Files the harness wrote or attached itself do not
@@ -954,9 +954,10 @@ coarser, which only affects the view.
   collected), ⌘Enter sends it right away; "Default" in the field's menu swaps the two (`PREF.replyDefault`, per device). Everything goes out as an
   ordinary message: per reply the selection as a Markdown quote (`> …`, max. 2000 characters) and the answer, the remaining text after `---`; there
   is no separate reference to the message. `UserText` shows quotes set apart. The field does not take the focus, so ⌘C still copies the selection.
-- **Right-click menu** (`main/context-menu.ts`): native menu of the main window for web links (open, copy), images, selected text and input
+- **Right-click menu** (`main/context-menu.ts`): native menu of the main window for web links (open, copy), images (copy, save), selected text and input
   fields; Electron has none by itself. Links within the app only offer their title. Components with their own menu (`useContextMenu`) cancel
-  the browser event, so the native one does not appear there.
+  the browser event, so the native one does not appear there. Images, videos and file tiles in the chat do the same and ask for their own native
+  menu (`files.menu`, `threads/file-menu.ts`): copy, save as, share (Mac only) and show in Finder, always with the file itself instead of the preview.
 - **Links as tags** (`lib/links.ts`, `components/LinkTag.tsx`, `components/composer/LinkField.tsx`): web addresses (http/https) appear in the
   composer and in your own messages as a small tag with icon and short name (`claude.ai` artifact, `owner/repo#12`, otherwise host and path);
   the full address is in the tooltip. Nothing is fetched for it. The text stays plain text: sending, copying and drafts carry the full address.

@@ -11,7 +11,7 @@ import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../
 import { recheckHarnesses } from '../harness/registry'
 import { startPeerServer, type PeerServer } from './peer-server'
 import { createRemoteBridge, type RemoteBridge, type RemoteStatus } from './remote'
-import { mediaPath, openMedia } from '../threads/media'
+import { openMedia, phoneMediaPath } from '../threads/media'
 import { resumeAfterHandoff } from './resume'
 import { performHandoff } from './runner'
 import { readStatus, refreshDevices, tailscaleVerifier } from './tailscale'
@@ -233,7 +233,7 @@ async function ensurePeerServer(): Promise<void> {
         status: remoteStatus,
         enabled: isRemoteEnabled,
         artifactFile: readArtifactForRemote,
-        media: { file: mediaPath, open: openMedia },
+        media: { file: phoneMediaPath, open: openMedia },
         artifactRuntime: { open: remoteRuntimeOpen, call: remoteRuntimeCall },
         simulator: createSimulatorRemote({ enabled: isRemoteEnabled }),
         audit: (channel, who) => repo.addEvent('remote.call', { channel, node: who.nodeName ?? who.nodeId ?? null })
