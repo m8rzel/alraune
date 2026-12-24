@@ -7,10 +7,21 @@ import { DesignPlayer } from './DesignPlayer'
 import { useSize } from '../../lib/useSize'
 import { t } from '@shared/i18n'
 
-function Slide({ board, src, w, h, pad = 0 }: { board: DesignBoard; src: string; w: number; h: number; pad?: number }) {
+function Slide({ board, src, w, h, pad = 0, onOpenAt }: { board: DesignBoard; src: string; w: number; h: number; pad?: number; onOpenAt?: (at: { x: number; y: number }) => void }) {
   const scale = Math.max(0.02, Math.min((w - pad * 2) / board.width, (h - pad * 2) / board.height))
   return (
-    <div className="overflow-hidden bg-white shadow-[0_1px_6px_rgba(0,0,0,0.14)]" style={{ width: board.width * scale, height: board.height * scale }}>
+    <div
+      className="overflow-hidden bg-white shadow-[0_1px_6px_rgba(0,0,0,0.14)]"
+      style={{ width: board.width * scale, height: board.height * scale }}
+      onDoubleClick={
+        onOpenAt &&
+        ((e) => {
+          e.stopPropagation()
+          const r = e.currentTarget.getBoundingClientRect()
+          onOpenAt({ x: Math.round((e.clientX - r.left) / scale), y: Math.round((e.clientY - r.top) / scale) })
+        })
+      }
+    >
       <iframe key={src} title={board.name} src={src} sandbox="allow-scripts" tabIndex={-1} className="pointer-events-none origin-top-left border-0 bg-white" style={{ width: board.width, height: board.height, transform: `scale(${scale})` }} />
     </div>
   )
@@ -33,7 +44,8 @@ export function DesignSlides({
   srcOf: (b: DesignBoard) => string
   current: string | null
   onCurrent: (id: string) => void
-  onOpen: (id: string) => void
+  /** at: position of the double click on the slide */
+  onOpen: (id: string, at?: { x: number; y: number }) => void
   leading: ReactNode
   trailing: ReactNode
 }) {
@@ -100,7 +112,7 @@ export function DesignSlides({
         {trailing}
       </div>
       <div ref={stage} className="flex min-h-0 flex-1 items-center justify-center bg-raised" onDoubleClick={() => onOpen(board.id)}>
-        {size.w > 0 && <Slide board={board} src={srcOf(board)} w={size.w} h={size.h} pad={28} />}
+        {size.w > 0 && <Slide board={board} src={srcOf(board)} w={size.w} h={size.h} pad={28} onOpenAt={(at) => onOpen(board.id, at)} />}
       </div>
       <div ref={strip} className="flex h-[104px] flex-none gap-2.5 overflow-x-auto border-t border-line-soft bg-surface px-3 py-2.5" role="listbox" aria-label={t('Slides')}>
         {boards.map((b, i) => (

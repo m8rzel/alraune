@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import { getCtx, getRepo } from './context'
 import { withEditor } from './hub/design-editor'
-import { withPagePins } from './hub/page-pins'
+import { withPagePins, withPageScroll } from './hub/page-pins'
 import { isBoardPath, withPlayLinks } from './hub/design-play'
 import { printPageHtml } from './hub/design-print'
 import { parseManifest } from './hub/design'
@@ -192,6 +192,8 @@ export function handleArtifactProtocol(): void {
       body = printPageHtml(parseManifest(readFileSync(join(dirname(file), 'design.json'), 'utf8')))
     // Comment pins on plain HTML pages (not in design folders)
     else if (u.searchParams.get('ls-pins') === '1' && /\.html?$/i.test(file) && !isEditableBoard(u.pathname, file) && !existsSync(join(dirname(file), 'design.json'))) body = withPagePins(body.toString('utf8'))
+    // Page view: keep the scroll position when switching to in-place editing and back
+    if (u.searchParams.get('ls-scroll') === '1' && /\.html?$/i.test(file)) body = withPageScroll(body.toString('utf8'))
     // Live artifact: bridge to the UI (not in the board editor and not on the print page)
     const editing = u.searchParams.get('ls-edit') === '1' || u.searchParams.get('ls-print') === '1'
     const live = urlHasRuntimeManifest(req.url)

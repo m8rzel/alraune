@@ -338,6 +338,15 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
   `shared/result-files.ts`: Xcode intermediates, bundles, `build/intermediates`, `build/generated`). In `build`, `dist` and
   `target` it still shows pictures, PDFs, archives, app packages and the like. Files the harness wrote or attached itself do not
   go through this filter. `Pods`, `node_modules` and caches (`SKIP_DIRS`) never count.
+- **Editing a page or board in place:** "Edit" on a page (`DesignViewer`, `editPage`) opens the same editor as the canvas
+  (`BoardEditor` with `page`): the page keeps its width and scroll position, one click on a text types. On the canvas and on slides a
+  double-click types right away. The script in `main/hub/design-editor.ts` changes the visible page and a copy of the source; only the
+  copy is saved, so nothing a page script adds at runtime ends up in the HTML. A text with bold words and links counts as one text;
+  loose text next to an icon gets its own `span`. Text that a page script inserts is changed in the script itself if it occurs there
+  exactly once as a whole string or between two tags; otherwise the editor offers the chat. `FormatBar.tsx` floats at the element and
+  belongs to the UI, not to the page. Replaced pictures are scaled down and stored as `data:` addresses. Live pages (`alraune.json`)
+  have no "Edit": converting them into a design would cut their connection to the data.
+  Check run: `scripts/check-page-edit.cjs`.
 - **Whiteboards** are designs without boards in `whiteboard` mode: all content is native elements in the manifest (notes with
   a color from `NOTE_COLORS`, texts, shapes, areas `frame`, connectors `connector` with `from`/`to`). Tools
   `whiteboard_create`/`whiteboard_read`/`whiteboard_edit`; layout and validation purely in `src/shared/whiteboard*.ts`
@@ -866,8 +875,6 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 ## Open cleanup items
 
 - `src/renderer/src/components/phase2/ModelEffortPicker.tsx` has been unused since f0f38e9 (replaced by `components/composer/HarnessPicker.tsx`). Deletion pending, waiting for Marcel's go-ahead.
-- `src/renderer/src/components/hub/PageComments.tsx` (`PageWithPins`) has been unused since f8e2583: old HTML drafts open
-  in the editing canvas (`DesignViewer` with `asDraft`). Deletion pending, waiting for Marcel's go-ahead.
 
 ## Artifacts of a project (src/renderer/src/views/project/)
 

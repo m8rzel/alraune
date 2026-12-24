@@ -105,6 +105,14 @@ export function DesignViewer({
   /** Position of the double click in the board: the editor selects the element there right away */
   const openRef = useRef(open)
   openRef.current = open
+  /** Page view: texts are being edited right on the page */
+  const [editPage, setEditPage] = useState(false)
+  useEffect(() => setEditPage(false), [artifactId, atVersion])
+  /** Scroll position of the page, the same for viewing and editing */
+  const pageScroll = useRef(0)
+  useEffect(() => {
+    pageScroll.current = 0
+  }, [artifactId])
   const [openAt, setOpenAt] = useState<{ x: number; y: number } | null>(null)
   // Slots the editor hooks into on the canvas (toolbar, board, layers, sidebar)
   const [slotEls, setSlotEls] = useState<Partial<Record<keyof EditorSlots, HTMLElement>>>({})
@@ -241,7 +249,7 @@ export function DesignViewer({
   const stopEditRef = useRef<() => void>(() => undefined)
   /** Scroll area of the layer list (long element lists only draw their visible part) */
   const layersScroll = useRef<HTMLDivElement>(null)
-  const editingInPlace = !!open && !slides && !!view?.current
+  const editingInPlace = (editPage || (!!open && !slides)) && !!view?.current
   useEffect(() => {
     if (!editingInPlace) return
     const onKey = (e: KeyboardEvent) => {
@@ -558,6 +566,33 @@ export function DesignViewer({
           <Spinner />
         </div>
       )
+    if (editPage && view.current) {
+      stopEditRef.current = () => leaveEditor(() => setEditPage(false))
+      return (
+        <BoardEditor
+          key={`${artifactId}:page`}
+          page={pageScroll}
+          artifactId={artifactId}
+          view={view}
+          board={b}
+          boardsPanel={null}
+          leading={null}
+          trailing={null}
+          backLabel=""
+          guard={leaveGuard}
+          comments={comments.all}
+          numbers={comments.numbers}
+          showResolved={showResolved}
+          sendTo={SEND_TO}
+          onCommentsChanged={comments.reload}
+          onAskChat={(el) => askElement(b, el)}
+          onComment={(x, y, text, anchor, target, draft) => onComment(b.id, x, y, text, anchor, target, draft)}
+          onBack={() => setEditPage(false)}
+          onSaved={saved}
+          allBoards={boards}
+        />
+      )
+    }
     return (
       <PageWithPins
         key={`${artifactId}@${view.version}`}
@@ -566,6 +601,8 @@ export function DesignViewer({
         url={url}
         pins={!!view.draft && (view.current || view.locked === 'commenter')}
         onCanvas={() => setChoice('canvas')}
+        onEdit={view.current ? () => setEditPage(true) : undefined}
+        scroll={pageScroll}
         // Design with one page: its board comments are on the canvas – count on the button
         canvasComments={view.draft ? 0 : comments.all.filter((c) => c.pin?.board === b.id && !c.parentId && !c.resolvedAt).length}
       />
@@ -821,6 +858,7 @@ export function DesignViewer({
           trailing={trailing}
           backLabel={slides ? t('Slides') : pageName(openBoard.group)}
           allBoards={boards}
+          startAt={openAt}
           guard={leaveGuard}
           comments={comments.all}
           numbers={comments.numbers}
@@ -835,11 +873,12 @@ export function DesignViewer({
               setSel({ kind: 'board', id: openBoard.id })
             } else setCurrent(openBoard.id)
             setOpen(null)
+            setOpenAt(null)
           }}
           onSaved={saved}
         />
       ) : slides ? (
-        <DesignSlides boards={flat} srcOf={srcOf} current={currentBoard?.id ?? null} onCurrent={setCurrent} onOpen={setOpen} leading={<>{sidebarToggle}{pagePicker}</>} trailing={trailing} />
+        <DesignSlides boards={flat} srcOf={srcOf} current={currentBoard?.id ?? null} onCurrent={setCurrent} onOpen={(id, at) => { setOpenAt(at ?? null); setOpen(id) }} leading={<>{sidebarToggle}{pagePicker}</>} trailing={trailing} />
       ) : (
         <DesignCanvas
           key={pageKey(pageGroup?.group ?? null)}
