@@ -8,6 +8,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { MODEL_DRAWN, unpackGeometry, type ModelCircle, type ModelInfo, type SectionSetting, type SnapshotOptions } from '@shared/model3d'
 import type { FilmAnswer, FilmOptions } from '@shared/model-scene'
+import { LOAD_CSS, loadTabs, type LoadTabs } from './load/view'
 import { TRY_CSS, tryView } from './try/view'
 import { nearestOnSegment, onCircle } from './pick'
 import { translator, viewerLanguage } from './viewer-text'
@@ -83,14 +84,17 @@ interface Pick {
   normal?: Vector3
 }
 
-let current: { snapshot: (o: SnapshotOptions) => string; film: (o: FilmOptions) => FilmAnswer | null } | null = null
+let current: { loads: (i: number) => string; snapshot: (o: SnapshotOptions) => string; film: (o: FilmOptions) => FilmAnswer | null } | null = null
 /** Four views in one picture (data URL) for the agent; only the app calls this in its hidden window. */
 export const snapshot = (o: SnapshotOptions = {}): string => current?.snapshot(o) ?? ''
 
 /** One scene as eight pictures with a report, for the agent as well */
 export const film = (o: FilmOptions): FilmAnswer | null => current?.film(o) ?? null
 
-export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): void {
+/** Four pictures of a load test for the agent */
+export const loadPicture = (i: number): string => current?.loads(i) ?? ''
+
+export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, loads?: Uint8Array): void {
   const lang = viewerLanguage(location.hash, navigator.language)
   const t = translator(lang)
   document.documentElement.lang = lang
@@ -98,7 +102,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   const model = unpackGeometry(data)
   host.replaceChildren()
   const style = el('style')
-  style.textContent = CSS + TRY_CSS
+  style.textContent = CSS + TRY_CSS + LOAD_CSS
   // Thumbnails show only the part (hub/thumbnail-render.ts)
   const root = el('div', /[#&]thumb/.test(location.hash) ? 'm-root m-thumb' : 'm-root')
   host.append(style, root)
@@ -163,6 +167,8 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     return { body, edges, cut, cap, on: true }
   })
   let showEdges = true
+  /** Load test: this part is drawn by the test itself, the others are only hinted at */
+  let tested: number | null = null
   const applySection = (): void => {
     if (section) {
       const k = section.axis === 'x' ? 0 : section.axis === 'y' ? 1 : 2
@@ -176,9 +182,14 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
         p.cap.lookAt(p.cap.position.clone().add(n))
       }
     }
-    for (const p of parts) {
-      p.body.visible = p.on
-      p.edges.visible = p.on && showEdges
+    for (const [i, p] of parts.entries()) {
+      p.body.visible = p.on && tested !== i
+      p.edges.visible = p.on && showEdges && tested !== i
+      const faint = tested !== null
+      for (const [m, o] of [[p.body.material, 0.07], [p.edges.material, 0.15]] as const) {
+        if (m.transparent !== faint) m.needsUpdate = true
+        Object.assign(m, { transparent: faint, opacity: faint ? o : 1, depthWrite: !faint })
+      }
       for (const m of [p.body.material, p.edges.material]) m.clippingPlanes = section ? [plane] : null
       for (const c of p.cut) c.visible = p.on && !!section
     }
@@ -222,6 +233,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     controls.update()
   }
 
+  let tests: LoadTabs | null = null
   let queued = false
   let fitted = false
   let announced = false
@@ -231,6 +243,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     requestAnimationFrame(() => {
       queued = false
       gl.render(scene, camera)
+      tests?.frame()
       // The thumbnail is taken once the part is really there (hub/thumbnail-render.ts)
       if (fitted && !announced && root.classList.contains('m-thumb')) {
         announced = true
@@ -244,6 +257,8 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     draw()
   }
   dark.addEventListener('change', paper)
+  // After a loss of the graphics memory the background would be black
+  gl.domElement.addEventListener('webglcontextrestored', paper)
   const resize = (): void => {
     const w = root.clientWidth
     const h = root.clientHeight
@@ -258,6 +273,22 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     }
     draw()
   }
+
+  // ---------- Load tests ----------
+  tests = info.loads?.length && loads
+    ? loadTabs(info, model.parts, loads, {
+        root, gl, scene, camera, target: controls.target, diag, draw, look, t, num,
+        moved: () => {
+          controls.update()
+          clip()
+          draw()
+        },
+        only: (i) => {
+          tested = i
+          applySection()
+        }
+      })
+    : null
 
   // ---------- Measuring ----------
   let measuring = false
@@ -445,25 +476,45 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   const three = [gl.domElement, bar, list, sectionPanel, measurePanel]
   const tabs = el('div', 'm-tabs m-card')
   const scenes = info.scenes?.length ? tryView(info.scenes, info, parts.map((p) => p.body.geometry), model.parts, { t, button }) : null
-  type Tab = '3D' | 'Drawing' | 'Try it'
+  type Tab = '3D' | 'Drawing' | 'Try it' | number
+  /** With many tabs in a narrow window: the chosen one stays in sight */
+  function toChosen(): void {
+    const b = tabs.querySelector<HTMLElement>('[aria-pressed=true]')
+    if (b) tabs.scrollLeft = b.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2
+  }
   const show = (tab: Tab): void => {
+    const test = typeof tab === 'number' ? tab : null
     sheet.node.hidden = tab !== 'Drawing'
     for (const [name, b] of tabButtons) b.setAttribute('aria-pressed', String(name === tab))
-    for (const e of [...three, total]) e.style.visibility = tab === '3D' ? '' : 'hidden'
+    for (const e of [...three, total]) e.style.visibility = tab === '3D' || (test !== null && e === gl.domElement) ? '' : 'hidden'
     if (tab === 'Drawing') sheet.fit()
+    if (test !== null) {
+      setSection(null)
+      setMeasuring(false)
+    }
+    tests?.show(test)
+    toChosen()
     scenes?.show(tab === 'Try it')
   }
-  const tabButtons = (scenes ? ['3D', 'Drawing', 'Try it'] : ['3D', 'Drawing']).map((n) => [n as Tab, button(n, () => show(n as Tab), n === '3D')] as const)
+  const tabButtons = (scenes ? ['3D', 'Drawing', 'Try it'] : ['3D', 'Drawing']).map((n): [Tab, HTMLButtonElement] => [n as Tab, button(n, () => show(n as Tab), n === '3D')])
+  info.loads?.forEach((c, i) => {
+    if (!tests) return
+    const b = button('', () => show(i), false)
+    b.textContent = c.name
+    tabButtons.push([i, b])
+  })
   tabs.append(...tabButtons.map(([, b]) => b))
   sheet.node.hidden = true
   const total = el('div', 'm-size', `${info.size.map((n) => num(n, 1)).join(' × ')} mm`)
   gl.domElement.setAttribute('aria-label', info.title)
-  root.append(gl.domElement, total, list, sectionPanel, measurePanel, bar, sheet.node, ...(scenes ? [scenes.node] : []), tabs)
+  root.append(gl.domElement, total, list, sectionPanel, measurePanel, bar, sheet.node, ...(scenes ? [scenes.node] : []), ...(tests ? [tests.node] : []), tabs)
   window.addEventListener('keydown', (e) => e.key === 'Escape' && measuring && setMeasuring(false))
   new ResizeObserver(() => {
     resize()
     if (!sheet.node.hidden) sheet.fit()
     scenes?.resize()
+    tests?.resize()
+    toChosen()
   }).observe(root)
   paper()
   applySection()
@@ -501,6 +552,13 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
       paper()
       resize()
       return out.toDataURL('image/png')
+    },
+    loads: (i) => {
+      const url = tests?.picture(i) ?? ''
+      fitted = false
+      paper()
+      resize()
+      return url
     },
     film: (o) => scenes?.film(o) ?? null
   }

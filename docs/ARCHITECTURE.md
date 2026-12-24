@@ -903,7 +903,7 @@ coarser, which only affects the view.
   `#lang=de` sets the language, `#thumb` shows only the part (thumbnails).
 - **Try it** (`src/cad/try/`): scenes of the model in use, plain data in the page (`src/shared/model-scene.ts`): room, things, actions (push,
   place with the hand, move a lid, drawer or crank, drop). `model_scenes` checks them (`scene-schema.ts`), exchanges only the scenes of the saved page
-  (`withScenes`, no new build) and answers with a film strip and a report of what fell, moved or overlaps. `model_update` keeps them.
+  (`withExtras`, no new build) and answers with a film strip and a report of what fell, moved or overlaps. `model_update` keeps them.
   - Physics is our own (`physics.ts`: position based, points of one surface against the distance field of the other, `shapes.ts`),
     because ready-made engines with hollow shapes do not fit into a page of 1.9 MB. Things are rigid: no bending, no breaking.
     A clip therefore passes through its pipe while the hand moves it; for `move` the report names how deep a part goes into others.
@@ -913,6 +913,17 @@ coarser, which only affects the view.
   - A thing consists of its bodies (`things.ts`) and its look (`things-view.ts`); both share origin and size, change them together.
     Rooms: `ROOM_SHAPES` and `rooms.ts`. Everything is drawn from code, there are no image or model files.
   - The scene has its own renderer, created when the tab is opened. At rest nothing is computed or drawn.
+- **Load tests** (`src/cad/load/`, types in `src/shared/model-load.ts`): `model_loads` computes named cases, each becomes a tab.
+  - Computed in the builder window (`alrauneLoads`, `all.ts`), never in the page: `run.ts` fills the part with up to 34,000 cubes (partly filled
+    ones count partly), `solver.ts` solves the equilibrium (own code: conjugate gradients with multigrid). The page
+    gets per point of a refined surface: share of the strength, movement, area (`MODEL_LOADS_ID`). `refine()` must give the same points
+    in the computation and in the view, so change it only together with a new data format.
+  - Linear: twice the load is twice the stress, therefore arrow and slider only scale. Not covered: buckling, fatigue,
+    slipping, contact, print defects. The page always says that it is an estimate.
+  - Prints: walls solid, inside weaker by infill, layers weaker across `up`. Material values (`MATERIALS`) are data sheets rounded down; the factors
+    for warmth and lasting load are our own cautious assumptions.
+  - `model_update` computes the cases again; cases whose areas no longer hit the part are removed and named to the agent.
+  - `tests/cad-load.test.ts` compares with textbook formulas (stress within 8 %, bending within 6 %). Run it after every change to the solver.
 - **Drawing** (`src/cad/drawing.ts`): A3, first-angle projection, with overall sizes and hole diameters. No tolerances, no
   further dimensions.
 - **Export** (`src/main/cad/models.ts`): STEP and the print files (3MF, STL) are built anew from the source, exact or with a fine mesh,
@@ -921,7 +932,7 @@ coarser, which only affects the view.
   stays a separate file outside the app archive (`asarUnpack`) so it can be replaced; do not inline it.
 - Traps: `box({ at })` is the center, `cylinder({ at })` the center of the base. The kernel never returns a coarser mesh once
   a finer one exists, so mesh from coarse to fine.
-- Check run: `scripts/check-models.cjs` (after `npx electron-vite build`). Not included yet: load tests, sliders.
+- Check run: `scripts/check-models.cjs` (after `npx electron-vite build`). Not included yet: sliders for sizes.
 
 ## Library vs. the draft (docs/design/Library.dc.html)
 

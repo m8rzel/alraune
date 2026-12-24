@@ -36,6 +36,7 @@ export const MCP_TOOL_NAMES = {
   modelRead: 'model_read',
   modelCheck: 'model_check',
   modelScenes: 'model_scenes',
+  modelLoads: 'model_loads',
   resultAttach: 'result_attach',
   messageReact: 'message_react',
   messageUnreact: 'message_unreact',

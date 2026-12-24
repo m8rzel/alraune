@@ -30,6 +30,8 @@ const SCENES = [
   { name: 'Fallen lassen', room: 'desk', model: { at: [0, -300, 0.5] }, loose: ['Haltewinkel'], actions: [{ type: 'drop', label: 'Fallen lassen', target: 'Haltewinkel', height: 120 }] }
 ]
 
+const LOADS = [{ name: '3 kg vorn', fixed: [{ label: 'Wand', area: { min: [-1, 0, 5], max: [1, 30, 45], facing: [-1, 0, 0] } }], loads: [{ label: 'Tasche', kg: 3, area: { min: [40, 0, 4], max: [60, 30, 6], facing: [0, 0, 1] } }], material: { id: 'petg', print: { walls: 4, infill: 0.3 }, temperature: 40 } }]
+
 ;(async () => {
   const data = mkdtempSync(join(out, 'data-'))
   const folder = mkdtempSync(join(out, 'project-'))
@@ -75,12 +77,15 @@ const SCENES = [
         call('model_scenes', { artifact_id: '$ID', check_only: true, scenes: [{ name: 'Luft', room: 'desk', model: { at: [0, -300, 0] }, objects: [{ name: 'Buch', prop: 'book', at: [2000, -300, 0] }] }] }),
         call('model_scenes', { artifact_id: '$ID', scenes: [{ ...SCENES[0], objects: [{ name: 'Tasse', prop: 'mug', at: [0, 0, 0], size: [3] }] }] }),
         call('model_scenes', { artifact_id: '$ID', scenes: SCENES }),
+        call('model_loads', { artifact_id: '$ID', cases: [{ ...LOADS[0], fixed: [{ label: 'Wand', area: { at: [900, 0, 0], radius: 5 } }] }] }),
+        call('model_loads', { artifact_id: '$ID', cases: LOADS }),
+        call('model_update', { artifact_id: '$ID', edits: [{ old_text: 'wall = 5', new_text: 'wall = 6' }], note: 'Dicker' }),
         call('artifact_read', { artifact_id: '$ID' }),
         call('artifact_update', { artifact_id: '$ID', html: '<h1>x</h1>' }),
         call('model_read', { artifact_id: '$ID' })
       ].join('\n')
     })
-    for (let k = 0; k < 600; k++) {
+    for (let k = 0; k < 1200; k++) {
       await sleep(250)
       if (!['running', 'queued'].includes((await inv('threads.get', th.id)).thread.status)) break
     }
@@ -97,7 +102,10 @@ const SCENES = [
     check('scenes: what falls is reported', /Checked, not saved\.[\s\S]*Buch has fallen/.test(said), said.slice(-3000))
     check('scenes: wrong input is named', /the size of mug is fixed/.test(said), said.slice(-3000))
     check('scenes: saved, film possible, no problems', /Version 3[\s\S]*No problems found/.test(said) && !/No pictures/.test(said), said.slice(-3000))
-    check('one artifact, version 3, model', a && a.version === 3 && a.isModel === true && a.kind === 'html', a)
+    check('loads: an area beside the part is named', /Nothing saved\. These cases cannot be computed/.test(said), said.slice(-5000))
+    check('loads: computed, pictures possible', /Version 4[\s\S]*"3 kg vorn": safety factor [\d.]+/.test(said) && /The pictures show "3 kg vorn"/.test(said), said.slice(-5000))
+    check('loads: computed again after a change', /Version 5[\s\S]*Load tests computed again:\n"3 kg vorn"/.test(said), said.slice(-5000))
+    check('one artifact, version 5, model', a && a.version === 5 && a.isModel === true && a.kind === 'html', a)
 
     await w.reload()
     await sleep(2000)
@@ -175,6 +183,18 @@ const SCENES = [
     await f.locator('.m-bar:visible').getByRole('button', { name: 'Fallen lassen', exact: true }).click()
     await f.locator('.m-act button').first().waitFor({ timeout: 20000 })
     await shot('8-try-drop')
+    // Load test: more load with the slider, weak point, explanation
+    await f.getByRole('button', { name: '3 kg vorn', exact: true }).click()
+    const factor = () => f.locator('.m-result h2').innerText()
+    const before = await factor()
+    await f.getByRole('slider', { name: 'Aufgebrachte Last' }).focus()
+    for (let k = 0; k < 5; k++) await w.keyboard.press('ArrowRight')
+    check('load test: more load, smaller safety factor', /^Sicherheitsfaktor \d+,\d$/.test(before) && Number((await factor()).replace(/\D/g, '')) < Number(before.replace(/\D/g, '')), [before, await factor()])
+    await f.getByRole('button', { name: 'Schwachstelle finden' }).click()
+    await f.getByRole('button', { name: 'Ergebnis erklären' }).click()
+    await sleep(1500)
+    check('load test: weak point named', /Spitzenlast bei [\d,]+ % der Festigkeit/.test(await f.locator('.m-pill.tip').innerText()))
+    await shot('9-load')
     // Library and full page, older version with its scripts
     await w.getByText('Deine Bibliothek', { exact: true }).first().click()
     await sleep(2500)

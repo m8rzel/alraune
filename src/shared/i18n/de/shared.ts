@@ -236,4 +236,5 @@ export default {
   'Read 3D model': '3D-Modell lesen',
   'Check 3D model': '3D-Modell prüfen',
   'Try out 3D model': '3D-Modell ausprobieren',
+  'Load test 3D model': '3D-Modell belasten',
 } satisfies Record<string, string>
