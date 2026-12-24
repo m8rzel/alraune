@@ -12,6 +12,8 @@ interface View {
 }
 
 const fmt = (n: number): string => String(Math.round(n * 100) / 100)
+/** Numbers people read: ISO 129 uses the decimal comma, whatever the language */
+const label = (n: number): string => fmt(n).replace('.', ',')
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
@@ -42,7 +44,7 @@ export function diameterLabels(circles: ModelCircle[], toViewer: Vec3, right: Ve
   for (const c of circles) {
     if (Math.abs(dot(c.n, toViewer)) < 0.999) continue
     const at: Pt = [dot(c.c, right), dot(c.c, up)]
-    const key = fmt(c.r * 2)
+    const key = label(c.r * 2)
     const g = groups.get(key) ?? { at, r: c.r, spots: new Set<string>() }
     g.spots.add(`${fmt(at[0])}/${fmt(at[1])}`)
     // Label at the top right circle: there the leader line leaves the view fastest
@@ -92,13 +94,13 @@ export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, 
   const dimH = (x1: number, x2: number, from: number, y: number, value: number): void => {
     out.push(`<path class="d" d="M${fmt(x1)} ${fmt(from + 1)}V${fmt(y + 1.5)}M${fmt(x2)} ${fmt(from + 1)}V${fmt(y + 1.5)}M${fmt(x1)} ${fmt(y)}H${fmt(x2)}"/>`)
     if (x2 - x1 > 8) out.push(`<path class="a" d="${arrow(x1, y, 1, 0)}${arrow(x2, y, -1, 0)}"/>`)
-    text((x1 + x2) / 2, y - 1.2, fmt(value), 'm')
+    text((x1 + x2) / 2, y - 1.2, label(value), 'm')
   }
   const dimV = (y1: number, y2: number, from: number, x: number, value: number): void => {
     out.push(`<path class="d" d="M${fmt(from - 1)} ${fmt(y1)}H${fmt(x - 1.5)}M${fmt(from - 1)} ${fmt(y2)}H${fmt(x - 1.5)}M${fmt(x)} ${fmt(y1)}V${fmt(y2)}"/>`)
     if (y2 - y1 > 8) out.push(`<path class="a" d="${arrow(x, y1, 0, 1)}${arrow(x, y2, 0, -1)}"/>`)
     const my = (y1 + y2) / 2
-    text(x - 1.2, my, fmt(value), 'm', ` transform="rotate(-90 ${fmt(x - 1.2)} ${fmt(my)})"`)
+    text(x - 1.2, my, label(value), 'm', ` transform="rotate(-90 ${fmt(x - 1.2)} ${fmt(my)})"`)
   }
   const diameters = (v: View, f: (p: Pt) => Pt, toViewer: Vec3, right: Vec3, up: Vec3): void => {
     const edge = f([v.max[0], v.max[1]])
@@ -132,7 +134,7 @@ export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, 
   const by = H - 26
   out.push(`<path class="f" d="M8 8H${W - 8}V${H - 8}H8zM${bx} ${H - 8}V${by}H${W - 8}M${bx + 92} ${by}V${H - 8}M${bx + 122} ${by}V${H - 8}"/>`)
   text(bx + 4, by + 7, title.length > 40 ? `${title.slice(0, 39)}…` : title, 't')
-  text(bx + 4, by + 14, `${fmt(w(front))} × ${fmt(h(top))} × ${fmt(h(front))} mm`)
+  text(bx + 4, by + 14, `${label(w(front))} × ${label(h(top))} × ${label(h(front))} mm`)
   text(bx + 96, by + 7, 'mm')
   text(bx + 96, by + 14, sc.text)
   out.push(`<g class="s" transform="translate(${bx + 126} ${by + 9})"><path d="M0 -2.2L8 -4V4L0 2.2z"/><circle cx="15" cy="0" r="4"/><circle cx="15" cy="0" r="2.2"/></g>`)

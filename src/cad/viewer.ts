@@ -120,7 +120,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   const center = min.clone().addScaledVector(size, 0.5)
   const diag = Math.max(size.length(), 0.001)
   const scene = new Scene()
-  const camera = new PerspectiveCamera(30, 1, diag / 100, diag * 40)
+  const camera = new PerspectiveCamera(30, 1)
   camera.up.set(0, 0, 1)
   scene.add(new HemisphereLight('#ffffff', '#9a9aa5', 1.7), camera)
   const key = new DirectionalLight('#ffffff', 2)
@@ -182,11 +182,23 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
 
   const controls = new OrbitControls(camera, gl.domElement)
   controls.enableDamping = false
-  controls.addEventListener('change', () => draw())
+  // The distance varies a lot with the angle of view, so near and far follow the camera (precision of the depth buffer)
+  const clip = (): void => {
+    const d = camera.position.distanceTo(center)
+    camera.near = Math.max(diag / 100, d - diag * 2)
+    camera.far = d + diag * 2
+    camera.updateProjectionMatrix()
+  }
+  controls.addEventListener('change', () => {
+    clip()
+    draw()
+  })
   const look = (dir: [number, number, number], aspect = camera.aspect): void => {
     const d = new Vector3(...dir).normalize()
     // Straight from above or below the camera needs a small tilt, otherwise "up" is undefined
     if (Math.abs(d.z) > 0.999) d.set(0, -0.0005 * Math.sign(d.z), d.z).normalize()
+    // From the front, side or top almost without perspective, as in a drawing: walls of a hole do not hide it
+    camera.fov = d.toArray().filter((x) => Math.abs(x) > 0.01).length === 1 ? 3 : 30
     camera.aspect = aspect
     camera.position.copy(center).add(d)
     camera.lookAt(center)
@@ -200,7 +212,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
       dist = Math.max(dist, c.z + Math.abs(c.y) / tan, c.z + Math.abs(c.x) / (tan * aspect))
     }
     camera.position.copy(center).addScaledVector(d, dist * 1.22)
-    camera.updateProjectionMatrix()
+    clip()
     controls.target.copy(center)
     controls.update()
   }

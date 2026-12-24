@@ -53,6 +53,11 @@ describe('building', () => {
     expect(g.drawing).toContain('2× Ø6')
     expect(g.drawing).toContain('60 × 30 × 5 mm')
   })
+  it('writes numbers in the drawing with a decimal comma', async () => {
+    const { drawing } = geometry((await view('return shape(box(20.5, 30, 5)).cut(cylinder(1.25, 9, { at: [10, 15, -2] })).val')).data)
+    expect(drawing).toContain('>Ø2,5<')
+    expect(drawing).toContain('20,5 × 30 × 5 mm')
+  })
   it('leaves no seam where joined bodies are flush', async () => {
     const g = geometry((await view('return shape(box(60, 30, 5)).fuse(box(5, 30, 45)).val')).data)
     // An L profile has 18 straight edges
