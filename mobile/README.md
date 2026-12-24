@@ -19,6 +19,10 @@ npm run start        # = expo start
 - **Dev client / own build**: via EAS, not locally in Xcode:
   `eas build --profile development --platform ios`. Run `eas init` once first (there is no `eas.json` and no
   `extra.eas.projectId` yet). Changes to `app.json` (e.g. ATS, Face ID text) only take effect with a new build.
+- **TestFlight**: `APPLE_TEAM_ID=… ./scripts/testflight.sh` on a Mac with Xcode builds the app for the App Store and
+  uploads it to App Store Connect (`--no-upload` only builds). It needs the paid Apple Developer Program, an app entry
+  for `io.spacelane.alraune.ios` in App Store Connect and an account signed in in Xcode or an API key. Your own Macs
+  from `.env.local` are left out on purpose: testers start in demo mode.
 - If Metro behaves oddly: `npx expo start --clear`.
 - Export iOS only: `npx expo export --platform ios`. Web is deliberately off – a browser sends an Origin header,
   which the Mac rejects with 403.
