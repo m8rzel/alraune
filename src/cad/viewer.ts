@@ -6,7 +6,7 @@ import {
   Points, PointsMaterial, Raycaster, RepeatWrapping, ReplaceStencilOp, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { unpackGeometry, type ModelCircle, type ModelInfo, type SectionSetting, type SnapshotOptions } from '@shared/model3d'
+import { MODEL_DRAWN, unpackGeometry, type ModelCircle, type ModelInfo, type SectionSetting, type SnapshotOptions } from '@shared/model3d'
 import { nearestOnSegment, onCircle } from './pick'
 import { translator, viewerLanguage } from './viewer-text'
 
@@ -218,12 +218,19 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   }
 
   let queued = false
+  let fitted = false
+  let announced = false
   const draw = (): void => {
     if (queued) return
     queued = true
     requestAnimationFrame(() => {
       queued = false
       gl.render(scene, camera)
+      // The thumbnail is taken once the part is really there (hub/thumbnail-render.ts)
+      if (fitted && !announced && root.classList.contains('m-thumb')) {
+        announced = true
+        requestAnimationFrame(() => parent.postMessage(MODEL_DRAWN, '*'))
+      }
     })
   }
   const dark = matchMedia('(prefers-color-scheme: dark)')
@@ -232,7 +239,6 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     draw()
   }
   dark.addEventListener('change', paper)
-  let fitted = false
   const resize = (): void => {
     const w = root.clientWidth
     const h = root.clientHeight

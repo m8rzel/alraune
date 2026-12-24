@@ -9,6 +9,8 @@ export const MODEL_HEAD_BYTES = 600
 export const MODEL_INFO_ID = 'alraune-model-info'
 export const MODEL_DATA_ID = 'alraune-model-data'
 export const MODEL_VIEWER_ID = 'alraune-model-viewer'
+/** Message of the page to the thumbnail window after its first picture */
+export const MODEL_DRAWN = 'alraune-model-drawn'
 
 export const isModelHead = (head: string): boolean => /^\s*<!doctype html>/i.test(head) && head.slice(0, MODEL_HEAD_BYTES).includes(MODEL_MARKER)
 

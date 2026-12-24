@@ -159,6 +159,9 @@ return box(1, 1, 1)`
     await w.getByText('Deine Bibliothek', { exact: true }).first().click()
     await sleep(2500)
     await shot('6-library')
+    // An empty picture is about 2 KB; both versions must show the part
+    const thumbs = readdirSync(join(data, 'thumbs')).map((n) => statSync(join(data, 'thumbs', n)).size)
+    check('thumbnails show the part', thumbs.length > 0 && thumbs.every((n) => n > 8000), thumbs)
     // Library: type, page and older version
     await inv('ui.setLocale', 'de').catch(() => {})
     for (const format of ['step', 'stl', '3mf', 'pdf', 'png', 'html']) await inv('hub.artifacts.download', a.id, format, { toProjectFolder: true })

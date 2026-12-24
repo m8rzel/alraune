@@ -4,6 +4,7 @@
 // the artifact scheme's CSP blocks the network. The app itself renders Markdown and code as HTML without scripts. Files like PDF,
 // spreadsheets or code are rendered by macOS Quick Look (qlmanage). Result: a PNG per artifact and version in the
 // thumbs folder, created on first display, one after the other in the background.
+import { MODEL_DRAWN } from '@shared/model3d'
 import { whiteboardHtml } from '@shared/whiteboard'
 import { BrowserWindow, nativeImage } from 'electron'
 import { execFile } from 'node:child_process'
@@ -90,7 +91,7 @@ async function renderTo(id: string, version: number, kind: string, path: string,
     return capture(framed(`${ARTIFACT_SCHEME}://${encodeURIComponent(id)}/@v${version}/boards/${encodeURIComponent(b.id)}.html`), w, h, dest, true)
   }
   // 3D model: only the part, without the controls
-  if (isModelArtifact(kind as never, path)) return capture(framed(`${ARTIFACT_SCHEME}://${encodeURIComponent(id)}/@v${version}/#thumb`), 800, 540, dest, true)
+  if (isModelArtifact(kind as never, path)) return capture(framed(`${ARTIFACT_SCHEME}://${encodeURIComponent(id)}/@v${version}/#thumb`, 200, MODEL_DRAWN), 800, 540, dest, true)
   if (kind === 'html') return capture(framed(`${ARTIFACT_SCHEME}://${encodeURIComponent(id)}/@v${version}/`), 1280, 860, dest, true)
   if (kind === 'markdown') {
     const t = readArtifactText(id, version)
@@ -112,13 +113,18 @@ async function renderTo(id: string, version: number, kind: string, path: string,
 /**
  * Wrapper around an artifact page: the page runs in an iframe with sandbox="allow-scripts" (without allow-same-origin,
  * without allow-modals/popups/forms) – scripts may draw, nothing else. As soon as it has loaded and a short wait
- * has passed, the wrapper sets its title to "__ready".
+ * has passed, the wrapper sets its title to "__ready". message: waits for this message of the page instead of its load event
+ * (3D models draw later), at most 8 seconds.
  */
-export function framed(src: string, settleMs = 600): string {
+export function framed(src: string, settleMs = 600, message?: string): string {
+  const done = `setTimeout(() => { document.title = '__ready' }, ${settleMs})`
+  const wait = message
+    ? `const frame = document.querySelector('iframe'); addEventListener('message', (e) => { if (e.source === frame.contentWindow && e.data === ${JSON.stringify(message)}) ${done} }); setTimeout(() => { document.title = '__ready' }, 8000)`
+    : `document.querySelector('iframe').addEventListener('load', () => ${done})`
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${ARTIFACT_SCHEME}:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}iframe{border:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe sandbox="allow-scripts" src="${src.replace(/"/g, '%22')}"></iframe>
-<script>document.querySelector('iframe').addEventListener('load', () => setTimeout(() => { document.title = '__ready' }, ${settleMs}))</script></body></html>`
+<script>${wait}</script></body></html>`
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 
