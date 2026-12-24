@@ -316,15 +316,17 @@ export class Stage {
     sim.settle()
     const calm = sim.report()
     shoot('at rest')
+    // The button of a place action may start with the way back
+    const name = action && (sim.labelOf(action) ?? action.label)
     if (action) sim.run(action)
     for (let i = 1; i <= 6; i++) {
       for (let t = 0; t < seconds / 6; t += STEP) sim.step()
-      shoot(`${action ? `"${action.label}" ` : ''}+${Math.round((seconds / 6) * i * 10) / 10} s`)
+      shoot(`${name ? `"${name}" ` : ''}+${Math.round((seconds / 6) * i * 10) / 10} s`)
     }
     const end = sim.report()
     return {
       picture: out.toDataURL('image/png'),
-      report: { text: ['At rest:', ...calm.text, ...(action ? [`After "${action.label}":`, ...end.text] : [])], problems: [...new Set([...early, ...calm.problems, ...end.problems])] }
+      report: { text: ['At rest:', ...calm.text, ...(action ? [`After "${name}":`, ...end.text] : [])], problems: [...new Set([...early, ...calm.problems, ...end.problems])] }
     }
   }
 
@@ -350,7 +352,10 @@ export class Stage {
         }
         const sim = new Simulation(scene, parts)
         sim.settle()
-        if (!sim.run(a)) continue
+        if (!sim.run(a)) {
+          out.push(`"${scene.name}": "${a.label}" does nothing: ${sim.whyNot(a)}`)
+          continue
+        }
         // Slow slipping shows only after a while
         sim.untilStill(12)
         found(sim, ` after "${a.label}"`, new Set(known))

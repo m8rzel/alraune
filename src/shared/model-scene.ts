@@ -34,10 +34,20 @@ export interface SceneObject {
   shapes?: CustomShape[]
 }
 
+/** Way of a part: along `by` and/or around an axis (direction and a point on it, in the room) by `angle` degrees */
+export interface Motion {
+  by?: Vec3
+  axis?: Vec3
+  at?: Vec3
+  angle?: number
+}
+
 export type SceneAction = { label: string; target: string } & (
   | { type: 'push'; direction: Vec3; strength?: 'light' | 'medium' | 'strong' }
   /** The hand moves the target from `from` (offset to its place in the scene) to its place (`label`) and away again (`back`) */
   | { type: 'place'; from: Vec3; turn?: Vec3; via?: Vec3[]; back?: string; start?: 'away' | 'placed'; hand_from?: Vec3; hand_at?: Vec3 }
+  /** A lid, a drawer, a crank: the hand moves it and lets go (`label`), and back again (`back`); `also` moves along with it (gears) */
+  | ({ type: 'move'; back?: string; hand_from?: Vec3; hand_at?: Vec3; also?: ({ target: string } & Motion)[] } & Motion)
   | { type: 'drop'; height: number }
 )
 

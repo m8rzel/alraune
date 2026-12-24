@@ -221,7 +221,7 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
       const s = new Stage(parts, meshes)
       try {
         const act = action === undefined ? null : (spec.actions?.[action] ?? null)
-        return { ...s.film(spec, act, seconds ?? (act?.type === 'place' ? 5 : 3)), all: s.check(scenes) }
+        return { ...s.film(spec, act, seconds ?? (act?.type === 'place' || act?.type === 'move' ? 5 : 3)), all: s.check(scenes) }
       } finally {
         s.gl.dispose()
         s.gl.forceContextLoss()

@@ -127,7 +127,7 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
         artifact_id: z.string().min(1),
         scenes: scenesIn.optional().describe('All scenes of the model; [] removes the tab'),
         check_only: z.boolean().optional(),
-        show: z.object({ scene: z.string(), action: z.string().optional().describe('Label of the action'), seconds: z.number().min(0.5).max(12).optional() }).optional().describe('What the film strip shows; default: first scene, its first action, 3 seconds (5 for place)')
+        show: z.object({ scene: z.string(), action: z.string().optional().describe('Label of the action'), seconds: z.number().min(0.5).max(12).optional() }).optional().describe('What the film strip shows; default: first scene, its first action, 3 seconds (5 for place and move)')
       },
       async (a) => {
         const saved = modelOf(scope, a.artifact_id)

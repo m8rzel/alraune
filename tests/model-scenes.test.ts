@@ -27,4 +27,13 @@ describe('scenes of a model', () => {
     expect(object({ prop: 'custom', shapes: [{ type: 'ring', size: [30, 4] }] })).toBe('')
     expect(errors([{ ...scene, actions: [{ type: 'push', label: 'x', target: 'X', direction: [0, 0, 0] }] }])).toContain('must not be 0, 0, 0')
   })
+
+  it('a move needs a way, or an axis with point and angle', () => {
+    const move = (m: object): string => errors([{ ...scene, actions: [{ type: 'move', label: 'Open', target: 'Lid', ...m }] }])
+    expect(move({ by: [0, -100, 0] })).toBe('')
+    expect(move({ axis: [1, 0, 0], at: [0, 0, 50], angle: -100 })).toBe('')
+    expect(move({})).toMatch(/A move needs/)
+    expect(move({ axis: [1, 0, 0], angle: 90 })).toMatch(/A move needs/)
+    expect(move({ by: [1, 0, 0], also: [{ target: 'Gear' }] })).toMatch(/A move needs/)
+  })
 })

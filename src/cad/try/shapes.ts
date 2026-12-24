@@ -184,7 +184,7 @@ function triangleDistance2(p: Vector3, a: Vector3, b: Vector3, c: Vector3): numb
  * Distance grid of a closed mesh. Exact near the surface, further away carried on from cell to cell (good enough: only the
  * neighbourhood of the surface matters for contacts). Inside or outside: majority of three rays along the axes.
  */
-export function meshField(positions: ArrayLike<number>, indices: ArrayLike<number>, cells = 64): Field {
+export function meshField(positions: ArrayLike<number>, indices: ArrayLike<number>, cells = 64, finest = 1.2e6): Field {
   const min = new Vector3(Infinity, Infinity, Infinity)
   const max = min.clone().negate()
   for (let i = 0; i < positions.length; i += 3) {
@@ -242,10 +242,22 @@ export function meshField(positions: ArrayLike<number>, indices: ArrayLike<numbe
         }
     }
   }
+  // Walls thinner than the grid would let things through: then once more with a finer one. The thinnest tenth does not count,
+  // that is where lines graze edges and roundings.
+  const walls: number[] = []
+  for (const lines of cross)
+    for (const list of lines.values()) {
+      list.sort((x, y) => x - y)
+      for (let k = 1; k < list.length; k += 2) walls.push(list[k] - list[k - 1])
+    }
+  const thin = walls.sort((x, y) => x - y)[Math.floor(walls.length / 10)] ?? Infinity
+  if (thin < 1.6 * step && finest > d.length) {
+    const finer = Math.floor(cells * Math.min((1.6 * step) / Math.max(thin, 1e-3), Math.cbrt(finest / d.length)))
+    if (finer > cells * 1.1) return meshField(positions, indices, finer, 0)
+  }
   for (let axis = 0; axis < 3; axis++) {
     const [a, b] = [(axis + 1) % 3, (axis + 2) % 3]
     for (const [key, list] of cross[axis]) {
-      list.sort((x, y) => x - y)
       const c = [0, 0, 0]
       c[a] = key % n[a]
       c[b] = Math.floor(key / n[a])

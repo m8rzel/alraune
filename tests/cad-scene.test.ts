@@ -10,12 +10,19 @@ import { PROPS, type ModelScene } from '../src/shared/model-scene'
 import { unpackGeometry } from '../src/shared/model3d'
 
 let hook: { name: string; shapes: PartShapes }[]
+let chest: typeof hook
 beforeAll(async () => {
   registerKernel('occt-wasm', OcctWasmAdapter.fromKernel((await OcctKernel.init({ wasm: readFileSync('node_modules/occt-wasm/dist/occt-wasm.wasm') })) as never))
   // Wall hook: plate at y = 0, arm towards the viewer, tip upwards
   const r = await buildModel({ title: 'Hook', want: 'view', source: 'return shape(box(30, 6, 80, { at: [0, -3, 0] })).fuse(box(16, 60, 12, { at: [0, -33, 0] })).fuse(box(16, 8, 34, { at: [0, -62, 11] })).val' })
   hook = unpackGeometry(gunzipSync(Buffer.from(r.data, 'base64'))).parts.map((p, i) => ({ name: r.parts[i].name, shapes: partShapes(p) }))
-})
+  // Case with a drawer whose floor is only 2 mm thick
+  const c = await buildModel({ title: 'Chest', want: 'view', source: `const t = 3
+const shell = shape(box(200, 150, 60, { at: [0, 0, 30] })).cut(box(194, 148, 54, { at: [0, -2, 30] })).val
+const drawer = shape(box(193, 145, 50, { at: [0, -2.5, 28.5] })).cut(box(187, 139, 50, { at: [0, -2.5, 30.5] })).val
+return [{ shape: shell, name: 'Case' }, { shape: drawer, name: 'Drawer' }]` })
+  chest = unpackGeometry(gunzipSync(Buffer.from(c.data, 'base64'))).parts.map((p, i) => ({ name: c.parts[i].name, shapes: partShapes(p) }))
+}, 60_000)
 
 const run = (s: Simulation, seconds: number): void => {
   for (let t = 0; t < seconds; t += STEP) s.step()
@@ -78,6 +85,43 @@ return shape(ring).fuse(box(34, 8, 40, { at: [0, -14, -30] })).fuse(box(16, 52, 
     run(s, 4)
     expect(b.x.distanceTo(home)).toBeLessThan(1e-6)
     expect(s.hand).toBeNull()
+  })
+
+  it('a drawer opens with its contents, the hand lets go, and it closes again', () => {
+    const s = new Simulation({ name: 'x', room: 'desk', model: { at: [0, -330, 0] }, objects: [{ name: 'Ball', prop: 'ball', at: [30, -330, 6], size: [30] }], actions: [{ type: 'move', label: 'Open', back: 'Close', target: 'Drawer', by: [0, -100, 0] }] }, chest)
+    expect(s.overlaps()).toEqual([])
+    const [drawer, ball] = [s.find('Drawer')!.body, s.find('Ball')!.body]
+    const from = drawer.x.y
+    s.settle()
+    s.run(s.scene.actions![0])
+    s.settle(12)
+    expect(drawer.x.y - from).toBeCloseTo(-100, 3)
+    expect(s.hand).toBeNull()
+    // The thin floor carries the ball
+    expect(ball.x.z).toBeGreaterThan(18)
+    expect(ball.x.y).toBeLessThan(-355)
+    expect(s.report().problems).toEqual([])
+    expect(s.labelOf(s.scene.actions![0])).toBe('Close')
+    s.run(s.scene.actions![0])
+    s.settle(12)
+    expect(drawer.x.y).toBeCloseTo(from, 3)
+  })
+
+  it('parts move together, and the report names what is in the way', () => {
+    const s = new Simulation({ name: 'x', room: 'desk', model: { at: [0, -330, 0] }, actions: [
+      { type: 'move', label: 'Sideways', target: 'Drawer', by: [40, 0, 0], back: 'Back' },
+      { type: 'move', label: 'Turn', target: 'Drawer', axis: [0, 0, 1], at: [0, -330, 0], angle: 90, also: [{ target: 'Case', axis: [0, 0, 1], at: [0, -330, 0], angle: 90 }, { target: 'nix', by: [1, 0, 0] }] }
+    ] }, chest)
+    expect(s.problems.join()).toMatch(/no part or object "nix"/)
+    const [sideways, turn] = s.scene.actions!
+    const box = s.find('Case')!.body
+    s.run(turn)
+    s.settle(12)
+    expect(box.q.z).toBeCloseTo(Math.SQRT1_2, 3)
+    expect(JSON.stringify(s.report())).not.toMatch(/On the way/)
+    s.run(sideways)
+    s.settle(12)
+    expect(JSON.stringify(s.report())).toMatch(/On the way of .*Sideways.* Drawer goes into Case/)
   })
 
   it('names mistakes: unknown parts, targets that cannot move', () => {

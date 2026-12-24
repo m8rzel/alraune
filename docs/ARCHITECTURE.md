@@ -895,11 +895,12 @@ coarser, which only affects the view.
 - **View** (`src/cad/viewer.ts`, three.js): rotate, standard views, section, measuring with snapping to circle centers, parts, drawing.
   `#lang=de` sets the language, `#thumb` shows only the part (thumbnails).
 - **Try it** (`src/cad/try/`): scenes of the model in use, plain data in the page (`src/shared/model-scene.ts`): room, things, actions (push,
-  place with the hand, drop). `model_scenes` checks them (`scene-schema.ts`), exchanges only the scenes of the saved page
+  place with the hand, move a lid, drawer or crank, drop). `model_scenes` checks them (`scene-schema.ts`), exchanges only the scenes of the saved page
   (`withScenes`, no new build) and answers with a film strip and a report of what fell, moved or overlaps. `model_update` keeps them.
   - Physics is our own (`physics.ts`: position based, points of one surface against the distance field of the other, `shapes.ts`),
     because ready-made engines with hollow shapes do not fit into a page of 1.9 MB. Things are rigid: no bending, no breaking.
-    A clip therefore passes through its pipe while the hand moves it.
+    A clip therefore passes through its pipe while the hand moves it; for `move` the report names how deep a part goes into others.
+    Walls thinner than the grid of the distance field get a finer grid (`meshField`), otherwise contents sink through them.
   - A thing consists of its bodies (`things.ts`) and its look (`things-view.ts`); both share origin and size, change them together.
     Rooms: `ROOM_SHAPES` and `rooms.ts`. Everything is drawn from code, there are no image or model files.
   - The scene has its own renderer, created when the tab is opened. At rest nothing is computed or drawn.

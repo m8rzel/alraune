@@ -44,6 +44,15 @@ const object = z
   })
 
 const base = { label: z.string().trim().min(1).max(40).describe('Text of the button, in the language of the user'), target: name.describe('Name of the part or object') }
+const motion = {
+  by: point.optional().describe('Way along x, y, z'),
+  axis: direction.optional().describe('Direction of the axis it turns around'),
+  at: point.optional().describe('A point on that axis, in the room'),
+  angle: z.number().min(-3600).max(3600).optional().describe('Degrees, right-handed around the axis')
+}
+const moves = (m: { by?: unknown; axis?: unknown; at?: unknown; angle?: unknown }): boolean => (!!m.by || !!m.axis) && !!m.axis === !!m.at && !!m.axis === (m.angle !== undefined)
+const MOVES = 'A move needs by, or axis with at and angle, or both'
+
 const action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('push'), ...base, direction, strength: z.enum(['light', 'medium', 'strong']).optional() }),
   z.object({
@@ -53,9 +62,18 @@ const action = z.discriminatedUnion('type', [
     turn: angles.optional().describe('Extra turn while it is off'),
     via: z.array(point).max(4).optional().describe('Offsets on the way, e.g. straight in front of the pipe'),
     back: z.string().trim().min(1).max(40).optional().describe('Text of the button that takes it off again'),
-    start: z.enum(['away', 'placed']).optional().describe('Default: placed'),
-    hand_from: direction.optional().describe('Direction from the thing to the arm, default from the front left'),
+    start: z.enum(['away', 'placed']).optional().describe("Where it is at the beginning, default placed. 'away' if the first thing the user does is to put it on; other actions with the same target then belong into another scene"),
+    hand_from: direction.optional().describe('Direction from the thing to the arm, default from the front left; to things from the right'),
     hand_at: point.optional().describe('Where the hand holds it, from the origin of the target; default: the loop, or the surface facing the arm')
+  }),
+  z.object({
+    type: z.literal('move').describe('A hinge, drawer, slider, screw or crank: the hand moves the part and lets go; free things in or on it go along'),
+    ...base,
+    ...motion,
+    back: z.string().trim().min(1).max(40).optional().describe('Text of the button that moves it back'),
+    hand_from: direction.optional(),
+    hand_at: point.optional().describe('Where the hand holds it, from the origin of the target; default: the point that moves most'),
+    also: z.array(z.object({ target: name, ...motion })).max(8).optional().describe('Parts that move at the same time, e.g. a second gear with the opposite angle × teeth ratio')
   }),
   z.object({ type: z.literal('drop'), ...base, height: z.number().min(1).max(2000) })
 ])
@@ -82,6 +100,7 @@ export const scenesIn = z
     for (const x of list) {
       const o = twice((x.objects ?? []).map((y) => y.name))
       if (o) c.addIssue({ code: 'custom', message: `"${x.name}": two objects are called "${o}"` })
+      for (const a of x.actions ?? []) if (a.type === 'move' && ![a, ...(a.also ?? [])].every(moves)) c.addIssue({ code: 'custom', message: `"${a.label}": ${MOVES}` })
     }
   })
 
