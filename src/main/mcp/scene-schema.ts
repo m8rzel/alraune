@@ -71,8 +71,7 @@ const action = z.discriminatedUnion('type', [
     ...base,
     ...motion,
     back: z.string().trim().min(1).max(40).optional().describe('Text of the button that moves it back'),
-    hand_from: direction.optional(),
-    hand_at: point.optional().describe('Where the hand holds it, from the origin of the target; default: the point that moves most'),
+    hand_at: point.optional().describe('Only if the hand takes the wrong place, from the origin of the target; default: its knob or handle, otherwise the edge that moves most'),
     also: z.array(z.object({ target: name, ...motion })).max(8).optional().describe('Parts that move at the same time, e.g. a second gear with the opposite angle × teeth ratio')
   }),
   z.object({ type: z.literal('drop'), ...base, height: z.number().min(1).max(2000) })

@@ -901,6 +901,8 @@ coarser, which only affects the view.
     because ready-made engines with hollow shapes do not fit into a page of 1.9 MB. Things are rigid: no bending, no breaking.
     A clip therefore passes through its pipe while the hand moves it; for `move` the report names how deep a part goes into others.
     Walls thinner than the grid of the distance field get a finer grid (`meshField`), otherwise contents sink through them.
+  - `move`: the way of a part is a function of its progress 0 … 1 (`movedPose`); button, hand and pointer (`pull`) only change the
+    progress. If a free thing gets squeezed, the part goes back. `handle()` finds knob, bar or edge for the hand.
   - A thing consists of its bodies (`things.ts`) and its look (`things-view.ts`); both share origin and size, change them together.
     Rooms: `ROOM_SHAPES` and `rooms.ts`. Everything is drawn from code, there are no image or model files.
   - The scene has its own renderer, created when the tab is opened. At rest nothing is computed or drawn.

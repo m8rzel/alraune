@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { OcctWasmAdapter, registerKernel } from 'brepjs'
 import { OcctKernel } from 'occt-wasm'
+import { Vector3 } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildModel } from '../src/cad/run'
 import { partShapes, Simulation, STEP, type PartShapes } from '../src/cad/try/sim'
@@ -119,9 +120,71 @@ return shape(ring).fuse(box(34, 8, 40, { at: [0, -14, -30] })).fuse(box(16, 52, 
     s.settle(12)
     expect(box.q.z).toBeCloseTo(Math.SQRT1_2, 3)
     expect(JSON.stringify(s.report())).not.toMatch(/On the way/)
+    // Not from the middle of another way
+    expect(s.canRun(sideways)).toBe(false)
+    s.run(turn)
+    s.settle(12)
     s.run(sideways)
     s.settle(12)
     expect(JSON.stringify(s.report())).toMatch(/On the way of .*Sideways.* Drawer goes into Case/)
+  })
+
+  it('a drawer jams when something is in the way, and goes back', () => {
+    const s = new Simulation({ name: 'x', room: 'desk', model: { at: [0, -330, 0] }, objects: [{ name: 'Block', prop: 'box', at: [0, -480, 0.5], size: [60, 60, 40], mass: 3 }, { name: 'Wall', prop: 'box', at: [0, -540, 0.5], size: [300, 50, 200], fixed: true }], actions: [{ type: 'move', label: 'Open', target: 'Drawer', by: [0, -120, 0] }] }, chest)
+    const from = s.find('Drawer')!.body.x.y
+    s.settle()
+    s.run(s.scene.actions![0])
+    s.settle(12)
+    expect(s.report().problems.join()).toMatch(/Block is in the way, Drawer jams/)
+    expect(s.find('Drawer')!.body.x.y).toBeCloseTo(from, 1)
+  })
+
+  it('parts with a way are pulled along it, a crank over the end of its turn', () => {
+    const turn = { axis: [0, 0, 1] as [number, number, number], at: [0, -330, 0] as [number, number, number] }
+    const s = new Simulation({ name: 'x', room: 'desk', model: { at: [0, -330, 0] }, actions: [{ type: 'move', label: 'Open', back: 'Close', target: 'Drawer', by: [0, -100, 0] }, { type: 'move', label: 'Turn', target: 'Case', ...turn, angle: 360 }] }, chest)
+    const drawer = s.find('Drawer')!
+    const from = drawer.body.x.y
+    const open = s.way(drawer)!.action
+    s.pull(open, 0.7)
+    run(s, 1)
+    s.pull(null)
+    expect(drawer.body.x.y - from).toBeCloseTo(-70, 0)
+    expect(s.labelOf(open)).toBe('Close')
+    s.pull(open, 0.01)
+    run(s, 1)
+    s.pull(null)
+    expect(drawer.body.x.y).toBeCloseTo(from, 3)
+    const crank = s.way(s.find('Case')!)!.action
+    s.pull(crank, -0.25)
+    run(s, 2)
+    s.pull(null)
+    expect(s.progress(crank)).toBeCloseTo(-0.25, 2)
+    s.run(crank)
+    s.settle(12)
+    expect(s.progress(crank)).toBe(0)
+  })
+
+  it('the hand fetches a thing that lies elsewhere, and hanging something up does not move a loose stand', () => {
+    const s = new Simulation(scene({ objects: [backpack], actions: [{ type: 'place', label: 'Hang up', back: 'Take off', target: 'Rucksack', from: [0, -200, 80] }] }), hook)
+    const a = s.scene.actions![0]
+    const b = s.find('Rucksack')!.body
+    s.settle()
+    expect(s.labelOf(a)).toBe('Take off')
+    b.moveTo(b.origin().add(new Vector3(300, -200, -600)), b.q.clone())
+    expect(s.labelOf(a)).toBe('Hang up')
+    s.run(a)
+    s.settle(12)
+    expect(b.x.x).toBeCloseTo(s.items[1].home.position.x, -1.5)
+    expect(b.x.z).toBeGreaterThan(1200)
+    expect(s.labelOf(a)).toBe('Take off')
+  })
+
+  it('a push goes past what hangs in front', () => {
+    const s = new Simulation(scene({ loose: [hook[0].name], objects: [{ name: 'Board', prop: 'board', at: [-80, 0, 1460], size: [40, 100, 90], fixed: true }], actions: [{ type: 'push', label: 'p', target: hook[0].name, direction: [1, 0, 0] }] }), hook)
+    s.run(s.scene.actions![0])
+    run(s, 0.5)
+    const board = s.find('Board')!.body
+    for (let t = 0; t < 120; t += 5) expect(board.field.distance(board.toLocal(s.hand!.at.clone().addScaledVector(s.hand!.from, t)).add(board.center))).toBeGreaterThan(5)
   })
 
   it('names mistakes: unknown parts, targets that cannot move', () => {

@@ -47,7 +47,7 @@ export type SceneAction = { label: string; target: string } & (
   /** The hand moves the target from `from` (offset to its place in the scene) to its place (`label`) and away again (`back`) */
   | { type: 'place'; from: Vec3; turn?: Vec3; via?: Vec3[]; back?: string; start?: 'away' | 'placed'; hand_from?: Vec3; hand_at?: Vec3 }
   /** A lid, a drawer, a crank: the hand moves it and lets go (`label`), and back again (`back`); `also` moves along with it (gears) */
-  | ({ type: 'move'; back?: string; hand_from?: Vec3; hand_at?: Vec3; also?: ({ target: string } & Motion)[] } & Motion)
+  | ({ type: 'move'; back?: string; hand_at?: Vec3; also?: ({ target: string } & Motion)[] } & Motion)
   | { type: 'drop'; height: number }
 )
 

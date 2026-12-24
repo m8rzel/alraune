@@ -1,6 +1,6 @@
 // A right hand made of rounded bones that melt into each other (distance field), turned into a mesh once per pose.
 // Own coordinates: fingers along +x, thumb side +y, palm looks to −z; the wrist is at x = −50, the arm goes on behind it.
-import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, MeshPhysicalMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import { lathe, material, mesh, wrap } from './build'
 import type { HandState } from './sim'
 import { cloth } from './textures'
@@ -39,7 +39,7 @@ interface Finger {
   spread: number
 }
 
-export type HandPose = 'grip' | 'point'
+export type HandPose = HandState['kind']
 
 function fingers(pose: HandPose): Finger[] {
   const base: Omit<Finger, 'bend' | 'spread'>[] = [
@@ -50,14 +50,15 @@ function fingers(pose: HandPose): Finger[] {
   ]
   const bends: Record<HandPose, [number, number, number][]> = {
     grip: [[36, 52, 26], [52, 60, 34], [62, 66, 38], [68, 70, 40]],
+    pinch: [[28, 30, 16], [44, 50, 28], [60, 66, 38], [68, 72, 42]],
     point: [[4, 7, 5], [72, 88, 50], [76, 90, 52], [76, 88, 52]]
   }
-  const spreads: Record<HandPose, number[]> = { grip: [5, 1, -3, -8], point: [2, 1, -1, -4] }
+  const spreads: Record<HandPose, number[]> = { grip: [5, 1, -3, -8], pinch: [2, 1, -3, -8], point: [2, 1, -1, -4] }
   return base.map((f, i) => ({ ...f, bend: bends[pose][i], spread: spreads[pose][i] }))
 }
 
 /** Point of the hand that lies on the object: between thumb and fingers, or the tip of the index finger */
-export const HAND_POINT: Record<HandPose, Vector3> = { grip: new Vector3(80, 18, -44), point: new Vector3(139, 30, -13) }
+export const HAND_POINT: Record<HandPose, Vector3> = { grip: new Vector3(80, 18, -44), pinch: new Vector3(95, 30, -71), point: new Vector3(139, 30, -13) }
 
 function skeleton(pose: HandPose): { fingers: Bone[][]; palm: Bone[]; tips: { at: Vector3; dir: Vector3; up: Vector3; r: number }[] } {
   const out: Bone[][] = []
@@ -78,8 +79,12 @@ function skeleton(pose: HandPose): { fingers: Bone[][]; palm: Bone[]; tips: { at
     })
     out.push(list)
   }
-  const thumb = pose === 'grip' ? [[-26, 20, -8], [8, 41, -30], [40, 40, -47], [66, 28, -53]] : [[-26, 20, -8], [8, 40, -24], [36, 26, -34], [54, 8, -36]]
-  const t = thumb.map((v) => new Vector3(...(v as [number, number, number])))
+  const thumb: Record<HandPose, number[][]> = {
+    grip: [[-26, 20, -8], [8, 41, -30], [40, 40, -47], [66, 28, -53]],
+    pinch: [[-26, 20, -8], [8, 42, -38], [48, 42, -72], [86, 33, -84]],
+    point: [[-26, 20, -8], [8, 40, -24], [36, 26, -34], [54, 8, -36]]
+  }
+  const t = thumb[pose].map((v) => new Vector3(...(v as [number, number, number])))
   out.push([bone(t[0], t[1], 14, 11.5), bone(t[1], t[2], 11, 10), bone(t[2], t[3], 10, 8.4)])
   const dir = t[3].clone().sub(t[2]).normalize()
   tips.push({ at: t[3], dir, up: new Vector3(0, 1, 0).addScaledVector(dir, -dir.y).normalize(), r: 8.8 })
@@ -228,7 +233,7 @@ function handGeometry(pose: HandPose): BufferGeometry {
   let g = made.get(pose)
   if (!g) {
     const s = skeleton(pose)
-    g = surface(handDistance(s), new Vector3(-400, -62, -95), new Vector3(168, 66, 42), 3.4)
+    g = surface(handDistance(s), new Vector3(-400, -62, -98), new Vector3(168, 66, 42), 3.4)
     skin(g, s)
     made.set(pose, g)
   }
@@ -238,13 +243,19 @@ function handGeometry(pose: HandPose): BufferGeometry {
 export class Hand {
   readonly node = new Mesh<BufferGeometry, MeshPhysicalMaterial>(new BufferGeometry(), new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, sheen: 0.35, sheenRoughness: 0.5 }))
   private pose: HandPose | null = null
+  /** Fills the depth first, so that a faint hand does not show its own back */
+  private readonly depth = new Mesh<BufferGeometry, MeshBasicMaterial>(new BufferGeometry(), new MeshBasicMaterial({ colorWrite: false, transparent: true }))
+  private readonly sleeve: Mesh
 
   constructor() {
     this.node.castShadow = this.node.receiveShadow = true
     this.node.visible = false
     // Sleeve with a cuff; it also hides that the arm ends somewhere
     const sleeve = lathe([[36, 6], [44, 0], [50, 3], [51, 10], [51, 50], [48, 56], [54, 90], [60, 200], [70, 420], [80, 1500], [70, 1500], [40, 60], [36, 6]], 40)
-    this.node.add(mesh(wrap(sleeve.rotateY(-Math.PI / 2), [60, 60]), material({ surface: cloth('#4a6076'), rough: 0.95, bump: 1.2 }), [-185, 0, -1]))
+    this.sleeve = mesh(wrap(sleeve.rotateY(-Math.PI / 2), [60, 60]), material({ surface: cloth('#4a6076'), rough: 0.95, bump: 1.2 }), [-185, 0, -1])
+    this.depth.renderOrder = 10
+    this.node.renderOrder = this.sleeve.renderOrder = 11
+    this.node.add(this.sleeve, this.depth)
   }
 
   /** Some points of hand and arm, to keep them out of the furniture */
@@ -273,21 +284,31 @@ export class Hand {
     if (!s || !this.node.visible) return
     if (this.pose !== s.kind) {
       this.node.geometry = handGeometry(s.kind)
+      this.depth.geometry = this.node.geometry
       this.pose = s.kind
       const at = this.node.geometry.getAttribute('position')
       this.probes = Array.from({ length: Math.floor(at.count / 25) }, (_, i) => new Vector3().fromBufferAttribute(at, i * 25))
     }
+    const clear = s.clear ?? 0
+    this.depth.visible = clear > 0
+    for (const m of [this.node, this.sleeve]) {
+      const look = m.material as MeshPhysicalMaterial
+      if (look.transparent !== clear > 0) look.needsUpdate = true
+      look.transparent = clear > 0
+      look.opacity = 1 - 0.6 * clear
+      m.castShadow = clear < 0.5
+    }
     const x = s.from.clone().negate().normalize()
+    // From the right comes a left hand: the same one mirrored, so its back always looks to the viewer
+    const side = s.from.x > 0 ? -1 : 1
     // Thumb up; with a steep arm the thumb looks to the viewer
-    const up = Math.abs(x.z) > 0.9 ? new Vector3(0, -1, 0) : new Vector3(0, 0, 1)
+    const up = s.thumb ? s.thumb.clone().cross(s.from).multiplyScalar(side) : Math.abs(x.z) > 0.9 ? new Vector3(0, -1, 0) : new Vector3(0, 0, 1)
     const y = up.addScaledVector(x, -up.dot(x)).normalize()
     const z = new Vector3().crossVectors(x, y)
     const q = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, z))
     // Comes in from outside the picture; a pointing finger already brings its own way
-    const away = s.kind === 'grip' ? 420 * (1 - s.near) : 260 * Math.max(0, 0.25 - s.near) * 4
+    const away = s.kind !== 'point' ? 420 * (1 - s.near) : 260 * Math.max(0, 0.25 - s.near) * 4
     this.node.quaternion.copy(q)
-    // From the right comes a left hand: the same one mirrored, so its back always looks to the viewer
-    const side = s.from.x > 0 ? -1 : 1
     this.node.scale.z = side
     this.node.position.copy(HAND_POINT[s.kind]).setZ(HAND_POINT[s.kind].z * side).applyQuaternion(q).negate().add(s.at).addScaledVector(s.from, away)
     this.keepOut(room)

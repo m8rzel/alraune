@@ -4,9 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { FilmResult, ModelScene, SceneAction } from '@shared/model-scene'
 import { Hand } from './hand'
-import type { Grip } from './physics'
 import { roomView } from './rooms'
-import { partShapes, Simulation, STEP, type Item, type PartShapes } from './sim'
+import { movedPose, partShapes, Simulation, STEP, type Item, type PartShapes } from './sim'
 import { ROOM_SHAPES } from './things'
 import { thingView } from './things-view'
 
@@ -14,6 +13,14 @@ export interface StagePart {
   name: string
   color: string
   geometry: BufferGeometry
+}
+
+/** Something the pointer holds */
+export interface Held {
+  at: () => Vector3
+  /** Pointer in −1 … 1 */
+  move: (x: number, y: number) => void
+  end: () => void
 }
 
 const CHECK_MS = 40_000
@@ -197,7 +204,7 @@ export class Stage {
       hi.max(i.body.x.clone().add(r))
     }
     const to = lo.clone().add(hi).multiplyScalar(0.5)
-    const d = Math.max(200, lo.distanceTo(hi) * 1.45)
+    const d = Math.max(200, lo.distanceTo(hi) * 1.3)
     return { to, from: to.clone().addScaledVector(new Vector3(-0.42, -0.86, 0.3).normalize(), d) }
   }
 
@@ -233,7 +240,7 @@ export class Stage {
       const sim = this.sim!
       while (this.rest >= STEP && n < 4) {
         // At rest nothing is computed or drawn
-        if (sim.running || sim.world.awake) {
+        if (sim.busy) {
           sim.step()
           this.dirty = true
           if (sim.world.knock.speed > 150) this.onKnock?.(sim.world.knock.speed, sim.world.knock.mass)
@@ -264,23 +271,67 @@ export class Stage {
     for (let o: Object3D | null = hit?.object ?? null; o; o = o.parent) if (o.userData.item) return { item: o.userData.item as Item, point: hit!.point }
     return null
   }
-  grab(p: { item: Item; point: Vector3 }): { grip: Grip; plane: Plane } | null {
-    const grip = this.sim!.grab(p.item, p.point)
-    return grip && { grip, plane: new Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()), p.point) }
+  /** Whether the user can pull it: free things anywhere, lids, drawers and cranks along their way */
+  canPull(item: Item): boolean {
+    return !!this.sim!.way(item) || item.body.movable
   }
-  drag(g: { grip: Grip; plane: Plane }, x: number, y: number): void {
-    this.ray.setFromCamera(new Vector2(x, y), this.camera)
-    this.ray.ray.intersectPlane(g.plane, g.grip.target)
-    this.dirty = true
+  grab(p: { item: Item; point: Vector3 }): Held | null {
+    const sim = this.sim!
+    const local = p.item.body.toLocal(p.point)
+    const at = (): Vector3 => p.item.body.toWorld(local)
+    const way = sim.way(p.item)
+    if (way) {
+      const { action, motion } = way
+      const origin = local.clone().add(p.item.body.center)
+      // Not more than a quarter turn at once, otherwise a crank would jump by whole turns
+      const span = motion.angle && !motion.by ? Math.min(1, 90 / Math.abs(motion.angle)) : 1
+      return {
+        at,
+        move: (x, y) => {
+          const now = sim.progress(action)
+          let [goal, least] = [now, Infinity]
+          for (let i = -40; i <= 40; i++) {
+            const m = now + (i / 40) * span
+            if (!sim.endless(action) && (m < 0 || m > 1)) continue
+            const pose = movedPose(motion, p.item, m)
+            const s = this.project(origin.clone().applyQuaternion(pose.rotation).add(pose.position))
+            const far = s ? Math.hypot((s.x - x) * this.camera.aspect, s.y - y) + Math.abs(i) * 1e-5 : Infinity
+            if (far < least) [goal, least] = [m, far]
+          }
+          sim.pull(action, goal)
+          this.dirty = true
+        },
+        end: () => sim.pull(null)
+      }
+    }
+    const grip = sim.grab(p.item, p.point)
+    if (!grip) return null
+    const plane = new Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()), p.point)
+    return {
+      at,
+      move: (x, y) => {
+        this.ray.setFromCamera(new Vector2(x, y), this.camera)
+        this.ray.ray.intersectPlane(plane, grip.target)
+        this.dirty = true
+      },
+      end: () => sim.release(grip)
+    }
   }
-  /** Right edge of a thing on the screen, at the height of its middle, in −1 … 1 */
-  edge(item: Item): Vector2 | null {
-    const { points, x } = item.body
-    const at = this.project(x)
+  /**
+   * Where the buttons of a thing go, in −1 … 1 at the height of its middle: right of it, for parts right of the whole model.
+   * What the hand holds has them on its left, the arm is on the right.
+   */
+  edge(item: Item): { at: Vector2; left: boolean } | null {
+    const at = this.project(item.body.x)
     if (!at) return null
+    const left = item.kind === 'object' && item.body.held
     const p = new Vector3()
-    for (let i = 0; i < points.length; i += Math.ceil(points.length / 60)) at.x = Math.max(at.x, this.project(item.body.toWorld(points[i], p))?.x ?? -1)
-    return at
+    for (const { body } of item.kind === 'part' ? this.sim!.items.filter((i) => i.kind === 'part') : [item])
+      for (let i = 0; i < body.points.length; i += Math.ceil(body.points.length / 60)) {
+        const x = this.project(body.toWorld(body.points[i], p))?.x
+        if (x !== undefined) at.x = left ? Math.min(at.x, x) : Math.max(at.x, x)
+      }
+    return { at, left }
   }
   /** Position on the screen in −1 … 1; null = behind the camera */
   project(p: Vector3): Vector2 | null {

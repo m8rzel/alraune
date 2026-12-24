@@ -1,11 +1,10 @@
 // The tab "Try it" of a model page: scene, buttons at the things, pulling with the pointer, bar with pause, restart and sound.
-import { Vector3, type BufferGeometry, type Plane, type Vector2 } from 'three'
+import type { BufferGeometry, Vector2 } from 'three'
 import type { FilmAnswer, FilmOptions, ModelScene, SceneAction } from '@shared/model-scene'
 import type { MeshPart, ModelInfo } from '@shared/model3d'
-import type { Grip } from './physics'
 import type { Item } from './sim'
 import { Sound } from './sound'
-import { Stage } from './stage'
+import { Stage, type Held } from './stage'
 
 export const TRY_CSS = `
 .m-try{position:absolute;inset:0;background:var(--bg)}
@@ -65,17 +64,18 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
   }
   /** A part on its way to its place: clicks when it arrives */
   let waiting: SceneAction | null = null
-  const p = new Vector3()
-  /** Puts a label at a point of the screen: above it, or to the right of it */
-  const put = (e: HTMLElement, s: Vector2 | null, beside = false): void => {
+  /** Puts a label at a point of the screen: above it, or beside it; returns the lower end */
+  const put = (e: HTMLElement, s: Vector2 | null, beside?: 'left' | 'right', below = 0): number => {
     e.style.visibility = s ? '' : 'hidden'
-    if (!s) return
+    if (!s) return below
     const [w, h] = [node.clientWidth, node.clientHeight]
     const [ew, eh] = [e.offsetWidth, e.offsetHeight]
-    const x = ((s.x + 1) / 2) * w + (beside ? 12 : -ew / 2)
-    const y = ((1 - s.y) / 2) * h - (beside ? eh / 2 : eh + 14)
+    const x = ((s.x + 1) / 2) * w + (beside === 'right' ? 12 : beside ? -ew - 12 : -ew / 2)
+    const y = Math.max(below, ((1 - s.y) / 2) * h - (beside ? eh / 2 : eh + 14))
     // Below the tabs, above the bar
-    e.style.transform = `translate(${Math.max(8, Math.min(w - ew - 8, x))}px,${Math.max(100, Math.min(h - eh - 74, y))}px)`
+    const top = Math.max(100, Math.min(h - eh - 74, y))
+    e.style.transform = `translate(${Math.max(8, Math.min(w - ew - 8, x))}px,${top}px)`
+    return top + eh + 6
   }
   const frame = (): void => {
     const sim = stage!.sim!
@@ -83,19 +83,28 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
       waiting = null
       sound.click()
     }
+    const places: { box: HTMLElement; at: Vector2; left: boolean }[] = []
     for (const { item, box, buttons } of acts) {
       for (const [b, a] of buttons) {
         const text = sim.canRun(a) ? sim.labelOf(a) : null
         b.disabled = !text
         if (text && b.textContent !== text) b.textContent = text
       }
-      put(box, stage!.edge(item), true)
+      const e = stage!.edge(item)
+      if (e) places.push({ box, ...e })
+      else put(box, null)
     }
-    if (held) put(hint, stage!.project(held.grip.body.toWorld(held.grip.local, p)))
+    // From top to bottom, none on top of another
+    const ends = { left: 0, right: 0 }
+    for (const { box, at, left } of places.sort((a, b) => b.at.y - a.at.y)) {
+      const side = left ? 'left' : 'right'
+      if (box.offsetHeight) ends[side] = put(box, at, side, ends[side])
+    }
+    if (held) put(hint, stage!.project(held.at()))
   }
 
   // ---------- Pulling ----------
-  let held: { grip: Grip; plane: Plane } | null = null
+  let held: Held | null = null
   const place = (e: PointerEvent): [number, number] => {
     const r = node.getBoundingClientRect()
     return [((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2]
@@ -103,7 +112,7 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
   const hover = (e: PointerEvent): void => {
     if (held || !stage || e.pointerType === 'touch') return
     const hit = e.buttons ? null : stage.pick(...place(e))
-    const item = hit?.item.body.movable ? hit.item : null
+    const item = hit && stage.canPull(hit.item) ? hit.item : null
     stage.mark(item)
     node.style.cursor = item ? 'grab' : ''
     hint.hidden = !item
@@ -124,10 +133,10 @@ export function tryView(scenes: ModelScene[], info: ModelInfo, geometries: Buffe
       hint.hidden = false
       node.style.cursor = 'grabbing'
     }, { capture: true })
-    c.addEventListener('pointermove', (e) => (held && e.isPrimary ? s.drag(held, ...place(e)) : hover(e)))
+    c.addEventListener('pointermove', (e) => (held && e.isPrimary ? held.move(...place(e)) : hover(e)))
     const drop = (e: PointerEvent): void => {
       if (!held || !e.isPrimary) return
-      s.sim!.release(held.grip)
+      held.end()
       held = null
       s.mark(null)
       hint.hidden = true
