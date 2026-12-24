@@ -26,7 +26,8 @@ import {
   AlignHorizontalJustifyStart,
   AlignHorizontalJustifyCenter,
   AlignHorizontalJustifyEnd,
-  StretchHorizontal
+  StretchHorizontal,
+  SlidersHorizontal
 } from 'lucide-react'
 import type { ArtifactComment, DesignBoard, DesignChange, DesignView } from '@shared/api/hub'
 import { CommentCard, CommentComposer, type SendTo } from './DesignComments'
@@ -35,6 +36,7 @@ import { toast } from '../../lib/toast'
 import { MenuButton } from '../Menu'
 import { Select } from '../controls'
 import { Button, IconButton } from '../ui'
+import { FormatBar, type Caret, type ElementRect } from './FormatBar'
 import { captureSelection, resolveSelection, type SavedSelection } from './boardSelection'
 import { t } from '@shared/i18n'
 
@@ -58,6 +60,8 @@ type Info = {
   label: string
   isBody: boolean
   generated: boolean
+  /** One text, possibly with bold words and links in it: can be typed into */
+  textual: boolean
   text: string | null
   src: string | null
   /** Links only: target (empty = none) */
@@ -81,6 +85,10 @@ type Msg =
   | { type: 'pinClick'; id: string; cx: number; cy: number }
   | { type: 'multi'; ids: string[] }
   | { type: 'editing'; on: boolean }
+  | { type: 'rect'; rect: ElementRect | null }
+  | { type: 'caret'; state: Caret | null }
+  | { type: 'scripted'; id: string; text: string; html: string }
+  | { type: 'scroll'; y: number }
 
 const TOOLS: Tool[] = ['select', 'text', 'box', 'comment']
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
@@ -111,7 +119,7 @@ function cleanMsg(raw: unknown): Msg | null {
       return {
         type: 'select',
         info: {
-          id: str(i.id, 64), tag: str(i.tag, 32), label: str(i.label, 120), isBody: !!i.isBody, generated: !!i.generated,
+          id: str(i.id, 64), tag: str(i.tag, 32), label: str(i.label, 120), isBody: !!i.isBody, generated: !!i.generated, textual: !!i.textual,
           text: typeof i.text === 'string' ? i.text.slice(0, 20000) : null, src: typeof i.src === 'string' ? i.src.slice(0, 4000) : null,
           href: typeof i.href === 'string' ? i.href.slice(0, 2000) : null,
           styles, inline: str(i.inline)
@@ -140,6 +148,18 @@ function cleanMsg(raw: unknown): Msg | null {
       return Array.isArray(d.ids) ? { type: 'multi', ids: d.ids.slice(0, 200).map((x) => str(x, 64)).filter(Boolean) } : null
     case 'editing':
       return { type: 'editing', on: !!d.on }
+    case 'rect': {
+      const r = d.rect as Record<string, unknown> | null
+      return { type: 'rect', rect: r && typeof r === 'object' ? { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } : null }
+    }
+    case 'caret': {
+      const c = d.state as Record<string, unknown> | null
+      return { type: 'caret', state: c && typeof c === 'object' ? { range: !!c.range, plain: !!c.plain, bold: !!c.bold, italic: !!c.italic, href: typeof c.href === 'string' ? c.href.slice(0, 2000) : null } : null }
+    }
+    case 'scripted':
+      return { type: 'scripted', id: str(d.id, 64), text: str(d.text, 200), html: str(d.html, 2000) }
+    case 'scroll':
+      return { type: 'scroll', y: Math.max(0, num(d.y)) }
   }
   return null
 }
@@ -191,7 +211,8 @@ export function BoardEditor({
   panelTab,
   boardProps,
   startAt,
-  allBoards
+  allBoards,
+  page
 }: {
   artifactId: string
   view: DesignView
@@ -223,6 +244,8 @@ export function BoardEditor({
   startAt?: { x: number; y: number } | null
   /** All boards of the design (link targets) */
   allBoards?: { id: string; name: string }[]
+  /** Page view: the page stays as wide as it is, one click on a text types. Holds the shared scroll position */
+  page?: MutableRefObject<number>
 }) {
   const readOnly = !view.current
   const frame = useRef<HTMLIFrameElement>(null)
@@ -235,6 +258,12 @@ export function BoardEditor({
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [tab, setTab] = useState<'layers' | 'boards'>('layers')
   const [panel, setPanel] = useState<'props' | 'code' | 'vars'>('props')
+  /** Page view: properties are only there on request */
+  const [showPanel, setShowPanel] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const [caret, setCaret] = useState<Caret | null>(null)
+  /** Position of the selected element in the board; read by the format bar on every frame */
+  const elRect = useRef<ElementRect | null>(null)
   /** Multi-selection (shift-click); empty = at most one element */
   const [multi, setMulti] = useState<string[]>([])
   const [code, setCode] = useState<{ id: string; html: string | null } | null>(null)
@@ -284,6 +313,9 @@ export function BoardEditor({
     setTree([])
     treeRef.current = []
     editingText.current = false
+    elRect.current = null
+    setTyping(false)
+    setCaret(null)
     setState('saved')
   }, [board.id, session])
   // Different board: a remembered selection belongs to the previous one
@@ -398,7 +430,8 @@ export function BoardEditor({
       return
     }
     if (stateRef.current === 'conflict') toast.error(t('Last changes not saved because of a conflict'))
-    if (readOnly || (stateRef.current !== 'dirty' && stateRef.current !== 'saving')) return then()
+    // Words typed a moment ago may not have been reported yet
+    if (readOnly || stateRef.current === 'conflict' || (stateRef.current !== 'dirty' && stateRef.current !== 'saving' && !editingText.current)) return then()
     leaving.current = then
     let done = false
     const go = () => {
@@ -410,7 +443,7 @@ export function BoardEditor({
       next?.()
     }
     afterSave.current = go
-    if (stateRef.current === 'dirty') flush()
+    if (stateRef.current === 'dirty' || editingText.current) flush()
     setTimeout(() => {
       if (!done) toast.error(t('The last change to the board couldn’t be saved in time'))
       go()
@@ -435,11 +468,27 @@ export function BoardEditor({
           break
         case 'editing':
           editingText.current = d.on
+          setTyping(d.on)
           // Typing ended without a change: load a foreign version that arrived in the meantime now
           if (!d.on && !readOnly && stateRef.current === 'saved' && versionRef.current !== base.current && !own.current.has(versionRef.current)) reload()
           break
         case 'select':
           setSel(d.info)
+          break
+        case 'rect':
+          elRect.current = d.rect
+          break
+        case 'caret':
+          setCaret(d.state)
+          break
+        case 'scroll':
+          if (page) page.current = d.y
+          break
+        case 'scripted':
+          if (!readOnly)
+            toast.withAction(t('A script of the page sets this text, so it can’t be typed over here.'), t('Change in chat'), () =>
+              onAskChatRef.current({ id: d.id, label: d.text ? `“${d.text.slice(0, 60)}”` : d.id, html: d.html })
+            )
           break
         case 'multi':
           setMulti(d.ids)
@@ -490,7 +539,12 @@ export function BoardEditor({
             if (ids.length) send({ cmd: 'selectMany', ids })
           }
           if (panelRef.current === 'vars') send({ cmd: 'getVars' })
+          if (page) {
+            send({ cmd: 'direct', on: true })
+            if (page.current) send({ cmd: 'scrollTo', y: page.current })
+          }
           if (startRef.current) {
+            frame.current?.focus() // without focus in the frame there is no caret
             send({ cmd: 'selectAt', x: startRef.current.x, y: startRef.current.y })
             startRef.current = null
           }
@@ -519,7 +573,7 @@ export function BoardEditor({
   /** Position in the iframe (window coordinates of the board) → screen */
   const toScreen = (cx: number, cy: number) => {
     const r = frame.current?.getBoundingClientRect()
-    const k = r && board.width ? r.width / board.width : 1
+    const k = r && board.width && !page ? r.width / board.width : 1
     return { x: (r?.left ?? 0) + cx * k, y: (r?.top ?? 0) + cy * k }
   }
   const pins = comments
@@ -585,6 +639,17 @@ export function BoardEditor({
     setStageW(el.clientWidth)
     return () => ro.disconnect()
   }, [])
+  // Narrow (content panel next to the chat): the board gets the room, layers and properties only on request
+  const [rootW, setRootW] = useState(0)
+  useEffect(() => {
+    const el = rootEl.current
+    if (!el || page || slots) return
+    const ro = new ResizeObserver(() => setRootW(el.clientWidth))
+    ro.observe(el)
+    setRootW(el.clientWidth)
+    return () => ro.disconnect()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const narrow = rootW > 0 && rootW < 900
   const scale = zoom === 'fit' ? Math.min(1, Math.max(0.1, (stageW - 48) / board.width)) : zoom
 
   const tbtn = (active: boolean) =>
@@ -647,8 +712,36 @@ export function BoardEditor({
   const iframe = (w: number, h: number, k: number) => (
     <iframe ref={frame} key={src} title={board.name} src={src} sandbox="allow-scripts" className="origin-top-left border-0 bg-white" style={{ width: w, height: h, transform: k === 1 ? undefined : `scale(${k})` }} />
   )
+  /** Pictures are part of the HTML: one too many would make every further save fail, so check first */
+  const replaceImage = async (id: string, value: string) => {
+    const now = lastHtml.current ?? (await invoke('hub.design.boardHtml', artifactId, board.id).catch(() => ''))
+    if (now.length + value.length > 1_900_000) return void toast.error(t('No room left for this image: a page may have at most 2 MB in total.'))
+    send({ cmd: 'src', id, value })
+  }
+  const frameScale = () => {
+    const r = frame.current?.getBoundingClientRect()
+    return r && board.width && !page ? r.width / board.width : 1
+  }
   const overlays = (
     <>
+      {!readOnly && tool === 'select' && !composer && !card && multi.length < 2 && sel && !sel.isBody && !sel.generated && (
+        <FormatBar
+          info={sel}
+          typing={typing}
+          caret={caret}
+          frame={frame}
+          rect={elRect}
+          scale={frameScale}
+          color={cssColorToHex(sel.styles.color ?? '')}
+          swatches={SWATCHES}
+          onStyle={(styles) => send({ cmd: 'style', id: sel.id, styles })}
+          onFormat={(what, value) => send({ cmd: 'format', what, value })}
+          onHref={(value) => send({ cmd: 'href', id: sel.id, value })}
+          onSrc={(value) => void replaceImage(sel.id, value)}
+          onAction={(cmd) => send({ cmd, id: sel.id })}
+          onAskChat={askChat}
+        />
+      )}
       {composer && (
         <CommentComposer
           x={composer.sx}
@@ -741,9 +834,43 @@ export function BoardEditor({
       </>
     )
 
+  const panelToggle = (
+    <button type="button" aria-label={t('Properties')} aria-pressed={showPanel} data-tip={t('Properties')} className={tbtn(showPanel)} onClick={() => setShowPanel((v) => !v)}>
+      <SlidersHorizontal size={14} />
+    </button>
+  )
+
+  // Page view: nothing moves, only a slim bar on top; properties open on the right on request
+  if (page)
+    return (
+      <div ref={rootEl} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none" onKeyDown={onRootKey}>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="@container flex h-10 flex-none items-center gap-1 border-b border-line-soft px-2">
+            {tools}
+            <span className="ml-2 min-w-0 flex-1 truncate text-[12.5px] text-muted">
+              <span className="hidden @[680px]:inline">{t('Click a text and type.')}</span>
+            </span>
+            <span className="flex-none px-1">{statusEl}</span>
+            {panelToggle}
+            <Button size="sm" variant="primary" onClick={() => leave(onBack)} title={t('Stop editing (Esc)')}>
+              {t('Done', undefined, 'finish')}
+            </Button>
+          </div>
+          {conflictBar}
+          <iframe ref={frame} key={src} title={board.name} src={src} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />
+          {overlays}
+        </div>
+        {showPanel && (
+          <aside className="flex w-[264px] flex-none flex-col border-l border-line-soft" aria-label={t('Properties')}>
+            {panelBody}
+          </aside>
+        )}
+      </div>
+    )
+
   return (
     <div ref={rootEl} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none" onKeyDown={onRootKey}>
-      <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label={t('Layers and boards')}>
+      {!narrow && <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label={t('Layers and boards')}>
         <div className="flex h-9 flex-none items-center gap-1 px-2" role="tablist">
           {(['layers', 'boards'] as const).map((id) => (
             <button
@@ -759,7 +886,7 @@ export function BoardEditor({
           ))}
         </div>
         {tab === 'boards' ? boardsPanel : layers}
-      </aside>
+      </aside>}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">
           {leading}
@@ -773,7 +900,7 @@ export function BoardEditor({
               {tools}
             </>
           )}
-          <span className="ml-auto">{statusEl}</span>
+          <span className="ml-auto truncate">{statusEl}</span>
           <MenuButton
             label={t('Zoom')}
             placement="bottom-end"
@@ -787,6 +914,7 @@ export function BoardEditor({
           >
             {Math.round(scale * 100)} % <ChevronDown size={12} />
           </MenuButton>
+          {narrow && !readOnly && panelToggle}
           {trailing}
         </div>
         {conflictBar}
@@ -797,7 +925,7 @@ export function BoardEditor({
         </div>
         {overlays}
       </div>
-      {!readOnly && (
+      {!readOnly && (!narrow || showPanel) && (
         <aside className="flex w-[264px] flex-none flex-col border-l border-line-soft" aria-label={t('Properties')}>
           <div className="flex h-9 flex-none items-center gap-0.5 border-b border-line-soft px-1.5" role="tablist">
             {(
@@ -921,6 +1049,14 @@ function Properties({
 }) {
   const textTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const appliedText = useRef(info?.text ?? null)
+  // Typed right in the board: the field shows it, unless it is being typed in here
+  const textField = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = textField.current
+    if (!el || info?.text == null || document.activeElement === el) return
+    el.value = info.text
+    appliedText.current = info.text
+  }, [info?.text])
   const applyText = (v: string) => {
     if (textTimer.current) clearTimeout(textTimer.current)
     textTimer.current = null
@@ -933,7 +1069,7 @@ function Properties({
     <div className="min-h-0 flex-1 overflow-y-auto">
       {!info ? (
         <p className="px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-          {t('Click an element in the board or choose one in the layers on the left. Double-click edits text directly, Delete removes, Esc selects the surrounding element.')}
+          {t('Click an element in the board or choose one in the layers on the left. Double-click (or a second click) edits text directly, Delete removes, Esc selects the surrounding element.')}
         </p>
       ) : (
         <>
@@ -948,6 +1084,7 @@ function Properties({
               {info.text !== null && (
                 <Section title={t('Text')}>
                   <textarea
+                    ref={textField}
                     aria-label={t('Text')}
                     defaultValue={info.text}
                     rows={3}

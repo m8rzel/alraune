@@ -118,12 +118,11 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
         </a>
       )}
       {/* Sandboxed: own scheme, without allow-same-origin */}
-      {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} showBoard={board} />}
-      {/* Old HTML draft: the same editing surface, the first change converts it */}
+      {/* Design or old HTML draft: one and the same surface – the first change converts a draft without ending the editing */}
+      {url && a.kind === 'html' && design !== null && !model && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} showBoard={design ? board : undefined} asDraft={!design} />}
       {url && a.kind === 'html' && design === false && model && (
         <iframe key={`${a.version}#${nonce}`} title={a.title} src={`${url}?v=${a.version}#lang=${getLocale()}`} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />
       )}
-      {url && a.kind === 'html' && design === false && !model && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} asDraft />}
       {/* Markdown rendered like in the chat (with comment pins) instead of the preview page in the iframe */}
       {url && a.kind === 'markdown' && <CurrentMarkdown key={`${a.id}#${nonce}`} artifact={a} />}
       {url && a.kind !== 'link' && a.kind !== 'html' && a.kind !== 'markdown' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}

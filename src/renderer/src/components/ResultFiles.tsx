@@ -3,7 +3,7 @@
 // they are; if one is missing (deleted, another device), the tile appears quietly grayed out.
 import { Box, ChevronLeft, ChevronRight, ExternalLink, File, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, FolderDown, FolderInput, FolderOpen } from 'lucide-react'
 import { t, tn } from '@shared/i18n'
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import type { ResultFileEntry, ResultFileInfo } from '@shared/api/files'
 import { displayPath, formatSize, isMedia, isOpenable, isPlayable, mediaUrl, pathsOf, type ResultFile, type ResultFileKind } from '@shared/result-files'
 import { friendlyError, invoke, onUiEvent, useApi } from '../lib/api'
@@ -82,6 +82,12 @@ async function openFile(path: string) {
   if (!(await invoke('files.open', path).catch(() => false))) toast.error(t('This file can’t be opened directly – “Show in Finder” always works'))
 }
 
+/** Right click: copy, save, share or show the file itself. Without the file the browser event stays as it is. */
+const fileMenu = (path: string) => (e: MouseEvent) => {
+  e.preventDefault()
+  void invoke('files.menu', path, e.clientX, e.clientY).catch(() => undefined)
+}
+
 function missingText(device?: string): string {
   return device ? t('Located on “{device}”', { device }) : t('No longer available')
 }
@@ -98,7 +104,7 @@ function FileTile({ f, info, root, missingNote, onOpen }: { f: ResultFile; info?
   // Images: large preview without frame text
   if (f.kind === 'image' && exists && thumb !== null)
     return (
-      <button type="button" onClick={onOpen} title={title} aria-label={t('View {name}', { name })} className="group/rf relative h-[132px] w-[176px] flex-none overflow-hidden rounded-[12px] border border-line bg-raised2 hover:border-line3">
+      <button type="button" onClick={onOpen} onContextMenu={fileMenu(f.path)} title={title} aria-label={t('View {name}', { name })} className="group/rf relative h-[132px] w-[176px] flex-none overflow-hidden rounded-[12px] border border-line bg-raised2 hover:border-line3">
         {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full items-center justify-center"><Spinner /></span>}
         <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/55 to-transparent px-2 pt-4 pb-1.5 text-left text-[11.5px] text-white opacity-0 group-hover/rf:opacity-100">{name}</span>
       </button>
@@ -107,6 +113,7 @@ function FileTile({ f, info, root, missingNote, onOpen }: { f: ResultFile; info?
     <button
       type="button"
       onClick={onOpen}
+      onContextMenu={exists ? fileMenu(f.path) : undefined}
       title={title}
       className={cx('flex h-[132px] w-[176px] flex-none flex-col overflow-hidden rounded-[12px] border border-line bg-surface text-left', exists ? 'hover:border-line3' : 'opacity-60')}
     >
@@ -144,9 +151,9 @@ function LargeMedia({ f, info, single, onOpen, fallback }: { f: ResultFile; info
   if (!exists || failed || (image ? src === null : !playsHere(f, info))) return <>{fallback}</>
   const box = cx('max-w-full flex-none overflow-hidden rounded-[14px] border border-line bg-raised2', single ? 'h-[360px]' : 'h-[240px]')
   if (!image)
-    return <video data-testid="chat-video" src={mediaUrl(f.path, mtime)} controls playsInline preload="metadata" aria-label={name} title={name} onError={() => setFailed(true)} className={cx(box, 'min-w-[200px] object-contain')} />
+    return <video data-testid="chat-video" src={mediaUrl(f.path, mtime)} controls playsInline preload="metadata" aria-label={name} title={name} onError={() => setFailed(true)} onContextMenu={fileMenu(f.path)} className={cx(box, 'min-w-[200px] object-contain')} />
   return (
-    <button type="button" data-testid="chat-image" onClick={onOpen} title={name} aria-label={t('View {name}', { name })} className={cx(box, 'flex min-w-[120px] items-center justify-center hover:border-line3')}>
+    <button type="button" data-testid="chat-image" onClick={onOpen} onContextMenu={fileMenu(f.path)} title={name} aria-label={t('View {name}', { name })} className={cx(box, 'flex min-w-[120px] items-center justify-center hover:border-line3')}>
       {src ? <img src={src} alt={name} className="h-full max-w-full object-scale-down" /> : <Spinner />}
     </button>
   )
@@ -282,9 +289,9 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
             {missingNote}
           </div>
         ) : plays ? (
-          <video key={f.path} src={mediaUrl(f.path, info?.mtime ?? f.mtime)} controls autoPlay playsInline aria-label={nameOf(f.path)} onError={() => setUnplayable(f.path)} className="max-h-full max-w-full" />
+          <video key={f.path} src={mediaUrl(f.path, info?.mtime ?? f.mtime)} controls autoPlay playsInline aria-label={nameOf(f.path)} onError={() => setUnplayable(f.path)} onContextMenu={fileMenu(f.path)} className="max-h-full max-w-full" />
         ) : big ? (
-          <img src={big} alt={nameOf(f.path)} className="max-h-full max-w-full object-contain" />
+          <img src={big} alt={nameOf(f.path)} onContextMenu={fileMenu(f.path)} className="max-h-full max-w-full object-contain" />
         ) : head !== null && f.kind === 'text' && /\.(md|markdown)$/i.test(f.path) ? (
           <div className="selectable h-full w-full overflow-auto bg-surface px-8 py-6">
             <Markdown text={head} className="mx-auto max-w-[760px]" />

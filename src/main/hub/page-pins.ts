@@ -42,6 +42,24 @@ ${PIN_JS}
   else start()
 })()`
 
+// Page view and in-place editing show the same spot: reports the scroll position and jumps to it on request
+const SCROLL_SCRIPT = `(function () {
+  var parentWin = window.parent
+  addEventListener('scroll', function () { parentWin.postMessage({ __ls: 1, type: 'scroll', y: Math.round(scrollY) }, '*') }, { passive: true })
+  addEventListener('message', function (ev) {
+    var m = ev.data
+    if (ev.source === parentWin && m && m.__ls === 1 && m.cmd === 'scrollTo' && Number.isFinite(m.y)) scrollTo({ top: m.y, behavior: 'instant' })
+  })
+  parentWin.postMessage({ __ls: 1, type: 'scrollReady' }, '*')
+})()`
+
+/** Inserts the scroll script into an HTML page (page view of an artifact). */
+export function withPageScroll(html: string): string {
+  const tag = `<script ${EDITOR_MARK}>${SCROLL_SCRIPT}</script>`
+  const i = html.toLowerCase().lastIndexOf('</body>')
+  return i < 0 ? html + tag : html.slice(0, i) + tag + html.slice(i)
+}
+
 /** Inserts the pin script into an HTML page (before </body>, otherwise at the end). */
 export function withPagePins(html: string): string {
   const tag = `<script ${EDITOR_MARK}>${SCRIPT}</script>`
