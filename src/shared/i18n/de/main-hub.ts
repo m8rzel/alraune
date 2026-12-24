@@ -488,6 +488,8 @@ export default {
   'The connector “{name}” should connect to this address: {target}': 'Der Connector „{name}“ soll sich mit dieser Adresse verbinden: {target}',
   // 3D models
   'This 3D model is damaged': 'Dieses 3D-Modell ist beschädigt',
+  'This is not a 3D model': 'Das ist kein 3D-Modell',
+  'The model was changed in the meantime. Open it again.': 'Das Modell wurde inzwischen geändert. Öffne es neu.',
   'There is no drawing for this model': 'Für dieses Modell gibt es keine Zeichnung',
   'This device cannot draw the 3D view': 'Dieses Gerät kann die 3D-Ansicht nicht zeichnen',
   'The 3D files of the app are missing. Reinstall the app.': 'Die 3D-Dateien der App fehlen. Installiere die App neu.',

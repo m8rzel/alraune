@@ -6,11 +6,12 @@ import {
   Points, PointsMaterial, Raycaster, RepeatWrapping, ReplaceStencilOp, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { MODEL_DRAWN, unpackGeometry, type ModelCircle, type ModelInfo, type SectionSetting, type SnapshotOptions } from '@shared/model3d'
+import { MODEL_DRAWN, unpackGeometry, type ModelCircle, type ModelInfo, type SectionSetting, type ModelSizePreview, type SnapshotOptions, type Vec3 } from '@shared/model3d'
 import type { FilmAnswer, FilmOptions } from '@shared/model-scene'
 import { LOAD_CSS, loadTabs, type LoadTabs } from './load/view'
 import { TRY_CSS, tryView } from './try/view'
 import { nearestOnSegment, onCircle } from './pick'
+import { SIZES_CSS, sizesPanel, unzip } from './sizes'
 import { translator, viewerLanguage } from './viewer-text'
 
 type Axis = SectionSetting['axis']
@@ -31,7 +32,7 @@ const CSS = `
 .m-root button[aria-pressed=true]{background:var(--on);color:var(--onink)}
 .m-tabs{position:absolute;left:50%;top:12px;transform:translateX(-50%);display:flex;gap:2px;padding:3px}
 .m-tabs button{height:28px}
-.m-side{position:absolute;left:12px;top:12px;width:230px;max-width:calc(100% - 24px);max-height:calc(100% - 90px);overflow:auto;box-sizing:border-box;padding:6px}
+.m-side{position:absolute;left:12px;top:56px;width:230px;max-width:calc(100% - 24px);max-height:calc(100% - 134px);overflow:auto;box-sizing:border-box;padding:6px}
 .m-part{display:flex;align-items:center;gap:8px;width:100%;height:auto!important;padding:6px 8px!important;text-align:left}
 .m-part i{width:12px;height:12px;border-radius:4px;flex:none;border:1px solid var(--line)}
 .m-part span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -99,10 +100,10 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
   const t = translator(lang)
   document.documentElement.lang = lang
   const num = (n: number, d = 2): string => n.toLocaleString(lang, { maximumFractionDigits: d })
-  const model = unpackGeometry(data)
+  let model = unpackGeometry(data)
   host.replaceChildren()
   const style = el('style')
-  style.textContent = CSS + TRY_CSS + LOAD_CSS
+  style.textContent = CSS + TRY_CSS + LOAD_CSS + SIZES_CSS
   // Thumbnails show only the part (hub/thumbnail-render.ts)
   const root = el('div', /[#&]thumb/.test(location.hash) ? 'm-root m-thumb' : 'm-root')
   host.append(style, root)
@@ -127,7 +128,9 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
   const min = new Vector3(...info.min)
   const size = new Vector3(...info.size)
   const center = min.clone().addScaledVector(size, 0.5)
-  const diag = Math.max(size.length(), 0.001)
+  let diag = Math.max(size.length(), 0.001)
+  /** The size the distance of the camera was chosen for */
+  let seen = diag
   const scene = new Scene()
   const camera = new PerspectiveCamera(30, 1)
   camera.up.set(0, 0, 1)
@@ -139,12 +142,12 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
 
   const plane = new Plane(new Vector3(-1, 0, 0), 0)
   let section: SectionSetting | null = null
-  const parts = model.parts.map((p, i) => {
+  const build = (infos: ModelInfo['parts']) => model.parts.map((p, i) => {
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(p.positions, 3))
     g.setAttribute('normal', new BufferAttribute(p.normals, 3, true))
     g.setIndex(new BufferAttribute(p.indices, 1))
-    const color = new Color(info.parts[i]?.color ?? '#8fa3b8')
+    const color = new Color(infos[i]?.color ?? '#8fa3b8')
     const body = new Mesh(g, new MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.05, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
     body.renderOrder = 1000
     const eg = new BufferGeometry()
@@ -166,6 +169,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
     scene.add(body, edges, ...cut)
     return { body, edges, cut, cap, on: true }
   })
+  const parts = build(info.parts)
   let showEdges = true
   /** Load test: this part is drawn by the test itself, the others are only hinted at */
   let tested: number | null = null
@@ -230,6 +234,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
     camera.position.copy(center).addScaledVector(d, dist * 1.22)
     clip()
     controls.target.copy(center)
+    seen = diag
     controls.update()
   }
 
@@ -447,12 +452,21 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
     applySection()
   }, true)
   const list = el('div', 'm-side m-card')
-  const listButton = button('Parts', () => {
-    list.hidden = !list.hidden
-    listButton.setAttribute('aria-pressed', String(!list.hidden))
-  }, false)
-  list.hidden = true
-  info.parts.forEach((p, i) => {
+  const side = (open: 'parts' | 'sizes' | null): void => {
+    list.hidden = open !== 'parts'
+    sizes.node.hidden = open !== 'sizes'
+    listButton.setAttribute('aria-pressed', String(open === 'parts'))
+    sizesButton.setAttribute('aria-pressed', String(open === 'sizes'))
+  }
+  const listButton = button('Parts', () => side(list.hidden ? 'parts' : null), false)
+  const sizesButton = button('Sizes', () => side(sizes.node.hidden ? 'sizes' : null), false)
+  const sizes = sizesPanel(info, { t, button }, swap, () => {
+    sizesButton.hidden = false
+    // Beside the part in a wide window; in a narrow one it would cover it
+    if (root.clientWidth >= 760 && list.hidden) side('sizes')
+  })
+  list.hidden = sizes.node.hidden = sizesButton.hidden = true
+  const listParts = (infos: ModelInfo['parts']): void => list.replaceChildren(...infos.map((p, i) => {
     const b = el('button', 'm-part')
     b.type = 'button'
     const dot = el('i')
@@ -470,10 +484,11 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
       mark()
       applySection()
     })
-    list.append(b)
-  })
-  bar.append(views, button('Fit', () => look(camera.position.clone().sub(controls.target).toArray())), sectionButton, measureButton, edgeButton, listButton)
-  const three = [gl.domElement, bar, list, sectionPanel, measurePanel]
+    return b
+  }))
+  listParts(info.parts)
+  bar.append(views, button('Fit', () => look(camera.position.clone().sub(controls.target).toArray())), sectionButton, measureButton, edgeButton, listButton, sizesButton)
+  const three = [gl.domElement, bar, list, sizes.node, sectionPanel, measurePanel]
   const tabs = el('div', 'm-tabs m-card')
   const scenes = info.scenes?.length ? tryView(info.scenes, info, parts.map((p) => p.body.geometry), model.parts, { t, button }) : null
   type Tab = '3D' | 'Drawing' | 'Try it' | number
@@ -505,9 +520,50 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
   })
   tabs.append(...tabButtons.map(([, b]) => b))
   sheet.node.hidden = true
-  const total = el('div', 'm-size', `${info.size.map((n) => num(n, 1)).join(' × ')} mm`)
+  const overall = (s: Vec3): string => `${s.map((n) => num(n, 1)).join(' × ')} mm`
+  const total = el('div', 'm-size', overall(info.size))
   gl.domElement.setAttribute('aria-label', info.title)
-  root.append(gl.domElement, total, list, sectionPanel, measurePanel, bar, sheet.node, ...(scenes ? [scenes.node] : []), ...(tests ? [tests.node] : []), tabs)
+  root.append(gl.domElement, total, list, sizes.node, sectionPanel, measurePanel, bar, sheet.node, ...(scenes ? [scenes.node] : []), ...(tests ? [tests.node] : []), tabs)
+  /** The same model with other sizes: only the shape changes, the view stays */
+  async function swap({ info: next, data: packed }: ModelSizePreview): Promise<void> {
+    model = unpackGeometry(await unzip(packed))
+    const hidden = parts.map((p) => !p.on)
+    for (const p of parts) {
+      scene.remove(p.body, p.edges, ...p.cut)
+      p.cap.material.map?.dispose()
+      for (const m of [p.body, p.edges, ...p.cut]) {
+        m.geometry.dispose()
+        ;(m.material as MeshBasicMaterial).dispose()
+      }
+    }
+    const before = center.clone()
+    min.set(...next.min)
+    size.set(...next.size)
+    center.copy(min).addScaledVector(size, 0.5)
+    diag = Math.max(size.length(), 0.001)
+    parts.splice(0, parts.length, ...build(next.parts))
+    parts.forEach((p, i) => (p.on = !hidden[i]))
+    listParts(next.parts)
+    total.textContent = overall(next.size)
+    sheet.set(model.drawing)
+    // The part stays in the middle; if it outgrows the picture, the camera moves back
+    const away = camera.position.clone().sub(controls.target)
+    controls.target.add(center).sub(before)
+    if (diag > seen * 1.15) {
+      away.multiplyScalar(diag / seen)
+      seen = diag
+    }
+    camera.position.copy(controls.target).add(away)
+    controls.update()
+    clip()
+    picks = []
+    showPicks()
+    if (section) {
+      const k = { x: 0, y: 1, z: 2 }[section.axis]
+      const lo = min.getComponent(k)
+      setSection({ ...section, at: Math.min(lo + size.getComponent(k), Math.max(lo, section.at ?? lo)) })
+    } else applySection()
+  }
   window.addEventListener('keydown', (e) => e.key === 'Escape' && measuring && setMeasuring(false))
   new ResizeObserver(() => {
     resize()
@@ -565,17 +621,18 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
 }
 
 /** Drawing sheet with zooming (wheel, pinch) and panning */
-function drawingSheet(svg: string, t: (s: string) => string): { node: HTMLElement; fit: () => void } {
+function drawingSheet(svg: string, t: (s: string) => string): { node: HTMLElement; fit: () => void; set: (svg: string) => void } {
   const node = el('div', 'm-sheet')
   if (!svg) {
     node.append(el('div', 'm-note', t('There is no drawing for this model.')))
-    return { node, fit: () => undefined }
+    return { node, fit: () => undefined, set: () => undefined }
   }
   const img = el('img')
   img.alt = t('Drawing')
   img.draggable = false
   // As an image, scripts in the SVG would never run
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  const set = (s: string): void => void (img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`)
+  set(svg)
   node.append(img)
   const [W, H] = [420, 297]
   let k = 1
@@ -634,5 +691,5 @@ function drawingSheet(svg: string, t: (s: string) => string): { node: HTMLElemen
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
   })
   for (const n of ['pointerup', 'pointercancel'] as const) node.addEventListener(n, (e) => fingers.delete(e.pointerId))
-  return { node, fit }
+  return { node, fit, set }
 }

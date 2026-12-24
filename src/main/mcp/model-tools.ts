@@ -7,6 +7,7 @@ import { editSource, type ModelInfo } from '@shared/model3d'
 import type { LoadCase, LoadResult } from '@shared/model-load'
 import { buildModelPage, computeLoads, loadPicture, modelFilm, modelPicture, pageWith, type BuiltModel } from '../cad/builder'
 import { isModelArtifact, modelInfoOf } from '../cad/models'
+import { plainCases, rebuild } from '../cad/sizes'
 import type { CoordinatorToolDef } from '../coordinator/tools'
 import { getCtx, getRepo } from '../context'
 import { getVersionPath } from '../hub/library'
@@ -37,6 +38,7 @@ export function modelSummary(i: ModelInfo, logs: string[] = []): string {
   return [
     `Size ${i.size.map((x) => n(x)).join(' × ')} mm (X × Y × Z), lowest corner at ${i.min.map((x) => n(x)).join(', ')}; volume ${n(i.volume / 1000, 3)} cm³, surface ${n(i.area / 100)} cm².`,
     ...(i.parts.length > 1 ? i.parts.map((p) => `- ${p.name}: ${p.size.map((x) => n(x)).join(' × ')} mm, ${n(p.volume / 1000, 3)} cm³`) : []),
+    ...(i.sizes ? [`Sliders: ${i.sizes.map((x) => `${x.label} ${n(x.value)} ${x.unit} (${n(x.min)}–${n(x.max)})`).join(', ')}`] : []),
     ...(i.warnings.length ? ['Warnings:', ...i.warnings.map((w) => `- ${w}`)] : []),
     ...(logs.length ? ['console.log:', ...logs] : [])
   ].join('\n')
@@ -67,9 +69,6 @@ function modelOf(scope: Scope, id: string, version?: number): { title: string; v
 function unchanged(id: string, version: number): void {
   if (getRepo().getArtifact(id)?.version !== version) throw new ToolError('The model was changed in the meantime. Read it again with model_read and repeat the change.')
 }
-
-/** The cases as the agent wrote them */
-const plainCases = (l: (LoadCase & { result: LoadResult })[] = []): LoadCase[] => l.map(({ result: _, ...c }) => c)
 
 const source = z.string().min(1).describe('JavaScript that builds the part and ends with return; read model_guide first')
 const edits = z
@@ -118,15 +117,10 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
       { artifact_id: z.string().min(1), source: source.optional(), edits, note: z.string().optional().describe('Briefly: what changed') },
       async (a) => {
         const saved = modelOf(scope, a.artifact_id)
-        const old = saved.info.loads
-        let m = await buildModelPage(saved.title, nextSource(saved.info.source, a), saved.info.scenes, old ? old.length * 180_000 : 0)
-        let tests = ''
-        if (old) {
-          // The shape has changed, so the old results are worth nothing
-          const { errors, ...loads } = await computeLoads(m.html, plainCases(old))
-          m = { ...(await pageWith(m.html, { loads })), logs: m.logs }
-          tests = `\nLoad tests computed again:\n${loads.cases.map(loadText).join('\n')}${errors.length ? `\nRemoved because they no longer fit; set them anew with model_loads:\n${errors.map((e) => `- ${e}`).join('\n')}` : ''}`
-        }
+        const m = await rebuild(saved.info, nextSource(saved.info.source, a))
+        const tests = saved.info.loads
+          ? `\nLoad tests computed again:\n${(m.info.loads ?? []).map(loadText).join('\n')}${m.errors.length ? `\nRemoved because they no longer fit; set them anew with model_loads:\n${m.errors.map((e) => `- ${e}`).join('\n')}` : ''}`
+          : ''
         unchanged(a.artifact_id, saved.version)
         const art = saveModelVersion(scope, a.artifact_id, m.html, a.note)
         const again = m.info.scenes ? ' Its scenes in "Try it" stay: check them with model_scenes (artifact_id alone), the shape has changed.' : ''

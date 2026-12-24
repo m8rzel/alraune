@@ -1,7 +1,9 @@
 // Cheat sheet for model_create, returned by model_guide. Every call in the examples is checked by tests/cad-run.test.ts.
 export const MODEL_EXAMPLES: Record<string, string> = {
   bracket: `// Angle bracket with two screw holes and an inner fillet
-const width = 60, depth = 30, height = 45, wall = 5, hole = 6
+const width = param('Width', 60, { min: 55, max: 120 }), height = param('Height', 45, { min: 25, max: 100 })
+const hole = param('Hole', 6, { min: 3, max: 10, step: 0.5 })
+const depth = 30, wall = 5
 const base = box(width, depth, wall)
 const back = box(wall, depth, height)
 const holes = [25, 45].map((x) => cylinder(hole / 2, wall + 2, { at: [x, depth / 2, -1] }))
@@ -46,7 +48,7 @@ export const MODEL_BOUNDARY =
 export const modelGuide = (): string => `# Building 3D models
 
 The code is plain JavaScript (async, no import/export) that ends with \`return\`. All functions of brepjs are already in scope. Units are millimeters, Z points up, "front" is seen along +Y. Angles in rotate() are degrees.
-Return one shape or a list \`[{ shape, name, color: '#rrggbb' }, …]\` for several parts. Put the dimensions as named constants at the top, so later changes only touch numbers. console.log() output comes back in the answer.
+Return one shape or a list \`[{ shape, name, color: '#rrggbb' }, …]\` for several parts. Put the dimensions as named constants at the top, so later changes only touch numbers. Sizes the user may want to change get a slider: \`const width = param('Width', 60, { min: 40, max: 120, step: 1 })\` returns the number; label in the language of the user, text and number written directly in the call. Give two to six such sizes, with limits within which the part still works, and derive everything else from them (positions of holes, ribs), so that no value breaks the shape; the build tries both ends of every slider and warns. \`unit: '°'\` or \`unit: ''\` for angles and counts. console.log() output comes back in the answer.
 
 ## Solids
 - \`box(x, y, z)\` starts at the origin and grows into +X +Y +Z. Careful: with \`{ at: [x, y, z] }\` that point is the CENTER of the box; \`{ centered: true }\` centers it on the origin. To place a corner, use \`shape(box(x, y, z)).translate([x0, y0, z0]).val\`.

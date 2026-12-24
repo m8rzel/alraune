@@ -148,6 +148,17 @@ export function spread(values: ArrayLike<number>, size: number, pairs: Int32Arra
   return out
 }
 
+/** The area on a part whose bounding box has changed: it keeps its relative place, so a load at the end stays at the end */
+export function moveArea(a: LoadArea, from: Box, to: Box): LoadArea {
+  const map = (p: Vec3): Vec3 => p.map((v, k) => to.min[k] + (v - from.min[k]) * (from.size[k] > 0 ? to.size[k] / from.size[k] : 1)) as Vec3
+  const facing = a.facing ? { facing: a.facing } : {}
+  return 'at' in a ? { at: map(a.at), radius: a.radius, ...facing } : { min: map(a.min), max: map(a.max), ...facing }
+}
+export interface Box {
+  min: Vec3
+  size: Vec3
+}
+
 export function inArea(a: LoadArea, p: ArrayLike<number>, n: ArrayLike<number>): boolean {
   if (a.facing && (a.facing[0] * n[0] + a.facing[1] * n[1] + a.facing[2] * n[2]) / (Math.hypot(...a.facing) || 1) < 0.7) return false
   if ('at' in a) return Math.hypot(p[0] - a.at[0], p[1] - a.at[1], p[2] - a.at[2]) <= a.radius

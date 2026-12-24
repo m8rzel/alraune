@@ -1,7 +1,7 @@
 // The answer of the builder window is untrusted: the model's code runs in the same page and could return anything.
 import { z } from 'zod'
 import { LOAD_CASES_MAX, type LoadCase, type LoadResult, type ModelLoads } from '@shared/model-load'
-import { MODEL_MAX_PARTS, type BuildAnswer } from '@shared/model3d'
+import { MODEL_MAX_PARTS, SIZES_MAX, type BuildAnswer } from '@shared/model3d'
 
 const num = z.number().finite()
 const vec = z.tuple([num, num, num])
@@ -16,6 +16,7 @@ const answer = z.discriminatedUnion('ok', [
       volume: num,
       area: num,
       warnings: z.array(z.string().max(1000)).max(200),
+      sizes: z.array(z.object({ label: z.string().min(1).max(40), value: num, min: num, max: num, step: num.positive(), unit: z.string().max(6) })).max(SIZES_MAX),
       logs: z.array(z.string().max(1000)).max(100),
       // Checked by hand: a regular expression over many megabytes is slow
       data: z.string()

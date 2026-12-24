@@ -4,6 +4,7 @@ import { DesignViewer } from './DesignViewer'
 import { CurrentMarkdown, PdfWithPins } from './DocPins'
 import { CsvTable, PdfFrame, isCsvPath, isPdfPath } from './FilePreviews'
 import { Markdown } from '../Markdown'
+import { useModelSizes } from './useModelSizes'
 import { useArtifactRuntime } from './ArtifactRuntime'
 import { useEffect, useRef, useState } from 'react'
 import { Columns2, ExternalLink, RotateCcw, Send, Upload, Wand2 } from 'lucide-react'
@@ -66,6 +67,7 @@ function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
   const [err, setErr] = useState<string | null>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const runtime = useArtifactRuntime(frame, artifact)
+  useModelSizes(frame, artifact.id, !!artifact.isModel)
   useEffect(() => {
     setUrl(null)
     setErr(null)

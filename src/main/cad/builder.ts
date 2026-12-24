@@ -128,7 +128,7 @@ export async function buildModelPage(title: string, source: string, scenes?: Mod
   const rest = Buffer.byteLength(JSON.stringify([source, scenes ?? []])) * 1.2 + code.length + 40_000 + spare
   const maxBytes = Math.floor((MODEL_PAGE_MAX_BYTES - rest) * 0.74)
   const r = await runBuild({ source, title, want: 'view', maxBytes })
-  const info: ModelInfo = { format: 1, unit: 'mm', title, source, size: r.size, min: r.min, volume: r.volume, area: r.area, parts: r.parts, warnings: r.warnings, ...(scenes?.length ? { scenes } : {}) }
+  const info: ModelInfo = { format: 1, unit: 'mm', title, source, size: r.size, min: r.min, volume: r.volume, area: r.area, parts: r.parts, warnings: r.warnings, ...(r.sizes.length ? { sizes: r.sizes } : {}), ...(scenes?.length ? { scenes } : {}) }
   const html = modelPage(info, r.data, code)
   if (Buffer.byteLength(html) > MODEL_PAGE_MAX_BYTES + 60_000) throw new ModelBuildError('The model is too large to save. Simplify it.')
   return { info, html, logs: r.logs }
