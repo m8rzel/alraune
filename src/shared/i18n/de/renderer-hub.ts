@@ -685,4 +685,10 @@ export default {
   'Don’t have these values yet? An agent can get them for you in the browser.': 'Du hast die Werte noch nicht? Ein Agent kann sie im Browser für dich besorgen.',
   'An agent can work out the missing details and set this up for you.': 'Ein Agent kann die fehlenden Angaben herausfinden und das für dich einrichten.',
   'Enter a name for the new account first': 'Gib zuerst einen Namen für das neue Konto ein',
+  // 3D models
+  '3D model': '3D-Modell',
+  '3D models': '3D-Modelle',
+  'As a STEP file in the “Exporte” folder': 'Als STEP-Datei im Ordner „Exporte“',
+  'Constructs a part from your description: turn, section and measure it, with a drawing and files for CAD and 3D printing.': 'Konstruiert ein Teil nach deiner Beschreibung: drehen, schneiden und messen, mit Zeichnung und Dateien für CAD und 3D-Druck.',
+  'Which part should be constructed? Dimensions help.': 'Welches Teil soll konstruiert werden? Maße helfen.',
 } satisfies Record<string, string>

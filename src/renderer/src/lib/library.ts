@@ -7,7 +7,7 @@ export type LibraryTab = 'recent' | 'artifacts' | 'chats' | 'schedules'
 export type LibrarySort = 'opened' | 'edited' | 'title'
 export type LibraryLayout = 'grid' | 'list'
 /** Content kind as on claude.ai (documents, slides, spreadsheet, …), mapped to our artifact kinds. */
-export type LibraryType = 'document' | 'slides' | 'table' | 'design' | 'data' | 'image' | 'link' | 'other'
+export type LibraryType = 'document' | 'slides' | 'table' | 'design' | 'model' | 'data' | 'image' | 'link' | 'other'
 export type OpenedWithin = 'any' | 'today' | '7d' | '30d'
 export type LibraryStatus = 'all' | 'active' | 'archived'
 
@@ -46,12 +46,13 @@ export const TAB_LABELS: Record<LibraryTab, string> = translatedLabels({
   chats: 'Chats',
   schedules: 'Scheduled tasks'
 })
-export const LIBRARY_TYPES: LibraryType[] = ['document', 'slides', 'table', 'design', 'data', 'image', 'link', 'other']
+export const LIBRARY_TYPES: LibraryType[] = ['document', 'slides', 'table', 'design', 'model', 'data', 'image', 'link', 'other']
 export const TYPE_LABELS: Record<LibraryType, string> = translatedLabels({
   document: 'Documents',
   slides: 'Slides',
   table: 'Table',
   design: 'Design',
+  model: '3D models',
   data: 'Data',
   image: 'Images',
   link: 'Links',
@@ -98,11 +99,13 @@ const DOC_EXT = ['pdf', 'doc', 'docx', 'odt', 'rtf', 'txt', 'md', 'markdown', 'p
 const SLIDE_EXT = ['ppt', 'pptx', 'key', 'odp']
 const TABLE_EXT = ['xls', 'xlsx', 'csv', 'tsv', 'ods', 'numbers']
 const DATA_EXT = ['json', 'ndjson', 'xml', 'yaml', 'yml', 'sql', 'parquet', 'sqlite', 'db']
+const MODEL_EXT = ['step', 'stp', 'stl', '3mf', 'obj', 'iges', 'igs', 'glb', 'gltf']
 const DESIGN_EXT = ['svg', 'fig', 'sketch', 'psd', 'ai', 'html', 'htm']
 
 /** Content kind of an entry. */
-export function typeOf(i: Pick<LibraryEntry, 'kind' | 'fileName' | 'path' | 'docId'>): LibraryType {
+export function typeOf(i: Pick<LibraryEntry, 'kind' | 'fileName' | 'path' | 'docId' | 'isModel'>): LibraryType {
   if (i.docId || i.kind === 'markdown') return 'document'
+  if (i.isModel) return 'model'
   if (i.kind === 'html') return 'design'
   if (i.kind === 'image') return 'image'
   if (i.kind === 'link') return 'link'
@@ -111,6 +114,7 @@ export function typeOf(i: Pick<LibraryEntry, 'kind' | 'fileName' | 'path' | 'doc
   if (SLIDE_EXT.includes(e)) return 'slides'
   if (TABLE_EXT.includes(e)) return 'table'
   if (DATA_EXT.includes(e)) return 'data'
+  if (MODEL_EXT.includes(e)) return 'model'
   if (DESIGN_EXT.includes(e)) return 'design'
   return 'other'
 }

@@ -39,7 +39,7 @@ export function ArtifactCard({ m }: { m: Message }) {
     )
   if (!a) return <div className="h-[68px] w-full max-w-[360px] animate-pulse rounded-xl border border-line bg-raised" />
   const elsewhere = a.projectId !== project.id
-  const kind = a.whiteboard ? t('Whiteboard') : a.isDesign ? (a.slides ? t('Slides') : t('Design')) : KIND_TINT[a.kind].label
+  const kind = a.isModel ? t('3D model') : a.whiteboard ? t('Whiteboard') : a.isDesign ? (a.slides ? t('Slides') : t('Design')) : KIND_TINT[a.kind].label
   const detail = a.whiteboard
     ? tn(a.notes ?? 0, '{count} element', '{count} elements')
     : a.isDesign
@@ -56,7 +56,7 @@ export function ArtifactCard({ m }: { m: Message }) {
       title={a.title}
       className="flex h-[68px] w-full max-w-[360px] items-center gap-3 rounded-xl border border-line bg-raised px-2.5 text-left transition-[background-color,border-color,box-shadow] hover:border-line3 hover:bg-hover hover:shadow-[0_1px_6px_rgba(0,0,0,0.05)] focus-visible:outline-2 focus-visible:outline-accent"
     >
-      <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} design={a.isDesign} slides={a.slides} className="h-12 w-14 flex-none rounded-lg" />
+      <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} design={a.isDesign} model={a.isModel} slides={a.slides} className="h-12 w-14 flex-none rounded-lg" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium text-ink">{a.title}</span>
         <span className="block truncate text-[12px] text-muted">

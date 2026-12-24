@@ -14,7 +14,7 @@ import { toast } from '../../lib/toast'
 import { downloadMenuEntry } from './downloadMenu'
 import { t } from '@shared/i18n'
 
-type MenuArtifact = Pick<Artifact, 'id' | 'kind' | 'title' | 'projectId' | 'threadId'> & { isDesign?: boolean }
+type MenuArtifact = Pick<Artifact, 'id' | 'kind' | 'title' | 'projectId' | 'threadId'> & { isDesign?: boolean; isModel?: boolean }
 
 export function useArtifactMenu(
   artifact: MenuArtifact,

@@ -2,7 +2,7 @@
 import type { Artifact } from './types'
 import { t } from './i18n'
 
-export type DownloadFormat = 'html' | 'zip' | 'pdf' | 'png' | 'png2x' | 'md' | 'original'
+export type DownloadFormat = 'html' | 'zip' | 'pdf' | 'png' | 'png2x' | 'md' | 'original' | 'step' | 'stl' | '3mf'
 
 export interface DownloadOption {
   format: DownloadFormat
@@ -11,9 +11,18 @@ export interface DownloadOption {
   ext: string
 }
 
-export const DOWNLOAD_FORMATS: readonly DownloadFormat[] = ['html', 'zip', 'pdf', 'png', 'png2x', 'md', 'original']
+export const DOWNLOAD_FORMATS: readonly DownloadFormat[] = ['html', 'zip', 'pdf', 'png', 'png2x', 'md', 'original', 'step', 'stl', '3mf']
 
-export function downloadOptions(kind: Artifact['kind'], isDesign: boolean): DownloadOption[] {
+export function downloadOptions(kind: Artifact['kind'], isDesign: boolean, isModel = false): DownloadOption[] {
+  if (isModel)
+    return [
+      { format: 'step', label: 'STEP', description: t('Exact shape for CAD programs and workshops'), ext: 'step' },
+      { format: '3mf', label: '3MF', description: t('For 3D printing, with parts and colors'), ext: '3mf' },
+      { format: 'stl', label: 'STL', description: t('For 3D printing, all parts in one mesh'), ext: 'stl' },
+      { format: 'pdf', label: t('Drawing (PDF)'), description: t('Technical drawing on one A3 page'), ext: 'pdf' },
+      { format: 'png', label: t('Picture (PNG)'), description: t('Four views of the model'), ext: 'png' },
+      { format: 'html', label: t('HTML file'), description: t('3D view that opens in any browser'), ext: 'html' }
+    ]
   if (isDesign)
     return [
       { format: 'html', label: t('HTML file'), description: t('One file with all boards, arrow keys to page'), ext: 'html' },

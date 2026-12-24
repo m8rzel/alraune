@@ -877,6 +877,33 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 - "New" = created in the last 7 days and never opened on this computer (local "recently opened" list, `lib/projectArtifacts.ts`).
 - Check run: `scripts/check-project-artifacts.cjs`.
 
+## 3D models
+
+A 3D model is an artifact of kind `html` that carries everything in one page: viewer, finished mesh, technical drawing and the
+source of the part (JavaScript for brepjs). `<meta name="alraune-model">` near the top tells it from other pages
+(`src/shared/model3d.ts`; in the main process `isModelArtifact`). Versions, comments, sync, share links and the iPhone therefore work as
+for any page, and none of them needs the CAD kernel. The page stays below 1.9 MB (sync limit 2 MB); if the mesh is too large it gets
+coarser, which only affects the view.
+
+- **Tools** (`src/main/mcp/model-tools.ts`, guide in `model-guide.ts`): `model_guide`, `model_check` (builds without saving),
+  `model_create`, `model_update` (edits or whole source), `model_read`. Each build answers with sizes, volume, warnings and a
+  picture. `artifact_update` and `artifact_declare` refuse models, so the source and the mesh cannot drift apart. A thread
+  keeps one model unless `new_model` is set. The guide contains the limits (no weapons or parts of them).
+- **Builder** (`src/main/cad/builder.ts`, code in `src/cad/run.ts`): the source comes from an agent or another member, so it never runs
+  in the main process. Each build gets a hidden window with the OS sandbox, no preload, its own session without network,
+  a strict CSP and 90 seconds. Its answer is untrusted and checked (`answer.ts`).
+- **View** (`src/cad/viewer.ts`, three.js): rotate, standard views, section, measuring with snapping to circle centers, parts, drawing.
+  `#lang=de` sets the language, `#thumb` shows only the part (thumbnails).
+- **Drawing** (`src/cad/drawing.ts`): A3, first-angle projection, with overall sizes and hole diameters. No tolerances, no
+  further dimensions.
+- **Export** (`src/main/cad/models.ts`): STEP and the print files (3MF, STL) are built anew from the source, exact or with a fine mesh,
+  not taken from the mesh in the page.
+- **Bundles** (`cad.vite.ts`): `out/cad/` with builder, viewer and `occt-wasm.wasm`. The kernel (Open CASCADE, LGPL-2.1 with exception)
+  stays a separate file outside the app archive (`asarUnpack`) so it can be replaced; do not inline it.
+- Traps: `box({ at })` is the center, `cylinder({ at })` the center of the base. The kernel never returns a coarser mesh once
+  a finer one exists, so mesh from coarse to fine.
+- Check run: `scripts/check-models.cjs` (after `npx electron-vite build`). Not included yet: motion, load tests, sliders.
+
 ## Library vs. the draft (docs/design/Library.dc.html)
 
 - Adopted: title, search (title and content, with highlighting), tabs Recent/Artifacts/Chats/Scheduled tasks/Imported

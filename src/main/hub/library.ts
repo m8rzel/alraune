@@ -9,6 +9,7 @@ import { ARTIFACT_SOURCE_LABELS, PAGE_PIN_BOARD, WHITEBOARD_PIN_BOARD } from '@s
 import { pinAnchorId } from '@shared/whiteboard'
 import { HARNESS_LABELS, type Artifact } from '@shared/types'
 import { emitUi } from '../bus'
+import { isModelArtifact } from '../cad/models'
 import { getCtx, getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { assertArtifactWritable, assertCanComment, commentAuthority, ownComment } from '../sync/artifact-guard'
@@ -79,7 +80,7 @@ export function designDirOf(kind: Artifact['kind'], path: string): string | null
 function toHub(a: Artifact): HubArtifact {
   // Only open comments count (as with docs)
   const c = db().prepare('SELECT COUNT(*) AS n FROM hub_artifact_comments WHERE artifact_id = ? AND resolved_at IS NULL AND parent_id IS NULL AND draft = 0').get(a.id) as Row
-  return { ...a, ...sourceFor(a), commentCount: c.n as number, isDesign: designDirOf(a.kind, a.path) !== null }
+  return { ...a, ...sourceFor(a), commentCount: c.n as number, isDesign: designDirOf(a.kind, a.path) !== null, isModel: isModelArtifact(a.kind, a.path) }
 }
 
 function requireArtifact(id: string): Artifact {
@@ -334,6 +335,7 @@ export function versionPreview(artifactId: string, version: number): ArtifactVer
   if (!existsSync(file)) throw new Error(t('The files of this version are missing'))
   const ext = extname(file).toLowerCase()
   if (designDirOf(v.kind, v.path)) return { kind: 'html', designUrl: `leitstand-artifact://${artifactId}/@v${version}/` }
+  if (isModelArtifact(v.kind, v.path)) return { kind: 'html', modelUrl: `leitstand-artifact://${artifactId}/@v${version}/` }
   if (v.kind === 'markdown') {
     // The source lies next to the generated preview page (see storage above)
     const md = readdirSync(dirname(file)).find((f) => /\.(md|markdown)$/i.test(f))
@@ -456,7 +458,10 @@ export function artifactCommentText(
   // Hint at the harness-neutral tools so every harness continues the same artifact instead of creating a new one
   const design = a.id && 'path' in a && typeof a.path === 'string' && a.kind ? designDirOf(a.kind, a.path) !== null : false
   // The message is shown in the chat as the user's message, so it follows the app language; tool names stay as they are
-  const how = design
+  const model = a.kind && a.path ? isModelArtifact(a.kind, a.path) : false
+  const how = model && a.id
+    ? t(' (3D model, id {id}; read with model_read, change with model_update)', { id: a.id })
+    : design
     ? t(' (design with several boards, id {id}; read with design_read, change boards with design_set_board, design_add_board or design_update, not artifact_update)', { id: a.id })
     : a.id && a.kind && a.kind !== 'link'
       ? t(' (id {id}; read with artifact_read, save changes as a new version with artifact_update)', { id: a.id })

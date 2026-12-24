@@ -10,5 +10,5 @@
     "noEmit": true,
     "paths": { "@shared/*": ["./src/shared/*"], "@/*": ["./src/renderer/src/*"] }
   },
-  "include": ["./src/renderer/src/**/*", "src/shared/**/*", "src/preload/api.d.ts", "src/preload/sim-jpeg.ts"]
+  "include": ["./src/renderer/src/**/*", "src/shared/**/*", "src/cad/**/*", "src/preload/api.d.ts", "src/preload/sim-jpeg.ts"]
 }

@@ -13,6 +13,7 @@ import { getCtx, getRepo } from '../context'
 import { designExportBase, readDesign } from './design'
 import { capturePng, exportBoardPng, exportDesignPdf } from './design-pdf'
 import { designDirOf, getVersionPath } from './library'
+import { isModelArtifact, modelDrawingPdf, modelPng, modelPrintFile, modelStep } from '../cad/models'
 import { exportArtifact } from './library-browse'
 import { buildZip } from './zip'
 import { markdownDocument, markdownToHtml } from './markdown-page'
@@ -390,8 +391,20 @@ export async function writeDownload(artifactId: string, format: DownloadFormat, 
   const a = requireArtifact(artifactId)
   const v = versionOf(a, version)
   const design = !!designDirOf(a.kind, getVersionPath(a.id, v))
-  if (!downloadOptions(a.kind, design).some((o) => o.format === format)) throw new Error(t('This format is not available for this kind'))
+  const model = isModelArtifact(a.kind, getVersionPath(a.id, v))
+  if (!downloadOptions(a.kind, design, model).some((o) => o.format === format)) throw new Error(t('This format is not available for this kind'))
   mkdirSync(dirname(dest), { recursive: true })
+  if (model) {
+    const { main } = versionFiles(a, v)
+    const data =
+      format === 'step' ? await modelStep(main)
+      : format === 'stl' || format === '3mf' ? await modelPrintFile(main, format)
+      : format === 'pdf' ? await modelDrawingPdf(main)
+      : format === 'png' ? await modelPng(main, 1)
+      : readFileSync(main)
+    writeFileSync(dest, data)
+    return dest
+  }
   switch (format) {
     case 'html':
       writeFileSync(dest, selfContainedHtml(a.id, v))
@@ -424,7 +437,7 @@ export async function writeDownload(artifactId: string, format: DownloadFormat, 
 export function downloadFileName(artifactId: string, format: DownloadFormat, version?: number): string {
   const a = requireArtifact(artifactId)
   const v = versionOf(a, version)
-  const opt = downloadOptions(a.kind, !!designDirOf(a.kind, getVersionPath(a.id, v))).find((o) => o.format === format)
+  const opt = downloadOptions(a.kind, !!designDirOf(a.kind, getVersionPath(a.id, v)), isModelArtifact(a.kind, getVersionPath(a.id, v))).find((o) => o.format === format)
   if (format === 'original') {
     const ext = extname(getVersionPath(a.id, v))
     return downloadBaseName(a, v) + ext
@@ -436,7 +449,7 @@ export function downloadFileName(artifactId: string, format: DownloadFormat, ver
 /** Best format for "into the project folder": everything in one, otherwise the original. */
 export function bestFormat(artifactId: string): DownloadFormat {
   const a = requireArtifact(artifactId)
-  const opts = downloadOptions(a.kind, !!designDirOf(a.kind, a.path))
+  const opts = downloadOptions(a.kind, !!designDirOf(a.kind, a.path), isModelArtifact(a.kind, a.path))
   if (!opts.length) throw new Error(t('Links cannot be downloaded'))
   return opts.some((o) => o.format === 'zip') ? 'zip' : opts[0].format
 }

@@ -1,31 +1,33 @@
-# Lizenzhinweise für Fremdsoftware: Alraune (Desktop-App)
+# Third-party software notices: Alraune (desktop app)
 
-Diese Datei ist erzeugt (`node scripts/third-party-notices.cjs`). Sie nennt die mit ausgelieferten Pakete Dritter, ihre Lizenz und, wo vorhanden, den Lizenztext. Die Rechte an diesen Paketen liegen bei ihren jeweiligen Urhebern.
+This file is generated (`node scripts/third-party-notices.cjs`). It lists the bundled third-party packages, their license and, where available, the license text. The rights to these packages belong to their respective authors.
 
-## Übersicht
+## Overview
 
-| Lizenz | Pakete |
+| License | Packages |
 |---|---|
-| MIT | 232 |
-| ISC | 19 |
+| MIT | 236 |
+| ISC | 20 |
 | OFL-1.1 | 4 |
+| Apache-2.0 | 3 |
 | BSD-3-Clause | 3 |
 | BlueOak-1.0.0 | 2 |
-| Apache-2.0 | 2 |
 | Python-2.0 | 1 |
 | BSD-2-Clause | 1 |
+| (MIT OR Apache-2.0) AND LGPL-2.1-only WITH OCCT-exception-1.0 | 1 |
 
-Zusätzlich enthalten, ohne npm-Paket zur Laufzeit:
+Also included, without an npm package at runtime:
 
-- Symbole aus **@lobehub/icons-static-svg** (MIT, Copyright (c) 2023 LobeHub, <https://github.com/lobehub/lobe-icons>) und **simple-icons** (CC0 1.0, <https://simpleicons.org>), erzeugt nach `src/renderer/src/lib/brand-icons.ts`. Die Marken und Logos gehören ihren Inhabern, siehe `TRADEMARKS.md`.
-- Schriften Inter, JetBrains Mono, Space Grotesk und Space Mono unter der SIL Open Font License 1.1 (Texte unter `licenses/fonts/`).
-- Electron und Chromium: deren Lizenzhinweise liegen im App-Paket (`LICENSE`, `LICENSES.chromium.html`).
+- Icons from **@lobehub/icons-static-svg** (MIT, Copyright (c) 2023 LobeHub, <https://github.com/lobehub/lobe-icons>) and **simple-icons** (CC0 1.0, <https://simpleicons.org>), generated into `src/renderer/src/lib/brand-icons.ts`. The trademarks and logos belong to their owners, see `TRADEMARKS.md`.
+- Fonts Inter, JetBrains Mono, Space Grotesk and Space Mono under the SIL Open Font License 1.1 (texts under `licenses/fonts/`).
+- CAD kernel **Open CASCADE Technology** (LGPL-2.1-only WITH OCCT-exception-1.0) as `out/cad/occt-wasm.wasm`, unmodified from the package occt-wasm. It is a separate file next to the app archive (`app.asar.unpacked/out/cad/`) and can be replaced by a build of your own; where to get the source: see occt-wasm below.
+- Electron and Chromium: their license notices are included in the app bundle (`LICENSE`, `LICENSES.chromium.html`).
 
-## Pakete
+## Packages
 
 ### @fontsource-variable/inter 5.3.2
 
-Lizenz: OFL-1.1 · Quelle: https://github.com/fontsource/font-files
+License: OFL-1.1 · Source: https://github.com/fontsource/font-files
 
 ```text
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
@@ -125,7 +127,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ### @fontsource-variable/jetbrains-mono 5.3.1
 
-Lizenz: OFL-1.1 · Quelle: https://github.com/fontsource/font-files
+License: OFL-1.1 · Source: https://github.com/fontsource/font-files
 
 ```text
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
@@ -225,7 +227,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ### @fontsource-variable/space-grotesk 5.3.1
 
-Lizenz: OFL-1.1 · Quelle: https://github.com/fontsource/font-files
+License: OFL-1.1 · Source: https://github.com/fontsource/font-files
 
 ```text
 Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
@@ -325,7 +327,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ### @fontsource/space-mono 5.3.1
 
-Lizenz: OFL-1.1 · Quelle: https://github.com/fontsource/font-files
+License: OFL-1.1 · Source: https://github.com/fontsource/font-files
 
 ```text
 Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono) SpaceMono-Italic.ttf: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono) SpaceMono-Bold.ttf: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono) SpaceMono-BoldItalic.ttf: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
@@ -425,7 +427,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ### @hono/node-server 2.1.13
 
-Lizenz: MIT · Quelle: https://github.com/honojs/node-server
+License: MIT · Source: https://github.com/honojs/node-server
 
 ```text
 MIT License
@@ -453,7 +455,7 @@ SOFTWARE.
 
 ### @modelcontextprotocol/sdk 1.32.2
 
-Lizenz: MIT · Quelle: https://github.com/modelcontextprotocol/typescript-sdk
+License: MIT · Source: https://github.com/modelcontextprotocol/typescript-sdk
 
 ```text
 MIT License
@@ -481,7 +483,7 @@ SOFTWARE.
 
 ### @noble/hashes 2.5.0
 
-Lizenz: MIT · Quelle: https://github.com/paulmillr/noble-hashes
+License: MIT · Source: https://github.com/paulmillr/noble-hashes
 
 ```text
 The MIT License (MIT)
@@ -509,7 +511,7 @@ THE SOFTWARE.
 
 ### @scure/bip39 2.5.0
 
-Lizenz: MIT · Quelle: https://github.com/paulmillr/scure-bip39
+License: MIT · Source: https://github.com/paulmillr/scure-bip39
 
 ```text
 The MIT License (MIT)
@@ -537,7 +539,7 @@ THE SOFTWARE.
 
 ### @tanstack/react-virtual 3.15.3
 
-Lizenz: MIT · Quelle: https://github.com/TanStack/virtual
+License: MIT · Source: https://github.com/TanStack/virtual
 
 ```text
 MIT License
@@ -565,7 +567,7 @@ SOFTWARE.
 
 ### @tanstack/virtual-core 3.22.1
 
-Lizenz: MIT · Quelle: https://github.com/TanStack/virtual
+License: MIT · Source: https://github.com/TanStack/virtual
 
 ```text
 MIT License
@@ -593,7 +595,7 @@ SOFTWARE.
 
 ### @types/debug 4.1.13
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -621,7 +623,7 @@ MIT License
 
 ### @types/estree 1.0.11
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -649,7 +651,7 @@ MIT License
 
 ### @types/estree-jsx 1.0.5
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -677,7 +679,7 @@ MIT License
 
 ### @types/hast 3.0.5
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -705,7 +707,7 @@ MIT License
 
 ### @types/mdast 4.0.4
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -733,7 +735,7 @@ MIT License
 
 ### @types/ms 2.1.0
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -761,7 +763,7 @@ MIT License
 
 ### @types/react 19.3.4
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -789,7 +791,7 @@ MIT License
 
 ### @types/unist 2.0.11
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -817,7 +819,7 @@ MIT License
 
 ### @types/unist 3.0.3
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -845,7 +847,7 @@ MIT License
 
 ### @ungap/structured-clone 1.4.0
 
-Lizenz: ISC · Quelle: https://github.com/ungap/structured-clone
+License: ISC · Source: https://github.com/ungap/structured-clone
 
 ```text
 ISC License
@@ -867,7 +869,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### @xterm/addon-fit 0.11.0
 
-Lizenz: MIT · Quelle: https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit
+License: MIT · Source: https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit
 
 ```text
 Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -893,7 +895,7 @@ THE SOFTWARE.
 
 ### @xterm/xterm 6.0.0
 
-Lizenz: MIT · Quelle: https://github.com/xtermjs/xterm.js
+License: MIT · Source: https://github.com/xtermjs/xterm.js
 
 ```text
 Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -921,7 +923,7 @@ THE SOFTWARE.
 
 ### accepts 2.0.0
 
-Lizenz: MIT · Quelle: jshttp/accepts
+License: MIT · Source: jshttp/accepts
 
 ```text
 (The MIT License)
@@ -951,7 +953,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### ajv 8.20.0
 
-Lizenz: MIT · Quelle: ajv-validator/ajv
+License: MIT · Source: ajv-validator/ajv
 
 ```text
 The MIT License (MIT)
@@ -979,7 +981,7 @@ SOFTWARE.
 
 ### ajv-formats 3.0.1
 
-Lizenz: MIT · Quelle: https://github.com/ajv-validator/ajv-formats
+License: MIT · Source: https://github.com/ajv-validator/ajv-formats
 
 ```text
 MIT License
@@ -1007,7 +1009,7 @@ SOFTWARE.
 
 ### ansi-regex 5.0.1
 
-Lizenz: MIT · Quelle: chalk/ansi-regex
+License: MIT · Source: chalk/ansi-regex
 
 ```text
 MIT License
@@ -1023,7 +1025,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ansi-styles 4.3.0
 
-Lizenz: MIT · Quelle: chalk/ansi-styles
+License: MIT · Source: chalk/ansi-styles
 
 ```text
 MIT License
@@ -1039,7 +1041,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### argparse 2.0.1
 
-Lizenz: Python-2.0 · Quelle: nodeca/argparse
+License: Python-2.0 · Source: nodeca/argparse
 
 ```text
 A. HISTORY OF THE SOFTWARE
@@ -1300,7 +1302,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### bail 2.0.2
 
-Lizenz: MIT · Quelle: wooorm/bail
+License: MIT · Source: wooorm/bail
 
 ```text
 (The MIT License)
@@ -1329,7 +1331,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### better-sqlite3 13.2.0
 
-Lizenz: MIT · Quelle: git://github.com/WiseLibs/better-sqlite3
+License: MIT · Source: git://github.com/WiseLibs/better-sqlite3
 
 ```text
 The MIT License (MIT)
@@ -1357,7 +1359,7 @@ SOFTWARE.
 
 ### body-parser 2.4.0
 
-Lizenz: MIT · Quelle: expressjs/body-parser
+License: MIT · Source: expressjs/body-parser
 
 ```text
 (The MIT License)
@@ -1385,9 +1387,226 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### brepjs 20.32.3
+
+License: Apache-2.0 · Source: https://github.com/andymai/brepjs
+
+```text
+Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to the Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by the Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding any notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   Copyright 2025-2026 Andy Aragon
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+brepjs
+Copyright 2025-2026 Andy Aragon
+
+This product includes code derived from replicad
+(https://github.com/sgenoud/replicad), which is licensed under the MIT
+License. The derived code is mainly the 2D blueprint, curve and sketching
+code in src/2d and src/sketching, with smaller parts in src/projection.
+
+replicad's license follows.
+
+--------------------------------------------------------------------------
+
+Copyright 2023 QuaroTech Sàrl
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ### builder-util-runtime 9.7.0
 
-Lizenz: MIT · Quelle: https://github.com/electron-userland/electron-builder
+License: MIT · Source: https://github.com/electron-userland/electron-builder
 
 ```text
 The MIT License (MIT)
@@ -1415,7 +1634,7 @@ SOFTWARE.
 
 ### bytes 3.1.2
 
-Lizenz: MIT · Quelle: visionmedia/bytes.js
+License: MIT · Source: visionmedia/bytes.js
 
 ```text
 (The MIT License)
@@ -1445,7 +1664,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### call-bind-apply-helpers 1.0.2
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/call-bind-apply-helpers
+License: MIT · Source: https://github.com/ljharb/call-bind-apply-helpers
 
 ```text
 MIT License
@@ -1473,7 +1692,7 @@ SOFTWARE.
 
 ### call-bound 1.0.4
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/call-bound
+License: MIT · Source: https://github.com/ljharb/call-bound
 
 ```text
 MIT License
@@ -1501,7 +1720,7 @@ SOFTWARE.
 
 ### camelcase 5.3.1
 
-Lizenz: MIT · Quelle: sindresorhus/camelcase
+License: MIT · Source: sindresorhus/camelcase
 
 ```text
 MIT License
@@ -1517,7 +1736,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ccount 2.0.1
 
-Lizenz: MIT · Quelle: wooorm/ccount
+License: MIT · Source: wooorm/ccount
 
 ```text
 (The MIT License)
@@ -1546,7 +1765,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### character-entities 2.0.2
 
-Lizenz: MIT · Quelle: wooorm/character-entities
+License: MIT · Source: wooorm/character-entities
 
 ```text
 (The MIT License)
@@ -1575,7 +1794,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### character-entities-html4 2.1.0
 
-Lizenz: MIT · Quelle: wooorm/character-entities-html4
+License: MIT · Source: wooorm/character-entities-html4
 
 ```text
 (The MIT License)
@@ -1604,7 +1823,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### character-entities-legacy 3.0.0
 
-Lizenz: MIT · Quelle: wooorm/character-entities-legacy
+License: MIT · Source: wooorm/character-entities-legacy
 
 ```text
 (The MIT License)
@@ -1633,7 +1852,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### character-reference-invalid 2.0.1
 
-Lizenz: MIT · Quelle: wooorm/character-reference-invalid
+License: MIT · Source: wooorm/character-reference-invalid
 
 ```text
 (The MIT License)
@@ -1662,7 +1881,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### cliui 6.0.0
 
-Lizenz: ISC · Quelle: http://github.com/yargs/cliui
+License: ISC · Source: http://github.com/yargs/cliui
 
 ```text
 Copyright (c) 2015, Contributors
@@ -1683,7 +1902,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### color-convert 2.0.1
 
-Lizenz: MIT · Quelle: Qix-/color-convert
+License: MIT · Source: Qix-/color-convert
 
 ```text
 Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>
@@ -1710,7 +1929,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### color-name 1.1.4
 
-Lizenz: MIT · Quelle: git@github.com:colorjs/color-name
+License: MIT · Source: git@github.com:colorjs/color-name
 
 ```text
 The MIT License (MIT)
@@ -1725,7 +1944,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### comma-separated-tokens 2.0.3
 
-Lizenz: MIT · Quelle: wooorm/comma-separated-tokens
+License: MIT · Source: wooorm/comma-separated-tokens
 
 ```text
 (The MIT License)
@@ -1754,7 +1973,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### content-disposition 2.0.1
 
-Lizenz: MIT · Quelle: jshttp/content-disposition
+License: MIT · Source: jshttp/content-disposition
 
 ```text
 (The MIT License)
@@ -1783,7 +2002,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### content-type 1.0.5
 
-Lizenz: MIT · Quelle: jshttp/content-type
+License: MIT · Source: jshttp/content-type
 
 ```text
 (The MIT License)
@@ -1812,7 +2031,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### content-type 2.1.0
 
-Lizenz: MIT · Quelle: jshttp/content-type
+License: MIT · Source: jshttp/content-type
 
 ```text
 (The MIT License)
@@ -1841,7 +2060,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### cookie 0.7.2
 
-Lizenz: MIT · Quelle: jshttp/cookie
+License: MIT · Source: jshttp/cookie
 
 ```text
 (The MIT License)
@@ -1871,7 +2090,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### cookie-signature 1.2.2
 
-Lizenz: MIT · Quelle: https://github.com/visionmedia/node-cookie-signature
+License: MIT · Source: https://github.com/visionmedia/node-cookie-signature
 
 ```text
 (The MIT License)
@@ -1900,7 +2119,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### cors 2.8.6
 
-Lizenz: MIT · Quelle: expressjs/cors
+License: MIT · Source: expressjs/cors
 
 ```text
 (The MIT License)
@@ -1929,7 +2148,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### cross-spawn 7.1.2
 
-Lizenz: MIT · Quelle: git@github.com:moxystudio/node-cross-spawn
+License: MIT · Source: git@github.com:moxystudio/node-cross-spawn
 
 ```text
 The MIT License (MIT)
@@ -1957,7 +2176,7 @@ THE SOFTWARE.
 
 ### csstype 3.2.4
 
-Lizenz: MIT · Quelle: https://github.com/frenic/csstype
+License: MIT · Source: https://github.com/frenic/csstype
 
 ```text
 Copyright (c) 2017-2018 Fredrik Nicol
@@ -1983,7 +2202,7 @@ SOFTWARE.
 
 ### debug 4.4.3
 
-Lizenz: MIT · Quelle: git://github.com/debug-js/debug
+License: MIT · Source: git://github.com/debug-js/debug
 
 ```text
 (The MIT License)
@@ -2009,7 +2228,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### decamelize 1.2.0
 
-Lizenz: MIT · Quelle: sindresorhus/decamelize
+License: MIT · Source: sindresorhus/decamelize
 
 ```text
 The MIT License (MIT)
@@ -2037,7 +2256,7 @@ THE SOFTWARE.
 
 ### decode-named-character-reference 1.3.0
 
-Lizenz: MIT · Quelle: wooorm/decode-named-character-reference
+License: MIT · Source: wooorm/decode-named-character-reference
 
 ```text
 (The MIT License)
@@ -2066,7 +2285,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### depd 2.0.0
 
-Lizenz: MIT · Quelle: dougwilson/nodejs-depd
+License: MIT · Source: dougwilson/nodejs-depd
 
 ```text
 (The MIT License)
@@ -2095,7 +2314,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### dequal 2.0.3
 
-Lizenz: MIT · Quelle: lukeed/dequal
+License: MIT · Source: lukeed/dequal
 
 ```text
 The MIT License (MIT)
@@ -2123,7 +2342,7 @@ THE SOFTWARE.
 
 ### devlop 1.1.0
 
-Lizenz: MIT · Quelle: wooorm/devlop
+License: MIT · Source: wooorm/devlop
 
 ```text
 (The MIT License)
@@ -2152,7 +2371,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### dijkstrajs 1.0.3
 
-Lizenz: MIT · Quelle: git://github.com/tcort/dijkstrajs
+License: MIT · Source: git://github.com/tcort/dijkstrajs
 
 ```text
 '''
@@ -2178,7 +2397,7 @@ THE SOFTWARE.
 
 ### dunder-proto 1.0.1
 
-Lizenz: MIT · Quelle: https://github.com/es-shims/dunder-proto
+License: MIT · Source: https://github.com/es-shims/dunder-proto
 
 ```text
 MIT License
@@ -2206,7 +2425,7 @@ SOFTWARE.
 
 ### ee-first 1.1.1
 
-Lizenz: MIT · Quelle: jonathanong/ee-first
+License: MIT · Source: jonathanong/ee-first
 
 ```text
 The MIT License (MIT)
@@ -2234,7 +2453,7 @@ THE SOFTWARE.
 
 ### electron-updater 6.8.11
 
-Lizenz: MIT · Quelle: https://github.com/electron-userland/electron-builder
+License: MIT · Source: https://github.com/electron-userland/electron-builder
 
 ```text
 The MIT License (MIT)
@@ -2262,7 +2481,7 @@ SOFTWARE.
 
 ### emoji-regex 8.0.0
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/emoji-regex
+License: MIT · Source: https://github.com/mathiasbynens/emoji-regex
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -2289,7 +2508,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### encodeurl 2.0.3
 
-Lizenz: MIT · Quelle: pillarjs/encodeurl
+License: MIT · Source: pillarjs/encodeurl
 
 ```text
 (The MIT License)
@@ -2318,7 +2537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### es-define-property 1.0.1
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/es-define-property
+License: MIT · Source: https://github.com/ljharb/es-define-property
 
 ```text
 MIT License
@@ -2346,7 +2565,7 @@ SOFTWARE.
 
 ### es-errors 1.3.0
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/es-errors
+License: MIT · Source: https://github.com/ljharb/es-errors
 
 ```text
 MIT License
@@ -2374,7 +2593,7 @@ SOFTWARE.
 
 ### es-object-atoms 1.1.2
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/es-object-atoms
+License: MIT · Source: https://github.com/ljharb/es-object-atoms
 
 ```text
 MIT License
@@ -2402,7 +2621,7 @@ SOFTWARE.
 
 ### escape-html 1.0.3
 
-Lizenz: MIT · Quelle: component/escape-html
+License: MIT · Source: component/escape-html
 
 ```text
 (The MIT License)
@@ -2433,7 +2652,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### escape-string-regexp 5.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/escape-string-regexp
+License: MIT · Source: sindresorhus/escape-string-regexp
 
 ```text
 MIT License
@@ -2449,7 +2668,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### estree-util-is-identifier-name 3.0.0
 
-Lizenz: MIT · Quelle: syntax-tree/estree-util-is-identifier-name
+License: MIT · Source: syntax-tree/estree-util-is-identifier-name
 
 ```text
 (The MIT License)
@@ -2478,7 +2697,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### etag 1.8.1
 
-Lizenz: MIT · Quelle: jshttp/etag
+License: MIT · Source: jshttp/etag
 
 ```text
 (The MIT License)
@@ -2507,7 +2726,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### eventsource 3.0.7
 
-Lizenz: MIT · Quelle: git://git@github.com/EventSource/eventsource
+License: MIT · Source: git://git@github.com/EventSource/eventsource
 
 ```text
 The MIT License
@@ -2536,7 +2755,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### eventsource-parser 3.1.1
 
-Lizenz: MIT · Quelle: ssh://git@github.com/rexxars/eventsource-parser
+License: MIT · Source: ssh://git@github.com/rexxars/eventsource-parser
 
 ```text
 MIT License
@@ -2564,7 +2783,7 @@ SOFTWARE.
 
 ### express 5.3.0
 
-Lizenz: MIT · Quelle: expressjs/express
+License: MIT · Source: expressjs/express
 
 ```text
 (The MIT License)
@@ -2595,7 +2814,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### express-rate-limit 8.7.6
 
-Lizenz: MIT · Quelle: https://github.com/express-rate-limit/express-rate-limit
+License: MIT · Source: https://github.com/express-rate-limit/express-rate-limit
 
 ```text
 MIT License
@@ -2623,7 +2842,7 @@ SOFTWARE.
 
 ### extend 3.0.2
 
-Lizenz: MIT · Quelle: https://github.com/justmoon/node-extend
+License: MIT · Source: https://github.com/justmoon/node-extend
 
 ```text
 The MIT License (MIT)
@@ -2652,7 +2871,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### fast-deep-equal 3.1.3
 
-Lizenz: MIT · Quelle: https://github.com/epoberezkin/fast-deep-equal
+License: MIT · Source: https://github.com/epoberezkin/fast-deep-equal
 
 ```text
 MIT License
@@ -2680,7 +2899,7 @@ SOFTWARE.
 
 ### fast-uri 3.1.9
 
-Lizenz: BSD-3-Clause · Quelle: https://github.com/fastify/fast-uri
+License: BSD-3-Clause · Source: https://github.com/fastify/fast-uri
 
 ```text
 Copyright (c) 2011-2021, Gary Court until https://github.com/garycourt/uri-js/commit/a1acf730b4bba3f1097c9f52e7d9d3aba8cdcaae
@@ -2717,7 +2936,7 @@ The complete list of contributors can be found at:
 
 ### finalhandler 2.1.1
 
-Lizenz: MIT · Quelle: pillarjs/finalhandler
+License: MIT · Source: pillarjs/finalhandler
 
 ```text
 (The MIT License)
@@ -2746,7 +2965,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### find-up 4.1.0
 
-Lizenz: MIT · Quelle: sindresorhus/find-up
+License: MIT · Source: sindresorhus/find-up
 
 ```text
 MIT License
@@ -2760,9 +2979,31 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### flatbush 4.10.0
+
+License: ISC · Source: https://github.com/mourner/flatbush
+
+```text
+ISC License
+
+Copyright (c) 2022, Vladimir Agafonkin
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+```
+
 ### forwarded 0.2.0
 
-Lizenz: MIT · Quelle: jshttp/forwarded
+License: MIT · Source: jshttp/forwarded
 
 ```text
 (The MIT License)
@@ -2791,7 +3032,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### fresh 2.0.0
 
-Lizenz: MIT · Quelle: jshttp/fresh
+License: MIT · Source: jshttp/fresh
 
 ```text
 (The MIT License)
@@ -2821,7 +3062,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### fs-extra 10.1.0
 
-Lizenz: MIT · Quelle: https://github.com/jprichardson/node-fs-extra
+License: MIT · Source: https://github.com/jprichardson/node-fs-extra
 
 ```text
 (The MIT License)
@@ -2843,7 +3084,7 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
 
 ### function-bind 1.1.2
 
-Lizenz: MIT · Quelle: https://github.com/Raynos/function-bind
+License: MIT · Source: https://github.com/Raynos/function-bind
 
 ```text
 Copyright (c) 2013 Raynos.
@@ -2869,7 +3110,7 @@ THE SOFTWARE.
 
 ### get-caller-file 2.0.5
 
-Lizenz: ISC · Quelle: https://github.com/stefanpenner/get-caller-file
+License: ISC · Source: https://github.com/stefanpenner/get-caller-file
 
 ```text
 ISC License (ISC)
@@ -2882,7 +3123,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ### get-intrinsic 1.3.0
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/get-intrinsic
+License: MIT · Source: https://github.com/ljharb/get-intrinsic
 
 ```text
 MIT License
@@ -2910,7 +3151,7 @@ SOFTWARE.
 
 ### get-proto 1.0.1
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/get-proto
+License: MIT · Source: https://github.com/ljharb/get-proto
 
 ```text
 MIT License
@@ -2938,7 +3179,7 @@ SOFTWARE.
 
 ### gopd 1.2.0
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/gopd
+License: MIT · Source: https://github.com/ljharb/gopd
 
 ```text
 MIT License
@@ -2966,7 +3207,7 @@ SOFTWARE.
 
 ### graceful-fs 4.2.12
 
-Lizenz: BlueOak-1.0.0 · Quelle: https://github.com/isaacs/node-graceful-fs
+License: BlueOak-1.0.0 · Source: https://github.com/isaacs/node-graceful-fs
 
 ```text
 # Blue Oak Model License
@@ -3028,7 +3269,7 @@ software or this license, under any kind of legal claim.***
 
 ### has-symbols 1.1.0
 
-Lizenz: MIT · Quelle: git://github.com/inspect-js/has-symbols
+License: MIT · Source: git://github.com/inspect-js/has-symbols
 
 ```text
 MIT License
@@ -3056,7 +3297,7 @@ SOFTWARE.
 
 ### hasown 2.0.4
 
-Lizenz: MIT · Quelle: https://github.com/inspect-js/hasOwn
+License: MIT · Source: https://github.com/inspect-js/hasOwn
 
 ```text
 MIT License
@@ -3084,7 +3325,7 @@ SOFTWARE.
 
 ### hast-util-to-jsx-runtime 2.3.7
 
-Lizenz: MIT · Quelle: syntax-tree/hast-util-to-jsx-runtime
+License: MIT · Source: syntax-tree/hast-util-to-jsx-runtime
 
 ```text
 (The MIT License)
@@ -3113,7 +3354,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### hast-util-to-text 4.0.5
 
-Lizenz: MIT · Quelle: syntax-tree/hast-util-to-text
+License: MIT · Source: syntax-tree/hast-util-to-text
 
 ```text
 (The MIT License)
@@ -3142,7 +3383,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### hast-util-whitespace 3.0.0
 
-Lizenz: MIT · Quelle: syntax-tree/hast-util-whitespace
+License: MIT · Source: syntax-tree/hast-util-whitespace
 
 ```text
 (The MIT License)
@@ -3171,7 +3412,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### highlight.js 11.11.2
 
-Lizenz: BSD-3-Clause · Quelle: git://github.com/highlightjs/highlight.js
+License: BSD-3-Clause · Source: git://github.com/highlightjs/highlight.js
 
 ```text
 BSD 3-Clause License
@@ -3207,7 +3448,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### hono 4.13.27
 
-Lizenz: MIT · Quelle: https://github.com/honojs/hono
+License: MIT · Source: https://github.com/honojs/hono
 
 ```text
 MIT License
@@ -3235,7 +3476,7 @@ SOFTWARE.
 
 ### html-url-attributes 3.0.1
 
-Lizenz: MIT · Quelle: https://github.com/rehypejs/rehype-minify/tree/main/packages/html-url-attributes
+License: MIT · Source: https://github.com/rehypejs/rehype-minify/tree/main/packages/html-url-attributes
 
 ```text
 (The MIT License)
@@ -3263,7 +3504,7 @@ THE SOFTWARE.
 
 ### http-errors 2.0.1
 
-Lizenz: MIT · Quelle: jshttp/http-errors
+License: MIT · Source: jshttp/http-errors
 
 ```text
 The MIT License (MIT)
@@ -3292,7 +3533,7 @@ THE SOFTWARE.
 
 ### iconv-lite 0.7.3
 
-Lizenz: MIT · Quelle: https://github.com/pillarjs/iconv-lite
+License: MIT · Source: https://github.com/pillarjs/iconv-lite
 
 ```text
 Copyright (c) 2011 Alexander Shtuchkin
@@ -3319,7 +3560,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### inherits 2.0.4
 
-Lizenz: ISC · Quelle: git://github.com/isaacs/inherits
+License: ISC · Source: git://github.com/isaacs/inherits
 
 ```text
 The ISC License
@@ -3341,7 +3582,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### inline-style-parser 0.2.9
 
-Lizenz: MIT · Quelle: https://github.com/remarkablemark/inline-style-parser
+License: MIT · Source: https://github.com/remarkablemark/inline-style-parser
 
 ```text
 (The MIT License)
@@ -3357,7 +3598,7 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ip-address 10.7.7
 
-Lizenz: MIT · Quelle: https://github.com/beaugunderson/ip-address
+License: MIT · Source: https://github.com/beaugunderson/ip-address
 
 ```text
 Copyright (C) 2011 by Beau Gunderson
@@ -3383,7 +3624,7 @@ THE SOFTWARE.
 
 ### ipaddr.js 1.9.1
 
-Lizenz: MIT · Quelle: git://github.com/whitequark/ipaddr.js
+License: MIT · Source: git://github.com/whitequark/ipaddr.js
 
 ```text
 Copyright (C) 2011-2017 whitequark <whitequark@whitequark.org>
@@ -3409,7 +3650,7 @@ THE SOFTWARE.
 
 ### is-alphabetical 2.0.1
 
-Lizenz: MIT · Quelle: wooorm/is-alphabetical
+License: MIT · Source: wooorm/is-alphabetical
 
 ```text
 (The MIT License)
@@ -3438,7 +3679,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### is-alphanumerical 2.0.1
 
-Lizenz: MIT · Quelle: wooorm/is-alphanumerical
+License: MIT · Source: wooorm/is-alphanumerical
 
 ```text
 (The MIT License)
@@ -3467,7 +3708,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### is-decimal 2.0.1
 
-Lizenz: MIT · Quelle: wooorm/is-decimal
+License: MIT · Source: wooorm/is-decimal
 
 ```text
 (The MIT License)
@@ -3496,7 +3737,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### is-fullwidth-code-point 3.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/is-fullwidth-code-point
+License: MIT · Source: sindresorhus/is-fullwidth-code-point
 
 ```text
 MIT License
@@ -3512,7 +3753,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### is-hexadecimal 2.0.1
 
-Lizenz: MIT · Quelle: wooorm/is-hexadecimal
+License: MIT · Source: wooorm/is-hexadecimal
 
 ```text
 (The MIT License)
@@ -3541,7 +3782,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### is-plain-obj 4.1.0
 
-Lizenz: MIT · Quelle: sindresorhus/is-plain-obj
+License: MIT · Source: sindresorhus/is-plain-obj
 
 ```text
 MIT License
@@ -3557,7 +3798,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### is-promise 4.0.0
 
-Lizenz: MIT · Quelle: https://github.com/then/is-promise
+License: MIT · Source: https://github.com/then/is-promise
 
 ```text
 Copyright (c) 2014 Forbes Lindesay
@@ -3583,7 +3824,7 @@ THE SOFTWARE.
 
 ### isexe 2.0.0
 
-Lizenz: ISC · Quelle: https://github.com/isaacs/isexe
+License: ISC · Source: https://github.com/isaacs/isexe
 
 ```text
 The ISC License
@@ -3605,7 +3846,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### isomorphic.js 0.2.5
 
-Lizenz: MIT · Quelle: https://github.com/dmonad/isomorphic.js
+License: MIT · Source: https://github.com/dmonad/isomorphic.js
 
 ```text
 The MIT License (MIT)
@@ -3633,7 +3874,7 @@ SOFTWARE.
 
 ### jose 6.3.1
 
-Lizenz: MIT · Quelle: panva/jose
+License: MIT · Source: panva/jose
 
 ```text
 The MIT License (MIT)
@@ -3661,7 +3902,7 @@ SOFTWARE.
 
 ### js-yaml 4.3.3
 
-Lizenz: MIT · Quelle: nodeca/js-yaml
+License: MIT · Source: nodeca/js-yaml
 
 ```text
 (The MIT License)
@@ -3689,7 +3930,7 @@ THE SOFTWARE.
 
 ### json-schema-traverse 1.0.0
 
-Lizenz: MIT · Quelle: https://github.com/epoberezkin/json-schema-traverse
+License: MIT · Source: https://github.com/epoberezkin/json-schema-traverse
 
 ```text
 MIT License
@@ -3717,7 +3958,7 @@ SOFTWARE.
 
 ### json-schema-typed 8.0.2
 
-Lizenz: BSD-2-Clause · Quelle: https://github.com/RemyRylan/json-schema-typed
+License: BSD-2-Clause · Source: https://github.com/RemyRylan/json-schema-typed
 
 ```text
 BSD 2-Clause License
@@ -3781,7 +4022,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### jsonfile 6.2.1
 
-Lizenz: MIT · Quelle: git@github.com:jprichardson/node-jsonfile
+License: MIT · Source: git@github.com:jprichardson/node-jsonfile
 
 ```text
 (The MIT License)
@@ -3803,11 +4044,11 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
 
 ### lazy-val 1.0.5
 
-Lizenz: MIT · Quelle: develar/lazy-val
+License: MIT · Source: develar/lazy-val
 
 ### lib0 0.2.121
 
-Lizenz: MIT · Quelle: https://github.com/dmonad/lib0
+License: MIT · Source: https://github.com/dmonad/lib0
 
 ```text
 The MIT License (MIT)
@@ -3835,7 +4076,7 @@ SOFTWARE.
 
 ### libsodium-sumo 0.8.4
 
-Lizenz: ISC · Quelle: https://github.com/jedisct1/libsodium.js
+License: ISC · Source: https://github.com/jedisct1/libsodium.js
 
 ```text
 Copyright (c) 2015-2026
@@ -3858,7 +4099,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### libsodium-wrappers-sumo 0.8.4
 
-Lizenz: ISC · Quelle: https://github.com/jedisct1/libsodium.js
+License: ISC · Source: https://github.com/jedisct1/libsodium.js
 
 ```text
 Copyright (c) 2015-2026
@@ -3881,7 +4122,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### locate-path 5.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/locate-path
+License: MIT · Source: sindresorhus/locate-path
 
 ```text
 MIT License
@@ -3897,7 +4138,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### lodash.escaperegexp 4.1.2
 
-Lizenz: MIT · Quelle: lodash/lodash
+License: MIT · Source: lodash/lodash
 
 ```text
 Copyright jQuery Foundation and other contributors <https://jquery.org/>
@@ -3951,7 +4192,7 @@ terms above.
 
 ### lodash.isequal 4.5.0
 
-Lizenz: MIT · Quelle: lodash/lodash
+License: MIT · Source: lodash/lodash
 
 ```text
 Copyright JS Foundation and other contributors <https://js.foundation/>
@@ -4005,7 +4246,7 @@ terms above.
 
 ### longest-streak 3.1.0
 
-Lizenz: MIT · Quelle: wooorm/longest-streak
+License: MIT · Source: wooorm/longest-streak
 
 ```text
 (The MIT License)
@@ -4034,7 +4275,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### lowlight 3.3.0
 
-Lizenz: MIT · Quelle: wooorm/lowlight
+License: MIT · Source: wooorm/lowlight
 
 ```text
 (The MIT License)
@@ -4063,7 +4304,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### lucide-react 1.93.0
 
-Lizenz: ISC · Quelle: https://github.com/lucide-icons/lucide
+License: ISC · Source: https://github.com/lucide-icons/lucide
 
 ```text
 ISC License
@@ -4113,7 +4354,7 @@ SOFTWARE.
 
 ### markdown-table 3.1.0
 
-Lizenz: MIT · Quelle: wooorm/markdown-table
+License: MIT · Source: wooorm/markdown-table
 
 ```text
 (The MIT License)
@@ -4142,7 +4383,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### math-intrinsics 1.1.0
 
-Lizenz: MIT · Quelle: https://github.com/es-shims/math-intrinsics
+License: MIT · Source: https://github.com/es-shims/math-intrinsics
 
 ```text
 MIT License
@@ -4170,7 +4411,7 @@ SOFTWARE.
 
 ### mdast-util-find-and-replace 3.0.5
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-find-and-replace
+License: MIT · Source: syntax-tree/mdast-util-find-and-replace
 
 ```text
 (The MIT License)
@@ -4199,7 +4440,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-from-markdown 2.1.0
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-from-markdown
+License: MIT · Source: syntax-tree/mdast-util-from-markdown
 
 ```text
 (The MIT License)
@@ -4228,7 +4469,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-gfm 3.1.0
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-gfm
+License: MIT · Source: syntax-tree/mdast-util-gfm
 
 ```text
 (The MIT License)
@@ -4257,7 +4498,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-gfm-autolink-literal 2.1.2
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-gfm-autolink-literal
+License: MIT · Source: syntax-tree/mdast-util-gfm-autolink-literal
 
 ```text
 (The MIT License)
@@ -4286,7 +4527,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-gfm-footnote 2.1.0
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-gfm-footnote
+License: MIT · Source: syntax-tree/mdast-util-gfm-footnote
 
 ```text
 (The MIT License)
@@ -4315,7 +4556,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-gfm-strikethrough 2.0.1
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-gfm-strikethrough
+License: MIT · Source: syntax-tree/mdast-util-gfm-strikethrough
 
 ```text
 (The MIT License)
@@ -4344,7 +4585,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-gfm-table 2.0.1
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-gfm-table
+License: MIT · Source: syntax-tree/mdast-util-gfm-table
 
 ```text
 (The MIT License)
@@ -4373,7 +4614,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-gfm-task-list-item 2.0.1
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-gfm-task-list-item
+License: MIT · Source: syntax-tree/mdast-util-gfm-task-list-item
 
 ```text
 (The MIT License)
@@ -4402,7 +4643,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-mdx-expression 2.0.1
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-mdx-expression
+License: MIT · Source: syntax-tree/mdast-util-mdx-expression
 
 ```text
 (The MIT License)
@@ -4431,7 +4672,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-mdx-jsx 3.2.2
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-mdx-jsx
+License: MIT · Source: syntax-tree/mdast-util-mdx-jsx
 
 ```text
 (The MIT License)
@@ -4460,7 +4701,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-mdxjs-esm 2.0.1
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-mdxjs-esm
+License: MIT · Source: syntax-tree/mdast-util-mdxjs-esm
 
 ```text
 (The MIT License)
@@ -4489,7 +4730,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-phrasing 4.1.0
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-phrasing
+License: MIT · Source: syntax-tree/mdast-util-phrasing
 
 ```text
 (The MIT License)
@@ -4519,7 +4760,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-to-hast 13.2.2
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-to-hast
+License: MIT · Source: syntax-tree/mdast-util-to-hast
 
 ```text
 (The MIT License)
@@ -4548,7 +4789,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-to-markdown 2.2.6
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-to-markdown
+License: MIT · Source: syntax-tree/mdast-util-to-markdown
 
 ```text
 (The MIT License)
@@ -4577,7 +4818,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mdast-util-to-string 4.0.0
 
-Lizenz: MIT · Quelle: syntax-tree/mdast-util-to-string
+License: MIT · Source: syntax-tree/mdast-util-to-string
 
 ```text
 (The MIT License)
@@ -4606,7 +4847,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### media-typer 1.1.1
 
-Lizenz: MIT · Quelle: jshttp/media-typer
+License: MIT · Source: jshttp/media-typer
 
 ```text
 (The MIT License)
@@ -4635,7 +4876,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### merge-descriptors 2.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/merge-descriptors
+License: MIT · Source: sindresorhus/merge-descriptors
 
 ```text
 MIT License
@@ -4653,7 +4894,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### micromark 4.0.3
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark
 
 ```text
 (The MIT License)
@@ -4682,7 +4923,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-core-commonmark 2.0.4
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-core-commonmark
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-core-commonmark
 
 ```text
 (The MIT License)
@@ -4711,7 +4952,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-extension-gfm 3.0.0
 
-Lizenz: MIT · Quelle: micromark/micromark-extension-gfm
+License: MIT · Source: micromark/micromark-extension-gfm
 
 ```text
 (The MIT License)
@@ -4740,7 +4981,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-extension-gfm-autolink-literal 2.1.0
 
-Lizenz: MIT · Quelle: micromark/micromark-extension-gfm-autolink-literal
+License: MIT · Source: micromark/micromark-extension-gfm-autolink-literal
 
 ```text
 (The MIT License)
@@ -4769,7 +5010,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-extension-gfm-footnote 2.1.0
 
-Lizenz: MIT · Quelle: micromark/micromark-extension-gfm-footnote
+License: MIT · Source: micromark/micromark-extension-gfm-footnote
 
 ```text
 (The MIT License)
@@ -4798,7 +5039,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-extension-gfm-strikethrough 2.1.0
 
-Lizenz: MIT · Quelle: micromark/micromark-extension-gfm-strikethrough
+License: MIT · Source: micromark/micromark-extension-gfm-strikethrough
 
 ```text
 (The MIT License)
@@ -4827,7 +5068,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-extension-gfm-table 2.1.2
 
-Lizenz: MIT · Quelle: micromark/micromark-extension-gfm-table
+License: MIT · Source: micromark/micromark-extension-gfm-table
 
 ```text
 (The MIT License)
@@ -4856,7 +5097,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-extension-gfm-tagfilter 2.0.0
 
-Lizenz: MIT · Quelle: micromark/micromark-extension-gfm-tagfilter
+License: MIT · Source: micromark/micromark-extension-gfm-tagfilter
 
 ```text
 (The MIT License)
@@ -4885,7 +5126,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-extension-gfm-task-list-item 2.1.0
 
-Lizenz: MIT · Quelle: micromark/micromark-extension-gfm-task-list-item
+License: MIT · Source: micromark/micromark-extension-gfm-task-list-item
 
 ```text
 (The MIT License)
@@ -4914,7 +5155,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-factory-destination 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-destination
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-destination
 
 ```text
 (The MIT License)
@@ -4943,7 +5184,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-factory-label 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-label
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-label
 
 ```text
 (The MIT License)
@@ -4972,7 +5213,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-factory-space 2.1.0
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-space
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-space
 
 ```text
 (The MIT License)
@@ -5001,7 +5242,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-factory-title 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-title
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-title
 
 ```text
 (The MIT License)
@@ -5030,7 +5271,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-factory-whitespace 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-whitespace
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-factory-whitespace
 
 ```text
 (The MIT License)
@@ -5059,7 +5300,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-character 2.1.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-character
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-character
 
 ```text
 (The MIT License)
@@ -5088,7 +5329,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-chunked 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-chunked
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-chunked
 
 ```text
 (The MIT License)
@@ -5117,7 +5358,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-classify-character 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-classify-character
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-classify-character
 
 ```text
 (The MIT License)
@@ -5146,7 +5387,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-combine-extensions 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-combine-extensions
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-combine-extensions
 
 ```text
 (The MIT License)
@@ -5175,7 +5416,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-decode-numeric-character-reference 2.0.2
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-numeric-character-reference
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-numeric-character-reference
 
 ```text
 (The MIT License)
@@ -5204,7 +5445,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-decode-string 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-string
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-string
 
 ```text
 (The MIT License)
@@ -5233,7 +5474,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-edit-map 1.0.0
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-edit-map
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-edit-map
 
 ```text
 (The MIT License)
@@ -5262,7 +5503,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-encode 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-encode
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-encode
 
 ```text
 (The MIT License)
@@ -5291,7 +5532,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-html-tag-name 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-html-tag-name
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-html-tag-name
 
 ```text
 (The MIT License)
@@ -5320,7 +5561,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-normalize-identifier 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-normalize-identifier
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-normalize-identifier
 
 ```text
 (The MIT License)
@@ -5349,7 +5590,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-resolve-all 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-resolve-all
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-resolve-all
 
 ```text
 (The MIT License)
@@ -5378,7 +5619,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-sanitize-uri 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-sanitize-uri
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-sanitize-uri
 
 ```text
 (The MIT License)
@@ -5407,7 +5648,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-subtokenize 2.1.0
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-subtokenize
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-subtokenize
 
 ```text
 (The MIT License)
@@ -5436,7 +5677,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-symbol 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-symbol
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-symbol
 
 ```text
 (The MIT License)
@@ -5465,7 +5706,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### micromark-util-types 2.0.3
 
-Lizenz: MIT · Quelle: https://github.com/micromark/micromark/tree/main/packages/micromark-util-types
+License: MIT · Source: https://github.com/micromark/micromark/tree/main/packages/micromark-util-types
 
 ```text
 (The MIT License)
@@ -5494,7 +5735,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mime-db 1.54.0
 
-Lizenz: MIT · Quelle: jshttp/mime-db
+License: MIT · Source: jshttp/mime-db
 
 ```text
 (The MIT License)
@@ -5524,7 +5765,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mime-types 3.0.2
 
-Lizenz: MIT · Quelle: jshttp/mime-types
+License: MIT · Source: jshttp/mime-types
 
 ```text
 (The MIT License)
@@ -5554,7 +5795,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### ms 2.1.3
 
-Lizenz: MIT · Quelle: vercel/ms
+License: MIT · Source: vercel/ms
 
 ```text
 The MIT License (MIT)
@@ -5582,7 +5823,7 @@ SOFTWARE.
 
 ### negotiator 1.1.0
 
-Lizenz: MIT · Quelle: jshttp/negotiator
+License: MIT · Source: jshttp/negotiator
 
 ```text
 (The MIT License)
@@ -5613,7 +5854,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### node-addon-api 7.1.1
 
-Lizenz: MIT · Quelle: git://github.com/nodejs/node-addon-api
+License: MIT · Source: git://github.com/nodejs/node-addon-api
 
 ```text
 The MIT License (MIT)
@@ -5629,7 +5870,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### node-addon-api 8.9.2
 
-Lizenz: MIT · Quelle: git://github.com/nodejs/node-addon-api
+License: MIT · Source: git://github.com/nodejs/node-addon-api
 
 ```text
 The MIT License (MIT)
@@ -5645,7 +5886,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### node-pty 1.1.0
 
-Lizenz: MIT · Quelle: git://github.com/microsoft/node-pty
+License: MIT · Source: git://github.com/microsoft/node-pty
 
 ```text
 Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/)
@@ -5721,7 +5962,7 @@ SOFTWARE.
 
 ### object-assign 4.1.1
 
-Lizenz: MIT · Quelle: sindresorhus/object-assign
+License: MIT · Source: sindresorhus/object-assign
 
 ```text
 The MIT License (MIT)
@@ -5749,7 +5990,7 @@ THE SOFTWARE.
 
 ### object-inspect 1.14.0
 
-Lizenz: MIT · Quelle: ssh://github.com/inspect-js/object-inspect
+License: MIT · Source: ssh://github.com/inspect-js/object-inspect
 
 ```text
 MIT License
@@ -5775,9 +6016,802 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### occt-wasm 5.28.0
+
+License: (MIT OR Apache-2.0) AND LGPL-2.1-only WITH OCCT-exception-1.0 · Source: https://github.com/andymai/occt-wasm
+
+```text
+Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2026 Andy Aragon
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+MIT License
+
+Copyright (c) 2026 Andy Aragon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+GNU LESSER GENERAL PUBLIC LICENSE
+		       Version 2.1, February 1999
+
+ Copyright (C) 1991, 1999 Free Software Foundation, Inc.
+ 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ Everyone is permitted to copy and distribute verbatim copies
+ of this license document, but changing it is not allowed.
+
+[This is the first released version of the Lesser GPL.  It also counts
+ as the successor of the GNU Library Public License, version 2, hence
+ the version number 2.1.]
+
+			    Preamble
+
+  The licenses for most software are designed to take away your
+freedom to share and change it.  By contrast, the GNU General Public
+Licenses are intended to guarantee your freedom to share and change
+free software--to make sure the software is free for all its users.
+
+  This license, the Lesser General Public License, applies to some
+specially designated software packages--typically libraries--of the
+Free Software Foundation and other authors who decide to use it.  You
+can use it too, but we suggest you first think carefully about whether
+this license or the ordinary General Public License is the better
+strategy to use in any particular case, based on the explanations below.
+
+  When we speak of free software, we are referring to freedom of use,
+not price.  Our General Public Licenses are designed to make sure that
+you have the freedom to distribute copies of free software (and charge
+for this service if you wish); that you receive source code or can get
+it if you want it; that you can change the software and use pieces of
+it in new free programs; and that you are informed that you can do
+these things.
+
+  To protect your rights, we need to make restrictions that forbid
+distributors to deny you these rights or to ask you to surrender these
+rights.  These restrictions translate to certain responsibilities for
+you if you distribute copies of the library or if you modify it.
+
+  For example, if you distribute copies of the library, whether gratis
+or for a fee, you must give the recipients all the rights that we gave
+you.  You must make sure that they, too, receive or can get the source
+code.  If you link other code with the library, you must provide
+complete object files to the recipients, so that they can relink them
+with the library after making changes to the library and recompiling
+it.  And you must show them these terms so they know their rights.
+
+  We protect your rights with a two-step method: (1) we copyright the
+library, and (2) we offer you this license, which gives you legal
+permission to copy, distribute and/or modify the library.
+
+  To protect each distributor, we want to make it very clear that
+there is no warranty for the free library.  Also, if the library is
+modified by someone else and passed on, the recipients should know
+that what they have is not the original version, so that the original
+author's reputation will not be affected by problems that might be
+introduced by others.
+
+  Finally, software patents pose a constant threat to the existence of
+any free program.  We wish to make sure that a company cannot
+effectively restrict the users of a free program by obtaining a
+restrictive license from a patent holder.  Therefore, we insist that
+any patent license obtained for a version of the library must be
+consistent with the full freedom of use specified in this license.
+
+  Most GNU software, including some libraries, is covered by the
+ordinary GNU General Public License.  This license, the GNU Lesser
+General Public License, applies to certain designated libraries, and
+is quite different from the ordinary General Public License.  We use
+this license for certain libraries in order to permit linking those
+libraries into non-free programs.
+
+  When a program is linked with a library, whether statically or using
+a shared library, the combination of the two is legally speaking a
+combined work, a derivative of the original library.  The ordinary
+General Public License therefore permits such linking only if the
+entire combination fits its criteria of freedom.  The Lesser General
+Public License permits more lax criteria for linking other code with
+the library.
+
+  We call this license the "Lesser" General Public License because it
+does Less to protect the user's freedom than the ordinary General
+Public License.  It also provides other free software developers Less
+of an advantage over competing non-free programs.  These disadvantages
+are the reason we use the ordinary General Public License for many
+libraries.  However, the Lesser license provides advantages in certain
+special circumstances.
+
+  For example, on rare occasions, there may be a special need to
+encourage the widest possible use of a certain library, so that it becomes
+a de-facto standard.  To achieve this, non-free programs must be
+allowed to use the library.  A more frequent case is that a free
+library does the same job as widely used non-free libraries.  In this
+case, there is little to gain by limiting the free library to free
+software only, so we use the Lesser General Public License.
+
+  In other cases, permission to use a particular library in non-free
+programs enables a greater number of people to use a large body of
+free software.  For example, permission to use the GNU C Library in
+non-free programs enables many more people to use the whole GNU
+operating system, as well as its variant, the GNU/Linux operating
+system.
+
+  Although the Lesser General Public License is Less protective of the
+users' freedom, it does ensure that the user of a program that is
+linked with the Library has the freedom and the wherewithal to run
+that program using a modified version of the Library.
+
+  The precise terms and conditions for copying, distribution and
+modification follow.  Pay close attention to the difference between a
+"work based on the library" and a "work that uses the library".  The
+former contains code derived from the library, whereas the latter must
+be combined with the library in order to run.
+
+		  GNU LESSER GENERAL PUBLIC LICENSE
+   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
+
+  0. This License Agreement applies to any software library or other
+program which contains a notice placed by the copyright holder or
+other authorized party saying it may be distributed under the terms of
+this Lesser General Public License (also called "this License").
+Each licensee is addressed as "you".
+
+  A "library" means a collection of software functions and/or data
+prepared so as to be conveniently linked with application programs
+(which use some of those functions and data) to form executables.
+
+  The "Library", below, refers to any such software library or work
+which has been distributed under these terms.  A "work based on the
+Library" means either the Library or any derivative work under
+copyright law: that is to say, a work containing the Library or a
+portion of it, either verbatim or with modifications and/or translated
+straightforwardly into another language.  (Hereinafter, translation is
+included without limitation in the term "modification".)
+
+  "Source code" for a work means the preferred form of the work for
+making modifications to it.  For a library, complete source code means
+all the source code for all modules it contains, plus any associated
+interface definition files, plus the scripts used to control compilation
+and installation of the library.
+
+  Activities other than copying, distribution and modification are not
+covered by this License; they are outside its scope.  The act of
+running a program using the Library is not restricted, and output from
+such a program is covered only if its contents constitute a work based
+on the Library (independent of the use of the Library in a tool for
+writing it).  Whether that is true depends on what the Library does
+and what the program that uses the Library does.
+  
+  1. You may copy and distribute verbatim copies of the Library's
+complete source code as you receive it, in any medium, provided that
+you conspicuously and appropriately publish on each copy an
+appropriate copyright notice and disclaimer of warranty; keep intact
+all the notices that refer to this License and to the absence of any
+warranty; and distribute a copy of this License along with the
+Library.
+
+  You may charge a fee for the physical act of transferring a copy,
+and you may at your option offer warranty protection in exchange for a
+fee.
+
+  2. You may modify your copy or copies of the Library or any portion
+of it, thus forming a work based on the Library, and copy and
+distribute such modifications or work under the terms of Section 1
+above, provided that you also meet all of these conditions:
+
+    a) The modified work must itself be a software library.
+
+    b) You must cause the files modified to carry prominent notices
+    stating that you changed the files and the date of any change.
+
+    c) You must cause the whole of the work to be licensed at no
+    charge to all third parties under the terms of this License.
+
+    d) If a facility in the modified Library refers to a function or a
+    table of data to be supplied by an application program that uses
+    the facility, other than as an argument passed when the facility
+    is invoked, then you must make a good faith effort to ensure that,
+    in the event an application does not supply such function or
+    table, the facility still operates, and performs whatever part of
+    its purpose remains meaningful.
+
+    (For example, a function in a library to compute square roots has
+    a purpose that is entirely well-defined independent of the
+    application.  Therefore, Subsection 2d requires that any
+    application-supplied function or table used by this function must
+    be optional: if the application does not supply it, the square
+    root function must still compute square roots.)
+
+These requirements apply to the modified work as a whole.  If
+identifiable sections of that work are not derived from the Library,
+and can be reasonably considered independent and separate works in
+themselves, then this License, and its terms, do not apply to those
+sections when you distribute them as separate works.  But when you
+distribute the same sections as part of a whole which is a work based
+on the Library, the distribution of the whole must be on the terms of
+this License, whose permissions for other licensees extend to the
+entire whole, and thus to each and every part regardless of who wrote
+it.
+
+Thus, it is not the intent of this section to claim rights or contest
+your rights to work written entirely by you; rather, the intent is to
+exercise the right to control the distribution of derivative or
+collective works based on the Library.
+
+In addition, mere aggregation of another work not based on the Library
+with the Library (or with a work based on the Library) on a volume of
+a storage or distribution medium does not bring the other work under
+the scope of this License.
+
+  3. You may opt to apply the terms of the ordinary GNU General Public
+License instead of this License to a given copy of the Library.  To do
+this, you must alter all the notices that refer to this License, so
+that they refer to the ordinary GNU General Public License, version 2,
+instead of to this License.  (If a newer version than version 2 of the
+ordinary GNU General Public License has appeared, then you can specify
+that version instead if you wish.)  Do not make any other change in
+these notices.
+
+  Once this change is made in a given copy, it is irreversible for
+that copy, so the ordinary GNU General Public License applies to all
+subsequent copies and derivative works made from that copy.
+
+  This option is useful when you wish to copy part of the code of
+the Library into a program that is not a library.
+
+  4. You may copy and distribute the Library (or a portion or
+derivative of it, under Section 2) in object code or executable form
+under the terms of Sections 1 and 2 above provided that you accompany
+it with the complete corresponding machine-readable source code, which
+must be distributed under the terms of Sections 1 and 2 above on a
+medium customarily used for software interchange.
+
+  If distribution of object code is made by offering access to copy
+from a designated place, then offering equivalent access to copy the
+source code from the same place satisfies the requirement to
+distribute the source code, even though third parties are not
+compelled to copy the source along with the object code.
+
+  5. A program that contains no derivative of any portion of the
+Library, but is designed to work with the Library by being compiled or
+linked with it, is called a "work that uses the Library".  Such a
+work, in isolation, is not a derivative work of the Library, and
+therefore falls outside the scope of this License.
+
+  However, linking a "work that uses the Library" with the Library
+creates an executable that is a derivative of the Library (because it
+contains portions of the Library), rather than a "work that uses the
+library".  The executable is therefore covered by this License.
+Section 6 states terms for distribution of such executables.
+
+  When a "work that uses the Library" uses material from a header file
+that is part of the Library, the object code for the work may be a
+derivative work of the Library even though the source code is not.
+Whether this is true is especially significant if the work can be
+linked without the Library, or if the work is itself a library.  The
+threshold for this to be true is not precisely defined by law.
+
+  If such an object file uses only numerical parameters, data
+structure layouts and accessors, and small macros and small inline
+functions (ten lines or less in length), then the use of the object
+file is unrestricted, regardless of whether it is legally a derivative
+work.  (Executables containing this object code plus portions of the
+Library will still fall under Section 6.)
+
+  Otherwise, if the work is a derivative of the Library, you may
+distribute the object code for the work under the terms of Section 6.
+Any executables containing that work also fall under Section 6,
+whether or not they are linked directly with the Library itself.
+
+  6. As an exception to the Sections above, you may also combine or
+link a "work that uses the Library" with the Library to produce a
+work containing portions of the Library, and distribute that work
+under terms of your choice, provided that the terms permit
+modification of the work for the customer's own use and reverse
+engineering for debugging such modifications.
+
+  You must give prominent notice with each copy of the work that the
+Library is used in it and that the Library and its use are covered by
+this License.  You must supply a copy of this License.  If the work
+during execution displays copyright notices, you must include the
+copyright notice for the Library among them, as well as a reference
+directing the user to the copy of this License.  Also, you must do one
+of these things:
+
+    a) Accompany the work with the complete corresponding
+    machine-readable source code for the Library including whatever
+    changes were used in the work (which must be distributed under
+    Sections 1 and 2 above); and, if the work is an executable linked
+    with the Library, with the complete machine-readable "work that
+    uses the Library", as object code and/or source code, so that the
+    user can modify the Library and then relink to produce a modified
+    executable containing the modified Library.  (It is understood
+    that the user who changes the contents of definitions files in the
+    Library will not necessarily be able to recompile the application
+    to use the modified definitions.)
+
+    b) Use a suitable shared library mechanism for linking with the
+    Library.  A suitable mechanism is one that (1) uses at run time a
+    copy of the library already present on the user's computer system,
+    rather than copying library functions into the executable, and (2)
+    will operate properly with a modified version of the library, if
+    the user installs one, as long as the modified version is
+    interface-compatible with the version that the work was made with.
+
+    c) Accompany the work with a written offer, valid for at
+    least three years, to give the same user the materials
+    specified in Subsection 6a, above, for a charge no more
+    than the cost of performing this distribution.
+
+    d) If distribution of the work is made by offering access to copy
+    from a designated place, offer equivalent access to copy the above
+    specified materials from the same place.
+
+    e) Verify that the user has already received a copy of these
+    materials or that you have already sent this user a copy.
+
+  For an executable, the required form of the "work that uses the
+Library" must include any data and utility programs needed for
+reproducing the executable from it.  However, as a special exception,
+the materials to be distributed need not include anything that is
+normally distributed (in either source or binary form) with the major
+components (compiler, kernel, and so on) of the operating system on
+which the executable runs, unless that component itself accompanies
+the executable.
+
+  It may happen that this requirement contradicts the license
+restrictions of other proprietary libraries that do not normally
+accompany the operating system.  Such a contradiction means you cannot
+use both them and the Library together in an executable that you
+distribute.
+
+  7. You may place library facilities that are a work based on the
+Library side-by-side in a single library together with other library
+facilities not covered by this License, and distribute such a combined
+library, provided that the separate distribution of the work based on
+the Library and of the other library facilities is otherwise
+permitted, and provided that you do these two things:
+
+    a) Accompany the combined library with a copy of the same work
+    based on the Library, uncombined with any other library
+    facilities.  This must be distributed under the terms of the
+    Sections above.
+
+    b) Give prominent notice with the combined library of the fact
+    that part of it is a work based on the Library, and explaining
+    where to find the accompanying uncombined form of the same work.
+
+  8. You may not copy, modify, sublicense, link with, or distribute
+the Library except as expressly provided under this License.  Any
+attempt otherwise to copy, modify, sublicense, link with, or
+distribute the Library is void, and will automatically terminate your
+rights under this License.  However, parties who have received copies,
+or rights, from you under this License will not have their licenses
+terminated so long as such parties remain in full compliance.
+
+  9. You are not required to accept this License, since you have not
+signed it.  However, nothing else grants you permission to modify or
+distribute the Library or its derivative works.  These actions are
+prohibited by law if you do not accept this License.  Therefore, by
+modifying or distributing the Library (or any work based on the
+Library), you indicate your acceptance of this License to do so, and
+all its terms and conditions for copying, distributing or modifying
+the Library or works based on it.
+
+  10. Each time you redistribute the Library (or any work based on the
+Library), the recipient automatically receives a license from the
+original licensor to copy, distribute, link with or modify the Library
+subject to these terms and conditions.  You may not impose any further
+restrictions on the recipients' exercise of the rights granted herein.
+You are not responsible for enforcing compliance by third parties with
+this License.
+
+  11. If, as a consequence of a court judgment or allegation of patent
+infringement or for any other reason (not limited to patent issues),
+conditions are imposed on you (whether by court order, agreement or
+otherwise) that contradict the conditions of this License, they do not
+excuse you from the conditions of this License.  If you cannot
+distribute so as to satisfy simultaneously your obligations under this
+License and any other pertinent obligations, then as a consequence you
+may not distribute the Library at all.  For example, if a patent
+license would not permit royalty-free redistribution of the Library by
+all those who receive copies directly or indirectly through you, then
+the only way you could satisfy both it and this License would be to
+refrain entirely from distribution of the Library.
+
+If any portion of this section is held invalid or unenforceable under any
+particular circumstance, the balance of the section is intended to apply,
+and the section as a whole is intended to apply in other circumstances.
+
+It is not the purpose of this section to induce you to infringe any
+patents or other property right claims or to contest validity of any
+such claims; this section has the sole purpose of protecting the
+integrity of the free software distribution system which is
+implemented by public license practices.  Many people have made
+generous contributions to the wide range of software distributed
+through that system in reliance on consistent application of that
+system; it is up to the author/donor to decide if he or she is willing
+to distribute software through any other system and a licensee cannot
+impose that choice.
+
+This section is intended to make thoroughly clear what is believed to
+be a consequence of the rest of this License.
+
+  12. If the distribution and/or use of the Library is restricted in
+certain countries either by patents or by copyrighted interfaces, the
+original copyright holder who places the Library under this License may add
+an explicit geographical distribution limitation excluding those countries,
+so that distribution is permitted only in or among countries not thus
+excluded.  In such case, this License incorporates the limitation as if
+written in the body of this License.
+
+  13. The Free Software Foundation may publish revised and/or new
+versions of the Lesser General Public License from time to time.
+Such new versions will be similar in spirit to the present version,
+but may differ in detail to address new problems or concerns.
+
+Each version is given a distinguishing version number.  If the Library
+specifies a version number of this License which applies to it and
+"any later version", you have the option of following the terms and
+conditions either of that version or of any later version published by
+the Free Software Foundation.  If the Library does not specify a
+license version number, you may choose any version ever published by
+the Free Software Foundation.
+
+  14. If you wish to incorporate parts of the Library into other free
+programs whose distribution conditions are incompatible with these,
+write to the author to ask for permission.  For software which is
+copyrighted by the Free Software Foundation, write to the Free
+Software Foundation; we sometimes make exceptions for this.  Our
+decision will be guided by the two goals of preserving the free status
+of all derivatives of our free software and of promoting the sharing
+and reuse of software generally.
+
+			    NO WARRANTY
+
+  15. BECAUSE THE LIBRARY IS LICENSED FREE OF CHARGE, THERE IS NO
+WARRANTY FOR THE LIBRARY, TO THE EXTENT PERMITTED BY APPLICABLE LAW.
+EXCEPT WHEN OTHERWISE STATED IN WRITING THE COPYRIGHT HOLDERS AND/OR
+OTHER PARTIES PROVIDE THE LIBRARY "AS IS" WITHOUT WARRANTY OF ANY
+KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE.  THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE OF THE
+LIBRARY IS WITH YOU.  SHOULD THE LIBRARY PROVE DEFECTIVE, YOU ASSUME
+THE COST OF ALL NECESSARY SERVICING, REPAIR OR CORRECTION.
+
+  16. IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN
+WRITING WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MAY MODIFY
+AND/OR REDISTRIBUTE THE LIBRARY AS PERMITTED ABOVE, BE LIABLE TO YOU
+FOR DAMAGES, INCLUDING ANY GENERAL, SPECIAL, INCIDENTAL OR
+CONSEQUENTIAL DAMAGES ARISING OUT OF THE USE OR INABILITY TO USE THE
+LIBRARY (INCLUDING BUT NOT LIMITED TO LOSS OF DATA OR DATA BEING
+RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU OR THIRD PARTIES OR A
+FAILURE OF THE LIBRARY TO OPERATE WITH ANY OTHER SOFTWARE), EVEN IF
+SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH
+DAMAGES.
+
+		     END OF TERMS AND CONDITIONS
+
+           How to Apply These Terms to Your New Libraries
+
+  If you develop a new library, and you want it to be of the greatest
+possible use to the public, we recommend making it free software that
+everyone can redistribute and change.  You can do so by permitting
+redistribution under these terms (or, alternatively, under the terms of the
+ordinary General Public License).
+
+  To apply these terms, attach the following notices to the library.  It is
+safest to attach them to the start of each source file to most effectively
+convey the exclusion of warranty; and each file should have at least the
+"copyright" line and a pointer to where the full notice is found.
+
+    <one line to give the library's name and a brief idea of what it does.>
+    Copyright (C) <year>  <name of author>
+
+    This library is free software; you can redistribute it and/or
+    modify it under the terms of the GNU Lesser General Public
+    License as published by the Free Software Foundation; either
+    version 2.1 of the License, or (at your option) any later version.
+
+    This library is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+    Lesser General Public License for more details.
+
+    You should have received a copy of the GNU Lesser General Public
+    License along with this library; if not, write to the Free Software
+    Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+
+Also add information on how to contact you by electronic and paper mail.
+
+You should also get your employer (if you work as a programmer) or your
+school, if any, to sign a "copyright disclaimer" for the library, if
+necessary.  Here is a sample; alter the names:
+
+  Yoyodyne, Inc., hereby disclaims all copyright interest in the
+  library `Frob' (a library for tweaking knobs) written by James Random Hacker.
+
+  <signature of Ty Coon>, 1 April 1990
+  Ty Coon, President of Vice
+
+That's all there is to it!
+
+RapidJSON 1.1.0
+
+Tencent is pleased to support the open source community by making RapidJSON available.
+
+Copyright (C) 2015 THL A29 Limited, a Tencent company, and Milo Yip.  All rights reserved.
+
+OCCT includes the RapidJSON headers to read and write glTF, so the WebAssembly in
+this package contains code from them. That code is licensed under the MIT License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Open CASCADE exception (version 1.0) to GNU LGPL version 2.1.
+
+The object code (i.e. not a source) form of a "work that uses the Library"
+can incorporate material from a header file that is part of the Library.
+As a special exception to the GNU Lesser General Public License version 2.1,
+you may distribute such object code incorporating material from header files
+provided with the Open CASCADE Technology libraries (including code of CDL
+generic classes) under terms of your choice, provided that you give
+prominent notice in supporting documentation to this code that it makes use
+of or is based on facilities provided by the Open CASCADE Technology software.
+
+Source of the WebAssembly in this package
+
+The WebAssembly includes Open CASCADE Technology (OCCT) and the occt-wasm C++
+facade, compiled with Emscripten. This software uses facilities of the Open CASCADE
+Technology software.
+
+occt-wasm:   https://github.com/andymai/occt-wasm
+Release tag: v5.28.0
+OCCT:        https://github.com/andymai/OCCT
+OCCT commit: e9a3596c0854df050ce5a07a8da89f3df071c081
+
+The release tag pins that OCCT commit as its `occt` submodule.
+
+To build it with a changed OCCT, install Rust, emsdk 5.0.3, CMake and Ninja, then:
+
+    git clone https://github.com/andymai/occt-wasm
+    cd occt-wasm
+    git checkout <release tag>
+    git submodule update --init
+    # change the files in occt/
+    bash scripts/fetch-rapidjson.sh
+    cargo xtask build-occt
+    cargo xtask build --release         # the npm package
+    cargo xtask build-wasi --release    # the Rust crate
+
+Licenses
+
+    OCCT:           LGPL-2.1-only WITH OCCT-exception-1.0
+                    (LICENSE_LGPL_21.txt, OCCT_LGPL_EXCEPTION.txt)
+    RapidJSON:      MIT
+                    (LICENSE_RAPIDJSON.txt)
+    occt-wasm code: MIT OR Apache-2.0
+                    (LICENSE-MIT, LICENSE-APACHE)
+```
+
 ### on-finished 2.4.2
 
-Lizenz: MIT · Quelle: jshttp/on-finished
+License: MIT · Source: jshttp/on-finished
 
 ```text
 (The MIT License)
@@ -5807,7 +6841,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### once 1.4.0
 
-Lizenz: ISC · Quelle: git://github.com/isaacs/once
+License: ISC · Source: git://github.com/isaacs/once
 
 ```text
 The ISC License
@@ -5827,9 +6861,36 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
+### opentype.js 1.3.4
+
+License: MIT · Source: git://github.com/opentypejs/opentype.js
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2020 Frederik De Bleser
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ### p-limit 2.3.0
 
-Lizenz: MIT · Quelle: sindresorhus/p-limit
+License: MIT · Source: sindresorhus/p-limit
 
 ```text
 MIT License
@@ -5845,7 +6906,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### p-locate 4.1.0
 
-Lizenz: MIT · Quelle: sindresorhus/p-locate
+License: MIT · Source: sindresorhus/p-locate
 
 ```text
 MIT License
@@ -5861,7 +6922,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### p-try 2.2.0
 
-Lizenz: MIT · Quelle: sindresorhus/p-try
+License: MIT · Source: sindresorhus/p-try
 
 ```text
 MIT License
@@ -5877,7 +6938,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### parse-entities 4.0.2
 
-Lizenz: MIT · Quelle: wooorm/parse-entities
+License: MIT · Source: wooorm/parse-entities
 
 ```text
 (The MIT License)
@@ -5906,7 +6967,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### parseurl 1.3.3
 
-Lizenz: MIT · Quelle: pillarjs/parseurl
+License: MIT · Source: pillarjs/parseurl
 
 ```text
 (The MIT License)
@@ -5936,7 +6997,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### path-exists 4.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/path-exists
+License: MIT · Source: sindresorhus/path-exists
 
 ```text
 MIT License
@@ -5952,7 +7013,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### path-key 3.1.1
 
-Lizenz: MIT · Quelle: sindresorhus/path-key
+License: MIT · Source: sindresorhus/path-key
 
 ```text
 MIT License
@@ -5968,7 +7029,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### path-to-regexp 8.4.2
 
-Lizenz: MIT · Quelle: https://github.com/pillarjs/path-to-regexp
+License: MIT · Source: https://github.com/pillarjs/path-to-regexp
 
 ```text
 The MIT License (MIT)
@@ -5996,7 +7057,7 @@ THE SOFTWARE.
 
 ### pdfjs-dist 6.5.438
 
-Lizenz: Apache-2.0 · Quelle: https://github.com/mozilla/pdf.js
+License: Apache-2.0 · Source: https://github.com/mozilla/pdf.js
 
 ```text
 Apache License
@@ -6179,7 +7240,7 @@ Apache License
 
 ### pkce-challenge 5.0.2
 
-Lizenz: MIT · Quelle: https://github.com/crouchcd/pkce-challenge
+License: MIT · Source: https://github.com/crouchcd/pkce-challenge
 
 ```text
 MIT License
@@ -6207,7 +7268,7 @@ SOFTWARE.
 
 ### pngjs 5.0.0
 
-Lizenz: MIT · Quelle: git://github.com/lukeapage/pngjs
+License: MIT · Source: git://github.com/lukeapage/pngjs
 
 ```text
 pngjs2 original work Copyright (c) 2015 Luke Page & Original Contributors
@@ -6234,7 +7295,7 @@ THE SOFTWARE.
 
 ### property-information 7.2.0
 
-Lizenz: MIT · Quelle: wooorm/property-information
+License: MIT · Source: wooorm/property-information
 
 ```text
 (The MIT License)
@@ -6263,7 +7324,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### proxy-addr 2.0.8
 
-Lizenz: MIT · Quelle: jshttp/proxy-addr
+License: MIT · Source: jshttp/proxy-addr
 
 ```text
 (The MIT License)
@@ -6292,7 +7353,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### qrcode 1.5.4
 
-Lizenz: MIT · Quelle: git://github.com/soldair/node-qrcode
+License: MIT · Source: git://github.com/soldair/node-qrcode
 
 ```text
 The MIT License (MIT)
@@ -6308,7 +7369,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### qs 6.17.2
 
-Lizenz: BSD-3-Clause · Quelle: https://github.com/ljharb/qs
+License: BSD-3-Clause · Source: https://github.com/ljharb/qs
 
 ```text
 BSD 3-Clause License
@@ -6344,7 +7405,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### range-parser 1.3.0
 
-Lizenz: MIT · Quelle: jshttp/range-parser
+License: MIT · Source: jshttp/range-parser
 
 ```text
 (The MIT License)
@@ -6374,7 +7435,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### raw-body 3.0.2
 
-Lizenz: MIT · Quelle: stream-utils/raw-body
+License: MIT · Source: stream-utils/raw-body
 
 ```text
 The MIT License (MIT)
@@ -6403,7 +7464,7 @@ THE SOFTWARE.
 
 ### react 19.3.1
 
-Lizenz: MIT · Quelle: https://github.com/react/react
+License: MIT · Source: https://github.com/react/react
 
 ```text
 MIT License
@@ -6431,7 +7492,7 @@ SOFTWARE.
 
 ### react-dom 19.3.1
 
-Lizenz: MIT · Quelle: https://github.com/react/react
+License: MIT · Source: https://github.com/react/react
 
 ```text
 MIT License
@@ -6459,7 +7520,7 @@ SOFTWARE.
 
 ### react-markdown 10.1.0
 
-Lizenz: MIT · Quelle: remarkjs/react-markdown
+License: MIT · Source: remarkjs/react-markdown
 
 ```text
 The MIT License (MIT)
@@ -6487,7 +7548,7 @@ SOFTWARE.
 
 ### rehype-highlight 7.0.2
 
-Lizenz: MIT · Quelle: rehypejs/rehype-highlight
+License: MIT · Source: rehypejs/rehype-highlight
 
 ```text
 (The MIT License)
@@ -6516,7 +7577,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### remark-gfm 4.0.1
 
-Lizenz: MIT · Quelle: remarkjs/remark-gfm
+License: MIT · Source: remarkjs/remark-gfm
 
 ```text
 (The MIT License)
@@ -6545,7 +7606,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### remark-parse 11.0.0
 
-Lizenz: MIT · Quelle: https://github.com/remarkjs/remark/tree/main/packages/remark-parse
+License: MIT · Source: https://github.com/remarkjs/remark/tree/main/packages/remark-parse
 
 ```text
 (The MIT License)
@@ -6573,7 +7634,7 @@ THE SOFTWARE.
 
 ### remark-rehype 11.1.2
 
-Lizenz: MIT · Quelle: remarkjs/remark-rehype
+License: MIT · Source: remarkjs/remark-rehype
 
 ```text
 (The MIT License)
@@ -6602,7 +7663,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### remark-stringify 11.0.0
 
-Lizenz: MIT · Quelle: https://github.com/remarkjs/remark/tree/main/packages/remark-stringify
+License: MIT · Source: https://github.com/remarkjs/remark/tree/main/packages/remark-stringify
 
 ```text
 (The MIT License)
@@ -6630,7 +7691,7 @@ THE SOFTWARE.
 
 ### require-directory 2.1.1
 
-Lizenz: MIT · Quelle: git://github.com/troygoode/node-require-directory
+License: MIT · Source: git://github.com/troygoode/node-require-directory
 
 ```text
 The MIT License (MIT)
@@ -6659,7 +7720,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### require-from-string 2.0.2
 
-Lizenz: MIT · Quelle: floatdrop/require-from-string
+License: MIT · Source: floatdrop/require-from-string
 
 ```text
 The MIT License (MIT)
@@ -6687,7 +7748,7 @@ THE SOFTWARE.
 
 ### require-main-filename 2.0.0
 
-Lizenz: ISC · Quelle: ssh://git@github.com/yargs/require-main-filename
+License: ISC · Source: ssh://git@github.com/yargs/require-main-filename
 
 ```text
 Copyright (c) 2016, Contributors
@@ -6708,7 +7769,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### router 2.3.0
 
-Lizenz: MIT · Quelle: pillarjs/router
+License: MIT · Source: pillarjs/router
 
 ```text
 (The MIT License)
@@ -6738,7 +7799,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### safer-buffer 2.1.2
 
-Lizenz: MIT · Quelle: https://github.com/ChALkeR/safer-buffer
+License: MIT · Source: https://github.com/ChALkeR/safer-buffer
 
 ```text
 MIT License
@@ -6766,7 +7827,7 @@ SOFTWARE.
 
 ### sax 1.7.0
 
-Lizenz: BlueOak-1.0.0 · Quelle: ssh://git@github.com/isaacs/sax-js
+License: BlueOak-1.0.0 · Source: ssh://git@github.com/isaacs/sax-js
 
 ```text
 # Blue Oak Model License
@@ -6828,7 +7889,7 @@ software or this license, under any kind of legal claim.***
 
 ### scheduler 0.28.0
 
-Lizenz: MIT · Quelle: https://github.com/react/react
+License: MIT · Source: https://github.com/react/react
 
 ```text
 MIT License
@@ -6856,7 +7917,7 @@ SOFTWARE.
 
 ### semver 7.7.4
 
-Lizenz: ISC · Quelle: https://github.com/npm/node-semver
+License: ISC · Source: https://github.com/npm/node-semver
 
 ```text
 The ISC License
@@ -6878,7 +7939,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### send 1.2.1
 
-Lizenz: MIT · Quelle: pillarjs/send
+License: MIT · Source: pillarjs/send
 
 ```text
 (The MIT License)
@@ -6908,7 +7969,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### serve-static 2.2.1
 
-Lizenz: MIT · Quelle: expressjs/serve-static
+License: MIT · Source: expressjs/serve-static
 
 ```text
 (The MIT License)
@@ -6940,7 +8001,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### set-blocking 2.0.0
 
-Lizenz: ISC · Quelle: https://github.com/yargs/set-blocking
+License: ISC · Source: https://github.com/yargs/set-blocking
 
 ```text
 Copyright (c) 2016, Contributors
@@ -6961,7 +8022,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### setprototypeof 1.2.0
 
-Lizenz: ISC · Quelle: https://github.com/wesleytodd/setprototypeof
+License: ISC · Source: https://github.com/wesleytodd/setprototypeof
 
 ```text
 Copyright (c) 2015, Wes Todd
@@ -6981,7 +8042,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### shamir-secret-sharing 0.0.4
 
-Lizenz: Apache-2.0 · Quelle: https://github.com/privy-io/shamir-secret-sharing
+License: Apache-2.0 · Source: https://github.com/privy-io/shamir-secret-sharing
 
 ```text
 Apache License
@@ -7189,7 +8250,7 @@ Apache License
 
 ### shebang-command 2.0.0
 
-Lizenz: MIT · Quelle: kevva/shebang-command
+License: MIT · Source: kevva/shebang-command
 
 ```text
 MIT License
@@ -7205,7 +8266,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### shebang-regex 3.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/shebang-regex
+License: MIT · Source: sindresorhus/shebang-regex
 
 ```text
 MIT License
@@ -7221,7 +8282,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### side-channel 1.1.1
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/side-channel
+License: MIT · Source: https://github.com/ljharb/side-channel
 
 ```text
 MIT License
@@ -7249,7 +8310,7 @@ SOFTWARE.
 
 ### side-channel-list 1.0.1
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/side-channel-list
+License: MIT · Source: https://github.com/ljharb/side-channel-list
 
 ```text
 MIT License
@@ -7277,7 +8338,7 @@ SOFTWARE.
 
 ### side-channel-map 1.0.1
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/side-channel-map
+License: MIT · Source: https://github.com/ljharb/side-channel-map
 
 ```text
 MIT License
@@ -7305,7 +8366,7 @@ SOFTWARE.
 
 ### side-channel-weakmap 1.0.2
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/side-channel-weakmap
+License: MIT · Source: https://github.com/ljharb/side-channel-weakmap
 
 ```text
 MIT License
@@ -7333,7 +8394,7 @@ SOFTWARE.
 
 ### space-separated-tokens 2.0.2
 
-Lizenz: MIT · Quelle: wooorm/space-separated-tokens
+License: MIT · Source: wooorm/space-separated-tokens
 
 ```text
 (The MIT License)
@@ -7362,7 +8423,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### statuses 2.0.2
 
-Lizenz: MIT · Quelle: jshttp/statuses
+License: MIT · Source: jshttp/statuses
 
 ```text
 The MIT License (MIT)
@@ -7391,7 +8452,7 @@ THE SOFTWARE.
 
 ### string-width 4.2.3
 
-Lizenz: MIT · Quelle: sindresorhus/string-width
+License: MIT · Source: sindresorhus/string-width
 
 ```text
 MIT License
@@ -7405,9 +8466,36 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### string.prototype.codepointat 0.2.1
+
+License: MIT · Source: https://github.com/mathiasbynens/String.prototype.codePointAt
+
+```text
+Copyright Mathias Bynens <https://mathiasbynens.be/>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ### stringify-entities 4.0.5
 
-Lizenz: MIT · Quelle: wooorm/stringify-entities
+License: MIT · Source: wooorm/stringify-entities
 
 ```text
 (The MIT License)
@@ -7436,7 +8524,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### strip-ansi 6.0.1
 
-Lizenz: MIT · Quelle: chalk/strip-ansi
+License: MIT · Source: chalk/strip-ansi
 
 ```text
 MIT License
@@ -7452,7 +8540,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### style-to-object 2.0.2
 
-Lizenz: MIT · Quelle: https://github.com/remarkablemark/style-to-object
+License: MIT · Source: https://github.com/remarkablemark/style-to-object
 
 ```text
 The MIT License (MIT)
@@ -7479,9 +8567,65 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### three 0.188.0
+
+License: MIT · Source: https://github.com/mrdoob/three.js
+
+```text
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### tiny-inflate 1.0.3
+
+License: MIT · Source: git://github.com/devongovett/tiny-inflate
+
+```text
+MIT License
+
+Copyright (c) 2015-present Devon Govett
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### tiny-typed-emitter 2.1.0
 
-Lizenz: MIT · Quelle: https://github.com/binier/tiny-typed-emitter
+License: MIT · Source: https://github.com/binier/tiny-typed-emitter
 
 ```text
 MIT License
@@ -7509,7 +8653,7 @@ SOFTWARE.
 
 ### toidentifier 1.0.1
 
-Lizenz: MIT · Quelle: component/toidentifier
+License: MIT · Source: component/toidentifier
 
 ```text
 MIT License
@@ -7537,7 +8681,7 @@ SOFTWARE.
 
 ### trim-lines 3.0.1
 
-Lizenz: MIT · Quelle: wooorm/trim-lines
+License: MIT · Source: wooorm/trim-lines
 
 ```text
 (The MIT License)
@@ -7566,7 +8710,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### trough 2.2.0
 
-Lizenz: MIT · Quelle: wooorm/trough
+License: MIT · Source: wooorm/trough
 
 ```text
 (The MIT License)
@@ -7594,7 +8738,7 @@ THE SOFTWARE.
 
 ### type-is 2.1.0
 
-Lizenz: MIT · Quelle: jshttp/type-is
+License: MIT · Source: jshttp/type-is
 
 ```text
 (The MIT License)
@@ -7624,7 +8768,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unified 11.0.5
 
-Lizenz: MIT · Quelle: unifiedjs/unified
+License: MIT · Source: unifiedjs/unified
 
 ```text
 (The MIT License)
@@ -7652,7 +8796,7 @@ THE SOFTWARE.
 
 ### unist-util-is 6.0.1
 
-Lizenz: MIT · Quelle: syntax-tree/unist-util-is
+License: MIT · Source: syntax-tree/unist-util-is
 
 ```text
 (The MIT license)
@@ -7681,7 +8825,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unist-util-position 5.0.0
 
-Lizenz: MIT · Quelle: syntax-tree/unist-util-position
+License: MIT · Source: syntax-tree/unist-util-position
 
 ```text
 (The MIT License)
@@ -7710,7 +8854,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unist-util-stringify-position 4.0.0
 
-Lizenz: MIT · Quelle: syntax-tree/unist-util-stringify-position
+License: MIT · Source: syntax-tree/unist-util-stringify-position
 
 ```text
 (The MIT License)
@@ -7739,7 +8883,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unist-util-visit 5.2.0
 
-Lizenz: MIT · Quelle: syntax-tree/unist-util-visit
+License: MIT · Source: syntax-tree/unist-util-visit
 
 ```text
 (The MIT License)
@@ -7768,7 +8912,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unist-util-visit-parents 6.1.0
 
-Lizenz: MIT · Quelle: syntax-tree/unist-util-visit-parents
+License: MIT · Source: syntax-tree/unist-util-visit-parents
 
 ```text
 (The MIT License)
@@ -7797,7 +8941,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### universalify 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/RyanZim/universalify
+License: MIT · Source: https://github.com/RyanZim/universalify
 
 ```text
 (The MIT License)
@@ -7824,7 +8968,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unpipe 1.0.0
 
-Lizenz: MIT · Quelle: stream-utils/unpipe
+License: MIT · Source: stream-utils/unpipe
 
 ```text
 (The MIT License)
@@ -7853,7 +8997,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### vary 1.1.2
 
-Lizenz: MIT · Quelle: jshttp/vary
+License: MIT · Source: jshttp/vary
 
 ```text
 (The MIT License)
@@ -7882,7 +9026,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### vfile 6.0.3
 
-Lizenz: MIT · Quelle: vfile/vfile
+License: MIT · Source: vfile/vfile
 
 ```text
 (The MIT License)
@@ -7910,7 +9054,7 @@ THE SOFTWARE.
 
 ### vfile-message 4.0.4
 
-Lizenz: MIT · Quelle: vfile/vfile-message
+License: MIT · Source: vfile/vfile-message
 
 ```text
 (The MIT License)
@@ -7939,7 +9083,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### which 2.0.2
 
-Lizenz: ISC · Quelle: git://github.com/isaacs/node-which
+License: ISC · Source: git://github.com/isaacs/node-which
 
 ```text
 The ISC License
@@ -7961,7 +9105,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### which-module 2.0.1
 
-Lizenz: ISC · Quelle: https://github.com/nexdrew/which-module
+License: ISC · Source: https://github.com/nexdrew/which-module
 
 ```text
 Copyright (c) 2016, Contributors
@@ -7981,7 +9125,7 @@ THIS SOFTWARE.
 
 ### wrap-ansi 6.2.0
 
-Lizenz: MIT · Quelle: chalk/wrap-ansi
+License: MIT · Source: chalk/wrap-ansi
 
 ```text
 MIT License
@@ -7997,7 +9141,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### wrappy 1.0.2
 
-Lizenz: ISC · Quelle: https://github.com/npm/wrappy
+License: ISC · Source: https://github.com/npm/wrappy
 
 ```text
 The ISC License
@@ -8019,7 +9163,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### y18n 4.0.3
 
-Lizenz: ISC · Quelle: git@github.com:yargs/y18n
+License: ISC · Source: git@github.com:yargs/y18n
 
 ```text
 Copyright (c) 2015, Contributors
@@ -8039,7 +9183,7 @@ THIS SOFTWARE.
 
 ### yargs 15.4.1
 
-Lizenz: MIT · Quelle: https://github.com/yargs/yargs
+License: MIT · Source: https://github.com/yargs/yargs
 
 ```text
 MIT License
@@ -8067,7 +9211,7 @@ THE SOFTWARE.
 
 ### yargs-parser 18.1.3
 
-Lizenz: ISC · Quelle: https://github.com/yargs/yargs-parser
+License: ISC · Source: https://github.com/yargs/yargs-parser
 
 ```text
 Copyright (c) 2016, Contributors
@@ -8088,7 +9232,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### yjs 13.6.33
 
-Lizenz: MIT · Quelle: https://github.com/yjs/yjs
+License: MIT · Source: https://github.com/yjs/yjs
 
 ```text
 The MIT License (MIT)
@@ -8118,7 +9262,7 @@ SOFTWARE.
 
 ### zod 4.6.7
 
-Lizenz: MIT · Quelle: https://github.com/colinhacks/zod
+License: MIT · Source: https://github.com/colinhacks/zod
 
 ```text
 MIT License
@@ -8146,7 +9290,7 @@ SOFTWARE.
 
 ### zod-to-json-schema 3.25.2
 
-Lizenz: ISC · Quelle: https://github.com/StefanTerdell/zod-to-json-schema
+License: ISC · Source: https://github.com/StefanTerdell/zod-to-json-schema
 
 ```text
 ISC License
@@ -8168,7 +9312,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### zwitch 2.0.4
 
-Lizenz: MIT · Quelle: wooorm/zwitch
+License: MIT · Source: wooorm/zwitch
 
 ```text
 (The MIT License)

@@ -14,6 +14,7 @@ export interface ArtifactCardInfo {
   kind: Artifact['kind']
   version: number
   isDesign: boolean
+  isModel?: boolean
   slides: boolean
   /** Whiteboard: notes, areas and connectors instead of boards; then notes counts. */
   whiteboard?: boolean
@@ -64,6 +65,8 @@ export interface HubArtifact extends Artifact {
   commentCount: number
   /** Multi-page design (boards, see hub/design.ts) */
   isDesign?: boolean
+  /** 3D model (page with viewer, mesh and source; shared/model3d.ts) */
+  isModel?: boolean
 }
 
 // ---------- Designs (multi-page artifacts) ----------
@@ -286,6 +289,8 @@ export interface ArtifactVersionPreview {
   html?: string
   /** Design: address of this version's overview in the sandboxed scheme (boards relative to it). */
   designUrl?: string
+  /** 3D model: address of this version in the sandboxed scheme (it needs its scripts). */
+  modelUrl?: string
   /** markdown: the source, if it lies next to the preview page (rendered as in the chat). */
   markdown?: string
   /** image: data-URL. */

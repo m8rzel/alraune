@@ -11,6 +11,7 @@ import { isBoardPath, withPlayLinks } from './hub/design-play'
 import { printPageHtml } from './hub/design-print'
 import { parseManifest } from './hub/design'
 import { designDirOf } from './hub/library'
+import { isModelArtifact } from './cad/models'
 import { assetPlaceholder, expectedAsset } from './sync/design-assets'
 import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID } from '@shared/api/hub'
 import { readManifestFor } from './runtime/manifest'
@@ -22,6 +23,8 @@ export const ARTIFACT_SCHEME = 'leitstand-artifact'
 /** Must run before app.whenReady(). */
 export function registerArtifactScheme(): void {
   protocol.registerSchemesAsPrivileged([
+    // Hidden windows for 3D models (cad/builder.ts); only answered in their own session
+    { scheme: 'alraune-cad', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: false, stream: true } },
     { scheme: ARTIFACT_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, stream: true } },
     // PDF preview of attachments (Chromium's own PDF viewer in the iframe); only serves known attachments
     { scheme: 'leitstand-attachment', privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, stream: true } }
@@ -114,13 +117,13 @@ export function pendingAssetPlaceholder(url: string, file: string): string | nul
 /** Artifact (current or older version) for resolveArtifactFile. */
 function lookupArtifact(id: string, version?: number): { path: string; draft?: boolean } | null {
   const a = getRepo().getArtifact(id)
-  if (a && (version === undefined || version === a.version)) return { path: a.path, draft: a.kind === 'html' && !designDirOf(a.kind, a.path) }
+  if (a && (version === undefined || version === a.version)) return { path: a.path, draft: a.kind === 'html' && !designDirOf(a.kind, a.path) && !isModelArtifact(a.kind, a.path) }
   if (!a) return null
   const v = getRepo().db.prepare('SELECT kind, path FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(id, version) as
     | { kind: string; path: string }
     | undefined
   // the editing surface also shows older states of a draft (before conversion) as a board
-  return v ? { path: v.path, draft: v.kind === 'html' && !designDirOf('html', v.path) } : null
+  return v ? { path: v.path, draft: v.kind === 'html' && !designDirOf('html', v.path) && !isModelArtifact('html', v.path) } : null
 }
 
 /**

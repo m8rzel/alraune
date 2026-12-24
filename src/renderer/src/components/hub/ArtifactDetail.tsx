@@ -19,7 +19,7 @@ import { toast } from '../../lib/toast'
 import { Button, Modal, Spinner, textareaCls } from '../ui'
 import { Select, confirmDialog } from '../controls'
 import { PRODUCT_NAME } from '@shared/brand'
-import { t } from '@shared/i18n'
+import { getLocale, t } from '@shared/i18n'
 
 type Tab = 'versions' | 'comments' | 'continue'
 
@@ -51,6 +51,8 @@ function MarkdownPreview({ text }: { text: string }) {
 export function CurrentPreview({ artifact, onChanged }: { artifact: HubArtifact; onChanged?: (a: HubArtifact) => void }) {
   if (artifact.isDesign) return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} />
   if (artifact.kind === 'markdown') return <CurrentMarkdown key={artifact.id} artifact={artifact} />
+  // 3D model: runs as it is, nothing to edit on the page itself
+  if (artifact.isModel) return <CurrentFramePreview artifact={artifact} />
   // Old HTML draft: straight into the editing surface, without a convert button – the first change converts it
   if (artifact.kind === 'html') return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} asDraft />
   // Uploaded CSV: empty in the sandboxed iframe (would be a download); PDF via pdf.js with comment pins
@@ -88,7 +90,7 @@ function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
   // Version in the query part so the iframe really reloads after a new version
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <iframe ref={frame} key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
+      <iframe ref={frame} key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}${artifact.isModel ? `#lang=${getLocale()}` : ''}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
       {runtime.badge && <div className="absolute top-3 right-3 flex gap-2">{runtime.badge}</div>}
       {runtime.overlay}
     </div>
@@ -108,6 +110,7 @@ export function OldPreview({ artifactId, version }: { artifactId: string; versio
   if (p.kind === 'markdown' && p.markdown !== undefined) return <MarkdownPreview text={p.markdown} />
   // Design: overview of this version via the sandboxed scheme (boards are relative to it)
   if (p.designUrl) return <DesignViewer artifactId={artifactId} version={version} atVersion={version} />
+  if (p.modelUrl) return <iframe key={version} title={t('Version {version}', { version })} src={`${p.modelUrl}#lang=${getLocale()}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
   if (p.csv !== undefined) return <CsvTable text={p.csv} fileTruncated={p.csvTruncated} />
   if (p.kind === 'file' && isPdfPath(p.fileName)) return <PdfFrame artifactId={artifactId} atVersion={version} version={version} title={t('Version {version}', { version })} />
   if (p.html !== undefined) return <iframe title={t('Version {version}', { version })} srcDoc={p.html} sandbox="" className="h-full w-full flex-1 border-0 bg-white" />
@@ -298,7 +301,7 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                   )
                 })}
               </div>
-              {viewing !== null && viewing !== artifact.version && <div className="text-xs text-muted">{t('Older versions are shown without scripts.')}</div>}
+              {viewing !== null && viewing !== artifact.version && <div className="text-xs text-muted">{!artifact.isModel && t('Older versions are shown without scripts.')}</div>}
             </div>
           )}
 

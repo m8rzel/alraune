@@ -221,4 +221,18 @@ export default {
   'Design': 'Design',
   'Ops and deploy': 'Betrieb und Deploy',
   'Miscellaneous': 'Sonstiges',
+  // 3D models
+  'Exact shape for CAD programs and workshops': 'Genaue Form für CAD-Programme und Werkstätten',
+  'For 3D printing, with parts and colors': 'Für den 3D-Druck, mit Teilen und Farben',
+  'For 3D printing, all parts in one mesh': 'Für den 3D-Druck, alle Teile in einem Netz',
+  'Drawing (PDF)': 'Zeichnung (PDF)',
+  'Technical drawing on one A3 page': 'Technische Zeichnung auf einer A3-Seite',
+  'Picture (PNG)': 'Bild (PNG)',
+  'Four views of the model': 'Vier Ansichten des Modells',
+  '3D view that opens in any browser': '3D-Ansicht, die in jedem Browser aufgeht',
+  'Read about 3D models': 'Anleitung für 3D-Modelle lesen',
+  'Create 3D model': '3D-Modell anlegen',
+  'Edit 3D model': '3D-Modell ändern',
+  'Read 3D model': '3D-Modell lesen',
+  'Check 3D model': '3D-Modell prüfen',
 } satisfies Record<string, string>

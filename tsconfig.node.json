@@ -12,6 +12,6 @@
     "noEmit": true,
     "paths": { "@shared/*": ["./src/shared/*"], "@protocol": ["./packages/protocol/src/index.ts"] }
   },
-  "include": ["electron.vite.config.ts", "vitest.config.ts", "src/main/**/*", "src/preload/**/*", "src/shared/**/*", "tests/**/*", "packages/protocol/src/**/*"],
+  "include": ["electron.vite.config.ts", "cad.vite.ts", "vitest.config.ts", "src/main/**/*", "src/preload/**/*", "src/shared/**/*", "tests/**/*", "packages/protocol/src/**/*"],
   "exclude": ["src/preload/sim-jpeg.ts"]
 }
