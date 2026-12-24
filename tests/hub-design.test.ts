@@ -1,5 +1,6 @@
 // Designs: multi-page artifacts (boards) – create, read, change as versions, lock, restore, log with version.
 import { DRAFT_BOARD_ID, PAGE_PIN_BOARD } from '@shared/api/hub'
+import { setLocale } from '@shared/i18n'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -438,6 +439,18 @@ describe('Designs', () => {
     const r2 = changeDesign(a.id, { setHtml: [{ id: 'login', html: two('Titel von Ali!', 'Text'), baseHtml: sent }], baseVersion: base, amend: true }, 'Board „Login“ bearbeitet').view
     expect(readBoardHtml(a.id, 'login')).toBe(two('Titel von Ali!', 'Text von Bea'))
     expect(r2.merge?.rebased).toEqual(['login'])
+  })
+
+  it('editing a page in English: the converted draft keeps the board ID the editor has open', () => {
+    setLocale('en')
+    try {
+      const draft = publishArtifact({ projectId, threadId: null }, { title: 'Landing', html: '<!DOCTYPE html><html><body><p>one</p></body></html>' })
+      const v = changeDesignFromApp(draft.id, { setHtml: [{ id: DRAFT_BOARD_ID, html: '<!DOCTYPE html><html><body><p>two</p></body></html>' }], baseVersion: 1, amend: true }, 'Board “Page” edited', 'You')
+      expect(v.manifest.boards).toMatchObject([{ id: DRAFT_BOARD_ID, name: 'Page', fill: true }])
+      expect(readBoardHtml(draft.id, DRAFT_BOARD_ID)).toContain('two')
+    } finally {
+      setLocale('de')
+    }
   })
 
   it('editor script: only for current boards, source embedded and safely escaped', () => {

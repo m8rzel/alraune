@@ -302,6 +302,13 @@ export function convertToDesign(artifactId: string, author: string | null = null
   ensureVersions(a)
   const { manifest, html } = designFilesFor(a.title, [{ name: t('Page'), html: readFileSync(src, 'utf8'), width: 1440, height: 1024 }])
   manifest.boards[0].fill = true // web page draft: responsive when playing
+  // The open editor and comments know the page under this ID; the name depends on the language
+  const made = manifest.boards[0].id
+  if (made !== DRAFT_BOARD_ID) {
+    html.set(DRAFT_BOARD_ID, html.get(made)!)
+    html.delete(made)
+    manifest.boards[0].id = DRAFT_BOARD_ID
+  }
   const next = a.version + 1
   const rel = join(a.projectId, a.id, `v${next}`)
   const dir = join(getCtx().dataDir, 'artifacts', rel)

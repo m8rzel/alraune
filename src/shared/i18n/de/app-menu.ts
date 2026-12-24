@@ -1,4 +1,4 @@
-// App menu (src/main/app-menu.ts) and right-click menu (src/main/context-menu.ts)
+// App menu (src/main/app-menu.ts) and right-click menu (src/main/context-menu.ts, src/main/threads/file-menu.ts)
 export default {
   'Settings…': 'Einstellungen…',
   File: 'Ablage',
@@ -16,6 +16,10 @@ export default {
   'Copy link text': 'Linktext kopieren',
   'Copy email address': 'E-Mail-Adresse kopieren',
   'Copy image': 'Bild kopieren',
+  'Save image as…': 'Bild sichern unter …',
+  'Save video as…': 'Video sichern unter …',
+  'Save as…': 'Sichern unter …',
+  'The file could not be saved': 'Die Datei konnte nicht gesichert werden',
   Cut: 'Ausschneiden',
   Copy: 'Kopieren',
   Paste: 'Einfügen',

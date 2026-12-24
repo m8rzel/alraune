@@ -1,9 +1,11 @@
 // IPC for result files (files.*); logic and access checks in ./result-files
-import { BrowserWindow, dialog, nativeImage, shell } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, nativeImage, shell } from 'electron'
+import { copyFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { getRepo } from '../context'
-import { handle } from '../ipc/handle'
-import { isLocal } from '@shared/result-files'
+import { handle, handleWithSender } from '../ipc/handle'
+import { isLocal, kindOf } from '@shared/result-files'
+import { fileMenuItems } from './file-menu'
 import { copyInto, fileInfos, filesInText, filesOfProject, filesOfThread, mayAccess, openTarget, realTarget, textHead, thumbnail } from './result-files'
 import { REMOTE_PREVIEW_MAX, ensureLocalCopy, isRemoteUrl, pruneRemoteCache, remoteCachedPath, remoteInfo, remoteTextHead } from './remote-result-files'
 import { t } from '@shared/i18n'
@@ -27,6 +29,11 @@ function shrinkImage(path: string, size: number): Buffer | null {
   const { width, height } = img.getSize()
   const small = Math.max(width, height) <= size ? img : img.resize(width >= height ? { width: size, quality: 'good' } : { height: size, quality: 'good' })
   return small.toPNG()
+}
+
+async function saveAs(win: BrowserWindow, file: string): Promise<void> {
+  const res = await dialog.showSaveDialog(win, { defaultPath: join(app.getPath('downloads'), basename(file)) })
+  if (!res.canceled && res.filePath && res.filePath !== file) await copyFile(file, res.filePath)
 }
 
 export function registerFilesIpc(): void {
@@ -62,6 +69,24 @@ export function registerFilesIpc(): void {
     const real = p ? openTarget(p) : null
     if (!real) return false
     return (await shell.openPath(real)) === ''
+  })
+  handleWithSender('files.menu', async (sender, path, x, y) => {
+    const win = sender && BrowserWindow.fromWebContents(sender)
+    const p = await local(path)
+    const real = p ? realTarget(p) : null
+    if (!win || !real) return false
+    const items = fileMenuItems({ path: real, kind: kindOf(real) }, process.platform, {
+      copyImage: () => {
+        // The full image; formats Electron cannot read are copied the way the window shows them
+        const img = nativeImage.createFromPath(real)
+        if (img.isEmpty()) sender.copyImageAt(Math.round(x), Math.round(y))
+        else void clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]).catch((err) => console.error('[files] Image not copied:', err))
+      },
+      save: () => void saveAs(win, real).catch((err: Error) => dialog.showErrorBox(t('The file could not be saved'), err.message)),
+      reveal: () => shell.showItemInFolder(real)
+    })
+    Menu.buildFromTemplate(items).popup({ window: win })
+    return true
   })
   handle('files.saveTo', async (paths) => {
     const win = BrowserWindow.getFocusedWindow()

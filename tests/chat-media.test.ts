@@ -11,7 +11,8 @@ import { collectAttachmentRoots } from '../src/main/handoff/bundle'
 import { startPeerServer } from '../src/main/handoff/peer-server'
 import { createRemoteBridge } from '../src/main/handoff/remote'
 import { countLocalFiles } from '../src/main/sync/local-files'
-import { mediaPath, openMedia, parseRange } from '../src/main/threads/media'
+import { fileMenuItems } from '../src/main/threads/file-menu'
+import { mediaPath, openMedia, parseRange, phoneMediaPath } from '../src/main/threads/media'
 import { attachedText, attachToProjectChat, attachToThread, filesInText, filesOfProject, forgetAccessCache, mayAccess } from '../src/main/threads/result-files'
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'leitstand-media-')))
@@ -134,6 +135,18 @@ describe('playback', () => {
     expect(mediaPath(join(base, 'fremd.mp4'))).toBeNull()
   })
 
+  it('the phone gets the original of an image too, but nothing else', async () => {
+    writeFileSync(join(worktree, 'bild.jpg'), 'jpg')
+    writeFileSync(join(base, 'fremd.jpg'), 'x')
+    expect(mediaPath(join(worktree, 'bild.jpg'))).toBeNull()
+    expect(phoneMediaPath(join(worktree, 'bild.jpg'))).toBe(join(worktree, 'bild.jpg'))
+    expect(phoneMediaPath(join(worktree, 'clip.mp4'))).toBe(join(worktree, 'clip.mp4'))
+    for (const p of [join(worktree, 'bericht.pdf'), join(worktree, '.geheim', 'a.png'), join(base, 'fremd.jpg')]) expect(phoneMediaPath(p)).toBeNull()
+    const r = await openMedia(join(worktree, 'bild.jpg'), null)
+    expect(r?.headers['content-type']).toBe('image/jpeg')
+    expect(await read(r!.stream)).toBe('jpg')
+  })
+
   it('addresses keep umlauts and spaces', () => {
     const seg = new URL(mediaUrl('/a/Über uns.mp4', 5)).pathname.split('/')[1]
     expect(Buffer.from(seg, 'base64url').toString('utf8')).toBe('/a/Über uns.mp4')
@@ -167,5 +180,20 @@ describe('playback', () => {
       await server.close()
       remote.close()
     }
+  })
+})
+
+describe('right-click menu of a file', () => {
+  const act = { copyImage: () => undefined, save: () => undefined, reveal: () => undefined }
+  const labels = (kind: 'image' | 'video' | 'pdf', platform: NodeJS.Platform) => fileMenuItems({ path: '/a/b', kind }, platform, act).map((i) => i.label ?? '-')
+
+  it('copies, saves and shares the file', () => {
+    expect(labels('image', 'darwin')).toEqual(['Bild kopieren', 'Bild sichern unter …', 'Teilen', '-', 'Im Finder zeigen'])
+    expect(labels('video', 'darwin')).toEqual(['Video sichern unter …', 'Teilen', '-', 'Im Finder zeigen'])
+    expect(fileMenuItems({ path: '/a/b', kind: 'image' }, 'darwin', act)[2]).toMatchObject({ role: 'shareMenu', sharingItem: { filePaths: ['/a/b'] } })
+  })
+
+  it('the share menu exists only on the Mac', () => {
+    expect(labels('pdf', 'win32')).toEqual(['Sichern unter …', '-', 'Im Finder zeigen'])
   })
 })
