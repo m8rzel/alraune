@@ -5,11 +5,20 @@ import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 import { router, useRootNavigationState } from 'expo-router'
 import * as Notifications from 'expo-notifications'
+import { AndroidImportance } from 'expo-notifications'
 import type { Project, Thread, ThreadStatus } from '@/api/contract'
 import type { Transport } from '@/api/transport'
 import { useSettings } from '@/state/settings'
 import type { MacEvent } from '@/state/remote'
 import { t } from '@/i18n'
+
+const CHANNEL = 'default'
+
+/** Android: the channel has to exist before the system asks for permission and before anything is shown. */
+async function ensureChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return
+  await Notifications.setNotificationChannelAsync(CHANNEL, { name: t('Decisions and threads'), importance: AndroidImportance.HIGH })
+}
 
 export type NotificationPermission = 'granted' | 'denied' | 'undetermined'
 
@@ -39,15 +48,17 @@ export async function getNotificationPermission(): Promise<NotificationPermissio
 
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
   if (!supported) return 'denied'
+  await ensureChannel()
   const p = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true, allowBadge: false } })
   return p.granted ? 'granted' : p.canAskAgain ? 'undetermined' : 'denied'
 }
 
 export async function presentNotification(title: string, body: string, target: NotificationTarget | null): Promise<void> {
   if (!supported) return
+  await ensureChannel()
   await Notifications.scheduleNotificationAsync({
     content: { title, body, data: target ? { ...target } : {}, sound: true },
-    trigger: null,
+    trigger: Platform.OS === 'android' ? { channelId: CHANNEL } : null,
   })
 }
 

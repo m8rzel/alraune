@@ -52,7 +52,7 @@ src/main/hub/              Library (artifact versions, comments), docs, schedule
                            and a GET back channel), download.ts (export per artifact and project ZIP), design-pdf.ts (PDF, capturePng)
 src/renderer/              UI
 tests/                     vitest (runs under Electron's Node: `npm test`)
-mobile/                    iPhone app (Expo, expo-router), its own package.json, not part of the desktop build;
+mobile/                    iPhone and Android app (Expo, expo-router), its own package.json, not part of the desktop build;
                            contract mobile/src/api/contract.ts, README there
 ```
 

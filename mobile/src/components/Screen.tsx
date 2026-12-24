@@ -2,7 +2,7 @@
 // or close; on the right a pill with New and "…"), optionally a small title in the middle. Below it the content scrolls,
 // at the top a gradient fades it out softly. At the bottom optionally the input field above the keyboard.
 import { isValidElement, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Keyboard, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
+import { Keyboard, KeyboardAvoidingView, PanResponder, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { router } from 'expo-router'
 import { BottomTabBarHeightContext } from 'expo-router/js-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -215,7 +215,7 @@ export function Screen({
     return () => subs.forEach((s) => s.remove())
   }, [chat, scrollRef])
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: background }} behavior="padding">
       <View style={{ flex: 1 }} {...edge}>
         {scroll ? (
           <ScrollView

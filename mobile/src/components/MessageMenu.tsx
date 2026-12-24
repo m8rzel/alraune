@@ -2,7 +2,7 @@
 // (own messages), select text, copy, reply and a row of reactions; "+" opens more emojis. The actions are the
 // same as on the Mac (messages.react / messages.delete / messages.edit); the Mac checks role and locks again.
 import { useState } from 'react'
-import { Alert, Modal, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
+import { Alert, Modal, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import { Copy, CornerUpLeft, Pencil, Plus, TextSelect, Trash2, X } from 'lucide-react-native'
@@ -139,14 +139,22 @@ export function MessageMenu({
         {target && select ? (
           <Pressable onPress={() => {}} style={{ position: 'absolute', top: insets.top + 40, bottom: insets.bottom + 40, left: 16, right: 16, borderRadius: 24, backgroundColor: c.pop, padding: 16, gap: 10 }}>
             <Txt size={13} color={c.muted}>{t('Select the part you need, then copy it.')}</Txt>
-            <TextInput
-              value={target.text}
-              editable={false}
-              multiline
-              scrollEnabled
-              // iOS allows selecting in a read-only field
-              style={{ flex: 1, fontFamily: fonts.regular, fontSize: 16, lineHeight: 23, color: c.ink, textAlignVertical: 'top' }}
-            />
+            {Platform.OS === 'android' ? (
+              <ScrollView style={{ flex: 1 }}>
+                <Text selectable style={{ fontFamily: fonts.regular, fontSize: 16, lineHeight: 23, color: c.ink }}>
+                  {target.text}
+                </Text>
+              </ScrollView>
+            ) : (
+              <TextInput
+                value={target.text}
+                editable={false}
+                multiline
+                scrollEnabled
+                // iOS allows selecting in a read-only field
+                style={{ flex: 1, fontFamily: fonts.regular, fontSize: 16, lineHeight: 23, color: c.ink, textAlignVertical: 'top' }}
+              />
+            )}
             <Pressable onPress={close} accessibilityRole="button" style={{ alignSelf: 'flex-end', paddingVertical: 8, paddingHorizontal: 16, borderRadius: 18, backgroundColor: c.raised2 }}>
               <Txt size={15}>{t('Done')}</Txt>
             </Pressable>

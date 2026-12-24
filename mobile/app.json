@@ -11,7 +11,8 @@
       "de": "./locales/de.json"
     },
     "platforms": [
-      "ios"
+      "ios",
+      "android"
     ],
     "ios": {
       "bundleIdentifier": "io.spacelane.alraune.ios",
@@ -36,6 +37,21 @@
         "CFBundleAllowMixedLocalizations": true
       }
     },
+    "android": {
+      "package": "io.spacelane.alraune.android",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-foreground.png",
+        "backgroundColor": "#0e0e10"
+      },
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
     "plugins": [
       "expo-router",
       [
@@ -43,7 +59,11 @@
         {
           "backgroundColor": "#0e0e10",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120
+          "imageWidth": 120,
+          "android": {
+            "image": "./assets/images/android-splash-icon.png",
+            "imageWidth": 288
+          }
         }
       ],
       "expo-secure-store",
@@ -68,7 +88,23 @@
           "cameraPermission": "Alraune uses the camera when you take a photo and attach it to a message to your Mac.",
           "microphonePermission": "Alraune uses the microphone so you can dictate messages to your Macs."
         }
-      ]
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-notification-icon.png",
+          "color": "#0e0e10"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "./plugins/with-release-signing"
     ],
     "experiments": {
       "typedRoutes": true,

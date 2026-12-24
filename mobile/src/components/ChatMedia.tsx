@@ -1,7 +1,7 @@
 // Images and videos an agent attached (result_attach), directly in the chat like on the desktop. The preview comes from the
 // Mac; tapping opens the image large or plays the video (streamed from the Mac, nothing is stored on the phone).
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { Image as ImageIcon, Play, Video, X } from 'lucide-react-native'
@@ -99,12 +99,20 @@ function MediaViewer({ f, macId, onClose }: { f: MediaFile; macId: string; onClo
   )
 }
 
+const MEDIA_PAGE = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5"><style>html,body{margin:0;height:100%;background:#000}img,video{display:block;width:100%;height:100%;object-fit:contain}</style>'
+const zoomPage = (uri: string) => `${MEDIA_PAGE}<img alt="" src=${JSON.stringify(uri)}>`
+/** Android's WebView offers a bare video address as a download instead of playing it. */
+const videoPage = (uri: string) => `${MEDIA_PAGE}<video controls autoplay playsinline src=${JSON.stringify(uri)}></video>`
+
 function LargeImage({ f, macId }: { f: MediaFile; macId: string }) {
   const uri = useFileThumb(macId, f.path, f.mtime, 2000)
   const [area, setArea] = useState({ width: 0, height: 0 })
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setArea(e.nativeEvent.layout)}>
-      {uri ? (
+      {uri && Platform.OS === 'android' ? (
+        // ScrollView only zooms on iOS
+        <WebView source={{ html: zoomPage(uri) }} originWhitelist={['*']} setDisplayZoomControls={false} accessibilityLabel={fileName(f.path)} style={{ flex: 1, backgroundColor: '#000' }} />
+      ) : uri ? (
         <ScrollView maximumZoomScale={5} minimumZoomScale={1} centerContent showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
           <Image source={{ uri }} resizeMode="contain" accessibilityLabel={fileName(f.path)} accessibilityIgnoresInvertColors style={{ width: area.width, height: area.height }} />
         </ScrollView>
@@ -135,7 +143,7 @@ function VideoPlayer({ f, macId }: { f: MediaFile; macId: string }) {
   const { uri } = state
   return (
     <WebView
-      source={{ uri }}
+      source={Platform.OS === 'android' ? { html: videoPage(uri) } : { uri }}
       originWhitelist={['*']}
       allowsInlineMediaPlayback
       mediaPlaybackRequiresUserAction={false}

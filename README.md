@@ -157,7 +157,7 @@ Found a vulnerability? Please do not open a public issue; report it privately, s
 - **"Sign in in Terminal …"** always uses the CLI on the default path, not a custom CLI path.
 - **Helper commits** made when applying changes are not GPG-signed.
 - **Deleted projects** leave their worktrees behind.
-- **iPhone:** `mobile/` is a remote control for Alraune on your Macs (no harness runs on the phone); see
+- **iPhone and Android:** `mobile/` is a remote control for Alraune on your Macs (no harness runs on the phone); see
   `mobile/README.md`. Cloud sessions, where harnesses run on a server, are not built.
 
 What is verified for real, only by tests, or not at all: `docs/VERIFIED.md`.

@@ -62,6 +62,7 @@ export default {
   '{title} failed': '{title} ist fehlgeschlagen',
   'Decision in {project}': 'Entscheidung in {project}',
   'Decision': 'Entscheidung',
+  'Decisions and threads': 'Entscheidungen und Threads',
   'Low': 'Niedrig',
   'Medium': 'Mittel',
   'High': 'Hoch',

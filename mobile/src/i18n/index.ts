@@ -11,6 +11,7 @@
 // - Counted text uses tn(): tn(n, '{count} thread', '{count} threads').
 // - Same English text that needs different translations: pass a context, t('Open', undefined, 'state').
 import de from './de'
+import { DEVICE_TEXT } from './device'
 
 export type Locale = 'en' | 'de'
 
@@ -70,7 +71,9 @@ function fill(text: string, vars?: Record<string, string | number | null | undef
 /** Translates English source text into the current language. */
 export function t(source: string, vars?: Record<string, string | number | null | undefined>, context?: string): string {
   const dict = CATALOGS[current]
-  const text = (dict && ((context !== undefined && dict[context + CTX + source]) || dict[source])) || source
+  // Not in the desktop module: on Android, texts that name the iPhone or iOS have their own wording
+  const own = context === undefined ? DEVICE_TEXT?.[current][source] : undefined
+  const text = own || (dict && ((context !== undefined && dict[context + CTX + source]) || dict[source])) || source
   return fill(text, vars)
 }
 

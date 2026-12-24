@@ -1,6 +1,6 @@
-# Alraune for iPhone
+# Alraune for iPhone and Android
 
-Remote control for Alraune on your Macs (Mac mini, MacBook Pro …). No harness runs on the iPhone: the app connects
+Remote control for Alraune on your Macs (Mac mini, MacBook Pro …). No harness runs on the phone: the app connects
 to Alraune on the Macs and shows and controls projects, coordinator chat, threads, decisions and devices there.
 
 Standalone Expo project (SDK 58, expo-router, TypeScript strict), **not** part of a workspace of the desktop repo.
@@ -24,6 +24,26 @@ npm run start        # = expo start
   which the Mac rejects with 403.
 
 Checks: `npx tsc --noEmit`, `npm run lint`, `npx expo-doctor`.
+
+## Android
+
+The same app runs on Android (package `io.spacelane.alraune.android`). What differs:
+
+- `src/i18n/device.android.ts` has the wording for texts that name the iPhone, Face ID or iOS. A new text that names the
+  iPhone needs a line there in both languages.
+- Plain http is allowed for the whole app (`expo-build-properties`, `usesCleartextTraffic`): Android cannot allow it for an
+  IP range, only for host names. The route is still encrypted by Tailscale.
+- Pictures with zoom and videos in the chat run in a WebView page (`ChatMedia.tsx`).
+
+**Installable file (APK)** for handing out directly, without a store:
+
+1. Android SDK (`ANDROID_HOME`) and JDK 17 (`JAVA_HOME`).
+2. The release key in `~/.alraune-android/` with `signing.properties` (`storeFile`, `storePassword`, `keyAlias`,
+   `keyPassword`); read by `plugins/with-release-signing.js`. Never check it in, and keep a backup: phones only accept an
+   update signed with the same key.
+3. Raise `expo.version` and `expo.android.versionCode` in `app.json`; every update needs a higher `versionCode`.
+4. `npm ci && npm run build:apk` → `dist/Alraune-<version>-<versionCode>.apk` (64-bit and 32-bit ARM). Addresses from
+   `.env.local` are left out.
 
 ## Languages
 
