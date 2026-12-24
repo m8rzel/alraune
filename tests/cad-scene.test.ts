@@ -164,6 +164,30 @@ return shape(ring).fuse(box(34, 8, 40, { at: [0, -14, -30] })).fuse(box(16, 52, 
     }
   })
 
+  it('what the hand puts into the open drawer lies on its floor, and a quick pull with letting go squeezes nothing', () => {
+    const open = { type: 'move' as const, label: 'Open', back: 'Close', target: 'Drawer', by: [0, -120, 0] as [number, number, number] }
+    const put = { type: 'place' as const, label: 'Put in', target: 'Tin', from: [0, -100, 200] as [number, number, number], start: 'away' as const }
+    const s = new Simulation({ name: 'x', room: 'desk', model: { at: [0, -330, 0] }, objects: [{ name: 'Tin', prop: 'box', at: [20, -470, 8], size: [70, 70, 90] }], actions: [open, put] }, chest)
+    s.settle()
+    s.run(open)
+    s.settle(5)
+    s.run(put)
+    s.settle(5)
+    const tin = s.find('Tin')!.body
+    expect(tin.origin().z).toBeGreaterThan(5)
+    for (let i = 0; i < 200 && s.progress(open) > 0.001; i++) {
+      s.pull(open, 0)
+      s.step()
+    }
+    s.pull(null)
+    s.settle(5)
+    for (const n of ['Case', 'Drawer']) {
+      const b = s.find(n)!.body
+      expect(Math.min(...tin.points.map((q) => b.field.distance(b.toLocal(tin.toWorld(q)).add(b.center))))).toBeGreaterThan(-1.5)
+    }
+    expect(s.progress(open)).toBeGreaterThan(0.2)
+  })
+
   it('parts with a way are pulled along it, a crank over the end of its turn', () => {
     const turn = { axis: [0, 0, 1] as [number, number, number], at: [0, -330, 0] as [number, number, number] }
     const s = new Simulation({ name: 'x', room: 'desk', model: { at: [0, -330, 0] }, actions: [{ type: 'move', label: 'Open', back: 'Close', target: 'Drawer', by: [0, -100, 0] }, { type: 'move', label: 'Turn', target: 'Case', ...turn, angle: 360 }] }, chest)

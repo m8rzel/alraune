@@ -66,6 +66,8 @@ const JAM = 3.5
 const JAM_FIRM = 1.2
 const JAM_STEPS = 4
 const LIGHTEST = 8
+/** A pulled drawer follows the pointer no faster than this (mm/s), otherwise it jumps over what is in its way */
+const PULL_SPEED = 450
 interface Hold {
   local: Vector3
   from: Vector3
@@ -112,7 +114,8 @@ export class Simulation {
   /** How far each move action is, 0 … 1 */
   private readonly moved = new Map<SceneAction, number>()
   private pulledFrom: number | null = null
-  private pulled: { action: Carrying & { type: 'move' }; goal: number } | null = null
+  /** leaving: let go while something was squeezed, the part goes back to where the pull began */
+  private pulled: { action: Carrying & { type: 'move' }; goal: number; leaving?: boolean } | null = null
 
   constructor(readonly scene: ModelScene, parts: { name: string; shapes: PartShapes }[]) {
     const { world } = this
@@ -437,19 +440,28 @@ export class Simulation {
     this.world.wake()
     if (action) {
       this.forget(action)
-      if (!this.pulled) {
+      if (!this.pulled || this.pulled.leaving) {
+        this.stopped = null
         this.remember()
         this.pulledFrom = this.progress(action)
       }
       this.pulled = { action, goal }
       return
     }
-    if (!this.pulled) return
+    if (!this.pulled || this.pulled.leaving) return
     const { action: a } = this.pulled
+    if (this.pulledFrom !== this.progress(a) && this.pinched(this.carried(a, this.find(a.target)!))) {
+      this.stopped = null
+      this.pulled = { action: a, goal: this.pulledFrom!, leaving: true }
+      return
+    }
+    this.letGo(a)
+  }
+  private letGo(a: Carrying & { type: 'move' }): void {
     this.pulled = null
     const m = this.progress(a)
     this.arrive(a, Math.abs(m - Math.round(m)) < 0.02 ? Math.round(m) : m)
-    if (this.stopped !== null) this.free()
+    this.free()
     this.stopped = null
   }
 
@@ -489,6 +501,13 @@ export class Simulation {
     return deep
   }
 
+  /** A free thing that touches a moving part and sticks in it or in a firm one */
+  private pinched(parts: { item: Item }[]): boolean {
+    const moving = parts.map((p) => p.item.body)
+    const near = this.items.filter((i) => !i.body.movable).map((i) => i.body)
+    return this.items.some((i) => i.body.movable && moving.some((b) => this.depth(i.body, b) > 0.05) && near.some((b) => this.depth(i.body, b) > JAM_FIRM))
+  }
+
   /** A free thing that is being squeezed: into a moving part, or by it into a firm one */
   private squeezed(parts: { item: Item }[]): Item | null {
     const moving = parts.map((p) => p.item.body)
@@ -519,15 +538,15 @@ export class Simulation {
 
   step(): void {
     if (this.pulled) {
-      const { action, goal } = this.pulled
+      const { action, goal, leaving } = this.pulled
       const parts = this.carried(action, this.find(action.target)!)
       const m = this.progress(action)
-      const size = new Vector3(...(action.by ?? [0, 0, 0])).length() / 900 + Math.abs(action.angle ?? 0) / 400
+      const size = new Vector3(...(action.by ?? [0, 0, 0])).length() / PULL_SPEED + Math.abs(action.angle ?? 0) / 400
       let to = m + Math.max(-1, Math.min(1, (goal - m) / 0.02)) * Math.min(Math.abs(goal - m), STEP / Math.max(0.1, size))
-      if (Math.abs(to - m) > 1e-5 && this.squeezed(parts)) {
+      if (!leaving && Math.abs(m - (this.pulledFrom ?? m)) > 1e-5 && this.squeezed(parts)) {
         // A little back, and not again as far as this
-        const back = Math.sign(to - m) * Math.min(Math.abs(m - (this.pulledFrom ?? m)), 0.06)
-        this.stopped = { at: m - back, up: to > m }
+        const way = m - this.pulledFrom!
+        this.stopped = { at: m - Math.sign(way) * Math.min(Math.abs(way), 0.06), up: way > 0 }
         this.squeeze = 0
       }
       const { stopped } = this
@@ -535,6 +554,7 @@ export class Simulation {
       if (!this.endless(action)) to = Math.max(0, Math.min(1, to))
       for (const p of parts) this.follow(p.item.body, p.pose(to), STEP, true)
       this.moved.set(action, to)
+      if (leaving && Math.abs(to - goal) < 1e-5) this.letGo(action)
     }
     this.animate(STEP)
     this.world.step(STEP)
@@ -650,8 +670,9 @@ export class Simulation {
     if (!b.held) {
       b.held = true
       // Snap fits bend in reality; the rigid bodies here pass through each other on the way instead. The hand also does not
-      // push a loose stand aside when it hangs something on it.
-      for (const i of this.items) if (i.body !== b && (!i.body.movable || (!guided && i.kind === 'part'))) b.through.add(i.body)
+      // push a loose stand aside when it hangs something on it. A thing that the hand holds right now is not firm: put into the
+      // open drawer it has to lie on its floor.
+      for (const i of this.items) if (i.body !== b && (i.loose ? !guided && i.kind === 'part' : true)) b.through.add(i.body)
     }
     const x = b.center.clone().applyQuaternion(to.rotation).add(to.position)
     b.v.copy(x).sub(b.x).divideScalar(dt)
