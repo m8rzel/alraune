@@ -353,6 +353,15 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
   "Continue editing" with a freely selectable harness (new thread with a task that refers to
   `artifact_read`/`artifact_update`). Import from ChatGPT/Gemini/v0/file/link stays manual.
 
+## Project icon
+
+A project shows its own image, a symbol or its initials. The own image lies in the project folder as `.leitstand/icon.png` (not an
+artifact, not in Git thanks to `info/exclude`) and moves along with the project on a device switch. The UI accepts every image
+Chromium can read, scales it to a 256 × 256 px PNG (whole, transparent margins; an almost black or white transparent logo gets a contrasting background) and saves it via `projects.setIcon`
+(`src/main/projects/icon.ts`: only real PNGs up to 512 KB, never through links). `projects.icons` delivers all images at once,
+`lib/projectIcons.ts` shares them with every `ProjectIcon`. A symbol or explicit initials (local, prefs `projectSymbols`) take
+precedence; the image stays in the project until it is removed. Check: `scripts/check-project-icon.cjs`.
+
 ## Several accounts per connector
 
 "gmail · Privat" and "gmail · Arbeit" are two connectors (`hub_connectors`) with the same `service` and their own `account`

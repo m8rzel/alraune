@@ -342,4 +342,6 @@ export default {
   '{program}: targets are only known at run time': '{program}: Ziele stehen erst zur Laufzeit fest',
   '.vscode/tasks.json can run tasks automatically': '.vscode/tasks.json kann Aufgaben automatisch starten',
   'New thread': 'Neuer Thread',
+  'The .leitstand folder in the project is a link. The image was not changed.': 'Der Ordner .leitstand im Projekt ist ein Link. Das Bild wurde nicht geändert.',
+  'The project folder is not available on this device.': 'Der Projektordner ist auf diesem Gerät nicht verfügbar.',
 } satisfies Record<string, string>
