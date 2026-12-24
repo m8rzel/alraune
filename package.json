@@ -65,6 +65,7 @@
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
     "shamir-secret-sharing": "0.0.4",
+    "sherpa-onnx-node": "2.0.4",
     "yjs": "13.6.33",
     "zod": "^4.6.7"
   },

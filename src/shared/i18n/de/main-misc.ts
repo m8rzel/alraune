@@ -42,6 +42,7 @@ export default {
   'macOS speech recognition is not available right now.': 'Die Spracherkennung von macOS ist gerade nicht verfügbar.',
   'No microphone found.': 'Kein Mikrofon gefunden.',
   'The dictation helper quit unexpectedly.': 'Der Diktat-Helfer ist unerwartet beendet worden.',
+  'Download canceled.': 'Download abgebrochen.',
   'Dictation failed.': 'Diktat fehlgeschlagen.',
   'The dictation helper is missing from this installation.': 'Diktat-Helfer fehlt in dieser Installation.',
   'The dictation helper could not be started: {error}': 'Diktat-Helfer ließ sich nicht starten: {error}',

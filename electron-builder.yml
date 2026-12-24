@@ -15,6 +15,7 @@ files:
 asarUnpack:
   - "**/node_modules/better-sqlite3/**"
   - "**/node_modules/node-pty/**"
+  - "**/node_modules/sherpa-onnx*/**"
 extraResources:
   # License texts of the embedded fonts (SIL OFL 1.1 requires them on redistribution)
   - from: build/licenses
@@ -73,6 +74,8 @@ win:
     - "!**/node_modules/node-pty/prebuilds/!(win32-x64)/**"
     # the Linux runner builds node-pty for Linux into build/; on Windows node-pty loads prebuilds/win32-x64
     - "!**/node_modules/node-pty/build/**"
+    # dictation only exists on the Mac
+    - "!**/node_modules/sherpa-onnx*/**"
 nsis:
   artifactName: Alraune-${version}-x64-setup.${ext}
   oneClick: true
@@ -95,6 +98,7 @@ linux:
   files:
     - "!**/node_modules/better-sqlite3/prebuilds/!(linux-x64.node)"
     - "!**/node_modules/node-pty/prebuilds/**"
+    - "!**/node_modules/sherpa-onnx*/**"
   desktop:
     entry:
       StartupWMClass: Alraune

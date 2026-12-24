@@ -42,6 +42,7 @@ src/main/locations/        Docker and SSH locations (detection, folders, contain
                            the check script cleans up old run folders (STALE_RUN_SWEEP), orphaned containers only after confirmation
 src/main/net/online.ts     Network status only from the operating system (net.isOnline) for messages; never blocks anything
 src/main/dictation/        Dictation via the native Swift helper (native/dictation, on-device speech recognition only),
+                           or its recording plus a downloaded local model in an own process (worker.ts, model.ts),
                            one process at a time, ends on stop, window close/reload, app quit or after 10 min
 src/main/github/           GitHub via the user's gh CLI: status, repos (read-only), clone as project, add repo as remote
                            (origin, or "github" next to a foreign origin, with a check for shared history); never signs in, never pushes
