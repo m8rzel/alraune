@@ -59,7 +59,7 @@ export function loadText(c: LoadCase & { result: LoadResult }): string {
   const s = safetyOf(r)
   const verdict = s >= requiredOf(c) ? 'expected to pass' : s >= 1 ? 'holds, but with too little reserve' : 'EXPECTED TO FAIL'
   return [
-    `"${c.name}": safety factor ${f(s, 2)} (required ${f(requiredOf(c))}), ${verdict}. Applied ${f(totalKg(c), 2)} kg${c.sudden ? ', doubled for the jerk' : ''}, fails at about ${f(totalKg(c) * s, 1)} kg.`,
+    `"${c.name}": safety factor ${Math.floor(s * 10 + 1e-6) / 10} (required ${f(requiredOf(c))}), ${verdict}. Applied ${f(totalKg(c), 2)} kg${c.sudden ? ', doubled for the jerk' : ''}, fails at about ${f(totalKg(c) * s, 1)} kg.`,
     `  Weak point at ${r.at.map((x) => f(x)).join(', ')}: ${WHY[r.kind]}, ${f(r.stress)} of ${f(r.strength)} MPa. Bends by ${f(r.bend, 2)} mm at most.`,
     ...r.notes.map((x) => `  ${NOTES[x]}`)
   ].join('\n')

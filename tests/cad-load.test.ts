@@ -56,6 +56,15 @@ describe('load test', () => {
     expect(Math.hypot(r.at[0], r.at[1])).toBeLessThan(16)
   }, 90_000)
 
+  it('takes loads on a large area', () => {
+    const wide = { ...beam(), loads: [{ label: 'Books', kg: 20, area: { ...everywhere, facing: [0, 0, 1] as Vec3 } }] }
+    // A finely meshed surface, as rounded parts have it
+    const b = bar([100, 60, 10])
+    const fine = refine(24, b.positions, b.indices, 0.4)
+    const part = { ...b, positions: spread(b.positions, 3, fine.pairs), normals: spread(b.normals, 3, fine.pairs), indices: fine.indices } as unknown as MeshPart
+    expect(runLoad(part, wide, null, until()).values.result.peak).toBeGreaterThan(0)
+  }, 90_000)
+
   it('counts a jerk twice, layers and warmth as weaker', () => {
     const part = bar([60, 12, 12])
     const peak = (more: Partial<LoadCase>): number => runLoad(part, { ...beam(), ...more }, null, until()).values.result.peak

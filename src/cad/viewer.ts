@@ -488,6 +488,8 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
       setMeasuring(false)
     }
     tests?.show(test)
+    const chosen = tabButtons.find(([n]) => n === tab)?.[1]
+    if (chosen) tabs.scrollLeft = chosen.offsetLeft - (tabs.clientWidth - chosen.offsetWidth) / 2
     scenes?.show(tab === 'Try it')
   }
   const tabButtons = (scenes ? ['3D', 'Drawing', 'Try it'] : ['3D', 'Drawing']).map((n): [Tab, HTMLButtonElement] => [n as Tab, button(n, () => show(n as Tab), n === '3D')])

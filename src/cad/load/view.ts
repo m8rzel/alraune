@@ -113,7 +113,9 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
   const opener = el('button', 'm-open m-card', t('Results'))
   opener.type = 'button'
   node.append(svg, pills, tip, panel, opener)
+  let asked = false
   opener.addEventListener('click', () => {
+    asked = true
     panel.hidden = !panel.hidden
     offset()
   })
@@ -212,25 +214,36 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
     mesh.frustumCulled = lines.frustumCulled = false
     const normal = g.getAttribute('normal')
     /** Point of the surface next to the middle of an area */
-    const middle = (test: (k: number) => boolean): number => {
+    const middle = (area: LoadCase['loads'][0]['area']): number => {
+      const test = on(area)
+      // A narrow area can lie between the points of the surface
+      const where = 'at' in area ? new Vector3(...area.at) : new Vector3(...area.min).add(new Vector3(...area.max)).divideScalar(2)
       const sum = new Vector3()
       const list: number[] = []
       for (let k = 0; k < n; k++) if (test(k)) {
         list.push(k)
         sum.add(p.fromArray(position, k * 3))
       }
-      sum.divideScalar(list.length || 1)
-      return list.reduce((x, k) => (a.fromArray(position, k * 3).distanceTo(sum) < b.fromArray(position, x * 3).distanceTo(sum) ? k : x), list[0] ?? 0)
+      if (!list.length) {
+        let [best, least] = [0, Infinity]
+        for (let k = 0; k < n; k++) {
+          const d = p.fromArray(position, k * 3).distanceToSquared(where)
+          if (d < least) [best, least] = [k, d]
+        }
+        return best
+      }
+      sum.divideScalar(list.length)
+      return list.reduce((x, k) => (a.fromArray(position, k * 3).distanceTo(sum) < b.fromArray(position, x * 3).distanceTo(sum) ? k : x), list[0])
     }
     const on = (area: LoadCase['loads'][0]['area']) => (k: number): boolean => inArea(area, position.subarray(k * 3, k * 3 + 3), [normal.getX(k), normal.getY(k), normal.getZ(k)])
     const top = nearest(new Vector3(...r.at))
     const s: Shown = {
       mesh, lines, uniforms, position, move, share, top,
       pulls: c.loads.map((l) => {
-        const point = middle(on(l.area))
+        const point = middle(l.area)
         return { at: new Vector3().fromArray(position, point * 3), point, dir: new Vector3(...(l.direction ?? [0, 0, -1])).normalize(), label: l.label, kg: l.kg }
       }),
-      holds: c.fixed.map((f) => ({ point: middle(on(f.area)), label: f.label }))
+      holds: c.fixed.map((f) => ({ point: middle(f.area), label: f.label }))
     }
     made.set(i, s)
     return s
@@ -419,6 +432,23 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
     // Never straight from above or below, there one does not see what bends
     if (Math.abs(goal.z) > 0.8) goal.set(from.x, from.y - 1e-6, 0).normalize().multiplyScalar(0.65).setZ(Math.sign(goal.z) * 0.76).normalize()
     const a = from.normalize()
+    // Something else of the part may be in front: then the nearest direction from which the point is really seen
+    const at = new Vector3().fromArray(s.position, s.top * 3)
+    const seen = (d: Vector3): boolean => {
+      const eye = target.clone().addScaledVector(d, r).sub(at)
+      const far = eye.length()
+      ray.set(at.clone().addScaledVector(eye.normalize(), h.diag * 0.004), eye)
+      ray.far = far
+      const free = !ray.intersectObject(s.mesh, false).length
+      ray.far = Infinity
+      return free
+    }
+    if (!seen(goal)) {
+      const all: Vector3[] = []
+      for (let up = -0.75; up < 0.8; up += 0.25) for (let k = 0; k < 24; k++) all.push(new Vector3(Math.cos((k * Math.PI) / 12), Math.sin((k * Math.PI) / 12), 0).multiplyScalar(Math.sqrt(1 - up * up)).setZ(up))
+      const found = all.sort((x, y) => y.dot(goal) - x.dot(goal)).find(seen)
+      if (found) goal.copy(found)
+    }
     const begin = performance.now()
     const step = (now: number): void => {
       const k = Math.min(1, (now - begin) / 550)
@@ -439,9 +469,18 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
   }
   /** Width that the results leave free */
   const free = (): number => node.clientWidth - (panel.hidden || node.clientWidth <= 620 ? 0 : 330)
+  let taken: { x: number; y: number; w: number; h: number }[] = []
   const put = (e: HTMLElement, x: number, y: number): void => {
     const [w, k] = [e.offsetWidth, e.offsetHeight]
-    e.style.transform = `translate(${Math.max(6, Math.min(free() - w - 6, x))}px,${Math.max(52, Math.min(node.clientHeight - k - 6, y - k / 2))}px)`
+    const box = { x: Math.max(6, Math.min(free() - w - 6, x)), y: Math.max(52, Math.min(node.clientHeight - k - 6, y - k / 2)), w, h: k }
+    // Labels move below each other instead of lying on top of each other
+    for (let i = 0; i < taken.length; i++) {
+      const hit = taken.find((o) => box.x < o.x + o.w && o.x < box.x + w && box.y < o.y + o.h && o.y < box.y + k)
+      if (!hit) break
+      box.y = hit.y + hit.h + 2
+    }
+    taken.push(box)
+    e.style.transform = `translate(${box.x}px,${box.y}px)`
   }
   const shape = (name: string, a: Record<string, string | number>, into: Element = svg): SVGElement => {
     const e = document.createElementNS('http://www.w3.org/2000/svg', name)
@@ -508,6 +547,7 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
   const frame = (): void => {
     const s = current
     if (!s || node.hidden) return
+    taken = []
     s.holds.forEach((o, i) => {
       const p = screen(place(s, o.point))
       const e = labels.hold[i]
@@ -582,7 +622,7 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
         // Smaller where little is left beside the results
         const s = Math.max(1, Math.min(1.9, 600 / free()))
         h.camera.setViewOffset(w, k, w / 2 - (s * free()) / 2, k / 2 - (s * k) / 2, w * s, k * s)
-      } else h.camera.setViewOffset(w, k, w * -0.4, k * -0.08, w * 1.8, k * 1.8)
+      } else h.camera.setViewOffset(w, k, w * -0.5, k * -0.08, w * 2, k * 2)
     } else h.camera.clearViewOffset()
     h.moved()
   }
@@ -605,6 +645,8 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
     weak = false
     factor = 0
     story.textContent = ''
+    // In a very narrow pane first the part, the results on request
+    if (!asked) panel.hidden = node.clientWidth < 340
     const m = MATERIALS[test.material.id]
     const p = test.material.print
     const v = { part: test.part ?? info.parts[0].name, n: num(test.fixed.length), m: t(m.name), w: num(p?.walls ?? 0), i: num((p?.infill ?? 0) * 100, 0), t: num(test.material.temperature ?? 23) }

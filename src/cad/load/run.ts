@@ -106,7 +106,7 @@ function prepare(part: MeshPart, c: LoadCase, key: string): Prepared {
         at.push(i, j, k)
         rho.push(sum)
       }
-  if (!rho.length) throw new LoadError('The part has no volume.')
+  if (!rho.length) throw new LoadError('The part is too thin for its size to be computed. Compute a piece of it, or make it thicker.')
   const cubes: Cubes = { n, at: Int32Array.from(at), rho: Float64Array.from(rho) }
   /** The cube at a point, or the nearest one with enough material */
   const where = (q: Vector3): number => {
@@ -179,11 +179,11 @@ export function runLoad(part: MeshPart, c: LoadCase, before: Prepared | null, un
 
   // Loads in N on the corners; the solver works with modulus 1 and edge 1: u = f / (E·h)
   const f = new Float64Array(solver.nodes * 3)
-  const pressed: Spot[] = []
+  let pressed: Spot[] = []
   for (const l of c.loads) {
     const list = spots(part, l.area, h * 0.7)
     if (!list.length) throw new LoadError(`load "${l.label}": there is no surface of the part in this area. Coordinates are those of the model.`)
-    pressed.push(...list)
+    pressed = pressed.concat(list) // push(...) would overflow the stack with large areas
     const all = list.reduce((a, q) => a + q.area, 0)
     const d = new Vector3(...(l.direction ?? [0, 0, -1])).normalize().multiplyScalar((l.kg * 9.81 * (c.sudden ? 2 : 1)) / (E * h * all))
     for (const q of list) {
