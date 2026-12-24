@@ -91,11 +91,11 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
     if (h) setDetail(h)
     else toast.error(t('This artifact has no versions or comments.'))
   }
-  const btn = 'flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink'
+  const btn = 'flex h-7 min-w-0 items-center gap-1.5 truncate rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink'
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-3">
-        <span className="mr-1 text-[12px] text-faint">
+        <span className="mr-1 whitespace-nowrap text-[12px] text-faint">
           {model ? t('3D model') : KIND_TINT[a.kind].label} · v{a.version}
         </span>
         <button type="button" className={btn} onClick={() => void openDetail()}>

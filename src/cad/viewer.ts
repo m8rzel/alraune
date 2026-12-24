@@ -477,6 +477,11 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
   const tabs = el('div', 'm-tabs m-card')
   const scenes = info.scenes?.length ? tryView(info.scenes, info, parts.map((p) => p.body.geometry), model.parts, { t, button }) : null
   type Tab = '3D' | 'Drawing' | 'Try it' | number
+  /** With many tabs in a narrow window: the chosen one stays in sight */
+  function toChosen(): void {
+    const b = tabs.querySelector<HTMLElement>('[aria-pressed=true]')
+    if (b) tabs.scrollLeft = b.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2
+  }
   const show = (tab: Tab): void => {
     const test = typeof tab === 'number' ? tab : null
     sheet.node.hidden = tab !== 'Drawing'
@@ -488,8 +493,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
       setMeasuring(false)
     }
     tests?.show(test)
-    const chosen = tabButtons.find(([n]) => n === tab)?.[1]
-    if (chosen) tabs.scrollLeft = chosen.offsetLeft - (tabs.clientWidth - chosen.offsetWidth) / 2
+    toChosen()
     scenes?.show(tab === 'Try it')
   }
   const tabButtons = (scenes ? ['3D', 'Drawing', 'Try it'] : ['3D', 'Drawing']).map((n): [Tab, HTMLButtonElement] => [n as Tab, button(n, () => show(n as Tab), n === '3D')])
@@ -510,6 +514,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, load
     if (!sheet.node.hidden) sheet.fit()
     scenes?.resize()
     tests?.resize()
+    toChosen()
   }).observe(root)
   paper()
   applySection()

@@ -469,18 +469,24 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
   }
   /** Width that the results leave free */
   const free = (): number => node.clientWidth - (panel.hidden || node.clientWidth <= 620 ? 0 : 330)
-  let taken: { x: number; y: number; w: number; h: number }[] = []
-  const put = (e: HTMLElement, x: number, y: number): void => {
+  interface Box { x: number; y: number; w: number; h: number }
+  let taken: Box[] = []
+  const hits = (a: Box, o: Box): boolean => a.x < o.x + o.w && o.x < a.x + a.w && a.y < o.y + o.h && o.y < a.y + a.h
+  /** Lower end of what the results leave free */
+  const bottom = (): number => (panel.hidden || node.clientWidth > 620 ? node.clientHeight : panel.offsetTop)
+  /** Puts a label there, or as near as there is room for it; other: x on the other side of what it names */
+  const put = (e: HTMLElement, x: number, y: number, other = x): void => {
     const [w, k] = [e.offsetWidth, e.offsetHeight]
-    const box = { x: Math.max(6, Math.min(free() - w - 6, x)), y: Math.max(52, Math.min(node.clientHeight - k - 6, y - k / 2)), w, h: k }
-    // Labels move below each other instead of lying on top of each other
-    for (let i = 0; i < taken.length; i++) {
-      const hit = taken.find((o) => box.x < o.x + o.w && o.x < box.x + w && box.y < o.y + o.h && o.y < box.y + k)
-      if (!hit) break
-      box.y = hit.y + hit.h + 2
-    }
-    taken.push(box)
-    e.style.transform = `translate(${box.x}px,${box.y}px)`
+    const at = (x: number, y: number): Box => ({ x: Math.max(6, Math.min(free() - w - 6, x)), y: Math.max(52, Math.min(bottom() - k - 6, y)), w, h: k })
+    let [best, least] = [at(x, y - k / 2), Infinity]
+    for (const [px, side] of [[x, 0], [other, 24]])
+      for (let d = -120; d <= 120; d += 6) {
+        const box = at(px, y - k / 2 + d)
+        const cost = Math.abs(box.x - px) + Math.abs(box.y - y + k / 2) + side + (taken.some((o) => hits(box, o)) ? 1000 : 0)
+        if (cost < least) [best, least] = [box, cost]
+      }
+    taken.push(best)
+    e.style.transform = `translate(${best.x}px,${best.y}px)`
   }
   const shape = (name: string, a: Record<string, string | number>, into: Element = svg): SVGElement => {
     const e = document.createElementNS('http://www.w3.org/2000/svg', name)
@@ -495,7 +501,7 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
     const far = screen(at.clone().addScaledVector(p.dir, h.diag * 0.2))
     const [dx, dy] = [far.x - a.x, far.y - a.y]
     const l = Math.hypot(dx, dy)
-    const want = 46 + 74 * Math.min(1, kg / limit())
+    const want = (46 + 74 * Math.min(1, kg / limit())) * Math.max(0.55, Math.min(1, bottom() / 560))
     // Seen exactly along the load there is no direction on the screen
     return l < 12 ? { a, b: { x: a.x, y: a.y + 40 }, flat: true } : { a, b: { x: a.x + (dx / l) * want, y: a.y + (dy / l) * want }, flat: false }
   }
@@ -547,18 +553,24 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
   const frame = (): void => {
     const s = current
     if (!s || node.hidden) return
-    taken = []
+    // What labels must leave free: the button, the arrows and the weak point
+    taken = [{ x: opener.offsetLeft - 4, y: opener.offsetTop - 4, w: opener.offsetWidth + 8, h: opener.offsetHeight + 8 }]
+    for (const o of s.pulls) {
+      const { a, b } = arrow(o, s)
+      taken.push({ x: Math.min(a.x, b.x) - 13, y: Math.min(a.y, b.y) - 13, w: Math.abs(a.x - b.x) + 26, h: Math.abs(a.y - b.y) + 26 })
+    }
+    if (weak) {
+      const q = screen(place(s, s.top))
+      taken.push({ x: q.x - 12, y: q.y - 44, w: 24, h: 56 })
+    }
+    // The weak point shows through an arrow in front of it
+    for (const m of marks.pulls) for (const e of Object.values(m)) set(e, { opacity: weak && !dragging ? 0.45 : 1 })
     s.holds.forEach((o, i) => {
       const p = screen(place(s, o.point))
       const e = labels.hold[i]
-      // Beside the arrow of the load, never on it
-      const busy = s.pulls.some((q) => {
-        const { a, b } = arrow(q, s)
-        return p.x - e.offsetWidth - 40 < a.x + 24 && p.x - 20 > a.x - 150 && p.y - 60 < Math.max(a.y, b.y) && p.y > Math.min(a.y, b.y) - 24
-      })
-      const side = busy ? 1 : -1
-      put(e, side < 0 ? p.x - e.offsetWidth - 26 : p.x + 26, p.y - 34)
-      set(marks.line[i], { x1: p.x, y1: p.y, x2: p.x + side * 34, y2: p.y - 30 })
+      put(e, p.x - e.offsetWidth - 26, p.y - 34, p.x + 26)
+      const box = taken.at(-1)!
+      set(marks.line[i], { x1: p.x, y1: p.y, x2: Math.max(box.x + 8, Math.min(box.x + box.w - 8, p.x)), y2: box.y + box.h / 2 })
     })
     s.pulls.forEach((o, i) => {
       const { a, b } = arrow(o, s)
@@ -573,7 +585,7 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
       set(m.sign, { d: tri(1) + tri(-1) })
       const e = labels.pull[i]
       e.textContent = `${o.label} ${weight(base() ? (kg * o.kg) / base() : 0)}`
-      put(e, a.x - e.offsetWidth - 20, a.y)
+      put(e, a.x - e.offsetWidth - 20, a.y, a.x + 20)
     })
     const share = (x: number): string => num(x * (base() ? kg / base() : 0) * 100, 1)
     const at = weak ? screen(place(s, s.top)) : null
@@ -581,7 +593,7 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
     tip.hidden = !at && !pointer
     if (at) {
       tip.textContent = say('Peak load at {p} % of the strength', { p: share(test.result.peak) })
-      put(tip, at.x - tip.offsetWidth / 2, at.y - 58)
+      put(tip, at.x - tip.offsetWidth / 2, at.y - 60)
       set(marks.weak[0], { x1: at.x, y1: at.y - 6, x2: at.x, y2: at.y - 44 })
       set(marks.weak[1], { cx: at.x, cy: at.y })
     } else if (pointer) {
@@ -614,16 +626,24 @@ export function loadTabs(info: ModelInfo, meshes: MeshPart[], bytes: Uint8Array,
     frame()
   })
 
-  /** The part in the middle of what the results leave free */
+  /** The part in the middle of what the results leave free, and small enough for it */
   const offset = (): void => {
+    const { camera } = h
     const [w, k] = [node.clientWidth, node.clientHeight]
-    if (current && !panel.hidden && w && k) {
-      if (w > 620) {
-        // Smaller where little is left beside the results
-        const s = Math.max(1, Math.min(1.9, 600 / free()))
-        h.camera.setViewOffset(w, k, w / 2 - (s * free()) / 2, k / 2 - (s * k) / 2, w * s, k * s)
-      } else h.camera.setViewOffset(w, k, w * -0.5, k * -0.08, w * 2, k * 2)
-    } else h.camera.clearViewOffset()
+    camera.clearViewOffset()
+    if (current && w && k) {
+      camera.updateMatrixWorld()
+      const [fw, top] = [free(), w > 620 ? 56 : 100]
+      const fh = Math.max(60, bottom() - top)
+      const box = current.mesh.geometry.boundingBox ?? (current.mesh.geometry.computeBoundingBox(), current.mesh.geometry.boundingBox!)
+      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+      for (let c = 0; c < 8; c++) {
+        const q = screen(new Vector3(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z))
+        ;[x0, y0, x1, y1] = [Math.min(x0, q.x), Math.min(y0, q.y), Math.max(x1, q.x), Math.max(y1, q.y)]
+      }
+      const s = Math.max(1, Math.min(4, Math.max((x1 - x0) / (fw * 0.84), (y1 - y0) / (fh * 0.84))))
+      camera.setViewOffset(w, k, (x0 + x1) / 2 - (s * fw) / 2, (y0 + y1) / 2 - s * (top + fh / 2), w * s, k * s)
+    }
     h.moved()
   }
 
