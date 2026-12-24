@@ -6,7 +6,7 @@ import { runLoad } from '../src/cad/load/run'
 import { parseLoadAnswer } from '../src/main/cad/answer'
 import { loadsIn, loadText } from '../src/main/mcp/load-schema'
 import { modelPage, readModelInfo, withExtras, type MeshPart, type ModelInfo, type Vec3 } from '../src/shared/model3d'
-import { inArea, moveArea, refine, spread, type LoadCase } from '../src/shared/model-load'
+import { inArea, refine, spread, type LoadCase } from '../src/shared/model-load'
 
 /** Box from the origin, turned around Z, as the kernel would mesh it */
 function bar(size: Vec3, degrees = 0): MeshPart {
@@ -108,10 +108,4 @@ describe('load test', () => {
     expect(ok({ material: { id: 'cheese' } })).toBe(false)
     expect(loadsIn.safeParse([beam(), beam()]).success).toBe(false)
   })
-})
-
-it('keeps a load at the end when the part grows', () => {
-  const [from, to] = [{ min: [0, 0, 0], size: [60, 30, 45] }, { min: [0, 0, 0], size: [120, 30, 45] }] as { min: Vec3; size: Vec3 }[]
-  expect(moveArea({ min: [40, 0, 4], max: [60, 30, 6], facing: [0, 0, 1] }, from, to)).toEqual({ min: [80, 0, 4], max: [120, 30, 6], facing: [0, 0, 1] })
-  expect(moveArea({ at: [60, 15, 5], radius: 4 }, from, to)).toEqual({ at: [120, 15, 5], radius: 4 })
 })

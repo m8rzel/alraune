@@ -928,7 +928,7 @@ coarser, which only affects the view.
   the build tries both ends of every slider and warns the agent. The sandboxed page cannot build, so it asks the app by `postMessage`
   (`useModelSizes`, only from the own iframe; without an answer, as in a share link, there are no sliders). Preview builds from the stored
   source with other numbers, clamped to the declared limits. "Apply" writes the numbers into the source and saves a version; load tests are
-  computed again, their areas grow with the bounding box.
+  computed again, their areas go along with the faces and holes they lie on (`src/shared/model-move.ts`).
 - **Building instructions** (`src/cad/steps.ts`, data in `src/shared/model-steps.ts`): `model_steps` stores material, tools and steps in the page; each step
   names the parts it adds and the way they come from. `checkSteps` finds unknown, repeated and forgotten parts. `{Label}` in a text is the
   current value of that slider. The PDF export (`src/main/cad/instructions.ts`) adds them after the drawing, with one picture per step from the viewer.

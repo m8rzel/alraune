@@ -12,10 +12,11 @@ export const SIZES_CSS = `
 .m-sizes input[type=range]{grid-column:1/-1;width:100%;margin:5px 0 0;accent-color:var(--on)}
 .m-sizes p{margin:0 0 8px;color:var(--mute);font-size:12px}
 .m-sizes p.bad{color:#c2412d}
-.m-sizes div{display:flex;gap:6px;justify-content:flex-end}
+.m-side.m-sizes{padding-bottom:0}
+.m-sizes div{display:flex;gap:6px;justify-content:flex-end;position:sticky;bottom:0;padding:4px 0 10px;background:linear-gradient(transparent,var(--solid) 5px)}
 .m-sizes button:disabled{opacity:.4;cursor:default;background:none}
 .m-sizes button.go:not(:disabled){background:var(--on);color:var(--onink)}
-@media(max-width:620px){.m-sizes input[type=number]{font-size:16px;height:30px}.m-side.m-sizes{max-height:42%}}
+@media(max-width:620px){.m-sizes input[type=number]{font-size:16px;height:30px}.m-side.m-sizes{left:10px;right:10px;width:auto;max-width:none;max-height:40%}.m-root:has(.m-sizes:not([hidden])) .m-size{display:none}.m-sizes label{margin-bottom:4px}}
 `
 
 export async function unzip(data: string): Promise<Uint8Array> {
