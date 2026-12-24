@@ -1,6 +1,8 @@
 // German catalog of the iPhone app: English source text → German (the original wording of the app).
 // Keys with a context are written as 'context\u0004Source'.
 export default {
+  // Images and videos in the chat
+  'Play video {name}': 'Video {name} abspielen',
   // Settings screen
   'Light': 'Hell',
   'Dark': 'Dunkel',

@@ -347,6 +347,10 @@ export class DemoTransport implements Transport {
   }
 
   /** No simulator in demo mode: remote.sim.state reports none, so nothing asks for it. */
+  async mediaUrl(): Promise<string> {
+    throw new RemoteCallError(t('Not available in demo mode.'), 404)
+  }
+
   async simPicture(): Promise<string> {
     throw new RemoteCallError(t('Not available in demo mode.'), 404)
   }
@@ -560,6 +564,7 @@ export class DemoTransport implements Transport {
         return c
       }
       case 'hub.artifacts.thumbnail':
+      case 'files.thumbnail':
         return null
       case 'hub.connectors.list':
         return this.connectors

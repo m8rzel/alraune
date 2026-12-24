@@ -101,6 +101,12 @@ export class TailnetTransport implements Transport {
     return body?.result ?? null
   }
 
+  async mediaUrl(path: string): Promise<string> {
+    const body = (await this.request('/leitstand/remote/media-token', { method: 'POST', body: JSON.stringify({ path }) }, CALL_TIMEOUT_MS)) as { result?: { path?: string } } | null
+    if (!body?.result?.path) throw new RemoteCallError(t('The preview could not be loaded.'), 400)
+    return `${this.baseUrl}${body.result.path}`
+  }
+
   async simPicture(threadId: string): Promise<string> {
     const { path } = await this.call('remote.sim.ticket', threadId)
     return `${this.baseUrl}${path}`

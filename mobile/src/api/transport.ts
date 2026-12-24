@@ -23,6 +23,8 @@ export interface Transport {
    * (demo). null = no preview possible.
    */
   artifactPreview(artifactId: string): Promise<{ uri: string; runtime?: ArtifactRuntime | null } | { html: string } | null>
+  /** Address of a video in the chat for the player (http URL with a short-lived token). */
+  mediaUrl(path: string): Promise<string>
   /** Request of a live page from the preview; runs on the Mac, read only. Returns the broker's response. */
   artifactCall(token: string, req: unknown): Promise<unknown>
   /** Address of the simulator's live picture (JPEGs as multipart) for an <img> in a WebView; every call gives a new one. */
