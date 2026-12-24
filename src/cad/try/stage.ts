@@ -7,6 +7,7 @@ import { Hand } from './hand'
 import type { Grip } from './physics'
 import { roomView } from './rooms'
 import { partShapes, Simulation, STEP, type Item, type PartShapes } from './sim'
+import { ROOM_SHAPES } from './things'
 import { thingView } from './things-view'
 
 export interface StagePart {
@@ -205,7 +206,7 @@ export class Stage {
       i.body.origin(o.position)
       o.quaternion.copy(i.body.q)
     }
-    this.hand.show(this.sim!.hand)
+    this.hand.show(this.sim!.hand, ROOM_SHAPES[this.spec!.room])
   }
 
   size(w: number, h: number, ratio: number): void {

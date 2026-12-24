@@ -45,6 +45,8 @@ interface Running {
 const ease = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 const REACH = 0.55
 const LIGHTEST = 8
+/** Length of the arm that has to stay clear, mm */
+const ARM = 1100
 /** Where hanging things are taken, from their origin */
 const LOOPS: Partial<Record<PropName, Vec3>> = { backpack: [24, -6, -28], bag: [62, -14, -45], weight: [16, 0, -20], keys: [0, -3, -50] }
 const PUSH_SPEED = { light: 330, medium: 600, strong: 1000 }
@@ -70,7 +72,7 @@ export class Simulation {
   readonly away = new Set<SceneAction>()
   readonly problems: string[] = []
   private readonly start = new Map<Item, Vector3>()
-  private readonly held = new Map<SceneAction, Vector3>()
+  private readonly held = new Map<SceneAction, { from: Vector3; local: Vector3 }>()
 
   constructor(readonly scene: ModelScene, parts: { name: string; shapes: PartShapes }[]) {
     const { world } = this
@@ -151,11 +153,30 @@ export class Simulation {
   }
 
   private gripHand(a: SceneAction & { type: 'place' }, item: Item, near: number): HandState {
-    const from = a.hand_from ? new Vector3(...a.hand_from) : this.armFrom(item)
-    from.normalize()
-    let local = this.held.get(a)
-    if (!local) this.held.set(a, (local = this.holdPoint(a, item, from)))
+    let hold = this.held.get(a)
+    if (!hold) {
+      // One direction for the whole way, clear at both ends of it
+      const from = (a.hand_from ? new Vector3(...a.hand_from) : this.armFrom(item)).normalize()
+      const home = item.body.center.clone().applyQuaternion(item.home.rotation).add(item.home.position)
+      for (const at of [home, home.clone().add(new Vector3(...a.from))]) this.clearOf(from, at, 0.4)
+      this.held.set(a, (hold = { from, local: this.holdPoint(a, item, from) }))
+    }
+    const { from, local } = hold
     return { kind: 'grip', at: item.body.toWorld(local), from, near }
+  }
+
+  /** Turns the direction of the arm so that it does not run through table, floor or wall: then it comes from above */
+  private clearOf(from: Vector3, at: Vector3, steep: number): Vector3 {
+    const { table, wall, floor } = ROOM_SHAPES[this.scene.room]
+    if (wall && from.y > 0 && at.y + from.y * ARM > -60) {
+      from.y = 0
+      if (Math.hypot(from.x, from.z) < 0.3) from.x = -0.8
+    }
+    const over = !!table && at.z > -table.thick && at.y > -table.depth
+    // As far as the front edge of the table, beyond it the arm may go down
+    const reach = over && from.y < 0 ? Math.min(ARM, (at.y + table.depth) / -from.y) : ARM
+    if (at.z - (over || !table ? 0 : floor) + from.z * reach < 90) from.z = Math.max(from.z, steep * Math.hypot(from.x, from.y))
+    return from.normalize()
   }
 
   /** Where the hand holds a thing, seen from its center of mass: given, at the loop, or where the arm meets the surface */
@@ -177,9 +198,9 @@ export class Simulation {
     return this.away.has(a) ? a.label : (a.back ?? (a.start === 'away' ? null : a.label))
   }
 
-  /** The arm comes from the front left below, to a loop from the right: there it hides neither the hook nor the bag */
+  /** To a part the arm comes from the front left below. To things from the right: there it hides neither them nor the part */
   private armFrom(item: Item): Vector3 {
-    return item.kind === 'object' && LOOPS[this.scene.objects![item.index].prop] ? new Vector3(0.9, -0.25, 0.3) : new Vector3(-0.7, -0.7, -0.35)
+    return item.kind === 'object' ? new Vector3(0.9, -0.3, 0.3) : new Vector3(-0.7, -0.7, -0.35)
   }
 
   canRun(a: SceneAction): boolean {
@@ -231,9 +252,10 @@ export class Simulation {
     if (a.type === 'push') {
       const d = new Vector3(...a.direction).normalize()
       const at = b.toWorld(r.hit!.local)
+      const from = this.clearOf(d.clone().negate(), at, 0.45)
       if (!r.done && r.t < REACH) {
         const near = ease(r.t / REACH)
-        this.hand = { kind: 'point', at: at.addScaledVector(d, -160 * (1 - near)), from: d.clone().negate(), near }
+        this.hand = { kind: 'point', at: at.clone().addScaledVector(from, 160 * (1 - near)), from, near }
         r.hit!.point.copy(at)
       } else if (!r.done) {
         r.done = true
@@ -242,7 +264,7 @@ export class Simulation {
         if (w) b.kick(d.clone().multiplyScalar(PUSH_SPEED[a.strength ?? 'medium'] / w), lever, 1)
       } else {
         const back = ease((r.t - REACH) / 0.45)
-        this.hand = { kind: 'point', at: r.hit!.point.clone().addScaledVector(d, 25 * Math.min(1, (r.t - REACH) / 0.08) - 220 * back), from: d.clone().negate(), near: 1 - back }
+        this.hand = { kind: 'point', at: r.hit!.point.clone().addScaledVector(d, 25 * Math.min(1, (r.t - REACH) / 0.08)).addScaledVector(from, 220 * back), from, near: 1 - back }
         if (back >= 1) this.finish()
       }
       return

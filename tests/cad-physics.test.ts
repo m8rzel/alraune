@@ -49,6 +49,16 @@ describe('physics', () => {
     })
   })
 
+  it('a leaning thing on a table does not creep while something else still moves', () => {
+    const w = new World()
+    floor(w)
+    const mug = add(w, 'mug', [{ type: 'cylinder', r: 41, h: 95 }, { type: 'capsule', r: 7, h: 40, at: [50, 0, 0] }], 0.35, [0, 0, 48])
+    const swing = add(w, 'ball', [{ type: 'sphere', r: 20 }], 0.1, [400, 0, 900], { bounce: 0.9 })
+    run(w, 6)
+    expect(swing.x.z).toBeLessThan(900)
+    expect(Math.hypot(mug.x.x, mug.x.y)).toBeLessThan(1)
+  })
+
   it('friction decides whether a box slides down a slope of 20 degrees (tan = 0.36)', () => {
     for (const [mu, slides] of [[0.25, true], [0.5, false]] as const) {
       const w = new World()

@@ -4,6 +4,7 @@ import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, MeshPhysicalMate
 import { lathe, material, mesh, wrap } from './build'
 import type { HandState } from './sim'
 import { cloth } from './textures'
+import type { RoomShape } from './things'
 
 interface Bone {
   a: Vector3
@@ -246,13 +247,35 @@ export class Hand {
     this.node.add(mesh(wrap(sleeve.rotateY(-Math.PI / 2), [60, 60]), material({ surface: cloth('#4a6076'), rough: 0.95, bump: 1.2 }), [-185, 0, -1]))
   }
 
+  /** Some points of hand and arm, to keep them out of the furniture */
+  private probes: Vector3[] = []
+
+  /** Moves the hand out of table, floor and wall where a finger would still stick in them */
+  private keepOut(room: RoomShape): void {
+    const p = new Vector3()
+    this.node.updateMatrixWorld()
+    let up = 0
+    let out = 0
+    for (const q of this.probes) {
+      p.copy(q).applyMatrix4(this.node.matrixWorld)
+      const t = room.table
+      const top = t && p.y > -t.depth && p.x > -t.left && p.x < t.right && p.z > -140 ? 0 : room.floor
+      up = Math.max(up, top + 2 - p.z)
+      if (room.wall) out = Math.max(out, p.y + 2)
+    }
+    this.node.position.z += Math.min(up, 90)
+    this.node.position.y -= Math.min(out, 90)
+  }
+
   /** Puts the hand to the point; from = direction from which the arm comes */
-  show(s: HandState | null): void {
+  show(s: HandState | null, room: RoomShape): void {
     this.node.visible = !!s && s.near > 0.01
     if (!s || !this.node.visible) return
     if (this.pose !== s.kind) {
       this.node.geometry = handGeometry(s.kind)
       this.pose = s.kind
+      const at = this.node.geometry.getAttribute('position')
+      this.probes = Array.from({ length: Math.floor(at.count / 25) }, (_, i) => new Vector3().fromBufferAttribute(at, i * 25))
     }
     const x = s.from.clone().negate().normalize()
     // Thumb up; with a steep arm the thumb looks to the viewer
@@ -267,5 +290,6 @@ export class Hand {
     const side = s.from.x > 0 ? -1 : 1
     this.node.scale.z = side
     this.node.position.copy(HAND_POINT[s.kind]).setZ(HAND_POINT[s.kind].z * side).applyQuaternion(q).negate().add(s.at).addScaledVector(s.from, away)
+    this.keepOut(room)
   }
 }

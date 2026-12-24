@@ -208,10 +208,18 @@ export class World {
     if (!this.awake) return
     this.collect(dt)
     const h = dt / SUBSTEPS
+    const before = this.bodies.map((b) => ({ x: b.x.clone(), q: b.q.clone() }))
     for (let i = 0; i < SUBSTEPS; i++) this.substep(h)
-    for (const b of this.bodies) {
+    for (const [i, b] of this.bodies.entries()) {
       if (!b.movable) continue
       b.still = b.v.length() + b.w.length() * b.radius < 6 ? b.still + dt : 0
+      // What has come to rest stays exactly where it is, even while something else still moves
+      if (b.still > 0.6 && b.x.distanceTo(before[i].x) < 0.1) {
+        b.x.copy(before[i].x)
+        b.q.copy(before[i].q)
+        b.v.set(0, 0, 0)
+        b.w.set(0, 0, 0)
+      }
     }
   }
 
@@ -263,6 +271,8 @@ export class World {
     }
     for (const e of this.grips) this.pull(e, h)
     for (const c of this.contacts) this.separate(c, h)
+    // Friction only after all contacts are apart; mixed with them, things creep over the table
+    for (const c of this.contacts) if (c.push) this.stick(c, h)
     for (const b of this.bodies) {
       if (!b.movable) continue
       b.v.subVectors(b.x, b.px).divideScalar(h)
@@ -322,7 +332,12 @@ export class World {
     w5.copy(c.n).multiplyScalar(lambda)
     a.shift(w5, ra, 1)
     b.shift(w5, rb, -1)
-    // Static friction: take back the sliding of this step as long as the grip suffices
+  }
+
+  /** Static friction: takes back the sliding of this step as long as the grip suffices */
+  private stick(c: Contact, h: number): void {
+    const { a, b } = c
+    const lambda = c.push * h * h
     const la = c.p
     const now = a.toWorld(la, w5)
     const before = w6.copy(la).applyQuaternion(a.pq).add(a.px)
