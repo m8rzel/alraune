@@ -12,6 +12,7 @@ import { handleArtifactProtocol, registerArtifactScheme, urlHasRuntimeManifest }
 import { blockRuntimeNavigation } from './runtime/page-script'
 import { registerRuntimeIpc } from './runtime/ipc'
 import { installAppMenu } from './app-menu'
+import { installContextMenu } from './context-menu'
 import { loadLocale } from './locale'
 import { t, tn } from '@shared/i18n'
 import { appLinkFromArgv, isOpenAppLink, receiveAppLink } from './app-link'
@@ -177,6 +178,7 @@ function createWindow(): BrowserWindow {
     if (/^https?:/.test(url)) void openExternal(url)
     return { action: 'deny' }
   })
+  installContextMenu(win)
   // Live artifacts: a page with a manifest must not redirect its frame outward or to another artifact
   win.webContents.on('will-frame-navigate', (e) => {
     if (e.isMainFrame) return

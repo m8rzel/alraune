@@ -107,7 +107,7 @@ export async function prepareWorkdir(opts: {
  * Never commit the .leitstand/ storage (e.g. .leitstand/artifacts/ for harnesses without Leitstand tools):
  * entry in the repo's info/exclude (local, unversioned, applies to all worktrees). Errors don't matter.
  */
-async function excludeLeitstandDir(wtRoot: string): Promise<void> {
+export async function excludeLeitstandDir(wtRoot: string): Promise<void> {
   const common = await git(wtRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
   if (!common.ok) return
   try {

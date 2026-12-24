@@ -58,6 +58,11 @@ export interface PinnedFile {
   createdAt: string
 }
 
+// ---------- Own project icon ----------
+
+/** Upper limit for .leitstand/icon.png (the UI saves 256 × 256 px). */
+export const PROJECT_ICON_MAX_BYTES = 512 * 1024
+
 // ---------- Storage ----------
 
 export interface StorageEntry {
@@ -124,6 +129,11 @@ export interface ProjectToolsApi {
   'projects.notify.get': (projectId: string) => ProjectNotifyPrefs
   /** Change only the named switches; returns the new state. */
   'projects.notify.set': (projectId: string, patch: Partial<ProjectNotifyPrefs>) => ProjectNotifyPrefs
+
+  /** Own images as project icons (.leitstand/icon.png in the project folder): project id → data URL. */
+  'projects.icons': () => Record<string, string>
+  /** Save a PNG (data URL) as the project's icon; null removes it. */
+  'projects.setIcon': (projectId: string, dataUrl: string | null) => void
 
   'projects.pins.list': (projectId: string) => PinnedFile[]
   /** File picker (starts in the project folder) and pin. Only paths inside the project folder (realpath). */

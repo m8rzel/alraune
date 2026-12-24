@@ -354,6 +354,15 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
   "Continue editing" with a freely selectable harness (new thread with a task that refers to
   `artifact_read`/`artifact_update`). Import from ChatGPT/Gemini/v0/file/link stays manual.
 
+## Project icon
+
+A project shows its own image, a symbol or its initials. The own image lies in the project folder as `.leitstand/icon.png` (not an
+artifact, not in Git thanks to `info/exclude`) and moves along with the project on a device switch. The UI accepts every image
+Chromium can read, scales it to a 256 × 256 px PNG (whole, transparent margins; an almost black or white transparent logo gets a contrasting background) and saves it via `projects.setIcon`
+(`src/main/projects/icon.ts`: only real PNGs up to 512 KB, never through links). `projects.icons` delivers all images at once,
+`lib/projectIcons.ts` shares them with every `ProjectIcon`. A symbol or explicit initials (local, prefs `projectSymbols`) take
+precedence; the image stays in the project until it is removed. Check: `scripts/check-project-icon.cjs`.
+
 ## Several accounts per connector
 
 "gmail · Privat" and "gmail · Arbeit" are two connectors (`hub_connectors`) with the same `service` and their own `account`
@@ -912,6 +921,9 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   collected), ⌘Enter sends it right away; "Default" in the field's menu swaps the two (`PREF.replyDefault`, per device). Everything goes out as an
   ordinary message: per reply the selection as a Markdown quote (`> …`, max. 2000 characters) and the answer, the remaining text after `---`; there
   is no separate reference to the message. `UserText` shows quotes set apart. The field does not take the focus, so ⌘C still copies the selection.
+- **Right-click menu** (`main/context-menu.ts`): native menu of the main window for web links (open, copy), images, selected text and input
+  fields; Electron has none by itself. Links within the app only offer their title. Components with their own menu (`useContextMenu`) cancel
+  the browser event, so the native one does not appear there.
 - **Links as tags** (`lib/links.ts`, `components/LinkTag.tsx`, `components/composer/LinkField.tsx`): web addresses (http/https) appear in the
   composer and in your own messages as a small tag with icon and short name (`claude.ai` artifact, `owner/repo#12`, otherwise host and path);
   the full address is in the tooltip. Nothing is fetched for it. The text stays plain text: sending, copying and drafts carry the full address.

@@ -1,17 +1,18 @@
 // Dialogs around projects and the app: rename, delete, reorder, icon and color, devices,
 // keyboard shortcuts, about dialog, feedback (local note, nothing is sent).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { localeTag, t } from '@shared/i18n'
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import { ArrowDown, ArrowUp, ImagePlus, Trash2 } from 'lucide-react'
 import type { Project } from '@shared/types'
-import { act, run } from '../lib/api'
+import { act, friendlyError, invoke, run } from '../lib/api'
 import { cx, PROJECT_COLORS } from '../lib/format'
 import { PREF, usePref } from '../lib/prefs'
+import { imageFileToIcon, reloadProjectIcons, useProjectImage } from '../lib/projectIcons'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
-import { PROJECT_SYMBOLS } from './project-symbols'
+import { INITIALS, PROJECT_SYMBOLS } from './project-symbols'
 import { ShortcutList } from './ShortcutList'
-import { Button, Field, inputCls, Modal, ProjectIcon, textareaCls } from './ui'
+import { Button, Field, IconButton, inputCls, Modal, ProjectIcon, textareaCls } from './ui'
 import { BrandLockup } from './BrandMark'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -172,8 +173,52 @@ export function SymbolColorPicker({ project, onChanged }: { project: Project; on
   const s = useStore()
   const [symbols, setSymbols] = usePref<Record<string, string>>('projectSymbols', {})
   const current = symbols[project.id]
+  const image = useProjectImage(project.id)
+  const showsImage = !current && !!image
+  const showsInitials = current === INITIALS || (!current && !image)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [over, setOver] = useState(false)
+  const choose = (key: string | null) => {
+    const n = { ...symbols }
+    if (key) n[project.id] = key
+    else delete n[project.id]
+    setSymbols(n)
+  }
+  const saveImage = async (file: File | undefined) => {
+    if (!file || busy) return
+    setBusy(true)
+    try {
+      await invoke('projects.setIcon', project.id, await imageFileToIcon(file))
+      await reloadProjectIcons()
+      choose(null)
+    } catch (err) {
+      toast.error(friendlyError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const removeImage = async () => {
+    if (await run('projects.setIcon', project.id, null)) await reloadProjectIcons()
+  }
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      className={cx('flex flex-col gap-3 rounded-lg', over && 'outline-2 outline-offset-4 outline-accent')}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.stopPropagation()
+        setOver(true)
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.stopPropagation()
+        setOver(false)
+        void saveImage(e.dataTransfer.files[0])
+      }}
+    >
       <div className="flex flex-col gap-1.5">
         <span className="text-xs text-muted">{t('Color')}</span>
         <div className="flex flex-wrap gap-1.5">
@@ -196,13 +241,9 @@ export function SymbolColorPicker({ project, onChanged }: { project: Project; on
         <div className="grid grid-cols-7 gap-1">
           <button
             aria-label={t('Initials')}
-            aria-pressed={!current}
-            onClick={() => {
-              const n = { ...symbols }
-              delete n[project.id]
-              setSymbols(n)
-            }}
-            className={cx('flex h-8 items-center justify-center rounded-lg text-[11px] font-semibold hover:bg-hover', !current && 'bg-active')}
+            aria-pressed={showsInitials}
+            onClick={() => choose(image ? INITIALS : null)}
+            className={cx('flex h-8 items-center justify-center rounded-lg text-[11px] font-semibold hover:bg-hover', showsInitials && 'bg-active')}
           >
             Aa
           </button>
@@ -211,12 +252,50 @@ export function SymbolColorPicker({ project, onChanged }: { project: Project; on
               key={key}
               aria-label={t('Icon {name}', { name: key })}
               aria-pressed={current === key}
-              onClick={() => setSymbols({ ...symbols, [project.id]: key })}
+              onClick={() => choose(key)}
               className={cx('flex h-8 items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink', current === key && 'bg-active text-ink')}
             >
               <Icon size={16} />
             </button>
           ))}
+        </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs text-muted">{t('Own image')}</span>
+        <div className="flex items-center gap-1.5">
+          {image && (
+            <button
+              aria-label={t('Own image')}
+              aria-pressed={showsImage}
+              title={t('Own image')}
+              onClick={() => choose(null)}
+              className={cx('flex h-8 w-9 flex-none items-center justify-center rounded-lg hover:bg-hover', showsImage && 'bg-active')}
+            >
+              <img src={image} alt="" draggable={false} className="h-5 w-5 rounded-[5px] object-contain" />
+            </button>
+          )}
+          <Button size="sm" disabled={busy} onClick={() => fileInput.current?.click()}>
+            <ImagePlus size={14} />
+            {image ? t('Replace image …') : t('Choose image …')}
+          </Button>
+          {image ? (
+            <IconButton label={t('Remove image')} disabled={busy} onClick={() => void removeImage()}>
+              <Trash2 size={15} />
+            </IconButton>
+          ) : (
+            <span className="text-xs text-faint">{t('or drop it here')}</span>
+          )}
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif,image/avif,image/bmp,image/x-icon,.ico"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              void saveImage(file)
+            }}
+          />
         </div>
       </div>
     </div>

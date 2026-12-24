@@ -79,7 +79,7 @@ function General({ p }: { p: Project }) {
       <Item label={t('Name')} stacked>
         <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
       </Item>
-      <Item label={t('Icon and color')} hint={t('The color is saved in the project, the icon only on this device.')} stacked>
+      <Item label={t('Icon and color')} hint={t('Color and your own image are saved in the project, the choice of icon only on this device.')} stacked>
         <SymbolColorPicker project={p} />
       </Item>
       <Item label={t('Instructions for the coordinator')} hint={t('Applies to every turn in the project chat.')} stacked>
