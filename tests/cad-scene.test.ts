@@ -142,7 +142,7 @@ return shape(ring).fuse(box(34, 8, 40, { at: [0, -14, -30] })).fuse(box(16, 52, 
   it('something too high keeps the drawer from closing, by button and by hand, and sticks in nothing afterwards', () => {
     for (const pull of [false, true]) {
       const s = new Simulation({ name: 'x', room: 'desk', model: { at: [0, -330, 0] }, objects: [{ name: 'Tin', prop: 'box', at: [0, -900, 100], size: [70, 70, 90] }], actions: [{ type: 'move', label: 'Open', back: 'Close', target: 'Drawer', by: [0, -120, 0] }] }, chest)
-      const a = s.scene.actions![0]
+      const a = s.way(s.find('Drawer')!)!.action
       const tin = s.find('Tin')!.body
       s.run(a)
       s.settle(5)
