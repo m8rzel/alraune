@@ -3,10 +3,11 @@ import { useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ChevronDown, Laptop, Monitor, Smartphone, X } from 'lucide-react-native'
+import { ChevronDown, Laptop, Monitor, Smartphone } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, type HarnessId, type HarnessInfo, type Project, type RemoteStatus } from '@/api/contract'
 import { BottomSheet, SheetList } from '@/components/Sheet'
-import { Button, Chip, IconButton, Label, Notice, OptionCard, Txt } from '@/components/ui'
+import { SheetPage } from '@/components/SheetPage'
+import { Button, Chip, Label, Notice, OptionCard, Txt } from '@/components/ui'
 import { HARNESS_EFFORTS, HARNESS_ORDER, effortLabel, harnessMeta } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData, useMacsData } from '@/state/data'
@@ -75,15 +76,7 @@ export default function NewThread() {
   const canStart = !!prompt.trim() && !!h && conn?.state !== 'offline' && (!projectId || !!project)
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.pop }}>
-      <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: c.line2, alignSelf: 'center', marginTop: 8 }} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 6, paddingBottom: 4 }}>
-        <IconButton label={t('Close')} onPress={() => router.back()} icon={<X size={22} color={c.ink} strokeWidth={1.8} />} />
-        <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', fontFamily: fonts.display, fontSize: 16, color: c.ink }}>
-          {t('New thread')}
-        </Text>
-        <View style={{ width: 44 }} />
-      </View>
+    <SheetPage title={t('New thread')}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
         <TextInput
           value={prompt}
@@ -229,7 +222,7 @@ export default function NewThread() {
           }}
         />
       </BottomSheet>
-    </View>
+    </SheetPage>
   )
 }
 

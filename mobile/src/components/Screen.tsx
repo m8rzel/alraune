@@ -1,8 +1,8 @@
 // Screen frame like in the Claude iOS app: floating header buttons above the content (on the left round: menu, back
 // or close; on the right a pill with New and "…"), optionally a small title in the middle. Below it the content scrolls,
 // at the top a gradient fades it out softly. At the bottom optionally the input field above the keyboard.
-import { isValidElement, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Keyboard, KeyboardAvoidingView, PanResponder, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
+import { isValidElement, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Keyboard, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { router } from 'expo-router'
 import { BottomTabBarHeightContext } from 'expo-router/js-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -214,6 +214,16 @@ export function Screen({
     const subs = [Keyboard.addListener('keyboardWillShow', toEnd), Keyboard.addListener('keyboardDidShow', toEnd)]
     return () => subs.forEach((s) => s.remove())
   }, [chat, scrollRef])
+  // Android reports the new size before the content is on the screen: scrolling to the end right away stops at the old
+  // end, so a long chat would open at its first message. Repeat it once the content is there.
+  const later = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => () => later.current.forEach(clearTimeout), [])
+  const sizeChanged = () => {
+    onContentSizeChange?.()
+    if (Platform.OS !== 'android' || !onContentSizeChange) return
+    later.current.forEach(clearTimeout)
+    later.current = [50, 250].map((ms) => setTimeout(onContentSizeChange, ms))
+  }
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: background }} behavior="padding">
       <View style={{ flex: 1 }} {...edge}>
@@ -224,7 +234,9 @@ export function Screen({
             contentContainerStyle={{ paddingHorizontal: 18, paddingTop: topPad, paddingBottom: footer ? 16 : 28 + (inTabs ? 0 : insets.bottom), gap }}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
-            onContentSizeChange={onContentSizeChange}
+            onContentSizeChange={sizeChanged}
+            // Never pull the chat away from under the finger
+            onScrollBeginDrag={() => later.current.forEach(clearTimeout)}
           >
             {children}
           </ScrollView>

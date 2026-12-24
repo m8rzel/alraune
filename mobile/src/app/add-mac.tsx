@@ -1,12 +1,13 @@
 // Add a Mac (sheet): check the address via /leitstand/hello, save, then suggest more Macs from devices.list.
 import { useState } from 'react'
-import { ScrollView, Text, TextInput, View } from 'react-native'
+import { ScrollView, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Monitor, X } from 'lucide-react-native'
+import { Monitor } from 'lucide-react-native'
 import { DEFAULT_PEER_PORT, type Device } from '@/api/contract'
 import { errorText } from '@/api/transport'
-import { Button, Card, IconButton, Label, Notice, Txt } from '@/components/ui'
+import { SheetPage } from '@/components/SheetPage'
+import { Button, Card, Label, Notice, Txt } from '@/components/ui'
 import { useRemote, type SavedMac } from '@/state/remote'
 import { fonts, useTheme } from '@/theme'
 import { t } from '@/i18n'
@@ -53,15 +54,7 @@ export default function AddMac() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.pop }}>
-      <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: c.line2, alignSelf: 'center', marginTop: 8 }} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 6, paddingBottom: 4 }}>
-        <IconButton label={t('Close')} onPress={() => router.back()} icon={<X size={22} color={c.ink} strokeWidth={1.8} />} />
-        <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', fontFamily: fonts.display, fontSize: 16, color: c.ink }}>
-          {t('Add a Mac')}
-        </Text>
-        <View style={{ width: 44 }} />
-      </View>
+    <SheetPage title={t('Add a Mac')}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 24, gap: 16 }} keyboardShouldPersistTaps="handled">
         <Txt size={14} color={c.text2}>
           {t('Tailscale must be running on the iPhone, with the same account as the Mac. The address is the Tailscale IP (100.…) or the MagicDNS name; port {port} is added.', { port: DEFAULT_PEER_PORT })}
@@ -108,6 +101,6 @@ export default function AddMac() {
           </View>
         ) : null}
       </ScrollView>
-    </View>
+    </SheetPage>
   )
 }

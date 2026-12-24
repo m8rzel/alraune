@@ -165,7 +165,7 @@ src/
   theme/      light/dark tokens from the screen design, useTheme()
   i18n/       index.ts (t, tn, setLocale, localeTag – copy of the desktop module), de.ts (German catalog)
   components/ ui.tsx (building blocks), Screen (header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
-              ArtifactThumb, FormSheet, SettingsPage (building blocks of the settings pages), ThreadSheets (model, move),
+              ArtifactThumb, FormSheet, SheetPage (frame of modal screens), SettingsPage (building blocks of the settings pages), ThreadSheets (model, move),
               ThreadList (threads of all Macs for the sidebar and “All threads”)
   app/        (tabs)/ with _layout, index (home), projects, devices, library;
               on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),

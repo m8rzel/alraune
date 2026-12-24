@@ -1,7 +1,7 @@
 // Basic building blocks after alraune-mobile.css: text, buttons, chips, cards, groups, rows, segments, switches.
 // Styling inline from the theme tokens, no StyleSheet objects.
 import { useEffect, useState, type ReactNode } from 'react'
-import { AccessibilityInfo, ActivityIndicator, Animated, Pressable, Switch, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, Animated, Platform, Pressable, Switch, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { ChevronRight } from 'lucide-react-native'
 import { fonts, radius, useTheme } from '@/theme'
 import type { DotKind } from '@/lib/format'
@@ -476,7 +476,7 @@ export function OptionCard({ on, onPress, title, subtitle, left, disabled, label
 
 export function Toggle({ value, onChange, label, disabled }: { value: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   const { c } = useTheme()
-  return <Switch value={value} onValueChange={onChange} disabled={disabled} accessibilityLabel={label} trackColor={{ true: c.run, false: c.line2 }} ios_backgroundColor={c.line2} />
+  return <Switch value={value} onValueChange={onChange} disabled={disabled} accessibilityLabel={label} trackColor={{ true: c.run, false: c.line2 }} ios_backgroundColor={c.line2} thumbColor={Platform.OS === 'android' ? '#ffffff' : undefined} />
 }
 
 /** Harness tile (.hl), e.g. "C" for Claude Code. */
