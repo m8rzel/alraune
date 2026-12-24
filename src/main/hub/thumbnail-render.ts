@@ -15,6 +15,7 @@ import { t } from '@shared/i18n'
 import { getRepo } from '../context'
 import { changedBoard, readDesign } from './design'
 import { designDirOf, readArtifactText } from './library'
+import { isModelArtifact } from '../cad/models'
 import { artifactFilePath, artifactThumbnail, thumbnailCachePath } from './library-browse'
 
 const WIDTH = 640
@@ -88,6 +89,8 @@ async function renderTo(id: string, version: number, kind: string, path: string,
     const h = Math.min(2400, b.height || 1024)
     return capture(framed(`${ARTIFACT_SCHEME}://${encodeURIComponent(id)}/@v${version}/boards/${encodeURIComponent(b.id)}.html`), w, h, dest, true)
   }
+  // 3D model: only the part, without the controls
+  if (isModelArtifact(kind as never, path)) return capture(framed(`${ARTIFACT_SCHEME}://${encodeURIComponent(id)}/@v${version}/#thumb`), 800, 540, dest, true)
   if (kind === 'html') return capture(framed(`${ARTIFACT_SCHEME}://${encodeURIComponent(id)}/@v${version}/`), 1280, 860, dest, true)
   if (kind === 'markdown') {
     const t = readArtifactText(id, version)

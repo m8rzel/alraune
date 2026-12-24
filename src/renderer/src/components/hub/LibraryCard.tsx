@@ -42,7 +42,7 @@ export function LibraryPreview({ item }: { item: LibraryItem }) {
   if (item.kind === 'link') return <KindSymbol item={item} />
   // One source for all thumbnails (also chat card and threads panel): rendered image, otherwise the kind's icon
   const ext = item.fileName?.split('.').pop()?.toUpperCase()
-  return <ArtifactThumbnail id={item.id} version={item.version} kind={item.kind} design={item.isDesign} label={ext ?? KIND_TINT[item.kind].label} className="h-full w-full" />
+  return <ArtifactThumbnail id={item.id} version={item.version} kind={item.kind} design={item.isDesign} model={item.isModel} label={ext ?? (item.isModel ? t('3D model') : KIND_TINT[item.kind].label)} className="h-full w-full" />
 }
 
 /** Source as a badge: harness with logo, coordinator, import source. */

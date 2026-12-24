@@ -304,11 +304,14 @@ function threadRules(projectId: string): string {
 - Whiteboards (brainstorming, overviews, flows, mind maps) you create with whiteboard_create directly on the canvas: areas,
   sticky notes with colors, connectors with labels; omit positions, ${PRODUCT_NAME} arranges them. Continue with whiteboard_read and
   whiteboard_edit. Never rebuild a whiteboard as an HTML page.
+- 3D models of physical parts (brackets, housings, adapters, holders, anything to be printed, machined or built) you construct
+  with model_create, never as an HTML page with three.js: read model_guide, look at drafts with model_check, change with
+  model_update. The user turns, sections and measures the part in ${PRODUCT_NAME}; files (step, stl, 3mf, drawing as pdf) with artifact_export.
 - Images and videos (screenshots the user should see, renderings, photos, recordings, clips) you attach directly with result_attach:
   they appear large in the chat, videos with a player, in the thread and in the project chat. Never build an HTML page or artifact just
   to show an image or a video, and do not embed one as a data: URL; a new version is simply attached again. A page only if the
   user asks for one or the image is part of a design.
-- Other files you produce as a result (PDFs, exports, 3D models, spreadsheets – not HTML drafts, those are artifacts) you attach with
+- Other files you produce as a result (PDFs, exports, spreadsheets – not HTML drafts, those are artifacts) you attach with
   result_attach too – they appear as tiles with a preview. Do not just list paths; at most mention files by name.
 - After creating or changing an artifact, link it at the start of your reply with the reference from the tool response (Markdown link, leitstand://…); do not show IDs to the user.
 ${MID_RUN_RULE}

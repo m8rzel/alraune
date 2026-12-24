@@ -4,6 +4,7 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { cadAssets } from './cad.vite'
 
 // pdf.js needs fonts, CMaps, color profiles and image decoders (wasm or JS fallback) at runtime:
 // copy them to out/renderer/pdfjs/ in the build, serve them under /pdfjs/ in the dev server
@@ -31,7 +32,7 @@ export default defineConfig({
   main: {
     // Crypto is bundled: otherwise electron-builder does not reliably find the indirect dependency libsodium-sumo.
     // Likewise Yjs including lib0 (concurrent editing): a single copy in the main process, nothing missing from the package
-    plugins: [externalizeDepsPlugin({ exclude: ['libsodium-wrappers-sumo', 'libsodium-sumo', '@scure/bip39', '@noble/hashes', 'shamir-secret-sharing', 'yjs', 'lib0'] })],
+    plugins: [externalizeDepsPlugin({ exclude: ['libsodium-wrappers-sumo', 'libsodium-sumo', '@scure/bip39', '@noble/hashes', 'shamir-secret-sharing', 'yjs', 'lib0'] }), cadAssets()],
     resolve: { alias: { '@shared': resolve('src/shared'), '@protocol': resolve('packages/protocol/src') } },
     // Secret of the Google desktop client (src/main/hub/google-connectors.ts); without it, Google is missing from the catalog
     define: { __GOOGLE_OAUTH_CLIENT_SECRET__: JSON.stringify(process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? '') },

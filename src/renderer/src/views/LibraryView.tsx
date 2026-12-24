@@ -346,6 +346,7 @@ export function LibraryView() {
       submenu: [
         tileItem('data'),
         tileItem('whiteboard'),
+        tileItem('model'),
         tileItem('custom'),
         { kind: 'separator' },
         { label: t('Doc from template'), icon: <FilePlus2 size={15} />, submenu: templateItems(), disabled: noProject },
@@ -603,7 +604,7 @@ export function LibraryView() {
   }, [items])
   const toggleType = (t: LibraryType) => set({ types: f.types.includes(t) ? f.types.filter((x) => x !== t) : [...f.types, t] })
   const typeItems = (): MenuEntry[] => [
-    ...LIBRARY_TYPES.filter((t) => typeCounts.get(t) || f.types.includes(t) || ['document', 'slides', 'table', 'design', 'data'].includes(t)).map<MenuEntry>((t) => ({
+    ...LIBRARY_TYPES.filter((t) => typeCounts.get(t) || f.types.includes(t) || ['document', 'slides', 'table', 'design', 'model', 'data'].includes(t)).map<MenuEntry>((t) => ({
       id: 't:' + t,
       label: TYPE_LABELS[t],
       icon: check(f.types.includes(t)),

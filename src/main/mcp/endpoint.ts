@@ -29,6 +29,12 @@ export const MCP_TOOL_NAMES = {
   whiteboardCreate: 'whiteboard_create',
   whiteboardRead: 'whiteboard_read',
   whiteboardEdit: 'whiteboard_edit',
+  /** 3D models: a part built from code (src/main/cad) */
+  modelGuide: 'model_guide',
+  modelCreate: 'model_create',
+  modelUpdate: 'model_update',
+  modelRead: 'model_read',
+  modelCheck: 'model_check',
   resultAttach: 'result_attach',
   messageReact: 'message_react',
   messageUnreact: 'message_unreact',
@@ -89,6 +95,7 @@ export const MCP_UPFRONT_TOOLS: ReadonlySet<string> = new Set([
   'design_add_board',
   'design_set_board',
   'whiteboard_create',
+  'model_create',
   'result_attach',
   // Immediately visible so that "every 10 minutes …" ends up here and not in the harness's CronCreate
   'schedule_create',

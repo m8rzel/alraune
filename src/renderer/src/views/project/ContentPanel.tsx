@@ -23,7 +23,7 @@ import { HeaderLead } from '../../components/HeaderLead'
 import { MenuButton, type MenuEntry } from '../../components/Menu'
 import { useArtifactMenu } from '../../components/hub/artifactMenu'
 import { useStore } from '../../lib/store'
-import { t, tn } from '@shared/i18n'
+import { getLocale, t, tn } from '@shared/i18n'
 
 const TAB_DRAG_TYPE = 'application/x-leitstand-tab'
 
@@ -39,7 +39,12 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
   const a = artifacts.find((x) => x.id === artifactId)
   // The sidebar's "Recent items" and the library's sorting also know about opens from the panel
   useEffect(() => {
-    if (a) noteOpened({ key: a.id, title: a.title, projectId: project.id, type: typeOf({ kind: a.kind, fileName: null, path: a.path, docId: undefined }) })
+    if (!a) return
+    const note = (isModel: boolean) => noteOpened({ key: a.id, title: a.title, projectId: project.id, type: typeOf({ kind: a.kind, fileName: null, path: a.path, docId: undefined, isModel }) })
+    if (a.kind !== 'html') return note(false)
+    invoke('hub.artifacts.card', a.id)
+      .then((card) => note(!!card?.isModel))
+      .catch(() => note(false))
   }, [a?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // Renamed → update the tab title
   useEffect(() => {
@@ -51,6 +56,8 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
   const [detail, setDetail] = useState<HubArtifact | null>(null)
   // Design (multiple boards): own view with page list instead of the overview page
   const [design, setDesign] = useState<boolean | null>(null)
+  // 3D model: a page that runs as it is, without the editing surface
+  const [model, setModel] = useState(false)
   // Only re-detect for a different artifact (spinner); a new version (e.g. edited together) keeps the
   // view in place so selection, zoom and scroll stay – it is still checked (a draft can become a design)
   const designFor = useRef<string | null>(null)
@@ -59,9 +66,11 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
     if (designFor.current !== a.id) setDesign(null)
     designFor.current = a.id
     let live = true
-    invoke('hub.design.get', a.id)
-      .then((v) => live && setDesign(v !== null))
-      .catch(() => live && setDesign(false))
+    void Promise.all([invoke('hub.design.get', a.id).catch(() => null), invoke('hub.artifacts.card', a.id).catch(() => null)]).then(([v, card]) => {
+      if (!live) return
+      setModel(!!card?.isModel)
+      setDesign(v !== null && !card?.isModel)
+    })
     return () => {
       live = false
     }
@@ -87,7 +96,7 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-3">
         <span className="mr-1 text-[12px] text-faint">
-          {KIND_TINT[a.kind].label} · v{a.version}
+          {model ? t('3D model') : KIND_TINT[a.kind].label} · v{a.version}
         </span>
         <button type="button" className={btn} onClick={() => void openDetail()}>
           <History size={13} /> {t('Versions and comments')}
@@ -95,7 +104,7 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
         <button type="button" className={btn} onClick={() => setNonce((n) => n + 1)}>
           <RotateCw size={13} /> {t('Reload')}
         </button>
-        <PanelArtifactMenu artifact={a} version={a.version} onGone={() => closeContent(scope, tabId)} />
+        <PanelArtifactMenu artifact={{ ...a, isModel: model }} version={a.version} onGone={() => closeContent(scope, tabId)} />
       </div>
       {err && <div className="m-auto text-[13px] text-muted">{err}</div>}
       {!err && !url && (
@@ -111,7 +120,10 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
       {/* Sandboxed: own scheme, without allow-same-origin */}
       {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} showBoard={board} />}
       {/* Old HTML draft: the same editing surface, the first change converts it */}
-      {url && a.kind === 'html' && design === false && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} asDraft />}
+      {url && a.kind === 'html' && design === false && model && (
+        <iframe key={`${a.version}#${nonce}`} title={a.title} src={`${url}?v=${a.version}#lang=${getLocale()}`} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />
+      )}
+      {url && a.kind === 'html' && design === false && !model && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} asDraft />}
       {/* Markdown rendered like in the chat (with comment pins) instead of the preview page in the iframe */}
       {url && a.kind === 'markdown' && <CurrentMarkdown key={`${a.id}#${nonce}`} artifact={a} />}
       {url && a.kind !== 'link' && a.kind !== 'html' && a.kind !== 'markdown' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}

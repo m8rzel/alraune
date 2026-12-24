@@ -9,6 +9,11 @@ It also contains the unmodified server program of scrcpy 5.1 (build/android/scrc
 input of an Android emulator: Copyright (C) 2018 Genymobile, Copyright (C) 2018-2026 Romain Vimont, licensed under the Apache
 License 2.0 (build/android/LICENSE.scrcpy.txt), https://github.com/Genymobile/scrcpy
 
+The app also contains Open CASCADE Technology (OCCT), Copyright (C) OPEN CASCADE SAS, compiled to WebAssembly by the
+package occt-wasm 5.28.0 and unmodified here. OCCT is licensed under the GNU Lesser General Public License 2.1 with the
+Open CASCADE exception 1.0. It is a separate, replaceable file (out/cad/occt-wasm.wasm); source:
+https://github.com/andymai/occt-wasm (tag v5.28.0) and https://github.com/andymai/OCCT
+
 License notices for bundled third-party software: build/licenses/THIRD_PARTY_NOTICES.md
 (app), server/THIRD_PARTY_NOTICES.md (server), mobile/THIRD_PARTY_NOTICES.md (mobile app).
 

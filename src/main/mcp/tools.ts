@@ -16,7 +16,8 @@ import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { evaluateWithLevel } from '../permissions/levels'
 import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
-import { addVersionFromText, designDirOf, ensureVersions, listComments, readArtifactText, replyComment, resolveComment } from '../hub/library'
+import { isModelArtifact } from '../cad/models'
+import { addVersionFromText, designDirOf, ensureVersions, getVersionPath, listComments, readArtifactText, replyComment, resolveComment } from '../hub/library'
 import { changeDesign, designCommentsText, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
 import type { DesignBoardInput, DesignChange, DesignMode, DesignNote } from '@shared/api/hub'
 import { HARNESS_LABELS, INBOX_PROJECT_ID } from '@shared/types'
@@ -401,7 +402,7 @@ export function publishArtifact(
   // has pages, refuse and point to artifact_update (new_artifact: true only if the user explicitly wants another one).
   // Designs don't count – artifact_update must never overwrite them; they have their own guard (createDesignForTool)
   if (scope.threadId && !input.newArtifact) {
-    const mine = threadArtifacts(scope.projectId, scope.threadId).filter((a) => !designDirOf(a.kind, a.path))
+    const mine = threadArtifacts(scope.projectId, scope.threadId).filter((a) => !designDirOf(a.kind, a.path) && !isModelArtifact(a.kind, a.path))
     if (mine.length)
       throw new ToolError(
         `This thread already has ${mine.length === 1 ? 'an artifact' : `${mine.length} artifacts`}: ${namedArtifacts(mine)}. ` +
@@ -411,6 +412,10 @@ export function publishArtifact(
   }
   const warnings: string[] = []
   if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'The HTML', warnings) }
+  return storeArtifact(scope, input, warnings)
+}
+
+function storeArtifact(scope: { projectId: string; threadId: string | null }, input: { title: string; html?: string; markdown?: string }, warnings: string[] = []): Artifact {
   const repo = getRepo()
   const id = newId('art')
   rememberAssetWarnings(id, warnings)
@@ -526,6 +531,7 @@ export function readArtifactForTool(projectId: string, artifactId: string, versi
   artifactOfProject(projectId, artifactId)
   const a = getRepo().getArtifact(artifactId)!
   if (version === undefined && designDirOf(a.kind, a.path)) return designSummaryText(readDesign(artifactId))
+  if (isModelArtifact(a.kind, getVersionPath(a.id, version ?? a.version))) throw new ToolError(`"${a.title}" is a 3D model. Read its source and dimensions with model_read.`)
   const t = readArtifactText(artifactId, version)
   return `# ${t.title} (${t.id}, Version ${t.version}, ${t.format})${t.truncated ? ' (truncated to 1 MB)' : ''}\n\n${t.text}`
 }
@@ -545,6 +551,7 @@ export function updateArtifactForTool(
 ): Artifact {
   artifactOfProject(scope.projectId, artifactId)
   if (!input.html && !input.markdown) throw new ToolError('Pass html or markdown.')
+  refuseModel(artifactId, 'Change it with model_update.')
   const warnings: string[] = []
   if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'The HTML', warnings) }
   rememberAssetWarnings(artifactId, warnings)
@@ -588,6 +595,7 @@ export function declareArtifactForTool(
   artifactOfProject(scope.projectId, artifactId)
   const a = getRepo().getArtifact(artifactId)!
   if (designDirOf(a.kind, a.path)) throw new ToolError(`"${a.title}" is a design with several boards. Live capabilities are only available for single HTML pages.`)
+  refuseModel(artifactId, 'Live capabilities are only available for normal HTML pages.')
   if (a.kind !== 'html') throw new ToolError(`"${a.title}" is not an HTML page. Live capabilities are only available for HTML.`)
   let manifestText: string | null = null
   let summary = 'Capabilities removed'
@@ -631,6 +639,37 @@ export function declareArtifactForTool(
   )
   artifactCard(scope, art, `${art.title} · Version ${art.version}`)
   return { artifact: art, summary }
+}
+
+// ---------- 3D models (src/main/cad; tools in model-tools.ts) ----------
+
+function refuseModel(artifactId: string, instead: string): void {
+  const a = getRepo().getArtifact(artifactId)
+  if (a && isModelArtifact(a.kind, a.path)) throw new ToolError(`"${a.title}" is a 3D model. ${instead}`)
+}
+
+/** As in publishArtifact: a change belongs into the existing model. */
+export function refuseSecondModel(scope: { projectId: string; threadId: string | null }): void {
+  const mine = scope.threadId ? threadArtifacts(scope.projectId, scope.threadId).filter((a) => isModelArtifact(a.kind, a.path)) : []
+  if (mine.length)
+    throw new ToolError(
+      `This thread already has ${mine.length === 1 ? 'a 3D model' : `${mine.length} 3D models`}: ${namedArtifacts(mine)}. Change it with model_update. ` +
+        'Only if the user explicitly wants an additional, separate model: call model_create again with new_model: true.'
+    )
+}
+
+export function publishModel(scope: { projectId: string; threadId: string | null }, title: string, html: string, another = false): Artifact {
+  // Once more after the build: a second call may have finished in the meantime
+  if (!another) refuseSecondModel(scope)
+  return asTool(() => storeArtifact(scope, { title, html }))
+}
+
+export function saveModelVersion(scope: { projectId: string; threadId: string | null }, artifactId: string, html: string, note?: string): Artifact {
+  return asTool(() => {
+    const a = addVersionFromText(artifactId, { html }, note, authorOf(scope))
+    artifactCard(scope, a, `${a.title} · Version ${a.version}`)
+    return a
+  })
 }
 
 // ---------- Designs (multi-page: boards like home page, login, subpages) ----------

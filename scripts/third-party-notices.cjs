@@ -20,11 +20,13 @@ if (!conf) {
   process.exit(1)
 }
 
+// 3D models (cad.vite.ts): CAD layer with its dependencies, kernel and viewer
+const CAD = [/^brepjs$/, /^flatbush$/, /^flatqueue$/, /^opentype\.js$/, /^string\.prototype\.codepointat$/, /^tiny-inflate$/, /^occt-wasm$/, /^three$/]
 // In the app, Vite also bundles these devDependencies into the renderer, so they are shipped too.
-const BUNDLED_DEV = target === 'app' ? [/^pdfjs-dist$/, /^@fontsource(-variable)?\//] : []
+const BUNDLED_DEV = target === 'app' ? [/^pdfjs-dist$/, /^@fontsource(-variable)?\//, ...CAD] : []
 
 const lock = JSON.parse(fs.readFileSync(path.join(conf.dir, 'package-lock.json'), 'utf8'))
-const LICENSE_FILE = /^(licen[cs]e|copying|notice)(\.|-|$)/i
+const LICENSE_FILE = /^((licen[cs]e|copying|notice)([._-]|$)|occt_lgpl_exception|source\.txt$)/i
 
 const rows = []
 for (const [key, meta] of Object.entries(lock.packages || {})) {
@@ -70,6 +72,8 @@ if (target === 'app') {
   md += 'and **simple-icons** (CC0 1.0, <https://simpleicons.org>), generated into `src/renderer/src/lib/brand-icons.ts`. '
   md += 'The trademarks and logos belong to their owners, see `TRADEMARKS.md`.\n'
   md += '- Fonts Inter, JetBrains Mono, Space Grotesk and Space Mono under the SIL Open Font License 1.1 (texts under `licenses/fonts/`).\n'
+  md += '- CAD kernel **Open CASCADE Technology** (LGPL-2.1-only WITH OCCT-exception-1.0) as `out/cad/occt-wasm.wasm`, unmodified from the package occt-wasm. '
+  md += 'It is a separate file next to the app archive (`app.asar.unpacked/out/cad/`) and can be replaced by a build of your own; where to get the source: see occt-wasm below.\n'
   md += '- Electron and Chromium: their license notices are included in the app bundle (`LICENSE`, `LICENSES.chromium.html`).\n'
 }
 md += '\n## Packages\n'

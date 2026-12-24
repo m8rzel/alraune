@@ -1,0 +1,75 @@
+// Cheat sheet for model_create, returned by model_guide. Every call in the examples is checked by tests/cad-run.test.ts.
+export const MODEL_EXAMPLES: Record<string, string> = {
+  bracket: `// Angle bracket with two screw holes and an inner fillet
+const width = 60, depth = 30, height = 45, wall = 5, hole = 6
+const base = box(width, depth, wall)
+const back = box(wall, depth, height)
+const holes = [25, 45].map((x) => cylinder(hole / 2, wall + 2, { at: [x, depth / 2, -1] }))
+return shape(base)
+  .fuse(back)
+  .fillet(edgeFinder().inDirection('Y').atDistance(0, [wall, depth / 2, wall]), 4)
+  .cutAll(holes)
+  .val`,
+  enclosure: `// Box with a separate lid: two parts, each with a name and a color
+const [w, d, h] = [80, 50, 30], wall = 2, gap = 0.2
+const outer = drawRoundedRectangle(w, d, 6).sketchOnPlane('XY').extrude(h)
+const inner = drawRoundedRectangle(w - 2 * wall, d - 2 * wall, 4).sketchOnPlane('XY', wall).extrude(h)
+const body = shape(outer).cut(inner).val
+const plate = drawRoundedRectangle(w, d, 6).sketchOnPlane('XY', h).extrude(wall)
+const rim = drawRoundedRectangle(w - 2 * wall - 2 * gap, d - 2 * wall - 2 * gap, 4 - gap).sketchOnPlane('XY', h - 3).extrude(3)
+const lid = shape(plate).fuse(rim).val
+return [
+  { shape: body, name: 'Housing', color: '#8fa3b8' },
+  { shape: lid, name: 'Lid', color: '#d9a066' }
+]`,
+  knob: `// Turned part from a half profile, with a hexagonal pocket
+const profile = draw([0, 0]).lineTo([15, 0]).lineTo([15, 12]).lineTo([9, 20]).lineTo([0, 20]).close()
+const body = profile.sketchOnPlane('XZ').revolve()
+const pocket = drawPolysides(5, 6).sketchOnPlane('XY', -1).extrude(9)
+return shape(body).cut(pocket).val`,
+  flange: `// Flange with a bolt circle; holes placed in a loop
+const bolts = Array.from({ length: 6 }, (_, i) => {
+  const a = (i * Math.PI) / 3
+  return cylinder(3.3, 20, { at: [32 * Math.cos(a), 32 * Math.sin(a), -5] })
+})
+return shape(cylinder(42, 8))
+  .fuse(cylinder(20, 25))
+  .cut(cylinder(14, 40, { at: [0, 0, -5] }))
+  .cutAll(bolts)
+  .chamfer(edgeFinder().ofCurveType('CIRCLE').atDistance(20, [0, 0, 25]), 1)
+  .val`
+}
+
+export const MODEL_BOUNDARY =
+  'Not for weapons: never model firearms, their parts or accessories, ammunition, explosive devices or their casings, weapon mounts, or replicas, props and scale models of weapons, whatever the stated purpose. If the shape is or becomes one, say so and stop.'
+
+export const modelGuide = (): string => `# Building 3D models
+
+The code is plain JavaScript (async, no import/export) that ends with \`return\`. All functions of brepjs are already in scope. Units are millimeters, Z points up, "front" is seen along +Y. Angles in rotate() are degrees.
+Return one shape or a list \`[{ shape, name, color: '#rrggbb' }, …]\` for several parts. Put the dimensions as named constants at the top, so later changes only touch numbers. console.log() output comes back in the answer.
+
+## Solids
+- \`box(x, y, z)\` starts at the origin and grows into +X +Y +Z. Careful: with \`{ at: [x, y, z] }\` that point is the CENTER of the box; \`{ centered: true }\` centers it on the origin. To place a corner, use \`shape(box(x, y, z)).translate([x0, y0, z0]).val\`.
+- \`cylinder(radius, height, { at, axis: [0, 1, 0], centered: true })\`: at is the center of its base, it grows along axis (default +Z); \`cone(bottomRadius, topRadius, height, { at })\`, \`sphere(radius, { at })\`, \`torus(majorRadius, minorRadius, { at })\`.
+- Outlines: \`drawRectangle(w, h)\`, \`drawRoundedRectangle(w, h, r)\`, \`drawCircle(r)\`, \`drawPolysides(r, n)\` are centered on the origin; free: \`draw([x, y]).lineTo([x, y]).threePointsArcTo(end, through).close()\`. Combine with \`.cut()\`, \`.fuse()\`, \`.translate(x, y)\`.
+- Outline to solid: \`drawing.sketchOnPlane('XY', offset).extrude(height)\`; \`.sketchOnPlane('XZ').revolve()\` turns around Z (profile: x = radius, y = height). On 'XZ' extrude runs towards -Y, on 'YZ' towards +X.
+- Spur gear: \`unwrap(makeExternalGear({ moduleSize: 2, teeth: 20, thickness: 8, bore: 8 })).solid\` around Z; pitch diameter = moduleSize × teeth.
+- \`a.sketchOnPlane('XY').loftWith(b.sketchOnPlane('XY', 20))\` blends two outlines.
+
+## Changing shapes
+Wrap in \`shape(x)\`, chain, finish with \`.val\`: \`.fuse(b)\`, \`.cut(b)\`, \`.intersect(b)\`, \`.cutAll([b, c])\`, \`.translate([x, y, z])\`, \`.rotate(45, { axis: [0, 0, 1], at: [0, 0, 0] })\`, \`.mirror({ normal: [1, 0, 0], at })\`, \`.scale(2)\`, \`.fillet(edges, r)\`, \`.chamfer(edges, d)\`, \`.shell(faces, wall)\` (faces = the openings, the wall goes inwards), \`.linearPattern([1, 0, 0], count, spacing)\`, \`.circularPattern([0, 0, 1], count)\`, \`.volume()\`, \`.bounds()\`.
+- Edges: \`edgeFinder().inDirection('Z')\`, \`.ofCurveType('CIRCLE')\`, \`.atDistance(0, [x, y, z])\` (passes through this point; other numbers: exactly that far away); faces: \`faceFinder().parallelTo('Z')\` (normal along Z), \`.atDistance(0, [x, y, z])\`. Conditions add up; \`.not((f) => …)\` and \`.either([(f) => …, (f) => …])\` combine them. Without a finder, \`.fillet(r)\` rounds all edges.
+
+## Rules of thumb
+- Let bodies overlap a little when fusing, and let cutting bodies stick out on both sides (1 mm), never end flush.
+- Fillets last and smaller than the adjoining wall. If one fails, try fewer edges or a smaller radius.
+- Parts that are to be fitted together need clearance: about 0.2 mm for printing. Walls for printing at least 1.2 mm.
+- Model screws as holes: M3 3.4, M4 4.5, M5 5.5, M6 6.6 mm. No modeled threads, they make the model heavy.
+- Use model_check first and look at the picture and the numbers: size, volume, one body per part, no overlaps. Only then model_create or model_update.
+- State assumed dimensions in your reply. The numbers do not prove strength or safety; for load-bearing parts say so.
+
+${MODEL_BOUNDARY}
+
+## Examples
+${Object.values(MODEL_EXAMPLES).map((e) => `\`\`\`js\n${e}\n\`\`\``).join('\n\n')}
+`

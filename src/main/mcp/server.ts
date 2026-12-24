@@ -15,6 +15,7 @@ import { addAgentReaction, removeAgentReaction } from '../messages/reactions'
 import { HARNESS_LABELS } from '@shared/types'
 import { coordinatorToolDefs } from '../coordinator/tools'
 import { designToolDefs } from './design-tools'
+import { modelToolDefs } from './model-tools'
 import { connectorSetupToolDefs } from '../hub/connector-setup'
 import { threadScheduleToolDefs } from '../hub/schedule-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
@@ -244,7 +245,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
       run(async () => text(attachedText(await attachToThread(needThread(), paths, note))))
   )
 
-  for (const def of designToolDefs(scope)) {
+  for (const def of [...designToolDefs(scope), ...modelToolDefs(scope)]) {
     server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown, extra: { signal?: AbortSignal }) =>
       def.handler(args as never, { signal: extra.signal })
     )

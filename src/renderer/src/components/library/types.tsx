@@ -1,7 +1,7 @@
 // Library: color and icon per content kind (like the "Create something new" tiles on claude.ai).
 import { PRODUCT_NAME } from '@shared/brand'
 import type { ComponentType, ReactNode } from 'react'
-import { ChartColumn, File, FileText, Globe, Image as ImageIcon, Palette, Plus, Presentation, Shapes, Sheet, type LucideProps } from 'lucide-react'
+import { Box, ChartColumn, File, FileText, Globe, Image as ImageIcon, Palette, Plus, Presentation, Shapes, Sheet, type LucideProps } from 'lucide-react'
 import type { LibraryType } from '../../lib/library'
 import { cx } from '../../lib/format'
 import { createKindSlots } from '../../lib/create-kinds'
@@ -18,6 +18,7 @@ export const TYPE_STYLE: Record<LibraryType, TypeStyle> = {
   slides: { color: '#B8642E', icon: Presentation },
   table: { color: '#2E8A57', icon: Sheet },
   design: { color: '#7E5AD8', icon: Palette },
+  model: { color: '#C2571A', icon: Box },
   data: { color: '#D0473B', icon: ChartColumn },
   image: { color: '#1F8A8A', icon: ImageIcon },
   link: { color: '#5D6B82', icon: Globe },
@@ -26,7 +27,7 @@ export const TYPE_STYLE: Record<LibraryType, TypeStyle> = {
 
 /** "Create something new" tiles: kind, color, icon and draft for the home page. */
 export interface CreateTile {
-  id: 'document' | 'slides' | 'table' | 'design' | 'data' | 'whiteboard' | 'custom'
+  id: 'document' | 'slides' | 'table' | 'design' | 'data' | 'whiteboard' | 'model' | 'custom'
   label: string
   color: string
   icon: ComponentType<LucideProps>
@@ -97,6 +98,17 @@ const TILE_TABLE: CreateTile[] = [
       `Create a whiteboard with whiteboard_create on the topic in the message: areas with headings for the topics, sticky notes inside them (colors for categories), labeled connectors for relationships; leave out positions, ${PRODUCT_NAME} arranges them. No HTML and no zoom, search or toolbar of your own – ${PRODUCT_NAME} provides zooming, searching and editing.`,
     hint: 'Creates a whiteboard on the canvas: sticky notes, areas and connectors that you can move and edit yourself.',
     placeholder: 'What should go on the whiteboard?'
+  },
+  {
+    id: 'model',
+    label: '3D model',
+    color: TYPE_STYLE.model.color,
+    icon: Box,
+    beta: true,
+    instruction:
+      'Build a 3D model of the part described in the message with the model tools: read model_guide, look at drafts with model_check, then create it with model_create. State which dimensions you assumed.',
+    hint: 'Constructs a part from your description: turn, section and measure it, with a drawing and files for CAD and 3D printing.',
+    placeholder: 'Which part should be constructed? Dimensions help.'
   },
   { id: 'custom', label: 'Create your own', color: '#6E6E76', icon: Plus, instruction: '', hint: '', placeholder: '' }
 ]

@@ -11,16 +11,16 @@ describe('Kinds "Create something new"', () => {
   it('menu: order of the tiles, "Create your own" after the divider', () => {
     // kinds read from the source itself (the file contains JSX and is not loaded here)
     const ids = [...src('components/library/types.tsx').split('const TILE_TABLE')[1].split('\n]')[0].matchAll(/\bid: '([a-z]+)'/g)].map((m) => m[1])
-    expect(ids).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard', 'custom'])
+    expect(ids).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard', 'model', 'custom'])
     const slots = createKindSlots(ids.map((id) => ({ id })))
-    expect(slots.map((x) => (x.kind === 'separator' ? '|' : x.tile.id))).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard', '|', 'custom'])
+    expect(slots.map((x) => (x.kind === 'separator' ? '|' : x.tile.id))).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard', 'model', '|', 'custom'])
   })
 
   it('pill menu and slash list: the same kinds, only without "Create your own" (no instruction)', () => {
     const block = src('components/library/types.tsx').split('const TILE_TABLE')[1].split('\n]')[0]
     const entries = block.split(/\n  \{/).slice(1)
     const withInstruction = entries.filter((e) => !/instruction: ''/.test(e)).map((e) => /id: '([a-z]+)'/.exec(e)![1])
-    expect(withInstruction).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard'])
+    expect(withInstruction).toEqual(['document', 'slides', 'table', 'design', 'data', 'whiteboard', 'model'])
   })
 
   it('all four places read the same source', () => {
