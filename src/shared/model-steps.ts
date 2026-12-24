@@ -39,6 +39,8 @@ export interface ModelSteps {
   steps: ModelStep[]
   /** Values of the sliders the texts were written for */
   sizes?: Record<string, number>
+  /** Texts with plain numbers that belong to these values: indexes of the steps, -1 = material */
+  fixed?: number[]
 }
 
 /** All parts a step adds, with their ways */
@@ -93,22 +95,39 @@ function compute(formula: string, sizes: ModelSize[]): { value: number; unit: st
 const PLACE = /\{([^{}]{1,120})\}/g
 
 export const fillSizes = (text: string, sizes: ModelSize[] = [], number = String as (n: number) => string): string =>
-  text.replace(PLACE, (all, formula: string) => {
+  // "{Width} mm" is easily written although the unit comes by itself
+  text.replace(/\{([^{}]{1,120})\}(\s*[a-zA-Z°]+)?/g, (all, formula: string, next = '') => {
     const v = compute(formula, sizes)
-    return v ? `${number(v.value)}${v.unit ? ` ${v.unit}` : ''}` : all
+    if (!v) return all
+    return `${number(v.value)}${v.unit && next.trim() !== v.unit ? ` ${v.unit}` : ''}${next}`
   })
 
 const textsOf = (s: ModelStep): string => [s.title, s.text, s.warning ?? '', ...(s.uses ?? [])].join('\n')
-const FIXED = /\d+(?:[.,]\d+)?\s*(?:mm|cm|m)\b/
+/** Numbers of a text outside of formulas, without the size of a screw ("4 × 40") */
+const numbers = (t: string): number[] => [...t.replace(PLACE, '').replace(/\b\d{1,2}(?:[.,]\d+)?\s*[×x]\s*\d+/g, '').matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => Number(m[0].replace(',', '.')))
+const needText = (m: ModelNeed): string => `${m.name} ${m.amount ?? ''} ${m.note ?? ''}`
+
+/** Plain numbers that belong to the shape: they do not follow the sliders. Found when saving, because later the shape is another one. */
+export function fixedSizes(s: ModelSteps, info: Pick<ModelInfo, 'parts' | 'sizes'>): { steps: number[][]; materials: number[] } {
+  if (!info.sizes?.length) return { steps: s.steps.map(() => []), materials: [] }
+  const materials = [...new Set((s.materials ?? []).flatMap((m) => numbers(needText(m))))].filter((n) => n >= 100)
+  const shape = [...info.sizes.filter((y) => y.unit).map((y) => y.value), ...info.parts.flatMap((p) => p.size), ...materials].filter((n) => n >= 25)
+  return { steps: s.steps.map((x) => [...new Set(numbers(textsOf(x)))].filter((n) => shape.some((y) => Math.abs(y - n) < 0.06))), materials }
+}
+
+/** Notes for which slider values the texts are right */
+export function writtenFor(s: ModelSteps, info: Pick<ModelInfo, 'parts' | 'sizes'>): ModelSteps {
+  if (!info.sizes) return s
+  const { steps, materials } = fixedSizes(s, info)
+  const fixed = [...(materials.length ? [-1] : []), ...steps.flatMap((n, i) => (n.length ? [i] : []))]
+  return { ...s, sizes: Object.fromEntries(info.sizes.map((x) => [x.label, x.value])), ...(fixed.length ? { fixed } : {}) }
+}
 
 /** The instructions were written for other sizes: which ones, or null if nothing has changed */
 export function otherSizes(s: ModelSteps, sizes: ModelSize[] = []): { label: string; value: number; unit: string }[] | null {
   const out = sizes.flatMap((x) => (s.sizes?.[x.label] !== undefined && s.sizes[x.label] !== x.value ? [{ label: x.label, value: s.sizes[x.label], unit: x.unit }] : []))
   return out.length ? out : null
 }
-/** Sizes written as plain numbers do not follow the sliders */
-export const hasFixedSizes = (s: ModelStep | ModelNeed): boolean => FIXED.test(('text' in s ? textsOf(s) : `${s.name} ${s.amount ?? ''} ${s.note ?? ''}`).replace(PLACE, ''))
-
 /** Parts that are the same count together: "2× Side wall" */
 export function partList(info: Pick<ModelInfo, 'parts'>): { name: string; count: number; size: Vec3; color: string }[] {
   const out: { name: string; count: number; size: Vec3; color: string }[] = []
@@ -143,14 +162,10 @@ export function checkSteps(s: ModelSteps, info: Pick<ModelInfo, 'parts' | 'sizes
   for (const m of s.materials ?? [])
     for (const [all, formula] of `${m.name} ${m.amount ?? ''} ${m.note ?? ''}`.matchAll(PLACE)) if (!compute(formula, info.sizes ?? [])) errors.push(`Material "${m.name}": ${all} cannot be computed.`)
   if (info.sizes?.length) {
-    // Numbers that belong to the shape and would be wrong after the next change of a slider
-    const shape = new Set([...info.sizes.map((y) => y.value), ...info.parts.flatMap((p) => p.size)].filter((n) => n >= 25).map((n) => String(Math.round(n * 10) / 10)))
-    const plain = (t: string): string[] => [...t.replace(PLACE, '').matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => m[0].replace(',', '.')).filter((n) => shape.has(n))
-    for (const x of s.steps) {
-      const found = [...new Set(plain(textsOf(x)))]
-      if (found.length) hints.push(`"${x.title}": ${found.join(', ')} will be wrong once the user moves a slider. Write sizes that depend on a slider as a formula, e.g. {${info.sizes[0].label} - 36}, also positions of holes.`)
-    }
-    if ((s.materials ?? []).some(hasFixedSizes)) hints.push('Material with fixed lengths: write what depends on a slider as a formula too.')
+    const fixed = fixedSizes(s, info)
+    const example = `{${info.sizes[0].label} - 36}`
+    fixed.steps.forEach((n, i) => n.length && hints.push(`"${s.steps[i].title}": ${n.join(', ')} will be wrong once the user moves a slider. Write sizes that depend on a slider as a formula, e.g. ${example}, also positions of holes.`))
+    if (fixed.materials.length) hints.push(`Material: ${fixed.materials.join(', ')} will no longer be enough once the user moves a slider. Write needed lengths as a formula, e.g. {2 * (${info.sizes[0].label} - 36)}, and do not narrow the slider for the sake of a board.`)
   }
   const missing = [...names].filter((n) => !placed.has(n))
   if (names.size > 1 && missing.length) hints.push(`Not added in any step: ${missing.join(', ')}`)

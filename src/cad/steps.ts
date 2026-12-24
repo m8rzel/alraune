@@ -2,7 +2,7 @@
 // steps are already there. The same drawing gives the pictures for the agent and for the PDF.
 import { Vector3 } from 'three'
 import type { ModelInfo, Vec3 } from '@shared/model3d'
-import { added, fillSizes, hasFixedSizes, otherSizes, partList, type ModelStep, type StepView } from '@shared/model-steps'
+import { added, fillSizes, otherSizes, partList, type ModelStep, type StepView } from '@shared/model-steps'
 
 export const STEPS_CSS = `
 .m-steps{overflow:clip;position:absolute;right:12px;top:56px;width:308px;max-width:calc(100% - 24px);max-height:calc(100% - 72px);display:flex;flex-direction:column;box-sizing:border-box}
@@ -120,15 +120,15 @@ export function stepsTab(info: ModelInfo, h: StepsHost): StepsTab {
   }
   /** Texts with plain numbers after the user has changed the sizes */
   const other = otherSizes(all, info.sizes)
-  const stale = (is: boolean): HTMLElement[] =>
-    other && is ? [el('p', 'care', t('Written for {sizes}. Sizes in the text can be wrong now, the list of parts is right.').replace('{sizes}', other.map((x) => `${x.label} ${num(x.value)} ${x.unit}`.trim()).join(', ')))] : []
+  const stale = (step: number): HTMLElement[] =>
+    other && all.fixed?.includes(step) ? [el('p', 'care', t('Written for {sizes}. Sizes in the text can be wrong now, the list of parts is right.').replace('{sizes}', other.map((x) => `${x.label} ${num(x.value)} ${x.unit}`.trim()).join(', ')))] : []
   const write = (): void => {
     const s = all.steps[at]
     if (!s)
       words.replaceChildren(
         el('small', '', [t('{n} steps').replace('{n}', String(all.steps.length)), all.minutes ? t('about {n} min of work').replace('{n}', num(all.minutes)) : ''].filter(Boolean).join(' · ')),
         el('h2', '', t('What you need')),
-        ...stale((all.materials ?? []).some(hasFixedSizes)),
+        ...stale(-1),
         ...list('Parts', partList(info).map((p) => item(`${p.count}×`, p.name, `${p.size.map((x) => num(x, 1)).join(' × ')} mm`, p.color))),
         ...list('Material', (all.materials ?? []).map((m) => item(m.amount ? fill(m.amount) : '', fill(m.name), m.note ? fill(m.note) : ''))),
         ...list('Tools', (all.tools ?? []).map((x) => item('', fill(x))))
@@ -137,7 +137,7 @@ export function stepsTab(info: ModelInfo, h: StepsHost): StepsTab {
       words.replaceChildren(
         el('small', '', t('Step {a} of {b}').replace('{a}', String(at + 1)).replace('{b}', String(all.steps.length))),
         el('h2', '', fill(s.title)),
-        ...stale(hasFixedSizes(s)),
+        ...stale(at),
         el('p', '', fill(s.text)),
         ...(s.uses?.length ? [Object.assign(el('ul'), { className: 'uses' })] : []),
         ...(s.warning ? [el('p', 'care', fill(s.warning))] : [])

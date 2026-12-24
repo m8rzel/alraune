@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { editSource, type ModelInfo } from '@shared/model3d'
-import { checkSteps } from '@shared/model-steps'
+import { checkSteps, writtenFor } from '@shared/model-steps'
 import type { LoadCase, LoadResult } from '@shared/model-load'
 import { buildModelPage, computeLoads, loadPicture, modelFilm, modelPicture, pageWith, stepPictures, type BuiltModel } from '../cad/builder'
 import { isModelArtifact, modelInfoOf } from '../cad/models'
@@ -208,7 +208,7 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
       },
       async (a) => {
         const saved = modelOf(scope, a.artifact_id)
-        const steps = a.instructions ? { ...asSteps(a.instructions), ...(saved.info.sizes ? { sizes: Object.fromEntries(saved.info.sizes.map((x) => [x.label, x.value])) } : {}) } : saved.info.steps
+        const steps = a.instructions ? writtenFor(asSteps(a.instructions), saved.info) : saved.info.steps
         if (!steps) throw new ToolError('This model has no building instructions yet. Pass instructions.')
         const { errors, hints } = checkSteps(steps, saved.info)
         if (errors.length) throw new ToolError(`Nothing saved.\n${errors.map((e) => `- ${e}`).join('\n')}`)

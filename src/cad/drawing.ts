@@ -155,7 +155,7 @@ export function drawingSvg(B: typeof Brep, shape: Brep.AnyShape, title: string, 
     for (const k of [0, 1] as const) {
       const marks: Mark[] = []
       for (const c of spots) {
-        const m = marks.find((x) => Math.abs(x.at - c.at[k]) < 0.01)
+        const m = marks.find((x) => Math.abs(x.at - c.at[k]) < (q.v.max[k] - q.v.min[k]) * CLOSE)
         if (m) m.near = Math.min(m.near, c.at[1 - k])
         else marks.push({ at: c.at[k], near: c.at[1 - k] })
       }
