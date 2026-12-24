@@ -18,7 +18,7 @@ import { designToolDefs } from './design-tools'
 import { connectorSetupToolDefs } from '../hub/connector-setup'
 import { threadScheduleToolDefs } from '../hub/schedule-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
-import { attachToThread } from '../threads/result-files'
+import { attachedText, attachToThread } from '../threads/result-files'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, MCP_UPFRONT_TOOLS, UPFRONT_META, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
@@ -211,7 +211,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     MCP_TOOL_NAMES.artifactPublish,
     {
       description:
-        'Publishes a NEW result to view (self-contained HTML page or Markdown) as an artifact in the project. ' +
+        'Publishes a NEW result to view (self-contained HTML page or Markdown) as an artifact in the project. Not for showing an image or a video: attach those with result_attach. ' +
         'To change or extend an existing artifact or add another take on it – even for large rewrites – ALWAYS use artifact_update with its id (creates a new version in the same artifact), never create a new one. ' +
         'If this thread already has artifacts, the tool refuses until you set new_artifact: true – only if the user explicitly wants an additional, separate artifact.',
       inputSchema: {
@@ -232,19 +232,16 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     MCP_TOOL_NAMES.resultAttach,
     {
       description:
-        'Attaches files you produced (images, renderings, PDFs, exports, 3D models, spreadsheets …) to the chat as a result: they show up there as tiles with preview, Open and Show in Finder. Use this instead of listing paths. The files stay where they are (only a reference).',
+        'Attaches files you produced directly to the chat. Images and videos appear large (videos with a player), in the thread and in the project chat – ' +
+        'always use this to show an image or a video, never an HTML page or artifact around it. Other files (PDFs, exports, 3D models, spreadsheets …) appear as tiles with preview, Open and Show in Finder. ' +
+        'Use this instead of listing paths. Images and videos are copied, so they may also come from the temp folder; other files stay where they are.',
       inputSchema: {
         paths: z.array(z.string().min(1)).min(1).max(200).describe('Paths: absolute or relative to the working folder'),
         note: z.string().max(500).optional().describe('Optional: one sentence on what the files are')
       }
     },
     async ({ paths, note }) =>
-      run(() => {
-        const res = attachToThread(needThread(), paths, note)
-        const parts = [res.files.length ? `${res.files.length} file(s) attached` : 'Nothing attached']
-        if (res.missing.length) parts.push(`not found: ${res.missing.join(', ')}`)
-        return text(parts.join(' – '))
-      })
+      run(async () => text(attachedText(await attachToThread(needThread(), paths, note))))
   )
 
   for (const def of designToolDefs(scope)) {

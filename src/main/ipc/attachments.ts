@@ -1,16 +1,20 @@
 // Attachments: copy in the data folder, info for the tiles, preview and safe opening.
 import { protocol, shell } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs'
 import { copyFile, open, readFile, rm, stat, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import type { AttachmentImport, AttachmentInfo, AttachmentPreview } from '@shared/api/ui'
 import { ATTACHMENT_DATA_CHUNK, splitAttachments } from '@shared/attachments'
 import { getCtx, getRepo } from '../context'
+import { storedPath } from '../attachment-store'
+import { mediaPath, openMedia } from '../threads/media'
 import { handle } from './handle'
 import { isOpenable } from '@shared/result-files'
 import { t } from '@shared/i18n'
+
+export { attachmentsDir, storedPath } from '../attachment-store'
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.svg', '.bmp', '.tif', '.tiff'])
 const TEXT_EXT = new Set(['.txt', '.md', '.csv', '.tsv', '.json', '.yaml', '.yml', '.xml', '.log', '.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rs', '.java', '.css', '.html', '.sql', '.toml', '.ini', '.sh'])
@@ -24,23 +28,6 @@ const PREVIEW_IMAGE_MAX = 12 * 1024 * 1024
 const PREVIEW_TEXT_MAX = 200_000
 /** Page count only from PDFs up to this size (the file is read entirely for it); larger ones show no page count */
 const PDF_PAGES_MAX = 50 * 1024 * 1024
-
-/** Storage: <dataDir>/attachments/<project>/<YYYY-MM>; without a project "_". The project takes them along on a device switch. */
-export function attachmentsDir(projectId?: string | null): string {
-  const now = new Date()
-  const pid = projectId && /^[A-Za-z0-9_-]{1,80}$/.test(projectId) ? projectId : '_'
-  const dir = join(getCtx().dataDir, 'attachments', pid, `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
-  mkdirSync(dir, { recursive: true })
-  return dir
-}
-
-/** Storage path: own random folder against collisions, containing the original name (without path parts and control characters) – so the tile shows the real name. */
-export function storedPath(name: string, projectId?: string | null): string {
-  const clean = basename(name).replace(/[\u0000-\u001f/\\:]/g, '_').slice(-120) || 'anhang'
-  const dir = join(attachmentsDir(projectId), randomBytes(6).toString('hex'))
-  mkdirSync(dir, { recursive: true })
-  return join(dir, clean)
-}
 
 function typeOf(path: string): AttachmentInfo['type'] {
   const ext = extname(path).toLowerCase()
@@ -216,12 +203,21 @@ export function attachmentUrl(path: string): string {
   return `${ATTACHMENT_SCHEME}://file/${Buffer.from(path, 'utf8').toString('base64url')}/${encodeURIComponent(basename(path))}`
 }
 
-/** Only serves known attachments, only PDFs, without scripts – target of the iframe in the preview. */
+/**
+ * file/…: only known attachments, only PDFs, without scripts – target of the iframe in the preview.
+ * media/…: videos and audio of the chat for the player (mediaUrl), in parts so that seeking works.
+ */
 export function handleAttachmentProtocol(): void {
   protocol.handle(ATTACHMENT_SCHEME, async (req) => {
     let path = ''
     try {
       const u = new URL(req.url)
+      if (u.hostname === 'media') {
+        const file = mediaPath(Buffer.from(u.pathname.split('/')[1] ?? '', 'base64url').toString('utf8'))
+        const r = file ? await openMedia(file, req.headers.get('range')) : null
+        if (!r) return new Response('Nicht gefunden', { status: 404 })
+        return new Response(r.stream ? (Readable.toWeb(r.stream) as ReadableStream<Uint8Array>) : null, { status: r.status, headers: r.headers })
+      }
       const seg = u.pathname.split('/').filter(Boolean)[0] ?? ''
       path = u.hostname === 'file' && seg ? Buffer.from(seg, 'base64url').toString('utf8') : ''
     } catch {

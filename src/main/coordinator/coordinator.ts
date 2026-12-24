@@ -174,6 +174,11 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…'
 export function buildCoordinatorHistory(messages: Message[], maxChars = 9000): string {
   const lines: string[] = []
   for (const m of messages) {
+    if (m.kind === 'result_files' && Array.isArray(m.meta.files)) {
+      const names = (m.meta.files as { path?: unknown }[]).map((f) => String(f.path ?? '').split('/').pop()).filter(Boolean)
+      lines.push(`(files attached${m.meta.threadTitle ? ` by thread "${String(m.meta.threadTitle)}"` : ''}) ${clip([names.join(', '), m.content.trim()].filter(Boolean).join(' – '), 300)}`)
+      continue
+    }
     if (!m.content.trim()) continue
     if (m.kind === 'text') {
       const who = m.role === 'user' ? 'User' : m.role === 'coordinator' ? 'Coordinator' : m.role === 'thread' ? 'Thread' : PRODUCT_NAME

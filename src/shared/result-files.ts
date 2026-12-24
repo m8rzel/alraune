@@ -10,11 +10,15 @@ export interface ResultFile {
   size: number
   /** Time of the last modification (ms) */
   mtime: number
+  /** Attached images and videos are copies in the data folder; this is where the harness had the file */
+  source?: string
 }
 
 /** Content of the message kind 'result_files' (meta) */
 export interface ResultFilesMeta {
   files: ResultFile[]
+  /** Attached on purpose by the harness (result_attach): images and videos are shown large */
+  attached?: boolean
   /** Working folder of the run (for relative display) */
   root: string | null
   /** Device on which the files are located */
@@ -43,6 +47,22 @@ export function extOf(path: string): string {
 export function kindOf(path: string): ResultFileKind {
   return EXT[extOf(path)] ?? 'other'
 }
+
+/** Images and videos: shown directly in the chat when attached */
+export const isMedia = (f: Pick<ResultFile, 'kind'>): boolean => f.kind === 'image' || f.kind === 'video'
+
+const PLAYABLE_EXT = new Set(['mp4', 'm4v', 'mov', 'webm', 'mp3', 'm4a', 'wav', 'ogg'])
+/** Formats the built-in player can handle; others open in the default app */
+export const isPlayable = (path: string): boolean => PLAYABLE_EXT.has(extOf(path))
+
+/** Address of a video or audio file for the player (src/main/ipc/attachments.ts) */
+export function mediaUrl(path: string, mtime = 0): string {
+  const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(path))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return `leitstand-attachment://media/${b64}/${mtime}`
+}
+
+/** All paths a file is known by: where it is and, for a copy, where it came from */
+export const pathsOf = (f: ResultFile): string[] => (f.source ? [f.path, f.source] : [f.path])
 
 /** Folders that never contain results (dependencies, caches, version control) */
 export const SKIP_DIRS = new Set([

@@ -1,5 +1,6 @@
 // German catalog for this area (English source → German). Keep keys unique across catalogs where possible.
 export default {
+  'This file can’t be played here': 'Diese Datei lässt sich hier nicht abspielen',
   'Checked status': 'Status geprüft',
   'Listed apps': 'Apps aufgelistet',
   'Brought to front': 'Nach vorn geholt',

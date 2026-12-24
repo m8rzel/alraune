@@ -5,15 +5,16 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { lstat, readdir } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { constants, copyFile, lstat, readdir, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ResultFileEntry, ResultFileInfo } from '@shared/api/files'
-import type { Message } from '@shared/types'
+import { INBOX_PROJECT_ID, type Message } from '@shared/types'
+import { storedPath } from '../attachment-store'
 import { emitUi } from '../bus'
 import { REMOTE_PREFIX, remoteCacheDir } from './remote-result-files'
 import { getCtx, getRepo } from '../context'
-import { changedSince, isBuildOutput, isLocal, isOpenable, isResultCandidate, kindOf, pathsInText, showAsResult, type ResultFile, type ResultFilesMeta, type Snapshot } from '@shared/result-files'
+import { changedSince, isBuildOutput, isLocal, isMedia, isOpenable, isResultCandidate, kindOf, pathsInText, pathsOf, showAsResult, type ResultFile, type ResultFilesMeta, type Snapshot } from '@shared/result-files'
 import { t as tr } from '@shared/i18n'
 
 /** Limits so a huge folder (home, drive) doesn't hold up the run */
@@ -125,7 +126,7 @@ export function attachFiles(root: string | null, paths: string[]): { files: Resu
   for (const p of paths.slice(0, RESULT_FILES_MAX)) {
     const abs = resolveFor(root, p)
     // No hidden files (~/.ssh, .env), no symlinks, nothing inside bundles – attached means readable in the UI
-    const f = mayRecord(abs) ? fileOf(abs) : null
+    const f = mayRecord(abs) || isTempMedia(abs) ? fileOf(abs) : null
     if (f) files.push(f)
     else missing.push(p)
   }
@@ -187,6 +188,18 @@ function mayRecord(abs: string): boolean {
   return root ? !hasHiddenPart(relative(root, real)) : outsideAllowed(real) && !hasHiddenPart(real)
 }
 
+/**
+ * Images and videos may also come from the system's temp folder: recordings and renderings usually end up there, and
+ * attaching copies them anyway (keepMedia).
+ */
+function isTempMedia(abs: string): boolean {
+  if (!isMedia({ kind: kindOf(abs) }) || isSymlink(abs)) return false
+  const real = realOr(abs)
+  const root = [tmpdir(), '/tmp'].map(realOr).find((r) => real.startsWith(r + sep))
+  // Never via the temp folder into a project's hidden folders or the app's own data
+  return !!root && !BUNDLE.test(real) && !hasHiddenPart(relative(root, real)) && !real.startsWith(realOr(getCtx().dataDir) + sep) && !accessState().roots.some((r) => real.startsWith(r + sep))
+}
+
 /** Hidden folders/files (~/.ssh, .env …) are never results; except Alraune's own storage .leitstand */
 function hasHiddenPart(rel: string): boolean {
   return rel.split(sep).some((part) => part.startsWith('.') && part !== '.leitstand' && part !== '..')
@@ -207,6 +220,9 @@ export function mayAccess(path: string): boolean {
   const { roots, recorded } = accessState()
   const root = roots.find((r) => real === r || real.startsWith(r.endsWith(sep) ? r : r + sep))
   if (root) return !hasHiddenPart(relative(root, real))
+  // Copies of attached images and videos; the data folder itself may lie in a hidden folder (Linux: ~/.config)
+  const kept = realOr(join(getCtx().dataDir, 'attachments'))
+  if (recorded.has(abs) && real.startsWith(kept + sep)) return !isSymlink(abs) && !hasHiddenPart(relative(kept, real))
   // recorded (macOS: /tmp ↔ /private/tmp), no file as a symlink and nothing hidden along the way
   return (recorded.has(abs) || recorded.has(real)) && !isSymlink(abs) && !hasHiddenPart(real)
 }
@@ -346,19 +362,70 @@ export function copyInto(paths: string[], target: string): string[] {
   return done
 }
 
-/** Tool result_attach: attach files to the chat as results (reference, the file stays where it is) */
-export function attachToThread(threadId: string, paths: string[], note?: string): { files: ResultFile[]; missing: string[] } {
+/**
+ * Keep attached images and videos as copies in the data folder: the original often lies in a thread's worktree (gone once
+ * the changes are applied) or in the temp folder, and the next version overwrites it.
+ */
+async function keepMedia(files: ResultFile[], projectId: string): Promise<{ files: ResultFile[]; failed: string[] }> {
+  const out: ResultFile[] = []
+  const failed: string[] = []
+  for (const f of files) {
+    if (!isMedia(f)) {
+      out.push(f)
+      continue
+    }
+    const dest = storedPath(basename(f.path), projectId)
+    try {
+      // On APFS a clone: no extra space, even for long videos
+      await copyFile(f.path, dest, constants.COPYFILE_FICLONE)
+      out.push({ ...f, path: dest, source: f.path })
+    } catch (err) {
+      console.error('[files] Attached file not copied:', err)
+      await rm(dirname(dest), { recursive: true, force: true })
+      // Without a copy the original still works – except in the temp folder, which the chat may not read
+      if (mayRecord(f.path)) out.push(f)
+      else failed.push(f.path)
+    }
+  }
+  return { files: out, failed }
+}
+
+function postFiles(projectId: string, threadId: string | null, role: 'thread' | 'coordinator', files: ResultFile[], root: string | null, note: string | undefined, extra: Record<string, unknown> = {}): void {
+  const m = getRepo().addMessage({ projectId, threadId, role, kind: 'result_files', content: (note ?? '').slice(0, 500), meta: { ...resultFilesMeta(files, root), attached: true, ...extra } })
+  forgetAccessCache()
+  emitUi({ type: 'message.created', projectId: m.projectId, threadId: m.threadId, message: m })
+}
+
+/** Tool result_attach: attach files to the chat as results. Images and videos also appear in the project chat, like artifacts. */
+export async function attachToThread(threadId: string, paths: string[], note?: string): Promise<{ files: ResultFile[]; missing: string[] }> {
   const repo = getRepo()
   const t = repo.getThread(threadId)
   if (!t) throw new Error(tr('Thread not found'))
   const root = t.worktreePath ?? repo.getProject(t.projectId)?.path ?? null
-  const res = attachFiles(root, paths)
-  if (res.files.length) {
-    const m = repo.addMessage({ projectId: t.projectId, threadId, role: 'thread', kind: 'result_files', content: (note ?? '').slice(0, 500), meta: { ...resultFilesMeta(res.files, root), attached: true } })
-    forgetAccessCache()
-    emitUi({ type: 'message.created', projectId: m.projectId, threadId: m.threadId, message: m })
-  }
-  return res
+  const found = attachFiles(root, paths)
+  const { files, failed } = await keepMedia(found.files, t.projectId)
+  if (files.length) postFiles(t.projectId, threadId, 'thread', files, root, note)
+  const media = files.filter(isMedia)
+  // "Ohne Projekt" has no project chat
+  if (media.length && t.projectId !== INBOX_PROJECT_ID) postFiles(t.projectId, null, 'thread', media, root, note, { threadId, threadTitle: t.title })
+  return { files, missing: [...found.missing, ...failed] }
+}
+
+/** The same for the coordinator: files from the project folder directly into the project chat */
+export async function attachToProjectChat(projectId: string, paths: string[], note?: string): Promise<{ files: ResultFile[]; missing: string[] }> {
+  const root = getRepo().getProject(projectId)?.path ?? null
+  const found = attachFiles(root, paths)
+  const { files, failed } = await keepMedia(found.files, projectId)
+  if (files.length) postFiles(projectId, null, 'coordinator', files, root, note)
+  return { files, missing: [...found.missing, ...failed] }
+}
+
+/** Answer of the tool to the harness */
+export function attachedText(res: { files: ResultFile[]; missing: string[] }): string {
+  const parts = [res.files.length ? `${res.files.length} file(s) attached` : 'Nothing attached']
+  if (res.missing.length)
+    parts.push(`not attached: ${res.missing.join(', ')} (missing, hidden, a symlink or outside the allowed folders – put the file into the working folder and attach it again)`)
+  return parts.join(' – ')
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -369,16 +436,18 @@ function entriesOf(messages: Message[]): ResultFileEntry[] {
   const out: ResultFileEntry[] = []
   for (const m of messages) {
     const meta = m.meta as unknown as ResultFilesMeta
+    // Images and videos of a thread are in the project chat too, there with the thread in meta
+    const threadId = m.threadId ?? (typeof m.meta.threadId === 'string' ? m.meta.threadId : null)
     for (const f of meta.files ?? []) {
       if (seen.has(f.path)) continue
       seen.add(f.path)
       // SSH results are on the target: considered present (the channel fetches the preview), local ones are checked
       if (f.path.startsWith(REMOTE_PREFIX)) {
-        out.push({ ...f, threadId: m.threadId, root: meta.root ?? null, exists: true })
+        out.push({ ...f, threadId, root: meta.root ?? null, exists: true })
         continue
       }
       const now = mayAccess(f.path) ? fileOf(f.path) : null
-      out.push({ ...f, size: now?.size ?? f.size, mtime: now?.mtime ?? f.mtime, threadId: m.threadId, root: meta.root ?? null, exists: !!now })
+      out.push({ ...f, size: now?.size ?? f.size, mtime: now?.mtime ?? f.mtime, threadId, root: meta.root ?? null, exists: !!now })
     }
   }
   return out
@@ -404,7 +473,7 @@ export function filesInText(threadId: string): { messageId: string; files: Resul
   if (!t) return []
   const root = t.worktreePath ?? repo.getProject(t.projectId)?.path ?? null
   const msgs = repo.listMessages(t.projectId, threadId, 5000)
-  const known = new Set(msgs.filter((m) => m.kind === 'result_files').flatMap((m) => ((m.meta as unknown as ResultFilesMeta).files ?? []).map((f) => f.path)))
+  const known = new Set(msgs.filter((m) => m.kind === 'result_files').flatMap((m) => ((m.meta as unknown as ResultFilesMeta).files ?? []).flatMap(pathsOf)))
   const git = root ? isGitRepo(root) : false
   const out: { messageId: string; files: ResultFile[] }[] = []
   for (const m of msgs) {

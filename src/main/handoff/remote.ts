@@ -10,6 +10,7 @@ import { HARNESS_IDS, type Thread, type UiEvent } from '@shared/types'
 import type { SimInput, SimOrientation } from '@shared/api/simulator'
 import { SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../simulator/remote'
 import type { PeerIdentity } from './types'
+import type { MediaPart } from '../threads/media'
 import { t } from '@shared/i18n'
 
 /** Channels the app may call. Everything else (terminal, settings, files …) is reserved for the Mac. */
@@ -44,6 +45,8 @@ export const REMOTE_CHANNELS = [
   'hub.artifacts.comments',
   'hub.artifacts.comment',
   'hub.artifacts.thumbnail',
+  // Attached images and videos in the chat; the handler checks what the chat may access
+  'files.thumbnail',
   'hub.connectors.list',
   'hub.connectors.setEnabled',
   'hub.skills.list',
@@ -160,6 +163,11 @@ export interface RemoteDeps {
     open: (artifactId: string) => { version: number; capabilities: string[]; userId: string | null } | null
     call: (artifactId: string, version: number, req: unknown) => Promise<unknown>
   }
+  /** Videos in the chat (threads/media.ts): file = the real path if the chat may play it, open = the requested part. Without it: no playback. */
+  media?: {
+    file: (path: string) => string | null
+    open: (file: string, range: string | null) => Promise<MediaPart | null>
+  }
   /** This Mac's iPhone simulator (simulator/remote.ts). Without it: the app hides it. */
   simulator?: SimulatorRemote
 }
@@ -189,6 +197,8 @@ export interface RemoteBridge {
    * x-leitstand header; instead a short-lived token applies that the app fetched beforehand with the header.
    */
   artifact(path: string, who: PeerIdentity): Promise<RemoteRawResult>
+  /** A video of the chat for the app's player: GET /leitstand/media/<token>/<name>, token as with the preview */
+  media(path: string, range: string | null, who: PeerIdentity): Promise<MediaPart>
   /** Live image of the simulator: GET /leitstand/sim/<token>/, one-time token as with the preview. Writes until it ends. */
   simStream(path: string, who: PeerIdentity, out: PictureSink): Promise<void>
   close(): void
@@ -207,6 +217,7 @@ const MAX_WAIT_MS = 25_000
 /** Validity of a preview token; the app fetches a new one for every open. */
 const ARTIFACT_TOKEN_MS = 10 * 60_000
 export const ARTIFACT_PREVIEW_PREFIX = '/leitstand/artifact/'
+export const MEDIA_PREFIX = '/leitstand/media/'
 const MAX_TOKENS = 100
 /**
  * In the app all artifacts share one origin with /leitstand/remote/*: in addition to the artifact's CSP
@@ -330,6 +341,11 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       if (v !== undefined && v !== null && (!Number.isInteger(v) || (v as number) < 1)) throw new RemoteError(400, t('Invalid version'))
       return v === undefined || v === null ? [str(args[0], 'artifactId')] : [str(args[0], 'artifactId'), v]
     }
+    case 'files.thumbnail': {
+      const size = args[1]
+      if (size !== undefined && size !== null && (!Number.isInteger(size) || (size as number) < 16 || (size as number) > 2000)) throw new RemoteError(400, t('Invalid value for {name}', { name: 'size' }))
+      return [str(args[0], 'path', 4096), size ?? 480]
+    }
     case 'hub.artifacts.comment':
       // Without a pin and without a draft: the comment goes straight to the thread or the coordinator
       return [str(args[0], 'artifactId'), text(args[1])]
@@ -427,8 +443,11 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   const allowed = new Set<string>(REMOTE_CHANNELS)
   /** Preview tokens: token → artifact, expiry and the Tailscale node that fetched it. */
   const tokens = new Map<string, { artifactId: string; expires: number; node: string; version: number | null }>()
+  /** The same for videos: token → file */
+  const mediaTokens = new Map<string, { file: string; expires: number; node: string }>()
   const pruneTokens = (): void => {
     const now = Date.now()
+    for (const [k, v] of mediaTokens) if (v.expires <= now) mediaTokens.delete(k)
     for (const [k, v] of tokens) if (v.expires <= now) tokens.delete(k)
   }
 
@@ -553,6 +572,18 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
           const runtime = live ? { capabilities: live.capabilities, userId: live.userId } : null
           return { status: 200, body: { result: { token, path: `${ARTIFACT_PREVIEW_PREFIX}${token}/`, runtime } } }
         }
+        if (method === 'POST' && path === '/leitstand/remote/media-token') {
+          const body = (await readJson()) as { path?: unknown }
+          const file = deps.media?.file(str(body?.path, 'path', 4096))
+          if (!file) throw new RemoteError(404, t('This file can’t be played here'))
+          if (!who.nodeId) throw new RemoteError(403, t('Device not clearly identified in the tailnet'))
+          pruneTokens()
+          while (mediaTokens.size >= MAX_TOKENS) mediaTokens.delete(mediaTokens.keys().next().value as string)
+          const token = randomUUID()
+          mediaTokens.set(token, { file, expires: Date.now() + ARTIFACT_TOKEN_MS, node: who.nodeId })
+          // The player goes by the extension; the name itself stays on the Mac
+          return { status: 200, body: { result: { path: `${MEDIA_PREFIX}${token}/media${/\.\w+$/.exec(file)?.[0] ?? ''}` } } }
+        }
         // Request of a live page from the preview: only with a valid token of the same device, only read-only (the broker checks)
         if (method === 'POST' && path === '/leitstand/remote/artifact-call') {
           const body = (await readJson()) as { token?: unknown; req?: unknown }
@@ -610,6 +641,16 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
         },
         body: file.body
       }
+    },
+    async media(path, range, who) {
+      const refuse = (status: 403 | 404): MediaPart => ({ status, headers: { 'content-length': '0' }, stream: null })
+      if (!deps.media || (deps.enabled && !deps.enabled())) return refuse(404)
+      pruneTokens()
+      const tok = mediaTokens.get(path.slice(MEDIA_PREFIX.length).split('/')[0])
+      if (!tok || !who.nodeId || tok.node !== who.nodeId) return refuse(403)
+      // The player fetches part after part: a long video must not expire in the middle
+      tok.expires = Date.now() + ARTIFACT_TOKEN_MS
+      return (await deps.media.open(tok.file, range)) ?? refuse(404)
     },
     async simStream(path, who, out) {
       if (!deps.simulator || !path.startsWith(SIM_STREAM_PREFIX) || (deps.enabled && !deps.enabled())) {

@@ -48,6 +48,7 @@ function answer(raw) {
   out({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: session, tools: [], model: 'ersatz' })
   if (process.env.FAKE_HARNESS_SCENARIO === 'mcp-image') return mcpImageScenario(prompt)
   if (['browser-tour', 'connector-setup'].includes(process.env.FAKE_HARNESS_SCENARIO)) return browserTourScenario(prompt)
+  if (process.env.FAKE_HARNESS_SCENARIO === 'attach-media' && /^Attach: /m.test(prompt)) return attachMediaScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'coordinator-route' && coordinatorSpec()) return coordinatorRouteScenario(prompt)
   // The coordinator's own acknowledgement (auto-reply.ts): short message from the first event line
   const event = /<ereignisse>\n- ([^\n]+)/.exec(prompt)
@@ -114,6 +115,7 @@ async function runTurns() {
       await browserTourScenario(textOf(batch[0]), true)
       continue
     }
+    if (process.env.FAKE_HARNESS_SCENARIO === 'attach-media' && (await attachMediaScenario(textOf(batch[0]), true))) continue
     const steps = process.env.FAKE_HARNESS_SCENARIO === 'steps' ? Number(process.env.FAKE_HARNESS_STEPS ?? 3) : 0
     const stepMs = Number(process.env.FAKE_HARNESS_STEP_MS ?? 1500)
     const lateReads = []
@@ -398,4 +400,26 @@ async function browserTourScenario(prompt, stream = false) {
   out({ type: 'assistant', message: { id: 'msg_tour_end', role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
   out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, result: text, session_id: session, total_cost_usd: 0 })
   if (!stream) setTimeout(() => process.exit(0), 20)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scenario "attach-media" (FAKE_HARNESS_SCENARIO=attach-media): attaches the files from the lines "Attach: <path>" with
+// result_attach, one call per line. Without such a line it answers as usual (returns false).
+async function attachMediaScenario(prompt, stream = false) {
+  const spec = leitstandSpec()
+  const paths = [...prompt.matchAll(/^Attach: (.+)$/gm)].map((m) => m[1].split(', '))
+  if (!spec || !paths.length) return false
+  let k = 0
+  for (const list of paths) {
+    const id = 'toolu_ersatz_attach_' + ++k
+    const input = { paths: list }
+    out({ type: 'assistant', message: { id: 'msg_attach_' + k, role: 'assistant', content: [{ type: 'tool_use', id, name: 'mcp__leitstand__result_attach', input }] }, parent_tool_use_id: null, session_id: session })
+    const r = await callTool(spec, 'result_attach', input).catch((err) => `Fehler: ${err.message}`)
+    out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: r }] }, parent_tool_use_id: null, session_id: session })
+  }
+  const text = 'Das Video zeigt den Zwischenstand der neuen Oberfläche.'
+  out({ type: 'assistant', message: { id: 'msg_attach_end', role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
+  out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, result: text, session_id: session, total_cost_usd: 0 })
+  if (!stream) setTimeout(() => process.exit(0), 20)
+  return true
 }
