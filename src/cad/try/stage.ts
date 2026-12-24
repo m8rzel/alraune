@@ -23,6 +23,8 @@ export interface Held {
   end: () => void
 }
 
+/** Closer to a small thing than this, a hand would fill the picture */
+const NEAR = 340
 const CHECK_MS = 40_000
 /** Half the angle of view at which the picture is laid out, and the width to height for which that is meant */
 const HALF = Math.tan((16 * Math.PI) / 180)
@@ -194,7 +196,11 @@ export class Stage {
 
   /** Camera of the scene; without one: everything of the model and the objects in view, a little from the left and above */
   private lookout(spec: ModelScene): { from: Vector3; to: Vector3 } {
-    if (spec.view) return { from: new Vector3(...spec.view.from), to: new Vector3(...spec.view.to) }
+    if (spec.view) {
+      const [from, to] = [new Vector3(...spec.view.from), new Vector3(...spec.view.to)]
+      const way = from.clone().sub(to)
+      return { to, from: way.setLength(Math.max(NEAR, way.length())).add(to) }
+    }
     const sim = new Simulation(spec, this.parts.map((p, i) => ({ name: p.name, shapes: this.shapes![i] })))
     const lo = new Vector3(Infinity, Infinity, Infinity)
     const hi = lo.clone().negate()
@@ -204,7 +210,7 @@ export class Stage {
       hi.max(i.body.x.clone().add(r))
     }
     const to = lo.clone().add(hi).multiplyScalar(0.5)
-    const d = Math.max(200, lo.distanceTo(hi) * 1.3)
+    const d = Math.max(NEAR, lo.distanceTo(hi) * 1.3)
     return { to, from: to.clone().addScaledVector(new Vector3(-0.42, -0.86, 0.3).normalize(), d) }
   }
 

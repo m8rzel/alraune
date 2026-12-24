@@ -16,6 +16,8 @@ export interface Field {
   /** Half extents around center: outside of it nothing is closer than the distance to this box */
   min: Vector3
   max: Vector3
+  /** Width of the grid, if it is one */
+  step?: number
 }
 
 const q = new Quaternion()
@@ -290,6 +292,7 @@ export function meshField(positions: ArrayLike<number>, indices: ArrayLike<numbe
   return {
     min: box.min,
     max: box.max,
+    step,
     distance: (w) => {
       const x = (w.x - min.x) / step
       const y = (w.y - min.y) / step

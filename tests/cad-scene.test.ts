@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { OcctWasmAdapter, registerKernel } from 'brepjs'
 import { OcctKernel } from 'occt-wasm'
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildModel } from '../src/cad/run'
 import { partShapes, Simulation, STEP, type PartShapes } from '../src/cad/try/sim'
@@ -137,6 +137,31 @@ return shape(ring).fuse(box(34, 8, 40, { at: [0, -14, -30] })).fuse(box(16, 52, 
     s.settle(12)
     expect(s.report().problems.join()).toMatch(/Block is in the way, Drawer jams/)
     expect(s.find('Drawer')!.body.x.y).toBeCloseTo(from, 1)
+  })
+
+  it('something too high keeps the drawer from closing, by button and by hand, and sticks in nothing afterwards', () => {
+    for (const pull of [false, true]) {
+      const s = new Simulation({ name: 'x', room: 'desk', model: { at: [0, -330, 0] }, objects: [{ name: 'Tin', prop: 'box', at: [0, -900, 100], size: [70, 70, 90] }], actions: [{ type: 'move', label: 'Open', back: 'Close', target: 'Drawer', by: [0, -120, 0] }] }, chest)
+      const a = s.scene.actions![0]
+      const tin = s.find('Tin')!.body
+      s.run(a)
+      s.settle(5)
+      // Now it stands in the open drawer, higher than the opening
+      tin.moveTo(new Vector3(20, -470, 6), new Quaternion())
+      tin.v.set(0, 0, 0)
+      s.settle(3)
+      if (pull) {
+        s.pull(a, 0)
+        run(s, 3)
+        s.pull(null)
+      } else s.run(a)
+      s.settle(12)
+      for (const n of ['Case', 'Drawer']) {
+        const b = s.find(n)!.body
+        expect(Math.min(...tin.points.map((q) => b.field.distance(b.toLocal(tin.toWorld(q)).add(b.center))))).toBeGreaterThan(-1.5)
+      }
+      expect(s.progress(a)).toBeGreaterThan(0.2)
+    }
   })
 
   it('parts with a way are pulled along it, a crank over the end of its turn', () => {

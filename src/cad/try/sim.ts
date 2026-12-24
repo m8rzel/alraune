@@ -62,6 +62,9 @@ const FETCH = 0.8
 const STRAYED = 25
 /** How deep (mm) a free thing may be squeezed before a moving part gives up */
 const JAM = 3.5
+/** The same against firm parts whose thin walls are never that deep, if it lasts this many steps */
+const JAM_FIRM = 1.2
+const JAM_STEPS = 4
 const LIGHTEST = 8
 interface Hold {
   local: Vector3
@@ -98,11 +101,17 @@ export class Simulation {
   /** Actions whose target is not in its place: held by the hand (place) or moved (move) */
   readonly away = new Set<SceneAction>()
   readonly problems: string[] = []
+  /** Free things as they lay before a part began to move, to put them back there if they got stuck */
+  private lay = new Map<Item, Pose>()
+  private squeeze = 0
+  /** While pulling: something is in the way from here on, in this direction */
+  private stopped: { at: number; up: boolean } | null = null
   private readonly passed = new Map<string, number>()
   private readonly start = new Map<Item, Vector3>()
   private readonly held = new Map<SceneAction, Hold>()
   /** How far each move action is, 0 … 1 */
   private readonly moved = new Map<SceneAction, number>()
+  private pulledFrom: number | null = null
   private pulled: { action: Carrying & { type: 'move' }; goal: number } | null = null
 
   constructor(readonly scene: ModelScene, parts: { name: string; shapes: PartShapes }[]) {
@@ -238,7 +247,7 @@ export class Simulation {
       if (sticks || Math.abs(n.y) > 0.8 || Math.abs(a.angle ?? 0) > 200) {
         const rim = world.reduce((x, w) => (outward(w).length() > outward(x).length() ? w : x))
         const at = sticks ? knob.at.addScaledVector(u, -7) : (given ?? rim)
-        return out(u.clone().multiplyScalar(0.55).add(new Vector3(this.leftOf(at) ? -0.85 : 0.85, -0.1, 0.3)), at)
+        return out(u.clone().multiplyScalar(Math.abs(u.z) > 0.7 ? 0.55 : 0.15).add(new Vector3(this.leftOf(at) ? -0.85 : 0.85, -0.1, 0.3)), at)
       }
       // Lid, flap or door: finger on it, thumb at its edge
       const rim = world.filter((w) => outward(w).length() > most * 0.985)
@@ -352,7 +361,10 @@ export class Simulation {
     const from = a.type === 'move' ? (this.moved.get(a) ?? 0) : this.away.has(a) || this.strayed(a) ? 1 : 0
     this.running = { action: a, item, t: 0, from, to: a.type === 'move' ? this.goal(a) : 1 - from, done: false }
     if (this.strayed(a)) this.running.lay = { position: item.body.origin(), rotation: item.body.q.clone() }
-    if (a.type === 'move') this.forget(a)
+    if (a.type === 'move') {
+      this.forget(a)
+      this.remember()
+    }
     if (a.type === 'push') {
       this.running.hit = this.reachable(item, new Vector3(...a.direction).normalize())
     }
@@ -425,6 +437,10 @@ export class Simulation {
     this.world.wake()
     if (action) {
       this.forget(action)
+      if (!this.pulled) {
+        this.remember()
+        this.pulledFrom = this.progress(action)
+      }
       this.pulled = { action, goal }
       return
     }
@@ -433,6 +449,8 @@ export class Simulation {
     this.pulled = null
     const m = this.progress(a)
     this.arrive(a, Math.abs(m - Math.round(m)) < 0.02 ? Math.round(m) : m)
+    if (this.stopped !== null) this.free()
+    this.stopped = null
   }
 
   /** The bodies an action takes along, each with its way */
@@ -461,18 +479,42 @@ export class Simulation {
     this.world.wake()
   }
 
-  /** A free thing that is being squeezed by the moving parts */
-  private squeezed(parts: { item: Item }[]): Item | null {
+  /** How deep two bodies are in each other, 0 = not at all */
+  private depth(a: Body, b: Body): number {
+    if (a.x.distanceTo(b.x) > a.radius + b.radius) return 0
     const p = new Vector3()
     const l = new Vector3()
+    let deep = 0
+    for (const [x, y] of [[a, b], [b, a]]) for (const q of x.points) deep = Math.max(deep, -y.field.distance(y.toLocal(x.toWorld(q, p), l).add(y.center)))
+    return deep
+  }
+
+  /** A free thing that is being squeezed: into a moving part, or by it into a firm one */
+  private squeezed(parts: { item: Item }[]): Item | null {
+    const moving = parts.map((p) => p.item.body)
+    const firm = this.items.filter((i) => !i.body.movable && !moving.includes(i.body))
+    let soft: Item | null = null
     for (const i of this.items) {
       if (!i.body.movable) continue
-      for (const { item: o } of parts) {
-        if (o.body.x.distanceTo(i.body.x) > o.body.radius + i.body.radius) continue
-        for (const [x, y] of [[i.body, o.body], [o.body, i.body]]) for (const q of x.points) if (y.field.distance(y.toLocal(x.toWorld(q, p), l).add(y.center)) < -JAM) return i
-      }
+      if (moving.some((b) => this.depth(i.body, b) > JAM)) return i
+      if (moving.some((b) => this.depth(i.body, b) > 0.05) && [...moving, ...firm.map((f) => f.body)].some((b) => this.depth(i.body, b) > JAM_FIRM)) soft = i
     }
-    return null
+    this.squeeze = soft ? this.squeeze + 1 : 0
+    return this.squeeze >= JAM_STEPS ? soft : null
+  }
+
+  private remember(): void {
+    this.squeeze = 0
+    this.lay = new Map(this.items.filter((i) => i.body.movable).map((i) => [i, { position: i.body.origin(), rotation: i.body.q.clone() }]))
+  }
+  /** After jamming: what still sticks in something lies again where it was before */
+  private free(): void {
+    for (const [i, was] of this.lay) {
+      if (!i.body.movable || !this.items.some((o) => o !== i && this.depth(i.body, o.body) > JAM_FIRM)) continue
+      i.body.moveTo(was.position, was.rotation)
+      i.body.v.set(0, 0, 0)
+      i.body.w.set(0, 0, 0)
+    }
   }
 
   step(): void {
@@ -482,7 +524,14 @@ export class Simulation {
       const m = this.progress(action)
       const size = new Vector3(...(action.by ?? [0, 0, 0])).length() / 900 + Math.abs(action.angle ?? 0) / 400
       let to = m + Math.max(-1, Math.min(1, (goal - m) / 0.02)) * Math.min(Math.abs(goal - m), STEP / Math.max(0.1, size))
-      if (Math.abs(to - m) > 1e-5 && this.squeezed(parts)) to = m - (to - m) * 1.5
+      if (Math.abs(to - m) > 1e-5 && this.squeezed(parts)) {
+        // A little back, and not again as far as this
+        const back = Math.sign(to - m) * Math.min(Math.abs(m - (this.pulledFrom ?? m)), 0.06)
+        this.stopped = { at: m - back, up: to > m }
+        this.squeeze = 0
+      }
+      const { stopped } = this
+      if (stopped) to = stopped.up ? Math.min(to, stopped.at) : Math.max(to, stopped.at)
       if (!this.endless(action)) to = Math.max(0, Math.min(1, to))
       for (const p of parts) this.follow(p.item.body, p.pose(to), STEP, true)
       this.moved.set(action, to)
@@ -534,9 +583,9 @@ export class Simulation {
     const reach = a.type === 'place' && !r.to && !r.lay ? 0 : REACH
     let s = r.t - reach
     // A hand that turns something several times is in front of it all the time
-    const clear = a.type === 'move' && Math.abs(a.angle ?? 0) > 60 && a.axis && !this.held.get(a)?.turns ? ease(s / 0.35) * (1 - ease((s - travel) / 0.35)) : 0
+    const clear = a.type === 'move' && Math.abs(a.angle ?? 0) > 60 && a.axis && !this.held.get(a)?.turns ? 1 : 0
     if (s < 0) {
-      this.hand = this.gripHand(a, item, ease(r.t / REACH))
+      this.hand = this.gripHand(a, item, ease(r.t / REACH), clear)
       return
     }
     if (r.lay && s < FETCH) {
@@ -565,6 +614,7 @@ export class Simulation {
       if (s < travel + dt) return
       r.done = true
       this.arrive(a, r.to)
+      if (r.jammed) this.free()
       if (r.to && a.type === 'place') {
         // Stays in the hand until it is put back
         this.running = null
@@ -578,15 +628,14 @@ export class Simulation {
 
   /** Notes how deep a carried thing goes into firm parts on its way: a clip may, a lid or drawer should not */
   private watch(a: SceneAction, item: Item, together: Body[]): void {
-    const p = new Vector3()
-    const l = new Vector3()
     for (const o of this.items) {
       if (o.body.movable || together.includes(o.body)) continue
-      if (o.body.x.distanceTo(item.body.x) > o.body.radius * 2 + item.body.radius) continue
-      let deep = 0
-      for (const [x, y] of [[item.body, o.body], [o.body, item.body]]) for (const q of x.points) deep = Math.min(deep, y.field.distance(y.toLocal(x.toWorld(q, p), l).add(y.center)))
-      const key = `On the way of "${a.label}" ${item.name} goes into ${o.name}`
-      if (deep < -0.6) this.passed.set(key, Math.max(this.passed.get(key) ?? 0, -deep))
+      const deep = this.depth(item.body, o.body)
+      // The grid rounds off corners: what is less than that is not an overlap
+      if (deep > 0.6 + 0.25 * Math.max(item.body.field.step ?? 0, o.body.field.step ?? 0)) {
+        const key = `On the way of "${a.label}" ${item.name} goes into ${o.name}`
+        this.passed.set(key, Math.max(this.passed.get(key) ?? 0, deep))
+      }
     }
   }
 
