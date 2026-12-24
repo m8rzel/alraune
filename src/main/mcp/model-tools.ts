@@ -4,12 +4,14 @@ import { join } from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { editSource, type ModelInfo } from '@shared/model3d'
-import { buildModelPage, modelFilm, modelPicture, pageWithScenes, type BuiltModel } from '../cad/builder'
+import type { LoadCase, LoadResult } from '@shared/model-load'
+import { buildModelPage, computeLoads, loadPicture, modelFilm, modelPicture, pageWith, type BuiltModel } from '../cad/builder'
 import { isModelArtifact, modelInfoOf } from '../cad/models'
 import type { CoordinatorToolDef } from '../coordinator/tools'
 import { getCtx, getRepo } from '../context'
 import { getVersionPath } from '../hub/library'
 import { MCP_TOOL_NAMES } from './endpoint'
+import { asLoads, LOAD_GUIDE, loadsIn, loadText } from './load-schema'
 import { MODEL_BOUNDARY, modelGuide, SCENE_GUIDE } from './model-guide'
 import { asScenes, scenesIn } from './scene-schema'
 import { artifactOfProject, linkHint, publishModel, refuseSecondModel, saveModelVersion, ToolError } from './tools'
@@ -66,6 +68,9 @@ function unchanged(id: string, version: number): void {
   if (getRepo().getArtifact(id)?.version !== version) throw new ToolError('The model was changed in the meantime. Read it again with model_read and repeat the change.')
 }
 
+/** The cases as the agent wrote them */
+const plainCases = (l: (LoadCase & { result: LoadResult })[] = []): LoadCase[] => l.map(({ result: _, ...c }) => c)
+
 const source = z.string().min(1).describe('JavaScript that builds the part and ends with return; read model_guide first')
 const edits = z
   .array(z.object({ old_text: z.string().min(1), new_text: z.string() }))
@@ -113,11 +118,19 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
       { artifact_id: z.string().min(1), source: source.optional(), edits, note: z.string().optional().describe('Briefly: what changed') },
       async (a) => {
         const saved = modelOf(scope, a.artifact_id)
-        const m = await buildModelPage(saved.title, nextSource(saved.info.source, a), saved.info.scenes)
+        const old = saved.info.loads
+        let m = await buildModelPage(saved.title, nextSource(saved.info.source, a), saved.info.scenes, old ? old.length * 180_000 : 0)
+        let tests = ''
+        if (old) {
+          // The shape has changed, so the old results are worth nothing
+          const { errors, ...loads } = await computeLoads(m.html, plainCases(old))
+          m = { ...(await pageWith(m.html, { loads })), logs: m.logs }
+          tests = `\nLoad tests computed again:\n${loads.cases.map(loadText).join('\n')}${errors.length ? `\nRemoved because they no longer fit; set them anew with model_loads:\n${errors.map((e) => `- ${e}`).join('\n')}` : ''}`
+        }
         unchanged(a.artifact_id, saved.version)
         const art = saveModelVersion(scope, a.artifact_id, m.html, a.note)
         const again = m.info.scenes ? ' Its scenes in "Try it" stay: check them with model_scenes (artifact_id alone), the shape has changed.' : ''
-        return shown(m, `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}${again}`)
+        return shown(m, `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}${again}${tests}`)
       }
     ),
     def(
@@ -133,7 +146,7 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
         const saved = modelOf(scope, a.artifact_id)
         const html = readFileSync(saved.file, 'utf8')
         // An old page may carry an older viewer, so it is put together anew in any case
-        const m = await pageWithScenes(html, a.scenes ? asScenes(a.scenes) : (saved.info.scenes ?? []))
+        const m = await pageWith(html, { scenes: a.scenes ? asScenes(a.scenes) : (saved.info.scenes ?? []) })
         const scenes = m.info.scenes ?? []
         if (!scenes.length && !a.scenes) throw new ToolError('This model has no scenes yet. Pass scenes.')
         const at = a.show ? scenes.findIndex((s) => s.name === a.show!.scene) : 0
@@ -158,6 +171,36 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
       }
     ),
     def(
+      MCP_TOOL_NAMES.modelLoads,
+      `Computes whether a saved 3D model holds: each load case becomes a tab named after it, with the stress in colors, the bending, an arrow the user can pull for more or less load, safety factor, load at failure and weak point. Use it when a part carries, holds or clamps something, or the user asks how much it can take. cases replaces ALL load cases (send the unchanged ones again, model_read has them). The answer has the numbers and four pictures of one case: check that hatched areas (white = fixed, violet = load) lie where they should, otherwise the result is worthless. With check_only: true nothing is saved. If a case does not pass, improve the part with model_update at its weak point (the tests are computed again) and tell the user what you changed. ${MODEL_BOUNDARY} This also applies to computing their strength.\n${LOAD_GUIDE}`,
+      {
+        artifact_id: z.string().min(1),
+        cases: loadsIn.optional().describe('All load cases of the model; [] removes the tabs'),
+        check_only: z.boolean().optional(),
+        show: z.string().optional().describe('Name of the case in the pictures; default: the one with the smallest reserve')
+      },
+      async (a) => {
+        const saved = modelOf(scope, a.artifact_id)
+        const cases = a.cases ? asLoads(a.cases) : plainCases(saved.info.loads)
+        if (!cases.length && !a.cases) throw new ToolError('This model has no load tests yet. Pass cases.')
+        const html = readFileSync(saved.file, 'utf8')
+        const { errors, ...loads } = await computeLoads(html, cases)
+        if (errors.length) throw new ToolError(`Nothing saved. These cases cannot be computed:\n${errors.map((e) => `- ${e}`).join('\n')}`)
+        const m = await pageWith(html, { loads })
+        let head = a.cases ? 'Checked, not saved.' : 'Saved load tests, computed again.'
+        if (a.cases && !a.check_only) {
+          unchanged(a.artifact_id, saved.version)
+          const art = saveModelVersion(scope, a.artifact_id, m.html)
+          head = `Saved: ${art.title} · Version ${art.version}. ${linkHint(art)}`
+        }
+        const least = (x: LoadCase & { result: LoadResult }): number => 1 / x.result.peak / (x.required ?? 2)
+        const at = a.show === undefined ? loads.cases.reduce((b, c, i) => (least(c) < least(loads.cases[b]) ? i : b), 0) : loads.cases.findIndex((c) => c.name === a.show)
+        const picture = loads.cases[at] ? await loadPicture(m.html, at) : null
+        const words = [head, ...loads.cases.map(loadText), ...(picture ? [`The pictures show "${loads.cases[at].name}".`] : loads.cases.length ? ['No pictures: this device cannot draw 3D in the background.'] : [])].join('\n')
+        return { content: [{ type: 'text', text: words }, ...(picture ? [{ type: 'image' as const, data: picture, mimeType: 'image/png' }] : [])] }
+      }
+    ),
+    def(
       MCP_TOOL_NAMES.modelRead,
       'Reads a 3D model: source code, dimensions, parts and warnings. For the picture use model_check with artifact_id.',
       { artifact_id: z.string().min(1), version: z.number().int().positive().optional() },
@@ -169,5 +212,12 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
   ]
 }
 
+const json = (title: string, x: unknown): string => `\n\n${title}:\n\`\`\`json\n${JSON.stringify(x, null, 1)}\n\`\`\``
+
 export const modelText = (title: string, id: string, version: number, info: ModelInfo): string =>
-  `# ${title} (${id}, Version ${version}, 3D model)\n${modelSummary(info)}\n\n\`\`\`js\n${info.source}\n\`\`\`${info.scenes ? `\n\nScenes in "Try it":\n\`\`\`json\n${JSON.stringify(info.scenes, null, 1)}\n\`\`\`` : ''}\n\nChange it with model_update${info.scenes ? ', its scenes with model_scenes' : ''}.`
+  [
+    `# ${title} (${id}, Version ${version}, 3D model)\n${modelSummary(info)}\n\n\`\`\`js\n${info.source}\n\`\`\``,
+    info.scenes ? json('Scenes in "Try it"', info.scenes) : '',
+    info.loads ? `${json('Load cases', plainCases(info.loads))}\n${info.loads.map(loadText).join('\n')}` : '',
+    `\n\nChange it with model_update${info.scenes ? ', its scenes with model_scenes' : ''}${info.loads ? ', its load cases with model_loads' : ''}.`
+  ].join('')
