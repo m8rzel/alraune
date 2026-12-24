@@ -36,7 +36,7 @@ export default defineConfig({
     resolve: { alias: { '@shared': resolve('src/shared'), '@protocol': resolve('packages/protocol/src') } },
     // Secret of the Google desktop client (src/main/hub/google-connectors.ts); without it, Google is missing from the catalog
     define: { __GOOGLE_OAUTH_CLIENT_SECRET__: JSON.stringify(process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? '') },
-    build: { rollupOptions: { input: { index: resolve('src/main/index.ts') } } }
+    build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'dictation-worker': resolve('src/main/dictation/worker.ts') } } }
   },
   preload: {
     plugins: [externalizeDepsPlugin()],

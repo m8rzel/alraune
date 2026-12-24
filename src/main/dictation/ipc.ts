@@ -2,10 +2,14 @@
 import { app, ipcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DictationAvailability } from '@shared/api/dictation'
+import type { DictationAvailability, DictationEngine } from '@shared/api/dictation'
+import { dictationTerms, parseOwnTerms } from '@shared/dictation-terms'
 import { emitUi } from '../bus'
+import { getCtx, getRepo } from '../context'
 import { handle } from '../ipc/handle'
-import { DictationController } from './controller'
+import { DictationController, type HelperCommand } from './controller'
+import { DictationModel } from './model'
+import type { WorkerConfig } from './worker-config'
 import { PRODUCT_NAME } from '@shared/brand'
 import { localeTag, t } from '@shared/i18n'
 
@@ -25,14 +29,41 @@ function availability(): DictationAvailability {
   return { available: true }
 }
 
+const ENGINE_KEY = 'dictation.engine'
+const TERMS_KEY = 'dictation.terms'
+const MAX_TERMS_TEXT = 4000
+
+let model: DictationModel | null = null
+const getModel = (): DictationModel => (model ??= new DictationModel({ rootDir: join(getCtx().dataDir, 'dictation-model') }))
+const engine = (): DictationEngine => (getRepo().getSetting<unknown>(ENGINE_KEY, 'system') === 'local' ? 'local' : 'system')
+const ownTerms = (): string => {
+  const v = getRepo().getSetting<unknown>(TERMS_KEY, '')
+  return typeof v === 'string' ? v : ''
+}
+/** The error stays in the status and is shown in the settings. */
+const install = (): void => void getModel().install().catch((err) => console.error('[dictation] model:', err))
+
+/** The local model if chosen and downloaded, otherwise the macOS recognition; both speak the same protocol. */
+function command(): HelperCommand | null {
+  if (!availability().available) return null
+  const helper = dictationHelperPath()
+  const terms = dictationTerms(parseOwnTerms(ownTerms()), getRepo().listProjects().map((p) => p.name))
+  const modelDir = engine() === 'local' ? getModel().dir() : null
+  if (modelDir) {
+    const config: WorkerConfig = { helper, modelDir, terms }
+    return { cmd: process.execPath, args: [join(import.meta.dirname, 'dictation-worker.js')], env: { ELECTRON_RUN_AS_NODE: '1', ALRAUNE_DICTATION: JSON.stringify(config) } }
+  }
+  // The recognition language follows the app language. Apple recommends at most 100 terms.
+  return { cmd: helper, args: ['--locale', localeTag(), '--terms', terms.slice(0, 100).join('\n')] }
+}
+
 let controller: DictationController | null = null
 /** Window listeners per session; the late 'end' of a superseded session only detaches its own. */
 const detachers = new Map<string, () => void>()
 
 export function registerDictationIpc(): void {
   controller = new DictationController({
-    // The recognition language follows the app language.
-    command: () => (availability().available ? { cmd: dictationHelperPath(), args: ['--locale', localeTag()] } : null),
+    command,
     onEvent: (sessionId, event) => {
       if (event.kind === 'end') {
         detachers.get(sessionId)?.()
@@ -72,6 +103,20 @@ export function registerDictationIpc(): void {
   })
   handle('dictation.stop', async (sessionId) => {
     await controller!.stop(sessionId)
+  })
+  handle('dictation.settings', () => ({ engine: engine(), model: getModel().status(), terms: ownTerms(), supported: availability().available }))
+  handle('dictation.setEngine', (next) => {
+    const local = next === 'local'
+    getRepo().setSetting(ENGINE_KEY, local ? 'local' : 'system')
+    if (local) install()
+  })
+  handle('dictation.setTerms', (terms) => {
+    getRepo().setSetting(TERMS_KEY, String(terms).slice(0, MAX_TERMS_TEXT))
+  })
+  handle('dictation.installModel', () => install())
+  handle('dictation.removeModel', async () => {
+    getRepo().setSetting(ENGINE_KEY, 'system')
+    await getModel().remove()
   })
   app.on('will-quit', () => controller?.kill())
 }
