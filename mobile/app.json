@@ -31,7 +31,7 @@
             }
           }
         },
-        "NSPhotoLibraryAddUsageDescription": "Alraune saves pictures of the simulator to your photos when you choose Save Image.",
+        "NSPhotoLibraryAddUsageDescription": "Alraune saves images and videos from the chat and pictures of the simulator to your photos when you choose to.",
         "NSLocalNetworkUsageDescription": "Alraune connects to Alraune on your Macs over your network and Tailscale.",
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleAllowMixedLocalizations": true
@@ -102,6 +102,14 @@
           "android": {
             "usesCleartextTraffic": true
           }
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Alraune accesses your photos when you attach a picture to a message to your Mac.",
+          "savePhotosPermission": "Alraune saves images and videos from the chat and pictures of the simulator to your photos when you choose to.",
+          "granularPermissions": []
         }
       ],
       "./plugins/with-release-signing"
