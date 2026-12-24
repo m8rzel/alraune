@@ -105,6 +105,8 @@ export class Simulation {
   readonly problems: string[] = []
   /** Free things as they lay before a part began to move, to put them back there if they got stuck */
   private lay = new Map<Item, Pose>()
+  /** What stuck in something even before */
+  private wedged = new Set<Item>()
   private squeeze = 0
   /** While pulling: something is in the way from here on, in this direction */
   private stopped: { at: number; up: boolean } | null = null
@@ -152,7 +154,7 @@ export class Simulation {
     if (!shapes.length) return void this.problems.push(`"${o.name}": a custom object needs shapes.`)
     const m = primitivesMass(shapes)
     const kg = o.fixed ? 0 : (o.mass ?? DEFAULT_MASS[o.prop])
-    const small = Math.min(...shapes.map((s) => (s.type === 'torus' ? s.tube * 2.2 : s.type === 'box' ? Math.max(12, Math.min(...s.size)) : Math.max(5, s.r * 0.7))))
+    const small = Math.min(...shapes.map((s) => (s.type === 'torus' ? s.tube * 2.2 : s.type === 'box' ? Math.max(6, Math.min(...s.size) * 0.7) : Math.max(5, s.r * 0.7))))
     const home: Pose = { position: new Vector3(...o.at), rotation: turned(o.turn) }
     const body = this.world.add({
       name: o.name,
@@ -450,7 +452,7 @@ export class Simulation {
     }
     if (!this.pulled || this.pulled.leaving) return
     const { action: a } = this.pulled
-    if (this.pulledFrom !== this.progress(a) && this.pinched(this.carried(a, this.find(a.target)!))) {
+    if (this.pulledFrom !== this.progress(a) && this.pinched()) {
       this.stopped = null
       this.pulled = { action: a, goal: this.pulledFrom!, leaving: true }
       return
@@ -501,11 +503,13 @@ export class Simulation {
     return deep
   }
 
-  /** A free thing that touches a moving part and sticks in it or in a firm one */
-  private pinched(parts: { item: Item }[]): boolean {
-    const moving = parts.map((p) => p.item.body)
-    const near = this.items.filter((i) => !i.body.movable).map((i) => i.body)
-    return this.items.some((i) => i.body.movable && moving.some((b) => this.depth(i.body, b) > 0.05) && near.some((b) => this.depth(i.body, b) > JAM_FIRM))
+  /** Whether a free thing sticks in a part and did not before the part began to move */
+  private pinched(): boolean {
+    return this.stuck().some((i) => !this.wedged.has(i))
+  }
+  private stuck(): Item[] {
+    const firm = this.items.filter((i) => !i.body.movable)
+    return this.items.filter((i) => i.body.movable && firm.some((f) => this.depth(i.body, f.body) > JAM_FIRM))
   }
 
   /** A free thing that is being squeezed: into a moving part, or by it into a firm one */
@@ -524,12 +528,13 @@ export class Simulation {
 
   private remember(): void {
     this.squeeze = 0
+    this.wedged = new Set(this.stuck())
     this.lay = new Map(this.items.filter((i) => i.body.movable).map((i) => [i, { position: i.body.origin(), rotation: i.body.q.clone() }]))
   }
   /** After jamming: what still sticks in something lies again where it was before */
   private free(): void {
     for (const [i, was] of this.lay) {
-      if (!i.body.movable || !this.items.some((o) => o !== i && this.depth(i.body, o.body) > JAM_FIRM)) continue
+      if (!i.body.movable || !this.items.some((o) => o !== i && this.depth(i.body, o.body) > 0.5)) continue
       i.body.moveTo(was.position, was.rotation)
       i.body.v.set(0, 0, 0)
       i.body.w.set(0, 0, 0)
