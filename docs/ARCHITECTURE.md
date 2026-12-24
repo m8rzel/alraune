@@ -911,6 +911,9 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   collected), ⌘Enter sends it right away; "Default" in the field's menu swaps the two (`PREF.replyDefault`, per device). Everything goes out as an
   ordinary message: per reply the selection as a Markdown quote (`> …`, max. 2000 characters) and the answer, the remaining text after `---`; there
   is no separate reference to the message. `UserText` shows quotes set apart. The field does not take the focus, so ⌘C still copies the selection.
+- **Right-click menu** (`main/context-menu.ts`): native menu of the main window for web links (open, copy), images, selected text and input
+  fields; Electron has none by itself. Links within the app only offer their title. Components with their own menu (`useContextMenu`) cancel
+  the browser event, so the native one does not appear there.
 - **Links as tags** (`lib/links.ts`, `components/LinkTag.tsx`, `components/composer/LinkField.tsx`): web addresses (http/https) appear in the
   composer and in your own messages as a small tag with icon and short name (`claude.ai` artifact, `owner/repo#12`, otherwise host and path);
   the full address is in the tooltip. Nothing is fetched for it. The text stays plain text: sending, copying and drafts carry the full address.
