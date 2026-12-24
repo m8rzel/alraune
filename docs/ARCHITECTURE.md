@@ -338,6 +338,15 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
   `shared/result-files.ts`: Xcode intermediates, bundles, `build/intermediates`, `build/generated`). In `build`, `dist` and
   `target` it still shows pictures, PDFs, archives, app packages and the like. Files the harness wrote or attached itself do not
   go through this filter. `Pods`, `node_modules` and caches (`SKIP_DIRS`) never count.
+- **Editing a page or board in place:** "Edit" on a page (`DesignViewer`, `editPage`) opens the same editor as the canvas
+  (`BoardEditor` with `page`): the page keeps its width and scroll position, one click on a text types. On the canvas and on slides a
+  double-click types right away. The script in `main/hub/design-editor.ts` changes the visible page and a copy of the source; only the
+  copy is saved, so nothing a page script adds at runtime ends up in the HTML. A text with bold words and links counts as one text;
+  loose text next to an icon gets its own `span`. Text that a page script inserts is changed in the script itself if it occurs there
+  exactly once as a whole string or between two tags; otherwise the editor offers the chat. `FormatBar.tsx` floats at the element and
+  belongs to the UI, not to the page. Replaced pictures are scaled down and stored as `data:` addresses. Live pages (`alraune.json`)
+  have no "Edit": converting them into a design would cut their connection to the data.
+  Check run: `scripts/check-page-edit.cjs`.
 - **Whiteboards** are designs without boards in `whiteboard` mode: all content is native elements in the manifest (notes with
   a color from `NOTE_COLORS`, texts, shapes, areas `frame`, connectors `connector` with `from`/`to`). Tools
   `whiteboard_create`/`whiteboard_read`/`whiteboard_edit`; layout and validation purely in `src/shared/whiteboard*.ts`
@@ -352,6 +361,15 @@ column rejects the bundle during device handoff via `schemaGaps` (deliberately w
 - **View:** versions (view, compare side by side, restore), comments (go to the thread or coordinator with an id and a tool hint),
   "Continue editing" with a freely selectable harness (new thread with a task that refers to
   `artifact_read`/`artifact_update`). Import from ChatGPT/Gemini/v0/file/link stays manual.
+
+## Project icon
+
+A project shows its own image, a symbol or its initials. The own image lies in the project folder as `.leitstand/icon.png` (not an
+artifact, not in Git thanks to `info/exclude`) and moves along with the project on a device switch. The UI accepts every image
+Chromium can read, scales it to a 256 × 256 px PNG (whole, transparent margins; an almost black or white transparent logo gets a contrasting background) and saves it via `projects.setIcon`
+(`src/main/projects/icon.ts`: only real PNGs up to 512 KB, never through links). `projects.icons` delivers all images at once,
+`lib/projectIcons.ts` shares them with every `ProjectIcon`. A symbol or explicit initials (local, prefs `projectSymbols`) take
+precedence; the image stays in the project until it is removed. Check: `scripts/check-project-icon.cjs`.
 
 ## Several accounts per connector
 
@@ -857,8 +875,6 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 ## Open cleanup items
 
 - `src/renderer/src/components/phase2/ModelEffortPicker.tsx` has been unused since f0f38e9 (replaced by `components/composer/HarnessPicker.tsx`). Deletion pending, waiting for Marcel's go-ahead.
-- `src/renderer/src/components/hub/PageComments.tsx` (`PageWithPins`) has been unused since f8e2583: old HTML drafts open
-  in the editing canvas (`DesignViewer` with `asDraft`). Deletion pending, waiting for Marcel's go-ahead.
 
 ## Artifacts of a project (src/renderer/src/views/project/)
 
@@ -867,6 +883,33 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   the library shows all projects, this list only the open one. Search, sorting, type filter and import are on that page.
 - "New" = created in the last 7 days and never opened on this computer (local "recently opened" list, `lib/projectArtifacts.ts`).
 - Check run: `scripts/check-project-artifacts.cjs`.
+
+## 3D models
+
+A 3D model is an artifact of kind `html` that carries everything in one page: viewer, finished mesh, technical drawing and the
+source of the part (JavaScript for brepjs). `<meta name="alraune-model">` near the top tells it from other pages
+(`src/shared/model3d.ts`; in the main process `isModelArtifact`). Versions, comments, sync, share links and the iPhone therefore work as
+for any page, and none of them needs the CAD kernel. The page stays below 1.9 MB (sync limit 2 MB); if the mesh is too large it gets
+coarser, which only affects the view.
+
+- **Tools** (`src/main/mcp/model-tools.ts`, guide in `model-guide.ts`): `model_guide`, `model_check` (builds without saving),
+  `model_create`, `model_update` (edits or whole source), `model_read`. Each build answers with sizes, volume, warnings and a
+  picture. `artifact_update` and `artifact_declare` refuse models, so the source and the mesh cannot drift apart. A thread
+  keeps one model unless `new_model` is set. The guide contains the limits (no weapons or parts of them).
+- **Builder** (`src/main/cad/builder.ts`, code in `src/cad/run.ts`): the source comes from an agent or another member, so it never runs
+  in the main process. Each build gets a hidden window with the OS sandbox, no preload, its own session without network,
+  a strict CSP and 90 seconds. Its answer is untrusted and checked (`answer.ts`).
+- **View** (`src/cad/viewer.ts`, three.js): rotate, standard views, section, measuring with snapping to circle centers, parts, drawing.
+  `#lang=de` sets the language, `#thumb` shows only the part (thumbnails).
+- **Drawing** (`src/cad/drawing.ts`): A3, first-angle projection, with overall sizes and hole diameters. No tolerances, no
+  further dimensions.
+- **Export** (`src/main/cad/models.ts`): STEP and the print files (3MF, STL) are built anew from the source, exact or with a fine mesh,
+  not taken from the mesh in the page.
+- **Bundles** (`cad.vite.ts`): `out/cad/` with builder, viewer and `occt-wasm.wasm`. The kernel (Open CASCADE, LGPL-2.1 with exception)
+  stays a separate file outside the app archive (`asarUnpack`) so it can be replaced; do not inline it.
+- Traps: `box({ at })` is the center, `cylinder({ at })` the center of the base. The kernel never returns a coarser mesh once
+  a finer one exists, so mesh from coarse to fine.
+- Check run: `scripts/check-models.cjs` (after `npx electron-vite build`). Not included yet: motion, load tests, sliders.
 
 ## Library vs. the draft (docs/design/Library.dc.html)
 
@@ -911,6 +954,9 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   collected), ⌘Enter sends it right away; "Default" in the field's menu swaps the two (`PREF.replyDefault`, per device). Everything goes out as an
   ordinary message: per reply the selection as a Markdown quote (`> …`, max. 2000 characters) and the answer, the remaining text after `---`; there
   is no separate reference to the message. `UserText` shows quotes set apart. The field does not take the focus, so ⌘C still copies the selection.
+- **Right-click menu** (`main/context-menu.ts`): native menu of the main window for web links (open, copy), images, selected text and input
+  fields; Electron has none by itself. Links within the app only offer their title. Components with their own menu (`useContextMenu`) cancel
+  the browser event, so the native one does not appear there.
 - **Links as tags** (`lib/links.ts`, `components/LinkTag.tsx`, `components/composer/LinkField.tsx`): web addresses (http/https) appear in the
   composer and in your own messages as a small tag with icon and short name (`claude.ai` artifact, `owner/repo#12`, otherwise host and path);
   the full address is in the tooltip. Nothing is fetched for it. The text stays plain text: sending, copying and drafts carry the full address.

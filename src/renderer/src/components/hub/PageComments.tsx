@@ -1,7 +1,7 @@
 // Simple HTML page with comment pins (as on design boards): "Comment" tool at the top right, a click on a spot
 // opens the input; pins, thread, collecting and "Send all" as with designs. Otherwise the page stays usable.
-import { useEffect, useRef, useState } from 'react'
-import { LayoutGrid, MessageSquarePlus } from 'lucide-react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { LayoutGrid, MessageSquarePlus, Pencil } from 'lucide-react'
 import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
 import { CommentCard, CommentComposer, DraftsBar, sendPinComment, useDesignComments, type SendTo } from './DesignComments'
 import { useArtifactRuntime } from './ArtifactRuntime'
@@ -12,13 +12,16 @@ type PageMsg =
   | { type: 'pin'; target: string | null; x: number; y: number; cx: number; cy: number }
   | { type: 'pinClick'; id: string; cx: number; cy: number }
   | { type: 'key'; key: string }
+  | { type: 'scroll'; y: number }
+  | { type: 'scrollReady' }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 /** Validate messages from the page: the page's scripts can forge them, so only expected fields and types */
 function cleanPageMsg(raw: unknown): PageMsg | null {
   const d = raw as Record<string, unknown> | null
   if (!d || typeof d !== 'object' || d.__ls !== 1 || typeof d.type !== 'string' || 'cmd' in d) return null
-  if (d.type === 'ready') return { type: 'ready' }
+  if (d.type === 'ready' || d.type === 'scrollReady') return { type: d.type }
+  if (d.type === 'scroll') return { type: 'scroll', y: Math.max(0, num(d.y)) }
   if (d.type === 'pin') return { type: 'pin', target: typeof d.target === 'string' ? d.target.slice(0, 160) || null : null, x: num(d.x), y: num(d.y), cx: num(d.cx), cy: num(d.cy) }
   if (d.type === 'pinClick' && typeof d.id === 'string') return { type: 'pinClick', id: d.id.slice(0, 64), cx: num(d.cx), cy: num(d.cy) }
   if (d.type === 'key' && typeof d.key === 'string') return { type: 'key', key: d.key.slice(0, 20) }
@@ -35,6 +38,8 @@ export function PageWithPins({
   hasThread,
   pins: pinsOn = true,
   onCanvas,
+  onEdit,
+  scroll,
   canvasComments = 0
 }: {
   artifact: Pick<HubArtifact, 'id' | 'version' | 'title'>
@@ -42,6 +47,10 @@ export function PageWithPins({
   hasThread: boolean
   pins?: boolean
   onCanvas?: () => void
+  /** "Edit" button: change texts right on the page */
+  onEdit?: () => void
+  /** Scroll position shared with in-place editing */
+  scroll?: MutableRefObject<number>
   /** Open comments that only exist on the canvas (design with one page) */
   canvasComments?: number
 }) {
@@ -75,6 +84,10 @@ export function PageWithPins({
       if (d.type === 'ready') {
         send({ cmd: 'mode', on: state.current.on })
         send({ cmd: 'pins', pins: state.current.pins })
+      } else if (d.type === 'scrollReady') {
+        if (scroll?.current) send({ cmd: 'scrollTo', y: scroll.current })
+      } else if (d.type === 'scroll') {
+        if (scroll) scroll.current = d.y
       } else if (d.type === 'pin') {
         if (!state.current.on) return // only in comment mode (otherwise a page script could open the input)
         setCard(null)
@@ -98,12 +111,24 @@ export function PageWithPins({
         ref={frame}
         key={artifact.version}
         title={artifact.title}
-        src={`${url}?v=${artifact.version}${pinsOn ? '&ls-pins=1' : ''}`}
+        src={`${url}?v=${artifact.version}${pinsOn ? '&ls-pins=1' : ''}${scroll ? '&ls-scroll=1' : ''}`}
         sandbox="allow-scripts"
         className="h-full w-full flex-1 border-0 bg-white"
       />
       <div className="absolute top-3 right-3 flex gap-2">
       {runtime.badge}
+      {/* A live page keeps its connection to the data only as it is: changes go through the chat */}
+      {onEdit && !runtime.info && (
+        <button
+          type="button"
+          aria-label={t('Edit the page')}
+          data-tip={t('Click texts and change them right on the page')}
+          onClick={onEdit}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-pop px-2.5 text-[12.5px] text-ink shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:bg-hover"
+        >
+          <Pencil size={14} /> {t('Edit')}
+        </button>
+      )}
       {onCanvas && (
         <button
           type="button"

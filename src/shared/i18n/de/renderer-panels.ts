@@ -1194,7 +1194,7 @@ export default {
   'Advanced': 'Erweitert',
   'Project settings saved': 'Projekteinstellungen gespeichert',
   'Icon and color': 'Symbol und Farbe',
-  'The color is saved in the project, the icon only on this device.': 'Die Farbe wird im Projekt gespeichert, das Symbol nur auf diesem Gerät.',
+  'Color and your own image are saved in the project, the choice of icon only on this device.': 'Farbe und eigenes Bild werden im Projekt gespeichert, die Wahl des Symbols nur auf diesem Gerät.',
   'Instructions for the coordinator': 'Anweisungen für den Koordinator',
   'Applies to every turn in the project chat.': 'Gilt für jeden Zug im Projekt-Chat.',
   'e.g. “Short answers, emails only after approval”': 'z. B. „Kurze Antworten, E-Mails nur nach Freigabe“',

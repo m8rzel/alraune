@@ -9,6 +9,7 @@ import { createMemoryDoc, saveMemoryDoc } from '../services/memory'
 import { handle } from './handle'
 import { ensureInbox } from '../threads/inbox'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { projectIcons, setProjectIcon } from '../projects/icon'
 import { hullIds, piecesShownIn } from '../sync/pieces'
 import { t } from '@shared/i18n'
 
@@ -42,6 +43,11 @@ export function registerCoreIpc(): void {
     emitUi({ type: 'project.updated', projectId: id })
     emitUi({ type: 'projects.changed' })
     return p
+  })
+  handle('projects.icons', () => projectIcons())
+  handle('projects.setIcon', async (id, dataUrl) => {
+    await setProjectIcon(id, dataUrl)
+    emitUi({ type: 'projects.changed' })
   })
   handle('projects.pickFolder', async () => {
     const win = BrowserWindow.getFocusedWindow()

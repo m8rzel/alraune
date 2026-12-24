@@ -49,6 +49,7 @@ function answer(raw) {
   if (process.env.FAKE_HARNESS_SCENARIO === 'mcp-image') return mcpImageScenario(prompt)
   if (['browser-tour', 'connector-setup'].includes(process.env.FAKE_HARNESS_SCENARIO)) return browserTourScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'attach-media' && /^Attach: /m.test(prompt)) return attachMediaScenario(prompt)
+  if (process.env.FAKE_HARNESS_SCENARIO === 'tool-calls' && /^Call: /m.test(prompt)) return toolCallsScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'coordinator-route' && coordinatorSpec()) return coordinatorRouteScenario(prompt)
   // The coordinator's own acknowledgement (auto-reply.ts): short message from the first event line
   const event = /<ereignisse>\n- ([^\n]+)/.exec(prompt)
@@ -116,6 +117,7 @@ async function runTurns() {
       continue
     }
     if (process.env.FAKE_HARNESS_SCENARIO === 'attach-media' && (await attachMediaScenario(textOf(batch[0]), true))) continue
+    if (process.env.FAKE_HARNESS_SCENARIO === 'tool-calls' && (await toolCallsScenario(textOf(batch[0]), true))) continue
     const steps = process.env.FAKE_HARNESS_SCENARIO === 'steps' ? Number(process.env.FAKE_HARNESS_STEPS ?? 3) : 0
     const stepMs = Number(process.env.FAKE_HARNESS_STEP_MS ?? 1500)
     const lateReads = []
@@ -419,6 +421,33 @@ async function attachMediaScenario(prompt, stream = false) {
   }
   const text = 'Das Video zeigt den Zwischenstand der neuen Oberfläche.'
   out({ type: 'assistant', message: { id: 'msg_attach_end', role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
+  out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, result: text, session_id: session, total_cost_usd: 0 })
+  if (!stream) setTimeout(() => process.exit(0), 20)
+  return true
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scenario "tool-calls" (FAKE_HARNESS_SCENARIO=tool-calls): calls one of the app's own tools per line
+// "Call: <tool> <arguments as JSON>" and prints the answer texts. "$ID" in the arguments is the last artifact id seen.
+async function toolCallsScenario(prompt, stream = false) {
+  const spec = leitstandSpec()
+  const calls = [...prompt.matchAll(/^Call: (\w+) (\{.*\})$/gm)]
+  if (!spec || !calls.length) return false
+  let k = 0
+  let artifact = ''
+  const answers = []
+  for (const [, name, json] of calls) {
+    const id = 'toolu_ersatz_call_' + ++k
+    const input = JSON.parse(json.replaceAll('$ID', artifact))
+    out({ type: 'assistant', message: { id: 'msg_call_' + k, role: 'assistant', content: [{ type: 'tool_use', id, name: 'mcp__leitstand__' + name, input }] }, parent_tool_use_id: null, session_id: session })
+    const r = await callTool(spec, name, input).catch((err) => `Fehler: ${err.message}`)
+    const answer = typeof r === 'string' ? r : JSON.stringify(r)
+    artifact = /\bart_\w+/.exec(answer)?.[0] ?? artifact
+    answers.push(`${name}: ${answer}`)
+    out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: answer }] }, parent_tool_use_id: null, session_id: session })
+  }
+  const text = answers.join('\n\n')
+  out({ type: 'assistant', message: { id: 'msg_call_end', role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
   out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, result: text, session_id: session, total_cost_usd: 0 })
   if (!stream) setTimeout(() => process.exit(0), 20)
   return true

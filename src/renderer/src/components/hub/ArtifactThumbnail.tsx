@@ -2,7 +2,7 @@
 // The main process renders the image on first display (cached per artifact and version). While it is
 // being created: calm placeholder with the kind's icon; without an image (link, rendering failed): icon and kind.
 import { useEffect, useRef, useState } from 'react'
-import { File, FileCode2, FileText, Globe, Image as ImageIcon, Images, Presentation } from 'lucide-react'
+import { Box, File, FileCode2, FileText, Globe, Image as ImageIcon, Images, Presentation } from 'lucide-react'
 import type { Artifact } from '@shared/types'
 import { invoke } from '../../lib/api'
 import { KIND_TINT } from '../../lib/artifacts'
@@ -40,6 +40,7 @@ export function ArtifactThumbnail({
   kind,
   design,
   slides,
+  model,
   label,
   className,
   changed
@@ -50,6 +51,8 @@ export function ArtifactThumbnail({
   /** Design with boards (own icon) */
   design?: boolean
   slides?: boolean
+  /** 3D model (own icon) */
+  model?: boolean
   /** Text below the icon when there is no image (e.g. kind or file extension) */
   label?: string
   className?: string
@@ -58,7 +61,7 @@ export function ArtifactThumbnail({
 }) {
   const [ref, src] = useArtifactThumbnail(id, version, changed)
   const t = KIND_TINT[kind]
-  const Icon = design ? (slides ? Presentation : Images) : kind === 'link' ? Globe : kind === 'image' ? ImageIcon : kind === 'markdown' ? FileText : kind === 'html' ? FileCode2 : File
+  const Icon = model ? Box : design ? (slides ? Presentation : Images) : kind === 'link' ? Globe : kind === 'image' ? ImageIcon : kind === 'markdown' ? FileText : kind === 'html' ? FileCode2 : File
   return (
     <div ref={ref} className={cx('relative overflow-hidden bg-surface', className)}>
       {src ? (

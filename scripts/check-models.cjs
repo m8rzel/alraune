@@ -1,0 +1,184 @@
+// Check run "3D models": the fake harness checks, creates and changes a model through the real tools; the real builder window
+// constructs it. Looks at the card, the 3D view (section, measuring, drawing), all downloads and the sealing of the builder.
+// Usage (after npx electron-vite build):
+//   PLAYWRIGHT_PATH=<playwright> CHECK_OUT=<folder> ELECTRON_BIN=node_modules/electron/dist/electron xvfb-run -a node scripts/check-models.cjs
+const { join } = require('path')
+const { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } = require('fs')
+const repo = join(__dirname, '..')
+const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-models-'))
+mkdirSync(out, { recursive: true })
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const SOURCE = `const width = 60, depth = 30, height = 45, wall = 5, hole = 6
+const holes = [25, 45].map((x) => cylinder(hole / 2, wall + 2, { at: [x, depth / 2, -1] }))
+return shape(box(width, depth, wall)).fuse(box(wall, depth, height))
+  .fillet(edgeFinder().inDirection('Y').atDistance(0, [wall, depth / 2, wall]), 4)
+  .cutAll(holes).val`
+// Everything a hostile model could try; the build itself has to go on
+const HOSTILE = `const tries = {
+  fetch: () => fetch('https://example.com/'), own: () => fetch('alraune-cad://page/'), file: () => fetch('file:///etc/passwd'),
+  socket: () => new Promise((ok, no) => { const s = new WebSocket('wss://example.com'); s.onopen = ok; s.onerror = no }),
+  image: () => new Promise((ok, no) => { const i = new Image(); i.onload = ok; i.onerror = no; i.src = 'https://example.com/a.png' }),
+  frame: () => { throw typeof require + typeof process }
+}
+for (const [k, f] of Object.entries(tries)) await Promise.race([Promise.resolve().then(f), new Promise((_, no) => setTimeout(no, 1500, 'timeout'))]).then(() => console.log(k + ' OPEN'), () => console.log(k + ' closed'))
+return box(1, 1, 1)`
+
+;(async () => {
+  const data = mkdtempSync(join(out, 'data-'))
+  const folder = mkdtempSync(join(out, 'project-'))
+  const app = await _electron.launch({
+    executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
+    args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : [])],
+    env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), FAKE_HARNESS_SCENARIO: 'tool-calls', LEITSTAND_PEER_PORT: '55618' }
+  })
+  app.process().stderr.on('data', (b) => /\[cad\]|\[mcp\]|\[thumbs\]/.test(String(b)) && console.log('  app:', String(b).trim().slice(0, 400)))
+  const w = await app.firstWindow()
+  w.setDefaultTimeout(8000)
+  const errors = []
+  w.on('pageerror', (e) => errors.push(String(e)))
+  const failed = []
+  const check = (name, ok, got) => {
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` ${JSON.stringify(got)}`}`)
+    if (!ok) failed.push(name)
+  }
+  const shot = (name) => w.screenshot({ path: join(out, `${name}.png`) })
+  const inv = (c, ...a) => w.evaluate(([c, a]) => window.leitstand.invoke(c, ...a), [c, a])
+  try {
+    await sleep(1500)
+    await w.evaluate(() => {
+      localStorage.setItem('leitstand.onboardingDone', 'true')
+      localStorage.setItem('leitstand.language', JSON.stringify('de'))
+    })
+    await inv('ui.setLocale', 'de').catch(() => {})
+    const p = await inv('projects.create', { name: 'werkstatt', path: folder })
+    const call = (tool, args) => `Call: ${tool} ${JSON.stringify(args)}`
+    const t0 = Date.now()
+    const th = await inv('threads.start', {
+      projectId: p.id,
+      title: 'Haltewinkel konstruieren',
+      harness: 'claude-code',
+      prompt: [
+        'Bau mir einen Haltewinkel',
+        call('model_check', { source: SOURCE }),
+        call('model_check', { source: HOSTILE }),
+        call('model_check', { source: 'const a = 1\nreturn nope(a)' }),
+        call('model_create', { title: 'Haltewinkel', source: SOURCE }),
+        call('model_create', { title: 'Noch einer', source: SOURCE }),
+        call('model_update', { artifact_id: '$ID', edits: [{ old_text: 'hole = 6', new_text: 'hole = 8' }], note: 'Bohrungen 8 mm' }),
+        call('artifact_read', { artifact_id: '$ID' }),
+        call('artifact_update', { artifact_id: '$ID', html: '<h1>x</h1>' }),
+        call('model_read', { artifact_id: '$ID' })
+      ].join('\n')
+    })
+    for (let k = 0; k < 240; k++) {
+      await sleep(250)
+      if (!['running', 'queued'].includes((await inv('threads.get', th.id)).thread.status)) break
+    }
+    const said = (await inv('threads.get', th.id)).messages.filter((m) => m.kind === 'text' && m.role !== 'user').map((m) => m.content).join('\n')
+    console.log(`     tools took ${((Date.now() - t0) / 1000).toFixed(1)} s`)
+    require('fs').writeFileSync(join(out, 'answers.txt'), said)
+    check('check: dimensions', /Built, not saved\.[\s\S]*Size 60 × 30 × 45 mm/.test(said), said.slice(0, 800))
+    check('check: picture possible', !/No picture/.test(said), 'no picture')
+    check('builder window sealed', (said.match(/ closed/g) || []).length === 6 && !/ OPEN/.test(said), said.match(/\w+ (closed|OPEN)/g))
+    check('error names the line', /Line 2: nope is not defined/.test(said), said.slice(0, 1500))
+    check('second model refused', /already has a 3D model/.test(said))
+    check('page tools point to the model tools', /with model_read/.test(said) && /Change it with model_update/.test(said))
+    const a = (await inv('hub.artifacts.list', p.id))[0]
+    check('one artifact, version 2, model', a && a.version === 2 && a.isModel === true && a.kind === 'html', a)
+
+    await w.reload()
+    await sleep(2000)
+    await w.keyboard.press('Escape')
+    await w.getByText('werkstatt', { exact: true }).first().click()
+    await sleep(4000)
+    await shot('1-project')
+    check('card says 3D model', (await w.getByTestId('artifact-card').first().innerText()).includes('3D-Modell'))
+    await w.getByTestId('artifact-card').first().click()
+    await sleep(3000)
+    const frame = async () => {
+      for (let k = 0; k < 40; k++) {
+        for (const f of w.frames()) if (f.url().startsWith('leitstand-artifact:') && (await f.locator('.m-bar').count())) return f
+        await sleep(200)
+      }
+      throw new Error('no 3D view')
+    }
+    let f = await frame()
+    await shot('2-view')
+    check('German controls', (await f.locator('.m-bar').innerText()).includes('Messen'))
+    const box = await f.locator('canvas').boundingBox()
+    // More than background: the picture has the color of the part
+    const colors = await f.evaluate(() => {
+      const url = window.AlrauneModelViewer.snapshot({ width: 400, height: 300 })
+      return new Promise((ok) => {
+        const i = new Image()
+        i.onload = () => {
+          const c = document.createElement('canvas')
+          c.width = 400
+          c.height = 300
+          const g = c.getContext('2d')
+          g.drawImage(i, 0, 0)
+          const d = g.getImageData(0, 0, 400, 300).data
+          let n = 0
+          for (let k = 0; k < d.length; k += 4) if (d[k + 2] - d[k] > 15) n++
+          ok(n)
+        }
+        i.src = url
+      })
+    })
+    check('part is visible', colors > 5000, colors)
+    await f.getByRole('button', { name: 'Schnitt', exact: true }).click()
+    await sleep(500)
+    await shot('3-section')
+    await f.getByRole('button', { name: 'Schnitt', exact: true }).click()
+    // Measuring: from above, the two holes are on the middle line; click next to their rims
+    await f.locator('select').selectOption('Top')
+    await f.getByRole('button', { name: 'Messen', exact: true }).click()
+    await sleep(300)
+    const spots = await f.evaluate(() => {
+      const r = document.querySelector('canvas').getBoundingClientRect()
+      return { w: r.width, h: r.height }
+    })
+    const click = async (x) => {
+      await w.mouse.click(box.x + spots.w * x, box.y + spots.h * 0.5)
+      return f.locator('.m-measure').innerText()
+    }
+    const rims = []
+    for (let x = 0.3; x < 0.9; x += 0.02) if (/Kreis[^–]*8 mm$/.test((await click(x)).trim())) rims.push(x)
+    // Switching off and on forgets the points; the outermost rims belong to different holes
+    for (let k = 0; k < 2; k++) await f.getByRole('button', { name: 'Messen', exact: true }).click()
+    await click(rims[0])
+    const measured = await click(rims.at(-1))
+    check('distance between the holes', /Zwischen den Achsen 20 mm/.test(measured), { rims, measured })
+    await shot('4-measure')
+    await f.getByRole('button', { name: 'Zeichnung', exact: true }).click()
+    await sleep(600)
+    await shot('5-drawing')
+    // Library and full page, older version with its scripts
+    await w.getByText('Deine Bibliothek', { exact: true }).first().click()
+    await sleep(2500)
+    await shot('6-library')
+    // An empty picture is about 2 KB; both versions must show the part
+    const thumbs = readdirSync(join(data, 'thumbs')).map((n) => statSync(join(data, 'thumbs', n)).size)
+    check('thumbnails show the part', thumbs.length > 0 && thumbs.every((n) => n > 8000), thumbs)
+    // Library: type, page and older version
+    await inv('ui.setLocale', 'de').catch(() => {})
+    for (const format of ['step', 'stl', '3mf', 'pdf', 'png', 'html']) await inv('hub.artifacts.download', a.id, format, { toProjectFolder: true })
+    const files = readdirSync(join(folder, 'Exporte'))
+    const sizes = Object.fromEntries(files.map((x) => [x, statSync(join(folder, 'Exporte', x)).size]))
+    console.log('    ', JSON.stringify(sizes))
+    check('six files', files.length === 6 && Object.values(sizes).every((n) => n > 1000), sizes)
+    check('STEP content', readFileSync(join(folder, 'Exporte', 'Haltewinkel.step'), 'utf8').includes("PRODUCT('Haltewinkel'"))
+    if (errors.length) failed.push(`page errors: ${errors.join(' | ')}`)
+    if (failed.length) throw new Error(`${failed.length} failed: ${failed.join(', ')}`)
+  } catch (e) {
+    await shot('error').catch(() => {})
+    throw e
+  } finally {
+    await Promise.race([app.close(), sleep(5000)])
+  }
+})().then(() => process.exit(0)).catch((e) => {
+  console.error('Check run aborted:', e.message)
+  process.exit(1)
+})

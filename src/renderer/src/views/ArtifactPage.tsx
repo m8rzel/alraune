@@ -103,7 +103,7 @@ export function ArtifactPage({
 
   // Thumbnail per version in a fixed column (56 × 40); loads only once visible, if missing: placeholder with icon
   const thumb = (version: number, kind: ArtifactVersion['kind']) => (
-    <ArtifactThumbnail id={artifact.id} version={version} kind={kind} design={artifact.isDesign} changed className="h-10 w-14 flex-none overflow-hidden rounded-md border border-line" />
+    <ArtifactThumbnail id={artifact.id} version={version} kind={kind} design={artifact.isDesign} model={artifact.isModel} changed className="h-10 w-14 flex-none overflow-hidden rounded-md border border-line" />
   )
   const versionEntry = (v: ArtifactVersion, withThumb: boolean): MenuEntry => ({
     id: `v${v.version}`,

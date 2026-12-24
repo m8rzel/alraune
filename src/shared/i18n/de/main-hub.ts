@@ -486,4 +486,10 @@ export default {
   'Set up the connector “{name}” for me: create what it needs at the provider and enter it here.': 'Richte den Connector „{name}“ für mich ein: Leg beim Anbieter an, was er braucht, und trag es hier ein.',
   'The connector “{name}” should start this command on your computer: {target}': 'Der Connector „{name}“ soll diesen Befehl auf deinem Computer starten: {target}',
   'The connector “{name}” should connect to this address: {target}': 'Der Connector „{name}“ soll sich mit dieser Adresse verbinden: {target}',
+  // 3D models
+  'This 3D model is damaged': 'Dieses 3D-Modell ist beschädigt',
+  'There is no drawing for this model': 'Für dieses Modell gibt es keine Zeichnung',
+  'This device cannot draw the 3D view': 'Dieses Gerät kann die 3D-Ansicht nicht zeichnen',
+  'The 3D files of the app are missing. Reinstall the app.': 'Die 3D-Dateien der App fehlen. Installiere die App neu.',
+  ' (3D model, id {id}; read with model_read, change with model_update)': ' (3D-Modell, ID {id}; mit model_read lesen, mit model_update ändern)',
 } satisfies Record<string, string>

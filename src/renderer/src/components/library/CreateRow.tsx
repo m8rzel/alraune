@@ -21,6 +21,8 @@ function pattern(id: CreateTile['id']): string {
       return `linear-gradient(to top, ${w} 0 40%, transparent 40%) 8px 100% / 10px 100% no-repeat, linear-gradient(to top, ${w} 0 65%, transparent 65%) 24px 100% / 10px 100% no-repeat, linear-gradient(to top, ${w} 0 30%, transparent 30%) 40px 100% / 10px 100% no-repeat`
     case 'whiteboard':
       return `radial-gradient(${w} 1.2px, transparent 1.4px) 0 0 / 10px 10px`
+    case 'model':
+      return `linear-gradient(30deg, ${w} 12%, transparent 12.5% 87%, ${w} 87.5%) 0 0 / 22px 38px, linear-gradient(150deg, ${w} 12%, transparent 12.5% 87%, ${w} 87.5%) 0 0 / 22px 38px`
     default:
       return `repeating-linear-gradient(45deg, ${w} 0 1px, transparent 1px 10px)`
   }
