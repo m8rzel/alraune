@@ -1,6 +1,6 @@
 // Own process for dictation with the local speech model (Electron as Node, started by ./controller.ts like the Swift helper
 // and with the same protocol: NDJSON on stdout, stop via EOF on stdin or SIGTERM). It starts the Swift helper only for
-// recording (--capture) and recognizes speech with sherpa-onnx. An own process because the model needs about 1 GB
+// recording (--capture) and recognizes speech with sherpa-onnx. An own process because the model needs about 1.4 GB
 // of memory (free again after the recording) and an error in the native module must not take the app down.
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

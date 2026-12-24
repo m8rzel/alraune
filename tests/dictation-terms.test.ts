@@ -10,6 +10,7 @@ describe('correctTerms', () => {
     expect(correctTerms('Der Button in der Seidebar')).toBe('Der Button in der Sidebar')
     expect(correctTerms('die Änderungen im Fronten.')).toBe('die Änderungen im Frontend.')
     expect(correctTerms('die Änderungen im front. End')).toBe('die Änderungen im Frontend')
+    expect(correctTerms('in der Siedebar, dann auf mein Mergen')).toBe('in der Sidebar, dann auf main mergen')
     expect(correctTerms('lass Cloud Code das machen')).toBe('lass Claude Code das machen')
     expect(correctTerms('und dann auf Main merken?')).toBe('und dann auf Main mergen?')
     expect(correctTerms('Der Bild in der Pipeline ist fehlgeschlagen')).toBe('Der Build in der Pipeline ist fehlgeschlagen')
