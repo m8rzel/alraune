@@ -240,8 +240,11 @@ export class World {
         const r = a.radius + margin
         if (l.x < b.field.min.x - r || l.y < b.field.min.y - r || l.z < b.field.min.z - r || l.x > b.field.max.x + r || l.y > b.field.max.y + r || l.z > b.field.max.z + r) continue
         const near: { p: Vector3; d: number }[] = []
+        // Rooms have no points, therefore no radius
+        const reach = b.points.length ? (b.radius + margin) ** 2 : Infinity
         for (const q of a.points) {
-          const d = b.field.distance(b.toLocal(a.toWorld(q, p), l).add(b.center))
+          if (a.toWorld(q, p).distanceToSquared(b.x) > reach) continue
+          const d = b.field.distance(b.toLocal(p, l).add(b.center))
           if (d < margin) near.push({ p: q, d })
         }
         for (const c of spread(near)) this.contacts.push({ a, b, p: c.p, n: new Vector3(), push: 0, speed: 0 })

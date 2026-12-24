@@ -139,9 +139,21 @@ describe('shapes from a mesh', () => {
     expect(m.inertia[0]).toBeCloseTo((64000 * 1600) / 6, 0)
     expect(Math.abs(m.inertia[3])).toBeLessThan(1)
   })
+  it('a large mesh gets a coarser grid of points, not points on its first faces only', () => {
+    const p = meshPoints(c, f, 0.5, 300)
+    expect(p.length).toBeLessThanOrEqual(300)
+    for (const k of [0, 1, 2] as const) {
+      const all = Array.from({ length: c.length / 3 }, (_, i) => c[i * 3 + k])
+      const middle = (Math.min(...all) + Math.max(...all)) / 2
+      const low = p.filter((x) => x.getComponent(k) < middle).length
+      expect(low / p.length).toBeGreaterThan(0.35)
+      expect(low / p.length).toBeLessThan(0.65)
+    }
+  })
+
   it('points cover the surface', () => {
     const p = meshPoints(c, f, 10)
-    expect(p.length).toBeGreaterThan(80)
+    expect(p.length).toBeGreaterThan(60)
     expect(p.every((x) => [x.x, x.y, x.z].some((k) => Math.abs(k) < 1e-6 || Math.abs(k - 40) < 1e-6))).toBe(true)
   })
 })

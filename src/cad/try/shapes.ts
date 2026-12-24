@@ -382,21 +382,36 @@ export function primitivesMass(list: Primitive[]): { volume: number; center: Vec
 }
 
 /** Points on the surface of a mesh: corners first, then spread evenly; at most one per cell of size `gap` */
-export function meshPoints(positions: ArrayLike<number>, indices: ArrayLike<number>, gap: number, limit = 1500): Vector3[] {
-  const seen = new Set<string>()
-  const out: Vector3[] = []
-  const add = (p: Vector3): void => {
-    const key = `${Math.round(p.x / gap)},${Math.round(p.y / gap)},${Math.round(p.z / gap)}`
-    if (seen.has(key) || out.length >= limit) return
-    seen.add(key)
-    out.push(p)
+export function meshPoints(positions: ArrayLike<number>, indices: ArrayLike<number>, gap: number, limit = 6000): Vector3[] {
+  const corner = (i: number): Vector3 => new Vector3(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
+  // The whole surface or a coarser grid, never a part of it: where points are missing, things pass through
+  for (let g = gap; ; g *= 1.25) {
+    const seen = new Set<string>()
+    const out: Vector3[] = []
+    const add = (p: Vector3, step: number): boolean => {
+      const key = `${step === g ? '' : 'f'}${Math.round(p.x / step)},${Math.round(p.y / step)},${Math.round(p.z / step)}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        out.push(p)
+      }
+      return out.length <= limit
+    }
+    const fill = (): boolean => {
+      for (let i = 0; i < positions.length / 3; i++) if (!add(corner(i), g)) return false
+      // Edges close together, because they are what cuts into other things; faces a little wider, but closer than a phone is thick
+      for (let f = 0; f < indices.length; f += 3) for (let k = 0; k < 3; k++) {
+        const [a, b] = [corner(indices[f + k]), corner(indices[f + ((k + 1) % 3)])]
+        const n = Math.ceil(a.distanceTo(b) / g)
+        for (let i = 1; i < n; i++) if (!add(a.clone().lerp(b, i / n), g)) return false
+      }
+      const wide = g * 1.25
+      for (let f = 0; f < indices.length; f += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => corner(indices[f + k]))
+        const n = Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / wide)
+        for (let i = 1; i < n; i++) for (let j = 1; j < n - i; j++) if (!add(a.clone().multiplyScalar(1 - (i + j) / n).addScaledVector(b, i / n).addScaledVector(c, j / n), wide)) return false
+      }
+      return true
+    }
+    if (fill() || g > gap * 1000) return out
   }
-  for (let i = 0; i < positions.length; i += 3) add(new Vector3(positions[i], positions[i + 1], positions[i + 2]))
-  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()]
-  for (let f = 0; f < indices.length; f += 3) {
-    ;[a, b, c].forEach((w, k) => w.set(positions[indices[f + k] * 3], positions[indices[f + k] * 3 + 1], positions[indices[f + k] * 3 + 2]))
-    const n = Math.min(40, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / gap))
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) add(a.clone().multiplyScalar(1 - (i + j) / n).addScaledVector(b, i / n).addScaledVector(c, j / n))
-  }
-  return out
 }
