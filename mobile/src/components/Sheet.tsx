@@ -1,6 +1,6 @@
 // Sheets from the bottom (.sheet): choice list and action menu. RN modal, so it lies above everything.
 import type { ReactNode } from 'react'
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Check } from 'lucide-react-native'
 import { fonts, useTheme } from '@/theme'
@@ -37,6 +37,10 @@ export interface SheetItem {
   danger?: boolean
   /** Greyed out with a hint, e.g. "coming later". */
   disabledHint?: string
+  /** Shows a spinner while the tap is being worked on. */
+  busy?: boolean
+  /** Not tappable right now, e.g. while another row is busy. */
+  inactive?: boolean
 }
 
 /** List for choosing or as an action menu; `selected` shows a check mark. */
@@ -50,9 +54,9 @@ export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; s
           <Pressable
             key={it.id}
             onPress={() => onSelect(it.id)}
-            disabled={disabled}
+            disabled={disabled || it.inactive}
             accessibilityRole="button"
-            accessibilityState={{ selected: selected === it.id, disabled }}
+            accessibilityState={{ selected: selected === it.id, disabled: disabled || !!it.inactive, busy: !!it.busy }}
             style={({ pressed }) => ({
               flexDirection: 'row',
               alignItems: 'center',
@@ -61,7 +65,7 @@ export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; s
               paddingHorizontal: 12,
               borderRadius: 12,
               backgroundColor: pressed ? c.hover : 'transparent',
-              opacity: disabled ? 0.45 : 1,
+              opacity: disabled || (it.inactive && !it.busy) ? 0.45 : 1,
             })}
           >
             <View style={{ flex: 1, paddingVertical: 8 }}>
@@ -74,6 +78,7 @@ export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; s
                 </Txt>
               ) : null}
             </View>
+            {it.busy ? <ActivityIndicator color={c.muted} /> : null}
             {selected === it.id ? <Check size={18} color={c.accent} strokeWidth={2} /> : null}
           </Pressable>
         )

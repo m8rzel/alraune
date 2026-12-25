@@ -58,6 +58,10 @@ export class FallbackTransport implements Transport {
     return this.run((t) => t.mediaUrl(path))
   }
 
+  artifactFile(artifactId: string, format: string, version: number | null): Promise<{ url: string; name: string }> {
+    return this.run((t) => t.artifactFile(artifactId, format, version))
+  }
+
   simPicture(threadId: string): Promise<string> {
     return this.run((t) => t.simPicture(threadId))
   }

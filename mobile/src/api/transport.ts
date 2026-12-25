@@ -25,6 +25,8 @@ export interface Transport {
   artifactPreview(artifactId: string): Promise<{ uri: string; runtime?: ArtifactRuntime | null } | { html: string } | null>
   /** Address of a video in the chat for the player (http URL with a short-lived token). */
   mediaUrl(path: string): Promise<string>
+  /** Let the Mac build an artifact as a file (format from remote.artifact.options): address to load it from (short-lived) and its name. */
+  artifactFile(artifactId: string, format: string, version: number | null): Promise<{ url: string; name: string }>
   /** Request of a live page from the preview; runs on the Mac, read only. Returns the broker's response. */
   artifactCall(token: string, req: unknown): Promise<unknown>
   /** Address of the simulator's live picture (JPEGs as multipart) for an <img> in a WebView; every call gives a new one. */

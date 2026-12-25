@@ -401,6 +401,10 @@ export class DemoTransport implements Transport {
     throw new RemoteCallError(t('Not available in demo mode.'), 404)
   }
 
+  async artifactFile(): Promise<never> {
+    throw new RemoteCallError(t('Not available in demo mode.'), 404)
+  }
+
   async simPicture(): Promise<string> {
     throw new RemoteCallError(t('Not available in demo mode.'), 404)
   }
@@ -629,6 +633,17 @@ export class DemoTransport implements Transport {
         if (art.threadId) this.addMessage(msg({ id: newId('m'), projectId: art.projectId, threadId: art.threadId, role: 'user', content: t('Comment on “{title}”: {body}', { title: art.title, body: c.body }), createdAt: c.createdAt }))
         return c
       }
+      case 'remote.artifact.options':
+        return {
+          formats: [
+            { format: 'html', label: t('HTML file'), description: t('One file, own images and styles embedded') },
+            { format: 'pdf', label: 'PDF', description: t('The page for printing') },
+            { format: 'png', label: 'PNG', description: t('The whole page as an image') },
+          ],
+          link: { blocked: null, external: false, days: 7, live: false },
+        }
+      case 'remote.artifact.link':
+        throw new RemoteCallError(t('Not available in demo mode.'), 400)
       case 'hub.artifacts.thumbnail':
       case 'files.thumbnail':
         return null

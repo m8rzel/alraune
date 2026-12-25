@@ -5,6 +5,10 @@ import { ABORTED, RemoteCallError, UnreachableError, type Args, type ArtifactRun
 import { t } from '@/i18n'
 
 const CALL_TIMEOUT_MS = 15_000
+/** Rendering a long page or many boards as PDF or images takes its time */
+const FILE_TIMEOUT_MS = 180_000
+/** Uploading a page with its images to the sync server */
+const LINK_TIMEOUT_MS = 90_000
 const HELLO_TIMEOUT_MS = 6_000
 
 /** Turn an address like "100.84.12.7", "mac-mini.tail1234.ts.net" or "mac-mini:47821" into a base URL. */
@@ -76,7 +80,7 @@ export class TailnetTransport implements Transport {
   }
 
   async call<C extends RemoteChannel>(channel: C, ...args: Args<C>): Promise<Result<C>> {
-    const body = (await this.request('/leitstand/remote/call', { method: 'POST', body: JSON.stringify({ channel, args }) }, CALL_TIMEOUT_MS)) as {
+    const body = (await this.request('/leitstand/remote/call', { method: 'POST', body: JSON.stringify({ channel, args }) }, channel === 'remote.artifact.link' ? LINK_TIMEOUT_MS : CALL_TIMEOUT_MS)) as {
       result?: unknown
     } | null
     return (body?.result ?? null) as Result<C>
@@ -105,6 +109,13 @@ export class TailnetTransport implements Transport {
     const body = (await this.request('/leitstand/remote/media-token', { method: 'POST', body: JSON.stringify({ path }) }, CALL_TIMEOUT_MS)) as { result?: { path?: string } } | null
     if (!body?.result?.path) throw new RemoteCallError(t('The preview could not be loaded.'), 400)
     return `${this.baseUrl}${body.result.path}`
+  }
+
+  async artifactFile(artifactId: string, format: string, version: number | null): Promise<{ url: string; name: string }> {
+    const body = (await this.request('/leitstand/remote/artifact-download', { method: 'POST', body: JSON.stringify({ artifactId, format, version }) }, FILE_TIMEOUT_MS)) as { result?: { path?: string; name?: string } } | null
+    const { path, name } = body?.result ?? {}
+    if (!path || !name) throw new RemoteCallError(t('The file could not be loaded from the Mac.'), 400)
+    return { url: `${this.baseUrl}${path}`, name }
   }
 
   async simPicture(threadId: string): Promise<string> {

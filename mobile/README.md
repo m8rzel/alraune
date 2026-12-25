@@ -166,6 +166,10 @@ layout (large title, chips, sections that fold up, scrolling tables) by script i
 version of Alraune look the same: `src/lib/artifactPage.ts`. Under “…” → Versions, a tap shows an older version; when a
 newer one arrives while the artifact is open, a bar offers it instead of replacing the page.
 
+Share (`components/ShareArtifactSheet.tsx`) offers a read link (7 days) and the file formats of the desktop's download menu. The
+Mac builds the file or link, then the phone's share sheet opens, on the iPhone with “Save to Files”. A Mac without
+`remote.artifact.options` gets the hint to update.
+
 ## Structure
 
 ```

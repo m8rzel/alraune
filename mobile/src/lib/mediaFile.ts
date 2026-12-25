@@ -1,5 +1,5 @@
-// Save, share or copy an image or video of the chat: fetches the original from the Mac into the cache folder, then hands it to
-// the photo library, the share sheet or the clipboard.
+// Save, share or copy an image or video of the chat, or share an artifact as a file: fetches the file from the Mac into the
+// cache folder, then hands it to the photo library, the share sheet or the clipboard.
 import { Platform, Share } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { cacheDirectory, deleteAsync, downloadAsync, makeDirectoryAsync, readAsStringAsync, writeAsStringAsync } from 'expo-file-system/legacy'
@@ -17,9 +17,19 @@ export interface ChatFile {
 /** Only the file of the last action is kept: the share sheet may still read it after this function returns */
 const DIR = `${cacheDirectory}chat-media/`
 
-async function fetchFile(transport: Transport, f: ChatFile): Promise<string> {
+async function emptyDir(): Promise<void> {
   await deleteAsync(DIR, { idempotent: true })
   await makeDirectoryAsync(DIR, { intermediates: true })
+}
+
+async function download(url: string, name: string): Promise<string> {
+  const res = await downloadAsync(url, DIR + encodeURIComponent(name))
+  if (res.status !== 200) throw new Error(t('The file could not be loaded from the Mac.'))
+  return res.uri
+}
+
+async function fetchFile(transport: Transport, f: ChatFile): Promise<string> {
+  await emptyDir()
   const name = fileName(f.path).replace(/[^\p{L}\p{N}_. -]+/gu, '_')
   let url: string
   try {
@@ -29,9 +39,14 @@ async function fetchFile(transport: Transport, f: ChatFile): Promise<string> {
     if (f.kind !== 'image' || !(err instanceof RemoteCallError) || err.status !== 404) throw err
     return savePreview(transport, f, name)
   }
-  const res = await downloadAsync(url, DIR + encodeURIComponent(name))
-  if (res.status !== 200) throw new Error(t('The file could not be loaded from the Mac.'))
-  return res.uri
+  return download(url, name)
+}
+
+/** An artifact as a file in one of the Mac's formats, under the name the Mac gives it; version: an older one, null = current */
+export async function fetchArtifactFile(transport: Transport, artifactId: string, format: string, version: number | null): Promise<string> {
+  const f = await transport.artifactFile(artifactId, format, version)
+  await emptyDir()
+  return download(f.url, f.name.replace(/[/\\:\u0000-\u001f]+/g, '_'))
 }
 
 async function savePreview(transport: Transport, f: ChatFile, name: string): Promise<string> {
@@ -50,7 +65,10 @@ export async function saveMedia(transport: Transport, f: ChatFile): Promise<void
 }
 
 export async function shareMedia(transport: Transport, f: ChatFile): Promise<void> {
-  const uri = await fetchFile(transport, f)
+  await shareFile(await fetchFile(transport, f))
+}
+
+export async function shareFile(uri: string): Promise<void> {
   // Android's share sheet takes files only through expo-sharing
   if (Platform.OS === 'android') await Sharing.shareAsync(uri)
   else await Share.share({ url: uri })

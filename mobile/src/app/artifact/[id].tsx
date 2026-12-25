@@ -6,7 +6,7 @@
 // Versions: tapping one shows it, a bar leads back; if a newer one arrives while reading, the bar offers it.
 // Designs: tapping a board in the overview opens it large (BoardViewer).
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
-import { ActivityIndicator, Alert, Linking, Pressable, Share, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Pressable, TextInput, View } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
@@ -21,6 +21,7 @@ import { BoardViewer } from '@/components/BoardViewer'
 import { ArtifactThumb, kindLabel } from '@/components/ArtifactThumb'
 import { FormSheet } from '@/components/FormSheet'
 import { FloatPill, floatSurface, Header, Screen } from '@/components/Screen'
+import { ShareArtifactSheet } from '@/components/ShareArtifactSheet'
 import { BottomSheet, SheetInfo, SheetList } from '@/components/Sheet'
 import { Button, Empty, Loading, Notice, Txt } from '@/components/ui'
 import { afterSheet } from '@/lib/afterSheet'
@@ -37,7 +38,7 @@ type Preview =
   | { state: 'ready'; source: { uri: string } | { html: string }; runtime: ArtifactRuntime | null }
   | { state: 'none' }
   | { state: 'error'; message: string }
-type Sub = 'versions' | 'comments' | 'edit' | null
+type Sub = 'versions' | 'comments' | 'edit' | 'share' | null
 
 export default function ArtifactScreen() {
   const { c, isDark } = useTheme()
@@ -166,12 +167,6 @@ export default function ArtifactScreen() {
   const band = preview.state === 'ready' && !webError && own && pageColor ? pageColor : c.bg
   const barBottom = insets.bottom + 14
 
-  const share = () => {
-    if (!a) return
-    void Share.share({ title: a.title, message: pName
-          ? t('{title} ({kind}, version {version}, project {project}) – open in Alraune on the Mac.', { title: a.title, kind: kindLabel(a.kind), version: a.version, project: pName })
-          : t('{title} ({kind}, version {version}) – open in Alraune on the Mac.', { title: a.title, kind: kindLabel(a.kind), version: a.version }) }).catch(() => {})
-  }
   const close = () => (router.canGoBack() ? router.back() : router.replace('/library'))
 
   return (
@@ -188,7 +183,7 @@ export default function ArtifactScreen() {
               items={[
                 ...(isDocument ? [] : [{ label: t('Request changes'), onPress: () => setSub('edit'), icon: <Pencil size={17} color={c.ink} strokeWidth={1.9} /> }]),
                 { label: t('Comments'), onPress: () => setSub('comments'), icon: <MessageCircle size={19} color={c.ink} strokeWidth={1.9} /> },
-                { label: t('Share'), onPress: share, icon: <ShareIcon size={18} color={c.ink} strokeWidth={1.9} /> },
+                { label: t('Share'), onPress: () => setSub('share'), icon: <ShareIcon size={18} color={c.ink} strokeWidth={1.9} /> },
                 { label: t('More'), onPress: () => setSheet(true), icon: <Ellipsis size={19} color={c.ink} strokeWidth={1.9} /> },
               ]}
             />
@@ -300,6 +295,7 @@ export default function ArtifactScreen() {
           items={[
             { id: 'edit', label: t('Request changes'), subtitle: a?.threadId ? t('goes to the thread') : t('goes to the coordinator'), disabledHint: a ? undefined : t('Artifact missing') },
             { id: 'comments', label: t('Comments'), disabledHint: a ? undefined : t('Artifact missing') },
+            { id: 'share', label: t('Share or save'), subtitle: t('as a link or file'), disabledHint: a ? undefined : t('Artifact missing') },
             { id: 'versions', label: t('Versions'), subtitle: a ? t('current version {version}', { version: a.version }) : null, disabledHint: a ? undefined : t('Artifact missing') },
             { id: 'reload', label: t('Reload preview') },
             { id: 'project', label: t('Open project'), disabledHint: pName ? undefined : t('unknown') },
@@ -311,7 +307,7 @@ export default function ArtifactScreen() {
             if (k === 'project') router.dismissTo({ pathname: '/project/[id]', params: { id: project, mac } })
             if (k === 'thread' && a?.threadId) router.dismissTo({ pathname: '/thread/[id]', params: { id: a.threadId, mac } })
             if (k === 'reload') retry()
-            if (k === 'versions' || k === 'comments' || k === 'edit') afterSheet(() => setSub(k))
+            if (k === 'versions' || k === 'comments' || k === 'edit' || k === 'share') afterSheet(() => setSub(k))
           }}
         />
       </BottomSheet>
@@ -331,6 +327,7 @@ export default function ArtifactScreen() {
           showVersion(v)
         }} />
       <CommentsSheet visible={sub === 'comments'} onClose={() => setSub(null)} macId={mac} artifactId={id} />
+      <ShareArtifactSheet visible={sub === 'share'} onClose={() => setSub(null)} macId={mac} artifact={a} version={oldVersion} />
       <EditSheet visible={sub === 'edit'} onClose={() => setSub(null)} macId={mac} artifact={a} />
     </Screen>
   )
