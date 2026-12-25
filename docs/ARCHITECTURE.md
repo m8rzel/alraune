@@ -846,6 +846,11 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   quotas and permissions (read-only) and uploading attachments (`attachments.data*`, chunks as Base64 ≤ 192 KiB,
   file name without path and without a leading dot). `trimResult` sends connectors without commands, URLs and environment, and
   permissions without folder and tool lists.
+- New project from the phone: `projects.folders`, `projects.makeFolder`, `projects.addFolder` (`src/main/projects/folders.ts`).
+  Only names of folders, only below the home folder, external drives and folders that already contain projects; hidden folders,
+  `~/Library` and the app's data folder never. Links are resolved first. A folder becomes a project only once, the home folder or a
+  whole drive never. `projects.create` (any path) stays reserved for the computer itself. If macOS asks for permission on the Mac, the
+  call ends after 10 s with a hint.
 - Artifact preview: `POST /leitstand/remote/artifact-token {artifactId}` (with header) → token for 10 min, bound to the
   Tailscale node. `GET /leitstand/artifact/<token>/<path>` needs no `x-leitstand` header, because the
   app's WebView cannot set a header for subresources; `whois` still applies. Resolution and CSP as with the

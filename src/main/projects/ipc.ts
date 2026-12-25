@@ -2,13 +2,16 @@
 import { homedir } from 'node:os'
 import { BrowserWindow, clipboard, dialog, type OpenDialogOptions } from 'electron'
 import type { ArtifactLookup } from '@shared/api/project-tools'
-import { getRepo } from '../context'
+import { emitUi } from '../bus'
+import { getCtx, getRepo } from '../context'
+import { defaultCloneDir } from '../github/service'
 import { applyBinaryOverrides, binaryStates, isHarnessId, setCustomBinary } from '../harness/binaries'
 import { LOGIN_COMMANDS } from '../harness/login'
 import { openTerminal } from '../harness/open-terminal'
 import { refreshHarnesses } from '../harness/registry'
 import { HARNESS_LABELS } from '@shared/types'
 import { handle } from '../ipc/handle'
+import { createFolderTools } from './folders'
 import { moveTargets, moveThread } from './move-thread'
 import { addPin, listPins, removePin } from './pins'
 import { getNotifyPrefs, setNotifyPrefs } from './notify-prefs'
@@ -41,6 +44,15 @@ export function registerProjectToolsIpc(): void {
 
   handle('projects.notify.get', (projectId) => getNotifyPrefs(projectId))
   handle('projects.notify.set', (projectId, patch) => setNotifyPrefs(projectId, patch))
+  // New project from the phone app (handoff/remote.ts)
+  const folders = createFolderTools({ repo: getRepo(), dataDir: getCtx().dataDir, start: defaultCloneDir })
+  handle('projects.folders', (path) => folders.list(path))
+  handle('projects.makeFolder', (parent, name) => folders.make(parent, name))
+  handle('projects.addFolder', async (input) => {
+    const p = await folders.add(input)
+    emitUi({ type: 'projects.changed' })
+    return p
+  })
   handle('projects.pins.list', (projectId) => listPins(projectId))
   handle('projects.pins.add', (projectId, path) => addPin(projectId, path))
   handle('projects.pins.remove', (projectId, path) => removePin(projectId, path))

@@ -17,6 +17,10 @@ import { t } from '@shared/i18n'
 export const REMOTE_CHANNELS = [
   'remote.status',
   'projects.list',
+  // New project: browse folders, create one, use it. projects/folders.ts decides which folders are allowed
+  'projects.folders',
+  'projects.makeFolder',
+  'projects.addFolder',
   'inbox.ensure',
   'chat.list',
   'chat.send',
@@ -75,6 +79,8 @@ export const REMOTE_CHANNELS = [
 
 /** Relevant changes (not "read" or refreshing the device list): land in the Mac's event log (remote.call). */
 const WRITE_CHANNELS = new Set<RemoteChannel>([
+  'projects.makeFolder',
+  'projects.addFolder',
   'chat.send',
   'chat.stop',
   'threads.start',
@@ -323,6 +329,14 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
     case 'quota.list':
     case 'permissions.global.get':
       return []
+    case 'projects.folders':
+      return [args[0] === undefined || args[0] === null ? null : str(args[0], 'path', 4096)]
+    case 'projects.makeFolder':
+      return [str(args[0], 'path', 4096), str(args[1], 'name', 200)]
+    case 'projects.addFolder': {
+      const o = (args[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, unknown>
+      return [{ path: str(o.path, 'path', 4096), name: str(o.name, 'name', 200) }]
+    }
     case 'routing.rules':
       // Only global rules or those of a project
       return args[0] === undefined || args[0] === null ? [] : [str(args[0], 'projectId')]

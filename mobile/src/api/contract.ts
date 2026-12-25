@@ -56,6 +56,23 @@ export interface Project {
   updatedAt: string
 }
 
+/** Like src/shared/api/project-tools.ts on the desktop. */
+export interface FolderListing {
+  path: string
+  name: string
+  /** null = the way up ends here. */
+  parent: string | null
+  /** Name of the active project that already uses this folder. */
+  project: string | null
+  /** false = too wide for a project (home folder, whole drive). */
+  selectable: boolean
+  folders: { name: string; path: string; project: string | null }[]
+  /** This many more folders are not listed. */
+  more: number
+  /** Shortcuts: home folder, folders with projects, external drives. */
+  places: { name: string; path: string }[]
+}
+
 export interface Thread {
   id: string
   projectId: string
@@ -340,6 +357,12 @@ export const ATTACHMENT_CHUNK_BYTES = 128 * 1024
 export interface RemoteApi {
   'remote.status': () => RemoteStatus
   'projects.list': () => Project[]
+  /** Folders on the Mac for a new project; null = where most projects lie. Older Macs do not know these three (403). */
+  'projects.folders': (path: string | null) => FolderListing
+  /** Create a folder in `parent`; returns its path. */
+  'projects.makeFolder': (parent: string, name: string) => string
+  /** Turn an existing folder into a project. */
+  'projects.addFolder': (input: { path: string; name: string }) => Project
   /** Built-in project 'Ohne Projekt' for chats without a project (creates it on the first call). */
   'inbox.ensure': () => Project
   'chat.list': (projectId: string) => Message[]
