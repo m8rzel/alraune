@@ -3,7 +3,7 @@
 // an agent or, with a shared project, from someone else.
 import * as B from 'brepjs'
 import { limitSize, MODEL_MAX_PARTS, packGeometry, sizeLabels, SIZES_MAX, type BuildRequest, type BuildResult, type MeshPart, type ModelCircle, type ModelGeometry, type ModelPartInfo, type ModelSize, type Vec3 } from '@shared/model3d'
-import { drawingSvg } from './drawing'
+import { drawingSvg, type Places } from './drawing'
 
 /** Error in the code of the model, with the line in the source where known */
 export class ModelError extends Error {}
@@ -147,6 +147,25 @@ function circlesOf(parts: Part[]): ModelCircle[] {
   return [...out.values()]
 }
 
+/** Screws, pegs and the like: far smaller than the whole. Their sizes would only hide the others in a drawing. */
+function smallParts(parts: Part[], bounds: B.Bounds3D[]): Part[] {
+  const size = (b: B.Bounds3D): number => Math.max(...sizeOf(b))
+  const whole = Math.max(...bounds.map(size))
+  return parts.length < 4 ? [] : parts.filter((_, i) => size(bounds[i]) < whole * 0.15)
+}
+
+/** Corners of the small parts per axis, without those where a large part has one as well */
+function placesOf(small: Part[], large: Part[]): Places {
+  const corners = (list: Part[]): Places => {
+    const out: [Set<number>, Set<number>, Set<number>] = [new Set(), new Set(), new Set()]
+    for (const p of list) for (const e of B.getEdges(p.shape)) for (const at of [0, 1]) B.curvePointAt(e, at).forEach((x, k) => out[k].add(round(x, 2)))
+    return [[...out[0]], [...out[1]], [...out[2]]]
+  }
+  if (!small.length) return [[], [], []]
+  const [a, b] = [corners(small), corners(large)]
+  return a.map((l, k) => l.filter((x) => !b[k].some((y) => Math.abs(x - y) < 0.02))) as Places
+}
+
 export async function gzip(bytes: Uint8Array): Promise<Uint8Array> {
   const stream = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream('gzip'))
   return new Uint8Array(await new Response(stream).arrayBuffer())
@@ -236,7 +255,8 @@ export async function buildModel(req: BuildRequest): Promise<BuildResult> {
     else
       try {
         const whole = parts.length === 1 ? parts[0].shape : B.compound(parts.map((p) => p.shape) as never)
-        drawing = drawingSvg(B, whole as B.AnyShape, req.title, circles)
+        const small = smallParts(parts, bounds)
+        drawing = drawingSvg(B, whole as B.AnyShape, req.title, small.length ? circlesOf(parts.filter((p) => !small.includes(p))) : circles, placesOf(small, parts.filter((p) => !small.includes(p))))
       } catch (e) {
         warnings.push(`No drawing: ${describe(e)}`)
       }

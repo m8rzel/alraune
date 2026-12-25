@@ -1,12 +1,14 @@
 // 3D models as artifacts: recognize them, read them, download them. The page itself comes from builder.ts.
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { BrowserWindow } from 'electron'
 import type { Artifact } from '@shared/types'
-import { t } from '@shared/i18n'
+import { getLocale, t } from '@shared/i18n'
 import { isModelHead, MODEL_HEAD_BYTES, readModelData, readModelInfo, unpackGeometry, type ModelInfo } from '@shared/model3d'
 import { getCtx } from '../context'
+import { escapeHtml, INSTRUCTIONS_CSS, instructionPages } from './instructions'
 
 // Lists ask for every HTML artifact; the files of a version do not change, so the first look is enough
 const seen = new Map<string, { key: string; model: boolean }>()
@@ -59,21 +61,27 @@ export async function modelPrintFile(file: string, format: 'stl' | '3mf'): Promi
   return format === 'stl' ? stlFile(parts) : threeMfFile(parts, r.parts)
 }
 
-/** The drawing as a PDF page in A3. As an image without scripts, because the drawing comes from the build. */
-export async function modelDrawingPdf(file: string): Promise<Buffer> {
+/** The drawing as a PDF page in A3, followed by the building instructions in A4. As images without scripts, because both come from the build. */
+export async function modelPdf(file: string): Promise<Buffer> {
   const page = readFileSync(file, 'utf8')
   const data = readModelData(page)
-  const title = readModelInfo(page)?.title ?? ''
+  const info = modelInfoOf(file)
   const svg = data ? unpackGeometry(gunzipSync(Buffer.from(data, 'base64'), { maxOutputLength: 200 * 1024 * 1024 })).drawing : ''
-  if (!svg) throw new Error(t('There is no drawing for this model'))
+  if (!svg && !info.steps) throw new Error(t('There is no drawing for this model'))
+  const { stepPictures } = await import('./builder')
+  const guide = info.steps ? instructionPages(info, await stepPictures(page, false), getLocale() === 'de' ? 'de' : 'en') : ''
+  const drawing = svg ? `<img class="drawing" src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">` : ''
+  const html = `<!DOCTYPE html><meta charset="utf-8"><title>${escapeHtml(info.title)}</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>@page{size:420mm 297mm;margin:0}@page guide{size:210mm 297mm;margin:16mm}html,body{margin:0}.drawing{display:block;width:420mm;height:296.5mm}${INSTRUCTIONS_CSS}</style>${drawing}${guide}`
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, spellcheck: false } })
+  // As a file: Chromium limits data URLs to 2 MB, pictures of many steps are larger
+  const dir = mkdtempSync(join(tmpdir(), 'alraune-pdf-'))
   try {
-    const html = `<!DOCTYPE html><meta charset="utf-8"><title>${title.replace(/[&<]/g, ' ')}</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>@page{size:420mm 297mm;margin:0}html,body{margin:0}img{display:block;width:420mm;height:296.5mm}</style><img src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">`
-    // Over a file-sized data URL: 2 MB is Chromium's limit for navigations, drawings stay far below
-    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+    writeFileSync(join(dir, 'model.html'), html)
+    await win.loadFile(join(dir, 'model.html'))
     return await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true })
   } finally {
     win.destroy()
+    rmSync(dir, { recursive: true, force: true })
   }
 }
 

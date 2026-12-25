@@ -307,7 +307,8 @@ function threadRules(projectId: string): string {
 - 3D models of physical parts (brackets, housings, adapters, holders, anything to be printed, machined or built) you construct
   with model_create, never as an HTML page with three.js: read model_guide, look at drafts with model_check, change with
   model_update. If the part holds, carries, clips onto or moves something, also show it in use with model_scenes (room, things, actions
-  the user can try), and compute with model_loads whether it holds: one named case for the everyday load, one for the worst likely one. The user turns, sections and measures the part in ${PRODUCT_NAME}; files (step, stl, 3mf, drawing as pdf) with artifact_export.
+  the user can try), and compute with model_loads whether it holds: one named case for the everyday load, one for the worst likely one. If it is put
+  together from several parts or with screws, glue or cutting, add building instructions with model_steps. The user turns, sections and measures the part in ${PRODUCT_NAME}; files (step, stl, 3mf, drawing and instructions as pdf) with artifact_export.
 - Images and videos (screenshots the user should see, renderings, photos, recordings, clips) you attach directly with result_attach:
   they appear large in the chat, videos with a player, in the thread and in the project chat. Never build an HTML page or artifact just
   to show an image or a video, and do not embed one as a data: URL; a new version is simply attached again. A page only if the

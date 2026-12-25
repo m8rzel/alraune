@@ -3,6 +3,7 @@
 // process and the tests share it.
 
 import type { LoadCase, LoadResult, ModelLoads } from './model-load'
+import type { ModelSteps } from './model-steps'
 import type { ModelScene } from './model-scene'
 
 /** Marker near the top of the page; the only thing that tells a model from any other HTML page. */
@@ -24,7 +25,7 @@ export const MODEL_DRAWN = 'alraune-model-drawn'
 export const MODEL_SIZES_MESSAGE = 'alraune-model-sizes'
 /** A model with other sizes that is not saved; data: geometry as in the page */
 export interface ModelSizePreview {
-  info: Omit<ModelInfo, 'source' | 'scenes' | 'loads'>
+  info: Omit<ModelInfo, 'source' | 'scenes' | 'steps' | 'loads'>
   data: string
 }
 export type SizesToApp = { type: typeof MODEL_SIZES_MESSAGE; op: 'hello' } | { type: typeof MODEL_SIZES_MESSAGE; op: 'preview' | 'save'; nr: number; sizes: Record<string, number> }
@@ -95,6 +96,8 @@ export interface ModelInfo {
   sizes?: ModelSize[]
   /** Scenes for "Try it"; missing = the page has no such tab */
   scenes?: ModelScene[]
+  /** Building instructions */
+  steps?: ModelSteps
   /** Load tests with their results, one tab each */
   loads?: (LoadCase & { result: LoadResult })[]
 }
@@ -259,13 +262,14 @@ export function readModelInfo(html: string): ModelInfo | null {
 export const readModelData = (html: string): string | null => between(html, MODEL_DATA_ID)
 
 /** The same model with other scenes or load tests, without building it again; what is not given stays */
-export function withExtras(html: string, more: { scenes?: ModelScene[]; loads?: ModelLoads }, viewer: string): { info: ModelInfo; html: string } | null {
+export function withExtras(html: string, more: { scenes?: ModelScene[]; steps?: ModelSteps; loads?: ModelLoads }, viewer: string): { info: ModelInfo; html: string } | null {
   const [old, data] = [readModelInfo(html), readModelData(html)]
   if (!old || !data) return null
-  const { scenes, loads, ...rest } = old
+  const { scenes, steps, loads, ...rest } = old
+  const guide = more.steps ?? steps
   const [s, l] = [more.scenes ?? scenes, more.loads?.cases ?? loads]
   const values = more.loads ? more.loads.data : (between(html, MODEL_LOADS_ID) ?? '')
-  const info: ModelInfo = { ...rest, ...(s?.length ? { scenes: s } : {}), ...(l?.length && values ? { loads: l } : {}) }
+  const info: ModelInfo = { ...rest, ...(s?.length ? { scenes: s } : {}), ...(guide?.steps.length ? { steps: guide } : {}), ...(l?.length && values ? { loads: l } : {}) }
   return { info, html: modelPage(info, data, viewer, info.loads ? values : '') }
 }
 

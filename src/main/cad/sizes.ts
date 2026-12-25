@@ -20,7 +20,7 @@ export const plainCases = (l: (LoadCase & { result: LoadResult })[] = []): LoadC
  * before: the old page; with it the areas of the tests go along with the part, because nobody is there to place them anew (sliders)
  */
 export async function rebuild(old: ModelInfo, source: string, before = ''): Promise<BuiltModel & { errors: string[] }> {
-  const m = await buildModelPage(old.title, source, old.scenes, old.loads ? old.loads.length * 180_000 : 0)
+  const m = await buildModelPage(old.title, source, old, old.loads ? old.loads.length * 180_000 : 0)
   if (!old.loads) return { ...m, errors: [] }
   const plain = plainCases(old.loads)
   const compute = async (cases: LoadCase[]): Promise<BuiltModel & { errors: string[] }> => {

@@ -510,6 +510,7 @@ export default {
   'Check 3D model': '3D-Modell prüfen',
   'Try out 3D model': '3D-Modell ausprobieren',
   'Load test 3D model': '3D-Modell belasten',
+  'Write building instructions': 'Bauanleitung schreiben',
   'Read memory': 'Gedächtnis lesen',
   'Save memory': 'Gedächtnis speichern',
   'React': 'Reagieren',
