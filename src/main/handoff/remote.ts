@@ -239,6 +239,8 @@ const MAX_TOKENS = 100
  */
 const PREVIEW_CSP_EXTRA = "; form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
 const MAX_TEXT = 200_000
+/** Messages of the project chat per call: the app draws all of them at once and loads them again on every change. */
+const REMOTE_CHAT_LIMIT = 500
 
 const str = (v: unknown, name: string, max = 200): string => {
   if (typeof v !== 'string' || !v || v.length > max) throw new RemoteError(400, t('Invalid value for {name}', { name }))
@@ -412,6 +414,7 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
     case 'attachments.dataAbort':
       return [str(args[0], 'id')]
     case 'chat.list':
+      return [str(args[0], 'projectId'), REMOTE_CHAT_LIMIT]
     case 'chat.stop':
     case 'threads.list':
     case 'decisions.list':

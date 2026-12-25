@@ -355,13 +355,9 @@ export class Repo {
   }
 
   // ---------- Messages ----------
+  /** Oldest first. In a longer history the limit drops the oldest messages, never the newest. */
   listMessages(projectId: string, threadId: string | null, limit = 500): Message[] {
-    const rows = threadId
-      ? this.db.prepare('SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at, rowid LIMIT ?').all(threadId, limit)
-      : this.db
-          .prepare('SELECT * FROM messages WHERE project_id = ? AND thread_id IS NULL ORDER BY created_at, rowid LIMIT ?')
-          .all(projectId, limit)
-    return rows.map((r) => mapMessage(r as Row))
+    return this.recentMessages(projectId, threadId, limit).reverse()
   }
   /** Messages of one kind, newest first (e.g. result files of a project or of all chats) */
   listMessagesByKind(kind: MessageKind, projectId?: string, limit = 2000): Message[] {

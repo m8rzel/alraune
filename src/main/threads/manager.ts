@@ -1205,7 +1205,7 @@ async function switchHarness(threadId: string, to: HarnessId, reason: string, pr
   let ruleFor: { model: string | null; effort: string | null } | null = rule && rule.harness === to ? rule : null
   if (!usePending && !remembered && !ruleFor) {
     // The thread's rule doesn't point to the target: take the model of the rule that points to the target harness for this task
-    const first = repo.listMessages(t.projectId, threadId, 2000).find((m) => m.role === 'user' && m.kind === 'text')
+    const first = repo.listMessages(t.projectId, threadId, 100_000).find((m) => m.role === 'user' && m.kind === 'text')
     const r = await resolveRouting({ projectId: t.projectId, prompt: first?.content ?? t.title, taskKind: t.taskKind ?? undefined, explicitHarness: to, ruleModelForExplicit: true }).catch(() => null)
     if (r && r.harness === to && (r.model || r.effort)) ruleFor = { model: r.model, effort: r.effort }
   }
