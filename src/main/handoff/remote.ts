@@ -11,6 +11,7 @@ import type { SimInput, SimOrientation } from '@shared/api/simulator'
 import { SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../simulator/remote'
 import type { PeerIdentity } from './types'
 import type { MediaPart } from '../threads/media'
+import type { ArtifactShareRemote } from './artifact-share'
 import { t } from '@shared/i18n'
 
 /** Channels the app may call. Everything else (terminal, settings, files …) is reserved for the Mac. */
@@ -49,6 +50,9 @@ export const REMOTE_CHANNELS = [
   'hub.artifacts.comments',
   'hub.artifacts.comment',
   'hub.artifacts.thumbnail',
+  // Share an artifact (artifact-share.ts); the file itself comes via /leitstand/remote/artifact-download
+  'remote.artifact.options',
+  'remote.artifact.link',
   // Attached images and videos in the chat; the handler checks what the chat may access
   'files.thumbnail',
   'hub.connectors.list',
@@ -75,7 +79,7 @@ export const REMOTE_CHANNELS = [
   'remote.sim.rotate',
   'remote.sim.repair',
   'remote.sim.photo'
-] as const satisfies readonly (ApiChannel | 'remote.status' | `remote.sim.${keyof SimulatorRemote & string}`)[]
+] as const satisfies readonly (ApiChannel | 'remote.status' | 'remote.artifact.options' | 'remote.artifact.link' | `remote.sim.${keyof SimulatorRemote & string}`)[]
 
 /** Relevant changes (not "read" or refreshing the device list): land in the Mac's event log (remote.call). */
 const WRITE_CHANNELS = new Set<RemoteChannel>([
@@ -94,6 +98,7 @@ const WRITE_CHANNELS = new Set<RemoteChannel>([
   'threads.setModel',
   'threads.move',
   'hub.artifacts.comment',
+  'remote.artifact.link',
   'hub.connectors.setEnabled',
   'hub.skills.setEnabled',
   'hub.plugins.setEnabled',
@@ -174,6 +179,8 @@ export interface RemoteDeps {
     file: (path: string) => string | null
     open: (file: string, range: string | null) => Promise<MediaPart | null>
   }
+  /** Share artifacts as a file or read link (artifact-share.ts). Without it: the app cannot share them. */
+  artifactShare?: ArtifactShareRemote
   /** This Mac's iPhone simulator (simulator/remote.ts). Without it: the app hides it. */
   simulator?: SimulatorRemote
 }
@@ -349,6 +356,8 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       return [str(args[0], 'threadId'), option(args[1], 'model') ?? null, option(args[2], 'effort') ?? null]
     case 'hub.artifacts.versions':
     case 'hub.artifacts.comments':
+    case 'remote.artifact.options':
+    case 'remote.artifact.link':
       return [str(args[0], 'artifactId')]
     case 'hub.artifacts.thumbnail': {
       const v = args[1]
@@ -457,11 +466,26 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   const allowed = new Set<string>(REMOTE_CHANNELS)
   /** Preview tokens: token → artifact, expiry and the Tailscale node that fetched it. */
   const tokens = new Map<string, { artifactId: string; expires: number; node: string; version: number | null }>()
-  /** The same for videos: token → file */
-  const mediaTokens = new Map<string, { file: string; expires: number; node: string }>()
+  /** The same for videos and exported artifacts: token → file; dispose removes an export again */
+  const mediaTokens = new Map<string, { file: string; expires: number; node: string; dispose?: () => void }>()
+  const dropMedia = (token: string): void => {
+    mediaTokens.get(token)?.dispose?.()
+    mediaTokens.delete(token)
+  }
+  /** Address for a file of this Mac, valid only for this device */
+  const mediaAddress = (file: string, node: string, dispose?: () => void): string => {
+    pruneTokens()
+    while (mediaTokens.size >= MAX_TOKENS) dropMedia(mediaTokens.keys().next().value as string)
+    const token = randomUUID()
+    mediaTokens.set(token, { file, expires: Date.now() + ARTIFACT_TOKEN_MS, node, ...(dispose ? { dispose } : {}) })
+    // Exports are removed even if the phone never asks again
+    if (dispose) setTimeout(pruneTokens, ARTIFACT_TOKEN_MS + 1000).unref?.()
+    // The player goes by the extension; the name itself stays on the Mac
+    return `${MEDIA_PREFIX}${token}/media${/\.\w+$/.exec(file)?.[0] ?? ''}`
+  }
   const pruneTokens = (): void => {
     const now = Date.now()
-    for (const [k, v] of mediaTokens) if (v.expires <= now) mediaTokens.delete(k)
+    for (const [k, v] of mediaTokens) if (v.expires <= now) dropMedia(k)
     for (const [k, v] of tokens) if (v.expires <= now) tokens.delete(k)
   }
 
@@ -548,6 +572,12 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
       if (WRITE_CHANNELS.has(channel as RemoteChannel)) deps.audit?.(channel, who)
       return callSimulator(channel as RemoteChannel, clean, who)
     }
+    if (channel === 'remote.artifact.options' || channel === 'remote.artifact.link') {
+      if (!deps.artifactShare) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
+      if (WRITE_CHANNELS.has(channel)) deps.audit?.(channel, who)
+      const id = clean[0] as string
+      return channel === 'remote.artifact.link' ? deps.artifactShare.link(id) : deps.artifactShare.options(id)
+    }
     const fn = deps.handler(channel)
     if (!fn) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
     // Plugins with hooks, MCP or LSP run commands: turning on only on the Mac with its warning; turning off works
@@ -591,12 +621,19 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
           const file = deps.media?.file(str(body?.path, 'path', 4096))
           if (!file) throw new RemoteError(404, t('This file can’t be played here'))
           if (!who.nodeId) throw new RemoteError(403, t('Device not clearly identified in the tailnet'))
-          pruneTokens()
-          while (mediaTokens.size >= MAX_TOKENS) mediaTokens.delete(mediaTokens.keys().next().value as string)
-          const token = randomUUID()
-          mediaTokens.set(token, { file, expires: Date.now() + ARTIFACT_TOKEN_MS, node: who.nodeId })
-          // The player goes by the extension; the name itself stays on the Mac
-          return { status: 200, body: { result: { path: `${MEDIA_PREFIX}${token}/media${/\.\w+$/.exec(file)?.[0] ?? ''}` } } }
+          return { status: 200, body: { result: { path: mediaAddress(file, who.nodeId) } } }
+        }
+        // An artifact as a file: built in a temporary folder, fetched like a video, removed when the address expires
+        if (method === 'POST' && path === '/leitstand/remote/artifact-download') {
+          if (!deps.artifactShare || !deps.media) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel: 'artifact-download' }))
+          const body = (await readJson()) as { artifactId?: unknown; format?: unknown; version?: unknown }
+          const artifactId = str(body?.artifactId, 'artifactId')
+          const format = str(body?.format, 'format', 20)
+          const v = body?.version
+          if (v !== undefined && v !== null && (!Number.isInteger(v) || (v as number) < 1)) throw new RemoteError(400, t('Invalid version'))
+          if (!who.nodeId) throw new RemoteError(403, t('Device not clearly identified in the tailnet'))
+          const made = await deps.artifactShare.file(artifactId, format, (v as number | null | undefined) ?? undefined)
+          return { status: 200, body: { result: { path: mediaAddress(made.file, who.nodeId, made.dispose), name: made.name } } }
         }
         // Request of a live page from the preview: only with a valid token of the same device, only read-only (the broker checks)
         if (method === 'POST' && path === '/leitstand/remote/artifact-call') {
@@ -676,6 +713,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
     },
     close() {
       deps.simulator?.shutdown()
+      for (const k of [...mediaTokens.keys()]) dropMedia(k)
       unsubscribe()
       for (const w of [...waiters]) w()
     }

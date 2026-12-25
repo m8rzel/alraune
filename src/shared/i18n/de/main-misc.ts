@@ -354,4 +354,7 @@ export default {
   'New thread': 'Neuer Thread',
   'The .leitstand folder in the project is a link. The image was not changed.': 'Der Ordner .leitstand im Projekt ist ein Link. Das Bild wurde nicht geändert.',
   'The project folder is not available on this device.': 'Der Projektordner ist auf diesem Gerät nicht verfügbar.',
+  'This artifact has no web address': 'Dieses Artefakt hat keine Webadresse',
+  'First set up “Storage & key” in the settings on the Mac': 'Richte dafür erst in den Einstellungen am Mac „Speicherort & Schlüssel“ ein',
+  'There is no read link for this kind': 'Für diese Art gibt es keinen Lese-Link',
 } satisfies Record<string, string>

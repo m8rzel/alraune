@@ -855,6 +855,11 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   Tailscale node. `GET /leitstand/artifact/<token>/<path>` needs no `x-leitstand` header, because the
   app's WebView cannot set a header for subresources; `whois` still applies. Resolution and CSP as with the
   `leitstand-artifact://` scheme (`readArtifactForRemote` in `artifact-protocol.ts`), without editor, playback and print additions.
+- Share an artifact (`handoff/artifact-share.ts`): `remote.artifact.options` lists the same file formats as the download menu and says
+  whether a read link is possible. `POST /leitstand/remote/artifact-download {artifactId, format, version?}` builds the file in a temporary
+  folder and returns `{path, name}`; the phone fetches it from `/leitstand/media/<token>/…` (same device only), after 10 min the file
+  is removed. `remote.artifact.link` creates a read link like the link dialog (7 days, scripts on) or returns one of this Mac that
+  already shows the current version; older links are never changed. Live pages go out without their live data.
 - Simulator: channels `remote.sim.*` and the live picture, see "Simulator".
 - Writing calls are logged as event `remote.call` (channel, device name), but not touches, texts and rotation for the simulator.
 - **Trust model (decision 2026-12-19):** every device with the same Tailscale login may control, i.e. start threads
