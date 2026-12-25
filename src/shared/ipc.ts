@@ -114,7 +114,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'projects.pickFolder': () => string | null
 
   /** Project chat (messages without threadId). */
-  'chat.list': (projectId: string) => Message[]
+  /** The newest messages, oldest first (default limit 5000) */
+  'chat.list': (projectId: string, limit?: number) => Message[]
   'chat.send': (projectId: string, text: string) => void
   'chat.stop': (projectId: string) => void
   /** Start the coordinator process for the next turn in advance (only if the harness supports it). */

@@ -14,7 +14,7 @@ export function registerCoordinatorIpc(): void {
   // Coordinator speaks up on its own when threads finish, ask or fail (can be switched off per project)
   initAutoReply()
 
-  handle('chat.list', (projectId) => getRepo().listMessages(projectId, null))
+  handle('chat.list', (projectId, limit = 5000) => getRepo().listMessages(projectId, null, limit))
   handle('chat.send', (projectId, text) => {
     sendChat(projectId, text)
   })
