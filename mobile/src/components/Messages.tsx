@@ -17,6 +17,7 @@ import type { Transport } from '@/api/transport'
 import { fonts, useTheme } from '@/theme'
 import { ArtifactCard } from './ArtifactThumb'
 import { MessageMenu, type MenuTarget } from './MessageMenu'
+import { HOLD_DELAY, HoldContext } from './HoldScroll'
 import { Markdown } from './Markdown'
 import { attachedMedia, ChatMedia } from './ChatMedia'
 import { plainTitle, routedLabel, routedThreadsOf, withoutRoutedThreadCards } from '@/lib/threadRouting'
@@ -213,17 +214,18 @@ export function MessageList({
 /** Long press (with a light tap of the Taptic Engine) opens the message menu at the message's position. */
 function Hold({ children, onHold, label }: { children: ReactNode; onHold: (rect: { y: number; height: number }) => void; label: string }) {
   const ref = useRef<ComponentRef<typeof View>>(null)
+  const open = () => ref.current?.measureInWindow((_x, y, _w, height) => onHold({ y, height }))
   return (
     <Pressable
       ref={ref}
-      delayLongPress={320}
-      onLongPress={() => ref.current?.measureInWindow((_x, y, _w, height) => onHold({ y, height }))}
+      delayLongPress={HOLD_DELAY}
+      onLongPress={open}
       accessibilityLabel={label}
       accessibilityHint={t('Long press for reactions, reply and copy')}
       accessibilityActions={[{ name: 'longpress', label: t('Message actions') }]}
-      onAccessibilityAction={() => ref.current?.measureInWindow((_x, y, _w, height) => onHold({ y, height }))}
+      onAccessibilityAction={open}
     >
-      {children}
+      <HoldContext.Provider value={open}>{children}</HoldContext.Provider>
     </Pressable>
   )
 }
