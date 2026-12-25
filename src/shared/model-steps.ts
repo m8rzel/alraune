@@ -104,7 +104,7 @@ export const fillSizes = (text: string, sizes: ModelSize[] = [], number = String
 
 const textsOf = (s: ModelStep): string => [s.title, s.text, s.warning ?? '', ...(s.uses ?? [])].join('\n')
 /** Numbers of a text outside of formulas, without the size of a screw ("4 × 40") */
-const numbers = (t: string): number[] => [...t.replace(PLACE, '').replace(/\b\d{1,2}(?:[.,]\d+)?\s*[×x]\s*\d+/g, '').matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => Number(m[0].replace(',', '.')))
+const numbers = (t: string): number[] => [...t.replace(PLACE, '').replace(/\b\d{1,2}(?:[.,]\d+)?\s*[×x]\s*\d+/g, '').replace(/\d+(?:[.,]\d+)?\s*(?:%|°|cm\b|kg\b|g\b|V\b|A\b|mA\b|min\b|h\b)/g, '').matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => Number(m[0].replace(',', '.')))
 const needText = (m: ModelNeed): string => `${m.name} ${m.amount ?? ''} ${m.note ?? ''}`
 
 /** Plain numbers that belong to the shape: they do not follow the sliders. Found when saving, because later the shape is another one. */

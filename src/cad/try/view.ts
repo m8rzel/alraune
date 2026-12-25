@@ -13,7 +13,7 @@ export const TRY_CSS = `
 .m-root .m-act button:hover{background:#eef3fc}
 .m-act button:disabled{display:none}
 .m-hint{position:absolute;left:0;top:0;pointer-events:none;background:#3b82f6;color:#fff;border-radius:12px;padding:2px 9px;font-weight:500}
-.m-view{position:absolute;right:12px;top:12px;padding:3px}
+.m-view{position:absolute;right:12px;top:56px;padding:3px}
 .m-root .m-view button{height:28px}
 @media(max-width:620px){.m-view{top:62px}}
 `

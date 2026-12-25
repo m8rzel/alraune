@@ -17,6 +17,8 @@ interface Part {
   shape: B.AnyShape
   name: string
   color: string
+  bought?: boolean
+  print?: Vec3
 }
 
 /** Line in the model source from the stack; the function wrapper puts the code on its own lines. */
@@ -115,15 +117,37 @@ function toParts(value: unknown, title: string): Part[] {
   if (!list.length || value === undefined || value === null) throw new ModelError('The code returns nothing. End it with return <shape> or return [{ shape, name, color }, …].')
   if (list.length > MODEL_MAX_PARTS) throw new ModelError(`Too many parts: ${list.length}, at most ${MODEL_MAX_PARTS}.`)
   return list.map((v, i) => {
-    const o = v && typeof v === 'object' && 'shape' in v && typeof (v as { shape: unknown }).shape !== 'function' ? (v as { shape: unknown; name?: unknown; color?: unknown }) : null
+    const o = v && typeof v === 'object' && 'shape' in v && typeof (v as { shape: unknown }).shape !== 'function' ? (v as { shape: unknown; name?: unknown; color?: unknown; bought?: unknown; print?: unknown }) : null
     const name = (typeof o?.name === 'string' && o.name.trim().slice(0, 80)) || (list.length === 1 ? title : `Part ${i + 1}`)
     const color = typeof o?.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color.toLowerCase() : PALETTE[i % PALETTE.length]
-    return { shape: tidy(unwrapShape(o ? o.shape : v, list.length === 1 ? 'The result' : `Part "${name}"`)), name, color }
+    const print = o?.print
+    if (print !== undefined && !(Array.isArray(print) && print.length === 3 && print.every((x) => Number.isFinite(x)))) throw new ModelError(`Part "${name}": print has to be three angles in degrees, e.g. print: [180, 0, 0].`)
+    return { shape: tidy(unwrapShape(o ? o.shape : v, list.length === 1 ? 'The result' : `Part "${name}"`)), name, color, ...(o?.bought === true ? { bought: true } : {}), ...(print ? { print: print as Vec3 } : {}) }
   })
 }
 
 const sizeOf = (b: B.Bounds3D): Vec3 => [round(b.xMax - b.xMin), round(b.yMax - b.yMin), round(b.zMax - b.zMin)]
 const boundsOverlap = (a: B.Bounds3D, b: B.Bounds3D): boolean => a.xMin < b.xMax - 1e-3 && b.xMin < a.xMax - 1e-3 && a.yMin < b.yMax - 1e-3 && b.yMin < a.yMax - 1e-3 && a.zMin < b.zMax - 1e-3 && b.zMin < a.zMax - 1e-3
+
+const OVERLAP_MS = 15_000
+/** Parts that lie in each other, the worst first */
+function overlapsOf(parts: Part[], bounds: B.Bounds3D[]): string[] {
+  const pairs = parts.flatMap((_, i) => parts.slice(i + 1).map((_, k) => [i, i + 1 + k] as const)).filter(([i, j]) => boundsOverlap(bounds[i], bounds[j]))
+  const until = Date.now() + OVERLAP_MS
+  const found: { text: string; v: number }[] = []
+  let done = 0
+  for (const [i, j] of pairs) {
+    if (Date.now() > until) break
+    done++
+    const x = B.intersect(parts[i].shape as never, parts[j].shape as never)
+    const v = x.ok && B.getSolids(x.value).length ? B.measureVolume(x.value as never) : null
+    if (v?.ok && v.value > 0.01) found.push({ v: v.value, text: `"${parts[i].name}" and "${parts[j].name}" overlap by ${round(v.value, 2)} mm³.` })
+  }
+  const out = found.sort((a, b) => b.v - a.v).slice(0, 30).map((x) => x.text)
+  if (found.length > 30) out.push(`${found.length - 30} more pairs of parts overlap by less.`)
+  if (done < pairs.length) out.push(`Overlaps: only ${done} of ${pairs.length} pairs of neighbouring parts were checked, the shapes take long to compare.`)
+  return out
+}
 
 function meshPart(p: Part, tolerance: number, angularTolerance: number): MeshPart {
   const m = B.mesh(p.shape, { tolerance, angularTolerance, cache: false })
@@ -217,9 +241,9 @@ export async function buildModel(req: BuildRequest): Promise<BuildResult> {
   const infos = parts.map((p, i): ModelPartInfo => {
     const solids = B.getSolids(p.shape).length
     const valid = B.isValid(p.shape)
-    if (solids > 1) warnings.push(`"${p.name}" consists of ${solids} separate bodies that do not touch or are not fused.`)
+    if (solids > 1 && !p.bought) warnings.push(`"${p.name}" consists of ${solids} separate bodies that do not touch or are not fused.`)
     if (!valid) warnings.push(`"${p.name}" is not a valid solid; exports may fail.`)
-    return { name: p.name, color: p.color, volume: round(B.unwrap(B.measureVolume(p.shape as never))), area: round(B.unwrap(B.measureArea(p.shape as never))), size: sizeOf(bounds[i]), solids, valid }
+    return { name: p.name, color: p.color, volume: round(B.unwrap(B.measureVolume(p.shape as never))), area: round(B.unwrap(B.measureArea(p.shape as never))), size: sizeOf(bounds[i]), solids, valid, ...(p.bought ? { bought: true } : {}), ...(p.print ? { print: p.print } : {}) }
   })
   if (infos.some((p) => !(p.volume > 0))) throw new ModelError('A part has no volume.')
   const all = bounds.reduce((a, b) => ({
@@ -240,14 +264,8 @@ export async function buildModel(req: BuildRequest): Promise<BuildResult> {
     const tol = Math.min(0.05, Math.max(0.01, diag / 5000))
     data = toBase64(packGeometry({ parts: parts.map((p) => meshPart(p, tol, 0.15)), circles: [], drawing: '' }))
   } else {
-    if (parts.length > 1 && parts.length <= 12)
-      for (let i = 0; i < parts.length; i++)
-        for (let j = i + 1; j < parts.length; j++) {
-          if (!boundsOverlap(bounds[i], bounds[j])) continue
-          const x = B.intersect(parts[i].shape as never, parts[j].shape as never)
-          const v = x.ok && B.getSolids(x.value).length ? B.measureVolume(x.value as never) : null
-          if (v?.ok && v.value > 0.01) warnings.push(`"${parts[i].name}" and "${parts[j].name}" overlap by ${round(v.value, 2)} mm³.`)
-        }
+    // While a slider moves, a picture is what counts
+    if (!req.sizes || parts.length <= 12) warnings.push(...overlapsOf(parts, bounds))
     const circles = circlesOf(parts)
     let drawing = ''
     const edges = parts.reduce((n, p) => n + B.getEdges(p.shape).length, 0)

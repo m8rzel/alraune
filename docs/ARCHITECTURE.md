@@ -907,6 +907,8 @@ coarser, which only affects the view.
   `model_create`, `model_update` (edits or whole source), `model_read`. Each build answers with sizes, volume, warnings and a
   picture. `artifact_update` and `artifact_declare` refuse models, so the source and the mesh cannot drift apart. A thread
   keeps one model unless `new_model` is set. The guide contains the limits (no weapons or parts of them).
+  The rules of threads and of the project chat (`threads/manager.ts`, `coordinator/prompt.ts`) ask for a first rough version early and
+  for no CAD library in the working folder; otherwise large tasks end up as scripts and files with no model in the app until the end.
 - **Builder** (`src/main/cad/builder.ts`, code in `src/cad/run.ts`): the source comes from an agent or another member, so it never runs
   in the main process. Each build gets a hidden window with the OS sandbox, no preload, its own session without network,
   a strict CSP and 90 seconds. Its answer is untrusted and checked (`answer.ts`).
@@ -947,7 +949,7 @@ coarser, which only affects the view.
   pitch circles), diameters and radii. `src/cad/dimensions.ts` decides what gets a number and keeps numbers apart; each size appears once. No tolerances.
   Patterns such as teeth and depths of blind holes in crowded views get no numbers.
 - **Export** (`src/main/cad/models.ts`): STEP and the print files (3MF, STL) are built anew from the source, exact or with a fine mesh,
-  not taken from the mesh in the page.
+  not taken from the mesh in the page. Print files leave out parts marked `bought` and lay the others next to each other, turned by `print` (`onPlate`).
 - **Bundles** (`cad.vite.ts`): `out/cad/` with builder, viewer and `occt-wasm.wasm`. The kernel (Open CASCADE, LGPL-2.1 with exception)
   stays a separate file outside the app archive (`asarUnpack`) so it can be replaced; do not inline it.
 - Traps: `box({ at })` is the center, `cylinder({ at })` the center of the base. The kernel never returns a coarser mesh once

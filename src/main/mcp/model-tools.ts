@@ -39,7 +39,7 @@ const n = (x: number, d = 2): string => String(Math.round(x * 10 ** d) / 10 ** d
 export function modelSummary(i: ModelInfo, logs: string[] = []): string {
   return [
     `Size ${i.size.map((x) => n(x)).join(' × ')} mm (X × Y × Z), lowest corner at ${i.min.map((x) => n(x)).join(', ')}; volume ${n(i.volume / 1000, 3)} cm³, surface ${n(i.area / 100)} cm².`,
-    ...(i.parts.length > 1 ? i.parts.map((p) => `- ${p.name}: ${p.size.map((x) => n(x)).join(' × ')} mm, ${n(p.volume / 1000, 3)} cm³`) : []),
+    ...(i.parts.length > 1 ? i.parts.map((p) => `- ${p.name}: ${p.size.map((x) => n(x)).join(' × ')} mm, ${n(p.volume / 1000, 3)} cm³${p.bought ? ', bought' : ''}`) : []),
     ...(i.sizes ? [`Sliders: ${i.sizes.map((x) => `${x.label} ${n(x.value)} ${x.unit} (${n(x.min)}–${n(x.max)})`).join(', ')}`] : []),
     ...(i.warnings.length ? ['Warnings:', ...i.warnings.map((w) => `- ${w}`)] : []),
     ...(logs.length ? ['console.log:', ...logs] : [])
@@ -104,13 +104,13 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
     ),
     def(
       MCP_TOOL_NAMES.modelCreate,
-      `Creates a NEW 3D model of a physical part (bracket, housing, adapter, holder, gear, …) from code: an artifact the user can turn, section and measure, with a technical drawing and export as STEP, STL and 3MF. For everything that is to be built, printed or machined, instead of an HTML page with three.js. First read model_guide, then look at the result with model_check. Changes go into the existing model with model_update; if this thread already has a model, the tool refuses until you set new_model: true. ${MODEL_BOUNDARY}`,
+      `Creates a NEW 3D model of a physical part (bracket, housing, adapter, holder, gear, …) from code: an artifact the user can turn, section and measure, with a technical drawing and export as STEP, STL and 3MF. For everything that is to be built, printed or machined, instead of an HTML page with three.js or a CAD library in the working folder, also for large things with many parts: save a first rough version early and refine it with model_update. First read model_guide, then look at the result with model_check. Changes go into the existing model with model_update; if this thread already has a model, the tool refuses until you set new_model: true. ${MODEL_BOUNDARY}`,
       { title: z.string().min(1).max(120), source, new_model: z.boolean().optional().describe('Only true if the user explicitly wants an additional, separate model although the thread already has one') },
       async (a) => {
         if (!a.new_model) refuseSecondModel(scope)
         const m = await buildModelPage(a.title, a.source)
         const art = publishModel(scope, a.title, m.html, a.new_model)
-        return shown(m, `3D model created: ${art.title} (${art.id}). ${linkHint(art)} Files with artifact_export (step, stl, 3mf, pdf = drawing).`)
+        return shown(m, `3D model created: ${art.title} (${art.id}). ${linkHint(art)} Files with artifact_export (step = everything as put together; stl and 3mf = only the parts to print, next to each other on the plate; pdf = drawing).`)
       }
     ),
     def(

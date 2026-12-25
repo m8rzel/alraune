@@ -64,6 +64,12 @@ describe('Long work goes to threads', () => {
     expect(desc('thread_message')).toMatch(/still working – use thread_start/)
   })
 
+  it('briefs physical things for the 3D tools instead of CAD files', () => {
+    const role = coordinatorRole()
+    expect(role).toMatch(/Physical things[^\n]*model_create[^\n]*from the first draft on/)
+    expect(coordinatorToolDefs(projectId).map((t) => t.name)).not.toContain('model_create')
+  })
+
   it('has no tools that write whole pages, but can still look, export and arrange', () => {
     const names = coordinatorToolDefs(projectId).map((t) => t.name)
     for (const n of ['artifact_publish', 'artifact_update', 'artifact_declare', 'design_create', 'design_set_board', 'design_add_board', 'whiteboard_create']) {
