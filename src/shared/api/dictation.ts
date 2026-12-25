@@ -7,6 +7,20 @@ export interface DictationAvailability {
   reason?: string
 }
 
+/** 'system' = macOS speech recognition, 'local' = downloaded model that copes with mixed languages. */
+export type DictationEngine = 'system' | 'local'
+
+export type DictationModelStatus = { state: 'missing' } | { state: 'downloading'; progress: number } | { state: 'ready' } | { state: 'error'; error: string }
+
+export interface DictationSettings {
+  engine: DictationEngine
+  model: DictationModelStatus
+  /** The user's own words, as typed (separated by commas or line breaks). */
+  terms: string
+  /** false = no dictation on this system, the setting is hidden. */
+  supported: boolean
+}
+
 /** Events of a dictation session. partial/final each contain the whole text recognized so far. */
 export type DictationEvent =
   | { kind: 'ready' }
@@ -24,4 +38,11 @@ export interface DictationApi {
   'dictation.start': () => { sessionId: string }
   /** Ends the recording; the helper then still sends 'final'. */
   'dictation.stop': (sessionId: string) => void
+  'dictation.settings': () => DictationSettings
+  /** 'local' also downloads the model if it is missing; until it is ready, the system recognition is used. */
+  'dictation.setEngine': (engine: DictationEngine) => void
+  'dictation.setTerms': (terms: string) => void
+  'dictation.installModel': () => void
+  /** Deletes the model (or cancels the download) and goes back to the system recognition. */
+  'dictation.removeModel': () => void
 }

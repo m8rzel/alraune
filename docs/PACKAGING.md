@@ -39,6 +39,12 @@ The microphone in the composer uses a small Swift helper (`native/dictation/main
 (`SFSpeechRecognizer`, on-device when available; no key needed). `npm run build:native` builds it into
 `build/native/leitstand-dictation`; `dist:dir`/`dist:mac` do that themselves and place it in `Contents/Resources/bin/`.
 
+- Two recognizers, chosen under Settings → General → Dictation: the macOS recognition (default) and a local model, NVIDIA Parakeet
+  TDT 0.6B v3 (CC BY 4.0, 25 languages, recognizes mixed languages) through `sherpa-onnx-node`. The model is not in the app: it is
+  downloaded on request (490 MB, 670 MB unpacked, fixed SHA-256 in `src/main/dictation/model.ts`) into `<data folder>/dictation-model`.
+  With it, `out/main/dictation-worker.js` runs as its own process, starts the helper with `--capture` (recording only) and recognizes.
+- Technical terms, project names and the user's own words go to both recognizers as a list; typical mishearings are replaced
+  afterwards (`src/shared/dictation-terms.ts`).
 - The helper runs as a child process of Alraune. macOS therefore attributes the microphone and speech recognition permission to the
   app; its Info.plist needs `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription`
   (`mac.extendInfo`). If they are missing, macOS kills the helper with SIGABRT – this also happens when launched from a terminal or

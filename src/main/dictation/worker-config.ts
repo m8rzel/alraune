@@ -1,0 +1,9 @@
+/** Handed to ./worker.ts as JSON in the environment variable ALRAUNE_DICTATION. */
+export interface WorkerConfig {
+  /** Swift helper for the recording */
+  helper: string
+  helperArgs?: string[]
+  /** Folder with encoder, decoder, joiner, tokens and vocabulary */
+  modelDir: string
+  terms: string[]
+}

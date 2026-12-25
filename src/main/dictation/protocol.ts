@@ -24,12 +24,13 @@ export function dictationErrorText(code: string, detail?: string): string {
 
 /**
  * Helper event: like DictationEvent, plus the number of the recognition task (task) on partial and final results
- * and 'segment' when a task has finished and the helper continues with a new one.
+ * and 'segment' when a task has finished and the helper continues with a new one. whole = the text is already the whole
+ * recording, not only the current task (local model, ./worker.ts).
  */
 export type HelperEvent =
   | Exclude<DictationEvent, { kind: 'partial' } | { kind: 'final' }>
-  | { kind: 'partial'; text: string; task?: number }
-  | { kind: 'final'; text: string; task?: number }
+  | { kind: 'partial'; text: string; task?: number; whole?: true }
+  | { kind: 'final'; text: string; task?: number; whole?: true }
   | { kind: 'segment'; text: string; task?: number }
 
 /** One line from the helper → event. Unknown or broken → null (ignored). */
@@ -46,15 +47,16 @@ export function parseHelperLine(line: string): HelperEvent | null {
   const r = o as Record<string, unknown>
   const text = typeof r.text === 'string' ? r.text : ''
   const task = typeof r.task === 'number' && Number.isInteger(r.task) && r.task >= 0 ? { task: r.task } : {}
+  const whole = r.whole === true ? { whole: true as const } : {}
   switch (r.type) {
     case 'ready':
       return { kind: 'ready' }
     case 'partial':
-      return { kind: 'partial', text, ...task }
+      return { kind: 'partial', text, ...task, ...whole }
     case 'level':
       return typeof r.value === 'number' && Number.isFinite(r.value) ? { kind: 'level', value: Math.max(0, Math.min(1, r.value)) } : null
     case 'final':
-      return { kind: 'final', text, ...task }
+      return { kind: 'final', text, ...task, ...whole }
     case 'segment':
       return { kind: 'segment', text, ...task }
     case 'error': {
