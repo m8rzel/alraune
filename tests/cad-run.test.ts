@@ -100,6 +100,12 @@ describe('building', () => {
     await expect(buildModel({ title: 'x', want: 'view', source: "return [{ shape: box(1, 1, 1), name: 'A', print: 'flat' }]" })).rejects.toThrow(/three angles/)
   })
 
+  it('several screws may be one bought part', async () => {
+    const r = await buildModel({ title: 'x', want: 'view', source: "return { shape: shape(cylinder(2, 10)).fuse(cylinder(2, 10, { at: [20, 0, 0] })).val, name: '2 screws', bought: true }" })
+    expect(r.parts[0].solids).toBe(2)
+    expect(r.warnings).toEqual([])
+  })
+
   it('compares the parts of large models as well', async () => {
     const r = await buildModel({ title: 'x', want: 'view', source: "return Array.from({ length: 30 }, (_, i) => ({ shape: box(10, 10, 10, { at: [i * 12, 0, 0] }), name: 'P' + i })).concat({ shape: box(4, 4, 4, { at: [120, 0, 6] }), name: 'Inside' })" })
     expect(r.warnings.filter((w) => w.includes('overlap'))).toEqual(['"P10" and "Inside" overlap by 16 mm³.'])

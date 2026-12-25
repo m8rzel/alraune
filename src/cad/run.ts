@@ -241,7 +241,7 @@ export async function buildModel(req: BuildRequest): Promise<BuildResult> {
   const infos = parts.map((p, i): ModelPartInfo => {
     const solids = B.getSolids(p.shape).length
     const valid = B.isValid(p.shape)
-    if (solids > 1) warnings.push(`"${p.name}" consists of ${solids} separate bodies that do not touch or are not fused.`)
+    if (solids > 1 && !p.bought) warnings.push(`"${p.name}" consists of ${solids} separate bodies that do not touch or are not fused.`)
     if (!valid) warnings.push(`"${p.name}" is not a valid solid; exports may fail.`)
     return { name: p.name, color: p.color, volume: round(B.unwrap(B.measureVolume(p.shape as never))), area: round(B.unwrap(B.measureArea(p.shape as never))), size: sizeOf(bounds[i]), solids, valid, ...(p.bought ? { bought: true } : {}), ...(p.print ? { print: p.print } : {}) }
   })
