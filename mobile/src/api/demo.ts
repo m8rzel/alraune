@@ -6,6 +6,7 @@ import type {
   Decision,
   Device,
   EventsResponse,
+  FolderListing,
   HarnessInfo,
   Hello,
   Message,
@@ -30,6 +31,9 @@ export const DEMO_MACS = [
   { id: 'demo-mac-mini', name: 'Mac mini', address: '100.84.12.7' },
   { id: 'demo-macbook-pro', name: 'MacBook Pro', address: '100.84.12.3' },
 ] as const
+
+const DEMO_HOME = '/Users/demo'
+const DEMO_FOLDERS = `${DEMO_HOME}/Projects`
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 let idCounter = 0
@@ -306,6 +310,31 @@ export class DemoTransport implements Transport {
     return { html: art.kind === 'markdown' ? demoDocumentHtml() : demoArtifactHtml(art.title) }
   }
 
+  /** Invented folders for "New project"; the Mac's own projects lie in Projects. */
+  private folders = [DEMO_HOME, `${DEMO_HOME}/Desktop`, `${DEMO_HOME}/Documents`, DEMO_FOLDERS, `${DEMO_FOLDERS}/recipes`, `${DEMO_FOLDERS}/recipes/photos`, `${DEMO_FOLDERS}/weather-station`]
+  private folderProjects = new Map<string, string>()
+
+  private folderListing(path: string): FolderListing {
+    if (!this.folderProjects.size)
+      for (const p of this.world.projects) {
+        if (p.lockedByDevice || p.id === INBOX_PROJECT_ID) continue
+        this.folders.push(`${DEMO_FOLDERS}/${p.name}`)
+        this.folderProjects.set(`${DEMO_FOLDERS}/${p.name}`, p.name)
+      }
+    const base = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+    const up = (p: string) => p.slice(0, p.lastIndexOf('/'))
+    const place = (p: string) => ({ name: base(p), path: p })
+    return {
+      ...place(path),
+      parent: path === DEMO_HOME ? null : up(path),
+      project: this.folderProjects.get(path) ?? null,
+      selectable: path !== DEMO_HOME,
+      folders: this.folders.filter((p) => up(p) === path).sort().map((p) => ({ ...place(p), project: this.folderProjects.get(p) ?? null })),
+      more: 0,
+      places: [place(DEMO_HOME), place(DEMO_FOLDERS)],
+    }
+  }
+
   private emit(e: RemoteEvent) {
     this.seq += 1
     this.queue.push({ seq: this.seq, e })
@@ -395,6 +424,22 @@ export class DemoTransport implements Transport {
       }
       case 'projects.list':
         return w.projects
+      case 'projects.folders':
+        return this.folderListing(a[0] === null ? DEMO_FOLDERS : s(0))
+      case 'projects.makeFolder': {
+        const path = `${s(0)}/${s(1).trim()}`
+        if (this.folders.includes(path)) throw new RemoteCallError(t('“{name}” already exists here.', { name: s(1).trim() }), 400)
+        this.folders.push(path)
+        return path
+      }
+      case 'projects.addFolder': {
+        const input = a[0] as { path: string; name: string }
+        const p: Project = { id: newId('p'), name: input.name, color: '#5a9e6f', pinned: false, archived: false, lockedByDevice: null, updatedAt: new Date().toISOString() }
+        w.projects.push(p)
+        this.folderProjects.set(input.path, p.name)
+        this.emit({ type: 'projects.changed' })
+        return p
+      }
       case 'inbox.ensure': {
         let inbox = w.projects.find((p) => p.id === INBOX_PROJECT_ID)
         if (!inbox) {

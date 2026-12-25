@@ -1,7 +1,7 @@
 // Projects of all Macs as a plain list: name, below it Mac and status; locked ones show where they run.
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
-import { Folder, Lock } from 'lucide-react-native'
+import { Folder, FolderPlus, Lock } from 'lucide-react-native'
 import type { Project } from '@/api/contract'
 import { Header, Screen } from '@/components/Screen'
 import { Display, Empty, Loading, Txt } from '@/components/ui'
@@ -23,6 +23,17 @@ export default function Projects() {
         <Display size={28}>{t('Projects')}</Display>
         <Txt size={13} color={c.muted}>{t('{projects} on {macs}', { projects: tn(refs.length, '{count} project', '{count} projects'), macs: tn(conns.length, '{count} Mac', '{count} Macs') })}</Txt>
       </View>
+      <Pressable
+        onPress={() => router.push('/new-project')}
+        accessibilityRole="button"
+        accessibilityLabel={t('New project')}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingVertical: 8, opacity: pressed ? 0.55 : 1 })}
+      >
+        <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+          <FolderPlus size={18} color={c.link} strokeWidth={1.8} />
+        </View>
+        <Txt size={15.5} weight="medium" color={c.link}>{t('New project')}</Txt>
+      </Pressable>
       {projects.loading && !refs.length ? <Loading /> : null}
       {refs.map((p) => {
         const locked = !!p.project.lockedByDevice

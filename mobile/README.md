@@ -98,6 +98,12 @@ in the foreground. Events trigger a reload of the affected data; `message.delta`
 Projects with `lockedByDevice` are currently running on another Mac: input is then off, the app shows
 “Running on X” and offers to switch if X has been added.
 
+## New project
+
+Projects → “New project” browses the folders of a Mac, creates a new folder there if needed and turns the chosen folder
+into a project (`src/app/new-project.tsx`). The Mac only shows folders below the home folder, external drives and places
+that already contain projects. It needs an Alraune on the Mac that knows `projects.folders`; an older one gets a hint.
+
 ## Simulator
 
 The phone button in a thread shows the simulator (iPhone or Android) that runs on the Mac: live picture, tapping, swiping, text, Home,
@@ -173,7 +179,7 @@ src/
               ThreadList (threads of all Macs for the sidebar, “Chats” and “All threads”)
   app/        (tabs)/ with _layout, index (home), chats (without a project), projects, devices, library;
               on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),
-              new-thread (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
+              new-thread (sheet), new-project (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
               usage, permissions, notifications), add-mac (sheet)
   lib/        artifactPage (page color, document layout), displayFont (headline font for documents), brand (mark K1, copy of src/shared/brand.ts), attachments (copy of src/shared/attachments.ts),
               tool-labels (copy of src/shared/tool-labels.ts), upload (chunked), speech (dictation), thumbs (thumbnail

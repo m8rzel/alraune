@@ -108,6 +108,7 @@ function Shell({ ready }: { ready: boolean }) {
         <Stack.Screen name="artifact/[id]" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="simulator/[id]" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="new-thread" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
+        <Stack.Screen name="new-project" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
         <Stack.Screen name="add-mac" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
         <Stack.Screen name="threads" options={{ contentStyle: { backgroundColor: c.side } }} />
         <Stack.Screen name="settings/connectors" options={{ contentStyle: { backgroundColor: c.side } }} />
