@@ -28,6 +28,12 @@ describe('scenes of a model', () => {
     expect(errors([{ ...scene, actions: [{ type: 'push', label: 'x', target: 'X', direction: [0, 0, 0] }] }])).toContain('must not be 0, 0, 0')
   })
 
+  it('parts named in "with" get the same movement as the target', () => {
+    const turn = { axis: [0, 0, 1], at: [0, 0, 0], angle: 60 }
+    const [s] = asScenes(scenesIn.parse([{ ...scene, actions: [{ type: 'move', label: 'Turn', target: 'Head', ...turn, with: ['Display', 'Gear', 'Head', 'Display'], also: [{ target: 'Gear', ...turn, angle: -120 }] }] }]))
+    expect(s.actions![0]).toEqual({ type: 'move', label: 'Turn', target: 'Head', ...turn, also: [{ target: 'Gear', ...turn, angle: -120 }, { target: 'Display', ...turn }] })
+  })
+
   it('a move needs a way, or an axis with point and angle', () => {
     const move = (m: object): string => errors([{ ...scene, actions: [{ type: 'move', label: 'Open', target: 'Lid', ...m }] }])
     expect(move({ by: [0, -100, 0] })).toBe('')

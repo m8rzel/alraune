@@ -30,7 +30,7 @@ describe('building instructions', () => {
   it('notices sizes that do not follow the sliders', () => {
     expect(fillSizes('{Breite - 36} mm lang, {Breite} breit', info.sizes)).toBe('400.5 mm lang, 436.5 mm breit')
     const before = { ...info, sizes: [{ ...info.sizes![0], value: 400 }] }
-    const plain: ModelSteps = { materials: [{ name: 'Brett', amount: '1200 mm' }], steps: [{ title: 'Sägen', text: 'Boden 400 mm, Seite {Breite - 36}', shows: ['Boden'] }, { title: 'Bauen', text: 'Mit 4 mm vorbohren, 40 mm Radius', uses: ['8× Schraube 4 × 200'], parts: ['Boden', 'Seite 1', 'Seite 2'] }] }
+    const plain: ModelSteps = { materials: [{ name: 'Brett', amount: '1200 mm' }], steps: [{ title: 'Sägen', text: 'Boden 400 mm, Seite {Breite - 36}', shows: ['Boden'] }, { title: 'Bauen', text: 'Mit 4 mm vorbohren, 40 mm Radius, 400 g, 30 % Füllung', uses: ['8× Schraube 4 × 200'], parts: ['Boden', 'Seite 1', 'Seite 2'] }] }
     expect(checkSteps(plain, before).hints.join()).toContain('"Sägen": 400 will be wrong')
     const saved = writtenFor(plain, before)
     expect(saved.fixed).toEqual([-1, 0])

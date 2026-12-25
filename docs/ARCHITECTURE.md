@@ -949,7 +949,7 @@ coarser, which only affects the view.
   pitch circles), diameters and radii. `src/cad/dimensions.ts` decides what gets a number and keeps numbers apart; each size appears once. No tolerances.
   Patterns such as teeth and depths of blind holes in crowded views get no numbers.
 - **Export** (`src/main/cad/models.ts`): STEP and the print files (3MF, STL) are built anew from the source, exact or with a fine mesh,
-  not taken from the mesh in the page.
+  not taken from the mesh in the page. Print files leave out parts marked `bought` and lay the others next to each other, turned by `print` (`onPlate`).
 - **Bundles** (`cad.vite.ts`): `out/cad/` with builder, viewer and `occt-wasm.wasm`. The kernel (Open CASCADE, LGPL-2.1 with exception)
   stays a separate file outside the app archive (`asarUnpack`) so it can be replaced; do not inline it.
 - Traps: `box({ at })` is the center, `cylinder({ at })` the center of the base. The kernel never returns a coarser mesh once

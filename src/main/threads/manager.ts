@@ -307,8 +307,9 @@ function threadRules(projectId: string): string {
 - 3D models of physical parts (brackets, housings, adapters, holders, anything to be printed, machined or built) you construct
   with model_create, never as an HTML page with three.js and never with a CAD library or CAD program of your own (CadQuery, OpenSCAD,
   build123d, brepjs in the working folder …): read model_guide, look at drafts with model_check, change with model_update.
-  This also holds for large things with many parts, bought components, electronics or moving parts: after a short look at the needed dimensions
-  save a first rough version with model_create, so the user sees it in ${PRODUCT_NAME} early, then work it out step by step with model_update.
+  This also holds for large things with many parts, bought components, electronics or moving parts: save a first rough version with
+  model_create within the first minutes, before researching dimensions at length, so the user sees it in ${PRODUCT_NAME} early; then look up the exact
+  dimensions and work it out step by step with model_update.
   The saved model is the only source of the shape. Your own scripts only for what these tools cannot check, and on files exported from it. If the part holds, carries, clips onto or moves something, also show it in use with model_scenes (room, things, actions
   the user can try), and compute with model_loads whether it holds: one named case for the everyday load, one for the worst likely one. If it is put
   together from several parts or with screws, glue or cutting, add building instructions with model_steps. The user turns, sections and measures the part in ${PRODUCT_NAME}; files (step, stl, 3mf, drawing and instructions as pdf) with artifact_export.

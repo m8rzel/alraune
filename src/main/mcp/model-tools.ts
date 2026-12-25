@@ -39,7 +39,7 @@ const n = (x: number, d = 2): string => String(Math.round(x * 10 ** d) / 10 ** d
 export function modelSummary(i: ModelInfo, logs: string[] = []): string {
   return [
     `Size ${i.size.map((x) => n(x)).join(' × ')} mm (X × Y × Z), lowest corner at ${i.min.map((x) => n(x)).join(', ')}; volume ${n(i.volume / 1000, 3)} cm³, surface ${n(i.area / 100)} cm².`,
-    ...(i.parts.length > 1 ? i.parts.map((p) => `- ${p.name}: ${p.size.map((x) => n(x)).join(' × ')} mm, ${n(p.volume / 1000, 3)} cm³`) : []),
+    ...(i.parts.length > 1 ? i.parts.map((p) => `- ${p.name}: ${p.size.map((x) => n(x)).join(' × ')} mm, ${n(p.volume / 1000, 3)} cm³${p.bought ? ', bought' : ''}`) : []),
     ...(i.sizes ? [`Sliders: ${i.sizes.map((x) => `${x.label} ${n(x.value)} ${x.unit} (${n(x.min)}–${n(x.max)})`).join(', ')}`] : []),
     ...(i.warnings.length ? ['Warnings:', ...i.warnings.map((w) => `- ${w}`)] : []),
     ...(logs.length ? ['console.log:', ...logs] : [])
@@ -110,7 +110,7 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
         if (!a.new_model) refuseSecondModel(scope)
         const m = await buildModelPage(a.title, a.source)
         const art = publishModel(scope, a.title, m.html, a.new_model)
-        return shown(m, `3D model created: ${art.title} (${art.id}). ${linkHint(art)} Files with artifact_export (step, stl, 3mf, pdf = drawing).`)
+        return shown(m, `3D model created: ${art.title} (${art.id}). ${linkHint(art)} Files with artifact_export (step = everything as put together; stl and 3mf = only the parts to print, next to each other on the plate; pdf = drawing).`)
       }
     ),
     def(

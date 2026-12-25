@@ -126,7 +126,7 @@ return shape(ring).fuse(box(34, 8, 40, { at: [0, -14, -30] })).fuse(box(16, 52, 
     s.settle(12)
     s.run(sideways)
     s.settle(12)
-    expect(JSON.stringify(s.report())).toMatch(/On the way of .*Sideways.* Drawer goes into Case/)
+    expect(s.report().problems.join()).toMatch(/On the way of .*Sideways.* Drawer goes into Case/)
   })
 
   it('a drawer jams when something is in the way, and goes back', () => {
