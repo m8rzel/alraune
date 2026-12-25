@@ -907,6 +907,8 @@ coarser, which only affects the view.
   `model_create`, `model_update` (edits or whole source), `model_read`. Each build answers with sizes, volume, warnings and a
   picture. `artifact_update` and `artifact_declare` refuse models, so the source and the mesh cannot drift apart. A thread
   keeps one model unless `new_model` is set. The guide contains the limits (no weapons or parts of them).
+  The rules of threads and of the project chat (`threads/manager.ts`, `coordinator/prompt.ts`) ask for a first rough version early and
+  for no CAD library in the working folder; otherwise large tasks end up as scripts and files with no model in the app until the end.
 - **Builder** (`src/main/cad/builder.ts`, code in `src/cad/run.ts`): the source comes from an agent or another member, so it never runs
   in the main process. Each build gets a hidden window with the OS sandbox, no preload, its own session without network,
   a strict CSP and 90 seconds. Its answer is untrusted and checked (`answer.ts`).

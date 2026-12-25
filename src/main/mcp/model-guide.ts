@@ -1,3 +1,5 @@
+import { MODEL_MAX_PARTS, MODEL_SOURCE_MAX } from '@shared/model3d'
+
 // Cheat sheet for model_create, returned by model_guide. Every call in the examples is checked by tests/cad-run.test.ts.
 export const MODEL_EXAMPLES: Record<string, string> = {
   bracket: `// Angle bracket with two screw holes and an inner fillet
@@ -69,6 +71,7 @@ Wrap in \`shape(x)\`, chain, finish with \`.val\`: \`.fuse(b)\`, \`.cut(b)\`, \`
 - Model screws as holes: M3 3.4, M4 4.5, M5 5.5, M6 6.6 mm. No modeled threads, they make the model heavy.
 - Use model_check first and look at the picture and the numbers: size, volume, one body per part, no overlaps. Only then model_create or model_update.
 - If the part holds, carries, clips onto or moves something, show it in use afterwards with model_scenes; its description explains the scenes. Compute with model_loads how much it can take, and strengthen the weak point if a case does not pass. If it is put together from several parts or with screws or glue, add building instructions with model_steps; model it as separate parts for that, in their final position.
+- Large things (a device with electronics, a robot, furniture): save a first rough version early with model_create (outer shape, bought components as plain blocks with their real dimensions, main parts), so the user can already see and correct it. Then refine one assembly after the other with model_update and edits instead of sending the whole source again. Do not design in files or with a CAD library of your own and transfer the result at the end: the limits (${MODEL_MAX_PARTS} parts, ${MODEL_SOURCE_MAX / 1000} KB of source, 90 seconds to build) would only show then. The overlap warning finds collisions at rest, move actions in model_scenes find them on the way. For firmware, tables and other files work in the folder as usual.
 - State assumed dimensions in your reply. Load tests are estimates, not proof of strength or safety; for load-bearing parts say so.
 
 ${MODEL_BOUNDARY}

@@ -104,7 +104,7 @@ export function modelToolDefs(scope: Scope): CoordinatorToolDef[] {
     ),
     def(
       MCP_TOOL_NAMES.modelCreate,
-      `Creates a NEW 3D model of a physical part (bracket, housing, adapter, holder, gear, …) from code: an artifact the user can turn, section and measure, with a technical drawing and export as STEP, STL and 3MF. For everything that is to be built, printed or machined, instead of an HTML page with three.js. First read model_guide, then look at the result with model_check. Changes go into the existing model with model_update; if this thread already has a model, the tool refuses until you set new_model: true. ${MODEL_BOUNDARY}`,
+      `Creates a NEW 3D model of a physical part (bracket, housing, adapter, holder, gear, …) from code: an artifact the user can turn, section and measure, with a technical drawing and export as STEP, STL and 3MF. For everything that is to be built, printed or machined, instead of an HTML page with three.js or a CAD library in the working folder, also for large things with many parts: save a first rough version early and refine it with model_update. First read model_guide, then look at the result with model_check. Changes go into the existing model with model_update; if this thread already has a model, the tool refuses until you set new_model: true. ${MODEL_BOUNDARY}`,
       { title: z.string().min(1).max(120), source, new_model: z.boolean().optional().describe('Only true if the user explicitly wants an additional, separate model although the thread already has one') },
       async (a) => {
         if (!a.new_model) refuseSecondModel(scope)
