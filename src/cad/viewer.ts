@@ -1,24 +1,31 @@
 // The 3D view inside a model page: turn, section, measure, hide parts, show the drawing. Runs in a sandboxed frame without
 // access to the app (also in share links and on the iPhone), only from what the page itself contains.
 import {
-  AlwaysStencilFunc, BackSide, BufferAttribute, BufferGeometry, CanvasTexture, Color, DecrementWrapStencilOp, DirectionalLight, DoubleSide, FrontSide, HemisphereLight,
+  AlwaysStencilFunc, BackSide, Box3, BufferAttribute, BufferGeometry, CanvasTexture, Color, DecrementWrapStencilOp, DirectionalLight, DoubleSide, FrontSide, HemisphereLight,
   IncrementWrapStencilOp, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, NotEqualStencilFunc, PerspectiveCamera, Plane, PlaneGeometry,
   Points, PointsMaterial, Raycaster, RepeatWrapping, ReplaceStencilOp, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { MODEL_DRAWN, unpackGeometry, type ModelCircle, type ModelInfo, type SectionSetting, type SnapshotOptions } from '@shared/model3d'
+import { MODEL_DRAWN, unpackGeometry, type ModelCircle, type ModelInfo, type SectionSetting, type ModelSizePreview, type SnapshotOptions, type Vec3 } from '@shared/model3d'
+import type { FilmAnswer, FilmOptions } from '@shared/model-scene'
+import { LOAD_CSS, loadTabs, type LoadTabs } from './load/view'
+import { TRY_CSS, tryView } from './try/view'
 import { nearestOnSegment, onCircle } from './pick'
+import { stepsTab, STEPS_CSS, type Stage, type StepsTab } from './steps'
+import { SIZES_CSS, sizesPanel, unzip } from './sizes'
 import { translator, viewerLanguage } from './viewer-text'
 
 type Axis = SectionSetting['axis']
+const ZERO = new Vector3()
+const middle = (g: BufferGeometry): Vector3 => (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!)).getCenter(new Vector3())
 
 const VIEWS: Record<string, [number, number, number]> = {
   Iso: [1, -1.25, 0.9], Front: [0, -1, 0], Back: [0, 1, 0], Left: [-1, 0, 0], Right: [1, 0, 0], Top: [0, 0, 1], Bottom: [0, 0, -1]
 }
 
 const CSS = `
-.m-root{position:absolute;inset:0;--bg:#f3f3f1;--card:#ffffffee;--ink:#26262a;--mute:#6c6c75;--line:#0000001c;--on:#26262a;--onink:#fff;background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-user-select:none;user-select:none}
-@media(prefers-color-scheme:dark){.m-root{--bg:#1d1d20;--card:#2a2a2eee;--ink:#ececef;--mute:#a2a2ab;--line:#ffffff22;--on:#ececef;--onink:#1d1d20}}
+.m-root{position:absolute;inset:0;--bg:#f3f3f1;--card:#ffffffee;--solid:#fff;--ink:#26262a;--mute:#6c6c75;--line:#0000001c;--on:#26262a;--onink:#fff;background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-user-select:none;user-select:none}
+@media(prefers-color-scheme:dark){.m-root{--bg:#1d1d20;--card:#2a2a2eee;--solid:#2a2a2e;--ink:#ececef;--mute:#a2a2ab;--line:#ffffff22;--on:#ececef;--onink:#1d1d20}}
 .m-root canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
 .m-bar{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:2px;padding:4px;max-width:calc(100% - 20px);box-sizing:border-box;overflow-x:auto;scrollbar-width:none}
 .m-card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 10px #0000001a}
@@ -28,13 +35,14 @@ const CSS = `
 .m-root button[aria-pressed=true]{background:var(--on);color:var(--onink)}
 .m-tabs{position:absolute;left:50%;top:12px;transform:translateX(-50%);display:flex;gap:2px;padding:3px}
 .m-tabs button{height:28px}
-.m-side{position:absolute;left:12px;top:12px;width:230px;max-width:calc(100% - 24px);max-height:calc(100% - 90px);overflow:auto;box-sizing:border-box;padding:6px}
+.m-side{position:absolute;left:12px;top:56px;width:230px;max-width:calc(100% - 24px);max-height:calc(100% - 134px);overflow:auto;box-sizing:border-box;padding:6px}
 .m-part{display:flex;align-items:center;gap:8px;width:100%;height:auto!important;padding:6px 8px!important;text-align:left}
 .m-part i{width:12px;height:12px;border-radius:4px;flex:none;border:1px solid var(--line)}
 .m-part span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .m-part small{color:var(--mute);display:block;overflow:hidden;text-overflow:ellipsis}
 .m-part.off{opacity:.45}
 .m-size{position:absolute;right:14px;top:16px;color:var(--mute);font-variant-numeric:tabular-nums}
+.m-size.low{top:56px}
 .m-panel{position:absolute;left:50%;bottom:calc(64px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 10px;display:flex;gap:8px;align-items:center;max-width:calc(100% - 20px);box-sizing:border-box}
 .m-panel input{width:min(240px,40vw);accent-color:var(--on)}
 .m-panel output{font-variant-numeric:tabular-nums;min-width:64px;text-align:right}
@@ -46,7 +54,7 @@ const CSS = `
 .m-note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--mute)}
 .m-root [hidden]{display:none!important}
 .m-thumb>*:not(canvas){display:none!important}
-@media(max-width:620px){.m-size{top:62px;right:0;left:0;text-align:center;pointer-events:none}.m-panel{width:max-content;gap:4px;padding:5px 6px;bottom:calc(68px + env(safe-area-inset-bottom))}.m-panel button{padding:0 9px}.m-panel input{width:auto;flex:1 1 90px;min-width:60px}.m-panel output{min-width:54px}.m-side{top:56px;max-height:45%}.m-root button,.m-root select{height:38px}.m-bar button,.m-bar select{padding:0 7px;font-size:12px}.m-bar{left:10px;right:10px;transform:none;width:max-content;margin:0 auto}}
+@media(max-width:620px){.m-size,.m-size.low{top:62px;right:0;left:0;text-align:center;pointer-events:none}.m-panel{width:max-content;gap:4px;padding:5px 6px;bottom:calc(68px + env(safe-area-inset-bottom))}.m-panel button{padding:0 9px}.m-panel input{width:auto;flex:1 1 90px;min-width:60px}.m-panel output{min-width:54px}.m-side{top:56px;max-height:45%}.m-root button,.m-root select{height:38px}.m-bar button,.m-bar select{padding:0 7px;font-size:12px}.m-bar{left:10px;right:10px;transform:none;width:max-content;margin:0 auto}}
 `
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
@@ -81,19 +89,28 @@ interface Pick {
   normal?: Vector3
 }
 
-let current: { snapshot: (o: SnapshotOptions) => string } | null = null
+let current: { steps: (sheet: boolean) => string[]; loads: (i: number) => string; snapshot: (o: SnapshotOptions) => string; film: (o: FilmOptions) => FilmAnswer | null } | null = null
 /** Four views in one picture (data URL) for the agent; only the app calls this in its hidden window. */
 export const snapshot = (o: SnapshotOptions = {}): string => current?.snapshot(o) ?? ''
 
-export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): void {
+/** One scene as eight pictures with a report, for the agent as well */
+export const film = (o: FilmOptions): FilmAnswer | null => current?.film(o) ?? null
+
+/** Four pictures of a load test for the agent */
+export const loadPicture = (i: number): string => current?.loads(i) ?? ''
+
+/** Pictures of the building steps: one each (JPEG) for the PDF, or all in one (PNG) for the agent */
+export const stepPictures = (sheet: boolean): string[] => current?.steps(sheet) ?? []
+
+export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array, loads?: Uint8Array): void {
   const lang = viewerLanguage(location.hash, navigator.language)
   const t = translator(lang)
   document.documentElement.lang = lang
   const num = (n: number, d = 2): string => n.toLocaleString(lang, { maximumFractionDigits: d })
-  const model = unpackGeometry(data)
+  let model = unpackGeometry(data)
   host.replaceChildren()
   const style = el('style')
-  style.textContent = CSS
+  style.textContent = CSS + TRY_CSS + LOAD_CSS + SIZES_CSS + STEPS_CSS
   // Thumbnails show only the part (hub/thumbnail-render.ts)
   const root = el('div', /[#&]thumb/.test(location.hash) ? 'm-root m-thumb' : 'm-root')
   host.append(style, root)
@@ -118,7 +135,9 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   const min = new Vector3(...info.min)
   const size = new Vector3(...info.size)
   const center = min.clone().addScaledVector(size, 0.5)
-  const diag = Math.max(size.length(), 0.001)
+  let diag = Math.max(size.length(), 0.001)
+  /** The size the distance of the camera was chosen for */
+  let seen = diag
   const scene = new Scene()
   const camera = new PerspectiveCamera(30, 1)
   camera.up.set(0, 0, 1)
@@ -130,12 +149,12 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
 
   const plane = new Plane(new Vector3(-1, 0, 0), 0)
   let section: SectionSetting | null = null
-  const parts = model.parts.map((p, i) => {
+  const build = (infos: ModelInfo['parts']) => model.parts.map((p, i) => {
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(p.positions, 3))
     g.setAttribute('normal', new BufferAttribute(p.normals, 3, true))
     g.setIndex(new BufferAttribute(p.indices, 1))
-    const color = new Color(info.parts[i]?.color ?? '#8fa3b8')
+    const color = new Color(infos[i]?.color ?? '#8fa3b8')
     const body = new Mesh(g, new MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.05, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
     body.renderOrder = 1000
     const eg = new BufferGeometry()
@@ -157,7 +176,16 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     scene.add(body, edges, ...cut)
     return { body, edges, cut, cap, on: true }
   })
+  const parts = build(info.parts)
   let showEdges = true
+  /** Load test: this part is drawn by the test itself, the others are only hinted at */
+  let tested: number | null = null
+  /** Building instructions: only these parts, the new ones on their way */
+  let stage: Stage | null = null
+  const ways = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: '#d9822b', transparent: true, opacity: 0.8 }))
+  ways.renderOrder = 1002
+  ways.visible = false
+  scene.add(ways)
   const applySection = (): void => {
     if (section) {
       const k = section.axis === 'x' ? 0 : section.axis === 'y' ? 1 : 2
@@ -171,12 +199,28 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
         p.cap.lookAt(p.cap.position.clone().add(n))
       }
     }
-    for (const p of parts) {
-      p.body.visible = p.on
-      p.edges.visible = p.on && showEdges
+    const lines: number[] = []
+    for (const [i, p] of parts.entries()) {
+      const on = stage ? stage.seen.has(i) : p.on
+      const way = stage?.fresh.get(i)
+      p.body.visible = on && tested !== i
+      p.edges.visible = on && (showEdges || !!stage) && tested !== i
+      p.body.material.emissive.set(way ? '#8a4a08' : '#000000')
+      for (const o of [p.body, p.edges]) o.position.copy(way ?? ZERO)
+      if (way && way.lengthSq() > 1) {
+        const c = middle(p.body.geometry)
+        lines.push(...c.toArray(), ...c.clone().add(way).toArray())
+      }
+      const faint = tested !== null
+      for (const [m, o] of [[p.body.material, 0.07], [p.edges.material, 0.15]] as const) {
+        if (m.transparent !== faint) m.needsUpdate = true
+        Object.assign(m, { transparent: faint, opacity: faint ? o : 1, depthWrite: !faint })
+      }
       for (const m of [p.body.material, p.edges.material]) m.clippingPlanes = section ? [plane] : null
       for (const c of p.cut) c.visible = p.on && !!section
     }
+    ways.visible = lines.length > 0
+    if (lines.length) ways.geometry.setAttribute('position', new BufferAttribute(new Float32Array(lines), 3))
     draw()
   }
 
@@ -185,38 +229,67 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   // The distance varies a lot with the angle of view, so near and far follow the camera (precision of the depth buffer)
   const clip = (): void => {
     const d = camera.position.distanceTo(center)
-    camera.near = Math.max(diag / 100, d - diag * 2)
-    camera.far = d + diag * 2
+    const reach = diag * 2 + Math.max(0, ...[...(stage?.fresh.values() ?? [])].map((w) => w.length())) * 2
+    camera.near = Math.max(diag / 100, d - reach)
+    camera.far = d + reach
     camera.updateProjectionMatrix()
   }
   controls.addEventListener('change', () => {
     clip()
     draw()
   })
-  const look = (dir: [number, number, number], aspect = camera.aspect): void => {
+  /** The whole model in the picture, or a box around parts of it; room: share of the picture that is free, across and down */
+  const look = (dir: [number, number, number], aspect = camera.aspect, box = { center, size }, room = [1, 1]): void => {
     const d = new Vector3(...dir).normalize()
     // Straight from above or below the camera needs a small tilt, otherwise "up" is undefined
     if (Math.abs(d.z) > 0.999) d.set(0, -0.0005 * Math.sign(d.z), d.z).normalize()
     // From the front, side or top almost without perspective, as in a drawing: walls of a hole do not hide it
     camera.fov = d.toArray().filter((x) => Math.abs(x) > 0.01).length === 1 ? 3 : 30
     camera.aspect = aspect
-    camera.position.copy(center).add(d)
-    camera.lookAt(center)
+    camera.position.copy(box.center).add(d)
+    camera.lookAt(box.center)
     camera.updateMatrixWorld()
     // Distance at which all eight corners are in the picture
     const inv = camera.matrixWorld.clone().setPosition(0, 0, 0).invert()
     const tan = Math.tan((camera.fov * Math.PI) / 360)
-    let dist = diag * 0.6
+    let dist = box.size.length() * 0.6
     for (let i = 0; i < 8; i++) {
-      const c = new Vector3((i & 1 ? 0.5 : -0.5) * size.x, (i & 2 ? 0.5 : -0.5) * size.y, (i & 4 ? 0.5 : -0.5) * size.z).applyMatrix4(inv)
-      dist = Math.max(dist, c.z + Math.abs(c.y) / tan, c.z + Math.abs(c.x) / (tan * aspect))
+      const c = new Vector3((i & 1 ? 0.5 : -0.5) * box.size.x, (i & 2 ? 0.5 : -0.5) * box.size.y, (i & 4 ? 0.5 : -0.5) * box.size.z).applyMatrix4(inv)
+      dist = Math.max(dist, c.z + Math.abs(c.y) / tan / room[1], c.z + Math.abs(c.x) / (tan * aspect) / room[0])
     }
-    camera.position.copy(center).addScaledVector(d, dist * 1.22)
+    camera.position.copy(box.center).addScaledVector(d, dist * 1.22)
     clip()
-    controls.target.copy(center)
+    controls.target.copy(box.center)
+    seen = diag
     controls.update()
   }
 
+  /** The user has turned or zoomed: the view is theirs until "Fit" */
+  let own = false
+  controls.addEventListener('start', () => (own = true))
+  /** Part of the picture that the open panel with the sizes leaves free: beside it, or below it in a narrow window */
+  const free = (): { room: [number, number]; x: number; y: number } => {
+    const [w, h] = [root.clientWidth, root.clientHeight]
+    const panel = root.querySelector<HTMLElement>('.m-sizes')
+    if (!panel || panel.hidden || panel.style.visibility === 'hidden' || !w || !h) return { room: [1, 1], x: 0, y: 0 }
+    if (w > 620) return { room: [Math.max(0.3, (w - panel.offsetWidth - 12) / w), 1], x: -(panel.offsetWidth + 12) / 2, y: 0 }
+    const [top, below] = [panel.offsetTop + panel.offsetHeight, 70]
+    return { room: [1, Math.max(0.2, (h - top - below) / h)], x: 0, y: (below - top) / 2 }
+  }
+  /** Moves the picture into the free part; fit: the whole model again */
+  const settle = (fit: boolean, dir?: [number, number, number]): void => {
+    const { room, x, y } = free()
+    if (fit) {
+      own = false
+      look(dir ?? camera.position.clone().sub(controls.target).toArray(), camera.aspect, undefined, room)
+    }
+    if (x || y) camera.setViewOffset(root.clientWidth, root.clientHeight, x, y, root.clientWidth, root.clientHeight)
+    else camera.clearViewOffset()
+    draw()
+  }
+  let plain = true
+
+  let tests: LoadTabs | null = null
   let queued = false
   let fitted = false
   let announced = false
@@ -226,6 +299,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     requestAnimationFrame(() => {
       queued = false
       gl.render(scene, camera)
+      tests?.frame()
       // The thumbnail is taken once the part is really there (hub/thumbnail-render.ts)
       if (fitted && !announced && root.classList.contains('m-thumb')) {
         announced = true
@@ -239,6 +313,8 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     draw()
   }
   dark.addEventListener('change', paper)
+  // After a loss of the graphics memory the background would be black
+  gl.domElement.addEventListener('webglcontextrestored', paper)
   const resize = (): void => {
     const w = root.clientWidth
     const h = root.clientHeight
@@ -251,8 +327,25 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
       fitted = true
       look(VIEWS.Iso)
     }
+    if (plain) settle(!own)
     draw()
   }
+
+  // ---------- Load tests ----------
+  tests = info.loads?.length && loads
+    ? loadTabs(info, model.parts, loads, {
+        root, gl, scene, camera, target: controls.target, diag, draw, look, t, num,
+        moved: () => {
+          controls.update()
+          clip()
+          draw()
+        },
+        only: (i) => {
+          tested = i
+          applySection()
+        }
+      })
+    : null
 
   // ---------- Measuring ----------
   let measuring = false
@@ -359,7 +452,7 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
   const views = el('select')
   views.setAttribute('aria-label', t('View'))
   for (const v of Object.keys(VIEWS)) views.append(Object.assign(el('option', '', t(v)), { value: v }))
-  views.addEventListener('change', () => look(VIEWS[views.value]))
+  views.addEventListener('change', () => settle(true, VIEWS[views.value]))
   const sectionPanel = el('div', 'm-panel m-card')
   const measurePanel = el('div', 'm-panel m-card m-measure')
   measurePanel.setAttribute('role', 'status')
@@ -411,12 +504,22 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
     applySection()
   }, true)
   const list = el('div', 'm-side m-card')
-  const listButton = button('Parts', () => {
-    list.hidden = !list.hidden
-    listButton.setAttribute('aria-pressed', String(!list.hidden))
-  }, false)
-  list.hidden = true
-  info.parts.forEach((p, i) => {
+  const side = (open: 'parts' | 'sizes' | null): void => {
+    list.hidden = open !== 'parts'
+    sizes.node.hidden = open !== 'sizes'
+    listButton.setAttribute('aria-pressed', String(open === 'parts'))
+    sizesButton.setAttribute('aria-pressed', String(open === 'sizes'))
+    settle(!own)
+  }
+  const listButton = button('Parts', () => side(list.hidden ? 'parts' : null), false)
+  const sizesButton = button('Sizes', () => side(sizes.node.hidden ? 'sizes' : null), false)
+  const sizes = sizesPanel(info, { t, button }, swap, () => {
+    sizesButton.hidden = false
+    // Beside the part in a wide window; in a narrow one it would cover it
+    if (root.clientWidth >= 760 && list.hidden) side('sizes')
+  })
+  list.hidden = sizes.node.hidden = sizesButton.hidden = true
+  const listParts = (infos: ModelInfo['parts']): void => list.replaceChildren(...infos.map((p, i) => {
     const b = el('button', 'm-part')
     b.type = 'button'
     const dot = el('i')
@@ -434,36 +537,165 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
       mark()
       applySection()
     })
-    list.append(b)
-  })
-  bar.append(views, button('Fit', () => look(camera.position.clone().sub(controls.target).toArray())), sectionButton, measureButton, edgeButton, listButton)
-  const three = [gl.domElement, bar, list, sectionPanel, measurePanel]
+    return b
+  }))
+  listParts(info.parts)
+  bar.append(views, button('Fit', () => settle(true)), sectionButton, measureButton, edgeButton, listButton, sizesButton)
+  const three = [gl.domElement, bar, list, sizes.node, sectionPanel, measurePanel]
   const tabs = el('div', 'm-tabs m-card')
-  const showDrawing = (on: boolean): void => {
-    sheet.node.hidden = !on
-    tab3d.setAttribute('aria-pressed', String(!on))
-    tab2d.setAttribute('aria-pressed', String(on))
-    for (const e of three) e.style.visibility = on ? 'hidden' : ''
-    if (on) sheet.fit()
+  const scenes = info.scenes?.length ? tryView(info.scenes, info, parts.map((p) => p.body.geometry), model.parts, { t, button }) : null
+  /** Everything that belongs to a step, with the new parts at their place and at their distance */
+  const around = (s: Stage): { center: Vector3; size: Vector3 } => {
+    const b = new Box3()
+    for (const i of s.seen) {
+      const g = parts[i]?.body.geometry
+      if (!g) continue
+      const own = g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!)
+      b.union(own)
+      const way = s.fresh.get(i)
+      if (way) b.union(own.clone().translate(way))
+    }
+    return b.isEmpty() ? { center, size } : { center: b.getCenter(new Vector3()), size: b.getSize(new Vector3()) }
   }
-  const tab3d = button('3D', () => showDrawing(false), true)
-  const tab2d = button('Drawing', () => showDrawing(true), false)
-  tabs.append(tab3d, tab2d)
+  const steps: StepsTab | null = info.steps?.steps.length
+    ? stepsTab(info, {
+        root, t, num,
+        stage: (s) => {
+          stage = s
+          if (!s) camera.clearViewOffset()
+          applySection()
+        },
+        aim: (dir, s, right, below) => {
+          const [w, h] = [root.clientWidth, root.clientHeight]
+          if (!w || !h) return
+          const top = w > 620 ? 48 : 96
+          stage = s
+          look(dir, w / h, around(s), [Math.max(0.2, (w - right) / w), Math.max(0.2, (h - below - top) / h)])
+          camera.setViewOffset(w, h, right / 2, (below - top) / 2, w, h)
+          draw()
+        },
+        shoot: (dir, s, w, h) => {
+          stage = s
+          camera.clearViewOffset()
+          gl.setPixelRatio(1)
+          gl.setSize(w, h, false)
+          gl.setClearColor('#ffffff')
+          applySection()
+          look(dir, w / h, around(s))
+          gl.render(scene, camera)
+          const c = el('canvas')
+          c.width = w
+          c.height = h
+          c.getContext('2d')!.drawImage(gl.domElement, 0, 0)
+          return c
+        }
+      })
+    : null
+  type Tab = '3D' | 'Drawing' | 'Try it' | 'Instructions' | number
+  /** With many tabs in a narrow window: the chosen one stays in sight */
+  function toChosen(): void {
+    const b = tabs.querySelector<HTMLElement>('[aria-pressed=true]')
+    if (b) tabs.scrollLeft = b.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2
+    // Both next to each other do not always fit
+    total.classList.toggle('low', tabs.offsetLeft + tabs.offsetWidth / 2 > total.offsetLeft - 8)
+  }
+  const show = (tab: Tab): void => {
+    plain = tab === '3D'
+    const test = typeof tab === 'number' ? tab : null
+    sheet.node.hidden = tab !== 'Drawing'
+    for (const [name, b] of tabButtons) b.setAttribute('aria-pressed', String(name === tab))
+    for (const e of [...three, total]) e.style.visibility = tab === '3D' || ((test !== null || tab === 'Instructions') && e === gl.domElement) ? '' : 'hidden'
+    if (tab === 'Drawing') sheet.fit()
+    if (test !== null || tab === 'Instructions') {
+      setSection(null)
+      setMeasuring(false)
+    }
+    // The one that lets go of the camera goes first
+    if (tab !== 'Instructions') steps?.show(false)
+    tests?.show(test)
+    if (tab === 'Instructions') steps?.show(true)
+    toChosen()
+    scenes?.show(tab === 'Try it')
+    if (plain) settle(!own)
+  }
+  const tabButtons = ['3D', 'Drawing', ...(steps ? ['Instructions'] : []), ...(scenes ? ['Try it'] : [])].map((n): [Tab, HTMLButtonElement] => [n as Tab, button(n, () => show(n as Tab), n === '3D')])
+  info.loads?.forEach((c, i) => {
+    if (!tests) return
+    const b = button('', () => show(i), false)
+    b.textContent = c.name
+    tabButtons.push([i, b])
+  })
+  tabs.append(...tabButtons.map(([, b]) => b))
   sheet.node.hidden = true
-  const total = el('div', 'm-size', `${info.size.map((n) => num(n, 1)).join(' × ')} mm`)
+  const overall = (s: Vec3): string => `${s.map((n) => num(n, 1)).join(' × ')} mm`
+  const total = el('div', 'm-size', overall(info.size))
   gl.domElement.setAttribute('aria-label', info.title)
-  root.append(gl.domElement, total, list, sectionPanel, measurePanel, bar, sheet.node, tabs)
+  root.append(gl.domElement, total, list, sizes.node, sectionPanel, measurePanel, bar, sheet.node, ...(scenes ? [scenes.node] : []), ...(tests ? [tests.node] : []), ...(steps ? [steps.node] : []), tabs)
+  /** The same model with other sizes: only the shape changes, the view stays */
+  async function swap({ info: next, data: packed }: ModelSizePreview): Promise<void> {
+    model = unpackGeometry(await unzip(packed))
+    const hidden = parts.map((p) => !p.on)
+    for (const p of parts) {
+      scene.remove(p.body, p.edges, ...p.cut)
+      p.cap.material.map?.dispose()
+      for (const m of [p.body, p.edges, ...p.cut]) {
+        m.geometry.dispose()
+        ;(m.material as MeshBasicMaterial).dispose()
+      }
+    }
+    const before = center.clone()
+    min.set(...next.min)
+    size.set(...next.size)
+    center.copy(min).addScaledVector(size, 0.5)
+    diag = Math.max(size.length(), 0.001)
+    parts.splice(0, parts.length, ...build(next.parts))
+    parts.forEach((p, i) => (p.on = !hidden[i]))
+    listParts(next.parts)
+    total.textContent = overall(next.size)
+    sheet.set(model.drawing)
+    // The part stays in the middle; if it outgrows the picture, the camera moves back
+    const away = camera.position.clone().sub(controls.target)
+    controls.target.add(center).sub(before)
+    if (diag > seen * 1.15) {
+      away.multiplyScalar(diag / seen)
+      seen = diag
+    }
+    camera.position.copy(controls.target).add(away)
+    controls.update()
+    clip()
+    picks = []
+    showPicks()
+    if (section) {
+      const k = { x: 0, y: 1, z: 2 }[section.axis]
+      const lo = min.getComponent(k)
+      setSection({ ...section, at: Math.min(lo + size.getComponent(k), Math.max(lo, section.at ?? lo)) })
+    } else applySection()
+  }
   window.addEventListener('keydown', (e) => e.key === 'Escape' && measuring && setMeasuring(false))
   new ResizeObserver(() => {
     resize()
     if (!sheet.node.hidden) sheet.fit()
+    scenes?.resize()
+    tests?.resize()
+    steps?.resize()
+    toChosen()
   }).observe(root)
   paper()
   applySection()
   resize()
 
   current = {
+    steps: (sheet) => {
+      const shots = steps?.pictures(sheet) ?? []
+      stage = null
+      applySection()
+      fitted = false
+      paper()
+      resize()
+      return shots
+    },
     snapshot: ({ width = 1200, height = 900, section: cut = null }) => {
+      camera.clearViewOffset()
       const before = section
       setSection(cut)
       const out = el('canvas')
@@ -494,22 +726,31 @@ export function start(host: HTMLElement, info: ModelInfo, data: Uint8Array): voi
       paper()
       resize()
       return out.toDataURL('image/png')
-    }
+    },
+    loads: (i) => {
+      const url = tests?.picture(i) ?? ''
+      fitted = false
+      paper()
+      resize()
+      return url
+    },
+    film: (o) => scenes?.film(o) ?? null
   }
 }
 
 /** Drawing sheet with zooming (wheel, pinch) and panning */
-function drawingSheet(svg: string, t: (s: string) => string): { node: HTMLElement; fit: () => void } {
+function drawingSheet(svg: string, t: (s: string) => string): { node: HTMLElement; fit: () => void; set: (svg: string) => void } {
   const node = el('div', 'm-sheet')
   if (!svg) {
     node.append(el('div', 'm-note', t('There is no drawing for this model.')))
-    return { node, fit: () => undefined }
+    return { node, fit: () => undefined, set: () => undefined }
   }
   const img = el('img')
   img.alt = t('Drawing')
   img.draggable = false
   // As an image, scripts in the SVG would never run
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  const set = (s: string): void => void (img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`)
+  set(svg)
   node.append(img)
   const [W, H] = [420, 297]
   let k = 1
@@ -568,5 +809,5 @@ function drawingSheet(svg: string, t: (s: string) => string): { node: HTMLElemen
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
   })
   for (const n of ['pointerup', 'pointercancel'] as const) node.addEventListener(n, (e) => fingers.delete(e.pointerId))
-  return { node, fit }
+  return { node, fit, set }
 }

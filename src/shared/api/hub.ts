@@ -3,6 +3,7 @@
 import type { DownloadFormat } from '../download'
 import type { BrowserEngine } from '../browser-engine'
 import type { ConnectorSetupInput } from '../connector-setup'
+import type { ModelSizePreview } from '../model3d'
 import type { Artifact, HarnessId, Thread } from '../types'
 
 /** Artifact card in the history (thread, project chat): state, location and, for designs, the boards. */
@@ -1018,6 +1019,12 @@ export interface HubApi {
   'hub.artifacts.searchText': (query: string) => LibrarySearchHit[]
   /** Data for the artifact card in the history; null = deleted. */
   'hub.artifacts.card': (artifactId: string) => ArtifactCardInfo | null
+  /** Sliders of a 3D model: whether its sizes can be changed here */
+  'hub.models.resizable': (artifactId: string) => boolean
+  /** Builds the model with other sizes without saving it */
+  'hub.models.previewSizes': (artifactId: string, sizes: Record<string, number>) => ModelSizePreview
+  /** Saves the sizes as a new version; dropped = load tests that no longer fit */
+  'hub.models.saveSizes': (artifactId: string, sizes: Record<string, number>) => { version: number; dropped: number }
   /** Thumbnail as a data URL (any kind, rendered on first display); null = none → icon of the kind. */
   /** changed: for designs, the board changed in this version instead of the title board (version list) */
   'hub.artifacts.thumbnail': (artifactId: string, version?: number, changed?: boolean) => string | null

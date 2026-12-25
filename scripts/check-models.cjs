@@ -10,7 +10,7 @@ const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'a
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const SOURCE = `const width = 60, depth = 30, height = 45, wall = 5, hole = 6
+const SOURCE = `const width = param('Breite', 60, { min: 50, max: 120 }), depth = 30, height = 45, wall = 5, hole = 6
 const holes = [25, 45].map((x) => cylinder(hole / 2, wall + 2, { at: [x, depth / 2, -1] }))
 return shape(box(width, depth, wall)).fuse(box(wall, depth, height))
   .fillet(edgeFinder().inDirection('Y').atDistance(0, [wall, depth / 2, wall]), 4)
@@ -24,7 +24,22 @@ const HOSTILE = `const tries = {
 }
 for (const [k, f] of Object.entries(tries)) await Promise.race([Promise.resolve().then(f), new Promise((_, no) => setTimeout(no, 1500, 'timeout'))]).then(() => console.log(k + ' OPEN'), () => console.log(k + ' closed'))
 return box(1, 1, 1)`
+const PLACE = { type: 'place', label: 'Hinstellen', back: 'Wegnehmen', target: 'Haltewinkel', from: [0, -120, 80], start: 'away' }
+const SCENES = [
+  { name: 'Auf dem Tisch', room: 'workshop', model: { at: [0, -250, 0] }, objects: [{ name: 'Tasse', prop: 'mug', at: [150, -250, 0.5] }], actions: [PLACE, { type: 'push', label: 'Tasse anstoßen', target: 'Tasse', direction: [1, 0, 0] }] },
+  { name: 'Fallen lassen', room: 'desk', model: { at: [0, -300, 0.5] }, loose: ['Haltewinkel'], actions: [{ type: 'drop', label: 'Fallen lassen', target: 'Haltewinkel', height: 120 }] }
+]
 
+const LOADS = [{ name: '3 kg vorn', fixed: [{ label: 'Wand', area: { min: [-1, 0, 5], max: [1, 30, 45], facing: [-1, 0, 0] } }], loads: [{ label: 'Tasche', kg: 3, area: { min: [40, 0, 4], max: [60, 30, 6], facing: [0, 0, 1] } }], material: { id: 'petg', print: { walls: 4, infill: 0.3 }, temperature: 40 } }]
+
+const STEPS = {
+  minutes: 15,
+  materials: [{ name: 'Schraube 4 × 40 mit Dübel', amount: '2' }],
+  steps: [
+    { title: 'Drucken', text: 'Der Winkel liegt auf der Seite, {Breite} lang, ohne Stützen.', parts: ['Haltewinkel'], from: [0, -60, 0] },
+    { title: 'Anschrauben', text: 'Durch beide Löcher in die Wand schrauben.', view: 'top', uses: ['2× Schraube 4 × 40'], warning: 'Vorher auf Leitungen prüfen.' }
+  ]
+}
 ;(async () => {
   const data = mkdtempSync(join(out, 'data-'))
   const folder = mkdtempSync(join(out, 'project-'))
@@ -67,12 +82,20 @@ return box(1, 1, 1)`
         call('model_create', { title: 'Haltewinkel', source: SOURCE }),
         call('model_create', { title: 'Noch einer', source: SOURCE }),
         call('model_update', { artifact_id: '$ID', edits: [{ old_text: 'hole = 6', new_text: 'hole = 8' }], note: 'Bohrungen 8 mm' }),
+        call('model_scenes', { artifact_id: '$ID', check_only: true, scenes: [{ name: 'Luft', room: 'desk', model: { at: [0, -300, 0] }, objects: [{ name: 'Buch', prop: 'book', at: [2000, -300, 0] }] }] }),
+        call('model_scenes', { artifact_id: '$ID', scenes: [{ ...SCENES[0], objects: [{ name: 'Tasse', prop: 'mug', at: [0, 0, 0], size: [3] }] }] }),
+        call('model_scenes', { artifact_id: '$ID', scenes: SCENES }),
+        call('model_loads', { artifact_id: '$ID', cases: [{ ...LOADS[0], fixed: [{ label: 'Wand', area: { at: [900, 0, 0], radius: 5 } }] }] }),
+        call('model_loads', { artifact_id: '$ID', cases: LOADS }),
+        call('model_update', { artifact_id: '$ID', edits: [{ old_text: 'wall = 5', new_text: 'wall = 6' }], note: 'Dicker' }),
+        call('model_steps', { artifact_id: '$ID', instructions: { steps: [{ title: 'Falsch', text: 'x', parts: ['Deckel'] }] } }),
+        call('model_steps', { artifact_id: '$ID', instructions: STEPS }),
         call('artifact_read', { artifact_id: '$ID' }),
         call('artifact_update', { artifact_id: '$ID', html: '<h1>x</h1>' }),
         call('model_read', { artifact_id: '$ID' })
       ].join('\n')
     })
-    for (let k = 0; k < 240; k++) {
+    for (let k = 0; k < 1200; k++) {
       await sleep(250)
       if (!['running', 'queued'].includes((await inv('threads.get', th.id)).thread.status)) break
     }
@@ -86,7 +109,15 @@ return box(1, 1, 1)`
     check('second model refused', /already has a 3D model/.test(said))
     check('page tools point to the model tools', /with model_read/.test(said) && /Change it with model_update/.test(said))
     const a = (await inv('hub.artifacts.list', p.id))[0]
-    check('one artifact, version 2, model', a && a.version === 2 && a.isModel === true && a.kind === 'html', a)
+    check('scenes: what falls is reported', /Checked, not saved\.[\s\S]*Buch has fallen/.test(said), said.slice(-3000))
+    check('scenes: wrong input is named', /the size of mug is fixed/.test(said), said.slice(-3000))
+    check('scenes: saved, film possible, no problems', /Version 3[\s\S]*No problems found/.test(said) && !/No pictures/.test(said), said.slice(-3000))
+    check('loads: an area beside the part is named', /Nothing saved\. These cases cannot be computed/.test(said), said.slice(-5000))
+    check('loads: computed, pictures possible', /Version 4[\s\S]*"3 kg vorn": safety factor [\d.]+/.test(said) && /The pictures show "3 kg vorn"/.test(said), said.slice(-5000))
+    check('loads: computed again after a change', /Version 5[\s\S]*Load tests computed again:\n"3 kg vorn"/.test(said), said.slice(-5000))
+    check('steps: unknown part is named', /Nothing saved\.\n- "Falsch": there is no part "Deckel"/.test(said), said.slice(-3000))
+    check('steps: saved with pictures', /Version 6/.test(said) && !/No pictures/.test(said), said.slice(-3000))
+    check('one artifact, version 6, model', a && a.version === 6 && a.isModel === true && a.kind === 'html', a)
 
     await w.reload()
     await sleep(2000)
@@ -106,7 +137,7 @@ return box(1, 1, 1)`
     }
     let f = await frame()
     await shot('2-view')
-    check('German controls', (await f.locator('.m-bar').innerText()).includes('Messen'))
+    check('German controls', (await f.locator('.m-bar').first().innerText()).includes('Messen'))
     const box = await f.locator('canvas').boundingBox()
     // More than background: the picture has the color of the part
     const colors = await f.evaluate(() => {
@@ -155,6 +186,52 @@ return box(1, 1, 1)`
     await f.getByRole('button', { name: 'Zeichnung', exact: true }).click()
     await sleep(600)
     await shot('5-drawing')
+    // Scenes: the hand puts the part down, the button then offers the way back; the second scene has another button
+    await f.getByRole('button', { name: 'Ausprobieren', exact: true }).click()
+    await f.getByRole('button', { name: 'Hinstellen', exact: true }).click({ timeout: 40000 })
+    await f.getByRole('button', { name: 'Wegnehmen', exact: true }).waitFor({ timeout: 60000 })
+    await shot('7-try')
+    check('scene has an action at each thing', (await f.locator('.m-act button:visible').allInnerTexts()).join() === 'Wegnehmen,Tasse anstoßen')
+    await f.locator('.m-bar:visible').getByRole('button', { name: 'Fallen lassen', exact: true }).click()
+    await f.locator('.m-act button').first().waitFor({ timeout: 20000 })
+    await shot('8-try-drop')
+    // Load test: more load with the slider, weak point, explanation
+    await f.getByRole('button', { name: '3 kg vorn', exact: true }).click()
+    const factor = () => f.locator('.m-result h2').innerText()
+    const before = await factor()
+    await f.getByRole('slider', { name: 'Aufgebrachte Last' }).focus()
+    for (let k = 0; k < 5; k++) await w.keyboard.press('ArrowRight')
+    check('load test: more load, smaller safety factor', /^Sicherheitsfaktor \d+,\d$/.test(before) && Number((await factor()).replace(/\D/g, '')) < Number(before.replace(/\D/g, '')), [before, await factor()])
+    await f.getByRole('button', { name: 'Schwachstelle finden' }).click()
+    await f.getByRole('button', { name: 'Ergebnis erklären' }).click()
+    await sleep(1500)
+    check('load test: weak point named', /Spitzenlast bei [\d,]+ % der Festigkeit/.test(await f.locator('.m-pill.tip').innerText()))
+    await shot('9-load')
+    // Size sliders: the shape follows, applying saves a version with new load tests
+    await f.getByRole('button', { name: '3D', exact: true }).click()
+    if (!(await f.locator('.m-sizes').isVisible())) await f.getByRole('button', { name: 'Größen', exact: true }).click()
+    await shot('10-sizes')
+    await f.locator('.m-sizes input[type=range]').fill('100')
+    await f.locator('.m-size', { hasText: '100 × 30 × 45 mm' }).waitFor({ timeout: 20000 })
+    await f.getByRole('button', { name: 'Übernehmen', exact: true }).isEnabled()
+    check('size slider: nothing saved yet', (await inv('hub.artifacts.list', p.id))[0].version === 6)
+    await sleep(800)
+    await shot('11-sizes-changed')
+    await f.getByRole('button', { name: 'Übernehmen', exact: true }).click()
+    for (let k = 0; k < 240 && (await inv('hub.artifacts.list', p.id))[0].version < 7; k++) await sleep(250)
+    await sleep(2500)
+    f = await frame()
+    check('size slider: new version is shown', /100 × 30 × 45 mm/.test(await f.locator('.m-size').innerText()))
+    await f.getByRole('button', { name: '3 kg vorn', exact: true }).click()
+    check('size slider: load test computed again', (await factor()) !== before, [before, await factor()])
+    await shot('12-sizes-saved')
+    // Building instructions, with the new width from the slider in the text
+    await f.getByRole('button', { name: 'Anleitung', exact: true }).click()
+    await shot('13-steps')
+    await f.getByRole('button', { name: 'Los geht’s', exact: true }).click()
+    check('steps: current size in the text', /Schritt 1 von 2[\s\S]*100 mm lang/.test(await f.locator('.m-steps').innerText()))
+    await sleep(600)
+    await shot('14-step')
     // Library and full page, older version with its scripts
     await w.getByText('Deine Bibliothek', { exact: true }).first().click()
     await sleep(2500)
@@ -170,6 +247,7 @@ return box(1, 1, 1)`
     console.log('    ', JSON.stringify(sizes))
     check('six files', files.length === 6 && Object.values(sizes).every((n) => n > 1000), sizes)
     check('STEP content', readFileSync(join(folder, 'Exporte', 'Haltewinkel.step'), 'utf8').includes("PRODUCT('Haltewinkel'"))
+    check('PDF: drawing and instructions', (readFileSync(join(folder, 'Exporte', 'Haltewinkel.pdf'), 'latin1').match(/\/Type\s*\/Page\b/g) || []).length === 3)
     if (errors.length) failed.push(`page errors: ${errors.join(' | ')}`)
     if (failed.length) throw new Error(`${failed.length} failed: ${failed.join(', ')}`)
   } catch (e) {

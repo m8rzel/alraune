@@ -42,6 +42,7 @@ src/main/locations/        Docker and SSH locations (detection, folders, contain
                            the check script cleans up old run folders (STALE_RUN_SWEEP), orphaned containers only after confirmation
 src/main/net/online.ts     Network status only from the operating system (net.isOnline) for messages; never blocks anything
 src/main/dictation/        Dictation via the native Swift helper (native/dictation, on-device speech recognition only),
+                           or its recording plus a downloaded local model in an own process (worker.ts, model.ts),
                            one process at a time, ends on stop, window close/reload, app quit or after 10 min
 src/main/github/           GitHub via the user's gh CLI: status, repos (read-only), clone as project, add repo as remote
                            (origin, or "github" next to a foreign origin, with a check for shared history); never signs in, never pushes
@@ -845,6 +846,11 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   quotas and permissions (read-only) and uploading attachments (`attachments.data*`, chunks as Base64 ≤ 192 KiB,
   file name without path and without a leading dot). `trimResult` sends connectors without commands, URLs and environment, and
   permissions without folder and tool lists.
+- New project from the phone: `projects.folders`, `projects.makeFolder`, `projects.addFolder` (`src/main/projects/folders.ts`).
+  Only names of folders, only below the home folder, external drives and folders that already contain projects; hidden folders,
+  `~/Library` and the app's data folder never. Links are resolved first. A folder becomes a project only once, the home folder or a
+  whole drive never. `projects.create` (any path) stays reserved for the computer itself. If macOS asks for permission on the Mac, the
+  call ends after 10 s with a hint.
 - Artifact preview: `POST /leitstand/remote/artifact-token {artifactId}` (with header) → token for 10 min, bound to the
   Tailscale node. `GET /leitstand/artifact/<token>/<path>` needs no `x-leitstand` header, because the
   app's WebView cannot set a header for subresources; `whois` still applies. Resolution and CSP as with the
@@ -901,15 +907,47 @@ coarser, which only affects the view.
   a strict CSP and 90 seconds. Its answer is untrusted and checked (`answer.ts`).
 - **View** (`src/cad/viewer.ts`, three.js): rotate, standard views, section, measuring with snapping to circle centers, parts, drawing.
   `#lang=de` sets the language, `#thumb` shows only the part (thumbnails).
-- **Drawing** (`src/cad/drawing.ts`): A3, first-angle projection, with overall sizes and hole diameters. No tolerances, no
-  further dimensions.
+- **Try it** (`src/cad/try/`): scenes of the model in use, plain data in the page (`src/shared/model-scene.ts`): room, things, actions (push,
+  place with the hand, move a lid, drawer or crank, drop). `model_scenes` checks them (`scene-schema.ts`), exchanges only the scenes of the saved page
+  (`withExtras`, no new build) and answers with a film strip and a report of what fell, moved or overlaps. `model_update` keeps them.
+  - Physics is our own (`physics.ts`: position based, points of one surface against the distance field of the other, `shapes.ts`),
+    because ready-made engines with hollow shapes do not fit into a page of 1.9 MB. Things are rigid: no bending, no breaking.
+    A clip therefore passes through its pipe while the hand moves it; for `move` the report names how deep a part goes into others.
+    Walls thinner than the grid of the distance field get a finer grid (`meshField`), otherwise contents sink through them.
+  - `move`: the way of a part is a function of its progress 0 … 1 (`movedPose`); button, hand and pointer (`pull`) only change the
+    progress. If a free thing gets squeezed, the part goes back. `handle()` finds knob, bar or edge for the hand.
+  - A thing consists of its bodies (`things.ts`) and its look (`things-view.ts`); both share origin and size, change them together.
+    Rooms: `ROOM_SHAPES` and `rooms.ts`. Everything is drawn from code, there are no image or model files.
+  - The scene has its own renderer, created when the tab is opened. At rest nothing is computed or drawn.
+- **Load tests** (`src/cad/load/`, types in `src/shared/model-load.ts`): `model_loads` computes named cases, each becomes a tab.
+  - Computed in the builder window (`alrauneLoads`, `all.ts`), never in the page: `run.ts` fills the part with up to 34,000 cubes (partly filled
+    ones count partly), `solver.ts` solves the equilibrium (own code: conjugate gradients with multigrid). The page
+    gets per point of a refined surface: share of the strength, movement, area (`MODEL_LOADS_ID`). `refine()` must give the same points
+    in the computation and in the view, so change it only together with a new data format.
+  - Linear: twice the load is twice the stress, therefore arrow and slider only scale. Not covered: buckling, fatigue,
+    slipping, contact, print defects. The page always says that it is an estimate.
+  - Prints: walls solid, inside weaker by infill, layers weaker across `up`. Material values (`MATERIALS`) are data sheets rounded down; the factors
+    for warmth and lasting load are our own cautious assumptions.
+  - `model_update` computes the cases again; cases whose areas no longer hit the part are removed and named to the agent.
+  - `tests/cad-load.test.ts` compares with textbook formulas (stress within 8 %, bending within 6 %). Run it after every change to the solver.
+- **Size sliders** (`src/cad/sizes.ts`, `src/main/cad/sizes.ts`): `param('Width', 60, { min, max, step, unit })` in the source declares a size;
+  the build tries both ends of every slider and warns the agent. The sandboxed page cannot build, so it asks the app by `postMessage`
+  (`useModelSizes`, only from the own iframe; without an answer, as in a share link, there are no sliders). Preview builds from the stored
+  source with other numbers, clamped to the declared limits. "Apply" writes the numbers into the source and saves a version; load tests are
+  computed again, their areas go along with the faces and holes they lie on (`src/shared/model-move.ts`).
+- **Building instructions** (`src/cad/steps.ts`, data in `src/shared/model-steps.ts`): `model_steps` stores material, tools and steps in the page; each step
+  names the parts it adds and the way they come from. `checkSteps` finds unknown, repeated and forgotten parts. `{Label}` or
+  `{Label - 36}` in a text is computed from the sliders; for texts with plain numbers the tab warns once the sizes differ from those they were written for (`otherSizes`). The PDF export (`src/main/cad/instructions.ts`) adds them after the drawing, with one picture per step from the viewer.
+- **Drawing** (`src/cad/drawing.ts`): A3, first-angle projection, with overall sizes, steps and wall thicknesses, hole positions (equal distances summed up,
+  pitch circles), diameters and radii. `src/cad/dimensions.ts` decides what gets a number and keeps numbers apart; each size appears once. No tolerances.
+  Patterns such as teeth and depths of blind holes in crowded views get no numbers.
 - **Export** (`src/main/cad/models.ts`): STEP and the print files (3MF, STL) are built anew from the source, exact or with a fine mesh,
   not taken from the mesh in the page.
 - **Bundles** (`cad.vite.ts`): `out/cad/` with builder, viewer and `occt-wasm.wasm`. The kernel (Open CASCADE, LGPL-2.1 with exception)
   stays a separate file outside the app archive (`asarUnpack`) so it can be replaced; do not inline it.
 - Traps: `box({ at })` is the center, `cylinder({ at })` the center of the base. The kernel never returns a coarser mesh once
   a finer one exists, so mesh from coarse to fine.
-- Check run: `scripts/check-models.cjs` (after `npx electron-vite build`). Not included yet: motion, load tests, sliders.
+- Check run: `scripts/check-models.cjs` (after `npx electron-vite build`).
 
 ## Library vs. the draft (docs/design/Library.dc.html)
 

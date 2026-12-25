@@ -92,6 +92,19 @@ function loadNativeAvailability(): Promise<DictationAvailability> {
   return nativeAvailability
 }
 
+const MODEL_HINT_KEY = 'leitstand.dictationModelHint'
+/** Once, after the first dictation with the macOS recognition: there is a model that copes with mixed languages. */
+async function hintBetterModel(open: () => void): Promise<void> {
+  try {
+    if (localStorage.getItem(MODEL_HINT_KEY)) return
+    localStorage.setItem(MODEL_HINT_KEY, '1')
+    if ((await invoke('dictation.settings')).engine === 'system')
+      toast.withAction(t('Mixed languages are often misheard. A better speech model is available in the settings.'), t('Settings'), open)
+  } catch {
+    /* only a hint */
+  }
+}
+
 /** Where dictation reads and writes text (the input field). */
 interface DictationHost {
   get: () => { text: string; caret: number }
@@ -104,6 +117,7 @@ interface DictationHost {
  * Web Speech only as a fallback if the helper is missing (e.g. outside macOS).
  */
 export function useDictation(host: DictationHost) {
+  const { openSettings } = useStore()
   const [native, setNative] = useState<DictationAvailability | null>(null)
   const [state, setState] = useState<DictationState>(IDLE)
   const stateRef = useRef(state)
@@ -165,6 +179,7 @@ export function useDictation(host: DictationHost) {
     }
     else if (ev.kind === 'final') {
       if (isActive(s)) settle(commit(s, ev.text))
+      if (ev.text) void hintBetterModel(() => openSettings('general'))
     } else if (ev.kind === 'error') {
       toast.error(ev.message)
       // What was recognized until then stays (as with an end without a final result)

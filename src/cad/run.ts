@@ -2,8 +2,8 @@
 // hidden builder window (src/main/cad/builder.ts) and in tests; never in the main process, because the code comes from
 // an agent or, with a shared project, from someone else.
 import * as B from 'brepjs'
-import { MODEL_MAX_PARTS, packGeometry, type BuildRequest, type BuildResult, type MeshPart, type ModelCircle, type ModelGeometry, type ModelPartInfo, type Vec3 } from '@shared/model3d'
-import { drawingSvg } from './drawing'
+import { limitSize, MODEL_MAX_PARTS, packGeometry, sizeLabels, SIZES_MAX, type BuildRequest, type BuildResult, type MeshPart, type ModelCircle, type ModelGeometry, type ModelPartInfo, type ModelSize, type Vec3 } from '@shared/model3d'
+import { drawingSvg, type Places } from './drawing'
 
 /** Error in the code of the model, with the line in the source where known */
 export class ModelError extends Error {}
@@ -42,7 +42,26 @@ function describe(err: unknown): string {
   return String(err)
 }
 
-async function evaluate(source: string, logs: string[]): Promise<unknown> {
+/** param(label, value, { min, max, step, unit }) in the source: a size with a slider */
+function paramOf(source: string, given: Record<string, number>, sizes: ModelSize[]): (label: unknown, value: unknown, o?: Partial<ModelSize>) => number {
+  const written = sizeLabels(source)
+  return (label, value, o = {}) => {
+    if (typeof label !== 'string' || !label.trim() || label.length > 40) throw new Error('param needs a label of at most 40 characters')
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`param "${label}": the value has to be a number`)
+    if (written.filter((x) => x === label).length !== 1) throw new Error(`param "${label}": write it exactly once in the source, with text and number directly in the call: param('${label}', ${value}, { min, max })`)
+    const { min, max, unit = 'mm' } = o
+    if (typeof min !== 'number' || typeof max !== 'number' || !(min < max) || value < min || value > max) throw new Error(`param "${label}" needs min and max around the value ${value}`)
+    const step = o.step ?? ((max - min) % 1 || min % 1 || value % 1 ? 0.1 : 1)
+    if (!(step > 0)) throw new Error(`param "${label}": step has to be more than 0`)
+    if (sizes.length >= SIZES_MAX) throw new Error(`At most ${SIZES_MAX} sizes with param; the others stay constants`)
+    const s: ModelSize = { label, value, min, max, step, unit: String(unit).slice(0, 6) }
+    if (Object.hasOwn(given, label)) s.value = limitSize(s, given[label])
+    sizes.push(s)
+    return s.value
+  }
+}
+
+async function evaluate(source: string, logs: string[], param: unknown): Promise<unknown> {
   const log = (...a: unknown[]): void => {
     if (logs.length < 50) logs.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x) ?? String(x))).join(' ').slice(0, 500))
   }
@@ -50,8 +69,8 @@ async function evaluate(source: string, logs: string[]): Promise<unknown> {
   const offset = wrapperOffset()
   try {
     // The inner function allows the code to reuse names such as "box" for its own constants
-    const fn = new Function(...NAMES, 'console', `return (async()=>{\n${source}\n})()`)
-    return await fn(...NAMES.map((n) => (B as unknown as Record<string, unknown>)[n]), quiet)
+    const fn = new Function(...NAMES, 'param', 'console', `return (async()=>{\n${source}\n})()`)
+    return await fn(...NAMES.map((n) => (B as unknown as Record<string, unknown>)[n]), param, quiet)
   } catch (e) {
     const line = lineOf(e, offset)
     throw new ModelError(`${line ? `Line ${line}: ` : ''}${describe(e)}`)
@@ -128,6 +147,25 @@ function circlesOf(parts: Part[]): ModelCircle[] {
   return [...out.values()]
 }
 
+/** Screws, pegs and the like: far smaller than the whole. Their sizes would only hide the others in a drawing. */
+function smallParts(parts: Part[], bounds: B.Bounds3D[]): Part[] {
+  const size = (b: B.Bounds3D): number => Math.max(...sizeOf(b))
+  const whole = Math.max(...bounds.map(size))
+  return parts.length < 4 ? [] : parts.filter((_, i) => size(bounds[i]) < whole * 0.15)
+}
+
+/** Corners of the small parts per axis, without those where a large part has one as well */
+function placesOf(small: Part[], large: Part[]): Places {
+  const corners = (list: Part[]): Places => {
+    const out: [Set<number>, Set<number>, Set<number>] = [new Set(), new Set(), new Set()]
+    for (const p of list) for (const e of B.getEdges(p.shape)) for (const at of [0, 1]) B.curvePointAt(e, at).forEach((x, k) => out[k].add(round(x, 2)))
+    return [[...out[0]], [...out[1]], [...out[2]]]
+  }
+  if (!small.length) return [[], [], []]
+  const [a, b] = [corners(small), corners(large)]
+  return a.map((l, k) => l.filter((x) => !b[k].some((y) => Math.abs(x - y) < 0.02))) as Places
+}
+
 export async function gzip(bytes: Uint8Array): Promise<Uint8Array> {
   const stream = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream('gzip'))
   return new Uint8Array(await new Response(stream).arrayBuffer())
@@ -143,9 +181,37 @@ export function toBase64(b: Uint8Array): string {
 export const stepAscii = (s: string): string =>
   s.replace(/[^\x00-\x7f]+/g, (x) => `\\X2\\${Array.from({ length: x.length }, (_, i) => x.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join('')}\\X0\\`)
 
+/** Builds the model with each slider at both ends, then with all of them, so that the agent hears about it and not the user */
+async function tryEnds(req: BuildRequest, sizes: ModelSize[], solids: number[]): Promise<string[]> {
+  const until = Date.now() + 8000
+  const ends = (k: 'min' | 'max') => Object.fromEntries(sizes.map((s) => [s.label, s[k]]))
+  const cases = [...sizes.flatMap((s) => [{ [s.label]: s.min }, { [s.label]: s.max }]), ...(sizes.length > 1 ? [ends('min'), ends('max')] : [])]
+  const out: string[] = []
+  for (const [i, given] of cases.entries()) {
+    if (Date.now() > until) {
+      out.push(`Sliders: only ${i} of ${cases.length} end positions were tried, the model takes long to build.`)
+      break
+    }
+    let bad = ''
+    try {
+      const parts = toParts(await evaluate(req.source, [], paramOf(req.source, given, [])), req.title)
+      const broken = parts.find((p, k) => {
+        const n = B.getSolids(p.shape).length
+        return !n || n > (solids[k] ?? 1) || !B.isValid(p.shape)
+      })
+      if (broken) bad = `"${broken.name}" is empty, falls apart or is not a valid solid`
+    } catch (e) {
+      bad = describe(e)
+    }
+    if (bad) out.push(`Slider problem at ${Object.entries(given).map(([l, v]) => `${l} ${v}`).join(', ')}: ${bad}. Derive the other sizes from it or narrow the limits.`)
+  }
+  return out
+}
+
 export async function buildModel(req: BuildRequest): Promise<BuildResult> {
   const logs: string[] = []
-  const parts = toParts(await evaluate(req.source, logs), req.title)
+  const sizes: ModelSize[] = []
+  const parts = toParts(await evaluate(req.source, logs, paramOf(req.source, req.sizes ?? {}, sizes)), req.title)
   const warnings: string[] = []
   const bounds = parts.map((p) => B.getBounds(p.shape))
   const infos = parts.map((p, i): ModelPartInfo => {
@@ -189,7 +255,8 @@ export async function buildModel(req: BuildRequest): Promise<BuildResult> {
     else
       try {
         const whole = parts.length === 1 ? parts[0].shape : B.compound(parts.map((p) => p.shape) as never)
-        drawing = drawingSvg(B, whole as B.AnyShape, req.title, circles)
+        const small = smallParts(parts, bounds)
+        drawing = drawingSvg(B, whole as B.AnyShape, req.title, small.length ? circlesOf(parts.filter((p) => !small.includes(p))) : circles, placesOf(small, parts.filter((p) => !small.includes(p))))
       } catch (e) {
         warnings.push(`No drawing: ${describe(e)}`)
       }
@@ -209,6 +276,8 @@ export async function buildModel(req: BuildRequest): Promise<BuildResult> {
     if (!zipped) throw new ModelError('The model is too detailed to display. Simplify it (fewer small features, no modeled threads or textures).')
     data = toBase64(zipped)
   }
+  // With given sizes a user is moving a slider: that has to be fast
+  if (req.want === 'view' && !req.sizes && sizes.length) warnings.push(...(await tryEnds(req, sizes, infos.map((p) => p.solids))))
   return {
     parts: infos,
     size,
@@ -216,6 +285,7 @@ export async function buildModel(req: BuildRequest): Promise<BuildResult> {
     volume: round(infos.reduce((n, p) => n + p.volume, 0)),
     area: round(infos.reduce((n, p) => n + p.area, 0)),
     warnings,
+    sizes,
     logs,
     data
   }

@@ -1,7 +1,7 @@
 // IPC channels and types: move a thread to another project, pinned files, storage display per project
 // with cleanup of orphaned worktrees, CLI path and terminal for the harness login, artifact lookup.
 // Mixed into LeitstandApi (src/shared/ipc.ts).
-import type { Artifact, HarnessId, HarnessInfo, Thread } from '../types'
+import type { Artifact, HarnessId, HarnessInfo, Project, Thread } from '../types'
 import type { HarnessLoginHint } from './harness-login'
 
 // ---------- Move thread ----------
@@ -62,6 +62,24 @@ export interface PinnedFile {
 
 /** Upper limit for .leitstand/icon.png (the UI saves 256 × 256 px). */
 export const PROJECT_ICON_MAX_BYTES = 512 * 1024
+
+// ---------- Folders for a new project from the phone ----------
+
+export interface FolderListing {
+  path: string
+  name: string
+  /** null = the way up ends here. */
+  parent: string | null
+  /** Name of the active project that already uses this folder. */
+  project: string | null
+  /** false = too wide for a project (home folder, whole drive). */
+  selectable: boolean
+  folders: { name: string; path: string; project: string | null }[]
+  /** This many more folders are not listed. */
+  more: number
+  /** Shortcuts: home folder, folders with projects, external drives. */
+  places: { name: string; path: string }[]
+}
 
 // ---------- Storage ----------
 
@@ -134,6 +152,13 @@ export interface ProjectToolsApi {
   'projects.icons': () => Record<string, string>
   /** Save a PNG (data URL) as the project's icon; null removes it. */
   'projects.setIcon': (projectId: string, dataUrl: string | null) => void
+
+  /** Phone app: folders below `path`; null = where most projects lie. Only names of folders, only in approved places. */
+  'projects.folders': (path: string | null) => FolderListing
+  /** Phone app: create a folder in `parent`; returns its path. */
+  'projects.makeFolder': (parent: string, name: string) => string
+  /** Phone app: turn an existing folder into a project (each folder only once). */
+  'projects.addFolder': (input: { path: string; name: string }) => Project
 
   'projects.pins.list': (projectId: string) => PinnedFile[]
   /** File picker (starts in the project folder) and pin. Only paths inside the project folder (realpath). */

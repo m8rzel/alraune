@@ -91,6 +91,9 @@ describe('remote control (remote.ts)', () => {
     expect(sanitizeArgs('threads.start', [{ projectId: 'p1', title: 'T', prompt: 'Mach was', harness: 'codex', fromDraft: true, worktreePath: '/etc' }])).toEqual([
       { projectId: 'p1', title: 'T', prompt: 'Mach was', harness: 'codex' }
     ])
+    expect(sanitizeArgs('projects.folders', [])).toEqual([null])
+    expect(sanitizeArgs('projects.addFolder', [{ path: '/a', name: 'A', id: 'x', instructions: 'y' }])).toEqual([{ path: '/a', name: 'A' }])
+    expect(() => sanitizeArgs('projects.addFolder', [null])).toThrow('Ungültiger Wert')
     expect(() => sanitizeArgs('chat.send', ['p1', '   '])).toThrow('Text fehlt')
     expect(() => sanitizeArgs('threads.get', [42])).toThrow('Ungültiger Wert')
   })

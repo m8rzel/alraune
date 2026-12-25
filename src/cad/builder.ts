@@ -3,11 +3,13 @@
 import { OcctWasmAdapter, registerKernel } from 'brepjs'
 import { OcctKernel } from 'occt-wasm'
 import type { BuildAnswer, BuildRequest } from '@shared/model3d'
+import { runLoads, type LoadAnswer, type LoadRequest } from './load/all'
 import { buildModel, ModelError } from './run'
 
 declare global {
   interface Window {
     alrauneBuild: (req: BuildRequest) => Promise<BuildAnswer>
+    alrauneLoads: (req: LoadRequest) => Promise<LoadAnswer>
   }
 }
 
@@ -21,3 +23,6 @@ window.alrauneBuild = async (req) => {
     return { ok: false, error: e instanceof ModelError ? e.message : `The CAD kernel failed: ${e instanceof Error ? e.message : String(e)}` }
   }
 }
+
+// Needs no kernel, only the finished mesh
+window.alrauneLoads = runLoads

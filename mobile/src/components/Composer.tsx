@@ -10,6 +10,7 @@ import { errorText } from '@/api/transport'
 import { localeTag, t } from '@/i18n'
 import { afterSheet } from '@/lib/afterSheet'
 import { joinAttachments, ONLY_ATTACHMENTS_TEXT } from '@/lib/attachments'
+import { correctTerms, dictationTerms } from '@/lib/dictationTerms'
 import { speechModule } from '@/lib/speech'
 import { readDraft, saveDraft } from '@/lib/drafts'
 import { pickFile, UPLOAD_CANCELLED, uploadFile, type PickSource } from '@/lib/upload'
@@ -434,7 +435,7 @@ function useDictation(text: string, setText: (s: string) => void) {
       unsubscribe()
       subs.current = [
         mod.addListener('result', (e) => {
-          const heard = e.results[0]?.transcript ?? ''
+          const heard = correctTerms(e.results[0]?.transcript ?? '')
           const next = join(base.current, heard)
           setText(next)
           // After a final result recognition starts over – keep the text so far
@@ -451,7 +452,7 @@ function useDictation(text: string, setText: (s: string) => void) {
         }),
       ]
       setRecording(true)
-      mod.start({ lang: localeTag(), interimResults: true, continuous: true, addsPunctuation: true, volumeChangeEventOptions: { enabled: true, intervalMillis: 120 } })
+      mod.start({ lang: localeTag(), interimResults: true, continuous: true, addsPunctuation: true, contextualStrings: dictationTerms().slice(0, 100), volumeChangeEventOptions: { enabled: true, intervalMillis: 120 } })
     } catch (err) {
       unsubscribe()
       setRecording(false)

@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { buildModel, stepAscii } from '../src/cad/run'
 import { stlFile, threeMfFile, weld } from '../src/main/cad/mesh-files'
 import { MODEL_EXAMPLES } from '../src/main/mcp/model-guide'
-import { unpackGeometry, type MeshPart } from '../src/shared/model3d'
+import { unpackGeometry, writeSizes, type MeshPart } from '../src/shared/model3d'
 
 beforeAll(async () => {
   registerKernel('occt-wasm', OcctWasmAdapter.fromKernel((await OcctKernel.init({ wasm: readFileSync('node_modules/occt-wasm/dist/occt-wasm.wasm') })) as never))
@@ -58,6 +58,10 @@ describe('building', () => {
     expect(drawing).toContain('>Ø2,5<')
     expect(drawing).toContain('20,5 × 30 × 5 mm')
   })
+  it('dimensions holes, walls and roundings in the drawing', async () => {
+    const { drawing } = geometry((await view(MODEL_EXAMPLES[Object.keys(MODEL_EXAMPLES)[0]])).data)
+    for (const n of ['25', '20', '15', '5', '45', '60', '2× Ø6', 'R4']) expect(drawing).toContain(`>${n}<`)
+  })
   it('leaves no seam where joined bodies are flush', async () => {
     const g = geometry((await view('return shape(box(60, 30, 5)).fuse(box(5, 30, 45)).val')).data)
     // An L profile has 18 straight edges
@@ -99,5 +103,32 @@ describe('building', () => {
     expect(step).toContain('SI_UNIT(.MILLI.,.METRE.)')
     expect(/[^\x00-\x7f]/.test(step)).toBe(false)
     expect(stepAscii('a–b')).toBe('a\\X2\\2013\\X0\\b')
+  })
+})
+
+describe('sizes with a slider', () => {
+  const source = "const w = param('Width', 60, { min: 40, max: 120 })\nconst hole = param('Hole', 6, { min: 3, max: 10, step: 0.5 })\nreturn shape(box(w, 30, 5)).cut(cylinder(hole / 2, 9, { at: [w / 2, 15, -2] })).val"
+  it('reports them and builds with other numbers within the limits', async () => {
+    const r = await view(source)
+    expect(r.sizes).toEqual([{ label: 'Width', value: 60, min: 40, max: 120, step: 1, unit: 'mm' }, { label: 'Hole', value: 6, min: 3, max: 10, step: 0.5, unit: 'mm' }])
+    expect(r.warnings).toEqual([])
+    const other = await buildModel({ source, title: 'Test', want: 'view', sizes: { Width: 80, Hole: 99 } })
+    expect(other.size).toEqual([80, 30, 5])
+    expect(other.sizes.map((s) => s.value)).toEqual([80, 10])
+  })
+  it('gives the same part once the numbers are written into the source', async () => {
+    const next = writeSizes(source, { Width: 80, Hole: 4.5 })
+    expect(next).toContain("param('Width', 80, {")
+    expect(next).toContain("param('Hole', 4.5, {")
+    expect((await view(next)).volume).toBe((await buildModel({ source, title: 'Test', want: 'view', sizes: { Width: 80, Hole: 4.5 } })).volume)
+  })
+  it('warns when an end of a slider breaks the part', async () => {
+    const r = await view("const w = param('Width', 60, { min: 10, max: 80 })\nreturn shape(box(w, 30, 5)).cut(box(20, 40, 9, { at: [10, 15, 2] })).val")
+    expect(r.warnings.join()).toContain('Slider problem at Width 10')
+    expect(r.warnings).toHaveLength(1)
+  })
+  it('asks for a number that a slider can change', async () => {
+    await expect(view("const n = 60\nreturn box(param('Width', n, { min: 1, max: 99 }), 5, 5)")).rejects.toThrow('exactly once')
+    await expect(view("return box(param('Width', 60, { min: 70, max: 99 }), 5, 5)")).rejects.toThrow('min and max')
   })
 })

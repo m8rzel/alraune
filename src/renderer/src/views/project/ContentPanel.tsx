@@ -7,6 +7,7 @@ import { AttachmentContent } from '../../components/Attachments'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { SimulatorPane } from '../../components/simulator/SimulatorPane'
 import { ArtifactDetail } from '../../components/hub/ArtifactDetail'
+import { useModelSizes } from '../../components/hub/useModelSizes'
 import { DesignViewer } from '../../components/hub/DesignViewer'
 import { CurrentMarkdown } from '../../components/hub/DocPins'
 import { IconButton, Spinner } from '../../components/ui'
@@ -58,6 +59,8 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
   const [design, setDesign] = useState<boolean | null>(null)
   // 3D model: a page that runs as it is, without the editing surface
   const [model, setModel] = useState(false)
+  const modelFrame = useRef<HTMLIFrameElement>(null)
+  useModelSizes(modelFrame, a?.id, model)
   // Only re-detect for a different artifact (spinner); a new version (e.g. edited together) keeps the
   // view in place so selection, zoom and scroll stay – it is still checked (a draft can become a design)
   const designFor = useRef<string | null>(null)
@@ -91,11 +94,11 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
     if (h) setDetail(h)
     else toast.error(t('This artifact has no versions or comments.'))
   }
-  const btn = 'flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink'
+  const btn = 'flex h-7 min-w-0 items-center gap-1.5 truncate rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink'
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-3">
-        <span className="mr-1 text-[12px] text-faint">
+        <span className="mr-1 whitespace-nowrap text-[12px] text-faint">
           {model ? t('3D model') : KIND_TINT[a.kind].label} · v{a.version}
         </span>
         <button type="button" className={btn} onClick={() => void openDetail()}>
@@ -121,7 +124,7 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
       {/* Design or old HTML draft: one and the same surface – the first change converts a draft without ending the editing */}
       {url && a.kind === 'html' && design !== null && !model && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} showBoard={design ? board : undefined} asDraft={!design} />}
       {url && a.kind === 'html' && design === false && model && (
-        <iframe key={`${a.version}#${nonce}`} title={a.title} src={`${url}?v=${a.version}#lang=${getLocale()}`} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />
+        <iframe ref={modelFrame} key={`${a.version}#${nonce}`} title={a.title} src={`${url}?v=${a.version}#lang=${getLocale()}`} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />
       )}
       {/* Markdown rendered like in the chat (with comment pins) instead of the preview page in the iframe */}
       {url && a.kind === 'markdown' && <CurrentMarkdown key={`${a.id}#${nonce}`} artifact={a} />}

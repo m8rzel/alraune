@@ -1,7 +1,9 @@
 // Cheat sheet for model_create, returned by model_guide. Every call in the examples is checked by tests/cad-run.test.ts.
 export const MODEL_EXAMPLES: Record<string, string> = {
   bracket: `// Angle bracket with two screw holes and an inner fillet
-const width = 60, depth = 30, height = 45, wall = 5, hole = 6
+const width = param('Width', 60, { min: 55, max: 120 }), height = param('Height', 45, { min: 25, max: 100 })
+const hole = param('Hole', 6, { min: 3, max: 10, step: 0.5 })
+const depth = 30, wall = 5
 const base = box(width, depth, wall)
 const back = box(wall, depth, height)
 const holes = [25, 45].map((x) => cylinder(hole / 2, wall + 2, { at: [x, depth / 2, -1] }))
@@ -46,7 +48,7 @@ export const MODEL_BOUNDARY =
 export const modelGuide = (): string => `# Building 3D models
 
 The code is plain JavaScript (async, no import/export) that ends with \`return\`. All functions of brepjs are already in scope. Units are millimeters, Z points up, "front" is seen along +Y. Angles in rotate() are degrees.
-Return one shape or a list \`[{ shape, name, color: '#rrggbb' }, …]\` for several parts. Put the dimensions as named constants at the top, so later changes only touch numbers. console.log() output comes back in the answer.
+Return one shape or a list \`[{ shape, name, color: '#rrggbb' }, …]\` for several parts. Put the dimensions as named constants at the top, so later changes only touch numbers. Sizes the user may want to change get a slider: \`const width = param('Width', 60, { min: 40, max: 120, step: 1 })\` returns the number; label in the language of the user, text and number written directly in the call. Give two to six such sizes, with limits within which the part still works, and derive everything else from them (positions of holes, ribs), so that no value breaks the shape; a title must not contain a size that a slider changes; the build tries both ends of every slider and warns. \`unit: '°'\` or \`unit: ''\` for angles and counts. console.log() output comes back in the answer.
 
 ## Solids
 - \`box(x, y, z)\` starts at the origin and grows into +X +Y +Z. Careful: with \`{ at: [x, y, z] }\` that point is the CENTER of the box; \`{ centered: true }\` centers it on the origin. To place a corner, use \`shape(box(x, y, z)).translate([x0, y0, z0]).val\`.
@@ -66,10 +68,20 @@ Wrap in \`shape(x)\`, chain, finish with \`.val\`: \`.fuse(b)\`, \`.cut(b)\`, \`
 - Parts that are to be fitted together need clearance: about 0.2 mm for printing. Walls for printing at least 1.2 mm.
 - Model screws as holes: M3 3.4, M4 4.5, M5 5.5, M6 6.6 mm. No modeled threads, they make the model heavy.
 - Use model_check first and look at the picture and the numbers: size, volume, one body per part, no overlaps. Only then model_create or model_update.
-- State assumed dimensions in your reply. The numbers do not prove strength or safety; for load-bearing parts say so.
+- If the part holds, carries, clips onto or moves something, show it in use afterwards with model_scenes; its description explains the scenes. Compute with model_loads how much it can take, and strengthen the weak point if a case does not pass. If it is put together from several parts or with screws or glue, add building instructions with model_steps; model it as separate parts for that, in their final position.
+- State assumed dimensions in your reply. Load tests are estimates, not proof of strength or safety; for load-bearing parts say so.
 
 ${MODEL_BOUNDARY}
 
 ## Examples
 ${Object.values(MODEL_EXAMPLES).map((e) => `\`\`\`js\n${e}\n\`\`\``).join('\n\n')}
 `
+
+export const SCENE_GUIDE = `Coordinates in mm: x to the right, y away from the viewer, z up. The viewer looks from negative y.
+- Rooms: workshop, desk and kitchen have a table: top at z = 0, from the wall y = 0 to y = -640 (desk -720), floor far below. hallway and studio have no table: floor at z = 0; hallway has the wall y = 0, studio has no wall. Keep x between -250 and 450 for things on the wall (left of it hangs a tool board, pictures or a shelf). Things on a wall in the workshop: about z 300 to 700, in the hallway about z 1500.
+- model.at is where the origin of the model lies: a wall hook modeled with its back at y = 0 stands at y = 0.
+- Hanging things (backpack, bag, headphones, keys, weight, hammer, screwdriver) have their origin at the inside top of the loop or the underside of the head: give the point they rest on. Their loop is open along y, so a hook arm pointing to the viewer goes through it; turn [0, 0, 90] for an arm along x. Standing things (mug, bottle, book, phone, plant, ball, box, board) have it in the middle of their underside. rod: middle of its axis, along x. custom: your own simple shapes.
+- Start 0.5 mm apart, never inside each other. Things are rigid: a clip does not bend, so let it be put on with a place action (the hand takes it from "from" over "via" to its place). Not modeled: bending, breaking, glue, screws. So a scene shows whether something hangs, fits, tips or falls, not whether it is strong enough; say so for load-bearing parts.
+- Moving parts (lid on a hinge, drawer, slider, screw, crank with gears) are separate parts of the model and get a move action; the report says if one runs into another on its way. Put something in or on them, so the scene shows what they are for. The user can pull them along that way with the pointer. Do not list them in loose. Whole turns (360, 720) let a crank go on turning. A knob, a bar or a tab gives the hand something to hold.
+- The arm should not hide the thing: it chooses its side itself; hand_from (place) and hand_at change that.
+- The user can also pull every free thing with the pointer.`

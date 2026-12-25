@@ -21,6 +21,7 @@ import { BrowserEngineSetting } from './BrowserEngineSetting'
 import { FontSizeSetting } from './FontSizeSetting'
 import { DevicesSettings } from './DevicesSettings'
 import { LiveSecretsSettings } from './LiveSecretsSettings'
+import { DictationSetting } from './DictationSetting'
 import { LiveWritesSetting } from './LiveWritesSetting'
 import { Button, IconButton, Modal, ProjectIcon } from '../ui'
 import { act, invoke, useApi } from '../../lib/api'
@@ -132,6 +133,7 @@ function CoordinatorDefault() {
 
 function General() {
   const [theme, setTheme] = useTheme()
+  const dictation = useApi('dictation.available', [])
   return (
     <>
       <Row label={t('Software update')} hint={t('New versions are checked for after launch and every 30 minutes and downloaded in the background.')}>
@@ -141,6 +143,11 @@ function General() {
         <Select<Locale> label={t('Language')} value={getLocale()} onChange={changeLocale} options={LOCALES.map((l) => ({ value: l.id, label: l.label }))} width={220} />
       </Row>
       <CoordinatorDefault />
+      {dictation.data?.available && (
+        <Row label={t('Dictation')} hint={t('How your voice becomes text when you press the microphone in the input field.')}>
+          <DictationSetting />
+        </Row>
+      )}
       <Row label={t('Appearance', undefined, 'theme')} hint={t('System follows the macOS setting.')}>
         <div className="grid max-w-[460px] grid-cols-3 gap-3">
           <ThemeCard id="system" label={t('System')} icon={<Monitor size={14} />} current={theme} onPick={setTheme} />

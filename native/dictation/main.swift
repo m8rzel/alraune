@@ -15,6 +15,10 @@
 // `--probe` only prints the state of the permissions, without a dialog and without recording.
 // `--locale <BCP-47>` sets the recognition language (Alraune passes the app language, e.g. en-US or de-DE);
 // without it the system language is used.
+// `--terms <lines>` names terms the recognition should expect (one per line, e.g. "Backend").
+// `--capture` only records and does not recognize (needs only the microphone permission): instead of partial/segment/final
+//   {"type":"audio","pcm":"…"}               16 kHz mono, 16-bit little-endian, base64
+// come out until it is stopped; the recognition is then done by Alraune's local model (src/main/dictation/worker.ts).
 import AVFoundation
 import Foundation
 import Speech
@@ -61,6 +65,14 @@ func requestedLocale() -> String? {
   let tag = args[i + 1].trimmingCharacters(in: .whitespaces)
   return tag.isEmpty ? nil : tag
 }
+
+func requestedTerms() -> [String] {
+  let args = CommandLine.arguments
+  guard let i = args.firstIndex(of: "--terms"), i + 1 < args.count else { return [] }
+  return args[i + 1].split(separator: "\n").map(String.init)
+}
+let terms = requestedTerms()
+let captureOnly = CommandLine.arguments.contains("--capture")
 
 func makeRecognizer() -> SFSpeechRecognizer? {
   if let tag = requestedLocale(), let r = SFSpeechRecognizer(locale: Locale(identifier: tag)) { return r }
@@ -117,7 +129,69 @@ func ensureSpeech() {
   }
 }
 
+// Level: RMS of the buffer in dB, -55…-10 dB mapped to 0…1; at most one value every 40 ms
+func level(of buffer: AVAudioPCMBuffer) -> Double? {
+  guard let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
+  let n = Int(buffer.frameLength)
+  var sum: Float = 0
+  for i in 0..<n { sum += ch[i] * ch[i] }
+  let rms = sqrt(sum / Float(n))
+  let db = 20 * log10(max(rms, 1e-7))
+  return Double(min(1, max(0, (db + 55) / 45)))
+}
+
+/** `--capture`: microphone → 16 kHz mono on stdout until stopped. */
+func runCapture() -> Never {
+  let engine = AVAudioEngine()
+  let input = engine.inputNode
+  let format = input.outputFormat(forBus: 0)
+  if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "No microphone found.") }
+  guard let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
+    let converter = AVAudioConverter(from: format, to: target)
+  else { fail("audio_failed", "Recording could not be started: format") }
+  var lastLevelAt = DispatchTime.now().uptimeNanoseconds
+  input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+    let room = AVAudioFrameCount(Double(buffer.frameLength) * 16_000 / format.sampleRate) + 64
+    if let pcm = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: room) {
+      var given = false
+      // .noDataNow instead of .endOfStream: the converter keeps its state for the next buffer
+      converter.convert(to: pcm, error: nil) { _, status in
+        if given {
+          status.pointee = .noDataNow
+          return nil
+        }
+        given = true
+        status.pointee = .haveData
+        return buffer
+      }
+      if pcm.frameLength > 0, let ch = pcm.int16ChannelData?[0] {
+        emit(["type": "audio", "pcm": Data(bytes: ch, count: Int(pcm.frameLength) * 2).base64EncodedString()])
+      }
+    }
+    let now = DispatchTime.now().uptimeNanoseconds
+    if now - lastLevelAt >= 40_000_000, let v = level(of: buffer) {
+      lastLevelAt = now
+      emit(["type": "level", "value": (v * 100).rounded() / 100])
+    }
+  }
+  engine.prepare()
+  do {
+    try engine.start()
+  } catch {
+    fail("audio_failed", "Recording could not be started: \(error.localizedDescription)")
+  }
+  emit(["type": "ready"])
+  // SIGTERM ends the process by default, which is right here: every buffer has already been written
+  while let line = readLine(strippingNewline: true) {
+    if line.trimmingCharacters(in: .whitespaces) == "stop" { break }
+  }
+  input.removeTap(onBus: 0)
+  engine.stop()
+  exit(0)
+}
+
 ensureMicrophone()
+if captureOnly { runCapture() }
 ensureSpeech()
 
 guard let recognizer = makeRecognizer() else { fail("unavailable", "There is no speech recognition for this language.") }
@@ -133,6 +207,7 @@ func makeRequest() -> SFSpeechAudioBufferRecognitionRequest {
   r.shouldReportPartialResults = true
   r.requiresOnDeviceRecognition = true
   if #available(macOS 13.0, *) { r.addsPunctuation = true }
+  r.contextualStrings = terms
   return r
 }
 
@@ -149,17 +224,7 @@ let engine = AVAudioEngine()
 let input = engine.inputNode
 let format = input.outputFormat(forBus: 0)
 if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "No microphone found.") }
-// Level: RMS of the buffer in dB, -55…-10 dB mapped to 0…1; at most one value every 40 ms
 var lastLevelAt = DispatchTime.now().uptimeNanoseconds
-func level(of buffer: AVAudioPCMBuffer) -> Double? {
-  guard let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
-  let n = Int(buffer.frameLength)
-  var sum: Float = 0
-  for i in 0..<n { sum += ch[i] * ch[i] }
-  let rms = sqrt(sum / Float(n))
-  let db = 20 * log10(max(rms, 1e-7))
-  return Double(min(1, max(0, (db + 55) / 45)))
-}
 input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
   currentRequest().append(buffer)
   let now = DispatchTime.now().uptimeNanoseconds

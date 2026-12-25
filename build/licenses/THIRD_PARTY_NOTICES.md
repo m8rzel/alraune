@@ -8,8 +8,8 @@ This file is generated (`node scripts/third-party-notices.cjs`). It lists the bu
 |---|---|
 | MIT | 236 |
 | ISC | 20 |
+| Apache-2.0 | 5 |
 | OFL-1.1 | 4 |
-| Apache-2.0 | 3 |
 | BSD-3-Clause | 3 |
 | BlueOak-1.0.0 | 2 |
 | Python-2.0 | 1 |
@@ -8279,6 +8279,14 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+### sherpa-onnx-linux-x64 2.0.4
+
+License: Apache-2.0 · Source: https://github.com/csukuangfj/sherpa-onnx
+
+### sherpa-onnx-node 2.0.4
+
+License: Apache-2.0 · Source: https://github.com/csukuangfj/sherpa-onnx
 
 ### side-channel 1.1.1
 

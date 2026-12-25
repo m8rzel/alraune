@@ -2,15 +2,34 @@
 // part in one self-contained page. Everything here is pure (no DOM, no Node), so the builder window, the viewer, the main
 // process and the tests share it.
 
+import type { LoadCase, LoadResult, ModelLoads } from './model-load'
+import type { ModelSteps } from './model-steps'
+import type { ModelScene } from './model-scene'
+
 /** Marker near the top of the page; the only thing that tells a model from any other HTML page. */
 export const MODEL_MARKER = '<meta name="alraune-model" content="1">'
 /** The marker has to be within the first bytes of the file */
 export const MODEL_HEAD_BYTES = 600
 export const MODEL_INFO_ID = 'alraune-model-info'
 export const MODEL_DATA_ID = 'alraune-model-data'
+/** Values of the load tests */
+export const MODEL_LOADS_ID = 'alraune-model-loads'
 export const MODEL_VIEWER_ID = 'alraune-model-viewer'
 /** Message of the page to the thumbnail window after its first picture */
 export const MODEL_DRAWN = 'alraune-model-drawn'
+
+/**
+ * Messages between the page and the app around it, only for the sliders: the page says `hello`, the app answers with `host`. Without an
+ * answer (share link, saved file) there are no sliders, because building needs the CAD kernel of the app.
+ */
+export const MODEL_SIZES_MESSAGE = 'alraune-model-sizes'
+/** A model with other sizes that is not saved; data: geometry as in the page */
+export interface ModelSizePreview {
+  info: Omit<ModelInfo, 'source' | 'scenes' | 'steps' | 'loads'>
+  data: string
+}
+export type SizesToApp = { type: typeof MODEL_SIZES_MESSAGE; op: 'hello' } | { type: typeof MODEL_SIZES_MESSAGE; op: 'preview' | 'save'; nr: number; sizes: Record<string, number> }
+export type SizesToPage = { type: typeof MODEL_SIZES_MESSAGE; op: 'host' } | { type: typeof MODEL_SIZES_MESSAGE; op: 'answer'; nr: number; error?: string; preview?: ModelSizePreview }
 
 export const isModelHead = (head: string): boolean => /^\s*<!doctype html>/i.test(head) && head.slice(0, MODEL_HEAD_BYTES).includes(MODEL_MARKER)
 
@@ -35,6 +54,31 @@ export interface ModelPartInfo {
   valid: boolean
 }
 
+/** A size the user can change with a slider; declared in the source with param() */
+export interface ModelSize {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  unit: string
+}
+export const SIZES_MAX = 12
+
+/** Within the limits and on a step */
+export function limitSize(s: ModelSize, v: number): number {
+  const x = s.min + Math.round((Math.min(s.max, Math.max(s.min, v)) - s.min) / s.step) * s.step
+  return Number(Math.min(s.max, x).toFixed(6))
+}
+
+/** param('Width', 60 … in the source: the number has to be written there, so that a slider can change it */
+const PARAM = /\bparam\(\s*(['"`])((?:\\.|(?!\1).)*)\1\s*,\s*(-?\d+(?:\.\d+)?)(?=\s*[,)])/g
+const plain = (s: string): string => s.replace(/\\(.)/g, '$1')
+export const sizeLabels = (source: string): string[] => [...source.matchAll(PARAM)].map((m) => plain(m[2]))
+/** The source with other numbers in its param() calls */
+export const writeSizes = (source: string, values: Record<string, number>): string =>
+  source.replace(PARAM, (all, _q, label: string, n: string) => (Object.hasOwn(values, plain(label)) ? all.slice(0, -n.length) + String(values[plain(label)]) : all))
+
 export interface ModelInfo {
   format: 1
   unit: 'mm'
@@ -48,6 +92,14 @@ export interface ModelInfo {
   parts: ModelPartInfo[]
   /** Hints from the build (separate bodies, overlaps, coarser mesh …), English, for the agent */
   warnings: string[]
+  /** Sizes with a slider */
+  sizes?: ModelSize[]
+  /** Scenes for "Try it"; missing = the page has no such tab */
+  scenes?: ModelScene[]
+  /** Building instructions */
+  steps?: ModelSteps
+  /** Load tests with their results, one tab each */
+  loads?: (LoadCase & { result: LoadResult })[]
 }
 
 /** Full circle on the part: for snapping to centers and showing diameters. */
@@ -80,6 +132,8 @@ export interface BuildRequest {
   want: 'view' | 'step' | 'print'
   /** view: highest size of the compressed geometry in bytes */
   maxBytes?: number
+  /** Other numbers for the sizes declared with param() */
+  sizes?: Record<string, number>
 }
 
 export interface BuildResult {
@@ -89,6 +143,7 @@ export interface BuildResult {
   volume: number
   area: number
   warnings: string[]
+  sizes: ModelSize[]
   logs: string[]
   /** Base64: compressed geometry (view), geometry (print) or STEP text (step) */
   data: string
@@ -169,7 +224,7 @@ const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
  * The finished page. Viewer and geometry are gzip in base64: that keeps the page small and out of reach of everything
  * that rewrites HTML on the way (embedding of local files, share links, comment pins).
  */
-export function modelPage(info: ModelInfo, data: string, viewer: string): string {
+export function modelPage(info: ModelInfo, data: string, viewer: string, loads = ''): string {
   const json = JSON.stringify(info).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8">${MODEL_MARKER}
@@ -177,9 +232,9 @@ export function modelPage(info: ModelInfo, data: string, viewer: string): string
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#f3f3f1;color:#26262a;font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif}@media(prefers-color-scheme:dark){html,body{background:#1d1d20;color:#ececef}}#app{position:fixed;inset:0}.boot{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}</style></head>
 <body><div id="app"><div class="boot">${esc(info.title)}</div></div>
 <script type="application/json" id="${MODEL_INFO_ID}">${json}</script>
-<script type="text/plain" id="${MODEL_DATA_ID}">${data}</script>
+<script type="text/plain" id="${MODEL_DATA_ID}">${data}</script>${loads && `\n<script type="text/plain" id="${MODEL_LOADS_ID}">${loads}</script>`}
 <script type="text/plain" id="${MODEL_VIEWER_ID}">${viewer}</script>
-<script>(async()=>{const text=id=>document.getElementById(id).textContent.trim();const gunzip=async id=>{const s=atob(text(id)),b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()};try{const [code,data]=await Promise.all([gunzip('${MODEL_VIEWER_ID}'),gunzip('${MODEL_DATA_ID}')]);(0,eval)(new TextDecoder().decode(code));window.AlrauneModelViewer.start(document.getElementById('app'),JSON.parse(text('${MODEL_INFO_ID}')),new Uint8Array(data))}catch(e){document.querySelector('.boot')?.append(document.createElement('br'),String(e&&e.message||e))}})()</script>
+<script>(async()=>{const text=id=>document.getElementById(id).textContent.trim();const gunzip=async id=>{const s=atob(text(id)),b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()};try{const [code,data,loads]=await Promise.all([gunzip('${MODEL_VIEWER_ID}'),gunzip('${MODEL_DATA_ID}')${loads && `,gunzip('${MODEL_LOADS_ID}')`}]);(0,eval)(new TextDecoder().decode(code));window.AlrauneModelViewer.start(document.getElementById('app'),JSON.parse(text('${MODEL_INFO_ID}')),new Uint8Array(data),loads&&new Uint8Array(loads))}catch(e){document.querySelector('.boot')?.append(document.createElement('br'),String(e&&e.message||e))}})()</script>
 </body></html>
 `
 }
@@ -205,6 +260,18 @@ export function readModelInfo(html: string): ModelInfo | null {
 }
 
 export const readModelData = (html: string): string | null => between(html, MODEL_DATA_ID)
+
+/** The same model with other scenes or load tests, without building it again; what is not given stays */
+export function withExtras(html: string, more: { scenes?: ModelScene[]; steps?: ModelSteps; loads?: ModelLoads }, viewer: string): { info: ModelInfo; html: string } | null {
+  const [old, data] = [readModelInfo(html), readModelData(html)]
+  if (!old || !data) return null
+  const { scenes, steps, loads, ...rest } = old
+  const guide = more.steps ?? steps
+  const [s, l] = [more.scenes ?? scenes, more.loads?.cases ?? loads]
+  const values = more.loads ? more.loads.data : (between(html, MODEL_LOADS_ID) ?? '')
+  const info: ModelInfo = { ...rest, ...(s?.length ? { scenes: s } : {}), ...(guide?.steps.length ? { steps: guide } : {}), ...(l?.length && values ? { loads: l } : {}) }
+  return { info, html: modelPage(info, data, viewer, info.loads ? values : '') }
+}
 
 /** Replaces exact pieces of the source; each has to occur exactly once. */
 export function editSource(source: string, edits: { old_text: string; new_text: string }[]): string {

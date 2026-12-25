@@ -71,6 +71,13 @@ export class DictationTranscript {
     return this.text()
   }
 
+  /** The recognizer always sends the whole text itself (local model): it applies as it is, without the restart guess. */
+  replace(whole: string): string {
+    this.fixed = ''
+    this.current = whole
+    return this.text()
+  }
+
   text(): string {
     return joinSegments(this.fixed, this.current)
   }

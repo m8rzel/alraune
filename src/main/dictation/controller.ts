@@ -6,6 +6,7 @@ import type { DictationEvent } from '@shared/api/dictation'
 import { LineSplitter, dictationErrorText, parseHelperLine } from './protocol'
 import { DictationTranscript } from './transcript'
 import { PRODUCT_NAME } from '@shared/brand'
+import { correctTerms } from '@shared/dictation-terms'
 import { t } from '@shared/i18n'
 
 export interface HelperCommand {
@@ -71,14 +72,15 @@ export class DictationController {
         if (session.done) return
         session.done = true
       }
-      this.opts.onEvent(id, e)
+      this.opts.onEvent(id, e.kind === 'partial' || e.kind === 'final' ? { ...e, text: correctTerms(e.text) } : e)
     }
     // Full text of the session: restarts after pauses and new recognition tasks are appended, nothing is lost
     const transcript = new DictationTranscript()
     const handle = (line: string): void => {
       const e = parseHelperLine(line)
       if (!e) return
-      if (e.kind === 'partial') emit({ kind: 'partial', text: transcript.partial(e.task ?? 0, e.text) })
+      if ((e.kind === 'partial' || e.kind === 'final') && e.whole) emit({ kind: e.kind, text: transcript.replace(e.text) })
+      else if (e.kind === 'partial') emit({ kind: 'partial', text: transcript.partial(e.task ?? 0, e.text) })
       else if (e.kind === 'segment') emit({ kind: 'partial', text: transcript.segment(e.task ?? 0, e.text) })
       else if (e.kind === 'final') emit({ kind: 'final', text: transcript.partial(e.task ?? 0, e.text) })
       else emit(e)
