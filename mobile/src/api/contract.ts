@@ -178,6 +178,13 @@ export interface Artifact {
   createdAt: string
 }
 
+/** Like PhoneShareOptions in src/main/handoff/artifact-share.ts. */
+export interface ArtifactShareOptions {
+  formats: { format: string; label: string; description: string }[]
+  /** blocked: why there is no link; external: the artifact is itself a link; days: how long a new one lasts; live: goes out without the page's live data */
+  link: { blocked: string | null; external: boolean; days: number; live: boolean }
+}
+
 export interface StartThreadInput {
   projectId: string
   title: string
@@ -398,6 +405,10 @@ export interface RemoteApi {
   'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
   /** Thumbnail as a data URL; null = none. */
   'hub.artifacts.thumbnail': (artifactId: string, version?: number) => string | null
+  /** What can be shared of an artifact: files (labels in the Mac's language) and whether there is a read link. */
+  'remote.artifact.options': (artifactId: string) => ArtifactShareOptions
+  /** Read link to the current version; an own one that already shows it is reused. */
+  'remote.artifact.link': (artifactId: string) => { url: string; expiresAt: string | null }
   /** Preview of a file in the chat (images, first frame of videos) as a data URL; null = none. */
   'files.thumbnail': (path: string, size?: number) => string | null
   'hub.connectors.list': () => ConnectorSummary[]

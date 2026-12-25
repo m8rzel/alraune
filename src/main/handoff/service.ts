@@ -21,6 +21,9 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { readArtifactForRemote } from '../artifact-protocol'
 import { remoteRuntimeCall, remoteRuntimeOpen } from '../runtime/broker'
 import { createSimulatorRemote } from '../simulator/remote'
+import { downloadFileName, writeDownload } from '../hub/download'
+import { getHubArtifact } from '../hub/library'
+import { createArtifactShare } from './artifact-share'
 import { t } from '@shared/i18n'
 
 const statuses = new Map<string, HandoffStatus>()
@@ -235,6 +238,7 @@ async function ensurePeerServer(): Promise<void> {
         artifactFile: readArtifactForRemote,
         media: { file: phoneMediaPath, open: openMedia },
         artifactRuntime: { open: remoteRuntimeOpen, call: remoteRuntimeCall },
+        artifactShare: createArtifactShare({ artifact: getHubArtifact, handler: localHandler, fileName: downloadFileName, write: writeDownload }),
         simulator: createSimulatorRemote({ enabled: isRemoteEnabled }),
         audit: (channel, who) => repo.addEvent('remote.call', { channel, node: who.nodeName ?? who.nodeId ?? null })
       })
