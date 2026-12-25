@@ -10,7 +10,7 @@ const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'a
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const SOURCE = `const width = 60, depth = 30, height = 45, wall = 5, hole = 6
+const SOURCE = `const width = param('Breite', 60, { min: 50, max: 120 }), depth = 30, height = 45, wall = 5, hole = 6
 const holes = [25, 45].map((x) => cylinder(hole / 2, wall + 2, { at: [x, depth / 2, -1] }))
 return shape(box(width, depth, wall)).fuse(box(wall, depth, height))
   .fillet(edgeFinder().inDirection('Y').atDistance(0, [wall, depth / 2, wall]), 4)
@@ -195,6 +195,24 @@ const LOADS = [{ name: '3 kg vorn', fixed: [{ label: 'Wand', area: { min: [-1, 0
     await sleep(1500)
     check('load test: weak point named', /Spitzenlast bei [\d,]+ % der Festigkeit/.test(await f.locator('.m-pill.tip').innerText()))
     await shot('9-load')
+    // Size sliders: the shape follows, applying saves a version with new load tests
+    await f.getByRole('button', { name: '3D', exact: true }).click()
+    if (!(await f.locator('.m-sizes').isVisible())) await f.getByRole('button', { name: 'Größen', exact: true }).click()
+    await shot('10-sizes')
+    await f.locator('.m-sizes input[type=range]').fill('100')
+    await f.locator('.m-size', { hasText: '100 × 30 × 45 mm' }).waitFor({ timeout: 20000 })
+    await f.getByRole('button', { name: 'Übernehmen', exact: true }).isEnabled()
+    check('size slider: nothing saved yet', (await inv('hub.artifacts.list', p.id))[0].version === 5)
+    await sleep(800)
+    await shot('11-sizes-changed')
+    await f.getByRole('button', { name: 'Übernehmen', exact: true }).click()
+    for (let k = 0; k < 240 && (await inv('hub.artifacts.list', p.id))[0].version < 6; k++) await sleep(250)
+    await sleep(2500)
+    f = await frame()
+    check('size slider: new version is shown', /100 × 30 × 45 mm/.test(await f.locator('.m-size').innerText()))
+    await f.getByRole('button', { name: '3 kg vorn', exact: true }).click()
+    check('size slider: load test computed again', (await factor()) !== before, [before, await factor()])
+    await shot('12-sizes-saved')
     // Library and full page, older version with its scripts
     await w.getByText('Deine Bibliothek', { exact: true }).first().click()
     await sleep(2500)

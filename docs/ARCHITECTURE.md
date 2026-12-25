@@ -925,15 +925,21 @@ coarser, which only affects the view.
     for warmth and lasting load are our own cautious assumptions.
   - `model_update` computes the cases again; cases whose areas no longer hit the part are removed and named to the agent.
   - `tests/cad-load.test.ts` compares with textbook formulas (stress within 8 %, bending within 6 %). Run it after every change to the solver.
-- **Drawing** (`src/cad/drawing.ts`): A3, first-angle projection, with overall sizes and hole diameters. No tolerances, no
-  further dimensions.
+- **Size sliders** (`src/cad/sizes.ts`, `src/main/cad/sizes.ts`): `param('Width', 60, { min, max, step, unit })` in the source declares a size;
+  the build tries both ends of every slider and warns the agent. The sandboxed page cannot build, so it asks the app by `postMessage`
+  (`useModelSizes`, only from the own iframe; without an answer, as in a share link, there are no sliders). Preview builds from the stored
+  source with other numbers, clamped to the declared limits. "Apply" writes the numbers into the source and saves a version; load tests are
+  computed again, their areas go along with the faces and holes they lie on (`src/shared/model-move.ts`).
+- **Drawing** (`src/cad/drawing.ts`): A3, first-angle projection, with overall sizes, steps and wall thicknesses, hole positions (equal distances summed up,
+  pitch circles), diameters and radii. `src/cad/dimensions.ts` decides what gets a number and keeps numbers apart; each size appears once. No tolerances.
+  Patterns such as teeth and depths of blind holes in crowded views get no numbers.
 - **Export** (`src/main/cad/models.ts`): STEP and the print files (3MF, STL) are built anew from the source, exact or with a fine mesh,
   not taken from the mesh in the page.
 - **Bundles** (`cad.vite.ts`): `out/cad/` with builder, viewer and `occt-wasm.wasm`. The kernel (Open CASCADE, LGPL-2.1 with exception)
   stays a separate file outside the app archive (`asarUnpack`) so it can be replaced; do not inline it.
 - Traps: `box({ at })` is the center, `cylinder({ at })` the center of the base. The kernel never returns a coarser mesh once
   a finer one exists, so mesh from coarse to fine.
-- Check run: `scripts/check-models.cjs` (after `npx electron-vite build`). Not included yet: sliders for sizes.
+- Check run: `scripts/check-models.cjs` (after `npx electron-vite build`).
 
 ## Library vs. the draft (docs/design/Library.dc.html)
 

@@ -70,7 +70,7 @@ describe('picking', () => {
 
 describe('answer of the builder', () => {
   const { size, min, volume, area, parts, warnings } = info
-  const result = { size, min, volume, area, parts, warnings, logs: [], data: 'QUJD' }
+  const result = { size, min, volume, area, parts, warnings, sizes: [], logs: [], data: 'QUJD' }
   it('accepts a proper result and an error', () => {
     expect(parseBuildAnswer({ ok: true, result })).toEqual({ ok: true, result })
     expect(parseBuildAnswer({ ok: false, error: 'x'.repeat(5000) })).toEqual({ ok: false, error: 'x'.repeat(2000) })

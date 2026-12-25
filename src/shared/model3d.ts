@@ -17,6 +17,19 @@ export const MODEL_VIEWER_ID = 'alraune-model-viewer'
 /** Message of the page to the thumbnail window after its first picture */
 export const MODEL_DRAWN = 'alraune-model-drawn'
 
+/**
+ * Messages between the page and the app around it, only for the sliders: the page says `hello`, the app answers with `host`. Without an
+ * answer (share link, saved file) there are no sliders, because building needs the CAD kernel of the app.
+ */
+export const MODEL_SIZES_MESSAGE = 'alraune-model-sizes'
+/** A model with other sizes that is not saved; data: geometry as in the page */
+export interface ModelSizePreview {
+  info: Omit<ModelInfo, 'source' | 'scenes' | 'loads'>
+  data: string
+}
+export type SizesToApp = { type: typeof MODEL_SIZES_MESSAGE; op: 'hello' } | { type: typeof MODEL_SIZES_MESSAGE; op: 'preview' | 'save'; nr: number; sizes: Record<string, number> }
+export type SizesToPage = { type: typeof MODEL_SIZES_MESSAGE; op: 'host' } | { type: typeof MODEL_SIZES_MESSAGE; op: 'answer'; nr: number; error?: string; preview?: ModelSizePreview }
+
 export const isModelHead = (head: string): boolean => /^\s*<!doctype html>/i.test(head) && head.slice(0, MODEL_HEAD_BYTES).includes(MODEL_MARKER)
 
 /** The page has to stay below the limit for synced pages (collab-local.ts, 2 MB). */
@@ -40,6 +53,31 @@ export interface ModelPartInfo {
   valid: boolean
 }
 
+/** A size the user can change with a slider; declared in the source with param() */
+export interface ModelSize {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  unit: string
+}
+export const SIZES_MAX = 12
+
+/** Within the limits and on a step */
+export function limitSize(s: ModelSize, v: number): number {
+  const x = s.min + Math.round((Math.min(s.max, Math.max(s.min, v)) - s.min) / s.step) * s.step
+  return Number(Math.min(s.max, x).toFixed(6))
+}
+
+/** param('Width', 60 … in the source: the number has to be written there, so that a slider can change it */
+const PARAM = /\bparam\(\s*(['"`])((?:\\.|(?!\1).)*)\1\s*,\s*(-?\d+(?:\.\d+)?)(?=\s*[,)])/g
+const plain = (s: string): string => s.replace(/\\(.)/g, '$1')
+export const sizeLabels = (source: string): string[] => [...source.matchAll(PARAM)].map((m) => plain(m[2]))
+/** The source with other numbers in its param() calls */
+export const writeSizes = (source: string, values: Record<string, number>): string =>
+  source.replace(PARAM, (all, _q, label: string, n: string) => (Object.hasOwn(values, plain(label)) ? all.slice(0, -n.length) + String(values[plain(label)]) : all))
+
 export interface ModelInfo {
   format: 1
   unit: 'mm'
@@ -53,6 +91,8 @@ export interface ModelInfo {
   parts: ModelPartInfo[]
   /** Hints from the build (separate bodies, overlaps, coarser mesh …), English, for the agent */
   warnings: string[]
+  /** Sizes with a slider */
+  sizes?: ModelSize[]
   /** Scenes for "Try it"; missing = the page has no such tab */
   scenes?: ModelScene[]
   /** Load tests with their results, one tab each */
@@ -89,6 +129,8 @@ export interface BuildRequest {
   want: 'view' | 'step' | 'print'
   /** view: highest size of the compressed geometry in bytes */
   maxBytes?: number
+  /** Other numbers for the sizes declared with param() */
+  sizes?: Record<string, number>
 }
 
 export interface BuildResult {
@@ -98,6 +140,7 @@ export interface BuildResult {
   volume: number
   area: number
   warnings: string[]
+  sizes: ModelSize[]
   logs: string[]
   /** Base64: compressed geometry (view), geometry (print) or STEP text (step) */
   data: string

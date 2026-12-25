@@ -94,6 +94,7 @@ import { artifactCardInfo } from './artifact-card'
 import { renderedThumbnail } from './thumbnail-render'
 import { askSavePath, downloadFileName, downloadToProjectFolder, projectZip, projectZipName, writeDownload } from './download'
 import { DOWNLOAD_FORMATS } from '@shared/download'
+import { previewSizes, resizable, saveSizes } from '../cad/sizes'
 import { getLibraryPrefs, importLocalLibraryPrefs, setLibraryFolder, setLibraryPin } from './library-prefs'
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
 import { adoptWorkdirArtifactAny, listWorkdirArtifactsAny } from './workdir-remote'
@@ -194,6 +195,9 @@ export function registerHubIpc(): void {
   // Thumbnail of every kind (rendered and cached); images scaled down as before
   handle('hub.artifacts.thumbnail', (id, version, changed) => renderedThumbnail(id, version, changed === true))
   handle('hub.artifacts.card', (id) => artifactCardInfo(id))
+  handle('hub.models.resizable', (id) => resizable(id))
+  handle('hub.models.previewSizes', (id, sizes) => previewSizes(id, sizes))
+  handle('hub.models.saveSizes', (id, sizes) => saveSizes(id, sizes, t('You')))
   handle('hub.artifacts.rename', (id, title) => renameArtifact(id, title))
   handle('hub.artifacts.delete', (id) => deleteArtifact(id))
   handle('hub.artifacts.download', async (id, format, opts) => {

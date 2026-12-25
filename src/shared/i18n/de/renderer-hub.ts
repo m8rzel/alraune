@@ -709,4 +709,6 @@ export default {
   'The image is too large': 'Das Bild ist zu groß',
   'Constructs a part from your description: turn, section and measure it, with a drawing and files for CAD and 3D printing.': 'Konstruiert ein Teil nach deiner Beschreibung: drehen, schneiden und messen, mit Zeichnung und Dateien für CAD und 3D-Druck.',
   'Which part should be constructed? Dimensions help.': 'Welches Teil soll konstruiert werden? Maße helfen.',
+  'One load test no longer fits the new sizes and was removed.': 'Ein Belastungstest passt nicht mehr zu den neuen Maßen und wurde entfernt.',
+  '{count} load tests no longer fit the new sizes and were removed.': '{count} Belastungstests passen nicht mehr zu den neuen Maßen und wurden entfernt.'
 } satisfies Record<string, string>
