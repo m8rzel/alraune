@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { ApiChannel } from '@shared/ipc'
 import { pluginRunsCommands, type PluginView } from '@shared/api/hub'
 import { HARNESS_IDS, THREAD_STATUS_LABELS, type MemoryDocKind, type Thread, type UiEvent } from '@shared/types'
+import { RUNA_RIGHTS, RUNA_ROLES, RUNA_TONES } from '@shared/api/runa'
 import type { SimInput, SimOrientation } from '@shared/api/simulator'
 import { SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../simulator/remote'
 import type { PeerIdentity } from './types'
@@ -32,6 +33,9 @@ export const REMOTE_CHANNELS = [
   'threads.send',
   'threads.stop',
   'threads.markRead',
+  // Delete a thread: the preview says what would be lost, the handler refuses if it is more than was confirmed
+  'threads.deletePreview',
+  'threads.delete',
   // Long press on a message in the app: react, delete or edit your own (the main process checks role and locks)
   'messages.react',
   'messages.delete',
@@ -64,6 +68,18 @@ export const REMOTE_CHANNELS = [
   'routing.rules',
   'quota.list',
   'permissions.global.get',
+  // Runa (src/main/runa/): she only reads, and nothing she passes on counts as the user's approval
+  'runa.overview',
+  'runa.brief',
+  'runa.ask',
+  'runa.tell',
+  'runa.handOver',
+  'runa.acceptGoal',
+  'runa.mandate.save',
+  'runa.mandate.setActive',
+  'runa.mandate.end',
+  'runa.stop',
+  'runa.settings.save',
   'attachments.dataStart',
   'attachments.dataAppend',
   'attachments.dataFinish',
@@ -126,6 +142,16 @@ const WRITE_CHANNELS = new Set<PeerChannel>([
   'threads.start',
   'threads.send',
   'threads.stop',
+  'threads.delete',
+  'runa.ask',
+  'runa.tell',
+  'runa.handOver',
+  'runa.acceptGoal',
+  'runa.mandate.save',
+  'runa.mandate.setActive',
+  'runa.mandate.end',
+  'runa.stop',
+  'runa.settings.save',
   'decisions.answer',
   'messages.react',
   'messages.delete',
@@ -169,6 +195,7 @@ const FORWARDED_EVENTS = new Set<UiEvent['type']>([
   'devices.updated',
   'coordinator.busy',
   'handoff.progress',
+  'runa.updated',
   // Only the notice, never an image
   'sim.updated'
 ])
@@ -310,6 +337,15 @@ const harnessId = (v: unknown): string => {
   if (typeof v !== 'string' || !HARNESSES.has(v)) throw new RemoteError(400, t('Unknown harness'))
   return v
 }
+const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+const int = (v: unknown, name: string): number => {
+  if (!Number.isInteger(v)) throw new RemoteError(400, t('Invalid value for {name}', { name }))
+  return v as number
+}
+const oneOf = <T extends string>(list: readonly T[], v: unknown, name: string): T => {
+  if (!list.includes(v as T)) throw new RemoteError(400, t('Invalid value for {name}', { name }))
+  return v as T
+}
 const pathList = (v: unknown): string[] => {
   if (!Array.isArray(v) || v.length > 200) throw new RemoteError(400, t('Invalid value for {name}', { name: 'paths' }))
   return v.map((p) => str(p, 'path', 4096))
@@ -391,6 +427,7 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
     case 'quota.list':
     case 'permissions.global.get':
     case 'projects.icons':
+    case 'runa.overview':
       return []
     case 'coordinator.effective':
     case 'accounts.project':
@@ -525,7 +562,51 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
     case 'threads.get':
     case 'threads.stop':
     case 'threads.markRead':
+    case 'threads.deletePreview':
       return [str(args[0], 'threadId')]
+    case 'threads.delete': {
+      // Only what was confirmed on the phone; without it the handler refuses if something would be lost
+      const o = record(args[1])
+      return [str(args[0], 'threadId'), { stop: o.stop === true, discardChanges: o.discardChanges === true }]
+    }
+    case 'runa.brief':
+    case 'runa.mandate.end':
+    case 'runa.stop':
+      return [str(args[0], 'projectId')]
+    case 'runa.ask':
+      return args[1] === undefined || args[1] === null || args[1] === '' ? [str(args[0], 'projectId')] : [str(args[0], 'projectId'), text(args[1])]
+    case 'runa.tell':
+      return [text(args[0])]
+    case 'runa.handOver':
+    case 'runa.acceptGoal':
+      return [str(args[0], 'messageId')]
+    case 'runa.mandate.setActive':
+      return [str(args[0], 'projectId'), bool(args[1])]
+    case 'runa.mandate.save': {
+      // The rights stay the ones from her settings; store.ts limits lengths and rounds
+      const o = record(args[0])
+      if (o.done !== undefined && (!Array.isArray(o.done) || o.done.length > 50 || o.done.some((x) => typeof x !== 'string'))) throw new RemoteError(400, t('Invalid value for {name}', { name: 'done' }))
+      return [
+        {
+          projectId: str(o.projectId, 'projectId'),
+          role: oneOf(RUNA_ROLES, o.role, 'role'),
+          persona: typeof o.persona === 'string' ? o.persona : '',
+          tone: oneOf(RUNA_TONES, o.tone, 'tone'),
+          goal: text(o.goal),
+          done: o.done ?? [],
+          maxRounds: int(o.maxRounds, 'maxRounds')
+        }
+      ]
+    }
+    case 'runa.settings.save': {
+      // Only the fields that were sent, otherwise the others would fall back to their defaults
+      const o = record(args[0])
+      const patch: Record<string, unknown> = {}
+      for (const k of ['intervalMinutes', 'fromHour', 'toHour', 'maxRunsPerDay'] as const) if (o[k] !== undefined) patch[k] = int(o[k], k)
+      if (o.rights !== undefined) patch.rights = oneOf(RUNA_RIGHTS, o.rights, 'rights')
+      if (o.harness !== undefined) patch.harness = o.harness === null ? null : harnessId(o.harness)
+      return [patch]
+    }
     case 'chat.send':
       return [str(args[0], 'projectId'), text(args[1])]
     case 'messages.react':

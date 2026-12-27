@@ -355,6 +355,99 @@ export type SimInput =
   | { type: 'key'; code: 'Enter' | 'Backspace' }
   | { type: 'button'; name: 'home' | 'back' | 'app-switcher' }
 
+export interface ThreadDeletePreview {
+  running: boolean
+  /** Changed files that are not in the project yet; null = could not be determined */
+  unappliedFiles: number | null
+}
+
+// Runa (src/shared/api/runa.ts)
+export const RUNA_ROLES = ['review', 'product', 'design', 'customer'] as const
+export type RunaRole = (typeof RUNA_ROLES)[number]
+export const RUNA_TONES = ['gentle', 'clear', 'strict'] as const
+export type RunaTone = (typeof RUNA_TONES)[number]
+/** watch: only reports. nudge: hands work back to the coordinator. lead: also asks for the next step on her own. */
+export const RUNA_RIGHTS = ['watch', 'nudge', 'lead'] as const
+export type RunaRights = (typeof RUNA_RIGHTS)[number]
+export const RUNA_INTERVALS = [15, 30, 60] as const
+export interface RunaMandate {
+  projectId: string
+  role: RunaRole
+  persona: string
+  tone: RunaTone
+  goal: string
+  /** It is only done when all of these are proven. */
+  done: string[]
+  /** For each entry of `done`: proven at her last look. Empty = not judged yet. */
+  met: boolean[]
+  rights: RunaRights
+  maxRounds: number
+  round: number
+  status: 'active' | 'waiting' | 'paused' | 'reached'
+  note: string
+  lastLookAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type RunaMandateInput = Pick<RunaMandate, 'projectId' | 'role' | 'persona' | 'tone' | 'goal' | 'done' | 'maxRounds'>
+export type RunaLogKind = 'idle' | 'fine' | 'back' | 'ask' | 'reached' | 'next' | 'answer' | 'question' | 'limit' | 'error'
+export interface RunaLogEntry {
+  id: string
+  /** null = conversation across all projects */
+  projectId: string | null
+  kind: RunaLogKind
+  text: string
+  createdAt: string
+}
+export interface RunaSettings {
+  intervalMinutes: number
+  fromHour: number
+  toHour: number
+  maxRunsPerDay: number
+  rights: RunaRights
+  harness: HarnessId | null
+}
+export interface RunaOverview {
+  settings: RunaSettings
+  mandates: RunaMandate[]
+  /** Newest first, last 7 days. */
+  log: RunaLogEntry[]
+  /** Projects she is looking at right now ('*' = conversation across all projects). */
+  busy: string[]
+  nextLookAt: string | null
+  runsToday: number
+}
+export interface RunaBrief {
+  /** null = the project has no goal yet */
+  goal: string | null
+  milestones: { done: number; total: number }
+  decided: string | null
+  mandate: RunaMandate | null
+  heads: { builds: HarnessId; checks: HarnessId }
+}
+export interface RunaObjection {
+  text: string
+  evidence: string
+  withdrawn?: boolean
+}
+/** meta.runa on a message in the project chat. */
+export interface RunaMessageMeta {
+  verdict: 'fine' | 'back' | 'ask' | 'reached'
+  headline: string
+  text: string
+  objections: RunaObjection[]
+  /** What the coordinator should do (empty = nothing). */
+  toCoordinator: string
+  handedOver: boolean
+  /** Suggested goal, if the project has none yet. */
+  goalProposal: string
+  goalSaved?: boolean
+  role: RunaRole | null
+  harness: HarnessId
+  /** Called by the user (true) or on her own. */
+  called: boolean
+}
+
 /** Like src/shared/attachments.ts on the desktop: attachments travel as a path list at the end of the message. */
 export const ATTACHMENTS_HEADER = 'Anhänge (lokale Pfade):'
 /** Raw size of an upload chunk (128 KiB); as Base64 in a JSON envelope it stays below the Mac's body limit. */
@@ -381,6 +474,10 @@ export interface RemoteApi {
   'threads.send': (threadId: string, text: string) => void
   'threads.stop': (threadId: string) => void
   'threads.markRead': (threadId: string) => void
+  /** What deleting would stop or lose; error = why it cannot be deleted. Older Macs do not know these two (403). */
+  'threads.deletePreview': (threadId: string) => ThreadDeletePreview
+  /** Refuses if more would be lost than was confirmed. */
+  'threads.delete': (threadId: string, confirmed: { stop: boolean; discardChanges: boolean }) => { trashedFolder: string | null }
   /** Toggle your own reaction (emoji) on a message; returns the message with meta.reactions. */
   'messages.react': (messageId: string, emoji: string) => Message
   /** Delete your own message (not while it is still being written). */
@@ -421,6 +518,23 @@ export interface RemoteApi {
   'quota.list': () => HarnessQuota[]
   /** Read only: permissions are changed on the Mac. */
   'permissions.global.get': () => PermissionsSummary
+  // Runa, the second opinion above all projects of a Mac. Older Macs do not know these channels (403).
+  'runa.overview': () => RunaOverview
+  'runa.brief': (projectId: string) => RunaBrief
+  /** Call her into the project chat. Without text she says what she thinks of the current state. */
+  'runa.ask': (projectId: string, text?: string) => void
+  /** Conversation across all projects; question and answer appear in the diary (runa.updated). */
+  'runa.tell': (text: string) => void
+  /** Give Runa's message to the coordinator. */
+  'runa.handOver': (messageId: string) => void
+  /** Save her suggestion as the project's goal. */
+  'runa.acceptGoal': (messageId: string) => void
+  'runa.mandate.save': (input: RunaMandateInput) => RunaMandate
+  /** Go on (rounds start again) or pause. */
+  'runa.mandate.setActive': (projectId: string, active: boolean) => RunaMandate
+  'runa.mandate.end': (projectId: string) => void
+  'runa.stop': (projectId: string) => void
+  'runa.settings.save': (patch: Partial<RunaSettings>) => RunaSettings
   /** Upload an attachment: start (file name), chunks as Base64 (raw at most ATTACHMENT_CHUNK_BYTES), finish returns the path on the Mac. */
   'attachments.dataStart': (name: string, projectId?: string | null) => { id: string } | { error: string }
   'attachments.dataAppend': (id: string, chunkBase64: string) => boolean
@@ -462,6 +576,8 @@ export type RemoteEvent =
   | { type: 'harness.updated' }
   | { type: 'devices.updated' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
+  /** null = not about one project */
+  | { type: 'runa.updated'; projectId: string | null }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string }
   /** devices: the list of devices has changed, also for other threads */
   | { type: 'sim.updated'; projectId: string; threadId: string; devices?: boolean }
