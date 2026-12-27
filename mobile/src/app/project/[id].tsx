@@ -4,9 +4,11 @@
 import { useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import type { Artifact, Decision, Device, Message, Project, RunaOverview, Thread } from '@/api/contract'
+import type { Artifact, CoordinatorChoice, Decision, Device, Message, Project, RunaOverview, Thread } from '@/api/contract'
 import { ListTodo } from 'lucide-react-native'
 import { Composer } from '@/components/Composer'
+import { engineLong, engineShort } from '@/components/EngineSheet'
+import { CoordinatorEngineSheet } from '@/components/ThreadSheets'
 import { SafeBoundary } from '@/components/SafeBoundary'
 import { needsYou } from '@/lib/format'
 import { MessageList } from '@/components/Messages'
@@ -34,6 +36,7 @@ export default function ProjectScreen() {
   const [menu, setMenu] = useState(false)
   const [quote, setQuote] = useState<{ text: string; seq: number } | null>(null)
   const [handoffSheet, setHandoffSheet] = useState(false)
+  const [engineSheet, setEngineSheet] = useState(false)
   const [handoff, setHandoff] = useState<{ phase: string; percent: number } | null>(null)
   const scrollRef = useRef<ScrollViewInstance>(null)
 
@@ -45,6 +48,13 @@ export default function ProjectScreen() {
   const devices = useMacData<Device[]>(mac, `devices:${handoffSheet}`, (tr) => (handoffSheet ? tr.call('devices.list') : Promise.resolve([])), (e) => e.type === 'devices.updated')
   // Older Macs do not know Runa: then her button and the buttons in her messages are missing
   const runa = useMacData<RunaOverview | null>(mac, `runa:${id}`, (tr) => tr.call('runa.overview').catch(() => null), (e) => e.type === 'runa.updated').data ?? null
+  // Harness and model of the coordinator; Macs that do not tell them have no button for it
+  const engine = useMacData<(CoordinatorChoice & { inherited: boolean }) | null>(
+    mac,
+    `coordinator:${id}`,
+    (tr) => tr.call('coordinator.effective', id).catch(() => null),
+    (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === id)
+  )
   const messages = useLiveMessages(mac, id, null, chat.data, () => void chat.reload())
 
   useMacEvents(mac, (e) => {
@@ -99,6 +109,7 @@ export default function ProjectScreen() {
             placeholder={t('Write to the coordinator …')}
             context={[p?.name, deviceName].filter(Boolean).join(' · ') || null}
             attach={tp ? { key: `${mac}:${id}`, transport: tp, projectId: id } : null}
+            engine={engine.data ? { harness: engine.data.harness, label: engineShort(engine.data, ''), full: engineLong(engine.data, ''), onPress: () => setEngineSheet(true) } : null}
             plusTitle={p?.name}
             plusActions={[
               { id: 'new', label: t('New thread in this project'), disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
@@ -184,6 +195,8 @@ export default function ProjectScreen() {
           }}
         />
       </BottomSheet>
+
+      {engine.data ? <CoordinatorEngineSheet visible={engineSheet} onClose={() => setEngineSheet(false)} macId={mac} projectId={id} value={engine.data} onDone={() => void engine.reload()} /> : null}
 
       <BottomSheet visible={handoffSheet} onClose={() => setHandoffSheet(false)} title={t('Transfer where?')}>
         {devices.loading ? (

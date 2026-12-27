@@ -6,7 +6,9 @@ import { router } from 'expo-router'
 import { ChevronRight, HeartPulse, Plus } from 'lucide-react-native'
 import type { RunaMandate } from '@/api/contract'
 import { Composer } from '@/components/Composer'
+import { engineLong, engineShort } from '@/components/EngineSheet'
 import { LeafIcon, runaError, runaNews, type RunaData } from '@/components/runa/parts'
+import { runaEngine, RunaEngineSheet } from '@/components/runa/RunaEngine'
 import { RunaFigure } from '@/components/runa/RunaFigure'
 import { MacSwitch } from '@/components/SettingsPage'
 import { FloatPill, Header, Screen } from '@/components/Screen'
@@ -28,6 +30,7 @@ export default function Runa() {
   const act = useAction()
   const [chosen, setChosen] = useState<string | undefined>()
   const [picked, setPicked] = useState<string | null>(null)
+  const [engineSheet, setEngineSheet] = useState(false)
   const all = useMacsData<RunaData>(
     'runa',
     (tp) =>
@@ -44,6 +47,7 @@ export default function Runa() {
   const tp = at?.conn.transport
   const o = at?.data?.o
   const nameOf = (id: string | null) => at?.data?.projects.find((p) => p.id === id)?.name ?? ''
+  const engine = runaEngine(o?.settings)
   const mandates = (o?.mandates ?? []).filter((m) => nameOf(m.projectId))
   const waiting = mandates.filter((m) => m.status === 'waiting')
   const talking = !!o?.busy.includes('*')
@@ -87,6 +91,7 @@ export default function Runa() {
         o && tp ? (
           <Composer
             onPlus={null}
+            engine={{ harness: engine.harness, label: engineShort(engine, t('Automatic')), full: engineLong(engine, t('Automatic')), onPress: () => setEngineSheet(true) }}
             placeholder={t('Tell Runa what to take care of')}
             draftKey={`${macId}:runa`}
             busy={talking}
@@ -193,6 +198,8 @@ export default function Runa() {
           </Txt>
         ) : null}
       </View>
+
+      <RunaEngineSheet visible={engineSheet} onClose={() => setEngineSheet(false)} macId={macId} settings={o?.settings} onDone={() => void all.reload()} />
 
       <BottomSheet visible={!!menu} onClose={() => setPicked(null)} title={menu ? nameOf(menu.projectId) : undefined}>
         <SheetList

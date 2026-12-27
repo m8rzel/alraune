@@ -104,6 +104,18 @@ Projects → “New project” browses the folders of a Mac, creates a new folde
 into a project (`src/app/new-project.tsx`). The Mac only shows folders below the home folder, external drives and places
 that already contain projects. It needs an Alraune on the Mac that knows `projects.folders`; an older one gets a hint.
 
+## Harness and model
+
+The button next to "+" in the input field shows harness, model and effort and opens the choice (`components/EngineSheet.tsx`), as on the desktop:
+
+- Home: coordinator or, without a project, automatic; a fixed harness starts a thread with it.
+- Project: the coordinator's. Its account is only shown, it is set in the project settings on the Mac.
+- Thread: model, effort and account at once, another harness with the next message ("Just this once" or as a rule). This needs
+  `harnessSwitch` in `remote.status`; with an older Mac the other harnesses are locked with a hint, because it would silently ignore the switch.
+- Runa: one choice for all projects of a Mac, also under "Heartbeat". Model and effort need a Mac whose `runa.overview` sends `model`.
+
+Signing in and installing stay on the Mac.
+
 ## Simulator
 
 The phone button in a thread shows the simulator (iPhone or Android) that runs on the Mac: live picture, tapping, swiping, text, Home,
@@ -179,7 +191,7 @@ src/
   theme/      light/dark tokens from the screen design, useTheme()
   i18n/       index.ts (t, tn, setLocale, localeTag – copy of the desktop module), de.ts (German catalog)
   components/ ui.tsx (building blocks), Screen (header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
-              ArtifactThumb, FormSheet, SheetPage (frame of modal screens), SettingsPage (building blocks of the settings pages), ThreadSheets (model, move),
+              ArtifactThumb, FormSheet, SheetPage (frame of modal screens), SettingsPage (building blocks of the settings pages), ThreadSheets (harness and model of a thread and of the coordinator, move), EngineSheet (the choice itself),
               ThreadList (threads of all Macs for the sidebar, “Chats” and “All threads”)
   app/        (tabs)/ with _layout, index (home), chats (without a project), projects, devices, library;
               on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),

@@ -1,75 +1,114 @@
-// Thread actions as sheets: switch model and effort (the thread's harness, models from harness.list) and move the
-// thread to another project (locked targets greyed out with a reason).
-import { useState } from 'react'
-import { Alert, View } from 'react-native'
-import type { HarnessInfo, Thread, ThreadMoveResult, ThreadMoveTarget } from '@/api/contract'
+// Sheets of a thread and a project: harness, account, model and effort (EngineSheet) and moving a thread to another
+// project (locked targets greyed out with a reason).
+import { Alert } from 'react-native'
+import type { HarnessId, HarnessInfo, Thread, ThreadAccount, ThreadMoveResult, ThreadMoveTarget } from '@/api/contract'
 import type { Transport } from '@/api/transport'
 import { t } from '@/i18n'
-import { effortLabel, HARNESS_EFFORTS, harnessMeta } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
 import { useTheme } from '@/theme'
+import { EngineSheet, type Engine, type SwitchMode } from './EngineSheet'
 import { BottomSheet, SheetList } from './Sheet'
-import { Button, Label, Loading, Notice, Txt } from './ui'
+import { Loading, Notice, Txt } from './ui'
 
-export function ModelSheet({ visible, onClose, macId, thread, transport, onDone }: { visible: boolean; onClose: () => void; macId: string; thread: Thread | undefined; transport: Transport | undefined; onDone?: () => void }) {
-  const { c } = useTheme()
+export interface PendingSwitch extends Engine {
+  harness: HarnessId
+  mode: SwitchMode
+}
+
+/** Another harness only takes over with the next message (`onPending`); model, effort and account of the current one are saved at once. */
+export function ThreadEngineSheet({
+  visible,
+  onClose,
+  macId,
+  thread,
+  transport,
+  pending,
+  onPending,
+  onDone,
+}: {
+  visible: boolean
+  onClose: () => void
+  macId: string
+  thread: Thread | undefined
+  transport: Transport | undefined
+  pending: PendingSwitch | null
+  onPending: (p: PendingSwitch | null) => void
+  onDone?: () => void
+}) {
   const act = useAction()
+  const id = thread?.id
   const harnesses = useMacData<HarnessInfo[]>(macId, 'harness', (tp) => tp.call('harness.list'), (e) => e.type === 'harness.updated')
-  const [model, setModel] = useState<string>('')
-  const [effort, setEffort] = useState<string>('')
-  const [busy, setBusy] = useState(false)
-
-  // On opening, start with the thread's current state
-  const [wasVisible, setWasVisible] = useState(false)
-  if (visible !== wasVisible) {
-    setWasVisible(visible)
-    if (visible) {
-      setModel(thread?.model ?? '')
-      setEffort(thread?.effort ?? '')
-    }
-  }
-
-  const h = harnesses.data?.find((x) => x.id === thread?.harness)
-  const models = [...(h?.models ?? [])]
-  if (thread?.model && !models.includes(thread.model)) models.unshift(thread.model)
-  const efforts = thread ? HARNESS_EFFORTS[thread.harness] : []
-  const changed = !!thread && (model !== (thread.model ?? '') || effort !== (thread.effort ?? ''))
-
-  const apply = async () => {
-    if (!thread || !transport) return
-    setBusy(true)
-    const ok = await act(() => transport.call('threads.setModel', thread.id, model || null, effort && efforts.includes(effort) ? effort : null))
-    setBusy(false)
-    if (ok) {
-      onClose()
-      onDone?.()
-    }
-  }
+  // Asked again on every opening: the account can change on the Mac, and only newer Macs can switch the harness from here
+  const more = useMacData<{ canSwitch: boolean; accounts: Partial<Record<HarnessId, ThreadAccount>> } | null>(
+    macId,
+    `engine:${id ?? ''}:${visible}`,
+    async (tp) => {
+      if (!id) return null
+      const [status, accounts] = await Promise.all([tp.call('remote.status'), tp.call('accounts.thread', id).catch(() => ({}))])
+      return { canSwitch: !!status.harnessSwitch, accounts }
+    },
+    () => false
+  )
+  const canSwitch = more.data?.canSwitch
+  const tooOld = t('Update Alraune on this Mac to switch from here.')
+  const accounts = more.data?.accounts ?? {}
+  const ids = Object.fromEntries(Object.entries(accounts).map(([h, a]) => [h, a.accountId])) as Partial<Record<HarnessId, string>>
+  if (!thread) return null
+  const running = thread.status === 'running' || thread.status === 'queued'
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={thread ? t('Model · {harness}', { harness: harnessMeta(thread.harness).label }) : t('Model')}>
-      {harnesses.loading && !harnesses.data ? <Loading /> : null}
-      {harnesses.error && !harnesses.data ? <Notice tone="error" text={harnesses.error} /> : null}
-      {h || thread ? (
-        <>
-          <Label style={{ paddingHorizontal: 12, paddingTop: 4 }}>{t('Model')}</Label>
-          <SheetList items={[{ id: '', label: t('Default'), subtitle: t('the harness chooses') }, ...models.map((m) => ({ id: m, label: m }))]} selected={model} onSelect={setModel} />
-          {efforts.length ? (
-            <>
-              <Label style={{ paddingHorizontal: 12, paddingTop: 10 }}>{t('Effort')}</Label>
-              <SheetList items={[{ id: '', label: t('Default') }, ...efforts.map((e) => ({ id: e, label: effortLabel(e) }))]} selected={effort} onSelect={setEffort} />
-            </>
-          ) : null}
-          <View style={{ paddingHorizontal: 8, paddingTop: 12, gap: 8 }}>
-            <Txt size={12.5} color={c.muted}>
-              {t('Applies from the next message to the thread.')}
-            </Txt>
-            <Button title={t('Apply')} onPress={() => void apply()} busy={busy} disabled={!changed || !transport} style={{ borderRadius: 22 }} />
-          </View>
-        </>
-      ) : null}
-    </BottomSheet>
+    <EngineSheet
+      visible={visible}
+      onClose={onClose}
+      title={t('Harness and model')}
+      note={running ? t('Applies from the next message. Another harness ends the current run.') : t('Applies from the next message to the thread.')}
+      harnesses={harnesses.data}
+      error={harnesses.error}
+      value={pending ?? thread}
+      harnessLocked={canSwitch ? null : more.data ? tooOld : (more.error ?? t('loading …'))}
+      accounts={{ ids, fixed: (h) => (accounts[h]?.source === 'project' ? t('Fixed in the project settings.') : canSwitch ? null : more.data ? tooOld : t('loading …')) }}
+      current={thread}
+      mode={pending?.mode}
+      onApply={async ({ harness, model, effort, accountId, mode }) => {
+        if (!transport || !harness) return false
+        const ok = await act(async () => {
+          if (accountId) await transport.call('accounts.setThread', thread.id, harness, accountId)
+          if (harness === thread.harness) await transport.call('threads.setModel', thread.id, model, effort)
+          else await transport.call('threads.setModel', thread.id, model, effort, harness)
+        })
+        if (!ok) return false
+        onPending(harness === thread.harness ? null : { harness, model, effort, mode })
+        onDone?.()
+        return true
+      }}
+    />
+  )
+}
+
+/** Harness, model and effort of a project's coordinator. */
+export function CoordinatorEngineSheet({ visible, onClose, macId, projectId, value, onDone }: { visible: boolean; onClose: () => void; macId: string; projectId: string; value: Engine & { inherited: boolean }; onDone: () => void }) {
+  const act = useAction()
+  const harnesses = useMacData<HarnessInfo[]>(macId, 'harness', (tp) => tp.call('harness.list'), (e) => e.type === 'harness.updated')
+  const pins = useMacData<Partial<Record<HarnessId, string>>>(macId, `pins:${projectId}`, (tp) => tp.call('accounts.project', projectId).catch(() => ({})), (e) => e.type === 'project.updated' && e.projectId === projectId)
+  const tp = harnesses.conn?.transport
+  return (
+    <EngineSheet
+      visible={visible}
+      onClose={onClose}
+      title={t('Coordinator')}
+      note={[value.inherited ? t('Follows the default from the settings on the Mac.') : null, t('The chat stays, another harness gets its history. Threads have their own choice.')].filter(Boolean).join(' ')}
+      harnesses={harnesses.data}
+      error={harnesses.error}
+      value={value}
+      accounts={{ ids: pins.data ?? {}, fixed: () => t('Can be changed in the project settings on the Mac.') }}
+      onApply={async ({ harness, model, effort }) => {
+        if (!tp || !harness) return false
+        const ok = await act(() => tp.call('coordinator.set', projectId, { harness, model, effort }))
+        if (ok) onDone()
+        return ok
+      }}
+    />
   )
 }
 

@@ -3,7 +3,9 @@ import { Image, Pressable, View } from 'react-native'
 import { useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { RUNA_INTERVALS, RUNA_RIGHTS, type RunaLogEntry, type RunaSettings } from '@/api/contract'
+import { engineLong } from '@/components/EngineSheet'
 import { runaError, runaNews, type RunaData } from '@/components/runa/parts'
+import { runaEngine, RunaEngineSheet } from '@/components/runa/RunaEngine'
 import { moodPicture } from '@/components/runa/RunaFigure'
 import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetInfo, SheetList } from '@/components/Sheet'
@@ -22,6 +24,7 @@ export default function RunaHeartbeat() {
   const { mac } = useLocalSearchParams<{ mac: string }>()
   const act = useAction()
   const [sheet, setSheet] = useState<'fromHour' | 'toHour' | 'maxRunsPerDay' | null>(null)
+  const [engineSheet, setEngineSheet] = useState(false)
   const { data, error, reload, conn } = useMacData<RunaData>(
     mac,
     'runa',
@@ -108,6 +111,11 @@ export default function RunaHeartbeat() {
         </Txt>
       </View>
 
+      <View style={{ gap: 10 }}>
+        <Txt weight="semibold">{t('What does she check with?')}</Txt>
+        <SheetInfo rows={[{ label: t('Harness and model'), value: engineLong(runaEngine(st), t('Automatic')), onPress: () => setEngineSheet(true) }]} />
+      </View>
+
       <View style={{ gap: 8 }}>
         <Txt weight="semibold">{t('What may she do on her own?')}</Txt>
         {RUNA_RIGHTS.map((r) => (
@@ -145,6 +153,8 @@ export default function RunaHeartbeat() {
           </Pressable>
         ))}
       </View>
+
+      <RunaEngineSheet visible={engineSheet} onClose={() => setEngineSheet(false)} macId={mac} settings={st} onDone={() => void reload()} />
 
       <BottomSheet visible={!!sheet} onClose={() => setSheet(null)} title={sheet === 'maxRunsPerDay' ? t('At most per day') : sheet === 'toHour' ? t('Awake until', undefined, 'runa') : t('Awake from', undefined, 'runa')}>
         <SheetList

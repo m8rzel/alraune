@@ -7,6 +7,8 @@ import type {
   Device,
   EventsResponse,
   FolderListing,
+  CoordinatorChoice,
+  HarnessId,
   HarnessInfo,
   Hello,
   Message,
@@ -227,7 +229,11 @@ function macBookWorld(): World {
 }
 
 const HARNESSES: HarnessInfo[] = [
-  { id: 'claude-code', label: 'Claude Code', installed: true, status: 'connected', models: ['opus', 'sonnet', 'haiku'] },
+  { id: 'claude-code', label: 'Claude Code', installed: true, status: 'connected', models: ['opus', 'sonnet', 'haiku'],
+    accounts: [
+      { id: 'main', label: 'Max', isDefault: true, status: 'connected', plan: 'Claude Max' },
+      { id: 'team', label: 'Team', isDefault: false, status: 'connected', plan: 'Claude Team' },
+    ] },
   { id: 'codex', label: 'Codex', installed: true, status: 'connected', models: ['gpt-5.5', 'gpt-5.5-mini'] },
   { id: 'gemini', label: 'Gemini', installed: true, status: 'connected', models: ['gemini-3-pro', 'gemini-3-flash'] },
   { id: 'opencode', label: 'OpenCode', installed: true, status: 'not_logged_in', models: [] },
@@ -292,7 +298,7 @@ const runaMandate = (m: Partial<RunaMandate> & Pick<RunaMandate, 'projectId' | '
 
 function demoRuna(macBook: boolean): RunaOverview {
   const log = (projectId: string | null, kind: RunaLogKind, text: string, min: number): RunaLogEntry => ({ id: `rl-${projectId}-${min}`, projectId, kind, text, createdAt: ago(min) })
-  const settings = { intervalMinutes: 30, fromHour: 7, toHour: 22, maxRunsPerDay: 20, rights: 'nudge' as const, harness: null }
+  const settings = { intervalMinutes: 30, fromHour: 7, toHour: 22, maxRunsPerDay: 20, rights: 'nudge' as const, harness: null, model: null, effort: null }
   if (macBook) return { settings, mandates: [], log: [], busy: [], nextLookAt: null, runsToday: 0 }
   const question = t('Should the old prices stay visible for existing customers?')
   return {
@@ -344,6 +350,10 @@ export class DemoTransport implements Transport {
   ]
 
   private runa: RunaOverview
+  private coordinators = new Map<string, CoordinatorChoice>()
+  private accounts = new Map<string, string>()
+  /** Model noted for a harness switch */
+  private noted = new Map<string, { model: string | null; effort: string | null }>()
   private goals = new Map<string, string>()
 
   constructor(readonly name: string) {
@@ -501,7 +511,7 @@ export class DemoTransport implements Transport {
     switch (channel) {
       case 'remote.status': {
         const active = w.threads.filter((th) => ['running', 'queued', 'needs_you', 'review'].includes(th.status))
-        return { ...w.status, runningThreads: active.filter((th) => th.status === 'running').length, activeThreads: active } satisfies RemoteStatus
+        return { ...w.status, runningThreads: active.filter((th) => th.status === 'running').length, activeThreads: active, harnessSwitch: true } satisfies RemoteStatus
       }
       case 'projects.list':
         return w.projects
@@ -570,7 +580,8 @@ export class DemoTransport implements Transport {
       case 'threads.get': {
         const th = this.thread(s(0))
         return {
-          thread: th,
+          // A new object like from a Mac, otherwise the views do not notice the change
+          thread: { ...th },
           messages: w.messages.filter((m) => m.threadId === th.id),
           checklist: w.checklist.filter((c) => c.threadId === th.id).sort((x, y) => x.position - y.position),
           decisions: w.decisions.filter((d) => d.threadId === th.id),
@@ -608,7 +619,9 @@ export class DemoTransport implements Transport {
         const th = this.thread(s(0))
         this.assertUnlocked(th.projectId)
         this.addMessage(msg({ id: newId('m'), projectId: th.projectId, threadId: th.id, role: 'user', content: s(1), createdAt: new Date().toISOString() }))
-        this.touchThread(th, { status: 'running', stepText: t('reading your message') })
+        const to = (a[2] as { harness?: HarnessId } | undefined)?.harness
+        const model = to ? this.noted.get(th.id) : undefined
+        this.touchThread(th, { status: 'running', stepText: t('reading your message'), ...(to ? { harness: to, model: model?.model ?? null, effort: model?.effort ?? null } : {}) })
         return null
       }
       case 'threads.stop': {
@@ -752,9 +765,26 @@ export class DemoTransport implements Transport {
       }
       case 'threads.setModel': {
         const th = this.thread(s(0))
-        this.touchThread(th, { model: (a[1] as string | null) ?? null, effort: (a[2] as string | null) ?? null })
+        const next = { model: (a[1] as string | null) ?? null, effort: (a[2] as string | null) ?? null }
+        if (a[3] && a[3] !== th.harness) this.noted.set(th.id, next)
+        else this.touchThread(th, next)
         return th
       }
+      case 'accounts.thread':
+        return { 'claude-code': { accountId: this.accounts.get(s(0)) ?? 'main', source: 'thread' } }
+      case 'accounts.setThread':
+        this.accounts.set(s(0), s(2))
+        return null
+      case 'accounts.project':
+        return {}
+      case 'coordinator.effective': {
+        const own = this.coordinators.get(s(0))
+        return { ...(own ?? { harness: 'claude-code', model: null, effort: null }), inherited: !own }
+      }
+      case 'coordinator.set':
+        this.coordinators.set(s(0), a[1] as CoordinatorChoice)
+        this.emit({ type: 'project.updated', projectId: s(0) })
+        return w.projects.find((p) => p.id === s(0))
       case 'threads.moveTargets': {
         const th = this.thread(s(0))
         return w.projects

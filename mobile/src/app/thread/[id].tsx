@@ -1,6 +1,6 @@
 // Thread in the style of the Claude iOS app: small title with project · Mac, history as running text and bubbles, input at the bottom.
 // Mac, branch, status and model as well as stop and "Mark as read" are in the "…" sheet. Stop with Face ID.
-// "+" attaches photos and files; switching the model and moving are available in "+" and "…".
+// "+" attaches photos and files; harness and model are a button next to it (another harness takes over with the next message); moving is available in "+" and "…".
 import { useEffect, useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -9,12 +9,13 @@ import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Artifact, typ
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/Messages'
 import { SafeBoundary } from '@/components/SafeBoundary'
-import { ModelSheet, MoveSheet } from '@/components/ThreadSheets'
+import { engineLong, engineShort } from '@/components/EngineSheet'
+import { MoveSheet, ThreadEngineSheet, type PendingSwitch } from '@/components/ThreadSheets'
 import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetInfo, SheetList } from '@/components/Sheet'
 import { Dot, Loading, Notice, Txt } from '@/components/ui'
 import { afterSheet } from '@/lib/afterSheet'
-import { effortLabel, harnessMeta } from '@/lib/format'
+import { harnessMeta } from '@/lib/format'
 import { plainStepText } from '@/lib/steps'
 import { useAction } from '@/lib/useAction'
 import { useDeleteThread } from '@/lib/useDeleteThread'
@@ -36,7 +37,8 @@ export default function ThreadScreen() {
   const scrollRef = useRef<ScrollViewInstance>(null)
   const [sheet, setSheet] = useState(false)
   const [quote, setQuote] = useState<{ text: string; seq: number } | null>(null)
-  const [modelSheet, setModelSheet] = useState(false)
+  const [engineSheet, setEngineSheet] = useState(false)
+  const [switchTo, setSwitchTo] = useState<PendingSwitch | null>(null)
   const [moveSheet, setMoveSheet] = useState(false)
 
   const detail = useMacData<ThreadDetail>(
@@ -71,20 +73,27 @@ export default function ThreadScreen() {
   const step = plainStepText(th?.stepText) ?? checklist.find((x) => x.state === 'doing')?.text
   const locked = project?.lockedByDevice ?? null
 
-  const send = async (text: string) => (tp ? act(() => tp.call('threads.send', id, text)) : false)
+  // Chosen for the next message; settled as soon as the thread runs with it
+  const pending = switchTo && th && switchTo.harness !== th.harness ? switchTo : null
+  const send = async (text: string) => {
+    if (!tp) return false
+    const ok = await act(() => (pending ? tp.call('threads.send', id, text, { harness: pending.harness, switchMode: pending.mode }) : tp.call('threads.send', id, text)))
+    if (ok) setSwitchTo(null)
+    return ok
+  }
   const stop = () => tp && void act(() => tp.call('threads.stop', id), { confirm: t('Stop thread') })
   const markRead = () => tp && void act(() => tp.call('threads.markRead', id)).then((ok) => ok && void detail.reload())
 
-  const model = th ? [harnessMeta(th.harness).label, th.model, th.effort ? effortLabel(th.effort) : null].filter(Boolean).join(' · ') : ''
+  const model = th ? engineLong(th, '') : ''
   const where = [projectLabel, cn?.mac.name, demo ? 'Demo' : null].filter(Boolean).join(' · ')
 
   // Shared actions for "+" and "…"; only open the second sheet once the first one is closed
   const threadActions = [
-    { id: 'model', label: t('Change model'), subtitle: model || null, disabledHint: th ? undefined : t('loading …') },
+    { id: 'model', label: t('Change harness and model'), subtitle: model || null, disabledHint: th ? undefined : t('loading …') },
     { id: 'move', label: t('Move to another project'), subtitle: projectLabel ?? null, disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
   ]
   const runThreadAction = (k: string) => {
-    if (k === 'model') afterSheet(() => setModelSheet(true))
+    if (k === 'model') afterSheet(() => setEngineSheet(true))
     if (k === 'move') afterSheet(() => setMoveSheet(true))
   }
 
@@ -106,7 +115,8 @@ export default function ThreadScreen() {
       footer={
         <Composer
           placeholder={t('Reply …')}
-          context={th ? [projectLabel, cn?.mac.name, th.model].filter(Boolean).join(' · ') : null}
+          context={pending ? t('Your next message goes to {harness}', { harness: harnessMeta(pending.harness).label }) : th ? [projectLabel, cn?.mac.name].filter(Boolean).join(' · ') : null}
+          engine={th ? { harness: (pending ?? th).harness, label: engineShort(pending ?? th, ''), full: engineLong(pending ?? th, ''), onPress: () => setEngineSheet(true) } : null}
           attach={tp && th ? { key: `${mac}:${th.projectId}`, transport: tp, projectId: th.projectId } : null}
           plusTitle={th?.title ?? 'Thread'}
           plusActions={threadActions}
@@ -209,7 +219,7 @@ export default function ThreadScreen() {
         />
       </BottomSheet>
 
-      <ModelSheet visible={modelSheet} onClose={() => setModelSheet(false)} macId={mac} thread={th} transport={tp} onDone={() => void detail.reload()} />
+      <ThreadEngineSheet visible={engineSheet} onClose={() => setEngineSheet(false)} macId={mac} thread={th} transport={tp} pending={pending} onPending={setSwitchTo} onDone={() => void detail.reload()} />
       <MoveSheet visible={moveSheet} onClose={() => setMoveSheet(false)} macId={mac} threadId={id} transport={tp} onMoved={() => void detail.reload()} />
     </Screen>
   )
