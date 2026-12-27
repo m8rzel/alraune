@@ -33,8 +33,9 @@ function usable(h: HarnessId, project: Project | null): boolean {
 export function reviewerHarnesses(project: Project | null, worker: HarnessId | null, fixed: HarnessId | null): HarnessId[] {
   const own = project ? coordinatorChoiceFor(project).harness : getCoordinatorDefault().harness
   const other = worker ? HARNESS_IDS.filter((h) => h !== worker) : []
-  // The detection may not have run yet: the coordinator's harness is always tried
-  return [...new Set([...(fixed ? [fixed] : []), ...other, own].filter((h) => h === own || usable(h, project)))].slice(0, 2)
+  const first = [...(fixed ? [fixed] : []), ...other].find((h) => h !== own && usable(h, project))
+  // The coordinator's harness is always the fallback, also if the detection has not run yet
+  return first && fixed !== own ? [first, own] : [own]
 }
 
 const running = new Map<string, { run: HarnessRun; stopped: boolean }>()

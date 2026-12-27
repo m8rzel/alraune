@@ -37,7 +37,7 @@ Answer only with JSON, no code block and no other text:
 {"verdict": "fine|back|ask|reached", "headline": "…", "text": "…", "objections": [{"text": "…", "evidence": "…"}], "to_coordinator": "…", "goal_proposal": "…"}
 - verdict: "fine" = on the right way, nothing to object. "back" = something has to change or be proven. "ask" = the user has to decide. "reached" = the goal is reached and every point of the done list is proven.
 - headline: your answer in one short sentence. text: one to three short sentences with the reason, tied to the goal.
-- objections: at most four, each with text (one sentence) and evidence. Empty if there are none.
+- objections: at most four, each with text (one short sentence) and evidence. Empty if there are none.
 - to_coordinator: what the coordinator should do, complete and understandable on its own (here you may name files). Empty if there is nothing to do.
 - goal_proposal: only if the project has no goal: one or two sentences from what you see in the project. Otherwise empty.`
 }

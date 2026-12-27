@@ -9,7 +9,7 @@ import { internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
 import { buildCoordinatorHistory, initCoordinator, sendChat, waitForCoordinatorIdle } from '../src/main/coordinator/coordinator'
 import { hasTurnOrigin } from '../src/main/coordinator/turn-origin'
-import { setAdapterForTests } from '../src/main/harness/registry'
+import { refreshHarnesses, setAdapterForTests } from '../src/main/harness/registry'
 import type { HarnessAdapter, HarnessRun, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
 import type { HarnessEvent } from '../src/main/harness/types'
@@ -18,6 +18,7 @@ import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
 import { parseGoal, readGoal } from '../src/main/runa/goal'
 import { fingerprint } from '../src/main/runa/material'
 import { parseOverviewAnswer, parseRunaAnswer } from '../src/main/runa/prompt'
+import { reviewerHarnesses } from '../src/main/runa/run'
 import { nextBeat, withinHours } from '../src/main/runa/schedule'
 import { acceptGoal, askRuna, brief, handOver, heartbeat, overview, saveSettings, setMandate, setMandateActive, startRuna, stopRunaService, tellRuna } from '../src/main/runa/service'
 import { getMandate, listLog } from '../src/main/runa/store'
@@ -155,6 +156,19 @@ describe('Runa: flow with stub adapters', () => {
     await until(() => coordRuns().length === 2)
     expect(claude.origins).toEqual([false, true])
     await waitForCoordinatorIdle(p.id)
+  })
+
+  it('asks another harness first, and always has the coordinator\'s as fallback', async () => {
+    const p = project()
+    await refreshHarnesses()
+    expect(reviewerHarnesses(p, 'claude-code', null)).toEqual([expect.not.stringMatching('claude-code'), 'claude-code'])
+    expect(reviewerHarnesses(p, 'claude-code', 'grok')).toEqual(['grok', 'claude-code'])
+    expect(reviewerHarnesses(p, 'claude-code', 'claude-code')).toEqual(['claude-code'])
+    // The other ones cannot start in this test: the coordinator's answers
+    claude.runa.push(back())
+    askRuna(p.id)
+    await until(() => said(p.id).length === 1)
+    expect(runaMeta(said(p.id)[0].meta)?.harness).toBe('claude-code')
   })
 
   it('suggests a goal; it is only saved on click', async () => {

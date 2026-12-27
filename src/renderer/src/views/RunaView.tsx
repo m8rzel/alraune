@@ -84,8 +84,10 @@ function Today({ o, projects, onTask }: { o: RunaOverview; projects: Project[]; 
   const talking = o.busy.includes('*')
   // The last exchange of today
   const talk = o.log.filter((e) => !e.projectId && (e.kind === 'question' || e.kind === 'answer' || e.kind === 'error') && isToday(e.createdAt)).slice(0, 2)
-  const answer = talk[0] && talk[0].kind !== 'question' ? talk[0] : null
-  const question = talk.find((e) => e.kind === 'question')
+  // Once a project needs the user or has reached its goal, that is the news, no longer her last answer
+  const news = o.log.find((e) => e.kind === 'ask' || e.kind === 'reached')
+  const answer = talk[0] && talk[0].kind !== 'question' && !(news && news.createdAt > talk[0].createdAt) ? talk[0] : null
+  const question = answer || talking ? talk.find((e) => e.kind === 'question') : undefined
   const g = greeting(o, waiting.length)
   const [first, ...rest] = (answer?.text ?? '').split('\n')
   const nameOf = (id: string) => projects.find((p) => p.id === id)?.name ?? ''

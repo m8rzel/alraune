@@ -41,7 +41,8 @@ export function moodOf(o: RunaOverview | undefined, projectId?: string, now = ne
   if (mandates.some((m) => m.status === 'waiting')) return 'need'
   const last = o.log.find((e) => e.kind !== 'idle' && (!projectId || e.projectId === projectId))
   if (last && now.getTime() - new Date(last.createdAt).getTime() < RECENT) {
-    if (last.kind === 'back') return 'challenge'
+    // Above all projects she would look sceptical although nothing is waiting for the user
+    if (last.kind === 'back' && projectId) return 'challenge'
     if (last.kind === 'reached') return 'happy'
   }
   const { fromHour: from, toHour: to } = o.settings

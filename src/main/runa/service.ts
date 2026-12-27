@@ -318,7 +318,7 @@ function describeProject(p: Project): string {
   return [
     `Project "${p.name}" (id ${p.id})`,
     `Goal: ${goal ? goal.slice(0, 400) : '(none)'}`,
-    ...(m ? [`Your mandate: ${m.status}, round ${m.round} of ${m.maxRounds}${m.note ? `; last: ${m.note.slice(0, 300)}` : ''}`] : []),
+    ...(m ? [`You (Runa) stay with this project yourself: ${m.status}, your round ${m.round} of ${m.maxRounds}${m.note ? `; last: ${m.note.slice(0, 300)}` : ''}`] : []),
     ...threads.map((x) => `- Thread "${x.title}": ${x.status.replace(/_/g, ' ')}${x.stepText ? ` (${x.stepText.slice(0, 160)})` : ''}`)
   ].join('\n')
 }
