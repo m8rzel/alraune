@@ -45,7 +45,8 @@ export function ApplyQuestion({ threadId, at, latest }: { threadId: string; at: 
 
   return (
     <>
-      {state === 'ask' && (
+      {/* Thread deleted: nothing left to apply */}
+      {state === 'ask' && th && (
         <div className="read-[15px] leading-[1.6]" data-testid="thread-result-question">
           {before}
           <button className="underline decoration-line3 underline-offset-2 hover:decoration-current" title={t('View changes')} onClick={openChanges}>

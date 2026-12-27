@@ -1042,9 +1042,11 @@ coarser, which only affects the view.
   (files stay in the source project's artifact folder, the path stays valid; device handoff carries them as `artifact-file`).
   Harness sessions are deleted (different working folder) – the next run gets the history as a summary.
   Project chat cards (thread_id NULL) stay in the source project; status line `thread.moved` in both chats.
-- **Deleting a thread** (`threads/delete-thread.ts`, `threads.delete`; sidebar "···"/right-click on any chat, title menu in the
-  thread, always with confirmation): not while the thread is running (active run or running/queued), not if the chat or project is on
-  another device, only for local projects, and never with its own Git worktree (apply or discard first).
+- **Deleting a thread** (`threads/delete-thread.ts`, `threads.delete`; "···"/right-click on any thread in the thread list and any chat
+  in the sidebar, title menu in the thread, always with confirmation): not if the chat or project is on another device, only for
+  local projects. `threads.deletePreview` tells the confirmation whether the thread is still working and how many changed files of
+  its own Git worktree aren't in the project yet; only what was confirmed is stopped and lost (`ThreadDeleteConfirmed`), otherwise
+  deleting refuses. Worktree and `leitstand/*` branch are removed as with discarding, without a status line in the project chat.
   Gone are the thread, messages, checklist, cards, routing, harness sessions (CASCADE), events (cost) and tool images;
   artifacts stay in the library (thread_id NULL). The chat folder `<data>/scratch/<threadId>` goes to the trash
   (`shell.trashItem`). Sync deletes nothing on other devices; the `deleted_threads` table only ensures that

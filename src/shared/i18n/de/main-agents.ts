@@ -90,7 +90,7 @@ export default {
   'The chat is running on {device} right now. Bring it back first, then delete it.': 'Der Chat läuft gerade auf {device}. Erst zurückholen, dann löschen.',
   'The project is running on {device} right now. Bring it back first, then delete it.': 'Das Projekt läuft gerade auf {device}. Erst zurückholen, dann löschen.',
   'Deleting only works for local projects so far.': 'Löschen geht bisher nur bei lokalen Projekten.',
-  'The thread still has its own worktree. Apply or discard the changes first, then delete it.': 'Der Thread hat noch einen eigenen Worktree. Erst die Änderungen übernehmen oder verwerfen, dann löschen.',
+  'The thread has changes that aren’t in the project yet. Please try deleting it again.': 'Der Thread hat Änderungen, die noch nicht im Projekt sind. Bitte noch einmal löschen.',
   '“{title}” needs you': '„{title}“ braucht dich',
   '{name}: decision pending': '{name}: Entscheidung offen',
   '“{title}” is done': '„{title}“ ist fertig',

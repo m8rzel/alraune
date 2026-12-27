@@ -6,8 +6,8 @@ import { calmNotice, displayTitle, hideInternalIds } from '@shared/notice-text'
 import { routedLabel, routedThreadsOf } from '@shared/thread-routing'
 import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
-import { useMemo, useState } from 'react'
-import { AlertTriangle, CornerDownRight, Info, MessageCircle, Wrench } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, CornerDownRight, Info, MessageCircle, Trash2, Wrench } from 'lucide-react'
 import type { Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { DecisionCard } from '../../components/DecisionCard'
@@ -272,17 +272,32 @@ function ThreadCard({ m }: { m: Message }) {
   const s = useStore()
   const tid = str(m.meta.threadId)
   const th = threads.find((x) => x.id === tid)
+  const missing = !!tid && !th
+  // Not in the list: just being created, in another project (moved) or deleted
+  const [gone, setGone] = useState(false)
+  useEffect(() => {
+    if (!missing) return setGone(false)
+    let current = true
+    invoke('threads.get', tid!).then(
+      () => undefined,
+      () => current && setGone(true)
+    )
+    return () => {
+      current = false
+    }
+  }, [missing, tid])
   const title = displayTitle(th?.title ?? str(m.meta.title) ?? m.content)
   const step = num(m.meta.step)
   const total = num(m.meta.total)
   const progress = step && total ? step / total : th?.status === 'done' || th?.status === 'review' ? 1 : th?.status === 'queued' ? 0.04 : 0.25
   const stepText = th?.stepText ?? str(m.meta.stepText)
   const sub = stepText ? (step && total ? t('Step {step} of {total}: {text}', { step, total, text: stepText }) : stepText) : th ? undefined : t('Preparing thread')
+  const state = gone ? t('No longer available') : sub
   return (
     <>
       {m.content && th && displayTitle(m.content) !== title && <Markdown text={m.content} />}
       <button
-        disabled={!tid}
+        disabled={!tid || gone}
         onClick={() => {
           if (!tid) return
           if (th) return s.openThread(project.id, tid, title)
@@ -291,12 +306,12 @@ function ThreadCard({ m }: { m: Message }) {
             .then((d) => s.openThread(d.thread.projectId, tid, d.thread.title))
             .catch(() => toast.info(t('This thread no longer exists.')))
         }}
-        className="flex max-w-[560px] items-center gap-2.5 rounded-xl border border-line bg-[#FCFBF9] px-3 py-2.5 text-left transition-colors hover:border-[#DEDBD4] hover:bg-hover"
+        className="flex max-w-[560px] items-center gap-2.5 rounded-xl border border-line bg-[#FCFBF9] px-3 py-2.5 text-left transition-colors enabled:hover:border-[#DEDBD4] enabled:hover:bg-hover"
       >
-        {th && (th.status === 'needs_you' || th.status === 'failed' || th.status === 'stopped') ? <StatusIcon status={th.status} /> : <ProgressRing value={progress} spin={th?.status === 'running' && !(step && total)} />}
+        {gone ? <Trash2 size={16} className="flex-none text-faint" /> : th && (th.status === 'needs_you' || th.status === 'failed' || th.status === 'stopped') ? <StatusIcon status={th.status} /> : <ProgressRing value={progress} spin={th?.status === 'running' && !(step && total)} />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate read-[14px] font-medium">{title}</span>
-          {sub && <span className="truncate read-[12px] leading-[1.35] text-muted">{sub}</span>}
+          {state && <span className="truncate read-[12px] leading-[1.35] text-muted">{state}</span>}
         </span>
         {(th?.harness || str(m.meta.harness)) && (
           <span title={str(m.meta.reason)}>

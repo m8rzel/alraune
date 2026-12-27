@@ -5,7 +5,7 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { MergeMode, MergePreview, MergeResult } from '@shared/api/review'
-import type { MessageRole } from '@shared/types'
+import type { MessageRole, Project, Thread } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { baseCommit, diffFiles, resolveThreadWorkdir, ReviewUnavailable, snapshotFor, worktreeRootFor, type ThreadWorkdir } from './diff'
@@ -200,6 +200,27 @@ const real = (p: string) => {
   }
 }
 
+/**
+ * Files the thread changed that aren't in the project yet (local worktree); 0 also when everything has been applied.
+ * null = could not be determined, e.g. because the project folder is missing.
+ */
+export async function unappliedFiles(threadId: string): Promise<number | null> {
+  try {
+    const wd = await resolveThreadWorkdir(threadId)
+    const h = wd.host
+    const [snap, head] = await Promise.all([snapshotFor(wd), gitOutAt(h, wd.repoTop, ['rev-parse', 'HEAD'])])
+    const files = await diffFiles(wd.root, await baseCommit(wd.repoTop, snap.tip, h), snap.tree, h)
+    if (!files.length) return 0
+    // Applied as a squash: the thread's commits aren't in the project, but their content is
+    const source = snap.dirtyFiles.length ? await gitOutAt(h, wd.root, ['commit-tree', snap.tree, '-p', snap.tip, '-m', 'Leitstand-Probe'], PROBE_ENV) : snap.tip
+    const { tree } = await mergeTree(h, wd.repoTop, head, source)
+    return tree === (await gitOutAt(h, wd.repoTop, ['rev-parse', `${head}^{tree}`])) ? 0 : files.length
+  } catch (err) {
+    console.warn('[review] Open changes not determined:', err instanceof Error ? err.message : err)
+    return null
+  }
+}
+
 /** Remove the worktree and delete this thread's leitstand/* branch; thread set to done (discarded). */
 export async function discardThread(threadId: string): Promise<void> {
   const repo = getRepo()
@@ -208,6 +229,17 @@ export async function discardThread(threadId: string): Promise<void> {
   if (RUNNING.has(thread.status) || isThreadActive(thread.id)) throw new Error(t('The thread is still working – stop it first, then discard.'))
   const project = repo.getProject(thread.projectId)
   if (!project) throw new Error(t('Project not found'))
+  const notes = await removeThreadWorktree(project, thread)
+  const branch = thread.branch
+
+  repo.addEvent('thread.discarded', { branch, notes }, project.id, thread.id)
+  const th = repo.updateThread(thread.id, { status: 'done', stepText: t('Discarded') })
+  emitUi({ type: 'thread.updated', projectId: th.projectId, threadId: th.id })
+  postChatEvent(project.id, thread.id, thread.title, notes.length ? t('Thread “{title}” discarded: {notes}.', { title: thread.title, notes: notes.join(', ') }) : t('Thread “{title}” discarded.', { title: thread.title }), { event: 'thread.discarded', branch })
+}
+
+/** Remove the thread's own worktree and leitstand/* branch, including everything uncommitted. Returns what happened, for the status line. */
+export async function removeThreadWorktree(project: Project, thread: Thread): Promise<string[]> {
   const notes: string[] = []
   // End an open terminal in the worktree first, otherwise the shell hangs in a deleted folder
   closeThreadPty(thread.id)
@@ -240,11 +272,7 @@ export async function discardThread(threadId: string): Promise<void> {
     }
   } else if (!local) notes.push(...(await discardRemote(project.location ?? '', project.path, thread.worktreePath, thread.id, branch)))
   if (local && !existsSync(join(root, '.git')) && !notes.length) notes.push(t('no worktree of its own'))
-
-  repo.addEvent('thread.discarded', { branch, notes }, project.id, thread.id)
-  const th = repo.updateThread(thread.id, { status: 'done', stepText: t('Discarded') })
-  emitUi({ type: 'thread.updated', projectId: th.projectId, threadId: th.id })
-  postChatEvent(project.id, thread.id, thread.title, notes.length ? t('Thread “{title}” discarded: {notes}.', { title: thread.title, notes: notes.join(', ') }) : t('Thread “{title}” discarded.', { title: thread.title }), { event: 'thread.discarded', branch })
+  return notes
 }
 
 /**

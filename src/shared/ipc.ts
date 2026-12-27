@@ -44,6 +44,20 @@ import type { SyncApi } from './api/sync'
 import type { ShareApi } from './api/share'
 import type { UiApi } from './api/ui'
 
+export interface ThreadDeletePreview {
+  /** Is working and would be stopped */
+  running: boolean
+  /** Files changed in the thread's own worktree that aren't in the project yet; null = could not be determined */
+  unappliedFiles: number | null
+}
+
+export interface ThreadDeleteConfirmed {
+  /** Stop the running thread */
+  stop?: boolean
+  /** Lose changes that aren't in the project yet */
+  discardChanges?: boolean
+}
+
 export interface ThreadDetail {
   thread: Thread
   messages: Message[]
@@ -149,8 +163,13 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'threads.setStatus': (threadId: string, status: ThreadStatus) => void
   'threads.setReminder': (threadId: string, at: string | null) => void
   'threads.markRead': (threadId: string) => void
-  /** Delete a thread/chat permanently (not for running or locked threads, or threads with their own worktree). trashedFolder: chat folder in the trash. */
-  'threads.delete': (threadId: string) => { trashedFolder: string | null }
+  /** What deleting would end or lose, for the confirmation. Fails with the reason if the thread can't be deleted at all. */
+  'threads.deletePreview': (threadId: string) => ThreadDeletePreview
+  /**
+   * Delete a thread/chat permanently. A running thread and changes that aren't in the project yet only go if the user
+   * confirmed exactly that (confirmed). trashedFolder: chat folder in the trash.
+   */
+  'threads.delete': (threadId: string, confirmed?: ThreadDeleteConfirmed) => { trashedFolder: string | null }
 
   'decisions.list': (projectId: string) => Decision[]
   'decisions.answer': (decisionId: string, answer: string) => void

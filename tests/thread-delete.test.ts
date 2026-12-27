@@ -1,6 +1,6 @@
 // Deleting a chat/thread: data gone, artifact stays, chat folder to the trash, locks, no resurrection via sync.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ import { editUserMessage, visibleText } from '../src/main/messages/edit'
 import { takeReactionHints } from '../src/main/messages/reactions'
 import { joinAttachments } from '../src/shared/attachments'
 import { joinTags } from '../src/shared/tags'
-import { deleteBlocker, deleteThread } from '../src/main/threads/delete-thread'
+import { deleteBlocker, deletePreview, deleteThread } from '../src/main/threads/delete-thread'
 import { ensureInbox, scratchDir } from '../src/main/threads/inbox'
 import { prepareWorkdir } from '../src/main/threads/worktree'
 
@@ -68,30 +68,72 @@ describe('deleting a thread', () => {
     expect(existsSync(join(scratchDir(b.id), 'x.txt'))).toBe(true)
   })
 
-  it('locked while the chat is running, lives on another device or has its own worktree', async () => {
+  it('locked while the chat lives on another device; a running one only goes when stopping was confirmed', async () => {
     const repo = getRepo()
     const inbox = ensureInbox()
     const running = repo.createThread({ projectId: inbox.id, title: 'Läuft', harness: 'claude-code', status: 'running' })
-    expect(deleteBlocker(running.id)).toMatch(/arbeitet gerade/)
+    expect(await deletePreview(running.id)).toEqual({ running: true, unappliedFiles: 0 })
     await expect(deleteThread(running.id)).rejects.toThrow(/arbeitet gerade/)
     expect(repo.getThread(running.id)).not.toBeNull()
+    await deleteThread(running.id, { stop: true })
+    expect(repo.getThread(running.id)).toBeNull()
 
     const away = repo.createThread({ projectId: inbox.id, title: 'Weg', harness: 'claude-code', status: 'review' })
     repo.db.prepare('UPDATE threads SET locked_by_device = ? WHERE id = ?').run('MacBook', away.id)
     expect(deleteBlocker(away.id)).toMatch(/MacBook/)
+    await expect(deletePreview(away.id)).rejects.toThrow(/MacBook/)
+    await expect(deleteThread(away.id, { stop: true, discardChanges: true })).rejects.toThrow(/MacBook/)
+  })
 
+  it('own worktree: open changes only go when that was confirmed, applied ones without it; the project folder stays as it is', async () => {
+    const repo = getRepo()
     const dir = tmp('td-repo-')
-    const g = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' })
-    g('init', '-q', '-b', 'main')
-    g('-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'init')
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
+    g(dir, 'init', '-q', '-b', 'main')
+    writeFileSync(join(dir, 'a.txt'), 'alt\n')
+    g(dir, 'add', '-A')
+    g(dir, 'commit', '-q', '-m', 'init')
     const p = repo.createProject({ name: 'P', path: dir })
-    const wt = repo.createThread({ projectId: p.id, title: 'Mit Worktree', harness: 'claude-code', status: 'review' })
-    const wd = await prepareWorkdir({ projectPath: dir, dataDir: getCtx().dataDir, projectId: p.id, threadId: wt.id, title: 'Mit Worktree', location: 'local' })
-    expect(wd.kind).toBe('worktree')
-    expect(deleteBlocker(wt.id)).toMatch(/Worktree/)
-    // Project thread without its own worktree can be deleted
-    const plain = repo.createThread({ projectId: p.id, title: 'Ohne', harness: 'claude-code', status: 'done' })
-    expect(deleteBlocker(plain.id)).toBeNull()
+    const make = async (title: string) => {
+      const th = repo.createThread({ projectId: p.id, title, harness: 'claude-code', status: 'review' })
+      const wd = await prepareWorkdir({ projectPath: dir, dataDir: getCtx().dataDir, projectId: p.id, threadId: th.id, title, location: 'local' })
+      expect(wd.kind).toBe('worktree')
+      repo.updateThread(th.id, { worktreePath: wd.path, branch: wd.branch })
+      return { id: th.id, path: wd.path, branch: wd.branch! }
+    }
+
+    const open = await make('Offen')
+    writeFileSync(join(open.path, 'a.txt'), 'neu\n')
+    writeFileSync(join(open.path, 'b.txt'), 'dazu\n')
+    expect(await deletePreview(open.id)).toEqual({ running: false, unappliedFiles: 2 })
+    await expect(deleteThread(open.id)).rejects.toThrow(/noch nicht im Projekt/)
+    expect(readFileSync(join(open.path, 'a.txt'), 'utf8')).toBe('neu\n')
+    const messages = repo.listMessages(p.id, null).length
+    await deleteThread(open.id, { discardChanges: true })
+    expect(repo.getThread(open.id)).toBeNull()
+    expect(existsSync(open.path)).toBe(false)
+    expect(g(dir, 'branch', '--list', open.branch).trim()).toBe('')
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('alt\n')
+    // No status line about a thread that no longer exists
+    expect(repo.listMessages(p.id, null).length).toBe(messages)
+
+    // Applied as a squash: nothing left to lose
+    const applied = await make('Übernommen')
+    writeFileSync(join(applied.path, 'a.txt'), 'neu\n')
+    g(applied.path, 'commit', '-q', '-am', 'Thread')
+    writeFileSync(join(dir, 'a.txt'), 'neu\n')
+    g(dir, 'commit', '-q', '-am', 'Squash')
+    expect(await deletePreview(applied.id)).toEqual({ running: false, unappliedFiles: 0 })
+    await deleteThread(applied.id)
+    expect(existsSync(applied.path)).toBe(false)
+
+    // Project folder gone: unknown, so only with confirmation
+    const orphan = await make('Verwaist')
+    repo.db.prepare('UPDATE projects SET path = ? WHERE id = ?').run(join(dir, 'weg'), p.id)
+    expect(await deletePreview(orphan.id)).toEqual({ running: false, unappliedFiles: null })
+    await expect(deleteThread(orphan.id)).rejects.toThrow()
+    await deleteThread(orphan.id, { discardChanges: true })
+    expect(repo.getThread(orphan.id)).toBeNull()
   })
 
   it('sync does not recreate a deleted thread and its messages', async () => {
