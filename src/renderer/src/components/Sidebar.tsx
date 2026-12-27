@@ -36,7 +36,7 @@ import { toastUpdateResult, UpdateNotice, useUpdateState } from './UpdateNotice'
 import { INBOX_PROJECT_ID, type PeerDevice, type Project, type Thread } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity } from '../lib/activity'
-import { chatDot, isNewSince, projectDot, type DotKind, type ProjectActivity } from '../lib/statusDots'
+import { chatDot, isNewSince, isWorking, projectDot, type DotKind, type ProjectActivity } from '../lib/statusDots'
 import { cx, initials } from '../lib/format'
 import { PREF, SIDEBAR_WIDTH, setPref, usePref } from '../lib/prefs'
 import { ResizeHandle } from './ResizeHandle'
@@ -323,7 +323,7 @@ function ChatsGroup() {
   const there = useApi('peers.chats', [], (e) => e.type === 'peers.updated' || e.type === 'projects.changed').data ?? []
   const own = (threads.data ?? []).filter((th) => !there.some((x) => x.id === th.id))
   const list = [...own, ...there].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
-  const { ordered, listProps, itemRef } = useStableOrder(list, (th) => th.id)
+  const { ordered, listProps, itemRef } = useStableOrder(list, (th) => th.id, (th) => chatDot(th) === 'running')
   return (
     <Group id="chats" label={t('Chats')} count={list.length}>
       <div className="flex flex-col gap-px" {...listProps}>
@@ -443,6 +443,22 @@ function groupByDevice(list: PeerProject[]): { device: PeerDevice; projects: Pee
 }
 const PEER_ROWS = 8
 
+type Leaves = Record<string, { label: string; leaf: FigureLeaf }>
+
+/** Project rows by last activity; those working at the same time keep their order (lib/stableOrder.ts) */
+function ActiveRows({ projects, activity, shares, leaves, marked }: { projects: Project[]; activity: Record<string, ProjectActivity>; shares?: Record<string, ShareBadge>; leaves?: Leaves; marked?: boolean }) {
+  const { ordered, listProps, itemRef } = useStableOrder(projects, (p) => p.id, (p) => isWorking(activityOf(activity, p.id)))
+  return (
+    <div className="flex flex-col gap-px" {...listProps}>
+      {ordered.map((p) => (
+        <div key={p.id} ref={itemRef(p.id)}>
+          <ProjectRow p={p} a={activityOf(activity, p.id)} share={shares?.[p.id]} leaf={leaves?.[p.id]} marked={marked} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** overlay: collapsed sidebar that slides in over the content (TitleBar/usePeek). */
 export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean } = {}) {
   const s = useStore()
@@ -479,7 +495,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
     12
   )
   const libItems = () => createItems(s)
-  const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key))
+  const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key), (m) => m.kind === 'project' && isWorking(activityOf(activity, m.item.id)))
   // Collapsed: gone entirely (the title bar keeps the toggle); as an overlay only on request
   if (s.sidebarCollapsed && !overlay) return null
 
@@ -536,9 +552,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
 
         <InterruptedNotice />
         <Group id="runa" label={t('Projects with a task')} count={tasked.length}>
-          {tasked.map((p) => (
-            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} share={shares[p.id]} leaf={leaves[p.id]} />
-          ))}
+          <ActiveRows projects={tasked} activity={activity} shares={shares} leaves={leaves} />
         </Group>
         <Group id="pinned" label={t('Pinned')} count={pinned.length + pinnedArts.length}>
           {pinned.map((p, i) => (
@@ -572,9 +586,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         </Group>
         {peerGroups.map((g) => (
           <Group key={g.device.id} id={`device:${g.device.id}`} label={t('On {device}', { device: g.device.name })} count={g.projects.length}>
-            {g.projects.slice(0, PEER_ROWS).map((p) => (
-              <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} marked={false} />
-            ))}
+            <ActiveRows projects={g.projects.slice(0, PEER_ROWS)} activity={activity} marked={false} />
             {g.projects.length > PEER_ROWS && (
               <button className={cx(row, 'text-muted')} onClick={() => s.go('projects')}>
                 <span className="w-[18px]" />

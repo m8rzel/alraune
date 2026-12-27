@@ -60,7 +60,8 @@ export function ThreadsTab() {
   // Don't reorder under the mouse (new activity only moves up when the mouse rests or leaves the list)
   const stable = useStableOrder(
     GROUP_ORDER.flatMap((k) => groups[k]),
-    (t) => t.id
+    (t) => t.id,
+    (t) => t.status === 'running' || t.status === 'queued'
   )
   const shownGroups = useMemo(() => {
     const g: Record<StatusGroup, Thread[]> = { needs: [], running: [], review: [], reminder: [], done: [] }

@@ -110,6 +110,8 @@ Denying is always the last option.
 - Status dots in the sidebar (`lib/statusDots.ts`, `lib/seen.ts`), same meaning for projects and chats: amber = needs you, gray and pulsing = working
   (gray without pulsing = running on another device), blue = finished with something unread. Working comes before unread. Threads become read
   while open in the focused window; opening a project clears its dot (`projectSeen`), its threads stay marked in the list.
+- Lists by last activity (`lib/stableOrder.ts`: recent items, chats, projects with a task, the other computers' projects, Threads tab, Projects page): entries working at the same time
+  keep their order among themselves, otherwise they would swap places with every message; nothing moves under the mouse.
 - Font sizes (Settings → General, `lib/fontSize.ts`): text (messages, input field, documents) and sidebar, stored per
   device. They set `--read-scale` and `--side-scale` on `<html>`. Write text there as `read-[15px]` or `side-[14px]`
   instead of `text-[15px]`, with the px value at the default setting; `.md` follows on its own. Everything else stays fixed.

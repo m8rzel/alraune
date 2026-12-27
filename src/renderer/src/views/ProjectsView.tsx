@@ -7,7 +7,10 @@ import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from '../
 import { peerProjectMenuItems, projectMenuItems } from '../components/projectMenu'
 import { Empty, ProjectIcon } from '../components/ui'
 import { act, invoke } from '../lib/api'
+import { activityOf, useProjectActivity } from '../lib/activity'
 import { cx } from '../lib/format'
+import { useStableOrder } from '../lib/stableOrder'
+import { isWorking } from '../lib/statusDots'
 import { PREF, usePref, type ProjectSort } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import type { RecentRepo } from '@shared/api/ui'
@@ -151,12 +154,15 @@ export function ProjectsView() {
     return l
   }, [s.projects, s.peerProjects, q, sort])
 
+  // Cards of projects working at the same time don't swap places with every message
+  const activity = useProjectActivity(list)
+  const stable = useStableOrder(list, (p) => p.id, (p) => sort === 'updated' && isWorking(activityOf(activity, p.id)), sort)
   const groups = useMemo(() => {
-    if (!byType) return [{ key: '', items: list }]
+    if (!byType) return [{ key: '', items: stable.ordered }]
     const m = new Map<string, Project[]>()
-    for (const p of list) m.set(typeOf(p), [...(m.get(typeOf(p)) ?? []), p])
+    for (const p of stable.ordered) m.set(typeOf(p), [...(m.get(typeOf(p)) ?? []), p])
     return [...m.entries()].map(([key, items]) => ({ key, items }))
-  }, [list, byType])
+  }, [stable.ordered, byType])
 
   const sortItems: MenuEntry[] = [
     { label: t('Last updated'), checked: sort === 'updated', onSelect: () => setSort('updated') },
@@ -192,16 +198,20 @@ export function ProjectsView() {
             <Empty title={t('No projects yet')}>{t('A project is a goal or repo with its own chat, memory, target picture and threads.')}</Empty>
           )}
           {list.length === 0 && q && <div className="py-6 text-center text-[14px] text-muted">{t('No projects match “{q}”.', { q })}</div>}
+          <div className="flex flex-col gap-5" {...stable.listProps}>
           {groups.map((g) => (
             <div key={g.key || 'all'} className="flex flex-col gap-2.5">
               {g.key && <span className="text-[13px] font-medium text-muted">{g.key}</span>}
               <div className="grid grid-cols-2 gap-3">
                 {g.items.map((p) => (
-                  <ProjectCard key={p.id} p={p} share={shares[p.id]} />
+                  <div key={p.id} ref={stable.itemRef(p.id)} className="grid grid-cols-1">
+                    <ProjectCard p={p} share={shares[p.id]} />
+                  </div>
                 ))}
               </div>
             </div>
           ))}
+          </div>
         </div>
       </div>
     </main>

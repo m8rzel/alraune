@@ -31,10 +31,15 @@ export function isNewSince(unreadAt: string | null, seenAt: string | undefined):
   return !!unreadAt && (!seenAt || unreadAt > seenAt)
 }
 
+/** Is something running in the project (threads or the coordinator)? */
+export function isWorking(a: ProjectActivity): boolean {
+  return a.running > 0 || a.coordinatorBusy
+}
+
 /** One dot per project row. Working comes before unread: blue means finished. */
 export function projectDot(p: Pick<Project, 'lockedByDevice'>, a: ProjectActivity, unread: boolean): DotKind {
   if (a.needsYou) return 'needs_you'
-  if (a.running || a.coordinatorBusy) return 'running'
+  if (isWorking(a)) return 'running'
   if (p.lockedByDevice) return 'elsewhere'
   return unread ? 'unread' : null
 }
