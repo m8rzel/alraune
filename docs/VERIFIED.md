@@ -34,6 +34,7 @@ environment variable), `electron-vite build` clean, first-start check of the pac
 | Docker | Create container without pull, check, fake CLI run with stop, terminal; cleanup of old run folders (busybox image); a foreign container is not removed; orphaned containers appear with a confirmation | – | the "Remove" click itself in the UI; automatically removing containers when deleting a project |
 | SSH | Check, create folder, fake CLI run against the Mac mini; "Changes" tab: diff and apply on the target (Mac mini) | Boot script, signals | MCP tunnel (`ssh -R`) and live output with a real harness; "Save as artifact" on the target by click; PR over SSH is deliberately disabled |
 | Device handoff (Tailscale) | MacBook ↔ Mac mini there and back, only differences the second time, abort in the middle of a handoff | what was added since: skills, plugins, connector definitions without credentials, chats without a project, protocol v5 | Coordinator turn after a handoff it started itself |
+| Projects of the other computer | – | Two instances on one Linux computer with a stand-in for Tailscale and the harness: lists, chat, thread, artifact, chat without a project, bringing a project over (`scripts/check-peers.cjs`) | Two real Macs, videos, applying changes from the other computer |
 
 ## Library, docs, designs
 

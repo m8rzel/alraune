@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { BookText, ListTodo, Maximize2, MessageSquareText, Minimize2, PanelRight, PanelRightClose, Plus, Settings } from 'lucide-react'
+import { BookText, ListTodo, Maximize2, MessageSquareText, Minimize2, Monitor, PanelRight, PanelRightClose, Plus, Settings } from 'lucide-react'
 import { PREF, usePref } from '../../lib/prefs'
 import { ResizeHandle } from '../../components/ResizeHandle'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
@@ -21,7 +21,8 @@ import { ContentPanel, ShowContentButton } from './ContentPanel'
 import { ShareButton } from '../../components/share/ShareDialog'
 import { LostShareBanner } from '../../components/share/LostShareBanner'
 import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
-import { INBOX_PROJECT_ID } from '@shared/types'
+import { isInbox } from '@shared/api/peers'
+import { bringProjectHere } from '../../components/projectMenu'
 import { t } from '@shared/i18n'
 
 function ProjectHeader() {
@@ -35,21 +36,26 @@ function ProjectHeader() {
       {/* Icon, name and menu of the project are in the title bar (TitleBar) */}
       <span className="ml-auto flex items-center gap-1">
         <ShowContentButton scope={project.id} />
-        {project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} compact={narrow} />}
-        {/* Next to open content or in a narrow column (container width, not window) only the icon –
-            otherwise the buttons slide under the right panel */}
-        <button
-          aria-label={t('Send feedback')}
-          title={t('Send feedback')}
-          className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
-          onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}
-        >
-          <MessageSquareText size={15} strokeWidth={1.8} className="flex-none" />
-          {!narrow && <span className="hidden @[460px]:inline">{t('Send feedback')}</span>}
-        </button>
-        <IconButton label={t('Project settings')} onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
-          <Settings size={16} strokeWidth={1.8} />
-        </IconButton>
+        {!project.device && !isInbox(project.id) && <ShareButton projectId={project.id} compact={narrow} />}
+        {/* Feedback and settings of a project on another computer: over there */}
+        {!project.device && (
+          <>
+            {/* Next to open content or in a narrow column (container width, not window) only the icon –
+                otherwise the buttons slide under the right panel */}
+            <button
+              aria-label={t('Send feedback')}
+              title={t('Send feedback')}
+              className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
+              onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}
+            >
+              <MessageSquareText size={15} strokeWidth={1.8} className="flex-none" />
+              {!narrow && <span className="hidden @[460px]:inline">{t('Send feedback')}</span>}
+            </button>
+            <IconButton label={t('Project settings')} onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
+              <Settings size={16} strokeWidth={1.8} />
+            </IconButton>
+          </>
+        )}
         {(!s.rightOpen || narrow) && (
           <IconButton
             label={withKeys(t('Show side panel'), 'toggleRight')}
@@ -69,6 +75,18 @@ function ProjectHeader() {
 
 function LockedBanner() {
   const { project } = useProjectData()
+  if (project.device)
+    return (
+      <div data-testid="peer-banner" className="flex items-center gap-2.5 border-b border-line-soft bg-raised px-4 py-2 text-[13px]">
+        <Monitor size={14} className="flex-none text-muted" />
+        <span className="min-w-0 flex-1 truncate text-muted">
+          <b className="font-medium text-ink">{t('Runs on {device}.', { device: project.device.name })}</b> {t('You control it from here.')}
+        </span>
+        <Button size="sm" className="flex-none" title={t('Continue on this computer')} onClick={() => void bringProjectHere(project)}>
+          {t('Bring here')}
+        </Button>
+      </div>
+    )
   if (!project.lockedByDevice) return null
   return (
     <div className="flex items-center gap-3 border-b border-[#E6D3A8] bg-[#FFFBF0] px-4 py-2.5 text-[13px]">
@@ -265,7 +283,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <main className={cx('relative flex min-w-0 flex-col', visible ? 'flex-none' : 'flex-1')} style={visible ? { width: Math.max(CHAT_COLUMN_MIN, chatW) } : undefined}>
           <ProjectHeader />
           <LockedBanner />
-          {projectId !== INBOX_PROJECT_ID && <LostShareBanner projectId={projectId} />}
+          {!isInbox(projectId) && !s.peerProjects.some((p) => p.id === projectId) && <LostShareBanner projectId={projectId} />}
           <ErrorBoundary label={t('The project chat')}>{conversation}</ErrorBoundary>
           {visible && (
             <ResizeHandle

@@ -13,7 +13,7 @@ const shown = new Set<string>()
  */
 export function useSimulatorTab(threadId: string, openContent: (input: ContentTabInput) => boolean): (() => void) | null {
   const { project } = useProjectData()
-  const possible = !!window.leitstand?.platform && (!project.location || project.location === 'local')
+  const possible = !!window.leitstand?.platform && !project.device && (!project.location || project.location === 'local')
   const open = () => void openContent({ kind: 'simulator', threadId, title: t('Simulator') })
   useEffect(() => {
     if (!possible) return

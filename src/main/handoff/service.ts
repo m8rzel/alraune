@@ -4,11 +4,12 @@ import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os'
 import { app } from 'electron'
 import type { HandoffStatus } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Device } from '@shared/types'
-import { addUiSink, emitUi } from '../bus'
-import { localHandler } from '../ipc/handle'
+import { addUiSink, emitToWindows, emitUi } from '../bus'
+import { localHandler, setPeerRoute } from '../ipc/handle'
 import { getCtx } from '../context'
 import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../threads/manager'
 import { recheckHarnesses } from '../harness/registry'
+import { createPeerHub, peers, setPeers } from './peers'
 import { startPeerServer, type PeerServer } from './peer-server'
 import { createRemoteBridge, type RemoteBridge, type RemoteStatus } from './remote'
 import { openMedia, phoneMediaPath } from '../threads/media'
@@ -123,13 +124,26 @@ export async function reclaimProject(projectId: string): Promise<void> {
   const device = repo.listDevices().find((d) => !d.isSelf && d.name === project.lockedByDevice)
   if (!device?.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: project.lockedByDevice }))
   await requestReturn(peerUrl(device.tailscaleIp, peerPort()), projectId, { timeoutMs: 10_000 })
-  setStatus({ projectId, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: t('Requested return from {device}', { device: device.name }) }, 'receive')
+  awaitReturn(projectId, device.name)
+}
+
+/** Continue a project here that belongs to another computer: the same request, only that nothing of it is here yet. */
+export async function bringHere(projectId: string): Promise<void> {
+  if (getCtx().repo.getProject(projectId)?.lockedByDevice) return reclaimProject(projectId)
+  const there = peers()?.whereIs(projectId)
+  if (!there) throw new Error(t('Project not found'))
+  await requestReturn(there.url, projectId, { timeoutMs: 10_000 })
+  awaitReturn(projectId, there.device.name)
+}
+
+function awaitReturn(projectId: string, from: string): void {
+  setStatus({ projectId, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: t('Requested return from {device}', { device: from }) }, 'receive')
   // If the other device refuses before sending (e.g. it considers this one too old), no offer ever arrives here:
   // after a wait without progress report it as failed instead of getting stuck at 5 %.
   const asked = statuses.get(projectId)
   setTimeout(() => {
     if (statuses.get(projectId) !== asked) return
-    setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: t("{device} didn’t start sending it back. Open {product} there and check the handoff from that device.", { device: device.name, product: PRODUCT_NAME }) }, 'receive')
+    setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: t("{device} didn’t start sending it back. Open {product} there and check the handoff from that device.", { device: from, product: PRODUCT_NAME }) }, 'receive')
   }, RETURN_START_TIMEOUT_MS).unref?.()
 }
 
@@ -163,6 +177,7 @@ export async function refreshDeviceList(): Promise<Device[]> {
   const r = await refreshDevices({ repo: getCtx().repo, port: peerPort(), selfServerRunning: !!server })
   devicesHint = r.hint
   if (r.hint) console.warn('[handoff]', r.hint)
+  peers()?.sync(r.devices)
   emitUi({ type: 'devices.updated' })
   return r.devices
 }
@@ -173,7 +188,7 @@ export function getDevicesHint(): string | null {
 
 const REMOTE_ENABLED_KEY = 'remote.enabled'
 
-/** May the iPhone app control this Mac? On by default; can be turned off under Settings → Devices. */
+/** May the iPhone app and the user's other computers control this Mac? On by default; can be turned off under Settings → Devices. */
 export function isRemoteEnabled(): boolean {
   return getCtx().repo.getSetting<boolean>(REMOTE_ENABLED_KEY, true) !== false
 }
@@ -311,6 +326,12 @@ async function ensurePeerServer(): Promise<void> {
 
 /** On app start: peer server (re-checked every 20 s) and device list every 60 s. */
 export async function startHandoffServices(): Promise<void> {
+  if (!peers()) {
+    const { repo } = getCtx()
+    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
+    setPeers(hub)
+    setPeerRoute(hub.route)
+  }
   await ensurePeerServer()
   await refreshDeviceList().catch(() => undefined)
   if (!timer) {
@@ -328,6 +349,9 @@ export async function stopHandoffServices(): Promise<void> {
   timer = null
   if (peerTimer) clearInterval(peerTimer)
   peerTimer = null
+  setPeerRoute(null)
+  peers()?.close()
+  setPeers(null)
   await server?.close()
   server = null
   remote?.close()

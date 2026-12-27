@@ -188,7 +188,7 @@ export interface Phase2Api {
   /** Global level, sensitive list and "allowed everywhere" lists. Only via the UI (no MCP tool, no coordinator). */
   'permissions.global.save': (patch: Partial<Omit<GlobalPermissions, 'updatedAt'>>) => GlobalPermissions
 
-  'quota.list': () => HarnessQuota[]
+  'quota.list': (projectId?: string) => HarnessQuota[]
   'quota.refresh': () => HarnessQuota[]
   'ollama.status': () => OllamaStatus
 

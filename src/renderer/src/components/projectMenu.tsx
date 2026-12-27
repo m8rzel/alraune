@@ -1,8 +1,8 @@
 // Shared project menu (right-click, "···" in the sidebar, cards and project header) with shortcuts like claude.ai.
-import { Archive, ArchiveRestore, Download, Eye, EyeOff, FolderOpen, ListOrdered, Pencil, Pin, PinOff, Settings, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Download, Eye, EyeOff, FolderOpen, Laptop, ListOrdered, Pencil, Pin, PinOff, Plus, Settings, Trash2 } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { Project } from '@shared/types'
-import { act, invoke } from '../lib/api'
+import { act, invoke, run } from '../lib/api'
 import { getPref, PREF, setPref } from '../lib/prefs'
 import { toast } from '../lib/toast'
 import type { DialogState } from '../lib/store'
@@ -37,8 +37,37 @@ export async function setArchived(p: Project, archived: boolean, reload: () => v
   else toast.success(t('“{name}” restored', { name: p.name }))
 }
 
-export function projectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
+function readEntry(p: Project, ctx: Pick<Ctx, 'threadsUnread'>): MenuEntry {
   const unread = isProjectMarkedUnread(p.id) || !!ctx.threadsUnread
+  return {
+    label: unread ? t('Mark as read') : t('Mark as unread'),
+    icon: unread ? <Eye size={15} /> : <EyeOff size={15} />,
+    shortcut: 'U',
+    onSelect: () => {
+      if (unread) {
+        setUnread(p.id, false)
+        if (ctx.threadsUnread)
+          void invoke('threads.list', p.id).then((list) => Promise.all(list.filter((th) => th.unread).map((th) => invoke('threads.markRead', th.id))))
+      } else setUnread(p.id, true)
+    }
+  }
+}
+
+/** Project on another computer: name, folder and settings are changed there */
+export function peerProjectMenuItems(p: Project, ctx: Pick<Ctx, 'setDialog' | 'threadsUnread'>): MenuEntry[] {
+  return [
+    readEntry(p, ctx),
+    { label: t('New thread'), icon: <Plus size={15} />, onSelect: () => ctx.setDialog({ kind: 'newThread', projectId: p.id }) },
+    { kind: 'separator' },
+    { label: t('Continue on this computer'), description: t('Moves the project here'), icon: <Laptop size={15} />, onSelect: () => void bringProjectHere(p) }
+  ]
+}
+
+export async function bringProjectHere(p: Project): Promise<void> {
+  if (await run('peers.bringHere', p.id)) toast.info(t('Fetching the project from {device} …', { device: p.device?.name ?? '' }))
+}
+
+export function projectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
   return [
     {
       label: p.pinned ? t('Unpin') : t('Pin'),
@@ -46,18 +75,7 @@ export function projectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
       shortcut: 'P',
       onSelect: () => void act('projects.update', p.id, { pinned: !p.pinned }).then((r) => r && ctx.reloadProjects())
     },
-    {
-      label: unread ? t('Mark as read') : t('Mark as unread'),
-      icon: unread ? <Eye size={15} /> : <EyeOff size={15} />,
-      shortcut: 'U',
-      onSelect: () => {
-        if (unread) {
-          setUnread(p.id, false)
-          if (ctx.threadsUnread)
-            void invoke('threads.list', p.id).then((list) => Promise.all(list.filter((th) => th.unread).map((th) => invoke('threads.markRead', th.id))))
-        } else setUnread(p.id, true)
-      }
-    },
+    readEntry(p, ctx),
     { label: t('Rename'), icon: <Pencil size={15} />, shortcut: 'R', onSelect: () => ctx.setDialog({ kind: 'renameProject', projectId: p.id }) },
     {
       label: t('Reorder'),

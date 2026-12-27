@@ -8,6 +8,7 @@ import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { SimulatorPane } from '../../components/simulator/SimulatorPane'
 import { ArtifactDetail } from '../../components/hub/ArtifactDetail'
 import { useModelSizes } from '../../components/hub/useModelSizes'
+import { PeerArtifactFrame } from '../../components/ArtifactPreview'
 import { DesignViewer } from '../../components/hub/DesignViewer'
 import { CurrentMarkdown } from '../../components/hub/DocPins'
 import { IconButton, Spinner } from '../../components/ui'
@@ -33,6 +34,31 @@ function tabIcon(t: ContentTab): ReactNode {
   if (t.kind === 'changes') return <GitCompare size={13} />
   if (t.kind === 'simulator') return <Smartphone size={13} />
   return <LayoutTemplate size={13} />
+}
+
+/** Artifact on another computer: to look at and use; versions, comments and editing over there */
+function PeerArtifactContent({ scope, tabId, title, artifactId }: { scope: string; tabId: string; title: string; artifactId: string }) {
+  const { project, artifacts, artifactsLoaded } = useProjectData()
+  const a = artifacts.find((x) => x.id === artifactId)
+  const [nonce, setNonce] = useState(0)
+  useEffect(() => {
+    if (a && a.title !== title) retitleContent(scope, tabId, a.title)
+  }, [a?.title, title, scope, tabId]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!a) return <div className="m-auto text-[13px] text-muted">{artifactsLoaded ? t('This artifact no longer exists.') : <Spinner />}</div>
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-3">
+        <span className="mr-1 whitespace-nowrap text-[12px] text-faint">
+          {KIND_TINT[a.kind].label} · v{a.version}
+        </span>
+        <button type="button" className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink" onClick={() => setNonce((n) => n + 1)}>
+          <RotateCw size={13} /> {t('Reload')}
+        </button>
+        <span className="ml-auto min-w-0 truncate text-[12px] text-faint">{t('Editing and versions on {device}', { device: project.device?.name ?? '' })}</span>
+      </div>
+      <PeerArtifactFrame key={`${a.version}#${nonce}`} artifact={a} />
+    </div>
+  )
 }
 
 function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: string; tabId: string; title: string; artifactId: string; board?: { id: string; n: number } }) {
@@ -161,6 +187,7 @@ function ChangesContent({ threadId }: { threadId: string }) {
 }
 
 export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string; chatHidden: boolean; onShowChat: () => void }) {
+  const { project } = useProjectData()
   const st = useContent(scope)
   const ref = useRef<HTMLElement>(null)
   // Reorder tabs by dragging (insertion marker on the left or after the last tab)
@@ -263,7 +290,9 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
         </span>
       </div>
       <ErrorBoundary label={t('The content')}>
-        {active.kind === 'artifact' ? (
+        {active.kind === 'artifact' && project.device ? (
+          <PeerArtifactContent key={active.id} scope={scope} tabId={active.id} title={active.title} artifactId={active.artifactId} />
+        ) : active.kind === 'artifact' ? (
           <ArtifactContent key={active.id} scope={scope} tabId={active.id} title={active.title} artifactId={active.artifactId} board={active.boardId ? { id: active.boardId, n: active.boardNonce ?? 0 } : undefined} />
         ) : active.kind === 'attachment' ? (
           <AttachmentContent key={active.id} a={active.attachment} />

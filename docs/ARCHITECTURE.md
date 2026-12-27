@@ -30,7 +30,8 @@ src/main/mcp/              endpoint.ts (contract: getMcpEndpoint, tool names), s
 src/main/routing/          service.ts (contract: resolveRouting/recordRoutingDecision/recordHarnessSwitch), router
 src/main/coordinator/      Coordinator (Agent SDK), ipc.ts (chat.*, routing.*)
 src/main/handoff/          service.ts (contract), device handoff via Tailscale, ipc.ts (devices.*, handoff.*, remote.*),
-                           remote.ts (remote control by the iPhone app on the peer server)
+                           remote.ts (remote control by the iPhone app and other computers on the peer server),
+                           peers.ts (projects and chats of the other computers, shown and controlled here)
 src/main/permissions/      Permissions per project (rules.ts matching, store.ts, harness-args.ts mapping to the CLIs), ipc.ts (phase 2)
 src/main/quota/            Quotas from stream events and CLI files (read-only), Ollama detection
 src/main/simulator/        Simulator sim_*: service (devices per thread, permission), iPhone and Android driver, picture stream
@@ -864,11 +865,30 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 - Writing calls are logged as event `remote.call` (channel, device name), but not touches, texts and rotation for the simulator.
 - **Trust model (decision 2026-12-19):** every device with the same Tailscale login may control, i.e. start threads
   (= execute code) and answer approval cards. This is the same boundary as for device handoff, which already
-  lets you import projects and resume threads. To switch off: Settings → Devices → "Control from iPhone"
+  lets you import projects and resume threads. To switch off: Settings → Devices → "Control from phone and other computers"
   (`remote.enabled`, on by default; off → all `/leitstand/remote/…` return 404). Per-device pairing comes later.
 - The app's contract (`mobile/src/api/contract.ts`) mirrors types from `src/shared`; `tests/remote-bridge.test.ts`
   checks channels, harnesses, statuses, labels, port, inbox identifier, attachment format and permission levels against the desktop.
   Sync fallback and real push notifications (APNs) are not built yet; the app notifies locally as long as it receives events.
+
+## Projects of the other computers (`src/main/handoff/peers.ts`)
+
+- Every computer shows the projects and chats without a project of the user's other reachable computers and controls them, without a
+  handoff. It is the same bridge the phone uses: calls go to `/leitstand/remote/call` over there, live events come by long poll. The
+  other computer checks and answers; nothing is copied, runs stay there. Off over there (`remote.enabled`) → not visible here.
+- `COMPUTER_CHANNELS` in `remote.ts` are allowed in addition to the phone's `REMOTE_CHANNELS`; `mobile/src/api/contract.ts` doesn't know them.
+- **Who owns a project:** active here = this computer. Not here, or locked here for that device (`lockedByDevice`) = the other one. IDs stay
+  the same on both sides; only "No project" exists everywhere under one ID and is called `prj_inbox@<deviceId>` here (`src/shared/api/peers.ts`).
+- **Routing:** `setPeerRoute` in `ipc/handle.ts` asks `peers.ts` before every UI call. `FORWARD` is sent there, `REFUSE` answers "only works
+  over there", everything else stays here. Threads, messages, decisions and artifacts are recognized by IDs learned from answers and events;
+  an unknown thread is looked for once. Only UI calls are routed, never those of the bridge or the main process, so nothing goes in circles.
+- Files are named by path, and the same path can exist on both computers: they are fetched from there only while a chat from there is open.
+  Artifacts and videos come through the usual schemes (`leitstand-artifact://`, `leitstand-attachment://media/`), passed on from there.
+- Events from there go only to the windows (`emitToWindows`), not to the phone or sync. `peers.updated` = the lists have changed.
+- In the UI `project.device` marks such a project. `s.projects` stays purely local, `s.peerProjects` has the others. Only over there: harness
+  or account of a running thread, terminal, Finder, simulator, project settings, sharing, editing artifacts, live data of pages.
+- "Bring here" (`peers.bringHere`) starts the normal device handoff from the receiving side.
+- Tests: `tests/peers.test.ts`; two real instances against each other: `scripts/check-peers.cjs`.
 
 ## Scheduled tasks (`src/main/hub/scheduler.ts`, `schedule-tools.ts`)
 

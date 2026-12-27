@@ -139,7 +139,7 @@ export function ThreadsTab() {
         )
       })}
       </div>
-      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
+      {preview && <ArtifactPreview artifact={preview} elsewhere={!!project.device} onClose={() => setPreviewDialog(null)} />}
     </div>
   )
 }

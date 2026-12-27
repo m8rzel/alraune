@@ -17,6 +17,7 @@ import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID } from '@shared/api/hub'
 import { readManifestFor } from './runtime/manifest'
 import { withRuntime } from './runtime/page-script'
 import { upgradeLegacyMarkdownPage } from './hub/markdown-page'
+import { peers } from './handoff/peers'
 
 export const ARTIFACT_SCHEME = 'leitstand-artifact'
 
@@ -170,8 +171,25 @@ export async function readArtifactForRemote(artifactId: string, rel: string, run
   return { body, contentType: mimeFor(file), csp: cspFor(file, live) }
 }
 
+/**
+ * Artifact of another computer (handoff/peers.ts): the same preview the phone gets, with its CSP. Only the ban on embedding
+ * goes, because there the app is the page's own origin and here it isn't; the sandbox of the frame stays.
+ */
+async function artifactFromPeer(url: string): Promise<Response | null> {
+  const u = new URL(url)
+  const res = await peers()?.artifact(u.hostname, u.pathname.replace(/^\/+/, ''))?.catch((err: Error) => new Response(err.message, { status: 502 }))
+  if (!res) return null
+  const csp = (res.headers.get('content-security-policy') ?? CSP).replace(/;\s*frame-ancestors[^;]*/i, '')
+  return new Response(res.body, {
+    status: res.status,
+    headers: { 'Content-Type': res.headers.get('content-type') ?? 'text/plain; charset=utf-8', 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+  })
+}
+
 export function handleArtifactProtocol(): void {
   protocol.handle(ARTIFACT_SCHEME, async (req) => {
+    const there = await artifactFromPeer(req.url)
+    if (there) return there
     const file = resolveArtifactFile(req.url, join(getCtx().dataDir, 'artifacts'), lookupArtifact)
     if (!file) return new Response('Nicht gefunden', { status: 404 })
     let body: Buffer | string | null = await readFile(file).catch(() => null)

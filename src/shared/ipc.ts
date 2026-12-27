@@ -33,6 +33,7 @@ import type { HarnessAccountsApi } from './api/harness-accounts'
 import type { HarnessLoginApi } from './api/harness-login'
 import type { HarnessMcpApi } from './api/harness-mcp'
 import type { LocationsApi } from './api/locations'
+import type { PeersApi } from './api/peers'
 import type { Phase2Api } from './api/phase2'
 import type { ProjectToolsApi } from './api/project-tools'
 import type { ReviewApi } from './api/review'
@@ -99,7 +100,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi, PeersApi {
   'app.info': () => AppInfo
   'update.state': () => UpdateState
   'update.check': () => UpdateState
@@ -166,7 +167,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'routing.rejectSuggestion': (suggestionId: string) => void
   'routing.preview': (projectId: string, prompt: string, taskKind?: string) => RoutingResolution
 
-  'harness.list': () => HarnessInfo[]
+  /** projectId: as seen by the computer this project runs on */
+  'harness.list': (projectId?: string) => HarnessInfo[]
   'harness.refresh': () => HarnessInfo[]
 
   'artifacts.list': (projectId: string) => Artifact[]

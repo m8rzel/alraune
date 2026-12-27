@@ -40,7 +40,7 @@ import {
 } from 'lucide-react'
 import { WorkdirArtifactsBar } from '../../components/hub/WorkdirArtifacts'
 import type { Artifact, HarnessId, Message } from '@shared/types'
-import { HARNESS_LABELS, INBOX_PROJECT_ID, THREAD_STATUS_LABELS } from '@shared/types'
+import { HARNESS_IDS, HARNESS_LABELS, INBOX_PROJECT_ID, THREAD_STATUS_LABELS } from '@shared/types'
 import { ActivityCard } from '../../components/ActivityCard'
 import { FromCoordinator } from '../../components/FromCoordinator'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
@@ -246,15 +246,22 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const inbox = isLooseChat(s, project.id)
   const back = inbox ? () => s.go('home') : s.closeThread
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
-  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
-  const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  // On another computer: its harnesses and levels; changing harness or account, terminal, Finder and moving only over there
+  const there = project.device
+  const harness = useApi('harness.list', there ? [project.id] : [], (e) => e.type === 'harness.updated')
+  const quotas = useApi('quota.list', there ? [project.id] : [], (e) => e.type === 'harness.updated')
   const accounts = useApi('accounts.thread', [threadId], (e) => e.type === 'harness.updated' || (e.type === 'thread.updated' && e.threadId === threadId) || e.type === 'project.updated')
   // SSH location: last checked harness status at the target (installed/signed in) for the picker
-  const sshLoc = project?.location?.startsWith('ssh:') ? project.location : null
+  const sshLoc = !there && project?.location?.startsWith('ssh:') ? project.location : null
   const remoteCheck = useApi('locations.lastCheck', sshLoc && project ? [project.id, sshLoc] : null, (e) => e.type === 'harness.updated' || (e.type === 'project.updated' && e.projectId === project?.id))
+  const current = detail.data?.thread.harness
   const [remoteUnavailable, remoteWarnings] = useMemo(() => {
     const out: Partial<Record<HarnessId, string>> = {}
     const warn: Partial<Record<HarnessId, string>> = {}
+    if (there) {
+      for (const h of HARNESS_IDS) if (h !== current) out[h] = t('Can only be switched on {device}', { device: there.name })
+      return [out, warn]
+    }
     const host = sshLoc?.slice(4)
     for (const h of remoteCheck.data?.harnesses ?? []) {
       if (!h.installed) out[h.harness] = t('Not installed on {host}', { host })
@@ -281,7 +288,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
             : t('Grok at {location} without {product} tools (checklist, decisions, artifacts)', { location: loc, product: PRODUCT_NAME })
     }
     return [out, warn]
-  }, [remoteCheck.data, sshLoc, project?.location])
+  }, [remoteCheck.data, sshLoc, project?.location, there?.name, current]) // eslint-disable-line react-hooks/exhaustive-deps
   const [tab, setTab] = useState<'log' | 'terminal' | 'changes'>('log')
   const costs = useApi('threads.costs', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const [live, setLive] = useState<Record<string, string>>({})
@@ -442,7 +449,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const threadArtifacts = artifacts.filter((a) => a.threadId === threadId)
   const usesBrowser = d.messages.some((m) => m.kind === 'activity' && m.meta.activity === 'browser')
   const usesApps = d.messages.some((m) => m.kind === 'activity' && m.meta.activity === 'app')
-  const device = s.info?.deviceName ?? t('this device', undefined, 'on')
+  const device = there?.name ?? s.info?.deviceName ?? t('this device', undefined, 'on')
 
   const send = async (text: string) => {
     // On send jump to the end and follow the stream
@@ -496,18 +503,22 @@ export function ThreadView({ threadId }: { threadId: string }) {
       disabled: th.status === 'done' ? t('Already done') : false,
       onSelect: () => void run('threads.setStatus', threadId, 'done').then((ok) => ok && toast.success(t('Marked as done')))
     },
-    { label: tab === 'terminal' ? t('Show history') : t('Open terminal'), icon: <TerminalSquare size={14} />, onSelect: () => setTab(tab === 'terminal' ? 'log' : 'terminal') },
+    ...(there ? [] : [{ label: tab === 'terminal' ? t('Show history') : t('Open terminal'), icon: <TerminalSquare size={14} />, onSelect: () => setTab(tab === 'terminal' ? 'log' : 'terminal') } as MenuEntry]),
     { kind: 'separator' },
     { label: t('Files in this chat'), icon: <Files size={14} />, hint: fileCount ? String(fileCount) : undefined, onSelect: () => setFilesOpen(true) },
-    {
-      label: t('Working folder in Finder'),
-      icon: <FolderOpen size={14} />,
-      disabled: th.worktreePath ? false : t('No working folder yet'),
-      onSelect: () => th.worktreePath && void invoke('ui.revealPath', th.worktreePath).then((ok) => !ok && toast.error(t('Folder not found')))
-    },
+    ...(there
+      ? []
+      : [
+          {
+            label: t('Working folder in Finder'),
+            icon: <FolderOpen size={14} />,
+            disabled: th.worktreePath ? false : t('No working folder yet'),
+            onSelect: () => th.worktreePath && void invoke('ui.revealPath', th.worktreePath).then((ok) => !ok && toast.error(t('Folder not found')))
+          } as MenuEntry
+        ]),
     { label: t('Copy branch'), icon: <GitBranch size={14} />, disabled: th.branch ? false : t('No own branch'), onSelect: () => th.branch && copy(th.branch, t('Branch copied')) },
     { label: t('Copy thread ID'), icon: <Copy size={14} />, onSelect: () => copy(th.id, t('Thread ID copied')) },
-    { label: t('View routing rules'), icon: <Route size={14} />, onSelect: () => s.openSettings('routing') }
+    ...(there ? [] : [{ label: t('View routing rules'), icon: <Route size={14} />, onSelect: () => s.openSettings('routing') } as MenuEntry])
   ]
   const moveItems = (): MenuEntry[] => [
     {
@@ -580,7 +591,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       return (
         <div key={m.id} className="selectable rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 read-[13px] text-[#A33A31]">
           {content}
-          {m.id === lastLimitId && <LimitAccounts message={m} harness={harness.data} fixed={accounts.data} onPick={continueWith} />}
+          {m.id === lastLimitId && !there && <LimitAccounts message={m} harness={harness.data} fixed={accounts.data} onPick={continueWith} />}
         </div>
       )
     // Task or message from the coordinator: as input on the right, marked, with the user's words to expand
@@ -621,10 +632,14 @@ export function ThreadView({ threadId }: { threadId: string }) {
 
   const titleItems = (): MenuEntry[] => [
     ...moreItems(),
-    { kind: 'separator' },
-    { label: t('Move'), icon: <ArrowRightLeft size={14} />, submenu: moveItems() },
-    { kind: 'separator' },
-    { label: t('Delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void confirmDeleteThread(th, s) }
+    ...(there
+      ? []
+      : ([
+          { kind: 'separator' },
+          { label: t('Move'), icon: <ArrowRightLeft size={14} />, submenu: moveItems() },
+          { kind: 'separator' },
+          { label: t('Delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void confirmDeleteThread(th, s) }
+        ] as MenuEntry[]))
   ]
   // Status pill only when it says something: never for chats without a project, for running threads the history shows the progress
   const showChip = !inbox && !isRunning
@@ -637,6 +652,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       plan={info?.plan}
       artifacts={threadArtifacts}
       device={device}
+      elsewhere={!!there}
       lockedBy={lockedBy}
       usesBrowser={usesBrowser}
       usesApps={usesApps}
@@ -668,9 +684,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
             {t(THREAD_STATUS_LABELS[th.status])}
           </Chip>
         )}
-        {lockedBy && <span className="flex-none text-xs text-muted">{t('On {device}', { device: lockedBy })}</span>}
+        {(lockedBy || (inbox && there)) && <span className="flex-none text-xs text-muted">{t('On {device}', { device: lockedBy || there!.name })}</span>}
         {/* Share: the whole project (plus "Share as copy"); a chat without a project is shared individually directly (own envelope) */}
-        <ShareButton projectId={project.id} threadId={th.id} compact piece={inbox ? { kind: 'thread', itemId: th.id, title: th.title } : undefined} />
+        {!there && <ShareButton projectId={project.id} threadId={th.id} compact piece={inbox ? { kind: 'thread', itemId: th.id, title: th.title } : undefined} />}
         {inbox && fileCount > 0 && (
           <IconButton label={t('Files in this chat ({count})', { count: fileCount })} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
             <Files size={15} />
@@ -787,7 +803,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           {!lockedBy && <SelectionReply key={threadId} scrollRef={scroller} composer={composer} onSend={send} />}
         </div>
       )}
-      {filesOpen && <ChatFilesDialog threadId={threadId} projects={inbox ? (projectList.data ?? []).filter((p) => p.id !== project.id && !p.archived && !!p.path && isLocal(p.location)) : undefined} onClose={() => setFilesOpen(false)} />}
+      {filesOpen && <ChatFilesDialog threadId={threadId} projects={inbox && !there ? (projectList.data ?? []).filter((p) => p.id !== project.id && !p.archived && !!p.path && isLocal(p.location)) : undefined} onClose={() => setFilesOpen(false)} />}
 
       <div className="relative mx-auto flex w-full max-w-[min(65rem,calc(50%+406px))] flex-col gap-1.5 px-3 pt-2 pb-3">
         {showJump && tab === 'log' && (
@@ -800,7 +816,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
             <ChevronDown size={16} />
           </button>
         )}
-        <WorkdirArtifactsBar threadId={threadId} />
+        {!there && <WorkdirArtifactsBar threadId={threadId} />}
         {pendingSwitch && (
           <span className="flex items-center gap-1.5 self-start rounded-md bg-[#FFFBF0] px-2 py-0.5 read-[12px] leading-[1.35] text-[#7A5B12]">
             {t('Next message: {harness}', { harness: HARNESS_LABELS[pendingSwitch.harness] })} · {pendingSwitch.mode === 'rule' ? t('as a rule') : t('just this once')} ·{' '}
@@ -838,8 +854,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 list={harnessList}
                 quotas={levels}
                 accountId={accountIds[nextHarness]}
-                onAccount={accountFixed || remoteLogin ? undefined : (id) => void run('accounts.setThread', th.id, nextHarness, id).then((ok) => ok && accounts.reload())}
-                accountNote={remoteLogin ? t('Remote work locations use the login there.') : accountFixed ? t('Fixed in the project settings.') : undefined}
+                onAccount={there || accountFixed || remoteLogin ? undefined : (id) => void run('accounts.setThread', th.id, nextHarness, id).then((ok) => ok && accounts.reload())}
+                accountNote={there ? t('Can only be switched on {device}', { device: there.name }) : remoteLogin ? t('Remote work locations use the login there.') : accountFixed ? t('Fixed in the project settings.') : undefined}
                 disabled={!!lockedBy}
                 unavailable={remoteUnavailable}
                 projectId={project.id}
@@ -860,7 +876,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       </div>
     </div>
       {showDetails && details}
-      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
+      {preview && <ArtifactPreview artifact={preview} elsewhere={!!there} onClose={() => setPreviewDialog(null)} />}
       {moving && <MoveThreadDialog thread={th} onClose={() => setMoving(false)} />}
     </div>
   )

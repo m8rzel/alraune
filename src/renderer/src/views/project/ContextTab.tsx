@@ -68,7 +68,7 @@ export function ContextTab() {
     }
   }
 
-  const previewDialog = preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />
+  const previewDialog = preview && <ArtifactPreview artifact={preview} elsewhere={!!project.device} onClose={() => setPreviewDialog(null)} />
   if (s.contextPage === 'artifacts')
     return (
       <div className="flex min-h-0 flex-1 flex-col animate-fade-in">
@@ -83,7 +83,7 @@ export function ContextTab() {
         <div className="text-[14px] font-medium">{t('All files')}</div>
         <div className="grid grid-cols-2 gap-2.5">
           {editInstr === null ? (
-            <button onClick={() => setEditInstr(project.instructions)} className="flex flex-col gap-1 rounded-xl border border-line p-3.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:border-[#DEDBD4]">
+            <button disabled={!!project.device} title={project.device ? t('Can only be changed on {device}', { device: project.device.name }) : undefined} onClick={() => setEditInstr(project.instructions)} className="flex flex-col gap-1 rounded-xl border border-line p-3.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:border-[#DEDBD4]">
               <span className="text-[14px] font-medium">{t('Instructions')}</span>
               <span className="line-clamp-3 text-[13px] leading-normal text-muted">{project.instructions.trim() || t('None yet. Tell the coordinator how to work, e.g. “Emails only after approval”.')}</span>
             </button>
@@ -162,7 +162,7 @@ export function ContextTab() {
           </div>
         </div>
 
-        <PinnedFilesSection project={project} />
+        {!project.device && <PinnedFilesSection project={project} />}
 
         <ProjectResultFiles projectId={project.id} root={project.path} />
 
@@ -206,9 +206,11 @@ export function ContextTab() {
           {project.path.replace(/^\/Users\/[^/]+/, '~')}
         </span>
         {/* Permissions, costs, memory, work location and routing are in the project settings */}
-        <Button size="sm" variant="ghost" className="ml-auto flex-none" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
-          <Settings2 size={13} /> {t('Project settings')}
-        </Button>
+        {!project.device && (
+          <Button size="sm" variant="ghost" className="ml-auto flex-none" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
+            <Settings2 size={13} /> {t('Project settings')}
+          </Button>
+        )}
       </div>
       {openDoc && <MemoryEditor doc={openDoc} onClose={() => setOpenDoc(null)} onSaved={() => memory.reload()} />}
       {previewDialog}

@@ -11,6 +11,7 @@ import { getCtx, getRepo } from '../context'
 import { storedPath } from '../attachment-store'
 import { mediaPath, openMedia } from '../threads/media'
 import { handle } from './handle'
+import { peers } from '../handoff/peers'
 import { isOpenable } from '@shared/result-files'
 import { t } from '@shared/i18n'
 
@@ -213,7 +214,11 @@ export function handleAttachmentProtocol(): void {
     try {
       const u = new URL(req.url)
       if (u.hostname === 'media') {
-        const file = mediaPath(Buffer.from(u.pathname.split('/')[1] ?? '', 'base64url').toString('utf8'))
+        const wanted = Buffer.from(u.pathname.split('/')[1] ?? '', 'base64url').toString('utf8')
+        // Chat of another computer: the video plays from there
+        const there = await peers()?.media(wanted, req.headers.get('range'))
+        if (there) return there
+        const file = mediaPath(wanted)
         const r = file ? await openMedia(file, req.headers.get('range')) : null
         if (!r) return new Response('Nicht gefunden', { status: 404 })
         return new Response(r.stream ? (Readable.toWeb(r.stream) as ReadableStream<Uint8Array>) : null, { status: r.status, headers: r.headers })

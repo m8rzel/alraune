@@ -60,13 +60,13 @@ export function DevicesSettings() {
       {devices.data && list.length === 0 && <div className="py-4 text-center text-[13px] text-muted">{t('No devices found. Is Tailscale connected?')}</div>}
       <div className="mt-2 flex items-start gap-3 rounded-xl border border-line px-3 py-2.5">
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-[14px] font-medium">{t('Control from iPhone')}</span>
+          <span className="text-[14px] font-medium">{t('Control from phone and other computers')}</span>
           <span className="text-xs text-muted">
-            {t('The {product} app on your iPhone may control this Mac via Tailscale: start threads, send messages, stop and answer decisions. Only devices with your Tailscale account.', { product: PRODUCT_NAME })}
+            {t('The {product} app on your phone and {product} on your other computers may control this Mac via Tailscale: see projects and chats, start threads, send messages, stop and answer decisions. Only devices with your Tailscale account.', { product: PRODUCT_NAME })}
           </span>
         </span>
         <Switch
-          label={t('Control from iPhone')}
+          label={t('Control from phone and other computers')}
           checked={remote.data ?? true}
           disabled={remote.data === undefined}
           onChange={async (on) => {
