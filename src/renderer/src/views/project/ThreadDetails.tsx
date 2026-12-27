@@ -30,6 +30,7 @@ export function ThreadDetails({
   plan,
   artifacts,
   device,
+  elsewhere,
   lockedBy,
   usesBrowser,
   usesApps,
@@ -46,6 +47,8 @@ export function ThreadDetails({
   plan: string | null | undefined
   artifacts: Artifact[]
   device: string
+  /** Runs on another computer: no Finder and no terminal here */
+  elsewhere?: boolean
   lockedBy: string | null | undefined
   usesBrowser: boolean
   usesApps: boolean
@@ -59,7 +62,7 @@ export function ThreadDetails({
   const chip = STATUS_CHIP[th.status]
   const reveal = () => th.worktreePath && void invoke('ui.revealPath', th.worktreePath).then((ok) => !ok && toast.error(t('Folder not found')))
   const views: ['terminal' | 'changes', string, React.ReactNode][] = [
-    ['terminal', 'Terminal', <TerminalSquare key="t" size={14} />],
+    ...(elsewhere ? [] : ([['terminal', 'Terminal', <TerminalSquare key="t" size={14} />]] as ['terminal', string, React.ReactNode][])),
     ...(inbox ? [] : ([['changes', 'Changes', <FileDiff key="c" size={14} />]] as ['changes', string, React.ReactNode][]))
   ]
   return (
@@ -125,14 +128,14 @@ export function ThreadDetails({
           </span>
         )}
         <div className="flex flex-wrap gap-1.5 pt-0.5">
-          <button
+          {!elsewhere && <button
             type="button"
             disabled={!th.worktreePath}
             onClick={reveal}
             className="flex items-center gap-1.5 rounded-lg border border-line2 px-2.5 py-1 text-[12.5px] hover:bg-hover disabled:opacity-50"
           >
             <FolderOpen size={13} /> {t('In Finder')}
-          </button>
+          </button>}
           {views.map(([k, label, icon]) => (
             <button
               key={k}

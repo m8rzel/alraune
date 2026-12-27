@@ -62,7 +62,7 @@ export function ChromeExtensionSetting({ chromeInstalled }: { chromeInstalled: b
       </span>
       <span className="text-muted">
         {t(
-          'Optional. Shows a sidebar in Chrome with every step of the agents, screenshots, a stop button and a field for messages to the thread; agent tabs go into the blue tab group “{product}”. Everything works the same without the extension. {product} draws the cursor and status bar itself.',
+          'Optional. Shows a sidebar in Chrome with every step of the agents, screenshots, a stop button and a field for messages to the thread; agent tabs go into the blue tab group “{product}”. In “My Chrome” {product} controls its tabs through the extension, so Chrome does not ask on every connection. {product} draws the cursor and status bar itself.',
           { product: PRODUCT_NAME }
         )}
       </span>

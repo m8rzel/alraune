@@ -51,14 +51,15 @@ export async function modelStep(file: string): Promise<Buffer> {
   return Buffer.from((await runBuild({ source, title, want: 'step' })).data, 'base64')
 }
 
-/** STL or 3MF with a finer mesh than the one in the page */
+/** STL or 3MF with a finer mesh than the one in the page: only what is printed, several parts next to each other */
 export async function modelPrintFile(file: string, format: 'stl' | '3mf'): Promise<Buffer> {
-  const [{ runBuild }, { stlFile, threeMfFile }] = await Promise.all([import('./builder'), import('./mesh-files')])
+  const [{ runBuild }, { onPlate, stlFile, threeMfFile }] = await Promise.all([import('./builder'), import('./mesh-files')])
   const { source, title } = modelInfoOf(file)
   const r = await runBuild({ source, title, want: 'print' })
   const { parts } = unpackGeometry(Buffer.from(r.data, 'base64'))
   if (parts.length !== r.parts.length) throw new Error(t('This 3D model is damaged'))
-  return format === 'stl' ? stlFile(parts) : threeMfFile(parts, r.parts)
+  const plate = onPlate(parts, r.parts)
+  return format === 'stl' ? stlFile(plate.parts) : threeMfFile(plate.parts, plate.infos)
 }
 
 /** The drawing as a PDF page in A3, followed by the building instructions in A4. As images without scripts, because both come from the build. */

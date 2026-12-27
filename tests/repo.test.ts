@@ -50,6 +50,18 @@ describe('data model', () => {
     expect(repo.listDecisions(p.id, true)).toHaveLength(0)
   })
 
+  it('a long history keeps its newest messages', () => {
+    const repo = freshRepo()
+    const p = repo.createProject({ name: 'Demo', path: '/tmp' })
+    const t = repo.createThread({ projectId: p.id, title: 'Lang', harness: 'claude-code' })
+    for (let i = 1; i <= 510; i++) for (const threadId of [null, t.id]) repo.addMessage({ projectId: p.id, threadId, role: 'user', content: `n${i}` })
+    for (const threadId of [null, t.id]) {
+      const list = repo.listMessages(p.id, threadId).map((m) => m.content)
+      expect(list).toHaveLength(500)
+      expect([list[0], list.at(-1)]).toEqual(['n11', 'n510'])
+    }
+  })
+
   it('routing rules with counters and validity', () => {
     const repo = freshRepo()
     const p = repo.createProject({ name: 'Demo', path: '/tmp' })

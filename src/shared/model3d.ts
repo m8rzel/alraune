@@ -52,6 +52,10 @@ export interface ModelPartInfo {
   /** Separate bodies in this part (more than one is often a mistake) */
   solids: number
   valid: boolean
+  /** Comes finished (motor, display, screw): not in the files for printing */
+  bought?: boolean
+  /** Turn in degrees around x, y, z that lays the part flat for printing */
+  print?: Vec3
 }
 
 /** A size the user can change with a slider; declared in the source with param() */

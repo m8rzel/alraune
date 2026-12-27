@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { BookText, ListTodo, Maximize2, MessageSquareText, Minimize2, PanelRight, PanelRightClose, Plus, Settings } from 'lucide-react'
+import { BookText, ListTodo, Maximize2, MessageSquareText, Minimize2, Monitor, PanelRight, PanelRightClose, Plus, Settings } from 'lucide-react'
 import { PREF, usePref } from '../../lib/prefs'
 import { ResizeHandle } from '../../components/ResizeHandle'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton } from '../../components/ui'
-import { run } from '../../lib/api'
+import { run, useApi } from '../../lib/api'
 import { withKeys } from '../../lib/shortcuts'
-import { isLooseChat, useCurrentProject, useStore } from '../../lib/store'
+import { isLooseChat, useCurrentProject, useStore, type RightTab } from '../../lib/store'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { ChatPane } from './ChatPane'
@@ -21,7 +21,10 @@ import { ContentPanel, ShowContentButton } from './ContentPanel'
 import { ShareButton } from '../../components/share/ShareDialog'
 import { LostShareBanner } from '../../components/share/LostShareBanner'
 import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
-import { INBOX_PROJECT_ID } from '@shared/types'
+import { isInbox } from '@shared/api/peers'
+import { bringProjectHere } from '../../components/projectMenu'
+import { RunaAvatar } from '../../components/runa/RunaFigure'
+import { RunaPanel } from '../../components/runa/RunaPanel'
 import { t } from '@shared/i18n'
 
 function ProjectHeader() {
@@ -33,23 +36,29 @@ function ProjectHeader() {
     <header className="drag @container flex h-12 min-w-0 flex-none items-center gap-1.5 px-3">
       <HeaderLead />
       {/* Icon, name and menu of the project are in the title bar (TitleBar) */}
+      {!isInbox(project.id) && !project.device && !narrow && <ProjectGoal projectId={project.id} />}
       <span className="ml-auto flex items-center gap-1">
         <ShowContentButton scope={project.id} />
-        {project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} compact={narrow} />}
-        {/* Next to open content or in a narrow column (container width, not window) only the icon –
-            otherwise the buttons slide under the right panel */}
-        <button
-          aria-label={t('Send feedback')}
-          title={t('Send feedback')}
-          className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
-          onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}
-        >
-          <MessageSquareText size={15} strokeWidth={1.8} className="flex-none" />
-          {!narrow && <span className="hidden @[460px]:inline">{t('Send feedback')}</span>}
-        </button>
-        <IconButton label={t('Project settings')} onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
-          <Settings size={16} strokeWidth={1.8} />
-        </IconButton>
+        {!project.device && !isInbox(project.id) && <ShareButton projectId={project.id} compact={narrow} />}
+        {/* Feedback and settings of a project on another computer: over there */}
+        {!project.device && (
+          <>
+            {/* Next to open content or in a narrow column (container width, not window) only the icon –
+                otherwise the buttons slide under the right panel */}
+            <button
+              aria-label={t('Send feedback')}
+              title={t('Send feedback')}
+              className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
+              onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}
+            >
+              <MessageSquareText size={15} strokeWidth={1.8} className="flex-none" />
+              {!narrow && <span className="hidden @[460px]:inline">{t('Send feedback')}</span>}
+            </button>
+            <IconButton label={t('Project settings')} onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
+              <Settings size={16} strokeWidth={1.8} />
+            </IconButton>
+          </>
+        )}
         {(!s.rightOpen || narrow) && (
           <IconButton
             label={withKeys(t('Show side panel'), 'toggleRight')}
@@ -67,8 +76,31 @@ function ProjectHeader() {
   )
 }
 
+/** What it is all for, next to the project's name. */
+function ProjectGoal({ projectId }: { projectId: string }) {
+  const goal = useApi('runa.brief', [projectId], (e) => e.type === 'runa.updated' || e.type === 'memory.updated').data?.goal
+  if (!goal) return null
+  return (
+    <span title={goal} className="hidden min-w-0 truncate border-l border-line2 pl-3 text-[13px] text-text2 @[620px]:inline" data-testid="project-goal">
+      {t('Goal: {goal}', { goal })}
+    </span>
+  )
+}
+
 function LockedBanner() {
   const { project } = useProjectData()
+  if (project.device)
+    return (
+      <div data-testid="peer-banner" className="flex items-center gap-2.5 border-b border-line-soft bg-raised px-4 py-2 text-[13px]">
+        <Monitor size={14} className="flex-none text-muted" />
+        <span className="min-w-0 flex-1 truncate text-muted">
+          <b className="font-medium text-ink">{t('Runs on {device}.', { device: project.device.name })}</b> {t('You control it from here.')}
+        </span>
+        <Button size="sm" className="flex-none" title={t('Continue on this computer')} onClick={() => void bringProjectHere(project)}>
+          {t('Bring here')}
+        </Button>
+      </div>
+    )
   if (!project.lockedByDevice) return null
   return (
     <div className="flex items-center gap-3 border-b border-[#E6D3A8] bg-[#FFFBF0] px-4 py-2.5 text-[13px]">
@@ -119,7 +151,7 @@ function RightPanel() {
     setWidths((prev) => ({ ...prev, [key]: w }))
   }
   const open = threads.filter((t) => t.status === 'needs_you').length
-  const tab = (k: 'threads' | 'context', label: string, icon: ReactNode) => (
+  const tab = (k: RightTab, label: string, icon: ReactNode) => (
     <button
       role="tab"
       aria-selected={s.rightTab === k}
@@ -151,6 +183,8 @@ function RightPanel() {
       <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2.5" role="tablist">
         {tab('threads', 'Threads', <ListTodo size={14} />)}
         {tab('context', t('Context'), <BookText size={14} />)}
+        {/* On another computer Runa belongs to that one; @Runa in the chat reaches her there */}
+        {!isInbox(project.id) && !project.device && tab('runa', 'Runa', <RunaAvatar size={22} className="-my-1" />)}
         <span className="ml-auto flex items-center gap-0.5">
           <IconButton label={withKeys(t('New thread'), 'new')} className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
             <Plus size={16} />
@@ -172,7 +206,7 @@ function RightPanel() {
         </span>
       </div>
       <ErrorBoundary label={t('The panel')}>
-        {s.rightTab === 'context' ? <ContextTab /> : s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ThreadsTab />}
+        {s.rightTab === 'context' ? <ContextTab /> : s.rightTab === 'runa' && !project.device && !isInbox(project.id) ? <RunaPanel key={project.id} project={project} /> : s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ThreadsTab />}
       </ErrorBoundary>
     </aside>
   )
@@ -265,7 +299,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <main className={cx('relative flex min-w-0 flex-col', visible ? 'flex-none' : 'flex-1')} style={visible ? { width: Math.max(CHAT_COLUMN_MIN, chatW) } : undefined}>
           <ProjectHeader />
           <LockedBanner />
-          {projectId !== INBOX_PROJECT_ID && <LostShareBanner projectId={projectId} />}
+          {!isInbox(projectId) && !s.peerProjects.some((p) => p.id === projectId) && <LostShareBanner projectId={projectId} />}
           <ErrorBoundary label={t('The project chat')}>{conversation}</ErrorBoundary>
           {visible && (
             <ResizeHandle

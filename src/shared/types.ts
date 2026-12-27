@@ -37,6 +37,12 @@ export const TASK_KIND_LABELS: Record<string, string> = {
   other: 'Miscellaneous'
 }
 
+/** Another computer of the user that runs the app */
+export interface PeerDevice {
+  id: string
+  name: string
+}
+
 export interface Project {
   id: string
   name: string
@@ -59,6 +65,8 @@ export interface Project {
   location: string
   createdAt: string
   updatedAt: string
+  /** Only in the UI: the project runs on this other computer and is controlled from here (shared/api/peers.ts). */
+  device?: PeerDevice
 }
 
 export type ThreadStatus =
@@ -375,6 +383,8 @@ export type UiEvent =
   /** Swipe gesture or mouse buttons back/forward – only to the affected window */
   | { type: 'nav.step'; dir: -1 | 1 }
   | { type: 'devices.updated' }
+  /** Projects or chats of another computer appeared, changed or are gone (src/main/handoff/peers.ts), only to the windows */
+  | { type: 'peers.updated' }
   /** Simulator of a thread opened, closed or changed (src/main/simulator) */
   /** devices: a device was opened, released or shut down (otherwise only the state of the open one changed) */
   | { type: 'sim.updated'; projectId: string; threadId: string; devices?: boolean }
@@ -391,6 +401,8 @@ export type UiEvent =
   /** A link address came in via the app scheme (alraune://link/…); fetch it with share.takeIncomingLink */
   | { type: 'link.incoming' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
+  /** Runa: mandate, diary, settings or "is looking right now" changed (src/main/runa/); null = not about one project */
+  | { type: 'runa.updated'; projectId: string | null }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
   /** Storage of a live page changed (runtime/datastore.ts, also through sync) */
   | { type: 'artifact.store'; artifactId: string }

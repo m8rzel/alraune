@@ -7,6 +7,7 @@ import type { GithubBinding, GithubRepo, GithubStatus } from '@shared/api/github
 import type { Project } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
+import { chosenProjectsDir } from '../projects/default-dir'
 import { GH_LOGIN_COMMAND, ghBinary, githubRemote, isGithubUrl } from '../review/gh'
 import { git, runCmd } from '../review/git'
 import { isInbox } from '../threads/inbox'
@@ -180,8 +181,10 @@ export async function bindProject(projectId: string, nameWithOwner: string): Pro
   return projectBinding(projectId)
 }
 
-/** Parent folder that contains most local projects; otherwise ~/Projekte, otherwise home. */
+/** The default folder from the settings; otherwise the parent folder that contains most local projects; otherwise ~/Projekte, otherwise home. */
 export function defaultCloneDir(): string {
+  const chosen = chosenProjectsDir(getRepo())
+  if (chosen) return chosen
   const counts = new Map<string, number>()
   for (const p of getRepo().listProjects()) if (p.location === 'local' && isAbsolute(p.path) && !isInbox(p.id)) counts.set(dirname(p.path), (counts.get(dirname(p.path)) ?? 0) + 1)
   const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]

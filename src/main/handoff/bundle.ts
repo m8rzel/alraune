@@ -407,13 +407,21 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
 
   const homeRelative = (p: string, fallback: string): string => (isInside(p, src.home) ? join(home, relative(src.home, p)) : fallback)
 
+  // New here: into this device's default folder. Subfolders stay if the project already lies below it by its place in the home folder.
+  const newProjectPath = (): string => {
+    const byHome = homeRelative(src.projectPath, join(home, 'Leitstand-Projekte', basename(src.projectPath)))
+    if (!target.projectsDir) return byHome
+    const dir = normalizeDir(target.projectsDir)
+    return byHome !== dir && isInside(byHome, dir) ? byHome : join(dir, basename(src.projectPath))
+  }
+
   let projectPath = data.threadScope
     ? join(dataDir, 'scratch')
     : target.projectPath
       ? normalizeDir(target.projectPath)
       : existing
         ? normalizeDir(existing.path)
-        : homeRelative(src.projectPath, join(home, 'Leitstand-Projekte', basename(src.projectPath)))
+        : newProjectPath()
   if (!data.threadScope && !target.projectPath && !existing) projectPath = freeDir(projectPath)
 
   const rootTargets: Record<string, string> = {}

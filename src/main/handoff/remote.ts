@@ -1,4 +1,4 @@
-// Remote control for the iPhone app (mobile/) via the peer server in the tailnet.
+// Remote control for the iPhone app (mobile/) and the user's other computers (peers.ts) via the peer server in the tailnet.
 // The app only calls channels from REMOTE_CHANNELS; the same handlers as the UI (src/main/ipc/handle.ts),
 // but with checked and trimmed arguments. It fetches live notices via long poll from a ring buffer
 // of the UiEvents. The peer server decides who may make requests (same Tailscale login, x-leitstand header).
@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ApiChannel } from '@shared/ipc'
 import { pluginRunsCommands, type PluginView } from '@shared/api/hub'
-import { HARNESS_IDS, type Thread, type UiEvent } from '@shared/types'
+import { HARNESS_IDS, THREAD_STATUS_LABELS, type MemoryDocKind, type Thread, type UiEvent } from '@shared/types'
 import type { SimInput, SimOrientation } from '@shared/api/simulator'
 import { SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../simulator/remote'
 import type { PeerIdentity } from './types'
@@ -81,8 +81,44 @@ export const REMOTE_CHANNELS = [
   'remote.sim.photo'
 ] as const satisfies readonly (ApiChannel | 'remote.status' | 'remote.artifact.options' | 'remote.artifact.link' | `remote.sim.${keyof SimulatorRemote & string}`)[]
 
+/**
+ * Additionally for the user's other computers (peers.ts), which show a project like their own. The phone app doesn't use them;
+ * who may call is the same question for both (same Tailscale login).
+ */
+export const COMPUTER_CHANNELS = [
+  'projects.icons',
+  'coordinator.effective',
+  'coordinator.set',
+  'threads.resume',
+  'threads.setStatus',
+  'threads.setReminder',
+  'threads.diff',
+  'threads.diffFile',
+  'threads.mergePreview',
+  'threads.merge',
+  'threads.discard',
+  'threads.costs',
+  'threads.sessions',
+  'accounts.thread',
+  'accounts.project',
+  'memory.list',
+  'memory.versions',
+  'memory.save',
+  'memory.create',
+  'hub.artifacts.card',
+  'files.ofThread',
+  'files.inText',
+  'files.ofProject',
+  'files.info',
+  'files.textHead',
+  'attachments.info',
+  'attachments.preview'
+] as const satisfies readonly ApiChannel[]
+export type RemoteChannel = (typeof REMOTE_CHANNELS)[number]
+export type PeerChannel = RemoteChannel | (typeof COMPUTER_CHANNELS)[number]
+
 /** Relevant changes (not "read" or refreshing the device list): land in the Mac's event log (remote.call). */
-const WRITE_CHANNELS = new Set<RemoteChannel>([
+const WRITE_CHANNELS = new Set<PeerChannel>([
   'projects.makeFolder',
   'projects.addFolder',
   'chat.send',
@@ -108,9 +144,16 @@ const WRITE_CHANNELS = new Set<RemoteChannel>([
   // Start of watching; individual inputs are not logged
   'remote.sim.ticket',
   'remote.sim.repair',
-  'remote.sim.photo'
+  'remote.sim.photo',
+  'coordinator.set',
+  'threads.resume',
+  'threads.setStatus',
+  'threads.setReminder',
+  'threads.merge',
+  'threads.discard',
+  'memory.save',
+  'memory.create'
 ])
-export type RemoteChannel = (typeof REMOTE_CHANNELS)[number]
 
 /** UiEvents that go to the app (not window, menu and sync internals). */
 const FORWARDED_EVENTS = new Set<UiEvent['type']>([
@@ -239,6 +282,8 @@ const MAX_TOKENS = 100
  */
 const PREVIEW_CSP_EXTRA = "; form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
 const MAX_TEXT = 200_000
+/** Messages of the project chat per call: the app draws all of them at once and loads them again on every change. */
+const REMOTE_CHAT_LIMIT = 500
 
 const str = (v: unknown, name: string, max = 200): string => {
   if (typeof v !== 'string' || !v || v.length > max) throw new RemoteError(400, t('Invalid value for {name}', { name }))
@@ -261,6 +306,16 @@ const bool = (v: unknown): boolean => {
   if (typeof v !== 'boolean') throw new RemoteError(400, t('Switch must be on or off'))
   return v
 }
+const harnessId = (v: unknown): string => {
+  if (typeof v !== 'string' || !HARNESSES.has(v)) throw new RemoteError(400, t('Unknown harness'))
+  return v
+}
+const pathList = (v: unknown): string[] => {
+  if (!Array.isArray(v) || v.length > 200) throw new RemoteError(400, t('Invalid value for {name}', { name: 'paths' }))
+  return v.map((p) => str(p, 'path', 4096))
+}
+const THREAD_STATUSES = new Set<unknown>(Object.keys(THREAD_STATUS_LABELS))
+const MEMORY_KINDS = new Set<unknown>(['memory', 'goal', 'instructions', 'routing'] satisfies MemoryDocKind[])
 const ORIENTATIONS = new Set<unknown>(['portrait', 'landscape-left', 'landscape-right', 'portrait-upside-down'] satisfies SimOrientation[])
 const EDGES = new Set<unknown>(['left', 'top', 'right', 'bottom'])
 const SIM_KEYS = new Set<unknown>(['Enter', 'Backspace'])
@@ -301,7 +356,7 @@ const MAX_CHUNK_B64 = Math.ceil(ATTACHMENT_CHUNK_BYTES / 3) * 4
  * Trim results that contain more than the iPhone needs (commands, environment variables, connector URLs, list
  * of shared folders) before sending.
  */
-export function trimResult(channel: RemoteChannel, result: unknown): unknown {
+export function trimResult(channel: PeerChannel, result: unknown): unknown {
   if (channel === 'hub.connectors.list' && Array.isArray(result))
     return result.map((c: Record<string, unknown>) => ({
       id: c.id,
@@ -322,7 +377,7 @@ export function trimResult(channel: RemoteChannel, result: unknown): unknown {
 }
 
 /** Check arguments per channel and trim them to what the app may set. */
-export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[] {
+export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
   switch (channel) {
     case 'remote.status':
     case 'projects.list':
@@ -335,7 +390,55 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
     case 'hub.plugins.list':
     case 'quota.list':
     case 'permissions.global.get':
+    case 'projects.icons':
       return []
+    case 'coordinator.effective':
+    case 'accounts.project':
+    case 'files.ofProject':
+    case 'memory.list':
+      return [str(args[0], 'projectId')]
+    case 'coordinator.set': {
+      const o = (args[1] && typeof args[1] === 'object' ? args[1] : {}) as Record<string, unknown>
+      return [str(args[0], 'projectId'), { harness: o.harness === null || o.harness === undefined ? null : harnessId(o.harness), model: option(o.model, 'model') ?? null, effort: option(o.effort, 'effort') ?? null }]
+    }
+    case 'threads.resume':
+    case 'threads.diff':
+    case 'threads.mergePreview':
+    case 'threads.discard':
+    case 'threads.costs':
+    case 'threads.sessions':
+    case 'accounts.thread':
+    case 'files.ofThread':
+    case 'files.inText':
+      return [str(args[0], 'threadId')]
+    case 'threads.setStatus':
+      if (!THREAD_STATUSES.has(args[1])) throw new RemoteError(400, t('Invalid value for {name}', { name: 'status' }))
+      return [str(args[0], 'threadId'), args[1]]
+    case 'threads.setReminder':
+      if (args[1] !== null && (typeof args[1] !== 'string' || Number.isNaN(Date.parse(args[1])))) throw new RemoteError(400, t('Invalid value for {name}', { name: 'at' }))
+      return [str(args[0], 'threadId'), args[1]]
+    case 'threads.diffFile':
+      return [str(args[0], 'threadId'), str(args[1], 'path', 4096), Number.isInteger(args[2]) ? Math.min(Math.max(args[2] as number, 1), 20_000) : undefined]
+    case 'threads.merge':
+      if (args[1] !== 'merge' && args[1] !== 'squash') throw new RemoteError(400, t('Invalid value for {name}', { name: 'mode' }))
+      return [str(args[0], 'threadId'), args[1], args[2] === undefined || args[2] === null || args[2] === '' ? undefined : text(args[2])]
+    case 'memory.versions':
+      return [str(args[0], 'docId')]
+    case 'memory.save':
+      // An emptied note is fine
+      if (typeof args[1] !== 'string') throw new RemoteError(400, t('Text missing'))
+      if (args[1].length > MAX_TEXT) throw new RemoteError(413, t('Text is too long'))
+      return [str(args[0], 'docId'), args[1]]
+    case 'memory.create':
+      if (args[2] !== undefined && args[2] !== null && !MEMORY_KINDS.has(args[2])) throw new RemoteError(400, t('Invalid value for {name}', { name: 'kind' }))
+      return [str(args[0], 'projectId'), str(args[1], 'title', 300), args[2] ?? undefined]
+    case 'files.info':
+      return [pathList(args[0]), args[1] === undefined || args[1] === null ? null : str(args[1], 'root', 4096)]
+    case 'attachments.info':
+      return [pathList(args[0])]
+    case 'files.textHead':
+    case 'attachments.preview':
+      return [str(args[0], 'path', 4096)]
     case 'projects.folders':
       return [args[0] === undefined || args[0] === null ? null : str(args[0], 'path', 4096)]
     case 'projects.makeFolder':
@@ -356,6 +459,7 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
       return [str(args[0], 'threadId'), option(args[1], 'model') ?? null, option(args[2], 'effort') ?? null]
     case 'hub.artifacts.versions':
     case 'hub.artifacts.comments':
+    case 'hub.artifacts.card':
     case 'remote.artifact.options':
     case 'remote.artifact.link':
       return [str(args[0], 'artifactId')]
@@ -412,6 +516,7 @@ export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[]
     case 'attachments.dataAbort':
       return [str(args[0], 'id')]
     case 'chat.list':
+      return [str(args[0], 'projectId'), REMOTE_CHAT_LIMIT]
     case 'chat.stop':
     case 'threads.list':
     case 'decisions.list':
@@ -463,7 +568,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   /** Highest sequence number that already went to an app: entries after it may still be merged. */
   let delivered = 0
   const waiters = new Set<() => void>()
-  const allowed = new Set<string>(REMOTE_CHANNELS)
+  const allowed = new Set<string>([...REMOTE_CHANNELS, ...COMPUTER_CHANNELS])
   /** Preview tokens: token → artifact, expiry and the Tailscale node that fetched it. */
   const tokens = new Map<string, { artifactId: string; expires: number; node: string; version: number | null }>()
   /** The same for videos and exported artifacts: token → file; dispose removes an export again */
@@ -529,7 +634,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   }
 
   /** Everything about the simulator needs a node ID: image and inputs are bound to the device. */
-  async function callSimulator(channel: RemoteChannel, args: unknown[], who: PeerIdentity): Promise<unknown> {
+  async function callSimulator(channel: PeerChannel, args: unknown[], who: PeerIdentity): Promise<unknown> {
     const sim = deps.simulator
     if (!sim) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
     const node = who.nodeId
@@ -566,11 +671,11 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   async function call(channel: string, args: unknown, who: PeerIdentity): Promise<unknown> {
     if (!allowed.has(channel)) throw new RemoteError(403, t('Not allowed from the iPhone: {channel}', { channel }))
     if (!Array.isArray(args)) throw new RemoteError(400, t('args must be a list'))
-    const clean = sanitizeArgs(channel as RemoteChannel, args)
+    const clean = sanitizeArgs(channel as PeerChannel, args)
     if (channel === 'remote.status') return deps.status()
     if (channel.startsWith('remote.sim.')) {
-      if (WRITE_CHANNELS.has(channel as RemoteChannel)) deps.audit?.(channel, who)
-      return callSimulator(channel as RemoteChannel, clean, who)
+      if (WRITE_CHANNELS.has(channel as PeerChannel)) deps.audit?.(channel, who)
+      return callSimulator(channel as PeerChannel, clean, who)
     }
     if (channel === 'remote.artifact.options' || channel === 'remote.artifact.link') {
       if (!deps.artifactShare) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
@@ -586,8 +691,8 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
       const p = list ? ((await list()) as PluginView[]).find((x) => x.id === clean[0]) : undefined
       if (!p || pluginRunsCommands(p.components)) throw new RemoteError(403, t('Turn on plugins that run commands (hooks, MCP, LSP) on the Mac.'))
     }
-    if (WRITE_CHANNELS.has(channel as RemoteChannel)) deps.audit?.(channel, who)
-    return trimResult(channel as RemoteChannel, await fn(...clean))
+    if (WRITE_CHANNELS.has(channel as PeerChannel)) deps.audit?.(channel, who)
+    return trimResult(channel as PeerChannel, await fn(...clean))
   }
 
   return {

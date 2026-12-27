@@ -110,7 +110,7 @@ export class Simulation {
   private squeeze = 0
   /** While pulling: something is in the way from here on, in this direction */
   private stopped: { at: number; up: boolean } | null = null
-  private readonly passed = new Map<string, number>()
+  private readonly passed = new Map<string, { deep: number; move: boolean }>()
   private readonly start = new Map<Item, Vector3>()
   private readonly held = new Map<SceneAction, Hold>()
   /** How far each move action is, 0 … 1 */
@@ -659,7 +659,7 @@ export class Simulation {
       // The grid rounds off corners: what is less than that is not an overlap
       if (deep > 0.6 + 0.25 * Math.max(item.body.field.step ?? 0, o.body.field.step ?? 0)) {
         const key = `On the way of "${a.label}" ${item.name} goes into ${o.name}`
-        this.passed.set(key, Math.max(this.passed.get(key) ?? 0, deep))
+        this.passed.set(key, { deep: Math.max(this.passed.get(key)?.deep ?? 0, deep), move: a.type === 'move' })
       }
     }
   }
@@ -735,7 +735,10 @@ export class Simulation {
       if (from && moved.z < -150 && partners.some((p) => p === 'floor' || p === 'table')) problems.push(`${i.name} has fallen ${n(-moved.z)} mm to the ${b.x.z < low ? 'floor' : partners.find((p) => p === 'floor' || p === 'table')}. If that is not intended, correct its place.`)
       else if (!partners.length && speed > 1500) problems.push(`${i.name} is falling and touches nothing.`)
     }
-    for (const [key, deep] of this.passed) text.push(`${key}, up to ${n(deep)} mm. A clip bends out of the way in reality, a lid or drawer does not.`)
+    for (const [key, { deep, move }] of this.passed) {
+      if (move) problems.push(`${key}, up to ${n(deep)} mm. If both move together, name the other part in "with"; otherwise they collide.`)
+      else text.push(`${key}, up to ${n(deep)} mm. A clip bends out of the way in reality.`)
+    }
     if (!text.length) text.push('Nothing here can move freely.')
     return { text, problems }
   }

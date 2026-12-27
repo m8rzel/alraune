@@ -1,14 +1,37 @@
 // Lists by "last activity": an entry only moves up when something really happens there – and never while
 // the mouse is making a selection over the list. As long as the pointer is in the list and has moved within the last half
 // second, the displayed order stays put; after that the entries move up with a smooth animation (FLIP).
+// Entries that are working at the same time don't overtake each other with every message: they keep their order among themselves.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { keepHeldOrder } from './heldOrder'
 
 const REST_MS = 500
 const MOVE_MS = 180
+/** Only after this time does a working entry count as "keeps its place": the message that started the run may still move it to the top. */
+const SETTLE_MS = 3000
+
+/** Position within the list without running animations (getBoundingClientRect would include them). */
+function layoutPos(el: HTMLElement, list: HTMLElement | null): { x: number; y: number } {
+  const sum = (from: HTMLElement | null) => {
+    let x = 0
+    let y = 0
+    for (let e = from; e; e = e.offsetParent as HTMLElement | null) {
+      x += e.offsetLeft
+      y += e.offsetTop
+    }
+    return { x, y }
+  }
+  const a = sum(el)
+  const b = sum(list)
+  return { x: a.x - b.x, y: a.y - b.y }
+}
 
 export function useStableOrder<T>(
   items: T[],
-  keyOf: (item: T) => string
+  keyOf: (item: T) => string,
+  isRunning?: (item: T) => boolean,
+  /** Chosen sorting: when it changes, the new order applies immediately and completely */
+  sorting = ''
 ): {
   ordered: T[]
   listProps: { ref: (el: HTMLElement | null) => void; onPointerEnter: () => void; onPointerMove: () => void; onPointerLeave: () => void }
@@ -22,7 +45,18 @@ export function useStableOrder<T>(
   const [, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const wanted = items.map(keyOf)
+  const lastSorting = useRef(sorting)
+  if (lastSorting.current !== sorting) {
+    lastSorting.current = sorting
+    shown.current = null
+  }
+  const runningSince = useRef(new Map<string, number>())
+  const now = Date.now()
+  const running = new Set(isRunning ? items.filter(isRunning).map(keyOf) : [])
+  for (const k of runningSince.current.keys()) if (!running.has(k)) runningSince.current.delete(k)
+  for (const k of running) if (!runningSince.current.has(k)) runningSince.current.set(k, now)
+  const held = new Set([...running].filter((k) => now - runningSince.current.get(k)! >= SETTLE_MS))
+  const wanted = keepHeldOrder(items.map(keyOf), shown.current ?? [], held)
   const busy = () => inside.current && Date.now() - lastMove.current < REST_MS
   let keys: string[]
   if (shown.current && busy()) {
@@ -45,17 +79,22 @@ export function useStableOrder<T>(
 
   // FLIP: remember the old position, after re-sorting glide over from the old place
   const els = useRef(new Map<string, HTMLElement>())
-  const tops = useRef(new Map<string, number>())
+  const spots = useRef(new Map<string, { x: number; y: number }>())
+  const moves = useRef(new Map<string, Animation>())
   useLayoutEffect(() => {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     for (const [k, el] of els.current) {
       // relative to the list so that scrolling doesn't count as movement
-      const top = el.getBoundingClientRect().top - (list.current?.getBoundingClientRect().top ?? 0)
-      const before = tops.current.get(k)
-      if (!reduce && before !== undefined && Math.abs(before - top) > 1) {
-        el.animate([{ transform: `translateY(${before - top}px)` }, { transform: 'translateY(0)' }], { duration: MOVE_MS, easing: 'cubic-bezier(.2,.7,.2,1)' })
-      }
-      tops.current.set(k, top)
+      const pos = layoutPos(el, list.current)
+      const before = spots.current.get(k)
+      spots.current.set(k, pos)
+      if (reduce || !before || (Math.abs(before.x - pos.x) <= 1 && Math.abs(before.y - pos.y) <= 1)) continue
+      // Still gliding: continue from where the row is visible right now instead of jumping
+      const old = moves.current.get(k)
+      const shift = old?.playState === 'running' ? new DOMMatrix(getComputedStyle(el).transform) : null
+      const from = { x: before.x + (shift?.m41 ?? 0) - pos.x, y: before.y + (shift?.m42 ?? 0) - pos.y }
+      old?.cancel()
+      moves.current.set(k, el.animate([{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform: 'translate(0, 0)' }], { duration: MOVE_MS, easing: 'cubic-bezier(.2,.7,.2,1)' }))
     }
   })
 
@@ -66,7 +105,7 @@ export function useStableOrder<T>(
     if (!fn) {
       fn = (el) => {
         if (el) els.current.set(key, el)
-        else (els.current.delete(key), tops.current.delete(key), refs.current.delete(key))
+        else (els.current.delete(key), spots.current.delete(key), moves.current.delete(key), refs.current.delete(key))
       }
       refs.current.set(key, fn)
     }

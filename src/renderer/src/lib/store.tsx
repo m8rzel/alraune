@@ -2,7 +2,8 @@
 import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebarState'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { AppInfo } from '@shared/ipc'
-import { INBOX_PROJECT_ID, type Project } from '@shared/types'
+import { INBOX_COLOR, INBOX_NAME, INBOX_PROJECT_ID, type Project } from '@shared/types'
+import { isInbox, peerInboxDevice, type PeerProject } from '@shared/api/peers'
 import type { PieceKind, SharePiece } from '@shared/api/share'
 
 /** Piece that can be shared individually (share dialog) */
@@ -29,13 +30,13 @@ function clearProjectUnread(id: string): void {
 /** Home page opened again (sidebar "New", command palette) */
 export const HOME_AGAIN_EVENT = 'leitstand:home-again'
 
-export type View = 'home' | 'project' | 'projects' | 'shared' | 'library' | 'docs' | 'schedule'
+export type View = 'home' | 'project' | 'runa' | 'projects' | 'shared' | 'library' | 'docs' | 'schedule'
 // Harnesses, routing, connectors, skills, plugins and devices are sections of the settings (openSettings), no longer pages.
-const VIEWS: readonly string[] = ['home', 'project', 'projects', 'shared', 'library', 'docs', 'schedule'] satisfies View[]
+const VIEWS: readonly string[] = ['home', 'project', 'runa', 'projects', 'shared', 'library', 'docs', 'schedule'] satisfies View[]
 /** Sections of the project settings (components/project/ProjectSettingsDialog.tsx). */
 export type ProjectSettingsSection = 'general' | 'notifications' | 'memory' | 'routing' | 'environment' | 'tools' | 'usage' | 'advanced'
 export type { SettingsSection } from './settingsSections'
-export type RightTab = 'threads' | 'context'
+export type RightTab = 'threads' | 'context' | 'runa'
 /** Page within the Context tab: overview ("All files") or the project's artifacts as a list. */
 export type ContextPage = 'files' | 'artifacts'
 export type DialogState =
@@ -76,6 +77,11 @@ interface Store {
   closeSettings: () => void
   recents: Recent[]
   projects: Project[]
+  /**
+   * Projects on the user's other computers, controlled from here. Never part of projects, except that a project handed off
+   * from here is in both: there as the locked copy, here as it really runs.
+   */
+  peerProjects: PeerProject[]
   /** Built-in "Ohne Projekt" for chats (null as long as there hasn't been a chat yet). Never part of projects. */
   inbox: Project | null
   /** Individually shared pieces (wrapper projects, sync/pieces.ts). Never part of projects; shown in their place (shownIn). */
@@ -144,6 +150,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // new message = activity: update the "recent" order in the sidebar
   const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated' || e.type === 'message.created')
+  const peersApi = useApi('peers.projects', [], (e) => e.type === 'peers.updated' || e.type === 'projects.changed')
   const infoApi = useApi('app.info', [])
   const inboxApi = useApi('projects.get', [INBOX_PROJECT_ID], (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === INBOX_PROJECT_ID))
   const piecesApi = useApi('share.pieces', [], (e) => e.type === 'projects.changed' || e.type === 'share.updated' || e.type === 'thread.updated' || e.type === 'project.updated')
@@ -157,6 +164,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const projects = projectsApi.data ?? []
+  const peerProjects = useMemo(() => peersApi.data ?? [], [peersApi.data])
 
   // Every new place goes into the history; after back/forward the place is already the current entry (visit then does nothing)
   const focusKey = navFocus ? `${navFocus.kind}:${navFocus.id}` : null
@@ -167,9 +175,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Remove deleted projects from the history
   useEffect(() => {
     if (!projectsApi.data) return
-    const ids = new Set(projectsApi.data.map((p) => p.id))
-    setHistory((h) => prune(h, (p) => !p.projectId || p.projectId === INBOX_PROJECT_ID || ids.has(p.projectId)))
-  }, [projectsApi.data])
+    const ids = new Set([...projectsApi.data, ...peerProjects].map((p) => p.id))
+    setHistory((h) => prune(h, (p) => !p.projectId || isInbox(p.projectId) || ids.has(p.projectId)))
+  }, [projectsApi.data, peerProjects])
   const navigate = useCallback(
     (dir: -1 | 1) => {
       const r = step(history, dir)
@@ -213,6 +221,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       closeSettings,
       recents,
       projects,
+      peerProjects,
       inbox: inboxApi.data ?? null,
       pieces: piecesApi.data ?? [],
       openPiece: (pc) => {
@@ -255,7 +264,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setThreadId(null)
         setContextPage('files')
         clearProjectUnread(id)
-        const p = projects.find((x) => x.id === id)
+        const p = projects.find((x) => x.id === id) ?? peerProjects.find((x) => x.id === id)
         if (p) remember({ type: 'project', id, projectId: id, title: p.name })
       },
       openThread: (pid, tid, title) => {
@@ -273,7 +282,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setRightTab(t)
         setContextPage(page)
         setRightOpen(true)
-        if (t === 'context') setThreadId(null)
+        if (t !== 'threads') setThreadId(null)
       },
       setRightOpen,
       toggleSidebar: () =>
@@ -306,7 +315,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       goBack: () => navigate(-1),
       goForward: () => navigate(1)
     }),
-    [view, projectId, rightTab, contextPage, threadId, rightOpen, sidebarCollapsed, dialog, settings, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, piecesApi.data, remember, history, navigate, navFocus, closeSettings]
+    [view, projectId, rightTab, contextPage, threadId, rightOpen, sidebarCollapsed, dialog, settings, focus, recents, projects, peerProjects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, piecesApi.data, remember, history, navigate, navFocus, closeSettings]
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
@@ -317,9 +326,23 @@ export function useStore(): Store {
   return s
 }
 
+/** "No project" of another computer (chats only, nothing else of it is needed here) */
+function peerInbox(id: string, deviceId: string, name = ''): Project {
+  return {
+    id, name: INBOX_NAME, path: '', color: INBOX_COLOR, instructions: '', coordinatorSessionId: null, coordinatorModel: null, coordinatorHarness: null, coordinatorEffort: null,
+    lockedByDevice: null, lockedAt: null, pinned: false, archived: false, location: 'local', createdAt: '', updatedAt: '', device: { id: deviceId, name }
+  }
+}
+
 export function useCurrentProject(): Project | null {
-  const { projects, projectId, inbox, pieces } = useStore()
+  const { projects, peerProjects, projectId, inbox, pieces } = useStore()
+  const elsewhere = peerInboxDevice(projectId)
+  const chats = useApi('peers.chats', elsewhere ? [] : null, (e) => e.type === 'peers.updated')
   if (inbox && projectId === inbox.id) return inbox
+  if (projectId && elsewhere) return peerInbox(projectId, elsewhere, chats.data?.find((c) => c.device.id === elsewhere)?.device.name)
+  // Handed off from here: the project as it runs over there comes before the locked copy
+  const there = peerProjects.find((p) => p.id === projectId)
+  if (there) return there
   return projects.find((p) => p.id === projectId) ?? pieces.find((x) => x.projectId === projectId)?.project ?? null
 }
 
@@ -330,5 +353,5 @@ export function pieceOf(s: Pick<Store, 'pieces'>, projectId: string | null | und
 
 /** "Ohne Projekt" or an individually shared chat (which works and looks like a chat without a project) */
 export function isLooseChat(s: Pick<Store, 'pieces'>, projectId: string | null | undefined): boolean {
-  return projectId === INBOX_PROJECT_ID || pieceOf(s, projectId)?.kind === 'thread'
+  return isInbox(projectId) || pieceOf(s, projectId)?.kind === 'thread'
 }

@@ -33,14 +33,30 @@ import type { HarnessAccountsApi } from './api/harness-accounts'
 import type { HarnessLoginApi } from './api/harness-login'
 import type { HarnessMcpApi } from './api/harness-mcp'
 import type { LocationsApi } from './api/locations'
+import type { PeersApi } from './api/peers'
 import type { Phase2Api } from './api/phase2'
 import type { ProjectToolsApi } from './api/project-tools'
 import type { ReviewApi } from './api/review'
+import type { RunaApi } from './api/runa'
 import type { RuntimeApi } from './api/runtime'
 import type { SearchApi } from './api/search'
 import type { SyncApi } from './api/sync'
 import type { ShareApi } from './api/share'
 import type { UiApi } from './api/ui'
+
+export interface ThreadDeletePreview {
+  /** Is working and would be stopped */
+  running: boolean
+  /** Files changed in the thread's own worktree that aren't in the project yet; null = could not be determined */
+  unappliedFiles: number | null
+}
+
+export interface ThreadDeleteConfirmed {
+  /** Stop the running thread */
+  stop?: boolean
+  /** Lose changes that aren't in the project yet */
+  discardChanges?: boolean
+}
 
 export interface ThreadDetail {
   thread: Thread
@@ -99,7 +115,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi, PeersApi, RunaApi {
   'app.info': () => AppInfo
   'update.state': () => UpdateState
   'update.check': () => UpdateState
@@ -114,7 +130,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'projects.pickFolder': () => string | null
 
   /** Project chat (messages without threadId). */
-  'chat.list': (projectId: string) => Message[]
+  /** The newest messages, oldest first (default limit 5000) */
+  'chat.list': (projectId: string, limit?: number) => Message[]
   'chat.send': (projectId: string, text: string) => void
   'chat.stop': (projectId: string) => void
   /** Start the coordinator process for the next turn in advance (only if the harness supports it). */
@@ -146,8 +163,13 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'threads.setStatus': (threadId: string, status: ThreadStatus) => void
   'threads.setReminder': (threadId: string, at: string | null) => void
   'threads.markRead': (threadId: string) => void
-  /** Delete a thread/chat permanently (not for running or locked threads, or threads with their own worktree). trashedFolder: chat folder in the trash. */
-  'threads.delete': (threadId: string) => { trashedFolder: string | null }
+  /** What deleting would end or lose, for the confirmation. Fails with the reason if the thread can't be deleted at all. */
+  'threads.deletePreview': (threadId: string) => ThreadDeletePreview
+  /**
+   * Delete a thread/chat permanently. A running thread and changes that aren't in the project yet only go if the user
+   * confirmed exactly that (confirmed). trashedFolder: chat folder in the trash.
+   */
+  'threads.delete': (threadId: string, confirmed?: ThreadDeleteConfirmed) => { trashedFolder: string | null }
 
   'decisions.list': (projectId: string) => Decision[]
   'decisions.answer': (decisionId: string, answer: string) => void
@@ -165,7 +187,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'routing.rejectSuggestion': (suggestionId: string) => void
   'routing.preview': (projectId: string, prompt: string, taskKind?: string) => RoutingResolution
 
-  'harness.list': () => HarnessInfo[]
+  /** projectId: as seen by the computer this project runs on */
+  'harness.list': (projectId?: string) => HarnessInfo[]
   'harness.refresh': () => HarnessInfo[]
 
   'artifacts.list': (projectId: string) => Artifact[]

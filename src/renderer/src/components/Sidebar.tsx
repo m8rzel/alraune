@@ -1,6 +1,10 @@
 // Sidebar after claude.ai: wordmark, hide (with toolbar), navigation (scrolls with the list), "Pinned" (projects and artifacts),
 // "Chats" (without a project) and "Recents" (projects and recently opened artifacts mixed, collapsible), account row with account menu.
 // Docs and scheduled tasks are no longer here: both are part of the library.
+import { LeafIcon } from './runa/parts'
+import { RunaBadge } from './runa/RunaFigure'
+import type { FigureLeaf } from './runa/figure'
+import { mandateState, useRuna } from './runa/runaState'
 import { useRef, useState, type ReactNode } from 'react'
 import { t, tn } from '@shared/i18n'
 import {
@@ -29,10 +33,10 @@ import {
   WifiOff
 } from 'lucide-react'
 import { toastUpdateResult, UpdateNotice, useUpdateState } from './UpdateNotice'
-import { INBOX_PROJECT_ID, type Project, type Thread } from '@shared/types'
+import { INBOX_PROJECT_ID, type PeerDevice, type Project, type Thread } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity } from '../lib/activity'
-import { chatDot, isNewSince, projectDot, type DotKind, type ProjectActivity } from '../lib/statusDots'
+import { chatDot, isNewSince, isWorking, projectDot, type DotKind, type ProjectActivity } from '../lib/statusDots'
 import { cx, initials } from '../lib/format'
 import { PREF, SIDEBAR_WIDTH, setPref, usePref } from '../lib/prefs'
 import { ResizeHandle } from './ResizeHandle'
@@ -42,7 +46,7 @@ import { toast } from '../lib/toast'
 import { useOnline } from '../lib/online'
 import { InterruptedNotice } from './InterruptedNotice'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './Menu'
-import { projectMenuItems } from './projectMenu'
+import { peerProjectMenuItems, projectMenuItems } from './projectMenu'
 import { confirmDeleteThread } from './deleteThread'
 import { MoveThreadDialog } from './MoveThreadDialog'
 import { ProjectIcon } from './ui'
@@ -55,17 +59,18 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { onShareEvent, useSyncReady } from './share/shareApi'
 import { ShareMark, useShareBadges } from './share/ShareMark'
 import type { ShareBadge } from '@shared/api/share'
+import type { PeerProject } from '@shared/api/peers'
 import { ProjectSyncProgress } from './sync/SyncProgress'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left side-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
 
-function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; kbd?: string; extra?: ReactNode }) {
+function NavItem({ icon, label, active, onClick, kbd, extra, strong }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; kbd?: string; extra?: ReactNode; strong?: boolean }) {
   return (
     <div className={cx(row, active && rowActive)}>
       <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none" onClick={onClick}>
         <span className="flex w-4 flex-none justify-center text-text2">{icon}</span>
-        <span className="truncate">{label}</span>
+        <span className={cx('truncate', strong && 'font-semibold')}>{label}</span>
       </button>
       {kbd && !extra && <span className="ml-auto side-[11px] text-faint opacity-0 transition-opacity group-hover:opacity-100">{kbd}</span>}
       {extra}
@@ -74,6 +79,17 @@ function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode
 }
 
 /** Number next to "Shared with me": shared projects plus organizations still waiting for the key */
+/** Projects in which Runa waits for the user. */
+function RunaWaiting() {
+  const n = useRuna().data?.mandates.filter((m) => m.status === 'waiting').length ?? 0
+  if (!n) return null
+  return (
+    <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-warn-bg2 px-1.5 text-[11px] font-semibold text-warn" aria-label={tn(n, 'One project needs you.', '{count} projects need you.')}>
+      {n}
+    </span>
+  )
+}
+
 function SharedCount() {
   const sync = useSyncReady()
   const list = useApi('share.withMe', sync.ready ? [] : null, onShareEvent)
@@ -114,7 +130,18 @@ function chatDotTitle(kind: DotKind, th: Thread): string | undefined {
   return kind ? t('Unread') : undefined
 }
 
-function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; hotkey?: string; share?: ShareBadge }) {
+/** Small screen next to the name: runs on another computer */
+function DeviceMark({ device }: { device: PeerDevice }) {
+  const label = t('Running on {device}', { device: device.name })
+  return (
+    <span title={label} role="img" aria-label={label} className="flex-none text-faint">
+      <Monitor size={13} />
+    </span>
+  )
+}
+
+/** marked: name the other computer in the row; not needed below its own heading */
+function ProjectRow({ p, a, hotkey, share, marked = true, leaf }: { p: Project; a: ProjectActivity; hotkey?: string; share?: ShareBadge; marked?: boolean; leaf?: { label: string; leaf: FigureLeaf } }) {
   const s = useStore()
   const [unreadPrefs] = usePref<Record<string, boolean>>(PREF.projectUnread, {})
   const [seen] = usePref<Record<string, string>>(PREF.projectSeen, {})
@@ -122,7 +149,7 @@ function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; h
   const unread = !!unreadPrefs[p.id] || fresh
   const dot = projectDot(p, a, unread)
   const active = s.view === 'project' && s.projectId === p.id
-  const items = () => projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: fresh })
+  const items = () => (p.device ? peerProjectMenuItems(p, { setDialog: s.setDialog, threadsUnread: fresh }) : projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: fresh }))
   const ctx = useContextMenu(items, 250)
   const [menuOpen, setMenuOpen] = useState(false)
   return (
@@ -140,11 +167,17 @@ function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; h
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className={cx('min-w-0 truncate', a.needsYou > 0 && 'font-semibold')}>{p.name}</span>
         <ShareMark badge={share} />
+        {p.device && marked && <DeviceMark device={p.device} />}
       </span>
       {/* Sync progress stays put on hover (its tooltip names the numbers) */}
       <ProjectSyncProgress projectId={p.id} />
       <span className={cx('flex items-center', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
         <StatusDot kind={dot} title={projectDotTitle(dot, p, a)} count={a.needsYou} />
+        {leaf && (
+          <span title={`Runa: ${leaf.label}`} className="ml-1.5 flex" data-testid="runa-leaf">
+            <LeafIcon leaf={leaf.leaf} size={15} />
+          </span>
+        )}
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
         <MenuButton
@@ -231,13 +264,13 @@ function Group({ id, label, children, count }: { id: string; label: string; chil
 }
 
 /** Chat without a project: click opens, "···" on hover (and right-click) with move and delete like claude.ai. */
-function ChatRow({ t: thread, active, rowRef }: { t: Thread; active: boolean; rowRef: (el: HTMLElement | null) => void }) {
+function ChatRow({ t: thread, active, rowRef }: { t: Thread & { device?: PeerDevice }; active: boolean; rowRef: (el: HTMLElement | null) => void }) {
   const s = useStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [moving, setMoving] = useState(false)
   // Individually shared chats live in their own wrapper (thread.projectId) but appear here
   const open = () => s.openThread(thread.projectId, thread.id, thread.title)
-  const items = (): MenuEntry[] => [
+  const items = (): MenuEntry[] => thread.device ? [{ label: t('Open'), icon: <Monitor size={15} />, description: t('Running on {device}', { device: thread.device.name }), onSelect: open }] : [
     { label: t('Move to a project'), icon: <FolderInput size={15} />, onSelect: () => setMoving(true) },
     { kind: 'separator' },
     { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteThread(thread, s) }
@@ -258,6 +291,7 @@ function ChatRow({ t: thread, active, rowRef }: { t: Thread; active: boolean; ro
     >
       <HarnessLogo harness={thread.harness} size={18} />
       <span className={cx('min-w-0 flex-1 truncate', thread.status === 'needs_you' && 'font-semibold')}>{thread.title}</span>
+      {thread.device && <DeviceMark device={thread.device} />}
       <span className={cx('flex items-center gap-1.5', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
         <StatusDot kind={dot} title={chatDotTitle(dot, thread)} />
       </span>
@@ -285,10 +319,13 @@ function ChatsGroup() {
     (e) => (e.type === 'thread.updated' || e.type === 'message.created' || e.type === 'project.updated' || e.type === 'projects.changed') && (!('projectId' in e) || isLooseChat(s, e.projectId))
   )
   // Order = last real activity (message, run); opening doesn't re-sort, nothing is re-sorted under the mouse
-  const list = [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
-  const { ordered, listProps, itemRef } = useStableOrder(list, (th) => th.id)
+  // Those of the other computers too; a chat handed off from here comes from there instead of as a locked copy
+  const there = useApi('peers.chats', [], (e) => e.type === 'peers.updated' || e.type === 'projects.changed').data ?? []
+  const own = (threads.data ?? []).filter((th) => !there.some((x) => x.id === th.id))
+  const list = [...own, ...there].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
+  const { ordered, listProps, itemRef } = useStableOrder(list, (th) => th.id, (th) => chatDot(th) === 'running')
   return (
-    <Group id="chats" label={t('Chats')} count={threads.data?.length ?? 0}>
+    <Group id="chats" label={t('Chats')} count={list.length}>
       <div className="flex flex-col gap-px" {...listProps}>
       {ordered.map((th) => {
         const active = s.view === 'project' && s.projectId === th.projectId && s.threadId === th.id
@@ -394,14 +431,46 @@ function OfflineNotice() {
   )
 }
 
+/** The other computers' projects, newest first; computers by name */
+function groupByDevice(list: PeerProject[]): { device: PeerDevice; projects: PeerProject[] }[] {
+  const m = new Map<string, { device: PeerDevice; projects: PeerProject[] }>()
+  for (const p of [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
+    const g = m.get(p.device.id) ?? { device: p.device, projects: [] }
+    g.projects.push(p)
+    m.set(p.device.id, g)
+  }
+  return [...m.values()].sort((a, b) => a.device.name.localeCompare(b.device.name))
+}
+const PEER_ROWS = 8
+
+type Leaves = Record<string, { label: string; leaf: FigureLeaf }>
+
+/** Project rows by last activity; those working at the same time keep their order (lib/stableOrder.ts) */
+function ActiveRows({ projects, activity, shares, leaves, marked }: { projects: Project[]; activity: Record<string, ProjectActivity>; shares?: Record<string, ShareBadge>; leaves?: Leaves; marked?: boolean }) {
+  const { ordered, listProps, itemRef } = useStableOrder(projects, (p) => p.id, (p) => isWorking(activityOf(activity, p.id)))
+  return (
+    <div className="flex flex-col gap-px" {...listProps}>
+      {ordered.map((p) => (
+        <div key={p.id} ref={itemRef(p.id)}>
+          <ProjectRow p={p} a={activityOf(activity, p.id)} share={shares?.[p.id]} leaf={leaves?.[p.id]} marked={marked} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** overlay: collapsed sidebar that slides in over the content (TitleBar/usePeek). */
 export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean } = {}) {
   const s = useStore()
   // Redraw when the order of the pinned projects changes
   usePref<string[]>(PREF.projectOrder, [])
   usePref<Record<string, boolean>>(PREF.projectUnread, {})
-  const live = s.projects.filter((p) => !p.archived)
-  const activity = useProjectActivity(live)
+  // Handed off from here and reachable: the row stays in its place and shows the project as it runs over there
+  const peerOf = new Map(s.peerProjects.map((p) => [p.id, p]))
+  const live = s.projects.filter((p) => !p.archived).map((p) => (peerOf.has(p.id) ? { ...peerOf.get(p.id)!, pinned: p.pinned } : p))
+  const liveOwn = new Set(live.map((p) => p.id))
+  const peerGroups = groupByDevice(s.peerProjects.filter((p) => !liveOwn.has(p.id)))
+  const activity = useProjectActivity([...live, ...peerGroups.flatMap((g) => g.projects)])
   const [width, setWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
   const [artPins] = usePins()
   const [artOpened] = useOpened()
@@ -410,7 +479,11 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   // Same order as ⌘1–⌘9 (lib/shortcuts)
   const pinnedIds = pinnedOrder(live)
   const pinned = pinnedIds.map((id) => live.find((p) => p.id === id)!).filter(Boolean)
-  const recent = live.filter((p) => !p.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  // Projects Runa looks after have their own group with her leaf; pinned ones stay where they are
+  const runa = useRuna().data
+  const leaves = Object.fromEntries((runa?.mandates ?? []).map((m) => [m.projectId, mandateState(m, !!runa?.busy.includes(m.projectId))]))
+  const tasked = live.filter((p) => !p.pinned && leaves[p.id])
+  const recent = live.filter((p) => !p.pinned && !leaves[p.id]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   // Artifacts only from projects that still exist (incl. "Ohne Projekt", which is never in projects); pinned items don't additionally appear under "Recents"
   const liveIds = new Set([...live.map((p) => p.id), INBOX_PROJECT_ID, ...s.pieces.map((x) => x.projectId)])
   const pinnedArts = artPins.filter((r) => liveIds.has(r.projectId))
@@ -422,7 +495,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
     12
   )
   const libItems = () => createItems(s)
-  const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key))
+  const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key), (m) => m.kind === 'project' && isWorking(activityOf(activity, m.item.id)))
   // Collapsed: gone entirely (the title bar keeps the toggle); as an overlay only on request
   if (s.sidebarCollapsed && !overlay) return null
 
@@ -458,6 +531,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         <div className="flex flex-col gap-px px-2 py-1">
           <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label={t('New')} active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
           <NavItem icon={<Search size={16} strokeWidth={1.8} />} label={t('Search')} onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
+          <NavItem icon={<RunaBadge size={26} className="-my-1 bg-runa2" />} label="Runa" strong active={s.view === 'runa'} onClick={() => s.go('runa')} extra={<RunaWaiting />} />
           <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label={t('Projects')} active={s.view === 'projects'} onClick={() => s.go('projects')} />
           {/* always there: "Import from link" works without an account too; the list itself only with a storage location and key */}
           <NavItem icon={<Users size={16} strokeWidth={1.8} />} label={t('Shared with me')} active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
@@ -477,9 +551,12 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         </div>
 
         <InterruptedNotice />
+        <Group id="runa" label={t('Projects with a task')} count={tasked.length}>
+          <ActiveRows projects={tasked} activity={activity} shares={shares} leaves={leaves} />
+        </Group>
         <Group id="pinned" label={t('Pinned')} count={pinned.length + pinnedArts.length}>
           {pinned.map((p, i) => (
-            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} />
+            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} leaf={leaves[p.id]} />
           ))}
           {pinnedArts.map((r) => (
             <ArtifactRow key={'a:' + r.key} r={r} pinned />
@@ -507,6 +584,17 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
             </button>
           )}
         </Group>
+        {peerGroups.map((g) => (
+          <Group key={g.device.id} id={`device:${g.device.id}`} label={t('On {device}', { device: g.device.name })} count={g.projects.length}>
+            <ActiveRows projects={g.projects.slice(0, PEER_ROWS)} activity={activity} marked={false} />
+            {g.projects.length > PEER_ROWS && (
+              <button className={cx(row, 'text-muted')} onClick={() => s.go('projects')}>
+                <span className="w-[18px]" />
+                {t('All projects')}
+              </button>
+            )}
+          </Group>
+        ))}
         {s.projects.length === 0 && (
           <div className="px-4 pt-4 side-[13px] leading-normal text-muted">
             {t('No projects yet.')}{' '}

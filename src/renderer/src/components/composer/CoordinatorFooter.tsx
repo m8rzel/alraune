@@ -12,8 +12,10 @@ import { t } from '@shared/i18n'
 
 export function CoordinatorFooter({ project, disabled }: { project: Project | undefined; disabled?: boolean }) {
   const s = useStore()
-  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
-  const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  // Project on another computer: what is installed and used up over there
+  const elsewhere: [string?] = project?.device ? [project.id] : []
+  const harness = useApi('harness.list', elsewhere, (e) => e.type === 'harness.updated')
+  const quotas = useApi('quota.list', elsewhere, (e) => e.type === 'harness.updated')
   const choice = useApi('coordinator.effective', project ? [project.id] : null, (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === project?.id))
   const h: HarnessId = choice.data?.harness ?? project?.coordinatorHarness ?? 'claude-code'
   // The coordinator uses the project's fixed account, otherwise the default one

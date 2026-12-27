@@ -61,6 +61,14 @@ export function takeCoordinatorNotes(projectId: string): string[] {
   return list.map((n) => n.text)
 }
 
+/**
+ * The coordinator looked these ended threads up itself during a user turn and answers with that knowledge: an own reply
+ * afterwards would repeat an older state. Their notes stay stored for the next turn.
+ */
+export function noteThreadsSeen(projectId: string, threadIds: string[]): void {
+  if (threadIds.length) takenListeners.forEach((l) => l(projectId, threadIds.map((threadId) => ({ text: '', threadId, finished: true }))))
+}
+
 /** A user turn took these notes along (empty = there were none). */
 export function onCoordinatorNotesTaken(fn: (projectId: string, taken: CoordinatorNote[]) => void): () => void {
   takenListeners.push(fn)

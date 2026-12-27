@@ -5,6 +5,7 @@ import { HARNESS_LABELS, INBOX_PROJECT_ID } from '@shared/types'
 import { getRepo } from '../context'
 import { appWindows } from '../windows'
 import { onDecisionCreated } from '../services/decisions'
+import { onRunaAttention } from '../runa/events'
 import { registerStarter } from '../services/startup'
 import { onThreadAttention } from './events'
 import { fireDueReminders } from './reminders'
@@ -52,6 +53,12 @@ registerStarter('notify', () => {
     if (a.kind === 'finished') notify(tr('“{title}” is done', { title }), `${who}\n${text}`)
     else if (a.kind === 'failed') notify(tr('“{title}” has failed', { title }), `${who}\n${text}`)
     else notify(tr('“{title}” needs you', { title }), text)
+  })
+  // Runa needs the user or has reached the goal
+  onRunaAttention((a) => {
+    if (!getNotifyPrefs(a.projectId).decisions) return
+    const name = getRepo().getProject(a.projectId)?.name ?? ''
+    notify(a.reached ? tr('Runa: goal of “{name}” reached', { name }) : tr('Runa needs you in “{name}”', { name }), plainInline(a.text))
   })
   // Reminders: fire due ones every half minute
   const tick = () => {

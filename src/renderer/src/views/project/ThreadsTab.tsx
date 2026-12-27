@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Search } from 'lucide-react'
-import type { Artifact, Thread } from '@shared/types'
+import { ChevronDown, ChevronRight, MessageCircle, MoreHorizontal, Search, Trash2 } from 'lucide-react'
+import type { Artifact, Decision, Thread } from '@shared/types'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { useOpenContent } from '../../lib/contentTabs'
 import { DecisionCard } from '../../components/DecisionCard'
+import { confirmDeleteThread } from '../../components/deleteThread'
+import { MenuButton, useContextMenu, type MenuEntry } from '../../components/Menu'
 import { Empty, HarnessBadge, StatusIcon } from '../../components/ui'
 import { invoke, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
@@ -37,6 +39,66 @@ function ReasonBadge({ thread }: { thread: Thread }) {
   )
 }
 
+/** Click opens the thread, "···" on hover (and right-click) deletes it, like the chats in the sidebar. */
+function ThreadRow({ thread: th, decision, rowRef, onAnswered }: { thread: Thread; decision?: Decision; rowRef: (el: HTMLElement | null) => void; onAnswered: () => void }) {
+  const s = useStore()
+  const { project } = useProjectData()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const open = () => s.openThread(project.id, th.id, th.title)
+  // Older threads stored only the status word itself as the step
+  const step = th.stepText === t('Failed') || th.stepText === t('Stopped') ? null : th.stepText
+  const items = (): MenuEntry[] => [
+    { label: t('Open'), icon: <MessageCircle size={15} />, onSelect: open },
+    { kind: 'separator' },
+    { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteThread(th, s) }
+  ]
+  const ctx = useContextMenu(items, 200)
+  // On another computer: threads are deleted there
+  const menu = !project.device
+  const shown = menuOpen || ctx.open
+  return (
+    <div
+      ref={rowRef}
+      role="button"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
+      onContextMenu={menu ? ctx.onContextMenu : undefined}
+      className={cx('group -mx-1.5 flex gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hover', shown && 'bg-hover')}
+    >
+      <StatusIcon status={th.status} />
+      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+        <span className="flex items-baseline gap-2">
+          <span className={cx('min-w-0 truncate text-[14px]', th.status === 'needs_you' ? 'font-semibold' : 'font-normal')}>{th.title}</span>
+          <ReasonBadge thread={th} />
+          <span className={cx('label-mono ml-auto flex flex-none items-center gap-1.5 text-xs whitespace-nowrap text-faint', menu && (shown ? 'hidden' : 'group-hover:hidden'))}>
+            {th.unread && <span className="h-[7px] w-[7px] rounded-full bg-accent" title={t('Unread')} />}
+            {relTime(th.updatedAt)}
+          </span>
+          {menu && (
+            <span className={cx('ml-auto flex-none self-center', shown ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
+              <MenuButton label={t('More options')} items={items} width={200} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
+                <MoreHorizontal size={15} />
+              </MenuButton>
+            </span>
+          )}
+        </span>
+        <span className="truncate text-[13px] text-[#4A4945]">
+          {th.status === 'failed' ? t('Failed') : th.status === 'stopped' ? t('Stopped') : null}
+          {(th.status === 'failed' || th.status === 'stopped') && (decision?.question ?? step) ? ' · ' : ''}
+          {decision?.question ?? step ?? (th.status === 'queued' ? t('Waiting to start') : '')}
+        </span>
+        {decision && (
+          <span className="pt-1" onClick={(e) => e.stopPropagation()}>
+            <DecisionCard decision={decision} compact onAnswered={onAnswered} />
+          </span>
+        )}
+      </span>
+      {ctx.element}
+    </div>
+  )
+}
+
 export function ThreadsTab() {
   const s = useStore()
   const { project, threads, threadsMissing, decisions, artifacts, reloadDecisions } = useProjectData()
@@ -60,7 +122,8 @@ export function ThreadsTab() {
   // Don't reorder under the mouse (new activity only moves up when the mouse rests or leaves the list)
   const stable = useStableOrder(
     GROUP_ORDER.flatMap((k) => groups[k]),
-    (t) => t.id
+    (t) => t.id,
+    (t) => t.status === 'running' || t.status === 'queued'
   )
   const shownGroups = useMemo(() => {
     const g: Record<StatusGroup, Thread[]> = { needs: [], running: [], review: [], reminder: [], done: [] }
@@ -101,45 +164,13 @@ export function ThreadsTab() {
             {!isCollapsed &&
               list.map((th) => {
                 const td = openDecisions.filter((d) => d.threadId === th.id)
-                return (
-                  <div
-                    key={th.id}
-                    ref={stable.itemRef(th.id)}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => s.openThread(project.id, th.id, th.title)}
-                    onKeyDown={(e) => e.key === 'Enter' && s.openThread(project.id, th.id, th.title)}
-                    className="-mx-1.5 flex gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hover"
-                  >
-                    <StatusIcon status={th.status} />
-                    <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-                      <span className="flex items-baseline gap-2">
-                        <span className={cx('min-w-0 truncate text-[14px]', th.status === 'needs_you' ? 'font-semibold' : 'font-normal')}>{th.title}</span>
-                        <ReasonBadge thread={th} />
-                        <span className="label-mono ml-auto flex flex-none items-center gap-1.5 text-xs whitespace-nowrap text-faint">
-                          {th.unread && <span className="h-[7px] w-[7px] rounded-full bg-accent" title={t('Unread')} />}
-                          {relTime(th.updatedAt)}
-                        </span>
-                      </span>
-                      <span className="truncate text-[13px] text-[#4A4945]">
-                        {th.status === 'failed' ? t('Failed') : th.status === 'stopped' ? t('Stopped') : null}
-                        {(th.status === 'failed' || th.status === 'stopped') && th.stepText ? ' · ' : ''}
-                        {td[0]?.question ?? th.stepText ?? (th.status === 'queued' ? t('Waiting to start') : '')}
-                      </span>
-                      {td[0] && (
-                        <span className="pt-1" onClick={(e) => e.stopPropagation()}>
-                          <DecisionCard decision={td[0]} compact onAnswered={reloadDecisions} />
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                )
+                return <ThreadRow key={th.id} thread={th} decision={td[0]} rowRef={stable.itemRef(th.id)} onAnswered={reloadDecisions} />
               })}
           </div>
         )
       })}
       </div>
-      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
+      {preview && <ArtifactPreview artifact={preview} elsewhere={!!project.device} onClose={() => setPreviewDialog(null)} />}
     </div>
   )
 }

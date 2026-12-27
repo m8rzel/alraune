@@ -72,7 +72,8 @@ const action = z.discriminatedUnion('type', [
     ...motion,
     back: z.string().trim().min(1).max(40).optional().describe('Text of the button that moves it back'),
     hand_at: point.optional().describe('Only if the hand takes the wrong place, from the origin of the target; default: its knob or handle, otherwise the edge that moves most'),
-    also: z.array(z.object({ target: name, ...motion })).max(8).optional().describe('Parts that move at the same time, e.g. a second gear with the opposite angle × teeth ratio')
+    also: z.array(z.object({ target: name, ...motion })).max(8).optional().describe('Parts that move at the same time but differently, e.g. a second gear with the opposite angle × teeth ratio'),
+    with: z.array(name).max(59).optional().describe('Parts that are fixed to the target and go along in exactly the same way: for a head that turns, its cover, display, screws and motor. A part that is not listed stays behind')
   }),
   z.object({ type: z.literal('drop'), ...base, height: z.number().min(1).max(2000) })
 ])
@@ -104,4 +105,18 @@ export const scenesIn = z
   })
 
 /** Tuples of zod and of our types are the same; checked here once instead of at every use */
-export const asScenes = (v: z.infer<typeof scenesIn>): ModelScene[] => v
+export const asScenes = (v: z.infer<typeof scenesIn>): ModelScene[] =>
+  v.map((s) => ({
+    ...s,
+    ...(s.actions
+      ? {
+          actions: s.actions.map((a) => {
+            if (a.type !== 'move' || !a.with) return a
+            const { with: fixed, ...rest } = a
+            const { by, axis, at, angle } = a
+            const known = new Set([a.target, ...(a.also ?? []).map((x) => x.target)])
+            return { ...rest, also: [...(a.also ?? []), ...[...new Set(fixed)].filter((n) => !known.has(n)).map((target) => ({ target, by, axis, at, angle }))] }
+          })
+        }
+      : {})
+  }))

@@ -4,10 +4,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { ArrowLeft, ArrowRight, Laptop, MoreHorizontal, PanelLeft, Plus } from 'lucide-react'
-import { INBOX_PROJECT_ID } from '@shared/types'
+import { isInbox, type PeerProject } from '@shared/api/peers'
 import { SymbolColorPicker } from './appDialogs'
 import { MenuButton, Popover, type MenuEntry } from './Menu'
-import { projectMenuItems } from './projectMenu'
+import { peerProjectMenuItems, projectMenuItems } from './projectMenu'
 import { ProjectIcon } from './ui'
 import { useApi, onUiEvent } from '../lib/api'
 import { cx } from '../lib/format'
@@ -139,10 +139,26 @@ function PlaceTitle() {
   const s = useStore()
   const pid = s.view === 'project' || s.view === 'docs' ? s.projectId : null
   // Chat without a project: no place title – the chat shows its title in its own header (one calm line like in Claude)
-  if (pid === INBOX_PROJECT_ID || pieceOf(s, pid)) return null
+  if (isInbox(pid) || pieceOf(s, pid)) return null
+  const there = s.peerProjects.find((p) => p.id === pid)
+  if (there) return <PeerProjectTitle key={there.id} project={there} />
   const project = pid ? s.projects.find((p) => p.id === pid) : undefined
   if (!project) return null
   return <ProjectTitle key={project.id} projectId={project.id} />
+}
+
+/** Project on another computer: name and where it runs */
+function PeerProjectTitle({ project }: { project: PeerProject }) {
+  const s = useStore()
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 pl-1.5">
+      <ProjectIcon id={project.id} name={project.name} color={project.color} size={20} />
+      <span className="max-w-[260px] min-w-0 truncate px-1 text-[13.5px] font-medium text-ink">{project.name}</span>
+      <MenuButton label={t('Project options')} items={() => peerProjectMenuItems(project, { setDialog: s.setDialog })} width={260} className={btn}>
+        <MoreHorizontal size={16} />
+      </MenuButton>
+    </span>
+  )
 }
 
 function ProjectTitle({ projectId }: { projectId: string }) {

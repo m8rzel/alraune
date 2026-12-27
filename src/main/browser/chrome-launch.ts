@@ -65,7 +65,8 @@ export function launchedChromeCount(): number {
 export function userChromeHelp(reason: 'no-port' | 'refused' | 'timeout'): string {
   const steps =
     `How to fix it: open ${CHROME_INSPECT_URL} in Chrome and turn on "Remote debugging" ` +
-    '(Chrome 144 or newer). On first access Chrome asks whether the connection is allowed; allow it there. ' +
+    '(Chrome 144 or newer). Chrome asks on every new connection whether it is allowed; allow it there. ' +
+    `Without these prompts: load the ${PRODUCT_NAME} Chrome extension (Settings, Permissions › Browser for tests › Chrome extension). ` +
     `Alternatively choose "Built-in" or "Chrome with ${PRODUCT_NAME} profile" in Settings under Permissions › Browser for tests.`
   if (reason === 'timeout')
     return `Chrome did not allow the connection (no consent in the Chrome dialog within the waiting time). ${steps} Do not retry on your own; ask the user instead.`

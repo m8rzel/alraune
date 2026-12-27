@@ -7,6 +7,7 @@ import { join, relative, resolve, isAbsolute } from 'node:path'
 import type { RecentRepo, ThemeSource } from '@shared/api/ui'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
+import { chosenProjectsDir } from '../projects/default-dir'
 import { discardWarmRuns, runningThreadIds } from '../threads/manager'
 import { removeToolImages } from '../threads/tool-images'
 import { isCoordinatorBusy } from '../coordinator/coordinator'
@@ -70,8 +71,8 @@ function gitTime(dir: string): number | null {
 function recentRepos(): RecentRepo[] {
   const known = new Set(getRepo().listProjects(true).map((p) => resolve(p.path)))
   const out: RecentRepo[] = []
-  for (const root of REPO_ROOTS) {
-    const base = join(homedir(), root)
+  const chosen = chosenProjectsDir(getRepo())
+  for (const base of new Set([...(chosen ? [chosen] : []), ...REPO_ROOTS.map((r) => join(homedir(), r))])) {
     let entries: string[]
     try {
       entries = readdirSync(base)

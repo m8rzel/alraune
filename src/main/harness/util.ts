@@ -2,7 +2,7 @@
 // search for CLI binaries and short summaries of tool calls.
 // No Electron dependency (loaded in tests).
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
-import { accessSync, constants, readFileSync, realpathSync } from 'node:fs'
+import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, sep } from 'node:path'
 import { planRemoteRun, type RemoteRunPlan, targetOf } from '../locations/remote'
@@ -277,6 +277,16 @@ const INTERPRETER_LABELS: [RegExp, string][] = [
   [/^osascript$/, 'Runs an AppleScript']
 ]
 
+/** spawn reports ENOENT for a missing program and for a missing work folder alike; text for the latter, otherwise null. */
+export function missingFolderText(cwd: string | undefined): string | null {
+  return cwd && !existsSync(cwd) ? tr('The work folder {path} is missing.', { path: cwd }) : null
+}
+
+/** Is this step text (readableToolStep) a raw command rather than a description? */
+export function isCommandStep(step: string): boolean {
+  return step.startsWith(tr('Runs “{command}”', { command: '\0' }).split('\0')[0])
+}
+
 /**
  * Short, readable status text for the thread card (instead of the raw command including heredoc): the description the
  * harness sends along (Claude: description), otherwise "Führt ein Python-Skript aus" or the first line of the command.
@@ -521,7 +531,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
     const msg = missing
       ? remote
         ? tr('{harness}: {tool} not found', { harness: o.label, tool: loc.kind === 'ssh' ? 'ssh' : 'docker' })
-        : tr('{harness} is not installed ({command} not found)', { harness: o.label, command: o.cmd })
+        : missingFolderText(o.cwd) ?? tr('{harness} is not installed ({command} not found)', { harness: o.label, command: o.cmd })
       : `${o.label}: ${err.message}`
     emit([{ type: 'error', message: msg }])
     sawResult = true // no second error message about the exit code

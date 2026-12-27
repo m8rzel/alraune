@@ -10,7 +10,7 @@ const answer = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
     result: z.object({
-      parts: z.array(z.object({ name: z.string().max(200), color: z.string().regex(/^#[0-9a-f]{6}$/), volume: num, area: num, size: vec, solids: num, valid: z.boolean() })).min(1).max(MODEL_MAX_PARTS),
+      parts: z.array(z.object({ name: z.string().max(200), color: z.string().regex(/^#[0-9a-f]{6}$/), volume: num, area: num, size: vec, solids: num, valid: z.boolean(), bought: z.boolean().optional(), print: vec.optional() })).min(1).max(MODEL_MAX_PARTS),
       size: vec,
       min: vec,
       volume: num,

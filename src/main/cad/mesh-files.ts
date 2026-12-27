@@ -1,6 +1,56 @@
 // STL and 3MF from the finished mesh. Both are simple formats; 3MF keeps the parts apart, with name and color.
-import type { MeshPart, ModelPartInfo } from '@shared/model3d'
+import type { MeshPart, ModelPartInfo, Vec3 } from '@shared/model3d'
 import { buildZip } from '../hub/zip'
+
+const GAP = 5
+
+/** Turned around x, then y, then z (degrees) */
+function turned(positions: Float32Array, [ax, ay, az]: Vec3): Float32Array {
+  const out = new Float32Array(positions)
+  for (const [angle, i, j] of [[ax, 1, 2], [ay, 2, 0], [az, 0, 1]]) {
+    if (!angle) continue
+    const [c, s] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)]
+    for (let k = 0; k < out.length; k += 3) {
+      const [a, b] = [out[k + i], out[k + j]]
+      out[k + i] = a * c - b * s
+      out[k + j] = a * s + b * c
+    }
+  }
+  return out
+}
+
+/**
+ * What a printer needs of a model: without bought parts, each part turned as it is printed, in rows next to each other on the plate.
+ * A model of one part without a turn stays where it is.
+ */
+export function onPlate<I extends Pick<ModelPartInfo, 'bought' | 'print'>>(parts: MeshPart[], infos: I[]): { parts: MeshPart[]; infos: I[] } {
+  const own = parts.map((part, i) => ({ part, info: infos[i] })).filter((x) => !x.info.bought)
+  const list = own.length ? own : parts.map((part, i) => ({ part, info: infos[i] }))
+  if (parts.length === 1 && !list[0].info.print) return { parts, infos }
+  const lying = list.map(({ part, info }, i) => {
+    const positions = info.print ? turned(part.positions, info.print) : new Float32Array(part.positions)
+    const min = [Infinity, Infinity, Infinity]
+    const max = [-Infinity, -Infinity, -Infinity]
+    for (let k = 0; k < positions.length; k++) {
+      min[k % 3] = Math.min(min[k % 3], positions[k])
+      max[k % 3] = Math.max(max[k % 3], positions[k])
+    }
+    return { i, positions, min, w: max[0] - min[0] + GAP, d: max[1] - min[1] + GAP }
+  })
+  const width = Math.max(...lying.map((x) => x.w), Math.sqrt(lying.reduce((n, x) => n + x.w * x.d, 0)) * 1.15)
+  let [x, y, row] = [0, 0, 0]
+  for (const p of [...lying].sort((a, b) => b.d - a.d)) {
+    if (x && x + p.w > width) [x, y, row] = [0, y + row, 0]
+    for (let k = 0; k < p.positions.length; k += 3) {
+      p.positions[k] += x - p.min[0]
+      p.positions[k + 1] += y - p.min[1]
+      p.positions[k + 2] -= p.min[2]
+    }
+    x += p.w
+    row = Math.max(row, p.d)
+  }
+  return { parts: lying.map((p) => ({ ...list[p.i].part, positions: p.positions })), infos: list.map((p) => p.info) }
+}
 
 export function stlFile(parts: MeshPart[]): Buffer {
   const count = parts.reduce((n, p) => n + p.indices.length / 3, 0)

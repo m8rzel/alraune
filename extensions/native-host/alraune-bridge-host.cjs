@@ -182,6 +182,7 @@ function main() {
         if (msg.type === 'hello') {
           // Only insert the token here; whatever the extension itself sends as a token does not count
           hello = { type: 'hello', extensionVersion: String(msg.extensionVersion || ''), protocol: Number(msg.protocol) || 0 }
+          if (typeof msg.browser === 'string') hello.browser = msg.browser.slice(0, 60)
           if (typeof msg.location === 'string') hello.location = msg.location.slice(0, 1000)
           if (connected && sock) sendHello(sock)
           return

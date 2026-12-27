@@ -15,8 +15,9 @@ let seq = 0
 
 export async function reloadProjectIcons(): Promise<void> {
   const my = ++seq
-  const next = await invoke('projects.icons').catch(() => null)
-  if (!next || my !== seq) return
+  const [own, there] = await Promise.all([invoke('projects.icons').catch(() => null), invoke('peers.icons').catch(() => ({}))])
+  if (!own || my !== seq) return
+  const next: Record<string, string> = { ...there, ...own }
   const ids = Object.keys(next)
   if (ids.length === Object.keys(icons).length && ids.every((id) => icons[id] === next[id])) return
   icons = next
@@ -27,7 +28,7 @@ function subscribe(fn: () => void): () => void {
   listeners.add(fn)
   if (!started) {
     started = true
-    onUiEvent((e) => e.type === 'projects.changed' && void reloadProjectIcons())
+    onUiEvent((e) => (e.type === 'projects.changed' || e.type === 'peers.updated') && void reloadProjectIcons())
     void reloadProjectIcons()
   }
   return () => listeners.delete(fn)

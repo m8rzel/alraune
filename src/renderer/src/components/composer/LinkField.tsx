@@ -5,8 +5,8 @@
 // the text here and then drawn. The content is always flat: text nodes, tags and at most one closing <br>.
 import { useImperativeHandle, useLayoutEffect, useRef, type AriaAttributes, type KeyboardEvent, type RefObject } from 'react'
 import { cx } from '../../lib/format'
-import { linkLook, linkSegments, type Segment } from '../../lib/links'
-import { LINK_TAG_CLASS, linkIconSvg } from '../LinkTag'
+import { isMention, linkLook, linkSegments, type Segment, type TextLink } from '../../lib/links'
+import { LINK_TAG_CLASS, linkIconSvg, MENTION_LABEL, MENTION_TAG_CLASS, mentionIcon } from '../LinkTag'
 
 export interface LinkFieldHandle {
   /** Focus with the last cursor position (end, if there was none). */
@@ -77,17 +77,18 @@ function readSelection(el: HTMLElement): Range | null {
 }
 
 function makeTag(url: string): HTMLElement {
-  const look = linkLook(url)
+  const mention = isMention(url)
+  const look = mention ? null : linkLook(url)
   const tag = document.createElement('span')
   tag.contentEditable = 'false'
   tag.dataset.link = url
-  tag.title = url
+  if (look) tag.title = url
   // inline-flex: the browser treats the tag as one unit, in an inline-block the cursor gets caught in the label
-  tag.className = `${LINK_TAG_CLASS} inline-flex items-center`
-  tag.innerHTML = linkIconSvg(look.icon)
+  tag.className = `${mention ? MENTION_TAG_CLASS : LINK_TAG_CLASS} inline-flex items-center`
+  tag.innerHTML = look ? linkIconSvg(look.icon) : mentionIcon
   const label = document.createElement('span')
   label.className = 'truncate'
-  label.textContent = look.label
+  label.textContent = look?.label ?? MENTION_LABEL
   tag.append(label)
   return tag
 }
@@ -145,6 +146,7 @@ function draw(el: HTMLElement, segments: Segment[]): void {
 export function LinkField({
   ref: handle,
   value,
+  mentions = false,
   onChange,
   onCaret,
   onFocus,
@@ -156,6 +158,8 @@ export function LinkField({
 }: AriaAttributes & {
   ref?: RefObject<LinkFieldHandle | null>
   value: string
+  /** Show "@Runa" as a tag. */
+  mentions?: boolean
   onChange: (text: string) => void
   /** Cursor or selection moved. */
   onCaret?: (start: number) => void
@@ -171,6 +175,7 @@ export function LinkField({
   const undo = useRef<{ past: Snapshot[]; future: Snapshot[]; at: number; kind: string }>({ past: [], future: [], at: 0, kind: '' })
   const cb = useRef({ onChange, onCaret })
   cb.current = { onChange, onCaret }
+  const tagged = useRef((text: string, raw?: (l: TextLink) => boolean): Segment[] => linkSegments(text, raw, mentions)).current
 
   const select = (start: number, end: number): void => {
     const el = root.current
@@ -209,7 +214,7 @@ export function LinkField({
     if (!el || value === text.current) return
     text.current = value
     undo.current = { past: [], future: [], at: 0, kind: '' }
-    draw(el, linkSegments(value))
+    draw(el, tagged(value))
     select(value.length, value.length)
   }, [value])
 
@@ -234,7 +239,7 @@ export function LinkField({
     /** An address at the cursor stays text while it is being typed; an existing tag stays a tag. */
     const segmentsWhileTyping = (next: string, caret: number): Segment[] => {
       const tags = new Set([...el.childNodes].filter(isTag).map((n) => n.dataset.link))
-      return linkSegments(next, (l) => l.start < caret && caret <= l.end && !tags.has(l.url))
+      return tagged(next, (l) => l.start < caret && caret <= l.end && !tags.has(l.url))
     }
 
     const show = (next: string, at: Range, segments: Segment[]): void => {
@@ -258,7 +263,7 @@ export function LinkField({
       remember(kind, current())
       const next = text.current.slice(0, range.start) + insert + text.current.slice(range.end)
       const caret = range.start + insert.length
-      show(next, { start: caret, end: caret }, kind === 'edit' ? linkSegments(next) : segmentsWhileTyping(next, caret))
+      show(next, { start: caret, end: caret }, kind === 'edit' ? tagged(next) : segmentsWhileTyping(next, caret))
     }
 
     const step = (from: Snapshot[], to: Snapshot[]): void => {
@@ -266,7 +271,7 @@ export function LinkField({
       if (!s) return
       to.push({ text: text.current, ...current() })
       undo.current.kind = ''
-      show(s.text, s, linkSegments(s.text))
+      show(s.text, s, tagged(s.text))
     }
     const undoStep = (): void => step(undo.current.past, undo.current.future)
     const redoStep = (): void => step(undo.current.future, undo.current.past)
@@ -385,7 +390,7 @@ export function LinkField({
     }
     // Leaving the field finishes an address that was being typed
     const onBlur = (): void => {
-      if (!composing) draw(el, linkSegments(text.current))
+      if (!composing) draw(el, tagged(text.current))
     }
     // Click on a tag: cursor to the nearer side (inside the tag nothing can be typed)
     const onMouseDown = (e: MouseEvent): void => {

@@ -30,7 +30,8 @@ src/main/mcp/              endpoint.ts (contract: getMcpEndpoint, tool names), s
 src/main/routing/          service.ts (contract: resolveRouting/recordRoutingDecision/recordHarnessSwitch), router
 src/main/coordinator/      Coordinator (Agent SDK), ipc.ts (chat.*, routing.*)
 src/main/handoff/          service.ts (contract), device handoff via Tailscale, ipc.ts (devices.*, handoff.*, remote.*),
-                           remote.ts (remote control by the iPhone app on the peer server)
+                           remote.ts (remote control by the iPhone app and other computers on the peer server),
+                           peers.ts (projects and chats of the other computers, shown and controlled here)
 src/main/permissions/      Permissions per project (rules.ts matching, store.ts, harness-args.ts mapping to the CLIs), ipc.ts (phase 2)
 src/main/quota/            Quotas from stream events and CLI files (read-only), Ollama detection
 src/main/simulator/        Simulator sim_*: service (devices per thread, permission), iPhone and Android driver, picture stream
@@ -109,6 +110,12 @@ Denying is always the last option.
 - Status dots in the sidebar (`lib/statusDots.ts`, `lib/seen.ts`), same meaning for projects and chats: amber = needs you, gray and pulsing = working
   (gray without pulsing = running on another device), blue = finished with something unread. Working comes before unread. Threads become read
   while open in the focused window; opening a project clears its dot (`projectSeen`), its threads stay marked in the list.
+- Lists by last activity (`lib/stableOrder.ts`: recent items, chats, projects with a task, the other computers' projects, Threads tab, Projects page): entries working at the same time
+  keep their order among themselves, otherwise they would swap places with every message; nothing moves under the mouse.
+- Default folder for projects (Settings → General, `projects/default-dir.ts`, setting `projects.defaultDir`): per device, never handed off,
+  not changeable from the phone. If set, a project that is new on this device lands in `<folder>/<name>` on device handoff (`planImport`,
+  `TargetRoots.projectsDir`; the receiving device decides, so older senders work too), clones and folder pickers start there. Without it, or
+  while the folder is missing, a handed-off project keeps its place relative to the home folder. Known projects always keep their path.
 - Font sizes (Settings → General, `lib/fontSize.ts`): text (messages, input field, documents) and sidebar, stored per
   device. They set `--read-scale` and `--side-scale` on `<html>`. Write text there as `read-[15px]` or `side-[14px]`
   instead of `text-[15px]`, with the px value at the default setting; `.md` follows on its own. Everything else stays fixed.
@@ -138,6 +145,9 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
   other open files do not matter and stay as they are. Open worktree changes are first recorded as a commit on the
   thread branch (`--no-verify`, without hooks). A run waiting on a card counts as running. Discard: close the terminal, only remove the worktree if git knows it as a
   linked worktree, only delete its own `leitstand/*` branch.
+- Work folder missing when a run starts (cleaned up outside the app): `restoreWorkdir` (`threads/worktree.ts`) creates it
+  again at the same path from the thread's branch and says so in the thread. If that fails, the thread fails with the
+  reason; it never moves to the project folder silently.
 - `gh.ts`: PR only when `gh auth status` is ok and there is a GitHub remote, only on click; only pushes `refs/heads/<leitstand-branch>`
   (the repo's pre-push hooks deliberately run; timeout 5 min).
   Alraune never signs in to gh itself.
@@ -775,6 +785,43 @@ is removed); on `thread.finished`, `settleRoutedReactions` turns it into ✅ as 
 `review`/`done`, and only removes 👀 if one is `failed`/`stopped` and none is running anymore. `needs_you` leaves 👀
 in place. `clearThreadWorking` removes a forgotten 👀 by the harness in the thread at the end of the run.
 
+## Runa: second opinion above all projects (`src/main/runa/`)
+
+Runa is not a second coordinator. She knows a project's goal (goal document, `goal.ts`), looks at the actual state and says
+whether it leads there. The model only answers in JSON (`prompt.ts`), every consequence is decided in `service.ts`.
+
+- **Called in:** button in the "Runa" tab of a project or `@Runa` in the project chat (`addressesRuna`, checked in the IPC
+  handler of `chat.send`, so it also works from the phone). Her answer is a message of role `coordinator` with `meta.runa`;
+  the text starts with `**Runa:**` so that phones and older versions attribute it. She changes nothing: handing it to the
+  coordinator and saving a suggested goal are clicks.
+- **Tag:** in the project chat the input field and your own messages show `@Runa` as a tag (`linkSegments` with `mentions`); the text itself stays
+  `@Runa`.
+- **Mandate** (`runa_mandates`, one per project): role, tone, goal, done list (with `met`: which points were proven at the last look), rounds; the
+  rights (`watch`, `nudge`, `lead`) are one setting for all projects. She
+  looks after a finished thread (40 s, after the coordinator's own report), after the coordinator's answer and with the
+  heartbeat. "Nothing to object" only goes into the diary (`runa_log`).
+- **Heartbeat:** compares a fingerprint of threads, last message and goal without a model; only a change costs a run.
+- **Limits:** rounds per mandate, runs per day, hours of the day, one run per project at a time, no repeat after an error for the
+  same state. Afterwards she waits for the user (`waiting`, notification via `runa/events.ts`); any message of theirs in the
+  project chat starts the rounds again.
+- **No approval through her:** she runs with the coordinator's read-only role, without the app's tools and connectors. What she
+  passes on is a turn of its own without the origin of a user message (`sendFromRuna`), so `thread_merge` and `thread_discard`
+  refuse there. For everything else that needs the user (schedules, publishing) there is only the rule in the prompt.
+- **Language:** she writes in the language the user is writing in right now (`languageBlock`: their latest messages go along), not in the
+  one of the app; labels and buttons around it stay in the app's language.
+- **Harness:** the fixed one from her settings, else a different one than the one that did the work, else the coordinator's.
+- **Own view:** `runa.tell` answers across all projects and passes tasks on to coordinators if the user asks for it.
+- **Look:** follows the screen design of Runa: lilac tokens (`--c-runa*` in `styles.css`), building blocks in `components/runa/parts.tsx`.
+  Everywhere else in the app the main button stays black; only Runa's is blue. Her panel has two forms: calling in and sending away, and
+  from round 1 of a task on the round with done list and "two heads" (`runa.brief` → `heads`: who builds, who really checked last).
+- **Withdrawn objections** (`withdrawn`) stay visible in the message, but send nothing back.
+- **Figure:** `components/runa/figure.js` (three.js, loaded lazily, at most 30 frames per second, lowers its quality on slow
+  devices); without WebGL a picture of the same mood stands there.
+- Mandates and diary belong to one device (not synced, not handed off). In projects of another computer `@Runa` is answered over there; her
+  tab and the buttons of her messages are missing here. Runa reads files and changes, she cannot run or click
+  anything herself.
+- Check in the real window: `scripts/check-runa.cjs` (fake harness, scenario `runa`); tests: `tests/runa.test.ts`.
+
 ## Agreements coordinator / routing / MCP
 
 - **Streaming in the project chat:** `message.delta` only carries the **new chunk** in `text` (append). `messageId` is a provisional
@@ -847,7 +894,7 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   file name without path and without a leading dot). `trimResult` sends connectors without commands, URLs and environment, and
   permissions without folder and tool lists.
 - New project from the phone: `projects.folders`, `projects.makeFolder`, `projects.addFolder` (`src/main/projects/folders.ts`).
-  Only names of folders, only below the home folder, external drives and folders that already contain projects; hidden folders,
+  Only names of folders, only below the home folder, external drives, the default projects folder and folders that already contain projects; hidden folders,
   `~/Library` and the app's data folder never. Links are resolved first. A folder becomes a project only once, the home folder or a
   whole drive never. `projects.create` (any path) stays reserved for the computer itself. If macOS asks for permission on the Mac, the
   call ends after 10 s with a hint.
@@ -864,11 +911,30 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 - Writing calls are logged as event `remote.call` (channel, device name), but not touches, texts and rotation for the simulator.
 - **Trust model (decision 2026-12-19):** every device with the same Tailscale login may control, i.e. start threads
   (= execute code) and answer approval cards. This is the same boundary as for device handoff, which already
-  lets you import projects and resume threads. To switch off: Settings → Devices → "Control from iPhone"
+  lets you import projects and resume threads. To switch off: Settings → Devices → "Control from phone and other computers"
   (`remote.enabled`, on by default; off → all `/leitstand/remote/…` return 404). Per-device pairing comes later.
 - The app's contract (`mobile/src/api/contract.ts`) mirrors types from `src/shared`; `tests/remote-bridge.test.ts`
   checks channels, harnesses, statuses, labels, port, inbox identifier, attachment format and permission levels against the desktop.
   Sync fallback and real push notifications (APNs) are not built yet; the app notifies locally as long as it receives events.
+
+## Projects of the other computers (`src/main/handoff/peers.ts`)
+
+- Every computer shows the projects and chats without a project of the user's other reachable computers and controls them, without a
+  handoff. It is the same bridge the phone uses: calls go to `/leitstand/remote/call` over there, live events come by long poll. The
+  other computer checks and answers; nothing is copied, runs stay there. Off over there (`remote.enabled`) → not visible here.
+- `COMPUTER_CHANNELS` in `remote.ts` are allowed in addition to the phone's `REMOTE_CHANNELS`; `mobile/src/api/contract.ts` doesn't know them.
+- **Who owns a project:** active here = this computer. Not here, or locked here for that device (`lockedByDevice`) = the other one. IDs stay
+  the same on both sides; only "No project" exists everywhere under one ID and is called `prj_inbox@<deviceId>` here (`src/shared/api/peers.ts`).
+- **Routing:** `setPeerRoute` in `ipc/handle.ts` asks `peers.ts` before every UI call. `FORWARD` is sent there, `REFUSE` answers "only works
+  over there", everything else stays here. Threads, messages, decisions and artifacts are recognized by IDs learned from answers and events;
+  an unknown thread is looked for once. Only UI calls are routed, never those of the bridge or the main process, so nothing goes in circles.
+- Files are named by path, and the same path can exist on both computers: they are fetched from there only while a chat from there is open.
+  Artifacts and videos come through the usual schemes (`leitstand-artifact://`, `leitstand-attachment://media/`), passed on from there.
+- Events from there go only to the windows (`emitToWindows`), not to the phone or sync. `peers.updated` = the lists have changed.
+- In the UI `project.device` marks such a project. `s.projects` stays purely local, `s.peerProjects` has the others. Only over there: harness
+  or account of a running thread, terminal, Finder, simulator, project settings, sharing, editing artifacts, live data of pages.
+- "Bring here" (`peers.bringHere`) starts the normal device handoff from the receiving side.
+- Tests: `tests/peers.test.ts`; two real instances against each other: `scripts/check-peers.cjs`.
 
 ## Scheduled tasks (`src/main/hub/scheduler.ts`, `schedule-tools.ts`)
 
@@ -907,6 +973,8 @@ coarser, which only affects the view.
   `model_create`, `model_update` (edits or whole source), `model_read`. Each build answers with sizes, volume, warnings and a
   picture. `artifact_update` and `artifact_declare` refuse models, so the source and the mesh cannot drift apart. A thread
   keeps one model unless `new_model` is set. The guide contains the limits (no weapons or parts of them).
+  The rules of threads and of the project chat (`threads/manager.ts`, `coordinator/prompt.ts`) ask for a first rough version early and
+  for no CAD library in the working folder; otherwise large tasks end up as scripts and files with no model in the app until the end.
 - **Builder** (`src/main/cad/builder.ts`, code in `src/cad/run.ts`): the source comes from an agent or another member, so it never runs
   in the main process. Each build gets a hidden window with the OS sandbox, no preload, its own session without network,
   a strict CSP and 90 seconds. Its answer is untrusted and checked (`answer.ts`).
@@ -947,7 +1015,7 @@ coarser, which only affects the view.
   pitch circles), diameters and radii. `src/cad/dimensions.ts` decides what gets a number and keeps numbers apart; each size appears once. No tolerances.
   Patterns such as teeth and depths of blind holes in crowded views get no numbers.
 - **Export** (`src/main/cad/models.ts`): STEP and the print files (3MF, STL) are built anew from the source, exact or with a fine mesh,
-  not taken from the mesh in the page.
+  not taken from the mesh in the page. Print files leave out parts marked `bought` and lay the others next to each other, turned by `print` (`onPlate`).
 - **Bundles** (`cad.vite.ts`): `out/cad/` with builder, viewer and `occt-wasm.wasm`. The kernel (Open CASCADE, LGPL-2.1 with exception)
   stays a separate file outside the app archive (`asarUnpack`) so it can be replaced; do not inline it.
 - Traps: `box({ at })` is the center, `cylinder({ at })` the center of the base. The kernel never returns a coarser mesh once
@@ -981,9 +1049,11 @@ coarser, which only affects the view.
   (files stay in the source project's artifact folder, the path stays valid; device handoff carries them as `artifact-file`).
   Harness sessions are deleted (different working folder) – the next run gets the history as a summary.
   Project chat cards (thread_id NULL) stay in the source project; status line `thread.moved` in both chats.
-- **Deleting a thread** (`threads/delete-thread.ts`, `threads.delete`; sidebar "···"/right-click on any chat, title menu in the
-  thread, always with confirmation): not while the thread is running (active run or running/queued), not if the chat or project is on
-  another device, only for local projects, and never with its own Git worktree (apply or discard first).
+- **Deleting a thread** (`threads/delete-thread.ts`, `threads.delete`; "···"/right-click on any thread in the thread list and any chat
+  in the sidebar, title menu in the thread, always with confirmation): not if the chat or project is on another device, only for
+  local projects. `threads.deletePreview` tells the confirmation whether the thread is still working and how many changed files of
+  its own Git worktree aren't in the project yet; only what was confirmed is stopped and lost (`ThreadDeleteConfirmed`), otherwise
+  deleting refuses. Worktree and `leitstand/*` branch are removed as with discarding, without a status line in the project chat.
   Gone are the thread, messages, checklist, cards, routing, harness sessions (CASCADE), events (cost) and tool images;
   artifacts stay in the library (thread_id NULL). The chat folder `<data>/scratch/<threadId>` goes to the trash
   (`shell.trashItem`). Sync deletes nothing on other devices; the `deleted_threads` table only ensures that
@@ -1030,8 +1100,9 @@ installed Google Chrome; `chrome-for-testing.ts` downloads it on demand from the
 without redirects, aborted after 30 s of stalling. Profile `userData/test-chrome-profile`, started via
 `--remote-debugging-pipe`, without `--use-mock-keychain` – CfT uses its own keychain entry "Chromium Safe
 Storage". Quit after `browser.testChromeIdleMinutes` (default 10) without a browser tool, when the setting changes
-and when Alraune quits, if necessary via `kill` in `process 'exit'`. The old `userData/chrome-profile` remains) or `chrome-user` (the user's running Chrome, Chrome 144+: port from
-`DevToolsActivePort` in the default profile folder, WebSocket, consent dialog in Chrome). Its own CDP binding without
+and when Alraune quits, if necessary via `kill` in `process 'exit'`. The old `userData/chrome-profile` remains) or `chrome-user` (the user's running
+Chrome: through the Alraune extension if it is connected, see "Control through the extension"; otherwise Chrome 144+ with the port from
+`DevToolsActivePort` in the default profile folder, WebSocket, and Chrome asks for consent on every new connection). Its own CDP binding without
 dependencies (`cdp.ts`). Alraune opens a separate tab per window key: by default in the background in the frontmost
 Chrome window (`Target.createTarget` with `background`, without stealing focus; a new one if no window is open), start address
 `about:blank#alraune-<random>` – that is how the extension recognizes the tab and puts only it into the "Alraune" group (one
@@ -1068,8 +1139,8 @@ If the window gets narrower or the page is scrolled, the cursor moves with the e
 
 ### Chrome extension (`extensions/chrome`, `src/main/browser/extension-bridge.ts`)
 
-Optional, Alraune doesn't need it. Manifest V3 with only `sidePanel`, `tabGroups`, `tabs`, `nativeMessaging` – no
-site permissions, no content scripts; only Alraune controls and paints pages (overlay on top, never twice). Shows, for each thread
+Optional, Alraune doesn't need it. Manifest V3 with only `debugger`, `sidePanel`, `tabGroups`, `tabs`, `nativeMessaging` – no
+host permissions, no content scripts; only Alraune paints pages (overlay on top, never twice). Shows, for each thread
 using the browser, a card in the side panel (step, history, thumbnails, stop, "Show window",
 message to the thread), puts agent tabs into the blue "Alraune" tab group, counts working agents on the icon.
 Fixed extension ID via `key` in the manifest (`ALRAUNE_EXTENSION_ID`).
@@ -1093,6 +1164,23 @@ extension into `<data folder>/chrome-extension` for loading in developer mode. A
 under HKCU, `.bat` as the launch script, named pipe instead of a socket. `allowed_origins` additionally accepts a store ID
 (`ALRAUNE_STORE_EXTENSION_ID`). What is tested and what is missing for the Web Store: `docs/DISTRIBUTING-EXTENSIONS.md`.
 Test instances never write into real browsers. Check run: `scripts/check-chrome-extension.cjs` (Chrome for Testing, own profile).
+
+#### Control through the extension (`extensions/chrome/control.js`)
+
+For `chrome-user` the driver runs its CDP connection through the bridge (`openControl()` in `extension-bridge.ts`, messages
+`control` and `cdp`, protocol 3) and the extension passes it on with `chrome.debugger`. The permission is granted once when
+the extension is loaded, so Chrome does not ask on every connection; while a tab is controlled, Chrome shows a bar at the top.
+"Cancel" there gives the tab back to the user, and the agent is told once not to open it again without asking.
+
+- The extension only controls tabs it created for Alraune, only the domains Page, Runtime, Fetch, Input and Emulation
+  plus `Target.setAutoAttach`. Browser-level commands are answered with `chrome.tabs`/`chrome.windows`.
+- Large messages (screenshots) are split into parts because of the size limit of the bridge.
+- New windows of a page: `chrome.debugger` does not attach to them before they load. `SAME_TAB_SCRIPT` therefore opens them in the
+  same tab, where the Fetch check applies. What still gets through (e.g. from a cross-origin iframe) is closed right away,
+  but its first request may already have gone out.
+- Only Google Chrome is controlled, no other browser with the extension and not the test Chrome. With
+  several Chrome profiles the one that connected last is used.
+- If the extension is missing or older than protocol 3, the driver uses remote debugging as before (after waiting up to 4 s).
 
 ## Simulator: iPhone and Android (`src/main/simulator/`)
 

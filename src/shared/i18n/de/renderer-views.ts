@@ -678,7 +678,7 @@ export default {
   'Coordinator is thinking …': 'Koordinator denkt nach …',
   'Jump to end': 'Zum Ende',
   'Currently running on {device}': 'Läuft gerade auf {device}',
-  'Ask the coordinator a question or start a task …': 'Stelle dem Koordinator eine Frage oder starte eine Aufgabe …',
+  'Ask the coordinator or call Runa in with @Runa …': 'Frag den Koordinator oder hol Runa mit @Runa dazu …',
   'This artifact no longer exists.': 'Dieses Artefakt gibt es nicht mehr.',
   'This artifact has no versions or comments.': 'Versionen und Kommentare gibt es für dieses Artefakt nicht.',
   'Versions and comments': 'Versionen und Kommentare',

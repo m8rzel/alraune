@@ -61,6 +61,12 @@
   --c-danger-bg2: #fbe4e3;
   --c-danger-line: #f4cdcb;
   --c-info: #3e63ff;
+  /* Runa: lilac like the figure, only in her views */
+  --c-runa: #f1eefb;
+  --c-runa2: #e2dbf7;
+  --c-runa-line: #9d8fe0;
+  --c-runa-ink: #5a45b5;
+  --c-runa-bar: #b6a8ea;
   --c-shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
   --c-scroll: #d4d4d8;
   --c-code-bg: #f0f0f2;
@@ -102,6 +108,11 @@
   --c-danger-bg2: rgba(240, 82, 79, 0.18);
   --c-danger-line: rgba(240, 82, 79, 0.35);
   --c-info: #7b93ff;
+  --c-runa: #27233a;
+  --c-runa2: #3a3358;
+  --c-runa-line: #7c68d6;
+  --c-runa-ink: #b9a9f5;
+  --c-runa-bar: #6d5cb0;
   --c-shadow-pop: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.03);
   --c-scroll: #4a4a51;
   --c-code-bg: #2b2b30;
@@ -153,6 +164,11 @@
   --color-ok: var(--c-ok);
   --color-warn: var(--c-warn);
   --color-info: var(--c-info);
+  --color-runa: var(--c-runa);
+  --color-runa2: var(--c-runa2);
+  --color-runa-line: var(--c-runa-line);
+  --color-runa-ink: var(--c-runa-ink);
+  --color-runa-bar: var(--c-runa-bar);
   --shadow-pop: var(--c-shadow-pop);
   --shadow-ring: 0 0 0 3px var(--c-ring);
 }

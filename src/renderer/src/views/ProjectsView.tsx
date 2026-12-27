@@ -4,10 +4,13 @@ import { useMemo, useRef, useState } from 'react'
 import { ArrowUpDown, ChevronDown, FolderGit2, FolderOpen, MoreHorizontal, Pin, Plus, Search } from 'lucide-react'
 import type { Project } from '@shared/types'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from '../components/Menu'
-import { projectMenuItems } from '../components/projectMenu'
+import { peerProjectMenuItems, projectMenuItems } from '../components/projectMenu'
 import { Empty, ProjectIcon } from '../components/ui'
 import { act, invoke } from '../lib/api'
+import { activityOf, useProjectActivity } from '../lib/activity'
 import { cx } from '../lib/format'
+import { useStableOrder } from '../lib/stableOrder'
+import { isWorking } from '../lib/statusDots'
 import { PREF, usePref, type ProjectSort } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import type { RecentRepo } from '@shared/api/ui'
@@ -31,6 +34,7 @@ function ago(iso: string, bare = false): string {
 
 /** Rough project kind for "Group by type": Git repo, Docker/SSH or folder. */
 function typeOf(p: Project): string {
+  if (p.device) return t('On {device}', { device: p.device.name })
   if (p.location.startsWith('ssh:')) return t('On a server (SSH)')
   if (p.location.startsWith('docker:')) return t('In Docker')
   return t('On this Mac')
@@ -38,7 +42,7 @@ function typeOf(p: Project): string {
 
 function ProjectCard({ p, share }: { p: Project; share?: ShareBadge }) {
   const s = useStore()
-  const items = () => projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects })
+  const items = () => (p.device ? peerProjectMenuItems(p, { setDialog: s.setDialog }) : projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects }))
   const ctx = useContextMenu(items, 250)
   return (
     <div
@@ -57,7 +61,7 @@ function ProjectCard({ p, share }: { p: Project; share?: ShareBadge }) {
             <span className="truncate text-[15px] font-medium">{p.name}</span>
             <ShareMark badge={share} size={14} />
           </span>
-          <span className="truncate text-[13px] text-muted">{p.lockedByDevice ? t('Running on {device}', { device: p.lockedByDevice }) : t('Updated {time}', { time: ago(p.updatedAt) })}</span>
+          <span className="truncate text-[13px] text-muted">{p.device || p.lockedByDevice ? t('Running on {device}', { device: p.device?.name ?? p.lockedByDevice }) : t('Updated {time}', { time: ago(p.updatedAt) })}</span>
         </span>
         <span className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
           <span className="hidden group-hover:flex">
@@ -65,14 +69,16 @@ function ProjectCard({ p, share }: { p: Project; share?: ShareBadge }) {
               <MoreHorizontal size={15} />
             </MenuButton>
           </span>
-          <button
-            aria-label={p.pinned ? t('Unpin') : t('Pin')}
-            title={p.pinned ? t('Unpin') : t('Pin')}
-            onClick={() => void act('projects.update', p.id, { pinned: !p.pinned }).then((r) => r && s.reloadProjects())}
-            className={cx('h-7 w-7 items-center justify-center rounded-lg hover:bg-hover hover:text-ink', p.pinned ? 'flex text-ink' : 'hidden text-muted group-hover:flex')}
-          >
-            <Pin size={14} className={p.pinned ? 'fill-current' : undefined} />
-          </button>
+          {!p.device && (
+            <button
+              aria-label={p.pinned ? t('Unpin') : t('Pin')}
+              title={p.pinned ? t('Unpin') : t('Pin')}
+              onClick={() => void act('projects.update', p.id, { pinned: !p.pinned }).then((r) => r && s.reloadProjects())}
+              className={cx('h-7 w-7 items-center justify-center rounded-lg hover:bg-hover hover:text-ink', p.pinned ? 'flex text-ink' : 'hidden text-muted group-hover:flex')}
+            >
+              <Pin size={14} className={p.pinned ? 'fill-current' : undefined} />
+            </button>
+          )}
         </span>
       </span>
       {p.instructions.trim() && <span className="line-clamp-2 text-[13px] leading-normal text-text2">{p.instructions.trim()}</span>}
@@ -141,17 +147,22 @@ export function ProjectsView() {
 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase()
-    const l = s.projects.filter((p) => !p.archived && (!needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle) || p.instructions.toLowerCase().includes(needle)))
+    // Those on the other computers too; one handed off from here only once, as it runs over there
+    const there = new Set(s.peerProjects.map((p) => p.id))
+    const l: Project[] = [...s.projects.filter((p) => !there.has(p.id)), ...s.peerProjects].filter((p) => !p.archived && (!needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle) || p.instructions.toLowerCase().includes(needle)))
     l.sort((a, b) => (sort === 'alpha' ? a.name.localeCompare(b.name, localeTag()) : sort === 'created' ? b.createdAt.localeCompare(a.createdAt) : b.updatedAt.localeCompare(a.updatedAt)))
     return l
-  }, [s.projects, q, sort])
+  }, [s.projects, s.peerProjects, q, sort])
 
+  // Cards of projects working at the same time don't swap places with every message
+  const activity = useProjectActivity(list)
+  const stable = useStableOrder(list, (p) => p.id, (p) => sort === 'updated' && isWorking(activityOf(activity, p.id)), sort)
   const groups = useMemo(() => {
-    if (!byType) return [{ key: '', items: list }]
+    if (!byType) return [{ key: '', items: stable.ordered }]
     const m = new Map<string, Project[]>()
-    for (const p of list) m.set(typeOf(p), [...(m.get(typeOf(p)) ?? []), p])
+    for (const p of stable.ordered) m.set(typeOf(p), [...(m.get(typeOf(p)) ?? []), p])
     return [...m.entries()].map(([key, items]) => ({ key, items }))
-  }, [list, byType])
+  }, [stable.ordered, byType])
 
   const sortItems: MenuEntry[] = [
     { label: t('Last updated'), checked: sort === 'updated', onSelect: () => setSort('updated') },
@@ -183,20 +194,24 @@ export function ProjectsView() {
             </MenuButton>
           </div>
           {s.projectsMissing && <Empty title={t('Projects are not available yet')} />}
-          {!s.projectsMissing && s.projects.filter((p) => !p.archived).length === 0 && (
+          {!s.projectsMissing && !s.peerProjects.length && s.projects.filter((p) => !p.archived).length === 0 && (
             <Empty title={t('No projects yet')}>{t('A project is a goal or repo with its own chat, memory, target picture and threads.')}</Empty>
           )}
           {list.length === 0 && q && <div className="py-6 text-center text-[14px] text-muted">{t('No projects match “{q}”.', { q })}</div>}
+          <div className="flex flex-col gap-5" {...stable.listProps}>
           {groups.map((g) => (
             <div key={g.key || 'all'} className="flex flex-col gap-2.5">
               {g.key && <span className="text-[13px] font-medium text-muted">{g.key}</span>}
               <div className="grid grid-cols-2 gap-3">
                 {g.items.map((p) => (
-                  <ProjectCard key={p.id} p={p} share={shares[p.id]} />
+                  <div key={p.id} ref={stable.itemRef(p.id)} className="grid grid-cols-1">
+                    <ProjectCard p={p} share={shares[p.id]} />
+                  </div>
                 ))}
               </div>
             </div>
           ))}
+          </div>
         </div>
       </div>
     </main>

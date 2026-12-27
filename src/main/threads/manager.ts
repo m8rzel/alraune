@@ -42,11 +42,11 @@ import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
 import { briefResult } from '@shared/thread-result'
 import { failedHead, finishedHead, plainInline } from '@shared/notice-text'
-import { rmdirSync } from 'node:fs'
+import { existsSync, rmdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isInbox, scratchDirIn } from './inbox'
 import { setPendingWorkdirResolver } from '../hub/connector-proxy'
-import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
+import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, restoreWorkdir, type Workdir } from './worktree'
 import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
@@ -305,8 +305,12 @@ function threadRules(projectId: string): string {
   sticky notes with colors, connectors with labels; omit positions, ${PRODUCT_NAME} arranges them. Continue with whiteboard_read and
   whiteboard_edit. Never rebuild a whiteboard as an HTML page.
 - 3D models of physical parts (brackets, housings, adapters, holders, anything to be printed, machined or built) you construct
-  with model_create, never as an HTML page with three.js: read model_guide, look at drafts with model_check, change with
-  model_update. If the part holds, carries, clips onto or moves something, also show it in use with model_scenes (room, things, actions
+  with model_create, never as an HTML page with three.js and never with a CAD library or CAD program of your own (CadQuery, OpenSCAD,
+  build123d, brepjs in the working folder …): read model_guide, look at drafts with model_check, change with model_update.
+  This also holds for large things with many parts, bought components, electronics or moving parts: save a first rough version with
+  model_create within the first minutes, before researching dimensions at length, so the user sees it in ${PRODUCT_NAME} early; then look up the exact
+  dimensions and work it out step by step with model_update.
+  The saved model is the only source of the shape. Your own scripts only for what these tools cannot check, and on files exported from it. If the part holds, carries, clips onto or moves something, also show it in use with model_scenes (room, things, actions
   the user can try), and compute with model_loads whether it holds: one named case for the everyday load, one for the worst likely one. If it is put
   together from several parts or with screws, glue or cutting, add building instructions with model_steps. The user turns, sections and measures the part in ${PRODUCT_NAME}; files (step, stl, 3mf, drawing and instructions as pdf) with artifact_export.
 - Images and videos (screenshots the user should see, renderings, photos, recordings, clips) you attach directly with result_attach:
@@ -524,7 +528,7 @@ export async function prewarmThread(threadId: string): Promise<void> {
     if (!project || t.lockedByDevice) return
     assertProjectUnlocked(project.id)
     const location = workLocationFor(project.location, t.worktreePath ?? project.path)
-    if (location.kind !== 'local') return
+    if (location.kind !== 'local' || !existsSync(location.cwd)) return
     const mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
     const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness })
     // A run may have been started between the awaits
@@ -696,6 +700,24 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
   } catch {
     statusLine(t, tr('{product} tools (MCP) are currently unreachable – the thread runs without checklist and decisions.', { product: PRODUCT_NAME }))
+  }
+
+  // Work folder gone (e.g. cleaned up outside the app): restore it instead of failing at the start
+  if (t.worktreePath && !existsSync(t.worktreePath)) {
+    try {
+      const wd = await restoreWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location ?? 'local', worktreePath: t.worktreePath, branch: t.branch })
+      if (wd) {
+        t = patchThread(t.id, { worktreePath: wd.path, branch: wd.branch })
+        statusLine(t, wd.note, { workdir: wd.kind, path: wd.path, branch: wd.branch })
+        opts = { ...opts, prompt: `[${PRODUCT_NAME}: ${wd.note}]\n\n${opts.prompt}` }
+      }
+    } catch (err) {
+      const text = (err as Error).message
+      addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: text })
+      emitFinished(patchThread(t.id, { status: 'failed', stepText: tr('Work folder is missing'), unread: true }), 'failed', text)
+      return
+    }
+    if (ar.stopping) return
   }
 
   const location = workLocationFor(project.location, t.worktreePath ?? project.path)
@@ -1100,7 +1122,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const status: ThreadStatus = failed ? 'failed' : direct || untouched ? 'done' : 'review'
   const done = patchThread(t.id, {
     status: cur.status === 'needs_you' && !failed ? 'needs_you' : status,
-    stepText: failed ? (limitHit ? tr('Limit reached') : tr('Failed')) : direct ? tr('Done', undefined, 'finished') : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
+    // The reason instead of the status word, which the list already shows
+    stepText: failed ? (limitHit ? tr('Limit reached') : firstLine(stripArtifactLinks(summary)).slice(0, 160) || tr('Run failed')) : direct ? tr('Done', undefined, 'finished') : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
     unread: true
   })
   addMsg({
@@ -1201,7 +1224,7 @@ async function switchHarness(threadId: string, to: HarnessId, reason: string, pr
   let ruleFor: { model: string | null; effort: string | null } | null = rule && rule.harness === to ? rule : null
   if (!usePending && !remembered && !ruleFor) {
     // The thread's rule doesn't point to the target: take the model of the rule that points to the target harness for this task
-    const first = repo.listMessages(t.projectId, threadId, 2000).find((m) => m.role === 'user' && m.kind === 'text')
+    const first = repo.listMessages(t.projectId, threadId, 100_000).find((m) => m.role === 'user' && m.kind === 'text')
     const r = await resolveRouting({ projectId: t.projectId, prompt: first?.content ?? t.title, taskKind: t.taskKind ?? undefined, explicitHarness: to, ruleModelForExplicit: true }).catch(() => null)
     if (r && r.harness === to && (r.model || r.effort)) ruleFor = { model: r.model, effort: r.effort }
   }

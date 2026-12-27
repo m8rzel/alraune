@@ -9,7 +9,7 @@ import { getRepo } from '../context'
 import { listHarnesses, refreshHarnesses } from '../harness/registry'
 import { handle } from '../ipc/handle'
 import { assertThreadUnlocked } from '../services/locks'
-import { deleteThread } from './delete-thread'
+import { deletePreview, deleteThread } from './delete-thread'
 import { dismissInterrupted, interruptedNotice, resumeInterrupted } from './interrupted'
 import { prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
 import { closePty, openPty, resizePty, writePty } from './pty'
@@ -70,7 +70,10 @@ export function registerThreadIpc(): void {
     const t = repo.updateThread(threadId, at ? { reminderAt: at, status: 'reminder' } : { reminderAt: null, status: cur.status === 'reminder' ? (cur.branch ? 'review' : 'done') : cur.status })
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
   })
-  handle('threads.delete', (threadId) => deleteThread(threadId, { trash: (path) => shell.trashItem(path) }))
+  handle('threads.deletePreview', (threadId) => deletePreview(threadId))
+  handle('threads.delete', (threadId, confirmed) =>
+    deleteThread(threadId, { stop: confirmed?.stop === true, discardChanges: confirmed?.discardChanges === true, trash: (path) => shell.trashItem(path) })
+  )
   handle('threads.markRead', (threadId) => {
     const t = getRepo().updateThread(threadId, { unread: false })
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })

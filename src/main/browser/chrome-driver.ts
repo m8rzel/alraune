@@ -2,7 +2,8 @@
 // - 'profile': Alraune starts its own test Chrome (Chrome for Testing, a separate program – never the installed
 //   Google Chrome) with its own persistent profile (sign-ins stay there). It is shut down once no browser tool has
 //   come for a configurable time (idleMs), when the setting changes and when Alraune quits.
-// - 'user':    connection to the user's running Chrome (Chrome 144+, chrome://inspect/#remote-debugging).
+// - 'user':    the user's running Chrome: through the Alraune extension if it is connected (Chrome does not ask then),
+//   otherwise via remote debugging (Chrome 144+, chrome://inspect/#remote-debugging; Chrome asks on every connection).
 //
 // Per window key (thread or project:<id>) one tab that Alraune created itself: by default in the background
 // in the front Chrome window (without taking focus, the extension puts it into the "Alraune" group), on request
@@ -24,7 +25,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { BrowserDriver, CaptureResult, PageState, WindowOptions } from './driver'
-import { CdpConnection, CdpError } from './cdp'
+import { CdpConnection, CdpError, type CdpTransport } from './cdp'
 import { connectUserChrome, launchProfileChrome } from './chrome-launch'
 
 export type ChromeMode = 'profile' | 'user'
@@ -32,6 +33,37 @@ export type ChromeMode = 'profile' | 'user'
 const SCREENSHOT_WIDTH = 1024
 const THUMB_WIDTH = 320
 const WORLD_NAME = 'alraune-isolated'
+
+/**
+ * Only through the extension: chrome.debugger does not attach to new windows of a page, so they cannot be stopped before
+ * loading as with remote debugging. This script in the page opens them in the same tab instead – a normal page
+ * change that goes through the Fetch check. Named targets that are existing frames stay as they are.
+ */
+export const SAME_TAB_SCRIPT = `(() => {
+  const inPage = (name) => /^_(self|parent|top)$/i.test(name) || (() => { try { return !!name && !/^_blank$/i.test(name) && !!window.frames[name] } catch { return true } })()
+  const go = (url) => { try { window.top.location.href = url } catch { location.href = url } }
+  const open = window.open
+  window.open = function (url, name, ...rest) {
+    if (name !== undefined && inPage(String(name))) return open.call(window, url, name, ...rest)
+    try {
+      const u = new URL(String(url ?? ''), document.baseURI)
+      if (url && /^https?:$/.test(u.protocol)) setTimeout(() => go(u.href), 50)
+    } catch {}
+    return null
+  }
+  const retarget = (el) => { const t = el && el.target; if (typeof t === 'string' && t && !inPage(t)) el.target = '_top' }
+  window.addEventListener('click', (e) => {
+    const el = e.composedPath().find((n) => n instanceof Element && n.matches('a[href], area[href]'))
+    const base = document.querySelector('base[target]')
+    if (base) retarget(base)
+    retarget(el)
+  }, true)
+  window.addEventListener('submit', (e) => {
+    retarget(e.target)
+    const b = e.submitter
+    if (b && b.formTarget && !inPage(b.formTarget)) b.formTarget = '_top'
+  }, true)
+})()`
 
 /** Permissions denied in our own profile (Browser.setPermission). */
 const DENIED_PERMISSIONS = [
@@ -109,6 +141,8 @@ export interface ChromeDriverOptions {
   profileDir?: string
   /** Chrome's default profile folder for 'user' (DevToolsActivePort lives there). */
   userProfileDir?: string
+  /** 'user': CDP connection through the extension; null = not available, then remote debugging. */
+  extension?: () => Promise<CdpTransport | null>
   /** Additional launch arguments (tests: --headless=new). */
   extraArgs?: string[]
   /** Program for 'profile': the test Chrome (downloads it if needed). Never the installed Google Chrome. */
@@ -126,6 +160,7 @@ const DEFAULT_IDLE_MS = 10 * 60_000
 
 export class ChromeDriver implements BrowserDriver {
   private conn: CdpConnection | null = null
+  private viaExtension = false
   private proc: ChildProcess | null = null
   private connecting: Promise<CdpConnection> | null = null
   private tabs = new Map<string, Tab>()
@@ -138,7 +173,14 @@ export class ChromeDriver implements BrowserDriver {
   /** shutdown() is running: a new start waits until the old Chrome has released the profile. */
   private closing: Promise<void> | null = null
 
+  /** Keys whose tab the user took back with "Cancel" in Chrome's bar: the agent hears about it once. */
+  private canceled = new Set<string>()
+
   constructor(private o: ChromeDriverOptions) {}
+
+  private throwIfCanceled(key: string): void {
+    if (this.canceled.delete(key)) throw new Error('The user ended control of this tab in Chrome. Do not open it again on your own; ask the user first.')
+  }
 
   // ── Idle (only our own test Chrome) ────────────────────────────────────
 
@@ -192,11 +234,15 @@ export class ChromeDriver implements BrowserDriver {
         for (const name of DENIED_PERMISSIONS)
           await conn.send('Browser.setPermission', { permission: { name }, setting: 'denied' }).catch(() => {})
       } else {
-        conn = await connectUserChrome(this.o.userProfileDir)
+        const transport = (await this.o.extension?.()) ?? null
+        this.viaExtension = !!transport
+        conn = transport ? new CdpConnection(transport) : await connectUserChrome(this.o.userProfileDir)
       }
-      conn.on('Target.detachedFromTarget', (p: { sessionId: string }) => {
+      conn.on('Target.detachedFromTarget', (p: { sessionId: string; reason?: string }) => {
         const tab = this.bySession.get(p.sessionId)
-        if (tab) this.dropTab(tab)
+        if (!tab) return
+        if (p.reason === 'canceled_by_user') this.canceled.add(tab.key)
+        this.dropTab(tab)
       })
       this.wireEvents(conn)
       conn.onClose = () => {
@@ -371,6 +417,7 @@ export class ChromeDriver implements BrowserDriver {
       if (this.o.mode === 'user')
         patterns.push({ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }, { urlPattern: '*', resourceType: 'Other', requestStage: 'Response' })
       await s('Fetch.enable', { patterns })
+      if (this.viaExtension) await s('Page.addScriptToEvaluateOnNewDocument', { source: SAME_TAB_SCRIPT })
       await s('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {})
       // Background tab: treat like a foreground tab (focus events, no freezing), so that loading, clicks,
       // scripts and screenshots work reliably without activating it
@@ -389,6 +436,7 @@ export class ChromeDriver implements BrowserDriver {
   }
 
   private getTab(key: string): Tab {
+    this.throwIfCanceled(key)
     const t = this.tabs.get(key)
     if (!t || t.closed || !this.conn || this.conn.closed) throw new Error('No browser window open. Call browser_open first.')
     this.touch()
@@ -472,6 +520,7 @@ export class ChromeDriver implements BrowserDriver {
   }
 
   private async openTab(opts: WindowOptions, url: string, timeoutMs: number): Promise<PageState> {
+    this.throwIfCanceled(opts.key)
     let tab = this.tabs.get(opts.key)
     if (!tab || tab.closed || !this.conn || this.conn.closed) {
       // parallel open() calls for the same key create only one tab

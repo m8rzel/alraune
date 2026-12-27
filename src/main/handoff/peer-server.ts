@@ -35,6 +35,8 @@ export interface PeerServerOptions {
   deviceName: string
   verifier: PeerVerifier
   excludeDirs?: string[]
+  /** Default folder for projects, read per offer (can change while the server runs). */
+  projectsDir?: () => string | null
   /** After a successful import: resume threads, inform the UI. */
   onImported?: (r: ImportResult, from: PeerIdentity, sourceDevice: string) => Promise<void> | void
   /** The peer wants a project back that is active here. */
@@ -147,10 +149,12 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       } catch {
         previous = null
       }
-      const fresh = planImport(data, target, opts.repo)
+      const fresh = planImport(data, { ...target, projectsDir: opts.projectsDir?.() }, opts.repo)
       // Chats without a project: only the same selection may inherit the old plan (keys claude-N, att-N … count per selection)
       const sameScope = JSON.stringify([...(previous?.data.threadScope ?? [])].sort()) === JSON.stringify([...(data.threadScope ?? [])].sort())
-      const plan = previous && sameScope && previous.data.source.projectPath === data.source.projectPath ? previous.plan : fresh
+      // Nothing written there yet: plan anew, so a default folder chosen in the meantime applies (received contents are kept)
+      const started = !!previous && (!!data.threadScope || existsSync(previous.plan.projectPath))
+      const plan = previous && started && sameScope && previous.data.source.projectPath === data.source.projectPath ? previous.plan : fresh
       mkdirSync(blobDir(data.projectId), { recursive: true })
       const offer: Offer = { transferId: body.transferId, data, manifest, plan, from: who, sizeBySha: sizeMap(manifest) }
       const missing = await computeMissing(manifest, plan, blobDir(data.projectId))

@@ -5,7 +5,7 @@ import { OcctWasmAdapter, registerKernel } from 'brepjs'
 import { OcctKernel } from 'occt-wasm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildModel, stepAscii } from '../src/cad/run'
-import { stlFile, threeMfFile, weld } from '../src/main/cad/mesh-files'
+import { onPlate, stlFile, threeMfFile, weld } from '../src/main/cad/mesh-files'
 import { MODEL_EXAMPLES } from '../src/main/mcp/model-guide'
 import { unpackGeometry, writeSizes, type MeshPart } from '../src/shared/model3d'
 
@@ -79,6 +79,38 @@ describe('building', () => {
     await expect(view('return shape(box(1, 1, 1)).cut(box(5, 5, 5, { centered: true })).val')).rejects.toThrow('no solid')
     await expect(view('return drawCircle(3).sketchOnPlane("XY").face()')).rejects.toThrow('no solid')
   })
+  it('files for printing leave out bought parts and lay the others flat next to each other', async () => {
+    const source = `return [
+      { shape: box(40, 30, 2, { at: [0, 0, 51] }), name: 'Lid', print: [180, 0, 0] },
+      { shape: box(20, 20, 20, { at: [0, 0, 20] }), name: 'Motor', bought: true },
+      { shape: box(10, 4, 60, { at: [0, 0, 100] }), name: 'Arm', print: [90, 0, 0] }
+    ]`
+    const r = await buildModel({ title: 'x', want: 'print', source })
+    expect(r.parts.map((p) => !!p.bought)).toEqual([false, true, false])
+    const { parts, infos } = onPlate(unpackGeometry(Buffer.from(r.data, 'base64')).parts, r.parts)
+    expect(infos.map((p) => p.name)).toEqual(['Lid', 'Arm'])
+    const box = (p: { positions: Float32Array }, k: number): [number, number] => {
+      const v = [...p.positions].filter((_, i) => i % 3 === k)
+      return [Math.min(...v), Math.max(...v)]
+    }
+    const size = (p: { positions: Float32Array }): number[] => [0, 1, 2].map((k) => Math.round(box(p, k)[1] - box(p, k)[0]))
+    expect(parts.map(size)).toEqual([[40, 30, 2], [10, 60, 4]])
+    for (const p of parts) expect(box(p, 2)[0]).toBeCloseTo(0, 4)
+    expect([0, 1].some((k) => box(parts[0], k)[0] >= box(parts[1], k)[1] + 4.9 || box(parts[1], k)[0] >= box(parts[0], k)[1] + 4.9)).toBe(true)
+    await expect(buildModel({ title: 'x', want: 'view', source: "return [{ shape: box(1, 1, 1), name: 'A', print: 'flat' }]" })).rejects.toThrow(/three angles/)
+  })
+
+  it('several screws may be one bought part', async () => {
+    const r = await buildModel({ title: 'x', want: 'view', source: "return { shape: shape(cylinder(2, 10)).fuse(cylinder(2, 10, { at: [20, 0, 0] })).val, name: '2 screws', bought: true }" })
+    expect(r.parts[0].solids).toBe(2)
+    expect(r.warnings).toEqual([])
+  })
+
+  it('compares the parts of large models as well', async () => {
+    const r = await buildModel({ title: 'x', want: 'view', source: "return Array.from({ length: 30 }, (_, i) => ({ shape: box(10, 10, 10, { at: [i * 12, 0, 0] }), name: 'P' + i })).concat({ shape: box(4, 4, 4, { at: [120, 0, 6] }), name: 'Inside' })" })
+    expect(r.warnings.filter((w) => w.includes('overlap'))).toEqual(['"P10" and "Inside" overlap by 16 mm³.'])
+  })
+
   it('warns about separate bodies and overlapping parts', async () => {
     const r = await view(`return [
       { shape: compound([box(5, 5, 5), box(5, 5, 5, { at: [20, 0, 0] })]), name: 'A' },

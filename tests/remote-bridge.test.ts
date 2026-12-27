@@ -95,6 +95,7 @@ describe('remote control (remote.ts)', () => {
     expect(sanitizeArgs('projects.addFolder', [{ path: '/a', name: 'A', id: 'x', instructions: 'y' }])).toEqual([{ path: '/a', name: 'A' }])
     expect(() => sanitizeArgs('projects.addFolder', [null])).toThrow('Ungültiger Wert')
     expect(() => sanitizeArgs('chat.send', ['p1', '   '])).toThrow('Text fehlt')
+    expect(sanitizeArgs('chat.list', ['p1', 1_000_000])).toEqual(['p1', 500])
     expect(() => sanitizeArgs('threads.get', [42])).toThrow('Ungültiger Wert')
   })
 

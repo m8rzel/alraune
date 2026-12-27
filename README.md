@@ -93,7 +93,8 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
 - **Chrome extension:** Settings → Browser for testing → Chrome extension → "Set up connection", then load the
   folder shown as an unpacked extension in `chrome://extensions`. The popup shows which agent is currently working in the
   browser, with a stop button; the side panel shows steps and a summary. Works in Chrome, Edge, Brave,
-  Vivaldi, Arc and Chromium; details in `docs/DISTRIBUTING-EXTENSIONS.md`.
+  Vivaldi, Arc and Chromium. With "My Chrome" (Google Chrome) Alraune also controls its own tabs through the extension, so
+  Chrome does not ask on every connection; details in `docs/DISTRIBUTING-EXTENSIONS.md`.
 - **Incognito chat:** the ghost at the top right of the home screen. The chat lives only in memory: no entries in the
   database or sidebar, no sync, no device handoff, no project memory, no routing entries. The
   harness runs read-only (no write tools, no commands, no connectors, skills or hooks) in its own temporary

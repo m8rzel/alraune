@@ -11,6 +11,7 @@ import { openTerminal } from '../harness/open-terminal'
 import { refreshHarnesses } from '../harness/registry'
 import { HARNESS_LABELS } from '@shared/types'
 import { handle } from '../ipc/handle'
+import { chosenProjectsDir, projectsDirSetting, setProjectsDir } from './default-dir'
 import { createFolderTools } from './folders'
 import { moveTargets, moveThread } from './move-thread'
 import { addPin, listPins, removePin } from './pins'
@@ -44,8 +45,10 @@ export function registerProjectToolsIpc(): void {
 
   handle('projects.notify.get', (projectId) => getNotifyPrefs(projectId))
   handle('projects.notify.set', (projectId, patch) => setNotifyPrefs(projectId, patch))
+  handle('projects.defaultDir', () => projectsDirSetting(getRepo()))
+  handle('projects.setDefaultDir', (path) => setProjectsDir(getRepo(), getCtx().dataDir, path))
   // New project from the phone app (handoff/remote.ts)
-  const folders = createFolderTools({ repo: getRepo(), dataDir: getCtx().dataDir, start: defaultCloneDir })
+  const folders = createFolderTools({ repo: getRepo(), dataDir: getCtx().dataDir, start: defaultCloneDir, projectsDir: () => chosenProjectsDir(getRepo()) })
   handle('projects.folders', (path) => folders.list(path))
   handle('projects.makeFolder', (parent, name) => folders.make(parent, name))
   handle('projects.addFolder', async (input) => {

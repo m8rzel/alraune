@@ -4,7 +4,8 @@
 // Path: extension ⇄ (Native Messaging, stdio) ⇄ host program (extensions/native-host/alraune-bridge-host.cjs)
 //      ⇄ (Unix socket in the app data folder, readable only by the user, pairing token) ⇄ Alraune.
 // No open localhost port. Chrome starts the host only for the extension with ALRAUNE_EXTENSION_ID
-// (allowed_origins in the host manifest). The extension does not control any pages – that stays with Alraune's drivers.
+// (allowed_origins in the host manifest). For "My Chrome" the extension passes the driver's CDP
+// messages on to Alraune's own tabs (extensions/chrome/control.js).
 
 /** Fixed via the public key "key" in extensions/chrome/manifest.json (ID = sha256 of the key, a–p). */
 export const ALRAUNE_EXTENSION_ID = 'nekiokkgegjibofmklchepphlejnljjc'
@@ -42,8 +43,12 @@ export function allowedExtensionIds(storeId: string | null | undefined = ALRAUNE
   if (isExtensionId(storeId) && storeId !== ALRAUNE_EXTENSION_ID) ids.push(storeId)
   return ids
 }
-/** 2: tab mode (chromeTabMarker/chromeOwnWindow). Extensions with 1 get no chromeWindowId for tabs. */
-export const BRIDGE_PROTOCOL_VERSION = 2
+/** 3: control via the extension (control/cdp). 2: tab mode (chromeTabMarker/chromeOwnWindow). Extensions with 1 get no chromeWindowId for tabs. */
+export const BRIDGE_PROTOCOL_VERSION = 3
+/** From this protocol on the extension can control Alraune's tabs in "My Chrome" (control/cdp). */
+export const BRIDGE_CONTROL_PROTOCOL = 3
+/** Characters per part of a CDP message (at most 3 bytes each, so always below BRIDGE_MAX_MESSAGE). */
+export const BRIDGE_CDP_PART = 200_000
 /** Largest message in both directions (Native Messaging allows 1 MB towards the extension). */
 export const BRIDGE_MAX_MESSAGE = 900_000
 /** Longest message to a thread from the side panel. */
@@ -92,6 +97,10 @@ export type BridgeToExtension =
   | { type: 'welcome'; app: string; appVersion: string; protocol: number }
   | { type: 'sessions'; sessions: LiveBrowserSession[] }
   | { type: 'result'; id: string; ok: boolean; error?: string }
+  /** Start controlling (new channel) or stop it (null). The extension lets go of all tabs from before. */
+  | { type: 'control'; channel: string | null }
+  /** CDP message (JSON) or a part of it; more = another part follows. */
+  | { type: 'cdp'; channel: string; data: string; more: boolean }
   /** Only from the host: connection to Alraune is up (app) or not. */
   | { type: 'status'; app: boolean; reason?: string }
   /** Only between host and Alraune: Alraune identifies itself (proof = HMAC(token, 'app|'+nonce of the host)) */
@@ -105,7 +114,8 @@ export type BridgeFromExtension =
    * proof = HMAC(token, 'host|'+nonce from Alraune); token only from older hosts. location = data folder the loaded
    * extension comes from (alraune-location.json in its copy), to detect a copy from an old folder.
    */
-  | { type: 'hello'; token?: string; proof?: string; extensionVersion: string; protocol: number; location?: string }
+  | { type: 'hello'; token?: string; proof?: string; extensionVersion: string; protocol: number; location?: string; browser?: string }
+  | { type: 'cdp'; channel: string; data: string; more: boolean }
   | { type: 'stop'; id: string; key: string }
   | { type: 'message'; id: string; threadId: string; text: string }
   | { type: 'focus'; id: string; key: string }
@@ -127,8 +137,13 @@ export function parseFromExtension(v: unknown): BridgeFromExtension | null {
             proof: typeof o.proof === 'string' ? o.proof : undefined,
             extensionVersion: o.extensionVersion.slice(0, 40),
             protocol: o.protocol,
+            browser: typeof o.browser === 'string' ? o.browser.slice(0, 60) : undefined,
             location: typeof o.location === 'string' ? o.location.slice(0, 1000) : undefined
           }
+        : null
+    case 'cdp':
+      return str(o.channel, 64) && typeof o.data === 'string' && o.data.length <= BRIDGE_CDP_PART
+        ? { type: 'cdp', channel: o.channel as string, data: o.data, more: o.more === true }
         : null
     case 'stop':
     case 'focus':
@@ -138,6 +153,20 @@ export function parseFromExtension(v: unknown): BridgeFromExtension | null {
     default:
       return null
   }
+}
+
+/** Splits a CDP message into parts for the bridge; never inside a surrogate pair. */
+export function cdpParts(text: string, size = BRIDGE_CDP_PART): string[] {
+  const parts: string[] = []
+  let i = 0
+  while (i < text.length) {
+    let end = Math.min(text.length, i + size)
+    const last = text.charCodeAt(end - 1)
+    if (end < text.length && last >= 0xd800 && last <= 0xdbff) end--
+    parts.push(text.slice(i, end))
+    i = end
+  }
+  return parts
 }
 
 /** Extension ID from the public key (base64 DER) – as Chrome derives it. */
@@ -154,6 +183,8 @@ export interface ExtensionStatus {
   hostInstalled: boolean
   /** An extension is currently connected. */
   connected: boolean
+  /** It can control "My Chrome" (Chrome then does not ask on every connection). */
+  canControl: boolean
   extensionVersion: string | null
   /** Folder of the unpacked extension (for loading in chrome://extensions). */
   extensionDir: string | null

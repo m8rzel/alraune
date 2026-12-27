@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { localeTag, t } from '@shared/i18n'
 import {
-  CalendarClock,
+  CalendarClock, Sprout,
   CornerDownLeft,
   FileText,
   House,
@@ -122,7 +122,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const query = q.trim()
   const terms = useMemo(() => query.toLocaleLowerCase(localeTag()).split(/\s+/).filter(Boolean), [query])
   const { hits, failed } = useSearch(query)
-  const current = s.projects.find((p) => p.id === s.projectId)
+  const current = s.projects.find((p) => p.id === s.projectId) ?? s.peerProjects.find((p) => p.id === s.projectId)
 
   const actions = useMemo<Item[]>(() => {
     const a = (key: string, title: string, icon: ReactNode, run: () => void, shortcut?: ShortcutId, sub?: string): Item => ({
@@ -154,6 +154,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       a('skills', 'Skills', <BookOpen size={15} />, () => s.openSettings('skills')),
       a('plugins', 'Plugins', <Puzzle size={15} />, () => s.openSettings('plugins')),
       a('devices', t('Devices'), <Laptop size={15} />, () => s.openSettings('devices')),
+      a('runa', 'Runa', <Sprout size={15} />, () => s.go('runa')),
       a('schedule', t('Scheduled tasks'), <CalendarClock size={15} />, () => s.go('schedule')),
       a('onboarding', t('Show setup again'), <Rocket size={15} />, () => setPref(PREF.onboardingDone, false))
     )
@@ -163,16 +164,17 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = []
-    const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
+    const all = [...s.projects, ...s.peerProjects.filter((p) => !s.projects.some((x) => x.id === p.id))]
+    const projectName = (id: string) => all.find((p) => p.id === id)?.name ?? ''
     if (!query) {
       for (const r of s.recents.slice(0, 5)) {
-        if (!s.projects.some((p) => p.id === r.projectId)) continue
+        if (!all.some((p) => p.id === r.projectId)) continue
         out.push({
           key: 'r:' + r.type + r.id,
           group: 'Recent',
           title: r.title,
           sub: r.type === 'project' ? t('Project') : t('Thread · {project}', { project: projectName(r.projectId) }),
-          icon: r.type === 'project' ? <ProjectIcon id={r.id} name={r.title} size={18} color={s.projects.find((p) => p.id === r.id)?.color} /> : <MessageSquare size={15} />,
+          icon: r.type === 'project' ? <ProjectIcon id={r.id} name={r.title} size={18} color={all.find((p) => p.id === r.id)?.color} /> : <MessageSquare size={15} />,
           run: () => (r.type === 'project' ? s.openProject(r.id) : s.openThread(r.projectId, r.id, r.title))
         })
       }
@@ -202,6 +204,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       else if (h.kind === 'doc')
         out.push({ key: 'd:' + h.id, group: 'Docs', title: h.title, sub: h.projectName, snippet: h.snippet, icon: <FileText size={15} />, run: () => s.openDoc(h.projectId, h.id) })
       else out.push({ key: 'f:' + h.id, group: 'Artifacts', title: h.title, sub: h.projectName, icon: <Shapes size={15} />, run: () => s.openArtifact(h.id) })
+    }
+    // The search only knows this computer; projects of the others at least by name
+    for (const p of s.peerProjects) {
+      if (out.some((i) => i.key === 'p:' + p.id || i.key === 'r:project' + p.id)) continue
+      if (!terms.every((term) => p.name.toLocaleLowerCase(localeTag()).includes(term))) continue
+      out.push({ key: 'p:' + p.id, group: 'Projects', title: p.name, sub: t('On {device}', { device: p.device.name }), icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />, run: () => s.openProject(p.id) })
     }
     const acts = query ? actions.filter((a) => terms.every((term) => (a.title + ' ' + (a.sub ?? '')).toLocaleLowerCase(localeTag()).includes(term))) : actions
     out.push(...acts)

@@ -25,6 +25,7 @@ import { getBrowserDriver, hasBrowserDriver, setBrowserDriver } from './driver'
 import { listGrants } from './grants-repo'
 import { overlayEnabled, removeOverlays, revokeSite } from './service'
 import { electronBrowserDriver } from './window'
+import type { CdpTransport } from './cdp'
 import { ChromeDriver } from './chrome-driver'
 import { CHROME_INSPECT_URL, findChrome } from './chrome-launch'
 import { TestChromeInstaller } from './chrome-for-testing'
@@ -74,7 +75,7 @@ export function registerBrowserIpc(): void {
           idleMs: () => readIdleMinutes() * 60_000,
           windowPerThread: readWindowPerThread
         }),
-      'chrome-user': () => new ChromeDriver({ mode: 'user', windowPerThread: readWindowPerThread })
+      'chrome-user': () => new ChromeDriver({ mode: 'user', windowPerThread: readWindowPerThread, extension: extensionTransport })
     },
     // Setup chats for connectors use the browser chosen when they were started
     (key) => getConnectorSetup(key)?.browser ?? readEngine()
@@ -188,9 +189,19 @@ function hostOptions(dataDir: string) {
   }
 }
 
+let server: BridgeServer | null = null
+/** After a start of Alraune or Chrome the extension needs a moment to report (host retries every 2 s). */
+const EXTENSION_WAIT_MS = 4_000
+
+/** "My Chrome" through the extension. null = not set up, not connected or too old: then remote debugging. */
+async function extensionTransport(): Promise<CdpTransport | null> {
+  const deadline = Date.now() + EXTENSION_WAIT_MS
+  while (server && !server.clients() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200))
+  return server?.openControl() ?? null
+}
+
 function registerExtensionBridge(): void {
   const dataDir = app.getPath('userData')
-  let server: BridgeServer | null = null
   let pending: NodeJS.Timeout | null = null
   const broadcastSoon = () => {
     if (!server || pending) return
@@ -246,6 +257,7 @@ function registerExtensionBridge(): void {
     return {
       hostInstalled: hostInstalled(dataDir, nativeHostDirs()),
       connected: (server?.clients() ?? 0) > 0,
+      canControl: server?.canControl() ?? false,
       extensionVersion: server?.extensionVersion() ?? null,
       extensionDir: existsSync(join(dir, 'manifest.json')) ? dir : null,
       extensionReload: extensionReloadNeeded({

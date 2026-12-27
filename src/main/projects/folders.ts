@@ -19,6 +19,8 @@ export interface FolderDeps {
   volumes?: string | null
   /** Where to start without a path. */
   start?: () => string | Promise<string>
+  /** Default folder for projects chosen on this computer: may be browsed even outside the home folder. */
+  projectsDir?: () => string | null
   timeoutMs?: number
 }
 
@@ -77,6 +79,9 @@ export function createFolderTools(deps: FolderDeps) {
       // Never the whole disk or a folder that contains the home folder
       if (!p.archived && dirname(parent) !== parent && !(parent !== home && inside(home, parent))) parents.add(parent)
     }
+    const chosen = deps.projectsDir?.()
+    const chosenReal = chosen ? await real(chosen) : null
+    if (chosenReal) parents.add(chosenReal)
     return { home, data, drives, parents: [...parents], projects, roots: [home, ...drives, ...parents] }
   }
 
