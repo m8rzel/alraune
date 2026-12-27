@@ -391,6 +391,8 @@ export type UiEvent =
   /** A link address came in via the app scheme (alraune://link/…); fetch it with share.takeIncomingLink */
   | { type: 'link.incoming' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
+  /** Runa: mandate, diary, settings or "is looking right now" changed (src/main/runa/); null = not about one project */
+  | { type: 'runa.updated'; projectId: string | null }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
   /** Storage of a live page changed (runtime/datastore.ts, also through sync) */
   | { type: 'artifact.store'; artifactId: string }

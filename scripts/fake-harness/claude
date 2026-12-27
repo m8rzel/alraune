@@ -51,6 +51,14 @@ function answer(raw) {
   if (process.env.FAKE_HARNESS_SCENARIO === 'attach-media' && /^Attach: /m.test(prompt)) return attachMediaScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'tool-calls' && /^Call: /m.test(prompt)) return toolCallsScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'coordinator-route' && coordinatorSpec()) return coordinatorRouteScenario(prompt)
+  // Runa (src/main/runa): answers with her JSON; objects first and is content with the coordinator's answer
+  const runa = process.env.FAKE_HARNESS_SCENARIO === 'runa' ? runaAnswer(prompt) : null
+  if (runa) {
+    return setTimeout(() => {
+      out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, result: runa, session_id: session, total_cost_usd: 0 })
+      setTimeout(() => process.exit(0), 20)
+    }, 1200)
+  }
   // The coordinator's own acknowledgement (auto-reply.ts): short message from the first event line
   const event = /<ereignisse>\n- ([^\n]+)/.exec(prompt)
   const text = event
@@ -248,6 +256,26 @@ async function mcpImageScenario(prompt, stream = false) {
 }
 
 // ---------------------------------------------------------------------------------------------
+function runaAnswer(prompt) {
+  const project = /<projects>\nProject "[^"]*" \(id (\S+)\)/.exec(prompt)?.[1]
+  if (project) {
+    const pass = /sag|bitte/i.test(prompt.split('Message from the user:').pop())
+    return JSON.stringify({ headline: pass ? 'Mache ich.' : 'Alles läuft nach Plan.', text: pass ? '' : 'Es wartet nichts auf dich.', actions: pass ? [{ project, message: 'Bitte die Preise prüfen.' }] : [] })
+  }
+  if (!/Why you are looking now:|The user asks you in the project chat:/.test(prompt)) return null
+  const base = { verdict: 'fine', headline: 'Jetzt führt es zum Ziel.', text: '', objections: [], to_coordinator: '', goal_proposal: '' }
+  if (/The coordinator has answered/.test(prompt)) return JSON.stringify(base)
+  return JSON.stringify({
+    ...base,
+    verdict: 'back',
+    headline: 'B, aber mit dem Bild aus A.',
+    text: 'Hier geht es um mehr Downloads. Bei A liegt der Knopf am Handy unter dem Bild.',
+    objections: [{ text: 'Der Download-Knopf ist am Handy erst nach dem Scrollen zu sehen.', evidence: 'index.html, Zeile 12: .hero { min-height: 100vh }' }],
+    to_coordinator: 'Bitte Variante B mit dem Bild aus A bauen lassen.',
+    goal_proposal: /has no goal yet/.test(prompt) ? 'Mehr Downloads über die Startseite.' : ''
+  })
+}
+
 // Scenario "coordinator-route" (FAKE_HARNESS_SCENARIO=coordinator-route): as coordinator (Leitstand MCP with role=coordinator)
 // the fake harness reads lines "Neu: <Titel>" and "An <Titel>: <Text>" from the user's message and calls
 // thread_start or thread_message for them – each with user_words. Threads (without role=coordinator) answer as usual.

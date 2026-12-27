@@ -25,6 +25,8 @@ import { ArtifactCard } from './ArtifactCard'
 import { ResultFilesBlock } from '../../components/ResultFiles'
 import type { ResultFilesMeta } from '@shared/result-files'
 import { threadRefsOf } from '@shared/thread-links'
+import { RunaMessage } from '../../components/runa/RunaMessage'
+import { runaMeta } from '@shared/api/runa'
 import { t, tn } from '@shared/i18n'
 import { toolLabel } from '@shared/tool-labels'
 
@@ -116,6 +118,7 @@ export function ChatMessage({
 
   // Completion/error message of a thread in the project chat
   const notice = m.role === 'thread' && m.kind === 'text' && m.threadId === null && !!str(m.meta.threadId)
+  const runa = m.role === 'coordinator' && m.kind === 'text' ? runaMeta(m.meta) : null
   let body: React.ReactNode
   switch (m.kind) {
     case 'thread_card':
@@ -170,7 +173,7 @@ export function ChatMessage({
       break
     default:
       // Completion/error notes of older runs had the title in bold mid-sentence – display it plainly
-      body = <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} threads={threadRefs} />
+      body = runa ? <RunaMessage m={m} meta={runa} locked={locked} /> : <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} threads={threadRefs} />
   }
   // Completion message of a thread (review ready): short summary and question as normal text
   if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && (m.meta.status === 'review' || m.meta.status === 'done')) body = <ThreadResult m={m} latest={latestNotice} />
@@ -195,7 +198,7 @@ export function ChatMessage({
         align="start"
         markdown
         locked={locked}
-        onRetry={onRetry}
+        onRetry={runa ? undefined : onRetry}
         onReply={onReply ? () => onReply(quoteFor(m.content)) : undefined}
         onContinue={async () => {
           const t = await continueInNewThread(project.id, m.content)

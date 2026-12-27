@@ -7,7 +7,7 @@ import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton } from '../../components/ui'
 import { run } from '../../lib/api'
 import { withKeys } from '../../lib/shortcuts'
-import { isLooseChat, useCurrentProject, useStore } from '../../lib/store'
+import { isLooseChat, useCurrentProject, useStore, type RightTab } from '../../lib/store'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { ChatPane } from './ChatPane'
@@ -22,6 +22,8 @@ import { ShareButton } from '../../components/share/ShareDialog'
 import { LostShareBanner } from '../../components/share/LostShareBanner'
 import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { RunaAvatar } from '../../components/runa/RunaFigure'
+import { RunaPanel } from '../../components/runa/RunaPanel'
 import { t } from '@shared/i18n'
 
 function ProjectHeader() {
@@ -119,7 +121,7 @@ function RightPanel() {
     setWidths((prev) => ({ ...prev, [key]: w }))
   }
   const open = threads.filter((t) => t.status === 'needs_you').length
-  const tab = (k: 'threads' | 'context', label: string, icon: ReactNode) => (
+  const tab = (k: RightTab, label: string, icon: ReactNode) => (
     <button
       role="tab"
       aria-selected={s.rightTab === k}
@@ -151,6 +153,7 @@ function RightPanel() {
       <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2.5" role="tablist">
         {tab('threads', 'Threads', <ListTodo size={14} />)}
         {tab('context', t('Context'), <BookText size={14} />)}
+        {project.id !== INBOX_PROJECT_ID && tab('runa', 'Runa', <RunaAvatar size={16} />)}
         <span className="ml-auto flex items-center gap-0.5">
           <IconButton label={withKeys(t('New thread'), 'new')} className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
             <Plus size={16} />
@@ -172,7 +175,7 @@ function RightPanel() {
         </span>
       </div>
       <ErrorBoundary label={t('The panel')}>
-        {s.rightTab === 'context' ? <ContextTab /> : s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ThreadsTab />}
+        {s.rightTab === 'context' ? <ContextTab /> : s.rightTab === 'runa' ? <RunaPanel key={project.id} project={project} /> : s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ThreadsTab />}
       </ErrorBoundary>
     </aside>
   )

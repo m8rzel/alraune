@@ -35,6 +35,7 @@ const clip = (s: string, n: number) => {
 
 function who(m: HandoverInput['messages'][number]): string {
   if (m.role === 'user') return 'User'
+  if (m.meta?.runa) return 'Runa (second opinion, not the user)'
   if (m.role === 'coordinator') return 'Coordinator'
   if (m.role === 'thread') {
     const h = typeof m.meta?.harness === 'string' ? (HARNESS_LABELS as Record<string, string>)[m.meta.harness] : null

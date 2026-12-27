@@ -775,6 +775,33 @@ is removed); on `thread.finished`, `settleRoutedReactions` turns it into ✅ as 
 `review`/`done`, and only removes 👀 if one is `failed`/`stopped` and none is running anymore. `needs_you` leaves 👀
 in place. `clearThreadWorking` removes a forgotten 👀 by the harness in the thread at the end of the run.
 
+## Runa: second opinion above all projects (`src/main/runa/`)
+
+Runa is not a second coordinator. She knows a project's goal (goal document, `goal.ts`), looks at the actual state and says
+whether it leads there. The model only answers in JSON (`prompt.ts`), every consequence is decided in `service.ts`.
+
+- **Called in:** button in the "Runa" tab of a project or `@Runa` in the project chat (`addressesRuna`, checked in the IPC
+  handler of `chat.send`, so it also works from the phone). Her answer is a message of role `coordinator` with `meta.runa`;
+  the text starts with `**Runa:**` so that phones and older versions attribute it. She changes nothing: handing it to the
+  coordinator and saving a suggested goal are clicks.
+- **Mandate** (`runa_mandates`, one per project): role, tone, goal, done list, rights (`watch`, `nudge`, `lead`), rounds. She
+  looks after a finished thread (40 s, after the coordinator's own report), after the coordinator's answer and with the
+  heartbeat. "Nothing to object" only goes into the diary (`runa_log`).
+- **Heartbeat:** compares a fingerprint of threads, last message and goal without a model; only a change costs a run.
+- **Limits:** rounds per mandate, runs per day, hours of the day, one run per project at a time, no repeat after an error for the
+  same state. Afterwards she waits for the user (`waiting`, notification via `runa/events.ts`); any message of theirs in the
+  project chat starts the rounds again.
+- **No approval through her:** she runs with the coordinator's read-only role, without the app's tools and connectors. What she
+  passes on is a turn of its own without the origin of a user message (`sendFromRuna`), so `thread_merge` and `thread_discard`
+  refuse there. For everything else that needs the user (schedules, publishing) there is only the rule in the prompt.
+- **Harness:** the fixed one from her settings, else a different one than the one that did the work, else the coordinator's.
+- **Own view:** `runa.tell` answers across all projects and passes tasks on to coordinators if the user asks for it.
+- **Figure:** `components/runa/figure.js` (three.js, loaded lazily, at most 30 frames per second, lowers its quality on slow
+  devices); without WebGL a picture of the same mood stands there.
+- Mandates and diary belong to one device (not synced, not handed off). Runa reads files and changes, she cannot run or click
+  anything herself.
+- Check in the real window: `scripts/check-runa.cjs` (fake harness, scenario `runa`); tests: `tests/runa.test.ts`.
+
 ## Agreements coordinator / routing / MCP
 
 - **Streaming in the project chat:** `message.delta` only carries the **new chunk** in `text` (append). `messageId` is a provisional

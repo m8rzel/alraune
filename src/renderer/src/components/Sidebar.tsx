@@ -1,6 +1,8 @@
 // Sidebar after claude.ai: wordmark, hide (with toolbar), navigation (scrolls with the list), "Pinned" (projects and artifacts),
 // "Chats" (without a project) and "Recents" (projects and recently opened artifacts mixed, collapsible), account row with account menu.
 // Docs and scheduled tasks are no longer here: both are part of the library.
+import { RunaAvatar } from './runa/RunaFigure'
+import { useRuna } from './runa/runaState'
 import { useRef, useState, type ReactNode } from 'react'
 import { t, tn } from '@shared/i18n'
 import {
@@ -74,6 +76,17 @@ function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode
 }
 
 /** Number next to "Shared with me": shared projects plus organizations still waiting for the key */
+/** Projects in which Runa waits for the user. */
+function RunaWaiting() {
+  const n = useRuna().data?.mandates.filter((m) => m.status === 'waiting').length ?? 0
+  if (!n) return null
+  return (
+    <span className="ml-auto rounded-full bg-wait px-1.5 text-[10.5px] font-semibold text-wait-fg" aria-label={tn(n, 'One project needs you.', '{count} projects need you.')}>
+      {n}
+    </span>
+  )
+}
+
 function SharedCount() {
   const sync = useSyncReady()
   const list = useApi('share.withMe', sync.ready ? [] : null, onShareEvent)
@@ -458,6 +471,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         <div className="flex flex-col gap-px px-2 py-1">
           <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label={t('New')} active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
           <NavItem icon={<Search size={16} strokeWidth={1.8} />} label={t('Search')} onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
+          <NavItem icon={<RunaAvatar size={18} />} label="Runa" active={s.view === 'runa'} onClick={() => s.go('runa')} extra={<RunaWaiting />} />
           <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label={t('Projects')} active={s.view === 'projects'} onClick={() => s.go('projects')} />
           {/* always there: "Import from link" works without an account too; the list itself only with a storage location and key */}
           <NavItem icon={<Users size={16} strokeWidth={1.8} />} label={t('Shared with me')} active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
