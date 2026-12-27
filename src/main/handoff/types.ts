@@ -180,8 +180,10 @@ export interface BundleData {
 export interface TargetRoots {
   home: string
   dataDir: string
-  /** Explicitly given project path (otherwise: existing project, otherwise relative to home). */
+  /** Explicitly given project path (otherwise: existing project, otherwise projectsDir, otherwise relative to home). */
   projectPath?: string
+  /** Default folder for projects of this device: a project that is new here lands in it. */
+  projectsDir?: string | null
   excludeDirs?: string[]
 }
 

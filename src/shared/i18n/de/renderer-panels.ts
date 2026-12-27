@@ -622,6 +622,11 @@ export default {
   'New versions are checked for after launch and every 30 minutes and downloaded in the background.': 'Neue Versionen werden nach dem Start und alle 30 Minuten gesucht und im Hintergrund geladen.',
   'theme\u0004Appearance': 'Darstellung',
   'System follows the macOS setting.': 'System folgt der macOS-Einstellung.',
+  'Projects folder': 'Projektordner',
+  'Projects from other devices and clones from GitHub go here, and choosing a folder starts here. Applies to this device only.':
+    'Projekte von anderen Geräten und Klone von GitHub landen hier, und die Ordnerauswahl startet hier. Gilt nur für dieses Gerät.',
+  'Automatic: projects from other devices keep their place there': 'Automatisch: Projekte von anderen Geräten landen am gleichen Ort wie dort',
+  'This folder is missing right now. Until it is back, the automatic choice applies.': 'Dieser Ordner fehlt gerade. Bis er wieder da ist, gilt die automatische Wahl.',
   'Font size': 'Schriftgröße',
   'Applies to this device only.': 'Gilt nur für dieses Gerät.',
   'Text': 'Text',

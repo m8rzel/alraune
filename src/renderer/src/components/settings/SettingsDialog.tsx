@@ -19,6 +19,7 @@ import { PluginsView } from '../../views/PluginsView'
 import { SkillsView } from '../../views/SkillsView'
 import { BrowserEngineSetting } from './BrowserEngineSetting'
 import { FontSizeSetting } from './FontSizeSetting'
+import { ProjectsDirSetting } from './ProjectsDirSetting'
 import { DevicesSettings } from './DevicesSettings'
 import { LiveSecretsSettings } from './LiveSecretsSettings'
 import { DictationSetting } from './DictationSetting'
@@ -141,6 +142,9 @@ function General() {
       </Row>
       <Row label={t('Language')} hint={t('Choose the language of the app. Agents answer in this language too.')}>
         <Select<Locale> label={t('Language')} value={getLocale()} onChange={changeLocale} options={LOCALES.map((l) => ({ value: l.id, label: l.label }))} width={220} />
+      </Row>
+      <Row label={t('Projects folder')} hint={t('Projects from other devices and clones from GitHub go here, and choosing a folder starts here. Applies to this device only.')}>
+        <ProjectsDirSetting />
       </Row>
       <CoordinatorDefault />
       {dictation.data?.available && (

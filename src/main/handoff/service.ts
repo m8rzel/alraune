@@ -7,6 +7,7 @@ import { INBOX_PROJECT_ID, type Device } from '@shared/types'
 import { addUiSink, emitToWindows, emitUi } from '../bus'
 import { localHandler, setPeerRoute } from '../ipc/handle'
 import { getCtx } from '../context'
+import { chosenProjectsDir } from '../projects/default-dir'
 import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../threads/manager'
 import { recheckHarnesses } from '../harness/registry'
 import { createPeerHub, peers, setPeers } from './peers'
@@ -266,6 +267,7 @@ async function ensurePeerServer(): Promise<void> {
         home: homedir(),
         deviceName,
         excludeDirs: excludeDirs(),
+        projectsDir: () => chosenProjectsDir(repo),
         verifier: tailscaleVerifier(st.selfLogin),
         onProgress: (projectId, phase, percent, detail) => setStatus({ projectId, phase, percent, targetDevice: deviceName, detail: detail ?? null }, 'receive'),
         onImported: async (result, _from, sourceDevice) => {
