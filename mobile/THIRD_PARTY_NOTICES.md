@@ -23,6 +23,10 @@ This file is generated (`node scripts/third-party-notices.cjs mobile`). It lists
 | CC0-1.0 | 1 |
 | (BSD-3-Clause OR GPL-2.0) | 1 |
 
+Also included, without an npm package at runtime:
+
+- Harness logos from **@lobehub/icons-static-svg** (MIT, Copyright (c) 2023 LobeHub, <https://github.com/lobehub/lobe-icons>), generated into `mobile/src/lib/harnessIcons.ts`. The trademarks and logos belong to their owners, see `TRADEMARKS.md`.
+
 ## Packages
 
 ### @babel/code-frame 7.29.20

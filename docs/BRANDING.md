@@ -33,6 +33,7 @@ Tailscale devices for SSH.
 
 To regenerate: fetch both packages with `npm pack` into a folder, unpack them (as `lobe/` and `si/`) and
 run `node scripts/gen-brand-icons.cjs <folder>`; this replaces `brand-icons.ts` entirely.
+Then `node mobile/scripts/build-harness-icons.mjs` for the phone app's copy of the harness logos (`mobile/src/lib/harnessIcons.ts`).
 
 ## Important before distributing
 

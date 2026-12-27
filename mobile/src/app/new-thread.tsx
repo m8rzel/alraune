@@ -1,13 +1,13 @@
 // New thread (NewThread.dc.html) as a sheet: task, project, harness, model, effort, device. Start with Face ID.
 import { useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronDown, Laptop, Monitor, Smartphone } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, type HarnessId, type HarnessInfo, type Project, type RemoteStatus } from '@/api/contract'
 import { BottomSheet, SheetList } from '@/components/Sheet'
 import { SheetPage } from '@/components/SheetPage'
-import { Button, Chip, Label, Notice, OptionCard, Txt } from '@/components/ui'
+import { Button, Chip, HarnessBadge, Label, Notice, OptionCard, Txt } from '@/components/ui'
 import { HARNESS_EFFORTS, HARNESS_ORDER, effortLabel, harnessMeta } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData, useMacsData } from '@/state/data'
@@ -176,8 +176,8 @@ export default function NewThread() {
                   }
                   label={ok ? m.label : info.status === 'not_installed' ? t('{harness}, not installed', { harness: m.label }) : t('{harness}, not signed in', { harness: m.label })}
                   icon={
-                    <View style={{ width: 18, height: 18, borderRadius: 5, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center', opacity: ok ? 1 : 0.4 }}>
-                      <Text style={{ fontFamily: fonts.displayBold, fontSize: m.short.length > 1 ? 9 : 10, color: '#ffffff' }}>{m.short}</Text>
+                    <View style={{ opacity: ok ? 1 : 0.4 }}>
+                      <HarnessBadge harness={id} size={20} />
                     </View>
                   }
                 >

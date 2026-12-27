@@ -84,6 +84,11 @@ if (target === 'app') {
   md += 'It is a separate file next to the app archive (`app.asar.unpacked/out/cad/`) and can be replaced by a build of your own; where to get the source: see occt-wasm below.\n'
   md += '- Electron and Chromium: their license notices are included in the app bundle (`LICENSE`, `LICENSES.chromium.html`).\n'
 }
+if (target === 'mobile') {
+  md += '\nAlso included, without an npm package at runtime:\n\n'
+  md += '- Harness logos from **@lobehub/icons-static-svg** (MIT, Copyright (c) 2023 LobeHub, <https://github.com/lobehub/lobe-icons>), generated into `mobile/src/lib/harnessIcons.ts`. '
+  md += 'The trademarks and logos belong to their owners, see `TRADEMARKS.md`.\n'
+}
 md += '\n## Packages\n'
 for (const r of list) {
   md += '\n### ' + r.name + ' ' + r.version + '\n\nLicense: ' + r.license + (r.repo ? ' · Source: ' + r.repo : '') + '\n'
