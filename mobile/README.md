@@ -155,7 +155,7 @@ schedule are removed from the side menu until the interface provides them. Notif
 the app is running and fetching events; real push notifications with the app closed would need APNs and a server.
 Dictation, camera and file picking need a native build (not Expo Go).
 
-Interaction modeled on the Claude iOS app: tab bar at the bottom (Home, Chats, Runa, Projects, Devices, Library), floating header
+Interaction modeled on the Claude iOS app: tab bar at the bottom (Home, Chats, Projects, Devices, Library), floating header
 buttons (menu/back on the left, New and “…” on the right), side menu with the latest threads.
 
 ## Artifacts
@@ -181,7 +181,7 @@ src/
   components/ ui.tsx (building blocks), Screen (header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
               ArtifactThumb, FormSheet, SheetPage (frame of modal screens), SettingsPage (building blocks of the settings pages), ThreadSheets (model, move),
               ThreadList (threads of all Macs for the sidebar, “Chats” and “All threads”)
-  app/        (tabs)/ with _layout, index (home), chats (without a project), runa, projects, devices, library;
+  app/        (tabs)/ with _layout, index (home), chats (without a project), projects, devices, library;
               on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),
               new-thread (sheet), new-project (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
               usage, permissions, notifications), add-mac (sheet)
@@ -195,10 +195,10 @@ Styling inline from the theme tokens (no NativeWind, no `StyleSheet.create`). Ad
 
 ## Runa
 
-- Tab "Runa" (`(tabs)/runa.tsx`): one Mac at a time, what she says, what needs you, one leaf per project, input field to her. `runa-project.tsx` is her page in a
+- Page "Runa" (`runa.tsx`), opened from the sidebar, not from the tab bar: one Mac at a time, what she says, what needs you, one leaf per project, input field to her. `runa-project.tsx` is her page in a
   project (button in the chat header), `runa-task.tsx` gives or changes a task, `runa-heartbeat.tsx` shows her looks and settings.
 - `lib/runa.ts` holds labels, speech and moods as on the desktop; `components/runa/RunaMessage.tsx` shows her messages in the project chat.
 - The figure is the desktop's: `node mobile/scripts/build-runa-figure.mjs` (repo root) packs `figure.js` with three.js into `components/runa/figurePage.ts`
   for a WebView. `tests/mobile-runa.test.ts` fails if it is outdated. Until it is drawn, and whenever 3D is not available, a picture stands there.
-- Macs that do not know her channels answer 403: the tab says so, the button in the project is missing.
+- Macs that do not know her channels answer 403: the page says so, the button in the project is missing.
 - Long press on a thread opens its menu with "Delete"; the Mac says beforehand what would be lost.

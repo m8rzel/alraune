@@ -1,5 +1,5 @@
 // Runa above all projects of a Mac: what she has to say, the figure with one leaf per project, what needs you, and the
-// input field to her. Tasks are given in /runa-task, the heartbeat has its own page.
+// input field to her. Opened from the sidebar. Tasks are given in /runa-task, the heartbeat has its own page.
 import { useState } from 'react'
 import { Alert, Pressable, View } from 'react-native'
 import { router } from 'expo-router'
@@ -68,7 +68,7 @@ export default function Runa() {
       fill
       header={
         <Header
-          nav="menu"
+          nav="back"
           title="Runa"
           subtitle={conns.length > 1 ? at?.conn.mac.name : null}
           right={
@@ -86,7 +86,6 @@ export default function Runa() {
       footer={
         o && tp ? (
           <Composer
-            overTabs
             onPlus={null}
             placeholder={t('Tell Runa what to take care of')}
             draftKey={`${macId}:runa`}

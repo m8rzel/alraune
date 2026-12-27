@@ -49,7 +49,6 @@ export function Composer({
   onPlusAction,
   plusExtra,
   onPlus,
-  overTabs,
   onSend,
   busy,
   onStop,
@@ -73,8 +72,6 @@ export function Composer({
   plusExtra?: (close: () => void) => ReactNode
   /** Fallback without its own sheet: "+" only calls this; null = no "+". */
   onPlus?: (() => void) | null
-  /** Above the tab bar, which already keeps clear of the bottom edge. */
-  overTabs?: boolean
   /** Returns true if it was sent (then the field and attachments are cleared). */
   onSend: (text: string) => Promise<boolean>
   /** Is something running? Then send becomes a stop button (as long as the field is empty). */
@@ -326,7 +323,7 @@ export function Composer({
       </View>
     )
   return (
-    <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: overTabs ? 4 : Math.max(insets.bottom, 12) + 2, backgroundColor: c.bg }}>
+    <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 12) + 2, backgroundColor: c.bg }}>
       {contextLine}
       {box}
       {plusSheet}
