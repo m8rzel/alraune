@@ -19,7 +19,7 @@ import { opencodePermissionConfig, opencodeToolToMcp } from '../permissions/harn
 import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage } from './types'
-import { AsyncQueue, TOOL_IMAGES_MAX, childPathEnv, extractVersion, findBinary, guardHarnessCmd, imageFromDataUrl, launchable, runQuiet, summarizeToolUse, withImages } from './util'
+import { AsyncQueue, TOOL_IMAGES_MAX, childPathEnv, extractVersion, findBinary, guardHarnessCmd, imageFromDataUrl, launchable, missingFolderText, runQuiet, summarizeToolUse, withImages } from './util'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
 
@@ -443,7 +443,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       let stderr = ''
       child.stderr?.on('data', (d) => (stderr = (stderr + String(d)).slice(-2000)))
       child.on('error', (err) =>
-        fail((err as NodeJS.ErrnoException).code === 'ENOENT' ? tr('OpenCode is not installed (opencode not found)') : `OpenCode: ${err.message}`)
+        fail((err as NodeJS.ErrnoException).code === 'ENOENT' ? missingFolderText(input.location.cwd) ?? tr('OpenCode is not installed (opencode not found)') : `OpenCode: ${err.message}`)
       )
       child.on('close', (code) => {
         if (!finished) fail(stderr ? tr('OpenCode server exited (code {code}):\n{stderr}', { code, stderr: stderr.trim() }) : tr('OpenCode server exited (code {code})', { code }))

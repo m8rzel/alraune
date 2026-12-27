@@ -45,6 +45,8 @@ function ThreadRow({ thread: th, decision, rowRef, onAnswered }: { thread: Threa
   const { project } = useProjectData()
   const [menuOpen, setMenuOpen] = useState(false)
   const open = () => s.openThread(project.id, th.id, th.title)
+  // Older threads stored only the status word itself as the step
+  const step = th.stepText === t('Failed') || th.stepText === t('Stopped') ? null : th.stepText
   const items = (): MenuEntry[] => [
     { label: t('Open'), icon: <MessageCircle size={15} />, onSelect: open },
     { kind: 'separator' },
@@ -83,8 +85,8 @@ function ThreadRow({ thread: th, decision, rowRef, onAnswered }: { thread: Threa
         </span>
         <span className="truncate text-[13px] text-[#4A4945]">
           {th.status === 'failed' ? t('Failed') : th.status === 'stopped' ? t('Stopped') : null}
-          {(th.status === 'failed' || th.status === 'stopped') && th.stepText ? ' · ' : ''}
-          {decision?.question ?? th.stepText ?? (th.status === 'queued' ? t('Waiting to start') : '')}
+          {(th.status === 'failed' || th.status === 'stopped') && (decision?.question ?? step) ? ' · ' : ''}
+          {decision?.question ?? step ?? (th.status === 'queued' ? t('Waiting to start') : '')}
         </span>
         {decision && (
           <span className="pt-1" onClick={(e) => e.stopPropagation()}>

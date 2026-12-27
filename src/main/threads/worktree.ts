@@ -3,7 +3,7 @@
 // (<repo>.leitstand-worktrees/<threadId>), for Docker locally (the container sees it via bind mount).
 import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { isInbox, scratchDirIn } from './inbox'
 import { slugify } from '../db/repo'
 import { getRepo } from '../context'
@@ -23,6 +23,8 @@ export interface Workdir {
   note: string
   /** Existing worktree is reused. */
   reused?: boolean
+  /** Created from a branch that already existed. */
+  fromBranch?: boolean
 }
 
 function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: string; err: string }> {
@@ -56,6 +58,8 @@ export async function prepareWorkdir(opts: {
   title: string
   /** Project.location ('local' | 'docker:<c>' | 'ssh:<host>'); if missing, it is read from the DB. */
   location?: string
+  /** Branch the thread already has (its folder is being restored); without it, the name comes from the title. */
+  branch?: string | null
 }): Promise<Workdir> {
   const plain = (note: string): Workdir => ({ path: opts.projectPath, branch: null, kind: 'project', note })
   // Chat without a project: own scratch folder per thread, no git
@@ -86,7 +90,7 @@ export async function prepareWorkdir(opts: {
   // Project folder can be a subfolder of the repo → the same subfolder in the worktree
   const sub = relative(realpathSync(top.out), realpathSync(opts.projectPath))
   const cwd = sub ? join(wtRoot, sub) : wtRoot
-  const branch = branchNameFor(opts.title, opts.threadId)
+  const branch = opts.branch || branchNameFor(opts.title, opts.threadId)
 
   if (existsSync(join(wtRoot, '.git'))) {
     await excludeLeitstandDir(wtRoot)
@@ -94,13 +98,47 @@ export async function prepareWorkdir(opts: {
     return { path: cwd, branch: b.ok ? b.out : branch, kind: 'worktree', note: t('Worktree {path} is reused.', { path: wtRoot }), reused: true }
   }
   mkdirSync(join(opts.dataDir, 'worktrees', opts.projectId), { recursive: true })
+  // Folder deleted by hand: git still has it registered and would refuse to create it again. Only this one entry goes.
+  if (!existsSync(wtRoot) && (await isRegisteredWorktree(top.out, wtRoot))) await git(top.out, ['worktree', 'remove', '--force', wtRoot])
   const exists = await git(top.out, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
   const add = exists.ok
     ? await git(top.out, ['worktree', 'add', wtRoot, branch])
     : await git(top.out, ['worktree', 'add', wtRoot, '-b', branch])
   if (!add.ok) return plain(t('The worktree could not be created ({error}) – the thread works directly in the project folder.', { error: add.err.split('\n')[0] }))
   await excludeLeitstandDir(wtRoot)
-  return { path: cwd, branch, kind: 'worktree', note: t('Own worktree on branch {branch}.', { branch }) }
+  return { path: cwd, branch, kind: 'worktree', note: t('Own worktree on branch {branch}.', { branch }), fromBranch: exists.ok }
+}
+
+async function isRegisteredWorktree(repoTop: string, wtRoot: string): Promise<boolean> {
+  const list = await git(repoTop, ['worktree', 'list', '--porcelain'])
+  // git stores the real path; the folder itself is gone, so only its parent can be resolved
+  const paths = [wtRoot, join(realpathSync(dirname(wtRoot)), basename(wtRoot))]
+  return list.ok && list.out.split('\n').some((l) => l.startsWith('worktree ') && paths.includes(l.slice(9)))
+}
+
+/**
+ * The thread's work folder is gone (e.g. cleaned up outside the app): create it again at the same path, so the harness
+ * session continues. null = nothing to do. Throws if that is not possible: a thread that had its own worktree
+ * never silently continues in the project folder.
+ */
+export async function restoreWorkdir(opts: { projectPath: string; dataDir: string; projectId: string; threadId: string; title: string; location: string; worktreePath: string | null; branch: string | null }): Promise<Workdir | null> {
+  if (opts.location.startsWith('ssh:') || !opts.worktreePath || existsSync(opts.worktreePath)) return null
+  const missing = opts.worktreePath
+  if (!isInbox(opts.projectId) && (missing === opts.projectPath || !existsSync(opts.projectPath)))
+    throw new Error(t('The project folder {path} is missing. Put it back, then continue the thread.', { path: opts.projectPath }))
+  const wd = await prepareWorkdir(opts)
+  if (opts.branch && wd.kind !== 'worktree') throw new Error(t('The thread’s work folder is missing and could not be restored. {note}', { note: wd.note }))
+  if (wd.kind !== 'worktree') return { ...wd, note: t('The thread’s work folder was missing and has been created again.') }
+  if (wd.reused) {
+    // Only the project's subfolder inside the worktree is gone
+    mkdirSync(wd.path, { recursive: true })
+    return { ...wd, note: t('The thread’s work folder was missing and has been created again.') }
+  }
+  const note =
+    opts.branch && wd.branch === opts.branch && wd.fromBranch
+      ? t('The thread’s work folder was missing. Restored from branch {branch}; files that were never committed are not included.', { branch: opts.branch })
+      : t('The thread’s work folder and branch were missing. It continues in a new folder with the current state of the project.')
+  return { ...wd, note }
 }
 
 /**

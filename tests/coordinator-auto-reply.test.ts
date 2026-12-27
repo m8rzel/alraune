@@ -2,7 +2,7 @@
 // fake clock; flow with a stub adapter (thread finished → own coordinator turn with short message); tools
 // thread_stop, thread_resume, thread_rename.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ import { AutoReplyScheduler, autoReplyRunInput, buildDigest, initAutoReply, pick
 import { beginTurnOrigin, endTurnOrigin, queueTurnOrigin } from '../src/main/coordinator/turn-origin'
 import { withoutCoveredNotices } from '@shared/thread-digest'
 import { routedThreadsOf } from '@shared/thread-routing'
-import { pushCoordinatorNote, takeCoordinatorNotes } from '../src/main/coordinator/chat'
+import { onCoordinatorNotesTaken, pushCoordinatorNote, takeCoordinatorNotes } from '../src/main/coordinator/chat'
 import { initCoordinator } from '../src/main/coordinator/coordinator'
 import { coordinatorToolDefs } from '../src/main/coordinator/tools'
 import { buildClaudeCoordinatorArgs } from '../src/main/harness/claude-code'
@@ -527,6 +527,51 @@ describe('Model of the own feedback', () => {
 
 // ---------------------------------------------------------------------------------------------
 // Tools thread_stop, thread_resume, thread_rename
+
+describe('Work folder and stale updates', () => {
+  it('thread whose folder is gone continues in the restored one; a failed run names the reason as its step', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leitstand-auto-gone-'))
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir })
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'init')
+    const p = getRepo().createProject({ name: 'Weg', path: dir })
+    claude.scripts.push(finishScript('fertig'))
+    const t = await startThread({ projectId: p.id, title: 'Etappe', prompt: 'x', harness: 'claude-code', startedBy: 'user' })
+    await waitForThreadIdle(t.id)
+    const path = getRepo().getThread(t.id)!.worktreePath!
+    git('worktree', 'remove', path)
+    expect(existsSync(path)).toBe(false)
+    claude.scripts.push([{ type: 'error', message: 'Modul fehlt' }, { type: 'exit', code: 1 }])
+    await sendToThread(t.id, 'weiter', { from: 'user' })
+    await waitForThreadIdle(t.id)
+    expect(existsSync(path)).toBe(true)
+    expect(claude.inputs.at(-1)!.location.cwd).toBe(path)
+    expect(getRepo().getThread(t.id)).toMatchObject({ status: 'failed', stepText: 'Modul fehlt' })
+  })
+
+  it('the coordinator saw the failed thread itself: no own feedback afterwards; raw commands stay out of the update', async () => {
+    const { clock, runs, state, s } = setup()
+    state.busy = true
+    s.push('p', ev('a', 'failed'))
+    s.cancel('p', ['a'])
+    state.busy = false
+    await clock.advance(25_000)
+    expect(runs).toHaveLength(0)
+
+    const p = project()
+    const seen: string[] = []
+    const off = onCoordinatorNotesTaken((_p, taken) => seen.push(...taken.filter((n) => n.finished).map((n) => n.threadId!)))
+    const failed = getRepo().createThread({ projectId: p.id, title: 'A', harness: 'claude-code', status: 'failed' } as never)
+    const busy = getRepo().createThread({ projectId: p.id, title: 'B', harness: 'claude-code', status: 'running', stepText: 'Führt „cd x; grep y“ aus' } as never)
+    getRepo().updateThread(busy.id, { stepText: 'Führt „cd x; grep y“ aus' })
+    await coordinatorToolDefs(p.id).find((d) => d.name === 'thread_list')!.handler({} as never, {})
+    off()
+    expect(seen).toEqual([failed.id])
+    const d = await buildDigest(p.id, [ev(failed.id, 'failed')], { intro: 'I', updates: new Map([[1, 'kaputt']]), recommendation: '' }, new Date().toISOString())
+    expect(d!.content).toContain('- B')
+    expect(d!.content).not.toContain('grep')
+  })
+})
 
 describe('Coordinator tools for threads', () => {
   const call = async (projectId: string, name: string, args: Record<string, unknown>) => {

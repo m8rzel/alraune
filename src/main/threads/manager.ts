@@ -42,11 +42,11 @@ import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
 import { briefResult } from '@shared/thread-result'
 import { failedHead, finishedHead, plainInline } from '@shared/notice-text'
-import { rmdirSync } from 'node:fs'
+import { existsSync, rmdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isInbox, scratchDirIn } from './inbox'
 import { setPendingWorkdirResolver } from '../hub/connector-proxy'
-import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
+import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, restoreWorkdir, type Workdir } from './worktree'
 import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
@@ -528,7 +528,7 @@ export async function prewarmThread(threadId: string): Promise<void> {
     if (!project || t.lockedByDevice) return
     assertProjectUnlocked(project.id)
     const location = workLocationFor(project.location, t.worktreePath ?? project.path)
-    if (location.kind !== 'local') return
+    if (location.kind !== 'local' || !existsSync(location.cwd)) return
     const mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
     const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness })
     // A run may have been started between the awaits
@@ -700,6 +700,24 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
   } catch {
     statusLine(t, tr('{product} tools (MCP) are currently unreachable – the thread runs without checklist and decisions.', { product: PRODUCT_NAME }))
+  }
+
+  // Work folder gone (e.g. cleaned up outside the app): restore it instead of failing at the start
+  if (t.worktreePath && !existsSync(t.worktreePath)) {
+    try {
+      const wd = await restoreWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location ?? 'local', worktreePath: t.worktreePath, branch: t.branch })
+      if (wd) {
+        t = patchThread(t.id, { worktreePath: wd.path, branch: wd.branch })
+        statusLine(t, wd.note, { workdir: wd.kind, path: wd.path, branch: wd.branch })
+        opts = { ...opts, prompt: `[${PRODUCT_NAME}: ${wd.note}]\n\n${opts.prompt}` }
+      }
+    } catch (err) {
+      const text = (err as Error).message
+      addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: text })
+      emitFinished(patchThread(t.id, { status: 'failed', stepText: tr('Work folder is missing'), unread: true }), 'failed', text)
+      return
+    }
+    if (ar.stopping) return
   }
 
   const location = workLocationFor(project.location, t.worktreePath ?? project.path)
@@ -1104,7 +1122,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const status: ThreadStatus = failed ? 'failed' : direct || untouched ? 'done' : 'review'
   const done = patchThread(t.id, {
     status: cur.status === 'needs_you' && !failed ? 'needs_you' : status,
-    stepText: failed ? (limitHit ? tr('Limit reached') : tr('Failed')) : direct ? tr('Done', undefined, 'finished') : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
+    // The reason instead of the status word, which the list already shows
+    stepText: failed ? (limitHit ? tr('Limit reached') : firstLine(stripArtifactLinks(summary)).slice(0, 160) || tr('Run failed')) : direct ? tr('Done', undefined, 'finished') : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
     unread: true
   })
   addMsg({
