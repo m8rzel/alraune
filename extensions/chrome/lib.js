@@ -1,6 +1,6 @@
 // Pure helper functions of the extension (without chrome.*), also used in Alraune's tests.
 export const HOST_NAME = 'work.alraune.bridge'
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 export const ACCENT = '#3E63FF'
 
 /** Text from _locales/<lang>/messages.json via chrome.i18n (English by default, German for a German Chrome). */
@@ -90,6 +90,15 @@ export function orderSessions(sessions, windowId) {
     if (a.running !== b.running) return a.running ? -1 : 1
     return String(b.updatedAt).localeCompare(String(a.updatedAt))
   })
+}
+
+/**
+ * Name of this browser from navigator.userAgentData.brands ("Google Chrome", "Microsoft Edge" …), otherwise null.
+ * Alraune uses it to pick the right one if the extension runs in several browsers.
+ */
+export function browserName(brands) {
+  const names = (Array.isArray(brands) ? brands : []).map((b) => String(b?.brand ?? '')).filter((n) => n && !/not.*brand/i.test(n))
+  return names.find((n) => n !== 'Chromium') ?? names[0] ?? null
 }
 
 /** Start marker of an Alraune tab from its address (about:blank#alraune-…), otherwise null. */

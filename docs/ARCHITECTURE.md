@@ -1052,8 +1052,9 @@ installed Google Chrome; `chrome-for-testing.ts` downloads it on demand from the
 without redirects, aborted after 30 s of stalling. Profile `userData/test-chrome-profile`, started via
 `--remote-debugging-pipe`, without `--use-mock-keychain` – CfT uses its own keychain entry "Chromium Safe
 Storage". Quit after `browser.testChromeIdleMinutes` (default 10) without a browser tool, when the setting changes
-and when Alraune quits, if necessary via `kill` in `process 'exit'`. The old `userData/chrome-profile` remains) or `chrome-user` (the user's running Chrome, Chrome 144+: port from
-`DevToolsActivePort` in the default profile folder, WebSocket, consent dialog in Chrome). Its own CDP binding without
+and when Alraune quits, if necessary via `kill` in `process 'exit'`. The old `userData/chrome-profile` remains) or `chrome-user` (the user's running
+Chrome: through the Alraune extension if it is connected, see "Control through the extension"; otherwise Chrome 144+ with the port from
+`DevToolsActivePort` in the default profile folder, WebSocket, and Chrome asks for consent on every new connection). Its own CDP binding without
 dependencies (`cdp.ts`). Alraune opens a separate tab per window key: by default in the background in the frontmost
 Chrome window (`Target.createTarget` with `background`, without stealing focus; a new one if no window is open), start address
 `about:blank#alraune-<random>` – that is how the extension recognizes the tab and puts only it into the "Alraune" group (one
@@ -1090,8 +1091,8 @@ If the window gets narrower or the page is scrolled, the cursor moves with the e
 
 ### Chrome extension (`extensions/chrome`, `src/main/browser/extension-bridge.ts`)
 
-Optional, Alraune doesn't need it. Manifest V3 with only `sidePanel`, `tabGroups`, `tabs`, `nativeMessaging` – no
-site permissions, no content scripts; only Alraune controls and paints pages (overlay on top, never twice). Shows, for each thread
+Optional, Alraune doesn't need it. Manifest V3 with only `debugger`, `sidePanel`, `tabGroups`, `tabs`, `nativeMessaging` – no
+host permissions, no content scripts; only Alraune paints pages (overlay on top, never twice). Shows, for each thread
 using the browser, a card in the side panel (step, history, thumbnails, stop, "Show window",
 message to the thread), puts agent tabs into the blue "Alraune" tab group, counts working agents on the icon.
 Fixed extension ID via `key` in the manifest (`ALRAUNE_EXTENSION_ID`).
@@ -1115,6 +1116,23 @@ extension into `<data folder>/chrome-extension` for loading in developer mode. A
 under HKCU, `.bat` as the launch script, named pipe instead of a socket. `allowed_origins` additionally accepts a store ID
 (`ALRAUNE_STORE_EXTENSION_ID`). What is tested and what is missing for the Web Store: `docs/DISTRIBUTING-EXTENSIONS.md`.
 Test instances never write into real browsers. Check run: `scripts/check-chrome-extension.cjs` (Chrome for Testing, own profile).
+
+#### Control through the extension (`extensions/chrome/control.js`)
+
+For `chrome-user` the driver runs its CDP connection through the bridge (`openControl()` in `extension-bridge.ts`, messages
+`control` and `cdp`, protocol 3) and the extension passes it on with `chrome.debugger`. The permission is granted once when
+the extension is loaded, so Chrome does not ask on every connection; while a tab is controlled, Chrome shows a bar at the top.
+"Cancel" there gives the tab back to the user, and the agent is told once not to open it again without asking.
+
+- The extension only controls tabs it created for Alraune, only the domains Page, Runtime, Fetch, Input and Emulation
+  plus `Target.setAutoAttach`. Browser-level commands are answered with `chrome.tabs`/`chrome.windows`.
+- Large messages (screenshots) are split into parts because of the size limit of the bridge.
+- New windows of a page: `chrome.debugger` does not attach to them before they load. `SAME_TAB_SCRIPT` therefore opens them in the
+  same tab, where the Fetch check applies. What still gets through (e.g. from a cross-origin iframe) is closed right away,
+  but its first request may already have gone out.
+- Only Google Chrome is controlled, no other browser with the extension and not the test Chrome. With
+  several Chrome profiles the one that connected last is used.
+- If the extension is missing or older than protocol 3, the driver uses remote debugging as before (after waiting up to 4 s).
 
 ## Simulator: iPhone and Android (`src/main/simulator/`)
 

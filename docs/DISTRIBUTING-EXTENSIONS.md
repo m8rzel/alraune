@@ -87,7 +87,7 @@ the app's version, Settings → Permissions → Browser for tests → Chrome ext
 ## Chrome Web Store: status and what is missing
 
 **Already in place:**
-- Manifest V3 with only four permissions: `sidePanel`, `tabGroups`, `tabs`, `nativeMessaging`. No host permissions and no
+- Manifest V3 with only five permissions: `debugger`, `sidePanel`, `tabGroups`, `tabs`, `nativeMessaging`. No host permissions and no
   content scripts; a test enforces this.
 - Icons at 16, 32, 48 and 128 px.
 - The host manifest can allow a second extension ID. To do so, set `ALRAUNE_STORE_EXTENSION_ID` in `src/shared/extension-bridge.ts`,
@@ -106,6 +106,7 @@ the app's version, Settings → Permissions → Browser for tests → Chrome ext
    - It sends nothing to the network, only via Native Messaging to the local app.
    - Screenshots come from the app and are not stored.
 4. **Justification per permission** in the store form (single purpose: "Watch and intervene when Alraune agents work in the browser"):
+   - `debugger`: controls the tabs the extension opened for Alraune in "My Chrome", never other tabs (`control.js`).
    - `nativeMessaging`: connection to the locally installed Alraune app, the only data source.
    - `tabs`: recognizes the tabs Alraune opened for an agent (start address `about:blank#alraune-…`) to group them.
    - `tabGroups`: creates and names the "Alraune" tab group.
@@ -120,6 +121,6 @@ the app's version, Settings → Permissions → Browser for tests → Chrome ext
 7. **Description** (short, at most 132 characters, and long) in English and German. Plus a note that the
    Alraune app is required, with a link to the download.
 8. **Review risk:**
-   - `nativeMessaging` and `tabs` lead to closer review. Reviewers therefore need instructions on how to see the
+   - `debugger`, `nativeMessaging` and `tabs` lead to closer review. Reviewers therefore need instructions on how to see the
      extension without the app: the popup then shows "Not set up" with help.
    - They may also want a test version of the app.

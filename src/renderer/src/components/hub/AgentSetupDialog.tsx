@@ -25,6 +25,7 @@ export function AgentSetupButton({ onClick, disabled, title }: { onClick: () => 
 export function AgentSetupDialog({ target, title, onClose }: { target: AgentSetupTarget; title: string; onClose: () => void }) {
   const s = useStore()
   const info = useApi('browser.engine', [])
+  const ext = useApi('browser.extensionStatus', [])
   const last = useApi('hub.connectors.setupBrowser', [])
   const [picked, setPicked] = useState<BrowserEngine | null>(null)
   const [busy, setBusy] = useState(false)
@@ -82,7 +83,7 @@ export function AgentSetupDialog({ target, title, onClose }: { target: AgentSetu
             </label>
           ))}
         </RadioGroup>
-        {browser === 'chrome-user' && (
+        {browser === 'chrome-user' && !ext.data?.canControl && (
           <p className="m-0 text-xs leading-normal text-muted">
             {t('Chrome has to allow this once (Chrome 144 or newer): turn on “Remote debugging” there.')}{' '}
             <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => void openInspect()}>

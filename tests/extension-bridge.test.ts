@@ -61,9 +61,9 @@ describe('Manifest and extension ID', () => {
     expect(id).toBe(ALRAUNE_EXTENSION_ID)
   })
 
-  it('requires only the four necessary permissions – no page access, no content scripts', () => {
+  it('requires only the necessary permissions (debugger only for our own tabs, control.js) – no host permissions, no content scripts', () => {
     expect(manifest.manifest_version).toBe(3)
-    expect([...manifest.permissions].sort()).toEqual(['nativeMessaging', 'sidePanel', 'tabGroups', 'tabs'])
+    expect([...manifest.permissions].sort()).toEqual(['debugger', 'nativeMessaging', 'sidePanel', 'tabGroups', 'tabs'])
     for (const k of ['host_permissions', 'optional_permissions', 'optional_host_permissions', 'content_scripts', 'externally_connectable', 'web_accessible_resources'])
       expect(manifest[k], k).toBeUndefined()
     expect(manifest.content_security_policy).toBeUndefined() // default CSP: only own scripts

@@ -5,7 +5,8 @@
 // connects must send hello with the pairing token as the first line (extension-bridge.json, 0600); otherwise
 // the connection is dropped after a short time. Only the host program knows the token, and Chrome starts it exclusively for the
 // extension with ALRAUNE_EXTENSION_ID (allowed_origins). The extension may only: read sessions, stop a run,
-// bring a window to the front, send the thread a message – like the user in Alraune itself.
+// bring a window to the front, send the thread a message – like the user in Alraune itself. In the other direction
+// openControl() lets the Chrome driver control Alraune's own tabs through the extension ("My Chrome").
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
@@ -14,8 +15,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
   allowedExtensionIds,
+  BRIDGE_CONTROL_PROTOCOL,
   BRIDGE_MAX_MESSAGE,
   BRIDGE_PROTOCOL_VERSION,
+  cdpParts,
   sessionsForProtocol,
   NATIVE_HOST_NAME,
   parseFromExtension,
@@ -23,6 +26,7 @@ import {
   type BridgeToExtension,
   type LiveBrowserSession
 } from '@shared/extension-bridge'
+import type { CdpTransport } from './cdp'
 import { PRODUCT_NAME } from '@shared/brand'
 import { regAddArgs, type HostPlatform } from './native-host-targets'
 import { t } from '@shared/i18n'
@@ -120,6 +124,10 @@ export interface BridgeServer {
   /** Data folder the connected extension is loaded from (null = older extension, unknown) */
   extensionLocation(): string | null
   lastSeenAt(): string | null
+  /** Can a connected extension control the user's Chrome? */
+  canControl(): boolean
+  /** CDP connection through the extension, without Chrome asking. null = no suitable extension connected. */
+  openControl(): CdpTransport | null
   close(): Promise<void>
 }
 
@@ -128,6 +136,8 @@ export interface BridgeServerOptions {
   handlers: BridgeHandlers
   appName: string
   appVersion: string
+  /** Tests only: also control Chrome for Testing (otherwise never, that is not the user's Chrome). */
+  controlTestChrome?: boolean
 }
 
 /** Starts the socket server. An old socket (crashed app) is replaced. */
@@ -162,6 +172,22 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
     return msg
   }
 
+  /** Browser per connection (from hello), in the order of connecting */
+  const browsers = new Map<Socket, string | null>()
+  const controls = new Map<Socket, { channel: string; buf: string; transport: CdpTransport }>()
+
+  /** The user's Google Chrome, the latest connection first. Other browsers and the test Chrome (reports "Chromium") never. */
+  const controlSocket = (): Socket | null => {
+    const able = (s: Socket) => (protocols.get(s) ?? 1) >= BRIDGE_CONTROL_PROTOCOL && (opts.controlTestChrome || browsers.get(s) === 'Google Chrome')
+    return [...authed].reverse().find(able) ?? null
+  }
+  const endControl = (s: Socket, reason: string) => {
+    const c = controls.get(s)
+    if (!c) return
+    controls.delete(s)
+    c.transport.onClose?.(reason)
+  }
+
   /** Nonce Alraune sent to the host per connection (auth) */
   const appNonces = new Map<Socket, string>()
   /** Data folder the connected extension comes from (hello.location) */
@@ -169,6 +195,16 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
 
   const handle = async (s: Socket, m: BridgeFromExtension) => {
     if (m.type === 'hello' || m.type === 'auth') return
+    if (m.type === 'cdp') {
+      const c = controls.get(s)
+      if (!c || c.channel !== m.channel) return
+      c.buf += m.data
+      if (m.more) return
+      const raw = c.buf
+      c.buf = ''
+      c.transport.onMessage?.(raw)
+      return
+    }
     const reply = (ok: boolean, error?: string) => write(s, { type: 'result', id: m.id, ok, ...(error ? { error } : {}) })
     try {
       if (m.type === 'stop') {
@@ -221,6 +257,7 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
           location = m.location ?? null
           version = m.extensionVersion
           protocols.set(s, m.protocol)
+          browsers.set(s, m.browser ?? null)
           seen = new Date().toISOString()
           write(s, { type: 'welcome', app: opts.appName, appVersion: opts.appVersion, protocol: BRIDGE_PROTOCOL_VERSION })
           write(s, sessionsMsg(m.protocol))
@@ -236,6 +273,8 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
       clearTimeout(timer)
       authed.delete(s)
       protocols.delete(s)
+      browsers.delete(s)
+      endControl(s, 'Extension disconnected')
       appNonces.delete(s)
     }
     s.on('close', gone)
@@ -260,9 +299,34 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
     extensionVersion: () => version,
     extensionLocation: () => location,
     lastSeenAt: () => seen,
+    canControl: () => controlSocket() !== null,
+    openControl() {
+      const s = controlSocket()
+      if (!s) return null
+      endControl(s, 'replaced')
+      const channel = randomBytes(12).toString('hex')
+      const transport: CdpTransport = {
+        onMessage: null,
+        onClose: null,
+        send(message) {
+          if (controls.get(s)?.transport !== transport) throw new Error('Extension disconnected')
+          const parts = cdpParts(message)
+          parts.forEach((data, i) => write(s, { type: 'cdp', channel, data, more: i < parts.length - 1 }))
+        },
+        close() {
+          if (controls.get(s)?.transport !== transport) return
+          controls.delete(s)
+          write(s, { type: 'control', channel: null })
+        }
+      }
+      controls.set(s, { channel, buf: '', transport })
+      write(s, { type: 'control', channel })
+      return transport
+    },
     close: () =>
       new Promise<void>((resolve) => {
-        for (const s of authed) s.destroy()
+        // end instead of destroy: commands to close our own tabs still have to go out
+        for (const s of authed) s.end()
         server.close(() => {
           if (!pipe) rmSync(config.socket, { force: true })
           resolve()

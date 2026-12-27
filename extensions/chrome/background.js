@@ -1,7 +1,9 @@
 // Background of the Alraune extension: keeps the connection to the app (Native Messaging), shows the badge on the icon
 // and gathers the tabs in which agents work into the "Alraune" tab group.
-// The extension does not control any pages and draws nothing into them – Alraune sets cursor and status bar itself.
-import { HOST_NAME, PROTOCOL, groupPlan, badgeFor, hostErrorReason, msg, tabMarkerFromUrl } from './lib.js'
+// For "My Chrome" it also passes Alraune's control commands on to Alraune's own tabs (control.js). It draws nothing into
+// pages – Alraune sets cursor and status bar itself.
+import { createControl } from './control.js'
+import { HOST_NAME, PROTOCOL, browserName, groupPlan, badgeFor, hostErrorReason, msg, tabMarkerFromUrl } from './lib.js'
 
 const state = { app: null, reason: 'connecting', sessions: [], appVersion: null }
 const ui = new Set()
@@ -9,6 +11,7 @@ const pending = new Map()
 let port = null
 let retryMs = 2000
 let retryTimer = null
+const control = createControl(chrome, (m) => port?.postMessage(m))
 /** windowId → tab group we created */
 const groups = new Map()
 /**
@@ -57,13 +60,14 @@ function connect() {
   port.onDisconnect.addListener(() => {
     const reason = hostErrorReason(chrome.runtime.lastError?.message)
     port = null
+    control.stop()
     for (const [, p] of pending) p({ ok: false, error: msg('connectionLost') })
     pending.clear()
     scheduleRetry(reason)
   })
   const p = port
   void location.then((dataDir) => {
-    if (port === p) p.postMessage({ type: 'hello', extensionVersion: chrome.runtime.getManifest().version, protocol: PROTOCOL, ...(dataDir ? { location: dataDir } : {}) })
+    if (port === p) p.postMessage({ type: 'hello', extensionVersion: chrome.runtime.getManifest().version, protocol: PROTOCOL, browser: browserName(navigator.userAgentData?.brands), ...(dataDir ? { location: dataDir } : {}) })
   })
 }
 
@@ -77,12 +81,15 @@ function scheduleRetry(reason) {
 }
 
 function onHostMessage(msg) {
-  if (!msg || typeof msg !== 'object') return
+  if (!msg || typeof msg !== 'object' || control.handle(msg)) return
   switch (msg.type) {
     case 'status':
       state.app = !!msg.app
       state.reason = msg.app ? null : msg.reason || 'not-running'
-      if (!msg.app) state.sessions = []
+      if (!msg.app) {
+        state.sessions = []
+        control.stop()
+      }
       break
     case 'welcome':
       state.app = true

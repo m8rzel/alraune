@@ -31,6 +31,8 @@ const options = (): [BrowserEngine, string, string][] => {
 
 export function BrowserEngineSetting() {
   const s = useApi('browser.engine', [])
+  const ext = useApi('browser.extensionStatus', [])
+  const viaExtension = ext.data?.canControl ?? false
   const [busy, setBusy] = useState(false)
   const current = s.data?.engine ?? 'builtin'
   const chromeInstalled = s.data?.chromeInstalled ?? true
@@ -45,6 +47,12 @@ export function BrowserEngineSetting() {
     const timer = setInterval(reload, testChrome.state === 'downloading' ? 1000 : 5000)
     return () => clearInterval(timer)
   }, [polling, testChrome.state, reload])
+  const reloadExt = ext.reload
+  useEffect(() => {
+    if (current !== 'chrome-user') return
+    const timer = setInterval(reloadExt, 3000)
+    return () => clearInterval(timer)
+  }, [current, reloadExt])
   const retryDownload = async () => {
     if ((await act('browser.installTestChrome')) !== undefined) s.reload()
   }
@@ -161,13 +169,17 @@ export function BrowserEngineSetting() {
             <span className="font-medium">{t('Important:')}</span> {t('{product} can then use all sign-ins of this Chrome profile – on every website you allow.', { product: PRODUCT_NAME })}
           </span>
           <span className="text-muted">
-            {t('Set up once (Chrome 144 or newer): open {url} in Chrome and turn on “Remote debugging”. On first access Chrome asks whether {product} may connect.', { url: INSPECT_URL, product: PRODUCT_NAME })}
+            {viaExtension
+              ? t('The Chrome extension is connected: {product} controls its tabs through it, without Chrome asking each time. While it does, Chrome shows a bar at the top; “Cancel” there ends control.', { product: PRODUCT_NAME })
+              : t('Without prompts: load the Chrome extension below. {product} then controls its tabs through it, and Chrome only shows a bar at the top while it does. Without the extension (Chrome 144 or newer): open {url} in Chrome and turn on “Remote debugging”; Chrome then asks again on every new connection.', { url: INSPECT_URL, product: PRODUCT_NAME })}
           </span>
-          <span>
-            <Button size="sm" onClick={() => void openInspect()} disabled={!chromeInstalled}>
-              {t('Open in Chrome')}
-            </Button>
-          </span>
+          {!viaExtension && (
+            <span>
+              <Button size="sm" onClick={() => void openInspect()} disabled={!chromeInstalled}>
+                {t('Open in Chrome')}
+              </Button>
+            </span>
+          )}
         </div>
       )}
       {current !== 'builtin' && (
