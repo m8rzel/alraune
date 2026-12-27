@@ -141,6 +141,9 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
   other open files do not matter and stay as they are. Open worktree changes are first recorded as a commit on the
   thread branch (`--no-verify`, without hooks). A run waiting on a card counts as running. Discard: close the terminal, only remove the worktree if git knows it as a
   linked worktree, only delete its own `leitstand/*` branch.
+- Work folder missing when a run starts (cleaned up outside the app): `restoreWorkdir` (`threads/worktree.ts`) creates it
+  again at the same path from the thread's branch and says so in the thread. If that fails, the thread fails with the
+  reason; it never moves to the project folder silently.
 - `gh.ts`: PR only when `gh auth status` is ok and there is a GitHub remote, only on click; only pushes `refs/heads/<leitstand-branch>`
   (the repo's pre-push hooks deliberately run; timeout 5 min).
   Alraune never signs in to gh itself.

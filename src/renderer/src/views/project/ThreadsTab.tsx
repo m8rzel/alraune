@@ -101,6 +101,8 @@ export function ThreadsTab() {
             </button>
             {!isCollapsed &&
               list.map((th) => {
+                // Older threads stored only the status word itself as the step
+                const step = th.stepText === t('Failed') || th.stepText === t('Stopped') ? null : th.stepText
                 const td = openDecisions.filter((d) => d.threadId === th.id)
                 return (
                   <div
@@ -124,8 +126,8 @@ export function ThreadsTab() {
                       </span>
                       <span className="truncate text-[13px] text-[#4A4945]">
                         {th.status === 'failed' ? t('Failed') : th.status === 'stopped' ? t('Stopped') : null}
-                        {(th.status === 'failed' || th.status === 'stopped') && th.stepText ? ' · ' : ''}
-                        {td[0]?.question ?? th.stepText ?? (th.status === 'queued' ? t('Waiting to start') : '')}
+                        {(th.status === 'failed' || th.status === 'stopped') && (td[0]?.question ?? step) ? ' · ' : ''}
+                        {td[0]?.question ?? step ?? (th.status === 'queued' ? t('Waiting to start') : '')}
                       </span>
                       {td[0] && (
                         <span className="pt-1" onClick={(e) => e.stopPropagation()}>

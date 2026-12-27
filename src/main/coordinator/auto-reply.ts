@@ -8,7 +8,7 @@
 //   threads/manager threadRunOrigin).
 // - No turn while the user has a coordinator turn running – try again afterwards. If a turn of the
 //   user takes the note "Thread … ist beendet" along (takeCoordinatorNotes), the own reply about exactly
-//   this thread is dropped; questions via decision_request leave no note and remain.
+//   this thread is dropped. The same if the turn sees the ended thread via thread_list (noteThreadsSeen); questions via decision_request leave no note and remain.
 // - Cap per hour and project; above it, it stays with the done notice.
 // - Can be switched off per project (project settings → Notifications → "Koordinator meldet sich").
 // - Short context (only the batched events and a brief project status), own throwaway session, small model.
@@ -32,6 +32,7 @@ import { nowIso } from '../db/db'
 import { resolveAccount, runAccount } from '../harness/accounts'
 import { cachedHarness, cachedHarnessFor, getAdapter } from '../harness/registry'
 import type { HarnessEvent, HarnessRunInput } from '../harness/types'
+import { isCommandStep } from '../harness/util'
 import { getNotifyPrefs } from '../projects/notify-prefs'
 import { markHarnessLimited } from '../routing/availability'
 import { isRuleUsable } from '../routing/router'
@@ -305,6 +306,9 @@ function coverSingle(projectId: string, e: AutoEvent, startedAt: string): string
   return working || talked || notice.createdAt >= startedAt ? 'skip' : notice.id
 }
 
+/** Current step for the grouped update; a raw command says nothing to the user, then only the title stands there. */
+const stepWords = (step: string | null): string => (step && !isCommandStep(step) ? plainInline(step) : '')
+
 /**
  * Sorts the threads of a grouped update by their status now, not by the status when the event came in: a thread that is
  * working again is not "done", an answered question is gone. Also lists what else is running or waiting for the user.
@@ -323,13 +327,13 @@ export async function buildDigest(projectId: string, events: AutoEvent[], words:
     const item = { id: th.id, title: plainTitle(th.title), text: words.updates.get(i + 1) ?? firstSentence(plainInline(stripArtifactLinks(e.text))) }
     if (e.kind === 'question') {
       if (relevantNow(projectId, e)) items.push({ ...item, group: 'needs_you' })
-      else if (th.status === 'running' || th.status === 'queued') items.push({ ...item, group: 'working', text: th.stepText ?? '' })
+      else if (th.status === 'running' || th.status === 'queued') items.push({ ...item, group: 'working', text: stepWords(th.stepText) })
       continue
     }
     const notice = messages.find((m) => latest.has(m.id) && m.meta.threadId === th.id)
     // Started again since the event: its notice belongs to the earlier run and stays where it is
     if (th.status === 'running' || th.status === 'queued') {
-      items.push({ ...item, group: 'working', text: th.stepText ?? '' })
+      items.push({ ...item, group: 'working', text: stepWords(th.stepText) })
       continue
     }
     const covered = !talked && !!notice && notice.createdAt < startedAt
@@ -349,7 +353,7 @@ export async function buildDigest(projectId: string, events: AutoEvent[], words:
   const working = others.filter((x) => x.status === 'running' || x.status === 'queued').slice(0, 5)
   const open = repo.listDecisions(projectId, true)
   for (const x of waiting) items.push({ id: x.id, group: 'needs_you', title: plainTitle(x.title), text: plainInline(open.find((d) => d.threadId === x.id)?.question ?? '') })
-  for (const x of working) items.push({ id: x.id, group: 'working', title: plainTitle(x.title), text: plainInline(x.stepText ?? '') })
+  for (const x of working) items.push({ id: x.id, group: 'working', title: plainTitle(x.title), text: stepWords(x.stepText) })
   return { content: composeDigest(words, items), meta: { digest: true, covers, threadIds: items.map((x) => x.id), threadTitles: items.map((x) => x.title) } }
 }
 

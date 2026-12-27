@@ -17,7 +17,7 @@ import { isThreadActive, resumeThread, sendToThread, startThread, stopThread } f
 import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
 import { emitUi } from '../bus'
 import { plainInline, plainTitle } from '@shared/notice-text'
-import { postMessage } from './chat'
+import { noteThreadsSeen, postMessage } from './chat'
 import { hasTurnOrigin, noteRoutedThread } from './turn-origin'
 import { attachedText, attachToProjectChat } from '../threads/result-files'
 import { discardThread, mergeThread } from '../review/merge'
@@ -249,6 +249,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
         run(() => {
           const list = getRepo().listThreads(projectId)
           if (!list.length) return text('No threads yet.')
+          noteThreadsSeen(projectId, list.filter((t) => ['review', 'done', 'failed'].includes(t.status)).map((t) => t.id))
           return text(
             list
               .map((t) => {
