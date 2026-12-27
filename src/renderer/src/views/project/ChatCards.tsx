@@ -110,7 +110,7 @@ export function ChatMessage({
       >
         <MessageTags list={tagged.tags} />
         <MessageFiles list={parts.attachments} meta={m.meta} messageId={m.id} projectId={m.projectId} />
-        {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] read-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in"><UserText text={parts.text} /></div>}
+        {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] read-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in"><UserText text={parts.text} mentions={m.threadId === null} /></div>}
         <RoutedThreads m={m} />
       </MessageShell>
     )

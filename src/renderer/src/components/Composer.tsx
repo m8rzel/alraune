@@ -52,6 +52,8 @@ interface Props {
   addInitialTags?: boolean
   /** Project for "Context" in the plus menu. */
   projectId?: string | null
+  /** "@Runa" calls her in here (project chat) and is shown as a tag. */
+  mentions?: boolean
   /** Input field gets focus (e.g. pre-warm the harness). */
   onFocus?: () => void
   /** What connectors are chosen for in the plus menu (thread, new chat, coordinator); without: no entry. */
@@ -310,7 +312,7 @@ export function useDictation(host: DictationHost) {
   return { active, state, levels: levelSource, listening: active || webListening, broken, hint, start, stop, discard, takeNow }
 }
 
-export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, addInitialTags, projectId, onFocus, connectorPick, noFiles }: Props) {
+export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, addInitialTags, projectId, mentions, onFocus, connectorPick, noFiles }: Props) {
   const store = useStore()
   const [pickConnectors, setPickConnectors] = useState<ThreadConnector[] | null>(null)
   const [pickSkills, setPickSkills] = useState<SkillPickItem[] | null>(null)
@@ -779,6 +781,7 @@ export function Composer({ handle, placeholder, onSend, busy, onStop, disabled, 
       <LinkField
         ref={ref}
         value={text}
+        mentions={mentions}
         disabled={disabled}
         aria-label={shownPlaceholder}
         placeholder={shownPlaceholder}

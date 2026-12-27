@@ -246,6 +246,7 @@ export function ChatPane() {
           quote={quote}
           initialTags={draft?.tags}
           projectId={pid}
+          mentions
           connectorPick={{ kind: 'coordinator', projectId: pid }}
           footer={<CoordinatorFooter project={project} disabled={locked} />}
         />

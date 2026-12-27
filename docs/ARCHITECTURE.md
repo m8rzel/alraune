@@ -784,6 +784,8 @@ whether it leads there. The model only answers in JSON (`prompt.ts`), every cons
   handler of `chat.send`, so it also works from the phone). Her answer is a message of role `coordinator` with `meta.runa`;
   the text starts with `**Runa:**` so that phones and older versions attribute it. She changes nothing: handing it to the
   coordinator and saving a suggested goal are clicks.
+- **Tag:** in the project chat the input field and your own messages show `@Runa` as a tag (`linkSegments` with `mentions`); the text itself stays
+  `@Runa`.
 - **Mandate** (`runa_mandates`, one per project): role, tone, goal, done list, rights (`watch`, `nudge`, `lead`), rounds. She
   looks after a finished thread (40 s, after the coordinator's own report), after the coordinator's answer and with the
   heartbeat. "Nothing to object" only goes into the diary (`runa_log`).

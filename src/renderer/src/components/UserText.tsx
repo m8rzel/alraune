@@ -3,9 +3,9 @@
 import { LinkedText } from './LinkTag'
 import { splitQuotes } from '../lib/quote'
 
-export function UserText({ text }: { text: string }) {
+export function UserText({ text, mentions }: { text: string; mentions?: boolean }) {
   const parts = splitQuotes(text)
-  if (!parts) return <LinkedText text={text} />
+  if (!parts) return <LinkedText text={text} mentions={mentions} />
   return (
     <div className="flex flex-col gap-1.5">
       {parts.map((p, i) =>
@@ -16,7 +16,7 @@ export function UserText({ text }: { text: string }) {
         ) : p.kind === 'rule' ? (
           <hr key={i} className="my-1 w-full border-0 border-t border-line3" />
         ) : (
-          <div key={i}><LinkedText text={p.text} /></div>
+          <div key={i}><LinkedText text={p.text} mentions={mentions} /></div>
         )
       )}
     </div>

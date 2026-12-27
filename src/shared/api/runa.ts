@@ -124,10 +124,15 @@ export interface RunaApi {
   'runa.settings.save': (patch: Partial<RunaSettings>) => RunaSettings
 }
 
-/** "@Runa" anywhere in a message of the project chat. */
-export function addressesRuna(text: string): boolean {
-  return /(^|[\s(„“"'])@runa(?![\p{L}\p{N}_])/iu.test(text)
+const MENTION = /(?<=^|[\s(„“"'])@runa(?![\p{L}\p{N}_])/giu
+
+/** Every "@Runa" in a text; the input field and your own messages show it as a tag. */
+export function runaMentions(text: string): { start: number; end: number }[] {
+  return [...text.matchAll(MENTION)].map((m) => ({ start: m.index, end: m.index + m[0].length }))
 }
+
+/** "@Runa" anywhere in a message of the project chat. */
+export const addressesRuna = (text: string): boolean => runaMentions(text).length > 0
 
 export function runaMeta(meta: Record<string, unknown>): RunaMessageMeta | null {
   const r = meta.runa as Partial<RunaMessageMeta> | undefined
