@@ -23,6 +23,7 @@ import { ProjectView } from './views/project/ProjectView'
 import { ProjectsView } from './views/ProjectsView'
 import { SharedView } from './views/SharedView'
 import { ShareDialog } from './components/share/ShareDialog'
+import { RunaView } from './views/RunaView'
 import { ScheduleView } from './views/ScheduleView'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 
@@ -42,7 +43,7 @@ function Shortcuts() {
           // Dialogs and popovers close themselves; otherwise close the thread or context
           if (s.dialog || s.settings || document.querySelector('[data-popover-layer]') || document.querySelector('[data-testid="onboarding"]')) return
           if (s.threadId) s.closeThread()
-          else if (s.view === 'project' && s.rightTab === 'context') s.setRightTab('threads')
+          else if (s.view === 'project' && s.rightTab !== 'threads') s.setRightTab('threads')
           return
         }
         case 'search':
@@ -217,6 +218,7 @@ function Shell() {
         {s.view === 'shared' && <SharedView />}
         {s.view === 'library' && <LibraryView />}
         {s.view === 'docs' && <DocsView />}
+        {s.view === 'runa' && <RunaView />}
         {s.view === 'schedule' && <ScheduleView />}
       </ErrorBoundary>
       {/* Fixed-position bars AFTER the views: Chromium collects the drag regions (app-region) in DOM order,

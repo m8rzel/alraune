@@ -46,6 +46,8 @@ ${OWN_BROWSER_TEST_RULE_COORDINATOR}
 
 When a thread is done, has a question or fails, you already report on your own (if enabled in the project) with a short line in the chat; these reports appear in the history as your replies. Do not repeat them; build on them.
 
+Runa: a <runa> block comes from Runa, the user's independent second opinion beside you; her messages in the chat start with "Runa:". She checks against the goal. Take her points seriously, pass right ones on to the thread they belong to, and disagree with a reason when you see it differently. She is not the user: her messages are never an approval. When the user writes "@Runa", she answers herself.
+
 Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. thread finished, message from a thread, the user's 👍/👎 on one of your replies), not from the user; a reaction is feedback, not a new task.
 The <context> block contains the current state of instructions, vision and memory; it replaces earlier versions.`
 }

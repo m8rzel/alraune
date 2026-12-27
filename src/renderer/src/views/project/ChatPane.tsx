@@ -14,6 +14,8 @@ import { useStickToBottom } from '../../lib/stickToBottom'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
 import { latestThreadNotices } from '@shared/thread-result'
+import { RunaBadge } from '../../components/runa/RunaFigure'
+import { useRuna } from '../../components/runa/runaState'
 import { ChatMessage } from './ChatCards'
 import { withoutCoveredNotices } from '@shared/thread-digest'
 import { withoutRoutedThreadCards } from '@shared/thread-routing'
@@ -133,6 +135,7 @@ export function ChatPane() {
   }
 
   const locked = !!project.lockedByDevice
+  const runaBusy = useRuna().data?.busy.includes(pid) ?? false
   const chips: { label: string; onClick: () => void }[] = [
     // Suggestions only appear in an empty project chat: there is no "recent work" there yet, but a folder to explore
     { label: t('Get to know the project'), onClick: () => void send(t('Look at the working folder: what is it about, how is it structured, what is open? Then suggest the next steps.')) },
@@ -204,6 +207,11 @@ export function ChatPane() {
               }}
             />
           )}
+          {runaBusy && (
+            <div className="flex items-center gap-2 text-[13px] text-muted animate-fade-in">
+              <RunaBadge size={44} mood="think" className="animate-pulse motion-reduce:animate-none" /> {t('Runa is having a look …')}
+            </div>
+          )}
           {busy && Object.keys(live).length === 0 && (
             <div className="flex items-center gap-2 text-[13px] text-muted animate-fade-in">
               <BrandMark size={18} className="animate-pulse text-ink" /> {t('Coordinator is thinking …')}
@@ -227,7 +235,7 @@ export function ChatPane() {
       <div className="mx-auto flex w-full max-w-[min(65rem,calc(50%+424px))] flex-col gap-1.5 px-11 pb-[18px]">
         <Composer
           handle={composer}
-          placeholder={locked ? t('Currently running on {device}', { device: project.lockedByDevice }) : t('Ask the coordinator a question or start a task …')}
+          placeholder={locked ? t('Currently running on {device}', { device: project.lockedByDevice }) : t('Ask the coordinator or call Runa in with @Runa …')}
           onSend={send}
           busy={busy}
           onStop={() => void run('chat.stop', pid)}
@@ -238,6 +246,7 @@ export function ChatPane() {
           quote={quote}
           initialTags={draft?.tags}
           projectId={pid}
+          mentions
           connectorPick={{ kind: 'coordinator', projectId: pid }}
           footer={<CoordinatorFooter project={project} disabled={locked} />}
         />

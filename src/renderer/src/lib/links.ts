@@ -1,5 +1,6 @@
 // Web addresses in message text: the input field and your own messages show them as small tags instead of the raw address.
 // The text itself never changes – the harness always gets the full address.
+import { runaMentions } from '@shared/api/runa'
 import { t } from '@shared/i18n'
 
 export interface TextLink {
@@ -67,12 +68,19 @@ export function linkLook(url: string): { icon: LinkIcon; label: string } {
 
 export type Segment = { kind: 'text' | 'link'; text: string }
 
-/** Splits text into plain parts and addresses; `raw` leaves an address as text (it is still being typed). */
-export function linkSegments(text: string, raw: (l: TextLink) => boolean = () => false): Segment[] {
+/** A tag that is no address but "@Runa" (only in the project chat, where it calls her in). */
+export const isMention = (tag: string): boolean => tag.startsWith('@')
+
+/**
+ * Splits text into plain parts and tags; `raw` leaves an address as text (it is still being typed). With `mentions`,
+ * "@Runa" is a tag too, right after its last letter: there is no address that could still go on.
+ */
+export function linkSegments(text: string, raw: (l: TextLink) => boolean = () => false, mentions = false): Segment[] {
   const out: Segment[] = []
   let at = 0
-  for (const l of findLinks(text)) {
-    if (raw(l)) continue
+  const tags = findLinks(text).filter((l) => !raw(l))
+  if (mentions) for (const m of runaMentions(text)) if (!tags.some((l) => m.start < l.end && l.start < m.end)) tags.push({ ...m, url: text.slice(m.start, m.end) })
+  for (const l of tags.sort((a, b) => a.start - b.start)) {
     if (l.start > at) out.push({ kind: 'text', text: text.slice(at, l.start) })
     out.push({ kind: 'link', text: l.url })
     at = l.end

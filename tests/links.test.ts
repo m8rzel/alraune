@@ -31,3 +31,14 @@ describe('Web addresses in messages', () => {
     expect(linkSegments(s, (l) => l.start === 2).filter((x) => x.kind === 'link')).toHaveLength(1)
   })
 })
+
+describe('"@Runa" as a tag', () => {
+  const tags = (s: string, mentions = true) => linkSegments(s, () => true, mentions).filter((x) => x.kind === 'link').map((x) => x.text)
+  it('only where she can be called, as a whole word, next to addresses', () => {
+    expect(tags('Hey @Runa, passt das? @runa')).toEqual(['@Runa', '@runa'])
+    expect(tags('Hey @Runa', false)).toEqual([])
+    expect(tags('@Runaway mail@runa.de https://x.de/@Runa')).toEqual([])
+    const s = 'sieh https://x.de/a an, @Runa bitte'
+    expect(linkSegments(s, undefined, true).map((x) => x.text)).toEqual(['sieh ', 'https://x.de/a', ' an, ', '@Runa', ' bitte'])
+  })
+})

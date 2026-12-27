@@ -37,6 +37,7 @@ import type { PeersApi } from './api/peers'
 import type { Phase2Api } from './api/phase2'
 import type { ProjectToolsApi } from './api/project-tools'
 import type { ReviewApi } from './api/review'
+import type { RunaApi } from './api/runa'
 import type { RuntimeApi } from './api/runtime'
 import type { SearchApi } from './api/search'
 import type { SyncApi } from './api/sync'
@@ -100,7 +101,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi, PeersApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi, PeersApi, RunaApi {
   'app.info': () => AppInfo
   'update.state': () => UpdateState
   'update.check': () => UpdateState

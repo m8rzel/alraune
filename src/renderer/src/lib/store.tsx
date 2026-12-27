@@ -30,13 +30,13 @@ function clearProjectUnread(id: string): void {
 /** Home page opened again (sidebar "New", command palette) */
 export const HOME_AGAIN_EVENT = 'leitstand:home-again'
 
-export type View = 'home' | 'project' | 'projects' | 'shared' | 'library' | 'docs' | 'schedule'
+export type View = 'home' | 'project' | 'runa' | 'projects' | 'shared' | 'library' | 'docs' | 'schedule'
 // Harnesses, routing, connectors, skills, plugins and devices are sections of the settings (openSettings), no longer pages.
-const VIEWS: readonly string[] = ['home', 'project', 'projects', 'shared', 'library', 'docs', 'schedule'] satisfies View[]
+const VIEWS: readonly string[] = ['home', 'project', 'runa', 'projects', 'shared', 'library', 'docs', 'schedule'] satisfies View[]
 /** Sections of the project settings (components/project/ProjectSettingsDialog.tsx). */
 export type ProjectSettingsSection = 'general' | 'notifications' | 'memory' | 'routing' | 'environment' | 'tools' | 'usage' | 'advanced'
 export type { SettingsSection } from './settingsSections'
-export type RightTab = 'threads' | 'context'
+export type RightTab = 'threads' | 'context' | 'runa'
 /** Page within the Context tab: overview ("All files") or the project's artifacts as a list. */
 export type ContextPage = 'files' | 'artifacts'
 export type DialogState =
@@ -282,7 +282,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setRightTab(t)
         setContextPage(page)
         setRightOpen(true)
-        if (t === 'context') setThreadId(null)
+        if (t !== 'threads') setThreadId(null)
       },
       setRightOpen,
       toggleSidebar: () =>

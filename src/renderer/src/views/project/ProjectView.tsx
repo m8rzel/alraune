@@ -5,9 +5,9 @@ import { ResizeHandle } from '../../components/ResizeHandle'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton } from '../../components/ui'
-import { run } from '../../lib/api'
+import { run, useApi } from '../../lib/api'
 import { withKeys } from '../../lib/shortcuts'
-import { isLooseChat, useCurrentProject, useStore } from '../../lib/store'
+import { isLooseChat, useCurrentProject, useStore, type RightTab } from '../../lib/store'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { ChatPane } from './ChatPane'
@@ -23,6 +23,8 @@ import { LostShareBanner } from '../../components/share/LostShareBanner'
 import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
 import { isInbox } from '@shared/api/peers'
 import { bringProjectHere } from '../../components/projectMenu'
+import { RunaAvatar } from '../../components/runa/RunaFigure'
+import { RunaPanel } from '../../components/runa/RunaPanel'
 import { t } from '@shared/i18n'
 
 function ProjectHeader() {
@@ -34,6 +36,7 @@ function ProjectHeader() {
     <header className="drag @container flex h-12 min-w-0 flex-none items-center gap-1.5 px-3">
       <HeaderLead />
       {/* Icon, name and menu of the project are in the title bar (TitleBar) */}
+      {!isInbox(project.id) && !project.device && !narrow && <ProjectGoal projectId={project.id} />}
       <span className="ml-auto flex items-center gap-1">
         <ShowContentButton scope={project.id} />
         {!project.device && !isInbox(project.id) && <ShareButton projectId={project.id} compact={narrow} />}
@@ -70,6 +73,17 @@ function ProjectHeader() {
         )}
       </span>
     </header>
+  )
+}
+
+/** What it is all for, next to the project's name. */
+function ProjectGoal({ projectId }: { projectId: string }) {
+  const goal = useApi('runa.brief', [projectId], (e) => e.type === 'runa.updated' || e.type === 'memory.updated').data?.goal
+  if (!goal) return null
+  return (
+    <span title={goal} className="hidden min-w-0 truncate border-l border-line2 pl-3 text-[13px] text-text2 @[620px]:inline" data-testid="project-goal">
+      {t('Goal: {goal}', { goal })}
+    </span>
   )
 }
 
@@ -137,7 +151,7 @@ function RightPanel() {
     setWidths((prev) => ({ ...prev, [key]: w }))
   }
   const open = threads.filter((t) => t.status === 'needs_you').length
-  const tab = (k: 'threads' | 'context', label: string, icon: ReactNode) => (
+  const tab = (k: RightTab, label: string, icon: ReactNode) => (
     <button
       role="tab"
       aria-selected={s.rightTab === k}
@@ -169,6 +183,8 @@ function RightPanel() {
       <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2.5" role="tablist">
         {tab('threads', 'Threads', <ListTodo size={14} />)}
         {tab('context', t('Context'), <BookText size={14} />)}
+        {/* On another computer Runa belongs to that one; @Runa in the chat reaches her there */}
+        {!isInbox(project.id) && !project.device && tab('runa', 'Runa', <RunaAvatar size={22} className="-my-1" />)}
         <span className="ml-auto flex items-center gap-0.5">
           <IconButton label={withKeys(t('New thread'), 'new')} className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
             <Plus size={16} />
@@ -190,7 +206,7 @@ function RightPanel() {
         </span>
       </div>
       <ErrorBoundary label={t('The panel')}>
-        {s.rightTab === 'context' ? <ContextTab /> : s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ThreadsTab />}
+        {s.rightTab === 'context' ? <ContextTab /> : s.rightTab === 'runa' && !project.device && !isInbox(project.id) ? <RunaPanel key={project.id} project={project} /> : s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ThreadsTab />}
       </ErrorBoundary>
     </aside>
   )

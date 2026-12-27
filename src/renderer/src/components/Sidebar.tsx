@@ -1,6 +1,10 @@
 // Sidebar after claude.ai: wordmark, hide (with toolbar), navigation (scrolls with the list), "Pinned" (projects and artifacts),
 // "Chats" (without a project) and "Recents" (projects and recently opened artifacts mixed, collapsible), account row with account menu.
 // Docs and scheduled tasks are no longer here: both are part of the library.
+import { LeafIcon } from './runa/parts'
+import { RunaBadge } from './runa/RunaFigure'
+import type { FigureLeaf } from './runa/figure'
+import { mandateState, useRuna } from './runa/runaState'
 import { useRef, useState, type ReactNode } from 'react'
 import { t, tn } from '@shared/i18n'
 import {
@@ -61,12 +65,12 @@ import { ProjectSyncProgress } from './sync/SyncProgress'
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left side-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
 
-function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; kbd?: string; extra?: ReactNode }) {
+function NavItem({ icon, label, active, onClick, kbd, extra, strong }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; kbd?: string; extra?: ReactNode; strong?: boolean }) {
   return (
     <div className={cx(row, active && rowActive)}>
       <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none" onClick={onClick}>
         <span className="flex w-4 flex-none justify-center text-text2">{icon}</span>
-        <span className="truncate">{label}</span>
+        <span className={cx('truncate', strong && 'font-semibold')}>{label}</span>
       </button>
       {kbd && !extra && <span className="ml-auto side-[11px] text-faint opacity-0 transition-opacity group-hover:opacity-100">{kbd}</span>}
       {extra}
@@ -75,6 +79,17 @@ function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode
 }
 
 /** Number next to "Shared with me": shared projects plus organizations still waiting for the key */
+/** Projects in which Runa waits for the user. */
+function RunaWaiting() {
+  const n = useRuna().data?.mandates.filter((m) => m.status === 'waiting').length ?? 0
+  if (!n) return null
+  return (
+    <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-warn-bg2 px-1.5 text-[11px] font-semibold text-warn" aria-label={tn(n, 'One project needs you.', '{count} projects need you.')}>
+      {n}
+    </span>
+  )
+}
+
 function SharedCount() {
   const sync = useSyncReady()
   const list = useApi('share.withMe', sync.ready ? [] : null, onShareEvent)
@@ -126,7 +141,7 @@ function DeviceMark({ device }: { device: PeerDevice }) {
 }
 
 /** marked: name the other computer in the row; not needed below its own heading */
-function ProjectRow({ p, a, hotkey, share, marked = true }: { p: Project; a: ProjectActivity; hotkey?: string; share?: ShareBadge; marked?: boolean }) {
+function ProjectRow({ p, a, hotkey, share, marked = true, leaf }: { p: Project; a: ProjectActivity; hotkey?: string; share?: ShareBadge; marked?: boolean; leaf?: { label: string; leaf: FigureLeaf } }) {
   const s = useStore()
   const [unreadPrefs] = usePref<Record<string, boolean>>(PREF.projectUnread, {})
   const [seen] = usePref<Record<string, string>>(PREF.projectSeen, {})
@@ -158,6 +173,11 @@ function ProjectRow({ p, a, hotkey, share, marked = true }: { p: Project; a: Pro
       <ProjectSyncProgress projectId={p.id} />
       <span className={cx('flex items-center', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
         <StatusDot kind={dot} title={projectDotTitle(dot, p, a)} count={a.needsYou} />
+        {leaf && (
+          <span title={`Runa: ${leaf.label}`} className="ml-1.5 flex" data-testid="runa-leaf">
+            <LeafIcon leaf={leaf.leaf} size={15} />
+          </span>
+        )}
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
         <MenuButton
@@ -443,7 +463,11 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   // Same order as ⌘1–⌘9 (lib/shortcuts)
   const pinnedIds = pinnedOrder(live)
   const pinned = pinnedIds.map((id) => live.find((p) => p.id === id)!).filter(Boolean)
-  const recent = live.filter((p) => !p.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  // Projects Runa looks after have their own group with her leaf; pinned ones stay where they are
+  const runa = useRuna().data
+  const leaves = Object.fromEntries((runa?.mandates ?? []).map((m) => [m.projectId, mandateState(m, !!runa?.busy.includes(m.projectId))]))
+  const tasked = live.filter((p) => !p.pinned && leaves[p.id])
+  const recent = live.filter((p) => !p.pinned && !leaves[p.id]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   // Artifacts only from projects that still exist (incl. "Ohne Projekt", which is never in projects); pinned items don't additionally appear under "Recents"
   const liveIds = new Set([...live.map((p) => p.id), INBOX_PROJECT_ID, ...s.pieces.map((x) => x.projectId)])
   const pinnedArts = artPins.filter((r) => liveIds.has(r.projectId))
@@ -491,6 +515,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         <div className="flex flex-col gap-px px-2 py-1">
           <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label={t('New')} active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
           <NavItem icon={<Search size={16} strokeWidth={1.8} />} label={t('Search')} onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
+          <NavItem icon={<RunaBadge size={26} className="-my-1 bg-runa2" />} label="Runa" strong active={s.view === 'runa'} onClick={() => s.go('runa')} extra={<RunaWaiting />} />
           <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label={t('Projects')} active={s.view === 'projects'} onClick={() => s.go('projects')} />
           {/* always there: "Import from link" works without an account too; the list itself only with a storage location and key */}
           <NavItem icon={<Users size={16} strokeWidth={1.8} />} label={t('Shared with me')} active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
@@ -510,9 +535,14 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         </div>
 
         <InterruptedNotice />
+        <Group id="runa" label={t('Projects with a task')} count={tasked.length}>
+          {tasked.map((p) => (
+            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} share={shares[p.id]} leaf={leaves[p.id]} />
+          ))}
+        </Group>
         <Group id="pinned" label={t('Pinned')} count={pinned.length + pinnedArts.length}>
           {pinned.map((p, i) => (
-            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} />
+            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} leaf={leaves[p.id]} />
           ))}
           {pinnedArts.map((r) => (
             <ArtifactRow key={'a:' + r.key} r={r} pinned />

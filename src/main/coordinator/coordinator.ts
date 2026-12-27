@@ -181,7 +181,7 @@ export function buildCoordinatorHistory(messages: Message[], maxChars = 9000): s
     }
     if (!m.content.trim()) continue
     if (m.kind === 'text') {
-      const who = m.role === 'user' ? 'User' : m.role === 'coordinator' ? 'Coordinator' : m.role === 'thread' ? 'Thread' : PRODUCT_NAME
+      const who = m.meta.runa ? 'Runa (second opinion, not the user)' : m.role === 'user' ? 'User' : m.role === 'coordinator' ? 'Coordinator' : m.role === 'thread' ? 'Thread' : PRODUCT_NAME
       lines.push(`${who}: ${clip(m.content.trim(), 900)}`)
     } else if (m.kind === 'thread_card') lines.push(`(thread started) ${clip(m.content, 200)}${m.meta.threadId ? ` [${String(m.meta.threadId)}]` : ''}`)
     else if (m.kind === 'decision_card') lines.push(`(decision) ${clip(m.content, 300)}`)
@@ -200,6 +200,8 @@ interface ProjectRun {
   busy: boolean
   run: HarnessRun | null
   queue: string[]
+  /** Messages from Runa (src/main/runa): each gets a turn of its own, without the origin of a user message. */
+  fromRuna: { text: string; done: () => void }[]
   /** Hash of the last sent context (only resend when changed) – applies to the running session. */
   contextHash: string | null
   /** Harness that contextHash applies to. */
@@ -211,7 +213,7 @@ const runs = new Map<string, ProjectRun>()
 const getRun = (projectId: string): ProjectRun => {
   let r = runs.get(projectId)
   if (!r) {
-    r = { busy: false, run: null, queue: [], contextHash: null, contextHarness: null, stopped: false }
+    r = { busy: false, run: null, queue: [], fromRuna: [], contextHash: null, contextHarness: null, stopped: false }
     runs.set(projectId, r)
   }
   return r
@@ -247,11 +249,25 @@ export function sendChat(projectId: string, text: string): void {
   if (!run.busy) void drain(projectId)
 }
 
+/**
+ * Message from Runa to the coordinator: a turn that no user message triggered. The tools that need the user's word
+ * (thread_merge, thread_discard) therefore refuse. Resolves when the turn is over.
+ */
+export function sendFromRuna(projectId: string, text: string): Promise<void> {
+  assertProjectUnlocked(projectId)
+  const run = getRun(projectId)
+  return new Promise((done) => {
+    run.fromRuna.push({ text, done })
+    if (!run.busy) void drain(projectId)
+  })
+}
+
 /** Aborts the running turn and discards waiting messages. */
 export function stopChat(projectId: string): void {
   const run = runs.get(projectId)
   if (!run) return
   run.queue = []
+  run.fromRuna.splice(0).forEach((x) => x.done())
   clearQueuedOrigins(projectId)
   if (run.run) {
     run.stopped = true
@@ -264,10 +280,12 @@ async function drain(projectId: string): Promise<void> {
   if (run.busy) return
   setBusy(projectId, true)
   try {
-    while (run.queue.length) {
-      const texts = run.queue.splice(0)
+    while (run.queue.length || run.fromRuna.length) {
+      // The user goes first; Runa's messages never share a turn with theirs
+      const fromRuna = run.queue.length ? undefined : run.fromRuna.shift()
+      const texts = fromRuna ? [fromRuna.text] : run.queue.splice(0)
       // Origin of the turn: thread_start/thread_message record on this user message where it went
-      beginTurnOrigin(projectId)
+      if (!fromRuna) beginTurnOrigin(projectId)
       try {
         await runTurn(projectId, texts)
       } catch (err) {
@@ -275,6 +293,7 @@ async function drain(projectId: string): Promise<void> {
         postMessage({ projectId, role: 'system', kind: 'error', content: t('The coordinator could not reply: {error}', { error: (err as Error).message }) })
       } finally {
         endTurnOrigin(projectId)
+        fromRuna?.done()
       }
     }
   } finally {
@@ -383,7 +402,7 @@ export function prewarmChat(projectId: string): void {
   const project = getRepo().getProject(projectId)
   const run = runs.get(projectId)
   // Locked (runs on another device): no turn possible, so no prewarm either
-  if (!project || project.lockedByDevice || run?.busy || run?.queue.length) return
+  if (!project || project.lockedByDevice || run?.busy || run?.queue.length || run?.fromRuna.length) return
   const choice = coordinatorChoiceFor(project)
   const adapter = getAdapter(choice.harness)
   if (!adapter.prewarm || !harnessPickability(choice.harness, cachedHarnessFor(choice.harness, coordinatorAccount(projectId, choice.harness))).pickable) return

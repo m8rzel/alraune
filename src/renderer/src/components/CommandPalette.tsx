@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { localeTag, t } from '@shared/i18n'
 import {
-  CalendarClock,
+  CalendarClock, Sprout,
   CornerDownLeft,
   FileText,
   House,
@@ -154,6 +154,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       a('skills', 'Skills', <BookOpen size={15} />, () => s.openSettings('skills')),
       a('plugins', 'Plugins', <Puzzle size={15} />, () => s.openSettings('plugins')),
       a('devices', t('Devices'), <Laptop size={15} />, () => s.openSettings('devices')),
+      a('runa', 'Runa', <Sprout size={15} />, () => s.go('runa')),
       a('schedule', t('Scheduled tasks'), <CalendarClock size={15} />, () => s.go('schedule')),
       a('onboarding', t('Show setup again'), <Rocket size={15} />, () => setPref(PREF.onboardingDone, false))
     )

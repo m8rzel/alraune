@@ -21,6 +21,7 @@ import { initContext } from './context'
 import { registerBrowserIpc } from './browser/ipc'
 import { registerSimulatorIpc } from './simulator/ipc'
 import { registerCoordinatorIpc } from './coordinator/ipc'
+import { registerRunaIpc } from './runa/ipc'
 import { registerHandoffIpc } from './handoff/ipc'
 import { registerHubIpc } from './hub/ipc'
 import { registerSyncIpc } from './sync/ipc'
@@ -246,6 +247,7 @@ app.whenReady().then(async () => {
   registerIncognitoIpc()
   registerFilesIpc()
   registerCoordinatorIpc()
+  registerRunaIpc()
   registerHandoffIpc()
   registerPhase2Ipc()
   registerBrowserIpc()
